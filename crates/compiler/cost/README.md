@@ -44,7 +44,7 @@ Without Rust, read the JSON of `--facts`. Field names are those below, and a mis
 |---|---|
 | `kind` | instruction name |
 | `bytes_read`, `bytes_written` | bytes one device reads and writes, padding included. `load` reads from outside, so it reads 0 |
-| `muls` | multiplications on one device. Missing for `div`, `sqrt`, `rmsnorm`, `rmsnorm_apply`, `softmax`, `silu`, `exp`, `cos` and `sin`, which mix in divisions, roots and exponentials |
+| `muls` | multiplications on one device. Missing for `div`, `sqrt`, `rmsnorm`, `rmsnorm_apply`, `softmax`, `silu`, `exp`, `log`, `cos` and `sin`, which mix in divisions, roots, exponentials and logarithms |
 
 | communication | |
 |---|---|

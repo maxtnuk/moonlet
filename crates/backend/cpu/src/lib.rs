@@ -90,6 +90,7 @@ pub fn kernels() -> Kernels {
         all.add(def("clamp_max"), Loops(cells::by, cells::clamp_max)),
         all.add(def("sqrt"), Loops(cells::one, cells::sqrt)),
         all.add(def("exp"), Loops(cells::one, cells::exp)),
+        all.add(def("log"), Loops(cells::one, cells::log)),
         all.add(def("cos"), Loops(cells::one, cells::cos)),
         all.add(def("sin"), Loops(cells::one, cells::sin)),
         all.add(def("causal_inf"), Loops(cells::three, cells::causal_inf)),

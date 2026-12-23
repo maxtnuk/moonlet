@@ -79,6 +79,7 @@ impl Emitters {
         add(&mut computed, "clamp_max", Writer::Own(|c| one(c).map(drop), |e, s| e.with_number(s, |x, by| format!("minimum({x}, {by})"))));
         add(&mut computed, "sqrt", Writer::Own(|c| one(c).map(drop), |e, s| e.cells(s, one, "{y} = {a}.sqrt();")));
         add(&mut computed, "exp", Writer::Own(|c| one(c).map(drop), |e, s| e.cells(s, one, "{y} = {a}.exp();")));
+        add(&mut computed, "log", Writer::Own(|c| one(c).map(drop), |e, s| e.cells(s, one, "{y} = {a}.ln();")));
         add(&mut computed, "cos", Writer::Own(|c| one(c).map(drop), |e, s| e.cells(s, one, "{y} = {a}.cos();")));
         add(&mut computed, "sin", Writer::Own(|c| one(c).map(drop), |e, s| e.cells(s, one, "{y} = {a}.sin();")));
         add(&mut computed, "causal_inf", Writer::Own(|c| three(c).map(drop), |e, s| e.cells(s, three, "{y} = if {c} <= {b} { {a} } else { f64::NEG_INFINITY };")));

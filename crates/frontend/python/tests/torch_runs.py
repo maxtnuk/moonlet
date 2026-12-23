@@ -1171,6 +1171,54 @@ for how in [
     case(f"extremes/{how}", "extremes", extremes, how=how)
 
 
+# −Σ p · log p of a softmax
+
+
+def entropy(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    x = rand(1, 4, 6)
+    whole = x.softmax(-1)
+    right = -(whole * whole.log()).sum(-1)
+    a, sa = piece(x, 0, k, 2)
+    log.input("x", a, sa)
+    p = a.softmax(-1)
+    match how:
+        case "log_softmax":
+            y = p * F.log_softmax(a, -1)
+        case "log1p":
+            y = p * torch.log1p(p - 1)
+        case "a factor taken off later":
+            y = p * ((p * 2).log() - math.log(2))
+        case "a factor in the logarithm":
+            y = p * (p * 2).log()
+        case "to base 2":
+            y = p * p.log2()
+        case "no logarithm":
+            y = p * p
+        case "of the input":
+            y = p * a.abs().log()
+        case "exp for log":
+            y = p * p.exp()
+        case _:
+            y = p * p.log()
+    y = gather(-y.sum(-1), 0)
+    log.result(y)
+    return y, right
+
+
+for how in [
+    "right",
+    "log_softmax",
+    "log1p",
+    "a factor taken off later",
+    "a factor in the logarithm",
+    "to base 2",
+    "no logarithm",
+    "of the input",
+    "exp for log",
+]:
+    case(f"entropy/{how}", "entropy", entropy, how=how)
+
+
 # sums over the axis that is cut and over the other one
 
 

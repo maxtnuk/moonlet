@@ -28,4 +28,5 @@ program
   chip:e18: amax z[tok, ffn] over=ffn → top : {tok:4} f64 ^  after(chip:e17)
   chip:e19: sub z[tok, ffn], top[tok] → below : {tok:4, ffn:4} f64 ^  after(chip:e17, chip:e18)
   chip:e20: topk below[tok, ffn] over=ffn k=best:2 → most : {tok:4, best:2} f64 ^, where : {tok:4, best:2} i32 ^  after(chip:e19)
-  return below, most, where
+  chip:e21: log r[tok, ffn] → same : {tok:4, ffn:4} f64 ^  after(chip:e6)
+  return below, most, where, same

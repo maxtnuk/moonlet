@@ -49,7 +49,7 @@ What is understood, of the operations that PyTorch does:
 
 | In the system | In the run |
 |---|---|
-| `matmul`, `add`, `sub`, `mul`, `div`, `maximum`, `minimum`, `sqrt`, `silu`, `exp`, `cos`, `sin`, `softmax`, `topk`, `convert` | the same, also `addmm`, and views and `cat` in between |
+| `matmul`, `add`, `sub`, `mul`, `div`, `maximum`, `minimum`, `sqrt`, `silu`, `exp`, `log`, `cos`, `sin`, `softmax`, `topk`, `convert` | the same, also `addmm`, and views and `cat` in between |
 | `clamp_min`, `clamp_max` | `clamp` with one bound or both, `clamp_min`, `clamp_max`, and `relu` for `clamp_min` with `by=0`. Also with numbers around it: `F.relu(x + 0.5) - 0.5` is `clamp_min x by=-0.5`, and `-(-x).clamp(max=0.5)` too |
 | `maximum`, `minimum` | also with the same numbers in both operands: `-torch.minimum(-x, -w)` |
 | `sum` | `sum` along one dimension, also of a piece, which gives a part of the sum, and `torch.einsum("th->t", x)`. `mean` is a `sum` and a `scale` |

@@ -359,6 +359,20 @@ program
   chip:e6: add d[tok/chip, hidden], e[tok/chip, hidden] → f.s : {tok:4/chip, hidden:6} f32  after(chip:e4, chip:e5)
   nvswitch:ag1: all_gather f.s group=chip axis=tok order=[0 1] → f : {tok:4, hidden:6} f32 ^  after(chip:e6)
   return f
+=== entropy
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:4/chip, hidden:6} f32
+  chip:e1: softmax x[tok/chip, hidden] over=hidden → p : {tok:4/chip, hidden:6} f32  after(chip:ld1)
+  chip:e2: log p[tok/chip, hidden] → l : {tok:4/chip, hidden:6} f32  after(chip:e1)
+  chip:e3: mul p[tok/chip, hidden], l[tok/chip, hidden] → m : {tok:4/chip, hidden:6} f32  after(chip:e1, chip:e2)
+  chip:e4: sum m[tok/chip, hidden] over=hidden → n : {tok:4/chip} f32  after(chip:e3)
+  chip:e5: scale n[tok/chip] by=-1 → f.s : {tok:4/chip} f32  after(chip:e4)
+  nvswitch:ag1: all_gather f.s group=chip axis=tok order=[0 1] → f : {tok:4} f32 ^  after(chip:e5)
+  return f
 === sums
 topology
   level chip device

@@ -268,10 +268,10 @@ pub(crate) enum Reader<'a> {
 /// Whether an operation can make the same of `x · a` and of `x · b`.
 pub(crate) fn undone(reader: Reader, elem: &str, a: &Linear, b: &Linear) -> bool {
     match reader {
-        // softmax(x + 1) is softmax(x), cos(-x) is cos(x), and exp(-x) can be what is divided by. sqrt((x + 1) · 4) is sqrt(x + 1) · 2
+        // softmax(x + 1) is softmax(x), cos(-x) is cos(x), and exp(-x) can be what is divided by. sqrt((x + 1) · 4) is sqrt(x + 1) · 2, and log((x + 1) · 4) is log(x + 1) + log 4
         Reader::Line("softmax") => Linear { plus: b.plus, ..*a }.compared(elem, b) != Compared::Different,
         Reader::Line("exp" | "cos" | "sin") => compared(elem, a.by.abs(), b.by.abs()) != Compared::Different,
-        Reader::Line("sqrt") if a.by / b.by > 0.0 => a.compared(elem, &b.scaled(a.by / b.by)) != Compared::Different,
+        Reader::Line("sqrt" | "log") if a.by / b.by > 0.0 => a.compared(elem, &b.scaled(a.by / b.by)) != Compared::Different,
         _ => a.compared(elem, b) != Compared::Different,
     }
 }
@@ -311,7 +311,7 @@ impl Numbers {
             (l, None) if l.by == 1.0 => format!("offset by={:?} of {name}, which the system does not compute", l.plus),
             (l, None) => format!("{}, which the system does not compute", l.of(&name)),
         };
-        Lost { why, place: self.place.clone(), sure, told: false, way: false }
+        Lost { why, place: self.place.clone(), sure, told: false, way: false, back: None }
     }
 }
 

@@ -41,7 +41,7 @@ impl Device for Strict {
         "strict"
     }
     fn supports(&self, c: &Compute) -> Result<(), Reason> {
-        let known = ["matmul", "mul", "add", "sub", "div", "scale", "offset", "maximum", "minimum", "clamp_min", "clamp_max", "sqrt", "silu", "exp", "cos", "sin", "convert", "softmax", "rmsnorm", "rotate_half", "amax", "join", "topk", "sum", "sumsq", "rmsnorm_apply", "lookup", "update", "position", "causal_inf", "causal_zero"];
+        let known = ["matmul", "mul", "add", "sub", "div", "scale", "offset", "maximum", "minimum", "clamp_min", "clamp_max", "sqrt", "silu", "exp", "log", "cos", "sin", "convert", "softmax", "rmsnorm", "rotate_half", "amax", "join", "topk", "sum", "sumsq", "rmsnorm_apply", "lookup", "update", "position", "causal_inf", "causal_zero"];
         if known.contains(&c.op.mnemonic()) { Ok(()) } else { Err("unknown".into()) }
     }
     fn memories(&self) -> &[Name] {
@@ -189,6 +189,7 @@ impl Store for Memory<'_> {
             }
             "silu" => over(0, &y.axes)?.iter().map(|x| x / (1.0 + (-x).exp())).collect(),
             "exp" => over(0, &y.axes)?.iter().map(|x| x.exp()).collect(),
+            "log" => over(0, &y.axes)?.iter().map(|x| x.ln()).collect(),
             "cos" => over(0, &y.axes)?.iter().map(|x| x.cos()).collect(),
             "sin" => over(0, &y.axes)?.iter().map(|x| x.sin()).collect(),
             "convert" => over(0, &y.axes)?,

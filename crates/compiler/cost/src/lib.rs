@@ -54,7 +54,7 @@ pub struct ComputeFacts {
     /// Bytes read from values on the device. 0 for `load`, which reads from outside.
     pub bytes_read: u64,
     pub bytes_written: u64,
-    /// `None` for `div`, `sqrt`, `rmsnorm`, `rmsnorm_apply`, `softmax`, `silu`, `exp`, `cos` and `sin`: they mix in divisions, roots and exponentials, so a count of multiplications does not describe them.
+    /// `None` for `div`, `sqrt`, `rmsnorm`, `rmsnorm_apply`, `softmax`, `silu`, `exp`, `log`, `cos` and `sin`: they mix in divisions, roots, exponentials and logarithms, so a count of multiplications does not describe them.
     /// Also `None` if the definition of an instruction does not say it ([`moonlet::ops::Muls`]).
     pub muls: Option<u64>,
 }

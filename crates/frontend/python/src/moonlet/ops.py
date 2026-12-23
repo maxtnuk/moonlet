@@ -23,6 +23,7 @@ __all__ = [
     "exp",
     "flatten",
     "join",
+    "log",
     "maximum",
     "minimum",
     "op",
@@ -114,6 +115,11 @@ def silu(x: Tensor) -> Tensor:
 def exp(x: Tensor) -> Tensor:
     """e to the power of each cell."""
     not_run("exp")
+
+
+def log(x: Tensor) -> Tensor:
+    """The natural logarithm of each cell. For that of a number, write `math.log`."""
+    not_run("log")
 
 
 def sqrt(x: Tensor) -> Tensor:
@@ -234,6 +240,7 @@ ALL: dict[Callable[..., Any], str] = {
         minimum,
         silu,
         exp,
+        log,
         sqrt,
         cos,
         sin,

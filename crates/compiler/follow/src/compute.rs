@@ -31,6 +31,8 @@ pub(crate) struct Lost {
     pub(crate) told: bool,
     /// Whether the operation is none of the system. Then it can still be on another way to a value of the system.
     pub(crate) way: bool,
+    /// The operation that gives back what was there before: `log` after `exp`, and `exp` after `log`. Then this was no mistake.
+    pub(crate) back: Option<&'static str>,
 }
 
 /// What a tensor is: a piece of each of these, which are the same up to the names of the axes.
@@ -90,7 +92,7 @@ impl Step {
             Step::Other(o) => return o.lost(program, reader),
             Step::Made(_) => "numbers that the run makes without an input, and that the system does not have".into(),
         };
-        Lost { why, place: place.into(), sure: false, told: false, way: false }
+        Lost { why, place: place.into(), sure: false, told: false, way: false, back: None }
     }
 }
 
@@ -117,7 +119,7 @@ pub(crate) enum Made {
 
 impl Computer<'_> {
     pub(crate) fn lost(&self, sure: bool, why: impl Into<String>) -> Lost {
-        Lost { why: why.into(), place: self.call.place.clone(), sure, told: false, way: false }
+        Lost { why: why.into(), place: self.call.place.clone(), sure, told: false, way: false, back: None }
     }
 
     fn unknown(&self, what: &str) -> Lost {
@@ -261,7 +263,7 @@ impl Computer<'_> {
             "square" => vec![self.elementwise("mul", self.read("self")?, self.read("self")?, outs[0])],
             "pow" if *self.call.arg("exponent") == Arg::Number(2.0) => vec![self.elementwise("mul", self.read("self")?, self.read("self")?, outs[0])],
             "pow" if *self.call.arg("exponent") == Arg::Number(0.5) => vec![self.unary("sqrt", outs[0], None)],
-            "silu" | "sqrt" | "exp" | "cos" | "sin" => vec![self.unary(plain, outs[0], None)],
+            "silu" | "sqrt" | "exp" | "log" | "cos" | "sin" => vec![self.unary(plain, outs[0], None)],
             "softmax" | "_softmax" | "_safe_softmax" => vec![self.unary("softmax", outs[0], Some(whole("dim").ok_or_else(|| self.unknown(""))?))],
             "topk" if *self.call.arg("largest") == Arg::Bool(true) && *self.call.arg("sorted") == Arg::Bool(true) => return self.topk(outs),
             "embedding" => vec![self.lookup("weight", self.call.arg("indices"), 0, outs[0])],
@@ -660,7 +662,8 @@ impl Computer<'_> {
         if let Some(step) = self.call.arg("self").tensor().and_then(|t| (self.step)(t)) {
             return Err(step.lost(self.program, Reader::Line(name), &self.call.place));
         }
-        self.unary_of(name, &self.read("self")?, out, over)
+        let x = self.read("self").map_err(|e| Lost { sure: e.sure && e.back != Some(name), ..e })?;
+        self.unary_of(name, &x, out, over)
     }
 
     /// `over`: a dimension that the operation needs all of.
@@ -799,7 +802,12 @@ impl Computer<'_> {
         if x[0].sums.is_empty() {
             return Ok(());
         }
-        Err(self.lost(true, format!("{name} of {}, before the ranks added up their parts", self.program.name(&x[0]))))
+        let back = match name {
+            "exp" => Some("log"),
+            "log" => Some("exp"),
+            _ => None,
+        };
+        Err(Lost { back, ..self.lost(true, format!("{name} of {}, before the ranks added up their parts", self.program.name(&x[0]))) })
     }
 
     /// The axis that this dimension is all of.
@@ -898,10 +906,10 @@ impl Computer<'_> {
             None => "which the system does not compute".into(),
         };
         // other numbers of tokens can be the same ones, counted from the end or in a piece of a table
-        // a softmax can be written with exp, a rotation in many ways, √(x ⊙ w) as √x ⊙ √w, and the
+        // a softmax can be written with exp, a rotation in many ways, √(x ⊙ w) as √x ⊙ √w, log(x ⊙ w) as log x + log w, and the
         // sum of x ⊙ w as x @ w, or that of x · 2 as twice that of x. So can the largest, which topk, amax and a sort all give
         let sums = name == "matmul" && self.program.whole.all().iter().any(|e| e.op == "sum");
-        let part = sums || matches!(name, "exp" | "cos" | "sin" | "sqrt" | "sum" | "amax" | "topk") || norm::can_begin(self, name, reads);
+        let part = sums || matches!(name, "exp" | "log" | "cos" | "sin" | "sqrt" | "sum" | "amax" | "topk") || norm::can_begin(self, name, reads);
         // the system can take one entry first, and a program last: x[-1] @ w and (x @ w)[-1]
         let later = |e: &Expr| e.op == "select" && e.attrs[0].strip_prefix("axis=").is_some_and(|a| reads.iter().any(|p| p.dims.iter().flatten().any(|d| d.axis == a)));
         // a number can come later, x ⊙ w · 2 and (x · 2) ⊙ w, but not after softmax, or whatever reads just this value with a number
@@ -1209,6 +1217,16 @@ aten::embedding(weight=%1, indices=%2) -> %3:float32[3,4]&3 @ f.py:2\nresult %3 
     fn a_number_and_a_part_of_a_sum(op: &str) -> String {
         sum(&format!("aten::{op}(self=%2, other=0.5, alpha=1) -> %3:float32[6]&3 @ f.py:2\n\
 begin 0 c10d::allreduce_(tensors=[%3]) group 0 [0,1] reduce sum @ f.py:3\nwaited 0\nresult %3 @ f.py:4\n"))
+    }
+
+    /// `exp` and `log` take each other back, also on a part of a sum.
+    #[test_case("exp", "log" => "unclear: all_reduce of something else than the system has: exp of c.p, before the ranks added up their parts (f.py:2)"; "log after exp")]
+    #[test_case("log", "exp" => "unclear: all_reduce of something else than the system has: log of c.p, before the ranks added up their parts (f.py:2)"; "exp after log")]
+    #[test_case("exp", "exp" => "different: all_reduce of something else than the system has: exp of c.p, before the ranks added up their parts (f.py:2)"; "exp twice")]
+    #[test_case("sqrt", "log" => "different: all_reduce of something else than the system has: sqrt of c.p, before the ranks added up their parts (f.py:2)"; "log after something else")]
+    fn a_function_and_its_inverse_on_a_part_of_a_sum(first: &str, then: &str) -> String {
+        sum(&format!("aten::{first}(self=%2) -> %3:float32[6]&3 @ f.py:2\naten::{then}(self=%3) -> %4:float32[6]&4 @ f.py:2\n\
+begin 0 c10d::allreduce_(tensors=[%4]) group 0 [0,1] reduce sum @ f.py:3\nwaited 0\nresult %4 @ f.py:4\n"))
     }
 
     /// An exchange writes to a tensor that got another shape after it began.

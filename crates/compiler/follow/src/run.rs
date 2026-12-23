@@ -109,7 +109,7 @@ fn understood(call: &Call) -> Option<(Moves, Rc<Tensor>, Vec<Rc<Tensor>>)> {
 }
 
 fn lost(sure: bool, why: impl Into<String>, place: &str) -> Lost {
-    Lost { why: why.into(), place: place.into(), sure, told: false, way: false }
+    Lost { why: why.into(), place: place.into(), sure, told: false, way: false, back: None }
 }
 
 /// Whether these are the same cells of two values with the same axes.

@@ -66,7 +66,7 @@ const NOT_SEEN: [&str; 2] = ["module/same piece", "scales/wrong"];
 fn nothing_wrong_matches() {
     let matching = |right: bool| RUNS.iter().filter(move |(n, r)| r.right == right && said(n, None).starts_with("matches")).map(|(n, _)| n.as_str());
     assert_eq!(matching(false).collect::<Vec<_>>(), NOT_SEEN);
-    assert_eq!((RUNS.len(), matching(true).count()), (269, 98));
+    assert_eq!((RUNS.len(), matching(true).count()), (278, 99));
 }
 
 /// The system is the one of the run, or the one given.
@@ -86,7 +86,7 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 }
 
 #[test_case("product/f64", "different: rank 0 1: the input x is f64, and f32 in the system"; "element types")]
-#[test_case("product/function", "unclear: rank 0 1, torch_runs.py:"; "a function that is not known")]
+#[test_case("product/function", "unclear: rank 0 1, torch_runs.py:"; "exp and then log")]
 #[test_case("product/alias", "memory that was written through another tensor"; "another tensor on the same memory")]
 #[test_case("product/async no wait", ": the result is not y: the result of the all_reduce at "; "never waited")]
 #[test_case("product/async, used before wait", "is used before it is waited for"; "waited too late")]
@@ -139,6 +139,9 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("extremes/another bound", "clamp_max of b by=0.5, and the system has by=1 (torch_runs.py:"; "another bound")]
 #[test_case("extremes/upper bound first", "clamp_max of a by=1, which the system does not compute (torch_runs.py:"; "bounds in another order")]
 #[test_case("extremes/only one bound", "sqrt of b, which the system does not compute (torch_runs.py:"; "a bound left out")]
+#[test_case("entropy/a factor taken off later", "unclear: rank 0 1, torch_runs.py:"; "a factor in a logarithm that is taken off later")]
+#[test_case("entropy/exp for log", "exp of p, which the system does not compute (torch_runs.py:"; "exp for log")]
+#[test_case("entropy/log_softmax", "_log_softmax, which is not understood here (torch_runs.py:"; "a function that is not known")]
 #[test_case("extremes/no root", "add of c and e, which the system does not compute (torch_runs.py:"; "a root left out")]
 #[test_case("extremes/bounds that are tensors", "unclear: rank 0 1, torch_runs.py:"; "bounds that are not in the text")]
 #[test_case("extremes/relu with wrong numbers", "b · -1.0 + 0.5, which the system does not compute (torch_runs.py:"; "a wrong number before a relu")]
@@ -246,7 +249,7 @@ fn broken(line: &str, all: &[&str]) -> Vec<String> {
     let mut new: Vec<String> = [
         ("order=[0 1]", "order=[1 0]"), (" silu ", " softmax "), (" add ", " mul "), (" mul ", " add "), (" div ", " add "), ("over=k ", "over=tok "), ("k=best:1", "k=best:2"), ("best:1", "best:2"),
         ("f,two→g", "two,f→g"), ("g→f:4,two:2", "g→two:2,f:4"), ("f32", "f64"), ("f64", "f32"), ("group=core", "group=board"), ("group=board", "group=core"),
-        (" maximum ", " minimum "), (" minimum ", " maximum "), (" clamp_min ", " clamp_max "), (" clamp_max ", " clamp_min "), ("by=1", "by=0.5"), (" sqrt ", " silu "), (" sum ", " sumsq "), (" amax ", " sum "), ("eps=0.1", "eps=0.01"), ("over=hidden", "over=tok"), ("over=t ", "over=g "), (" rmsnorm ", " softmax "), ("contract=hd", "contract=kv"), ("lookup a[", "lookup b["),
+        (" maximum ", " minimum "), (" minimum ", " maximum "), (" clamp_min ", " clamp_max "), (" clamp_max ", " clamp_min "), ("by=1", "by=0.5"), (" sqrt ", " silu "), (" log ", " exp "), (" sum ", " sumsq "), (" amax ", " sum "), ("eps=0.1", "eps=0.01"), ("over=hidden", "over=tok"), ("over=t ", "over=g "), (" rmsnorm ", " softmax "), ("contract=hd", "contract=kv"), ("lookup a[", "lookup b["),
     ].iter().filter(|(a, _)| !(a.starts_with("order=") && line.contains("op=sum"))).map(|(a, b)| line.replace(a, b)).collect(); // a + b is b + a
     let made: Vec<&str> = all.iter().filter_map(|l| l.rsplit_once(" → ")?.1.split_once(" : ")).map(|x| x.0).collect();
     let Some((left, rest)) = line.split_once(" → ") else { return made.iter().map(|m| format!("  return {m}")).collect() };

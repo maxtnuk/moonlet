@@ -12,7 +12,7 @@ net(x : {tok, hidden}):
 net(x : {tok, hidden}):
   return fourier(x)
 #        ^ there is no function or operation fourier
-#        help: the operations are amax, cos, exp, maximum, minimum, outer, position, rmsnorm, rotate_half, silu, sin, softmax, sqrt, sum, topk. An op line defines another one
+#        help: the operations are amax, cos, exp, log, maximum, minimum, outer, position, rmsnorm, rotate_half, silu, sin, softmax, sqrt, sum, topk. An op line defines another one
 
 --- an operation without its axis
 net(x : {tok, hidden}, w : {hidden, ffn}):

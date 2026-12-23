@@ -62,6 +62,7 @@ fn computed(op: &str, attrs: &[String], x: Point, y: Option<Point>, over: bool) 
         "offset" => number("by=").map(|n| x.map(|v| v + n)),
         "silu" => each(|v| v / (1.0 + (-v).exp())),
         "exp" => each(f64::exp),
+        "log" => each(f64::ln),
         "cos" => each(f64::cos),
         "sin" => each(f64::sin),
         "sqrt" => each(f64::sqrt),
@@ -124,11 +125,11 @@ pub(crate) fn points(program: &Program) -> Vec<Option<Point>> {
     all
 }
 
-/// Which values of the system have no numbers because of a sum, the largest cells along an axis, or a root of a negative one. That a tensor of the run is none of these cannot be said.
+/// Which values of the system have no numbers because of a sum, the largest cells along an axis, or a root or logarithm of a negative one. That a tensor of the run is none of these cannot be said.
 pub(crate) fn blind(all: &[Expr], points: &[Option<Point>]) -> Vec<bool> {
     let mut blind: Vec<bool> = vec![];
     for (e, p) in all.iter().zip(points) {
-        blind.push(p.is_none() && (matches!(e.op.as_str(), "sqrt" | "sum" | "amax" | "topk" | "top_k") || e.reads.iter().any(|r| blind[*r])));
+        blind.push(p.is_none() && (matches!(e.op.as_str(), "sqrt" | "log" | "sum" | "amax" | "topk" | "top_k") || e.reads.iter().any(|r| blind[*r])));
     }
     blind
 }
@@ -332,7 +333,7 @@ impl Computer<'_> {
             "square" => ("mul", get("self")?, get("self")?),
             "pow" if *arg("exponent") == Arg::Number(2.0) => ("mul", get("self")?, get("self")?),
             "pow" if *arg("exponent") == Arg::Number(0.5) => ("sqrt", get("self")?, Operand::number(1.0)),
-            "exp" | "cos" | "sin" | "sqrt" => (op, get("self")?, Operand::number(1.0)),
+            "exp" | "log" | "cos" | "sin" | "sqrt" => (op, get("self")?, Operand::number(1.0)),
             "_to_copy" if out.dtype.contains("float") => ("convert", get("self")?, Operand::number(1.0)),
             "expand" | "transpose" | "t" | "permute" | "view" | "_unsafe_view" | "reshape" | "clone" | "unsqueeze" | "squeeze" | "contiguous" | "detach" | "alias" if same("self") => {
                 let x = get("self")?;
@@ -509,6 +510,11 @@ program
     #[test_case("topk x[t] over=t k=q:1 → a : {q:1} f32, i : {q:1} i32\nselect a[q] axis=q index=0 → y : {} f32", &["amax(self=%0, dim=[0], keepdim=false) -> %9:float32[]&9"] => "unclear"; "the largest for the first of them")]
     #[test_case("scale x[t] by=2 → a : {t:6} f32\ntopk a[t] over=t k=q:2 → y : {q:2} f32, i : {q:2} i32", &["topk(self=%0, k=2, dim=0, largest=true, sorted=true) -> [%3:float32[2]&3, %4:int64[2]&4]", "mul(self=%3, other=2) -> %9:float32[2]&9"] => "unclear"; "a factor after the two largest")]
     #[test_case("topk x[t] over=t k=q:3 → a : {q:3} f32, i : {q:3} i32\nmul a[q], n[] → y : {q:3} f32", &["mul(self=%0, other=%8) -> %3:float32[6]&3", "topk(self=%3, k=3, dim=0, largest=true, sorted=true) -> [%9:float32[3]&9, %4:int64[3]&4]"] => "unclear"; "a factor before the three largest")]
+    #[test_case("mul x[t], w[t] → a : {t:6} f32\nlog a[t] → y : {t:6} f32", &["log(self=%0) -> %3:float32[6]&3", "log(self=%1) -> %4:float32[6]&4", "add(self=%3, other=%4, alpha=1) -> %9:float32[6]&9"] => "unclear"; "a logarithm of each factor")]
+    #[test_case("log x[t] → a : {t:6} f32\nlog w[t] → b : {t:6} f32\nadd a[t], b[t] → y : {t:6} f32", &["mul(self=%0, other=%1) -> %3:float32[6]&3", "log(self=%3) -> %9:float32[6]&9"] => "unclear"; "a logarithm of the product")]
+    #[test_case("log x[t] → a : {t:6} f32\nscale a[t] by=2 → y : {t:6} f32", &["mul(self=%0, other=%0) -> %3:float32[6]&3", "log(self=%3) -> %9:float32[6]&9"] => "unclear"; "a logarithm of the square")]
+    #[test_case("log x[t] → a : {t:6} f32\nmul a[t], w[t] → y : {t:6} f32", &["mul(self=%0, other=2) -> %3:float32[6]&3", "log(self=%3) -> %4:float32[6]&4", "sub(self=%4, other=0.6931471805599453, alpha=1) -> %5:float32[6]&5", "mul(self=%5, other=%1) -> %9:float32[6]&9"] => "unclear"; "a factor in a logarithm, taken off later")]
+    #[test_case("log x[t] → a : {t:6} f32\nmul a[t], w[t] → b : {t:6} f32\nexp b[t] → y : {t:6} f32", &["pow(self=%0, exponent=%1) -> %9:float32[6]&9"] => "unclear"; "a power")]
     #[test_case("mul x[t], w[t] → a : {t:6} f32\nsum a[t] over=t → y : {} f32", &["dot(self=%0, tensor=%1) -> %9:float32[]&9"] => "unclear"; "a product and a sum at once")]
     #[test_case("matmul x[t], w[t] contract=t → y : {} f32", &["mul(self=%0, other=%1) -> %3:float32[6]&3", "sum(self=%3, dim=[0], keepdim=false, dtype=none) -> %9:float32[]&9"] => "unclear"; "a product and then a sum")]
     #[test_case("offset x[t] by=1 → a : {t:6} f32\nsum a[t] over=t → y : {} f32", &["sum(self=%0, dim=[0], keepdim=false, dtype=none) -> %3:float32[]&3", "add(self=%3, other=6, alpha=1) -> %9:float32[]&9"] => "unclear"; "a number once for each cell")]
@@ -521,6 +527,7 @@ program
     #[test_case("maximum x[t], w[t] → a : {t:6} f32\nscale a[t] by=0.5 → y : {t:6} f32", &["mul(self=%0, other=0.5) -> %3:float32[6]&3", "maximum(self=%3, other=%1) -> %9:float32[6]&9"] => "different"; "a factor for one operand")]
     #[test_case("maximum x[t], w[t] → a : {t:6} f32\nmul a[t], u[t] → y : {t:6} f32", &["minimum(self=%0, other=%1) -> %3:float32[6]&3", "mul(self=%3, other=%2) -> %9:float32[6]&9"] => "different"; "the smaller one")]
     #[test_case("clamp_min x[t] by=1 → a : {t:6} f32\nmul a[t], u[t] → y : {t:6} f32", &["relu(self=%0) -> %3:float32[6]&3", "mul(self=%3, other=%2) -> %9:float32[6]&9"] => "different"; "another bound")]
+    #[test_case("clamp_min x[t] by=1 → a : {t:6} f32\nscale a[t] by=2 → b : {t:6} f32\nlog b[t] → c : {t:6} f32\nmul c[t], u[t] → y : {t:6} f32", &["clamp_min(self=%0, min=1) -> %3:float32[6]&3", "log(self=%3) -> %4:float32[6]&4", "mul(self=%4, other=%2) -> %9:float32[6]&9"] => "different"; "a factor left out of a logarithm")]
     fn mistakes(made: &str, run: &[&str]) -> &'static str {
         rewritten(made, run)
     }
