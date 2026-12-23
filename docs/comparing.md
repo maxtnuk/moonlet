@@ -77,6 +77,37 @@ chain at chip:c1
 
 If the model needs something for this value that the instruction does not read, the answer is `different`. It is `unclear` if the same instruction would have to compute two things, for example because `k` and `v` are exchanged in one layer.
 
+## Did a PyTorch program do what the IR says?
+
+A program that somebody wrote for `torch.distributed` can be followed. [`examples/followed/matmul.py`](../examples/followed/matmul.py) says which tensors are the inputs, where their pieces begin, and which one is the result:
+
+```python
+with Log(sys.argv[1]) as log:
+    log.input("x", x, start=[0, 2 * rank])
+    log.input("W", W, start=[2 * rank, 0])
+    y = x @ W
+    dist.all_reduce(y)
+    if sys.argv[1] == "twice":
+        dist.all_reduce(y)
+    log.result(y)
+```
+
+Every rank writes a log, on any backend of PyTorch. `moonlet follow` compares the logs with the IR file, and needs no PyTorch:
+
+```console
+$ moonlet follow examples/matmul-2-chips.system.moonlet examples/followed/right
+matches, if the inputs have the cells that the run says
+$ moonlet follow examples/matmul-2-chips.system.moonlet examples/followed/twice
+different
+  rank 0 1, matmul.py:27: all_reduce of y, which every rank has whole, so it is counted 2 times
+```
+
+- **`different`** comes with the ranks and the line of the Python file. It means that a rank does something that the IR does not say: another value, piece, group or reduction, a result used before `wait()`, or ranks that wait for each other. The numbers can be right by chance.
+- **`unclear`** means that something in the log is not understood, such as an operation that `moonlet follow` does not know. The exit code is 0 only for `matches`.
+- **It does not see** cells that were wrong before the log began, or a kernel that computes something wrong. The log has names, shapes and the order of what happened, and no cells.
+
+It knows few operations so far ([list](../crates/compiler/follow/README.md)), and works with PyTorch 2.14 to 2.16. The [tools reference](tools-reference.md#following-a-run) describes the log.
+
 ## Where the time goes
 
 `moonlet time` runs a system 10 times and says how long every instruction takes on every device. The last line is JSON with the same numbers and more; it is left out here:

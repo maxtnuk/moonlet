@@ -1,0 +1,105 @@
+"""`moonlet.torch`. What is logged is compared with systems by the crate moonlet-follow. Without PyTorch, only what is said then is tested."""
+
+import subprocess
+import sys
+
+import pytest
+
+try:
+    import torch
+    import torch.distributed as dist
+    from torch_runs import CASES, run
+
+    from moonlet import torch as log
+except ModuleNotFoundError:
+    torch = None
+
+with_torch = pytest.mark.skipif(torch is None, reason="PyTorch is not installed")
+
+
+def test_the_package_does_not_import_it():
+    code = "import sys; sys.modules['torch'] = None; import moonlet; import moonlet.torch"
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, encoding="utf-8", check=False)
+    assert r.stderr.strip().endswith("ModuleNotFoundError: moonlet.torch needs PyTorch: pip install torch")
+
+
+@with_torch
+@pytest.mark.parametrize(
+    ("version", "works"), [("2.13.1", False), ("2.14.0", True), ("2.16.0+cpu", True), ("2.17.0", False), ("3.0.0", False)]
+)
+def test_versions(version, works):
+    if works:
+        log._check_version(version)
+    else:
+        with pytest.raises(ImportError, match=f"works with PyTorch 2.14 to 2.16, and this is {version}. It needs TorchDispatchMode"):
+            log._check_version(version)
+
+
+def lines(tmp_path):
+    return [line.split(" @ ")[0] for line in (tmp_path / "rank0.log").read_text().splitlines()[3:]]
+
+
+@with_torch
+def test_tensors(tmp_path):
+    a = torch.ones(2, 3)
+    with log.Log(tmp_path) as out:
+        out.input("a", a, start=[0, 0], axes=["tok", "k"])
+        b = a.t()
+        b.mul_(2)
+        out.result(b)
+    assert lines(tmp_path) == [
+        "input a %0:float32[2,3]&0 at [0,0] axes tok,k",
+        "aten::t(self=%0) -> %1:float32[3,2]&0",
+        "aten::mul_(self=!%1, other=2) -> %1",
+        "result %1",
+        "finished",
+    ]
+
+
+@with_torch
+def test_nothing_is_kept_and_no_number_comes_back(tmp_path):
+    a = torch.ones(1000)
+    with log.Log(tmp_path) as out:
+        for _ in range(3000):
+            a + a
+        assert len(out._numbers) == 1
+        assert len(out._memories) <= 1001
+    made = [line.split(" -> ")[1] for line in lines(tmp_path) if "->" in line]
+    assert len(set(made)) == 3000
+
+
+@with_torch
+def test_other_cells_make_another_tensor(tmp_path):
+    a = torch.arange(6.0)
+    b = a[:3]
+    with log.Log(tmp_path) as out:
+        out.result(b)
+        b.data = a[3:]
+        out.result(b)
+    first, _, second, _ = lines(tmp_path)
+    assert (first, second) == ("result %0:float32[3]&0", "result %3:float32[3]&0")
+
+
+@with_torch
+def test_all_is_put_back(tmp_path):
+    before = dict(vars(torch.Tensor)), dict(vars(dist.Work))
+    with pytest.raises(ValueError, match="stop"), log.Log(tmp_path):
+        raise ValueError("stop\nhere")
+    assert (dict(vars(torch.Tensor)), dict(vars(dist.Work))) == before
+    assert lines(tmp_path) == ["stopped ValueError: stop here"]
+
+
+@with_torch
+def test_one_at_a_time(tmp_path):
+    with log.Log(tmp_path), pytest.raises(RuntimeError, match="another log is open"), log.Log(tmp_path / "b"):
+        pass
+    with pytest.raises(RuntimeError, match="the log is not open"):
+        log.Log(tmp_path).result(torch.ones(1))
+
+
+@with_torch
+@pytest.mark.parametrize("name", ["product/right", "product/functional", "product/async and wait"])
+def test_a_run(name):
+    values, logs = run(name)
+    assert (values, len(logs)) == ("right", CASES[name][1])
+    assert all("waited 0\n" in text or "_wrap_tensor_autograd" in text for text in logs)

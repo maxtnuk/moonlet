@@ -272,6 +272,7 @@ softmax.logical.moonlet:2:10: mlp: the placement does not fit softmax: axis ffn 
 | `moonlet build` | 그 프로그램마다 실행 파일을 만든다 ([더 보기](running.md#실행-파일)) |
 | `moonlet compare` | 고친 IR 파일과 기준을 돌려 결과를 맞댄다 ([더 보기](comparing.md)) |
 | `moonlet same` | 아무것도 돌리지 않고 IR 파일이 모델이 말하는 것을 계산하는지 본다 ([더 보기](comparing.md#모델이-말하는-것을-계산하는가)) |
+| `moonlet follow` | PyTorch 프로그램의 기록을 IR 파일과 맞댄다 ([더 보기](comparing.md#pytorch-프로그램이-ir-이-말하는-대로-했는가)) |
 | `moonlet time` | 이 컴퓨터에서 명령마다 걸린 시간을 잰다 ([더 보기](comparing.md#시간이-어디로-가는가)) |
 | `moonlet-cost` | 명령마다 바이트, 곱셈, 지나는 연결을 세고, 직접 넣은 모델로 시간을 어림한다 ([더 보기](../../crates/compiler/cost/README.ko.md)) |
 

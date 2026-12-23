@@ -266,6 +266,10 @@ What `check()` and `compile` find is shown in the same way, for a topology or pl
 - **Two axes of a function have to be two axes in a call.** `f(x, x)` is refused for `def f[a, b](x: {a}, y: {b})`. Rename one of them first.
 - **Some names are taken:** `and`, `convert`, `dim`, `flatten`, `over`, `params`, `rename`, `repeat`, `return`, `same`, `shift`, `unflatten`, `where`. The functions `convert`, `unflatten`, `flatten` and `rename` can still be called.
 
+### Logs of a PyTorch program
+
+`moonlet.torch` writes down what a program for `torch.distributed` does, and [`moonlet follow`](../../../docs/comparing.md#did-a-pytorch-program-do-what-the-ir-says) says whether that is what an IR file says. It needs PyTorch 2.14 to 2.16. The rest of the package needs no PyTorch, and `import moonlet` does not import this module.
+
 ### Editors and type checkers
 
 Python accepts a set as an annotation, but type checkers do not know it as a type. These two lines at the top of a file turn that message off, and so does `invalid-type-form = "ignore"` under `[tool.ty.rules]` in `pyproject.toml`:
@@ -314,6 +318,7 @@ Inside of `src/moonlet`, each part only imports those above it:
 | `_text/` | text as components, writing it at the end, which Python code wrote each part, checking and compiling it |
 | `_eval/` | evaluates the source: names, expressions, operations and their definitions, calls, lines, loops, groups of weights |
 | `model.py` | `build`, which puts them together |
+| `torch.py` | writes the log of a PyTorch program; needs nothing of the others |
 
 Users import from the modules without `_`: `from moonlet.ops import dot`. The package itself shows only these modules.
 

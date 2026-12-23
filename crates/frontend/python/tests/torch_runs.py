@@ -1,0 +1,440 @@
+"""Small programs for `torch.distributed`, right ones and ones with a mistake, on gloo with random cells.
+
+    python tests/torch_runs.py <file> [<part of a name>]
+
+writes the logs of all of them to a file, which the tests of the crate moonlet-follow read, so that those need no PyTorch. Every log says
+whether the values of the run were right, which moonlet-follow does not get to know.
+"""
+
+import datetime
+import functools
+import os
+import sys
+import tempfile
+import warnings
+from collections.abc import Callable
+from pathlib import Path
+
+import torch
+import torch.distributed as dist
+import torch.distributed._functional_collectives as fc
+import torch.multiprocessing as mp
+import torch.nn.functional as F
+from torch.utils._python_dispatch import _disable_current_modes
+
+from moonlet.torch import Log
+
+type Program = Callable[[Log, int], tuple[torch.Tensor, torch.Tensor]]
+"""Gives what it computed, and what is right."""
+
+LIMIT = datetime.timedelta(seconds=6)
+CASES: dict[str, tuple[str, int, Program]] = {}
+"""Name: the system, the number of ranks, and the program."""
+
+
+def case(name: str, system: str, program: Callable[..., tuple[torch.Tensor, torch.Tensor]], ranks: int = 2, **given: object) -> None:
+    CASES[name] = (system, ranks, functools.partial(program, **given))
+
+
+def unseen[**P, T](f: Callable[P, T]) -> Callable[P, T]:
+    """Not in the log, which is about the program and not about where its inputs come from."""
+
+    @functools.wraps(f)
+    def call(*args: P.args, **kwargs: P.kwargs) -> T:
+        with _disable_current_modes():
+            return f(*args, **kwargs)
+
+    return call
+
+
+@unseen
+def rand(seed: int, *shape: int, dtype: torch.dtype = torch.float32) -> torch.Tensor:
+    return torch.randn(*shape, dtype=dtype, generator=torch.Generator().manual_seed(seed))
+
+
+f64 = functools.partial(rand, dtype=torch.float64)
+
+
+@unseen
+def piece(t: torch.Tensor, dim: int, k: int, n: int) -> tuple[torch.Tensor, list[int]]:
+    size = t.shape[dim] // n
+    start = [0] * t.dim()
+    start[dim] = k * size
+    return t.narrow(dim, k * size, size).clone(), start
+
+
+def gather(t: torch.Tensor, dim: int, group: dist.ProcessGroup | None = None) -> torch.Tensor:
+    out = [torch.empty_like(t) for _ in range(2)]
+    dist.all_gather(out, t, group=group)
+    return torch.cat(out, dim)
+
+
+# x·W over two devices
+
+
+def product(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    x, w = rand(1, 6, 4), rand(2, 4, 8)
+    right = x @ w
+    (a, sa), (b, sb) = piece(x, 1, k, 2), piece(w, 0, 0 if how == "same piece" else k, 2)
+    if how == "f64":
+        a, b = a.double(), b.double()
+    log.input("x", a, sa)
+    log.input("w", b, None if how == "no start" else sb)
+    if how == "other cells":
+        b.data = b.flip(0)
+    with torch.inference_mode(how == "inference mode"):
+        y = F.linear(a, b.t()) if how in ("linear", "inference mode") else torch.einsum("th,hf->tf", a, b) if how == "einsum" else a @ b
+    match how:
+        case "function":
+            y = y.exp().log()
+            dist.all_reduce(y)
+        case "alias":
+            y[0] = 0
+            dist.all_reduce(y)
+        case "functional":
+            y = fc.all_reduce(y, "sum", dist.group.WORLD)
+        case "functional no wait":
+            y = torch.ops._c10d_functional.all_reduce(y, "sum", "0")
+        case "async and wait":
+            work = dist.all_reduce(y, async_op=True)
+            work.wait()
+        case "async no wait":
+            dist.all_reduce(y, async_op=True)
+        case "async, used before wait":
+            work = dist.all_reduce(y, async_op=True)
+            z = y.t().contiguous()
+            work.wait()
+            y = z.t()
+        case "async, asked in a loop":
+            work = dist.all_reduce(y, async_op=True)
+            while not work.is_completed():
+                pass
+        case "written by NumPy":
+            cells = y.numpy()
+            y.copy_(y.clone())
+            cells[0] = 0
+            dist.all_reduce(y)
+        case "send and receive":
+            other = torch.empty_like(y)
+            works = [dist.isend(y, 1), dist.irecv(other, 1)] if k == 0 else [dist.irecv(other, 0), dist.isend(y, 0)]
+            [w.wait() for w in works]
+            y = y + other
+        case "one rank skips":
+            if k == 0:
+                dist.all_reduce(y)
+        case "no reduce":
+            pass
+        case "max":
+            dist.all_reduce(y, op=dist.ReduceOp.MAX)
+        case "twice":
+            dist.all_reduce(y)
+            dist.all_reduce(y)
+        case _:
+            dist.all_reduce(y)
+    log.result(y)
+    return y, right
+
+
+for how in [
+    "right",
+    "linear",
+    "einsum",
+    "functional",
+    "async and wait",
+    "no start",
+    "same piece",
+    "f64",
+    "function",
+    "alias",
+    "async no wait",
+]:
+    case(f"product/{how}", "product", product, how=how)
+for how in ["inference mode", "written by NumPy", "other cells", "send and receive"]:
+    case(f"product/{how}", "product", product, how=how)
+for how in ["async, used before wait", "async, asked in a loop", "functional no wait", "one rank skips", "no reduce", "max", "twice"]:
+    case(f"product/{how}", "product", product, how=how)
+
+
+# a small MLP, cut along ffn or along hidden
+
+
+def cut_ffn(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    x, up, down = rand(1, 8, 4), rand(2, 4, 16), rand(3, 16, 4)
+    right = F.silu(x @ up) @ down
+    (u, su), (d, sd) = piece(up, 1, k, 2), piece(down, 0, k, 2)
+    log.input("x", x, [0, 0])
+    log.input("up", u, su)
+    log.input("down", d, sd)
+    wide = x @ u
+    if how != "no silu":
+        wide = F.silu(wide)
+    y = wide @ (u.t() if how == "up for down" else d)
+    dist.all_reduce(y)
+    log.result(y)
+    return y, right
+
+
+def cut_hidden(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    x, up, down = rand(1, 8, 4), rand(2, 4, 16), rand(3, 16, 4)
+    right = F.silu(x @ up) @ down
+    (a, sa), (u, su), (d, sd) = piece(x, 1, k, 2), piece(up, 0, k, 2), piece(down, 1, k, 2)
+    log.input("x", a, sa)
+    log.input("up", u, su)
+    log.input("down", d, sd)
+    wide = a @ u
+    if how == "silu before sum":
+        wide = F.silu(wide)
+        dist.all_reduce(wide)
+    else:
+        dist.all_reduce(wide)
+        wide = F.silu(wide)
+    y = wide @ d
+    match how:
+        case "joined backwards":
+            out = [torch.empty_like(y) for _ in range(2)]
+            dist.all_gather(out, y)
+            y = torch.cat(out[::-1], 1)
+        case "joined along tok":
+            whole = torch.empty(16, 2)
+            dist.all_gather_into_tensor(whole, y)
+            y = whole.view(8, 4)
+        case "into tensor":
+            whole = torch.empty(4, 8)
+            dist.all_gather_into_tensor(whole, y.t().contiguous())
+            y = whole.t()
+        case _:
+            y = gather(y, 1)
+    log.result(y)
+    return y, right
+
+
+for how in ["right", "no silu", "up for down"]:
+    case(f"ffn cut along ffn/{how}", "cut-ffn", cut_ffn, how=how)
+for how in ["right", "into tensor", "silu before sum", "joined backwards", "joined along tok"]:
+    case(f"ffn cut along hidden/{how}", "cut-hidden", cut_hidden, how=how)
+
+
+def on_four(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    """tok over two boards, and ffn over the two cores of each."""
+    x, up, down = rand(1, 8, 4), rand(2, 4, 16), rand(3, 16, 4)
+    right = F.silu(x @ up) @ down
+    board, core = divmod(k, 2)
+    boards = [dist.new_group(ranks, timeout=LIMIT) for ranks in ([0, 1], [2, 3])]
+    cables = [dist.new_group(ranks, timeout=LIMIT) for ranks in ([0, 2], [1, 3])]
+    (a, sa), (u, su), (d, sd) = piece(x, 0, board, 2), piece(up, 1, core, 2), piece(down, 0, core, 2)
+    log.input("x", a, sa)
+    log.input("up", u, su)
+    log.input("down", d, sd)
+    y = F.silu(a @ u) @ d
+    dist.all_reduce(y, group=cables[core] if how == "other group" else None if how == "all ranks" else boards[board])
+    y = gather(y, 0, group=cables[core])
+    log.result(y)
+    return y, right
+
+
+for how in ["right", "other group", "all ranks"]:
+    case(f"ffn on four/{how}", "on-four", on_four, ranks=4, how=how)
+
+
+# softmax and a product, over the axis that is cut and over the other one
+
+
+def normed(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    x, w = rand(1, 4, 6), rand(2, 6, 4)
+    right = torch.softmax(x, 1) @ w * x[:, :4]
+    b, sb = piece(w, 1, k, 2)
+    c, sc = piece(x[:, :4], 1, k, 2)
+    log.input("x", x, [0, 0])
+    log.input("w", b, sb)
+    log.input("c", c, sc)
+    if how == "by hand":
+        e = x.exp()
+        p = e / e.sum(1, keepdim=True)
+    else:
+        p = torch.softmax(x, 0 if how == "over the other axis" else 1)
+    y = p @ b * c
+    y = gather(y, 1)
+    log.result(y)
+    return y, right
+
+
+for how in ["right", "by hand", "over the other axis"]:
+    case(f"softmax/{how}", "softmax", normed, how=how)
+
+
+# the examples in examples/reported-bugs. The system is always the right one
+
+
+def scalar(log: Log, k: int, wrong: bool) -> tuple[torch.Tensor, torch.Tensor]:
+    x, w, b = f64(1, 4, 6), f64(2, 6, 3), f64(3, 3)
+    right = x @ w + b
+    (a, sa), (c, sc) = piece(x, 1, k, 2), piece(w, 0, k, 2)
+    log.input("x", a, sa)
+    log.input("W", c, sc)
+    log.input("b", b, [0])
+    s = a @ c
+    if wrong:
+        s = s + b
+        dist.all_reduce(s)
+    else:
+        dist.all_reduce(s)
+        s = s + b
+    log.result(s)
+    return s, right
+
+
+def token(log: Log, k: int, wrong: bool) -> tuple[torch.Tensor, torch.Tensor]:
+    h, e = f64(1, 4, 3), f64(2, 3, 6)
+    right = (h @ e).topk(1, dim=1).indices
+    part, start = piece(e, 1, k, 2)
+    log.input("h", h, [0, 0])
+    log.input("E", part, start)
+    logits = h @ part
+    if not wrong:
+        logits = gather(logits, 1)
+    y = logits.topk(1, dim=1).indices
+    log.result(y)
+    return y, right
+
+
+def mean(log: Log, k: int, wrong: bool) -> tuple[torch.Tensor, torch.Tensor]:
+    nll, valid = f64(1, 6), torch.tensor([1, 1, 1, 1, 0, 0], dtype=torch.float64)
+    right = nll @ valid / valid.sum()
+    (a, sa), (v, sv) = piece(nll, 0, k, 2), piece(valid, 0, k, 2)
+    log.input("nll", a, sa)
+    log.input("valid", v, sv)
+    s, n = a @ v, v @ v
+    if wrong:
+        y = s / n
+        dist.all_reduce(y)
+        y = y / 2
+    else:
+        dist.all_reduce(s)
+        dist.all_reduce(n)
+        y = s / n
+    log.result(y)
+    return y, right
+
+
+def layout(log: Log, k: int, wrong: bool) -> tuple[torch.Tensor, torch.Tensor]:
+    w, x = f64(1, 2, 4, 3), f64(2, 5, 3)
+    right = torch.einsum("td,sfd->tfs", x, w)
+    part, start = piece(w, 1, k, 2)
+    log.input("w", part, start)
+    log.input("x", x, [0, 0])
+    out = torch.empty(8, 3, dtype=torch.float64)
+    dist.all_gather_into_tensor(out, part.permute(1, 0, 2).reshape(4, 3))
+    # the receiver takes the axes in the other order. The sizes match
+    whole = out.view(2, 4, 3).permute(1, 0, 2) if wrong else out.view(4, 2, 3)
+    y = (x @ whole.reshape(8, 3).t()).view(5, 4, 2)
+    log.result(y)
+    return y, right
+
+
+def scales(log: Log, k: int, wrong: bool) -> tuple[torch.Tensor, torch.Tensor]:
+    """Stands for nvfp4, which PyTorch does not have: 16 cells along hidden share the largest one. The system says f32."""
+
+    def rounded(t: torch.Tensor) -> torch.Tensor:
+        n = min(16, t.shape[0])
+        largest = t.view(-1, n, 8).abs().amax(1, keepdim=True).expand(-1, n, 8).reshape(t.shape) / 7
+        return (t / largest).round() * largest
+
+    x, w = rand(1, 6, 32), rand(2, 32, 8)
+    right = x @ rounded(w)
+    a, sa = piece(x, 1, k, 4)
+    part, start = piece(w, 0, k, 4)
+    # each device rounds the 8 cells that it has
+    part = rounded(part) if wrong else piece(rounded(w), 0, k, 4)[0]
+    log.input("x", a, sa)
+    log.input("w", part, start)
+    y = a @ part
+    dist.all_reduce(y)
+    log.result(y)
+    return y, right
+
+
+for wrong in [False, True]:
+    last = "wrong" if wrong else "right"
+    case(f"scalar-added-too-often/{last}", "scalar-added-too-often", scalar, wrong=wrong)
+    case(f"token-from-a-piece/{last}", "token-from-a-piece", token, wrong=wrong)
+    case(f"mean-of-means/{last}", "mean-of-means", mean, wrong=wrong)
+    case(f"pieces-in-another-layout/{last}", "pieces-in-another-layout", layout, wrong=wrong)
+    case(f"scales/{last}", "scales", scales, ranks=4, wrong=wrong)
+
+
+def gathers(log: Log, k: int, order: str, groups: int, overlap: bool = False) -> tuple[torch.Tensor, torch.Tensor]:
+    """Rank 1 can start the second gather first, as a scheduler that only follows `after` may do."""
+    a, b = f64(1, 4, 3), f64(2, 4, 3)
+    right = a + b
+    (p, sp), (q, sq) = piece(a, 0, k, 2), piece(b, 0, k, 2)
+    group = [dist.new_group([0, 1], timeout=LIMIT) for _ in range(groups)] * 2
+    log.input("a", p, sp)
+    log.input("b", q, sq)
+    second_first = order == "b first" or order == "two orders" and k == 1
+    if overlap:
+        # both are under way at the same time
+        outs = [[torch.empty_like(t) for _ in range(2)] for t in (p, q)]
+        works = {j: dist.all_gather(outs[j], (p, q)[j], group=group[j], async_op=True) for j in ((1, 0) if second_first else (0, 1))}
+        for j in (0, 1):
+            works[j].wait()
+        x, y = (torch.cat(out, 0) for out in outs)
+    elif second_first:
+        y = gather(q, 0, group=group[1])
+        x = gather(p, 0, group=group[0])
+    else:
+        x = gather(p, 0, group=group[0])
+        y = gather(q, 0, group=group[1])
+    z = x + y
+    log.result(z)
+    return z, right
+
+
+for order in ["one order", "two orders", "b first"]:
+    for groups in [1, 2]:
+        case(f"gathers-without-order/{order}, groups {groups}", "gathers-without-order", gathers, order=order, groups=groups)
+        case(
+            f"gathers-without-order/{order}, groups {groups}, overlap",
+            "gathers-without-order",
+            gathers,
+            order=order,
+            groups=groups,
+            overlap=True,
+        )
+
+
+def one_rank(rank: int, name: str, folder: str) -> None:
+    warnings.simplefilter("ignore")
+    torch.set_num_threads(1)
+    _, ranks, program = CASES[name]
+    dist.init_process_group("gloo", init_method=f"file://{folder}/store", rank=rank, world_size=ranks, timeout=LIMIT)
+    values = "stopped"
+    try:
+        with Log(folder) as log:
+            y, right = program(log, rank)
+        same = y.shape == right.shape and torch.allclose(y.double(), right.double(), rtol=1e-4, atol=1e-5)
+        values = "right" if same else "wrong"
+    except RuntimeError:
+        pass
+    Path(folder, f"values{rank}").write_text(values)
+    # a group in which a rank gave up may wait for it at the end
+    os._exit(0)
+
+
+def run(name: str) -> tuple[str, list[str]]:
+    """Whether the values were right, and the logs."""
+    ranks = CASES[name][1]
+    with tempfile.TemporaryDirectory() as folder:
+        mp.spawn(one_rank, (name, folder), nprocs=ranks)
+        values = {Path(folder, f"values{k}").read_text() for k in range(ranks)}
+        return "right" if values == {"right"} else "wrong", [Path(folder, f"rank{k}.log").read_text() for k in range(ranks)]
+
+
+def main(file: str, part: str = "") -> None:
+    with open(file, "w", encoding="utf-8") as out:
+        for name in (n for n in CASES if part in n):
+            values, logs = run(name)
+            out.write(f"=== {name} | {CASES[name][0]} | {values}\n{''.join(logs)}")
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])

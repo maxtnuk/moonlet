@@ -27,7 +27,8 @@ def test_readme():
 
 
 def test_the_package_shows_only_modules():
-    assert {n for n in vars(moonlet) if n[0] != "_"} == {*moonlet.__all__}
+    # `moonlet.torch` is there only after somebody imported it
+    assert {n for n in vars(moonlet) if n[0] != "_"} - {"torch"} == {*moonlet.__all__}
     for name in moonlet.__all__:
         module = getattr(moonlet, name)
         assert isinstance(module, types.ModuleType)
@@ -35,7 +36,7 @@ def test_the_package_shows_only_modules():
 
 
 # From below to above. Each may import what stands before it.
-PARTS = ["_native", "errors", "dtypes", "weights", "ops", "layers", "_source", "_text", "_eval", "model", "__init__"]
+PARTS = ["_native", "errors", "dtypes", "weights", "ops", "layers", "_source", "_text", "_eval", "model", "__init__", "torch"]
 
 
 def test_parts_import_only_what_is_below():

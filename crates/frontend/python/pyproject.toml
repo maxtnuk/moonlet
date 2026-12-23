@@ -54,6 +54,13 @@ extend-select = ["PLC0415", "TID251"]
 # a shape such as {tok, hidden} is a set, which is no type
 invalid-type-form = "ignore"
 
+# PyTorch is not among what this package needs
+[[tool.ty.overrides]]
+include = ["src/moonlet/torch.py"]
+
+[tool.ty.overrides.rules]
+import-not-found = "ignore"
+
 [tool.ty.src]
 include = ["src", "examples"]
 exclude = ["examples/mistakes.py"]
