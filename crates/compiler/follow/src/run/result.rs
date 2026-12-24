@@ -137,6 +137,27 @@ mod tests {
         padded("{tok:1▹2/chip, h:2} f32", [&SAME.replace("[3,2]", "[1,2]"), second]).split(':').next().unwrap().to_string()
     }
 
+    /// The last lines of the system only put the axes of `y` in the order of the result: {h, tok} from {tok, h}, each of 2 cells for a device.
+    #[test_case("aten::transpose(self=%1, dim0=0, dim1=1) -> %2:float32[2,2]&1 @ f.py:2\n", "2" => "matches"; "in the order of the system")]
+    #[test_case("", "1" => "different: rank 0 1, f.py:3: the result is f with its cells in another order"; "as they were computed")]
+    #[test_case("aten::transpose(self=%0, dim0=0, dim1=1) -> %2:float32[2,2]&0 @ f.py:2\n", "2" => "different: rank 0 1, f.py:3: the result is x, and f in the system"; "another value")]
+    fn a_result_in_another_order(turn: &str, last: &str) -> String {
+        let lines = [
+            "chip:ld1: load x ← ext → x : {tok:4/chip, h:2} f32",
+            "chip:e1: silu x[tok/chip, h] → y : {tok:4/chip, h:2} f32  after(chip:ld1)",
+            "chip:e2: position axis=n1 → p : {n1:1} i32 ^",
+            "chip:e3: offset p[n1] by=1 → i : {n1:1} i32 ^  after(chip:e2)",
+            "chip:e4: convert i[n1] → one : {n1:1} f32 ^  after(chip:e3)",
+            "chip:e5: mul one[n1], y[tok/chip, h] → table : {n1:1, tok:4/chip, h:2} f32  after(chip:e4, chip:e1)",
+            "chip:e6: position axis=h → q : {h:2} i32 ^",
+            "chip:e7: scale q[h] by=0 → none : {h:2} i32 ^  after(chip:e6)",
+            "chip:e8: lookup table[n1, tok/chip, h], none[h] axis=n1 → f : {h:2, tok:4/chip} f32  after(chip:e5, chip:e7)",
+        ];
+        let system = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  {}\n  return f\n", lines.join("\n  "));
+        let log = |k: usize| (k.to_string(), format!("moonlet log 1\nrank {k} of 2\ninput x %0:float32[2,2]&0 at [{},0]\naten::silu(self=%0) -> %1:float32[2,2]&1 @ f.py:1\n{turn}result %{last} @ f.py:3\nfinished\n", 2 * k));
+        told(&system, &[log(0), log(1)])
+    }
+
     /// The system makes the result larger at the end, or smaller.
     #[test_case("bf16", "bfloat16", "f32" => "unclear"; "a type that has all numbers of the other one")]
     #[test_case("f32", "float32", "bf16" => "different"; "a type that rounds them")]

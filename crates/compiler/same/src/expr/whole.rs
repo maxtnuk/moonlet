@@ -1,13 +1,15 @@
 //! What a system computes, to compare something else than a model with it, such as what a run did.
 
 use super::lines::Lines;
+use super::moved::Longer;
 use super::{Expr, Exprs, Id};
 use crate::Unclear;
 use moonlet::ops::{Instructions, Kind};
 use moonlet::{System, ValueName};
 
 /// Every value of a system as an expression over its inputs, in which nothing is divided. Two values that are computed in the same
-/// way are one expression, by the same rules as in [`same`](crate::same()).
+/// way are one expression, by the same rules as in [`same`](crate::same()). So are two of which one has the cells of the other with its axes
+/// in another order.
 pub struct Whole {
     exprs: Exprs,
     lines: Lines,
@@ -17,13 +19,20 @@ impl Whole {
     /// The system must have no violations and no loops. `known` are the instructions with parts. An input is the expression `input` with
     /// the name that the line loads, such as `W@2`.
     pub fn of(system: &System, known: &Instructions) -> Result<Whole, Unclear> {
-        let (mut exprs, mut lines) = (Exprs::default(), Lines::new(known));
+        let (mut exprs, mut lines, mut longer) = (Exprs::default(), Lines::new(known), Longer::default());
         for p in &system.program.instrs {
             if let Kind::Load { source, at: [] } = p.instr.op.kind() {
                 let id = exprs.add(Expr::input(&source.to_string(), p.instr.out.ty.elem.to_string()));
                 lines.values.insert(p.instr.out.name.clone(), id);
             } else {
+                let i = &p.instr;
+                let reads = i.op.operands().iter().map(|o| lines.read(p.at(), &o.value)).collect::<Result<Vec<_>, _>>()?;
+                if let Some(id) = longer.moved(&exprs, i, &reads) {
+                    lines.values.insert(i.out.name.clone(), id);
+                    continue;
+                }
                 lines.step(&mut exprs, p)?;
+                longer.note(&exprs, i, &reads, lines.values[&i.out.name]);
             }
         }
         Ok(Whole { exprs, lines })

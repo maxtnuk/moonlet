@@ -45,6 +45,7 @@ Of the operations that PyTorch does:
 | the first number of a `topk` | `argmax`, and the second result of `max` |
 | `mul x, x`, `sqrt` | also `x ** 2`, `x.pow(2)`, `x.square()` and `x ** 0.5` |
 | `lookup` | `F.embedding`, `table[ids]`, `index_select`, in a table that the rank has whole |
+| the lines that `compile` adds if the head of a function says another order of the axes | `transpose`, `permute`: the cells are the same, and only their order has to be that of the result |
 | `scale`, `offset` | `x * 0.5`, `x / 2`, `x + 1`, `1 - x`. Two numbers are the same if they are so in the type of the cells: `1 / 3**0.5` and `3**-0.5` in `f32`. Steps in a row count as one: `-(x * 0.25)`, `x / 2 / -2` and `x * 0.75 - x` are `scale x by=-0.25`. The number can be in a tensor that is made while the log is open: `x * torch.tensor(0.5)`. It can be anywhere in a product: `(q / 2) @ k`, and `q / 2**0.5` with `k / 2**0.5`, are `(q @ k) / 2`. In a sum both terms have it. Not in `f16`, where a product can be too large without it |
 | `select` | `x[-1]`, `x[:, 3]`, `x.select`, and `x[-1:]` |
 | `cut`, `join` | `split`, `x[2:]`, `narrow`, and `torch.cat` of the same values in the same order. `torch.stack`, if the system gives each of them an axis of one cell with a product with ones |
