@@ -175,6 +175,8 @@ different
 - **Write the step in your code in a form that is known.** Here is [the list](../crates/compiler/follow/README.md#what-is-understood). `reduce_scatter` and `all_to_all` are not known yet.
 - **For a convolution or a pooling,** use `F.pad` and `F.conv1d` in your code, and [`window`](../skills/pytorch-to-moonlet/operations.md#neighbours-along-an-axis) in the model. These two are known as the same. If either side has the windows in another way, the answer is mostly `unclear`.
 
+**A tensor that is not contiguous** can come out of `dist.all_reduce` with wrong numbers and without an error: `y[:, :4]`, or `y.t()` on some of the ranks only. Gloo does this, also in `broadcast`, `reduce`, `scatter` and `reduce_scatter`. Call them on `y.contiguous()`. Without it, `moonlet follow` says `unclear`.
+
 **`different` is about the plan.** If your code is right and the plan is not what you meant, change the model or the placement.
 
 ## 6. Check the pieces of the weights

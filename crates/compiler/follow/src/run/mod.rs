@@ -7,6 +7,7 @@ pub(crate) mod collectives;
 pub(crate) mod count;
 pub(crate) mod end;
 pub(crate) mod instead;
+pub(crate) mod layout;
 pub(crate) mod messages;
 pub(crate) mod rank;
 pub(crate) mod result;
@@ -52,6 +53,15 @@ impl From<Known> for State {
     }
 }
 
+/// What the log says when a collective starts.
+struct Begun {
+    work: usize,
+    call: Call,
+    group: Group,
+    reduce: Option<String>,
+    strides: Vec<(usize, Vec<usize>)>,
+}
+
 /// A collective that a rank started.
 struct Started {
     work: usize,
@@ -60,6 +70,8 @@ struct Started {
     /// How many of this group the rank started before.
     number: usize,
     reduce: Option<String>,
+    /// Of its tensors that have their cells in another order, or with gaps.
+    strides: Vec<(usize, Vec<usize>)>,
     /// `None` for a collective that is not understood.
     moves: Option<Moves>,
     sent: Option<Rc<Tensor>>,
@@ -203,7 +215,7 @@ impl<'a> Run<'a> {
         let Some(event) = rank.log.events.get(rank.at).cloned() else { return Ok(false) };
         match event {
             Event::Input { name, tensor, start, whole, axes } => self.input(r, &name, &tensor, Said { shape: &tensor.shape, start: start.as_deref(), whole: whole.as_deref(), axes: axes.as_deref() })?,
-            Event::Begin { work, call, group, reduce } => self.begin(r, work, call, group, reduce),
+            Event::Begin { work, call, group, reduce, strides } => self.begin(r, Begun { work, call, group, reduce, strides }),
             Event::Began { work, out } => {
                 let Some(k) = rank.started.iter().position(|s| s.work == work) else { return Err(Error::Work { rank: r, work }) };
                 if rank.started[k].targets.is_empty() {

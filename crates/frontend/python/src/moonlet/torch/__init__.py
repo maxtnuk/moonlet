@@ -33,6 +33,8 @@ This module needs PyTorch, which the rest of the package does not. A log has one
     began 0 -> …
     waited 0
 
+After the reduction, ` strides %2=[6,1]` says where the cells of `%2` are, if it is not contiguous.
+
 `%2` is a tensor, with its element type, shape and memory where these are new; `!%2` is written to.
 """
 

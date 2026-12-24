@@ -93,7 +93,15 @@ impl<'a> Reader<'a, '_> {
                 self.eat(" ")?;
                 let ranks = self.numbers()?;
                 let reduce = if self.eat(" reduce ").is_some() { Some(self.until(|c| c == ' ').to_string()) } else { None };
-                Event::Begin { work, call: Call { op, args, place: self.place()? }, group: Group { name, ranks }, reduce }
+                let mut strides = vec![];
+                if self.eat(" strides").is_some() {
+                    while self.eat(" %").is_some() {
+                        let id = self.number()?;
+                        self.eat("=")?;
+                        strides.push((id, self.numbers()?));
+                    }
+                }
+                Event::Begin { work, call: Call { op, args, place: self.place()? }, group: Group { name, ranks }, reduce, strides }
             }
             "began" => {
                 self.eat("began ")?;
@@ -222,6 +230,17 @@ mod tests {
         let [Event::Op { call, out }, Event::Result { tensor, .. }] = &events[..] else { panic!("{events:?}") };
         assert_eq!((&call.written()[0].shape[..], &tensor.shape[..], call.place.as_str()), (&[2, 3][..], &[3, 2][..], "a b.py:3"));
         assert_eq!(out.tensor(), Some(tensor));
+    }
+
+    #[test_case("" => Some(vec![]); "nothing, as in an older log")]
+    #[test_case(" strides %0=[6,1]" => Some(vec![(0, vec![6, 1])]); "one tensor")]
+    #[test_case(" strides %0=[6,1] %1=[1,4]" => Some(vec![(0, vec![6, 1]), (1, vec![1, 4])]); "two tensors")]
+    #[test_case(" strides %0" => None; "a part of it")]
+    fn where_the_cells_are(rest: &str) -> Option<Vec<(usize, Vec<usize>)>> {
+        let events = read(&format!("begin 0 c10d::f(a=[%0:int64[4,4]&0, %1:int64[4,4]&1]) group 0 [0,1] reduce sum{rest} @ f.py:1\n")).ok()?;
+        let [Event::Begin { strides, reduce, .. }] = &events[..] else { panic!("{events:?}") };
+        assert_eq!(reduce.as_deref(), Some("sum"));
+        Some(strides.clone())
     }
 
     #[test_case("aten::view(self=%1, size=[4]) -> %2:float32[4]&1 @ f.py:2\naten::mv(self=%9:float32[3,4]&9, vec=%2) -> %3:float32[3]&3 @ f.py:3\naten::pow(self=%3, exponent=2) -> %4:float32[3]&4 @ f.py:4\n" => true; "a product, and then its square")]

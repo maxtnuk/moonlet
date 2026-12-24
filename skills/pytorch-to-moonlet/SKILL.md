@@ -86,4 +86,4 @@ place mlp on G:
   chip: ffn
 ```
 
-`two-chips.topo.moonlet` has the devices: `level chip device`, and in the next line `level node = chip × 2  nvswitch bw=900`. `moonlet compile <placement> -o <system file>` finds the communication that this needs. If there is already a program for `torch.distributed`, `moonlet follow` says whether it does the same: record a run with `moonlet.torch.Log`, which takes the same `names`. In the repository of Moonlet, `docs/pytorch.md` goes through both, and `examples/llama-mlp` is an example.
+`two-chips.topo.moonlet` has the devices: `level chip device`, and in the next line `level node = chip × 2  nvswitch bw=900`. `moonlet compile <placement> -o <system file>` finds the communication that this needs. If there is already a program for `torch.distributed`, `moonlet follow` says whether it does the same: record a run with `moonlet.torch.Log`, which takes the same `names`. Call `dist.all_reduce` on `y.contiguous()` if `y` is a slice or a transpose: gloo can give wrong numbers otherwise, without an error. In the repository of Moonlet, `docs/pytorch.md` goes through both, and `examples/llama-mlp` is an example.

@@ -172,8 +172,9 @@ pub(crate) enum Event {
     /// `whole`: the shape of the tensor of which this is a piece, if PyTorch divided it.
     Input { name: String, tensor: Rc<Tensor>, start: Option<Vec<usize>>, whole: Option<Vec<usize>>, axes: Option<Vec<Joined>> },
     Op { call: Call, out: Arg },
-    /// Written before the call, so that a rank which hangs says where.
-    Begin { work: usize, call: Call, group: Group, reduce: Option<String> },
+    /// Written before the call, so that a rank which hangs says where. `strides` are those of the tensors whose cells do not stand one after the
+    /// other in memory. An older log does not say this.
+    Begin { work: usize, call: Call, group: Group, reduce: Option<String>, strides: Vec<(usize, Vec<usize>)> },
     /// The call returned. The work can still be going on.
     Began { work: usize, out: Arg },
     Waited { work: usize },

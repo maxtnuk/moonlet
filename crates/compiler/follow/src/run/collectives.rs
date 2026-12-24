@@ -4,10 +4,10 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 use crate::cells::number::elem;
 use crate::compute::{Known, Lost};
-use crate::log::{Arg, Call, Group, Tensor};
+use crate::log::{Arg, Call, Tensor};
 use crate::piece::{Piece, Unreduced};
 use crate::replay::Node;
-use crate::run::{Run, Started, State};
+use crate::run::{Begun, Run, Started, State};
 use crate::system::{Exchange, Moves};
 use crate::system::chains::Reader;
 
@@ -37,11 +37,11 @@ impl Call {
 }
 
 impl<'a> Run<'a> {
-    pub(super) fn begin(&mut self, r: usize, work: usize, call: Call, group: Group, reduce: Option<String>) {
+    pub(super) fn begin(&mut self, r: usize, Begun { work, call, group, reduce, strides }: Begun) {
         let rank = &mut self.ranks[r];
         let k = rank.started.len();
         let number = rank.started.iter().filter(|s| s.group == group && !s.is_message()).count();
-        let mut s = Started { work, group: group.clone(), number, reduce, moves: None, sent: None, given: Err(Lost::new(false, "", &call.place)), step: None, node: None, targets: vec![], made: None, nodes: vec![], waited: false, asked: None, call };
+        let mut s = Started { work, group: group.clone(), number, reduce, strides, moves: None, sent: None, given: Err(Lost::new(false, "", &call.place)), step: None, node: None, targets: vec![], made: None, nodes: vec![], waited: false, asked: None, call };
         if let Some((moves, sent, targets)) = s.call.collective() {
             s.given = rank.read(&sent, &s.call.place, self.program, Reader::Exchange(moves));
             s.step = rank.step(&sent);
@@ -111,6 +111,10 @@ impl<'a> Run<'a> {
             }
             return self.finish(calls, |place, _| Err(Lost { sure: false, ..told(place) }));
         };
+        if self.scrambled(calls) {
+            let text = format!("{} of a tensor that is not contiguous. Gloo gives wrong numbers for it, without an error. Call it on `y.contiguous()`", moves.name());
+            ranks.iter().zip(&places).for_each(|(r, place)| self.say(false, *r, place, text.clone()));
+        }
         if moves == Moves::Gather && self.gather_rows(calls, &places) {
             return;
         }
