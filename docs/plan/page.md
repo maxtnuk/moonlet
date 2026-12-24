@@ -48,7 +48,9 @@ Devices that do the same share their rows. How long a bar is depends on `Times`:
 | estimate | multiplications ÷ speed, or bytes ÷ speed of the memory, if that is longer. For communication, latency + bytes ÷ bandwidth |
 | measured | the line took in a run |
 
-The last two need the command `moonlet`: [the speeds of your devices](../cost.md#the-constants) for the estimate, and a run for the measured times. `plan.save("plan.system.moonlet")` writes the file for it:
+The estimate needs [the speeds of your devices](../python/estimate.md#the-times-on-a-page): `plan.show("plan.html", hardware=gpu)`.
+
+The measured times need a run, and the command `moonlet`. `plan.save("plan.system.moonlet")` and `gpu.save("my.constants")` write the files for it:
 
 ```bash
 moonlet run plan.system.moonlet --random 1 --times > plan.times

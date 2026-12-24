@@ -115,6 +115,7 @@ pub fn run(file: &str, seen: &Seen, times: Option<&Times>) -> Result<String, Err
         lines: json,
         clocks: &clocks,
         measured: None,
+        speeds_by: None,
         run: Some(Run { found: found(seen, &lines), unsaid, trace: ran.map(|r| r.said), modules: modules.calls }),
         memories: None,
     };

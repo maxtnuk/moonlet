@@ -79,18 +79,20 @@ fn times() {
     let system = system(PLAN);
     let page = |constants: &str| {
         let speeds = Basic::parse(&format!("muls_per_s 1e14\nmemory_bytes_per_s 2e12\nbytes_per_s.load 1e11\n{constants}")).unwrap();
-        Page::new("plan", &system).unwrap().speeds("my.constants", &speeds).html()
+        Page::new("plan", &system).unwrap().speeds("in my.constants", &speeds).html()
     };
     let all = page("latency.nvswitch 1e-6\nlatency.ib 1e-6").unwrap();
     let clocks = |page: &str| data(page)["clocks"].as_array().unwrap().iter().map(|c| json!([c["id"], c["speeds"], c["overlap"]])).collect::<Vec<_>>();
-    assert_eq!(clocks(&all), [json!(["order", null, true]), json!(["estimate", "my.constants", true]), json!(["estimate", "my.constants", false])]);
+    assert_eq!(clocks(&all), [json!(["order", null, true]), json!(["estimate", "in my.constants", true]), json!(["estimate", "in my.constants", false])]);
     let missing = page("latency.nvswitch 1e-6").unwrap_err();
     assert!(matches!(&missing, Error::NoTime { line, .. } if line == "ib:sd1"), "{missing}");
     let speeds = Basic::parse("muls_per_s 1e14\nmemory_bytes_per_s 1e-320\nbytes_per_s.load 1e11\nlatency.nvswitch 1e-6\nlatency.ib 1e-6").unwrap();
-    let endless = Page::new("plan", &system).unwrap().speeds("my.constants", &speeds).html().unwrap_err();
+    let endless = Page::new("plan", &system).unwrap().speeds("in my.constants", &speeds).html().unwrap_err();
     assert_eq!(endless.to_string(), "chip:m1 has no time: with the speeds in my.constants, it never ends");
     let page = Page::new("plan", &system).unwrap().html().unwrap();
     assert_eq!(clocks(&page), [json!(["order", null, true])]);
+    assert_eq!(data(&page)["speeds_by"], "--constants");
+    assert_eq!(data(&Page::new("plan", &system).unwrap().speeds_by("hardware=").html().unwrap())["speeds_by"], "hardware=");
 }
 
 #[test]
@@ -106,7 +108,7 @@ fn measured() {
 #[test]
 fn not_hidden() {
     let speeds = Basic::parse("muls_per_s 1e14\nmemory_bytes_per_s 2e12\nbytes_per_s.load 1e11\nlatency.nvswitch 1e-6\nlatency.ib 1e-6").unwrap();
-    let page = Page::new("plan", &system(PLAN)).unwrap().speeds("my.constants", &speeds).html().unwrap();
+    let page = Page::new("plan", &system(PLAN)).unwrap().speeds("in my.constants", &speeds).html().unwrap();
     let data = data(&page);
     let clocks = &data["clocks"];
     let at: Vec<_> = clocks[1]["exposed"].as_array().unwrap().iter().map(|e| (&data["lines"][e["line"].as_u64().unwrap() as usize]["at"], e["seconds"].as_f64().unwrap() > 0.0)).collect();

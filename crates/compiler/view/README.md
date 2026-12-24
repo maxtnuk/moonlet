@@ -4,7 +4,7 @@ A plan as one page for a browser: which device has which piece of every value, a
 
 ```rust
 let system = moonlet::System::parse_with(file, text, &known)?; // `known` can have instructions of your own
-let page = moonlet_view::Page::new(file, &system)?.speeds("my.constants", &model).html()?;
+let page = moonlet_view::Page::new(file, &system)?.speeds("in my.constants", &model).html()?;
 ```
 
 `model` is any `moonlet_cost::CostModel`. Without `speeds`, the page only has the order of the lines. `side_by_side` writes [several plans of one model](../../../docs/plan/compare.md) on one page. `run` writes a page from [the logs of a run](../../../docs/pytorch/page.md), without a plan.
