@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::rc::Rc;
 use crate::cells::number::elem;
-use crate::compute::{Known, Lost, Proof, Step};
+use crate::compute::{Known, Lost, Step};
 use crate::log::{Arg, Call, Tensor};
 use crate::piece::{Piece, Unreduced};
 use crate::replay::Node;
@@ -128,13 +128,13 @@ impl<'a> Run<'a> {
                 let text = format!("{} is not understood here", first.name());
                 calls.iter().zip(&places).for_each(|(c, place)| self.say(false, c.0, place, text.clone()));
             }
-            return self.finish(calls, |place, _| Err(told(Proof::Open, place)));
+            return self.finish(calls, |place, _| Err(told(place)));
         };
         // PyTorch refuses this, but the line of the call is there by then
         if let Some(s) = calls.iter().map(of).find(|s| moves == Moves::Gather && s.targets.len() > calls.len()) {
             let text = format!("{} over {} ranks, with {} tensors for the pieces", s.name(), calls.len(), s.targets.len());
             calls.iter().zip(&places).for_each(|(c, place)| self.say(false, c.0, place, text.clone()));
-            return self.finish(calls, |place, _| Err(told(Proof::Open, place)));
+            return self.finish(calls, |place, _| Err(told(place)));
         }
         self.say_scrambled(calls, &places);
         if moves == Moves::Gather && self.gather_rows(calls, &places) {
@@ -192,18 +192,17 @@ impl<'a> Run<'a> {
         let sent: Vec<Rc<Tensor>> = calls.iter().filter_map(|c| of(c).sent.clone()).collect();
         let uneven = calls.iter().all(|c| of(c).moves == Some(Moves::Gather) && shapes(&of(c).targets) == shapes(&sent));
         calls.iter().for_each(|c| self.say(!uneven, c.0, "", text.clone()));
-        self.finish(calls, |place, _| Err(told(!uneven, place)));
+        self.finish(calls, |place, _| Err(told(place)));
     }
 
-    /// Of some ranks it is not known what they give. The result is as uncertain as the least certain of these.
+    /// Of some ranks it is not known what they give.
     fn give_unknown(&mut self, calls: &[(usize, usize)], moves: Moves) {
         let of = |(r, k): &(usize, usize)| &self.ranks[*r].started[*k];
         let all: Vec<_> = calls.iter().filter_map(|c| Some((c.0, of(c).call.place.clone(), of(c).given.clone().err()?))).collect();
-        let proof = all.iter().map(|x| x.2.proof).min().expect("one of them is an error");
         for (r, place, e) in all.into_iter().filter(|x| !x.2.told) {
             self.say_of_value(e.proof, r, &place, format!("{} of something else than the plan has: {}", moves.name(), e.because(&place)));
         }
-        self.finish(calls, |place, _| Err(told(proof, place)));
+        self.finish(calls, |place, _| Err(told(place)));
     }
 
     /// What the ranks give makes no value of the system together. `why` says it, if [`Self::reduce`] knows.
@@ -225,7 +224,7 @@ impl<'a> Run<'a> {
         let padded = given.iter().flatten().flat_map(|p| p.sums.iter().flat_map(|s| s.keys())).any(|d| self.program.uneven.iter().any(|(u, _)| u.axis == d.axis));
         let sure = !padded && (one || !given.iter().flatten().any(|g| self.program.parted[g.of]));
         ranks.iter().zip(places).for_each(|(r, place)| self.say_of_value(sure, *r, if one { place } else { "" }, text.clone()));
-        self.finish(calls, |place, _| Err(told(sure, place)));
+        self.finish(calls, |place, _| Err(told(place)));
     }
 
     /// What the ranks have after they added their parts. The error says why that is nothing of the system; `None` if they are different values.
@@ -357,8 +356,9 @@ impl<'a> Run<'a> {
     }
 }
 
-fn told(proof: impl Into<Proof>, place: &str) -> Lost {
-    Lost { told: true, ..Lost::new(proof, "a collective", place) }
+/// How sure the reason is was said with it, and nothing asks for that again.
+fn told(place: &str) -> Lost {
+    Lost { told: true, ..Lost::new(false, "a collective", place) }
 }
 
 /// With `rows`, all rows of what `t` has some of.
