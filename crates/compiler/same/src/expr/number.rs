@@ -5,6 +5,7 @@
 //! select p[tok] index=2      2, if p is the position along tok
 //! offset n[] by=1            1 more than n
 //! convert one[tok]           the same number, if every type has it
+//! mul a[tok], b[h]           the product of both, and 0 if one is 0 and they are whole numbers
 //! ```
 //!
 //! Whatever is not certain is not a number.
@@ -31,6 +32,10 @@ impl Exprs {
                 0 if whole(&self.get(of).elem) => 0,
                 by => read?.checked_mul(by)?,
             },
+            "mul" => match (read, self.number(*e.reads.get(1)?)) {
+                (Some(0), _) | (_, Some(0)) if whole(&e.elem) => 0,
+                (a, b) => a?.checked_mul(b?)?,
+            },
             _ => return None,
         };
         let has = match e.elem.as_str() {
@@ -46,7 +51,7 @@ impl Exprs {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::expr::text;
+    use crate::expr::{text, Id};
     use test_case::test_case;
 
     /// Each reads the one before. The first is `position` of `t`, whose cells differ.
@@ -69,6 +74,28 @@ mod tests {
             last = all.add(Expr { op: op.to_string(), attrs: text(attrs), reads: vec![last], result: 0, elem: elem.to_string() });
         }
         all.number(last)
+    }
+
+    /// The product of two numbers, or of one and the position along an axis of 4.
+    #[test_case(3, Some(2), "i32" => Some(6); "two numbers")]
+    #[test_case(65536, Some(65536), "i32" => None; "too large a product")]
+    #[test_case(0, None, "i32" => Some(0); "0 times what differs")]
+    #[test_case(1, None, "i32" => None; "1 times what differs")]
+    #[test_case(0, None, "f32" => None; "0 times what can be infinite, in a product")]
+    fn products(a: i64, b: Option<i64>, elem: &str) -> Option<i64> {
+        let mut all = Exprs::default();
+        let mut add = |op: &str, attrs: &[&str], reads: Vec<Id>, elem: &str| all.add(Expr { op: op.into(), attrs: text(attrs), reads, result: 0, elem: elem.into() });
+        let zero = add("position", &["axis=one", "size=1"], vec![], "i32");
+        let mut factor = |n: Option<i64>| {
+            let whole = match n {
+                Some(n) => add("offset", &[&format!("by={n}")], vec![zero], "i32"),
+                None => add("position", &["axis=t", "size=4"], vec![], "i32"),
+            };
+            if elem == "i32" { whole } else { add("convert", &[], vec![whole], elem) }
+        };
+        let reads = vec![factor(Some(a)), factor(b)];
+        let id = add("mul", &[], reads, elem);
+        all.number(id)
     }
 
     #[test_case(1 => Some(0); "only 0")]

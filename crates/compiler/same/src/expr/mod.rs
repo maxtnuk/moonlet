@@ -3,6 +3,7 @@
 
 mod lines;
 mod model;
+mod moved;
 mod number;
 mod stack;
 mod whole;
