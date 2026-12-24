@@ -53,7 +53,7 @@ use crate::pass::{Context, Outcome};
 use crate::plan::links::Links;
 use crate::plan::results::result_names;
 use crate::plan::shape::{Extent, Shape};
-use crate::plan::table::{AxisId, FunctionId, Table, ValueId};
+use crate::plan::table::{AxisId, FunctionId, LevelId, Table, ValueId};
 use crate::plan::{AxisInfo, Plan, ValueInfo};
 use moonlet::Name;
 use moonlet_logical::flat::{Flat, FlatFunction, Site};
@@ -72,13 +72,14 @@ fn divided(cx: &Context, ir: Flat, (mut plan, mut warnings): (Plan, Vec<Problem>
     plan.add_computed(&ir)?;
     plan.limits(cx)?;
     let links = Links::of(&cx.topology, &plan).map_err(|e| vec![problem(e.to_string())])?;
-    let mut d = Divider { cx, plan: &plan, links: &links, flat: &ir, bodies: vec![], problems: vec![], done: BTreeSet::new() };
+    let mut d = Divider { cx, plan: &plan, links: &links, flat: &ir, bodies: vec![], problems: vec![], done: BTreeSet::new(), added_up: BTreeSet::new() };
     d.function(TOP, None);
     if !d.problems.is_empty() {
         d.problems.truncate(MAX_PROBLEMS);
         return Err(d.problems);
     }
     warnings.extend(d.useless());
+    warnings.extend(d.slow());
     warnings.sort_by_key(|p| p.pos.byte());
     // functions are looked at where they are called, which can be another order than that of the plan
     d.bodies.sort_by_key(|(f, _)| *f);
@@ -103,6 +104,8 @@ struct Divider<'a> {
     problems: Vec<Mistake>,
     /// By their numbers in [`Plan::changes`].
     done: BTreeSet<usize>,
+    /// Levels with a sum over all of their devices.
+    added_up: BTreeSet<LevelId>,
 }
 
 struct Work<'a> {

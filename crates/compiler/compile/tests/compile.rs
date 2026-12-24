@@ -346,7 +346,6 @@ const TWO_LAYERS: &str = "g(x : {t:8}, w : {t}):\n  return x * w\n\nf(x : {t:8},
 /// What the compiler cannot do is said, and never compiled to something else. Here because of a line of the topology.
 // also if no line of the placement uses the level that differs
 #[test_case("level node[1] = chip × 3  pcie bw=64", PRODUCT, "node: h", "not supported yet: a topology where not every node has the same number of chip. node[1] has 3"; "nodes of different sizes")]
-#[test_case("edge chip[n, 0] — chip[n, 1]  nvlink bw=900", PRODUCT, "chip: h", "f: not supported yet: communication over the 4 devices of chip: links with bw=64 join parts of different sizes (2, 1, 1)"; "a faster link between two chips only")]
 #[test_case("level node[1] = chip × 4  nvlink bw=64", PRODUCT, "chip: t", "not supported yet: communication over the 4 devices of chip: node[1] has nvlink links and the others have pcie"; "nodes with different links")]
 #[test_case("edge chip[0, 0] — chip[1, 0]  eth bw=9  replace pod", TWO_LAYERS, "node: layer", "not supported yet: communication over the 2 devices of node: its links, ib, are replaced"; "links that are replaced")]
 fn topologies_that_are_not_supported(line: &str, model: &str, place: &str, want: &str) {
@@ -354,6 +353,34 @@ fn topologies_that_are_not_supported(line: &str, model: &str, place: &str, want:
     cx.topology = topology(&format!("level chip device\nlevel node = chip × 4  pcie bw=64\nlevel pod = node × 2  ib bw=9\n{line}\n"));
     let why = refused((cx, model));
     assert!(why.starts_with(want), "{why}");
+}
+
+/// A link more never stops the compiler: without stages for it, the plan is the one without the link, and a warning says so.
+#[test_case("edge chip[n, 0] — chip[n, 1]  nvlink bw=900", "chip: h", Some("they join parts of different sizes (2, 1, 1), and it is not defined how such parts add up their sums"); "between two chips of every node")]
+#[test_case("edge chip[n, 0] — chip[n, 1]  nvlink bw=900\nedge chip[n, 2] — chip[n, 3]  fiber bw=900", "chip: h", Some("several kinds of links have bw=900 between them, but a stage has one kind"); "of two kinds")]
+#[test_case("edge chip[0, 0] — chip[0, 1]  nvlink bw=900\nedge chip[0, 2] — chip[0, 3]  nvlink bw=900", "chip: h", Some("they do not join them in the same way everywhere, but the IR has the same stages for all groups"); "in one node only")]
+#[test_case("edge chip[n, 0] — chip[n, 1]  nvlink bw=900", "chip: o", None; "nothing is added up")]
+fn faster_links_that_no_stages_can_use(line: &str, place: &str, why: Option<&str>) {
+    let (mut cx, model) = four_chips(PRODUCT, &format!("  {place}\n"));
+    let mut on = |line: &str| {
+        cx.topology = topology(&format!("level chip device\nlevel node = chip × 4  pcie bw=64\nlevel pod = node × 2  ib bw=9\n{line}\n"));
+        Pipeline::standard().run(&cx, model.clone(), None).unwrap_or_else(|e| panic!("{e}"))
+    };
+    let lines = |ir: &moonlet_compile::Ir| ir.to_string().split_once("\nprogram\n").unwrap().1.to_string();
+    let (with, without) = (on(line), on(""));
+    assert_eq!(lines(&with.ir), lines(&without.ir));
+    let said: Vec<&str> = with.warnings.iter().map(|w| w.message.as_str()).collect();
+    let want = why.map(|why| format!("the sums over the 4 devices of chip use only pcie links and not the faster ones: {why}"));
+    assert_eq!(said, want.iter().map(|w| w.as_str()).collect::<Vec<_>>());
+}
+
+/// Such a sum has no stages with any links, so nothing is said about these.
+#[test]
+fn a_faster_link_and_a_sum_over_a_part_of_a_level() {
+    let (mut cx, model) = four_chips(PRODUCT, "  chip: (h:2 · t)\n");
+    cx.topology = topology("level chip device\nlevel node = chip × 8  pcie bw=64\nedge chip[0] — chip[1]  nvlink bw=900\n");
+    let done = Pipeline::standard().run(&cx, model, None).unwrap_or_else(|e| panic!("{e}"));
+    assert!(done.ir.to_string().contains("all_reduce f.p group=chip op=sum") && done.warnings.is_empty(), "{:?} {}", done.warnings, done.ir);
 }
 
 /// And here because of what the model does with a divided axis.

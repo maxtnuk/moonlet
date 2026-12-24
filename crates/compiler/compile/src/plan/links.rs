@@ -18,7 +18,7 @@ pub(crate) struct Joint {
     pub(crate) link: Link,
     /// For the communication of the whole level in one step.
     unusable: Option<String>,
-    /// Fewer than two if one step is enough. An error if links without a bandwidth cannot be compared.
+    /// None if one step is enough. An error if there are faster links that no stages can use: then it is one step too.
     stages: Result<Vec<Stage>, LinkError>,
 }
 
@@ -66,14 +66,18 @@ impl Links {
     pub(crate) fn reduction(&self, plan: &Plan, partial: &[DigitId]) -> Result<Vec<(LevelId, &[Stage])>, LinkError> {
         let levels: BTreeSet<LevelId> = partial.iter().map(|d| plan.digits[*d].level).collect();
         let one = |l: LevelId| {
-            let whole = plan.digits.ids().filter(|d| plan.digits[*d].level == l).all(|d| partial.contains(&d));
-            let stages: &[Stage] = if whole { self.0[l].stages.as_ref().map_err(|why| plan.unusable(l, why.to_string()))? } else { &[] };
+            let stages: &[Stage] = if plan.whole(l, partial) { self.0[l].stages.as_deref().unwrap_or_default() } else { &[] };
             if stages.is_empty() {
                 self.usable(plan, l)?;
             }
             Ok((l, stages))
         };
         levels.into_iter().rev().map(one).collect()
+    }
+
+    /// Why a sum over all of a level does not use the faster links between some of its devices.
+    pub(crate) fn unused(&self, l: LevelId) -> Option<&LinkError> {
+        self.0[l].stages.as_ref().err()
     }
 
     /// Within an axis, the digits that count least come first, so that every step joins neighbouring pieces (rule AG3). If
@@ -96,6 +100,11 @@ impl Links {
 }
 
 impl Plan {
+    /// Whether these are all digits of the level.
+    pub(crate) fn whole(&self, l: LevelId, digits: &[DigitId]) -> bool {
+        self.digits.ids().filter(|d| self.digits[*d].level == l).all(|d| digits.contains(&d))
+    }
+
     fn unusable(&self, l: LevelId, why: String) -> LinkError {
         LinkError::Unusable { level: self.levels[l].name.clone(), devices: self.levels[l].count, why }
     }
@@ -111,6 +120,7 @@ impl Joint {
         let set = |g: &Vec<usize>| format!("{{{}}}", g.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(" "));
         let stage = |s: &Stage| format!("{} bw={} {}", s.link, s.bw, s.groups.iter().map(set).collect::<String>());
         match &self.stages {
+            Err(why) => format!("{one}; a sum over all of it does not use the faster links: {why}"),
             Ok(all) if !all.is_empty() => format!("{one}; a sum over all of it in {} stages: {}", all.len(), all.iter().map(stage).collect::<Vec<_>>().join(", then ")),
             _ => one,
         }
@@ -188,7 +198,7 @@ impl Speeds {
                     continue;
                 }
                 if inner.iter().any(|p| p.len() != inner[0].len()) {
-                    return Err(LinkError::Sizes { bw: *bw, sizes: inner.iter().map(|p| p.len()).collect() });
+                    return Err(LinkError::Sizes { sizes: inner.iter().map(|p| p.len()).collect() });
                 }
                 groups.extend((0..inner[0].len()).map(|j| inner.iter().map(|p| p[j]).collect::<Vec<_>>()));
             }
@@ -275,16 +285,18 @@ mod tests {
     }
 
     #[test]
-    fn links_that_do_not_fit() {
+    fn faster_links_that_are_not_used() {
         let four = "level chip device\nlevel node = chip × 4  pcie bw=64\n";
         let why = |more: &str| links(&format!("{four}{more}")).remove(0);
-        assert!(why("edge chip[0] — chip[1]  nvlink bw=900\n").contains("parts of different sizes (2, 1, 1)"));
-        assert!(why("edge chip[0] — chip[1]  nvlink bw=900\nedge chip[2] — chip[3]  fiber bw=900\n").contains("several kinds of links have bw=900"));
+        let one_step = "pcie bw=64; a sum over all of it does not use the faster links: ";
+        assert_eq!(why("edge chip[0] — chip[1]  nvlink bw=900\n"), format!("{one_step}they join parts of different sizes (2, 1, 1), and it is not defined how such parts add up their sums"));
+        assert_eq!(why("edge chip[0] — chip[1]  nvlink bw=900\nedge chip[2] — chip[3]  fiber bw=900\n"), format!("{one_step}several kinds of links have bw=900 between them, but a stage has one kind"));
+        // without a link for one step there is nothing left
         let ring = "edge chip[0] — chip[1]  ring bw=9  replace node\nedge chip[1] — chip[2]  ring bw=9\nedge chip[2] — chip[3]  ring bw=9\n";
         assert!(why(ring).contains("its links, pcie, are replaced"));
         let two = "level chip device\nlevel node = chip × 4  pcie bw=64\nlevel pod = node × 2  ib bw=9\n";
         assert!(links(&format!("{two}level node[1] = chip × 4  nvlink bw=64\n"))[1].contains("node[1] has nvlink links"));
         let uneven = "edge chip[0, 0] — chip[0, 1]  nvlink bw=900\nedge chip[0, 2] — chip[0, 3]  nvlink bw=900\n";
-        assert!(links(&format!("{two}{uneven}"))[1].contains("in the same way everywhere"));
+        assert!(links(&format!("{two}{uneven}"))[1].starts_with(&format!("{one_step}they do not join them in the same way everywhere")));
     }
 }

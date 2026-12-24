@@ -117,15 +117,15 @@ pub enum IrError {
     Text,
 }
 
-/// It becomes the message of a [`Mistake`].
+/// It becomes the message of a [`Mistake`], or of a warning that a sum does not use the faster links, which `they` are.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub(crate) enum LinkError {
     #[error(transparent)]
     Topology(#[from] TopologyError),
-    #[error("the fastest links do not join them in the same way everywhere, but the IR has the same stages for all groups")]
+    #[error("they do not join them in the same way everywhere, but the IR has the same stages for all groups")]
     Differ,
-    #[error("links with bw={bw} join parts of different sizes ({}), and it is not defined how such parts add up their sums", .sizes.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", "))]
-    Sizes { bw: Bandwidth, sizes: Vec<usize> },
+    #[error("they join parts of different sizes ({}), and it is not defined how such parts add up their sums", .sizes.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", "))]
+    Sizes { sizes: Vec<usize> },
     #[error("several kinds of links have bw={bw} between them, but a stage has one kind")]
     Kinds { bw: Bandwidth },
     #[error("not supported yet: communication over the {devices} devices of {level}: {why}")]

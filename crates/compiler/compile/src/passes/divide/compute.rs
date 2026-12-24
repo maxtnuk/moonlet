@@ -12,7 +12,7 @@ use crate::plan::table::{AxisId, DigitId, ValueId};
 use moonlet::ops::{Def, InParts};
 use moonlet::verify::{Expected, InferredResult, State};
 use moonlet::{Attr, Name, Op, Operand, Type};
-use moonlet_logical::flat;
+use moonlet_logical::{flat, Pos, Problem};
 
 pub(super) struct Call<'a> {
     pub(super) step: &'a flat::Step,
@@ -222,10 +222,20 @@ impl<'a> Divider<'a> {
     }
 
     /// Where it is made. Gives the digits over which it was one.
-    fn added_up(&self, shape: &mut Shape) -> Result<Vec<DigitId>, Refusal> {
+    fn added_up(&mut self, shape: &mut Shape) -> Result<Vec<DigitId>, Refusal> {
         let partial = std::mem::take(&mut shape.partial);
-        self.links.reduction(self.plan, &partial).map_err(|why| Refusal::new(why.to_string()))?;
+        let all = self.links.reduction(self.plan, &partial).map_err(|why| Refusal::new(why.to_string()))?;
+        self.added_up.extend(all.iter().map(|(l, _)| *l).filter(|l| self.plan.whole(*l, &partial)));
         Ok(partial)
+    }
+
+    /// The faster links that a sum could not use. The placement is right, so this has no place in it.
+    pub(super) fn slow(&self) -> Vec<Problem> {
+        let each = self.added_up.iter().filter_map(|l| Some((&self.plan.levels[*l], &self.links.joint(*l).link.kind, self.links.unused(*l)?)));
+        each.map(|(l, kind, why)| {
+            let message = format!("the sums over the {} devices of {} use only {kind} links and not the faster ones: {why}", l.count, l.name);
+            Problem { warning: true, ..Problem::error(Pos::NONE, message) }
+        }).collect()
     }
 
     /// The instruction says itself how that is done: a sum over the piece of each device, and what follows from the whole sum.
