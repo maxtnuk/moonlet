@@ -35,6 +35,17 @@ pub struct Plan<'a> {
 pub struct Run {
     pub found: Vec<Found>,
     pub unsaid: Vec<String>,
+    /// The calls of modules, if the logs name them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub modules: Vec<Module>,
+}
+
+/// One call, on all ranks that made it.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Module {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub within: Option<usize>,
 }
 
 /// Something that is hardly ever wanted.
@@ -127,6 +138,9 @@ pub struct Line<'a> {
     /// How the line cuts the values whose axes it writes.
     pub operands: Vec<(usize, Vec<Divided<'a>>)>,
     pub layer: Option<usize>,
+    /// Of a run: the innermost module around it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub within: Option<usize>,
     pub piece: Option<usize>,
     /// Lines.
     pub after: Vec<usize>,

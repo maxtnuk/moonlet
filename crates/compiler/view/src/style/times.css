@@ -16,6 +16,8 @@ svg .head { fill: var(--mark); }
 svg .headtext { fill: var(--surface); font-weight: 600; }
 svg .axis { fill: transparent; cursor: ew-resize; }
 .notes { color: var(--soft); margin: 6px 0 0; font-size: 12px; }
+#time .modules { margin: 6px 0 0; min-height: 30px; }
+.modules button { margin-left: 8px; }
 .notes:empty { display: none; }
 #table div { overflow: auto; max-height: 420px; background: var(--surface); border: 1px solid var(--grid); border-radius: 6px; margin-top: 6px; }
 .times + .times { margin-top: 14px; border-top: 1px solid var(--grid); padding-top: 12px; }

@@ -230,6 +230,7 @@ function moment() {
     }));
   }
   links(moving);
+  modules();
   if (focus !== undefined) scene.box.querySelector(`[data-value="${focus}"]`)?.focus({ preventScroll: true });
 }
 
@@ -311,14 +312,15 @@ function flow({ x, y, side }, { hub: [X, Y], fill, number }, p, arrives) {
 $('each').checked = S.each;
 $('each').onchange = () => { S.each = $('each').checked; layout(); };
 const tile = ev => ev.target.closest('[data-value]');
+// the view is made again for the same elements when modules open or close, so each has one listener.
 // not `click`: while it plays, what was pressed is drawn anew before it is let go
-$('cards').addEventListener('pointerdown', ev => { if (tile(ev) && ev.button === 0) { ev.preventDefault(); the('tip').hidden = true; open(+tile(ev).dataset.value); } });
+$('cards').onpointerdown = ev => { if (tile(ev) && ev.button === 0) { ev.preventDefault(); the('tip').hidden = true; open(+tile(ev).dataset.value); } };
 // what helps to read a page clicks without a pointer
-$('cards').addEventListener('click', ev => { if (tile(ev) && !ev.detail) open(+tile(ev).dataset.value); });
-$('cards').addEventListener('keydown', ev => { if (tile(ev) && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); open(+tile(ev).dataset.value); } });
-$('cards').addEventListener('pointermove', ev => {
+$('cards').onclick = ev => { if (tile(ev) && !ev.detail) open(+tile(ev).dataset.value); };
+$('cards').onkeydown = ev => { if (tile(ev) && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); open(+tile(ev).dataset.value); } };
+$('cards').onpointermove = ev => {
   if (!tile(ev)) { the('tip').hidden = true; return; }
   const k = +tile(ev).dataset.value;
   tip(ev, [D.values[k].name, D.values[k].type, `made by ${D.lines[MADE.get(k)].at}. Click for more.`]);
-});
-$('cards').addEventListener('pointerleave', () => { the('tip').hidden = true; });
+};
+$('cards').onpointerleave = () => { the('tip').hidden = true; };

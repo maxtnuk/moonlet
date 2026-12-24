@@ -476,6 +476,7 @@ fn a_page_of_a_run() {
     let page = dir.join("run.html");
     let (code, out, err) = moonlet(&["show", s(&dir), "--html", s(&page)]);
     assert!(code == 0 && out == format!("{}: open it in a browser\n", s(&page)), "{err}");
+    assert!(!std::fs::read_to_string(&page).unwrap().contains(s(dir.parent().unwrap())));
     let data = in_page(&std::fs::read_to_string(&page).unwrap());
     let found = data[0]["run"]["found"].as_array().unwrap();
     assert!(found.len() == 1 && found[0]["text"].as_str().unwrap().starts_with("matmul.py:27: all_reduce adds 2 copies of the same cells"), "{found:?}");

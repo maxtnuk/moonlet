@@ -5,7 +5,7 @@ use std::rc::Rc;
 use crate::{Error, LogReason};
 use crate::log::ops::Stand;
 use crate::log::shapes::misfit;
-use crate::log::{Arg, Call, Event, Group, Joined, Log, Tensor};
+use crate::log::{Arg, Call, Event, Group, Joined, Log, Module, Tensor};
 
 const TITLE: &str = "moonlet log 1";
 
@@ -19,7 +19,7 @@ impl Log {
         if lines.next().map(|l| l.1) != Some(TITLE) {
             return Err(error(1, LogReason::Title));
         }
-        let mut log = Log { rank: 0, ranks: 0, stands: vec![], events: vec![] };
+        let mut log = Log { rank: 0, ranks: 0, stands: vec![], events: vec![], modules: vec![] };
         let mut tensors = HashMap::new();
         for (k, line) in lines {
             if let Some(rest) = line.strip_prefix("rank ") {
@@ -27,7 +27,9 @@ impl Log {
                 (log.rank, log.ranks) = (rank, ranks);
             } else if let Some(rest) = line.strip_prefix("op ") {
                 log.stands.push(Stand::parse(rest).ok_or_else(|| error(k, LogReason::Line))?);
-            } else if !line.starts_with("torch ") && !is_module(line) {
+            } else if let Some((name, begins)) = module(line) {
+                log.modules.push(Module { name: name.into(), begins, at: log.events.len() });
+            } else if !line.starts_with("torch ") {
                 let event = Reader { rest: line, tensors: &mut tensors }.event().filter(|_| log.ranks > 0).ok_or_else(|| error(k, LogReason::Line))?;
                 if let Event::Op { call, out } = &event
                     && let Some((line, reason)) = misfit(call, out)
@@ -46,9 +48,10 @@ impl Log {
     }
 }
 
-/// `in layers.0.attn` or `out layers.0.attn`: a module of the program begins or ends, which computes nothing.
-fn is_module(line: &str) -> bool {
-    ["in ", "out "].iter().any(|word| line.strip_prefix(word).is_some_and(|name| !name.is_empty()))
+/// `in layers.0.attn` or `out layers.0.attn`: the name, and whether it begins.
+fn module(line: &str) -> Option<(&str, bool)> {
+    let name = |word| line.strip_prefix(word).filter(|name: &&str| !name.is_empty());
+    name("in ").map(|n| (n, true)).or_else(|| name("out ").map(|n| (n, false)))
 }
 
 /// `heads·hd`, or `heads*hd`, which means the same.

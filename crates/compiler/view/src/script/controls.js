@@ -3,6 +3,11 @@ function options(select, all, chosen, then) {
   select.addEventListener('change', () => { then(select.value); compared(); redraw(); });
 }
 
+if (folded) {
+  options(the('parts'), LEVELS, levelOf(folded.open), n => refold(opened(+n)));
+  // for a page where only some are open. It cannot be chosen
+  the('parts').append(el('option', { value: -1, hidden: true }, 'some opened'));
+}
 options(the('clock'), CLOCKS.map((c, k) => [k, c.name]), T.clock, k => {
   const part = T.now / whole();
   T.clock = +k;
