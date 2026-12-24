@@ -37,10 +37,10 @@ fn files(dir: &Path, ends: &[&str]) -> Vec<PathBuf> {
     all
 }
 
-/// The pages in English with the folder in which their commands start.
+/// The pages with the folder in which their commands start.
 fn pages() -> Vec<(PathBuf, PathBuf)> {
     let root = root();
-    let docs = files(&root.join("docs"), &[".md"]).into_iter().filter(|p| !p.starts_with(root.join("docs/ko")));
+    let docs = files(&root.join("docs"), &[".md"]);
     let mut all: Vec<_> = [root.join("README.md")].into_iter().chain(docs).map(|p| (p, root.clone())).collect();
     all.extend(["crates/frontend/logical", "crates/compiler/compile"].map(|c| (root.join(c).join("README.md"), root.join(c))));
     all.extend(["crates/tools", "examples/reported-bugs", "examples/llama-mlp", "examples/moe"].map(|c| (root.join(c).join("README.md"), root.clone())));
@@ -132,7 +132,7 @@ fn quotes(text: &str) -> Vec<&str> {
 }
 
 #[test]
-fn quotes_are_in_the_examples_and_in_both_languages() {
+fn quotes_are_in_the_examples() {
     let root = root();
     let sources: String = [root.join("examples"), root.join("crates/moonlet/examples")].iter().flat_map(|d| files(d, &[".rs", ".system.moonlet"])).map(|p| read(&p)).collect();
     let mut wrong = vec![];
@@ -140,25 +140,6 @@ fn quotes_are_in_the_examples_and_in_both_languages() {
         let text = read(&path);
         let lines = quotes(&text).into_iter().flat_map(str::lines).map(str::trim).filter(|l| *l != "…");
         wrong.extend(lines.filter(|l| !sources.contains(l)).map(|l| format!("{}: in no example: {l}", path.display())));
-
-        let name = path.file_name().unwrap();
-        if name == "tools-reference.md" {
-            continue; // only in English, like the specification
-        }
-        let korean = if name == "README.md" { root.join("README.ko.md") } else { root.join("docs/ko").join(name) };
-        let other = read(&korean);
-        let (mut here, mut there) = (parts(&text), parts(&other));
-        let (a, mut b) = (commands(&mut here), commands(&mut there));
-        let mut same = a.len() == b.len() && a.iter().zip(&b).all(|(a, b)| a.0 == b.0);
-        if same && std::env::var_os("BLESS").is_some() {
-            a.iter().zip(&mut b).for_each(|(a, b)| b.2.clone_from(a.2));
-        }
-        same &= a.iter().zip(&b).all(|(a, b)| a.2 == b.2) && quotes(&text) == quotes(&other);
-        if !same {
-            wrong.push(format!("{}: other commands, outputs or quotes than in English", korean.display()));
-        } else if std::env::var_os("BLESS").is_some() {
-            write(&korean, there);
-        }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
@@ -204,7 +185,7 @@ fn one_version_of_rust() {
     let root = root();
     let mut places = vec![(root.join("rust-toolchain.toml"), format!("channel = \"{version}\""))];
     places.extend(files(&root.join("examples"), &["Cargo.toml"]).into_iter().map(|p| (p, format!("rust-version = \"{version}\""))));
-    places.extend(["README.md", "README.ko.md", "crates/frontend/python/README.md"].map(|p| (root.join(p), format!("[Rust](https://rustup.rs) {version} "))));
+    places.extend(["README.md", "crates/frontend/python/README.md"].map(|p| (root.join(p), format!("[Rust](https://rustup.rs) {version} "))));
     for (file, says) in places {
         assert!(read(&file).contains(&says), "{} must say: {says}", file.display());
     }
