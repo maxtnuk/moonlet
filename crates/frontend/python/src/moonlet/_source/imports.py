@@ -18,7 +18,7 @@ ADVICE = "a model can only use what an import statement at the top of the file g
 
 
 def importer(v: object) -> bool:
-    """Is this a function that imports a module, such as `importlib.import_module`?"""
+    """Such as `importlib.import_module`."""
     return v is builtins.__import__ or (callable(v) and getattr(v, "__module__", None) in IMPORTERS)  # noqa: TID251
 
 

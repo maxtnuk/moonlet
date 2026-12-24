@@ -169,7 +169,7 @@ class Reader:
         return Group(c, tuple(n for n in names if n), node)
 
     def read_dtype(self, file: File, node: ast.expr, axis: Callable[[ast.expr], str | None], find: Callable[[str], Any]) -> Stored:
-        """What stands after the @."""
+        """`bf16` or `nvfp4(hidden)`, after the @."""
         head, args = (node.func, node.args) if isinstance(node, ast.Call) and not node.keywords else (node, [])
         v: Any = None
         name = ""

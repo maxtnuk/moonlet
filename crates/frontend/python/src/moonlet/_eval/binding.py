@@ -10,7 +10,7 @@ from .values import Frame, Stacked, Tensor, Value, Weights, shape
 
 class Binding(Part):
     def bind(self, f: Frame, node: ast.AST, d: Def, values: dict[str, Value]) -> dict[str, Axis | None]:
-        """What the axes of a function are in this call.
+        """For `norm(h, p.scale)` with `h: {tok, ffn}`, `p.scale: {ffn}` and `def norm[hidden](x: {hidden, ...}, w: {hidden})`: `hidden` is `ffn`.
 
         Weights decide first, because the axes of a class have an order. Then what is left of a shape, if it is only one
         axis. Then axes that have the same name here and there."""

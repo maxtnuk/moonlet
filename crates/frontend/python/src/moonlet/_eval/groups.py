@@ -78,7 +78,7 @@ class Groups(Part):
         return concat(name, self.write_stored(t.stored, axes)) if t.stored else name
 
     def write_value(self, t: Shape, v: Tensor, axes: Mapping[str, Axis | None]) -> Text:
-        """The shape that a value has here, with all axes, and the element type that is written."""
+        """With all axes, and the element type that is written."""
         # an axis that the model made has no size in the dim line
         size = lambda a: "" if a.size is None or self.b.names.given.get(a.name) is a else f":{a.size}"
         return concat("{", join(", ", [concat(a, size(a)) for a in v.axes]), "}", self.write_stored(t.stored, axes))

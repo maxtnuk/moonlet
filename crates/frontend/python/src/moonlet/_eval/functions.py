@@ -26,7 +26,7 @@ class Functions(Part):
         """Those of the text, by what they say."""
 
     def enter(self, f: Frame, node: ast.AST, d: Def, given: dict[str, tuple[Expr, ast.expr]]) -> tuple[Call, tuple[Tensor, ...]] | None:
-        """Evaluates a function for these inputs. Gives how to call it, and its results."""
+        """How to call the function with these inputs, and its results. `None`, or `Reported` is raised, after a mistake."""
         name = d.node.name
         up: Frame | None = f
         while up:

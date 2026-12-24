@@ -10,10 +10,9 @@ from .errors import Place, Problem, shown
 
 @dataclass(frozen=True)
 class Entry:
-    """An argument or an entry of a dictionary that one line of the text was made from."""
+    """What one line of the text was made from: `node=Level(2, 'ib')` for `level node = chip × 2  ib`."""
 
     text: str
-    """As the user would write it."""
     same: tuple[tuple[int, int, int], ...] = ()
     """The parts that stand in the line too: the first column there, the length, and the first column here."""
 
@@ -26,7 +25,7 @@ class Entry:
 
 
 def one_line(text: str) -> str:
-    """The text, if it can be a part of a line."""
+    """An error if it is more than a part of a line."""
     if "#" in text or len(text.splitlines()) > 1 or text.endswith(("\n", "\r")):
         raise ValueError(f"{text!r} has to be one line without a comment")
     return text
@@ -36,7 +35,7 @@ def one_line(text: str) -> str:
 class Given:
     text: str
     name: str = field(compare=False)
-    """That of the file, or for example `<placement>`."""
+    """Of the file, or for example `<placement>`."""
     entries: tuple[Entry | None, ...] | None = field(default=None, compare=False)
     """What each line was made from, if the user did not write the text."""
 

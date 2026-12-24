@@ -37,7 +37,7 @@ class Place:
         return f"{self.where()}:{self.column}" if self.line else self.where()
 
     def where(self) -> str:
-        """The file and the line."""
+        """`model.py:12`"""
         return f"{shown(self.file)}:{self.line}" if self.line else self.file
 
     def mark(self) -> str:
@@ -47,7 +47,7 @@ class Place:
 
 
 def shown(file: str) -> str:
-    """Files below the current folder have a short name."""
+    """Below the current folder: `/work/models/mlp.py` → `models/mlp.py` in `/work`."""
     try:
         short = os.path.relpath(file)
     except ValueError:
@@ -89,6 +89,6 @@ class ModelError(Exception):
 
 
 def near(word: str, all: Iterable[str]) -> tuple[str, ...]:
-    """Help with a name that does not exist."""
+    """`near("hiden", ["tok", "hidden"])` → `("did you mean hidden?",)`"""
     found = difflib.get_close_matches(word, sorted(set(all)), 1, 0.7)
     return (f"did you mean {found[0]}?",) if found else ()
