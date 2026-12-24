@@ -43,13 +43,7 @@ impl<'a> Checker<'a> {
         self.can_divide(sc, pos, t, axis)?;
         let input = b.input_of.get(&t.id).map(|i| (*i, vec![]));
         let Some((i, mut part)) = input.or_else(|| b.entry_of.get(&t.id).cloned()) else {
-            // of a value that is computed, each layer selects its entry
-            self.whole(sc, b, t, pos)?;
-            let wish = Some(Wish { name: format!("{}_l{n}", b.values[t.id].wish.name), claim: Claim::Made });
-            let (axes, a) = (t.axes.iter().filter(|x| *x != axis).cloned().collect(), axis.to_string());
-            let mut w = Work { parts: vec![].into_iter(), body: b, scope: sc, wish };
-            let v = self.make(&mut w, "at", pos, (axes, t.stored().clone()), vec![t.id], move |_, r| Compute::Entry { input: r[0].clone(), axis: a.clone(), index: n })?;
-            return if let Val::Tensor(e) = v { Ok(Tensor { weight: t.weight.clone(), ..e }) } else { Err(Reported) };
+            return self.entry_of_computed(sc, b, t, axis, n, pos);
         };
         let w = &mut b.inputs[i];
         if let Some(e) = w.entries.get_mut(&part) {
@@ -82,6 +76,16 @@ impl<'a> Checker<'a> {
             b.entry_of.insert(e.id, (i, part));
         }
         Ok(e)
+    }
+
+    /// Each layer selects its entry.
+    fn entry_of_computed(&mut self, sc: &Scope, b: &mut Body, t: &Tensor, axis: &str, n: usize, pos: Pos) -> Res<Tensor> {
+        self.whole(sc, b, t, pos)?;
+        let wish = Some(Wish { name: format!("{}_l{n}", b.values[t.id].wish.name), claim: Claim::Made });
+        let (axes, a) = (t.axes.iter().filter(|x| *x != axis).cloned().collect(), axis.to_string());
+        let mut w = Work { parts: vec![].into_iter(), body: b, scope: sc, wish };
+        let v = self.make(&mut w, "at", pos, (axes, t.stored().clone()), vec![t.id], move |_, r| Compute::Entry { input: r[0].clone(), axis: a.clone(), index: n })?;
+        if let Val::Tensor(e) = v { Ok(Tensor { weight: t.weight.clone(), ..e }) } else { Err(Reported) }
     }
 
     fn next(&mut self, e: &Expr, w: &mut Work) -> Res<Val> {
@@ -262,25 +266,51 @@ impl<'a> Checker<'a> {
         if t.axes.contains(&new) {
             return Err(self.fail(sc, to.pos, format!("the value has an axis {new} already: {}", shape(&t.axes))));
         }
-        match (self.bounds.get(&old).copied(), self.known(&new)) {
-            (Some(max), false) => drop(self.bounds.insert(new.clone(), max)),
-            (before, _) if before != self.bounds.get(&new).copied() && self.known(&old) && self.known(&new) => {
-                let (was, is) = (self.said(&old), self.said(&new));
+        self.same_size(&old, (to, &new), sc)?;
+        let mut reads = vec![t.id];
+        let until = self.until(only, &old, &t, &mut reads, w)?;
+        if let Some(s) = only.same.as_ref().filter(|s| self.has_dims && !self.known(&sc.axis(s))) {
+            return Err(self.fail(sc, s.pos, format!("there is no axis {s} in a dim line")));
+        }
+        let same = only.same.as_ref().map(|s| sc.axis(s));
+        let axes = t.axes.iter().map(|a| if *a == old { new.clone() } else { a.clone() }).collect();
+        let mut elem = t.stored().clone();
+        elem.along.iter_mut().filter(|a| a.as_str() == old).for_each(|a| *a = Name::new(&new).expect("the names of axes are names in the IR too"));
+        self.make(w, &new.clone(), e.pos, (axes, elem), reads, move |_, r| Compute::Rename {
+            input: r[0].clone(),
+            from: old.clone(),
+            to: new.clone(),
+            until: until.clone().map(|(axis, entry)| if entry { Until::Entry { value: r[1].clone(), axis } } else { Until::Axis(axis) }),
+            same: same.clone(),
+        })
+    }
+
+    /// `new` gets the size of `old`, or has it already.
+    fn same_size(&mut self, old: &str, (to, new): (&Ident, &str), sc: &Scope) -> Res<()> {
+        match (self.bounds.get(old).copied(), self.known(new)) {
+            (Some(max), false) => drop(self.bounds.insert(new.to_string(), max)),
+            (before, _) if before != self.bounds.get(new).copied() && self.known(old) && self.known(new) => {
+                let (was, is) = (self.said(old), self.said(new));
                 let p = Problem::error(to.pos, format!("{old} has the size {was}, so it cannot be renamed to {new}, which has the size {is}"));
                 return Err(self.report(p.help("give both the same size or the same upper bound, or use another name"), &sc.calls));
             }
             _ => {}
         }
-        match (self.sizes.get(&old).copied(), self.sizes.get(&new).copied()) {
+        match (self.sizes.get(old).copied(), self.sizes.get(new).copied()) {
             (Some(n), Some(m)) if n != m => {
                 let p = Problem::error(to.pos, format!("{old} has the size {n}, so it cannot be renamed to {new}, which has the size {m}"));
                 return Err(self.report(p.help(format!("use another name, or say it in the call: {}(…, {to}=<another axis>)", sc.calls.last().map_or("f", |c| &c.0))), &sc.calls));
             }
-            (Some(n), None) if !self.symbolic.contains(&new) => drop(self.sizes.insert(new.clone(), n)),
+            (Some(n), None) if !self.symbolic.contains(new) => drop(self.sizes.insert(new.to_string(), n)),
             _ => {}
         }
-        let mut reads = vec![t.id];
-        let until = match &only.until {
+        Ok(())
+    }
+
+    /// The axis of the bound after `where`, and whether the bound is an entry of a value: that value is added to `reads`.
+    fn until(&mut self, only: &Condition, old: &str, t: &Tensor, reads: &mut Vec<usize>, w: &mut Work) -> Res<Option<(String, bool)>> {
+        let sc = w.scope;
+        Ok(match &only.until {
             None => None,
             Some(Bound::Axis(a)) => {
                 let a_here = sc.axis(a);
@@ -298,20 +328,6 @@ impl<'a> Checker<'a> {
                 reads.push(v.id);
                 Some((sc.axis(axis), true))
             }
-        };
-        if let Some(s) = only.same.as_ref().filter(|s| self.has_dims && !self.known(&sc.axis(s))) {
-            return Err(self.fail(sc, s.pos, format!("there is no axis {s} in a dim line")));
-        }
-        let same = only.same.as_ref().map(|s| sc.axis(s));
-        let axes = t.axes.iter().map(|a| if *a == old { new.clone() } else { a.clone() }).collect();
-        let mut elem = t.stored().clone();
-        elem.along.iter_mut().filter(|a| a.as_str() == old).for_each(|a| *a = Name::new(&new).expect("the names of axes are names in the IR too"));
-        self.make(w, &new.clone(), e.pos, (axes, elem), reads, move |_, r| Compute::Rename {
-            input: r[0].clone(),
-            from: old.clone(),
-            to: new.clone(),
-            until: until.clone().map(|(axis, entry)| if entry { Until::Entry { value: r[1].clone(), axis } } else { Until::Axis(axis) }),
-            same: same.clone(),
         })
     }
 

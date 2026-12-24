@@ -3,7 +3,7 @@ use super::value::{same_axes, Tensor, Val};
 use super::{usual, Checker, Reported, Res};
 use crate::error::{shape, some, Problem};
 use crate::flat::{Compute, FlatFunction, FlatInput, LineName, Site, Step, Value, Written};
-use crate::syntax::{Function, ItemKind, Layers, Pos, StatementKind, RESERVED};
+use crate::syntax::{Expr, Function, Ident, ItemKind, Layers, Pos, StatementKind, RESERVED};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// The name in the flat program, the results, and for each tensor that it gets the inputs that it became.
@@ -21,7 +21,7 @@ impl<'a> Checker<'a> {
     pub(super) fn all(&mut self) {
         let file = self.file;
         let functions: Vec<&Function> = file.items.iter().filter_map(|i| if let ItemKind::Function(g) = &i.kind { Some(g) } else { None }).collect();
-        let mut below: HashMap<&str, Vec<&str>> = functions.iter().map(|g| (g.name.as_str(), g.calls())).collect();
+        let below: HashMap<&str, Vec<&str>> = functions.iter().map(|g| (g.name.as_str(), g.calls())).collect();
         let is_called: HashSet<&str> = below.iter().flat_map(|(g, all)| all.iter().filter(move |c| *c != g).copied()).collect();
         let typed = |g: &Function| g.inputs.iter().all(|x| x.ty.is_some());
         let (called, start): (Vec<&Function>, Vec<&Function>) = functions.iter().partition(|g| is_called.contains(g.name.as_str()));
@@ -51,6 +51,13 @@ impl<'a> Checker<'a> {
             }
             self.assumed = false;
         }
+        self.only_in_circles(&functions, below);
+        if functions.is_empty() && self.errors == 0 {
+            self.report(Problem::error(Pos::NONE, "this file has no function"), &[]);
+        }
+    }
+
+    fn only_in_circles(&mut self, functions: &[&Function], mut below: HashMap<&str, Vec<&str>>) {
         // below a mistake, some calls were not followed. The rest can only be called in a circle
         let mut todo: Vec<&str> = self.visited.iter().copied().collect();
         while let Some(all) = todo.pop().map(|g| below.remove(g).unwrap_or_default()) {
@@ -59,9 +66,6 @@ impl<'a> Checker<'a> {
         for g in functions.iter().filter(|g| below.contains_key(g.name.as_str())) {
             let p = Problem::error(g.name.pos, format!("the function {} is only called by functions that call each other in a circle", g.name));
             self.report(p.help("a function cannot call itself; use repeat for layers"), &[]);
-        }
-        if functions.is_empty() && self.errors == 0 {
-            self.report(Problem::error(Pos::NONE, "this file has no function"), &[]);
         }
     }
 
@@ -83,24 +87,7 @@ impl<'a> Checker<'a> {
             return Ok((String::new(), vec![], vec![]));
         }
         let mut b = Body { repeated, ..Body::default() };
-        for (x, v) in g.inputs.iter().zip(args) {
-            let group = matches!(v, Val::Group(_));
-            let mut n = 0;
-            v.leaves("", &mut |_, _| n += 1);
-            self.spend(n, &sc, x.name.pos)?;
-            let v = v.map(x.name.as_str(), &mut |path, t| {
-                let id = b.values.len();
-                let wish = Wish { name: path.replace('.', "_"), claim: Claim::Input };
-                b.values.push(Slot { wish, pos: x.name.pos, axes: t.axes.clone(), elem: t.stored().clone(), used: false, named: true, written: vec![] });
-                // what goes from layer to layer is an input only in the first layer
-                if id >= carried {
-                    b.input_of.insert(id, b.inputs.len());
-                }
-                b.inputs.push(Weight { id, path: path.to_string(), entries: BTreeMap::new(), order: vec![], whole: false });
-                Ok(Tensor { id, weight: group.then(|| path.rsplit('.').next().unwrap_or(path).to_string()), ..t.clone() })
-            })?;
-            sc.vars.insert(x.name.to_string(), v);
-        }
+        self.add_inputs(g, args, &mut b, &mut sc, carried)?;
         let results = self.body(g, &mut b, sc.clone(), None)?;
         let mut returned = vec![];
         for v in results {
@@ -127,6 +114,29 @@ impl<'a> Checker<'a> {
         let parts = b.inputs.iter().map(|w| w.parts().map(|(p, _)| p.to_vec()).collect()).collect();
         self.finish(name.clone(), b, &returned, sc.site(end.unwrap_or_default()));
         Ok((name, returned, parts))
+    }
+
+    /// Each tensor of `args` becomes an input of `b`.
+    fn add_inputs(&mut self, g: &Function, args: Vec<Val>, b: &mut Body, sc: &mut Scope, carried: usize) -> Res<()> {
+        for (x, v) in g.inputs.iter().zip(args) {
+            let group = matches!(v, Val::Group(_));
+            let mut n = 0;
+            v.leaves("", &mut |_, _| n += 1);
+            self.spend(n, sc, x.name.pos)?;
+            let v = v.map(x.name.as_str(), &mut |path, t| {
+                let id = b.values.len();
+                let wish = Wish { name: path.replace('.', "_"), claim: Claim::Input };
+                b.values.push(Slot { wish, pos: x.name.pos, axes: t.axes.clone(), elem: t.stored().clone(), used: false, named: true, written: vec![] });
+                // what goes from layer to layer is an input only in the first layer
+                if id >= carried {
+                    b.input_of.insert(id, b.inputs.len());
+                }
+                b.inputs.push(Weight { id, path: path.to_string(), entries: BTreeMap::new(), order: vec![], whole: false });
+                Ok(Tensor { id, weight: group.then(|| path.rsplit('.').next().unwrap_or(path).to_string()), ..t.clone() })
+            })?;
+            sc.vars.insert(x.name.to_string(), v);
+        }
+        Ok(())
     }
 
     fn finish(&mut self, name: String, b: Body, returned: &[Tensor], site: Site) {
@@ -182,32 +192,11 @@ impl<'a> Checker<'a> {
             match &s.kind {
                 StatementKind::Return { values, .. } => {
                     sc.line.clear();
-                    let mut all = vec![];
-                    for (k, e) in values.iter().enumerate() {
-                        let base = if sc.called { sc.prefix.trim_end_matches('_').to_string() } else { g.name.to_string() };
-                        let w = match (&wish, values.len()) {
-                            (Some(w), 1) => w.clone(),
-                            (_, 1) => Wish { name: base, claim: Claim::Called },
-                            _ => Wish { name: format!("{base}_{}", k + 1), claim: Claim::Called },
-                        };
-                        match self.eval(e, b, &sc, Some(w)) {
-                            Ok(v) => all.extend(v),
-                            Err(Reported) => wrong = true,
-                        }
-                    }
+                    let all = self.returned(g, b, &sc, values, wish.as_ref());
                     if wrong {
                         return Err(Reported);
                     }
-                    if !g.returns.is_empty() && g.returns.len() != all.len() {
-                        return Err(self.fail(&sc, g.name.pos, format!("{} says that it returns {} values, but returns {}", g.name, g.returns.len(), all.len())));
-                    }
-                    for (n, (t, v)) in g.returns.iter().zip(&mut all).enumerate() {
-                        let w = self.val(t, &sc, 0)?;
-                        let pos = values.get(n).or(values.first()).map_or(Pos::NONE, |e| e.pos);
-                        *v = self.solid(v.clone(), b, &sc, pos)?;
-                        self.fits(&w, v, pos, &format!("the result of {}", g.name), &sc)?;
-                    }
-                    return Ok(all);
+                    return self.as_the_head_says(g, b, &sc, values, all?);
                 }
                 StatementKind::Stack { name, function, axis, first, args } => {
                     sc.line = format!("{name}_");
@@ -239,19 +228,8 @@ impl<'a> Checker<'a> {
                         wrong = true;
                         vec![Val::Unknown; names.len()]
                     });
-                    for (n, mut v) in names.iter().zip(all) {
-                        let line = || LineName { function: g.name.to_string(), name: n.to_string(), pos: n.pos };
-                        if let Val::Stacked(s) = &mut v && s.named.is_none() {
-                            s.named = Some((Wish { name: format!("{}{n}", sc.prefix), claim }, line()));
-                        }
-                        // a value made in this line, not one that only gets a second name
-                        if let Val::Tensor(t) = &v {
-                            let s = &mut b.values[t.id];
-                            s.written.push(line());
-                            if t.id >= before && s.wish.claim != Claim::Input {
-                                (s.wish, s.pos, s.named) = (Wish { name: format!("{}{n}", sc.prefix), claim }, n.pos, true);
-                            }
-                        }
+                    for (n, v) in names.iter().zip(all) {
+                        let v = named(g, b, &sc, n, v, claim, before);
                         sc.vars.insert(n.to_string(), v);
                     }
                 }
@@ -259,6 +237,38 @@ impl<'a> Checker<'a> {
         }
         // no return: reported with the declarations
         Err(Reported)
+    }
+
+    /// The values of a `return`. All of them are looked at, so that mistakes in each are found.
+    fn returned(&mut self, g: &Function, b: &mut Body, sc: &Scope, values: &'a [Expr], wish: Option<&Wish>) -> Res<Vec<Val>> {
+        let (mut all, mut wrong) = (vec![], false);
+        for (k, e) in values.iter().enumerate() {
+            let base = if sc.called { sc.prefix.trim_end_matches('_').to_string() } else { g.name.to_string() };
+            let w = match (wish, values.len()) {
+                (Some(w), 1) => w.clone(),
+                (_, 1) => Wish { name: base, claim: Claim::Called },
+                _ => Wish { name: format!("{base}_{}", k + 1), claim: Claim::Called },
+            };
+            match self.eval(e, b, sc, Some(w)) {
+                Ok(v) => all.extend(v),
+                Err(Reported) => wrong = true,
+            }
+        }
+        if wrong { Err(Reported) } else { Ok(all) }
+    }
+
+    /// The results `all`, if they have the types that the head of the function says.
+    fn as_the_head_says(&mut self, g: &Function, b: &mut Body, sc: &Scope, values: &[Expr], mut all: Vec<Val>) -> Res<Vec<Val>> {
+        if !g.returns.is_empty() && g.returns.len() != all.len() {
+            return Err(self.fail(sc, g.name.pos, format!("{} says that it returns {} values, but returns {}", g.name, g.returns.len(), all.len())));
+        }
+        for (n, (t, v)) in g.returns.iter().zip(&mut all).enumerate() {
+            let w = self.val(t, sc, 0)?;
+            let pos = values.get(n).or(values.first()).map_or(Pos::NONE, |e| e.pos);
+            *v = self.solid(v.clone(), b, sc, pos)?;
+            self.fits(&w, v, pos, &format!("the result of {}", g.name), sc)?;
+        }
+        Ok(all)
     }
 
     /// `want` is the type written down, as a value.
@@ -278,6 +288,23 @@ impl<'a> Checker<'a> {
             _ => Err(self.fail(sc, pos, format!("{what} should be a tensor, but is a group of weights"))),
         }
     }
+}
+
+/// `v` with the name `n` of a line. `before`: how many values there were before the line.
+fn named(g: &Function, b: &mut Body, sc: &Scope, n: &Ident, mut v: Val, claim: Claim, before: usize) -> Val {
+    let line = || LineName { function: g.name.to_string(), name: n.to_string(), pos: n.pos };
+    if let Val::Stacked(s) = &mut v && s.named.is_none() {
+        s.named = Some((Wish { name: format!("{}{n}", sc.prefix), claim }, line()));
+    }
+    // a value made in this line, not one that only gets a second name
+    if let Val::Tensor(t) = &v {
+        let s = &mut b.values[t.id];
+        s.written.push(line());
+        if t.id >= before && s.wish.claim != Claim::Input {
+            (s.wish, s.pos, s.named) = (Wish { name: format!("{}{n}", sc.prefix), claim }, n.pos, true);
+        }
+    }
+    v
 }
 
 #[cfg(test)]

@@ -84,22 +84,28 @@ impl<'a> Checker<'a> {
                 return Err(self.unfit(sc, v.pos, message, "nothing is converted by itself; write convert(…, to=…)"));
             }
         }
-        let sizes: Option<Vec<usize>> = old.iter().map(|a| self.sizes.get(a).copied()).collect();
-        if let Some(sizes) = sizes {
-            let written = || old.iter().zip(&sizes).map(|(a, n)| format!("{a}:{n}")).collect::<Vec<_>>().join(", ");
-            match (sum(&sizes), self.sizes.get(&new).copied()) {
-                (None, _) => return Err(self.fail(sc, to.pos, format!("the sum of {} is too large", written()))),
-                (Some(n), Some(m)) if n != m => {
-                    return Err(self.fail(sc, to.pos, format!("{} have the sum {n}, but {new} has the size {m}", written())));
-                }
-                (Some(n), None) if !self.symbolic.contains(&new) => drop(self.sizes.insert(new.clone(), n)),
-                _ => {}
-            }
-        }
+        self.joined_size(&old, (to, &new), sc)?;
         let made: Vec<String> = all[0].axes.iter().map(|a| if *a == old[0] { &new } else { a }.clone()).collect();
         self.can_store(&elem, &made, "the joined value", e.pos, sc)?;
         let reads = all.iter().map(|t| t.id).collect();
         self.make(w, &new.clone(), e.pos, (made, elem), reads, move |_, r| Compute::Join { inputs: r.to_vec(), from: old.clone(), to: new.clone() })
+    }
+
+    /// `new` gets the sum of the sizes of `old`, or has it already.
+    fn joined_size(&mut self, old: &[String], (to, new): (&Ident, &str), sc: &Scope) -> Res<()> {
+        let sizes: Option<Vec<usize>> = old.iter().map(|a| self.sizes.get(a).copied()).collect();
+        if let Some(sizes) = sizes {
+            let written = || old.iter().zip(&sizes).map(|(a, n)| format!("{a}:{n}")).collect::<Vec<_>>().join(", ");
+            match (sum(&sizes), self.sizes.get(new).copied()) {
+                (None, _) => return Err(self.fail(sc, to.pos, format!("the sum of {} is too large", written()))),
+                (Some(n), Some(m)) if n != m => {
+                    return Err(self.fail(sc, to.pos, format!("{} have the sum {n}, but {new} has the size {m}", written())));
+                }
+                (Some(n), None) if !self.symbolic.contains(new) => drop(self.sizes.insert(new.to_string(), n)),
+                _ => {}
+            }
+        }
+        Ok(())
     }
 
     fn along_new(&mut self, sc: &Scope, pos: Pos, elem: &Stored, old: &str, new: &str) -> Res<Stored> {
