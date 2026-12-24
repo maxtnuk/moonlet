@@ -289,7 +289,7 @@ chip:lp1: loop l:5 carry s@l=s, s@l.count=last.start → last : {h:2} f32 ^, las
   yield s_2@l, s@l.next, step_2@l.all1
 ```
 
-`last.ones1` is 1 everywhere, and the product with it only adds the axis `tok`. The other axes can be divided. If `tok` is, or if every layer reads its own entry of an input, the layers are written one by one, and a warning says so. Such a loop is not written out again: `moonlet split` leaves it in the program of every device. It is compared with the layers written out, so with very many rounds (more than 100000 lines) a warning says that it was not compared.
+`last.ones1` is 1 everywhere, and the product with it only adds the axis `tok`. The other axes can be divided. There is no such loop if `tok` is divided. If every layer reads its own entry of an input, the layers are written one by one, and a warning says so. Such a loop is not written out again: `moonlet split` leaves it in the program of every device. It is compared with the layers written out, so with very many rounds (more than 100000 lines) a warning says that it was not compared.
 
 ### The names of the results
 
