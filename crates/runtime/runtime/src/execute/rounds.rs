@@ -2,6 +2,7 @@
 //! round gives to files and messages.
 
 use moonlet::{Digit, InstrId, InstrRef, Name, Type, ValueName};
+use crate::Block;
 use moonlet_split::{Machine, Values};
 
 /// What a line sees: outside of all loops, or in a round of one.
@@ -54,8 +55,16 @@ impl Around<'_> {
 }
 
 /// Along which axes the pieces that the rounds of the loop `name` make of a value are put together. None if they are parts of a sum.
-pub(crate) fn joined(ty: &Type, name: &Name) -> Vec<bool> {
+fn joined(ty: &Type, name: &Name) -> Vec<bool> {
     ty.axes.iter().map(|a| a.split.contains(&Digit { level: name.clone(), part: None })).collect()
+}
+
+/// Which cells of the result of the loop `name` the piece of round `n` has on a device, and whether it is added to them instead: the first part of a sum
+/// is written where the sum will be.
+pub(crate) fn cells(ty: &Type, name: &Name, n: usize, machine: &Machine) -> Result<(Block, bool), moonlet_split::Error> {
+    let along = joined(ty, name);
+    let cells = along.iter().zip(machine.local_shape(ty)?).map(|(cut, size)| if *cut { n * size..(n + 1) * size } else { 0..size }).collect();
+    Ok((cells, n > 0 && !along.contains(&true)))
 }
 
 #[cfg(test)]
