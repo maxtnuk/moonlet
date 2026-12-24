@@ -1,5 +1,19 @@
 # moonlet follow
 
+`moonlet follow` says whether a run in PyTorch did what a plan says:
+
+```console
+$ moonlet compile examples/llama-mlp/two-chips.place.moonlet -o plan.system.moonlet
+$ moonlet follow plan.system.moonlet examples/llama-mlp/logs/no-reduce
+different
+  rank 0 1, distributed.py:34: the result is mlp.p, before the ranks added up their parts
+  rank 0 1: never does nvswitch:ar1: all_reduce of mlp.p
+```
+
+It reads all files in the folder that end in `.log`, one from each rank of one run. Rank k is device k of the plan.
+
+## Options
+
 ```console
 $ moonlet follow --help
 moonlet follow: whether a run in PyTorch did what a system file says
@@ -13,7 +27,7 @@ The answer is matches, different, looks equal or unclear, and which rank does so
 The logs are written by moonlet.torch of the Python package. The exit code is 0 only for matches without a condition, which needs --inputs.
 ```
 
-The command reads all files in the folder that end in `.log`, one from each rank of one run. Rank k is device k of the system.
+## More
 
 | You want to | Read |
 |---|---|

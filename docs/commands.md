@@ -2,13 +2,13 @@
 
 | Command | Purpose |
 |---|---|
-| [`moonlet compile`](commands/compile.md) | make an IR file from a model, a topology and a placement |
-| [`moonlet check`](commands/check.md) | check IR files, models, topologies, placements, and folders of `split` |
+| [`moonlet compile`](commands/compile.md) | make a plan from a model, a topology and a placement |
+| [`moonlet check`](commands/check.md) | check plans, models, topologies, placements, and folders of `split` |
 | [`moonlet show`](commands/show.md) | print [what each device does](plan/devices.md), [why a line communicates](plan/why.md), or what a model, topology or placement says |
-| [`moonlet same`](commands/same.md) | [check without running anything](comparing/model.md) that an IR file computes what its model says; or [run two IR files](comparing/plans.md) with the same inputs, and compare the results |
-| [`moonlet follow`](commands/follow.md) | [compare the logs of a PyTorch program](pytorch.md) with an IR file |
+| [`moonlet same`](commands/same.md) | [check without running anything](comparing/model.md) that a plan computes what its model says; or [run two plans](comparing/plans.md) with the same inputs, and compare the results |
+| [`moonlet follow`](commands/follow.md) | [compare the logs of a PyTorch program](pytorch.md) with a plan |
 | [`moonlet split`](commands/split.md) | write [one program per device](running/split.md) |
-| [`moonlet run`](commands/run.md) | [run a system](running.md), one process per device, or one device alone; [`--times`](running/times.md) measures how long each instruction takes, on this computer |
+| [`moonlet run`](commands/run.md) | [run a plan](running.md), one process per device, or one device alone; [`--times`](running/times.md) measures how long each instruction takes, on this computer |
 | [`moonlet build`](commands/build.md) | make [an executable](running/executables.md) for each device |
 | [`moonlet-cost`](cost.md) | print facts about each instruction (`--facts`), or estimated times (`--constants <file>`) |
 
@@ -23,12 +23,12 @@ What these pages say is what the tools do today, and may change.
 | | `moonlet check` | `moonlet show` |
 |---|---|---|
 | `.system.moonlet` | the rules of the specification, and that the text prints back unchanged | [what each device does](commands/show.md#what-the-tables-say), or [why a line is there](commands/show.md#why-a-line-is-there) |
-| a folder of `moonlet split` | that the programs fit together and make its system file; and that file | the same |
+| a folder of `moonlet split` | that the programs fit together and make the plan; and the plan | the same |
 | [`.logical.moonlet`](models.md) | names, axes and sizes | one computation in each line |
 | [`.topo.moonlet`](topologies.md) | whether its lines fit together | its levels and binaries, and the text |
 | [`.place.moonlet`](placements.md) | the three files together, but without compiling | how every axis is divided |
 
-- **`moonlet show --text`** prints only the text in canonical form. For a folder, that is the system file which its programs make.
+- **`moonlet show --text`** prints only the text in canonical form. For a folder, that is the plan which its programs make.
 - **The last line of `moonlet check` is JSON**: `files`, `instrs`, `parse_errors`, `differ` (files that print back in another way), `violations` and `notes`. If there is a model, a placement or a folder, `mistakes` and `warnings` are there too.
 
 ## Exit codes

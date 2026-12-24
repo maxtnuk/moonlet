@@ -1,22 +1,6 @@
 # moonlet check
 
-```console
-$ moonlet check --help
-moonlet check: whether files keep the rules: models, topologies, placements, systems, and folders of split
-
-usage:
-  moonlet check <file or folder> … [--memory]
-
-  --memory  for a system, also what is in every memory when it is fullest
-
-A system file must keep the rules of SPEC.md and print back unchanged. The programs of a folder must also make its system file.
-A placement is checked together with its model and topology. Some mistakes are only found by moonlet compile.
-The last line is JSON. The exit code is 1 if a rule is broken or a text cannot be read.
-```
-
-## A plan
-
-`moonlet check` reads a file, checks that it prints back unchanged, and applies all rules of the specification:
+`moonlet check` says whether a file keeps the rules. For a plan, these are all rules of the specification, and that the text prints back unchanged:
 
 ```console
 $ moonlet check examples/matmul-2-chips.system.moonlet
@@ -38,6 +22,22 @@ examples/matmul-2-chips-broken.system.moonlet: 4 instructions, 2 violations, 0 n
 - *Notes* are points on which the specification is undecided.
 
 [Memory](../plan/memory.md) has an example of `--memory`. What is checked of models, topologies and placements is in the table of [files](../commands.md#files), and the exit codes are [those of all commands](../commands.md#exit-codes).
+
+## Options
+
+```console
+$ moonlet check --help
+moonlet check: whether files keep the rules: models, topologies, placements, systems, and folders of split
+
+usage:
+  moonlet check <file or folder> … [--memory]
+
+  --memory  for a system, also what is in every memory when it is fullest
+
+A system file must keep the rules of SPEC.md and print back unchanged. The programs of a folder must also make its system file.
+A placement is checked together with its model and topology. Some mistakes are only found by moonlet compile.
+The last line is JSON. The exit code is 1 if a rule is broken or a text cannot be read.
+```
 
 ## What it does not find
 

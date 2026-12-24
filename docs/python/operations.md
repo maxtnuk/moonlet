@@ -25,7 +25,7 @@
 | `put(cache, slot, k, over=ctx)` | `cache` with the entries `slot` replaced by `k`. |
 | `convert(x, to=bf16)` | The same values, with another [element type](types.md). |
 
-`sort` is not standard in the IR, and neither is [an operation of your own](own-operations.md). If a model calls one, `build` also writes [its `op` line](../models/own-operations.md), and a device program must [compute it](../extending.md#an-instruction).
+`sort` is not a standard instruction, and neither is [an operation of your own](own-operations.md). If a model calls one, `build` also writes [its `op` line](../models/own-operations.md), and a device program must [compute it](../extending.md#an-instruction).
 
 A new axis such as `t` is also a type parameter of the function: `def attention[tok, hidden, t](…)`. It gets no size in `build`.
 

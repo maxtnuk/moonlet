@@ -48,7 +48,7 @@ $ moonlet compile --stop-after divide one-node.place.moonlet | grep -A 2 '^  dow
       ffn is summed away but divided, so each device has a part of the sum (+chip): all_reduce over chip
 ```
 
-The system is written only if it [computes what the model says](commands/compile.md#the-result-is-compared-with-the-model).
+The plan is written only if it [computes what the model says](commands/compile.md#the-result-is-compared-with-the-model).
 
 ## What a line can do
 

@@ -1,5 +1,51 @@
 # moonlet show
 
+`moonlet show` prints what a file means. For a plan, that is what every device does:
+
+```console
+$ moonlet show examples/matmul-2-chips.system.moonlet
+examples/matmul-2-chips.system.moonlet: 2 devices, all do the same
+
+         devices 0 1
+load     2 values, 384
+compute  1: matmul
+ar1      all_reduce y  tok:8 ffn:16, 1024  among 0 1
+return   y
+
+in all   nvswitch ×1, gives 1024, gets 1024
+held     2048, at ar1
+```
+
+With the name of a line, it says why that line is there:
+
+```console
+$ moonlet show examples/matmul-2-chips.system.moonlet nvswitch:ar1
+nvswitch:ar1  all_reduce y.p → y  among chip, over nvswitch
+  state      +chip: each chip has only a part of the sum
+  made by    m1 matmul sums over hidden (sum hidden), and hidden is split over
+               chip
+             ld1 load x, ld2 load W read only the device's piece of hidden
+  needed by  the result y must be the complete sum
+```
+
+Other files, such as a placement:
+
+```console
+$ moonlet show examples/llama-mlp/two-chips.place.moonlet
+levels: chip 2
+divided: ffn:16/chip
+
+mlp
+  x : {tok:6, hidden:4} f32 ^
+  gate : {ffn:16/chip, hidden:4} f32
+  up : {ffn:16/chip, hidden:4} f32
+  down : {hidden:4, ffn:16/chip} f32
+```
+
+[What each device does](../plan/devices.md) and [Why a line communicates](../plan/why.md) explain the first two.
+
+## Options
+
 ```console
 $ moonlet show --help
 moonlet show: what every device does, why a line communicates, or what a model, topology or placement says
@@ -20,32 +66,18 @@ With the name of a line, such as bus:ar1: what the value is like before it, what
 A model: one computation in each line. A topology: its levels, binaries and text. A placement: how every axis is divided.
 ```
 
-[What each device does](../plan/devices.md) and [Why a line communicates](../plan/why.md) have examples for plans. A model, a topology or a placement is shown like this:
-
-```console
-$ moonlet show examples/llama-mlp/two-chips.place.moonlet
-levels: chip 2
-divided: ffn:16/chip
-
-mlp
-  x : {tok:6, hidden:4} f32 ^
-  gate : {ffn:16/chip, hidden:4} f32
-  up : {ffn:16/chip, hidden:4} f32
-  down : {hidden:4, ffn:16/chip} f32
-```
-
 ## What the tables say
 
 The tables are for people, and their layout may change.
 
-- **Input.** A system file, or a folder of `moonlet split`. It is checked first. With a mistake, or a device that does not exist, the exit code is 1.
+- **The plan is checked first.** With a mistake, or a device that does not exist, the exit code is 1.
 - **Shapes** are those of one device. `ffn:4(16)` is 4 of 16 cells, and `a:2(6▹8)` a piece of 6 cells padded to 8. With `..`, only an upper bound is known, and all bytes are the most that there can be.
 - **Memory** is what is there while a line runs, its results included, as `moonlet check --memory` counts it ([SPEC 3.10](../../SPEC.md#310-memory-provisional)). A shared memory has the bytes of all its devices. Without `memory` lines, `held` counts the values of the device.
 - **Bytes.** `gives` and `gets` are the sizes of the values of one device before and after the line, not the traffic of an algorithm. [`moonlet-cost`](../cost.md) estimates that.
 - **All devices.** Devices with the same program share a column. Two rows without a common communication between them say nothing about which comes first.
 - **Layers.** Lines that differ only in the number of the layer are shown once, with the bytes of the first round. A line below says if later rounds differ.
 - **Loops over pieces** ([SPEC 1.7](../../SPEC.md#17-loops-provisional)) are shown once, between two rules, with the bytes of round 0. *Another piece in every round of i* marks what `/i` cuts. The number of steps and `in all` count every round. If such a loop is repeated for every layer, each one is shown by itself.
-- **Width.** 80 columns, or those of `--width`. Long names are cut, and shapes never.
+- **Width.** Long names are cut to fit, and shapes never.
 
 ## Why a line is there
 

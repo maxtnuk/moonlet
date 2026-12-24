@@ -15,7 +15,7 @@ You write three files, and the compiler makes the fourth:
 | `.logical.moonlet` | the [model](#1-the-model): what is computed |
 | `.topo.moonlet` | the [topology](#2-the-topology): which devices there are, and what joins them |
 | `.place.moonlet` | the [placement](#3-the-placement): what is divided over which devices |
-| `.system.moonlet` | the [plan](#4-the-plan), also called the system IR: what every device does |
+| `.system.moonlet` | the [plan](#4-the-plan): what every device does |
 
 ## 1. The model
 
