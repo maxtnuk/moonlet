@@ -4,7 +4,7 @@
 
 A moonlet is a tiny moon; many of them, among countless other pieces, make up Saturn's rings.
 
-You write what a model computes, and which axis is divided over which devices. Moonlet makes a *plan* from this, in one text file: which piece of each value a device has, and where the devices communicate. You do not need PyTorch for that. If you have a program in PyTorch, `moonlet follow` says whether it does what the plan says.
+You write what a model computes, and which axis is divided over which devices. Moonlet makes a *plan* from this: which piece of each value a device has, and where the devices communicate. You do not need PyTorch for that. If you have a program in PyTorch, `moonlet follow` says whether it does what the plan says.
 
 ## An example
 
@@ -21,22 +21,26 @@ def mlp(x, gate, up, down, reduce):
 
 Each process has only a part of the last sum, so the `all_reduce` has to add them up. Without it nothing fails: the shapes are right, and only the numbers are wrong. To find such a mistake, say what the layer computes, and how it is divided:
 
-```console
-$ cat examples/llama-mlp/mlp.logical.moonlet
-mlp(x : {tok:6, hidden:4}, gate : {ffn:16, hidden}, up : {ffn, hidden}, down : {hidden, ffn}):
-  wide = silu(x *[hidden] gate) * (x *[hidden] up)
-  y = wide *[ffn] down
-  return y
-$ cat examples/llama-mlp/two-chips.place.moonlet
-place mlp on G:
-  chip: ffn
+```python
+def mlp[tok, hidden, ffn](
+    x: {tok, hidden},
+    gate: {ffn, hidden},
+    up: {ffn, hidden},
+    down: {hidden, ffn},
+) -> {tok, hidden}:
+    wide = silu(dot(x, gate, over=hidden)) * dot(x, up, over=hidden)
+    return dot(wide, down, over=ffn)
+
+
+model = build(mlp, {"tok": 6, "hidden": 4, "ffn": 16})
+chips = Topology("chip", node=Level(2, "nvswitch"))
+placement = Placement(model, chips, {"chip": "ffn"})
 ```
 
-`x *[hidden] gate` is a matrix product that sums over the axis `hidden`, and `chip: ffn` gives each chip a piece of `ffn`. Make the plan, and compare it with the log of a run without the `all_reduce`:
+`dot(x, gate, over=hidden)` is a matrix product that sums over the axis `hidden`, and `{"chip": "ffn"}` gives each chip a piece of `ffn`. Make the plan, and compare it with the log of a run without the `all_reduce`:
 
 ```console
-$ moonlet compile examples/llama-mlp --topo two-chips --place two-chips -o plan.system.moonlet
-examples/llama-mlp: model mlp, topology two-chips, placement two-chips
+$ python examples/llama-mlp/plan.py
 $ moonlet follow plan.system.moonlet examples/llama-mlp/logs/no-reduce
 different
   rank 0 1, distributed.py:34: the result is mlp.p, before the ranks added up their parts
@@ -47,20 +51,21 @@ It names the line of the Python file, and the line of the plan that nobody did. 
 
 ## Install
 
-You need [Rust](https://rustup.rs) 1.100 or newer; `rustup` gets the right version by itself. Moonlet is not on crates.io, so install it from a copy of this repository:
+You need Python 3.14 or newer and [Rust](https://rustup.rs) 1.100 or newer; `rustup` gets the right version by itself. Moonlet is not on PyPI or crates.io, so install it from a copy of this repository:
 
 ```bash
-cargo install --locked --path crates/tools   # puts moonlet on your PATH
+pip install numpy ./crates/frontend/python   # to divide a model and run it
+cargo install --locked --path crates/tools   # the command moonlet, to check PyTorch code
 ```
 
-[Install Moonlet](docs/install.md) says how to do without that, and what the Python package needs.
+[Install Moonlet](docs/install.md) says more.
 
 ## Documentation
 
 **[The documentation](docs/README.md)** begins with an overview, and says what to read for what you want to do. The first pages for most people:
 
-- [Check a PyTorch layer, step by step](docs/pytorch.md), if you have a program for several devices
 - [Getting started](docs/getting-started.md), if you want to divide a new model
+- [Check a PyTorch layer, step by step](docs/pytorch.md), if you have a program for several devices
 - [Read a plan](docs/plan.md), if you were given one
 - [All examples](docs/examples.md), to copy something that is like your task
 - the skill [`pytorch-to-moonlet`](skills/pytorch-to-moonlet/SKILL.md), to write a PyTorch module as a model, or let an agent do it

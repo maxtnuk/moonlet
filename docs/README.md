@@ -29,8 +29,8 @@ placement = Placement(model, chips, {"chip": "ffn"})
 `compile(placement)` makes the plan. Here it is compared with what a run in PyTorch did, from the log of two processes:
 
 ```console
-$ cp crates/frontend/python/examples/gated_mlp.py .
-$ python gated_mlp.py
+$ cp examples/llama-mlp/plan.py .
+$ python plan.py
 $ moonlet follow plan.system.moonlet examples/llama-mlp/logs/no-reduce
 different
   rank 0 1, distributed.py:34: the result is mlp.p, before the ranks added up their parts

@@ -10,21 +10,12 @@ with torch.no_grad(), Log("logs/right", layer, names=names, cells=True):
     y = layer(x)
 ```
 
-The names of the plan stand after `load`:
-
-```console
-$ moonlet compile examples/llama-mlp --topo two-chips --place two-chips -o - | grep " load "
-examples/llama-mlp: model mlp, topology two-chips, placement two-chips
-  chip:ld1: load x ← ext → x : {tok:6, hidden:4} f32 ^
-  chip:ld2: load gate ← ext → gate : {ffn:16/chip, hidden:4} f32
-  chip:ld3: load up ← ext → up : {ffn:16/chip, hidden:4} f32
-  chip:ld4: load down ← ext → down : {hidden:4, ffn:16/chip} f32
-```
+The names of the plan are those of the inputs of your model: `x`, `gate`, `up` and `down` in [`plan.py`](../../examples/llama-mlp/plan.py). A weight `up` in a group `p` is `p_up`.
 
 `Log(folder, model)` takes the weights, the buffers and the arguments of `forward` for the inputs, and what is returned for the results. `log.call(f, …)` does the same for a function. In a list or a dictionary the names are `xs.0` and `batch.ids`, and arguments without a name are `args.0`.
 
 - **Only what the run reads** is in the log.
-- **`names={own: plan}`.** `{layer}` is any number: `"layers.{layer}.up.weight": "layers_up"` is `layers_up@0` for layer 0. A name that only one side has makes the answer `unclear`, and both sides are listed.
+- **`names={own: plan}`.** `{layer}` is any number: `"layers.{layer}.up.weight": "p_layers_up"` is the weight `up` in `p.layers` of each layer. A name that only one side has makes the answer `unclear`, and both sides are listed.
 - **Axes** are found by their sizes, so a weight can be {out, in} or {in, out}. If two axes have the same size, the answer is `unclear` until you name them: `"up[ffn, hidden]"`. If two axes are one dimension of the tensor, `·` or `*` stands between them, the one that counts most first: `"q[head·hd, hidden]"`.
 - **A weight with several names** (tied) has the one that is in `names`, or else the first. If the plan loads it as two inputs, the answer is `unclear`.
 - **Results** are the returned tensors, in their order. If the plan returns fewer, compute what it returns in a function, and use `log.call`.

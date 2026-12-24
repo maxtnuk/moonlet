@@ -4,8 +4,7 @@ A layer runs on two processes with `torch.distributed`, and each has half of the
 
 ```console
 $ cp -r examples/llama-mlp my-layer && cd my-layer
-$ moonlet compile . --topo two-chips --place two-chips -o plan.system.moonlet
-.: model mlp, topology two-chips, placement two-chips
+$ python plan.py
 $ moonlet follow plan.system.moonlet logs/no-reduce
 different
   rank 0 1, distributed.py:34: the result is mlp.p, before the ranks added up their parts
@@ -14,7 +13,7 @@ different
 
 It finds, for example, a sum over the ranks that is missing or done twice, pieces that are joined in the wrong order, and a result that is used before `wait()`. PyTorch gives no error for any of these.
 
-You need [`moonlet`](install.md). The logs of this example are in the repository, so you can try it without PyTorch.
+`plan.py` says how the layer is meant to be divided, and is shown below. You need the package for Python and the command `moonlet` ([install](install.md)). The logs of this example are in the repository, so you can try it without PyTorch.
 
 ## What you write
 
@@ -29,25 +28,34 @@ def mlp(x, gate, up, down, reduce):
     return y
 ```
 
-**1. The model** says what the layer computes on one device, with a name for each axis. `x *[hidden] gate` is a matrix product, a sum over `hidden`. The sizes are those of the whole layer:
+**1. The model** says what the layer computes on one device, with a name for each axis. `dot(x, gate, over=hidden)` is what `F.linear(x, gate)` computes. This is from [`plan.py`](../examples/llama-mlp/plan.py):
 
-```console
-$ cat mlp.logical.moonlet
-mlp(x : {tok:6, hidden:4}, gate : {ffn:16, hidden}, up : {ffn, hidden}, down : {hidden, ffn}):
-  wide = silu(x *[hidden] gate) * (x *[hidden] up)
-  y = wide *[ffn] down
-  return y
+```python
+def mlp[tok, hidden, ffn](
+    x: {tok, hidden},
+    gate: {ffn, hidden},
+    up: {ffn, hidden},
+    down: {hidden, ffn},
+) -> {tok, hidden}:
+    wide = silu(dot(x, gate, over=hidden)) * dot(x, up, over=hidden)
+    return dot(wide, down, over=ffn)
 ```
 
-**2. The topology** says which devices there are, and **the placement** what is divided over them. `chip: ffn` gives each chip a piece of `ffn`, and the first chip is rank 0. `chip` and `nvswitch` are only names, and `bw` is the speed of the link in GB/s:
+**2. The devices and the placement.** The sizes are those of the whole layer. `{"chip": "ffn"}` gives each chip a piece of `ffn`, and the first chip is rank 0. `chip` and `nvswitch` are only names:
 
-```console
-$ cat two-chips.topo.moonlet
-level chip device
-level node = chip × 2  nvswitch bw=900
-$ cat two-chips.place.moonlet
-place mlp on G:
-  chip: ffn
+```python
+model = build(mlp, {"tok": 6, "hidden": 4, "ffn": 16})
+chips = Topology("chip", node=Level(2, "nvswitch"))
+placement = Placement(model, chips, {"chip": "ffn"})
+```
+
+`compile(placement)` makes the plan, and `save` writes the file that `moonlet follow` reads:
+
+```python
+if __name__ == "__main__":
+    plan = compile(placement)
+    plan.save("plan.system.moonlet")
+    plan.show("plan.html")
 ```
 
 **3. The log.** Your program runs once, with a `Log` around one call of the layer:
@@ -59,21 +67,7 @@ with torch.no_grad(), Log(folder, cells=True) as log:
 
 ## What happens
 
-`moonlet compile` makes a [plan](plan.md) of the model and the placement: which piece of each value a device has, and where the devices communicate. Here that is one `all_reduce`, the row `ar1`:
-
-```console
-$ moonlet show plan.system.moonlet
-plan.system.moonlet: 2 devices, all do the same
-
-         devices 0 1
-load     4 values, 480
-compute  5: matmul ×3, silu, mul
-ar1      all_reduce mlp  tok:6 hidden:4, 96  among 0 1
-return   mlp
-
-in all   nvswitch ×1, gives 96, makes 96
-held     736, at e1
-```
+A [plan](plan.md) says which piece of each value a device has, and where the devices communicate. Here that is one `all_reduce` at the end, called `nvswitch:ar1`: each chip has only a part of the last sum. `plan.html` draws it.
 
 `moonlet follow` then compares each operation of each rank with the plan. This is the run without the `all_reduce`:
 
@@ -106,7 +100,7 @@ In this order:
 | | Step | Page |
 |---|---|---|
 | 1 | write the model, and see that it computes what the layer does | [Write a model of your layer](pytorch/model.md) |
-| 2 | write the topology and the placement as above. For attention, or two axes in one | [Divide attention as PyTorch does](pytorch/attention.md) |
+| 2 | write the devices and the placement as above. For attention, or two axes in one | [Divide attention as PyTorch does](pytorch/attention.md) |
 | 3 | write a log of a function or an `nn.Module` | [Record a run](pytorch/record.md) |
 | 4 | say which tensor is which input, if the names differ | [Name the inputs and weights](pytorch/names.md) |
 | 5 | run `moonlet follow`, and understand what it says | [Read the answer of moonlet follow](pytorch/answers.md) |

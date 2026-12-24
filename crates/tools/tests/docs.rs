@@ -147,13 +147,7 @@ fn the_book_has_all_pages() {
     }
 }
 
-/// Before the group "Advanced", a reader sees Python and pictures. These pages still show the files behind a plan, and only these may.
-const WITH_FILES: &[&str] = &[
-    "pytorch.md",
-    "pytorch/model.md",
-    "pytorch/names.md",
-];
-
+/// Before the group "Advanced", a reader sees Python and pictures.
 #[test]
 fn files_behind_a_plan_are_only_under_advanced() {
     let docs = root().join("docs");
@@ -161,7 +155,7 @@ fn files_behind_a_plan_are_only_under_advanced() {
     let first = summary.split_once("\n# Advanced\n").expect("the group has this name").0;
     let pages = first.lines().filter_map(|l| l.trim_start().strip_prefix("- [")?.split_once("](")?.1.strip_suffix(')'));
     let with: Vec<&str> = pages.filter(|p| read(&docs.join(p)).split("```").skip(1).step_by(2).flat_map(str::lines).any(is_of_a_file)).collect();
-    assert_eq!(with, WITH_FILES, "left: the pages before Advanced that show such a file. Write it in Python, or change the list");
+    assert!(with.is_empty(), "these pages before Advanced show such a file. Write it in Python: {with:?}");
 }
 
 /// Whether a line is from a model, a topology, a placement or a plan as text, or names a file with one.
