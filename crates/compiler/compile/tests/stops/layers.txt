@@ -10,7 +10,7 @@ f(x : {t:8, h:4}, all : {n:4, h}, b : {n, h}):
   y = repeat layer over n (x ; all)
   return y *[h] b
 #          ^ not supported yet: f: b is read as a whole, but the layers of n are divided
-#          help: only a repeat can read it, one entry for each layer
+#          help: only a repeat can read it, one entry for each layer. Each layer of n waits for the one before, so to save time divide another axis
 #          divided in: chip: n
 
 --- weights that are read in both ways

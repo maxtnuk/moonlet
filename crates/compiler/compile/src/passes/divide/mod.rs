@@ -229,7 +229,8 @@ impl<'a> Divider<'a> {
         let id = w.known.get(name).copied().flatten().ok_or(Reported)?;
         if let Some(l) = self.plan.layers.as_ref().filter(|l| w.body.values[id].shape.axis(l.axis).is_some()) {
             let message = format!("not supported yet: {}: {name} is read as a whole, but the layers of {} are divided", w.function.name, self.plan.axes[l.axis].name);
-            return Err(self.mistake(w.site, message, "only a repeat can read it, one entry for each layer", &[l.extent()]));
+            let help = format!("only a repeat can read it, one entry for each layer. Each layer of {} waits for the one before, so to save time divide another axis", self.plan.axes[l.axis].name);
+            return Err(self.mistake(w.site, message, &help, &[l.extent()]));
         }
         w.whole.push((id, w.site));
         Ok(id)
