@@ -76,11 +76,30 @@ A placement that cannot be compiled raises `ModelError`, which the example notes
 - **`spans(overlap=True)`** has when each line runs, as `at`, `devices`, `start` and `end`. With `overlap=False`, it is one line after the other. If layers are on different devices, or devices wait for different things, a line can have several spans.
 - **An instruction without a time** makes all of the first ones raise `ValueError`, which says what is missing. Otherwise the plan would look too fast. `known` is the sum of the others, and `unknown` has those without a time.
 
-**Nothing is measured.** The times were [compared with real ones](../cost/measured.md) on one GPU and one CPU, never on several real devices. With a few large pieces they were close, also if computing and communicating overlap. With many small ones they were up to 28 % too short.
+**Nothing is measured.** The times were [compared with real ones](../cost/measured.md) on one GPU and one CPU, never on several real devices. On the GPU, most were within 15 %, also if computing and communicating overlap. An attention layer was 27 % too short.
 
 ## The hardware
 
-`Hardware` has the numbers of a [file with constants](../cost.md#the-constants), and `Hardware.of(Path("my.constants"))` reads one. `estimate` also takes the `Path`. Measure them on your hardware.
+`Hardware` has the numbers of a [file with constants](../cost.md#the-constants), and `Hardware.of(Path("my.constants"))` reads one. `estimate` also takes the `Path`. Measure them on your hardware: [for a GPU](#measure-a-gpu), a function does it.
 
 - **`latency`** needs each kind of link that the plan uses, by its name in the topology. Bandwidths are in the topology.
 - **`bytes_per_s`** needs `load`, if you leave out `loaded=True`. Give the speeds of `softmax`, `silu` and others that are more than multiplications too: without them only their memory counts, which is far too short.
+
+## Measure a GPU
+
+```python
+from dataclasses import replace
+
+from moonlet.cost import Hardware
+
+gpu = Hardware.measure("cuda", dtype="f32")
+gpu = replace(gpu, latency={"pcie": 2.5e-6})  # one GPU says nothing about links
+gpu.save("my.constants")
+```
+
+This takes about ten seconds and needs PyTorch, which nothing else here does. It computes only with random numbers. `estimate(plan, gpu)` takes the result, and `Hardware.of("my.constants")` reads it again. The file says at its top which GPU it was, with which PyTorch, and when.
+
+- **`dtype`** is `f32`, `bf16`, `f16` or `f64`. A GPU can multiply in `bf16` four times as fast as in `f32`, but `Hardware` has one speed. For a plan with both, the products of the other type are wrong by that factor, so take the type in which most is multiplied.
+- **What is measured:** a large `matmul`, a large `add`, each operation that is more than multiplications, such as `softmax`, and for `start` the shortest operations. Each number is the median of several.
+- **What is not:** `latency`, bandwidths, which are in the topology, and `load`, so use `loaded=True`. A plan that needs one of them says which.
+- **Too little free memory** makes the values smaller. If they would fit into the caches of the GPU, it stops and says so.

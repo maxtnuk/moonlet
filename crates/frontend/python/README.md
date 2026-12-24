@@ -12,7 +12,7 @@ Install it from this folder with `pip install .`. It needs Python 3.14 or newer.
 
 ## Logs of a PyTorch program
 
-`moonlet.torch` writes down what a program for `torch.distributed` does, for `moonlet follow`: [Record a run](../../../docs/pytorch/record.md). It needs PyTorch 2.14 to 2.16. The rest of the package needs no PyTorch, and `import moonlet` does not import this module.
+`moonlet.torch` writes down what a program for `torch.distributed` does, for `moonlet follow`: [Record a run](../../../docs/pytorch/record.md). It needs PyTorch 2.14 to 2.16. `Hardware.measure` of `moonlet.cost` needs any PyTorch with a GPU. The rest of the package needs none, and `import moonlet` does not import this module.
 
 ## Inside of the package
 
@@ -56,6 +56,7 @@ Inside of `src/moonlet`, each part only imports those above it:
 | `_source/` | finds and reads the source: files, imports, grammar, the types in heads |
 | `_text/` | text as components, writing it at the end, which Python code wrote each part, and checking it |
 | `placement.py` | how a model is divided over the devices, and compiling it |
+| `_measure.py`, `_measure_torch.py` | the speeds of a GPU: what is computed from the times, and what takes them with PyTorch |
 | `cost.py` | the estimated times of a plan |
 | `_eval/` | evaluates the source: names, expressions, operations and their definitions, calls, lines, loops, groups of weights |
 | `model.py` | `build`, which puts them together |

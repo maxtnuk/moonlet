@@ -1,12 +1,15 @@
-"""How long a plan would take, by an estimate. Nothing is run."""
+"""How long a plan would take, by an estimate. The plan is not run; `Hardware.measure` runs single operations on random numbers."""
 
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 
 from . import _native
+from ._measure import Speeds
 from ._text import System
+from .dtypes import DType
 
 __all__ = ["Estimate", "Exposed", "Hardware", "Span", "Timed", "estimate"]
 
@@ -26,6 +29,7 @@ class Hardware:
     without it, and `softmax`, `silu` and others that are more than multiplications have one that is too short."""
     start: float = 0
     """Seconds that every compute instruction takes besides, however small it is. Links have `latency` instead, and `load` has nothing."""
+    _measured: Speeds | None = field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         # copies, so that nobody changes them afterwards
@@ -42,8 +46,45 @@ class Hardware:
         except ValueError as e:
             raise ValueError(f"{os.fspath(path)}: {e}") from None
 
+    @staticmethod
+    def measure(device: str = "cuda", *, dtype: DType | str = "f32") -> Hardware:
+        """Measures a GPU with PyTorch, in about ten seconds. Other programs should not use it meanwhile.
+
+        `muls_per_s` is that of one element type, and can differ by a factor of four from another one. One device says nothing about links
+        and files, so `latency` and `bytes_per_s["load"]` are not there: `dataclasses.replace(hardware, latency={"pcie": 3e-6})` adds one."""
+        # here and not above, because nothing else in this module needs PyTorch
+        from ._measure_torch import measured  # noqa: PLC0415
+
+        name = dtype.name if isinstance(dtype, DType) else dtype
+        s = measured(device, name, date.today().isoformat())
+        return Hardware(s.muls_per_s, s.memory_bytes_per_s, {}, s.bytes_per_s, s.start, s)
+
+    @property
+    def about(self) -> str:
+        """Which GPU `measure` found the numbers on, how and when. Empty if one of them is another one now, and for all other numbers."""
+        s = self._measured
+        if not s or (s.muls_per_s, s.memory_bytes_per_s, s.start) != (self.muls_per_s, self.memory_bytes_per_s, self.start):
+            return ""
+        return s.about if s.bytes_per_s.items() <= self.bytes_per_s.items() else ""
+
+    def save(self, path: str | os.PathLike[str]) -> None:
+        """Writes a file for `Hardware.of` and `moonlet-cost --constants`, with `about` as a comment. One that is there already is replaced."""
+        names = {"muls_per_s": self.muls_per_s, "memory_bytes_per_s": self.memory_bytes_per_s, "start": self.start}
+        names |= {f"bytes_per_s.{k}": x for k, x in self.bytes_per_s.items()} | {f"latency.{k}": x for k, x in self.latency.items()}
+        width = max(map(len, names))
+        text = "".join(f"# {line}\n" for line in self.about.splitlines()) + "".join(f"{k:{width}} {_short(x)}\n" for k, x in names.items())
+        # a link can have a name here that a file cannot have, such as one with a space
+        if _native.constants(text) != self._constants():
+            raise ValueError("a file cannot have these names")
+        Path(path).write_text(text, encoding="utf-8")
+
     def _constants(self) -> _native.Constants:
         return self.muls_per_s, self.memory_bytes_per_s, dict(self.latency), dict(self.bytes_per_s), self.start
+
+
+def _short(x: float) -> str:
+    """`5910000000000.0` → `5.91e+12`: as few digits as give the same number."""
+    return next(t for digits in range(17) if float(t := f"{x:.{digits}e}") == x)
 
 
 @dataclass(frozen=True)

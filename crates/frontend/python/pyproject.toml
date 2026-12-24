@@ -56,7 +56,7 @@ invalid-type-form = "ignore"
 
 # PyTorch is not among what this package needs
 [[tool.ty.overrides]]
-include = ["src/moonlet/torch"]
+include = ["src/moonlet/torch", "src/moonlet/_measure_torch.py"]
 
 [tool.ty.overrides.rules]
 import-not-found = "ignore"

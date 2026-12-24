@@ -51,6 +51,8 @@ PARTS = [
     "_source",
     "_text",
     "placement",
+    "_measure",
+    "_measure_torch",
     "cost",
     "_eval",
     "model",
