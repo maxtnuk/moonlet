@@ -21,7 +21,6 @@ impl Tensor {
         Tensor { shape, data: Arc::new(data) }
     }
 
-    /// Every cell has the same value.
     pub fn full(shape: Vec<usize>, value: f64) -> Tensor {
         let n = shape.iter().product();
         Tensor { shape, data: Arc::new(vec![value; n]) }

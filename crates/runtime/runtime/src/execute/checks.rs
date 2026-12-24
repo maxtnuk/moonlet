@@ -26,7 +26,7 @@ impl Unsupported {
 }
 
 impl Ready<'_> {
-    /// The instructions that the device cannot execute. If not `sized`, only those of [`Unsupported::at_any_size`].
+    /// If not `sized`, only those of [`Unsupported::at_any_size`].
     pub(super) fn refused(&self, sized: bool) -> Vec<Unsupported> {
         let around = Around { machine: &self.program.machine, values: &self.values, rounds: &[] };
         self.program.steps.iter().flat_map(|s| self.refused_line(Line { id: s.id(), instr: &s.placed.instr, step: Some(s) }, around, sized)).collect()

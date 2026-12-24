@@ -34,7 +34,7 @@ impl<'a> Ready<'a> {
         find().inspect_err(|why| transport.stop(&why.to_string()))
     }
 
-    /// Whether all values have room if lines overlap. The devices that share a memory do not wait for each other, so each has only its part.
+    /// The devices that share a memory do not wait for each other, so each has only its part.
     fn has_room(&self) -> Result<(), Error> {
         let (p, m) = (self.program, &self.program.machine);
         if p.memories.is_empty() {
@@ -63,7 +63,8 @@ impl<'a> Ready<'a> {
     /// they keep the order of the program. So that order says what can be hidden behind what.
     ///
     /// This thread computes, and every lane gets a thread for this run. The lines that `watch` is told about can overlap: after
-    /// [`before`](Watch::before) of a line can come that of another one. `lanes` can be used for the next run if this one ends well. `transport` is only told if it does not.
+    /// [`before`](Watch::before) of a line can come that of another one. `lanes` can be used for the next run if this one ends well.
+    /// `transport` is only told if it does not.
     pub fn overlapped<W: Watch + Send>(&self, transport: &mut dyn Transport, lanes: &Lanes, watch: &mut W) -> Result<Vec<Tensor>, Error> {
         self.in_queues(lanes, watch).inspect_err(|why| transport.stop(&why.to_string()))
     }

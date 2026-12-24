@@ -25,7 +25,7 @@ pub(crate) struct Memories<'s> {
 }
 
 impl<'s> Memories<'s> {
-    /// Opens the memories, which are empty.
+    /// They are empty.
     pub fn open(device: &'s dyn Device, shares: &[Share<'s>]) -> Result<Memories<'s>, Reason> {
         let store = if device.backend().is_some() { None } else { Some(device.open(shares)?) };
         Ok(Memories { device, store, tensors: HashMap::new(), views: HashMap::new() })
@@ -48,12 +48,10 @@ impl<'s> Memories<'s> {
         (self.tensors, self.views) = (tensors, views);
     }
 
-    /// Whether no value has stayed.
     pub fn is_empty(&self) -> bool {
         self.tensors.is_empty() && self.views.is_empty()
     }
 
-    /// Copies a kept value to the host.
     pub fn read(&mut self, v: &ValueName) -> Result<Tensor, Reason> {
         match (self.tensors.get(v), self.views.get(v), &mut self.store) {
             (Some(x), ..) => Ok(x.clone()),
@@ -92,7 +90,7 @@ impl<'a> Held<'a> {
         }
     }
 
-    /// Stores what a line has made.
+    /// An error if a value does not have the shape of the piece of this device.
     pub fn keep(&mut self, i: &'a Instr, made: Vec<Tensor>, machine: &Machine) -> Result<(), Reason> {
         fits(i, &made, machine)?;
         i.outs().zip(made).try_for_each(|(out, x)| self.put(out, x, machine))
@@ -111,7 +109,6 @@ impl<'a> Held<'a> {
         Ok(())
     }
 
-    /// Forgets all values but some.
     pub fn retain(&mut self, keep: impl Fn(&ValueName) -> bool) {
         self.turn(&[], keep).expect("no value is needed");
     }

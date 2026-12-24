@@ -64,7 +64,7 @@ impl<'b, K: Copy + Eq + Hash> Board<'b, K> {
         }
     }
 
-    /// The values that are kept, when all queues are done.
+    /// When all queues are done.
     pub fn kept(self) -> Result<HashMap<K, Tensor>, Error> {
         let now = self.now.into_inner().unwrap_or_else(PoisonError::into_inner);
         now.failed.map_or(Ok(now.values), Err)

@@ -111,7 +111,6 @@ pub fn check_rules(op: &Op, inputs: &[(Type, Tensor)], backend: &dyn Device) -> 
     Ok(tried)
 }
 
-/// What the devices are counted by.
 fn digit() -> Digit {
     Digit { level: Name::new("part").expect("a name"), part: None }
 }
@@ -148,7 +147,7 @@ fn results(op: &Op, inputs: &[(Type, Tensor)], devices: usize, backend: &dyn Dev
     std::iter::once(first).chain(t.more).map(ty).collect::<Result<_, RuleError>>().map(Ok)
 }
 
-/// What one device makes from its pieces of the inputs. `outs` are the types of the results.
+/// `outs` are the types of the results.
 fn compute(op: &Op, inputs: &[(Type, Tensor)], outs: &[Type], machine: &Machine, device: usize, backend: &dyn Device) -> Result<Vec<Tensor>, RuleError> {
     let values: Vec<Value> = op.operands().iter().zip(inputs).map(|(o, (ty, _))| Value { name: o.value.clone(), ty: ty.clone() }).collect();
     let id = InstrRef { section: None, binary: BinaryName::new("test").expect("a name"), id: InstrId { name: Name::new(op.mnemonic()).expect("a name"), layer: None } };
@@ -179,7 +178,7 @@ fn compute(op: &Op, inputs: &[(Type, Tensor)], outs: &[Type], machine: &Machine,
     Ok(made)
 }
 
-/// Compares what the devices have of the result `k`, which has the type `ty`, with the undivided one.
+/// `ty` is the type of the result `k`, and `want` is the undivided one.
 fn compare(machine: &Machine, k: usize, ty: &Type, made: &[Vec<Tensor>], want: &Tensor, backend: &dyn Device) -> Result<(), RuleError> {
     let pieces = made.iter().map(|m| &m[k]).collect::<Vec<_>>();
     let allowed = if backend.backend().is_none() { allowed(ty) } else { SAME };
@@ -241,7 +240,7 @@ fn allowed(ty: &Type) -> f64 {
     }
 }
 
-/// The first cell that differs, and what is in it.
+/// Which cell, and what `x` and `want` have there.
 fn different(x: &Tensor, want: &Tensor, allowed: f64) -> Option<(usize, f64, f64)> {
     let near = |a: f64, b: f64| {
         let size = a.abs().max(b.abs()).max(1.0);

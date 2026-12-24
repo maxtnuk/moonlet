@@ -4,7 +4,7 @@
 //! follow the common order of their programs and wait for each other only when they communicate.
 //!
 //! - [`Backend`] is a kind of device: it executes instructions on local values. [`Kernels`] is one made of one [`Kernel`] for every
-//!   compute instruction and one [`Exchange`] for every collective one.
+//!   compute instruction and one [`Exchange`] for every collective one. [`Device`] is one whose values stay in a memory of its own.
 //! - [`check_rules`] compares a function with the axis rules of its definition, by computing small values split and undivided.
 //! - [`Codec`] is how the cells of an element type are stored. [`Kernels::add_codec`] adds one.
 //! - [`Transport`] is a way to communicate, at the level of whole values: `send` and `recv`, and what is made of them, such as
@@ -23,8 +23,7 @@
 //! # Open points
 //! - **Numbers are computed as `f64`**, and each result is rounded once to its element type ([`Codec`]). A device that computes in
 //!   another type gives other last digits.
-//! - **Values are in the memory of the host** ([`Tensor`]). A device with memory of its own would have to copy every
-//!   value in and out, until the traits can speak about values that stay on the device.
+//! - **Communication goes through the memory of the host**, also that of a [`Device`].
 //! - [`Ready::overlapped`] computes while it communicates, but only with values in the memory of the host, and for one run: [`Steps`]
 //!   does one instruction after the other.
 
