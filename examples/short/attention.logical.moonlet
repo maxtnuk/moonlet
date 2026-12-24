@@ -1,0 +1,12 @@
+dim tok:6, hidden:8, head:2, hd:4
+
+params Attn:
+  q, k, v : {hidden, head, hd}
+  o       : {head, hd, hidden}
+
+attention(x : {tok, hidden}, p : Attn):
+  q = x *[hidden] p.q
+  k = rename(x *[hidden] p.k, tok -> t where t <= tok)
+  v = rename(x *[hidden] p.v, tok -> t where t <= tok)
+  seen = softmax((q *[hd] k) / sqrt(size(hd)), over=t)
+  return seen *[t] v *[head, hd] p.o

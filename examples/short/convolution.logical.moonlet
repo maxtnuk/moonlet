@@ -1,0 +1,4 @@
+conv(x : {n:2, in:4, row:8, col:8}, w : {out:4, in, a:3, b:3}):
+  rows = window(x, row -> row, a:3, before=1, after=1)
+  both = window(rows, col -> col, b:3, before=1, after=1)
+  return both *[in, a, b] w
