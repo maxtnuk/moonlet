@@ -33,6 +33,16 @@ fn find(data: &Value, all: &str, field: &str, is: &str) -> Value {
     data[all].as_array().unwrap().iter().find(|x| x[field] == is).unwrap_or_else(|| panic!("no {is} in {data}")).clone()
 }
 
+#[test_case("", Value::Null; "none")]
+#[test_case("  edge chip[1, 0] — chip[1, 1]  nvlink bw=900\n  edge chip[0, 1] — chip[1, 0]  nvlink bw=900\n", json!([{"link": "nvlink", "bw": "900", "between": [[2, 3], [1, 2]]}]); "in a node, and from one to the other")]
+#[test_case("  edge chip[0, 0] — chip[0, 1]  nvlink\n  edge chip[1, 0] — chip[1, 1]  nvlink bw=900\n", json!([{"link": "nvlink", "bw": null, "between": [[0, 1]]}, {"link": "nvlink", "bw": "900", "between": [[2, 3]]}]); "two speeds")]
+#[test_case("  element nic[0..1] nic\n  edge chip[n, 0] — nic[n]  pcie bw=64\n", Value::Null; "to what computes nothing")]
+fn devices_with_a_link_of_their_own(edges: &str, is: Value) {
+    let text = format!("{}{PLAN}", CHIPS.replace("\n\nprogram", &format!("\n{edges}\nprogram")));
+    let system = System::parse("plan", &text).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(data(&Page::new("plan", &system).unwrap().html().unwrap())["pairs"], is);
+}
+
 #[test_case("x", r#"[{"devices": [0], "cells": [[0, 8], [0, 2]], "part": null, "bytes": 64}, {"devices": [1], "cells": [[0, 8], [2, 4]], "part": null, "bytes": 64}]"#; "a piece each, and node 1 has nothing")]
 #[test_case("y.p", r#"[{"devices": [0], "cells": [[0, 8], [0, 2]], "part": [0, 2], "bytes": 64}, {"devices": [1], "cells": [[0, 8], [0, 2]], "part": [1, 2], "bytes": 64}]"#; "parts of a sum")]
 #[test_case("y", r#"[{"devices": [2, 3], "cells": [[0, 8], [0, 2]], "part": null, "bytes": 64}]"#; "all of it, on the other node")]
@@ -40,6 +50,14 @@ fn who_has_what(value: &str, has: &str) {
     let system = system(PLAN);
     let page = Page::new("plan", &system).unwrap().html().unwrap();
     assert_eq!(find(&data(&page), "values", "name", value)["has"], serde_json::from_str::<Value>(has).unwrap());
+}
+
+/// The links of a ring are said with its level.
+#[test]
+fn a_ring_is_no_pair() {
+    let text = format!("{}{PLAN}", CHIPS.replace("nvswitch bw=900", "nvswitch bw=900  ring"));
+    let system = System::parse("plan", &text).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(data(&Page::new("plan", &system).unwrap().html().unwrap())["pairs"], Value::Null);
 }
 
 /// The devices of a group stand together: the first two, then the next two.

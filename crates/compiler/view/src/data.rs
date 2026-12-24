@@ -1,10 +1,11 @@
-use super::json::{Axis, Clock, Does, Exposed, Has, Level, Line, Loop, Measured, Plan, Value as Shown};
+use super::json::{Axis, Clock, Does, Exposed, Has, Level, Line, Loop, Measured, Pairs, Plan, Value as Shown};
 use super::memories::Memories;
 use super::programs::{Part, Sent};
 use super::rounds::{Around, Made, Rounds};
 use super::windows::{Window, Windows};
 use super::{Error, Page};
 use moonlet::ops::Kind;
+use moonlet::topology::ElementId;
 use moonlet::verify::Levels;
 use moonlet::{Digit, Instr, Layer, MarkKind, Name, Placement, Section, System, SystemFile, Type, Value, ValueName};
 use moonlet_cost::{schedule, Fact, Seconds, Times, Work};
@@ -114,6 +115,7 @@ impl<'a> Data<'a> {
             name,
             own,
             levels: self.shown_levels(),
+            pairs: self.pairs(),
             top: self.part.as_ref().map(|p| p.head.on.to_string()).or_else(|| Some(self.system.topology.levels.last()?.name.to_string())),
             program: self.part.as_ref().map(|p| p.head.name.to_string()),
             digits: self.digits(),
@@ -141,6 +143,25 @@ impl<'a> Data<'a> {
         if let (true, Some(kind)) = (all.is_empty(), on) {
             // one device, which differs from no other one
             all.push(Level { name: kind.as_str(), count: 1, link: None, bw: None, shape: "switch" });
+        }
+        all
+    }
+
+    /// What `edge` lines join, without the elements that compute nothing, such as `nic`.
+    fn pairs(&self) -> Vec<Pairs> {
+        let edges = self.system.topology.graph().map(|g| g.edges).unwrap_or_default();
+        let number = |e: &ElementId| {
+            let inside = e.base == self.levels.leaf && e.index.len() == self.levels.levels.len();
+            inside.then(|| e.index.iter().zip(&self.levels.levels).fold(0, |n, (k, l)| n * l.count + k))
+        };
+        let mut all: Vec<Pairs> = vec![];
+        for e in edges.iter().filter(|e| e.level.is_none()) {
+            let (Some(a), Some(b)) = (number(&e.a), number(&e.b)) else { continue };
+            let (link, bw) = (e.link.kind.to_string(), e.link.bw.map(|b| b.to_string()));
+            match all.iter_mut().find(|p| p.link == link && p.bw == bw) {
+                Some(p) => p.between.push((a, b)),
+                None => all.push(Pairs { link, bw, between: vec![(a, b)] }),
+            }
         }
         all
     }

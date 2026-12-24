@@ -15,6 +15,8 @@ pub struct Plan<'a> {
     pub own: Option<Vec<String>>,
     /// The outermost one first.
     pub levels: Vec<Level<'a>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pairs: Vec<Pairs>,
     /// It has no link of its own.
     pub top: Option<String>,
     /// If the page is about a file with named programs, and this is one of them.
@@ -81,6 +83,15 @@ pub struct Level<'a> {
     /// In GB/s, as it is written in the topology.
     pub bw: Option<String>,
     pub shape: &'static str,
+}
+
+/// Devices with a link of their own.
+#[derive(Serialize)]
+pub struct Pairs {
+    pub link: String,
+    /// In GB/s, as it is written in the topology.
+    pub bw: Option<String>,
+    pub between: Vec<(usize, usize)>,
 }
 
 #[derive(Serialize)]
