@@ -201,3 +201,26 @@ fn complex_numbers() {
     all.dedup();
     assert_eq!(all, ["0-9", "10-14"]);
 }
+
+/// The program begins with a barrier of its own, and makes a tensor from numbers after it. The trace can have one more before.
+#[test_case(false => ["0-1", "2-4 work 2-7", "13-14"]; "only its own")]
+#[test_case(true => ["0-1", "2-4 work 2-7", "13-14"]; "one more")]
+fn a_barrier_of_the_program(more: bool) -> [String; 3] {
+    let lines = [
+        "aten::empty(size=[1], dtype=?dtype, memory_format=none) -> %0:uint8[1]&0 @ f.py:1",
+        "begin 0 c10d::barrier(tensor=%0, process_group=?ProcessGroup, device_ids=[], async_op=false, timeout=-1) group 0 [0,1] @ f.py:1",
+        "began 0 -> ?Work",
+        "waited 0",
+        "aten::lift_fresh(self=%1:float32[3]&1) -> %1 @ f.py:2",
+        "finished",
+    ];
+    let own = ["20 1 aten::empty size=[1] dtype= layout= device= pin_memory= memory_format=", "22 2 c10d::barrier [1]", "23 4 gloo:barrier", "30 1 aten::empty size=[3]", "32 1 aten::to [3]", "33 1 aten::lift_fresh [3]"];
+    let before = ["10 1 aten::empty size=[1]", "12 2 c10d::barrier [1]", "13 4 gloo:barrier"];
+    let events = [if more { &before[..] } else { &[] }, &own[..]].concat();
+    // the tensor of a barrier has bytes
+    let bytes = |all: &mut Value| all["traceEvents"].as_array_mut().unwrap().iter_mut().filter(|e| e["name"] == "c10d::barrier").for_each(|e| e["args"]["Input type"] = json!(["unsigned char"]));
+    let logs: Vec<_> = (0..2).map(|r| (String::new(), log(&lines, r, 2))).collect();
+    let traces: Vec<_> = (0..2).map(|r| (String::new(), trace(&events, r, bytes))).collect();
+    let t = times(&logs, &seen(&logs, &|_, _, _| None).unwrap(), &traces).unwrap();
+    shown(&t, 0).into_iter().filter(|s| s != "-").collect::<Vec<_>>().try_into().unwrap()
+}

@@ -46,9 +46,10 @@ pub(super) fn pair<'a>(log: &'a Log, trace: &Trace) -> Result<Vec<(Line<'a>, Opt
         _ => None,
     };
     let lines: Vec<Line> = log.events.iter().enumerate().filter_map(line).collect();
-    let has_barrier = lines.iter().any(|l| l.2.op == BARRIER);
+    // the program can have some of its own, and those are in both
+    let more = trace.calls.iter().filter(|c| c.name == BARRIER).count() > lines.iter().filter(|l| l.2.op == BARRIER).count();
     let mut pairs = Pairs { calls: &trace.calls, lines: &lines, found: vec![] };
-    let first = if has_barrier { 0 } else { after_barrier(&trace.calls) };
+    let first = if more { after_barrier(&trace.calls) } else { 0 };
     let done = pairs.all(first, trace.calls.len());
     pairs.unwatched();
     let done = done.and_then(|()| match lines.get(pairs.found.len()) {

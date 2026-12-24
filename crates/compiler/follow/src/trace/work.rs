@@ -4,7 +4,7 @@ use super::read::{Trace, Work};
 use super::{Reason, Span};
 
 /// The name that gloo gives to the work of a call.
-const NAMES: [(&str, &str); 12] = [
+const NAMES: [(&str, &str); 13] = [
     ("allreduce_", "all_reduce"),
     ("allgather_", "all_gather"),
     ("_allgather_base_", "all_gather"),
@@ -16,6 +16,7 @@ const NAMES: [(&str, &str); 12] = [
     ("alltoall_", "all_to_all"),
     ("alltoall_base_", "all_to_all"),
     ("broadcast_", "broadcast"),
+    ("barrier", "barrier"),
     ("send", "send"),
     ("recv_", "recv"),
 ];
