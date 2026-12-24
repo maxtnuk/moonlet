@@ -517,10 +517,10 @@ fn compile(dir: &Path, model: &str, chips: usize, axis: &str) -> String {
     let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
     write("m.logical.moonlet", model);
     write("t.topo.moonlet", &format!("level chip device\nlevel node = chip × {chips}  nvswitch bw=900\n"));
-    write("p.place.moonlet", &format!("use m.logical.moonlet\nuse t.topo.moonlet\n\nplace f on G:\n  chip: {axis}\n"));
+    write("p.place.moonlet", &format!("place f on G:\n  chip: {axis}\n"));
     let out = dir.join("s.system.moonlet");
-    let o = std::process::Command::new(MOONLET).args(["compile", s(&dir.join("p.place.moonlet")), "-o", s(&out)]).output().unwrap();
-    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let (code, _, err) = compiles(&dir.join("p.place.moonlet"), &["-o", s(&out)]);
+    assert_eq!(code, 0, "{err}");
     std::fs::read_to_string(out).unwrap()
 }
 

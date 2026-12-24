@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::{folder, moonlet, python_has, MOONLET};
+use common::{compiles, folder, python_has, MOONLET};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -20,10 +20,10 @@ fn read(p: &Path) -> String {
     std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
 }
 
-/// The model files in a page: the blocks that begin with sizes or an operation. A placement begins with `use`.
+/// The model files in a page: the blocks that begin with sizes or an operation. A placement begins with `place`.
 fn models(page: &str) -> Vec<&str> {
     let blocks = page.split("```").skip(1).step_by(2).filter_map(|b| b.strip_prefix("text\n"));
-    blocks.filter(|b| !b.starts_with("use ")).collect()
+    blocks.filter(|b| !b.starts_with("place ")).collect()
 }
 
 /// The functions that begin a line, with their inputs. Those without types are only for other functions.
@@ -52,8 +52,8 @@ fn every_function_that_it_shows_compiles() {
             std::fs::write(dir.join("shown.logical.moonlet"), model).unwrap();
             for f in functions(model) {
                 let place = dir.join("one.place.moonlet");
-                std::fs::write(&place, format!("use shown.logical.moonlet\nuse one.topo.moonlet\n\nplace {f} on G:\n")).unwrap();
-                let (code, _, said) = moonlet(&["compile", place.to_str().unwrap()]);
+                std::fs::write(&place, format!("place {f} on G:\n")).unwrap();
+                let (code, _, said) = compiles(&place, &[]);
                 assert_eq!(code, 0, "{page}, {f}: {said}");
                 count += 1;
             }

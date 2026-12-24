@@ -107,9 +107,6 @@ impl Call<'_> {
         if let Some(option) = [TOPOLOGY, PLACEMENT].into_iter().find(|o| self.args.given(o)) {
             return Err(said(message::mixed(self, &format!("{option} is for a file of a folder, and files were given"), &all.open(wanted))));
         }
-        if let [file] = files[..] && given.of(Part::Placement).len() == 1 && let Some(sources) = Sources::used(file)? {
-            return Ok((sources, None));
-        }
         let picked = given.pick(Wanted::default()).map_err(|_| said(message::files(self, &given, &all)))?;
         Ok((Sources::of(&picked)?, None))
     }

@@ -50,8 +50,6 @@ fn models() -> (Vec<Flat>, Vec<Topology>) {
 
 /// Every kind of line, and a comment everywhere.
 const ALL_LINES: &str = "# every kind of line
-use llama.logical.moonlet  # the model
-use pods.topo.moonlet
 # before the head
 place model on G:  # after the head
   # before a line
@@ -103,7 +101,7 @@ const PIECES: [&str; 49] = [
 #[test]
 fn changed_files() {
     let mut samples: Vec<String> = files(&root().join("examples"), "").iter().flat_map(|d| placements(d)).collect::<Vec<_>>().iter().map(|p| text(p)).collect();
-    samples.extend(files(&root().join("tests/mistakes"), ".txt").iter().flat_map(|f| cases(&text(f)).1).map(|c| c.uses + &c.lines));
+    samples.extend(files(&root().join("tests/mistakes"), ".txt").iter().flat_map(|f| cases(&text(f)).1).map(|c| c.named + &c.lines));
     samples.push(ALL_LINES.to_string());
     samples.push("place model on G:\n  pod,node: layer\n  chip: (kv:4 · g)\n  chip: ffn\n  chip: vocab # shared\n".to_string());
     let number = |name: &str, default: usize| std::env::var(name).ok().and_then(|n| n.parse().ok()).unwrap_or(default);

@@ -29,18 +29,24 @@ pub fn shown(all: &[Problem], text: &str) -> String {
     all.iter().map(|p| p.show("x", text)).collect()
 }
 
-/// All that `placement` says about the files that it uses.
+/// The model and the topology of a placement in `tests`. Comments name them: `# model: ` and `# topology: `, with paths that begin
+/// at the folder of the placement.
+pub fn files_of(dir: &Path, placement: &str) -> [String; 2] {
+    ["# model: ", "# topology: "].map(|w| text(&dir.join(placement.lines().find_map(|l| l.strip_prefix(w)).unwrap_or_else(|| panic!("no {w}in\n{placement}")))))
+}
+
+/// All that is said about a placement with its model and topology.
 pub fn check(dir: &Path, text_of: &str) -> Result<(Plan, Vec<Problem>), Vec<Problem>> {
     let p = Placement::parse(text_of)?;
-    let uses = p.uses.clone().expect("it has use lines");
-    p.bind(&flat(&text(&dir.join(&uses.logical.file))), &topology(&text(&dir.join(&uses.topology.file))))
+    let [model, machine] = files_of(dir, text_of);
+    p.bind(&flat(&model), &topology(&machine))
 }
 
 /// A placement in a file of `tests/mistakes`.
 pub struct Case {
     pub title: String,
-    /// The use lines of the file, if the case has none.
-    pub uses: String,
+    /// The comments of the file that name the model and the topology, if the case has none.
+    pub named: String,
     pub lines: String,
 }
 
@@ -50,11 +56,12 @@ pub fn cases(file: &str) -> (String, Vec<Case>) {
     let rest: String = file.lines().filter(|l| !said(l)).map(|l| format!("{l}\n")).collect();
     let mut parts = rest.split("\n--- ");
     let top = parts.next().unwrap().to_string();
-    let uses: String = top.lines().filter(|l| l.starts_with("use ")).map(|l| format!("{l}\n")).collect();
+    let names = |l: &str| l.starts_with("# model: ") || l.starts_with("# topology: ");
+    let named: String = top.lines().filter(|l| names(l)).map(|l| format!("{l}\n")).collect();
     let case = |part: &str| {
         let (title, lines) = part.split_once('\n').unwrap();
-        let uses = if lines.starts_with("use ") { String::new() } else { uses.clone() };
-        Case { title: title.to_string(), uses, lines: format!("{}\n", lines.trim_end()) }
+        let named = if names(lines) { String::new() } else { named.clone() };
+        Case { title: title.to_string(), named, lines: format!("{}\n", lines.trim_end()) }
     };
     let all = parts.map(case).collect();
     (top, all)

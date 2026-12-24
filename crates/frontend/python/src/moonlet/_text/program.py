@@ -59,7 +59,7 @@ class Model:
         """Makes a program for all devices of the topology, divided as the placement says.
 
         A `Path` is a file, a `str` is the text itself. Without a placement, nothing is divided: every device computes
-        everything. The `use` lines of a placement are not followed, because its model and topology are given here.
+        everything.
         Mistakes raise `ModelError`: what cannot be computed like this at the Python code, with the lines of the placement
         that divide it, and mistakes in the topology and the placement at their own lines.
 

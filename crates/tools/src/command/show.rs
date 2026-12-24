@@ -5,7 +5,7 @@ use super::kind::Kind;
 use super::Command;
 use crate::bundle::{Call, Folder, FROM, PLACE, PLACEMENT, TOPO, TOPOLOGY};
 use crate::error::Error;
-use crate::model::{Found, Programs, Sources, TextFile};
+use crate::model::{Found, Programs, TextFile};
 use crate::{or_print, read, show, why};
 use moonlet::{SystemFile, Topology};
 use moonlet_compile::Placement;
@@ -79,11 +79,9 @@ A model: one computation in each line. A topology: its levels, binaries and text
             (Kind::Topology, _) => or_print(topology(file, &read(file)?)),
             (Kind::System | Kind::Folder, Some(id)) => {
                 let w = a.width()?;
-                let placement = match (a.all(FROM), a.get(PLACEMENT)) {
-                    ([], None) if a.given(TOPOLOGY) => return Err(needs_from(TOPOLOGY)),
+                let placement = match (a.all(FROM), [TOPOLOGY, PLACEMENT].into_iter().find(|o| a.given(o))) {
+                    ([], Some(o)) => return Err(Error::Usage { why: format!("{o} needs {FROM} <folder>: where the model, the topology and the placement are") }),
                     ([], None) => None,
-                    // the files that it names in its use lines
-                    ([], Some(p)) => Some(Sources::used(p)?.ok_or_else(|| needs_from(PLACEMENT))?),
                     (from, _) => Some(call(from)?),
                 };
                 or_print(system_text(kind, file)?.and_then(|text| why::run(file, &text, id, w, placement.as_ref())))
@@ -103,10 +101,6 @@ A model: one computation in each line. A topology: its levels, binaries and text
         shown.iter().for_each(|text| print!("{text}"));
         Ok(shown.is_some())
     }
-}
-
-fn needs_from(option: &str) -> Error {
-    Error::Usage { why: format!("{option} needs {FROM} <folder>: where the model, the topology and the placement are") }
 }
 
 /// What a folder has, and what fits together.

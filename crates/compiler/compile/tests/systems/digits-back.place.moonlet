@@ -1,5 +1,5 @@
-use ../logical/product.logical.moonlet
-use ../topology/nodes-2x2.topo.moonlet
+# model: ../logical/product.logical.moonlet
+# topology: ../topology/nodes-2x2.topo.moonlet
 place product on G:
   node,chip: ffn
   ffn → (chip·node)

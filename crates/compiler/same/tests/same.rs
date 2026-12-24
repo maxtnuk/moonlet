@@ -22,10 +22,12 @@ fn flat(text: &str) -> Flat {
 
 /// The model, its function, and what the compiler makes with a placement of the compiler's tests.
 fn compiled(place: &str, change: impl Fn(String) -> String, loops: bool) -> (Flat, String, System) {
-    let place = Placement::parse(&read(&folder().join(format!("{place}.place.moonlet")))).unwrap();
-    let uses = place.uses.clone().unwrap();
-    let model = flat(&change(read(&folder().join(uses.logical.file))));
-    let topology = moonlet::Topology::parse("t", &read(&folder().join(uses.topology.file))).unwrap();
+    let place = read(&folder().join(format!("{place}.place.moonlet")));
+    // comments name the other two
+    let named = |word: &str| read(&folder().join(place.lines().find_map(|l| l.strip_prefix(word)).unwrap()));
+    let model = flat(&change(named("# model: ")));
+    let topology = moonlet::Topology::parse("t", &named("# topology: ")).unwrap();
+    let place = Placement::parse(&place).unwrap();
     let function = place.function.to_string();
     let cx = Context { loops, ..Context::new(place, topology) };
     let Ir::System(s) = Pipeline::standard().run(&cx, model.clone(), None).unwrap().ir else { unreachable!() };

@@ -30,10 +30,10 @@ const TOKENS: usize = 5;
 fn compiled(dir: &Path, topology: &str, lines: &str) -> String {
     std::fs::write(dir.join("g.topo.moonlet"), topology).unwrap();
     std::fs::write(dir.join("m.logical.moonlet"), DECODE.replace("tok:2", "tok:..5").replace("hd},", "hd} f64,")).unwrap();
-    std::fs::write(dir.join("p.place.moonlet"), format!("use m.logical.moonlet\nuse g.topo.moonlet\n\nplace attn on G:\n{lines}")).unwrap();
-    let o = Command::new(MOONLET).args(["compile", s(&dir.join("p.place.moonlet"))]).output().unwrap();
-    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    String::from_utf8(o.stdout).unwrap()
+    std::fs::write(dir.join("p.place.moonlet"), format!("place attn on G:\n{lines}")).unwrap();
+    let (code, system, err) = compiles(&dir.join("p.place.moonlet"), &[]);
+    assert_eq!(code, 0, "{err}");
+    system
 }
 
 /// The inputs `q`, `k` and `v` of all tokens.
@@ -460,8 +460,8 @@ step(x : {one, h} f64, kc : {ctx, h} f64, slot : {one} i32):
 fn padded(dir: &Path, topology: &str, lines: &str) -> String {
     std::fs::write(dir.join("g.topo.moonlet"), topology).unwrap();
     std::fs::write(dir.join("m.logical.moonlet"), PADDED).unwrap();
-    std::fs::write(dir.join("p.place.moonlet"), format!("use m.logical.moonlet\nuse g.topo.moonlet\n\nplace step on G:\n{lines}")).unwrap();
-    let (code, out, err) = moonlet(&["compile", s(&dir.join("p.place.moonlet"))]);
+    std::fs::write(dir.join("p.place.moonlet"), format!("place step on G:\n{lines}")).unwrap();
+    let (code, out, err) = compiles(&dir.join("p.place.moonlet"), &[]);
     assert_eq!(code, 0, "{err}");
     out
 }

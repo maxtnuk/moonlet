@@ -75,9 +75,9 @@ fn parts_of(name: &str, model: &str, function: &str, topology: &str, lines: &str
     let dir = folder(&format!("bounds-{name}"));
     std::fs::write(dir.join("f.logical.moonlet"), model).unwrap();
     std::fs::write(dir.join("t.topo.moonlet"), topology).unwrap();
-    std::fs::write(dir.join("f.place.moonlet"), format!("use f.logical.moonlet\nuse t.topo.moonlet\nplace {function} on G:\n{lines}")).unwrap();
-    for args in [["compile", "f.place.moonlet", "f.system.moonlet"], ["split", "f.system.moonlet", "parts"]] {
-        let (code, _, err) = moonlet(&[args[0], s(&dir.join(args[1])), "-o", s(&dir.join(args[2]))]);
+    std::fs::write(dir.join("f.place.moonlet"), format!("place {function} on G:\n{lines}")).unwrap();
+    let (system, parts) = (dir.join("f.system.moonlet"), dir.join("parts"));
+    for (code, _, err) in [compiles(&dir.join("f.place.moonlet"), &["-o", s(&system)]), moonlet(&["split", s(&system), "-o", s(&parts)])] {
         // the compiler can say that it gathers something
         assert!(code == 0 && (err.is_empty() || err.contains(": note: ")), "{err}");
     }
@@ -355,9 +355,8 @@ f(x : {tok, h}, w : {layer:3, h, k:4}, v : {layer, k, h}, o : {h, n:2}):
 fn layers_in_a_loop(name: &str, model: &str, topology: &str, lines: &str, has: &str) {
     let dir = parts(&format!("loop-{name}"), model, topology, lines);
     let file = |name: &str| dir.join(name);
-    for args in [&["compile", "--loops", "f.place.moonlet", "loop.system.moonlet"][..], &["split", "loop.system.moonlet", "loop-parts"]] {
-        let (options, files) = args.split_at(args.len() - 2);
-        let (code, _, err) = moonlet(&[options, &[s(&file(files[0])), "-o", s(&file(files[1]))]].concat());
+    let (system, parts) = (file("loop.system.moonlet"), file("loop-parts"));
+    for (code, _, err) in [compiles(&file("f.place.moonlet"), &["--loops", "-o", s(&system)]), moonlet(&["split", s(&system), "-o", s(&parts)])] {
         assert!(code == 0 && (err.is_empty() || err.contains(": note: ")), "{err}");
     }
     let text = std::fs::read_to_string(file("loop.system.moonlet")).unwrap();

@@ -1,7 +1,7 @@
 # Numbers of pieces that do not fit the devices.
 
-use ../logical/llama.logical.moonlet
-use ../topology/pods-2x3x8.topo.moonlet
+# model: ../logical/llama.logical.moonlet
+# topology: ../topology/pods-2x3x8.topo.moonlet
 
 --- a number that does not divide the devices
 place model on G:
@@ -32,15 +32,15 @@ place model on G:
 #                        ^ 3 pieces of ffn do not fit node,chip: the 8 chip would have to be cut where they cannot be
 
 --- two parts of a level with the same size
-use ../logical/llama.logical.moonlet
-use ../topology/chips-4.topo.moonlet
+# model: ../logical/llama.logical.moonlet
+# topology: ../topology/chips-4.topo.moonlet
 place model on G:
   chip: (kv:2 · g:2)
 #        ^ chip 4 is used as 2 × 2. The IR has the same name for two parts of size 2, chip⟨2⟩
 
 --- two lines that cut a level in different ways
-use ../logical/llama.logical.moonlet
-use ../topology/chips-12.topo.moonlet
+# model: ../logical/llama.logical.moonlet
+# topology: ../topology/chips-12.topo.moonlet
 place model on G:
   chip: (kv:3 · hd:4)
   chip: (ffn:4 · vocab:3)

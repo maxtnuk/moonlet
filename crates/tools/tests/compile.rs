@@ -29,7 +29,6 @@ fn a_cache_that_is_returned(topology: &str, lines: &str) {
     const TOKENS: usize = 5;
     let (kv, g, hd, ctx) = (8, 4, 4, 16);
     let dir = folder(&this_test());
-    std::fs::write(dir.join("g.topo.moonlet"), topology).unwrap();
     let mut random = Random(7);
     let mut some = |shape: &[usize]| Tensor::new(shape.to_vec(), (0..shape.iter().product()).map(|_| random.number()).collect());
     let (q, k, v) = (some(&[TOKENS, kv, g, hd]), some(&[TOKENS, kv, hd]), some(&[TOKENS, kv, hd]));
@@ -38,7 +37,8 @@ fn a_cache_that_is_returned(topology: &str, lines: &str) {
         let inputs = at.join("inputs");
         std::fs::create_dir_all(&inputs).unwrap();
         std::fs::write(at.join("m.logical.moonlet"), DECODE.replace("tok:2", &format!("tok:{tok}")).replace("hd},", "hd} f64,").replace("hd},\n", "hd} f64,\n")).unwrap();
-        std::fs::write(at.join("p.place.moonlet"), format!("use m.logical.moonlet\nuse ../g.topo.moonlet\n\nplace attn on G:\n{lines}")).unwrap();
+        std::fs::write(at.join("g.topo.moonlet"), topology).unwrap();
+        std::fs::write(at.join("p.place.moonlet"), format!("place attn on G:\n{lines}")).unwrap();
         let text = compile(&at.join("p.place.moonlet"));
         assert!(text.ends_with("  return y, kc.new, vc.new\n"), "{text}");
         let gathers = |name: &str| text.lines().any(|l| l.contains(": all_gather ") && l.contains(&format!("→ {name}.new : ")));
@@ -84,11 +84,10 @@ fn compile(place: &Path) -> String {
 }
 
 fn compile_with(options: &[&str], place: &Path) -> String {
-    let o = Command::new(MOONLET).arg("compile").args(options).arg(s(place)).output().unwrap();
-    let err = String::from_utf8(o.stderr).unwrap();
+    let (code, system, err) = compiles(place, options);
     // it is compared with the model too, which must be able to tell
-    assert!(o.status.success() && !err.contains("not compared"), "{err}");
-    String::from_utf8(o.stdout).unwrap()
+    assert!(code == 0 && !err.contains("not compared"), "{err}");
+    system
 }
 
 #[track_caller]
@@ -114,7 +113,7 @@ fn check_model(name: &str, model: &str, topology: &str, lines: &str, has: &[&str
     let on = |file: &str, topology: &str, lines: &str| {
         std::fs::write(dir.join(format!("{file}.topo.moonlet")), topology).unwrap();
         let place = dir.join(format!("{file}.place.moonlet"));
-        std::fs::write(&place, format!("use f.logical.moonlet\nuse {file}.topo.moonlet\nplace f on G:\n{lines}")).unwrap();
+        std::fs::write(&place, format!("place f on G:\n{lines}")).unwrap();
         compile(&place)
     };
     let divided = on("many", topology, lines);
@@ -169,7 +168,7 @@ fn a_table_along_its_second_axis(name: &str, topology: &str, lines: &str) {
     let file = |name: &str| dir.join(name);
     std::fs::write(file("f.logical.moonlet"), "f(c : {b:3, ctx:3} f64, slot : {tok:2} i32, w : {tok, k:3} f64):\n  return c[ctx=slot] *[tok] w + rename(c, ctx -> k)\n").unwrap();
     std::fs::write(file("t.topo.moonlet"), topology).unwrap();
-    std::fs::write(file("f.place.moonlet"), format!("use f.logical.moonlet\nuse t.topo.moonlet\nplace f on G:\n{lines}")).unwrap();
+    std::fs::write(file("f.place.moonlet"), format!("place f on G:\n{lines}")).unwrap();
     std::fs::write(file("f.system.moonlet"), compile(&file("f.place.moonlet"))).unwrap();
     std::fs::create_dir(file("in")).unwrap();
     let write = |name: &str, shape: &[usize], cells: &[f64], format: Format| npy::write(&file("in").join(name), &Tensor::new(shape.to_vec(), cells.to_vec()), &format).unwrap();
@@ -218,10 +217,9 @@ fn a_sum_over_padding_after_an_instruction_of_the_file() {
     let [divided, whole] = [(NODES, "  node,chip: h\n"), (ALONE, "")].map(|(topology, lines)| {
         std::fs::write(dir.join("g.topo.moonlet"), topology).unwrap();
         let place = dir.join("g.place.moonlet");
-        std::fs::write(&place, format!("use f.logical.moonlet\nuse g.topo.moonlet\nplace f on G:\n{lines}")).unwrap();
-        let o = Command::new(MOONLET).arg("compile").arg(s(&place)).output().unwrap();
-        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-        let text = String::from_utf8(o.stdout).unwrap();
+        std::fs::write(&place, format!("place f on G:\n{lines}")).unwrap();
+        let (code, text, err) = compiles(&place, &[]);
+        assert_eq!(code, 0, "{err}");
         let given = folder.get_or_insert_with(|| inputs(&dir, &text, 1).0);
         let programs = programs(&text);
         result(&programs, run_threads(&programs, &backend, given, |_, net| net))
@@ -310,10 +308,10 @@ fn gathering_is_told() {
     std::fs::write(dir.join("g.topo.moonlet"), NODES).unwrap();
     let place = dir.join("g.place.moonlet");
     let on = |lines: &str| {
-        std::fs::write(&place, format!("use f.logical.moonlet\nuse g.topo.moonlet\nplace f on G:\n{lines}")).unwrap();
-        let o = Command::new(MOONLET).arg("compile").arg(&place).output().unwrap();
-        assert!(o.status.success());
-        [o.stdout, o.stderr].map(|t| String::from_utf8(t).unwrap())
+        std::fs::write(&place, format!("place f on G:\n{lines}")).unwrap();
+        let (code, out, err) = compiles(&place, &[]);
+        assert_eq!(code, 0, "{err}");
+        [out, err]
     };
     let [out, err] = on("  node,chip: t\n");
     assert!(out.starts_with("topology\n") && !out.contains("note"), "{out}");
@@ -370,7 +368,7 @@ fn layers_in_a_loop(name: &str, lines: &str, loops: usize) {
     let place = |file: &str, topology: &str, lines: &str| {
         std::fs::write(dir.join(format!("{file}.topo.moonlet")), topology).unwrap();
         let place = dir.join(format!("{file}.place.moonlet"));
-        std::fs::write(&place, format!("use f.logical.moonlet\nuse {file}.topo.moonlet\nplace f on G:\n{lines}")).unwrap();
+        std::fs::write(&place, format!("place f on G:\n{lines}")).unwrap();
         place
     };
     let text = compile_with(&["--loops"], &place("many", NODES, lines));
@@ -388,7 +386,7 @@ fn the_products_of_the_compiler() {
     std::fs::write(dir.join("product.logical.moonlet"), model).unwrap();
     std::fs::write(dir.join("one.topo.moonlet"), ALONE).unwrap();
     let place = dir.join("one.place.moonlet");
-    std::fs::write(&place, "use product.logical.moonlet\nuse one.topo.moonlet\nplace product on G:\n").unwrap();
+    std::fs::write(&place, "place product on G:\n").unwrap();
     let whole = compile(&place);
     for name in ["digits", "digits-back", "padded", "stages", "product-ffn", "product-hidden"] {
         same(&dir, &whole, &std::fs::read_to_string(from.join(format!("systems/{name}.system.moonlet"))).unwrap());
@@ -427,7 +425,7 @@ f(x : {t:4, h:6}, v : {m:2, h}, u : {n:4, m, h}, g : {n, m}):
         std::fs::write(dir.join("f.logical.moonlet"), model).unwrap();
         std::fs::write(dir.join("one.topo.moonlet"), ALONE).unwrap();
         let place = dir.join("one.place.moonlet");
-        std::fs::write(&place, "use f.logical.moonlet\nuse one.topo.moonlet\nplace f on G:\n").unwrap();
+        std::fs::write(&place, "place f on G:\n").unwrap();
         compile(&place)
     };
     same(&dir, &on(written_out), &on(model));
@@ -459,7 +457,7 @@ f(k : {tok:3, h:6, d:4}, v : {tok, h}, S : {h, d}):
         std::fs::write(dir.join("f.logical.moonlet"), format!("dim e:1\n\n{model}")).unwrap();
         std::fs::write(dir.join("one.topo.moonlet"), ALONE).unwrap();
         let place = dir.join("one.place.moonlet");
-        std::fs::write(&place, "use f.logical.moonlet\nuse one.topo.moonlet\nplace f on G:\n").unwrap();
+        std::fs::write(&place, "place f on G:\n").unwrap();
         compile(&place)
     };
     same(&dir, &on(&written_out), &on(&model));
@@ -495,9 +493,9 @@ fn files_of_a_group(lines: &str, files: usize) {
     let place = dir.join("f.place.moonlet");
     // 6 is not a multiple of 4, so an entry is padded too
     for divided in ["", "  chip: h\n", "  node: layer\n  chip: h\n"] {
-        std::fs::write(&place, format!("use f.logical.moonlet\nuse f.topo.moonlet\nplace f on G:\n{divided}")).unwrap();
+        std::fs::write(&place, format!("place f on G:\n{divided}")).unwrap();
         for options in [&[][..], &["--loops"]] {
-            let (code, system, err) = moonlet(&[&["compile", s(&place)], options].concat());
+            let (code, system, err) = compiles(&place, options);
             assert_eq!(code, 0, "{err}");
             let own: Vec<&str> = system.lines().filter_map(|l| l.split_once(": load p_b")?.1.split(' ').next()).collect();
             // in a loop, one line loads those of all rounds
@@ -517,10 +515,10 @@ fn layers_in_layers_that_are_written_out(axes: &str, repeat: &str, lines: &str, 
     check_model(&this_test(), &model, NODES, lines, has);
     // the number of a file is the outer layer, and a loop over the inner ones cannot have that as its round
     let place = folder(&format!("compile-{}-loops", this_test())).join("f.place.moonlet");
-    for (file, text) in [("f.logical", &model), ("f.topo", &NODES.to_string()), ("f.place", &format!("use f.logical.moonlet\nuse f.topo.moonlet\nplace f on G:\n{lines}"))] {
+    for (file, text) in [("f.logical", &model), ("f.topo", &NODES.to_string()), ("f.place", &format!("place f on G:\n{lines}"))] {
         std::fs::write(place.with_file_name(format!("{file}.moonlet")), text).unwrap();
     }
-    let (code, system, err) = moonlet(&["compile", s(&place), "--loops"]);
+    let (code, system, err) = compiles(&place, &["--loops"]);
     assert!(code == 0 && !system.contains("load p_b_l1@l") | system.contains("loop l:3") && !system.contains("load p_b_l2"), "{err}{system}");
 }
 
@@ -544,7 +542,7 @@ fn placements_of_layers(outer: &str, model: &str, layer: &str) {
     std::fs::write(dir.join("f.topo.moonlet"), NODES).unwrap();
     let on = |lines: &str| {
         let place = dir.join("f.place.moonlet");
-        std::fs::write(&place, format!("use f.logical.moonlet\nuse f.topo.moonlet\nplace net on G:\n{lines}")).unwrap();
+        std::fs::write(&place, format!("place net on G:\n{lines}")).unwrap();
         compile(&place)
     };
     let whole = on("");
@@ -565,8 +563,8 @@ fn an_axis_without_a_size(args: &[&str], shape: &str, good: bool) {
     std::fs::write(dir.join("f.logical.moonlet"), format!("part(y : {{s, h}}):\n  return silu(y)\n\nf(x : {shape}):\n  return silu(x)\n")).unwrap();
     std::fs::write(dir.join("one.topo.moonlet"), ALONE).unwrap();
     let place = dir.join("f.place.moonlet");
-    std::fs::write(&place, "use f.logical.moonlet\nuse one.topo.moonlet\nplace f on G:\n").unwrap();
-    let o = Command::new(MOONLET).args(args).arg(&place).output().unwrap();
+    std::fs::write(&place, "place f on G:\n").unwrap();
+    let o = Command::new(MOONLET).args(args).args(three(&place)).output().unwrap();
     let err = String::from_utf8(o.stderr).unwrap();
     assert_eq!((o.status.success(), o.stdout.is_empty()), (good, !good), "{err}");
     if good {
@@ -599,7 +597,7 @@ fn layers_that_have_to_be_a_loop(functions: &str, lines: &str, loops: usize) {
     let place = |file: &str, topology: &str, lines: &str| {
         std::fs::write(dir.join(format!("{file}.topo.moonlet")), topology).unwrap();
         let place = dir.join(format!("{file}.place.moonlet"));
-        std::fs::write(&place, format!("use f.logical.moonlet\nuse {file}.topo.moonlet\nplace f on G:\n{lines}")).unwrap();
+        std::fs::write(&place, format!("place f on G:\n{lines}")).unwrap();
         place
     };
     let whole = compile(&place("one", ALONE, ""));
@@ -619,8 +617,8 @@ fn why_there_is_no_loop(tok: usize, x: &str, line: &str, why: &str) {
     std::fs::write(dir.join("f.logical.moonlet"), format!("{}dim tok:{tok}, h:4, k:4\ng(a, x):\n  a = a + rename(x, h -> k)\n  return a, exp(a)\nf({}):\n  z = convert(position(k), to=f32)\n  a, c = repeat g over tok (z ; {x})\n  return a, c\n", if weight { "params W:\n  x : {tok, h}\n" } else { "" }, if weight { "p : W" } else { "x : {tok, h}" })).unwrap();
     std::fs::write(dir.join("g.topo.moonlet"), NODES).unwrap();
     let place = dir.join("f.place.moonlet");
-    std::fs::write(&place, format!("use f.logical.moonlet\nuse g.topo.moonlet\nplace f on G:\n  {line}\n")).unwrap();
-    let (code, out, err) = moonlet(&["compile", "--loops", s(&place)]);
+    std::fs::write(&place, format!("place f on G:\n  {line}\n")).unwrap();
+    let (code, out, err) = compiles(&place, &["--loops"]);
     assert_eq!((code, out.contains(": loop ")), (0, false), "{err}");
     assert!(err.contains(why) && err.is_empty() == why.is_empty(), "{err}");
     // and nothing else is different
@@ -635,8 +633,8 @@ fn loops_that_cannot_be_compared() {
     let compiled = |tok: usize, line: &str, options: &[&str]| {
         std::fs::write(dir.join("f.logical.moonlet"), format!("dim tok:{tok}, h:4\ng(a, x):\n  a = a + x\n  return a, exp(a)\nf(x : {{tok, h}}, s : {{h}}):\n  a, c = repeat g over tok (s ; x * 1)\n  return a, c\n")).unwrap();
         std::fs::write(dir.join("g.topo.moonlet"), NODES).unwrap();
-        std::fs::write(&place, format!("use f.logical.moonlet\nuse g.topo.moonlet\nplace f on G:\n  {line}\n")).unwrap();
-        moonlet(&[&["compile"], options, &[s(&place)]].concat())
+        std::fs::write(&place, format!("place f on G:\n  {line}\n")).unwrap();
+        compiles(&place, options)
     };
     let (with, without) = (compiled(4, "chip: tok", &["--loops"]), compiled(4, "chip: tok", &[]));
     assert_eq!((with.0, &with), (1, &without));

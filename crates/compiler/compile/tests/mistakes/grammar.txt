@@ -1,7 +1,7 @@
 # Lines that cannot be read, or are at the wrong place.
 
-use ../logical/llama.logical.moonlet
-use ../topology/pods-2x3x8.topo.moonlet
+# model: ../logical/llama.logical.moonlet
+# topology: ../topology/pods-2x3x8.topo.moonlet
 
 --- words and signs
 place model on G:
@@ -57,32 +57,19 @@ place modle on G:
 #     help: a function that is only called by others is a part of them, and cannot be placed alone. To place such a one, write the element types of its inputs
   chip: kv
 
---- a use line with another kind of file
+--- the files, as in older placements
 use ../logical/llama.logical.moonlet
+#^ a placement does not name its files any more
+#help: delete this line. The model and the topology are those of the folder, or those that are given with the placement
 use ../topology/pods-2x3x8.topo.moonlet
-use ../topology/pods-2x3x8.txt
-#   ^ use needs a file whose name ends in .logical.moonlet or .topo.moonlet
+#^ a placement does not name its files any more
+#help: delete this line. The model and the topology are those of the folder, or those that are given with the placement
 place model on G:
   chip: kv
 
---- a use line after the place line
-use ../logical/llama.logical.moonlet
+--- a file after the place line
 place model on G:
-use ../topology/pods-2x3x8.topo.moonlet
-#^ the use lines come before all others
-  chip: kv
-
---- only one use line
-use ../logical/llama.logical.moonlet
-#^ there is no line 'use <name>.topo.moonlet'
-#help: write both use lines, or none
-place model on G:
-  chip: kv
-
---- two topologies
-use ../logical/llama.logical.moonlet
-use ../topology/pods-2x3x8.topo.moonlet
-use ../topology/pods-2x3x8.topo.moonlet
-#   ^ there are two use lines with a topology
-place model on G:
+  use llama.logical.moonlet  # the model
+# ^ a placement does not name its files any more
+# help: delete this line. The model and the topology are those of the folder, or those that are given with the placement
   chip: kv

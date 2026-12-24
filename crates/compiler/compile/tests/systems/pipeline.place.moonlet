@@ -1,5 +1,5 @@
-use ../logical/layers.logical.moonlet
-use ../topology/nodes-2x2.topo.moonlet
+# model: ../logical/layers.logical.moonlet
+# topology: ../topology/nodes-2x2.topo.moonlet
 
 place model on G:
   node: layer (1·2)

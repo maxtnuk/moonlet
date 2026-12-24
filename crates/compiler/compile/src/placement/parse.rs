@@ -1,6 +1,6 @@
 //! Reading a placement. Spacing is free, and each line is read by itself, so that one mistake does not hide the next.
 
-use crate::placement::{InputAxis, LevelRef, Line, LineKind, Part, Placement, Target, Use, Uses, ValueRef, What};
+use crate::placement::{InputAxis, LevelRef, Line, LineKind, Part, Placement, Target, ValueRef, What};
 use moonlet::Name;
 use moonlet_logical::reading::{arrow, blank, letters, need, not, read, separated, separated_by, space, t, yes, Fail, In, Res, Why};
 use moonlet_logical::syntax::Comments;
@@ -13,8 +13,8 @@ use winnow::token::literal;
 
 /// What a value becomes that nothing divides.
 const WHOLE: &str = "whole";
-const LOGICAL: &str = ".logical.moonlet";
-const TOPOLOGY: &str = ".topo.moonlet";
+/// What to do about a line of an older file.
+const USE: &str = "delete this line. The model and the topology are those of the folder, or those that are given with the placement";
 
 // ---------------- words ----------------
 
@@ -170,7 +170,6 @@ impl Placement {
     /// checked by [`Placement::bind`].
     pub fn parse(text: &str) -> Result<Placement, Vec<Problem>> {
         let mut problems: Vec<Problem> = vec![];
-        let (mut logical, mut topology): (Option<Use>, Option<Use>) = (None, None);
         // the names are missing if the line has a mistake
         let mut head_line: Option<(Comments, Option<(Ident, Ident)>)> = None;
         let (mut lines, mut above) = (vec![], vec![]);
@@ -195,22 +194,8 @@ impl Placement {
             let end = start + body.len();
             let pos = Pos::at(start);
             let comments = Comments { above: std::mem::take(&mut above), after: comment };
-            if let Some(file) = after(body, "use") {
-                let at = Pos::at(end - file.len());
-                let (slot, kind) = if file.ends_with(LOGICAL) {
-                    (&mut logical, "logical file")
-                } else if file.ends_with(TOPOLOGY) {
-                    (&mut topology, "topology")
-                } else {
-                    problems.push(Problem::error(at, format!("use needs a file whose name ends in {LOGICAL} or {TOPOLOGY}")));
-                    continue;
-                };
-                if slot.is_some() {
-                    problems.push(Problem::error(at, format!("there are two use lines with a {kind}")));
-                } else if head_line.is_some() || !lines.is_empty() {
-                    problems.push(Problem::error(pos, "the use lines come before all others"));
-                }
-                *slot = Some(Use { comments, pos, file: file.to_string() });
+            if after(body, "use").is_some() {
+                problems.push(Problem::error(pos, "a placement does not name its files any more").help(USE));
             } else if after(body, "place").is_some() {
                 if head_line.is_some() {
                     problems.push(Problem::error(pos, "there are two place lines").help("write a file for each placement"));
@@ -232,14 +217,9 @@ impl Placement {
         if head_line.is_none() && !early && problems.len() < MAX_PROBLEMS {
             problems.push(Problem::error(Pos::NONE, "there is no line 'place <function> on <topology>:'"));
         }
-        let (missing, given) = if logical.is_none() { (LOGICAL, &topology) } else { (TOPOLOGY, &logical) };
-        if let (Some(u), true) = (given, logical.is_none() || topology.is_none()) {
-            problems.push(Problem::error(u.pos, format!("there is no line 'use <name>{missing}'")).help("write both use lines, or none"));
-        }
         match (head_line, problems.is_empty()) {
             (Some((comments, Some((function, on)))), true) => {
-                let uses = logical.zip(topology).map(|(logical, topology)| Uses { logical, topology });
-                Ok(Placement { uses, comments, function, on, lines, end: above })
+                Ok(Placement { comments, function, on, lines, end: above })
             }
             _ => {
                 problems.sort_by_key(|p| p.pos.byte());

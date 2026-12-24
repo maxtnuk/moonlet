@@ -1,4 +1,4 @@
-use ../logical/norm.logical.moonlet
-use ../topology/nodes-2x2.topo.moonlet
+# model: ../logical/norm.logical.moonlet
+# topology: ../topology/nodes-2x2.topo.moonlet
 place norm on G:
   node,chip: hidden

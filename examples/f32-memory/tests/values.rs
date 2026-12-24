@@ -65,13 +65,16 @@ impl Runs {
         let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
         write("m.logical.moonlet", model);
         write("t.topo.moonlet", "level chip device\nlevel node = chip × 2  nvswitch bw=900\n");
-        write("p.place.moonlet", &format!("use m.logical.moonlet\nuse t.topo.moonlet\n\nplace f on G:\n  chip: {line}\n"));
+        write("p.place.moonlet", &format!("place f on G:\n  chip: {line}\n"));
         for (k, (name, shape)) in [("x", [5, 8]), ("w", [8, 12]), ("v", [12, 8])].into_iter().enumerate() {
             npy::write(&dir.join(format!("inputs/{name}.npy")), &input(&shape, k as u64), &Format::f64()).unwrap();
         }
         let r = Runs(dir);
-        for args in [["compile", &r.at("p.place.moonlet"), "-o", &r.at("s.system.moonlet")], ["split", &r.at("s.system.moonlet"), "-o", &r.at("parts")]] {
-            let o = moonlet(&args);
+        for args in [
+            &["compile", &r.at("m.logical.moonlet"), &r.at("t.topo.moonlet"), &r.at("p.place.moonlet"), "-o", &r.at("s.system.moonlet")][..],
+            &["split", &r.at("s.system.moonlet"), "-o", &r.at("parts")],
+        ] {
+            let o = moonlet(args);
             assert!(o.status.success(), "{}", text(&o));
         }
         r

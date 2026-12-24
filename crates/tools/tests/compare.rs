@@ -401,10 +401,10 @@ fn compiled_systems_compute_the_same(chips: usize, lines: &str) {
     write("f.logical.moonlet", "f(x : {t:8, h:4}, a : {h, k:8}, b : {k, o:16}):\n  y = x *[h] a *[k] b\n  return y\n");
     let compile = |chips: usize, lines: &str| {
         write("g.topo.moonlet", &format!("level chip device\nlevel node = chip × {chips}  nvswitch bw=900\n"));
-        write("p.place.moonlet", &format!("use f.logical.moonlet\nuse g.topo.moonlet\n\nplace f on G:\n{lines}"));
-        let o = Command::new(MOONLET).args(["compile", s(&dir.join("p.place.moonlet"))]).output().unwrap();
-        assert!(o.status.success(), "{lines}{}", String::from_utf8_lossy(&o.stderr));
-        String::from_utf8(o.stdout).unwrap()
+        write("p.place.moonlet", &format!("place f on G:\n{lines}"));
+        let (code, system, err) = compiles(&dir.join("p.place.moonlet"), &[]);
+        assert_eq!(code, 0, "{lines}{err}");
+        system
     };
     let whole = compile(4, "");
     assert!(!whole.contains("nvswitch:"));

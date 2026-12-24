@@ -1,5 +1,5 @@
-use ../logical/product.logical.moonlet
-use ../topology/chips-2.topo.moonlet
+# model: ../logical/product.logical.moonlet
+# topology: ../topology/chips-2.topo.moonlet
 
 place product on G:
   chip: hidden

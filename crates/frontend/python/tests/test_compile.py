@@ -39,8 +39,8 @@ def model_of(f) -> Model:
 
 
 def used(placement: Path, kind: str) -> Path:
-    """The file in one of the `use` lines."""
-    (name,) = re.findall(rf"^use (\S+\.{kind}\.moonlet)", placement.read_text(encoding="utf-8"), re.MULTILINE)
+    """The file that a comment of the placement names: `# model: ` or `# topology: `."""
+    (name,) = re.findall(rf"^# \w+: (\S+\.{kind}\.moonlet)", placement.read_text(encoding="utf-8"), re.MULTILINE)
     return placement.parent / name
 
 

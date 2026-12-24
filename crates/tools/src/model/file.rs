@@ -2,6 +2,7 @@
 
 use crate::error::Error;
 use crate::read;
+use moonlet_compile::Placement;
 use moonlet_logical::Problem;
 
 /// More mistakes than this are only counted.
@@ -16,6 +17,11 @@ pub struct TextFile {
 impl TextFile {
     pub fn read(name: String) -> Result<TextFile, Error> {
         Ok(TextFile { text: read(&name)?, name })
+    }
+
+    /// What it says, if it is a placement.
+    pub fn placement(&self) -> Result<Placement, Error> {
+        Placement::parse(&self.text).map_err(|all| self.mistakes(&all))
     }
 
     /// All mistakes in it as one error.

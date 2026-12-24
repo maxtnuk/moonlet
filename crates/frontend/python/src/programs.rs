@@ -47,8 +47,6 @@ pub(crate) fn canonical(py: Python, text: &str) -> PyResult<(Option<String>, Vec
 ///
 /// The system is compared with the model if `compare` is true. It is an error of Python if it computes something else, because
 /// that is a mistake of the compiler, and a warning if that cannot be told.
-///
-/// The `use` lines of the placement are not followed.
 #[pyfunction]
 #[allow(clippy::type_complexity)]
 pub(crate) fn compile(py: Python, model: &str, topology: &str, placement: &str, compare: bool) -> PyResult<(Option<String>, Vec<Problem>, Vec<Problem>, Vec<Problem>, Vec<Gathered>)> {
