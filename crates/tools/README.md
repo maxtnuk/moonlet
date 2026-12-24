@@ -1,6 +1,6 @@
 # moonlet-tools
 
-The command `moonlet`. It checks IR files, makes them from a model, and runs them on this computer.
+The command `moonlet`. It checks plans, makes them from a model, and runs them on this computer.
 
 ```bash
 cargo install --locked --path crates/tools   # in the folder of the repository

@@ -1,8 +1,8 @@
-"""Which input of the system a tensor of a PyTorch program is, from a table that its author writes.
+"""Which input of the plan a tensor of a PyTorch program is, from a table that its author writes.
 
     {"layers.{layer}.mlp.up_proj.weight": "layers_mlp_up"}
 
-says that `layers.7.mlp.up_proj.weight` is `layers_mlp_up@7`: a system has an `@` before the number of a layer. This module needs no PyTorch.
+says that `layers.7.mlp.up_proj.weight` is `layers_mlp_up@7`: a plan has an `@` before the number of a layer. This module needs no PyTorch.
 """
 
 import re
@@ -11,7 +11,7 @@ from typing import NamedTuple
 
 
 class Name(NamedTuple):
-    """An input of the system, and its axes in the order of the tensor if the table has them. `heads·hd` are two in one dimension."""
+    """An input of the plan, and its axes in the order of the tensor if the table has them. `heads·hd` are two in one dimension."""
 
     name: str
     axes: tuple[str, ...] | None = None

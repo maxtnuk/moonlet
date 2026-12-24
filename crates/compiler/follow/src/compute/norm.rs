@@ -148,7 +148,7 @@ impl Computer<'_> {
             return Some(Ok(found));
         }
         let near = same.iter().find_map(|(p, axis)| norms(p, axis).find_map(eps_of));
-        let but = near.map_or("which the system does not compute".to_string(), |n| format!("and the system has eps={n:?}"));
+        let but = near.map_or("which the plan does not compute".to_string(), |n| format!("and the plan has eps={n:?}"));
         let text = format!("rmsnorm of {} over={axis} eps={eps:?}, {but}", self.program.name(first));
         let sure = self.program.understood && near.is_none_or(|n| Compared::of(elem(&out.dtype), n, eps) == Compared::Different);
         Some(Err(self.lost(if near.is_some() { Proof::Off } else { Proof::Missing }.only_if(sure), text)))

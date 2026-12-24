@@ -44,7 +44,7 @@ class Gathered:
 
 @dataclass(frozen=True)
 class System:
-    """A program for all devices: a system IR file."""
+    """A program for all devices: a plan."""
 
     text: str = field(repr=False)
     warnings: tuple[Problem, ...] = ()

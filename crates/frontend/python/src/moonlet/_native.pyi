@@ -80,7 +80,7 @@ class Running:
         carry: list[tuple[str, str]] | None,
         limit: float,
     ) -> Running:
-        """Starts the devices of a system. `folder` does not exist yet, and is needed only until this returns. `program` is what
+        """Starts the devices of a plan. `folder` does not exist yet, and is needed only until this returns. `program` is what
         starts Python, and `before` are its arguments up to those for `device`. `others` has another program for some kinds of
         devices. Without `carry`, the names say which results stay."""
     @property
@@ -107,11 +107,11 @@ def canonical(text: str) -> tuple[str | None, list[Problem]]:
 def compile(
     model: str, topology: str, placement: str, compare: bool
 ) -> tuple[str | None, list[Problem], list[Problem], list[Problem], list[Gathered]]:
-    """Makes the text of a system from the texts of a logical program, a topology and a placement, or `None` if there are
+    """Makes the text of a plan from the texts of a logical program, a topology and a placement, or `None` if there are
     mistakes. Then come the mistakes or warnings in each of the three. Those without a place that are about two of them
     stand with the placement; what the model computes and the placement does not fit stands with the model. The `use` lines of the placement are not followed.
     Last comes what is gathered in the middle of the program, which the placement does not say.
-    With `compare`, the system is compared with the model, and `RuntimeError` is raised if it computes something else."""
+    With `compare`, the plan is compared with the model, and `RuntimeError` is raised if it computes something else."""
 
 def operations() -> list[tuple[str, str | None, str | None, int, str | None]]:
     """The operations that a program can call by name: the name, the argument for the axis to work along, the one for

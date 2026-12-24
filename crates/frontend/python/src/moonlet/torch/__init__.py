@@ -1,16 +1,16 @@
-"""Write down what a PyTorch program does, one log for each rank, for `moonlet follow` to compare with a system file.
+"""Write down what a PyTorch program does, one log for each rank, for `moonlet follow` to compare with a plan.
 
     from moonlet.torch import Log
 
     with Log("logs") as log:
-        log.input("x", x)                       # x of the system
+        log.input("x", x)                       # x of the plan
         log.input("w", w, start=[2 * rank, 0])  # this piece begins at this cell of the whole w
         y = x @ w
         dist.all_reduce(y)
         log.result(y)
 
 A module says the same by itself: its weights and buffers have names, `forward` has names for its arguments, and what it returns is the
-result. A function does this with `log.call`. `names` is for those that the system calls something else:
+result. A function does this with `log.call`. `names` is for those that the plan calls something else:
 
     with Log("logs", model, names={"layers.{layer}.mlp.up_proj.weight": "layers_mlp_up"}):
         y = model(x)
@@ -18,7 +18,7 @@ result. A function does this with `log.call`. `names` is for those that the syst
     with Log("logs") as log:
         y = log.call(f, x, w)
 
-Then `moonlet follow system.moonlet logs` says whether every rank did what the system says.
+Then `moonlet follow system.moonlet logs` says whether every rank did what the plan says.
 
 The cells of inputs and weights are not written, only names, shapes, element types and which tensor is which. Numbers in the program are:
 the 0.5 of `x * 0.5` and of `torch.tensor(0.5)`, and also a number that the program reads from a tensor, with `item()` or in

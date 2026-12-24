@@ -1,6 +1,6 @@
 # Read a plan
 
-A plan is what `moonlet compile` writes: one text file, `.system.moonlet`, that says for every device what it computes, which piece of each value it has, and where the devices communicate. The usage of the commands and the name of the file call it the system, and the specification calls the language the IR. You can write or change one by hand too. The exact rules are in the [specification](../SPEC.md).
+A plan is what `moonlet compile` writes: one text file, `.system.moonlet`, that says for every device what it computes, which piece of each value it has, and where the devices communicate. The specification calls the language the IR. You can write or change one by hand too. The exact rules are in the [specification](../SPEC.md).
 
 `y = x · W`, a matrix product that sums over the axis `hidden`, which is divided over two chips:
 

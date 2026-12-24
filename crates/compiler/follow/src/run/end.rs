@@ -146,7 +146,7 @@ impl<'a> Run<'a> {
                     let text = format!("begins {} before {}, and rank {} begins them in the other order. Libraries such as NCCL can wait for ever then", y.line, x.line, ranks(&first));
                     second.iter().for_each(|(r, _)| self.say(true, *r, "", text.clone()));
                 } else if first.is_empty() && !second.is_empty() && p.is_before(&x.line, &y.line) {
-                    notes.push(format!("every rank does {} before {}, and the system has them in the other order; no value depends on it", y.line, x.line));
+                    notes.push(format!("every rank does {} before {}, and the plan has them in the other order; no value depends on it", y.line, x.line));
                 }
             }
         }

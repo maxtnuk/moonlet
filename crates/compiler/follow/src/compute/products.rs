@@ -91,7 +91,7 @@ impl Computer<'_> {
             let mask = mask.ok_or_else(|| self.unknown(" with this mask"))?;
             scores = self.program.alike(self.masked(&scores, &mask, elem(&out.dtype)));
             if scores.is_empty() {
-                return Err(self.unknown(" with a mask that the system does not have here"));
+                return Err(self.unknown(" with a mask that the plan does not have here"));
             }
         }
         let weights = self.unary_of("softmax", &scores, &weights, Some(-1))?;

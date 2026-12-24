@@ -19,7 +19,7 @@ $ moonlet build --help
 moonlet build: an executable for each device; those that do the same share one
 
 usage:
-  moonlet build <system file or folder> -o <new folder> [--moonlet <folder>]
+  moonlet build <plan or folder> -o <new folder> [--moonlet <folder>]
 
   -o <new folder>     where the executables go, with their source
   --moonlet <folder>  the source of Moonlet, if it is not where this program was built from

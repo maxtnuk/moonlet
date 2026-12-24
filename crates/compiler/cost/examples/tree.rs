@@ -2,7 +2,7 @@
 //! It takes every sum as if its line had `order=any`.
 //!
 //! ```text
-//! cargo run --example tree -- <system file> …
+//! cargo run --example tree -- <plan> …
 //! ```
 
 use moonlet_cost::models::Ring;
@@ -44,7 +44,7 @@ fn main() -> Result<(), String> {
         files.push((name, facts(&s).map_err(|e| e.to_string())?));
     }
     if files.is_empty() {
-        return Err("usage: tree <system file> …".to_string());
+        return Err("usage: tree <plan> …".to_string());
     }
     print!("{}", table::compare(&files, &[("tree", &Tree { latency: 1e-6 }), ("ring", &Ring)]));
     Ok(())

@@ -45,7 +45,7 @@ The last line is JSON. The exit code is 1 if a rule is broken or a text cannot b
         let kinds = files.iter().map(|f| Kind::of(f)).collect::<Result<Vec<_>, _>>()?;
         let memory = a.has("--memory");
         if memory && !kinds.iter().any(|k| matches!(k, Kind::System | Kind::Folder)) {
-            return Err(Error::Usage { why: "--memory is for a system file or a folder of split".to_string() });
+            return Err(Error::Usage { why: "--memory is for a plan or a folder of split".to_string() });
         }
         let mut c = Checked { memory, ..Checked::default() };
         for (file, kind) in files.iter().zip(&kinds) {

@@ -28,7 +28,7 @@ sys.exit(native.device(sys.argv[2:]))
 
 
 class Running:
-    """The devices of a system, each a process of its own on this computer. Made by `System.start`.
+    """The devices of a plan, each a process of its own on this computer. Made by `System.start`.
 
     Use it in a `with` statement, or call `close`. The devices end with this process at the latest."""
 

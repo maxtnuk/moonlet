@@ -1,6 +1,6 @@
 # Mistakes that people reported
 
-Each folder has a mistake from a public issue or pull request as a small system file, `wrong`, and the same computation without it, `right`. They show what Moonlet finds and what it does not.
+Each folder has a mistake from a public issue or pull request as a small plan, `wrong`, and the same computation without it, `right`. They show what Moonlet finds and what it does not.
 
 | Folder | Report | What went wrong | Found by |
 |---|---|---|---|
@@ -11,7 +11,7 @@ Each folder has a mistake from a public issue or pull request as a small system 
 | `pieces-in-another-layout` | [torchtitan#6258](https://github.com/pytorch/torchtitan/issues/6258) | Pieces are sent with their axes in one order and joined in another | only `same`, by running both |
 | `gathers-without-order` | [Megatron-LM#1810](https://github.com/NVIDIA/Megatron-LM/issues/1810) | Two collectives can start in another order on each device, and then wait for each other | neither |
 
-**Written by hand.** Somebody who knew the mistake wrote these files. They are neither code of those projects nor made from it, so they do not show that Moonlet would have found the mistake there. They show whether it is noticed in a program that is written as a system file.
+**Written by hand.** Somebody who knew the mistake wrote these files. They are neither code of those projects nor made from it, so they do not show that Moonlet would have found the mistake there. They show whether it is noticed in a program that is written as a plan.
 
 The right files have no violations:
 

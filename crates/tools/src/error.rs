@@ -17,7 +17,7 @@ pub enum Error {
     /// How to call the command is printed after it.
     #[error("{why}")]
     Usage { why: String },
-    #[error("{file}: the end of the name must say what this is: .logical.moonlet for a model, .topo.moonlet for a topology, .place.moonlet for a placement, or .system.moonlet for a system")]
+    #[error("{file}: the end of the name must say what this is: .logical.moonlet for a model, .topo.moonlet for a topology, .place.moonlet for a placement, or .system.moonlet for a plan")]
     Kind { file: String },
     #[error("{file} is {kind}, and not {wanted}")]
     OtherKind { file: String, kind: &'static str, wanted: &'static str },
@@ -33,7 +33,7 @@ pub enum Error {
     OneSeed,
     #[error("--tolerance needs a number from 0 to less than 1: {given}")]
     Tolerance { given: String },
-    #[error("the system has {count} violations, so nobody can say what a line is for; the first is {first}")]
+    #[error("the plan has {count} violations, so nobody can say what a line is for; the first is {first}")]
     WhyBroken { count: usize, first: Box<SystemFinding> },
     #[error("there is no line {id}; the lines that communicate are {}", if .known.is_empty() { "none" } else { .known })]
     WhyNoLine { id: String, known: String },

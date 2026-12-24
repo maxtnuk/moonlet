@@ -180,7 +180,7 @@ fn devices_that_do_not_belong_together_are_an_error() {
             assert!(e.contains(why), "{e}");
         }
     };
-    meet(&a, &[(&b, "1")], "device 1 runs a program of another system: its fingerprint is fnv1a64:");
+    meet(&a, &[(&b, "1")], "device 1 runs a program of another plan: its fingerprint is fnv1a64:");
     meet(&three, &[(&three, "1"), (&three, "1")], "device 1 appeared twice");
     let e = fails(a.device("1", "192.168.0.1:4000", PATIENCE));
     assert!(e.contains("not a loopback address"), "{e}");

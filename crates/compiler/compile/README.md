@@ -1,6 +1,6 @@
 # moonlet-compile
 
-From a model and a **placement**, which says how the model is divided over the devices, to a system IR file. It does what the placement says and looks for no better one.
+From a model and a **placement**, which says how the model is divided over the devices, to a plan. It does what the placement says and looks for no better one.
 
 | You want to | Read |
 |---|---|

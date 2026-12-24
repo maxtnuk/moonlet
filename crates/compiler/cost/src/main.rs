@@ -7,8 +7,8 @@ use std::io::{self, ErrorKind, Write};
 use thiserror::Error;
 
 const USAGE: &str = "usage:
-  moonlet-cost --constants <constants file> <system file> …
-  moonlet-cost --facts <system file> …                       facts only, as JSON";
+  moonlet-cost --constants <constants file> <plan> …
+  moonlet-cost --facts <plan> …                       facts only, as JSON";
 
 /// Every way to fail. The texts are what the user sees.
 #[derive(Debug, Error)]

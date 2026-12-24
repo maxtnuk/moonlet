@@ -135,7 +135,7 @@ impl Step {
             Step::Padded(p) => p.what(program),
             Step::Slide(s) => s.what(program),
             Step::Other(o) => return o.lost(program, reader),
-            Step::Made(_) => "numbers that the run makes without an input, and that the system does not have".into(),
+            Step::Made(_) => "numbers that the run makes without an input, and that the plan does not have".into(),
         };
         Lost::new(false, why, place)
     }
@@ -175,7 +175,7 @@ impl Computer<'_> {
     fn read(&self, arg: &str) -> Known {
         match self.call.arg(arg) {
             Arg::Tensor { tensor, .. } => self.known(tensor),
-            Arg::Number(_) => Err(self.lost(Proof::Missing.only_if(self.program.understood && !self.program.has_numbers), format!("{} with a number, which the system does not compute", self.op()))),
+            Arg::Number(_) => Err(self.lost(Proof::Missing.only_if(self.program.understood && !self.program.has_numbers), format!("{} with a number, which the plan does not compute", self.op()))),
             _ => Err(self.unknown("")),
         }
     }
@@ -381,10 +381,10 @@ impl Computer<'_> {
         };
         let near = |e: &&Expr| e.op == name && e.result == result && sorted(e.reads.clone()) == sorted(reads.iter().map(|p| p.of).collect());
         let why = match self.program.whole.all().iter().find(near) {
-            Some(e) if e.elem != elem(&out.dtype) && result == 0 => format!("but the result is {}, and {} in the system", elem(&out.dtype), e.elem),
-            Some(e) if matches!(name, "sub" | "div") && e.reads.iter().ne(reads.iter().map(|p| &p.of)) => "but the system has them the other way round".into(),
-            Some(_) => "but the system does this along other axes".into(),
-            None => "which the system does not compute".into(),
+            Some(e) if e.elem != elem(&out.dtype) && result == 0 => format!("but the result is {}, and {} in the plan", elem(&out.dtype), e.elem),
+            Some(e) if matches!(name, "sub" | "div") && e.reads.iter().ne(reads.iter().map(|p| &p.of)) => "but the plan has them the other way round".into(),
+            Some(_) => "but the plan does this along other axes".into(),
+            None => "which the plan does not compute".into(),
         };
         // other numbers of tokens can be the same ones, counted from the end or in a piece of a table
         // a softmax can be written with exp, a rotation in many ways, √(x ⊙ w) as √x ⊙ √w, log(x ⊙ w) as log x + log w, and the
@@ -468,10 +468,10 @@ aten::mv(self=%0, vec=%1) -> %2:float32[6]&2 @ f.py:1\n{run}finished\n", 2 * r);
     }
 
     /// A run can count the rows of a table from the end, and has the same rows.
-    #[test_case("", "add(self=%0, other=-8, alpha=1)" => "unclear: the result is not y: offset by=-8.0 of ids, which the system does not compute (f.py:1)"; "a number")]
+    #[test_case("", "add(self=%0, other=-8, alpha=1)" => "unclear: the result is not y: offset by=-8.0 of ids, which the plan does not compute (f.py:1)"; "a number")]
     #[test_case("", "add(self=%0, other=%0, alpha=1)" => "other rows"; "numbers of the run")]
     #[test_case("  chip:e2: offset ids[tok] by=1 → next : {tok:3} i64  after(chip:ld1)\n", "add(self=%0, other=-7, alpha=1)"
-        => "unclear: the result is not y: offset of ids by=-7.0, and by=1.0 in the system (f.py:1)"; "another number than in the system")]
+        => "unclear: the result is not y: offset of ids by=-7.0, and by=1.0 in the plan (f.py:1)"; "another number than in the system")]
     fn numbers_of_rows(line: &str, op: &str) -> String {
         let said = rows_and("i64", line, &format!("input ids %0:int64[3]&0\ninput t %1:float32[8,4]&1\naten::{op} -> %2:int64[3]&2 @ f.py:1\n\
 aten::embedding(weight=%1, indices=%2) -> %3:float32[3,4]&3 @ f.py:2\nresult %3 @ f.py:3\n"));
@@ -481,18 +481,18 @@ aten::embedding(weight=%1, indices=%2) -> %3:float32[3,4]&3 @ f.py:2\nresult %3 
 
     /// Both ranks do something with their part of a sum before it is added up. A factor can be there, and a number would be added twice.
     #[test_case("mul" => "matches"; "a factor")]
-    #[test_case("add" => "different: all_reduce of something else than the system has: offset of c.p, before the ranks added up their parts (f.py:2)"; "a number that is added")]
+    #[test_case("add" => "different: all_reduce of something else than the plan has: offset of c.p, before the ranks added up their parts (f.py:2)"; "a number that is added")]
     fn a_number_and_a_part_of_a_sum(op: &str) -> String {
         sum(&format!("aten::{op}(self=%2, other=0.5, alpha=1) -> %3:float32[6]&3 @ f.py:2\n\
 begin 0 c10d::allreduce_(tensors=[%3]) group 0 [0,1] reduce sum @ f.py:3\nwaited 0\nresult %3 @ f.py:4\n"))
     }
 
     /// `exp` and `log` take each other back, also on a part of a sum. With the factor of the system the run is right.
-    #[test_case("exp", "log", 0.5 => "unclear: all_reduce of something else than the system has: exp of c.p, before the ranks added up their parts (f.py:2)"; "log after exp")]
-    #[test_case("log", "exp", 0.5 => "unclear: all_reduce of something else than the system has: log of c.p, before the ranks added up their parts (f.py:2)"; "exp after log")]
-    #[test_case("exp", "log", 1.0 => "different: cell [3] of d is 8.7964, and 4.3982 in the system, for random inputs"; "log after exp, and no factor")]
-    #[test_case("exp", "exp", 0.5 => "different: all_reduce of something else than the system has: exp of c.p, before the ranks added up their parts (f.py:2)"; "exp twice")]
-    #[test_case("sqrt", "log", 0.5 => "different: all_reduce of something else than the system has: sqrt of c.p, before the ranks added up their parts (f.py:2)"; "log after something else")]
+    #[test_case("exp", "log", 0.5 => "unclear: all_reduce of something else than the plan has: exp of c.p, before the ranks added up their parts (f.py:2)"; "log after exp")]
+    #[test_case("log", "exp", 0.5 => "unclear: all_reduce of something else than the plan has: log of c.p, before the ranks added up their parts (f.py:2)"; "exp after log")]
+    #[test_case("exp", "log", 1.0 => "different: cell [3] of d is 8.7964, and 4.3982 in the plan, for random inputs"; "log after exp, and no factor")]
+    #[test_case("exp", "exp", 0.5 => "different: all_reduce of something else than the plan has: exp of c.p, before the ranks added up their parts (f.py:2)"; "exp twice")]
+    #[test_case("sqrt", "log", 0.5 => "different: all_reduce of something else than the plan has: sqrt of c.p, before the ranks added up their parts (f.py:2)"; "log after something else")]
     fn a_function_and_its_inverse_on_a_part_of_a_sum(first: &str, then: &str, by: f64) -> String {
         sum(&format!("aten::{first}(self=%2) -> %3:float32[6]&3 @ f.py:2\naten::{then}(self=%3) -> %4:float32[6]&4 @ f.py:2\n\
 aten::mul(self=%4, other={by}) -> %5:float32[6]&5 @ f.py:2\n\
@@ -523,7 +523,7 @@ begin 0 c10d::allreduce_(tensors=[%4]) group 0 [0,1] reduce sum @ f.py:4\naten::
     #[test_case("i32", "int64", "int32" => "matches"; "long numbers for short ones")]
     #[test_case("i64", "int32", "int64" => "matches"; "short numbers for long ones")]
     #[test_case("i64", "int64", "int32" => "looks equal: the result is not y: _to_copy to smaller numbers, which is not understood here (f.py:1)"; "numbers that may not fit")]
-    #[test_case("i32", "float32", "int64" => "different: the input ids is f32, and i32 in the system"; "numbers that are not whole")]
+    #[test_case("i32", "float32", "int64" => "different: the input ids is f32, and i32 in the plan"; "numbers that are not whole")]
     fn sizes_of_whole_numbers(system: &str, from: &str, to: &str) -> String {
         rows(system, &format!("input ids %0:{from}[3]&0\ninput t %1:float32[8,4]&1\naten::_to_copy(self=%0) -> %2:{to}[3]&2 @ f.py:1\n\
 aten::embedding(weight=%1, indices=%2) -> %3:float32[3,4]&3 @ f.py:2\nresult %3 @ f.py:3\n"))

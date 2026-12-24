@@ -39,7 +39,7 @@ device 1: y → alone-built/y.device1.npy
 - **Instructions that compute the same share a function**, such as those of the layers of a model. So a build takes time in proportion to the number of layers.
 - **The results have the same bits** as those of the interpreter, because the loops add in the same order.
 - **An axis with an upper bound** is a variable in the source, `size_tok`, and one of its 8 pieces has `part_tok_8` entries. The executable finds the size in the inputs when it starts, so it is built once for all sizes.
-- **An executable knows its system.** If it was built from another one, or for other devices, it stops with an error.
+- **An executable knows its plan.** If it was built from another one, or for other devices, it stops with an error.
 - **Building needs `cargo` and the source of Moonlet**, because Moonlet is not on crates.io. It is looked for where `moonlet` itself was built; `--moonlet <folder>` names another place. Set `CARGO_TARGET_DIR` to keep the compiled libraries, so that later builds are quicker.
 - **The same instructions as for the interpreter** can be built. Others are listed before anything is compiled.
 

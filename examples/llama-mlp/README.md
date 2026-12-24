@@ -52,5 +52,5 @@ nvswitch:ar1  all_reduce mlp.p → mlp  among chip, over nvswitch
 | Step | Checked by | Not checked |
 |---|---|---|
 | module → model | the values: `check.py`, for three sets of random numbers | other settings of the module |
-| model → system file | `moonlet compile`, which compares the two as expressions | |
-| system file → program by hand | `moonlet follow`, from the logs | the parts of the program that did not run |
+| model → plan | `moonlet compile`, which compares the two as expressions | |
+| plan → program by hand | `moonlet follow`, from the logs | the parts of the program that did not run |

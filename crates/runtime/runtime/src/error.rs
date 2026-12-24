@@ -136,7 +136,7 @@ pub enum Error {
     Io { path: PathBuf, error: io::Error },
     #[error("{}: {error}; there is no complete recording of device {device}", .file.display())]
     NoRecording { file: PathBuf, device: usize, error: io::Error },
-    #[error("{} is not a recording of device {device} of the system {system}", .file.display())]
+    #[error("{} is not a recording of device {device} of the plan {system}", .file.display())]
     OtherRecording { file: PathBuf, device: usize, system: Fingerprint },
 }
 

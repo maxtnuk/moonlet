@@ -7,10 +7,10 @@ crates/
     logical/  reads, checks and flattens logical files
     python/   the Python package, which writes logical files
   compiler/   making the programs of the devices
-    compile/  model, topology and placement → system
+    compile/  model, topology and placement → plan
     same/     does a plan compute what its model says?
     follow/   did a PyTorch program do what a plan says?
-    split/    system → one program for each device
+    split/    plan → one program for each device
     cost/     facts per instruction, estimated times
   runtime/    the process of a device
     runtime/  runs one device program; interfaces Backend, Device and Transport

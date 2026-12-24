@@ -15,7 +15,7 @@ fn main() -> std::process::ExitCode {
 moonlet run parts --inputs inputs --results out --device-program chip=./my-device
 ```
 
-Without `--device` the program runs all devices of a system itself, as `moonlet run` does: `./my-device run parts --inputs inputs --results out`. To do that from Rust and get the result, call `Parts::run_all`.
+Without `--device` the program runs all devices of a plan itself, as `moonlet run` does: `./my-device run parts --inputs inputs --results out`. To do that from Rust and get the result, call `Parts::run_all`.
 
 ## Devices that stay
 

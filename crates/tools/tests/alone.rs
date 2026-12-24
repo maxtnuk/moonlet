@@ -70,7 +70,7 @@ fn a_recording_must_fit() {
     let text = std::fs::read_to_string(&head).unwrap();
     std::fs::write(&head, text.replace("fnv1a64:", "fnv1a64:9")).unwrap();
     let (code, out) = replay(&dir, 1);
-    assert!(code == 1 && out.contains("is not a recording of device 1 of the system fnv1a64:"), "{out}");
+    assert!(code == 1 && out.contains("is not a recording of device 1 of the plan fnv1a64:"), "{out}");
     std::fs::remove_file(&head).unwrap();
     let (code, out) = replay(&dir, 1);
     assert!(code == 1 && out.contains("no complete recording of device 1"), "{out}");

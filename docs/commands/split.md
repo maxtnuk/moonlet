@@ -21,7 +21,7 @@ $ moonlet split --help
 moonlet split: one program for each device
 
 usage:
-  moonlet split <system file> -o <new folder>
+  moonlet split <plan> -o <new folder>
 
   -o <new folder>  where the programs go, with a copy of the plan, and run.plan, which says who runs what
 
@@ -52,12 +52,12 @@ program file = "moonlet device program (provisional)" newline
                "levels " level " × " number (", " level " × " number)* newline      all levels, outermost first
                (memory line newline)*                                               those of the topology, as in 1.2
                (split line newline)*                                                as in 1.3
-               ("op " definition newline)*                                          those of the system (1.5)
+               ("op " definition newline)*                                          those of the plan (1.5)
                newline "program" newline ("  " step newline)* ["  return " value (", " value)* newline]
 step         = program line of 1.2; in a send, "recv" replaces "send" on the devices that receive
 plan file    = "moonlet run plan (provisional)" newline "source " fingerprint newline (device newline)+
 device       = "device " number [" " kind] (" " level ":" number)+ " runs " name    every device once, in the order of their numbers;
-                                                                                    the kind if the programs of the system have names
+                                                                                    the kind if the programs of the plan have names
 fingerprint  = "fnv1a64:" 16 hexadecimal digits, lower case
 ```
 

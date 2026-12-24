@@ -10,7 +10,7 @@ use thiserror::Error;
 pub enum Error {
     #[error("{file}:{line}: {reason}")]
     Log { file: String, line: usize, reason: LogReason },
-    #[error("the system has {devices} devices, and there are logs of {logs} ranks")]
+    #[error("the plan has {devices} devices, and there are logs of {logs} ranks")]
     Devices { devices: usize, logs: usize },
     #[error("there must be one log for each of the ranks 0 … {last}, all from one run")]
     Ranks { last: usize },

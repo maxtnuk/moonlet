@@ -32,7 +32,7 @@ pub enum Error {
     #[error(transparent)]
     Unroll(#[from] UnrollError),
     /// Only somebody else than [`split`](crate::split) writes such a file.
-    #[error("{SYSTEM} has loops over layers, but the device programs of a run folder have a line for every round of them; split the system again")]
+    #[error("{SYSTEM} has loops over layers, but the device programs of a run folder have a line for every round of them; split the plan again")]
     Loops,
     #[error("not a fingerprint: '{text}'")]
     Fingerprint { text: String },
@@ -42,7 +42,7 @@ pub enum Error {
     #[error("{PLAN} needs {program}{PROGRAM}, which is missing")]
     NeedsProgram { program: Name },
     /// Files of different systems.
-    #[error("{file} belongs to another system: it has the fingerprint {found}, {SYSTEM} has {source_of_system}")]
+    #[error("{file} belongs to another plan: it has the fingerprint {found}, {SYSTEM} has {source_of_system}")]
     Mixed { file: String, found: Fingerprint, source_of_system: Fingerprint },
     /// A device program that does not fit the system or the plan. The reason names the file.
     #[error("{reason}")]

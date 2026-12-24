@@ -185,7 +185,7 @@ impl<'a> Reader<'a> {
         let mut lines = vec![];
         while let Some(l) = self.indented() {
             if let Some(at) = l.chars().position(|c| c == '#') {
-                return Err(self.fail(at + 3, "comments (#) are not allowed in a system file"));
+                return Err(self.fail(at + 3, "comments (#) are not allowed in a plan"));
             }
             lines.push(l);
             self.at += 1;

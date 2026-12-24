@@ -83,7 +83,7 @@ impl Program {
         let lost = |sure: bool, why: String| Lost::new(sure, why, place);
         let lines: Vec<&Line> = self.lines.iter().filter(|l| l.op == stand.op).collect();
         let Some(first) = lines.first() else {
-            let why = if self.has(&stand.op) { "whose axes have rules of their own, so that no function can stand for it" } else { "which the system does not have" };
+            let why = if self.has(&stand.op) { "whose axes have rules of their own, so that no function can stand for it" } else { "which the plan does not have" };
             return Err(lost(false, format!("{} for {}, {why}", stand.function, stand.op)));
         };
         let tensors = given.operands(stand, &first.operands).map_err(|why| lost(false, why))?;
@@ -93,7 +93,7 @@ impl Program {
         for (key, n) in &line.numbers {
             match given.call.arg(key).number() {
                 Some(m) if m == *n => {}
-                Some(m) => return Err(lost(self.understood, format!("{} with {key}={m}, and {key}={n} in the system", stand.op))),
+                Some(m) => return Err(lost(self.understood, format!("{} with {key}={m}, and {key}={n} in the plan", stand.op))),
                 None => return Err(lost(false, format!("{}, which does not say its {key}: {} has no argument with this name", stand.op, stand.function))),
             }
         }
@@ -111,7 +111,7 @@ impl Program {
             let own: Vec<&str> = self.axes(*id).into_iter().map(|a| a.0).collect();
             let e = &self.whole.all()[*id];
             if e.elem != elem(&out.dtype) {
-                return Err(lost(false, format!("{} gives {}, and {} has {} in the system", stand.function, elem(&out.dtype), stand.op, e.elem)));
+                return Err(lost(false, format!("{} gives {}, and {} has {} in the plan", stand.function, elem(&out.dtype), stand.op, e.elem)));
             }
             let has: Vec<Digit> = own.iter().filter_map(|a| digits.iter().find(|d| d.axis == **a).cloned()).collect();
             let dims = match stand.axes.get(k) {
@@ -156,8 +156,8 @@ impl Program {
         if there.len() > 3 {
             there.splice(3.., ["another one".to_string()]);
         }
-        let why = if turned { ", which are the values of the system in another order" } else { "" };
-        Err((sure, format!("{} for {}, and {} in the system{why}", self.name(&known[k][0]), near.operands[k], there.join(" or "))))
+        let why = if turned { ", which are the values of the plan in another order" } else { "" };
+        Err((sure, format!("{} for {}, and {} in the plan{why}", self.name(&known[k][0]), near.operands[k], there.join(" or "))))
     }
 
     /// What this rank has of the axes of a line: the digits in the tensors, and the numbers of the others.

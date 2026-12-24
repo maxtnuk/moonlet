@@ -75,7 +75,7 @@ impl Run<'_> {
                 self.handed_input("scatter", &[*r], calls.len() == self.ranks.len(), p, &dtype);
             } else {
                 let name = self.program.name(&pieces[0]);
-                self.say_of_value(false, *r, &places[n], format!("scatter of {name}, which gives this rank another piece than it loads in the system"));
+                self.say_of_value(false, *r, &places[n], format!("scatter of {name}, which gives this rank another piece than it loads in the plan"));
             }
             self.ranks[*r].handed = true;
         }
@@ -126,6 +126,6 @@ begin 1 c10d::_allgather_base_(output_tensor=%7:float32[4,2]&7, input_tensor=%6)
             (k.to_string(), text)
         };
         let said = told(SYSTEM, &[log(0), log(1)]);
-        if said == "matchesscatter of x, of which every device loads its piece in the system" { "matches".into() } else { said.split(':').next().unwrap().into() }
+        if said == "matchesscatter of x, of which every device loads its piece in the plan" { "matches".into() } else { said.split(':').next().unwrap().into() }
     }
 }

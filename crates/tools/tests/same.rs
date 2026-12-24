@@ -49,12 +49,12 @@ fn an_instruction_on_trust() {
 const RIGHT: &str = "examples/two-products.system.moonlet";
 
 /// The kinds of the files say which of the two ways it is.
-#[test_case(&[RIGHT, "examples/two-products-wrong.system.moonlet"], "two systems are compared by running both. Say with which inputs: --random 1, or --inputs <folder>"; "two systems without inputs")]
-#[test_case(&[RIGHT, RIGHT, "--random", "1", "--assume", "chain"], "--assume does not go with two systems: there is no model"; "two systems and an instruction of the model")]
+#[test_case(&[RIGHT, "examples/two-products-wrong.system.moonlet"], "two plans are compared by running both. Say with which inputs: --random 1, or --inputs <folder>"; "two systems without inputs")]
+#[test_case(&[RIGHT, RIGHT, "--random", "1", "--assume", "chain"], "--assume does not go with two plans: there is no model"; "two systems and an instruction of the model")]
 #[test_case(&[MODEL, RIGHT, "--random", "1"], "--random does not go with a placement: nothing is run"; "a placement and inputs")]
 #[test_case(&[MODEL, RIGHT, "--tolerance", "0.1"], "--tolerance does not go with a placement: nothing is run"; "a placement and a tolerance")]
-#[test_case(&["examples/two-products.logical.moonlet", RIGHT], "two-products.logical.moonlet is a model. A placement or a system file comes first, and then the system file to compare with it"; "a model")]
-#[test_case(&[RIGHT, MODEL], "two-products.place.moonlet is a placement, and not a system file. The system file to compare comes last"; "the placement last")]
+#[test_case(&["examples/two-products.logical.moonlet", RIGHT], "two-products.logical.moonlet is a model. A placement or a plan comes first, and then the plan to compare with it"; "a model")]
+#[test_case(&[RIGHT, MODEL], "two-products.place.moonlet is a placement, and not a plan. The plan to compare comes last"; "the placement last")]
 fn what_does_not_go_together(args: &[&str], says: &str) {
     let args: Vec<String> = args.iter().map(|a| if a.starts_with("examples/") { example(a) } else { a.to_string() }).collect();
     let (code, out, err) = moonlet(&[&["same"], &args.iter().map(|a| a.as_str()).collect::<Vec<_>>()[..]].concat());

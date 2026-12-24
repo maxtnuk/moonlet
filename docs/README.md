@@ -60,7 +60,7 @@ To look something up: the operations of a model [as text](models/operations.md) 
 | **placement** | `.place.moonlet` | you: which axis goes over which devices |
 | **plan** | `.system.moonlet` | `moonlet compile` |
 
-A plan is all that the other tools need. It has everything in it, also the topology. The usage of the commands calls it the system file.
+A plan is all that the other tools need. It has everything in it, also the topology.
 
 ## What it does not do
 

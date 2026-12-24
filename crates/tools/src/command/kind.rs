@@ -33,7 +33,7 @@ impl Kind {
 
     /// An error if this is neither a system file nor a folder of `split`.
     pub fn system(name: &str) -> Result<Kind, Error> {
-        Kind::one_of(name, &[Kind::System, Kind::Folder], "a system file or a folder of split")
+        Kind::one_of(name, &[Kind::System, Kind::Folder], "a plan or a folder of split")
     }
 
     pub fn name(self) -> &'static str {
@@ -41,7 +41,7 @@ impl Kind {
             Kind::Model => "a model",
             Kind::Topology => "a topology",
             Kind::Placement => "a placement",
-            Kind::System => "a system file",
+            Kind::System => "a plan",
             Kind::Folder => "a folder of split",
         }
     }

@@ -26,7 +26,7 @@ impl Command for Follow {
         "whether a run in PyTorch did what a plan says"
     }
     fn usage(&self) -> &'static [&'static str] {
-        &["<system file> <folder with logs> [--inputs <folder>]"]
+        &["<plan> <folder with logs> [--inputs <folder>]"]
     }
     fn options(&self) -> &'static [Opt] {
         const { &[Opt::value("--inputs", "folder", "the whole inputs, as .npy files: also compares the cells")] }
@@ -37,7 +37,7 @@ The answer is matches, different, looks equal or unclear, and which rank does so
 The logs are written by moonlet.torch of the Python package. The exit code is 0 only for matches without a condition, which needs --inputs."
     }
     fn run(&self, a: &Args) -> Result<bool, Error> {
-        let [file, folder] = a.files(["system file", "folder with logs"])?;
+        let [file, folder] = a.files(["plan", "folder with logs"])?;
         let text = read(file)?;
         let Some(system) = or_print(System::parse(file, &text).map_err(Error::from)) else { return Ok(false) };
         if !sound(file, &system)? {
@@ -67,7 +67,7 @@ The logs are written by moonlet.torch of the Python package. The exit code is 0 
                     // nothing to compare
                     _ if named.is_empty() => (None, None),
                     (None, None) => (Some("the inputs have the cells that the run says"), Some(COMPARE.to_string())),
-                    (None, Some(_)) => (Some("the inputs have the cells that the system says"), taken.clone()),
+                    (None, Some(_)) => (Some("the inputs have the cells that the plan says"), taken.clone()),
                 };
                 let conditions: Vec<String> = inputs.map(String::from).into_iter().chain(functions).collect();
                 let first = if conditions.is_empty() { MATCHES.into() } else { format!("{MATCHES}, if {}", conditions.join(", and ")) };
@@ -101,7 +101,7 @@ fn taken(inputs: &[Input]) -> Option<String> {
     let open: BTreeSet<&str> = inputs.iter().filter(|i| !i.said).map(|i| i.name.as_str()).collect();
     let more = if open.len() > NAMED { format!(" and {} more", open.len() - NAMED) } else { String::new() };
     let names = open.iter().take(NAMED).copied().collect::<Vec<_>>().join(", ");
-    (!open.is_empty()).then(|| format!("the run does not say which cells of {names}{more} each rank has, and they are taken for those of the system. --inputs compares them"))
+    (!open.is_empty()).then(|| format!("the run does not say which cells of {names}{more} each rank has, and they are taken for those of the plan. --inputs compares them"))
 }
 
 /// An answer, with what was found about the cells of the inputs.

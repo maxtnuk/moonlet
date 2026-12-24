@@ -315,7 +315,7 @@ fn join_rejects_missing_or_swapped_communication() {
 #[test_case(PIPELINE, "p1.prog", "recv", "send", "ib:sd1 reads y, which is not on this device"; "both devices send")]
 #[test_case(PIPELINE, "p0.prog", "send", "recv", "ib:sd1 must not be on this device"; "both devices receive")]
 // files of different systems
-#[test_case(PIPELINE, "system.moonlet", "bw=50", "bw=51", "belongs to another system"; "another system file")]
+#[test_case(PIPELINE, "system.moonlet", "bw=50", "bw=51", "belongs to another plan"; "another system file")]
 #[test_case(PIPELINE, "p1.prog", "node × 2", "node × 4", "does not have the levels"; "other levels")]
 // the plan
 #[test_case(PIPELINE, "run.plan", "device 3 node:1 chip:1 runs p1\n", "device 3 node:1 chip:1 runs p1\ndevice 4 node:2 chip:0 runs p1\n", "at device 4"; "a device too many")]
@@ -402,7 +402,7 @@ fn join_misses_a_file(file: &str) {
 fn join_rejects_the_fingerprint_of_another_system(file: &str) {
     let mut files = split(PIPELINE).unwrap();
     edit(&mut files, file, &Fingerprint::of(PIPELINE).to_string(), &Fingerprint::of(TWO_CHIPS).to_string());
-    rejected(&files, &format!("{file} belongs to another system"));
+    rejected(&files, &format!("{file} belongs to another plan"));
 }
 
 #[test]

@@ -11,7 +11,7 @@ No plan has a `broadcast`: in a plan, every device loads `x` by itself. After th
 
 ```text
 matches
-  note: broadcast of x, which every device loads in the system
+  note: broadcast of x, which every device loads in the plan
 ```
 
 The ranks that did not read `x` need not name it in the log. A result that all ranks have can be broadcast once more in the same way.
@@ -36,7 +36,7 @@ In the plan every device loads only its own 4 × 4 cells. The numbers are the sa
 
 ```text
 matches
-  note: broadcast of w, of which every device loads its piece in the system. A rank gets 128 bytes, and in the system it loads 64
+  note: broadcast of w, of which every device loads its piece in the plan. A rank gets 128 bytes, and in the plan it loads 64
 ```
 
 `dist.scatter`, and `distribute_tensor`, which calls it, hand each rank only its piece. The note then begins with `scatter of w`.

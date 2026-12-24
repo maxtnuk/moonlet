@@ -321,7 +321,7 @@ impl<'a> Run<'a> {
         let mut loads = p.loaded(name, r);
         if loads.is_empty() && sure {
             // it is the same value there, but the system does not say what this rank does with it
-            self.say(false, r, "", format!("the run reads {name}, which only other devices load in the system"));
+            self.say(false, r, "", format!("the run reads {name}, which only other devices load in the plan"));
             loads = p.loads[name].iter().collect();
         }
         // where every device has other entries, a program can keep only its own ones together, and that is right
@@ -353,9 +353,9 @@ impl<'a> Run<'a> {
             let (ty, mut piece) = (&held.ty, p.piece(*id, &held.ty, r)?);
             piece.dims = held.order.iter().map(|axes| axes.iter().flat_map(|k| piece.dims[*k].clone()).collect()).collect();
             if elem(&t.dtype) != ty.elem.to_string() && !(is_whole(elem(&t.dtype)) && is_whole(&ty.elem.to_string())) {
-                self.say(true, r, "", format!("the input {name} is {}, and {} in the system", elem(&t.dtype), ty.elem));
+                self.say(true, r, "", format!("the input {name} is {}, and {} in the plan", elem(&t.dtype), ty.elem));
             } else if let Some(start) = said.start.filter(|s| *s != held.start) {
-                self.say(true, r, "", format!("its piece of {name} begins at {start:?}, and at {:?} in the system", held.start));
+                self.say(true, r, "", format!("its piece of {name} begins at {start:?}, and at {:?} in the plan", held.start));
             } else if let Some(own) = held.rows(p, &piece, name) {
                 rows = Some(own);
             } else {
@@ -567,7 +567,7 @@ program
     #[test_case([SEND, START, END].concat(), [START, END].concat() => "unclear: rank 0, f.py:0: send is not understood here"; "a message does not count for the group")]
     #[test_case([START, END].concat(), START => "unclear: rank 1: did not finish: its log just ends"; "killed after it came")]
     #[test_case([START, END].concat(), "" => "unclear: rank 0, f.py:1: waits in all_gather of x f32[4], and rank 1 did not come before its log ends; rank 1: did not finish: its log just ends"; "killed before it came")]
-    #[test_case([SEND, START, END].concat(), [&SEND.replace("send", "recv_"), START, END].concat() => "unclear: rank 0, f.py:0: send is not understood here; rank 1, f.py:0: recv_ is not understood here; rank 1, f.py:1: all_gather of something else than the system has: the result of the recv_ at f.py:0 is used before it is waited for"; "a message that comes")]
+    #[test_case([SEND, START, END].concat(), [&SEND.replace("send", "recv_"), START, END].concat() => "unclear: rank 0, f.py:0: send is not understood here; rank 1, f.py:0: recv_ is not understood here; rank 1, f.py:1: all_gather of something else than the plan has: the result of the recv_ at f.py:0 is used before it is waited for"; "a message that comes")]
     #[test_case([START, END].concat(), "waited 3\n" => "error: the log of rank 1 waits for work 3, which it did not begin"; "work that is not there")]
     fn two_ranks(a: impl Into<String>, b: impl Into<String>) -> String {
         said([a.into(), b.into()])
@@ -582,7 +582,7 @@ program
             (format!("{k}"), format!("moonlet log 1\nrank {k} of 4\ninput x %0:float32[1,4]&0 at [0,0]\naten::slice(self=%0, dim=0, start=0, end={n}, step=1) -> %1:float32[{n},4]&0 @ f.py:1\naten::slice(self=%1, dim=1, start={h}, end={}, step=1) -> %2:float32[{n},2]&0 @ f.py:1\naten::silu(self=%2) -> %3:float32[{n},2]&3 @ f.py:2\nbegin 0 c10d::allgather_(output_tensors=[[%4:float32[{n},2]&4, %5:float32[{n},2]&5]], input_tensors=[%3]) group {group} @ f.py:3\nwaited 0\naten::cat(tensors=[%4, %5], dim=1) -> %6:float32[{n},4]&6 @ f.py:4\nresult %6 @ f.py:4\nfinished\n", h + 2))
         };
         let said = told(system, &[0, 1, 2, 3].map(log));
-        assert!(said.starts_with("looks equal") && said.contains("gets another piece of a than in the system"), "{said}");
+        assert!(said.starts_with("looks equal") && said.contains("gets another piece of a than in the plan"), "{said}");
     }
 
     /// Rank 0 has 3 cells, and rank 1 has 2.
@@ -603,13 +603,13 @@ program
         let mut two = logs([END.into(), END.into()]);
         two.iter_mut().for_each(|l| l.1 = l.1.replace("%1", "%0"));
         let error = |logs: &[(String, String)]| follow(&system, logs, &moonlet::ops::known()).unwrap_err().to_string();
-        assert_eq!(error(&two[..1]), "the system has 2 devices, and there are logs of 1 ranks");
+        assert_eq!(error(&two[..1]), "the plan has 2 devices, and there are logs of 1 ranks");
         two[1] = two[0].clone();
         assert_eq!(error(&two), "there must be one log for each of the ranks 0 … 1, all from one run");
     }
 
     /// `w` has as many cells along one axis as along the other. What comes after it is not known then, and not wrong.
-    #[test_case("" => "unclear: rank 0: the input w has two axes of 4 cells, h and k, and the log does not say which is which. If they are in the order of the system, axes=[\"h\", \"k\"] says it, or [h, k] after the name in the names= of Log"; "not said")]
+    #[test_case("" => "unclear: rank 0: the input w has two axes of 4 cells, h and k, and the log does not say which is which. If they are in the order of the plan, axes=[\"h\", \"k\"] says it, or [h, k] after the name in the names= of Log"; "not said")]
     #[test_case(" axes h,k" => "matches"; "in the order of the system")]
     #[test_case(" axes k,h" => "different: rank 0, f.py:1: the result is y with its cells in another order"; "the other way round")]
     fn a_square(axes: &str) -> String {
@@ -618,13 +618,13 @@ program
     }
 
     /// `w` is {h:H, d:D, k:3}, and has one dimension for `h` and `d` in the run, which takes them apart. Both orders have the shape H·D × 3.
-    #[test_case([2, 4], "" => "unclear: rank 0: the input w has the shape [8, 3], and [2, 4, 3] in the system. If neighbouring axes are one dimension there, [h·d, k] after the name in the names= of Log says it"; "not said")]
+    #[test_case([2, 4], "" => "unclear: rank 0: the input w has the shape [8, 3], and [2, 4, 3] in the plan. If neighbouring axes are one dimension there, [h·d, k] after the name in the names= of Log says it"; "not said")]
     #[test_case([2, 4], " axes h·d,k" => "matches"; "said")]
     #[test_case([2, 4], " axes h*d,k" => "matches"; "said with a star")]
     #[test_case([2, 4], " axes d·h,k" => "different"; "the wrong order")]
     #[test_case([4, 4], " axes h·d,k" => "matches"; "axes of one size")]
     #[test_case([4, 4], " axes d·h,k" => "different"; "axes of one size in the wrong order")]
-    #[test_case([2, 4], " axes h,k" => "different: rank 0: the input w has the axes h, d, k in the system, and h, k in the run"; "one is missing")]
+    #[test_case([2, 4], " axes h,k" => "different: rank 0: the input w has the axes h, d, k in the plan, and h, k in the run"; "one is missing")]
     fn two_axes_in_one(sizes: [usize; 2], axes: &str) -> String {
         let ([h, d], n) = (sizes, sizes[0] * sizes[1]);
         let ty = format!("{{h:{h}, d:{d}, k:3}} f32");
@@ -637,8 +637,8 @@ program
     #[test_case("x %0:float32[4]&0", "w %1:float32[4]&1" => "matches"; "two tensors")]
     #[test_case("x %0:float32[4]&0", "x %1:float32[4]&1" => "unclear: rank 0: the log gives the name x to two tensors; rank 0: the log does not say which tensor is the input w, or the run does not read it"; "two tensors with one name")]
     #[test_case("x %1:float32[4]&0", "w %1" => "unclear: rank 0: the log gives two names to one tensor: x and w"; "one tensor with two names")]
-    #[test_case("v %1:float32[4]&0", "w %1:float32[4]&0" => "unclear: rank 0: the log gives two names to one tensor: v and w; rank 0: the run reads v, which the system does not load, and the system loads x, which the run does not name. The names= of Log pairs them"; "one of them unknown")]
-    #[test_case("x %0:float32[4]&0", "v %1:float32[4]&1" => "unclear: rank 0: the run reads v, which the system does not load, and the system loads w, which the run does not name. The names= of Log pairs them"; "a name that is not there")]
+    #[test_case("v %1:float32[4]&0", "w %1:float32[4]&0" => "unclear: rank 0: the log gives two names to one tensor: v and w; rank 0: the run reads v, which the plan does not load, and the plan loads x, which the run does not name. The names= of Log pairs them"; "one of them unknown")]
+    #[test_case("x %0:float32[4]&0", "v %1:float32[4]&1" => "unclear: rank 0: the run reads v, which the plan does not load, and the plan loads w, which the run does not name. The names= of Log pairs them"; "a name that is not there")]
     fn names_and_tensors(a: &str, b: &str) -> String {
         let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {h:4} f32\n  chip:ld2: load w ← ext → w : {h:4} f32\n  chip:e1: silu w[h] → y : {h:4} f32  after(chip:ld2)\n  return y\n";
         told(system, &[("0".into(), format!("moonlet log 1\nrank 0 of 1\ninput {a}\ninput {b}\naten::silu(self=%1) -> %2:float32[4]&2 @ f.py:1\nresult %2 @ f.py:1\nfinished\n"))])

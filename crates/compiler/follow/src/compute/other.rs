@@ -241,7 +241,7 @@ impl Computer<'_> {
         // it can still be right, and then what was before was only another way to write it
         let elem = elem(&out.dtype);
         let first = self.first(&at, elem, why).and_then(|_| x.first.or(y.first)).or_else(|| {
-            let here = if known { why.clone() } else { self.lost(false, format!("{}, whose result the system does not have in any way", self.op())) };
+            let here = if known { why.clone() } else { self.lost(false, format!("{}, whose result the plan does not have in any way", self.op())) };
             self.first(&at, elem, &here)
         });
         own.proof = own.proof.only_if(converted || first.is_some());
