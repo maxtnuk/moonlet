@@ -86,6 +86,6 @@ fn caches_that_stay() {
         assert!(found.shape() == want.shape() && far < 1e-5, "token {t}: {far}");
     }
     for c in ["kc", "vc"] {
-        assert!(all.read(c).unwrap().same_bits(&steps.read(c).unwrap().unwrap()), "{c}");
+        assert!(all.read(c).unwrap().same_bits(&steps.read(c).unwrap()[0]), "{c}");
     }
 }

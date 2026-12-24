@@ -28,6 +28,8 @@ program
 | `nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {…} ^` | The nvswitch links add the parts of the two chips. `^` means that every chip now has the same whole value. |
 | `return y` | The result of the program. There can be several: `return y, z`. |
 
+A `load` can also read one entry of an input. `load w[layer:4=0, h] ← ext → w@0` reads layer 0 of the four in `w`, and the rest stays in the file ([SPEC 1.1](../SPEC.md#11-the-symbols-and-instructions-of-a-line)).
+
 ## The parts of a line
 
 ```text

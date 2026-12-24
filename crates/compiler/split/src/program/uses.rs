@@ -5,16 +5,32 @@ use moonlet::ops::Kind;
 use moonlet::{Instr, Name, Type, Value, ValueName};
 use std::collections::HashMap;
 
+/// An input that a program reads, or an entry of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reads {
+    /// The place of the `load` in the steps of the program, or that of the loop around it.
+    pub step: usize,
+    /// The name of the input (see [`DeviceProgram::input_name`]).
+    pub input: String,
+    /// The type of the whole input. It is divided as the value is that the line makes.
+    pub ty: Type,
+    /// The axes of which only one entry is read, by their numbers, and the number of that entry. See [`moonlet::at_entry`].
+    pub entry: Vec<(usize, usize)>,
+}
+
 impl DeviceProgram {
-    /// The inputs that it reads: the place of the `load` in its steps, the name of the input (see [`DeviceProgram::input_name`]), and the type. A `load` in a
-    /// loop has the place of the loop, and is there once for every input that its rounds read.
-    pub fn loads(&self) -> Vec<(usize, String, &Type)> {
-        fn add<'a>(i: &'a Instr, rounds: &[(&Name, usize)], found: &mut Vec<(ValueName, &'a Type)>) {
+    /// The inputs that it reads. A `load` in a loop is there once for every input, or entry of one, that its rounds read.
+    pub fn loads(&self) -> Vec<Reads> {
+        type Found = Vec<(ValueName, Type, Vec<(usize, usize)>)>;
+        fn add(i: &Instr, rounds: &[(&Name, usize)], found: &mut Found) {
             match i.op.kind() {
                 Kind::Load { source: v, .. } => {
-                    let v = v.in_rounds(|name| rounds.iter().find(|r| r.0 == name).map(|r| r.1));
-                    if !found.iter().any(|f| f.0 == v) {
-                        found.push((v, &i.out.ty));
+                    let number = |name: &Name| rounds.iter().find(|r| r.0 == name).map(|r| r.1);
+                    let (v, read) = (v.in_rounds(number), i.loaded().expect("it is a load").in_rounds(number));
+                    // the verifier has seen that every loop is there
+                    let entry = read.numbers().unwrap_or_default();
+                    if !found.iter().any(|f| f.0 == v && f.2 == entry) {
+                        found.push((v, read.ty, entry));
                     }
                 }
                 Kind::Loop { rounds: r, .. } => {
@@ -32,7 +48,7 @@ impl DeviceProgram {
             if s.placed.every().iter().any(|p| matches!(p.instr.op.kind(), Kind::Load { .. })) {
                 add(&s.placed.instr, &[], &mut found);
             }
-            all.extend(found.into_iter().map(|(v, ty)| (k, self.input_name(&v), ty)));
+            all.extend(found.into_iter().map(|(v, ty, entry)| Reads { step: k, input: self.input_name(&v), ty, entry }));
         }
         all
     }
@@ -51,6 +67,12 @@ impl DeviceProgram {
             all.push(v);
         }
         if all.last().is_some_and(|v| v.ty.axes.iter().any(|a| a.size.bound().is_some())) { vec![] } else { all }
+    }
+
+    /// The type that the whole input of the `load` in step `load` has with all the padding that [`padded`](DeviceProgram::padded) says. `None` without padding.
+    pub fn padded_input(&self, load: usize) -> Option<Type> {
+        let last = self.padded(load).pop()?;
+        Some(self.steps[load].placed.instr.loaded_as(&last.ty)?.ty)
     }
 
     /// The name of an input as a file without its ending: `W`, or `train/W` in a program with the name `train`. So the inputs of a
@@ -105,7 +127,25 @@ mod tests {
         let text = format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 1\n\nprogram\n{lines}\n");
         let mut p = DeviceProgram::parse("t", &text).unwrap();
         p.section = name.map(|n| Name::new(n).unwrap());
-        p.loads().into_iter().map(|(k, input, _)| format!("{k} {input}")).collect()
+        p.loads().into_iter().map(|r| format!("{} {}", r.step, r.input)).collect()
+    }
+
+    /// A line in a loop reads another entry in every round, and one line reads the first of them once more.
+    #[test]
+    fn entries_of_an_input() {
+        let lines = "  chip:ld1: load w[h, layer:4=1] ← ext → first : {h:3} f64 ^\n  chip:pd1: pad first axis=h 3→4 → first.p : {h:3▹4/chip} f64  after(chip:ld1)\n  chip:lp1: loop i:1..2 carry s=x → y : {h:3} f64 ^  after(chip:ld2)\n    chip:ld3: load w[h, layer:4=i] ← ext → w : {h:3} f64 ^\n    chip:e1: add s[h], w[h] → n : {h:3} f64 ^  after(chip:ld3)\n    yield n\n  chip:ld2: load x ← ext → x : {h:3} f64 ^\n  return y, first.p";
+        let p = DeviceProgram::parse("t", &format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 2\n\nprogram\n{}\n", in_order(lines))).unwrap();
+        let all: Vec<_> = p.loads().into_iter().filter(|r| r.input == "w").collect();
+        assert_eq!(all.iter().map(|r| r.entry.clone()).collect::<Vec<_>>(), [[(1, 1)], [(1, 1)], [(1, 2)]]);
+        assert!(all.iter().all(|r| r.ty.to_string() == "{h:3, layer:4} f64 ^"));
+        assert_eq!(p.padded_input(all[0].step).unwrap().to_string(), "{h:3▹4/chip, layer:4} f64");
+    }
+
+    /// The line `chip:ld2` before the loop, which waits for it.
+    fn in_order(lines: &str) -> String {
+        let (loads, rest): (Vec<_>, Vec<_>) = lines.lines().partition(|l| l.starts_with("  chip:ld2"));
+        let at = rest.iter().position(|l| l.contains("loop")).unwrap();
+        [&rest[..at], &loads, &rest[at..]].concat().join("\n")
     }
 
     /// The values that `pad` makes of `x`.

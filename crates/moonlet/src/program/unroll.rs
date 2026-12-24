@@ -34,7 +34,7 @@ use crate::ops::{Attr, Kind};
 use crate::sections::{Section, SystemFile};
 use super::lines;
 use crate::system::{Placed, Program, System};
-use crate::types::{Carry, Instr, InstrId, InstrRef, Name, Rounds, ValueName};
+use crate::types::{Carry, FileAxis, Instr, InstrId, InstrRef, Name, Rounds, ValueName};
 use std::collections::{HashMap, HashSet};
 
 /// More lines than this are most likely a mistake in the number of rounds.
@@ -239,8 +239,10 @@ impl Lines {
         i.id = self.id(&i.id);
         i.op.operands_mut().iter_mut().for_each(|x| x.value = self.read(&x.value));
         for a in i.op.attrs_mut() {
-            if let Attr::Carry(all) = a {
-                *all = all.iter().map(|c| Carry { name: self.made(&c.name), first: self.read(&c.first) }).collect();
+            match a {
+                Attr::Carry(all) => *all = all.iter().map(|c| Carry { name: self.made(&c.name), first: self.read(&c.first) }).collect(),
+                Attr::File(axes) => axes.iter_mut().for_each(|x| if let FileAxis::One { at, .. } = x { *at = at.in_rounds(|name| self.number(name)) }),
+                _ => {}
             }
         }
         std::iter::once(&mut i.out).chain(&mut i.more).for_each(|o| o.name = self.made(&o.name));
@@ -319,6 +321,17 @@ impl Lines {
 mod tests {
     use super::*;
     use test_case::test_case;
+
+    /// The entry that a round reads is a number then.
+    #[test]
+    fn entries_of_an_input() {
+        let text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:lp1: loop l:2..3 carry c=x → y : {h:4} f32 ^  after(chip:ld1)\n    chip:ld2@l: load w[layer:4=l, h] ← ext → w@l : {h:4} f32 ^\n    chip:e1@l: mul c[h], w@l[h] → n@l : {h:4} f32 ^  after(chip:ld2@l)\n    yield n@l\n  return y\n";
+        let text = text.replace("program\n", "program\n  chip:ld1: load x ← ext → x : {h:4} f32 ^\n");
+        let flat = System::parse("t", &text).unwrap().unroll().unwrap();
+        let loads: Vec<_> = flat.program.instrs.iter().map(|p| p.instr.to_string()).filter(|l| l.contains("load w")).collect();
+        assert_eq!(loads, ["ld2@2: load w[layer:4=2, h] ← ext → w@2 : {h:4} f32 ^", "ld2@3: load w[layer:4=3, h] ← ext → w@3 : {h:4} f32 ^"]);
+        assert!(flat.verify().unwrap().violations.is_empty());
+    }
 
     const LOOP: &str = "\
 topology

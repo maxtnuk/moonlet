@@ -3,6 +3,7 @@
 //! Results come in two kinds ([`SystemReport`]). What SPEC section 6 leaves undecided is never called a violation.
 //! Mistakes that leave the text consistent (a different value or function of the same type) cannot be seen here, only by computing values (SPEC 4).
 
+mod inputs;
 mod levels;
 mod line;
 mod loops;
@@ -151,6 +152,8 @@ struct Marks<'a> {
     every: Vec<&'a Digit>,
     /// The actual size of every axis, and the first instruction that says so.
     sizes: HashMap<&'a Name, (Size, String)>,
+    /// The whole inputs, as the first `load` of each has them.
+    inputs: HashMap<&'a ValueName, (String, String)>,
 }
 
 /// Checks the lines of a program, or those inside of a loop, which have a checker of their own ([`loops`]).
@@ -287,8 +290,18 @@ impl<'a> Checker<'a> {
         self.all[i].instr.after.iter().filter(|r| r.section.is_none()).filter_map(|r| self.by_id.get(&(&r.binary, &r.id))).flatten().copied()
     }
 
+    /// N2.
+    fn size(&mut self, i: usize, axis: &'a Name, n: Size, sizes: &mut HashMap<&'a Name, (Size, String)>) {
+        let (want, at) = sizes.entry(axis).or_insert_with(|| (n, self.at(i).to_string()));
+        if *want != n {
+            let show = |s: Size| if let Some(max) = s.bound() { format!("..{max}") } else { s.most().unwrap_or_default().to_string() };
+            self.bad(i, Rule::N2, format!("the actual size of axis {axis} must be as in {at}, {}, found {}", show(*want), show(n)));
+        }
+    }
+
     /// Marks on each value: N1 – N5.
-    fn marks(&mut self, Marks { every, sizes }: &mut Marks<'a>) {
+    fn marks(&mut self, Marks { every, sizes, inputs }: &mut Marks<'a>) {
+        self.inputs(sizes, inputs);
         for (i, out) in self.all.clone().into_iter().enumerate().flat_map(|(i, p)| p.instr.outs().map(move |o| (i, o))) {
             let s = State::of(&out.ty);
             self.stored(i, &out.ty, &s);
@@ -319,11 +332,7 @@ impl<'a> Checker<'a> {
                         Size::Exact(actual)
                     }
                 };
-                let (want, at) = sizes.entry(&a.name).or_insert_with(|| (n, self.at(i).to_string()));
-                if *want != n {
-                    let show = |s: Size| if let Some(max) = s.bound() { format!("..{max}") } else { s.most().unwrap_or_default().to_string() };
-                    self.bad(i, Rule::N2, format!("the actual size of axis {} must be as in {at}, {}, found {}", a.name, show(*want), show(n)));
-                }
+                self.size(i, &a.name, n, sizes);
             }
             let used: Vec<_> = s.split().chain(&s.partial).collect();
             let copied: Vec<_> = match &out.ty.placement {
@@ -436,7 +445,7 @@ impl<'a> Marks<'a> {
                 }
             }
         }
-        Marks { every, sizes: HashMap::new() }
+        Marks { every, sizes: HashMap::new(), inputs: HashMap::new() }
     }
 }
 

@@ -21,8 +21,12 @@ impl Whole {
     pub fn of(system: &System, known: &Instructions) -> Result<Whole, Unclear> {
         let (mut exprs, mut lines, mut longer) = (Exprs::default(), Lines::new(known), Longer::default());
         for p in &system.program.instrs {
-            if let Kind::Load { source, at: [] } = p.instr.op.kind() {
-                let id = exprs.add(Expr::input(&source.to_string(), p.instr.out.ty.elem.to_string()));
+            if let (Kind::Load { source, at: [], .. }, Some(read)) = (p.instr.op.kind(), p.instr.loaded()) {
+                let elem = p.instr.out.ty.elem.to_string();
+                let mut id = exprs.add(Expr::input(&source.to_string(), elem.clone()));
+                for (axis, n) in read.numbers().into_iter().flatten() {
+                    id = exprs.add(Expr::select(id, read.ty.axes[axis].name.as_str(), n, elem.clone()));
+                }
                 lines.values.insert(p.instr.out.name.clone(), id);
             } else {
                 let i = &p.instr;

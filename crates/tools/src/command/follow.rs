@@ -5,7 +5,7 @@ use crate::trial::format;
 use super::args::{Args, Opt};
 use super::{sound, Command};
 use crate::{or_print, read};
-use moonlet::System;
+use moonlet::{at_entry, without_entry, System};
 use moonlet_device::Parts;
 use moonlet_follow::{follow, inputs, Answer, Finding, Input};
 use moonlet_runtime::{npy, whole_shape, Inputs, Tensor};
@@ -133,8 +133,8 @@ impl Whole<'_> {
     /// The shape of the file of an input. As for `moonlet run`, it can have the padding that the program gives it, if that is 0.
     fn shape(&self, i: &Input) -> Result<Vec<usize>, Error> {
         // `whole_shape` counts the padding of a piece that has some
-        let shape: Vec<usize> = i.ty.axes.iter().map(|a| a.size.actual()).zip(whole_shape(&i.ty)?).map(|(n, all)| n.unwrap_or(all)).collect();
-        if npy::shape(&Inputs::file(self.folder, &i.name))? == shape {
+        let shape: Vec<usize> = i.whole.axes.iter().map(|a| a.size.actual()).zip(whole_shape(&i.whole)?).map(|(n, all)| n.unwrap_or(all)).collect();
+        if npy::shape(&Inputs::file(self.folder, &i.source))? == shape {
             return Ok(shape);
         }
         let parts = match self.parts.get() {
@@ -145,7 +145,7 @@ impl Whole<'_> {
                 self.parts.get_or_init(|| read)
             }
         };
-        Ok(Inputs::shape(self.folder, &i.name, &shape, parts.padded().get(&i.name).map(whole_shape).transpose()?.as_deref(), &format(&i.ty)?)?)
+        Ok(Inputs::shape(self.folder, &i.source, &shape, parts.padded().get(&i.source).map(whole_shape).transpose()?.as_deref(), &format(&i.ty)?)?)
     }
 }
 
@@ -160,13 +160,16 @@ fn cells(i: &Input, whole: &Whole, logs: &Path) -> Result<Option<Finding>, Error
     let sizes: Vec<usize> = i.block.iter().map(|r| r.len()).collect();
     let shape: Vec<usize> = i.order.iter().map(|axes| axes.iter().map(|k| sizes[*k]).product()).collect();
     let had = npy::read(&had, &shape, &format)?;
-    let file = Inputs::file(whole.folder, &i.name);
+    let file = Inputs::file(whole.folder, &i.source);
     // what is after the end of the file is padding
     let all = whole.shape(i)?;
-    let there: Vec<_> = i.block.iter().zip(&all).map(|(r, n)| r.start.min(*n)..r.end.min(*n)).collect();
+    let mut own = i.block.iter().cloned();
+    let block = (0..i.whole.axes.len()).map(|k| if i.entry.iter().any(|e| e.0 == k) { 0..1 } else { own.next().expect("the others are those of the value") }).collect();
+    // an axis of an entry has one cell, which changes nothing in the order of the others
+    let there: Vec<_> = at_entry(block, &i.entry).iter().zip(&all).map(|(r, n)| r.start.min(*n)..r.end.min(*n)).collect();
     let mut want = Tensor::full(sizes.clone(), 0.0);
     if there.iter().all(|r| !r.is_empty()) {
-        want.put(&vec![0; sizes.len()], &npy::read_block(&file, &all, &there, &format)?);
+        want.put(&vec![0; sizes.len()], &npy::read_block(&file, &all, &there, &format)?.reshaped(without_entry(&there.iter().map(|r| r.len()).collect::<Vec<_>>(), &i.entry)));
     }
     let had = in_order(had.data(), &i.order.concat(), &sizes);
     let differ: Vec<usize> = (0..had.len()).filter(|k| had[*k] != want.data()[*k] && !(had[*k].is_nan() && want.data()[*k].is_nan())).collect();

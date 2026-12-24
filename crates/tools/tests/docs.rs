@@ -294,14 +294,6 @@ fn one_version_of_rust() {
     }
 }
 
-/// Names of commands that are gone, in the places that may still have them: the paragraphs of SPEC are changed on their own.
-const STAYS: [(&str, &str); 4] = [
-    ("SPEC.md", "`moonlet compare` and `moonlet time` refuse them so far"),
-    ("SPEC.md", "what a `rmsnorm_apply` comes from; `moonlet compare` can show it"),
-    ("SPEC.md", "Then `moonlet run`, `compare` and `time` do the lines of the body"),
-    ("SPEC.md", "On the CPU, `moonlet run`, `build`, `compare` and `time` imitate every memory"),
-];
-
 /// What a line of a file calls: each a command and the options after it. In a page, `time` in backticks is a command too if it is named
 /// next to one with `moonlet`, or next to one of `now`. `join` alone is not: models have an operation with that name.
 fn called(line: &str, page: bool, now: &[String]) -> Vec<Vec<String>> {
@@ -345,7 +337,7 @@ fn nobody_names_a_command_that_is_gone() {
         if ["crates/tools/src/command/mod.rs", "crates/tools/tests/help.rs", "crates/tools/tests/docs.rs"].contains(&name.as_str()) {
             continue;
         }
-        for (k, line) in read(&file).lines().enumerate().filter(|(_, l)| !STAYS.iter().any(|s| s.0 == name && l.contains(s.1))) {
+        for (k, line) in read(&file).lines().enumerate() {
             for call in called(line, name.ends_with(".md"), &now) {
                 if *asked.entry(call.clone()).or_insert_with_key(|c| gone(c)) {
                     wrong.push(format!("{name}:{}: moonlet {}", k + 1, call.join(" ")));

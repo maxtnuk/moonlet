@@ -6,6 +6,7 @@ use test_case::test_case;
 
 #[test_case("layers"; "layers on two nodes")]
 #[test_case("nested"; "a loop inside of a loop, and two values carried")]
+#[test_case("entries"; "every round reads one layer of an input")]
 fn right(base: &str) {
     nothing_found(&format!("loops/{base}"));
 }
@@ -32,6 +33,9 @@ fn right(base: &str) {
 #[test_case("layers", "LP5", &[("load c ← ext → c : {hidden:4} f64 ^", "load c ← ext → c : {hidden:4} f64 ^ @node:0"),
     ("    chip:e2@l: add h@l[tok, hidden], d@l[tok, hidden] → r@l : {tok:8, hidden:4} f64 ^ @node:0  after(nvswitch:ar1@l)\n    yield r@l",
      "    ib:sd2@l: send d@l group=node from=0 to=1 → r@l : {tok:8, hidden:4} f64 ^ @node:1  after(nvswitch:ar1@l)\n    yield r@l")]; "a send inside of a loop")]
+#[test_case("entries", "LD4", &[("loop l:2..3", "loop l:2..4")]; "the last round is after the last entry")]
+#[test_case("entries", "LD5", &[("load w[layer:4=l, h] ← ext → w@l : {h:8/chip} f64 ^node @node:1", "load w[layer:4=l, h] ← ext → w@l : {h:8/chip} f32 ^node @node:1")]; "two lines disagree about an input")]
+#[test_case("entries", "LP2", &[("load w[layer:4=0, h]", "load w[layer:4=l, h]")]; "an entry has the round of a loop that is not there")]
 #[test_case("nested", "LP6", &[("after(chip:e1)", "after(chip:e1, chip:ld2)")]; "a line inside waits for one outside")]
 #[test_case("nested", "LP6", &[("after(chip:lp2)", "after(chip:lp2, chip:e1)")]; "a line outside waits for one inside")]
 #[test_case("nested", "LP6", &[("after(chip:e1)", "after(chip:e1, prep/chip:e1)")]; "a line inside waits for another program")]

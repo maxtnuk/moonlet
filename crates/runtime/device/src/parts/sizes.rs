@@ -20,10 +20,11 @@ impl Parts {
         if !self.devices.iter().flat_map(|d| d.program.instrs()).flat_map(|i| i.outs()).any(|v| bounded(&v)) {
             return Ok(Sizes::default());
         }
+        let reads: Vec<_> = self.devices.iter().flat_map(|d| d.program.loads()).collect();
         let mut given: Vec<Given> = vec![];
-        for (_, name, ty) in self.devices.iter().flat_map(|d| d.program.loads()) {
-            if ty.axes.iter().any(|a| a.size.bound().is_some()) && given.iter().all(|g| g.name != name) {
-                given.push(Given { shape: shape(&name)?, name, ty });
+        for r in &reads {
+            if r.ty.axes.iter().any(|a| a.size.bound().is_some()) && given.iter().all(|g| g.name != r.input) {
+                given.push(Given { shape: shape(&r.input)?, name: r.input.clone(), ty: &r.ty });
             }
         }
         let instrs: Vec<_> = self.devices.iter().flat_map(|d| d.program.instrs()).collect();

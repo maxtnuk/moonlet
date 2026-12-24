@@ -56,7 +56,7 @@ pub use known::{find, known, register, Instructions};
 pub use op::{Attr, Op};
 pub use regroup::{runs, NoRun, Regroup};
 pub(crate) use def::{Axes, Clause, Elems, Pattern, Slot, Var};
-pub(crate) use instruction::AttrDef;
+pub(crate) use instruction::{AttrDef, FROM_OUTSIDE};
 pub(crate) use known::change_default;
 
 /// What stands for all axes without a name in a definition.

@@ -86,7 +86,7 @@ impl Bounded {
             used.insert(c.name.clone());
         }
         let bounded = |ty: &Type| ty.axes.iter().any(|a| a.size.bound().is_some());
-        let inputs: BTreeMap<String, Type> = programs.flat_map(DeviceProgram::loads).filter(|(_, _, ty)| bounded(ty)).map(|(_, v, ty)| (v, ty.clone())).collect();
+        let inputs: BTreeMap<String, Type> = programs.flat_map(DeviceProgram::loads).filter(|r| bounded(&r.ty)).map(|r| (r.input, r.ty)).collect();
         let at = Class::versions(&classes);
         let size = |sizes: &[usize], name: &Name| classes.iter().position(|c| c.axes.contains(name)).map(|c| sizes[c]);
         let of = |sizes: &Vec<usize>| {

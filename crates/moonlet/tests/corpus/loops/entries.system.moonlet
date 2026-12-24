@@ -1,0 +1,17 @@
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+  level pod = node × 2  ib bw=50
+
+program
+  chip:ld1: load x ← ext → x : {h:8/chip} f64 ^node @node:0
+  chip:ld2: load w[layer:4=0, h] ← ext → first : {h:8/chip} f64 ^node @node:0
+  chip:ld3: load w[layer:4=1, h] ← ext → second : {h:8/chip} f64 ^node @node:0
+  chip:e1: mul x[h/chip], first[h/chip] → a : {h:8/chip} f64 ^node @node:0  after(chip:ld1, chip:ld2)
+  chip:e2: mul a[h/chip], second[h/chip] → b : {h:8/chip} f64 ^node @node:0  after(chip:e1, chip:ld3)
+  ib:sd1: send b group=node from=0 to=1 → b.in : {h:8/chip} f64 ^node @node:1  after(chip:e2)
+  chip:lp1: loop l:2..3 carry s=b.in → y : {h:8/chip} f64 ^node @node:1  after(ib:sd1)
+    chip:ld4@l: load w[layer:4=l, h] ← ext → w@l : {h:8/chip} f64 ^node @node:1
+    chip:e3@l: mul s[h/chip], w@l[h/chip] → n@l : {h:8/chip} f64 ^node @node:1  after(chip:ld4@l)
+    yield n@l
+  return y

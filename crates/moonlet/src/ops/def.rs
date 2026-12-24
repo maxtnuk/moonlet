@@ -1,7 +1,7 @@
 //! What a definition consists of, and its text.
 
 use super::{known, Attr, AttrKind, ForTools, Instruction, Instructions, Kind, Op, Syntax, REST};
-use crate::types::{Name, ReduceGroup, Type};
+use crate::types::{FileAxis, Name, ReduceGroup, Type};
 use crate::dtype::{DTypes, Elem};
 use crate::error::{DefinitionError, ParseReason};
 use crate::parse::{op_def, read, Signs};
@@ -127,6 +127,9 @@ impl AttrKind {
             Attr::Order(_) => AttrKind::Order,
             Attr::ReduceOp(_) => AttrKind::ReduceOp,
             Attr::ReduceOrder(_) => AttrKind::ReduceOrder,
+            // without an entry, the type of the result says it all
+            Attr::File(axes) if axes.is_empty() || axes.iter().any(|a| matches!(a, FileAxis::One { .. })) => AttrKind::File,
+            Attr::File(_) => return false,
             Attr::Coords(_) => AttrKind::Coords,
             Attr::Hops(_) => AttrKind::Hops,
             Attr::Program(_) => AttrKind::Program,

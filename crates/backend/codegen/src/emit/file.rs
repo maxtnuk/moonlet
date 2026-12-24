@@ -1,9 +1,9 @@
 //! The whole file of a program: what it needs, the calls of all lines, and the functions.
 
 use super::Emit;
-use crate::Error;
 use moonlet::ops::Kind;
-use moonlet::{Type, ValueName};
+use crate::Error;
+use moonlet::{Loaded, Type, ValueName};
 use moonlet_runtime::whole_shape;
 use moonlet_split::PROGRAM;
 use std::collections::HashMap;
@@ -62,13 +62,16 @@ impl Emit<'_> {
 
         let mut loads = vec![];
         for (k, s) in p.steps.iter().enumerate() {
-            if let Kind::Load { source, .. } = s.placed.instr.op.kind() {
-                let ty = &s.placed.instr.out.ty;
-                let padded = match p.padded(k).last() {
-                    Some(v) => format!("Some(&{:?})", most(&v.ty)?),
+            if let Some(Loaded { source, ty, .. }) = s.placed.instr.loaded() {
+                let padded = match p.padded_input(k) {
+                    Some(ty) => format!("Some(&{:?})", most(&ty)?),
                     None => "None".to_string(),
                 };
-                loads.push(format!("\n        Load {{ value: {:?}, shape: &{:?}, padded: {padded}, dtype: \"{}\" }},", p.input_name(source), most(ty)?, ty.elem));
+                let load = format!("\n        Load {{ value: {:?}, shape: &{:?}, padded: {padded}, dtype: \"{}\" }},", p.input_name(source), most(&ty)?, ty.elem);
+                // several lines read entries of one input
+                if !loads.contains(&load) {
+                    loads.push(load);
+                }
             }
         }
         let has = |what: &str| code.contains(what);

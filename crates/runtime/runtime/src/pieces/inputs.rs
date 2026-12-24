@@ -3,7 +3,7 @@
 use super::{block, whole_shape, Block};
 use crate::{npy, Error, Format, NpyError, Tensor};
 use moonlet::ops::Kind;
-use moonlet::{Sizes, Type};
+use moonlet::{at_entry, Sizes, Type};
 use moonlet_split::DeviceProgram;
 use std::path::{Path, PathBuf};
 
@@ -66,15 +66,15 @@ pub struct Needed {
 }
 
 impl Needed {
-    /// The blocks of its inputs that a device reads, each once. Of an input that is read in a loop this is all. `sizes` are those of the axes with an
+    /// The blocks of its inputs that a device reads, each once. Of an input that is read in a loop this is all, or all of an entry. `sizes` are those of the axes with an
     /// upper bound.
     pub fn of(program: &DeviceProgram, device: usize, sizes: &Sizes) -> Result<Vec<Needed>, Error> {
         let mut all: Vec<Needed> = vec![];
-        for (step, input, ty) in program.loads() {
-            let ty = sizes.ty(ty)?;
-            let once = matches!(program.steps[step].placed.instr.op.kind(), Kind::Load { .. });
-            let block = if once { block(&program.machine, &ty, program.local(device)?)? } else { whole_shape(&ty)?.into_iter().map(|n| 0..n).collect() };
-            let one = Needed { input, ty, block };
+        for r in program.loads() {
+            let ty = sizes.ty(&r.ty)?;
+            let once = matches!(program.steps[r.step].placed.instr.op.kind(), Kind::Load { .. });
+            let own = if once { block(&program.machine, &ty, program.local(device)?)? } else { whole_shape(&ty)?.into_iter().map(|n| 0..n).collect() };
+            let one = Needed { input: r.input, ty, block: at_entry(own, &r.entry) };
             if !all.contains(&one) {
                 all.push(one);
             }
@@ -100,6 +100,8 @@ mod tests {
 
     #[test_case("  chip:ld1: load x ← ext → x : {a:4/chip} f64\n  return x" => "x [2..4]"; "the piece of the device")]
     #[test_case("  chip:lp1: loop i:2 → y : {a:4} f64 ^\n    chip:ld1: load x ← ext → p : {a:4/i} f64 ^chip\n    yield p\n  return y" => "x [0..4]"; "all if a loop reads it")]
+    #[test_case("  chip:ld1: load x[a:3=2, b] ← ext → x@2 : {b:4/chip} f64\n  return x@2" => "x [2..3, 2..4]"; "the piece of an entry")]
+    #[test_case("  chip:ld2: load z ← ext → z : {b:4} f64 ^\n  chip:lp1: loop i:2 carry s=z → y : {b:4} f64 ^  after(chip:ld2)\n    chip:ld1: load x[a:3=i, b] ← ext → p : {b:4} f64 ^\n    chip:e1: add s[b], p[b] → n : {b:4} f64 ^  after(chip:ld1)\n    yield n\n  return y" => "z [0..4], x [0..1, 0..4], x [1..2, 0..4]"; "an entry for every round")]
     fn what_is_needed(lines: &str) -> String {
         let p = DeviceProgram::parse("t", &format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 2\n\nprogram\n{lines}\n")).unwrap();
         Needed::of(&p, 1, &Sizes::default()).unwrap().into_iter().map(|n| format!("{} {:?}", n.input, n.block)).collect::<Vec<_>>().join(", ")

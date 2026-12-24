@@ -7,7 +7,7 @@ use crate::passes::lower::names::{Series, named, PADDED};
 use crate::passes::lower::template::bare;
 use crate::plan::shape::local;
 use crate::plan::table::{FunctionId, ValueId};
-use moonlet::{Attr, Instr, InstrId, InstrRef, Op, Operand, Placed, Type, Value, ValueName};
+use moonlet::{Instr, InstrId, InstrRef, Op, Placed, Type, Value, ValueName};
 use std::collections::HashMap;
 
 impl<'a> Linker<'a> {
@@ -35,7 +35,7 @@ impl<'a> Linker<'a> {
         let ty = self.ir.plan.shape_type(&whole);
         let owner = self.ir.plan.owner(group);
         let (name, mut at) = self.loaded(v, copy);
-        let op = Op::new("load", vec![Operand { value: name.clone(), axes: vec![] }], vec![Attr::Coords(vec![])]).expect("load is always there");
+        let op = Op::load(name.clone(), vec![]).expect("load is always there");
         all.push(Placed { binary: self.leaf.clone(), instr: Instr { id: at.id.clone(), op, out: Value { name: name.clone(), ty: Type { owner: owner.clone(), ..ty } }, more: vec![], after: vec![], bodies: vec![] } });
         let mut x = name.clone();
         for (k, p) in self.ir.plan.paddings(&whole, &shape, PADDED).into_iter().enumerate() {

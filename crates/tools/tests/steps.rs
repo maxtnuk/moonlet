@@ -68,7 +68,7 @@ fn decode(dir: &Path, programs: &[DeviceProgram], runs: &[usize]) -> Result<[Ten
         let mut steps = Steps::new(&programs[device], device, &Cpu, &carry, &[]).map_err(|e| e.to_string())?;
         let mut net = connect().unwrap();
         let ys: Vec<Tensor> = folders.iter().map(|(folder, n)| steps.run(&sizes(*n), Inputs::Folder(folder), &mut net).unwrap().remove(0)).collect();
-        Ok::<_, String>((ys, ["kc", "vc"].map(|c| steps.read(c).unwrap().unwrap())))
+        Ok::<_, String>((ys, ["kc", "vc"].map(|c| steps.read(c).unwrap().remove(0))))
     });
     let done = done.into_iter().collect::<Result<Vec<_>, _>>()?;
     let whole = |p: &DeviceProgram, name: &str, piece: &dyn Fn(usize) -> Tensor| {

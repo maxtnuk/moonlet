@@ -116,9 +116,17 @@ impl Served<'_> {
     }
 
     fn read(&mut self, input: &str, talk: &mut Talk) -> Result<(), Error> {
-        let Some(x) = self.steps.read(input).map_err(Error::Program)? else { return Ok(talk.tell(&say(NONE, String::new()))?) };
-        let ty = self.program.loads().into_iter().find(|(_, name, _)| name == input).ok_or(Error::NothingReturned)?.2;
-        Ok(talk.tell(&encoded(input, ty, &x, self.backend)?)?)
+        let all = self.steps.read(input).map_err(Error::Program)?;
+        if all.is_empty() {
+            return Ok(talk.tell(&say(NONE, String::new()))?);
+        }
+        for (x, r) in all.into_iter().zip(self.program.loads().iter().filter(|r| r.input == input)) {
+            // with the axes of the entry, each of which has one cell
+            let mut own = x.shape().iter();
+            let shape = (0..r.ty.axes.len()).map(|k| if r.entry.iter().any(|e| e.0 == k) { 1 } else { own.next().copied().unwrap_or(1) }).collect();
+            talk.tell(&encoded(input, &r.ty, &x.reshaped(shape), self.backend)?)?;
+        }
+        Ok(())
     }
 }
 

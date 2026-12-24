@@ -4,6 +4,7 @@
 //! The others make a program into another one: [`sizes`] puts numbers in the place of upper bounds, and [`unroll`] writes loops out,
 //! except those that [`pieces`] says go through the pieces of an axis.
 
+pub mod inputs;
 pub(crate) mod lines;
 pub(crate) mod parts;
 pub(crate) mod pieces;

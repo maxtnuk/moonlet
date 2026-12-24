@@ -36,7 +36,7 @@ impl<'a> Run<'a> {
                 // a program can do the same with messages that the system does not have
                 (!wrong && !self.guessed && !rank.has_other_messages(), format!("never does {}: {} of {}", x.line, x.moves.name(), x.reads))
             }).collect();
-            let (results, unpaired) = (rank.results, unpaired(self.program.names_of(r), rank.given.keys().filter(|n| !self.program.loads.contains_key(*n) || !self.program.loaded(n, r).is_empty())));
+            let (results, unpaired) = (rank.results, unpaired(self.program.names_of(r, |n| rank.given.contains_key(n)), rank.given.keys().filter(|n| !self.program.loads.contains_key(*n) || !self.program.loaded(n, r).is_empty())));
             // it says why the rest is not understood
             if let Some(text) = unpaired {
                 self.say(false, r, "", text);

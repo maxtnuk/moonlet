@@ -20,6 +20,12 @@ use crate::system::Program;
 pub struct Input {
     pub rank: usize,
     pub name: String,
+    /// The input that it is, or is an entry of: `w` for `w@0` in `load w[layer:4=0, h] ← ext → w@0`.
+    pub source: String,
+    /// The type of all of that input in the system.
+    pub whole: Type,
+    /// The axes of `whole` that `ty` does not have, by their numbers, and the entry. See [`moonlet::at_entry`].
+    pub entry: Vec<(usize, usize)>,
     /// The type in the system: of the `load`, or of the `pad` after it if the rank has a piece with padding.
     pub ty: Type,
     /// The cells that this rank should have, along each axis of the type. Those after its end are padding, which has to be 0.
@@ -43,7 +49,11 @@ pub fn inputs(system: &System, logs: &[(String, String)], known: &Instructions) 
             let sizes = program.piece(*id, &ty, rank)?.shape();
             let block: Vec<_> = program.start(&ty, rank)?.iter().zip(&sizes).map(|(s, n)| *s..s + n).collect();
             let all_cells = program.fixed(&ty, rank)?.is_empty() && (axes.is_some() || order.iter().flatten().is_sorted());
-            all.push(Input { rank, name, ty, block, order, said: start.is_some() || all_cells });
+            let (source, whole, entry) = match program.entries.get(&name) {
+                Some(e) => (e.source.clone(), e.whole_of(&ty), e.entry.clone()),
+                None => (name.clone(), ty.clone(), vec![]),
+            };
+            all.push(Input { rank, name, source, whole, entry, ty, block, order, said: start.is_some() || all_cells });
         }
     }
     Ok(all)

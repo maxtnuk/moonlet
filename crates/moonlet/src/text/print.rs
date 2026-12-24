@@ -1,8 +1,8 @@
 //! Canonical output. There is exactly one form and no settings: it is the `Display` of every type.
 
-use crate::ops::{Attr, Op};
+use crate::ops::{Attr, Op, FROM_OUTSIDE};
 use crate::types::{
-    Axis, Bound, Cond, Coord, Digit, Instr, InstrId, InstrRef, Layer, Mark, MarkKind, Operand, OperandAxis, Placement, Range, ReduceGroup,
+    Axis, Bound, Cond, Coord, Digit, FileAxis, Instr, InstrId, InstrRef, Layer, Mark, MarkKind, Operand, OperandAxis, Placement, Range, ReduceGroup,
     ReduceOp, Rounds, Size, Type, Value, ValueName,
 };
 use std::fmt::{Display, Formatter, Result};
@@ -145,6 +145,15 @@ impl Display for Operand {
     }
 }
 
+impl Display for FileAxis {
+    fn fmt(&self, f: &mut Formatter) -> Result {
+        match self {
+            FileAxis::All(name) => write!(f, "{name}"),
+            FileAxis::One { name, size, at } => write!(f, "{name}:{size}={at}"),
+        }
+    }
+}
+
 impl Display for OperandAxis {
     fn fmt(&self, f: &mut Formatter) -> Result {
         write!(f, "{}", self.name)?;
@@ -161,7 +170,6 @@ impl Display for Op {
             f.write_str(if i > 0 { ", " } else { "" })?;
             if s.bare { write!(f, "{}", x.value)? } else { write!(f, "{x}")? }
         }
-        f.write_str(s.tail)?;
         let written = s.attrs.iter().zip(self.attrs()).filter(|(_, a)| !matches!(a, Attr::Coords(at) if at.is_empty()) && !matches!(a, Attr::Carry(all) if all.is_empty()));
         written.into_iter().try_for_each(|(d, a)| write!(f, "{}{a}", d.text))
     }
@@ -183,6 +191,14 @@ impl Display for Attr {
             }
             Attr::ReduceOp(op) => write!(f, "{op}"),
             Attr::ReduceOrder(o) => write!(f, "{o}"),
+            Attr::File(axes) => {
+                if !axes.is_empty() {
+                    f.write_str("[")?;
+                    list(f, axes, ", ")?;
+                    f.write_str("]")?;
+                }
+                f.write_str(FROM_OUTSIDE)
+            }
             Attr::Coords(at) => list(f, at, ","),
             Attr::Program(name) => write!(f, "{name}"),
             Attr::Rounds(r) => r.fmt(f),

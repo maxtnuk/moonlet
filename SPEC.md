@@ -39,7 +39,7 @@ The core instructions:
 
 | Executed by | Form |
 |---|---|
-| leaf | `load X ← ext` |
+| leaf | `load X ← ext`; `load X[<axis>:<size>=<k>, <axis>, …] ← ext` (below) |
 | leaf | `matmul A[…], B[…] contract=<axis>[,<axis>…]` |
 | leaf | `mul A[…], B[…]`; `add A[…], B[…]`; `sub A[…], B[…]`; `div A[…], B[…]`; `maximum A[…], B[…]`; `minimum A[…], B[…]`; `sqrt A[…]`; `silu A[…]`; `exp A[…]`; `log A[…]`; `cos A[…]`; `sin A[…]` |
 | leaf | `scale A[…] by=<decimal>`; `offset A[…] by=<decimal>`; `clamp_min A[…] by=<decimal>`; `clamp_max A[…] by=<decimal>` |
@@ -55,7 +55,19 @@ The core instructions:
 | link | `send X group=<digit>[·<digit>…] from=<k>[·<k>…] to=<k>[·<k>…]` |
 | switch element | `switch_reduce X group=<level> op=sum order=[0 1 …]`, or `order=any` |
 
-Only compute instructions write operands with brackets. `load`, `pad`, `trim` and communication write just the name of the value.
+Only compute instructions write operands with brackets, and a `load` that reads one entry of an input. Every other `load`, `pad`, `trim` and communication write just the name of the value.
+
+**One entry of an input.** An input can have the weights of all layers, of which a device needs only its own:
+
+```
+chip:ld1: load w[layer:4=0, h] ← ext → w@0 : {h:8/chip} f64
+```
+
+- The brackets have the axes of the whole input in their order, each once. Those with `:<size>=<k>` have this size, and only entry k of them is read, counted from 0. There is at least one of these, in any place. The others are only named: the result says their sizes.
+- The result does not have the axes with an entry. It has the others in the same order, and can have any name.
+- What else the type says means the same as in a `load` without brackets: with `/chip` a device reads its own piece, `^` says that some read the same, and with `@node:0` only the devices of that node read anything.
+- The input here is `w : {layer:4, h:8} f64`, and has to be given with exactly that shape, whichever entries are read. All lines that read `w` say the same about it. A device needs memory only for the cells that it reads.
+- In a loop, the name of the loop can stand for the number (1.7).
 
 **Decimals.** `eps=` and `by=` are numbers, each an `f64`. They are always written; without one, the line is an error that says what to add. `by=` can be negative (`by=-0.5`) or infinite (`by=inf`, `by=-inf`), and `eps=` cannot. An instruction that is `linear` (1.5), such as `scale`, needs finite numbers: of a partial sum, ∞ · 2 + ∞ · −1 is NaN, and ∞ · (2 − 1) is not. Zero has no sign. There is one canonical text: the shortest one that is read as the same `f64`, with an exponent (`1e-5`) or without (`0.5`), and without if both are equally long (`0.01`). Other forms, such as `0.00001`, `1E-5` and `1e-05`, can be read and are printed in the canonical one. A number that is too large for an `f64`, or so small that it would be read as 0, is an error.
 
@@ -247,7 +259,7 @@ pad x axis=tok ..4096→×8                                   makes the second f
 - **Memory.** The bound, padded, is the most that a program can need. Estimates of memory and time count with it. A run uses only what the size at hand needs.
 - **Rules.** A bound is compared as it is written: `tok:..8` and `tok:8` are different (N2). A split axis with a bound must be padded, also if the bound divides (L2).
 - **Refused, because it can be wrong for some n:** `rotate_half` over such an axis (PM3), `select` of an entry (SL1), a new axis in its place such as that of `top_k`, `unflatten` (UF1), and an element type whose groups are along it (DT3). **Refused because it is not supported yet:** `flatten` (FL1), and `cut` and `join` along it (CT1, JN1).
-- **What runs them:** `moonlet run`, and the executables of `moonlet build`. `moonlet compare` and `moonlet time` refuse them so far.
+- **What runs them:** `moonlet run`, and the executables of `moonlet build`. `moonlet same` with two systems and `moonlet run --times` refuse them so far.
 
 ### 1.7 Loops (provisional)
 
@@ -272,7 +284,7 @@ The leaf executes a loop line. Its body follows it, with every line indented by 
     yield r@l
 ```
 
-- **Rounds.** `l:3` does the body for l = 0, 1, 2, and `l:16..31` for 16 to 31. All lines of a round finish before the next round starts. `@l` stands for the number of the round, so `w@l` is `w@0`, then `w@1`.
+- **Rounds.** `l:3` does the body for l = 0, 1, 2, and `l:16..31` for 16 to 31. All lines of a round finish before the next round starts. `@l` stands for the number of the round, so `w@l` is `w@0`, then `w@1`. In `load w[layer:4=l, h] ← ext → w@l`, the round l reads entry l of the one input `w`, while `load w@l ← ext` reads another input in every round.
 - **`carry h@l=embed`.** In the first round `h@l` is `embed`, and in every other one what the round before yielded. After the last round, what it yielded is the result. The first yielded values and results are those of what the loop carries, in the same order.
 - **Pieces.** The name of a loop can stand where a digit stands: `tok:256/i` is the i-th of the pieces of `tok`, `/(core·i)` the i-th piece of what each core holds, and `+i` a part of a sum over the rounds. Every device does all rounds, so the name of a loop cannot stand in `^`, `@` or `group`, and that a value is the same in every round is not marked.
 - **What a loop does not carry.** The other yielded values and results come after those. If the yielded value has `/i`, the result is the pieces of all rounds, joined in the order of the rounds. If it has `+i`, the result is their sum: it starts as the value of the first round, the others are added in their order, and it is rounded to the element type after each one. So its last digits can differ from those of the same sum without a loop. A yielded value with neither is an error, because only that of the last round would remain.
@@ -330,7 +342,7 @@ Classes: **T** can be judged from the program section alone. **L** needs the top
 | F7 | Some instruction makes every value that is read (inputs are made by `load`) | T |
 | F8 | The instruction that makes a value is an ancestor, through `after`, of every instruction that reads it | T |
 | N1 | In one value, a digit appears in only one of `/`, `+` and `@`. A level and a digit of it, `chip` and `chip⟨4⟩`, count as the same here | T |
-| N2 | Axes of the same name have the same actual size, or the same upper bound (1.6), everywhere | T |
+| N2 | Axes of the same name have the same actual size, or the same upper bound (1.6), everywhere, also in the brackets of a `load` | T |
 | N3 | The padded size is larger than the actual size. With an upper bound: `▹×k` has a k of at least 2 | T |
 | N4 | A digit that splits an axis or is a partial sum is not marked `^` | T |
 | N5 | Every replicated digit is marked `^d` (or a single `^` if all are) | U (6.1) |
@@ -402,7 +414,9 @@ The definition cannot say these things: PM3 and SL1; that `sqrt` refuses whole n
 
 | Instruction | Input condition | Output | Rules | Class |
 |---|---|---|---|---|
-| load | — | named like the input; no `+`, padding or `after`; the device's own piece is given by `/d` in the output type | LD1 LD2 | T |
+| load X | — | named like the input; no `+`, padding or `after`; the device's own piece is given by `/d` in the output type | LD1 LD2 | T |
+| load X[…] | the axes of the whole input, each once. An entry k of an axis with n cells is less than n; for the name of a loop, this holds in every round | as for `load X`, with any name. The axes are those without an entry, in the order of the input (1.1) | LD2 LD4 | T |
+| every load of X | all lines give the whole input the same axes in the same order, with the same sizes, and the same element type. A line without brackets gives it the axes of its output; for how they are split each line speaks for itself. An input with the name of a round, `X@l`, is not compared | — | LD5 | T |
 | rename a→b | a exists, b does not | only the name changes | RN1 RN2 | T |
 | unflatten a→b:m,c:n,… | a exists, b, c, … (at least two) do not; the size of a is m·n·…. With padding, a is `k▹p` and p is a multiple of the cells that belong to one b, where b is the first new axis with more than one cell | b, c, … take the place of a. b gets the padding. The digits of a are shared out in their order: first to b, then to c, …; the line says which has which (L11) | UF1 UF2 | T |
 | flatten a,b,…→c | a, b, … (at least two) exist, c does not. Only the first of them that has more than one cell may be padded | c takes the place of a. Its size is the product, with the padding at the end, and its digits are those of a, then those of b, … (L11) | FL1 FL2 | T |
@@ -453,7 +467,7 @@ The rules above do not need to know this. Axes are matched by name. An operand t
 | lookup axis=a | the row of the table whose number along a is the id, counted from 0 in the whole table; 0 if this device does not hold the row |
 | update axis=a | the table, but the row whose number along a is an id has the cells of x that belong to this id. It is a new value: the table that was read does not change |
 
-- **eps** keeps a line of zeros from being divided by 0. With `eps=0`, the result of such a line is NaN. The two halves of a divided `rmsnorm` compute the same only if `rmsnorm_apply` has the `eps` of the `rmsnorm`. No rule can check that, because the text does not say what a `rmsnorm_apply` comes from; `moonlet compare` can show it.
+- **eps** keeps a line of zeros from being divided by 0. With `eps=0`, the result of such a line is NaN. The two halves of a divided `rmsnorm` compute the same only if `rmsnorm_apply` has the `eps` of the `rmsnorm`. No rule can check that, because the text does not say what a `rmsnorm_apply` comes from; `moonlet same` with two systems can show it.
 - **Element types.** Everything is computed in `f64`, and each result is then rounded once to its element type, to the nearest number that the type has; of two that are equally near, the one whose last digit is even. What is too large becomes infinite. A whole-number type is not rounded to: a result with a fraction, or outside of its range, stops the run. `moonlet run` holds every number as an `f64`, so an `i64` of 2⁵³ or more stops it too.
 - **Numbers on a line.** There is one form for each: x / 2 is `scale` with `by=0.5`, and x − 1 is `offset` with `by=-1`. The larger one of x and a number is `clamp_min`, the smaller one `clamp_max`. So x / 3 is x times the `f64` that is nearest to 1/3, which can differ from the quotient in the last digit of an `f64`. A division by 0 gives an infinity or NaN and does not stop the run.
 - **Why two instructions fill cells.** −∞ before a `softmax` or an `amax` and 0 before a sum leave the cells out. A partial sum can be filled with 0, but −∞ of several devices would be added to what the others have. A `softmax` over nothing but −∞ gives NaN, and an `amax` −∞.
@@ -598,10 +612,6 @@ So a `matmul` of a `bf16` and an `nvfp4` gives `bf16`, and one of two `nvfp4` gi
 
 **Rounding.** An instruction that is divided can round once more than the undivided one: every partial sum has an element type, so it is rounded, and `all_reduce` adds the rounded sums in `f64` and rounds the whole. The two results can differ in their last digits, with `f64` as with `bf16`.
 
-**What is executed today.** A loop over layers is not executed as one. `moonlet split` and `moonlet-cost` first write every round out as lines of its own; `moonlet::unroll` does it. `@l` becomes the number of the round, and what the last round yields gets the name of the result. The lines after a loop may then wait for less than the whole loop. It is an error if two lines or values would have the same name, because a name in a body has no `@l`, or if there would be more than 100000 instructions. `moonlet compile --loops` writes files with loops.
-
-A loop that goes through pieces cannot be written out so. `moonlet split` leaves it as it is, with all that is inside of it (`SystemFile::unroll_layers`): it is one instruction of a device program, with its body. Then `moonlet run`, `compare` and `time` do the lines of the body once for every round. `moonlet build` and `moonlet-cost` refuse it.
-
 ### 3.9 Loops (provisional)
 
 The lines of a body are checked once, whatever the number of rounds, because no rule depends on which round it is. All other rules apply to them too. F3 and F4 count the names around the body as well, and F8 holds for a loop line if it waits for what its body reads from outside.
@@ -609,16 +619,18 @@ The lines of a body are checked once, whatever the number of rounds, because no 
 | Rule | Content |
 |---|---|
 | LP1 | The name of a loop is not a number, and differs from those of the levels, of the memories and of the loops around it. There is at least one round |
-| LP2 | `@l`, `/l`, `+l`, and what the body of a loop makes or the loop carries, appear only inside of that loop. The name of a loop is not in `^`, `@` or `group` |
+| LP2 | `@l`, `/l`, `+l`, `=l` in a `load`, and what the body of a loop makes or the loop carries, appear only inside of that loop. The name of a loop is not in `^`, `@` or `group` |
 | LP3 | A result that the loop i does not carry has the type of the yielded value without `/i` and `+i`, and its memory; the yielded value has at least one of them. `/i` is the last digit of its axis. A loop whose name splits something begins at 0 |
 | LP4 | For each value that a loop carries, the first value, the yielded one and the result have the same axes, sizes, padding, splits, partial sums, element type and memory. The owners of the yielded value and the result are the same; the first value can be on more devices |
 | LP5 | Everything in a body has the owner of the result of the loop. There is no `send` and no `move` in it |
 | LP6 | `after` in a body names only lines of that body, and `after` outside of it none of them |
-| LP7 | What the rounds of i take pieces of is the same value in all of them: a line does not cut with `/i` what the loop i carries, an input named with `@i`, or what is computed from these or from pieces, and the result of a `load` or `pad` that reads such a value is no piece `/i`. A line can read them whole, also together with pieces |
+| LP7 | What the rounds of i take pieces of is the same value in all of them: a line does not cut with `/i` what the loop i carries, an input named with `@i` or read with `=i`, or what is computed from these or from pieces, and the result of a `load` or `pad` that reads such a value is no piece `/i`. A line can read them whole, also together with pieces |
 
 **Refused because it is not known:** a value between two stages of a sum that a loop carries (AR4).
 
-**What is executed today.** Nothing executes a loop as one. `moonlet split` and `moonlet-cost` first write every round out as lines of its own; `moonlet::unroll` does it. `@l` becomes the number of the round, and what the last round yields gets the name of the result. The lines after a loop may then wait for less than the whole loop. A loop that goes through pieces cannot be written out so, and is refused; `SystemFile::unroll_layers` leaves it as it is and writes out the loops around it. This is what `moonlet split` does: such a loop is one instruction of a device program, with its body. It is an error if two lines or values would have the same name, because a name in a body has no `@l`, or if there would be more than 100000 instructions. `moonlet compile --loops` writes files with loops.
+**What is executed today.** A loop over layers is not executed as one. `moonlet split` and `moonlet-cost` first write every round out as lines of its own; `moonlet::unroll` does it. `@l` becomes the number of the round, and what the last round yields gets the name of the result. The lines after a loop may then wait for less than the whole loop. It is an error if two lines or values would have the same name, because a name in a body has no `@l`, or if there would be more than 100000 instructions. `moonlet compile --loops` writes files with loops.
+
+A loop that goes through pieces cannot be written out so. `moonlet split` leaves it as it is, with all that is inside of it (`SystemFile::unroll_layers`): it is one instruction of a device program, with its body. Then `moonlet run`, and `moonlet same` with two systems, do the lines of the body once for every round. `moonlet build` and `moonlet-cost` refuse it.
 
 ### 3.10 Memory (provisional)
 
@@ -671,7 +683,7 @@ A program that does more than 1000000 lines with all rounds is not counted, whic
 
 `moonlet check --memory` prints for each memory the bytes needed, the first line that needs them, and what is there. It also notes when one device needs more than its part of a memory in which all values together fit. A program that breaks another rule is not counted.
 
-**What is executed today.** `moonlet split` carries values that are `in` a memory. On the CPU, `moonlet run`, `build`, `compare` and `time` imitate every memory with ordinary memory. The values are the right ones, but nothing keeps to the sizes, and times say nothing about such a device. They say so on the standard error, once and with the names. A device with memories of its own (`--device-program`) gets the names and refuses a program with one that it does not have. It also gets the sizes, and may use its part: the size divided by the number of devices that share the memory. A run stops if a value has no room, before it starts if the value alone is too large. So a program that keeps ME4 can still stop, if one device holds more than its part. `moonlet-cost` refuses a program with a value `in` a memory. `moonlet compile` leaves all values in the default memory. It stops if a `compute` line does not allow that, or if the values do not fit.
+**What is executed today.** `moonlet split` carries values that are `in` a memory. On the CPU, `moonlet run`, `moonlet build`, and `moonlet same` with two systems imitate every memory with ordinary memory. The values are the right ones, but nothing keeps to the sizes, and times say nothing about such a device. They say so on the standard error, once and with the names. A device with memories of its own (`--device-program`) gets the names and refuses a program with one that it does not have. It also gets the sizes, and may use its part: the size divided by the number of devices that share the memory. A run stops if a value has no room, before it starts if the value alone is too large. So a program that keeps ME4 can still stop, if one device holds more than its part. `moonlet-cost` refuses a program with a value `in` a memory. `moonlet compile` leaves all values in the default memory. It stops if a `compute` line does not allow that, or if the values do not fit.
 
 ## 4. What can be judged, and by what
 
@@ -727,8 +739,8 @@ The samples are in `crates/moonlet/tests/`. The files are system files.
 | `mistakes/` | 104 programs with one mistake each, one file for each topic. A sample says which program of `corpus/valid/` it changes, what it changes, and the rule that this breaks. Class L is in `topology.rs`, V in `values.rs`, U in `undecided.rs`, and T in the others. One more in `topology.rs` is right and only gets a note (L10) |
 | `mistakes/programs.rs` | 24 more, made from the files of `corpus/sections/`: at least one for each rule of 3.7 |
 | `corpus/sections/` | 2 files with several programs (1.4), without mistakes |
-| `mistakes/loops.rs` | 35 more, made from the files of `corpus/loops/`: at least one for each rule of 3.9 |
-| `corpus/loops/` | 2 files with loops (1.7), without mistakes |
+| `mistakes/loops.rs` | 38 more, made from the files of `corpus/loops/`: at least one for each rule of 3.9 |
+| `corpus/loops/` | 3 files with loops (1.7), without mistakes |
 | `mistakes/memory.rs` | 21 more, made from the files of `corpus/memory/`: at least one for each rule of 3.10 |
 | `corpus/memory/` | 2 files with values in several memories (3.10), without mistakes |
 | `twins.rs` | Compares the standard instructions of 3.3 that need only the axis rules with `op` lines that say the same under other names, in all these files and in programs made at random. They are judged the same, except for the four things that 3.3 names |

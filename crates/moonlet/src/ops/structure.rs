@@ -14,9 +14,8 @@ struct Loop(Syntax);
 struct Position(Syntax);
 
 pub(super) fn all() -> Vec<Def> {
-    let tail = |s| Syntax { tail: " ← ext", ..s };
     vec![
-        Load(tail(Syntax::names("load", 1)).attr("at", AttrKind::Coords)).into(),
+        Load(Syntax::names("load", 1).attr("", AttrKind::File).attr("at", AttrKind::Coords)).into(),
         Send(Syntax::names("send", 1).attr("", AttrKind::Hops)).into(),
         Move(Syntax::names("move", 1).attr("from", AttrKind::Program)).into(),
         Loop(Syntax::names("loop", 0).attr("", AttrKind::Rounds).attr("carry", AttrKind::Carry)).into(),
@@ -30,8 +29,8 @@ impl Instruction for Load {
     }
 
     fn kind<'a>(&'a self, op: &'a Op) -> Kind<'a> {
-        let Attr::Coords(at) = &op.attrs[0] else { unreachable!("load has at=") };
-        Kind::Load { source: &op.operands[0].value, at }
+        let [Attr::File(file), Attr::Coords(at)] = &op.attrs[..] else { unreachable!("load has the axes of a file and at=") };
+        Kind::Load { source: &op.operands[0].value, file, at }
     }
 
     fn transfer(&self, op: &Op, _: &[&Type], _: &mut Transfer) -> Option<Expected> {

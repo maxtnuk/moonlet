@@ -47,7 +47,7 @@ mod program;
 pub use devices::{Crew, Machine};
 pub use error::{Error, MachineError};
 pub use folder::{join, join_with, split, split_with, Files, Fingerprint, PLAN, PROGRAM, SYSTEM};
-pub use program::{DeviceProgram, PlanLine, RunPlan, Step, Values};
+pub use program::{DeviceProgram, PlanLine, Reads, RunPlan, Step, Values};
 
 /// Runs the Rust example of the README.
 #[cfg(doctest)]
