@@ -1,15 +1,6 @@
 # Write a model of your layer
 
-`moonlet follow` measures your code by a model of it. So first see that the model computes what the layer does on one device:
-
-```console
-$ cp crates/frontend/python/examples/pytorch_module.py .
-$ python pytorch_module.py
-the same as the module: True
-with gate and up exchanged: False
-```
-
-[A PyTorch module](../examples/pytorch-module.md) goes through this file. It runs the model on the weights and an input of the undivided layer, and compares the result with that of the module. [`mlp.py`](../../examples/llama-mlp/mlp.py) wrote them.
+`moonlet follow` measures your code by a model of it. So first see that the model computes what the layer does on one device. [A PyTorch module](../examples/pytorch-module.md) shows how: it runs the model on the weights and an input of the undivided layer, and compares the result with that of the module.
 
 If your module exists only cut for a rank, make it as rank 0 of 1, in a group of one process. Then it cuts nothing: save its `named_parameters()`, an input and the result.
 

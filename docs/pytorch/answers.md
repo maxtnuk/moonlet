@@ -1,19 +1,6 @@
 # Read the answer of moonlet follow
 
-`moonlet follow` compares the logs of a run with a plan, here in the example `llama-mlp`:
-
-```console
-$ cp -r examples/llama-mlp my-layer && cd my-layer
-$ python plan.py
-$ moonlet follow plan.system.moonlet logs/right --inputs inputs
-matches
-$ moonlet follow plan.system.moonlet logs/no-reduce --inputs inputs
-different
-  rank 0 1, distributed.py:34: the result is mlp.p, before the ranks added up their parts
-  rank 0 1: never does nvswitch:ar1: all_reduce of mlp.p
-```
-
-The lines below the answer say which ranks, and where in your file.
+`moonlet follow` compares the logs of a run with a plan. Its first line is the answer. The lines below it say which ranks, and where in your file, as [in this example](../pytorch.md).
 
 | Answer | What it means | Exit code |
 |---|---|---|
@@ -50,7 +37,7 @@ The line that is named need not be wrong. It is where the comparison stopped.
 
 There are [more reasons for an unclear answer](unclear.md).
 
-`looks equal` does not see a very small eps. Large tensors are not computed, nor a run that reads a number of an input with `.item()`. A log does not show `.tolist()`, so a program that decides something with it can be judged wrongly.
+`looks equal` does not see a very small eps. A log does not show `.tolist()`, so a program that decides something with it can be judged wrongly.
 
 How the answers are found is in the [README of moonlet-follow](../../crates/compiler/follow/README.md#the-answers).
 

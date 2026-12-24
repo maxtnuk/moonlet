@@ -2,7 +2,7 @@
 
 `moonlet follow` met something that it does not know, and could not compute the result either. That is no mistake of your program for sure. The line below the answer names the first such place.
 
-First try what is in [Read the answer of moonlet follow](answers.md#after-looks-equal-or-unclear): write the step in [a form that is known](known.md), or [name the inputs](names.md).
+First try what is in [Read the answer of moonlet follow](answers.md#after-looks-equal-or-unclear).
 
 ## When the result cannot be computed
 
@@ -19,6 +19,6 @@ If a step is not known, small tensors with random inputs are computed on both si
 ## When the log has too little
 
 - **A tensor that is older than the log,** such as a table that the model made when it was built. [Make it again](record.md#what-to-look-out-for) while the log is open.
-- **Two axes of the same size,** if nothing says which is which. [Name them](names.md): `names={"w": "w[h, out]"}`.
+- **Two axes of the same size,** if nothing says which is which. [Name them](names.md).
 - **Exchanges that are not known,** such as `gather`, or a tensor that is [not contiguous](exchanges.md#tensors-that-are-not-contiguous).
 - **A run that did not finish.** The line says with which error.
