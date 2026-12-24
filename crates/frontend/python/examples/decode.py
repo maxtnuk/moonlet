@@ -4,9 +4,9 @@ from moonlet.dtypes import i32
 from moonlet.model import UpTo, build
 from moonlet.ops import dot, outer, put, rename, softmax
 from moonlet.placement import Placement, compile
-from moonlet.topology import Level, Topology
+from moonlet.topology import Topology
 
-CLUSTER = Topology("chip", node=Level(2, "nvswitch", bw=900))
+CLUSTER = Topology("chip").group("node", 2, "nvswitch", bw=900)
 
 # each chip has half of the heads, also of the new cache
 LINES = {"chip": ["head", "cache.new.head"]}

@@ -28,7 +28,7 @@ mod _native {
     #[pymodule_export]
     use crate::problems::{Gathered, Problem};
     #[pymodule_export]
-    use crate::programs::{canonical, compile, fit, flatten, page, wrong_topology};
+    use crate::programs::{canonical, compile, fit, flatten, page, topology};
     #[pymodule_export]
     use crate::running::{Running, device};
 }

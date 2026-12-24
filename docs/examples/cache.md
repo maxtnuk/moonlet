@@ -34,7 +34,7 @@ def decode[tok, ctx, head, hd, t](
 
 
 model = build(decode, {"tok": 1, "ctx": 8, "head": 2, "hd": 4})
-chips = Topology("chip", node=Level(2, "nvswitch"))
+chips = Topology("chip").group("node", 2, "nvswitch")
 
 # each chip has one head, also of the new caches
 placement = Placement(model, chips, {"chip": ["head", "kc.new.head, vc.new.head"]})

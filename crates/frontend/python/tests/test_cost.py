@@ -13,11 +13,11 @@ from moonlet.cost import Hardware, estimate
 from moonlet.model import System, UpTo, build
 from moonlet.ops import cut, dot, join
 from moonlet.placement import Placement, compile
-from moonlet.topology import Level, Topology
+from moonlet.topology import Topology
 
 COST = Path(__file__).parents[3] / "compiler" / "cost"
 MODEL = build(mlp, {a: SIZES[a] for a in ("tok", "hidden", "ffn")})
-P = Placement(MODEL, Topology("chip", node=Level(2, "nvswitch", bw=900)))
+P = Placement(MODEL, Topology("chip").group("node", 2, "nvswitch", bw=900))
 ALL = Hardware(1e14, 2e12, latency={"nvswitch": 1e-6}, bytes_per_s={"load": 1e11, "silu": 5e11})
 
 
@@ -51,7 +51,7 @@ def test_an_instruction_without_a_time_is_no_fast_one():
         ValueError, match=rf"^1 of {len(e.instructions)} instructions have no time.*all_reduce: the constants have no latency\.nvswitch$"
     ):
         min(({}, {"chip": "ffn"}), key=lambda lines: estimate(compile(P | lines), known).seconds)
-    no_bandwidth = P.on(Topology("chip", node=Level(2, "nvswitch"))) | {"chip": "ffn"}
+    no_bandwidth = P.on(Topology("chip").group("node", 2, "nvswitch")) | {"chip": "ffn"}
     with pytest.raises(ValueError, match="bandwidth of nvswitch is unknown"):
         _ = estimate(compile(no_bandwidth), ALL).seconds
 
@@ -68,7 +68,7 @@ def two_batches[all, tok, hidden, ffn, a, b](x: {all, hidden}, w1: {hidden, ffn}
 def test_what_is_hidden():
     """Half of the batch is computed while a sum of the other half is on its way."""
     model = build(two_batches, {"all": 8192, "hidden": 4096, "ffn": 16384})
-    p = Placement(model, Topology("chip", node=Level(8, "nvswitch", bw=900)), {"chip": "ffn"})
+    p = Placement(model, Topology("chip").group("node", 8, "nvswitch", bw=900), {"chip": "ffn"})
     e = estimate(compile(p), ALL, loaded=True)
     sums = [i for i in e.instructions if i.kind == "all_reduce"]
     assert len(sums) == 4 and {i.seconds for i in e.instructions if i.kind == "load"} == {0.0}

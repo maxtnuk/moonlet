@@ -13,12 +13,12 @@ from moonlet.errors import ModelError
 from moonlet.model import Model, build
 from moonlet.ops import flatten, silu, softmax, unflatten
 from moonlet.placement import Placement, compile, rows, written
-from moonlet.topology import Level, Topology
+from moonlet.topology import Topology
 
 COMPILE = Path(__file__).parents[3] / "compiler" / "compile"
 SYSTEMS = COMPILE / "tests" / "systems"
-NODE = Topology("chip", node=Level(2, "nvswitch", bw=900))
-RACK = Topology("chip", node=Level(2, "nvswitch", bw=900), rack=Level(2, "ib", bw=50))
+NODE = Topology("chip").group("node", 2, "nvswitch", bw=900)
+RACK = Topology("chip").group("node", 2, "nvswitch", bw=900).group("rack", 2, "ib", bw=50)
 
 
 def net[tok, hidden, ffn, layer](x: {tok, hidden}, p: Net[hidden, ffn, layer]):
@@ -50,24 +50,65 @@ def test_the_text_of_a_topology(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "level, line",
+    "more, line",
     [
-        (Level(4, "wire"), "4  wire"),
-        (Level(4, "wire", bw=100, shape="ring"), "4  wire bw=100  ring"),
-        (Level(4, "wire", shape="full"), "4  wire  full"),
-        (Level(4, "wire", bw=12.5), "4  wire bw=12.5"),
-        (Level(4, "wire", bw=900.0), "4  wire bw=900"),
-        (Level(4, "wire", bw=1e-7), "4  wire bw=0.0000001"),
-        (Level(4, "wire", bw=12345678.0), "4  wire bw=12345678"),
-        (Level(4, "wire", bw=1e16), "4  wire bw=10000000000000000"),
+        ({}, "4  wire"),
+        ({"bw": 100, "shape": "ring"}, "4  wire bw=100  ring"),
+        ({"shape": "full"}, "4  wire  full"),
+        ({"bw": 12.5}, "4  wire bw=12.5"),
+        ({"bw": 900.0}, "4  wire bw=900"),
+        ({"bw": 1e-7}, "4  wire bw=0.0000001"),
+        ({"bw": 12345678.0}, "4  wire bw=12345678"),
+        ({"bw": 1e16}, "4  wire bw=10000000000000000"),
     ],
 )
-def test_the_line_of_a_level(level, line):
-    assert Topology("core", board=level).text == f"level core device\nlevel board = core × {line}\n"
+def test_the_line_of_a_group(more, line):
+    t = Topology("core").group("board", 4, "wire", **more)
+    assert t.text == f"level core device\nlevel board = core × {line}\n"
+    assert eval(repr(t)) == t
 
 
-def test_names_that_are_arguments_or_words():
-    assert Topology("self", device=Level(2, "a"), **{"class": Level(2, "b")}).text.endswith("level class = device × 2  b\n")
+def test_a_call_makes_another_topology():
+    one = Topology("chip").group("node", 2, "ib")
+    text = one.text
+    two = one.group("rack", 2, "ib")
+    assert one.text == text and one != two and pickle.loads(pickle.dumps(two)) == two
+    assert pickle.loads(pickle.dumps(two)).edge("chip[0, 0]", "chip[1, 1]", "wire") == two.edge("chip[0,0]", "chip[ 1,1 ]", "wire")
+
+
+def test_edges_and_elements():
+    four = Topology("chip").group("node", 4, "pcie", bw=64)
+    pairs = four.edge("chip[0]", "chip[1]", "nvlink", bw=900).edge("chip[2]", "chip[3]", "nvlink", bw=900)
+    assert pairs.text == (COMPILE / "tests" / "topology" / "pairs-4.topo.moonlet").read_text(encoding="utf-8")
+    assert eval(repr(pairs)) == pairs and Topology.of(four.text).edge("chip[0]", "chip[1]", "nvlink", bw=900).text in pairs.text
+    p = Placement(model_of(mlp), pairs, {"chip": "ffn"})
+    assert re.findall(r"  (\w+):ar\d: all_reduce \S+ (group=.*?) op", compile(p).text) == [
+        ("nvlink", "group=chip[{0 1}{2 3}]"),
+        ("pcie", "group=chip[{0 2}{1 3}]"),
+    ]
+
+
+def test_a_text_can_be_continued():
+    # without a line end, and with a comment
+    text = "level chip device\nlevel node = chip x 4  pcie # slow"
+    more = Topology.of(text).group("rack", 2, "ib").edge("chip[n, 0]", "chip[n, 1]", "nvlink", replace="node")
+    assert more.text == f"{text}\nlevel rack = node × 2  ib\nedge chip[n, 0] — chip[n, 1]  nvlink  replace node\n"
+    assert eval(repr(more)) == more
+    with pytest.raises(ModelError, match="before all edges"):
+        Topology.of(more.text).group("room", 2, "ib")
+
+
+def test_what_an_element_does_to_a_plan():
+    rack = Topology("chip").group("node", 4, "pcie", bw=64).group("rack", 2, "ib", bw=50)
+    cards = rack.element("nic[n, 0..1]", "nic").edge("chip[n, c]", "nic[n, c/2]", "wire", bw=64)
+    assert cards.text.endswith("element nic[n, 0..1] nic\nedge chip[n, c] — nic[n, c/2]  wire bw=64\n")
+
+    def program(t: Topology) -> str:
+        return compile(Placement(model_of(mlp), t, {"node,chip": "ffn"})).text.partition("\nprogram\n")[2]
+
+    assert program(cards) == program(rack) != ""
+    with pytest.raises(ModelError, match="its links, ib, are replaced by others"):
+        program(rack.edge("chip[0, c]", "chip[1, c]", "wire", replace="rack"))
 
 
 # The compiler compares the same files with what it makes of the whole texts.
@@ -114,7 +155,7 @@ def test_they_are_values():
     m = model_of(mlp)
     p = Placement(m, RACK, {"node": "tok", "chip": "ffn"})
     assert p == Placement(m, RACK, {"node": ["tok"], "chip": "ffn"}) and hash(p) == hash(Placement(m, RACK, {"node": "tok", "chip": "ffn"}))
-    assert p != Placement(m, RACK, {"node": "tok"}) and p != p.on(Topology("chip", node=Level(4, "ib"), rack=Level(2, "ib")))
+    assert p != Placement(m, RACK, {"node": "tok"}) and p != p.on(Topology("chip").group("node", 4, "ib").group("rack", 2, "ib"))
     for value in (RACK, p):
         assert pickle.loads(pickle.dumps(value)) == value
         with pytest.raises(AttributeError):
@@ -132,7 +173,7 @@ def test_other_lines_and_other_devices():
     two = Placement(model_of(mlp), RACK, {"node, chip": "ffn", "x→chip": "tok"})
     assert two | {"node ,chip": "tok", "x->chip": []} == Placement(two.model, RACK, {"node,chip": "tok"})
     assert p.shape("p.up") == "{hidden:4, ffn:16/chip}" and p.shape("x") == "{tok:8/node, hidden:4}"
-    assert p.on(Topology("chip", node=Level(3, "ib"), rack=Level(2, "ib"))).shape("p.up") == "{hidden:4, ffn:16▹18/chip}"
+    assert p.on(Topology("chip").group("node", 3, "ib").group("rack", 2, "ib")).shape("p.up") == "{hidden:4, ffn:16▹18/chip}"
     assert "the topology has no level node" in said(lambda: p.on(NODE))
 
 
@@ -190,7 +231,7 @@ def advised[tok, hidden](x: {tok, hidden}):
     return softmax(y, over=hidden)
 
 
-TRAYS = Topology("gpu", tray=Level(2, "a", bw=9), rack=Level(2, "b", bw=9), room=Level(2, "c", bw=9))
+TRAYS = Topology("gpu").group("tray", 2, "a", bw=9).group("rack", 2, "b", bw=9).group("room", 2, "c", bw=9)
 
 
 @pytest.mark.parametrize(
@@ -241,19 +282,37 @@ def test_the_entry_that_divides_a_computation():
     assert text.endswith('\n  divided in <placement>: "chip": "hidden"')
 
 
+NODES = Topology("chip").group("node", 2, "ib")
+
+
 @pytest.mark.parametrize(
-    "make, entry, message",
+    "make, message, shown",
     [
-        (lambda: Topology("chip", node=Level(0, "ib")), "node=Level(0, 'ib')", "a count must be 1 or more"),
-        (lambda: Topology("chip", node=Level(2, "ib"), rack=Level(2, "ib", bw=0)), "rack=Level(2, 'ib', bw=0)", ""),
-        (lambda: Topology("chip", node=Level(2, "ib", bw=float("inf"))), "node=Level(2, 'ib', bw=inf)", "expected a bandwidth"),
-        (lambda: Topology("chip", node=Level(2, "ib", shape="star")), "node=Level(2, 'ib', shape='star')", ""),
-        (lambda: Topology("my chip"), "'my chip'", ""),
+        (lambda: NODES.group("rack", 0, "ib"), "a count must be 1 or more", '.group("rack", >0<, "ib")'),
+        (lambda: NODES.group("rack", 2, "ib", bw=0), "a bandwidth must be above 0", '.group("rack", 2, "ib", bw=>0<)'),
+        (lambda: NODES.group("rack", 2, "ib", bw=float("inf")), "expected a bandwidth", '.group("rack", 2, "ib", bw=>Infinity<)'),
+        (lambda: NODES.group("rack", 2, "ib", shape="star"), "a shape is ", '.group("rack", 2, "ib", shape=">star<")'),
+        (lambda: NODES.group("rack", 2, "ib bw=3"), "'ib bw=3' is not one word", '.group("rack", 2, ">ib bw=3<")'),
+        (lambda: NODES.group("node", 2, "ib"), "there is a node already", '>.group("node", 2, "ib")<'),
+        (lambda: NODES.edge("chip[0]", "chip[1]", "x").group("rack", 2, "ib"), "a group comes before", '>.group("rack", 2, "ib")<'),
+        (lambda: NODES.edge("chip[0]", "chip[2]", "x"), "there is no chip[2]: the last", '>.edge("chip[0]", "chip[2]", "x")<'),
+        (lambda: NODES.edge("chip[n,0]", "chip[1]", "x"), "chip needs 1 number", '>.edge("chip[n, 0]", "chip[1]", "x")<'),
+        (lambda: NODES.edge("gpu[0]", "chip[1]", "x"), "there is no gpu, only", '>.edge("gpu[0]", "chip[1]", "x")<'),
+        (lambda: NODES.edge("chip[0 1]", "chip[1]", "x"), "'chip[0 1]' is not", '.edge(">chip[0 1]<", "chip[1]", "x")'),
+        (lambda: NODES.edge("chip[0]", "chip[1]", "x", replace="nod"), "no level nod", None),
+        (lambda: Topology("chip").edge("chip[0]", "chip[1]", "x"), "there is no group yet", '>.edge("chip[0]", "chip[1]", "x")<'),
+        (lambda: Topology("my chip"), "'my chip' is not one word", 'Topology(">my chip<")'),
+        (lambda: Placement(model_of(mlp), Topology("chip")), "there is no group that joins", '>Topology("chip")<'),
     ],
 )
-def test_a_mistake_in_a_level(make, entry, message):
+def test_a_mistake_in_a_call(make, message, shown):
     text = said(make)
-    assert text.startswith(f"<topology>: {message}") and text.endswith(f"\n  | {entry}\n  | {'^' * len(entry)}")
+    assert text.startswith(f"<topology>: {message}")
+    if shown:
+        before, wrong, after = re.split("[<>]", shown)
+        assert f"\n  | {before}{wrong}{after}\n  | {' ' * len(before)}{'^' * len(wrong)}" in text
+    else:
+        assert text.endswith("\n  help: did you mean node?")
 
 
 def test_what_cannot_be_an_entry():
@@ -262,13 +321,15 @@ def test_what_cannot_be_an_entry():
         with pytest.raises(ValueError, match="one line without a comment"):
             Placement(m, RACK, lines)
     with pytest.raises(ValueError, match="one line"):
-        Topology("chip", node=Level(2, "ib\nlevel rack = node × 2  ib"))
+        Topology("chip").group("node", 2, "ib\nlevel rack = node × 2  ib")
     with pytest.raises(ValueError, match="'node,chip' is there twice"):
         Placement(m, RACK, {"node,chip": "ffn", "node, chip": "tok"})
     with pytest.raises(TypeError, match="has to be a str, or a list"):
         Placement(m, RACK, {"chip": 3})
-    with pytest.raises(TypeError, match="node has to be a Level"):
-        Topology("chip", node=2)
+    with pytest.raises(TypeError, match="the count of node has to be an int"):
+        Topology("chip").group("node", "2", "ib")  # ty: ignore[invalid-argument-type]
+    with pytest.raises(TypeError, match="bw has to be a number"):
+        NODES.group("rack", 2, "ib", bw="50")  # ty: ignore[invalid-argument-type]
     with pytest.raises(TypeError, match="a model that build made"):
         Placement(mlp, RACK)
     with pytest.raises(TypeError, match="compile needs a Placement"):

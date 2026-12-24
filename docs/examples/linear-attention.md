@@ -31,7 +31,7 @@ def attention[hidden, head, key, val](
 
 
 model = build(attention, {"hidden": 8, "head": 4, "key": 3, "val": 2})
-chips = Topology("chip", node=Level(2, "nvswitch"))
+chips = Topology("chip").group("node", 2, "nvswitch")
 
 # each chip has half of the heads, and keeps its half of S for the next token
 heads = Placement(model, chips, {"chip": ["head", "S.new.head"]})

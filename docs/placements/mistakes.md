@@ -26,7 +26,7 @@ An entry can be right and still not possible for a step of the model. `compile` 
 from moonlet.model import build
 from moonlet.ops import flatten, silu
 from moonlet.placement import Placement, compile
-from moonlet.topology import Level, Topology
+from moonlet.topology import Topology
 
 
 def joined[tok, head, hd, hidden](x: {tok, head, hd}) -> {tok, hidden}:
@@ -34,7 +34,7 @@ def joined[tok, head, hd, hidden](x: {tok, head, hd}) -> {tok, hidden}:
 
 
 model = build(joined, {"tok": 8, "head": 2, "hd": 4})
-chips = Topology("chip", node=Level(2, "nvswitch"))
+chips = Topology("chip").group("node", 2, "nvswitch")
 
 if __name__ == "__main__":
     compile(Placement(model, chips, {"chip": "hd"}))

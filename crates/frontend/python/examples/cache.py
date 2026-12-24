@@ -6,7 +6,7 @@ from moonlet.dtypes import i32
 from moonlet.model import build
 from moonlet.ops import dot, put, rename, softmax
 from moonlet.placement import Placement, compile
-from moonlet.topology import Level, Topology
+from moonlet.topology import Topology
 
 
 def decode[tok, ctx, head, hd, t](
@@ -27,7 +27,7 @@ def decode[tok, ctx, head, hd, t](
 
 
 model = build(decode, {"tok": 1, "ctx": 8, "head": 2, "hd": 4})
-chips = Topology("chip", node=Level(2, "nvswitch"))
+chips = Topology("chip").group("node", 2, "nvswitch")
 
 # each chip has one head, also of the new caches
 placement = Placement(model, chips, {"chip": ["head", "kc.new.head, vc.new.head"]})

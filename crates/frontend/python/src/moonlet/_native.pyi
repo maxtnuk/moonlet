@@ -109,8 +109,9 @@ def canonical(text: str) -> tuple[str | None, list[Problem]]:
 def page(name: str, text: str, speeds: tuple[str, Constants] | None) -> str:
     """What `moonlet show --html` writes for a plan that is called `name`. `speeds` are those for times on the page, and where they are from. A `ValueError` says why there is no page."""
 
-def wrong_topology(text: str) -> Problem | None:
-    """What is wrong with it, or `None`."""
+def topology(text: str) -> tuple[list[str], bool, Problem | None]:
+    """The device and the levels, from the inside out, and whether it has `element` or `edge` lines; and what is wrong with it. If
+    it has only a device, the list is empty and nothing is wrong."""
 
 def fit(model: str, topology: str, placement: str) -> tuple[list[tuple[str, str]] | None, list[Problem], list[Problem]]:
     """Compares a placement with its model and its topology, and compiles nothing. Gives what a device has of every input, as in

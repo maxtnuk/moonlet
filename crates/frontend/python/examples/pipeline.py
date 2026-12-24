@@ -3,7 +3,7 @@
 from moonlet.model import build
 from moonlet.ops import silu
 from moonlet.placement import Placement, compile
-from moonlet.topology import Level, Topology
+from moonlet.topology import Topology
 from moonlet.weights import Params, Stack
 
 
@@ -26,7 +26,7 @@ def net[tok, h, layer](x: {tok, h}, p: Net[h, layer]) -> {tok, h}:
 
 
 model = build(net, {"tok": 8, "h": 4, "layer": 2})
-chips = Topology("chip", node=Level(2, "nvswitch"), rack=Level(2, "ib"))
+chips = Topology("chip").group("node", 2, "nvswitch").group("rack", 2, "ib")
 
 if __name__ == "__main__":
     plan = compile(Placement(model, chips, {"node": "layer"}))

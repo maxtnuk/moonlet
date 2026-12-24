@@ -22,7 +22,7 @@ def conv[n, into, out, row, col, a, b](
 
 
 model = build(conv, {"n": 2, "into": 4, "out": 4, "row": 8, "col": 8, "a": 3, "b": 3})
-chips = Topology("chip", node=Level(2, "nvswitch"))
+chips = Topology("chip").group("node", 2, "nvswitch")
 ```
 
 - **`window`** copies the neighbours of each cell. `to=(row, a)` keeps `row`, and adds an axis `a` for the 3 rows around each one. `before=1, after=1` is a border of one row, which counts as 0.

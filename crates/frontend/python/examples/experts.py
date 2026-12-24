@@ -5,7 +5,7 @@ import numpy as np
 from moonlet.model import build
 from moonlet.ops import Axis, dot, op, rename, silu
 from moonlet.placement import Placement, compile
-from moonlet.topology import Level, Topology
+from moonlet.topology import Topology
 from moonlet.weights import Params, Tensor
 
 
@@ -64,7 +64,7 @@ def chosen[tok, hidden, route, expert, ffn](
 
 
 sizes = {"tok": 6, "hidden": 8, "route": 8, "expert": 8, "ffn": 12}
-chips = Topology("chip", node=Level(2, "nvswitch"))
+chips = Topology("chip").group("node", 2, "nvswitch")
 
 
 def in_numpy(x, router, gate, up, down):

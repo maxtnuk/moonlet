@@ -9,17 +9,17 @@ from mlp import mlp
 
 from moonlet.model import build
 from moonlet.placement import Placement, compile
-from moonlet.topology import Level, Topology
+from moonlet.topology import Topology
 
 if __name__ == "__main__":
     model = build(mlp, {"tok": 8, "hidden": 4, "ffn": 16})
-    cluster = Topology("chip", node=Level(2, "nvswitch", bw=900))
+    cluster = Topology("chip").group("node", 2, "nvswitch", bw=900)
     print(compile(Placement(model, cluster, {"chip": "ffn"})).text, end="")
 ```
 
 `mlp` is the function in [`mlp.py`](../../crates/frontend/python/examples/mlp.py), as in [Models in Python](../python.md). The two values mean what a [topology](../topologies.md) and a [placement](../placements.md) in a file mean: `print(cluster)` and `print(placement)` show those texts, and `save(path)` writes them.
 
-- **Levels** go from the inside out: `Topology("chip", node=Level(2, "nvswitch", bw=900), rack=Level(2, "ib", bw=50))`. `shape="ring"` joins the members without a switch.
+- **Levels** go from the inside out: `Topology("chip").group("node", 2, "nvswitch", bw=900).group("rack", 2, "ib", bw=50)`. `shape="ring"` joins the members without a switch.
 - **A key** is what stands before the colon in [a line of a placement](../placements/lines.md), and the value what stands after it: `{"node,chip": "ffn"}`, `{"a -> chip": "h"}`. A line without a colon is cut after the arrow: `{"k ->": "whole"}`. Two lines for one level are a list: `{"chip": ["head", "ffn"]}`.
 - **Without lines**, every device computes everything.
 - **From a file:** `Placement(model, Path("a.topo.moonlet"), Path("a.place.moonlet"))`. A `str` is the text itself. A topology with memories or single links has to be such a text.
@@ -37,11 +37,11 @@ from mlp import mlp
 
 from moonlet.model import build
 from moonlet.placement import Placement, compile
-from moonlet.topology import Level, Topology
+from moonlet.topology import Topology
 
 if __name__ == "__main__":
     model = build(mlp, {"tok": 8, "hidden": 4, "ffn": 16})
-    cluster = Topology("chip", node=Level(2, "nvswitch", bw=900), rack=Level(2, "ib", bw=50))
+    cluster = Topology("chip").group("node", 2, "nvswitch", bw=900).group("rack", 2, "ib", bw=50)
     p = Placement(model, cluster, {"node": "tok"})
     for axis in ("ffn", "hidden"):
         q = p | {"chip": axis}

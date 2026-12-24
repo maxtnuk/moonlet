@@ -3,7 +3,7 @@
 from moonlet.model import build
 from moonlet.ops import silu
 from moonlet.placement import Placement, compile
-from moonlet.topology import Level, Topology
+from moonlet.topology import Topology
 
 
 def step[kv, h](q: {kv, h}, kc: {kv, h}):
@@ -13,7 +13,7 @@ def step[kv, h](q: {kv, h}, kc: {kv, h}):
 
 
 model = build(step, {"kv": 4, "h": 8})
-chips = Topology("chip", node=Level(2, "nvswitch"))
+chips = Topology("chip").group("node", 2, "nvswitch")
 
 if __name__ == "__main__":
     plan = compile(Placement(model, chips, {"chip": ["kv", "kc.new.kv"]}))

@@ -21,7 +21,7 @@ from moonlet.dtypes import bf16, f16, f64, i32, i64
 from moonlet.model import System, UpTo, build
 from moonlet.ops import convert, dot, silu
 from moonlet.placement import Placement, compile
-from moonlet.topology import Level, Topology
+from moonlet.topology import Topology
 from moonlet.weights import Params, Stack
 
 ROOT = Path(__file__).parents[1]
@@ -31,7 +31,7 @@ SIZES = {"tok": UpTo(5), "head": 4, "h": 3, "ctx": 8}
 
 def compiled(devices: int) -> System:
     lines = decode.LINES if devices > 1 else {}
-    return compile(Placement(build(decode.decode, SIZES), Topology("chip", node=Level(devices, "nvswitch", bw=900)), lines))
+    return compile(Placement(build(decode.decode, SIZES), Topology("chip").group("node", devices, "nvswitch", bw=900), lines))
 
 
 def numbers(*shape: int, seed: int):
@@ -222,7 +222,7 @@ def alike[t, h](x: {t, h}, p: Scale[h], p_k: {h}) -> {t, h}:
 
 
 def plan_of(model, **more: int) -> System:
-    return compile(Placement(build(model, {"t": 2, "h": 2} | more), Topology("chip", node=Level(2, "nvswitch")), {"chip": "h"}))
+    return compile(Placement(build(model, {"t": 2, "h": 2} | more), Topology("chip").group("node", 2, "nvswitch"), {"chip": "h"}))
 
 
 @pytest.mark.parametrize("name", ["p.k", "p_k"])

@@ -7,7 +7,7 @@ from moonlet.errors import ModelError
 from moonlet.model import build
 from moonlet.ops import dot, flatten, rename, softmax
 from moonlet.placement import Placement, compile
-from moonlet.topology import Level, Topology
+from moonlet.topology import Topology
 
 # made-up numbers: measure those of your hardware
 HARDWARE = Hardware(
@@ -29,7 +29,7 @@ def attention[tok, hidden, head, hd, all, t](
 
 if __name__ == "__main__":
     model = build(attention, {"tok": 512, "hidden": 1024, "head": 8, "hd": 128, "all": 1024})
-    p = Placement(model, Topology("chip", node=Level(4, "nvswitch", bw=900)))
+    p = Placement(model, Topology("chip").group("node", 4, "nvswitch", bw=900))
     found, refused = {}, {}
     for axis in ("tok", "hidden", "head", "hd", "all", "heads"):
         try:

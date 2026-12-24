@@ -5,7 +5,7 @@ import numpy as np
 from moonlet.model import build
 from moonlet.ops import dot, exp, maximum, outer, sqrt, sum
 from moonlet.placement import Placement, compile
-from moonlet.topology import Level, Topology
+from moonlet.topology import Topology
 from moonlet.weights import Params
 
 
@@ -36,7 +36,7 @@ def attention[hidden, head, key, val](
 
 
 model = build(attention, {"hidden": 8, "head": 4, "key": 3, "val": 2})
-chips = Topology("chip", node=Level(2, "nvswitch"))
+chips = Topology("chip").group("node", 2, "nvswitch")
 
 # each chip has half of the heads, and keeps its half of S for the next token
 heads = Placement(model, chips, {"chip": ["head", "S.new.head"]})

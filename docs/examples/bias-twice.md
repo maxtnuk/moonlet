@@ -11,7 +11,7 @@ def layer[tok, h, c](x: {tok, h}, W: {h, c}, b: {c}) -> {tok, c}:
 
 
 model = build(layer, {"tok": 4, "h": 6, "c": 3})
-chips = Topology("chip", node=Level(2, "nvswitch"))
+chips = Topology("chip").group("node", 2, "nvswitch")
 placement = Placement(model, chips, {"chip": "h"})
 ```
 

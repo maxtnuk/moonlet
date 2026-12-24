@@ -2,7 +2,7 @@
 
 from moonlet.model import build
 from moonlet.placement import Placement, compile
-from moonlet.topology import Level, Topology
+from moonlet.topology import Topology
 
 
 def double[tok, h](x: {tok, h}) -> {tok, h}:
@@ -10,7 +10,7 @@ def double[tok, h](x: {tok, h}) -> {tok, h}:
 
 
 model = build(double, {"tok": 5, "h": 4})
-chips = Topology("chip", node=Level(2, "nvswitch"))
+chips = Topology("chip").group("node", 2, "nvswitch")
 
 if __name__ == "__main__":
     plan = compile(Placement(model, chips, {"chip": "tok"}))
