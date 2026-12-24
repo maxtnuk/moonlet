@@ -130,9 +130,12 @@ def constants(text: str) -> Constants:
 def wrong_constants(constants: Constants) -> str | None:
     """What is wrong with them."""
 
-def estimate(plan: str, constants: Constants) -> list[tuple[str, str, float | None, str | None]]:
-    """For every instruction: where it is, its name, and its seconds or why there are none. A plan that cannot be counted raises
-    `ValueError`."""
+type Lanes = tuple[float, float, float | None, list[tuple[str, float, str]]]
+"""One line after the other, overlapped, and the part of the communication that is hidden; and what is not: where, for how long, and why."""
+
+def estimate(plan: str, constants: Constants, loaded: bool) -> tuple[list[tuple[str, str, float | None, str | None]], Lanes | None]:
+    """For every instruction: where it is, its name, and its seconds or why there are none. If all have a time, then also when they
+    run. With `loaded`, a `load` takes no time. A plan that cannot be counted raises `ValueError`."""
 
 def operations() -> list[tuple[str, str | None, str | None, int, str | None]]:
     """The operations that a program can call by name: the name, the argument for the axis to work along, the one for

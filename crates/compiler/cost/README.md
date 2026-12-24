@@ -6,6 +6,7 @@ How long would each instruction of a plan take on your hardware? This crate and 
 |---|---|
 | know which of two placements is faster, by an estimate | [Estimate the cost](../../../docs/cost.md) |
 | know the formulas | [Formulas for estimates](../../../docs/cost/models.md) |
+| know how much of the communication is hidden | [Does computing hide the communication?](../../../docs/cost/overlap.md) |
 | know how far off they are | [Errors of an estimate](../../../docs/cost/measured.md) |
 | only count bytes and multiplications | [Facts about every instruction](../../../docs/cost/facts.md) |
 

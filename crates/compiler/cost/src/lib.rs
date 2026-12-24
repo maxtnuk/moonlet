@@ -1,17 +1,19 @@
 //! Computes **facts** about every instruction of a Moonlet system IR ([`facts`]); a [`CostModel`] that you write turns them into time.
 //!
 //! Facts exclude everything that depends on the communication algorithm (ring, tree): how many bytes each link carries is up to the model.
-//! Only single instructions are timed. Overlap between communications and the total running time are not covered.
+//! Only single instructions are timed. [`schedule`] puts them one after the other, or lets computing and communicating overlap.
 //! Nothing here has been compared with measured times, so every time is an estimate.
 
 mod error;
 mod facts;
 pub mod json;
 pub mod models;
+mod schedule;
 pub mod table;
 
 pub use error::Error;
 pub use facts::facts;
+pub use schedule::{schedule, Exposed, Loaded, Schedule};
 pub use moonlet::topology::{Bandwidth, Shape};
 pub use moonlet::ReduceOrder;
 
@@ -37,6 +39,18 @@ pub struct Fact {
     pub at: String,
     pub binary: String,
     pub work: Work,
+    /// The instructions that have to be done before, by their numbers among all facts.
+    pub after: Vec<usize>,
+    /// The numbers of the devices that do it. Those that communicate with each other stand together: the first
+    /// [`CommFacts::group_size`] are the first group, and so on.
+    pub devices: Vec<usize>,
+}
+
+impl Fact {
+    /// How many devices begin it together.
+    pub(crate) fn together(&self) -> usize {
+        if let Work::Comm(c) = &self.work { c.group_size } else { 1 }
+    }
 }
 
 /// What an instruction does.

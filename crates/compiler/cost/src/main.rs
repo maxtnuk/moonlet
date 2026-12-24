@@ -1,14 +1,15 @@
 //! Prints a table of estimated times per instruction for each system IR file, and a comparison if there are several.
 
 use moonlet_cost::models::{Basic, ConstantsError, Ring};
-use moonlet_cost::{facts, json, table, Fact};
+use moonlet_cost::{facts, json, table, Fact, Loaded};
 use moonlet::{ParseError, System};
 use std::io::{self, ErrorKind, Write};
 use thiserror::Error;
 
 const USAGE: &str = "usage:
-  moonlet-cost --constants <constants file> <plan> …
-  moonlet-cost --facts <plan> …                       facts only, as JSON";
+  moonlet-cost --constants <constants file> [--loaded] <plan> …
+  moonlet-cost --facts <plan> …                       facts only, as JSON
+  --loaded: the inputs are on the devices already, so that load takes no time";
 
 /// Every way to fail. The texts are what the user sees.
 #[derive(Debug, Error)]
@@ -32,12 +33,13 @@ fn read(p: &str) -> Result<String, Failure> {
 }
 
 fn run() -> Result<String, Failure> {
-    let (mut constants, mut only_facts, mut names) = (None, false, vec![]);
+    let (mut constants, mut only_facts, mut loaded, mut names) = (None, false, false, vec![]);
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--constants" => constants = args.next(),
             "--facts" => only_facts = true,
+            "--loaded" => loaded = true,
             x if x.starts_with('-') => return Err(Failure::Usage),
             _ => names.push(a),
         }
@@ -56,7 +58,8 @@ fn run() -> Result<String, Failure> {
     }
     let path = constants.ok_or(Failure::Usage)?;
     let basic = Basic::parse(&read(&path)?).map_err(|error| Failure::Constants { file: path.clone(), error })?;
-    let models: &table::Models = &[("basic", &basic), ("ring", &Ring)];
+    let without_load = Loaded(basic.clone());
+    let models: &table::Models = &[("basic", if loaded { &without_load } else { &basic }), ("ring", &Ring)];
     let mut out: Vec<_> = files.iter().map(|(name, f)| table::instrs(name, f, models)).collect();
     if files.len() > 1 {
         out.push(table::compare(&files, models));

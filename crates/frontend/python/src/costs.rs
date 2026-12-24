@@ -2,7 +2,7 @@
 
 use moonlet::System;
 use moonlet_cost::models::Basic;
-use moonlet_cost::{Seconds, facts};
+use moonlet_cost::{CostModel, Loaded, Seconds, facts, schedule};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use std::collections::BTreeMap;
@@ -32,16 +32,27 @@ pub(crate) fn wrong_constants(constants: Constants) -> Option<String> {
     basic(constants).check().err().map(|e| e.to_string())
 }
 
-/// For every instruction: where it is, its name, and its seconds or why there are none.
+/// Where an instruction is, its name, and its seconds or why there are none.
+type Timed = (String, &'static str, Option<Seconds>, Option<String>);
+
+/// One line after the other, overlapped, and the part of the communication that is hidden; and what is not: where, for how long, and why.
+type Lanes = (Seconds, Seconds, Option<f64>, Vec<(String, Seconds, String)>);
+
+/// The times of all instructions, and when they run if all have one. With `loaded`, a `load` takes no time.
 #[pyfunction]
-#[allow(clippy::type_complexity)]
-pub(crate) fn estimate(py: Python, plan: &str, constants: Constants) -> PyResult<Vec<(String, &'static str, Option<Seconds>, Option<String>)>> {
+pub(crate) fn estimate(py: Python, plan: &str, constants: Constants, loaded: bool) -> PyResult<(Vec<Timed>, Option<Lanes>)> {
     let model = basic(constants);
+    let without_load = Loaded(model.clone());
     py.detach(|| {
+        let model: &dyn CostModel = if loaded { &without_load } else { &model };
         let all = facts(&System::parse("plan", plan).map_err(wrong)?).map_err(wrong)?;
-        Ok(all.into_iter().map(|f| {
-            let time = f.work.time(&model).map_err(|e| e.to_string());
-            (f.at, f.work.kind(), time.as_ref().ok().copied(), time.err())
-        }).collect())
+        let times: Vec<_> = all.iter().map(|f| f.work.time(model)).collect();
+        let known: Option<Vec<Seconds>> = times.iter().map(|t| t.as_ref().ok().copied()).collect();
+        let lanes = known.map(|known| {
+            let s = schedule(&all, &known);
+            (s.one_by_one, s.overlapped, s.hidden, s.exposed.into_iter().map(|e| (e.at.clone(), e.seconds, e.to_string())).collect())
+        });
+        let timed = all.into_iter().zip(times).map(|(f, t)| (f.at, f.work.kind(), t.as_ref().ok().copied(), t.err().map(|e| e.to_string())));
+        Ok((timed.collect(), lanes))
     })
 }
