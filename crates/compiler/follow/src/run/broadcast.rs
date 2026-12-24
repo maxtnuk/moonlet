@@ -7,13 +7,18 @@
 //!
 //! What the other ranks had there is gone. If the system gives all of them this value anyway, the broadcast changes nothing, and it is only told
 //! in a note. But a program can also do an exchange of the system in this way, so what is missing after one is no mistake for sure.
+//!
+//! An input can be handed out whole although the system gives each rank only a piece of it. That is told too, with the bytes. What each rank cuts
+//! from it is followed as any other tensor, so another piece than that of the system is still a mistake.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 use moonlet::Type;
+use crate::compute::Proof;
 use crate::log::{Arg, Call, Tensor};
 use crate::piece::Piece;
 use crate::run::{Run, State};
+use crate::run::count::width;
 use crate::run::end::NAMED;
 use crate::run::spread::within;
 use crate::system::Program;
@@ -27,17 +32,24 @@ pub(super) struct Root {
 
 /// What the ranks of a group have in the system of a value that one of them hands to the others.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Has {
+pub(super) enum Has {
     Loaded,
     Somewhere,
+    /// It loads a piece of what it gets.
+    Divided,
 }
 
-/// A value that the ranks have in the system without the broadcast.
+/// The bytes that a rank gets, and those that it loads in the system.
+type Bytes = Option<[usize; 2]>;
+
+/// A value that the ranks have in the system without this.
 pub(super) struct Handed {
+    how: &'static str,
     has: Has,
     /// Whether all ranks of the run were there.
     all: bool,
     name: String,
+    bytes: Bytes,
 }
 
 impl Call {
@@ -53,14 +65,23 @@ impl Call {
 }
 
 impl Program {
-    /// Whether device `r` has all cells of this piece in the system.
-    fn there(&self, p: &Piece, r: usize) -> Option<Has> {
+    /// Whether device `r` has all cells of this piece in the system, or loads some of them.
+    pub(super) fn there(&self, p: &Piece, r: usize) -> Option<Has> {
         if !p.sums.is_empty() {
             return None;
         }
         let loaded = self.loads.values().flatten().filter(|(id, _)| *id == p.of).map(|(_, ty)| (Has::Loaded, ty));
         let fits = |ty: &Type| !ty.is_partial() && self.holds(ty, r) && self.fixed(ty, r).is_ok_and(|own| within(&p.fixed, &own));
-        loaded.chain(self.named(p.of).iter().map(|(_, ty)| (Has::Somewhere, ty))).find(|(_, ty)| fits(ty)).map(|x| x.0)
+        loaded.chain(self.named(p.of).iter().map(|(_, ty)| (Has::Somewhere, ty))).find(|(_, ty)| fits(ty)).map(|x| x.0).or_else(|| self.own_of(p, r).map(|_| Has::Divided))
+    }
+}
+
+impl Program {
+    /// The name and the type of the input that device `r` loads, if this piece has all cells of it.
+    fn own_of(&self, p: &Piece, r: usize) -> Option<(&String, &Type)> {
+        let own = |id: usize, ty: &Type| id == p.of && !ty.is_padded() && self.holds(ty, r) && self.fixed(ty, r).is_ok_and(|own| within(&own, &p.fixed));
+        let all = self.loads.iter().flat_map(|(name, all)| all.iter().map(move |x| (name, x)));
+        all.filter(|_| p.sums.is_empty()).find(|(_, (id, ty))| own(*id, ty)).map(|(name, (_, ty))| (name, ty))
     }
 }
 
@@ -77,7 +98,7 @@ impl Run<'_> {
         let (known, node) = (from.given.clone(), from.node);
         if calls.len() > 1 {
             match &known {
-                Ok(all) => self.handed(calls, places, all),
+                Ok(all) => self.handed(calls, places, all, &sent.dtype.clone()),
                 Err(e) if e.told => {}
                 Err(e) => {
                     let text = format!("broadcast of something else than the system has: {}", e.because(&places[number]));
@@ -93,7 +114,7 @@ impl Run<'_> {
     }
 
     /// The ranks have the value `all` now, which is a piece of each of these.
-    fn handed(&mut self, calls: &[(usize, usize)], places: &[String], all: &[Piece]) {
+    fn handed(&mut self, calls: &[(usize, usize)], places: &[String], all: &[Piece], dtype: &str) {
         let program = self.program;
         let mut best: Option<(Has, &Piece)> = None;
         for p in all {
@@ -102,11 +123,14 @@ impl Run<'_> {
                 best = Some((has, p));
             }
         }
-        if let Some((has, p)) = best {
+        if let Some((Has::Divided, p)) = best {
+            let ranks: Vec<usize> = calls.iter().map(|c| c.0).collect();
+            self.handed_input("broadcast", &ranks, calls.len() == self.ranks.len(), p, dtype);
+        } else if let Some((has, p)) = best {
             // a piece and the whole of it have two names
             let same = |ty: &Type| !ty.is_partial() && program.fixed(ty, calls[0].0).is_ok_and(|own| own == p.fixed);
             let name = program.named(p.of).iter().find(|(_, ty)| same(ty)).map_or_else(|| program.name(p), |x| x.0.to_string());
-            self.handed.push(Handed { has, all: calls.len() == self.ranks.len(), name });
+            self.handed.push(Handed { how: "broadcast", has, all: calls.len() == self.ranks.len(), name, bytes: None });
         } else {
             let text = format!("broadcast of {}, which not all of these ranks have in the system", program.name(&all[0]));
             calls.iter().zip(places).for_each(|(c, place)| self.say_of_value(false, c.0, place, text.clone()));
@@ -123,20 +147,48 @@ impl Run<'_> {
         }
     }
 
+    /// Each of these ranks got the cells that it loads in the system, and perhaps more.
+    pub(super) fn handed_input(&mut self, how: &'static str, ranks: &[usize], all: bool, p: &Piece, dtype: &str) {
+        let program = self.program;
+        let mut handed: Vec<Handed> = vec![];
+        for r in ranks {
+            let Some((name, ty)) = program.own_of(p, *r) else { continue };
+            let own = program.machine.local_shape(ty).ok().map(|n| n.iter().product::<usize>());
+            let bytes = own.zip(width(dtype)).map(|(own, width)| [p.shape().iter().product::<usize>() * width, own * width]);
+            handed.push(Handed { how, has: Has::Divided, all, name: name.clone(), bytes });
+            let rank = &mut self.ranks[*r];
+            rank.received.insert(name.clone());
+            // that it has more cells than the system gives it is what the note says
+            if let Some(text) = rank.whole.remove(name) {
+                self.found.iter_mut().filter(|(proof, f)| *proof == Proof::Missing && f.text == text).for_each(|(_, f)| f.ranks.retain(|x| x != r));
+            }
+        }
+        self.found.retain(|(_, f)| !f.ranks.is_empty());
+        self.handed.extend(handed);
+    }
+
     /// One line for each kind, since a model has as many inputs as weights.
     pub(super) fn broadcasts(&self) -> Vec<String> {
-        let kinds: BTreeSet<(Has, bool)> = self.handed.iter().map(|x| (x.has, x.all)).collect();
-        kinds.into_iter().map(|(has, all)| {
-            let mut names: Vec<&str> = vec![];
-            for x in self.handed.iter().filter(|x| (x.has, x.all) == (has, all)) {
-                if !names.contains(&x.name.as_str()) {
-                    names.push(&x.name);
-                }
+        // of the bytes and the ranks of an input the largest numbers count
+        let mut kinds: BTreeMap<_, Vec<(&str, Bytes)>> = BTreeMap::new();
+        for x in &self.handed {
+            let names = kinds.entry((x.how, x.has, x.all)).or_default();
+            match names.iter_mut().find(|(name, _)| *name == x.name) {
+                Some((_, bytes)) => *bytes = bytes.zip(x.bytes).map(|(a, b)| if b[0] > a[0] { b } else { a }),
+                None => names.push((&x.name, x.bytes)),
             }
+        }
+        kinds.into_iter().map(|((how, has, all), names)| {
             let more = if names.len() > NAMED { format!(" and {} more", names.len() - NAMED) } else { String::new() };
+            let named = names.iter().take(NAMED).map(|x| x.0).collect::<Vec<_>>().join(", ");
             let who = if all { "every device" } else { "every device that takes part" };
-            let has = if has == Has::Loaded { "loads" } else { "has" };
-            format!("broadcast of {}{more}, which {who} {has} in the system", names[..names.len().min(NAMED)].join(", "))
+            let bytes = names.iter().try_fold([0; 2], |n, x| Some([n[0] + x.1?[0], n[1] + x.1?[1]]));
+            let bytes = bytes.filter(|[gets, own]| gets != own).map_or(String::new(), |[gets, own]| format!(". A rank gets {gets} bytes, and in the system it loads {own}"));
+            match has {
+                Has::Loaded => format!("{how} of {named}{more}, which {who} loads in the system"),
+                Has::Somewhere => format!("{how} of {named}{more}, which {who} has in the system"),
+                Has::Divided => format!("{how} of {named}{more}, of which {who} loads its piece in the system{bytes}"),
+            }
         }).collect()
     }
 }
@@ -251,6 +303,60 @@ begin 1 c10d::_allgather_base_(output_tensor=%4:float32[4,2]&3, input_tensor=%3)
             (k.to_string(), text)
         };
         told(SYSTEM, &[log(0), log(1)]).starts_with("matches")
+    }
+
+    /// Rank 0 reads all of `w`, of which each rank loads two rows in the system. The end of the note says how many bytes that are.
+    #[test_case("%1", ["0, start=0, end=2", "0, start=2, end=4"], "" => "matches, 32 and 16 bytes"; "each its rows")]
+    #[test_case("%1", ["0, start=2, end=4", "0, start=0, end=2"], "" => "different"; "the rows of the other")]
+    #[test_case("%1", ["0, start=0, end=2", "0, start=0, end=2"], "" => "different"; "one rank the wrong rows")]
+    #[test_case("%5", ["0, start=0, end=2", "0, start=2, end=4"], "" => "different"; "a buffer from before")]
+    #[test_case("%1", ["0, start=0, end=2", "0, start=2, end=4"], "aten::mul_(self=!%1, other=2.0) -> %1 @ g.py:1\n" => "unclear"; "a computed value")]
+    fn a_whole_input(cut: &str, own: [&str; 2], before: &str) -> String {
+        let log = |k: usize| {
+            let w = if k == 0 { format!("input w %1:float32[4,2]&1 at [0,0]\n{before}") } else { "aten::zeros(size=[4, 2], dtype=none) -> %1:float32[4,2]&1 @ f.py:1\n".into() };
+            // rank 0 has the right cells in both
+            let cut = if k == 0 { "%1" } else { cut };
+            let text = format!("moonlet log 1\nrank {k} of 2\ninput x %0:float32[4,2]&0 at [0,0]\n{w}aten::clone(self=%1, memory_format=none) -> %5:float32[4,2]&5 @ f.py:1
+begin 0 c10d::broadcast_(tensors=[%1], root_rank=0, root_tensor=0, config=none) group 0 [0,1] @ f.py:2\nwaited 0
+aten::slice(self=%0, dim=0, start={}, end={}, step=1) -> %2:float32[2,2]&0 @ f.py:3
+aten::slice(self={cut}, dim={}, step=1) -> %6:float32[2,2]&{} @ f.py:3
+aten::mul(self=%2, other=%6) -> %3:float32[2,2]&2 @ f.py:4
+begin 1 c10d::_allgather_base_(output_tensor=%4:float32[4,2]&3, input_tensor=%3) group 0 [0,1] @ f.py:5\nwaited 1\nresult %4\nfinished\n", 2 * k, 2 * k + 2, own[k], &cut[1..]);
+            (k.to_string(), text)
+        };
+        let said = told(SYSTEM, &[log(0), log(1)]);
+        if said == "matchesbroadcast of w, of which every device loads its piece in the system. A rank gets 32 bytes, and in the system it loads 16" {
+            "matches, 32 and 16 bytes".into()
+        } else {
+            said.split(':').next().unwrap().into()
+        }
+    }
+
+    /// A square input, so that a cut along the other axis gives as many cells.
+    #[test_case(0 => true; "along the axis that the system divides")]
+    #[test_case(1 => false; "along the other one")]
+    fn a_cut_along(dim: usize) -> bool {
+        let system = "\
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load w ← ext → w : {tok:4/chip, h:4} f32
+  chip:e1: scale w[tok/chip, h] by=0.5 → y : {tok:4/chip, h:4} f32  after(chip:ld1)
+  return y
+";
+        let log = |k: usize| {
+            let w = if k == 0 { "input w %1:float32[4,4]&1 at [0,0]" } else { "aten::zeros(size=[4, 4], dtype=none) -> %1:float32[4,4]&1 @ f.py:1" };
+            let cut = if dim == 0 { "float32[2,4]&1" } else { "float32[4,2]&1 strides [4,1]" };
+            let text = format!("moonlet log 1\nrank {k} of 2\n{w}
+begin 0 c10d::broadcast_(tensors=[%1], root_rank=0, root_tensor=0, config=none) group 0 [0,1] @ f.py:2\nwaited 0
+aten::slice(self=%1, dim={dim}, start={}, end={}, step=1) -> %2:{cut} @ f.py:3
+aten::reshape(self=%2, shape=[2, 4]) -> %3:float32[2,4]&3 @ f.py:3
+aten::mul(self=%3, other=0.5) -> %4:float32[2,4]&4 @ f.py:4\nresult %4\nfinished\n", 2 * k, 2 * k + 2);
+            (k.to_string(), text)
+        };
+        told(system, &[log(0), log(1)]).starts_with("matches")
     }
 
     const RIGHT_COPY: &str = "c10d::broadcast_(tensors=[%5], root_rank=0, root_tensor=0, config=none)";

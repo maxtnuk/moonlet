@@ -53,14 +53,19 @@ impl Program {
 
     /// All of an input that the system divides, if the tensor has these cells: a program can load a whole weight and take its own piece later.
     pub(crate) fn whole_input(&self, said: Said, id: Id, ty: &Type) -> Result<Option<Result<Piece, Misfit>>, Error> {
+        let dim = |axes: &Vec<usize>| axes.iter().flat_map(|k| Digit::all(ty.axes[*k].name.as_str(), ty.axes[*k].size.actual().expect("all sizes were looked at"))).collect();
+        Ok(self.whole_order(said, ty)?.map(|order| Ok(Piece { of: id, dims: order?.iter().map(dim).collect(), fixed: Default::default(), sums: vec![] })))
+    }
+
+    /// Which axes the dimensions of such a tensor are.
+    pub(crate) fn whole_order(&self, said: Said, ty: &Type) -> Result<Option<Result<Order, Misfit>>, Error> {
         let all: Option<Vec<usize>> = ty.axes.iter().map(|a| a.size.actual()).collect();
         let Some(all) = all.filter(|_| !ty.is_padded() && said.whole.is_none() && said.start.is_none_or(|s| s.iter().all(|k| *k == 0))) else { return Ok(None) };
         if all == self.machine.local_shape(ty)? {
             return Ok(None);
         }
-        let dim = |axes: &Vec<usize>| axes.iter().flat_map(|k| Digit::all(ty.axes[*k].name.as_str(), all[*k])).collect();
         Ok(match said.order(ty, &all) {
-            Ok(order) => Some(Ok(Piece { of: id, dims: order.iter().map(dim).collect(), fixed: Default::default(), sums: vec![] })),
+            Ok(order) => Some(Ok(order)),
             Err(open @ Misfit::Open { .. }) => Some(Err(open)),
             Err(_) => None,
         })

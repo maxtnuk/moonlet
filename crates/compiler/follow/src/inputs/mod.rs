@@ -28,7 +28,7 @@ pub struct Input {
     pub entry: Vec<(usize, usize)>,
     /// The type in the system: of the `load`, or of the `pad` after it if the rank has a piece with padding.
     pub ty: Type,
-    /// The cells that this rank should have, along each axis of the type. Those after its end are padding, which has to be 0.
+    /// The cells that this rank should have, along each axis of the type: those of its piece, or all if it read the whole input. Those after its end are padding, which has to be 0.
     pub block: Vec<Range<usize>>,
     /// For each dimension of the tensor, which axes of the type it has, the first of which counts most.
     pub order: Order,
@@ -45,10 +45,20 @@ pub fn inputs(system: &System, logs: &[(String, String)], known: &Instructions) 
             let Event::Input { name, tensor, start, whole, axes } = event else { continue };
             let Some((id, ty)) = program.loaded(&name, rank).first().copied() else { continue };
             let said = Said { shape: &tensor.shape, start: start.as_deref(), whole: whole.as_deref(), axes: axes.as_deref() };
-            let Ok(Held { ty, order, .. }) = program.held(said, *id, ty, rank)? else { continue };
-            let sizes = program.piece(*id, &ty, rank)?.shape();
-            let block: Vec<_> = program.start(&ty, rank)?.iter().zip(&sizes).map(|(s, n)| *s..s + n).collect();
-            let all_cells = program.fixed(&ty, rank)?.is_empty() && (axes.is_some() || order.iter().flatten().is_sorted());
+            let (ty, order, block, is_whole) = match program.held(said, *id, ty, rank)? {
+                Ok(Held { ty, order, .. }) => {
+                    let sizes = program.piece(*id, &ty, rank)?.shape();
+                    let block: Vec<_> = program.start(&ty, rank)?.iter().zip(&sizes).map(|(s, n)| *s..s + n).collect();
+                    let is_whole = program.fixed(&ty, rank)?.is_empty();
+                    (ty, order, block, is_whole)
+                }
+                Err(_) => {
+                    let Some(Ok(order)) = program.whole_order(said, ty)? else { continue };
+                    let block = ty.axes.iter().map(|a| 0..a.size.actual().expect("all sizes were looked at")).collect();
+                    (ty.clone(), order, block, true)
+                }
+            };
+            let all_cells = is_whole && (axes.is_some() || order.iter().flatten().is_sorted());
             let (source, whole, entry) = match program.entries.get(&name) {
                 Some(e) => (e.source.clone(), e.whole_of(&ty), e.entry.clone()),
                 None => (name.clone(), ty.clone(), vec![]),
@@ -101,5 +111,19 @@ program
             inputs(&system, &logs, &moonlet::ops::known()).unwrap().iter().map(|i| i.said).collect::<Vec<_>>()
         };
         assert_eq!((said("[8,3]&0"), said("[3,8]&0"), said("[3,8]&0 axes k,tok")), (vec![true; 2], vec![false; 2], vec![true; 2]));
+    }
+
+    /// Rank 1 loads the last rows in the system, and has them all.
+    #[test]
+    fn more_than_its_piece() {
+        let system = System::parse("f", SYSTEM).unwrap();
+        let of = |input: &str| {
+            let logs = [0, 1].map(|k| (String::new(), format!("moonlet log 1\nrank {k} of 2\ninput x %0:float32{input}\n")));
+            inputs(&system, &logs, &moonlet::ops::known()).unwrap().into_iter().filter(|i| i.rank == 1).map(|i| (i.block, i.order, i.said)).collect::<Vec<_>>()
+        };
+        assert_eq!(of("[8,3]&0 at [0,0]"), [(vec![0..8, 0..3], vec![vec![0], vec![1]], true)]);
+        assert_eq!(of("[3,8]&0"), [(vec![0..8, 0..3], vec![vec![1], vec![0]], false)]);
+        assert_eq!(of("[8,3]&0 at [4,0]"), []);
+        assert_eq!(of("[7,3]&0"), []);
     }
 }

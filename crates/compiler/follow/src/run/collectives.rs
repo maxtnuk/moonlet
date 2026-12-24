@@ -41,7 +41,7 @@ impl<'a> Run<'a> {
         let rank = &mut self.ranks[r];
         let k = rank.started.len();
         let number = rank.started.iter().filter(|s| s.group == group && !s.is_message()).count();
-        let mut s = Started { work, group: group.clone(), number, reduce, strides, moves: None, sent: None, spread: None, root: None, given: Err(Lost::new(false, "", &call.place)), step: None, node: None, targets: vec![], made: None, nodes: vec![], waited: false, asked: None, call };
+        let mut s = Started { work, group: group.clone(), number, reduce, strides, moves: None, sent: None, spread: None, root: None, scatter: None, given: Err(Lost::new(false, "", &call.place)), step: None, node: None, targets: vec![], made: None, nodes: vec![], waited: false, asked: None, call };
         if let Some((moves, sent, targets)) = s.call.collective() {
             s.given = rank.read(&sent, &s.call.place, self.program, Reader::Exchange(moves));
             s.step = rank.step(&sent);
@@ -56,6 +56,9 @@ impl<'a> Run<'a> {
             s.targets = if s.call.op == "c10d::broadcast_" { vec![root.sent.clone()] } else { vec![] };
             s.node = self.node_of(r, &root.sent);
             s.root = Some(root);
+        } else if let Some((number, sent, target)) = s.call.scatter() {
+            s.scatter = Some(self.scatter(r, number, sent, &s.call.place));
+            s.targets = vec![target];
         } else if s.call.op != "c10d::send" {
             // it could write to any of them
             s.targets = s.call.args.iter().flat_map(|(_, a)| a.tensors()).map(|(t, _)| t.clone()).collect();
@@ -65,6 +68,7 @@ impl<'a> Run<'a> {
         terms.iter().for_each(|x| self.parts_unknown(r, x, &s.call.op, &s.call.place));
         if let Some(e) = self.inside_of(r) {
             s.spread.iter_mut().for_each(|x| x.lose(&e));
+            s.scatter = None;
             (s.given, s.step, s.node) = (Err(e), None, None);
         }
         let message = s.message();
@@ -122,7 +126,7 @@ impl<'a> Run<'a> {
         if first.spread.is_some() && self.meet_spread(calls, &places) {
             return self.say_scrambled(calls, &places);
         }
-        if self.meet_broadcast(calls, &places) {
+        if self.meet_broadcast(calls, &places) || self.meet_scatter(calls, &places) {
             return self.say_scrambled(calls, &places);
         }
         let of = |(r, k): &(usize, usize)| &self.ranks[*r].started[*k];
@@ -364,6 +368,9 @@ impl Started {
         }
         if self.root.is_some() {
             return "broadcast";
+        }
+        if self.scatter.is_some() {
+            return "scatter";
         }
         self.moves.map_or(self.call.op.split_once("::").map_or(&self.call.op, |x| x.1), |m| m.name())
     }
