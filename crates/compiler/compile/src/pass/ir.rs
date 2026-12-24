@@ -4,7 +4,6 @@ use super::Context;
 use crate::divided::Divided;
 use crate::error::IrError;
 use moonlet::System;
-use moonlet_logical::flat::Compute;
 use moonlet_logical::Flat;
 use std::collections::HashSet;
 use std::fmt::{self, Display, Formatter};
@@ -107,7 +106,7 @@ impl Sealed for Flat {
                 if let Some(n) = s.compute.reads().into_iter().find(|n| !known.contains(n)) {
                     return Err(IrError::Unfit(format!("{}: '{s}' reads {n}, which is not there", f.name)));
                 }
-                if let Compute::Repeat { function, .. } = &s.compute && !functions.contains(function.as_str()) {
+                if let Some((function, _)) = s.compute.repeats() && !functions.contains(function.as_str()) {
                     return Err(IrError::Unfit(format!("{} repeats {function}, which has to come before it", f.name)));
                 }
                 for o in &s.outputs {

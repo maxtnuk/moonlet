@@ -6,6 +6,7 @@ use common::*;
 use moonlet::System;
 use moonlet::ops::{ForTools, InParts, Instructions};
 use moonlet_compile::{Context, Failure, Flat, Ir, IrError, Pass, Pipeline, PipelineError, Mistake, Placement, Problem};
+use moonlet_logical::{flatten, File, Options};
 use std::path::Path;
 use std::sync::Arc;
 use test_case::test_case;
@@ -169,6 +170,63 @@ fn names_in_a_loop() {
     let loops = system((cx, flat(model)));
     assert!(loops.to_string().contains(": loop l_2:2 carry x_in@l_2=y → "), "{loops}");
     assert_eq!(lines(&loops.unroll().unwrap()), lines(&one_by_one));
+}
+
+/// What `flatten` makes with its option `loops`.
+fn flat_with_loops(model: &str) -> Flat {
+    flatten(&File::parse(model).unwrap(), Options { loops: true, ..Options::default() }).unwrap().0
+}
+
+const TOKENS: &str = "m(x, u):\n  return x * u\n\ng(s, x, w):\n  s = s * x + w\n  return s, silu(s)\n\nf(x : {tok:3, t:8}, s : {t}, w : {t}, u : {layer:4, t}):\n  s = repeat m over layer (s ; u)\n  y, all = repeat g over tok (s ; x * 2, w)\n  return y, all\n";
+
+/// Layers that have to be a loop are one also if nobody asks for other loops, for any number of threads. The devices that have the state do
+/// all rounds.
+#[test]
+fn layers_that_are_always_a_loop() {
+    let t = topology("level chip device\nlevel node = chip × 2  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n");
+    let mut cx = Context::new("place f on G:\n  node: layer\n  chip: t\n".parse().unwrap(), t);
+    let one = system((cx.clone(), flat_with_loops(TOKENS)));
+    let text = one.to_string();
+    let line = text.lines().find(|l| l.contains(": loop ")).unwrap_or_else(|| panic!("{text}"));
+    assert_eq!(text.matches(": loop ").count(), 1, "{text}");
+    assert!(line.contains(" l:3 carry s@l=") && line.contains("@node:1, ") && one.verify().unwrap().violations.is_empty(), "{text}");
+    cx.threads = 4;
+    assert_eq!(system((cx.clone(), flat_with_loops(TOKENS))).to_string(), text);
+    cx.loops = true;
+    assert_eq!(system((cx, flat_with_loops(TOKENS))).to_string().matches(": loop ").count(), 3);
+}
+
+/// Only what somebody reads is made for all rounds, and each element type has its ones once. Numbers need no other ones.
+#[test_case("y, a, b", &["f32"], 2; "one type twice")]
+#[test_case("y, a", &["f32"], 1; "a result that nobody reads")]
+#[test_case("y, i", &[], 1; "numbers")]
+#[test_case("y, i, a, c", &["f32", "bf16"], 3; "three types")]
+fn the_ones_of_a_loop(returned: &str, ones: &[&str], made: usize) {
+    let model = format!("g(s, x):\n  s = s * x\n  return s, silu(s), exp(s), convert(s, to=bf16), position(t) * 2\nf(x : {{tok:3, t:8}}, s : {{t}}):\n  y, a, b, c, i = repeat g over tok (s ; x * 2)\n  return {returned}\n");
+    let text = system((four_chips("f(x : {t:8}):\n  return x\n", "  chip: t\n").0, flat_with_loops(&model))).to_string();
+    let types: Vec<&str> = text.lines().filter(|l| l.contains(": convert y.ones[")).map(|l| l.split("} ").nth(1).unwrap().split(' ').next().unwrap()).collect();
+    assert_eq!((&types[..], text.matches(": mul y.ones").count()), (ones, made), "{text}");
+}
+
+/// A loop waits for what it gives back without computing anything with it.
+#[test]
+fn a_loop_that_yields_what_it_was_given() {
+    let model = "g(s, x, w):\n  return w, s * x\nf(x : {tok:3, t:8}, s : {t}, w : {t}):\n  y, all = repeat g over tok (s ; x * 2, w)\n  z = y * 2\n  return z, all\n";
+    let one = system((four_chips("f(x : {t:8}):\n  return x\n", "  chip: t\n").0, flat_with_loops(model)));
+    assert!(one.verify().unwrap().violations.is_empty(), "{one}");
+}
+
+/// Other layers cannot be a loop, and these cannot be written one by one.
+#[test_case(&TOKENS.replace("tok:3", "tok:4"), "  chip: tok\n", "not supported yet: a loop over tok, which is divided, so other devices compute other layers"; "the axis of the layers is divided")]
+#[test_case("g(s, x, w):\n  s = s * x\n  return s, w\nf(x : {tok:4, t:8}, s : {t}, w : {t}):\n  y, z = repeat g over tok (s, w ; x * 2)\n  return y, z\n", "  chip: tok\n", "not supported yet: f: x is read as a whole, but the layers of tok are divided"; "a value is computed from the entries")]
+#[test_case("g(s, x):\n  return x, s\nf(x : {t:8}, s : {t}):\n  y, z = repeat g over tok (s, x ;)\n  y = y * 2\n  z = z * 2\n  return y, z\n\ndim tok:3\n", "  chip: t\n", "the layers of g cannot be a loop: a layer gives back what it gets, so there is nothing to repeat"; "nothing is computed")]
+#[test_case("g(s, x):\n  s = s + rename(x, t -> k)\n  return s, silu(s)\nf(x : {tok:3, t:8}):\n  y, all = repeat g over tok (convert(position(k), to=f32) ; x * 2)\n  return y, all\n\ndim k:8\n", "  chip: t\n", "the layers of g have to give what they get"; "divided after the first layer")]
+#[test_case(&TOKENS.replace("  y, all", "  z = x * 2\n  y, all").replace("; x * 2", "; z"), "  z → chip: t\n", "f: the layers read z, of which a line of the placement asks for pieces"; "pieces of what the layers look up")]
+#[test_case(&TOKENS.replace("x : {tok:3,", "x : {k:4,").replace("; x * 2", "; rename(x * 2, k -> tok)").replace("w : {t}", "w : {t}, e : {tok:4}").replace("return y, all\n", "return y, all, e * 2\n").replace("e * 2\n", "e2\n").replace("  y, all =", "  e2 = e * 2\n  y, all ="), "  chip: k\n", "f: the layers look up entries of "; "what the layers look up is divided under another name")]
+#[test_case("g(s, x, w):\n  return w, s * x\nf(x : {tok:3, t:8}, s : {t}, w : {t}):\n  y, all = repeat g over tok (s ; x * 2, w)\n  return y, all\n", "  chip: t\n", "f returns its input w, which is divided"; "an input goes through the layers")]
+fn no_loop_is_possible(model: &str, lines: &str, why: &str) {
+    let found = refused((four_chips("f(x : {t:8}):\n  return x\n", lines).0, flat_with_loops(model)));
+    assert!(found.contains(why), "{found}");
 }
 
 /// Layers that cannot be a loop are written one by one, and a warning says why.

@@ -220,3 +220,66 @@ fn an_input_that_a_loop_loads() {
 ";
     assert_eq!(found(model, lines), "");
 }
+
+/// The model reads the values of single layers, and never makes a tensor of all. A system with a loop has to, and reads its entries.
+const ENTRIES: &str = "g(s, x):\n  s = s * x\n  return s, exp(s)\n\nf(x : {tok:3, u:2}, s : {u}):\n  last, all = repeat g over tok (s ; x * 1)\n  y = all[tok=1] * 3\n  return last, y\n";
+
+const ENTRIES_SYSTEM: &str = "  \
+  chip:ld1: load x ← ext → x : {tok:3, u:2} f32 ^
+  chip:ld2: load s ← ext → s : {u:2} f32 ^
+  chip:e1: scale x[tok, u] by=1 → x1 : {tok:3, u:2} f32 ^  after(chip:ld1)
+  chip:p1: position axis=tok → p : {tok:3} i32 ^
+  chip:p2: select p[tok] axis=tok index=0 → n0 : {} i32 ^  after(chip:p1)
+  chip:p3: scale p[tok] by=0 → z : {tok:3} i32 ^  after(chip:p1)
+  chip:p4: offset z[tok] by=1 → i : {tok:3} i32 ^  after(chip:p3)
+  chip:p5: convert i[tok] → one : {tok:3} f32 ^  after(chip:p4)
+  chip:lp1: loop l:3 carry c=s, m=n0 → last : {u:2} f32 ^, end : {} i32 ^, all : {tok:3, u:2} f32 ^  after(chip:ld2, chip:e1, chip:p2, chip:p5)
+    chip:b1: lookup x1[tok, u], m[] axis=tok → xl : {u:2} f32 ^
+    chip:b2: mul c[u], xl[u] → t : {u:2} f32 ^  after(chip:b1)
+    chip:b3: exp t[u] → r : {u:2} f32 ^  after(chip:b2)
+    chip:b4: offset m[] by=1 → n : {} i32 ^
+    chip:b5: mul one[tok/l], r[u] → r.l : {tok:3/l, u:2} f32 ^chip  after(chip:b3)
+    yield t, n, r.l
+  chip:p6: select p[tok] axis=tok index=1 → k : {} i32 ^  after(chip:p1)
+  chip:e2: select all[tok, u] axis=tok index=1 → at : {u:2} f32 ^  after(chip:lp1)
+  chip:e3: scale at[u] by=3 → y : {u:2} f32 ^  after(chip:e2)
+  return last, y
+";
+
+/// Also if the model has the tensor, because something else reads all of it.
+#[test_case(ENTRIES; "the model has only the entry")]
+#[test_case(&ENTRIES.replace("  y = all[tok=1] * 3\n", "  y = one_of(all)\n").replace("f(x", "one_of(all : {tok, u}):\n  return all[tok=1] * 3\n\nf(x"); "the model has both")]
+fn one_entry_of_all_rounds(model: &str) {
+    let looked_up = [("select all[tok, u] axis=tok index=1", "lookup all[tok, u], k[] axis=tok"), ("after(chip:lp1)\n  chip:e3", "after(chip:lp1, chip:p6)\n  chip:e3")];
+    for text in [ENTRIES_SYSTEM.to_string(), changed(ENTRIES_SYSTEM, &looked_up)] {
+        assert_eq!(found(model, &text), "");
+    }
+    // the first line that is wrong is not the loop
+    for text in [changed(ENTRIES_SYSTEM, &[("all[tok, u] axis=tok index=1", "all[tok, u] axis=tok index=2")]), changed(ENTRIES_SYSTEM, &looked_up).replace("tok index=1", "tok index=2")] {
+        assert!(found(model, &text).starts_with("chip:e3 | "), "{}", found(model, &text));
+    }
+    // the values of other rounds
+    let wrong = found(model, &changed(ENTRIES_SYSTEM, &[("yield t, n,", "yield c, n,")]));
+    assert!(wrong.starts_with("chip:b") || wrong.starts_with("chip:e3 | ") || wrong.starts_with("the system returns last"), "{wrong}");
+}
+
+/// Along another axis of the same size it is no round.
+#[test]
+fn an_entry_of_another_axis() {
+    let square = |t: &str| t.replace("u:2", "u:3");
+    let wrong = changed(&square(ENTRIES_SYSTEM), &[("select all[tok, u] axis=tok index=1 → at : {u:3}", "select all[tok, u] axis=u index=1 → at0 : {tok:3}"), ("  chip:e3: scale at[u] by=3 → y : {u:3} f32 ^  after(chip:e2)", "  chip:e4: rename at0[tok] tok→u → at : {u:3} f32 ^  after(chip:e2)\n  chip:e3: scale at[u] by=3 → y : {u:3} f32 ^  after(chip:e4)")]);
+    assert_eq!(found(&square(ENTRIES), &square(ENTRIES_SYSTEM)), "");
+    assert_ne!(found(&square(ENTRIES), &wrong), "");
+}
+
+/// The other axis of the same size, in the model and in the system.
+#[test]
+fn an_entry_of_the_other_axis_in_both() {
+    let model = ENTRIES.replace("u:2", "u:3").replace("all[tok=1]", "all[u=1]");
+    let lines = changed(&ENTRIES_SYSTEM.replace("u:2", "u:3"), &[("select all[tok, u] axis=tok index=1 → at : {u:3}", "select all[tok, u] axis=u index=1 → at : {tok:3}"), ("scale at[u] by=3 → y : {u:3}", "scale at[tok] by=3 → y : {tok:3}")]);
+    assert_eq!(found(&model, &lines), "");
+    // the model has the tensor of all rounds too
+    let both = |t: &str| t.replace("return last, y", "return last, y, all");
+    assert_eq!(found(&both(&model), &both(&lines)), "");
+    assert_ne!(found(&both(&model.replace("all[u=1]", "all[u=2]")), &both(&lines)), "");
+}

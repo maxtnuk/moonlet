@@ -50,8 +50,10 @@ impl Divided {
             good(v.shape.partial.is_empty(), || format!("{name}: {} stays a partial sum", v.name))?;
             good(v.place.group.is_none_or(|g| g < groups), || format!("{name}: the devices of {}", v.name))?;
         }
+        // a layer can give the same value to the next one and to the outside
+        let f_is_repeated = *name != self.plan.functions[TOP].name;
         let fits = b.returned.iter().all(|r| b.values.has(r.value) && r.how.fits(&b.values[r.value].shape));
-        let known = |k: usize| !b.returned[..k].iter().any(|r| r.value == b.returned[k].value);
+        let known = |k: usize| f_is_repeated || !b.returned[..k].iter().any(|r| r.value == b.returned[k].value);
         good(fits && !b.returned.is_empty() && (0..b.returned.len()).all(known), || format!("{name}: the returned values"))?;
         if *name != self.plan.functions[TOP].name {
             return Ok(());
@@ -82,10 +84,13 @@ impl Divided {
     }
 
     fn check_repeat(&self, b: &Body, name: &str, r: &Repeat) -> Result<(), IrError> {
-        let Repeat { function, axis, first, others, uses, makes, layers, loops } = r;
-        good(uses.iter().all(|k| *k <= others.len()), || format!("{name}: what a layer reads"))?;
-        good([*first, *makes].into_iter().chain(others.iter().map(|a| a.value())).all(|v| b.values.has(v)), || format!("{name}: a value of a repeat"))?;
+        let Repeat { function, axis, first, others, uses, layers, loops, .. } = r;
+        good(uses.iter().all(|k| *k < first.len() + others.len()), || format!("{name}: what a layer reads"))?;
+        good(first.iter().copied().chain(r.results()).chain(others.iter().map(|a| a.value())).all(|v| b.values.has(v)), || format!("{name}: a value of a repeat"))?;
         good(self.bodies.has(*function) && self.plan.axes.has(*axis), || format!("{name}: what a repeat calls"))?;
+        let returned = self.bodies[*function].returned.len();
+        good(!first.is_empty() && first.len() == r.makes.len() && first.len() <= returned && r.joined.iter().all(|(k, _)| (first.len()..returned).contains(k)), || format!("{name}: the results of a repeat"))?;
+        good(!r.always || loops.len() <= 1, || format!("{name}: a repeat that is one loop"))?;
         let groups = self.groups(r);
         let next = |l: usize, r: &super::Run| (r.first == l && r.count > 0 && groups.get(l..l + r.count)?.iter().all(|g| *g == r.group)).then_some(l + r.count);
         good(loops.is_empty() || loops.iter().try_fold(0, next) == Some(*layers), || format!("{name}: the loops of a repeat"))
@@ -215,7 +220,7 @@ mod tests {
     #[test_case(|d| loops(d)[1].group = Some(0), Some("the loops of a repeat"); "a loop on other devices")]
     #[test_case(|d| loops(d).clear(), None; "layers one by one")]
     #[test_case(|d| if let Step::Repeat(Repeat { uses, .. }) = repeat(d) { uses.push(2) }, Some("what a layer reads"); "use")]
-    #[test_case(|d| if let Step::Repeat(Repeat { first, .. }) = repeat(d) { *first = FAR }, Some("a value of a repeat"); "first value")]
+    #[test_case(|d| if let Step::Repeat(Repeat { first, .. }) = repeat(d) { first[0] = FAR }, Some("a value of a repeat"); "first value")]
     #[test_case(|d| if let Step::Repeat(Repeat { function, .. }) = repeat(d) { *function = FunctionId::FAR }, Some("what a repeat calls"); "function")]
     #[test_case(|d| if let Step::Pad { from, makes } = &mut d.bodies[TOP].steps[0] { std::mem::swap(from, makes) }, Some("the padding of"); "padding is removed")]
     #[test_case(|d| if let Step::Compute { reads, .. } = &mut d.bodies[TOP].steps[1] { reads[1] = ValueId::new(1) }, Some("matmul"); "an operand without its padding")]

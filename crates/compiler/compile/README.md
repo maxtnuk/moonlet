@@ -279,6 +279,18 @@ chip:lp2: loop l:1..2 carry x@l=residual2@0.to1 → residual2@2 : {tok:4, hidden
 
 Each round loads its own weights. Written out again, which `moonlet split` does first, these are the same lines as without the option. Layers are written one by one, with a warning that says why, if a layer gives back what it gets, or if two `repeat`s read the same stack of weights. Layers that the logical file writes out one by one stay as they are.
 
+A `repeat` over tokens gives a value for each of them, and reads its entries of values that are computed. For that, the loop counts its rounds:
+
+```text
+chip:lp1: loop l:5 carry s@l=s, s@l.count=last.start → last : {h:2} f32 ^, last.end : {} i32 ^, all : {tok:5, h:2} f32 ^  after(…)
+  chip:e1@l: lookup last_mul[tok, h], s@l.count[] axis=tok → x@l : {h:2} f32 ^
+  …
+  chip:e5@l: mul last.ones1[tok/l], step_2@l[h] → step_2@l.all1 : {tok:5/l, h:2} f32  after(chip:e3@l)
+  yield s_2@l, s@l.next, step_2@l.all1
+```
+
+`last.ones1` is 1 everywhere, and the product with it only adds the axis `tok`. The other axes can be divided. If `tok` is, or if every layer reads its own entry of an input, the layers are written one by one, and a warning says so. Such a loop is not written out again: `moonlet split` leaves it in the program of every device. It is compared with the layers written out, so with very many rounds (more than 100000 lines) a warning says that it was not compared.
+
 ### The names of the results
 
 A single value that is returned has the name of the function, here `mlp`, whatever the model calls it and however it is divided. So results of two placements can be compared, and `moonlet run` writes a file of the same name.

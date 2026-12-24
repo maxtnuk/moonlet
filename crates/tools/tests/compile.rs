@@ -509,3 +509,71 @@ fn an_axis_without_a_size(args: &[&str], shape: &str, good: bool) {
         assert!(err.contains("f.logical.moonlet:4:3: the axis t of x has no size, so f cannot be compiled") && !err.contains("warning"), "{err}");
     }
 }
+
+/// Layers that give several values, or read entries of what is computed, are one loop with `--loops`. The reference has none.
+#[test_case("g(s, x):\n  s = s * x\n  return s, s", "  a, b = repeat g over tok (s ; x * 1)\n  return a, b\n", 1; "one value for the next layer and the outside")]
+#[test_case("g(a, b, x):\n  return b, a * x, b + x", "  a, b, c = repeat g over tok (s, w ; x * 1)\n  return a, b, c\n", 1; "two values that change places")]
+#[test_case("g(a, x):\n  return a, a * x", "  a, c = repeat g over tok (s * 1 ; x * 1)\n  return a, c\n", 1; "a value that stays")]
+#[test_case("g(a, x, w):\n  return w, a * x, x, w", "  a, c, d, e = repeat g over tok (s ; x * 1, w)\n  a = a * 1\n  return a, c, d, e\n", 1; "layers that give back what they get")]
+#[test_case("g(a, x):\n  a = a * x\n  return a, convert(a, to=bf16), position(h) * 2", "  a, c, i = repeat g over tok (s ; x * 1)\n  c = convert(c, to=f32)\n  i = convert(i, to=f32)\n  return a, c, i\n", 1; "other element types")]
+#[test_case("g(a, x):\n  a = a * x\n  return a, exp(a), silu(a)", "  _a, c, e = repeat g over tok (s ; x * 1)\n  return e\n", 1; "only one result is read")]
+#[test_case("g(a, x):\n  a = a * x\n  return a, exp(a)", "  a, c = repeat g over tok (s ; x * 1)\n  e, y = repeat g over tok (a ; c)\n  z = c[tok=2]\n  return e, y, z\n", 2; "a loop after a loop, and one entry")]
+#[test_case("g(a, x):\n  return a * x", "  return repeat g over tok (s ; x * 1)\n", 1; "one value and entries that are computed")]
+#[test_case("g(a, b):\n  return a * b, a + b", "  a, b = repeat g over tok (s, w ;)\n  return a, b\n", 1; "nothing that depends on the number of the layer")]
+#[test_case("k(a, x):\n  return a * x\ng(a, x):\n  a = repeat k over d (a ; x)\n  return a, exp(a)", "  a, c = repeat g over tok (s ; x * 1)\n  return a, c\n", 1; "layers inside of a layer")]
+#[test_case("g(count, x):\n  s = count * x\n  s_in = s + x\n  return s_in, s", "  last = x * 1\n  ones = x * 2\n  a, c = repeat g over tok (s ; last)\n  e = ones * c\n  return a, e\n", 1; "names that a loop uses itself")]
+#[test_case("g(a, x):\n  a = a * x\n  return a, outer(a, convert(position(tok), to=f32))", "  a, c = repeat g over tok (s ; x * 1)\n  y = c[tok=1]\n  return a, y\n", 0; "results that are no tensor")]
+#[test_case("k(a, x):\n  return a * x\ng(a, w, x):\n  a = repeat k over d (a ; w)\n  return a, a * x", "  a, c = repeat g over tok (s ; v, x * 1)\n  return a, c\n", 0; "entries of an input for layers in a layer")]
+#[test_case("g(a, x):\n  a = a * x\n  return a, exp(a)", "  a, c = repeat g over tok (s ; x)\n  return a, c\n", 0; "entries of an input")]
+#[test_case("g(a, x):\n  a = a + rename(x, h -> k)\n  return a, exp(a)", "  z = convert(position(k), to=f32)\n  a, c = repeat g over tok (z ; x * 1)\n  return a, c\n", 0; "divided only after the first layer")]
+fn layers_that_have_to_be_a_loop(functions: &str, lines: &str, loops: usize) {
+    let dir = folder(&this_test());
+    let model = format!("dim tok:4, h:3, k:3, d:2\n{functions}\nf(x : {{tok, h}}, s : {{h}}, w : {{h}}, v : {{d, h}}):\n{lines}");
+    std::fs::write(dir.join("f.logical.moonlet"), model).unwrap();
+    let place = |file: &str, topology: &str, lines: &str| {
+        std::fs::write(dir.join(format!("{file}.topo.moonlet")), topology).unwrap();
+        let place = dir.join(format!("{file}.place.moonlet"));
+        std::fs::write(&place, format!("use f.logical.moonlet\nuse {file}.topo.moonlet\nplace f on G:\n{lines}")).unwrap();
+        place
+    };
+    let whole = compile(&place("one", ALONE, ""));
+    let text = compile_with(&["--loops"], &place("many", NODES, "  chip: h\n"));
+    assert_eq!(text.matches(": loop l:").count(), loops, "{text}");
+    same(&dir, &whole, &text);
+}
+
+/// What `--loops` says about layers that are written one by one all the same.
+#[test_case(4, "x", "chip: h", "f.logical.moonlet:7:10: warning: the layers of g are written one by one and not as a loop: x is an input of which single entries are read"; "an input")]
+#[test_case(4, "x * 1", "chip: h", "f.place.moonlet: warning: layers are written one by one and not as a loop: the layers of g have to give what they get"; "divided after the first layer")]
+#[test_case(1, "x * 1", "chip: h", ""; "one layer is no loop")]
+fn why_there_is_no_loop(tok: usize, x: &str, line: &str, why: &str) {
+    let dir = folder(&this_test());
+    std::fs::write(dir.join("f.logical.moonlet"), format!("dim tok:{tok}, h:4, k:4\ng(a, x):\n  a = a + rename(x, h -> k)\n  return a, exp(a)\nf(x : {{tok, h}}):\n  z = convert(position(k), to=f32)\n  a, c = repeat g over tok (z ; {x})\n  return a, c\n")).unwrap();
+    std::fs::write(dir.join("g.topo.moonlet"), NODES).unwrap();
+    let place = dir.join("f.place.moonlet");
+    std::fs::write(&place, format!("use f.logical.moonlet\nuse g.topo.moonlet\nplace f on G:\n  {line}\n")).unwrap();
+    let (code, out, err) = moonlet(&["compile", "--loops", s(&place)]);
+    assert_eq!((code, out.contains(": loop ")), (0, false), "{err}");
+    assert!(err.contains(why) && err.is_empty() == why.is_empty(), "{err}");
+    // and nothing else is different
+    assert_eq!(out, compile(&place));
+}
+
+/// A mistake in the placement is told once, as without `--loops`; and a loop can be compiled that has too many rounds to be compared.
+#[test]
+fn loops_that_cannot_be_compared() {
+    let dir = folder(&this_test());
+    let place = dir.join("f.place.moonlet");
+    let compiled = |tok: usize, line: &str, options: &[&str]| {
+        std::fs::write(dir.join("f.logical.moonlet"), format!("dim tok:{tok}, h:4\ng(a, x):\n  a = a + x\n  return a, exp(a)\nf(x : {{tok, h}}, s : {{h}}):\n  a, c = repeat g over tok (s ; x * 1)\n  return a, c\n")).unwrap();
+        std::fs::write(dir.join("g.topo.moonlet"), NODES).unwrap();
+        std::fs::write(&place, format!("use f.logical.moonlet\nuse g.topo.moonlet\nplace f on G:\n  {line}\n")).unwrap();
+        moonlet(&[&["compile"], options, &[s(&place)]].concat())
+    };
+    let (with, without) = (compiled(4, "chip: tok", &["--loops"]), compiled(4, "chip: tok", &[]));
+    assert_eq!((with.0, &with), (1, &without));
+    for (tok, why) in [(20_000, "without loops, the program would have more than 100000 instructions"), (200_000, "which cannot be written out: ")] {
+        let (code, out, err) = compiled(tok, "chip: h", &["--loops"]);
+        assert!(code == 0 && out.contains(&format!(": loop l:{tok} carry ")) && err.contains("warning: the result was not compared with the model") && err.contains(why), "{err}");
+    }
+}

@@ -13,23 +13,23 @@ use std::collections::HashMap;
 
 impl<'a> Divider<'a> {
     /// Notes what makes each result whole. `repeated`: it is that of a layer, which the next one reads as it is. Gives what a device
-    /// has of the first one.
-    pub(super) fn returned(&mut self, w: &mut Work<'a>, repeated: bool) -> Res<Shape> {
+    /// has of them.
+    pub(super) fn returned(&mut self, w: &mut Work<'a>, repeated: bool) -> Res<Vec<Shape>> {
         let f = w.function;
-        if f.returns.is_empty() || repeated && f.returns.len() > 1 {
-            return self.fail(w.site, format!("not supported yet: {} returns {} values", f.name, f.returns.len()), "a function that is repeated can return one, and that which is placed any number but none");
+        if f.returns.is_empty() {
+            return self.fail(w.site, format!("not supported yet: {} returns no value", f.name), "");
         }
         let mut sources: Vec<(ValueId, &str)> = vec![];
         let new = if repeated { HashMap::new() } else { new_names(f) };
         for name in &f.returns {
             let id = self.read(w, name)?;
             let source = self.source(w, id);
-            if let Some((_, other)) = sources.iter().find(|(s, _)| *s == source) {
+            if let Some((_, other)) = sources.iter().find(|(s, _)| *s == source && !repeated) {
                 let what = if other == name { format!("{name} twice") } else { format!("{other} and {name}, which are one value") };
                 return self.fail(w.site, format!("{} returns {what}. A result is found by its name, so it can be there only once", f.name), "return it once");
             }
             sources.push((source, name));
-            if f.returns.len() > 1 && !is_input(f, name) && own_name(f, name).is_none() {
+            if !repeated && f.returns.len() > 1 && !is_input(f, name) && own_name(f, name).is_none() {
                 return self.fail(w.site, format!("{} returns several values, and result {} has no name in it", f.name, sources.len()), "write a line 'name = …' for it, and return the name: the file with the result is called so");
             }
             let how = if repeated { Gathering::default() } else { self.made_whole(w, name, id, source)? };
@@ -39,13 +39,12 @@ impl<'a> Divider<'a> {
             let name = new.get(name.as_str()).map_or_else(|| local(&w.body.values[id].name), |input| ValueName { suffix: vec![Name::new(NEW).expect("letters")], ..local(input) });
             w.body.returned.push(Returned { value: id, how, name });
         }
-        let first = w.body.returned[0].value;
         if repeated {
-            self.no_pieces(w, first, "the next layer reads")?;
+            w.body.returned.iter().try_for_each(|r| self.no_pieces(w, r.value, "the next layer reads"))?;
         } else {
             (0..w.body.returned.len()).for_each(|k| w.name_result(w.body.returned[k].value));
         }
-        Ok(w.body.values[first].shape.clone())
+        Ok(w.body.returned.iter().map(|r| w.body.values[r.value].shape.clone()).collect())
     }
 
     /// How a returned value becomes whole, but for the axes that a line of the placement keeps divided. It is `source`, perhaps changed
@@ -75,16 +74,22 @@ impl<'a> Divider<'a> {
         while let Some(from) = w.body.steps.iter().find_map(|s| s.copied(v)) {
             v = from;
         }
-        while let Some((function, first, others)) = w.body.steps.iter().find_map(|s| match s {
-            Step::Repeat(r) if r.makes == v => Some((&r.function, &r.first, &r.others)),
-            _ => None,
-        }) {
-            let body = &self.bodies.iter().find(|(f, _)| f == function).expect("a repeat looks at its function first").1;
-            v = match body.passed_on().index() {
-                0 => *first,
-                k if k <= others.len() => others[k - 1].value(),
-                _ => return v,
-            };
+        let passed = |v: ValueId| w.body.steps.iter().find_map(|s| if let Step::Repeat(r) = s { Some((r, r.makes.iter().position(|m| *m == v)?)) } else { None });
+        while let Some((r, mut k)) = passed(v) {
+            let returned = &self.bodies.iter().find(|(f, _)| *f == r.function).expect("a repeat looks at its function first").1.returned;
+            // from the last layer back to the first
+            let from = (0..r.layers).find_map(|_| match returned[k].value.index() {
+                n if n < r.first.len() => {
+                    k = n;
+                    None
+                }
+                n => Some(r.others.get(n - r.first.len()).map(|a| a.value())),
+            });
+            match from {
+                Some(Some(other)) => v = other,
+                Some(None) => return v,
+                None => v = r.first[k],
+            }
         }
         v
     }

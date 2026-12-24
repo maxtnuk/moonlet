@@ -218,18 +218,17 @@ impl Plan {
         match step {
             Step::Pad { from, .. } | Step::Gather { from, .. } => vec![read(*from)],
             Step::Compute { reads, .. } => reads.iter().map(|v| read(*v)).collect(),
-            Step::Repeat(Repeat { axis, layers, first, others, uses, makes, .. }) => {
-                let given = |k: usize| k.checked_sub(1).map(|k| others[k]);
+            Step::Repeat(r @ Repeat { axis, layers, first, uses, makes, .. }) => {
                 if !self.divides_layers(*axis) {
-                    return uses.iter().map(|k| read(given(*k).map_or(*first, |a| a.value()))).collect();
+                    return uses.iter().map(|k| read(r.given(*k).map_or_else(|a| a.value(), |k| first[k]))).collect();
                 }
                 let one = |l: usize, k: usize| {
-                    let (value, layer) = match given(k) {
-                        None if l == 0 => (*first, None),
-                        None => (*makes, Some(l - 1)),
-                        Some(Argument::Shared(v)) => (v, None),
+                    let (value, layer) = match r.given(k) {
+                        Ok(k) if l == 0 => (first[k], None),
+                        Ok(k) => (makes[k], Some(l - 1)),
+                        Err(Argument::Shared(v) | Argument::Lookup(v)) => (v, None),
                         // it is loaded where the layer is
-                        Some(Argument::Entry(_)) => return None,
+                        Err(Argument::Entry(_)) => return None,
                     };
                     Some(Read { value, layer, by: self.group(l) })
                 };

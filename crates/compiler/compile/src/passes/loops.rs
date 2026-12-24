@@ -22,7 +22,8 @@
 //!       layer 2: written as loop 2
 //! ```
 //!
-//! If [`Context::loops`] is not set, it changes nothing.
+//! If [`Context::loops`] is not set, it changes nothing but what the model itself asks for:
+//! [`Compute::Loop`](moonlet_logical::flat::Compute::Loop).
 //!
 //! # What is decided here
 //!
@@ -36,20 +37,26 @@
 //!   400 layers would be written only to be put together again.
 
 use crate::divided::{Divided, Run, Step, TOP};
+use crate::error::Mistake;
 use crate::pass::{Context, Outcome};
 use crate::plan::table::{Id, ValueId};
 use moonlet_logical::{Pos, Problem};
 
 /// See [`Run`].
 pub(crate) fn run(cx: &Context, mut ir: Divided) -> Outcome<Divided> {
-    if !cx.loops {
-        return Ok((ir, vec![]));
-    }
-    let mut warnings = vec![];
+    let (mut warnings, mut problems) = (vec![], vec![]);
     let mut number = 0;
     for k in 0..ir.bodies[TOP].steps.len() {
         let Step::Repeat(r) = &ir.bodies[TOP].steps[k] else { continue };
+        if !cx.loops && !r.always {
+            continue;
+        }
         if let Some(why) = ir.one_by_one(k) {
+            if r.always {
+                let message = format!("the layers of {} cannot be a loop: {why}", ir.plan.functions[r.function].name);
+                problems.push(Mistake::at(&ir.origin(TOP, k).site, message).help("write the layers out: the model was flattened with the option loops"));
+                continue;
+            }
             let message = format!("the layers of {} are written one by one and not as a loop: {why}", ir.plan.functions[r.function].name);
             warnings.push(Problem { warning: true, ..Problem::error(Pos::NONE, message) });
             continue;
@@ -59,14 +66,15 @@ pub(crate) fn run(cx: &Context, mut ir: Divided) -> Outcome<Divided> {
             r.loops = found;
         }
     }
-    Ok((ir, warnings))
+    if problems.is_empty() { Ok((ir, warnings)) } else { Err(problems) }
 }
 
 impl Divided {
     /// Why the layers of step number `step` cannot be a loop.
     fn one_by_one(&self, step: usize) -> Option<&'static str> {
         let Step::Repeat(r) = &self.bodies[TOP].steps[step] else { return None };
-        if self.bodies[r.function].passed_on().index() < self.plan.functions[r.function].values.ids().count() {
+        let inputs = self.plan.functions[r.function].values.ids().count();
+        if self.bodies[r.function].returned.iter().all(|x| x.value.index() < inputs) {
             return Some("a layer gives back what it gets, so there is nothing to repeat");
         }
         if self.repeats().any(|other| other.makes != r.makes && other.entries().any(|v| r.has_entry(v))) {

@@ -1,5 +1,6 @@
 //! The model as expressions: layers are written out, and every expression remembers the line of the model that it comes from.
 
+use super::stack::Stacks;
 use super::{text, Expr, Exprs, Id, Stack};
 use crate::Unclear;
 use moonlet_logical::flat::{Compute, Flat, FlatFunction, Site, Step, Value};
@@ -71,13 +72,16 @@ impl<'a> Model<'a> {
             let mut values = f.inputs.iter().map(|i| &i.value).chain(f.steps.iter().flat_map(|s| &s.outputs));
             returned.push((id, values.find(|v| v.name == *name).expect("a flat program returns its values").clone()));
         }
-        let mut model = Model { flat, function: f, origins: r.origins, named: r.named, returned, stacks: HashMap::new() };
-        model.stacks = model.find_stacks(exprs);
-        Ok(model)
+        let stacks = r.stacks().all();
+        Ok(Model { flat, function: f, origins: r.origins, named: r.named, returned, stacks })
     }
 }
 
 impl<'a> Reader<'a, '_> {
+    fn stacks(&self) -> Stacks<'_, 'a> {
+        Stacks { exprs: self.exprs, flat: self.flat, origins: &self.origins }
+    }
+
     /// `layer`: what follows the names, such as `@2`.
     fn origin(&mut self, id: Id, layer: &str, value: Value, site: &Site, made: Option<Rc<Made<'a>>>, entry: Option<(String, usize)>) {
         let name = format!("{}{layer}", value.name);
@@ -147,10 +151,16 @@ impl<'a> Reader<'a, '_> {
                 if let Some(Held::Layers(all)) = held.get(input.as_str()) {
                     return Ok(vec![Held::One(all[*index])]);
                 }
-                let id = self.exprs.add(Expr::select(one(input)?, axis, *index, elem));
+                let input = one(input)?;
+                if let Some((_, all)) = self.stacks().of(input).filter(|(along, all)| along == axis && index < &all.len()) {
+                    return Ok(vec![Held::One(all[*index])]);
+                }
+                let id = self.exprs.add(Expr::select(input, axis, *index, elem));
                 self.origin(id, layer, s.outputs[0].clone(), &s.site, None, Some((axis.clone(), *index)));
                 return Ok(vec![Held::One(id)]);
             }
+            // the loops of a system are compared with layers that are written out
+            Compute::Loop { .. } => return Err(Unclear::unknown(s, "a loop, which flatten writes only with the option loops")),
             Compute::Repeat { function, axis, first, args } => return Ok(vec![self.repeat(s, function, axis, one(first)?, args, held, types)?]),
         };
         let each = s.outputs.iter().enumerate();

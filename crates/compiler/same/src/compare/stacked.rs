@@ -8,19 +8,42 @@ use moonlet::ops::Attr;
 use moonlet::{Instr, Placed};
 
 impl Comparison<'_> {
-    /// The entry that a `lookup` with a known number reads, as the model selects it. `None` for any other line, and for a `lookup` that is in the model.
+    /// The entry that a `select` reads of the values of all rounds, or a `lookup` with a known number of any value, as the model has it. `None` for any
+    /// other line, and for a `lookup` that is in the model.
     pub(super) fn entry(&mut self, i: &Instr) -> Option<Id> {
+        let read = |v| self.lines.values.get(v).copied();
+        if let ("select", [table], [Attr::Axis(axis), Attr::Number(k)]) = (i.op.mnemonic(), i.op.operands(), i.op.attrs()) {
+            return self.round(read(&table.value)?, axis.as_str(), usize::try_from(*k).ok()?);
+        }
         let ([table, ids], [Attr::Axis(axis)]) = (i.op.operands(), i.op.attrs()) else { return None };
         if i.op.mnemonic() != "lookup" || !ids.axes.is_empty() {
             return None;
         }
         let axis = axis.to_string();
-        let read = |v| self.lines.values.get(v).copied();
         let (table, ids) = (read(&table.value)?, read(&ids.value)?);
         let index = usize::try_from(self.exprs.number(ids)?).ok()?;
         let elem = i.out.ty.elem.to_string();
         let as_written = Expr { op: "lookup".into(), attrs: vec![axis.clone()], reads: vec![table, ids], result: 0, elem: elem.clone() };
-        if self.exprs.find(as_written).is_some() { None } else { Some(self.exprs.add(Expr::select(table, &axis, index, elem))) }
+        if self.exprs.find(as_written).is_some() {
+            return None;
+        }
+        Some(self.round(table, &axis, index).unwrap_or_else(|| self.exprs.add(Expr::select(table, &axis, index, elem))))
+    }
+
+    /// What round `k` gave, if `all` are the values of all rounds along `axis`.
+    fn round(&self, all: Id, axis: &str, k: usize) -> Option<Id> {
+        let e = self.exprs.get(all);
+        let here = (e.op == STACK).then(|| (&e.attrs[0], &e.reads));
+        let (along, all) = here.or_else(|| self.model.stacks.iter().find(|(_, id)| **id == all).map(|((axis, all), _)| (axis, all)))?;
+        all.get(k).copied().filter(|id| along == axis && self.exprs.get(*id).elem == e.elem)
+    }
+
+    /// Whether `p` puts together the values of all rounds, and only single ones of them are read. The model can read these without it.
+    pub(super) fn only_entries(&self, p: &Placed) -> bool {
+        let (name, id) = (&p.instr.out.name, self.lines.values[&p.instr.out.name]);
+        let one = |r: &Placed| self.exprs.get(id).reads.contains(&self.lines.values[&r.instr.out.name]);
+        let program = &self.system.program.instrs;
+        self.exprs.get(id).op == STACK && !self.system.returns.contains(name) && program.iter().filter(|r| r.instr.reads().contains(&name)).all(one)
     }
 
     /// The values of all rounds, if `p` puts them together. An error if the rounds multiply them by something else than 1.

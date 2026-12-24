@@ -9,28 +9,41 @@
 //! all = join part, part_2 {tok_1, tok_1 → tok}
 //! ```
 //!
-//! `all` is the stack of `y_l0` and `y_l1` along `tok`.
+//! `all` is the stack of `y_l0` and `y_l1` along `tok`. One entry of it is the value that it was made of: `all[tok=1]` is `y_l1`, however the model
+//! or the system gets it.
 
-use super::{Exprs, Id, Model};
+use super::model::Origin;
+use super::{Exprs, Id};
+use moonlet_logical::flat::Flat;
 use std::collections::HashMap;
 
 /// An axis, and the value of each of its entries.
 pub(crate) type Stack = (String, Vec<Id>);
 
-impl Model<'_> {
+/// What says that a value of the model is a stack.
+pub(super) struct Stacks<'b, 'a> {
+    pub(super) exprs: &'b Exprs,
+    pub(super) flat: &'a Flat,
+    pub(super) origins: &'b HashMap<Id, Origin<'a>>,
+}
+
+impl Stacks<'_, '_> {
     /// All stacks of the model. `exprs` has nothing but the model yet.
-    pub(super) fn find_stacks(&self, exprs: &Exprs) -> HashMap<Stack, Id> {
-        let of = |(id, e): (Id, &super::Expr)| {
-            let (to, from) = e.attrs.split_last().filter(|_| e.op == "join")?;
-            let all = e.reads.iter().zip(from).map(|(part, axis)| self.entry_of(exprs, *part, axis)).collect::<Option<_>>()?;
-            Some(((to.clone(), all), id))
-        };
-        exprs.all().iter().enumerate().filter_map(of).collect()
+    pub(super) fn all(&self) -> HashMap<Stack, Id> {
+        (0..self.exprs.all().len()).filter_map(|id| Some((self.of(id)?, id))).collect()
+    }
+
+    /// If `id` is a stack.
+    pub(super) fn of(&self, id: Id) -> Option<Stack> {
+        let e = self.exprs.get(id);
+        let (to, from) = e.attrs.split_last().filter(|_| e.op == "join")?;
+        let all = e.reads.iter().zip(from).map(|(part, axis)| self.entry_of(*part, axis)).collect::<Option<_>>()?;
+        Some((to.clone(), all))
     }
 
     /// The value that `part` is with a new axis `axis` of one entry.
-    fn entry_of(&self, exprs: &Exprs, part: Id, axis: &str) -> Option<Id> {
-        let e = exprs.get(part);
+    fn entry_of(&self, part: Id, axis: &str) -> Option<Id> {
+        let (exprs, e) = (self.exprs, self.exprs.get(part));
         let [a, b] = e.reads[..] else { return None };
         let axes = |id: Id| self.origins.get(&id).map(|o| &o.value.axes);
         let size = |n: Option<usize>| n.or_else(|| self.flat.sizes.iter().find(|(a, _)| a == axis).map(|x| x.1));

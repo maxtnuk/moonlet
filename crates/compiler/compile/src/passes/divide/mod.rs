@@ -140,6 +140,11 @@ impl<'a> Work<'a> {
     fn name(&self, name: &str) -> Option<Name> {
         self.renamed.get(name).cloned().or_else(|| Name::new(name))
     }
+
+    /// Whether anything reads a value of the flat program.
+    fn reads(&self, name: &str) -> bool {
+        self.function.returns.iter().any(|r| r == name) || self.function.steps.iter().any(|s| s.compute.reads().contains(&name))
+    }
 }
 
 impl<'a> Divider<'a> {
@@ -155,9 +160,9 @@ impl<'a> Divider<'a> {
         Reported
     }
 
-    /// Looks at a function, and gives what a device has of its first result: a repeated function has no other. `given` is what it has of the inputs, if the function
+    /// Looks at a function, and gives what a device has of its results. `given` is what it has of the inputs, if the function
     /// is repeated.
-    fn function(&mut self, id: FunctionId, given: Option<Vec<Shape>>) -> Option<Shape> {
+    fn function(&mut self, id: FunctionId, given: Option<Vec<Shape>>) -> Option<Vec<Shape>> {
         let info = &self.plan.functions[id];
         let f = self.flat.functions.iter().find(|f| f.name == info.name).expect("the plan has functions of this program");
         let repeated = given.is_some();
@@ -189,13 +194,13 @@ impl<'a> Divider<'a> {
             w.body.origins.resize(w.body.steps.len(), k);
         }
         w.site = &f.site;
-        let shape = self.returned(&mut w, repeated).ok()?;
+        let shapes = self.returned(&mut w, repeated).ok()?;
         if let Some((v, site)) = w.whole.iter().find(|(v, _)| w.entries.contains(v)) {
             let name = w.body.values[*v].name.clone();
             return self.fail(site, format!("not supported yet: {}: {name} is read by the layers one by one, and also as a whole", f.name), "").ok();
         }
         self.bodies.push((id, w.body));
-        Some(shape)
+        Some(shapes)
     }
 
     /// Cells that share a scale have to stay together on one device. Looks at the values from number `from` on.

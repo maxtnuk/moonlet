@@ -42,7 +42,7 @@ impl Placement {
         // a function comes after those that it repeats
         for f in flat.functions.iter().rev() {
             if names.contains(f.name.as_str()) {
-                names.extend(f.steps.iter().filter_map(|s| if let Compute::Repeat { function, .. } = &s.compute { Some(function.as_str()) } else { None }));
+                names.extend(f.steps.iter().filter_map(|s| s.compute.repeats().map(|(g, _)| g.as_str())));
                 all.push(f);
             }
         }

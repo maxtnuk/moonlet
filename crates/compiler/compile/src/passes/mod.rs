@@ -92,6 +92,30 @@
 //!   node: layer
 //! ```
 //!
+//! # A program whose layers have to be a loop
+//!
+//! Each layer looks up an entry of a value that is computed, and gives one value of a result.
+//!
+//! ```text
+//! # tokens: model
+//! step(s, x):
+//!   s = s + x
+//!   return s, silu(s)
+//!
+//! tokens(x : {tok:5, h:2}, s : {h}):
+//!   last, all = repeat step over tok (s ; x * 2)
+//!   return last, all
+//! ```
+//! ```text
+//! # tokens: topology
+//! level chip device
+//! level node = chip × 1  nvswitch bw=900
+//! ```
+//! ```text
+//! # tokens: placement
+//! place tokens on G:
+//! ```
+//!
 //! # A program with a condition
 //!
 //! ```text

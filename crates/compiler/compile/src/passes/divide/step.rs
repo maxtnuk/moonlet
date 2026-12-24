@@ -31,7 +31,8 @@ impl<'a> Divider<'a> {
             return self.unsupported(w, s, "divided layers inside of other layers");
         }
         match &s.compute {
-            Compute::Repeat { function, axis, first, args } if !repeated => return self.repeat(w, s, function, axis, first, args),
+            Compute::Repeat { function, axis, first, args } if !repeated => return self.repeat(w, s, (function, axis), std::slice::from_ref(first), args),
+            Compute::Loop { function, axis, first, args } if !repeated => return self.repeat(w, s, (function, axis), first, args),
             Compute::Entry { input, axis, index } if w.stacks.contains_key(input.as_str()) || w.known.get(input.as_str()) == Some(&None) => return self.entry(w, s, input, axis, *index),
             Compute::Cut { input, from, to } => return self.cut(w, s, input, from, to),
             _ => {}
@@ -56,7 +57,7 @@ impl<'a> Divider<'a> {
         for (k, (a, n)) in to.iter().enumerate() {
             let (Some(a), Some(n)) = (Name::new(a), *n) else { return self.unsupported(w, s, &NoInstruction::Size.to_string()) };
             let name = &s.outputs[k].name;
-            if w.function.returns.contains(name) || w.function.steps.iter().any(|s| s.compute.reads().contains(&name.as_str())) {
+            if w.reads(name) {
                 let attrs = vec![Attr::Cut { from: from.clone(), to: a, size: n }, Attr::Number(first as u64)];
                 self.compute(w, Call { step: s, name: "cut", reads: vec![v], had: vec![w.has(v).clone()], attrs, part: Some(k), part_of: None })?;
             }
@@ -113,7 +114,7 @@ fn instruction(c: &Compute) -> Result<(&str, Vec<&str>, Vec<Attr>), NoInstructio
         Compute::Op { def, inputs, attrs } => (def.name(), inputs.iter().map(|x| x.as_str()).collect(), attrs.clone()),
         Compute::Entry { input, axis, index } => ("select", vec![input], vec![axis_of(axis), Attr::Number(*index as u64)]),
         Compute::Cut { .. } => unreachable!("each part is an instruction of its own"),
-        Compute::Repeat { .. } => return Err(NoInstruction::Layers),
+        Compute::Repeat { .. } | Compute::Loop { .. } => return Err(NoInstruction::Layers),
     })
 }
 

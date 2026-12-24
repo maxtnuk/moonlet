@@ -36,9 +36,9 @@ impl Sources {
         Ok(Some(Sources { placement, file, logical, topology }))
     }
 
-    /// The model with its functions called, and warnings about it.
-    pub fn flat(&self) -> Result<(Flat, Vec<Problem>), Error> {
-        let flat = File::parse(&self.logical.text).and_then(|f| flatten(&f, Options::default()));
+    /// The model with its functions called, and warnings about it. `loops`: see [`Options::loops`].
+    pub fn flat(&self, loops: bool) -> Result<(Flat, Vec<Problem>), Error> {
+        let flat = File::parse(&self.logical.text).and_then(|f| flatten(&f, Options { loops, ..Options::default() }));
         flat.map_err(|all| self.logical.mistakes(&all))
     }
 

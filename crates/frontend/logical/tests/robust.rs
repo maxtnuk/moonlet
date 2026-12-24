@@ -15,7 +15,7 @@ fn all(text: &str) -> Result<String, String> {
     assert_eq!(again, file, "{text}");
     assert_eq!(again.to_string(), printed);
     // not everything can be written out: a stack is one value only if the layers stay a function
-    drop(flatten(&file, Options { unroll: true }).map_err(shown));
+    drop(flatten(&file, Options { unroll: true, ..Options::default() }).map_err(shown));
     let (flat, warnings) = flatten(&file, Options::default()).map_err(shown)?;
     shown(warnings);
     // without the comments that say which layer a step belongs to

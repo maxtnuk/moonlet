@@ -54,7 +54,8 @@ pub struct Context {
     pub instructions: Arc<Instructions>,
     /// How many threads to use. The result does not depend on it.
     pub threads: usize,
-    /// Write the layers of a `repeat` as a loop, and not one by one.
+    /// Write the layers of a `repeat` as a loop, and not one by one. Those that are a [`Compute::Loop`](moonlet_logical::flat::Compute::Loop), which
+    /// `flatten` makes only if it is asked to, always are one.
     pub loops: bool,
 }
 
