@@ -53,18 +53,15 @@ The plan is written only if it [computes what the model says](commands/compile.m
 
 ## What a line can do
 
-| You want to | Write | More |
-|---|---|---|
-| divide an axis over the chips of a node | `chip: ffn` | this page |
-| divide two axes that are in different weights, as `head` and `ffn` | two lines, `chip: head` and `chip: ffn` | [All lines of a placement](placements/lines.md) |
-| divide two axes of the same weight | `chip: (hidden:2 · ffn)` | [All lines of a placement](placements/lines.md) |
-| divide over nodes and chips, or more levels | `node,chip: ffn`, or a line for each level | [Divide over several levels](placements/levels.md) |
-| put each block of layers on another node | `node: layer` | [Put layers on different nodes](placements/pipeline.md) |
-| say what becomes of a value in the middle | `a → chip: h`, `k → whole` | [Divide a value again in the middle](placements/again.md) |
-| keep the pieces of a result, as for a cache | `chip: k.kv` | [Keep a result divided](placements/divided-results.md) |
-| know why the result communicates | `--stop-after divide` | [Rules for the communication](placements/communication.md) |
-| know why there are two sums, one after the other | | [Divide over several levels](placements/levels.md) |
-| divide 32 entries over 3 chips | `chip: ffn` | [Divide a size that does not come out even](placements/uneven.md) |
-| compute an axis in pieces, one after the other | `time: tok:8` | [Compute in pieces](placements/in-pieces.md) |
-| have a shorter file for many layers | `--loops` | [Write layers as a loop](placements/loops.md) |
-| choose between two placements | | [Compare what two placements send](placements/compare.md) |
+| You want to | Write |
+|---|---|
+| divide an axis over the chips of a node | `chip: ffn` |
+| divide two axes that are in different weights, as `head` and `ffn` | two lines, `chip: head` and `chip: ffn` |
+| divide two axes of the same weight | `chip: (hidden:2 · ffn)` |
+| divide over nodes and chips, or more levels | `node,chip: ffn`, or [a line for each level](placements/levels.md) |
+
+## Next
+
+[Read a plan](plan.md) says what the compiler has made of it, and [Check a placement](placements/mistakes.md) what it says about a mistake.
+
+Layers on different nodes, sizes that do not come out even, and results that stay divided are under [More ways to divide](advanced/placements.md). Which of two placements sends less is under [Compare and make faster](advanced/faster.md).

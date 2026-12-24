@@ -1,0 +1,15 @@
+# More about PyTorch
+
+[Check a PyTorch layer, step by step](../pytorch.md) is enough for most layers. Read these pages if a layer has something special, or if an answer sends you there.
+
+| You want to know | Read |
+|---|---|
+| how to divide attention, or two axes in one | [Divide attention as PyTorch does](../pytorch/attention.md) |
+| how to run the check on every change | [Check every change in CI](../pytorch/ci.md) |
+| what may be sent, and in which order | [Exchanges and their order](../pytorch/exchanges.md) |
+| what is right if one rank reads and hands out | [Inputs that one rank reads](../pytorch/broadcast.md) |
+| what a rank may do with padding | [Pieces of several sizes](../pytorch/padding.md) |
+| how to compare around a function that the model computes in another way | [Functions in another form](../pytorch/function.md) |
+| why an answer is `unclear` | [Reasons for an unclear answer](../pytorch/unclear.md) |
+| which operations are known | [PyTorch operations that are known](../pytorch/known.md) |
+| what is in a log | [Format of a PyTorch log](../pytorch/log.md) |

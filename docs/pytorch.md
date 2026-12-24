@@ -113,15 +113,6 @@ In this order:
 | 6 | see whether each rank has the right piece of the weights | [Check the pieces of the weights](pytorch/weights.md) |
 | 7 | run it on every change | [Check every change in CI](pytorch/ci.md) |
 
-Only if an answer sends you there:
-
-| You want to know | Page |
-|---|---|
-| which operations are known | [PyTorch operations that are known](pytorch/known.md) |
-| what may be sent, and in which order | [Exchanges and their order](pytorch/exchanges.md), and [Inputs that one rank reads](pytorch/broadcast.md) |
-| what a rank may do with padding | [Pieces of several sizes](pytorch/padding.md) |
-| why an answer is `unclear` | [Reasons for an unclear answer](pytorch/unclear.md) |
-| how to compare around a function that the model computes in another way | [Functions in another form](pytorch/function.md) |
-| what is in a log | [Format of a PyTorch log](pytorch/log.md) |
+If an answer sends you further, or a layer has something special: [More about PyTorch](advanced/pytorch.md).
 
 What the check cannot see, such as a wrong kernel or a backward pass, is [on the page about CI](pytorch/ci.md#what-the-check-does-not-see).
