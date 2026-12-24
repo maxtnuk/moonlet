@@ -17,6 +17,22 @@ pub fn check(path: &Path, shape: &[usize]) -> Result<(), NpyError> {
     named(path, open(path, shape).map(|_| ()))
 }
 
+/// Whether a file has an array of the shape `padded`. It is larger than `shape`, and the cells beyond that are padding: an error if one of
+/// them is not 0. What a program makes with padding can be read again in this way.
+pub fn is_padded(path: &Path, shape: &[usize], padded: &[usize], format: &Format) -> Result<bool, NpyError> {
+    if self::shape(path)? != padded {
+        return Ok(false);
+    }
+    for k in (0..shape.len()).filter(|k| shape[*k] < padded[*k]) {
+        // the added cells of this axis, without those that an axis before it has added
+        let added: Vec<_> = (0..shape.len()).map(|i| if i == k { shape[i]..padded[i] } else { 0..if i < k { shape[i] } else { padded[i] } }).collect();
+        if let Some(cell) = read_block(path, padded, &added, format)?.data().iter().find(|x| **x != 0.0) {
+            return named(path, Err(NpyReason::Padding { cell: *cell, axis: k, size: shape[k], padded: padded[k] }));
+        }
+    }
+    Ok(true)
+}
+
 /// The shape that a file says it has.
 pub fn shape(path: &Path) -> Result<Vec<usize>, NpyError> {
     named(path, header(path).map(|(_, shape)| shape))

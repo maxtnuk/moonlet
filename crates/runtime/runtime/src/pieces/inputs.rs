@@ -1,7 +1,7 @@
 //! Where a device gets its inputs from.
 
 use super::{block, whole_shape, Block};
-use crate::{npy, Error, Format, Tensor};
+use crate::{npy, Error, Format, NpyError, Tensor};
 use moonlet::ops::Kind;
 use moonlet::{Sizes, Type};
 use moonlet_split::DeviceProgram;
@@ -22,15 +22,26 @@ impl Inputs<'_> {
         folder.join(format!("{value}.npy"))
     }
 
-    /// Checks that a folder has a file `<value>.npy` of the given shape for every value. The error lists all that are wrong.
-    pub fn check<'a>(folder: &Path, loads: impl Iterator<Item = (&'a str, &'a [usize])>) -> Result<(), Error> {
-        let wrong: Vec<_> = loads.filter_map(|(value, shape)| npy::check(&Inputs::file(folder, value), shape).err()).collect();
+    /// The shape of the file `<value>.npy` in a folder: that of the input, or `padded`, which is what the program makes of it with `pad`. So a result
+    /// with padding can be the next input. An error for any other shape, and if the padding is not 0.
+    pub fn shape(folder: &Path, value: &str, whole: &[usize], padded: Option<&[usize]>, format: &Format) -> Result<Vec<usize>, NpyError> {
+        let file = Inputs::file(folder, value);
+        match padded {
+            Some(p) if npy::is_padded(&file, whole, p, format)? => Ok(p.to_vec()),
+            _ => npy::check(&file, whole).map(|()| whole.to_vec()),
+        }
+    }
+
+    /// Lists all inputs that are wrong in one error.
+    pub fn check(shapes: impl Iterator<Item = Result<Vec<usize>, NpyError>>) -> Result<(), Error> {
+        let wrong: Vec<_> = shapes.filter_map(|s| s.err()).collect();
         if wrong.is_empty() { Ok(()) } else { Err(Error::Inputs { wrong }) }
     }
 
-    pub(crate) fn read(&self, name: &str, whole: &[usize], block: &Block, format: &Format) -> Result<Tensor, Error> {
+    /// `padded`: see [`Inputs::shape`].
+    pub(crate) fn read(&self, name: &str, (whole, padded): (&[usize], Option<&[usize]>), block: &Block, format: &Format) -> Result<Tensor, Error> {
         match self {
-            Inputs::Folder(folder) => Ok(npy::read_block(&Inputs::file(folder, name), whole, block, format)?),
+            Inputs::Folder(folder) => Ok(npy::read_block(&Inputs::file(folder, name), &Inputs::shape(folder, name, whole, padded, format)?, block, format)?),
             Inputs::Pieces(all) => {
                 let has = |(p, _): &&(Needed, Tensor)| p.input == name && p.block.len() == block.len() && p.block.iter().zip(block).all(|(p, b)| p.start <= b.start && b.end <= p.end);
                 let (p, cells) = all.iter().find(has).ok_or_else(|| Error::NotGiven { input: name.to_string() })?;
@@ -84,7 +95,7 @@ mod tests {
     fn from_memory(block: &[std::ops::Range<usize>]) -> Result<Vec<f64>, String> {
         let piece = |input: &str, from: f64| (Needed { input: input.to_string(), ty: "{a:4, b:2} f64 ^".parse().unwrap(), block: vec![2..4, 0..2] }, Tensor::new(vec![2, 2], (0..4).map(|k| from + k as f64).collect()));
         let all = [piece("w", 0.0), piece("x", 4.0)];
-        Inputs::Pieces(&all).read("x", &[4, 2], &block.to_vec(), &Format::f64()).map(|x| x.data().to_vec()).map_err(|e| e.to_string())
+        Inputs::Pieces(&all).read("x", (&[4, 2], None), &block.to_vec(), &Format::f64()).map(|x| x.data().to_vec()).map_err(|e| e.to_string())
     }
 
     #[test_case("  chip:ld1: load x ← ext → x : {a:4/chip} f64\n  return x" => "x [2..4]"; "the piece of the device")]

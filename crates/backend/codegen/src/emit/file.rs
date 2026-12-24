@@ -61,13 +61,18 @@ impl Emit<'_> {
         };
 
         let mut loads = vec![];
-        for s in &p.steps {
+        for (k, s) in p.steps.iter().enumerate() {
             if let Kind::Load { source, .. } = s.placed.instr.op.kind() {
-                loads.push(format!("({:?}, &{:?})", p.input_name(source), most(&s.placed.instr.out.ty)?));
+                let ty = &s.placed.instr.out.ty;
+                let padded = match p.padded(k).last() {
+                    Some(v) => format!("Some(&{:?})", most(&v.ty)?),
+                    None => "None".to_string(),
+                };
+                loads.push(format!("\n        Load {{ value: {:?}, shape: &{:?}, padded: {padded}, dtype: \"{}\" }},", p.input_name(source), most(ty)?, ty.elem));
             }
         }
         let has = |what: &str| code.contains(what);
-        let uses: Vec<_> = [("Addend", has("Addend::")), ("Bounds", !self.bounded.is_empty()), ("Call", has("&Call {")), ("Device", true), ("Error", true), ("Format", has("Format::")), ("Program", true), ("Reason", has(", Reason> {")), ("ReduceOp", has("ReduceOp::")), ("ReduceOrder", has("ReduceOrder::")), ("Slot", !p.steps.is_empty()), ("Tensor", true), ("Transport", has("dyn Transport"))]
+        let uses: Vec<_> = [("Addend", has("Addend::")), ("Bounds", !self.bounded.is_empty()), ("Call", has("&Call {")), ("Device", true), ("Error", true), ("Format", has("Format::")), ("Load", !loads.is_empty()), ("Program", true), ("Reason", has(", Reason> {")), ("ReduceOp", has("ReduceOp::")), ("ReduceOrder", has("ReduceOrder::")), ("Slot", !p.steps.is_empty()), ("Tensor", true), ("Transport", has("dyn Transport"))]
             .into_iter()
             .filter(|u| u.1)
             .map(|u| u.0)
@@ -115,7 +120,7 @@ fn lines({d}: &mut Device) -> Result<Vec<Tensor>, Error> {{
             uses.join(", "),
             p.source,
             self.runs,
-            loads.join(", "),
+            if loads.is_empty() { String::new() } else { format!("{}\n    ", loads.concat()) },
             returns.join(", "),
             results.join(", "),
         ))

@@ -40,11 +40,17 @@ impl<'a> Ready<'a> {
             return Err(Error::Unsupported { backend: self.backend.name().to_string(), lines: refused });
         }
         let program = self.program;
-        let loads: Vec<_> = program.loads().into_iter().filter(|(k, ..)| !there.contains(&&program.steps[*k].placed.instr.out.name)).map(|(_, v, ty)| Ok((v, whole_shape(ty)?))).collect::<Result<_, PlaceError>>()?;
+        let loads = program.loads().into_iter().filter(|(k, ..)| !there.contains(&&program.steps[*k].placed.instr.out.name));
+        let loads: Vec<_> = loads.map(|(k, v, ty)| Ok((v, whole_shape(ty)?, self.padded(k)?, Format::on(self.backend, ty)?))).collect::<Result<_, Error>>()?;
         if let Inputs::Folder(folder) = self.inputs {
-            Inputs::check(folder, loads.iter().map(|(v, shape)| (v.as_str(), &shape[..])))?;
+            Inputs::check(loads.iter().map(|(v, shape, padded, format)| Inputs::shape(folder, v, shape, padded.as_deref(), format)))?;
         }
         Ok(self)
+    }
+
+    /// The shape that the input of the `load` in this step has with all its padding, if the program pads it.
+    fn padded(&self, load: usize) -> Result<Option<Vec<usize>>, PlaceError> {
+        self.program.padded(load).last().map(|v| whole_shape(&v.ty)).transpose()
     }
 
     /// Runs the program and returns this device's pieces of the values that the program returns, in the order of
@@ -56,17 +62,17 @@ impl<'a> Ready<'a> {
 
     /// Like [`Ready::run`], and tells `watch` about every line.
     pub fn watched<W: Watch>(&self, transport: &mut dyn Transport, watch: &mut W) -> Result<Vec<Tensor>, Error> {
-        let r = Memories::open(self.backend, &Share::all(self.program)).map_err(Error::Store).and_then(|mut m| self.lines(&mut m, &[], &[], transport, watch));
+        let r = Memories::open(self.backend, &Share::all(self.program)).map_err(Error::Store).and_then(|mut m| self.lines(&mut m, (&[], &[]), &[], transport, watch));
         r.inspect_err(|why| transport.stop(&why.to_string()))
     }
 
-    /// Runs the program in this memory. The lines that make the values `there` are left out, because the memory has kept them. Of every pair in
-    /// `carry`, the second value stays there at the end, under the name of the first one. All values that the program returns are returned, but for
+    /// Runs the program in this memory, which has kept the values `there`. The lines that make the values `skip` are left out: these, and what only
+    /// they are made of. Of every pair in `carry`, the second value stays there at the end, under the name of the first one. All values that the program returns are returned, but for
     /// those that take the place of another one.
     pub(crate) fn lines<'b, W: Watch>(
         &'b self,
         memory: &'b mut Memories,
-        there: &[&'b ValueName],
+        (there, skip): (&[&'b ValueName], &[&'b ValueName]),
         carry: &[(&'b ValueName, &'b ValueName)],
         transport: &mut dyn Transport,
         watch: &mut W,
@@ -80,7 +86,7 @@ impl<'a> Ready<'a> {
             watch.before(k);
             let line = Line { id: s.id(), instr: &s.placed.instr, step: Some(s) };
             let failed = |reason| Error::Line { line: s.id(), reason };
-            let made = if there.contains(&&line.instr.out.name) { None } else { self.line(&line, around, &|v| last[v] == k, &mut held, transport).map_err(failed)? };
+            let made = if skip.contains(&&line.instr.out.name) { None } else { self.line(&line, around, &|v| last[v] == k, &mut held, transport).map_err(failed)? };
             match made {
                 Some(made) => {
                     watch.after(k, &made).map_err(Error::Watch)?;
@@ -121,7 +127,9 @@ impl<'a> Ready<'a> {
             Kind::Load { source, .. } => {
                 let block = block(machine, &out.ty, self.program.local(self.device)?)?;
                 let source = Round::source(source, around.rounds);
-                Ok(self.inputs.read(&self.program.input_name(&source), &whole_shape(&out.ty)?, &block, &call.format)?)
+                // in a loop there is no step
+                let padded = self.program.steps.iter().position(|s| std::ptr::eq(&s.placed.instr, i)).map(|k| self.padded(k)).transpose()?.flatten();
+                Ok(self.inputs.read(&self.program.input_name(&source), (&whole_shape(&out.ty)?, padded.as_deref()), &block, &call.format)?)
             }
             Kind::Compute => {
                 let c = Compute::line(machine, line.id.clone(), i, self.program.local(self.device)?, |v| around.values.get(v))?;
