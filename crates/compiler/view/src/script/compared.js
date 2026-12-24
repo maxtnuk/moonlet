@@ -2,15 +2,15 @@
 
 function compared() {
   if (!MANY || PROGRAMS) return;
-  const lines = DATA[0].own && DATA.map(D => D.own), t = el('table'), head = el('tr'), k = T.clock, waits = views[0].waits() !== null, order = CLOCKS[k].id === 'order', hidden = views.some(v => v.clocks[k].hidden !== null);
-  const all = ['plan', ...(lines ? ['only in its placement'] : []), 'devices', ...(order ? ['steps'] : ['takes', '', 'computing']), ...(waits ? ['waiting'] : []), ...(hidden ? ['communication hidden'] : []), 'sent by a device', 'most in the memory of one'];
+  const lines = DATA[0].own && DATA.map(D => D.own), t = el('table'), head = el('tr'), k = T.clock, waits = views[0].waits() !== null, order = CLOCKS[k].id === 'order', hidden = views.some(v => v.clocks[k].hidden !== null), counts = new Set(views.map(v => v.count)).size > 1;
+  const all = ['plan', ...(lines ? ['only in its placement'] : []), ...(counts ? ['devices'] : []), ...(order ? ['steps'] : ['takes', 'computing']), ...(waits ? ['waiting'] : []), ...(hidden ? ['communication hidden'] : []), 'sent by a device', 'most in the memory of one'];
   head.append(...all.map(h => el('th', {}, h)));
   t.append(head);
   views.forEach((v, n) => {
-    const c = v.clocks[k], row = el('tr'), number = x => el('td', { className: 'number' }, x), f = v.figures();
+    const c = v.clocks[k], row = el('tr'), number = (...x) => el('td', { className: 'number' }, ...x), f = v.figures();
     row.append(el('th', {}, DATA[n].name));
     if (lines) row.append(el('td', {}, ...(lines[n].length ? lines[n].map(l => el('code', {}, l)) : ['nothing'])));
-    row.append(number(`${v.count}`), ...(order ? [number(`${c.total}`)] : [number(time(c, c.total)), el('td', {}, sooner(c)), number(percent(f.busy))]), ...(waits ? [number(percent(v.waits()))] : []));
+    row.append(...(counts ? [number(`${v.count}`)] : []), ...(order ? [number(`${c.total}`)] : [number(time(c, c.total), el('small', {}, sooner(c))), number(percent(f.busy))]), ...(waits ? [number(percent(v.waits()))] : []));
     if (hidden) row.append(number(c.hidden === null ? '' : percent(c.hidden)));
     row.append(number(size(f.sent)), number(size(f.most)));
     t.append(row);

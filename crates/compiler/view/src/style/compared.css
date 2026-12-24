@@ -5,5 +5,7 @@ i.waits { background: repeating-linear-gradient(135deg, var(--wait) 0 1px, trans
 #legend .sign svg { display: inline; vertical-align: -3px; margin-right: 5px; }
 #compared { overflow-x: auto; margin-bottom: 14px; }
 #compared code { display: block; }
-#compared td, #compared th { vertical-align: top; }
+#compared td, #compared th { vertical-align: top; padding: 3px 9px; }
+#compared tr:first-child th { white-space: normal; vertical-align: bottom; }
+#compared small { display: block; color: var(--soft); }
 #legend i.keeps { border: 2px solid var(--ink); background: linear-gradient(var(--surface), var(--surface)) top / 100% 50% no-repeat, repeating-linear-gradient(135deg, var(--ink) 0 2px, var(--surface) 2px 4px); }
