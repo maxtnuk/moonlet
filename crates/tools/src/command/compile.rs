@@ -207,8 +207,8 @@ impl Sources {
         match self.same(flat, system, &[]) {
             Ok(Answer::Same(_)) => Ok(None),
             Ok(Answer::Different(d)) => Err(Error::Miscompiled { shown: d.problem.show(&self.logical.name, &self.logical.text).trim_end().to_string() }),
-            // the compiler writes the lines of the model, so there is no other way that could be right too
-            Err(Unclear::Unproven(d)) => Err(Error::Miscompiled { shown: d.problem.show(&self.logical.name, &self.logical.text).trim_end().to_string() }),
+            // without pieces, the compiler writes the lines of the model, so there is no other way that could be right too
+            Err(Unclear::Unproven(d)) if self.placement.time().is_none() => Err(Error::Miscompiled { shown: d.problem.show(&self.logical.name, &self.logical.text).trim_end().to_string() }),
             Err(why) if why.is_broken() => Err(Error::Miscompiled { shown: why.to_string() }),
             Err(why) => Ok(Some(format!("the result was not compared with the model: {why}"))),
         }

@@ -99,7 +99,7 @@ pub(crate) fn compile(py: Python, model: &str, topology: &str, placement: &str, 
             return Ok((None, of_model, on_devices, in_placement, gathers));
         };
         of_model = Problem::all(warnings, model);
-        let function = placed.function.to_string();
+        let (function, in_pieces) = (placed.function.to_string(), placed.time().is_some());
         let wrong = |shown| format!("the result does not compute what the model says, which is a mistake of the compiler and not of the input\n{shown}");
         let system = match Pipeline::standard().run(&Context::new(placed, devices), flat.clone(), None) {
             Ok(done) => {
@@ -111,8 +111,8 @@ pub(crate) fn compile(py: Python, model: &str, topology: &str, placement: &str, 
                         Ok(Answer::Different(d)) => {
                             return Err(wrong(d.problem.show("the model", model)));
                         }
-                        // the compiler writes the lines of the model, so there is no other way that could be right too
-                        Err(Unclear::Unproven(d)) => return Err(wrong(d.problem.show("the model", model))),
+                        // without pieces, the compiler writes the lines of the model, so there is no other way that could be right too
+                        Err(Unclear::Unproven(d)) if !in_pieces => return Err(wrong(d.problem.show("the model", model))),
                         Err(why) if why.is_broken() => return Err(wrong(why.to_string())),
                         Err(why) => in_placement.push(Problem::new(true, format!("the result was not compared with the model: {why}"))),
                     }

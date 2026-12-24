@@ -18,3 +18,8 @@ place model on G:
 place model on G:
   node,chip: hidden
 #            ^ hidden has 16 entries. 8 of the 24 pieces have only padding
+
+--- one piece
+place model on G:
+  time: tok:1
+#       ^ one piece is all of tok, so this changes nothing

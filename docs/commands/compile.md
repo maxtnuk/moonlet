@@ -57,7 +57,7 @@ The plan of three files is printed.
 `moonlet compile` writes a plan only if it computes what the model says. It finds this out [without running anything](../comparing/model.md), with code that is not a part of the compiler ([`moonlet-same`](../../crates/compiler/same/README.md)).
 
 - If the plan computes something else, that is a mistake of the compiler. The message has the first line that is wrong, nothing is written, and the exit code is 1.
-- If it cannot be told, there is a warning and the plan is written.
+- If it cannot be told, there is a warning and the plan is written. Without [pieces](../placements/in-pieces.md) a plan has the lines of the model, so then a line that cannot be compared is a mistake too.
 - `--no-same` leaves the comparison out.
 
 ## Passes
@@ -70,6 +70,7 @@ divide: logical IR → divided IR
 locate: divided IR → divided IR
 loops: divided IR → divided IR
 lower: divided IR → plan
+time: plan → plan
 ```
 
 - `conditions` writes the `where` of a `rename` as instructions.
@@ -77,5 +78,6 @@ lower: divided IR → plan
 - `locate` says which devices have it if the layers are divided, and what they send.
 - `loops` says which layers become a loop.
 - `lower` writes the instructions.
+- `time` computes an axis [in pieces, one after the other](../placements/in-pieces.md), if the placement asks for it.
 
 `--print-after` and `--stop-after` show the program on the way, and `--threads` never changes the result, not a byte. The comment at the top of each [pass](../../crates/compiler/compile/src/passes) has an example of the program before and after it.

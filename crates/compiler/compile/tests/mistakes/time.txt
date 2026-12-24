@@ -1,0 +1,60 @@
+# Pieces that are computed one after the other.
+
+# model: ../logical/llama.logical.moonlet
+# topology: ../topology/pods-2x3x8.topo.moonlet
+
+--- an axis that is not there
+place model on G:
+  time: tokens:2
+#       ^ there is no axis tokens in model
+
+--- more pieces than entries
+place model on G:
+  time: tok:9
+#       ^ tok has 8 entries, so there are no 9 pieces of it
+
+--- no pieces
+place model on G:
+  time: tok:0
+#           ^ a size has to be at least 1
+
+--- no number of pieces
+place model on G:
+  time: tok
+# ^ the topology has no level time to divide something over. It has pod (2), node (3), chip (8)
+# help: to compute an axis in pieces, one after the other, say how many: time: tok:8
+
+--- the axis of the layers
+place model on G:
+  time: layer:2
+#       ^ the entries of layer are computed one after the other already, because a repeat goes over them
+#       help: name an axis that the values of a layer have
+
+--- an axis without a size
+place model on G:
+  time: free:2
+#       ^ the size of free is not known, so it cannot be divided
+#       help: write dim free:<number> in the logical file
+
+--- two lines
+place model on G:
+  time: tok:2
+  time: ffn:2
+#       ^ not supported yet: a second line time
+#       help: compute only one axis in pieces, one after the other
+
+--- two axes in one line
+place model on G:
+  time: tok:2, ffn:2
+#            ^ expected the end of the line, found ', ffn:2'
+#            help: parts in parentheses have · or * between them
+
+--- a level in the same line
+place model on G:
+  chip,time: tok:2
+#               ^ expected the end of the line, found ':2'
+
+--- a level with a number of pieces
+place model on G:
+  chip: tok:2
+#          ^ expected the end of the line, found ':2'

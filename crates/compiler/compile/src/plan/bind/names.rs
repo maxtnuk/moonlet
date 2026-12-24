@@ -3,7 +3,7 @@
 use super::made::instead;
 use super::Binder;
 use crate::error::Res;
-use crate::placement::{InputAxis, LevelRef, ValueRef};
+use crate::placement::{InputAxis, LevelRef, ValueRef, TIME};
 use crate::plan::results::called;
 use crate::plan::table::{AxisId, FunctionId, LevelId, ValueId};
 use moonlet_logical::flat::{LineName, Value};
@@ -46,6 +46,7 @@ impl<'a> Binder<'a> {
             let help = match near(l.name.as_str(), self.plan.levels.iter().map(|l| l.name.as_str())) {
                 _ if whole => format!("there is only one {}: it is all of the devices", l.name),
                 Some(n) => format!("did you mean {n}?"),
+                None if l.name.as_str() == TIME => format!("to compute an axis in pieces, one after the other, say how many: {TIME}: tok:8"),
                 None => String::new(),
             };
             return self.fail(l.pos, format!("the topology has no level {} to divide something over. It has {}", l.name, all.join(", ")), &help);

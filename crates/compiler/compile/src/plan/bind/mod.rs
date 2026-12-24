@@ -1,6 +1,6 @@
 //! Fits a placement to a program and a topology.
 //!
-//! `names` finds what the lines name. With that, `divide` and `change` read the lines of the two kinds. When all are read, `digits` cuts the
+//! `names` finds what the lines name. With that, `divide`, `change` and `time` read the lines of the three kinds. When all are read, `digits` cuts the
 //! levels, and says in which order the pieces are numbered and what clashes.
 
 mod change;
@@ -8,6 +8,7 @@ mod digits;
 mod divide;
 mod made;
 mod names;
+mod time;
 
 use crate::error::{Reported, Res};
 use crate::placement::Placement;
@@ -27,6 +28,7 @@ impl Placement {
         let mut b = Binder::new(self, flat, topology).map_err(|p| vec![p])?;
         b.divide_all();
         b.change_all();
+        b.time_all();
         if b.errors.is_empty() {
             b.make_digits();
             // without digits, nothing is divided yet and there is nothing to order

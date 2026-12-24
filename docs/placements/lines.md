@@ -1,6 +1,6 @@
 # All lines of a placement
 
-After `place mlp on G:`, each line divides something:
+After `place mlp on G:`, each line says how something is divided:
 
 | Line | Meaning |
 |---|---|
@@ -14,6 +14,7 @@ After `place mlp on G:`, each line divides something:
 | `ffn → (chip·node)` | Changes which level counts most when the pieces are numbered. If the axis has several parts of a level, they stay together. |
 | `k, attention.v → whole` | These values are gathered after they are made, so every chip has all of them. |
 | `k → chip: whole` | The same over the chips only. What the nodes divide stays. |
+| `time: tok:8` | Every device computes `tok` in 8 pieces, [one after the other](in-pieces.md). |
 | `a → chip: h` | After `a` is made, it is divided along `h` over the chips, and not along what the chips divided before. |
 
 - What no line names is not divided. If a level is in no line, all its devices compute the same. `#` starts a comment. You can type `->` for `→`, and `*` for `·`.

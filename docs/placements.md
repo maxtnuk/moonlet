@@ -63,5 +63,6 @@ The plan is written only if it [computes what the model says](commands/compile.m
 | know why the result communicates | `--stop-after divide` | [Rules for the communication](placements/communication.md) |
 | know why there are two sums, one after the other | | [Divide over several levels](placements/levels.md) |
 | divide 32 entries over 3 chips | `chip: ffn` | [Divide a size that does not come out even](placements/uneven.md) |
+| compute an axis in pieces, one after the other | `time: tok:8` | [Compute in pieces](placements/in-pieces.md) |
 | have a shorter file for many layers | `--loops` | [Write layers as a loop](placements/loops.md) |
 | choose between two placements | | [Compare what two placements send](placements/compare.md) |

@@ -11,6 +11,9 @@ use moonlet_logical::{Ident, Pos};
 use moonlet_utils::text::join;
 use std::fmt::{self, Display, Formatter};
 
+/// The word before the `:` of a [`LineKind::Time`]. A level can have this name too, because a line about a level has no number after its axis.
+pub(crate) const TIME: &str = "time";
+
 /// A whole file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Placement {
@@ -38,6 +41,8 @@ pub enum LineKind {
     Order { axis: Ident, levels: Vec<LevelRef> },
     /// `k, attention.v → whole` or `a → chip: h`: how these values are divided after they are made. Whoever reads them reads the changed one.
     Change { values: Vec<ValueRef>, to: Target },
+    /// `time: tok:8`: every device computes what has this axis in so many pieces, one after the other.
+    Time { axis: Ident, pieces: usize },
 }
 
 /// A value of the model: an input of the function that is placed, or what one of its lines makes. In a function that is called, the
@@ -89,6 +94,16 @@ pub struct InputAxis {
     pub axis: Ident,
 }
 
+impl Placement {
+    /// The axis that is computed in pieces one after the other, and how many. [`Placement::bind`] refuses a second one.
+    ///
+    /// Without this, a plan has the lines of the model, so one that cannot be proven to compute the model is a mistake of the compiler. Pieces are
+    /// other lines than those of the model, and that they cannot be proven to be the same says nothing.
+    pub fn time(&self) -> Option<(&Ident, usize)> {
+        self.lines.iter().find_map(|l| if let LineKind::Time { axis, pieces } = &l.kind { Some((axis, *pieces)) } else { None })
+    }
+}
+
 fn above(f: &mut Formatter, comments: &[String], indent: &str) -> fmt::Result {
     // a comment with several lines can only come from a program
     comments.iter().flat_map(|c| c.split('\n')).try_for_each(|c| writeln!(f, "{indent}#{}", c.trim_end()))
@@ -116,6 +131,7 @@ impl Display for LineKind {
             LineKind::Divide { levels, what } => write!(f, "{}: {what}", join(levels, ",")),
             LineKind::Order { axis, levels } => write!(f, "{axis} → ({})", join(levels, "·")),
             LineKind::Change { values, to } => write!(f, "{} → {to}", join(values, ", ")),
+            LineKind::Time { axis, pieces } => write!(f, "{TIME}: {axis}:{pieces}"),
         }
     }
 }
