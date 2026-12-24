@@ -4,7 +4,7 @@ How long would each instruction of a plan take on your hardware? `moonlet-cost` 
 
 - **Every time is an estimate.** [How far off it can be](cost/measured.md) was measured only on one CPU.
 - **Only single instructions are timed.** Totals add them up, so they are not the running time. What happens if [computing and communicating overlap](cost/overlap.md) is counted, not measured.
-- **A plan with a loop over pieces** is refused, also one that gives a value for each token. For such a model, [compile it without `--loops`](placements/loops.md).
+- **A loop over pieces** counts with all its rounds. The table has one row for each line in it, with the number of rounds: `chip:m1 ×8`.
 
 ## Two plans side by side
 

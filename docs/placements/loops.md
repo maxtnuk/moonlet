@@ -6,9 +6,9 @@ With `--loops`, a `repeat` is written once, as a loop ([SPEC 1.7](../../SPEC.md#
 |---|---|---|
 | layers | `loop l:4 carry x@l=x → …` | accept it everywhere, and write it out again where they need to |
 | tokens, if only the last value is used | the same with a counter, `S@l.count=…` | the same |
-| tokens, with a value for each of them | the same with a counter, and results in pieces, `{tok:5/l, …}` | `moonlet build` and `moonlet-cost` refuse it, as *a loop over pieces*. All other commands accept it |
+| tokens, with a value for each of them | the same with a counter, and results in pieces, `{tok:5/l, …}` | `moonlet build` and the [page of a plan](../plan/page.md) refuse it, as *a loop over pieces*. All other commands accept it |
 
-So for executables or estimated times of a model that returns something for each token, compile it without `--loops`. No option writes only the layers as a loop. Two files from the same model can be [compared](../comparing/plans.md).
+So for executables of a model that returns something for each token, compile it without `--loops`. No option writes only the layers as a loop. Two files from the same model can be [compared](../comparing/plans.md).
 
 ## Over layers
 
@@ -58,6 +58,7 @@ mlp: model mlp, topology one-node, placement rounds
 - **How many?** As many as there are communications in a row in a round: here one, and for two layers of an MLP two. The compiler says it if the placement does not. It never chooses by itself, because more rounds need more memory.
 - **None?** Write `ahead=0`. The plan is the same as without it, and there is no warning.
 - [`moonlet run --overlap`](../commands/run.md) computes one round while another one communicates. Without `--overlap`, the plan gives the same values, round by round.
+- **How much is hidden?** [`moonlet-cost`](../cost/overlap.md) says it for the speeds of your devices.
 - `moonlet check --memory` counts what is in the memories then. `moonlet show` does not accept such a loop yet.
 - Without `--loops`, and in Python, the pieces are written out. They can overlap whatever `ahead` says, and a warning says that it changes nothing.
 

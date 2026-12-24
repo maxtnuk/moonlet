@@ -1,13 +1,15 @@
 //! System IR → the facts of every instruction.
 
+use crate::lines::Lines;
 use crate::{CommFacts, ComputeFacts, Error, Fact, LinkUse, Work};
-use moonlet::{Digit, Instr, Name, Operand, Placed, Size, System, Type, ValueName};
+use moonlet::{Digit, Instr, Name, Operand, Size, System, SystemFile, Type, ValueName};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use moonlet::topology::route::{Hop, Net};
 use moonlet::verify::Levels;
 use moonlet::ops::{Kind, Muls, Party};
 
-/// Loops are written out first ([`moonlet::unroll`]), so there are facts for every round.
+/// Loops over layers are written out first ([`moonlet::unroll`]). Of a loop over pieces, every round has facts, in the order of its [turns](moonlet::Turns), so
+/// with `ahead` the rounds are mixed. What a loop waits for, and what waits for it, is as `moonlet run --overlap` does it.
 ///
 /// Bytes are those of the element type that each value has in the text ([`DType::bytes`](moonlet::DType::bytes)).
 ///
@@ -16,8 +18,11 @@ pub fn facts(s: &System) -> Result<Vec<Fact>, Error> {
     if let Some(f) = s.verify()?.violations.first() {
         return Err(Error::Violation(f.clone().into()));
     }
-    let s = &s.clone().unroll()?;
-    if let Some((value, memory)) = s.program.instrs.iter().flat_map(|p| p.instr.outs()).find_map(|o| Some((&o.name, o.ty.memory.as_ref()?))) {
+    let flat = SystemFile::from(s.clone()).unroll_layers()?;
+    let sections = flat.sections.into_iter().map(|x| System::new(flat.topology.clone(), x.program, x.returns)).collect::<Vec<_>>();
+    let [s] = &sections[..] else { return Err(Error::NamedPrograms) };
+    let all = s.program.every();
+    if let Some((value, memory)) = all.iter().flat_map(|p| p.instr.outs()).find_map(|o| Some((&o.name, o.ty.memory.as_ref()?))) {
         return Err(Error::Memory { value: value.clone().into(), memory: memory.clone() });
     }
     let graph = s.topology.graph()?;
@@ -26,21 +31,14 @@ pub fn facts(s: &System) -> Result<Vec<Fact>, Error> {
         devices: graph.elements.iter().filter(|(e, _)| e.base.as_str() == device).count(),
         levels: s.levels()?,
         net: Net::new(&graph),
-        made: s.program.instrs.iter().flat_map(|p| p.instr.outs()).map(|o| (&o.name, &o.ty)).collect(),
+        made: all.iter().flat_map(|p| p.instr.outs().cloned().chain(p.instr.carried())).map(|o| (o.name, o.ty)).collect(),
+        loops: vec![],
         shapes: graph.levels.iter().map(|l| (l.sub.clone(), l.shape)).collect(),
     };
     if c.levels.levels.iter().map(|l| l.count).product::<usize>() != c.devices {
         return Err(Error::UnevenTopology);
     }
-    let numbers: HashMap<String, usize> = s.program.instrs.iter().enumerate().map(|(i, p)| (p.at().to_string(), i)).collect();
-    let one = |p: &Placed| {
-        let at = p.at().to_string();
-        let (work, devices) = c.work(&p.instr).map_err(|e| Error::Instruction { at: at.clone(), reason: e.into() })?;
-        // the verifier has seen that they are there
-        let after = p.instr.after.iter().filter_map(|a| numbers.get(&a.to_string()).copied()).collect();
-        Ok(Fact { at, binary: p.binary.to_string(), work, after, devices })
-    };
-    s.program.instrs.iter().map(one).collect()
+    Lines::new(c).all(&s.program.instrs)
 }
 
 /// One group: its devices, and the pairs (sending device, receiving device) between which data moves.
@@ -57,35 +55,37 @@ impl Group {
     }
 }
 
-struct Ctx<'a> {
+pub(crate) struct Ctx {
     /// A device number is the numbers of its levels combined, outermost most significant.
     devices: usize,
     levels: Levels,
     net: Net,
-    made: HashMap<&'a ValueName, &'a Type>,
+    made: HashMap<ValueName, Type>,
+    /// The loops around the line, and how many rounds each has.
+    pub(crate) loops: Vec<(Name, usize)>,
     /// Per level, as the IR names it (the inner name of a level line): how its devices are joined.
     shapes: HashMap<Name, moonlet::topology::Shape>,
 }
 
-impl Ctx<'_> {
+impl Ctx {
     /// What an instruction does, and the devices that do it.
-    fn work(&self, i: &Instr) -> Result<(Work, Vec<usize>), Error> {
+    pub(crate) fn work(&self, i: &Instr) -> Result<(Work, Vec<usize>), Error> {
         let read = |o: &Operand| self.read(o);
-        let cells = |o: &Operand| if o.axes.is_empty() { self.elements(self.made[&o.value]) } else { read(o) };
+        let cells = |o: &Operand| if o.axes.is_empty() { self.elements(&self.made[&o.value]) } else { read(o) };
         let (bytes_read, muls) = match i.op.kind() {
             Kind::Collective(c) => {
-                let inputs: Vec<&Type> = i.op.inputs().iter().map(|v| self.made[*v]).collect();
+                let inputs: Vec<&Type> = i.op.inputs().iter().map(|v| &self.made[*v]).collect();
                 let party = c.party(&i.op, &inputs, &i.out.ty);
                 let shape = self.shape(&party);
                 return self.comm(i, &inputs, self.groups(inputs[0], party, i.op.level(), c.root(&i.op)), shape);
             }
-            Kind::Send { x, hops } => return self.comm(i, &[self.made[x]], self.sends(self.made[x], hops), None),
+            Kind::Send { x, hops } => return self.comm(i, &[&self.made[x]], self.sends(&self.made[x], hops), None),
             Kind::Move { .. } => return Err(Error::NamedPrograms),
             Kind::Loop { .. } => return Err(Error::Loop),
             Kind::Load { .. } => (0, Some(0)),
             Kind::Compute => {
                 // a line can read values of different element types
-                let each = i.op.operands().iter().map(|o| Ok((cells(o)?, self.made[&o.value]))).collect::<Result<Vec<_>, Error>>()?;
+                let each = i.op.operands().iter().map(|o| Ok((cells(o)?, &self.made[&o.value]))).collect::<Result<Vec<_>, Error>>()?;
                 let tools = i.op.def().for_tools();
                 let made = i.outs().map(|o| self.elements(&o.ty)).sum::<Result<u64, _>>()?;
                 let muls = match tools.muls {
@@ -152,11 +152,17 @@ impl Ctx<'_> {
     fn local(&self, size: Size, split: &[Digit]) -> Result<u64, Error> {
         // of a bound, the most that it can be
         let n = size.most().ok_or(if size == Size::Unknown { Error::NoSize } else { Error::TooLarge })?;
-        let parts = split.iter().try_fold(1, |a, d| Ok::<_, Error>(a * self.place(d)?.1))?;
+        let parts = split.iter().try_fold(1, |a, d| Ok::<_, Error>(a * self.count(d)?))?;
         if n % parts != 0 {
             return Err(Error::Pieces { size: n, parts });
         }
         Ok((n / parts) as u64)
+    }
+
+    /// How many pieces a digit makes, also that of a loop.
+    fn count(&self, d: &Digit) -> Result<usize, Error> {
+        let of_loop = self.loops.iter().find(|(name, _)| *name == d.level);
+        of_loop.map_or_else(|| Ok(self.place(d)?.1), |(_, count)| Ok(*count))
     }
 
     fn elements(&self, t: &Type) -> Result<u64, Error> {
@@ -170,7 +176,7 @@ impl Ctx<'_> {
 
     /// For each axis of an operand: (name, number of cells this device reads).
     fn operand<'o>(&self, o: &'o Operand) -> Result<Vec<(&'o Name, u64)>, Error> {
-        let made = self.made[&o.value];
+        let made = &self.made[&o.value];
         let each = o.axes.iter().map(|x| {
             let of = made.axes.iter().find(|m| m.name == x.name).ok_or_else(|| Error::NoAxis { value: o.value.clone(), axis: x.name.clone() })?;
             Ok((&x.name, self.local(of.size, &x.split)?))
