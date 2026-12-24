@@ -40,6 +40,9 @@ use std::collections::{BTreeSet, HashMap};
 /// With more, a browser takes too long to draw.
 const MOST: usize = 10_000;
 
+/// In columns: wider texts for [`Page::why`] do not fit.
+pub const WHY_WIDTH: usize = 58;
+
 #[derive(Clone)]
 pub struct Page<'a> {
     file: &'a str,

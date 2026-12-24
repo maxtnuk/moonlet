@@ -10,11 +10,8 @@ use moonlet::System;
 use moonlet_cost::models::Basic;
 use moonlet_cost::Loaded;
 use moonlet_follow::seen::seen;
-use moonlet_view::{side_by_side, Page};
+use moonlet_view::{side_by_side, Page, WHY_WIDTH};
 use std::path::Path;
-
-/// So that the reasons for a communication fit into the page.
-const WIDTH: usize = 58;
 
 struct Shown {
     name: String,
@@ -56,7 +53,7 @@ pub fn write(command: &'static str, a: &Args) -> Result<bool, Error> {
         return usage(format!("{TIMES} is for a page with one plan"));
     }
     let pages = all.iter().map(|Shown { name, text, system, sources }| {
-        let mut page = Page::new(name, system).map_err(Error::file(name))?.why(why::every(name, text, WIDTH, sources.as_ref())?);
+        let mut page = Page::new(name, system).map_err(Error::file(name))?.why(why::every(name, text, WHY_WIDTH, sources.as_ref())?);
         if let Some((name, model)) = &speeds {
             page = page.speeds(name, model);
         }

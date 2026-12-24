@@ -1,21 +1,38 @@
-//! `moonlet show` for one line of communication, what the value is like before it, what made it so, and who needs it to be different.
+//! Why a line of a plan communicates: what the value is like before it, what made it so, and who needs it to be different.
 //!
-//! All of it is from the types, the axis rules of the instructions and which line reads which value ([`trace`]). It says no more than
+//! ```
+//! let text = "\
+//! topology
+//!   level chip device
+//!   level node = chip × 2  nvswitch bw=900
+//!
+//! program
+//!   chip:ld1: load x ← ext → x : {tok:8/chip, h:4} f32
+//!   nvswitch:ag1: all_gather x group=chip axis=tok order=[0 1] → y : {tok:8, h:4} f32 ^  after(chip:ld1)
+//!   return y
+//! ";
+//! let why = moonlet_compile::why::Why::new(moonlet::SystemFile::parse("two-chips", text).unwrap()).unwrap();
+//! assert!(why.line("nvswitch:ag1", 80, None).unwrap().contains("made by    ld1 load x reads only the device's piece of tok"));
+//! ```
+//!
+//! All of it is from the types, the axis rules of the instructions and which line reads which value. It says no more than
 //! that: not whether another program would be faster, and also if nobody needs what the line does.
 
-use crate::error::Error;
-use crate::model::Sources;
-use crate::text::{listed, some, value, wrap};
-use moonlet::{Axis, Digit, Hop, Layer, Name, Placed, SystemFile, Type, ValueName};
-use moonlet::ops::Kind;
-use moonlet::verify::{Levels, State};
-use origin::Origin;
-use trace::{held, undone, At, End, Held, Lines, Made, Needed, Start, Way};
-use written::Written;
-
+mod error;
 mod origin;
 mod trace;
 mod written;
+
+pub use error::Error;
+pub use origin::Origin;
+
+use moonlet::error::UnrollError;
+use moonlet::ops::Kind;
+use moonlet::verify::{Levels, State};
+use moonlet::{Axis, Digit, Hop, Layer, Name, Placed, SystemFile, Type, ValueName};
+use moonlet_utils::text::{listed, some, wrap};
+use trace::{held, undone, At, End, Held, Lines, Made, Needed, Start, Way};
+use written::Written;
 
 const NAMED: usize = 5;
 
@@ -25,55 +42,59 @@ const SHOWN: usize = 4;
 /// The width of what stands before the text of an answer.
 const LABEL: usize = 13;
 
-/// For a line such as `bus:ar1`, at most `w` wide if the names allow it. `placement` is the one that the system was made from.
-pub fn run(file: &str, text: &str, id: &str, w: usize, placement: Option<&Sources>) -> Result<String, Error> {
-    let system = SystemFile::parse(file, text)?;
-    sound(&system).map_err(Error::file(file))?;
-    let origin = placement.map(|p| Origin::of(p, file, &system)).transpose()?;
-    origin.iter().flat_map(|(_, warnings)| warnings).for_each(|w| eprintln!("{w}"));
-    let lines = answer(system, id, w, origin.map(|(o, _)| o)).map_err(Error::file(file))?;
-    Ok(lines.into_iter().map(|l| l.trim_end().to_string() + "\n").collect())
+/// A plan without violations. With one, the types say nothing.
+pub struct Why {
+    system: SystemFile,
 }
 
-/// Without this, the types say nothing.
-fn sound(system: &SystemFile) -> Result<(), Error> {
-    let report = system.verify()?;
-    report.violations.first().map_or(Ok(()), |first| Err(Error::WhyBroken { count: report.violations.len(), first: first.clone().into() }))
+impl Why {
+    pub fn new(system: SystemFile) -> Result<Why, Error> {
+        let report = system.verify()?;
+        match report.violations.first() {
+            Some(first) => Err(Error::Broken { count: report.violations.len(), first: first.clone().into() }),
+            None => Ok(Why { system }),
+        }
+    }
+
+    pub fn system(&self) -> &SystemFile {
+        &self.system
+    }
+
+    /// For a line such as `bus:ar1`, at most `w` wide if the names allow it.
+    pub fn line(self, id: &str, w: usize, origin: Option<&Origin>) -> Result<String, Error> {
+        let looped = Written::all(&self.system).into_iter().find(|l| matches!(l.at.id.layer, Some(Layer::Loop(_))) && l.called(id)).map(|l| l.at);
+        let system = written_out(self.system)?;
+        let (section, line) = Written::find(&system, id, looped)?;
+        let levels = system.levels(section)?;
+        let lines = about(&system, section, &in_order(&system, section, &levels), line, w, origin)?;
+        Ok(lines.into_iter().map(|l| l.trim_end().to_string() + "\n").collect())
+    }
+
+    /// All lines that communicate, each with its name. Those that have no answer are left out.
+    pub fn every(self, w: usize, origin: Option<&Origin>) -> Result<Vec<(String, String)>, Error> {
+        let system = written_out(self.system)?;
+        let mut all = vec![];
+        for (section, s) in system.sections.iter().enumerate() {
+            let levels = system.levels(section)?;
+            let lines = in_order(&system, section, &levels);
+            for line in s.program.instrs.iter().filter(|p| written::talks(p)) {
+                if let Ok(lines) = about(&system, section, &lines, line, w, origin) {
+                    all.push((line.at_in(s.name()).to_string(), lines.iter().map(|l| l.trim_end()).collect::<Vec<_>>().join("\n")));
+                }
+            }
+        }
+        Ok(all)
+    }
 }
 
-fn answer(system: SystemFile, id: &str, w: usize, origin: Option<Origin>) -> Result<Vec<String>, Error> {
-    let looped = Written::all(&system).into_iter().find(|l| matches!(l.at.id.layer, Some(Layer::Loop(_))) && l.called(id)).map(|l| l.at);
-    let system = if system.has_layers() { system.unroll_layers()? } else { system };
-    let (section, line) = Written::find(&system, id, looped)?;
-    let levels = system.levels(section)?;
-    about(&system, section, &in_order(&system, section, &levels), line, w, origin.as_ref())
+fn written_out(system: SystemFile) -> Result<SystemFile, UnrollError> {
+    if system.has_layers() { system.unroll_layers() } else { Ok(system) }
 }
 
 /// Of program number `section`, in the order in which the file is read.
 fn in_order<'a>(system: &'a SystemFile, section: usize, levels: &'a Levels) -> Lines<'a> {
     let s = &system.sections[section];
     Lines::new(system.order().into_iter().filter(|(k, _)| *k == section).map(|(_, i)| &s.program.instrs[i]), &s.returns, levels)
-}
-
-/// All lines that communicate, each with its name. Those that have no answer are left out.
-pub fn every(file: &str, text: &str, w: usize, placement: Option<&Sources>) -> Result<Vec<(String, String)>, Error> {
-    let system = SystemFile::parse(file, text)?;
-    sound(&system)?;
-    let origin = placement.map(|p| Origin::of(p, file, &system)).transpose()?;
-    origin.iter().flat_map(|(_, warnings)| warnings).for_each(|w| eprintln!("{w}"));
-    let origin = origin.map(|(o, _)| o);
-    let system = if system.has_layers() { system.unroll_layers()? } else { system };
-    let mut all = vec![];
-    for (section, s) in system.sections.iter().enumerate() {
-        let levels = system.levels(section)?;
-        let lines = in_order(&system, section, &levels);
-        for line in s.program.instrs.iter().filter(|p| matches!(p.instr.op.kind(), Kind::Send { .. } | Kind::Move { .. } | Kind::Collective(_))) {
-            if let Ok(lines) = about(&system, section, &lines, line, w, origin.as_ref()) {
-                all.push((line.at_in(s.name()).to_string(), lines.iter().map(|l| l.trim_end()).collect::<Vec<_>>().join("\n")));
-            }
-        }
-    }
-    Ok(all)
 }
 
 /// The line is of program number `section`. The loops over layers are written out.
@@ -85,13 +106,13 @@ fn about(system: &SystemFile, section: usize, lines: &Lines, line: &Placed, w: u
         Kind::Send { hops, .. } => Ok(asked.sent(hops)),
         Kind::Move { x, from } => Ok(asked.moved(system, x, from)),
         Kind::Collective(c) if c.root(&line.instr.op).is_none() => Ok(asked.together()),
-        Kind::Collective(_) => Err(Error::WhyRoot { line: line.instr.op.to_string() }),
+        Kind::Collective(_) => Err(Error::Root { line: line.instr.op.to_string() }),
         Kind::Load { .. } | Kind::Compute | Kind::Loop { .. } => Err(alone(line)),
     }
 }
 
 fn alone(p: &Placed) -> Error {
-    Error::WhyAlone { line: format!("{}: {}", p.at(), p.instr.op) }
+    Error::Alone { line: format!("{}: {}", p.at(), p.instr.op) }
 }
 
 struct Question<'a> {
@@ -100,7 +121,7 @@ struct Question<'a> {
     lines: &'a Lines<'a>,
     at: usize,
     w: usize,
-    origin: Option<&'a Origin<'a>>,
+    origin: Option<&'a Origin>,
 }
 
 /// What is said about several lines: `m1 matmul, e1 silu keep tok`.
@@ -153,9 +174,9 @@ impl<'a> Question<'a> {
     /// The first line: `bus:ar1  all_reduce mlp.p → mlp.s   among core, over bus`.
     fn head(&self, who: String) -> Vec<String> {
         let p = self.placed();
-        let read: Vec<String> = p.instr.op.operands().iter().map(|o| value(&o.value, None)).collect();
+        let read: Vec<String> = p.instr.op.operands().iter().map(|o| o.value.to_string()).collect();
         // a move and a send give the value another name only if they have to
-        let words = [vec![format!("{} ", p.at_in(self.section)), p.instr.op.mnemonic().to_string()], listed(read), vec!["→".to_string(), format!("{} ", value(&p.instr.out.name, None)), who]];
+        let words = [vec![format!("{} ", p.at_in(self.section)), p.instr.op.mnemonic().to_string()], listed(read), vec!["→".to_string(), format!("{} ", p.instr.out.name), who]];
         wrap("", words.concat(), 4, self.w)
     }
 

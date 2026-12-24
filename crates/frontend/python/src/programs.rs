@@ -2,12 +2,15 @@
 
 use crate::STACK;
 use crate::problems::{Gathered, Problem};
-use moonlet::{Axis, ParseError, Topology};
+use moonlet::{Axis, ParseError, System, SystemFile, Topology};
+use moonlet_compile::why::Why;
 use moonlet_compile::{Context, Failure, Ir, Pipeline, Placement, Within};
 use moonlet_logical::{File, Options};
 use moonlet_same::{Answer, Unclear, same};
-use pyo3::exceptions::PyRuntimeError;
+use moonlet_view::{Page, WHY_WIDTH};
+use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
+use std::error::Error;
 use std::thread::{Builder, scope};
 
 /// Runs `f` in a thread of its own, because the stack of the caller can be too small, and running out of it would
@@ -37,6 +40,20 @@ pub(crate) fn canonical(py: Python, text: &str) -> PyResult<(Option<String>, Vec
         Ok(file) => (Some(file.to_string()), vec![]),
         Err(errors) => (None, Problem::all(errors, text)),
     })
+}
+
+/// What `moonlet show --html` writes for a plan that is called `name`. A `ValueError` says why there is no page.
+#[pyfunction]
+pub(crate) fn page(py: Python, name: &str, text: &str) -> PyResult<String> {
+    work(py, || drawn(name, text).map_err(|e| e.to_string()))?.map_err(PyValueError::new_err)
+}
+
+fn drawn(name: &str, text: &str) -> Result<String, Box<dyn Error>> {
+    let system = System::parse(name, text)?;
+    let why = SystemFile::parse(name, text)?;
+    let page = || -> Result<String, Box<dyn Error>> { Ok(Page::new(name, &system)?.why(Why::new(why)?.every(WHY_WIDTH, None)?).html()?) };
+    // a mistake in the text has the name already, and the line
+    page().map_err(|e| format!("{name}: {e}").into())
 }
 
 /// What is wrong with it, or `None`.

@@ -24,6 +24,7 @@ moonlet-split.workspace = true
 moonlet-runtime.workspace = true
 moonlet-device.workspace = true
 moonlet-cpu.workspace = true
+moonlet-view.workspace = true
 # abi3-py314: what is built once works with Python 3.14 and all later versions
 pyo3 = { version = "0.30.1", features = ["abi3-py314"] }
 
