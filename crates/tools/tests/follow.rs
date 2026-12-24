@@ -144,6 +144,32 @@ fn ranks_with_padding(rows: usize, changed: Option<usize>) -> (i32, String) {
     (code, out.replace(s(&inputs.join("x.npy")), "FILE"))
 }
 
+/// Rank 0 hands out all of an input that the system divides. What it had is compared with the file, also the cells that it does not keep.
+#[test_case(true, None => (0, "matches".into()); "the cells of the file")]
+#[test_case(true, Some(7) => (1, "different".into()); "another cell in the piece of rank 1")]
+#[test_case(false, None => (1, "unclear".into()); "no cells")]
+fn an_input_that_rank_0_hands_out(cells: bool, changed: Option<usize>) -> (i32, String) {
+    let dir = folder(&this_test());
+    let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {tok:4/chip, h:2} f32\n  chip:e1: scale x[tok/chip, h] by=0.5 → y : {tok:4/chip, h:2} f32  after(chip:ld1)\n  return y\n";
+    std::fs::write(dir.join("s.system.moonlet"), system).unwrap();
+    let (f32s, logs, inputs) = (Format::standard("f32"), dir.join("logs"), dir.join("in"));
+    [&logs, &inputs].iter().for_each(|f| std::fs::create_dir(f).unwrap());
+    let mut x = Tensor::new(vec![4, 2], (1..=8).map(f64::from).collect());
+    npy::write(&inputs.join("x.npy"), &x, &f32s).unwrap();
+    for rank in [0, 1] {
+        let has = if rank == 0 { "input x %0:float32[4,2]&0 at [0,0]" } else { "aten::zeros(size=[4, 2], dtype=none) -> %0:float32[4,2]&0 @ f.py:1" };
+        let log = format!("moonlet log 1\ntorch 2.16.0+cu132\nrank {rank} of 2\n{has}\nbegin 0 c10d::broadcast_(tensors=[%0], root_rank=0, root_tensor=0, config=none) group 0 [0,1] @ f.py:2\nwaited 0\naten::slice(self=%0, dim=0, start={}, end={}, step=1) -> %1:float32[2,2]&0 @ f.py:3\naten::mul(self=%1, other=0.5) -> %2:float32[2,2]&2 @ f.py:4\nresult %2 @ f.py:5\nfinished\n", 2 * rank, 2 * rank + 2);
+        std::fs::write(logs.join(format!("rank{rank}.log")), log).unwrap();
+    }
+    changed.iter().for_each(|k| x.data_mut()[*k] = 0.5);
+    if cells {
+        npy::write(&logs.join("rank0.x.npy"), &x, &f32s).unwrap();
+    }
+    let (code, out, err) = moonlet(&["follow", s(&dir.join("s.system.moonlet")), s(&logs), "--inputs", s(&inputs)]);
+    assert_eq!(err, "");
+    (code, out.lines().next().unwrap().into())
+}
+
 /// The file of an input can have the padding of a result, as for `moonlet run`. The ranks have the cells without it.
 #[test_case(&[5, 4], None, None => (0, "matches\n".into()); "without padding")]
 #[test_case(&[6, 4], None, None => (0, "matches\n".into()); "with padding")]

@@ -261,7 +261,7 @@ impl Run<'_> {
 impl Started {
     /// The tensors that it reads.
     pub(super) fn sent(&self) -> impl Iterator<Item = &Rc<Tensor>> {
-        self.sent.iter().chain(self.spread.iter().flat_map(|x| &x.sent))
+        self.sent.iter().chain(self.spread.iter().flat_map(|x| &x.sent)).chain(self.scatter.iter().flat_map(|x| x.sent()))
     }
 }
 

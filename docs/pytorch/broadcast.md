@@ -22,11 +22,36 @@ What counts is the value of the root:
 - **If the root has something else than the plan,** so have all of them, and the answer is as if each had computed it.
 - **Name the input before the `broadcast`,** on the rank that has it. A name on another rank says that it has these cells already, and [`--inputs`](weights.md) compares them.
 
-This does not become `matches`:
+## Each rank cuts its piece
+
+Rank 0 can also read all of an input that the plan divides:
+
+```text
+w = load() if rank == 0 else torch.empty(4, 8)
+dist.broadcast(w, 0)
+own = w.chunk(2, 1)[rank]
+```
+
+In the plan every device loads only its own 4 × 4 cells. The numbers are the same, so this is `matches` too, and the note says what it costs:
+
+```text
+matches
+  note: broadcast of w, of which every device loads its piece in the system. A rank gets 128 bytes, and in the system it loads 64
+```
+
+`dist.scatter`, and `distribute_tensor`, which calls it, hand each rank only its piece. The note then begins with `scatter of w`.
+
+- **A wrong piece is still a mistake.** If a rank cuts the piece of another one or along another axis, or goes on with a buffer from before, the answer is `different` or `unclear`.
+- **All cells that rank 0 read are compared** by [`--inputs`](weights.md), also those that it does not keep. Without `--inputs` the answer has a condition, as always.
+- **Memory is not checked.** Perhaps the plan divides `w` because it does not fit on one device. Only the note tells you that each rank held all of it.
+
+## What does not become `matches`
+
 
 - a `broadcast` in the place of another exchange, such as one from each rank for an `all_gather`;
-- an input that the plan divides: rank 0 reads all of it, and each rank cuts its piece after the `broadcast`;
+- a value that was computed first, such as `2 * w`, if the plan does not have it on every rank;
+- an input that every rank reads whole and cuts, without a `broadcast`: that only `looks equal`;
 - a `broadcast` of a part of a tensor, such as `x[:4]`;
-- `reduce`, `gather` and `scatter`, after which not all ranks have the same.
+- `reduce`, `gather`, `scatter_object_list`, and a `scatter` of anything but the pieces of an input.
 
 The answer is then mostly `unclear`, and [says which call it is](unclear.md). Other changes that are understood are in [Exchanges and their order](exchanges.md#an-exchange-of-another-kind).

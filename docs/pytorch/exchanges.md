@@ -4,7 +4,7 @@
 
 - **Two exchanges in different orders on two ranks.** With some libraries they wait for each other for ever.
 - **A result that is used before `wait()`,** and a tensor that is written before it.
-- **An exchange that the plan has and the run leaves out,** or a collective that the plan does not have. Only a [`broadcast`](broadcast.md) of what all have anyway is no mistake.
+- **An exchange that the plan has and the run leaves out,** or a collective that the plan does not have. Only [handing out an input](broadcast.md), or a `broadcast` of what all have anyway, is no mistake.
 - **A message without a receiver,** and a `recv` of another size.
 
 If all ranks have the same order and the plan has another one, that is a note. Collectives in groups of one rank do not count.
@@ -28,7 +28,7 @@ all_gather and a sum for nvswitch:ar1, which is an all_reduce in the system. A r
 - **Every rank has to add up the parts.** Until then nothing else is known of them. If they go into an operation or an exchange that is not in this table, such as `parts.roll(1, 0)`, the cells of the result are computed, and the answer is `looks equal`, `different` or `unclear`. If a rank does nothing with them, the gather is one that the plan does not have.
 - **Not for** a gather over more ranks than the line has, messages, pieces of an axis that is padded, and a sum of some parts that is joined with other sums.
 
-`reduce`, `gather` and `scatter` are not known yet, and the answer is mostly `unclear`.
+`reduce` and `gather` are not known yet, and the answer is mostly `unclear`. A `scatter` is known if it [hands out an input](broadcast.md#each-rank-cuts-its-piece).
 
 ## Messages
 

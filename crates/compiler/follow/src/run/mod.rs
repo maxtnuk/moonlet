@@ -12,6 +12,7 @@ pub(crate) mod layout;
 pub(crate) mod messages;
 pub(crate) mod rank;
 pub(crate) mod result;
+pub(crate) mod scatter;
 pub(crate) mod spread;
 pub(crate) mod stands;
 pub(crate) mod uneven;
@@ -82,6 +83,8 @@ struct Started {
     spread: Option<spread::Spread>,
     /// Who has the value of a `broadcast`.
     root: Option<broadcast::Root>,
+    /// What a `scatter` gives to each rank.
+    scatter: Option<scatter::Scatter>,
     given: Known,
     /// The same, if that is no value of the system.
     step: Option<Step>,
@@ -114,6 +117,8 @@ struct Rank {
     inside: Option<stands::Inside>,
     /// The inputs that the log names, and which tensor each is.
     given: BTreeMap<String, usize>,
+    /// The inputs of which it has more cells than the system gives it, with what was said about that.
+    whole: BTreeMap<String, String>,
     /// The inputs that it got from another rank.
     received: BTreeSet<String>,
     /// Whether it took part in a `broadcast` of a value that it does not load, which can be there for an exchange of the system.
@@ -154,7 +159,7 @@ pub(crate) struct Run<'a> {
 
 impl<'a> Run<'a> {
     pub(crate) fn new(program: &'a Program, logs: Vec<Log>) -> Run<'a> {
-        let rank = |log| Rank { log, at: 0, states: HashMap::new(), nodes: HashMap::new(), memory: HashMap::new(), views: Views::default(), shared: HashMap::new(), started: vec![], inside: None, given: BTreeMap::new(), received: BTreeSet::new(), handed: false, results: 0, done: HashSet::new(), did: BTreeMap::new() };
+        let rank = |log| Rank { log, at: 0, states: HashMap::new(), nodes: HashMap::new(), memory: HashMap::new(), views: Views::default(), shared: HashMap::new(), started: vec![], inside: None, given: BTreeMap::new(), whole: BTreeMap::new(), received: BTreeSet::new(), handed: false, results: 0, done: HashSet::new(), did: BTreeMap::new() };
         Run { program, ranks: logs.into_iter().map(rank).collect(), came: HashMap::new(), found: vec![], nodes: vec![], open: vec![], unclear: false, read_numbers: false, guessed: false, notes: BTreeSet::new(), pending: vec![], instead: vec![], scattered: vec![], handed: vec![], calls: stands::Calls::default() }
     }
 
@@ -328,7 +333,11 @@ impl<'a> Run<'a> {
                     let e = match p.whole_input(said, *id, ty)? {
                         // more cells than it needs are no mistake, but what it makes of them can be one
                         Some(Ok(piece)) => {
-                            self.say_of_value(Proof::Missing, r, "", format!("the input {name} {e}"));
+                            let text = format!("the input {name} {e}");
+                            if elem(&t.dtype) == ty.elem.to_string() {
+                                self.ranks[r].whole.insert(name.into(), text.clone());
+                            }
+                            self.say_of_value(Proof::Missing, r, "", text);
                             pieces.push(piece);
                             continue;
                         }
@@ -455,7 +464,7 @@ impl<'a> Run<'a> {
         let written: Vec<Rc<Tensor>> = call.written().into_iter().cloned().collect();
         for t in written.iter().filter(|_| !only_shapes(call.op.strip_prefix("aten::").unwrap_or(&call.op))) {
             for s in self.ranks[r].started.iter().filter(|s| !s.waited && s.asked.is_none()) {
-                if (s.moves.is_some() || s.spread.is_some() || s.root.is_some()) && s.sent().chain(&s.targets).any(|x| x.memory == t.memory) {
+                if (s.moves.is_some() || s.spread.is_some() || s.root.is_some() || s.scatter.is_some()) && s.sent().chain(&s.targets).any(|x| x.memory == t.memory) {
                     let text = format!("writes to a tensor of the {} at {}, for which it has not waited", s.name(), s.call.place);
                     // an older log has what gloo does at the end of a `reduce_scatter_tensor`
                     let sure = s.spread.is_none() || s.call.place != call.place;
