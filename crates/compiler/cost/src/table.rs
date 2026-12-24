@@ -21,6 +21,21 @@ impl Work {
             Work::Comm(c) => c.kind,
         }
     }
+
+    /// From `read (B)` to `links crossed`. Empty: it does not apply to this kind of work. `—`: it is not known.
+    fn cells(&self) -> [String; 5] {
+        match self {
+            Work::Compute(c) => {
+                let muls = c.muls.map_or("—".to_string(), |n| n.to_string());
+                [c.bytes_read.to_string(), c.bytes_written.to_string(), muls, String::new(), String::new()]
+            }
+            Work::Comm(c) => {
+                let bw = |l: &LinkUse| l.bw.map_or("unknown bw".to_string(), |b| b.to_string());
+                let links: Vec<_> = c.links.iter().map(|l| format!("{} {} ×{}", l.kind, bw(l), l.sharing)).collect();
+                [c.bytes_in.to_string(), c.bytes_out.to_string(), String::new(), format!("{} devices × {}", c.group_size, c.groups), links.join(", ")]
+            }
+        }
+    }
 }
 
 #[derive(Default, Clone, Copy)]
@@ -75,17 +90,7 @@ pub fn instrs(file: &str, facts: &[Fact], models: &Models) -> String {
     for f in facts {
         let name = rounds.get(f.at.as_str()).map_or(f.at.clone(), |n| format!("{} ×{n}", f.at));
         let mut cells = vec![name, f.work.kind().to_string()];
-        cells.extend(match &f.work {
-            Work::Compute(c) => {
-                let muls = c.muls.map_or("—".to_string(), |n| n.to_string());
-                [c.bytes_read.to_string(), c.bytes_written.to_string(), muls, String::new(), String::new()]
-            }
-            Work::Comm(c) => {
-                let bw = |l: &LinkUse| l.bw.map_or("unknown bw".to_string(), |b| b.to_string());
-                let links: Vec<_> = c.links.iter().map(|l| format!("{} {} ×{}", l.kind, bw(l), l.sharing)).collect();
-                [c.bytes_in.to_string(), c.bytes_out.to_string(), String::new(), format!("{} devices × {}", c.group_size, c.groups), links.join(", ")]
-            }
-        });
+        cells.extend(f.work.cells());
         for (i, (_, m)) in models.iter().enumerate() {
             let t = f.work.time(*m);
             sums[i].add(&t);
@@ -143,9 +148,11 @@ fn overlap(model: &str, facts: &[Fact], s: &Schedule) -> String {
     out
 }
 
-/// Side by side, for each binary and kind of instruction.
-pub fn compare(files: &[(String, Vec<Fact>)], models: &Models) -> String {
-    // per file, the number of instructions and the sum of each model
+/// For each file, the number of instructions and the sum of each model.
+type Counted = Vec<(usize, Vec<Sum>)>;
+
+/// For each binary and kind of instruction, and for all.
+fn counted(files: &[(String, Vec<Fact>)], models: &Models) -> (BTreeMap<(String, &'static str), Counted>, Counted) {
     let mut rows = BTreeMap::new();
     let empty = vec![(0, vec![Sum::default(); models.len()]); files.len()];
     let mut total = empty.clone();
@@ -158,6 +165,12 @@ pub fn compare(files: &[(String, Vec<Fact>)], models: &Models) -> String {
             }
         }
     }
+    (rows, total)
+}
+
+/// Side by side, for each binary and kind of instruction.
+pub fn compare(files: &[(String, Vec<Fact>)], models: &Models) -> String {
+    let (rows, total) = counted(files, models);
     let mut out = String::from("## Comparison\n\n");
     for (k, (name, _)) in files.iter().enumerate() {
         out += &format!("- ({}) {name}\n", k + 1);
@@ -169,7 +182,7 @@ pub fn compare(files: &[(String, Vec<Fact>)], models: &Models) -> String {
     }
     out += "\n";
     out += &head(names);
-    let mut line = |a: &str, b: &str, r: &[(usize, Vec<Sum>)]| {
+    let mut line = |a: &str, b: &str, r: &Counted| {
         let mut cells = vec![a.to_string(), b.to_string()];
         cells.extend(r.iter().map(|(n, _)| n.to_string()));
         for m in 0..models.len() {
