@@ -59,7 +59,9 @@ SCRIPT = """<script>
     frame.addEventListener('load', () => {
       ready.add(frame);
       try {
-        const inside = frame.contentDocument.body, fit = () => { frame.style.height = `${Math.min(inside.scrollHeight + 2, innerWidth > 860 ? 1200 : Infinity)}px`; };
+        // several plans would be too much for a frame that scrolls: one would see the first, and stop in it on the way down
+        const inside = frame.contentDocument.body, most = inside.querySelector('#below.many') || innerWidth <= 860 ? Infinity : 1200;
+        const fit = () => { frame.style.height = `${Math.min(inside.scrollHeight + 2, most)}px`; };
         new ResizeObserver(fit).observe(inside);
       } catch { /* opened as a file: a browser does not say how high the page is */ }
     });

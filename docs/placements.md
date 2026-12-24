@@ -37,6 +37,8 @@ program
   return mlp
 ```
 
+[Getting started](getting-started.md#4-the-plan) shows this kind of plan as a page.
+
 `-o -` prints the plan. Without it, the plan goes [into the folder `output`](commands/compile.md#options) in the folder of the model. `--stop-after divide` shows the program one step earlier: for every value, what a device has of it, and which rule says so. This is why there is an `all_reduce`:
 
 ```console

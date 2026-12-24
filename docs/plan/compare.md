@@ -9,6 +9,11 @@ examples/llama-mlp: model mlp, topology two-chips, placement two-chips
 both.html: open it in a browser
 ```
 
+<!-- page: both.html at step 6 -->
+
+- **step 1**: `chip:m1` reads all of `gate` in the first plan, where both chips do all of the work. In the second one, each chip reads its half.
+- **step 6**: `nvswitch:ar1` is what the second plan has to do for that.
+
 With `--constants <file>`, it also has [estimated times](page.md#when). Plans that are written already work too:
 
 ```bash
