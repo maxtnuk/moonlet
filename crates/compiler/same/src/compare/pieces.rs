@@ -202,7 +202,8 @@ impl Comparison<'_> {
     /// What the line makes of a piece, if it computes every entry of its axis by itself, or adds them up.
     fn computed(&mut self, i: &Instr) -> Option<Piece> {
         let operands = i.op.operands();
-        let p = operands.iter().filter_map(|o| self.pieces.get(&o.value)).find(|p| !p.here.is_empty())?.clone();
+        // one that has all entries is a value like any other, such as a table that is read with some of the numbers
+        let p = operands.iter().filter_map(|o| self.pieces.get(&o.value)).find(|p| !p.here.is_empty() && !p.is_all())?.clone();
         let mut reads = vec![];
         for o in operands {
             let ty = self.types.get(&o.value)?;
