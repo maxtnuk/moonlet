@@ -114,7 +114,7 @@ fn rows(shape: &[usize], n: usize) -> Vec<usize> {
 }
 
 /// Whether the cells of a piece with the numbers `own` are all in the one with the numbers `of`, which has fewer digits or smaller ones.
-fn within(own: &Fixed, of: &Fixed) -> bool {
+pub(super) fn within(own: &Fixed, of: &Fixed) -> bool {
     let has = |d: &Digit, n: usize| own.iter().any(|(o, k)| {
         let inside = o.axis == d.axis && d.inner.is_multiple_of(o.inner) && (o.inner * o.count).is_multiple_of(d.inner * d.count);
         inside && k / (d.inner / o.inner) % d.count == n

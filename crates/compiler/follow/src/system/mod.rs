@@ -150,6 +150,11 @@ impl Program {
         kinds(&e.op, &e.elem).into_iter().filter_map(|elem| self.whole.find(Expr { elem: elem.into(), ..e.clone() })).collect()
     }
 
+    /// All names and types that a value has in the system.
+    pub(crate) fn named(&self, id: Id) -> &[(ValueName, Type)] {
+        &self.names[&id]
+    }
+
     /// The names of all inputs that a device loads. A run can name the whole input of an entry or the entry: this has the one that is `given`, and the
     /// entry if none is.
     pub(crate) fn names_of(&self, device: usize, given: impl Fn(&str) -> bool) -> impl Iterator<Item = &String> {

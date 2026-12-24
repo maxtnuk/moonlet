@@ -41,7 +41,7 @@ impl<'a> Run<'a> {
         let rank = &mut self.ranks[r];
         let k = rank.started.len();
         let number = rank.started.iter().filter(|s| s.group == group && !s.is_message()).count();
-        let mut s = Started { work, group: group.clone(), number, reduce, strides, moves: None, sent: None, spread: None, given: Err(Lost::new(false, "", &call.place)), step: None, node: None, targets: vec![], made: None, nodes: vec![], waited: false, asked: None, call };
+        let mut s = Started { work, group: group.clone(), number, reduce, strides, moves: None, sent: None, spread: None, root: None, given: Err(Lost::new(false, "", &call.place)), step: None, node: None, targets: vec![], made: None, nodes: vec![], waited: false, asked: None, call };
         if let Some((moves, sent, targets)) = s.call.collective() {
             s.given = rank.read(&sent, &s.call.place, self.program, Reader::Exchange(moves));
             s.step = rank.step(&sent);
@@ -51,6 +51,11 @@ impl<'a> Run<'a> {
             s.spread = self.spread(r, how, sent, group.ranks.len(), &s.call.place);
             s.given = s.spread.as_ref().map_or_else(|| Err(Lost::new(false, "", &s.call.place)), |x| x.first());
             s.targets = targets;
+        } else if let Some(root) = s.call.root() {
+            s.given = rank.read(&root.sent, &s.call.place, self.program, Reader::Other);
+            s.targets = if s.call.op == "c10d::broadcast_" { vec![root.sent.clone()] } else { vec![] };
+            s.node = self.node_of(r, &root.sent);
+            s.root = Some(root);
         } else if s.call.op != "c10d::send" {
             // it could write to any of them
             s.targets = s.call.args.iter().flat_map(|(_, a)| a.tensors()).map(|(t, _)| t.clone()).collect();
@@ -102,7 +107,7 @@ impl<'a> Run<'a> {
         let first = of(&calls[0]);
         let places: Vec<String> = calls.iter().map(|c| of(c).call.place.clone()).collect();
         let ranks: Vec<usize> = calls.iter().map(|c| c.0).collect();
-        let kind = |s: &Started| (s.moves, s.reduce.clone(), s.sent.as_ref().map(|t| (t.shape.clone(), t.dtype.clone())), if s.moves.is_none() { s.call.op.clone() } else { String::new() });
+        let kind = |s: &Started| (s.moves, s.reduce.clone(), s.sent.as_ref().map(|t| (t.shape.clone(), t.dtype.clone())), if s.moves.is_some() { "" } else if s.root.is_some() { "broadcast" } else { &s.call.op }.to_string());
         let told = |place: &str| Lost { told: true, ..Lost::new(true, "a collective", place) };
         if calls.iter().any(|c| kind(of(c)) != kind(first)) {
             let each: Vec<String> = calls.iter().map(|c| format!("rank {} has {} at {}", c.0, self.describe(of(c)), of(c).call.place)).collect();
@@ -115,6 +120,9 @@ impl<'a> Run<'a> {
             return self.finish(calls, |place, _| Err(Lost { proof: (!uneven).into(), ..told(place) }));
         }
         if first.spread.is_some() && self.meet_spread(calls, &places) {
+            return self.say_scrambled(calls, &places);
+        }
+        if self.meet_broadcast(calls, &places) {
             return self.say_scrambled(calls, &places);
         }
         let of = |(r, k): &(usize, usize)| &self.ranks[*r].started[*k];
@@ -353,6 +361,9 @@ impl Started {
         }
         if let Some(x) = &self.spread {
             return x.how.name();
+        }
+        if self.root.is_some() {
+            return "broadcast";
         }
         self.moves.map_or(self.call.op.split_once("::").map_or(&self.call.op, |x| x.1), |m| m.name())
     }

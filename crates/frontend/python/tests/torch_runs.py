@@ -2298,6 +2298,113 @@ for how in [
     case(f"rows to columns/{how}", "rows-to-columns", rows_to_columns, how=how)
 
 
+HAD_BY_ALL = {
+    "all have it",
+    "functional",
+    "another rank changes it before",
+    "rank 0 changes it before",
+    "the result once more",
+    "the result, of one part",
+    "each piece of the result",
+}
+
+
+def handed_out(log: Log, k: int, how: str, devices: int = 2) -> tuple[torch.Tensor, torch.Tensor]:
+    """Every device loads x in the system. Here rank 0 reads it, and hands it to the others."""
+    x, w = rand(1, 6, 4), rand(2, 4, 8)
+    right = unseen(F.silu)(unseen(torch.mm)(unseen(torch.softmax)(x, 1), w))
+    all_have_it = how in HAD_BY_ALL
+    has_it = k == 0 or all_have_it
+    own = x.clone() if has_it else torch.zeros(6, 4)
+    if has_it:
+        log.input("x", own, [0, 0])
+    b, sb = piece(w, 1, k, devices)
+    log.input("w", b, sb)
+    pairs = [dist.new_group([0, 1]), dist.new_group([2, 3])] if devices == 4 else []
+    match how:
+        case "functional":
+            own = fc.broadcast(own, 0, dist.group.WORLD)
+        case "async":
+            work = dist.broadcast(own, 0, async_op=True)
+            if work is not None:
+                work.wait()
+        case "async, used before wait":
+            work = dist.broadcast(own, 0, async_op=True)
+            own = own * 1.0
+            if work is not None:
+                work.wait()
+        case "from another rank":
+            dist.broadcast(own, 1)
+        case "another rank changes it before" | "rank 0 changes it before":
+            if k == (0 if how == "rank 0 changes it before" else 1):
+                own.mul_(2.0)
+            dist.broadcast(own, 0)
+        case "another rank changes it after":
+            dist.broadcast(own, 0)
+            if k == 1:
+                own.mul_(2.0)
+        case "another rank goes on with what it had":
+            before = own.clone() if k == 1 else own
+            dist.broadcast(own, 0)
+            own = before
+        case "one rank skips":
+            if k == 0:
+                dist.broadcast(own, 0)
+        case "in pairs":
+            dist.broadcast(own, 0 if k < 2 else 2, group=pairs[k // 2])
+        case "to one pair, and then to the others":
+            if k < 2:
+                dist.broadcast(own, 0, group=pairs[0])
+            other = [dist.new_group([0, 2]), dist.new_group([1, 3])][k % 2]
+            dist.broadcast(own, k % 2, group=other)
+        case "turned on one rank":
+            t = own.t().contiguous().t() if k == 1 else own
+            dist.broadcast(t, 0)
+            own = t
+        case "all have it" | "from rank 0":
+            dist.broadcast(own, 0)
+        case _:
+            pass
+    y = F.silu(own.softmax(1) @ b)
+    match how:
+        case "each piece of the result":
+            pieces = [y if r == k else torch.empty(6, 4) for r in range(2)]
+            for r in range(2):
+                dist.broadcast(pieces[r], r)
+            y = torch.cat(pieces, 1)
+        case _:
+            parts = [torch.empty_like(y) for _ in range(devices)]
+            dist.all_gather(parts, y)
+            y = torch.cat(parts, 1)
+    if how == "the result once more":
+        dist.broadcast(y, 1)
+    if how == "the result, of one part" and k < 2:
+        dist.broadcast(y, 0, group=pairs[0])
+    log.result(y)
+    return y, right
+
+
+for how in [
+    "from rank 0",
+    "all have it",
+    "functional",
+    "async",
+    "async, used before wait",
+    "from another rank",
+    "another rank changes it before",
+    "rank 0 changes it before",
+    "another rank changes it after",
+    "another rank goes on with what it had",
+    "one rank skips",
+    "turned on one rank",
+    "the result once more",
+    "each piece of the result",
+]:
+    case(f"handed out/{how}", "handed-out", handed_out, how=how)
+for how in ["from rank 0", "in pairs", "to one pair, and then to the others", "the result, of one part"]:
+    case(f"handed out to three/{how}", "handed-out-4", handed_out, 4, how=how, devices=4)
+
+
 def one_rank(rank: int, name: str, folder: str) -> None:
     warnings.simplefilter("ignore")
     torch.set_num_threads(1)

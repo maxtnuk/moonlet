@@ -30,7 +30,7 @@ What a rank can do with the padding: [Pieces of several sizes](../../../docs/pyt
 
 ## The answers
 
-- **`Matches`** means that every rank computed its result as the system says, with the same communication and no other. An exchange can be [of another kind](#an-exchange-of-another-kind); a note says so.
+- **`Matches`** means that every rank computed its result as the system says, with the communication of the system. Two things can differ, and a note says so: an exchange can be [of another kind](#an-exchange-of-another-kind), and there can be a [`broadcast`](../../../docs/pytorch/broadcast.md) of what every rank has in the system anyway. Any other communication more is `different` or `unclear`.
 - **`MatchesIf`** is the same on conditions, which it has as text: that a function of the program computes what an instruction of the system does. The program names it with `ops=`. The inside of such a function is not compared, but it may not read, write or send anything besides its arguments. What goes in has to be what a line of the system reads, with all cells of the axes that the instruction needs whole.
 - **`Different`** needs evidence: a cell of a result that differs, another shape, an exchange that the system does not have or that is left out, or a number that nothing later can make up for. That the system has no such operation is none, because every formula can be written in other ways: `x[:, 0] * w[0] + x[:, 1] * w[1]` is `x @ w`.
 - **`LooksEqual`** means that something is not understood, or not done as in the system, and every result has the cells of the system for seven sets of random inputs. That is no proof: it misses an eps of 1e-12 that the run leaves out, and another bound that is reached for rare inputs only.

@@ -55,6 +55,7 @@
     - [The pieces of the weights](pytorch/weights.md)
     - [Why an answer is unclear](pytorch/unclear.md)
     - [Exchanges and their order](pytorch/exchanges.md)
+    - [One rank reads the inputs](pytorch/broadcast.md)
     - [Pieces of several sizes](pytorch/padding.md)
     - [Operations that are known](pytorch/known.md)
     - [A function in another form](pytorch/function.md)
