@@ -46,6 +46,16 @@ in all   bus ×1, gives 128, makes 128
 held     640, at m1
 ```
 
+```console
+$ moonlet show output/rack.system.moonlet output/cores.rack.system.moonlet --html compare.html
+compare.html: open it in a browser
+```
+
+<!-- page: compare.html at step 5 -->
+
+- **step 1**: `core:m1` reads half of the tokens in the first plan. In the second one, it reads all of them, and both boards compute the same.
+- **step 5**: `cable:ag1` joins the halves of the two boards. The second plan has nothing left to do.
+
 Both compute the same, here for three sets of random inputs:
 
 ```console

@@ -18,6 +18,16 @@ scores/scores.logical.moonlet:4:10: note: scores: 'norm = softmax over hidden (x
   in norm, called in line 7: return x + norm(x)
 ```
 
+```console
+$ moonlet show scores.system.moonlet --html gathered.html
+gathered.html: open it in a browser
+```
+
+<!-- page: gathered.html at step 1 -->
+
+- **step 1**: `nvswitch:ag1` gathers `x`. Each chip keeps its own piece of it too.
+- **step 3**: `chip:e2` adds, and reads only a piece of `norm`, because the other operand `x` is divided.
+
 `moonlet show` writes the same as `gives 96, holds 192`: what a chip has before and after the line.
 
 The rule is: gather one operand if that is enough, and as little as makes the instruction possible, counted in the bytes that a device then has of it. Time is not estimated. So

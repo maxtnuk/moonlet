@@ -26,7 +26,18 @@ program
   return y, kc.new
 ```
 
-Only `y` is gathered. `kc.new` is still in pieces, `kv:4/chip`.
+```console
+$ moonlet show cache --html divided.html
+cache: model cache, topology one-node, placement cache
+divided.html: open it in a browser
+```
+
+<!-- page: divided.html at step 3 -->
+
+- **step 1**: `chip:e1` makes `kc.new`, on each chip the piece `kv:4/chip`.
+- **step 3**: `nvswitch:ag1` gathers `y`, and only `y`. The pieces of the cache stay where they are.
+
+More about the line:
 
 - **Which name?** After `return y`, also of a single value, it is `y`. After a formula, `return x + y`, it is the name of the function: `chip: step.kv`. The result itself is always [called like the function](names.md) if it is the only one.
 - `kc.new` is the result that is [called like the input](names.md) `kc`. `chip: kc.kv` divides the input.

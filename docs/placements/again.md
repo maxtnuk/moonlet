@@ -26,10 +26,23 @@ program
   return f
 ```
 
+```console
+$ moonlet show again --html again.html
+again: model again, topology one-node, placement again
+again.html: open it in a browser
+```
+
+<!-- page: again.html at step 2 -->
+
+- **step 1**: `chip:e1` makes `a`, on each chip for half of the tokens.
+- **step 2**: `nvswitch:ag1` gathers all of `a`. That is more than a chip needs, but the compiler has nothing yet that sends each chip only its piece.
+- **step 3**: `chip:e2` reads its piece, `h/chip`, for all tokens.
+
+More about such a line:
+
 - Everything that reads the value reads the changed one. If one of its readers cannot, it is [gathered](gathering.md) for that one.
 - `whole` gathers over all levels. `a → chip: whole` and `a → chip: h` change only what the chips divide; what the nodes divide stays, and keeps its padding.
 - If the pieces that stay are not next to each other, as with `node: whole` for an axis that `node,chip` divides, all of the axis is gathered first.
 - **The name** is that in the logical file: an input, or the left side of a line. In a function that is called, the name of the function comes first, `attention.k`, and the line is about every call and every layer. A part of a line has no name, and a name that is used for several values does not say which, so give the value one in the model.
 - The layers of a `repeat` still have to give back values that are divided like those they get.
-- There is no `all_to_all` yet. Every chip gets all of the value, and then reads its piece.
 - A line that changes nothing gets a warning.
