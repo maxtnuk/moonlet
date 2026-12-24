@@ -20,7 +20,7 @@ examples/matmul-4-cores.system.moonlet: 7 instructions, 0 violations, 0 notes
 
 If it is more than the memory has, that is a violation (ME4). [SPEC 3.10](../../SPEC.md#310-memory-provisional) says what is counted. The CPU can run such a file, but only [imitates the memories](../running/memories.md).
 
-All values together can fit although one device has more than its part, which is the size divided by the number of devices that share the memory. That is no violation, but `--memory` notes it, because a device that [keeps to its part](../extending.md#a-backend-with-memory-of-its-own) can stop there:
+All values together can fit although one device has more than its part, which is the size divided by the number of devices that share the memory. That is no violation, but `--memory` notes it, because a device that [keeps to its part](../extending/device.md) can stop there:
 
 ```text
 note ME4  core:cp3 (line 14): this line needs 2080 bytes of dram on device 1 (chip:0 core:1), but each of the 4 devices that share it has a part of 2 KiB: x 1040 bytes, y 1040 bytes; all values together fit

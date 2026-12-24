@@ -23,9 +23,35 @@ in all   bus ×1, gives 64, gets 64  cable ×1, gives 64, gets 128
 held     448, at m1
 ```
 
-On [two chips](../getting-started.md#5-what-each-device-does), the same model needs only one exchange. Here are two. The `all_reduce` stays on a board. Only the `all_gather` uses the slow `cable`, because each board has half of the result: a core gives its 64 bytes and has 128 after it, its own 64 included. So for the four cores together, 4 × 64 = 256 bytes go into the cables. The two cores of a board share its cable: `bw` is the speed of one cable in one direction, and not that of each core.
+All numbers are bytes. On [two chips](../getting-started.md#5-what-each-device-does), the same model needs only one exchange. Here are two. The `all_reduce` stays on a board. Only the `all_gather` uses the slow `cable`, because each board has half of the result: a core gives its 64 bytes and has 128 after it, its own 64 included. So for the four cores together, 4 × 64 = 256 bytes go into the cables. The two cores of a board share its cable: `bw` is the speed of one cable in one direction, and not that of each core.
 
 In an `all_reduce` between two devices, each sends its whole value once, the bytes that it `gives`. With more devices it depends on the algorithm, and [`moonlet-cost`](../cost.md) has the formulas.
+
+## Another placement
+
+Without the line `board: tok`, nothing crosses the cable:
+
+```console
+$ sed '/board: tok/d' rack.place.moonlet > cores.place.moonlet
+$ moonlet compile cores.place.moonlet -o cores.system.moonlet
+$ moonlet show cores.system.moonlet | grep -E 'load|in all|held'
+load     3 values, 384
+in all   bus ×1, gives 128, gets 128
+held     640, at m1
+```
+
+Both compute the same, here for three sets of random inputs:
+
+```console
+$ moonlet same rack.system.moonlet cores.system.moonlet --random 1,2,3 | grep ^seed
+seed 1: looks equal
+seed 2: looks equal
+seed 3: looks equal
+```
+
+**But fewer bytes can mean more work.** A level that no line names repeats it: now both boards compute all of `tok`. `moonlet show` does not count that. [`moonlet-cost --facts`](../../crates/compiler/cost/README.md) does: a core has 512 multiplications instead of 256.
+
+## What else to look at
 
 If the next step can work with the halves, the last exchange is not needed. A line in the placement [keeps the result divided](divided-results.md).
 

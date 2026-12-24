@@ -39,7 +39,7 @@ program
   return mlp
 ```
 
-`-o <file>` writes it to a new file. `--stop-after divide` shows the program one step earlier: for every value, what a device has of it, and which rule says so. This is why there is an `all_reduce`:
+`-o <file>` writes it to a new file, and stops if the file is there already. `--stop-after divide` shows the program one step earlier: for every value, what a device has of it, and which rule says so. This is why there is an `all_reduce`:
 
 ```console
 $ moonlet compile --stop-after divide one-node.place.moonlet | grep -A 2 '^  down'

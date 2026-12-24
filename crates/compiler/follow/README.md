@@ -22,14 +22,7 @@ Says whether a run in PyTorch did what a system IR says. Every rank writes a log
 
 ### Padding
 
-Of `tok:5▹6/chip`, the ranks have 3 and 2 cells, or 3 and 3 with zeros at the end. An input can be such a piece too, if the system pads it right after the `load`. Such a piece is known as some rows of the whole value, and what is done to every row alike is followed as for any other tensor.
-
-- **Is it 0?** Of the padding it is known whether it is 0. A gather does not need that if the padding is cut off later. A sum over the rows does, and so does a matrix product over them, in both operands: after `exp` a program has to set it to 0 again, with `masked_fill`.
-- **What is communicated** can have the padding or not: 2 rows that the chips of a node add up, or whose columns they gather, are the 3 of the system, if all of them have the same rows.
-- **Angles and masks.** A rank can make the angles and the causal mask of its own tokens only, and these are found by their numbers.
-- **Keys and values** can be gathered and keep their padding, if the mask hides it from every query and it is 0 in the values.
-- **A result** can have the padding or not; if it does, the padded cells must be 0.
-- **Anything else,** such as rows that are written into a larger tensor and added up, is computed [cell by cell](#cell-by-cell), and is at best `looks equal`.
+What a rank can do with the padding: [Pieces of several sizes](../../../docs/pytorch/padding.md). Such a piece is known as some rows of the whole value ([`uneven.rs`](src/compute/uneven.rs)).
 
 ## What is understood
 
@@ -70,14 +63,7 @@ If the result is still unknown after all this, it is computed cell by cell, over
 
 ### When it stays unclear
 
-Also after the computation cell by cell, the answer stays `unclear`
-
-- if no cell differs, but a result cannot be computed with one of the sets, other than the negative one, such as the root of an input that can be negative, or if rounding could hide more than a thousandth of the largest cell, as in `bf16`;
-- after more than 16,777,216 cells and products in all, or for a tensor of more than 262,144 cells;
-- if the program reads a number that comes from an input, such as with `x.max().item()`. With other inputs it would have been another one;
-- if an input that is not whole numbers is compared with something, since it may be a mask, or if the run does not have an input of the system;
-- if the run did not finish, or its result has another type (`int64` for `i32` is none), or as many cells in a shape that cuts an axis or has them in another order. With another number of cells it is `different`;
-- if two cells that a `topk` or a `max` chooses from are too close, or a number is larger or smaller than its type has.
+[Why an answer is unclear](../../../docs/pytorch/unclear.md) has the list.
 
 ## In Rust
 

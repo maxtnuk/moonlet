@@ -16,7 +16,7 @@ After `use` and `place mlp on G:`, each line divides something:
 | `k → chip: whole` | The same over the chips only. What the nodes divide stays. |
 | `a → chip: h` | After `a` is made, it is divided along `h` over the chips, and not along what the chips divided before. |
 
-- What no line names is not divided. `#` starts a comment. You can type `->` for `→`, and `*` for `·`.
+- What no line names is not divided. If a level is in no line, all its devices compute the same. `#` starts a comment. You can type `->` for `→`, and `*` for `·`.
 - **Each axis has a line of its own**, also over the same level. A list with commas is only for axes of single inputs, such as `layers.up.ffn`.
 - Two axes of one value cannot be divided over the same devices. Divide the devices among them: `chip: (ffn · hidden)`.
 - **Every axis of the function that is placed needs a size**, also one that is not divided. Functions of the file that are not placed can leave sizes out.

@@ -156,9 +156,6 @@ fn commands_now() -> Vec<String> {
 /// A page is about one thing. So many words are enough for that, without code and tables.
 const WORDS: usize = 600;
 
-/// Pages from before this rule. They are divided one after the other, and none is added.
-const LONG: [&str; 2] = ["extending.md", "status.md"];
-
 /// The words of a page outside of code blocks and tables. The address of a link is no word.
 fn words(text: &str) -> usize {
     let prose = text.split("```").step_by(2).flat_map(str::lines).filter(|l| !l.trim_start().starts_with('|'));
@@ -168,16 +165,8 @@ fn words(text: &str) -> usize {
 #[test]
 fn a_page_is_short() {
     let docs = root().join("docs");
-    let mut wrong = vec![];
-    for page in files(&docs, &[".md"]) {
-        let (name, n) = (page.strip_prefix(&docs).unwrap().to_str().unwrap().to_string(), words(&read(&page)));
-        match (n > WORDS, LONG.contains(&name.as_str())) {
-            (true, false) => wrong.push(format!("{name} has {n} words and not at most {WORDS}: make two pages of it")),
-            (false, true) => wrong.push(format!("{name} has only {n} words, so it need not be in LONG any more")),
-            _ => {}
-        }
-    }
-    wrong.extend(LONG.iter().filter(|l| !docs.join(l).exists()).map(|l| format!("{l} is in LONG, and there is no such page")));
+    let long = files(&docs, &[".md"]).into_iter().map(|p| (words(&read(&p)), p)).filter(|(n, _)| *n > WORDS);
+    let wrong: Vec<String> = long.map(|(n, p)| format!("{} has {n} words and not at most {WORDS}: make two pages of it", p.strip_prefix(&docs).unwrap().display())).collect();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
