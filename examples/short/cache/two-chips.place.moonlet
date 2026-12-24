@@ -1,3 +1,0 @@
-place decode on G:
-  chip: head
-  chip: kc.new.head, vc.new.head
