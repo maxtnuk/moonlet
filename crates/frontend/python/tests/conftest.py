@@ -1,4 +1,5 @@
 import importlib
+import os
 import sys
 
 import pytest
@@ -7,6 +8,19 @@ from helpers import with_comments
 
 def pytest_addoption(parser):
     parser.addoption("--write", action="store_true", help="write the comments under the mistakes again; read them before a commit")
+
+
+def pytest_sessionfinish(session):
+    """In CI everything is installed, so a test that is left out is a mistake, such as a missing PyTorch."""
+    skipped = session.config.pluginmanager.get_plugin("terminalreporter").stats.get("skipped", [])
+    if "CI" in os.environ and skipped and session.exitstatus == pytest.ExitCode.OK:
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+
+def pytest_terminal_summary(terminalreporter):
+    if "CI" in os.environ:
+        for report in terminalreporter.stats.get("skipped", []):
+            terminalreporter.write_line(f"left out, which is an error in CI: {report.nodeid}: {report.longrepr[2]}", red=True)
 
 
 @pytest.fixture

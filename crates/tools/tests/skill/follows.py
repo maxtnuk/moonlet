@@ -7,6 +7,7 @@ Fails if an answer is not the one below. If it became better, take the name out 
 
 import contextlib
 import io
+import os
 import re
 import subprocess
 import sys
@@ -60,7 +61,7 @@ def follow(f, name, text, folder):
 def main():
     if sys.version_info < (3, 14):
         print("not run, moonlet.torch needs Python 3.14")
-        return 0
+        return 1 if "CI" in os.environ else 0
     known = {name: answer for answer, names in KNOWN.items() for name in names.split()}
     changed, count = 0, 0
     with tempfile.TemporaryDirectory(prefix="moonlet-follows-") as folder:

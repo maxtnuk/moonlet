@@ -38,4 +38,6 @@ jobs:
       - run: ruff check
       - run: ruff format --check
       - run: ty check
+      # after ty, which takes PyTorch as unknown: its types say less than moonlet.torch needs
+      - run: pip install -r ../../../.github/requirements.txt
       - run: pytest

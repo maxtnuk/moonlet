@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::{folder, MOONLET};
+use common::{folder, python_has, MOONLET};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -100,8 +100,7 @@ fn run(name: &str, start: &Path, scripts: &[&str]) -> Vec<String> {
 
 #[test]
 fn commands_print_what_the_documents_show() {
-    let numpy = Command::new("python3").args(["-c", "import numpy"]).output().is_ok_and(|o| o.status.success());
-    assert!(numpy || std::env::var_os("CI").is_none(), "python3 has no numpy");
+    let numpy = python_has("numpy");
     let mut wrong = String::new();
     for (k, (path, start)) in pages().iter().enumerate() {
         let text = read(path);
@@ -167,7 +166,51 @@ fn links_lead_somewhere() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// PyTorch is not there to run it, but what is shown of it must be in the files.
+/// The commands of the Llama example that need PyTorch, which are in ```` ```bash ````: those that make its files again, and those for CI.
+#[test]
+fn pytorch_runs_the_llama_example() {
+    if !python_has("torch, numpy") {
+        eprintln!("not run, python3 has no PyTorch");
+        return;
+    }
+    let root = root();
+    let example = root.join("examples/llama-mlp");
+    let bash = |p: &str| read(&root.join(p)).split("```bash\n").skip(1).map(|b| b.split("```").next().unwrap().to_string()).collect::<Vec<_>>();
+    let (again, page) = (bash("examples/llama-mlp/README.md"), bash("docs/pytorch.md"));
+    assert_eq!((again.len(), page.len()), (1, 2));
+
+    let dir = folder("docs-pytorch");
+    for f in ["examples", "skills"] {
+        std::os::unix::fs::symlink(root.join(f), dir.join(f)).unwrap();
+    }
+    // moonlet.torch of the repository, without the compiled part that `import moonlet` needs
+    std::fs::create_dir_all(dir.join("python/moonlet")).unwrap();
+    std::fs::write(dir.join("python/moonlet/__init__.py"), format!("__path__ = [{:?}]\n", root.join("crates/frontend/python/src/moonlet"))).unwrap();
+    // each command has to succeed, which a page need not say
+    let script = format!("set -e\n{}\necho follow:\n{}\n{}", again[0], page[0], page[1]);
+    let path = format!("{}:{}", Path::new(MOONLET).parent().unwrap().display(), std::env::var("PATH").unwrap());
+    let mut shell = Command::new("bash");
+    shell.args(["-c", &script]).current_dir(&dir).env("PATH", path).env("PYTHONPATH", dir.join("python"));
+    shell.env("PYTHONDONTWRITEBYTECODE", "1").env("CUDA_VISIBLE_DEVICES", "").env("TMPDIR", env!("CARGO_TARGET_TMPDIR"));
+    let (code, said, error) = common::output(&mut shell);
+    assert_eq!(code, 0, "{said}{error}");
+
+    // what the page says of the three runs, and of the last command
+    let (first, last) = said.split_once("follow:\n").unwrap();
+    let results: Vec<&str> = first.lines().filter(|l| l.starts_with("as the whole module:")).collect();
+    let shown: Vec<&str> = again[0].lines().filter_map(|l| l.split_once("# ")).map(|(_, says)| says).collect();
+    assert_eq!(results, shown);
+    assert!(first.contains("the same as the module, for 3 seeds\n") && last.ends_with("\nmatches\n"), "{said}");
+    // the logs in the repository are those of today's program, besides the version of PyTorch in the second line
+    let steady = |p: PathBuf| read(&p).lines().enumerate().filter(|(k, _)| *k != 1).map(|(_, l)| l.to_string() + "\n").collect::<String>();
+    for log in files(&example.join("logs"), &[".log"]) {
+        let new = dir.join("my-mlp").join(log.strip_prefix(&example).unwrap());
+        assert_eq!(steady(new), steady(log.clone()), "{} is old: make it again as its README says", log.display());
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// What is shown of the Python files must be in them.
 #[test]
 fn python_of_the_llama_example() {
     let folder = root().join("examples/llama-mlp");
