@@ -24,6 +24,8 @@ class Hardware:
     bytes_per_s: Mapping[str, float] = field(default_factory=dict, hash=False)
     """For an instruction with a speed of its own, the bytes per second that it reads and writes: `{"softmax": 5e11}`. `load` has no time
     without it, and `softmax`, `silu` and others that are more than multiplications have one that is too short."""
+    start: float = 0
+    """Seconds that every compute instruction takes besides, however small it is. Links have `latency` instead, and `load` has nothing."""
 
     def __post_init__(self) -> None:
         # copies, so that nobody changes them afterwards
@@ -41,7 +43,7 @@ class Hardware:
             raise ValueError(f"{os.fspath(path)}: {e}") from None
 
     def _constants(self) -> _native.Constants:
-        return self.muls_per_s, self.memory_bytes_per_s, dict(self.latency), dict(self.bytes_per_s)
+        return self.muls_per_s, self.memory_bytes_per_s, dict(self.latency), dict(self.bytes_per_s), self.start
 
 
 @dataclass(frozen=True)

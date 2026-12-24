@@ -8,11 +8,11 @@ use pyo3::prelude::*;
 use std::collections::BTreeMap;
 use std::fmt::Display;
 
-/// Multiplications and bytes of memory in a second, the latency of links, and the speeds of single instructions.
-type Constants = (f64, f64, BTreeMap<String, Seconds>, BTreeMap<String, f64>);
+/// Multiplications and bytes of memory in a second, the latency of links, the speeds of single instructions, and the start of one.
+type Constants = (f64, f64, BTreeMap<String, Seconds>, BTreeMap<String, f64>, Seconds);
 
-fn basic((muls_per_s, memory_bytes_per_s, latency, bytes_per_s): Constants) -> Basic {
-    Basic { muls_per_s, memory_bytes_per_s, latency, bytes_per_s }
+fn basic((muls_per_s, memory_bytes_per_s, latency, bytes_per_s, start): Constants) -> Basic {
+    Basic { muls_per_s, memory_bytes_per_s, latency, bytes_per_s, start }
 }
 
 fn wrong(e: impl Display) -> PyErr {
@@ -22,8 +22,8 @@ fn wrong(e: impl Display) -> PyErr {
 /// Of a file. What is wrong raises `ValueError`.
 #[pyfunction]
 pub(crate) fn constants(text: &str) -> PyResult<Constants> {
-    let Basic { muls_per_s, memory_bytes_per_s, latency, bytes_per_s } = Basic::parse(text).map_err(wrong)?;
-    Ok((muls_per_s, memory_bytes_per_s, latency, bytes_per_s))
+    let Basic { muls_per_s, memory_bytes_per_s, latency, bytes_per_s, start } = Basic::parse(text).map_err(wrong)?;
+    Ok((muls_per_s, memory_bytes_per_s, latency, bytes_per_s, start))
 }
 
 /// What is wrong with them, or `None`.
