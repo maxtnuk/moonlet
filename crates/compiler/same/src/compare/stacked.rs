@@ -1,5 +1,3 @@
-//! What a loop makes of the rounds that it counts: the entry that a round reads, and the values of all rounds as one tensor.
-
 use super::Comparison;
 use crate::expr::{Expr, Id};
 use crate::Unclear;
@@ -8,7 +6,8 @@ use moonlet::ops::Attr;
 use moonlet::{Instr, Placed};
 
 impl Comparison<'_> {
-    /// The entry that a `select` reads of the values of all rounds, or a `lookup` with a known number of any value, as the model has it. `None` for any
+    /// `select` from the values of all rounds, or `lookup` with a known number: the entry as the model has it. `None` for any
+    /// other line, and for a `lookup` that is in the model.
     /// other line, and for a `lookup` that is in the model.
     pub(super) fn entry(&mut self, i: &Instr) -> Option<Id> {
         let read = |v| self.lines.values.get(v).copied();
@@ -30,7 +29,7 @@ impl Comparison<'_> {
         Some(self.round(table, &axis, index).unwrap_or_else(|| self.exprs.add(Expr::select(table, &axis, index, elem))))
     }
 
-    /// What round `k` gave, if `all` are the values of all rounds along `axis`.
+    /// `None` if `all` is not the values of all rounds along `axis`.
     fn round(&self, all: Id, axis: &str, k: usize) -> Option<Id> {
         let e = self.exprs.get(all);
         let here = (e.op == STACK).then(|| (&e.attrs[0], &e.reads));
@@ -38,7 +37,7 @@ impl Comparison<'_> {
         all.get(k).copied().filter(|id| along == axis && self.exprs.get(*id).elem == e.elem)
     }
 
-    /// Whether `p` puts together the values of all rounds, and only single ones of them are read. The model can read these without it.
+    /// The model can read single rounds without it.
     pub(super) fn only_entries(&self, p: &Placed) -> bool {
         let (name, id) = (&p.instr.out.name, self.lines.values[&p.instr.out.name]);
         let one = |r: &Placed| self.exprs.get(id).reads.contains(&self.lines.values[&r.instr.out.name]);
@@ -46,7 +45,7 @@ impl Comparison<'_> {
         self.exprs.get(id).op == STACK && !self.system.returns.contains(name) && program.iter().filter(|r| r.instr.reads().contains(&name)).all(one)
     }
 
-    /// The values of all rounds, if `p` puts them together. An error if the rounds multiply them by something else than 1.
+    /// An error if the rounds multiply them by something else than 1.
     pub(super) fn stacked(&mut self, p: &Placed) -> Result<Option<Id>, Unclear> {
         let Some(one) = self.ones.get(&p.instr.out.name) else { return Ok(None) };
         if self.exprs.number(self.lines.read(p.at(), one)?) != Some(1) {
@@ -64,7 +63,7 @@ impl Comparison<'_> {
         }))
     }
 
-    /// Why the values `id` of all rounds are not the value `want` of the model. `None` if `id` is something else.
+    /// `None` if `id` is not the values of all rounds.
     pub(super) fn other_rounds(&self, id: Id, want: Id) -> Option<String> {
         let a = self.exprs.get(id);
         if a.op != STACK {
@@ -85,5 +84,5 @@ impl Comparison<'_> {
     }
 }
 
-/// The instruction of an expression that no model has: a value for each entry of an axis.
+/// No model has it: a value for each entry of an axis.
 pub(super) const STACK: &str = "stack";

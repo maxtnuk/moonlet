@@ -1,6 +1,3 @@
-//! The system as expressions, and the first line whose expression the model does not have. `trust` writes what an instruction must compute that is
-//! taken on trust.
-
 mod pieces;
 mod probe;
 mod proof;
@@ -22,23 +19,22 @@ pub(crate) struct Comparison<'a> {
     exprs: &'a mut Exprs,
     model: &'a Model<'a>,
     lines: Lines,
-    /// Instructions of which it is known what they compute: the standard ones, and those of the model.
+    /// The standard ones, and those of the model.
     known: HashSet<String>,
-    /// Instructions that somebody says compute the value of the model that has the name of their result.
+    /// See [`same`](crate::same()).
     trust: &'a [&'a str],
-    /// What they must compute for that, or why it cannot be so; by the first result.
+    /// What they must compute, or why it cannot be so; by the first result.
     trusted: HashMap<ValueName, Result<String, Failed>>,
     system: &'a System,
     types: HashMap<&'a ValueName, &'a Type>,
-    /// Values that are a part of another one, see [`pieces`].
+    /// See [`pieces`].
     pieces: HashMap<ValueName, Piece>,
-    /// The names that the model gives to an axis of a value with `rename`.
     renames: HashMap<(Id, Name), Vec<Name>>,
     /// See [`Written::ones`].
     ones: &'a HashMap<ValueName, ValueName>,
 }
 
-/// A returned value that is not the one that the model returns at its place.
+/// One that is not what the model returns at its place.
 struct Returned<'a> {
     name: &'a ValueName,
     id: Id,
@@ -51,7 +47,7 @@ enum Failed {
 }
 
 impl<'a> Comparison<'a> {
-    /// `known` are the instructions with parts. An error if one of `trust` cannot be taken on trust.
+    /// An error if one of `trust` cannot be taken on trust.
     pub(crate) fn new(exprs: &'a mut Exprs, model: &'a Model<'a>, Written { system, ones }: &'a Written, known: &Instructions, trust: &'a [&'a str]) -> Result<Comparison<'a>, Unclear> {
         let lines = Lines::new(known);
         let standard = Instructions::standard().names().into_iter().map(String::from);
@@ -75,7 +71,6 @@ impl<'a> Comparison<'a> {
         Ok(Comparison { exprs, model, lines, known, trust, trusted: HashMap::new(), system, types, pieces: HashMap::new(), renames, ones })
     }
 
-    /// Compares all lines, and then what is returned.
     pub(crate) fn answer(mut self) -> Result<Answer, Unclear> {
         for p in &self.system.program.instrs {
             if let Some(d) = self.line(p)? {
@@ -113,7 +108,6 @@ impl<'a> Comparison<'a> {
         Ok(Answer::Same(Same { trusted: self.all_trusted()?, divided }))
     }
 
-    /// The values that the result is computed from, and itself.
     fn needed(&self) -> HashSet<&ValueName> {
         let mut needed = self.system.returns.iter().collect::<HashSet<_>>();
         for p in self.system.program.instrs.iter().rev() {
@@ -124,7 +118,7 @@ impl<'a> Comparison<'a> {
         needed
     }
 
-    /// Notes what a line makes. Gives a difference only for an input that is not that of the model.
+    /// A difference only for an input that is not that of the model.
     fn line(&mut self, p: &Placed) -> Result<Option<Difference>, Unclear> {
         let i = &p.instr;
         if let Some(id) = self.stacked(p)?.or_else(|| self.entry(i)) {
@@ -157,7 +151,7 @@ impl<'a> Comparison<'a> {
         Ok(None)
     }
 
-    /// The values of the model that the results of a line are taken for, and what the line must compute for that.
+    /// The values of the model that the results are taken for, and what the line must compute for that.
     fn take(&self, p: &Placed, reads: &[Id]) -> Result<(Vec<Id>, String), Failed> {
         let i = &p.instr;
         let mut made = vec![];
@@ -184,7 +178,7 @@ impl<'a> Comparison<'a> {
         }).map(|f| (made, f))
     }
 
-    /// The value of the model with this name. What is returned, or its pieces, can have another name there.
+    /// What is returned, or its pieces, can have another name in the model.
     fn of_name(&self, name: &ValueName) -> Option<(Id, &Origin<'_>)> {
         let returned = self.system.returns.iter().position(|r| whole_name(name) == whole_name(r)).and_then(|k| self.model.returned.get(k));
         let id = match returned {
@@ -194,7 +188,6 @@ impl<'a> Comparison<'a> {
         Some((id, self.model.origins.get(&id)?))
     }
 
-    /// Those of the `op` line, or, if the file has none, those of the values. Every one is a name in the language of the model.
     fn operand_names(&self, i: &Instr) -> Vec<String> {
         let def = self.system.ops.iter().find(|d| d.name() == i.op.mnemonic());
         let given: Vec<String> = match def {
@@ -212,7 +205,6 @@ impl<'a> Comparison<'a> {
         Problem { calls: o.site.calls.to_vec(), ..Problem::error(o.site.pos, message) }
     }
 
-    /// The instructions that the answer rests on: those that the result needs. An error if one kernel would have to compute two things.
     fn all_trusted(&self) -> Result<Vec<Trusted>, Unclear> {
         let needed = self.needed();
         let mut all: Vec<Trusted> = vec![];
@@ -266,9 +258,8 @@ impl<'a> Comparison<'a> {
         Ok(id)
     }
 
-    /// The first line that the result needs and that makes something else than the model: an expression that the model does not have, or
-    /// that of another name. All that it reads is in the model. An error if nothing says what the line computes, or if the result can be the
-    /// same all the same.
+    /// The first line that the result needs and that makes something else than the model, from operands that are in the model. An error if nothing
+    /// says what the line computes, or if the result can be the same all the same.
     fn first(&self, returned: &Returned) -> Result<Difference, Unclear> {
         let needed = self.needed();
         let sums: HashSet<&str> = self.lines.parts.values().map(|(_, p)| p.sum).collect();
@@ -354,7 +345,7 @@ impl<'a> Comparison<'a> {
         self.at_origin(o, format!("{line} is not {} of the model: {}", o.name, why.join("; ")))
     }
 
-    /// The line of the model that has the name of the result; or the only one that reads the same or does the same with a part of it.
+    /// By the name of the result; or the only one that reads the same or does the same with a part of it.
     fn meant(&self, i: &Instr, id: Id, returned: &Returned) -> Option<(Id, &Origin<'_>)> {
         let named = if id == returned.id { Some(returned.want) } else { self.model.named.get(&whole_name(&i.out.name)).copied() };
         let e = self.exprs.get(id);
@@ -367,8 +358,7 @@ impl<'a> Comparison<'a> {
     }
 }
 
-/// What is wrong with the right value `v` of the model, also after its pieces are put together. The padding of a divided axis belongs to
-/// the pieces.
+/// Also after its pieces are put together. The padding of a divided axis belongs to the pieces.
 fn another_form(ty: &Type, v: &Value) -> Option<&'static str> {
     let partial = matches!(&ty.placement, moonlet::Placement::Marks(m) if m.iter().any(|m| m.kind != moonlet::MarkKind::Replicated));
     let ordered = ty.axes.iter().map(|a| a.name.as_str()).eq(v.axes.iter().map(|(a, _)| a.as_str()));
@@ -380,7 +370,6 @@ fn another_form(ty: &Type, v: &Value) -> Option<&'static str> {
     }
 }
 
-/// What a kernel gets besides the values: the axes and the attributes.
 fn without_names(op: &Op) -> String {
     let mut op = op.clone();
     let x = ValueName { base: Name::new("x").expect("a name"), layer: None, suffix: vec![] };
@@ -388,7 +377,7 @@ fn without_names(op: &Op) -> String {
     op.to_string()
 }
 
-/// Without what is added for its pieces: `y@2` for `y.p@2`.
+/// `y@2` for `y.p@2`.
 fn whole_name(v: &ValueName) -> String {
     ValueName { suffix: vec![], ..v.clone() }.to_string()
 }
@@ -428,7 +417,6 @@ program
         same(&model, "f", &System::parse("s", &text).unwrap_or_else(|e| panic!("{e}")), &Instructions::standard(), &[])
     }
 
-    /// The message if it is not the same.
     fn found(load: &str, sum: &str, apply: &str) -> String {
         match compared(load, sum, apply) {
             Ok(Answer::Same(_)) => String::new(),

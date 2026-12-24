@@ -13,7 +13,8 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 impl Model<'_> {
-    /// What it does from `reads`, which have these names, to `made`: a function in the language of the model. An error is one of
+    /// In the language of the model; `names` are those of `reads`. An error is one of `made`, and a value that the model needs for it and that
+    /// does not follow from `reads`.
     /// `made` and a value that the model needs for it and that does not follow from `reads`.
     pub(super) fn function(&self, exprs: &Exprs, name: &str, names: &[String], reads: &[Id], made: &[Id]) -> Result<String, (Id, Id)> {
         let given: HashSet<Id> = reads.iter().copied().collect();
@@ -91,7 +92,7 @@ impl Writer<'_> {
         self.model.origins.get(&id)?.made.as_ref()
     }
 
-    /// That of the model, without the number of the layer: the function is then the same in every layer.
+    /// Without the number of the layer: the function is then the same in every layer.
     fn name(&mut self, id: Id) -> String {
         let mut name = self.model.origins.get(&id).map_or("a", |o| o.value.name.as_str()).to_string();
         while !self.taken.insert(name.clone()) {
@@ -100,7 +101,6 @@ impl Writer<'_> {
         name
     }
 
-    /// As the model has it, with what it reads written out.
     fn expression(&self, id: Id) -> Expr {
         let Some(m) = self.made(id) else {
             // an entry of an axis, such as the weights of one layer
@@ -137,7 +137,6 @@ impl Writer<'_> {
     }
 }
 
-/// The instructions that a model does not write with their name: with a sign, or `maximum(x, 0)`.
 fn unnamed(name: &str, attrs: &[Attr], one: impl Fn() -> Box<Expr>, two: impl Fn() -> Box<Expr>) -> Option<ExprKind> {
     let number = || if let [Attr::Decimal(by)] = attrs { Some(Box::new(Expr::new(ExprKind::Number(*by)))) } else { None };
     let call = |name| Some(ExprKind::Call { function: ident(name), args: vec![*one(), *number()?], named: vec![] });
@@ -188,7 +187,6 @@ mod tests {
 
     const TOP_K: &str = "op top_k x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over\n\n";
 
-    /// What `fused`, which reads all three inputs, must compute for the result, or why it cannot be that.
     fn fused(body: &str, op: &str, reads: &str) -> Result<String, String> {
         let text = format!("topology
   level chip device

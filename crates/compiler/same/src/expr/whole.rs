@@ -1,5 +1,3 @@
-//! What a system computes, to compare something else than a model with it, such as what a run did.
-
 use super::lines::Lines;
 use super::moved::Longer;
 use super::{Expr, Exprs, Id};
@@ -7,9 +5,8 @@ use crate::Unclear;
 use moonlet::ops::{Instructions, Kind};
 use moonlet::{System, ValueName};
 
-/// Every value of a system as an expression over its inputs, in which nothing is divided. Two values that are computed in the same
-/// way are one expression, by the same rules as in [`same`](crate::same()). So are two of which one has the cells of the other with its axes
-/// in another order.
+/// Every value of a system as an expression over its inputs, in which nothing is divided. Two that are computed in the same way are one
+/// expression, by the rules of [`same`](crate::same()), and so are two that differ only in the order of their axes.
 pub struct Whole {
     exprs: Exprs,
     lines: Lines,
@@ -42,17 +39,15 @@ impl Whole {
         Ok(Whole { exprs, lines })
     }
 
-    /// The expression of a value.
     pub fn value(&self, name: &ValueName) -> Option<Id> {
         self.lines.values.get(name).copied()
     }
 
-    /// The number of an expression, if the system computes it.
     pub fn find(&self, e: Expr) -> Option<Id> {
         self.exprs.find(e)
     }
 
-    /// All expressions, the one with number `k` at `k`. Each reads only those before it.
+    /// The one with number `k` at `k`. Each reads only those before it.
     pub fn all(&self) -> &[Expr] {
         self.exprs.all()
     }

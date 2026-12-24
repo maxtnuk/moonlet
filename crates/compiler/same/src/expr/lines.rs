@@ -1,16 +1,14 @@
-//! The lines of a system as expressions, whoever asks.
-
 use super::{text, Expr, Exprs, Id};
 use crate::Unclear;
 use moonlet::ops::{InParts, Instructions, Kind, Regroup};
 use moonlet::{Attr, Instr, Op, Placed, Size, ValueName};
 use std::collections::HashMap;
 
-/// What only moves pieces, or adds them up: the whole value stays the same.
+/// The whole value stays the same.
 pub(crate) const MOVES: [&str; 7] = ["all_reduce", "switch_reduce", "all_gather", "send", "copy", "pad", "trim"];
 
 pub(crate) struct Lines {
-    /// Instructions that are done in parts, by the name of the one that gives the result.
+    /// By the name of the one that gives the result.
     pub(crate) parts: HashMap<&'static str, (&'static str, InParts)>,
     pub(crate) values: HashMap<ValueName, Id>,
 }
@@ -25,7 +23,7 @@ impl Lines {
         self.values.get(v).copied().ok_or_else(|| Unclear::Unread { at: by.to_string(), value: v.to_string() })
     }
 
-    /// Notes what a line makes that computes, or that moves pieces. An error for every other line.
+    /// An error for a line that neither computes nor moves pieces.
     pub(crate) fn step(&mut self, exprs: &mut Exprs, p: &Placed) -> Result<(), Unclear> {
         let i = &p.instr;
         let unknown = |what: String| Unclear::unknown(p.at(), what);
@@ -45,7 +43,6 @@ impl Lines {
         Ok(())
     }
 
-    /// The results of an instruction that computes, if it has these attributes and reads these.
     pub(crate) fn made(&self, exprs: &mut Exprs, i: &Instr, attrs: Vec<String>, reads: &[Id]) -> Vec<Id> {
         let each = i.outs().enumerate().map(|(result, o)| {
             let e = Expr { op: i.op.mnemonic().into(), attrs: attrs.clone(), reads: reads.to_vec(), result, elem: o.ty.elem.to_string() };
@@ -55,7 +52,7 @@ impl Lines {
         each.collect()
     }
 
-    /// The instruction that this one is the last part of, if it reads the sum that belongs to it.
+    /// If it reads the sum that belongs to it.
     fn in_one(&self, exprs: &Exprs, op: &Op, e: &Expr) -> Option<Expr> {
         let (whole, parts) = self.parts.get(op.mnemonic())?;
         let (sum, reads) = e.reads.split_last()?;
