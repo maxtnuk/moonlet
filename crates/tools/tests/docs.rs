@@ -125,6 +125,51 @@ fn commands_print_what_the_documents_show() {
     assert!(wrong.is_empty() || std::env::var_os("BLESS").is_some(), "{wrong}");
 }
 
+/// Every page is in the table of contents of the book once, and there is nothing else.
+#[test]
+fn the_book_has_all_pages() {
+    let docs = root().join("docs");
+    let summary = read(&docs.join("SUMMARY.md"));
+    let mut listed: Vec<&str> = summary.lines().filter_map(|l| l.trim_start().strip_prefix("- [")?.split_once("](")?.1.strip_suffix(')')).collect();
+    let mut there: Vec<String> = files(&docs, &[".md"]).iter().map(|p| p.strip_prefix(&docs).unwrap().to_str().unwrap().to_string()).filter(|p| p != "SUMMARY.md").collect();
+    listed.sort();
+    there.sort();
+    assert_eq!(listed, there);
+}
+
+/// A page is about one thing. So many words are enough for that, without code and tables.
+const WORDS: usize = 600;
+
+/// Pages from before this rule. They are divided one after the other, and none is added.
+const LONG: [&str; 8] = ["comparing.md", "extending.md", "getting-started.md", "pytorch.md", "reading-the-ir.md", "running.md", "status.md", "tools-reference.md"];
+
+/// The words of a page outside of code blocks and tables. The address of a link is no word.
+fn words(text: &str) -> usize {
+    let prose = text.split("```").step_by(2).flat_map(str::lines).filter(|l| !l.trim_start().starts_with('|'));
+    prose.map(|l| l.split("](").enumerate().map(|(k, part)| if k == 0 { part } else { part.split_once(')').map_or("", |p| p.1) }).collect::<Vec<_>>().join(" ")).map(|l| l.split_whitespace().filter(|w| w.contains(char::is_alphanumeric)).count()).sum()
+}
+
+#[test]
+fn a_page_is_short() {
+    let docs = root().join("docs");
+    let mut wrong = vec![];
+    for page in files(&docs, &[".md"]) {
+        let (name, n) = (page.strip_prefix(&docs).unwrap().to_str().unwrap().to_string(), words(&read(&page)));
+        match (n > WORDS, LONG.contains(&name.as_str())) {
+            (true, false) => wrong.push(format!("{name} has {n} words and not at most {WORDS}: make two pages of it")),
+            (false, true) => wrong.push(format!("{name} has only {n} words, so it need not be in LONG any more")),
+            _ => {}
+        }
+    }
+    wrong.extend(LONG.iter().filter(|l| !docs.join(l).exists()).map(|l| format!("{l} is in LONG, and there is no such page")));
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn what_counts_as_a_word() {
+    assert_eq!(words("# One two\n\nthree [four five](a/b.md#c d) - six\n```text\nno no\n```\n| no | no |\nseven"), 7);
+}
+
 /// The code blocks of a page that quote a file: those in Rust, and those without a language.
 fn quotes(text: &str) -> Vec<&str> {
     text.split("```").skip(1).step_by(2).filter_map(|b| b.strip_prefix("rust\n").or(b.strip_prefix('\n'))).collect()
@@ -228,7 +273,7 @@ fn one_version_of_rust() {
     let root = root();
     let mut places = vec![(root.join("rust-toolchain.toml"), format!("channel = \"{version}\""))];
     places.extend(files(&root.join("examples"), &["Cargo.toml"]).into_iter().map(|p| (p, format!("rust-version = \"{version}\""))));
-    places.extend(["README.md", "crates/frontend/python/README.md"].map(|p| (root.join(p), format!("[Rust](https://rustup.rs) {version} "))));
+    places.extend(["README.md", "docs/install.md", "crates/frontend/python/README.md"].map(|p| (root.join(p), format!("[Rust](https://rustup.rs) {version} "))));
     for (file, says) in places {
         assert!(read(&file).contains(&says), "{} must say: {says}", file.display());
     }

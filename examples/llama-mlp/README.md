@@ -16,7 +16,7 @@ The MLP of a Llama layer, `down(silu(gate x) * up x)`, small and with random wei
 
 ## Make them again
 
-What the programs write is in this folder already, so nothing here is needed to read on. You need `moonlet` ([install](../../README.md#install)), [`moonlet` for Python](../../crates/frontend/python/README.md) and PyTorch. Start in the folder of the repository:
+What the programs write is in this folder already, so nothing here is needed to read on. You need `moonlet` ([install](../../docs/install.md)), [`moonlet` for Python](../../crates/frontend/python/README.md) and PyTorch. Start in the folder of the repository:
 
 ```bash
 cp -r examples/llama-mlp my-mlp && cd my-mlp

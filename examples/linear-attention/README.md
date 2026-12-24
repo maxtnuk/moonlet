@@ -2,7 +2,7 @@
 
 Attention usually keeps the keys and values of all tokens, and every new token compares itself with each of them. Some models keep one matrix `S` for each head instead, which every token changes a little. It does not grow. This example computes one token of such a layer on two chips, with two placements: they give the same values, and one sends almost three times as much as the other.
 
-You need `moonlet` ([install](../../README.md#install)), and Python with NumPy to check the numbers. The commands start in the folder of the repository.
+You need `moonlet` ([install](../../docs/install.md)), and Python with NumPy to check the numbers. The commands start in the folder of the repository.
 
 ## The model
 

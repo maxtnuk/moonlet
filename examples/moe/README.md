@@ -2,7 +2,7 @@
 
 Every token goes through two of eight experts, and the experts are divided over two chips. Three models of this give the same values. What the chips compute and send is not the same, and nothing in the result shows it.
 
-You need `moonlet` ([install](../../README.md#install)). The commands start in the folder of the repository.
+You need `moonlet` ([install](../../docs/install.md)). The commands start in the folder of the repository.
 
 ## The three models
 

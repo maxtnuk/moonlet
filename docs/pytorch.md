@@ -8,7 +8,7 @@ You write down two things: what the layer computes on one device, and how it is 
 - pieces that are joined in the wrong order, or cut in the wrong place;
 - a result that is used before `wait()`.
 
-You need `moonlet` ([install](../README.md#install)). The program that you check also needs the Python package, which works with Python 3.14 or newer and PyTorch 2.14 to 2.16: `pip install ./crates/frontend/python`, in the folder of the repository.
+You need `moonlet` ([install](install.md)). The program that you check also needs the Python package, which works with Python 3.14 or newer and PyTorch 2.14 to 2.16: `pip install ./crates/frontend/python`, in the folder of the repository.
 
 The example is the feed-forward layer of a Llama model, on two processes. Its logs are in the repository, so you can follow this page without PyTorch:
 
