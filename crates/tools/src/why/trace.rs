@@ -130,6 +130,11 @@ pub fn held(ty: &Type, d: &Digit) -> Option<Held> {
 }
 
 /// `ty` with the digit `d` where `like` has it. The digits of an axis keep the order that they have there.
+///
+/// ```text
+/// ty {a:8} +node          like {a:8} +node +chip         → {a:8} +node +chip
+/// ty {a:8/node}           like {a:8/(pod·node·chip)}     → {a:8/(node·chip)}
+/// ```
 pub fn undone(ty: &Type, like: &Type, d: &Digit) -> Type {
     let mut out = ty.clone();
     out.axes.iter_mut().for_each(|a| a.split.retain(|e| e != d));

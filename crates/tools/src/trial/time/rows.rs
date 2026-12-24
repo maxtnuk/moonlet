@@ -71,6 +71,14 @@ pub struct Together {
 
 impl Together {
     /// Both are those of one device.
+    ///
+    /// ```text
+    /// time  0         10        20
+    /// e1    ██████████                  talks 20: from 5 to 25, two lines at once count once
+    /// ar1        ████████████████████   hidden 15: from 5 to 10, and from 12 to 22
+    /// sd1           ████████████        twice 27: 10 + 20 + 12 + 10, of which 25 have passed
+    /// e2                ██████████
+    /// ```
     pub fn of(lines: &[Timed], laps: &[Lap]) -> Together {
         let covered = |which: &dyn Fn(&Timed) -> bool| {
             let mut all: Vec<_> = lines.iter().zip(laps).filter(|(l, _)| which(l)).map(|(_, lap)| (lap.began, lap.ended)).collect();

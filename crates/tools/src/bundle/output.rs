@@ -83,6 +83,13 @@ impl Target {
     }
 
     /// Next to the plan or the folder of `split`, if that is in `output` already.
+    ///
+    /// ```text
+    /// a/x.system.moonlet          → a/output/x.built
+    /// a/output/x.system.moonlet   → a/output/x.built
+    /// a/output/x.parts/           → a/output/x.built
+    /// a/parts/system.moonlet      → a/output/parts.built
+    /// ```
     pub fn made_from(system: &str, command: &'static str, end: &str) -> Target {
         // the plan in a folder of `split` has the name of the folder
         let of_split = Path::new(system).file_name().is_some_and(|f| f == SYSTEM) && above(system) != ".";

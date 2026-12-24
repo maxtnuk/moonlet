@@ -182,6 +182,7 @@ fn cells(i: &Input, whole: &Whole, logs: &Path) -> Result<Option<Finding>, Error
 }
 
 /// In the order of axes that has these `sizes`; `order` says in which order the tensor has them.
+/// `[0 1 2 3 4 5]` with order `[1 0]` and sizes `[2 3]` is columns of 2: `[0 2 4 1 3 5]`.
 fn in_order(x: &[f64], order: &[usize], sizes: &[usize]) -> Vec<f64> {
     let mut steps = vec![0; sizes.len()];
     let mut step = 1;

@@ -83,6 +83,14 @@ impl Shape {
     }
 
     /// Over all cells of the results `y`, and over what is behind them in the operands.
+    ///
+    /// ```text
+    /// matmul x0{a:2, k:3, b:4}, x1{k:3, c:5} → y{a:2, b:4, c:5}      steps in x0, x1, y
+    /// k   k, which both operands have                                3 cells   4, 5, 0
+    /// n   c                                                          5 cells   0, 1, 1
+    /// m   b: a is no loop with it, because k is between them in x0   4 cells   1, 0, 5
+    /// +   a: the kernel starts once for each of its cells            2 cells  12, 0, 20
+    /// ```
     pub fn loops(&self, x: &[View], y: &[View]) -> Result<Loops, NoLoops> {
         let mut parts: BTreeMap<Option<At>, Vec<Loop>> = BTreeMap::new();
         let mut seen: Vec<&Name> = vec![];
@@ -132,6 +140,7 @@ impl Shape {
 
     /// For a copy of operand `k`, or of a result if there are not so many operands. The axes of every loop follow each other, and those of `inner`
     /// are the last. The lines along them start at multiples of `multiple` cells. Also returns how many cells it takes.
+    /// `{a:2, b:3, c:4}` with lines along b at multiples of 16 has the steps 64, 1, 16 and takes 128 cells.
     pub fn near(&self, x: &[View], y: &[View], k: usize, inner: Option<At>, multiple: usize) -> (View, usize) {
         let v = x.get(k).unwrap_or_else(|| &y[k - x.len()]);
         let is_inner = |name: &Name| inner.is_some() && self.at(name, x, y) == inner;
