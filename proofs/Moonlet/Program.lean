@@ -49,11 +49,11 @@ def readTypes (types : X → Option (Ty A D)) : List (Operand X A D) → Option 
 /-- The types that the results must have; `none` if a rule for the inputs is broken. -/
 def resultTypes (types : X → Option (Ty A D)) (written : List (Ty A D)) : Instr X A D L R → Option (List (Ty A D))
   | .load _ => match written with
-    | [T] => if T.plus = [] then some [T] else none                                                   -- LD1
+    | [T] => if T.plus = [] then some [T] else none                                                   -- LD2
     | _ => none
   | .compute op xs => (readTypes w types xs).bind fun Ts =>
       let results := (List.range op.results).map (opType op Ts)
-      if OpRules op Ts ∧ ∀ T ∈ results, T.Ok w then some results else none                            -- keep, sum, whole, O3, N1
+      if OpRules op Ts ∧ ∀ T ∈ results, T.Ok w then some results else none                            -- OP1, OP2, O3, N1, L2
   | .allReduce x l => (types x).bind fun T => if ofLevel w l T.plus ≠ [] then some [allReduceType w T l] else none    -- AR1
   | .allGather x l a order => (types x).bind fun T =>
       if ofLevel w l (T.split a) ≠ []                                                                 -- AG1
