@@ -133,6 +133,10 @@ pub(crate) enum Verdict {
 /// Cells are only called equal if rounding cannot hide more than this, next to the largest one.
 const HIDDEN: f64 = 1e-3;
 
+/// And not more than this in any cell, next to the cell itself, or next to 1 if it is smaller. Beside a cell of -1e9, as masks have it, a cell of 3
+/// could be anything.
+const SEEN: f64 = 0.1;
+
 /// So many times numbers of each size are tried, as long as the steps last. A few cells can be negative by chance, and then not show a bound.
 const ROUNDS: usize = 8;
 
@@ -191,7 +195,10 @@ impl Replay<'_> {
         let far = |k: &usize| (run.cells[*k].0 - want.cells[*k].0).abs();
         let Some(k) = (0..run.cells.len()).filter(|k| differ(run.cells[*k], want.cells[*k], top)).max_by(|a, b| far(a).total_cmp(&far(b))) else {
             // if all cells are 0, or could be anything, that they are equal says nothing
-            let close = run.cells.iter().zip(&*want.cells).all(|(a, b)| 4.0 * (a.1 + b.1) <= HIDDEN * top);
+            let close = run.cells.iter().zip(&*want.cells).all(|(a, b)| {
+                let (hidden, own) = (4.0 * (a.1 + b.1), a.0.abs().max(b.0.abs()).max(top.min(1.0)));
+                hidden <= HIDDEN * top && hidden <= SEEN * own && !differ(*a, *b, own)
+            });
             return if close && top > 0.0 { Verdict::Equal } else { Verdict::Unknown };
         };
         let (mut rest, mut at) = (k, vec![]);
@@ -325,6 +332,29 @@ mod tests {
     #[test_case(&["view(self=%0, size=[6, 1]) -> %3:T[6,1]&0", "abs(self=%3) -> %4:T[6,1]&4", "wait_tensor(tensor=%4) -> %5:T[6,1]&4"] => "different"; "a wait after something else")]
     fn sums_of_products(run: &[&str]) -> String {
         word(&alone("f32", &["maximum x[t], x[t] → y : {t:6}"], &[run, &["view(self=%5, size=[6]) -> %9:T[6]&5"]].concat())).into()
+    }
+
+    /// `max(x, 0)`, and a cell of -1e9 before the others, as masks have it.
+    #[test_case(&["neg(self=%0) -> %3:T[6]&3", "relu(self=%3) -> %4:T[6]&4", "add(self=%0, other=%4, alpha=1) -> %5:T[6]&5"], "-1000000000.0" => "looks equal"; "the same")]
+    #[test_case(&["abs(self=%0) -> %5:T[6]&5"], "-1000000000.0" => "unclear"; "another function")]
+    #[test_case(&["sigmoid(self=%0) -> %5:T[6]&5"], "-1000000000.0" => "unclear"; "a function that is far off")]
+    #[test_case(&["sigmoid(self=%0) -> %3:T[6]&3", "relu(self=%0) -> %4:T[6]&4", "add(self=%3, other=%4, alpha=1) -> %6:T[6]&6", "add(self=%6, other=1000000000.0, alpha=1) -> %7:T[6]&7", "sub(self=%7, other=1000000000.0, alpha=1) -> %5:T[6]&5"], "-1000000000.0" => "unclear"; "another function that lost its digits")]
+    #[test_case(&["neg(self=%0) -> %3:T[6]&3", "relu(self=%3) -> %4:T[6]&4", "add(self=%0, other=%4, alpha=1) -> %5:T[6]&5"], "-10.0" => "looks equal"; "the same beside a small number")]
+    #[test_case(&["abs(self=%0) -> %5:T[6]&5"], "-10.0" => "different"; "another function beside a small number")]
+    fn beside_a_mask(run: &[&str], hides: &str) -> String {
+        let system = format!("  chip:ld1: load x ← ext → x : {{t:6}} ELEM
+  chip:e1: clamp_min x[t] by=0 → a : {{t:6}} ELEM  after(chip:ld1)
+  chip:e2: position axis=t → p : {{t:6}} i32
+  chip:e3: clamp_max p[t] by=1 → q : {{t:6}} i32  after(chip:e2)
+  chip:e4: convert q[t] → r : {{t:6}} ELEM  after(chip:e3)
+  chip:e5: offset r[t] by=-1 → s : {{t:6}} ELEM  after(chip:e4)
+  chip:e6: scale s[t] by={} → u : {{t:6}} ELEM  after(chip:e5)
+  chip:e7: add a[t], u[t] → y : {{t:6}} ELEM  after(chip:e1, chip:e6)
+  return y
+", hides.trim_start_matches('-'));
+        let fill = format!("masked_fill(self=%12, mask=%11, value={hides}) -> %13:T[6]&13");
+        let mask = ["arange(end=6, dtype=none) -> %10:int64[6]&10", "eq(self=%10, other=0) -> %11:bool[6]&11", "zeros(size=[6], dtype=none) -> %12:T[6]&12", &fill, "add(self=%5, other=%13, alpha=1) -> %9:T[6]&9"];
+        word(&said("f32", 1, &system, &[&[X], run, &mask, &[END]].concat())).into()
     }
 
     /// For negative inputs all cells are 0 behind the wrong bound, and `topk` has the same value more than once.

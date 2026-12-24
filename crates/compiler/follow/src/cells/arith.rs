@@ -198,8 +198,12 @@ pub(crate) fn cell(op: &str, digit: f64, x: Cell, y: Cell) -> Option<Cell> {
         "abs" => (a.abs(), ea),
         // of whole numbers, which are not rounded
         "floor_divide" => (if ea + eb == 0.0 { (a / b).floor() } else { f64::NAN }, 0.0),
-        "maximum" => (a.max(b), ea.max(eb)),
-        "minimum" => (a.min(b), ea.max(eb)),
+        // of the one that it is, if the other one is far away
+        "maximum" | "minimum" => {
+            let first = (a > b) == (op == "maximum");
+            let far = (a - b).abs() > 4.0 * (ea + eb);
+            (if first { a } else { b }, if !far { ea.max(eb) } else if first { ea } else { eb })
+        }
         _ => return crate::cells::cell(op, digit, x, y),
     };
     let finite = a.is_finite() && b.is_finite();
@@ -248,6 +252,16 @@ mod tests {
         assert_eq!(numbers(&Cells::product((&x, &[1, 0]), (&exact(&[2], &[1., 10.]), &[1]), &[0], 0.0, &b).unwrap()), [41., 52., 63.]);
         assert_eq!(numbers(&Cells::product((&x, &[0, 1]), (&exact(&[2, 1], &[1., 10.]), &[0, 1]), &[1, 0], 0.0, &b).unwrap()), [1., 40., 2., 50., 3., 60.]);
         assert!(Cells::product((&x, &[0, 1]), (&y, &[1]), &[0], 0.0, &Budget::new(5)).is_none());
+    }
+
+    /// How far off the larger or the smaller one of two can be.
+    #[test_case("maximum", (1e12, 1e5), (3., 0.) => (1e12, 1e5); "the larger one")]
+    #[test_case("minimum", (1e12, 1e5), (3., 0.) => (3., 0.); "the smaller one")]
+    #[test_case("maximum", (3., 0.), (4., 0.5) => (4., 0.5); "either of them")]
+    #[test_case("maximum", (4., 0.), (3., 0.5) => (4., 0.5); "either of them the other way round")]
+    #[test_case("maximum", (3., 0.), (3., 0.) => (3., 0.); "the same")]
+    fn extremes(op: &str, x: Cell, y: Cell) -> Cell {
+        cell(op, 0.0, x, y).unwrap()
     }
 
     /// Of 0 and of a number that can be 0.
