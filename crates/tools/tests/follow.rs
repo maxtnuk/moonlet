@@ -44,6 +44,18 @@ fn a_result_that_is_not_understood(name: &str, last: &str, said: bool, first: &s
     assert!(code == 1 && out.starts_with(first) && out.contains(note) && said != out.contains("note: "), "{code} {out} {err}");
 }
 
+/// The times of a run are for the page, and say nothing of what it computes.
+#[test]
+fn a_trace_next_to_the_logs_is_not_read() {
+    let to = folder("follow-trace");
+    for rank in 0..2 {
+        std::fs::copy(example(&format!("examples/followed/right/rank{rank}.log")), to.join(format!("rank{rank}.log"))).unwrap();
+        std::fs::write(to.join(format!("rank{rank}.trace.json")), "no trace").unwrap();
+    }
+    let answer = |logs: &str| moonlet(&["follow", &example(SYSTEM), logs]);
+    assert_eq!(answer(&to.display().to_string()), answer(&example("examples/followed/right")));
+}
+
 /// The cells of every rank are from the whole inputs, of which one is changed.
 fn with_cells(name: &str, change: Option<(&str, usize)>) -> String {
     with_logs(name, change, |log| log)

@@ -33,13 +33,15 @@ impl Log {
             let mut writer = Writer { events: vec![], next };
             // one event can become several
             let mut at = vec![];
-            for e in self.events {
+            let mut lines = vec![];
+            for (e, line) in self.events.into_iter().zip(&self.lines) {
                 at.push(writer.events.len());
                 writer.event(e);
+                lines.resize(writer.events.len(), *line);
             }
             at.push(writer.events.len());
             self.modules.iter_mut().for_each(|m| m.at = at[m.at]);
-            self.events = writer.events;
+            (self.events, self.lines) = (writer.events, lines);
         }
         self
     }

@@ -33,6 +33,8 @@ pub enum Error {
     Machine(#[from] MachineError),
     #[error(transparent)]
     Parse(Box<ParseError>),
+    #[error(transparent)]
+    Trace(#[from] crate::trace::Error),
 }
 
 impl From<moonlet_split::Error> for Error {

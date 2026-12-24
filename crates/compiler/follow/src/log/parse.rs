@@ -19,7 +19,7 @@ impl Log {
         if lines.next().map(|l| l.1) != Some(TITLE) {
             return Err(error(1, LogReason::Title));
         }
-        let mut log = Log { rank: 0, ranks: 0, stands: vec![], events: vec![], modules: vec![] };
+        let mut log = Log { rank: 0, ranks: 0, stands: vec![], events: vec![], lines: vec![], modules: vec![] };
         let mut tensors = HashMap::new();
         for (k, line) in lines {
             if let Some(rest) = line.strip_prefix("rank ") {
@@ -42,6 +42,7 @@ impl Log {
                     return Err(error(k, LogReason::Group));
                 }
                 log.events.push(event);
+                log.lines.push(k);
             }
         }
         if log.ranks == 0 { Err(error(2, LogReason::NoRank)) } else { Ok(log) }

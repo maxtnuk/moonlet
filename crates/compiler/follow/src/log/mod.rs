@@ -16,6 +16,8 @@ pub(crate) struct Log {
     pub(crate) ranks: usize,
     pub(crate) stands: Vec<ops::Stand>,
     pub(crate) events: Vec<Event>,
+    /// In which line of the file each event is.
+    pub(crate) lines: Vec<usize>,
     pub(crate) modules: Vec<Module>,
 }
 
