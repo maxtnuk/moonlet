@@ -53,7 +53,7 @@ names = {"gate_proj.weight": "p_gate", "up_proj.weight": "p_up", "down_proj.weig
 python <this skill>/scripts/check.py example.py mlp.logical.moonlet
 ```
 
-The weight `gate` of the group `p` is the input `p_gate`. An argument that has the same name in the model needs no line. `"layers.{layer}.up.weight": "p_layers_up"` is for all layers of `p.layers`. Arguments that are Python numbers count too. `--help` has the rest.
+The weight `gate` of the group `p` is the input `p_gate`. An argument that has the same name in the model needs no line. `"layers.{layer}.up.weight": "p_layers_up"` is for all layers of `p.layers`. If the weight has two axes of the model in one dimension, as `q_proj` has the heads and their cells, `"p_q[heads·hd, hidden]"` says it, the one that counts most first; `*` can be typed for `·`. Arguments that are Python numbers count too. `--help` has the rest.
 
 The script compares three seeds, and once small numbers, where a wrong `eps` shows. It exchanges inputs of the same shape to see that a mistake would be noticed, and gives random numbers to weights that begin as all 0 or 1. What stands under `open:` at the end was **not** proven, though the cells are the same: change the example or the model until the line is gone, or put it in the report.
 

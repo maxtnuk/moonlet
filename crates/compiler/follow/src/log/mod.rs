@@ -164,10 +164,13 @@ pub(crate) struct Group {
     pub(crate) ranks: Vec<usize>,
 }
 
+/// The names of the axes that are one dimension of a tensor, the first of which counts most: `heads·hd`.
+pub(crate) type Joined = Vec<String>;
+
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Event {
     /// `whole`: the shape of the tensor of which this is a piece, if PyTorch divided it.
-    Input { name: String, tensor: Rc<Tensor>, start: Option<Vec<usize>>, whole: Option<Vec<usize>>, axes: Option<Vec<String>> },
+    Input { name: String, tensor: Rc<Tensor>, start: Option<Vec<usize>>, whole: Option<Vec<usize>>, axes: Option<Vec<Joined>> },
     Op { call: Call, out: Arg },
     /// Written before the call, so that a rank which hangs says where.
     Begin { work: usize, call: Call, group: Group, reduce: Option<String> },

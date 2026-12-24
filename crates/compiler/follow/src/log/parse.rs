@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 use crate::{Error, LogReason};
-use crate::log::{Arg, Call, Event, Group, Log, Tensor};
+use crate::log::{Arg, Call, Event, Group, Joined, Log, Tensor};
 
 const TITLE: &str = "moonlet log 1";
 
@@ -30,6 +30,11 @@ impl Log {
         }
         if log.ranks == 0 { Err(error(2, LogReason::NoRank)) } else { Ok(log) }
     }
+}
+
+/// `heads·hd`, or `heads*hd`, which means the same.
+pub(crate) fn joined(text: &str) -> Joined {
+    text.split(['·', '*']).map(|a| a.trim().to_string()).collect()
 }
 
 struct Reader<'a, 'b> {
@@ -75,7 +80,7 @@ impl<'a> Reader<'a, '_> {
                 let tensor = self.tensor()?;
                 let start = if self.eat(" at ").is_some() { Some(self.numbers()?) } else { None };
                 let whole = if self.eat(" of ").is_some() { Some(self.numbers()?) } else { None };
-                let axes = if self.eat(" axes ").is_some() { Some(std::mem::take(&mut self.rest).split(',').map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).collect()) } else { None };
+                let axes = self.eat(" axes ").map(|()| std::mem::take(&mut self.rest).split(',').filter(|a| !a.trim().is_empty()).map(joined).collect());
                 Event::Input { name, tensor, start, whole, axes }
             }
             "begin" => {
@@ -279,8 +284,18 @@ mod tests {
     #[test_case(" axes " => 0; "none")]
     #[test_case(" axes a, b" => 2; "two")]
     fn names_of_axes(text: &str) -> usize {
-        let Event::Input { axes: Some(axes), .. } = &read(&format!("input w %0:float32[]&0{text}\n")).unwrap()[0] else { panic!() };
-        axes.len()
+        axes(text).len()
+    }
+
+    #[test_case(" axes a·b,c"; "with a dot")]
+    #[test_case(" axes a * b, c"; "with a star")]
+    fn axes_in_one_dimension(text: &str) {
+        assert_eq!(axes(text), [vec!["a", "b"], vec!["c"]]);
+    }
+
+    fn axes(text: &str) -> Vec<Vec<String>> {
+        let Event::Input { axes: Some(axes), .. } = read(&format!("input w %0:float32[]&0{text}\n")).unwrap().remove(0) else { panic!() };
+        axes
     }
 
     #[test_case("moonlet log 2\n", "a.log:1: this is not a log of this version"; "another version")]

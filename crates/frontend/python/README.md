@@ -362,7 +362,7 @@ with Log("logs") as log:  # a function
     y = log.call(f, x, w)
 ```
 
-`names={"up_proj.weight": "up"}` is for inputs that the IR file calls something else ([more](../../../docs/tools-reference.md#following-a-run)). `log.input` and `log.result` say single tensors.
+`names={"up_proj.weight": "up"}` is for inputs that the IR file calls something else ([more](../../../docs/tools-reference.md#following-a-run)). `{"q_proj.weight": "q[heads·hd, hidden]"}` also says the axes of the tensor: here two of them are one dimension, and `heads` counts most. `*` can be typed for `·`. `log.input` and `log.result` say single tensors.
 
 Of a `DTensor`, the log has the piece of this rank, where it begins, and the operations and collectives that PyTorch does with the pieces. It is no input of the log if the pieces are parts of a sum (`Partial`), or if its cells are not next to one another in the whole tensor. A warning says so.
 

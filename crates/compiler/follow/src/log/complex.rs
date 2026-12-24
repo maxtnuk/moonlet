@@ -238,7 +238,7 @@ mod tests {
         let log = Log::parse("r", "moonlet log 1\nrank 0 of 1\ninput z %0:complex64[3,2]&0 at [3,0] of [6,2] axes t,j,c\nfinished\n").unwrap().real();
         let Event::Input { tensor, start, whole, axes, .. } = &log.events[0] else { panic!("{:?}", log.events) };
         assert_eq!((tensor.dtype.as_str(), &tensor.shape[..]), ("float32", &[3, 2, 2][..]));
-        assert_eq!((start.clone(), whole.clone(), axes.as_ref().unwrap().join(",")), (Some(vec![3, 0, 0]), Some(vec![6, 2, 2]), "t,j,c".to_string()));
+        assert_eq!((start.clone(), whole.clone(), axes.as_ref().unwrap().concat().join(",")), (Some(vec![3, 0, 0]), Some(vec![6, 2, 2]), "t,j,c".to_string()));
     }
 
     #[test]

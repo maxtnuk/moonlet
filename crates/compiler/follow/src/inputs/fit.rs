@@ -6,14 +6,18 @@
 
 use moonlet::Type;
 use thiserror::Error;
+use crate::log::Joined;
 
 /// Why a tensor does not fit.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub(crate) enum Misfit {
     #[error("has the axes {} in the system, and {} in the run", .system.join(", "), .run.join(", "))]
     Axes { system: Vec<String>, run: Vec<String> },
-    #[error("has the shape {run:?}, and {system:?} in the system")]
-    Shape { system: Vec<usize>, run: Vec<usize> },
+    #[error("has the shape {run:?}, and {system:?} in the system{}", .joined.as_ref().map_or(String::new(), |j| format!(". If neighbouring axes are one dimension there, [{j}] after the name in the names= of Log says it")))]
+    Shape { system: Vec<usize>, run: Vec<usize>, joined: Option<String> },
+    /// The log says where a piece begins, so its cells are neighbours in the tensor.
+    #[error("has {joined} as one dimension, and there the cells of this device in the system are not next to one another")]
+    Apart { joined: String, sure: bool },
     /// It could be this axis or that one.
     #[error("has two axes of {size} cells, {} and {}, and the log does not say which is which. If they are in the order of the system, axes={named:?} says it, or [{}] after the name in the names= of Log", .axes[0], .axes[1], .named.join(", "))]
     Open { size: usize, axes: [String; 2], named: Vec<String> },
@@ -24,7 +28,8 @@ impl Misfit {
     pub(crate) fn sure(&self) -> bool {
         match self {
             Misfit::Axes { .. } => true,
-            Misfit::Shape { system, run } => system.len() == run.len() || system.iter().product::<usize>() != run.iter().product(),
+            Misfit::Shape { system, run, .. } => system.len() == run.len() || system.iter().product::<usize>() != run.iter().product(),
+            Misfit::Apart { sure, .. } => *sure,
             Misfit::Open { .. } => false,
         }
     }
@@ -37,7 +42,7 @@ pub(crate) struct Said<'a> {
     pub(crate) start: Option<&'a [usize]>,
     /// The shape of the tensor of which this is a piece, if PyTorch divided it.
     pub(crate) whole: Option<&'a [usize]>,
-    pub(crate) axes: Option<&'a [String]>,
+    pub(crate) axes: Option<&'a [Joined]>,
 }
 
 /// For each dimension of a tensor, which axes of the type it has, the first of which counts most. A dimension of one cell can have none.
@@ -46,7 +51,7 @@ pub(crate) type Order = Vec<Vec<usize>>;
 impl Said<'_> {
     /// Which axes of the type the dimensions of the tensor are. `sizes` are those of the piece, in the order of the type.
     ///
-    /// Several axes in one dimension are never guessed. Dimensions and axes of one cell can be left out on both sides, since every cell stays where
+    /// Several axes in one dimension are never guessed: the log has to say them, as `heads·hd`. Dimensions and axes of one cell can be left out on both sides, since every cell stays where
     /// it is: a batch of one text has the shape 1 × 9 × 16, and is {tok:9, hidden:16}.
     pub(crate) fn order(self, ty: &Type, sizes: &[usize]) -> Result<Order, Misfit> {
         // without the shape of the whole tensor, that of the piece says nothing new
@@ -62,12 +67,18 @@ impl Said<'_> {
             (None, Some(_)) if self.whole.is_none() => in_a_row(&all, run),
             _ => self.by_size(ty, &all, sizes)?.or_else(|| in_a_row(&all, run)),
         };
-        let Some(order) = order else { return Err(Misfit::Shape { system: all, run: run.to_vec() }) };
+        let Some(order) = order else { return Err(Misfit::Shape { joined: neighbours(ty, &all, run), system: all, run: run.to_vec() }) };
         for (of, run) in [(&all[..], run), (sizes, self.shape)] {
             let system = shape(&order, of);
             if system != run {
-                return Err(Misfit::Shape { system, run: run.to_vec() });
+                return Err(Misfit::Shape { system, run: run.to_vec(), joined: None });
             }
+        }
+        if self.start.is_some()
+            && let Some(apart) = order.iter().find(|axes| !in_one_piece(ty, axes, sizes))
+        {
+            let joined = apart.iter().map(|k| ty.axes[*k].name.as_str()).collect::<Vec<_>>().join("·");
+            return Err(Misfit::Apart { joined, sure: self.whole.is_some() });
         }
         Ok(order)
     }
@@ -119,31 +130,56 @@ fn spread(order: Order, run: &[usize]) -> Option<Order> {
     each.next().is_none().then_some(all)
 }
 
+/// Whether the cells of a piece are neighbours in a dimension with these axes: of heads 0 and 1 with half of each `hd`, they are not.
+fn in_one_piece(ty: &Type, axes: &[usize], sizes: &[usize]) -> bool {
+    let mut several = axes.iter().skip_while(|k| sizes[**k] == 1);
+    several.next();
+    several.all(|k| ty.axes[*k].size.actual() == Some(sizes[*k]))
+}
+
+/// The axes in the order of the type, as they would have to be joined for this shape: `heads·hd, hidden` for 32 × 16 cells of {4, 8, 16}.
+fn neighbours(ty: &Type, all: &[usize], run: &[usize]) -> Option<String> {
+    let mut left = ty.axes.iter().zip(all).filter(|(_, n)| **n != 1);
+    let mut dims = vec![];
+    for n in run.iter().filter(|n| **n != 1) {
+        let (mut own, mut cells) = (vec![], 1);
+        while cells < *n {
+            let (axis, size) = left.next()?;
+            own.push(axis.name.as_str());
+            cells *= size;
+        }
+        (cells == *n).then_some(())?;
+        dims.push(own.join("·"));
+    }
+    left.next().is_none().then(|| dims.join(", "))
+}
+
 fn names(ty: &Type) -> Vec<String> {
     ty.axes.iter().map(|a| a.name.to_string()).collect()
 }
 
-fn named(ty: &Type, given: &[String], sizes: &[usize]) -> Result<Order, Misfit> {
+fn named(ty: &Type, given: &[Joined], sizes: &[usize]) -> Result<Order, Misfit> {
     let own = names(ty);
-    let order: Option<Order> = given.iter().map(|a| own.iter().position(|b| b == a).map(|k| vec![k])).collect();
+    let order: Option<Order> = given.iter().map(|axes| axes.iter().map(|a| own.iter().position(|b| b == a)).collect()).collect();
     // each axis once, and only those of one cell can be left out
     let all = |order: &Order| (0..own.len()).all(|k| match order.iter().flatten().filter(|o| **o == k).count() {
         0 => sizes[k] == 1,
         n => n == 1,
     });
-    order.filter(all).ok_or_else(|| Misfit::Axes { system: own, run: given.to_vec() })
+    order.filter(all).ok_or_else(|| Misfit::Axes { system: own, run: given.iter().map(|axes| axes.join("·")).collect() })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::log::parse::joined;
     use test_case::test_case;
 
     /// `x` is `{a, b, c}` with these sizes on a device.
     fn fits(sizes: [usize; 3], shape: &[usize], start: Option<&[usize]>, axes: Option<&str>) -> Result<Order, String> {
         let text = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{a:{}, b:{}, c:{}}} f32\n  return x\n", sizes[0], sizes[1], sizes[2]);
         let system = moonlet::System::parse("f", &text).unwrap();
-        let axes: Option<Vec<String>> = axes.map(|a| a.split(',').map(String::from).collect());
+        let axes: Option<Vec<Joined>> = axes.map(|a| a.split(',').map(joined).collect());
         Said { shape, start, whole: None, axes: axes.as_deref() }.order(&system.program.instrs[0].instr.out.ty, &sizes).map_err(|e| e.to_string())
     }
 
@@ -151,9 +187,15 @@ mod tests {
     #[test_case([2, 3, 4], &[4, 2, 3], None => Ok(vec![vec![2], vec![0], vec![1]]); "another order, which the sizes show")]
     #[test_case([1, 3, 1], &[1, 1, 3], None => Ok(vec![vec![0], vec![2], vec![1]]); "axes of one cell")]
     #[test_case([2, 3, 4], &[2, 3, 5], None => Err("has the shape [2, 3, 5], and [2, 3, 4] in the system".into()); "another size")]
-    #[test_case([2, 3, 4], &[2, 12], None => Err("has the shape [2, 12], and [2, 3, 4] in the system".into()); "two axes in one")]
+    #[test_case([2, 3, 4], &[2, 12], None => Err("has the shape [2, 12], and [2, 3, 4] in the system. If neighbouring axes are one dimension there, [a, b·c] after the name in the names= of Log says it".into()); "two axes in one")]
     #[test_case([2, 3, 1], &[2, 3], None => Ok(vec![vec![0], vec![1]]); "without an axis of one cell")]
     #[test_case([2, 3, 4], &[1, 2, 3, 4], None => Ok(vec![vec![], vec![0], vec![1], vec![2]]); "with a batch of one")]
+    #[test_case([2, 3, 4], &[2, 12], Some("a,b·c") => Ok(vec![vec![0], vec![1, 2]]); "two axes in one, said")]
+    #[test_case([2, 3, 4], &[1, 12, 2], Some("c·b,a") => Ok(vec![vec![], vec![2, 1], vec![0]]); "two axes in one in another order, with a batch of one")]
+    #[test_case([2, 3, 4], &[2, 12], Some("a·b,c") => Err("has the shape [2, 12], and [6, 4] in the system".into()); "other axes in one than the sizes say")]
+    #[test_case([2, 3, 4], &[2, 12], Some("a,b·b") => Err("has the axes a, b, c in the system, and a, b·b in the run".into()); "an axis twice in one")]
+    #[test_case([2, 3, 4], &[24], None => Err("has the shape [24], and [2, 3, 4] in the system. If neighbouring axes are one dimension there, [a·b·c] after the name in the names= of Log says it".into()); "all axes in one")]
+    #[test_case([2, 3, 4], &[8, 3], None => Err("has the shape [8, 3], and [2, 3, 4] in the system".into()); "axes in one that are no neighbours")]
     #[test_case([2, 3, 4], &[2, 12], Some("a,b") => Err("has the axes a, b, c in the system, and a, b in the run".into()); "one of two axes in one is missing")]
     #[test_case([1, 3, 4], &[3, 4], Some("b,c") => Ok(vec![vec![1], vec![2]]); "an axis of one cell is not said")]
     #[test_case([3, 2, 3], &[3, 3, 2], None => Err("has two axes of 3 cells, a and c, and the log does not say which is which. If they are in the order of the system, axes=[\"a\", \"b\", \"c\"] says it, or [a, b, c] after the name in the names= of Log".into()); "two ways")]
@@ -173,7 +215,7 @@ mod tests {
     #[test_case([2, 3, 4], &[6, 5] => true; "other cells")]
     #[test_case([2, 3, 4], &[4, 3, 3] => true; "other sizes")]
     fn is_wrong(system: [usize; 3], run: &[usize]) -> bool {
-        Misfit::Shape { system: system.to_vec(), run: run.to_vec() }.sure()
+        Misfit::Shape { system: system.to_vec(), run: run.to_vec(), joined: None }.sure()
     }
 
     /// `x` is {a:8, b:4} divided along `a` for two devices, or along what `split` says. The run has the piece `shape` of a tensor `whole`.
@@ -196,11 +238,19 @@ mod tests {
         in_type(ty, sizes, shape, &[8, 8], None)
     }
 
+    /// {a:8, b:4} as one dimension of 32 cells. The piece of a device is one row of neighbours only if `b` is whole.
+    #[test_case("{a:8/chip, b:4}", &[4, 4], "a·b" => Ok(vec![vec![0, 1]]); "the first is divided")]
+    #[test_case("{a:8, b:4/chip}", &[8, 2], "a·b" => Err("has a·b as one dimension, and there the cells of this device in the system are not next to one another".into()); "the second is divided")]
+    #[test_case("{a:8, b:4/chip}", &[8, 2], "b·a" => Ok(vec![vec![1, 0]]); "the second is divided and counts most")]
+    fn joined_pieces(ty: &str, sizes: &[usize], axes: &str) -> Result<Order, String> {
+        in_type(ty, sizes, &[16], &[32], Some(axes))
+    }
+
     fn in_type(ty: &str, sizes: &[usize], shape: &[usize], whole: &[usize], axes: Option<&str>) -> Result<Order, String> {
         let everywhere = if ty.contains('/') { "" } else { " ^" };
         let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {ty} f32{everywhere}\n  return x\n");
         let system = moonlet::System::parse("f", &text).unwrap();
-        let axes: Option<Vec<String>> = axes.map(|a| a.split(',').map(String::from).collect());
+        let axes: Option<Vec<Joined>> = axes.map(|a| a.split(',').map(joined).collect());
         Said { shape, start: Some(&[0, 0]), whole: Some(whole), axes: axes.as_deref() }.order(&system.program.instrs[0].instr.out.ty, sizes).map_err(|e| e.to_string())
     }
 

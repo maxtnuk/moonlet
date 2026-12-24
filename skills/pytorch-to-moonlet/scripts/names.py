@@ -11,7 +11,7 @@ from typing import NamedTuple
 
 
 class Name(NamedTuple):
-    """An input of the system, and its axes in the order of the tensor if the table has them."""
+    """An input of the system, and its axes in the order of the tensor if the table has them. `heads·hd` are two in one dimension."""
 
     name: str
     axes: tuple[str, ...] | None = None
@@ -24,6 +24,17 @@ _INPUT = re.compile(r"([^\s\[\]]+)(?:\[([^\[\]]*)\])?")
 def plain(name: str) -> str:
     """As a line of the log and a file can have it. The key of a dictionary could be anything."""
     return re.sub(r"[\s/\\]", "_", name)
+
+
+def dimension(text: str) -> str:
+    """The axes of one dimension of a tensor, the first of which counts most: `heads·hd`, also from `heads * hd`."""
+    axes = [a.strip() for a in re.split("[·*]", text)]
+    if not all(re.fullmatch(r"[^\s×⋅()]+", a) for a in axes):
+        raise ValueError(
+            f"{text.strip()!r} is not the name of an axis. A comma stands between the dimensions of a tensor,"
+            ' and · or * between the axes of one dimension, as in "heads·hd, hidden"'
+        )
+    return "·".join(axes)
 
 
 class Table:
@@ -50,7 +61,12 @@ class Table:
             raise ValueError(
                 f'names: {left!r} is {right!r}, and not the name of an input, or a name with its axes such as "up[ffn, hidden]"'
             )
-        name, axes = m[1], m[2]
+        name, axes = m[1], None
+        if m[2] is not None:
+            try:
+                axes = tuple(dimension(a) for a in m[2].split(",") if a.strip())
+            except ValueError as e:
+                raise ValueError(f"names: {left!r} is {right!r}, and {e}") from None
         used = _HOLE.findall(name)
         if new := [h for h in used if h not in given]:
             raise ValueError(f"names: {{{new[0]}}} is in {right!r} and not in {left!r}")
@@ -60,7 +76,7 @@ class Table:
                     f"names: {right!r} does not say where the number {{{left_out[0]}}} of {left!r} is, such as {name}@{{{left_out[0]}}}"
                 )
             name += f"@{{{left_out[0]}}}"
-        return Name(name, None if axes is None else tuple(a.strip() for a in axes.split(",") if a.strip()))
+        return Name(name, axes)
 
     def of(self, own: str) -> Name | None:
         """The input that the table says for this name, if it has one."""
