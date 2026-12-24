@@ -74,8 +74,24 @@ def tensor_loop[tok, hidden](x: {tok, hidden}):
     return x
 
 
+def size_of_axis[tok, hidden](x: {tok, hidden}):
+    return x * hidden**-0.5
+#              ^^^^^^ hidden is an axis, not a value
+#              help: axes go where an operation asks for one: over=, axis=, to=
+#              help: for its size, add an input hidden_size: int, and call build(…, hidden_size=…)
+
+
 # fmt: on
 
 
+def test_size_as_a_setting():
+    """What the help of `size_of_axis` says."""
+
+    def scaled[tok, hidden](x: {tok, hidden}, hidden_size: int):
+        return x * hidden_size**-0.5
+
+    assert body(text_of(scaled, hidden_size=4), "scaled") == ["return x * 0.5"]
+
+
 def test_mistakes(mistakes):
-    mistakes({tensor_condition: {}, tensor_loop: {}})
+    mistakes({tensor_condition: {}, tensor_loop: {}, size_of_axis: {}})
