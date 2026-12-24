@@ -44,7 +44,7 @@ placement = Placement(model, chips, {"chip": "head"})
 ## The model
 
 - **Why `rename`?** Every token looks at the others, so the scores need the tokens twice: once those that look, `tok`, and once those that are looked at. No value can have the same axis twice, so `k` and `v` call it `t`. `t` stands in the brackets of the function, and gets no size in `build`: it has that of `tok`.
-- **`until=tok`** hides the later tokens. Without it, every token sees all.
+- **`until=tok`** hides the later tokens. Without it, every token sees all. [What is possible with it](../models/operations.md#what-until-does).
 - **Dividing by the square root.** The name of an axis is not a number that you can compute with. So the factor is a *setting*, `scale`, and `build` gets its value: `4 ** -0.5`, which is one divided by the square root of 4.
 - **Back to the axes of `x`.** After the product with `v`, a token has the axes `head` and `hd`. The product with `p.o` sums over both and gives `hidden`, so that the result can be added to `x`. If your attention has one head and no such weight, and `hd` is as large as `hidden`, `rename(y, hd, to=hidden)` does it.
 
@@ -59,7 +59,7 @@ One line, `{"chip": "head"}`, divides all four weights: each chip has those of o
 - **step 11**: `softmax` makes `seen` from them, along `t`.
 - **step 14**: an `all_reduce` adds the parts of the two heads.
 
-A head needs nothing from another head until the last product, which sums over the heads. So there is one `all_reduce`, of the size of the result: 6 × 8 numbers of 4 bytes are 192 bytes from each chip. With more than two chips, how much a chip really sends [depends on the algorithm](../placements/compare.md).
+A head needs nothing from another head until the last product, which sums over the heads. So there is one `all_reduce`, of the size of the result: 6 × 8 numbers of 4 bytes are 192 bytes from each chip. With more than two chips, how much a chip really sends [depends on the algorithm](../plan/compare.md).
 
 ## Next
 

@@ -5,7 +5,7 @@
 | You want to | Read |
 |---|---|
 | see what one device has to do | [Make one program for each device](../running/split.md) |
-| look at one device without the others | [Run one device alone](../running/alone.md) |
+| look at one device without the others | [Start the devices one by one](../running/devices.md#run-one-device-alone) |
 | have a program that you can read, and start by itself | [Build executables](../running/executables.md) |
 | start the processes yourself | [Start the devices one by one](../running/devices.md) |
 | use another program for some of the devices | [Use different kinds of devices](../running/kinds.md) |
