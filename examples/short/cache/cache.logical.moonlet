@@ -1,9 +1,0 @@
-dim tok:1, ctx:8, head:2, hd:4
-
-decode(q : {tok, head, hd}, k : {tok, head, hd}, v : {tok, head, hd},
-       kc : {ctx, head, hd}, vc : {ctx, head, hd}, slot : {tok} i32):
-  kc = kc[ctx=slot <- k]
-  vc = vc[ctx=slot <- v]
-  scores = q *[hd] rename(kc, ctx -> t where t <= slot[tok])
-  y = softmax(scores, over=t) *[t] rename(vc, ctx -> t where t <= slot[tok])
-  return y, kc, vc
