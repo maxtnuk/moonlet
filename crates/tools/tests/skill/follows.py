@@ -21,7 +21,7 @@ from pairs import Model, numbers, pairs, whole
 # All others are `matches`.
 KNOWN = {
     "looks equal": "stack zeros abs_ square one_over rsqrt two_axes normalize at_least equal choose lower recurrence cumsum cummax",
-    "unclear": "copies tanh leaky gelu_tanh largest variance layer_norm soft logsumexp masked neighbours gather write"
+    "unclear": "copies tanh leaky gelu_tanh largest variance layer_norm soft logsumexp masked gather write"
     " one_hot scatter_add scatter experts flip conv conv_all pool",
     "different": "fill",  # a mistake of follow: the values are the same
 }
