@@ -1,6 +1,6 @@
 # Rules for the communication
 
-The placement divides the inputs, and [single values](again.md) if a line names them. What a device has of any other value follows from the rules of the instruction that makes it. `--stop-after divide` prints these rules in its last lines.
+With `{"chip": "ffn"}` in Python or `chip: ffn` in a file, the placement divides the inputs, and [single values](again.md) if a line names them. What a device has of any other value follows from the rules of the instruction that makes it. `moonlet compile --stop-after divide` prints these rules in its last lines.
 
 - If one operand has a piece of an axis and another one all of it, only the same piece of the other one is read. This needs no communication.
 - A partial sum is added up directly where it is made: `all_reduce`.

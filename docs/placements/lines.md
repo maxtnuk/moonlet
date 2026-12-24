@@ -1,6 +1,8 @@
 # All lines of a placement
 
-After `place mlp on G:`, each line says how something is divided:
+In Python, each line is an entry of the dictionary: what stands before the colon is the key. `{"node,chip": "ffn"}` is `node,chip: ffn`. A line without a colon is cut after its arrow, `{"k ->": "whole"}`, and several lines for one level are a list, `{"chip": ["head", "ffn"]}`.
+
+In a file, the lines stand after `place mlp on G:`:
 
 | Line | Meaning |
 |---|---|

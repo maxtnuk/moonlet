@@ -2,21 +2,29 @@
 
 The pieces of a returned value are gathered, unless a line keeps them.
 
-A gathered cache would be cut again in the next run. `chip: k.kv` for a returned value `k` says that the chips keep their pieces of `kv`:
+A gathered cache would be cut again in the next run. `"k.kv"` for a returned value `k` says that the chips keep their pieces of `kv`:
+
+```python
+def step[kv, h](q: {kv, h}, kc: {kv, h}):
+    kc = kc + q
+    y = silu(kc)
+    return y, kc
+
+
+model = build(step, {"kv": 4, "h": 8})
+chips = Topology("chip", node=Level(2, "nvswitch"))
+```
+
+```python
+if __name__ == "__main__":
+    plan = compile(Placement(model, chips, {"chip": ["kv", "kc.new.kv"]}))
+    plan.show("divided.html")
+    print(plan.text, end="")
+```
 
 ```console
-$ cp -r crates/compiler/compile/examples placements && cd placements
-$ cat cache/cache.logical.moonlet
-step(q : {kv:4, h:8}, kc : {kv, h}):
-  kc = kc + q
-  y = silu(kc)
-  return y, kc
-$ cat cache/cache.place.moonlet
-place step on G:
-  chip: kv
-  chip: kc.new.kv
-$ moonlet compile cache -o - | sed -n '/^program/,$p'
-cache: model cache, topology one-node, placement cache
+$ cp crates/frontend/python/examples/kept.py .
+$ python kept.py | sed -n '/^program/,$p'
 program
   chip:ld1: load q ← ext → q : {kv:4/chip, h:8} f32
   chip:ld2: load kc ← ext → kc : {kv:4/chip, h:8} f32
@@ -26,12 +34,6 @@ program
   return y, kc.new
 ```
 
-```console
-$ moonlet show cache --html divided.html
-cache: model cache, topology one-node, placement cache
-divided.html: open it in a browser
-```
-
 <!-- page: divided.html at step 3 -->
 
 - **step 1**: `chip:e1` makes `kc.new`, on each chip the piece `kv:4/chip`.
@@ -39,7 +41,8 @@ divided.html: open it in a browser
 
 More about the line:
 
-- **Which name?** After `return y`, also of a single value, it is `y`. After a formula, `return x + y`, it is the name of the function: `chip: step.kv`. The result itself is always [called like the function](names.md) if it is the only one.
-- `kc.new` is the result that is [called like the input](names.md) `kc`. `chip: kc.kv` divides the input.
+- **Which name?** After `return y`, also of a single value, it is `y`. After a formula, `return x + y`, it is the name of the function: `"step.kv"`. The result itself is always [called like the function](names.md) if it is the only one.
+- `kc.new` is the result that is [called like the input](names.md) `kc`. `"kc.kv"` divides the input.
 - The line divides nothing. If `kv` of the result is not divided over exactly these levels, the compiler stops. All other axes are gathered.
+- **From Python**, the pieces stay on the devices [from one run to the next](../python/run.md).
 - `moonlet run` writes the pieces and also puts them together in `kc.new.npy`. Rename that file, and it is the next input. If the axis is padded, the file has the padding too, and is the next input as it is: the program pads this input by itself, and refuses a file whose added cells are not 0. This is not so for an axis with an upper bound: there a longer file is a longer input, so cut the padding off.
