@@ -21,7 +21,7 @@
 
 Larger models have too many weights to list them in every function. In Python, a class with `Params` [gives a group of them a name](../python.md). In the text this is `params`, and `dim` has the sizes for the whole file.
 
-A plan has no groups. There, the weight `gate` in the group `p` is `p_gate`. `flat()` shows the model with these names, one computation in each line:
+A plan has no groups. There, the weight `gate` in the group `p` is `p_gate`; to run it from Python, `p.gate` is right too. `flat()` shows the model with these names, one computation in each line:
 
 ```console
 $ cd crates/frontend/python/examples && python -c "

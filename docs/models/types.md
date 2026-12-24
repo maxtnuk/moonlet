@@ -1,28 +1,36 @@
 # Choose element types
 
-The element type says how the cells of a value are stored. It stands after the shape:
+The element type says how the cells of a value are stored. In Python it stands after the shape, with an `@`:
+
+```python
+class Net[vocab, hidden](Params):
+    embed: {vocab, hidden}
+    scale: {hidden} @ f32
+
+
+def net[tok, vocab, hidden](
+    ids: {tok} @ i32,
+    p: Net[vocab, hidden] @ bf16,
+) -> {tok, hidden} @ bf16:
+    x = take(p.embed, ids, over=vocab)
+    y = rmsnorm(convert(x, to=f32), over=hidden) * p.scale
+    return convert(y, to=bf16)
+```
+
+[Choose element types in Python](../python/types.md) has the rest. In the text there is no `@`:
 
 ```console
-$ cp -r crates/frontend/logical/examples models && cd models
-$ cat types.logical.moonlet
+$ python crates/frontend/python/examples/types_of_cells.py
 dim tok:8, vocab:100, hidden:16
 
 params Net:
   embed : {vocab, hidden}
   scale : {hidden} f32
 
-net(ids : {tok} i32, p : Net bf16):
+net(ids : {tok} i32, p : Net bf16) -> {tok, hidden} bf16:
   x = p.embed[vocab=ids]
   y = rmsnorm(convert(x, to=f32), over=hidden) * p.scale
   return convert(y, to=bf16)
-$ moonlet show types.logical.moonlet
-net(ids : {tok:8} i32, p_embed : {vocab:100, hidden:16} bf16, p_scale : {hidden:16} f32):
-  x = p_embed[vocab = ids]
-  y_f32 = convert(x, to=f32)
-  y_rmsnorm = rmsnorm(y_f32, over=hidden, eps=1e-5)
-  y = y_rmsnorm ⊙ p_scale
-  net = convert(y, to=bf16)
-  return net
 ```
 
 - There are `f64`, `f32`, `f16`, `bf16`, `i64` and `i32`. A program in Rust can add others. If cells along an axis share a scale, the type names that axis: `nvfp4(hidden)`.
