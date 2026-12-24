@@ -169,10 +169,11 @@ different
 | `looks equal` | It met something that it does not know. With a few random inputs the results are the same, which is no proof. | 1 |
 | `unclear` | It cannot say, and names the reason. Your program can still be right. | 1 |
 
-**After `looks equal` or `unclear`, the line that is named need not be wrong.** It is where the comparison stopped. There are two ways to go on:
+**After `looks equal` or `unclear`, the line that is named need not be wrong.** It is where the comparison stopped. What you can do:
 
 - **Write the model as your code computes it.** If the code has `x @ (a + b)` and the model `x *[hidden] a + x *[hidden] b`, the answer is `looks equal`, and names the `all_reduce` after it. With `x *[hidden] (a + b)` in the model, it is `matches`. Then make the plan again.
-- **Write the step in your code in a form that is known.** Here is [the list](../crates/compiler/follow/README.md). `reduce_scatter` and `all_to_all` are not known yet.
+- **Write the step in your code in a form that is known.** Here is [the list](../crates/compiler/follow/README.md#what-is-understood). `reduce_scatter` and `all_to_all` are not known yet.
+- **For a convolution or a pooling,** use `F.pad` and `F.conv1d` in your code, and [`window`](../skills/pytorch-to-moonlet/operations.md#neighbours-along-an-axis) in the model. These two are known as the same. If either side has the windows in another way, the answer is mostly `unclear`.
 
 **`different` is about the plan.** If your code is right and the plan is not what you meant, change the model or the placement.
 

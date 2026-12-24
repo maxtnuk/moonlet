@@ -60,6 +60,7 @@ Of the operations that PyTorch does:
 | `position`, and what is computed from nothing else | numbers that the program makes without an input: `torch.arange`, `full`, `10000 ** -(k / 4)`, `cos`, `outer`, `cat`, `triu`, `clamp`, `minimum`, `where`, … |
 | `causal_inf` | such numbers in `s + torch.full((n, n), -math.inf).triu(1)`, `s.masked_fill(hidden, -math.inf)`, `torch.where(seen, s, -math.inf)`, `is_causal=True` or an `attn_mask`. A mask can be put together with `&`, <code>&#124;</code>, `~`, `logical_and`, `logical_or`, `tril` and `triu`, and compared with `True` or `False` |
 
+- **Windows are known only as in the table.** With `x.unfold`, with `x[:, at]` for a table of numbers `at`, or with `torch.cat([torch.zeros(…), x])` in front of `F.conv1d`, the answer is `unclear`. Write `F.pad` for the zeros.
 - **Not understood** are a step of an `rmsnorm` that is used for something else, attention with another mask, and an entry that is taken after a product and not before it.
 - **Of the system** are refused: sizes that are known only later, and other communication than `all_reduce`, `switch_reduce`, `all_gather` and `send` of whole values.
 - **Numbers that are made without an input** are not compared step by step. Both sides are computed, with how far rounding can put each cell off, and a tensor is a value of the system if it has the same cells. More than 262,144 cells are not computed: the angles of 4096 tokens with 64 cells each fit, and a mask of 512 × 512. Of a table or a mask that the system does not have, only the result says whether it is wrong.
