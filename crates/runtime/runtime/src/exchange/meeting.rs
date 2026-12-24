@@ -1,7 +1,7 @@
 //! What the devices of a group send to each other for one line.
 
-use crate::{block, Device, Block, Call, Error, Format, OpTable, Reason, Tensor, Transport};
-use moonlet::{ops, Instr, InstrRef, Op, Type, ValueName};
+use crate::{block, Block, Call, Error, OpTable, Reason, Tensor, Transport};
+use moonlet::{ops, Instr, Op, Type, ValueName};
 use moonlet_split::{DeviceProgram, Machine, Values};
 use std::sync::LazyLock;
 
@@ -41,12 +41,15 @@ pub struct Meeting<'a> {
 }
 
 impl<'a> Meeting<'a> {
-    pub(crate) fn new(program: &'a DeviceProgram, machine: &'a Machine, values: &Values<'a>, i: &'a Instr, call: (&'a InstrRef, &'a [usize], usize), backend: &'a dyn Device) -> Result<Meeting<'a>, Error> {
+    /// `call` has the format of the first value read.
+    pub(crate) fn new(program: &'a DeviceProgram, machine: &'a Machine, values: &Values<'a>, i: &'a Instr, call: Call<'a>) -> Result<Meeting<'a>, Error> {
+        Ok(Meeting { op: &i.op, call, inputs: Meeting::inputs(values, i)?, out: &i.out.ty, program, machine })
+    }
+
+    /// The types of the values that a line reads.
+    pub(crate) fn inputs(values: &Values<'a>, i: &Instr) -> Result<Vec<&'a Type>, Error> {
         let made = |v: &ValueName| values.get(v).map(|v| &v.ty).ok_or_else(|| moonlet_split::Error::NotMade { value: v.clone() });
-        let inputs = i.op.inputs().into_iter().map(made).collect::<Result<Vec<_>, _>>()?;
-        let format = Format::on(backend, inputs.first().ok_or(Error::NothingRead)?)?;
-        let (id, group, device) = call;
-        Ok(Meeting { op: &i.op, call: Call { id, group, device, format }, inputs, out: &i.out.ty, program, machine })
+        Ok(i.op.inputs().into_iter().map(made).collect::<Result<_, _>>()?)
     }
 
     /// The block of a whole value that member `k` of the group holds, padding included.
@@ -105,7 +108,7 @@ pub fn standard_exchange(op: &Op) -> Result<&'static dyn Exchange, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Kernels;
+    use crate::{Format, Kernels};
     use moonlet::Name;
     use test_case::test_case;
 
@@ -138,9 +141,9 @@ mod tests {
     fn blocks_in_a_round(ty: &str) -> Vec<std::ops::Range<usize>> {
         let text = "moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 2\n\nprogram\n  chip:ld1: load x ← ext → x : {t:8/chip} f64\n  nvswitch:ar1: all_reduce x group=chip op=sum order=[0 1] → y : {t:8/chip} f64\n";
         let p = DeviceProgram::parse("test", text).unwrap();
-        let (machine, backend, values) = (p.machine.in_round(&Name::new("i").unwrap(), 2, 1), Kernels::new("test"), p.values());
+        let (machine, values) = (p.machine.in_round(&Name::new("i").unwrap(), 2, 1), p.values());
         let id = p.steps[1].id();
-        let m = Meeting::new(&p, &machine, &values, &p.steps[1].placed.instr, (&id, &[0, 1], 0), &backend).unwrap();
+        let m = Meeting::new(&p, &machine, &values, &p.steps[1].placed.instr, Call { id: &id, group: &[0, 1], device: 0, format: Format::f64() }).unwrap();
         (0..2).map(|k| m.block(&ty.parse().unwrap(), k).unwrap()[0].clone()).collect()
     }
 }
