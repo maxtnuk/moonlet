@@ -11,3 +11,8 @@ src = "docs"
 
 [output.html]
 no-section-label = true
+
+# only the part that is read is open in the contents
+[output.html.fold]
+enable = true
+level = 0

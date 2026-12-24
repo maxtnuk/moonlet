@@ -36,23 +36,8 @@ mlp(x : {tok:8, hidden:4} f32,
 
 The names of the values come from the text around them, so they stay when you add a line elsewhere. `·[…]`, `⊙` and `→` are an older way to write `*[…]`, `*` and `->`, and can be read as well.
 
-## Go on
+## Next
 
-| You want to | Read |
-|---|---|
-| find how an operation is written | [All operations](models/operations.md) |
-| write an attention layer | [Write an attention layer](models/attention.md) |
-| repeat a layer | [Repeat a layer](models/layers.md) |
-| keep a state from one token to the next | [Keep a state from token to token](models/tokens.md) |
-| write a convolution, or pooling | [Write a convolution or a pooling](models/windows.md) |
-| multiply by a number, or by the size of an axis | [Use numbers in a formula](models/numbers.md) |
-| write `bf16`, or a mix of types | [Choose element types](models/types.md) |
-| leave the number of tokens open | [Leave a size open](models/open-sizes.md) |
-| have the axes of the result in a certain order | [Choose the order of the axes of a result](models/result-order.md) |
-| use an operation that is not here | [Use an operation of your own](models/own-operations.md) |
-| find a mistake | [Check a model](models/mistakes.md) |
-| know what is not possible | [Limits of a model](models/limits.md) |
-| write the text from a program | [Write a model from a program](models/generated.md), or the package for [Python](python.md) |
-| translate a PyTorch module | [the skill `pytorch-to-moonlet`](../skills/pytorch-to-moonlet/SKILL.md) |
+[Describe the devices](topologies.md), and then [divide the model](placements.md) over them.
 
-More examples: [Llama 3](../crates/frontend/logical/examples/llama3-8b.logical.moonlet), with positions, layers and an MLP; [two kinds of layers](../crates/frontend/logical/examples/mixed-layers.logical.moonlet); [the same function with another axis](../crates/frontend/logical/examples/mlp-twice.logical.moonlet); [mixture of experts](../crates/frontend/logical/examples/moe.logical.moonlet); [a cache](../crates/frontend/logical/examples/decode.logical.moonlet).
+[All operations](models/operations.md) has how each one is written. Attention, layers that repeat, and element types are under [Larger models](advanced/models.md). You can also write a model [in Python](python.md).

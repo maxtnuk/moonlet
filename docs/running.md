@@ -25,14 +25,8 @@ This is for finding out whether a plan is right. It is not a fast way to run a m
 
 No process directs the others: they wait for each other only where the program communicates. [Start the devices one by one](running/devices.md) says how they meet.
 
-## Go on
+## Next
 
-| You want to | Read |
-|---|---|
-| see what one device has to do | [Make one program for each device](running/split.md) |
-| look at one device without the others | [Run one device alone](running/alone.md) |
-| have a program that you can read, and start by itself | [Build executables](running/executables.md) |
-| know what takes the time | [Measure the times](running/times.md) |
-| use another program for some of the devices | [Use different kinds of devices](running/kinds.md) |
-| run a plan with several memories, or a loop over pieces | [Memories and loops on the CPU](running/memories.md) |
-| know every option | [`moonlet run`](commands/run.md) |
+Now you can write a model, divide it, and run it. [All examples](examples.md) has more to copy from.
+
+To start the devices by yourself, or with a program of your own: [More ways to run](advanced/running.md). To find out what takes the time: [Compare and make faster](advanced/faster.md).

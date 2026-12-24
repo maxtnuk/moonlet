@@ -43,15 +43,8 @@ binary    id     instruction                           name    type: sizes, and 
 - **Element type**: how a cell is stored, here `f64`. It is always written, and only the instruction `convert` changes it ([SPEC 3.8](../SPEC.md#38-element-types)).
 - **`after`** is the only thing that orders the program. The order of the lines has no meaning. A line that reads a value must wait, directly or through others, for the line that makes it.
 
-## More about plans
+## Next
 
-| You want to know | Read |
-|---|---|
-| what `+chip`, `^` or `@node:0` means | [States of a value](plan/states.md) |
-| who has which piece, and when, as a picture | [See a plan in a browser](plan/page.md) |
-| how two placements differ, and what the devices wait for | [Compare placements](plan/compare.md) |
-| what one device does, step by step | [See what each device does](plan/devices.md) |
-| why there is an `all_reduce` | [Find out why a line communicates](plan/why.md) |
-| whether it fits into the memory | [Memories in a plan](plan/memory.md) |
-| how a value is computed in several rounds | [Loops over pieces](plan/loops.md) |
-| whether the file is right | [`moonlet check`](commands/check.md) |
+[States of a value](plan/states.md) explains `+chip`, `^` and the other marks, and [See a plan in a browser](plan/page.md) draws them. Then [run the plan](running.md).
+
+Why a line is there, the kinds of communication, and memories are under [More about plans](advanced/plans.md).
