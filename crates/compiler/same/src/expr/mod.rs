@@ -51,9 +51,18 @@ impl Expr {
         Some((axis.strip_prefix("axis=")?, index.strip_prefix("index=")?.parse().ok()?))
     }
 
+    /// The name of the input that it is, if it is one.
+    pub(crate) fn input_name(&self) -> Option<&str> {
+        (self.op == Expr::INPUT).then(|| self.attrs[0].as_str())
+    }
+
     /// Axes have names, so the order of the factors of a product, of two values of which one is the larger, and of the axes that are summed, does not matter.
+    pub(crate) fn any_order(&self) -> bool {
+        matches!(self.op.as_str(), "matmul" | "mul" | "add" | "maximum" | "minimum")
+    }
+
     fn ordered(mut self) -> Expr {
-        if matches!(self.op.as_str(), "matmul" | "mul" | "add" | "maximum" | "minimum") {
+        if self.any_order() {
             self.reads.sort_unstable();
             self.attrs.sort_unstable();
         }

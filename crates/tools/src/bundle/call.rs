@@ -40,6 +40,12 @@ impl Call<'_> {
         ["moonlet", self.command].into_iter().chain(words).map(quoted).collect::<Vec<_>>().join(" ")
     }
 
+    /// What makes a plan from the same three files.
+    pub fn compile(&self, file: &str) -> String {
+        let names = [TOPOLOGY, PLACEMENT].into_iter().filter_map(|option| Some([option, self.args.get(option)?])).flatten();
+        ["moonlet", "compile"].into_iter().chain(self.paths.iter().copied()).chain(names).chain(["-o", file]).map(quoted).collect::<Vec<_>>().join(" ")
+    }
+
     /// The same command with these files instead of those that were given.
     pub fn with(&self, way: &Way) -> String {
         let from = self.args.given(FROM);
@@ -78,6 +84,13 @@ mod tests {
     use test_case::test_case;
 
     const OPTIONS: [Opt; 5] = [Opt::value("-o", "", ""), Opt::flag("--loops", ""), Opt::value(TOPOLOGY, "", ""), Opt::value(PLACEMENT, "", ""), Opt::value(FROM, "", "").many()];
+
+    #[test_case("p.system.moonlet d --place 'q" => "moonlet compile d --place ''\\''q' -o new.system.moonlet"; "a name that needs quotes")]
+    #[test_case("d --topo u p.system.moonlet --from e" => "moonlet compile d --topo u -o new.system.moonlet"; "without what compile does not need")]
+    fn a_plan_of_the_same_files(words: &str) -> String {
+        let args = Args::read(words.split(' ').map(String::from), &OPTIONS).unwrap();
+        Call { command: "same", args: &args, paths: vec!["d"] }.compile("new.system.moonlet")
+    }
 
     #[test_case("d", "d" => "moonlet compile n --topo t --place 'a b'"; "only the folder")]
     #[test_case("--loops d -o x", "d" => "moonlet compile --loops n --topo t --place 'a b' -o x"; "other options stay where they are")]

@@ -320,6 +320,23 @@ program
   return f
 ";
 
+/// The first line can still be explained if the result is computed in another way.
+#[test]
+fn with_another_line() {
+    let folder = folder("why-another-line");
+    let place = placement(&folder, "x", TWO, "  chip: ffn\n");
+    let system = folder.join("x.system.moonlet");
+    assert_eq!(compiles(&place, &["-o", s(&system)]).0, 0);
+    let text = std::fs::read_to_string(&system).unwrap();
+    let by = text.lines().find(|l| l.contains(" → f : ")).unwrap().trim().split(": ").next().unwrap();
+    let longer = text.replace("  return f\n", &format!("  chip:x1: scale f[tok, hidden] by=1 → g : {{tok:8, hidden:6}} f32 ^  after({by})\n  return g\n"));
+    assert_ne!(longer, text);
+    std::fs::write(&system, longer).unwrap();
+    let (said, err) = begins(&system, "nvswitch:ar1", &place);
+    assert_eq!(said, "x.place.moonlet:2: chip: ffn");
+    assert!(err.starts_with("x.system.moonlet: warning: it is not certain that this computes the model of x.place.moonlet: ") && err.lines().count() == 1, "{err}");
+}
+
 #[test]
 fn written_by_hand() {
     let folder = folder("why-by-hand");

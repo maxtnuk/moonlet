@@ -12,9 +12,10 @@ different
 examples/two-products/product.logical.moonlet:6:12: chip:m3: matmul v[tok, b], W[b, c] contract=b is not product of the model: it reads v here and u in the model
   | return u *[b] W
   |          ^
+  help: the result does not depend on V, and in the model it does
 ```
 
 - **The plan can be divided in another way** than the placement says. Only the model and its function are taken from there. A result can stay in pieces: the answer is `same` if they are together the value of the model, and a line below says so.
-- **`different`** comes with the first line that computes something that the model does not, and with its place in the model. Also a result that has its axes in another order is different.
-- **`unclear`** means that nothing can be said, with the reason. The exit code is 0 only for `same`.
-- **It does not see** a mistake in reading the model, a kernel that computes something else than its instruction says, or rounding. An expression that is equal only by a law of arithmetic, such as (a + b) + c and a + (b + c), is `different`.
+- **`different`** comes with the first line that computes something that the model does not, its place in the model, and why the result cannot be the same: another input, or another `eps` or axis in the same instruction. Also a result that has its axes in another order is different.
+- **`unclear`** means that nothing can be said, with the reason. A plan that computes in another way than the model, such as in pieces that it joins at the end, can still give the same: the answer names the first line that the model does not have, and a command that runs both. The exit code is 0 only for `same`.
+- **It does not see** a mistake in reading the model, a kernel that computes something else than its instruction says, or rounding.

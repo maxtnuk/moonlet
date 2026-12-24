@@ -1,8 +1,7 @@
 //! `moonlet same`: a system next to a model, which nothing has to be run for, or next to another system.
 
-use crate::bundle::{Call, PLACE, PLACEMENT, TOPO, TOPOLOGY};
+use crate::bundle::{quoted, Call, PLACE, PLACEMENT, TOPO, TOPOLOGY};
 use crate::error::Error;
-use crate::model::Sources;
 use super::args::{Args, Opt};
 use super::kind::Kind;
 use super::{sound, Command};
@@ -58,8 +57,8 @@ With two plans: both are run, so equal results are no proof. The answer is looks
             let [(plan, _)] = plans[..] else {
                 return wrong(if plans.is_empty() { "<plan> is missing".to_string() } else { format!("a model is compared with one plan, and there are {}", plans.len()) });
             };
-            let sources = Call { command: self.name(), args: a, paths: sources.into_iter().map(|s| s.0).collect() }.sources()?;
-            return with_model(&sources, plan, a.all("--assume"));
+            let call = Call { command: self.name(), args: a, paths: sources.into_iter().map(|s| s.0).collect() };
+            return with_model(&call, plan, a.all("--assume"));
         }
         let [first, file] = a.files(["reference plan", "plan"])?;
         if !a.given("--inputs") && !a.given("--random") {
@@ -71,8 +70,12 @@ With two plans: both are run, so equal results are no proof. The answer is looks
     }
 }
 
+/// The plan that a person makes from the model to run it next to the other one.
+const MADE: &str = "of-the-model.system.moonlet";
+
 /// Whether a system computes what a model says.
-fn with_model(sources: &Sources, file: &str, assumed: &[String]) -> Result<bool, Error> {
+fn with_model(call: &Call, file: &str, assumed: &[String]) -> Result<bool, Error> {
+    let sources = call.sources()?;
     let text = read(file)?;
     // of the placement, only the model and its function are used: the system can be divided in another way
     let (flat, system) = (or_print(sources.flat(false)), or_print(System::parse(file, &text).map_err(Error::from)));
@@ -88,6 +91,12 @@ fn with_model(sources: &Sources, file: &str, assumed: &[String]) -> Result<bool,
             same.divided.iter().for_each(|(v, ty)| println!("  the result {v} is in pieces, which together are the value of the model: {ty}"));
         }
         Ok(Answer::Different(d)) => print!("different\n{}", d.problem.show(&sources.logical.name, &sources.logical.text)),
+        Err(Unclear::Unproven(d)) => {
+            let mut problem = d.problem.clone();
+            problem.help.push("nothing proves that the result is another one: it can be computed in another way, such as in pieces".into());
+            problem.help.push(format!("running both can tell, also with smaller sizes: {} && moonlet same {MADE} {} --random 1,2,3", call.compile(MADE), quoted(file)));
+            print!("unclear\n{}", problem.show(&sources.logical.name, &sources.logical.text));
+        }
         Err(e) => {
             println!("unclear\n{file}: {e}");
             if let Unclear::Op { op, .. } = e {

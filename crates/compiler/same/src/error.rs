@@ -1,5 +1,6 @@
 //! Why nothing can be said.
 
+use crate::Difference;
 use moonlet::error::UnrollError;
 use thiserror::Error;
 
@@ -29,6 +30,9 @@ pub enum Unclear {
     /// `moonlet check` finds this too.
     #[error("{at} reads {value}, which is not there")]
     Unread { at: String, value: String },
+    /// The plan has a line that the model does not have. The result can be the same, computed in another way, such as in pieces.
+    #[error("{}. The result can still be the same", .0.problem.message)]
+    Unproven(Box<Difference>),
     #[error(transparent)]
     Unroll(#[from] UnrollError),
 }

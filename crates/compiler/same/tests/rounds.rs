@@ -15,11 +15,12 @@ fn answer(model: &str, lines: &str) -> Result<Answer, Unclear> {
     same(&model, "f", &system, &Instructions::standard(), &[])
 }
 
-/// The message if it is different.
+/// The message if it is not the same.
 fn found(model: &str, lines: &str) -> String {
     match answer(model, lines) {
         Ok(Answer::Same(_)) => String::new(),
         Ok(Answer::Different(d)) => format!("{}{}", d.at.map_or(String::new(), |at| format!("{at} | ")), d.problem.message),
+        Err(Unclear::Unproven(d)) => format!("unproven: {}{}", d.at.map_or(String::new(), |at| format!("{at} | ")), d.problem.message),
         Err(why) => format!("unclear: {why}"),
     }
 }
@@ -111,8 +112,8 @@ fn not_read(all: &[(&str, &str)]) {
 
 /// Four tokens, and rounds that make another axis or none, so that no type says how many rounds there have to be.
 #[test_case(4 => ""; "all")]
-#[test_case(3 => "the plan returns last, which is g_l2_s in the model, but the model returns last"; "one is missing")]
-#[test_case(5 => "chip:e1@4 | chip:e1@4: lookup x1[tok, u], n@3[] axis=tok is not y_l0 of the model: it has axis=tok, index=4 here and axis=tok, index=0 in the model"; "one too many")]
+#[test_case(3 => "unproven: the plan returns last, which is g_l2_s in the model, but the model returns last"; "one is missing")]
+#[test_case(5 => "unproven: chip:e1@4 | chip:e1@4: lookup x1[tok, u], n@3[] axis=tok is not y_l0 of the model: it has axis=tok, index=4 here and axis=tok, index=0 in the model"; "one too many")]
 fn the_number_of_rounds(rounds: usize) -> String {
     let model = "g(s, x):\n  s = s + x\n  return s, s\n\nf(x : {tok:4, u:2}, s : {u}):\n  y = x * 1\n  last, all = repeat g over tok (s ; y)\n  return last\n";
     found(model, &format!("  \
@@ -132,10 +133,10 @@ fn the_number_of_rounds(rounds: usize) -> String {
 
 /// The model reads nothing with the axis, so only the result says how many rounds there are.
 #[test_case(3, "tok" => ""; "all")]
-#[test_case(2, "tok" => "chip:lp1 | chip:lp1: all is not all of the model: the loop has 2 rounds, but tok has 3 entries in the model"; "one is missing")]
-#[test_case(4, "tok" => "chip:e1@3 | chip:e1@3: silu t@2[u] is not part_3 of the model: it is silu here and mul in the model"; "one too many")]
+#[test_case(2, "tok" => "unproven: chip:lp1 | chip:lp1: all is not all of the model: the loop has 2 rounds, but tok has 3 entries in the model"; "one is missing")]
+#[test_case(4, "tok" => "unproven: chip:e1@3 | chip:e1@3: silu t@2[u] is not part_3 of the model: it is silu here and mul in the model"; "one too many")]
 #[test_case(6, "tok" => "unclear: the rounds of chip:lp1 make pieces of a value, and no instruction could cut and join them if each round had lines of its own"; "two entries in each round")]
-#[test_case(3, "v" => "chip:lp1 | chip:lp1: all is not all of the model: it has one value for each v here and for each tok in the model"; "another axis")]
+#[test_case(3, "v" => "unproven: chip:lp1 | chip:lp1: all is not all of the model: it has one value for each v here and for each tok in the model"; "another axis")]
 fn the_number_of_results(rounds: usize, axis: &str) -> String {
     let model = "dim tok:3\n\ng(s):\n  s = silu(s)\n  return s, s\n\nf(s : {u:2}):\n  last, all = repeat g over tok (s)\n  return all\n";
     let lines = "  \
@@ -156,7 +157,7 @@ fn the_number_of_results(rounds: usize, axis: &str) -> String {
 
 /// Two loops next to each other can use the same names, and the second goes on from the first.
 #[test_case("last1", "" ; "one after the other")]
-#[test_case("s", "the plan returns last2, which is last1 in the model"; "both from the start")]
+#[test_case("s", "unproven: the plan returns last2, which is last1 in the model"; "both from the start")]
 fn two_loops_with_the_same_names(first: &str, why: &str) {
     let model = "g(s, x):\n  s = s + x\n  return s, silu(s)\n\nf(x : {tok:2, u:2}, s : {u}):\n  y = x * 1\n  last1, a = repeat g over tok (s ; y)\n  last2, b = repeat g over tok (last1 ; y)\n  return last2, a, b\n";
     let mut lines = String::from("  \
@@ -198,7 +199,7 @@ fn a_lookup_of_the_model() {
 fn a_lookup_of_several_entries() {
     let model = "f(x : {tok:4, u:2}):\n  return x[tok=0]\n";
     let lines = "  chip:ld1: load x ← ext → x : {tok:4, u:2} f32 ^\n  chip:p1: position axis=k → p : {k:2} i32 ^\n  chip:p2: scale p[k] by=0 → n : {k:2} i32 ^  after(chip:p1)\n  chip:e1: lookup x[tok, u], n[k] axis=tok → y : {k:2, u:2} f32 ^  after(chip:ld1, chip:p2)\n  return y\n";
-    assert!(found(model, lines).starts_with("chip:e1 | "), "{}", found(model, lines));
+    assert!(found(model, lines).starts_with("unproven: chip:e1 | "), "{}", found(model, lines));
 }
 
 /// Every round loads the same, and the name of an input is not that of a value.
@@ -256,11 +257,11 @@ fn one_entry_of_all_rounds(model: &str) {
     }
     // the first line that is wrong is not the loop
     for text in [changed(ENTRIES_SYSTEM, &[("all[tok, u] axis=tok index=1", "all[tok, u] axis=tok index=2")]), changed(ENTRIES_SYSTEM, &looked_up).replace("tok index=1", "tok index=2")] {
-        assert!(found(model, &text).starts_with("chip:e3 | "), "{}", found(model, &text));
+        assert!(found(model, &text).starts_with("unproven: chip:e3 | "), "{}", found(model, &text));
     }
     // the values of other rounds
     let wrong = found(model, &changed(ENTRIES_SYSTEM, &[("yield t, n,", "yield c, n,")]));
-    assert!(wrong.starts_with("chip:b") || wrong.starts_with("chip:e3 | ") || wrong.starts_with("the plan returns last"), "{wrong}");
+    assert!(wrong.starts_with("chip:b") || wrong.starts_with("unproven: chip:e3 | ") || wrong.starts_with("the plan returns last"), "{wrong}");
 }
 
 /// Along another axis of the same size it is no round.

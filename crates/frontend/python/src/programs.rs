@@ -5,7 +5,7 @@ use crate::problems::{Gathered, Problem};
 use moonlet::{Axis, ParseError, Topology};
 use moonlet_compile::{Context, Failure, Ir, Pipeline, Placement, Within};
 use moonlet_logical::{File, Options};
-use moonlet_same::{Answer, same};
+use moonlet_same::{Answer, Unclear, same};
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use std::thread::{Builder, scope};
@@ -111,6 +111,8 @@ pub(crate) fn compile(py: Python, model: &str, topology: &str, placement: &str, 
                         Ok(Answer::Different(d)) => {
                             return Err(wrong(d.problem.show("the model", model)));
                         }
+                        // the compiler writes the lines of the model, so there is no other way that could be right too
+                        Err(Unclear::Unproven(d)) => return Err(wrong(d.problem.show("the model", model))),
                         Err(why) if why.is_broken() => return Err(wrong(why.to_string())),
                         Err(why) => in_placement.push(Problem::new(true, format!("the result was not compared with the model: {why}"))),
                     }

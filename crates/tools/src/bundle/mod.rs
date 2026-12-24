@@ -14,7 +14,7 @@ mod output;
 mod part;
 mod pick;
 
-pub use call::{Call, FROM, PLACEMENT, TOPOLOGY};
+pub use call::{quoted, Call, FROM, PLACEMENT, TOPOLOGY};
 pub use folder::{of_split, Folder};
 pub use output::{OutputError, Target, BUILT, PARTS};
 pub use part::{misnamed, Part};

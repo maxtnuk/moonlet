@@ -34,6 +34,11 @@ fn compiled(place: &str, change: impl Fn(String) -> String, loops: bool) -> (Fla
     (model, function, s)
 }
 
+/// Whether nothing says that it is the same, whether or not it is certain that it is not.
+fn not_the_same(answer: &Result<Answer, Unclear>) -> bool {
+    matches!(answer, Ok(Answer::Different(_)) | Err(Unclear::Unproven(_)))
+}
+
 fn answer(model: &Flat, function: &str, system: &str) -> Result<Answer, Unclear> {
     trusting(model, function, system, &[])
 }
@@ -62,7 +67,7 @@ fn what_the_compiler_makes(place: &str) {
 
 /// A model that returns two values, and a system that returns `all` of them.
 #[test_case("y, k", None; "in the order of the model")]
-#[test_case("k, y", Some("the plan returns k, which is k in the model, but the model returns y"); "in another order")]
+#[test_case("k, y", Some("unproven: the plan returns k, which is k in the model, but the model returns y"); "in another order")]
 #[test_case("y, w", Some("the plan returns w, which is w in the model, but the model returns k"); "the second is another one")]
 #[test_case("y", Some("the plan returns 1 values, but the model returns 2"); "one is missing")]
 #[test_case("y, k.s", None; "the second in pieces")]
@@ -80,9 +85,10 @@ program
   chip:e2: silu k[t, h] → y : {{t:8, h:4}} f32 ^  after(nvswitch:ag1)
   return {all}
 ");
-    match (answer(&model, "f", &system).unwrap(), why) {
-        (Answer::Same(same), None) => assert_eq!(same.divided.iter().map(|(v, _)| v.to_string()).collect::<Vec<_>>(), if all.contains("k.s") { vec!["k.s"] } else { vec![] }),
-        (Answer::Different(d), Some(why)) => assert_eq!(d.problem.message, why),
+    match (answer(&model, "f", &system), why) {
+        (Err(Unclear::Unproven(d)), Some(why)) => assert_eq!(format!("unproven: {}", d.problem.message), why),
+        (Ok(Answer::Same(same)), None) => assert_eq!(same.divided.iter().map(|(v, _)| v.to_string()).collect::<Vec<_>>(), if all.contains("k.s") { vec!["k.s"] } else { vec![] }),
+        (Ok(Answer::Different(d)), Some(why)) => assert_eq!(d.problem.message, why),
         (found, _) => panic!("{found:?}"),
     }
 }
@@ -91,7 +97,7 @@ const STACKED: &str = "layer(x : {h:4}, w : {h}):\n  return silu(x * w)\n\nf(x :
 
 /// Three lines read one entry of `w` each, or a line in a loop does.
 #[test_case(["w[layer:3=0, h]", "w[layer:3=1, h]", "w[layer:3=2, h]"], "" => ""; "the layers in their order")]
-#[test_case(["w[layer:3=0, h]", "w[layer:3=2, h]", "w[layer:3=1, h]"], "" => "chip:l1: load w[layer:3=2, h] ← ext is not w@1 of the model: it has axis=layer, index=2 here and axis=layer, index=1 in the model"; "two layers in the place of each other")]
+#[test_case(["w[layer:3=0, h]", "w[layer:3=2, h]", "w[layer:3=1, h]"], "" => "unproven: chip:l1: load w[layer:3=2, h] ← ext is not w@1 of the model: it has axis=layer, index=2 here and axis=layer, index=1 in the model"; "two layers in the place of each other")]
 #[test_case(["w[layer:3=0, h]", "w[layer:3=0, h]", "w[layer:3=2, h]"], "" => "chip:l1: load w[layer:3=0, h] ← ext is not w@1 of the model: it has axis=layer, index=0 here and axis=layer, index=1 in the model"; "a layer twice")]
 #[test_case(["w[layer:4=0, h]", "w[layer:4=1, h]", "w[layer:4=2, h]"], "" => "the plan loads w : {layer:4, h:4} f32 ^, but the model has w : {layer:3, h:4} f32"; "an input with more layers")]
 #[test_case(["w[h, layer:3=0]", "w[h, layer:3=1]", "w[h, layer:3=2]"], "" => "the plan loads w : {h:4, layer:3} f32 ^, but the model has w : {layer:3, h:4} f32"; "the axes in another order")]
@@ -111,6 +117,7 @@ fn entries_of_an_input(loads: [&str; 3], of_loop: &str) -> String {
     match answer(&flat(STACKED), "f", &over_o(&format!("program\n{lines}"))) {
         Ok(Answer::Same(_)) => String::new(),
         Ok(Answer::Different(d)) => d.problem.message,
+        Err(Unclear::Unproven(d)) => format!("unproven: {}", d.problem.message),
         found => panic!("{found:?}"),
     }
 }
@@ -120,7 +127,7 @@ fn entries_of_an_input(loads: [&str; 3], of_loop: &str) -> String {
 #[test_case("layers-ffn", "mul xn@2[tok, hidden], w1@2[hidden]", "mul xn@2[tok, hidden], w1@1[hidden]", "chip:e1@2, chip:ld1@2", "chip:e1@2, chip:ld1@1", "chip:e2@2", "it reads w1@1 here and w1@2 in the model"; "the weights of another layer")]
 #[test_case("norm", "over=hidden eps=1e-5", "over=hidden eps=1e-6", "", "", "chip:e2", "it has over=hidden, eps=1e-6 here and over=hidden, eps=1e-5 in the model"; "another eps")]
 #[test_case("layers-ffn", "softmax scores@0[tok, kv, g, t] over=t", "softmax scores@0[tok, kv, g, t] over=tok", "", "", "chip:e13@0", "it has over=tok here and over=t in the model"; "another axis")]
-#[test_case("pipeline", "add embed[tok, hidden], o_proj@0[tok, hidden]", "add xn@0[tok, hidden], o_proj@0[tok, hidden]", "after(nvswitch:ar1, chip:m6@0)", "after(chip:e1@0, chip:m6@0)", "chip:e14@0", "it reads xn@0 here and embed in the model"; "another residual")]
+#[test_case("pipeline", "add embed[tok, hidden], o_proj@0[tok, hidden]", "add xn@0[tok, hidden], o_proj@0[tok, hidden]", "after(nvswitch:ar1, chip:m6@0)", "after(chip:e1@0, chip:m6@0)", "chip:e14@0", "unproven: it reads xn@0 here and embed in the model"; "another residual")]
 #[test_case("layers-ffn", "silu gate_proj@1", "silu up_proj@1", "after(chip:m7@1)", "after(chip:m8@1)", "chip:e17@1", "it reads up_proj@1 here and gate_proj@1 in the model"; "gate and up")]
 fn what_check_does_not_find(place: &str, a: &str, b: &str, after: &str, to: &str, at: &str, why: &str) {
     let (model, f, s) = compiled(place, |m| m, false);
@@ -128,7 +135,12 @@ fn what_check_does_not_find(place: &str, a: &str, b: &str, after: &str, to: &str
     assert!(old.contains(a) && old.contains(after), "{old}");
     // the line that is changed, and what it waits for
     let new: String = old.lines().map(|l| if l.contains(a) { l.replace(a, b).replace(after, to) } else { l.to_string() } + "\n").collect();
-    let Ok(Answer::Different(d)) = answer(&model, &f, &new) else { panic!("not found") };
+    let (certain, why) = why.strip_prefix("unproven: ").map_or((true, why), |why| (false, why));
+    let d = match answer(&model, &f, &new) {
+        Ok(Answer::Different(d)) if certain => d,
+        Err(Unclear::Unproven(d)) if !certain => *d,
+        found => panic!("{found:?}"),
+    };
     assert_eq!(d.at.unwrap().to_string(), at);
     assert!(d.problem.message.contains(why), "{}", d.problem.message);
     assert!(d.problem.pos.byte().is_some());
@@ -254,6 +266,34 @@ fn an_instruction_on_trust_with_two_meanings() {
     assert_eq!(other, "attention(q, k, v):\n  return softmax(q *[hd] v, over=t) *[t] k\n");
 }
 
+/// `a` has the axes of the kernel and not those of the model. So nothing is known of the kernel but that it reads all inputs.
+#[test]
+fn an_instruction_on_trust_that_makes_something_else() {
+    let model = flat("f(x : {tok:8, h:4}, w : {h, o:4}):\n  a = x *[h] w\n  return amax(a, over=tok)\n");
+    let lines = "op both x{*, over}, w{*, over} → {*} whole over\n\nprogram\n  chip:ld1: load x ← ext → x : {tok:8, h:4} f32 ^\n  chip:ld2: load w ← ext → w : {h:4, o:4} f32 ^\n  chip:e1: amax x[tok, h] over=tok → z : {h:4} f32 ^  after(chip:ld1)\n  chip:b1: both z[h], w[h, o] over=h → a : {o:4} f32 ^  after(chip:e1, chip:ld2)\n  chip:e2: silu a[o] → y : {o:4} f32 ^  after(chip:b1)\n";
+    assert!(matches!(trusting(&model, "f", &over_o(lines), &["both"]), Err(Unclear::Unproven(_))), "{:?}", trusting(&model, "f", &over_o(lines), &["both"]));
+}
+
+/// The first result is only written in another way, and the second reads another input.
+#[test_case("k", false; "the first can be right")]
+#[test_case("x", true; "the second is wrong")]
+fn one_of_two_results(second: &str, certain: bool) {
+    let model = flat("f(x : {t:8}, w : {t}):\n  return x + (x + w), x * w\n");
+    let lines = "program\n  chip:ld1: load x ← ext → x : {t:8} f32 ^\n  chip:ld2: load w ← ext → w : {t:8} f32 ^\n  chip:e1: add x[t], x[t] → d : {t:8} f32 ^  after(chip:ld1)\n  chip:e2: add d[t], w[t] → y : {t:8} f32 ^  after(chip:e1, chip:ld2)\n  chip:e3: mul x[t], w[t] → k : {t:8} f32 ^  after(chip:ld1, chip:ld2)\n";
+    let text = over_o(lines).replace("return y", &format!("return y, {second}"));
+    let found = answer(&model, "f", &text);
+    assert_eq!((matches!(found, Ok(Answer::Different(_))), not_the_same(&found)), (certain, true), "{found:?}");
+}
+
+/// Two types of one result are a difference, whatever the numbers are.
+#[test]
+fn a_result_of_another_type() {
+    let model = flat("f(x : {t:8}):\n  return silu(x) + x\n");
+    let lines = "program\n  chip:ld1: load x ← ext → x : {t:8} f32 ^\n  chip:e1: silu x[t] → s : {t:8} f32 ^  after(chip:ld1)\n  chip:e2: add s[t], x[t] → z : {t:8} f32 ^  after(chip:ld1, chip:e1)\n  chip:e3: convert z[t] → y : {t:8} f64 ^  after(chip:e2)\n";
+    let Ok(Answer::Different(d)) = answer(&model, "f", &over_o(lines)) else { panic!("it is f64") };
+    assert_eq!(d.problem.help, ["the result is f64 here and f32 in the model"]);
+}
+
 /// Only what the comparison knows nothing of can be taken on trust, and a wrong name is not passed over.
 #[test_case("matmul" => Unclear::Compared { op: "matmul".into() }; "a core instruction")]
 #[test_case("silu" => Unclear::Compared { op: "silu".into() }; "one of the model")]
@@ -291,7 +331,7 @@ fn parts_of_an_axis(lines: &str) {
     assert_eq!(answer(&model, "f", &text), Ok(Answer::Same(Same::default())), "{text}");
     let changed = text.replace("q:4 from=4", "q:4 from=0");
     assert_ne!(changed, text);
-    assert!(!matches!(answer(&model, "f", &changed).unwrap(), Answer::Same(_)), "{changed}");
+    assert!(not_the_same(&answer(&model, "f", &changed)), "{changed}");
 }
 
 /// Two values of one shape in the other order.
@@ -301,7 +341,7 @@ fn joined_in_another_order() {
     let topology = moonlet::Topology::parse("G", "level chip device\nlevel node = chip × 2  nvswitch bw=900\n").unwrap();
     let Ir::System(s) = Pipeline::standard().run(&Context::new(Placement::parse("place f on G:\n").unwrap(), topology), of("x, y"), None).unwrap().ir else { unreachable!() };
     assert!(matches!(answer(&of("x, y"), "f", &s.to_string()).unwrap(), Answer::Same(_)));
-    assert!(!matches!(answer(&of("y, x"), "f", &s.to_string()).unwrap(), Answer::Same(_)));
+    assert!(not_the_same(&answer(&of("y, x"), "f", &s.to_string())));
 }
 
 /// The model counts from the end and the IR from the start, also for a layer.
@@ -317,5 +357,5 @@ fn the_last_entry(loops: bool) {
     assert!(matches!(answer(&model, "f", &text).unwrap(), Answer::Same(_)), "{text}");
     let changed = text.replace("axis=t index=3", "axis=t index=2");
     assert_ne!(changed, text);
-    assert!(!matches!(answer(&model, "f", &changed).unwrap(), Answer::Same(_)), "{changed}");
+    assert!(not_the_same(&answer(&model, "f", &changed)), "{changed}");
 }

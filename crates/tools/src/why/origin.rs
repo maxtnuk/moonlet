@@ -21,7 +21,7 @@ use moonlet::ops::Kind;
 use moonlet::{Digit, Hop, Layer, Name, Section, System, SystemFile, Topology, Value, ValueName};
 use moonlet_compile::Plan;
 use moonlet_logical::Pos;
-use moonlet_same::Answer;
+use moonlet_same::{Answer, Unclear};
 use std::collections::BTreeMap;
 
 /// A placement that fits the system: the model computes the same, and the devices are the same.
@@ -52,6 +52,7 @@ impl<'a> Origin<'a> {
             Ok(Answer::Same(_)) => None,
             Ok(Answer::Different(d)) => return Err(other(d.problem.show(&sources.logical.name, &sources.logical.text).trim_end().to_string())),
             Err(why) if why.is_broken() => return Err(other(why.to_string())),
+            Err(why @ Unclear::Unproven(_)) => Some(format!("{file}: warning: it is not certain that this computes the model of {}: {why}", sources.file.name)),
             Err(why) => Some(format!("{file}: warning: this was not compared with the model of {}: {why}", sources.file.name)),
         };
         Ok((origin, differs.into_iter().chain(unclear).collect()))
