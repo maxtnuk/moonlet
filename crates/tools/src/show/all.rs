@@ -215,7 +215,7 @@ impl DeviceColumn<'_> {
         }
         let name = format!("{}{}", id.id.name, at(&id.id.layer, round));
         let values = row.values.iter().map(|v| value(&v.value.name, round)).collect::<Vec<_>>().join(", ");
-        let bytes = if row.message() || row.gives == row.gets { vec![size(row.gives.max(row.gets))] } else { vec![format!("gives {}", size(row.gives)), format!("gets {}", size(row.gets))] };
+        let bytes = if row.message() || row.gives == row.holds { vec![size(row.gives.max(row.holds))] } else { vec![format!("gives {}", size(row.gives)), format!("holds {}", size(row.holds))] };
         let shapes = row.values.iter().map(|v| v.shape.clone());
         self.lines(id, name, vec![vec![row.op.to_string(), values], listed(shapes.chain(bytes).collect()), [partners(&different, row.message()), row.order().into_iter().collect()].concat()]);
     }

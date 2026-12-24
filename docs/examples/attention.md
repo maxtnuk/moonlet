@@ -40,7 +40,7 @@ compute  13: matmul ×6, rename ×2, scale, position ×2, causal_inf, softmax
 ar1      all_reduce attention  tok:6 hidden:8, 192  among 0 1
 return   attention
 
-in all   nvswitch ×1, gives 192, gets 192
+in all   nvswitch ×1, gives 192, makes 192
 held     800, at m1
 ```
 

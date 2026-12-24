@@ -18,10 +18,10 @@ rack.system.moonlet: 4 devices, all do the same
 load     3 values, 320
 compute  3: matmul ×2, silu
 ar1      all_reduce mlp.s  tok:4(8) hidden:4, 64  among 0 1, 2 3
-ag1      all_gather mlp  tok:8 hidden:4, gives 64, gets 128  among 0 2, 1 3
+ag1      all_gather mlp  tok:8 hidden:4, gives 64, holds 128  among 0 2, 1 3
 return   mlp
 
-in all   bus ×1, gives 64, gets 64  cable ×1, gives 64, gets 128
+in all   bus ×1, gives 64, makes 64  cable ×1, gives 64, makes 128
 held     448, at m1
 ```
 
@@ -38,7 +38,7 @@ $ sed '/board: tok/d' rack.place.moonlet > cores.place.moonlet
 $ moonlet compile cores.place.moonlet -o cores.system.moonlet
 $ moonlet show cores.system.moonlet | grep -E 'load|in all|held'
 load     3 values, 384
-in all   bus ×1, gives 128, gets 128
+in all   bus ×1, gives 128, makes 128
 held     640, at m1
 ```
 

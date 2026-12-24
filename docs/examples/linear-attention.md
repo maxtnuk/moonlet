@@ -12,7 +12,7 @@ place attention on G:
 $ moonlet compile examples/linear-attention/heads.place.moonlet -o heads.system.moonlet
 $ moonlet show heads.system.moonlet | grep -E 'all_|in all'
 ar1      all_reduce y  hidden:8, 32  among 0 1
-in all   nvswitch ×1, gives 32, gets 32
+in all   nvswitch ×1, gives 32, makes 32
 ```
 
 **Layer by layer.** Only the products with the weights are divided, and each gives back a whole value. This is what comes out if every linear layer is divided by itself:
@@ -24,12 +24,12 @@ place attention on G:
   q, k, v, fade → whole
 $ moonlet compile examples/linear-attention/gathered.place.moonlet -o gathered.system.moonlet
 $ moonlet show gathered.system.moonlet | grep -E 'all_|in all'
-ag1      all_gather q.whole1  head:4 key:3, gives 24, gets 48  among 0 1
-ag2      all_gather k.whole1  head:4 key:3, gives 24, gets 48  among 0 1
-ag3      all_gather v.whole1  head:4 val:2, gives 16, gets 32  among 0 1
-ag4      all_gather fade.whole1  head:4, gives 8, gets 16  among 0 1
-ag5      all_gather y  hidden:8, gives 16, gets 32  among 0 1
-in all   nvswitch ×5, gives 88, gets 176
+ag1      all_gather q.whole1  head:4 key:3, gives 24, holds 48  among 0 1
+ag2      all_gather k.whole1  head:4 key:3, gives 24, holds 48  among 0 1
+ag3      all_gather v.whole1  head:4 val:2, gives 16, holds 32  among 0 1
+ag4      all_gather fade.whole1  head:4, gives 8, holds 16  among 0 1
+ag5      all_gather y  hidden:8, gives 16, holds 32  among 0 1
+in all   nvswitch ×5, gives 88, makes 176
 ```
 
 Both give the same values:
