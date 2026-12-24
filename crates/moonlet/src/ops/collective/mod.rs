@@ -141,10 +141,12 @@ impl Collective for AllReduce {
         if let Some(d) = sets.iter().flatten().find(|d| **d >= n) {
             t.bad(Rule::L7, format!("numbers in stage groups must be below the count of {level}, {n}, found {d}"));
         }
-        if let Some((k, devices)) = line.stage_through(level, sets) {
-            let set = sets[k].iter().map(|d| d.to_string()).collect::<Vec<_>>().join(" ");
-            let on = if devices == sets[k] { String::new() } else { format!(" (on the devices {})", join(devices)) };
-            t.open(Rule::L10, format!("{} links do not join the group {{{set}}} of {level} among themselves{on}: what it sends goes through other devices", line.binary()));
+        if let Some((k, devices)) = line.apart() {
+            // every place of the level has all sets
+            let set = &sets[k % sets.len()];
+            let numbers = set.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(" ");
+            let on = if devices == *set { String::new() } else { format!(" (on the devices {})", join(devices)) };
+            t.open(Rule::L10, format!("{} links do not join the group {{{numbers}}} of {level} among themselves{on}: what it sends goes through other devices", line.binary()));
         }
         if last {
             let seen: HashSet<usize> = Stages::of(line).devices().collect();

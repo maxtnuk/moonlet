@@ -10,7 +10,7 @@ use crate::ops::{Attr, AttrKind};
 use crate::rule::Rule;
 use crate::system::Placed;
 use crate::topology::{ElementId, LevelLine};
-use crate::types::{InstrRef, Name, ValueName};
+use crate::types::{Digit, InstrRef, Name, ValueName};
 use crate::text::counted::counted;
 use thiserror::Error;
 
@@ -220,6 +220,18 @@ pub enum GroupError {
     Outside { group: String, last: usize, numbers: String },
     #[error("{group} must be devices of the topology, which has no {element}")]
     NoElement { group: String, element: ElementId },
+}
+
+/// Why it cannot be said which devices of a line communicate ([`Levels::peers`](crate::verify::Levels::peers)). The verifier reports most of these as broken rules.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[non_exhaustive]
+pub enum PeersError {
+    #[error("digit {digit} is not in the topology")]
+    NoDigit { digit: Digit },
+    #[error("{digit} has no device {index}")]
+    NoDevice { digit: Digit, index: usize },
+    #[error("root {root} is outside the group")]
+    NoRoot { root: usize },
 }
 
 /// See [`crate::unroll`].

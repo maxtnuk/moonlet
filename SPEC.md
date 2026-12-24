@@ -538,13 +538,15 @@ A communication instruction waits for its whole group. Therefore F8 only asks th
 | L2 | The (padded) size divides by the product of the counts in the split. The count of a loop is its number of rounds. With an upper bound, only a padded axis can be split, and k of `▹×k` divides by that product | level counts |
 | L3 | The padded size is the **smallest** multiple of that product that fits. With an upper bound: k of `▹×k` is that product. If loops split the axis too, no loop has more rounds than the actual cells need instead: see below | level counts |
 | L4 | Owner numbers, from and to are below the count | level counts |
-| L5 | The instruction is in the right binary: compute in the leaf, communication in the link of its group, `send` in the link of the first digit where from and to differ, `switch_reduce` in a switch that joins the level | levels ↔ links and switches |
+| L5 | The instruction is in the right binary: compute in the leaf, communication in the link of its group, `send` in the link of the first digit where from and to differ, `switch_reduce` in a switch that joins the level. Another link can take the place of that of the level if it joins the same devices: see below | levels ↔ links and switches |
 | L6 | The length of order is the number of devices in the group | level counts |
 | L7 | The groups of a stage contain all devices of the level | level counts |
 | L8 | `+` of inner levels is reduced first | nesting of levels |
 | L9 | Stages over a level of which only some digits are `+`: devices that differ only in the other digits hold the same part of the sum. After all stages, every device that holds the value has each part exactly once, and all have added in the same order (3.4) | level counts, `split` line |
 | L10 | **A note, not a violation.** The links of the binary of a stage join the devices of each of its groups without going through another device. If not, what the group sends passes other devices, which must forward it | the links |
 | L11 | In `unflatten` and `flatten`, every device has **one run** of the cells of the single axis: of the several axes, in the order of the line, each one before the last split one is split into single cells | level counts |
+
+For L5, another link can take the place of that of the level if links of this one kind join the devices that communicate, each group among itself, without going through another device, as in L10. For a `send` these are the device that sends and the one that receives. Take `level node = chip × 4  pcie bw=64` and `edge chip[0] — chip[1]  nvlink bw=900`. Then `nvlink:sd1: send x group=chip from=0 to=1` is right, and `from=0 to=2` is not. An `all_gather` over `group=chip` can be in `nvlink` only if this joins all four chips, as in a ring 0 — 1 — 2 — 3 — 0. Groups without the value do not count. If groups differ in size (`level node[1] = …`), only the link of the level is right.
 
 For L11, take `hidden:8` and `head:4, hd:2`. `/chip` with 2 or 4 chips splits `head`. With `/(node·chip)` for 4 nodes of 2 chips, `node` splits `head` into single cells and `chip` splits `hd`. One level of 8 chips would have to split both, which a digit cannot (N1). If only `hd` is split, a device has cells 0, 2, 4 and 6, which is no run, so `flatten` is refused.
 

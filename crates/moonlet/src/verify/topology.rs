@@ -1,6 +1,7 @@
 //! See SPEC 3.5.
 
-use super::{join, Checker, Line, Rule};
+use super::{join, Checker, Level, Levels, Line, Rule};
+use crate::sections::Devices;
 use crate::ops::{Attr, Kind};
 use crate::system::Placed;
 use crate::topology::route::Net;
@@ -208,37 +209,65 @@ impl<'a> Checker<'a> {
             },
             Kind::Move { .. } => return, // MV4
         };
-        if !want.contains(&bin) {
-            let want = if want.is_empty() { "has no binary in the topology to execute it, but".to_string() } else { format!("must be in {}, but", join(want)) };
-            self.bad(i, rule, format!("{} {want} is in {bin}", op.mnemonic()));
+        if want.contains(&bin) {
+            return;
         }
+        // any other link that does the same as that of the level, but not a switch in its place, which adds
+        let link = |l: &Level| want.contains(&&l.link) && l.stages.contains(bin);
+        let apart = l.levels.iter().any(link).then(|| self.apart(i)).flatten();
+        if apart == Some(None) {
+            return;
+        }
+        let mut why = if want.is_empty() { "has no binary in the topology to execute it, but".to_string() } else { format!("must be in {}, but", join(want)) };
+        why += &format!(" is in {bin}");
+        if let Some(Some((_, devices))) = apart {
+            why += &format!(", whose links do not join the devices {} among themselves", join(devices));
+        }
+        self.bad(i, rule, format!("{} {why}", op.mnemonic()));
+    }
+
+    /// L5 · L10: the first group of devices of a line that the links of its binary do not join among themselves, with its number.
+    /// `None` if it cannot be said, because another rule is broken or groups differ in size.
+    fn apart(&self, i: usize) -> Option<Option<(usize, Vec<usize>)>> {
+        let (wires, Placed { binary, instr: Instr { op, out, .. } }) = (self.wires.as_ref()?, self.all[i]);
+        let inputs = op.inputs().into_iter().map(|v| self.made(v)).collect::<Option<Vec<_>>>()?;
+        let groups = self.levels.peers(op, &inputs, &out.ty).ok()?;
+        Some(groups.into_iter().map(|g| g.devices).enumerate().find(|(_, devices)| !wires.join(devices, binary)))
     }
 }
 
-impl Topology {
-    /// `None` if the topology does not expand.
-    pub(super) fn joins(&self) -> Option<(Net, usize)> {
-        let g = self.graph().ok()?;
-        Some((Net::new(&g), g.elements.iter().filter(|(e, _)| e.base.as_str() == self.device.as_str()).count()))
+/// The links between the elements of a topology, for the devices of one program.
+pub(super) struct Wires {
+    net: Net,
+    /// How many devices the levels have. They are the first elements.
+    devices: usize,
+    /// The element of each device of the program.
+    elements: Vec<usize>,
+}
+
+impl Wires {
+    /// `named`: the devices of a program with a name.
+    pub(super) fn of(t: &Topology, levels: &Levels, named: Option<&Devices>) -> Option<Wires> {
+        let g = t.graph().ok()?;
+        let devices = g.elements.iter().filter(|(e, _)| e.base.as_str() == t.device.as_str()).count();
+        let elements: Vec<usize> = match named {
+            None => (0..devices).collect(),
+            Some(n) => n.elements.iter().map(|e| g.elements.iter().position(|(x, _)| x == e)).collect::<Option<_>>()?,
+        };
+        (levels.levels.iter().map(|l| l.count).product::<usize>() == elements.len()).then(|| Wires { net: Net::new(&g), devices, elements })
+    }
+
+    /// Without going through another device.
+    fn join(&self, devices: &[usize], link: &BinaryName) -> bool {
+        self.net.among(&devices.iter().map(|d| self.elements[*d]).collect::<Vec<_>>(), self.devices, link)
     }
 }
 
 impl Line<'_> {
-    /// L10: the first group of a stage over `level` whose devices links of the binary of this line do not join among themselves, with
-    /// the device numbers of one place where it is so. `None` if there is none, or if it cannot be said.
-    pub fn stage_through(&self, level: &Name, sets: &[Vec<usize>]) -> Option<(usize, Vec<usize>)> {
-        let (net, all) = &**self.checker.joins.as_ref()?;
-        let l = self.levels();
-        let at = l.levels.iter().position(|x| x.name == *level)?;
-        let step: usize = l.levels[at + 1..].iter().map(|x| x.count).product();
-        let n = l.levels[at].count;
-        if l.levels.iter().map(|x| x.count).product::<usize>() != *all || sets.iter().flatten().any(|k| *k >= n) {
-            return None; // groups of different sizes, or L7
-        }
-        let binary = &self.checker.all[self.at].binary;
-        let firsts = (0..*all).filter(|d| (d / step).is_multiple_of(n));
-        firsts.flat_map(|f| sets.iter().enumerate().map(move |(k, s)| (k, s.iter().map(|m| f + m * step).collect::<Vec<_>>())))
-            .find(|(_, devices)| !net.among(devices, *all, binary))
+    /// L10: the number of the first group of this line whose devices the links of its binary do not join among themselves, and the numbers of
+    /// these devices. `None` if there is none, or if it cannot be said.
+    pub fn apart(&self) -> Option<(usize, Vec<usize>)> {
+        self.checker.apart(self.at).flatten()
     }
 }
 
@@ -362,9 +391,114 @@ mod tests {
     #[test_case(RING, "pcie", &[3] => true; "one device")]
     #[test_case(RING, "pcie", &[] => true; "no device")]
     fn joined(topology: &str, kind: &str, devices: &[usize]) -> bool {
-        {
-            let (net, all) = Topology::parse("t", topology).unwrap().joins().unwrap();
-            net.among(devices, all, &BinaryName::new(kind).unwrap())
-        }
+        let t = Topology::parse("t", topology).unwrap();
+        super::Wires::of(&t, &t.levels().unwrap(), None).unwrap().join(devices, &BinaryName::new(kind).unwrap())
+    }
+
+    /// Two nodes of 4 chips. In both, `nvlink` goes round, but in node 1 a link is missing between chips 3 and 0. Chips 0 and 1 of each node have
+    /// a switch, and chip 3 of node 0 has a link to chip 0 of node 1.
+    const FAST: &str = "level chip device
+  level node = chip × 4  pcie bw=64
+  level pod = node × 2  ib bw=50
+  element nv[0..1] nvswitch
+  edge chip[n, 0] — nv[n]  cable bw=300
+  edge chip[n, 1] — nv[n]  cable bw=300
+  edge chip[n, 0] — chip[n, 1]  nvlink bw=900
+  edge chip[n, 1] — chip[n, 2]  nvlink bw=900
+  edge chip[n, 2] — chip[n, 3]  nvlink bw=900
+  edge chip[0, 3] — chip[0, 0]  nvlink bw=900
+  edge chip[0, 3] — chip[1, 0]  fiber bw=100";
+
+    fn fast(lines: &str) -> String {
+        said(FAST, lines).into_iter().filter(|f| f.starts_with("L5") || f.starts_with("L10")).collect::<Vec<_>>().join("; ")
+    }
+
+    const NOT_JOINED: &str = "whose links do not join the devices";
+
+    /// L5 of a `send`: only the two devices count, and a link goes both ways.
+    #[test_case("pcie", "node:0", 0, 1 => ""; "the link of the level")]
+    #[test_case("nvlink", "node:0", 0, 1 => ""; "a link between the two")]
+    #[test_case("nvlink", "node:0", 1, 0 => ""; "the other way")]
+    #[test_case("cable", "node:1", 0, 1 => ""; "through a switch")]
+    #[test_case("nvlink", "node:0", 3, 0 => ""; "round the end")]
+    #[test_case("nvlink", "node:1", 3, 0 => format!("L5 send must be in pcie, but is in nvlink, {NOT_JOINED} 7 · 4 among themselves"); "not in this node")]
+    #[test_case("nvlink", "node:0", 0, 2 => format!("L5 send must be in pcie, but is in nvlink, {NOT_JOINED} 0 · 2 among themselves"); "only through another device")]
+    #[test_case("cable", "node:0", 1, 2 => format!("L5 send must be in pcie, but is in cable, {NOT_JOINED} 1 · 2 among themselves"); "one of them has no such link")]
+    #[test_case("ib", "node:0", 0, 1 => format!("L5 send must be in pcie, but is in ib, {NOT_JOINED} 0 · 1 among themselves"); "the link of another level")]
+    #[test_case("chip", "node:0", 0, 1 => "L5 send must be in pcie, but is in chip"; "no link")]
+    #[test_case("nv", "node:0", 0, 1 => "L5 send must be in pcie, but is in nv"; "an element that joins them")]
+    fn a_send_over_another_link(link: &str, node: &str, from: usize, to: usize) -> String {
+        fast(&format!("{X}{{tok:4}} f64 @{node} @chip:{from}\n  {link}:sd1: send x group=chip from={from} to={to} → y : {{tok:4}} f64 @{node} @chip:{to}  after(chip:ld1)"))
+    }
+
+    #[test_case(" @node:0 @chip:3" => ""; "the two that have a link")]
+    #[test_case(" @node:0 @chip:0" => format!("L5 send must be in ib, but is in fiber, {NOT_JOINED} 0 · 5 among themselves"); "two that do not")]
+    fn a_send_over_two_levels(owner: &str) -> String {
+        let (from, to) = if owner.ends_with('3') { (3, 0) } else { (0, 1) };
+        fast(&format!("{X}{{tok:4}} f64{owner}\n  fiber:sd1: send x group=node·chip from=0·{from} to=1·{to} → y : {{tok:4}} f64 @node:1 @chip:{to}  after(chip:ld1)"))
+    }
+
+    /// L5 of a line of groups: each of them has to be joined, but only those that have the value.
+    #[test_case("nvlink", "chip", "" => ""; "in both nodes")]
+    #[test_case("cable", "chip", "" => format!("L5 all_gather must be in pcie, but is in cable, {NOT_JOINED} 0 · 1 · 2 · 3 among themselves"); "only two chips of each")]
+    #[test_case("fiber", "node", "" => format!("L5 all_gather must be in ib, but is in fiber, {NOT_JOINED} 0 · 4 among themselves"); "no two of these")]
+    fn a_gather_over_another_link(link: &str, level: &str, owner: &str) -> String {
+        gather(FAST, link, level, "", owner)
+    }
+
+    fn gather(top: &str, link: &str, level: &str, digit: &str, owner: &str) -> String {
+        let (devices, split) = match (level, digit) {
+            ("node", _) => ("[0 1]", ""),
+            (_, "") => ("[0 1 2 3]", ""),
+            _ => ("[0 1]", "  split chip = chip⟨4⟩ × chip⟨2⟩\n"),
+        };
+        let lines = format!("{split}{X}{{tok:8/{level}{digit}}} f64{owner}\n  {link}:ag1: all_gather x group={level} axis=tok order={devices} → y : {{tok:8}} f64 ^{owner}  after(chip:ld1)");
+        said(top, &lines).into_iter().filter(|f| f.starts_with("L5") || f.starts_with("L10")).collect::<Vec<_>>().join("; ")
+    }
+
+    /// Node 1 has no nvlink between chips 2 and 3.
+    #[test_case(" @node:0" => ""; "only the node with all links")]
+    #[test_case(" @node:1" => format!("L5 all_gather must be in pcie, but is in nvlink, {NOT_JOINED} 4 · 5 · 6 · 7 among themselves"); "only the other one")]
+    #[test_case("" => format!("L5 all_gather must be in pcie, but is in nvlink, {NOT_JOINED} 4 · 5 · 6 · 7 among themselves"); "both")]
+    fn links_that_differ_between_groups(owner: &str) -> String {
+        gather(&FAST.replace("chip[n, 2] — chip[n, 3]", "chip[0, 2] — chip[0, 3]"), "nvlink", "chip", "", owner)
+    }
+
+    /// Chips 0 1 | 2 3 | … have a link, so only pieces over the last digit can be gathered.
+    #[test_case("⟨2⟩" => ""; "neighbours")]
+    #[test_case("⟨4⟩" => format!("L6 the length of order must be the number of devices in the group, 4, found 2; L5 all_gather must be in pcie, but is in nvlink, {NOT_JOINED} 0 · 2 · 4 · 6 among themselves"); "not neighbours")]
+    fn a_digit_of_a_level(digit: &str) -> String {
+        let pairs: String = (0..4).map(|k| format!("\n  edge chip[{}] — chip[{}]  nvlink bw=900", 2 * k, 2 * k + 1)).collect();
+        let lines = format!("  split chip = chip⟨4⟩ × chip⟨2⟩\n{X}{{tok:8/chip{digit}}} f64\n  nvlink:ag1: all_gather x group=chip axis=tok order=[0 1] → y : {{tok:8}} f64 ^chip{digit}  after(chip:ld1)");
+        let mut all = said(&format!("level chip device\n  level node = chip × 8  pcie bw=64{pairs}"), &lines);
+        all.retain(|f| f.starts_with("L5") || f.starts_with("L6"));
+        all.sort_by_key(|f| f.starts_with("L5"));
+        all.join("; ")
+    }
+
+    /// Any line of a level can be there. A switch in place of a link is another instruction.
+    #[test_case("nvlink:ar1: all_reduce s.p group=chip op=sum order=[0 1 2 3]" => ""; "a sum in one step")]
+    #[test_case("cable:ar1: all_reduce s.p group=chip op=sum order=[0 1 2 3]" => format!("L5 all_reduce must be in pcie, but is in cable, {NOT_JOINED} 0 · 1 · 2 · 3 among themselves"); "not joined")]
+    #[test_case("nvlink:ar1: switch_reduce s.p group=chip op=sum order=[0 1 2 3]" => "L5 switch_reduce must be in sw.node, but is in nvlink"; "a switch")]
+    fn a_sum_over_another_link(line: &str) -> String {
+        fast(&format!("{X}{{tok:4/chip}} f64 ^node\n  chip:e1: sumsq x[tok/chip] over=tok → s.p : {{}} f64 ^node +chip  after(chip:ld1)\n  {line} → s : {{}} f64 ^  after(chip:e1)"))
+    }
+
+    /// Groups that differ in size have no numbers for all devices, so only the link of the level is known to be right.
+    #[test]
+    fn groups_of_different_sizes() {
+        let top = "level chip device\n  level node = chip × 2  pcie bw=64\n  level pod = node × 2  ib bw=50\n  level node[1] = chip × 3  pcie bw=64\n  edge chip[n, 0] — chip[n, 1]  nvlink bw=900";
+        let of = |link: &str| said(top, &format!("{X}{{tok:4}} f64 @node:0 @chip:0\n  {link}:sd1: send x group=chip from=0 to=1 → y : {{tok:4}} f64 @node:0 @chip:1  after(chip:ld1)")).into_iter().filter(|f| f.starts_with("L5")).collect::<Vec<_>>();
+        assert_eq!((of("pcie"), of("nvlink")), (vec![], vec!["L5 send must be in pcie, but is in nvlink".to_string()]));
+    }
+
+    /// Chips 2 and 3 of a node are 0 and 1 in the program.
+    #[test_case("2 — 3" => ""; "the devices of the program")]
+    #[test_case("0 — 1" => format!("L5 send must be in pcie, but is in nvlink, {NOT_JOINED} 0 · 1 among themselves"); "those with these numbers in the topology")]
+    fn a_program_on_some_devices(joined: &str) -> String {
+        let (a, b) = joined.split_once(" — ").unwrap();
+        let text = format!("topology\n  level chip device\n  level node = chip × 4  pcie bw=64\n  edge chip[{a}] — chip[{b}]  nvlink bw=900\n\nprogram p on chip[2..3]\n{X}{{tok:4}} f64 @chip:0\n  nvlink:sd1: send x group=chip from=0 to=1 → y : {{tok:4}} f64 @chip:1  after(chip:ld1)\n  return y\n");
+        let r = SystemFile::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}")).verify().unwrap();
+        r.violations.iter().map(|f| format!("{} {}", f.rule, f.detail)).collect::<Vec<_>>().join("; ")
     }
 }

@@ -1,6 +1,6 @@
-use moonlet::error::{GroupError, TopologyError, UnrollError};
+use moonlet::error::{GroupError, PeersError, TopologyError, UnrollError};
 use moonlet::verify::SystemFinding;
-use moonlet::{Digit, Name, ValueName};
+use moonlet::{Name, ValueName};
 use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -40,8 +40,6 @@ pub enum Error {
     Pieces { size: usize, parts: usize },
     #[error("{value} has no axis {axis}")]
     NoAxis { value: ValueName, axis: Name },
-    #[error("digit {digit} is not in the topology")]
-    NoDigit { digit: Digit },
-    #[error("root {root} is outside the group")]
-    NoRoot { root: usize },
+    #[error(transparent)]
+    Peers(#[from] PeersError),
 }

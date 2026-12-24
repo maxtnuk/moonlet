@@ -28,7 +28,7 @@ The fields have the names below, and a missing value is `null`. `examples/model.
 | `bytes_in`, `bytes_out` | bytes one device puts in, and ends up with, padding included |
 | `group_size`, `groups` | devices in one group, and groups working at the same time |
 | `links` | links crossed: `kind`, `bw` (GB/s in one direction, missing if unknown), `sharing` (number of groups that share this direction of this link), `count` (number of such links, each direction counted) |
-| `shape` | if a group is all devices of one level: `switch`, or the `ring`, `line` or `full` of its level line. Missing for a stage, a part of a level and `send` |
+| `shape` | if a group is all devices of one level: `switch`, or the `ring`, `line` or `full` of its level line. Missing for a stage, a part of a level, `send`, and a line over other links than those of the level |
 | `order` | the `order=` of a sum, as the file writes it: `[0 1 2 3]`, `[[0 1] [2 3]]` or `any`. Missing for instructions that add nothing |
 
 - **The bytes that one link carries** depend on the algorithm (ring, tree), so they are not a fact. An `all_gather` over `level pod = node × 2  eth bw=0.125` in which two groups share a link, and each device gets 128 bytes from the other, takes 128 × 2 ÷ (0.125 × 10⁹) = 2.048e-6 s by the formula of `Ring`. In the JSON, the link is `{"kind": "eth", "bw": 0.125, "sharing": 2, …}`.

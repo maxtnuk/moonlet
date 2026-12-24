@@ -10,6 +10,7 @@ mod loops;
 mod memory;
 mod names;
 mod peak;
+mod peers;
 mod results;
 mod sections;
 mod state;
@@ -19,21 +20,22 @@ pub use crate::rule::Rule;
 pub use levels::{Level, Levels, Switch};
 pub use peak::{busiest, bytes, Busiest, Filled, FilledLine, FilledLoop, Held, Peak, Queued, Stay, Use};
 pub use line::Line;
+pub use peers::Peers;
 pub(crate) use state::{join, same_set};
 pub use state::{Expected, InferredResult, Remark, State, Stored};
 
 use crate::error::TopologyError;
 use crate::ops::Kind;
 use crate::ir::order::ReduceOrder;
-use crate::sections::SystemFile;
+use crate::sections::{Devices, SystemFile};
 use crate::program::parts::{Part, Parts};
 use crate::system::{Placed, Program, System};
-use crate::topology::route::Net;
 use crate::topology::Topology;
 use crate::types::{Axis, BinaryName, Digit, Instr, InstrId, InstrRef, MarkKind, Name, Placement, Size, Type, ValueName};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::rc::Rc;
+use topology::Wires;
 
 /// About one line of a system file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -105,7 +107,7 @@ impl Parts<'_> {
         for k in 0..parts.len() {
             let l = devices[k].as_ref().map(|d| &d.levels).or(levels.as_ref()).expect("only a named program comes without levels, and it has devices");
             let order = order.iter().filter(|o| o.0 == k).map(|o| o.1).collect();
-            all.push(Checker::new(t, parts, k, l, order, titles[k] + 1));
+            all.push(Checker::new(t, parts, k, (l, devices[k].as_ref()), order, titles[k] + 1));
         }
         let counted = (parts[0], all[0].levels);
         for c in &mut all {
@@ -180,14 +182,14 @@ struct Checker<'a> {
     /// The instructions that make a value. If there are several (F4), checking continues with the type of the first.
     makers: HashMap<&'a ValueName, Vec<usize>>,
     readers: HashMap<&'a ValueName, Vec<usize>>,
-    /// The links between elements and the number of devices, which come first, for L10. `None` in a named program.
-    joins: Option<Rc<(Net, usize)>>,
+    /// `None` if groups differ in size.
+    wires: Option<Rc<Wires>>,
     report: SystemReport,
 }
 
 impl<'a> Checker<'a> {
-    /// For program `k`. `order` is that of its lines, and `first` the number of the line after its title.
-    fn new(t: &'a Topology, parts: &[Part<'a>], k: usize, levels: &'a Levels, order: Vec<usize>, first: usize) -> Checker<'a> {
+    /// For program `k`, with its levels and, if it has a name, its devices. `order` is that of its lines, and `first` the number of the line after its title.
+    fn new(t: &'a Topology, parts: &[Part<'a>], k: usize, (levels, devices): (&'a Levels, Option<&Devices>), order: Vec<usize>, first: usize) -> Checker<'a> {
         let part = parts[k];
         let program = part.program;
         let others = parts.iter().flat_map(|p| &p.program.instrs);
@@ -196,10 +198,10 @@ impl<'a> Checker<'a> {
             _ => None,
         });
         let added = part.head.is_some_and(|h| h.on.kind != t.device);
-        let joins = part.head.is_none().then(|| t.joins()).flatten().map(Rc::new);
+        let wires = Wires::of(t, levels, devices).map(Rc::new);
         let empty = Checker {
             topology: t, part, levels, added, sent: sent.collect(), all: vec![], lines: vec![], first, inside: None,
-            by_id: HashMap::new(), makers: HashMap::new(), readers: HashMap::new(), joins, report: SystemReport::default(),
+            by_id: HashMap::new(), makers: HashMap::new(), readers: HashMap::new(), wires, report: SystemReport::default(),
         };
         empty.with(&program.instrs, order, first + program.splits.len())
     }

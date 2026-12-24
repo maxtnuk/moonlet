@@ -1,9 +1,10 @@
 use crate::lines::Lines;
 use crate::{CommFacts, ComputeFacts, Error, Fact, LinkUse, Work};
+use moonlet::error::PeersError;
 use moonlet::{BinaryName, Digit, Instr, Name, Operand, Placed, Section, Size, System, SystemFile, Type, ValueName};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use moonlet::topology::route::{Hop, Net};
-use moonlet::verify::Levels;
+use moonlet::verify::{Level, Levels, Peers};
 use moonlet::ops::{Kind, Muls, Participants};
 
 /// Loops over layers are written out first ([`moonlet::unroll`]). Of a loop over pieces, every round has facts, in the order of its [turns](moonlet::Turns), so
@@ -34,19 +35,6 @@ fn counted(s: &System, allowed: impl Fn(&System) -> Result<(), Error>) -> Result
     let [only] = &flat.sections[..] else { return Err(Error::NamedPrograms) };
     allowed(&System::new(flat.topology.clone(), only.program.clone(), only.returns.clone()))?;
     Ok(Lines::new(Ctx::new(&flat, 0)?).all(&only.program.instrs)?.facts)
-}
-
-struct Group {
-    devices: Vec<usize>,
-    /// (sending device, receiving device)
-    pairs: Vec<(usize, usize)>,
-}
-
-impl Group {
-    fn of(g: &[usize]) -> Group {
-        let pairs = g.iter().flat_map(|a| g.iter().filter(move |b| *b != a).map(move |b| (*a, *b))).collect();
-        Group { devices: g.to_vec(), pairs }
-    }
 }
 
 pub(crate) struct Ctx {
@@ -102,20 +90,22 @@ impl Ctx {
         let (bytes_read, muls) = match i.op.kind() {
             Kind::Collective(c) => {
                 let inputs: Vec<&Type> = i.op.inputs().iter().map(|v| &self.made[*v]).collect();
-                let participants = c.participants(&i.op, &inputs, &i.out.ty);
-                let shape = self.shape(&participants);
-                return self.comm(i, binary, &inputs, self.groups(inputs[0], participants, i.op.level(), c.root(&i.op)), shape);
+                let shape = self.shape(&p.binary, &c.participants(&i.op, &inputs, &i.out.ty));
+                return self.comm(i, binary, &inputs, self.levels.peers(&i.op, &inputs, &i.out.ty)?, shape);
             }
-            Kind::Send { x, hops } => return self.comm(i, binary, &[&self.made[x]], self.sends(&self.made[x], hops), None),
+            Kind::Send { x, .. } => {
+                let inputs = [&self.made[x]];
+                return self.comm(i, binary, &inputs, self.levels.peers(&i.op, &inputs, &i.out.ty)?, None);
+            }
             Kind::Move { from, .. } => {
                 let sender = self.devices + self.programs.iter().position(|p| p.as_ref() == Some(from)).ok_or(Error::NamedPrograms)?;
                 // the sender has all of it, with the same sizes (MV2)
                 let mut whole = i.out.ty.clone();
                 whole.axes.iter_mut().for_each(|a| a.split.clear());
-                let to = self.owners(&i.out.ty, None)?;
+                let to = self.levels.owners(&i.out.ty, None)?;
                 let pairs = to.iter().map(|d| (sender, *d)).collect();
                 // its binary follows from the widest path (MV4), and not the path from the binary
-                return self.comm(i, None, &[&whole], Ok(vec![Group { devices: [&[sender], &to[..]].concat(), pairs }]), None);
+                return self.comm(i, None, &[&whole], vec![Peers { devices: [&[sender], &to[..]].concat(), pairs }], None);
             }
             Kind::Loop { .. } => return Err(Error::Loop),
             Kind::Load { .. } => (0, Some(0)),
@@ -139,20 +129,21 @@ impl Ctx {
             }
         };
         let bytes_written = i.outs().map(|o| self.bytes(&o.ty)).sum::<Result<_, _>>()?;
-        Ok((Work::Compute(ComputeFacts { kind: i.op.mnemonic(), bytes_read, bytes_written, muls }), self.owners(&i.out.ty, None)?))
+        Ok((Work::Compute(ComputeFacts { kind: i.op.mnemonic(), bytes_read, bytes_written, muls }), self.levels.owners(&i.out.ty, None)?))
     }
 
-    fn shape(&self, participants: &Participants) -> Option<moonlet::topology::Shape> {
+    /// Of a line over other links than those of the level, the topology does not say how these join the devices.
+    fn shape(&self, binary: &BinaryName, participants: &Participants) -> Option<moonlet::topology::Shape> {
         let (Participants::Digits(digits) | Participants::Pieces(digits)) = participants else { return None };
         let level = &digits.first()?.level;
-        let parts = &self.levels.level(level)?.parts;
+        let Level { link, stages, parts, .. } = self.levels.level(level)?;
         let whole = digits.iter().all(|d| d.level == *level) && (digits.iter().any(|d| d.part.is_none()) || parts.iter().all(|n| digits.iter().any(|d| d.part == Some(*n))));
-        whole.then(|| self.shapes.get(level).copied()).flatten()
+        let other = link != binary && stages.contains(binary);
+        (whole && !other).then(|| self.shapes.get(level).copied()).flatten()
     }
 
     /// `over`: the binary that says which links are used.
-    fn comm(&self, i: &Instr, over: Option<&BinaryName>, inputs: &[&Type], groups: Result<Vec<Group>, Error>, shape: Option<moonlet::topology::Shape>) -> Result<(Work, Vec<usize>), Error> {
-        let groups = groups?;
+    fn comm(&self, i: &Instr, over: Option<&BinaryName>, inputs: &[&Type], groups: Vec<Peers>, shape: Option<moonlet::topology::Shape>) -> Result<(Work, Vec<usize>), Error> {
         let size = groups.first().ok_or(Error::NoDevice)?.devices.len();
         if groups.iter().any(|g| g.devices.len() != size) {
             return Err(Error::UnevenGroups);
@@ -232,56 +223,7 @@ impl Ctx {
 
     /// (stride within the device number, count)
     fn place(&self, d: &Digit) -> Result<(usize, usize), Error> {
-        self.levels.place(d).ok_or_else(|| Error::NoDigit { digit: d.clone() })
-    }
-
-    /// Owners on `level` are ignored.
-    fn owners(&self, t: &Type, level: Option<&Name>) -> Result<Vec<usize>, Error> {
-        let mut all: Vec<usize> = (0..self.devices).collect();
-        for c in t.owner.iter().filter(|c| Some(&c.digit.level) != level) {
-            let (stride, count) = self.place(&c.digit)?;
-            all.retain(|d| d / stride % count == c.index);
-        }
-        Ok(all)
-    }
-
-    /// With `root`, data only leaves the device with that number.
-    fn groups(&self, x: &Type, participants: Participants, named: Option<&Name>, root: Option<usize>) -> Result<Vec<Group>, Error> {
-        let digits = match participants {
-            Participants::Digits(digits) | Participants::Pieces(digits) => digits,
-            Participants::Stage { level, sets, .. } => {
-                let (stride, count) = self.place(&Digit { level: level.clone(), part: None })?;
-                let firsts = self.owners(x, Some(level))?.into_iter().filter(|d| d / stride % count == 0);
-                let each = firsts.flat_map(|f| sets.iter().map(move |s| s.iter().map(|n| f + n * stride).collect::<Vec<_>>()));
-                return Ok(each.map(|g| Group::of(&g)).collect());
-            }
-        };
-        let places = digits.iter().map(|d| self.place(d)).collect::<Result<Vec<_>, _>>()?;
-        let mut by_first: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
-        for d in self.owners(x, named)? {
-            let first = d - places.iter().map(|(stride, count)| d / stride % count * stride).sum::<usize>();
-            by_first.entry(first).or_default().push(d);
-        }
-        by_first
-            .into_values()
-            .map(|g| {
-                let Some(root) = root else { return Ok(Group::of(&g)) };
-                let r = *g.get(root).ok_or(Error::NoRoot { root })?;
-                Ok(Group { devices: g.clone(), pairs: g.iter().filter(|d| **d != r).map(|d| (r, *d)).collect() })
-            })
-            .collect()
-    }
-
-    fn sends(&self, x: &Type, hops: &[moonlet::Hop]) -> Result<Vec<Group>, Error> {
-        let from = self.owners(x, None)?;
-        let each = from.into_iter().map(|d| {
-            let to = hops.iter().try_fold(d, |d, h| {
-                let (stride, _) = self.place(&h.digit)?;
-                Ok::<_, Error>(d + h.to * stride - h.from * stride)
-            })?;
-            Ok(Group { devices: vec![d, to], pairs: vec![(d, to)] })
-        });
-        each.collect()
+        self.levels.place(d).ok_or_else(|| PeersError::NoDigit { digit: d.clone() }.into())
     }
 }
 
@@ -351,6 +293,25 @@ mod tests {
         );
         let [l] = &c.links[..] else { panic!("{c:?}") };
         (l.bw.unwrap().to_string().parse().unwrap(), l.count)
+    }
+
+    /// With `full`, a chip gets three pieces of 64 bytes over three links. A line over the cycle does not have the shape of the level.
+    #[test_case("pcie:ag1: all_gather x group=chip axis=t order=[0 1 2 3]" => (Some(Shape::Full), 1.0); "over the links of the level")]
+    #[test_case("nvlink:ag1: all_gather x group=chip axis=t order=[0 1 2 3]" => (None, 0.3); "over others")]
+    fn a_shape_is_that_of_the_level(line: &str) -> (Option<Shape>, f64) {
+        let cycle: String = (0..4).map(|k| format!("  edge chip[{k}] — chip[{}]  nvlink bw=640\n", (k + 1) % 4)).collect();
+        let c = last(
+            &format!("  level node = chip × 4  pcie bw=64  full\n{cycle}"),
+            &format!("  chip:ld1: load x ← ext → x : {{t:32/chip}} f64\n  {line} → y : {{t:32}} f64 ^  after(chip:ld1)"),
+        );
+        (c.shape, (crate::CostModel::communication_time(&crate::models::Ring, &c).unwrap() * 1e12).round() / 1e3)
+    }
+
+    /// A switch that adds is an element and no link, and it joins the devices as the level says.
+    #[test]
+    fn a_switch_that_adds_has_the_shape_of_its_level() {
+        let c = last(NODES, "  chip:ld1: load x ← ext → x : {t:6/chip} f64 ^node\n  chip:e1: sumsq x[t/chip] over=t → s.p : {} f64 ^node +chip  after(chip:ld1)\n  sw.node:nr1: switch_reduce s.p group=chip op=sum order=[0 1 2] → s : {} f64 ^  after(chip:e1)");
+        assert_eq!(c.shape, Some(Shape::Switch));
     }
 
     /// The switch of the pod joins the chips of a node too, but the line says `wire`.
