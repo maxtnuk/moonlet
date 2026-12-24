@@ -295,6 +295,21 @@ def test_an_entry_that_sends_less():
     assert g.less == "y → tray: tok" and compile(Placement(m, TRAYS, text + f"  {g.less}\n")).text == plan.text
 
 
+def both_ways[tok, hidden](x: {tok, hidden}):
+    a = softmax(x, over=hidden)
+    return softmax(a, over=tok) + softmax(a, over=hidden)
+
+
+def test_an_entry_that_does_not_send_less():
+    m, lines = build(both_ways, {"tok": 16, "hidden": 16}), {"tray": "tok"}
+    plan = compile(Placement(m, TRAYS, lines | {"a -> tray": "hidden"}))
+    (w,) = plan.warnings
+    assert w.message.startswith("a is gathered, because ") and " reads all of hidden. Each gpu receives 512 bytes " in w.message
+    # the line says it already, so it is none of those that no line says
+    assert "a" not in [g.value for g in plan.gathers] and "all_gather a " in plan.text
+    assert not compile(Placement(m, TRAYS, lines | {"a ->": "whole"})).warnings
+
+
 def turned[tok, hidden, outer, inner](x: {tok, hidden}):
     y = unflatten(x, hidden, to=(outer, inner), sizes=(2, ...))
     return flatten(y, (inner, outer), to=hidden)
