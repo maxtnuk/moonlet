@@ -27,7 +27,7 @@ impl Log {
                 (log.rank, log.ranks) = (rank, ranks);
             } else if let Some(rest) = line.strip_prefix("op ") {
                 log.stands.push(Stand::parse(rest).ok_or_else(|| error(k, LogReason::Line))?);
-            } else if !line.starts_with("torch ") {
+            } else if !line.starts_with("torch ") && !is_module(line) {
                 let event = Reader { rest: line, tensors: &mut tensors }.event().filter(|_| log.ranks > 0).ok_or_else(|| error(k, LogReason::Line))?;
                 if let Event::Op { call, out } = &event
                     && let Some((line, reason)) = misfit(call, out)
@@ -44,6 +44,11 @@ impl Log {
         }
         if log.ranks == 0 { Err(error(2, LogReason::NoRank)) } else { Ok(log) }
     }
+}
+
+/// `in layers.0.attn` or `out layers.0.attn`: a module of the program begins or ends, which computes nothing.
+fn is_module(line: &str) -> bool {
+    ["in ", "out "].iter().any(|word| line.strip_prefix(word).is_some_and(|name| !name.is_empty()))
 }
 
 /// `heads·hd`, or `heads*hd`, which means the same.
@@ -281,6 +286,14 @@ mod tests {
     fn a_softmax_that_only_weighs(after: &str) -> bool {
         let lines = format!("aten::softmax(self=%0:float32[2,2]&0, dim=1) -> %1:float32[2,2]&1 @ f.py:1\n{after}finished\n");
         Log::parse("r", &format!("moonlet log 1\ntorch 2.16.0\nrank 1 of 2\n{lines}")).unwrap().only_weighs(0)
+    }
+
+    #[test_case("in layers.0" => Ok(0); "begins")]
+    #[test_case("out my layer" => Ok(0); "a name with a space")]
+    #[test_case("in " => Err("r:4: this line is not in a form that is known".into()); "no name")]
+    #[test_case("inside layers.0" => Err("r:4: this line is not in a form that is known".into()); "another word")]
+    fn lines_of_a_module(line: &str) -> Result<usize, String> {
+        read(&format!("{line}\n")).map(|events| events.len())
     }
 
     #[test_case("[0,1]" => true; "both")]

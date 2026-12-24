@@ -2,6 +2,7 @@
 
 import os
 import sys
+import threading
 import warnings
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
@@ -10,6 +11,7 @@ from typing import Any, Self, TextIO
 
 import torch
 import torch.distributed as dist
+from torch.nn.modules.module import register_module_forward_hook, register_module_forward_pre_hook
 from torch.utils._python_dispatch import TorchDispatchMode, _disable_current_modes
 
 from moonlet._log_names import dimension
@@ -200,6 +202,7 @@ class Log(TorchDispatchMode):
             self._hooks = [
                 self._model.register_forward_pre_hook(before, with_kwargs=True),
                 self._model.register_forward_hook(after, with_kwargs=True, always_call=True),
+                *self._say_modules(self._model),
             ]
         return super().__enter__()
 
@@ -222,6 +225,21 @@ class Log(TorchDispatchMode):
         assert self._file is not None
         self._file.close()
         self._file = None
+
+    def _say_modules(self, model: torch.nn.Module) -> list[Any]:
+        """Write where each module within `model` begins and ends."""
+        names = {id(m): name.replace("\n", " ") for name, m in model.named_modules() if name}
+        thread = threading.get_ident()
+
+        def says(word: str) -> Any:
+            def say(module: torch.nn.Module, *_: Any) -> None:
+                if id(module) in names and threading.get_ident() == thread:
+                    self._write(f"{word} {names[id(module)]}")
+
+            return say
+
+        # `TransformerEncoderLayer` computes in another way if a module has hooks of its own
+        return [register_module_forward_pre_hook(says("in")), register_module_forward_hook(says("out"), always_call=True)]
 
     def _write(self, line: str) -> None:
         if self._file is None:
