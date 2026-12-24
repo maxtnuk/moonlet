@@ -33,7 +33,7 @@ Node 0 computes layer 0 and sends the result, and only node 1 has the answer.
 `node: layer` gives every node a block of layers. What a layer computes, and the weights that only it reads, are then only on the devices of its node: `@node:0` in the type. The rest follows from who reads what:
 
 - What is computed from the result of a layer is where that layer is. So the last node returns the value.
-- What comes before the layers is where it is read. If several nodes read it, all devices load or compute it: a table that the first and the last step use, or a value that every layer needs.
+- What comes before the layers is where it is read. If several nodes read it, all devices load or compute it: a table that the first and the last step use, or a value that every layer needs. If the layers need all of such a value and each chip has a piece, it is gathered once, before the layers.
 - If a layer reads something that is only on another node, that node sends it: `send`, over the link of the outermost level in which the two differ. Each device sends its piece to the device with the same place in the other node.
 - This also works for layers that were written out one by one.
 

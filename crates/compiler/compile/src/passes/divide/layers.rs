@@ -1,10 +1,10 @@
 //! Functions that are repeated over layers.
 
 use super::{Divider, Work};
-use crate::divided::{Argument, Repeat, Step};
+use crate::divided::{Argument, Gathering, Repeat, Step};
 use crate::error::{Reported, Res};
 use crate::plan::shape::{Extent, Shape};
-use crate::plan::table::{AxisId, Id, ValueId};
+use crate::plan::table::{AxisId, FunctionId, Id, ValueId};
 use moonlet_logical::flat::{self, Compute};
 
 impl<'a> Divider<'a> {
@@ -50,7 +50,13 @@ impl<'a> Divider<'a> {
             given.push(shape);
         }
         let inputs = given.len();
-        let after = self.function(id, Some(given)).ok_or(Reported)?;
+        let mut after = self.function(id, Some(given.clone())).ok_or(Reported)?;
+        while let Some((k, v, how, asked)) = self.gathers_before(w, id, layer, first.len(), &others) {
+            given[first.len() + k] = how.after(&w.body.values[v].shape);
+            others[k] = Argument::Shared(w.gathered(v, given[first.len() + k].clone(), how, asked));
+            self.bodies.retain(|(f, _)| *f != id);
+            after = self.function(id, Some(given.clone())).ok_or(Reported)?;
+        }
         before.iter().zip(&after).try_for_each(|(x, y)| self.gives_what_it_gets(w, function, x, y))?;
         let body = &self.bodies.iter().find(|(f, _)| *f == id).expect("it was looked at above").1;
         let uses = body.uses(inputs);
@@ -71,6 +77,19 @@ impl<'a> Divider<'a> {
         }
         w.body.steps.push(Step::Repeat(Repeat { function: id, axis: layer, layers, first, others, uses, makes, joined, always, loops: vec![] }));
         Ok(())
+    }
+
+    /// What the layers of `f` gather of a value that all of them read, if other devices compute other layers: which of `others` it is, and the value. All
+    /// devices have it, so they gather it together, once and before the layers. A layer alone could not: `all_gather` gives its result to all that have
+    /// what it reads.
+    fn gathers_before(&self, w: &Work<'a>, f: FunctionId, layer: AxisId, first: usize, others: &[Argument]) -> Option<(usize, ValueId, Gathering, Option<usize>)> {
+        let body = &self.bodies.iter().find(|(g, _)| *g == f && self.plan.divides_layers(layer))?.1;
+        body.steps.iter().find_map(|s| {
+            let Step::Gather { from, how, asked, .. } = s else { return None };
+            let k = from.index().checked_sub(first)?;
+            let Argument::Shared(v) = *others.get(k)? else { return None };
+            (!w.comes_from_layers(self.plan, v)).then(|| (k, v, how.clone(), *asked))
+        })
     }
 
     /// What every layer gets as one of its inputs: the same value, or its own entry if the value has the axis of the layers. A loop can look
@@ -114,10 +133,17 @@ mod tests {
     use super::*;
     use crate::divided::Divided;
     use crate::passes::testing::{context, divided};
-    use crate::plan::table::FunctionId;
 
     fn divide(chips: usize, lines: &str, model: &str) -> Divided {
         divided(&context(1, chips, lines), model)
+    }
+
+    /// What all layers need whole is gathered before them only if they are on different devices.
+    #[test]
+    fn who_gathers() {
+        let model = "g(x, w, c):\n  return x * w * softmax(c, over=h)\n\nf(x : {h:4}, c : {h}, w : {layer:2, h}):\n  return repeat g over layer (x ; w, c)\n";
+        let gathers = |nodes: usize, lines: &str| divided(&context(nodes, 2, lines), model).bodies.iter().map(|b| b.steps.iter().filter(|s| matches!(s, Step::Gather { .. })).count()).collect::<Vec<_>>();
+        assert_eq!((gathers(1, "  chip: h"), gathers(2, "  chip: h\n  node: layer")), (vec![0, 1], vec![1, 0]));
     }
 
     /// An argument with the axis of the layers gives each its own entry.

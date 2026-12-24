@@ -39,7 +39,7 @@
 //!
 //! - what belongs to a layer is where the layer is;
 //! - what is computed from such values is where they are;
-//! - what comes before them is where it is read, or on all devices if several groups read it;
+//! - what comes before them is where it is read, or on all devices if several groups read it, and what is gathered of it is there too;
 //! - what a group reads and does not have is sent to it, once.
 //!
 //! # What is not decided here
@@ -150,6 +150,15 @@ impl<'a> Locator<'a> {
         let mut readers: BTreeMap<ValueId, BTreeSet<Option<usize>>> = BTreeMap::new();
         for s in body.steps.iter().rev() {
             let all = s.makes();
+            if let Step::Gather { from, makes, .. } = s && !self.places.contains_key(makes) {
+                // all that have the pieces gather them together, so it is where they are, and both are where any of the two is read
+                let mut by = readers.get(makes).cloned().unwrap_or_default();
+                if body.returned.iter().any(|r| r.value == *makes) {
+                    by.insert(None);
+                }
+                readers.entry(*from).or_default().append(&mut by);
+                continue;
+            }
             // the results of one step are at one place
             let place = self.places.get(&all[0]).copied().unwrap_or_else(|| body.needed(&readers, &all));
             self.places.extend(all.into_iter().map(|v| (v, place)));
@@ -159,6 +168,11 @@ impl<'a> Locator<'a> {
         }
         for v in plan.functions[TOP].values.ids() {
             self.places.entry(v).or_insert_with(|| body.needed(&readers, &[v]));
+        }
+        for s in &body.steps {
+            let Step::Gather { from, makes, .. } = s else { continue };
+            let there = self.places[from];
+            self.places.entry(*makes).or_insert_with(|| Some(body.needed(&readers, &[*makes])).filter(|p| p.group == there.group).unwrap_or(there));
         }
     }
 
@@ -290,6 +304,26 @@ mod tests {
     fn a_result_that_no_layer_is_needed_for() {
         let ir = located(&model("silu(x)", "silu(a)", 2));
         assert_eq!(ir.bodies[TOP].values[ir.bodies[TOP].returned[0].value].place, Place { group: None, why: Why::Returned });
+    }
+
+    /// Whoever has the pieces gathers them. Layer 0 needs all of `c`, and the others read pieces of it, or nothing does.
+    #[test_case("c", None, Why::Several; "also on the other node")]
+    #[test_case("silu(x)", Some(0), Why::Readers; "only where all of it is needed")]
+    fn what_is_gathered(other: &str, group: Option<usize>, why: Why) {
+        let model = format!("a(x, w, c):\n  return x * w * softmax(c, over=t)\n\nb(x, w, c):\n  return x * w * c\n\nf(x : {{t:8}}, c : {{t}}, w : {{layer:2, t}}):\n  y = repeat a over layer[0..0] (x ; w, c)\n  return repeat b over layer[1..1] (y ; w, {other})\n");
+        let ir = crate::passes::testing::located(&context(2, 2, "  node: layer\n  chip: t"), &model);
+        let body = &ir.bodies[TOP];
+        let (from, makes) = body.steps.iter().find_map(|s| if let Step::Gather { from, makes, .. } = s { Some((*from, *makes)) } else { None }).unwrap();
+        assert_eq!((body.values[from].place, body.values[makes].place.group), (Place { group, why }, group));
+    }
+
+    /// All devices have a result that does not come from a layer, also if only one group reads it.
+    #[test]
+    fn what_is_gathered_and_returned() {
+        let cx = context(2, 2, "  node: layer\n  chip: t\n  z → whole");
+        let ir = crate::passes::testing::located(&cx, "a(x, w, z):\n  return x * w * softmax(z, over=t)\n\nf(x : {t:8}, w : {layer:1, t}):\n  z = silu(x)\n  y = repeat a over layer (x ; w, z)\n  return y, z\n");
+        let gathered: Vec<_> = ir.bodies[TOP].steps.iter().filter_map(|s| if let Step::Gather { from, makes, .. } = s { Some([*from, *makes].map(|v| ir.bodies[TOP].values[v].place.group)) } else { None }).collect();
+        assert_eq!(gathered, [[None, None]]);
     }
 
     /// Without layers of its own, nothing is said of a group.

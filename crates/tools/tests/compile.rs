@@ -468,6 +468,20 @@ f(k : {tok:3, h:6, d:4}, v : {tok, h}, S : {h, d}):
 const STEP: &str = "step(x, w):\n  return silu(x) * w\n\n";
 const OUTER: &str = "outer(x, v):\n  return repeat step over b (x ; v)\n\n";
 
+/// Layers on two nodes that need all of `m`, of which every chip has a piece. Both nodes have `m`, so all devices gather it, once.
+#[test_case("return repeat g over layer (x ; w, m)", "  nvswitch:ag1: all_gather m group=chip"; "an input")]
+#[test_case("return repeat g over layer (x ; w, m * 2)", "  nvswitch:ag1: all_gather mul group=chip"; "what is computed before the layers")]
+#[test_case("y = repeat cells over layer (m ; w)\n  return repeat g over layer (x ; w, y)", "all_gather cells@3.to0 group=chip"; "what a layer made, which each node gathers in its layers")]
+#[test_case("y = repeat cells over layer (m ; w)\n  return repeat g over layer (x ; w, y * 2)", "all_gather mul.to0 group=chip"; "what is computed from a layer")]
+#[test_case("y = repeat cells over layer[0..1] (m ; w)\n  return repeat g over layer (x ; w, y)", "all_gather y.to1 group=chip"; "what a layer made that is written out")]
+#[test_case("y = repeat g over layer[0..1] (x ; w, m)\n  return repeat pieces over layer[2..3] (y ; w, m)", "  nvswitch:ag1: all_gather m group=chip"; "layers that are written out, of which some read the pieces")]
+fn layers_that_gather_what_all_of_them_read(lines: &str, has: &str) {
+    let others = [("repeat pieces", "pieces(x, w, m):\n  return x * w + sum(m, over=k)\n\n"), ("repeat cells", "cells(x, w):\n  return x * w\n\n")];
+    let others: String = others.iter().filter(|(call, _)| lines.contains(call)).map(|o| o.1).collect();
+    let model = format!("g(x, w, m):\n  return x * w + (rename(x, h -> k) *[k] m)\n\n{others}f(x : {{t:4, h:4}}, w : {{layer:4, h}}, m : {{k:4, h}}):\n  {lines}\n");
+    check_model(&this_test(), &model, NODES, "  node: layer\n  chip: h\n", &[has]);
+}
+
 /// The same model with other placements has the same result, also by name, so that the files can be compared.
 #[test_case("", "net(x : {t:4, h:6}, v : {a:4, h}):\n  return repeat step over a (x ; v)\n", "a"; "one repeat")]
 #[test_case(OUTER, "net(x : {t:4, h:6}, v : {a:4, b:2, h}):\n  return repeat outer over a (x ; v)\n", "a"; "layers in layers")]
