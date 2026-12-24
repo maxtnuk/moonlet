@@ -72,7 +72,7 @@ A [model](../crates/frontend/logical/README.md#operations-of-your-own) can have 
 
 ### Say only what happens to the axes
 
-A definition does not say what is computed, so the verifier can check an instruction that nothing here can compute. This is a convolution of images `x` with filters `f` ([`conv-2-chips.system.moonlet`](../examples/conv-2-chips.system.moonlet)):
+A definition does not say what is computed, so the verifier can check an instruction that nothing here can compute. (A model that only needs a convolution can use [`window`](../crates/frontend/logical/README.md#windows).) This is a convolution of images `x` with filters `f` ([`conv-2-chips.system.moonlet`](../examples/conv-2-chips.system.moonlet)):
 
 ```
 op conv x{*, in, h, w}, f{in, out, a, b} → {*, out, oh, ow} keep out, sum in, whole h, whole w, whole a, whole b, oh ≤ h, ow ≤ w
