@@ -75,7 +75,7 @@ const NOT_SEEN: [&str; 2] = ["module/same piece", "scales/wrong"];
 fn nothing_wrong_matches() {
     let matching = |right: bool| RUNS.iter().filter(move |(n, r)| r.right == right && said(n, None).starts_with("matches")).map(|(n, _)| n.as_str());
     assert_eq!(matching(false).collect::<Vec<_>>(), NOT_SEEN);
-    assert_eq!((RUNS.len(), matching(true).count()), (402, 151));
+    assert_eq!((RUNS.len(), matching(true).count()), (410, 151));
 }
 
 /// The system is the one of the run, or the one given.
@@ -227,12 +227,21 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("kinds/four parts, in pairs", "all_gather and a sum for nvswitch:ar1, nvswitch:ar2, which are each an all_reduce in the system. A rank gives 120 bytes and gets 480, and"; "the same twice")]
 #[test_case("kinds/turned, the first", "different: rank 0 1"; "one of the parts in another order")]
 #[test_case("mean of windows/only what is there", "avg_pool2d, which is not understood here"; "a mean of fewer cells at the ends")]
+#[test_case("kinds/turned, one by one", "looks equal: rank 0 1, torch_runs.py:"; "parts that were turned round and are taken one by one")]
+#[test_case("kinds/turned, one by one", "all_gather of y.p, whose parts go into aten::select at torch_runs.py:"; "where they were lost")]
+#[test_case("kinds/turned, the same one twice", "different: rank 0 1, torch_runs.py:"; "one of the turned parts twice")]
+#[test_case("kinds/turned, chunks", "looks equal: "; "parts that were turned round and cut")]
+#[test_case("kinds/turned, rolled", "looks equal: "; "parts in the order of a roll")]
+#[test_case("kinds/turned, rolled, one twice", "different: "; "one part twice after a roll")]
+#[test_case("kinds/turned, multiplied", "different: "; "the product of the parts")]
+#[test_case("kinds/turned, numbers", "unclear: "; "parts by numbers that the log does not have")]
+#[test_case("kinds/turned, halves", "looks equal: "; "parts that are exchanged once more")]
 #[test_case("windows/cut off at the other end", "different: rank 0 1, torch_runs.py:1977: cell"; "a convolution that sees later tokens")]
 #[test_case("windows/turned round", "different: rank 0 1, torch_runs.py:1977: cell"; "a weight that is turned round")]
 #[test_case("two windows/rows for columns", "over windows of x that were not found in the system"; "a weight with rows for columns")]
 #[test_case("largest of windows/zeros around", "different: "; "the largest cells with zeros around")]
 #[test_case("largest of windows/rows, then columns", "looks equal"; "the largest of the largest")]
-#[test_case("kinds/sum, one twice", "different: rank 0 1, torch_runs.py:1701: all_gather of y.p, which the system does not do"; "a part that is added twice")]
+#[test_case("kinds/sum, one twice", "different: rank 0 1, torch_runs.py:1738: cell [3, 0] of y is 36.1797, and 2.6553 in the system"; "a part that is added twice")]
 #[test_case("kinds/sum, one rank forgets", "different: rank 0 1, torch_runs.py:1701: all_gather of y.p, which the system does not do"; "parts that one rank does not add up")]
 #[test_case("kinds/sum, one rank gathers", "calls that do not fit met, number 0 of group 0"; "one rank with another kind")]
 #[test_case("kinds/sum, and reduced", "all_reduce of y, which every rank has whole, so it is counted 2 times"; "added up in both ways")]

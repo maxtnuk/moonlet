@@ -379,6 +379,13 @@ impl<'a> Run<'a> {
         let read = read && operands.iter().any(|t| computer.cells(t).is_none());
         let results = computer.results(&outs.iter().map(|(t, _)| &**t).collect::<Vec<_>>());
         self.read_numbers |= read;
+        if outs.is_empty() {
+            for t in &operands {
+                if let Some(Step::Terms(terms)) = self.ranks[r].step(t) {
+                    self.parts_unknown(r, &terms, &call.op, &call.place);
+                }
+            }
+        }
         if call.op.starts_with("torch::") {
             for (t, _) in call.args.iter().flat_map(|(_, a)| a.tensors()) {
                 let e = Lost::new(false, format!("memory that is shared with other libraries since {}", call.op), &call.place);
@@ -400,11 +407,12 @@ impl<'a> Run<'a> {
         let all: Rc<Vec<Rc<Tensor>>> = Rc::new(outs.iter().map(|o| o.0.clone()).collect());
         for (which, ((t, _), known)) in outs.iter().zip(results).enumerate() {
             let state: State = known.into();
-            if let State::Is(_) = &state {
-                for t in &operands {
-                    if let Some(Step::Terms(terms)) = self.ranks[r].step(t) {
-                        self.added(r, &terms);
-                    }
+            for t in &operands {
+                match (self.ranks[r].step(t), &state) {
+                    (Some(Step::Terms(terms)), State::Is(_)) => self.added(r, &terms),
+                    (None, _) | (Some(Step::Terms(_)), State::Step(Step::Terms(_))) => {}
+                    (Some(Step::Terms(terms)), _) => self.parts_unknown(r, &terms, &call.op, &call.place),
+                    _ => {}
                 }
             }
             if let (0, State::Is(_), Some(note)) = (which, &state, call.note(t)) {

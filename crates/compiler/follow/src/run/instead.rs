@@ -7,6 +7,9 @@
 //!
 //! Only that is compared here: the same ranks, the same pieces, and one call for one line. The first one is right only once the parts are
 //! added up. Until then the line is taken as done, and if a rank never does it, the call is judged as any other at the end.
+//!
+//! If the parts go into something that is not understood here, such as `parts.roll(1, 0)`, they can still be added up in the end. Then the call is
+//! no mistake for sure, and the cells of the result tell.
 
 use std::collections::BTreeSet;
 use std::rc::Rc;
@@ -28,6 +31,8 @@ pub(super) struct Pending {
     pieces: Vec<Vec<Piece>>,
     /// The ranks that added up the parts.
     added: BTreeSet<usize>,
+    /// What a rank did with the parts that is not understood here, and where.
+    unknown: Option<(String, String)>,
 }
 
 /// What a rank did for a line of the system.
@@ -102,7 +107,7 @@ impl<'a> Run<'a> {
         }
         let Some(k) = self.line(calls, |x| same(x, Moves::Reduce)) else { return false };
         self.take(calls, k);
-        self.pending.push(Pending { exchange: k, calls: calls.to_vec(), places: places.to_vec(), pieces: given.to_vec(), added: BTreeSet::new() });
+        self.pending.push(Pending { exchange: k, calls: calls.to_vec(), places: places.to_vec(), pieces: given.to_vec(), added: BTreeSet::new(), unknown: None });
         self.finish_as(calls, |place, (j, t, targets)| {
             let terms = if targets > 1 { Some(Terms::one(k, n, &wholes, j)) } else { Terms::every(k, n, &wholes, &t.shape) };
             terms.map_or_else(|| State::Lost(Lost::new(false, format!("the shape {:?} of what is gathered", t.shape), place)), |t| State::Step(Step::Terms(t)))
@@ -115,12 +120,23 @@ impl<'a> Run<'a> {
         self.pending.iter_mut().filter(|p| p.exchange == terms.exchange && p.calls.iter().any(|c| c.0 == r)).for_each(|p| { p.added.insert(r); });
     }
 
+    /// A rank gave the parts of a sum to something of which it is not known what it makes of them.
+    pub(super) fn parts_unknown(&mut self, r: usize, terms: &Terms, op: &str, place: &str) {
+        let of = self.pending.iter_mut().filter(|p| p.exchange == terms.exchange && p.calls.iter().any(|c| c.0 == r));
+        of.for_each(|p| _ = p.unknown.get_or_insert_with(|| (op.into(), place.into())));
+    }
+
     /// The gathers whose parts were not added up on every rank are no line of the system.
     pub(super) fn settle(&mut self) {
         for p in std::mem::take(&mut self.pending) {
             if p.calls.iter().all(|c| p.added.contains(&c.0)) {
                 let more = self.instead(&p.calls, p.exchange, "all_gather and a sum", p.calls.len());
                 self.instead.extend(more);
+                continue;
+            }
+            if let Some((op, at)) = &p.unknown {
+                let text = format!("all_gather of {}, whose parts go into {op} at {at}, which is not understood here", self.program.name(&p.pieces[0][0]));
+                p.calls.iter().zip(&p.places).for_each(|(c, place)| self.say_of_value(false, c.0, place, text.clone()));
                 continue;
             }
             for (r, call) in &p.calls {

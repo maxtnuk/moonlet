@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::rc::Rc;
 use crate::cells::number::elem;
-use crate::compute::{Known, Lost};
+use crate::compute::{Known, Lost, Step};
 use crate::log::{Arg, Call, Tensor};
 use crate::piece::{Piece, Unreduced};
 use crate::replay::Node;
@@ -51,6 +51,9 @@ impl<'a> Run<'a> {
             // it could write to any of them
             s.targets = s.call.args.iter().flat_map(|(_, a)| a.tensors()).map(|(t, _)| t.clone()).collect();
         }
+        let operands = s.call.args.iter().flat_map(|(_, a)| a.tensors());
+        let terms: Vec<_> = operands.filter_map(|(t, _)| if let Some(Step::Terms(terms)) = self.ranks[r].step(t) { Some(terms) } else { None }).collect();
+        terms.iter().for_each(|x| self.parts_unknown(r, x, &s.call.op, &s.call.place));
         let message = s.message();
         if let (Some((sends, ..)), [t]) = (message, &s.call.tensors("tensors")[..]) {
             (s.moves, s.sent) = (Some(Moves::Send), Some(t.clone()));

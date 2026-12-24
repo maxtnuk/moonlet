@@ -102,6 +102,22 @@ impl Computer<'_> {
                 let Arg::List(all) = arg("dims") else { return None };
                 all.iter().map(|d| place(d, &x)).collect::<Option<Vec<_>>>()?.into_iter().try_fold(x, |x, d| x.lines(d, budget, |l| Some(l.iter().rev().copied().collect())))
             }
+            "prod" => over(read("self")?, &|l| l.iter().try_fold((1.0, 0.0), |a, b| cell("mul", digit, a, *b))),
+            "roll" => {
+                let x = read("self")?;
+                let (Arg::List(shifts), Arg::List(all)) = (arg("shifts"), arg("dims")) else { return None };
+                // without dimensions it goes through all cells in a row
+                if shifts.len() != all.len() || all.is_empty() {
+                    return None;
+                }
+                let each = shifts.iter().zip(all).map(|(n, d)| Some((n.whole()?, place(d, &x)?))).collect::<Option<Vec<_>>>()?;
+                each.into_iter().try_fold(x, |x, (n, d)| x.lines(d, budget, |l| {
+                    let mut l = l.to_vec();
+                    let by = n.rem_euclid(l.len().max(1) as i64) as usize;
+                    l.rotate_right(by);
+                    Some(l)
+                }))
+            }
             "scatter" | "scatter_add" if *arg("reduce") == Arg::None => {
                 let (x, add) = (read("self")?, op == "scatter_add");
                 let from = if *arg("src") == Arg::None { one(self.number("value")?) } else { read("src")? };
