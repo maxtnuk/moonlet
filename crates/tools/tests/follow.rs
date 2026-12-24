@@ -13,7 +13,7 @@ fn example(name: &str) -> String {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(name).display().to_string()
 }
 
-#[test_case(SYSTEM, "examples/followed/right", 0, "matches, if ", ""; "matches")]
+#[test_case(SYSTEM, "examples/followed/right", 1, "matches, if the inputs have the cells that the run says\n", "--inputs compares them"; "matches with a condition")]
 #[test_case(SYSTEM, "examples/followed/twice", 1, "different\n", "rank 0 1, matmul.py:27: all_reduce of y, which every rank has whole"; "different")]
 #[test_case("examples/matmul-4-cores.system.moonlet", "examples/followed/right", 1, "unclear\n", "4 devices, and there are logs of 2 ranks"; "another number of devices")]
 #[test_case("examples/matmul-2-chips-broken.system.moonlet", "examples/followed/right", 1, "unclear\n", "2 violations, so its types say nothing"; "violations")]
@@ -92,7 +92,7 @@ fn a_piece_that_is_not_said() {
     let right = with_logs("follow-unsaid", None, unsaid);
     let (code, out, _) = moonlet(&["follow", &example(SYSTEM), &right]);
     let taken = "matches, if the inputs have the cells that the system says\n  note: the run does not say which cells of W each rank has, and they are taken for those of the system. --inputs compares them\n";
-    assert_eq!((code, &out[..]), (0, taken));
+    assert_eq!((code, &out[..]), (1, taken));
     let (code, out, _) = moonlet(&["follow", &example(SYSTEM), &right, "--inputs", &inputs]);
     assert_eq!((code, &out[..]), (0, "matches\n"));
     let wrong = with_logs("follow-unsaid-wrong", Some(("rank1.W.npy", 19)), unsaid);
