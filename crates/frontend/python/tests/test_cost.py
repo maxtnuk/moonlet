@@ -10,6 +10,7 @@ from models import mlp
 
 from moonlet.cost import Hardware, estimate
 from moonlet.model import System, UpTo, build
+from moonlet.ops import cut, dot, join
 from moonlet.placement import Placement, compile
 from moonlet.topology import Level, Topology
 
@@ -36,8 +37,7 @@ def test_the_fastest():
     times = {axis: estimate(compile(P | {"chip": axis}), ALL).seconds for axis in ("ffn", "hidden", "tok")}
     assert best == P | {"chip": min(times, key=times.__getitem__)} and len(set(times.values())) == 3
     e = estimate(compile(best), ALL)
-    assert e.seconds == e.known == pytest.approx(sum(i.seconds for i in e.instructions)) and not e.unknown
-    assert str(e) == f"{e.seconds:.3e} s"
+    assert e.seconds == pytest.approx(e.known) and not e.unknown
 
 
 def test_an_instruction_without_a_time_is_no_fast_one():
@@ -53,6 +53,40 @@ def test_an_instruction_without_a_time_is_no_fast_one():
     no_bandwidth = P.on(Topology("chip", node=Level(2, "nvswitch"))) | {"chip": "ffn"}
     with pytest.raises(ValueError, match="bandwidth of nvswitch is unknown"):
         _ = estimate(compile(no_bandwidth), ALL).seconds
+
+
+def two_batches[all, tok, hidden, ffn, a, b](x: {all, hidden}, w1: {hidden, ffn}, d1: {ffn, hidden}, w2: {hidden, ffn}, d2: {ffn, hidden}):
+    p, q = cut(x, all, to=(a, b), sizes=(4096, 4096))
+    p1 = dot(dot(p, w1, over=hidden), d1, over=ffn)
+    p2 = dot(dot(p1, w2, over=hidden), d2, over=ffn)
+    q1 = dot(dot(q, w1, over=hidden), d1, over=ffn)
+    q2 = dot(dot(q1, w2, over=hidden), d2, over=ffn)
+    return join((p2, q2), (a, b), to=all)
+
+
+def test_what_is_hidden():
+    """Half of the batch is computed while a sum of the other half is on its way."""
+    model = build(two_batches, {"all": 8192, "hidden": 4096, "ffn": 16384})
+    p = Placement(model, Topology("chip", node=Level(8, "nvswitch", bw=900)), {"chip": "ffn"})
+    e = estimate(compile(p), ALL, loaded=True)
+    sums = [i for i in e.instructions if i.kind == "all_reduce"]
+    assert len(sums) == 4 and {i.seconds for i in e.instructions if i.kind == "load"} == {0.0}
+    # the sum before the second half is hidden, and the three others are not
+    assert e.hidden == pytest.approx(1 / 4)
+    assert e.seconds - e.overlapped == pytest.approx(sums[0].seconds)
+    assert [x.at for x in e.exposed] == [sums[0].at, sums[2].at, sums[3].at]
+    assert "waits for it" in e.exposed[0].why and "could be computed meanwhile" in e.exposed[0].why
+    assert str(e) == f"{e.seconds:.3e} s, overlapped {e.overlapped:.3e} s, 25% of the communication hidden"
+    alone = estimate(compile(Placement(MODEL, P.topology)), ALL)
+    assert alone.hidden is None and alone.exposed == () and alone.overlapped == alone.seconds
+    assert str(alone) == f"{alone.seconds:.3e} s, overlapped {alone.seconds:.3e} s"
+
+
+def test_without_a_time_nothing_is_said_about_overlap():
+    e = estimate(compile(P | {"chip": "ffn"}), Hardware(1e14, 2e12), loaded=True)
+    for name in ("seconds", "overlapped", "hidden", "exposed"):
+        with pytest.raises(ValueError, match="1 of .* have no time"):
+            getattr(e, name)
 
 
 def test_the_hardware(tmp_path):

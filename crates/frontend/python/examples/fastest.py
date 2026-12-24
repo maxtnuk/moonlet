@@ -14,7 +14,7 @@ HARDWARE = Hardware(
     muls_per_s=1e14,
     memory_bytes_per_s=2e12,
     latency={"nvswitch": 1e-6},
-    bytes_per_s={"softmax": 5e11, "load": 1e11},
+    bytes_per_s={"softmax": 5e11},
 )
 
 
@@ -33,12 +33,12 @@ if __name__ == "__main__":
     found, refused = {}, {}
     for axis in ("tok", "hidden", "head", "hd", "all", "heads"):
         try:
-            found[axis] = estimate(compile(p | {"chip": axis}), HARDWARE)
+            # the weights stay on the chips, so only the first run loads them
+            found[axis] = estimate(compile(p | {"chip": axis}), HARDWARE, loaded=True)
         except ModelError as e:
             refused[axis] = shorten(e.problems[0].message, 80)
-    print("      all  without load")
+    print("one by one  overlapped  hidden")
     for axis, e in sorted(found.items(), key=lambda one: one[1].seconds):
-        rest = sum(i.seconds for i in e.instructions if i.kind != "load")
-        print(f"{e.seconds * 1e6:6.1f} µs     {rest * 1e6:6.1f} µs  chip: {axis}")
+        print(f"{e.seconds * 1e6:7.1f} µs  {e.overlapped * 1e6:7.1f} µs  {e.hidden:6.0%}  chip: {axis}")
     for axis, why in refused.items():
         print(f"refused: chip: {axis} ({why})")

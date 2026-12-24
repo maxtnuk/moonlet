@@ -8,7 +8,7 @@ from pathlib import Path
 from . import _native
 from ._text import System
 
-__all__ = ["Estimate", "Hardware", "Timed", "estimate"]
+__all__ = ["Estimate", "Exposed", "Hardware", "Timed", "estimate"]
 
 
 @dataclass(frozen=True)
@@ -58,41 +58,89 @@ class Timed:
 
 
 @dataclass(frozen=True)
+class Exposed:
+    """A communication in which a device does not compute all the time."""
+
+    at: str
+    seconds: float
+    """How long it does not compute, on the device where that is longest."""
+    why: str
+    """What the device waits for, and what it could compute meanwhile."""
+
+
+@dataclass(frozen=True)
+class _Lanes:
+    """When the instructions run on every device."""
+
+    seconds: float
+    overlapped: float
+    hidden: float | None
+    exposed: tuple[Exposed, ...]
+
+
+@dataclass(frozen=True)
 class Estimate:
-    """The estimated times of all instructions of a plan."""
+    """The estimated times of a plan. If an instruction has no time, all but `known`, `unknown` and `instructions` raise `ValueError`:
+    without it the plan would look too fast."""
 
     instructions: tuple[Timed, ...] = field(repr=False)
+    _lanes: _Lanes | None = field(repr=False)
 
     @property
     def seconds(self) -> float:
-        """The sum. If an instruction has no time, this raises `ValueError`: without it the plan would look too fast."""
-        if self.unknown:
-            why = dict.fromkeys(f"{t.kind}: {t.why}" for t in self.unknown)
-            raise ValueError(
-                f"{len(self.unknown)} of {len(self.instructions)} instructions have no time, so there is no sum. {'. '.join(why)}"
-            )
-        return self.known
+        """Until the last device is done, if each does one line after the other. This is what `System.start` does."""
+        return self._all().seconds
+
+    @property
+    def overlapped(self) -> float:
+        """The same for devices that compute and communicate at the same time, which those of `System.start` do not. The order of the lines
+        stays, and each kind of link does one thing at a time."""
+        return self._all().overlapped
+
+    @property
+    def hidden(self) -> float | None:
+        """The part of the time of communication, from 0 to 1, in which the device computes too. `None` if nothing is communicated."""
+        return self._all().hidden
+
+    @property
+    def exposed(self) -> tuple[Exposed, ...]:
+        """The communication that is not hidden, or only in part."""
+        return self._all().exposed
 
     @property
     def known(self) -> float:
-        """The sum of those that have a time."""
+        """The sum of the instructions that have a time."""
         return sum((t.seconds for t in self.instructions if t.seconds is not None), 0.0)
 
     @property
     def unknown(self) -> tuple[Timed, ...]:
-        """Those that have none."""
+        """The instructions that have none."""
         return tuple(t for t in self.instructions if t.seconds is None)
 
+    def _all(self) -> _Lanes:
+        if self._lanes:
+            return self._lanes
+        why = dict.fromkeys(f"{t.kind}: {t.why}" for t in self.unknown)
+        raise ValueError(
+            f"{len(self.unknown)} of {len(self.instructions)} instructions have no time, so the plan has none. {'. '.join(why)}"
+        )
+
     def __str__(self) -> str:
-        return f"{self.known:.3e} s" + (f" (+ {len(self.unknown)} without a time)" if self.unknown else "")
+        if not self._lanes:
+            return f"{self.known:.3e} s (+ {len(self.unknown)} without a time)"
+        hidden = "" if self.hidden is None else f", {self.hidden:.0%} of the communication hidden"
+        return f"{self.seconds:.3e} s, overlapped {self.overlapped:.3e} s{hidden}"
 
 
-def estimate(plan: System, hardware: Hardware | os.PathLike[str]) -> Estimate:
-    """Estimates how long each instruction of a plan takes, with the model `basic` of `moonlet-cost`. A `Path` is a file with the constants.
+def estimate(plan: System, hardware: Hardware | os.PathLike[str], *, loaded: bool = False) -> Estimate:
+    """Estimates how long a plan takes, with the model `basic` of `moonlet-cost`. A `Path` is a file with the constants.
 
-    The sum is not the running time: it does not know what overlaps. How far off it is was measured only on one CPU. An axis
-    that is `UpTo` counts with the most that it can be. A plan that cannot be counted raises `ValueError`."""
+    With `loaded`, the inputs are on the devices already, and `load` takes no time: this is every run but the first, if they stay there.
+
+    Nothing is measured, and how far off the times are is known only for one CPU. An axis that is `UpTo` counts with the most that it
+    can be. A plan that cannot be counted raises `ValueError`."""
     if not isinstance(plan, System):
         raise TypeError(f"estimate needs a plan, which compile(placement) makes, not {plan!r}")
     known = hardware if isinstance(hardware, Hardware) else Hardware.of(hardware)
-    return Estimate(tuple(Timed(*one) for one in _native.estimate(plan.text, known._constants())))
+    timed, lanes = _native.estimate(plan.text, known._constants(), loaded)
+    return Estimate(tuple(Timed(*one) for one in timed), _Lanes(*lanes[:3], tuple(Exposed(*one) for one in lanes[3])) if lanes else None)
