@@ -150,16 +150,11 @@ impl Run<'_> {
         Some(Spread { how, parts, sent })
     }
 
-    /// `false` if the tensors of the ranks do not fit each other.
-    pub(super) fn meet_spread(&mut self, calls: &[(usize, usize)], places: &[String]) -> bool {
-        let of = |(r, k): &(usize, usize)| &self.ranks[*r].started[*k];
-        let Some(all) = calls.iter().map(|c| of(c).spread.as_ref()).collect::<Option<Vec<&Spread>>>() else { return false };
-        let (how, reduce) = (all[0].how, of(&calls[0]).reduce.clone().unwrap_or_default());
-        let elem = &all[0].sent[0].dtype;
-        // what rank `j` gets from each
-        let shapes = |j: usize| all.iter().map(|x| &x.parts[j].shape).collect::<Vec<_>>();
-        let fits = calls.iter().enumerate().all(|(j, c)| {
-            let (from, targets) = (shapes(j), &of(c).targets);
+    fn fit(&self, calls: &[(usize, usize)], all: &[&Spread]) -> bool {
+        let (how, elem) = (all[0].how, &all[0].sent[0].dtype);
+        calls.iter().enumerate().all(|(j, (r, k))| {
+            let from: Vec<&Vec<usize>> = all.iter().map(|x| &x.parts[j].shape).collect();
+            let targets = &self.ranks[*r].started[*k].targets;
             let same = from.iter().all(|s| **s == *from[0]) && all.iter().all(|x| x.sent[0].dtype == *elem) && targets.iter().all(|t| t.dtype == *elem);
             same && match (how, &targets[..]) {
                 (_, []) => true,
@@ -168,8 +163,39 @@ impl Run<'_> {
                 (How::Swap, all) => all.len() == from.len() && all.iter().all(|t| t.shape == *from[0]),
                 _ => false,
             }
-        });
-        if !fits {
+        })
+    }
+
+    /// What one rank has afterwards in one tensor. `own`: what each rank gives it. `first`: any tensor that is sent, for the type.
+    fn received(&self, how: How, reduce: &str, own: &[&Part], first: &Tensor, place: &str) -> Got {
+        let given = own.iter().map(|p| p.known.clone()).collect::<Result<Vec<_>, Lost>>();
+        let nodes = own.iter().map(|p| p.node).collect::<Option<Vec<usize>>>();
+        let shape = own[0].shape.clone();
+        match how {
+            How::Sum => {
+                let known = given.and_then(|given| {
+                    let sum = |p: &Piece| Piece::reduced(&given.iter().map(|g| p.like(g, true)).collect::<Option<Vec<_>>>()?).ok();
+                    let sums: Vec<Piece> = if reduce == "sum" { given[0].iter().filter_map(sum).collect() } else { vec![] };
+                    if sums.is_empty() { Err(Lost::new(false, format!("{reduce} of the ranks' pieces of {}", self.program.name(&given[0][0])), place)) } else { Ok(self.program.alike(sums)) }
+                });
+                (known, nodes.map(|parts| Node::Reduced { how: reduce.into(), parts, out: Tensor { shape, ..first.clone() } }), None)
+            }
+            How::Swap => {
+                let known = given.and_then(|given| {
+                    let row = |p: &Piece| if p.dims.is_empty() { p.viewed(&[1]) } else { Some(p.clone()) };
+                    self.program.joined(&given, row, 0).map_err(|(_, why)| Lost::new(false, why, place))
+                });
+                (known, nodes.map(|parts| Node::Gathered { parts, out: Tensor { shape: rows(&shape, own.len()), ..first.clone() } }), None)
+            }
+        }
+    }
+
+    /// `false` if the tensors of the ranks do not fit each other.
+    pub(super) fn meet_spread(&mut self, calls: &[(usize, usize)], places: &[String]) -> bool {
+        let of = |(r, k): &(usize, usize)| &self.ranks[*r].started[*k];
+        let Some(all) = calls.iter().map(|c| of(c).spread.as_ref()).collect::<Option<Vec<&Spread>>>() else { return false };
+        let (how, reduce) = (all[0].how, of(&calls[0]).reduce.clone().unwrap_or_default());
+        if !self.fit(calls, &all) {
             return false;
         }
         let first = (*all[0].sent[0]).clone();
@@ -181,26 +207,7 @@ impl Run<'_> {
                 made.push(own.iter().map(|p| (p.known.clone(), None, p.node)).collect());
                 continue;
             }
-            let given = own.iter().map(|p| p.known.clone()).collect::<Result<Vec<_>, Lost>>();
-            let nodes = own.iter().map(|p| p.node).collect::<Option<Vec<usize>>>();
-            let shape = own[0].shape.clone();
-            made.push(vec![match how {
-                How::Sum => {
-                    let known = given.and_then(|given| {
-                        let sum = |p: &Piece| Piece::reduced(&given.iter().map(|g| p.like(g, true)).collect::<Option<Vec<_>>>()?).ok();
-                        let sums: Vec<Piece> = if reduce == "sum" { given[0].iter().filter_map(sum).collect() } else { vec![] };
-                        if sums.is_empty() { Err(Lost::new(false, format!("{reduce} of the ranks' pieces of {}", self.program.name(&given[0][0])), place)) } else { Ok(self.program.alike(sums)) }
-                    });
-                    (known, nodes.map(|parts| Node::Reduced { how: reduce.clone(), parts, out: Tensor { shape, ..first.clone() } }), None)
-                }
-                How::Swap => {
-                    let known = given.and_then(|given| {
-                        let row = |p: &Piece| if p.dims.is_empty() { p.viewed(&[1]) } else { Some(p.clone()) };
-                        self.program.joined(&given, row, 0).map_err(|(_, why)| Lost::new(false, why, place))
-                    });
-                    (known, nodes.map(|parts| Node::Gathered { parts, out: Tensor { shape: rows(&shape, own.len()), ..first.clone() } }), None)
-                }
-            }]);
+            made.push(vec![self.received(how, &reduce, &own, &first, place)]);
         }
         let cells: usize = all[0].parts.iter().map(|p| p.shape.iter().product::<usize>()).sum();
         // for a sum, what it is afterwards, and otherwise what each rank gave
