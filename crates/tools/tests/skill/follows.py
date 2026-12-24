@@ -21,7 +21,7 @@ from pairs import Model, numbers, pairs, whole
 # All others are `matches`.
 KNOWN = {
     "looks equal": "zeros at_least equal choose lower cumsum cummax",
-    "unclear": "copies leaky largest variance logsumexp gather write"
+    "unclear": "copies largest logsumexp gather write"
     " one_hot scatter_add scatter experts flip conv conv_all pool fill",
     "different": "",  # would be a mistake of follow: the values are the same
 }
