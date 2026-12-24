@@ -2,7 +2,7 @@
 
 #![allow(dead_code, reason = "not every test file uses everything")]
 
-use moonlet::{dtype::Precision, ops, Size, SystemFile};
+use moonlet::{dtype::Precision, Size, SystemFile};
 use moonlet_runtime::{assemble, npy, Device, Format, Ready, Reason, Tensor, Transport, Watch};
 use moonlet_split::{DeviceProgram, RunPlan};
 use moonlet_tcp::{Host, Run, Tcp};
@@ -197,15 +197,20 @@ pub fn inputs(dir: &Path, text: &str, seed: u64) -> (PathBuf, Vec<(String, Tenso
         let folder = section.name().map_or(folder.clone(), |n| folder.join(n.as_str()));
         std::fs::create_dir_all(&folder).unwrap();
         for p in section.program.instrs {
-            let ops::Kind::Load { source, .. } = p.instr.op.kind() else { continue };
+            let Some(moonlet::Loaded { source, ty, .. }) = p.instr.loaded() else { continue };
+            let (name, file) = (source.to_string(), folder.join(format!("{source}.npy")));
+            if file.exists() {
+                // several lines can each read one entry of an input
+                continue;
+            }
             let size = |s: &Size| if let Size::Exact(n) = s { *n } else { panic!("no size") };
-            let shape: Vec<_> = p.instr.out.ty.axes.iter().map(|a| size(&a.size)).collect();
-            let format = Format::standard(p.instr.out.ty.elem.dtype.name());
-            let whole = p.instr.out.ty.elem.dtype.precision() == Precision::Whole;
+            let shape: Vec<_> = ty.axes.iter().map(|a| size(&a.size)).collect();
+            let format = Format::standard(ty.elem.dtype.name());
+            let whole = ty.elem.dtype.precision() == Precision::Whole;
             let mut cell = || if whole { (random.number() * 128.0).floor() } else { random.number() };
             let x = format.round(Tensor::new(shape.clone(), (0..shape.iter().product()).map(|_| cell()).collect())).unwrap();
-            npy::write(&folder.join(format!("{source}.npy")), &x, &format).unwrap();
-            made.push((source.to_string(), x));
+            npy::write(&file, &x, &format).unwrap();
+            made.push((name, x));
         }
     }
     (folder, made)

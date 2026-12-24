@@ -65,7 +65,10 @@ pub(crate) struct Exprs {
 
 impl Exprs {
     pub(crate) fn add(&mut self, e: Expr) -> Id {
-        let e = e.ordered();
+        let e = match self.swapped(&e) {
+            Some((first, then)) => Expr { reads: vec![self.add(first)], ..then },
+            None => e.ordered(),
+        };
         if let Some(id) = self.ids.get(&e) {
             return *id;
         }
@@ -82,7 +85,17 @@ impl Exprs {
 
     /// The number of an expression that is there.
     pub(crate) fn find(&self, e: Expr) -> Option<Id> {
+        if let Some((first, then)) = self.swapped(&e) {
+            return self.find(Expr { reads: vec![self.find(first)?], ..then });
+        }
         self.ids.get(&e.ordered()).copied()
+    }
+
+    /// An entry of an entry, along the axes in the order of their names: entry 1 of `n` of entry 0 of `m` is entry 0 of `m` of entry 1 of `n`. `None` if
+    /// `e` is that already, or something else.
+    fn swapped(&self, e: &Expr) -> Option<(Expr, Expr)> {
+        let of = self.all.get(*e.reads.first()?).filter(|of| of.op == "select" && e.op == "select" && e.attrs[0] < of.attrs[0])?;
+        Some((Expr { reads: of.reads.clone(), ..e.clone() }, of.clone()))
     }
 
     pub(crate) fn get(&self, id: Id) -> &Expr {
@@ -158,6 +171,24 @@ mod tests {
         assert_ne!(all.add(e("lookup", &["a"], &[x, y])), all.add(e("lookup", &["a"], &[y, x])));
         assert_ne!(all.add(e("flatten", &["a", "b", "c"], &[x])), all.add(e("flatten", &["b", "a", "c"], &[x])));
     }
+
+    /// Entries along several axes, whichever is taken first.
+    #[test]
+    fn an_entry_of_an_entry() {
+        let mut all = Exprs::default();
+        let x = all.add(e("input", &["x"], &[]));
+        let taken = |all: &mut Exprs, axes: &[(&str, usize)]| axes.iter().fold(x, |of, (axis, k)| all.add(Expr::select(of, axis, *k, "f32".into())));
+        let want = taken(&mut all, &[("a", 0), ("b", 1), ("c", 2)]);
+        for axes in [[("c", 2), ("b", 1), ("a", 0)], [("b", 1), ("c", 2), ("a", 0)], [("c", 2), ("a", 0), ("b", 1)]] {
+            assert_eq!(taken(&mut all, &axes), want, "{axes:?}");
+        }
+        assert_ne!(taken(&mut all, &[("c", 2), ("b", 0), ("a", 1)]), want);
+        let b = all.add(Expr::select(x, "b", 1, "f32".into()));
+        let ab = all.add(Expr::select(b, "a", 0, "f32".into()));
+        assert_eq!(all.find(Expr::select(b, "a", 0, "f32".into())), Some(ab));
+        assert_eq!(all.find(Expr::select(b, "a", 3, "f32".into())), None);
+    }
+
     /// `y = silu(x)`, `z = y * w`, `v = z + position`: what is missing is as near to the result as what is there allows.
     #[test_case(&["x", "w"], "v" => (vec!["x", "w", "y", "z", "p", "v"], None); "all inputs")]
     #[test_case(&["y", "w"], "z" => (vec!["w", "y", "z"], None); "nothing before what is given")]

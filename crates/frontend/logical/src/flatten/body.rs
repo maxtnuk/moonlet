@@ -2,7 +2,7 @@
 
 use super::value::{Tensor, Val};
 use super::Res;
-use crate::flat::{Compute, LineName, Site};
+use crate::flat::{is_direct, Compute, LineName, Site};
 use crate::syntax::{Expr, Function, Ident, Layers, Named, Pos};
 use moonlet::dtype::Elem as Stored;
 use std::collections::{BTreeMap, HashMap};
@@ -64,10 +64,22 @@ pub(super) struct Weight {
 }
 
 impl Weight {
+    /// Whether the function gets it by itself, and not in a group of weights such as `p.w`.
+    pub(super) fn is_direct(&self) -> bool {
+        is_direct(&self.path)
+    }
+
     /// The inputs of the flat function that this becomes: all of it (`None`), or single entries.
     pub(super) fn parts(&self) -> impl Iterator<Item = Option<(&String, usize)>> {
         let all = self.whole || self.entries.is_empty();
         all.then_some(None).into_iter().chain(self.entries.keys().map(|n| Some((self.axis.as_ref()?, *n))))
+    }
+}
+
+impl Body {
+    /// Whether this is an input of which each entry has a file of its own.
+    pub(super) fn has_own_files(&self, id: usize) -> bool {
+        self.input_of.get(&id).is_some_and(|i| !self.inputs[*i].is_direct())
     }
 }
 

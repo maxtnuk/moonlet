@@ -62,8 +62,14 @@ impl<'a> Model<'a> {
         let mut r = Reader { exprs, flat, origins: HashMap::new(), named: HashMap::new() };
         let mut given = vec![];
         for i in &f.inputs {
-            let id = r.exprs.add(Expr::input(&i.value.name, i.value.elem.to_string()));
-            r.origin(id, "", i.value.clone(), &i.site, None, None);
+            // an entry of an input is the same as one that a line of the model reads
+            let whole = i.whole.as_ref().unwrap_or(&i.value);
+            let mut id = r.exprs.add(Expr::input(&whole.name, whole.elem.to_string()));
+            r.origin(id, "", whole.clone(), &i.site, None, None);
+            if let (Some(_), Some((axis, n))) = (&i.whole, &i.entry) {
+                id = r.exprs.add(Expr::select(id, axis, *n, i.value.elem.to_string()));
+                r.origin(id, "", i.value.clone(), &i.site, None, i.entry.clone());
+            }
             given.push(Held::One(id));
         }
         let mut returned = vec![];

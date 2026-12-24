@@ -243,18 +243,29 @@ class Model:
         said = self.moonlet("compile", folder / "one.place.moonlet", "-o", folder / "one.system.moonlet")
         print(said.replace(f"{folder}/", ""), end="")
         self.text = (folder / "one.system.moonlet").read_text()
-        self.inputs, self.steps, self.shape = {}, [], {}
+        # `along`: the axis of which `repeat` reads one entry in each round, and its number in the input, if there is one such axis
+        self.inputs, self.along, self.steps, self.shape = {}, {}, [], {}
         for line in self.text.splitlines():
             if m := re.fullmatch(r"  \w+:\S+: (\w+) (.*?) → (.*?)(?:  after\(.*\))?", line):
                 made = [(v[1], self.axes(v[2]), v[3]) for v in VALUE.finditer(m[3])]
                 self.shape |= {name: (axes, kind) for name, axes, kind in made}
                 if m[1] == "load":
-                    self.inputs |= {name: (axes, kind) for name, axes, kind in made}
+                    self.load(m[2].removesuffix(" ← ext"), *made[0][1:])
                 else:
                     self.steps.append((f"{m[1]} {m[2]}", [name for name, _, _ in made]))
             elif line.startswith("  return "):
                 self.returns = line.removeprefix("  return ").split(", ")
         self.parts = self.split(self.text)
+
+    def load(self, source, axes, kind):
+        """`load w[layer:4=0, h]` reads one entry of the input `w`. The value has the sizes of the other axes."""
+        name, inside = re.fullmatch(r"([^\s\[]+)(?:\[(.*)\])?", source).groups()
+        if inside is not None:
+            sizes, file = dict(axes), [re.fullmatch(r"([^:]+)(?::(\d+)=\d+)?", a).groups() for a in inside.split(", ")]
+            axes = [(a, size or sizes[a]) for a, size in file]
+            if len(one := [k for k, (_, size) in enumerate(file) if size]) == 1:
+                self.along[name] = (file[one[0]][0], one[0])
+        self.inputs[name] = (axes, kind)
 
     def once(self, note):
         """Something that is not proven."""
@@ -368,17 +379,26 @@ def split(own, x, parts, axes):
 
 def assign(model, run, table):
     """The tensor of the module for each input of the model."""
-    # what `repeat` reads has a number for each round: p_w@0 for weights, x_l0 for others
+    # a weight that `repeat` reads has a number for each round: p_w@0, or p_w_l0. Another input is one file for all rounds, and the module can have
+    # a tensor for each
     parts = {}
     for name, (axes, kind) in model.inputs.items():
         if m := re.search(PART, name):
             parts.setdefault(name[: m.start()], {})[int(m[1])] = (name, axes, kind)
-    found, whose, left = {}, {}, []
+    found, whose, left, rounds = {}, {}, [], {}
 
     def give(name, own, x):
         if name in whose:
             raise Stop(f"{whose[name]} and {own} are both {name}")
         found[name], whose[name] = x, own
+
+    def put(name, one, own, x):
+        if one is None:
+            give(name, own, x)
+        elif one in rounds.setdefault(name, {}):
+            raise Stop(f"{rounds[name][one][0]} and {own} are both entry {one} of {name}")
+        else:
+            rounds[name][one] = own, x
 
     for own, x in run.given:
         used = False
@@ -391,23 +411,36 @@ def assign(model, run, table):
             m = re.search(PART, name)
             if m and name not in model.inputs and int(m[1]) in parts.get(name[: m.start()], {}):
                 name = parts[name[: m.start()]][int(m[1])][0]
+            one = None
+            if m and name not in model.inputs and (stack := name[: m.start()]) in model.along:
+                name, one = stack, int(m[1])
             if name not in model.inputs:
                 continue
             used = True
             have, kind = model.inputs[name]
+            if one is not None:
+                have = [a for k, a in enumerate(have) if k != model.along[name][1]]
             want, y = [n for n, _ in have], x
             if axes is not None:
                 y, axes = apart(x, axes, dict(have))
             if axes is None:
-                give(name, own[0], x)
+                put(name, one, own[0], x)
             elif sorted(axes) != sorted(want) or len(axes) != y.ndim:
                 raise Stop(
                     f"names: {own[0]} has the shape {list(x.shape)} and the axes [{', '.join(axes)}], and {name} of the model is {shown(have, kind)}"
                 )
             else:
-                give(name, own[0], y.transpose([axes.index(n) for n in want]))
+                put(name, one, own[0], y.transpose([axes.index(n) for n in want]))
         if not used:
             left.append((own[0], x.shape))
+    for name, each in rounds.items():
+        (axis, at), (have, _) = model.along[name], model.inputs[name]
+        if (n := int(have[at][1])) != len(each) or max(each) >= n:
+            raise Stop(f"{name} has {n} entries of {axis}, and the module has tensors for {', '.join(map(str, sorted(each)))}")
+        for own, x in each.values():
+            if not fits(x.shape, rest := [a for k, a in enumerate(have) if k != at]):
+                raise Stop(f"{own} is {list(x.shape)} in the module, and an entry of {name} is {shown(rest, model.inputs[name][1])} in the model")
+        give(name, ", ".join(own for own, _ in each.values()), np.stack([each[k][1] for k in range(n)], at))
     missing = [f"  {n} : {shown(*s)}" for n, s in model.inputs.items() if n not in found]
     if missing:
         free = [f"  {n}  {list(s)}" for n, s in left]
@@ -590,22 +623,36 @@ def trace(model, run, inputs):
 
 
 def exchanges(model, run, inputs, orders):
-    """Exchanges inputs of the same shape. If nobody notices, the comparison says nothing about which is which."""
-    alike = {}
+    """Exchanges inputs of the same shape, and the entries of one that `repeat` reads one by one. If nobody notices, the comparison says nothing about
+    which is which."""
+    alike, places = {}, {}
     for name, x in inputs.items():
-        if x.size > 1:
-            alike.setdefault((x.shape, x.dtype.str), []).append(name)
+        if name in model.along:
+            axis, at = model.along[name]
+            places |= {f"{name}[{axis}={k}]": (name, (slice(None),) * at + (k,)) for k in range(x.shape[at])}
+        else:
+            places[name] = (name, ...)
+    for place, (name, at) in places.items():
+        if (x := inputs[name][at]).size > 1:
+            alike.setdefault((x.shape, x.dtype.str), []).append(place)
+
+    def exchanged(a, b):
+        (of_a, at_a), (of_b, at_b) = places[a], places[b]
+        new = inputs | {name: inputs[name].copy() for name in {of_a, of_b}}
+        new[of_a][at_a], new[of_b][at_b] = inputs[of_b][at_b], inputs[of_a][at_a]
+        return new
+
     pairs = [p for names in alike.values() for p in itertools.combinations(names, 2)]
     if len(pairs) > MOST_PAIRS:
         print(f"  only {MOST_PAIRS} of {len(pairs)} pairs of the same shape are exchanged")
         step = len(pairs) / MOST_PAIRS
         pairs = [pairs[int(k * step)] for k in range(MOST_PAIRS)]
     for a, b in pairs:
-        if np.array_equal(inputs[a], inputs[b], equal_nan=True):
+        if np.array_equal(*(inputs[name][at] for name, at in (places[a], places[b])), equal_nan=True):
             model.once(f"{a} and {b} have the same numbers, so nothing shows which is which. Let example() give each its own")
             continue
         try:
-            _, same = compare(model, run, model.run(inputs | {a: inputs[b], b: inputs[a]}), orders)
+            _, same = compare(model, run, model.run(exchanged(a, b)), orders)
         except Stop:
             same = False  # such as a number that is no row of the other table
         print(f"  {a} and {b} exchanged: {'NOT NOTICED' if same else 'noticed'}")

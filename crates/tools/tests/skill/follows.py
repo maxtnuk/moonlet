@@ -17,7 +17,7 @@ from argparse import Namespace
 from pathlib import Path
 
 import torch
-from pairs import Model, numbers, pairs, whole
+from pairs import Model, numbers, pairs
 
 # All others are `matches`.
 KNOWN = {
@@ -41,11 +41,8 @@ def follow(f, name, text, folder):
         model = Model(Namespace(moonlet=sys.argv[2], device_program=[], model=file, function=name), work)
     torch.manual_seed(0)
     args, names = [], {}
-    for own, (to, (axes, kind)) in zip(f.__code__.co_varnames, whole(model.inputs).items(), strict=False):
+    for own, (to, (axes, kind)) in zip(f.__code__.co_varnames, model.inputs.items(), strict=False):
         value = numbers(axes, kind)
-        if to not in model.inputs:  # `repeat` reads parts of it, and a program has a tensor for each
-            value, axes, own = list(value.unbind()), axes[1:], own + ".{n}"
-            to += "" if f"{to}@0" in model.inputs else "_l{n}"
         args.append(value)
         # of two axes with the same size, the log has to say which is which
         names[own] = to + (f"[{', '.join(axis for axis, _ in axes)}]" if axes else "")

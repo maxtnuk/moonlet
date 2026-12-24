@@ -485,6 +485,7 @@ fn all_layers_as_a_tensor(model: &str) -> Vec<String> {
 #[test_case("two(x, w):\n  x = x * w\n  return x, silu(x)\nf(x : {h}, w : {l, h}):\n  y, all = repeat two over l (x ; w * 2)\n  return y, all\n", "  y, all = repeat two over l (x ; y_mul)\n"; "several results")]
 #[test_case("two(x, z):\n  return z, x\nf(x : {h}, z : {h}):\n  y, u = repeat two over l (x, z ;)\n  return y, u\n", "  y, u = repeat two over l (x, z ;)\n"; "several values go from layer to layer, and nothing else")]
 #[test_case("g(x, w):\n  return x * w\nf(x : {h}, w : {l, h}):\n  return repeat g over l (x ; w * 2)\n", "  f = repeat g over l (x ; mul)\n"; "entries of a value that is computed")]
+#[test_case("two(x, w):\n  return x * w, silu(x)\nf(x : {h}, w : {l, h}):\n  y, all = repeat two over l (x ; w)\n  return y, all\n", "  y, all = repeat two over l (x ; w)\n"; "entries of an input")]
 fn layers_as_a_loop(model: &str, line: &str) {
     let text = format!("dim l:3, h:4\n{model}");
     let looped = |text: &str| flatten(&read(text), Options { loops: true, ..Options::default() }).unwrap().0;
@@ -499,12 +500,12 @@ fn layers_as_a_loop(model: &str, line: &str) {
 
 /// Layers that are written out all the same leave no trace of a function that was looked at.
 #[test_case("both(x, w):\n  return x * w, outer(x, position(l) * 1)\nf(x : {h} i32, w : {l, h} i32):\n  y, all = repeat both over l (x ; w * 2)\n  return y, all[l=1]\n"; "results that are no tensor")]
-#[test_case("both(x, w):\n  return x * w, silu(x)\nf(x : {h}, w : {l, h}):\n  y, all = repeat both over l (x ; w)\n  return y, all\n"; "entries of an input")]
-#[test_case("in(x, w):\n  return x * w\nboth(x, w):\n  x = repeat in over h (x ; w)\n  return x, silu(x)\nf(x : {n:2}, w : {h, n}):\n  y, all = repeat both over l (x ; w)\n  return y, all\n"; "entries of an input in a layer")]
+#[test_case("both(x, w):\n  return x * w, silu(x)\nparams W:\n  w : {l, h}\nf(x : {h}, p : W):\n  y, all = repeat both over l (x ; p.w)\n  return y, all\n"; "entries of a weight")]
+#[test_case("in(x, w):\n  return x * w\nboth(x, w):\n  x = repeat in over h (x ; w)\n  return x, silu(x)\nparams W:\n  w : {h, n}\nf(x : {n:2}, p : W):\n  y, all = repeat both over l (x ; p.w)\n  return y, all\n"; "entries of a weight in a layer")]
 #[test_case("both(x, w):\n  return x * w, silu(x)\nf(x : {n:2}, w : {h:4, n}):\n  y, all = repeat both over h[1..3] (x ; w * 1)\n  return y, all[h=2]\n"; "some of the layers")]
 #[test_case("both(x, w):\n  return x * w, silu(x)\nf(x : {n:2}, w : {n, one:1}):\n  y, all = repeat both over one (x ; w * 1)\n  return y, all\n"; "one layer")]
 #[test_case("g(x, w):\n  return x * w\nf(x : {h}, w : {l, h}):\n  v = w * 2\n  all = g(shift(all, l, +1, fill=x), v)\n  return all\n"; "the older form, whose result is that of all layers")]
-#[test_case("g(x, w):\n  return x * w, silu(x)\nf(x : {h}, w : {l, h}):\n  y, all = repeat g over l (x ; w)\n  z, more = repeat g over l (y ; all)\n  return z, more\n"; "values of layers that are written out")]
+#[test_case("g(x, w):\n  return x * w, silu(x)\nparams W:\n  w : {l, h}\nf(x : {h}, p : W):\n  y, all = repeat g over l (x ; p.w)\n  z, more = repeat g over l (y ; all)\n  return z, more\n"; "values of layers that are written out")]
 fn layers_that_are_no_loop(model: &str) {
     let text = format!("dim l:3, h:4\n{model}");
     let looped = flatten(&read(&text), Options { loops: true, ..Options::default() }).unwrap().0;

@@ -135,6 +135,10 @@ pub(crate) struct ValueInfo {
     pub(crate) path: String,
     /// The layer that it belongs to, if layers were written out one by one.
     pub(crate) entry: Option<(AxisId, usize)>,
+    /// Whether it is an input that the function gets by itself, and not in a group of weights.
+    pub(crate) direct: bool,
+    /// The input that it is this entry of, with all axes, if one file has all entries.
+    pub(crate) whole: Option<(String, Vec<AxisId>)>,
     pub(crate) axes: Vec<AxisId>,
     pub(crate) elem: Elem,
     /// Axes that are divided differently here than in other values.

@@ -21,4 +21,17 @@ net(x : {tok, hidden}, p : Net):
 
 The axis can also be [that of the tokens](tokens.md).
 
-If the layers are all of an axis and one value goes through, they stay a function in the output. Otherwise they are written out one by one, and each line ends with its layer: `# layer=3`. A `repeat` in a function that is itself repeated is always written out. With `Options::loops`, which `moonlet compile --loops` sets, more layers stay a function: those that give several values, or read entries of a value that is computed. The output then has a line like `last, all = repeat step over tok (S ; k_mul, v)`.
+## Files
+
+`moonlet run --inputs` reads the weights of the layers from these files:
+
+| In the model | Files |
+|---|---|
+| `f(x : {h}, w : {layer:4, h})` | `w.npy`, with all layers |
+| `f(x : {h}, p : W over layer)`, and `W` has `w : {h}` | `p_w@0.npy` to `p_w@3.npy`, one for each layer |
+
+A device reads only its own layers from `w.npy`. The file always has all of them, also if the model repeats only `layer[0..2]`.
+
+## In the output
+
+If the layers are all of an axis and one value goes through, they stay a function in the output. Otherwise they are written out one by one, and each line ends with its layer: `# layer=3`. A `repeat` in a function that is itself repeated is always written out. With `Options::loops`, which `moonlet compile --loops` sets, more layers stay a function: those that give several values, or read entries of an input or of a value that is computed. The output then has a line like `last, all = repeat step over tok (S ; k_mul, v)`.

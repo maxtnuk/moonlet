@@ -143,7 +143,7 @@ impl<'a> Checker<'a> {
         if self.options.loops && !w.body.repeated && full && to > from && whole && !r.stacked {
             let mut inputs = vec![];
             others.iter().for_each(|v| v.leaves("", &mut |_, t| inputs.extend(t.axes.contains(&axis).then_some(t.id))));
-            if let Some(id) = inputs.into_iter().find(|id| w.body.input_of.contains_key(id)) {
+            if let Some(id) = inputs.into_iter().find(|id| w.body.has_own_files(*id)) {
                 self.own_entries(&w.body.values[id].wish.name, function, pos);
             } else if let Some(all) = self.keep_loop(r, &callee, &cur, &others, w)? {
                 return Ok(all);
@@ -221,7 +221,7 @@ impl<'a> Checker<'a> {
         let mut given = vec![];
         cur.iter().chain(others).for_each(|v| v.leaves("", &mut |_, t| given.push(t.id)));
         // the inputs of which a repeat in `g` reads single entries
-        let split = |(_, _, parts): &Layer| given.iter().zip(parts).find(|(id, p)| w.body.input_of.contains_key(id) && p.iter().any(|p| p.is_some())).map(|(id, _)| *id);
+        let split = |(_, _, parts): &Layer| given.iter().zip(parts).find(|(id, p)| w.body.has_own_files(**id) && p.iter().any(|p| p.is_some())).map(|(id, _)| *id);
         let joins = |all: &[Tensor]| all.iter().skip(carried).all(|t| !t.axes.contains(&axis) && t.stored().dtype.adds());
         let before = self.before();
         let made = self.function(g, args, inner, carried)?;
@@ -250,7 +250,7 @@ impl<'a> Checker<'a> {
         self.make_all(w, "", pos, made, reads, call).map(Some)
     }
 
-    /// Written out, each entry of an input is an input of its own, `w_l0`, and a loop must not ask for other files.
+    /// Written out, each entry of a weight is an input with a file of its own, `p_w_l0`, and a loop must not ask for other files.
     fn own_entries(&mut self, input: &str, function: &Ident, pos: Pos) {
         self.warn(pos, format!("the layers of {function} are written one by one and not as a loop: {input} is an input of which single entries are read"));
     }

@@ -6,7 +6,7 @@ mod common;
 
 use common::*;
 use moonlet::dtype::Elem;
-use moonlet::ops::{Attr, Kind};
+use moonlet::ops::Attr;
 use moonlet::{Name, Size, SystemFile, Type};
 use moonlet_cpu::Cpu;
 use moonlet_device::Parts;
@@ -282,7 +282,8 @@ fn given(dir: &Path, text: &str, n: usize) -> PathBuf {
     let (folder, mut random) = (dir.join("inputs"), Random(1));
     for section in SystemFile::parse("test", text).unwrap().sections {
         for p in &section.program.instrs {
-            let (Kind::Load { source, .. }, ty) = (p.instr.op.kind(), &p.instr.out.ty) else { continue };
+            let Some(moonlet::Loaded { source, ty, .. }) = p.instr.loaded() else { continue };
+            let ty = &ty;
             let format = Format::new(ty, standard_codec(&*ty.elem.dtype).unwrap());
             let whole = ty.elem.dtype.precision() == moonlet::dtype::Precision::Whole;
             let mut cell = || if whole { (random.number().abs() * 4.0).floor() } else { random.number() };
@@ -295,7 +296,11 @@ fn given(dir: &Path, text: &str, n: usize) -> PathBuf {
             let x = format.round(Tensor::new(shape.clone(), (0..shape.iter().product()).map(|_| cell()).collect())).unwrap();
             let folder = section.name().map_or(folder.clone(), |n| folder.join(n.as_str()));
             std::fs::create_dir_all(&folder).unwrap();
-            npy::write(&folder.join(format!("{source}.npy")), &x, &format).unwrap();
+            let file = folder.join(format!("{source}.npy"));
+            // several lines can each read one entry of an input
+            if !file.exists() {
+                npy::write(&file, &x, &format).unwrap();
+            }
         }
     }
     folder

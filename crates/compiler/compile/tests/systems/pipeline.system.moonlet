@@ -6,33 +6,33 @@ topology
 program
   chip:ld1: load ids ← ext → ids : {tok:4} i32 ^ @node:0
   chip:ld2: load E ← ext → E : {vocab:32/chip, hidden:16} f32 ^node @node:0
-  chip:ld1@0: load w1@0 ← ext → w1@0 : {hidden:16} f32 ^ @node:0
-  chip:ld1@1: load w1@1 ← ext → w1@1 : {hidden:16} f32 ^ @node:1
-  chip:ld1@2: load w1@2 ← ext → w1@2 : {hidden:16} f32 ^ @node:1
-  chip:ld2@0: load w2@0 ← ext → w2@0 : {hidden:16} f32 ^ @node:0
-  chip:ld2@1: load w2@1 ← ext → w2@1 : {hidden:16} f32 ^ @node:1
-  chip:ld2@2: load w2@2 ← ext → w2@2 : {hidden:16} f32 ^ @node:1
-  chip:ld3@0: load Wq@0 ← ext → Wq@0 : {hidden:16, kv:8, g:4, hd:4} f32 ^ @node:0
-  chip:ld3@1: load Wq@1 ← ext → Wq@1 : {hidden:16, kv:8, g:4, hd:4} f32 ^ @node:1
-  chip:ld3@2: load Wq@2 ← ext → Wq@2 : {hidden:16, kv:8, g:4, hd:4} f32 ^ @node:1
-  chip:ld4@0: load Wk@0 ← ext → Wk@0 : {hidden:16, kv:8, hd:4} f32 ^ @node:0
-  chip:ld4@1: load Wk@1 ← ext → Wk@1 : {hidden:16, kv:8, hd:4} f32 ^ @node:1
-  chip:ld4@2: load Wk@2 ← ext → Wk@2 : {hidden:16, kv:8, hd:4} f32 ^ @node:1
-  chip:ld5@0: load Wv@0 ← ext → Wv@0 : {hidden:16, kv:8, hd:4} f32 ^ @node:0
-  chip:ld5@1: load Wv@1 ← ext → Wv@1 : {hidden:16, kv:8, hd:4} f32 ^ @node:1
-  chip:ld5@2: load Wv@2 ← ext → Wv@2 : {hidden:16, kv:8, hd:4} f32 ^ @node:1
-  chip:ld6@0: load Wo@0 ← ext → Wo@0 : {kv:8, g:4, hd:4, hidden:16} f32 ^ @node:0
-  chip:ld6@1: load Wo@1 ← ext → Wo@1 : {kv:8, g:4, hd:4, hidden:16} f32 ^ @node:1
-  chip:ld6@2: load Wo@2 ← ext → Wo@2 : {kv:8, g:4, hd:4, hidden:16} f32 ^ @node:1
-  chip:ld7@0: load Wg@0 ← ext → Wg@0 : {hidden:16, ffn:32/chip} f32 ^node @node:0
-  chip:ld7@1: load Wg@1 ← ext → Wg@1 : {hidden:16, ffn:32/chip} f32 ^node @node:1
-  chip:ld7@2: load Wg@2 ← ext → Wg@2 : {hidden:16, ffn:32/chip} f32 ^node @node:1
-  chip:ld8@0: load Wu@0 ← ext → Wu@0 : {hidden:16, ffn:32/chip} f32 ^node @node:0
-  chip:ld8@1: load Wu@1 ← ext → Wu@1 : {hidden:16, ffn:32/chip} f32 ^node @node:1
-  chip:ld8@2: load Wu@2 ← ext → Wu@2 : {hidden:16, ffn:32/chip} f32 ^node @node:1
-  chip:ld9@0: load Wd@0 ← ext → Wd@0 : {ffn:32/chip, hidden:16} f32 ^node @node:0
-  chip:ld9@1: load Wd@1 ← ext → Wd@1 : {ffn:32/chip, hidden:16} f32 ^node @node:1
-  chip:ld9@2: load Wd@2 ← ext → Wd@2 : {ffn:32/chip, hidden:16} f32 ^node @node:1
+  chip:ld1@0: load w1[layer:3=0, hidden] ← ext → w1@0 : {hidden:16} f32 ^ @node:0
+  chip:ld1@1: load w1[layer:3=1, hidden] ← ext → w1@1 : {hidden:16} f32 ^ @node:1
+  chip:ld1@2: load w1[layer:3=2, hidden] ← ext → w1@2 : {hidden:16} f32 ^ @node:1
+  chip:ld2@0: load w2[layer:3=0, hidden] ← ext → w2@0 : {hidden:16} f32 ^ @node:0
+  chip:ld2@1: load w2[layer:3=1, hidden] ← ext → w2@1 : {hidden:16} f32 ^ @node:1
+  chip:ld2@2: load w2[layer:3=2, hidden] ← ext → w2@2 : {hidden:16} f32 ^ @node:1
+  chip:ld3@0: load Wq[layer:3=0, hidden, kv, g, hd] ← ext → Wq@0 : {hidden:16, kv:8, g:4, hd:4} f32 ^ @node:0
+  chip:ld3@1: load Wq[layer:3=1, hidden, kv, g, hd] ← ext → Wq@1 : {hidden:16, kv:8, g:4, hd:4} f32 ^ @node:1
+  chip:ld3@2: load Wq[layer:3=2, hidden, kv, g, hd] ← ext → Wq@2 : {hidden:16, kv:8, g:4, hd:4} f32 ^ @node:1
+  chip:ld4@0: load Wk[layer:3=0, hidden, kv, hd] ← ext → Wk@0 : {hidden:16, kv:8, hd:4} f32 ^ @node:0
+  chip:ld4@1: load Wk[layer:3=1, hidden, kv, hd] ← ext → Wk@1 : {hidden:16, kv:8, hd:4} f32 ^ @node:1
+  chip:ld4@2: load Wk[layer:3=2, hidden, kv, hd] ← ext → Wk@2 : {hidden:16, kv:8, hd:4} f32 ^ @node:1
+  chip:ld5@0: load Wv[layer:3=0, hidden, kv, hd] ← ext → Wv@0 : {hidden:16, kv:8, hd:4} f32 ^ @node:0
+  chip:ld5@1: load Wv[layer:3=1, hidden, kv, hd] ← ext → Wv@1 : {hidden:16, kv:8, hd:4} f32 ^ @node:1
+  chip:ld5@2: load Wv[layer:3=2, hidden, kv, hd] ← ext → Wv@2 : {hidden:16, kv:8, hd:4} f32 ^ @node:1
+  chip:ld6@0: load Wo[layer:3=0, kv, g, hd, hidden] ← ext → Wo@0 : {kv:8, g:4, hd:4, hidden:16} f32 ^ @node:0
+  chip:ld6@1: load Wo[layer:3=1, kv, g, hd, hidden] ← ext → Wo@1 : {kv:8, g:4, hd:4, hidden:16} f32 ^ @node:1
+  chip:ld6@2: load Wo[layer:3=2, kv, g, hd, hidden] ← ext → Wo@2 : {kv:8, g:4, hd:4, hidden:16} f32 ^ @node:1
+  chip:ld7@0: load Wg[layer:3=0, hidden, ffn] ← ext → Wg@0 : {hidden:16, ffn:32/chip} f32 ^node @node:0
+  chip:ld7@1: load Wg[layer:3=1, hidden, ffn] ← ext → Wg@1 : {hidden:16, ffn:32/chip} f32 ^node @node:1
+  chip:ld7@2: load Wg[layer:3=2, hidden, ffn] ← ext → Wg@2 : {hidden:16, ffn:32/chip} f32 ^node @node:1
+  chip:ld8@0: load Wu[layer:3=0, hidden, ffn] ← ext → Wu@0 : {hidden:16, ffn:32/chip} f32 ^node @node:0
+  chip:ld8@1: load Wu[layer:3=1, hidden, ffn] ← ext → Wu@1 : {hidden:16, ffn:32/chip} f32 ^node @node:1
+  chip:ld8@2: load Wu[layer:3=2, hidden, ffn] ← ext → Wu@2 : {hidden:16, ffn:32/chip} f32 ^node @node:1
+  chip:ld9@0: load Wd[layer:3=0, ffn, hidden] ← ext → Wd@0 : {ffn:32/chip, hidden:16} f32 ^node @node:0
+  chip:ld9@1: load Wd[layer:3=1, ffn, hidden] ← ext → Wd@1 : {ffn:32/chip, hidden:16} f32 ^node @node:1
+  chip:ld9@2: load Wd[layer:3=2, ffn, hidden] ← ext → Wd@2 : {ffn:32/chip, hidden:16} f32 ^node @node:1
   chip:ld3: load cos ← ext → cos : {tok:4, hd:4} f32 ^
   chip:ld4: load sin ← ext → sin : {tok:4, hd:4} f32 ^
   chip:ld5: load wn ← ext → wn : {hidden:16} f32 ^ @node:1

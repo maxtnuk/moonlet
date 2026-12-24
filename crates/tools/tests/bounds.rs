@@ -365,8 +365,7 @@ fn layers_in_a_loop(name: &str, model: &str, topology: &str, lines: &str, has: &
     for n in [1, 5, 8] {
         let from = file(&format!("in{n}"));
         std::fs::create_dir(&from).unwrap();
-        let of_layers = (0..3).flat_map(|l| [(format!("w@{l}"), [4, 4]), (format!("v@{l}"), [4, 4])]);
-        for (k, (value, shape)) in of_layers.chain([("x".to_string(), [n, 4]), ("o".to_string(), [4, 2])]).enumerate() {
+        for (k, (value, shape)) in [("w", vec![3, 4, 4]), ("v", vec![3, 4, 4]), ("x", vec![n, 4]), ("o", vec![4, 2])].into_iter().enumerate() {
             npy::write(&from.join(format!("{value}.npy")), &Tensor::new(shape.to_vec(), cells(k, &shape)), &Format::standard("f32")).unwrap();
         }
         let [one_by_one, looped] = ["parts", "loop-parts"].map(|parts| {
