@@ -21,7 +21,7 @@ pub struct Running<'a> {
     parts: Parts,
     backend: &'a (dyn Device + Sync),
     carry: Vec<Carry>,
-    /// The types of all inputs, by name.
+    /// Of all inputs, by name.
     inputs: BTreeMap<String, Type>,
     /// What the program makes with `pad` of those that it pads.
     padded: BTreeMap<String, Type>,
@@ -86,7 +86,7 @@ impl Parts {
         self.devices.iter().flat_map(|d| d.program.loads()).map(|r| (r.input, r.ty)).collect()
     }
 
-    /// The inputs of which some line reads single entries.
+    /// Of which some line reads single entries.
     fn entries(&self) -> BTreeSet<String> {
         self.devices.iter().flat_map(|d| d.program.loads()).filter(|r| !r.entry.is_empty()).map(|r| r.input).collect()
     }
@@ -183,17 +183,17 @@ fn fits(name: &str, (ty, padded): (&Type, Option<&Type>), x: &mut Tensor, backen
 }
 
 impl Running<'_> {
-    /// The values that a run returns, in this order: all results but those that stay on the devices.
+    /// In this order: all results but those that stay on the devices.
     pub fn returns(&self) -> impl Iterator<Item = &Value> {
         self.parts.returns.iter().filter(|v| self.carry.iter().all(|c| v.name.to_string() != c.result))
     }
 
-    /// The type of every input, by name, also of those that stay on the devices.
+    /// By name, also those that stay on the devices.
     pub fn inputs(&self) -> &BTreeMap<String, Type> {
         &self.inputs
     }
 
-    /// The numbers of the processes, in the order of the devices.
+    /// In the order of the devices.
     pub fn processes(&self) -> &[u32] {
         &self.processes
     }
@@ -259,7 +259,6 @@ impl Running<'_> {
         returns.iter().zip(found).map(|(v, found)| self.whole(&v.ty, found)).collect()
     }
 
-    /// Puts what some devices have together.
     fn whole(&self, ty: &Type, found: Vec<(usize, Vec<u8>)>) -> Result<Tensor, Error> {
         let format = Format::on(self.backend, ty)?;
         let mut bytes = found.iter();

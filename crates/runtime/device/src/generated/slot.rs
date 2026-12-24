@@ -20,7 +20,7 @@ impl Slot {
         self.0 = None;
     }
 
-    /// The value itself. The slot is empty after that.
+    /// The slot is empty after that.
     pub fn take(&mut self) -> Tensor {
         self.0.take().unwrap_or_else(|| empty())
     }

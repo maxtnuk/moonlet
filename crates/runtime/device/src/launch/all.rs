@@ -102,13 +102,12 @@ impl Parts {
         })
     }
 
-    /// Puts the pieces of a returned value together.
     fn whole(&self, v: &Value, folders: &Folders, format: &Format) -> Result<Tensor, Error> {
         let returning = self.devices.iter().enumerate().filter(|(_, d)| d.program.returns.contains(&v.name)).map(|(device, _)| device);
         self.assembled(&v.ty, returning, |device, shape| Ok(npy::read(&folders.piece(&v.name, device), shape, format)?))
     }
 
-    /// Puts the pieces of these devices together, which all run the same program. `read` gives the piece of a device, which has this shape.
+    /// Of these devices, which all run the same program. `read` gives the piece of a device, which has this shape.
     pub(crate) fn assembled(&self, ty: &Type, devices: impl Iterator<Item = usize>, mut read: impl FnMut(usize, &[usize]) -> Result<Tensor, Error>) -> Result<Tensor, Error> {
         let mut first = None;
         let mut pieces = vec![];
@@ -157,7 +156,6 @@ impl Backend for Built<'_> {
 }
 
 impl Started {
-    /// Starts all devices, which find each other, and waits until they have ended.
     fn run(processes: &[Process], folders: &Folders, started: impl FnOnce(&[u32])) -> Result<(), Error> {
         let start = |device: usize, at: &str, out: Stdio| {
             let options = |c: &mut Command| {

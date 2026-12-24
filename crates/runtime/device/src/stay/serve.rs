@@ -14,12 +14,10 @@ use std::io::BufRead;
 use std::net::SocketAddr;
 use std::time::Duration;
 
-/// The bytes of the block of a value that a device gets or gives.
 pub(super) fn encoded(name: &str, ty: &Type, x: &Tensor, backend: &(impl Device + ?Sized)) -> Result<Message, Error> {
     Ok(Message::Value { name: name.to_string(), bytes: Format::on(backend, ty)?.encode(x)? })
 }
 
-/// Is the device that the options name.
 pub(crate) fn start(dir: &str, caller: &str, named: &BTreeMap<String, String>, backend: &dyn Device, known: &Instructions) -> Ended {
     let get = |k: &str| named.get(k).map_or("", |v| v);
     let at: SocketAddr = caller.parse().map_err(|_| OptionsError::Address { text: caller.to_string() })?;
@@ -80,7 +78,7 @@ struct Served<'a> {
     device: usize,
     backend: &'a dyn Device,
     steps: Steps<'a>,
-    /// The inputs that only the first run gets.
+    /// Those that only the first run gets.
     kept: Vec<String>,
     first: bool,
 }
@@ -130,7 +128,7 @@ impl Served<'_> {
     }
 }
 
-/// The text of a message that must be this one.
+/// Of a message that must be this one.
 fn asked(talk: &mut Talk, what: &'static str) -> Result<String, Error> {
     match talk.hear(None)? {
         Message::Say { what: found, text } if found == what => Ok(text),

@@ -8,13 +8,12 @@ use moonlet_split::Fingerprint;
 use std::path::Path;
 
 impl Parts {
-    /// The sizes that the inputs in a folder give to the axes with an upper bound, from the heads of the files. Every device that sees the
-    /// same files finds the same.
+    /// From the heads of the files in a folder, for the axes with an upper bound. Every device that sees the same files finds the same.
     pub fn sizes(&self, inputs: &Path) -> Result<Sizes, Error> {
         self.sizes_of(|name| Ok(npy::shape(&Inputs::file(inputs, name))?))
     }
 
-    /// The same, and `shape` says the shape of an input.
+    /// `shape` says the shape of an input.
     pub(crate) fn sizes_of(&self, shape: impl Fn(&str) -> Result<Vec<usize>, Error>) -> Result<Sizes, Error> {
         let bounded = |v: &&Value| v.ty.axes.iter().any(|a| a.size.bound().is_some());
         if !self.devices.iter().flat_map(|d| d.program.instrs()).flat_map(|i| i.outs()).any(|v| bounded(&v)) {
@@ -31,8 +30,7 @@ impl Parts {
         Ok(Sizes::find(&given, &instrs)?)
     }
 
-    /// What runs if the axes with an upper bound have these sizes. Its fingerprint also covers the sizes. So devices that found
-    /// different ones do not meet, and a recording is not replayed with others.
+    /// Its fingerprint also covers the sizes. So devices that found different ones do not meet, and a recording is not replayed with others.
     pub fn with_sizes(&self, sizes: &Sizes) -> Result<Parts, Error> {
         let device = |d: &Planned| Ok(Planned { kind: d.kind.clone(), name: d.name.clone(), program: d.program.with_sizes(sizes)? });
         Ok(Parts {
@@ -43,7 +41,7 @@ impl Parts {
     }
 }
 
-/// The fingerprint of a system that runs with these sizes.
+/// Of a system that runs with these sizes.
 pub(crate) fn sized(source: Fingerprint, sizes: &Sizes) -> Fingerprint {
     if sizes.is_empty() {
         return source;
@@ -70,7 +68,7 @@ impl Bounds {
         self.inputs.iter().map(|(v, ty)| (*v, ty.parse().unwrap_or_else(|e| panic!("not a type: {ty}: {e}")))).collect()
     }
 
-    /// The sizes that the inputs in a folder give, as [`Parts::sizes`] finds them.
+    /// As [`Parts::sizes`] finds them.
     pub(crate) fn sizes(&self, folder: &Path) -> Result<Sizes, Error> {
         let name = |text: &str| Name::new(text).unwrap_or_else(|| panic!("not the name of an axis: {text}"));
         let types = self.types();

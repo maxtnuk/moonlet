@@ -4,7 +4,7 @@ use crate::Error;
 use moonlet_split::{Files, DEVICES, PROGRAM, SYSTEM};
 use std::path::Path;
 
-/// The name that `moonlet split` once gave to the copy of the system.
+/// Of the copy of the system, before it had the name of today.
 const OLD_SYSTEM: &str = "system.ir";
 
 /// The files that `moonlet split` writes, from a folder.
