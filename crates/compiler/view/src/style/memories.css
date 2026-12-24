@@ -1,0 +1,23 @@
+/* Several memories: a box for each, with how full it is. */
+.cards .memory { background: var(--surface); border: 1px solid var(--edge); border-radius: 6px; padding: 5px 6px 6px; margin-top: 7px; }
+.cards .memory.shared { background: var(--page); margin: 0 0 44px; }
+.cards .chip .memory + .memory { margin-top: 44px; }
+.cards .memory .head, .cards .memory .bytes, .cards .memory .body { position: relative; z-index: 2; font-size: 12px; }
+.cards .memory .head { width: fit-content; }
+.cards .memory b { display: inline; }
+.cards .memory .body { pointer-events: none; }
+.cards .memory.shared .body { display: flex; gap: 20px; align-items: flex-end; }
+.cards .memory.shared .body > svg { flex: none; }
+.cards .memory .bytes { min-height: 36px; margin: 3px 0 7px; }
+.cards .past { flex: 1; min-width: 0; font-size: 11px; margin-top: 8px; }
+.meter { position: relative; height: 8px; border: 1px solid var(--soft); border-radius: 3px; margin-bottom: 2px; }
+.meter i { display: block; height: 100%; background: var(--ink); opacity: .55; }
+.meter em { position: absolute; top: -3px; bottom: -3px; border-left: 2px solid var(--c7); }
+.history { border-bottom: 1px solid var(--edge); }
+.history .full { stroke: var(--c7); stroke-dasharray: 3 3; }
+.history .hand { stroke: var(--ink); stroke-width: 1.6; }
+svg .copy { fill: none; stroke: var(--ink); stroke-width: 1.8; }
+svg .copy.head { fill: var(--ink); stroke: none; }
+svg .crate { fill: var(--surface); stroke: var(--ink); stroke-width: 2; }
+/* the devices beside each other below what they share, also in a document */
+.cards.memories .inside.chips { grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr)); }

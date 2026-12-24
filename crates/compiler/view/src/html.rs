@@ -8,7 +8,7 @@ use maud::{html, Html, DOCTYPE};
 const STYLE: Html = Html::from_already_escaped_const(concat!(
     include_str!("style/colours.css"), include_str!("style/base.css"), include_str!("style/controls.css"), include_str!("style/keys.css"),
     include_str!("style/devices.css"), include_str!("style/details.css"), include_str!("style/compared.css"), include_str!("style/times.css"),
-    include_str!("style/waits.css"), include_str!("style/state.css"), include_str!("style/run.css"), include_str!("style/narrow.css")
+    include_str!("style/waits.css"), include_str!("style/state.css"), include_str!("style/memories.css"), include_str!("style/run.css"), include_str!("style/narrow.css")
 ));
 
 /// The files in the middle are inside one function, which runs once for every plan.
@@ -16,7 +16,8 @@ const SCRIPT: Html = Html::from_already_escaped_const(concat!(
     include_str!("script/shapes.js"), include_str!("script/shared.js"), include_str!("script/fold.js"),
     "\nfunction view(D, at, plan, kept = {}) {\n",
     include_str!("script/plan.js"), include_str!("script/times.js"), include_str!("script/details.js"), include_str!("script/calculation.js"),
-    include_str!("script/waits.js"), include_str!("script/ran.js"), include_str!("script/places.js"), include_str!("script/state.js"), include_str!("script/figures.js"),
+    include_str!("script/waits.js"), include_str!("script/ran.js"), include_str!("script/places.js"), include_str!("script/memories.js"),
+    include_str!("script/state.js"), include_str!("script/figures.js"),
     "}\n",
     include_str!("script/views.js"), include_str!("script/compared.js"), include_str!("script/moments.js"), include_str!("script/controls.js"),
     include_str!("script/start.js")

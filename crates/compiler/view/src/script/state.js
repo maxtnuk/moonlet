@@ -11,8 +11,8 @@ const MADE = new Map(D.lines.flatMap((l, i) => l.makes.map(k => [k, i])));
 const READ = D.values.map(() => []);
 D.lines.forEach((l, i) => new Set(l.reads).forEach(k => READ[k].push(i)));
 const RETURNED = new Set(D.returns);
-/** What a loop loads is gone after the round, like all that is made there. */
-const loaded = k => D.lines[MADE.get(k)]?.does === 'load' && !D.values[k].rounds.length;
+/** What a loop loads is gone after the round, like all that is made there. With several memories, it is seen where each value is and when, also a loaded one. */
+const loaded = k => !D.memories && D.lines[MADE.get(k)]?.does === 'load' && !D.values[k].rounds.length;
 /** Each with its loop: `[[line, round], …]`. */
 const YIELDED = D.values.map(() => []);
 D.lines.forEach((l, i) => l.loop?.yields.forEach((all, n) => all.forEach(k => YIELDED[k].push([i, n]))));
@@ -53,10 +53,10 @@ function scale() {
   return scaled = LONG / all[Math.floor(all.length * 0.05)];
 }
 
-/** The piece of the first device is strong, those of the others are pale. */
-function drawing(k, devices, grown = 1, side = null) {
+/** The piece of the first device is strong, and those of the others are pale if they are not `together` in one memory. */
+function drawing(k, devices, grown = 1, side = null, together = false) {
   const has = [...new Set(devices.map(d => shareOf(d, k)).filter(Boolean))], parts = has.filter(h => h.part);
-  const seen = new Set(), regions = has.filter(h => !seen.has(String(h.cells)) && seen.add(String(h.cells))).map((h, n) => ({ cells: h.cells, pale: n > 0 }));
+  const seen = new Set(), regions = has.filter(h => !seen.has(String(h.cells)) && seen.add(String(h.cells))).map((h, n) => ({ cells: h.cells, pale: n > 0 && !together }));
   return picture(D.values[k], regions, {
     scale: scale(), cap: LONG * 1.3, least: 6, fill: colour(D.lines[MADE.get(k)])[0], grown, side,
     sheets: parts.length ? { of: parts[0].part[1], own: parts.flatMap(added) } : null,
@@ -79,7 +79,7 @@ let scene = null;
 
 function build() {
   const c = clock(), box = $('cards');
-  scene = { c, cards: [], boxes: [], box };
+  scene = { c, cards: [], panes: [], boxes: [], box };
   $('each').parentElement.hidden = COUNT < 2;
   const cardsOf = (first, count) => {
     const out = new Map();
@@ -91,9 +91,9 @@ function build() {
   };
   const level = (k, first) => {
     const l = D.levels[k], last = k === D.levels.length - 1, inside = el('div', { className: `inside ${last ? 'chips' : 'boxes'}` });
-    if (!last) for (let n = 0; n < l.count; n++) inside.append(group(k + 1, first + n * step(k), `${l.name} ${n}`));
+    if (!last) for (let n = 0; n < l.count; n++) inside.append(group(k + 1, first + n * step(k), `${l.name} ${n}`, l.count * step(k)));
     else for (const { row, devices } of cardsOf(first, l.count)) {
-      const r = c.rows[row], card = { r, devices, lives: lives(c, r, devices[0]) }, many = devices.length > 1;
+      const r = c.rows[row], card = { r, devices, lives: D.memories ? [] : lives(c, r, devices[0]), panes: ownOf(c, devices) }, many = devices.length > 1;
       const names = `${DEVICE}${many ? 's' : ''} ${ranges(devices.map(d => place(d, k)))}`;
       const differ = many && D.values.some((v, k) => { const h = shareOf(devices[0], k); return h && devices.some(d => shareOf(d, k) !== h); });
       card.does = el('div', { className: 'does' });
@@ -103,20 +103,25 @@ function build() {
       card.stock = el('div', { className: 'stock' });
       card.button = el('button', { type: 'button', className: 'shelf', hidden: !card.shelf.length, onclick: () => { S.shelf.has(devices[0]) ? S.shelf.delete(devices[0]) : S.shelf.add(devices[0]); layout(); } });
       card.button.setAttribute('aria-expanded', S.shelf.has(devices[0]));
-      inside.append(card.box = el('div', { className: 'chip' }, el('b', {}, names, many ? el('span', { className: 'link' }, differ ? ` do the same, each with its own piece: that of ${DEVICE} ${place(devices[0], k)} is strong` : ' do the same with the same') : ''), card.does, card.holds, card.svg, card.button, card.stock));
+      inside.append(card.box = el('div', { className: 'chip' }, el('b', {}, names, many ? el('span', { className: 'link' }, differ ? ` do the same, each with its own piece: that of ${DEVICE} ${place(devices[0], k)} is strong` : ' do the same with the same') : ''), card.does, ...(D.memories ? card.panes.map(p => p.box) : [card.holds, card.svg, card.button, card.stock])));
       scene.cards.push(card);
+      scene.panes.push(...card.panes);
     }
     return inside;
   };
-  const group = (k, first, name) => {
+  const group = (k, first, name, around) => {
     const l = D.levels[k], links = `${l.link}${l.bw === null ? '' : ` ${l.bw} GB/s`}${l.shape === 'switch' ? '' : `, ${l.shape}`}`;
     const pills = el('div', { className: 'pills' }), many = l.count * step(k);
     scene.boxes.push({ level: l.name, first, many, pills });
-    return el('div', { className: 'box' }, el('div', { className: 'title' }, name, el('span', { className: 'link' }, `${l.name}s joined by ${links}`)), pills, level(k, first));
+    const shared = sharedBy(c, first, many, around);
+    scene.panes.push(...shared);
+    return el('div', { className: 'box' }, el('div', { className: 'title' }, name, el('span', { className: 'link' }, `${l.name}s joined by ${links}`)), pills, ...shared.map(p => p.box), level(k, first));
   };
   [scene.over, scene.dots] = ['over', 'over dots'].map(name => shape(document.createDocumentFragment(), 'svg', { class: name, 'aria-hidden': 'true' }));
+  box.classList.toggle('memories', D.memories !== undefined);
   box.replaceChildren(group(0, 0, D.top ?? 'all'), scene.over, scene.dots);
-  for (const card of scene.cards) {
+  scene.panes.forEach(p => p.arrange());
+  if (!D.memories) for (const card of scene.cards) {
     const w = card.box.clientWidth - 18, h = (card.places = new Places(card, w)).high;
     card.svg.setAttribute('width', w); card.svg.setAttribute('height', h); card.svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
   }
@@ -148,10 +153,67 @@ function formula(l) {
   return `${names(l.reads)} → ${names(l.makes)}`;
 }
 
+/** Draws those of a card, or of one memory. */
+function values(card, active) {
+  const { r } = card, [d] = card.devices;
+  card.svg.replaceChildren();
+  const there = card.lives.filter(x => x.from <= T.now && T.now < x.end), spots = new Map(), places = card.places.at(T.now, T.playing), before = card.before ?? places;
+  const wires = shape(card.svg, 'g');
+  let bytes = 0;
+  const read = new Set();
+  for (const x of there) {
+    const by = active.filter(i => D.lines[i].reads.includes(x.k)), making = T.now < x.made && !loaded(x.k), maker = MADE.get(x.k);
+    if (!loaded(x.k)) bytes += shareOf(d, x.k)?.bytes ?? 0;
+    if (loaded(x.k)) read.add(x.k);
+    const talks = D.lines[maker].does === 'comm', loop = making && D.lines[maker].loop && r.ends.get(maker).at(-1) > 0 ? filled(r, x.k) : null, over = loop?.over(T.now);
+    // a sum is as large after one round as after all
+    const p = !making ? 1 : !loop ? far([x.from, x.made]) : loop.side === null ? Math.min(1, over) : over / loop.count;
+    const tags = [];
+    if (loop) tags.push(`${over} of ${loop.count} rounds`);
+    else if (making) tags.push(`${talks || copied(maker) ? 'arrives' : D.memories && D.lines[maker].does === 'load' ? 'is loaded' : 'is made'} ${Math.floor(p * 100)} %`);
+    if (by.some(copied)) tags.push('is copied');
+    else if (by.some(i => D.lines[i].does !== 'comm')) tags.push('is read');
+    if (by.some(i => D.lines[i].does === 'comm')) tags.push('is sent');
+    if (D.values[x.k].view) tags.unshift(D.values[x.k].view[1]);
+    const chosen = S.line !== null && active.includes(S.line) && (by.includes(S.line) || making && maker === S.line);
+    const same = card.shared ? card.devices.filter(e => shareOf(e, x.k)).length / new Set(card.devices.map(e => shareOf(e, x.k)).filter(Boolean)).size : 1;
+    const at = places.get(x.k), [X, Y, w, h] = [at.x, at.y, at.w - EDGE, at.h - FOOT];
+    const g = shape(card.svg, 'g', { class: `tile${tags.length > (D.values[x.k].view ? 1 : 0) ? ' busy' : ''}${chosen ? ' of' : ''}${S.open === x.k || T.open && T.open.plan !== plan && T.open.name === base(x.k) ? ' open' : ''}`, 'data-value': x.k, tabindex: 0, role: 'button', 'aria-label': `${D.values[x.k].name}: ${tags.join(', ') || 'waits to be read'}` });
+    shape(g, 'rect', { x: X + 0.75, y: Y + 0.75, width: w + 6, height: h + 31, rx: 4, class: 'back' });
+    const s = drawing(x.k, card.devices, p, loop?.side, card.shared);
+    s.setAttribute('x', X + 4); s.setAttribute('y', Y + 4 + h - +s.getAttribute('height'));
+    g.append(s);
+    shape(g, 'text', { x: X + 4, y: Y + h + 15, class: 'name' }, `${same > 1 ? `${same} × ` : ''}${cutName(D.values[x.k].view?.[0] ?? D.values[x.k].name, Math.floor(w / NAME) - (same > 1 ? 4 : 0))}`);
+    shape(g, 'text', { x: X + 4, y: Y + h + 27, class: 'tag' }, tags.length > 1 ? tags.map(t => t.replace('is ', '')).join(', ') : tags[0] ?? '');
+    spots.set(x.k, { x: X + 0.75, y: Y + 0.75, w: w + 6, h: h + 31 });
+    const was = before.get(x.k);
+    if (!T.playing && MOVES.matches && was && (was.x !== at.x || was.y !== at.y)) g.animate([{ transform: `translate(${was.x - X}px, ${was.y - Y}px)` }, { transform: 'none' }], { duration: 260, easing: 'ease-out' });
+  }
+  card.before = places;
+  if (card.places.waits(T.now)) shape(card.svg, 'text', { x: card.places.left ?? 0, y: card.places.line, class: 'quiet kept' }, 'kept for later');
+  const mine = active.find(i => D.lines[i].does !== 'comm');
+  if (mine !== undefined) {
+    const l = D.lines[mine];
+    const reads = [...new Set(l.reads)].filter(k => spots.has(k)).map(k => spots.get(k));
+    if (reads.length) {
+      const all = around(reads);
+      if (reads.length > 1) shape(wires, 'rect', { x: all.x, y: all.y, width: all.w, height: all.h, rx: 7, class: 'together' });
+      for (const b of l.makes) if (spots.has(b)) wire(wires, all, spots.get(b));
+    }
+  }
+  return { spots, bytes, read };
+}
+
 function moment() {
   if (!scene) return;
   const { c } = scene, focus = document.activeElement?.dataset?.value, moving = new Map();
   $('when').textContent = !MANY ? `At ${time(c, T.now)}` : T.now >= c.total * (1 - 1e-9) ? `${D.name}: done${c.id === 'order' ? '' : ` at ${time(c, c.total)}`}` : `${D.name} at ${time(c, T.now)}`;
+  const sends = (card, active, spots) => {
+    for (const i of active) if (D.lines[i].does === 'comm') {
+      if (!moving.has(i)) moving.set(i, { when: card.r.when.get(i), ends: [] });
+      moving.get(i).ends.push({ card, spots });
+    }
+  };
   for (const card of scene.cards) {
     const active = current(card.r), r = card.r, d = card.devices[0];
     const mine = active.find(i => D.lines[i].does !== 'comm'), own = r.lanes.find(l => l.name === DEVICE)?.shown ?? [];
@@ -164,53 +226,11 @@ function moment() {
     else card.does.replaceChildren(own.length ? 'nothing left to compute' : 'computes nothing');
     card.does.title = mine === undefined ? '' : `${D.lines[mine].at}: ${formula(D.lines[mine])}`;
 
-    card.svg.replaceChildren();
-    const there = card.lives.filter(x => x.from <= T.now && T.now < x.end), spots = new Map(), places = card.places.at(T.now, T.playing), before = card.before ?? places;
-    const wires = shape(card.svg, 'g');
-    let bytes = 0, read = new Set(), stock = 0;
-    for (const x of there) {
-      const by = active.filter(i => D.lines[i].reads.includes(x.k)), making = T.now < x.made && !loaded(x.k), maker = MADE.get(x.k);
-      if (!loaded(x.k)) bytes += shareOf(d, x.k).bytes;
-      if (loaded(x.k)) read.add(x.k);
-      const talks = D.lines[maker].does === 'comm', loop = making && D.lines[maker].loop && r.ends.get(maker).at(-1) > 0 ? filled(r, x.k) : null, over = loop?.over(T.now);
-      // a sum is as large after one round as after all
-      const p = !making ? 1 : !loop ? far([x.from, x.made]) : loop.side === null ? Math.min(1, over) : over / loop.count;
-      const tags = [];
-      if (loop) tags.push(`${over} of ${loop.count} rounds`);
-      else if (making) tags.push(`${talks ? 'arrives' : 'is made'} ${Math.floor(p * 100)} %`);
-      if (by.some(i => D.lines[i].does !== 'comm')) tags.push('is read');
-      if (by.some(i => D.lines[i].does === 'comm')) tags.push('is sent');
-      if (D.values[x.k].view) tags.unshift(D.values[x.k].view[1]);
-      const chosen = S.line !== null && active.includes(S.line) && (by.includes(S.line) || making && maker === S.line);
-      const at = places.get(x.k), [X, Y, w, h] = [at.x, at.y, at.w - EDGE, at.h - FOOT];
-      const g = shape(card.svg, 'g', { class: `tile${tags.length > (D.values[x.k].view ? 1 : 0) ? ' busy' : ''}${chosen ? ' of' : ''}${S.open === x.k || T.open && T.open.plan !== plan && T.open.name === base(x.k) ? ' open' : ''}`, 'data-value': x.k, tabindex: 0, role: 'button', 'aria-label': `${D.values[x.k].name}: ${tags.join(', ') || 'waits to be read'}` });
-      shape(g, 'rect', { x: X + 0.75, y: Y + 0.75, width: w + 6, height: h + 31, rx: 4, class: 'back' });
-      const s = drawing(x.k, card.devices, p, loop?.side);
-      s.setAttribute('x', X + 4); s.setAttribute('y', Y + 4 + h - +s.getAttribute('height'));
-      g.append(s);
-      shape(g, 'text', { x: X + 4, y: Y + h + 15, class: 'name' }, cutName(D.values[x.k].view?.[0] ?? D.values[x.k].name, Math.floor(w / NAME)));
-      shape(g, 'text', { x: X + 4, y: Y + h + 27, class: 'tag' }, tags.length > 1 ? tags.map(t => t.replace('is ', '')).join(', ') : tags[0] ?? '');
-      spots.set(x.k, { x: X + 0.75, y: Y + 0.75, w: w + 6, h: h + 31 });
-      const was = before.get(x.k);
-      if (!T.playing && MOVES.matches && was && (was.x !== at.x || was.y !== at.y)) g.animate([{ transform: `translate(${was.x - X}px, ${was.y - Y}px)` }, { transform: 'none' }], { duration: 260, easing: 'ease-out' });
-    }
-    card.before = places;
-    if (card.places.waits(T.now)) shape(card.svg, 'text', { x: 0, y: card.places.line, class: 'quiet kept' }, 'kept for later');
-    if (mine !== undefined) {
-      const l = D.lines[mine];
-      const reads = [...new Set(l.reads)].filter(k => spots.has(k)).map(k => spots.get(k));
-      if (reads.length) {
-        const all = around(reads);
-        if (reads.length > 1) shape(wires, 'rect', { x: all.x, y: all.y, width: all.w, height: all.h, rx: 7, class: 'together' });
-        for (const b of l.makes) if (spots.has(b)) wire(wires, all, spots.get(b));
-      }
-    }
-    for (const i of active) if (D.lines[i].does === 'comm') {
-      if (!moving.has(i)) moving.set(i, { when: r.when.get(i), ends: [] });
-      moving.get(i).ends.push({ card, spots });
-    }
+    if (D.memories) continue;
+    const { spots, bytes, read } = values(card, active);
+    sends(card, active, spots);
     const ready = card.shelf.filter(k => (r.when.get(MADE.get(k)) ?? [0, 0])[1] <= T.now);
-    stock = ready.reduce((n, k) => n + shareOf(d, k).bytes, 0);
+    const stock = ready.reduce((n, k) => n + shareOf(d, k).bytes, 0);
     card.holds.textContent = `${size(bytes)} of values${D.run ? ', without views' : ''}${card.devices.length > 1 ? ` on each ${DEVICE}` : ''}`;
     card.button.textContent = `${S.shelf.has(d) ? '▾' : '▸'} ${ready.length} loaded, ${size(stock)}${read.size ? `, ${read.size} read now` : ''}`;
     if (S.shelf.has(d)) card.stock.replaceChildren(...ready.slice(0, 200).map(k => {
@@ -219,7 +239,15 @@ function moment() {
       return g;
     }));
   }
+  for (const p of scene.panes) {
+    const active = current(p.r);
+    p.spots = values(p, active).spots;
+    // only the default memory sends and receives (ME5)
+    if (!p.memory.from) sends(p, active, p.spots);
+    p.fill();
+  }
   links(moving);
+  if (D.memories) copies();
   modules();
   if (focus !== undefined) scene.box.querySelector(`[data-value="${focus}"]`)?.focus({ preventScroll: true });
 }
@@ -280,8 +308,8 @@ function links(moving) {
           const side = hub[0] > x + q.w / 2 ? 1 : -1;
           return { x: x + (side > 0 ? q.w : 0), y: y + q.h / 2, side };
         };
-        for (const k of l.reads) if (end(k)) flow(end(k), way(card.devices[0]), p * 2, false);
-        for (const k of l.makes) if (end(k)) flow(end(k), way(from(card.devices[0])), p * 2 - 1, true);
+        for (const k of l.reads) if (end(k)) flow(end(k), way(card.shared ? null : card.devices[0]), p * 2, false);
+        for (const k of l.makes) if (end(k)) flow(end(k), way(card.shared ? null : from(card.devices[0])), p * 2 - 1, true);
       }
     }
   }
