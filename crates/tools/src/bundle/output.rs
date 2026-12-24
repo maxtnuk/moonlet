@@ -262,7 +262,12 @@ mod tests {
         assert!(target.write("three").is_err());
         assert_eq!(fs::read_to_string(target.path()).unwrap(), "two");
         fs::remove_dir(&new).unwrap();
-        target.write("three").unwrap();
+        // the record is written, and the plan cannot be: the old one is still known
+        let new = dir.join(format!("output/.rack.system.moonlet.{}", std::process::id()));
+        fs::create_dir(&new).unwrap();
+        assert!(target.write("three").is_err());
+        fs::remove_dir(&new).unwrap();
+        target.write("four").unwrap();
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -299,6 +304,9 @@ mod tests {
         fs::write(path.join("src/a"), b"\xfd").unwrap();
         assert!(matches!(put(b"two"), Err(OutputError::Changed { .. })));
         fs::write(path.join("src/a"), b"\xfe").unwrap();
+        fs::rename(path.join("src/a"), path.join("src/b")).unwrap();
+        assert!(matches!(put(b"two"), Err(OutputError::Changed { .. })));
+        fs::rename(path.join("src/b"), path.join("src/a")).unwrap();
         fs::write(path.join("notes"), "mine").unwrap();
         assert!(matches!(put(b"two"), Err(OutputError::Changed { .. })));
         assert_eq!(fs::read_to_string(path.join("notes")).unwrap(), "mine");
