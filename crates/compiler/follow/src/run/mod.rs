@@ -118,7 +118,7 @@ struct Rank {
     inside: Option<stands::Inside>,
     /// The inputs that the log names, and which tensor each is.
     given: BTreeMap<String, usize>,
-    /// The inputs of which it read all cells, although the system gives it a piece.
+    /// The inputs of which it read or got all cells, although the system gives it a piece.
     whole: BTreeMap<String, whole::Whole>,
     /// The inputs that it got from another rank.
     received: BTreeSet<String>,
@@ -176,8 +176,9 @@ impl<'a> Run<'a> {
                 break;
             }
         }
-        self.cut_wholes();
+        let used = self.cut_wholes();
         self.end();
+        self.used_wholes(used);
         self.count();
         if self.called_again() {
             self.unclear |= !self.found.is_empty();
