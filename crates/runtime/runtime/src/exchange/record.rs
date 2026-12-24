@@ -53,6 +53,11 @@ impl<T: Transport> Transport for Record<T> {
         self.keep(call, y)
     }
 
+    fn all_to_all(&mut self, call: &Call, axes: [usize; 2], order: &[usize], x: &Tensor) -> Result<Tensor, Reason> {
+        let y = self.inner.all_to_all(call, axes, order, x)?;
+        self.keep(call, y)
+    }
+
     fn send(&mut self, call: &Call, x: &Tensor) -> Result<(), Reason> {
         self.inner.send(call, x)
     }
@@ -135,6 +140,13 @@ impl Transport for Replay {
         Ok(self.next(call, &shape)?)
     }
 
+    fn all_to_all(&mut self, call: &Call, [from, to]: [usize; 2], _: &[usize], x: &Tensor) -> Result<Tensor, Reason> {
+        let mut shape = x.shape().to_vec();
+        shape[from] *= call.group.len();
+        shape[to] /= call.group.len();
+        Ok(self.next(call, &shape)?)
+    }
+
     fn send(&mut self, _: &Call, _: &Tensor) -> Result<(), Reason> {
         Ok(())
     }
@@ -181,5 +193,30 @@ mod tests {
         let mut net = Record { inner: Several(vec![]), received: Replay::new(Path::new(""), Fingerprint::of(""), 0) };
         net.send_to_each(&call, &[1, 2], &Tensor::full(vec![1], 0.0)).unwrap();
         assert_eq!(net.inner.0, [1, 2]);
+    }
+
+    /// Device 1 gets the second column of both rows, and later it finds the same two cells in the recording.
+    #[test]
+    fn pieces_from_each_other_are_found_again() {
+        struct Column;
+        impl Transport for Column {
+            fn send(&mut self, _: &Call, _: &Tensor) -> Result<(), Reason> {
+                Ok(())
+            }
+            fn recv(&mut self, _: &Call, shape: &[usize]) -> Result<Tensor, Reason> {
+                Ok(Tensor::full(shape.to_vec(), 2.0))
+            }
+            fn stop(&mut self, _: &str) {}
+        }
+        let dir = std::env::temp_dir().join(format!("moonlet-exchange-{}", std::process::id()));
+        let id = InstrRef { section: None, binary: BinaryName::new("pcie").unwrap(), id: InstrId { name: Name::new("aa1").unwrap(), layer: None } };
+        let call = Call { id: &id, group: &[0, 1], device: 1, format: Format::f64() };
+        let x = Tensor::new(vec![1, 2], vec![3.0, 4.0]);
+        let mut net = Record::new(Column, &dir, Fingerprint::of(""), 1).unwrap();
+        let got = net.all_to_all(&call, [0, 1], &[0, 1], &x).unwrap();
+        net.finish().unwrap();
+        let again = Replay::open(&dir, Fingerprint::of(""), 1).unwrap().all_to_all(&call, [0, 1], &[0, 1], &x);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(got.shape() == [2, 1] && got.data() == [2.0, 4.0] && got.same_bits(&again.unwrap()));
     }
 }

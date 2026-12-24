@@ -1,4 +1,4 @@
-//! What devices give each other: `send`, `move`, `all_reduce` and `all_gather`.
+//! What devices give each other: `send`, `move`, `all_reduce`, `all_gather` and `all_to_all`.
 
 use super::{Cases, Emit};
 use crate::numbers::Span;
@@ -74,6 +74,22 @@ impl<'a> Emit<'a> {
         made[k] = made[k].times(order.len());
         self.fits(s, &made, &shape)?;
         self.collective(s, x, |call, x| format!("d.net.all_gather({call}, {k}, &{order:?}, &{x})"))
+    }
+
+    pub(crate) fn all_to_all(&mut self, s: &Step) -> Result<(), Error> {
+        let (op, shape) = (&s.placed.instr.op, self.shape()?);
+        let (x, order) = (&op.operands()[0].value, op.order().ok_or(moonlet_runtime::Error::NoOrder)?);
+        let place = |key: &str| {
+            let axis = op.axis(key)?;
+            s.placed.instr.out.ty.axes.iter().position(|a| a.name == *axis).ok_or_else(|| Error::from(moonlet_runtime::Error::NoAxis { axis: axis.clone() }))
+        };
+        let (from, to) = (place("from")?, place("to")?);
+        // the same number of cells before and after, so both are compared with that of a device that would keep all of `to`
+        let (mut had, mut made) = (self.shape_of(x)?, shape);
+        had[from] = had[from].times(order.len());
+        made[to] = made[to].times(order.len());
+        self.fits(s, &had, &made)?;
+        self.collective(s, x, |call, x| format!("d.net.all_to_all({call}, [{from}, {to}], &{order:?}, &{x})"))
     }
 
     /// A device that a stage does not list is alone and keeps its value.

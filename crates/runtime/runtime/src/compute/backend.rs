@@ -49,7 +49,7 @@ pub trait Backend {
         self.run_multi_output(c, &inputs.iter().collect::<Vec<_>>())
     }
 
-    /// How a collective instruction is executed, or why it cannot be. Without an implementation: `all_reduce` and `all_gather`.
+    /// How a collective instruction is executed, or why it cannot be. Without an implementation: `all_reduce`, `all_gather` and `all_to_all`.
     fn exchange(&self, op: &Op) -> Result<&dyn Exchange, Reason> {
         Ok(standard_exchange(op)?)
     }
