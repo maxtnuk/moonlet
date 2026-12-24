@@ -1,7 +1,7 @@
 //! Facts and times of small examples equal those counted by hand. The arithmetic is written next to the expected values.
 
 use moonlet_cost::models::{Basic, ModelError, Ring};
-use moonlet_cost::{facts, json, table, CommFacts, ComputeFacts, CostModel, Error, Fact, LinkUse, NoTime, Seconds, Shape, Work};
+use moonlet_cost::{facts, facts_in_memories, json, table, CommFacts, ComputeFacts, CostModel, Error, Fact, LinkUse, NoTime, Seconds, Shape, Work};
 use moonlet::{dtype::Precision, ops::Instructions, DType, System};
 use test_case::test_case;
 
@@ -250,6 +250,8 @@ fn stops_with_a_reason() {
 fn another_memory_is_refused() {
     let text = include_str!("../../../moonlet/tests/corpus/memory/product.system.moonlet");
     assert_eq!(try_facts(text).unwrap_err().to_string(), "x.s is in scratch, and only values in the default memory are supported");
+    let all = facts_in_memories(&System::parse("x", text).unwrap()).unwrap();
+    assert_eq!(all.iter().filter(|f| f.work.kind() == "copy").count(), 3);
 }
 
 /// The same topology and expression, only the digit order of ffn differs. Crossing the slow ib with small pieces gathers faster.

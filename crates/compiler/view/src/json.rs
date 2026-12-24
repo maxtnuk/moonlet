@@ -1,5 +1,6 @@
 //! What the script gets of a plan. A field has the same name there.
 
+use super::memories::Memories;
 use super::rounds::Around;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -29,6 +30,9 @@ pub struct Plan<'a> {
     /// If this is no plan, but what the logs of a run say.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub run: Option<Run>,
+    /// `None` if all values are in the default memory.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memories: Option<&'a Memories>,
 }
 
 #[derive(Serialize)]
@@ -84,6 +88,9 @@ pub struct Value {
     /// Of all of it. `None` if a size is not known.
     pub bytes: Option<u64>,
     pub axes: Vec<Axis>,
+    /// If it is not in the default one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory: Option<String>,
     /// Of a partial sum.
     pub over: Vec<String>,
     /// Devices that have the same are together.

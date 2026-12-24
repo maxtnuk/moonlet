@@ -1,4 +1,5 @@
 use super::json::{Axis, Clock, Does, Exposed, Has, Level, Line, Loop, Measured, Plan, Value as Shown};
+use super::memories::Memories;
 use super::rounds::{Around, Made, Rounds};
 use super::windows::{Window, Windows};
 use super::{Error, Page};
@@ -22,16 +23,22 @@ pub struct Data<'a> {
     why: &'a HashMap<String, String>,
     measured: Option<Measured<'a>>,
     placement: Option<&'a str>,
+    memories: Option<Memories>,
 }
 
 impl<'a> Data<'a> {
     pub fn new(page: &'a Page) -> Result<Data<'a>, Error> {
         let facts = &page.facts[..];
         let flat = SystemFile::from(page.system.clone()).unroll_layers()?;
-        let Some(only) = flat.sections.into_iter().next() else { return Err(moonlet_cost::Error::NamedPrograms.into()) };
-        let system = System::new(flat.topology, only.program, only.returns);
+        let Some(only) = flat.sections.first().cloned() else { return Err(moonlet_cost::Error::NamedPrograms.into()) };
+        let system = System::new(flat.topology.clone(), only.program, only.returns);
+        let memories = Memories::new(&flat, &Rounds::new(&system.program.instrs, facts))?;
+        if page.speeds.is_some() || page.measured.is_some() {
+            moonlet_cost::in_one_memory(&system)?;
+        }
         let step = |f: &Fact| if f.work.kind() == "load" { 0.0 } else { 1.0 };
-        let mut clocks = vec![clock("order", None, facts, &facts.iter().map(step).collect::<Vec<_>>(), true)];
+        let order = memories.as_ref().map(|m| one_by_one(facts, &m.steps));
+        let mut clocks = vec![order.unwrap_or_else(|| clock("order", None, facts, &facts.iter().map(step).collect::<Vec<_>>(), true))];
         if let Some((name, model)) = page.speeds {
             let time = |f: &Fact| f.work.time(model).map_err(|why| Error::NoTime { line: f.at.clone(), why: why.to_string() });
             let seconds = facts.iter().map(time).collect::<Result<Vec<_>, _>>()?;
@@ -45,7 +52,7 @@ impl<'a> Data<'a> {
             let last = printed.lines().last().filter(|l| l.starts_with("{\"warning\""));
             last.map(|json| Measured { file, json }).ok_or(Error::NoTimes { file: file.to_string() })
         });
-        Ok(Data { file: page.file, levels: system.levels()?, system, facts, clocks, why: &page.why, measured: measured.transpose()?, placement: page.placement })
+        Ok(Data { file: page.file, levels: system.levels()?, system, facts, clocks, why: &page.why, measured: measured.transpose()?, placement: page.placement, memories })
     }
 
     /// Only what they read and return. Whether both compute the same is not looked at.
@@ -100,6 +107,7 @@ impl<'a> Data<'a> {
             clocks: &self.clocks,
             measured: self.measured,
             run: None,
+            memories: self.memories.as_ref(),
         }
     }
 
@@ -163,6 +171,7 @@ impl<'a> Data<'a> {
             ty: ty.to_string(),
             bytes: whole,
             axes: axes.collect(),
+            memory: ty.memory.as_ref().map(|m| m.to_string()),
             over: names(&partial(ty)),
             has: self.has(made, all),
             number: None,
@@ -214,6 +223,16 @@ fn names(digits: &[Digit]) -> Vec<String> {
 fn partial(ty: &Type) -> Vec<Digit> {
     let Placement::Marks(all) = &ty.placement else { return vec![] };
     all.iter().filter(|m| m.kind == MarkKind::Partial).map(|m| m.digit.clone()).collect()
+}
+
+/// What is in the memories is only known for this order, so a load takes a step here too: it can be the line with the most.
+fn one_by_one<'a>(facts: &[Fact], steps: &[usize]) -> Clock<'a> {
+    let spans = facts.iter().zip(steps).map(|(f, s)| {
+        let mut devices = f.devices.clone();
+        devices.sort_unstable();
+        vec![(*s as f64, *s as f64 + 1.0, devices)]
+    });
+    Clock { id: "order", speeds: None, overlap: false, hidden: None, exposed: None, spans: spans.collect() }
 }
 
 fn clock<'a>(id: &'static str, speeds: Option<&'a str>, facts: &[Fact], seconds: &[Seconds], overlap: bool) -> Clock<'a> {

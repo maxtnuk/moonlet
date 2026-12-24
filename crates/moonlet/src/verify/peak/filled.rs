@@ -155,6 +155,16 @@ pub struct Use<'a> {
     pub values: Vec<Held>,
 }
 
+/// A value, or the part of one that a line reads, for as long as it is in a memory. If lines overlap, it can be there several times.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stay {
+    pub held: Held,
+    /// The step with the line that makes it, or that reads the part.
+    pub by: usize,
+    /// The first step and the last one.
+    pub steps: (usize, usize),
+}
+
 impl Placed {
     /// The lines in this one, where `first` is the step at which it begins and `full` makes the full name of a line. Returns the step after it.
     fn lay(&self, first: usize, loops: &mut Vec<FilledLoop>, full: &impl Fn(&Placed) -> InstrRef, out: &mut Vec<FilledLine>) -> usize {
@@ -242,14 +252,90 @@ impl Filled<'_> {
     /// The memories that a device uses and the program fills, in the order of the `memory` lines. `device` is its number within
     /// the program.
     pub fn of(&self, device: usize) -> Vec<Use<'_>> {
+        self.shared(device).into_iter().map(|s| {
+            let bytes = self.spans.during(s.number, &s.having);
+            let (most, _) = highest(&bytes);
+            Use { memory: s.memory, devices: s.devices, most, values: self.spans.at(s.number, &s.having, most), bytes: bytes.into_iter().map(at_most_u64).collect() }
+        }).collect()
+    }
+
+    /// What is in each memory of [`Filled::of`], and when. During every step, its bytes are [`Use::bytes`].
+    pub fn stays(&self, device: usize) -> Vec<Vec<Stay>> {
+        self.shared(device).into_iter().map(|m| {
+            let there = self.spans.all.iter().filter(|s| s.memory == m.number && m.having[s.owner] > 0);
+            there.map(|s| Stay { held: s.held(m.having[s.owner]), by: s.by, steps: (s.from, s.to) }).collect()
+        }).collect()
+    }
+
+    fn shared(&self, device: usize) -> Vec<Shared<'_>> {
         let all = &self.topology.memories;
         let lines = all.iter().enumerate().filter(|(_, m)| m.kind.filled_by() == FilledBy::Program).map(|(k, m)| (k, Some(m)));
-        lines.chain(all.is_empty().then_some((0, None))).map(|(m, memory)| {
-            let share = memory.map_or(1, |m| self.levels.share(&m.of));
-            let devices = self.levels.having(share, device / share, &self.spans.owners);
-            let bytes = self.spans.during(m, &devices);
-            let (most, _) = highest(&bytes);
-            Use { memory, devices: share, most, values: self.spans.at(m, &devices, most), bytes: bytes.into_iter().map(at_most_u64).collect() }
+        lines.chain(all.is_empty().then_some((0, None))).map(|(number, memory)| {
+            let devices = memory.map_or(1, |m| self.levels.share(&m.of));
+            Shared { number, memory, devices, having: self.levels.having(devices, device / devices, &self.spans.owners) }
         }).collect()
+    }
+}
+
+/// A memory, and the devices that share it.
+struct Shared<'a> {
+    /// Its place among the `memory` lines.
+    number: usize,
+    memory: Option<&'a MemoryLine>,
+    devices: usize,
+    /// For each of the owners of [`Spans`], how many of them have such a value.
+    having: Vec<usize>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    /// The messages of a round can come while an older round is computed.
+    fn filled(ahead: &str, see: impl Fn(&Filled)) {
+        let text = format!("topology
+  level core device
+  level chip = core × 2  noc bw=64
+  level board = chip × 2  ib bw=8
+  memory dram of chip  dram size=1MiB
+  memory l1 of core  scratchpad size=8KiB  from dram
+
+program
+  core:ld1: load x ← ext → x : {{h:256, a:4/core, b:2/chip}} f32
+  core:ld2: load z ← ext → z : {{h:256}} f32 @chip:0 @core:1
+  core:lp1: loop i:4{ahead} → y : {{h:256, a:4, b:2}} f32 ^  after(core:ld1)
+    core:cp1: copy x[h/i, a/core, b/chip] → p.s : {{h:256/i, a:4/core, b:2/chip}} f32 in l1
+    core:cp2: copy p.s[h/i, a/core, b/chip] → p : {{h:256/i, a:4/core, b:2/chip}} f32  after(core:cp1)
+    noc:g1: all_gather p group=core axis=a order=[0 1] → q : {{h:256/i, a:4, b:2/chip}} f32 ^core  after(core:cp2)
+    ib:a1: all_gather q group=chip axis=b order=[0 1] → t : {{h:256/i, a:4, b:2}} f32 ^core ^chip  after(noc:g1)
+    core:e3: silu t[h/i, a, b] → r : {{h:256/i, a:4, b:2}} f32 ^core ^chip  after(ib:a1)
+    yield r
+  return y, z
+");
+        let file = SystemFile::parse("x", &text).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(file.verify().unwrap().violations, []);
+        see(&file.filled(0).unwrap());
+    }
+
+    #[test_case(""; "one round after the other")]
+    #[test_case(" ahead=2"; "rounds that overlap")]
+    fn what_stays_adds_up_to_the_bytes(ahead: &str) {
+        filled(ahead, |f| for device in 0..4 {
+            for (used, stays) in f.of(device).iter().zip(f.stays(device)) {
+                let at = |k: usize| stays.iter().filter(|s| s.steps.0 <= k && k <= s.steps.1).map(|s| s.held.bytes()).sum::<u64>();
+                assert_eq!((0..used.bytes.len()).map(at).collect::<Vec<_>>(), used.bytes);
+            }
+        });
+    }
+
+    #[test]
+    fn a_value_can_be_there_before_the_step_that_makes_it() {
+        filled(" ahead=2", |f| {
+            let dram = f.stays(0).swap_remove(0);
+            let early: Vec<_> = dram.iter().filter(|s| s.steps.1 < s.by && s.held.value.to_string() == "t").collect();
+            assert!(!early.is_empty());
+            assert!(early.iter().all(|s| f.at(s.by).unwrap().0.id.id.to_string() == "a1"));
+        });
     }
 }

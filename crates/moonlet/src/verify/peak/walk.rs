@@ -30,6 +30,8 @@ use std::collections::HashMap;
 pub(super) struct Span<'a> {
     pub(super) value: &'a ValueName,
     pub(super) cut: bool,
+    /// The step with the line that makes it, or that reads the part. If lines overlap, `from` can be earlier.
+    pub(super) by: usize,
     pub(super) from: usize,
     pub(super) to: usize,
     /// The bytes on one device.
@@ -153,7 +155,7 @@ impl<'a, 'l> Walk<'a, 'l> {
         let axes: Vec<_> = o.ty.axes.iter().map(|a| (a, &a.split[..])).collect();
         let (memory, each) = self.place_and_bytes(s, &o.name, &o.ty, &axes)?;
         let owner = self.owner(&o.ty.owner);
-        self.spans.push(Span { value: &o.name, cut: false, from: i, to: i, each, memory, owner });
+        self.spans.push(Span { value: &o.name, cut: false, by: i, from: i, to: i, each, memory, owner });
         Ok(self.spans.len() - 1)
     }
 
@@ -182,7 +184,7 @@ impl<'a, 'l> Walk<'a, 'l> {
             if axes.iter().any(|(a, split)| a.split != *split) {
                 let (memory, each) = self.place_and_bytes(s, &x.value, ty, &axes)?;
                 let owner = self.owner(&ins.out.ty.owner);
-                self.spans.push(Span { value: &x.value, cut: true, from: i, to: i, each, memory, owner });
+                self.spans.push(Span { value: &x.value, cut: true, by: i, from: i, to: i, each, memory, owner });
             }
         }
         for o in ins.outs() {

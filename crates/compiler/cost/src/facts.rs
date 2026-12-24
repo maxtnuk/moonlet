@@ -11,16 +11,30 @@ use moonlet::ops::{Kind, Muls, Participants};
 ///
 /// Bytes are those of the element type that each value has in the text ([`DType::bytes`](moonlet::DType::bytes)).
 pub fn facts(s: &System) -> Result<Vec<Fact>, Error> {
+    counted(s, in_one_memory)
+}
+
+/// [`facts`], also if values are in several memories. They do not say in which, so a [`CostModel`](crate::CostModel) would give wrong times.
+pub fn facts_in_memories(s: &System) -> Result<Vec<Fact>, Error> {
+    counted(s, |_| Ok(()))
+}
+
+/// Whether times can be told: `Err` names a value that is not in the default memory.
+pub fn in_one_memory(s: &System) -> Result<(), Error> {
+    let elsewhere = s.program.every().into_iter().flat_map(|p| p.instr.outs()).find_map(|o| Some((&o.name, o.ty.memory.as_ref()?)));
+    elsewhere.map_or(Ok(()), |(value, memory)| Err(Error::Memory { value: value.clone().into(), memory: memory.clone() }))
+}
+
+/// `allowed` sees the program without loops over layers.
+fn counted(s: &System, allowed: impl Fn(&System) -> Result<(), Error>) -> Result<Vec<Fact>, Error> {
     if let Some(f) = s.verify()?.violations.first() {
         return Err(Error::Violation(f.clone().into()));
     }
     let flat = SystemFile::from(s.clone()).unroll_layers()?;
     let sections = flat.sections.into_iter().map(|x| System::new(flat.topology.clone(), x.program, x.returns)).collect::<Vec<_>>();
     let [s] = &sections[..] else { return Err(Error::NamedPrograms) };
+    allowed(s)?;
     let all = s.program.every();
-    if let Some((value, memory)) = all.iter().flat_map(|p| p.instr.outs()).find_map(|o| Some((&o.name, o.ty.memory.as_ref()?))) {
-        return Err(Error::Memory { value: value.clone().into(), memory: memory.clone() });
-    }
     let graph = s.topology.graph()?;
     let device = s.topology.device.as_str();
     let c = Ctx {

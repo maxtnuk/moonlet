@@ -1,4 +1,4 @@
-use moonlet::error::{TopologyError, UnrollError};
+use moonlet::error::{FilledError, TopologyError, UnrollError};
 use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -10,6 +10,8 @@ pub enum Error {
     Topology(#[from] TopologyError),
     #[error(transparent)]
     Unroll(#[from] UnrollError),
+    #[error(transparent)]
+    Memory(#[from] FilledError),
     #[error("the plan has {lines} lines if the rounds of its loops are written out, and a page can show at most {most}. For a page, compile the model with fewer layers")]
     TooLong { lines: usize, most: usize },
     #[error("the run has {lines} steps, and a page can show at most {most}. For a page, write the log of a smaller run, such as one with fewer layers")]
