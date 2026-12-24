@@ -18,7 +18,7 @@ class Place(NamedTuple):
     start: list[int]
     """Its first cell."""
     whole: list[int]
-    """The shape of the tensor of which it is a piece."""
+    """The shape of the tensor of which it is a piece. Empty if the program does not say it."""
 
 
 def stand_for_others(types: Sequence[type]) -> bool:
@@ -60,6 +60,19 @@ def place(t: DTensor) -> Place | str:
     if any(len(c) and c[-1] - c[0] != len(c) - 1 for c in cells):
         return "its piece has cells that are not next to one another"
     return Place([c[0] if len(c) else n for c, n in zip(cells, t.shape, strict=True)], list(t.shape))
+
+
+def said(name: str, piece: Sequence[int], start: Sequence[int] | None, whole: Sequence[int]) -> Place:
+    """A place that the program writes, which can be wrong, while that of a `DTensor` cannot."""
+    if start is None:
+        raise ValueError(f"{name}: whole={list(whole)} also needs start=, the cell of the whole at which this piece begins")
+    if not len(start) == len(whole) == len(piece):
+        given = f"start={list(start)} has {len(start)}, and whole={list(whole)} has {len(whole)}"
+        raise ValueError(f"{name}: the tensor has {len(piece)} dimensions, {given}")
+    for k, (a, n, all_) in enumerate(zip(start, piece, whole, strict=True)):
+        if a < 0 or a + n > all_:
+            raise ValueError(f"{name}: in dimension {k}, {n} cells from {a} on are not in a whole of {all_}")
+    return Place(list(start), list(whole))
 
 
 def _chunks(cells: Sequence[int], n: int) -> list[Sequence[int]]:

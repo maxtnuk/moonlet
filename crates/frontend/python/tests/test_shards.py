@@ -1,5 +1,6 @@
 """The pieces of a `DTensor`, which `moonlet.torch` writes to a log."""
 
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -42,6 +43,30 @@ def test_where_a_piece_is(shape, mesh, at, placements, piece, start):
     mesh = SimpleNamespace(shape=mesh, get_coordinate=lambda: at)
     t = SimpleNamespace(shape=shape, device_mesh=mesh, placements=placements, _local_tensor=torch.empty(piece))
     assert shards.place(t) == (start if isinstance(start, str) else (start, list(shape)))
+
+
+@pytest.mark.parametrize(
+    ("start", "whole", "wrong"),
+    [
+        ([8, 0], [16, 4], None),
+        ([16, 0], [24, 4], None),
+        (None, [16, 4], "gate: whole=[16, 4] also needs start="),
+        ([8], [16, 4], "gate: the tensor has 2 dimensions, start=[8] has 1, and whole=[16, 4] has 2"),
+        ([8, 0], [16], "gate: the tensor has 2 dimensions, start=[8, 0] has 2, and whole=[16] has 1"),
+        ([9, 0], [16, 4], "gate: in dimension 0, 8 cells from 9 on are not in a whole of 16"),
+        ([8, -1], [16, 4], "gate: in dimension 1, 4 cells from -1 on are not in a whole of 4"),
+    ],
+)
+def test_the_whole_that_a_program_says(tmp_path, start, whole, wrong):
+    gate = torch.ones(8, 4)
+    with Log(tmp_path) as log:
+        if wrong:
+            with pytest.raises(ValueError, match=re.escape(wrong)):
+                log.input("gate", gate, start=start, whole=whole)
+        else:
+            log.input("gate", gate, start=start, whole=whole, axes=["ffn", "hidden"])
+    said = f"input gate %0:float32[8,4]&0 at [{start[0]},0] of [{whole[0]},4] axes ffn,hidden" if not wrong else None
+    assert lines(tmp_path) == ([said] if said else []) + ["finished"]
 
 
 @pytest.fixture
