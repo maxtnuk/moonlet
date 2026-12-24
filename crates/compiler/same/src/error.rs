@@ -30,7 +30,7 @@ pub enum Unclear {
     /// `moonlet check` finds this too.
     #[error("{at} reads {value}, which is not there")]
     Unread { at: String, value: String },
-    /// The plan has a line that the model does not have. The result can be the same, computed in another way, such as in pieces.
+    /// The plan has a line that the model does not have. The result can be the same, computed in another way.
     #[error("{}. The result can still be the same", .0.problem.message)]
     Unproven(Box<Difference>),
     #[error(transparent)]

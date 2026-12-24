@@ -1,11 +1,13 @@
 //! The system as expressions, and the first line whose expression the model does not have. `trust` writes what an instruction must compute that is
 //! taken on trust.
 
+mod pieces;
 mod probe;
 mod proof;
 mod stacked;
 mod trust;
 
+use pieces::Piece;
 use proof::Proof;
 use crate::expr::{text, Expr, Exprs, Id, Lines, Model, Origin, MOVES};
 use crate::rounds::Written;
@@ -27,6 +29,9 @@ pub(crate) struct Comparison<'a> {
     /// What they must compute for that, or why it cannot be so; by the first result.
     trusted: HashMap<ValueName, Result<String, Failed>>,
     system: &'a System,
+    types: HashMap<&'a ValueName, &'a Type>,
+    /// Values that are a part of another one, see [`pieces`].
+    pieces: HashMap<ValueName, Piece>,
     /// See [`Written::ones`].
     ones: &'a HashMap<ValueName, ValueName>,
 }
@@ -57,7 +62,8 @@ impl<'a> Comparison<'a> {
                 return Err(Unclear::NoLine { op: name.to_string() });
             }
         }
-        Ok(Comparison { exprs, model, lines, known, trust, trusted: HashMap::new(), system, ones })
+        let types = system.program.instrs.iter().flat_map(|p| p.instr.outs()).map(|o| (&o.name, &o.ty)).collect();
+        Ok(Comparison { exprs, model, lines, known, trust, trusted: HashMap::new(), system, types, pieces: HashMap::new(), ones })
     }
 
     /// Compares all lines, and then what is returned.
@@ -134,7 +140,10 @@ impl<'a> Comparison<'a> {
                 self.lines.values.extend(i.outs().map(|o| o.name.clone()).zip(ids));
                 self.trusted.insert(i.out.name.clone(), done.map(|d| d.1));
             }
-            _ => self.lines.step(self.exprs, p)?,
+            _ => {
+                self.lines.step(self.exprs, p)?;
+                self.piece(i);
+            }
         }
         Ok(None)
     }
@@ -257,7 +266,9 @@ impl<'a> Comparison<'a> {
         let other = |o: &moonlet::Value, id: &Id| !self.system.returns.contains(&o.name) && self.model.named.get(&o.name.to_string()).is_some_and(|m| m != id);
         let new = |p: &&Placed| p.instr.outs().filter(|o| needed.contains(&o.name)).any(|o| {
             let id = &self.lines.values[&o.name];
-            !self.model.origins.contains_key(id) || other(o, id)
+            let in_model = |id: &Id| self.model.origins.contains_key(id);
+            // the name of a piece says nothing, because the model has only the whole value
+            !self.pieces.get(&o.name).is_some_and(|p| in_model(&p.of)) && (!in_model(id) || other(o, id))
         });
         let mut lines = self.system.program.instrs.iter().filter(|p| !MOVES.contains(&p.instr.op.mnemonic())).filter(new);
         // the sum of an instruction in parts is not in the model, and its last part says whether it is right. A loop counts its rounds with

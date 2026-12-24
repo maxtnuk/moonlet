@@ -16,6 +16,7 @@ examples/two-products/product.logical.moonlet:6:12: chip:m3: matmul v[tok, b], W
 ```
 
 - **The plan can be divided in another way** than the placement says. Only the model and its function are taken from there. A result can stay in pieces: the answer is `same` if they are together the value of the model, and a line below says so.
+- **A plan can compute a part of an axis at a time**, such as some tokens, and join the results. The answer is `same` if nothing in between mixes the entries of that axis.
 - **`different`** comes with the first line that computes something that the model does not, its place in the model, and why the result cannot be the same: another input, or another `eps` or axis in the same instruction. Also a result that has its axes in another order is different.
-- **`unclear`** means that nothing can be said, with the reason. A plan that computes in another way than the model, such as in pieces that it joins at the end, can still give the same: the answer names the first line that the model does not have, and a command that runs both. The exit code is 0 only for `same`.
+- **`unclear`** means that nothing can be said, with the reason. A plan that computes in another way than the model, such as (a + b) + c for a + (b + c), can still give the same: the answer names the first line that the model does not have, and a command that runs both. The exit code is 0 only for `same`.
 - **It does not see** a mistake in reading the model, a kernel that computes something else than its instruction says, or rounding.

@@ -36,16 +36,23 @@ impl Lines {
             }
             Kind::Compute => {
                 let reads = i.op.operands().iter().map(|o| self.read(p.at(), &o.value)).collect::<Result<Vec<_>, _>>()?;
-                let attrs = attrs(i).ok_or_else(|| unknown("a rename with a condition".into()))?;
-                for (result, o) in i.outs().enumerate() {
-                    let e = Expr { op: i.op.mnemonic().into(), attrs: attrs.clone(), reads: reads.clone(), result, elem: o.ty.elem.to_string() };
-                    let e = self.in_one(exprs, &i.op, &e).unwrap_or(e);
-                    self.values.insert(o.name.clone(), exprs.add(e));
-                }
+                let made = self.made(exprs, i, &reads).ok_or_else(|| unknown("a rename with a condition".into()))?;
+                self.values.extend(i.outs().map(|o| o.name.clone()).zip(made));
             }
             _ => return Err(unknown(format!("what {} does to a whole value", i.op.mnemonic()))),
         }
         Ok(())
+    }
+
+    /// The results of an instruction that computes, if it reads these. `None` for a rename with a condition.
+    pub(crate) fn made(&self, exprs: &mut Exprs, i: &Instr, reads: &[Id]) -> Option<Vec<Id>> {
+        let attrs = attrs(i)?;
+        let each = i.outs().enumerate().map(|(result, o)| {
+            let e = Expr { op: i.op.mnemonic().into(), attrs: attrs.clone(), reads: reads.to_vec(), result, elem: o.ty.elem.to_string() };
+            let e = self.in_one(exprs, &i.op, &e).unwrap_or(e);
+            exprs.add(e)
+        });
+        Some(each.collect())
     }
 
     /// The instruction that this one is the last part of, if it reads the sum that belongs to it.
