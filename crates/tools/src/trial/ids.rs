@@ -15,6 +15,7 @@ pub struct Ids {
 
 impl Ids {
     /// For every number between −1 and 1. If the rows must differ but there are more numbers than rows, they begin again.
+    /// Four times −1 with 3 rows are `0 0 0 0`, and `0 2 1 0` if the rows must differ.
     pub fn numbers(self, drawn: &[f64]) -> Vec<f64> {
         // the largest number below 1 can be rounded up to n
         let below = |x: f64, n: usize| ((x + 1.0) / 2.0 * n as f64).floor().min(n as f64 - 1.0) as usize;
@@ -138,5 +139,18 @@ impl<'a> Origins<'a> {
             }
         }
         &[]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    #[test_case(false, [-1.0; 4] => vec![0.0; 4]; "the same row")]
+    #[test_case(true, [-1.0; 4] => vec![0.0, 2.0, 1.0, 0.0]; "other rows, until there are none")]
+    #[test_case(false, [1f64.next_down(); 4] => vec![2.0; 4]; "the largest number is the last row")]
+    fn numbers_of_3_rows(once: bool, drawn: [f64; 4]) -> Vec<f64> {
+        Ids { rows: 3, once }.numbers(&drawn)
     }
 }

@@ -1,6 +1,9 @@
 use moonlet_runtime::{Along, View};
 
 /// For two views of the same shape: rows of `width` neighbours, `rows` of them at once, and that from every one of `starts`.
+///
+/// `{2, 3, 4}` with the steps 20, 5, 1 into the steps 12, 4, 1: lines of 4, 3 of them at once, from 2 starts. If all cells follow each other in
+/// both, it is one line of 24.
 pub(super) struct Pieces {
     pub(super) width: usize,
     /// How many, and the steps in both.

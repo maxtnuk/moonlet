@@ -163,7 +163,8 @@ impl<'a> Fold<'a> {
         self.relative(p, k, |k| self.lines[k].step.reads(), |v| &v.layer, named)
     }
 
-    /// For line number `k` of the first round, with the distance from the round. A number that is the same in several rounds stays as it is.
+    /// For line number `k` of the first round, with the distance from the round. A number that is the same in several rounds stays as it is:
+    /// `add y@1, w@0` in round 2 and `add y@2, w@0` in round 3 are both `add y@l-1, w@0`.
     fn relative<T: PartialEq + 'a>(&self, p: &Block, k: usize, all: impl Fn(usize) -> Vec<&'a T>, layer: impl Fn(&T) -> &Option<Layer>, show: impl Fn(&T, &str) -> String) -> Vec<String> {
         if p.times == 1 {
             return all(k).into_iter().map(|x| show(x, &at(layer(x), None))).collect();

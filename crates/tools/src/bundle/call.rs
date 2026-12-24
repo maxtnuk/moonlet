@@ -43,6 +43,7 @@ impl Call<'_> {
         ["moonlet", "compile"].into_iter().chain(self.paths.iter().copied()).chain(names).chain(["-o", file]).map(quoted).collect::<Vec<_>>().join(" ")
     }
 
+    /// `moonlet compile --loops d -o x` with the folder `n` and the topology `t`: `moonlet compile --loops n --topo t -o x`.
     pub fn with(&self, way: &Way) -> String {
         let from = self.args.given(FROM);
         let mut own: Vec<&str> = vec![];

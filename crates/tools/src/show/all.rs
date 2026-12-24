@@ -152,6 +152,12 @@ fn table(cols: &[DeviceColumn], label: usize, w: usize) -> Vec<String> {
 }
 
 /// The column whose next row no other one has further below. If all wait for each other, the first.
+///
+/// ```text
+/// e1    x  ·     The second column begins with ar1, which the first one still has below e1. So e1 comes first,
+/// ar1   x  x     and ar1 is one row for both.
+/// e2    ·  x
+/// ```
 fn next(left: &[&[Entry]]) -> Option<usize> {
     let alone = |r: &Entry| matches!(r.about, About::Loads(_) | About::Returns);
     let waits = |r: &Entry| !alone(r) && left.iter().any(|rest| rest.iter().skip(1).any(|o| o.about == r.about) && rest[0].about != r.about);

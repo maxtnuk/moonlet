@@ -87,6 +87,7 @@ impl Args {
     }
 
     /// For number `k` of several things: of these options only what was given for it. What was given once is for all of them.
+    /// `--topo a --topo b --place p` for number 1 of `--topo` and `--place`: `--topo b --place p`.
     pub fn number(&self, options: &[&str], k: usize) -> Args {
         let mut a = self.clone();
         for o in options.iter().filter(|o| self.all(o).len() > 1) {

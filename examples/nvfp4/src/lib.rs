@@ -105,6 +105,7 @@ fn number(code: u8, scale: f64) -> f64 {
     if code & 8 == 0 { x } else { -x }
 }
 
+/// 16 times 1 is not `6 · ⅙`, which E4M3 cannot hold, but `4 · ¼`, which loses nothing.
 fn block(x: &[f64; BLOCK], whole: f64) -> (u8, [u8; BLOCK]) {
     let with = |code: u8| (code, cells(x, e4m3(code) * whole));
     let exact = |(code, cells): &(u8, [u8; BLOCK])| x.iter().zip(cells).all(|(x, c)| number(*c, e4m3(*code) * whole) == *x);
@@ -179,4 +180,16 @@ pub fn backend() -> Kernels {
     let mut all = moonlet_cpu::kernels();
     all.add_codec(Nvfp4, Nvfp4).expect("a new name");
     all
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_scale_that_loses_nothing_is_better_than_one_with_a_6() {
+        let (scale, cells) = block(&[1.0; BLOCK], 1.0);
+        assert_eq!((e4m3(scale), cells), (0.25, [6; BLOCK]));
+        assert_eq!(number(cells[0], e4m3(scale)), 1.0);
+    }
 }

@@ -77,6 +77,13 @@ impl Moments {
 
     /// The steps whose bytes are shown for a line, or for round `round` of a loop. They are in round 0 of the loops around it. If the rounds
     /// of one overlap, they are in all of them, because nothing overlaps yet when round 0 begins.
+    ///
+    /// ```text
+    /// step   1    2    3    4    5    6    7    8    9
+    /// i=0    e1   ag1            e2                         one round begins while the one before is not over:
+    /// i=1              e1   ag1                 e2          e1 shows the most of the steps 1, 3 and 6
+    /// i=2                             e1   ag1       e2
+    /// ```
     fn shown(&self, path: &[InstrRef], round: Option<usize>) -> Vec<usize> {
         self.0[path].iter().flat_map(|l| {
             l.loops.iter().enumerate().fold(vec![l.first], |steps, (n, a)| {
