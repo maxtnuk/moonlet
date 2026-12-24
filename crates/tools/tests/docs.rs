@@ -384,22 +384,35 @@ fn what_a_moment_says() {
     assert!(["step 2", "3.2 µs", "12 ms"].iter().all(|m| is_moment(m)) && !["step", "2 steps", "step 1.5", "3. ms", "Overlap", "one s"].iter().any(|m| is_moment(m)));
 }
 
-/// The part of a link after `#`, as GitHub makes it from a heading.
-fn anchor(heading: &str) -> String {
-    let kept = heading.trim_start_matches('#').trim().to_lowercase();
-    kept.chars().filter(|c| c.is_alphanumeric() || " -_".contains(*c)).map(|c| if c == ' ' { '-' } else { c }).collect()
+fn without_blocks(text: &str) -> String {
+    text.split("```").step_by(2).collect()
+}
+
+/// The parts after `#` that a link to this page can have, as GitHub and mdbook make them from the headings.
+fn anchors(page: &str) -> Vec<String> {
+    let anchor = |heading: &str| {
+        let kept = heading.trim_start_matches('#').trim().to_lowercase();
+        kept.chars().filter(|c| c.is_alphanumeric() || " -_".contains(*c)).map(|c| if c == ' ' { '-' } else { c }).collect()
+    };
+    without_blocks(page).lines().filter(|l| l.starts_with('#')).map(anchor).collect()
+}
+
+#[test]
+fn code_in_a_heading_is_part_of_its_link() {
+    let page = "# Why there is an `all_reduce`\n\n```\n# a comment\n```\n\n## What `ops=` takes\n";
+    assert_eq!(anchors(page), ["why-there-is-an-all_reduce", "what-ops-takes"]);
 }
 
 #[test]
 fn links_lead_somewhere() {
-    // without code blocks, and without code in a line
-    let prose = |p: &Path| read(p).split("```").step_by(2).collect::<String>().split('`').step_by(2).collect::<String>();
+    // code in a line can look like a link
+    let prose = |p: &Path| without_blocks(&read(p)).split('`').step_by(2).collect::<String>();
     let mut wrong = vec![];
     for page in files(&root(), &[".md"]) {
         for link in prose(&page).split("](").skip(1).map(|l| l.split(')').next().unwrap()).filter(|l| !l.contains("://")) {
             let (file, part) = link.split_once('#').unwrap_or((link, ""));
             let to = if file.is_empty() { page.clone() } else { page.parent().unwrap().join(file) };
-            if !to.exists() || !part.is_empty() && !prose(&to).lines().any(|l| l.starts_with('#') && anchor(l) == part) {
+            if !to.exists() || !part.is_empty() && !anchors(&read(&to)).iter().any(|a| a == part) {
                 wrong.push(format!("{}: {link}", page.display()));
             }
         }
