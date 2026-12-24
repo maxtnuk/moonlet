@@ -2,9 +2,10 @@
 //!
 //! ```text
 //! reduce_scatter   rank 0 has the parts a0 b0, and rank 1 has a1 b1      rank 0 gets a0 + a1, and rank 1 gets b0 + b1
+//! all_to_all       rank 0 has the rows a b, and rank 1 has c d           rank 0 gets a c, and rank 1 gets b d
 //! ```
 //!
-//! The system has another line in its place: `all_reduce` of the whole sum, of which each device then reads a piece. What each rank gets is worked
+//! The system has another line in its place: `all_reduce` of the whole sum, or `all_gather` of all rows, of which each device then reads a piece. What each rank gets is worked
 //! out from what the others gave it, so pieces in another order are other pieces, whatever the line is.
 
 use std::rc::Rc;
@@ -20,8 +21,37 @@ use crate::system::chains::Reader;
 
 type Tensors = Vec<Rc<Tensor>>;
 
+/// One tensor that a rank gets: what it is, and how to compute it. A part of a list is the same as what another rank gave.
+type Got = (Known, Option<Node>, Option<usize>);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum How {
+    /// Each rank gets the sum of what the others have for it.
+    Sum,
+    /// Each rank gets all that the others have for it, in their order.
+    Swap,
+}
+
+impl How {
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            How::Sum => "reduce_scatter",
+            How::Swap => "all_to_all",
+        }
+    }
+
+    /// The line of the system for which a run can do this.
+    fn moves(self) -> Moves {
+        match self {
+            How::Sum => Moves::Reduce,
+            How::Swap => Moves::Gather,
+        }
+    }
+}
+
 /// What a rank gives, for each rank of the group in its order.
 pub(super) struct Spread {
+    pub(super) how: How,
     parts: Vec<Part>,
     /// The tensors in which it is: one for each rank, or one for all, along its first dimension.
     pub(super) sent: Vec<Rc<Tensor>>,
@@ -54,18 +84,33 @@ impl Spread {
 
 impl Call {
     /// What such a collective sends, and the tensors that it writes to, if they are among its arguments.
-    pub(super) fn spread(&self) -> Option<(Tensors, Tensors)> {
+    pub(super) fn spread(&self) -> Option<(How, Tensors, Tensors)> {
         // an option that is not known could change what it does
         if *self.arg("config") != Arg::None {
             return None;
         }
+        // another number of rows for each rank
+        let uneven = ["output_split_sizes", "input_split_sizes"].iter().any(|a| if let Arg::List(all) = self.arg(a) { all.windows(2).any(|n| n[0] != n[1]) } else { *self.arg(a) != Arg::None });
+        if uneven {
+            return None;
+        }
         Some(match self.op.as_str() {
-            "c10d::reduce_scatter_" => (self.tensors("input_tensors"), self.tensors("output_tensors")),
-            "c10d::_reduce_scatter_base_" => (self.tensors("input_tensor"), self.tensors("output_tensor")),
-            "_c10d_functional::reduce_scatter_tensor" => (self.tensors("input"), vec![]),
+            "c10d::alltoall_" => (How::Swap, self.tensors("input_tensors"), self.tensors("output_tensors")),
+            "c10d::alltoall_base_" => (How::Swap, self.tensors("input"), self.tensors("output")),
+            "_c10d_functional::all_to_all_single" => (How::Swap, self.tensors("input"), vec![]),
+            "c10d::reduce_scatter_" => (How::Sum, self.tensors("input_tensors"), self.tensors("output_tensors")),
+            "c10d::_reduce_scatter_base_" => (How::Sum, self.tensors("input_tensor"), self.tensors("output_tensor")),
+            "_c10d_functional::reduce_scatter_tensor" => (How::Sum, self.tensors("input"), vec![]),
             _ => return None,
         })
     }
+}
+
+/// The shape of `n` tensors one after the other.
+fn rows(shape: &[usize], n: usize) -> Vec<usize> {
+    let mut shape = shape.to_vec();
+    shape[0] *= n;
+    shape
 }
 
 /// Whether the cells of a piece with the numbers `own` are all in the one with the numbers `of`, which has fewer digits or smaller ones.
@@ -79,10 +124,10 @@ fn within(own: &Fixed, of: &Fixed) -> bool {
 
 impl Run<'_> {
     /// What rank `r` gives to each of `n` ranks. `None` if the tensors cannot be divided so.
-    pub(super) fn spread(&mut self, r: usize, sent: Vec<Rc<Tensor>>, n: usize, place: &str) -> Option<Spread> {
+    pub(super) fn spread(&mut self, r: usize, how: How, sent: Tensors, n: usize, place: &str) -> Option<Spread> {
         let mut parts = vec![];
         for t in &sent {
-            let known = self.ranks[r].read(t, place, self.program, Reader::Exchange(Moves::Reduce));
+            let known = self.ranks[r].read(t, place, self.program, Reader::Exchange(how.moves()));
             let node = self.node_of(r, t);
             if sent.len() == n {
                 parts.push(Part { known, node, shape: t.shape.clone() });
@@ -103,53 +148,96 @@ impl Run<'_> {
                 parts.push(Part { known, node, shape: [&[len], &t.shape[1..]].concat() });
             }
         }
-        Some(Spread { parts, sent })
+        Some(Spread { how, parts, sent })
     }
 
-    /// All ranks came to a `reduce_scatter`. `false` if their tensors do not fit each other.
+    /// All ranks came to one of these. `false` if their tensors do not fit each other.
     pub(super) fn meet_spread(&mut self, calls: &[(usize, usize)], places: &[String]) -> bool {
         let of = |(r, k): &(usize, usize)| &self.ranks[*r].started[*k];
         let Some(all) = calls.iter().map(|c| of(c).spread.as_ref()).collect::<Option<Vec<&Spread>>>() else { return false };
-        let (name, how) = (of(&calls[0]).name().to_string(), of(&calls[0]).reduce.clone());
+        let (how, reduce) = (all[0].how, of(&calls[0]).reduce.clone().unwrap_or_default());
+        let elem = &all[0].sent[0].dtype;
+        // what rank `j` gets from each
+        let shapes = |j: usize| all.iter().map(|x| &x.parts[j].shape).collect::<Vec<_>>();
         let fits = calls.iter().enumerate().all(|(j, c)| {
-            let to = &all[0].parts[j].shape;
-            all.iter().all(|x| x.parts[j].shape == *to && x.sent[0].dtype == all[0].sent[0].dtype) && of(c).targets.iter().all(|t| t.shape == *to && t.dtype == all[0].sent[0].dtype)
+            let (from, targets) = (shapes(j), &of(c).targets);
+            let same = from.iter().all(|s| **s == *from[0]) && all.iter().all(|x| x.sent[0].dtype == *elem) && targets.iter().all(|t| t.dtype == *elem);
+            same && match (how, &targets[..]) {
+                (_, []) => true,
+                (How::Sum, [t]) => t.shape == *from[0],
+                (How::Swap, [t]) if all[0].sent.len() == 1 => t.shape == rows(from[0], from.len()),
+                (How::Swap, all) => all.len() == from.len() && all.iter().all(|t| t.shape == *from[0]),
+                _ => false,
+            }
         });
-        let Some(how) = how.filter(|_| fits) else { return false };
-        let mut made: Vec<(Known, Node, bool)> = vec![];
+        if !fits {
+            return false;
+        }
+        let first = (*all[0].sent[0]).clone();
+        let lists = all[0].sent.len() > 1;
+        let mut made: Vec<Vec<Got>> = vec![];
         for (j, place) in places.iter().enumerate() {
-            let known = all.iter().map(|x| x.parts[j].known.clone()).collect::<Result<Vec<_>, Lost>>().and_then(|given| {
-                let sum = |p: &Piece| Piece::reduced(&given.iter().map(|g| p.like(g, true)).collect::<Option<Vec<_>>>()?).ok();
-                let sums: Vec<Piece> = if how == "sum" { given[0].iter().filter_map(sum).collect() } else { vec![] };
-                if sums.is_empty() { Err(Lost::new(false, format!("{} of the ranks' pieces of {}", how, self.program.name(&given[0][0])), place)) } else { Ok(self.program.alike(sums)) }
-            });
-            let nodes = all.iter().map(|x| x.parts[j].node).collect::<Option<Vec<usize>>>();
-            let out = Tensor { shape: all[0].parts[j].shape.clone(), ..(*all[0].sent[0]).clone() };
-            made.push((known, Node::Reduced { how: how.clone(), parts: nodes.clone().unwrap_or_default(), out }, nodes.is_some()));
+            let own: Vec<&Part> = all.iter().map(|x| &x.parts[j]).collect();
+            if how == How::Swap && lists {
+                made.push(own.iter().map(|p| (p.known.clone(), None, p.node)).collect());
+                continue;
+            }
+            let given = own.iter().map(|p| p.known.clone()).collect::<Result<Vec<_>, Lost>>();
+            let nodes = own.iter().map(|p| p.node).collect::<Option<Vec<usize>>>();
+            let shape = own[0].shape.clone();
+            made.push(vec![match how {
+                How::Sum => {
+                    let known = given.and_then(|given| {
+                        let sum = |p: &Piece| Piece::reduced(&given.iter().map(|g| p.like(g, true)).collect::<Option<Vec<_>>>()?).ok();
+                        let sums: Vec<Piece> = if reduce == "sum" { given[0].iter().filter_map(sum).collect() } else { vec![] };
+                        if sums.is_empty() { Err(Lost::new(false, format!("{reduce} of the ranks' pieces of {}", self.program.name(&given[0][0])), place)) } else { Ok(self.program.alike(sums)) }
+                    });
+                    (known, nodes.map(|parts| Node::Reduced { how: reduce.clone(), parts, out: Tensor { shape, ..first.clone() } }), None)
+                }
+                How::Swap => {
+                    let known = given.and_then(|given| {
+                        let row = |p: &Piece| if p.dims.is_empty() { p.viewed(&[1]) } else { Some(p.clone()) };
+                        self.program.joined(&given, row, 0).map_err(|(_, why)| Lost::new(false, why, place))
+                    });
+                    (known, nodes.map(|parts| Node::Gathered { parts, out: Tensor { shape: rows(&shape, own.len()), ..first.clone() } }), None)
+                }
+            }]);
         }
         let cells: usize = all[0].parts.iter().map(|p| p.shape.iter().product::<usize>()).sum();
-        if let Some(Err(e)) = made.iter().map(|m| &m.0).find(|k| k.is_err()) {
-            let text = format!("{name} of something else than the system has: {}", e.because(&places[0]));
-            calls.iter().zip(places).for_each(|(c, place)| self.say_of_value(false, c.0, place, text.clone()));
-        } else {
-            let sums: Vec<&Vec<Piece>> = made.iter().flat_map(|m| &m.0).collect();
-            let fits = |x: &Exchange| x.moves == Moves::Reduce && x.cells == cells && sums.iter().all(|s| s.iter().any(|p| p.of == x.of && calls.iter().all(|c| within(&p.fixed, &x.pieces[c.0]))));
-            if let Some(k) = self.line(calls, fits) {
-                self.take(calls, k);
-                let more = self.instead(calls, k, "reduce_scatter", |n| [n, n / calls.len()]);
-                self.instead.extend(more);
+        // for a sum, what it is afterwards, and otherwise what each rank gave
+        let moved: Vec<(usize, &Known)> = match how {
+            How::Sum => made.iter().flatten().flat_map(|m| calls.iter().map(move |c| (c.0, &m.0))).collect(),
+            How::Swap => calls.iter().zip(&all).flat_map(|(c, x)| x.parts.iter().map(move |p| (c.0, &p.known))).collect(),
+        };
+        let line = |x: &Exchange| x.moves == how.moves() && x.cells == cells && moved.iter().all(|(r, known)| known.iter().flatten().any(|p| p.of == x.of && within(&p.fixed, &x.pieces[*r])));
+        let text = if let Some(e) = made.iter().flatten().find_map(|m| m.0.as_ref().err()) {
+            Some(format!("{} of something else than the system has: {}", how.name(), e.because(&places[0])))
+        } else if let Some(k) = self.line(calls, line) {
+            self.take(calls, k);
+            let n = calls.len();
+            let more = self.instead(calls, k, how.name(), |bytes| [bytes, if how == How::Sum { bytes / n } else { bytes }]);
+            self.instead.extend(more);
+            if how == How::Sum {
                 self.scattered.push(Scattered { exchange: k, ranks: calls.iter().map(|c| c.0).collect(), gathered: false });
-            } else {
-                // it can be one of several steps in the place of a line
-                self.guessed = true;
-                let text = format!("{name} of {}, for which the system has no all_reduce over these ranks", self.program.name(&sums[0][0]));
-                calls.iter().zip(places).for_each(|(c, place)| self.say_of_value(false, c.0, place, text.clone()));
             }
+            None
+        } else {
+            // it can be one of several steps in the place of a line
+            self.guessed = true;
+            let name = moved[0].1.as_ref().map_or_else(|e| e.why.clone(), |p| self.program.name(&p[0]));
+            Some(format!("{} of {name}, for which the system has no {} over these ranks", how.name(), how.moves().name()))
+        };
+        if let Some(text) = text {
+            calls.iter().zip(places).for_each(|(c, place)| self.say_of_value(false, c.0, place, text.clone()));
         }
-        for ((r, k), (known, node, computed)) in calls.iter().zip(made) {
-            let node = computed.then(|| self.node(node));
+        for ((r, k), made) in calls.iter().zip(made) {
+            let (mut states, mut nodes) = (vec![], vec![]);
+            for (known, node, same) in made {
+                states.push(State::from(known.map_err(|e| Lost { told: true, ..e })));
+                nodes.push(node.map(|n| self.node(n)).or(same));
+            }
             let s = &mut self.ranks[*r].started[*k];
-            (s.made, s.nodes) = (Some(vec![State::from(known.map_err(|e| Lost { told: true, ..e }))]), vec![node]);
+            (s.made, s.nodes) = (Some(states), nodes);
         }
         true
     }
@@ -195,6 +283,42 @@ program
   nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {tok:4, out:3} f32 ^  after(chip:m1)
   return y
 ";
+
+    const COLUMNS: &str = "\
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:4/chip, h:4} f32
+  chip:e1: silu x[tok/chip, h] → a : {tok:4/chip, h:4} f32  after(chip:ld1)
+  nvswitch:ag1: all_gather a group=chip axis=tok order=[0 1] → a.whole1 : {tok:4, h:4} f32 ^  after(chip:e1)
+  chip:e2: softmax a.whole1[tok, h/chip] over=tok → b.s : {tok:4, h:4/chip} f32  after(nvswitch:ag1)
+  nvswitch:ag2: all_gather b.s group=chip axis=h order=[0 1] → b : {tok:4, h:4} f32 ^  after(chip:e2)
+  return b
+";
+
+    #[test_case("float32[4,2]", "none", "none" => "matches"; "right")]
+    #[test_case("float32[4,2]", "[2, 2]", "[2, 2]" => "matches"; "equal sizes")]
+    #[test_case("float32[4,2]", "[2, 2]", "[1, 3]" => "unclear"; "one size is another")]
+    #[test_case("float32[4,2]", "?SymInt", "[2, 2]" => "unclear"; "a size that is not known")]
+    #[test_case("float32[2,4]", "none", "none" => "unclear"; "another shape with as many cells")]
+    #[test_case("float64[4,2]", "none", "none" => "unclear"; "another type")]
+    fn an_all_to_all(own: &str, output: &str, input: &str) -> String {
+        let log = |k: usize| {
+            let text = format!("moonlet log 1\nrank {k} of 2\ninput x %0:float32[2,4]&0 at [{0},0]
+aten::silu(self=%0) -> %1:float32[2,4]&1 @ f.py:1
+aten::split(self=%1, split_size=2, dim=1) -> [%2:float32[2,2]&1, %3:float32[2,2]&1] @ f.py:2
+aten::cat(tensors=[%2, %3], dim=0) -> %4:float32[4,2]&2 @ f.py:3
+begin 0 c10d::alltoall_base_(output=%5:{own}&3, input=%4, output_split_sizes={output}, input_split_sizes={input}, config=none) group 0 [0,1] @ f.py:4\nwaited 0
+aten::_softmax(self=%5, dim=0, half_to_float=false) -> %6:float32[4,2]&4 @ f.py:5
+begin 1 c10d::allgather_(output_tensors=[[%7:float32[4,2]&5, %8:float32[4,2]&6]], input_tensors=[%6]) group 0 [0,1] @ f.py:6\nwaited 1
+aten::cat(tensors=[%7, %8], dim=1) -> %9:float32[4,4]&7 @ f.py:7\nresult %9\nfinished\n", 2 * k);
+            (k.to_string(), text)
+        };
+        let said = told(COLUMNS, &[log(0), log(1)]);
+        if said.starts_with("matches") { "matches".into() } else { said.split(':').next().unwrap().into() }
+    }
 
     /// `then`: after the call, and before the wait.
     #[test_case("float32[2,3]", "none", "" => "matches"; "right")]

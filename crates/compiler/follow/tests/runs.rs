@@ -75,7 +75,7 @@ const NOT_SEEN: [&str; 2] = ["module/same piece", "scales/wrong"];
 fn nothing_wrong_matches() {
     let matching = |right: bool| RUNS.iter().filter(move |(n, r)| r.right == right && said(n, None).starts_with("matches")).map(|(n, _)| n.as_str());
     assert_eq!(matching(false).collect::<Vec<_>>(), NOT_SEEN);
-    assert_eq!((RUNS.len(), matching(true).count()), (429, 157));
+    assert_eq!((RUNS.len(), matching(true).count()), (442, 162));
 }
 
 /// The system is the one of the run, or the one given.
@@ -97,6 +97,8 @@ fn nothing_wrong_matches() {
 #[test_case("scattered/tensor", None => "matches\nreduce_scatter for nvswitch:ar1, which is an all_reduce in the system. A rank gives 192 bytes and gets 96, and in the system it gives 192 and gets 192"; "a reduce_scatter")]
 #[test_case("scattered/columns of a larger tensor", None => "matches\nreduce_scatter for nvswitch:ar1, which is an all_reduce in the system. A rank gives 192 bytes and gets 96, and in the system it gives 192 and gets 192"; "a reduce_scatter that copies what has gaps")]
 #[test_case("scattered and gathered/right", None => "matches\nreduce_scatter and an all_gather for nvswitch:ar1, which is an all_reduce in the system. A rank gives 288 bytes and gets 288, and in the system it gives 192 and gets 192"; "a reduce_scatter and an all_gather")]
+#[test_case("rows to columns/list", None => "matches\nall_to_all for nvswitch:ag1, which is an all_gather in the system. A rank gives 48 bytes and gets 48, and in the system it gives 48 and gets 96"; "an all_to_all of lists")]
+#[test_case("rows to columns/tensor", None => "matches\nall_to_all for nvswitch:ag1, which is an all_gather in the system. A rank gives 48 bytes and gets 48, and in the system it gives 48 and gets 96"; "an all_to_all of one tensor")]
 #[test_case("mean of windows/pool", None => "matches"; "the mean of windows")]
 #[test_case("not contiguous/turned", None => "matches"; "turned round in memory on every rank")]
 #[test_case("not contiguous/columns", None => "unclear: rank 0 1, torch_runs.py:2091: all_reduce of a tensor that is not contiguous. Gloo gives wrong numbers for it, without an error. Call it on `y.contiguous()`"; "columns, which have gaps in memory")]
@@ -250,6 +252,14 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("scattered/into columns of a larger tensor", "unclear: rank 0 1, torch_runs.py:"; "a reduce_scatter into a tensor with gaps")]
 #[test_case("scattered/turned on one rank", "Call it on `y.contiguous()`"; "a reduce_scatter of a tensor that one rank has turned")]
 #[test_case("scattered and gathered/in another order", "the pieces of y are joined in the order [1, 0]"; "gathered in another order")]
+#[test_case("rows to columns/in another order", "nvswitch:ag2 gets another piece of b.s than in the system"; "an all_to_all of parts in another order")]
+#[test_case("rows to columns/one rank gives them in another order", "different: "; "one rank gives its parts in another order")]
+#[test_case("rows to columns/joined in another order", "the pieces of a are joined in the order [1, 0]"; "what comes from an all_to_all in another order")]
+#[test_case("rows to columns/each alone", "different: "; "an all_to_all in groups of one rank")]
+#[test_case("rows to columns/one rank skips", "different: rank 0 1: calls that do not fit met"; "a rank without the all_to_all")]
+#[test_case("rows to columns/async, used before wait", "is used before it is waited for"; "an all_to_all that is used too early")]
+#[test_case("rows to columns/into columns of a larger tensor", "unclear: rank 0 1, torch_runs.py:"; "an all_to_all into a tensor with gaps")]
+#[test_case("rows to columns/back and once more", "unclear: rank 0 1, torch_runs.py:"; "more all_to_all than the system has all_gather")]
 #[test_case("windows/cut off at the other end", "different: rank 0 1, torch_runs.py:1977: cell"; "a convolution that sees later tokens")]
 #[test_case("windows/turned round", "different: rank 0 1, torch_runs.py:1977: cell"; "a weight that is turned round")]
 #[test_case("two windows/rows for columns", "over windows of x that were not found in the system"; "a weight with rows for columns")]

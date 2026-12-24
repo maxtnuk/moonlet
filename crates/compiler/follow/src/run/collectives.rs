@@ -47,8 +47,8 @@ impl<'a> Run<'a> {
             s.step = rank.step(&sent);
             s.node = self.node_of(r, &sent);
             (s.moves, s.sent, s.targets) = (Some(moves), Some(sent), targets);
-        } else if let Some((sent, targets)) = s.call.spread() {
-            s.spread = self.spread(r, sent, group.ranks.len(), &s.call.place);
+        } else if let Some((how, sent, targets)) = s.call.spread() {
+            s.spread = self.spread(r, how, sent, group.ranks.len(), &s.call.place);
             s.given = s.spread.as_ref().map_or_else(|| Err(Lost::new(false, "", &s.call.place)), |x| x.first());
             s.targets = targets;
         } else if s.call.op != "c10d::send" {
@@ -351,8 +351,8 @@ impl Started {
         if self.message().is_some_and(|m| !m.0) {
             return "recv";
         }
-        if self.spread.is_some() {
-            return "reduce_scatter";
+        if let Some(x) = &self.spread {
+            return x.how.name();
         }
         self.moves.map_or(self.call.op.split_once("::").map_or(&self.call.op, |x| x.1), |m| m.name())
     }
