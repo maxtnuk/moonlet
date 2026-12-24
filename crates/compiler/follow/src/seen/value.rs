@@ -179,6 +179,14 @@ impl Values {
         let mut matches = pairs.iter().map(|(x, y)| Match::of(x, y, axis(&x.axis)?.size, axis(&y.axis)?.size)).collect::<Option<Vec<_>>>()?;
         matches.sort();
         matches.dedup();
+        // `[heads, per]` of both go together as one axis
+        let all = matches.clone();
+        matches.retain(|m| !all.iter().any(|x| x != m && x.covers(m)));
+        // the heads of one axis and what is below them of another, with one axis of the other operand
+        let all = matches.clone();
+        for m in &mut matches {
+            m.count = all.iter().filter_map(|x| m.below(x)).fold(m.count, usize::min);
+        }
         let cross = |(lo, n): (usize, usize), (other, m): (usize, usize)| lo < other * m && other < lo * n;
         let twice = |x: &Match, y: &Match| x.a == y.a && cross((x.lo_a, x.count), (y.lo_a, y.count)) || x.b == y.b && cross((x.lo_b, x.count), (y.lo_b, y.count));
         if matches.iter().enumerate().any(|(k, x)| matches[..k].iter().any(|y| twice(x, y))) {
@@ -201,7 +209,7 @@ impl Values {
         }
         let sums = if a.sums.is_empty() { b.sums } else { a.sums.clone() };
         let made = Piece { of: 0, dims: kept, fixed, sums: with_terms(sums, &terms)? };
-        let axes = self.axes_of(&made, axis)?;
+        let axes = told_apart(self.axes_of(&made, axis)?);
         let key = (format!("pair {op} {how} {own:?} {matches:?} {:?}", canonical(&gone, &terms)), vec![a.of, b_of]);
         let of = self.add(key, |all, _| Value { axes, placed: [a.of, b_of].iter().all(|x| all.all[*x].placed), basis: all.basis(&[a.of, b_of]) });
         Some(Piece { of, ..made })
@@ -209,19 +217,42 @@ impl Values {
 }
 
 impl Match {
-    /// Also of the digits around: two halves that go together are halves of wholes that do, if both are the same half.
+    /// Also of the digits above: two halves that go together are halves of wholes that do, if both are the same half. Those below can be other ones:
+    /// `[heads, per]` of one operand and only the heads of the other.
     fn of(a: &Digit, b: &Digit, size_a: usize, size_b: usize) -> Option<Match> {
-        let low = a.inner.min(b.inner);
-        if !a.inner.is_multiple_of(low) || !b.inner.is_multiple_of(low) {
-            return None;
-        }
-        let (lo_a, lo_b) = (a.inner / low, b.inner / low);
-        Some(Match { a: a.axis.clone(), b: b.axis.clone(), lo_a, lo_b, count: (size_a / lo_a).min(size_b / lo_b) })
+        Some(Match { a: a.axis.clone(), b: b.axis.clone(), lo_a: a.inner, lo_b: b.inner, count: (size_a / a.inner).min(size_b / b.inner) })
+    }
+
+    /// How far this goes if the other goes on from there: they have one axis in common, and not both.
+    fn below(&self, next: &Match) -> Option<usize> {
+        let (lo, from) = match (self.a == next.a, self.b == next.b) {
+            (true, false) => (self.lo_a, next.lo_a),
+            (false, true) => (self.lo_b, next.lo_b),
+            _ => return None,
+        };
+        (from > lo && from.is_multiple_of(lo)).then(|| from / lo)
+    }
+
+    /// Whether this says all that the other does.
+    fn covers(&self, m: &Match) -> bool {
+        let same_axes = self.a == m.a && self.b == m.b;
+        let same_shift = self.lo_a * m.lo_b == self.lo_b * m.lo_a;
+        same_axes && same_shift && self.lo_a <= m.lo_a && self.lo_a * self.count == m.lo_a * m.count
     }
 }
 
 fn fresh(id: Id, shape: &[usize], shown: impl Fn(usize) -> String) -> Vec<Axis> {
     shape.iter().enumerate().map(|(k, n)| Axis { name: format!("{id}.{k}"), shown: shown(k), size: *n }).collect()
+}
+
+/// `u.0, u.0` of two inputs with one name are `u.0, u.0'`.
+fn told_apart(mut axes: Vec<Axis>) -> Vec<Axis> {
+    for k in 1..axes.len() {
+        while axes[..k].iter().any(|x| x.shown == axes[k].shown) {
+            axes[k].shown.push('\'');
+        }
+    }
+    axes
 }
 
 fn names(p: &Piece) -> BTreeSet<String> {
@@ -337,5 +368,35 @@ mod tests {
     #[test_case(3, 2 => None; "not at a cell of it")]
     fn cut_in_parts(lo: usize, n: usize) -> Option<[usize; 3]> {
         parts(&d(2, 4), lo, n).map(|p| p.map(|d| d.count))
+    }
+
+    fn m(a: &str, b: &str, lo_a: usize, lo_b: usize, count: usize) -> Match {
+        Match { a: a.into(), b: b.into(), lo_a, lo_b, count }
+    }
+
+    /// The other one is that the 4 heads of q, each of 2 cells, go with those of k.
+    #[test_case(m("q", "k", 1, 1, 8) => true; "all cells of both")]
+    #[test_case(m("q", "k", 1, 2, 8) => false; "each with the one after the next")]
+    #[test_case(m("q", "k", 1, 1, 4) => false; "only the first two heads")]
+    #[test_case(m("q", "k", 4, 4, 2) => false; "only halves")]
+    #[test_case(m("q", "v", 1, 1, 8) => false; "another axis")]
+    fn what_covers_the_heads(all: Match) -> bool {
+        all.covers(&m("q", "k", 2, 2, 4))
+    }
+
+    /// What is below the heads of v goes with the axis of o.
+    #[test_case(m("q", "o", 2, 2, 4) => Some(2); "up to the heads of another axis")]
+    #[test_case(m("q", "o", 1, 1, 8) => None; "both begin at the first cell")]
+    #[test_case(m("q", "x", 2, 2, 4) => None; "nothing in common")]
+    #[test_case(m("v", "o", 2, 2, 4) => None; "the same two axes")]
+    #[test_case(m("v", "x", 4, 1, 2) => Some(4); "the first axis in common")]
+    fn how_far_it_goes(next: Match) -> Option<usize> {
+        m("v", "o", 1, 1, 8).below(&next)
+    }
+
+    #[test]
+    fn axes_with_one_name() {
+        let axes = ["u.0", "x", "u.0", "u.0'"].map(|n| Axis { name: String::new(), shown: n.into(), size: 1 });
+        assert_eq!(told_apart(axes.into()).into_iter().map(|a| a.shown).collect::<Vec<_>>(), ["u.0", "x", "u.0'", "u.0''"]);
     }
 }

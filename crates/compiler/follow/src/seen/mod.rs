@@ -465,15 +465,16 @@ impl Watch<'_> {
     fn cells(&self, p: &Piece) -> Cells {
         let value = self.values.get(p.of);
         let shown = |x: &Digit| value.axes.iter().find(|a| a.name == x.axis).map_or_else(String::new, |a| a.shown.clone());
-        let at = p.fixed.iter().filter(|(f, _)| !p.dims.iter().flatten().any(|d| d.axis == f.axis)).map(|(f, n)| Along { axes: vec![shown(f)], start: *n, of: f.count, step: f.inner }).collect();
+        // the digit that says which piece a dimension has
+        let above = |f: &Digit, d: &Digit| f.axis == d.axis && f.inner == d.inner * d.count;
+        let at = p.fixed.iter().filter(|(f, _)| !p.dims.iter().flatten().any(|d| above(f, d))).map(|(f, n)| Along { axes: vec![shown(f)], start: *n, of: f.count, step: f.inner }).collect();
         let along = |d: &Vec<Digit>| {
             let axes = d.iter().map(shown).collect();
             let step = d.last().map_or(1, |x| x.inner);
-            // the digit that says which piece it is counts more than those that the tensor has
-            let fixed: Vec<_> = p.fixed.iter().filter(|(f, _)| d.iter().any(|x| x.axis == f.axis)).collect();
+            let fixed: Vec<_> = p.fixed.iter().filter(|(f, _)| d.iter().any(|x| above(f, x))).collect();
             match (&d[..], &fixed[..]) {
                 (_, []) => Some(Along { axes, start: 0, of: size(d), step }),
-                ([one], [(f, n)]) if f.inner == one.inner * one.count => Some(Along { axes, start: *n * one.count, of: one.count * f.count, step }),
+                ([first, ..], [(f, n)]) if above(f, first) => Some(Along { axes, start: *n * size(d), of: size(d) * f.count, step }),
                 _ => None,
             }
         };
