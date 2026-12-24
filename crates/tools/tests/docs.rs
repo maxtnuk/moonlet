@@ -157,7 +157,7 @@ fn commands_now() -> Vec<String> {
 const WORDS: usize = 600;
 
 /// Pages from before this rule. They are divided one after the other, and none is added.
-const LONG: [&str; 4] = ["comparing.md", "extending.md", "running.md", "status.md"];
+const LONG: [&str; 2] = ["extending.md", "status.md"];
 
 /// The words of a page outside of code blocks and tables. The address of a link is no word.
 fn words(text: &str) -> usize {

@@ -36,7 +36,7 @@ The model and the topology are not named in the command, because the placement n
 
 ## The result is compared with the model
 
-`moonlet compile` writes a system only if it computes what the model says. It finds this out [without running anything](../comparing.md#does-it-compute-what-the-model-says), with code that is not a part of the compiler ([`moonlet-same`](../../crates/compiler/same/README.md)).
+`moonlet compile` writes a system only if it computes what the model says. It finds this out [without running anything](../comparing/model.md), with code that is not a part of the compiler ([`moonlet-same`](../../crates/compiler/same/README.md)).
 
 - If the system computes something else, that is a mistake of the compiler. The message has the first line that is wrong, nothing is written, and the exit code is 1.
 - If it cannot be told, there is a warning and the system is written.

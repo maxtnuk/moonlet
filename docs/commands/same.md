@@ -18,7 +18,7 @@ With --assume it also prints what these instructions must compute for that.
 With two systems: both are run, so equal results are no proof. The answer is looks equal, different, nothing proven or not compared. The exit code is 0 only for looks equal. The last line is JSON.
 ```
 
-[Comparing](../comparing.md) has examples of both. This page is about two systems.
+[Is it still the same?](../comparing.md) has examples of both. This page is about two systems.
 
 ## What is run
 

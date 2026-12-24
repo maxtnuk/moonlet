@@ -13,7 +13,7 @@ usage:
 It needs cargo and the source of Moonlet. moonlet run --built starts the executables.
 ```
 
-[Running](../running.md#executables) has an example. An executable can be called by itself:
+[Build executables](../running/executables.md) has an example. An executable can be called by itself:
 
 ```text
 <executable> --inputs <folder> --results <folder> --device <number> --join <address> [--record <folder>] [--timeout <seconds>] [--source <fingerprint>]
@@ -22,7 +22,7 @@ It needs cargo and the source of Moonlet. moonlet run --built starts the executa
 
 An executable is a [device](run.md): inputs, results, failures and recordings are the same, and so are the bits. Built and interpreted devices can take part in one run.
 
-- **What is written.** An executable for every `<name>.prog`, and `rust-source`, a cargo package with one source file per program. Instructions that cannot be built, such as a [loop over pieces or with a value for each token](../running.md#loops-over-pieces-and-tokens), are listed, and then nothing is written. If cargo fails, `rust-source` stays, to be looked at.
+- **What is written.** An executable for every `<name>.prog`, and `rust-source`, a cargo package with one source file per program. Instructions that cannot be built, such as a [loop over pieces or with a value for each token](../running/memories.md#loops-over-pieces-and-tokens), are listed, and then nothing is written. If cargo fails, `rust-source` stays, to be looked at.
 - **The source.** Each instruction is preceded by its line, and computation is written as loops. What depends on the device is a `match` over the devices that run the program.
 - **Named programs** ([SPEC 1.4](../../SPEC.md#14-several-programs-in-one-file-provisional)). The programs of all kinds of devices are built, also of a kind that gets a `--device-program` later.
 - **Upper bounds** ([SPEC 1.6](../../SPEC.md#16-sizes-that-are-known-when-the-program-starts)). The size is found when the executable starts, as in `moonlet run`. An instruction that somebody else adds with `moonlet_codegen::Emitters` cannot have such an axis.

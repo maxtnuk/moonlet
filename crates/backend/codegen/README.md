@@ -22,5 +22,5 @@ The results have the same bits as those of [moonlet-cpu](../cpu/README.md), beca
 
 The sizes in the source are numbers. If an axis has only an upper bound (`tok:..4096`), they are formulas with the size that the executable finds in its inputs: `size_tok`, and `part_tok_8` for one of 8 pieces.
 
-- How to use the command, with an example of the source: [Executables](../../../docs/running.md#executables).
+- How to use the command, with an example of the source: [Executables](../../../docs/running/executables.md).
 - What an executable checks, and what is missing: [`moonlet build`](../../../docs/commands/build.md).

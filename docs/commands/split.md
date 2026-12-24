@@ -12,7 +12,7 @@ usage:
 Devices that do the same share one program.
 ```
 
-[Running](../running.md#one-program-per-device) has an example.
+[One program for each device](../running/split.md) has an example.
 
 ## The folder
 

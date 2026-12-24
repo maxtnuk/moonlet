@@ -41,7 +41,7 @@ The tables are for people, and their layout may change.
 - **Input.** A system file, or a folder of `moonlet split`. It is checked first. With a mistake, or a device that does not exist, the exit code is 1.
 - **Shapes** are those of one device. `ffn:4(16)` is 4 of 16 cells, and `a:2(6▹8)` a piece of 6 cells padded to 8. With `..`, only an upper bound is known, and all bytes are the most that there can be.
 - **Memory** is what is there while a line runs, its results included, as `moonlet check --memory` counts it ([SPEC 3.10](../../SPEC.md#310-memory-provisional)). A shared memory has the bytes of all its devices. Without `memory` lines, `held` counts the values of the device.
-- **Bytes.** `gives` and `gets` are the sizes of the values of one device before and after the line, not the traffic of an algorithm. [`moonlet-cost`](../../crates/compiler/cost/README.md) estimates that.
+- **Bytes.** `gives` and `gets` are the sizes of the values of one device before and after the line, not the traffic of an algorithm. [`moonlet-cost`](../cost.md) estimates that.
 - **All devices.** Devices with the same program share a column. Two rows without a common communication between them say nothing about which comes first.
 - **Layers.** Lines that differ only in the number of the layer are shown once, with the bytes of the first round. A line below says if later rounds differ.
 - **Loops over pieces** ([SPEC 1.7](../../SPEC.md#17-loops-provisional)) are shown once, between two rules, with the bytes of round 0. *Another piece in every round of i* marks what `/i` cuts. The number of steps and `in all` count every round. If such a loop is repeated for every layer, each one is shown by itself.

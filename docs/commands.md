@@ -5,12 +5,12 @@
 | [`moonlet compile`](commands/compile.md) | make an IR file from a model, a topology and a placement |
 | [`moonlet check`](commands/check.md) | check IR files, models, topologies, placements, and folders of `split` |
 | [`moonlet show`](commands/show.md) | print [what each device does](plan/devices.md), [why a line communicates](plan/why.md), or what a model, topology or placement says |
-| [`moonlet same`](commands/same.md) | [check without running anything](comparing.md#does-it-compute-what-the-model-says) that an IR file computes what its model says; or [run two IR files](comparing.md#are-the-values-the-same) with the same inputs, and compare the results |
+| [`moonlet same`](commands/same.md) | [check without running anything](comparing/model.md) that an IR file computes what its model says; or [run two IR files](comparing/plans.md) with the same inputs, and compare the results |
 | [`moonlet follow`](commands/follow.md) | [compare the logs of a PyTorch program](pytorch.md) with an IR file |
-| [`moonlet split`](commands/split.md) | write [one program per device](running.md#one-program-per-device) |
-| [`moonlet run`](commands/run.md) | [run a system](running.md#running-the-programs), one process per device, or one device alone; [`--times`](comparing.md#where-the-time-goes) measures how long each instruction takes, on this computer |
-| [`moonlet build`](commands/build.md) | make [an executable](running.md#executables) for each device |
-| [`moonlet-cost`](../crates/compiler/cost/README.md) | print facts about each instruction (`--facts`), or estimated times (`--constants <file>`) |
+| [`moonlet split`](commands/split.md) | write [one program per device](running/split.md) |
+| [`moonlet run`](commands/run.md) | [run a system](running.md), one process per device, or one device alone; [`--times`](running/times.md) measures how long each instruction takes, on this computer |
+| [`moonlet build`](commands/build.md) | make [an executable](running/executables.md) for each device |
+| [`moonlet-cost`](cost.md) | print facts about each instruction (`--facts`), or estimated times (`--constants <file>`) |
 
 `moonlet` lists its commands, and `moonlet <command> --help` prints the options of one. `moonlet-cost` is a program of its own: `cargo install --locked --path crates/compiler/cost`.
 

@@ -1,0 +1,39 @@
+# Different kinds of devices
+
+**This is provisional: the syntax is a first step and may change.** A file can hold several programs, each for its own group of devices. In [`prep-2-chips.system.moonlet`](../../examples/prep-2-chips.system.moonlet) a CPU computes `x = raw · P`, and the two chips use it:
+
+```
+program prep on cpu[0]
+  …
+  cpu:m1: matmul raw[tok, feat], P[feat, hidden] contract=feat → x : {tok:8, hidden:4} f64 ^  after(cpu:ld1, cpu:ld2)
+
+program train on chip[0..1]
+  pcie:mv1: move x from=prep → x : {tok:8, hidden:4/chip} f64  after(prep/cpu:m1)
+  …
+```
+
+```console
+$ moonlet check examples/prep-2-chips.system.moonlet
+examples/prep-2-chips.system.moonlet: 7 instructions, 0 violations, 0 notes
+  program prep on cpu[0] sends x (by train/pcie:mv1)
+  program train on chip[0..1] sends nothing
+{"files": 1, "instrs": 7, "parse_errors": 0, "differ": 0, "violations": {"n": 0, "rules": {}}, "notes": {"n": 0, "rules": {}}}
+$ moonlet split examples/prep-2-chips.system.moonlet -o prep-parts
+prep-parts: p0.prog p1.prog run.plan system.moonlet
+$ grep device prep-parts/run.plan
+device 0 chip chip:0 runs p0
+device 1 chip chip:1 runs p0
+device 2 cpu cpu:0 runs p1
+```
+
+`run` and `build` work as before, with one process per device of either kind. The inputs of a program are in a folder with its name, `inputs/prep/raw.npy`.
+
+To execute one kind with something else than the built-in CPU backend, name a program for it. `./my-device` stands for one that you [write yourself](../extending.md#a-backend):
+
+```bash
+moonlet run prep-parts --inputs inputs --results out --device-program cpu=./my-device
+```
+
+- Only programs named with this option are used. Nothing is searched for.
+- With `--built`, the devices of that kind are the program named here, and all others are executables. `moonlet build` still builds the programs of all kinds, so an instruction that only another backend knows cannot be in the system.
+- So far a value can only be moved from a program that runs on a single device. SPEC [1.4](../../SPEC.md#14-several-programs-in-one-file-provisional) and [3.7](../../SPEC.md#37-rules-for-several-programs-provisional) list what is refused.
