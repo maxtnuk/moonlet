@@ -3,9 +3,10 @@
 
 mod conditions;
 mod print;
+mod windows;
 
 use crate::ops::{causal, signs, standard};
-use crate::syntax::Pos;
+use crate::syntax::{Pos, Reach};
 use moonlet::dtype::Elem;
 use moonlet::{Attr, OpDef};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -139,6 +140,9 @@ pub enum Compute {
     Flatten { input: String, from: Vec<String>, to: String },
     /// Neighbouring parts of an axis, from its beginning, each a result of its own. A size is `None` if it is not known.
     Cut { input: String, from: String, to: Vec<(String, Option<usize>)> },
+    /// For each entry of `to`, neighbouring entries of `from`, along `by`. Its results have the axes `to` and `by` first. The entries before the
+    /// first one and after the last one of `from` do not exist, like the cells that the condition of a `Rename` leaves out.
+    Window { input: String, from: String, to: String, by: (String, usize), reach: Reach },
     /// One after the other along an axis, of which each input has its own name.
     Join { inputs: Vec<String>, from: Vec<String>, to: String },
     /// One entry of an axis.
@@ -165,7 +169,7 @@ impl Compute {
             Compute::Mul(a, b) | Compute::Outer(a, b) | Compute::Add(a, b) => vec![a, b],
             Compute::Position { .. } => vec![],
             Compute::Op { inputs, .. } | Compute::Join { inputs, .. } => inputs.iter().map(|s| s.as_str()).collect(),
-            Compute::Convert { input, .. } | Compute::Unflatten { input, .. } | Compute::Flatten { input, .. } | Compute::Cut { input, .. } | Compute::Entry { input, .. } => vec![input],
+            Compute::Convert { input, .. } | Compute::Unflatten { input, .. } | Compute::Flatten { input, .. } | Compute::Cut { input, .. } | Compute::Window { input, .. } | Compute::Entry { input, .. } => vec![input],
             Compute::Rename { input, until, same, .. } => {
                 let limit = until.iter().filter_map(|u| if let Until::Entry { value, .. } = u { Some(value.as_str()) } else { None });
                 [input.as_str()].into_iter().chain(same.as_deref()).chain(limit).collect()

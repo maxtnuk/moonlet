@@ -1,9 +1,9 @@
 //! Expressions.
 
 use super::elem;
-use super::words::{axes, constant, decimal, digit_first, entry, ident, layers, list, name, need_arrow, raw, size, word};
+use super::words::{axes, constant, decimal, digit_first, entry, ident, layers, list, name, need_arrow, number, raw, size, word};
 use crate::reading::{need, not, space, t, yes, Fail, In, Res, Why};
-use crate::syntax::{AxisSize, Bound, Condition, Expr, ExprKind, Ident, Named, NamedValue, Pos};
+use crate::syntax::{AxisSize, Bound, Condition, Expr, ExprKind, Ident, Named, NamedValue, Pos, Reach};
 use winnow::combinator::{alt, cut_err, not as not_next, opt, peek, preceded, terminated};
 use winnow::error::ErrMode;
 use winnow::prelude::*;
@@ -106,6 +106,7 @@ pub(super) fn primary(i: &mut In) -> Res<Expr> {
         Some("unflatten") => return unflatten(i, at),
         Some("flatten") => return flatten(i, at),
         Some("cut") => return cut(i, at),
+        Some("window") if is_window(i)? => return window(i, at),
         Some("join") => return join(i, at),
         Some("convert") => return convert(i, at),
         Some("shift") => return not(at, "shift is only read as in X = f(shift(X, layer, +1, fill=x), …)", "write x = repeat f over layer (x, …)"),
@@ -273,6 +274,36 @@ pub(super) fn apart(i: &mut In) -> Res<(Box<Expr>, Ident, Vec<AxisSize>)> {
     }
     need(end).parse_next(i)?;
     Ok((value, from, to))
+}
+
+/// `window` is no reserved word, because values and axes are called so: only `window(` and `window x {` begin one.
+fn is_window(i: &mut In) -> Res<bool> {
+    Ok(peek(opt((word("window"), alt((t("(").void(), (ident, t("{")).void()))))).parse_next(i)?.is_some())
+}
+
+/// `window(x, row -> out, a:3, stride=2, before=1, after=1)`
+pub(super) fn window(i: &mut In, at: usize) -> Res<Expr> {
+    word("window").parse_next(i)?;
+    let (value, end) = regrouped(i)?;
+    let from = name("an axis").parse_next(i)?;
+    need_arrow(i)?;
+    let to = name("the name of the axis of the windows").parse_next(i)?;
+    need(",").parse_next(i)?;
+    let axis = name("the name of the axis inside of a window").parse_next(i)?;
+    let by = AxisSize { axis, size: if yes(i, ":")? { Some(size(i)?) } else { None } };
+    let (mut reach, mut said) = (Reach::default(), [false; Reach::WORDS.len()]);
+    while yes(i, ",")? {
+        let here = i.current_token_start();
+        let key = name("stride=, dilation=, before= or after=").parse_next(i)?;
+        let Some(k) = Reach::WORDS.iter().position(|(w, _)| *w == key.as_str()).filter(|k| !said[*k]) else {
+            return not(here, format!("window does not take {key} here"), "it is written window(x, row -> out, a:3, stride=2, dilation=1, before=1, after=1), and the last four can be left out");
+        };
+        need("=").parse_next(i)?;
+        said[k] = true;
+        *reach.number(k) = if Reach::WORDS[k].1 == 0 { cut_err(number).context(Why::Want("a whole number")).parse_next(i)? } else { size(i)? };
+    }
+    need(end).parse_next(i)?;
+    Ok(node(at, ExprKind::Window { value, from, to, by, reach }))
 }
 
 pub(super) fn flatten(i: &mut In, at: usize) -> Res<Expr> {

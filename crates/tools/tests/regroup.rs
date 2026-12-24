@@ -1,4 +1,4 @@
-//! `unflatten` and `flatten` in compiled programs, which run with one process per device: against values that are computed here, and as
+//! `unflatten`, `flatten` and `window` in compiled programs, which run with one process per device: against values that are computed here, and as
 //! executables.
 
 mod common;
@@ -42,6 +42,22 @@ const PARTS: &str = "f(x : {t:5, h:7} f64, y : {k:2, t} f64):
 /// The last cell of an axis that is divided, with padding, times the one before it.
 const LAST: &str = "f(x : {t:5, h:4} f64):
   return x[t=-1] * silu(x)[t=-2]
+";
+
+/// Windows with everything that can be said about them, in a convolution over t, and the largest of each window.
+const WINDOWS: &str = "f(x : {t:9, h:4} f64, w : {k:3, h, n:2} f64):
+  w3 = window(x, t -> s, k:3, stride=2, dilation=2, before=2, after=2)
+  return join(w3 *[k, h] w, amax(w3 - 5, over=k), n, h -> all)
+";
+
+/// Each t sees its two neighbours. Without a stride, windows meet the last entry and the one after it, which a sum would count twice.
+const AROUND: &str = "f(x : {t:9, h:4} f64):
+  return sum(window(x, t -> t, k:3, before=1, after=1) - 5, over=k)
+";
+
+/// Each t sees itself and the two before it. t is divided, so the windows reach into the piece of another device.
+const CAUSAL: &str = "f(x : {t:9, h:4} f64, w : {k:3, h} f64):
+  return sum(window(x, t -> t, k:3, before=2) * w, over=k)
 ";
 
 fn succeeds(args: &[&str]) {
@@ -89,6 +105,25 @@ fn last(x: &[&[f64]]) -> Vec<f64> {
     (0..4).map(|h| x[0][16 + h] * silu(x[0][12 + h])).collect()
 }
 
+/// The entries of a window that exist: the number inside of it, and that on the axis.
+fn seen(n: usize, stride: usize, dilation: usize, before: usize) -> impl Iterator<Item = (usize, usize)> {
+    (0..3).filter_map(move |k| Some((k, (n * stride + k * dilation).checked_sub(before).filter(|t| *t < 9)?)))
+}
+
+fn windows(x: &[&[f64]]) -> Vec<f64> {
+    let conv = |s: usize, n: usize| seen(s, 2, 2, 2).flat_map(|(k, t)| (0..4).map(move |h| x[0][t * 4 + h] * x[1][(k * 4 + h) * 2 + n])).sum();
+    let most = |s: usize, h: usize| seen(s, 2, 2, 2).map(|(_, t)| x[0][t * 4 + h] - 5.0).fold(f64::NEG_INFINITY, f64::max);
+    (0..5).flat_map(|s| [conv(s, 0), conv(s, 1), most(s, 0), most(s, 1), most(s, 2), most(s, 3)]).collect()
+}
+
+fn around(x: &[&[f64]]) -> Vec<f64> {
+    (0..36).map(|n| seen(n / 4, 1, 1, 1).map(|(_, t)| x[0][t * 4 + n % 4] - 5.0).sum()).collect()
+}
+
+fn causal(x: &[&[f64]]) -> Vec<f64> {
+    (0..36).map(|n| seen(n / 4, 1, 1, 2).map(|(k, t)| x[0][t * 4 + n % 4] * x[1][k * 4 + n % 4]).sum()).collect()
+}
+
 fn padded(x: &[&[f64]]) -> Vec<f64> {
     x[0].iter().map(|x| silu(*x)).collect()
 }
@@ -100,6 +135,10 @@ fn padded(x: &[&[f64]]) -> Vec<f64> {
 #[test_case("parts", PARTS, NODES, "node: h\n  chip: t", parts, &[5, 13], true; "cut and joined, with another axis divided and padded")]
 #[test_case("parts-gathered", PARTS, NODES, "node: k\n  chip: h", parts, &[5, 13], false; "the axes that are cut and joined are divided")]
 #[test_case("last", LAST, NODES, "node: h\n  chip: t", last, &[4], true; "entries from the end of a divided axis")]
+#[test_case("windows", WINDOWS, NODES, "node: h\n  chip: n", windows, &[5, 6], true; "windows, with channels and filters divided")]
+#[test_case("windows-of-pieces", WINDOWS, NODES, "node: h\n  chip: t", windows, &[5, 6], false; "windows over a divided axis")]
+#[test_case("around", AROUND, NODES, "chip: h", around, &[9, 4], false; "windows around each entry")]
+#[test_case("causal", CAUSAL, THREE, "chip: t", causal, &[9, 4], true; "windows that are divided like their axis")]
 #[test_case("padded", PADDED, THREE, "chip: head", padded, &[3, 8], true; "a device with nothing but padding")]
 fn values(name: &str, model: &str, topology: &str, lines: &str, want: fn(&[&[f64]]) -> Vec<f64>, shape: &[usize], build: bool) {
     let dir = folder(&format!("regroup-{name}"));

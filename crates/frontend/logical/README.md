@@ -96,8 +96,24 @@ More examples: [Llama 3](examples/llama3-8b.logical.moonlet), with positions, la
 | `rename(k, tok -> t where t <= tok)` | The same, but each `tok` sees only the `t` up to itself. Also `t <= slot[tok]` and `same doc(tok, t)`, joined with `and`. |
 | `unflatten(x, hidden -> head:4, hd)` | One axis becomes several, the first of which counts most: entry i of `hidden` is entry i / 2 of `head` and i % 2 of `hd`. One size can be left out. |
 | `flatten(h, head, hd -> hidden)` | The other way round. The axes need not be neighbours; the new one stands where the first one stood. |
+| `window(x, tok -> tok, k:4, before=3)` | For each `tok`, itself and the 3 before it, as the new axis `k`. [More below](#windows). |
 | `a, b, c = cut(m, mix -> pre:4, post:4, comb)` | Neighbouring parts of an axis, from its beginning, each a value of its own. Together they are all of `mix`, so name also a part that nothing reads. One size can be left out. |
 | `join(near, far, win, pick -> at)` | One value after the other along an axis, first the values and then the axis of each. Their other axes and element types are the same. `at` stands where `win` stood. |
+
+#### Windows
+
+`window(x, row -> out, a:3, stride=2, dilation=1, before=1, after=1)` gives a value with the axes `out` and `a`, which come first, and all others but `row`: entry `a` of window `out` is entry `out * 2 + a * 1 - 1` of `row`. The last four can be left out, and are then 1, 1, 0 and 0. What is done with a window is not a part of it:
+
+```text
+y = window(x, tok -> out, k:4) *[k, in] w  # convolution
+y = sum(window(x, tok -> tok, k:4, before=3) * w, over=k)  # each channel by itself, and no token sees a later one
+y = amax(window(x, row -> out, a:3, stride=2, before=1, after=1), over=a)  # max pooling
+```
+
+- **`before` and `after`** are entries that do not exist, before the first one and after the last one. As with a condition, a sum goes only over the others, and so do `amax` and `softmax`. So a sum treats them as 0 and `amax` as −∞.
+- **The size of `out`** is computed if it is not known, and checked if it is. `out` can be `row` itself if there are as many windows as entries.
+- **Two axes** need two windows, one in the other.
+- **An axis with only an upper bound** can have windows that end at each entry, such as the first line of the table, and no others.
 
 **What a condition does.** The cells that a `tok` does not see do not exist for it. A `softmax` or an `amax` over `t`, or a sum `*[t]`, goes only over the others, whatever was computed for each cell before. `moonlet compile` does this for `<=`, and needs one operand there that has both axes, as the scores of an attention do. It stops at anything else that puts cells together along `t`, at a result that still has such cells, and at `same`.
 
@@ -234,7 +250,7 @@ The exit code is 0, or 1 if there are mistakes. `moonlet logical --format <file>
 
 - **A number divided by a value**, as in `1 / x`, the logarithm of a number, and tables of numbers. A table that no formula makes has to be an input. Cosines of positions are `cos(outer(…))`.
 - **Training.** There are no gradients, losses or optimizers.
-- **Convolution**, pooling, and anything else where neighbours along an axis matter.
+- **Convolution without copies.** A `window` of 3 × 3 is 9 times as large as its value, and is written out. If the axis is divided, every device gets all windows, through an `all_reduce` of them.
 - **Shapes from data**, conditions, loops other than `repeat`, and random numbers.
 - **Reshaping in general.** `unflatten` and `flatten` always say which axis goes where. `cut` and `join` need the sizes when the model is compiled: an axis with only an upper bound cannot be cut or joined.
 - **Other files.** A model is one file. Reuse is meant to happen in the program that writes it.

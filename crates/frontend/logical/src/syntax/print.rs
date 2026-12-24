@@ -1,7 +1,7 @@
 //! Writing a file in canonical form. Text in this form reads and prints back unchanged.
 
 use crate::syntax::{
-    AxisSize, Bound, Comments, Dim, DimSize, Elem, Expr, ExprKind, File, Input, ItemKind, Layers, Named, NamedValue, StatementKind, Type,
+    AxisSize, Bound, Comments, Dim, DimSize, Elem, Expr, ExprKind, File, Input, ItemKind, Layers, Named, NamedValue, Reach, StatementKind, Type,
 };
 use moonlet_utils::text::join;
 use std::fmt::{self, Display, Formatter};
@@ -95,6 +95,13 @@ impl Display for AxisSize {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
         write!(f, "{}", self.axis)?;
         self.size.iter().try_for_each(|n| write!(f, ":{n}"))
+    }
+}
+
+/// `, stride=2, before=1`: only what is not the usual number.
+impl Display for Reach {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        Reach::WORDS.iter().zip(self.numbers()).filter(|((_, usual), n)| n != usual).try_for_each(|((word, _), n)| write!(f, ", {word}={n}"))
     }
 }
 
@@ -207,6 +214,7 @@ impl Display for Expr {
             ExprKind::Unflatten { value, from, to } => write!(f, "unflatten({value}, {from} -> {})", join(to, ", ")),
             ExprKind::Flatten { value, from, to } => write!(f, "flatten({value}, {} -> {to})", join(from, ", ")),
             ExprKind::Cut { value, from, to } => write!(f, "cut({value}, {from} -> {})", join(to, ", ")),
+            ExprKind::Window { value, from, to, by, reach } => write!(f, "window({value}, {from} -> {to}, {by}{reach})"),
             ExprKind::Join { values, from, to } => write!(f, "join({}, {} -> {to})", join(values, ", "), join(from, ", ")),
             ExprKind::Convert { value, to } => write!(f, "convert({value}, to={to})"),
             ExprKind::Rename { value, from, to, only } => {

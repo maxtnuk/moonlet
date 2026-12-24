@@ -123,6 +123,7 @@ impl<'a> Reader<'a, '_> {
             Compute::Convert { input, .. } => ("convert", vec![], vec![one(input)?]),
             Compute::Rename { input, from, to, until: None, same: None } => ("rename", vec![from.clone(), to.clone()], vec![one(input)?]),
             Compute::Rename { .. } => return Err(Unclear::unknown(s, "a rename with a condition")),
+            Compute::Window { .. } => return Err(Unclear::unknown(s, "windows")),
             Compute::Unflatten { input, from, to } => {
                 let to = to.iter().map(|(a, n)| n.map(|n| format!("{a}:{n}")).ok_or_else(|| Unclear::unknown(s, "a size that is not a number")));
                 ("unflatten", [Ok(from.clone())].into_iter().chain(to).collect::<Result<_, _>>()?, vec![one(input)?])

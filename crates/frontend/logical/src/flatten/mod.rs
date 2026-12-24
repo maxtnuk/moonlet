@@ -20,6 +20,7 @@ mod report;
 mod stack;
 mod value;
 mod values;
+mod window;
 
 use crate::error::Problem;
 use crate::flat::Flat;

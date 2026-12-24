@@ -25,6 +25,7 @@ impl Placement {
                 match &s.compute {
                     Compute::Rename { from, to, .. } if c.missing.contains(from.as_str()) => _ = c.missing.insert(to),
                     Compute::Unflatten { from, to, .. } | Compute::Cut { from, to, .. } if c.missing.contains(from.as_str()) => c.missing.extend(to.iter().filter(|(_, n)| n.is_none()).map(|(a, _)| a.as_str())),
+                    Compute::Window { from, to, .. } if c.missing.contains(from.as_str()) => _ = c.missing.insert(to),
                     Compute::Flatten { from, to, .. } | Compute::Join { from, to, .. } if from.iter().any(|a| c.missing.contains(a.as_str())) => _ = c.missing.insert(to),
                     _ => {}
                 }
