@@ -3,8 +3,7 @@ import Moonlet.Ops
 /-!
 # `silu`, `add`, `mul` and `matmul` obey their rules
 
-All four are one kind of function: from the cells of the operands at one place, compute a number, and add these numbers over the axes
-`contract`. `reduce_obeys` shows the rules for this kind.
+All four are one kind of function, `reduce`, so the rules are proved once, in `reduce_obeys`.
 -/
 
 namespace Moonlet

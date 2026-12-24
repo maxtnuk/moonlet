@@ -12,7 +12,7 @@ open Lean.Grind (CommRing)
 
 variable {N M R : Type} [DecidableEq N] [DecidableEq M] [CommRing R]
 
-/-- `p` with the number of `n` changed to `i`. -/
+/-- `p`, but with `i` for `n`. -/
 def upd {V : Type} (p : N → V) (n : N) (i : V) : N → V := fun m => if m = n then i else p m
 
 /-- f 0 + f 1 + … + f (n-1) -/
@@ -20,12 +20,11 @@ def sumTo : Nat → (Nat → R) → R
   | 0, _ => 0
   | n + 1, f => sumTo n f + f n
 
-/-- The sum of `f` over all numbers of `names`, each below its bound. The other numbers are those of `p`. -/
+/-- With the names `[a, b]`, the sum of `f` over all a and b below their bounds. All other numbers are those of `p`. -/
 def sumOver (bound : N → Nat) : List N → ((N → Nat) → R) → (N → Nat) → R
   | [], f, p => f p
   | n :: ns, f, p => sumTo (bound n) fun i => sumOver bound ns f (upd p n i)
 
-/-- Every number is below its bound. -/
 def Below (bound : N → Nat) (p : N → Nat) : Prop := ∀ n, p n < bound n
 
 /-! ## One number -/
