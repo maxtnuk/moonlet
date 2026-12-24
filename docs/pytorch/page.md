@@ -7,6 +7,10 @@ $ moonlet show examples/followed/twice --html run.html
 run.html: open it in a browser
 ```
 
+<!-- page: run.html at step 3 -->
+
+At **step 2**, `matmul.py:25` adds the parts of the two ranks. At **step 3**, `matmul.py:27` adds the sum once more.
+
 The page works like [that of a plan](../plan/page.md): when each rank does what, which piece of every value it has, and the shapes of every product. Two parts are new and stand at the top.
 
 ## What stands out

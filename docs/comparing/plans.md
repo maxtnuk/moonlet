@@ -9,6 +9,16 @@ seed 1: looks equal
 {"result": "looks equal", "why": null, "value": "y", "largest_difference": 2.220446049250313e-16, "at": {"seed": 1, "cell": {"tok": 7, "ffn": 5}, "reference": -1.8010417515160855, "changed": -1.8010417515160853}, "allowed": 1.8845053754115683e-10, "same_bits": false, "hidden_cells": 0, "first_different": null, "notes": [], "tolerance": 1e-10, "seeds": [1]}
 ```
 
+```console
+$ moonlet show examples/matmul-2-chips.system.moonlet examples/matmul-2-chips-ffn.system.moonlet --html matmuls.html
+matmuls.html: open it in a browser
+```
+
+<!-- page: matmuls.html at step 1 -->
+
+- **step 1**: `chip:m1` makes a part of every cell of the result in the first plan, and all of half of the cells in the second one.
+- **step 2**: so `nvswitch:ar1` has to add in the first plan, and `nvswitch:ag1` only joins in the second one. The cells are added in another order, so the last digits can differ, as above.
+
 The last line has the same as JSON. The answer is `looks equal` and not `same`, because it is about these inputs only. The exit code is 0 only for `looks equal`. A difference may be at most 10⁻¹⁰ of the largest cell of the reference, which leaves room for rounding (`--tolerance` sets another part). It is more if something is computed in a type with fewer digits, such as `bf16`.
 
 [`two-products-wrong.system.moonlet`](../../examples/two-products-wrong.system.moonlet) multiplies the wrong one of two values with the same type. All its types are right, so `check` finds no violation. `same` does find it, and names the first value that differs:

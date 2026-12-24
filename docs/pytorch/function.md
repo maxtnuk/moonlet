@@ -27,6 +27,18 @@ different
   rank 0 1: never does nvswitch:ar1: all_reduce of layer.p
 ```
 
+The run without the mistake, as [a page](page.md):
+
+```console
+$ moonlet show examples/decayed-sum/logs/right --html decayed.html
+decayed.html: open it in a browser
+```
+
+<!-- page: decayed.html at step 9 -->
+
+- **step 7**: `decayed.py:11` ends the inside of the function. In the plan, all from **step 2**, `decayed.py:8`, to here is one line.
+- **step 9**: `layer.py:19` adds the parts of the two ranks. This is around the function, and is compared.
+
 ## Compare the function alone
 
 **A mistake inside the function is not found.** So the condition stays, also with `--inputs`, and the exit code is 1. The note says with which axes and settings the function was called.
