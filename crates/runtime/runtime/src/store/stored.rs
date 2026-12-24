@@ -8,6 +8,13 @@ use moonlet_split::Machine;
 use std::collections::HashMap;
 
 /// Values in the memory of the device. Several can look at the same place, because no cell of a value changes as long as somebody can read it.
+///
+/// ```text
+/// select x → y    nothing: y is a part of the cells of x
+/// join x, w → y   make y, copy x → y, copy w → y
+/// silu x → y      make y, run x → y
+///                 run x → x, if nobody reads x later and the device can do that (Store::reusable_inputs)
+/// ```
 pub(crate) struct Stored<'a> {
     pub(super) store: &'a mut (dyn Store + 'a),
     pub(super) views: HashMap<&'a ValueName, View>,
@@ -366,6 +373,14 @@ mod tests {
     fn values_with_padding_one_after_the_other() {
         let lines = "  chip:ld1: load x ← ext → x : {a:3▹4/chip, b:2} f64\n  chip:ld2: load w ← ext → w : {c:1, a:3▹4/chip} f64\n  chip:e1: join x[a/chip, b], w[c, a/chip] b,c→d → y : {a:3▹4/chip, d:3} f64  after(chip:ld1, chip:ld2)";
         assert_eq!(run(&Diary::default(), lines).1, [1.0, 2.0, 1.0, 0.0, 0.0, 0.0]);
+    }
+
+    /// Only the cells that are no padding go to their places, and the rest becomes 0. `x` has 1 to 8, so the padding in it is not 0.
+    #[test_case("{a:2, b:3▹4}", "flatten x[a, b] b,a→c", "{c:6▹8}" => vec![1.0, 5.0, 2.0, 6.0, 3.0, 7.0, 0.0, 0.0]; "axes in another order")]
+    #[test_case("{b:3▹4, a:2}", "flatten x[b, a] b,a→c", "{c:6▹8}" => vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 0.0, 0.0]; "neighbours")]
+    #[test_case("{c:6▹8}", "unflatten x[c] c→b:4,a:2", "{a:2, b:3▹4}" => vec![1.0, 3.0, 5.0, 0.0, 2.0, 4.0, 6.0, 0.0]; "one axis as two")]
+    fn padding_of_several_axes_as_one(held: &str, op: &str, ty: &str) -> Vec<f64> {
+        run(&Diary::default(), &format!("  chip:ld1: load x ← ext → x : {held} f64 ^\n  chip:e1: {op} → y : {ty} f64 ^  after(chip:ld1)")).1
     }
 
     /// Asked before a run starts. The verifier would refuse these too.

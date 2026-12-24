@@ -161,6 +161,13 @@ impl<'a> Ready<'a> {
     ///
     /// The place for a result that the rounds make together is found once, before the first round. The line that makes a piece writes it there. What
     /// a loop carries is not copied: after a round, the name of the carried value means what the round has yielded.
+    ///
+    /// ```text
+    /// loop i:2 → y : {a:4}              make y
+    ///   e1: silu x[a/i] → q : {a:4/i}   make q, run x → q               in every round
+    ///   e2: silu q[a/i] → p : {a:4/i}   run q → its half of y, free q
+    ///   yield p                         nothing, because p is there
+    /// ```
     fn rounds(&self, i: &'a Instr, around: Around, done: &dyn Fn(&ValueName) -> bool, held: &mut Held<'a>, net: &mut Net) -> Result<(), Reason> {
         let (Kind::Loop { rounds, carry }, Some(body)) = (i.op.kind(), i.bodies.first()) else { return Err(Error::NoRounds.into()) };
         let (carried, last) = (i.carried(), last_uses_inside(i));

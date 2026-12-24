@@ -7,7 +7,12 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 /// The lines of a device program in queues: one for all that it computes and loads, and one for the communication of every binary.
 ///
 /// ```text
-/// chip:m1, nvswitch:ar1, chip:m2, ib:ar2, chip:m3      →      m1 m2 m3  |  ar1  |  ar2
+/// chip:ld1: load … → x
+/// chip:e1: silu x → y                 time       0    1    2    3    4
+/// nvswitch:ar1: all_reduce x → z      chip       ld1  e1   e2   e3
+/// chip:e2: silu y → w             →   ib                        ar2  ar2
+/// ib:ar2: all_reduce z → u            nvswitch        ar1  ar1
+/// chip:e3: silu w → q
 /// ```
 ///
 /// A queue has its lines in the order of the program. A line begins when the line before it in its queue has ended, and so have those that `after` names and
@@ -53,6 +58,26 @@ impl<'a> Queues<'a> {
     }
 }
 
+/// A row for each queue, and a column for each unit of time, if every line begins as soon as it can. `lines` are the name, the queues, how long it takes and
+/// the lines before it.
+#[cfg(test)]
+pub(super) fn drawn(lines: &[(String, Vec<String>, usize, Vec<usize>)]) -> String {
+    let mut ends: Vec<usize> = vec![];
+    let mut rows: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for (name, queues, long, before) in lines {
+        let begin = before.iter().map(|b| ends[*b]).max().unwrap_or(0);
+        ends.push(begin + long);
+        for q in queues {
+            let row = rows.entry(q).or_default();
+            assert!(row.len() <= begin, "{name} begins while its queue {q} is in use");
+            row.resize(begin, "");
+            row.resize(begin + long, name);
+        }
+    }
+    let wide = 1 + lines.iter().map(|l| l.0.len()).max().unwrap_or(0);
+    rows.iter().map(|(q, row)| format!("{q:9}{}", row.iter().map(|n| format!("{n:wide$}")).collect::<String>()).trim_end().to_string() + "\n").collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -64,6 +89,22 @@ mod tests {
   chip:e2: silu y[a] → w : {a:4} f64 ^
   ib:ar2: all_reduce z group=node op=sum order=[0 1] → u : {a:4} f64 ^
   chip:e3: silu w[a] → q : {a:4} f64 ^";
+
+    /// The picture at [`Queues`]. One line after the other, this takes 8.
+    #[test]
+    fn a_device_computes_while_others_wait_for_messages() {
+        let text = format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels node × 2, chip × 2\n\nprogram\n{LINES}\n  return q\n");
+        let p = DeviceProgram::parse("t", &text).unwrap();
+        let lines: Vec<_> = p.steps.iter().zip(Queues::of(&p).before).map(|(s, before)| {
+            let long = if s.placed.lanes().contains(&None) { 1 } else { 2 };
+            (s.placed.instr.id.to_string(), vec![s.placed.binary.to_string()], long, before)
+        }).collect();
+        assert_eq!(drawn(&lines), "\
+chip     ld1 e1  e2  e3
+ib                   ar2 ar2
+nvswitch     ar1 ar1
+");
+    }
 
     /// The lines before every line, and then the queues. The lines are not checked, so an `after` can be left out.
     #[test_case("", "" => "0: ; 1: 0; 2: 0; 3: 1; 4: 2; 5: 3 | 0 1 3 5 | ib 4 | nvswitch 2"; "a queue for each binary")]
