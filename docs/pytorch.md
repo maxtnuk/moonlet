@@ -17,7 +17,7 @@ It finds, for example, a sum over the ranks that is missing or done twice, piece
 
 ## What you write
 
-This is the layer, in `distributed.py`. Each rank has half of the `ffn` cells of every weight:
+This is the layer, in `distributed.py`. Each process, a *rank*, has half of every weight, cut along `ffn`:
 
 ```python
 def mlp(x, gate, up, down, reduce):
@@ -64,6 +64,8 @@ if __name__ == "__main__":
 with torch.no_grad(), Log(folder, cells=True) as log:
     y = log.call(mlp, x, gate, up, down, reduce=folder != "logs/no-reduce")
 ```
+
+The numbers in a tensor are called its *cells* on these pages. `cells=True` also saves those of the inputs.
 
 ## What happens
 

@@ -39,7 +39,7 @@ chips = Topology("chip").group("node", 2, "nvswitch")
 placement = Placement(model, chips, {"chip": "head"})
 ```
 
-`Attn` is a group with the four weights. The [whole file](../../crates/frontend/python/examples/attention.py) also has the formula in NumPy, and runs both.
+`Attn` is [a group](../python.md) with the four weights. The [whole file](../../crates/frontend/python/examples/attention.py) also has the formula in NumPy, and runs both.
 
 ## The model
 
@@ -59,7 +59,7 @@ One line, `{"chip": "head"}`, divides all four weights: each chip has those of o
 - **step 11**: `softmax` makes `seen` from them, along `t`.
 - **step 14**: an `all_reduce` adds the parts of the two heads.
 
-A head needs nothing from another head until the last product, which sums over the heads. So there is one `all_reduce`, of the size of the result: 6 × 8 numbers of 4 bytes are 192 bytes from each chip. With more than two chips, how much a chip really sends [depends on the algorithm](../plan/compare.md).
+A head needs nothing from another head until the last product, which sums over the heads. So there is one `all_reduce`, of the size of the result: 6 × 8 numbers of 4 bytes are 192 bytes from each chip. With more than two chips, how much a chip really sends [depends on the algorithm](../plan/compare.md#what-they-send).
 
 ## Next
 

@@ -58,7 +58,7 @@ What was loaded stays, so it is one line, such as `76 loaded`, that opens. Of mo
 | striped sheets, one behind the other | parts of a sum, which have to be added |
 | a dashed outline | the part that is not made yet; in the details, a device that never has the value |
 | a pale band | the [piece in time](../placements/in-pieces.md) that is computed now, of which each device has the full-coloured part |
-| a crossed pattern | padding |
+| a crossed pattern | padding: zeros that the compiler [added](../placements/uneven.md) |
 
 A side that would be too thin to see is drawn longer, and a very long one is cut off.
 

@@ -53,7 +53,8 @@ if __name__ == "__main__":
 ```
 
 ```console
-$ cp crates/frontend/python/examples/small_mlp.py crates/frontend/python/examples/one_chip.py .
+$ cp crates/frontend/python/examples/small_mlp.py .
+$ cp crates/frontend/python/examples/one_chip.py .
 $ python one_chip.py
 True
 ```

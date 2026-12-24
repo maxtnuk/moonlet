@@ -35,7 +35,7 @@ the same as the module: True
 with gate and up exchanged: False
 ```
 
-This is the part that compares, and [this the whole file](../../crates/frontend/python/examples/pytorch_module.py):
+This is the part that compares, and this is [the whole file](../../crates/frontend/python/examples/pytorch_module.py):
 
 ```python
     # examples/llama-mlp/mlp.py wrote these with PyTorch

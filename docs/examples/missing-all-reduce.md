@@ -31,7 +31,8 @@ if __name__ == "__main__":
 The PyTorch program ran inside of a [`Log`](../pytorch/record.md), which wrote down what each process did. The logs are in the repository, so you need no PyTorch here. `moonlet follow` compares them with the plan:
 
 ```console
-$ cp crates/frontend/python/examples/pytorch_module.py crates/frontend/python/examples/missing_sum.py .
+$ cp crates/frontend/python/examples/pytorch_module.py .
+$ cp crates/frontend/python/examples/missing_sum.py .
 $ python missing_sum.py
 $ moonlet follow plan.system.moonlet examples/llama-mlp/logs/no-reduce
 different

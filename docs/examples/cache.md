@@ -41,6 +41,7 @@ placement = Placement(model, chips, {"chip": ["head", "kc.new.head, vc.new.head"
 ```
 
 - **`put(kc, slot, k, over=ctx)`** is the cache with `k` at the place `slot`. A value never changes, so this is a new one, which is called `kc` again.
+- **`@ i32`** says that `slot` has [whole numbers](../models/types.md).
 - **`until=slot[tok]`** hides the places after `slot`, which are not used yet. `ctx` has a fixed size, and `slot` says how much of it is used.
 - **The new caches are results.** A result with the name of an input gets `.new`, so they are `kc.new` and `vc.new` [in the placement](../placements/names.md).
 - **`"kc.new.head, vc.new.head"`** says that each chip keeps its head of them. Without it, the compiler would gather the new caches, and `start` would refuse the plan, because a cache has to be divided in the same way before and after a run.
@@ -50,7 +51,8 @@ placement = Placement(model, chips, {"chip": ["head", "kc.new.head, vc.new.head"
 <!-- page: cache.html at step 1 -->
 
 - **step 1**: an `update` puts the new `k` into `kc`. Each chip has the places of one head.
-- **step 5**: a `matmul` compares `q` with all 8 places. **Step 7** hides those that are not used yet.
+- **step 5**: a `matmul` compares `q` with all 8 places.
+- **step 7**: a `causal_inf` hides the places that are not used yet.
 - **step 10**: an `all_gather` joins the heads of `y`. The caches stay where they are.
 
 Only `y` is communicated: each chip sends its head, 4 numbers.
