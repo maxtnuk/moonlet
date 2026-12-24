@@ -20,6 +20,8 @@ let page = moonlet_view::Page::new(file, &system)?.speeds("my.constants", &model
 | `src/now.js` | draws what every device has at one moment |
 | `src/start.js` | the table that compares the plans, the controls, and the first moment |
 
+The end of the address can say which moment and which colours the page has: `plan.html#at=3.2 µs&theme=dark`, or `#at=step 2` without times. A link can so point at a moment, also of a page in a frame.
+
 All text of a plan is in the JSON, and the script puts it on the page as text and never as HTML.
 
 The tests are about the JSON and the page around it. What the script draws has to be looked at in a browser.
