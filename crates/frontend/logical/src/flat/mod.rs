@@ -100,9 +100,9 @@ pub struct FlatInput {
     pub value: Value,
     /// Where it comes from in the logical file: `p.layers.attn.q`.
     pub path: String,
-    /// If it is only one entry of the weights at that path: which one.
-    pub entry: Option<(String, usize)>,
-    /// The whole input that it is one entry of. One that the function gets by itself has one file, `w`, and a weight in a group one for each entry, `p_w@1`.
+    /// If it is only one entry of the weights at that path: which one, along each axis that it no longer has. In a group, the outer layers come first.
+    pub entries: Vec<(String, usize)>,
+    /// The whole input that it is one entry of. One that the function gets by itself has one file, `w`, and a weight in a group one for each entry, see [`FlatInput::own_file`].
     pub whole: Option<Value>,
     /// Of the input of the function that it is, or is a part of.
     pub site: Site,
@@ -112,6 +112,14 @@ impl FlatInput {
     /// Whether the function gets it by itself, and not in a group of weights such as `p.w`.
     pub fn is_direct(&self) -> bool {
         is_direct(&self.path)
+    }
+
+    /// `p_w` and 1 for `p_w@1`: an entry of a weight in a group has a file of its own. With layers in layers the outer one is the number, and the others
+    /// are in the name: `p_w_l0` and 1 for entry 0 of layer 1.
+    pub fn own_file(&self) -> Option<(String, usize)> {
+        let whole = self.whole.as_ref().filter(|_| !self.is_direct())?;
+        let ((_, outer), inner) = self.entries.split_first()?;
+        Some((inner.iter().fold(whole.name.clone(), |name, (_, n)| format!("{name}_l{n}")), *outer))
     }
 }
 

@@ -133,8 +133,8 @@ pub(crate) struct ValueInfo {
     pub(crate) name: String,
     /// Where it comes from in the logical file.
     pub(crate) path: String,
-    /// The layer that it belongs to, if layers were written out one by one.
-    pub(crate) entry: Option<(AxisId, usize)>,
+    /// The layers that it belongs to, if layers were written out one by one.
+    pub(crate) entries: Vec<(AxisId, usize)>,
     /// Whether it is an input that the function gets by itself, and not in a group of weights.
     pub(crate) direct: bool,
     /// `p_w` and 1 for `p_w@1`, if it is entry 1 of a weight in a group: that has a file for each layer. Not if a repeat reads this value too, along another
@@ -323,7 +323,7 @@ impl Plan {
             self.axes[a].division.iter().try_for_each(|d| division(a, d))?;
         }
         for v in self.functions.iter().flat_map(|f| f.values.iter()) {
-            good(v.axes.iter().chain(v.entry.iter().map(|(a, _)| a)).all(|a| self.axes.has(*a)), "the axis of a value")?;
+            good(v.axes.iter().chain(v.entries.iter().map(|(a, _)| a)).all(|a| self.axes.has(*a)), "the axis of a value")?;
             v.own.iter().try_for_each(|(a, d)| division(*a, d))?;
             good(v.own.iter().all(|(a, _)| v.axes.contains(a)), "a division of an axis that the value does not have")?;
         }
@@ -440,7 +440,7 @@ mod tests {
             |p, _| p.axes.ids().rev().for_each(|a| p.axes[a].division.iter_mut().for_each(|d| d.pieces += 1)),
             |p, _| p.axes.ids().rev().for_each(|a| p.axes[a].division.iter_mut().for_each(|d| d.padded = Some(1))),
             |p, a| p.functions[FunctionId::new(1)].values[ValueId::new(0)].axes[0] = a,
-            |p, a| p.functions[FunctionId::new(0)].values[ValueId::new(0)].entry = Some((a, 0)),
+            |p, a| p.functions[FunctionId::new(0)].values[ValueId::new(0)].entries = vec![(a, 0)],
             |p, a| p.functions[FunctionId::new(0)].values[ValueId::new(0)].own = vec![(a, Division { digits: vec![], pieces: 1, line: Pos::NONE, padded: None })],
             |p, a| p.layers.as_mut().unwrap().axis = a,
             |p, _| p.layers.as_mut().unwrap().blocks[0] += 1,

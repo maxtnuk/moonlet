@@ -55,12 +55,22 @@ pub(super) struct Draft {
 pub(super) struct Weight {
     pub(super) id: usize,
     pub(super) path: String,
-    /// The value index of each entry that is used by itself.
-    pub(super) entries: BTreeMap<usize, usize>,
-    /// The axis of `entries`.
-    pub(super) axis: Option<String>,
+    /// The entries that are used by themselves.
+    pub(super) entries: BTreeMap<Part, Entry>,
+    /// The axes of `entries` in a group, where all have them in this order.
+    pub(super) order: Vec<String>,
     /// Also used as a whole.
     pub(super) whole: bool,
+}
+
+/// One entry of an input, which can be one of several axes.
+pub(super) struct Entry {
+    /// Its value index.
+    pub(super) id: usize,
+    /// Whether something reads it as it is.
+    pub(super) read: bool,
+    /// Whether something reads only an entry of it, which is then an input of its own.
+    pub(super) divided: bool,
 }
 
 impl Weight {
@@ -69,22 +79,35 @@ impl Weight {
         is_direct(&self.path)
     }
 
-    /// The inputs of the flat function that this becomes: all of it (`None`), or single entries.
-    pub(super) fn parts(&self) -> impl Iterator<Item = Option<(&String, usize)>> {
+    /// The inputs of the flat function that this becomes, with their value indices: all of it, or single entries.
+    pub(super) fn parts(&self) -> impl Iterator<Item = (&[(String, usize)], usize)> {
         let all = self.whole || self.entries.is_empty();
-        all.then_some(None).into_iter().chain(self.entries.keys().map(|n| Some((self.axis.as_ref()?, *n))))
+        let entries = self.entries.iter().filter(|(_, e)| e.read || !e.divided);
+        all.then_some((&[][..], self.id)).into_iter().chain(entries.map(|(p, e)| (p.as_slice(), e.id)))
     }
 }
 
 impl Body {
     /// Whether this is an input of which each entry has a file of its own.
     pub(super) fn has_own_files(&self, id: usize) -> bool {
-        self.input_of.get(&id).is_some_and(|i| !self.inputs[*i].is_direct())
+        let i = self.input_of.get(&id).or_else(|| self.entry_of.get(&id).map(|(i, _)| i));
+        i.is_some_and(|i| !self.inputs[*i].is_direct())
+    }
+
+    /// Notes that a value is read as it is.
+    pub(super) fn read(&mut self, id: usize) {
+        self.values[id].used = true;
+        if let Some(i) = self.input_of.get(&id) {
+            self.inputs[*i].whole = true;
+        }
+        if let Some((i, part)) = self.entry_of.get(&id) {
+            self.inputs[*i].entries.get_mut(part).expect("each is there").read = true;
+        }
     }
 }
 
-/// All of an input, or one entry of an axis of it.
-pub(super) type Part = Option<(String, usize)>;
+/// All of an input, or the entry of it that has these numbers along these axes.
+pub(super) type Part = Vec<(String, usize)>;
 
 /// A flat function in the making.
 #[derive(Default)]
@@ -93,6 +116,8 @@ pub(super) struct Body {
     pub(super) inputs: Vec<Weight>,
     /// Value index to index in `inputs`.
     pub(super) input_of: HashMap<usize, usize>,
+    /// Value index of an entry of an input to the index in `inputs`, and which entry it is.
+    pub(super) entry_of: HashMap<usize, (usize, Part)>,
     pub(super) steps: Vec<Draft>,
     pub(super) prefixes: HashMap<String, usize>,
     /// The tensors that were made of the values of all layers, by the numbers of these values.

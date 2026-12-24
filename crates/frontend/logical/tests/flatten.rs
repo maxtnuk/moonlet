@@ -160,10 +160,47 @@ fn layers_written_out() {
     let net = &f.functions[0];
     let inputs: Vec<&str> = net.inputs.iter().map(|i| i.value.name.as_str()).collect();
     assert_eq!(inputs, ["x", "w_l0", "w_l1", "w_l2", "u"]);
-    assert_eq!((net.inputs[2].path.as_str(), &net.inputs[2].entry), ("w", &Some(("layer".to_string(), 1))));
+    assert_eq!((net.inputs[2].path.as_str(), &net.inputs[2].entries[..]), ("w", &[("layer".to_string(), 1)][..]));
     assert_eq!(net.steps.len(), 2 * 3 * 4);
     assert_eq!(net.steps[4].layers, [("layer".to_string(), 1)]);
     assert!(f.to_string().contains("  # layer=1\n"), "{f}");
+}
+
+/// Entries of an input along two axes are inputs of their own too, once each, whichever axis comes first. What is only divided further is none.
+#[test_case(&["repeat rows over layer[1..1] (x ; u)"], &["layer1 sub0", "layer1 sub1"]; "the entries of a layer")]
+#[test_case(&["repeat rows over layer[1..1] (x ; u)", "repeat columns over sub[0..0] (x ; u)"], &["layer1 sub0", "layer1 sub1"]; "one entry in two ways")]
+#[test_case(&["repeat whole over layer[1..1] (x ; u)"], &["layer1", "layer1 sub0", "layer1 sub1"]; "an entry that is also read as it is")]
+#[test_case(&["repeat columns over sub[0..0] (x ; u)", "x * sum(sum(u, over=sub), over=layer)"], &["", "layer1 sub0"]; "all of it and an entry")]
+fn entries_along_two_axes(lines: &[&str], want: &[&str]) {
+    let functions = [
+        ("rows", "rows(x, u):\n  return repeat one over sub (x ; u)\n\n"),
+        ("columns", "columns(x, u):\n  return repeat one over layer[1..1] (x ; u)\n\n"),
+        ("whole", "whole(x, u):\n  y = repeat one over sub (x ; u)\n  return y * sum(u, over=sub)\n\n"),
+    ];
+    let functions: String = functions.iter().filter(|(name, _)| lines.iter().any(|l| l.contains(name))).map(|f| f.1).collect();
+    let lines: String = lines.iter().map(|l| format!("  x = {l}\n")).collect();
+    let f = flat(&format!("dim layer:2, sub:2, h:4\n\none(x, w):\n  return x * w\n\n{functions}f(x : {{h}}, u : {{layer, sub, h}}):\n{lines}  return x\n"), false);
+    let inputs = &f.functions[0].inputs[1..];
+    let entries: Vec<String> = inputs.iter().map(|i| i.entries.iter().map(|(a, n)| format!("{a}{n}")).collect::<Vec<_>>().join(" ")).collect();
+    assert_eq!(entries, want);
+    assert!(inputs.iter().all(|i| i.whole.is_some() != i.entries.is_empty() && i.own_file().is_none()));
+}
+
+/// A function that stays one is given an entry as it is, of which another line reads only an entry.
+#[test]
+fn an_entry_that_a_loop_is_given() {
+    let model = "dim layer:2, sub:2, n:3, h:4\n\none(x, w):\n  return x * w\n\nsummed(x, u):\n  return x * sum(u, over=layer)\n\ncolumns(x, u):\n  return repeat one over layer[1..1] (x ; u)\n\nround(x, v, u):\n  return repeat summed over sub[0..0] (x * v ; u)\n\nf(x : {h}, v : {n, h}, u : {layer, sub, h}):\n  y = repeat columns over sub[0..0] (x ; u)\n  return repeat round over n (y ; v, u)\n";
+    let (f, _) = flatten(&read(model), Options { loops: true, ..Options::default() }).unwrap();
+    let inputs: Vec<&str> = f.functions.last().unwrap().inputs.iter().map(|i| i.value.name.as_str()).collect();
+    assert_eq!(inputs, ["x", "v", "u_l0_l1", "u_l0"], "{f}");
+}
+
+/// In a group, the outer layer is the number of the file, and the inner one is in the name.
+#[test]
+fn files_of_weights_in_a_group() {
+    let model = "dim layer:3, sub:2, h:4\n\nparams W:\n  w : {sub, h}\n\ninner(x, w):\n  return x * w\n\nouter(x, w):\n  return repeat inner over sub (x ; w)\n\nf(x : {h}, p : W over layer):\n  return repeat outer over layer[1..2] (x ; p.w)\n";
+    let files: Vec<_> = flat(model, false).functions[0].inputs.iter().filter_map(|i| i.own_file()).map(|(name, n)| format!("{name}@{n}")).collect();
+    assert_eq!(files, ["p_w_l0@1", "p_w_l1@1", "p_w_l0@2", "p_w_l1@2"]);
 }
 
 /// Every step says where it is written and what called it, but this is no part of the program or of its text.

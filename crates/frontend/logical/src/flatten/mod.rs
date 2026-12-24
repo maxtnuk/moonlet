@@ -217,7 +217,7 @@ mod tests {
         let t = computed(b, name, axes, usual());
         b.values[t.id].wish.claim = Claim::Input;
         b.input_of.insert(t.id, b.inputs.len());
-        b.inputs.push(Weight { id: t.id, path: name.into(), entries: BTreeMap::new(), axis: None, whole: false });
+        b.inputs.push(Weight { id: t.id, path: name.into(), entries: BTreeMap::new(), order: vec![], whole: false });
         t
     }
     pub(super) fn ok<T>(r: Res<T>) -> T {

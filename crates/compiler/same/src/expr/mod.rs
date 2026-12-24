@@ -45,6 +45,12 @@ impl Expr {
         Expr { op: "select".into(), attrs: vec![format!("axis={axis}"), format!("index={index}")], reads: vec![of], result: 0, elem }
     }
 
+    /// Which entry of which axis, if it is one.
+    pub(crate) fn selected(&self) -> Option<(&str, i64)> {
+        let ("select", [axis, index]) = (self.op.as_str(), &self.attrs[..]) else { return None };
+        Some((axis.strip_prefix("axis=")?, index.strip_prefix("index=")?.parse().ok()?))
+    }
+
     /// Axes have names, so the order of the factors of a product, of two values of which one is the larger, and of the axes that are summed, does not matter.
     fn ordered(mut self) -> Expr {
         if matches!(self.op.as_str(), "matmul" | "mul" | "add" | "maximum" | "minimum") {
