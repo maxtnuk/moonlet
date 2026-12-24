@@ -1,19 +1,63 @@
 # Compute in pieces, one after the other
 
-A line of a placement divides an axis over devices. With `time` in the place of the level, it is divided over time: every device computes one piece, then the next one. In Python this is `{"chip": "ffn", "time": "tok:2"}`, and [an example](../python/pieces.md) looks for a good number of pieces. In a file:
+A line of a placement divides an axis over devices. With `time` in the place of the level, it is divided over time: every device computes one piece, then the next one. In Python this is one more key, whose value has the number of pieces: `{"chip": "ffn", "time": "tok:2"}`. In a file it is the line `time: tok:2`. There can be one.
+
+## Find a good number of pieces
+
+A device can compute one piece while another is on its way. [`estimate`](../python/estimate.md) shows how much that saves. This is [`examples/pieces.py`](../../crates/frontend/python/examples/pieces.py):
+
+```python
+"""Into how many pieces two chips cut the tokens, so that they compute while other pieces are on their way. Nothing is run."""
+
+from moonlet.cost import Hardware, estimate
+from moonlet.model import build
+from moonlet.ops import dot, silu
+from moonlet.placement import Placement, compile
+from moonlet.topology import Topology
+
+# made-up numbers: measure those of your hardware
+HARDWARE = Hardware(muls_per_s=1e14, memory_bytes_per_s=2e12, latency={"pcie": 5e-6})
+
+
+def two_layers[tok, hidden, ffn](
+    x: {tok, hidden}, u1: {hidden, ffn}, d1: {ffn, hidden}, u2: {hidden, ffn}, d2: {ffn, hidden}
+) -> {tok, hidden}:
+    h = dot(silu(dot(x, u1, over=hidden)), d1, over=ffn)
+    return dot(silu(dot(h, u2, over=hidden)), d2, over=ffn)
+
+
+if __name__ == "__main__":
+    model = build(two_layers, {"tok": 4096, "hidden": 1024, "ffn": 4096})
+    p = Placement(model, Topology("chip").group("node", 2, "pcie", bw=128), {"chip": "ffn"})
+    print("pieces  one by one  overlapped  hidden")
+    for n in (1, 2, 4, 8, 16, 32):
+        q = p | {"time": f"tok:{n}"} if n > 1 else p
+        e = estimate(compile(q), HARDWARE, loaded=True)
+        print(f"{n:6}  {e.seconds * 1e6:7.0f} µs  {e.overlapped * 1e6:7.0f} µs  {e.hidden:6.0%}")
+```
+
+```console
+$ python crates/frontend/python/examples/pieces.py
+pieces  one by one  overlapped  hidden
+     1      683 µs      683 µs      0%
+     2      726 µs      515 µs     75%
+     4      746 µs      482 µs     88%
+     8      786 µs      466 µs     94%
+    16      892 µs      483 µs     97%
+    32     1320 µs      747 µs     98%
+```
+
+More pieces hide more of the communication, but each one costs the latency of the link again, a `cut`, and the time to begin its operations. So `hidden` still grows when the time no longer gets shorter: compare `overlapped`.
+
+`seconds` is the time on devices that do one line after the other, as those of `start` and `moonlet run` do. For them, pieces only cost time. `moonlet run` does both at once with [`--overlap`](../commands/run.md).
+
+## What the devices do
+
+With two pieces, from files:
 
 ```console
 $ cp -r crates/compiler/compile/examples placements && cd placements
 $ printf 'place mlp on G:\n  chip: ffn\n  time: tok:2\n' > mlp/in-pieces.place.moonlet
-```
-
-The number is that of the pieces. There can be one such line.
-
-## To compute while another piece is on its way
-
-With two pieces, a chip computes the second one while the sum of the first one is on its way:
-
-```console
 $ moonlet compile mlp --topo one-node --place in-pieces -o - | grep -E 'cut|_i|join'
 mlp: model mlp, topology one-node, placement in-pieces
   chip:e3: cut x[tok, hidden] tok→tok_i:4 from=0 → x.i0 : {tok_i:4, hidden:6} f32 ^  after(chip:ld1)
@@ -46,9 +90,7 @@ pieces.html: open it in a browser
 - **0.95 ms**: without pieces, the chips wait for `pcie:ar1@0`.
 - **1.78 ms**: with four pieces, the chips wait only for the last one, `pcie:ar1_i3@1`.
 
-The lines are in the order in which they are done. A piece moves on by one communication in every turn, so about as many are begun at a time as there are communications on the way of one. More pieces are not always better: each of them pays the latency of the link again, and the time to begin its operations.
-
-Devices that do one line after the other gain nothing from it. Those of `moonlet run` do both at once only with [`--overlap`](../commands/run.md).
+The lines are in the order in which they are done. In every turn, a piece moves on by one communication, so about as many are begun at a time as one has communications.
 
 On a real GPU, with copies over PCIe [in place of the second chip](../cost/measured.md#one-gpu):
 
@@ -58,7 +100,7 @@ On a real GPU, with copies over PCIe [in place of the second chip](../cost/measu
 | `time: tok:4` | 1.97 ms, 18 % sooner | 1.87 ms |
 | `time: tok:8` | 2.23 ms, 7 % sooner | 1.90 ms |
 
-The plan is [compared with the model](../commands/compile.md#the-result-is-compared-with-the-model). If `flatten` puts the axis together with another one, and the pieces are written out, it cannot be told yet whether they are the same: there is a warning, and the plan is written. With `--loops` it can be told. `moonlet same <plan> <plan> --random 1` compares two plans by running them.
+The plan is [compared with the model](../commands/compile.md#the-result-is-compared-with-the-model). If `flatten` puts the axis together with another one, that cannot be told yet, and there is a warning. With `--loops` it can. `moonlet same <plan> <plan> --random 1` compares two plans by running them.
 
 ## To need less memory
 
@@ -80,7 +122,7 @@ $ moonlet compile mlp --topo one-node --place in-pieces --loops -o - 2> /dev/nul
 
 ## Where the pieces are put together
 
-The rules are those of the axes that are divided over devices, except that nothing has to be sent:
+As for axes that are divided over devices, but nothing has to be sent:
 
 - What does not mix the entries of the axis is done for each piece.
 - Before an instruction that needs all of the axis, such as `softmax` over it, the pieces are put together. After it, they are cut again.

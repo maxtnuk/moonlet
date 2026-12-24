@@ -14,13 +14,14 @@ ROOT = Path(__file__).parents[1]
 
 def test_pages():
     docs = ROOT.parents[2] / "docs"
-    text = "".join(p.read_text(encoding="utf-8") for p in [docs / "python.md", *sorted((docs / "python").glob("*.md"))])
-    blocks = re.findall(r"```(\w+)\n(.*?)```", text, re.DOTALL)
+    blocks = {p: re.findall(r"```(\w+)\n(.*?)```", p.read_text(encoding="utf-8"), re.DOTALL) for p in sorted(docs.rglob("*.md"))}
     for name in ["mlp", "two_chips", "mistakes", "own_operation", "decode", "placements", "fastest", "times", "pieces"]:
         code = (ROOT / "examples" / f"{name}.py").read_text(encoding="utf-8")
-        assert ("python", code) in blocks
-    shown = [b for kind, b in blocks if kind == "console" and b.startswith("$ python ")]
-    assert len(shown) == 7
+        assert any(("python", code) in all for all in blocks.values()), name
+    # a test of moonlet-tools runs what the other pages show
+    mine = [b for p, all in blocks.items() if p == docs / "python.md" or p.parent == docs / "python" for b in all]
+    shown = [b for kind, b in mine if kind == "console" and b.startswith("$ python ")]
+    assert len(shown) == 5
     for b in shown:
         command, out = b.split("\n", 1)
         r = subprocess.run([sys.executable, *command.split()[2:]], cwd=ROOT.parents[2], capture_output=True, encoding="utf-8", check=True)

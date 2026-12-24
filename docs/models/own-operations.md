@@ -1,30 +1,58 @@
 # Use an operation of your own
 
-In Python, [`@op("x{*} -> {*}")` defines an operation](../python/own-operations.md). In the text this is an `op` line. It says which shapes go in and come out, and not what is computed:
+`op` says which shapes go into an operation and come out, and what happens to each axis. The name and the inputs are those of the function below it. This is [`examples/own_operation.py`](../../crates/frontend/python/examples/own_operation.py):
 
-```console
-$ cp -r crates/frontend/logical/examples models && cd models
-$ cat own.logical.moonlet
-op gelu x{*} -> {*}
-op bottom_k x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over
+```python
+"""A model with two operations that moonlet does not have."""
 
-least(x : {tok:8, h:4}):
-  v, i = bottom_k(gelu(x), over=h, k=low:2)
-  return v, i
-$ moonlet show own.logical.moonlet
-op bottom_k x{*, over} → {*, k}, {*, k} i32 whole over, k ≤ over
-op gelu x{*} → {*}
+from moonlet.model import build
+from moonlet.ops import Axis, NewAxis, op, take
+from moonlet.weights import Tensor
 
-least(x : {tok:8, h:4} f32):
-  v_gelu = gelu(x)
-  v, i = bottom_k(v_gelu, over=h, k=low:2)
-  return v, i
+
+@op("x{*} -> {*}")
+def gelu(x: Tensor): ...
+
+
+@op("x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over")
+def largest(x: Tensor, *, over: Axis, k: NewAxis): ...
+
+
+def strongest[tok, expert, best](x: {tok, expert}, weight: {expert}) -> {tok, best}:
+    v, i = largest(gelu(x), over=expert, k=(best, 2))
+    return v * take(weight, i, over=expert)
+
+
+if __name__ == "__main__":
+    print(build(strongest, {"tok": 8, "expert": 6}).text, end="")
 ```
 
+```console
+$ python crates/frontend/python/examples/own_operation.py
+dim tok:8, expert:6
+
+op gelu x{*} -> {*}
+op largest x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over
+
+strongest(x : {tok, expert}, weight : {expert}) -> {tok, best}:
+  v, i = largest(gelu(x), over=expert, k=best:2)
+  return v * weight[expert=i]
+```
+
+- `{*, over}` is a shape with the axis `over` and any others. `whole over` says that a device needs all of that axis. `{*, k} i32` has whole numbers.
+- The head repeats the definition for your editor: values first, and after the `*` what a call says by name. If the two differ, `build` shows the head that fits.
+- A new axis gets its size in the call: `k=(best, 2)`. For `n=number` and `eps=decimal`, the head has `n: int` and `eps: float`, which can have a default.
+- There is nothing to run, so the body is `...` or a text about the operation.
+
+## In the text of a model
+
+There it is an `op` line, as above, before or after the functions.
+
+- It says which shapes go in and come out, and not what is computed.
 - It is the line of a plan ([SPEC 1.5](../../SPEC.md#15-instructions-that-a-file-defines-provisional)), and `moonlet compile` writes it there too. In a model, `->` and `<=` can stand for `→` and `≤`. The blanks have to be as shown.
 - The line does not say which cells come first. That is up to the program that computes it: [`sort` of the example](../../examples/sort-top-k) has the smallest first, `[2, 9, 5]` → `[2, 5, 9]`.
-- The call follows from the line: the values in order, then axes and numbers by name, `k=low:2` for a new axis, and a name on the left for each result.
-- `whole over` says that a device needs all of the axis. The compiler stops if it is divided.
+- The call follows from the line: the values in order, then axes and numbers by name, `k=best:2` for a new axis, and a name on the left for each result.
+- If an axis that has to be `whole` is divided, the compiler stops.
 - `linear x` says that `x` can be a partial sum. The compiler does not use this: it completes every sum before it is read. It is for plans that are written by hand.
-- The line stands outside of functions, before or after them. Its name cannot be that of a function or of an instruction that there is already.
+- Its name cannot be that of a function or of an instruction that there is already.
 - To run the result, a device program must [compute the operation](../extending/instruction.md).
