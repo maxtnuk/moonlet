@@ -1,0 +1,21 @@
+# Attention with a memory of fixed size, for one token. S is the memory: it fades, the key and value of the token are written into
+# it, and the query reads it.
+dim hidden:8, head:4, key:3, val:2
+
+params Weights:
+  q, k : {hidden, head, key}
+  v    : {hidden, head, val}
+  fade : {hidden, head}
+  out  : {head, val, hidden}
+
+attention(x : {hidden}, S : {head, key, val}, p : Weights):
+  q = x *[hidden] p.q
+  k = x *[hidden] p.k
+  v = x *[hidden] p.v
+  fade = x *[hidden] p.fade
+  unit = k / sqrt(sum(k * k, over=key) + 1e-6)
+  S = S * exp(maximum(fade, 0) * -1)
+  # what S already says about this key is not written again
+  S = S + outer(unit, v - S *[key] unit)
+  y = (S *[key] q) *[head, val] p.out
+  return y, S
