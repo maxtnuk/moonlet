@@ -40,7 +40,7 @@ rank 0  32.47 ms       5.96 ms                2.58 ms, 43 %  3.60 ms
 rank 1  29.65 ms      12.22 ms                5.61 ms, 46 %  3.19 ms
 ```
 
-Rank 0 communicates for 5.96 ms, and computes during 2.58 ms of them. In the rest it computes nothing, which the page draws with stripes. That is not always waiting: the time between two operations is also that of Python.
+Rank 0 communicates for 5.96 ms, and computes during 2.58 ms of them. In the rest it computes nothing, which the page draws with stripes. That is not always waiting: the time between two operations is also that of Python. `neither` counts from the first operation of all ranks to the end of the last one, so a rank that begins late has more of it.
 
 | On | A bar goes |
 |---|---|
