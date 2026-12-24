@@ -268,3 +268,86 @@ fn where_it_is(x: &str, w: &str, rest: &str, same: Option<bool>) -> Vec<String> 
 fn names_in_a_sentence(names: &[&str]) -> Option<String> {
     meet::listed(names)
 }
+
+/// Attention over 4 heads, of which each rank has two: 2 cells for each in the queries and keys, and 4 in the values. Where FROM stands, rank `r` has
+/// `4 * r`, and `8 * r` for WIDE. OTHER and OPPOSITE are those of the other rank.
+const HEADS: &str = "input x %0:float32[6,8]&0 at [0,0] of [6,8] axes tok,hidden
+input q %1:float32[8,4]&1 at [0,FROM] of [8,8] axes hidden,hp
+input k %2:float32[8,4]&2 at [0,FROM] of [8,8] axes hidden,hp
+input v %3:float32[8,8]&3 at [0,WIDE] of [8,16] axes hidden,out
+input o %4:float32[8,8]&4 at [WIDE,0] of [16,8] axes out,hidden
+aten::mm(self=%0, mat2=%1) -> %5:float32[6,4]&5 @ f.py:1
+aten::view(self=%5, size=[6, 2, 2]) -> %6:float32[6,2,2]&5 @ f.py:2
+aten::transpose(self=%6, dim0=0, dim1=1) -> %7:float32[2,6,2]&5 @ f.py:3
+aten::mm(self=%0, mat2=%2) -> %8:float32[6,4]&8 @ f.py:4
+aten::view(self=%8, size=[6, 2, 2]) -> %9:float32[6,2,2]&8 @ f.py:5
+aten::permute(self=%9, dims=[1, 2, 0]) -> %10:float32[2,2,6]&8 @ f.py:6
+aten::mm(self=%0, mat2=%3) -> %11:float32[6,8]&11 @ f.py:7
+aten::view(self=%11, size=[6, 2, 4]) -> %12:float32[6,2,4]&11 @ f.py:8
+aten::transpose(self=%12, dim0=0, dim1=1) -> %13:float32[2,6,4]&11 @ f.py:9
+aten::bmm(self=%7, mat2=%10) -> %14:float32[2,6,6]&14 @ f.py:10
+aten::_softmax(self=%14, dim=-1, half_to_float=false) -> %15:float32[2,6,6]&15 @ f.py:11
+aten::bmm(self=%15, mat2=%13) -> %16:float32[2,6,4]&16 @ f.py:12
+aten::transpose(self=%16, dim0=0, dim1=1) -> %17:float32[6,2,4]&16 @ f.py:13
+aten::reshape(self=%17, shape=[6, 8]) -> %18:float32[6,8]&18 @ f.py:14
+aten::mm(self=%18, mat2=%4) -> %19:float32[6,8]&19 @ f.py:15
+result %19 @ f.py:16
+finished
+";
+
+/// What rank 1 has at a line of `HEADS`, such as `hp by 2 2..4 of 4`.
+fn at_line(s: &Seen, line: usize) -> Vec<String> {
+    let step = s.steps[1].iter().find(|s| s.place == format!("f.py:{line}")).unwrap();
+    let c = step.makes[0].cells.as_ref().unwrap();
+    assert!(c.is_placed && c.at.is_empty(), "{c:?}");
+    c.along.as_ref().unwrap().iter().zip(&step.makes[0].shape).map(|(a, n)| format!("{} by {} {}..{} of {}", a.axes.join("·"), a.step, a.start, a.start + n, a.of)).collect()
+}
+
+fn heads(change: impl Fn(&str) -> String) -> Seen {
+    let text = change(HEADS);
+    run([0, 1].map(|r| text.replace("FROM", &(4 * r).to_string()).replace("OTHER", &(4 - 4 * r).to_string()).replace("WIDE", &(8 * r).to_string()).replace("OPPOSITE", &(8 - 8 * r).to_string())).into(), &nobody)
+}
+
+#[test_case(2 => ["tok by 1 0..6 of 6", "hp by 2 2..4 of 4", "hp by 1 0..2 of 2"]; "an axis in two")]
+#[test_case(12 => ["hp by 2 2..4 of 4", "tok by 1 0..6 of 6", "out by 1 0..4 of 4"]; "the heads of one with what is below those of another")]
+#[test_case(14 => ["tok by 1 0..6 of 6", "hp·out by 1 8..16 of 16"]; "both as one dimension")]
+#[test_case(15 => ["tok by 1 0..6 of 6", "hidden by 1 0..8 of 8"]; "all heads are summed")]
+fn cells_of_heads(line: usize) -> Vec<String> {
+    at_line(&heads(str::to_string), line)
+}
+
+/// The value that each rank returns, and which part of it.
+fn returned(s: &Seen) -> [(usize, Option<(usize, usize)>); 2] {
+    [0, 1].map(|r| s.steps[r].last().unwrap().makes[0].cells.as_ref().map(|c| (c.value, c.part)).unwrap())
+}
+
+#[test]
+fn heads_of_two_ranks_are_parts_of_one_sum() {
+    let [a, b] = returned(&heads(str::to_string));
+    assert_eq!((a.0, a.1, b.1), (b.0, Some((0, 2)), Some((1, 2))));
+}
+
+/// Then a rank has heads that do not belong together, and nothing may say that these are parts of the sum above.
+#[test_case("input k %2:float32[8,4]&2 at [0,FROM]"; "of the keys")]
+#[test_case("input v %3:float32[8,8]&3 at [0,WIDE]"; "of the values")]
+#[test_case("input o %4:float32[8,8]&4 at [WIDE,0]"; "of the output")]
+fn other_heads_are_no_parts(line: &str) {
+    let [a, b] = returned(&heads(|t| t.replace(line, &line.replace("FROM", "OTHER").replace("WIDE", "OPPOSITE"))));
+    assert!(a.1.is_none() && b.1.is_none(), "{a:?} {b:?}");
+}
+
+/// Cells 0, 1, 4, 5, … are in no row.
+#[test]
+fn a_piece_of_the_last_axis_in_one_dimension() {
+    let s = run(both("input x %0:float32[8,2]&0 at [0,FROM] of [8,4]\naten::reshape(self=%0, shape=[16]) -> %1:float32[16]&1 @ f.py:1\nfinished\n"), &nobody);
+    assert_eq!([0, 1].map(|r| s.steps[r][1].makes[0].cells.as_ref().unwrap().along.clone()), [None, None]);
+}
+
+/// Of each head, rank 0 takes the first cell and rank 1 the second: the heads alone would look the same.
+#[test]
+fn one_cell_of_each_head() {
+    let s = run(both("input x %0:float32[6,4]&0 at [0,0] of [6,4]\naten::view(self=%0, size=[6, 2, 2]) -> %1:float32[6,2,2]&0 @ f.py:1\naten::select(self=%1, dim=2, index=RANK) -> %2:float32[6,2]&0 @ f.py:2\nfinished\n"), &nobody);
+    let [a, b] = [0, 1].map(|r| s.steps[r][2].makes[0].cells.clone().unwrap());
+    assert_eq!((a.value, a.along, a.at[0].start), (b.value, b.along, 0));
+    assert_eq!(b.at.iter().map(|a| (a.start, a.of, a.step)).collect::<Vec<_>>(), [(1, 2, 1)]);
+}
