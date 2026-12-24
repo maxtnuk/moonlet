@@ -21,5 +21,5 @@ let report = system.verify().unwrap();
 assert!(report.violations[0].to_string().contains("the output must be {tok:8/chip} f64"));
 ```
 
-- What the notation means: [Reading the IR](../../docs/reading-the-ir.md). The rules: [SPEC](../../SPEC.md).
+- What the notation means: [The plan](../../docs/plan.md). The rules: [SPEC](../../SPEC.md).
 - A larger example: [Using the library](../../docs/extending.md#using-the-library). New instructions: [Extending](../../docs/extending.md#an-instruction).

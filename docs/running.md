@@ -1,6 +1,6 @@
 # Running
 
-How to run an IR file on this computer, with one process for each device. The example is the product of [Reading the IR](reading-the-ir.md#a-small-file) on two chips.
+How to run an IR file on this computer, with one process for each device. The example is the product of [The plan](plan.md) on two chips.
 
 ## One program per device
 
@@ -34,7 +34,7 @@ $ moonlet show --text parts | cmp - examples/matmul-2-chips.system.moonlet && ec
 same
 ```
 
-The files are generated and not meant to be edited. Their format is provisional ([tools reference](tools-reference.md#device-programs)).
+The files are generated and not meant to be edited. Their format is provisional ([`moonlet split`](commands/split.md#the-folder)).
 
 ## Running the programs
 
@@ -60,7 +60,7 @@ $ python3 -c "
 - **An axis can have an upper bound**, `dim tok: ..4096` in the model. Then the same program runs with inputs of any size from 1 to 4096. Every device reads the size from the heads of the input files, so it needs those files. All inputs with the axis must agree, and devices that found different sizes do not start together.
 - **Mistakes are found before anything starts** if possible: files that do not belong together, a missing or wrongly shaped input, an instruction that the backend cannot execute. If a device fails later, the others stop with an error that names it, and no process is left behind.
 - **Each device can be started by itself.** `moonlet run` calls the same command that a cluster manager would call, `moonlet run parts --device 1 --join 127.0.0.1:4000 …`. Device 0 listens at that address. `--timeout <seconds>` (30 if not given) says how long to wait until all devices are there.
-- **Only this computer.** The connections are neither authenticated nor encrypted, so only loopback addresses are accepted. The [tools reference](tools-reference.md#running-device-programs) has the details.
+- **Only this computer.** The connections are neither authenticated nor encrypted, so only loopback addresses are accepted. [Devices that run together](running/devices.md) has the details.
 
 ## One device alone
 
@@ -117,7 +117,7 @@ device 1: y → alone-built/y.device1.npy
 
 ## Other memories
 
-A value can be in [another memory](reading-the-ir.md) than the default one, as `x.s : {tok:64, h:512/core} f32 in scratch`. The CPU has no such memory. `moonlet run`, `build` and `same` put the value into ordinary memory and say so once, on the standard error:
+A value can be in [another memory](plan/memory.md) than the default one, as `x.s : {tok:64, h:512/core} f32 in scratch`. The CPU has no such memory. `moonlet run`, `build` and `same` put the value into ordinary memory and say so once, on the standard error:
 
 ```text
 note: ordinary memory stands for scratch: the values are right, but sizes are not enforced and times are not real
@@ -127,7 +127,7 @@ A [device program of your own](extending.md#a-backend-with-memory-of-its-own) ca
 
 ## Loops over pieces and tokens
 
-A loop that [goes through a value piece by piece](reading-the-ir.md#piece-by-piece), or that `moonlet compile --loops` makes from a [`repeat` with a value for each token](../crates/compiler/compile/README.md#over-tokens), is one line of a device program, with its lines below it. The device does them once for every round:
+A loop that [goes through a value piece by piece](plan/loops.md), or that `moonlet compile --loops` makes from a [`repeat` with a value for each token](../crates/compiler/compile/README.md#over-tokens), is one line of a device program, with its lines below it. The device does them once for every round:
 
 - **A piece** that a line reads, `x[tok/i]`, is not copied, unless it goes into another memory. What the rounds put together has one place from the start, and the line that makes a piece writes it there if it can.
 - **A sum** `+i` is rounded after every round, so its last digits can differ from those of the same sum without a loop.

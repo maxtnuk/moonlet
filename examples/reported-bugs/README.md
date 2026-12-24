@@ -71,4 +71,4 @@ seed 1: looks equal
 $ cd ../../..
 ```
 
-`moonlet run` does not hang here, because its devices follow the order of the lines ([tools reference](../../docs/tools-reference.md#device-programs)). A program that starts whatever `after` allows can.
+`moonlet run` does not hang here, because its devices follow the order of the lines ([`moonlet split`](../../docs/commands/split.md#the-folder)). A program that starts whatever `after` allows can.

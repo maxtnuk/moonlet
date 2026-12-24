@@ -137,11 +137,27 @@ fn the_book_has_all_pages() {
     assert_eq!(listed, there);
 }
 
+/// Each command has a page that shows its `--help`, which is run like all commands of the documents.
+#[test]
+fn every_command_has_a_page() {
+    let docs = root().join("docs/commands");
+    let mut there: Vec<String> = files(&docs, &[".md"]).iter().filter(|p| read(p).contains(&format!("\n$ moonlet {} --help\n", p.file_stem().unwrap().to_str().unwrap()))).map(|p| p.file_stem().unwrap().to_str().unwrap().to_string()).collect();
+    let mut now = commands_now();
+    there.sort();
+    now.sort();
+    assert_eq!(there, now);
+}
+
+/// The names that `moonlet --help` lists.
+fn commands_now() -> Vec<String> {
+    common::moonlet(&["--help"]).1.lines().filter_map(|l| l.strip_prefix("  ")?.split(' ').next().map(String::from)).collect()
+}
+
 /// A page is about one thing. So many words are enough for that, without code and tables.
 const WORDS: usize = 600;
 
 /// Pages from before this rule. They are divided one after the other, and none is added.
-const LONG: [&str; 8] = ["comparing.md", "extending.md", "getting-started.md", "pytorch.md", "reading-the-ir.md", "running.md", "status.md", "tools-reference.md"];
+const LONG: [&str; 6] = ["comparing.md", "extending.md", "getting-started.md", "pytorch.md", "running.md", "status.md"];
 
 /// The words of a page outside of code blocks and tables. The address of a link is no word.
 fn words(text: &str) -> usize {
@@ -321,7 +337,7 @@ fn gone(call: &[String]) -> bool {
 fn nobody_names_a_command_that_is_gone() {
     let (root, mut asked, mut wrong) = (root(), std::collections::BTreeMap::new(), vec![]);
     let ends = [".md", ".rs", ".py", ".pyi", ".toml", ".yml", ".txt"];
-    let now: Vec<String> = common::moonlet(&["--help"]).1.lines().filter_map(|l| l.strip_prefix("  ")?.split(' ').next().map(String::from)).collect();
+    let now = commands_now();
     let all = [files(&root, &ends), files(&root.join(".github"), &ends)].concat();
     assert!(all.len() > 500 && now.contains(&"compile".to_string()), "{} files, {now:?}", all.len());
     for file in all {

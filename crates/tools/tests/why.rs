@@ -1,4 +1,4 @@
-//! `moonlet show` with the name of a line. The two lines of a small model are in `docs/reading-the-ir.md`; see `docs.rs`.
+//! `moonlet show` with the name of a line. The two lines of a small model are in `docs/plan/why.md`; see `docs.rs`.
 
 mod common;
 

@@ -751,8 +751,8 @@ moonlet same <placement> <system file>        # does it compute what the model s
 moonlet same <system file> <changed system file> --random <seed>   # do the results of both look equal?
 ```
 
-The [tools reference](docs/tools-reference.md) has the details from `split` on. For models and `compile`, see the pages of [moonlet-logical](crates/frontend/logical/README.md) and [moonlet-compile](crates/compiler/compile/README.md).
+The pages of the [commands](docs/commands.md) have the details. For models and `compile`, see the pages of [moonlet-logical](crates/frontend/logical/README.md) and [moonlet-compile](crates/compiler/compile/README.md).
 
 ## 8. Device programs
 
-The files that `moonlet split` writes, and what the tools do with them, are not rules of the IR. They are in the [tools reference](docs/tools-reference.md).
+The files that `moonlet split` writes, and what the tools do with them, are not rules of the IR. They are described with [`moonlet split`](docs/commands/split.md#the-folder).

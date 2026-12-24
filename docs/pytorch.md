@@ -107,7 +107,7 @@ in all   nvswitch ×1, gives 96, gets 96
 held     736, at e1
 ```
 
-The messages of the tools call the plan *the system*, as the name of the file does. Each row with a name, such as `ar1`, is communication. Here it is one `all_reduce` of the result, as in the code. If the plan has one that you did not expect, `moonlet show two-chips.system.moonlet nvswitch:ar1` says [why it is there](reading-the-ir.md#why-a-line-communicates).
+The messages of the tools call the plan *the system*, as the name of the file does. Each row with a name, such as `ar1`, is communication. Here it is one `all_reduce` of the result, as in the code. If the plan has one that you did not expect, `moonlet show two-chips.system.moonlet nvswitch:ar1` says [why it is there](plan/why.md).
 
 ## 4. Write a log
 
@@ -233,4 +233,4 @@ moonlet follow plan.system.moonlet logs/ci --inputs inputs
 - **Backward passes.** Only inference has been tried, and not with NCCL.
 - **A mistake in the model.** Then a right program is `different`, or a program with the same mistake `matches`.
 
-More: [the log and all options](tools-reference.md#following-a-run), [status and limits](status.md#following-a-pytorch-program).
+More: [the options, the answers and the log](commands/follow.md), [status and limits](status.md#following-a-pytorch-program).
