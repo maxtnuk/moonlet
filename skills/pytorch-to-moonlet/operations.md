@@ -512,38 +512,75 @@ lower(x : {n, m}):
 
 ## Neighbours along an axis
 
-There is no operation for a convolution or a running sum yet. These formulas compute the same: a table of the cells that each place reads, or a mask.
+`window(x, tok -> tok, k:4, before=3)` gives each `tok` itself and the 3 entries before it, along a new axis `k`. What a convolution, a pooling or an attention does with them is an ordinary product, sum, `amax` or `softmax`.
 
 ```python
-def conv(x, w):                              # causal and depthwise: groups = channels, padded on the left
-    y = F.pad(x.T[None], (w.shape[1] - 1, 0))
-    return F.conv1d(y, w[:, None], groups=w.shape[0])[0].T
+def causal_conv(x, w):                        # nn.Conv1d with groups = channels, padded on the left
+    y = F.pad(x.transpose(1, 2), (w.shape[-1] - 1, 0))
+    return F.conv1d(y, w, groups=w.shape[0]).transpose(1, 2)
 
-def conv_all(x, w):                          # every channel reads all channels, no padding
-    return F.conv1d(x.T[None], w)[0].T
+def cut_off(x, w):                           # padding on both sides, and the end is thrown away: causal too
+    p = (w.shape[-1] - 1) * 2
+    return F.conv1d(x, w, padding=p, dilation=2, groups=w.shape[0])[..., :-p]
+
+def conv1d(x, w, b):
+    return F.conv1d(x, w, b, stride=2, padding=1)
+
+def conv2d(x, w):
+    return F.conv2d(x, w, padding=1)
+
+def conv_groups(x, w):                       # each half of the channels has filters of its own
+    return F.conv2d(x, w, stride=2, padding=1, groups=2)
+
+def patches(x, w):                           # a stride as long as the kernel: windows that do not overlap
+    return F.conv2d(x, w, stride=2).flatten(2).transpose(1, 2)
+
+def max_pool(x):
+    return F.max_pool2d(x, 3, stride=2, padding=1)
+
+def avg_pool(x):                             # it divides by 3 at the ends too (count_include_pad)
+    return F.avg_pool1d(x, 3, stride=1, padding=1)
 
 def cumsum(x):
     return x.cumsum(0)
 
 def cummax(x):
     return x.cummax(0).values
-
-def pool(x):                                 # avg_pool1d with a stride as long as its window
-    return F.avg_pool1d(x.T[None], 2)[0].T
 ```
 
 ```text
-dim tok:6, s:6, before:2, long:8, k:3, places:4, ch:5, out:7, g:3, c:2
+dim n:2, tok:9, s:9, ch:6, one:1, k:4, in:3, out:5, j:3
+dim row:8, col:10, a:3, b:3, g:2, half:3, few:4, each:2, y:4, x:5, c:2, d:2
 
-conv(x : {tok, ch}, w : {ch, k}):
-  none = outer(convert(position(before) * 0, to=f32), x[tok=0] * 0)
-  padded = join(none, x, before, tok -> long)
-  at = outer(position(tok), position(k) * 0 + 1) + position(k)
-  return padded[long=at] *[k] w
+causal_conv(x : {n, tok, ch}, w : {ch, one, k}):
+  return sum(window(x, tok -> tok, k, before=3) * w[one=0], over=k)
 
-conv_all(x : {tok, ch}, w : {out, ch, k}):
-  at = outer(position(places), position(k) * 0 + 1) + position(k)
-  return x[tok=at] *[k, ch] w
+cut_off(x : {n, ch, tok}, w : {ch, one, k}):
+  return sum(window(x, tok -> tok, k, dilation=2, before=6) * w[one=0], over=k)
+
+conv1d(x : {n, in, tok}, w : {out, in, j}, b : {out}):
+  y = w *[in, j] window(x, tok -> t2, j, stride=2, before=1, after=1) + b
+  return unflatten(flatten(y, n, out -> all), all -> n, out)
+
+conv2d(x : {n, in, row, col}, w : {out, in, a, b}):
+  y = w *[in, a, b] window(window(x, row -> row, a, before=1, after=1), col -> col, b, before=1, after=1)
+  return unflatten(flatten(y, n, out -> all), all -> n, out)
+
+conv_groups(x : {n, ch, row, col}, w : {few, half, a, b}):
+  x = window(window(x, row -> r2, a, stride=2, before=1, after=1), col -> c2, b, stride=2, before=1, after=1)
+  y = unflatten(w, few -> g, each) *[half, a, b] unflatten(x, ch -> g, half)
+  return unflatten(flatten(y, n, g, each -> filters), filters -> n, few)
+
+patches(x : {n, in, row, col}, w : {out, in, c, d}):
+  p = unflatten(unflatten(x, row -> y, c), col -> x, d) *[in, c, d] w
+  return flatten(p, y, x -> places)
+
+max_pool(x : {n, in, row, col}):
+  y = amax(window(x, row -> r2, a, stride=2, before=1, after=1), over=a)
+  return amax(window(y, col -> c2, b, stride=2, before=1, after=1), over=b)
+
+avg_pool(x : {n, ch, tok}):
+  return sum(window(x, tok -> tok, j, before=1, after=1), over=j) / size(j)
 
 cumsum(x : {tok, ch}):
   row = outer(position(tok), position(s) * 0 + 1)
@@ -555,15 +592,16 @@ cummax(x : {tok, ch}):
   row = outer(position(tok), position(s) * 0 + 1)
   seen = convert(maximum(minimum(row - position(s) + 1, 1), 0), to=f32)
   return amax(outer(log(seen), x * 0 + 1) + x, over=s)
-
-pool(x : {tok, ch}):
-  return sum(unflatten(x, tok -> g, c), over=c) / size(c)
 ```
 
-- The weight of a depthwise `nn.Conv1d` is {channels, 1, kernel}. Take the 1 as an axis of its own, and read `w[one=0]`.
-- PyTorch's convolution does not turn the kernel round. Neither do these.
+- **`padding=p`** is `before=p, after=p`, and `F.pad(x, (l, r))` is `before=l, after=r`. Look at which side is padded: `before=3` and `after=3` have the same shape, and only one is causal. Entries that do not exist count 0 in a sum, and `amax` skips them, as `max_pool2d` does. Another padding (`mode="reflect"`, a number that is not 0) is a `join` before the window.
+- **`stride` and `dilation`** are those of PyTorch. The number of windows is computed: give the new axis no size, or the one that you expect, which is then checked. `tok -> tok` keeps the name, and needs as many windows as entries.
+- **The kernel is not turned round**, neither in PyTorch nor here.
+- **The order of the axes.** The two new axes stand where the old one was, so a depthwise convolution and a pooling have the order of PyTorch. `w *[in, a, b] window(…)` has first what is left of `w`: {out, row, col} for one image, as PyTorch, and {out, n, row, col} for several. The line with `flatten` and `unflatten` puts `n` first. Leave it out if the next step does not depend on the order, as most do not.
+- **The weight** is {out, in / groups, kernel}. That of a depthwise `nn.Conv1d` has a 1 there, which gets an axis of its own: `w[one=0]`.
+- **Attention to the last 4 tokens** is `softmax(q *[hd] window(k, tok -> tok, t:4, before=3), over=t) *[t] window(v, tok -> tok, t:4, before=3)`.
+- **Memory:** a window of 3 × 3 is 9 times as large as its value. For a stride as long as the kernel, use `unflatten`, as in `patches`: it copies nothing twice.
 - `cumsum` and `cummax` here compute every pair of places: right, but slow for a long axis. Say so in the report.
-- Other strides and dilations change only `at`: `position(places) * stride`, `position(k) * dilation`.
 
 ## Layers and tokens one after the other
 

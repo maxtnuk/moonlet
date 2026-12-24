@@ -116,6 +116,86 @@ CASES = [
     ),
 ]
 
+# A causal convolution of each channel as programs write it, and models with one thing wrong. The shapes show only some of them.
+CAUSAL = (
+    "def f(x, w): return nn.functional.conv1d(nn.functional.pad(x.transpose(0, 1), (2, 0)), w[:, None], groups=6).transpose(0, 1)\n"
+    "def example(): return f, (torch.randn(9, 6), torch.randn(6, 3))"
+)
+STRIDE = (
+    "def f(x, w): return nn.functional.conv1d(x[None], w, stride=2, padding=1)[0]\n"
+    "def example(): return f, (torch.randn(6, 9), torch.randn(5, 6, 3))"
+)
+CASES += [
+    (about, given, model, code, says)
+    for about, given, head, formula, code, says in [
+        (
+            "a causal convolution",
+            CAUSAL,
+            "f(x : {t:9, h:6}, w : {h, k:3})",
+            "sum(window(x, t -> t, k, before=2) * w, over=k)",
+            0,
+            "the same as",
+        ),
+        (
+            "one that sees the next token",
+            CAUSAL,
+            "f(x : {t:9, h:6}, w : {h, k:3})",
+            "sum(window(x, t -> t, k, before=1, after=1) * w, over=k)",
+            1,
+            "DIFFERENT",
+        ),
+        (
+            "one without before",
+            CAUSAL,
+            "f(x : {t:9, h:6}, w : {h, k:3})",
+            "sum(window(x, t -> t, k) * w, over=k)",
+            2,
+            "before= and after= have to be 2 together",
+        ),
+        (
+            "a kernel that is turned round",
+            CAUSAL,
+            "f(x : {t:9, h:6}, w : {h, j:3})",
+            "sum(window(x, t -> t, k:3, before=2) * w[j=position(k) * -1 + 2], over=k)",
+            1,
+            "DIFFERENT",
+        ),
+        (
+            "a stride",
+            STRIDE,
+            "f(x : {h:6, t:9}, w : {o:5, h, k:3})",
+            "w *[h, k] window(x, t -> s, k, stride=2, before=1, after=1)",
+            0,
+            "the same as",
+        ),
+        (
+            "a stride that begins one entry later",
+            STRIDE,
+            "f(x : {h:6, t:9}, w : {o:5, h, k:3})",
+            "w *[h, k] window(x, t -> s, k, stride=2, after=2)",
+            1,
+            "DIFFERENT",
+        ),
+        (
+            "dilation for a stride",
+            STRIDE,
+            "f(x : {h:6, t:9}, w : {o:5, h, k:3})",
+            "w *[h, k] window(x, t -> s, k, dilation=2)",
+            1,
+            "DIFFERENT",
+        ),
+        (
+            "no stride",
+            STRIDE,
+            "f(x : {h:6, t:9}, w : {o:5, h, k:3})",
+            "w *[h, k] window(x, t -> s, k, before=1, after=1)",
+            2,
+            "the module returns the shape [5, 5]",
+        ),
+    ]
+    for model in [f"{head}:\n  return {formula}\n"]
+]
+
 
 def main():
     torch.set_num_threads(1)
