@@ -2,7 +2,7 @@
 
 use moonlet::Decimal;
 use moonlet_same::Expr;
-use crate::cells::number::{Compared, elem, number_of};
+use crate::cells::number::{Compared, elem, is_integer, kinds, number_of};
 use crate::compute::{Computer, Known, Lost};
 use crate::compute::products::Unnamed;
 use crate::log::{Arg, Tensor};
@@ -33,7 +33,7 @@ impl Computer<'_> {
                 },
             };
             let e = Expr { op: name.into(), attrs, reads: vec![p.of], result: 0, elem: elem(&out.dtype).into() };
-            found.extend(self.program.whole.find(e).map(|of| Piece { of, ..p.clone() }));
+            found.extend(self.program.lines(e).into_iter().map(|of| Piece { of, ..p.clone() }));
         }
         match over {
             _ if !found.is_empty() => Ok(found),
@@ -102,7 +102,7 @@ impl Computer<'_> {
             let e = Expr { op: "amax".into(), attrs: vec![format!("over={axis}")], reads: vec![p.of], result: 0, elem: elem(&out.dtype).into() };
             let mut dims = p.dims.clone();
             if keep { dims[dim].clear() } else { drop(dims.remove(dim)) }
-            found.extend(self.program.whole.find(e).map(|of| Piece { of, dims, ..p.clone() }));
+            found.extend(self.program.lines(e).into_iter().map(|of| Piece { of, dims: dims.clone(), ..p.clone() }));
         }
         if found.is_empty() { Err(self.not_there("amax", &[&all[0]], out, 0)) } else { Ok(found) }
     }
@@ -130,8 +130,8 @@ impl Computer<'_> {
             let axes: Vec<&str> = self.program.axes(p.of).into_iter().map(|a| a.0).collect();
             for made in p.added(dim, keep, &axes) {
                 let e = Expr { op: "sum".into(), attrs: vec![format!("over={}", made.over[0])], reads: vec![p.of], result: 0, elem: elem(&out.dtype).into() };
-                let new = self.program.whole.find(e).map(|of| made.of(of));
-                let new = new.into_iter().flat_map(|p| [vec![p.clone()], self.program.counted_with_padding(&p, self.rank)].concat());
+                let new = self.program.lines(e).into_iter().map(|of| made.clone().of(of));
+                let new = new.flat_map(|p| [vec![p.clone()], self.program.counted_with_padding(&p, self.rank)].concat());
                 found.extend(new.filter(|p| !found.contains(p)).collect::<Vec<_>>());
             }
         }
@@ -165,11 +165,12 @@ impl Computer<'_> {
     /// One `clamp_min` or `clamp_max` after the other.
     pub(super) fn clamped(&self, x: &[Piece], bounds: &[(&str, f64)], out: &Tensor) -> Known {
         let mut made = x.to_vec();
+        let elem = elem(&out.dtype);
         for (name, by) in bounds {
             self.whole_sums(name, &made)?;
             let mut found = vec![];
             for p in &made {
-                let same = |e: &&Expr| e.op == *name && e.reads == [p.of] && e.elem == elem(&out.dtype) && number_of(&e.attrs, "by").is_some_and(|n| Compared::of(&e.elem, n, *by) == Compared::Same);
+                let same = |e: &&Expr| e.op == *name && e.reads == [p.of] && kinds(name, elem).contains(&e.elem.as_str()) && number_of(&e.attrs, "by").is_some_and(|n| Compared::of(&e.elem, n, *by) == Compared::Same);
                 found.extend(self.program.whole.all().iter().filter(same).filter_map(|e| Some(Piece { of: self.program.whole.find(e.clone())?, ..p.clone() })));
             }
             if found.is_empty() {
@@ -178,7 +179,8 @@ impl Computer<'_> {
                 let shown = |n: f64| Decimal::new(n).map_or(n.to_string(), |d| d.to_string());
                 let but = near.map_or("which the system does not compute".to_string(), |n| format!("and the system has by={}", shown(n)));
                 // an infinite bound does nothing, or makes all cells the same
-                let sure = self.program.understood && by.is_finite() && !made.iter().any(|p| self.program.blind[p.of]);
+                // integers can be shifted after it as well as before
+                let sure = self.program.understood && !is_integer(elem) && by.is_finite() && !made.iter().any(|p| self.program.blind[p.of]);
                 // a factor can come after the bound: max(x · 2, 1) is max(x, 0.5) · 2
                 return Err(Lost { way: true, ..self.lost(sure, format!("{name} of {} by={}, {but}", self.program.name(&made[0]), shown(*by))) });
             }
@@ -312,6 +314,55 @@ mod tests {
     fn sums(dims: &[&[&str]], dim: usize, keep: bool) -> Vec<String> {
         let p = piece(dims, &[("h", 1)]);
         p.added(dim, keep, &["t", "h"]).into_iter().map(|m| format!("{} {} {} {}", m.over[0], m.dims.len(), m.fixed.len(), m.sums.len())).collect()
+    }
+
+    /// `w[k=min(max(FROM, 0), 3)]` on one device, where FROM is `position − 1` or `ids − 1`. The run makes `%9`, and looks up these rows.
+    fn rows(from: &str, run: &[&str]) -> String {
+        let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram
+  chip:ld1: load w ← ext → w : {{k:4}} f32\n  chip:ld2: load ids ← ext → ids : {{tok:6}} i32\n  chip:e1: position axis=tok → p : {{tok:6}} i32
+  chip:e2: offset {from}[tok] by=-1 → a : {{tok:6}} i32  after(chip:ld2, chip:e1)\n  chip:e3: clamp_min a[tok] by=0 → b : {{tok:6}} i32  after(chip:e2)
+  chip:e4: clamp_max b[tok] by=3 → c : {{tok:6}} i32  after(chip:e3)\n  chip:e5: lookup w[k], c[tok] axis=k → r : {{tok:6}} f32  after(chip:ld1, chip:e4)
+  chip:e6: convert ids[tok] → n : {{tok:6}} f32  after(chip:ld2)\n  chip:e7: add r[tok], n[tok] → y : {{tok:6}} f32  after(chip:e5, chip:e6)\n  return y\n");
+        let run: String = run.iter().map(|l| format!("aten::{l} @ f.py:1\n")).collect();
+        let long = if run.contains("%9:int64") || run.contains("%9:int32") { "" } else { "aten::_to_copy(self=%9, dtype=?dtype) -> %10:int64[6]&10 @ f.py:2\n" };
+        let at = if long.is_empty() { "%9" } else { "%10" };
+        let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput w %0:float32[4]&0\ninput ids %1:int64[6]&1\n{run}{long}\
+aten::index(self=%0, indices=[{at}]) -> %11:float32[6]&11 @ f.py:3\naten::_to_copy(self=%1, dtype=?dtype) -> %12:float32[6]&12 @ f.py:3\naten::add(self=%11, other=%12, alpha=1) -> %13:float32[6]&13 @ f.py:3\nresult %13 @ f.py:4\nfinished\n");
+        let said = crate::compute::tests::said(&system, &[("r".into(), log)]);
+        // which cell it is depends on the inputs
+        if said.starts_with("different: cell [") { "other rows".into() } else { said }
+    }
+
+    const I64: [&str; 2] = ["arange(end=6, dtype=none) -> %2:int64[6]&2", "sub(self=%2, other=1, alpha=1) -> %3:int64[6]&3"];
+    const I32: [&str; 2] = ["arange(end=6, dtype=?dtype) -> %2:int32[6]&2", "sub(self=%2, other=1, alpha=1) -> %3:int32[6]&3"];
+    const U8: [&str; 2] = ["arange(end=6, dtype=?dtype) -> %2:uint8[6]&2", "sub(self=%2, other=1, alpha=1) -> %3:uint8[6]&3"];
+    const I8: [&str; 2] = ["arange(end=6, dtype=?dtype) -> %2:int8[6]&2", "sub(self=%2, other=1, alpha=1) -> %3:int8[6]&3"];
+    const NONE: &str = "lift_fresh(self=%4:int64[]&4, value=0) -> %4";
+    const THREE: &str = "lift_fresh(self=%5:int64[]&5, value=3) -> %5";
+
+    /// Numbers of rows that the run makes. PyTorch has them in `int64`, and the system in `i32`.
+    #[test_case(&[&I64, &["clamp(self=%3, min=0, max=3) -> %9:int64[6]&9"]] => "matches"; "long")]
+    #[test_case(&[&I32, &["clamp(self=%3, min=0, max=3) -> %9:int32[6]&9"]] => "matches"; "as in the system")]
+    #[test_case(&[&I8, &["clamp(self=%3, min=0, max=3) -> %9:int8[6]&9"]] => "matches"; "small ones that fit")]
+    #[test_case(&[&U8, &["clamp(self=%3, min=0, max=3) -> %9:uint8[6]&9"]] => "other rows"; "minus one is 255")]
+    #[test_case(&[&I64, &[NONE, THREE, "maximum(self=%3, other=%4) -> %6:int64[6]&6", "minimum(self=%6, other=%5) -> %9:int64[6]&9"]] => "matches"; "maximum and minimum")]
+    #[test_case(&[&I64, &[THREE, "relu(self=%3) -> %6:int64[6]&6", "gt(self=%6, other=3) -> %7:bool[6]&7", "where(condition=%7, self=%5, other=%6) -> %9:int64[6]&9"]] => "matches"; "relu and where")]
+    #[test_case(&[&I64, &["clamp(self=%3, min=0, max=2) -> %9:int64[6]&9"]] => "other rows"; "another bound")]
+    #[test_case(&[&I64, &["clamp(self=%2, min=0, max=3) -> %9:int64[6]&9"]] => "other rows"; "one row off")]
+    fn made_rows(run: &[&[&str]]) -> String {
+        rows("p", &run.concat())
+    }
+
+    /// The same with numbers that are an input.
+    #[test_case(&["sub(self=%1, other=1, alpha=1) -> %3:int64[6]&3", "clamp(self=%3, min=0, max=3) -> %9:int64[6]&9"] => "matches"; "long")]
+    #[test_case(&["_to_copy(self=%1, dtype=?dtype) -> %2:int32[6]&2", "sub(self=%2, other=1, alpha=1) -> %3:int32[6]&3", "clamp(self=%3, min=0, max=3) -> %9:int32[6]&9"] => "matches"; "as in the system")]
+    #[test_case(&[NONE, THREE, "sub(self=%1, other=1, alpha=1) -> %3:int64[6]&3", "maximum(self=%4, other=%3) -> %6:int64[6]&6", "minimum(self=%6, other=%5) -> %9:int64[6]&9"] => "matches"; "maximum and minimum")]
+    #[test_case(&["clamp(self=%1, min=1, max=4) -> %3:int64[6]&3", "sub(self=%3, other=1, alpha=1) -> %9:int64[6]&9"] => "looks equal: the result is not y: clamp_min of ids by=1, which the system does not compute (f.py:1)"; "the bounds before the offset")]
+    #[test_case(&["_to_copy(self=%1, dtype=?dtype) -> %2:int16[6]&2", "sub(self=%2, other=1, alpha=1) -> %3:int16[6]&3", "clamp(self=%3, min=0, max=3) -> %9:int16[6]&9"] => "looks equal: the result is not y: _to_copy to smaller numbers, which is not understood here (f.py:1)"; "small ones that may not fit")]
+    #[test_case(&["_to_copy(self=%1, dtype=?dtype) -> %2:uint8[6]&2", "sub(self=%2, other=1, alpha=1) -> %3:uint8[6]&3", "clamp(self=%3, min=0, max=3) -> %9:uint8[6]&9"] => "other rows"; "minus one is 255")]
+    #[test_case(&["clamp(self=%1, min=0, max=3) -> %9:int64[6]&9"] => "other rows"; "one row off")]
+    fn rows_of_an_input(run: &[&str]) -> String {
+        rows("ids", run)
     }
 
     #[test]

@@ -182,7 +182,7 @@ impl<'a> Filled<'a> {
     fn value(&self, id: Id, e: &Expr) -> Option<Table> {
         let axes: Vec<(String, usize)> = self.program.axes(id).into_iter().map(|(a, n)| (a.to_string(), n)).collect();
         let cells = self.cells(id, e, &axes)?;
-        cells.is_known(is_whole(&e.elem)).then_some(Table { axes, cells })
+        Some(Table { axes, cells: cells.put(&e.elem)? })
     }
 
     fn cells(&self, id: Id, e: &Expr, axes: &[(String, usize)]) -> Option<Cells> {

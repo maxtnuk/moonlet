@@ -50,6 +50,40 @@ pub(crate) fn is_whole(elem: &str) -> bool {
     matches!(elem, "i64" | "i32")
 }
 
+/// Whether this type has integers that are soon too large for it. No system has such a type, and a run can go through one.
+pub(crate) fn is_small(elem: &str) -> bool {
+    matches!(elem, "int16" | "int8" | "uint8")
+}
+
+pub(crate) fn is_integer(elem: &str) -> bool {
+    is_whole(elem) || is_small(elem)
+}
+
+/// What a run has where an integer is `v` before it is put in this type. A small type goes round: 256 is 0 in `uint8`. In a large one such numbers are
+/// not computed, and in others than integers nothing changes.
+pub(crate) fn put(elem: &str, v: f64) -> Option<f64> {
+    let (low, size) = match elem {
+        "i64" | "i32" => return (v.abs() < 2f64.powi(31)).then_some(v),
+        "int16" => (-32768.0, 65536.0),
+        "int8" => (-128.0, 256.0),
+        "uint8" => (0.0, 256.0),
+        _ => return Some(v),
+    };
+    // of larger ones an f64 does not have the last digit
+    (v.abs() < 2f64.powi(53)).then(|| (v - low).rem_euclid(size) + low)
+}
+
+/// The types that a line of the system can have if a run does the same in the type `elem`. Numbers of rows are `i64` in PyTorch and mostly `i32` in a
+/// system, and are the same numbers. The other way round only where no result can be too large for `i32`.
+pub(crate) fn kinds<'a>(op: &str, elem: &'a str) -> Vec<&'a str> {
+    let grows = matches!(op, "add" | "sub" | "mul" | "matmul" | "sum" | "scale" | "offset" | "convert");
+    match elem {
+        "i64" => vec!["i64", "i32"],
+        "i32" if !grows => vec!["i32", "i64"],
+        _ => vec![elem],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -65,5 +99,26 @@ mod tests {
     #[test_case("f32", 0.5, -0.5 => Compared::Different; "the sign")]
     fn numbers(elem: &str, a: f64, b: f64) -> Compared {
         Compared::of(elem, a, b)
+    }
+
+    /// The last number that a type has, and the one after it.
+    #[test_case("uint8", 255.0, 256.0 => Some(0.0); "the largest of a byte")]
+    #[test_case("uint8", 0.0, -1.0 => Some(255.0); "no negative ones")]
+    #[test_case("int8", -128.0, -129.0 => Some(127.0); "a small one with a sign")]
+    #[test_case("int16", 32767.0, 32768.0 => Some(-32768.0); "a short one")]
+    #[test_case("i32", 2147483647.0, 2147483648.0 => None; "a usual one")]
+    #[test_case("f32", 0.5, 1e20 => Some(1e20); "no integers")]
+    fn the_ends_of_a_type(elem: &str, last: f64, next: f64) -> Option<f64> {
+        assert_eq!(put(elem, last), Some(last));
+        put(elem, next)
+    }
+
+    #[test_case("clamp_min", "i64" => vec!["i64", "i32"]; "a longer type")]
+    #[test_case("clamp_min", "i32" => vec!["i32", "i64"]; "a shorter type")]
+    #[test_case("mul", "i32" => vec!["i32"]; "a product that can be too large")]
+    #[test_case("clamp_min", "uint8" => vec!["uint8"]; "a small type")]
+    #[test_case("clamp_min", "f32" => vec!["f32"]; "no integers")]
+    fn types_of_the_system(op: &str, elem: &'static str) -> Vec<&'static str> {
+        kinds(op, elem)
     }
 }

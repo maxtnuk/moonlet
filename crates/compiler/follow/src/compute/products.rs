@@ -21,13 +21,14 @@ impl Computer<'_> {
             let Some(axis) = self.axis(t, dim) else { continue };
             for n in numbers.iter().filter(|n| self.shared(t, n).is_empty()) {
                 let e = Expr { op: "lookup".into(), attrs: vec![axis.clone()], reads: vec![t.of, n.of], result: 0, elem: elem(&out.dtype).into() };
-                let Some(of) = self.program.whole.find(e) else { continue };
                 let mut dims = t.dims.clone();
                 dims.splice(at..=at, n.dims.iter().cloned());
-                let fixed = t.fixed.iter().chain(&n.fixed).map(|(d, k)| (d.clone(), *k)).collect();
-                let p = Piece { of, dims, fixed, sums: vec![] };
-                if !found.contains(&p) {
-                    found.push(p);
+                let fixed: Fixed = t.fixed.iter().chain(&n.fixed).map(|(d, k)| (d.clone(), *k)).collect();
+                for of in self.program.lines(e) {
+                    let p = Piece { of, dims: dims.clone(), fixed: fixed.clone(), sums: vec![] };
+                    if !found.contains(&p) {
+                        found.push(p);
+                    }
                 }
             }
         }
@@ -122,7 +123,7 @@ impl Computer<'_> {
             for b in all_b {
                 for made in a.combined(b, letters, &self.shared(a, b)).into_iter().filter(|m| name == "matmul" || m.over.is_empty()) {
                     let e = Expr { op: name.into(), attrs: made.over.clone(), reads: vec![a.of, b.of], result: 0, elem: elem(&out.dtype).into() };
-                    if let Some(p) = self.program.whole.find(e).map(|of| made.of(of)) {
+                    for p in self.program.lines(e).into_iter().map(|of| made.clone().of(of)) {
                         let counted = self.program.counted_with_padding(&p, self.rank);
                         found.extend([vec![p], counted].concat().into_iter().filter(|p| !found.contains(p)).collect::<Vec<_>>());
                     }
@@ -155,7 +156,7 @@ fn takes_sums(name: &str, a: bool, b: bool) -> bool {
 }
 
 /// A piece of the result of an operation, before it is known whether the system has that result.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Unnamed {
     /// The axes that were summed.
     pub(super) over: Vec<String>,

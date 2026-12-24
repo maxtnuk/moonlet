@@ -12,10 +12,11 @@ pub(crate) mod views;
 pub(crate) mod windows;
 
 use moonlet::{InstrRef, Type, ValueName};
-use moonlet_same::{Id, Whole};
+use moonlet_same::{Expr, Id, Whole};
 use moonlet_split::Machine;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use crate::Error;
+use crate::cells::number::kinds;
 use crate::piece::Piece;
 use crate::piece::digit::{Digit, Fixed, merged_fixed};
 use crate::system::chains::Chains;
@@ -111,6 +112,11 @@ impl Program {
     /// The inputs that a device loads under this name.
     pub(crate) fn loaded(&self, name: &str, device: usize) -> Vec<&(Id, Type)> {
         self.loads.get(name).into_iter().flatten().filter(|(_, ty)| self.holds(ty, device)).collect()
+    }
+
+    /// The values that the system computes in this way, if `e` has the type of a run: also those with integers of another length.
+    pub(crate) fn lines(&self, e: Expr) -> Vec<Id> {
+        kinds(&e.op, &e.elem).into_iter().filter_map(|elem| self.whole.find(Expr { elem: elem.into(), ..e.clone() })).collect()
     }
 
     /// The names of all inputs that a device loads.

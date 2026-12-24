@@ -38,7 +38,7 @@ impl Tables {
                 hidden.and_then(|t| all.masks.insert(id, t));
             } else if e.op != "input" && e.reads.iter().all(|r| all.values.contains_key(r)) {
                 let axes: Vec<(String, usize)> = program.axes(id).into_iter().map(|(a, n)| (a.to_string(), n)).collect();
-                let table = all.value(program, id, e, &axes).filter(|c| c.is_known(is_whole(&e.elem)));
+                let table = all.value(program, id, e, &axes).and_then(|c| c.put(&e.elem));
                 table.and_then(|cells| all.values.insert(id, Table { axes, cells }));
             }
         }
@@ -56,7 +56,9 @@ impl Tables {
             ("scale", 1) => read(0)?.mapped("mul", digit, by()?),
             ("offset", 1) => read(0)?.mapped("add", digit, by()?),
             ("convert" | "exp" | "log" | "cos" | "sin", 1) => read(0)?.mapped(&e.op, digit, 0.0),
-            ("add" | "sub" | "mul" | "div", 2) => read(0)?.both(&e.op, digit, &shape, &read(1)?),
+            ("clamp_min", 1) => read(0)?.mapped("maximum", digit, by()?),
+            ("clamp_max", 1) => read(0)?.mapped("minimum", digit, by()?),
+            ("add" | "sub" | "mul" | "div" | "maximum" | "minimum", 2) => read(0)?.both(&e.op, digit, &shape, &read(1)?),
             ("cut" | "join", _) => Table::cut_or_joined(e, axes, &e.reads.iter().map(|r| &self.values[r]).collect::<Vec<_>>()),
             // the same cells under other names
             ("rename" | "flatten" | "unflatten" | "select", 1) => program.alike(vec![own]).iter().find(|p| p.of == e.reads[0]).and_then(|p| self.cells(p)),
