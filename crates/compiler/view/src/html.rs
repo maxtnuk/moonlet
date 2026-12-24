@@ -1,6 +1,7 @@
 //! What is on the page before the script draws. A part has its rules in the file of `style/` with its name.
 
 use super::json::Plan;
+use moonlet::counted;
 use maud::{html, Html, DOCTYPE};
 
 // XSS-SAFETY: this and the script are files of this crate, and nothing of a plan is in them.
@@ -75,8 +76,8 @@ fn title(plans: &[Plan]) -> Html {
 /// `4 chips: 2 nodes × 2 chips. 46 lines`
 fn about(p: &Plan) -> String {
     let (count, device) = (p.levels.iter().map(|l| l.count).product::<usize>(), p.levels.last().map_or("device", |l| l.name));
-    let levels: Vec<_> = p.levels.iter().map(|l| format!("{} {}s", l.count, l.name)).collect();
-    format!("{count} {device}s: {}. {} lines", levels.join(" × "), p.lines.iter().filter(|l| l.r#loop.is_none()).count())
+    let levels: Vec<_> = p.levels.iter().map(|l| counted(l.count, l.name)).collect();
+    format!("{}: {}. {}", counted(count, device), levels.join(" × "), counted(p.lines.iter().filter(|l| l.r#loop.is_none()).count(), "line"))
 }
 
 /// The script fills the lists, since what is in them depends on the clocks that all plans have.

@@ -8,7 +8,7 @@ use super::kind::Kind;
 use super::Command;
 use crate::model::{Found, Sources, TextFile};
 use moonlet::error::ParseError;
-use moonlet::{SystemFile, Topology};
+use moonlet::{counted, SystemFile, Topology};
 use moonlet::verify::{Peak, Rule, SystemFinding};
 use moonlet_device::read_folder;
 use moonlet_split::SYSTEM;
@@ -131,7 +131,7 @@ impl Checked {
     }
 
     fn say(&mut self, file: &str, f: &Found, more: &str) {
-        println!("{file}: {} mistakes, {} warnings{more}", f.mistakes, f.warnings);
+        println!("{file}: {}, {}{more}", counted(f.mistakes, "mistake"), counted(f.warnings, "warning"));
         f.shown.iter().for_each(|text| println!("{text}"));
         self.count(f.mistakes, f.warnings);
     }
@@ -218,7 +218,7 @@ impl Checked {
         // what is wrong with one is not wrong with the others
         if all.len() > 1 && fit.is_empty() {
             let each = all.iter().map(|(t, f)| format!("  with {}: {}", t.path, f.shown.first().map_or(String::new(), |s| s.replace('\n', "\n    "))));
-            let shown = format!("{file}: 1 mistakes, 0 warnings\nit fits none of the topologies\n{}", each.collect::<Vec<_>>().join("\n"));
+            let shown = format!("{file}: 1 mistake, 0 warnings\nit fits none of the topologies\n{}", each.collect::<Vec<_>>().join("\n"));
             println!("{shown}");
             self.count(1, 0);
             return Ok(());
@@ -233,7 +233,7 @@ impl Checked {
         match Topology::parse(file, text) {
             Ok(t) => {
                 let g = t.graph()?;
-                println!("{file}: {} elements, {} links, 0 violations", g.elements.len(), g.edges.len());
+                println!("{file}: {}, {}, 0 violations", counted(g.elements.len(), "element"), counted(g.edges.len(), "link"));
             }
             Err(e) => self.unreadable(&e),
         }
@@ -262,7 +262,7 @@ impl Checked {
         }
         let n = s.sections.iter().map(|s| s.program.every().len()).sum::<usize>();
         self.instrs += n;
-        println!("{file}: {n} instructions, {} violations, {} notes", r.violations.len(), r.notes.len());
+        println!("{file}: {}, {}, {}", counted(n, "instruction"), counted(r.violations.len(), "violation"), counted(r.notes.len(), "note"));
         for h in s.sections.iter().filter_map(|s| s.head.as_ref()) {
             let sent: Vec<_> = s.sent(&h.name).iter().map(|(v, by)| format!("{v} (by {by})")).collect();
             println!("  program {h} sends {}", if sent.is_empty() { "nothing".to_string() } else { sent.join(", ") });

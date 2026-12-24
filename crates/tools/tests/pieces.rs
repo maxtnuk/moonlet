@@ -301,7 +301,7 @@ fn no_source_for_a_loop() {
     let dir = folder("pieces-build");
     let parts = common::split(&dir, &format!("{TOP}{ROWS}"));
     let (code, _, err) = moonlet(&["build", parts.to_str().unwrap(), "-o", dir.join("built").to_str().unwrap()]);
-    assert!(code == 1 && err.contains("core:lp1: loop: there is no source for a loop over pieces yet") && err.contains("1 instructions"), "{err}");
+    assert!(code == 1 && err.contains("core:lp1: loop: there is no source for a loop over pieces yet") && err.contains("1 instruction"), "{err}");
 }
 
 /// Refused before anything starts, with the line inside of the loop.

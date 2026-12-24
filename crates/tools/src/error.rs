@@ -2,7 +2,7 @@
 
 use moonlet::error::{FilledError, GroupError, ParseError, TopologyError, UnrollError};
 use moonlet::verify::SystemFinding;
-use moonlet::{InstrRef, Type};
+use moonlet::{counted, InstrRef, Type};
 use moonlet_codegen::BuildError;
 use moonlet_device::OptionsError;
 use moonlet_runtime::{AssembleError, CodecError, NpyError, PlaceError};
@@ -32,7 +32,7 @@ pub enum Error {
     OneSeed,
     #[error("--tolerance needs a number from 0 to less than 1: {given}")]
     Tolerance { given: String },
-    #[error("the plan has {count} violations, so nobody can say what a line is for; the first is {first}")]
+    #[error("the plan has {}, so nobody can say what a line is for; the first is {first}", counted(*.count, "violation"))]
     WhyBroken { count: usize, first: Box<SystemFinding> },
     #[error("there is no line {id}; the lines that communicate are {}", if .known.is_empty() { "none" } else { .known })]
     WhyNoLine { id: String, known: String },

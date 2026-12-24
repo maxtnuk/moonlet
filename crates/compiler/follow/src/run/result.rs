@@ -1,6 +1,6 @@
 //! Whether a result is that of the system.
 
-use moonlet::Type;
+use moonlet::{counted, Type};
 use crate::Error;
 use crate::cells::number::Compared;
 use crate::log::Tensor;
@@ -45,7 +45,7 @@ impl<'a> Run<'a> {
         match known {
             // the names of several results can be in another order
             Err(_) if !sizes.as_flattened().contains(&cells(&t.shape)) => {
-                self.say(true, r, place, format!("the result has {} cells, and {name} has {} in the plan", cells(&t.shape), cells(&kept)));
+                self.say(true, r, place, format!("the result has {}, and {name} has {} in the plan", counted(cells(&t.shape), "cell"), cells(&kept)));
             }
             Err(e) if e.told => open(self),
             Err(e) => {

@@ -3,6 +3,7 @@ use crate::error::{Reported, Res};
 use crate::placement::{InputAxis, LevelRef, LineKind, What};
 use crate::plan::table::{FunctionId, LevelId, ValueId};
 use crate::plan::{Kept, LevelInfo};
+use moonlet::counted;
 use moonlet_logical::{near, Ident, Pos, MAX_PROBLEMS};
 use moonlet_utils::text::join;
 
@@ -148,14 +149,14 @@ impl Binder<'_> {
             let (n, axis) = (s.size, name(self, s));
             let layers = self.layer_axes.contains(&s.axis);
             let pieces = match s.pieces {
-                Some(p) if p > n => return self.fail(s.pos, format!("{axis} has only {n} entries, which is less than {p}"), ""),
+                Some(p) if p > n => return self.fail(s.pos, format!("{axis} has only {}, which is less than {p}", counted(n, "entry")), ""),
                 Some(p) => p,
                 None if left.is_multiple_of(n.min(left)) => n.min(left),
                 // some devices get nothing but padding
                 None if last == Some(k) && !layers => left,
                 None => {
                     let help = if layers { "" } else { "write how many pieces every axis gets: (kv:4 · g:2)" };
-                    return self.fail(s.pos, format!("{axis} has {n} entries, and {left} devices cannot be divided into {n} equal groups"), help);
+                    return self.fail(s.pos, format!("{axis} has {}, and {left} devices cannot be divided into {n} equal groups", counted(n, "entry")), help);
                 }
             };
             if s.pieces.is_none() {
@@ -164,7 +165,7 @@ impl Binder<'_> {
                     self.warn(s.pos, format!("no devices are left for {axis}, so it is not divided"));
                 }
                 if last == Some(k) && left > 1 {
-                    self.warn(s.pos, format!("{axis} has only {n} entries for the devices of {}. {left} devices each get the same ones", join(levels, ",")));
+                    self.warn(s.pos, format!("{axis} has only {} for the devices of {}. {left} devices each get the same ones", counted(n, "entry"), join(levels, ",")));
                 }
             }
             let piece = n.div_ceil(pieces);

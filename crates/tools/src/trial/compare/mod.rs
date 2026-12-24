@@ -3,7 +3,7 @@
 use crate::error::Error;
 use crate::trial::{format, whole, Given, Inputs, Work};
 use cells::{Comparison, Rounding, Verdict};
-use moonlet::{ReduceOrder, SystemFile, Value};
+use moonlet::{counted, ReduceOrder, SystemFile, Value};
 use moonlet_cpu::Cpu;
 use moonlet_device::{Start, Tensor};
 use moonlet_runtime::npy;
@@ -47,7 +47,7 @@ impl Found {
         self.suspect.iter().for_each(print_suspect);
         if last.comparison.verdict == Verdict::Different {
             let besides = if self.returns.len() > 1 { "results" } else { "result" };
-            println!("  compared by name: {} values besides the {besides}; the same name is taken to mean the same value", self.shared);
+            println!("  compared by name: {} besides the {besides}; the same name is taken to mean the same value", counted(self.shared, "value"));
         }
         self.notes.iter().for_each(|n| println!("note: {n}"));
         println!("{}", self.json(last, head));

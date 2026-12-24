@@ -1,7 +1,7 @@
 //! What `moonlet run` prints.
 
 use crate::{Error, Folders, Parts, Planned, Start};
-use moonlet::Name;
+use moonlet::{counted, Name};
 use moonlet_runtime::Device;
 use std::collections::BTreeSet;
 
@@ -9,7 +9,7 @@ impl Parts {
     /// Prints what `moonlet run` prints: the numbers of the processes, and where the results are.
     pub fn run_all_and_print(&self, dir: &str, folders: &Folders, backend: &dyn Device, start: impl Fn(&Planned) -> Start) -> Result<(), Error> {
         self.run_all_with(dir, folders, backend, start, |ids| {
-            crate::println!("{} devices, one process each: {}", ids.len(), ids.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(" "));
+            crate::println!("{}, one process each: {}", counted(ids.len(), "device"), ids.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(" "));
         })?;
         let sizes = self.sizes(&folders.inputs)?;
         for v in &self.returns {

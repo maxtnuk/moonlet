@@ -69,7 +69,7 @@ fn what_the_compiler_makes(place: &str) {
 #[test_case("y, k", None; "in the order of the model")]
 #[test_case("k, y", Some("unproven: the plan returns k, which is k in the model, but the model returns y"); "in another order")]
 #[test_case("y, w", Some("the plan returns w, which is w in the model, but the model returns k"); "the second is another one")]
-#[test_case("y", Some("the plan returns 1 values, but the model returns 2"); "one is missing")]
+#[test_case("y", Some("the plan returns 1 value, but the model returns 2"); "one is missing")]
 #[test_case("y, k.s", None; "the second in pieces")]
 fn several_results(all: &str, why: Option<&str>) {
     let model = flat("f(x : {t:8, h:4}, w : {t, h}):\n  k = x * w\n  y = silu(k)\n  return y, k\n");

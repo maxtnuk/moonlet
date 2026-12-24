@@ -10,12 +10,13 @@ use crate::types::{Axis, Digit, Name, Size, Type};
 use crate::dtype::Elem;
 use crate::rule::Rule;
 use crate::verify::{Expected, InferredResult, State, Stored};
+use crate::text::counted::counted;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum NoRun {
     /// `hidden→head:4,hd:2` over 3 or 8 devices.
-    #[error("the {count} parts of {digit} cannot share {cells} cells of {axis} equally, so a piece would end inside of one")]
+    #[error("the {count} parts of {digit} cannot share {} of {axis} equally, so a piece would end inside of one", counted(*.cells, "cell"))]
     Inside { digit: Digit, count: usize, axis: Name, cells: usize },
     /// `head,hd→hidden` where only `hd` is split.
     #[error("{inner} is split, but {outer} counts more and is not split into single cells, so a device would have several separate runs of cells")]
@@ -27,7 +28,7 @@ impl NoRun {
     pub fn help(&self) -> String {
         match self {
             NoRun::Inside { count, axis, cells, .. } if count % cells == 0 => {
-                format!("one level cannot cut two axes: use two levels, with {cells} parts for {axis} and {} for the next axis, or at most {cells} parts", count / cells)
+                format!("one level cannot cut two axes: use two levels, with {} for {axis} and {} for the next axis, or at most {}", counted(*cells, "part"), count / cells, counted(*cells, "part"))
             }
             NoRun::Inside { axis, cells, .. } => format!("use a number of parts that divides the {cells} cells of {axis}, or divide another axis"),
             NoRun::Apart { outer, inner } => format!("divide {outer} instead of {inner}"),

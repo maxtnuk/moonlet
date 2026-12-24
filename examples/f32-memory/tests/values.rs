@@ -419,6 +419,6 @@ program
 ";
     let begin = Instant::now();
     let said = started(text, &Single::default()).err().unwrap().to_string();
-    assert_eq!(said, "device 1: 1 instructions cannot run on the backend 'f32-memory':\n  chip:e1: sqrt: this device has no 'sqrt'");
+    assert_eq!(said, "device 1: 1 instruction cannot run on the backend 'f32-memory':\n  chip:e1: sqrt: this device has no 'sqrt'");
     assert!(begin.elapsed() < Duration::from_secs(30), "{:?}", begin.elapsed());
 }

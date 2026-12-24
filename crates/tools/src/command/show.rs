@@ -5,7 +5,7 @@ use crate::bundle::{Call, Folder, FROM, PLACE, PLACEMENT, TOPO, TOPOLOGY};
 use crate::error::Error;
 use crate::model::{Found, Programs, Sources, TextFile};
 use crate::{or_print, read, show, why};
-use moonlet::{SystemFile, Topology};
+use moonlet::{counted, SystemFile, Topology};
 use moonlet_compile::Placement;
 use moonlet_device::read_folder;
 use moonlet_logical::File;
@@ -190,5 +190,5 @@ fn topology(file: &str, text: &str) -> Result<String, Error> {
     let shapes = g.levels.iter().map(|l| l.shape.word().map_or(String::new(), |w| format!(" {w}")));
     let levels: Vec<_> = t.levels()?.levels.iter().zip(shapes).map(|(l, s)| format!("{} {} {}{s}", l.name, l.count, l.link)).collect();
     let bins: Vec<_> = g.binaries().iter().map(|b| b.to_string()).collect();
-    Ok(format!("{file}: {} elements, {} links, levels: {}; binaries: {}\n{t}", g.elements.len(), g.edges.len(), levels.join(", "), bins.join(" ")))
+    Ok(format!("{file}: {}, {}, levels: {}; binaries: {}\n{t}", counted(g.elements.len(), "element"), counted(g.edges.len(), "link"), levels.join(", "), bins.join(" ")))
 }

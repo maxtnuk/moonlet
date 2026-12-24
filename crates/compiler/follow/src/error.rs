@@ -1,5 +1,6 @@
 //! The errors of the crate.
 
+use moonlet::counted;
 use moonlet::error::{ParseError, UnrollError};
 use moonlet_split::MachineError;
 use thiserror::Error;
@@ -13,7 +14,7 @@ pub enum Error {
     /// `line` is `view gives [4, 3] from [4, 4]`, which PyTorch would not write.
     #[error("{file}:{at}: {line}: {reason}")]
     Shapes { file: String, at: usize, line: String, reason: ShapeReason },
-    #[error("the plan has {devices} devices, and there are logs of {logs} ranks")]
+    #[error("the plan has {}, and there are logs of {}", counted(*.devices, "device"), counted(*.logs, "rank"))]
     Devices { devices: usize, logs: usize },
     #[error("there must be one log for each of the ranks 0 … {last}, all from one run")]
     Ranks { last: usize },
@@ -64,15 +65,15 @@ pub enum LogReason {
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum ShapeReason {
-    #[error("{made} entries are not {read}")]
+    #[error("{} are not {read}", counted(*.made, "entry"))]
     Entries { made: usize, read: usize },
     #[error("it would be {0}")]
     Other(String),
-    #[error("it would be {0} tensors")]
+    #[error("it would be {}", counted(*.0, "tensor"))]
     Tensors(usize),
     #[error("{0} and {1} are not the same size")]
     Sizes(usize, usize),
-    #[error("{0} dimensions are not {1}")]
+    #[error("{} are not {}", counted(*.0, "dimension"), .1)]
     Dimensions(usize, usize),
     /// Of the argument with this name.
     #[error("{0} cannot be this number")]

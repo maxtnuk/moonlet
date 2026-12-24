@@ -118,7 +118,7 @@ pub fn instrs(file: &str, facts: &[Fact], models: &Models) -> String {
         out += "`×8` after an instruction: it is in a loop and done 8 times. The row is for one of them, and the total has all.\n";
     }
     for ((i, e), n) in why {
-        out += &format!("- {}: {n} instructions without a time: {e}\n", models[i].0);
+        out += &format!("- {}: {} without a time: {e}\n", models[i].0, moonlet::counted(n, "instruction"));
     }
     for ((name, _), times) in models.iter().zip(&times).filter(|(_, t)| t.len() == facts.len()) {
         out += &overlap(name, facts, &schedule(facts, times));

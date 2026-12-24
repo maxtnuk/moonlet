@@ -533,7 +533,7 @@ fn executables_of_another_system_or_device_are_refused() {
     assert!(code == 1 && e.contains("device 7: there is no such device; there are 2"), "{e}");
     std::fs::remove_file(a.inputs.join("x.npy")).unwrap();
     let (code, _, e) = output(a.device(1, true, "out").args(["--join", "127.0.0.1:1"]));
-    assert!(code == 1 && e.contains("device 1: 1 inputs cannot be used:") && e.contains("x.npy: No such file"), "{e}");
+    assert!(code == 1 && e.contains("device 1: 1 input cannot be used:") && e.contains("x.npy: No such file"), "{e}");
     let (code, _, e) = output(&mut a.device(1, true, "out"));
     assert!(code == 2 && e.starts_with("usage:"), "{e}");
 }
@@ -576,7 +576,7 @@ fn what_cannot_be_built_is_refused_before_cargo_starts() {
     let c = case("unknown", &unknown_at_the_end());
     let (parts, out) = (s(&c.parts), c.path("built"));
     let (code, _, e) = moonlet(&["build", parts, "-o", &out]);
-    assert!(code == 1 && e.contains("1 instructions cannot be built:\n  p0.prog: chip:h1: hop: not implemented"), "{e}");
+    assert!(code == 1 && e.contains("1 instruction cannot be built:\n  p0.prog: chip:h1: hop: not implemented"), "{e}");
     let (code, _, e) = moonlet(&["build", parts, "-o", &out, "--moonlet", &c.path("nothing")]);
     assert!(code == 2 && e.contains("the source of Moonlet is not at") && e.contains("--moonlet <folder>"), "{e}");
     assert!(!Path::new(&out).exists());

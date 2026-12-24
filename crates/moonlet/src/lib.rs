@@ -73,6 +73,7 @@ pub use sections::{Group, Head, Section, Span, SystemFile};
 pub use sizes::{Sizes, SizesError};
 pub use program::turns::{Turn, Turns};
 pub use system::{Placed, Program, Split, System};
+pub use text::counted::counted;
 pub use text::near::near;
 pub use text::{parse, print};
 pub use topology::Topology;

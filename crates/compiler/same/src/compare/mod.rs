@@ -10,7 +10,7 @@ use crate::expr::{text, Expr, Exprs, Id, Lines, Model, Origin, MOVES};
 use crate::rounds::Written;
 use crate::{Answer, Difference, Same, Trusted, Unclear};
 use moonlet::ops::{Instructions, Kind};
-use moonlet::{Instr, Layer, Loaded, Name, Op, Placed, System, Type, ValueName};
+use moonlet::{counted, Instr, Layer, Loaded, Name, Op, Placed, System, Type, ValueName};
 use moonlet_logical::flat::Value;
 use moonlet_logical::{Ident, Pos, Problem};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -90,7 +90,7 @@ impl<'a> Comparison<'a> {
         }
         let different = |message: String| Ok(Answer::Different(Difference { at: None, problem: Problem::error(self.model.function.site.pos, message) }));
         if self.system.returns.len() != self.model.returned.len() {
-            return different(format!("the plan returns {} values, but the model returns {}", self.system.returns.len(), self.model.returned.len()));
+            return different(format!("the plan returns {}, but the model returns {}", counted(self.system.returns.len(), "value"), self.model.returned.len()));
         }
         if let Some(why) = open {
             return Err(why);

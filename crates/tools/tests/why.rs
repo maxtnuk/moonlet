@@ -184,7 +184,7 @@ fn in_rounds(id: &str, want: &str) {
 const FOUR: &str = "topology\n  level core device\n  level chip = core × 4  noc bw=64\n\nprogram\n";
 
 #[test_case("  core:ld1: load x ← ext → x : {a:4} f64 ^\n  noc:bc1: broadcast x group=core root=0 → y : {a:4} f64 ^  after(core:ld1)\n  return y\n", "noc:bc1", "one device has the value of this line"; "a root")]
-#[test_case("  core:ld1: load x ← ext → x : {a:4/core} f64\n  core:e1: silu x[a] → y : {a:4} f64 ^  after(core:ld1)\n  return y\n", "core:e1", "violations, so nobody can say what a line is for"; "a mistake")]
+#[test_case("  core:ld1: load x ← ext → x : {a:4/core} f64\n  core:e1: silu x[a] → y : {a:4} f64 ^  after(core:ld1)\n  return y\n", "core:e1", "the plan has 1 violation, so nobody can say what a line is for"; "a mistake")]
 fn refused(program: &str, id: &str, says: &str) {
     let file = folder(&format!("why-refused-{}", id.replace(':', "-"))).join("x.system.moonlet");
     std::fs::write(&file, format!("{FOUR}{program}")).unwrap();

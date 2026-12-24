@@ -1,5 +1,6 @@
 //! Calls that need several ranks: who meets whom, what each gets, and which line of the system it is.
 
+use moonlet::counted;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 use crate::cells::number::elem;
@@ -132,7 +133,7 @@ impl<'a> Run<'a> {
         };
         // PyTorch refuses this, but the line of the call is there by then
         if let Some(s) = calls.iter().map(of).find(|s| moves == Moves::Gather && s.targets.len() > calls.len()) {
-            let text = format!("{} over {} ranks, with {} tensors for the pieces", s.name(), calls.len(), s.targets.len());
+            let text = format!("{} over {}, with {} for the pieces", s.name(), counted(calls.len(), "rank"), counted(s.targets.len(), "tensor"));
             calls.iter().zip(&places).for_each(|(c, place)| self.say(false, c.0, place, text.clone()));
             return self.finish(calls, |place, _| Err(told(place)));
         }

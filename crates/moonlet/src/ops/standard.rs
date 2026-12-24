@@ -6,6 +6,7 @@ use crate::dtype::DTypes;
 use crate::parse::Signs;
 use crate::rule::Rule;
 use crate::verify::{join, Expected, InferredResult, State, Stored};
+use crate::text::counted::counted;
 
 /// One `op` line each. SPEC 3.3 shows the same lines.
 const BY_AXIS_RULES: &str = include_str!("standard.ops");
@@ -90,7 +91,7 @@ pub(super) fn all() -> Vec<OpDef> {
 fn even(c: &Op, made: &[&Type], t: &mut InferredResult) {
     let Ok(axis) = c.axis("axis") else { return };
     match made[0].axes.iter().find(|a| a.name == *axis && a.is_whole()).map(|a| a.size) {
-        Some(Size::Exact(n)) if n % 2 == 1 => t.bad(Rule::PM3, format!("{axis} has {n} cells, but only an even number can be cut into two halves")),
+        Some(Size::Exact(n)) if n % 2 == 1 => t.bad(Rule::PM3, format!("{axis} has {}, but only an even number can be cut into two halves", counted(n, "cell"))),
         Some(size @ Size::UpTo(_)) => t.bad(Rule::PM3, format!("{} can have an odd number of cells, and only an even number can be cut into two halves", Axis { name: axis.clone(), size, split: vec![] })),
         _ => {}
     }

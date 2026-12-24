@@ -133,7 +133,7 @@ program
         emitters.add_fn(hop, |_| Ok("in0.clone()".to_string())).unwrap();
         assert!(Sources::with(&split(&text("3")), &emitters).unwrap().programs["p0"].contains("in0.clone()"));
         let e = Sources::with(&split(&text("..3")), &emitters).unwrap_err().to_string();
-        assert!(e.starts_with("1 instructions cannot be built:\n  p0.prog: chip:h1: hop: the code that was added for this instruction needs numbers"), "{e}");
+        assert!(e.starts_with("1 instruction cannot be built:\n  p0.prog: chip:h1: hop: the code that was added for this instruction needs numbers"), "{e}");
     }
 
     /// All `layers` are the same.

@@ -312,7 +312,7 @@ fn a_device_without_its_inputs_stops_the_others() {
 
 /// This too is found before anything starts.
 #[test_case(|| Start::Built(".".into()), "device 0: an executable of moonlet build runs its program only once"; "an executable")]
-#[test_case(|| Start::Myself(vec![]), "device 1: 1 instructions cannot run on the backend 'mine':\n  chip:e1: lookup: not implemented"; "an instruction that the backend does not have")]
+#[test_case(|| Start::Myself(vec![]), "device 1: 1 instruction cannot run on the backend 'mine':\n  chip:e1: lookup: not implemented"; "an instruction that the backend does not have")]
 fn devices_that_cannot_run_it(start: fn() -> Start, why: &str) {
     let (folder, parts) = parts(&folder(&this_test()), LOOKUP);
     let said = parts.start(&folder, &Kernels::new("mine"), |_| start(), BTreeMap::new(), vec![], LIMIT).err().unwrap().to_string();

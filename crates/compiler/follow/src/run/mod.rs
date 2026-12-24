@@ -593,7 +593,7 @@ program
     fn a_gather_with_too_many_places() {
         let run = |k: usize| format!("begin 0 c10d::allgather_(output_tensors=[[%1:float32[4]&1, %2:float32[4]&2]], input_tensors=[%0]) group {k} [{k}] @ f.py:1\nstopped ValueError\n");
         let said = said([run(0), run(1)]);
-        assert!(said.contains("f.py:1: all_gather over 1 ranks, with 2 tensors for the pieces"), "{said}");
+        assert!(said.contains("f.py:1: all_gather over 1 rank, with 2 tensors for the pieces"), "{said}");
     }
 
     /// Rank 0 has 3 cells, and rank 1 has 2.
@@ -615,7 +615,7 @@ program
         let mut two = logs([END.into(), END.into()]);
         two.iter_mut().for_each(|l| l.1 = l.1.replace("%1", "%0"));
         let error = |logs: &[(String, String)]| follow(&system, logs, &moonlet::ops::known()).unwrap_err().to_string();
-        assert_eq!(error(&two[..1]), "the plan has 2 devices, and there are logs of 1 ranks");
+        assert_eq!(error(&two[..1]), "the plan has 2 devices, and there are logs of 1 rank");
         two[1] = two[0].clone();
         assert_eq!(error(&two), "there must be one log for each of the ranks 0 … 1, all from one run");
     }

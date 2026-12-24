@@ -5,7 +5,7 @@ use crate::plan::Plan;
 use crate::plan::shape::{Extent, Shape};
 use crate::plan::table::AxisId;
 use moonlet::verify::{InferredResult, Remark};
-use moonlet::{Attr, Name, Op, Placement, Size, Type};
+use moonlet::{counted, Attr, Name, Op, Placement, Size, Type};
 use thiserror::Error;
 
 /// Without the function and the step: [`Divider::refuse`] adds them.
@@ -72,7 +72,7 @@ fn other_parts(attrs: &[Attr]) -> String {
     match attrs {
         [Attr::Unflatten { to, .. }] => {
             let (first, n) = to.iter().find(|(_, n)| *n > 1).unwrap_or(&to[0]);
-            format!("use a number of parts that divides the {n} cells of {first}, or divide another axis")
+            format!("use a number of parts that divides the {} of {first}, or divide another axis", counted(*n, "cell"))
         }
         [Attr::Flatten { from, .. }] => format!("divide {} instead, or use a number of parts that needs no padding", from[0]),
         _ => String::new(),
@@ -141,7 +141,7 @@ mod tests {
     }
 
     #[test_case(&[("a", 1), ("b", 2), ("c", 4)], "divides the 2 cells of b,"; "the first axis that can be divided")]
-    #[test_case(&[("a", 1), ("b", 1)], "divides the 1 cells of a,"; "none can")]
+    #[test_case(&[("a", 1), ("b", 1)], "divides the 1 cell of a,"; "none can")]
     fn axes_that_are_taken_apart(to: &[(&str, usize)], want: &str) {
         let to = to.iter().map(|(a, n)| (name(a), *n)).collect();
         assert!(other_parts(&[Attr::Unflatten { from: name("h"), to }]).contains(want));

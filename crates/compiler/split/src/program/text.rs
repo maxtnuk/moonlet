@@ -5,7 +5,7 @@ use super::{DeviceProgram, Step};
 use crate::{Crew, Machine};
 use moonlet::ops::{Instructions, Kind};
 use moonlet::topology::MemoryLine;
-use moonlet::{ops, Name, OpDef, ParseError, ParseReason, Placed};
+use moonlet::{counted, ops, Name, OpDef, ParseError, ParseReason, Placed};
 use std::fmt::{self, Display};
 use std::sync::Arc;
 
@@ -191,7 +191,7 @@ impl Crew {
         let devices = devices.split(' ').map(|d| d.parse().map_err(|_| wrong())).collect::<Result<Vec<_>, _>>()?;
         let machine = Machine::new(all.map_or(Ok(vec![]), levels)?, vec![]).map_err(misfit)?;
         if devices.len() != machine.devices() {
-            return Err(form(format!("the levels make {} devices, but there are {}: '{line}'", machine.devices(), devices.len())));
+            return Err(form(format!("the levels make {}, but there are {}: '{line}'", counted(machine.devices(), "device"), devices.len())));
         }
         Ok(Crew { name: Name::new(name).ok_or_else(wrong)?, kind: Name::new(kind).ok_or_else(wrong)?, devices, machine })
     }

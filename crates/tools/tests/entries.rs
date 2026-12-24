@@ -113,11 +113,11 @@ fn a_file_of_another_shape() {
         for more in [&[][..], &["--built", s(&built)], &["--device", "0", "--replay", s(&dir)], &["--device", "3", "--join", "127.0.0.1:1"]] {
             let (code, _, err) = moonlet(&[&run, more].concat());
             // said once, though two lines of a device read the file
-            assert!(code == 1 && err.contains(&why) && err.contains(": 1 inputs cannot be used"), "{more:?}: {code} {err}");
+            assert!(code == 1 && err.contains(&why) && err.contains(": 1 input cannot be used"), "{more:?}: {code} {err}");
         }
         // an executable that somebody starts alone
         let (code, _, err) = output(std::process::Command::new(built.join("p0")).args(&run[2..]).args(["--device", "0", "--join", "127.0.0.1:1"]));
-        assert!(code == 1 && err.contains(&why) && err.contains(": 1 inputs cannot be used"), "{code} {err}");
+        assert!(code == 1 && err.contains(&why) && err.contains(": 1 input cannot be used"), "{code} {err}");
         let (code, said, _) = moonlet(&["same", s(&system), s(&system), "--inputs", s(&inputs)]);
         assert!(code == 1 && said.contains(&why), "{code} {said}");
     }

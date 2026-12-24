@@ -209,7 +209,7 @@ fn mistakes_are_found_before_anything_starts() {
     refused(&c, &["2 inputs cannot be used", "x.npy: the shape is [4, 8], the program needs [8, 4]", "W.npy: No such file"]);
 
     // the IR is right, but this backend cannot run it
-    refused(&case("unknown", &unknown_at_the_end(), 1), &["device 0: 1 instructions cannot run on the backend 'cpu':\n  chip:h1: hop: not implemented"]);
+    refused(&case("unknown", &unknown_at_the_end(), 1), &["device 0: 1 instruction cannot run on the backend 'cpu':\n  chip:h1: hop: not implemented"]);
 
     // one device reduces in the wrong order: made by hand, because split never writes it
     let c = case("order", &system("two-reductions"), 1);

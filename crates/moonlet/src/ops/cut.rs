@@ -10,6 +10,7 @@ use crate::dtype::Elem;
 use crate::rule::Rule;
 use crate::types::{Axis, Name, Size, Type};
 use crate::verify::{Expected, InferredResult, State, Stored};
+use crate::text::counted::counted;
 
 impl Op {
     /// The axis, the new one with its size, and the first cell.
@@ -40,7 +41,7 @@ impl Op {
         }
         match old.size {
             Size::Exact(n) if first.checked_add(size as u64).is_none_or(|end| end > n as u64) => {
-                t.bad(Rule::CT1, format!("{from} has {n} cells, so there are no {size} from cell {first} on, counted from 0"));
+                t.bad(Rule::CT1, format!("{from} has {}, so there are no {size} from cell {first} on, counted from 0", counted(n, "cell")));
             }
             size if size.bound().is_some() => t.bad(Rule::CT1, format!("the size of {from} is known only when the program starts, so it may not have the cells from {first} on")),
             _ => {}
@@ -52,7 +53,7 @@ impl Op {
     pub(super) fn join(&self, made: &[&Type], t: &mut InferredResult) -> Option<Expected> {
         let (from, to) = self.join_of()?;
         if from.len() != self.operands.len() {
-            t.bad(Rule::JN1, format!("every operand needs the name of its axis before the arrow: {} operands, {} names", self.operands.len(), from.len()));
+            t.bad(Rule::JN1, format!("every operand needs the name of its axis before the arrow: {}, {}", counted(self.operands.len(), "operand"), counted(from.len(), "name")));
             return None;
         }
         // all operands are looked at, also if the first one is wrong
@@ -162,7 +163,7 @@ mod tests {
     #[test_case(["a, h", "b"], ["{a:4, h:4} f64", "{b:3} f64"], "a,b" => "JN1 the operands must have the same axes besides those that are joined, but x has [h] and y has []"; "an axis that one operand lacks")]
     #[test_case(["a, h", "b, h/chip"], ["{a:4, h:4} f64", "{b:3, h:4/chip} f64"], "a,b" => "JN1 axis h must have the same size and split in both inputs, found h:4 and h:4/chip"; "another split")]
     #[test_case(["a", "b"], ["{a:4} f64", "{b:3} f32"], "a,b" => "DT5 the operands must have one element type, but x is f64 and y is f32; convert one of them before"; "other element types")]
-    #[test_case(["a", "b"], ["{a:4} f64", "{b:3} f64"], "a" => "JN1 every operand needs the name of its axis before the arrow: 2 operands, 1 names"; "an operand without an axis")]
+    #[test_case(["a", "b"], ["{a:4} f64", "{b:3} f64"], "a" => "JN1 every operand needs the name of its axis before the arrow: 2 operands, 1 name"; "an operand without an axis")]
     fn operands_of_a_join(read: [&str; 2], types: [&str; 2], from: &str) -> String {
         says(&format!("join x[{}], y[{}] {from}→at", read[0], read[1]), &types)
     }

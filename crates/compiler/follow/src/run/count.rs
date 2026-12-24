@@ -13,6 +13,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use crate::log::{Event, Log, Tensor};
 use crate::system::{Moves, Program};
+use moonlet::counted;
 
 /// What one rank sends in one call.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -68,7 +69,7 @@ impl Program {
             let n = run.iter().filter(|(r, _)| r == s).count();
             let more = if lines.len() > 3 { format!(", and {} more", lines.len() - 2) } else { String::new() };
             let some = lines[..if lines.len() > 3 { 2 } else { lines.len() }].join(", ");
-            let text = || format!("{} of {} over the ranks {:?} is done {}, and {} in the plan ({some}{more})", s.moves.name(), if s.cells == 1 { "1 cell".into() } else { format!("{} cells", s.cells) }, Vec::from_iter(&s.ranks), times(n), times(lines.len()));
+            let text = || format!("{} of {} over the ranks {:?} is done {}, and {} in the plan ({some}{more})", s.moves.name(), counted(s.cells, "cell"), Vec::from_iter(&s.ranks), times(n), times(lines.len()));
             (n != lines.len()).then(|| (less && n < lines.len(), text()))
         });
         each.collect()
