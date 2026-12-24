@@ -52,7 +52,7 @@ fn shape(input: &str) -> Vec<usize> {
 type Reads = fn(usize) -> (&'static str, Vec<usize>);
 
 /// The result of the layers, each with the 8 cells that `of` finds in its input.
-fn expected(of: [Reads; 4]) -> Vec<f64> {
+fn expected(of: &[Reads]) -> Vec<f64> {
     let mut x = numbers("x", &[8]).data().to_vec();
     for layer in of {
         for (h, x) in x.iter_mut().enumerate() {
@@ -93,7 +93,7 @@ fn every_line_reads_its_entry(loads: [&str; 4], of: [Reads; 4]) {
         let (code, _, err) = moonlet(&[&["run", s(&parts), "--inputs", s(&inputs), "--results", s(&out), "--timeout", PATIENCE], more].concat());
         assert_eq!(code, 0, "{err}");
         let found = npy::read(&out.join("y@3.npy"), &[8], &Format::f64()).unwrap();
-        assert!(near(found.data(), &expected(of)), "{found:?}");
+        assert!(near(found.data(), &expected(&of)), "{found:?}");
     }
 }
 
@@ -176,7 +176,7 @@ fn weights_that_stay() {
     let dir = folder("entries-stay");
     let (folder, parts) = read(&dir, &layers(ROWS));
     let mut all = parts.start(&folder, &Cpu, |_| Start::Program(MOONLET.into()), tensors(&["w"]), vec![], Duration::from_secs(60)).unwrap();
-    let want = expected([|h| ("w", vec![0, h]), |h| ("w", vec![1, h]), |h| ("w", vec![2, h]), |h| ("w", vec![3, h])]);
+    let want = expected(&[|h| ("w", vec![0, h]), |h| ("w", vec![1, h]), |h| ("w", vec![2, h]), |h| ("w", vec![3, h])]);
     for _ in 0..2 {
         assert!(near(all.run(&tensors(&["x"])).unwrap()[0].data(), &want));
         assert!(all.read("w").unwrap().same_bits(&numbers("w", &[4, 8])));
@@ -274,4 +274,32 @@ fn a_run_with_padding(weights: &str, name: &str, shape: &[usize], filled: Option
     let (_, out, err) = moonlet(&["follow", s(&dir.join("s.system.moonlet")), s(&logs), "--inputs", s(&inputs)]);
     assert_eq!(err, "");
     out.split_inclusive('\n').next().unwrap().to_string()
+}
+
+/// What the compiler writes: an input that the function gets directly is one file with all layers, however the layers are written and wherever they are. The
+/// file can have more layers than the model repeats.
+#[test_case("over layer (x, w)", "", "load w[layer:4=0, h] ← ext → w@0 : {h:8} f64 ^", 4; "on every device")]
+#[test_case("over layer (x, w)", "  node: layer\n  chip: h\n", "load w[layer:4=3, h] ← ext → w@3 : {h:8/chip} f64 ^node @node:1", 4; "layers on two nodes")]
+#[test_case("over layer[0..2] (x, w)", "  chip: h\n", "load w[layer:4=2, h] ← ext → w_l2 : {h:8/chip} f64", 3; "some of the layers")]
+#[test_case("over layer (x, w)", "  chip: h\n", "pad w@3 axis=h 8→9", 4; "with padding")]
+fn what_the_compiler_writes(repeat: &str, lines: &str, has: &str, layers: usize) {
+    let dir = folder(&this_test());
+    let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    write("f.logical.moonlet", &format!("one(x, w):\n  return silu(x * w)\n\nf(x : {{h:8}} f64, w : {{layer:4, h}} f64):\n  return repeat one {repeat}\n"));
+    write("f.topo.moonlet", &format!("level chip device\nlevel node = chip × {}  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n", if has.starts_with("pad") { 3 } else { 2 }));
+    write("f.place.moonlet", &format!("use f.logical.moonlet\nuse f.topo.moonlet\nplace f on G:\n{lines}"));
+    let inputs = given(&dir, &["x", "w"], None);
+    let want = expected(&[|h| ("w", vec![0, h]), |h| ("w", vec![1, h]), |h| ("w", vec![2, h]), |h| ("w", vec![3, h])][..layers]);
+    for (k, options) in [&[][..], &["--loops"]].into_iter().enumerate() {
+        let (system, out) = (dir.join(format!("{k}.system.moonlet")), dir.join(format!("out{k}")));
+        let (code, _, err) = moonlet(&[&["compile", s(&dir.join("f.place.moonlet")), "-o", s(&system)], options].concat());
+        assert_eq!(code, 0, "{err}");
+        let text = std::fs::read_to_string(&system).unwrap();
+        // some of the layers are never a loop
+        let looped = k == 1 && layers == 4;
+        assert!(text.contains(": loop ") == looped && text.contains("load w[layer:4=l, h] ← ext → w@l") == looped && (looped || text.contains(has)), "{text}");
+        let (code, _, err) = moonlet(&["run", s(&system), "--inputs", s(&inputs), "--results", s(&out)]);
+        assert_eq!(code, 0, "{err}");
+        assert!(near(npy::read(&out.join("f.npy"), &[8], &Format::f64()).unwrap().data(), &want), "{options:?}");
+    }
 }

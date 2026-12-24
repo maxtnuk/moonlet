@@ -6,8 +6,9 @@ use crate::passes::lower::TOP;
 use crate::passes::lower::names::{Series, named, PADDED};
 use crate::passes::lower::template::bare;
 use crate::plan::shape::local;
-use crate::plan::table::{FunctionId, ValueId};
-use moonlet::{Instr, InstrId, InstrRef, Op, Placed, Type, Value, ValueName};
+use crate::plan::AxisInfo;
+use crate::plan::table::{AxisId, FunctionId, ValueId};
+use moonlet::{FileAxis, Instr, InstrId, InstrRef, Layer, Name, Op, Placed, Type, Value, ValueName};
 use std::collections::HashMap;
 
 impl<'a> Linker<'a> {
@@ -28,14 +29,16 @@ impl<'a> Linker<'a> {
     /// Loads an input and pads it.
     pub(super) fn load_one(&self, v: ValueId, copy: Which, group: Option<usize>, all: &mut Vec<Placed>) {
         let mut shape = self.ir.bodies[TOP].values[v].shape.clone();
-        if let Some(axis) = self.ir.stack(v) {
+        let stack = self.ir.stack(v);
+        let (source, file) = self.file(v, stack, copy);
+        if let Some(axis) = stack {
             shape.axes.retain(|x| x.axis != axis);
         }
         let whole = shape.unpadded();
         let ty = self.ir.plan.shape_type(&whole);
         let owner = self.ir.plan.owner(group);
         let (name, mut at) = self.loaded(v, copy);
-        let op = Op::load(name.clone(), vec![]).expect("load is always there");
+        let op = Op::load(source, file).expect("load is always there");
         all.push(Placed { binary: self.leaf.clone(), instr: Instr { id: at.id.clone(), op, out: Value { name: name.clone(), ty: Type { owner: owner.clone(), ..ty } }, more: vec![], after: vec![], bodies: vec![] } });
         let mut x = name.clone();
         for (k, p) in self.ir.plan.paddings(&whole, &shape, PADDED).into_iter().enumerate() {
@@ -45,6 +48,30 @@ impl<'a> Linker<'a> {
             let after = vec![std::mem::replace(&mut at, InstrRef { section: None, binary: self.leaf.clone(), id: id.clone() })];
             all.push(Placed { binary: self.leaf.clone(), instr: Instr { id, op, out: Value { name: x.clone(), ty: Type { owner: owner.clone(), ..p.ty } }, more: vec![], after, bodies: vec![] } });
         }
+    }
+
+    /// What the file of an input is called, and the axes that it has if only one entry of it is read. An input that the function gets directly has one file
+    /// for all layers, and a weight has one for each. `stack`: the axis of the layers, if each reads its own entry.
+    fn file(&self, v: ValueId, stack: Option<AxisId>, copy: Which) -> (ValueName, Vec<FileAxis>) {
+        let plan = &self.ir.plan;
+        let info = &plan.functions[TOP].values[v];
+        // layers in layers can read an entry along two axes
+        let mut entries = vec![];
+        let (name, all) = match &info.whole {
+            Some((name, all)) => {
+                entries.extend(info.entry.map(|(axis, n)| (axis, Layer::Number(n))));
+                (Name::new(name).expect("a name of the model"), all)
+            }
+            None if info.direct && stack.is_some() => (local(&self.ir.bodies[TOP].values[v].name).base, &info.axes),
+            None => return (self.loaded(v, copy).0, vec![]),
+        };
+        entries.extend(stack.map(|axis| (axis, self.layer(copy).expect("each layer reads its entry"))));
+        let of = |a: &AxisId| {
+            let AxisInfo { name, size, .. } = &plan.axes[*a];
+            let Some((_, at)) = entries.iter().find(|e| e.0 == *a) else { return FileAxis::All(name.clone()) };
+            FileAxis::One { name: name.clone(), size: size.expect("layers are counted"), at: at.clone() }
+        };
+        (ValueName { layer: None, ..local(&name) }, all.iter().map(of).collect())
     }
 
     /// The inputs of which every layer of `f` reads an entry of its own, once each and in the order of the inputs.

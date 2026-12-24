@@ -102,8 +102,22 @@ pub struct FlatInput {
     pub path: String,
     /// If it is only one entry of the weights at that path: which one.
     pub entry: Option<(String, usize)>,
+    /// The whole input that it is one entry of, if the function gets that directly and not in a group of weights. It has one file for all entries.
+    pub whole: Option<Value>,
     /// Of the input of the function that it is, or is a part of.
     pub site: Site,
+}
+
+impl FlatInput {
+    /// Whether the function gets it by itself, and not in a group of weights such as `p.w`.
+    pub fn is_direct(&self) -> bool {
+        is_direct(&self.path)
+    }
+}
+
+/// Whether this is the path of an input that a function gets by itself: `w`, and not `p.w`.
+pub(crate) fn is_direct(path: &str) -> bool {
+    !path.contains('.')
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

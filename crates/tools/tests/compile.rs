@@ -414,11 +414,11 @@ f(x : {t:4, h:6}, v : {m:2, h}, u : {n:4, m, h}, g : {n, m}):
     let written_out = "inner(x, w):
   return silu(x * w) + w
 
-outer(x, a, b, c, d, u, g):
-  return inner(inner(inner(inner(x, a), b), c), d) * (u *[m] g)
+outer(x, v, u, g):
+  return inner(inner(inner(inner(x, v[m=0]), v[m=1]), u[m=0]), u[m=1]) * (u *[m] g)
 
-f(x : {t:4, h:6}, v_l0 : {h}, v_l1 : {h}, u_l0 : {n:4, h}, u_l1 : {n, h}, u : {n, m:2, h}, g : {n, m}):
-  y = repeat outer over n (x ; v_l0, v_l1, u_l0, u_l1, u, g)
+f(x : {t:4, h:6}, v : {m:2, h}, u : {n:4, m, h}, g : {n, m}):
+  y = repeat outer over n (x ; v, u, g)
   return silu(y)
 ";
     check_model(&this_test(), model, NODES, lines, &[has]);
@@ -523,8 +523,8 @@ fn an_axis_without_a_size(args: &[&str], shape: &str, good: bool) {
 #[test_case("k(a, x):\n  return a * x\ng(a, x):\n  a = repeat k over d (a ; x)\n  return a, exp(a)", "  a, c = repeat g over tok (s ; x * 1)\n  return a, c\n", 1; "layers inside of a layer")]
 #[test_case("g(count, x):\n  s = count * x\n  s_in = s + x\n  return s_in, s", "  last = x * 1\n  ones = x * 2\n  a, c = repeat g over tok (s ; last)\n  e = ones * c\n  return a, e\n", 1; "names that a loop uses itself")]
 #[test_case("g(a, x):\n  a = a * x\n  return a, outer(a, convert(position(tok), to=f32))", "  a, c = repeat g over tok (s ; x * 1)\n  y = c[tok=1]\n  return a, y\n", 0; "results that are no tensor")]
-#[test_case("k(a, x):\n  return a * x\ng(a, w, x):\n  a = repeat k over d (a ; w)\n  return a, a * x", "  a, c = repeat g over tok (s ; v, x * 1)\n  return a, c\n", 0; "entries of an input for layers in a layer")]
-#[test_case("g(a, x):\n  a = a * x\n  return a, exp(a)", "  a, c = repeat g over tok (s ; x)\n  return a, c\n", 0; "entries of an input")]
+#[test_case("k(a, x):\n  return a * x\ng(a, w, x):\n  a = repeat k over d (a ; w)\n  return a, a * x", "  a, c = repeat g over tok (s ; v, x * 1)\n  return a, c\n", 1; "entries of an input for layers in a layer")]
+#[test_case("g(a, x):\n  a = a * x\n  return a, exp(a)", "  a, c = repeat g over tok (s ; x)\n  return a, c\n", 1; "entries of an input")]
 #[test_case("g(a, x):\n  a = a + rename(x, h -> k)\n  return a, exp(a)", "  z = convert(position(k), to=f32)\n  a, c = repeat g over tok (z ; x * 1)\n  return a, c\n", 0; "divided only after the first layer")]
 fn layers_that_have_to_be_a_loop(functions: &str, lines: &str, loops: usize) {
     let dir = folder(&this_test());
@@ -543,12 +543,14 @@ fn layers_that_have_to_be_a_loop(functions: &str, lines: &str, loops: usize) {
 }
 
 /// What `--loops` says about layers that are written one by one all the same.
-#[test_case(4, "x", "chip: h", "f.logical.moonlet:7:10: warning: the layers of g are written one by one and not as a loop: x is an input of which single entries are read"; "an input")]
+#[test_case(4, "x", "chip: h", "f.place.moonlet: warning: layers are written one by one and not as a loop: the layers of g have to give what they get"; "an input that is divided after the first layer")]
+#[test_case(4, "p.x", "chip: h", "f.logical.moonlet:9:10: warning: the layers of g are written one by one and not as a loop: p_x is an input of which single entries are read"; "a weight")]
 #[test_case(4, "x * 1", "chip: h", "f.place.moonlet: warning: layers are written one by one and not as a loop: the layers of g have to give what they get"; "divided after the first layer")]
 #[test_case(1, "x * 1", "chip: h", ""; "one layer is no loop")]
 fn why_there_is_no_loop(tok: usize, x: &str, line: &str, why: &str) {
+    let weight = x.starts_with("p.");
     let dir = folder(&this_test());
-    std::fs::write(dir.join("f.logical.moonlet"), format!("dim tok:{tok}, h:4, k:4\ng(a, x):\n  a = a + rename(x, h -> k)\n  return a, exp(a)\nf(x : {{tok, h}}):\n  z = convert(position(k), to=f32)\n  a, c = repeat g over tok (z ; {x})\n  return a, c\n")).unwrap();
+    std::fs::write(dir.join("f.logical.moonlet"), format!("{}dim tok:{tok}, h:4, k:4\ng(a, x):\n  a = a + rename(x, h -> k)\n  return a, exp(a)\nf({}):\n  z = convert(position(k), to=f32)\n  a, c = repeat g over tok (z ; {x})\n  return a, c\n", if weight { "params W:\n  x : {tok, h}\n" } else { "" }, if weight { "p : W" } else { "x : {tok, h}" })).unwrap();
     std::fs::write(dir.join("g.topo.moonlet"), NODES).unwrap();
     let place = dir.join("f.place.moonlet");
     std::fs::write(&place, format!("use f.logical.moonlet\nuse g.topo.moonlet\nplace f on G:\n  {line}\n")).unwrap();

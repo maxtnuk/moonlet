@@ -13,8 +13,8 @@ impl Placement {
     pub fn check_sizes(&self, flat: &Flat) -> Result<(), Vec<Mistake>> {
         let wanted = self.function.as_str();
         let functions = self.reached(flat);
-        // a path with a dot is a weight in a group: these are the same in every run
-        let weights = functions.iter().flat_map(|f| &f.inputs).filter(|i| i.path.contains('.')).flat_map(|i| &i.value.axes).map(|(a, _)| a.as_str()).collect();
+        // the weights in a group are the same in every run
+        let weights = functions.iter().flat_map(|f| &f.inputs).filter(|i| !i.is_direct()).flat_map(|i| &i.value.axes).map(|(a, _)| a.as_str()).collect();
         let mut c = Check { wanted, flat, weights, sizes: flat.sizes.iter().chain(&flat.bounds).map(|(a, n)| (a.as_str(), *n)).collect(), missing: HashSet::new(), found: vec![] };
         for f in functions {
             for i in &f.inputs {

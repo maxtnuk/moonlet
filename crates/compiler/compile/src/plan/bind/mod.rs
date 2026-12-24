@@ -13,7 +13,7 @@ use crate::placement::Placement;
 use crate::plan::table::{AxisId, LevelId, Table, ValueId};
 use crate::plan::{AxisInfo, FunctionInfo, LevelInfo, Plan, ValueInfo};
 use moonlet::{Name, Topology};
-use moonlet_logical::flat::FlatFunction;
+use moonlet_logical::flat::{FlatFunction, Value};
 use moonlet_logical::{near, Flat, Pos, Problem, MAX_PROBLEMS};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -138,13 +138,15 @@ impl<'a> Binder<'a> {
         for f in self.reached.clone() {
             let mut values = Table::new();
             for i in &f.inputs {
-                let axes = i.value.axes.iter().map(|(a, n)| self.axis(a, n.or(sizes.get(a.as_str()).copied()))).collect::<Result<_, _>>()?;
+                let mut axes = |v: &'a Value| v.axes.iter().map(|(a, n)| self.axis(a, n.or(sizes.get(a.as_str()).copied()))).collect::<Result<_, _>>();
+                let whole = i.whole.as_ref().map(|w| Ok::<_, Problem>((w.name.clone(), axes(w)?))).transpose()?;
+                let axes = axes(&i.value)?;
                 let entry = match &i.entry {
                     Some((a, n)) => Some((self.axis(a, sizes.get(a.as_str()).copied())?, *n)),
                     None => None,
                 };
                 let elem = i.value.elem.clone();
-                let _: ValueId = values.add(ValueInfo { name: i.value.name.clone(), path: i.path.clone(), entry, axes, elem, own: vec![] });
+                let _: ValueId = values.add(ValueInfo { name: i.value.name.clone(), path: i.path.clone(), direct: i.is_direct(), entry, whole, axes, elem, own: vec![] });
             }
             for s in &f.steps {
                 let repeated = s.compute.repeats().map(|(_, axis)| axis);

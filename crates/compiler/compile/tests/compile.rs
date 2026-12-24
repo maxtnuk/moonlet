@@ -436,8 +436,8 @@ fn layers() {
     let model = "layer(x : {t:8, h:4}, w : {h}, all : {h}):\n  a = x * w\n  return a * all\n\nf(x : {t:8, h:4}, w : {n:2, h}, all : {h}):\n  first = x * all\n  y = repeat layer over n (first ; w, all)\n  z = y + first\n  return z\n";
     let s = system(four_chips(model, "  chip: t\n")).to_string();
     let want = "  chip:ld1: load x ← ext → x : {t:8/chip, h:4} f32
-  chip:ld1@0: load w@0 ← ext → w@0 : {h:4} f32 ^
-  chip:ld1@1: load w@1 ← ext → w@1 : {h:4} f32 ^
+  chip:ld1@0: load w[n:2=0, h] ← ext → w@0 : {h:4} f32 ^
+  chip:ld1@1: load w[n:2=1, h] ← ext → w@1 : {h:4} f32 ^
   chip:ld2: load all ← ext → all : {h:4} f32 ^
   chip:e1: mul x[t/chip, h], all[h] → first : {t:8/chip, h:4} f32  after(chip:ld1, chip:ld2)
   chip:e1@0: mul first[t/chip, h], w@0[h] → a@0 : {t:8/chip, h:4} f32  after(chip:e1, chip:ld1@0)
@@ -472,9 +472,9 @@ fn divided_layers() {
     };
     let two = "level node = chip × 2  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n";
     let want = "  chip:ld1: load x ← ext → x : {t:8/chip, h:4} f32 ^node @node:0
-  chip:ld1@0: load w@0 ← ext → w@0 : {h:4} f32 ^ @node:0
-  chip:ld1@1: load w@1 ← ext → w@1 : {h:4} f32 ^ @node:1
-  chip:ld1@2: load w@2 ← ext → w@2 : {h:4} f32 ^ @node:1
+  chip:ld1@0: load w[n:3=0, h] ← ext → w@0 : {h:4} f32 ^ @node:0
+  chip:ld1@1: load w[n:3=1, h] ← ext → w@1 : {h:4} f32 ^ @node:1
+  chip:ld1@2: load w[n:3=2, h] ← ext → w@2 : {h:4} f32 ^ @node:1
   chip:ld2: load c ← ext → c : {h:4} f32 ^
   chip:ld3: load o ← ext → o : {h:4} f32 ^ @node:1
 ";
@@ -506,7 +506,7 @@ fn divided_layers_that_are_written_out() {
     let s = system(four_chips(model, "  chip: n (1·1·1·1)\n")).to_string();
     for k in 1..4 {
         assert_eq!(s.lines().filter(|l| l.contains(": send") && l.contains(&format!("from={} to={k}", k - 1))).count(), 2, "{s}");
-        assert!(s.lines().any(|l| l.contains(&format!("load w_l{k} ")) && l.ends_with(&format!("@chip:{k}"))), "{s}");
+        assert!(s.lines().any(|l| l.contains(&format!("load w[n:4={k}, h] ")) && l.ends_with(&format!("@chip:{k}"))), "{s}");
     }
 }
 
@@ -516,7 +516,7 @@ fn layers_of_two_axes() {
     let functions = ["enc", "layer", "dec"].map(|n| format!("{n}(x : {{t:8, h:4}}, w : {{h}}):\n  return x * w\n\n")).concat();
     let model = functions + "f(x : {t:8, h:4}, a : {m:3, h}, b : {n:4, h}, c : {m, h}):\n  y = repeat enc over m (x ; a)\n  z = repeat layer over n (y ; b)\n  return repeat dec over m (z ; c)\n";
     let s = system(four_chips(&model, "  chip: n\n")).to_string();
-    for (name, k) in [("a@0", 0), ("a@2", 0), ("b@0", 0), ("b@3", 3), ("c@0", 3), ("c@2", 3)] {
+    for (name, k) in [("a[m:3=0, h]", 0), ("a[m:3=2, h]", 0), ("b[n:4=0, h]", 0), ("b[n:4=3, h]", 3), ("c[m:3=0, h]", 3), ("c[m:3=2, h]", 3)] {
         assert!(s.lines().any(|l| l.contains(&format!("load {name} ")) && l.ends_with(&format!("@chip:{k}"))), "{name}: {s}");
     }
     assert_eq!(s.matches(": send").count(), 3, "{s}");
@@ -808,4 +808,16 @@ fn an_element_type_from_outside(model: &str, want: &[&str]) {
 fn cells_that_share_a_scale_stay_together(model: &str, lines: &str, want: &str) {
     let e = refused(scaled(model, lines));
     assert!(e.contains(want), "{e}");
+}
+
+/// Weights in a group have a file for each layer, as a program in PyTorch has a tensor for each. Only what the function gets by itself is one file.
+#[test_case("params W:\n  w : {h}\n\n", "p : W over layer", "layer (x, p)", "load p_w@1 ← ext → p_w@1 "; "a group for each layer")]
+#[test_case("params W:\n  w : {layer, h}\n\n", "p : W", "layer (x, p.w)", "load p_w@1 ← ext → p_w@1 "; "a weight with the axis of the layers")]
+#[test_case("params W:\n  w : {layer, h}\n\n", "p : W", "layer[0..2] (x, p.w)", "load p_w_l1 ← ext → p_w_l1 "; "a weight whose layers are written out")]
+#[test_case("", "w : {h, layer}", "layer (x, w)", "load w[h, layer:4=1] ← ext → w@1 "; "an input whose last axis is that of the layers")]
+fn files_of_layers(group: &str, input: &str, repeat: &str, line: &str) {
+    let own = if input.contains("over") { "p.w" } else { "p" };
+    let model = format!("dim layer:4, h:4\n\n{group}one(x, p{}):\n  return x * {own}\n\nf(x : {{h}}, {input}):\n  return repeat one over {repeat}\n", if input.contains("over") { " : W" } else { "" });
+    let s = system(four_chips(&model, "")).to_string();
+    assert!(s.contains(line), "{s}");
 }

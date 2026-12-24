@@ -16,8 +16,8 @@ place net on G:
 $ moonlet compile pipeline.place.moonlet | sed -n '/^program/,$p'
 program
   chip:ld1: load x ← ext → x : {tok:8, h:4} f32 ^ @node:0
-  chip:ld1@0: load w@0 ← ext → w@0 : {h:4} f32 ^ @node:0
-  chip:ld1@1: load w@1 ← ext → w@1 : {h:4} f32 ^ @node:1
+  chip:ld1@0: load w[layer:2=0, h] ← ext → w@0 : {h:4} f32 ^ @node:0
+  chip:ld1@1: load w[layer:2=1, h] ← ext → w@1 : {h:4} f32 ^ @node:1
   chip:e1@0: mul x[tok, h], w@0[h] → mul@0 : {tok:8, h:4} f32 ^ @node:0  after(chip:ld1, chip:ld1@0)
   chip:e2@0: silu mul@0[tok, h] → step@0 : {tok:8, h:4} f32 ^ @node:0  after(chip:e1@0)
   ib:sd1@0: send step@0 group=node from=0 to=1 → step@0.to1 : {tok:8, h:4} f32 ^ @node:1  after(chip:e2@0)
@@ -27,6 +27,8 @@ program
 ```
 
 Node 0 computes layer 0 and sends the result, and only node 1 has the answer.
+
+`w` is one file, `w.npy`, with the weights of both layers. `load w[layer:2=1, h]` reads only layer 1 of it, so each node holds only its own layers. Weights in a group (`params`) have [a file for each layer](../models/layers.md#files).
 
 `node: layer` gives every node a block of layers. What a layer computes, and the weights that only it reads, are then only on the devices of its node: `@node:0` in the type. The rest follows from who reads what:
 

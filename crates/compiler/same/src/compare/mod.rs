@@ -208,10 +208,10 @@ impl<'a> Comparison<'a> {
     fn load(&mut self, i: &Instr) -> Result<Id, Problem> {
         let Loaded { source, ty, entry } = &i.loaded().expect("it is a load");
         let name = source.base.as_str();
-        let Some(input) = self.model.function.inputs.iter().find(|i| i.value.name == name) else {
+        let mut inputs = self.model.function.inputs.iter().map(|i| (i, i.whole.as_ref().unwrap_or(&i.value)));
+        let Some((input, v)) = inputs.find(|(_, v)| v.name == name) else {
             return Err(Problem::error(self.model.function.site.pos, format!("the system loads {source}, but the model has no input {name}")));
         };
-        let v = &input.value;
         let size = |axis: &str, n: Option<usize>| n.or_else(|| self.model.flat.bounds.iter().find(|(a, _)| a == axis).map(|x| x.1));
         let mut want: Vec<(String, Option<usize>)> = v.axes.iter().map(|(a, n)| (a.clone(), size(a, *n))).collect();
         let have: Vec<(String, Option<usize>)> = ty.axes.iter().map(|a| (a.name.to_string(), a.size.actual().or(a.size.bound()))).collect();

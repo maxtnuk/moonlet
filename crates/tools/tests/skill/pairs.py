@@ -19,7 +19,7 @@ sys.path.insert(0, str(page.parent / "scripts"))
 
 import torch
 import torch.nn.functional as F
-from check import PART, Model, Run, Stop, assign, compare
+from check import Model, Run, Stop, assign, compare
 from names import Table
 
 
@@ -31,17 +31,6 @@ def numbers(axes, kind):
     return torch.randn(shape)
 
 
-def whole(inputs):
-    """What `repeat` reads in parts, x_l0 and x_l1, is one tensor for PyTorch."""
-    all_ = {}
-    for name, (axes, kind) in inputs.items():
-        if m := re.search(PART, name):
-            all_[name[: m.start()]] = ([("part", str(int(m[1]) + 1)), *axes], kind)
-        else:
-            all_[name] = (axes, kind)
-    return all_
-
-
 def pair(f, name, text, folder):
     (file := folder / "pair.logical.moonlet").write_text(text)
     work = Path(tempfile.mkdtemp(dir=folder))
@@ -49,8 +38,8 @@ def pair(f, name, text, folder):
     with contextlib.redirect_stdout(io.StringIO()):  # the warnings
         model = Model(options, work)
     for seed in range(3):
-        run = Run(lambda: (f, tuple(numbers(*of) for of in whole(model.inputs).values())), seed)
-        names = {a: b for a, b in zip([own[0] for own, _ in run.given], whole(model.inputs), strict=True) if a != b}
+        run = Run(lambda: (f, tuple(numbers(*of) for of in model.inputs.values())), seed)
+        names = {a: b for a, b in zip([own[0] for own, _ in run.given], model.inputs, strict=True) if a != b}
         lines, same = compare(model, run, model.run(assign(model, run, Table(names))[0]), [])
         if not same or model.open or len(run.results) != len(model.returns):
             raise Stop("; ".join(lines + model.open) + f" ({len(run.results)} results in PyTorch)")

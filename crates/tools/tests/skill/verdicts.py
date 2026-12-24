@@ -71,7 +71,7 @@ CASES = [
         "add(s, x):\n  return s + x, s + x\n\nf(x : {t:4, h:4}, start : {} i32):\n"
         "  s, all = repeat add over t (x[t=0] * 0 ; x)\n  return all + convert(start, to=f32)\n",
         0,
-        "x_l0 and x_l1 exchanged: noticed",
+        "x[t=0] and x[t=1] exchanged: noticed",
     ),
     (
         "a weight with two axes in one dimension",
@@ -97,6 +97,23 @@ CASES = [
         "f(x : {t:5, h:6}, q : {heads:2, hd:3, h}):\n  return x *[h] q\n",
         2,
         "names: q has the shape [8, 6] and the axes [heads·hd, h], and q of the model is {heads:2, hd:3, h:6}",
+    ),
+    (
+        "a tensor for each layer, and one input for all of them",
+        "def f(x, a, b, c):\n    for w in (a, b, c): x = nn.functional.silu(x * w)\n    return x\n"
+        "def example(): return f, (torch.randn(6), torch.randn(6), torch.randn(6), torch.randn(6))\n"
+        "names = {'a': 'w@0', 'b': 'w@1', 'c': 'w@2'}",
+        "one(x, w):\n  return silu(x * w)\n\nf(x : {h:6}, w : {layer:3, h}):\n  return repeat one over layer (x, w)\n",
+        0,
+        "w[layer=0] and w[layer=2] exchanged: noticed",
+    ),
+    (
+        "a layer of the module that has no tensor",
+        "def f(x, a, b):\n    for w in (a, b): x = nn.functional.silu(x * w)\n    return x\n"
+        "def example(): return f, (torch.randn(6), torch.randn(6), torch.randn(6))\nnames = {'a': 'w@0', 'b': 'w@2'}",
+        "one(x, w):\n  return silu(x * w)\n\nf(x : {h:6}, w : {layer:3, h}):\n  return repeat one over layer (x, w)\n",
+        2,
+        "w has 3 entries of layer, and the module has tensors for 0, 2",
     ),
     (
         "a stack of weights with two axes in one dimension",
