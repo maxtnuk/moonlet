@@ -58,24 +58,28 @@ def pair(f, name, text, folder):
             raise Stop("; ".join(lines + unproven) + f" ({len(run.results)} results in PyTorch)")
 
 
-def main():
+def pairs(only=()):
+    """Every function in PyTorch, its name, and the model file with the function of the same name."""
     blocks = re.findall(r"^```(python|text)\n(.*?)^```$", page.read_text(), re.MULTILINE | re.DOTALL)
+    for (kind, code), (after, text) in zip(blocks, blocks[1:]):
+        if kind == "python" and after == "text":
+            space = {"torch": torch, "F": F, "math": math}
+            exec(compile(code, page.name, "exec"), space)
+            for name in re.findall(r"^def ([a-z]\w*)", code, re.MULTILINE):
+                if not only or name in only:
+                    yield space[name], name, text
+
+
+def main():
     wrong, count = 0, 0
     with tempfile.TemporaryDirectory(prefix="moonlet-pairs-") as folder:
-        for (kind, code), (after, text) in zip(blocks, blocks[1:]):
-            if kind != "python" or after != "text":
-                continue
-            space = {"torch": torch, "F": F, "math": math}
-            exec(code, space)
-            for name in re.findall(r"^def (\w+)", code, re.MULTILINE):
-                if sys.argv[3:] and name not in sys.argv[3:]:
-                    continue
-                count += 1
-                try:
-                    pair(space[name], name, text, Path(folder))
-                except Stop as e:
-                    wrong += 1
-                    print(f"{name}: {e}")
+        for f, name, text in pairs(sys.argv[3:]):
+            count += 1
+            try:
+                pair(f, name, text, Path(folder))
+            except Stop as e:
+                wrong += 1
+                print(f"{name}: {e}")
     print(f"{count - wrong} of {count} pairs are the same")
     return 1 if wrong or not count else 0
 

@@ -322,7 +322,7 @@ grouped(q : {head, tok, hd}, k : {kv, t, hd}, v : {kv, t, hd}):
 First see how the module pairs the cells of a head: halves (`x1, x2 = x.chunk(2, -1)`, then `cat((-x2, x1))`), or neighbours (`x[..., 0::2]` and `x[..., 1::2]`, or `view_as_complex`). `rotate_half(x, axis=r)` makes (-b, a) of (a, b).
 
 ```python
-def halves(x):
+def by_halves(x):
     tok, hd = x.shape[-2:]
     freq = 1.0 / 10000 ** (torch.arange(0, hd, 2).float() / hd)
     angle = torch.outer(torch.arange(tok).float(), freq).repeat(1, 2)
@@ -346,11 +346,14 @@ def from_start(x, pos):                      # the positions are given: a start,
 ```text
 dim head:3, tok:4, hd:6, r:2, j:3
 
-halves(x : {head, tok, hd}):
-  x = unflatten(x, hd -> r, j)
+turned(x, angle):
+  other = rotate_half(x, axis=hd)
+  y = unflatten(x, hd -> r, j) * cos(angle) + unflatten(other, hd -> r, j) * sin(angle)
+  return flatten(y, r, j -> hd)
+
+by_halves(x : {head, tok, hd}):
   freq = exp(convert(position(j), to=f32) * (-9.210340371976184 / size(j)))
-  angle = outer(convert(position(tok), to=f32), freq)
-  return flatten(x * cos(angle) + rotate_half(x, axis=r) * sin(angle), r, j -> hd)
+  return turned(x, outer(convert(position(tok), to=f32), freq))
 
 neighbours(x : {head, tok, hd}):
   x = unflatten(x, hd -> j, r)
@@ -359,12 +362,11 @@ neighbours(x : {head, tok, hd}):
   return flatten(x * cos(angle) + rotate_half(x, axis=r) * sin(angle), j, r -> hd)
 
 from_start(x : {head, tok, hd}, pos : {tok} i32):
-  x = unflatten(x, hd -> r, j)
   freq = exp(convert(position(j), to=f32) * (-9.210340371976184 / size(j)))
-  angle = outer(convert(pos, to=f32), freq)
-  return flatten(x * cos(angle) + rotate_half(x, axis=r) * sin(angle), r, j -> hd)
+  return turned(x, outer(convert(pos, to=f32), freq))
 ```
 
+- For halves, write `rotate_half` with the whole axis `hd` and the angles without `hd`, as in `turned`. The values are the same with `axis=r`, or with `join(freq, freq, j, j -> hd)`, but `moonlet follow` does not recognise these in a run yet.
 - 9.210340371976184 is the natural logarithm of 10000, the base (`theta`) here. Compute that of your module, and write all digits: with another base the values are only a little off.
 - `position(tok)` counts from 0. If the module is given the positions, they are an input, as here. If it is given one number, the input has no axes: `start : {} i32`, and `pos = position(tok) + start`.
 
@@ -571,13 +573,13 @@ A loop over layers or tokens is a function for one round, and `repeat`:
 
 ```python
 def layers(x, w):                            # for layer in self.layers: x = layer(x)
-    for n in range(w.shape[0]):
+    for n in range(len(w)):
         x = x + F.silu(x @ w[n].T)
     return x
 
 def recurrence(state, x, g):                 # a state that goes on, and an output for each token
     out = []
-    for n in range(x.shape[0]):
+    for n in range(len(x)):
         state = state * g[n] + x[n]
         out.append(state * 3)
     return torch.stack(out), state

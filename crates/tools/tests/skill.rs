@@ -79,6 +79,15 @@ fn every_pair_is_the_same_in_pytorch() {
     }
 }
 
+/// The list of those that `moonlet follow` does not recognise is in the script.
+#[test]
+fn follow_says_of_the_pairs_what_it_said_before() {
+    let (follows, page) = (root().join("crates/tools/tests/skill/follows.py"), skill().join("operations.md"));
+    if let Some((good, said)) = python(&[follows.to_str().unwrap(), page.to_str().unwrap(), MOONLET]) {
+        assert!(good, "{said}");
+    }
+}
+
 #[test]
 fn check_says_what_is_wrong_and_what_is_not_proven() {
     let (cases, script) = (root().join("crates/tools/tests/skill/verdicts.py"), skill().join("scripts/check.py"));
