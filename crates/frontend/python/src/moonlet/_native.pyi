@@ -130,8 +130,12 @@ def constants(text: str) -> Constants:
 def wrong_constants(constants: Constants) -> str | None:
     """What is wrong with them."""
 
-type Lanes = tuple[float, float, float | None, list[tuple[str, float, str]]]
-"""One line after the other, overlapped, and the part of the communication that is hidden; and what is not: where, for how long, and why."""
+type Spans = list[tuple[int, list[int], float, float]]
+"""The number of an instruction, the devices that run it together, and from when to when."""
+
+type Lanes = tuple[float, float, float | None, list[tuple[str, float, str]], Spans, Spans]
+"""One line after the other, overlapped, and the part of the communication that is hidden; what is not: where, for how long, and why; and
+when every line runs, one after the other and overlapped."""
 
 def estimate(plan: str, constants: Constants, loaded: bool) -> tuple[list[tuple[str, str, float | None, str | None]], Lanes | None]:
     """For every instruction: where it is, its name, and its seconds or why there are none. If all have a time, then also when they

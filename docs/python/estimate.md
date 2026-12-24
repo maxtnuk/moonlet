@@ -73,6 +73,7 @@ A placement that cannot be compiled raises `ModelError`, which the example notes
 - **`seconds`**: each device does one line after the other, as those of `start` do.
 - **`overlapped`**: devices compute and communicate at the same time. Those of `start` do not. `hidden` is the part of the communication in which the device computes too, and `exposed` has the rest, with the reason. [How it is counted](../cost/overlap.md).
 - **`instructions`** has the time of each line, as `at`, `kind` and `seconds`.
+- **`spans(overlap=True)`** has when each line runs, as `at`, `devices`, `start` and `end`. With `overlap=False`, it is one line after the other. If layers are on different devices, or devices wait for different things, a line can have several spans.
 - **An instruction without a time** makes all of the first ones raise `ValueError`, which says what is missing. Otherwise the plan would look too fast. `known` is the sum of the others, and `unknown` has those without a time.
 
 **Nothing is measured.** The times were compared with real ones [only on one CPU](../cost/measured.md), never on a GPU or a real network, and there the order of two plans was wrong for 11 of 83 pairs. The overlap was compared with nothing.

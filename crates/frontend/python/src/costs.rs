@@ -2,7 +2,7 @@
 
 use moonlet::System;
 use moonlet_cost::models::Basic;
-use moonlet_cost::{CostModel, Loaded, Seconds, facts, schedule};
+use moonlet_cost::{CostModel, Fact, Loaded, Seconds, Times, facts, schedule};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use std::collections::BTreeMap;
@@ -35,8 +35,17 @@ pub(crate) fn wrong_constants(constants: Constants) -> Option<String> {
 /// Where an instruction is, its name, and its seconds or why there are none.
 type Timed = (String, &'static str, Option<Seconds>, Option<String>);
 
-/// One line after the other, overlapped, and the part of the communication that is hidden; and what is not: where, for how long, and why.
-type Lanes = (Seconds, Seconds, Option<f64>, Vec<(String, Seconds, String)>);
+/// The number of an instruction, the devices that run it together, and from when to when.
+type Spans = Vec<(usize, Vec<usize>, Seconds, Seconds)>;
+
+/// One line after the other, overlapped, and the part of the communication that is hidden; what is not: where, for how long, and why; and
+/// when every line runs, one after the other and overlapped.
+type Lanes = (Seconds, Seconds, Option<f64>, Vec<(String, Seconds, String)>, Spans, Spans);
+
+fn spans(all: &[Fact], known: &[Seconds], overlap: bool) -> Spans {
+    let times = Times::new(all, known, overlap);
+    (0..all.len()).flat_map(|line| times.spans(line).into_iter().map(move |s| (line, s.devices, s.start, s.end))).collect()
+}
 
 /// The times of all instructions, and when they run if all have one. With `loaded`, a `load` takes no time.
 #[pyfunction]
@@ -50,7 +59,7 @@ pub(crate) fn estimate(py: Python, plan: &str, constants: Constants, loaded: boo
         let known: Option<Vec<Seconds>> = times.iter().map(|t| t.as_ref().ok().copied()).collect();
         let lanes = known.map(|known| {
             let s = schedule(&all, &known);
-            (s.one_by_one, s.overlapped, s.hidden, s.exposed.into_iter().map(|e| (e.at.clone(), e.seconds, e.to_string())).collect())
+            (s.one_by_one, s.overlapped, s.hidden, s.exposed.into_iter().map(|e| (e.at.clone(), e.seconds, e.to_string())).collect(), spans(&all, &known, false), spans(&all, &known, true))
         });
         let timed = all.into_iter().zip(times).map(|(f, t)| (f.at, f.work.kind(), t.as_ref().ok().copied(), t.err().map(|e| e.to_string())));
         Ok((timed.collect(), lanes))

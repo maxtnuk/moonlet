@@ -77,6 +77,15 @@ def test_what_is_hidden():
     assert [x.at for x in e.exposed] == [sums[0].at, sums[2].at, sums[3].at]
     assert "waits for it" in e.exposed[0].why and "could be computed meanwhile" in e.exposed[0].why
     assert str(e) == f"{e.seconds:.3e} s, overlapped {e.overlapped:.3e} s, 25% of the communication hidden"
+    # the same numbers, from when every line runs
+    one, together = e.spans(overlap=False), e.spans(overlap=True)
+    assert max(s.end for s in one) == e.seconds and max(s.end for s in together) == e.overlapped
+    assert [s.at for s in together] == [i.at for i in e.instructions] and {s.devices for s in together} == {tuple(range(8))}
+    assert all(s.end - s.start == pytest.approx(i.seconds) for s, i in zip(together, e.instructions, strict=True))
+    # the hidden sum is on its way only while the devices compute
+    sent = next(s for s in together if s.at == sums[1].at)
+    computing = [s for s in together if s.at.startswith("chip:") and s.start < sent.end and s.end > sent.start]
+    assert sum(min(s.end, sent.end) - max(s.start, sent.start) for s in computing) == pytest.approx(sent.end - sent.start)
     alone = estimate(compile(Placement(MODEL, P.topology)), ALL)
     assert alone.hidden is None and alone.exposed == () and alone.overlapped == alone.seconds
     assert str(alone) == f"{alone.seconds:.3e} s, overlapped {alone.seconds:.3e} s"
@@ -87,6 +96,8 @@ def test_without_a_time_nothing_is_said_about_overlap():
     for name in ("seconds", "overlapped", "hidden", "exposed"):
         with pytest.raises(ValueError, match="1 of .* have no time"):
             getattr(e, name)
+    with pytest.raises(ValueError, match="1 of .* have no time"):
+        e.spans(overlap=True)
 
 
 def test_the_hardware(tmp_path):
