@@ -12,7 +12,7 @@
 
 use std::rc::Rc;
 use crate::cells::{CELLS, Cell, Cells, rounded, rounding};
-use crate::cells::arith::Budget;
+use crate::cells::arith::{Budget, holds};
 use crate::cells::number::{elem, is_integer, is_small, put};
 use crate::compute::uneven::{CELLWISE, Rows, Span, Uneven, is_attention};
 use crate::compute::{Computer, Step};
@@ -35,6 +35,14 @@ impl Computer<'_> {
         }
     }
 
+    pub(crate) fn cells_of(&self, arg: &str) -> Option<Cells> {
+        self.cells(self.call.arg(arg).tensor()?)
+    }
+
+    pub(crate) fn cells_or_number(&self, arg: &str, digit: f64) -> Option<Cells> {
+        self.call.arg(arg).number().map_or_else(|| self.cells_of(arg), |n| Some(Cells::text(n, digit)))
+    }
+
     pub(crate) fn made(&self, out: &Tensor) -> Option<Cells> {
         let number = |a: &str| self.call.arg(a).number();
         let whole = |a: &str| self.call.arg(a).whole();
@@ -42,10 +50,7 @@ impl Computer<'_> {
         let digit = rounding(elem)?;
         let op = self.op().trim_end_matches('_');
         let shape = &out.shape[..];
-        let operand = |a: &str| match self.call.arg(a) {
-            Arg::Tensor { tensor, .. } => self.cells(tensor),
-            a => Some(Cells::text(a.number()?, digit)),
-        };
+        let operand = |a: &str| self.cells_or_number(a, digit);
         let made = match op {
             "arange" => {
                 let (start, step) = (number("start").unwrap_or(0.0), number("step").unwrap_or(1.0));
@@ -135,15 +140,7 @@ impl Computer<'_> {
                         if x.cells.iter().chain(&*y.cells).any(|c| c.1 != 0.0) {
                             return None;
                         }
-                        let holds = |a: f64, b: f64| match op {
-                            "lt" => a < b,
-                            "le" => a <= b,
-                            "gt" => a > b,
-                            "ge" => a >= b,
-                            "eq" => a == b,
-                            _ => a != b,
-                        };
-                        Cells::new(shape, |i| (f64::from(holds(x.at(&i).0, y.at(&i).0)), 0.0))
+                        Cells::new(shape, |i| (f64::from(holds(op, x.at(&i).0, y.at(&i).0)), 0.0))
                     }
                     // of whole numbers `&` takes the bits
                     "bitwise_and" | "bitwise_or" if elem != "bool" => None,
@@ -170,7 +167,7 @@ impl Computer<'_> {
     fn rearranged(&self, op: &str, out: &Tensor) -> Option<Cells> {
         let n = out.shape.len();
         if op == "permute" {
-            let x = self.cells(self.call.arg("self").tensor()?)?;
+            let x = self.cells_of("self")?;
             let Arg::List(dims) = self.call.arg("dims") else { return None };
             let dims: Vec<usize> = dims.iter().map(|d| Some(d.whole()?.rem_euclid(n as i64) as usize)).collect::<Option<_>>()?;
             return Cells::new(&out.shape, |i| {

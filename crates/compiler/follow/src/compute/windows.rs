@@ -76,9 +76,15 @@ impl Computer<'_> {
         Some(self.slid(&slide, out).map_or(Made::Step(Step::Slide(slide)), |all| Made::Value(Ok(all))))
     }
 
-    fn sizes(&self, arg: &str) -> Option<Vec<usize>> {
+    pub(crate) fn sizes(&self, arg: &str) -> Option<Vec<usize>> {
         let Arg::List(all) = self.call.arg(arg) else { return None };
         all.iter().map(|n| usize::try_from(n.whole()?).ok()).collect()
+    }
+
+    /// PyTorch leaves the stride empty if it is the kernel.
+    pub(crate) fn stride(&self, kernel: &[usize]) -> Option<Vec<usize>> {
+        let stride = self.sizes("stride")?;
+        Some(if stride.is_empty() { kernel.to_vec() } else { stride })
     }
 
     /// `F.pad`, if it is not only more rows at the end, which are [`super::uneven`].
@@ -144,9 +150,8 @@ impl Computer<'_> {
     }
 
     fn pool(&self, dilation: &[usize], out: &Tensor, outside: f64) -> Option<(Vec<Piece>, Vec<Rows>)> {
-        let (kernel, stride) = (self.sizes("kernel_size")?, self.sizes("stride")?);
-        let stride = if stride.is_empty() { &kernel } else { &stride };
-        self.read_by(self.call.arg("self").tensor()?, [&kernel, stride, &self.sizes("padding")?, dilation], out, outside)
+        let kernel = self.sizes("kernel_size")?;
+        self.read_by(self.call.arg("self").tensor()?, [&kernel, &self.stride(&kernel)?, &self.sizes("padding")?, dilation], out, outside)
     }
 
     /// `conv(x)[..., :-3]`
