@@ -30,7 +30,7 @@
     <rect x="80" y="71" width="44" height="22" fill="#2f6fd0"/>
     <path d="M85.5 71v22M91 71v22M96.5 71v22M102 71v22M107.5 71v22M113 71v22M118.5 71v22M80 76.5h44M80 82h44M80 87.5h44" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
     <rect x="80" y="71" width="88" height="22" fill="none" stroke="#566171"/>
-    <text x="80" y="52" class="m"><tspan class="b">up</tspan> <tspan x="80" dy="68" class="d">hidden:4</tspan> <tspan x="80" dy="15" class="d">ffn:16/chip</tspan></text>
+    <text x="80" y="52" class="m"><tspan class="b">up</tspan> <tspan x="80" dy="68" class="d">hidden:4</tspan> <tspan x="80" dy="15" class="d">ffn:16</tspan></text>
     <text x="57" y="87" class="d mid">×</text>
     <path d="M42 146 L42 168" fill="none" stroke="#566171" stroke-width="1.6" stroke-linejoin="round"/>
     <path d="M42 172 l-4.5 -7 l9 0 z" fill="#566171"/>
@@ -39,12 +39,12 @@
     <rect x="12" y="200" width="44" height="44" fill="#2f6fd0"/>
     <path d="M17.5 200v44M23 200v44M28.5 200v44M34 200v44M39.5 200v44M45 200v44M50.5 200v44M12 205.5h44M12 211h44M12 216.5h44M12 222h44M12 227.5h44M12 233h44M12 238.5h44" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
     <rect x="12" y="200" width="88" height="44" fill="none" stroke="#566171"/>
-    <text x="12" y="192" class="m"><tspan class="b">wide</tspan> <tspan x="12" dy="68" class="d">tok:8</tspan> <tspan x="12" dy="15" class="d">ffn:16/chip</tspan></text>
+    <text x="12" y="192" class="m"><tspan class="b">wide</tspan> <tspan x="12" dy="68" class="d">tok:8</tspan> <tspan x="12" dy="15" class="d">ffn:16</tspan></text>
     <rect x="134" y="200" width="22" height="88" fill="#ffffff"/>
     <rect x="134" y="200" width="22" height="44" fill="#2f6fd0"/>
     <path d="M139.5 200v44M145 200v44M150.5 200v44M134 205.5h22M134 211h22M134 216.5h22M134 222h22M134 227.5h22M134 233h22M134 238.5h22" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
     <rect x="134" y="200" width="22" height="88" fill="none" stroke="#566171"/>
-    <text x="134" y="192" class="m"><tspan class="b">down</tspan> <tspan x="85" dy="112" class="d">ffn:16/chip</tspan> <tspan x="85" dy="15" class="d">hidden:4</tspan></text>
+    <text x="134" y="192" class="m"><tspan class="b">down</tspan> <tspan x="85" dy="112" class="d">ffn:16</tspan> <tspan x="85" dy="15" class="d">hidden:4</tspan></text>
     <text x="117" y="226" class="d mid">×</text>
     <path d="M42 288 L42 332" fill="none" stroke="#566171" stroke-width="1.6" stroke-linejoin="round"/>
     <path d="M42 336 l-4.5 -7 l9 0 z" fill="#566171"/>
@@ -53,7 +53,7 @@
     <rect x="31" y="346" width="22" height="44" fill="url(#part-2f6fd0)"/>
     <path d="M36.5 346v44M42 346v44M47.5 346v44M31 351.5h22M31 357h22M31 362.5h22M31 368h22M31 373.5h22M31 379h22M31 384.5h22" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
     <rect x="31" y="346" width="22" height="44" fill="none" stroke="#566171"/>
-    <text x="64" y="356" class="m"><tspan class="b">mlp.p</tspan> <tspan class="b" style="fill: #2f6fd0">+chip</tspan> <tspan x="64" dy="15" class="d">tok:8 hidden:4</tspan></text>
+    <text x="64" y="356" class="m"><tspan class="b">mlp.p</tspan> <tspan x="64" dy="15" class="d">tok:8 hidden:4</tspan></text>
     <text x="64" y="387" class="d">a part of the sum</text>
     <path d="M42 394 L42 420" fill="none" stroke="#6b4fa3" stroke-width="1.6" stroke-linejoin="round"/>
     <path d="M42 424 l-4.5 -7 l9 0 z" fill="#6b4fa3"/>
@@ -63,7 +63,7 @@
     <rect x="31" y="506" width="22" height="44" fill="#4b8f7a"/>
     <path d="M36.5 506v44M42 506v44M47.5 506v44M31 511.5h22M31 517h22M31 522.5h22M31 528h22M31 533.5h22M31 539h22M31 544.5h22" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
     <rect x="31" y="506" width="22" height="44" fill="none" stroke="#566171"/>
-    <text x="64" y="516" class="m"><tspan class="b">mlp</tspan> <tspan class="b" style="fill: #4b8f7a">^</tspan> <tspan x="64" dy="15" class="d">tok:8 hidden:4</tspan></text>
+    <text x="64" y="516" class="m"><tspan class="b">mlp</tspan> <tspan x="64" dy="15" class="d">tok:8 hidden:4</tspan></text>
     <text x="64" y="547" class="d">whole, on both</text>
   </g>
 
@@ -81,7 +81,7 @@
     <rect x="124" y="71" width="44" height="22" fill="#d9731a"/>
     <path d="M129.5 71v22M135 71v22M140.5 71v22M146 71v22M151.5 71v22M157 71v22M162.5 71v22M124 76.5h44M124 82h44M124 87.5h44" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
     <rect x="80" y="71" width="88" height="22" fill="none" stroke="#566171"/>
-    <text x="80" y="52" class="m"><tspan class="b">up</tspan> <tspan x="80" dy="68" class="d">hidden:4</tspan> <tspan x="80" dy="15" class="d">ffn:16/chip</tspan></text>
+    <text x="80" y="52" class="m"><tspan class="b">up</tspan> <tspan x="80" dy="68" class="d">hidden:4</tspan> <tspan x="80" dy="15" class="d">ffn:16</tspan></text>
     <text x="57" y="87" class="d mid">×</text>
     <path d="M42 146 L42 168" fill="none" stroke="#566171" stroke-width="1.6" stroke-linejoin="round"/>
     <path d="M42 172 l-4.5 -7 l9 0 z" fill="#566171"/>
@@ -90,12 +90,12 @@
     <rect x="56" y="200" width="44" height="44" fill="#d9731a"/>
     <path d="M61.5 200v44M67 200v44M72.5 200v44M78 200v44M83.5 200v44M89 200v44M94.5 200v44M56 205.5h44M56 211h44M56 216.5h44M56 222h44M56 227.5h44M56 233h44M56 238.5h44" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
     <rect x="12" y="200" width="88" height="44" fill="none" stroke="#566171"/>
-    <text x="12" y="192" class="m"><tspan class="b">wide</tspan> <tspan x="12" dy="68" class="d">tok:8</tspan> <tspan x="12" dy="15" class="d">ffn:16/chip</tspan></text>
+    <text x="12" y="192" class="m"><tspan class="b">wide</tspan> <tspan x="12" dy="68" class="d">tok:8</tspan> <tspan x="12" dy="15" class="d">ffn:16</tspan></text>
     <rect x="134" y="200" width="22" height="88" fill="#ffffff"/>
     <rect x="134" y="244" width="22" height="44" fill="#d9731a"/>
     <path d="M139.5 244v44M145 244v44M150.5 244v44M134 249.5h22M134 255h22M134 260.5h22M134 266h22M134 271.5h22M134 277h22M134 282.5h22" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
     <rect x="134" y="200" width="22" height="88" fill="none" stroke="#566171"/>
-    <text x="134" y="192" class="m"><tspan class="b">down</tspan> <tspan x="85" dy="112" class="d">ffn:16/chip</tspan> <tspan x="85" dy="15" class="d">hidden:4</tspan></text>
+    <text x="134" y="192" class="m"><tspan class="b">down</tspan> <tspan x="85" dy="112" class="d">ffn:16</tspan> <tspan x="85" dy="15" class="d">hidden:4</tspan></text>
     <text x="117" y="226" class="d mid">×</text>
     <path d="M42 288 L42 332" fill="none" stroke="#566171" stroke-width="1.6" stroke-linejoin="round"/>
     <path d="M42 336 l-4.5 -7 l9 0 z" fill="#566171"/>
@@ -104,7 +104,7 @@
     <rect x="31" y="346" width="22" height="44" fill="url(#part-d9731a)"/>
     <path d="M36.5 346v44M42 346v44M47.5 346v44M31 351.5h22M31 357h22M31 362.5h22M31 368h22M31 373.5h22M31 379h22M31 384.5h22" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
     <rect x="31" y="346" width="22" height="44" fill="none" stroke="#566171"/>
-    <text x="64" y="356" class="m"><tspan class="b">mlp.p</tspan> <tspan class="b" style="fill: #d9731a">+chip</tspan> <tspan x="64" dy="15" class="d">tok:8 hidden:4</tspan></text>
+    <text x="64" y="356" class="m"><tspan class="b">mlp.p</tspan> <tspan x="64" dy="15" class="d">tok:8 hidden:4</tspan></text>
     <text x="64" y="387" class="d">a part of the sum</text>
     <path d="M42 394 L42 420" fill="none" stroke="#6b4fa3" stroke-width="1.6" stroke-linejoin="round"/>
     <path d="M42 424 l-4.5 -7 l9 0 z" fill="#6b4fa3"/>
@@ -114,7 +114,7 @@
     <rect x="31" y="506" width="22" height="44" fill="#4b8f7a"/>
     <path d="M36.5 506v44M42 506v44M47.5 506v44M31 511.5h22M31 517h22M31 522.5h22M31 528h22M31 533.5h22M31 539h22M31 544.5h22" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
     <rect x="31" y="506" width="22" height="44" fill="none" stroke="#566171"/>
-    <text x="64" y="516" class="m"><tspan class="b">mlp</tspan> <tspan class="b" style="fill: #4b8f7a">^</tspan> <tspan x="64" dy="15" class="d">tok:8 hidden:4</tspan></text>
+    <text x="64" y="516" class="m"><tspan class="b">mlp</tspan> <tspan x="64" dy="15" class="d">tok:8 hidden:4</tspan></text>
     <text x="64" y="547" class="d">whole, on both</text>
   </g>
 
