@@ -18,6 +18,9 @@ impl<'a> Linker<'a> {
             if self.calls.iter().any(|(f, c)| !c.loops.is_empty() && self.entries(*f).contains(&v)) {
                 continue; // every round loads its own
             }
+            if self.in_stacks.contains_key(&v) {
+                continue; // that repeat loads it
+            }
             for copy in self.loads[&v].layers.map_or(vec![Which::Top], |n| (0..n).map(Which::Layer).collect()) {
                 let layer = if let Which::Layer(l) = copy { Some(l) } else { None };
                 self.load_one(v, copy, self.ir.loaded_by(v, layer), &mut all);
@@ -51,19 +54,19 @@ impl<'a> Linker<'a> {
     }
 
     /// What the file of an input is called, and the axes that it has if only one entry of it is read. An input that the function gets directly has one file
-    /// for all layers, and a weight has one for each. `stack`: the axis of the layers, if each reads its own entry.
+    /// for all layers, and a weight in a group has one for each, `p_w@1`. `stack`: the axis of the layers, if each reads its own entry.
     fn file(&self, v: ValueId, stack: Option<AxisId>, copy: Which) -> (ValueName, Vec<FileAxis>) {
         let plan = &self.ir.plan;
         let info = &plan.functions[TOP].values[v];
         // layers in layers can read an entry along two axes
         let mut entries = vec![];
         let (name, all) = match &info.whole {
-            Some((name, all)) => {
+            Some((name, all)) if info.direct => {
                 entries.extend(info.entry.map(|(axis, n)| (axis, Layer::Number(n))));
                 (Name::new(name).expect("a name of the model"), all)
             }
             None if info.direct && stack.is_some() => (local(&self.ir.bodies[TOP].values[v].name).base, &info.axes),
-            None => return (self.loaded(v, copy).0, vec![]),
+            _ => return (self.loaded(v, copy).0, vec![]),
         };
         entries.extend(stack.map(|axis| (axis, self.layer(copy).expect("each layer reads its entry"))));
         let of = |a: &AxisId| {
@@ -82,6 +85,9 @@ impl<'a> Linker<'a> {
 
     /// An input of the function that is placed, as the model reads it.
     pub(super) fn input(&self, v: ValueId, copy: Which) -> Made {
+        if let Some((stack, layer)) = self.in_stacks.get(&v) {
+            return self.input(*stack, Which::Layer(*layer));
+        }
         let (name, at) = self.loaded(v, copy);
         let Loaded { first_pad, pads, .. } = self.loads[&v];
         if pads == 0 {
@@ -94,7 +100,11 @@ impl<'a> Linker<'a> {
     /// What `load` gives.
     fn loaded(&self, v: ValueId, copy: Which) -> Made {
         let id = InstrId { name: Series::Load.id(self.loads[&v].number), layer: self.layer(copy) };
-        let name = ValueName { layer: self.layer(copy), ..local(&self.ir.bodies[TOP].values[v].name) };
+        let name = match &self.ir.plan.functions[TOP].values[v].own_file {
+            // like the entry of a layer in a repeat over all of them
+            Some((name, layer)) => ValueName { layer: Some(Layer::Number(*layer)), ..local(&Name::new(name).expect("a name of the model")) },
+            None => ValueName { layer: self.layer(copy), ..local(&self.ir.bodies[TOP].values[v].name) },
+        };
         (name, InstrRef { section: None, binary: self.leaf.clone(), id })
     }
 }
@@ -111,12 +121,15 @@ pub(super) struct Loaded {
 }
 
 impl Loaded {
-    /// Counts the instructions for the inputs, those without a layer and those with one by themselves. The last result is the number of
+    /// Counts the instructions for the inputs that are loaded by themselves, those without a layer and those with one by themselves. The last result is the number of
     /// `pad` instructions of both.
     pub(super) fn all(ir: &Divided) -> (HashMap<ValueId, Loaded>, [usize; 2]) {
-        let mut all = HashMap::new();
+        let (mut all, in_stacks) = (HashMap::new(), ir.in_stacks());
         let (mut loaded, mut padded) = ([0, 0], [0, 0]);
         for v in ir.plan.functions[TOP].values.ids() {
+            if in_stacks.contains_key(&v) {
+                continue;
+            }
             let layers = ir.repeats().find(|r| r.has_entry(v)).map(|r| r.layers);
             let k = layers.is_some() as usize;
             loaded[k] += 1;
@@ -132,6 +145,15 @@ impl Loaded {
 mod tests {
     use super::*;
     use crate::passes::testing::{context, looped, value};
+
+    /// A layer that a repeat loads is not counted again, and what comes after it has the next number.
+    #[test]
+    fn numbers_without_what_a_repeat_loads() {
+        let d = looped(&context(1, 2, ""), "dim layer:2\n\nparams P:\n  w : {h}\n\ng(x, w):\n  return x * w\n\nf(x : {t:7, h:4}, p : P over layer, z : {h}):\n  y = repeat g over layer (x ; p.w)\n  return repeat g over layer[1..1] (y ; p.w) * z\n");
+        let (all, _) = Loaded::all(&d);
+        assert_eq!((all[&value(&d, "x")].number, all[&value(&d, "z")].number, all.len()), (1, 2, 3));
+        assert_eq!(d.in_stacks(), HashMap::from([(value(&d, "p_w_l1"), (value(&d, "p_w"), 1))]));
+    }
 
     /// Inputs with and without a layer are counted by themselves, and `pad` instructions apart from `load`.
     #[test]

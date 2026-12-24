@@ -482,6 +482,42 @@ fn layers_that_gather_what_all_of_them_read(lines: &str, has: &str) {
     check_model(&this_test(), &model, NODES, "  node: layer\n  chip: h\n", &[has]);
 }
 
+/// Each layer of a weight in a group is one file with one name, `p_b@1`, whether its layers stay together, are written out, or both.
+#[test_case("return repeat g over layer (x ; w, p)", 4; "all layers")]
+#[test_case("return repeat g over layer[1..3] (x ; w, p)", 3; "some layers")]
+#[test_case("y = repeat g over layer (x ; w, p)\n  return repeat g over layer[1..2] (y ; w, p)", 4; "all layers, and some of them again")]
+#[test_case("y = repeat g over layer[1..2] (x ; w, p)\n  return repeat g over layer (y ; w, p)", 4; "some layers, and then all")]
+fn files_of_a_group(lines: &str, files: usize) {
+    let model = format!("params P:\n  b : {{h}}\n\ng(x, w, p):\n  return x * w + p.b\n\nf(x : {{t:4, h:6}}, w : {{layer:4, h}}, p : P over layer):\n  {lines}\n");
+    let dir = folder(&format!("compile-{}", this_test()));
+    std::fs::write(dir.join("f.logical.moonlet"), model).unwrap();
+    std::fs::write(dir.join("f.topo.moonlet"), NODES).unwrap();
+    let place = dir.join("f.place.moonlet");
+    // 6 is not a multiple of 4, so an entry is padded too
+    for divided in ["", "  chip: h\n", "  node: layer\n  chip: h\n"] {
+        std::fs::write(&place, format!("use f.logical.moonlet\nuse f.topo.moonlet\nplace f on G:\n{divided}")).unwrap();
+        for options in [&[][..], &["--loops"]] {
+            let (code, system, err) = moonlet(&[&["compile", s(&place)], options].concat());
+            assert_eq!(code, 0, "{err}");
+            let own: Vec<&str> = system.lines().filter_map(|l| l.split_once(": load p_b")?.1.split(' ').next()).collect();
+            // in a loop, one line loads those of all rounds
+            let kept = own.contains(&"@l");
+            assert!(!system.contains("p_b_l") && (kept || own.len() == files), "{divided}{options:?}\n{system}");
+            assert_eq!(kept, !options.is_empty() && lines.starts_with("return repeat g over layer ("), "{system}");
+        }
+    }
+}
+
+/// Layers in layers of a weight in a group: the outer layer is the number after `@`, and the inner one is in the name.
+#[test_case("params P:\n  b : {layer:3, sub:2, h}\n", "p : P", "p.b", "p_b"; "a weight with both axes")]
+#[test_case("params P:\n  b : {sub:2, h}\n", "p : P over layer", "p.b", "p_b"; "a group for each outer layer")]
+#[test_case("params Q:\n  b : {h}\n\nparams P:\n  s : Q over sub\n", "p : P over layer", "p.s.b", "p_s_b"; "a group in a group")]
+fn files_of_layers_in_layers(group: &str, input: &str, weight: &str, file: &str) {
+    let model = format!("dim layer:3, sub:2\n\n{group}\ninner(x, b):\n  return x * b + x\n\nouter(x, b):\n  return repeat inner over sub (x ; b)\n\nf(x : {{t:4, h:4}}, {input}):\n  return repeat outer over layer (x ; {weight})\n");
+    let own: Vec<String> = (0..2).flat_map(|sub| (0..3).map(move |l| format!("load {file}_l{sub}@{l} "))).collect();
+    check_model(&this_test(), &model, NODES, "  chip: h\n", &own.iter().map(|n| n.as_str()).collect::<Vec<_>>());
+}
+
 /// The same model with other placements has the same result, also by name, so that the files can be compared.
 #[test_case("", "net(x : {t:4, h:6}, v : {a:4, h}):\n  return repeat step over a (x ; v)\n", "a"; "one repeat")]
 #[test_case(OUTER, "net(x : {t:4, h:6}, v : {a:4, b:2, h}):\n  return repeat outer over a (x ; v)\n", "a"; "layers in layers")]

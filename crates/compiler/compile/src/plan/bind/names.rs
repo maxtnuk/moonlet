@@ -79,11 +79,11 @@ impl<'a> Binder<'a> {
         }
     }
 
-    /// The inputs that a line calls like this.
+    /// The inputs that a line calls like this. The layers of a weight in a group have no names of their own.
     pub(super) fn inputs_called(&self, x: &InputAxis) -> (String, Vec<ValueId>) {
         let path = x.input.iter().map(|p| p.as_str()).collect::<Vec<_>>().join(".");
         let f = &self.plan.functions[FunctionId::FIRST];
-        let found = f.values.ids().filter(|v| f.values[*v].path == path || f.values[*v].name == path).collect();
+        let found = f.values.ids().filter(|v| f.values[*v].path == path || f.values[*v].name == path && f.values[*v].own_file.is_none()).collect();
         (path, found)
     }
 

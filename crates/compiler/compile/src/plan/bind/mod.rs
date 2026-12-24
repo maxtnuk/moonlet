@@ -15,7 +15,7 @@ use crate::plan::{AxisInfo, FunctionInfo, LevelInfo, Plan, ValueInfo};
 use moonlet::{Name, Topology};
 use moonlet_logical::flat::{FlatFunction, Value};
 use moonlet_logical::{near, Flat, Pos, Problem, MAX_PROBLEMS};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 impl Placement {
     /// Checks a placement and says how every axis is divided. The second part of the result are warnings.
@@ -137,6 +137,9 @@ impl<'a> Binder<'a> {
         let sizes: HashMap<&str, usize> = flat.sizes.iter().map(|(a, n)| (a.as_str(), *n)).collect();
         for f in self.reached.clone() {
             let mut values = Table::new();
+            // what a repeat reads, and along which axis
+            let repeats = f.steps.iter().filter_map(|s| Some((s.compute.reads(), s.compute.repeats()?.1)));
+            let repeated: HashSet<(&str, &str)> = repeats.flat_map(|(reads, axis)| reads.into_iter().map(move |r| (r, axis.as_str()))).collect();
             for i in &f.inputs {
                 let mut axes = |v: &'a Value| v.axes.iter().map(|(a, n)| self.axis(a, n.or(sizes.get(a.as_str()).copied()))).collect::<Result<_, _>>();
                 let whole = i.whole.as_ref().map(|w| Ok::<_, Problem>((w.name.clone(), axes(w)?))).transpose()?;
@@ -145,8 +148,12 @@ impl<'a> Binder<'a> {
                     Some((a, n)) => Some((self.axis(a, sizes.get(a.as_str()).copied())?, *n)),
                     None => None,
                 };
+                let own_file = match (&i.whole, &i.entry) {
+                    (Some(w), Some((_, n))) if !i.is_direct() && !i.value.axes.iter().any(|(a, _)| repeated.contains(&(i.value.name.as_str(), a.as_str()))) => Some((w.name.clone(), *n)),
+                    _ => None,
+                };
                 let elem = i.value.elem.clone();
-                let _: ValueId = values.add(ValueInfo { name: i.value.name.clone(), path: i.path.clone(), direct: i.is_direct(), entry, whole, axes, elem, own: vec![] });
+                let _: ValueId = values.add(ValueInfo { name: i.value.name.clone(), path: i.path.clone(), direct: i.is_direct(), entry, own_file, whole, axes, elem, own: vec![] });
             }
             for s in &f.steps {
                 let repeated = s.compute.repeats().map(|(_, axis)| axis);

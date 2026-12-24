@@ -137,12 +137,22 @@ pub(crate) struct ValueInfo {
     pub(crate) entry: Option<(AxisId, usize)>,
     /// Whether it is an input that the function gets by itself, and not in a group of weights.
     pub(crate) direct: bool,
-    /// The input that it is this entry of, with all axes, if one file has all entries.
+    /// `p_w` and 1 for `p_w@1`, if it is entry 1 of a weight in a group: that has a file for each layer. Not if a repeat reads this value too, along another
+    /// axis: then these layers are the number, `p_w_l1@0`.
+    pub(crate) own_file: Option<(String, usize)>,
+    /// The input that it is this entry of, with all axes.
     pub(crate) whole: Option<(String, Vec<AxisId>)>,
     pub(crate) axes: Vec<AxisId>,
     pub(crate) elem: Elem,
     /// Axes that are divided differently here than in other values.
     pub(crate) own: Vec<(AxisId, Division)>,
+}
+
+impl ValueInfo {
+    /// What the system calls it, without the number of a layer.
+    fn base(&self) -> &str {
+        self.own_file.as_ref().map_or(&self.name, |(name, _)| name)
+    }
 }
 
 /// The layers that every group of devices computes.
@@ -222,10 +232,11 @@ impl Plan {
     }
 
     /// The inputs of a function and what every device needs of them. The layers are not in the types: an input with an entry for each
-    /// layer has that axis whole, and which devices need an input at all is not said.
+    /// layer has that axis whole, and which devices need an input at all is not said. A weight in a group is there once for each layer that was
+    /// written out, with the same name.
     pub fn inputs(&self, function: &str) -> Option<Vec<(&str, Type)>> {
         let f = self.functions.iter().find(|f| f.name == function)?;
-        Some(f.values.iter().map(|v| (v.name.as_str(), self.type_of(v))).collect())
+        Some(f.values.iter().map(|v| (v.base(), self.type_of(v))).collect())
     }
 
     /// How an axis is divided in a value.
@@ -242,7 +253,7 @@ impl Plan {
     /// ```
     pub fn divided_by(&self, input: &str, axis: &Name) -> Option<(Vec<Digit>, Pos)> {
         let a = self.axes.ids().find(|a| self.axes[*a].name == *axis)?;
-        let own = self.functions[FunctionId::FIRST].values.iter().find(|v| v.name == input);
+        let own = self.functions[FunctionId::FIRST].values.iter().find(|v| v.base() == input);
         let d = own.map_or(self.axes[a].division.as_ref(), |v| self.division(v, a)).filter(|d| !d.digits.is_empty())?;
         Some((self.names(&d.digits), d.line))
     }
@@ -393,6 +404,19 @@ mod tests {
         let text = "place f on G:\n  chip: (t:4 · h:2)\n  node: w.h\n";
         let found = plan(text).divided_by(input, &Name::new(axis).unwrap());
         found.map_or(String::new(), |(ds, at)| format!("{} by {}", ds.iter().map(Digit::to_string).collect::<Vec<_>>().join(" "), at.line(text).unwrap().1))
+    }
+
+    /// A weight of a group is called `p_w@1` also in layers that are written out, and what a placement says of it is found by that name.
+    #[test]
+    fn weights_of_layers_that_are_written_out() {
+        let model = "dim h:8, layer:4\nparams P:\n  w : {h}\ng(x, w):\n  return x * w\nf(x : {h}, p : P over layer, v : {layer, h}):\n  y = repeat g over layer[1..2] (x ; p.w)\n  return repeat g over layer[1..2] (y ; v)\n";
+        let topology = moonlet::Topology::parse("t", "level chip device\nlevel node = chip × 8  sw bw=9\n").unwrap();
+        let text = "place f on G:\n  chip: p.w.h\n";
+        let p = crate::passes::testing::plan(&crate::Context::new(text.parse().unwrap(), topology), model);
+        let all: Vec<String> = p.inputs("f").unwrap().into_iter().map(|(n, ty)| format!("{n} {ty}")).collect();
+        assert_eq!(all, ["x {h:8} f32 ^", "p_w {h:8/chip} f32", "p_w {h:8/chip} f32", "v_l1 {h:8} f32 ^", "v_l2 {h:8} f32 ^"]);
+        let line = |input: &str| p.divided_by(input, &Name::new("h").unwrap()).map(|(_, at)| at.line(text).unwrap().1);
+        assert_eq!((line("p_w"), line("v_l1")), (Some("chip: p.w.h".to_string()), None));
     }
 
     #[test_case("kc.p" => "kc"; "a partial sum of the input")]

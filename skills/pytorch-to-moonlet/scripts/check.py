@@ -55,7 +55,7 @@ STORED = {"f64": "<f8", "f32": "<f4", "f16": "<f2", "bf16": "<f4", "i64": "<i8",
 KINDS = {torch.float64: "f64", torch.float32: "f32", torch.float16: "f16", torch.bfloat16: "bf16"}
 MOST_PAIRS = 15
 MOST_STEPS = 12
-PART = re.compile(r"(?:@|_l)(\d+)$")
+PART = re.compile(r"@(\d+)$")
 VALUE = re.compile(r"(\S+) : \{(.*?)\} (\w+)")
 
 
@@ -379,7 +379,7 @@ def split(own, x, parts, axes):
 
 def assign(model, run, table):
     """The tensor of the module for each input of the model."""
-    # a weight that `repeat` reads has a number for each round: p_w@0, or p_w_l0. Another input is one file for all rounds, and the module can have
+    # a weight that `repeat` reads has a number for each round: p_w@0. Another input is one file for all rounds, and the module can have
     # a tensor for each
     parts = {}
     for name, (axes, kind) in model.inputs.items():
@@ -409,8 +409,6 @@ def assign(model, run, table):
                     give(part, own[0], y)
                 used = True
             m = re.search(PART, name)
-            if m and name not in model.inputs and int(m[1]) in parts.get(name[: m.start()], {}):
-                name = parts[name[: m.start()]][int(m[1])][0]
             one = None
             if m and name not in model.inputs and (stack := name[: m.start()]) in model.along:
                 name, one = stack, int(m[1])
