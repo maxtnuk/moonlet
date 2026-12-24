@@ -52,23 +52,19 @@
 
 ## Exchanges
 
-| In the plan | In the run |
-|---|---|
-| `all_reduce` | `all_reduce`; or `reduce_scatter` and `reduce_scatter_tensor`, if each rank goes on with its own piece of the sum, or an `all_gather` follows |
-| `all_gather` | `all_gather`; or `all_to_all` and `all_to_all_single` with parts of one size, if each rank goes on with its own piece of what the others have |
-| nothing | [`broadcast`](broadcast.md) of what every rank that takes part has in the plan anyway |
-| nothing | [`broadcast` or `scatter`](broadcast.md#each-rank-cuts-its-piece) of an input, of which each rank loads a piece in the plan |
-| `load` of a piece | a [whole input](weights.md#a-rank-that-reads-a-whole-weight), which the rank only cuts |
+An exchange of the plan can be the same one in the run, or [one of another kind](exchanges.md#an-exchange-of-another-kind) that gives every rank the same value. These are in no plan, and are understood too:
 
-With `all_gather` and a sum, `all_reduce` among zeros, and what the notes say: [Exchanges and their order](exchanges.md).
+- a [`broadcast`](broadcast.md) of what every rank that takes part has in the plan anyway
+- a [`broadcast` or `scatter`](broadcast.md#each-rank-cuts-its-piece) of an input, of which each rank loads a piece in the plan
+- reading a [whole input](weights.md#a-rank-that-reads-a-whole-weight), which the rank only cuts
 
 ## What to look out for
 
 - **Windows are known only as in the table.** With `x.unfold`, with `x[:, at]` for a table of numbers `at`, or with `torch.cat([torch.zeros(…), x])` in front of `F.conv1d`, the answer is `unclear`. Write `F.pad` for the zeros.
 - **Not understood** are a step of an `rmsnorm` that is used for something else, attention with another mask, and an entry that is taken after a product and not before it.
-- **Plans are refused** if they have sizes that are known only later, and other communication than `all_reduce`, `switch_reduce`, `all_gather` and `send` of whole values.
+- **Some plans are refused.** [Which ones](../status.md#following-a-pytorch-program).
 - **Numbers that are made without an input** are not compared step by step. Both sides are computed, with how far rounding can put each cell off, and a tensor is a value of the plan if it has the same cells. More than 262,144 cells are not computed: the angles of 4096 tokens with 64 cells each fit, and a mask of 512 × 512. Of a table or a mask that the plan does not have, only the result says whether it is wrong.
 - **Complex numbers** are read as pairs of real ones, for `view_as_complex`, `view_as_real`, `polar`, `complex`, the product and the sum of two complex tensors, and views. Others, such as `conj`, a quotient and a product with a real tensor, are not understood. An input can be complex too: it has one more axis in the plan, for the real and the imaginary part.
-- **A table that is made before the log begins**, such as `inv_freq` in a buffer, has no cells in the log. Either it is an input of the plan, `freq : {j}`, or the program makes it once more while the log is open: `model.rotary.inv_freq = make_inv_freq()` in the `with Log(…)`. `cos[:n]` of a table that is an input is `lookup cos axis=pos` with `position axis=tok`.
+- **A table that is made before the log begins**, such as `inv_freq` in a buffer, has no cells in the log. [What to do](record.md#what-to-look-out-for). `cos[:n]` of a table that is an input is `lookup cos axis=pos` with `position axis=tok`.
 - **A number in the text of the program** where the plan loads one is `unclear`, unless no number there gives the cells of the plan.
 - **If a line of the plan has `by=inf` or `by=-inf`,** only the cells of the result and a missing exchange make a run `different`.

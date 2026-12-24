@@ -34,7 +34,7 @@ The Python package, `pip install ./crates/frontend/python` in the folder of the 
 - **`names`** is for weights that the plan calls something else. See [Name the inputs and weights](names.md).
 - **`cells=True`** also writes the numbers of the inputs, as `rank<k>.<input>.npy`. Without them, nobody can say whether a rank has [the right piece of a weight](weights.md).
 - **One log is one call.** A second one is an error.
-- **A table that the model makes when it is built,** such as `inv_freq` of a rotary embedding, is older than the log, and the answer is `unclear`. Make it again while the log is open, with the same function: `layer.rotary.inv_freq = make_inv_freq()` before `y = layer(x)`. Or let the plan have it as an input.
+- **A table that the model makes when it is built,** such as `inv_freq` of a rotary embedding, is older than the log, and the answer is `unclear`. Make it again while the log is open, with the same function: `layer.rotary.inv_freq = make_inv_freq()` before `y = layer(x)`. Or let the plan have it as an input, `freq: {j}`.
 - **Only what runs is recorded.** Another branch, another size or another number of ranks needs another log.
 - **Use a new folder for each run.** `moonlet follow` reads all files in it that end in `.log`.
 

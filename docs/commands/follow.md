@@ -5,11 +5,11 @@
 ```console
 $ moonlet compile examples/llama-mlp --topo two-chips --place two-chips -o plan.system.moonlet
 examples/llama-mlp: model mlp, topology two-chips, placement two-chips
-$ moonlet follow plan.system.moonlet examples/llama-mlp/logs/no-reduce
-different
-  rank 0 1, distributed.py:34: the result is mlp.p, before the ranks added up their parts
-  rank 0 1: never does nvswitch:ar1: all_reduce of mlp.p
+$ moonlet follow plan.system.moonlet examples/llama-mlp/logs/right --inputs examples/llama-mlp/inputs
+matches
 ```
+
+If the run does something else, the answer names the rank and the line of its source: [an example](../pytorch.md).
 
 It reads all files in the folder that end in `.log`, one from each rank of one run. Rank k is device k of the plan.
 
