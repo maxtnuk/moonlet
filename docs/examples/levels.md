@@ -45,7 +45,7 @@ if __name__ == "__main__":
     compile(placement).show("eight-chips.html")
 ```
 
-`Mlp` has the weights of a layer, and `Stack` is one such group [for each layer](../python/layers.md). In the placement, `"rack": "layer"` gives each rack of the cluster its own layers.
+`Mlp` has the weights of a layer, and `Stack` is one such group [for each layer](../models/layers.md). In the placement, `"rack": "layer"` gives each rack of the cluster its own layers.
 
 ## What the chips send
 

@@ -26,7 +26,7 @@ def attention[tok, hidden, head, hd, t](
 - **`softmax`** goes along the renamed axis, `over=t`.
 - **`scale`** is a setting, here `hd**-0.5` with the number for `hd`.
 
-[Attention, divided by heads](../examples/attention.md) runs it on two chips. `moonlet.layers` has [an attention that is ready](../python/layers.md#layers-that-are-ready).
+[Attention, divided by heads](../examples/attention.md) runs it on two chips. `moonlet.layers` has [an attention that is ready](layers.md#layers-that-are-ready).
 
 ## The text of it
 

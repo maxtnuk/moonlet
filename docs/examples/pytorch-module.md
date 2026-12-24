@@ -62,6 +62,6 @@ The model is already divided over two chips here, with `{"chip": "ffn"}`. The re
 - **Build it small, with random weights.** No checkpoint is needed. This also works for a module of a library, such as a layer of a Hugging Face model.
 - **Give the tensors to `start` and `run`** as arrays of NumPy: `gate=module.gate_proj.weight.detach().numpy()`.
 - **Compare several inputs, also small numbers.** A wrong `eps` shows only there. A [script](../../skills/pytorch-to-moonlet/SKILL.md) does this for you, and exchanges all inputs of the same shape. It needs PyTorch, and reads the model from the file that `model.save` writes.
-- The [list of operations](../../skills/pytorch-to-moonlet/operations.md) has PyTorch and the same as the text of a model, in pairs. [All operations in Python](../python/operations.md) has their names in Python.
+- The [list of operations](../../skills/pytorch-to-moonlet/operations.md) has PyTorch and the same as the text of a model, in pairs. [All operations](../models/operations.md) has their names in Python too.
 
 Next: [find a sum that a PyTorch program forgot](missing-all-reduce.md), or [check your own program for two devices](../pytorch.md).

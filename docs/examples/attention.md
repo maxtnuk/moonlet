@@ -65,5 +65,5 @@ A head needs nothing from another head until the last product, which sums over t
 
 - For four heads on four chips, write `"head": 4` in the sizes and `.group("node", 4, "nvswitch")` in the topology, and give `q`, `k`, `v` and `o` four heads.
 - If the weights have the heads and their numbers in one axis, as in `nn.Linear`, the placement needs [three lines](../pytorch/attention.md).
-- `moonlet.layers` has [an attention that is ready](../python/layers.md#layers-that-are-ready).
+- `moonlet.layers` has [an attention that is ready](../models/layers.md#layers-that-are-ready).
 - [A cache of keys and values](cache.md) computes one token after the other.

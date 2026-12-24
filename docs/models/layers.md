@@ -27,7 +27,19 @@ def net[tok, hidden, ffn, layer](x: {tok, hidden}, p: Net[hidden, ffn, layer]) -
 model = build(net, {"tok": 8, "hidden": 4, "ffn": 16, "layer": 3})
 ```
 
-`Stack[layer, Mlp[…]]` is one `Mlp` for each `layer`. The body of the loop has to be one call, with what goes from layer to layer first. A name can be used again: `x = …` makes a new value, and the old one is out of reach. [Repeat a layer in Python](../python/layers.md) has settings, and layers that are ready.
+`Stack[layer, Mlp[…]]` is one `Mlp` for each `layer`. The body of the loop has to be one call, with what goes from layer to layer first. A name can be used again: `x = …` makes a new value, and the old one is out of reach. `p.layers[:4]` are the first four layers.
+
+Functions call each other as usual, also from other files, and with other axes than they were written with: the axes of the weights and shapes decide, and if they leave a choice, equal names do.
+
+## Settings
+
+Every input without a shape or weights is a setting, such as `cfg: Config`. An `if`, a `for` and arithmetic with settings are done by `build`, so only their result is in the text. This also writes out layers one by one: `for i in range(len(p.layers)): x = block(x, p.layers[i])`.
+
+A weight of the type `… | None` is only in the model if the model reads it. In [`examples/mixed.py`](../../crates/frontend/python/examples/mixed.py), one setting decides whether there are layers with experts.
+
+## Layers that are ready
+
+`moonlet.layers` has `norm`, `rope`, `attention`, `mlp` and `block`, and the weights `Attention`, `Mlp` and `Block`. `norm` and `block` have a setting `eps`, which is 1e-5 if you do not give it. `attention` and `block` need two more: `causal`, whether a token sees only those before it, and `scale`, the factor of the scores, which is `hd**-0.5` in most models. [`examples/llama.py`](../../crates/frontend/python/examples/llama.py) is all of Llama 3 in two dozen lines.
 
 ## The text of it
 

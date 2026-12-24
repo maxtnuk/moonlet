@@ -21,7 +21,7 @@ def test_pages():
     # a test of moonlet-tools runs what the other pages show
     mine = [b for p, all in blocks.items() if p == docs / "python.md" or p.parent == docs / "python" for b in all]
     shown = [b for kind, b in mine if kind == "console" and b.startswith("$ python ")]
-    assert len(shown) == 5
+    assert len(shown) == 4
     for b in shown:
         command, out = b.split("\n", 1)
         r = subprocess.run([sys.executable, *command.split()[2:]], cwd=ROOT.parents[2], capture_output=True, encoding="utf-8", check=True)

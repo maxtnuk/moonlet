@@ -4,7 +4,7 @@
 |---|---|
 | `x * 0.5` | `x * 0.5` |
 | `maximum(x, 0)` | `maximum(x, 0)` |
-| `x * scale`, with the [setting](../python/layers.md#settings) `scale: float` | `x * 0.5`: the number that `build` got |
+| `x * scale`, with the [setting](layers.md#settings) `scale: float` | `x * 0.5`: the number that `build` got |
 | | `x / sqrt(size(hd))` |
 
 In Python, a size is a number that you give to `build`, and arithmetic with settings is done there. The rest of this page is about the text, which can also compute with sizes.

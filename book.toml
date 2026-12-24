@@ -23,3 +23,6 @@ level = 0
 "/python/own-operations.html" = "../models/own-operations.html"
 "/python/limits.html" = "../models/limits.html"
 "/python/pieces.html" = "../placements/in-pieces.html"
+"/python/operations.html" = "../models/operations.html"
+"/python/layers.html" = "../models/layers.html"
+"/python/mistakes.html" = "../models/mistakes.html"

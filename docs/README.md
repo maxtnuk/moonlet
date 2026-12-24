@@ -65,7 +65,7 @@ Each of them is also a [text file](files.md), for other languages and for progra
 
 What you do not need at first is under "Advanced": [larger models](advanced/models.md), [other ways to divide](advanced/placements.md), [which placement is better](advanced/faster.md), and [adding](extending.md) an instruction or a device.
 
-To look something up: the [operations](python/operations.md) of a model, the [commands](commands.md), what does [not work yet](status.md), and the [specification](../SPEC.md).
+To look something up: the [operations](models/operations.md) of a model, the [commands](commands.md), what does [not work yet](status.md), and the [specification](../SPEC.md).
 
 ## What it does not do
 
