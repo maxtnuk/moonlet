@@ -1,53 +1,64 @@
 # A bias that is added twice
 
-A matrix product is divided over two chips, and each has a part of the sum. If the bias `b` is added before the parts are added up, it counts twice. People [reported this](https://github.com/pytorch/pytorch/issues/172485) for a real library. As a plan, it looks like this:
+A matrix product is divided over two chips, and each has a part of the sum. If the bias `b` is added before the parts are added up, it counts twice. People [reported this](https://github.com/pytorch/pytorch/issues/172485) for a real library.
 
-```console
-$ cp -r examples/reported-bugs/scalar-added-too-often bias && cd bias
-$ sed -n '/^program/,$p' wrong.system.moonlet
-program
-  chip:ld1: load x ← ext → x : {tok:4, h:6/chip} f64
-  chip:ld2: load W ← ext → W : {h:6/chip, c:3} f64
-  chip:ld3: load b ← ext → b : {c:3} f64 ^
-  chip:m1: matmul x[tok, h/chip], W[h/chip, c] contract=h → s.p : {tok:4, c:3} f64 +chip  after(chip:ld1, chip:ld2)
-  chip:a1: add s.p[tok, c], b[c] → y.p : {tok:4, c:3} f64 +chip  after(chip:ld3, chip:m1)
-  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {tok:4, c:3} f64 ^  after(chip:a1)
-  return y
+This is the model, which says nothing about parts:
+
+```python
+def layer[tok, h, c](x: {tok, h}, W: {h, c}, b: {c}) -> {tok, c}:
+    s = dot(x, W, over=h)
+    return s + b
+
+
+model = build(layer, {"tok": 4, "h": 6, "c": 3})
+chips = Topology("chip", node=Level(2, "nvswitch"))
+placement = Placement(model, chips, {"chip": "h"})
 ```
 
-The shapes are right, and PyTorch would run it. `moonlet check` does not accept it:
+The [file](../../crates/frontend/python/examples/bias.py) runs its plan, and then makes the mistake by hand:
 
 ```console
-$ moonlet check wrong.system.moonlet | head -2
-wrong.system.moonlet: 6 instructions, 1 violation, 0 notes
-  violation O3   chip:a1 (line 10): a partial sum must be reduced before it is read: {tok:4, c:3} f64 +chip, {c:3} f64
+$ cp crates/frontend/python/examples/bias.py .
+$ python bias.py
+the plan: True
+the mistake: False
+too much: [1.346 0.781 0.264] the bias: [1.346 0.781 0.264]
 ```
 
-`s.p` is `+chip`, a part of a sum, and `b` is `^`, the same on every chip. The two cannot be added. The right plan adds the parts up first:
-
-```console
-$ diff right.system.moonlet wrong.system.moonlet
-10,11c10,11
-<   nvswitch:ar1: all_reduce s.p group=chip op=sum order=[0 1] → s : {tok:4, c:3} f64 ^  after(chip:m1)
-<   chip:a1: add s[tok, c], b[c] → y : {tok:4, c:3} f64 ^  after(chip:ld3, nvswitch:ar1)
----
->   chip:a1: add s.p[tok, c], b[c] → y.p : {tok:4, c:3} f64 +chip  after(chip:ld3, chip:m1)
->   nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {tok:4, c:3} f64 ^  after(chip:a1)
+```python
+    # the mistake: each chip adds b to its part of the sum, and then the parts are added up
+    parts = [x[:, half] @ W[half] + b for half in (slice(0, 3), slice(3, 6))]
+    wrong = sum(parts)
+    print("the mistake:", np.allclose(wrong, x @ W + b, atol=1e-5))
+    print("too much:", np.round((wrong - y)[0], 3), "the bias:", np.round(b, 3))
 ```
 
-```console
-$ moonlet show right.system.moonlet --html bias.html
-bias.html: open it in a browser
-```
+The shapes are right, and PyTorch would run it. Every number of the result is too large by the bias.
+
+## What the plan does
+
+The compiler adds the parts up first:
 
 <!-- page: bias.html at step 1 -->
 
-- **step 1**: `chip:m1` makes `s.p`, a part of the sum on each chip: the striped sheets. In the wrong plan, each chip adds all of the bias to its part.
-- **step 2**: `nvswitch:ar1` adds the parts. In the wrong plan, it adds the two biases too.
-- **step 3**: `chip:a1` adds `b` to the whole `s`, once.
+- **step 1**: a `matmul` makes `s.p`, a part of the sum on each chip: the striped sheets. In the mistake, each chip adds all of the bias to its part.
+- **step 2**: an `all_reduce` adds the parts. In the mistake, it adds the two biases too.
+- **step 3**: an `add` of `b` to the whole `s`, once.
 
-The wrong plan has no page: `moonlet show --html` refuses it as `moonlet check` does.
+You did not write this order. A part of a sum and a whole value cannot be added, so the `all_reduce` has to come before.
 
-- [States of a value](../plan/states.md) has all marks such as `+chip` and `^`.
-- `moonlet compile` puts the `all_reduce` first by itself. The check is for plans that are written or changed by hand, or by another program.
-- The wrong plan was written by hand after the report, and is not code of that library. The [other reported mistakes](../../examples/reported-bugs/README.md) include two that this check does not find.
+## If the plan is wrong
+
+A plan can also be written or changed by hand, or by another program. This one adds the bias too early, and `moonlet check` does not accept it:
+
+```console
+$ cp examples/reported-bugs/scalar-added-too-often/wrong.system.moonlet .
+$ moonlet check wrong.system.moonlet | head -1
+wrong.system.moonlet: 6 instructions, 1 violation, 0 notes
+$ moonlet check wrong.system.moonlet | grep -o "a partial sum[^:]*"
+a partial sum must be reduced before it is read
+```
+
+A partial sum is what one chip has before the `all_reduce`. The rest of the line names the step, and [what each of its values is](../plan/states.md).
+
+The wrong plan was written by hand after the report, and is not code of that library. The [other reported mistakes](../../examples/reported-bugs/README.md) include two that this check does not find.
