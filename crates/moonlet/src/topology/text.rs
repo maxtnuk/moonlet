@@ -1,5 +1,3 @@
-//! Reading and canonical output of topology text.
-
 use super::{Bandwidth, ComputeLine, EdgeLine, ElementIndex, ElementLine, EndIndex, Endpoint, From, IndexStart, InsertLine, LevelLine, Link, MemoryLine, OverrideLine, Shape, Topology};
 use crate::types::{BinaryName, Name};
 use crate::error::{MemoryKindError, ParseError, ParseReason, TopologyError};

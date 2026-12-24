@@ -50,7 +50,6 @@ impl System {
 }
 
 impl SystemFile {
-    /// Whether there are loops in it.
     pub fn has_loops(&self) -> bool {
         self.sections.iter().flat_map(|s| &s.program.instrs).any(|p| matches!(p.instr.op.kind(), Kind::Loop { .. }))
     }

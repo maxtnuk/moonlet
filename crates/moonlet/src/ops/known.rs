@@ -33,7 +33,6 @@ pub struct Instructions {
     memories: MemoryKinds,
 }
 
-/// The standard ones.
 impl Default for Instructions {
     fn default() -> Instructions {
         Instructions::standard()
@@ -41,39 +40,33 @@ impl Default for Instructions {
 }
 
 impl Instructions {
-    /// Those that are always there.
     pub fn standard() -> Instructions {
         let computed = standard::all().into_iter().map(|d| (TypeId::of::<OpDef>(), d.into()));
         let others = collective::all().into_iter().chain(structure::all()).map(|d| (TypeId::of::<()>(), d));
         Instructions { all: computed.chain(others).map(|k: (TypeId, Def)| (k.1.name(), k)).collect(), dtypes: DTypes::standard(), memories: MemoryKinds::standard() }
     }
 
-    /// The element types.
     pub fn dtypes(&self) -> &DTypes {
         &self.dtypes
     }
 
-    /// To add an element type: `known.dtypes_mut().add(…)`.
     pub fn dtypes_mut(&mut self) -> &mut DTypes {
         &mut self.dtypes
     }
 
-    /// The kinds of memory.
     pub fn memories(&self) -> &MemoryKinds {
         &self.memories
     }
 
-    /// To add a kind of memory: `known.memories_mut().add(…)`.
     pub fn memories_mut(&mut self) -> &mut MemoryKinds {
         &mut self.memories
     }
 
-    /// The instruction with this name.
     pub fn find(&self, name: &str) -> Option<Def> {
         self.all.get(name).map(|k| k.1.clone())
     }
 
-    /// All names, sorted.
+    /// Sorted.
     pub fn names(&self) -> Vec<&'static str> {
         self.all.keys().copied().collect()
     }

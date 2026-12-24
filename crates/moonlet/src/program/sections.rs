@@ -108,7 +108,6 @@ impl SystemFile {
         })
     }
 
-    /// The number of the section with this name.
     pub fn section(&self, name: &Name) -> Option<usize> {
         self.sections.iter().position(|s| s.name() == Some(name))
     }

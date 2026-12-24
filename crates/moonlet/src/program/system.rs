@@ -29,7 +29,6 @@ pub struct System {
     pub returns: Vec<ValueName>,
 }
 
-/// The program of a [`System`].
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Program {
     /// Levels that the placement uses as several digits.
@@ -38,7 +37,6 @@ pub struct Program {
     pub instrs: Vec<Placed>,
 }
 
-/// An instruction and the binary that executes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Placed {
     pub binary: BinaryName,

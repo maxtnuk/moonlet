@@ -7,7 +7,6 @@ use crate::types::{
 };
 use std::fmt::{Display, Formatter, Result};
 
-/// Joins items with `sep` between them.
 pub(crate) fn list<T: Display>(f: &mut Formatter, items: &[T], sep: &str) -> Result {
     for (i, x) in items.iter().enumerate() {
         if i > 0 {

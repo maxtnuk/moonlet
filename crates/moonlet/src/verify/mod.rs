@@ -60,7 +60,6 @@ impl fmt::Display for SystemFinding {
 /// The result of [`System::verify`].
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SystemReport {
-    /// Broken rules.
     pub violations: Vec<SystemFinding>,
     /// Noted only: the rule is undecided, or SPEC defines no rule for the form.
     pub notes: Vec<SystemFinding>,
@@ -73,7 +72,6 @@ pub struct SystemReport {
 }
 
 impl System {
-    /// Checks it against the rules.
     /// `Err` if no levels can be taken from the topology. This does not happen for a [`System`] that was read from text.
     pub fn verify(&self) -> Result<SystemReport, TopologyError> {
         self.all().verify(Some(self.levels()?))

@@ -41,7 +41,6 @@ impl Net {
         }
     }
 
-    /// The path from one element to another. An error if there is none.
     pub fn path(&self, from: usize, to: usize) -> Result<Vec<Hop>, TopologyError> {
         let fast = self.speeds.iter().find_map(|s| self.shortest(from, to, |bw| bw >= Some(*s)));
         fast.or_else(|| self.shortest(from, to, |_| true))

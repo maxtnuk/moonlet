@@ -24,7 +24,6 @@ impl<'a> Part<'a> {
     }
 }
 
-/// A file: its topology, its definitions and its programs.
 pub(crate) struct Parts<'a> {
     pub(crate) topology: &'a Topology,
     pub(crate) ops: &'a [Arc<OpDef>],

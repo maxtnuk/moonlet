@@ -13,7 +13,6 @@ use crate::topology::{ElementId, LevelLine};
 use crate::types::{InstrRef, Name, ValueName};
 use thiserror::Error;
 
-/// A read error: where, and why.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[error("{file}:{line}:{} {reason}", if *.column > 0 { format!("{}:", .column) } else { String::new() })]
 pub struct ParseError {
@@ -102,10 +101,8 @@ pub enum DTypeError {
     /// Its [`block`](crate::DType::block) is 0.
     #[error("the groups of {name} have no cells")]
     Empty { name: String },
-    /// It says that values can be added, but also that their cells share a scale.
     #[error("cells of {name} share a scale, so two values cannot be added cell by cell")]
     Adds { name: String },
-    /// The name is taken.
     #[error("there is already another element type {name}")]
     Other { name: String },
 }
@@ -122,7 +119,6 @@ pub enum MemoryKindError {
     /// It is not a name, there are two of them, or the line needs it for something else.
     #[error("'{key}' cannot be a key of the kind of memory {name}")]
     Key { name: String, key: String },
-    /// The name is taken.
     #[error("there is already another kind of memory {name}")]
     Other { name: String },
 }
@@ -131,7 +127,6 @@ pub enum MemoryKindError {
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum OpError {
-    /// The table of instructions does not have it.
     #[error("unknown instruction '{name}'; define it with an 'op' line in the file, or register it in the program that reads the file (moonlet::ops::register)")]
     Unknown { name: String },
     #[error("operands or attributes do not fit the definition: {definition}")]
@@ -143,10 +138,8 @@ pub enum OpError {
     NoAttribute { op: &'static str, key: String },
     #[error("{op} has no op=")]
     NoReduceOp { op: &'static str },
-    /// The instruction has no attribute with this name that can have this value.
     #[error("{op} has no attribute '{key}' that can be {value}")]
     CannotBe { op: &'static str, key: String, value: Box<Attr> },
-    /// The attribute is there, but it is not of the kind asked for.
     #[error("{key}={value} is not {}", .want.asked())]
     Not { key: String, value: Box<Attr>, want: AttrKind },
 }
@@ -190,10 +183,8 @@ pub enum TopologyError {
     Ungrouped { below: Name, left: String },
     #[error("two levels group {below}")]
     GroupedTwice { below: Name },
-    /// `line` names a level that does not exist.
     #[error("no level {level}: {line}")]
     NoLevel { level: Name, line: String },
-    /// `line` does not fit the others.
     #[error("{reason}: {line}")]
     Line { reason: String, line: String },
     #[error("element {element} appears twice")]
@@ -208,7 +199,6 @@ pub enum TopologyError {
         .line.link.kind, .line.name, .line.name
     )]
     Uneven { edge: String, line: Box<LevelLine> },
-    /// No links connect the two elements.
     #[error("no path from {from} to {to}")]
     NoPath { from: String, to: String },
 }
@@ -219,13 +209,11 @@ pub enum TopologyError {
 pub enum GroupError {
     #[error(transparent)]
     Topology(#[from] TopologyError),
-    /// Not supported yet.
     #[error("named programs are not supported yet if groups of one level differ in size or link: level {line}")]
     Uneven { line: String },
-    /// Not supported yet.
     #[error("named programs are not supported yet if a level has no links of its own: {level}")]
     Inherited { level: Name },
-    /// Not supported yet: several programs can use a memory at the same time.
+    /// Several programs can use a memory at the same time.
     #[error("named programs are not supported yet if the topology has memory lines: {line}")]
     Memories { line: String },
     #[error("{kind} is not a kind of device; the topology says so with 'element {kind}[…] device'")]
@@ -253,7 +241,6 @@ pub enum UnrollError {
     Returned { first: Box<ValueName>, second: Box<ValueName> },
     #[error("without loops, the program would have more than {most} instructions")]
     TooLong { most: usize },
-    /// A loop whose rounds make pieces.
     #[error("the rounds of {line} make pieces of a value, and no instruction could cut and join them if each round had lines of its own")]
     Pieces { line: Box<InstrRef> },
     /// Only in a program that has violations.
@@ -298,7 +285,6 @@ impl DefinitionError {
 }
 
 impl TopologyError {
-    /// A line that does not fit the others.
     pub(crate) fn line(reason: impl Into<String>, line: &impl std::fmt::Display) -> TopologyError {
         TopologyError::Line { reason: reason.into(), line: line.to_string() }
     }

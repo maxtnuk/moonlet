@@ -14,7 +14,6 @@ pub struct Levels {
     pub switches: Vec<Switch>,
 }
 
-/// One level.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Level {
     pub name: Name,
@@ -36,7 +35,6 @@ pub struct Switch {
 }
 
 impl Levels {
-    /// The level with this name.
     pub fn level(&self, name: &Name) -> Option<&Level> {
         self.levels.iter().find(|l| l.name == *name)
     }

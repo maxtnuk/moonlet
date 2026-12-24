@@ -14,7 +14,6 @@ use std::fmt;
 pub struct Name(SmolStr);
 
 impl Name {
-    /// `None` if `s` is not a valid name.
     pub fn new(s: &str) -> Option<Name> {
         (!s.is_empty() && s.chars().all(Name::allows)).then(|| Name(s.into()))
     }
@@ -22,12 +21,10 @@ impl Name {
     pub fn allows(c: char) -> bool {
         c.is_alphanumeric() || c == '_'
     }
-    /// The name as text.
     pub fn as_str(&self) -> &str {
         &self.0
     }
 
-    /// The binary with this name.
     pub(crate) fn binary(&self) -> BinaryName {
         BinaryName(self.0.clone())
     }
@@ -38,11 +35,9 @@ impl Name {
 pub struct BinaryName(SmolStr);
 
 impl BinaryName {
-    /// `None` if `s` is not a valid name.
     pub fn new(s: &str) -> Option<BinaryName> {
         s.split('.').all(|p| Name::new(p).is_some()).then(|| BinaryName(s.into()))
     }
-    /// The name as text.
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -154,7 +149,6 @@ impl ValueName {
     }
 }
 
-/// Name and type of a value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Value {
     pub name: ValueName,
@@ -276,7 +270,6 @@ pub struct Digit {
 }
 
 impl Digit {
-    /// The whole level.
     pub(crate) fn whole(level: &Name) -> Digit {
         Digit { level: level.clone(), part: None }
     }
@@ -312,7 +305,6 @@ impl Placement {
         }
     }
 
-    /// The digits with this mark.
     pub(crate) fn marked(&self, kind: MarkKind) -> impl Iterator<Item = &Digit> {
         self.marks().iter().filter(move |m| m.kind == kind).map(|m| &m.digit)
     }
@@ -325,7 +317,6 @@ pub struct Mark {
     pub digit: Digit,
 }
 
-/// The kind of a [`Mark`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MarkKind {
     /// `^d`: whole (replicated) over d.
@@ -357,10 +348,8 @@ pub enum ReduceGroup {
     Stage { level: Name, sets: Vec<Vec<usize>> },
 }
 
-/// How a reduction combines values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReduceOp {
-    /// Addition.
     Sum,
 }
 

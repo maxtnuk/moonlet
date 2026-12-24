@@ -61,7 +61,6 @@ pub trait DType: Send + Sync {
         false
     }
 
-    /// How close a stored number is to the one that was computed.
     fn precision(&self) -> Precision;
 }
 
@@ -92,7 +91,6 @@ impl PartialEq for DTypeRef {
 /// How close a stored number is to the one that was computed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Precision {
-    /// Whole numbers.
     Whole,
     /// So many binary digits, with the leading one that is not stored: 53 for `f64`. If cells share a scale, those of the largest cell.
     Digits(u32),
@@ -197,17 +195,14 @@ static F32: LazyLock<DTypeRef> = LazyLock::new(|| Number { name: "f32", bytes: 4
 
 static I32: LazyLock<DTypeRef> = LazyLock::new(|| Number { name: "i32", bytes: 4, precision: Precision::Whole }.into());
 
-/// The element type `f64`.
 pub fn f64() -> Elem {
     Elem { dtype: F64.clone(), along: None }
 }
 
-/// The element type `f32`.
 pub fn f32() -> Elem {
     Elem { dtype: F32.clone(), along: None }
 }
 
-/// The element type `i32`.
 pub fn i32() -> Elem {
     Elem { dtype: I32.clone(), along: None }
 }
@@ -217,7 +212,6 @@ pub fn i32() -> Elem {
 #[derive(Debug, Clone)]
 pub struct DTypes(Table<DTypeRef>);
 
-/// The standard ones.
 impl Default for DTypes {
     fn default() -> DTypes {
         DTypes::standard()
@@ -241,7 +235,6 @@ impl DTypes {
         DTypes(all)
     }
 
-    /// The element type with this name.
     pub fn find(&self, name: &str) -> Option<DTypeRef> {
         self.0.find(name)
     }
@@ -251,7 +244,7 @@ impl DTypes {
         DTypeError::Unknown { name: name.to_string(), known: self.names().join(", ") }
     }
 
-    /// All names, sorted.
+    /// Sorted.
     pub fn names(&self) -> Vec<&str> {
         self.0.names()
     }

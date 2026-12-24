@@ -41,14 +41,12 @@ impl MemoryLine {
         self.keys.iter().find(|(k, _)| k.as_str() == key).map(|(_, n)| *n)
     }
 
-    /// The size in bytes.
     pub fn bytes(&self) -> u64 {
         self.kib.saturating_mul(1024)
     }
 }
 
 impl Topology {
-    /// The memory with this name.
     pub fn memory(&self, name: &Name) -> Option<&MemoryLine> {
         self.memories.iter().find(|m| m.name == *name)
     }

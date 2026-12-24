@@ -96,7 +96,6 @@ impl Sizes {
         Ok(Sizes(found.into_iter().map(|(a, (n, _))| (a, n)).collect()))
     }
 
-    /// The size of one axis.
     pub fn get(&self, axis: &str) -> Option<usize> {
         self.0.iter().find(|(a, _)| a.as_str() == axis).map(|(_, n)| *n)
     }

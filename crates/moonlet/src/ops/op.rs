@@ -1,5 +1,3 @@
-//! [`Op`]: what a line does.
-
 use super::{AttrDef, AttrKind, Def, find, Kind, REST};
 use crate::ir::decimal::Decimal;
 use crate::error::OpError;
@@ -103,7 +101,6 @@ impl Op {
         self.def.name()
     }
 
-    /// The instruction.
     pub fn def(&self) -> &Def {
         &self.def
     }
@@ -162,7 +159,6 @@ impl Op {
         self.def.syntax().attrs.iter().map(|d| d.key).zip(&self.attrs)
     }
 
-    /// The attribute `key`. An error if the definition has none.
     pub fn attr(&self, key: &str) -> Result<&Attr, OpError> {
         self.named_attrs().find(|(k, _)| *k == key).map(|(_, a)| a).ok_or_else(|| OpError::NoAttribute { op: self.mnemonic(), key: key.to_string() })
     }

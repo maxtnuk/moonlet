@@ -173,7 +173,6 @@ impl OpDef {
         read(text, op_def(known, signs)).map_err(|e| ParseReason::NotDefinition { text: text.to_string(), column: e.column, reason: e.reason.into() })
     }
 
-    /// The instruction name.
     pub fn name(&self) -> &'static str {
         self.syntax.name
     }
@@ -183,7 +182,6 @@ impl OpDef {
         self.operands.iter().map(|o| &o.name)
     }
 
-    /// How many results it has.
     pub fn results(&self) -> usize {
         self.results.len()
     }
@@ -255,7 +253,7 @@ impl OpDef {
         })
     }
 
-    /// `numbers` are the attributes that are no axes, with their kinds. Puts the parts of a definition together. An error if they contradict each other.
+    /// `numbers` are the attributes that are no axes, with their kinds.
     pub(crate) fn build(name: &'static str, operands: Vec<Slot>, numbers: Vec<(&'static str, AttrKind)>, results: Vec<(Pattern, Option<Elem>)>, clauses: Vec<Clause>) -> Result<OpDef, DefinitionError> {
         let (results, stored): (Vec<_>, Vec<_>) = results.into_iter().unzip();
         let mut vars: Vec<Var> = vec![];

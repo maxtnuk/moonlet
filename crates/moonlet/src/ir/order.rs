@@ -12,7 +12,6 @@ use std::fmt::{Display, Formatter, Result};
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ReduceOrder(Option<Vec<Addend>>);
 
-/// One summand.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Addend {
     /// The value of a device, by its place in the group.

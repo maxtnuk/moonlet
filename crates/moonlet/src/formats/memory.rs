@@ -47,7 +47,6 @@ pub trait MemoryKind: Send + Sync {
     /// The name in the text: letters, digits and `_`.
     fn name(&self) -> &str;
 
-    /// Who decides what is in it.
     fn filled_by(&self) -> FilledBy;
 
     /// The keys that a line can have after `size=`, such as `align`, in the order in which they are written. Each stands for a
@@ -156,7 +155,6 @@ impl MemoryKind for Plain {
 #[derive(Debug, Clone)]
 pub struct MemoryKinds(Table<MemoryKindRef>);
 
-/// The standard ones.
 impl Default for MemoryKinds {
     fn default() -> MemoryKinds {
         MemoryKinds::standard()
@@ -173,12 +171,11 @@ impl MemoryKinds {
         all
     }
 
-    /// The kind with this name.
     pub fn find(&self, name: &str) -> Option<MemoryKindRef> {
         self.0.find(name)
     }
 
-    /// All names, sorted.
+    /// Sorted.
     pub fn names(&self) -> Vec<&str> {
         self.0.names()
     }

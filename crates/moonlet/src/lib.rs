@@ -83,7 +83,6 @@ pub use text::{parse, print};
 pub use topology::Topology;
 pub use types::*;
 
-/// Runs the Rust example of the README.
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
 struct Readme;

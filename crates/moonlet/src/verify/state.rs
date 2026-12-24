@@ -80,7 +80,6 @@ impl State {
         State { axes: t.axes.clone(), elem: Stored::As(t.elem.clone()), partial, owner: t.owner.clone() }
     }
 
-    /// The axis with this name.
     pub fn axis(&self, name: &Name) -> Option<&Axis> {
         self.axes.iter().find(|a| a.name == *name)
     }

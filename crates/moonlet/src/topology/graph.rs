@@ -51,7 +51,6 @@ pub struct ElementId {
     pub index: Vec<usize>,
 }
 
-/// One link between two elements.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GraphEdge {
     pub a: ElementId,
@@ -400,7 +399,6 @@ impl<'a> Tree<'a> {
         all
     }
 
-    /// What group `a` at depth `i` contains.
     fn members(&self, i: usize, a: &[usize]) -> Vec<Vec<usize>> {
         let n = self.over(i, a).map_or(self.levels[i].count, |o| o.count);
         (0..n).map(|k| a.iter().copied().chain([k]).collect()).collect()

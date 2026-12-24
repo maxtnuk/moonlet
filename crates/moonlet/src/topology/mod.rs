@@ -47,7 +47,6 @@ pub struct LevelLine {
     pub sub: Name,
     pub count: usize,
     pub link: Link,
-    /// How the members are joined.
     pub shape: Shape,
 }
 
@@ -157,7 +156,6 @@ pub struct EndIndex {
 /// What an [`EndIndex`] starts from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IndexStart {
-    /// A number.
     Num(usize),
     /// `n`, `c`, or another name that takes the range of the `element` at that position.
     Var(Name),

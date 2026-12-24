@@ -6,7 +6,6 @@ use crate::types::{Axis, Digit, Operand, Size, Type};
 use crate::verify::{Expected, State, Stored, Transfer};
 
 impl Elems {
-    /// The element type of the results.
     pub(super) fn stored(self, op: &Op, made: &[&Type], t: &mut Transfer) -> Stored {
         let numbers = match self {
             Elems::Written => return Stored::Any,

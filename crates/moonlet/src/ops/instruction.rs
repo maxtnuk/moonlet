@@ -16,10 +16,8 @@ use std::sync::Arc;
 ///
 /// It must not have a state that changes, such as a counter behind a lock: many threads can ask the same one, and must get the same answers.
 pub trait Instruction: Send + Sync {
-    /// The name, and how a line is written.
     fn syntax(&self) -> &Syntax;
 
-    /// The name.
     fn name(&self) -> &'static str {
         self.syntax().name
     }
@@ -138,7 +136,6 @@ pub(crate) struct AttrDef {
     pub(crate) rule: Option<Rule>,
 }
 
-/// Where a `load` gets its value from.
 pub(crate) const FROM_OUTSIDE: &str = " ← ext";
 
 /// What an attribute can be. Each kind is one variant of [`Attr`](super::Attr), where there are examples.
@@ -208,7 +205,6 @@ impl Syntax {
         Syntax { more: true, ..self }
     }
 
-    /// Whether a line can have so many operands.
     pub(crate) fn takes(&self, operands: usize) -> bool {
         operands == self.operands || self.more && operands > self.operands
     }
@@ -240,12 +236,11 @@ impl Syntax {
         (there && !key.is_empty() && self.attrs.iter().all(|b| b.key != key)).then_some((key, field))
     }
 
-    /// Changes the number of results, which is 1 without this.
+    /// Without this, an instruction has one.
     pub fn results(self, results: usize) -> Syntax {
         Syntax { results, ..self }
     }
 
-    /// The instruction name.
     pub fn name(&self) -> &'static str {
         self.name
     }
@@ -293,7 +288,6 @@ impl<T: Instruction + 'static> From<T> for Def {
     }
 }
 
-/// The definition of an `op` line, which its file shares.
 impl From<Arc<OpDef>> for Def {
     fn from(def: Arc<OpDef>) -> Def {
         Def(def)

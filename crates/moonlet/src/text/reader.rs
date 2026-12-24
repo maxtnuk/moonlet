@@ -1,5 +1,3 @@
-//! Reads a file line by line.
-
 use super::parse::{Fail, head, list, op_def, placed, read, Signs, value_name};
 use crate::error::{ParseError, ParseReason};
 use crate::ops::{Instructions, Kind, OpDef};
