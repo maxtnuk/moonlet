@@ -285,3 +285,12 @@ fn an_axis_of_the_model_that_was_a_part_of_another() {
     let found = answer("return silu(unflatten(x, h -> g:2, k:2))", pieces, "");
     assert!(matches!(found, Ok(Answer::Same(_))), "{found:?}");
 }
+
+/// The numbers of a half of the entries, in a table that was computed in halves too, and is complete.
+#[test_case("z0, z1", "a, b" => true; "all of the table")]
+#[test_case("z1, z0", "b, a" => false; "its halves exchanged")]
+fn some_numbers_in_a_table_of_pieces(halves: &str, axes: &str) -> bool {
+    let table = format!("x0, x1 = cut(x, t -> a:2, b:2); z0 = silu(x0); z1 = silu(x1); z = join({halves}, {axes} -> z)");
+    let pieces = format!("{table}; i0, i1 = cut(i, t -> a:2, b:2); return join(z[z=i0], z[z=i1], a, b -> t)");
+    matches!(answer("z = rename(silu(x), t -> z); return z[z=i]", &pieces, ""), Ok(Answer::Same(_)))
+}
