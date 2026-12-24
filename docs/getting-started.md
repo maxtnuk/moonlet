@@ -94,7 +94,7 @@ Each line says who does it, what it does, and after the last `→` the value tha
 - `+chip`: a *partial sum*. `m2` sums over `ffn`, but each chip has only half of it.
 - So the compiler adds the `all_reduce`, which adds the two halves.
 
-The result has the name of the function, `mlp`, for every placement. [Reading the IR](reading-the-ir.md) explains the rest.
+The result has the name of the function, `mlp`, for every placement. [The plan](plan.md) explains the rest.
 
 ## 5. What each device does
 
@@ -144,7 +144,7 @@ In an `all_reduce` between two devices, each sends its whole value once, the byt
 
 If the next step can work with the halves, the last exchange is not needed. A line in the placement [keeps the result divided](../crates/compiler/compile/README.md#results-that-stay-divided).
 
-- [`moonlet show`](reading-the-ir.md#why-a-line-communicates) with the name of a line says why a line communicates, and which line of the placement asked for it.
+- [`moonlet show`](plan/why.md) with the name of a line says why a line communicates, and which line of the placement asked for it.
 - [`moonlet-cost`](../crates/compiler/cost/README.md) estimates times from the bytes, with numbers for your hardware that you supply.
 - Moonlet does not say which placement is better. You decide that.
 
@@ -200,4 +200,4 @@ softmax.logical.moonlet:2:10: note: mlp: 'wide = softmax over ffn (wide_dot)' ca
 
 If that is too much, divide another axis, or [divide the value again](../crates/compiler/compile/README.md#dividing-a-value-again).
 
-The [tools reference](tools-reference.md#all-commands) lists all commands. [A mixture of experts](../examples/moe/README.md) is a larger example of the same steps.
+[Commands](commands.md) lists them all. [A mixture of experts](../examples/moe/README.md) is a larger example of the same steps.

@@ -1,0 +1,18 @@
+# The log of a PyTorch program
+
+Each rank writes `rank<k>.log`, a line for each thing that happens, and at once, so that a rank that hangs has a log too:
+
+| Line | Meaning |
+|---|---|
+| `moonlet log 1`, `torch <version>`, `rank 0 of 2` | the head |
+| `input x %0:float64[8,2]&0 at [0,2]` | this tensor is the piece of `x` that begins at this cell. `at` and `axes tok,hidden` can be missing. After `at`, `of [16,4]` is the shape of the whole tensor, if PyTorch divided it (`DTensor`) |
+| `aten::mm(self=%0, mat2=%1) -> %2:float64[8,16]&2 @ f.py:9` | an operation, its arguments and what it made; `!%2` is an argument that it writes to |
+| `aten::lift_fresh(self=%3:float32[]&3, value=0.5) -> %3 @ f.py:9` | `torch.tensor(0.5)`. The number is written if the tensor has one cell and is on the CPU |
+| `begin 0 c10d::allreduce_(…) group 0 [0,1] reduce sum @ f.py:10` | a collective starts: its number, the name of the group, its ranks in order. ` strides %2=[6,1]` before the `@` is for tensors that are not contiguous |
+| `began 0 -> …`, `waited 0`, `asked 0 is_completed` | the call came back; `wait()` came back; the program asked in another way |
+| `result %2 @ matmul.py:28` | what the system returns, and the line that says so |
+| `finished`, `stopped <error>` | the end; without it, the process was killed |
+
+`%2` is a tensor. After it come its element type, its shape and the number of its memory, where they are new. The log keeps no tensor alive, except those of a collective until `wait()`.
+
+**Not in the log:** operations of other threads, what a compiled function does inside, and what other libraries write to the memory of a tensor. After `numpy()` or `data_ptr()` during the log, nothing is assumed about that memory.

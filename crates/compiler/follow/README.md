@@ -5,7 +5,7 @@ Says whether a run in PyTorch did what a system IR says. Every rank writes a log
 | What you want | Where |
 |---|---|
 | check your own program | [Checking your PyTorch code](../../../docs/pytorch.md) |
-| the options, the names of inputs, the format of the log | [Following a run](../../../docs/tools-reference.md#following-a-run) |
+| the options, the names of inputs, the format of the log | [`moonlet follow`](../../../docs/commands/follow.md) |
 | see whether an operation is known, and in which forms | [What is understood](#what-is-understood) |
 | know what an answer proves | [The answers](#the-answers) |
 | know why the answer is `unclear` | [When it stays unclear](#when-it-stays-unclear) |
@@ -77,7 +77,7 @@ Of the operations that PyTorch does:
 - **`LooksEqual`** means that something is not understood, and every result has the cells of the system for seven sets of random inputs. That is no proof: it misses an eps of 1e-12 that the run leaves out, and another bound that is reached for rare inputs only.
 - **`Unclear`** is the answer whenever something is not understood, and its result cannot be computed either.
 
-**Not seen:** cells of an input that were wrong before the log began, which `moonlet follow --inputs` compares with the help of `inputs`; kernels that compute something else than they should; and what the [log itself](../../../docs/tools-reference.md#following-a-run) does not have.
+**Not seen:** cells of an input that were wrong before the log began, which `moonlet follow --inputs` compares with the help of `inputs`; kernels that compute something else than they should; and what the [log itself](../../../docs/pytorch/log.md) does not have.
 
 ### An exchange of another kind
 

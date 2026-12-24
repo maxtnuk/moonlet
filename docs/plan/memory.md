@@ -1,0 +1,27 @@
+# Memory
+
+A topology can say which memories a device has. A value is then in one of them: `in scratch` at the end of its type, or nothing for the default memory. In [`matmul-4-cores.system.moonlet`](../../examples/matmul-4-cores.system.moonlet), four cores share a `dram`, each has a small `scratch`, and they multiply only what is there:
+
+```text
+  memory dram of chip  dram size=16GiB
+  memory scratch of core  scratchpad size=512KiB  from dram bw=32
+  compute matmul, mul, add in scratch
+```
+
+So `copy` lines bring the values there and back. With `--memory`, `moonlet check` also says how much of each memory is used, in which line most of it, and by what:
+
+```console
+$ moonlet check --memory examples/matmul-4-cores.system.moonlet
+examples/matmul-4-cores.system.moonlet: 7 instructions, 0 violations, 0 notes
+  memory dram: 1179648 of 17179869184 bytes at core:ld2 (line 10): W 4 × 262144, x 4 × 32768
+  memory scratch: 425984 of 524288 bytes at core:m1 (line 13): W.s 262144, product.s 131072, x.s 32768
+{"files": 1, "instrs": 7, "parse_errors": 0, "differ": 0, "violations": {"n": 0, "rules": {}}, "notes": {"n": 0, "rules": {}}}
+```
+
+If it is more than the memory has, that is a violation (ME4). [SPEC 3.10](../../SPEC.md#310-memory-provisional) says what is counted. The CPU can run such a file, but only [imitates the memories](../running.md#other-memories).
+
+All values together can fit although one device has more than its part, which is the size divided by the number of devices that share the memory. That is no violation, but `--memory` notes it, because a device that [keeps to its part](../extending.md#a-backend-with-memory-of-its-own) can stop there:
+
+```text
+note ME4  core:cp3 (line 14): this line needs 2080 bytes of dram on device 1 (chip:0 core:1), but each of the 4 devices that share it has a part of 2 KiB: x 1040 bytes, y 1040 bytes; all values together fit
+```

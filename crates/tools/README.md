@@ -16,6 +16,5 @@ examples/matmul-2-chips-broken.system.moonlet: 4 instructions, 2 violations, 0 n
 `moonlet` lists all commands, and `moonlet <command> --help` says how to call one.
 
 - From a model to a result: [Getting started](../../docs/getting-started.md).
-- A table of all commands: [Tools reference](../../docs/tools-reference.md#all-commands).
-- The files and exact behaviour: [Tools reference](../../docs/tools-reference.md).
+- All commands, with a page for each: [Commands](../../docs/commands.md).
 - To do the same from Rust, use the other [crates](../../docs/extending.md#the-crates). Nothing should depend on this one.

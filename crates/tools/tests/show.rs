@@ -1,4 +1,4 @@
-//! `moonlet show`. One device of a small model is in the README, and all devices are in `docs/reading-the-ir.md`; see `docs.rs`.
+//! `moonlet show`. One device of a small model is in the README, and all devices are in `docs/plan/devices.md`; see `docs.rs`.
 
 mod common;
 

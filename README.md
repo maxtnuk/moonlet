@@ -42,7 +42,7 @@ different
   rank 0 1: never does nvswitch:ar1: all_reduce of mlp.p
 ```
 
-It names the line of the Python file, and the line of the plan that nobody did. [`moonlet show`](docs/reading-the-ir.md#why-a-line-communicates) with the name of a line says why the plan has that line. [Checking your PyTorch code](docs/pytorch.md) goes through all of this step by step, up to a check in CI.
+It names the line of the Python file, and the line of the plan that nobody did. [`moonlet show`](docs/plan/why.md) with the name of a line says why the plan has that line. [Checking your PyTorch code](docs/pytorch.md) goes through all of this step by step, up to a check in CI.
 
 ## Install
 

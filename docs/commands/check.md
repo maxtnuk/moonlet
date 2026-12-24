@@ -1,0 +1,44 @@
+# moonlet check
+
+```console
+$ moonlet check --help
+moonlet check: whether files keep the rules: models, topologies, placements, systems, and folders of split
+
+usage:
+  moonlet check <file or folder> … [--memory]
+
+  --memory  for a system, also what is in every memory when it is fullest
+
+A system file must keep the rules of SPEC.md and print back unchanged. The programs of a folder must also make its system file.
+A placement is checked together with its model and topology. Some mistakes are only found by moonlet compile.
+The last line is JSON. The exit code is 1 if a rule is broken or a text cannot be read.
+```
+
+## A plan
+
+`moonlet check` reads a file, checks that it prints back unchanged, and applies all rules of the specification:
+
+```console
+$ moonlet check examples/matmul-2-chips.system.moonlet
+examples/matmul-2-chips.system.moonlet: 4 instructions, 0 violations, 0 notes
+{"files": 1, "instrs": 4, "parse_errors": 0, "differ": 0, "violations": {"n": 0, "rules": {}}, "notes": {"n": 0, "rules": {}}}
+```
+
+In [`matmul-2-chips-broken.system.moonlet`](../../examples/matmul-2-chips-broken.system.moonlet), the `matmul` claims that its result is already whole (`^` instead of `+chip`):
+
+```console
+$ moonlet check examples/matmul-2-chips-broken.system.moonlet
+examples/matmul-2-chips-broken.system.moonlet: 4 instructions, 2 violations, 0 notes
+  violation OP2  chip:m1 (line 8): matmul: the output must be {tok:8, ffn:16} f64 +chip, found {tok:8, ffn:16} f64 ^
+  violation AR1  nvswitch:ar1 (line 9): the input must have +chip, the partial sum to reduce: {tok:8, ffn:16} f64
+{"files": 1, "instrs": 4, "parse_errors": 0, "differ": 0, "violations": {"n": 2, "rules": {"OP2": 1, "AR1": 1}}, "notes": {"n": 0, "rules": {}}}
+```
+
+- `OP2` and `AR1` are names of rules in the [specification](../../SPEC.md#3-rules).
+- *Notes* are points on which the specification is undecided.
+
+[Memory](../plan/memory.md) has an example of `--memory`. What is checked of models, topologies and placements is in the table of [files](../commands.md#files), and the exit codes are [those of all commands](../commands.md#exit-codes).
+
+## What it does not find
+
+**It checks that the text fits together, not that it is what you meant.** It does not notice `mul` where `add` was meant, because the types are the same. [`moonlet same`](../comparing.md) can.

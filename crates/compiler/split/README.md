@@ -18,5 +18,5 @@ assert_eq!(moonlet_split::join(&files).unwrap(), system);
 ```
 
 - How to use the command: [One program per device](../../../docs/running.md#one-program-per-device).
-- The format of the files, which is provisional: [Tools reference](../../../docs/tools-reference.md#device-programs).
+- The format of the files, which is provisional: [`moonlet split`](../../../docs/commands/split.md#the-folder).
 - Running such programs: [moonlet-runtime](../../runtime/runtime/README.md).

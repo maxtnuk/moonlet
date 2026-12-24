@@ -1,0 +1,24 @@
+# moonlet follow
+
+```console
+$ moonlet follow --help
+moonlet follow: whether a run in PyTorch did what a system file says
+
+usage:
+  moonlet follow <system file> <folder with logs> [--inputs <folder>]
+
+  --inputs <folder>  the whole inputs, as .npy files: also compares the cells
+
+The answer is matches, different, looks equal or unclear, and which rank does something else at which line of its source.
+The logs are written by moonlet.torch of the Python package. The exit code is 0 only for matches without a condition, which needs --inputs.
+```
+
+The command reads all files in the folder that end in `.log`, one from each rank of one run. Rank k is device k of the system.
+
+| You want to | Read |
+|---|---|
+| check your own program | [Checking your PyTorch code](../pytorch.md) |
+| know what an answer means | [The answers](../pytorch/answers.md) |
+| know in which order messages and collectives may be | [Exchanges and their order](../pytorch/exchanges.md) |
+| say which tensor is which input | [Names of inputs and weights](../pytorch/names.md) |
+| read a log | [The log](../pytorch/log.md) |
