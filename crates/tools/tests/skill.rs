@@ -28,7 +28,7 @@ fn models(page: &str) -> Vec<&str> {
 
 /// The functions that begin a line, with their inputs. Those without types are only for other functions.
 fn functions(model: &str) -> Vec<&str> {
-    let heads = model.lines().filter(|l| l.ends_with("):") && !l.starts_with(' '));
+    let heads = model.lines().filter(|l| l.ends_with(':') && l.contains('(') && !l.starts_with(' '));
     heads.filter(|l| l.contains(" : ")).map(|l| l.split('(').next().unwrap()).collect()
 }
 

@@ -220,6 +220,19 @@ f(k : {tok:8, h:4}, v : {tok, h}, S : {h}):
 ```
 
 If the layers are all of an axis and one value goes through, they stay a function in the output. Otherwise they are written out one by one, and each line ends with its layer: `# layer=3`. A `repeat` in a function that is itself repeated is always written out. With `Options::loops`, which `moonlet compile --loops` sets, more layers stay a function: those that give several values, or read entries of a value that is computed. The output then has a line like `last, all = repeat step over tok (S ; k_mul, v)`.
+
+#### The order of a result
+
+A head can say what the function returns, and in which order the axes of the result are:
+
+```text
+conv(x : {n, in, row, col}, w : {out, in, a, b}) -> {n, out, row, col}:
+```
+
+- **Only the function that is placed gives its result this order.** For one that is called or repeated, the head says only which axes there are. Without a head, the order follows from the last operation.
+- If the order is another one, the cells are moved at the end, in a copy. This needs no communication, whatever is divided.
+- The cells of a type that cannot be added, such as `nvfp4`, cannot be moved: write `convert` first.
+
 ### Mistakes
 
 All mistakes are reported at once, with the calls that led to them:

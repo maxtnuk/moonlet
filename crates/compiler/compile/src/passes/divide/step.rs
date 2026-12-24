@@ -45,7 +45,8 @@ impl<'a> Divider<'a> {
         let reads: Vec<Res<ValueId>> = reads.into_iter().map(|n| self.read(w, n)).collect();
         let reads: Vec<ValueId> = reads.into_iter().collect::<Res<_>>()?;
         self.shared_scale(w, s, &reads)?;
-        let had = reads.iter().map(|v| w.has(*v).clone()).collect();
+        let all = w.moves(s);
+        let had = reads.iter().map(|v| if all { &w.body.values[*v].shape } else { w.has(*v) }).cloned().collect();
         self.compute(w, Call { step: s, name, reads, had, attrs, part: None, part_of: None }).map(|_| ())
     }
 

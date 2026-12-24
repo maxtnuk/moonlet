@@ -442,7 +442,8 @@ def ordered(model, name, x, want, orders, k):
         return x
     ways = [p for p in itertools.permutations(range(x.ndim)) if x.transpose(p).shape == want.shape] if x.ndim == want.ndim <= 6 else []
     if len(ways) == 1:
-        note = f"{name} has the axes in the order {', '.join(have)}, and the module returns {', '.join(have[k] for k in ways[0])}. The cells are compared, but whoever reads the result gets another shape"
+        theirs = ", ".join(have[k] for k in ways[0])
+        note = f"{name} has the axes in the order {', '.join(have)}, and the module returns {theirs}. The cells are compared, but whoever reads the result gets another shape. For that of the module, write -> {{{theirs}}} in the head of the function"
         model.once(note)
         return x.transpose(ways[0])
     if ways:

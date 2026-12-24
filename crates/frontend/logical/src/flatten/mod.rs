@@ -14,6 +14,7 @@ mod elements;
 mod functions;
 mod numbers;
 mod operations;
+mod order;
 mod parts;
 mod regroup;
 mod report;
