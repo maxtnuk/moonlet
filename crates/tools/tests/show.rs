@@ -82,7 +82,7 @@ mv1   move              x      tok:..3(..10▹×4) h:4      96    96
       └ from 4, over pcie
 e1    silu        mv1   y.s    tok:..3(..10▹×4) h:4      96   192
 ag1   all_gather  e1    y      tok:..12(..10▹×4) h:4    384   480
-      └ with 0 2 3, over nvswitch, gives 96 and gets 384
+      └ with 0 2 3, over nvswitch, gives 96 and holds 384
 returns y
 most held: 480, at ag1: y 384, y.s 96
 Sizes with .. are known when the program starts. All bytes are the most that
@@ -96,7 +96,7 @@ ld1   load              x      h:64                 256   256
 e1    silu        ld1   y.s    h:16(64)              64   384
       └ reads only h:16(64) of x
 ag1   all_gather  e1    y      h:64                 256   320
-      └ with 0 2 3, over nvswitch, gives 64 and gets 256
+      └ with 0 2 3, over nvswitch, gives 64 and holds 256
 returns y
 most held: 384, at e1: x 256, the part read of x 64, y.s 64
 "; "a line that reads only a piece")]
@@ -140,7 +140,7 @@ lp1    loop        ld2 ld1  s4     h:4                   32
        └ reads only a:2(8) h:1(4) of x, another piece in every round of i
        └ reads only h:1(4) of s
   ag1  all_gather  e1       y.i    a:2(8) h:4            64   656
-       └ with 0 1 3, over nvswitch, gives 16 and gets 64
+       └ with 0 1 3, over nvswitch, gives 16 and holds 64
   e2   mul         lp1 ld3  s.n    h:4                   32   672
 --------------------------------------------------------------------------------
 e3     mul         lp1 ld2  z      a:8 h:4              256   544
@@ -174,7 +174,7 @@ lp1    loop       ld1 ld2 ld3 product   tok:64(256) o:512  128 KiB
     e2 silu       lp3         b         tok:16(256) o:512   32 KiB 1346 KiB
 --------------------------------------------------------------------------------
 ag1    all_gather lp1         y         tok:256 o:512      512 KiB  640 KiB
-       └ with 0 2 3, over noc, gives 128 KiB and gets 512 KiB
+       └ with 0 2 3, over noc, gives 128 KiB and holds 512 KiB
 returns y
 most held: 1478 KiB, at m1 in round 0 of i and 0 of j: W 1 MiB, x 128 KiB,
     product 128 KiB, the part read of W 128 KiB, product.i 32 KiB, and 3 more
@@ -194,12 +194,12 @@ mv1      move x                              move x
 compute  1: silu                             ·
 ag1      all_gather y                        ·
          tok:..12(..10▹×4) h:4, gives 96,
-           gets 384
+           holds 384
          among 0-3
 return   y                                   ·
 
-in all   pcie ×1, gives 0, gets 96           pcie ×1, gives 384, gets 0
-         nvswitch ×1, gives 96, gets 384
+in all   pcie ×1, gives 0, makes 96          pcie ×1, gives 384, makes 0
+         nvswitch ×1, gives 96, makes 384
 held     480, at ag1                         704, at pd1
 "; "two programs side by side")]
 #[test_case("narrow", &format!("{CHIPS}{MOVED}"), "60", ": 5 devices, 2 different programs
@@ -208,12 +208,12 @@ held     480, at ag1                         704, at pd1
 mv1      move x  tok:..3(..10▹×4) h:4, 96  4→0-3
 compute  1: silu
 ag1      all_gather y
-         tok:..12(..10▹×4) h:4, gives 96, gets 384
+         tok:..12(..10▹×4) h:4, gives 96, holds 384
          among 0-3
 return   y
 
-in all   pcie ×1, gives 0, gets 96
-         nvswitch ×1, gives 96, gets 384
+in all   pcie ×1, gives 0, makes 96
+         nvswitch ×1, gives 96, makes 384
 held     480, at ag1
 
          device 4 (prep cpu:0)
@@ -221,7 +221,7 @@ load     1 value, 320
 compute  2: silu, pad
 mv1      move x  tok:..12(..10▹×4) h:4, 384  4→0-3
 
-in all   pcie ×1, gives 384, gets 0
+in all   pcie ×1, gives 384, makes 0
 held     704, at pd1
 "; "one below the other")]
 #[test_case("loop", &format!("{CHIPS}{ROUNDS}"), "80", ": 4 devices, all do the same
@@ -231,12 +231,12 @@ load       2 values, 288
 i = 0..3   4 times, for s4, y:
   load     1 value, 32
   compute  1: mul
-  ag1      all_gather y.i  a:2(8) h:4, gives 16, gets 64  among 0-3
+  ag1      all_gather y.i  a:2(8) h:4, gives 16, holds 64  among 0-3
   compute  1: mul
 compute    1: mul
 return     z
 
-in all     nvswitch ×4, gives 64, gets 256
+in all     nvswitch ×4, gives 64, makes 256
 held       704, at e2 in round 1 of i
 "; "a loop over pieces")]
 #[test_case("loops", include_str!("../../moonlet/tests/corpus/memory/two-memories.system.moonlet"), "80", ": 4 devices, all do the same
@@ -253,7 +253,7 @@ ar1          all_reduce product.w  tok:256(250▹256) o:64, 64 KiB  among 0-3
 compute      1: trim
 return       product
 
-in all       noc ×1, gives 64 KiB, gets 64 KiB
+in all       noc ×1, gives 64 KiB, makes 64 KiB
 dram         512 KiB of 16 GiB, at ar1, for 4 devices
 l2           88 KiB of 512 KiB, at cp4 in round 0 of i and 0 of j, for 4 devices
 l1           6656 of 16 KiB, at m1 in round 0 of i and 0 of j

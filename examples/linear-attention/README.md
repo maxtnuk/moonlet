@@ -54,7 +54,7 @@ compute  19: matmul ×7, mul ×3, sum, offset, sqrt, div, clamp_min, scale, exp,
 ar1      all_reduce y  hidden:8, 32  among 0 1
 return   y, S.new
 
-in all   nvswitch ×1, gives 32, gets 32
+in all   nvswitch ×1, gives 32, makes 32
 held     808, at m1
 ```
 
@@ -73,19 +73,19 @@ gathered.system.moonlet: 2 devices, all do the same
          devices 0 1
 load     7 values, 832
 compute  1: matmul
-ag1      all_gather q.whole1  head:4 key:3, gives 24, gets 48  among 0 1
+ag1      all_gather q.whole1  head:4 key:3, gives 24, holds 48  among 0 1
 compute  1: matmul
-ag2      all_gather k.whole1  head:4 key:3, gives 24, gets 48  among 0 1
+ag2      all_gather k.whole1  head:4 key:3, gives 24, holds 48  among 0 1
 compute  1: matmul
-ag3      all_gather v.whole1  head:4 val:2, gives 16, gets 32  among 0 1
+ag3      all_gather v.whole1  head:4 val:2, gives 16, holds 32  among 0 1
 compute  1: matmul
-ag4      all_gather fade.whole1  head:4, gives 8, gets 16  among 0 1
+ag4      all_gather fade.whole1  head:4, gives 8, holds 16  among 0 1
 compute  15: mul ×3, sum, offset, sqrt, div, clamp_min, scale, exp, matmul ×3,
            sub, add
-ag5      all_gather y  hidden:8, gives 16, gets 32  among 0 1
+ag5      all_gather y  hidden:8, gives 16, holds 32  among 0 1
 return   y, S.new
 
-in all   nvswitch ×5, gives 88, gets 176
+in all   nvswitch ×5, gives 88, makes 176
 held     856, at m1
 ```
 

@@ -20,7 +20,7 @@ place conv on G:
 $ moonlet compile convolution-out.place.moonlet -o out.system.moonlet
 $ moonlet show out.system.moonlet | grep all_ -A 2
 ag1      all_gather conv
-         n:2 row:8 col:8 out:4, gives 1024, gets 2048
+         n:2 row:8 col:8 out:4, gives 1024, holds 2048
          among 0 1
 ```
 

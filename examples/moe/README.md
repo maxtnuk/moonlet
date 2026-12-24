@@ -50,7 +50,7 @@ compute  4: matmul, top_softmax, rename, experts
 ar1      all_reduce chosen  tok:6 hidden:8, 192  among 0 1
 return   chosen
 
-in all   nvswitch ×1, gives 192, gets 192
+in all   nvswitch ×1, gives 192, makes 192
 held     5280, at e3
 ```
 
@@ -72,7 +72,7 @@ ar3      all_reduce e_down  tok:6 best:2 hidden:8 ffn:12, 4608  among 0 1
 compute  6: matmul ×3, silu, mul ×2
 return   fetched
 
-in all   nvswitch ×3, gives 13824, gets 13824
+in all   nvswitch ×3, gives 13824, makes 13824
 held     18672, at ar3
 ```
 

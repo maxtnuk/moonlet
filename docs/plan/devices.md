@@ -19,14 +19,16 @@ ar1      all_reduce y                        ·
          among 0 1
 return   y                                   ·
 
-in all   pcie ×1, gives 0, gets 128          pcie ×1, gives 256, gets 0
-         nvswitch ×1, gives 1024, gets 1024
+in all   pcie ×1, gives 0, makes 128         pcie ×1, gives 256, makes 0
+         nvswitch ×1, gives 1024,
+           makes 1024
 held     2048, at ar1                        832, at m1
 ```
 
 - A row with a name, such as `ar1`, is communication: the instruction, the shape and the bytes on one device, and who takes part. `2→0 1` means that device 2 sends to devices 0 and 1.
 - `compute` is everything between two such rows, and `·` means that these devices do nothing there.
-- `gives` and `gets` count the value on one device before and after the line. In an `all_gather`, what a device gets includes its own piece, which nobody sent.
+- `gives 16, holds 32` in such a row are the bytes on one device before and after it. After an `all_gather`, they include its own piece, which nobody sent. One number means that both are the same.
+- `in all` adds up, for each kind of link, what one device gives, and the values that the communication makes on it.
 - `held` is the most that a device has at once. If the topology has memories, each has a row instead.
 
 With `--device`, it shows one device step by step:

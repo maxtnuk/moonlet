@@ -53,7 +53,7 @@ impl<'a> Inside<'_, 'a> {
         let values = if makes { i.outs().collect() } else { reads.clone() };
         let values = values.into_iter().map(|v| Ok(Has { value: v, shape: self.shape(&v.ty)?, bytes: self.bytes(&v.ty)? })).collect::<Result<Vec<_>, Error>>()?;
         let gives = if group.is_some() { reads.iter().map(|v| self.bytes(&v.ty)).sum::<Result<_, _>>()? } else { 0 };
-        let gets = if group.is_some() && makes { values.iter().map(|v| v.bytes).sum() } else { 0 };
+        let holds = if group.is_some() && makes { values.iter().map(|v| v.bytes).sum() } else { 0 };
         let mut cuts = vec![];
         for (x, v) in i.op.written_axes().iter().filter_map(|x| Some((x, self.values.get(&x.value)?))) {
             let each: Vec<(&Axis, &[Digit])> = x.axes.iter().filter_map(|r| Some((v.ty.axes.iter().find(|a| a.name == r.name && a.split != r.split)?, &r.split[..]))).collect();
@@ -65,7 +65,7 @@ impl<'a> Inside<'_, 'a> {
                 cuts.push(format!("{} of {}{rounds}", text.join(" "), v.name));
             }
         }
-        Ok(Row { placed: p, op: i.op.mnemonic(), values, makes, gives, gets, group, cuts })
+        Ok(Row { placed: p, op: i.op.mnemonic(), values, makes, gives, holds, group, cuts })
     }
 
     /// The cells of one device along an axis that is split like this. Of an upper bound, the most that there can be.
@@ -99,7 +99,7 @@ pub struct Row<'a> {
     pub makes: bool,
     /// The bytes that this device puts into a communication, and those that it has afterwards.
     pub gives: u64,
-    pub gets: u64,
+    pub holds: u64,
     /// All devices that take part in a communication. For a message, first the one that sends.
     pub group: Option<Vec<usize>>,
     /// Pieces of a value that are read instead of all that the device has: `h:16(64) of x`, or `tok:64(256) of x, another piece in every
@@ -141,8 +141,8 @@ impl Row<'_> {
         };
         text += &format!(", over {link}");
         text += &self.order().map_or(String::new(), |o| format!(", {o}"));
-        if self.makes && self.gives > 0 && self.gives != self.gets {
-            text += &format!(", gives {} and gets {}", size(self.gives), size(self.gets));
+        if self.makes && self.gives > 0 && self.gives != self.holds {
+            text += &format!(", gives {} and holds {}", size(self.gives), size(self.holds));
         }
         out.push(text);
         out
@@ -221,7 +221,7 @@ impl<'a> Device<'a> {
         Ok(texts)
     }
 
-    /// For each kind of link, what a device puts into all communication over it, and what it gets.
+    /// For each kind of link, what a device puts into all communication over it, and the size of all values that it makes.
     pub fn totals(&self) -> Result<Vec<Vec<String>>, Error> {
         let mut all: Vec<(BinaryName, usize, u64, u64)> = vec![];
         self.every(|row, times| {
@@ -234,10 +234,10 @@ impl<'a> Device<'a> {
                 all.push((link.clone(), 0, 0, 0));
             }
             let bytes = |all: u64, one: u64| all.saturating_add(one.saturating_mul(times as u64));
-            let (_, n, gives, gets) = &mut all[k];
-            (*n, *gives, *gets) = (*n + times, bytes(*gives, row.gives), bytes(*gets, row.gets));
+            let (_, n, gives, makes) = &mut all[k];
+            (*n, *gives, *makes) = (*n + times, bytes(*gives, row.gives), bytes(*makes, row.holds));
         })?;
-        let line = |(link, n, gives, gets): (BinaryName, usize, u64, u64)| listed(vec![format!("{link} ×{n}"), format!("gives {}", size(gives)), format!("gets {}", size(gets))]);
+        let line = |(link, n, gives, makes): (BinaryName, usize, u64, u64)| listed(vec![format!("{link} ×{n}"), format!("gives {}", size(gives)), format!("makes {}", size(makes))]);
         Ok(if all.is_empty() { vec![vec!["no communication".to_string()]] } else { all.into_iter().map(line).collect() })
     }
 }

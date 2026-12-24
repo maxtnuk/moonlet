@@ -33,10 +33,10 @@ cache.system.moonlet: 2 devices, all do the same
          devices 0 1
 load     6 values, 308
 compute  9: update ×2, rename ×2, matmul ×2, position, causal_inf, softmax
-ag1      all_gather y  tok:1 head:2 hd:4, gives 16, gets 32  among 0 1
+ag1      all_gather y  tok:1 head:2 hd:4, gives 16, holds 32  among 0 1
 return   y, kc.new, vc.new
 
-in all   nvswitch ×1, gives 16, gets 32
+in all   nvswitch ×1, gives 16, makes 32
 held     436, at e1
 ```
 

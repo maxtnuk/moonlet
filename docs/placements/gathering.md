@@ -17,7 +17,7 @@ scores.logical.moonlet:4:10: note: scores: 'norm = softmax over hidden (x)' cann
   in norm, called in line 7: return x + norm(x)
 ```
 
-`moonlet show` writes the same as `gives 96, gets 192`: its `gets` is what a chip *has* after the line, with its own piece, and not what it receives.
+`moonlet show` writes the same as `gives 96, holds 192`: what a chip has before and after the line.
 
 The rule is: gather one operand if that is enough, and as little as makes the instruction possible, counted in the bytes that a device then has of it. Time is not estimated. So
 

@@ -97,11 +97,11 @@ compute  3: matmul ×2, silu
 ar1      all_reduce mlp  tok:8 hidden:4, 128  among 0 1
 return   mlp
 
-in all   nvswitch ×1, gives 128, gets 128
+in all   nvswitch ×1, gives 128, makes 128
 held     640, at m1
 ```
 
-Each chip loads 384 bytes and has at most 640 at once, and one exchange gives 128 bytes to the link. All numbers are for one device.
+Each chip loads 384 bytes and has at most 640 at once, and it takes part in one exchange, with 128 bytes before and after it. All numbers are for one device.
 
 ## 6. Run it
 

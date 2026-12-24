@@ -73,7 +73,7 @@ compute  5: matmul ×3, silu, mul
 ar1      all_reduce mlp  tok:6 hidden:4, 96  among 0 1
 return   mlp
 
-in all   nvswitch ×1, gives 96, gets 96
+in all   nvswitch ×1, gives 96, makes 96
 held     736, at e1
 ```
 
