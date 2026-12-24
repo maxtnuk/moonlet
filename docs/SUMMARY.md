@@ -28,6 +28,7 @@
 # Examples
 - [All examples](examples.md)
     - [Attention, divided by heads](examples/attention.md)
+    - [Eight chips on three levels](examples/levels.md)
     - [A cache of keys and values](examples/cache.md)
     - [A convolution](examples/convolution.md)
     - [A mixture of experts](examples/moe.md)

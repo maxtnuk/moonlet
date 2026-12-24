@@ -150,9 +150,6 @@ fn the_book_has_all_pages() {
 /// Before the group "Advanced", a reader sees Python and pictures. These pages still show the files behind a plan, and only these may.
 const WITH_FILES: &[&str] = &[
     "README.md",
-    "placements.md",
-    "placements/levels.md",
-    "placements/mistakes.md",
     "running.md",
     "pytorch.md",
     "pytorch/model.md",

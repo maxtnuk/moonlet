@@ -1,73 +1,64 @@
 # Check a placement
 
-The files are in [`crates/compiler/compile/examples`](../../crates/compiler/compile/examples):
+`Placement` compares itself with the model and the devices at once. It shows all mistakes together, at the entries of the dictionary:
 
 ```console
-$ cp -r crates/compiler/compile/examples placements && cd placements
-```
-
-`moonlet show` only reads a placement, compares it with the model and the topology, and says how every input is divided. This one is for [two levels](../../crates/compiler/compile/examples/mlp/two-nodes.topo.moonlet):
-
-```console
-$ cat mlp/two-nodes.place.moonlet
-place model on G:
-  node: layer  # the first node computes layers 0 to 2
-  chip: (hidden:2 · ffn)
-```
-
-```console
-$ moonlet show mlp --topo two-nodes --place two-nodes
-mlp: model mlp, topology two-nodes, placement two-nodes
-levels: node 2, chip 8
-split chip = chip⟨2⟩ × chip⟨4⟩
-divided: hidden:6/chip⟨2⟩
-divided: ffn:16/chip⟨4⟩
-layers: layer over node, 3·2 each
-
-model
-  x : {tok:8, hidden:6/chip⟨2⟩} f32 ^node ^chip⟨4⟩
-  layers_up : {layer:5, hidden:6/chip⟨2⟩, ffn:16/chip⟨4⟩} f32 ^node
-  layers_down : {layer:5, ffn:16/chip⟨4⟩, hidden:6/chip⟨2⟩} f32 ^node
-
-mlp
-  x : {tok:8, hidden:6/chip⟨2⟩} f32 ^node ^chip⟨4⟩
-  p_up : {hidden:6/chip⟨2⟩, ffn:16/chip⟨4⟩} f32 ^node
-  p_down : {ffn:16/chip⟨4⟩, hidden:6/chip⟨2⟩} f32 ^node
-```
-
-## Mistakes
-
-All mistakes that can be found are reported at once, with their lines:
-
-```console
-$ moonlet show mlp --topo two-nodes --place mistakes
-mlp: model mlp, topology two-nodes, placement mistakes
-mlp/mistakes.place.moonlet:2:9: there is no axis fnn in model
-  | chip: fnn
-  |       ^
+$ cp crates/frontend/python/examples/small_mlp.py .
+$ sed 's/"chip": "ffn"/"chip": "fnn", "chipp": "hidden"/' small_mlp.py > wrong.py
+$ python wrong.py 2>&1 | tail -8
+<placement>: there is no axis fnn in mlp
+  | "chip": "fnn"
+  |          ^^^
   help: did you mean ffn?
-mlp/mistakes.place.moonlet:3:3: the topology has no level chipp to divide something over. It has node (2), chip (8)
-  | chipp: hidden
-  | ^
+<placement>: the topology has no level chipp to divide something over. It has chip (2)
+  | "chipp": "hidden"
+  |  ^^^^^
   help: did you mean chip?
-mlp/mistakes.place.moonlet:4:9: there are 3 sizes, but 2 times node to give layers to
-  | node: layer (1·2·2)
-  |       ^
-mlp/mistakes.place.moonlet:6:9: tok is divided twice
-  | chip: tok
-  |       ^
-  help: to divide it over several levels, write them in one line: node,chip: tok
 ```
 
-If a computation of the model is the reason, the error is in the logical file, with the calls that lead there. The lines of the placement that divide what it reads come after that:
+## If a step cannot be divided
+
+An entry can be right and still not possible for a step of the model. `compile` finds this. It shows the line of the model, and says what to do instead:
+
+```python
+"""Two axes become one, and the wrong one of them is divided."""
+
+from moonlet.model import build
+from moonlet.ops import flatten, silu
+from moonlet.placement import Placement, compile
+from moonlet.topology import Level, Topology
+
+
+def joined[tok, head, hd, hidden](x: {tok, head, hd}) -> {tok, hidden}:
+    return silu(flatten(x, (head, hd), to=hidden))
+
+
+model = build(joined, {"tok": 8, "head": 2, "hd": 4})
+chips = Topology("chip", node=Level(2, "nvswitch"))
+
+if __name__ == "__main__":
+    compile(Placement(model, chips, {"chip": "hd"}))
+```
 
 ```console
-$ moonlet compile heads -o -
-heads: model heads, topology one-node, placement heads
-heads/heads.logical.moonlet:4:10: heads: the placement does not fit flatten: hd is split, but head counts more and is not split into single cells, so a device would have several separate runs of cells, in 'joined = flatten x {head, hd → hidden}'
-  | return flatten(x, head, hd -> hidden)
-  |        ^
+$ cp crates/frontend/python/examples/joined.py .
+$ python joined.py 2>&1 | tail -5
+joined.py:10:17: joined: the placement does not fit flatten: hd is split, but head counts more and is not split into single cells, so a device would have several separate runs of cells, in 'hidden = flatten x {head, hd → hidden}'
+  | return silu(flatten(x, (head, hd), to=hidden))
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   help: divide head instead of hd
-  in joined, called in line 7: return silu(joined(x))
-  divided in heads/heads.place.moonlet:2: chip: hd
+  divided in <placement>: "chip": "hd"
 ```
+
+Two axes are put together here, and the first one counts more. With `hd` divided, a chip would have a bit of every head, and not one run of the entries. With `head` divided, it has whole heads.
+
+## What is no mistake
+
+- [Something is gathered](../placements.md#if-the-compiler-gathers-something) that you did not ask for. The plan is right.
+- [A size does not come out even](uneven.md), such as 5 tokens over 2 chips. The compiler adds zeros, and they are in no result.
+
+Errors are of the type `ModelError`, from `moonlet.errors`. A program that tries many placements [can catch them](../python/estimate.md).
+
+## Next
+
+[Read a plan](../plan.md).

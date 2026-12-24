@@ -1,67 +1,80 @@
 # Write a placement
 
-A placement says how a model is divided over the devices: which axis goes over which level of the topology. The compiler makes a [plan](plan.md) from it. It does what the placement says, and looks for no better one. If something cannot be compiled yet, it says what, and stops.
+A placement says which axis of the model is divided over which level of the devices:
 
-The files are in [`crates/compiler/compile/examples`](../crates/compiler/compile/examples):
-
-```console
-$ cp -r crates/compiler/compile/examples placements && cd placements
+```python
+placement = Placement(model, chips, {"chip": "ffn"})
 ```
 
-Each folder in it has one model, with topologies and placements for it. A placement names the function to place, and what is divided:
+- **`{"chip": "ffn"}`** divides the axis `ffn` over the chips. Every input that has this axis is cut: with two chips, each gets 8 of the 16 entries.
+- **An input without the axis** is not divided, and every chip has all of it. Here this is `x`.
+- **Without the dictionary**, nothing is divided, and every chip computes everything.
 
-```console
-$ cat mlp/one-node.place.moonlet
-place mlp on G:
-  chip: ffn
-```
+`compile(placement)` makes the plan. `print(placement.shape("up"))` says what one chip has of an input.
 
-The [model](../crates/compiler/compile/examples/mlp/mlp.logical.moonlet) is written [for one device](models.md), and the [topology](../crates/compiler/compile/examples/mlp/one-node.topo.moonlet) says which devices there are. The line reads: *divide this axis over these devices*. The rest follows from it:
+## Which axis?
 
-```console
-$ moonlet compile mlp --topo one-node --place one-node -o -
-mlp: model mlp, topology one-node, placement one-node
-topology
-  level chip device
-  level node = chip × 2  nvswitch bw=900
+You can divide almost any axis. The result stays the same, and the compiler adds the communication that is needed for it. What that is depends on the axis:
 
-program
-  chip:ld1: load x ← ext → x : {tok:8, hidden:6} f32 ^
-  chip:ld2: load p_up ← ext → p_up : {hidden:6, ffn:16/chip} f32
-  chip:ld3: load p_down ← ext → p_down : {ffn:16/chip, hidden:6} f32
-  chip:m1: matmul x[tok, hidden], p_up[hidden, ffn/chip] contract=hidden → up : {tok:8, ffn:16/chip} f32  after(chip:ld1, chip:ld2)
-  chip:e1: silu up[tok, ffn/chip] → silu : {tok:8, ffn:16/chip} f32  after(chip:m1)
-  chip:m2: matmul silu[tok, ffn/chip], p_down[ffn/chip, hidden] contract=ffn → down.p : {tok:8, hidden:6} f32 +chip  after(chip:e1, chip:ld3)
-  nvswitch:ar1: all_reduce down.p group=chip op=sum order=[0 1] → down : {tok:8, hidden:6} f32 ^  after(chip:m2)
-  chip:e2: add x[tok, hidden], down[tok, hidden] → mlp : {tok:8, hidden:6} f32 ^  after(chip:ld1, nvswitch:ar1)
-  return mlp
-```
-
-[Getting started](getting-started.md#5-what-the-chips-do) shows this kind of plan as a page.
-
-`-o -` prints the plan. Without it, the plan goes [into the folder `output`](commands/compile.md#options) in the folder of the model. `--stop-after divide` shows the program one step earlier: for every value, what a device has of it, and which rule says so. This is why there is an `all_reduce`:
-
-```console
-$ moonlet compile --stop-after divide mlp --topo one-node --place one-node | grep -A 2 '^  down'
-mlp: model mlp, topology one-node, placement one-node
-  down : {tok:8, hidden:6} f32 ^
-      matmul silu[tok, ffn/chip], p_down[ffn/chip, hidden] contract=ffn
-      ffn is summed away but divided, so each device has a part of the sum (+chip): all_reduce over chip
-```
-
-The plan is written only if it [computes what the model says](commands/compile.md#the-result-is-compared-with-the-model).
-
-## What a line can do
-
-| You want to | Write |
+| The axis | What follows |
 |---|---|
-| divide an axis over the chips of a node | `chip: ffn` |
-| divide two axes that are in different weights, as `head` and `ffn` | two lines, `chip: head` and `chip: ffn` |
-| divide two axes of the same weight | `chip: (hidden:2 · ffn)` |
-| divide over nodes and chips, or more levels | `node,chip: ffn`, or [a line for each level](placements/levels.md) |
+| is summed over, as `ffn` in `dot(wide, down, over=ffn)` | each chip has a part of the sum, and an `all_reduce` adds the parts |
+| is in the result, as `tok` | each chip has a piece of the result, and an `all_gather` joins the pieces |
+| is one that `softmax` goes along | it needs the whole axis, so an `all_gather` comes before it |
+
+An axis can do several of these, one after the other: `hidden` is summed over in the first line of the model, and is in the result of the second one.
+
+Moonlet does what the placement says, and looks for no better one. If it cannot do it, it says why, and stops.
+
+## Two axes
+
+- **Two axes that never meet in one value,** as `head` of attention and `ffn` of the MLP after it: a list, `{"chip": ["head", "ffn"]}`. First the chips divide the one, and later the other.
+- **Two axes that do meet,** as `tok` and `ffn` in `wide`: each over [a level of its own](placements/levels.md).
+
+## If the compiler gathers something
+
+`softmax` needs all of the axis that it goes along. If you divide this axis, the compiler gathers it, which you may not expect. `plan.gathers` has every such place:
+
+```python
+"""A model with a step that needs all of the divided axis."""
+
+from small_mlp import chips
+
+from moonlet.model import build
+from moonlet.ops import softmax
+from moonlet.placement import Placement, compile
+
+
+def scores[tok, hidden](x: {tok, hidden}) -> {tok, hidden}:
+    return x + softmax(x, over=hidden)
+
+
+model = build(scores, {"tok": 8, "hidden": 6})
+
+if __name__ == "__main__":
+    plan = compile(Placement(model, chips, {"chip": "hidden"}))
+    print(*plan.gathers)
+    plan.show("scores.html")
+```
+
+```console
+$ cp crates/frontend/python/examples/small_mlp.py crates/frontend/python/examples/scores.py .
+$ python scores.py
+scores.py:11:16: note: scores: 'softmax = softmax over hidden (x)' cannot read the pieces of x, so hidden is gathered over chip. Each chip receives 96 bytes and holds 192
+  | return x + softmax(x, over=hidden)
+  |            ^^^^^^^^^^^^^^^^^^^^^^^
+  help: to write it in the placement: x → whole
+```
+
+<!-- page: scores.html at step 1 -->
+
+- **step 1**: an `all_gather` gives each chip all of `x`.
+- **step 3**: the `add` works on pieces again.
+
+**This is no mistake.** The plan is right as it is. To send less, divide another axis. To say that you want it, add `"x ->": "whole"` to the dictionary, and `gathers` is empty ([more](placements/gathering.md)).
 
 ## Next
 
-[Read a plan](plan.md) says what the compiler has made of it, and [Check a placement](placements/mistakes.md) what it says about a mistake.
+With more than one group of devices: [Divide over several levels](placements/levels.md). Otherwise [read the plan](plan.md), or [run it](running.md) at once.
 
-Layers on different nodes, sizes that do not come out even, and results that stay divided are under [More ways to divide](advanced/placements.md). Which of two placements sends less is under [Compare and make faster](advanced/faster.md).
+Layers on different nodes, sizes that do not come out even, and results that stay divided are under [More ways to divide](advanced/placements.md). Which of two placements is better is under [Compare and make faster](advanced/faster.md).
