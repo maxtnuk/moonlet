@@ -8,6 +8,7 @@
 
 mod busy;
 mod filled;
+mod moments;
 mod walk;
 
 pub use busy::{busiest, Busiest};
@@ -57,6 +58,13 @@ pub struct Held {
 }
 
 impl Held {
+    /// The largest first.
+    fn sorted(all: impl Iterator<Item = Held>) -> Vec<Held> {
+        let mut all: Vec<Held> = all.collect();
+        all.sort_by_key(|h| std::cmp::Reverse(h.bytes()));
+        all
+    }
+
     /// The bytes on all devices that share the memory.
     pub fn bytes(&self) -> u64 {
         self.each.saturating_mul(self.devices as u64)

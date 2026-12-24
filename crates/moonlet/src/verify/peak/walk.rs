@@ -30,6 +30,13 @@ pub(super) struct Span<'a> {
     pub(super) owner: usize,
 }
 
+impl Span<'_> {
+    /// It, if so many devices that share the memory have one.
+    pub(super) fn held(&self, devices: usize) -> Held {
+        Held { value: self.value.clone(), cut: self.cut, each: self.each, devices }
+    }
+}
+
 /// Everything that is in a memory at some step.
 pub(super) struct Spans<'a> {
     /// The number of steps.
@@ -60,9 +67,7 @@ impl Spans<'_> {
     /// What is there during step `i`, the largest first.
     pub(super) fn at(&self, memory: usize, devices: &[usize], i: usize) -> Vec<Held> {
         let held = self.all.iter().filter(|s| s.memory == memory && s.from <= i && i <= s.to && devices[s.owner] > 0);
-        let mut values: Vec<Held> = held.map(|s| Held { value: s.value.clone(), cut: s.cut, each: s.each, devices: devices[s.owner] }).collect();
-        values.sort_by_key(|h| std::cmp::Reverse(h.bytes()));
-        values
+        Held::sorted(held.map(|s| s.held(devices[s.owner])))
     }
 }
 
@@ -255,7 +260,7 @@ impl<'a, 'l> Walk<'a, 'l> {
 
 impl<'a> Walk<'a, '_> {
     /// All lines of a device that computes while it communicates, and the end of its program.
-    pub(super) fn queues(&mut self, lines: &[Queued<'a>], returns: &[ValueName]) -> Result<(), Box<SystemFinding>> {
+    pub(super) fn queues(&mut self, lines: &[Queued<'a>], returns: &[ValueName]) -> Result<Overlap, Box<SystemFinding>> {
         let mut beside = Beside { begin: 0, times: Times::default(), needs: vec![] };
         for (line, q) in lines.iter().enumerate() {
             let (step, s) = (self.steps.len(), Step { line, text: q.line, round: q.line });
@@ -271,9 +276,18 @@ impl<'a> Walk<'a, '_> {
         let returned: Vec<usize> = returns.iter().filter_map(|v| self.made.get(v)).map(|(k, _)| *k).collect();
         let all: Vec<usize> = (0..lines.len()).collect();
         beside.turn(self, self.steps.len(), None, &all, &returned);
+        let overlap = Overlap { needs: beside.needs.clone(), steps: beside.times.turns.iter().filter_map(|t| t.steps).collect() };
         beside.end(self);
-        Ok(())
+        Ok(overlap)
     }
+}
+
+/// Which lines need the values of a device whose lines overlap.
+pub(super) struct Overlap {
+    /// For each of the first spans, the lines that need it, first the one that makes it. The number after the last line stands for the end.
+    pub(super) needs: Vec<Vec<usize>>,
+    /// The first and the last step of every line.
+    pub(super) steps: Vec<(usize, usize)>,
 }
 
 /// A line of a device program whose lines overlap.
