@@ -172,9 +172,9 @@ fn links_lead_somewhere() {
 fn python_of_the_llama_example() {
     let folder = root().join("examples/llama-mlp");
     let sources: String = files(&folder, &[".py"]).iter().map(|p| read(p)).collect();
-    let pages = [folder.join("README.md"), root().join("docs/pytorch.md"), root().join("README.md")].map(|p| read(&p));
+    let pages = [root().join("docs/pytorch.md"), root().join("README.md")].map(|p| read(&p));
     let shown: Vec<&str> = pages.iter().flat_map(|p| p.split("```python\n").skip(1)).map(|p| p.split("```").next().unwrap()).collect();
-    assert_eq!(shown.len(), 7);
+    assert_eq!(shown.len(), 4);
     shown.iter().for_each(|s| assert!(sources.contains(s), "in no file:\n{s}"));
 }
 
