@@ -21,7 +21,7 @@ mod run;
 pub mod seen;
 mod system;
 
-pub use error::{Error, LogReason};
+pub use error::{Error, LogReason, ShapeReason};
 pub use inputs::{inputs, Input};
 
 use moonlet::ops::Instructions;

@@ -3,6 +3,7 @@
 mod complex;
 pub(crate) mod ops;
 pub(crate) mod parse;
+mod shapes;
 pub(crate) mod views;
 
 use std::collections::BTreeSet;

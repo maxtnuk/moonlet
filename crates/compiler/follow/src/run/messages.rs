@@ -227,7 +227,7 @@ program
     #[test_case(&[A, B], &[Y, X] => "different: rank 1, f.py:9: the result is not y: scale by=-1.0 of y, which the plan does not compute"; "in two orders")]
     #[test_case(&[&A.replace("tag=0", "tag=5"), B], &[&X.replace("tag=0", "tag=5"), Y] => "matches"; "with tags")]
     #[test_case(&[&A.replace("tag=0", "tag=5"), B], &[Y, &X.replace("tag=0", "tag=5")] => "unclear: rank 1, f.py:0: which message of rank 0 this gets is not known: the tags are in another order than the messages, and not every library looks at them"; "tags in another order")]
-    #[test_case(&[A, B], &[&X.replace("[4]", "[3]"), Y] => "different: rank 1, f.py:0: recv of f32[3] from rank 0, which sends f32[4] at f.py:0"; "another size")]
+    #[test_case(&[A, B], &[&X.replace("[4]", "[1]"), Y] => "different: rank 1, f.py:0: recv of f32[1] from rank 0, which sends f32[4] at f.py:0"; "another size")]
     #[test_case(&[A, B], &[&X.replace("float32", "int32"), Y] => "different: rank 1, f.py:0: recv of i32[4] from rank 0, which sends f32[4] at f.py:0"; "another type")]
     #[test_case(&[A, B, A], &[X, Y] => "different: rank 0, f.py:2: send of a f32[4] to rank 1, which does not receive it"; "nobody receives it")]
     #[test_case(&[A], &[X, Y] => "different: rank 1, f.py:1: waits for a message of rank 0, which does not send it"; "nobody sends it")]

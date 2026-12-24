@@ -315,8 +315,8 @@ aten::sum(self=%0, dim=[1], keepdim=false, dtype=none) -> %3:float32[6]&3 @ f.py
 
     #[test]
     fn the_same_axes_in_every_call() {
-        let turned = "aten::transpose(self=%2, dim0=1, dim1=2) -> %9:float32[2,5,6]&2 @ f.py:4\ncall 1 op::rule(q=%9, g=%3, n=64) @ f.py:4\naten::sin(self=%2) -> %7:float32[2,6,5]&7 @ g.py:1\ncalled 1 -> %7\n";
-        let said = said_of(SYSTEM, "", &|_, t| t.replace(SECOND, &turned.replace("self=%2) ->", "self=%9) ->")));
+        let turned = "aten::transpose(self=%2, dim0=1, dim1=2) -> %9:float32[2,5,6]&2 @ f.py:4\ncall 1 op::rule(q=%9, g=%3, n=64) @ f.py:4\naten::sin(self=%9) -> %10:float32[2,5,6]&7 @ g.py:1\naten::transpose(self=%10, dim0=1, dim1=2) -> %7:float32[2,6,5]&7 @ g.py:1\ncalled 1 -> %7\n";
+        let said = said_of(SYSTEM, "", &|_, t| t.replace(SECOND, turned));
         assert_eq!(said, "unclear: rank 0 1: the result is not r: f, which was called before with its axes in another order (f.py:4)");
     }
 

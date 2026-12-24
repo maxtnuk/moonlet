@@ -368,7 +368,7 @@ mod tests {
     /// The first sum is known, and its padding is not taken for a value that is not sent.
     #[test]
     fn the_number_of_calls_without_the_padding() {
-        let Answer::Unclear(found) = added_up([""; 4], "cosh(self=%4)") else { panic!() };
+        let Answer::Unclear(found) = added_up([""; 4], "take(self=%4, index=?Tensor)") else { panic!() };
         assert!(!found.iter().any(|f| f.text.contains("all_reduce of 12000000 cells")), "{found:?}");
     }
 }

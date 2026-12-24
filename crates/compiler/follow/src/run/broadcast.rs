@@ -216,8 +216,9 @@ program
     /// Rank 0 has x and rank 1 has zeros. `more` stands before the wait.
     fn run(calls: [&str; 2], shapes: [&str; 2], more: &str) -> String {
         let log = |k: usize| {
-            let x = if k == 0 { format!("input x %0:{}&0 at [0,0]", shapes[0]) } else { format!("aten::zeros(size=[4, 2], dtype=none) -> %0:{}&0 @ f.py:1", shapes[1]) };
-            let own = format!("aten::slice(self=%0, dim=0, start={}, end={}, step=1) -> %2:float32[2,2]&0 @ f.py:3", 2 * k, 2 * k + 2);
+            let x = if k == 0 { format!("input x %0:{}&0 at [0,0]", shapes[0]) } else { format!("aten::zeros(size={}, dtype=none) -> %0:{}&0 @ f.py:1", shapes[1].trim_start_matches(char::is_alphanumeric).replace(',', ", "), shapes[1]) };
+            let (whole, view) = if shapes[k].ends_with("[4,2]") { ("%0", "") } else { ("%5", "aten::view(self=%0, size=[4, 2]) -> %5:float32[4,2]&0 @ f.py:3\n") };
+            let own = format!("{view}aten::slice(self={whole}, dim=0, start={}, end={}, step=1) -> %2:float32[2,2]&0 @ f.py:3", 2 * k, 2 * k + 2);
             let text = format!("moonlet log 1\nrank {k} of 2\n{x}\ninput w %1:float32[2,2]&1 at [{},0]
 begin 0 {} group 0 [0,1] @ f.py:2\n{more}waited 0\n{own}
 aten::mul(self=%2, other=%1) -> %3:float32[2,2]&2 @ f.py:4

@@ -130,6 +130,12 @@ impl<'a> Run<'a> {
             }
             return self.finish(calls, |place, _| Err(told(Proof::Open, place)));
         };
+        // PyTorch refuses this, but the line of the call is there by then
+        if let Some(s) = calls.iter().map(of).find(|s| moves == Moves::Gather && s.targets.len() > calls.len()) {
+            let text = format!("{} over {} ranks, with {} tensors for the pieces", s.name(), calls.len(), s.targets.len());
+            calls.iter().zip(&places).for_each(|(c, place)| self.say(false, c.0, place, text.clone()));
+            return self.finish(calls, |place, _| Err(told(Proof::Open, place)));
+        }
         self.say_scrambled(calls, &places);
         if moves == Moves::Gather && self.gather_rows(calls, &places) {
             return;

@@ -508,7 +508,7 @@ mod tests {
 
     #[test_case("ord=2, dim=[-1]" => "matches"; "as in the system")]
     #[test_case("ord=1, dim=[-1]" => "different"; "the sum of the sizes")]
-    #[test_case("ord=2, dim=none" => "unclear"; "a dimension that the log does not have")]
+    #[test_case("ord=2, dim=?SymInt" => "unclear"; "a dimension that the log does not have")]
     fn a_length(args: &str) -> &'static str {
         several(&["x {t:3, h:4}"], LENGTH, &format!("linalg_vector_norm(self=%0, {args}, keepdim=false, dtype=none) -> %9:float32[3]&9"))
     }

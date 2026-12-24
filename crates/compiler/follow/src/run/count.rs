@@ -99,7 +99,7 @@ program
 ";
 
     fn unknown(id: usize, of: &str) -> String {
-        format!("aten::cosh(self=%0:float32[6,2]&0) -> %{id}:{of}&{id} @ f.py:{id}\n")
+        format!("aten::take(self=%0:float32[6,2]&0, index=?Tensor) -> %{id}:{of}&{id} @ f.py:{id}\n")
     }
 
     fn reduce(work: usize, id: usize) -> String {
