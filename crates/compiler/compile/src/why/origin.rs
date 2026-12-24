@@ -9,57 +9,34 @@
 //! divides that axis of that input over exactly these digits ([`Plan::divided_by`]). Everything else is said to have no line, and there is
 //! a warning if any input is divided in another way.
 
+use super::trace::{Made, Start};
 use super::written::Written;
-use super::Question;
-use crate::error::Error;
-use crate::text::{listed, some};
-use crate::model::{Sources, TextFile};
-use crate::why::trace::{Made, Start};
-use crate::why::NAMED;
+use super::{Question, NAMED};
 use moonlet::ops::Kind;
-use moonlet::{Digit, Hop, Layer, Name, Section, System, SystemFile, Topology, Value, ValueName};
-use moonlet_compile::Plan;
+use moonlet::{Digit, Hop, Layer, Name, SystemFile, Value, ValueName};
+use crate::Plan;
 use moonlet_logical::Pos;
-use moonlet_same::{Answer, Unclear};
+use moonlet_utils::text::{listed, some};
 use std::collections::BTreeMap;
 
-/// It fits the system: the model computes the same, and the devices are the same.
-pub struct Origin<'a> {
-    file: &'a TextFile,
+/// A placement that fits the plan: the model computes the same, and the devices are the same.
+pub struct Origin {
+    file: String,
+    text: String,
     plan: Plan,
 }
 
-impl<'a> Origin<'a> {
-    /// The second result are warnings. An error if the placement is of something else than the system, which must have no violations.
-    pub fn of(sources: &'a Sources, file: &str, system: &SystemFile) -> Result<(Origin<'a>, Vec<String>), Error> {
-        let written_out = if system.has_layers() { Some(system.clone().unroll_layers()?) } else { None };
-        let system = written_out.as_ref().unwrap_or(system);
-        let [Section { head: None, program, returns }] = &system.sections[..] else { return Err(Error::WhyPrograms) };
-        let lines = Written::all(system);
-        let system = System { topology: system.topology.clone(), ops: system.ops.clone(), program: program.clone(), returns: returns.clone() };
-        let (flat, _) = sources.flat(false)?;
-        let topology = sources.topology()?;
-        let (plan, _) = sources.plan(&flat, &topology)?;
-        let (here, there) = (levels(&system.topology)?, levels(&topology)?);
-        if here != there {
-            return Err(Error::WhyDevices { file: file.to_string(), here, topology: sources.topology.name.clone(), there });
-        }
-        let other = |why: String| Error::WhyOther { file: file.to_string(), placement: sources.file.name.clone(), why };
-        let origin = Origin { file: &sources.file, plan };
-        let differs = origin.differs(&lines).map(|d| format!("{file}: warning: this is not what {} makes: {d}", sources.file.name));
-        let unclear = match sources.same(&flat, &system, &[]) {
-            Ok(Answer::Same(_)) => None,
-            Ok(Answer::Different(d)) => return Err(other(d.problem.show(&sources.logical.name, &sources.logical.text).trim_end().to_string())),
-            Err(why) if why.is_broken() => return Err(other(why.to_string())),
-            Err(why @ Unclear::Unproven(_)) => Some(format!("{file}: warning: it is not certain that this computes the model of {}: {why}", sources.file.name)),
-            Err(why) => Some(format!("{file}: warning: this was not compared with the model of {}: {why}", sources.file.name)),
-        };
-        Ok((origin, differs.into_iter().chain(unclear).collect()))
+impl Origin {
+    /// `text` is what is in `file`, and `plan` is that placement, bound to its model.
+    pub fn new(file: impl Into<String>, text: impl Into<String>, plan: Plan) -> Origin {
+        Origin { file: file.into(), text: text.into(), plan }
     }
 
-    /// The first input that is divided in another way, or whose entry for a layer is on other devices. Padding divides an input only after the
+    /// The first input that is divided in another way, or whose entry for a layer is on other devices. The loops over layers have to be
+    /// written out. Padding divides an input only after the
     /// `load`, so all values with its name are looked at.
-    fn differs(&self, lines: &[Written]) -> Option<String> {
+    pub fn differs(&self, system: &SystemFile) -> Option<String> {
+        let lines = Written::all(system);
         let function = *self.plan.functions().first()?;
         let levels = self.plan.levels();
         for (input, ty) in self.plan.inputs(function)? {
@@ -106,13 +83,8 @@ impl<'a> Origin<'a> {
 
     /// As in the errors of the compiler. `None` if the placement was not read from a text.
     fn line(&self, at: Pos) -> Option<String> {
-        at.line(&self.file.text).map(|(n, line)| format!("{}:{n}: {line}", self.file.name))
+        at.line(&self.text).map(|(n, line)| format!("{}:{n}: {line}", self.file))
     }
-}
-
-/// `board 2, core 4`
-fn levels(t: &Topology) -> Result<String, Error> {
-    Ok(t.levels()?.levels.iter().map(|l| format!("{} {}", l.name, l.count)).collect::<Vec<_>>().join(", "))
 }
 
 fn over(ds: &[Digit]) -> String {
@@ -156,7 +128,7 @@ impl Question<'_> {
                 },
             }
         }
-        let none = none.into_iter().map(|(a, all)| format!("no line of {} divides {a} of {}", o.file.name, listed(some(all, NAMED)).join(" ")));
+        let none = none.into_iter().map(|(a, all)| format!("no line of {} divides {a} of {}", o.file, listed(some(all, NAMED)).join(" ")));
         lines.into_values().filter_map(|at| o.line(at)).chain(none).chain(other).collect()
     }
 
@@ -173,7 +145,7 @@ impl Question<'_> {
 
     /// The line that gives layers to groups of devices, if that is why these devices send something to each other.
     pub(super) fn groups(&self, o: &Origin, hops: &[Hop]) -> String {
-        let Some(b) = o.plan.blocks() else { return format!("no line of {} divides layers", o.file.name) };
+        let Some(b) = o.plan.blocks() else { return format!("no line of {} divides layers", o.file) };
         let line = o.line(b.line).unwrap_or_default();
         if let Some(h) = hops.iter().find(|h| !b.over.contains(&h.digit)) {
             return format!("no line: the placement divides {} over {}, and not over {}, in {line}", b.axis, over(&b.over), h.digit);
@@ -199,23 +171,26 @@ impl Question<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use moonlet_compile::{Context, Ir, Pipeline, Placement};
+    use moonlet::Topology;
+    use crate::{Context, Ir, Pipeline, Placement};
+    use moonlet_logical::{flatten, File, Flat, Options};
     use test_case::test_case;
 
     const MODEL: &str = "g(x : {t, h}, w : {h, f}, v : {f, h}):\n  return x *[h] w *[f] v\n\nm(x : {t:8, h:6}, w : {l:4, h, f:8}, v : {l, f, h}):\n  return repeat g over l (x ; w, v)\n";
     const TOPOLOGY: &str = "level chip device\nlevel node = chip × 4  nvswitch bw=900\nlevel pod = node × 3  ib bw=50\n";
 
-    fn sources(lines: &str) -> Sources {
-        let text = format!("place m on G:\n{lines}");
-        let file = |name: &str, text: &str| TextFile { name: name.into(), text: text.into() };
-        Sources { placement: Placement::parse(&text).unwrap(), file: file("p", &text), logical: file("m", MODEL), topology: file("t", TOPOLOGY) }
+    fn model() -> Flat {
+        flatten(&File::parse(MODEL).unwrap(), Options::default()).unwrap().0
     }
 
-    fn compiled(lines: &str, loops: bool) -> SystemFile {
-        let s = sources(lines);
-        let cx = Context { loops, ..Context::new(s.placement.clone(), s.topology().unwrap()) };
-        match Pipeline::standard().run(&cx, s.flat(false).unwrap().0, None).unwrap().ir {
-            Ir::System(system) => system.into(),
+    fn topology() -> Topology {
+        Topology::parse("t", TOPOLOGY).unwrap()
+    }
+
+    fn compiled(placement: &str, loops: bool) -> SystemFile {
+        let cx = Context { loops, ..Context::new(Placement::parse(placement).unwrap(), topology()) };
+        match Pipeline::standard().run(&cx, model(), None).unwrap().ir {
+            Ir::System(system) => crate::why::written_out(system.into()).unwrap(),
             other => panic!("{other}"),
         }
     }
@@ -233,12 +208,10 @@ mod tests {
     #[test_case("  node: l\n", "" => "w@0 is on node:0, but no line of the placement divides layers"; "layers that are divided too")]
     #[test_case("", "  node: l\n" => "w@0 is on all devices, but the placement has layer 0 on node:0, in p:2: node: l"; "layers that are not divided")]
     fn what_another_placement_makes(system: &str, placement: &str) -> String {
-        let sources = sources(placement);
-        let said = [false, true].map(|loops| {
-            let warnings = Origin::of(&sources, "s", &compiled(system, loops)).unwrap().1;
-            assert!(warnings.len() <= 1, "{warnings:?}");
-            warnings.concat().replace("s: warning: this is not what p makes: ", "")
-        });
+        let [system, placement] = [system, placement].map(|lines| format!("place m on G:\n{lines}"));
+        let plan = Placement::parse(&placement).unwrap().bind(&model(), &topology()).unwrap().0;
+        let origin = Origin::new("p", placement, plan);
+        let said = [false, true].map(|loops| origin.differs(&compiled(&system, loops)).unwrap_or_default());
         assert_eq!(said[0], said[1]);
         let [said, _] = said;
         said

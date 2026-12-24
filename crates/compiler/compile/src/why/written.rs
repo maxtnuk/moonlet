@@ -1,10 +1,10 @@
-use crate::error::Error;
-use crate::text::some;
+use super::error::Error;
 use super::NAMED;
 use moonlet::{InstrId, InstrRef, Name, Placed, SystemFile};
 use moonlet::ops::Kind;
+use moonlet_utils::text::some;
 
-fn talks(p: &Placed) -> bool {
+pub fn talks(p: &Placed) -> bool {
     matches!(p.instr.op.kind(), Kind::Send { .. } | Kind::Move { .. } | Kind::Collective(_))
 }
 
@@ -38,14 +38,14 @@ impl<'a> Written<'a> {
         match found[..] {
             [l] => return Ok((l.section, l.placed)),
             [] => {}
-            _ => return Err(Error::WhySeveral { id: id.to_string(), all: found.iter().map(|l| l.full()).collect::<Vec<_>>().join(", ") }),
+            _ => return Err(Error::Several { id: id.to_string(), all: found.iter().map(|l| l.full()).collect::<Vec<_>>().join(", ") }),
         }
         if let Some(r) = looped {
             let rounds = all.iter().map(|l| &l.at).filter(|a| (&a.section, &a.binary, &a.id.name) == (&r.section, &r.binary, &r.id.name));
-            return Err(Error::WhyRound { line: r.clone().into(), rounds: some(rounds.map(InstrRef::to_string), NAMED).join(", ") });
+            return Err(Error::Round { line: r.clone().into(), rounds: some(rounds.map(InstrRef::to_string), NAMED).join(", ") });
         }
         let talk = all.iter().filter(|l| talks(l.placed)).map(Written::full);
-        Err(Error::WhyNoLine { id: id.to_string(), known: some(talk, 2 * NAMED).join(", ") })
+        Err(Error::NoLine { id: id.to_string(), known: some(talk, 2 * NAMED).join(", ") })
     }
 
     /// The names of the program and of the loops can be left out: `train/lp1/noc:ar1` is also `train/noc:ar1`, `lp1/noc:ar1` and `noc:ar1`.

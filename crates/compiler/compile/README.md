@@ -29,5 +29,6 @@ assert!(system.to_string().contains("all_gather"));
 - **A `Pipeline` does not compare the result with the model.** Call `moonlet_same::same` with what it gives.
 - **`Placement::bind`** gives only the `Plan`, how a placement divides the inputs.
 - **`Done::gathers`** has what was gathered, with the numbers.
+- **`why::Why`** says why a line of a plan communicates, as `moonlet show <plan> <line>` prints it. The plan can be from anywhere.
 - **`Failure::Problems`** has a `Mistake` for each problem: a `Problem`, and which of the two files it is in. A `Flat` that was not made from a text has no lines; then the message alone says which step it is.
 - Nothing is global, inputs are never changed, and all types can go to other threads.

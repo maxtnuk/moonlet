@@ -80,6 +80,6 @@ Whether every step of the model can read its pieces is found by `compile`, and [
 
 ## The result
 
-`compile` gives a `System`, the same file that `moonlet compile` writes. It has the `text`, `save(path)`, `warnings` and `gathers`, which says what the compiler [gathers by itself](../placements/gathering.md) and how many bytes that is. To run it, see [Run a model for every token](run.md).
+`compile` gives a `System`, the same file that `moonlet compile` writes. It has the `text`, `save(path)`, `warnings` and `gathers`, which says what the compiler [gathers by itself](../placements/gathering.md) and how many bytes that is. `show("mlp.html")` writes [a page](../plan/page.md) for a browser, with what every device has and when it does what. To run it, see [Run a model for every token](run.md).
 
 It is [compared with the model](../commands/compile.md#the-result-is-compared-with-the-model). If it computes something else, which is a mistake of the compiler, `compile` raises `RuntimeError`. `compare=False` leaves this out.

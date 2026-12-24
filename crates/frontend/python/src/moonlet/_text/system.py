@@ -51,6 +51,17 @@ class System:
     """What is probably a mistake in the model or the placement."""
     gathers: tuple[Gathered, ...] = ()
     """What is gathered in the middle of the program, although the placement does not say so."""
+    _name: str = field(default="plan", repr=False, compare=False)
+    """That of the model."""
+
+    def show(self, path: str | os.PathLike[str]) -> None:
+        """Writes a page that shows what every device has, and when it does what. A browser opens it.
+
+        If the plan cannot be drawn, because it is too long for example, this raises `ValueError`."""
+        path = Path(path)
+        if path.suffix != ".html":
+            raise ValueError(f"the name of a page has to end in .html, or a browser shows its text: {str(path)!r}")
+        path.write_text(_native.page(self._name, self.text), encoding="utf-8", newline="\n")
 
     def save(self, path: str | os.PathLike[str]) -> None:
         # the same bytes on every system

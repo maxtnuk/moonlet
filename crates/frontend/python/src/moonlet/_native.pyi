@@ -102,6 +102,9 @@ def flatten(text: str) -> tuple[str | None, list[Problem]]:
 def canonical(text: str) -> tuple[str | None, list[Problem]]:
     """The same program in canonical form, or `None` if it cannot be read; and all mistakes."""
 
+def page(name: str, text: str) -> str:
+    """What `moonlet show --html` writes for a plan that is called `name`. A `ValueError` says why there is no page."""
+
 def wrong_topology(text: str) -> Problem | None:
     """What is wrong with it, or `None`."""
 

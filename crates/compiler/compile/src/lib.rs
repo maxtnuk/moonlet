@@ -32,6 +32,7 @@ pub mod pass;
 mod passes;
 pub mod placement;
 mod plan;
+pub mod why;
 
 pub use divided::{Divided, Gathered};
 pub use error::{Failure, IrError, Mistake, PipelineError, Within};

@@ -1,8 +1,7 @@
 //! What stops a command. The text of an error contains that of the error behind it, so only the text is printed.
 
 use moonlet::error::{FilledError, GroupError, ParseError, TopologyError, UnrollError};
-use moonlet::verify::SystemFinding;
-use moonlet::{counted, InstrRef, Type};
+use moonlet::Type;
 use moonlet_codegen::BuildError;
 use moonlet_device::OptionsError;
 use moonlet_runtime::{AssembleError, CodecError, NpyError, PlaceError};
@@ -32,18 +31,6 @@ pub enum Error {
     OneSeed,
     #[error("--tolerance needs a number from 0 to less than 1: {given}")]
     Tolerance { given: String },
-    #[error("the plan has {}, so nobody can say what a line is for; the first is {first}", counted(*.count, "violation"))]
-    WhyBroken { count: usize, first: Box<SystemFinding> },
-    #[error("there is no line {id}; the lines that communicate are {}", if .known.is_empty() { "none" } else { .known })]
-    WhyNoLine { id: String, known: String },
-    #[error("several lines have the name {id}; give the program or the loop too: {all}")]
-    WhySeveral { id: String, all: String },
-    #[error("{line} is in a loop over layers, so give the number of a round: {rounds}")]
-    WhyRound { line: Box<InstrRef>, rounds: String },
-    #[error("one device has the value of this line, and SPEC has no rule yet for what the others have before and after: {line}")]
-    WhyRoot { line: String },
-    #[error("this line is not communication, every device does it by itself: {line}")]
-    WhyAlone { line: String },
     #[error("a placement is for one program without a name, and this file has others")]
     WhyPrograms,
     #[error("{file} is for other devices than the placement: {here}, and not {there} as in {topology}")]
@@ -153,6 +140,8 @@ pub enum Error {
     Options(#[from] OptionsError),
     #[error(transparent)]
     Run(#[from] moonlet_device::Error),
+    #[error(transparent)]
+    Why(#[from] moonlet_compile::why::Error),
     #[error(transparent)]
     View(#[from] moonlet_view::Error),
     #[error(transparent)]

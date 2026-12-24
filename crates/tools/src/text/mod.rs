@@ -5,7 +5,7 @@ mod table;
 
 use moonlet_utils::text::SMALL;
 
-pub use moonlet_utils::text::size;
+pub use moonlet_utils::text::{listed, size, some, width, wrap};
 pub use names::{at, named, value};
 pub use table::{Between, Column, Table};
 
@@ -36,10 +36,6 @@ pub fn sizes(all: &[u64]) -> Vec<String> {
     all.iter().map(|b| if kib && *b > 0 { format!("{} KiB", b >> 10) } else { b.to_string() }).collect()
 }
 
-pub fn width(s: &str) -> usize {
-    s.chars().count()
-}
-
 /// Without its middle if it is longer than `w`: the ends of a name say most.
 pub fn cut(s: &str, w: usize) -> String {
     let n = width(s);
@@ -51,28 +47,6 @@ pub fn cut(s: &str, w: usize) -> String {
     s.chars().take(start).chain(['…']).chain(s.chars().skip(n - kept / 3)).collect()
 }
 
-/// Lines that are at most `w` wide, if no word is wider. `first` starts the first one, and the others are indented by `indent`.
-pub fn wrap(first: &str, words: impl IntoIterator<Item = String>, indent: usize, w: usize) -> Vec<String> {
-    let (mut lines, mut line, mut empty) = (vec![], first.to_string(), first.is_empty());
-    for word in words {
-        if !empty && width(&line) + 1 + width(&word) > w {
-            lines.push(std::mem::replace(&mut line, " ".repeat(indent)));
-        } else if !empty {
-            line.push(' ');
-        }
-        line += &word;
-        empty = false;
-    }
-    lines.push(line);
-    lines
-}
-
-/// A comma after each but the last.
-pub fn listed(all: Vec<String>) -> Vec<String> {
-    let n = all.len();
-    all.into_iter().enumerate().map(|(k, x)| if k + 1 < n { x + "," } else { x }).collect()
-}
-
 /// `a, b and c`
 pub fn and(all: impl IntoIterator<Item = String>) -> String {
     let mut all: Vec<String> = all.into_iter().collect();
@@ -80,17 +54,6 @@ pub fn and(all: impl IntoIterator<Item = String>) -> String {
         Some(last) if !all.is_empty() => format!("{} and {last}", all.join(", ")),
         last => last.unwrap_or_default(),
     }
-}
-
-/// The first `n`, and how many more there are.
-pub fn some(all: impl IntoIterator<Item = String>, n: usize) -> Vec<String> {
-    let mut all: Vec<String> = all.into_iter().collect();
-    // "and 1 more" is not shorter than the one
-    if all.len() > n + 1 {
-        let more = all.split_off(n).len();
-        all.push(format!("and {more} more"));
-    }
-    all
 }
 
 #[cfg(test)]
@@ -112,13 +75,6 @@ mod tests {
         sizes(all)
     }
 
-    #[test_case(3 => "a b c"; "all")]
-    #[test_case(2 => "a b c"; "one more is written out")]
-    #[test_case(1 => "a and 2 more"; "several more")]
-    fn the_first(n: usize) -> String {
-        some(["a", "b", "c"].map(String::from), n).join(" ")
-    }
-
     #[test_case(&[] => ""; "nothing to name")]
     #[test_case(&["a"] => "a"; "one name")]
     #[test_case(&["a", "b", "c"] => "a, b and c"; "three")]
@@ -130,11 +86,5 @@ mod tests {
     #[test_case("abcdefghij", 7 => "abcd…ij"; "both ends stay")]
     fn cutting(s: &str, w: usize) -> String {
         cut(s, w)
-    }
-
-    #[test_case("a:", 6 => vec!["a: bb", "  ccc", "  dddddddd"]; "a word that is too wide has a line")]
-    #[test_case("", 6 => vec!["bb ccc", "  dddddddd"]; "no space before the first word")]
-    fn wrapping(first: &str, w: usize) -> Vec<String> {
-        wrap(first, ["bb", "ccc", "dddddddd"].map(String::from), 2, w)
     }
 }
