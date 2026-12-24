@@ -72,7 +72,7 @@ fn definition() -> ReduceScatter {
 - **Put it into a table**: `let mut known = Instructions::standard(); known.add(definition())?;`. Pass the table to whatever reads a plan, such as `System::parse_with(file, text, &known)` and `moonlet_split::split_with(text, &known)`. `moonlet::ops::register` adds to a default table instead, which functions without `_with` use.
 - **Add it to a backend**: `all.add_exchange(known.find("reduce_scatter").unwrap(), definition())`, where `all` is `moonlet_cpu::kernels()`. The `main` function is `moonlet_device::interpret_with(&all, &known)`.
 - **Errors** can be of any type, also a text: `Err("…".into())`. The run stops with it, and the other devices are told.
-- **Communication** goes through [`Transport`](../../crates/runtime/runtime/src/exchange/transport.rs), which has `send`, `recv`, `gather`, `scatter`, `all_reduce`, `all_gather` and others. A sum must be rounded before it is sent, with `m.call.format.round(sum)`.
+- **Communication** goes through [`Transport`](../../crates/runtime/runtime/src/exchange/transport.rs), which has `send`, `recv`, `gather`, `scatter`, `all_reduce`, `all_gather`, `all_to_all` and others. A sum must be rounded before it is sent, with `m.call.format.round(sum)`.
 - **The `moonlet` command cannot read such a file**, because it does not know the instruction. The error names the line and says what to do. Do the same from Rust, with the table:
 
 | Command | In Rust |

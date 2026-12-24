@@ -86,7 +86,7 @@ pub struct Emitters {
 }
 
 impl Emitters {
-    /// Everything that `moonlet-cpu` computes, with the same results, and `all_reduce` and `all_gather`.
+    /// Everything that `moonlet-cpu` computes, with the same results, and `all_reduce`, `all_gather` and `all_to_all`.
     pub fn standard() -> Emitters {
         let (mut computed, mut collective) = (OpTable::default(), OpTable::default());
         let add = |to: &mut OpTable<_>, name, writer| to.add(ops::find(name).expect("a standard instruction"), writer).expect("different names");
@@ -134,6 +134,7 @@ impl Emitters {
         own("trim", Writer::alone(|e, s| e.trim(s)));
         add(&mut collective, "all_reduce", Writer::alone(|e, s| e.all_reduce(s)));
         add(&mut collective, "all_gather", Writer::alone(|e, s| e.all_gather(s)));
+        add(&mut collective, "all_to_all", Writer::alone(|e, s| e.all_to_all(s)));
         Emitters { computed, collective }
     }
 

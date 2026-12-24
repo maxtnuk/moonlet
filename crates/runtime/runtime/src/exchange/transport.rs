@@ -129,6 +129,42 @@ pub trait Transport {
         Ok(whole)
     }
 
+    /// Cuts `x` along `to` into one piece for each device of the group, and gives each its piece. What comes from the others is concatenated along
+    /// `from`. Device `call.group[order[k]]` has piece k of `from` before, and gets piece k of `to`.
+    ///
+    /// Without another implementation: every pair by itself, one after the other, so nothing passes a third device.
+    fn all_to_all(&mut self, call: &Call, [from, to]: [usize; 2], order: &[usize], x: &Tensor) -> Result<Tensor, Reason> {
+        let place = |member: usize| order.iter().position(|m| *m == member).ok_or_else(|| Error::NotInOrder { order: order.to_vec(), member });
+        let mut piece = x.shape().to_vec();
+        piece[to] /= call.group.len();
+        let mut shape = piece.clone();
+        shape[from] *= call.group.len();
+        let mut joined = Tensor::full(shape, f64::NAN);
+        // all devices go through the pairs in this order, so of two that wait, one waits for a device that is on its way
+        for (a, giver) in call.group.iter().enumerate() {
+            for (b, taker) in call.group.iter().enumerate().filter(|(_, d)| [*giver, **d].contains(&call.device)) {
+                let mine = |k: usize| {
+                    let mut cells: Vec<_> = piece.iter().map(|n| 0..*n).collect();
+                    cells[to] = k * piece[to]..(k + 1) * piece[to];
+                    x.block(&cells)
+                };
+                let ends = [*giver, *taker];
+                let got = if giver == taker {
+                    mine(place(b)?)
+                } else if *giver == call.device {
+                    self.send(&call.between(&ends), &mine(place(b)?))?;
+                    continue;
+                } else {
+                    self.recv(&call.between(&ends), &piece)?
+                };
+                let mut at = vec![0; piece.len()];
+                at[from] = place(a)? * piece[from];
+                joined.put(&at, &got);
+            }
+        }
+        Ok(joined)
+    }
+
     /// A way to communicate for each of these binaries, which do not wait for each other. All devices call it at the same place, each with the binaries of its
     /// own program, and two devices can talk over those that both have. In every lane, all devices keep one order, as in a transport without lanes. This is what a library calls
     /// communicators.
@@ -175,6 +211,10 @@ impl<T: Transport + ?Sized> Transport for Box<T> {
 
     fn all_gather(&mut self, call: &Call, axis: usize, order: &[usize], x: &Tensor) -> Result<Tensor, Reason> {
         (**self).all_gather(call, axis, order, x)
+    }
+
+    fn all_to_all(&mut self, call: &Call, axes: [usize; 2], order: &[usize], x: &Tensor) -> Result<Tensor, Reason> {
+        (**self).all_to_all(call, axes, order, x)
     }
 
     fn lanes(&mut self, names: &[BinaryName]) -> Result<Lanes, Reason> {
@@ -245,6 +285,20 @@ mod tests {
         let mut net = Plain::default();
         net.all_gather(&call, 0, &[2, 0, 1], &x).unwrap();
         assert_eq!(net.0, [(vec![2, 4], vec![5.0, 1.0, 4.0]), (vec![2, 5], vec![5.0, 1.0, 4.0])]);
+    }
+
+    /// Device 4 is the second of three and has rows 0 and 1 of six, because `order` says that it has piece 0. It sends each other device only that one's
+    /// columns, and gets the same columns of all.
+    #[test]
+    fn everybody_gets_other_cells() {
+        let id = id();
+        let call = Call { id: &id, group: &[2, 4, 5], device: 4, format: Format::f64() };
+        let x = Tensor::new(vec![2, 3], vec![0.1, 0.2, 0.3, 1.1, 1.2, 1.3]);
+        let mut net = Plain::default();
+        let y = net.all_to_all(&call, [0, 1], &[1, 0, 2], &x).unwrap();
+        assert_eq!(net.0, [(vec![4, 2], vec![0.2, 1.2]), (vec![4, 5], vec![0.3, 1.3])]);
+        // what `Plain` receives are the numbers of the devices
+        assert_eq!((y.shape(), y.data()), (&[6, 1][..], &[0.1, 1.1, 2.0, 2.0, 5.0, 5.0][..]));
     }
 
     /// Device 2 has 1, and the others 1e16, 1 and −1e16.

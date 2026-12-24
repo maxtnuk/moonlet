@@ -64,6 +64,7 @@ impl<'a> Meeting<'a> {
 
 struct AllReduce;
 struct AllGather;
+struct AllToAll;
 
 impl Exchange for AllReduce {
     fn run(&self, m: &Meeting, inputs: &[&Tensor], net: &mut dyn Transport) -> Result<Vec<Tensor>, Reason> {
@@ -88,15 +89,23 @@ impl Exchange for AllGather {
     }
 }
 
+impl Exchange for AllToAll {
+    fn run(&self, m: &Meeting, inputs: &[&Tensor], net: &mut dyn Transport) -> Result<Vec<Tensor>, Reason> {
+        let axes = [m.axis(m.op.axis("from")?)?, m.axis(m.op.axis("to")?)?];
+        Ok(vec![net.all_to_all(&m.call, axes, m.op.order().ok_or(Error::NoOrder)?, inputs[0])?])
+    }
+}
+
 static STANDARD: LazyLock<OpTable<Box<dyn Exchange>>> = LazyLock::new(|| {
     let mut all = OpTable::default();
     let mut add = |name, e| all.add(ops::find(name).expect("a standard instruction"), e).expect("different names");
     add("all_reduce", Box::new(AllReduce) as Box<dyn Exchange>);
     add("all_gather", Box::new(AllGather));
+    add("all_to_all", Box::new(AllToAll));
     all
 });
 
-/// The exchange of `all_reduce` and `all_gather`, which every backend has.
+/// The exchange of `all_reduce`, `all_gather` and `all_to_all`, which every backend has.
 pub fn standard_exchange(op: &Op) -> Result<&'static dyn Exchange, Error> {
     match STANDARD.get(op) {
         Ok(e) => Ok(&**e),
