@@ -1,5 +1,3 @@
-//! The files of a run folder: `split` makes them from the text of a system, and `join` checks that they give it again.
-
 mod join;
 mod split;
 
@@ -13,11 +11,10 @@ use std::fmt;
 /// File name → text.
 pub type Files = BTreeMap<String, String>;
 
-/// Name of the copy of the original.
 pub const SYSTEM: &str = "system.moonlet";
-/// Name of the file that says which device runs which program.
+/// Which device runs which program.
 pub const DEVICES: &str = "devices.txt";
-/// Ending of the names of device programs.
+/// The ending of the names of device programs.
 pub const PROGRAM: &str = ".prog";
 
 /// Fingerprint of the text of a system IR (64-bit FNV-1a), to notice files of different systems mixed by accident.
@@ -26,7 +23,6 @@ pub const PROGRAM: &str = ".prog";
 pub struct Fingerprint(u64);
 
 impl Fingerprint {
-    /// The fingerprint of a text, or of other bytes.
     pub fn of(text: impl AsRef<[u8]>) -> Fingerprint {
         Fingerprint(text.as_ref().iter().fold(0xcbf29ce484222325, |h, b| (h ^ *b as u64).wrapping_mul(0x100000001b3)))
     }

@@ -12,7 +12,6 @@ fn machine() -> Machine {
     Machine::new(vec![(name("node"), 2), (name("chip"), 8)], vec!["split chip = chip⟨4⟩ × chip⟨2⟩".parse().unwrap()]).unwrap()
 }
 
-/// The type written in an instruction line.
 fn ty(s: &str) -> Type {
     format!("chip:l: load x ← ext → x : {s}").parse::<Placed>().unwrap().instr.out.ty
 }

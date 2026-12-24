@@ -1,4 +1,4 @@
-//! Reads the files of a run folder line by line. Reading is strict, as in `moonlet`: text that is not in canonical form is an error.
+//! Reading is strict, as in `moonlet`: text that is not in canonical form is an error, so text that is read prints back byte for byte.
 
 use crate::{Error, Fingerprint, MachineError};
 use moonlet::{Name, ParseError, ParseReason};
@@ -17,15 +17,13 @@ pub(super) fn form(reason: impl Into<String>) -> ParseReason {
     ParseReason::Form(reason.into())
 }
 
-/// Levels that are written well, but do not make a machine.
 pub(super) fn misfit(e: MachineError) -> ParseReason {
     form(e.to_string())
 }
 
-/// Consumes lines from the front.
 pub(super) struct Cursor<'a> {
     lines: std::str::Lines<'a>,
-    /// Number of the line last read (from 1).
+    /// The line last read, from 1.
     pub(super) at: usize,
 }
 
@@ -35,7 +33,6 @@ impl<'a> Cursor<'a> {
         self.lines.next().ok_or_else(|| form("the text ends too early"))
     }
 
-    /// The lines inside of the last one, without the indentation of that one.
     pub(super) fn inside(&self) -> impl Iterator<Item = &'a str> + use<'a> {
         self.lines.clone().map_while(|l| l.strip_prefix("  ").filter(|l| l.starts_with("  ")))
     }

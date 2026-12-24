@@ -1,5 +1,3 @@
-//! The devices as numbers: which coordinates a device has, which piece it holds, and who is in its group.
-
 use crate::MachineError;
 use moonlet::{Coord, Digit, Hop, Name, Split, System, Type};
 
@@ -12,12 +10,12 @@ pub struct Machine {
     /// Outermost first.
     levels: Vec<(Name, usize)>,
     splits: Vec<Split>,
-    /// The rounds that the loops are in: the name of a loop, its number of rounds, and the round.
+    /// (name of a loop, its number of rounds, the round that it is in)
     rounds: Vec<(Name, usize, usize)>,
 }
 
 impl Machine {
-    /// `levels` are name and count, outermost first.
+    /// `levels` are (name, count), outermost first.
     pub fn new(levels: Vec<(Name, usize)>, splits: Vec<Split>) -> Result<Machine, MachineError> {
         if let Some((name, _)) = levels.iter().find(|(_, n)| *n == 0) {
             return Err(MachineError::Empty { level: name.clone() });
@@ -41,25 +39,24 @@ impl Machine {
         Ok(Machine { levels, splits, rounds: vec![] })
     }
 
-    /// The machine during round `at` of `count` of the loop `name`: its digit is the number of the round, and the same on every device. Everything
-    /// that says which piece a device holds then says which one it holds in this round.
+    /// The digit of the loop is the number of the round, the same on every device.
+    /// device holds then says which one it holds in this round.
     pub fn in_round(&self, name: &Name, count: usize, at: usize) -> Machine {
         let mut m = self.clone();
         m.rounds.push((name.clone(), count, at));
         m
     }
 
-    /// The number of rounds and the round, if a digit is the one of a loop.
+    /// (number of rounds, round). `None` if it is no digit of a loop.
     pub fn round(&self, d: &Digit) -> Option<(usize, usize)> {
         self.rounds.iter().find(|r| d.part.is_none() && r.0 == d.level).map(|r| (r.1, r.2))
     }
 
-    /// How many numbers a digit has.
     fn count(&self, d: &Digit) -> Result<usize, MachineError> {
         self.round(d).map_or_else(|| Ok(self.place(d)?.1), |r| Ok(r.0))
     }
 
-    /// The machine of a system. An error if the groups of a level differ in size.
+    /// An error if the groups of a level differ in size.
     pub fn of(system: &System) -> Result<Machine, MachineError> {
         let t = &system.topology;
         if let Some(o) = t.overrides.iter().find(|o| t.levels.iter().any(|l| l.name == o.name && l.count != o.count)) {
@@ -75,29 +72,25 @@ impl Machine {
         levels.join(", ")
     }
 
-    /// Number of devices.
     pub fn devices(&self) -> usize {
         self.levels.iter().map(|l| l.1).product()
     }
 
-    /// How many devices share a memory that is `of` this level. A name that is not among the levels is that of the outermost group, which holds all
-    /// devices and has no number.
+    /// Devices for one memory `of` this level. A name that is not among the levels is that of the outermost group, which holds all devices.
     pub fn sharing(&self, of: &Name) -> usize {
         let inside = self.levels.iter().position(|l| l.0 == *of).map_or(0, |at| at + 1);
         self.levels[inside..].iter().map(|l| l.1).product()
     }
 
-    /// Whether a level has this name.
     pub(crate) fn has(&self, level: &Name) -> bool {
         self.levels.iter().any(|l| l.0 == *level)
     }
 
-    /// The `split` lines of the system.
     pub(crate) fn splits(&self) -> &[Split] {
         &self.splits
     }
 
-    /// The coordinates of a device, outermost level first.
+    /// Outermost level first.
     pub fn coords(&self, device: usize) -> Vec<Coord> {
         let mut rest = device;
         let mut out: Vec<_> = self
@@ -114,7 +107,7 @@ impl Machine {
         out
     }
 
-    /// How far apart neighbours along a digit are in device numbers, and the count of the digit.
+    /// (how far apart neighbours are in device numbers, count)
     fn place(&self, d: &Digit) -> Result<(usize, usize), MachineError> {
         let unknown = || MachineError::NoDigit { digit: d.clone() };
         let at = self.levels.iter().position(|l| l.0 == d.level).ok_or_else(unknown)?;
@@ -125,7 +118,7 @@ impl Machine {
         Ok((inner * parts[k + 1..].iter().product::<usize>(), n))
     }
 
-    /// The number of a device along one digit, or of the round.
+    /// That of the round for the digit of a loop.
     pub fn index(&self, device: usize, d: &Digit) -> Result<usize, MachineError> {
         if let Some((_, at)) = self.round(d) {
             return Ok(at);
@@ -134,7 +127,7 @@ impl Machine {
         Ok(device / step % n)
     }
 
-    /// The device whose number along `d` is `k`, and which otherwise has the same coordinates.
+    /// With `k` along `d`, and otherwise the same coordinates.
     fn moved(&self, device: usize, d: &Digit, k: usize) -> Result<usize, MachineError> {
         let (step, n) = self.place(d)?;
         if k >= n {
@@ -143,7 +136,7 @@ impl Machine {
         Ok(device - device / step % n * step + k * step)
     }
 
-    /// Whether a device is at the coordinates `owner`. Without coordinates, every device is.
+    /// Without coordinates, every device does.
     pub fn holds(&self, owner: &[Coord], device: usize) -> Result<bool, MachineError> {
         for c in owner {
             if self.index(device, &c.digit)? != c.index {
@@ -153,18 +146,17 @@ impl Machine {
         Ok(true)
     }
 
-    /// The number of the piece that a device holds of an axis split over `split` (SPEC 2). 0 if it is not split.
-    /// Also for the splits written in an operand, `x[hidden/chip]`.
+    /// SPEC 2. 0 if the axis is not split. Also for the splits written in an operand, `x[hidden/chip]`.
     pub fn piece(&self, split: &[Digit], device: usize) -> Result<usize, MachineError> {
         split.iter().try_fold(0, |k, d| Ok(k * self.count(d)? + self.index(device, d)?))
     }
 
-    /// Into how many pieces an axis split over `split` is cut. 1 if it is not split.
+    /// 1 if the axis is not split.
     pub fn pieces(&self, split: &[Digit]) -> Result<usize, MachineError> {
         split.iter().try_fold(1usize, |n, d| n.checked_mul(self.count(d)?).ok_or(MachineError::TooManyPieces))
     }
 
-    /// The size of the local piece along every axis, padding included. It is the same on every device that holds the value.
+    /// With padding. It is the same on every device that holds the value.
     pub fn local_shape(&self, ty: &Type) -> Result<Vec<usize>, MachineError> {
         let each = ty.axes.iter().map(|a| {
             let none = || if a.size.bound().is_some() { MachineError::SizeAtStart { axis: a.to_string() } } else { MachineError::NoSize { axis: a.name.clone() } };
@@ -178,7 +170,7 @@ impl Machine {
         each.collect()
     }
 
-    /// The devices that differ from `device` only along `digits`, itself included, in the order of their numbers.
+    /// Itself included, in the order of their numbers.
     pub fn group(&self, digits: &[Digit], device: usize) -> Result<Vec<usize>, MachineError> {
         let mut all = vec![device];
         for d in digits {
@@ -195,7 +187,7 @@ impl Machine {
         Ok(all)
     }
 
-    /// The two ends (sender, receiver) of the message of a `send` that concerns `device`, or `None` if it is at neither `from` nor `to`.
+    /// (sender, receiver). `None` if `device` is at neither `from` nor `to`.
     pub fn ends(&self, hops: &[Hop], device: usize) -> Result<Option<(usize, usize)>, MachineError> {
         let (mut sends, mut receives, mut sender, mut receiver) = (true, true, device, device);
         for h in hops {
@@ -208,7 +200,7 @@ impl Machine {
         Ok((sends != receives).then_some((sender, receiver)))
     }
 
-    /// The devices of the group of `device` in one stage `level[{…}{…}]`. A device that is not listed keeps its value: it is alone.
+    /// Of a stage `level[{…}{…}]`. A device that is not listed keeps its value: it is alone.
     pub(crate) fn stage(&self, level: &Name, sets: &[Vec<usize>], device: usize) -> Result<Vec<usize>, MachineError> {
         let mut listed: Vec<_> = sets.iter().flatten().collect();
         listed.sort_unstable();
@@ -223,7 +215,6 @@ impl Machine {
         }
     }
 
-    /// Whether `digits` together make up the whole of `level`.
     pub(crate) fn covers(&self, digits: &[Digit], level: &Name) -> bool {
         let whole = Digit { level: level.clone(), part: None };
         matches!((self.group(digits, 0), self.group(&[whole], 0)), (Ok(a), Ok(b)) if a == b)

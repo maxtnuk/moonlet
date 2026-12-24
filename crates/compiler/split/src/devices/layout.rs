@@ -1,5 +1,3 @@
-//! The devices of all programs of a system together.
-
 use crate::{Error, Machine};
 use moonlet::{Coord, Name, Section, System, SystemFile};
 
@@ -7,24 +5,23 @@ use moonlet::{Coord, Name, Section, System, SystemFile};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Crew {
     pub name: Name,
-    /// The kind of device, `chip`.
+    /// `chip`
     pub kind: Name,
-    /// The number of each device in the run, in the order of the numbers within the program.
+    /// Their numbers in the run, in the order of the numbers within the program.
     pub devices: Vec<usize>,
-    /// The levels of the program, counted within it.
+    /// Counted within the program.
     pub machine: Machine,
 }
 
-/// A system with the devices that it runs on.
 pub(crate) struct Layout {
     pub(crate) system: SystemFile,
     /// One per program of the system.
     pub(crate) machines: Vec<Machine>,
     /// The same with names. Empty for a system with one unnamed program.
     pub(crate) crews: Vec<Crew>,
-    /// The coordinates in the topology, per device of the run.
+    /// Per device of the run, in the topology.
     pub(crate) coords: Vec<Vec<Coord>>,
-    /// The program and the number within it, per device of the run.
+    /// Per device of the run: the program, and the number within it.
     pub(crate) home: Vec<(usize, usize)>,
 }
 
@@ -62,12 +59,11 @@ impl Layout {
         self.home.len()
     }
 
-    /// The name of the program of a device.
     pub(crate) fn name(&self, device: usize) -> Option<&Name> {
         self.crews.get(self.home[device].0).map(|c| &c.name)
     }
 
-    /// The kind of a device, if the programs have names.
+    /// `None` if the programs have no names.
     pub(crate) fn kind(&self, device: usize) -> Option<&Name> {
         self.crews.get(self.home[device].0).map(|c| &c.kind)
     }

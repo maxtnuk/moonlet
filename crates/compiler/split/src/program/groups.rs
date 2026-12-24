@@ -1,21 +1,17 @@
-//! Who takes part in a line.
-
 use super::{DeviceProgram, Step, Values};
 use crate::Error;
 use moonlet::ops::{Kind, Party};
 use moonlet::{Instr, Op, Type, ValueName};
 
-/// How to find the type of a value.
 type TypeOf<'a, 'f> = &'f dyn Fn(&ValueName) -> Option<&'a Type>;
 
 impl DeviceProgram {
-    /// The devices that take part in a line of this program together with `device`, or `None` if it is not communication.
     /// Like [`DeviceProgram::group`], and for a `move` first the sender and then the receivers.
     pub fn members(&self, s: &Step, device: usize) -> Result<Option<Vec<usize>>, Error> {
         self.members_of(s, device, &|v| self.type_of(v))
     }
 
-    /// Like [`DeviceProgram::members`], for whoever asks for many lines. `values` are those of this program.
+    /// For whoever asks for many lines. `values` are those of this program.
     pub fn members_with(&self, s: &Step, device: usize, values: &Values) -> Result<Option<Vec<usize>>, Error> {
         self.members_of(s, device, &|v| values.get(v).map(|v| &v.ty))
     }
@@ -34,17 +30,16 @@ impl DeviceProgram {
         Ok(Some(all))
     }
 
-    /// The devices that take part in an instruction of this program together with `device`, or `None` if it is not communication.
+    /// `None` if it is not communication.
     ///
     /// For a collective they are in the order of their numbers within the group, to which `order=[…]` refers.
     /// For `send` and `recv` they are the sender and the receiver. For `move`, see [`DeviceProgram::members`].
-    ///
     /// All numbers are those of the run.
     pub fn group(&self, i: &Instr, device: usize) -> Result<Option<Vec<usize>>, Error> {
         self.group_of(i, device, &|v| self.type_of(v))
     }
 
-    /// Like [`DeviceProgram::group`], with the values that the line sees. So `i` can be inside of a loop, see [`Values::inside`].
+    /// `values` are those that the line sees, so `i` can be inside of a loop (see [`Values::inside`]).
     pub fn group_with(&self, i: &Instr, device: usize, values: &Values) -> Result<Option<Vec<usize>>, Error> {
         self.group_of(i, device, &|v| values.get(v).map(|v| &v.ty))
     }

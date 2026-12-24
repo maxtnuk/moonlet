@@ -1,8 +1,3 @@
-//! What one device does: a [`DeviceProgram`] with its [`Step`]s and [`Values`].
-//!
-//! `groups` says who takes part in a line, `text` reads and writes a program, and `list` which device runs which one. The last two read their files
-//! with `lines`.
-
 mod groups;
 mod lines;
 mod list;
@@ -19,12 +14,11 @@ use moonlet::{Instr, InstrRef, Name, OpDef, Placed, Sizes, SizesError, Type, Val
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// What one device does. Devices that do the same share a program and differ only by their number.
+/// Devices that do the same share a program and differ only by their number.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceProgram {
-    /// The system that this program was made from.
     pub source: Fingerprint,
-    /// The name of the program of the system that this device runs. `None` if it has none.
+    /// `None` if the program of the system has no name.
     pub section: Option<Name>,
     /// The devices of all named programs, in the order of the system. Empty if the program has no name.
     pub crews: Vec<Crew>,
@@ -32,7 +26,7 @@ pub struct DeviceProgram {
     pub machine: Machine,
     /// The `memory` lines of the topology, unchanged. A program with a name has none (SPEC 1.2).
     pub memories: Vec<MemoryLine>,
-    /// The definitions that the system brings (`op` lines).
+    /// Those that the system brings (`op` lines).
     pub ops: Vec<Arc<OpDef>>,
     /// In the order of the system. All devices follow this order when they communicate.
     pub steps: Vec<Step>,
@@ -41,12 +35,11 @@ pub struct DeviceProgram {
 }
 
 impl DeviceProgram {
-    /// The type of a value that this program makes or receives.
     pub fn type_of(&self, value: &ValueName) -> Option<&Type> {
         self.made().find(|v| v.name == *value).map(|v| &v.ty)
     }
 
-    /// All values that this program makes or receives, to find many of them.
+    /// To look for many of them.
     pub fn values(&self) -> Values<'_> {
         let mut all = HashMap::new();
         for v in self.made() {
@@ -60,7 +53,6 @@ impl DeviceProgram {
         self.steps.iter().filter(|s| s.section == self.section).flat_map(|s| s.placed.instr.outs())
     }
 
-    /// The devices of the named program `name`.
     pub fn crew(&self, name: &Name) -> Result<&Crew, Error> {
         self.crews.iter().find(|c| c.name == *name).ok_or_else(|| Error::NoProgram { name: name.clone() })
     }
@@ -72,7 +64,7 @@ impl DeviceProgram {
         self.crew(name)?.devices.iter().position(|d| *d == device).ok_or_else(|| Error::NotRunning { device, name: name.clone() })
     }
 
-    /// Its lines without where they run, also those inside of others, for [`Sizes::find`].
+    /// Also those inside of others, for [`Sizes::find`].
     pub fn instrs(&self) -> impl Iterator<Item = &Instr> {
         self.steps.iter().flat_map(|s| s.placed.every()).map(|p| &p.instr)
     }
@@ -85,10 +77,7 @@ impl DeviceProgram {
     }
 }
 
-/// The values that a program makes or receives, by name. Made by [`DeviceProgram::values`].
-///
-/// [`DeviceProgram::type_of`] looks at one line after the other, so whoever asks for every line should make this first. It borrows
-/// the program, so the lines cannot change while it is there.
+/// Made by [`DeviceProgram::values`], for whoever asks for every line: [`DeviceProgram::type_of`] looks at one line after the other.
 pub struct Values<'a> {
     own: HashMap<&'a ValueName, &'a Value>,
     /// Those around a loop, if these are the values inside of it.
@@ -100,7 +89,7 @@ impl<'a> Values<'a> {
         self.own.get(value).copied().or_else(|| self.around?.get(value))
     }
 
-    /// What the lines inside of the loop `i` see, which is one of the lines with these values. `carried` are the [`carried`](Instr::carried) values of it.
+    /// `i` is one of the lines with these values, and `carried` its [`carried`](Instr::carried) values.
     pub fn inside<'b>(&'b self, i: &'b Instr, carried: &'b [Value]) -> Values<'b> {
         let made = i.bodies.iter().flat_map(|b| &b.lines).flat_map(|p| p.instr.outs());
         Values { own: made.chain(carried).map(|v| (&v.name, v)).collect(), around: Some(self) }
@@ -110,21 +99,21 @@ impl<'a> Values<'a> {
 /// One line of a device program: the line of the system, or the receiving side of a `send`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Step {
-    /// The name of the program of the system that has the line. It differs from that of the device on the sending side of a `move`.
+    /// It differs from that of the device on the sending side of a `move`.
     pub section: Option<Name>,
-    /// The line of the system, unchanged. Its `after` can name instructions of other devices; this device does not wait for those.
+    /// Unchanged. Its `after` can name instructions of other devices; this device does not wait for those.
     pub placed: Placed,
     /// This device gets the value from another one: a `send` that is written `recv`, or a `move` of its own program.
     pub receives: bool,
 }
 
 impl Step {
-    /// The full name of the instruction, which is the same on all devices.
+    /// The same on all devices.
     pub fn id(&self) -> InstrRef {
         self.placed.at_in(self.section.as_ref())
     }
 
-    /// The values that this device reads for the line, also those that the lines inside of it read from outside.
+    /// Also those that the lines inside of it read from outside.
     pub fn reads(&self) -> Vec<&ValueName> {
         match self.placed.instr.op.kind() {
             _ if self.receives => vec![],
