@@ -32,6 +32,8 @@ pub(crate) struct Terms {
     all: Vec<Piece>,
     /// The parts that were added up. Then no digit says which one it is.
     added: Option<BTreeSet<usize>>,
+    /// The parts do not stand in their order. It does not matter for a sum, but which one is at a place is not known.
+    mixed: bool,
 }
 
 /// The digit of the parts. No axis has this name.
@@ -42,7 +44,7 @@ fn part(n: usize) -> Digit {
 impl Terms {
     /// The part with this number of each of these values.
     pub(crate) fn one(exchange: usize, n: usize, wholes: &[Piece], k: usize) -> Terms {
-        Terms { exchange, n, all: wholes.iter().map(|p| p.with(&part(n), k)).collect(), added: None }
+        Terms { exchange, n, all: wholes.iter().map(|p| p.with(&part(n), k)).collect(), added: None, mixed: false }
     }
 
     /// All parts one after the other along the first dimension, or along a new one.
@@ -53,7 +55,7 @@ impl Terms {
             p.viewed(shape)
         };
         let all: Vec<Piece> = wholes.iter().filter_map(row).collect();
-        (!all.is_empty()).then_some(Terms { exchange, n, all, added: None })
+        (!all.is_empty()).then_some(Terms { exchange, n, all, added: None, mixed: false })
     }
 
     /// Which parts are added up in this, and what the value is with all of them.
@@ -154,10 +156,16 @@ impl Computer<'_> {
 
     /// Operations that only move cells do the same with the parts as with the value.
     fn terms_moved(&self, outs: &[&Tensor], first: &Terms) -> Option<Vec<Made>> {
+        if let Some(mixed) = self.terms_mixed(outs[0], first) {
+            return Some(vec![Made::Step(Step::Terms(mixed))]);
+        }
         if !VIEWS.contains(&self.op()) && !matches!(self.op(), "slice" | "select" | "split" | "split_with_sizes" | "unbind" | "narrow" | "cat" | "stack") {
             return None;
         }
         let several = matches!(self.op(), "cat" | "stack");
+        if first.mixed && !VIEWS.contains(&self.op()) {
+            return None;
+        }
         let get = |t: &Tensor| -> Known {
             let fits = |x: &Terms| x.exchange == first.exchange && !(several && x.added.is_some());
             self.terms(t).filter(fits).map(|x| x.all).ok_or_else(|| self.unknown(" of parts of a sum and something else"))
@@ -168,6 +176,34 @@ impl Computer<'_> {
             (!all.is_empty()).then(|| Made::Step(Step::Terms(Terms { all, ..first.clone() })))
         });
         made.collect()
+    }
+
+    /// All parts, each once, in another order than that of the ranks: `torch.stack([b, a])`, or `stack.flip(0)`.
+    fn terms_mixed(&self, out: &Tensor, first: &Terms) -> Option<Terms> {
+        if self.op() == "flip" {
+            let Arg::List(dims) = self.call.arg("dims") else { return None };
+            let [dim] = &dims[..] else { return None };
+            let dim = dim.whole()?.rem_euclid(out.shape.len().max(1) as i64) as usize;
+            let all: Vec<Piece> = first.all.iter().filter(|p| p.dims[dim] == [part(first.n)]).cloned().collect();
+            return (!all.is_empty()).then(|| Terms { all, mixed: true, ..first.clone() });
+        }
+        let (true, Arg::List(all)) = (matches!(self.op(), "cat" | "stack"), self.call.arg("tensors")) else { return None };
+        let mut each: Vec<(usize, &Arg)> = all.iter().map(|a| {
+            let x = self.terms(a.tensor()?).filter(|x| x.exchange == first.exchange && x.added.is_none() && !x.mixed)?;
+            Some((*x.all[0].fixed.get(&part(x.n))?, a))
+        }).collect::<Option<_>>()?;
+        if each.len() != first.n || each.is_sorted_by_key(|e| e.0) {
+            return None;
+        }
+        each.sort_by_key(|e| e.0);
+        if each.iter().enumerate().any(|(k, e)| e.0 != k) {
+            return None;
+        }
+        // as if they were in order
+        let mut call = self.call.clone();
+        call.args.iter_mut().filter(|a| a.0 == "tensors").for_each(|a| a.1 = Arg::List(each.iter().map(|e| e.1.clone()).collect()));
+        let Made::Step(Step::Terms(made)) = Computer { call: &call, ..*self }.terms_moved(&[out], first)?.pop()? else { return None };
+        Some(Terms { mixed: true, ..made })
     }
 
     /// Two parts, or a part and 0, with which many programs begin.

@@ -84,7 +84,7 @@ all_gather and a sum for nvswitch:ar1, which is an all_reduce in the system. A r
 
 | In the system | In the run |
 |---|---|
-| `all_reduce` | `all_gather` of the parts, and a sum of all of them: `sum(parts)`, `parts[0] + parts[1]`, `torch.stack(parts).sum(0)`, `out.view(n, …).sum(0)` |
+| `all_reduce` | `all_gather` of the parts, and a sum of all of them: `sum(parts)`, `parts[0] + parts[1]`, `torch.stack(parts).sum(0)`, `out.view(n, …).sum(0)`, in any order |
 | `all_gather` | `all_reduce` of the pieces, each where it belongs among zeros: `a = torch.zeros(…); a[4:8] = x`, `F.pad`, `torch.cat` with zeros |
 
 - **The same ranks and pieces, and one call for one line.** With another group, a part that is added twice or left out, a piece in the place of another one, or one rank that does it differently, the answer is what it was: `different`, or not `matches`.

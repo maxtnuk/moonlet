@@ -1916,6 +1916,37 @@ for how in ["one after the other", "in pairs", "without one", "one twice", "of b
     case(f"kinds/four parts, {how}", "two-sums", four_parts, 4, how=how)
 
 
+def turned_parts(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    """The parts of a sum in another order than that of the ranks."""
+    x, w = rand(1, 6, 4), rand(2, 4, 8)
+    (a, sa), (b, sb) = piece(x, 1, k, 2), piece(w, 0, k, 2)
+    log.input("x", a, sa)
+    log.input("w", b, sb)
+    p = [torch.empty(6, 8) for _ in range(2)]
+    dist.all_gather(p, a @ b)
+    match how:
+        case "stack":
+            y = torch.stack([p[1], p[0]]).sum(0)
+        case "cat":
+            y = torch.cat([p[1], p[0]]).view(2, 6, 8).sum(0)
+        case "flip":
+            y = torch.stack(p).flip(0).sum(0)
+        case "one twice":
+            y = torch.stack([p[1], p[1]]).sum(0)
+        case "tokens flipped":
+            y = torch.stack(p).flip(1).sum(0)
+        case "the first":
+            y = torch.stack([p[1], p[0]])[0]
+        case _:
+            raise ValueError(how)
+    log.result(y)
+    return y, x @ w
+
+
+for how in ["stack", "cat", "flip", "one twice", "tokens flipped", "the first"]:
+    case(f"kinds/turned, {how}", "product", turned_parts, how=how)
+
+
 def one_rank(rank: int, name: str, folder: str) -> None:
     warnings.simplefilter("ignore")
     torch.set_num_threads(1)
