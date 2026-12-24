@@ -121,6 +121,19 @@ def compile(
     Last comes what is gathered in the middle of the program, which the placement does not say.
     With `compare`, the plan is compared with the model, and `RuntimeError` is raised if it computes something else."""
 
+type Constants = tuple[float, float, dict[str, float], dict[str, float]]
+"""Multiplications and bytes of memory in a second, the latency of links, and the speeds of single instructions."""
+
+def constants(text: str) -> Constants:
+    """Those of a file. What is wrong raises `ValueError`."""
+
+def wrong_constants(constants: Constants) -> str | None:
+    """What is wrong with them."""
+
+def estimate(plan: str, constants: Constants) -> list[tuple[str, str, float | None, str | None]]:
+    """For every instruction: where it is, its name, and its seconds or why there are none. A plan that cannot be counted raises
+    `ValueError`."""
+
 def operations() -> list[tuple[str, str | None, str | None, int, str | None]]:
     """The operations that a program can call by name: the name, the argument for the axis to work along, the one for
     the axis that replaces it, the number of results, and the argument that is a number."""

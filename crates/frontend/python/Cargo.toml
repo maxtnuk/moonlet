@@ -17,6 +17,7 @@ doctest = false
 [dependencies]
 moonlet.workspace = true
 moonlet-compile.workspace = true
+moonlet-cost.workspace = true
 moonlet-logical.workspace = true
 moonlet-same.workspace = true
 moonlet-split.workspace = true

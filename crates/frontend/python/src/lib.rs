@@ -2,9 +2,10 @@
 //!
 //! Everything goes in and out as values, and nothing is kept between two calls, except by `Running`.
 //!
-//! `programs` checks and compiles, `operations` says what a program can call, and `running` has devices that stay. Both of the first give
-//! `problems`.
+//! `programs` checks and compiles, `operations` says what a program can call, `costs` how long a plan would take, and `running` has devices
+//! that stay. Both of the first give `problems`.
 
+mod costs;
 mod operations;
 mod problems;
 mod programs;
@@ -20,6 +21,8 @@ const STACK: usize = 8 << 20;
 
 #[pymodule]
 mod _native {
+    #[pymodule_export]
+    use crate::costs::{constants, estimate, wrong_constants};
     #[pymodule_export]
     use crate::operations::{Definition, decimal, definition, dtypes, names, op_line, operations, results};
     #[pymodule_export]

@@ -7,14 +7,16 @@ use std::collections::BTreeMap;
 pub type Models<'a> = [(&'a str, &'a dyn CostModel)];
 
 impl Work {
-    fn time(&self, m: &dyn CostModel) -> Result<Seconds, NoTime> {
+    /// The time of this instruction by a model.
+    pub fn time(&self, m: &dyn CostModel) -> Result<Seconds, NoTime> {
         match self {
             Work::Compute(c) => m.compute(c),
             Work::Comm(c) => m.comm(c),
         }
     }
 
-    fn kind(&self) -> &'static str {
+    /// Instruction name: `matmul`, `all_reduce`, …
+    pub fn kind(&self) -> &'static str {
         match self {
             Work::Compute(c) => c.kind,
             Work::Comm(c) => c.kind,

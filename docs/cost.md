@@ -47,3 +47,5 @@ bytes_per_s.softmax 5e11   # optional: a speed for one instruction, instead of t
 Bytes follow from the element type that each value has in the file: a cell of `bf16`, as in the two files above, takes 2 bytes. To see what another type would cost, change it in the file.
 
 [Facts](cost/facts.md) are what is counted without any constants: `moonlet-cost --facts <file>`.
+
+From Python: [Find a fast placement in Python](python/estimate.md).

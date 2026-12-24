@@ -63,7 +63,7 @@ chip: hidden
   ib:ag2: all_gather mlp.g1
 ```
 
-`shape` says what a device has of an input before anything is compiled. If the layers are divided too, it is what a device has of one layer.
+`shape` says what a device has of an input before anything is compiled. If the layers are divided too, it is what a device has of one layer. To compare times, see [Find a fast placement in Python](estimate.md).
 
 ## Mistakes
 
