@@ -23,6 +23,7 @@ pub struct Data<'a> {
     why: &'a HashMap<String, String>,
     /// The JSON of `moonlet run --times`, and its file.
     measured: Option<(&'a str, &'a str)>,
+    placement: Option<&'a str>,
 }
 
 /// When the lines run, and where that is from.
@@ -50,7 +51,35 @@ impl<'a> Data<'a> {
             let last = printed.lines().last().filter(|l| l.starts_with("{\"warning\""));
             last.map(|l| (file, l)).ok_or(Error::NoTimes { file: file.to_string() })
         });
-        Ok(Data { file: page.file, levels: system.levels()?, system, facts, clocks, why: &page.why, measured: measured.transpose()? })
+        Ok(Data { file: page.file, levels: system.levels()?, system, facts, clocks, why: &page.why, measured: measured.transpose()?, placement: page.placement })
+    }
+
+    /// `Err` if the other plan reads other tensors, or gives something else. Whether both compute the same is not looked at.
+    pub fn same_model(&self, other: &Data) -> Result<(), Error> {
+        let differ = |what: &'static str, [a, b]: [Vec<String>; 2]| {
+            let only = |x: &[String], y: &[String]| x.iter().find(|n| !y.contains(n)).cloned();
+            let (file, name) = match (only(&a, &b), only(&b, &a)) {
+                (Some(name), _) => (self.file, name),
+                (None, Some(name)) => (other.file, name),
+                (None, None) => return Ok(()),
+            };
+            Err(Error::OtherModel { files: [self.file.to_string(), other.file.to_string()], only: file.to_string(), what, name })
+        };
+        differ("reads", [self.read(), other.read()])?;
+        differ("returns", [self.returned(), other.returned()])
+    }
+
+    /// The names of the tensors that the plan loads.
+    fn read(&self) -> Vec<String> {
+        let source = |i: &Instr| if let Kind::Load { source, .. } = i.op.kind() { Some(source.to_string()) } else { None };
+        self.system.program.instrs.iter().filter_map(|p| source(&p.instr)).collect()
+    }
+
+    /// What the plan returns, with its whole sizes.
+    fn returned(&self) -> Vec<String> {
+        let made = |v: &ValueName| self.system.program.instrs.iter().flat_map(|p| p.instr.outs()).find(|o| o.name == *v);
+        let sizes = |v: &Value| v.ty.axes.iter().map(|a| format!("{}:{}", a.name, a.size.most().map_or("?".to_string(), |n| n.to_string()))).collect::<Vec<_>>().join(", ");
+        self.system.returns.iter().map(|v| format!("{v} : {{{}}}", made(v).map(sizes).unwrap_or_default())).collect()
     }
 
     pub fn json(&self) -> String {
@@ -66,7 +95,7 @@ impl<'a> Data<'a> {
         let returns = self.system.returns.iter().filter_map(|v| numbers.get(v)).map(|k| k.to_string());
         let measured = self.measured.as_ref().map(|(file, json)| format!("{{\"file\": {}, \"json\": {}}}", text(file), text(json)));
         format!(
-            "{{\"file\": {},\n\"top\": {},\n\"levels\": {},\n\"digits\": {{{}}},\n\"along\": {},\n\"returns\": {},\n\"values\": [\n{}\n],\n\"lines\": [\n{}\n],\n\"clocks\": [\n{}\n],\n\"measured\": {}}}",
+            "{{\"file\": {},\n\"top\": {},\n\"levels\": {},\n\"digits\": {{{}}},\n\"along\": {},\n\"returns\": {},\n\"values\": [\n{}\n],\n\"lines\": [\n{}\n],\n\"clocks\": [\n{}\n],\n\"placement\": {},\n\"measured\": {}}}",
             text(self.file),
             or_null(self.system.topology.levels.last().map(|l| text(l.name.as_str()))),
             list(levels),
@@ -76,6 +105,7 @@ impl<'a> Data<'a> {
             made.iter().map(|v| self.value(v, &windows)).collect::<Vec<_>>().join(",\n"),
             lines.collect::<Vec<_>>().join(",\n"),
             self.clocks.iter().map(|c| c.json(self.facts)).collect::<Vec<_>>().join(",\n"),
+            or_null(self.placement.map(text)),
             or_null(measured)
         )
     }

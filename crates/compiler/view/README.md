@@ -7,16 +7,17 @@ let system = moonlet::System::parse_with(file, text, &known)?; // `known` can ha
 let page = moonlet_view::Page::new(file, &system)?.speeds("my.constants", &model).html()?;
 ```
 
-`model` is any `moonlet_cost::CostModel`. Without `speeds`, the page only has the order of the lines.
+`model` is any `moonlet_cost::CostModel`. Without `speeds`, the page only has the order of the lines. `side_by_side` writes [several plans of one model](../../../docs/plan/compare.md) on one page.
 
 | File | What it does |
 |---|---|
 | `src/data.rs` | counts everything that the page shows, and writes it as JSON |
 | `src/windows.rs` | follows `cut`, to know which cells of an axis a piece has |
 | `src/shapes.js` | draws a value in the proportions of its axes, and the signs of the communication |
+| `src/shared.js` | what all plans on the page share: the time, the zoom and the colours |
 | `src/page.js` | draws the times, and the details of a value |
 | `src/now.js` | draws what every device has at one moment |
-| `src/start.js` | the controls, and the first moment |
+| `src/start.js` | the table that compares the plans, the controls, and the first moment |
 
 All text of a plan is in the JSON, and the script puts it on the page as text and never as HTML.
 

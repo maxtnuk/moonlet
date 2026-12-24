@@ -49,6 +49,7 @@ binary    id     instruction                           name    type: sizes, and 
 |---|---|
 | what `+chip`, `^` or `@node:0` means | [States of a value](plan/states.md) |
 | who has which piece, and when, as a picture | [See a plan in a browser](plan/page.md) |
+| how two placements differ | [Compare placements](plan/compare.md) |
 | what one device does, step by step | [See what each device does](plan/devices.md) |
 | why there is an `all_reduce` | [Find out why a line communicates](plan/why.md) |
 | whether it fits into the memory | [Memories in a plan](plan/memory.md) |

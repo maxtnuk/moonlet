@@ -151,10 +151,7 @@ The plan of three files is printed.") }
                 }
             }
             shown.iter().for_each(|text| eprintln!("{text}"));
-            let done = done.map_err(|e| match e {
-                Failure::Problems { problems, .. } => sources.mistakes(&problems),
-                other => Error::file(&file.name)(other),
-            });
+            let done = done.map_err(|e| sources.failed(e));
             let Some(done) = or_print(done) else { return Ok(false) };
             if !done.warnings.is_empty() {
                 eprintln!("{}", file.show(&done.warnings));
@@ -202,6 +199,30 @@ fn has_loops(flat: &Flat) -> bool {
 }
 
 impl Sources {
+    /// The plan, compared with the model, as `moonlet compile` makes it. Warnings go to the standard error.
+    pub fn system(&self) -> Result<System, Error> {
+        let (flat, warnings) = self.flat(false)?;
+        self.check_sizes(&flat)?;
+        let done = Pipeline::standard().run(&Context::new(self.placement.clone(), self.topology()?), flat.clone(), None).map_err(|e| self.failed(e))?;
+        let Ir::System(system) = done.ir else { unreachable!("the last pass makes a plan") };
+        if !warnings.is_empty() {
+            eprintln!("{}", self.logical.show(&warnings));
+        }
+        if !done.warnings.is_empty() {
+            eprintln!("{}", self.file.show(&done.warnings));
+        }
+        self.fits(&flat, &system)?.iter().for_each(|why| eprintln!("{}: warning: {why}", self.file.name));
+        Ok(system)
+    }
+
+    /// Why there is no plan.
+    fn failed(&self, e: Failure) -> Error {
+        match e {
+            Failure::Problems { problems, .. } => self.mistakes(&problems),
+            other => Error::file(&self.file.name)(other),
+        }
+    }
+
     /// Compares what the compiler made with the model. An error if it computes something else, and a text if that cannot be told.
     fn fits(&self, flat: &Flat, system: &System) -> Result<Option<String>, Error> {
         match self.same(flat, system, &[]) {

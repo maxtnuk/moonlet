@@ -68,6 +68,7 @@
     - [See what each device does](plan/devices.md)
     - [Find out why a line communicates](plan/why.md)
     - [See a plan in a browser](plan/page.md)
+    - [Compare placements](plan/compare.md)
     - [States of a value](plan/states.md)
     - [Memories in a plan](plan/memory.md)
     - [Loops over pieces](plan/loops.md)

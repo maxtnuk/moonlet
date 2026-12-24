@@ -345,6 +345,57 @@ fn a_page() {
     }
 }
 
+/// A folder is compiled once for each placement or topology, and nothing is left behind but the page.
+#[test_case(&["--topo", "two-chips", "--place", "one-chip", "--place", "two-chips"], &["one-chip", "two-chips"]; "two placements")]
+#[test_case(&["--topo", "one-chip", "--topo", "two-chips", "--place", "two-chips"], &["one-chip", "two-chips"]; "two topologies")]
+#[test_case(&["--topo", "one-chip", "--topo", "two-chips", "--place", "one-chip", "--place", "two-chips"], &["one-chip-one-chip", "two-chips-two-chips"]; "both")]
+#[test_case(&["--topo", "two-chips", "--place", "two-chips"], &["two-chips"]; "one")]
+fn a_page_of_a_folder(options: &[&str], names: &[&str]) {
+    let dir = folder(&format!("show-folder-{}", options.concat()));
+    let (model, page) = (example("llama-mlp"), dir.join("page.html"));
+    let (code, _, err) = moonlet(&[&["show", &model, "--html", s(&page)], options].concat());
+    assert_eq!(code, 0, "{err}");
+    let written = std::fs::read_to_string(&page).unwrap();
+    let files: Vec<_> = written.lines().filter_map(|l| l.split_once("{\"file\": \"")).map(|(_, l)| l.trim_end_matches("\",").to_string()).collect();
+    assert_eq!(files, names.iter().map(|n| format!("{model}/{n}")).collect::<Vec<_>>());
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+}
+
+/// Two plans on one page, each with its own placement.
+#[test]
+fn a_page_of_two_plans() {
+    let dir = folder("show-two-plans");
+    let (model, page) = (example("llama-mlp"), dir.join("page.html"));
+    let plans = ["one-chip", "two-chips"].map(|place| {
+        let plan = s(&dir.join(format!("{place}.system.moonlet"))).to_string();
+        assert_eq!(moonlet(&["compile", &model, "--topo", "two-chips", "--place", place, "-o", &plan]).0, 0);
+        plan
+    });
+    let two = ["show", &plans[0], &plans[1], "--html", s(&page)];
+    let from = ["--from", &model, "--topo", "two-chips", "--place", "one-chip", "--place", "two-chips"];
+    let (code, _, err) = moonlet(&[&two[..], &from[..]].concat());
+    assert_eq!(code, 0, "{err}");
+    let written = std::fs::read_to_string(&page).unwrap();
+    let places: Vec<_> = written.lines().filter(|l| l.starts_with("\"placement\"")).map(|l| l.contains("chip: ffn")).collect();
+    assert_eq!(places, [false, true]);
+    for (more, says) in [(&["--times", &plans[0]][..], "--times is for a page with one plan"), (&from[..6], "2 plans need --place or --topo once for each of them")] {
+        let (code, _, err) = moonlet(&[&two[..], more].concat());
+        assert!(code == 2 && err.contains(says), "{err}");
+    }
+}
+
+#[test_case(&["llama-mlp", "--topo", "two-chips", "--place", "one-chip", "--place", "two-chips"], 2, "--place is there twice, which only goes with --html"; "two placements without a page")]
+#[test_case(&["llama-mlp", "--html", "x.html", "--topo", "a", "--topo", "b", "--topo", "c", "--place", "a", "--place", "b"], 2, "--topo is there 3 times and --place 2 times"; "three and two")]
+#[test_case(&["llama-mlp", "--html", "x.html", "--from", "a"], 2, "--from is for a plan"; "a folder from a folder")]
+#[test_case(&["matmul-2-chips.system.moonlet", "llama-mlp", "--html", "x.html"], 2, "is a folder to compile"; "a plan and a folder")]
+#[test_case(&["matmul-2-chips.system.moonlet", "two-products.system.moonlet", "--html", "x.html"], 1, "are not plans of the same model"; "two models")]
+fn no_page_of_several(args: &[&str], code: i32, says: &str) {
+    let args: Vec<String> = args.iter().map(|a| if a.contains("mlp") || a.ends_with(".moonlet") { example(a) } else { a.to_string() }).collect();
+    let (found, _, err) = moonlet(&[&["show"], &args.iter().map(String::as_str).collect::<Vec<_>>()[..]].concat());
+    assert!(found == code && err.contains(says), "{found}: {err}");
+    assert!(!Path::new("x.html").exists());
+}
+
 #[test_case(&["--constants", "a"], 2, "--constants does not go with a whole plan"; "speeds without a page")]
 #[test_case(&["--html", "x.html", "--device", "0"], 2, "--device does not go with a page"; "one device")]
 #[test_case(&["nvswitch:ar1", "--html", "x.html"], 2, "--html does not go with one line"; "one line")]

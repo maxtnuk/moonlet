@@ -34,7 +34,7 @@ impl Opt {
 }
 
 /// The options that were given, and the rest.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct Args {
     /// Options with a value.
     pub named: BTreeMap<String, String>,
@@ -86,8 +86,20 @@ impl Args {
         Ok(a)
     }
 
+    /// The value of an option. Of one that can be given several times, only if it was given once.
     pub fn get(&self, option: &str) -> Option<&str> {
-        self.named.get(option).map(|v| v.as_str())
+        self.named.get(option).or(if let [one] = self.all(option) { Some(one) } else { None }).map(|v| v.as_str())
+    }
+
+    /// The same, but of these options only what was given for number `k` of several things. What was given once is for all of them.
+    pub fn number(&self, options: &[&str], k: usize) -> Args {
+        let mut a = self.clone();
+        for o in options.iter().filter(|o| self.all(o).len() > 1) {
+            a.many.insert(o.to_string(), self.all(o).get(k).cloned().into_iter().collect());
+            let mut n = 0..;
+            a.words.retain(|w| w.option.as_deref() != Some(*o) || n.next() == Some(k));
+        }
+        a
     }
 
     pub fn need(&self, option: &str) -> Result<&str, Error> {
@@ -173,5 +185,15 @@ mod tests {
             Ok::<_, Error>(format!("{file} {:?} {} {:?}", a.get("-o"), a.has("--loops"), a.all("--assume")))
         };
         read().unwrap_or_else(|e| e.to_string())
+    }
+
+    /// What was given once is for all, and `get` has it too.
+    #[test_case("--assume x --assume y -o b", 0 => "Some(\"x\") Some(\"b\")"; "the first")]
+    #[test_case("--assume x --assume y -o b", 1 => "Some(\"y\") Some(\"b\")"; "the second")]
+    #[test_case("--assume x", 1 => "Some(\"x\") None"; "once for all")]
+    #[test_case("--loops", 0 => "None None"; "not at all")]
+    fn one_of_several(text: &str, k: usize) -> String {
+        let a = Args::read(text.split(' ').map(String::from), &ALL).unwrap().number(&["--assume"], k);
+        format!("{:?} {:?}", a.get("--assume"), a.get("-o"))
     }
 }

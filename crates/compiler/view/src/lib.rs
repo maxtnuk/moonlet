@@ -32,7 +32,11 @@ use std::collections::HashMap;
 
 const PAGE: &str = include_str!("page.html");
 const STYLE: &str = include_str!("page.css");
-const SCRIPT: &str = concat!(include_str!("shapes.js"), include_str!("page.js"), include_str!("now.js"), include_str!("start.js"));
+const SCRIPT: &str = concat!(
+    include_str!("shapes.js"), include_str!("shared.js"),
+    "\nfunction view(D, at, plan) {\n", include_str!("page.js"), include_str!("now.js"), "}\n",
+    include_str!("start.js")
+);
 
 /// A browser draws no more lines than this in a reasonable time.
 const MOST: usize = 10_000;
@@ -47,6 +51,7 @@ pub struct Page<'a> {
     speeds: Option<(&'a str, &'a dyn CostModel)>,
     measured: Option<(&'a str, &'a str)>,
     why: HashMap<String, String>,
+    placement: Option<&'a str>,
 }
 
 impl<'a> Page<'a> {
@@ -56,7 +61,7 @@ impl<'a> Page<'a> {
         if facts.len() > MOST {
             return Err(Error::TooLong { lines: facts.len(), most: MOST });
         }
-        Ok(Page { file, system, facts, speeds: None, measured: None, why: HashMap::new() })
+        Ok(Page { file, system, facts, speeds: None, measured: None, why: HashMap::new(), placement: None })
     }
 
     /// Estimated times, by a model that has a time for every line. `name` says where its speeds are from.
@@ -74,16 +79,40 @@ impl<'a> Page<'a> {
         Page { why: why.into_iter().collect(), ..self }
     }
 
+    /// The text of the placement that the plan was made from. Next to another plan, the page shows which of its lines are only here.
+    pub fn placement(self, text: &'a str) -> Page<'a> {
+        Page { placement: Some(text), ..self }
+    }
+
     /// The page.
     pub fn html(&self) -> Result<String, Error> {
-        let data = in_html(&Data::new(self)?.json());
-        // the marks are replaced from the last one to the first, so that nothing that was put in is looked at
-        let put = |page: String, (mark, what): (&str, &str)| match page.split_once(mark) {
-            Some((before, after)) => format!("{before}{what}{after}"),
-            None => page,
-        };
-        Ok([("/*SCRIPT*/", SCRIPT), ("/*DATA*/", &data), ("/*STYLE*/", STYLE), ("<!--TITLE-->", &escaped(self.file))].into_iter().fold(PAGE.to_string(), put))
+        side_by_side(std::slice::from_ref(self))
     }
+}
+
+/// One page for several plans of the same model, in the order in which they are given: their times below each other on one scale, and what
+/// every device has in each of them at the same moment. `Err` also if they read other tensors or give other results.
+///
+/// ```
+/// # let text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {tok:8} f32 ^\n  return x\n";
+/// # let (a, b) = (moonlet::System::parse("a", text).unwrap(), moonlet::System::parse("b", text).unwrap());
+/// use moonlet_view::Page;
+/// let page = moonlet_view::side_by_side(&[Page::new("whole", &a).unwrap(), Page::new("pieces", &b).unwrap()]).unwrap();
+/// assert!(page.contains("<title>whole and pieces</title>"));
+/// ```
+pub fn side_by_side(pages: &[Page]) -> Result<String, Error> {
+    let all = pages.iter().map(Data::new).collect::<Result<Vec<_>, _>>()?;
+    if let Some((first, rest)) = all.split_first() {
+        rest.iter().try_for_each(|d| first.same_model(d))?;
+    }
+    let data = in_html(&format!("[{}]", all.iter().map(|d| d.json()).collect::<Vec<_>>().join(",\n")));
+    let title = escaped(&pages.iter().map(|p| p.file).collect::<Vec<_>>().join(" and "));
+    // the marks are replaced from the last one to the first, so that nothing that was put in is looked at
+    let put = |page: String, (mark, what): (&str, &str)| match page.split_once(mark) {
+        Some((before, after)) => format!("{before}{what}{after}"),
+        None => page,
+    };
+    Ok([("/*SCRIPT*/", SCRIPT), ("/*DATA*/", &data), ("/*STYLE*/", STYLE), ("<!--TITLE-->", &title)].into_iter().fold(PAGE.to_string(), put))
 }
 
 /// JSON that can stand in a `<script>`: nothing in it can end the element or begin a comment.

@@ -2,28 +2,22 @@
 
 use super::args::{Args, Opt};
 use super::kind::Kind;
-use super::Command;
+use super::{page, Command};
 use crate::bundle::{Call, Folder, FROM, PLACE, PLACEMENT, TOPO, TOPOLOGY};
 use crate::error::Error;
 use crate::model::{Found, Programs, TextFile};
 use crate::{or_print, read, show, why};
-use moonlet::{System, SystemFile, Topology};
+use moonlet::{SystemFile, Topology};
 use moonlet_compile::Placement;
-use moonlet_cost::models::Basic;
-use moonlet_cost::Loaded;
-use moonlet_view::Page;
 use moonlet_device::read_folder;
 use moonlet_logical::File;
 use std::path::Path;
 
 pub struct Show;
 
-const HTML: &str = "--html";
-const CONSTANTS: &str = "--constants";
-const TIMES: &str = "--times";
-
-/// How wide the reasons for a communication are on a page.
-const PAGE_WIDTH: usize = 58;
+pub(super) const HTML: &str = "--html";
+pub(super) const CONSTANTS: &str = "--constants";
+pub(super) const TIMES: &str = "--times";
 
 impl Command for Show {
     fn name(&self) -> &'static str {
@@ -36,7 +30,8 @@ impl Command for Show {
         &[
             "<plan or folder of split> [--device <number>] [--width <columns>]",
             "<plan or folder of split> <instruction> [--from <folder> [--topo <name>] [--place <name>]] [--width <columns>]",
-            "<plan or folder of split> --html <file> [--constants <file>] [--times <file>] [--from <folder> [--topo <name>] [--place <name>]]",
+            "<plan or folder of split> … --html <file> [--constants <file>] [--times <file>] [--from <folder> [--topo <name>] … [--place <name>] …]",
+            "<folder> --html <file> [--constants <file>] [--topo <name>] … [--place <name>] …",
             "<folder> [--topo <name>] [--place <name>]",
             "<model or topology>",
             "<model> <topology> <placement>",
@@ -47,8 +42,8 @@ impl Command for Show {
         const { &[
             Opt::value("--device", "number", "one device, step by step"),
             Opt::value(FROM, "folder", "where the plan was compiled from: also in which line of the placement the split was asked for").many(),
-            TOPO,
-            PLACE,
+            TOPO.many(),
+            PLACE.many(),
             Opt::value("--width", "columns", "how wide the text may be, 80 if this is left out"),
             Opt::value(HTML, "file", "write a page for a browser instead: what every device has, and when it does what"),
             Opt::value(CONSTANTS, "file", "the speeds of the devices and links, for the times on the page; without them it only has the order"),
@@ -61,10 +56,17 @@ impl Command for Show {
 A plan or a folder of split: what every device does, with shapes, bytes, memory, and with whom it communicates.
 With the name of a line, such as bus:ar1: what the value is like before it, what made it so, and who needs it to be different.
 A folder with a model, topologies and placements: which of them fit together. With --topo or --place: how the placement divides every axis.
+With --html, several plans of one model come below each other, on one time. A folder is compiled for that, once for each --place or --topo.
 A model: one computation in each line. A topology: its levels, binaries and text."
     }
     fn run(&self, a: &Args) -> Result<bool, Error> {
         let rest = a.some("file or folder")?;
+        if a.given(HTML) {
+            return page::write(self.name(), a);
+        }
+        if let Some(o) = [TOPOLOGY, PLACEMENT].into_iter().find(|o| a.all(o).len() > 1) {
+            return Err(Error::Usage { why: format!("{o} is there twice, which only goes with {HTML}") });
+        }
         let (file, kind) = (rest[0].as_str(), Kind::of(&rest[0])?);
         let system = matches!(kind, Kind::System | Kind::Folder);
         // three files, or a folder with the names of two of them
@@ -75,7 +77,6 @@ A model: one computation in each line. A topology: its levels, binaries and text
             Some(_) if !system => return Err(Error::Usage { why: format!("{file} is {}; only a plan or a folder of split has lines to ask about", kind.name()) }),
             _ if a.has("--text") => ("--text", &["--text"]),
             Some(_) => ("one line", &[FROM, TOPOLOGY, PLACEMENT, "--width"]),
-            None if system && a.given(HTML) => ("a page", &[HTML, CONSTANTS, TIMES, FROM, TOPOLOGY, PLACEMENT]),
             None if system => ("a whole plan", &["--device", "--width"]),
             None if several || kind == Kind::Bundle => ("a folder to compile", &[TOPOLOGY, PLACEMENT]),
             None => (kind.name(), &[]),
@@ -100,29 +101,6 @@ A model: one computation in each line. A topology: its levels, binaries and text
             (Kind::System | Kind::Folder, Some(id)) => {
                 let (w, placement) = (a.width()?, placement()?);
                 or_print(system_text(kind, file)?.and_then(|text| why::run(file, &text, id, w, placement.as_ref())))
-            }
-            (Kind::System | Kind::Folder, None) if a.given(HTML) => {
-                let (out, placement) = (a.need(HTML)?, placement()?);
-                let speeds = a.get(CONSTANTS).map(|f| Ok::<_, Error>((f, Loaded(Basic::parse(&read(f)?).map_err(Error::file(f))?)))).transpose()?;
-                let times = a.get(TIMES).map(|f| Ok::<_, Error>((f, read(f)?))).transpose()?;
-                let written = |text: String| {
-                    let system = System::parse(file, &text)?;
-                    let mut page = Page::new(file, &system).map_err(Error::file(file))?.why(why::every(file, &text, PAGE_WIDTH, placement.as_ref())?);
-                    if let Some((name, model)) = &speeds {
-                        page = page.speeds(name, model);
-                    }
-                    if let Some((name, printed)) = &times {
-                        page = page.measured(name, printed);
-                    }
-                    page.html().map_err(Error::file(file))
-                };
-                match or_print(system_text(kind, file)?.and_then(written)) {
-                    Some(page) => {
-                        std::fs::write(out, page).map_err(Error::io(out))?;
-                        Some(format!("{out}: open it in a browser\n"))
-                    }
-                    None => None,
-                }
             }
             (Kind::System | Kind::Folder, None) => {
                 let device = a.get("--device").map(|n| n.parse().map_err(|_| Error::DeviceNumber { given: n.to_string() })).transpose()?;
@@ -159,7 +137,7 @@ fn found<T: ToString>(make: impl FnOnce(&mut Found) -> Result<Option<T>, Error>)
 
 /// The text of a system. The programs of a folder are checked against each other and against the system file, and put together. The outer
 /// error is a file that cannot be opened.
-fn system_text(kind: Kind, file: &str) -> Result<Result<String, Error>, Error> {
+pub(super) fn system_text(kind: Kind, file: &str) -> Result<Result<String, Error>, Error> {
     Ok(if kind == Kind::Folder { moonlet_split::join(&read_folder(file)?).map_err(Error::file(file)) } else { Ok(read(file)?) })
 }
 
