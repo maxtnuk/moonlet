@@ -577,3 +577,168 @@ program
   chip:m2: matmul dot[t, f/chip], v[f/chip, o] contract=f → z.p : {t:3, o:2} f32 +chip  after(nvswitch:ar1, chip:ld3)
   nvswitch:ar2: all_reduce z.p group=chip op=sum order=[0 1 2 3] → z : {t:3, o:2} f32 ^  after(chip:m2)
   return z
+=== windows
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {n:2, in:4/chip, tok:8} f32
+  chip:ld2: load w ← ext → w : {in:4/chip, k:4} f32
+  chip:ld3: load v ← ext → v : {in:4} f32 ^
+  chip:e1: position axis=tok → tok_position : {tok:8} i32 ^
+  chip:e2: position axis=k → k_position : {k:4} i32 ^
+  chip:e3: add tok_position[tok], k_position[k] → tok_k : {tok:8, k:4} i32 ^  after(chip:e1, chip:e2)
+  chip:e4: offset tok_k[tok, k] by=-3 → tok_k_offset : {tok:8, k:4} i32 ^  after(chip:e3)
+  chip:e5: clamp_min tok_k_offset[tok, k] by=0 → tok_k_min : {tok:8, k:4} i32 ^  after(chip:e4)
+  chip:e6: position axis=in → in_position : {in:4} i32 ^
+  chip:e7: scale in_position[in] by=0 → in_none : {in:4} i32 ^  after(chip:e6)
+  chip:e8: add in_none[in], tok_k_min[tok, k] → in_tok_k_min : {in:4, tok:8, k:4} i32 ^  after(chip:e7, chip:e5)
+  chip:e9: position axis=n → n_position : {n:2} i32 ^
+  chip:e10: scale n_position[n] by=0 → n_none : {n:2} i32 ^  after(chip:e9)
+  chip:e11: add n_none[n], in_tok_k_min[in, tok, k] → n_in_tok_k_min : {n:2, in:4, tok:8, k:4} i32 ^  after(chip:e10, chip:e8)
+  chip:e12: rename x[n, in/chip, tok] tok→tok_from → window_from : {n:2, in:4/chip, tok_from:8} f32  after(chip:ld1)
+  chip:e13: lookup window_from[n, in/chip, tok_from], n_in_tok_k_min[n, in/chip, tok, k] axis=tok_from → window : {n:2, in:4/chip, tok:8, k:4} f32  after(chip:e12, chip:e11)
+  chip:e14: mul window[n, in/chip, tok, k], w[in/chip, k] → mul : {n:2, in:4/chip, tok:8, k:4} f32  after(chip:e13, chip:ld2)
+  chip:e15: scale k_position[k] by=-1 → k_scale : {k:4} i32 ^  after(chip:e2)
+  chip:e16: offset k_scale[k] by=3 → k_scale_offset : {k:4} i32 ^  after(chip:e15)
+  chip:e17: causal_zero mul[n, in/chip, tok, k], tok_position[tok], k_scale_offset[k] → mul_causal : {n:2, in:4/chip, tok:8, k:4} f32  after(chip:e14, chip:e1, chip:e16)
+  chip:e18: sum mul_causal[n, in/chip, tok, k] over=k → sum : {n:2, in:4/chip, tok:8} f32  after(chip:e17)
+  chip:e19: add sum[n, in/chip, tok], v[in/chip] → d.s : {n:2, in:4/chip, tok:8} f32  after(chip:e18, chip:ld3)
+  nvswitch:ag1: all_gather d.s group=chip axis=in order=[0 1] → d : {n:2, in:4, tok:8} f32 ^  after(chip:e19)
+  return d
+=== two-windows
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {n:2, in:4/chip, row:9, col:7} f32
+  chip:ld2: load w ← ext → w : {out:6, in:4/chip, a:3, b:3} f32
+  chip:e1: position axis=r → r_position : {r:5} i32 ^
+  chip:e2: scale r_position[r] by=2 → r_scale : {r:5} i32 ^  after(chip:e1)
+  chip:e3: position axis=a → a_position : {a:3} i32 ^
+  chip:e4: add r_scale[r], a_position[a] → r_a : {r:5, a:3} i32 ^  after(chip:e2, chip:e3)
+  chip:e5: offset r_a[r, a] by=-1 → r_a_offset : {r:5, a:3} i32 ^  after(chip:e4)
+  chip:e6: clamp_min r_a_offset[r, a] by=0 → r_a_min : {r:5, a:3} i32 ^  after(chip:e5)
+  chip:e7: clamp_max r_a_min[r, a] by=8 → r_a_min_max : {r:5, a:3} i32 ^  after(chip:e6)
+  chip:e8: position axis=in → in_position : {in:4} i32 ^
+  chip:e9: scale in_position[in] by=0 → in_none : {in:4} i32 ^  after(chip:e8)
+  chip:e10: add in_none[in], r_a_min_max[r, a] → in_r_a_min_max : {in:4, r:5, a:3} i32 ^  after(chip:e9, chip:e7)
+  chip:e11: position axis=n → n_position : {n:2} i32 ^
+  chip:e12: scale n_position[n] by=0 → n_none : {n:2} i32 ^  after(chip:e11)
+  chip:e13: add n_none[n], in_r_a_min_max[in, r, a] → n_in_r_a_min_max : {n:2, in:4, r:5, a:3} i32 ^  after(chip:e12, chip:e10)
+  chip:e14: rename x[n, in/chip, row, col] row→row_from → window_from : {n:2, in:4/chip, row_from:9, col:7} f32  after(chip:ld1)
+  chip:e15: lookup window_from[n, in/chip, row_from, col], n_in_r_a_min_max[n, in/chip, r, a] axis=row_from → window : {n:2, in:4/chip, r:5, a:3, col:7} f32  after(chip:e14, chip:e13)
+  chip:e16: position axis=c → c_position : {c:7} i32 ^
+  chip:e17: position axis=b → b_position : {b:3} i32 ^
+  chip:e18: add c_position[c], b_position[b] → c_b : {c:7, b:3} i32 ^  after(chip:e16, chip:e17)
+  chip:e19: offset c_b[c, b] by=-1 → c_b_offset : {c:7, b:3} i32 ^  after(chip:e18)
+  chip:e20: clamp_min c_b_offset[c, b] by=0 → c_b_min : {c:7, b:3} i32 ^  after(chip:e19)
+  chip:e21: clamp_max c_b_min[c, b] by=6 → c_b_min_max : {c:7, b:3} i32 ^  after(chip:e20)
+  chip:e22: scale a_position[a] by=0 → a_none : {a:3} i32 ^  after(chip:e3)
+  chip:e23: add a_none[a], c_b_min_max[c, b] → a_c_b_min_max : {a:3, c:7, b:3} i32 ^  after(chip:e22, chip:e21)
+  chip:e24: scale r_position[r] by=0 → r_none : {r:5} i32 ^  after(chip:e1)
+  chip:e25: add r_none[r], a_c_b_min_max[a, c, b] → r_a_c_b_min_max : {r:5, a:3, c:7, b:3} i32 ^  after(chip:e24, chip:e23)
+  chip:e26: add in_none[in], r_a_c_b_min_max[r, a, c, b] → in_r_a_c_b_min_max : {in:4, r:5, a:3, c:7, b:3} i32 ^  after(chip:e9, chip:e25)
+  chip:e27: add n_none[n], in_r_a_c_b_min_max[in, r, a, c, b] → n_in_r_a_c_b_min_max : {n:2, in:4, r:5, a:3, c:7, b:3} i32 ^  after(chip:e12, chip:e26)
+  chip:e28: rename window[n, in/chip, r, a, col] col→col_from → window_2_from : {n:2, in:4/chip, r:5, a:3, col_from:7} f32  after(chip:e15)
+  chip:e29: lookup window_2_from[n, in/chip, r, a, col_from], n_in_r_a_c_b_min_max[n, in/chip, r, a, c, b] axis=col_from → window_2 : {n:2, in:4/chip, r:5, a:3, c:7, b:3} f32  after(chip:e28, chip:e27)
+  chip:e30: scale a_position[a] by=-1 → a_scale : {a:3} i32 ^  after(chip:e3)
+  chip:e31: offset a_scale[a] by=1 → a_scale_offset : {a:3} i32 ^  after(chip:e30)
+  chip:e32: causal_zero window_2[n, in/chip, r, a, c, b], r_scale[r], a_scale_offset[a] → window_2_causal : {n:2, in:4/chip, r:5, a:3, c:7, b:3} f32  after(chip:e29, chip:e2, chip:e31)
+  chip:e33: scale r_position[r] by=-2 → r_scale_2 : {r:5} i32 ^  after(chip:e1)
+  chip:e34: offset r_scale_2[r] by=9 → r_scale_2_offset : {r:5} i32 ^  after(chip:e33)
+  chip:e35: causal_zero window_2_causal[n, in/chip, r, a, c, b], r_scale_2_offset[r], a_position[a] → window_2_causal_causal : {n:2, in:4/chip, r:5, a:3, c:7, b:3} f32  after(chip:e32, chip:e34, chip:e3)
+  chip:e36: scale b_position[b] by=-1 → b_scale : {b:3} i32 ^  after(chip:e17)
+  chip:e37: offset b_scale[b] by=1 → b_scale_offset : {b:3} i32 ^  after(chip:e36)
+  chip:e38: causal_zero window_2_causal_causal[n, in/chip, r, a, c, b], c_position[c], b_scale_offset[b] → window_2_causal_causal_causal : {n:2, in:4/chip, r:5, a:3, c:7, b:3} f32  after(chip:e35, chip:e16, chip:e37)
+  chip:e39: scale c_position[c] by=-1 → c_scale : {c:7} i32 ^  after(chip:e16)
+  chip:e40: offset c_scale[c] by=7 → c_scale_offset : {c:7} i32 ^  after(chip:e39)
+  chip:e41: causal_zero window_2_causal_causal_causal[n, in/chip, r, a, c, b], c_scale_offset[c], b_position[b] → window_2_causal_causal_causal_causal : {n:2, in:4/chip, r:5, a:3, c:7, b:3} f32  after(chip:e38, chip:e40, chip:e17)
+  chip:m1: matmul window_2_causal_causal_causal_causal[n, in/chip, r, a, c, b], w[out, in/chip, a, b] contract=in,a,b → d.p : {n:2, r:5, c:7, out:6} f32 +chip  after(chip:e41, chip:ld2)
+  nvswitch:ar1: all_reduce d.p group=chip op=sum order=[0 1] → d : {n:2, r:5, c:7, out:6} f32 ^  after(chip:m1)
+  return d
+=== largest-of-windows
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {n:4/chip, in:3, row:9, col:5} f32
+  chip:e1: position axis=r → r_position : {r:5} i32 ^
+  chip:e2: scale r_position[r] by=2 → r_scale : {r:5} i32 ^  after(chip:e1)
+  chip:e3: position axis=a → a_position : {a:3} i32 ^
+  chip:e4: add r_scale[r], a_position[a] → r_a : {r:5, a:3} i32 ^  after(chip:e2, chip:e3)
+  chip:e5: offset r_a[r, a] by=-1 → r_a_offset : {r:5, a:3} i32 ^  after(chip:e4)
+  chip:e6: clamp_min r_a_offset[r, a] by=0 → r_a_min : {r:5, a:3} i32 ^  after(chip:e5)
+  chip:e7: clamp_max r_a_min[r, a] by=8 → r_a_min_max : {r:5, a:3} i32 ^  after(chip:e6)
+  chip:e8: position axis=in → in_position : {in:3} i32 ^
+  chip:e9: scale in_position[in] by=0 → in_none : {in:3} i32 ^  after(chip:e8)
+  chip:e10: add in_none[in], r_a_min_max[r, a] → in_r_a_min_max : {in:3, r:5, a:3} i32 ^  after(chip:e9, chip:e7)
+  chip:e11: position axis=n → n_position : {n:4/chip} i32
+  chip:e12: scale n_position[n/chip] by=0 → n_none : {n:4/chip} i32  after(chip:e11)
+  chip:e13: add n_none[n/chip], in_r_a_min_max[in, r, a] → n_in_r_a_min_max : {n:4/chip, in:3, r:5, a:3} i32  after(chip:e12, chip:e10)
+  chip:e14: rename x[n/chip, in, row, col] row→row_from → w_window_from : {n:4/chip, in:3, row_from:9, col:5} f32  after(chip:ld1)
+  chip:e15: lookup w_window_from[n/chip, in, row_from, col], n_in_r_a_min_max[n/chip, in, r, a] axis=row_from → w_window : {n:4/chip, in:3, r:5, a:3, col:5} f32  after(chip:e14, chip:e13)
+  chip:e16: position axis=c → c_position : {c:3} i32 ^
+  chip:e17: scale c_position[c] by=2 → c_scale : {c:3} i32 ^  after(chip:e16)
+  chip:e18: position axis=b → b_position : {b:3} i32 ^
+  chip:e19: add c_scale[c], b_position[b] → c_b : {c:3, b:3} i32 ^  after(chip:e17, chip:e18)
+  chip:e20: offset c_b[c, b] by=-1 → c_b_offset : {c:3, b:3} i32 ^  after(chip:e19)
+  chip:e21: clamp_min c_b_offset[c, b] by=0 → c_b_min : {c:3, b:3} i32 ^  after(chip:e20)
+  chip:e22: clamp_max c_b_min[c, b] by=4 → c_b_min_max : {c:3, b:3} i32 ^  after(chip:e21)
+  chip:e23: scale a_position[a] by=0 → a_none : {a:3} i32 ^  after(chip:e3)
+  chip:e24: add a_none[a], c_b_min_max[c, b] → a_c_b_min_max : {a:3, c:3, b:3} i32 ^  after(chip:e23, chip:e22)
+  chip:e25: scale r_position[r] by=0 → r_none : {r:5} i32 ^  after(chip:e1)
+  chip:e26: add r_none[r], a_c_b_min_max[a, c, b] → r_a_c_b_min_max : {r:5, a:3, c:3, b:3} i32 ^  after(chip:e25, chip:e24)
+  chip:e27: add in_none[in], r_a_c_b_min_max[r, a, c, b] → in_r_a_c_b_min_max : {in:3, r:5, a:3, c:3, b:3} i32 ^  after(chip:e9, chip:e26)
+  chip:e28: add n_none[n/chip], in_r_a_c_b_min_max[in, r, a, c, b] → n_in_r_a_c_b_min_max : {n:4/chip, in:3, r:5, a:3, c:3, b:3} i32  after(chip:e12, chip:e27)
+  chip:e29: rename w_window[n/chip, in, r, a, col] col→col_from → w_from : {n:4/chip, in:3, r:5, a:3, col_from:5} f32  after(chip:e15)
+  chip:e30: lookup w_from[n/chip, in, r, a, col_from], n_in_r_a_c_b_min_max[n/chip, in, r, a, c, b] axis=col_from → w : {n:4/chip, in:3, r:5, a:3, c:3, b:3} f32  after(chip:e29, chip:e28)
+  chip:e31: scale a_position[a] by=-1 → a_scale : {a:3} i32 ^  after(chip:e3)
+  chip:e32: offset a_scale[a] by=1 → a_scale_offset : {a:3} i32 ^  after(chip:e31)
+  chip:e33: causal_inf w[n/chip, in, r, a, c, b], r_scale[r], a_scale_offset[a] → w_causal : {n:4/chip, in:3, r:5, a:3, c:3, b:3} f32  after(chip:e30, chip:e2, chip:e32)
+  chip:e34: scale r_position[r] by=-2 → r_scale_2 : {r:5} i32 ^  after(chip:e1)
+  chip:e35: offset r_scale_2[r] by=9 → r_scale_2_offset : {r:5} i32 ^  after(chip:e34)
+  chip:e36: causal_inf w_causal[n/chip, in, r, a, c, b], r_scale_2_offset[r], a_position[a] → w_causal_causal : {n:4/chip, in:3, r:5, a:3, c:3, b:3} f32  after(chip:e33, chip:e35, chip:e3)
+  chip:e37: amax w_causal_causal[n/chip, in, r, a, c, b] over=a → amax : {n:4/chip, in:3, r:5, c:3, b:3} f32  after(chip:e36)
+  chip:e38: scale b_position[b] by=-1 → b_scale : {b:3} i32 ^  after(chip:e18)
+  chip:e39: offset b_scale[b] by=1 → b_scale_offset : {b:3} i32 ^  after(chip:e38)
+  chip:e40: causal_inf amax[n/chip, in, r, c, b], c_scale[c], b_scale_offset[b] → amax_causal : {n:4/chip, in:3, r:5, c:3, b:3} f32  after(chip:e37, chip:e17, chip:e39)
+  chip:e41: scale c_position[c] by=-2 → c_scale_2 : {c:3} i32 ^  after(chip:e16)
+  chip:e42: offset c_scale_2[c] by=5 → c_scale_2_offset : {c:3} i32 ^  after(chip:e41)
+  chip:e43: causal_inf amax_causal[n/chip, in, r, c, b], c_scale_2_offset[c], b_position[b] → amax_causal_causal : {n:4/chip, in:3, r:5, c:3, b:3} f32  after(chip:e40, chip:e42, chip:e18)
+  chip:e44: amax amax_causal_causal[n/chip, in, r, c, b] over=b → d.s : {n:4/chip, in:3, r:5, c:3} f32  after(chip:e43)
+  nvswitch:ag1: all_gather d.s group=chip axis=n order=[0 1] → d : {n:4, in:3, r:5, c:3} f32 ^  after(chip:e44)
+  return d
+=== mean-of-windows
+topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {n:2, ch:3, tok:8} f32 ^
+  chip:e1: position axis=tok → tok_position : {tok:8} i32 ^
+  chip:e2: position axis=j → j_position : {j:3} i32 ^
+  chip:e3: add tok_position[tok], j_position[j] → tok_j : {tok:8, j:3} i32 ^  after(chip:e1, chip:e2)
+  chip:e4: offset tok_j[tok, j] by=-1 → tok_j_offset : {tok:8, j:3} i32 ^  after(chip:e3)
+  chip:e5: clamp_min tok_j_offset[tok, j] by=0 → tok_j_min : {tok:8, j:3} i32 ^  after(chip:e4)
+  chip:e6: clamp_max tok_j_min[tok, j] by=7 → tok_j_min_max : {tok:8, j:3} i32 ^  after(chip:e5)
+  chip:e7: position axis=ch → ch_position : {ch:3} i32 ^
+  chip:e8: scale ch_position[ch] by=0 → ch_none : {ch:3} i32 ^  after(chip:e7)
+  chip:e9: add ch_none[ch], tok_j_min_max[tok, j] → ch_tok_j_min_max : {ch:3, tok:8, j:3} i32 ^  after(chip:e8, chip:e6)
+  chip:e10: position axis=n → n_position : {n:2} i32 ^
+  chip:e11: scale n_position[n] by=0 → n_none : {n:2} i32 ^  after(chip:e10)
+  chip:e12: add n_none[n], ch_tok_j_min_max[ch, tok, j] → n_ch_tok_j_min_max : {n:2, ch:3, tok:8, j:3} i32 ^  after(chip:e11, chip:e9)
+  chip:e13: rename x[n, ch, tok] tok→tok_from → window_from : {n:2, ch:3, tok_from:8} f32 ^  after(chip:ld1)
+  chip:e14: lookup window_from[n, ch, tok_from], n_ch_tok_j_min_max[n, ch, tok, j] axis=tok_from → window : {n:2, ch:3, tok:8, j:3} f32 ^  after(chip:e13, chip:e12)
+  chip:e15: scale j_position[j] by=-1 → j_scale : {j:3} i32 ^  after(chip:e2)
+  chip:e16: offset j_scale[j] by=1 → j_scale_offset : {j:3} i32 ^  after(chip:e15)
+  chip:e17: causal_zero window[n, ch, tok, j], tok_position[tok], j_scale_offset[j] → window_causal : {n:2, ch:3, tok:8, j:3} f32 ^  after(chip:e14, chip:e1, chip:e16)
+  chip:e18: scale tok_position[tok] by=-1 → tok_scale : {tok:8} i32 ^  after(chip:e1)
+  chip:e19: offset tok_scale[tok] by=8 → tok_scale_offset : {tok:8} i32 ^  after(chip:e18)
+  chip:e20: causal_zero window_causal[n, ch, tok, j], tok_scale_offset[tok], j_position[j] → window_causal_causal : {n:2, ch:3, tok:8, j:3} f32 ^  after(chip:e17, chip:e19, chip:e2)
+  chip:e21: sum window_causal_causal[n, ch, tok, j] over=j → sum : {n:2, ch:3, tok:8} f32 ^  after(chip:e20)
+  chip:e22: scale sum[n, ch, tok] by=0.3333333333333333 → d : {n:2, ch:3, tok:8} f32 ^  after(chip:e21)
+  return d

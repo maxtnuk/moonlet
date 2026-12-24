@@ -25402,3 +25402,647 @@ aten::select(self=%5, dim=0, index=0) -> %6:float32[6,8]&5 @ torch_runs.py:1939
 result %6 @ torch_runs.py:1942
 aten::mm(self=%7:float32[6,4]&6, mat2=%8:float32[4,8]&7) -> %9:float32[6,8]&8 @ torch_runs.py:1943
 finished
+=== windows/pad | windows | right
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[2,2,8]&0 at [0,0,0]
+input w %1:float32[2,4]&1 at [0,0]
+input v %2:float32[4]&2 at [0]
+aten::slice(self=%2, dim=0, start=0, end=2, step=1) -> %3:float32[2]&2 @ torch_runs.py:1957
+aten::unsqueeze(self=%1, dim=1) -> %4:float32[2,1,4]&1 @ torch_runs.py:1958
+aten::constant_pad_nd(self=%0, pad=[3, 0], value=0.0) -> %5:float32[2,2,11]&3 @ torch_runs.py:1961
+aten::convolution(input=%5, weight=%4, bias=none, stride=[1], padding=[0], dilation=[1], transposed=false, output_padding=[0], groups=2) -> %6:float32[2,2,8]&4 @ torch_runs.py:1961
+aten::unsqueeze(self=%3, dim=1) -> %7:float32[2,1]&2 @ torch_runs.py:1961
+aten::add(self=%6, other=%7, alpha=1) -> %8:float32[2,2,8]&5 @ torch_runs.py:1961
+aten::empty_like(self=%8, dtype=none, memory_format=none) -> %9:float32[2,2,8]&6 @ torch_runs.py:70
+aten::empty_like(self=%8, dtype=none, memory_format=none) -> %10:float32[2,2,8]&7 @ torch_runs.py:70
+begin 0 c10d::allgather_(output_tensors=[[%9, %10]], input_tensors=[%8], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 0 -> [[[%9, %10]], ?Work]
+waited 0
+aten::cat(tensors=[%9, %10], dim=1) -> %11:float32[2,4,8]&8 @ torch_runs.py:72
+result %11 @ torch_runs.py:1977
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[2,2,8]&0 at [0,2,0]
+input w %1:float32[2,4]&1 at [2,0]
+input v %2:float32[4]&2 at [0]
+aten::slice(self=%2, dim=0, start=2, end=4, step=1) -> %3:float32[2]&2 @ torch_runs.py:1957
+aten::unsqueeze(self=%1, dim=1) -> %4:float32[2,1,4]&1 @ torch_runs.py:1958
+aten::constant_pad_nd(self=%0, pad=[3, 0], value=0.0) -> %5:float32[2,2,11]&3 @ torch_runs.py:1961
+aten::convolution(input=%5, weight=%4, bias=none, stride=[1], padding=[0], dilation=[1], transposed=false, output_padding=[0], groups=2) -> %6:float32[2,2,8]&4 @ torch_runs.py:1961
+aten::unsqueeze(self=%3, dim=1) -> %7:float32[2,1]&2 @ torch_runs.py:1961
+aten::add(self=%6, other=%7, alpha=1) -> %8:float32[2,2,8]&5 @ torch_runs.py:1961
+aten::empty_like(self=%8, dtype=none, memory_format=none) -> %9:float32[2,2,8]&6 @ torch_runs.py:70
+aten::empty_like(self=%8, dtype=none, memory_format=none) -> %10:float32[2,2,8]&7 @ torch_runs.py:70
+begin 0 c10d::allgather_(output_tensors=[[%9, %10]], input_tensors=[%8], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 0 -> [[[%9, %10]], ?Work]
+waited 0
+aten::cat(tensors=[%9, %10], dim=1) -> %11:float32[2,4,8]&8 @ torch_runs.py:72
+result %11 @ torch_runs.py:1977
+finished
+=== windows/cut off | windows | right
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[2,2,8]&0 at [0,0,0]
+input w %1:float32[2,4]&1 at [0,0]
+input v %2:float32[4]&2 at [0]
+aten::slice(self=%2, dim=0, start=0, end=2, step=1) -> %3:float32[2]&2 @ torch_runs.py:1957
+aten::unsqueeze(self=%1, dim=1) -> %4:float32[2,1,4]&1 @ torch_runs.py:1958
+aten::convolution(input=%0, weight=%4, bias=%3, stride=[1], padding=[3], dilation=[1], transposed=false, output_padding=[0], groups=2) -> %5:float32[2,2,11]&3 @ torch_runs.py:1963
+aten::slice(self=%5, dim=2, start=0, end=-3, step=1) -> %6:float32[2,2,8]&3 @ torch_runs.py:1963
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %7:float32[2,2,8]&4 @ torch_runs.py:70
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %8:float32[2,2,8]&5 @ torch_runs.py:70
+begin 0 c10d::allgather_(output_tensors=[[%7, %8]], input_tensors=[%6], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 0 -> [[[%7, %8]], ?Work]
+waited 0
+aten::cat(tensors=[%7, %8], dim=1) -> %9:float32[2,4,8]&6 @ torch_runs.py:72
+result %9 @ torch_runs.py:1977
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[2,2,8]&0 at [0,2,0]
+input w %1:float32[2,4]&1 at [2,0]
+input v %2:float32[4]&2 at [0]
+aten::slice(self=%2, dim=0, start=2, end=4, step=1) -> %3:float32[2]&2 @ torch_runs.py:1957
+aten::unsqueeze(self=%1, dim=1) -> %4:float32[2,1,4]&1 @ torch_runs.py:1958
+aten::convolution(input=%0, weight=%4, bias=%3, stride=[1], padding=[3], dilation=[1], transposed=false, output_padding=[0], groups=2) -> %5:float32[2,2,11]&3 @ torch_runs.py:1963
+aten::slice(self=%5, dim=2, start=0, end=-3, step=1) -> %6:float32[2,2,8]&3 @ torch_runs.py:1963
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %7:float32[2,2,8]&4 @ torch_runs.py:70
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %8:float32[2,2,8]&5 @ torch_runs.py:70
+begin 0 c10d::allgather_(output_tensors=[[%7, %8]], input_tensors=[%6], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 0 -> [[[%7, %8]], ?Work]
+waited 0
+aten::cat(tensors=[%7, %8], dim=1) -> %9:float32[2,4,8]&6 @ torch_runs.py:72
+result %9 @ torch_runs.py:1977
+finished
+=== windows/the numbers of the other rank | windows | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[2,2,8]&0 at [0,0,0]
+input w %1:float32[2,4]&1 at [0,0]
+input v %2:float32[4]&2 at [0]
+aten::slice(self=%2, dim=0, start=2, end=4, step=1) -> %3:float32[2]&2 @ torch_runs.py:1957
+aten::unsqueeze(self=%1, dim=1) -> %4:float32[2,1,4]&1 @ torch_runs.py:1958
+aten::convolution(input=%0, weight=%4, bias=%3, stride=[1], padding=[3], dilation=[1], transposed=false, output_padding=[0], groups=2) -> %5:float32[2,2,11]&3 @ torch_runs.py:1963
+aten::slice(self=%5, dim=2, start=0, end=-3, step=1) -> %6:float32[2,2,8]&3 @ torch_runs.py:1963
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %7:float32[2,2,8]&4 @ torch_runs.py:70
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %8:float32[2,2,8]&5 @ torch_runs.py:70
+begin 0 c10d::allgather_(output_tensors=[[%7, %8]], input_tensors=[%6], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 0 -> [[[%7, %8]], ?Work]
+waited 0
+aten::cat(tensors=[%7, %8], dim=1) -> %9:float32[2,4,8]&6 @ torch_runs.py:72
+result %9 @ torch_runs.py:1977
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[2,2,8]&0 at [0,2,0]
+input w %1:float32[2,4]&1 at [2,0]
+input v %2:float32[4]&2 at [0]
+aten::slice(self=%2, dim=0, start=0, end=2, step=1) -> %3:float32[2]&2 @ torch_runs.py:1957
+aten::unsqueeze(self=%1, dim=1) -> %4:float32[2,1,4]&1 @ torch_runs.py:1958
+aten::convolution(input=%0, weight=%4, bias=%3, stride=[1], padding=[3], dilation=[1], transposed=false, output_padding=[0], groups=2) -> %5:float32[2,2,11]&3 @ torch_runs.py:1963
+aten::slice(self=%5, dim=2, start=0, end=-3, step=1) -> %6:float32[2,2,8]&3 @ torch_runs.py:1963
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %7:float32[2,2,8]&4 @ torch_runs.py:70
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %8:float32[2,2,8]&5 @ torch_runs.py:70
+begin 0 c10d::allgather_(output_tensors=[[%7, %8]], input_tensors=[%6], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 0 -> [[[%7, %8]], ?Work]
+waited 0
+aten::cat(tensors=[%7, %8], dim=1) -> %9:float32[2,4,8]&6 @ torch_runs.py:72
+result %9 @ torch_runs.py:1977
+finished
+=== windows/cut off at the other end | windows | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[2,2,8]&0 at [0,0,0]
+input w %1:float32[2,4]&1 at [0,0]
+input v %2:float32[4]&2 at [0]
+aten::slice(self=%2, dim=0, start=0, end=2, step=1) -> %3:float32[2]&2 @ torch_runs.py:1957
+aten::unsqueeze(self=%1, dim=1) -> %4:float32[2,1,4]&1 @ torch_runs.py:1958
+aten::convolution(input=%0, weight=%4, bias=%3, stride=[1], padding=[3], dilation=[1], transposed=false, output_padding=[0], groups=2) -> %5:float32[2,2,11]&3 @ torch_runs.py:1965
+aten::slice(self=%5, dim=2, start=3, end=9223372036854775807, step=1) -> %6:float32[2,2,8]&3 @ torch_runs.py:1965
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %7:float32[2,2,8]&4 @ torch_runs.py:70
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %8:float32[2,2,8]&5 @ torch_runs.py:70
+begin 0 c10d::allgather_(output_tensors=[[%7, %8]], input_tensors=[%6], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 0 -> [[[%7, %8]], ?Work]
+waited 0
+aten::cat(tensors=[%7, %8], dim=1) -> %9:float32[2,4,8]&6 @ torch_runs.py:72
+result %9 @ torch_runs.py:1977
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[2,2,8]&0 at [0,2,0]
+input w %1:float32[2,4]&1 at [2,0]
+input v %2:float32[4]&2 at [0]
+aten::slice(self=%2, dim=0, start=2, end=4, step=1) -> %3:float32[2]&2 @ torch_runs.py:1957
+aten::unsqueeze(self=%1, dim=1) -> %4:float32[2,1,4]&1 @ torch_runs.py:1958
+aten::convolution(input=%0, weight=%4, bias=%3, stride=[1], padding=[3], dilation=[1], transposed=false, output_padding=[0], groups=2) -> %5:float32[2,2,11]&3 @ torch_runs.py:1965
+aten::slice(self=%5, dim=2, start=3, end=9223372036854775807, step=1) -> %6:float32[2,2,8]&3 @ torch_runs.py:1965
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %7:float32[2,2,8]&4 @ torch_runs.py:70
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %8:float32[2,2,8]&5 @ torch_runs.py:70
+begin 0 c10d::allgather_(output_tensors=[[%7, %8]], input_tensors=[%6], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 0 -> [[[%7, %8]], ?Work]
+waited 0
+aten::cat(tensors=[%7, %8], dim=1) -> %9:float32[2,4,8]&6 @ torch_runs.py:72
+result %9 @ torch_runs.py:1977
+finished
+=== windows/cut off at both ends | windows | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[2,2,8]&0 at [0,0,0]
+input w %1:float32[2,4]&1 at [0,0]
+input v %2:float32[4]&2 at [0]
+aten::slice(self=%2, dim=0, start=0, end=2, step=1) -> %3:float32[2]&2 @ torch_runs.py:1957
+aten::unsqueeze(self=%1, dim=1) -> %4:float32[2,1,4]&1 @ torch_runs.py:1958
+aten::convolution(input=%0, weight=%4, bias=%3, stride=[1], padding=[3], dilation=[1], transposed=false, output_padding=[0], groups=2) -> %5:float32[2,2,11]&3 @ torch_runs.py:1967
+aten::slice(self=%5, dim=2, start=1, end=-2, step=1) -> %6:float32[2,2,8]&3 @ torch_runs.py:1967
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %7:float32[2,2,8]&4 @ torch_runs.py:70
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %8:float32[2,2,8]&5 @ torch_runs.py:70
+begin 0 c10d::allgather_(output_tensors=[[%7, %8]], input_tensors=[%6], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 0 -> [[[%7, %8]], ?Work]
+waited 0
+aten::cat(tensors=[%7, %8], dim=1) -> %9:float32[2,4,8]&6 @ torch_runs.py:72
+result %9 @ torch_runs.py:1977
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[2,2,8]&0 at [0,2,0]
+input w %1:float32[2,4]&1 at [2,0]
+input v %2:float32[4]&2 at [0]
+aten::slice(self=%2, dim=0, start=2, end=4, step=1) -> %3:float32[2]&2 @ torch_runs.py:1957
+aten::unsqueeze(self=%1, dim=1) -> %4:float32[2,1,4]&1 @ torch_runs.py:1958
+aten::convolution(input=%0, weight=%4, bias=%3, stride=[1], padding=[3], dilation=[1], transposed=false, output_padding=[0], groups=2) -> %5:float32[2,2,11]&3 @ torch_runs.py:1967
+aten::slice(self=%5, dim=2, start=1, end=-2, step=1) -> %6:float32[2,2,8]&3 @ torch_runs.py:1967
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %7:float32[2,2,8]&4 @ torch_runs.py:70
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %8:float32[2,2,8]&5 @ torch_runs.py:70
+begin 0 c10d::allgather_(output_tensors=[[%7, %8]], input_tensors=[%6], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 0 -> [[[%7, %8]], ?Work]
+waited 0
+aten::cat(tensors=[%7, %8], dim=1) -> %9:float32[2,4,8]&6 @ torch_runs.py:72
+result %9 @ torch_runs.py:1977
+finished
+=== windows/turned round | windows | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[2,2,8]&0 at [0,0,0]
+input w %1:float32[2,4]&1 at [0,0]
+input v %2:float32[4]&2 at [0]
+aten::slice(self=%2, dim=0, start=0, end=2, step=1) -> %3:float32[2]&2 @ torch_runs.py:1957
+aten::unsqueeze(self=%1, dim=1) -> %4:float32[2,1,4]&1 @ torch_runs.py:1958
+aten::constant_pad_nd(self=%0, pad=[3, 0], value=0.0) -> %5:float32[2,2,11]&3 @ torch_runs.py:1969
+aten::flip(self=%4, dims=[2]) -> %6:float32[2,1,4]&4 @ torch_runs.py:1969
+aten::convolution(input=%5, weight=%6, bias=%3, stride=[1], padding=[0], dilation=[1], transposed=false, output_padding=[0], groups=2) -> %7:float32[2,2,8]&5 @ torch_runs.py:1969
+aten::empty_like(self=%7, dtype=none, memory_format=none) -> %8:float32[2,2,8]&6 @ torch_runs.py:70
+aten::empty_like(self=%7, dtype=none, memory_format=none) -> %9:float32[2,2,8]&7 @ torch_runs.py:70
+begin 0 c10d::allgather_(output_tensors=[[%8, %9]], input_tensors=[%7], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 0 -> [[[%8, %9]], ?Work]
+waited 0
+aten::cat(tensors=[%8, %9], dim=1) -> %10:float32[2,4,8]&8 @ torch_runs.py:72
+result %10 @ torch_runs.py:1977
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[2,2,8]&0 at [0,2,0]
+input w %1:float32[2,4]&1 at [2,0]
+input v %2:float32[4]&2 at [0]
+aten::slice(self=%2, dim=0, start=2, end=4, step=1) -> %3:float32[2]&2 @ torch_runs.py:1957
+aten::unsqueeze(self=%1, dim=1) -> %4:float32[2,1,4]&1 @ torch_runs.py:1958
+aten::constant_pad_nd(self=%0, pad=[3, 0], value=0.0) -> %5:float32[2,2,11]&3 @ torch_runs.py:1969
+aten::flip(self=%4, dims=[2]) -> %6:float32[2,1,4]&4 @ torch_runs.py:1969
+aten::convolution(input=%5, weight=%6, bias=%3, stride=[1], padding=[0], dilation=[1], transposed=false, output_padding=[0], groups=2) -> %7:float32[2,2,8]&5 @ torch_runs.py:1969
+aten::empty_like(self=%7, dtype=none, memory_format=none) -> %8:float32[2,2,8]&6 @ torch_runs.py:70
+aten::empty_like(self=%7, dtype=none, memory_format=none) -> %9:float32[2,2,8]&7 @ torch_runs.py:70
+begin 0 c10d::allgather_(output_tensors=[[%8, %9]], input_tensors=[%7], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 0 -> [[[%8, %9]], ?Work]
+waited 0
+aten::cat(tensors=[%8, %9], dim=1) -> %10:float32[2,4,8]&8 @ torch_runs.py:72
+result %10 @ torch_runs.py:1977
+finished
+=== windows/ones in front | windows | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[2,2,8]&0 at [0,0,0]
+input w %1:float32[2,4]&1 at [0,0]
+input v %2:float32[4]&2 at [0]
+aten::slice(self=%2, dim=0, start=0, end=2, step=1) -> %3:float32[2]&2 @ torch_runs.py:1957
+aten::unsqueeze(self=%1, dim=1) -> %4:float32[2,1,4]&1 @ torch_runs.py:1958
+aten::constant_pad_nd(self=%0, pad=[3, 0], value=1.0) -> %5:float32[2,2,11]&3 @ torch_runs.py:1971
+aten::convolution(input=%5, weight=%4, bias=%3, stride=[1], padding=[0], dilation=[1], transposed=false, output_padding=[0], groups=2) -> %6:float32[2,2,8]&4 @ torch_runs.py:1971
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %7:float32[2,2,8]&5 @ torch_runs.py:70
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %8:float32[2,2,8]&6 @ torch_runs.py:70
+begin 0 c10d::allgather_(output_tensors=[[%7, %8]], input_tensors=[%6], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 0 -> [[[%7, %8]], ?Work]
+waited 0
+aten::cat(tensors=[%7, %8], dim=1) -> %9:float32[2,4,8]&7 @ torch_runs.py:72
+result %9 @ torch_runs.py:1977
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[2,2,8]&0 at [0,2,0]
+input w %1:float32[2,4]&1 at [2,0]
+input v %2:float32[4]&2 at [0]
+aten::slice(self=%2, dim=0, start=2, end=4, step=1) -> %3:float32[2]&2 @ torch_runs.py:1957
+aten::unsqueeze(self=%1, dim=1) -> %4:float32[2,1,4]&1 @ torch_runs.py:1958
+aten::constant_pad_nd(self=%0, pad=[3, 0], value=1.0) -> %5:float32[2,2,11]&3 @ torch_runs.py:1971
+aten::convolution(input=%5, weight=%4, bias=%3, stride=[1], padding=[0], dilation=[1], transposed=false, output_padding=[0], groups=2) -> %6:float32[2,2,8]&4 @ torch_runs.py:1971
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %7:float32[2,2,8]&5 @ torch_runs.py:70
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %8:float32[2,2,8]&6 @ torch_runs.py:70
+begin 0 c10d::allgather_(output_tensors=[[%7, %8]], input_tensors=[%6], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 0 -> [[[%7, %8]], ?Work]
+waited 0
+aten::cat(tensors=[%7, %8], dim=1) -> %9:float32[2,4,8]&7 @ torch_runs.py:72
+result %9 @ torch_runs.py:1977
+finished
+=== windows/two cells apart | windows | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[2,2,8]&0 at [0,0,0]
+input w %1:float32[2,4]&1 at [0,0]
+input v %2:float32[4]&2 at [0]
+aten::slice(self=%2, dim=0, start=0, end=2, step=1) -> %3:float32[2]&2 @ torch_runs.py:1957
+aten::unsqueeze(self=%1, dim=1) -> %4:float32[2,1,4]&1 @ torch_runs.py:1958
+aten::constant_pad_nd(self=%0, pad=[6, 0], value=0.0) -> %5:float32[2,2,14]&3 @ torch_runs.py:1973
+aten::convolution(input=%5, weight=%4, bias=%3, stride=[1], padding=[0], dilation=[2], transposed=false, output_padding=[0], groups=2) -> %6:float32[2,2,8]&4 @ torch_runs.py:1973
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %7:float32[2,2,8]&5 @ torch_runs.py:70
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %8:float32[2,2,8]&6 @ torch_runs.py:70
+begin 0 c10d::allgather_(output_tensors=[[%7, %8]], input_tensors=[%6], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 0 -> [[[%7, %8]], ?Work]
+waited 0
+aten::cat(tensors=[%7, %8], dim=1) -> %9:float32[2,4,8]&7 @ torch_runs.py:72
+result %9 @ torch_runs.py:1977
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[2,2,8]&0 at [0,2,0]
+input w %1:float32[2,4]&1 at [2,0]
+input v %2:float32[4]&2 at [0]
+aten::slice(self=%2, dim=0, start=2, end=4, step=1) -> %3:float32[2]&2 @ torch_runs.py:1957
+aten::unsqueeze(self=%1, dim=1) -> %4:float32[2,1,4]&1 @ torch_runs.py:1958
+aten::constant_pad_nd(self=%0, pad=[6, 0], value=0.0) -> %5:float32[2,2,14]&3 @ torch_runs.py:1973
+aten::convolution(input=%5, weight=%4, bias=%3, stride=[1], padding=[0], dilation=[2], transposed=false, output_padding=[0], groups=2) -> %6:float32[2,2,8]&4 @ torch_runs.py:1973
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %7:float32[2,2,8]&5 @ torch_runs.py:70
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %8:float32[2,2,8]&6 @ torch_runs.py:70
+begin 0 c10d::allgather_(output_tensors=[[%7, %8]], input_tensors=[%6], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 0 -> [[[%7, %8]], ?Work]
+waited 0
+aten::cat(tensors=[%7, %8], dim=1) -> %9:float32[2,4,8]&7 @ torch_runs.py:72
+result %9 @ torch_runs.py:1977
+finished
+=== two windows/padding | two-windows | right
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[2,2,9,7]&0 at [0,0,0,0]
+input w %1:float32[6,2,3,3]&1 at [0,0,0,0]
+aten::convolution(input=%0, weight=%1, bias=none, stride=[2, 1], padding=[1, 1], dilation=[1, 1], transposed=false, output_padding=[0, 0], groups=1) -> %2:float32[2,6,5,7]&2 @ torch_runs.py:2002
+begin 0 c10d::allreduce_(tensors=[%2], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2013
+began 0 -> [[%2], ?Work]
+waited 0
+aten::permute(self=%2, dims=[0, 2, 3, 1]) -> %3:float32[2,5,7,6]&2 @ torch_runs.py:2014
+result %3 @ torch_runs.py:2015
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[2,2,9,7]&0 at [0,2,0,0]
+input w %1:float32[6,2,3,3]&1 at [0,2,0,0]
+aten::convolution(input=%0, weight=%1, bias=none, stride=[2, 1], padding=[1, 1], dilation=[1, 1], transposed=false, output_padding=[0, 0], groups=1) -> %2:float32[2,6,5,7]&2 @ torch_runs.py:2002
+begin 0 c10d::allreduce_(tensors=[%2], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2013
+began 0 -> [[%2], ?Work]
+waited 0
+aten::permute(self=%2, dims=[0, 2, 3, 1]) -> %3:float32[2,5,7,6]&2 @ torch_runs.py:2014
+result %3 @ torch_runs.py:2015
+finished
+=== two windows/pad | two-windows | right
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[2,2,9,7]&0 at [0,0,0,0]
+input w %1:float32[6,2,3,3]&1 at [0,0,0,0]
+aten::constant_pad_nd(self=%0, pad=[1, 1, 1, 1], value=0.0) -> %2:float32[2,2,11,9]&2 @ torch_runs.py:2004
+aten::convolution(input=%2, weight=%1, bias=none, stride=[2, 1], padding=[0, 0], dilation=[1, 1], transposed=false, output_padding=[0, 0], groups=1) -> %3:float32[2,6,5,7]&3 @ torch_runs.py:2004
+begin 0 c10d::allreduce_(tensors=[%3], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2013
+began 0 -> [[%3], ?Work]
+waited 0
+aten::permute(self=%3, dims=[0, 2, 3, 1]) -> %4:float32[2,5,7,6]&3 @ torch_runs.py:2014
+result %4 @ torch_runs.py:2015
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[2,2,9,7]&0 at [0,2,0,0]
+input w %1:float32[6,2,3,3]&1 at [0,2,0,0]
+aten::constant_pad_nd(self=%0, pad=[1, 1, 1, 1], value=0.0) -> %2:float32[2,2,11,9]&2 @ torch_runs.py:2004
+aten::convolution(input=%2, weight=%1, bias=none, stride=[2, 1], padding=[0, 0], dilation=[1, 1], transposed=false, output_padding=[0, 0], groups=1) -> %3:float32[2,6,5,7]&3 @ torch_runs.py:2004
+begin 0 c10d::allreduce_(tensors=[%3], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2013
+began 0 -> [[%3], ?Work]
+waited 0
+aten::permute(self=%3, dims=[0, 2, 3, 1]) -> %4:float32[2,5,7,6]&3 @ torch_runs.py:2014
+result %4 @ torch_runs.py:2015
+finished
+=== two windows/pad at the end | two-windows | right
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[2,2,9,7]&0 at [0,0,0,0]
+input w %1:float32[6,2,3,3]&1 at [0,0,0,0]
+aten::constant_pad_nd(self=%0, pad=[0, 1, 0, 1], value=0.0) -> %2:float32[2,2,10,8]&2 @ torch_runs.py:2006
+aten::convolution(input=%2, weight=%1, bias=none, stride=[2, 1], padding=[1, 1], dilation=[1, 1], transposed=false, output_padding=[0, 0], groups=1) -> %3:float32[2,6,5,8]&3 @ torch_runs.py:2006
+aten::slice(self=%3, dim=3, start=0, end=7, step=1) -> %4:float32[2,6,5,7]&3 @ torch_runs.py:2006
+aten::clone(self=%4, memory_format=?memory_format) -> %5:float32[2,6,5,7]&4 @ torch_runs.py:2006
+begin 0 c10d::allreduce_(tensors=[%5], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2013
+began 0 -> [[%5], ?Work]
+waited 0
+aten::permute(self=%5, dims=[0, 2, 3, 1]) -> %6:float32[2,5,7,6]&4 @ torch_runs.py:2014
+result %6 @ torch_runs.py:2015
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[2,2,9,7]&0 at [0,2,0,0]
+input w %1:float32[6,2,3,3]&1 at [0,2,0,0]
+aten::constant_pad_nd(self=%0, pad=[0, 1, 0, 1], value=0.0) -> %2:float32[2,2,10,8]&2 @ torch_runs.py:2006
+aten::convolution(input=%2, weight=%1, bias=none, stride=[2, 1], padding=[1, 1], dilation=[1, 1], transposed=false, output_padding=[0, 0], groups=1) -> %3:float32[2,6,5,8]&3 @ torch_runs.py:2006
+aten::slice(self=%3, dim=3, start=0, end=7, step=1) -> %4:float32[2,6,5,7]&3 @ torch_runs.py:2006
+aten::clone(self=%4, memory_format=?memory_format) -> %5:float32[2,6,5,7]&4 @ torch_runs.py:2006
+begin 0 c10d::allreduce_(tensors=[%5], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2013
+began 0 -> [[%5], ?Work]
+waited 0
+aten::permute(self=%5, dims=[0, 2, 3, 1]) -> %6:float32[2,5,7,6]&4 @ torch_runs.py:2014
+result %6 @ torch_runs.py:2015
+finished
+=== two windows/rows for columns | two-windows | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[2,2,9,7]&0 at [0,0,0,0]
+input w %1:float32[6,2,3,3]&1 at [0,0,0,0]
+aten::transpose(self=%1, dim0=2, dim1=3) -> %2:float32[6,2,3,3]&1 @ torch_runs.py:2008
+aten::convolution(input=%0, weight=%2, bias=none, stride=[2, 1], padding=[1, 1], dilation=[1, 1], transposed=false, output_padding=[0, 0], groups=1) -> %3:float32[2,6,5,7]&2 @ torch_runs.py:2008
+begin 0 c10d::allreduce_(tensors=[%3], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2013
+began 0 -> [[%3], ?Work]
+waited 0
+aten::permute(self=%3, dims=[0, 2, 3, 1]) -> %4:float32[2,5,7,6]&2 @ torch_runs.py:2014
+result %4 @ torch_runs.py:2015
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[2,2,9,7]&0 at [0,2,0,0]
+input w %1:float32[6,2,3,3]&1 at [0,2,0,0]
+aten::transpose(self=%1, dim0=2, dim1=3) -> %2:float32[6,2,3,3]&1 @ torch_runs.py:2008
+aten::convolution(input=%0, weight=%2, bias=none, stride=[2, 1], padding=[1, 1], dilation=[1, 1], transposed=false, output_padding=[0, 0], groups=1) -> %3:float32[2,6,5,7]&2 @ torch_runs.py:2008
+begin 0 c10d::allreduce_(tensors=[%3], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2013
+began 0 -> [[%3], ?Work]
+waited 0
+aten::permute(self=%3, dims=[0, 2, 3, 1]) -> %4:float32[2,5,7,6]&2 @ torch_runs.py:2014
+result %4 @ torch_runs.py:2015
+finished
+=== two windows/one row later | two-windows | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[2,2,9,7]&0 at [0,0,0,0]
+input w %1:float32[6,2,3,3]&1 at [0,0,0,0]
+aten::constant_pad_nd(self=%0, pad=[1, 1, 0, 2], value=0.0) -> %2:float32[2,2,11,9]&2 @ torch_runs.py:2010
+aten::convolution(input=%2, weight=%1, bias=none, stride=[2, 1], padding=[0, 0], dilation=[1, 1], transposed=false, output_padding=[0, 0], groups=1) -> %3:float32[2,6,5,7]&3 @ torch_runs.py:2010
+begin 0 c10d::allreduce_(tensors=[%3], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2013
+began 0 -> [[%3], ?Work]
+waited 0
+aten::permute(self=%3, dims=[0, 2, 3, 1]) -> %4:float32[2,5,7,6]&3 @ torch_runs.py:2014
+result %4 @ torch_runs.py:2015
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[2,2,9,7]&0 at [0,2,0,0]
+input w %1:float32[6,2,3,3]&1 at [0,2,0,0]
+aten::constant_pad_nd(self=%0, pad=[1, 1, 0, 2], value=0.0) -> %2:float32[2,2,11,9]&2 @ torch_runs.py:2010
+aten::convolution(input=%2, weight=%1, bias=none, stride=[2, 1], padding=[0, 0], dilation=[1, 1], transposed=false, output_padding=[0, 0], groups=1) -> %3:float32[2,6,5,7]&3 @ torch_runs.py:2010
+begin 0 c10d::allreduce_(tensors=[%3], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2013
+began 0 -> [[%3], ?Work]
+waited 0
+aten::permute(self=%3, dims=[0, 2, 3, 1]) -> %4:float32[2,5,7,6]&3 @ torch_runs.py:2014
+result %4 @ torch_runs.py:2015
+finished
+=== largest of windows/pool | largest-of-windows | right
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[2,3,9,5]&0 at [0,0,0,0]
+aten::max_pool2d_with_indices(self=%0, kernel_size=[3, 3], stride=[2, 2], padding=[1, 1], dilation=[1, 1], ceil_mode=false) -> [%1:float32[2,3,5,3]&1, %2:int64[2,3,5,3]&2] @ torch_runs.py:2029
+aten::empty_like(self=%1, dtype=none, memory_format=none) -> %3:float32[2,3,5,3]&3 @ torch_runs.py:70
+aten::empty_like(self=%1, dtype=none, memory_format=none) -> %4:float32[2,3,5,3]&4 @ torch_runs.py:70
+begin 0 c10d::allgather_(output_tensors=[[%3, %4]], input_tensors=[%1], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 0 -> [[[%3, %4]], ?Work]
+waited 0
+aten::cat(tensors=[%3, %4], dim=0) -> %5:float32[4,3,5,3]&5 @ torch_runs.py:72
+result %5 @ torch_runs.py:2043
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[2,3,9,5]&0 at [2,0,0,0]
+aten::max_pool2d_with_indices(self=%0, kernel_size=[3, 3], stride=[2, 2], padding=[1, 1], dilation=[1, 1], ceil_mode=false) -> [%1:float32[2,3,5,3]&1, %2:int64[2,3,5,3]&2] @ torch_runs.py:2029
+aten::empty_like(self=%1, dtype=none, memory_format=none) -> %3:float32[2,3,5,3]&3 @ torch_runs.py:70
+aten::empty_like(self=%1, dtype=none, memory_format=none) -> %4:float32[2,3,5,3]&4 @ torch_runs.py:70
+begin 0 c10d::allgather_(output_tensors=[[%3, %4]], input_tensors=[%1], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 0 -> [[[%3, %4]], ?Work]
+waited 0
+aten::cat(tensors=[%3, %4], dim=0) -> %5:float32[4,3,5,3]&5 @ torch_runs.py:72
+result %5 @ torch_runs.py:2043
+finished
+=== largest of windows/pad | largest-of-windows | right
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[2,3,9,5]&0 at [0,0,0,0]
+aten::constant_pad_nd(self=%0, pad=[1, 1, 1, 1], value=-inf) -> %1:float32[2,3,11,7]&1 @ torch_runs.py:2031
+aten::max_pool2d_with_indices(self=%1, kernel_size=[3, 3], stride=[2, 2], padding=[0, 0], dilation=[1, 1], ceil_mode=false) -> [%2:float32[2,3,5,3]&2, %3:int64[2,3,5,3]&3] @ torch_runs.py:2031
+aten::empty_like(self=%2, dtype=none, memory_format=none) -> %4:float32[2,3,5,3]&4 @ torch_runs.py:70
+aten::empty_like(self=%2, dtype=none, memory_format=none) -> %5:float32[2,3,5,3]&5 @ torch_runs.py:70
+begin 0 c10d::allgather_(output_tensors=[[%4, %5]], input_tensors=[%2], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 0 -> [[[%4, %5]], ?Work]
+waited 0
+aten::cat(tensors=[%4, %5], dim=0) -> %6:float32[4,3,5,3]&6 @ torch_runs.py:72
+result %6 @ torch_runs.py:2043
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[2,3,9,5]&0 at [2,0,0,0]
+aten::constant_pad_nd(self=%0, pad=[1, 1, 1, 1], value=-inf) -> %1:float32[2,3,11,7]&1 @ torch_runs.py:2031
+aten::max_pool2d_with_indices(self=%1, kernel_size=[3, 3], stride=[2, 2], padding=[0, 0], dilation=[1, 1], ceil_mode=false) -> [%2:float32[2,3,5,3]&2, %3:int64[2,3,5,3]&3] @ torch_runs.py:2031
+aten::empty_like(self=%2, dtype=none, memory_format=none) -> %4:float32[2,3,5,3]&4 @ torch_runs.py:70
+aten::empty_like(self=%2, dtype=none, memory_format=none) -> %5:float32[2,3,5,3]&5 @ torch_runs.py:70
+begin 0 c10d::allgather_(output_tensors=[[%4, %5]], input_tensors=[%2], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 0 -> [[[%4, %5]], ?Work]
+waited 0
+aten::cat(tensors=[%4, %5], dim=0) -> %6:float32[4,3,5,3]&6 @ torch_runs.py:72
+result %6 @ torch_runs.py:2043
+finished
+=== largest of windows/zeros around | largest-of-windows | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[2,3,9,5]&0 at [0,0,0,0]
+aten::constant_pad_nd(self=%0, pad=[1, 1, 1, 1], value=0.0) -> %1:float32[2,3,11,7]&1 @ torch_runs.py:2033
+aten::max_pool2d_with_indices(self=%1, kernel_size=[3, 3], stride=[2, 2], padding=[0, 0], dilation=[1, 1], ceil_mode=false) -> [%2:float32[2,3,5,3]&2, %3:int64[2,3,5,3]&3] @ torch_runs.py:2033
+aten::empty_like(self=%2, dtype=none, memory_format=none) -> %4:float32[2,3,5,3]&4 @ torch_runs.py:70
+aten::empty_like(self=%2, dtype=none, memory_format=none) -> %5:float32[2,3,5,3]&5 @ torch_runs.py:70
+begin 0 c10d::allgather_(output_tensors=[[%4, %5]], input_tensors=[%2], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 0 -> [[[%4, %5]], ?Work]
+waited 0
+aten::cat(tensors=[%4, %5], dim=0) -> %6:float32[4,3,5,3]&6 @ torch_runs.py:72
+result %6 @ torch_runs.py:2043
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[2,3,9,5]&0 at [2,0,0,0]
+aten::constant_pad_nd(self=%0, pad=[1, 1, 1, 1], value=0.0) -> %1:float32[2,3,11,7]&1 @ torch_runs.py:2033
+aten::max_pool2d_with_indices(self=%1, kernel_size=[3, 3], stride=[2, 2], padding=[0, 0], dilation=[1, 1], ceil_mode=false) -> [%2:float32[2,3,5,3]&2, %3:int64[2,3,5,3]&3] @ torch_runs.py:2033
+aten::empty_like(self=%2, dtype=none, memory_format=none) -> %4:float32[2,3,5,3]&4 @ torch_runs.py:70
+aten::empty_like(self=%2, dtype=none, memory_format=none) -> %5:float32[2,3,5,3]&5 @ torch_runs.py:70
+begin 0 c10d::allgather_(output_tensors=[[%4, %5]], input_tensors=[%2], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 0 -> [[[%4, %5]], ?Work]
+waited 0
+aten::cat(tensors=[%4, %5], dim=0) -> %6:float32[4,3,5,3]&6 @ torch_runs.py:72
+result %6 @ torch_runs.py:2043
+finished
+=== largest of windows/one later | largest-of-windows | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[2,3,9,5]&0 at [0,0,0,0]
+aten::constant_pad_nd(self=%0, pad=[0, 2, 0, 2], value=-inf) -> %1:float32[2,3,11,7]&1 @ torch_runs.py:2035
+aten::max_pool2d_with_indices(self=%1, kernel_size=[3, 3], stride=[2, 2], padding=[0, 0], dilation=[1, 1], ceil_mode=false) -> [%2:float32[2,3,5,3]&2, %3:int64[2,3,5,3]&3] @ torch_runs.py:2035
+aten::empty_like(self=%2, dtype=none, memory_format=none) -> %4:float32[2,3,5,3]&4 @ torch_runs.py:70
+aten::empty_like(self=%2, dtype=none, memory_format=none) -> %5:float32[2,3,5,3]&5 @ torch_runs.py:70
+begin 0 c10d::allgather_(output_tensors=[[%4, %5]], input_tensors=[%2], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 0 -> [[[%4, %5]], ?Work]
+waited 0
+aten::cat(tensors=[%4, %5], dim=0) -> %6:float32[4,3,5,3]&6 @ torch_runs.py:72
+result %6 @ torch_runs.py:2043
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[2,3,9,5]&0 at [2,0,0,0]
+aten::constant_pad_nd(self=%0, pad=[0, 2, 0, 2], value=-inf) -> %1:float32[2,3,11,7]&1 @ torch_runs.py:2035
+aten::max_pool2d_with_indices(self=%1, kernel_size=[3, 3], stride=[2, 2], padding=[0, 0], dilation=[1, 1], ceil_mode=false) -> [%2:float32[2,3,5,3]&2, %3:int64[2,3,5,3]&3] @ torch_runs.py:2035
+aten::empty_like(self=%2, dtype=none, memory_format=none) -> %4:float32[2,3,5,3]&4 @ torch_runs.py:70
+aten::empty_like(self=%2, dtype=none, memory_format=none) -> %5:float32[2,3,5,3]&5 @ torch_runs.py:70
+begin 0 c10d::allgather_(output_tensors=[[%4, %5]], input_tensors=[%2], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 0 -> [[[%4, %5]], ?Work]
+waited 0
+aten::cat(tensors=[%4, %5], dim=0) -> %6:float32[4,3,5,3]&6 @ torch_runs.py:72
+result %6 @ torch_runs.py:2043
+finished
+=== largest of windows/smallest | largest-of-windows | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[2,3,9,5]&0 at [0,0,0,0]
+aten::neg(self=%0) -> %1:float32[2,3,9,5]&1 @ torch_runs.py:2037
+aten::max_pool2d_with_indices(self=%1, kernel_size=[3, 3], stride=[2, 2], padding=[1, 1], dilation=[1, 1], ceil_mode=false) -> [%2:float32[2,3,5,3]&2, %3:int64[2,3,5,3]&3] @ torch_runs.py:2037
+aten::neg(self=%2) -> %4:float32[2,3,5,3]&4 @ torch_runs.py:2037
+aten::empty_like(self=%4, dtype=none, memory_format=none) -> %5:float32[2,3,5,3]&5 @ torch_runs.py:70
+aten::empty_like(self=%4, dtype=none, memory_format=none) -> %6:float32[2,3,5,3]&6 @ torch_runs.py:70
+begin 0 c10d::allgather_(output_tensors=[[%5, %6]], input_tensors=[%4], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 0 -> [[[%5, %6]], ?Work]
+waited 0
+aten::cat(tensors=[%5, %6], dim=0) -> %7:float32[4,3,5,3]&7 @ torch_runs.py:72
+result %7 @ torch_runs.py:2043
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[2,3,9,5]&0 at [2,0,0,0]
+aten::neg(self=%0) -> %1:float32[2,3,9,5]&1 @ torch_runs.py:2037
+aten::max_pool2d_with_indices(self=%1, kernel_size=[3, 3], stride=[2, 2], padding=[1, 1], dilation=[1, 1], ceil_mode=false) -> [%2:float32[2,3,5,3]&2, %3:int64[2,3,5,3]&3] @ torch_runs.py:2037
+aten::neg(self=%2) -> %4:float32[2,3,5,3]&4 @ torch_runs.py:2037
+aten::empty_like(self=%4, dtype=none, memory_format=none) -> %5:float32[2,3,5,3]&5 @ torch_runs.py:70
+aten::empty_like(self=%4, dtype=none, memory_format=none) -> %6:float32[2,3,5,3]&6 @ torch_runs.py:70
+begin 0 c10d::allgather_(output_tensors=[[%5, %6]], input_tensors=[%4], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 0 -> [[[%5, %6]], ?Work]
+waited 0
+aten::cat(tensors=[%5, %6], dim=0) -> %7:float32[4,3,5,3]&7 @ torch_runs.py:72
+result %7 @ torch_runs.py:2043
+finished
+=== largest of windows/rows, then columns | largest-of-windows | right
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[2,3,9,5]&0 at [0,0,0,0]
+aten::max_pool2d_with_indices(self=%0, kernel_size=[3, 1], stride=[2, 1], padding=[1, 0], dilation=[1, 1], ceil_mode=false) -> [%1:float32[2,3,5,5]&1, %2:int64[2,3,5,5]&2] @ torch_runs.py:2039
+aten::max_pool2d_with_indices(self=%1, kernel_size=[1, 3], stride=[1, 2], padding=[0, 1], dilation=[1, 1], ceil_mode=false) -> [%3:float32[2,3,5,3]&3, %4:int64[2,3,5,3]&4] @ torch_runs.py:2039
+aten::empty_like(self=%3, dtype=none, memory_format=none) -> %5:float32[2,3,5,3]&5 @ torch_runs.py:70
+aten::empty_like(self=%3, dtype=none, memory_format=none) -> %6:float32[2,3,5,3]&6 @ torch_runs.py:70
+begin 0 c10d::allgather_(output_tensors=[[%5, %6]], input_tensors=[%3], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 0 -> [[[%5, %6]], ?Work]
+waited 0
+aten::cat(tensors=[%5, %6], dim=0) -> %7:float32[4,3,5,3]&7 @ torch_runs.py:72
+result %7 @ torch_runs.py:2043
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[2,3,9,5]&0 at [2,0,0,0]
+aten::max_pool2d_with_indices(self=%0, kernel_size=[3, 1], stride=[2, 1], padding=[1, 0], dilation=[1, 1], ceil_mode=false) -> [%1:float32[2,3,5,5]&1, %2:int64[2,3,5,5]&2] @ torch_runs.py:2039
+aten::max_pool2d_with_indices(self=%1, kernel_size=[1, 3], stride=[1, 2], padding=[0, 1], dilation=[1, 1], ceil_mode=false) -> [%3:float32[2,3,5,3]&3, %4:int64[2,3,5,3]&4] @ torch_runs.py:2039
+aten::empty_like(self=%3, dtype=none, memory_format=none) -> %5:float32[2,3,5,3]&5 @ torch_runs.py:70
+aten::empty_like(self=%3, dtype=none, memory_format=none) -> %6:float32[2,3,5,3]&6 @ torch_runs.py:70
+begin 0 c10d::allgather_(output_tensors=[[%5, %6]], input_tensors=[%3], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 0 -> [[[%5, %6]], ?Work]
+waited 0
+aten::cat(tensors=[%5, %6], dim=0) -> %7:float32[4,3,5,3]&7 @ torch_runs.py:72
+result %7 @ torch_runs.py:2043
+finished
+=== mean of windows/pool | mean-of-windows | right
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 1
+input x %0:float32[2,3,8]&0 at [0,0,0]
+aten::unsqueeze(self=%0, dim=-2) -> %1:float32[2,3,1,8]&0 @ torch_runs.py:2056
+aten::avg_pool2d(self=%1, kernel_size=[1, 3], stride=[1, 1], padding=[0, 1], ceil_mode=false, count_include_pad=true, divisor_override=none) -> %2:float32[2,3,1,8]&1 @ torch_runs.py:2056
+aten::squeeze(self=%2, dim=-2) -> %3:float32[2,3,8]&1 @ torch_runs.py:2056
+result %3 @ torch_runs.py:2063
+finished
+=== mean of windows/only what is there | mean-of-windows | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 1
+input x %0:float32[2,3,8]&0 at [0,0,0]
+aten::unsqueeze(self=%0, dim=-2) -> %1:float32[2,3,1,8]&0 @ torch_runs.py:2058
+aten::avg_pool2d(self=%1, kernel_size=[1, 3], stride=[1, 1], padding=[0, 1], ceil_mode=false, count_include_pad=false, divisor_override=none) -> %2:float32[2,3,1,8]&1 @ torch_runs.py:2058
+aten::squeeze(self=%2, dim=-2) -> %3:float32[2,3,8]&1 @ torch_runs.py:2058
+result %3 @ torch_runs.py:2063
+finished
+=== mean of windows/sum | mean-of-windows | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 1
+input x %0:float32[2,3,8]&0 at [0,0,0]
+aten::unsqueeze(self=%0, dim=-2) -> %1:float32[2,3,1,8]&0 @ torch_runs.py:2060
+aten::avg_pool2d(self=%1, kernel_size=[1, 3], stride=[1, 1], padding=[0, 1], ceil_mode=false, count_include_pad=true, divisor_override=none) -> %2:float32[2,3,1,8]&1 @ torch_runs.py:2060
+aten::squeeze(self=%2, dim=-2) -> %3:float32[2,3,8]&1 @ torch_runs.py:2060
+aten::mul(self=%3, other=3) -> %4:float32[2,3,8]&2 @ torch_runs.py:2060
+result %4 @ torch_runs.py:2063
+finished

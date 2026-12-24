@@ -72,7 +72,7 @@ pub(crate) fn merged_fixed(fixed: impl IntoIterator<Item = (Digit, usize)>) -> F
 }
 
 /// `dim` in two parts, of which the second has `n` cells. `None` if no digit can be cut there.
-pub(super) fn cut(dim: &[Digit], mut n: usize) -> Option<(Dim, Dim)> {
+pub(crate) fn cut(dim: &[Digit], mut n: usize) -> Option<(Dim, Dim)> {
     let (mut outer, mut inner) = (dim.to_vec(), vec![]);
     while n > 1 {
         let d = outer.pop()?;
@@ -120,7 +120,7 @@ pub(crate) fn aligned(x: &[Digit], y: &[Digit]) -> Option<Vec<[Dim; 2]>> {
 
 impl Digit {
     /// The digit in terms of others: `table` says for digits that cover the axis which ones they are. Axes that are not in the table stay.
-    pub(super) fn translate(&self, table: &[(Digit, Digit)]) -> Option<Dim> {
+    pub(crate) fn translate(&self, table: &[(Digit, Digit)]) -> Option<Dim> {
         if table.iter().all(|(from, _)| from.axis != self.axis) {
             return Some(vec![self.clone()]);
         }

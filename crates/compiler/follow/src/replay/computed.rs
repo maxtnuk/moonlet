@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 use crate::cells::{Cell, Cells, rounded, rounding};
-use crate::cells::arith::{Budget, best, differ, highest, largest, most, softmax, summed};
+use crate::cells::arith::{Budget, best, cell, differ, highest, largest, most, softmax, summed};
 use crate::cells::number::{elem, is_whole};
 use crate::cells::solved::{Triangle, Window};
 use crate::cells::placed::running;
@@ -69,6 +69,24 @@ impl Computer<'_> {
                 let bias = read("bias")?;
                 let along: Vec<usize> = (0..shape.len()).map(|d| if d == 1 { shape[1] } else { 1 }).collect();
                 made.both_within("add", digit, shape, &bias.reshaped(&along)?, budget)
+            }
+            // where they are is not computed
+            "max_pool2d_with_indices" | "max_pool3d_with_indices" if which == 0 => {
+                let all = |a: &str| if let Arg::List(all) = arg(a) { all.iter().map(|n| usize::try_from(n.whole()?).ok()).collect::<Option<Vec<_>>>() } else { None };
+                let kernel = all("kernel_size")?;
+                let stride = all("stride").map(|s| if s.is_empty() { kernel.clone() } else { s })?;
+                read("self")?.largest_in(&kernel, &Window { stride, padding: all("padding")?, dilation: all("dilation")?, groups: 1 }, shape, budget)
+            }
+            "avg_pool2d" | "avg_pool3d" if [arg("divisor_override"), arg("ceil_mode"), arg("count_include_pad")] == [&Arg::None, &Arg::Bool(false), &Arg::Bool(true)] => {
+                let all = |a: &str| if let Arg::List(all) = arg(a) { all.iter().map(|n| usize::try_from(n.whole()?).ok()).collect::<Option<Vec<_>>>() } else { None };
+                let (kernel, x) = (all("kernel_size")?, read("self")?);
+                let stride = all("stride").map(|s| if s.is_empty() { kernel.clone() } else { s })?;
+                let window = Window { stride, padding: all("padding")?, dilation: vec![1; kernel.len()], groups: 1 };
+                // each channel by itself
+                let first = shape.len().checked_sub(kernel.len())?;
+                let one_channel = |s: &[usize]| [&[s[..first].iter().product(), 1], &s[first..]].concat();
+                let weight = Cells::new(&[&[1, 1], &kernel[..]].concat(), |_| cell("div", digit, (1.0, 0.0), (kernel.iter().product::<usize>() as f64, 0.0)).expect("no kernel is empty"))?;
+                x.reshaped(&one_channel(&x.shape))?.convolved(&weight, &window, &one_channel(shape), digit, budget)?.reshaped(shape)
             }
             // these only wait, and give what they get
             "wait_tensor" | "_wrap_tensor_autograd" => self.cells(self.call.args.first()?.1.tensor()?),

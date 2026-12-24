@@ -173,7 +173,7 @@ impl Unnamed {
 impl Piece {
     /// What the dimensions mean for the axes `shared`, which both operands have. Several answers are all right: of an axis that both have one
     /// cell of, nothing says whether it is summed. None if this is no computation over named axes.
-    fn combined(&self, b: &Piece, [la, lb, lo]: [&str; 3], shared: &[String]) -> Vec<Unnamed> {
+    pub(super) fn combined(&self, b: &Piece, [la, lb, lo]: [&str; 3], shared: &[String]) -> Vec<Unnamed> {
         let dim = |p: &Piece, letters: &str, l: char| letters.find(l).map_or(vec![], |k| p.dims[k].clone());
         let has = |d: &Dim, axis: &str| d.iter().any(|x| x.axis == axis);
         let mut letters: Vec<char> = la.chars().chain(lb.chars()).collect();
