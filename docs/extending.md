@@ -1,10 +1,10 @@
 # Extending
 
-How to add an instruction, an element type, a kind of device, a transport, a compiler pass or a crate, and how to use Moonlet as a library. The crates that are here stay as they are, but the `moonlet` command cannot use everything that you add. Each part says where that is so.
+How to add an instruction, an element type, a kind of device, a transport or a compiler pass, and how to use Moonlet as a library. No crate here has to be changed. But the `moonlet` command cannot use everything that you add; each part says where that is so.
 
 ## An instruction
 
-The parser, the verifier, `split`, `join`, the cost count and the runtime know instructions only by their answers to a few questions, so a new one needs no change in them. Two examples are crates of their own: [`sort-top-k`](../examples/sort-top-k) adds `sort` and `top_k`, which every device computes alone, and [`reduce-scatter`](../examples/reduce-scatter) adds [a communication instruction](#a-communication-instruction).
+The tools know an instruction only by its answers to a few questions, so a new one needs no change in them. Two examples are crates of their own: [`sort-top-k`](../examples/sort-top-k) adds `sort` and `top_k`, which every device computes alone, and [`reduce-scatter`](../examples/reduce-scatter) adds [a communication instruction](#a-communication-instruction).
 
 An instruction that is computed needs only a definition, which is one line: its operands, its attributes, and what happens to each axis if it is split.
 
@@ -20,7 +20,7 @@ program
   return y
 ```
 
-This syntax is provisional ([SPEC 1.5](../SPEC.md#15-instructions-that-a-file-defines-provisional)). `moonlet check` can already check the file. Without a definition, or with a split axis that must be whole, it says so, with the line. An instruction can also have numbers, `n=number` for whole ones and `eps=decimal` for others: `clip x{*} low=decimal high=decimal → {*}`. A result can say its [element type](../SPEC.md#38-element-types), `less a{*}, b{*} → {*} i32`; otherwise it has that of the operands.
+This syntax is provisional ([SPEC 1.5](../SPEC.md#15-instructions-that-a-file-defines-provisional)). `moonlet check` can already check the file: a split axis that must be whole is an error. An instruction can also have numbers, `n=number` for whole ones and `eps=decimal` for others: `clip x{*} low=decimal high=decimal → {*}`. A result can say its [element type](../SPEC.md#38-element-types), `less a{*}, b{*} → {*} i32`; otherwise it has that of the operands.
 
 **2. Write the computation** and add it to a backend by its name ([`src/lib.rs`](../examples/sort-top-k/src/lib.rs), [`src/main.rs`](../examples/sort-top-k/src/main.rs)):
 
@@ -42,9 +42,7 @@ fn main() -> std::process::ExitCode {
 }
 ```
 
-`Compute` says what the device has to do with the line: `c.read(0, x)` gives the cells of the first operand that it reads, and `c.fill_padding` writes the 0 of the padded cells. `moonlet_runtime::AxisLines` finds the cells along one axis, whatever axes stand before and after it. `def` and `over` are short functions of the example, which read the line and its attribute.
-
-This is a part of the file. For a program that builds, copy the folder [`examples/sort-top-k`](../examples/sort-top-k): its [`Cargo.toml`](../examples/sort-top-k/Cargo.toml) has the crates that are needed, and somewhere else only their paths are different.
+`c.read(0, x)` gives the cells of the first operand that the line reads, and `c.fill_padding` writes the 0 of the padded cells. `def` and `over` are short functions of the example. For a program that builds, copy the folder [`examples/sort-top-k`](../examples/sort-top-k), and change the paths in its [`Cargo.toml`](../examples/sort-top-k/Cargo.toml).
 
 **3. Test the definition.** `moonlet_runtime::check_rules` splits every axis of small random inputs, computes the pieces alone, and compares with the undivided result. It pads axes too: padded cells of a result must be 0, which `fill_padding` does. A `sort` that claims `keep over` is found this way ([`tests/values.rs`](../examples/sort-top-k/tests/values.rs)). No other tool can notice a wrong definition.
 
@@ -68,8 +66,7 @@ A backend that does not have an instruction refuses the program before the run, 
 
 - **Executables.** `moonlet build` has only the standard instructions. A program of your own can add functions that write source for others, with `moonlet_codegen::Emitters` and `Sources::with`, as the example does.
 - **Rules that cannot be written** in an `op` line, for instructions like `lookup` or `pad`, are Rust functions: `OpDef::with_code` and `moonlet::ops::register`. Then every program that reads the file must register them, and the `moonlet` command cannot read it.
-
-- **What happens to the numbers**: without an answer, they count as computed. `OpDef::with` tells tools more, in a `ForTools`: `exact` says that none is rounded, as in `sort`, so that `moonlet compare` allows no more than it needs to, and `cells_of: Some(0)` that the cells are those of the first operand. An instruction that is a type of its own answers `Instruction::for_tools`. The verifier reads none of this.
+- **Rounding.** `OpDef::with` can say more for the tools: that no number is rounded, as in `sort` (`exact`), so that `moonlet compare` allows no more than it needs to, and whose cells the result has (`cells_of`).
 
 A [model](../crates/frontend/logical/README.md#operations-of-your-own) can have the same line, and then call `sort(x, over=…)`. `moonlet compile` places it by its definition and writes the line into the system file ([`strongest.logical.moonlet`](../examples/sort-top-k/models/strongest.logical.moonlet)). In Python, the definition stands [above a function](../crates/frontend/python/README.md#operations-of-your-own): `@op("x{*, over} -> {*, over} whole over")`.
 
@@ -133,9 +130,9 @@ impl DType for Grouped4 {
 }
 ```
 
-After `moonlet::dtype::register(Grouped4)`, `W : {hidden:4096, ffn:16384/chip} grouped4(hidden)` can be read, and a split that cuts a group, or a partial sum in this type, is a violation. `register` adds it for the whole program; `Instructions::dtypes_mut` adds it to one table, for the functions that end in `_with`.
+After `moonlet::dtype::register(Grouped4)`, `W : {hidden:4096, ffn:16384/chip} grouped4(hidden)` can be read, and a split that cuts a group, or a partial sum in this type, is a violation. `Instructions::dtypes_mut` adds it to one table instead, for the functions that end in `_with`.
 
-To compute with it, a device program also has to know how the cells become bytes and come back. That is the trait `moonlet_runtime::Codec`, with `encode`, which rounds, and `decode`; `along` is the position of the axis with the groups. `Kernels::add_codec(Grouped4, Grouped4)` adds it to a backend. Nothing else changes: a backend computes in `f64`, and the executor rounds the results. A complete one is the example [`nvfp4`](../examples/nvfp4): 4 bits for a cell, a scale for each 16 cells, and one for the whole value. What is decoded must stay the same when it is encoded again, because a value can be stored more than once. A type without a 0 works too, but a padded value cannot have it: the run is refused before it starts.
+To compute with it, a device program also has to turn cells into bytes and back. That is the trait `moonlet_runtime::Codec`, and `Kernels::add_codec(Grouped4, Grouped4)` adds it to a backend. What is decoded must stay the same when it is encoded again. A type without a 0 cannot have padded values. A complete one is the example [`nvfp4`](../examples/nvfp4): 4 bits for a cell, a scale for each 16 cells, and one for the whole value.
 
 The `moonlet` command and the executables of `moonlet build` know only the standard types.
 
@@ -214,10 +211,10 @@ fn definition() -> ReduceScatter {
 }
 ```
 
-- **Put it into a table**: `let mut known = Instructions::standard(); known.add(definition())?;`. Pass the table to whatever reads a system, such as `System::parse_with(file, text, &known)` and `moonlet_split::split_with(text, &known)`. It is a plain value that threads can share. `moonlet::ops::register` adds to a default table instead, which functions without `_with` use.
+- **Put it into a table**: `let mut known = Instructions::standard(); known.add(definition())?;`. Pass the table to whatever reads a system, such as `System::parse_with(file, text, &known)` and `moonlet_split::split_with(text, &known)`. `moonlet::ops::register` adds to a default table instead, which functions without `_with` use.
 - **Add it to a backend**: `all.add_exchange(known.find("reduce_scatter").unwrap(), definition())`, where `all` is `moonlet_cpu::kernels()`. The `main` function is `moonlet_device::interpret_with(&all, &known)`.
-- **Errors** can be of any type: `?` works on all of them, and so does a text, as in `Err("…".into())`. The run stops with that text, and the other devices are told too.
-- **Communication** goes through `Transport`: `send`, `recv`, `send_all`, `gather`, `scatter`, `all_reduce`, `all_reduce_in` and `all_gather`. A transport has to implement only the first two (and `stop`); it can override the others if it has something faster. A library that does not promise an order of adding belongs in `all_reduce`, which is used for `order=any`; `all_reduce_in` keeps the order of the text. What is sent must be a number of the element type, so a sum is rounded first, with `m.call.format.round(sum)`.
+- **Errors** can be of any type, also a text: `Err("…".into())`. The run stops with it, and the other devices are told.
+- **Communication** goes through [`Transport`](../crates/runtime/runtime/src/exchange/transport.rs), which has `send`, `recv`, `gather`, `scatter`, `all_reduce`, `all_gather` and others. A sum must be rounded before it is sent, with `m.call.format.round(sum)`.
 - **The `moonlet` command cannot read such a file**, because it does not know the instruction. The error names the line and says what to do. Do the same from Rust, with the table:
 
 | Command | In Rust |
@@ -247,11 +244,9 @@ y : {tok:12/chip, ffn:16} f64 → scattered-again/y.npy
 $ cmp scattered/results/y.npy scattered-again/y.npy
 ```
 
-`run_all` starts the same program once more for every device, so its `main` function has to call `interpret_with` if the first argument is `run`. A device program that does nothing else can also run all devices by itself: leave out `--device`, and it takes the arguments of `moonlet run` and prints the same.
+`run_all` starts the same program once more for every device, so its `main` function has to call `interpret_with` if the first argument is `run`. In a test, "the same program" would be the test: use `run_all_with` there, and `Start::Program(env!("CARGO_BIN_EXE_…").into())`, as [`tests/values.rs`](../examples/reduce-scatter/tests/values.rs) does.
 
-In a test, "the same program" would be the test. Use `run_all_with` there, and `Start::Program(env!("CARGO_BIN_EXE_…").into())`. The tests of the example do that ([`tests/values.rs`](../examples/reduce-scatter/tests/values.rs)), and compare four processes with the undivided product, and with `all_reduce` followed by cutting.
-
-`load`, `send`, `move` and `loop` cannot be added to. They are the structure of a program: where values enter, how they get from one group or program to another, and which lines are repeated.
+`load`, `send`, `move` and `loop` cannot be added to.
 
 ## A backend
 
@@ -301,24 +296,24 @@ fn run(&mut self, c: &Compute, x: &[View], y: &[View]) -> Result<(), Reason> {
 
 For `add`, `over` says `[0, 1]`: a cell of the result can be written where that cell of an operand is. The executor uses the first of these operands that nobody reads later, under any name, and that has the same type and shape and is in the same memory.
 
-Such a device computes in the types of its memory, so its last digits differ from those of the CPU backend. `codec` says which element types it has: `f32-memory` refuses a program with an `f64` before it starts. `check_rules` takes a `Device` too, and allows differences that fit the element type.
+Such a device computes in the types of its memory, so its last digits differ from those of the CPU backend. `codec` says which element types it has.
 
 **Several memories.** A topology can give a device more than one ([SPEC 3.10](../SPEC.md#310-memory-provisional)). `Device::memories` says the names of those besides the default one, and a program with a value in another is refused before it starts. The names are chosen by whoever writes the topology, so a device should get them when it is made: `Single::with("scratch", 512 << 10)`. Then:
 
-- `open` gets a `Share` for every `memory` line of the topology: the line, and how many devices share this memory. `Share::bytes` is the size divided by that number, which is what this device may use. `Share::find(shares, None)` is the default memory. `share.room(used, more)` is an error with the name and the size of the memory if a value has no room. A device also keeps to what it really has, if that is less. Without `memory` lines there are no shares. A value that is larger than the share all by itself is refused before the start, without asking the device.
-- `make` is told the memory in `ty.memory`. If it finds no place, the run stops with its error, and the other devices are told. The verifier has only added up the values (ME4), so this can happen to a program without violations.
-- The executor copies whenever a value goes into another memory, also in `pad` and `trim`. A part of a value in a memory with a name is copied too, so that the rest does not stay there longer than the verifier counted.
-- Whether an instruction may read a memory is for the device to say. `f32-memory` computes `matmul`, `mul` and `add` only in its second memory, if it has one. It refuses other programs before they start, and looks again at where the values are when it computes.
+- `open` gets a `Share` for every `memory` line of the topology. `Share::bytes` is the size divided by the number of devices that share it, which is what this device may use, and `share.room(used, more)` is an error if a value has no room. Without `memory` lines there are no shares.
+- `make` is told the memory in `ty.memory`. If it finds no place, the run stops with its error. The verifier has only added up the values (ME4), so this can happen to a program without violations.
+- The executor copies whenever a value goes into another memory.
+- Whether an instruction may read a memory is for the device to say. `f32-memory` computes `matmul`, `mul` and `add` only in its second memory, if it has one, and refuses other programs before they start.
 
-Its second memory is one `Vec<f32>` of a fixed size. The program `f32-scratch` of the example is a device with one: `--device-program core=<file>`.
+The program `f32-scratch` of the example is a device with such a memory: `--device-program core=<file>`.
 
-A `Backend` without memory of its own can say yes to `imitates_memories`, as the CPU backend and the table `moonlet_cpu::kernels` do (`Kernels::imitate_memories`): then every value is in the memory of the host, whatever its type says. The results are right, but its user should be told that the sizes and times are not.
+A `Backend` without memory of its own can say yes to `imitates_memories`, as the CPU backend does: then every value is in the memory of the host, whatever its type says.
 
 Not yet possible: communication without the host.
 
 ## A transport
 
-A *transport* is a way to communicate. It is a crate that implements [`moonlet_runtime::Transport`](../crates/runtime/runtime/src/exchange/transport.rs). The command-line tool always uses `moonlet-tcp`, and there is no option to choose yet.
+A *transport* is a way to communicate. It is a crate that implements [`moonlet_runtime::Transport`](../crates/runtime/runtime/src/exchange/transport.rs). It has to have `send`, `recv` and `stop`, and can override the others if it has something faster. A library that does not promise an order of adding belongs in `all_reduce`, which is used for `order=any`; `all_reduce_in` keeps the order of the text. The command-line tool always uses `moonlet-tcp`, and there is no option to choose yet.
 
 ## A compiler pass
 
@@ -386,9 +381,13 @@ crates/
   utils/      small helpers that several crates share
 ```
 
-The package in `crates/backend/cpu` is `moonlet-cpu`, and so on; those of `crates/tools` and `crates/utils` are `moonlet-tools` and `moonlet-utils`. The folders around them are not crates: they only say what belongs together.
+The package in `crates/backend/cpu` is `moonlet-cpu`, and so on.
 
-`moonlet` knows nothing about the others. `moonlet-logical` takes names, numbers and element types from it, and `moonlet-compile` joins the two. `moonlet-same` needs these two as well, but not the compiler, whose mistakes it finds. `moonlet-follow` compares logs with the expressions of `moonlet-same`, and the groups with those of `moonlet-split`. `moonlet-split` needs only `moonlet`, and `moonlet-runtime` needs both. `moonlet-cpu` and `moonlet-tcp` implement its interfaces, so another backend or transport can take their place. Generated source depends only on `moonlet-device`, and a program for another kind of device needs it too. Nothing should depend on `moonlet-tools`. `moonlet-utils` is the opposite: it depends on nothing and does not know what a program is. What belongs to a type of `moonlet` is a method of it, not a helper there.
+- `moonlet` knows nothing about the others, and nothing should depend on `moonlet-tools`.
+- `moonlet-same` does not need the compiler, whose mistakes it finds.
+- `moonlet-cpu` and `moonlet-tcp` implement interfaces of `moonlet-runtime`, so another backend or transport can take their place.
+- Generated source, and a program for another kind of device, need only `moonlet-device`.
+- `moonlet-utils` depends on nothing, and does not know what a program is.
 
 To add a crate:
 
@@ -403,5 +402,3 @@ Before a change goes in, all tests have to pass:
 ```bash
 cargo nextest run --workspace  # https://nexte.st; or: cargo test --workspace
 ```
-
-Possible future crates are more backends and transports, or a bridge to MLIR. None of them exists.

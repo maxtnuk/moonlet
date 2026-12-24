@@ -108,7 +108,7 @@ examples/matmul-4-cores.system.moonlet: 7 instructions, 0 violations, 0 notes
 
 If it is more than the memory has, that is a violation (ME4). [SPEC 3.10](../SPEC.md#310-memory-provisional) says what is counted. The CPU can run such a file, but only [imitates the memories](running.md#other-memories).
 
-All values together can fit although one device has more than its part, which is the size divided by the number of devices that share the memory. That is no violation, but a device that [keeps to its part](extending.md#a-backend-with-memory-of-its-own) can stop there. It may not, if it puts the result in the place of an operand. So `--memory` notes it, for the device that needs most of each memory:
+All values together can fit although one device has more than its part, which is the size divided by the number of devices that share the memory. That is no violation, but `--memory` notes it, because a device that [keeps to its part](extending.md#a-backend-with-memory-of-its-own) can stop there:
 
 ```text
 note ME4  core:cp3 (line 14): this line needs 2080 bytes of dram on device 1 (chip:0 core:1), but each of the 4 devices that share it has a part of 2 KiB: x 1040 bytes, y 1040 bytes; all values together fit
@@ -141,34 +141,7 @@ examples/matmul-4-cores-rounds.system.moonlet: 8 instructions, 0 violations, 0 n
 {"files": 1, "instrs": 8, "parse_errors": 0, "differ": 0, "violations": {"n": 0, "rules": {}}, "notes": {"n": 0, "rules": {}}}
 ```
 
-`moonlet show` has the lines of one round between two rules, and says if the rounds need different memory:
-
-```console
-$ moonlet show examples/matmul-4-cores-rounds.system.moonlet --device 1
-device 1  core:1      16 steps, the same on devices 0-3
-its cells: h 128..255 of 512
-step               makes      shape here(whole)         bytes   dram ×4  scratch
-ld1    load        x          tok:256 h:128(512)      128 KiB   512 KiB        0
-ld2    load        W          h:128(512) o:512        256 KiB  1536 KiB        0
-cp1    copy        W.s        h:128(512) o:512        256 KiB  1536 KiB  256 KiB
-lp1    loop        product.p  tok:256 o:512           512 KiB
-       └ product.p is the product.i of all rounds, one after the other along tok
--- i = 0..3: these 3 steps 4 times, the same bytes each time -------------------
-  cp2  copy        x.s        tok:64(256) h:128(512)   32 KiB  2688 KiB  288 KiB
-       └ reads only tok:64(256) of x, another piece in every round of i
-  m1   matmul      product.s  tok:64(256) o:512       128 KiB  2560 KiB  416 KiB
-  cp3  copy        product.i  tok:64(256) o:512       128 KiB  3072 KiB  384 KiB
---------------------------------------------------------------------------------
-ar1    all_reduce  product    tok:256 o:512           512 KiB  4096 KiB        0
-       └ with 0 2 3, over noc
-returns product
-most in dram: 4 MiB of 16 GiB for 4 devices, at ar1: product.p 2 MiB,
-    product 2 MiB
-most in scratch: 416 KiB of 512 KiB, at m1 in round 0 of i: W.s 256 KiB,
-    product.s 128 KiB, x.s 32 KiB
-```
-
-`tok:64(256)` is the piece of a round, and `h:128(512)` that of a core. The text below `cp2` says which one is which.
+`moonlet show` has the lines of one round between two rules. `tok:64(256)` is the piece of a round, and `h:128(512)` that of a core.
 
 Such a file can be written by hand and checked. `moonlet run`, `compare` and `time` do the rounds one after the other ([more](running.md#loops-over-pieces)). `moonlet compile` does not write one yet. The rules are in [SPEC 1.7](../SPEC.md#17-loops-provisional).
 
@@ -261,7 +234,7 @@ cable:ag1  all_gather mlp.s → mlp  among board, over cable
 
 The first line is there because each core has only a part of a sum, and the second one because each board has only a piece. The IR does not name the placement. With `--place`, the answer ends with the line of the placement that asked for the split.
 
-- *Sums*, *keeps* and *needs all of* are the rules `sum`, `keep` and `whole` that the definition of an instruction gives its axes ([SPEC 1.5](../SPEC.md#15-instructions-that-a-file-defines-provisional)). So the answer is the same for an instruction that only an `op` line defines.
+- *Sums*, *keeps* and *needs all of* are the rules `sum`, `keep` and `whole` that the definition of an instruction gives its axes ([SPEC 1.5](../SPEC.md#15-instructions-that-a-file-defines-provisional)).
 - An axis is followed under its other names too, through `rename`, `flatten` and `unflatten`: `e3 rename keeps tok as t`.
 - *On the way* are the lines that would do the same with the value as it was before.
 
