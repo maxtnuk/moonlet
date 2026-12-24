@@ -16,6 +16,8 @@ pub enum Error {
     TooLong { lines: usize, most: usize },
     #[error("the run has {lines} steps, and a page can show at most {most}. For a page, write the log of a smaller run, such as one with fewer layers")]
     LongRun { lines: usize, most: usize },
+    #[error("the file has a program without a name, which has a page as a plan")]
+    Unnamed,
     #[error("{line} has no time: {why}")]
     NoTime { line: String, why: String },
     #[error("{} and {} are not plans of the same model: only {only} {what} {name}", .files[0], .files[1])]

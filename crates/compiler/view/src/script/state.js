@@ -110,12 +110,12 @@ function build() {
     return inside;
   };
   const group = (k, first, name, around) => {
-    const l = D.levels[k], links = `${l.link}${l.bw === null ? '' : ` ${l.bw} GB/s`}${l.shape === 'switch' ? '' : `, ${l.shape}`}`;
+    const l = D.levels[k], links = l.link === null ? '' : `${l.name}s joined by ${l.link}${l.bw === null ? '' : ` ${l.bw} GB/s`}${l.shape === 'switch' ? '' : `, ${l.shape}`}`;
     const pills = el('div', { className: 'pills' }), many = l.count * step(k);
     scene.boxes.push({ level: l.name, first, many, pills });
     const shared = sharedBy(c, first, many, around);
     scene.panes.push(...shared);
-    return el('div', { className: 'box' }, el('div', { className: 'title' }, name, el('span', { className: 'link' }, `${l.name}s joined by ${links}`)), pills, ...shared.map(p => p.box), level(k, first));
+    return el('div', { className: 'box' }, el('div', { className: 'title' }, name, el('span', { className: 'link' }, links)), pills, ...shared.map(p => p.box), level(k, first));
   };
   [scene.over, scene.dots] = ['over', 'over dots'].map(name => shape(document.createDocumentFragment(), 'svg', { class: name, 'aria-hidden': 'true' }));
   box.classList.toggle('memories', D.memories !== undefined);
@@ -209,7 +209,8 @@ function moment() {
   const { c } = scene, focus = document.activeElement?.dataset?.value, moving = new Map();
   $('when').textContent = !MANY ? `At ${time(c, T.now)}` : T.now >= c.total * (1 - 1e-9) ? `${D.name}: done${c.id === 'order' ? '' : ` at ${time(c, c.total)}`}` : `${D.name} at ${time(c, T.now)}`;
   const sends = (card, active, spots) => {
-    for (const i of active) if (D.lines[i].does === 'comm') {
+    // a `move` leaves the frame of this program
+    for (const i of active) if (D.lines[i].does === 'comm' && !D.lines[i].other) {
       if (!moving.has(i)) moving.set(i, { when: card.r.when.get(i), ends: [] });
       moving.get(i).ends.push({ card, spots });
     }
@@ -248,6 +249,7 @@ function moment() {
   }
   links(moving);
   if (D.memories) copies();
+  if (PROGRAMS) moves();
   modules();
   if (focus !== undefined) scene.box.querySelector(`[data-value="${focus}"]`)?.focus({ preventScroll: true });
 }

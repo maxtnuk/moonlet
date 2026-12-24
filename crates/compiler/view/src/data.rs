@@ -1,11 +1,12 @@
 use super::json::{Axis, Clock, Does, Exposed, Has, Level, Line, Loop, Measured, Plan, Value as Shown};
 use super::memories::Memories;
+use super::programs::{Part, Sent};
 use super::rounds::{Around, Made, Rounds};
 use super::windows::{Window, Windows};
 use super::{Error, Page};
 use moonlet::ops::Kind;
 use moonlet::verify::Levels;
-use moonlet::{Digit, Instr, Layer, MarkKind, Name, Placement, System, SystemFile, Type, Value, ValueName};
+use moonlet::{Digit, Instr, Layer, MarkKind, Name, Placement, Section, System, SystemFile, Type, Value, ValueName};
 use moonlet_cost::{schedule, Fact, Seconds, Times, Work};
 use std::collections::{BTreeMap, HashMap};
 
@@ -24,6 +25,8 @@ pub struct Data<'a> {
     measured: Option<Measured<'a>>,
     placement: Option<&'a str>,
     memories: Option<Memories>,
+    /// If it is one of the named programs of a file.
+    part: Option<Part>,
 }
 
 impl<'a> Data<'a> {
@@ -36,9 +39,8 @@ impl<'a> Data<'a> {
         if page.speeds.is_some() || page.measured.is_some() {
             moonlet_cost::in_one_memory(&system)?;
         }
-        let step = |f: &Fact| if f.work.kind() == "load" { 0.0 } else { 1.0 };
         let order = memories.as_ref().map(|m| one_by_one(facts, &m.steps));
-        let mut clocks = vec![order.unwrap_or_else(|| clock("order", None, facts, &facts.iter().map(step).collect::<Vec<_>>(), true))];
+        let mut clocks = vec![order.unwrap_or_else(|| clock("order", None, facts, &steps(facts), true))];
         if let Some((name, model)) = page.speeds {
             let time = |f: &Fact| f.work.time(model).map_err(|why| Error::NoTime { line: f.at.clone(), why: why.to_string() });
             let seconds = facts.iter().map(time).collect::<Result<Vec<_>, _>>()?;
@@ -52,7 +54,19 @@ impl<'a> Data<'a> {
             let last = printed.lines().last().filter(|l| l.starts_with("{\"warning\""));
             last.map(|json| Measured { file, json }).ok_or(Error::NoTimes { file: file.to_string() })
         });
-        Ok(Data { file: page.file, levels: system.levels()?, system, facts, clocks, why: &page.why, measured: measured.transpose()?, placement: page.placement, memories })
+        Ok(Data { file: page.file, levels: system.levels()?, system, facts, clocks, why: &page.why, measured: measured.transpose()?, placement: page.placement, memories, part: None })
+    }
+
+    /// `file` has no loops over layers, and `clock` has the times of the lines that send too.
+    #[allow(clippy::too_many_arguments, reason = "each is a field")]
+    pub fn of_program(name: &'a str, file: &SystemFile, section: &Section, levels: Levels, facts: &'a [Fact], clock: Clock<'a>, why: &'a HashMap<String, String>, part: Part) -> Data<'a> {
+        let system = System::new(file.topology.clone(), section.program.clone(), section.returns.clone());
+        Data { file: name, system, levels, facts, clocks: vec![clock], why, measured: None, placement: None, memories: None, part: Some(part) }
+    }
+
+    /// `prep on cpu[0]`
+    pub fn head(&self) -> Option<String> {
+        self.part.as_ref().map(|p| p.head.to_string())
     }
 
     /// Only what they read and return. Whether both compute the same is not looked at.
@@ -92,22 +106,67 @@ impl<'a> Data<'a> {
         let program = &self.system.program.instrs;
         let all = Rounds::new(program, self.facts);
         let windows = Windows::new(program.iter().map(|p| &p.instr));
-        let links = self.system.topology.graph().map(|g| g.levels).unwrap_or_default();
         Plan {
             file: self.file,
             name,
             own,
-            levels: self.levels.levels.iter().zip(links).map(|(l, g)| Level { name: l.name.as_str(), count: l.count, link: l.link.as_str(), bw: g.link.bw.map(|b| b.to_string()), shape: g.shape.word().unwrap_or("switch") }).collect(),
-            top: self.system.topology.levels.last().map(|l| l.name.as_str()),
+            levels: self.shown_levels(),
+            top: self.part.as_ref().map(|p| p.head.on.to_string()).or_else(|| Some(self.system.topology.levels.last()?.name.to_string())),
+            program: self.part.as_ref().map(|p| p.head.name.to_string()),
             digits: self.digits(),
             along: all.along().or_else(|| Some(windows.along.as_ref()?.0.to_string())),
             returns: self.system.returns.iter().filter_map(|v| all.find(&[], v)).collect(),
             values: all.values.iter().map(|v| self.value(v, &all, &windows)).collect(),
-            lines: (0..all.lines.len()).map(|k| self.line(k, &all, &windows)).collect(),
+            lines: (0..all.lines.len()).map(|k| self.line(k, &all, &windows)).chain(self.part.iter().flat_map(|p| &p.sent).map(|s| self.sends(s, &all))).collect(),
             clocks: &self.clocks,
             measured: self.measured,
             run: None,
             memories: self.memories.as_ref(),
+        }
+    }
+
+    fn shown_levels(&self) -> Vec<Level<'_>> {
+        let links = self.system.topology.graph().map(|g| g.levels).unwrap_or_default();
+        let on = self.part.as_ref().map(|p| &p.head.on.kind);
+        // what joins devices of an added kind is only in `edge` lines
+        let joined = |name: &Name| links.iter().find(|g| g.sub == *name).filter(|_| on.is_none_or(|kind| *kind == self.system.topology.device));
+        let mut all: Vec<_> = self.levels.levels.iter().map(|l| {
+            let by = joined(&l.name);
+            Level { name: l.name.as_str(), count: l.count, link: by.map(|_| l.link.as_str()), bw: by.and_then(|g| g.link.bw).map(|b| b.to_string()), shape: by.and_then(|g| g.shape.word()).unwrap_or("switch") }
+        }).collect();
+        if let (true, Some(kind)) = (all.is_empty(), on) {
+            // one device, which differs from no other one
+            all.push(Level { name: kind.as_str(), count: 1, link: None, bw: None, shape: "switch" });
+        }
+        all
+    }
+
+    /// The other end of a `move`.
+    fn sends<'b>(&'b self, s: &'b Sent, all: &Rounds<'b>) -> Line<'b> {
+        let at = s.line.at().to_string();
+        Line {
+            lane: s.line.binary.to_string(),
+            text: s.line.to_string(),
+            op: s.line.instr.op.mnemonic(),
+            does: Does::Comm,
+            level: None,
+            order: None,
+            operands: vec![],
+            layer: None,
+            within: None,
+            piece: None,
+            after: s.after.clone(),
+            devices: vec![0],
+            group: 1,
+            bytes: s.bytes,
+            muls: None,
+            reads: all.find(&[], &s.value).into_iter().collect(),
+            makes: vec![],
+            why: None,
+            rounds: vec![],
+            r#loop: None,
+            other: Some(s.to),
+            at,
         }
     }
 
@@ -145,6 +204,7 @@ impl<'a> Data<'a> {
             makes: l.makes.clone(),
             why: self.why.get(&at).map(|w| w.as_str()),
             rounds: l.around.clone(),
+            other: self.part.as_ref().and_then(|p| p.from.get(&k).copied()),
             r#loop: l.rounds.as_ref().map(|r| Loop { name: r.numbers.name.as_str(), first: r.numbers.first, count: r.numbers.count, ahead: r.numbers.ahead, yields: r.yields.clone() }),
             at,
         }
@@ -214,6 +274,11 @@ impl<'a> Data<'a> {
         };
         digits.iter().filter_map(one).fold((0, 1), |(k, of), (n, count)| (k * count + n, of * count))
     }
+}
+
+/// Loading takes no time where only the order is known.
+pub fn steps(facts: &[Fact]) -> Vec<Seconds> {
+    facts.iter().map(|f| if f.work.kind() == "load" { 0.0 } else { 1.0 }).collect()
 }
 
 fn names(digits: &[Digit]) -> Vec<String> {

@@ -1,6 +1,6 @@
 use crate::lines::Lines;
 use crate::{CommFacts, ComputeFacts, Error, Fact, LinkUse, Work};
-use moonlet::{Digit, Instr, Name, Operand, Size, System, SystemFile, Type, ValueName};
+use moonlet::{Digit, Instr, Name, Operand, Section, Size, System, SystemFile, Type, ValueName};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use moonlet::topology::route::{Hop, Net};
 use moonlet::verify::Levels;
@@ -31,24 +31,9 @@ fn counted(s: &System, allowed: impl Fn(&System) -> Result<(), Error>) -> Result
         return Err(Error::Violation(f.clone().into()));
     }
     let flat = SystemFile::from(s.clone()).unroll_layers()?;
-    let sections = flat.sections.into_iter().map(|x| System::new(flat.topology.clone(), x.program, x.returns)).collect::<Vec<_>>();
-    let [s] = &sections[..] else { return Err(Error::NamedPrograms) };
-    allowed(s)?;
-    let all = s.program.every();
-    let graph = s.topology.graph()?;
-    let device = s.topology.device.as_str();
-    let c = Ctx {
-        devices: graph.elements.iter().filter(|(e, _)| e.base.as_str() == device).count(),
-        levels: s.levels()?,
-        net: Net::new(&graph),
-        made: all.iter().flat_map(|p| p.instr.outs().cloned().chain(p.instr.carried())).map(|o| (o.name, o.ty)).collect(),
-        loops: vec![],
-        shapes: graph.levels.iter().map(|l| (l.sub.clone(), l.shape)).collect(),
-    };
-    if c.levels.levels.iter().map(|l| l.count).product::<usize>() != c.devices {
-        return Err(Error::UnevenTopology);
-    }
-    Lines::new(c).all(&s.program.instrs)
+    let [only] = &flat.sections[..] else { return Err(Error::NamedPrograms) };
+    allowed(&System::new(flat.topology.clone(), only.program.clone(), only.returns.clone()))?;
+    Ok(Lines::new(Ctx::new(&flat, 0)?).all(&only.program.instrs)?.facts)
 }
 
 struct Group {
@@ -66,7 +51,10 @@ impl Group {
 
 pub(crate) struct Ctx {
     /// A device number is the numbers of its levels combined, outermost most significant.
-    devices: usize,
+    pub(crate) devices: usize,
+    /// Where each device is in the topology, and after them the first device of every program of the file: a `move` comes from one of these.
+    elements: Vec<usize>,
+    programs: Vec<Option<Name>>,
     levels: Levels,
     net: Net,
     made: HashMap<ValueName, Type>,
@@ -77,6 +65,36 @@ pub(crate) struct Ctx {
 }
 
 impl Ctx {
+    /// `program`: its number in the file, whose loops over layers are written out.
+    pub(crate) fn new(file: &SystemFile, program: usize) -> Result<Ctx, Error> {
+        let graph = file.topology.graph()?;
+        let numbers: HashMap<_, _> = graph.elements.iter().enumerate().map(|(k, (e, _))| (e, k)).collect();
+        let devices = |s: &Section| match &s.head {
+            None => Ok(graph.elements.iter().enumerate().filter(|(_, (e, _))| e.base.as_str() == file.topology.device.as_str()).map(|(k, _)| k).collect::<Vec<_>>()),
+            Some(h) => Ok::<_, Error>(h.on.devices(&file.topology)?.elements.iter().map(|e| numbers[e]).collect()),
+        };
+        let mut elements = devices(&file.sections[program])?;
+        let count = elements.len();
+        for s in &file.sections {
+            elements.extend(devices(s)?.first());
+        }
+        let levels = file.levels(program)?;
+        if levels.levels.iter().map(|l| l.count).product::<usize>() != count {
+            return Err(Error::UnevenTopology);
+        }
+        let all = file.sections[program].program.every();
+        Ok(Ctx {
+            devices: count,
+            elements,
+            programs: file.sections.iter().map(|s| s.name().cloned()).collect(),
+            levels,
+            net: Net::new(&graph),
+            made: all.iter().flat_map(|p| p.instr.outs().cloned().chain(p.instr.carried())).map(|o| (o.name, o.ty)).collect(),
+            loops: vec![],
+            shapes: graph.levels.iter().map(|l| (l.sub.clone(), l.shape)).collect(),
+        })
+    }
+
     pub(crate) fn work(&self, i: &Instr) -> Result<(Work, Vec<usize>), Error> {
         let read = |o: &Operand| self.read(o);
         let cells = |o: &Operand| if o.axes.is_empty() { self.elements(&self.made[&o.value]) } else { read(o) };
@@ -88,7 +106,15 @@ impl Ctx {
                 return self.comm(i, &inputs, self.groups(inputs[0], participants, i.op.level(), c.root(&i.op)), shape);
             }
             Kind::Send { x, hops } => return self.comm(i, &[&self.made[x]], self.sends(&self.made[x], hops), None),
-            Kind::Move { .. } => return Err(Error::NamedPrograms),
+            Kind::Move { from, .. } => {
+                let sender = self.devices + self.programs.iter().position(|p| p.as_ref() == Some(from)).ok_or(Error::NamedPrograms)?;
+                // the sender has all of it, with the same sizes (MV2)
+                let mut whole = i.out.ty.clone();
+                whole.axes.iter_mut().for_each(|a| a.split.clear());
+                let to = self.owners(&i.out.ty, None)?;
+                let pairs = to.iter().map(|d| (sender, *d)).collect();
+                return self.comm(i, &[&whole], Ok(vec![Group { devices: [&[sender], &to[..]].concat(), pairs }]), None);
+            }
             Kind::Loop { .. } => return Err(Error::Loop),
             Kind::Load { .. } => (0, Some(0)),
             Kind::Compute => {
@@ -133,7 +159,7 @@ impl Ctx {
         for g in &groups {
             let mut used = BTreeSet::new();
             for &(a, b) in &g.pairs {
-                used.extend(self.net.path(a, b)?);
+                used.extend(self.net.path(self.elements[a], self.elements[b])?);
             }
             used.into_iter().for_each(|h| *sharing.entry(h).or_default() += 1);
         }

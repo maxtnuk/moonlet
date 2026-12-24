@@ -435,10 +435,26 @@ fn a_page_of_two_plans() {
     }
 }
 
+/// Also from the folder of split, which has the same programs.
+#[test]
+fn a_page_of_named_programs() {
+    let dir = folder("show-programs");
+    let (plan, page) = (example("prep-2-chips.system.moonlet"), dir.join("page.html"));
+    let parts = split(&dir, &std::fs::read_to_string(&plan).unwrap());
+    for given in [&plan[..], s(&parts)] {
+        let (code, _, err) = moonlet(&["show", given, "--html", s(&page)]);
+        assert_eq!(code, 0, "{err}");
+        let written = std::fs::read_to_string(&page).unwrap();
+        let names: Vec<_> = in_page(&written).iter().map(|p| p["name"].as_str().unwrap().to_string()).collect();
+        assert_eq!(names, ["prep on cpu[0]", "train on chip[0..1]"]);
+    }
+}
+
 #[test_case(&["llama-mlp", "--topo", "two-chips", "--place", "one-chip", "--place", "two-chips"], 2, "--place is there twice, which only goes with --html"; "two placements without a page")]
 #[test_case(&["llama-mlp", "--html", "x.html", "--topo", "a", "--topo", "b", "--topo", "c", "--place", "a", "--place", "b"], 2, "--topo is there 3 times and --place 2 times"; "three and two")]
 #[test_case(&["llama-mlp", "--html", "x.html", "--from", "a"], 2, "--from is for a plan"; "a folder from a folder")]
 #[test_case(&["matmul-2-chips.system.moonlet", "llama-mlp", "--html", "x.html"], 2, "is a folder to compile"; "a plan and a folder")]
+#[test_case(&["prep-2-chips.system.moonlet", "--html", "x.html", "--constants", "matmul-2-chips.system.moonlet"], 2, "it has named programs, and only their order can be shown"; "times of named programs")]
 #[test_case(&["matmul-2-chips.system.moonlet", "two-products.system.moonlet", "--html", "x.html"], 1, "are not plans of the same model"; "two models")]
 fn no_page_of_several(args: &[&str], code: i32, says: &str) {
     let args: Vec<String> = args.iter().map(|a| if a.contains("mlp") || a.ends_with(".moonlet") { example(a) } else { a.to_string() }).collect();

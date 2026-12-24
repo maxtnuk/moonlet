@@ -16,7 +16,10 @@ pub struct Plan<'a> {
     /// The outermost one first.
     pub levels: Vec<Level<'a>>,
     /// It has no link of its own.
-    pub top: Option<&'a str>,
+    pub top: Option<String>,
+    /// If the page is about a file with named programs, and this is one of them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub program: Option<String>,
     /// How far apart two devices are that differ by one in a digit, and how many there are of it.
     pub digits: BTreeMap<String, (usize, usize)>,
     /// The axis that is computed piece by piece.
@@ -70,7 +73,8 @@ pub struct Found {
 pub struct Level<'a> {
     pub name: &'a str,
     pub count: usize,
-    pub link: &'a str,
+    /// `None` if the topology has no level that joins them.
+    pub link: Option<&'a str>,
     /// In GB/s, as it is written in the topology.
     pub bw: Option<String>,
     pub shape: &'static str,
@@ -163,6 +167,9 @@ pub struct Line<'a> {
     pub reads: Vec<usize>,
     pub makes: Vec<usize>,
     pub why: Option<&'a str>,
+    /// Of a `move`: the program and its line at the other end.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub other: Option<(usize, usize)>,
     pub r#loop: Option<Loop<'a>>,
 }
 

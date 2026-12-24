@@ -14,7 +14,7 @@
 use crate::facts::Ctx;
 use crate::{Error, Fact, Round, Work};
 use moonlet::ops::Kind;
-use moonlet::{BinaryName, Placed};
+use moonlet::{BinaryName, InstrRef, Placed};
 use std::collections::{HashMap, HashSet};
 
 /// More lines than this are not counted.
@@ -30,13 +30,21 @@ pub(crate) struct Lines<'a> {
     lanes: HashMap<Option<&'a BinaryName>, (Vec<usize>, Vec<usize>)>,
 }
 
+pub(crate) struct Done {
+    pub(crate) facts: Vec<Fact>,
+    /// The lines that are over when an instruction outside of all loops is.
+    pub(crate) ends: HashMap<InstrRef, Vec<usize>>,
+    /// The lines that wait for one of another program (GR5).
+    pub(crate) outside: Vec<(usize, InstrRef)>,
+}
+
 impl<'a> Lines<'a> {
     pub(crate) fn new(of: Ctx) -> Lines<'a> {
         Lines { of, all: vec![], known: HashMap::new(), rounds: vec![], lanes: HashMap::new() }
     }
 
-    pub(crate) fn all(mut self, program: &'a [Placed]) -> Result<Vec<Fact>, Error> {
-        let mut ends: HashMap<_, Vec<usize>> = HashMap::new();
+    pub(crate) fn all(mut self, program: &'a [Placed]) -> Result<Done, Error> {
+        let (mut ends, mut outside): (HashMap<InstrRef, Vec<usize>>, _) = (HashMap::new(), vec![]);
         for p in program {
             let is_loop = matches!(p.instr.op.kind(), Kind::Loop { .. });
             // the verifier has seen that they are there
@@ -48,6 +56,7 @@ impl<'a> Lines<'a> {
             let mut seen = HashSet::new();
             before.retain(|k| seen.insert(*k));
             let end = self.line(p, before)?;
+            outside.extend(p.instr.after.iter().filter(|a| a.section.is_some()).flat_map(|a| end.iter().map(|k| (*k, a.clone()))));
             for lane in p.lanes() {
                 let (mut last, of_loop) = self.lanes.remove(&lane).unwrap_or_default();
                 last.extend(&end);
@@ -55,7 +64,7 @@ impl<'a> Lines<'a> {
             }
             ends.insert(p.at(), end);
         }
-        Ok(self.all)
+        Ok(Done { facts: self.all, ends, outside })
     }
 
     /// `before` → the lines that are over when `p` is.

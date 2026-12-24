@@ -1,0 +1,6 @@
+/* The programs of one file, with room between them for what a `move` brings. */
+#below.programs { position: relative; gap: 44px 60px; }
+#below > .over { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+#below > .dots { z-index: 3; }
+.passes { position: absolute; left: 0; top: 0; }
+.passes .pill { position: absolute; width: max-content; transform: translate(-50%, -50%); z-index: 4; white-space: nowrap; }
