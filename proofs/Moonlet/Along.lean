@@ -1,10 +1,10 @@
 import Moonlet.Ops
 
 /-!
-# Adding an instruction: `softmax` and others that need a whole axis
+# `softmax` and others that need a whole axis
 
-This file came after the theorems, and none of them had to change. It adds all instructions that compute from one line of cells along
-an axis `over`, which must be whole, and keep every other axis: `softmax`, `rmsnorm`, `select`, `sort`, `top_k`.
+All instructions that compute from one line of cells along an axis `over` and keep every other axis are one kind of function: `softmax`,
+`rmsnorm`, `select`, `sort`, `top_k`. A new instruction needs no more than such a file, because no theorem names an instruction.
 -/
 
 namespace Moonlet

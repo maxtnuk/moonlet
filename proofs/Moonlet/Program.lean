@@ -3,10 +3,8 @@ import Moonlet.Ops
 /-!
 # Programs
 
-`check` applies the rules to a program, line by line. `runPieces` runs it on all devices, and `runWhole` runs the undivided program,
-in which cutting an operand, `all_reduce` and `all_gather` do nothing. `program_sound` says that both give the same values.
-
-No instruction that computes is named here: a program can have any `Op`, and the theorem asks only that each obeys its own rules.
+`program_sound` compares two runs of a program that `check` accepts: `runPieces`, on all devices, and `runWhole`, of the undivided
+program, in which cutting an operand, `all_reduce` and `all_gather` do nothing.
 -/
 
 namespace Moonlet
@@ -15,15 +13,14 @@ open Lean.Grind (CommRing)
 
 set_option linter.unusedSectionVars false
 
-/-- A value name, and the axes with their splits as in the brackets. -/
+/-- `x[tok, ffn/node]`. -/
 structure Operand (X A D : Type) where
   value : X
   axes : List (A × List D)
 
 inductive Instr (X A D L R : Type) where
-  /-- `load x`: `x` is the name of the input. -/
+  /-- `x` is the name of the input, and the line can give the value another one. -/
   | load (x : X)
-  /-- Any instruction that computes, with its operands. -/
   | compute (op : Op A R) (operands : List (Operand X A D))
   | allReduce (x : X) (group : L)
   | allGather (x : X) (group : L) (axis : A) (order : List Nat)
@@ -41,7 +38,6 @@ variable {X A D L R : Type} [DecidableEq X] [DecidableEq A] [DecidableEq D] [Com
 def readType (types : X → Option (Ty A D)) (x : Operand X A D) : Option (Ty A D) :=
   (types x.value).bind fun T => if Reads T x.axes ∧ (Ty.mk x.axes T.plus).Ok w then some ⟨x.axes, T.plus⟩ else none
 
-/-- The types of all operands. -/
 def readTypes (types : X → Option (Ty A D)) : List (Operand X A D) → Option (List (Ty A D))
   | [] => some []
   | x :: xs => (readType w types x).bind fun T => (readTypes types xs).map (T :: ·)
@@ -60,7 +56,7 @@ def resultTypes (types : X → Option (Ty A D)) (written : List (Ty A D)) : Inst
         ∧ T.split a = notOfLevel w l (T.split a) ++ ofLevel w l (T.split a)                           -- AG3
         ∧ order = rightOrder w T l a then some [allGatherType w T l a] else none                      -- AG4, AG5, L6
 
-/-- Gives the names in `outs` their values: result 0 to the first, and so on. -/
+/-- Gives result 0 to the first name, result 1 to the second, and so on. A name that is there already gets the new value: F4 is not a rule here. -/
 def bindAll {V : Type} (m : X → V) : List X → (Nat → V) → X → V
   | [], _ => m
   | x :: xs, f => upd (bindAll m xs fun r => f (r + 1)) x (f 0)
@@ -73,7 +69,7 @@ def checkLine (types : X → Option (Ty A D)) (line : Line X A D L R) : Option (
           ∧ (nth (line.outs.map (·.2)) r).Ok w
     then some (bindAll types (line.outs.map (·.1)) fun r => some (nth (line.outs.map (·.2)) r)) else none
 
-/-- Checks a program. The result says which type each value has. -/
+/-- `none` if a rule is broken, and otherwise the type of every value. -/
 def checkFrom (types : X → Option (Ty A D)) : List (Line X A D L R) → Option (X → Option (Ty A D))
   | [] => some types
   | line :: rest => (checkLine w types line).bind fun types => checkFrom types rest
@@ -82,7 +78,7 @@ def check (program : List (Line X A D L R)) : Option (X → Option (Ty A D)) := 
 
 /-! ## Running -/
 
-/-- The undivided program: the value of result `r`. -/
+/-- Result `r` of a line of the undivided program. -/
 def wholeOf (inputs values : X → Val A R) : Instr X A D L R → Nat → Val A R
   | .load x, _ => inputs x
   | .compute op xs, r => op.run w.size (fun k => ((xs[k]?).map fun x => values x.value).getD fun _ => 0) r
@@ -95,14 +91,13 @@ def runWholeFrom (inputs : X → Val A R) (values : X → Val A R) : List (Line 
 
 def runWhole (inputs : X → Val A R) (program : List (Line X A D L R)) : X → Val A R := runWholeFrom w inputs (fun _ _ => 0) program
 
-/-- The written type of a value. A name that no line has made gives a type without axes. -/
+/-- A name that no line has made has a type without axes, so that a wrong program can run too. -/
 def typeOf (types : X → Option (Ty A D)) (x : X) : Ty A D := (types x).getD ⟨[], []⟩
 
-/-- The pieces of an operand, after cutting. -/
 def readPieces (types : X → Option (Ty A D)) (pieces : X → Pieces A D R) (x : Operand X A D) : Pieces A D R :=
   cutPieces w (typeOf types x.value) x.axes (pieces x.value)
 
-/-- What all devices do for one line. This does not look at the rules: also a wrong program does something. -/
+/-- What all devices do for one line, also if it breaks a rule: `Examples.lean` runs wrong programs to show wrong values. -/
 def piecesOf (inputs : X → Val A R) (types : X → Option (Ty A D)) (pieces : X → Pieces A D R) (written : List (Ty A D)) :
     Instr X A D L R → Nat → Pieces A D R
   | .load x, r => loadPieces w (nth written r) (inputs x)
@@ -124,7 +119,6 @@ def runPieces (inputs : X → Val A R) (program : List (Line X A D L R)) : X →
 
 /-! ## The theorem -/
 
-/-- Every value that has a type is represented by its pieces. -/
 def AllRepresent (types : X → Option (Ty A D)) (values : X → Val A R) (pieces : X → Pieces A D R) : Prop :=
   ∀ x T, types x = some T → T.Ok w ∧ Represents w T (values x) (pieces x)
 
@@ -132,7 +126,6 @@ def AllRepresent (types : X → Option (Ty A D)) (values : X → Val A R) (piece
 def InputsFit (inputs : X → Val A R) (program : List (Line X A D L R)) : Prop :=
   ∀ line ∈ program, ∀ x, line.instr = .load x → ∀ out ∈ line.outs, ∀ i j, (∀ a ∈ out.2.names, i a = j a) → inputs x i = inputs x j
 
-/-- Every instruction that computes obeys its own rules. -/
 def OpsObey (program : List (Line X A D L R)) : Prop := ∀ line ∈ program, ∀ op xs, line.instr = .compute op xs → op.Obeys
 
 variable {w}

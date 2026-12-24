@@ -16,7 +16,7 @@ set_option linter.unusedSectionVars false
 structure World (A D L : Type) where
   /-- How many cells an axis has. One size for each name: N2. -/
   size : A → Nat
-  /-- How many numbers a digit has. -/
+  /-- 3 for `chip⟨3⟩`. -/
   count : D → Nat
   /-- The digits of a level, in the order of the `split` line. For a level without one, only the level itself. -/
   digits : L → List D
@@ -32,19 +32,19 @@ abbrev Cell (A : Type) := A → Nat
 /-- A whole value. -/
 abbrev Val (A R : Type) := Cell A → R
 
-/-- What the devices hold: for each device, its own piece, whose cells it counts from 0. -/
+/-- What each device holds. It counts the cells of its piece from 0. -/
 abbrev Pieces (A D R : Type) := Dev D → Val A R
 
-/-- A type such as `{tok/node, ffn/(node·chip)} +pod`. A digit that is in no split and not in `plus` is replicated, `^`. -/
+/-- `{tok, ffn/(node·chip)} +pod` is `⟨[(tok, []), (ffn, [node, chip])], [pod]⟩`. There is no `^`: every digit that is not in the type
+is replicated. -/
 structure Ty (A D : Type) where
-  /-- The axes, and the digits that split each, the most significant first. -/
+  /-- Each axis with the digits that split it, the most significant first. -/
   axes : List (A × List D)
-  /-- The digits marked `+`. -/
   plus : List D
 
 variable {A D L R : Type} [DecidableEq A] [DecidableEq D] [CommRing R]
 
-/-- The digits that split the axis `a`; none if there is no such axis. -/
+/-- No digits also if there is no axis `a`: such a value is the same everywhere along it. -/
 def splitIn : List (A × List D) → A → List D
   | [], _ => []
   | (b, ds) :: rest, a => if a = b then ds else splitIn rest a
@@ -62,30 +62,29 @@ namespace World
 
 variable (w : World A D L)
 
-/-- The product of the counts. -/
+/-- How many pieces these digits make: 6 for 2 nodes and 3 chips. -/
 def prod : List D → Nat
   | [] => 1
   | d :: ds => w.count d * prod ds
 
-/-- The number of the piece that a device holds of an axis split over these digits: `n·C + c` for `/(node·chip)` (SPEC 2). -/
+/-- Which piece a device holds: `n·C + c` for `/(node·chip)` (SPEC 2). With 3 chips in a node, chip 1 of node 1 has piece 4. -/
 def piece : List D → Dev D → Nat
   | [], _ => 0
   | d :: ds, δ => δ d * w.prod ds + piece ds δ
 
-/-- How many cells of the axis `a` one device holds. -/
+/-- How many cells one device holds. -/
 def cells (a : A) (ds : List D) : Nat := w.size a / w.prod ds
 
-/-- The device that is like `δ`, but holds piece `k` of what is split over these digits. -/
+/-- `piece` the other way round: piece 4 of `/(node·chip)` is on node 1, chip 1. All other digits are those of `δ`. -/
 def holder : List D → Nat → Dev D → Dev D
   | [], _, δ => δ
   | d :: ds, k, δ => upd (holder ds (k % w.prod ds) δ) d (k / w.prod ds)
 
-/-- `δ` is a device of this machine. -/
 abbrev IsDev (δ : Dev D) : Prop := Below w.count δ
 
 end World
 
-/-- What the verifier asks of every type. -/
+/-- What holds for the type of every value and of every operand that is cut. -/
 structure Ty.Ok (w : World A D L) (T : Ty A D) : Prop where
   /-- No axis twice (SPEC 6.13 leaves this open). -/
   names : T.names.Nodup
@@ -98,29 +97,28 @@ instance (w : World A D L) (T : Ty A D) : Decidable (T.Ok w) :=
   decidable_of_iff (T.names.Nodup ∧ T.digits.Nodup ∧ ∀ x ∈ T.axes, w.prod x.2 ∣ w.size x.1)
     ⟨fun ⟨a, b, c⟩ => ⟨a, b, c⟩, fun ⟨a, b, c⟩ => ⟨a, b, c⟩⟩
 
-/-- The place in the whole value of the cell that the device `δ` counts as `i`, if each axis is split as `split` says. -/
+/-- Where cell `i` of a device is in the whole value. With 12 cells over 2 nodes, cell 1 of node 1 is cell 7. -/
 def place (w : World A D L) (split : A → List D) (δ : Dev D) (i : Cell A) : Cell A :=
   fun a => w.piece (split a) δ * w.cells a (split a) + i a
 
-/-- `i` is a cell of the piece that each device holds. -/
 def InPiece (w : World A D L) (T : Ty A D) (i : Cell A) : Prop := ∀ a ∈ T.names, i a < w.cells a (T.split a)
 
 /-- **The pieces `t` represent the whole value `v` as the type `T` says** (SPEC 2). -/
 structure Represents (w : World A D L) (T : Ty A D) (v : Val A R) (t : Pieces A D R) : Prop where
-  /-- `v` has no other axes than those of `T`: it is the same everywhere along any other. -/
+  /-- `v` has only the axes of `T`: along any other it is the same everywhere. -/
   only : ∀ i j, (∀ a ∈ T.names, i a = j a) → v i = v j
   /-- `^d`: devices that differ only in replicated digits hold the same. -/
   same : ∀ δ ε, w.IsDev δ → w.IsDev ε → (∀ d ∈ T.digits, δ d = ε d) → ∀ i, InPiece w T i → t δ i = t ε i
-  /-- `+d` and `axis/d`: the sum over the digits marked `+` is the piece of `v` that belongs to the device. -/
+  /-- `+d` and `axis/d`: added up over the digits marked `+`, it is the piece of `v` that belongs to the device. -/
   sum : ∀ δ, w.IsDev δ → ∀ i, InPiece w T i → sumOver w.count T.plus (fun ε => t ε i) δ = v (place w T.split δ i)
 
-/-- The device like `δ` that holds the cell `g`. -/
+/-- The device that holds the cell `g`. If several do, `δ` says which one. -/
 def home (w : World A D L) : List (A × List D) → Cell A → Dev D → Dev D
   | [], _, δ => δ
   | (a, ds) :: rest, g, δ => w.holder ds (g a / w.cells a ds) (home w rest g δ)
 
-/-- **Puts the pieces together as the type says**: for each cell, find a device that holds it (`δ` says which of the replicas),
-and add up what the devices of its `+` group have there. -/
+/-- **Puts the pieces together as the type says**: for each cell, find a device that holds it, and add up what the devices of its `+`
+group have there. -/
 def assemble (w : World A D L) (T : Ty A D) (t : Pieces A D R) (δ : Dev D) : Val A R :=
   fun g => sumOver w.count T.plus (fun ε => t ε fun a => g a % w.cells a (T.split a)) (home w T.axes g δ)
 
@@ -201,7 +199,6 @@ theorem Ok.disjoint (h : T.Ok w) {a b : A} (hab : a ≠ b) {d : D} (ha : d ∈ T
   splitIn_disjoint (List.nodup_append.1 h.digits).1 hab ha
 theorem Ok.not_plus (h : T.Ok w) {a : A} {d : D} (ha : d ∈ T.split a) : d ∉ T.plus :=
   fun hp => (List.nodup_append.1 h.digits).2.2 d (mem_splits ha) d hp rfl
-/-- A digit that is not replicated splits an axis or is a partial sum. -/
 theorem Ok.each_digit (h : T.Ok w) {P : D → Prop} (hs : ∀ a ∈ T.names, ∀ d ∈ T.split a, P d) (hp : ∀ d ∈ T.plus, P d) : ∀ d ∈ T.digits, P d := by
   intro d hd
   rcases List.mem_append.1 hd with hd | hd

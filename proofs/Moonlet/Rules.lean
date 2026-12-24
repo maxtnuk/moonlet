@@ -3,8 +3,8 @@ import Moonlet.Types
 /-!
 # Loading, cutting and communication (SPEC 3.2, 3.4)
 
-These do not compute, they only move cells or add up partial sums. For each: what every device then holds, the type of the result, and
-the proof that the pieces represent the same value as before. Instructions that compute are in `Ops.lean`.
+These only move cells or add up partial sums, so the undivided program does nothing for them. Each theorem says that the pieces represent
+the same value as before.
 -/
 
 namespace Moonlet
@@ -32,13 +32,14 @@ theorem load_sound {T : Ty A D} {v : Val A R} (hp : T.plus = []) (only : ∀ i j
 
 /-! ## Operands: O1 and O2 -/
 
-/-- O1 and O2: `read`, the axes in the brackets of an operand, are those of the type, and split as there, or whole there. -/
+/-- O1 and O2, for the axes `read` in the brackets. From `x : {tok, ffn/node}`, `x[tok/chip, ffn/node]` can be read, and `x[tok, ffn]`
+cannot. -/
 def Reads (T : Ty A D) (read : List (A × List D)) : Prop :=
   read.map (·.1) = T.names ∧ ∀ a ∈ T.names, T.split a = splitIn read a ∨ T.split a = []
 
 instance (T : Ty A D) (read : List (A × List D)) : Decidable (Reads T read) := inferInstanceAs (Decidable (_ ∧ _))
 
-/-- Every device cuts its own copy of the axes that are whole and are read split. -/
+/-- Without communication: every device has the whole axis, and takes its piece of it. -/
 def cutPieces (w : World A D L) (T : Ty A D) (read : List (A × List D)) (t : Pieces A D R) : Pieces A D R :=
   fun δ i => t δ fun a => if T.split a = splitIn read a then i a else place w (splitIn read) δ i a
 
@@ -87,14 +88,13 @@ theorem cut_sound {T : Ty A D} {read : List (A × List D)} {v : Val A R} {t : Pi
 
 /-! ## all_reduce -/
 
-/-- The digits of `ds` that belong to the level `l`, and the others. -/
 def ofLevel (w : World A D L) (l : L) (ds : List D) : List D := ds.filter (· ∈ w.digits l)
 def notOfLevel (w : World A D L) (l : L) (ds : List D) : List D := ds.filter (· ∉ w.digits l)
 
-/-- AR2: all `+` of the level become replicated, the rest is kept. -/
+/-- AR2: `+chip +node` with `group=chip` becomes `+node`. -/
 def allReduceType (w : World A D L) (T : Ty A D) (l : L) : Ty A D := ⟨T.axes, notOfLevel w l T.plus⟩
 
-/-- Every device gets the sum over the devices that differ from it only in the `+` digits of the level. -/
+/-- The group of a device: those that differ from it only in the `+` digits of the level, so with `+chip⟨3⟩ ^chip⟨2⟩` 3 of 6 chips. -/
 def allReducePieces (w : World A D L) (T : Ty A D) (l : L) (t : Pieces A D R) : Pieces A D R :=
   fun δ i => sumOver w.count (ofLevel w l T.plus) (fun ε => t ε i) δ
 
@@ -126,19 +126,20 @@ theorem allReduce_sound {T : Ty A D} {v : Val A R} {t : Pieces A D R} (l : L) (h
 
 /-! ## all_gather -/
 
-/-- AG2: the digits of the level disappear from the axis, the rest is kept, also `+` of any level. -/
+/-- AG2: `{ffn/(node·chip)} +pod` with `group=chip` becomes `{ffn/node} +pod`. -/
 def allGatherType (w : World A D L) (T : Ty A D) (l : L) (a : A) : Ty A D :=
   ⟨T.axes.map fun x => if x.1 = a then (a, notOfLevel w l x.2) else x, T.plus⟩
 
 /-- The digits that are gathered, in the order of the `split` line. They number the devices of the group (SPEC 3.4). -/
 def groupDigits (w : World A D L) (T : Ty A D) (l : L) (a : A) : List D := (w.digits l).filter (· ∈ T.split a)
 
-/-- AG4 and AG5: `order[k]` is the number in the group of the device that holds piece `k`. -/
+/-- AG4 and AG5: `order[k]` is the number in the group of the device that holds piece `k`. The type numbers the pieces and the `split`
+line the devices, so for `/(chip⟨2⟩·chip⟨3⟩)` with `split chip = chip⟨3⟩ × chip⟨2⟩` it is `[0, 2, 4, 1, 3, 5]`. -/
 def rightOrder (w : World A D L) (T : Ty A D) (l : L) (a : A) : List Nat :=
   let gathered := ofLevel w l (T.split a)
   (List.range (w.prod gathered)).map fun k => w.piece (groupDigits w T l a) (w.holder gathered k fun _ => 0)
 
-/-- Every device puts the pieces of its group one after the other: as piece `k` it takes what device `order[k]` of the group holds. -/
+/-- As piece `k`, a device takes what device `order[k]` of its group holds, also if `order` is wrong. -/
 def allGatherPieces (w : World A D L) (T : Ty A D) (l : L) (a : A) (order : List Nat) (t : Pieces A D R) : Pieces A D R :=
   fun δ i =>
     let c := w.cells a (T.split a)

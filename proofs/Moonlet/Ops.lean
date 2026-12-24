@@ -3,9 +3,8 @@ import Moonlet.Rules
 /-!
 # Instructions that compute: keep, sum, whole (SPEC 1.5, 3.3)
 
-What an instruction computes does not matter for the rules. `Op` has a function that can be anything, and a rule for each axis, which says
-what happens if the axis is split. `Op.Obeys` says what these rules mean for the function. `op_sound` is proved from that alone, so a new
-instruction needs no new theorem about types, only a proof that its function obeys its own rules.
+What an instruction computes does not matter for the rules: the function of an `Op` can be anything. `Op.Obeys` says what its rules mean
+for the function, and `op_sound` is proved from that alone. So a new instruction needs only a proof that it obeys its own rules.
 -/
 
 namespace Moonlet
@@ -14,25 +13,24 @@ open Lean.Grind (CommRing)
 
 set_option linter.unusedSectionVars false
 
-/-- What happens to an axis that is split over devices. -/
+/-- What happens to an axis that is split. -/
 inductive AxisRule (A : Type) where
   /-- Every piece is computed alone, and all results are split the same way. -/
   | keep
   /-- The axis is not in the results, and a digit that splits it becomes `+`. -/
   | sum
-  /-- The axis must not be split. In result `r` it stays (`some` of its own name), another axis takes its place (`k ≤ over`), or it
-  is gone (`none`). -/
+  /-- The axis must not be split. `becomes r` is what result `r` has in its place: for `over`, `some over` in `softmax`, `some k` in `topk`
+  (`k ≤ over`), and `none` in `amax`. -/
   | whole (becomes : Nat → Option A)
 
 /-- An instruction with its attributes filled in, such as `softmax` with `over=hidden`. Operands and results are numbered from 0. -/
 structure Op (A R : Type) where
-  /-- Which axes the operands may have: how many operands, and the axes that the definition names. -/
+  /-- Whether the operands have the axes that they must have, such as `contract` in both of `matmul`. -/
   accepts : List (List A) → Bool
-  /-- The rule of each axis. -/
   rule : A → AxisRule A
-  /-- The number of results. -/
+  /-- How many. -/
   results : Nat
-  /-- The operands that may be partial sums: groups of operands in which the function is additive (`Op.AdditiveIn`). -/
+  /-- The `linear` clauses: `[[0, 1]]` for `add`, `[[0], [1]]` for `mul`. -/
   additive : List (List Nat)
   /-- What it computes, from the sizes of the axes and the operands. A device runs the same function, with the sizes of its pieces. -/
   run : (A → Nat) → (Nat → Val A R) → Nat → Val A R
@@ -41,7 +39,6 @@ variable {A D L R : Type} [DecidableEq A] [DecidableEq D] [CommRing R] {w : Worl
 
 namespace Op
 
-/-- What becomes of the axis `a` in result `r`. -/
 def made (op : Op A R) (r : Nat) (a : A) : Option A :=
   match op.rule a with
   | .keep => some a
@@ -53,7 +50,7 @@ def Makes (op : Op A R) (N : List (List A)) (r : Nat) (b : A) : Prop := ∃ n �
 
 end Op
 
-/-- `v` moved along `a`, so that its cell `k` becomes cell 0. For `k = p * c` this begins with piece `p`, if a piece has `c` cells. -/
+/-- `v` from cell `k` of `a` on. With `c` cells in a piece, `shift a (p * c) v` begins with piece `p`. -/
 def shift (a : A) (k : Nat) (v : Val A R) : Val A R := fun i => v (upd i a (k + i a))
 
 /-- No operand depends on an axis that it does not have. -/
@@ -66,21 +63,22 @@ def Op.Fresh (op : Op A R) (N : List (List A)) : Prop :=
 
 instance (op : Op A R) (N : List (List A)) : Decidable (op.Fresh N) := inferInstanceAs (Decidable (∀ _ ∈ _, _))
 
-/-- **keep**: from piece `p` of the operands, the function makes piece `p` of the results. Operands without the axis are the same for
-every piece. The axis has `n * c` cells, and a piece has `c`. -/
+/-- **keep**: from piece `p` of the operands, the function makes piece `p` of the results. The axis has `n` pieces of `c` cells.
+`silu` keeps every axis. `softmax` does not keep `over`: it divides by a sum over all pieces. -/
 def Op.KeepsAxis (op : Op A R) (N : List (List A)) (a : A) : Prop :=
   ∀ (size : A → Nat) (args : Nat → Val A R) n c p, size a = n * c → p < n → Fit N args →
     ∀ r < op.results, ∀ i, (∀ b, op.Makes N r b → i b < upd size a c b) →
     op.run (upd size a c) (fun k => shift a (p * c) (args k)) r i = op.run size args r (upd i a (p * c + i a))
 
-/-- **sum**: the results from all pieces of the operands, added up, are the whole result. -/
+/-- **sum**: the results from all pieces of the operands, added up, are the whole result, as for `contract` in `matmul`:
+a₀b₀ + a₁b₁ on one device and a₂b₂ + a₃b₃ on another. -/
 def Op.SumsAxis (op : Op A R) (N : List (List A)) (a : A) : Prop :=
   ∀ (size : A → Nat) (args : Nat → Val A R) n c, size a = n * c → Fit N args →
     ∀ r < op.results, ∀ i, (∀ b, op.Makes N r b → i b < size b) →
     sumTo n (fun p => op.run (upd size a c) (fun k => shift a (p * c) (args k)) r i) = op.run size args r i
 
 /-- **additive** in the operands `g` together: adding two values to them adds the results, while the other operands stay the same.
-This is what an operand that is a partial sum needs. `add` is additive in both operands together, `matmul` in each one alone. -/
+A partial sum needs this. `mul` is additive in each operand alone, (a + a') · b = a · b + a' · b, and `add` only in both together. -/
 def Op.AdditiveIn (op : Op A R) (N : List (List A)) (g : List Nat) : Prop :=
   ∀ (size : A → Nat) (args more : Nat → Val A R), ∀ r < op.results, ∀ i, (∀ b, op.Makes N r b → i b < size b) →
     op.run size (fun k => if k ∈ g then fun j => args k j + more k j else args k) r i
@@ -97,7 +95,7 @@ structure Op.ObeysFor (op : Op A R) (N : List (List A)) : Prop where
   keep : ∀ n ∈ N, ∀ a ∈ n, op.rule a = .keep → op.KeepsAxis N a
   sum : ∀ n ∈ N, ∀ a ∈ n, op.rule a = .sum → op.SumsAxis N a
   additive : ∀ g ∈ op.additive, op.AdditiveIn N g
-  /-- An operand is in one group at most. -/
+  /-- An operand is in one group at most, which leaves out a · b + c: `c` belongs to `a` and to `b`. -/
   apart : op.additive.Pairwise fun g h => ∀ k ∈ g, k ∉ h
 
 /-- The function obeys the rules for all operands that the instruction accepts. -/
@@ -105,18 +103,18 @@ def Op.Obeys (op : Op A R) : Prop := ∀ N, op.accepts N = true → op.Fresh N �
 
 /-! ## The rules for the types -/
 
-/-- The axes of all operands: those of the first, then the new ones of the next, and so on. -/
+/-- The axes of all operands, in the order that OP2 gives them in a result: `[a, b]` and `[c, b]` make `[a, b, c]`. -/
 def joined : List (List (A × List D)) → List (A × List D)
   | [] => []
   | l :: rest => l ++ (joined rest).filter fun x => x.1 ∉ l.map (·.1)
 
-/-- The type of operand `k`. -/
+/-- Without axes if there is no operand `k`, so that no theorem has to ask. -/
 def nth (Ts : List (Ty A D)) (k : Nat) : Ty A D := Ts.getD k ⟨[], []⟩
 
 /-- How the operands together split an axis. -/
 def splitOf (Ts : List (Ty A D)) : A → List D := splitIn (joined (Ts.map (·.axes)))
 
-/-- The digits of the partial sums in a group of operands: all have the same ones. -/
+/-- The first operand of a group is enough, because all have the same (`OpRules.group`). -/
 def plusOf (Ts : List (Ty A D)) (g : List Nat) : List D := (nth Ts (g.headD 0)).plus
 
 /-- What the types of the operands must be. -/
@@ -125,13 +123,12 @@ structure OpRules (op : Op A R) (Ts : List (Ty A D)) : Prop where
   fresh : op.Fresh (Ts.map (·.names))
   /-- An axis that several operands have is split the same way in all of them. -/
   same : ∀ T ∈ Ts, ∀ a ∈ T.names, T.split a = splitOf Ts a
-  /-- An axis with the rule `whole` is not split. -/
   whole : ∀ T ∈ Ts, ∀ a ∈ T.names, (op.rule a matches .whole _) = true → splitOf Ts a = []
-  /-- An operand is a partial sum only if it is in a group in which the function is additive (O3). -/
+  /-- O3, with the next two. -/
   partials : ∀ k ∈ List.range Ts.length, (nth Ts k).plus = [] ∨ ∃ g ∈ op.additive, k ∈ g
-  /-- All operands of a group are partial sums over the same digits, … -/
+  /-- Adding a whole value to a partial sum would count it once on every device. -/
   group : ∀ g ∈ op.additive, ∀ k ∈ g, (nth Ts k).plus.Perm (plusOf Ts g)
-  /-- … and all other operands are replicated over these. -/
+  /-- A product of two partial sums over one digit is wrong: (a₀ + a₁)(b₀ + b₁) is not a₀b₀ + a₁b₁. -/
   others : ∀ g ∈ op.additive, ∀ k ∈ List.range Ts.length, k ∉ g → ∀ d ∈ plusOf Ts g, d ∉ (nth Ts k).digits
 
 instance (op : Op A R) (Ts : List (Ty A D)) : Decidable (OpRules op Ts) :=
@@ -144,13 +141,13 @@ instance (op : Op A R) (Ts : List (Ty A D)) : Decidable (OpRules op Ts) :=
 
 def Op.isSum (op : Op A R) (a : A) : Bool := op.rule a matches .sum
 
-/-- The type of result `r`: every axis as the rules say, and `+` for the digits that split a summed axis and for those of the operands. -/
+/-- The type of result `r`. For `matmul x[tok, hidden/chip], w[hidden/chip, ffn] contract=hidden` it is `{tok, ffn} +chip`. -/
 def opType (op : Op A R) (Ts : List (Ty A D)) (r : Nat) : Ty A D :=
   let all := joined (Ts.map (·.axes))
   ⟨all.filterMap fun x => (op.made r x.1).map (·, x.2),
     ((all.map (·.1)).filter op.isSum).flatMap (splitOf Ts) ++ op.additive.flatMap (plusOf Ts)⟩
 
-/-- What every device computes: the same function, with the sizes of the pieces. -/
+/-- A device runs the same function as the undivided program, with the sizes of its pieces. -/
 def opPieces (w : World A D L) (op : Op A R) (axes : List (List (A × List D))) (t : Nat → Pieces A D R) (r : Nat) : Pieces A D R :=
   fun δ i => op.run (fun a => w.cells a (splitIn (joined axes) a)) (fun k => t k δ) r i
 

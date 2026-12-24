@@ -5,13 +5,16 @@ import Moonlet.Along
 /-!
 # Examples, right and wrong
 
-Right programs are accepted by `check`. The wrong ones show that the rules are needed: `check` refuses each, and running it anyway gives
-another value than the undivided program (for L2, a cell is missing). Everything here is computed by Lean when the file is built (`decide`).
+The wrong programs show that the rules are needed: `check` refuses each, and running it anyway gives another value than the undivided
+program (for L2, a cell is missing). Lean computes all of this when the file is built (`decide`).
+
+How to read a line: `⟨[(y, ⟨[(ffn, [node])], []⟩)], .load y⟩` is `load y ← ext → y : {ffn/node}`, and
+`⟨[(part, ⟨[], [node]⟩)], .compute (matmul [ffn]) [⟨y, [(ffn, [node])]⟩, ⟨y, [(ffn, [node])]⟩]⟩` is
+`matmul y[ffn/node], y[ffn/node] contract=ffn → part : {} +node`.
 -/
 
 namespace Moonlet.Examples
 
-/-- The names of values. -/
 inductive V | x | up | down | wide | act | part | y | z
   deriving DecidableEq
 
@@ -36,7 +39,7 @@ def w : World Axis Digit Level where
 
 abbrev Program := List (Line V Axis Digit Level Int)
 
-/-- Some inputs with different numbers in the cells. -/
+/-- The cells have different numbers, so that a cell in a wrong place shows. -/
 def inputs : V → Val Axis Int
   | x => fun g => 1 + 2 * g tok + 5 * g hidden
   | up => fun g => 3 + g hidden + 7 * g ffn
