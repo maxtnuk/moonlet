@@ -499,6 +499,28 @@ mod tests {
         word(&said("f32", 1, &system, &run.each_ref().map(|l| l.as_str()))).into()
     }
 
+    /// The run has only operations that the system does not have. That says nothing if no cell can be computed.
+    #[test_case(8 => "different"; "other cells")]
+    #[test_case(300 => "unclear"; "more than what is computed")]
+    fn another_product(n: usize) -> String {
+        let system = format!("  chip:ld1: load x ← ext → x : {{a:{n}, b:{n}}} ELEM\n  chip:ld2: load w ← ext → w : {{b:{n}, c:{n}}} ELEM\n  chip:e1: matmul x[a, b], w[b, c] contract=b → y : {{a:{n}, c:{n}}} ELEM  after(chip:ld1, chip:ld2)\n  return y\n");
+        let run = ["input x %0:T[N,N]&0 at [0,0]", "input w %1:T[N,N]&1 at [0,0]", "mm(self=%1, mat2=%0) -> %9:T[N,N]&9", END].map(|l| l.replace('N', &n.to_string()));
+        word(&said("f32", 1, &system, &run.each_ref().map(|l| l.as_str()))).into()
+    }
+
+    /// `x @ w` over two cells as a sum of two products. The system has none of these operations.
+    #[test_case("%3", "%4" => "looks equal"; "the same")]
+    #[test_case("%4", "%3" => "different"; "each with the weight of the other")]
+    fn a_product_by_hand(first: &str, second: &str) -> String {
+        let system = "  chip:ld1: load x ← ext → x : {a:3, b:2} ELEM\n  chip:ld2: load w ← ext → w : {b:2} ELEM\n  chip:e1: matmul x[a, b], w[b] contract=b → y : {a:3} ELEM  after(chip:ld1, chip:ld2)\n  return y\n";
+        let run = [
+            "input x %0:T[3,2]&0 at [0,0]", "input w %1:T[2]&1 at [0]", "select(self=%0, dim=1, index=0) -> %3:T[3]&0", "select(self=%0, dim=1, index=1) -> %4:T[3]&0",
+            "select(self=%1, dim=0, index=0) -> %5:T[]&1", "select(self=%1, dim=0, index=1) -> %6:T[]&1", &format!("mul(self={first}, other=%5) -> %7:T[3]&7"),
+            &format!("mul(self={second}, other=%6) -> %8:T[3]&8"), "add(self=%7, other=%8, alpha=1) -> %9:T[3]&9", END,
+        ];
+        word(&said("f32", 1, system, &run)).into()
+    }
+
     /// With inputs of one size, `x² + 16` is larger than w · 0.5 in every cell.
     #[test]
     fn inputs_of_other_sizes() {

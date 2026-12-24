@@ -481,9 +481,9 @@ program
         rows("causal_inf x.s[tok/chip, k], p[tok/chip], q[k]", false, &run.concat())
     }
 
-    /// Of a mask over one cell nothing is hidden, and a program can leave it out.
+    /// Of a mask over one cell nothing is hidden, and a program can leave it out. Over two cells the system has infinite numbers, which are not compared.
     #[test_case(1 => "looks equal"; "one cell")]
-    #[test_case(2 => "different"; "two cells")]
+    #[test_case(2 => "unclear"; "two cells")]
     fn no_mask(n: usize) -> &'static str {
         let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram
   chip:ld1: load x ← ext → x : {{tok:3, t:{n}}} f32\n  chip:e1: position axis=tok → p : {{tok:3}} i32 ^\n  chip:e2: position axis=t → q : {{t:{n}}} i32 ^

@@ -181,13 +181,16 @@ pub(crate) fn cell(op: &str, digit: f64, x: Cell, y: Cell) -> Option<Cell> {
     let (v, e) = match op {
         "silu" => {
             let s = 1.0 / (1.0 + (-a).exp());
+            // the slope is s + a · s · (1 − s), which is at most 1.1, and left of −3 smaller the further left it is
+            let near = a + ea;
+            let slope = if near < -3.0 { near.exp() * (1.0 - near) } else { 1.1 };
             // of a large number the exponential hardly counts
-            (a * s, 1.1 * ea + digit * (a * s).abs() * (2.0 + a.abs() * (1.0 - s)))
+            (a * s, slope * ea + digit * (a * s).abs() * (2.0 + a.abs() * (1.0 - s)))
         }
         "sigmoid" => {
             let s = 1.0 / (1.0 + (-a).exp());
-            // the slope is s · (1 − s), and at most a quarter
-            (s, 0.25 * ea + digit * s * (2.0 + a.abs() * (1.0 - s)))
+            // the slope is s · (1 − s), which is largest at 0
+            (s, (-(a.abs() - ea).max(0.0)).exp().min(0.25) * ea + digit * s * (2.0 + a.abs() * (1.0 - s)))
         }
         "softplus" => {
             let v = a.max(0.0) + (-a.abs()).exp().ln_1p();
@@ -263,6 +266,21 @@ mod tests {
     #[test_case("maximum", (3., 0.), (3., 0.) => (3., 0.); "the same")]
     fn extremes(op: &str, x: Cell, y: Cell) -> Cell {
         cell(op, 0.0, x, y).unwrap()
+    }
+
+    /// The error covers what the function does to a number that is as far off as said.
+    #[test_case("silu", -1000.0, 0.01 => true; "silu far on the left, where it is flat")]
+    #[test_case("silu", -5.0, 3.0 => false; "silu on the left")]
+    #[test_case("silu", -3.2, 0.5 => false; "silu across the bound")]
+    #[test_case("silu", 1.0, 0.5 => false; "silu on the right")]
+    #[test_case("sigmoid", -40.0, 0.5 => true; "sigmoid far on the left")]
+    #[test_case("sigmoid", 6.0, 2.0 => false; "sigmoid on the right")]
+    #[test_case("sigmoid", 0.5, 1.0 => false; "sigmoid around 0")]
+    fn flat_functions(op: &str, v: f64, off: f64) -> bool {
+        let at = |v| cell(op, 0.0, (v, 0.0), (0.0, 0.0)).unwrap().0;
+        let (own, error) = cell(op, 0.0, (v, off), (0.0, 0.0)).unwrap();
+        assert!((-10..=10).all(|k| (at(v + off * f64::from(k) / 10.0) - own).abs() <= error), "{error}");
+        error < 1e-12
     }
 
     /// Of 0 and of a number that can be 0.

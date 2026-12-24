@@ -50,7 +50,7 @@ impl<'a> Run<'a> {
             Err(e) if e.told => open(self),
             Err(e) => {
                 open(self);
-                self.say_of_value(e.sure, r, place, format!("the result is not {name}: {}", e.because(place)));
+                self.say_of_value(e.proof, r, place, format!("the result is not {name}: {}", e.because(place)));
             }
             Ok(all) if all.iter().any(|p| p.same_but_for_single_cells(&bare)) => {}
             Ok(_) if padded => {

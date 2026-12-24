@@ -17,7 +17,7 @@
 use moonlet_same::{Expr, Id};
 use std::collections::BTreeSet;
 use crate::cells::number::elem;
-use crate::compute::{Computer, Lost, Step};
+use crate::compute::{Computer, Lost, Proof, Step};
 use crate::log::{Arg, Tensor};
 use crate::piece::Piece;
 use crate::piece::digit::Digit;
@@ -81,12 +81,12 @@ impl Other {
         let op = if let Reader::Line(op) = reader { op } else { "" };
         let same = |id: &Id| program.points[*id].map(|p| near(&read(op, p), &read(op, self.at)));
         if !self.converted && there.iter().any(|id| same(id) == Some(true)) {
-            return Lost { sure: false, ..self.why.clone() };
+            return Lost { proof: Proof::Open, ..self.why.clone() };
         }
         // numbers can come after an exchange
         let last = !matches!(reader, Reader::Exchange(_)) && !there.is_empty() && there.iter().all(|id| same(id) == Some(false));
-        let sure = self.why.sure || last && program.understood && !program.has_numbers;
-        Lost { sure, way: self.why.way, ..self.first.clone().filter(|_| sure).unwrap_or_else(|| self.why.clone()) }
+        let proof = self.why.proof.max(Proof::Off.only_if(last && program.understood && !program.has_numbers));
+        Lost { proof, way: self.why.way, ..self.first.clone().filter(|_| proof > Proof::Open).unwrap_or_else(|| self.why.clone()) }
     }
 }
 
@@ -235,7 +235,7 @@ impl Computer<'_> {
         let converted = x.converted || y.converted || name == "convert";
         let known = x.why.is_none() && y.why.is_none();
         let mut own = match (x.why, y.why) {
-            (Some(a), Some(b)) => if b.sure && !a.sure { b } else { a },
+            (Some(a), Some(b)) => if b.proof > a.proof { b } else { a },
             (a, b) => a.or(b).unwrap_or_else(|| why.clone()),
         };
         // it can still be right, and then what was before was only another way to write it
@@ -244,7 +244,7 @@ impl Computer<'_> {
             let here = if known { why.clone() } else { self.lost(false, format!("{}, whose result the system does not have in any way", self.op())) };
             self.first(&at, elem, &here)
         });
-        own.sure &= converted || first.is_some();
+        own.proof = own.proof.only_if(converted || first.is_some());
         Some(Other { at, converted, dims, first, why: own })
     }
 
@@ -291,7 +291,7 @@ program
     #[test_case(&["mul(self=%0, other=0.5) -> %3:float32[3,4]&3", "mm(self=%3, mat2=%2) -> %4:float32[3,4]&4", "add(self=%4, other=7, alpha=1) -> %9:float32[3,4]&9"] => "unclear"; "a number that a softmax does not see")]
     #[test_case(&["mul(self=%0, other=0.5) -> %3:float32[3,4]&3", "mm(self=%3, mat2=%2) -> %4:float32[3,4]&4", "add(self=%4, other=%0, alpha=1) -> %9:float32[3,4]&9"] => "different"; "something added")]
     #[test_case(&["split(self=%0, split_size=2, dim=-1) -> [%3:float32[3,2]&0, %4:float32[3,2]&0]", "split(self=%2, split_size=2, dim=0) -> [%5:float32[2,4]&1, %6:float32[2,4]&1]", "mul(self=%3, other=0.5) -> %7:float32[3,2]&7", "mul(self=%4, other=0.5) -> %8:float32[3,2]&8", "mm(self=%7, mat2=%5) -> %11:float32[3,4]&11", "mm(self=%8, mat2=%6) -> %12:float32[3,4]&12", "add(self=%11, other=%12, alpha=1) -> %9:float32[3,4]&9"] => "unclear"; "two halves of the sum")]
-    #[test_case(&["mul(self=%0, other=0.5) -> %3:float32[3,4]&3", "_to_copy(self=%3, dtype=?dtype) -> %4:float64[3,4]&4", "_to_copy(self=%2, dtype=?dtype) -> %5:float64[4,4]&5", "mm(self=%4, mat2=%5) -> %6:float64[3,4]&6", "_to_copy(self=%6, dtype=?dtype) -> %9:float32[3,4]&9"] => "different"; "computed in another type")]
+    #[test_case(&["mul(self=%0, other=0.5) -> %3:float32[3,4]&3", "_to_copy(self=%3, dtype=?dtype) -> %4:float64[3,4]&4", "_to_copy(self=%2, dtype=?dtype) -> %5:float64[4,4]&5", "mm(self=%4, mat2=%5) -> %6:float64[3,4]&6", "_to_copy(self=%6, dtype=?dtype) -> %9:float32[3,4]&9"] => "unclear"; "computed in another type")]
     #[test_case(&["mul(self=%0, other=%0) -> %3:float32[3,4]&3", "div(self=%3, other=%0) -> %4:float32[3,4]&4", "abs(self=%2) -> %5:float32[4,4]&5", "mm(self=%4, mat2=%5) -> %9:float32[3,4]&9"] => "different"; "a value of the system, and then something unknown")]
     fn ways(lines: &[&str]) -> &'static str {
         let ops: String = lines.iter().map(|l| format!("aten::{l} @ f.py:2\n")).collect();

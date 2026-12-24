@@ -15,7 +15,7 @@
 
 use moonlet_same::{Expr, Id};
 use crate::cells::number::{Compared, elem, number_of};
-use crate::compute::{Computer, Known, Step};
+use crate::compute::{Computer, Known, Proof, Step};
 use crate::log::{Arg, Tensor};
 use crate::piece::Piece;
 
@@ -151,7 +151,7 @@ impl Computer<'_> {
         let but = near.map_or("which the system does not compute".to_string(), |n| format!("and the system has eps={n:?}"));
         let text = format!("rmsnorm of {} over={axis} eps={eps:?}, {but}", self.program.name(first));
         let sure = self.program.understood && near.is_none_or(|n| Compared::of(elem(&out.dtype), n, eps) == Compared::Different);
-        Some(Err(self.lost(sure, text)))
+        Some(Err(self.lost(if near.is_some() { Proof::Off } else { Proof::Missing }.only_if(sure), text)))
     }
 }
 

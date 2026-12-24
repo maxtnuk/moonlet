@@ -42,14 +42,39 @@ use crate::piece::Piece;
 use crate::system::Program;
 use crate::system::chains::{Reader, moves};
 
+/// How well it is known that a run does something else than the system. `different` needs more than that the system has no such operation, because
+/// there are always other ways to write a formula: `x[:, 0] * w[0] + x[:, 1] * w[1]` is a `matmul`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Proof {
+    /// It is not known here what the run does.
+    Open,
+    /// The system has no such operation on these values. Only cells that differ say that the result is another one.
+    Missing,
+    /// The numbers are others, or cells are in another place. That can be made up for later, and then the cells of the results are equal.
+    Off,
+    /// Such as an exchange that is never done, or another shape. Equal cells change nothing.
+    Fact,
+}
+
+impl From<bool> for Proof {
+    fn from(sure: bool) -> Proof {
+        if sure { Proof::Fact } else { Proof::Open }
+    }
+}
+
+impl Proof {
+    pub(crate) fn only_if(self, holds: bool) -> Proof {
+        if holds { self } else { Proof::Open }
+    }
+}
+
 /// A tensor that is no value of the system.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Lost {
     pub(crate) why: String,
     /// Where in the source.
     pub(crate) place: String,
-    /// Whether the run does something else, or it is only not known here what it does.
-    pub(crate) sure: bool,
+    pub(crate) proof: Proof,
     /// Whether this was already said.
     pub(crate) told: bool,
     /// Whether the operation is none of the system. Then it can still be on another way to a value of the system.
@@ -59,8 +84,8 @@ pub(crate) struct Lost {
 }
 
 impl Lost {
-    pub(crate) fn new(sure: bool, why: impl Into<String>, place: &str) -> Lost {
-        Lost { why: why.into(), place: place.into(), sure, told: false, way: false, back: None }
+    pub(crate) fn new(proof: impl Into<Proof>, why: impl Into<String>, place: &str) -> Lost {
+        Lost { why: why.into(), place: place.into(), proof: proof.into(), told: false, way: false, back: None }
     }
 
     /// Why, with the place if that is another one than the reader is at.
@@ -135,8 +160,8 @@ pub(crate) enum Made {
 }
 
 impl Computer<'_> {
-    pub(crate) fn lost(&self, sure: bool, why: impl Into<String>) -> Lost {
-        Lost::new(sure, why, &self.call.place)
+    pub(crate) fn lost(&self, proof: impl Into<Proof>, why: impl Into<String>) -> Lost {
+        Lost::new(proof, why, &self.call.place)
     }
 
     fn unknown(&self, what: &str) -> Lost {
@@ -150,7 +175,7 @@ impl Computer<'_> {
     fn read(&self, arg: &str) -> Known {
         match self.call.arg(arg) {
             Arg::Tensor { tensor, .. } => self.known(tensor),
-            Arg::Number(_) => Err(self.lost(self.program.understood && !self.program.has_numbers, format!("{} with a number, which the system does not compute", self.op()))),
+            Arg::Number(_) => Err(self.lost(Proof::Missing.only_if(self.program.understood && !self.program.has_numbers), format!("{} with a number, which the system does not compute", self.op()))),
             _ => Err(self.unknown("")),
         }
     }
@@ -212,7 +237,7 @@ impl Computer<'_> {
             return vec![Made::Step(Step::Padded(step))];
         }
         if let ([out], [Err(why)]) = (outs, &values[..])
-            && (!why.sure || why.way)
+            && (why.proof == Proof::Open || why.way)
             && let Some(other) = self.other(out, why)
         {
             return vec![Made::Step(Step::Other(other))];
@@ -343,7 +368,7 @@ impl Computer<'_> {
             _ => {
                 // what was not understood first says more
                 let before = self.call.args.first().and_then(|a| a.1.tensor()).and_then(|t| self.known(t).err()).filter(|e| !e.told);
-                return Err(before.map_or_else(|| self.unknown(""), |e| Lost { sure: false, ..e }));
+                return Err(before.map_or_else(|| self.unknown(""), |e| Lost { proof: Proof::Open, ..e }));
             }
         })
     }
@@ -389,7 +414,7 @@ impl Computer<'_> {
         let part = part || blind || name == "softmax" && !self.weighs || made || steps || all.iter().any(numbers) || matches!(name, "mul" | "add" | "sub" | "matmul") && reads.iter().any(turned);
         let sure = self.program.understood && !part && !is_integer(elem(&out.dtype)) && !self.program.whole.all().iter().any(later);
         let way = !self.program.whole.all().iter().any(|e| near(&e));
-        Lost { way, ..self.lost(sure, format!("{name} of {}, {why}", names.join(" and "))) }
+        Lost { way, ..self.lost(Proof::Missing.only_if(sure), format!("{name} of {}, {why}", names.join(" and "))) }
     }
 }
 

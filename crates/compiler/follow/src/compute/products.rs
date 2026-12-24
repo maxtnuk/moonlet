@@ -2,7 +2,7 @@
 
 use moonlet_same::{Expr, Id};
 use crate::cells::number::{elem, is_whole};
-use crate::compute::{Computer, Known, Lost};
+use crate::compute::{Computer, Known, Lost, Proof};
 use crate::log::{Arg, Tensor};
 use crate::piece::Piece;
 use crate::piece::digit::{Digit, Dim, Fixed, aligned, merged};
@@ -85,7 +85,7 @@ impl Computer<'_> {
         // numbers that come from an input are added, as in the system
         let given = self.call.arg("attn_mask").tensor().filter(|m| m.dtype == out.dtype && *self.call.arg("is_causal") != Arg::Bool(true));
         if let (Some(None), Some(Ok(given))) = (&mask, given.map(|m| self.known(m))) {
-            let sum = self.elementwise("add", scores, given, &weights).map_err(|e| Lost { sure: false, ..e })?;
+            let sum = self.elementwise("add", scores, given, &weights).map_err(|e| Lost { proof: Proof::Open, ..e })?;
             scores = self.program.alike(sum);
         } else if let Some(mask) = mask {
             let mask = mask.ok_or_else(|| self.unknown(" with this mask"))?;
@@ -116,7 +116,7 @@ impl Computer<'_> {
         // the names of the axes do not matter for this
         if !takes_sums(name, !a.sums.is_empty(), !b.sums.is_empty()) {
             let (x, y) = (self.program.name(a), self.program.name(b));
-            return Err(self.lost(true, format!("{name} of {x} and {y}, before the ranks added up their parts")));
+            return Err(self.lost(Proof::Off, format!("{name} of {x} and {y}, before the ranks added up their parts")));
         }
         let mut found: Vec<Piece> = vec![];
         for a in all_a {

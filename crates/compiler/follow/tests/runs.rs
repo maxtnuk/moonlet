@@ -119,7 +119,7 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("product/written by NumPy", "unclear: rank 0 1, torch_runs.py:"; "cells that others can change")]
 #[test_case("product/other cells", "a tensor f32[2, 8] that the log does not explain"; "a tensor with other cells")]
 #[test_case("product/send and receive", "looks equal: rank 0, torch_runs.py:122: send of y.p to rank 1, which the system does not do, or not so often"; "messages in the place of a reduction")]
-#[test_case("stages/received in the other order", "different: rank 2 3, torch_runs.py:"; "messages in another order")]
+#[test_case("stages/received in the other order", "different: rank 3, torch_runs.py:1500: cell [7, 4] of y"; "messages in another order")]
 #[test_case("stages/received in the other order", "matmul of x and down, which the system does not compute"; "which value came instead")]
 #[test_case("stages/to the other one", "different: "; "messages to another rank")]
 #[test_case("stages/sent too early", "matmul of wide_dot and down, which the system does not compute"; "a value from before a step")]

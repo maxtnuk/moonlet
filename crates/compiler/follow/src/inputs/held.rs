@@ -50,6 +50,21 @@ impl Program {
         }
         Ok(first)
     }
+
+    /// All of an input that the system divides, if the tensor has these cells: a program can load a whole weight and take its own piece later.
+    pub(crate) fn whole_input(&self, said: Said, id: Id, ty: &Type) -> Result<Option<Result<Piece, Misfit>>, Error> {
+        let all: Option<Vec<usize>> = ty.axes.iter().map(|a| a.size.actual()).collect();
+        let Some(all) = all.filter(|_| !ty.is_padded() && said.whole.is_none() && said.start.is_none_or(|s| s.iter().all(|k| *k == 0))) else { return Ok(None) };
+        if all == self.machine.local_shape(ty)? {
+            return Ok(None);
+        }
+        let dim = |axes: &Vec<usize>| axes.iter().flat_map(|k| Digit::all(ty.axes[*k].name.as_str(), all[*k])).collect();
+        Ok(match said.order(ty, &all) {
+            Ok(order) => Some(Ok(Piece { of: id, dims: order.iter().map(dim).collect(), fixed: Default::default(), sums: vec![] })),
+            Err(open @ Misfit::Open { .. }) => Some(Err(open)),
+            Err(_) => None,
+        })
+    }
 }
 
 impl Held {
@@ -116,6 +131,35 @@ mod tests {
         => "unclear: the result is not y: the input x with padding along an axis that is no dimension of its own"; "two axes in one dimension")]
     fn others(load: &str, lines: &[&str], input: &str, run: &str) -> String {
         said(&system(load, lines), input, run)
+    }
+
+    /// Every rank has all four rows, and the system gives it two of them.
+    #[test_case("%0:float32[4,3]&0", "2 * RANK", "0.5" => "looks equal"; "its own rows")]
+    #[test_case("%0:float32[4,3]&0 at [0,0]", "2 * RANK", "0.5" => "looks equal"; "its own rows, and the log says where the whole begins")]
+    #[test_case("%0:float32[4,3]&0", "0", "0.5" => "different: the result is another piece of y than in the system"; "both ranks the first rows")]
+    #[test_case("%0:float32[4,3]&0", "2 * RANK", "0.25" => with |s: String| assert!(s.starts_with("different: "), "{s}"); "another number")]
+    #[test_case("%0:float32[4,3]&0 at [2,0]", "2 * RANK", "0.5" => "different: the input x has the shape [4, 3], and [2, 3] in the system"; "a tensor that begins elsewhere")]
+    #[test_case("%0:float32[5,3]&0", "2 * RANK", "0.5" => "different: the input x has the shape [5, 3], and [2, 3] in the system"; "neither the whole nor a piece")]
+    fn the_whole_input(input: &str, from: &str, by: &str) -> String {
+        let system = System::parse("f", "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:4/chip, h:3} f32\n  chip:e1: scale x[t/chip, h] by=0.5 → y : {t:4/chip, h:3} f32  after(chip:ld1)\n  return y\n").unwrap();
+        let log = |r: usize| {
+            let from = if from == "0" { 0 } else { 2 * r };
+            (String::new(), format!("moonlet log 1\nrank {r} of 2\ninput x {input}\naten::slice(self=%0, dim=0, start={from}, end={}, step=1) -> %1:float32[2,3]&0 @ f.py:1\naten::mul(self=%1, other={by}) -> %9:float32[2,3]&9 @ f.py:1\nresult %9 @ f.py:2\nfinished\n", from + 2))
+        };
+        match follow(&system, &[0, 1].map(log), &moonlet::ops::known()).unwrap() {
+            Answer::Matches(_) | Answer::MatchesIf(..) => "matches".into(),
+            Answer::LooksEqual(_) => "looks equal".into(),
+            Answer::Different(found) => format!("different: {}", found[0].text),
+            Answer::Unclear(found) => format!("unclear: {}", found[0].text),
+        }
+    }
+
+    /// If the whole has two axes of one size, it is not known which is which, and the shape alone is no mistake.
+    #[test]
+    fn a_square_whole_input() {
+        let system = System::parse("f", "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:4/chip, h:4} f32\n  return x\n").unwrap();
+        let logs = [0, 1].map(|r| (String::new(), format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[4,4]&0\naten::slice(self=%0, dim=0, start={}, end={}, step=1) -> %1:float32[2,4]&0 @ f.py:1\nresult %1 @ f.py:2\nfinished\n", 2 * r, 2 * r + 2)));
+        assert!(matches!(follow(&system, &logs, &moonlet::ops::known()).unwrap(), Answer::Unclear(found) if found[0].text.contains("two axes of 4 cells")));
     }
 
     /// `max(x, 0)` as `x + max(-x, 0)`, of which only the cells say that it is the same.
