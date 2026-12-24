@@ -12,7 +12,8 @@
 use crate::log::Tensor;
 use crate::run::{Run, Started};
 
-/// How far the next cell is in each dimension with several, or `None` if there are gaps. Without `strides`, the cells stand in their order.
+/// How far the next cell is in each dimension with several: `[1, 2]` for `w.t()` of 3 × 2 cells. `None` if there are gaps, as in `m[:, :4]`. Without
+/// `strides`, the cells stand in their order.
 fn steps(shape: &[usize], strides: Option<&[usize]>) -> Option<Vec<usize>> {
     let plain: Vec<usize> = (0..shape.len()).map(|k| shape[k + 1..].iter().product()).collect();
     let all: Vec<(usize, usize)> = strides.unwrap_or(&plain).iter().copied().zip(shape.iter().copied()).filter(|x| x.1 > 1).collect();

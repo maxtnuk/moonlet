@@ -93,7 +93,6 @@ impl Views {
     }
 }
 
-/// Operations that give the same cells with another shape.
 pub(crate) const VIEWS: [&str; 19] = [
     "view", "_unsafe_view", "reshape", "t", "transpose", "permute", "unsqueeze", "unsqueeze_", "squeeze", "squeeze_", "clone", "contiguous", "detach", "alias", "flatten", "lift_fresh", "_reshape_alias", "wait_tensor",
     "_wrap_tensor_autograd",

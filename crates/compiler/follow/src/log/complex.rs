@@ -39,7 +39,7 @@ impl Log {
 }
 
 impl Tensor {
-    /// The type of the two parts, if the numbers are complex.
+    /// `None` if the numbers are not complex.
     fn parts(&self) -> Option<&'static str> {
         match self.dtype.as_str() {
             "complex32" => Some("float16"),

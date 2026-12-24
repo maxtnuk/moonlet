@@ -134,7 +134,8 @@ impl<'a> Run<'a> {
         of.for_each(|p| _ = p.unknown.get_or_insert_with(|| (op.into(), place.into())));
     }
 
-    /// The gathers whose parts were not added up on every rank are no line of the system.
+    /// `p = all_gather(x)` of the parts of a sum is the `all_reduce` of the system if every rank does `p.sum(0)` later. If one does not, it is
+    /// compared as the gather that it is.
     pub(super) fn settle(&mut self) {
         for p in std::mem::take(&mut self.pending) {
             if p.calls.iter().all(|c| p.added.contains(&c.0)) {

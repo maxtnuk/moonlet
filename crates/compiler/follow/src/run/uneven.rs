@@ -18,7 +18,6 @@ pub(super) struct Alike {
     rows: Uneven,
     /// With all rows.
     pub(super) wholes: Vec<Vec<Piece>>,
-    /// As the system divides the rows.
     pub(super) pieces: Vec<Vec<Piece>>,
 }
 

@@ -40,8 +40,9 @@ pub(crate) enum Size {
 impl Size {
     pub(crate) const ALL: [Size; 7] = [Size::Normal, Size::Positive, Size::Small, Size::Large, Size::Even, Size::Negative, Size::Odd];
 
-    /// Whether nothing is known without these numbers. Behind a bound of 0, all cells can be 0 for negative ones, which says nothing. They come before
-    /// the last ones that are needed, so that they were tried if the steps lasted for those.
+    /// Whether a result can only be called equal if it was seen with these numbers. Not so for the negative ones: `max(x, 0)` is 0 everywhere then,
+    /// and a right run would stay unclear. In [`Size::ALL`] they still come before the last needed ones, so that they are never skipped for want of
+    /// steps in a run that is called equal.
     pub(crate) fn needed(self) -> bool {
         self != Size::Negative
     }

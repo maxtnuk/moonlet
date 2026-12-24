@@ -34,7 +34,7 @@ pub(crate) struct Terms {
     mixed: bool,
 }
 
-/// No axis has this name.
+/// A name that no axis can have, so that no value of the system has this digit.
 fn part(n: usize) -> Digit {
     Digit::new("+", 1, n)
 }

@@ -44,12 +44,12 @@ impl Linear {
         Linear { by: self.by * other.by, plus: 0.0, most: (self.most.0 * other.most.0, 0.0), rounds: self.rounds + other.rounds, wild: self.wild || other.wild, size: 0.0 }.checked()
     }
 
-    /// What `other` has to be multiplied by for this, if nothing is added in either.
+    /// `x · 6` over `x · 2` is 3. Only if nothing is added in either.
     pub(crate) fn over(self, other: Linear) -> Linear {
         self.times(Linear { wild: other.wild, rounds: other.rounds, ..Linear::X.scaled(1.0 / other.by) })
     }
 
-    /// The f with f(own) = this, for the same x. None if nothing of x is left in `own`.
+    /// What was done after `own`: for `x · 2 + 1` after `x · 4` it is `y · 0.5 + 1`. `None` if nothing of x is left in `own`.
     pub(crate) fn after(self, own: Linear) -> Option<Linear> {
         if own == Linear::X {
             return Some(self);
@@ -62,7 +62,7 @@ impl Linear {
         Some(Linear { plus: rest(self.plus, by.by * own.plus), most: (by.most.0, most), ..by })
     }
 
-    /// This of `x · a + b`.
+    /// `y · 2 + 1` of `y = x · 3 + 4` is `x · 6 + 9`.
     pub(crate) fn of_line(self, inner: Linear) -> Linear {
         if inner == Linear::X {
             return self;
@@ -236,7 +236,7 @@ pub(crate) enum Reader<'a> {
     /// An operation that no later number can undo. Something else can undo what `exp` reads: its square is that of twice as much.
     Line(&'a str),
     Exchange(Moves),
-    /// It is returned, where the system returns this.
+    /// `return y`, where the system returns this value. No number can come after it.
     Result(Id),
 }
 
@@ -294,6 +294,13 @@ mod tests {
         let f = l.after(own)?;
         assert_ne!(f.of_line(own).compared("f32", &l), Compared::Different);
         Some((f.by, f.plus))
+    }
+
+    #[test]
+    fn one_line_in_another() {
+        let of = X.scaled(2.0).offset(1.0).of_line(X.scaled(3.0).offset(4.0));
+        assert_eq!((of.by, of.plus), (6.0, 9.0));
+        assert_eq!(X.scaled(6.0).over(X.scaled(2.0)).by, 3.0);
     }
 
     #[test]
