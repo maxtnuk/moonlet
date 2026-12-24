@@ -65,6 +65,8 @@ pub(crate) struct Program {
     pub(crate) machine: Machine,
     /// The inputs, by the name that the line loads.
     pub(crate) loads: BTreeMap<String, Vec<(Id, Type)>>,
+    /// The types that values have after a `pad`.
+    pub(crate) padded: HashMap<Id, Vec<Type>>,
     /// In the order that all devices follow.
     pub(crate) exchanges: Vec<Exchange>,
     /// In the order of the text.

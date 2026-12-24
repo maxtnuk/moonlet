@@ -7,7 +7,7 @@ use crate::{or_print, read};
 use moonlet::System;
 use moonlet_device::Parts;
 use moonlet_follow::{follow, inputs, Answer, Finding, Input};
-use moonlet_runtime::{npy, whole_shape, Inputs};
+use moonlet_runtime::{npy, whole_shape, Inputs, Tensor};
 use std::cell::OnceCell;
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -104,7 +104,8 @@ struct Whole<'a> {
 impl Whole<'_> {
     /// The shape of the file of an input. As for `moonlet run`, it can have the padding that the program gives it, if that is 0.
     fn shape(&self, i: &Input) -> Result<Vec<usize>, Error> {
-        let shape = whole_shape(&i.ty)?;
+        // `whole_shape` counts the padding of a piece that has some
+        let shape: Vec<usize> = i.ty.axes.iter().map(|a| a.size.actual()).zip(whole_shape(&i.ty)?).map(|(n, all)| n.unwrap_or(all)).collect();
         if npy::shape(&Inputs::file(self.folder, &i.name))? == shape {
             return Ok(shape);
         }
@@ -132,7 +133,13 @@ fn cells(i: &Input, whole: &Whole, logs: &Path) -> Result<Option<Finding>, Error
     let shape: Vec<usize> = i.order.iter().map(|axes| axes.iter().map(|k| sizes[*k]).product()).collect();
     let had = npy::read(&had, &shape, &format)?;
     let file = Inputs::file(whole.folder, &i.name);
-    let want = npy::read_block(&file, &whole.shape(i)?, &i.block, &format)?;
+    // what is after the end of the file is padding
+    let all = whole.shape(i)?;
+    let there: Vec<_> = i.block.iter().zip(&all).map(|(r, n)| r.start.min(*n)..r.end.min(*n)).collect();
+    let mut want = Tensor::full(sizes.clone(), 0.0);
+    if there.iter().all(|r| !r.is_empty()) {
+        want.put(&vec![0; sizes.len()], &npy::read_block(&file, &all, &there, &format)?);
+    }
     let had = in_order(had.data(), &i.order.concat(), &sizes);
     let differ: Vec<usize> = (0..had.len()).filter(|k| had[*k] != want.data()[*k] && !(had[*k].is_nan() && want.data()[*k].is_nan())).collect();
     let Some(first) = differ.first() else { return Ok(None) };

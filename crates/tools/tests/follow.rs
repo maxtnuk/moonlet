@@ -100,6 +100,31 @@ fn a_piece_that_is_not_said() {
     assert!(code == 1 && out.starts_with("different\n  rank 1: 1 of 32 cells of W are not those of "), "{out}");
 }
 
+/// The ranks have 3 rows of 5, and the second one a row of padding after them.
+#[test_case(5, None => (0, "matches\n".into()); "a file without padding")]
+#[test_case(6, None => (0, "matches\n".into()); "a file with padding")]
+#[test_case(5, Some(0) => (1, "different\n  rank 1: 1 of 12 cells of x are not those of FILE: at [tok 3, h 0] 0.5 and not 13\n".into()); "another cell")]
+#[test_case(5, Some(8) => (1, "different\n  rank 1: 1 of 12 cells of x are not those of FILE: at [tok 5, h 0] 0.5 and not 0\n".into()); "padding that is not 0")]
+fn ranks_with_padding(rows: usize, changed: Option<usize>) -> (i32, String) {
+    let dir = folder(&this_test());
+    let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {tok:5, h:4} f32 ^\n  chip:pd1: pad x axis=tok 5→6 → x.s : {tok:5▹6/chip, h:4} f32  after(chip:ld1)\n  chip:e1: scale x.s[tok/chip, h] by=0.5 → y : {tok:5▹6/chip, h:4} f32  after(chip:pd1)\n  return y\n";
+    std::fs::write(dir.join("s.system.moonlet"), system).unwrap();
+    let (f32s, logs, inputs) = (Format::standard("f32"), dir.join("logs"), dir.join("in"));
+    [&logs, &inputs].iter().for_each(|f| std::fs::create_dir(f).unwrap());
+    let cell = |k: usize| if k < 20 { k as f64 + 1.0 } else { 0.0 };
+    for rank in [0, 1] {
+        let log = format!("moonlet log 1\ntorch 2.16.0+cu132\nrank {rank} of 2\ninput x %0:float32[3,4]&0\naten::mul(self=%0, other=0.5) -> %1:float32[3,4]&1 @ f.py:1\nresult %1 @ f.py:2\nfinished\n");
+        std::fs::write(logs.join(format!("rank{rank}.log")), log).unwrap();
+        let mut had = Tensor::new(vec![3, 4], (0..12).map(|k| cell(12 * rank + k)).collect());
+        changed.iter().filter(|_| rank == 1).for_each(|k| had.data_mut()[*k] = 0.5);
+        npy::write(&logs.join(format!("rank{rank}.x.npy")), &had, &f32s).unwrap();
+    }
+    npy::write(&inputs.join("x.npy"), &Tensor::new(vec![rows, 4], (0..4 * rows).map(cell).collect()), &f32s).unwrap();
+    let (code, out, err) = moonlet(&["follow", s(&dir.join("s.system.moonlet")), s(&logs), "--inputs", s(&inputs)]);
+    assert_eq!(err, "");
+    (code, out.replace(s(&inputs.join("x.npy")), "FILE"))
+}
+
 /// The file of an input can have the padding of a result, as for `moonlet run`. The ranks have the cells without it.
 #[test_case(&[5, 4], None, None => (0, "matches\n".into()); "without padding")]
 #[test_case(&[6, 4], None, None => (0, "matches\n".into()); "with padding")]

@@ -18,7 +18,7 @@ use crate::{Answer, Error, Finding};
 use crate::cells::number::{elem, is_whole};
 use crate::compute::{Computer, Known, Lost, Made, Step};
 use crate::compute::shapes::only_shapes;
-use crate::inputs::fit::{self, Said};
+use crate::inputs::fit::Said;
 use crate::log::{Arg, Call, Event, Group, Log, Tensor};
 use crate::log::views::{Path, Views, only_views};
 use crate::piece::Piece;
@@ -254,7 +254,7 @@ impl<'a> Run<'a> {
             return Ok(());
         }
         // a name that the system does not have is said at the end, with all others
-        let (mut pieces, mut sure) = (vec![], p.loads.contains_key(name));
+        let (mut pieces, mut rows, mut sure) = (vec![], None, p.loads.contains_key(name));
         let mut loads = p.loaded(name, r);
         if loads.is_empty() && sure {
             // it is the same value there, but the system does not say what this rank does with it
@@ -262,30 +262,33 @@ impl<'a> Run<'a> {
             loads = p.loads[name].iter().collect();
         }
         for (id, ty) in loads {
-            let mut piece = p.piece(*id, ty, r)?;
-            let order = match said.order(ty, &piece.shape()) {
-                Ok(order) => order,
+            let held = match p.held(said, *id, ty, r)? {
+                Ok(held) => held,
                 Err(e) => {
                     sure &= e.sure();
                     self.say(e.sure(), r, "", format!("the input {name} {e}"));
                     continue;
                 }
             };
-            piece.dims = order.iter().map(|axes| axes.iter().flat_map(|k| piece.dims[*k].clone()).collect()).collect();
-            let all: Vec<usize> = ty.axes.iter().map(|a| a.size.actual().expect("all sizes were looked at")).collect();
-            let want = fit::start(&order, &p.start(ty, r)?, &all);
+            let (ty, mut piece) = (&held.ty, p.piece(*id, &held.ty, r)?);
+            piece.dims = held.order.iter().map(|axes| axes.iter().flat_map(|k| piece.dims[*k].clone()).collect()).collect();
             if elem(&t.dtype) != ty.elem.to_string() && !(is_whole(elem(&t.dtype)) && is_whole(&ty.elem.to_string())) {
                 self.say(true, r, "", format!("the input {name} is {}, and {} in the system", elem(&t.dtype), ty.elem));
-            } else if let Some(start) = said.start.filter(|s| *s != want) {
-                self.say(true, r, "", format!("its piece of {name} begins at {start:?}, and at {want:?} in the system"));
+            } else if let Some(start) = said.start.filter(|s| *s != held.start) {
+                self.say(true, r, "", format!("its piece of {name} begins at {start:?}, and at {:?} in the system", held.start));
+            } else if let Some(own) = held.rows(p, &piece, name) {
+                rows = Some(own);
             } else {
                 pieces.push(piece);
             }
         }
         // a program that does not say where its piece begins has the one that the system gives this device
-        let known = pieces.first().cloned();
-        let state = if pieces.is_empty() { State::Lost(Lost { told: true, ..Lost::new(sure, format!("the input {name}"), "") }) } else { State::Is(p.alike(pieces)) };
-        let node = known.map(|p| self.node(Node::Known(p)));
+        let node = match (pieces.first(), &rows) {
+            (Some(p), _) => Some(self.node(Node::Known(p.clone()))),
+            (_, Some(Ok(u))) => self.rows_known(u),
+            _ => None,
+        };
+        let state = if let (true, Some(rows)) = (pieces.is_empty(), rows) { rows.map_or_else(State::Lost, |u| u.plain().into()) } else if pieces.is_empty() { State::Lost(Lost { told: true, ..Lost::new(sure, format!("the input {name}"), "") }) } else { State::Is(p.alike(pieces)) };
         let alone = self.ranks[r].is_alone(t);
         self.ranks[r].views.begin(t, alone);
         self.write(r, t, state, "", node);

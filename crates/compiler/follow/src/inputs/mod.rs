@@ -1,8 +1,9 @@
 //! Which cells of the whole inputs the tensors of a run are said to be, for whoever compares these cells.
 //!
-//! [`fit`] says which axis is which, and [`names`] what has no partner.
+//! [`fit`] says which axis is which, [`held`] whether it has padding, and [`names`] what has no partner.
 
 pub(crate) mod fit;
+pub(crate) mod held;
 pub(crate) mod names;
 
 use moonlet::{System, Type};
@@ -10,6 +11,7 @@ use moonlet::ops::Instructions;
 use std::ops::Range;
 use crate::Error;
 use crate::inputs::fit::{Order, Said};
+use crate::inputs::held::Held;
 use crate::log::{Event, Log};
 use crate::system::Program;
 
@@ -18,9 +20,9 @@ use crate::system::Program;
 pub struct Input {
     pub rank: usize,
     pub name: String,
-    /// The type in the system.
+    /// The type in the system: of the `load`, or of the `pad` after it if the rank has a piece with padding.
     pub ty: Type,
-    /// The cells that this rank should have, along each axis of the type.
+    /// The cells that this rank should have, along each axis of the type. Those after its end are padding, which has to be 0.
     pub block: Vec<Range<usize>>,
     /// For each dimension of the tensor, which axes of the type it has, the first of which counts most.
     pub order: Order,
@@ -36,11 +38,12 @@ pub fn inputs(system: &System, logs: &[(String, String)], known: &Instructions) 
         for event in events {
             let Event::Input { name, tensor, start, whole, axes } = event else { continue };
             let Some((id, ty)) = program.loaded(&name, rank).first().copied() else { continue };
-            let sizes = program.piece(*id, ty, rank)?.shape();
-            let Ok(order) = Said { shape: &tensor.shape, start: start.as_deref(), whole: whole.as_deref(), axes: axes.as_deref() }.order(ty, &sizes) else { continue };
-            let block: Vec<_> = program.start(ty, rank)?.iter().zip(&sizes).map(|(s, n)| *s..s + n).collect();
-            let all_cells = program.fixed(ty, rank)?.is_empty() && (axes.is_some() || order.iter().flatten().is_sorted());
-            all.push(Input { rank, name, ty: ty.clone(), block, order, said: start.is_some() || all_cells });
+            let said = Said { shape: &tensor.shape, start: start.as_deref(), whole: whole.as_deref(), axes: axes.as_deref() };
+            let Ok(Held { ty, order, .. }) = program.held(said, *id, ty, rank)? else { continue };
+            let sizes = program.piece(*id, &ty, rank)?.shape();
+            let block: Vec<_> = program.start(&ty, rank)?.iter().zip(&sizes).map(|(s, n)| *s..s + n).collect();
+            let all_cells = program.fixed(&ty, rank)?.is_empty() && (axes.is_some() || order.iter().flatten().is_sorted());
+            all.push(Input { rank, name, ty, block, order, said: start.is_some() || all_cells });
         }
     }
     Ok(all)

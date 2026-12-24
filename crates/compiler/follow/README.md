@@ -21,7 +21,7 @@ Says whether a run in PyTorch did what a system IR says. Every rank writes a log
 
 ### Padding
 
-Of `tok:5▹6/chip`, the ranks have 3 and 2 cells, or 3 and 3 with zeros at the end. Such a piece is known as some rows of the whole value, and what is done to every row alike is followed as for any other tensor.
+Of `tok:5▹6/chip`, the ranks have 3 and 2 cells, or 3 and 3 with zeros at the end. An input can be such a piece too, if the system pads it right after the `load`. Such a piece is known as some rows of the whole value, and what is done to every row alike is followed as for any other tensor.
 
 - **Is it 0?** Of the padding it is known whether it is 0. A gather does not need that if the padding is cut off later. A sum over the rows does, and so does a matrix product over them, in both operands: after `exp` a program has to set it to 0 again, with `masked_fill`.
 - **What is communicated** can have the padding or not: 2 rows that the chips of a node add up, or whose columns they gather, are the 3 of the system, if all of them have the same rows.

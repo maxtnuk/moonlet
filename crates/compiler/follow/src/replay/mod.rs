@@ -21,6 +21,7 @@ use std::rc::Rc;
 use crate::cells::{Cell, Cells, rounding};
 use crate::cells::arith::{Budget, differ, most};
 use crate::cells::number::{elem, is_whole};
+use crate::compute::uneven::Span;
 use crate::log::{Arg, Call, Tensor};
 use crate::log::views::View;
 use crate::piece::Piece;
@@ -41,6 +42,8 @@ pub(crate) enum Node {
     Reduced { how: String, parts: Vec<usize>, out: Tensor },
     /// One after the other.
     Gathered { parts: Vec<usize>, out: Tensor },
+    /// Some rows of a tensor, and zeros after its last row.
+    Rows { of: usize, dim: usize, span: Span },
     /// The first tensor of a memory, after a write to the cells that these views have of it.
     Written { rank: usize, into: usize, views: Vec<View>, value: usize, out: Rc<Tensor> },
 }
@@ -69,6 +72,7 @@ impl Node {
     fn reads(&self) -> Vec<usize> {
         match self {
             Node::Known(_) => vec![],
+            Node::Rows { of, .. } => vec![*of],
             Node::Op { reads, .. } => reads.values().copied().collect(),
             Node::Reduced { parts, .. } | Node::Gathered { parts, .. } => parts.clone(),
             Node::Written { into, value, .. } => vec![*into, *value],
@@ -86,7 +90,8 @@ impl Node {
     /// Whether an input is compared with something. It can be a mask, which has only a few numbers, and `x ⊙ m` is `where(m > 0, x, 0)` only for these.
     fn compares(&self, program: &Program, nodes: &[Node]) -> bool {
         let Node::Op { call, outs, reads, .. } = self else { return false };
-        let input = |k: &usize| matches!(&nodes[*k], Node::Known(p) if program.whole.all()[p.of].op == "input" && !is_whole(&program.whole.all()[p.of].elem));
+        let whole = |k: &usize| if let Node::Rows { of, .. } = &nodes[*k] { *of } else { *k };
+        let input = |k: &usize| matches!(&nodes[whole(k)], Node::Known(p) if program.whole.all()[p.of].op == "input" && !is_whole(&program.whole.all()[p.of].elem));
         let op = call.op.rsplit("::").next().unwrap_or_default();
         outs[0].dtype == "bool" && !matches!(op, "bitwise_not" | "logical_not") && reads.values().any(input)
     }
@@ -228,6 +233,7 @@ impl Replay<'_> {
         let read = |k: &usize| self.cells.get(k).cloned().flatten();
         match node {
             Node::Known(p) => self.filled.piece(p),
+            Node::Rows { of, dim, span } => read(of)?.lines(*dim, self.budget, |l| Some((span.start..span.start + span.len).map(|k| l.get(k).copied().unwrap_or((0.0, 0.0))).collect())),
             Node::Op { rank, call, outs, which, reads } => self.op(*rank, call, outs, *which, &|t| read(reads.get(&t.id)?)),
             Node::Reduced { how, parts, out } => {
                 let (digit, all) = (rounding(elem(&out.dtype))?, parts.iter().map(read).collect::<Option<Vec<_>>>()?);
