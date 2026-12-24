@@ -34,7 +34,7 @@
 //! - What happens where a line of the placement changes a value (`change`).
 //! - What is true of every layer of a repeat (`layers`).
 //! - How the returned values become whole, and their names (`result`).
-//! - The reason that is told if something is not possible (`refuse`).
+//! - The reason that is told if something is not possible (`refuse`), and a line that divides an axis that no input has (`hint`).
 //!
 //! # What is not decided here
 //!
@@ -46,6 +46,7 @@
 mod change;
 mod compute;
 mod gather;
+mod hint;
 mod layers;
 mod moved;
 mod padding;
@@ -69,7 +70,14 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 /// See [`Divided`].
 pub(crate) fn run(cx: &Context, ir: Flat) -> Outcome<Divided> {
     cx.placement.check_sizes(&ir)?;
-    let (mut plan, mut warnings) = cx.placement.bind(&ir, &cx.topology).map_err(|all| all.into_iter().map(Mistake::from).collect::<Vec<_>>())?;
+    match cx.placement.bind(&ir, &cx.topology) {
+        Ok(bound) => divided(cx, ir, bound),
+        Err(problems) => Err(hint::with_lines(cx, &ir, problems).into_iter().map(Mistake::from).collect()),
+    }
+}
+
+/// With what the placement means for this model, and the warnings about that.
+fn divided(cx: &Context, ir: Flat, (mut plan, mut warnings): (Plan, Vec<Problem>)) -> Outcome<Divided> {
     plan.add_computed(&ir)?;
     plan.limits(cx)?;
     let links = Links::of(&cx.topology, &plan).map_err(|e| vec![problem(e.to_string())])?;

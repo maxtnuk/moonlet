@@ -18,7 +18,7 @@ place block on G:
 place model on G:
   chip: t
 #       ^ no input of model has the axis t
-#       help: computed values are divided like the inputs they are made of
+#       help: t is tok, renamed, so divide tok
 
 --- an axis without a size
 place model on G:
