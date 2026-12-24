@@ -123,8 +123,55 @@ impl<'a> Filled<'a> {
         random(id, self.round * Size::ALL.len() + self.size as usize, k)
     }
 
-    /// Numbers of rows. For some sizes without the last ones, so that a row that is one off is there too, and then all of them from the last one on, if
-    /// there are enough cells, for sizes that are needed: a rank that has the rows up to 8 and looks up those up to 7 is right for all others.
+    /// The numbers at which a mistake shows first: the last row, the first one, and those around each bound. `clamp_max ids by=3` and one by 2 differ
+    /// only from 3 on. A number that the tables do not have is there only if every table is read behind a bound.
+    fn ends(&self, id: Id, rows: usize) -> Vec<usize> {
+        let all = self.program.whole.all();
+        // the operations with a number between this input and a value, the first one first. `None` if there are others
+        let steps = |mut at: Id| {
+            let mut steps = vec![];
+            while at != id {
+                let e = &all[at];
+                let by = number_of(&e.attrs, "by").filter(|_| matches!(e.op.as_str(), "offset" | "scale" | "clamp_min" | "clamp_max"))?;
+                steps.push((e.op.as_str(), by));
+                at = e.reads[0];
+            }
+            steps.reverse();
+            Some(steps)
+        };
+        let value = |steps: &[(&str, f64)], n: f64| steps.iter().fold(n, |n, (op, by)| match *op {
+            "offset" => n + by,
+            "scale" => n * by,
+            "clamp_min" => n.max(*by),
+            _ => n.min(*by),
+        });
+        let lookups: Vec<_> = all.iter().filter(|e| e.op == "lookup" && needed(e.reads[1], |k| all[k].reads.clone()).contains(&id)).map(|e| {
+            let size = self.program.axes(e.reads[0]).into_iter().find(|(a, _)| *a == e.attrs[0]).map_or(0, |a| a.1);
+            (steps(e.reads[1]), size as f64)
+        }).collect();
+        let there = |n: f64| n >= 0.0 && ((n as usize) < rows || lookups.iter().all(|(steps, size)| steps.as_ref().is_some_and(|s| (0.0..*size).contains(&value(s, n)))));
+        let bounds = all.iter().enumerate().filter(|(_, e)| matches!(e.op.as_str(), "clamp_min" | "clamp_max")).filter_map(|(k, _)| {
+            let steps = steps(k)?;
+            let ((_, bound), before) = steps.split_last()?;
+            // the number of the input that comes to this bound
+            Some(before.iter().rev().fold(*bound, |n, (op, by)| match *op {
+                "offset" => n - by,
+                "scale" => (n / by).floor(),
+                _ => n,
+            }))
+        });
+        let mut ends = vec![rows - 1, 0];
+        for n in bounds.flat_map(|n| [n, n + 1.0, n - 1.0]).filter(|n| n.is_finite() && there(*n)) {
+            if !ends.contains(&(n as usize)) {
+                ends.push(n as usize);
+            }
+        }
+        ends.dedup();
+        ends
+    }
+
+    /// Numbers of rows. For some sizes without the last ones, so that a row that is one off is there too. For sizes that are needed first the ends, and
+    /// then all others from the last one on, if there are enough cells: a rank that has the rows up to 8 and looks up those up to 7 is right for all others.
     fn whole(&self, id: Id, n: usize) -> Vec<usize> {
         let rows = self.rows(id);
         let before = 4 * n * self.round + match self.size {
@@ -137,7 +184,10 @@ impl<'a> Filled<'a> {
         // in another order for each input
         let mut order: Vec<usize> = (0..n).collect();
         order.sort_by_key(|k| self.random(id, *k));
-        order.into_iter().map(|k| rows - 1 - (before + k) % rows).collect()
+        let ends = self.ends(id, rows);
+        let rest = (0..rows).rev().filter(|k| !ends.contains(k));
+        let these: Vec<usize> = ends.iter().copied().chain(rest).cycle().skip(before).take(n).collect();
+        order.into_iter().map(|k| these[k]).collect()
     }
 
     fn input(&self, id: Id, e: &Expr, shape: &[usize]) -> Option<Cells> {
@@ -355,12 +405,30 @@ mod tests {
         }
     }
 
+    /// A lookup in 8 rows behind these lines. The numbers of the input that every run gets first.
+    #[test_case(&[] => vec![7, 0]; "no bound")]
+    #[test_case(&["clamp_max ids[q] by=3 → a"] => vec![7, 0, 3, 4, 2]; "a bound")]
+    #[test_case(&["clamp_max ids[q] by=7 → a"] => vec![7, 0, 8, 6]; "numbers that only the bound makes rows")]
+    #[test_case(&["offset ids[q] by=-9 → b", "clamp_max b[q] by=2 → c", "clamp_min c[q] by=0 → a"] => vec![7, 0, 11, 12, 10, 9, 8]; "behind an offset")]
+    #[test_case(&["scale ids[q] by=2 → b", "clamp_max b[q] by=5 → a"] => vec![7, 0, 2, 3, 1]; "behind a factor")]
+    #[test_case(&["clamp_max ids[q] by=9 → b", "offset b[q] by=-2 → a"] => vec![7, 0, 9, 10, 8]; "an offset behind the bound")]
+    #[test_case(&["clamp_max ids[q] by=9 → a"] => vec![7, 0]; "a bound that the table does not have")]
+    fn ends_of_an_input(lines: &[&str]) -> Vec<usize> {
+        let lines: String = lines.iter().enumerate().map(|(k, l)| format!("  chip:e{k}: {l} : {{q:4}} i64  after(chip:ld2{})\n", if k > 0 { format!(", chip:e{}", k - 1) } else { String::new() })).collect();
+        let (read, after) = if lines.is_empty() { ("ids", String::new()) } else { ("a", format!(", chip:e{}", lines.lines().count() - 1)) };
+        let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load t ← ext → t : {{v:8, h:2}} f32\n  chip:ld2: load ids ← ext → ids : {{q:4}} i64\n{lines}  chip:e9: lookup t[v, h], {read}[q] axis=v → y : {{q:4, h:2}} f32  after(chip:ld1, chip:ld2{after})\n  return y\n");
+        let program = Program::of(&moonlet::System::parse("s", &system).unwrap(), &moonlet::ops::known()).ok().unwrap();
+        let budget = Budget::new(1000);
+        let (filled, id) = (Filled::new(&program, (Size::Positive, 0), None, &budget), program.loads["ids"][0].0);
+        filled.ends(id, filled.rows(id))
+    }
+
     /// Sets without the last quarter, and two that have every row between them, if there are enough cells.
-    #[test_case(Size::Normal => 0..6; "without the last ones")]
-    #[test_case(Size::Negative => 0..6; "also without the last ones")]
-    #[test_case(Size::Positive => 4..8; "from the last one on")]
-    #[test_case(Size::Large => 0..4; "the others")]
-    fn rows_that_are_looked_up(size: Size) -> std::ops::Range<usize> {
+    #[test_case(Size::Normal => BTreeSet::from([0, 1, 2, 3, 4, 5]); "without the last ones")]
+    #[test_case(Size::Negative => BTreeSet::from([0, 1, 2, 3, 4, 5]); "also without the last ones")]
+    #[test_case(Size::Positive => BTreeSet::from([0, 5, 6, 7]); "the first one, and from the last one on")]
+    #[test_case(Size::Large => BTreeSet::from([1, 2, 3, 4]); "the others")]
+    fn rows_that_are_looked_up(size: Size) -> BTreeSet<usize> {
         let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load t ← ext → t : {v:8, h:2} f32\n  chip:ld2: load ids ← ext → ids : {q:4} i64
   chip:e1: lookup t[v, h], ids[q] axis=v → y : {q:4, h:2} f32  after(chip:ld1, chip:ld2)\n  return y\n";
         let program = Program::of(&moonlet::System::parse("s", system).unwrap(), &moonlet::ops::known()).ok().unwrap();
@@ -369,10 +437,10 @@ mod tests {
         let all: BTreeSet<usize> = rows.iter().copied().collect();
         if matches!(size, Size::Normal | Size::Negative) {
             assert!(rows.iter().all(|r| *r < 6), "{rows:?}");
-            return 0..6;
+            return (0..6).collect();
         }
         assert_eq!(all.len(), 4);
-        *all.first().unwrap()..*all.last().unwrap() + 1
+        all
     }
 
     /// Whether all cells of x and of w are negative.
