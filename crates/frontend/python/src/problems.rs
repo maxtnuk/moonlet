@@ -91,6 +91,21 @@ impl Problem {
         Problem { divided, ..Problem::of(m.problem, model) }
     }
 
+    /// About one line, with its name marked: `chip:m1`.
+    pub(crate) fn at_line(message: String, line: usize, text: &str) -> Problem {
+        let written = text.lines().nth(line.saturating_sub(1)).unwrap_or("");
+        let indent = written.chars().take_while(|c| c.is_whitespace()).count();
+        let name = written.trim().split(": ").next().unwrap_or("").chars().count();
+        Problem { place: Some((line, indent + 1, name.max(1))), ..Problem::new(false, message) }
+    }
+
+    /// A text that is no plan, and the rule that says so.
+    pub(crate) fn in_plan(e: ParseError, text: &str) -> Problem {
+        let rule = e.rule.map_or(String::new(), |r| format!("{r}: "));
+        let p = Problem::in_topology(e, text);
+        Problem { message: rule + &p.message, ..p }
+    }
+
     /// A mistake in a topology, with the place that it names: a word, a whole line, or none.
     pub(crate) fn in_topology(e: ParseError, text: &str) -> Problem {
         let line = e.line.checked_sub(1).and_then(|n| text.lines().nth(n)).unwrap_or("");

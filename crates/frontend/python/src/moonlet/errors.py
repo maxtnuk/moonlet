@@ -91,7 +91,7 @@ class Problem:
 
 
 class ModelError(Exception):
-    """The model, or what it is compiled with, cannot be read or has mistakes. All that were found are in `problems`."""
+    """The model, what it is compiled with, or a plan cannot be read or has mistakes. All that were found are in `problems`."""
 
     def __init__(self, problems: Iterable[Problem]) -> None:
         self.problems = tuple(problems)

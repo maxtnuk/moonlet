@@ -1,7 +1,7 @@
 """Written in Rust, in `src/lib.rs`."""
 
 import os
-from typing import final
+from typing import Literal, final
 
 type Place = tuple[int, int, int]
 """Line, column and length in characters. The first two count from 1."""
@@ -110,6 +110,16 @@ def flatten(text: str) -> tuple[str | None, list[Problem]]:
 
 def canonical(text: str) -> tuple[str | None, list[Problem]]:
     """The same program in canonical form, or `None` if it cannot be read; and all mistakes."""
+
+def check(text: str) -> list[Problem]:
+    """The rules that the text of a plan breaks, each with its line."""
+
+def same(
+    plan: str, model: str, function: str
+) -> tuple[Literal["same", "different", "unclear"] | None, list[str], str | None, list[Problem]]:
+    """Compares a plan with a function of a model, and runs nothing: `same`, `different` or `unclear`; the results that stay in pieces; the
+    instruction that computes something else; and why, with a place in the model. If the model has mistakes, there is no answer, and they come
+    last. A plan that breaks a rule raises `ValueError`."""
 
 def page(name: str, text: str, speeds: tuple[str, Constants] | None) -> str:
     """What `moonlet show --html` writes for a plan that is called `name`. `speeds` are those for times on the page, and where they are from. A `ValueError` says why there is no page."""
