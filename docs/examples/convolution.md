@@ -1,64 +1,74 @@
 # A convolution
 
-A convolution of 3 × 3, with 4 channels in and 4 out. `window` copies the neighbours of each cell, and the product sums over them:
+A convolution of 3 × 3, with 4 channels in and 4 out, on two chips. It can be divided by the channels that come out, or by those that go in:
 
 ```console
-$ cp -r examples/short/convolution my-convolution && cd my-convolution
-$ cat convolution.logical.moonlet
-conv(x : {n:2, in:4, row:8, col:8}, w : {out:4, in, a:3, b:3}):
-  rows = window(x, row -> row, a:3, before=1, after=1)
-  both = window(rows, col -> col, b:3, before=1, after=1)
-  return both *[in, a, b] w
+$ cp crates/frontend/python/examples/convolution.py .
+$ python convolution.py
+out (2, 8, 8, 4) True
+into (2, 8, 8, 4) True
 ```
 
-It can be divided by the channels that come out. Each chip has half of the filters, all of `x`, and computes half of the result:
+`True` says that the result is the same as with NumPy on one device. This is the model, with the devices:
 
-```console
-$ cat out.place.moonlet
-place conv on G:
-  chip: out
-$ moonlet compile . --topo two-chips --place out -o out.system.moonlet
-.: model convolution, topology two-chips, placement out
-$ moonlet show out.system.moonlet | grep all_ -A 2
-ag1      all_gather conv
-         n:2 row:8 col:8 out:4, gives 1024, holds 2048
-         among 0 1
+```python
+def conv[n, into, out, row, col, a, b](
+    x: {n, into, row, col},
+    w: {out, into, a, b},
+) -> {n, row, col, out}:
+    rows = window(x, row, to=(row, a), before=1, after=1)
+    both = window(rows, col, to=(col, b), before=1, after=1)
+    return dot(both, w, over=(into, a, b))
+
+
+model = build(conv, {"n": 2, "into": 4, "out": 4, "row": 8, "col": 8, "a": 3, "b": 3})
+chips = Topology("chip", node=Level(2, "nvswitch"))
 ```
 
-Or by the channels that go in. Then each chip has only half of `x`, and a part of the sum:
+- **`window`** copies the neighbours of each cell. `to=(row, a)` keeps `row`, and adds an axis `a` for the 3 rows around each one. `before=1, after=1` is a border of one row, which counts as 0.
+- **Two windows,** one after the other, give the 3 × 3 cells around each cell.
+- **`dot`** multiplies them with the filters, and sums over the channels that go in and both axes of the window.
 
-```console
-$ cat in.place.moonlet
-place conv on G:
-  chip: in
-$ moonlet compile . --topo two-chips --place in -o in.system.moonlet
-.: model convolution, topology two-chips, placement in
-$ moonlet show in.system.moonlet | grep all_
-ar1      all_reduce conv  n:2 row:8 col:8 out:4, 2048  among 0 1
+`w` has a filter for each channel that comes out. The axis of the channels that go in is called `into`, because `in` is a word of Python.
+
+The rest of the [file](../../crates/frontend/python/examples/convolution.py) makes a plan for each of the two axes, and runs it:
+
+```python
+    for axis in ("out", "into"):
+        plan = compile(Placement(model, chips, {"chip": axis}))
+        plan.show(f"conv-{axis}.html")
+        with plan.start(w=w) as devices:
+            y = np.asarray(devices.run(x=x))
+        print(axis, y.shape, np.allclose(y, in_numpy(x, w), atol=1e-5))
 ```
+
+## Divided by the channels that come out
+
+Each chip has half of the filters, all of `x`, and computes half of the result:
+
+<!-- page: conv-out.html at step 41 -->
+
+- **step 41**: the `matmul`. A chip reads all windows and half of the filters, and makes half of the channels, `conv.s`.
+- **step 42**: an `all_gather` joins the two halves.
+
+All steps before copy the neighbours of each cell.
+
+## Divided by the channels that go in
+
+Each chip has only half of `x`, and half of each filter:
+
+<!-- page: conv-into.html at step 41 -->
+
+- **step 41**: the same `matmul` sums over the divided axis now. So a chip makes all channels, but only a part of the sum, `conv.p`.
+- **step 42**: an `all_reduce` adds the two parts.
+
+## Which one?
 
 | Divided | A chip loads | A chip sends |
 |---|---|---|
-| `out` | 2336 bytes | 1024 bytes |
-| `in` | 1312 bytes | 2048 bytes |
+| `out` | 2336 bytes: all of `x`, half of `w` | 1024 bytes: half of the result |
+| `into` | 1312 bytes: half of both | 2048 bytes: a part of the whole result |
 
-Both on one page:
-
-```console
-$ moonlet show out.system.moonlet in.system.moonlet --html convolution.html
-convolution.html: open it in a browser
-```
-
-<!-- page: convolution.html at step 41 -->
-
-- **step 41**: `chip:m1`, the product. In the first plan, a chip reads all windows and half of the filters, and makes half of the channels, `conv.s`. In the second one, it reads half of both, and makes a part of the sum, `conv.p`.
-- **step 42**: `nvswitch:ag1` joins two halves in the first plan, and `nvswitch:ar1` adds two parts in the second one.
-
-All steps before copy the neighbours of each cell. The results are the same:
-
-```console
-$ moonlet same out.system.moonlet in.system.moonlet --random 3 | head -1
-seed 3: looks equal
-```
+The first one sends half as much, and the second one needs less memory for `x`.
 
 To divide the image itself, by `row`, a chip needs only the edge rows of its neighbour. Moonlet cannot do that yet: every chip would get all windows. The page about [windows](../models/windows.md) has strides, padding and pooling.

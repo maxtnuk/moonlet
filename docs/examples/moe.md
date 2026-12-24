@@ -1,58 +1,91 @@
 # A mixture of experts
 
-Every token goes through two of eight experts, and each of two chips has four of them. The model can be written in two ways that give the same values:
-
-```console
-$ sed -n '/^# every expert/,/^  return experts/p' examples/moe/moe.logical.moonlet
-# every expert computes every token
-all(x : {tok, hidden}, p : Moe):
-  return (wide(x, p.experts) * shares(x, p.router)) *[expert, ffn] p.experts.down
-
-# an instruction of its own leaves out the experts with the share 0
-chosen(x : {tok, hidden}, p : Moe):
-  e = p.experts
-  return experts(shares(x, p.router), x, e.gate, e.up, e.down, over=expert, hid=hidden, wide=ffn)
-```
-
-- `all` computes every expert for every token, and multiplies by the shares, most of which are 0.
-- `chosen` uses an instruction of its own, `experts`, which leaves out those with the share 0.
-
-The placement is the same line, `chip: expert`, and so is the communication:
-
-```console
-$ moonlet compile examples/moe --place all -o all.system.moonlet
-examples/moe: model moe, topology two-chips, placement all
-$ moonlet compile examples/moe --place chosen -o chosen.system.moonlet
-examples/moe: model moe, topology two-chips, placement chosen
-$ for p in all chosen; do moonlet show $p.system.moonlet | grep all_; done
-ar1      all_reduce all  tok:6 hidden:8, 192  among 0 1
-ar1      all_reduce chosen  tok:6 hidden:8, 192  among 0 1
-```
-
-```console
-$ moonlet show all.system.moonlet --html moe.html
-moe.html: open it in a browser
-```
-
-<!-- page: moe.html at step 8 -->
-
-- **step 4**: `chip:e2` ends `wide`, for all 6 tokens and the 4 experts of the chip.
-- **step 8**: `chip:e5` multiplies it by the `shares`. Most of them are 0, and that work was for nothing.
-- **step 10**: `nvswitch:ar1` adds what the experts of the two chips gave.
-
-What differs is the work. `all` computes 6 × 4 = 24 pairs of a token and an expert on each chip. This is what `chosen` computes:
+Every token goes through two of eight experts, and each of two chips has four of them. The model can be written in two ways that give the same values. What the chips compute is not the same, and nothing in the result shows it:
 
 ```console
 $ cargo build -q --manifest-path examples/moe/Cargo.toml --target-dir moe-target
-$ moonlet split chosen.system.moonlet -o parts
-parts: devices.txt p0.prog system.moonlet
-$ SHOW_WORK=1 moonlet run parts --inputs examples/moe/inputs --results out --device-program chip=moe-target/debug/moe 2>&1 | grep ^experts | sort
+$ cp crates/frontend/python/examples/experts.py .
+$ python experts.py
+every (6, 8) True
+chosen (6, 8) True
+```
+
+`cargo` builds a program for the devices, which this example needs for its own operations. These are the two models, from the [file](../../crates/frontend/python/examples/experts.py):
+
+```python
+@op("""\
+share{*, over}, x{*, hid}, gate{over, wide, hid}, up{over, wide, hid}, \
+down{over, hid, wide} -> {*, hid} sum over, sum wide, whole hid""")
+def experts(
+    share: Tensor,
+    x: Tensor,
+    gate: Tensor,
+    up: Tensor,
+    down: Tensor,
+    *,
+    over: Axis,
+    hid: Axis,
+    wide: Axis,
+): ...
+
+
+# every expert computes every token, and the share of most of them is 0
+def every[tok, hidden, route, expert, ffn](
+    x: {tok, hidden},
+    p: Moe[route, expert, ffn, hidden],
+) -> {tok, hidden}:
+    e = p.experts
+    best = top_softmax(dot(x, p.router, over=hidden), over=route, n=2)
+    share = rename(best, route, to=expert)
+    wide = silu(dot(x, e.gate, over=hidden)) * dot(x, e.up, over=hidden)
+    return dot(wide * share, e.down, over=(expert, ffn))
+
+
+# an operation of its own leaves out the experts with the share 0
+def chosen[tok, hidden, route, expert, ffn](
+    x: {tok, hidden},
+    p: Moe[route, expert, ffn, hidden],
+) -> {tok, hidden}:
+    e = p.experts
+    best = top_softmax(dot(x, p.router, over=hidden), over=route, n=2)
+    share = rename(best, route, to=expert)
+    return experts(share, x, e.gate, e.up, e.down, over=expert, hid=hidden, wide=ffn)
+```
+
+- **`top_softmax`** gives the shares of the two best experts of a token, and 0 for the others. It needs the scores of all experts. So their axis has a name of its own, `route`, until the choice is made, and dividing `expert` does not divide it.
+- **`every`** computes every expert for every token, and multiplies by the shares, most of which are 0.
+- **`chosen`** uses an operation of its own, `experts`, which leaves out those with the share 0. `op` says which axes go in and come out, and `sum over` that a chip with some of the experts has a part of the sum ([more](../python/own-operations.md)).
+
+## What the chips do
+
+The placement of both is the same line, `{"chip": "expert"}`, and so is the communication: one `all_reduce` of 192 bytes.
+
+<!-- page: moe-every.html at step 8 -->
+
+- **step 7**: a `mul` ends `wide`, for all 6 tokens and its 4 experts.
+- **step 8**: a `mul` with the `share`. Most of them are 0, and that work was for nothing.
+- **step 10**: an `all_reduce` adds what the experts of the two chips gave.
+
+In the other plan, one step does the work of these:
+
+<!-- page: moe-chosen.html at step 4 -->
+
+- **step 4**: `experts` computes only what was chosen.
+- **step 5**: the same `all_reduce` as before.
+
+## How much work
+
+`every` computes 6 × 4 = 24 pairs of a token and an expert on each chip. The program of the devices can say how many `chosen` computes:
+
+```console
+$ export SHOW_WORK=1
+$ python experts.py 2>&1 | grep ^experts | sort
 experts 0 to 3: 5 of 24 pairs of a token and an expert computed
 experts 4 to 7: 7 of 24 pairs of a token and an expert computed
 ```
 
-How the 12 pairs fall on the chips depends on the tokens.
+Together these are the 12 that are needed, and not 48. How they fall on the chips depends on the tokens.
 
-**The price of `chosen`:** its formula is now in Rust and not in the model, so `moonlet same` and `moonlet follow` cannot look inside.
+**The price of `chosen`:** its formula is now in the program of the devices and not in the model, so nothing that compares a plan with a model or a PyTorch program can look inside.
 
 The [README of the example](../../examples/moe/README.md) has a third way, in which the weights travel instead of the results, and the definition of `experts`.
