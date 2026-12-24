@@ -65,6 +65,17 @@ fn what_the_compiler_makes(place: &str) {
     }
 }
 
+/// Every device gets a piece of the same value, only along another axis.
+#[test]
+fn pieces_for_each_other() {
+    let model = flat("f(x : {t:4, h:4}):\n  a = softmax(x, over=h)\n  return softmax(a, over=t)\n");
+    let topology = moonlet::Topology::parse("t", "level chip device\nlevel node = chip × 2  nvswitch bw=900\n").unwrap();
+    let cx = Context::new(Placement::parse("place f on G:\n  chip: t\n  a → chip: h\n").unwrap(), topology);
+    let Ir::System(s) = Pipeline::standard().run(&cx, model.clone(), None).unwrap().ir else { unreachable!() };
+    assert!(s.to_string().contains("all_to_all a "), "{s}");
+    assert_eq!(same(&model, "f", &s, &Instructions::standard(), &[]), Ok(Answer::Same(Same::default())), "{s}");
+}
+
 /// A model that returns two values, and a system that returns `all` of them.
 #[test_case("y, k", None; "in the order of the model")]
 #[test_case("k, y", Some("unproven: the plan returns k, which is k in the model, but the model returns y"); "in another order")]

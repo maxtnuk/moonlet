@@ -3,7 +3,7 @@
 use crate::Place;
 use moonlet::{Name, ParseError};
 use moonlet_compile::Mistake;
-use moonlet_logical::Pos;
+use moonlet_logical::{Help, Pos};
 use pyo3::prelude::*;
 
 fn place(p: Pos, text: &str) -> Option<Place> {
@@ -18,6 +18,10 @@ pub(crate) enum Words {
 }
 
 impl Words {
+    fn all(help: Vec<Help>) -> Vec<Vec<Words>> {
+        help.into_iter().map(|h| h.0.into_iter().map(Words::of).collect()).collect()
+    }
+
     fn of(w: moonlet_logical::Words) -> Words {
         match w {
             moonlet_logical::Words::Text(s) => Words::Text(s),
@@ -54,6 +58,9 @@ pub(crate) struct Gathered {
     at_most: bool,
     repeated: bool,
     line: Option<Words>,
+    /// With which less is sent.
+    less: Option<Words>,
+    help: Vec<Vec<Words>>,
 }
 
 impl Problem {
@@ -68,7 +75,7 @@ impl Problem {
             warning: p.warning,
             message: p.message,
             place: place(p.pos, text),
-            help: p.help.into_iter().map(|h| h.0.into_iter().map(Words::of).collect()).collect(),
+            help: Words::all(p.help),
             calls: p.calls.into_iter().map(|(function, at)| (function, place(at, text))).collect(),
             divided: vec![],
         }
@@ -106,6 +113,7 @@ impl Gathered {
         let names = |all: &[Name]| all.iter().map(|n| n.to_string()).collect();
         Gathered {
             message: g.to_string(),
+            help: Words::all(g.help()),
             place: place(g.site.pos, model),
             calls: g.site.calls.iter().map(|(function, at)| (function.clone(), place(*at, model))).collect(),
             axes: names(&g.axes),
@@ -116,6 +124,7 @@ impl Gathered {
             at_most: g.at_most,
             repeated: g.repeated,
             line: g.line.as_ref().map(|l| Words::of(l.into())),
+            less: g.less.as_ref().map(|(l, _)| Words::of(l.into())),
         }
     }
 }

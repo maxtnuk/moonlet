@@ -279,7 +279,7 @@ const SWAP: &str = "f(x : {t:8, h:6}, w : {h, o:4}):\n  a = softmax(x, over=h)\n
 const LAYERS_THAT_SWAP: &str = "layer(x, w):\n  a = softmax(x, over=h) * w\n  b = softmax(a, over=t)\n  return x + b\n\nf(x : {t:8, h:6}, w : {n:3, h}):\n  y = repeat layer over n (x ; w)\n  return silu(y)\n";
 
 /// Values that the placement divides again, or gathers.
-#[test_case(SWAP, "  chip: t\n  a → chip: h\n", &["all_gather a ", "softmax a.whole1[t, h/chip]"]; "another axis")]
+#[test_case(SWAP, "  chip: t\n  a → chip: h\n", &["all_to_all a group=chip from=t to=h ", "softmax a.again1[t, h/chip]"]; "another axis")]
 #[test_case(SWAP, "  node,chip: t\n  a → node,chip: h\n", &["a.whole1 axis=h 6→8", "softmax a.pad1[t, h/(node·chip)]"]; "with new padding")]
 #[test_case(SWAP, "  node,chip: t\n  a → chip: h\n", &["a.whole1 : {t:8/node, h:6}", "softmax a.whole2[t, h/chip]"]; "over one of two levels")]
 #[test_case(SWAP, "  node: h\n  chip: t\n  a, b → whole\n  x → node,chip: t\n", &["all_gather a.g"]; "several lines")]
@@ -293,7 +293,7 @@ const LAYERS_THAT_SWAP: &str = "layer(x, w):\n  a = softmax(x, over=h) * w\n  b 
 #[test_case(SWAP, "  w → chip: o\n  chip: t\n", &["w[h, o/chip]", "f.s : {t:8, o:4/chip}"]; "an input that is whole")]
 #[test_case(HEADS, "  chip: t\n  attention.k, attention.v → whole\n", &["all_gather attention_k ", "all_gather attention_v "]; "attention")]
 #[test_case(HEADS_IN_LAYERS, "  node: n\n  chip: t\n  attention.k → whole\n", &["ag1@1: all_gather attention_k@1 ", ": send "]; "attention in layers on several nodes")]
-#[test_case(LAYERS_THAT_SWAP, "  chip: t\n  layer.a → chip: h\n  layer.b → chip: t\n  y → chip: h\n", &["all_gather a@1 ", "all_gather b@1 "]; "in layers")]
+#[test_case(LAYERS_THAT_SWAP, "  chip: t\n  layer.a → chip: h\n  layer.b → chip: t\n  y → chip: h\n", &["all_to_all a@1 ", "all_to_all b@1 "]; "in layers")]
 #[test_case("f(x : {t:8, h:4}):\n  y = softmax(x, over=h)\n  return y\n", "  node,chip: t\n  y → chip: h\n", &["all_gather f.s ", "all_gather f.whole1 "]; "the result")]
 fn changed_values(model: &str, lines: &str, has: &[&str]) {
     let model = if model.contains("attention") { format!("{ATTENTION}{model}") } else { model.to_string() };

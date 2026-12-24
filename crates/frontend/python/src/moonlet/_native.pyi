@@ -52,6 +52,11 @@ class Gathered:
     def repeated(self) -> bool: ...
     @property
     def line(self) -> tuple[str, str] | None: ...
+    @property
+    def less(self) -> tuple[str, str] | None: ...
+    @property
+    def help(self) -> list[list[str | tuple[str, str]]]:
+        """As in `Problem`."""
 
 @final
 class Definition:

@@ -224,12 +224,21 @@ impl Draft<'_> {
         let plan = self.plan;
         let name = &self.body.values[v].name;
         for (k, (level, a)) in how.levels.iter().enumerate() {
+            let digits: Vec<DigitId> = shape.axis(*a).iter().flat_map(|x| &x.digits).copied().filter(|d| plan.digits[*d].level == *level).collect();
             let devices = shape.join(plan, *level, *a);
-            let attrs = vec![Attr::Group(ReduceGroup::Level(plan.levels[*level].name.clone())), Attr::Axis(plan.axes[*a].name.clone()), Attr::Order((0..devices).collect())];
-            let id = self.count(Series::Gather);
+            if let Some(to) = how.again(*level, *a) {
+                shape.axes.iter_mut().filter(|x| x.axis == to).for_each(|x| x.digits.extend(&digits));
+            }
+            let (group, axis, order) = (Attr::Group(ReduceGroup::Level(plan.levels[*level].name.clone())), |a: AxisId| Attr::Axis(plan.axes[a].name.clone()), Attr::Order((0..devices).collect()));
+            let (series, name_of, between, attrs) = match how.again(*level, *a) {
+                Some(to) => (Series::Exchange, "all_to_all", "x", vec![group, axis(*a), axis(to), order]),
+                None => (Series::Gather, "all_gather", "g", vec![group, axis(*a), order]),
+            };
+            let id = self.count(series);
             let last = k + 1 == how.levels.len() && how.trimmed.is_empty();
-            let name = if last { result.clone() } else { named(name, Some(&format!("g{}", id.1))) };
-            let op = self.op(v, "all_gather", attrs)?;
+            // each series counts for itself, so ag1 and aa1 can both make a part of one value
+            let name = if last { result.clone() } else { named(name, Some(&format!("{between}{}", id.1))) };
+            let op = self.op(v, name_of, attrs)?;
             self.push(v, self.link(&op, None)?, op, id, (name, plan.shape_type(&shape)));
         }
         for (k, a) in how.trimmed.iter().enumerate() {

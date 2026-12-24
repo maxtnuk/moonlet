@@ -1,7 +1,9 @@
 mod check;
+mod exchange;
 mod gathers;
 mod show;
 
+pub(crate) use exchange::exchange;
 pub use gathers::Gathered;
 
 use crate::plan::Plan;
@@ -53,6 +55,15 @@ pub(crate) struct Gathering {
     pub(crate) levels: Vec<(LevelId, AxisId)>,
     /// After that.
     pub(crate) trimmed: Vec<AxisId>,
+    /// Those of `levels` that divide another axis then, so that a device does not have all of the value: `all_to_all`.
+    pub(crate) again: Vec<Again>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Again {
+    pub(crate) level: LevelId,
+    pub(crate) from: AxisId,
+    pub(crate) to: AxisId,
 }
 
 impl Gathering {
@@ -60,6 +71,10 @@ impl Gathering {
         let gone = |a: &AxisId| self.levels.iter().any(|(_, x)| x == a) || self.trimmed.contains(a);
         let axis = |x: &Extent| if gone(&x.axis) { Extent { axis: x.axis, digits: vec![], padded: None } } else { x.clone() };
         Shape { axes: had.axes.iter().map(axis).collect(), ..had.clone() }
+    }
+
+    pub(crate) fn again(&self, level: LevelId, from: AxisId) -> Option<AxisId> {
+        self.again.iter().find(|a| (a.level, a.from) == (level, from)).map(|a| a.to)
     }
 
     pub(crate) fn is_empty(&self) -> bool {

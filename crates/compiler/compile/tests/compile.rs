@@ -611,18 +611,18 @@ fn passes_have_to_fit() {
     let names = |p: &Pipeline| p.passes().into_iter().map(|p| p.name).collect::<Vec<_>>();
     assert_eq!(p.push(Rename("y")).unwrap_err().to_string(), "the pass rename reads the logical IR, but time before it makes the plan");
     assert_eq!(p.insert_before("conditions", Break(false)).unwrap_err().to_string(), "the pass break makes the plan, but conditions after it reads the logical IR");
-    assert_eq!(p.insert_after("nothing", Break(false)).unwrap_err().to_string(), "there is no pass nothing. There is conditions, divide, locate, loops, lower, time");
-    assert!(matches!(p.insert_after("nothing", Break(false)), Err(PipelineError::NoPass { known, .. }) if known == ["conditions", "divide", "locate", "loops", "lower", "time"]));
+    assert_eq!(p.insert_after("nothing", Break(false)).unwrap_err().to_string(), "there is no pass nothing. There is conditions, divide, exchange, locate, loops, lower, time");
+    assert!(matches!(p.insert_after("nothing", Break(false)), Err(PipelineError::NoPass { known, .. }) if known == ["conditions", "divide", "exchange", "locate", "loops", "lower", "time"]));
     p.push(Break(false)).unwrap();
     assert_eq!(p.push(Break(false)).unwrap_err().to_string(), "there is a pass break already");
     p.insert_before("conditions", Rename("y")).unwrap();
-    assert_eq!(names(&p), ["rename", "conditions", "divide", "locate", "loops", "lower", "time", "break"]);
+    assert_eq!(names(&p), ["rename", "conditions", "divide", "exchange", "locate", "loops", "lower", "time", "break"]);
 
     let (cx, model) = four_chips("f(x : {t:8}):\n  y = silu(x)\n  return y\n", "  chip: t\n");
     let mut seen = vec![];
     let done = p.watch(&cx, model.clone(), Some("lower"), &mut |name, ir| seen.push((name.to_string(), ir.kind().to_string()))).unwrap();
-    assert_eq!(seen.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect::<Vec<_>>(), [("rename", "logical IR"), ("conditions", "logical IR"), ("divide", "divided IR"), ("locate", "divided IR"), ("loops", "divided IR"), ("lower", "plan")]);
-    assert_eq!(done.times.iter().map(|t| t.0.as_str()).collect::<Vec<_>>(), ["rename", "conditions", "divide", "locate", "loops", "lower"]);
+    assert_eq!(seen.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect::<Vec<_>>(), [("rename", "logical IR"), ("conditions", "logical IR"), ("divide", "divided IR"), ("exchange", "divided IR"), ("locate", "divided IR"), ("loops", "divided IR"), ("lower", "plan")]);
+    assert_eq!(done.times.iter().map(|t| t.0.as_str()).collect::<Vec<_>>(), ["rename", "conditions", "divide", "exchange", "locate", "loops", "lower"]);
     // the wrong kind at the start
     let system = system((cx.clone(), model.clone()));
     assert_eq!(p.run(&cx, system, None).unwrap_err().to_string(), "the pass rename reads the logical IR, but it is given the plan");
@@ -861,6 +861,22 @@ fn an_element_type_from_outside(model: &str, want: &[&str]) {
 fn cells_that_share_a_scale_stay_together(model: &str, lines: &str, want: &str) {
     let e = refused(scaled(model, lines));
     assert!(e.contains(want), "{e}");
+}
+
+/// `ag1`, `aa1` and `tr1` make one value after the other, and none of them has the name of another.
+#[test]
+fn gathered_exchanged_and_trimmed() {
+    let topology = "level chip device\nlevel node = chip × 4  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n";
+    let cx = Context::new(moonlet_compile::Placement::parse("place f on G:\n  node,chip: w\n  a → node: t\n").unwrap(), moonlet::Topology::parse("g", topology).unwrap());
+    let s = system((cx, flat("f(x : {t:2, w:12}):\n  a = softmax(x, over=t)\n  return softmax(a, over=w)\n"))).to_string();
+    assert!(["→ a.g1 ", "→ a.x1 ", "→ a.again1 "].iter().all(|n| s.contains(n)), "{s}");
+}
+
+/// Four neighbours are on one chip before and after it, so no scale is sent in pieces.
+#[test]
+fn groups_are_sent_whole() {
+    let s = system(scaled("f(w : {t:8, h:16}):\n  a = convert(w, to=grouped(h))\n  return softmax(convert(a, to=f32), over=t)\n", "  chip: t\n  a → chip: h\n"));
+    assert!(s.to_string().contains("all_to_all a ") && made(&s).contains(&"a.again1 grouped(h)".to_string()), "{s}");
 }
 
 /// A line of the placement names the weight, and not one of its layers, which have no names of their own in the plan.

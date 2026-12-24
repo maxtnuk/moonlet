@@ -159,8 +159,20 @@ impl Part<'_> {
             Some(c) => format!("the placement says {}", self.ir.plan.change(c)),
             None => format!("the next step cannot read the pieces of {}", self.name(from)),
         };
-        writeln!(f, "      {why}: all_gather of {}", self.levels(how))?;
+        writeln!(f, "      {why}: {}", self.exchanges(how))?;
         how.trimmed.iter().try_for_each(|a| writeln!(f, "      {} is padded in it, and the added cells are not needed: trim", self.axis(*a)))
+    }
+
+    /// What each level does, in this order.
+    fn exchanges(&self, how: &Gathering) -> String {
+        if how.again.is_empty() {
+            return format!("all_gather of {}", self.levels(how));
+        }
+        let one = |(l, a): &(LevelId, AxisId)| match how.again(*l, *a) {
+            Some(to) => format!("all_to_all from {} to {} over {}", self.axis(*a), self.axis(to), self.level(*l)),
+            None => format!("all_gather of {} over {}", self.axis(*a), self.level(*l)),
+        };
+        how.levels.iter().map(one).collect::<Vec<_>>().join(", then ")
     }
 
     /// `tok over chip, then tok over node`, and why in this order.

@@ -42,6 +42,7 @@ fn shows(text: &str, block: &str) -> bool {
 #[test_case(OVERVIEW, &["flatten", "divide", "lower"]; "overview")]
 #[test_case(include_str!("conditions.rs"), &["flatten", "conditions"]; "conditions")]
 #[test_case(include_str!("divide/mod.rs"), &["flatten", "divide"]; "divide")]
+#[test_case(include_str!("exchange.rs"), &["divide", "exchange"]; "exchange")]
 #[test_case(include_str!("locate.rs"), &["divide", "locate"]; "locate")]
 #[test_case(include_str!("loops.rs"), &["locate", "loops"]; "loops")]
 #[test_case(include_str!("lower/mod.rs"), &["divide", "lower", "lower"]; "lower")]
@@ -71,6 +72,7 @@ fn tables() {
 
 #[test_case(include_str!("conditions.rs"); "conditions")]
 #[test_case(include_str!("divide/mod.rs"); "divide")]
+#[test_case(include_str!("exchange.rs"); "exchange")]
 #[test_case(include_str!("locate.rs"); "locate")]
 #[test_case(include_str!("loops.rs"); "loops")]
 #[test_case(include_str!("lower/mod.rs"); "lower")]
