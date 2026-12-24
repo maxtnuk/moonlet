@@ -1,5 +1,3 @@
-//! Expressions that make one value.
-
 use super::body::{Body, Claim, Draft, Entry, Repeat, Scope, Slot, Wish, Work};
 use super::value::{same_axes, Made, Tensor, Val};
 use super::{Checker, Reported, Res, MAX_AXES, MAX_DEPTH};
@@ -14,7 +12,7 @@ use std::rc::Rc;
 use std::vec::IntoIter;
 
 impl<'a> Checker<'a> {
-    /// Makes a value. `label` is what to call it if it has no name of its own.
+    /// `label` is what to call it if it has no name of its own.
     pub(super) fn make(&mut self, w: &mut Work, label: &str, pos: Pos, made: Made, reads: Vec<usize>, make: impl Fn(&[String], &[String]) -> Compute + 'static) -> Res<Val> {
         Ok(self.make_all(w, label, pos, vec![made], reads, make)?.remove(0))
     }
@@ -32,7 +30,6 @@ impl<'a> Checker<'a> {
         b.steps.push(Draft { outputs: (first..b.values.len()).collect(), reads, make: Box::new(make), layers: sc.layers.clone(), site: sc.site(pos) });
         Ok(outputs.into_iter().enumerate().map(|(n, (axes, elem))| Val::Tensor(Tensor { id: first + n, axes, elem: Some(elem), weight: None, parts: vec![] })).collect())
     }
-    /// Notes that a value is read as it is.
     pub(super) fn whole(&mut self, sc: &Scope, b: &mut Body, t: &Tensor, pos: Pos) -> Res<()> {
         if let Some((axis, (from, to))) = t.parts.first() {
             let p = Problem::error(pos, format!("this weight has only {axis} {from} to {to}")).help(format!("use it in repeat … over {axis}[{from}..{to}]"));
@@ -41,7 +38,7 @@ impl<'a> Checker<'a> {
         b.read(t.id);
         Ok(())
     }
-    /// One entry of an axis. That of an input is an input of its own.
+    /// That of an input is an input of its own.
     pub(super) fn entry(&mut self, sc: &Scope, b: &mut Body, t: &Tensor, axis: &str, n: usize, pos: Pos) -> Res<Tensor> {
         self.can_divide(sc, pos, t, axis)?;
         let input = b.input_of.get(&t.id).map(|i| (*i, vec![]));
@@ -87,12 +84,11 @@ impl<'a> Checker<'a> {
         Ok(e)
     }
 
-    /// The next part, which has to be one value.
     fn next(&mut self, e: &Expr, w: &mut Work) -> Res<Val> {
         let mut all = w.parts.next().unwrap_or(Err(Reported))?;
         if all.len() == 1 { Ok(all.remove(0)) } else { Err(self.fail(w.scope, e.pos, format!("one value is needed here, but this has {}", all.len()))) }
     }
-    /// The next part, which has to be one tensor that is read as it is.
+    /// It has to be one tensor, and is read as it is.
     pub(super) fn one(&mut self, e: &Expr, w: &mut Work) -> Res<Tensor> {
         let sc = w.scope;
         match self.next(e, w)? {
@@ -113,7 +109,6 @@ impl<'a> Checker<'a> {
         let (x, y) = (self.one(a, w), self.one(c, w));
         Ok((x?, y?))
     }
-    /// The next parts, as arguments of a call.
     pub(super) fn arguments(&mut self, args: &[Expr], w: &mut Work) -> Res<Vec<Val>> {
         let all: Vec<Res<Val>> = args.iter().map(|a| self.next(a, w)).collect();
         all.into_iter().collect()
@@ -142,8 +137,7 @@ impl<'a> Checker<'a> {
         let all: Vec<Res<Vec<Val>>> = all.into_iter().map(|e| self.eval(e, b, sc, None)).collect();
         all.into_iter()
     }
-    /// Evaluates an expression whose parts are evaluated. This is not in `eval`, to need little of the stack for each
-    /// expression in an expression.
+    /// Not in `eval`, to need little of the stack for each expression in an expression.
     fn apply(&mut self, e: &'a Expr, w: &mut Work) -> Res<Vec<Val>> {
         let v = match &e.kind {
             ExprKind::Path(p) => self.path(p, w.scope)?,

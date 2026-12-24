@@ -28,7 +28,7 @@ fn elem(i: &mut In) -> Res<Elem> {
     Ok(Elem { dtype, along })
 }
 
-/// An element type, if a name comes next.
+/// Only if a name comes next.
 fn maybe_elem(i: &mut In) -> Res<Option<Elem>> {
     // a name and : is the next input, after a comma that is missing. At the end of the line, the : ends a head
     let input = peek(opt((ident, t(":"), any))).parse_next(i)?.is_some();
@@ -189,7 +189,6 @@ fn import(line: &str) -> Option<&str> {
     (matches!(word, "use" | "import" | "from" | "include") && !other).then_some(word)
 }
 
-/// What someone probably wanted who wrote `rest` where it cannot be read.
 fn guess(rest: &str, line: &str) -> &'static str {
     let first = line.split_whitespace().next().unwrap_or("");
     match rest.chars().next() {

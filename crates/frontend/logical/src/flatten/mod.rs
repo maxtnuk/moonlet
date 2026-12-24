@@ -36,7 +36,6 @@ use std::sync::Arc;
 const MAX_CALLS: usize = 48;
 /// `params` groups inside groups.
 const MAX_GROUPS: usize = 32;
-/// Axes of one value.
 const MAX_AXES: usize = 64;
 /// Expressions inside expressions, also through calls. Walking them uses the stack.
 const MAX_DEPTH: usize = 250;
@@ -84,7 +83,7 @@ pub fn flatten_with(file: &File, options: Options, dtypes: &DTypes) -> Result<(F
     Err(errors)
 }
 
-/// The mistake is already in the list. Whatever depends on it is not looked at.
+/// The mistake is already in the list, so whatever depends on it is not looked at.
 struct Reported;
 
 type Res<T> = Result<T, Reported>;
@@ -109,10 +108,10 @@ struct Checker<'a> {
     places: HashSet<Option<usize>>,
     errors: usize,
     flat: Flat,
-    /// Functions and shapes that are in `flat`.
+    /// By name and shapes.
     done: HashSet<String>,
     names: HashSet<String>,
-    /// Names used in repeated functions. The same name in two of them would be the same value in some layer.
+    /// The same name in two repeated functions would be the same value in some layer.
     repeated_names: HashSet<String>,
     visited: HashSet<&'a str>,
     depth: usize,

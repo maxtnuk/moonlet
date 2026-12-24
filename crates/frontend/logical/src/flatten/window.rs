@@ -1,5 +1,3 @@
-//! `window`: for each entry of an axis its neighbours, as an axis of their own.
-
 use super::body::Work;
 use super::value::Val;
 use super::{Checker, Res};

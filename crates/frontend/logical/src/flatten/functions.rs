@@ -6,10 +6,10 @@ use crate::flat::{Compute, FlatFunction, FlatInput, LineName, Site, Step, Value,
 use crate::syntax::{Function, ItemKind, Layers, Pos, StatementKind, RESERVED};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-/// The name of a function in the flat program, its results, and for each tensor that it gets the inputs that it became.
+/// The name in the flat program, the results, and for each tensor that it gets the inputs that it became.
 pub(super) type Layer = (String, Vec<Tensor>, Vec<Vec<Part>>);
 
-/// What the program had before a function that may have to be taken out again.
+/// To take a function out again.
 pub(super) struct Before {
     functions: usize,
     names: HashSet<String>,
@@ -69,7 +69,6 @@ impl<'a> Checker<'a> {
         Before { functions: self.flat.functions.len(), names: self.names.clone(), repeated_names: self.repeated_names.clone(), done: self.done.clone() }
     }
 
-    /// Takes out the functions that came after that.
     pub(super) fn back_to(&mut self, b: Before) {
         self.flat.functions.truncate(b.functions);
         (self.names, self.repeated_names, self.done) = (b.names, b.repeated_names, b.done);
@@ -130,7 +129,6 @@ impl<'a> Checker<'a> {
         Ok((name, returned, parts))
     }
 
-    /// Gives out the names and adds the function to the result.
     fn finish(&mut self, name: String, b: Body, returned: &[Tensor], site: Site) {
         let mut order: Vec<usize> = (0..b.values.len()).collect();
         order.sort_by_key(|&i| (b.values[i].wish.claim, i));
@@ -176,7 +174,6 @@ impl<'a> Checker<'a> {
         self.flat.functions.push(f);
     }
 
-    /// `wish` is the name for its result.
     pub(super) fn body(&mut self, g: &'a Function, b: &mut Body, mut sc: Scope, wish: Option<Wish>) -> Res<Vec<Val>> {
         self.visited.insert(g.name.as_str());
         let claim = if sc.called { Claim::Called } else { Claim::Own };
@@ -264,7 +261,7 @@ impl<'a> Checker<'a> {
         Err(Reported)
     }
 
-    /// Compares a type written down, as a value, with what is there.
+    /// `want` is the type written down, as a value.
     pub(super) fn fits(&mut self, want: &Val, v: &Val, pos: Pos, what: &str, sc: &Scope) -> Res<()> {
         match (want, v) {
             (_, Val::Unknown) => Err(Reported),

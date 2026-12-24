@@ -4,7 +4,6 @@ use crate::error::{shape, Problem, MAX_PROBLEMS};
 use crate::syntax::{Ident, Pos};
 use moonlet::near;
 
-/// A size that is not a number, for a message.
 pub(super) fn quoted(symbol: &str) -> String {
     format!("'{}'", crate::reading::short(symbol))
 }
@@ -28,7 +27,6 @@ impl<'a> Checker<'a> {
             self.problems.push(Problem { warning: true, ..Problem::error(pos, message) });
         }
     }
-    /// A name that does not exist among `all`.
     pub(super) fn unknown<'b>(&mut self, calls: &[(String, Pos)], pos: Pos, message: String, word: &str, all: impl Iterator<Item = &'b str>) -> Reported {
         let mut p = Problem::error(pos, message);
         if let Some(n) = near(word, all) {

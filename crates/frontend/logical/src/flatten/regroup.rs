@@ -1,4 +1,4 @@
-//! `unflatten` and `flatten`: one axis becomes several, or several become one. What is checked here holds for every machine.
+//! What is checked here holds for every machine.
 
 use super::body::{Scope, Work};
 use super::value::{Tensor, Val};
@@ -50,7 +50,7 @@ impl<'a> Checker<'a> {
         Err(self.report(p.help(format!("use another axis, or write a number in the dim line of {axis}")), &sc.calls))
     }
 
-    /// What `unflatten` and `cut` read: a value, and the new axes, as they are written and as they are called here.
+    /// The new axes as they are written, and as they are called here.
     pub(super) fn apart<'e>(&mut self, value: &Expr, axis: &Ident, to: &'e [AxisSize], what: &str, w: &mut Work) -> Res<(Tensor, Vec<(&'e Ident, String)>)> {
         let sc = w.scope;
         let t = self.one(value, w)?;

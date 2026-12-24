@@ -35,7 +35,6 @@ use crate::syntax::Reach;
 use moonlet::{Attr, Decimal};
 use std::fmt::{self, Display, Formatter};
 
-/// One end of the axis that windows are made of.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Edge {
     Before(Reach),
@@ -109,13 +108,12 @@ impl Rewriter<'_> {
         }
     }
 
-    /// The positions of an axis times a number, or times its negative.
+    /// Times the negative of `by` if `negative`.
     fn scaled(&mut self, s: &Step, axis: &str, by: usize, negative: bool) -> String {
         let at = self.position(s, axis);
         self.with(s, "scale", "scale", at, if negative { -(by as i64) } else { by as i64 })
     }
 
-    /// Adds no line if the number changes nothing.
     fn with(&mut self, s: &Step, op: &str, label: &str, x: String, by: i64) -> String {
         if (op, by) == ("scale", 1) || (op, by) == ("offset", 0) {
             return x;
@@ -129,7 +127,7 @@ impl Rewriter<'_> {
         self.flat.sizes.iter().find(|(a, _)| a == axis).map(|(_, n)| *n)
     }
 
-    /// Another name for an axis, which no value of the program has. It is the same one each time.
+    /// No value of the program has it. It is the same one each time.
     fn new_axis(&mut self, of: &str) -> String {
         if let Some((a, _)) = self.axes.iter().find(|(_, x)| *x == of) {
             return a.clone();

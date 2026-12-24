@@ -1,4 +1,4 @@
-//! Calls of operations. What one takes and gives is asked of its definition, with the function that the verifier uses.
+//! What an operation takes and gives is asked of its definition, with the function that the verifier uses.
 
 use super::body::{Scope, Work};
 use super::numbers::INFINITY;
@@ -62,7 +62,7 @@ impl<'a> Checker<'a> {
         self.make_all(w, name.as_str(), name.pos, made, ids, move |_, r| Compute::Op { def: def.clone(), inputs: r.to_vec(), attrs: attrs.clone() })
     }
 
-    /// Whether a call is of `which`, a function that no definition describes, and not of something that the file calls so.
+    /// `which` has no definition, and the file can have a function with this name.
     pub(super) fn built_in(&self, name: &Ident, which: &str) -> bool {
         name.as_str() == which && !self.functions.contains_key(which) && !self.operations.contains_key(which)
     }
@@ -93,7 +93,7 @@ impl<'a> Checker<'a> {
         self.make(w, "outer", name.pos, (x.all_axes(&y), elem), vec![x.id, y.id], |_, r| Compute::Outer(r[0].clone(), r[1].clone()))
     }
 
-    /// What the call says by name, in the order of the definition.
+    /// In the order of the definition.
     fn attributes(&mut self, name: &Ident, def: &OpDef, read: &[Tensor], named: &[Named], sc: &Scope) -> Res<Vec<Attr>> {
         let keys: Vec<(&str, AttrKind)> = def.attributes().collect();
         let mut found: Vec<Option<Attr>> = vec![None; keys.len()];
@@ -142,7 +142,7 @@ impl<'a> Checker<'a> {
         if def.takes(n) { Ok(n) } else { Err(self.fail(sc, named.name.pos, format!("{} has to be finite, because the op line of {} says linear", named.name, def.name()))) }
     }
 
-    /// What the definition says of the results, if one device has all of every value.
+    /// As if one device had all of every value.
     fn results(&mut self, pos: Pos, def: &Arc<OpDef>, read: &[Tensor], attrs: &[Attr], sc: &Scope) -> Res<Vec<Made>> {
         // what a standard operation says about sizes, such as an odd one, the compiler says too, and with the placement
         let sizes = !ops::standard().contains_key(def.name());
@@ -159,7 +159,7 @@ impl<'a> Checker<'a> {
         Ok(made)
     }
 
-    /// The type of a value in the IR if nothing is divided, with the sizes that are known or without them.
+    /// As if nothing were divided.
     fn whole_type(&self, t: &Tensor, sizes: bool) -> Type {
         // whether an operation can work on an axis with an upper bound is for the compiler to say
         let size = |a: &String| self.sizes.get(a).filter(|_| sizes).map_or(Size::Unknown, |n| Size::Exact(*n));

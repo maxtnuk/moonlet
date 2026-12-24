@@ -10,13 +10,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::vec::IntoIter;
 
-/// Which names get their wish if several values want the same one. The others get `_2`, `_3`, ….
+/// If several values want the same name, the first of these gets it. The others get `_2`, `_3`, ….
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Claim {
     Input,
-    /// Written in the function itself.
     Own,
-    /// Written in a function called.
     Called,
     Made,
 }
@@ -38,10 +36,9 @@ pub(super) struct Slot {
     pub(super) written: Vec<LineName>,
 }
 
-/// Gives the computation from the names of the outputs and of the values read.
 pub(super) type Make = Box<dyn Fn(&[String], &[String]) -> Compute>;
 
-/// A computation that refers to values by index.
+/// Refers to values by index, because names are given out last.
 pub(super) struct Draft {
     pub(super) outputs: Vec<usize>,
     /// The inputs, in the order of the fields of [`Compute`].
@@ -54,17 +51,16 @@ pub(super) struct Draft {
 pub(super) struct Weight {
     pub(super) id: usize,
     pub(super) path: String,
-    /// The entries that are used by themselves.
+    /// The entries that are used by themselves, and not only with the whole input.
     pub(super) entries: BTreeMap<Part, Entry>,
-    /// The axes of `entries` in a group, where all have them in this order.
+    /// For a group: the order of the axes, which is the same in all of `entries`.
     pub(super) order: Vec<String>,
     /// Also used as a whole.
     pub(super) whole: bool,
 }
 
-/// One entry of an input, which can be one of several axes.
+/// Along one axis or several.
 pub(super) struct Entry {
-    /// Its value index.
     pub(super) id: usize,
     /// Whether something reads it as it is.
     pub(super) read: bool,
@@ -77,7 +73,7 @@ impl Weight {
         is_direct(&self.path)
     }
 
-    /// The inputs of the flat function that this becomes, with their value indices: all of it, or single entries.
+    /// With their value indices: all of it, or single entries.
     pub(super) fn parts(&self) -> impl Iterator<Item = (&[(String, usize)], usize)> {
         let all = self.whole || self.entries.is_empty();
         let entries = self.entries.iter().filter(|(_, e)| e.read || !e.divided);
@@ -92,7 +88,6 @@ impl Body {
         i.is_some_and(|i| !self.inputs[*i].is_direct())
     }
 
-    /// Notes that a value is read as it is.
     pub(super) fn read(&mut self, id: usize) {
         self.values[id].used = true;
         if let Some(i) = self.input_of.get(&id) {
@@ -104,7 +99,7 @@ impl Body {
     }
 }
 
-/// All of an input, or the entry of it that has these numbers along these axes.
+/// Axes and numbers, `[(layer, 3)]`. Empty for all of an input.
 pub(super) type Part = Vec<(String, usize)>;
 
 #[derive(Default)]
@@ -117,12 +112,12 @@ pub(super) struct Body {
     pub(super) entry_of: HashMap<usize, (usize, Part)>,
     pub(super) steps: Vec<Draft>,
     pub(super) prefixes: HashMap<String, usize>,
-    /// The tensors that were made of the values of all layers, by the numbers of these values.
+    /// By the numbers of the values of all layers, so that a stack read twice is made once.
     pub(super) stacks: HashMap<Vec<usize>, Tensor>,
     pub(super) repeated: bool,
 }
 
-/// Where in the file we are, while functions are written out.
+/// Where in the file we are.
 #[derive(Clone)]
 pub(super) struct Scope {
     pub(super) vars: HashMap<String, Val>,
@@ -134,7 +129,7 @@ pub(super) struct Scope {
     pub(super) axes: Rc<HashMap<String, String>>,
     /// The functions we are in, and where each was called. Outermost first.
     pub(super) calls: Vec<(String, Pos)>,
-    /// The same as a [`Site`] has them.
+    /// `calls` as a [`Site`] has them.
     pub(super) led: Arc<[(String, Pos)]>,
     /// In a function that was called, not in the one being flattened.
     pub(super) called: bool,
@@ -155,19 +150,17 @@ impl Scope {
     }
 }
 
-/// An expression that is being written out.
 pub(super) struct Work<'w> {
-    /// The values of the expressions in it that have not been used yet, in the order of the text.
+    /// In the order of the text.
     pub(super) parts: IntoIter<Res<Vec<Val>>>,
     pub(super) body: &'w mut Body,
     pub(super) scope: &'w Scope,
-    /// The name for its value. The next value that is made takes it.
+    /// The next value that is made takes it.
     pub(super) wish: Option<Wish>,
 }
 
 pub(super) struct Callee<'a> {
     pub(super) function: &'a Function,
-    /// Where it is called.
     pub(super) pos: Pos,
     /// Axis of the function to axis here.
     pub(super) axes: Rc<HashMap<String, String>>,

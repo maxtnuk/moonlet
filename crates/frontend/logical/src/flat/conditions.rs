@@ -36,7 +36,6 @@ use moonlet::ops::AxisRule;
 use moonlet::{dtype, Attr};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-/// Which cells along `axis` exist, for a value with this axis.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Limit {
     pub(super) axis: String,
@@ -47,7 +46,7 @@ pub(super) struct Limit {
 pub(super) enum Only {
     /// `axis <= limit`
     Until(Until),
-    /// Those of the windows along `of` that are on the axis which the windows are made of.
+    /// The cells of the windows along `of` that are on the axis which the windows are made of.
     Window { of: String, edge: Edge },
 }
 
@@ -68,27 +67,23 @@ impl Limit {
     }
 }
 
-/// The number for cells that do not exist.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Fill {
     Zero,
     Inf,
 }
 
-/// What a computation does with the cells of its operands, and along which axes.
 enum Along<'a> {
     Sum(Vec<&'a str>),
     Softmax(Vec<&'a str>),
     Amax(Vec<&'a str>),
     /// Something that no number leaves unchanged.
     Other(Vec<&'a str>),
-    /// Along all axes.
     Unknown,
 }
 
 impl Flat {
-    /// The same program without conditions of renames: see [`Compute::Rename`]. An error if there is no number that could stand for the
-    /// cells that a condition leaves out.
+    /// An error if no number could stand for the cells that a condition leaves out. See [`Compute::Rename`].
     pub fn without_conditions(&self) -> Result<Flat, Vec<Problem>> {
         let (mut functions, mut problems, mut axes) = (vec![], vec![], BTreeMap::new());
         for f in &self.functions {
@@ -116,11 +111,11 @@ pub(super) struct Rewriter<'a> {
     pub(super) flat: &'a Flat,
     names: HashSet<String>,
     values: HashMap<String, Value>,
-    /// Those of each value that has some, and whether the cells outside of each are 0 already.
+    /// With whether the cells outside of the condition are 0 already.
     conditions: HashMap<String, Vec<(Limit, bool)>>,
-    /// The numbers that were made, by what computes them and layer: another layer can be on another device.
+    /// By what computes them and layer: another layer can be on another device.
     numbers: HashMap<(String, Vec<(String, usize)>), String>,
-    /// Axes that `flat` does not have: what they are another name for.
+    /// Axes that `flat` does not have, with what they are another name for.
     pub(super) axes: BTreeMap<String, String>,
     steps: Vec<Step>,
 }
@@ -198,7 +193,6 @@ impl<'a> Rewriter<'a> {
         self.steps.push(s);
     }
 
-    /// Fills the cells that `s` must not see, and gives the conditions of its results.
     fn meet(&mut self, s: &mut Step) -> Result<Vec<(Limit, bool)>, Box<Problem>> {
         let mut all: Vec<(Limit, bool)> = vec![];
         let reads: Vec<String> = s.compute.reads().into_iter().map(|r| r.to_string()).collect();
@@ -248,7 +242,6 @@ impl<'a> Rewriter<'a> {
         Ok(left)
     }
 
-    /// Adds the lines before `s` that fill the cells of `value` outside of the condition.
     fn fill(&mut self, s: &Step, c: &Limit, fill: Fill, value: &str) -> String {
         let (limit, axis) = match &c.limit {
             Only::Until(Until::Axis(a)) => (self.position(s, a), self.position(s, &c.axis)),
@@ -265,7 +258,7 @@ impl<'a> Rewriter<'a> {
         self.numbers(s, &format!("{axis}_position"), vec![(axis.to_string(), size)], Compute::Position { axis: axis.to_string() })
     }
 
-    /// Whole numbers about positions. Each is made once for a layer.
+    /// Made once for a layer.
     pub(super) fn numbers(&mut self, s: &Step, wish: &str, axes: Vec<(String, Option<usize>)>, compute: Compute) -> String {
         let shown = Step { outputs: vec![], compute: compute.clone(), layers: vec![], site: Default::default(), written: vec![] };
         let key = (shown.to_string(), s.layers.clone());
@@ -329,7 +322,7 @@ impl Compute {
         }
     }
 
-    /// For a sum and an operation, which are all that needs cells filled.
+    /// Only for a sum and an operation, which are all that needs cells filled.
     fn replace(&mut self, old: &str, new: &str) {
         let reads = match self {
             Compute::Contract { left, right, .. } => vec![left, right],

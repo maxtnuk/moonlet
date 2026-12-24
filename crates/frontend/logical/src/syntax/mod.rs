@@ -13,8 +13,8 @@ use moonlet::{Decimal, Name, OpDef};
 use std::fmt;
 use std::sync::Arc;
 
-/// Where something stands in the text, in bytes, for error messages. A front end that builds the types itself uses
-/// [`Pos::NONE`]. Two positions are always equal, so that files can be compared by content.
+/// In bytes. A front end that builds the types itself uses [`Pos::NONE`]. Two positions are always equal, so that files can be compared by
+/// content.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Pos(pub(crate) Option<usize>);
 
@@ -36,14 +36,13 @@ impl PartialEq for Pos {
 
 impl Eq for Pos {}
 
-/// Words with a meaning in the grammar. They cannot be names.
+/// They cannot be names.
 pub const RESERVED: [&str; 15] = ["and", "convert", "cut", "dim", "flatten", "join", "over", "params", "rename", "repeat", "return", "same", "shift", "unflatten", "where"];
 
 /// In characters.
 pub const MAX_NAME: usize = 128;
 
-/// The name of an axis, value, function, group of weights or operation: a [`Name`] of the IR, but not starting with a
-/// digit, at most [`MAX_NAME`] characters, and not one of the [`RESERVED`] words.
+/// A [`Name`] of the IR, but not starting with a digit, at most [`MAX_NAME`] characters, and not one of the [`RESERVED`] words.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ident {
     name: String,
@@ -83,7 +82,6 @@ pub struct Comments {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct File {
     pub items: Vec<Item>,
-    /// Comments after the last item.
     pub end: Vec<String>,
 }
 
@@ -283,7 +281,7 @@ impl Reach {
     /// The words of the text, and the number that each has if it is not there.
     pub(crate) const WORDS: [(&str, usize); 4] = [("stride", 1), ("dilation", 1), ("before", 0), ("after", 0)];
 
-    /// In the order of the words.
+    /// In the order of [`Reach::WORDS`].
     pub(crate) fn numbers(&self) -> [usize; 4] {
         [self.stride, self.dilation, self.before, self.after]
     }
@@ -292,7 +290,7 @@ impl Reach {
         [&mut self.stride, &mut self.dilation, &mut self.before, &mut self.after].into_iter().nth(word).expect("one of the words")
     }
 
-    /// How many entries of the axis lie between the first and the last one of a window, with both.
+    /// With the first and the last one.
     pub(crate) fn span(&self, by: usize) -> Option<usize> {
         by.checked_sub(1)?.checked_mul(self.dilation)?.checked_add(1)
     }

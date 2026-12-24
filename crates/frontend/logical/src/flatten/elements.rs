@@ -1,5 +1,3 @@
-//! Element types: which one a value has, and what can be done with it.
-
 use super::body::Scope;
 use super::value::Tensor;
 use super::{Checker, Reported, Res};
@@ -43,7 +41,7 @@ impl<'a> Checker<'a> {
             _ => Ok(()),
         }
     }
-    /// The element type of what is computed from these: that of all whose values can be added.
+    /// That of all whose values can be added.
     pub(super) fn computed(&mut self, sc: &Scope, pos: Pos, from: &[&Tensor]) -> Res<Stored> {
         let mut adds = from.iter().map(|t| t.stored()).filter(|e| e.dtype.adds());
         match (adds.next(), adds.next()) {
@@ -55,7 +53,6 @@ impl<'a> Checker<'a> {
             }
         }
     }
-    /// The numbers of entries have to be whole.
     pub(super) fn positions(&mut self, sc: &Scope, pos: Pos, ids: &Tensor, axis: &str) -> Res<()> {
         let e = ids.stored();
         if e.dtype.precision() == dtype::Precision::Whole {
@@ -63,7 +60,7 @@ impl<'a> Checker<'a> {
         }
         Err(self.unfit(sc, pos, format!("these are numbers of entries of {axis}, so they have to be whole numbers, but are {e}"), "write the element type where they come in, as in ids : {tok} i32"))
     }
-    /// Each layer or reader gets one entry of `axis`.
+    /// For layers or readers that get one entry each.
     pub(super) fn can_divide(&mut self, sc: &Scope, pos: Pos, t: &Tensor, axis: &str) -> Res<()> {
         match &t.elem {
             Some(e) if e.along.as_ref().is_some_and(|a| a.as_str() == axis) => {

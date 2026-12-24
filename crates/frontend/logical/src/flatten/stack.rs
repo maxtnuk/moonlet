@@ -13,10 +13,9 @@ use std::rc::Rc;
 #[derive(Debug, Clone)]
 pub(super) struct Stack {
     pub(super) axis: String,
-    /// The number of the first layer.
     pub(super) first: usize,
     pub(super) all: Rc<Vec<Val>>,
-    /// What a line calls it, if one does.
+    /// If a line of the file calls it something.
     pub(super) named: Option<(Wish, LineName)>,
 }
 
@@ -101,7 +100,6 @@ impl Checker<'_> {
         Ok((one, unit))
     }
 
-    /// A value that something reads as it is: the layers of a stack become one tensor.
     pub(super) fn solid(&mut self, v: Val, b: &mut Body, sc: &Scope, pos: Pos) -> Res<Val> {
         if let Val::Stacked(s) = &v { self.stacked(s, b, sc, pos).map(Val::Tensor) } else { Ok(v) }
     }
