@@ -147,6 +147,7 @@ impl<'a> Checker<'a> {
             ExprKind::Number(_) => return Err(self.only_number(e, w.scope)),
             ExprKind::Unflatten { value, from: old, to } => self.unflatten(e, value, old, to, w)?,
             ExprKind::Flatten { value, from: old, to } => self.flatten(e, value, old, to, w)?,
+            ExprKind::Window { value, from: old, to, by, reach } => self.window(e, value, old, to, by, *reach, w)?,
             ExprKind::Cut { value, from: old, to } => return self.cut(e, value, old, to, w),
             ExprKind::Join { values, from: old, to } => self.join(e, values, old, to, w)?,
             ExprKind::Convert { value, to } => self.convert(e, value, to, w)?,

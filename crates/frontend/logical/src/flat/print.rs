@@ -90,6 +90,7 @@ impl Display for Step {
             }
             Compute::Unflatten { input, from, to } => write!(f, "unflatten {input} {{{from} → {}}}", sizes(to))?,
             Compute::Cut { input, from, to } => write!(f, "cut {input} {{{from} → {}}}", sizes(to))?,
+            Compute::Window { input, from, to, by: (by, n), reach } => write!(f, "window {input} {{{from} → {to}, {by}:{n}{reach}}}")?,
             Compute::Join { inputs, from, to } => write!(f, "join {} {{{} → {to}}}", inputs.join(", "), from.join(", "))?,
             Compute::Flatten { input, from, to } => write!(f, "flatten {input} {{{} → {to}}}", from.join(", "))?,
             Compute::Entry { input, axis, index } => write!(f, "{input}[{axis}={index}]")?,

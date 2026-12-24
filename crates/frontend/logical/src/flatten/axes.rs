@@ -57,6 +57,7 @@ impl<'a> Checker<'a> {
         g.walk(&mut |e| match &e.kind {
             ExprKind::Contract { over, .. } => over.iter().for_each(&mut add),
             ExprKind::Unflatten { from, to, .. } | ExprKind::Cut { from, to, .. } => to.iter().map(|a| &a.axis).chain([from]).for_each(&mut add),
+            ExprKind::Window { from, to, by, .. } => [from, to, &by.axis].into_iter().for_each(&mut add),
             ExprKind::Flatten { from, to, .. } | ExprKind::Join { from, to, .. } => from.iter().chain([to]).for_each(&mut add),
             ExprKind::Convert { to: Elem { along: Some(a), .. }, .. } => add(a),
             ExprKind::Rename { from, to, .. } => [from, to].into_iter().for_each(&mut add),
@@ -96,6 +97,9 @@ mod tests {
     #[test_case("unflatten(x, a -> b, q)"; "a part of an axis")]
     #[test_case("flatten(x, a, q -> b)"; "an axis that is put together")]
     #[test_case("flatten(x, a, b -> q)"; "axes that become one")]
+    #[test_case("window(x, q -> a, b:2)"; "an axis that windows are made of")]
+    #[test_case("window(x, a -> q, b:2)"; "the axis of the windows")]
+    #[test_case("window(x, a -> a, q:2)"; "the axis inside of a window")]
     #[test_case("convert(x, to=g(q))"; "an element type")]
     #[test_case("rename(x, a -> q)"; "a new name")]
     #[test_case("x[q=1]"; "an entry")]

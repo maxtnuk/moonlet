@@ -14,6 +14,8 @@ use thiserror::Error;
 enum NoInstruction {
     #[error("a rename with a condition, which the pass conditions writes as instructions")]
     Condition,
+    #[error("windows, which the pass conditions writes as instructions")]
+    Window,
     #[error("the name of an axis")]
     Name,
     #[error("an axis whose size is not a number is taken apart")]
@@ -92,6 +94,7 @@ fn instruction(c: &Compute) -> Result<(&str, Vec<&str>, Vec<Attr>), NoInstructio
         Compute::Lookup { table, axis, ids } => ("lookup", vec![table, ids], vec![axis_of(axis)]),
         Compute::Update { table, axis, ids, value } => ("update", vec![table, ids, value], vec![axis_of(axis)]),
         Compute::Rename { until: Some(_), .. } | Compute::Rename { same: Some(_), .. } => return Err(NoInstruction::Condition),
+        Compute::Window { .. } => return Err(NoInstruction::Window),
         Compute::Convert { input, .. } => ("convert", vec![input], vec![]),
         Compute::Rename { input, from, to, .. } => ("rename", vec![input], vec![Attr::Renaming { from: name(from)?, to: name(to)?, range: None }]),
         Compute::Unflatten { input, from, to } => {
@@ -150,6 +153,7 @@ mod tests {
             (rename(None, None, "not a name"), NoInstruction::Name),
             (Compute::Unflatten { input: one("x"), from: one("h"), to: vec![(one("a"), Some(2)), (one("b"), None)] }, NoInstruction::Size),
             (Compute::Flatten { input: one("x"), from: vec![one("t"), one("not a name")], to: one("k") }, NoInstruction::Name),
+            (Compute::Window { input: one("x"), from: one("h"), to: one("k"), by: (one("a"), 2), reach: Default::default() }, NoInstruction::Window),
             (Compute::Repeat { function: one("g"), axis: one("l"), first: one("x"), args: vec![] }, NoInstruction::Layers),
         ];
         for (c, want) in all {

@@ -240,6 +240,8 @@ pub enum ExprKind {
     Unflatten { value: Box<Expr>, from: Ident, to: Vec<AxisSize> },
     /// `flatten(h, head, hd -> hidden)`: the other way round.
     Flatten { value: Box<Expr>, from: Vec<Ident>, to: Ident },
+    /// `window(x, tok -> tok, k:4, before=3)`: for each entry of the new axis, `k` neighbouring entries of the old one.
+    Window { value: Box<Expr>, from: Ident, to: Ident, by: AxisSize, reach: Reach },
     /// `cut(m, mix -> pre:4, post:4, rest)`: neighbouring parts of an axis, each a value of its own. Together they are all of it.
     Cut { value: Box<Expr>, from: Ident, to: Vec<AxisSize> },
     /// `join(near, far, win, pick -> at)`: one after the other along an axis. There is one name in `from` for every value.
@@ -264,6 +266,51 @@ pub enum ExprKind {
         rest: Vec<Expr>,
         named: Vec<Named>,
     },
+}
+
+/// Which entries of an axis the windows of `window` have: entry `k` of window `n` is entry `n * stride + k * dilation - before`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Reach {
+    /// How far one window is from the next one.
+    pub stride: usize,
+    /// How far one entry of a window is from the next one.
+    pub dilation: usize,
+    /// How many entries that do not exist the windows can have before the first one, and after the last one.
+    pub before: usize,
+    pub after: usize,
+}
+
+impl Default for Reach {
+    fn default() -> Reach {
+        Reach { stride: 1, dilation: 1, before: 0, after: 0 }
+    }
+}
+
+impl Reach {
+    /// The words of the text, and the number that each has if it is not there.
+    pub(crate) const WORDS: [(&str, usize); 4] = [("stride", 1), ("dilation", 1), ("before", 0), ("after", 0)];
+
+    /// In the order of the words.
+    pub(crate) fn numbers(&self) -> [usize; 4] {
+        [self.stride, self.dilation, self.before, self.after]
+    }
+
+    pub(crate) fn number(&mut self, word: usize) -> &mut usize {
+        [&mut self.stride, &mut self.dilation, &mut self.before, &mut self.after].into_iter().nth(word).expect("one of the words")
+    }
+
+    /// How many entries of the axis lie between the first and the last one of a window, with both.
+    pub(crate) fn span(&self, by: usize) -> Option<usize> {
+        by.checked_sub(1)?.checked_mul(self.dilation)?.checked_add(1)
+    }
+
+    /// How many windows of `by` entries fit on an axis with `size` entries. `None` if there is not even one, or a number is too large.
+    pub(crate) fn windows(&self, size: usize, by: usize) -> Option<usize> {
+        let all = size.checked_add(self.before)?.checked_add(self.after)?;
+        // the positions are i32
+        i32::try_from(all).ok()?;
+        Some(all.checked_sub(self.span(by)?)? / self.stride + 1)
+    }
 }
 
 /// `name=…` in a call.
@@ -334,6 +381,19 @@ mod tests {
             assert!(Ident::new(bad).is_none() && Name::new(bad).is_some(), "{bad}");
         }
         assert!(Ident::new("").is_none() && Ident::new("a.b").is_none());
+    }
+
+    /// 9 entries, 3 in a window.
+    #[test_case::test_case(1, 1, 0, 0 => Some(7); "without anything")]
+    #[test_case::test_case(2, 1, 0, 0 => Some(4); "every second one")]
+    #[test_case::test_case(3, 1, 0, 0 => Some(3); "with entries that are in no window")]
+    #[test_case::test_case(1, 4, 0, 0 => Some(1); "one that is as long as the axis")]
+    #[test_case::test_case(1, 5, 0, 0 => None; "too long")]
+    #[test_case::test_case(1, 5, 1, 1 => Some(1); "with entries around the axis")]
+    #[test_case::test_case(1, 1, i32::MAX as usize, 0 => None; "more than positions can count")]
+    #[test_case::test_case(1, usize::MAX, 0, 0 => None; "a number that is too large")]
+    fn how_many_windows(stride: usize, dilation: usize, before: usize, after: usize) -> Option<usize> {
+        Reach { stride, dilation, before, after }.windows(9, 3)
     }
 
     #[test]

@@ -18,6 +18,7 @@ impl File {
         for g in self.items.iter().filter_map(|i| if let ItemKind::Function(g) = &i.kind { Some(g) } else { None }) {
             g.walk(&mut |e| match &e.kind {
                 ExprKind::Unflatten { to, .. } | ExprKind::Cut { to, .. } => all.extend(to.iter().map(|a| a.axis.as_str())),
+                ExprKind::Window { to, by, .. } => all.extend([to.as_str(), by.axis.as_str()]),
                 ExprKind::Flatten { to, .. } | ExprKind::Join { to, .. } | ExprKind::Rename { to, .. } => drop(all.insert(to.as_str())),
                 ExprKind::Call { named, .. } => all.extend(named.iter().filter_map(|n| if let NamedValue::NewAxis { axis, .. } = &n.value { Some(axis.as_str()) } else { None })),
                 _ => {}

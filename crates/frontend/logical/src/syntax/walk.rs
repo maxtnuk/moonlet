@@ -20,7 +20,7 @@ impl Expr {
             ExprKind::Path(_) | ExprKind::Number(_) => vec![],
             ExprKind::Contract { left: a, right: b, .. } | ExprKind::Mul(a, b) | ExprKind::Div(a, b) | ExprKind::Add(a, b) | ExprKind::Sub(a, b) | ExprKind::Lookup { table: a, ids: b, .. } => vec![a, b],
             ExprKind::Call { args, .. } | ExprKind::Join { values: args, .. } => args.iter().collect(),
-            ExprKind::Convert { value, .. } | ExprKind::Rename { value, .. } | ExprKind::Unflatten { value, .. } | ExprKind::Flatten { value, .. } | ExprKind::Cut { value, .. } | ExprKind::Entry { value, .. } => vec![value],
+            ExprKind::Convert { value, .. } | ExprKind::Rename { value, .. } | ExprKind::Unflatten { value, .. } | ExprKind::Flatten { value, .. } | ExprKind::Cut { value, .. } | ExprKind::Window { value, .. } | ExprKind::Entry { value, .. } => vec![value],
             ExprKind::Update { table, ids, value, .. } => vec![table, ids, value],
             ExprKind::Repeat { carried, rest, .. } => carried.iter().chain(rest).collect(),
         }
