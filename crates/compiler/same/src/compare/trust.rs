@@ -15,7 +15,6 @@ use std::rc::Rc;
 impl Model<'_> {
     /// In the language of the model; `names` are those of `reads`. An error is one of `made`, and a value that the model needs for it and that
     /// does not follow from `reads`.
-    /// `made` and a value that the model needs for it and that does not follow from `reads`.
     pub(super) fn function(&self, exprs: &Exprs, name: &str, names: &[String], reads: &[Id], made: &[Id]) -> Result<String, (Id, Id)> {
         let given: HashSet<Id> = reads.iter().copied().collect();
         let between = exprs.between(&given, made);

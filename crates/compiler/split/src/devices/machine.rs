@@ -40,7 +40,6 @@ impl Machine {
     }
 
     /// The digit of the loop is the number of the round, the same on every device.
-    /// device holds then says which one it holds in this round.
     pub fn in_round(&self, name: &Name, count: usize, at: usize) -> Machine {
         let mut m = self.clone();
         m.rounds.push((name.clone(), count, at));

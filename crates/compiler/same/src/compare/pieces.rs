@@ -117,7 +117,6 @@ impl Piece {
     }
 
     /// Or none is twice, if they are added up. A line that makes something else is not one that a person wants to write.
-    /// wants to write.
     pub(super) fn is_in_order(&self) -> bool {
         let mut cells = self.cells.to_vec();
         if self.here.is_empty() {

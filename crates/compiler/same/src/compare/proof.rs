@@ -68,7 +68,6 @@ impl<'a> Proof<'a> {
     }
 
     /// `None` unless they differ in one place, which can be read several times, as in a residual.
-    /// several times, as in a residual.
     fn other_step(&self, here: Id, want: Id) -> Option<String> {
         let (x, y) = self.only_other(here, want)?;
         let needed = |of: Id, id: Id| self.behind(of, |e, k, way| self.needs(e, k, way)).contains(&id) && self.probe(of).moves(&|other| other == id);
@@ -155,7 +154,6 @@ impl<'a> Proof<'a> {
     }
 
     /// Down to the inputs. `through`: `None` if it does not go on to an operand, and else the way to that.
-    /// to that.
     fn behind(&self, id: Id, through: impl Fn(&Expr, usize, Way) -> Option<Way>) -> HashSet<Id> {
         let (mut seen, mut next) = (HashSet::new(), vec![(id, Way::default())]);
         while let Some((id, way)) = next.pop() {
@@ -191,7 +189,7 @@ impl<'a> Proof<'a> {
         false
     }
 
-    /// has no effect.
+    /// Some or all cells are 0 whatever the inputs are, so what is multiplied by them has no effect.
     fn can_vanish(&self, id: Id) -> bool {
         const FACTORS: [&str; 11] = ["mul", "matmul", "scale", "convert", "rename", "flatten", "unflatten", "cut", "select", "lookup", "join"];
         let factors = self.behind(id, |e, _, _| FACTORS.contains(&e.op.as_str()).then_some(Way::default()));
@@ -203,7 +201,6 @@ impl<'a> Proof<'a> {
     }
 
     /// `None` if it could give the same with another one. `way`: from `e` to the result. The answer is that from the operand.
-    /// is that from the operand.
     fn needs(&self, e: &Expr, k: usize, way: Way) -> Option<Way> {
         let op = e.op.as_str();
         // the entries of a softmax are 1 in sum, and the squares of a norm are the size

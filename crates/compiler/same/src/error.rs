@@ -41,7 +41,6 @@ impl Unclear {
     }
 
     /// It reads what is not there, or its loops cannot be written out, so no tool can run it.
-    /// tool can run it.
     pub fn is_broken(&self) -> bool {
         match self {
             Unclear::Unread { .. } => true,

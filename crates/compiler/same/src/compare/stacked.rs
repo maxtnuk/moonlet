@@ -8,7 +8,6 @@ use moonlet::{Instr, Placed};
 impl Comparison<'_> {
     /// `select` from the values of all rounds, or `lookup` with a known number: the entry as the model has it. `None` for any
     /// other line, and for a `lookup` that is in the model.
-    /// other line, and for a `lookup` that is in the model.
     pub(super) fn entry(&mut self, i: &Instr) -> Option<Id> {
         let read = |v| self.lines.values.get(v).copied();
         if let ("select", [table], [Attr::Axis(axis), Attr::Number(k)]) = (i.op.mnemonic(), i.op.operands(), i.op.attrs()) {
