@@ -418,6 +418,22 @@ mod tests {
         }
     }
 
+    #[test]
+    fn rows_for_each_column() {
+        let text = format!("{HEAD}  chip:e1: rename ids[q] q→f → at : {{f:3}} i64  after(chip:ld3)\n  chip:e2: lookup w[h, f], at[f] axis=h → y : {{f:3}} f32  after(chip:ld2, chip:e1)\n  return at, y, w\n");
+        let program = Program::of(&moonlet::System::parse("s", &text).unwrap(), &moonlet::ops::known()).ok().unwrap();
+        let budget = Budget::new(1000);
+        let filled = Filled::new(&program, (Size::Positive, 0), None, &budget);
+        let [at, y, w] = [0, 1, 2].map(|k| {
+            let id = program.returns[k].0;
+            let dims = program.axes(id).into_iter().map(|(a, n)| Digit::all(a, n)).collect();
+            filled.piece(&Piece { of: id, dims, fixed: Default::default(), sums: vec![] }).unwrap()
+        });
+        let want: Vec<Cell> = (0..3).map(|f| w.at(&[at.at(&[f]).0 as usize, f])).collect();
+        assert_eq!(y.cells[..], want);
+        assert!(at.cells.iter().any(|row| row.0 != 0.0));
+    }
+
     /// A lookup in 8 rows behind these lines. The numbers of the input that every run gets first.
     #[test_case(&[] => vec![7, 0]; "no bound")]
     #[test_case(&["clamp_max ids[q] by=3 → a"] => vec![7, 0, 3, 4, 2]; "a bound")]

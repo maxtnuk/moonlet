@@ -288,3 +288,50 @@ impl Computer<'_> {
 fn place(d: &Arg, x: &Cells) -> Option<usize> {
     Some(d.whole()?.rem_euclid(x.shape.len().max(1) as i64) as usize)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::log::{Event, Log};
+    use crate::system::Program;
+    use test_case::test_case;
+
+    /// The first result of a line that reads `%0`, which has the cells 1, 5, 2, 3.
+    fn first(shape: &str, line: &str) -> Option<Vec<f64>> {
+        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:4} f32\n  return x\n";
+        let program = Program::of(&moonlet::System::parse("s", system).unwrap(), &moonlet::ops::known()).ok().unwrap();
+        let log = Log::parse("log", &format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[{shape}]&0\naten::{line} @ f.py:1\nfinished\n")).ok().unwrap();
+        let (call, out) = log.events.iter().find_map(|e| if let Event::Op { call, out } = e { Some((call, out)) } else { None }).unwrap();
+        let outs: Vec<Rc<Tensor>> = out.tensors().into_iter().map(|t| t.0.clone()).collect();
+        let step = |t: &Tensor| Some(Step::Made(Cells::of(t.shape.clone(), [1.0, 5.0, 2.0, 3.0].map(|v| (v, 0.0)).to_vec())));
+        let get = |_: &Tensor| Err(Lost::new(false, "", ""));
+        let computer = Computer { program: &program, call, rank: 0, get: &get, step: &step, weighs: false };
+        Some(computer.computed(&outs, 0, &Budget::new(1000))?.cells.iter().map(|c| c.0).collect())
+    }
+
+    #[test_case("[1], dims=[0]" => Some(vec![3.0, 1.0, 5.0, 2.0]); "one further")]
+    #[test_case("[-1], dims=[0]" => Some(vec![5.0, 2.0, 3.0, 1.0]); "one back")]
+    #[test_case("[5], dims=[-1]" => Some(vec![3.0, 1.0, 5.0, 2.0]); "more than once around")]
+    #[test_case("[1], dims=[]" => None; "all cells in a row")]
+    fn rolls(how: &str) -> Option<Vec<f64>> {
+        first("4", &format!("roll(self=%0, shifts={how}) -> %1:float32[4]&1"))
+    }
+
+    const MAX: &str = "max_pool2d_with_indices(self=%0, kernel_size=[1, 2], stride=STRIDE, padding=[0, 0], dilation=[1, 1], ceil_mode=false) -> [%1:float32[1,1,1,N]&1, %2:int64[1,1,1,N]&2]";
+
+    const MEAN: &str = "avg_pool2d(self=%0, kernel_size=[1, 2], stride=STRIDE, padding=[0, 0], ceil_mode=false, count_include_pad=true, divisor_override=none) -> %1:float32[1,1,1,N]&1";
+
+    #[test_case(MAX, "[]", 2 => Some(vec![5.0, 3.0]); "the largest, with the stride of the kernel")]
+    #[test_case(MAX, "[1, 1]", 3 => Some(vec![5.0, 5.0, 3.0]); "the largest, one cell further each time")]
+    #[test_case(MEAN, "[]", 2 => Some(vec![3.0, 2.5]); "the mean, with the stride of the kernel")]
+    #[test_case(MEAN, "[1, 1]", 3 => Some(vec![3.0, 3.5, 2.5]); "the mean, one cell further each time")]
+    fn windows(line: &str, stride: &str, n: usize) -> Option<Vec<f64>> {
+        first("1,1,1,4", &line.replace("STRIDE", stride).replace('N', &n.to_string()))
+    }
+
+    #[test_case("[1, 2]", 7 => Some(vec![9.0, 1.0, 5.0, 2.0, 3.0, 9.0, 9.0]); "before and after")]
+    #[test_case("[-1, 0]", 3 => Some(vec![5.0, 2.0, 3.0]); "a cell less")]
+    fn pads(pad: &str, n: usize) -> Option<Vec<f64>> {
+        first("4", &format!("constant_pad_nd(self=%0, pad={pad}, value=9) -> %1:float32[{n}]&1"))
+    }
+}
