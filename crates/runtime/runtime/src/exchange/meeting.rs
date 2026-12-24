@@ -17,7 +17,7 @@ pub trait Exchange: Send + Sync {
 
     /// Whether [`run`](Exchange::run) does what the line says; if not, why. Asked before a run starts. Without an implementation: no for a
     /// sum in a certain order (`order=[0 1 2]`), which has to be made in `f64` and rounded once, and yes for everything else. An
-    /// exchange that adds with [`Transport::all_reduce_in`] can say yes.
+    /// exchange that adds with [`Transport::all_reduce_ordered`] can say yes.
     fn supports(&self, op: &Op) -> Result<(), Reason> {
         match op.reduce_order().filter(|o| o.list().is_some()) {
             Some(order) => Err(Error::Order { order: order.clone() }.into()),
@@ -70,7 +70,7 @@ impl Exchange for AllReduce {
     fn run(&self, m: &Meeting, inputs: &[&Tensor], net: &mut dyn Transport) -> Result<Vec<Tensor>, Reason> {
         Ok(vec![match m.call.group {
             [_] => inputs[0].clone(), // a device that a stage does not list keeps its value
-            _ => net.all_reduce_in(&m.call, m.op.reduce_order().ok_or(Error::NoOrder)?, m.op.reduce_op()?, inputs[0])?,
+            _ => net.all_reduce_ordered(&m.call, m.op.reduce_order().ok_or(Error::NoOrder)?, m.op.reduce_op()?, inputs[0])?,
         }])
     }
 

@@ -5,7 +5,7 @@ use crate::error::{DefinitionError, ParseReason};
 use crate::parse::{op_def, read, Signs};
 use crate::rule::Rule;
 use crate::ir::decimal::Decimal;
-use crate::verify::{Expected, Stored, Transfer};
+use crate::verify::{Expected, InferredResult, Stored};
 use std::fmt;
 
 /// One line of text. The [module](super) explains it.
@@ -20,7 +20,7 @@ pub struct OpDef {
     pub(crate) clauses: Vec<Clause>,
     pub(crate) axes: Axes,
     /// Conditions on the inputs besides the rules.
-    pub(crate) also: Option<fn(&Op, &[&Type], &mut Transfer)>,
+    pub(crate) also: Option<fn(&Op, &[&Type], &mut InferredResult)>,
     pub(crate) elems: Elems,
     pub(crate) for_tools: ForTools,
     /// The rules of SPEC to report: for the inputs, and for the results.
@@ -36,9 +36,9 @@ pub(crate) enum Axes {
     Code(Code),
 }
 
-/// Gets the types of the inputs as they are on the lines that make them. Reports what is wrong with [`Transfer::bad`]; `None` if no result can
-/// be stated. Results after the first go to [`Transfer::more`].
-pub type Code = fn(&Op, &[&Type], &mut Transfer) -> Option<Expected>;
+/// Gets the types of the inputs as they are on the lines that make them. Reports what is wrong with [`InferredResult::bad`]; `None` if no result can
+/// be stated. Results after the first go to [`InferredResult::more`].
+pub type Code = fn(&Op, &[&Type], &mut InferredResult) -> Option<Expected>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AxisRule {
@@ -372,7 +372,7 @@ impl Instruction for OpDef {
         Kind::Compute
     }
 
-    fn transfer(&self, op: &Op, inputs: &[&Type], t: &mut Transfer) -> Option<Expected> {
+    fn expected_result(&self, op: &Op, inputs: &[&Type], t: &mut InferredResult) -> Option<Expected> {
         self.also.iter().for_each(|also| also(op, inputs, t));
         // what the text says needs no operands that agree
         let elem = if self.stored.iter().all(Option::is_some) { Stored::Any } else { self.elems.stored(op, inputs, t) };
@@ -389,7 +389,7 @@ impl Instruction for OpDef {
         expected
     }
 
-    fn output_rule(&self) -> Rule {
+    fn result_rule(&self) -> Rule {
         self.broken.1
     }
 

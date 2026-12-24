@@ -74,7 +74,7 @@ impl<'t> Talk<'t> {
                 // neighbours that get the same block get the same message
                 for same in moved(self.program, step, self.device)?.chunk_by(|a, b| a.1 == b.1) {
                     let to: Vec<_> = same.iter().map(|(d, _)| *d).collect();
-                    net.send_all(&call, &to, &x.part(&same[0].1))?;
+                    net.send_to_each(&call, &to, &x.part(&same[0].1))?;
                 }
                 Ok(vec![])
             }

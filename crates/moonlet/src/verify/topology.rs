@@ -152,7 +152,7 @@ impl<'a> Checker<'a> {
 
     /// DT3: every device has whole groups of the cells that share a scale. If the axis does not divide, L2 says so.
     fn groups(&mut self, i: usize, e: &Elem, axes: &[Axis]) {
-        let block = e.dtype.block();
+        let block = e.dtype.block_size();
         let Some(a) = axes.iter().find(|a| Some(&a.name) == e.along.as_ref()).filter(|_| block > 1) else { return };
         if a.size.bound().is_some() {
             let detail = format!("{block} cells of {} along {} share a scale, so every device must hold a multiple of {block}, but the size of {a} is known only when the program starts", e.dtype.name(), a.name);
@@ -189,7 +189,7 @@ impl<'a> Checker<'a> {
                 }
                 vec![&l.leaf]
             }
-            Kind::Collective(c) => c.binaries(op, l),
+            Kind::Collective(c) => c.allowed_binaries(op, l),
             // The first digit that changes. If none does, SD3 says so
             Kind::Send { hops, .. } => match hops.iter().find(|h| h.from != h.to) {
                 Some(h) => l.level(&h.digit.level).map(|l| &l.link).into_iter().collect(),
@@ -289,10 +289,10 @@ mod tests {
         fn bytes(&self, cells: u64) -> u64 {
             cells
         }
-        fn block(&self) -> usize {
+        fn block_size(&self) -> usize {
             4
         }
-        fn adds(&self) -> bool {
+        fn supports_addition(&self) -> bool {
             false
         }
         fn precision(&self) -> Precision {

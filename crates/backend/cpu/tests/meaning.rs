@@ -310,7 +310,7 @@ fn line(d: &mut Draw, place: &Place, name: &str) -> Line {
 
 /// The type that the rules give the result, or none if they do not allow the line.
 fn result(d: &mut Draw, place: &Place, op: &Op, inputs: &[&Type], machine: &Machine) -> Option<Type> {
-    let t = op.transfer(inputs);
+    let t = op.infer_result(inputs);
     if !t.broken.is_empty() {
         return None;
     }
@@ -408,7 +408,7 @@ fn sum<'a>(mut all: impl Iterator<Item = &'a Tensor>) -> Tensor {
 fn value(ty: &Type, seed: u64, rows: usize) -> Tensor {
     let actual: Vec<usize> = ty.axes.iter().map(|a| a.size.actual().unwrap()).collect();
     let mut x = Tensor::random(&actual, seed);
-    if ty.elem.dtype.precision() == Precision::Whole {
+    if ty.elem.dtype.precision() == Precision::Integer {
         x.data_mut().iter_mut().for_each(|v| *v = ((*v + 1.0) / 2.0 * rows as f64).floor().min(rows as f64 - 1.0));
     }
     padded(ty, &x)

@@ -39,14 +39,14 @@ impl<'a> Stored<'a> {
             stored.store.write(&y, &x)?;
             stored.views.insert(&v.name, y);
         }
-        // nobody needs the inputs again, so this also tries what the device says in `Store::over`
+        // nobody needs the inputs again, so this also tries what the device says in `Store::reusable_inputs`
         stored.run(c, outs.iter(), |_| true)?;
         outs.iter().map(|v| stored.store.read(&stored.views[&v.name])).collect()
     }
 
     fn make(&mut self, ty: &Type, machine: &Machine) -> Result<View, Reason> {
         let y = View::local(machine, ty)?;
-        let buffer = self.store.make(y.cells(), ty)?;
+        let buffer = self.store.allocate(y.cells(), ty)?;
         Ok(View { buffer, ..y })
     }
 
@@ -100,7 +100,7 @@ impl<'a> Stored<'a> {
     /// The place of an operand, if the first result can be written there. `y` is all of that, in a new place.
     fn over(&self, c: &Compute, held: &[View], y: &View, done: impl Fn(&ValueName) -> bool) -> Result<Option<View>, Reason> {
         let inputs = held.iter().enumerate().map(|(k, x)| c.operand(k, x)).collect::<Result<Vec<_>, _>>()?;
-        for k in self.store.over(c) {
+        for k in self.store.reusable_inputs(c) {
             let (Some(x), Some(v)) = (held.get(k), c.inputs.get(k)) else { continue };
             let y = View { buffer: x.buffer, start: x.start, axes: y.axes.clone() };
             // nobody reads the old cells after this line, under this name or another one
@@ -124,7 +124,7 @@ impl<'a> Stored<'a> {
         }
         // copies whose cells are neighbours, if the device needs that
         let (mut lent, mut back) = (vec![], vec![]);
-        if !self.store.strided(c) {
+        if !self.store.supports_strided(c) {
             for (x, v) in inputs.iter_mut().zip(&c.inputs).filter(|(x, _)| !x.is_dense()) {
                 let near = self.near(x, &v.ty)?;
                 self.store.copy(x, &near)?;
@@ -147,7 +147,7 @@ impl<'a> Stored<'a> {
 
     /// A new place for as many cells as `x` has.
     fn near(&mut self, x: &View, ty: &Type) -> Result<View, Reason> {
-        let buffer = self.store.make(x.cells(), ty)?;
+        let buffer = self.store.allocate(x.cells(), ty)?;
         Ok(View::whole(buffer, x.axes.iter().map(|a| (a.name.clone(), a.size))))
     }
 
@@ -215,7 +215,7 @@ mod tests {
     }
 
     impl Store for Memory<'_> {
-        fn make(&mut self, cells: usize, ty: &Type) -> Result<Buffer, Reason> {
+        fn allocate(&mut self, cells: usize, ty: &Type) -> Result<Buffer, Reason> {
             self.1.push(vec![f64::NAN; cells]);
             let place = ty.memory.as_ref().map_or(String::new(), |m| format!(" in {m}"));
             self.log(format!("make #{}{place}", self.1.len() - 1));
@@ -250,10 +250,10 @@ mod tests {
             self.set(&outputs[0], &y);
             Ok(())
         }
-        fn over(&self, _: &Compute) -> Vec<usize> {
+        fn reusable_inputs(&self, _: &Compute) -> Vec<usize> {
             self.0.over.clone()
         }
-        fn strided(&self, _: &Compute) -> bool {
+        fn supports_strided(&self, _: &Compute) -> bool {
             self.0.strided
         }
     }
@@ -262,8 +262,8 @@ mod tests {
     struct Clearing<'a>(Memory<'a>);
 
     impl Store for Clearing<'_> {
-        fn make(&mut self, cells: usize, ty: &Type) -> Result<Buffer, Reason> {
-            self.0.make(cells, ty)
+        fn allocate(&mut self, cells: usize, ty: &Type) -> Result<Buffer, Reason> {
+            self.0.allocate(cells, ty)
         }
         fn free(&mut self, buffer: Buffer) {
             self.0.free(buffer);

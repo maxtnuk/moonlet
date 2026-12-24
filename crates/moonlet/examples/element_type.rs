@@ -15,11 +15,11 @@ impl DType for Grouped4 {
         cells / 2 + cells / 8
     }
 
-    fn block(&self) -> usize {
+    fn block_size(&self) -> usize {
         8
     }
 
-    fn adds(&self) -> bool {
+    fn supports_addition(&self) -> bool {
         false
     }
 

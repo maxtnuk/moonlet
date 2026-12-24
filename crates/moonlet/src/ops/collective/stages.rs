@@ -3,7 +3,7 @@
 use crate::ir::order::ReduceOrder;
 use crate::rule::Rule;
 use crate::types::{Digit, MarkKind, Name, Placement, Type};
-use crate::verify::{join, Line, State, Transfer};
+use crate::verify::{join, InferredResult, Line, State};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// The numbers are those of other steps in [`Sums`].
@@ -77,7 +77,7 @@ impl Line<'_> {
 
     /// L9, after the last stage. If only some digits of a level are partial, devices that differ in the other ones hold the same part of
     /// the sum. So the parts are counted, and not the devices.
-    pub(super) fn parts_once(&self, level: &Name, n: usize, t: &mut Transfer) {
+    pub(super) fn parts_once(&self, level: &Name, n: usize, t: &mut InferredResult) {
         let (Some(x), Some(l)) = (self.input(0), self.levels().level(level)) else { return };
         let Some(same) = self.replicated(x, level).filter(|d| !d.is_empty()) else { return };
         if n == 0 || l.parts.iter().try_fold(1usize, |a, b| a.checked_mul(*b)) != Some(n) {
@@ -112,7 +112,7 @@ impl Line<'_> {
     }
 
     /// AR6: `order` fits the groups. It is noted if `any` leaves open whether `^` is true to the last digit.
-    pub(super) fn order_fits(&self, t: &mut Transfer) {
+    pub(super) fn order_fits(&self, t: &mut InferredResult) {
         let op = &self.instr().op;
         let (Some(order), Some(x), Some(level)) = (op.reduce_order(), self.input(0), op.level()) else { return };
         let whole: Vec<usize>;
@@ -200,7 +200,7 @@ impl<'a> Stages<'a> {
 
     /// AR5 · L9: the devices make copies of one sum. They have the same bits only if all devices add in the same order. `share` is the
     /// share of each device before the first stage, and every device must have each share once after the last one.
-    pub(super) fn same_sums(&self, x: &Type, share: &BTreeMap<usize, usize>, shares: &str, rule: Rule, t: &mut Transfer) {
+    pub(super) fn same_sums(&self, x: &Type, share: &BTreeMap<usize, usize>, shares: &str, rule: Rule, t: &mut InferredResult) {
         if x.elem.is_whole_numbers() {
             return;
         }

@@ -10,7 +10,7 @@ use crate::plan::Plan;
 use crate::plan::shape::{Extent, Shape};
 use crate::plan::table::{AxisId, DigitId, ValueId};
 use moonlet::ops::{Def, InParts};
-use moonlet::verify::{Expected, State, Transfer};
+use moonlet::verify::{Expected, InferredResult, State};
 use moonlet::{Attr, Name, Op, Operand, Type};
 use moonlet_logical::flat;
 
@@ -45,7 +45,7 @@ pub(super) struct Asked {
     pub(super) op: Op,
     pub(super) made: Vec<Shape>,
     pub(super) types: Vec<Type>,
-    pub(super) done: Transfer,
+    pub(super) done: InferredResult,
     /// If its axis is divided.
     parts: Option<InParts>,
 }
@@ -78,7 +78,7 @@ impl Asked {
 
 #[cfg(test)]
 impl Asked {
-    pub(super) fn new(op: Op, made: Vec<Shape>, types: Vec<Type>, done: Transfer) -> Asked {
+    pub(super) fn new(op: Op, made: Vec<Shape>, types: Vec<Type>, done: InferredResult) -> Asked {
         Asked { op, made, types, done, parts: None }
     }
 }
@@ -155,7 +155,7 @@ impl<'a> Divider<'a> {
         let operands = call.reads.iter().zip(cut(made.clone())).map(|(v, s)| self.operand(w, *v, &s)).collect();
         let op = Op::of(def, operands, call.attrs.clone()).map_err(|e| Refusal::new(e.to_string()))?;
         let types: Vec<Type> = made.iter().map(|s| self.plan.shape_type(s)).collect();
-        let done = op.transfer(&types.iter().collect::<Vec<_>>());
+        let done = op.infer_result(&types.iter().collect::<Vec<_>>());
         Ok(Asked { op, made, types, done, parts })
     }
 
@@ -278,7 +278,7 @@ mod tests {
             let op = Op::of(known.find("softmax").unwrap(), vec![p.operand(&h, &made[0])], vec![Attr::Axis(h.clone())]).unwrap();
             let types = made.iter().map(|s| p.shape_type(s)).collect();
             let call = Call { step: &model.functions[0].steps[0], name: "rmsnorm", reads: vec![], had: vec![], attrs: vec![Attr::Axis(h.clone())], part: None, part_of };
-            call.over_parts(&Asked { parts, ..Asked::new(op, made, types, Transfer::default()) }).map(|(a, _)| a)
+            call.over_parts(&Asked { parts, ..Asked::new(op, made, types, InferredResult::default()) }).map(|(a, _)| a)
         };
         assert_eq!(of(&[0], parts, None), Some(h.clone()));
         assert_eq!(of(&[], parts, None), None);

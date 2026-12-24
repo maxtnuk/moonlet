@@ -68,8 +68,8 @@ pub(super) mod sealed {
     /// Only the three kinds implement it, and it is not visible outside.
     pub trait Sealed: Sized {
         const KIND: Kind;
-        fn wrap(self) -> Ir;
-        fn unwrap(ir: Ir) -> Option<Self>;
+        fn into_ir(self) -> Ir;
+        fn from_ir(ir: Ir) -> Option<Self>;
         /// An error is a mistake of a pass.
         fn verify_in(&self, cx: &Context) -> Result<(), IrError>;
     }
@@ -83,10 +83,10 @@ impl Stage for System {}
 
 impl Sealed for Flat {
     const KIND: Kind = Kind::Logical;
-    fn wrap(self) -> Ir {
+    fn into_ir(self) -> Ir {
         Ir::Logical(self)
     }
-    fn unwrap(ir: Ir) -> Option<Flat> {
+    fn from_ir(ir: Ir) -> Option<Flat> {
         if let Ir::Logical(x) = ir { Some(x) } else { None }
     }
     /// Names are there before they are read, and only once.
@@ -125,10 +125,10 @@ impl Sealed for Flat {
 
 impl Sealed for Divided {
     const KIND: Kind = Kind::Divided;
-    fn wrap(self) -> Ir {
+    fn into_ir(self) -> Ir {
         Ir::Divided(self)
     }
-    fn unwrap(ir: Ir) -> Option<Divided> {
+    fn from_ir(ir: Ir) -> Option<Divided> {
         if let Ir::Divided(x) = ir { Some(x) } else { None }
     }
     fn verify_in(&self, _: &Context) -> Result<(), IrError> {
@@ -138,10 +138,10 @@ impl Sealed for Divided {
 
 impl Sealed for System {
     const KIND: Kind = Kind::System;
-    fn wrap(self) -> Ir {
+    fn into_ir(self) -> Ir {
         Ir::System(self)
     }
-    fn unwrap(ir: Ir) -> Option<System> {
+    fn from_ir(ir: Ir) -> Option<System> {
         if let Ir::System(x) = ir { Some(x) } else { None }
     }
     fn verify_in(&self, cx: &Context) -> Result<(), IrError> {

@@ -194,7 +194,7 @@ impl<'a> Held<'a> {
                 let y = all.get_mut(whole).ok_or_else(|| none(whole))?;
                 *y = format.sum(std::mem::replace(y, Tensor::new(vec![0], vec![])), &x)?;
             }
-            Held::Device(s) => s.store.add(s.views.get(v).ok_or_else(|| none(v))?, s.views.get(whole).ok_or_else(|| none(whole))?, format)?,
+            Held::Device(s) => s.store.add_into(s.views.get(v).ok_or_else(|| none(v))?, s.views.get(whole).ok_or_else(|| none(whole))?, format)?,
         }
         Ok(())
     }

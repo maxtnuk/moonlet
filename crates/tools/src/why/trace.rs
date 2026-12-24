@@ -8,7 +8,7 @@
 //!
 //! Nothing here knows an instruction by its name. A digit can be at only one place of a value, so where it is before and after a line
 //! says what the line does with it: an axis that is still split is kept, and one whose digit became a `+` is summed. What a later line
-//! would do with the value as it was before the communication is asked of [`moonlet::Op::transfer`], which is what the verifier uses.
+//! would do with the value as it was before the communication is asked of [`moonlet::Op::infer_result`], which is what the verifier uses.
 //!
 //! The lines of a loop over pieces come after the line of the loop, and a value goes in and out of the rounds through what the loop
 //! carries and yields. The name of the loop is a digit too, but not one of a device: it is never what is asked about.
@@ -448,7 +448,7 @@ impl<'a> Lines<'a> {
         };
         let transfer = |op: &Op| {
             let types: Vec<Type> = op.operands().iter().zip(&types).map(|(o, ty)| cut(o, ty)).collect();
-            op.transfer(&types.iter().collect::<Vec<_>>())
+            op.infer_result(&types.iter().collect::<Vec<_>>())
         };
         let Some(at) = at else { return Err(End::Unknown(k)) };
         let mut t = transfer(&op);

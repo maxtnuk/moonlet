@@ -4,7 +4,7 @@ use crate::error::{LinkError, Reported};
 use crate::plan::Plan;
 use crate::plan::shape::{Extent, Shape};
 use crate::plan::table::AxisId;
-use moonlet::verify::{Remark, Transfer};
+use moonlet::verify::{InferredResult, Remark};
 use moonlet::{Attr, Name, Op, Placement, Size, Type};
 use thiserror::Error;
 
@@ -88,7 +88,7 @@ impl Plan {
     }
 }
 
-fn undivided(op: &Op, types: &[Type]) -> Transfer {
+fn undivided(op: &Op, types: &[Type]) -> InferredResult {
     let (mut op, mut types) = (op.clone(), types.to_vec());
     op.operands_mut().iter_mut().flat_map(|x| &mut x.axes).for_each(|a| a.split.clear());
     for t in &mut types {
@@ -102,7 +102,7 @@ fn undivided(op: &Op, types: &[Type]) -> Transfer {
             };
         }
     }
-    op.transfer(&types.iter().collect::<Vec<_>>())
+    op.infer_result(&types.iter().collect::<Vec<_>>())
 }
 
 #[cfg(test)]
@@ -118,7 +118,7 @@ mod tests {
         let made = vec![shape(vec![extent(&p, "t", &[], None), extent(&p, "h", digits, None)])];
         let op = Op::of(Instructions::standard().find(name).unwrap(), vec![p.operand(&Name::new("x").unwrap(), &made[0])], attrs.clone()).unwrap();
         let types: Vec<Type> = made.iter().map(|s| p.shape_type(s)).collect();
-        let asked = Asked::new(op.clone(), made, types.clone(), op.transfer(&types.iter().collect::<Vec<_>>()));
+        let asked = Asked::new(op.clone(), made, types.clone(), op.infer_result(&types.iter().collect::<Vec<_>>()));
         let parts = moonlet::ops::InParts { sum: "a", apply: "b", suffix: "c" };
         let f = flat(&model_text);
         let call = Call { step: &f.functions[0].steps[0], name, reads: vec![], had: vec![], attrs, part: None, part_of: part_of.then_some(("whole", parts)) };

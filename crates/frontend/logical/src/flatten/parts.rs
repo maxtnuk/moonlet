@@ -104,7 +104,7 @@ impl<'a> Checker<'a> {
 
     fn along_new(&mut self, sc: &Scope, pos: Pos, elem: &Stored, old: &str, new: &str) -> Res<Stored> {
         let mut elem = elem.clone();
-        if elem.dtype.whole_scale() {
+        if elem.dtype.has_single_scale() {
             let message = format!("all cells of {elem} share a scale, so a value cannot be cut or joined");
             return Err(self.unfit(sc, pos, message, "write convert(…, to=…) before"));
         }
@@ -173,10 +173,10 @@ mod tests {
         fn bytes(&self, cells: u64) -> u64 {
             cells + 4
         }
-        fn whole_scale(&self) -> bool {
+        fn has_single_scale(&self) -> bool {
             true
         }
-        fn adds(&self) -> bool {
+        fn supports_addition(&self) -> bool {
             false
         }
         fn precision(&self) -> moonlet::dtype::Precision {

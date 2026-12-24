@@ -17,8 +17,8 @@ impl<P: Pass> AnyPass for P {
         PassInfo { name: self.name().to_string(), from: P::From::KIND, to: P::To::KIND }
     }
     fn run(&self, cx: &Context, ir: Ir) -> Option<Outcome<Ir>> {
-        let done = Pass::run(self, cx, P::From::unwrap(ir)?);
-        Some(done.map(|(to, warnings)| (to.wrap(), warnings)))
+        let done = Pass::run(self, cx, P::From::from_ir(ir)?);
+        Some(done.map(|(to, warnings)| (to.into_ir(), warnings)))
     }
 }
 
@@ -142,7 +142,7 @@ impl Pipeline {
     pub fn watch(&self, cx: &Context, ir: impl Stage, last: Option<&str>, see: &mut dyn FnMut(&str, &Ir)) -> Result<Done, Failure> {
         let end = last.map_or(Ok(self.passes.len()), |n| self.position(n).map(|k| k + 1))?;
         ir.verify_in(cx).map_err(|what| Failure::Wrong { pass: "the input".to_string(), what })?;
-        let mut done = Done { ir: ir.wrap(), warnings: vec![], gathers: vec![], times: vec![] };
+        let mut done = Done { ir: ir.into_ir(), warnings: vec![], gathers: vec![], times: vec![] };
         for p in &self.passes[..end] {
             let info = p.info();
             let kind = done.ir.kind();

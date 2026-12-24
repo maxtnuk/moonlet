@@ -20,7 +20,7 @@ pub use levels::{Level, Levels, Switch};
 pub use peak::{busiest, bytes, Busiest, Filled, FilledLine, FilledLoop, Held, Peak, Queued, Use};
 pub use line::Line;
 pub(crate) use state::{join, same_set};
-pub use state::{Expected, Remark, State, Stored, Transfer};
+pub use state::{Expected, InferredResult, Remark, State, Stored};
 
 use crate::error::TopologyError;
 use crate::ops::Kind;

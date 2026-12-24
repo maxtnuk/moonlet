@@ -18,7 +18,7 @@ impl<'a> Checker<'a> {
             let message = format!("there is no element type {name}. There are {}", some(all.iter().copied()));
             return Err(self.unknown(&sc.calls, e.dtype.pos, message, name, all.into_iter()));
         };
-        match (&e.along, dtype.block()) {
+        match (&e.along, dtype.block_size()) {
             (Some(a), 1) => return Err(self.fail(sc, a.pos, format!("every cell of {name} is stored by itself, so it is written without ({a})"))),
             (None, n) if n > 1 => return Err(self.fail(sc, e.dtype.pos, format!("{n} cells of {name} share a scale, so it has to say along which axis: {name}(<axis>)"))),
             _ => {}
@@ -31,7 +31,7 @@ impl<'a> Checker<'a> {
         if !axes.iter().any(|x| x == a) {
             return Err(self.fail(sc, pos, format!("{what} is {}, without the axis {a}, along which cells of {} share a scale", shape(axes), e.dtype.name())));
         }
-        let block = e.dtype.block();
+        let block = e.dtype.block_size();
         if let Some(max) = self.bounds.get(a) {
             let message = format!("{block} neighbouring cells of {} share a scale, but the size of {a} is known only when the program starts (at most {max}), so the last group can be incomplete", e.dtype.name());
             return Err(self.unfit(sc, pos, message, &format!("use another axis for the groups, or write a number in the dim line of {a}")));
@@ -43,7 +43,7 @@ impl<'a> Checker<'a> {
     }
     /// That of all whose values can be added.
     pub(super) fn computed(&mut self, sc: &Scope, pos: Pos, from: &[&Tensor]) -> Res<Stored> {
-        let mut adds = from.iter().map(|t| t.stored()).filter(|e| e.dtype.adds());
+        let mut adds = from.iter().map(|t| t.stored()).filter(|e| e.dtype.supports_addition());
         match (adds.next(), adds.next()) {
             (Some(a), Some(b)) if a != b => Err(self.unfit(sc, pos, format!("the left side is {a} and the right side is {b}"), &format!("nothing is converted by itself; write convert(…, to={a}) or convert(…, to={b})"))),
             (Some(a), _) => Ok(a.clone()),
@@ -55,7 +55,7 @@ impl<'a> Checker<'a> {
     }
     pub(super) fn positions(&mut self, sc: &Scope, pos: Pos, ids: &Tensor, axis: &str) -> Res<()> {
         let e = ids.stored();
-        if e.dtype.precision() == dtype::Precision::Whole {
+        if e.dtype.precision() == dtype::Precision::Integer {
             return Ok(());
         }
         Err(self.unfit(sc, pos, format!("these are numbers of entries of {axis}, so they have to be whole numbers, but are {e}"), "write the element type where they come in, as in ids : {tok} i32"))

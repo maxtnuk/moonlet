@@ -38,15 +38,15 @@ pub trait Backend {
 
     /// Executes one instruction and returns all its results. Only a backend that supports instructions with several results
     /// has to implement this; [`Kernels`](crate::Kernels) does.
-    fn run_all(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
+    fn run_multi_output(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
         Ok(vec![self.run(c, inputs)?])
     }
 
-    /// Like [`run_all`](Backend::run_all), and the inputs belong to this call. If nobody reads an input later, under any name, its cells are not shared, and
+    /// Like [`run_multi_output`](Backend::run_multi_output), and the inputs belong to this call. If nobody reads an input later, under any name, its cells are not shared, and
     /// [`Tensor::data_mut`] changes them without a copy. So a result can take the place of an input; if the cells are shared, it copies them
     /// first, and the result is the same.
-    fn run_over(&self, c: &Compute, inputs: Vec<Tensor>) -> Result<Vec<Tensor>, Reason> {
-        self.run_all(c, &inputs.iter().collect::<Vec<_>>())
+    fn run_reusing_inputs(&self, c: &Compute, inputs: Vec<Tensor>) -> Result<Vec<Tensor>, Reason> {
+        self.run_multi_output(c, &inputs.iter().collect::<Vec<_>>())
     }
 
     /// How a collective instruction is executed, or why it cannot be. Without an implementation: `all_reduce` and `all_gather`.
@@ -80,12 +80,12 @@ impl<B: Backend + ?Sized> Backend for &B {
         (**self).run(c, inputs)
     }
 
-    fn run_all(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
-        (**self).run_all(c, inputs)
+    fn run_multi_output(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
+        (**self).run_multi_output(c, inputs)
     }
 
-    fn run_over(&self, c: &Compute, inputs: Vec<Tensor>) -> Result<Vec<Tensor>, Reason> {
-        (**self).run_over(c, inputs)
+    fn run_reusing_inputs(&self, c: &Compute, inputs: Vec<Tensor>) -> Result<Vec<Tensor>, Reason> {
+        (**self).run_reusing_inputs(c, inputs)
     }
 
     fn exchange(&self, op: &Op) -> Result<&dyn Exchange, Reason> {

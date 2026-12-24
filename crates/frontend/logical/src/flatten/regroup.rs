@@ -30,7 +30,7 @@ impl<'a> Checker<'a> {
     fn still_together(&mut self, sc: &Scope, pos: Pos, t: &Tensor, old: &[String], new: &[String]) -> Res<Stored> {
         let mut elem = t.stored().clone();
         let Some(along) = elem.along.as_ref().map(|a| a.to_string()).filter(|a| old.contains(a)) else { return Ok(elem) };
-        let (block, kind) = (elem.dtype.block(), elem.dtype.name().to_string());
+        let (block, kind) = (elem.dtype.block_size(), elem.dtype.name().to_string());
         // of several axes, neighbours are along the last one that has more than one entry
         let least = |all: &[String]| all.iter().rev().find(|a| self.sizes.get(*a) != Some(&1)).or(all.last()).cloned();
         let several = if old.len() > 1 { old } else { new };

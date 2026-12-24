@@ -195,11 +195,11 @@ impl DType for Shared {
         cells + 4
     }
 
-    fn adds(&self) -> bool {
+    fn supports_addition(&self) -> bool {
         false
     }
 
-    fn whole_scale(&self) -> bool {
+    fn has_single_scale(&self) -> bool {
         true
     }
 

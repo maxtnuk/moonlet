@@ -33,7 +33,7 @@ mod structure;
 
 pub use def::{AxisRule, Code, OpDef};
 pub use for_tools::{ForTools, InParts, Muls};
-pub use instruction::{AttrKind, Collective, Def, Instruction, Kind, Party, Syntax};
+pub use instruction::{AttrKind, Collective, Def, Instruction, Kind, Participants, Syntax};
 pub use known::{find, known, register, Instructions};
 pub use op::{Attr, Op};
 pub use regroup::{runs, NoRun, Regroup};

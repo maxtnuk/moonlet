@@ -201,7 +201,7 @@ mod tests {
     }
 
     impl Store for Cells<'_> {
-        fn make(&mut self, cells: usize, _: &Type) -> Result<Buffer, Reason> {
+        fn allocate(&mut self, cells: usize, _: &Type) -> Result<Buffer, Reason> {
             let mut n = self.0.0.borrow_mut();
             n.places += 1;
             n.most = n.most.max(n.places);
@@ -229,7 +229,7 @@ mod tests {
             self.set(&outputs[0], &sums);
             Ok(())
         }
-        fn over(&self, _: &Compute) -> Vec<usize> {
+        fn reusable_inputs(&self, _: &Compute) -> Vec<usize> {
             vec![0]
         }
     }

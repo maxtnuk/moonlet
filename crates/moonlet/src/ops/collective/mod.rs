@@ -1,10 +1,10 @@
 mod stages;
 
-use crate::ops::{AttrKind, Collective, Def, Instruction, Kind, Op, Party, Syntax};
+use crate::ops::{AttrKind, Collective, Def, Instruction, Kind, Op, Participants, Syntax};
 use crate::ops::for_tools::{ForTools, MOVED};
 use crate::rule::Rule;
 use crate::types::{BinaryName, Digit, Instr, Name, Type};
-use crate::verify::{Expected, join, Levels, Line, same_set, State, Transfer};
+use crate::verify::{Expected, join, InferredResult, Levels, Line, same_set, State};
 use stages::Stages;
 use std::collections::{BTreeMap, HashSet};
 
@@ -68,33 +68,33 @@ impl Instruction for AllReduce {
         Kind::Collective(self)
     }
 
-    fn transfer(&self, op: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
+    fn expected_result(&self, op: &Op, made: &[&Type], t: &mut InferredResult) -> Option<Expected> {
         let mid = State::of(made[0]);
         let last = t.reduced(mid.clone(), op.level()?)?;
         Some(if op.stage().is_some() { Expected::Stage { mid, last } } else { Expected::Exact(last) })
     }
 
-    fn output_rule(&self) -> Rule {
+    fn result_rule(&self) -> Rule {
         Rule::AR2
     }
 }
 
 impl Collective for AllReduce {
-    fn party<'a>(&self, op: &'a Op, inputs: &[&Type], _: &Type) -> Party<'a> {
+    fn participants<'a>(&self, op: &'a Op, inputs: &[&Type], _: &Type) -> Participants<'a> {
         let partial = op.level().map_or(vec![], |l| State::of(inputs[0]).partial_over(l));
         match op.stage() {
-            Some((level, sets)) => Party::Stage { level, sets, partial },
-            None => Party::Digits(partial),
+            Some((level, sets)) => Participants::Stage { level, sets, partial },
+            None => Participants::Digits(partial),
         }
     }
 
-    fn binaries<'a>(&self, op: &Op, levels: &'a Levels) -> Vec<&'a BinaryName> {
+    fn allowed_binaries<'a>(&self, op: &Op, levels: &'a Levels) -> Vec<&'a BinaryName> {
         let Some(l) = op.level().and_then(|l| levels.level(l)) else { return vec![] };
         if op.stage().is_some() { l.stages.iter().collect() } else { vec![&l.link] }
     }
 
     /// AR4 · AR5.
-    fn check(&self, line: &Line, t: &mut Transfer) {
+    fn check_program(&self, line: &Line, t: &mut InferredResult) {
         let (ins, Some((level, sets))) = (line.instr(), line.instr().op.stage()) else { return };
         let mut listed = HashSet::new();
         if let Some(d) = sets.iter().flatten().find(|d| !listed.insert(**d)) {
@@ -131,7 +131,7 @@ impl Collective for AllReduce {
     }
 
     /// L7 · L8 · L9.
-    fn check_topology(&self, line: &Line, t: &mut Transfer) {
+    fn check_topology(&self, line: &Line, t: &mut InferredResult) {
         let op = &line.instr().op;
         op.level().into_iter().for_each(|l| line.inner_first(l, t));
         line.order_fits(t);
@@ -167,26 +167,26 @@ impl Instruction for SwitchReduce {
         Kind::Collective(self)
     }
 
-    fn transfer(&self, op: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
+    fn expected_result(&self, op: &Op, made: &[&Type], t: &mut InferredResult) -> Option<Expected> {
         t.reduced(State::of(made[0]), op.level()?).map(Expected::Exact)
     }
 
-    fn output_rule(&self) -> Rule {
+    fn result_rule(&self) -> Rule {
         Rule::AR2
     }
 }
 
 impl Collective for SwitchReduce {
-    fn party<'a>(&self, op: &'a Op, inputs: &[&Type], _: &Type) -> Party<'a> {
-        Party::Digits(op.level().map_or(vec![], |l| State::of(inputs[0]).partial_over(l)))
+    fn participants<'a>(&self, op: &'a Op, inputs: &[&Type], _: &Type) -> Participants<'a> {
+        Participants::Digits(op.level().map_or(vec![], |l| State::of(inputs[0]).partial_over(l)))
     }
 
-    fn binaries<'a>(&self, op: &Op, levels: &'a Levels) -> Vec<&'a BinaryName> {
+    fn allowed_binaries<'a>(&self, op: &Op, levels: &'a Levels) -> Vec<&'a BinaryName> {
         levels.switches.iter().filter(|s| Some(&s.level) == op.level()).map(|s| &s.element).collect()
     }
 
     /// L8.
-    fn check_topology(&self, line: &Line, t: &mut Transfer) {
+    fn check_topology(&self, line: &Line, t: &mut InferredResult) {
         line.instr().op.level().into_iter().for_each(|l| line.inner_first(l, t));
         line.order_fits(t);
     }
@@ -201,7 +201,7 @@ impl Instruction for AllGather {
         Kind::Collective(self)
     }
 
-    fn transfer(&self, op: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
+    fn expected_result(&self, op: &Op, made: &[&Type], t: &mut InferredResult) -> Option<Expected> {
         let ((level, axis), order) = (op.level_and_axis()?, op.order()?);
         let mut s = State::of(made[0]);
         let hit: Vec<Digit> = s.axis(axis).map_or(vec![], |a| a.split.iter().filter(|d| d.level == *level).cloned().collect());
@@ -225,7 +225,7 @@ impl Instruction for AllGather {
         Some(Expected::Exact(s))
     }
 
-    fn output_rule(&self) -> Rule {
+    fn result_rule(&self) -> Rule {
         Rule::AG2
     }
 
@@ -235,12 +235,12 @@ impl Instruction for AllGather {
 }
 
 impl Collective for AllGather {
-    fn party<'a>(&self, op: &'a Op, inputs: &[&Type], _: &Type) -> Party<'a> {
-        Party::Pieces(op.level_and_axis().map_or(vec![], |(level, axis)| inputs[0].split_along(axis, level)))
+    fn participants<'a>(&self, op: &'a Op, inputs: &[&Type], _: &Type) -> Participants<'a> {
+        Participants::Pieces(op.level_and_axis().map_or(vec![], |(level, axis)| inputs[0].split_along(axis, level)))
     }
 
     /// AG5 for several digits: every piece must get the place that the type gives it.
-    fn check(&self, line: &Line, t: &mut Transfer) {
+    fn check_program(&self, line: &Line, t: &mut InferredResult) {
         let op = &line.instr().op;
         let (Some((level, axis)), Some(order), Some(x)) = (op.level_and_axis(), op.order(), line.input(0)) else { return };
         let digits = x.split_along(axis, level);
@@ -256,7 +256,7 @@ impl Collective for AllGather {
     }
 
     /// L6.
-    fn check_topology(&self, line: &Line, t: &mut Transfer) {
+    fn check_topology(&self, line: &Line, t: &mut InferredResult) {
         let op = &line.instr().op;
         let (Some((level, axis)), Some(order), Some(x)) = (op.level_and_axis(), op.order(), line.input(0)) else { return };
         let Some(a) = x.axes.iter().find(|a| a.name == *axis) else { return };
@@ -281,11 +281,11 @@ impl Instruction for Scatter {
         Kind::Collective(self)
     }
 
-    fn transfer(&self, _: &Op, _: &[&Type], _: &mut Transfer) -> Option<Expected> {
+    fn expected_result(&self, _: &Op, _: &[&Type], _: &mut InferredResult) -> Option<Expected> {
         Some(Expected::Outside("scatter"))
     }
 
-    fn output_rule(&self) -> Rule {
+    fn result_rule(&self) -> Rule {
         Rule::Outside
     }
 
@@ -295,8 +295,8 @@ impl Instruction for Scatter {
 }
 
 impl Collective for Scatter {
-    fn party<'a>(&self, op: &'a Op, _: &[&Type], out: &Type) -> Party<'a> {
-        Party::Pieces(op.level_and_axis().map_or(vec![], |(level, axis)| out.split_along(axis, level)))
+    fn participants<'a>(&self, op: &'a Op, _: &[&Type], out: &Type) -> Participants<'a> {
+        Participants::Pieces(op.level_and_axis().map_or(vec![], |(level, axis)| out.split_along(axis, level)))
     }
 
     fn root(&self, op: &Op) -> Option<usize> {
@@ -313,11 +313,11 @@ impl Instruction for Broadcast {
         Kind::Collective(self)
     }
 
-    fn transfer(&self, _: &Op, _: &[&Type], _: &mut Transfer) -> Option<Expected> {
+    fn expected_result(&self, _: &Op, _: &[&Type], _: &mut InferredResult) -> Option<Expected> {
         Some(Expected::Outside("broadcast"))
     }
 
-    fn output_rule(&self) -> Rule {
+    fn result_rule(&self) -> Rule {
         Rule::Outside
     }
 
@@ -327,8 +327,8 @@ impl Instruction for Broadcast {
 }
 
 impl Collective for Broadcast {
-    fn party<'a>(&self, op: &'a Op, _: &[&Type], _: &Type) -> Party<'a> {
-        Party::Digits(op.level().map(Digit::whole).into_iter().collect())
+    fn participants<'a>(&self, op: &'a Op, _: &[&Type], _: &Type) -> Participants<'a> {
+        Participants::Digits(op.level().map(Digit::whole).into_iter().collect())
     }
 
     fn root(&self, op: &Op) -> Option<usize> {

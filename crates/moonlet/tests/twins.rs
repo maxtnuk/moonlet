@@ -54,11 +54,11 @@ impl DType for Odd {
         cells
     }
 
-    fn block(&self) -> usize {
+    fn block_size(&self) -> usize {
         1
     }
 
-    fn adds(&self) -> bool {
+    fn supports_addition(&self) -> bool {
         false
     }
 

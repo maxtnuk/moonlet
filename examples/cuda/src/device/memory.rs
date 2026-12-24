@@ -65,7 +65,7 @@ impl<'a> Memory<'a> {
         let used = gpu.allocated();
         match found {
             Err(DriverError::Full(size)) => {
-                self.share.map_or(Ok(()), |s| s.room(used as u64, size as u64))?;
+                self.share.map_or(Ok(()), |s| s.check_fits(used as u64, size as u64))?;
                 Err(if used + size > limit { CudaError::Limit { size, used, limit } } else { CudaError::Full { size, used } }.into())
             }
             other => Ok(other.map_err(CudaError::from)?),
@@ -92,7 +92,7 @@ impl<'a> Memory<'a> {
 }
 
 impl Store for Memory<'_> {
-    fn make(&mut self, cells: usize, ty: &moonlet::Type) -> Result<Buffer, Reason> {
+    fn allocate(&mut self, cells: usize, ty: &moonlet::Type) -> Result<Buffer, Reason> {
         self.put(cells, &ty.elem)
     }
 
@@ -157,13 +157,13 @@ impl Store for Memory<'_> {
     }
 
     /// Nothing that a kernel here writes is read again: each has the cells of a line in registers, or did not write them yet.
-    fn over(&self, c: &Compute) -> Vec<usize> {
+    fn reusable_inputs(&self, c: &Compute) -> Vec<usize> {
         let all: Vec<&Kernel> = self.cuda.fitting(c).into_iter().map(|k| &self.cuda.kernels[k]).collect();
         (0..c.inputs.len()).filter(|k| all.iter().all(|kernel| kernel.over.contains(k))).collect()
     }
 
     /// `run` looks at the steps itself and copies only what the kernel cannot use.
-    fn strided(&self, _: &Compute) -> bool {
+    fn supports_strided(&self, _: &Compute) -> bool {
         true
     }
 

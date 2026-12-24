@@ -409,6 +409,6 @@ impl Type {
             let parts = split.iter().try_fold(1usize, |n, d| n.checked_mul(count(d)?)).ok_or_else(|| format!("axis {} is split over what the topology does not have", a.name))?;
             piece.axes.push((&a.name, cells.div_ceil(parts) as u64));
         }
-        m.map_or(Ok(piece.bytes()), |m| m.kind.room(m, &piece).map_err(|e| e.to_string()))
+        m.map_or(Ok(piece.bytes()), |m| m.kind.bytes_needed(m, &piece).map_err(|e| e.to_string()))
     }
 }

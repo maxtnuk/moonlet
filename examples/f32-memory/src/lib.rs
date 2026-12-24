@@ -92,11 +92,11 @@ impl Device for Single {
 }
 
 impl Store for Memory<'_> {
-    fn make(&mut self, cells: usize, ty: &Type) -> Result<Buffer, Reason> {
+    fn allocate(&mut self, cells: usize, ty: &Type) -> Result<Buffer, Reason> {
         let place = match &ty.memory {
             None => {
                 let used: usize = self.dram.iter().map(Vec::len).sum();
-                self.share.map_or(Ok(()), |s| s.room(used as u64 * 4, cells as u64 * 4))?;
+                self.share.map_or(Ok(()), |s| s.check_fits(used as u64 * 4, cells as u64 * 4))?;
                 self.dram.push(vec![0.0; cells]);
                 Place::Dram(self.dram.len() - 1)
             }
@@ -123,12 +123,12 @@ impl Store for Memory<'_> {
     }
 
     /// The loops below go wherever a view says.
-    fn strided(&self, _: &Compute) -> bool {
+    fn supports_strided(&self, _: &Compute) -> bool {
         true
     }
 
     /// The loops below read all operands before they write.
-    fn over(&self, c: &Compute) -> Vec<usize> {
+    fn reusable_inputs(&self, c: &Compute) -> Vec<usize> {
         match c.op.mnemonic() {
             "add" | "mul" => vec![0, 1],
             "silu" | "softmax" => vec![0],

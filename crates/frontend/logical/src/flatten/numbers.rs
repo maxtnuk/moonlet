@@ -151,11 +151,11 @@ impl<'a> Checker<'a> {
     pub(super) fn by(&mut self, w: &mut Work, name: &'static str, label: &str, pos: Pos, x: &Tensor, n: f64) -> Res<Val> {
         let elem = self.computed(w.scope, pos, &[x])?;
         let Some(by) = Decimal::new(n) else { unreachable!("NaN is refused before") };
-        if elem.dtype.precision() == Precision::Whole && by.get().is_infinite() {
+        if elem.dtype.precision() == Precision::Integer && by.get().is_infinite() {
             let p = Problem::error(pos, format!("the value is {elem}, and a whole number cannot be {by}"));
             return Err(self.report(p.help("convert the value first, as in convert(…, to=f32)"), &w.scope.calls));
         }
-        if elem.dtype.precision() == Precision::Whole && by.get().fract() != 0.0 {
+        if elem.dtype.precision() == Precision::Integer && by.get().fract() != 0.0 {
             let p = Problem::error(pos, format!("the value is {elem}, and with {by} the result need not be a whole number"));
             return Err(self.report(p.help("convert the value first, as in convert(…, to=f32)"), &w.scope.calls));
         }

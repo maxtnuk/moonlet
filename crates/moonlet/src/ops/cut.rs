@@ -9,7 +9,7 @@ use super::{Attr, Op};
 use crate::dtype::Elem;
 use crate::rule::Rule;
 use crate::types::{Axis, Name, Size, Type};
-use crate::verify::{Expected, State, Stored, Transfer};
+use crate::verify::{Expected, InferredResult, State, Stored};
 
 impl Op {
     /// The axis, the new one with its size, and the first cell.
@@ -24,7 +24,7 @@ impl Op {
         Some((from, to))
     }
 
-    pub(super) fn cut(&self, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
+    pub(super) fn cut(&self, made: &[&Type], t: &mut InferredResult) -> Option<Expected> {
         let (from, to, size, first) = self.cut_of()?;
         let mut s = t.whole(&self.operands[0], made[0])?;
         let Some(at) = s.axes.iter().position(|a| a.name == *from).filter(|_| s.axis(to).is_none()) else {
@@ -49,7 +49,7 @@ impl Op {
         Some(Expected::Exact(s))
     }
 
-    pub(super) fn join(&self, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
+    pub(super) fn join(&self, made: &[&Type], t: &mut InferredResult) -> Option<Expected> {
         let (from, to) = self.join_of()?;
         if from.len() != self.operands.len() {
             t.bad(Rule::JN1, format!("every operand needs the name of its axis before the arrow: {} operands, {} names", self.operands.len(), from.len()));
@@ -104,10 +104,10 @@ impl Op {
     }
 
     /// Cells that share a scale stay together, so a `cut` along them begins with a whole group. DT3 says that it also ends with one.
-    pub(super) fn elem_of_cut(&self, made: &Type, t: &mut Transfer) -> Stored {
+    pub(super) fn elem_of_cut(&self, made: &Type, t: &mut InferredResult) -> Stored {
         let old = &made.elem;
         let Some((from, to, _, first)) = self.cut_of().filter(|(from, ..)| old.along.as_ref() == Some(*from)) else { return Stored::As(old.clone()) };
-        let block = old.dtype.block();
+        let block = old.dtype.block_size();
         if !first.is_multiple_of(block as u64) {
             t.bad(Rule::DT3, format!("{block} cells of {} along {from} share a scale, and they must stay together, but cell {first} is inside of a group; convert the value before", old.dtype.name()));
             return Stored::Any;
@@ -116,7 +116,7 @@ impl Op {
     }
 
     /// All operands have one element type. Where groups of cells are along the axes that are joined, they are along the new one after it.
-    pub(super) fn elem_of_join(&self, made: &[&Type], t: &mut Transfer) -> Stored {
+    pub(super) fn elem_of_join(&self, made: &[&Type], t: &mut InferredResult) -> Stored {
         let Some((from, to)) = self.join_of().filter(|(from, _)| from.len() == made.len()) else { return Stored::Any };
         let after = |k: usize| {
             let e = &made[k].elem;
@@ -127,7 +127,7 @@ impl Op {
             t.bad(Rule::DT5, format!("the operands must have one element type, but {} is {} and {} is {}; convert one of them before", self.operands[0].value, made[0].elem, self.operands[k].value, made[k].elem));
             return Stored::Any;
         }
-        if first.dtype.whole_scale() {
+        if first.dtype.has_single_scale() {
             t.bad(Rule::DT5, format!("all cells of a value of the type {first} share a scale, and the operands can have different ones; convert them before"));
             return Stored::Any;
         }
@@ -143,7 +143,7 @@ mod tests {
     /// What is wrong.
     fn says(op: &str, types: &[&str]) -> String {
         let types: Vec<Type> = types.iter().map(|t| t.parse().unwrap()).collect();
-        let t = op.parse::<Op>().unwrap().transfer(&types.iter().collect::<Vec<_>>());
+        let t = op.parse::<Op>().unwrap().infer_result(&types.iter().collect::<Vec<_>>());
         t.broken.iter().map(|r| format!("{} {}", r.rule, r.detail)).collect::<Vec<_>>().join(", ")
     }
 

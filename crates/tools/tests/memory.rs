@@ -68,7 +68,7 @@ impl Drop for Memory<'_> {
 }
 
 impl Store for Memory<'_> {
-    fn make(&mut self, cells: usize, ty: &Type) -> Result<Buffer, Reason> {
+    fn allocate(&mut self, cells: usize, ty: &Type) -> Result<Buffer, Reason> {
         self.0.made.fetch_add(1, Ordering::Relaxed);
         self.1.push(Some(vec![f64::NAN; cells]));
         self.2.push((ty.elem.clone(), ty.memory.clone()));
@@ -87,10 +87,10 @@ impl Store for Memory<'_> {
         Ok(Tensor::new(from.shape(), self.cells(from)))
     }
     /// All that it can do: `run` below reads everything before it writes.
-    fn over(&self, c: &Compute) -> Vec<usize> {
+    fn reusable_inputs(&self, c: &Compute) -> Vec<usize> {
         (0..c.inputs.len()).collect()
     }
-    fn strided(&self, _: &Compute) -> bool {
+    fn supports_strided(&self, _: &Compute) -> bool {
         self.0.strided
     }
     fn run(&mut self, c: &Compute, x: &[View], y: &[View]) -> Result<(), Reason> {
@@ -285,7 +285,7 @@ fn given(dir: &Path, text: &str, n: usize) -> PathBuf {
             let Some(moonlet::Loaded { source, ty, .. }) = p.instr.loaded() else { continue };
             let ty = &ty;
             let format = Format::new(ty, standard_codec(&*ty.elem.dtype).unwrap());
-            let whole = ty.elem.dtype.precision() == moonlet::dtype::Precision::Whole;
+            let whole = ty.elem.dtype.precision() == moonlet::dtype::Precision::Integer;
             let mut cell = || if whole { (random.number().abs() * 4.0).floor() } else { random.number() };
             let size = |s: &Size| match s {
                 Size::Exact(n) => *n,
@@ -443,12 +443,12 @@ impl Backend for Places {
     fn run(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Tensor, Reason> {
         Cpu.run(c, inputs)
     }
-    fn run_over(&self, c: &Compute, inputs: Vec<Tensor>) -> Result<Vec<Tensor>, Reason> {
+    fn run_reusing_inputs(&self, c: &Compute, inputs: Vec<Tensor>) -> Result<Vec<Tensor>, Reason> {
         if !self.over {
-            return self.run_all(c, &inputs.iter().collect::<Vec<_>>());
+            return self.run_multi_output(c, &inputs.iter().collect::<Vec<_>>());
         }
         let place = inputs[0].data().as_ptr();
-        let made = Cpu.run_over(c, inputs)?;
+        let made = Cpu.run_reusing_inputs(c, inputs)?;
         self.same.fetch_add((c.op.mnemonic() == "update" && made[0].data().as_ptr() == place) as usize, Ordering::Relaxed);
         Ok(made)
     }

@@ -56,16 +56,16 @@ impl DType for Nvfp4 {
         cells / BLOCK as u64 * BYTES as u64 + HEAD as u64
     }
 
-    fn block(&self) -> usize {
+    fn block_size(&self) -> usize {
         BLOCK
     }
 
     /// The sum of two cells has no place in the blocks of either.
-    fn adds(&self) -> bool {
+    fn supports_addition(&self) -> bool {
         false
     }
 
-    fn whole_scale(&self) -> bool {
+    fn has_single_scale(&self) -> bool {
         true
     }
 

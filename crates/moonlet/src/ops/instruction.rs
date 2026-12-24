@@ -4,7 +4,7 @@ use super::{keep, Axes, ForTools, Op, OpDef};
 use crate::error::DefinitionError;
 use crate::rule::Rule;
 use crate::types::{BinaryName, Carry, Coord, Digit, FileAxis, Hop, Name, Rounds, Type, ValueName};
-use crate::verify::{Expected, Levels, Line, Transfer};
+use crate::verify::{Expected, InferredResult, Levels, Line};
 use std::fmt;
 use std::ops::Deref;
 use std::sync::Arc;
@@ -25,11 +25,11 @@ pub trait Instruction: Send + Sync {
     fn kind<'a>(&'a self, op: &'a Op) -> Kind<'a>;
 
     /// The state that the result must have if the values read have the types `inputs`, as on the lines that make them. Reports
-    /// what is wrong with [`Transfer::bad`]; `None` if no result can be stated. Results after the first go to [`Transfer::more`].
-    fn transfer(&self, op: &Op, inputs: &[&Type], t: &mut Transfer) -> Option<Expected>;
+    /// what is wrong with [`InferredResult::bad`]; `None` if no result can be stated. Results after the first go to [`InferredResult::more`].
+    fn expected_result(&self, op: &Op, inputs: &[&Type], t: &mut InferredResult) -> Option<Expected>;
 
-    /// The rule of `SPEC.md` to report if a result is not as [`transfer`](Instruction::transfer) says.
-    fn output_rule(&self) -> Rule {
+    /// The rule of `SPEC.md` to report if a result is not as [`expected_result`](Instruction::expected_result) says.
+    fn result_rule(&self) -> Rule {
         Rule::OP2
     }
 
@@ -70,8 +70,8 @@ pub enum Kind<'a> {
 /// What only instructions that several devices do together answer. What the devices send to each other is not said here but
 /// where it is executed: `moonlet_runtime::Exchange`.
 pub trait Collective: Send + Sync {
-    /// The devices that do a line together, from the types of the values read and of the result.
-    fn party<'a>(&self, op: &'a Op, inputs: &[&Type], out: &Type) -> Party<'a>;
+    /// `inputs` and `out` are the types of the values read and of the result.
+    fn participants<'a>(&self, op: &'a Op, inputs: &[&Type], out: &Type) -> Participants<'a>;
 
     /// The number, within the group, of the only device that has the value read. `None` if all do. Device programs cannot be made
     /// yet from a line that has one.
@@ -79,19 +79,19 @@ pub trait Collective: Send + Sync {
         None
     }
 
-    /// The binaries that can execute the line (L5): without another answer, the link of the level that `group=` names.
-    fn binaries<'a>(&self, op: &Op, levels: &'a Levels) -> Vec<&'a BinaryName> {
+    /// See L5. Without another answer, the link of the level that `group=` names.
+    fn allowed_binaries<'a>(&self, op: &Op, levels: &'a Levels) -> Vec<&'a BinaryName> {
         op.level().and_then(|l| levels.level(l)).map(|l| &l.link).into_iter().collect()
     }
 
-    /// Conditions on other lines of the program. Asked only if [`Instruction::transfer`] could state a result.
-    fn check(&self, _: &Line, _: &mut Transfer) {}
+    /// Conditions on other lines of the program. Asked only if [`Instruction::expected_result`] could state a result.
+    fn check_program(&self, _: &Line, _: &mut InferredResult) {}
 
     /// Conditions on the topology. All levels that the line names exist.
-    fn check_topology(&self, _: &Line, _: &mut Transfer) {}
+    fn check_topology(&self, _: &Line, _: &mut InferredResult) {}
 }
 
-pub enum Party<'a> {
+pub enum Participants<'a> {
     /// Those that differ only in these digits.
     Digits(Vec<Digit>),
     /// The same, and every device of the group has one piece of an axis that is split over these digits, in this order. If the line has

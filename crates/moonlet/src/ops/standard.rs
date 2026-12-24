@@ -5,7 +5,7 @@ use crate::types::{Axis, Size, Type};
 use crate::dtype::DTypes;
 use crate::parse::Signs;
 use crate::rule::Rule;
-use crate::verify::{join, Expected, State, Stored, Transfer};
+use crate::verify::{join, Expected, InferredResult, State, Stored};
 
 /// One `op` line each. SPEC 3.3 shows the same lines.
 const BY_AXIS_RULES: &str = include_str!("standard.ops");
@@ -87,7 +87,7 @@ pub(super) fn all() -> Vec<OpDef> {
 }
 
 /// An axis that is split or padded breaks OP1, so its size does not matter here.
-fn even(c: &Op, made: &[&Type], t: &mut Transfer) {
+fn even(c: &Op, made: &[&Type], t: &mut InferredResult) {
     let Ok(axis) = c.axis("axis") else { return };
     match made[0].axes.iter().find(|a| a.name == *axis && a.is_whole()).map(|a| a.size) {
         Some(Size::Exact(n)) if n % 2 == 1 => t.bad(Rule::PM3, format!("{axis} has {n} cells, but only an even number can be cut into two halves")),
@@ -97,7 +97,7 @@ fn even(c: &Op, made: &[&Type], t: &mut Transfer) {
 }
 
 /// A root need not be whole, and nothing rounds to a whole number.
-fn no_whole_numbers(c: &Op, made: &[&Type], t: &mut Transfer) {
+fn no_whole_numbers(c: &Op, made: &[&Type], t: &mut InferredResult) {
     let elem = &made[0].elem;
     if elem.is_whole_numbers() {
         t.bad(Rule::DT5, format!("the root of a whole number need not be one, and {} is {elem}; convert it before", c.operands[0].value));
@@ -105,7 +105,7 @@ fn no_whole_numbers(c: &Op, made: &[&Type], t: &mut Transfer) {
 }
 
 /// An axis that is split or padded breaks OP1.
-fn has_entry(c: &Op, made: &[&Type], t: &mut Transfer) {
+fn has_entry(c: &Op, made: &[&Type], t: &mut InferredResult) {
     let (Ok(axis), Ok(index)) = (c.axis("axis"), c.number("index")) else { return };
     match made[0].axes.iter().find(|a| a.name == *axis).map(|a| a.size) {
         Some(Size::Exact(n)) if index >= n as u64 => t.bad(Rule::SL1, format!("{axis} has the entries 0 to {}, so there is no {index}", n.saturating_sub(1))),
@@ -115,14 +115,14 @@ fn has_entry(c: &Op, made: &[&Type], t: &mut Transfer) {
 }
 
 /// For `causal_inf` and `causal_zero`, which compare two of them.
-fn numbers_of_entries(made: &[&Type], t: &mut Transfer) {
+fn numbers_of_entries(made: &[&Type], t: &mut InferredResult) {
     for (name, ty) in ["pos", "t"].iter().zip(&made[1..]).filter(|(_, ty)| !ty.elem.is_whole_numbers()) {
         t.bad(Rule::DT5, format!("{name} has numbers of entries, so its element type must be one of whole numbers, such as i32, and not {}", ty.elem));
     }
 }
 
 /// The rules would allow a sum that has other axes than x.
-fn rmsnorm_apply(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
+fn rmsnorm_apply(c: &Op, made: &[&Type], t: &mut InferredResult) -> Option<Expected> {
     let over = c.axis("over").ok()?;
     let (s, ss) = (t.whole(&c.operands[0], made[0]), t.whole(&c.operands[1], made[1]));
     let (mut s, ss) = (s?, ss?);
@@ -138,7 +138,7 @@ fn rmsnorm_apply(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
     Some(Expected::Exact(s))
 }
 
-fn lookup(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
+fn lookup(c: &Op, made: &[&Type], t: &mut InferredResult) -> Option<Expected> {
     let axis = c.axis("axis").ok()?;
     whole_numbers(c, made, t, Rule::LK3);
     let (table, ids) = (t.whole(&c.operands[0], made[0]), t.whole(&c.operands[1], made[1]));
@@ -160,7 +160,7 @@ fn lookup(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
 }
 
 /// The second operand holds numbers of rows.
-fn whole_numbers(c: &Op, made: &[&Type], t: &mut Transfer, rule: Rule) {
+fn whole_numbers(c: &Op, made: &[&Type], t: &mut InferredResult, rule: Rule) {
     let numbers = &made[1].elem;
     if !numbers.is_whole_numbers() {
         t.bad(rule, format!("ids are row numbers, so their element type must be one of whole numbers, such as i32, but {} is {numbers}", c.operands[1].value));
@@ -168,7 +168,7 @@ fn whole_numbers(c: &Op, made: &[&Type], t: &mut Transfer, rule: Rule) {
 }
 
 /// Every device writes the rows that it holds, so it has to know all numbers and all that is written there.
-fn update(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
+fn update(c: &Op, made: &[&Type], t: &mut InferredResult) -> Option<Expected> {
     let axis = c.axis("axis").ok()?;
     whole_numbers(c, made, t, Rule::UD3);
     let [table, ids, value] = [0, 1, 2].map(|k| t.whole(&c.operands[k], made[k]));
@@ -198,7 +198,7 @@ fn update(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
     Some(Expected::Exact(table))
 }
 
-fn pad(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
+fn pad(c: &Op, made: &[&Type], t: &mut InferredResult) -> Option<Expected> {
     let axis = c.axis("axis").ok()?;
     let (before, after) = match *c.attr("").ok()? {
         Attr::Resize { from, to } => (Size::Exact(from), Size::Padded { actual: from, to }),
@@ -222,7 +222,7 @@ fn pad(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
     Some(Expected::Pad { state: s, may_split })
 }
 
-fn trim(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
+fn trim(c: &Op, made: &[&Type], t: &mut InferredResult) -> Option<Expected> {
     let axis = c.axis("axis").ok()?;
     let mut s = State::of(made[0]);
     if !s.partial.is_empty() {
@@ -267,7 +267,7 @@ mod tests {
     /// The result, or what is wrong.
     fn says(op: &str, types: &[&str]) -> String {
         let types: Vec<Type> = types.iter().map(|t| t.parse().unwrap()).collect();
-        let t = op.parse::<Op>().unwrap().transfer(&types.iter().collect::<Vec<_>>());
+        let t = op.parse::<Op>().unwrap().infer_result(&types.iter().collect::<Vec<_>>());
         t.broken.iter().map(|r| format!("{} {}", r.rule, r.detail)).collect::<Vec<_>>().join(", ")
     }
 

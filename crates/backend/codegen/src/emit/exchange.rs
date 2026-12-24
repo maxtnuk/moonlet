@@ -63,7 +63,7 @@ impl<'a> Emit<'a> {
         let order = op.reduce_order().ok_or(moonlet_runtime::Error::NoOrder)?;
         self.fits(s, &self.shape_of(x)?, &shape)?;
         self.collective(s, x, |call, x| match order.list() {
-            Some(all) => format!("d.net.all_reduce_in({call}, &{}, ReduceOp::Sum, &{x})", if order.is_up() { format!("ReduceOrder::up({})", all.len()) } else { format!("ReduceOrder::of({}).expect(\"not empty\")", summands(all)) }),
+            Some(all) => format!("d.net.all_reduce_ordered({call}, &{}, ReduceOp::Sum, &{x})", if order.is_up() { format!("ReduceOrder::up({})", all.len()) } else { format!("ReduceOrder::of({}).expect(\"not empty\")", summands(all)) }),
             None => format!("d.net.all_reduce({call}, ReduceOp::Sum, &{x})"),
         })
     }

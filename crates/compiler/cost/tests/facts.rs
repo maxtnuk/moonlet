@@ -121,10 +121,10 @@ fn s44_example() {
     assert_eq!(a.links, [link("nvlink", 450, 1, 8)]);
     assert_eq!(b.links, [link("pcie", 64, 1, 16)]);
     assert_eq!(c.links, [link("ib", 50, 2, 4), link("pcie", 64, 1, 16)]);
-    near(Ring.comm(&a), s / 450.0 * 1e-9);
-    near(Ring.comm(&b), s / 64.0 * 1e-9);
-    near(Ring.comm(&c), s / 25.0 * 1e-9);
-    let sum = [a, b, c].iter().map(|f| Ring.comm(f).unwrap()).sum::<f64>();
+    near(Ring.communication_time(&a), s / 450.0 * 1e-9);
+    near(Ring.communication_time(&b), s / 64.0 * 1e-9);
+    near(Ring.communication_time(&c), s / 25.0 * 1e-9);
+    let sum = [a, b, c].iter().map(|f| Ring.communication_time(f).unwrap()).sum::<f64>();
     assert_eq!(format!("{:.4}", sum / s * 1e9), "0.0578");
 }
 
@@ -132,11 +132,11 @@ fn s44_example() {
 fn basic_is_s44_plus_latency() {
     let m = Basic::parse("muls_per_s 1e12\nmemory_bytes_per_s 1e9 # comment\nlatency.nvswitch 1e-6\nlatency.ib 5e-6\n").unwrap();
     // 1/2 · 256 bytes, two groups sharing 50 GB/s; latency is the larger of the two
-    near(m.comm(&comm(NODE_CHIP, "ib:ag2")), 5e-6 + 128.0 * 2.0 / 50e9);
+    near(m.communication_time(&comm(NODE_CHIP, "ib:ag2")), 5e-6 + 128.0 * 2.0 / 50e9);
     // 160 bytes ÷ 1e9 > 128 multiplications ÷ 1e12
-    near(m.compute(&compute(NODE_CHIP, "chip:m1")), 160e-9);
-    assert!(m.compute(&compute(NODE_CHIP, "chip:ld1")).is_err());
-    assert!(m.comm(&comm(G3, "nvlink:ar1")).unwrap_err().to_string().contains("latency.nvlink"));
+    near(m.compute_time(&compute(NODE_CHIP, "chip:m1")), 160e-9);
+    assert!(m.compute_time(&compute(NODE_CHIP, "chip:ld1")).is_err());
+    assert!(m.communication_time(&comm(G3, "nvlink:ar1")).unwrap_err().to_string().contains("latency.nvlink"));
 }
 
 /// Only the instructions named have a speed of their own. In place of the 128 multiplications and 160 bytes, or of no time.
@@ -144,12 +144,12 @@ fn basic_is_s44_plus_latency() {
 fn an_instruction_with_its_own_speed() {
     let m = |more: &str| Basic::parse(&format!("muls_per_s 1e12\nmemory_bytes_per_s 1e9\nlatency.ib 5e-6\nlatency.nvswitch 1e-6\n{more}")).unwrap();
     let (matmul, load, gather) = (compute(NODE_CHIP, "chip:m1"), compute(NODE_CHIP, "chip:ld2"), comm(NODE_CHIP, "ib:ag2"));
-    near(m("bytes_per_s.matmul 4e9").compute(&matmul), 40e-9); // faster than the memory
-    near(m("bytes_per_s.load 1e8").compute(&matmul), 160e-9);
-    near(m("bytes_per_s.load 1e8").compute(&load), 32.0 / 1e8);
-    assert!(m("bytes_per_s.matmul 1").compute(&load).unwrap_err().to_string().contains("bytes_per_s.load"));
-    near(m("bytes_per_s.load 1").comm(&gather), 5e-6 + 128.0 * 2.0 / 50e9);
-    assert!(m("bytes_per_s.all_gather 1").comm(&gather).unwrap_err().to_string().contains("links"));
+    near(m("bytes_per_s.matmul 4e9").compute_time(&matmul), 40e-9); // faster than the memory
+    near(m("bytes_per_s.load 1e8").compute_time(&matmul), 160e-9);
+    near(m("bytes_per_s.load 1e8").compute_time(&load), 32.0 / 1e8);
+    assert!(m("bytes_per_s.matmul 1").compute_time(&load).unwrap_err().to_string().contains("bytes_per_s.load"));
+    near(m("bytes_per_s.load 1").communication_time(&gather), 5e-6 + 128.0 * 2.0 / 50e9);
+    assert!(m("bytes_per_s.all_gather 1").communication_time(&gather).unwrap_err().to_string().contains("links"));
 }
 
 const BIG: [&str; 3] = ["level chip device", "level node = chip × 8  nvswitch bw=900", "level pod = node × 2  ib bw=50"];
@@ -211,7 +211,7 @@ fn owner_and_send() {
     assert_eq!((f.group_size, f.groups), (2, 8));
     // the eight share sw.node[0] → sw.pod → sw.node[1]; the 16 directions on the chip side are used by one each
     assert_eq!(f.links, [link("ib", 50, 8, 2), link("nvswitch", 900, 1, 16)]);
-    let e = Ring.comm(&f).unwrap_err();
+    let e = Ring.communication_time(&f).unwrap_err();
     assert_eq!(e.downcast_ref(), Some(&ModelError::NoFormula { instruction: "send" }), "{e}");
 }
 
@@ -221,7 +221,7 @@ fn a_bandwidth_need_not_be_whole() {
     let (f, whole) = (comm(&t, "nvswitch:ag1"), comm(NODE_CHIP, "nvswitch:ag1"));
     assert_eq!(f.links[0].bw.unwrap().bytes_per_s(), 125e6);
     // 7200 times as slow
-    near(Ring.comm(&f), Ring.comm(&whole).unwrap() * 7200.0);
+    near(Ring.communication_time(&f), Ring.communication_time(&whole).unwrap() * 7200.0);
     let out = json::facts(&[("a".to_string(), try_facts(&t).unwrap())]);
     assert!(out.contains(r#"{"kind": "nvswitch", "bw": 0.125, "sharing": 1, "count": 8}"#), "{out}");
 }
@@ -232,7 +232,7 @@ fn missing_bw_stays_missing() {
     let t = NODE_CHIP.replace("nvswitch bw=900", "nvswitch");
     let f = comm(&t, "nvswitch:ag1");
     assert_eq!(f.links, [link("nvswitch", None, 1, 8)]);
-    assert!(Ring.comm(&f).unwrap_err().to_string().contains("is unknown"));
+    assert!(Ring.communication_time(&f).unwrap_err().to_string().contains("is unknown"));
     let out = json::facts(&[("a".to_string(), try_facts(&t).unwrap())]);
     assert!(out.contains(r#"{"kind": "nvswitch", "bw": null, "sharing": 1, "count": 8}"#), "{out}");
 }
@@ -320,7 +320,7 @@ fn the_shape_of_a_level(word: &str, order: &str, shape: Option<Shape>, bytes: f6
     );
     let f = comm(&t, "wire:ar1");
     assert_eq!((f.bytes_in, f.shape), (64, shape));
-    near(Ring.comm(&f), bytes / 100e9);
+    near(Ring.communication_time(&f), bytes / 100e9);
 }
 
 /// Where a list costs what `any` does: S = 2 · 2 cells × 8 bytes = 32 bytes over one direction of 1 GB/s.
@@ -345,7 +345,7 @@ fn the_order_of_a_sum(chips: usize, op: &str, order: &str) -> f64 {
     assert!(json::facts(&[("a".to_string(), vec![f.clone()])]).contains(&format!("\"order\": \"{order}\"")));
     let Work::Comm(c) = f.work else { panic!("{f:?}") };
     let basic = Basic::parse("muls_per_s 1\nmemory_bytes_per_s 1\nlatency.nvswitch 0").unwrap();
-    (basic.comm(&c).unwrap() * 1e9).round()
+    (basic.communication_time(&c).unwrap() * 1e9).round()
 }
 
 /// A part of a level, or a stage, has no shape.
@@ -395,10 +395,10 @@ fn bytes_of_a_type_with_scales() {
         fn bytes(&self, cells: u64) -> u64 {
             cells / 16 * 9
         }
-        fn block(&self) -> usize {
+        fn block_size(&self) -> usize {
             16
         }
-        fn adds(&self) -> bool {
+        fn supports_addition(&self) -> bool {
             false
         }
         fn precision(&self) -> Precision {

@@ -40,12 +40,12 @@ impl Backend for Cpu {
         KERNELS.run(c, inputs)
     }
 
-    fn run_all(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
-        KERNELS.run_all(c, inputs)
+    fn run_multi_output(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
+        KERNELS.run_multi_output(c, inputs)
     }
 
-    fn run_over(&self, c: &Compute, inputs: Vec<Tensor>) -> Result<Vec<Tensor>, Reason> {
-        KERNELS.run_over(c, inputs)
+    fn run_reusing_inputs(&self, c: &Compute, inputs: Vec<Tensor>) -> Result<Vec<Tensor>, Reason> {
+        KERNELS.run_reusing_inputs(c, inputs)
     }
 
     fn imitates_memories(&self) -> bool {

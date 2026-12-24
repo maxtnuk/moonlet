@@ -54,11 +54,11 @@ impl Display for Exposed {
 pub struct Loaded<M>(pub M);
 
 impl<M: CostModel> CostModel for Loaded<M> {
-    fn compute(&self, f: &ComputeFacts) -> Result<Seconds, NoTime> {
-        if f.kind == "load" { Ok(0.0) } else { self.0.compute(f) }
+    fn compute_time(&self, f: &ComputeFacts) -> Result<Seconds, NoTime> {
+        if f.kind == "load" { Ok(0.0) } else { self.0.compute_time(f) }
     }
-    fn comm(&self, f: &CommFacts) -> Result<Seconds, NoTime> {
-        self.0.comm(f)
+    fn communication_time(&self, f: &CommFacts) -> Result<Seconds, NoTime> {
+        self.0.communication_time(f)
     }
 }
 

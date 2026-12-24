@@ -9,8 +9,8 @@ pub type Models<'a> = [(&'a str, &'a dyn CostModel)];
 impl Work {
     pub fn time(&self, m: &dyn CostModel) -> Result<Seconds, NoTime> {
         match self {
-            Work::Compute(c) => m.compute(c),
-            Work::Comm(c) => m.comm(c),
+            Work::Compute(c) => m.compute_time(c),
+            Work::Comm(c) => m.communication_time(c),
         }
     }
 

@@ -1,4 +1,4 @@
-use super::{join, same_set, Checker, Expected, Line, Rule, State, Stored, Transfer};
+use super::{join, same_set, Checker, Expected, InferredResult, Line, Rule, State, Stored};
 use crate::ops::{runs, Kind};
 use crate::types::{Axis, Type, Value};
 
@@ -6,13 +6,13 @@ impl<'a> Checker<'a> {
     /// DT2 · DT4.
     pub(super) fn stored(&mut self, i: usize, ty: &Type, s: &State) {
         let (e, name) = (&ty.elem, ty.elem.dtype.name());
-        match (&e.along, e.dtype.block()) {
+        match (&e.along, e.dtype.block_size()) {
             (Some(a), 1) => self.bad(i, Rule::DT2, format!("every cell of {name} is stored by itself, so it must be written without ({a}): {ty}")),
             (None, n) if n > 1 => self.bad(i, Rule::DT2, format!("{n} cells of {name} share a scale, so the type must say along which axis, as in {name}(<axis>): {ty}")),
             (Some(a), _) if s.axis(a).is_none() => self.bad(i, Rule::DT2, format!("{a}, along which cells of {name} share a scale, must be an axis of the value: {ty}")),
             _ => {}
         }
-        if !s.partial.is_empty() && !e.dtype.adds() {
+        if !s.partial.is_empty() && !e.dtype.supports_addition() {
             self.bad(i, Rule::DT4, format!("values of {name} cannot be added, so none can be a partial sum: {ty}"));
         }
     }
@@ -22,11 +22,11 @@ impl<'a> Checker<'a> {
         let (found, state) = (&out.ty.elem, State::of(&out.ty));
         match &want.elem {
             Stored::As(want) if want != found => self.bad(i, Rule::DT5, format!("the element type of {} must be {want}, found {found}; only convert changes it", out.name)),
-            Stored::Adds if !found.dtype.adds() => {
+            Stored::AnyAddable if !found.dtype.supports_addition() => {
                 let detail = format!("what is computed must have an element type whose values can be added, but {} is {found}; write another one, and convert the result", out.name);
                 self.bad(i, Rule::DT5, detail);
             }
-            Stored::Any if found.dtype.whole_scale() && state.split().next().is_some() => {
+            Stored::Any if found.dtype.has_single_scale() && state.split().next().is_some() => {
                 let detail = format!("all cells of {} share a scale, but devices that convert only a piece would each choose their own; convert the value before it is split: {}", found.dtype.name(), out.ty);
                 self.bad(i, Rule::DT6, detail);
             }
@@ -44,11 +44,11 @@ impl<'a> Checker<'a> {
         let Some(made) = ins.op.inputs().into_iter().map(|v| self.made(v)).collect::<Option<Vec<_>>>() else { return };
         let cut = self.in_rounds(i, &made);
         let made: Vec<&Type> = cut.iter().zip(made).map(|(c, m)| c.as_ref().unwrap_or(m)).collect();
-        let t = ins.op.transfer(&made);
+        let t = ins.op.infer_result(&made);
         let (expected, others) = (t.expected.clone(), t.more.clone());
         self.report(i, t);
         let got = State::of(&ins.out.ty);
-        let rule = ins.op.def().output_rule();
+        let rule = ins.op.def().result_rule();
         let want = match expected {
             Some(Expected::Outside(what)) => {
                 self.note(i, Rule::Outside, format!("SPEC defines no state rule for {what}, so the state is not checked"));
@@ -105,7 +105,7 @@ impl<'a> Checker<'a> {
             }
         };
         if let (Some(_), Kind::Collective(c)) = (&want, ins.op.kind()) {
-            self.ask(i, |line, t| c.check(line, t));
+            self.ask(i, |line, t| c.check_program(line, t));
         }
         self.cut_loads(i);
         if let Some(want) = want {
@@ -149,14 +149,14 @@ impl<'a> Checker<'a> {
         all
     }
 
-    fn report(&mut self, i: usize, t: Transfer) {
+    fn report(&mut self, i: usize, t: InferredResult) {
         t.broken.into_iter().for_each(|r| self.bad(i, r.rule, r.detail));
         t.open.into_iter().for_each(|r| self.note(i, r.rule, r.detail));
     }
 
     /// For conditions of the instruction itself.
-    pub(super) fn ask(&mut self, i: usize, check: impl Fn(&Line, &mut Transfer)) {
-        let mut t = Transfer::default();
+    pub(super) fn ask(&mut self, i: usize, check: impl Fn(&Line, &mut InferredResult)) {
+        let mut t = InferredResult::default();
         check(&Line { checker: self, at: i }, &mut t);
         self.report(i, t);
     }
@@ -194,7 +194,7 @@ impl<'a> Checker<'a> {
             Kind::Send { .. } if !kept || extra => self.bad(i, Rule::SD1, format!("the owner of the output must be {}, found {}", show(want), show(got))),
             _ if !kept => self.bad(i, Rule::O4, format!("the value read is held only by {}, so the output must have that owner too, found {}", show(want), show(got))),
             Kind::Collective(_) if extra => {
-                self.bad(i, op.def().output_rule(), format!("the owner of the output must be that of the input, {}, found {}", show(want), show(got)))
+                self.bad(i, op.def().result_rule(), format!("the owner of the output must be that of the input, {}, found {}", show(want), show(got)))
             }
             _ => {}
         }

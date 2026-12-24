@@ -90,7 +90,7 @@ impl Ready<'_> {
         // a shape that is not known is the matter of others
         let (Some(share), Ok(shape)) = (Share::find(&shares, v.ty.memory.as_ref()), machine.local_shape(&v.ty)) else { return Ok(()) };
         let piece = Piece { axes: v.ty.axes.iter().zip(shape).map(|(a, n)| (&a.name, n as u64)).collect(), elem: &v.ty.elem };
-        share.room(0, piece.bytes())
+        share.check_fits(0, piece.bytes())
     }
 
     /// Whether the backend knows the element type of a value, and that has a 0 if there are padded cells.
@@ -98,7 +98,7 @@ impl Ready<'_> {
         let format = Format::on(self.backend, &v.ty)?;
         if v.ty.is_padded() {
             // one group of cells that share a scale
-            let block = v.ty.elem.dtype.block();
+            let block = v.ty.elem.dtype.block_size();
             let cells = v.ty.axes.iter().map(|a| if v.ty.elem.along.as_ref() == Some(&a.name) { block } else { 1 }).collect();
             format.check(&Tensor::full(cells, 0.0)).map_err(|_| Error::NoZero { value: v.name.clone(), dtype: v.ty.elem.to_string() })?;
         }

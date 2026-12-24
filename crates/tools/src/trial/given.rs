@@ -51,7 +51,7 @@ impl Given {
         let mut state = seed;
         for (name, ty) in &self.inputs {
             let shape = whole_shape(ty)?;
-            let integer = ty.elem.dtype.precision() == Precision::Whole;
+            let integer = ty.elem.dtype.precision() == Precision::Integer;
             let drawn = Tensor::drawn(&shape, &mut state);
             let cells = match ids.get(name) {
                 Some(ids) => ids.numbers(drawn.data()),

@@ -98,8 +98,8 @@ impl Transport for Wire {
         Ok(x)
     }
 
-    fn all_reduce_in(&mut self, call: &Call, order: &ReduceOrder, op: ReduceOp, x: &Tensor) -> Result<Tensor, Reason> {
-        let y = Bare(self).all_reduce_in(call, order, op, x)?;
+    fn all_reduce_ordered(&mut self, call: &Call, order: &ReduceOrder, op: ReduceOp, x: &Tensor) -> Result<Tensor, Reason> {
+        let y = Bare(self).all_reduce_ordered(call, order, op, x)?;
         self.late(call, x);
         Ok(y)
     }

@@ -312,7 +312,7 @@ fn transfer_derives_the_output() {
     let i: Instr = "m1: matmul x[tok, h/chip], W[h/chip, f] contract=h → y : {} f64".parse().unwrap();
     let ty = |s: &str| format!("ld1: load x ← ext → x : {s}").parse::<Instr>().unwrap().out.ty;
     // x is whole but is read cut
-    let t = i.op.transfer(&[&ty("{tok:8, h:4} f64 ^ @node:0"), &ty("{h:4/chip, f:16} f64")]);
+    let t = i.op.infer_result(&[&ty("{tok:8, h:4} f64 ^ @node:0"), &ty("{h:4/chip, f:16} f64")]);
     assert_eq!((t.broken, t.open), (vec![], vec![]));
     let Some(Expected::Exact(s)) = t.expected else { panic!() };
     assert_eq!(s.to_string(), "{tok:8, f:16} f64 +chip @node:0");

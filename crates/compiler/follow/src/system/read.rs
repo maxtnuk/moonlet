@@ -101,7 +101,7 @@ impl Program {
         let pieces = (0..self.devices).map(|k| self.fixed(ty, k)).collect::<Result<_, _>>()?;
         let cells: usize = self.machine.local_shape(ty)?.iter().product();
         let bytes = ty.elem.dtype.bytes(cells as u64) as usize;
-        let whole = i.out.ty.elem.dtype.precision() == Precision::Whole;
+        let whole = i.out.ty.elem.dtype.precision() == Precision::Integer;
         let ordered = !whole && groups.iter().any(|g| g.len() > 2) && i.op.reduce_order().is_some_and(|o| o.list().is_some());
         let padded = ty.is_padded();
         Ok(groups.iter().any(|g| g.len() > 1).then_some(Exchange { line, moves, of, reads, groups, pieces, ordered, cells, bytes, padded }))

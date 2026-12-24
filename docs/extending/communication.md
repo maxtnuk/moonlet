@@ -19,7 +19,7 @@ impl Instruction for ReduceScatter {
     }
 
     /// The partial sum over the level is gone, and the axis is split over the same digits.
-    fn transfer(&self, op: &Op, inputs: &[&Type], t: &mut Transfer) -> Option<Expected> {
+    fn expected_result(&self, op: &Op, inputs: &[&Type], t: &mut InferredResult) -> Option<Expected> {
         let (level, axis) = (op.level()?, op.axis("axis").ok()?);
         let x = State::of(inputs[0]);
         let digits = x.partial_over(level);
@@ -34,11 +34,11 @@ impl Instruction for ReduceScatter {
 }
 
 impl Collective for ReduceScatter {
-    fn party<'a>(&self, op: &'a Op, inputs: &[&Type], _: &Type) -> Party<'a> {
-        Party::Pieces(op.level().map_or(vec![], |l| State::of(inputs[0]).partial_over(l)))
+    fn participants<'a>(&self, op: &'a Op, inputs: &[&Type], _: &Type) -> Participants<'a> {
+        Participants::Pieces(op.level().map_or(vec![], |l| State::of(inputs[0]).partial_over(l)))
     }
 
-    fn check_topology(&self, line: &Line, t: &mut Transfer) {
+    fn check_topology(&self, line: &Line, t: &mut InferredResult) {
         line.instr().op.level().into_iter().for_each(|l| line.inner_first(l, t));
     }
 }

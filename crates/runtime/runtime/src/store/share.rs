@@ -19,7 +19,7 @@ impl<'a> Share<'a> {
         program.memories.iter().map(|memory| Share { memory, devices: program.machine.sharing(&memory.of) }).collect()
     }
 
-    /// The share of the memory with this name, or of the default memory, as in [`Store::make`](crate::Store::make).
+    /// The share of the memory with this name, or of the default memory, as in [`Store::allocate`](crate::Store::allocate).
     pub fn find(shares: &[Share<'a>], memory: Option<&Name>) -> Option<Share<'a>> {
         shares.iter().find(|s| memory.map_or(s.memory.from.is_none(), |m| s.memory.name == *m)).copied()
     }
@@ -29,8 +29,8 @@ impl<'a> Share<'a> {
         self.memory.bytes() / self.devices as u64
     }
 
-    /// Whether so many bytes more have room while `used` are taken.
-    pub fn room(&self, used: u64, more: u64) -> Result<(), Error> {
+    /// `more` bytes, while `used` are taken.
+    pub fn check_fits(&self, used: u64, more: u64) -> Result<(), Error> {
         if used.checked_add(more).is_some_and(|all| all <= self.bytes()) {
             return Ok(());
         }
@@ -61,6 +61,6 @@ mod tests {
     fn room_for_a_value(of: &str, used: u64, more: u64) -> String {
         let memory = MemoryLine::read_with(&format!("memory m of {of} dram size=1KiB"), &moonlet::ops::known()).unwrap();
         let share = Share { memory: &memory, devices: if of == "core" { 1 } else { 3 } };
-        share.room(used, more).map_or_else(|e| e.to_string(), |()| String::new())
+        share.check_fits(used, more).map_or_else(|e| e.to_string(), |()| String::new())
     }
 }

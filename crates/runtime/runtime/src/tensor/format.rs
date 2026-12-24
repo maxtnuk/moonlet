@@ -36,7 +36,7 @@ impl<'a> Format<'a> {
 
     /// Like [`encode`](Format::encode), and appends the bytes to `out`. After an error, `out` can have a part of them.
     pub fn encode_into(&self, x: &Tensor, out: &mut Vec<u8>) -> Result<(), CodecError> {
-        if self.dtype.whole_scale() {
+        if self.dtype.has_single_scale() {
             // the scales of a piece need not be those of the whole value
             self.check(x)?;
             return Format::f64().encode_into(x, out);
@@ -46,13 +46,13 @@ impl<'a> Format<'a> {
 
     /// The value of this shape from its bytes.
     pub fn decode(&self, bytes: &[u8], shape: &[usize]) -> Result<Tensor, CodecError> {
-        if self.dtype.whole_scale() { Format::f64().decode(bytes, shape) } else { self.codec.decode(bytes, shape, self.along) }
+        if self.dtype.has_single_scale() { Format::f64().decode(bytes, shape) } else { self.codec.decode(bytes, shape, self.along) }
     }
 
     /// How many bytes [`encode`](Format::encode) gives for a value of this shape.
     pub fn size(&self, shape: &[usize]) -> usize {
         let cells = shape.iter().product::<usize>();
-        if self.dtype.whole_scale() { cells * 8 } else { self.dtype.bytes(cells as u64) as usize }
+        if self.dtype.has_single_scale() { cells * 8 } else { self.dtype.bytes(cells as u64) as usize }
     }
 
     /// Every number becomes the nearest one that the element type has.
@@ -88,7 +88,7 @@ impl<'a> Format<'a> {
     }
 
     pub(crate) fn whole_scale(&self) -> bool {
-        self.dtype.whole_scale()
+        self.dtype.has_single_scale()
     }
 
     fn is_f64(&self) -> bool {

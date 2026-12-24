@@ -245,7 +245,7 @@ impl Draft<'_> {
     /// The instruction says which links can execute it; `link` is one of them, if there is a choice.
     fn link(&self, op: &Op, link: Option<&Name>) -> Result<BinaryName, LowerError> {
         let binary = match op.kind() {
-            Kind::Collective(c) => c.binaries(op, self.levels).into_iter().find(|b| link.is_none_or(|l| l.as_str() == b.as_str())).cloned(),
+            Kind::Collective(c) => c.allowed_binaries(op, self.levels).into_iter().find(|b| link.is_none_or(|l| l.as_str() == b.as_str())).cloned(),
             _ => None,
         };
         binary.ok_or_else(|| LowerError::NoLink { line: op.to_string() })
