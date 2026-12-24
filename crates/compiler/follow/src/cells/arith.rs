@@ -27,6 +27,18 @@ pub(crate) fn differ(a: Cell, b: Cell, most: f64) -> bool {
     !(a.is_nan() || b.is_nan() || ea.is_nan() || eb.is_nan()) && a != b && (a.is_infinite() || b.is_infinite() || (a - b).abs() > 4.0 * (ea + eb) + NEAR * most)
 }
 
+/// `op` is one of `lt`, `le`, `gt`, `ge`, `eq` and `ne`.
+pub(crate) fn holds(op: &str, a: f64, b: f64) -> bool {
+    match op {
+        "lt" => a < b,
+        "le" => a <= b,
+        "gt" => a > b,
+        "ge" => a >= b,
+        "eq" => a == b,
+        _ => a != b,
+    }
+}
+
 /// The largest cell that is a number.
 pub(crate) fn most(cells: &[Cell]) -> f64 {
     cells.iter().map(|c| c.0.abs()).filter(|n| n.is_finite()).fold(0.0, f64::max)
@@ -254,6 +266,14 @@ mod tests {
         assert_eq!(numbers(&Cells::product((&x, &[1, 0]), (&exact(&[2], &[1., 10.]), &[1]), &[0], 0.0, &b).unwrap()), [41., 52., 63.]);
         assert_eq!(numbers(&Cells::product((&x, &[0, 1]), (&exact(&[2, 1], &[1., 10.]), &[0, 1]), &[1, 0], 0.0, &b).unwrap()), [1., 40., 2., 50., 3., 60.]);
         assert!(Cells::product((&x, &[0, 1]), (&y, &[1]), &[0], 0.0, &Budget::new(5)).is_none());
+    }
+
+    #[test_case(1.0, 2.0 => ["lt", "le", "ne"].to_vec(); "a smaller one")]
+    #[test_case(2.0, 2.0 => ["le", "ge", "eq"].to_vec(); "the same number")]
+    #[test_case(3.0, 2.0 => ["gt", "ge", "ne"].to_vec(); "a larger one")]
+    #[test_case(f64::NAN, 2.0 => ["ne"].to_vec(); "no number")]
+    fn comparisons(a: f64, b: f64) -> Vec<&'static str> {
+        ["lt", "le", "gt", "ge", "eq", "ne"].into_iter().filter(|op| holds(op, a, b)).collect()
     }
 
     /// How far off the larger or the smaller one of two can be.

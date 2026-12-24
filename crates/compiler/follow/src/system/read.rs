@@ -61,6 +61,52 @@ impl Program {
         }
     }
 
+    fn note_names(&mut self, i: &Instr, line: &InstrRef) -> Result<(), Error> {
+        for o in i.outs() {
+            if o.ty.axes.iter().any(|a| a.size.actual().is_none()) {
+                return Err(Error::unsupported(line, format!("{} has an axis whose size is not known", o.ty)));
+            }
+            o.ty.owner.iter().try_for_each(|c| self.machine.index(0, &c.digit).map(|_| ()))?;
+            for (a, n) in o.ty.axes.iter().zip(self.machine.local_shape(&o.ty)?).filter(|(a, _)| a.size.is_padded() && !a.split.is_empty()) {
+                self.uneven.insert((Digit::new(a.name.as_str(), n, self.machine.pieces(&a.split)?), a.size.actual().expect("it was looked at")));
+            }
+            let id = self.whole.value(&o.name).expect("every value of a system is an expression");
+            self.names.entry(id).or_default().push((o.name.clone(), o.ty.clone()));
+        }
+        Ok(())
+    }
+
+    /// A `pad` is the same expression as what it reads, so it is an input only if that is one.
+    fn note_pad(&mut self, i: &Instr) {
+        let id = self.whole.value(&i.out.name).expect("every value of a system is an expression");
+        self.padded.entry(id).or_default().push(i.out.ty.clone());
+        let of = self.entries.iter().find(|(value, _)| self.loads[*value].iter().any(|l| l.0 == id));
+        if let Some((whole, input)) = of.and_then(|(_, e)| Some((e.whole_of(&i.out.ty), self.loads.get(&e.source)?.last()?.0))) {
+            self.padded.entry(input).or_default().push(whole);
+        }
+    }
+
+    /// `None` if every group has a single device, which has nothing to do.
+    fn exchange(&self, i: &Instr, line: InstrRef, moves: Moves, programs: &[DeviceProgram]) -> Result<Option<Exchange>, Error> {
+        let reads = i.op.operands()[0].value.clone();
+        let of = self.whole.value(&reads).expect("it was made");
+        let ty = &self.names[&of].iter().find(|(v, _)| *v == reads).expect("a value is made before it is read").1;
+        if moves == Moves::Send && ty.is_partial() {
+            return Err(Error::unsupported(&line, format!("send of a part of the sum {reads}")));
+        }
+        // the others have nothing to do, and their programs do not have the line
+        let there = |k: usize| self.holds(ty, k) || moves == Moves::Send && self.holds(&i.out.ty, k);
+        let group = |(k, d): (usize, &DeviceProgram)| if there(k) { Ok(d.group(i, k)?.unwrap_or_default()) } else { Ok(vec![]) };
+        let groups = programs.iter().enumerate().map(group).collect::<Result<Vec<_>, Error>>()?;
+        let pieces = (0..self.devices).map(|k| self.fixed(ty, k)).collect::<Result<_, _>>()?;
+        let cells: usize = self.machine.local_shape(ty)?.iter().product();
+        let bytes = ty.elem.dtype.bytes(cells as u64) as usize;
+        let whole = i.out.ty.elem.dtype.precision() == Precision::Whole;
+        let ordered = !whole && groups.iter().any(|g| g.len() > 2) && i.op.reduce_order().is_some_and(|o| o.list().is_some());
+        let padded = ty.is_padded();
+        Ok(groups.iter().any(|g| g.len() > 1).then_some(Exchange { line, moves, of, reads, groups, pieces, ordered, cells, bytes, padded }))
+    }
+
     pub(crate) fn of(system: &System, known: &Instructions) -> Result<Program, Error> {
         let system = system.clone().unroll()?;
         let whole = Whole::of(&system, known)?;
@@ -108,25 +154,9 @@ impl Program {
             let mut before: HashSet<InstrRef> = i.after.iter().cloned().collect();
             i.after.iter().filter_map(|a| p.before.get(a)).for_each(|b| before.extend(b.iter().cloned()));
             p.before.insert(line.clone(), before);
-            for o in i.outs() {
-                if o.ty.axes.iter().any(|a| a.size.actual().is_none()) {
-                    return Err(Error::unsupported(&line, format!("{} has an axis whose size is not known", o.ty)));
-                }
-                o.ty.owner.iter().try_for_each(|c| p.machine.index(0, &c.digit).map(|_| ()))?;
-                for (a, n) in o.ty.axes.iter().zip(p.machine.local_shape(&o.ty)?).filter(|(a, _)| a.size.is_padded() && !a.split.is_empty()) {
-                    p.uneven.insert((Digit::new(a.name.as_str(), n, p.machine.pieces(&a.split)?), a.size.actual().expect("it was looked at")));
-                }
-                let id = p.whole.value(&o.name).expect("every value of a system is an expression");
-                p.names.entry(id).or_default().push((o.name.clone(), o.ty.clone()));
-            }
+            p.note_names(i, &line)?;
             if i.op.mnemonic() == "pad" {
-                // the same expression as what it reads, so that this is an input only if that is one
-                let id = p.whole.value(&i.out.name).expect("every value of a system is an expression");
-                p.padded.entry(id).or_default().push(i.out.ty.clone());
-                let of = p.entries.iter().find(|(value, _)| p.loads[*value].iter().any(|l| l.0 == id));
-                if let Some((whole, input)) = of.and_then(|(_, e)| Some((e.whole_of(&i.out.ty), p.loads.get(&e.source)?.last()?.0))) {
-                    p.padded.entry(input).or_default().push(whole);
-                }
+                p.note_pad(i);
             }
             p.add_line(i);
             let moves = match (i.op.kind(), i.op.mnemonic()) {
@@ -141,26 +171,7 @@ impl Program {
                 (Kind::Send { .. }, _) => Moves::Send,
                 _ => return Err(Error::unsupported(&line, i.op.mnemonic())),
             };
-            let reads = i.op.operands()[0].value.clone();
-            let of = p.whole.value(&reads).expect("it was made");
-            let ty = &p.names[&of].iter().find(|(v, _)| *v == reads).expect("a value is made before it is read").1;
-            if moves == Moves::Send && ty.is_partial() {
-                return Err(Error::unsupported(&line, format!("send of a part of the sum {reads}")));
-            }
-            // the others have nothing to do, and their programs do not have the line
-            let there = |k: usize| p.holds(ty, k) || moves == Moves::Send && p.holds(&i.out.ty, k);
-            let group = |(k, d): (usize, &DeviceProgram)| if there(k) { Ok(d.group(i, k)?.unwrap_or_default()) } else { Ok(vec![]) };
-            let groups = programs.iter().enumerate().map(group).collect::<Result<Vec<_>, Error>>()?;
-            let pieces = (0..p.devices).map(|k| p.fixed(ty, k)).collect::<Result<_, _>>()?;
-            let cells: usize = p.machine.local_shape(ty)?.iter().product();
-            let padded = ty.is_padded();
-            let bytes = ty.elem.dtype.bytes(cells as u64) as usize;
-            // a group of one device has nothing to do
-            if groups.iter().any(|g| g.len() > 1) {
-                let whole = i.out.ty.elem.dtype.precision() == Precision::Whole;
-                let ordered = !whole && groups.iter().any(|g| g.len() > 2) && i.op.reduce_order().is_some_and(|o| o.list().is_some());
-                p.exchanges.push(Exchange { line, moves, of, reads, groups, pieces, ordered, cells, bytes, padded });
-            }
+            p.exchanges.extend(p.exchange(i, line, moves, &programs)?);
         }
         let made = |v: &ValueName| system.program.instrs.iter().flat_map(|p| p.instr.outs()).find(|o| o.name == *v).expect("a returned value is made");
         p.returns = system.returns.iter().map(|v| (p.whole.value(v).expect("it was made"), v.clone(), made(v).ty.clone())).collect();

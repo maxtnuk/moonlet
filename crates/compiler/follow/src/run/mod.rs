@@ -409,6 +409,32 @@ impl<'a> Run<'a> {
         Some(node)
     }
 
+    /// `work = dist.all_reduce(x, async_op=True); x.add_(1); work.wait()`
+    fn written_before_waited(&mut self, r: usize, call: &Call, written: &[Rc<Tensor>]) {
+        for t in written {
+            let known = |s: &Started| s.moves.is_some() || s.spread.is_some() || s.root.is_some() || s.scatter.is_some();
+            let open = |s: &&Started| !s.waited && s.asked.is_none() && known(s) && s.sent().chain(&s.targets).any(|x| x.memory == t.memory);
+            if let Some(s) = self.ranks[r].started.iter().find(open) {
+                let text = format!("writes to a tensor of the {} at {}, for which it has not waited", s.name(), s.call.place);
+                // an older log has what gloo does at the end of a `reduce_scatter_tensor`
+                let sure = s.spread.is_none() || s.call.place != call.place;
+                self.say(sure, r, &call.place, text);
+            }
+        }
+    }
+
+    /// Whether the gathered parts of a sum among the operands were added up to this result, or went into something that is not understood.
+    fn follow_parts(&mut self, r: usize, call: &Call, operands: &[Rc<Tensor>], result: &State) {
+        for t in operands {
+            let Some(Step::Terms(terms)) = self.ranks[r].step(t) else { continue };
+            match result {
+                State::Is(_) => self.added(r, &terms),
+                State::Step(Step::Terms(_)) => {}
+                _ => self.parts_unknown(r, &terms, &call.op, &call.place),
+            }
+        }
+    }
+
     fn op(&mut self, r: usize, call: &Call, out: &Arg) {
         let rank = &mut self.ranks[r];
         let made: Vec<Rc<Tensor>> = out.tensors().into_iter().map(|t| t.0.clone()).collect();
@@ -453,30 +479,15 @@ impl<'a> Run<'a> {
             return;
         }
         let written: Vec<Rc<Tensor>> = call.written().into_iter().cloned().collect();
-        for t in written.iter().filter(|_| !only_shapes(call.op.strip_prefix("aten::").unwrap_or(&call.op))) {
-            for s in self.ranks[r].started.iter().filter(|s| !s.waited && s.asked.is_none()) {
-                if (s.moves.is_some() || s.spread.is_some() || s.root.is_some() || s.scatter.is_some()) && s.sent().chain(&s.targets).any(|x| x.memory == t.memory) {
-                    let text = format!("writes to a tensor of the {} at {}, for which it has not waited", s.name(), s.call.place);
-                    // an older log has what gloo does at the end of a `reduce_scatter_tensor`
-                    let sure = s.spread.is_none() || s.call.place != call.place;
-                    self.say(sure, r, &call.place, text);
-                    break;
-                }
-            }
+        if !only_shapes(call.op.strip_prefix("aten::").unwrap_or(&call.op)) {
+            self.written_before_waited(r, call, &written);
         }
         self.uses(r, &operands, &results);
         let (call_, reads) = (Rc::new(call.clone()), Rc::new(reads));
         let all: Rc<Vec<Rc<Tensor>>> = Rc::new(outs.iter().map(|o| o.0.clone()).collect());
         for (which, ((t, _), known)) in outs.iter().zip(results).enumerate() {
             let state: State = known.into();
-            for t in &operands {
-                match (self.ranks[r].step(t), &state) {
-                    (Some(Step::Terms(terms)), State::Is(_)) => self.added(r, &terms),
-                    (None, _) | (Some(Step::Terms(_)), State::Step(Step::Terms(_))) => {}
-                    (Some(Step::Terms(terms)), _) => self.parts_unknown(r, &terms, &call.op, &call.place),
-                    _ => {}
-                }
-            }
+            self.follow_parts(r, call, &operands, &state);
             if let (0, State::Is(_), Some(note)) = (which, &state, call.note(t)) {
                 self.notes.insert(note.into());
             }

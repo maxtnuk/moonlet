@@ -11,7 +11,7 @@
 use moonlet_same::{Expr, Id};
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
-use crate::cells::{Cells, rounded, rounding};
+use crate::cells::{Cell, Cells, rounded, rounding};
 use crate::cells::arith::{Budget, best, highest, largest, softmax, summed};
 use crate::cells::number::{is_whole, number_of};
 use crate::piece::Piece;
@@ -266,16 +266,7 @@ impl<'a> Filled<'a> {
             ("clamp_max", 1) => read(0)?.both_within("minimum", digit, &shape, &one(by("by")?), self.budget),
             ("convert", 1) if is_whole(&e.elem) && !is_whole(&self.program.whole.all()[e.reads[0]].elem) => None,
             ("convert" | "silu" | "sqrt" | "exp" | "log" | "cos" | "sin", 1) => read(0)?.both_within(&e.op, digit, &shape, &one(0.0), self.budget),
-            ("matmul", 2) => {
-                let (x, y) = (table(0)?, table(1)?);
-                let mut names: Vec<&String> = axes.iter().map(|a| &a.0).collect();
-                x.axes.iter().chain(&y.axes).for_each(|(a, _)| if !names.contains(&a) { names.push(a) });
-                let labels = |t: &Table| t.axes.iter().map(|(a, _)| names.iter().position(|n| *n == a).expect("all names are there")).collect::<Vec<_>>();
-                let out: Vec<usize> = (0..axes.len()).collect();
-                // what is summed over is what the line says
-                (names[axes.len()..].iter().all(|n| e.attrs.contains(n)) && names[axes.len()..].len() == e.attrs.len()).then_some(())?;
-                Cells::product((&x.cells, &labels(x)), (&y.cells, &labels(y)), &out, digit, self.budget)
-            }
+            ("matmul", 2) => self.product(e, axes, [table(0)?, table(1)?], digit),
             ("sum" | "sumsq" | "amax", 1) => {
                 let t = table(0)?;
                 let dim = along(t, text("over")?)?;
@@ -304,15 +295,8 @@ impl<'a> Filled<'a> {
                 sorted(made, t.axes.clone())
             }
             ("rotate_half", 1) => {
-                let (x, axis) = (read(0)?, text("axis")?);
-                let dim = axes.iter().position(|(a, _)| a == axis)?;
-                let half = shape[dim] / 2;
-                Cells::new(&shape, |mut i| {
-                    let first = i[dim] < half;
-                    i[dim] = if first { i[dim] + half } else { i[dim] - half };
-                    let (v, off) = x.at(&i);
-                    (if first { -v } else { v }, off)
-                })
+                let axis = text("axis")?;
+                rotated(&read(0)?, &shape, axes.iter().position(|(a, _)| a == axis)?)
             }
             ("causal_inf" | "causal_zero", 3) => {
                 let (x, pos, t) = (read(0)?, read(1)?, read(2)?);
@@ -322,16 +306,8 @@ impl<'a> Filled<'a> {
             ("lookup", 2) => {
                 let (t, ids) = (table(0)?, table(1)?);
                 let dim = along(t, e.attrs.first()?)?;
-                // an axis that both have goes together
                 if t.axes.iter().any(|a| ids.axes.iter().any(|b| a.0 == b.0)) {
-                    self.budget.take(shape.iter().product())?;
-                    let fits = |c: &(f64, f64)| c.1 == 0.0 && c.0.fract() == 0.0 && c.0 >= 0.0 && c.0 < t.axes[dim].1 as f64;
-                    ids.cells.cells.iter().all(fits).then_some(())?;
-                    return Cells::new(&shape, |i| {
-                        let row = ids.named(axes, &i).0 as usize;
-                        let own = |(a, _): &(String, usize)| axes.iter().position(|(b, _)| a == b).map_or(0, |k| i[k]);
-                        t.cells.at(&t.axes.iter().enumerate().map(|(k, a)| if k == dim { row } else { own(a) }).collect::<Vec<_>>())
-                    });
+                    return self.looked_up_in_each(t, ids, dim, axes);
                 }
                 let mut own = t.axes.clone();
                 own.splice(dim..=dim, ids.axes.iter().cloned());
@@ -347,6 +323,43 @@ impl<'a> Filled<'a> {
             _ => None,
         }
     }
+
+    /// `None` if the axes that the result does not have are not those that the line sums over.
+    fn product(&self, e: &Expr, axes: &[(String, usize)], [x, y]: [&Table; 2], digit: f64) -> Option<Cells> {
+        let mut names: Vec<&String> = axes.iter().map(|a| &a.0).collect();
+        x.axes.iter().chain(&y.axes).for_each(|(a, _)| if !names.contains(&a) { names.push(a) });
+        let summed = &names[axes.len()..];
+        if summed.len() != e.attrs.len() || !summed.iter().all(|n| e.attrs.contains(n)) {
+            return None;
+        }
+        let labels = |t: &Table| t.axes.iter().map(|(a, _)| names.iter().position(|n| *n == a).expect("all names are there")).collect::<Vec<_>>();
+        let out: Vec<usize> = (0..axes.len()).collect();
+        Cells::product((&x.cells, &labels(x)), (&y.cells, &labels(y)), &out, digit, self.budget)
+    }
+
+    /// A lookup in which the table and the numbers have an axis `b` in common: `y[b, q] = t[b, ids[b, q]]`. `dim` is the dimension of the rows.
+    fn looked_up_in_each(&self, t: &Table, ids: &Table, dim: usize, axes: &[(String, usize)]) -> Option<Cells> {
+        let shape: Vec<usize> = axes.iter().map(|a| a.1).collect();
+        self.budget.take(shape.iter().product())?;
+        let is_row = |c: &Cell| c.1 == 0.0 && c.0.fract() == 0.0 && c.0 >= 0.0 && c.0 < t.axes[dim].1 as f64;
+        ids.cells.cells.iter().all(is_row).then_some(())?;
+        Cells::new(&shape, |i| {
+            let row = ids.named(axes, &i).0 as usize;
+            let own = |(a, _): &(String, usize)| axes.iter().position(|(b, _)| a == b).map_or(0, |k| i[k]);
+            t.cells.at(&t.axes.iter().enumerate().map(|(k, a)| if k == dim { row } else { own(a) }).collect::<Vec<_>>())
+        })
+    }
+}
+
+/// `[1, 2, 3, 4]` is `[-3, -4, 1, 2]`.
+fn rotated(x: &Cells, shape: &[usize], dim: usize) -> Option<Cells> {
+    let half = shape[dim] / 2;
+    Cells::new(shape, |mut i| {
+        let first = i[dim] < half;
+        i[dim] = if first { i[dim] + half } else { i[dim] - half };
+        let (v, off) = x.at(&i);
+        (if first { -v } else { v }, off)
+    })
 }
 
 fn rmsnorm(line: &[(f64, f64)], eps: f64, digit: f64) -> Option<Vec<(f64, f64)>> {
@@ -403,6 +416,22 @@ mod tests {
         for row in y.cells.chunks(3) {
             assert!(w.cells.chunks(3).any(|r| r == row));
         }
+    }
+
+    #[test]
+    fn rows_for_each_column() {
+        let text = format!("{HEAD}  chip:e1: rename ids[q] q→f → at : {{f:3}} i64  after(chip:ld3)\n  chip:e2: lookup w[h, f], at[f] axis=h → y : {{f:3}} f32  after(chip:ld2, chip:e1)\n  return at, y, w\n");
+        let program = Program::of(&moonlet::System::parse("s", &text).unwrap(), &moonlet::ops::known()).ok().unwrap();
+        let budget = Budget::new(1000);
+        let filled = Filled::new(&program, (Size::Positive, 0), None, &budget);
+        let [at, y, w] = [0, 1, 2].map(|k| {
+            let id = program.returns[k].0;
+            let dims = program.axes(id).into_iter().map(|(a, n)| Digit::all(a, n)).collect();
+            filled.piece(&Piece { of: id, dims, fixed: Default::default(), sums: vec![] }).unwrap()
+        });
+        let want: Vec<Cell> = (0..3).map(|f| w.at(&[at.at(&[f]).0 as usize, f])).collect();
+        assert_eq!(y.cells[..], want);
+        assert!(at.cells.iter().any(|row| row.0 != 0.0));
     }
 
     /// A lookup in 8 rows behind these lines. The numbers of the input that every run gets first.

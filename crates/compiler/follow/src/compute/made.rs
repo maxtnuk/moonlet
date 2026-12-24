@@ -12,7 +12,7 @@
 
 use std::rc::Rc;
 use crate::cells::{CELLS, Cell, Cells, rounded, rounding};
-use crate::cells::arith::Budget;
+use crate::cells::arith::{Budget, holds};
 use crate::cells::number::{elem, is_integer, is_small, put};
 use crate::compute::uneven::{CELLWISE, Rows, Span, Uneven, is_attention};
 use crate::compute::{Computer, Step};
@@ -35,6 +35,14 @@ impl Computer<'_> {
         }
     }
 
+    pub(crate) fn cells_of(&self, arg: &str) -> Option<Cells> {
+        self.cells(self.call.arg(arg).tensor()?)
+    }
+
+    pub(crate) fn cells_or_number(&self, arg: &str, digit: f64) -> Option<Cells> {
+        self.call.arg(arg).number().map_or_else(|| self.cells_of(arg), |n| Some(Cells::text(n, digit)))
+    }
+
     pub(crate) fn made(&self, out: &Tensor) -> Option<Cells> {
         let number = |a: &str| self.call.arg(a).number();
         let whole = |a: &str| self.call.arg(a).whole();
@@ -42,10 +50,7 @@ impl Computer<'_> {
         let digit = rounding(elem)?;
         let op = self.op().trim_end_matches('_');
         let shape = &out.shape[..];
-        let operand = |a: &str| match self.call.arg(a) {
-            Arg::Tensor { tensor, .. } => self.cells(tensor),
-            a => Some(Cells::text(a.number()?, digit)),
-        };
+        let operand = |a: &str| self.cells_or_number(a, digit);
         let made = match op {
             "arange" => {
                 let (start, step) = (number("start").unwrap_or(0.0), number("step").unwrap_or(1.0));
@@ -86,15 +91,7 @@ impl Computer<'_> {
                             x.at(&i)
                         })
                     }
-                    "slice" | "select" => {
-                        let (d, n) = (dim("dim")?, *x.shape.get(dim("dim")?)? as i64);
-                        let first = whole(if op == "slice" { "start" } else { "index" }).unwrap_or(0);
-                        let (first, step) = ((if first < 0 { first + n } else { first }).clamp(0, n) as usize, if op == "slice" { whole("step")? as usize } else { 0 });
-                        Cells::new(shape, |mut i| {
-                            if op == "slice" { i[d] = first + step * i[d] } else { i.insert(d, first) }
-                            x.at(&i)
-                        })
-                    }
+                    "slice" | "select" => self.cells_sliced(&x, out),
                     "triu" | "tril" => {
                         let k = whole("diagonal").unwrap_or(0);
                         let n = shape.len().checked_sub(2)?;
@@ -130,20 +127,9 @@ impl Computer<'_> {
                     "pow" => x.both("pow", digit, shape, &operand("exponent")?),
                     "lt" | "le" | "gt" | "ge" | "eq" | "ne" => {
                         let y = operand("other")?;
-                        self.compares_as_written().then_some(())?;
                         // two numbers that were rounded can be the same or not
-                        if x.cells.iter().chain(&*y.cells).any(|c| c.1 != 0.0) {
-                            return None;
-                        }
-                        let holds = |a: f64, b: f64| match op {
-                            "lt" => a < b,
-                            "le" => a <= b,
-                            "gt" => a > b,
-                            "ge" => a >= b,
-                            "eq" => a == b,
-                            _ => a != b,
-                        };
-                        Cells::new(shape, |i| (f64::from(holds(x.at(&i).0, y.at(&i).0)), 0.0))
+                        let known = self.compares_as_written() && x.cells.iter().chain(&*y.cells).all(|c| c.1 == 0.0);
+                        known.then(|| Cells::new(shape, |i| (f64::from(holds(op, x.at(&i).0, y.at(&i).0)), 0.0)))?
                     }
                     // of whole numbers `&` takes the bits
                     "bitwise_and" | "bitwise_or" if elem != "bool" => None,
@@ -161,6 +147,26 @@ impl Computer<'_> {
         made.filter(|c| c.shape == out.shape)?.put(elem)
     }
 
+    /// `x[1:7:2]`, and `x[-1]`, whose dimension is gone.
+    fn cells_sliced(&self, x: &Cells, out: &Tensor) -> Option<Cells> {
+        let whole = |a: &str| self.call.arg(a).whole();
+        let dim = whole("dim")?.rem_euclid(x.shape.len().max(1) as i64) as usize;
+        let n = *x.shape.get(dim)? as i64;
+        let from = |k: i64| (if k < 0 { k + n } else { k }).clamp(0, n) as usize;
+        if self.op().trim_end_matches('_') == "select" {
+            let at = from(whole("index").unwrap_or(0));
+            return Cells::new(&out.shape, |mut i| {
+                i.insert(dim, at);
+                x.at(&i)
+            });
+        }
+        let (first, step) = (from(whole("start").unwrap_or(0)), whole("step")? as usize);
+        Cells::new(&out.shape, |mut i| {
+            i[dim] = first + step * i[dim];
+            x.at(&i)
+        })
+    }
+
     /// `x > 300` compares with 44 if x is `uint8`.
     pub(crate) fn compares_as_written(&self) -> bool {
         let (x, n) = (self.call.arg("self").tensor(), self.call.arg("other").number());
@@ -170,7 +176,7 @@ impl Computer<'_> {
     fn rearranged(&self, op: &str, out: &Tensor) -> Option<Cells> {
         let n = out.shape.len();
         if op == "permute" {
-            let x = self.cells(self.call.arg("self").tensor()?)?;
+            let x = self.cells_of("self")?;
             let Arg::List(dims) = self.call.arg("dims") else { return None };
             let dims: Vec<usize> = dims.iter().map(|d| Some(d.whole()?.rem_euclid(n as i64) as usize)).collect::<Option<_>>()?;
             return Cells::new(&out.shape, |i| {
