@@ -44,7 +44,7 @@
     <path d="M12 116h8M12 124h16M12 132h24M12 140h32M12 148h40" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
     <rect x="72" y="108" width="48" height="48" fill="#ffffff" stroke="#c3cad3" stroke-dasharray="4 3"/>
     <text x="96" y="172" class="d mid">head 1</text>
-    <text x="12" y="194" class="m"><tspan class="b">seen</tspan> <tspan x="12" dy="15" class="d">tok:6 t:6</tspan> <tspan x="12" dy="15" class="d">head:2/chip</tspan></text>
+    <text x="12" y="194" class="m"><tspan class="b">seen</tspan> <tspan x="12" dy="15" class="d">tok:6 t:6</tspan> <tspan x="12" dy="15" class="d">head:2</tspan></text>
     <path d="M30 232 L30 250" fill="none" stroke="#566171" stroke-width="1.6" stroke-linejoin="round"/>
     <path d="M30 254 l-4.5 -7 l9 0 z" fill="#566171"/>
     <text x="42" y="249" class="d">× v, × o</text>
@@ -53,7 +53,7 @@
     <path d="M18 260v36M24 260v36M30 260v36M36 260v36M42 260v36M48 260v36M54 260v36M12 266h48M12 272h48M12 278h48M12 284h48M12 290h48" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
     <rect x="12" y="260" width="48" height="36" fill="none" stroke="#566171"/>
     <text x="72" y="270" class="m"><tspan class="b">attention.p</tspan> <tspan x="72" dy="15" class="d">tok:6 hidden:8</tspan></text>
-    <text x="72" y="301" class="d">a part: +chip</text>
+    <text x="72" y="301" class="d">a part of the sum</text>
     <path d="M30 300 L30 312" fill="none" stroke="#6b4fa3" stroke-width="1.6" stroke-linejoin="round"/>
     <path d="M30 316 l-4.5 -7 l9 0 z" fill="#6b4fa3"/>
     <path d="M30 348 L30 360" fill="none" stroke="#6b4fa3" stroke-width="1.6" stroke-linejoin="round"/>
@@ -62,7 +62,7 @@
     <rect x="12" y="368" width="48" height="36" fill="#4b8f7a"/>
     <path d="M18 368v36M24 368v36M30 368v36M36 368v36M42 368v36M48 368v36M54 368v36M12 374h48M12 380h48M12 386h48M12 392h48M12 398h48" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
     <rect x="12" y="368" width="48" height="36" fill="none" stroke="#566171"/>
-    <text x="72" y="380" class="m"><tspan class="b">attention</tspan> <tspan class="b" style="fill: #4b8f7a">^</tspan> <tspan x="72" dy="15" class="d">tok:6 hidden:8</tspan></text>
+    <text x="72" y="380" class="m"><tspan class="b">attention</tspan> <tspan x="72" dy="15" class="d">tok:6 hidden:8</tspan></text>
   </g>
 
   <!-- chip 1: head 1 -->
@@ -96,7 +96,7 @@
     <rect x="72" y="108" width="48" height="48" fill="none" stroke="#566171"/>
     <text x="96" y="172" class="d mid">head 1</text>
     <path d="M72 116h8M72 124h16M72 132h24M72 140h32M72 148h40" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
-    <text x="12" y="194" class="m"><tspan class="b">seen</tspan> <tspan x="12" dy="15" class="d">tok:6 t:6</tspan> <tspan x="12" dy="15" class="d">head:2/chip</tspan></text>
+    <text x="12" y="194" class="m"><tspan class="b">seen</tspan> <tspan x="12" dy="15" class="d">tok:6 t:6</tspan> <tspan x="12" dy="15" class="d">head:2</tspan></text>
     <path d="M30 232 L30 250" fill="none" stroke="#566171" stroke-width="1.6" stroke-linejoin="round"/>
     <path d="M30 254 l-4.5 -7 l9 0 z" fill="#566171"/>
     <text x="42" y="249" class="d">× v, × o</text>
@@ -105,7 +105,7 @@
     <path d="M18 260v36M24 260v36M30 260v36M36 260v36M42 260v36M48 260v36M54 260v36M12 266h48M12 272h48M12 278h48M12 284h48M12 290h48" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
     <rect x="12" y="260" width="48" height="36" fill="none" stroke="#566171"/>
     <text x="72" y="270" class="m"><tspan class="b">attention.p</tspan> <tspan x="72" dy="15" class="d">tok:6 hidden:8</tspan></text>
-    <text x="72" y="301" class="d">a part: +chip</text>
+    <text x="72" y="301" class="d">a part of the sum</text>
     <path d="M30 300 L30 312" fill="none" stroke="#6b4fa3" stroke-width="1.6" stroke-linejoin="round"/>
     <path d="M30 316 l-4.5 -7 l9 0 z" fill="#6b4fa3"/>
     <path d="M30 348 L30 360" fill="none" stroke="#6b4fa3" stroke-width="1.6" stroke-linejoin="round"/>
@@ -114,7 +114,7 @@
     <rect x="12" y="368" width="48" height="36" fill="#4b8f7a"/>
     <path d="M18 368v36M24 368v36M30 368v36M36 368v36M42 368v36M48 368v36M54 368v36M12 374h48M12 380h48M12 386h48M12 392h48M12 398h48" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
     <rect x="12" y="368" width="48" height="36" fill="none" stroke="#566171"/>
-    <text x="72" y="380" class="m"><tspan class="b">attention</tspan> <tspan class="b" style="fill: #4b8f7a">^</tspan> <tspan x="72" dy="15" class="d">tok:6 hidden:8</tspan></text>
+    <text x="72" y="380" class="m"><tspan class="b">attention</tspan> <tspan x="72" dy="15" class="d">tok:6 hidden:8</tspan></text>
   </g>
   <rect x="20" y="326" width="360" height="28" rx="14.0" fill="#6b4fa3"/>
   <text x="200" y="344" class="m b w mid">nvswitch:ar1: all_reduce</text>
