@@ -346,9 +346,22 @@ fn written_by_hand() {
     let (said, err) = begins(&system, "nvswitch:ar1", &place);
     assert_eq!(said, "x.place.moonlet:2: chip: ffn");
     let warnings: Vec<&str> = err.lines().collect();
-    assert_eq!(warnings.len(), 2, "{err}");
+    // its loop is compared with the model, and computes the same
+    assert_eq!(warnings.len(), 1, "{err}");
     assert_eq!(warnings[0], "x.system.moonlet: warning: this is not what x.place.moonlet makes: V has all of ffn, but the placement divides it over chip, in x.place.moonlet:2: chip: ffn");
-    assert!(warnings[1].starts_with("x.system.moonlet: warning: this was not compared with the model of x.place.moonlet: "), "{err}");
+}
+
+/// A loop that carries a value and makes pieces is not read.
+#[test]
+fn a_loop_that_cannot_be_compared() {
+    let folder = folder(&this_test());
+    let system = folder.join("x.system.moonlet");
+    let text = BY_HAND.replace("loop i:4 → ", "loop i:4 carry s=x → last : {tok:8, hidden:6} f32 ^, ").replace("yield ", "yield s, ");
+    assert_ne!(text, BY_HAND);
+    std::fs::write(&system, text).unwrap();
+    let (said, err) = begins(&system, "nvswitch:ar1", &placement(&folder, "x", TWO, "  chip: ffn\n"));
+    assert_eq!(said, "x.place.moonlet:2: chip: ffn");
+    assert!(err.contains("x.system.moonlet: warning: this was not compared with the model of x.place.moonlet: "), "{err}");
 }
 
 /// The rounds cut what the devices have, so `V.r` is split over `chip` and `i`. The placement knows only `chip`.

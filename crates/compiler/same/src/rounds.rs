@@ -19,7 +19,9 @@
 //! ```
 //!
 //! That line is not right as it stands, because no `y@0.l` has the axis `tok`. Only the comparison reads it, together with [`Written::ones`].
-//! Any other loop that makes pieces stays as it is, and `moonlet::unroll` says that it cannot be written out.
+//! [`at_once`] takes loops that carry nothing. Any other loop that makes pieces stays as it is, and `moonlet::unroll` says that it cannot be written out.
+
+mod at_once;
 
 use crate::Unclear;
 use moonlet::ops::Kind;
@@ -37,6 +39,8 @@ impl Written {
     pub(crate) fn of(system: &System) -> Result<Written, Unclear> {
         let mut system = system.clone();
         let mut names = Names::of(&system.program.instrs);
+        // before the others: a piece of one entry times that of another value looks like an entry times 1
+        at_once::at_once(&mut system.program.instrs, None, &mut names);
         let (mut ones, mut joined) = (HashMap::new(), HashMap::new());
         for p in &mut system.program.instrs {
             let Some((new, stacks)) = without_pieces(p, &mut names) else { continue };
