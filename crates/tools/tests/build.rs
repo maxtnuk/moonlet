@@ -481,6 +481,33 @@ fn wrong_source_is_noticed() {
     }
 }
 
+/// Two sources of one system. Cargo took the first executable for the second one too, because the first package is inside of the target folder.
+#[test]
+fn another_source_is_another_executable() {
+    let _g = alone();
+    let c = Case::new("hidden-chip");
+    let texts = files(s(&c.parts)).into_iter().map(|(f, text)| (f, String::from_utf8(text).unwrap())).collect();
+    let right = Sources::of(&texts).unwrap();
+    let mut wrong = right.clone();
+    let text = wrong.programs.get_mut("p0").unwrap();
+    *text = text.replacen("+= a[", "= a[", 1);
+    assert_ne!(right, wrong);
+    let built = [("right", &right), ("wrong", &wrong), ("again", &right)].map(|(name, sources)| {
+        let out = work().join(format!("sources-{name}"));
+        let _ = std::fs::remove_dir_all(&out);
+        sources.write(&Library::find(None).unwrap(), &out.join("package")).unwrap();
+        sources.compile(&out.join("package"), &out, Some(&work())).unwrap();
+        out
+    });
+    let of = |k: usize| {
+        let out = format!("out{k}");
+        c.run(&out, &["--built", s(&built[k])]).and_then(|_| c.is_the_product(&out))
+    };
+    of(0).unwrap();
+    assert!(of(1).unwrap_err().contains("the undivided product has"));
+    of(2).unwrap();
+}
+
 /// The same for the sending side of a `move`: every receiver gets the block of the other one.
 #[test]
 fn wrong_blocks_for_another_program_are_noticed() {

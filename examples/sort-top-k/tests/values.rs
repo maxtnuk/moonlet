@@ -109,8 +109,7 @@ fn sort_on_four_processes() {
     }
 }
 
-/// Both kinds of NaN, wherever they stand before. No other test may build this system: in a target folder that they share, with the sources
-/// inside of it, cargo takes the older executable for this one.
+/// Both kinds of NaN, wherever they stand before.
 #[test]
 fn nan_comes_last() {
     let (inf, nan) = (f64::INFINITY, f64::NAN.copysign(1.0));
