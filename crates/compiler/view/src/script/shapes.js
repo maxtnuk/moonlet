@@ -91,6 +91,7 @@ function picture(v, regions, { most = 96, high = 60, least = 7, fill, made = tru
     const own = !sheets || sheets.own.some(k => (sheets.of > 4 ? Math.min(3, k) : k) === s);
     solid(full, full, full, s, { fill: 'var(--surface)', stroke: never ? 'var(--edge)' : 'var(--soft)', 'stroke-width': 1, ...(never ? { 'stroke-dasharray': '3 3' } : {}) });
     if (never || !own) continue;
+    const marks = [];
     if (cut) solid(all(at.across), all(at.down), all(at.deep), s, { fill, 'fill-opacity': 0.18, stroke: 'none' });
     for (const r of regions) {
       // fills along this side while it is made
@@ -99,7 +100,7 @@ function picture(v, regions, { most = 96, high = 60, least = 7, fill, made = tru
       solid(cells(at.across), cells(at.down), cells(at.deep), s, made ? { fill: ink, 'fill-opacity': v.unknown || r.pale ? 0.3 : 0.85, stroke: sheets ? fill : 'var(--surface)', 'stroke-width': 0.8 } : { fill: 'none', stroke: fill, 'stroke-width': 1.5 });
       if (r.label) {
         const [a, b] = [cells(at.across), cells(at.down)];
-        if ((a[1] - a[0]) * w >= 8 && (b[1] - b[0]) * h >= 9) shape(svg, 'text', { x: x0 + (a[0] + a[1]) / 2 * w, y: y0 + (b[0] + b[1]) / 2 * h + 4, 'text-anchor': 'middle', class: 'mark' }, r.label);
+        if ((a[1] - a[0]) * w >= 8 && (b[1] - b[0]) * h >= 9) marks.push([r.label, { x: x0 + (a[0] + a[1]) / 2 * w, y: y0 + (b[0] + b[1]) / 2 * h + 4, 'text-anchor': 'middle', class: 'mark' }]);
       }
     }
     // padding
@@ -109,6 +110,8 @@ function picture(v, regions, { most = 96, high = 60, least = 7, fill, made = tru
       const end = [a.actual / a.size, 1];
       face(across ? [[end[0], 0, 0], [1, 0, 0], [1, 1, 0], [end[0], 1, 0]] : [[0, end[0], 0], [1, end[0], 0], [1, 1, 0], [0, 1, 0]], s, { fill: stripes(svg, 'var(--ink)', 1.2, true), stroke: 'none' });
     }
+    // the pattern of the padding would hide them
+    for (const [label, given] of marks) shape(svg, 'text', given, label);
   }
   if (v.unknown && !never) {
     solid(full, full, full, 0, { fill: 'none', stroke: 'var(--ink)', 'stroke-width': 1, 'stroke-dasharray': '3 3' });
