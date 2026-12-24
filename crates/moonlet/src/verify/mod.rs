@@ -307,7 +307,7 @@ impl<'a> Checker<'a> {
             let s = State::of(&out.ty);
             self.stored(i, &out.ty, &s);
             if let Some(d) = s.doubled() {
-                self.bad(i, Rule::N1, format!("digit {d} must appear in only one of /, + and @: {}", out.ty));
+                self.bad(i, Rule::N1, format!("digit {d} must appear in only one of /, + and @, and only once: {}", out.ty));
             }
             for (k, a) in out.ty.axes.iter().enumerate() {
                 if out.ty.axes[..k].iter().any(|b| b.name == a.name) {
