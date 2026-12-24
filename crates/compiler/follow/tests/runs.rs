@@ -5,7 +5,6 @@ use moonlet::ops::Instructions;
 use moonlet::System;
 use moonlet_follow::{follow, Answer, Finding};
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::LazyLock;
 use test_case::test_case;
 
@@ -271,12 +270,19 @@ fn numbers_in_another_way() {
 }
 
 /// The runs that match, once more with one mistake in the system: in one line, whatever `moonlet check` lets through.
-#[test]
-fn a_mistake_in_the_system() {
-    let mut all: Vec<(&str, String, String)> = vec![];
+#[test_case(0; "part 1")]
+#[test_case(1; "part 2")]
+#[test_case(2; "part 3")]
+#[test_case(3; "part 4")]
+#[test_case(4; "part 5")]
+#[test_case(5; "part 6")]
+#[test_case(6; "part 7")]
+#[test_case(7; "part 8")]
+fn a_mistake_in_the_system(part: usize) {
+    let (mut tried, mut slipped) = (0, vec![]);
     // all of these runs are the same but for the angles and the masks, which are none of the mistakes here
     let one = |n: &str| !n.starts_with("angles/") || matches!(n, "angles/with exp" | "angles/is_causal");
-    for (name, run) in right().filter(|(n, _)| one(n)) {
+    for (name, run) in right(part, |n, r| if one(n) { text(&r.system).lines().count() } else { 0 }) {
         let system = text(&run.system);
         let (head, body) = system.split_once("\nprogram\n").unwrap();
         let lines: Vec<&str> = body.lines().collect();
@@ -284,31 +290,31 @@ fn a_mistake_in_the_system() {
         for (k, line) in lines.iter().enumerate() {
             for new in broken(line, &lines) {
                 let changed = [&lines[..k], &[new.as_str()], &lines[k + 1..]].concat().join("\n");
-                if seen.insert(changed.clone()) {
-                    all.push((name, new, format!("{head}\nprogram\n{changed}\n")));
+                let text = format!("{head}\nprogram\n{changed}\n");
+                if !seen.insert(changed) || !System::parse("s", &text).is_ok_and(|s| s.verify().is_ok_and(|v| v.violations.is_empty())) {
+                    continue;
+                }
+                tried += 1;
+                if matches!(answer(&text, &run.logs), Ok(Answer::Matches(_))) {
+                    slipped.push(format!("{name}: {}", new.trim()));
                 }
             }
         }
     }
-    // there are thousands of them, so each thread takes the next one
-    let (next, tried) = (AtomicUsize::new(0), AtomicUsize::new(0));
-    let slips = || {
-        let mine = std::iter::from_fn(|| all.get(next.fetch_add(1, Ordering::Relaxed)));
-        let valid = mine.filter(|(_, _, text)| System::parse("s", text).is_ok_and(|s| s.verify().is_ok_and(|v| v.violations.is_empty())));
-        let matching = valid.inspect(|_| { tried.fetch_add(1, Ordering::Relaxed); }).filter(|(name, _, text)| matches!(answer(text, &RUNS[*name].logs), Ok(Answer::Matches(_))));
-        matching.map(|(name, new, _)| format!("{name}: {}", new.trim())).collect::<Vec<_>>()
-    };
-    let slipped: Vec<String> = std::thread::scope(|s| {
-        let threads: Vec<_> = (0..std::thread::available_parallelism().map_or(1, |n| n.get())).map(|_| s.spawn(slips)).collect();
-        threads.into_iter().flat_map(|t| t.join().unwrap()).collect()
-    });
     assert_eq!(slipped.join("\n"), "");
-    let tried = tried.into_inner();
-    assert!(tried > 3000, "{tried}");
+    assert!(tried > 150, "{tried}");
 }
 
-fn right() -> impl Iterator<Item = (&'static String, &'static Run)> {
-    RUNS.iter().filter(|(n, r)| r.right && said(n, None).starts_with("matches"))
+/// Each `part` below has a case, so that the parts run at the same time, and each has the time that CI allows for one test.
+const PARTS: usize = 8;
+
+/// The runs of one part that match, but for those with a `size` of 0. Runs of the same size go to different parts, so that all parts have about as
+/// much to do, also with more runs than today.
+fn right(part: usize, size: impl Fn(&str, &Run) -> usize) -> impl Iterator<Item = (&'static String, &'static Run)> {
+    let sized = RUNS.iter().filter(|(_, r)| r.right).map(|(n, r)| (size(n, r), n, r));
+    let mut all: Vec<_> = sized.filter(|(size, ..)| *size > 0).collect();
+    all.sort_by_key(|(size, name, _)| (*size, *name));
+    all.into_iter().skip(part).step_by(PARTS).map(|(_, n, r)| (n, r)).filter(|(n, _)| said(n, None).starts_with("matches"))
 }
 
 /// One line of a system with other names, axes, operations and so on.
@@ -349,10 +355,17 @@ fn broken(line: &str, all: &[&str]) -> Vec<String> {
 }
 
 /// The runs that match, once more with one mistake in the log of the last rank.
-#[test]
-fn a_mistake_in_a_log() {
+#[test_case(0; "part 1")]
+#[test_case(1; "part 2")]
+#[test_case(2; "part 3")]
+#[test_case(3; "part 4")]
+#[test_case(4; "part 5")]
+#[test_case(5; "part 6")]
+#[test_case(6; "part 7")]
+#[test_case(7; "part 8")]
+fn a_mistake_in_a_log(part: usize) {
     let (mut tried, mut slipped) = (0, vec![]);
-    for (name, run) in right() {
+    for (name, run) in right(part, |_, r| r.logs.last().unwrap().lines().count()) {
         let system = text(&run.system);
         let log: Vec<&str> = run.logs.last().unwrap().lines().collect();
         let mut one = |what: String, lines: Vec<String>| {
@@ -409,7 +422,7 @@ fn a_mistake_in_a_log() {
         }
     }
     assert_eq!(slipped.join("\n"), "");
-    assert!(tried > 250, "{tried}");
+    assert!(tried > 150, "{tried}");
 }
 
 fn exchanged(log: &[&str], k: usize, a: &str, b: &str) -> Vec<String> {
