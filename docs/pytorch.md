@@ -79,6 +79,19 @@ held     736, at e1
 
 ![Each torch call in the log has its line in the plan, up to the last one: nothing in the log does the all_reduce. The answer is "different", and names the line of the program.](images/follow.svg)
 
+The run by itself, [without the plan](pytorch/page.md):
+
+```console
+$ moonlet show logs/no-reduce --html no-reduce.html
+no-reduce.html: open it in a browser
+```
+
+<!-- page: no-reduce.html at step 5 -->
+
+At **step 5** each rank makes its result with `aten::mm`, and nothing follows: no rank sends anything.
+
+The page finds nothing wrong, and the question marks say why: these logs do not say which cells of the weights a rank has. The plan does.
+
 With the `all_reduce`, and with the whole weights in `inputs/` to compare the pieces, the answer is
 
 ```console

@@ -25,6 +25,23 @@ Only [communication](communication.md) makes a value whole again:
 
 The other way needs none: a device that has the whole value just keeps its piece.
 
+The plan for [eight chips](../placements/levels.md) has all three:
+
+```console
+$ moonlet compile examples/levels --topo eight-chips --place eight-chips -o states.system.moonlet
+examples/levels: model net, topology eight-chips, placement eight-chips
+$ moonlet show states.system.moonlet --html states.html
+states.html: open it in a browser
+```
+
+<!-- page: states.html at step 4 -->
+
+- **step 4**: `nvswitch:ar1@0` reads `dot@0.p`, a part of a sum over the chips. What arrives is whole within the node.
+- **step 6**: `ethernet:sd1@0` copies `mlp@0`, which is only in rack 0, to rack 1.
+- **step 12**: `ib:ag1` joins the two halves of `mlp@1`, one from each node.
+
+Click on a value to see which device has what before and after.
+
 ## Where a state comes from
 
 A state follows from the instruction and what it reads. `matmul` sums over `hidden`, and each chip has only a part of `hidden`, so the result is a part of a sum:

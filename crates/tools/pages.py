@@ -2,11 +2,12 @@
 
 `mdbook build` calls this program. In a document, a line such as
 
-    <!-- page: all-reduce.html -->
+    <!-- page: all-reduce.html at step 4 -->
 
-says where the book shows a page that the commands of the document make. So the commands of each document with such a line are run, and
-the pages are written to `docs/pages/`, from where mdBook copies them. The line itself is not seen on GitHub. If a picture follows it, the
-picture stands for the page there, and the book shows the page in its place.
+says where the book shows a page that the commands of the document make, and at which moment it opens, if not at the one that the page
+chooses. So the commands of each document with such a line are run, and the pages are written to `docs/pages/`, from where mdBook copies
+them. The line itself is not seen on GitHub. If a picture follows it, the picture stands for the page there, and the book shows the page in
+its place.
 
 A time in bold after the page, `**3.20 µs**` or `**step 2**`, becomes a link that moves the page to that moment.
 """
@@ -17,12 +18,13 @@ import re
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from posixpath import dirname, relpath
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 PAGES = "pages"
-PLACE = re.compile(r"^<!-- page: ([\w-]+\.html) -->\n(?:!\[[^\]]*\]\([^)]*\)\n)?", re.M)
+PLACE = re.compile(r"^<!-- page: ([\w-]+\.html)(?: at ([^>]+))? -->\n(?:!\[[^\]]*\]\([^)]*\)\n)?", re.M)
 CONSOLE = re.compile(r"^```console\n(.*?)^```", re.M | re.S)
 MOMENT = re.compile(r"\*\*(step \d+|\d+(?:\.\d+)? (?:s|ms|µs))\*\*")
 
@@ -50,8 +52,10 @@ SCRIPT = """<script>
     if (ready.has(frame)) frame.contentWindow.location.replace(to); else frame.src = to;
   };
   const colours = () => `theme=${dark() ? 'dark' : 'light'}`;
+  // mdBook sets its colours while the pages load, and that must not take their first moment away
+  const start = frame => (ready.has(frame) || !frame.dataset.at ? '' : `at=${frame.dataset.at}&`) + colours();
   for (const frame of frames) {
-    say(frame, colours());
+    say(frame, start(frame));
     frame.addEventListener('load', () => {
       ready.add(frame);
       try {
@@ -60,7 +64,7 @@ SCRIPT = """<script>
       } catch { /* opened as a file: a browser does not say how high the page is */ }
     });
   }
-  new MutationObserver(() => frames.forEach(f => say(f, colours()))).observe(root, { attributeFilter: ['class'] });
+  new MutationObserver(() => frames.forEach(f => say(f, start(f)))).observe(root, { attributeFilter: ['class'] });
   document.addEventListener('click', ev => {
     const link = ev.target.closest?.('a.moment'), frame = link && frames.find(f => f.name === link.target);
     if (!frame || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
@@ -75,9 +79,12 @@ SCRIPT = """<script>
 
 
 def commands(text):
-    """What the document types into its shell."""
+    """What the document types into its shell, up to its last page: what comes after it can take long, as `cargo build` does."""
     lines = [line for block in CONSOLE.findall(text) for line in block.splitlines()]
-    return "\n".join(line[2:] for line in lines if line.startswith(("$ ", "> ")))
+    # a command, with the lines after it that belong to it
+    typed = "\n".join(line for line in lines if line.startswith(("$ ", "> "))).removeprefix("$ ").split("\n$ ")
+    last = max((n for n, command in enumerate(typed) if " --html " in command), default=-1)
+    return "\n".join(typed[: last + 1]).replace("\n> ", "\n")
 
 
 def made(text, names, moonlet):
@@ -98,11 +105,12 @@ def shown(text, document):
     to = relpath(PAGES, dirname(document) or ".")
     parts = PLACE.split(text)
     out = [parts[0]]
-    for name, after in zip(parts[1::2], parts[2::2]):
+    for name, at, after in zip(parts[1::3], parts[2::3], parts[3::3]):
+        opens = f' data-at="{at.replace(" ", "%20")}"' if at else ""
         address, frame = f"{to}/{name}", name.removesuffix(".html")
         out.append(
-            f'<figure class="plan"><iframe name="{frame}" title="What every device has, and when it does what" loading="lazy"></iframe>'
-            f'<figcaption>What <code>moonlet show --html</code> makes of this plan. <a class="alone" href="{address}" target="_blank">Open it by itself</a></figcaption></figure>\n'
+            f'<figure class="plan"><iframe name="{frame}" title="What every device has, and when it does what"{opens} loading="lazy"></iframe>'
+            f'<figcaption>The page that <code>moonlet show --html</code> writes. <a class="alone" href="{address}" target="_blank">Open it by itself</a></figcaption></figure>\n'
         )
         out.append(MOMENT.sub(lambda m: f'<a class="moment" href="{address}#at={m[1].replace(" ", "%20")}" target="{frame}"><strong>{m[1]}</strong></a>', after))
     return STYLE + "".join(out) + "\n" + SCRIPT
@@ -126,16 +134,16 @@ def tool():
 
 def preprocess(context, book):
     folder = Path(context["root"], context["config"]["book"]["src"], PAGES)
-    pages, moonlet = {}, None
-    for c in chapters(book["items"]):
-        names = PLACE.findall(c["content"])
-        if not names or not c["source_path"]:
-            continue
-        if twice := pages.keys() & set(names):
-            sys.exit(f"{c['source_path']}: another document has a page {', '.join(twice)} too")
-        moonlet = moonlet or tool()
-        pages |= made(c["content"], names, moonlet)
-        c["content"] = shown(c["content"], c["source_path"])
+    documents = [(c, [m[1] for m in PLACE.finditer(c["content"])]) for c in chapters(book["items"]) if c["source_path"]]
+    documents = [(c, names) for c, names in documents if names]
+    pages, moonlet = {}, tool() if documents else None
+    with ThreadPoolExecutor(4) as threads:
+        each = threads.map(lambda d: made(d[0]["content"], d[1], moonlet), documents)
+        for (c, names), new in zip(documents, each):
+            if twice := pages.keys() & set(names):
+                sys.exit(f"{c['source_path']}: another document has a page {', '.join(twice)} too")
+            pages |= new
+            c["content"] = shown(c["content"], c["source_path"])
     folder.mkdir(exist_ok=True)
     for old in folder.glob("*.html"):
         if old.name not in pages:
