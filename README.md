@@ -4,7 +4,7 @@
 
 A moonlet is a tiny moon; many of them, among countless other pieces, make up Saturn's rings.
 
-[한국어](README.ko.md) · [Documents](#documents) · [Specification](SPEC.md)
+[Documents](#documents) · [Specification](SPEC.md)
 
 The computation of the model stays as it is. Beside it you write how the devices are joined, and which axis is divided over which of them. Moonlet makes one text file from this, the *IR* (intermediate representation): the plan of who has which part of each value, and where the devices communicate.
 

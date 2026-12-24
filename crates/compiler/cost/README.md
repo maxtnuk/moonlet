@@ -1,7 +1,5 @@
 # moonlet-cost: facts and estimated times per instruction
 
-[한국어](README.ko.md)
-
 Reads a Moonlet system IR file and computes **facts** about every instruction. **A model that you write turns facts into time.** Every time is an **estimate**; [how far off it can be](#compared-with-measured-times) was measured only on one CPU. Only single instructions are timed; overlap between communications and the total running time are not covered.
 
 ```bash
