@@ -56,7 +56,7 @@ pub fn shown(folder: &Folder, call: &Call) -> String {
     };
     parts.extend(misnamed(&folder.misnamed));
     // of a folder with one of each no name has to be said, but this asks for the placement
-    parts.extend(folder.pool.fits().first().map(|f| (way(f), &f[2].name)).filter(|(w, _)| w.paths.len() == 1).map(|(w, place)| command("How a placement divides the model, for example:", call, &Way { placement: Some(place.clone()), ..w })));
+    parts.extend(likely(&folder.pool.fits()).map(|f| (way(f), &f[2].name)).filter(|(w, _)| w.paths.len() == 1).map(|(w, place)| command("How a placement divides the model, for example:", call, &Way { placement: Some(place.clone()), ..w })));
     parts.join("\n\n") + "\n"
 }
 
@@ -89,9 +89,15 @@ fn command(before: &str, call: &Call, way: &Way) -> String {
     format!("{before}\n  {}", call.with(way))
 }
 
-/// The first of those that fit together, as a command.
+/// The one to show as an example: the first placement. If it fits a topology with its own name, that one is most likely meant.
+fn likely(fits: &[Picked]) -> Option<&Picked> {
+    let first = fits.first()?;
+    fits.iter().find(|f| f[2] == first[2] && f[1].name == f[2].name).or(Some(first))
+}
+
+/// One of those that fit together, as a command.
 fn first(before: &str, call: &Call, fits: &[Picked]) -> Option<String> {
-    fits.first().map(|f| command(before, call, &way(f)))
+    likely(fits).map(|f| command(before, call, &way(f)))
 }
 
 fn examples(parts: &[Part]) -> impl Iterator<Item = String> {
@@ -167,7 +173,7 @@ pub fn not_compiled(call: &Call, folder: &Folder, ready: bool) -> String {
     }
     let args = Args::default();
     let compile = Call { command: "compile", args: &args, paths: vec![] };
-    match folder.pool.fits().first() {
+    match likely(&folder.pool.fits()) {
         Some(f) => {
             let way = way(f);
             let example = if way == (Way { paths: way.paths.clone(), ..Way::default() }) { "" } else { ", for example" };
