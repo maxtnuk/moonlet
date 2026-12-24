@@ -361,7 +361,7 @@ Classes: **T** can be judged from the program section alone. **L** needs the top
 | F6 | `after` forms no cycle | T |
 | F7 | Some instruction makes every value that is read (inputs are made by `load`) | T |
 | F8 | The instruction that makes a value is an ancestor, through `after`, of every instruction that reads it | T |
-| N1 | In one value, a digit appears in only one of `/`, `+` and `@`. A level and a digit of it, `chip` and `chip⟨4⟩`, count as the same here | T |
+| N1 | In one value, a digit appears in only one of `/`, `+` and `@`, and only once: `{a/chip, b/chip}` is refused. A level and a digit of it, `chip` and `chip⟨4⟩`, count as the same here | T |
 | N2 | Axes of the same name have the same actual size, or the same upper bound (1.6), everywhere, also in the brackets of a `load` | T |
 | N3 | The padded size is larger than the actual size. With an upper bound: `▹×k` has a k of at least 2 | T |
 | N4 | A digit that splits an axis or is a partial sum is not marked `^` | T |
