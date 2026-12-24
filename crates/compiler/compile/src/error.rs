@@ -128,6 +128,8 @@ pub(crate) enum LinkError {
     Sizes { sizes: Vec<usize> },
     #[error("several kinds of links have bw={bw} between them, but a stage has one kind")]
     Kinds { bw: Bandwidth },
+    #[error("the links from bw={bw} on join them only with several kinds, or through other devices, but a stage has one kind of link between its own devices")]
+    Through { bw: Bandwidth },
     #[error("not supported yet: communication over the {devices} devices of {level}: {why}")]
     Unusable { level: Name, devices: usize, why: String },
 }

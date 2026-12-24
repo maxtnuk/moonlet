@@ -48,7 +48,7 @@ impl Net {
     }
 
     /// Whether links of `kind` join these devices, through other elements but through no other one of the first `devices` elements.
-    pub(crate) fn among(&self, set: &[usize], devices: usize, kind: &BinaryName) -> bool {
+    pub fn among(&self, set: &[usize], devices: usize, kind: &BinaryName) -> bool {
         let Some(&first) = set.first() else { return true };
         let (mut seen, mut queue) = (HashSet::from([first]), vec![first]);
         while let Some(x) = queue.pop() {
