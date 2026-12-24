@@ -47,7 +47,7 @@ examples/mistakes.py:13:21: * needs one side to have all axes of the other. Left
   in mlp, called in examples/mistakes.py:19: return x + mlp(x, p)
 ```
 
-What `check()` and `compile` find is shown in the same way, for a topology or placement at its own lines. If the placement does not fit a computation, that is shown at the Python code too, and `divided in` names the lines of the placement. The files in [`tests`](../../crates/frontend/python/tests) have many more, each with what is said under the line.
+What `check()` and `compile` find is shown in the same way, for a topology or placement at its own lines, or at the entry of the dictionary. If the placement does not fit a computation, that is shown at the Python code too, and `divided in` names the lines or entries of the placement. The files in [`tests`](../../crates/frontend/python/tests) have many more, each with what is said under the line.
 
 ## Editors and type checkers
 

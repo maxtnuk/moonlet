@@ -3,17 +3,10 @@
 from mlp import mlp
 
 from moonlet.model import build
-
-TOPOLOGY = """\
-level chip device
-level node = chip × 2  nvswitch bw=900
-"""
-
-PLACEMENT = """\
-place mlp on G:
-  chip: ffn
-"""
+from moonlet.placement import Placement, compile
+from moonlet.topology import Level, Topology
 
 if __name__ == "__main__":
     model = build(mlp, {"tok": 8, "hidden": 4, "ffn": 16})
-    print(model.compile(TOPOLOGY, PLACEMENT).text, end="")
+    cluster = Topology("chip", node=Level(2, "nvswitch", bw=900))
+    print(compile(Placement(model, cluster, {"chip": "ffn"})).text, end="")

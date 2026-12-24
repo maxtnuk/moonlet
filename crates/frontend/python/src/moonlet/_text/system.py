@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .. import _native
-from ..errors import Place, Problem, shown
+from ..errors import Problem
 from ..running import Running, Value, joined
 
 
@@ -83,34 +83,3 @@ class System:
         `limit` is how many seconds the devices may take to start. What is wrong with the inputs is found before that, and raises
         `ValueError` or `TypeError`."""
         return Running(self.text, joined(first, more), carry, limit, device_programs)
-
-
-@dataclass(frozen=True)
-class Given:
-    """The text of a topology or a placement."""
-
-    file: str | None
-    """`None` if the user did not write it, so that no place in it can be shown."""
-    text: str
-
-    @staticmethod
-    def of(what: str | os.PathLike[str], name: str) -> Given:
-        if not isinstance(what, str):
-            # line ends stay as they are, as in the command
-            return Given(os.fspath(what), Path(what).read_text(encoding="utf-8", newline=""))
-        if "\n" not in what and what.endswith(".moonlet"):
-            raise TypeError(f"the {name} is the name of a file, but a str has to be the text itself. For the file, write Path({what!r})")
-        return Given(f"<{name}>", what)
-
-    def place(self, at: _native.Place | None) -> Place | None:
-        if not self.file or not at:
-            return None
-        line, column, length = at
-        return Place(self.file, line, column, column + length, self.text.split("\n")[line - 1].rstrip("\r"))
-
-    def problem(self, p: _native.Problem) -> Problem:
-        message, place = p.message, self.place(p.place)
-        if self.file and not place:
-            # not about a single line; the command says the file too
-            message = f"{shown(self.file)}: {message}"
-        return Problem(message, place, tuple(p.help), warning=p.warning)

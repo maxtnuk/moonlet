@@ -19,17 +19,17 @@ import pytest
 from moonlet.dtypes import bf16, f16, f64, i32, i64
 from moonlet.model import System, UpTo, build
 from moonlet.ops import convert, dot, silu
+from moonlet.placement import Placement, compile
+from moonlet.topology import Level, Topology
 
 ROOT = Path(__file__).parents[1]
 ONE = "level chip device\nlevel node = chip × 1  nvswitch bw=900\n"
 SIZES = {"tok": UpTo(5), "head": 4, "h": 3, "ctx": 8}
-PIECES = decode.PLACEMENT
 
 
 def compiled(devices: int) -> System:
-    if devices == 1:
-        return build(decode.decode, SIZES).compile(ONE)
-    return build(decode.decode, SIZES).compile(decode.TOPOLOGY.replace("× 2", f"× {devices}"), PIECES)
+    lines = decode.LINES if devices > 1 else {}
+    return compile(Placement(build(decode.decode, SIZES), Topology("chip", node=Level(devices, "nvswitch", bw=900)), lines))
 
 
 def numbers(*shape: int, seed: int):
@@ -105,7 +105,7 @@ def two[a](x: {a} @ bf16, y: {a} @ f16, z: {a} @ i32):
 
 
 def test_element_types():
-    with build(two, {"a": 2}).compile(ONE).start() as p:
+    with compile(Placement(build(two, {"a": 2}), ONE)).start() as p:
         x, y, z = array("f", [1.5, -2]), memoryview(array("f", [0.5, 3])), memoryview(array("q", [7, -(2**31)]))
         out = p.run(x=x, y=y, z=z)
         # 4 bytes for each cell
@@ -125,7 +125,7 @@ def named[a](k: {a}, q: {a}):
 
 
 def test_carry_with_other_names():
-    system = build(named, {"a": 1}).compile(ONE)
+    system = compile(Placement(build(named, {"a": 1}), ONE))
     with system.start(k=[1], carry={"new": "k"}) as p:
         assert [p.run(q=[q]).tolist() for q in (1, 2, 3)] == [[1], [4], [12]]
         assert p.read("k").tolist() == [7]
@@ -147,7 +147,7 @@ def f32_memory() -> Path:
 
 def test_another_program_for_a_kind(f32_memory):
     for program in (f32_memory, str(f32_memory)):
-        with build(named, {"a": 2}).compile(ONE).start(k=[1, 2], carry={"new": "k"}, device_programs={"chip": program}) as p:
+        with compile(Placement(build(named, {"a": 2}), ONE)).start(k=[1, 2], carry={"new": "k"}, device_programs={"chip": program}) as p:
             if sys.platform == "linux":
                 assert [Path(f"/proc/{n}/exe").readlink() for n in p.processes] == [f32_memory.resolve()]
             assert [p.run(q=[q, 0.5]).tolist() for q in (1, 2, 3)] == [[1, 1], [4, 1.25], [12, 1.5]]
@@ -155,7 +155,7 @@ def test_another_program_for_a_kind(f32_memory):
 
 
 def test_the_other_program_says_what_it_cannot_do(f32_memory):
-    system = build(silu_of_f64, {"a": 1}).compile(ONE)
+    system = compile(Placement(build(silu_of_f64, {"a": 1}), ONE))
     with system.start() as p:
         assert p.run(x=[0]).tolist() == [0]
     with pytest.raises(
@@ -173,7 +173,7 @@ def takes_the_names_of_arguments[a](limit: {a}, device_programs: {a}):
 
 
 def test_inputs_with_the_names_of_arguments():
-    system = build(takes_the_names_of_arguments, {"a": 1}).compile(ONE)
+    system = compile(Placement(build(takes_the_names_of_arguments, {"a": 1}), ONE))
     with system.start({"device_programs": [1], "limit": [2]}, limit=60, device_programs={}) as p:
         assert p.run().tolist() == [3]
 
@@ -273,7 +273,7 @@ def long[a, b, c](x: {a, b}, w: {b, c}):
 def long_run():
     n = 3000
     zeros = memoryview(bytearray(4 * n * n)).cast("f", (n, n))
-    return build(long, {"a": n, "b": n, "c": n}).compile(ONE).start(w=zeros), zeros
+    return compile(Placement(build(long, {"a": n, "b": n, "c": n}), ONE)).start(w=zeros), zeros
 
 
 @linux
