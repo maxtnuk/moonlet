@@ -31,7 +31,8 @@
 //!
 //! # What is decided here
 //!
-//! The names of instructions and values, which instruction waits for which, and the link of each communication.
+//! The names of instructions and values, which instruction waits for which, and the link of each communication. That is the link of the level, but
+//! an `all_gather` or a `send` uses faster ones if they join all its devices ([`faster`]).
 //!
 //! # What is not decided here
 //!
@@ -42,6 +43,7 @@
 //! Every function becomes one [`template::Template`], and a [`Linker`] copies it for each layer or writes it as a loop. These are independent jobs, put
 //! together in the order of the text, so the result does not depend on the number of threads.
 
+mod faster;
 mod linker;
 mod names;
 mod padding;
@@ -87,7 +89,7 @@ pub(crate) fn run(cx: &Context, ir: Divided) -> Outcome<System> {
         return Err(vec![Mistake::from(Problem::error(Pos::NONE, why)).help(HELP)]);
     }
     let returns = l.templates[TOP].returned.iter().map(|s| l.outer(*s).0).collect();
-    let mut system = System::new(cx.topology.clone(), Program { splits: ir.plan.splits(), instrs }, returns);
+    let mut system = faster::links(System::new(cx.topology.clone(), Program { splits: ir.plan.splits(), instrs }, returns)).map_err(|e| wrong(e.into()))?;
     system.ops = definitions(&system, &cx.instructions).map_err(|e| wrong(e.into()))?;
     // the pass `time` makes smaller values of these, and looks at them itself
     if cx.placement.time().is_none() && let Some(m) = too_much(&system).map_err(|e| wrong(e.into()))? {

@@ -133,6 +133,7 @@ name = "moonlet-compile"
 version = "0.1.0"
 dependencies = [
  "moonlet",
+ "moonlet-cost",
  "moonlet-logical",
  "moonlet-utils",
  "rayon",

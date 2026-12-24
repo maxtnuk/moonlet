@@ -141,16 +141,11 @@ impl CostModel for Basic {
         if self.bytes_per_s.contains_key(f.kind) {
             return Err(ModelError::Speed { instruction: f.kind }.into());
         }
-        let (k, once) = (f.group_size as f64, f.bytes_in as f64);
-        let bytes = f.link_bytes().unwrap_or(match f.kind {
-            "scatter" => (k - 1.0) / k * once,
-            _ => once,
-        });
         let mut latency: Seconds = 0.0;
         for l in &f.links {
             latency = latency.max(*self.latency.get(&l.kind).ok_or_else(|| ModelError::NoLatency { link: l.kind.clone() })?);
         }
-        Ok(latency + f.slowest(bytes)?)
+        Ok(latency + f.without_latency()?)
     }
 }
 
@@ -169,6 +164,16 @@ impl CostModel for Ring {
 }
 
 impl CommFacts {
+    /// What [`Basic`] adds to the latency. `Err` if the bandwidth of a link is unknown.
+    pub fn without_latency(&self) -> Result<Seconds, ModelError> {
+        let (k, once) = (self.group_size as f64, self.bytes_in as f64);
+        let bytes = self.link_bytes().unwrap_or(match self.kind {
+            "scatter" => (k - 1.0) / k * once,
+            _ => once,
+        });
+        self.slowest(bytes)
+    }
+
     /// Of one direction of the busiest link. `None` for an instruction without a formula.
     fn link_bytes(&self) -> Option<f64> {
         // of two devices, both formulas say the same
