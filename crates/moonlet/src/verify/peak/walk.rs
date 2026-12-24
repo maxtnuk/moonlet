@@ -334,7 +334,7 @@ impl<'a> Times<'a> {
             Some(c) if *c == k => return !self.is_over(k, users[0]) && users.iter().any(|u| !self.is_over(*u, k)),
             next => (self.computes[..self.computes.partition_point(|c| *c < k)].last(), next),
         };
-        let made = next.is_none_or(|n| users[0] < *n && !self.is_over(*n, users[0]));
+        let made = next.is_none_or(|n| users[0] < *n);
         made && last.is_none_or(|l| users.iter().any(|u| u != l && !self.is_over(*u, *l)))
     }
 
@@ -344,7 +344,7 @@ impl<'a> Times<'a> {
         // a round waits for the end of the one that is too far back
         let far = (self.turns[last].round + ahead).min(self.ends.len() - 1);
         let from = self.turns[made].round.checked_sub(ahead + 1).map_or(0, |r| self.ends[r]);
-        let there = (from..made).chain(last + 1..self.ends[far].max(last)).filter(|k| self.there(users, *k));
+        let there = (from..made).chain(last + 1..self.ends[far]).filter(|k| self.there(users, *k));
         there.filter_map(|k| self.turns[k].steps).collect()
     }
 }
