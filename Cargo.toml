@@ -41,3 +41,8 @@ moonlet-codegen = { path = "crates/backend/codegen", version = "0.1.0" }
 
 # only for tests
 test-case = "3.4.1"
+
+# Tests compute for minutes in these two. This is not for `cargo build`, and overflow and `debug_assert!` are still checked
+[profile.test.package]
+moonlet.opt-level = 1
+moonlet-follow.opt-level = 1
