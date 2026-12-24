@@ -59,7 +59,8 @@ def shift (a : A) (k : Nat) (v : Val A R) : Val A R := fun i => v (upd i a (k + 
 /-- No operand depends on an axis that it does not have. -/
 def Fit (N : List (List A)) (args : Nat → Val A R) : Prop := ∀ k i j, (∀ a ∈ N.getD k [], i a = j a) → args k i = args k j
 
-/-- A new axis has a name that no operand has. -/
+/-- A new axis has a name that no operand has. The axis that it replaces is allowed here, and not in SPEC (OP1): `softmax` keeps `over`
+in this way. -/
 def Op.Fresh (op : Op A R) (N : List (List A)) : Prop :=
   ∀ r ∈ List.range op.results, ∀ n ∈ N, ∀ a ∈ n, ∀ b ∈ (op.made r a).toList, b = a ∨ ∀ m ∈ N, b ∉ m
 

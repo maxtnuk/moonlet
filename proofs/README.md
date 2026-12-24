@@ -34,7 +34,7 @@ These three do not say when an operand may be a **partial sum**. That needs a fo
 
 | Theorem | About | Rules of SPEC |
 |---|---|---|
-| `load_sound` | `load`, where each device reads its own piece | LD1 |
+| `load_sound` | `load` of a whole input, where each device reads its own piece | LD2 |
 | `cut_sound` | a whole axis that is cut where it is read | O1, O2 |
 | `allReduce_sound` | `all_reduce` without stages | AR1, AR2 |
 | `allGather_sound` | `all_gather`, also of several digits of a level, with its `order` | AG1 – AG5, L6 |
@@ -53,24 +53,25 @@ These three do not say when an operand may be a **partial sum**. That needs a fo
 
 These parts of SPEC are left out:
 
-- padding and upper bounds, owners (`@d:k`), element types, loops, memories, several programs in a file, stages of `all_reduce`
-- `lookup`, `rename`, `unflatten`, `flatten`, `pad` and `trim`, which the three rules cannot describe; `send` and `switch_reduce`
+- padding and upper bounds, owners (`@d:k`), element types, loops, memories, `return` lines, several programs in a file
+- the stages of `all_reduce`, and its `order=`: in a ring every order gives the same sum
+- `load` of one entry of an input, `position`, and the instructions that the three rules cannot describe: `lookup`, `update`, `rename`, `unflatten`, `flatten`, `cut`, `join`, `pad`, `trim` and `rmsnorm_apply`
+- `send`, `copy` and `switch_reduce`
 - `chip` and `chip⟨4⟩` in one program: here they are different digits, so a level with a `split` line has to be written with its digits everywhere
-- the rules about names, marks and the topology that do not change a value, such as F4, N5, L5 and L8
+- the rules about names, marks and the topology that do not change a value, such as F4, LD1, N4, N5, L5 and L8
 
 ## What the proof says about SPEC
 
 The definitions had to be exact where SPEC is not. Each point is a choice made here, not a decision about the IR.
 
-1. **`+a ^b`** means that devices that differ only in `b` hold the *same part*, as section 2 says. Examples.lean shows that a weaker reading, where only the sum over `a` is right for each `b`, gives wrong values with the products of 6.4 and the stages of L9.
-2. **Several digits.** Section 2 explains one digit at a time. With `/(node·chip)`, concatenating over `chip` alone does not give the whole value, and with `+a +b`, neither does adding over `a`. `Represents` in [Types.lean](Moonlet/Types.lean) says it for all digits at once.
-3. **N1 inside `/`.** A digit must not split two axes, `{a/d, b/d}`, or one axis twice. The text of N1 ("only one of `/`, `+` and `@`") does not clearly say so. `moonlet check` refuses it.
-4. **N1 and L2 for operands.** They must also hold for the splits in the brackets of an operand that is cut. SPEC states them for values. `moonlet check` applies both.
-5. **An axis twice in `contract=`.** `contract=k,k` is refused here. SPEC does not mention it, and `moonlet check` accepts it.
-6. **The same axis twice in a type (6.13)** is refused here. Cells are found by the names of the axes, so such a type has no meaning in this model.
-7. **Partial sums as operands (6.4, 6.11).** These are proved right: adding two values with the same `+`; multiplying by a value that is replicated over the digits of the `+`; `all_gather` of a value with `+`. SPEC allows the first two, with `linear`. O3 does not list the third, but the verifier accepts it.
-8. **An operand in several groups.** SPEC 1.5 allows an operand in more than one `linear` clause, as for `a · b + c`, where `c` belongs to `a` and to `b`. Here an operand is in one group at most (`apart` in [Ops.lean](Moonlet/Ops.lean)), so such an instruction is not covered.
-9. **Not needed for right values:** AR1, and the sentence in 3.3 about one digit that splits different axes of two inputs, because N1 for the operands and the result already refuses that.
+1. **Several digits.** Section 2 explains one digit at a time. With `/(node·chip)`, concatenating over `chip` alone does not give the whole value, and with `+a +b`, neither does adding over `a`. `Represents` in [Types.lean](Moonlet/Types.lean) says it for all digits at once.
+2. **N1 inside `/`.** A digit must not split two axes, `{a/d, b/d}`, or one axis twice. The text of N1 ("only one of `/`, `+` and `@`") does not clearly say so. `moonlet check` refuses it.
+3. **N1 and L2 for operands.** They must also hold for the splits in the brackets of an operand that is cut. SPEC states them for values. `moonlet check` applies both.
+4. **An axis twice in `contract=`.** `contract=k,k` is refused here. SPEC does not mention it. `moonlet check` accepts it, and `moonlet run` computes the same as for `contract=k`.
+5. **The same axis twice in a type (6.13)** is refused here. Cells are found by the names of the axes, so such a type has no meaning in this model. `moonlet check` only notes it, and `moonlet run` refuses it.
+6. **Partial sums as operands (6.4, 6.11).** These are proved right: adding two values with the same `+`; multiplying by a value that is replicated over the digits of the `+`; `all_gather` of a value with `+`. SPEC allows the first two, with `linear`. It leaves the third open, and the verifier accepts it.
+7. **An operand in several groups.** SPEC 1.5 allows an operand in more than one `linear` clause, as for `a · b + c`, where `c` belongs to `a` and to `b`. Here an operand is in one group at most (`apart` in [Ops.lean](Moonlet/Ops.lean)), so such an instruction is not covered.
+8. **Not needed for right values:** AR1, and three parts of OP1. That one digit does not split different axes of two inputs follows from N1 for the operands and the result. A new axis can be longer than the one it replaces, or have the same name; `check` accepts both, and `moonlet check` refuses them (`newAxis` in Examples.lean).
 
 ## Check the proofs
 

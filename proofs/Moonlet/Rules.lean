@@ -19,7 +19,7 @@ theorem place_congr {s s' : A → List D} {δ ε : Dev D} {i : Cell A} {a : A} (
     place w s δ i a = place w s' ε i a := by
   simp only [place]; rw [← hs, w.piece_congr h]
 
-/-! ## Load: every device reads its own piece (LD1) -/
+/-! ## Load: every device reads its own piece (LD2) -/
 
 def loadPieces (w : World A D L) (T : Ty A D) (v : Val A R) : Pieces A D R := fun δ i => v (place w T.split δ i)
 

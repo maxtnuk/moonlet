@@ -56,8 +56,8 @@ def accepted (p : Program) : Bool := (check w p).isSome
 
 /-! ## Right programs -/
 
-/-- The example of the README of Moonlet, over nodes, with another function in place of `silu`: `ffn` is split, so the second matmul
-makes a partial sum, and all_reduce adds it up. -/
+/-- An MLP over nodes, with another function in place of `silu`: `ffn` is split, so the second matmul makes a partial sum, and
+all_reduce adds it up. -/
 def mlp : Program := [
   ⟨[(x, ⟨[(tok, []), (hidden, [])], []⟩)], .load x⟩,
   ⟨[(up, ⟨[(hidden, []), (ffn, [node])], []⟩)], .load up⟩,
@@ -107,6 +107,15 @@ def twoResults : Program := [
 
 example : accepted twoResults = true ∧ differs twoResults (1, 1, 0) = false := by decide
 example : runWhole w inputs twoResults z (fun _ => 1) = 10 := by decide
+
+/-- Two parts of OP1 are not needed for right values: the new axis can be longer than `hidden`, as `three` is, or have its name. -/
+def newAxis (k : Axis) : Program := [
+  ⟨[(x, ⟨[(tok, [node]), (hidden, [])], []⟩)], .load x⟩,
+  ⟨[(y, ⟨[(tok, [node]), (k, [])], []⟩), (z, ⟨[(tok, [node]), (k, [])], []⟩)], .compute (top2 hidden k) [⟨x, [(tok, [node]), (hidden, [])]⟩]⟩,
+  ⟨[(up, ⟨[(tok, []), (k, [])], []⟩)], .allGather y .node tok [0, 1]⟩]
+
+example : accepted (newAxis three) = true ∧ differs (newAxis three) (1, 0, 0) = false := by decide
+example : accepted (newAxis hidden) = true ∧ differs (newAxis hidden) (1, 1, 0) = false := by decide
 
 /-- softmax along an axis that is whole, with other functions in place of `exp` and `1/y`. The other axis can be split. -/
 def soft (on : List Digit) : Program := [
@@ -158,6 +167,12 @@ def forgotten : Program := [
   ⟨[(z, ⟨[], []⟩)], .compute (matmul [ffn]) [⟨y, [(ffn, [node])]⟩, ⟨y, [(ffn, [node])]⟩]⟩]
 example : accepted forgotten = false ∧ differs forgotten (0, 0, 0) = true := by decide
 
+/-- An axis twice in `contract`. SPEC does not say what that means. -/
+def contractTwice : Program := [
+  ⟨[(y, ⟨[(ffn, [node])], []⟩)], .load y⟩,
+  ⟨[(z, ⟨[], [node]⟩)], .compute (matmul [ffn, ffn]) [⟨y, [(ffn, [node])]⟩, ⟨y, [(ffn, [node])]⟩]⟩]
+example : accepted contractTwice = false := by decide
+
 /-- Operands: one is read whole, so its cells do not match those of the other. -/
 def mismatch : Program := [
   ⟨[(y, ⟨[(ffn, [node])], []⟩)], .load y⟩,
@@ -207,8 +222,8 @@ example : w.cells three [node] = 1 ∧ ∀ n < 2, place w (fun _ => [node]) (fun
 
 /-! ## What `^` must mean
 
-SPEC 2 says of `+a ^b` that the value is the same for every `b`. One could also read: for every `b`, the sum over `a` is the whole value.
-That is weaker, and not enough. Here `s : {} +node ^chip⟨2⟩` and `t : {} ^node +chip⟨2⟩` both stand for 1 in this weaker sense. -/
+SPEC 2 says that with `+a ^b`, devices that differ only in `b` hold the same part, and that a right sum over `a` for every `b` is not
+enough. This shows why. Here `s : {} +node ^chip⟨2⟩` and `t : {} ^node +chip⟨2⟩` both stand for 1 in this weaker sense. -/
 
 def s : Dev Digit → Int := fun δ => if δ node = δ c2 then 1 else 0
 def t : Dev Digit → Int := fun δ => if δ node = δ c2 then 0 else 1
@@ -216,7 +231,7 @@ def t : Dev Digit → Int := fun δ => if δ node = δ c2 then 0 else 1
 /-- In every group the sum is 1 … -/
 example : ∀ c < 2, sumOver w.count [node] s (upd (fun _ => 0) c2 c) = 1 := by decide
 example : ∀ n < 2, sumOver w.count [c2] t (upd (fun _ => 0) node n) = 1 := by decide
-/-- … but the product, which SPEC 6.4 calls right, gives 0 and not 1. `op_sound` proves it right with the stronger meaning. -/
+/-- … but the product, which SPEC 6.4 calls right, gives 0 and not 1. `op_sound` proves it right with the meaning of SPEC. -/
 example : sumOver w.count [node, c2] (fun δ => s δ * t δ) (fun _ => 0) = 0 := by decide
 /-- L9 lets a stage take each part of `s` from any device that has it. From node 0 on chip 1 and node 1 on chip 0 the sum is 0. -/
 example : s (upd (fun _ => 0) c2 1) + s (upd (fun _ => 0) node 1) = 0 := by decide
