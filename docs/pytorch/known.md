@@ -58,6 +58,7 @@
 | `all_gather` | `all_gather`; or `all_to_all` and `all_to_all_single` with parts of one size, if each rank goes on with its own piece of what the others have |
 | nothing | [`broadcast`](broadcast.md) of what every rank that takes part has in the plan anyway |
 | nothing | [`broadcast` or `scatter`](broadcast.md#each-rank-cuts-its-piece) of an input, of which each rank loads a piece in the plan |
+| `load` of a piece | a [whole input](weights.md#a-rank-that-reads-a-whole-weight), which the rank only cuts |
 
 With `all_gather` and a sum, `all_reduce` among zeros, and what the notes say: [Exchanges and their order](exchanges.md).
 

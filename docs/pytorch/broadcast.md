@@ -45,12 +45,12 @@ matches
 - **All cells that rank 0 read are compared** by [`--inputs`](weights.md), also those that it does not keep. Without `--inputs` the answer has a condition, as always.
 - **Memory is not checked.** Perhaps the plan divides `w` because it does not fit on one device. Only the note tells you that each rank held all of it.
 
-## What does not become `matches`
+If every rank reads all of `w` by itself, no `broadcast` is needed: see [A rank that reads a whole weight](weights.md#a-rank-that-reads-a-whole-weight).
 
+## What does not become `matches`
 
 - a `broadcast` in the place of another exchange, such as one from each rank for an `all_gather`;
 - a value that was computed first, such as `2 * w`, if the plan does not have it on every rank;
-- an input that every rank reads whole and cuts, without a `broadcast`: that only `looks equal`;
 - a `broadcast` of a part of a tensor, such as `x[:4]`;
 - `reduce`, `gather`, `scatter_object_list`, and a `scatter` of anything but the pieces of an input.
 

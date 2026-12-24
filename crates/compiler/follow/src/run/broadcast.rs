@@ -14,7 +14,6 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use moonlet::Type;
-use crate::compute::Proof;
 use crate::log::{Arg, Call, Tensor};
 use crate::piece::Piece;
 use crate::run::{Run, State};
@@ -37,19 +36,21 @@ pub(super) enum Has {
     Somewhere,
     /// It loads a piece of what it gets.
     Divided,
+    /// The same, but it read all of it by itself.
+    Read,
 }
 
-/// The bytes that a rank gets, and those that it loads in the system.
-type Bytes = Option<[usize; 2]>;
+/// The bytes that a rank gets or reads, and those that it loads in the system.
+pub(super) type Bytes = Option<[usize; 2]>;
 
 /// A value that the ranks have in the system without this.
 pub(super) struct Handed {
-    how: &'static str,
-    has: Has,
+    pub(super) how: &'static str,
+    pub(super) has: Has,
     /// Whether all ranks of the run were there.
-    all: bool,
-    name: String,
-    bytes: Bytes,
+    pub(super) all: bool,
+    pub(super) name: String,
+    pub(super) bytes: Bytes,
 }
 
 impl Call {
@@ -159,11 +160,10 @@ impl Run<'_> {
             let rank = &mut self.ranks[*r];
             rank.received.insert(name.clone());
             // that it has more cells than the system gives it is what the note says
-            if let Some(text) = rank.whole.remove(name) {
-                self.found.iter_mut().filter(|(proof, f)| *proof == Proof::Missing && f.text == text).for_each(|(_, f)| f.ranks.retain(|x| x != r));
+            if let Some(whole) = rank.whole.remove(name) {
+                self.unsay(*r, &whole);
             }
         }
-        self.found.retain(|(_, f)| !f.ranks.is_empty());
         self.handed.extend(handed);
     }
 
@@ -183,10 +183,14 @@ impl Run<'_> {
             let named = names.iter().take(NAMED).map(|x| x.0).collect::<Vec<_>>().join(", ");
             let who = if all { "every device" } else { "every device that takes part" };
             let bytes = names.iter().try_fold([0; 2], |n, x| Some([n[0] + x.1?[0], n[1] + x.1?[1]]));
-            let bytes = bytes.filter(|[gets, own]| gets != own).map_or(String::new(), |[gets, own]| format!(". A rank gets {gets} bytes, and in the plan it loads {own}"));
+            let bytes = bytes.filter(|[gets, own]| gets != own);
+            let read = bytes.map_or(String::new(), |[reads, own]| format!(". A rank reads {reads} bytes, and in the plan it loads {own}"));
+            let bytes = bytes.map_or(String::new(), |[gets, own]| format!(". A rank gets {gets} bytes, and in the plan it loads {own}"));
             match has {
                 Has::Loaded => format!("{how} of {named}{more}, which {who} loads in the plan"),
                 Has::Somewhere => format!("{how} of {named}{more}, which {who} has in the plan"),
+                Has::Read if all => format!("every device reads all of {named}{more}, and only its piece in the plan{read}"),
+                Has::Read => format!("some devices read all of {named}{more}, and only their pieces in the plan{read}"),
                 Has::Divided => format!("{how} of {named}{more}, of which {who} loads its piece in the plan{bytes}"),
             }
         }).collect()
@@ -333,9 +337,9 @@ begin 1 c10d::_allgather_base_(output_tensor=%4:float32[4,2]&3, input_tensor=%3)
     }
 
     /// A square input, so that a cut along the other axis gives as many cells.
-    #[test_case(0 => true; "along the axis that the system divides")]
-    #[test_case(1 => false; "along the other one")]
-    fn a_cut_along(dim: usize) -> bool {
+    #[test_case(0 => "matches"; "along the axis that the system divides")]
+    #[test_case(1 => "different"; "along the other one")]
+    fn a_cut_along(dim: usize) -> String {
         let system = "\
 topology
   level chip device
@@ -348,7 +352,7 @@ program
 ";
         let log = |k: usize| {
             let w = if k == 0 { "input w %1:float32[4,4]&1 at [0,0]" } else { "aten::zeros(size=[4, 4], dtype=none) -> %1:float32[4,4]&1 @ f.py:1" };
-            let cut = if dim == 0 { "float32[2,4]&1" } else { "float32[4,2]&1 strides [4,1]" };
+            let cut = if dim == 0 { "float32[2,4]&1" } else { "float32[4,2]&1" };
             let text = format!("moonlet log 1\nrank {k} of 2\n{w}
 begin 0 c10d::broadcast_(tensors=[%1], root_rank=0, root_tensor=0, config=none) group 0 [0,1] @ f.py:2\nwaited 0
 aten::slice(self=%1, dim={dim}, start={}, end={}, step=1) -> %2:{cut} @ f.py:3
@@ -356,7 +360,8 @@ aten::reshape(self=%2, shape=[2, 4]) -> %3:float32[2,4]&3 @ f.py:3
 aten::mul(self=%3, other=0.5) -> %4:float32[2,4]&4 @ f.py:4\nresult %4\nfinished\n", 2 * k, 2 * k + 2);
             (k.to_string(), text)
         };
-        told(system, &[log(0), log(1)]).starts_with("matches")
+        let said = told(system, &[log(0), log(1)]);
+        if said.starts_with("matches") { "matches".into() } else { said.split(':').next().unwrap().into() }
     }
 
     const RIGHT_COPY: &str = "c10d::broadcast_(tensors=[%5], root_rank=0, root_tensor=0, config=none)";
