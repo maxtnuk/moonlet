@@ -84,11 +84,21 @@ name = "moonlet-compile"
 version = "0.1.0"
 dependencies = [
  "moonlet",
+ "moonlet-cost",
  "moonlet-logical",
  "moonlet-utils",
  "rayon",
  "thiserror",
  "winnow",
+]
+
+[[package]]
+name = "moonlet-cost"
+version = "0.1.0"
+dependencies = [
+ "moonlet",
+ "moonlet-utils",
+ "thiserror",
 ]
 
 [[package]]

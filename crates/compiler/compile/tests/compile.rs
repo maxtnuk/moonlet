@@ -374,6 +374,34 @@ fn faster_links_that_no_stages_can_use(line: &str, place: &str, why: Option<&str
     assert_eq!(said, want.iter().map(|w| w.as_str()).collect::<Vec<_>>());
 }
 
+/// Chips 0, 1 and 2 have faster links of two kinds between them, and chip 3 has none.
+#[test_case(false; "every layer by itself")]
+#[test_case(true; "layers as loops")]
+fn what_is_sent_over_faster_links(loops: bool) {
+    let model = "g(x : {t:8}, w : {t}):\n  return x * w\n\nf(x : {t:8}, w : {layer:8, t}):\n  return repeat g over layer (x ; w)\n";
+    let (cx, model) = four_chips(model, "  chip: layer\n");
+    let t = topology("level chip device\nlevel node = chip × 4  pcie bw=64\nedge chip[0] — chip[1]  nvlink bw=900\nedge chip[0] — chip[2]  nvlink bw=900\nedge chip[1] — chip[2]  fiber bw=300\n");
+    let s = system((Context { topology: t, loops, ..cx }, model));
+    let sent: Vec<String> = s.program.every().iter().filter(|p| p.instr.op.mnemonic() == "send").map(|p| format!("{} {}", p.binary, p.instr.op.to_string().split_once("group=chip ").unwrap().1)).collect();
+    assert_eq!(sent, ["nvlink from=0 to=1", "fiber from=1 to=2", "pcie from=2 to=3"], "{s}");
+    assert_eq!(s.verify().unwrap().violations, vec![]);
+}
+
+/// The chips of a node are in a ring of faster links, and nothing else joins the nodes.
+#[test]
+fn what_is_gathered_over_faster_links() {
+    let ring: String = (0..4).map(|k| format!("edge chip[n, {k}] — chip[n, {}]  nvlink bw=900\n", (k + 1) % 4)).collect();
+    let made = |lines: &str, edges: &str| {
+        let (cx, model) = four_chips(PRODUCT, lines);
+        let t = topology(&format!("level chip device\nlevel node = chip × 4  pcie bw=64\nlevel pod = node × 2  ib bw=50\n{edges}"));
+        let s = system((Context { topology: t, ..cx }, model));
+        s.program.instrs.iter().filter(|p| p.binary.as_str() != "chip").map(|p| format!("{}:{}", p.binary, p.instr.id)).collect::<Vec<_>>()
+    };
+    assert_eq!(made("  node: h\n  chip: t\n", &ring), ["ib:ar1", "nvlink:ag1"]);
+    assert_eq!(made("  node,chip: t\n", &ring), ["nvlink:ag1", "ib:ag2"]);
+    assert_eq!(made("  node,chip: t\n", ""), ["pcie:ag1", "ib:ag2"]);
+}
+
 /// Such a sum has no stages with any links, so nothing is said about these.
 #[test]
 fn a_faster_link_and_a_sum_over_a_part_of_a_level() {
