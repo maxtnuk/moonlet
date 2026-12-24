@@ -42,7 +42,19 @@ ar1      all_reduce conv  n:2 row:8 col:8 out:4, 2048  among 0 1
 | `out` | 2336 bytes | 1024 bytes |
 | `in` | 1312 bytes | 2048 bytes |
 
-The results are the same:
+Both on one page:
+
+```console
+$ moonlet show out.system.moonlet in.system.moonlet --html convolution.html
+convolution.html: open it in a browser
+```
+
+<!-- page: convolution.html at step 41 -->
+
+- **step 41**: `chip:m1`, the product. In the first plan, a chip reads all windows and half of the filters, and makes half of the channels, `conv.s`. In the second one, it reads half of both, and makes a part of the sum, `conv.p`.
+- **step 42**: `nvswitch:ag1` joins two halves in the first plan, and `nvswitch:ar1` adds two parts in the second one.
+
+All steps before copy the neighbours of each cell. The results are the same:
 
 ```console
 $ moonlet same out.system.moonlet in.system.moonlet --random 3 | head -1
