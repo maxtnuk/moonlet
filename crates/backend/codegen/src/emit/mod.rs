@@ -201,33 +201,12 @@ impl<'a> Emit<'a> {
     }
 
     fn step(&mut self, s: &'a Step) -> Result<(), Error> {
-        let (op, out) = (&s.placed.instr.op, &s.placed.instr.out);
+        let op = &s.placed.instr.op;
         if let (Kind::Move { x, .. }, false) = (op.kind(), s.receives) {
             return self.give(s, x);
         }
-        let (id, shape) = (s.id(), self.shape()?);
         match op.kind() {
-            Kind::Load { source, .. } => {
-                let read = |s: &'a Step| {
-                    let read = s.placed.instr.loaded().ok_or(Error::Loop)?;
-                    Ok::<_, Error>((read.numbers().ok_or(Error::Loop)?, read.ty))
-                };
-                let cells = |p: &Version, s: &'a Step, d| {
-                    let (entry, ty) = read(s)?;
-                    Ok(at_entry(block(&p.program.machine, &ty, p.program.local(d)?)?, &entry))
-                };
-                let cases = self.cases(|d| Ok(Span::all(&self.versions(|p, s| cells(p, s, d))?)))?;
-                let entry = read(s)?.0;
-                for b in cases.values() {
-                    let all: Vec<_> = b.iter().map(Span::len).enumerate().filter(|(k, _)| entry.iter().all(|e| e.0 != *k)).map(|(_, n)| n).collect();
-                    self.fits(s, &all, &shape)?;
-                }
-                self.choose(1, "block", &cases.try_map(|b| self.formulas.block(&b))?);
-                let whole = self.formulas.list(&Num::all(&self.versions(|_, s| Ok(whole_shape(&read(s)?.1)?))?))?;
-                // the value does not have the axes of its entry
-                let without = if entry.is_empty() { String::new() } else { format!(".reshaped(vec!{})", self.formulas.list(&shape)?) };
-                self.keep(&out.name, &format!("d.load({:?}, &{whole}, &block, \"{}\").map_err(at(\"{id}\"))?{without}", self.program.input_name(source), out.ty.elem));
-            }
+            Kind::Load { source, .. } => self.load(s, source)?,
             Kind::Compute => match self.emitters.computed(op)? {
                 Writer::BuiltIn(o) => o.write(self, s)?,
                 Writer::Given(e) => self.given(s, &**e)?,
@@ -237,16 +216,44 @@ impl<'a> Emit<'a> {
                 Writer::Given(e) => self.given(s, &**e)?,
             },
             Kind::Loop { .. } => return Err(Error::Loop),
-            Kind::Send { x, .. } | Kind::Move { x, .. } => {
-                let ends = self.groups(s)?;
-                self.fits(s, &if s.receives { shape.clone() } else { self.shape_of(x)? }, &shape)?;
-                self.choose(1, "group", &ends.map(|g| format!("{g:?}")));
-                let (call, shape) = (self.call(s), self.formulas.list(&shape)?);
-                match s.receives {
-                    true => self.keep(&out.name, &format!("d.net.recv({call}, &{shape}).map_err(at(\"{id}\"))?")),
-                    false => self.line(1, &format!("d.net.send({call}, &v.{}).map_err(at(\"{id}\"))?;", self.names[x])),
-                }
-            }
+            Kind::Send { x, .. } | Kind::Move { x, .. } => self.send_or_receive(s, x)?,
+        }
+        Ok(())
+    }
+
+    fn load(&mut self, s: &'a Step, source: &ValueName) -> Result<(), Error> {
+        let (id, out, shape) = (s.id(), &s.placed.instr.out, self.shape()?);
+        let read = |s: &'a Step| {
+            let read = s.placed.instr.loaded().ok_or(Error::Loop)?;
+            Ok::<_, Error>((read.numbers().ok_or(Error::Loop)?, read.ty))
+        };
+        let cells = |p: &Version, s: &'a Step, d| {
+            let (entry, ty) = read(s)?;
+            Ok(at_entry(block(&p.program.machine, &ty, p.program.local(d)?)?, &entry))
+        };
+        let cases = self.cases(|d| Ok(Span::all(&self.versions(|p, s| cells(p, s, d))?)))?;
+        let entry = read(s)?.0;
+        for b in cases.values() {
+            let all: Vec<_> = b.iter().map(Span::len).enumerate().filter(|(k, _)| entry.iter().all(|e| e.0 != *k)).map(|(_, n)| n).collect();
+            self.fits(s, &all, &shape)?;
+        }
+        self.choose(1, "block", &cases.try_map(|b| self.formulas.block(&b))?);
+        let whole = self.formulas.list(&Num::all(&self.versions(|_, s| Ok(whole_shape(&read(s)?.1)?))?))?;
+        // the value does not have the axes of its entry
+        let without = if entry.is_empty() { String::new() } else { format!(".reshaped(vec!{})", self.formulas.list(&shape)?) };
+        self.keep(&out.name, &format!("d.load({:?}, &{whole}, &block, \"{}\").map_err(at(\"{id}\"))?{without}", self.program.input_name(source), out.ty.elem));
+        Ok(())
+    }
+
+    fn send_or_receive(&mut self, s: &'a Step, x: &ValueName) -> Result<(), Error> {
+        let (id, out, shape) = (s.id(), &s.placed.instr.out, self.shape()?);
+        let ends = self.groups(s)?;
+        self.fits(s, &if s.receives { shape.clone() } else { self.shape_of(x)? }, &shape)?;
+        self.choose(1, "group", &ends.map(|g| format!("{g:?}")));
+        let (call, shape) = (self.call(s), self.formulas.list(&shape)?);
+        match s.receives {
+            true => self.keep(&out.name, &format!("d.net.recv({call}, &{shape}).map_err(at(\"{id}\"))?")),
+            false => self.line(1, &format!("d.net.send({call}, &v.{}).map_err(at(\"{id}\"))?;", self.names[x])),
         }
         Ok(())
     }

@@ -49,23 +49,8 @@ impl Emit<'_> {
         let (id, one) = (s.id(), &plans.first()[0]);
         let loops = self.write_loops(plans, |p| &p.cells.0)?;
         let rows = self.formulas.num(&Num(plans.first().iter().map(|p| p.rows).collect()))?;
-        // those that are here and no padding
-        let here = plans.part(|all| (Span::new(all.iter().map(|p| p.row.cells.clone())), Num(all.iter().map(|p| p.row.count).collect())));
-        let f = &self.formulas;
-        let here = here.try_map(|(cells, count)| match (cells.from.fixed(), count.fixed()) {
-            (Some(from), Some(n)) => Ok(format!("{:?}", from..from + n)),
-            _ => Ok(format!("{0}..{0} + {1}", f.num(&cells.from)?, f.count(&one.row.name, &cells, &count)?)),
-        })?;
-        self.choose(1, "here", &here);
-        let starts = plans.part(|all| Num::all(&all.iter().map(|p| p.ids.0.iter().map(|l| l.cells.start).collect()).collect::<Vec<_>>()));
-        // only for the message
-        let from: Vec<String> = match starts.one() {
-            Some(all) => all.iter().map(|n| self.formulas.num(n)).collect::<Result<_, _>>()?,
-            _ => {
-                self.choose(1, "from", &starts.try_map(|all| self.formulas.list(&all))?);
-                (0..one.ids.0.len()).map(|k| format!("from[{k}]")).collect()
-            }
-        };
+        self.choose_rows(plans)?;
+        let from = self.first_numbers(plans)?;
         let (ids, rest) = loops.split_at(one.ids.0.len());
         let find = match beside {
             None => format!("row({}, {rows}", cell("b", ids, 0)),
@@ -90,5 +75,28 @@ impl Emit<'_> {
         self.line(depth, "}");
         self.close(1, depth);
         Ok(())
+    }
+    /// Those that are here and no padding, as `here`.
+    fn choose_rows(&mut self, plans: &Cases<Vec<Lookup>>) -> Result<(), Error> {
+        let here = plans.part(|all| (Span::new(all.iter().map(|p| p.row.cells.clone())), Num(all.iter().map(|p| p.row.count).collect())));
+        let f = &self.formulas;
+        let here = here.try_map(|(cells, count)| match (cells.from.fixed(), count.fixed()) {
+            (Some(from), Some(n)) => Ok(format!("{:?}", from..from + n)),
+            _ => Ok(format!("{0}..{0} + {1}", f.num(&cells.from)?, f.count(&plans.first()[0].row.name, &cells, &count)?)),
+        })?;
+        self.choose(1, "here", &here);
+        Ok(())
+    }
+
+    /// Where the numbers that are here begin along each axis of the whole value. A message names the cell in it.
+    fn first_numbers(&mut self, plans: &Cases<Vec<Lookup>>) -> Result<Vec<String>, Error> {
+        let starts = plans.part(|all| Num::all(&all.iter().map(|p| p.ids.0.iter().map(|l| l.cells.start).collect()).collect::<Vec<_>>()));
+        match starts.one() {
+            Some(all) => all.iter().map(|n| self.formulas.num(n)).collect(),
+            _ => {
+                self.choose(1, "from", &starts.try_map(|all| self.formulas.list(&all))?);
+                Ok((0..plans.first()[0].ids.0.len()).map(|k| format!("from[{k}]")).collect())
+            }
+        }
     }
 }

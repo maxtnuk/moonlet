@@ -45,15 +45,7 @@ impl Sources {
             return Err(Error::NothingReturned);
         }
         let list = DeviceList::parse(DEVICES, &files[DEVICES])?;
-        let mut programs: BTreeMap<String, (DeviceProgram, Vec<usize>)> = BTreeMap::new();
-        for line in &list.devices {
-            let name = line.program.to_string();
-            if !programs.contains_key(&name) {
-                let file = format!("{name}{PROGRAM}");
-                programs.insert(name.clone(), (DeviceProgram::parse_with(&file, &files[&file], known)?, vec![]));
-            }
-            programs.get_mut(&name).expect("just inserted").1.push(line.device);
-        }
+        let programs = programs(files, &list, known)?;
         let bounded = Bounded::of(programs.values().map(|(p, _)| p))?;
         let mut versions = BTreeMap::new();
         for (name, (p, _)) in &programs {
@@ -61,12 +53,8 @@ impl Sources {
         }
         let mut refused = vec![];
         for (name, (p, runs)) in &programs {
-            // devices with the same program differ in their numbers only, but a group can be impossible for one of them alone
-            let mut seen = HashSet::new();
-            // what the sizes change is only a number in the reason, so each line is there once
-            let all = versions[name].iter().rev().flat_map(|p| runs.iter().flat_map(|d| Unsupported::of(p, *d, emitters)));
-            let all = loops(p).chain(emitters.given_sizes(p)).chain(all).filter(|line| seen.insert(if bounded.is_empty() { line.to_string() } else { line.line.to_string() }));
-            refused.extend(all.map(|line| Refused { program: name.clone(), line }));
+            let lines = unsupported(p, &versions[name], &bounded, runs, emitters);
+            refused.extend(lines.into_iter().map(|line| Refused { program: name.clone(), line }));
         }
         if !refused.is_empty() {
             return Err(Error::Unsupported { lines: refused });
@@ -77,6 +65,30 @@ impl Sources {
         };
         Ok(Sources { system: Fingerprint::of(&text), programs: programs.iter().map(source).collect::<Result<_, _>>()? })
     }
+}
+
+/// Each once, with the devices that run it.
+fn programs(files: &Files, list: &DeviceList, known: &Instructions) -> Result<BTreeMap<String, (DeviceProgram, Vec<usize>)>, Error> {
+    let mut programs = BTreeMap::new();
+    for line in &list.devices {
+        let name = line.program.to_string();
+        if !programs.contains_key(&name) {
+            let file = format!("{name}{PROGRAM}");
+            programs.insert(name.clone(), (DeviceProgram::parse_with(&file, &files[&file], known)?, vec![]));
+        }
+        programs.get_mut(&name).expect("just inserted").1.push(line.device);
+    }
+    Ok(programs)
+}
+
+/// The lines of `p` that cannot be built, each once. `versions` are `p` with the sizes that are tried.
+fn unsupported(p: &DeviceProgram, versions: &[DeviceProgram], bounded: &Bounded, runs: &[usize], emitters: &Emitters) -> Vec<Unsupported> {
+    // devices with the same program differ in their numbers only, but a group can be impossible for one of them alone
+    let all = versions.iter().rev().flat_map(|p| runs.iter().flat_map(|d| Unsupported::of(p, *d, emitters)));
+    let mut seen = HashSet::new();
+    // what the sizes change is only a number in the reason
+    let new = |line: &Unsupported| seen.insert(if bounded.is_empty() { line.to_string() } else { line.line.to_string() });
+    loops(p).chain(emitters.given_sizes(p)).chain(all).filter(new).collect()
 }
 
 /// They have no source yet.
