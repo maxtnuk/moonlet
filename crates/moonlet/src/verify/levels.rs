@@ -76,6 +76,9 @@ impl Levels {
 
     /// The memories `of` a level, one for each way in which the devices that share it can have values: for each of the `owners` how many
     /// of them hold such a value, and the number of the first memory where it is so.
+    ///
+    /// On 2 nodes of 4 chips, a memory of the node is shared by 4 chips. For a value that all have and one `@node:0 @chip:1`, it is
+    /// `[4, 1]` in memory 0 and `[4, 0]` in memory 1.
     pub(super) fn sharing(&self, of: &Name, owners: &[&[Coord]]) -> Vec<(Vec<usize>, usize)> {
         let (n, share) = (self.levels.iter().map(|l| l.count).product::<usize>(), self.share(of));
         if owners.iter().all(|o| o.is_empty()) {
@@ -104,5 +107,23 @@ impl Levels {
             Some(Coord { digit, index: first / step % count })
         };
         self.levels[..inside].iter().filter_map(digit).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Topology, Type};
+    use test_case::test_case;
+
+    #[test_case("node", &["", " @node:0 @chip:1"] => vec![(vec![4, 0], 1), (vec![4, 1], 0)]; "one chip of one node")]
+    #[test_case("node", &["", " @chip:1"] => vec![(vec![4, 1], 0)]; "one chip of every node")]
+    #[test_case("node", &["", ""] => vec![(vec![4, 4], 0)]; "all chips")]
+    #[test_case("chip", &[" @node:1"] => vec![(vec![0], 0), (vec![1], 4)]; "a memory for each chip")]
+    #[test_case("pod", &[" @node:1"] => vec![(vec![4], 0)]; "one memory for all")]
+    fn who_shares_a_memory(of: &str, owners: &[&str]) -> Vec<(Vec<usize>, usize)> {
+        let levels = Topology::parse("t", "level chip device\nlevel node = chip × 4  nvswitch\nlevel pod = node × 2  ib").unwrap().levels().unwrap();
+        let types: Vec<Type> = owners.iter().map(|o| format!("{{}} f32{o}").parse().unwrap()).collect();
+        levels.sharing(&Name::new(of).unwrap(), &types.iter().map(|t| &t.owner[..]).collect::<Vec<_>>())
     }
 }

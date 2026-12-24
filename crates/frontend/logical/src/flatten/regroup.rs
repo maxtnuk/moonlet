@@ -25,7 +25,8 @@ impl<'a> Checker<'a> {
         Ok(())
     }
 
-    /// Cells that share a scale must still be neighbours along one axis.
+    /// Cells that share a scale must still be neighbours along one axis. If they do along `f`, `flatten(x, h, f -> b)` keeps them
+    /// together, and `flatten(x, f, h -> b)` puts them `h` cells apart.
     fn still_together(&mut self, sc: &Scope, pos: Pos, t: &Tensor, old: &[String], new: &[String]) -> Res<Stored> {
         let mut elem = t.stored().clone();
         let Some(along) = elem.along.as_ref().map(|a| a.to_string()).filter(|a| old.contains(a)) else { return Ok(elem) };

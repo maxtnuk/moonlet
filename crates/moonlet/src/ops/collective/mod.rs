@@ -42,6 +42,9 @@ impl Op {
 impl Levels {
     /// The number within the group, for every piece of an axis split over `digits`. The devices of a group are counted by their numbers, so by the
     /// digits in the order of the split line.
+    ///
+    /// With `split chip = chip⟨2⟩ × chip⟨3⟩`, chip 4 is 1 in `chip⟨2⟩` and 1 in `chip⟨3⟩`. So of an axis split `/(chip⟨3⟩·chip⟨2⟩)`, it has
+    /// piece 1 · 2 + 1 = 3, and the holders of the pieces are `[0, 3, 1, 4, 2, 5]`.
     fn holders(&self, level: &Name, digits: &[Digit]) -> Option<Vec<usize>> {
         let parts = &self.level(level)?.parts;
         // place in the split line and count
@@ -337,8 +340,17 @@ impl Collective for Broadcast {
 mod tests {
     use crate::ops::{Kind, Op};
     use crate::verify::{SystemFinding, SystemReport};
-    use crate::{ReduceOrder, System};
+    use crate::{Name, ReduceOrder, System, Type};
     use test_case::test_case;
+
+    #[test_case("(chip⟨2⟩·chip⟨3⟩)" => vec![0, 1, 2, 3, 4, 5]; "as in the split line")]
+    #[test_case("(chip⟨3⟩·chip⟨2⟩)" => vec![0, 3, 1, 4, 2, 5]; "the other way round")]
+    #[test_case("chip⟨2⟩" => vec![0, 1]; "the outer digit alone")]
+    fn who_has_each_piece(split: &str) -> Vec<usize> {
+        let text = "topology\n  level chip device\n  level node = chip × 6  nvswitch\n\nprogram\n  split chip = chip⟨2⟩ × chip⟨3⟩\n  chip:ld1: load x ← ext → x : {a:6} f32 ^\n  return x\n";
+        let ty: Type = format!("{{a:6/{split}}} f32").parse().unwrap();
+        System::parse("t", text).unwrap().levels().unwrap().holders(&Name::new("chip").unwrap(), &ty.axes[0].split).unwrap()
+    }
 
     /// The rules that these lines break, each with its reason.
     fn broken(top: &str, lines: &str) -> Vec<String> {

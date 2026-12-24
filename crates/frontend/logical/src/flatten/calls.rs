@@ -259,7 +259,7 @@ impl<'a> Checker<'a> {
     }
 
     /// `parts`: the inputs that each tensor became. A repeat in the function gives its layers single entries. These are inputs of their own, so
-    /// they are given one by one.
+    /// they are given one by one: `v_l0, v_l1` for `v`, after a repeat over `l`.
     fn given(&mut self, all: &[Val], parts: &[Vec<Part>], pos: Pos, w: &mut Work) -> Res<Vec<usize>> {
         let mut given = vec![];
         all.iter().for_each(|v| v.leaves("", &mut |_, t| given.push(t.clone())));
