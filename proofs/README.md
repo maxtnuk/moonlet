@@ -47,7 +47,7 @@ These three do not say when an operand may be a **partial sum**. That needs a fo
 
 - **Rounding.** Cells are elements of a commutative ring, such as the integers, where the order of a sum does not matter. With floating-point numbers it does.
 - **That an instruction obeys its rules**, unless it is in the table above. The rules of an `op` line are a claim. In Examples.lean, a `softmax` that claims `keep` for every axis is accepted, and its values are wrong.
-- **The Rust code.** The rules are written again in Lean (`check`). Nothing shows that `moonlet check`, the compiler or a backend does the same.
+- **The Rust code.** The rules are written again in Lean (`check`). That `moonlet check` does the same is [compared](#compare-the-rules-with-moonlet-check), and not proved. Nothing here is about the compiler or a backend.
 - **What you meant.** A program with `add` in place of `mul` keeps the rules. It computes its own undivided program, and that is the wrong one.
 - **The order of the lines.** Lines run one after the other here. That `after` waits for enough (F5, F6, F8) is not proved, nor that a program ends.
 
@@ -81,5 +81,15 @@ lake build
 ```
 
 It takes a few seconds and uses nothing besides Lean itself, not even its library mathlib. If it ends without an error, every proof has been checked. [Axioms.lean](Moonlet/Axioms.lean) also makes the build fail if a proof has a gap (`sorry`) or rests on more than the three standard axioms of Lean.
+
+## Compare the rules with moonlet check
+
+```bash
+proofs/compare.sh            # 10000 programs; or proofs/compare.sh <seed> <number>
+```
+
+It makes random programs, most of them with a mistake, and asks `check` and `moonlet check`. They have the instructions of 3.3 that need only the axis rules, and instructions that the file defines. Both must refuse the same line. If they do not, it prints the program and ends with 1, unless it is one of the differences explained above: an axis twice in `contract=` or in a type, and a new axis that is longer than the old one or has its name. It also needs Rust and Python. What is left out above is not compared.
+
+## Read the definitions
 
 To compare the definitions with SPEC, read `Ty`, `Represents` and `assemble` in [Types.lean](Moonlet/Types.lean), `Op`, `Op.Obeys`, `OpRules` and `opType` in [Ops.lean](Moonlet/Ops.lean), the `…Type` and `…Pieces` definitions in [Rules.lean](Moonlet/Rules.lean), and `resultTypes` in [Program.lean](Moonlet/Program.lean). The rest are proofs, which Lean checks. [Sum.lean](Moonlet/Sum.lean) has the facts about sums that they use.
