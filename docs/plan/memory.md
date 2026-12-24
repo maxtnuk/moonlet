@@ -18,7 +18,7 @@ examples/matmul-4-cores.system.moonlet: 7 instructions, 0 violations, 0 notes
 {"files": 1, "instrs": 7, "parse_errors": 0, "differ": 0, "violations": {"n": 0, "rules": {}}, "notes": {"n": 0, "rules": {}}}
 ```
 
-If it is more than the memory has, that is a violation (ME4). [SPEC 3.10](../../SPEC.md#310-memory-provisional) says what is counted. The CPU can run such a file, but only [imitates the memories](../running.md#other-memories).
+If it is more than the memory has, that is a violation (ME4). [SPEC 3.10](../../SPEC.md#310-memory-provisional) says what is counted. The CPU can run such a file, but only [imitates the memories](../running/memories.md).
 
 All values together can fit although one device has more than its part, which is the size divided by the number of devices that share the memory. That is no violation, but `--memory` notes it, because a device that [keeps to its part](../extending.md#a-backend-with-memory-of-its-own) can stop there:
 

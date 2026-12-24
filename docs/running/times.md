@@ -1,10 +1,34 @@
-# How long each line takes
+# Measure the times
 
-```text
-moonlet run <system file or folder> --times (--inputs <folder> | --random <seed>) [--repeat <number>] [--results <new folder>]
+`moonlet run --times` runs a plan 10 times and says how long every instruction takes on every device. The last line is JSON with the same numbers and more; it is left out here:
+
+```console
+$ moonlet run examples/matmul-2-chips.system.moonlet --times --random 1 | sed '$d'
+These are times of this computer: its CPU and its loopback network. They are not the times of the hardware in the topology.
+2 devices, 10 runs after one to warm up; all times in µs; middle half: the runs without the fastest and the slowest quarter
+
+device  instruction                            median  middle half  waiting   own  waits for
+0       chip:ld1      load (read file)           10.4    10.3–10.7           10.4
+0       chip:ld2      load (read file)            5.1      5.0–5.1            5.1
+0       chip:m1       matmul (compute)            2.5      2.3–2.7            2.5
+0       nvswitch:ar1  all_reduce (collective)    19.1    18.3–21.5      3.3  15.6  device 1
+1       chip:ld1      load (read file)           10.4    10.3–10.7           10.4
+1       chip:ld2      load (read file)            5.1      5.0–5.7            5.1
+1       chip:m1       matmul (compute)            2.7      2.3–3.1            2.7
+1       nvswitch:ar1  all_reduce (collective)    19.9    18.4–21.7      0.0  19.9
+
+device   all  files  compute  waiting  moving  rest   memory  values
+0       39.1   15.5      2.5      3.3    15.6   2.1  4.7 MiB  2.0 KiB at nvswitch:ar1
+1       39.7   15.5      2.7      0.0    19.9   1.6  4.8 MiB  2.0 KiB at nvswitch:ar1
+memory: the most that the process had, with the program itself; values: the most that the values of the program need at once
+
+longest without waiting and files: nvswitch:ar1 on device 1, 19.9 µs
+a whole run: 42.5 µs (41.7–44.4)
+  without clocks at the lines: 48.0 µs (40.6–53.5); reading the clocks takes at most 0.1 µs per device
+not in it: 2987.5 µs to start the processes, to check the programs, and to connect
 ```
 
-[Comparing](../comparing.md#where-the-time-goes) has an example.
+`own` is the time without waiting: computing, or moving data. In a pipeline, `waits for` leads to the device that holds up the others.
 
 **These are the times of this computer: its CPU and its loopback network, not those of the hardware that the topology describes.** They do not say which of two placements is faster on real chips and links.
 
@@ -16,3 +40,5 @@ moonlet run <system file or folder> --times (--inputs <folder> | --random <seed>
 - **Memory.** The peak of the process (only on Linux; it contains the program itself), and the most bytes that the values of the device need at once.
 - **The last line is JSON**: `warning`, `runs`, `whole_us`, `whole_without_clocks_us`, `clock_reading_us`, `start_us`, `longest`, `devices` and `instructions`. All times are in microseconds. If it fails, there is no JSON and the exit code is 1.
 - **Not done:** [executables](../commands/build.md) and other device programs are not timed.
+
+To estimate times for other hardware from the bytes and multiplications of each instruction, see [Estimating the cost](../cost.md).

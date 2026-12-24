@@ -27,7 +27,7 @@ A folder is one that moonlet split wrote. A system file is split into a temporar
 Without --device it starts all devices, and puts the results together.
 ```
 
-[Running](../running.md) has examples. The first form starts one process per device, with the third form or as [executables](build.md), and puts the result together. The second one [measures times](../running/times.md). The third is one device of a joint run, and the last is one device alone.
+[Running a plan](../running.md) has examples. The first form starts one process per device, with the third form or as [executables](build.md), and puts the result together. The second one [measures times](../running/times.md). The third is one device of a joint run, and the last is one device alone.
 
 - **A system file** is split as `moonlet split` does it, into a folder in `TMPDIR` that is removed at the end. If the command is killed, the folder stays.
 - **Execution.** A device executes its lines one after the other, and drops a value after its last use. Before that, it checks the folder, the shapes of the inputs, and whether the backend has every instruction. `switch_reduce` is not supported: no process stands for a switch.

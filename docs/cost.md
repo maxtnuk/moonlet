@@ -1,0 +1,49 @@
+# Estimating the cost
+
+How long would each instruction of a plan take on your hardware? `moonlet-cost` reads plans and computes **facts** about every instruction, such as its bytes and the links that it crosses. **A model turns the facts into times.** [Two models](cost/models.md) are here, and you can [write your own](../crates/compiler/cost/README.md#writing-a-model).
+
+- **Every time is an estimate.** [How far off it can be](cost/measured.md) was measured only on one CPU.
+- **Only single instructions are timed.** Totals add them up, and do not know what overlaps, so they are not the running time.
+- **A plan with a loop over pieces** is refused, also one that gives a value for each token. For such a model, [compile it without `--loops`](placements/loops.md).
+
+## Two plans side by side
+
+```bash
+cargo install --locked --path crates/compiler/cost   # in the folder of the repository
+cd crates/compiler/cost
+moonlet-cost --constants example.constants tests/ir/ffn-node-chip.system.moonlet tests/ir/ffn-chip-node.system.moonlet
+```
+
+This prints one table for each file, and then compares them. The two files here have the same expression and topology (`node 2 × chip 2`, nvswitch 900 GB/s, ib 50 GB/s). Only the order of the digits that divide `ffn` differs. The end of the output:
+
+| binary | kind | (1) count | (2) count | (1) basic estimate (s) | (2) basic estimate (s) | (1) ring estimate (s) | (2) ring estimate (s) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| chip | load | 2 | 2 | — | — | — | — |
+| chip | matmul | 1 | 1 | 8.000e-11 | 8.000e-11 | — | — |
+| ib | all_gather | 1 | 1 | 5.005e-6 | 5.003e-6 | 5.120e-9 | 2.560e-9 |
+| nvswitch | all_gather | 1 | 1 | 1.000e-6 | 1.000e-6 | 7.111e-11 | 1.422e-10 |
+| total |  | 5 | 5 | 6.005e-6 (+ 2 without a time) | 6.003e-6 (+ 2 without a time) | 5.191e-9 (+ 3 without a time) | 2.702e-9 (+ 3 without a time) |
+
+In (2) the pieces cross the slow `ib` first, while they are small. So by the formula of `ring`, which has no latency, its time on `ib` is half. At this tiny size latency is nearly everything, so the totals of `basic` are almost equal. `—` is an instruction without a time, and the lines under each table say why it has none.
+
+## The constants
+
+The file of `--constants` is for the model `basic`. It has a name and a number in each line, and `#` starts a comment:
+
+```text
+muls_per_s          1e14   # multiplications per second of one device
+memory_bytes_per_s  2e12   # bytes per second that one device reads and writes in its own memory
+latency.nvswitch    1e-6   # seconds, for each kind of link
+latency.cable       5e-6
+bytes_per_s.softmax 5e11   # optional: a speed for one instruction, instead of the first two
+```
+
+- **The first two are needed.** An unknown name is an error.
+- **`latency.<link>`** has the name that the link has in the topology, also one of your own such as `cable`. A communication that crosses a link without this line gets no time.
+- **`bytes_per_s.<instruction>`** is for any compute instruction, and for `load`, which has no time without it. The bytes are those read and written.
+- **Bandwidths are not here.** They are in the topology, `bw=50`, in GB/s in one direction. They need not be whole: 1 Gb/s Ethernet is `eth bw=0.125`.
+- **The values in `example.constants` are only illustrative.** They were not measured and do not come from product tables. Replace them with those of your hardware.
+
+Bytes follow from the element type that each value has in the file: a cell of `bf16`, as in the two files above, takes 2 bytes. To see what another type would cost, change it in the file.
+
+[Facts](cost/facts.md) are what is counted without any constants: `moonlet-cost --facts <file>`.

@@ -254,7 +254,7 @@ A *backend* computes on one kind of device. It is a crate that implements [`moon
 
 Every backend must leave 0 in the padded cells of a result, because later instructions rely on it ([SPEC 3.3](../SPEC.md#33-compute-instructions-input-state--output-state)). No run checks this, but `check_rules` does with small values.
 
-Give the program to `moonlet run` with `--device-program <kind>=<file>` ([Running](running.md#different-kinds-of-devices)). To add only some instructions to the CPU backend, start from `moonlet_cpu::kernels()` as [above](#an-instruction).
+Give the program to `moonlet run` with `--device-program <kind>=<file>` ([more](running/kinds.md)). To add only some instructions to the CPU backend, start from `moonlet_cpu::kernels()` as [above](#an-instruction).
 
 ### A backend with memory of its own
 
@@ -268,7 +268,7 @@ A `Backend` gets its inputs from the memory of the host and returns its results 
 | `copy` | copies within the device, also between its memories. Without it, copies go through the host |
 | `clear` | writes 0 into cells of a place. Without it, the zeros come from the host |
 | `strided` | whether `run` can use cells that are not neighbours. Without it, the executor copies them first |
-| `add` | adds one place to another and rounds, for the sums of a [loop](running.md#loops-over-pieces-and-tokens). Without it, they go through the host |
+| `add` | adds one place to another and rounds, for the sums of a [loop](running/memories.md#loops-over-pieces-and-tokens). Without it, they go through the host |
 | `over` | the operands whose place the result can take. Without it, every result gets a new place |
 
 The executor decides what is where. A place is a [`View`](../crates/runtime/runtime/src/store/device.rs): a buffer, the first cell, and for each axis its size and how far apart neighbours are. The device never sees:

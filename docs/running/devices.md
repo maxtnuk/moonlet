@@ -7,7 +7,7 @@ moonlet run programs --inputs in --results out --device 0 --join 127.0.0.1:7000
 moonlet run programs --inputs in --results out --device 1 --join 127.0.0.1:7000
 ```
 
-This is what `moonlet run` does by itself without `--device`. [`moonlet run`](../commands/run.md) has all options.
+This is what `moonlet run` does by itself without `--device`, and what a cluster manager would call. `--timeout <seconds>` (30 if not given) says how long a device waits until all are there. [`moonlet run`](../commands/run.md) has all options.
 
 ## How they meet
 

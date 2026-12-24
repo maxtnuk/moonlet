@@ -30,7 +30,7 @@ This is an early version. What does not work is listed here, by part.
 
 ## The verifier
 
-- **It checks consistency, not intent.** It does not notice `mul` where `add` was meant, because the types are the same ([SPEC 4](../SPEC.md#4-what-can-be-judged-and-by-what)). [`moonlet same`](comparing.md#does-it-compute-what-the-model-says) can, if there is a model, or if there is a right version to compare with and the backend can run both.
+- **It checks consistency, not intent.** It does not notice `mul` where `add` was meant, because the types are the same ([SPEC 4](../SPEC.md#4-what-can-be-judged-and-by-what)). [`moonlet same`](comparing/model.md) can, if there is a model, or if there is a right version to compare with and the backend can run both.
 
 ## Following a PyTorch program
 
@@ -61,4 +61,4 @@ This is an early version. What does not work is listed here, by part.
 ## Times
 
 - **Measured times are those of one CPU,** with processes instead of chips and loopback instead of links. Executables and other device programs are not timed yet.
-- **Estimated times have been compared with measurements only on one CPU** ([what came out](../crates/compiler/cost/README.md#compared-with-measured-times)). `moonlet-cost` does not read files with named programs.
+- **Estimated times have been compared with measurements only on one CPU** ([what came out](cost/measured.md)). `moonlet-cost` does not read files with named programs.

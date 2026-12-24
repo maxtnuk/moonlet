@@ -33,7 +33,7 @@ Choosing needs the scores of all experts. So their axis has a name of its own, `
 - **`chosen`** computes the 12. How they fall on the chips depends on the tokens.
 - **`fetched`** computes the 12 on both chips, and the weights travel: for each token two whole experts, instead of one row of the result.
 
-The pairs of `chosen` are what the instruction counts while it runs. The multiplications of the other two are from [`moonlet-cost`](../../crates/compiler/cost/README.md), without those of the router; a pair has 3 × 8 × 12 + 2 × 12 = 312. The multiplications inside `silu` are in none of them. [A test](tests/values.rs) computes the table again.
+The pairs of `chosen` are what the instruction counts while it runs. The multiplications of the other two are from [`moonlet-cost`](../../docs/cost.md), without those of the router; a pair has 3 × 8 × 12 + 2 × 12 = 312. The multiplications inside `silu` are in none of them. [A test](tests/values.rs) computes the table again.
 
 ## Try it
 

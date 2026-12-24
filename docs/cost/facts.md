@@ -1,0 +1,30 @@
+# Facts about every instruction
+
+They are printed as JSON, and need no constants:
+
+```bash
+cd crates/compiler/cost
+moonlet-cost --facts tests/ir/ffn-node-chip.system.moonlet | python3 examples/model.py
+```
+
+The fields have the names below, and a missing value is `null`. `examples/model.py` is a small model that reads them. In Rust, a model [implements two functions](../../crates/compiler/cost/README.md#writing-a-model).
+
+| compute | |
+|---|---|
+| `kind` | instruction name |
+| `bytes_read`, `bytes_written` | bytes one device reads and writes, padding included. `load` reads from outside, so it reads 0 |
+| `muls` | multiplications on one device. Missing for `div`, `sqrt`, `rmsnorm`, `rmsnorm_apply`, `softmax`, `silu`, `exp`, `log`, `cos` and `sin`, which mix in divisions, roots, exponentials and logarithms |
+
+| communication | |
+|---|---|
+| `kind` | `all_reduce`, `all_gather`, `scatter`, `broadcast`, `send`, `switch_reduce` |
+| `bytes_in`, `bytes_out` | bytes one device puts in, and ends up with, padding included |
+| `group_size`, `groups` | devices in one group, and groups working at the same time |
+| `links` | links crossed: `kind`, `bw` (GB/s in one direction, missing if unknown), `sharing` (number of groups that share this direction of this link), `count` (number of such links, each direction counted) |
+| `shape` | if a group is all devices of one level: `switch`, or the `ring`, `line` or `full` of its level line. Missing for a stage, a part of a level and `send` |
+| `order` | the `order=` of a sum, as the file writes it: `[0 1 2 3]`, `[[0 1] [2 3]]` or `any`. Missing for instructions that add nothing |
+
+- **The bytes that one link carries** depend on the algorithm (ring, tree), so they are not a fact. An `all_gather` over `level pod = node × 2  eth bw=0.125` in which two groups share a link, and each device gets 128 bytes from the other, takes 128 × 2 ÷ (0.125 × 10⁹) = 2.048e-6 s by the formula of `Ring`. In the JSON, the link is `{"kind": "eth", "bw": 0.125, "sharing": 2, …}`.
+- **A path** is a shortest widest path: the one whose slowest link is fastest, among those the shortest, among those the first by element names.
+- **Groups** are counted by the digits that are really reduced or gathered, not by the text of `group=`. If a value has only `+chip⟨4⟩` left, `group=chip` works in groups of 4 even when there are 8 chips.
+- **Rejected,** with a reason: text with a rule violation, axes without a size, and topologies whose groups differ in size.

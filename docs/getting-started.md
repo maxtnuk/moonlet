@@ -124,5 +124,5 @@ $ python3 -c "
 
 - [Compare two placements](placements/compare.md) places this model on four cores.
 - [Writing a placement](placements.md) says what else a line can do, and [what the compiler says](placements/mistakes.md) if something is wrong.
-- [Running](running.md) has more about step 6. [`moonlet same`](comparing.md) says whether a plan that you changed by hand still computes the model.
+- [Running a plan](running.md) has more about step 6. [`moonlet same`](comparing.md) says whether a plan that you changed by hand still computes the model.
 - [A mixture of experts](../examples/moe/README.md) is a larger example of the same steps.

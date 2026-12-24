@@ -42,11 +42,12 @@ The program forgot an `all_reduce`. PyTorch gave no error: the shapes are right,
 | write down what a model computes | [Writing a model](models.md), or [in Python](python.md) |
 | divide a new model, and see what that costs | [Getting started](getting-started.md), then [Writing a placement](placements.md) |
 | understand a plan, or a mark in it | [The plan](plan.md) |
-| run a plan on this computer | [Running](running.md) |
-| know if two plans compute the same, and what takes time | [Comparing](comparing.md) |
+| run a plan on this computer | [Running a plan](running.md) |
+| know if a plan that you changed still computes the same | [Is it still the same?](comparing.md) |
+| know what takes the time | [Measure the times](running/times.md), or [estimate it](cost.md) for other hardware |
 | add an instruction, a kind of device or a compiler pass | [Extending](extending.md) |
 
-To look something up: models [as text](models/operations.md) or [in Python](python/operations.md), [cost](../crates/compiler/cost/README.md), the [commands](commands.md), and the [specification](../SPEC.md). Longer examples are [a mixture of experts](../examples/moe/README.md) and [attention with a memory of fixed size](../examples/linear-attention/README.md).
+To look something up: models [as text](models/operations.md) or [in Python](python/operations.md), [cost](cost.md), the [commands](commands.md), and the [specification](../SPEC.md). Longer examples are [a mixture of experts](../examples/moe/README.md) and [attention with a memory of fixed size](../examples/linear-attention/README.md).
 
 ## What it is made of
 

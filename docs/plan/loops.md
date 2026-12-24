@@ -27,4 +27,4 @@ examples/matmul-4-cores-rounds.system.moonlet: 8 instructions, 0 violations, 0 n
 
 `moonlet show` has the lines of one round between two rules. `tok:64(256)` is the piece of a round, and `h:128(512)` that of a core.
 
-Such a file can be written by hand and checked. `moonlet run` and `same` do the rounds one after the other ([more](../running.md#loops-over-pieces-and-tokens)). `moonlet compile` does not write one like this yet, but for the tools a loop with [a value for each token](../placements/loops.md#over-tokens) is of the same kind. The rules are in [SPEC 1.7](../../SPEC.md#17-loops-provisional).
+Such a file can be written by hand and checked. `moonlet run` and `same` do the rounds one after the other ([more](../running/memories.md#loops-over-pieces-and-tokens)). `moonlet compile` does not write one like this yet, but for the tools a loop with [a value for each token](../placements/loops.md#over-tokens) is of the same kind. The rules are in [SPEC 1.7](../../SPEC.md#17-loops-provisional).
