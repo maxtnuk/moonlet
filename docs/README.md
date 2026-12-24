@@ -32,7 +32,17 @@ different
   rank 0 1: never does nvswitch:ar1: all_reduce of mlp.p
 ```
 
-The program forgot an `all_reduce`. PyTorch gave no error: the shapes are right, and only the numbers are wrong.
+The program forgot an `all_reduce`. PyTorch gave no error: the shapes are right, and only the numbers are wrong. The plan as a page, to play with:
+
+```console
+$ moonlet show plan.system.moonlet --html plan.html
+plan.html: open it in a browser
+```
+
+<!-- page: plan.html at step 6 -->
+
+- **step 5**: `chip:m3` sums over half of the cells on each chip. So each has only a part of the sum, the striped sheets.
+- **step 6**: `nvswitch:ar1` adds the two parts. The program never did this.
 
 ## Where to go
 

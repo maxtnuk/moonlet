@@ -332,8 +332,8 @@ fn wrong_moments(text: &str, page: &[Shown]) -> Vec<String> {
     wrong
 }
 
-/// `<!-- page: name.html -->` is where the book shows a page that the commands of the document make. The moments in the text after it are
-/// those of the page.
+/// `<!-- page: name.html at step 4 -->` is where the book shows a page that the commands of the document make. That moment, and those in the
+/// text after it, are of the page.
 #[test]
 fn moments_are_those_of_the_pages() {
     let (mut wrong, mut all) = (vec![], vec![]);
@@ -348,9 +348,14 @@ fn moments_are_those_of_the_pages() {
         let scripts: Vec<String> = commands(&mut page).iter().map(|(_, s, _)| s.to_string()).collect();
         run_in(&dir, &start, &scripts.iter().map(|s| &**s).collect::<Vec<_>>());
         let made: Vec<PathBuf> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| !p.is_symlink() && p.is_dir()).flat_map(|d| files(&d, &[".html"])).chain(files_here(&dir)).collect();
-        for (name, after) in shown {
+        for (mark, after) in shown {
+            let (name, opens) = mark.split_once(" at ").map_or((mark, None), |(n, at)| (n, Some(at)));
             let file = made.iter().find(|p| p.file_name().unwrap() == name).unwrap_or_else(|| panic!("{}: no command makes {name}", path.display()));
-            wrong.extend(wrong_moments(after, &Shown::all(&read(file))).into_iter().map(|w| format!("{}: {w}", path.display())));
+            let plans = Shown::all(&read(file));
+            if let Some(at) = opens.filter(|at| !is_moment(at) || plans.iter().all(|p| p.at(at).is_empty())) {
+                wrong.push(format!("{}: {name} opens at {at}, when nothing runs", path.display()));
+            }
+            wrong.extend(wrong_moments(after, &plans).into_iter().map(|w| format!("{}: {w}", path.display())));
             all.push(name.to_string());
         }
         std::fs::remove_dir_all(&dir).unwrap();

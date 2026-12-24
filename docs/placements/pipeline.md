@@ -27,7 +27,18 @@ program
   return net
 ```
 
+```console
+$ moonlet show pipeline --html pipeline.html
+pipeline: model pipeline, topology four-chips, placement pipeline
+pipeline.html: open it in a browser
+```
+
+<!-- page: pipeline.html at step 3 -->
 ![Node 0 reads row 0 of w and computes layer 0. ib sends the result to node 1, which reads row 1 of w, computes layer 1, and has the answer.](../images/pipeline.svg)
+
+- **step 2**: `chip:e2@0` ends layer 0 on node 0. Node 1 has nothing to compute yet.
+- **step 3**: `ib:sd1@0` sends the result, from each chip to the one in the same place of node 1.
+- **step 4**: `chip:e1@1` begins layer 1. Node 0 has nothing left to do.
 
 `w` is one file, `w.npy`, with the weights of both layers. `load w[layer:2=1, h]` reads only layer 1 of it, so each node holds only its own layers. Weights in a group (`params`) have [a file for each layer](../models/layers.md#files).
 

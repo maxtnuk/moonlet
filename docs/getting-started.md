@@ -84,9 +84,19 @@ Each line says who does it, what it does, and after the last `→` the value tha
 - `+chip`: a *partial sum*. `m2` sums over `ffn`, but each chip has only half of it.
 - So the compiler adds the `all_reduce`, which adds the two halves.
 
+```console
+$ moonlet show output/split-ffn.two-chips.system.moonlet --html mlp.html
+mlp.html: open it in a browser
+```
+
+<!-- page: mlp.html at step 3 -->
 ![Both chips have all of x, and half of up, wide and down. Each gets a part of the last sum, mlp.p. The nvswitch links add the two parts, and both chips have the whole mlp.](images/two-chips.svg)
 
-The stripes are a part of a sum, and green is a whole value. The result has the name of the function, `mlp`, for every placement. [Read a plan](plan.md) explains the rest.
+- **step 1**: `chip:m1` reads all of `x` and half of `up`, and makes half of `wide_dot`.
+- **step 3**: `chip:m2` makes `mlp.p`. Stripes are a part of a sum.
+- **step 4**: `nvswitch:ar1` adds the two parts, and both chips have the whole `mlp`.
+
+The result has the name of the function for every placement. [Read a plan](plan.md) explains the rest of a plan, and [See a plan in a browser](plan/page.md) the rest of the page.
 
 ## 5. What each device does
 
