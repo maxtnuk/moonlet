@@ -31,10 +31,10 @@ mlp: model mlp, topology one-node, placement in-pieces
   chip:e5: join mlp.i0[tok_i, hidden], mlp.i1[tok_i, hidden] tok_i,tok_i→tok → mlp : {tok:8, hidden:6} f32 ^  after(chip:e2_i0, chip:e2_i1)
 ```
 
-Two larger layers, whole and in four pieces, with times from [made-up speeds](../cost.md#the-constants), not measured:
+Two larger layers, whole and in four pieces. The times are estimated from the [speeds of a real GPU](../cost/measured.md#one-gpu), whose chips are joined by PCIe:
 
 ```console
-$ moonlet show ../examples/pieces --place whole --place four --html pieces.html --constants ../crates/compiler/cost/example.constants
+$ moonlet show ../examples/pieces --place whole --place four --html pieces.html --constants ../crates/compiler/cost/rtx-4060-ti.constants
 ../examples/pieces: model net, topology two-chips, placement whole
 ../examples/pieces: model net, topology two-chips, placement four
 pieces.html: open it in a browser
@@ -42,19 +42,21 @@ pieces.html: open it in a browser
 
 <!-- page: pieces.html -->
 
-- **18 µs**: `nvswitch:ar1_i0@0` adds piece 0, while `chip:m1_i1@0` computes piece 1.
-- **60 µs**: without pieces, the chips wait for `nvswitch:ar1@0`.
-- **126 µs**: with four pieces, the chips wait only for the last one, `nvswitch:ar1_i3@1`.
+- **0.25 ms**: `pcie:ar1_i0@0` adds piece 0, while `chip:m1_i1@0` computes piece 1.
+- **0.95 ms**: without pieces, the chips wait for `pcie:ar1@0`.
+- **1.75 ms**: with four pieces, the chips wait only for the last one, `pcie:ar1_i3@1`.
 
-The lines are in the order in which they are done. A piece moves on by one communication in every turn, so about as many are begun at a time as there are communications on the way of one. More pieces are not always better: each of them pays the latency of the link again. [An example in Python](../python/pieces.md) looks for a good number.
+The lines are in the order in which they are done. A piece moves on by one communication in every turn, so about as many are begun at a time as there are communications on the way of one. More pieces are not always better: each of them pays the latency of the link again, and the time to begin its operations. [An example in Python](../python/pieces.md) looks for a good number.
 
-Devices that do one line after the other gain nothing from it. Those of `moonlet run` do both at once only with [`--overlap`](../commands/run.md). Two of them ran two layers with `chip: ffn` on one computer (1024 tokens, hidden 512, ffn 64). Medians of 8 measurements, on a busy computer, not times of a GPU or a real network:
+Devices that do one line after the other gain nothing from it. Those of `moonlet run` do both at once only with [`--overlap`](../commands/run.md).
 
-| | whole run with `--overlap` | hidden communication |
+On a real GPU, with copies over PCIe [in place of the second chip](../cost/measured.md#one-gpu):
+
+| | measured | estimated |
 |---|---|---|
-| without the line | 35.7 ms | 0 % |
-| `time: tok:4` | 28.7 ms | 88 % |
-| `time: tok:8` | 25.7 ms | 93 % |
+| without the line | 2.30 ms | 2.33 ms |
+| `time: tok:4` | 1.84 ms, 20 % sooner | 1.83 ms |
+| `time: tok:8` | 2.10 ms, 9 % sooner | 1.80 ms |
 
 The plan is [compared with the model](../commands/compile.md#the-result-is-compared-with-the-model). If `flatten` puts the axis together with another one, and the pieces are written out, it cannot be told yet whether they are the same: there is a warning, and the plan is written. With `--loops` it can be told. `moonlet same <plan> <plan> --random 1` compares two plans by running them.
 

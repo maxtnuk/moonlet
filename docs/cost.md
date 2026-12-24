@@ -2,7 +2,7 @@
 
 How long would each instruction of a plan take on your hardware? `moonlet-cost` reads plans and computes **facts** about every instruction, such as its bytes and the links that it crosses. **A model turns the facts into times.** [Two models](cost/models.md) are here, and you can [write your own](../crates/compiler/cost/README.md#writing-a-model).
 
-- **Every time is an estimate.** [How far off it can be](cost/measured.md) was measured only on one CPU.
+- **Every time is an estimate.** [How far off it can be](cost/measured.md) was measured on one GPU and one CPU.
 - **Only single instructions are timed.** Totals add them up, so they are not the running time. What happens if [computing and communicating overlap](cost/overlap.md) is counted, not measured.
 - **A loop over pieces** counts with all its rounds. The table has one row for each line in it, with the number of rounds: `chip:m1 ×8`.
 
@@ -54,7 +54,7 @@ bytes_per_s.softmax 5e11   # optional: a speed for one instruction, instead of t
 - **`latency.<link>`** has the name that the link has in the topology, also one of your own such as `cable`. A communication that crosses a link without this line gets no time.
 - **`bytes_per_s.<instruction>`** is for any compute instruction, and for `load`, which has no time without it. The bytes are those read and written.
 - **Bandwidths are not here.** They are in the topology, `bw=50`, in GB/s in one direction. They need not be whole: 1 Gb/s Ethernet is `eth bw=0.125`.
-- **The values in `example.constants` are only illustrative.** They were not measured and do not come from product tables. Replace them with those of your hardware.
+- **The values in `example.constants` are only illustrative.** They were not measured and do not come from product tables. Replace them with those of your hardware. [`rtx-4060-ti.constants`](../crates/compiler/cost/rtx-4060-ti.constants) has the speeds of one GPU, [measured](cost/measured.md#one-gpu).
 
 Bytes follow from the element type that each value has in the file: a cell of `bf16`, as in the two files above, takes 2 bytes. To see what another type would cost, change it in the file.
 

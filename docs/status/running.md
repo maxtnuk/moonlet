@@ -20,4 +20,4 @@ What `moonlet run` and `moonlet build` can do so far, and what has been run.
 ## Times
 
 - **Measured times are those of one CPU,** with processes instead of chips and loopback instead of links. Executables and other device programs are not timed yet.
-- **Estimated times have been compared with measurements only on one CPU** ([what came out](../cost/measured.md)). `moonlet-cost` does not read files with named programs.
+- **Estimated times have been compared with measurements on one GPU and one CPU** ([what came out](../cost/measured.md)), never on several real devices. `moonlet-cost` does not read files with named programs.

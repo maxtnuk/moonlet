@@ -1,2 +1,2 @@
 level chip device
-level node = chip × 2  nvswitch bw=200
+level node = chip × 2  pcie bw=13.3
