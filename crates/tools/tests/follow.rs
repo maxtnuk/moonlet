@@ -99,3 +99,35 @@ fn a_piece_that_is_not_said() {
     let (code, out, _) = moonlet(&["follow", &example(SYSTEM), &wrong, "--inputs", &inputs]);
     assert!(code == 1 && out.starts_with("different\n  rank 1: 1 of 32 cells of W are not those of "), "{out}");
 }
+
+/// The file of an input can have the padding of a result, as for `moonlet run`. The ranks have the cells without it.
+#[test_case(&[5, 4], None, None => (0, "matches\n".into()); "without padding")]
+#[test_case(&[6, 4], None, None => (0, "matches\n".into()); "with padding")]
+#[test_case(&[6, 4], None, Some(7) => (1, "different\n  rank 1: 1 of 20 cells of x are not those of FILE: at [tok 1, h 3] 0.5 and not 8\n".into()); "another cell of a rank")]
+#[test_case(&[6, 4], Some(23), None => (2, "FILE: axis 0 has 6 cells, and those after the first 5 are padding, which must be 0, but one is 9".into()); "padding that is not 0")]
+#[test_case(&[8, 4], None, None => (2, "FILE: the shape is [8, 4], the program needs [5, 4]".into()); "more than the system adds")]
+#[test_case(&[5, 5], None, None => (2, "FILE: the shape is [5, 5], the program needs [5, 4]".into()); "another axis")]
+fn a_file_with_padding(shape: &[usize], filled: Option<usize>, changed: Option<usize>) -> (i32, String) {
+    let dir = folder(&this_test());
+    let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {tok:5, h:4} f32 ^\n  chip:pd1: pad x axis=tok 5→6 → x.s : {tok:5▹6/chip, h:4} f32  after(chip:ld1)\n  chip:s1: softmax x.s[tok/chip, h] over=h → y : {tok:5▹6/chip, h:4} f32  after(chip:pd1)\n  return y\n";
+    std::fs::write(dir.join("s.system.moonlet"), system).unwrap();
+    let (f32s, logs, inputs) = (Format::standard("f32"), dir.join("logs"), dir.join("in"));
+    [&logs, &inputs].iter().for_each(|f| std::fs::create_dir(f).unwrap());
+    let x = Tensor::new(vec![5, 4], (1..=20).map(f64::from).collect());
+    for (rank, start, end, rows) in [(0, 0, 3, 3), (1, 3, 6, 2)] {
+        let log = format!("moonlet log 1\ntorch 2.16.0+cu132\nrank {rank} of 2\ninput x %0:float32[5,4]&0 at [0,0]\naten::slice(self=%0, dim=0, start={start}, end={end}, step=1) -> %1:float32[{rows},4]&0 @ f.py:1\naten::_softmax(self=%1, dim=-1, half_to_float=false) -> %2:float32[{rows},4]&1 @ f.py:2\nresult %2 @ f.py:3\nfinished\n");
+        std::fs::write(logs.join(format!("rank{rank}.log")), log).unwrap();
+        let mut had = x.clone();
+        changed.iter().filter(|_| rank == 1).for_each(|k| had.data_mut()[*k] = 0.5);
+        npy::write(&logs.join(format!("rank{rank}.x.npy")), &had, &f32s).unwrap();
+    }
+    let mut file = Tensor::full(shape.to_vec(), 0.0);
+    if shape[1] == 4 {
+        file.put(&[0, 0], &x);
+    }
+    filled.iter().for_each(|k| file.data_mut()[*k] = 9.0);
+    npy::write(&inputs.join("x.npy"), &file, &f32s).unwrap();
+    let (code, out, err) = moonlet(&["follow", s(&dir.join("s.system.moonlet")), s(&logs), "--inputs", s(&inputs)]);
+    let said = if code == 2 { err.trim_end().trim_start_matches("moonlet: ").to_string() } else { out };
+    (code, said.replace(s(&inputs.join("x.npy")), "FILE"))
+}
