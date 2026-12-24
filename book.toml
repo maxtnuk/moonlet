@@ -16,3 +16,10 @@ no-section-label = true
 [output.html.fold]
 enable = true
 level = 0
+
+# pages that are part of another one now
+[output.html.redirect]
+"/python/types.html" = "../models/types.html"
+"/python/own-operations.html" = "../models/own-operations.html"
+"/python/limits.html" = "../models/limits.html"
+"/python/pieces.html" = "../placements/in-pieces.html"

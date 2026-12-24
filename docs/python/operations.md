@@ -24,9 +24,9 @@
 | `take(table, ids, over=vocab)` | For each number in `ids`, that entry of `vocab`. `ids` has whole numbers: `ids: {tok} @ i32`. |
 | `take(y, 0, over=r)` | One entry of `r`, counted from 0; `-1` is the last one, also in the text of the model. After `y = unflatten(x, tok, to=(j, r), sizes=(..., 2))` it is every second entry of `tok`. |
 | `put(cache, slot, k, over=ctx)` | `cache` with the entries `slot` replaced by `k`. |
-| `convert(x, to=bf16)` | The same values, with another [element type](types.md). |
+| `convert(x, to=bf16)` | The same values, with another [element type](../models/types.md). |
 
-`sort` is not a standard instruction, and neither is [an operation of your own](own-operations.md). If a model calls one, `build` also writes [its `op` line](../models/own-operations.md), and a device program must [compute it](../extending/instruction.md).
+`sort` is not a standard instruction, and neither is [an operation of your own](../models/own-operations.md). If a model calls one, `build` also writes [its `op` line](../models/own-operations.md), and a device program must [compute it](../extending/instruction.md).
 
 A new axis such as `t` is also a type parameter of the function: `def attention[tok, hidden, t](…)`. It gets no size in `build`. The new name can also be that of an axis of the model, as in `rename(y, hd, to=hidden)`: both need the same size.
 

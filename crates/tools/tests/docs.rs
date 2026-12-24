@@ -147,6 +147,20 @@ fn the_book_has_all_pages() {
     }
 }
 
+/// Others have links to a page that is part of another one now.
+#[test]
+fn old_addresses_lead_to_a_page() {
+    let book = read(&root().join("book.toml"));
+    let all: Vec<(&str, &str)> = book.split_once("[output.html.redirect]\n").unwrap().1.lines().filter_map(|l| l.trim_matches('"').split_once("\" = \"")).collect();
+    let page = |p: &Path| p.with_extension("md");
+    let docs = root().join("docs");
+    let wrong: Vec<_> = all.iter().filter(|(from, to)| {
+        let from = docs.join(from.trim_start_matches('/'));
+        page(&from).exists() || !page(&from.with_file_name(to)).exists()
+    }).collect();
+    assert!(!all.is_empty() && wrong.is_empty(), "{wrong:?}");
+}
+
 /// Before the group "Advanced", a reader sees Python and pictures.
 #[test]
 fn files_behind_a_plan_are_only_under_advanced() {

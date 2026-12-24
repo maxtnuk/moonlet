@@ -55,7 +55,7 @@ def chosen[tok, hidden, route, expert, ffn](
 
 - **`top_softmax`** gives the shares of the two best experts of a token, and 0 for the others. It needs the scores of all experts. So their axis has a name of its own, `route`, until the choice is made, and dividing `expert` does not divide it.
 - **`every`** computes every expert for every token, and multiplies by the shares, most of which are 0.
-- **`chosen`** uses an operation of its own, `experts`, which leaves out those with the share 0. `op` says which axes go in and come out, and `sum over` that a chip with some of the experts has a part of the sum ([more](../python/own-operations.md)).
+- **`chosen`** uses an operation of its own, `experts`, which leaves out those with the share 0. `op` says which axes go in and come out, and `sum over` that a chip with some of the experts has a part of the sum ([more](../models/own-operations.md)).
 
 ## What the chips do
 
