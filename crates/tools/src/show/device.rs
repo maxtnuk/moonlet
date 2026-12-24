@@ -1,4 +1,4 @@
-use super::fold::Fold;
+use super::fold::{Block, Fold};
 use super::row::{at_once, rounds, Device, Inside, Row};
 use crate::text::{at, listed, ranges, size, sizes, some, value, wrap, Between, Column, Table};
 use super::{fullest, name, Moments, Shown, NAMED};
@@ -36,7 +36,7 @@ impl Cells {
     }
 }
 
-struct Loops<'a> {
+struct Rows<'a> {
     device: &'a Device<'a>,
     uses: &'a [Use<'a>],
     heads: &'a [String],
@@ -45,7 +45,7 @@ struct Loops<'a> {
     between: Vec<(usize, Between)>,
 }
 
-impl Loops<'_> {
+impl Rows<'_> {
     fn between(&mut self, b: Between) {
         self.between.push((self.rows.len(), b));
     }
@@ -72,21 +72,7 @@ impl Loops<'_> {
                 0 => "with the bytes of round 0",
                 _ => "with the most bytes of all rounds",
             };
-            for (m, head) in self.heads.iter().enumerate() {
-                let mut all: Vec<(u64, Vec<usize>)> = vec![];
-                for (k, held) in held.iter().enumerate() {
-                    let most = held[m].iter().copied().max().unwrap_or(0);
-                    match all.iter_mut().find(|a| a.0 == most) {
-                        Some((_, rounds)) => rounds.push(k),
-                        None => all.push((most, vec![k])),
-                    }
-                }
-                if all.len() > 1 {
-                    let each = all.iter().map(|(bytes, k)| format!("{} in round{} {}", size(*bytes), if k.len() > 1 { "s" } else { "" }, ranges(k)));
-                    let head = if self.uses[m].memory.is_some() { format!("in {}", head) } else { "held".to_string() };
-                    self.between(Between::Under(format!("most {head}: {}", listed(some(each, NAMED)).join(" "))));
-                }
-            }
+            self.most_of_rounds(&held);
             let title = format!("{} = 0..{}", rounds.name, rounds.count - 1);
             let steps = if steps == 1 { "this step".to_string() } else { format!("these {steps} steps") };
             self.between(Between::Rule(format!("{title}: {steps} {} times, {bytes}", rounds.count)));
@@ -97,24 +83,127 @@ impl Loops<'_> {
             }
             makers.extend(body.lines.iter().flat_map(|l| l.instr.outs().map(|o| (&o.name, l.instr.id.to_string()))));
             for (n, l) in body.lines.iter().enumerate() {
-                let path = [path, &[l.at_in(path[0].section.as_ref())]].concat();
-                let row = device.inner(l, inside)?;
-                let held = (!is_loop(l)).then(|| {
-                    let steps = self.moments.shown(&path, None);
-                    self.uses.iter().map(|u| steps.iter().map(|s| u.bytes[*s]).max().unwrap_or(0)).collect()
-                });
-                let from = l.instr.reads().into_iter().filter_map(|v| makers.get(v).cloned()).collect::<Vec<_>>().join(" ");
-                self.rows.extend(Cells::of(&row, format!("{}{}", "  ".repeat(path.len() - 1), l.instr.id), from, None, held));
-                for text in row.under(device.line.device) {
-                    self.between(Between::Under(text));
-                }
-                self.body(l, Some(inside), &path, &makers)?;
+                self.inner(l, inside, path, &makers)?;
                 if is_loop(l) && n + 1 < body.lines.len() {
                     self.between(Between::Rule(format!("{title}, continued")));
                 }
             }
             Ok(())
         }).unwrap_or(Ok(()))
+    }
+
+    /// For each memory that has not the same in every round. `held[round][memory]` has the bytes at each step.
+    fn most_of_rounds(&mut self, held: &[Vec<Vec<u64>>]) {
+        for (m, head) in self.heads.iter().enumerate() {
+            let mut all: Vec<(u64, Vec<usize>)> = vec![];
+            for (k, held) in held.iter().enumerate() {
+                let most = held[m].iter().copied().max().unwrap_or(0);
+                match all.iter_mut().find(|a| a.0 == most) {
+                    Some((_, rounds)) => rounds.push(k),
+                    None => all.push((most, vec![k])),
+                }
+            }
+            if all.len() > 1 {
+                let each = all.iter().map(|(bytes, k)| format!("{} in round{} {}", size(*bytes), if k.len() > 1 { "s" } else { "" }, ranges(k)));
+                let head = if self.uses[m].memory.is_some() { format!("in {}", head) } else { "held".to_string() };
+                self.between(Between::Under(format!("most {head}: {}", listed(some(each, NAMED)).join(" "))));
+            }
+        }
+    }
+
+    /// A line in the loop at `path`.
+    fn inner(&mut self, l: &Placed, inside: &Inside, path: &[InstrRef], makers: &HashMap<&ValueName, String>) -> Result<(), Error> {
+        let path = [path, &[l.at_in(path[0].section.as_ref())]].concat();
+        let row = self.device.inner(l, inside)?;
+        let held = (!is_loop(l)).then(|| {
+            let steps = self.moments.shown(&path, None);
+            self.uses.iter().map(|u| steps.iter().map(|s| u.bytes[*s]).max().unwrap_or(0)).collect()
+        });
+        let from = l.instr.reads().into_iter().filter_map(|v| makers.get(v).cloned()).collect::<Vec<_>>().join(" ");
+        self.rows.extend(Cells::of(&row, format!("{}{}", "  ".repeat(path.len() - 1), l.instr.id), from, None, held));
+        for text in row.under(self.device.line.device) {
+            self.between(Between::Under(text));
+        }
+        self.body(l, Some(inside), &path, makers)
+    }
+
+    /// The lines of the program, with those that repeat only once.
+    fn steps(&mut self) -> Result<(), Error> {
+        let (d, uses, moments) = (self.device, self.uses, self.moments);
+        let steps = &d.program.steps;
+        let held = |k: usize| uses.iter().map(|u| u.bytes[moments.first(&[steps[k].id()])]).collect::<Vec<_>>();
+        let made = steps.iter().filter(|s| s.section == d.program.section).flat_map(|s| s.placed.instr.outs().map(|o| (&o.name, s.placed.instr.id.to_string())));
+        let makers: HashMap<&ValueName, String> = made.collect();
+        let fold = Fold::new(d.program);
+        // single lines that are all repeated as often are one block
+        let mut block: Option<(usize, usize)> = None;
+        for p in fold.parts() {
+            let round = fold.round(&p);
+            let single = round.filter(|_| p.lines == 1).map(|r| (r, p.times));
+            if block != single && block.is_some() {
+                self.between(Between::Rule(String::new()));
+            }
+            if let Some(r) = round.filter(|_| single.is_none() || block != single) {
+                let numbers = format!("l = {r}..{}", r + p.times - 1);
+                self.between(Between::Rule(match single {
+                    Some(_) => format!("{numbers}: each step {} times, then the next", p.times),
+                    None => format!("{numbers}: these {} steps {} times{}", p.lines, p.times, p.changes(self.heads, held)),
+                }));
+            }
+            block = single;
+            for k in p.start..steps.len().min(p.start + p.lines) {
+                // a single line fills the memories until its last round
+                let held = held(if single.is_some() { k + p.times - 1 } else { k });
+                self.step(&fold, &p, k, held, &makers)?;
+            }
+            if round.is_some() && single.is_none() {
+                self.between(Between::Rule(String::new()));
+            }
+        }
+        if block.is_some() {
+            self.between(Between::Rule(String::new()));
+        }
+        Ok(())
+    }
+
+    /// Line `k` of the program, which is in the part `p`.
+    fn step(&mut self, fold: &Fold, p: &Block, k: usize, held: Vec<u64>, makers: &HashMap<&ValueName, String>) -> Result<(), Error> {
+        let (step, round) = (&self.device.program.steps[k], fold.round(p));
+        let row = self.device.row(step)?;
+        let id = &row.placed.instr.id;
+        let held = (!is_loop(row.placed)).then_some(held);
+        self.rows.extend(Cells::of(&row, format!("{}{}", id.name, at(&id.layer, round)), fold.from(p, k).join(" "), round, held));
+        for text in row.under(self.device.line.device).into_iter().chain(fold.others(p, k)) {
+            self.between(Between::Under(text));
+        }
+        if is_loop(row.placed) {
+            self.body(row.placed, None, &[step.id()], makers)?;
+            self.between(Between::Rule(String::new()));
+        }
+        Ok(())
+    }
+
+    fn table(self) -> Table {
+        let Rows { rows, between, heads, .. } = self;
+        let left = |head: &str, cell: fn(&Cells) -> &String| Column { head: head.to_string(), cells: rows.iter().map(|r| cell(r).clone()).collect(), right: false };
+        let right = |head: &str, cells: Vec<u64>| Column { head: head.to_string(), cells: sizes(&cells), right: true };
+        let mut columns = vec![left("step", |r| &r.id), left("", |r| &r.op), left("from", |r| &r.from), left("makes", |r| &r.makes), left("shape here(whole)", |r| &r.shape)];
+        columns.push(right("bytes", rows.iter().map(|r| r.bytes).collect()));
+        columns.extend(heads.iter().enumerate().map(|(m, head)| {
+            let mut texts = sizes(&rows.iter().filter_map(|r| Some(r.held.as_ref()?[m])).collect::<Vec<_>>()).into_iter();
+            let cells = rows.iter().map(|r| r.held.as_ref().and_then(|_| texts.next()).unwrap_or_default()).collect();
+            Column { head: head.clone(), cells, right: true }
+        }));
+        Table { columns, between }
+    }
+}
+
+/// As in `dram ×2` for a memory of two devices.
+fn head(u: &Use) -> String {
+    match (u.memory, u.devices) {
+        (None, _) => "held".to_string(),
+        (Some(m), 1) => m.name.to_string(),
+        (Some(m), n) => format!("{} ×{n}", m.name),
     }
 }
 
@@ -127,7 +216,6 @@ impl Shown {
     pub fn device(&self, device: usize, w: usize) -> Result<Vec<String>, Error> {
         let line = self.devices.get(device).ok_or(Error::NoDevice { devices: self.devices.len() })?;
         let d = Device::new(line, &self.programs[&line.program])?;
-        let steps = &d.program.steps;
         let same: Vec<usize> = self.devices.iter().filter(|o| o.program == line.program).map(|o| o.device).collect();
         let same = if same.len() > 1 { format!("the same on devices {}", ranges(&same)) } else { "on no other device".to_string() };
         // every round counts
@@ -142,66 +230,11 @@ impl Shown {
         let filled = self.filled(d.program)?;
         let uses = filled.of(d.local);
         let moments = Moments::new(&filled);
-        let held = |k: usize| uses.iter().map(|u| u.bytes[moments.first(&[steps[k].id()])]).collect::<Vec<_>>();
-        let heads: Vec<String> = uses.iter().map(|u| match (u.memory, u.devices) {
-            (None, _) => "held".to_string(),
-            (Some(m), 1) => m.name.to_string(),
-            (Some(m), n) => format!("{} ×{n}", m.name),
-        }).collect();
+        let heads: Vec<String> = uses.iter().map(head).collect();
 
-        let fold = Fold::new(d.program);
-        let made = steps.iter().filter(|s| s.section == d.program.section).flat_map(|s| s.placed.instr.outs().map(|o| (&o.name, s.placed.instr.id.to_string())));
-        let makers: HashMap<&ValueName, String> = made.collect();
-        let mut all = Loops { device: &d, uses: &uses, heads: &heads, moments: &moments, rows: vec![], between: vec![] };
-        // single lines that are all repeated as often are one block
-        let mut block: Option<(usize, usize)> = None;
-        for p in fold.parts() {
-            let round = fold.round(&p);
-            let single = round.filter(|_| p.lines == 1).map(|r| (r, p.times));
-            if block != single && block.is_some() {
-                all.between(Between::Rule(String::new()));
-            }
-            if let Some(r) = round.filter(|_| single.is_none() || block != single) {
-                let numbers = format!("l = {r}..{}", r + p.times - 1);
-                all.between(Between::Rule(match single {
-                    Some(_) => format!("{numbers}: each step {} times, then the next", p.times),
-                    None => format!("{numbers}: these {} steps {} times{}", p.lines, p.times, p.changes(&heads, held)),
-                }));
-            }
-            block = single;
-            for (k, step) in steps.iter().enumerate().skip(p.start).take(p.lines) {
-                let row = d.row(step)?;
-                let id = &row.placed.instr.id;
-                // a single line fills the memories until its last round
-                let held = (!is_loop(row.placed)).then(|| held(if single.is_some() { k + p.times - 1 } else { k }));
-                all.rows.extend(Cells::of(&row, format!("{}{}", id.name, at(&id.layer, round)), fold.from(&p, k).join(" "), round, held));
-                for text in row.under(device).into_iter().chain(fold.others(&p, k)) {
-                    all.between(Between::Under(text));
-                }
-                if is_loop(row.placed) {
-                    all.body(row.placed, None, &[step.id()], &makers)?;
-                    all.between(Between::Rule(String::new()));
-                }
-            }
-            if round.is_some() && single.is_none() {
-                all.between(Between::Rule(String::new()));
-            }
-        }
-        if block.is_some() {
-            all.between(Between::Rule(String::new()));
-        }
-
-        let Loops { rows, between, .. } = all;
-        let left = |head: &str, cell: fn(&Cells) -> &String| Column { head: head.to_string(), cells: rows.iter().map(|r| cell(r).clone()).collect(), right: false };
-        let right = |head: &str, cells: Vec<u64>| Column { head: head.to_string(), cells: sizes(&cells), right: true };
-        let mut columns = vec![left("step", |r| &r.id), left("", |r| &r.op), left("from", |r| &r.from), left("makes", |r| &r.makes), left("shape here(whole)", |r| &r.shape)];
-        columns.push(right("bytes", rows.iter().map(|r| r.bytes).collect()));
-        columns.extend(heads.iter().enumerate().map(|(m, head)| {
-            let mut texts = sizes(&rows.iter().filter_map(|r| Some(r.held.as_ref()?[m])).collect::<Vec<_>>()).into_iter();
-            let cells = rows.iter().map(|r| r.held.as_ref().and_then(|_| texts.next()).unwrap_or_default()).collect();
-            Column { head: head.clone(), cells, right: true }
-        }));
-        let mut table = Table { columns, between };
+        let mut all = Rows { device: &d, uses: &uses, heads: &heads, moments: &moments, rows: vec![], between: vec![] };
+        all.steps()?;
+        let mut table = all.table();
         // where the values come from is only shown if there is room for it
         if table.fits(w) {
             out.extend(table.lines(w, 3));
