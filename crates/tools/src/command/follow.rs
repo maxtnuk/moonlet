@@ -2,7 +2,8 @@
 
 use crate::error::Error;
 use crate::trial::format;
-use super::{sound, Args};
+use super::args::{Args, Opt};
+use super::{sound, Command};
 use crate::{or_print, read};
 use moonlet::System;
 use moonlet_device::Parts;
@@ -15,48 +16,68 @@ use std::path::Path;
 /// The end of the names of the logs: `rank0.log`.
 const LOG: &str = ".log";
 
-pub fn run() -> Result<bool, Error> {
-    let a = Args::read(&["--inputs"])?;
-    let [file, folder] = &a.rest[..] else { return Err(Error::Usage) };
-    let text = read(file)?;
-    let Some(system) = or_print(System::parse(file, &text).map_err(Error::from)) else { return Ok(false) };
-    if !sound(file, &system)? {
-        return Ok(false);
+pub struct Follow;
+
+impl Command for Follow {
+    fn name(&self) -> &'static str {
+        "follow"
     }
-    let (logs, known) = (logs(Path::new(folder))?, moonlet::ops::known());
-    let mut answer = follow(&system, &logs, &known);
-    let whole = a.named.get("--inputs").map(Path::new);
-    let named = if answer.is_ok() { inputs(&system, &logs, &known).expect("they were followed") } else { vec![] };
-    if let (Some(whole), Ok(before)) = (whole, &mut answer) {
-        let whole = Whole { folder: whole, file, text: &text, parts: OnceCell::new() };
-        let wrong = named.iter().map(|i| cells(i, &whole, Path::new(folder))).filter_map(Result::transpose).collect::<Result<Vec<_>, _>>()?;
-        *before = with(std::mem::replace(before, Answer::Matches(vec![])), wrong);
+    fn about(&self) -> &'static str {
+        "whether a run in PyTorch did what a system file says"
     }
-    let all = |found: Vec<Finding>| found.iter().map(|f| f.to_string()).collect::<Vec<_>>();
-    let note = |n: &String| format!("note: {n}");
-    let taken = if whole.is_none() { taken(&named) } else { None };
-    let (first, says) = match answer {
-        Ok(Answer::Matches(notes)) => {
-            let (first, how) = match (whole, &taken) {
-                (Some(_), _) => (MATCHES, None),
-                // nothing to compare
-                _ if named.is_empty() => (MATCHES, None),
-                (None, None) => ("matches, if the inputs have the cells that the run says", Some(COMPARE.to_string())),
-                (None, Some(_)) => ("matches, if the inputs have the cells that the system says", taken.clone()),
-            };
-            (first, how.iter().chain(&notes).map(note).collect())
+    fn usage(&self) -> &'static [&'static str] {
+        &["<system file> <folder with logs> [--inputs <folder>]"]
+    }
+    fn options(&self) -> &'static [Opt] {
+        const { &[Opt::value("--inputs", "folder", "the whole inputs, as .npy files: also compares the cells")] }
+    }
+    fn more(&self) -> &'static str {
+        "\
+The answer is matches, different, looks equal or unclear, and which rank does something else at which line of its source.
+The logs are written by moonlet.torch of the Python package. The exit code is 0 only for matches without a condition, which needs --inputs."
+    }
+    fn run(&self, a: &Args) -> Result<bool, Error> {
+        let [file, folder] = a.files(["system file", "folder with logs"])?;
+        let text = read(file)?;
+        let Some(system) = or_print(System::parse(file, &text).map_err(Error::from)) else { return Ok(false) };
+        if !sound(file, &system)? {
+            return Ok(false);
         }
-        Ok(Answer::Different(found)) => ("different", all(found)),
-        Ok(Answer::LooksEqual(found)) => {
-            let first = "looks equal, for a few random inputs, which is no proof: a very small eps would not show";
-            (first, all(found).into_iter().chain(taken.iter().map(note)).collect())
+        let (logs, known) = (logs(Path::new(folder))?, moonlet::ops::known());
+        let mut answer = follow(&system, &logs, &known);
+        let whole = a.get("--inputs").map(Path::new);
+        let named = if answer.is_ok() { inputs(&system, &logs, &known).expect("they were followed") } else { vec![] };
+        if let (Some(whole), Ok(before)) = (whole, &mut answer) {
+            let whole = Whole { folder: whole, file, text: &text, parts: OnceCell::new() };
+            let wrong = named.iter().map(|i| cells(i, &whole, Path::new(folder))).filter_map(Result::transpose).collect::<Result<Vec<_>, _>>()?;
+            *before = with(std::mem::replace(before, Answer::Matches(vec![])), wrong);
         }
-        Ok(Answer::Unclear(found)) => ("unclear", all(found)),
-        Err(e) => ("unclear", vec![e.to_string()]),
-    };
-    println!("{first}");
-    says.iter().for_each(|s| println!("  {s}"));
-    Ok(first == MATCHES)
+        let all = |found: Vec<Finding>| found.iter().map(|f| f.to_string()).collect::<Vec<_>>();
+        let note = |n: &String| format!("note: {n}");
+        let taken = if whole.is_none() { taken(&named) } else { None };
+        let (first, says) = match answer {
+            Ok(Answer::Matches(notes)) => {
+                let (first, how) = match (whole, &taken) {
+                    (Some(_), _) => (MATCHES, None),
+                    // nothing to compare
+                    _ if named.is_empty() => (MATCHES, None),
+                    (None, None) => ("matches, if the inputs have the cells that the run says", Some(COMPARE.to_string())),
+                    (None, Some(_)) => ("matches, if the inputs have the cells that the system says", taken.clone()),
+                };
+                (first, how.iter().chain(&notes).map(note).collect())
+            }
+            Ok(Answer::Different(found)) => ("different", all(found)),
+            Ok(Answer::LooksEqual(found)) => {
+                let first = "looks equal, for a few random inputs, which is no proof: a very small eps would not show";
+                (first, all(found).into_iter().chain(taken.iter().map(note)).collect())
+            }
+            Ok(Answer::Unclear(found)) => ("unclear", all(found)),
+            Err(e) => ("unclear", vec![e.to_string()]),
+        };
+        println!("{first}");
+        says.iter().for_each(|s| println!("  {s}"));
+        Ok(first == MATCHES)
+    }
 }
 
 /// The only answer with exit code 0. With a condition, a rank that cut the wrong piece of a weight would pass.

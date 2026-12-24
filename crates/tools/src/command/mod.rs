@@ -1,67 +1,105 @@
-//! The commands. Each reads its arguments, calls what does the work, and prints the answer: `true` if the exit code is 0.
+//! The commands. Each is a [`Command`] in the table [`ALL`]; the help, and what `moonlet` can do, is made of that.
 
 use crate::error::Error;
-use crate::show;
-use crate::trial::Inputs;
+use args::{Args, Opt};
 use moonlet::System;
-use std::collections::BTreeMap;
+use std::fmt::Write;
+use std::process::ExitCode;
 
-pub mod check;
-pub mod compile;
-pub mod explain;
-pub mod folder;
-pub mod follow;
-pub mod logical;
-pub mod measure;
-pub mod run;
-pub mod same;
+mod args;
+mod check;
+mod compile;
+mod explain;
+mod folder;
+mod follow;
+mod logical;
+mod measure;
+mod run;
+mod same;
 
-/// A command has at most one of these.
-const REPEATED: [&str; 2] = ["--device-program", "--assume"];
-
-/// Named arguments, and the rest.
-struct Args {
-    named: BTreeMap<String, String>,
-    /// The values of an option that can be given several times.
-    repeated: Vec<String>,
-    rest: Vec<String>,
+/// A command of `moonlet`.
+trait Command: Sync {
+    fn name(&self) -> &'static str;
+    /// What it does, in one line.
+    fn about(&self) -> &'static str;
+    /// Every way to call it, without `moonlet` and its name.
+    fn usage(&self) -> &'static [&'static str];
+    fn options(&self) -> &'static [Opt] {
+        &[]
+    }
+    /// What else to know, such as the exit code.
+    fn more(&self) -> &'static str {
+        ""
+    }
+    /// Does the work and prints the answer. `true` if the exit code is 0; it is 1 otherwise, and 2 for an error.
+    fn run(&self, args: &Args) -> Result<bool, Error>;
 }
 
-impl Args {
-    /// Those of this call. An option that is not in `allowed` is wrong usage.
-    fn read(allowed: &[&str]) -> Result<Args, Error> {
-        let mut a = Args { named: BTreeMap::new(), repeated: vec![], rest: vec![] };
-        let mut it = std::env::args().skip(2);
-        while let Some(x) = it.next() {
-            if !x.starts_with('-') {
-                a.rest.push(x);
-            } else if !allowed.contains(&x.as_str()) {
-                return Err(Error::Usage);
-            } else {
-                let v = it.next().ok_or(Error::Usage)?;
-                if REPEATED.contains(&x.as_str()) {
-                    a.repeated.push(v);
-                } else {
-                    a.named.insert(x, v);
-                }
+const ALL: [&dyn Command; 14] = [
+    &compile::Compile, &check::Check, &explain::Show, &explain::Why, &check::Topo, &logical::Logical, &same::Same, &measure::Compare, &follow::Follow,
+    &folder::Split, &folder::Join, &folder::Build, &run::Run, &measure::Time,
+];
+
+/// Does what these arguments say.
+pub fn main(args: Vec<String>) -> ExitCode {
+    let mut args = args.into_iter();
+    let wrong = |why: &str| {
+        eprintln!("{why}{}", commands());
+        ExitCode::from(2)
+    };
+    let Some(name) = args.next() else { return wrong("") };
+    if ["--help", "-h", "help"].contains(&name.as_str()) {
+        println!("{}", commands());
+        return ExitCode::SUCCESS;
+    }
+    let Some(c) = ALL.iter().find(|c| c.name() == name) else { return wrong(&format!("there is no command {name}\n\n")) };
+    let args: Vec<String> = args.collect();
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        println!("{}", help(*c));
+        return ExitCode::SUCCESS;
+    }
+    match Args::read(args, c.options()).and_then(|a| c.run(&a)) {
+        Ok(clean) => ExitCode::from(!clean as u8),
+        Err(e) => {
+            eprintln!("{e}");
+            if matches!(e, Error::Usage { .. }) {
+                eprintln!("\n{}", usage(*c));
             }
-        }
-        Ok(a)
-    }
-
-    /// How wide a text for people may be.
-    fn width(&self) -> Result<usize, Error> {
-        self.named.get("--width").map_or(Ok(show::WIDTH), |n| n.parse().map_err(|_| Error::Width { given: n.clone() }))
-    }
-
-    /// Either the folder of `--inputs` or the seeds of `--random`.
-    fn inputs(&self) -> Result<Inputs, Error> {
-        match (self.named.get("--inputs"), self.named.get("--random")) {
-            (Some(folder), None) => Ok(Inputs::Folder(folder.into())),
-            (None, Some(s)) => Inputs::seeds(s),
-            _ => Err(Error::Usage),
+            ExitCode::from(2)
         }
     }
+}
+
+/// All commands, with a line about each.
+fn commands() -> String {
+    let mut s = String::from("usage: moonlet <command> …\n\n");
+    table(&mut s, ALL.iter().map(|c| (c.name().to_string(), c.about())));
+    s + "\nmoonlet <command> --help says how to call it.\nThe exit code is 1 if a rule is broken or a text cannot be read, and 2 for wrong usage or file errors."
+}
+
+fn usage(c: &dyn Command) -> String {
+    c.usage().iter().fold("usage:".to_string(), |s, u| s + &format!("\n  moonlet {} {u}", c.name()))
+}
+
+fn help(c: &dyn Command) -> String {
+    let mut s = format!("moonlet {}: {}\n\n{}\n", c.name(), c.about(), usage(c));
+    let shown = || c.options().iter().filter(|o| !o.hidden);
+    if shown().next().is_some() {
+        s.push('\n');
+        table(&mut s, shown().map(|o| (o.value.map_or(o.name.to_string(), |v| format!("{} <{v}>", o.name)), o.about)));
+    }
+    if !c.more().is_empty() {
+        s += &format!("\n{}\n", c.more());
+    }
+    s.trim_end().to_string()
+}
+
+fn table<'a>(s: &mut String, rows: impl Iterator<Item = (String, &'a str)>) {
+    let rows: Vec<_> = rows.collect();
+    let w = rows.iter().map(|r| r.0.chars().count()).max().unwrap_or(0);
+    rows.iter().for_each(|(a, b)| {
+        let _ = writeln!(s, "  {a:<w$}  {b}");
+    });
 }
 
 /// Whether a system keeps the rules. If not, nobody can say what it computes, and that is printed.
@@ -76,7 +114,29 @@ fn sound(file: &str, system: &System) -> Result<bool, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
     use test_case::test_case;
+
+    /// What the usage says and what is read are written apart, so they are compared. An option in the usage stands with its value.
+    #[test]
+    fn the_usage_has_all_options() {
+        for c in ALL {
+            let text = c.usage().join(" ; ").replace(['[', '('], " ").replace([']', ')', '|'], " ; ");
+            let words: Vec<&str> = text.split_whitespace().collect();
+            let in_usage: BTreeSet<&str> = words.iter().copied().filter(|w| w.starts_with('-')).collect();
+            let read: BTreeSet<&str> = c.options().iter().filter(|o| !o.hidden).map(|o| o.name).collect();
+            assert_eq!(in_usage, read, "{}", c.name());
+            for (k, w) in words.iter().enumerate().filter(|(_, w)| w.starts_with('-')) {
+                let takes = c.options().iter().find(|o| o.name == *w).unwrap().value.is_some();
+                assert_eq!(takes, words.get(k + 1).is_some_and(|n| n.starts_with('<')), "{} {w}", c.name());
+            }
+        }
+    }
+
+    #[test]
+    fn every_command_has_a_name_of_its_own() {
+        assert_eq!(ALL.iter().map(|c| c.name()).collect::<BTreeSet<_>>().len(), ALL.len());
+    }
 
     #[test_case("a:4" => true; "the types fit")]
     #[test_case("a:5" => false; "a type is wrong")]

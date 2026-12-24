@@ -81,7 +81,7 @@ fn device_programs_are_checked(args: &[&str], code: i32, why: &str) {
 fn device_programs_are_for_a_run_of_all_devices() {
     let c = case("programs-one", PREP_TRAIN, 1);
     let (code, _, err) = c.run(&["--device-program", "cpu=x", "--device", "2", "--join", "127.0.0.1:1"]);
-    assert!(code == 2 && err.starts_with("usage:"), "{err}");
+    assert!(code == 2 && err.contains("\nusage:\n"), "{err}");
 }
 
 /// The same program as the built-in one, for one kind.
