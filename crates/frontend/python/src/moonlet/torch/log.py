@@ -12,6 +12,7 @@ import torch
 import torch.distributed as dist
 from torch.utils._python_dispatch import TorchDispatchMode, _disable_current_modes
 
+from . import shards
 from .inputs import KINDS, Inputs, parts, save
 from .tensors import Tensors
 
@@ -69,12 +70,27 @@ class Log(TorchDispatchMode):
 
         Without `start`, `moonlet follow` takes it for the piece that the system gives this rank, and says that this is a condition of its
         answer. Without `axes` too, it finds the axes by their sizes, and asks for `axes` if two have the same.
+
+        Of a `DTensor`, this is about the piece of this rank. The `DTensor` says itself where that begins, and its axes are found by their sizes.
         """
+        place = None if start is None else shards.Place(list(start), [])
+        if place is None and isinstance(tensor, shards.DTensor):
+            own = shards.place(tensor)
+            if isinstance(own, str):
+                raise ValueError(f"the piece that this rank has of {name} cannot be said: {own}")
+            place = own
+        tensor = shards.mine(tensor)
         self._inputs.take(tensor)
-        at = "" if start is None else f" at [{','.join(str(int(s)) for s in start)}]"
-        self._write(f"input {name} {self._tensor(tensor)}{at}{'' if axes is None else ' axes ' + ','.join(axes)}")
+        self._write_input(name, tensor, place, axes)
         if self._cells and not self._save_cells(name, tensor):
             raise TypeError(f"the cells of {name} of the type {tensor.dtype} cannot be written")
+
+    def _write_input(self, name: str, tensor: torch.Tensor, place: shards.Place | None, axes: Sequence[str] | None) -> None:
+        def cells(of: Sequence[int]) -> str:
+            return f"[{','.join(str(int(n)) for n in of)}]"
+
+        at = "" if place is None else f" at {cells(place.start)}" + (f" of {cells(place.whole)}" if place.whole else "")
+        self._write(f"input {name} {self._tensors.text(tensor)}{at}{'' if axes is None else ' axes ' + ','.join(axes)}")
 
     def _save_cells(self, name: str, tensor: torch.Tensor) -> bool:
         """`False` if NumPy has no such type. `moonlet follow` says then that they are not there."""
@@ -230,9 +246,14 @@ class Log(TorchDispatchMode):
     # what is written
 
     def _tensor(self, t: torch.Tensor, made: bool = False) -> str:
+        t = shards.mine(t)
         for name, axes in self._inputs.take(t):
+            place = self._inputs.place(t)
+            if isinstance(place, str):
+                warnings.warn(f"{name} is not an input in the log: {place}", stacklevel=2)
+                continue
             # its line comes before the one that reads it, so the cells are those that are read
-            self._write(f"input {name} {self._tensors.text(t)}{'' if axes is None else ' axes ' + ','.join(axes)}")
+            self._write_input(name, t, place, axes)
             if self._cells:
                 self._save_cells(name, t)
         return self._tensors.text(t, made)
@@ -303,6 +324,11 @@ class Log(TorchDispatchMode):
 
     def __torch_dispatch__(self, func: Any, types: Any, args: Sequence[Any] = (), kwargs: dict[str, Any] | None = None) -> Any:
         kwargs = kwargs or {}
+        if shards.stand_for_others(types):
+            # then PyTorch does it on the others, with this mode still on, and those operations come here
+            return NotImplemented
+        if shards.only_shapes(types):
+            return func(*args, **kwargs)
         if not isinstance(func, torch._ops.OpOverload):
             self._write(f"torch::{func.name()}() -> none @ {self._place()}")
             return func(*args, **kwargs)
@@ -321,6 +347,8 @@ class Log(TorchDispatchMode):
         text, place = f"{name}({text})", self._place()
         if func.namespace not in _COLLECTIVES or name.split("::")[1] in _NO_COLLECTIVES:
             out = func(*args, **kwargs)
+            if shards.only_shapes([type(out)]):
+                return out
             self._write(f"{text} -> {self._value(out, made=True)} @ {place}")
             return out
         number, self._begun = self._begun, self._begun + 1

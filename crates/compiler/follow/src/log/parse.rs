@@ -74,8 +74,9 @@ impl<'a> Reader<'a, '_> {
                 self.eat(" ")?;
                 let tensor = self.tensor()?;
                 let start = if self.eat(" at ").is_some() { Some(self.numbers()?) } else { None };
+                let whole = if self.eat(" of ").is_some() { Some(self.numbers()?) } else { None };
                 let axes = if self.eat(" axes ").is_some() { Some(std::mem::take(&mut self.rest).split(',').map(|a| a.trim().to_string()).collect()) } else { None };
-                Event::Input { name, tensor, start, axes }
+                Event::Input { name, tensor, start, whole, axes }
             }
             "begin" => {
                 self.eat("begin ")?;
@@ -241,6 +242,15 @@ mod tests {
         [vec![call.op.as_str()], call.args.iter().map(|a| a.0.as_str()).collect()].concat().join(" ")
     }
 
+    #[test_case("__or__" => "aten::bitwise_or"; "or")]
+    #[test_case("__and__" => "aten::bitwise_and"; "and")]
+    #[test_case("__xor__" => "aten::__xor__"; "another one")]
+    fn an_operator_by_its_name(op: &str) -> String {
+        let events = read(&format!("aten::{op}(self=%0:bool[4]&0, other=%0) -> %1:bool[4]&1 @ f.py:1\n")).unwrap();
+        let [Event::Op { call, .. }] = &events[..] else { panic!("{events:?}") };
+        call.op.clone()
+    }
+
     #[test_case("result %0:float32[]&0 @ a b.py:3\n" => Some("a b.py:3".to_string()); "with its place")]
     #[test_case("result %0:float32[]&0\n" => Some(String::new()); "from an earlier version")]
     #[test_case("result %0:float32[]&0 a.py:3\n" => None; "something else after it")]
@@ -258,6 +268,7 @@ mod tests {
 
     #[test_case("begin 3 c10d::allreduce_(tensors=[%0:float64[]&0], process_group=?ProcessGroup, timeout=-1) group g [0,1] reduce sum @ a.py:1\n" => true; "a collective")]
     #[test_case("input w %0:float32[4]&0 at [4] axes a\n" => true; "an input")]
+    #[test_case("input w %0:float32[4]&0 at [4] of [8] axes a\n" => true; "a piece of a tensor that PyTorch divided")]
     #[test_case("aten::mm(self=%7, mat2=%7) -> none @ a.py:1\n" => false; "a tensor that was not described")]
     #[test_case("aten::silu(self=1.5) -> none @ a.py:1 \nfinished now\n" => false; "more on a line")]
     fn lines(text: &str) -> bool {

@@ -193,7 +193,7 @@ impl<'a> Run<'a> {
         let rank = &mut self.ranks[r];
         let Some(event) = rank.log.events.get(rank.at).cloned() else { return Ok(false) };
         match event {
-            Event::Input { name, tensor, start, axes } => self.input(r, &name, &tensor, start, axes)?,
+            Event::Input { name, tensor, start, whole, axes } => self.input(r, &name, &tensor, Said { shape: &tensor.shape, start: start.as_deref(), whole: whole.as_deref(), axes: axes.as_deref() })?,
             Event::Begin { work, call, group, reduce } => self.begin(r, work, call, group, reduce),
             Event::Began { work, out } => {
                 let Some(k) = rank.started.iter().position(|s| s.work == work) else { return Err(Error::Work { rank: r, work }) };
@@ -230,7 +230,7 @@ impl<'a> Run<'a> {
         Ok(true)
     }
 
-    fn input(&mut self, r: usize, name: &str, t: &Rc<Tensor>, start: Option<Vec<usize>>, axes: Option<Vec<String>>) -> Result<(), Error> {
+    fn input(&mut self, r: usize, name: &str, t: &Rc<Tensor>, said: Said) -> Result<(), Error> {
         let p = self.program;
         // whichever is right, the other one is not, and what is computed from it would look wrong
         let twice = self.ranks[r].given.iter().find_map(|(n, id)| match (n == name, *id == t.id) {
@@ -252,7 +252,6 @@ impl<'a> Run<'a> {
             self.say(false, r, "", format!("the run reads {name}, which only other devices load in the system"));
             loads = p.loads[name].iter().collect();
         }
-        let said = Said { shape: &t.shape, start: start.as_deref(), axes: axes.as_deref() };
         for (id, ty) in loads {
             let mut piece = p.piece(*id, ty, r)?;
             let order = match said.order(ty, &piece.shape()) {
@@ -268,8 +267,8 @@ impl<'a> Run<'a> {
             let want: Vec<usize> = order.iter().map(|k| cells[*k]).collect();
             if elem(&t.dtype) != ty.elem.to_string() && !(is_whole(elem(&t.dtype)) && is_whole(&ty.elem.to_string())) {
                 self.say(true, r, "", format!("the input {name} is {}, and {} in the system", elem(&t.dtype), ty.elem));
-            } else if start.as_ref().is_some_and(|s| *s != want) {
-                self.say(true, r, "", format!("its piece of {name} begins at {:?}, and at {want:?} in the system", start.as_ref().expect("it was there")));
+            } else if let Some(start) = said.start.filter(|s| *s != want) {
+                self.say(true, r, "", format!("its piece of {name} begins at {start:?}, and at {want:?} in the system"));
             } else {
                 pieces.push(piece);
             }

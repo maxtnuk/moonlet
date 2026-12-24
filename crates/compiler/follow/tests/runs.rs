@@ -76,7 +76,7 @@ const NOT_SEEN: [&str; 2] = ["module/same piece", "scales/wrong"];
 fn nothing_wrong_matches() {
     let matching = |right: bool| RUNS.iter().filter(move |(n, r)| r.right == right && said(n, None).starts_with("matches")).map(|(n, _)| n.as_str());
     assert_eq!(matching(false).collect::<Vec<_>>(), NOT_SEEN);
-    assert_eq!((RUNS.len(), matching(true).count()), (310, 110));
+    assert_eq!((RUNS.len(), matching(true).count()), (321, 115));
 }
 
 /// The system is the one of the run, or the one given.
@@ -106,7 +106,7 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("product/async, asked in a loop", ": the result is not y"; "waited in another way")]
 #[test_case("product/written by NumPy", "unclear: rank 0 1, torch_runs.py:"; "cells that others can change")]
 #[test_case("product/other cells", "a tensor f32[2, 8] that the log does not explain"; "a tensor with other cells")]
-#[test_case("product/send and receive", "looks equal: rank 0, torch_runs.py:120: send of y.p to rank 1, which the system does not do, or not so often"; "messages in the place of a reduction")]
+#[test_case("product/send and receive", "looks equal: rank 0, torch_runs.py:122: send of y.p to rank 1, which the system does not do, or not so often"; "messages in the place of a reduction")]
 #[test_case("stages/received in the other order", "different: rank 2 3, torch_runs.py:"; "messages in another order")]
 #[test_case("stages/received in the other order", "matmul of x and down, which the system does not compute"; "which value came instead")]
 #[test_case("stages/to the other one", "different: "; "messages to another rank")]
@@ -133,6 +133,16 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("product/no reduce", ": the result is y.p, before the ranks added up their parts"; "no sum")]
 #[test_case("product/max", ": all_reduce computes max, and y is a sum"; "another reduction")]
 #[test_case("product/twice", ": all_reduce of y, which every rank has whole, so it is counted 2 times"; "added twice")]
+#[test_case("divided/table", "matches"; "a table that PyTorch divided")]
+#[test_case("divided/table, not reduced", "never does nvswitch:ar1: all_reduce of y.p"; "a table that PyTorch divided, without the sum")]
+#[test_case("divided/mlp", "matches"; "weights that PyTorch divided, with their axes the other way round")]
+#[test_case("divided/mlp on four", "matches"; "weights that PyTorch divided over two axes of a mesh")]
+#[test_case("divided/padded", "matches"; "a tensor that PyTorch divided unevenly")]
+#[test_case("divided/mlp, not reduced", ": the result is mlp.p, before the ranks added up their parts"; "a sum that PyTorch did not do")]
+#[test_case("divided/mlp, no silu", "matmul of wide_dot and down, which the system does not compute"; "a step left out between divided weights")]
+#[test_case("divided/mlp, ranks in another order", "rank 0: its piece of up begins at [8, 0], and at [0, 0] in the system"; "divided over the ranks in another order")]
+#[test_case("divided/mlp on four, the other way round", "rank 1: its piece of up begins at [0, 0], and at [8, 0] in the system"; "divided along the other axis of the mesh")]
+#[test_case("divided/mlp, a weight in parts", "unclear: "; "a weight in parts")]
 #[test_case("module/names exchanged", "different: rank 0 1, torch_runs.py:"; "a table with the wrong weights")]
 #[test_case("module/no reduce", ": the result is mlp.p, before the ranks added up their parts"; "a module without the sum")]
 #[test_case("module/once more", "did not finish: RuntimeError: a log is about one call"; "a second call")]
