@@ -120,6 +120,13 @@ impl Computer<'_> {
         let Arg::List(all) = self.call.arg("tensors") else { return Err(self.unknown("")) };
         let all: Vec<&Tensor> = all.iter().map(|a| a.tensor().map(|t| &**t)).collect::<Option<_>>().ok_or_else(|| self.unknown(""))?;
         let (new, n) = (self.op() == "stack", out.shape.len());
+        // `cat([x, x[..., 8:]])` of 8 cells is x
+        let all: Vec<&Tensor> = if new { all } else { all.into_iter().filter(|t| !t.shape.contains(&0)).collect() };
+        match all[..] {
+            [] => return Err(self.unknown(" of no cells")),
+            [x] if !new => return self.known(x),
+            _ => {}
+        }
         let dim = self.call.arg("dim").whole().unwrap_or(0).rem_euclid(n.max(1) as i64) as usize;
         if let (false, Ok(parts)) = (new, all.iter().map(|t| self.known(t)).collect::<Result<Vec<_>, _>>()) {
             let found = self.join(&parts, dim);

@@ -9,7 +9,7 @@ use moonlet::{System, Type};
 use moonlet::ops::Instructions;
 use std::ops::Range;
 use crate::Error;
-use crate::inputs::fit::Said;
+use crate::inputs::fit::{Order, Said};
 use crate::log::{Event, Log};
 use crate::system::Program;
 
@@ -22,8 +22,8 @@ pub struct Input {
     pub ty: Type,
     /// The cells that this rank should have, along each axis of the type.
     pub block: Vec<Range<usize>>,
-    /// For each axis of the tensor, which axis of the type it is.
-    pub order: Vec<usize>,
+    /// For each dimension of the tensor, which axes of the type it has, the first of which counts most.
+    pub order: Order,
     /// Whether the log says which cells these are. If not, they are taken for those of the system: only this rank knows whether they are.
     pub said: bool,
 }
@@ -39,7 +39,7 @@ pub fn inputs(system: &System, logs: &[(String, String)], known: &Instructions) 
             let sizes = program.piece(*id, ty, rank)?.shape();
             let Ok(order) = Said { shape: &tensor.shape, start: start.as_deref(), whole: whole.as_deref(), axes: axes.as_deref() }.order(ty, &sizes) else { continue };
             let block: Vec<_> = program.start(ty, rank)?.iter().zip(&sizes).map(|(s, n)| *s..s + n).collect();
-            let all_cells = program.fixed(ty, rank)?.is_empty() && (axes.is_some() || order.is_sorted());
+            let all_cells = program.fixed(ty, rank)?.is_empty() && (axes.is_some() || order.iter().flatten().is_sorted());
             all.push(Input { rank, name, ty: ty.clone(), block, order, said: start.is_some() || all_cells });
         }
     }
@@ -73,9 +73,9 @@ program
             assert_eq!(block[..], [4..8, 0..3]);
             (order.clone(), *said)
         };
-        assert_eq!(of("input x %0:float32[3,4]&0 at [0,4] axes k,tok"), (vec![1, 0], true));
-        assert_eq!(of("input x %0:float32[3,4]&0 axes k,tok"), (vec![1, 0], false));
-        assert_eq!(of("input x %0:float32[3,4]&0"), (vec![1, 0], false));
+        assert_eq!(of("input x %0:float32[3,4]&0 at [0,4] axes k,tok"), (vec![vec![1], vec![0]], true));
+        assert_eq!(of("input x %0:float32[3,4]&0 axes k,tok"), (vec![vec![1], vec![0]], false));
+        assert_eq!(of("input x %0:float32[3,4]&0"), (vec![vec![1], vec![0]], false));
     }
 
     /// An input that every rank has whole has only one piece, but its axes can be in another order.

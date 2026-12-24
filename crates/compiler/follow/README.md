@@ -14,7 +14,7 @@ Says whether a run in PyTorch did what a system IR says. Every rank writes a log
 ## How a run is followed
 
 - **How.** [`moonlet_same::Whole`](../same/README.md) writes every value of the system as an expression over the inputs. The logs are followed from the inputs, and each tensor becomes a piece of such an expression: which axes it has, which cells of them, and which part of a sum. An operation gives a value of the system only if the system has this operation on these values. Names and shapes are never used to guess.
-- **Pieces.** A rank that does not say where its piece of an input begins is taken to have the one of the system, and `inputs` says which inputs these are. Their axes are found by their sizes. If two have the same number of cells, the answer is `unclear`. A `DTensor` says where its piece begins and which shape the whole has, so 4 × 4 cells of an 8 × 4 tensor are clear.
+- **Pieces.** A rank that does not say where its piece of an input begins is taken to have the one of the system, and `inputs` says which inputs these are. Their axes are found by their sizes. If two have the same number of cells, the answer is `unclear`. A `DTensor` says where its piece begins and which shape the whole has, so 4 × 4 cells of an 8 × 4 tensor are clear. Dimensions of one cell say nothing: a batch of one text, 1 × 9 × 16, can be `{tok:9, hidden:16}`. If a result has neighbouring axes of the system in one dimension, the answer can be `matches`, and says so.
 - **Collectives** are paired as PyTorch pairs them: by group, and by their number within it. What the ranks then have is computed from what each of them sent, and compared with the line of the system.
 - **Messages.** The first `send` from one rank to another belongs to the first `recv` there, and so on, within a group. NCCL does this too, and does not look at tags. If they are in another order than the messages, the answer is `unclear`, because gloo looks at them. What a rank gets is what was sent, so two that are exchanged are found where they are used. A message that the system does not have is not `different` for that: a program can send a value in two parts. Then `matches` is not said.
 - **Devices with other values.** A value `@chip:0` is an input or a result of rank 0 only. If another rank names it as an input too, the answer is not `matches`.
@@ -49,6 +49,7 @@ Of the operations that PyTorch does:
 | `cut`, `join` | `split`, `x[2:]`, `narrow`, and `torch.cat` of the same values in the same order |
 | `lookup` in a divided table | `no = (ids < lo) \| (ids >= hi)`, `(ids - lo).masked_fill(no, 0)`, `F.embedding`, and `.masked_fill(no[:, None], 0)`; also `index_select`, `torch.where(no[:, None], 0.0, rows)`, and `at = ids - lo` with `at < 0` and `at >= n`. The rows can also be multiplied or go through a `silu` before the zeros, if the system does this with the tables. `at[no] = 0` is known from PyTorch 2.16 on; before, the log does not have the number |
 | `rmsnorm` | `F.rms_norm`, `nn.RMSNorm`, or `x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + eps)`, also with `x * x`, `sqrt` and a division. The mean must be over one whole axis, the eps the same and under the root, and every step in `f32` or `f64` |
+| `exp x·0 / (exp -x + 1)`, and `max(x, 0) + log(exp(min(x, -x)) + 1)` | `sigmoid` and `softplus` |
 | an axis that only one operand has | `expand`, `repeat`, `repeat_interleave`, such as for keys that several heads share |
 | `matmul`, `scale`, `softmax`, `matmul`, also with `causal_inf` | `F.scaled_dot_product_attention` in `f32` or `f64`, without dropout. Seen on a CPU only |
 | `rotate_half` | `a, b = x.chunk(2, -1)` and `torch.cat([-b, a], -1)`, or `x[..., 0::2]`, `x[..., 1::2]` and `torch.stack([-b, a], -1).flatten(-2)` for an axis of 2. Also `x * cos - torch.cat([b, -a], -1) * sin`, and each half by itself: `torch.cat([a * cos - b * sin, b * cos + a * sin], -1)` |
@@ -96,7 +97,7 @@ Also after the computation cell by cell, the answer stays `unclear`
 - after more than 16,777,216 cells and products in all, or for a tensor of more than 262,144 cells;
 - if the program reads a number that comes from an input, such as with `x.max().item()`. With other inputs it would have been another one;
 - if an input that is not whole numbers is compared with something, since it may be a mask, or if the run does not have an input of the system;
-- if the run did not finish, or its result has another type, or as many cells in another shape. With another number of cells it is `different`;
+- if the run did not finish, or its result has another type, or as many cells in a shape that cuts an axis or has them in another order. With another number of cells it is `different`;
 - if two cells that a `topk` or a `max` chooses from are too close, or a number is larger or smaller than its type has.
 
 ## In Rust
