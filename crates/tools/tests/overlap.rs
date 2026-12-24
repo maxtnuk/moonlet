@@ -371,9 +371,9 @@ fn a_round_that_fails_ends_all() {
 
 /// While `h2` is computed, `ar1` can still read `x`, so all four values are there. Line by line, `x` is gone then. Two chips share `ram`, and each has half of it.
 #[test_case("chip", 10 => None; "enough")]
-#[test_case("chip", 9 => Some("to compute while it communicates, this device needs 10 KiB of ram at chip:h2, and it has 9 KiB: y 4 KiB, z 2 KiB, w 2 KiB, x 2 KiB. Run the lines one after the other".to_string()); "too little")]
+#[test_case("chip", 9 => Some("to compute while it communicates, this device needs 10 KiB of ram at chip:h2, and it has 9 KiB: y 4 KiB, x 2 KiB, z 2 KiB, w 2 KiB. Run the lines one after the other".to_string()); "too little")]
 #[test_case("node", 20 => None; "enough for two")]
-#[test_case("node", 19 => Some("to compute while it communicates, this device needs 10 KiB of ram at chip:h2, and it has 9728 bytes: y 4 KiB, z 2 KiB, w 2 KiB, x 2 KiB. Run the lines one after the other".to_string()); "too little for two")]
+#[test_case("node", 19 => Some("to compute while it communicates, this device needs 10 KiB of ram at chip:h2, and it has 9728 bytes: y 4 KiB, x 2 KiB, z 2 KiB, w 2 KiB. Run the lines one after the other".to_string()); "too little for two")]
 fn room_for_lines_that_overlap(of: &str, size: usize) -> Option<String> {
     let text = HOP.replace("bw=50\n", &format!("bw=50\n  memory ram of {of}  dram size={size}KiB\n")).replace("  return y, z", "  chip:h2: hop z[a/chip] → w : {a:4/chip} f64  after(chip:h1)\n  return y, z, w").replace("a:4", "a:512");
     // it keeps ME4
@@ -390,11 +390,11 @@ fn room_for_lines_that_overlap(of: &str, size: usize) -> Option<String> {
     Some(got.swap_remove(0).unwrap_err().to_string())
 }
 
-/// In random plans whose lines take random times, no device ever has more than was counted, and in some plans as much. A loop is one line here, with what is around it and
+/// In random plans whose lines take random times, no device ever has more than was counted, and at some time as much if there are no loops. A loop is one line here, with what is around it and
 /// what it makes. What is in its rounds is counted, and not seen.
 #[test]
 fn no_device_has_more_than_was_counted() {
-    let (mut plans, mut reached) = (0, 0);
+    let mut plans = 0;
     for seed in 0..200 {
         let text = Plan::text_of(seed, if seed % 2 == 0 { 6 } else { 9 }).replace("bw=50\n", "bw=50\n  memory ram of chip  dram size=1MiB\n");
         let program = &programs(&text)[(seed % 4) as usize];
@@ -408,7 +408,9 @@ fn no_device_has_more_than_was_counted() {
         }
         let queued: Vec<Queued> = steps.iter().zip(&before).map(|(s, before)| Queued { line: &s.placed, before, makes: true }).collect();
         let count = |d: &moonlet::Digit| program.machine.pieces(std::slice::from_ref(d)).ok();
-        let counted = busiest(&program.memories, &count, &queued, &program.returns).unwrap()[0].bytes;
+        let counted = busiest(&program.memories, &count, &queued, &program.returns).unwrap().swap_remove(0);
+        assert_eq!(counted.values.iter().map(|v| v.bytes()).sum::<u64>(), counted.bytes, "seed {seed}\n{text}");
+        let counted = counted.bytes;
 
         let bytes = |ty: &moonlet::Type, split: &dyn Fn(&moonlet::Axis) -> Vec<moonlet::Digit>| {
             ty.axes.iter().map(|a| a.size.most().unwrap().div_ceil(split(a).iter().map(|d| count(d).unwrap_or(4)).product())).product::<usize>() as u64 * 4
@@ -445,10 +447,10 @@ fn no_device_has_more_than_was_counted() {
         assert!(most <= counted, "seed {seed}: {most} and not at most {counted}\n{text}");
         if !text.contains("loop ") {
             plans += 1;
-            reached += usize::from(most == counted);
+            assert_eq!(most, counted, "seed {seed}\n{text}");
         }
     }
-    assert!(reached * 5 > plans, "{reached} of {plans}");
+    assert_eq!(plans, 100);
 }
 
 /// Device 0 sends `x`, and does not have the `z` that it becomes on device 1.

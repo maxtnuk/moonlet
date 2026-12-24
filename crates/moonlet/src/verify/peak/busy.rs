@@ -1,5 +1,6 @@
 //! [`busiest`]: what a device needs of its memories if it computes while it communicates.
 
+use super::moments::Queues;
 use super::walk::{Queued, Walk};
 use super::{highest, Held};
 use crate::error::FilledError;
@@ -19,7 +20,8 @@ pub struct Busiest<'a> {
 }
 
 /// The most that one device can have in each memory that the program fills, if it does its `lines` as `moonlet run --overlap` does: each begins as soon as those
-/// before it have ended. It is counted as for a loop with `ahead` (SPEC 3.10): however long the communication takes, there is never more.
+/// before it have ended. However long the communication takes, there is never more, and outside of loops there can be as much. What is in a loop with `ahead` is
+/// counted as in SPEC 3.10, which can be too much, and so is everything if there are too many moments to go through.
 ///
 /// The rule ME4 is about lines that are done one after the other. So a program can keep it and still need more here.
 ///
@@ -27,12 +29,17 @@ pub struct Busiest<'a> {
 pub fn busiest<'a>(memories: &'a [MemoryLine], count: &dyn Fn(&Digit) -> Option<usize>, lines: &[Queued<'a>], returns: &[ValueName]) -> Result<Vec<Busiest<'a>>, FilledError> {
     let mut walk = Walk::new(memories, count, 0);
     let mut done = || walk.queues(lines, returns);
-    done().map_err(|f| FilledError::Line { at: Box::new(f.at.expect("a line is named")), reason: f.detail })?;
+    let overlap = done().map_err(|f| FilledError::Line { at: Box::new(f.at.expect("a line is named")), reason: f.detail })?;
     let (steps, spans) = walk.end(&[]);
     let one = vec![1; spans.owners.len()];
     let filled = memories.iter().enumerate().filter(|(_, m)| m.kind.filled_by() == FilledBy::Program);
     Ok(filled.filter_map(|(m, memory)| {
         let (i, bytes) = highest(&spans.during(m, &one));
+        // both counts are never too low. The second one takes a loop as one line
+        let every = memory.from.is_none().then(|| Queues::new(lines, &overlap, &spans.all, m)?.most()).flatten();
+        if let Some(most) = every.filter(|e| e.bytes <= bytes as u128) {
+            return Some(Busiest { memory, bytes: most.bytes as u64, at: steps.get(most.step)?.round.at(), values: Held::sorted(most.there.iter().map(|v| spans.all[*v].held(1))) });
+        }
         Some(Busiest { memory, bytes, at: steps.get(i)?.round.at(), values: spans.at(m, &one, i) })
     }).collect())
 }
@@ -75,6 +82,7 @@ program
         let found = busiest(&file.topology.memories, &|d| levels.count(d), &queued, &file.sections[0].returns).unwrap();
         // the lines can also be done one after the other
         assert!(found.iter().zip(&report.peaks).all(|(b, p)| b.memory.name == p.memory && b.bytes >= p.bytes));
+        assert!(found.iter().all(|b| b.values.iter().map(Held::bytes).sum::<u64>() == b.bytes), "{found:?}");
         found.into_iter().map(|b| (b.bytes, b.at.to_string())).collect()
     }
 
@@ -112,5 +120,32 @@ program
   return {returns}
 ");
         most(&program)[0].0
+    }
+
+    /// Nobody needs x after the first round, so only two values are there at a time.
+    #[test]
+    fn a_loop_that_carries_a_value() {
+        let program = "  chip:ld1: load x ← ext → x : {h:64} f32 ^
+  chip:lp1: loop i:3 carry a=x → y : {h:64} f32 ^  after(chip:ld1)
+    chip:e1: silu a[h] → b : {h:64} f32 ^
+    yield b
+  return y
+";
+        assert_eq!(most(program)[0], (2 * 256, "chip:e1".to_string()));
+    }
+
+    /// Three messages, one after the other, whose results nobody reads but the last one. Only one of them is there at a time, and each value by itself could be
+    /// there with most others. x, y and p have 128 bytes, and a, b and c 256.
+    #[test]
+    fn messages_that_cannot_be_there_together() {
+        let program = "  chip:ld1: load x ← ext → x : {h:64/chip} f32
+  chip:e1: silu x[h/chip] → p : {h:64/chip} f32  after(chip:ld1)
+  nvswitch:g1: all_gather p group=chip axis=h order=[0 1] → a : {h:64} f32 ^  after(chip:e1)
+  nvswitch:g2: all_gather p group=chip axis=h order=[0 1] → b : {h:64} f32 ^  after(chip:e1)
+  nvswitch:g3: all_gather x group=chip axis=h order=[0 1] → c : {h:64} f32 ^  after(chip:ld1)
+  chip:e2: silu x[h/chip] → y : {h:64/chip} f32  after(chip:ld1)
+  return c
+";
+        assert_eq!(most(program)[0], (3 * 128 + 256, "chip:e2".to_string()));
     }
 }
