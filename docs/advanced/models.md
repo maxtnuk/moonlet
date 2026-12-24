@@ -1,6 +1,6 @@
 # Larger models
 
-[Write a model](../models.md) has one function with a few products. These pages have what larger models need besides:
+[Write a model](../models.md) has one function with a few products. These pages have what larger models need besides. They begin with Python where there is a way, and show the text that comes out:
 
 | You want to | Read |
 |---|---|
@@ -19,35 +19,24 @@
 
 ## Weights in a group
 
-Larger models have too many weights to list them in every function. `params` gives a group of them a name, and `dim` has the sizes for the whole file:
+Larger models have too many weights to list them in every function. In Python, a class with `Params` [gives a group of them a name](../python.md). In the text this is `params`, and `dim` has the sizes for the whole file.
+
+A plan has no groups. There, the weight `gate` in the group `p` is `p_gate`. `flat()` shows the model with these names, one computation in each line:
 
 ```console
-$ cp -r crates/frontend/logical/examples models && cd models
-$ cat mlp.logical.moonlet
-dim tok:8, hidden:4, ffn:16
-
-params Mlp:
-  gate, up : {hidden, ffn}
-  down     : {ffn, hidden}
-
-mlp(x : {tok, hidden}, p : Mlp):
-  gate = silu(x *[hidden] p.gate)
-  return (gate * (x *[hidden] p.up)) *[ffn] p.down
-```
-
-`moonlet show` prints one computation per line, with the names that the inputs have in a plan:
-
-```console
-$ moonlet show mlp.logical.moonlet
+$ cd crates/frontend/python/examples && python -c "
+> from mlp import mlp
+> from moonlet.model import build
+> print(build(mlp, {'tok': 8, 'hidden': 4, 'ffn': 16}).flat(), end='')"
 mlp(x : {tok:8, hidden:4} f32,
     p_gate : {hidden:4, ffn:16} f32,
     p_up : {hidden:4, ffn:16} f32,
     p_down : {ffn:16, hidden:4} f32):
-  gate_gate = x ·[hidden] p_gate
-  gate = silu(gate_gate)
-  up = x ·[hidden] p_up
-  mul = gate ⊙ up
-  mlp = mul ·[ffn] p_down
+  h_gate = x ·[hidden] p_gate
+  h_silu = silu(h_gate)
+  h_up = x ·[hidden] p_up
+  h = h_silu ⊙ h_up
+  mlp = h ·[ffn] p_down
   return mlp
 ```
 
@@ -57,4 +46,4 @@ The names of the values come from the text around them, so they stay when you ad
 
 To translate a PyTorch module there is [the skill `pytorch-to-moonlet`](../../skills/pytorch-to-moonlet/SKILL.md).
 
-More examples: [Llama 3](../../crates/frontend/logical/examples/llama3-8b.logical.moonlet), with positions, layers and an MLP; [two kinds of layers](../../crates/frontend/logical/examples/mixed-layers.logical.moonlet); [the same function with another axis](../../crates/frontend/logical/examples/mlp-twice.logical.moonlet); [mixture of experts](../../crates/frontend/logical/examples/moe.logical.moonlet); [a cache](../../crates/frontend/logical/examples/decode.logical.moonlet).
+Larger texts to read: [Llama 3](../../crates/frontend/logical/examples/llama3-8b.logical.moonlet), with positions, layers and an MLP; [two kinds of layers](../../crates/frontend/logical/examples/mixed-layers.logical.moonlet); [the same function with another axis](../../crates/frontend/logical/examples/mlp-twice.logical.moonlet); [mixture of experts](../../crates/frontend/logical/examples/moe.logical.moonlet); [a cache](../../crates/frontend/logical/examples/decode.logical.moonlet).
