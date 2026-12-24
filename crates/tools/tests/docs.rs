@@ -104,14 +104,15 @@ fn run_in(dir: &Path, start: &Path, scripts: &[&str]) -> Vec<String> {
 
 #[test]
 fn commands_print_what_the_documents_show() {
-    let numpy = python_has("numpy");
+    let (numpy, package) = (python_has("numpy"), has_package());
     let mut wrong = String::new();
     for (k, (path, start)) in pages().iter().enumerate() {
         let text = read(path);
         let mut page = parts(&text);
         let mut shown = commands(&mut page);
-        // those with `python` need the package, and are run by its own tests
-        let skip = |script: &str| !numpy && script.starts_with("python3 ") || script.starts_with("python ");
+        // the pages about Python start in the folder of the package, and are run by its own tests
+        let package = package && !path.strip_prefix(start.join("docs")).is_ok_and(|p| p.starts_with("python") || p == Path::new("python.md"));
+        let skip = |script: &str| !numpy && script.starts_with("python3 ") || !package && script.starts_with("python ");
         let scripts: Vec<&str> = shown.iter().map(|(_, s, _)| if skip(s) { ":\n" } else { s }).collect();
         let printed = run(&format!("docs-{k}"), start, &scripts);
         assert_eq!(printed.len(), scripts.len(), "{}: the shell stopped early", path.display());
@@ -144,6 +145,58 @@ fn the_book_has_all_pages() {
     for (title, page) in summary.lines().filter_map(title).filter(|(_, page)| !page.is_empty()) {
         assert_eq!(read(&docs.join(&page)).lines().next(), Some(format!("# {title}").as_str()), "{page}");
     }
+}
+
+/// Before the group "Advanced", a reader sees Python and pictures. These pages still show the files behind a plan, and only these may.
+const WITH_FILES: &[&str] = &[
+    "README.md",
+    "install.md",
+    "models.md",
+    "topologies.md",
+    "placements.md",
+    "placements/levels.md",
+    "placements/mistakes.md",
+    "plan.md",
+    "plan/states.md",
+    "plan/page.md",
+    "running.md",
+    "pytorch.md",
+    "pytorch/model.md",
+    "pytorch/names.md",
+    "pytorch/answers.md",
+    "pytorch/weights.md",
+    "examples/attention.md",
+    "examples/cache.md",
+    "examples/convolution.md",
+    "examples/moe.md",
+    "examples/linear-attention.md",
+    "examples/pytorch-module.md",
+    "examples/missing-all-reduce.md",
+    "examples/bias-twice.md",
+];
+
+#[test]
+fn files_behind_a_plan_are_only_under_advanced() {
+    let docs = root().join("docs");
+    let summary = read(&docs.join("SUMMARY.md"));
+    let first = summary.split_once("\n# Advanced\n").expect("the group has this name").0;
+    let pages = first.lines().filter_map(|l| l.trim_start().strip_prefix("- [")?.split_once("](")?.1.strip_suffix(')'));
+    let with: Vec<&str> = pages.filter(|p| read(&docs.join(p)).split("```").skip(1).step_by(2).flat_map(str::lines).any(is_of_a_file)).collect();
+    assert_eq!(with, WITH_FILES, "left: the pages before Advanced that show such a file. Write it in Python, or change the list");
+}
+
+/// Whether a line is from a model, a topology, a placement or a plan as text, or names a file with one.
+fn is_of_a_file(line: &str) -> bool {
+    let sized = |l: &str| l.split('{').skip(1).any(|s| s.split_once(':').is_some_and(|(axis, size)| axis.chars().all(|c| c.is_alphanumeric() || c == '_') && size.starts_with(|c: char| c.is_ascii_digit())));
+    line.starts_with("level ") || line.starts_with("place ") || line.contains("*[") || line.contains(" ← ") || line.contains(".moonlet") || sized(line)
+}
+
+#[test]
+fn what_is_of_a_file() {
+    let from = ["level node = chip × 2  nvswitch", "place mlp on G:", "  y = wide *[ffn] down", "  chip:ld1: load x ← ext → x : {tok:8} f32 ^", "$ cat mlp.logical.moonlet", "  x : {hidden:4/chip} f32"];
+    assert!(from.iter().all(|l| is_of_a_file(l)));
+    let python = ["model = build(mlp, {\"tok\": 8})", "def f[tok](x: {tok, hidden}, up: {hidden, ffn}):", "from moonlet.placement import Placement", "placement = Placement(model, chips, {\"chip\": \"ffn\"})", "print(f\"{n:.4f}\")", "$ moonlet run --help"];
+    assert_eq!(python.iter().filter(|l| is_of_a_file(l)).collect::<Vec<_>>(), Vec::<&&str>::new());
 }
 
 /// Each command has a page that shows its `--help`, which is run like all commands of the documents.
@@ -336,11 +389,11 @@ fn wrong_moments(text: &str, page: &[Shown]) -> Vec<String> {
 /// text after it, are of the page.
 #[test]
 fn moments_are_those_of_the_pages() {
-    let (mut wrong, mut all) = (vec![], vec![]);
+    let (mut wrong, mut all, package) = (vec![], vec![], has_package());
     for (path, start) in pages() {
         let text = read(&path);
         let shown: Vec<(&str, &str)> = text.split("\n<!-- page: ").skip(1).map(|p| p.split_once(" -->\n").unwrap()).collect();
-        if shown.is_empty() {
+        if shown.is_empty() || !package && text.contains("\n$ python ") {
             continue;
         }
         let dir = folder(&format!("moments-{}", all.len()));
@@ -365,6 +418,14 @@ fn moments_are_those_of_the_pages() {
     all.sort();
     all.dedup();
     assert!(many > 10 && all.len() == many, "each page has a name of its own: {all:?}");
+}
+
+/// Whether `python` has the package `moonlet` of this repository, which has a part in Rust. In CI it must have it.
+fn has_package() -> bool {
+    let o = Command::new("python").args(["-c", "import numpy, moonlet.placement"]).output();
+    let has = o.as_ref().is_ok_and(|o| o.status.success());
+    assert!(has || std::env::var_os("CI").is_none(), "python cannot import moonlet, and in CI no test may be left out: {o:?}");
+    has
 }
 
 fn files_here(dir: &Path) -> Vec<PathBuf> {
@@ -472,10 +533,11 @@ fn pytorch_runs_the_llama_example() {
 /// What is shown of the Python files must be in them.
 #[test]
 fn python_of_the_examples() {
-    let sources: String = ["llama-mlp", "decayed-sum"].iter().flat_map(|d| files(&root().join("examples").join(d), &[".py"])).map(|p| read(&p)).collect();
-    let pages: Vec<String> = ["docs/pytorch", "docs/examples"].iter().flat_map(|d| files(&root().join(d), &[".md"])).chain(["docs/pytorch.md", "README.md"].map(|p| root().join(p))).map(|p| read(&p)).collect();
+    let folders = ["examples/llama-mlp", "examples/decayed-sum", "crates/frontend/python/examples"];
+    let sources: String = folders.iter().flat_map(|d| files(&root().join(d), &[".py"])).map(|p| read(&p)).collect();
+    let pages: Vec<String> = ["docs/pytorch", "docs/examples"].iter().flat_map(|d| files(&root().join(d), &[".md"])).chain(["docs/pytorch.md", "docs/getting-started.md", "README.md"].map(|p| root().join(p))).map(|p| read(&p)).collect();
     let shown: Vec<&str> = pages.iter().flat_map(|p| p.split("```python\n").skip(1)).map(|p| p.split("```").next().unwrap()).collect();
-    assert_eq!(shown.len(), 10);
+    assert_eq!(shown.len(), 11);
     shown.iter().for_each(|s| assert!(sources.contains(s), "in no file:\n{s}"));
 }
 
