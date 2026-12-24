@@ -83,6 +83,18 @@ impl Work<'_> {
         self.body.steps.push(Step::Gather { from: v, makes, how, asked });
         makes
     }
+
+    /// Whether only the devices with some of the layers have a value, because it is a part of a layer or is computed from one.
+    pub(super) fn comes_from_layers(&self, plan: &Plan, v: ValueId) -> bool {
+        // all devices load an input that all layers read
+        let Some(k) = self.body.steps.iter().position(|s| s.makes().contains(&v)) else { return false };
+        let from = |v: &ValueId| self.comes_from_layers(plan, *v);
+        match &self.body.steps[k] {
+            Step::Repeat(r) => plan.divides_layers(r.axis) || r.first.iter().any(from) || r.others.iter().any(|a| from(&a.value())),
+            Step::Pad { from: v, .. } | Step::Gather { from: v, .. } => from(v),
+            Step::Compute { reads, .. } => plan.layer(&self.function.steps[self.body.origins[k]]).is_some() || reads.iter().any(from),
+        }
+    }
 }
 
 #[cfg(test)]
