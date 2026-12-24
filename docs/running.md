@@ -55,6 +55,7 @@ $ python3 -c "
 (8, 16) True
 ```
 
+- **`moonlet run` and `build` also take the system file itself**, `moonlet run examples/matmul-2-chips.system.moonlet …`. They split it into a temporary folder.
 - **Inputs and results are NumPy files** (`.npy`, little-endian, C order). The input folder has one file per loaded value, with the whole value. Its numbers must be ones that the [element type](../SPEC.md#38-element-types) of the value has: for `bf16`, they are rounded before they are saved. NumPy itself computes in `f64`, so for an `f32` value save `x.astype(np.float32)`. `y.device1.npy` is what device 1 returned. `y.npy` is put together from all pieces, and copies that should be equal are compared bit by bit. With `return y, z` there are such files for each of the two.
 - **An axis can have an upper bound**, `dim tok: ..4096` in the model. Then the same program runs with inputs of any size from 1 to 4096. Every device reads the size from the heads of the input files, so it needs those files. All inputs with the axis must agree, and devices that found different sizes do not start together.
 - **Mistakes are found before anything starts** if possible: files that do not belong together, a missing or wrongly shaped input, an instruction that the backend cannot execute. If a device fails later, the others stop with an error that names it, and no process is left behind.
@@ -116,7 +117,7 @@ device 1: y → alone-built/y.device1.npy
 
 ## Other memories
 
-A value can be in [another memory](reading-the-ir.md) than the default one, as `x.s : {tok:64, h:512/core} f32 in scratch`. The CPU has no such memory. `moonlet run`, `build`, `compare` and `time` put the value into ordinary memory and say so once, on the standard error:
+A value can be in [another memory](reading-the-ir.md) than the default one, as `x.s : {tok:64, h:512/core} f32 in scratch`. The CPU has no such memory. `moonlet run`, `build` and `compare` put the value into ordinary memory and say so once, on the standard error:
 
 ```text
 note: ordinary memory stands for scratch: the values are right, but sizes are not enforced and times are not real
@@ -132,7 +133,7 @@ A loop that [goes through a value piece by piece](reading-the-ir.md#piece-by-pie
 - **A sum** `+i` is rounded after every round, so its last digits can differ from those of the same sum without a loop.
 - **What a round makes for itself** is freed when nobody in the round reads it any more, so a small memory is free again for the next round.
 
-`moonlet time` measures such a loop as one line. `moonlet build` refuses it so far. For such a `repeat`, compile without `--loops` to build it.
+`moonlet run --times` measures such a loop as one line. `moonlet build` refuses it so far. For such a `repeat`, compile without `--loops` to build it.
 
 ## Different kinds of devices
 

@@ -53,9 +53,7 @@ $ cat one-chip.topo.moonlet
 level chip device
 level node = chip × 1  nvswitch bw=900
 $ moonlet compile one-chip.place.moonlet -o one-chip.system.moonlet
-$ moonlet split one-chip.system.moonlet -o one-chip
-one-chip: p0.prog run.plan system.moonlet
-$ moonlet run one-chip --inputs inputs --results out
+$ moonlet run one-chip.system.moonlet --inputs inputs --results out
 1 devices, one process each: 2104806
 mlp : {tok:6, hidden:4} f32 ^ → out/mlp.npy
 $ python3 -c "

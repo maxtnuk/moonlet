@@ -4,7 +4,7 @@ use super::args::{Args, Opt};
 use super::kind::Kind;
 use super::Command;
 use crate::error::Error;
-use crate::model::{Found, Sources, TextFile};
+use crate::model::{Found, Programs, Sources, TextFile};
 use crate::{or_print, read, show, why};
 use moonlet::{SystemFile, Topology};
 use moonlet_compile::Placement;
@@ -69,13 +69,13 @@ A model: one computation in each line. A topology: its levels, binaries and text
             (Kind::System | Kind::Folder, None) => {
                 let device = a.get("--device").map(|n| n.parse().map_err(|_| Error::DeviceNumber { given: n.to_string() })).transpose()?;
                 let w = a.width()?;
-                let files = if kind == Kind::Folder {
-                    let files = read_folder(file)?;
-                    moonlet_split::join(&files).map(|_| files)
-                } else {
-                    moonlet_split::split(&read(file)?)
-                };
-                or_print(files.map_err(Error::file(file)).and_then(|files| show::run(file, &files, device, w)))
+                let programs = Programs::read(file).and_then(|p| {
+                    if kind == Kind::Folder {
+                        moonlet_split::join(&p.files).map_err(Error::file(file))?;
+                    }
+                    Ok(p)
+                });
+                or_print(programs.and_then(|p| show::run(file, &p.files, device, w)))
             }
         };
         shown.iter().for_each(|text| print!("{text}"));

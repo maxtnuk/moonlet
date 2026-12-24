@@ -1,13 +1,15 @@
-//! `moonlet run`: all devices of a folder on this computer, or one of them.
+//! `moonlet run`: all devices of a system on this computer, or one of them.
 
 use crate::or_print;
 use crate::error::Error;
-use crate::trial::{compare, time};
+use crate::model::Programs;
+use crate::trial::{compare, time, Inputs};
 use super::args::{Args, Opt};
+use super::kind::Kind;
 use super::Command;
 use moonlet::Name;
 use moonlet_cpu::Cpu;
-use moonlet_device::{read_folder, Folders, Others, Parts, Planned, Start};
+use moonlet_device::{Folders, Others, Parts, Planned, Start};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -18,13 +20,14 @@ impl Command for Run {
         "run"
     }
     fn about(&self) -> &'static str {
-        "the programs of a folder of split, one process for each device"
+        "a system on this computer, with one process for each device; with --times, how long each line takes"
     }
     fn usage(&self) -> &'static [&'static str] {
         &[
-            "<folder> --inputs <folder> --results <new folder> [--built <folder>] [--device-program <kind>=<file>] … [--record <new folder>] [--timeout <seconds>]",
-            "<folder> --inputs <folder> --results <folder> --device <number> --join <address> [--record <folder>] [--timeout <seconds>]",
-            "<folder> --inputs <folder> --results <folder> --device <number> --replay <recording>",
+            "<system file or folder> --inputs <folder> --results <new folder> [--built <folder>] [--device-program <kind>=<file>] … [--record <new folder>] [--timeout <seconds>]",
+            "<system file or folder> --times (--inputs <folder> | --random <seed>) [--repeat <number>] [--results <new folder>]",
+            "<system file or folder> --inputs <folder> --results <folder> --device <number> --join <address> [--record <folder>] [--timeout <seconds>]",
+            "<system file or folder> --inputs <folder> --results <folder> --device <number> --replay <recording>",
         ]
     }
     fn options(&self) -> &'static [Opt] {
@@ -35,23 +38,33 @@ impl Command for Run {
             Opt::value("--device-program", "kind>=<file", "another program for the devices of one kind").many(),
             Opt::value("--record", "new folder", "also writes what every device received"),
             Opt::value("--timeout", "seconds", "how long the devices may take to meet, 30 if this is left out"),
+            Opt::flag(TIMES, "how long every line takes on every device; the last line is JSON"),
+            Opt::value("--random", "seed", "random inputs, for --times"),
+            Opt::value(time::REPEAT, "number", "so many runs for --times, 10 if this is left out"),
             Opt::value("--device", "number", "be only this device"),
             Opt::value("--join", "address", "where device 0 listens"),
             Opt::value("--replay", "recording", "take what the others send from a recording"),
             Opt::hidden(compare::VALUES),
-            Opt::hidden(time::TIMES),
-            Opt::hidden(time::REPEAT),
+            Opt::hidden(time::MEASURE),
         ] }
     }
     fn more(&self) -> &'static str {
         "\
-Without --device it starts all devices on this computer, and puts the results together."
+A folder is one that moonlet split wrote. A system file is split into a temporary folder.
+Without --device it starts all devices, and puts the results together."
     }
     fn run(&self, a: &Args) -> Result<bool, Error> {
-        let [dir] = a.files(["folder"])?;
+        let [system] = a.files(["system file or folder"])?;
+        if a.has(TIMES) {
+            return times(system, a);
+        }
+        let measured = a.given(time::MEASURE);
+        if let Some(o) = ["--random", time::REPEAT].into_iter().find(|o| a.given(o) && !measured) {
+            return Err(Error::Usage { why: format!("{o} is only for {TIMES}") });
+        }
         a.need("--inputs")?;
         a.need("--results")?;
-        let watched = [compare::VALUES, time::TIMES, time::REPEAT].iter().any(|o| a.given(o));
+        let watched = measured || a.given(compare::VALUES);
         let mut others = DevicePrograms::new();
         for p in a.all("--device-program") {
             let (kind, file) = p.split_once('=').and_then(|(k, f)| Some((Name::new(k)?, f))).ok_or_else(|| Error::DeviceProgram { given: p.clone() })?;
@@ -60,14 +73,19 @@ Without --device it starts all devices on this computer, and puts the results to
             }
         }
         let o = moonlet_device::Options::read(&a.named, &super::usage(self))?;
-        let parts = || -> Result<Parts, Error> { Ok(Parts::read(dir, &read_folder(dir)?)?) };
+        Kind::system(system)?;
+        if o.device.is_none() {
+            o.folders.are_new()?;
+        }
+        let parts = |p: &Programs| -> Result<Parts, Error> { Ok(Parts::read(system, &p.files)?) };
         let done = match (o.device, a.get("--built")) {
-            (None, built) if !watched => parts().and_then(|p| {
+            (None, built) if !watched => Programs::read(system).and_then(|programs| {
+                let p = parts(&programs)?;
                 // what the other programs do with memories is for them to say
-                moonlet_device::Planned::say_imitated(p.devices.iter().filter(|d| !others.contains_key(&d.kind)));
-                all(dir, &p, &o.folders, built.map(Path::new), &others)
+                Planned::say_imitated(p.devices.iter().filter(|d| !others.contains_key(&d.kind)));
+                all(&programs.on_disk()?.dir, &p, &o.folders, built.map(Path::new), &others)
             }),
-            (Some((device, from)), None) if others.is_empty() => parts().and_then(|p| device_run(&p, device, &from, &o.folders, &a.named)).map_err(Error::device(device)),
+            (Some((device, from)), None) if others.is_empty() => Programs::read(system).and_then(|programs| device_run(&parts(&programs)?, device, &from, &o.folders, &a.named)).map_err(Error::device(device)),
             // one device with another program is started as that program, and only the commands that need values or times ask for them
             _ => return Err(Error::Usage { why: "these options do not go together".to_string() }),
         };
@@ -75,15 +93,36 @@ Without --device it starts all devices on this computer, and puts the results to
     }
 }
 
-/// Is one device. `moonlet compare` and `moonlet time` start it with an option of their own, which says what else to write.
+const TIMES: &str = "--times";
+
+/// Runs a system several times, and says how long each line took.
+fn times(system: &str, a: &Args) -> Result<bool, Error> {
+    if let Some(o) = a.options().find(|o| ![TIMES, "--inputs", "--random", time::REPEAT, "--results"].contains(o)) {
+        return Err(Error::Usage { why: format!("{o} does not go with {TIMES}") });
+    }
+    let repeat = a.get(time::REPEAT).map_or(Ok(time::RUNS), |n| n.parse().ok().filter(|n| *n > 0).ok_or_else(|| Error::Repeat { given: n.to_string() }))?;
+    let inputs = a.inputs()?;
+    if matches!(&inputs, Inputs::Seeds(s) if s.len() != 1) {
+        return Err(Error::OneSeed);
+    }
+    Kind::system(system)?;
+    let results = a.get("--results").map(Path::new);
+    if let Some(there) = results.filter(|r| r.exists()) {
+        return Err(moonlet_device::OptionsError::Exists { path: there.into() }.into());
+    }
+    let done = Programs::read(system).and_then(|p| time::run(&p, &inputs, repeat, results));
+    Ok(or_print(done).is_some())
+}
+
+/// Is one device. `moonlet compare` and `moonlet run --times` start it with an option of their own, which says what else to write.
 fn device_run(p: &Parts, device: usize, from: &Others, folders: &Folders, named: &BTreeMap<String, String>) -> Result<(), Error> {
     let program = || p.devices.get(device).map(|d| &d.program).ok_or(Error::NoDevice { devices: p.devices.len() });
     if let Some(values) = named.get(compare::VALUES) {
         let mut keep = compare::Keep::new(program()?, Path::new(values), device)?;
         return Ok(p.run_with(device, from, folders, &Cpu, |ready, net| Ok(ready.watched(net, &mut keep)?))?);
     }
-    if let Some(times) = named.get(time::TIMES) {
-        let repeat = named.get(time::REPEAT).and_then(|n| n.parse().ok()).ok_or(Error::Together { option: time::TIMES, other: time::REPEAT })?;
+    if let Some(times) = named.get(time::MEASURE) {
+        let repeat = named.get(time::REPEAT).and_then(|n| n.parse().ok()).ok_or(Error::Together { option: time::MEASURE, other: time::REPEAT })?;
         let (devices, lines) = (p.devices.len(), program()?.steps.len());
         return Ok(p.run_with(device, from, folders, &Cpu, |ready, net| time::measure(ready, net, (device, devices), lines, repeat, Path::new(times)))?);
     }

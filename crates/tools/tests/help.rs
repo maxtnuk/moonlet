@@ -23,7 +23,7 @@ fn every_command_says_how_to_call_it_and_nothing_of_the_others() {
         let usage: Vec<_> = out.lines().filter_map(|l| l.strip_prefix("  moonlet ")).collect();
         assert!(!usage.is_empty() && usage.iter().all(|u| u.split(' ').next() == Some(c)), "{out}");
         // an option for processes that `moonlet` starts is nothing for people
-        assert!(!out.contains("--values"), "{out}");
+        assert!(!out.contains("--values") && !out.contains("--measure"), "{out}");
     }
 }
 

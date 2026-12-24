@@ -160,9 +160,7 @@ same
 You can also run it on this computer, with one process for each device. The inputs are NumPy files with the whole values:
 
 ```console
-$ moonlet split rack.system.moonlet -o parts
-parts: p0.prog run.plan system.moonlet
-$ moonlet run parts --inputs inputs --results out
+$ moonlet run rack.system.moonlet --inputs inputs --results out
 4 devices, one process each: 1956473 1956475 1956476 1956477
 mlp : {tok:8, hidden:4} f32 ^ → out/mlp.npy
 $ python3 -c "

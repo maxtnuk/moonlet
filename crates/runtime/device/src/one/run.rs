@@ -1,6 +1,6 @@
 //! One device of a run.
 
-use crate::Error;
+use crate::{Error, OptionsError};
 use moonlet_runtime::{npy, Format, Reason, Record, Replay, Tensor, Transport};
 use moonlet_split::Fingerprint;
 use moonlet_tcp::{Host, Run, Tcp};
@@ -25,6 +25,14 @@ pub struct Folders {
 }
 
 impl Folders {
+    /// An error if a folder that is to be written is there already. Devices that are started one by one share theirs, so this is for a run of all.
+    pub fn are_new(&self) -> Result<(), OptionsError> {
+        match [Some(&self.results), self.record.as_ref()].into_iter().flatten().find(|p| p.exists()) {
+            Some(p) => Err(OptionsError::Exists { path: p.clone() }),
+            None => Ok(()),
+        }
+    }
+
     /// The file for one device's piece of a value that is returned.
     pub fn piece(&self, value: impl Display, device: usize) -> PathBuf {
         self.results.join(format!("{value}.device{device}.npy"))

@@ -51,7 +51,7 @@ fn a_recording_must_fit() {
     let args = |out: &str, recording: &str| said(&["run", s(&parts), "--inputs", s(&inputs), "--results", s(&dir.join(out)), "--record", s(&dir.join(recording))]);
     assert_eq!(args("out", "recording").0, 0);
     let (code, out) = args("out2", "recording");
-    assert!(code == 1 && out.contains("recording already exists") && !dir.join("out2").exists(), "{out}");
+    assert!(code == 2 && out.contains("recording already exists") && !dir.join("out2").exists(), "{out}");
 
     // what the device received decides the result, so the recording is really used
     let received = dir.join("recording/device1/nvswitch.ar1.npy");

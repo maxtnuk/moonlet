@@ -290,7 +290,7 @@ fn times_of_a_loop() {
     let dir = folder("pieces-time");
     let file = dir.join("s.system.moonlet");
     std::fs::write(&file, format!("{TOP}{LAYERS_IN_PIECES}")).unwrap();
-    let (code, out, err) = moonlet(&["time", file.to_str().unwrap(), "--random", "1", "--repeat", "2"]);
+    let (code, out, err) = moonlet(&["run", "--times", file.to_str().unwrap(), "--random", "1", "--repeat", "2"]);
     assert_eq!((code, err.as_str()), (0, ""), "{out}");
     let last = out.lines().last().unwrap();
     // 8 cells each of x, y and w@l, and 2 each of s, b, h and p, with 8 bytes in a cell

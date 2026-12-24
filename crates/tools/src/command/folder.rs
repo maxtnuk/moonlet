@@ -4,7 +4,9 @@ use crate::{or_print, read};
 use crate::error::Error;
 use super::args::{Args, Opt};
 use super::Command;
-use moonlet_device::{read_folder, write_folder, Parts};
+use super::kind::Kind;
+use crate::model::Programs;
+use moonlet_device::{write_folder, Parts};
 use std::path::Path;
 
 pub struct Split;
@@ -46,10 +48,10 @@ impl Command for Build {
         "build"
     }
     fn about(&self) -> &'static str {
-        "an executable from each program of a folder of split"
+        "an executable for each device; those that do the same share one"
     }
     fn usage(&self) -> &'static [&'static str] {
-        &["<folder> -o <new folder> [--moonlet <folder>]"]
+        &["<system file or folder> -o <new folder> [--moonlet <folder>]"]
     }
     fn options(&self) -> &'static [Opt] {
         const { &[
@@ -59,17 +61,18 @@ impl Command for Build {
     }
     fn more(&self) -> &'static str {
         "\
-It needs cargo and the source of Moonlet."
+It needs cargo and the source of Moonlet. moonlet run --built starts the executables."
     }
     fn run(&self, a: &Args) -> Result<bool, Error> {
-        let ([dir], out) = (a.files(["folder"])?, Path::new(a.need("-o")?));
+        let ([system], out) = (a.files(["system file or folder"])?, Path::new(a.need("-o")?));
         if out.exists() {
             return Err(moonlet_device::Error::NotWritten { path: out.into() }.into());
         }
         let library = moonlet_codegen::Library::find(a.get("--moonlet").map(Path::new))?;
-        let files = read_folder(dir)?;
-        let Some(sources) = or_print(moonlet_codegen::Sources::of(&files).map_err(Error::file(dir))) else { return Ok(false) };
-        moonlet_device::Planned::say_imitated(&Parts::read(dir, &files)?.devices);
+        Kind::system(system)?;
+        let Some(programs) = or_print(Programs::read(system)) else { return Ok(false) };
+        let Some(sources) = or_print(moonlet_codegen::Sources::of(&programs.files).map_err(Error::file(system))) else { return Ok(false) };
+        moonlet_device::Planned::say_imitated(&Parts::read(system, &programs.files)?.devices);
         let built = or_print(sources.build(&library, out).map_err(Error::from));
         built.iter().for_each(|names| println!("{}: {}", out.display(), names.join(" ")));
         Ok(built.is_some())

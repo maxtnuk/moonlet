@@ -1,4 +1,4 @@
-//! `moonlet time`: how long every instruction takes on every device.
+//! `moonlet run --times`: how long every instruction takes on every device.
 //!
 //! Every device repeats its program in one process ([`measure()`]) and writes when each line began and ended. All devices are on one computer,
 //! so these times can be compared, and [`rows`] uses that to tell waiting from moving.
@@ -8,7 +8,8 @@ use crate::trial::{Given, Inputs, Work};
 use held::held;
 use measure::{file, Clock, Times};
 use moonlet_cpu::Cpu;
-use moonlet_device::{read_folder, Start};
+use crate::model::Programs;
+use moonlet_device::Start;
 use moonlet_utils::json::{list, or_null, text};
 use rows::{micros, Does, TimeRow, Spread};
 use std::path::Path;
@@ -17,23 +18,18 @@ mod held;
 mod measure;
 mod rows;
 
-pub use measure::{measure, REPEAT, TIMES};
+pub use measure::{measure, MEASURE, REPEAT};
 
 /// How many runs are measured if nothing else is asked for.
 pub const RUNS: usize = 10;
 
 const WARNING: &str = "These are times of this computer: its CPU and its loopback network. They are not the times of the hardware in the topology.";
 
-/// Measures a system and prints the times; the last line is JSON.
-pub fn run(system: &str, inputs: &Inputs, repeat: usize) -> Result<(), Error> {
+/// Measures a system and prints the times; the last line is JSON. The results go to the new folder `results`, if there is one.
+pub fn run(programs: &Programs, inputs: &Inputs, repeat: usize, results: Option<&Path>) -> Result<(), Error> {
     let work = Work::new("time")?;
-    let path = Path::new(system);
-    let given = if path.is_dir() {
-        Given::read(system, &read_folder(system)?, path)?
-    } else {
-        let text = std::fs::read_to_string(path).map_err(Error::io(system))?;
-        Given::split(system, &text, &work.path("parts"))?
-    };
+    let disk = programs.on_disk()?;
+    let given = Given::read(&programs.name, &programs.files, Path::new(&disk.dir))?;
     let folder = match inputs {
         Inputs::Folder(f) => f.clone(),
         Inputs::Seeds(s) => {
@@ -42,10 +38,14 @@ pub fn run(system: &str, inputs: &Inputs, repeat: usize) -> Result<(), Error> {
         }
     };
     let out = work.path("times");
-    let more = [TIMES.to_string(), out.to_str().ok_or(Error::NotUnicode)?.to_string(), REPEAT.to_string(), repeat.to_string()];
+    let more = [MEASURE.to_string(), out.to_str().ok_or(Error::NotUnicode)?.to_string(), REPEAT.to_string(), repeat.to_string()];
     moonlet_device::Planned::say_imitated(&given.parts.devices);
     let start = Clock::new();
-    given.parts.run_all_with(&given.dir, &work.folders(&folder, "results"), &Cpu, |_| Start::Myself(more.to_vec()), |_| ())?;
+    let mut folders = work.folders(&folder, "results");
+    if let Some(results) = results {
+        folders.results = results.to_path_buf();
+    }
+    given.parts.run_all_with(&given.dir, &folders, &Cpu, |_| Start::Myself(more.to_vec()), |_| ())?;
     let devices = &given.parts.devices;
     let read = |device: usize| {
         let file = file(&out, device);

@@ -14,10 +14,9 @@ The options, files and exact behaviour of the tools. To learn how to use them, b
 | [`moonlet same`](comparing.md#does-it-compute-what-the-model-says) | check without running anything that an IR file computes what its model says |
 | [`moonlet follow`](pytorch.md) | compare the logs of a PyTorch program with an IR file |
 | [`moonlet compare`](comparing.md#are-the-values-the-same) | run two IR files with the same inputs, and compare the results |
-| [`moonlet time`](comparing.md#where-the-time-goes) | measure how long each instruction takes, on this computer |
 | [`moonlet split`](running.md#one-program-per-device) | write one program per device |
-| [`moonlet run`](running.md#running-the-programs) | run such programs, one process per device, or one device alone |
-| [`moonlet build`](running.md#executables) | make an executable from each such program |
+| [`moonlet run`](running.md#running-the-programs) | run a system, one process per device, or one device alone; [`--times`](comparing.md#where-the-time-goes) measures how long each instruction takes, on this computer |
+| [`moonlet build`](running.md#executables) | make an executable for each device |
 | [`moonlet-cost`](../crates/compiler/cost/README.md) | print facts about each instruction (`--facts`), or estimated times (`--constants <file>`) |
 
 `moonlet` lists its commands, and `moonlet <command> --help` prints the options of one. `moonlet-cost` is a program of its own: `cargo install --locked --path crates/compiler/cost`.
@@ -112,13 +111,14 @@ fingerprint  = "fnv1a64:" 16 hexadecimal digits, lower case
 ## Running device programs
 
 ```text
-moonlet run <folder> --inputs <folder> --results <new folder> [--built <folder>] [--device-program <kind>=<file>] … [--record <new folder>] [--timeout <seconds>]
-moonlet run <folder> --inputs <folder> --results <folder> --device <number> --join <address> [--record <folder>] [--timeout <seconds>]
-moonlet run <folder> --inputs <folder> --results <folder> --device <number> --replay <recording>
+moonlet run <system file or folder> --inputs <folder> --results <new folder> [--built <folder>] [--device-program <kind>=<file>] … [--record <new folder>] [--timeout <seconds>]
+moonlet run <system file or folder> --inputs <folder> --results <folder> --device <number> --join <address> [--record <folder>] [--timeout <seconds>]
+moonlet run <system file or folder> --inputs <folder> --results <folder> --device <number> --replay <recording>
 ```
 
-The first form starts one process per device, with the second form or as [executables](#executables), and puts the result together. The second form is one device of a joint run. The third is one device alone.
+The first form starts one process per device, with the second form or as [executables](#executables), and puts the result together. The second form is one device of a joint run. The third is one device alone. [Times](#times) has a fourth.
 
+- **A system file** is split as `moonlet split` does it, into a folder in `TMPDIR` that is removed at the end. If the command is killed, the folder stays.
 - **Execution.** A device executes its lines one after the other, and drops a value after its last use. Before that, it checks the folder, the shapes of the inputs, and whether the backend has every instruction. `switch_reduce` is not supported: no process stands for a switch.
 - **Upper bounds** (`tok:..4096`, 1.6). Every device reads the size from the heads of the input files. An empty input, one above the bound, and two that differ are errors. Devices that found different sizes do not start together.
 - **Element types.** All types of (3.8) are computed in `f64`, and each result is rounded once to its type. Devices send the bytes of the type.
@@ -136,7 +136,7 @@ The first form starts one process per device, with the second form or as [execut
 ## Executables
 
 ```text
-moonlet build <folder> -o <new folder> [--moonlet <folder>]
+moonlet build <system file or folder> -o <new folder> [--moonlet <folder>]
 <executable> --inputs <folder> --results <folder> --device <number> --join <address> [--record <folder>] [--timeout <seconds>] [--source <fingerprint>]
 <executable> --inputs <folder> --results <folder> --device <number> --replay <recording> [--source <fingerprint>]
 ```
@@ -228,7 +228,7 @@ Each rank writes `rank<k>.log`, a line for each thing that happens, and at once,
 ## Times
 
 ```text
-moonlet time <folder or system file> (--inputs <folder> | --random <seed>) [--repeat <number>]
+moonlet run <system file or folder> --times (--inputs <folder> | --random <seed>) [--repeat <number>] [--results <new folder>]
 ```
 
 **These are the times of this computer: its CPU and its loopback network, not those of the hardware that the topology describes.** They do not say which of two placements is faster on real chips and links.
