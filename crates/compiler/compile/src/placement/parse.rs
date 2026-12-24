@@ -4,7 +4,7 @@ use crate::placement::{InTurn, InputAxis, LevelRef, Line, LineKind, Part, Placem
 use moonlet::Name;
 use moonlet_logical::reading::{arrow, blank, letters, need, not, read, separated, separated_by, space, t, yes, Fail, In, Res, Why};
 use moonlet_logical::syntax::Comments;
-use moonlet_logical::{Ident, Pos, Problem, MAX_PROBLEMS};
+use moonlet_logical::{Help, Ident, Pos, Problem, Words, MAX_PROBLEMS};
 use winnow::combinator::{alt, cut_err, opt, peek, repeat};
 use winnow::error::ErrMode;
 use winnow::prelude::*;
@@ -107,7 +107,7 @@ fn change(i: &mut In) -> Res<LineKind> {
     arrow(i)?;
     let at = i.current_token_start();
     if yes(i, "(")? {
-        return not(at, "an order of levels is for one axis, and this names values", "write → whole, or the levels and an axis: → chip: hidden");
+        return not(at, "an order of levels is for one axis, and this names values", Help::from("write ").with(Words::line("→", WHOLE)).with(", or the levels and an axis: ").with(Words::line("→ chip", "hidden")));
     }
     let first = cut_err(letters).context(Why::Want("whole, or a level and an axis, or an order of levels in parentheses")).parse_next(i)?;
     if first == WHOLE && peek(opt(alt((literal(":"), literal(","))))).parse_next(i)?.is_none() {
@@ -115,13 +115,13 @@ fn change(i: &mut In) -> Res<LineKind> {
     }
     let mut levels = vec![LevelRef { name: Name::new(first).expect("both have the same letters"), pos: Pos::at(at) }];
     if peek(opt(dot)).parse_next(i)?.is_some() {
-        return not(at, "an order of levels stands in parentheses", "as in ffn → (chip·node)");
+        return not(at, "an order of levels stands in parentheses", Help::from("as in ").with(Words::line("ffn →", "(chip·node)")));
     }
     while yes(i, ",")? {
         levels.push(level(i)?);
     }
     if !yes(i, ":")? {
-        return not(at, format!("after → comes {WHOLE}, or a level and what is divided over it"), "as in k → whole, k → chip: hidden, or k → chip: whole");
+        return not(at, format!("after → comes {WHOLE}, or a level and what is divided over it"), Help::from("as in ").with(Words::line("k →", WHOLE)).with(", ").with(Words::line("k → chip", "hidden")).with(", or ").with(Words::line("k → chip", WHOLE)));
     }
     let axis = Some(name("an axis, or whole").parse_next(i)?).filter(|a| a.as_str() != WHOLE);
     Ok(LineKind::Change { values, to: Target::Over { levels, axis } })

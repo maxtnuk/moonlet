@@ -4,8 +4,9 @@ use crate::placement::{InputAxis, LevelRef, LineKind, What};
 use crate::plan::table::{FunctionId, LevelId, ValueId};
 use crate::plan::{Kept, LevelInfo};
 use moonlet::counted;
-use moonlet_logical::{near, Ident, Pos, MAX_PROBLEMS};
+use moonlet_logical::{near, Help, Ident, Pos, Words, MAX_PROBLEMS};
 use moonlet_utils::text::join;
+use std::collections::BTreeSet;
 
 impl Binder<'_> {
     pub(super) fn divide_all(&mut self) {
@@ -45,7 +46,7 @@ impl Binder<'_> {
     fn blocks(&mut self, levels: &[LevelRef], over: Res<(Vec<LevelId>, usize)>, a: &Ident, sizes: &[usize]) -> Res<()> {
         let (share, (over, devices)) = (self.share(a, None)?, over?);
         if !self.layer_axes.contains(&share.axis) {
-            return self.fail(a.pos, format!("{a} is not an axis of layers, so its pieces have to be equal"), &format!("write {}: {a}", join(levels, ",")));
+            return self.fail(a.pos, format!("{a} is not an axis of layers, so its pieces have to be equal"), Help::from("write ").with(Words::line(join(levels, ","), a.as_str())));
         }
         let sum = sizes.iter().try_fold(0usize, |n, s| n.checked_add(*s));
         if sizes.len() != devices {
@@ -94,8 +95,9 @@ impl Binder<'_> {
             return self.fail(x.axis.pos, format!("{of} has no axis {}. It has {}", x.axis, has.join(", ")), "");
         };
         let axis = self.axis(name, *size).or_else(|p| self.fail(x.axis.pos, p.message, ""))?;
-        if self.plan.kept.iter().any(|k| k.value == value.name && k.axis == axis) {
-            return self.fail(pos, format!("{of}.{} is there twice", x.axis), &format!("if several levels divide it, write them in one line: node,chip: {of}.{}", x.axis));
+        if let Some(k) = self.plan.kept.iter().find(|k| k.value == value.name && k.axis == axis) {
+            let help = self.in_one_line("if several levels divide it, write them in one line: ", [&k.levels, over], format!("{of}.{}", x.axis));
+            return self.fail(pos, format!("{of}.{} is there twice", x.axis), help);
         }
         self.plan.kept.push(Kept { of, value: value.name.clone(), axis, levels: over.to_vec(), pos });
         Ok(())
@@ -111,9 +113,9 @@ impl Binder<'_> {
             let known = near(&path, f.values.iter().map(|v| v.path.as_str())).map(|n| format!("did you mean {n}?"));
             let computed = self.reached.iter().any(|g| g.steps.iter().any(|s| s.outputs.iter().any(|v| v.name == path)));
             return if computed {
-                self.fail(pos, format!("{path} is computed, and {function} does not return it. Such a line divides an input, or keeps a result divided"), &format!("computed values are divided like the inputs they are made of. To divide it again, write {path} → <level>: {}", x.axis))
+                self.fail(pos, format!("{path} is computed, and {function} does not return it. Such a line divides an input, or keeps a result divided"), Help::from("computed values are divided like the inputs they are made of. To divide it again, write ").with(Words::line(format!("{path} → <level>"), x.axis.as_str())))
             } else {
-                self.fail(pos, format!("{function} has no input {path}"), &known.unwrap_or_default())
+                self.fail(pos, format!("{function} has no input {path}"), known.unwrap_or_default())
             };
         };
         let axis = self.find_axis(&x.axis)?;
@@ -124,7 +126,7 @@ impl Binder<'_> {
             return self.fail(x.axis.pos, message, "");
         }
         if self.layer_axes.contains(&axis) {
-            return self.fail(x.axis.pos, "layers cannot be divided for one input only", &format!("write a line that divides {} everywhere", x.axis));
+            return self.fail(x.axis.pos, "layers cannot be divided for one input only", format!("write a line that divides {} everywhere", x.axis));
         }
         Ok((Share { axis, size: self.find_size(axis, x.axis.pos)?, pieces: None, pos }, found))
     }
@@ -189,9 +191,10 @@ impl Binder<'_> {
 
     pub(super) fn add(&mut self, d: Pieces, levels: &[LevelRef]) -> Res<()> {
         let axis = self.plan.axes[d.axis].name.clone();
-        if self.divided.iter().any(|o| o.axis == d.axis && o.input == d.input) {
-            let help = if d.input.is_none() { format!("to divide it over several levels, write them in one line: node,chip: {axis}") } else { String::new() };
-            return self.fail(d.pos, format!("{axis} is divided twice"), &help);
+        if let Some(o) = self.divided.iter().find(|o| o.axis == d.axis && o.input == d.input) {
+            let one_line = || self.in_one_line("to divide it over several levels, write them in one line: ", [&o.levels, &d.levels], axis.to_string());
+            let help = if d.input.is_none() { one_line() } else { Help::default() };
+            return self.fail(d.pos, format!("{axis} is divided twice"), help);
         }
         if d.blocks.is_some() && self.divided.iter().any(|o| o.blocks.is_some()) {
             return self.fail(d.pos, "layers of two axes are divided. Only one is possible yet", "");
@@ -199,6 +202,13 @@ impl Binder<'_> {
         self.cut(&d, levels)?;
         self.divided.push(d);
         Ok(())
+    }
+
+    /// Nothing if both lines name the same level.
+    fn in_one_line(&self, say: &str, lines: [&[LevelId]; 2], what: String) -> Help {
+        let all: BTreeSet<LevelId> = lines.concat().into_iter().collect();
+        let all: Vec<LevelId> = all.into_iter().collect();
+        if all.len() < 2 { Help::default() } else { Help::from(say).with(Words::line(join(self.plan.level_refs(&all), ","), what)) }
     }
 
     pub(super) fn cut(&mut self, d: &Pieces, levels: &[LevelRef]) -> Res<()> {

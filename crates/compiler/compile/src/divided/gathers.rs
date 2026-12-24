@@ -1,11 +1,12 @@
 use super::{Divided, Step, TOP};
+use crate::placement::{LineKind, Target, ValueRef};
 use crate::plan::Plan;
 use crate::plan::results::result_names;
 use crate::plan::shape::{Extent, Shape};
 use crate::plan::table::{AxisId, FunctionId, Id, LevelId, ValueId};
 use moonlet::Name;
 use moonlet_logical::flat::{LineName, Site};
-use moonlet_logical::Problem;
+use moonlet_logical::{Help, Ident, Problem};
 use std::collections::HashMap;
 use std::fmt::{self, Display, Formatter};
 
@@ -35,7 +36,7 @@ pub struct Gathered {
     pub at_most: bool,
     pub device: Name,
     /// The line of the placement that does the same: `k → whole` or `k → chip: whole`. `None` if no line can say it.
-    pub line: Option<String>,
+    pub line: Option<LineKind>,
 }
 
 impl Divided {
@@ -67,15 +68,17 @@ impl Divided {
     }
 
     /// It can name the levels, but not the axis.
-    fn whole(&self, value: &str, had: &Shape, has: &Shape) -> Option<String> {
+    fn whole(&self, value: &str, had: &Shape, has: &Shape) -> Option<LineKind> {
         let plan = &self.plan;
+        let value = ValueRef(value.split('.').map(Ident::new).collect::<Option<_>>()?);
+        let line = |to| LineKind::Change { values: vec![value], to };
         if has.divided().next().is_none() {
-            return Some(plan.over(value, None, "whole"));
+            return Some(line(Target::Whole));
         }
         let over = |s: &Shape, l: LevelId| s.divided().flat_map(|x| &x.digits).any(|d| plan.digits[*d].level == l);
         let levels: Vec<LevelId> = plan.levels.ids().filter(|l| over(had, *l) && !over(has, *l)).collect();
         let to = plan.changed(had, Some(&levels), None);
-        (to == *has).then(|| plan.over(value, Some(&levels), "whole"))
+        (to == *has).then(|| line(Target::Over { levels: plan.level_refs(&levels), axis: None }))
     }
 
     /// `None` if a placement has no name for it.
@@ -117,7 +120,7 @@ impl Plan {
 impl Gathered {
     /// `file` is the name of the logical file, and `text` what was read. See [`Problem::show`].
     pub fn show(&self, file: &str, text: &str) -> String {
-        let help = self.line.iter().map(|l| format!("to write it in the placement: {l}")).collect();
+        let help = self.line.iter().map(|l| Help::from("to write it in the placement: ").with(l)).collect();
         Problem { calls: self.site.calls.to_vec(), help, ..Problem::error(self.site.pos, format!("note: {self}")) }.show(file, text)
     }
 }
@@ -182,7 +185,7 @@ mod tests {
     #[test_case("  node,chip: t\n  y → chip: h", "y = silu(x)\n  return softmax(y, over=t)", &[""]; "it was changed already")]
     fn what_to_write(lines: &str, body: &str, want: &[&str]) {
         let model = format!("dim t:8, h:4\ng(x : {{t, h}}):\n  k = silu(x)\n  return softmax(k, over=t)\n\nf(x : {{t, h}}):\n  {body}\n");
-        let said: Vec<String> = all(2, lines, &model).into_iter().map(|g| g.line.unwrap_or_default()).collect();
+        let said: Vec<String> = all(2, lines, &model).into_iter().map(|g| g.line.map_or(String::new(), |l| l.to_string())).collect();
         assert_eq!(said, want);
     }
 
@@ -193,7 +196,7 @@ mod tests {
         let line = |lines: &str, chips: usize| {
             let topology = format!("level chip device\nlevel node = chip × {chips}  a\nlevel pod = node × 2  b\nlevel all = pod × 2  c\n");
             let place = Placement::parse(&format!("place f on G:\n{lines}")).unwrap();
-            divided(&Context::new(place, Topology::parse("G", &topology).unwrap()), model).gathers()[0].line.clone()
+            divided(&Context::new(place, Topology::parse("G", &topology).unwrap()), model).gathers()[0].line.as_ref().map(|l| l.to_string())
         };
         assert_eq!(line("  node,chip: (t:4 · h)\n", 8), None);
         assert_eq!(line("  chip: t\n  pod: h\n", 2).as_deref(), Some("y → chip: whole"));

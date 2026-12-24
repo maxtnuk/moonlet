@@ -13,7 +13,7 @@ use crate::plan::table::{AxisId, LevelId, Table, ValueId};
 use crate::plan::{AxisInfo, FunctionInfo, LevelInfo, Plan, ValueInfo};
 use moonlet::{Name, Topology};
 use moonlet_logical::flat::{FlatFunction, Value};
-use moonlet_logical::{near, Flat, Pos, Problem, MAX_PROBLEMS};
+use moonlet_logical::{near, Flat, Help, Pos, Problem, MAX_PROBLEMS};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 impl Placement {
@@ -171,8 +171,8 @@ impl<'a> Binder<'a> {
         Ok(a)
     }
 
-    fn fail<T>(&mut self, pos: Pos, message: impl Into<String>, help: &str) -> Res<T> {
-        let p = Problem::error(pos, message);
+    fn fail<T>(&mut self, pos: Pos, message: impl Into<String>, help: impl Into<Help>) -> Res<T> {
+        let (p, help) = (Problem::error(pos, message), help.into());
         self.errors.push(if help.is_empty() { p } else { p.help(help) });
         Err(Reported)
     }

@@ -27,14 +27,14 @@ pub(super) fn digit_first<'a>(i: &mut In<'a>) -> Res<Option<&'a str>> {
 pub(super) fn ident(i: &mut In) -> Res<Ident> {
     let at = i.current_token_start();
     if let Some(s) = digit_first(i)? {
-        return Err(ErrMode::Backtrack(Fail { at, why: Why::Not(format!("'{}' cannot be a name, because it begins with a digit", short(s)), NAMES) }));
+        return Err(ErrMode::Backtrack(Fail { at, why: Why::Not(format!("'{}' cannot be a name, because it begins with a digit", short(s)), NAMES.into()) }));
     }
     let s = raw.parse_next(i)?;
     if s.chars().count() > MAX_NAME {
         return not(at, format!("this name is longer than {MAX_NAME} characters"), "");
     }
     if RESERVED.contains(&s) {
-        return Err(ErrMode::Backtrack(Fail { at, why: Why::Not(format!("'{s}' cannot be a name, because it is a word of the grammar"), "choose another name") }));
+        return Err(ErrMode::Backtrack(Fail { at, why: Why::Not(format!("'{s}' cannot be a name, because it is a word of the grammar"), "choose another name".into()) }));
     }
     Ok(Ident::read(s, at))
 }

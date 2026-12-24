@@ -7,6 +7,7 @@ pub(crate) mod shape;
 pub(crate) mod table;
 
 use crate::error::IrError;
+use crate::placement::LevelRef;
 use crate::plan::results::NEW;
 use crate::plan::shape::{Extent, Shape};
 use crate::plan::table::{AxisId, DigitId, FunctionId, LevelId, Table, ValueId};
@@ -347,6 +348,10 @@ impl Plan {
     pub(crate) fn change(&self, c: &Change) -> String {
         let to = c.to.as_ref().map_or("whole", |(a, _)| self.axes[*a].name.as_str());
         self.over(&c.of, c.levels.as_deref(), to)
+    }
+
+    pub(crate) fn level_refs(&self, all: &[LevelId]) -> Vec<LevelRef> {
+        all.iter().map(|l| LevelRef { name: self.levels[*l].name.clone(), pos: Pos::NONE }).collect()
     }
 
     /// `k → chip: whole`, or `k → whole` without levels.

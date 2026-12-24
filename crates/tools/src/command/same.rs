@@ -96,7 +96,7 @@ fn with_model(call: &Call, file: &str, assumed: &[String]) -> Result<bool, Error
         Err(Unclear::Unproven(d)) => {
             let mut problem = d.problem.clone();
             problem.help.push("nothing proves that the result is another one: it can be computed in another way".into());
-            problem.help.push(format!("running both can tell, also with smaller sizes: {} && moonlet same {MADE} {} --random 1,2,3", call.compile(MADE), quoted(file)));
+            problem.help.push(format!("running both can tell, also with smaller sizes: {} && moonlet same {MADE} {} --random 1,2,3", call.compile(MADE), quoted(file)).into());
             print!("unclear\n{}", problem.show(&sources.logical.name, &sources.logical.text));
         }
         Err(e) => {

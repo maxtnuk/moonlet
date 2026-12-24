@@ -1,4 +1,5 @@
 use crate::syntax::Pos;
+use crate::Help;
 use moonlet::Name;
 use std::fmt::Write;
 
@@ -10,7 +11,7 @@ pub struct Problem {
     pub warning: bool,
     pub pos: Pos,
     pub message: String,
-    pub help: Vec<String>,
+    pub help: Vec<Help>,
     /// The calls that led here, innermost first: the function called, and where.
     pub calls: Vec<(String, Pos)>,
 }
@@ -72,7 +73,7 @@ impl Problem {
     pub fn error(pos: Pos, message: impl Into<String>) -> Problem {
         Problem { warning: false, pos, message: message.into(), help: vec![], calls: vec![] }
     }
-    pub fn help(mut self, help: impl Into<String>) -> Problem {
+    pub fn help(mut self, help: impl Into<Help>) -> Problem {
         self.help.push(help.into());
         self
     }

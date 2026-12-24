@@ -1,7 +1,7 @@
 //! What the parsers of logical programs and of placements share: how a line is read, and how a mistake in it is reported.
 //! It is public for `moonlet-compile` only, and can change at any time.
 
-use crate::{Pos, Problem};
+use crate::{Help, Pos, Problem};
 use moonlet::Name;
 use winnow::combinator::{alt, cut_err, eof, opt, terminated};
 use winnow::error::{AddContext, ErrMode, ParserError};
@@ -23,7 +23,7 @@ pub enum Why {
     Unnamed,
     Want(&'static str),
     /// Well formed, but not allowed; with help.
-    Not(String, &'static str),
+    Not(String, Help),
 }
 
 pub type In<'a> = LocatingSlice<&'a str>;
@@ -49,8 +49,8 @@ impl<'a> AddContext<In<'a>, Why> for Fail {
     }
 }
 
-pub fn not<T>(at: usize, reason: impl Into<String>, help: &'static str) -> Res<T> {
-    Err(ErrMode::Cut(Fail { at, why: Why::Not(reason.into(), help) }))
+pub fn not<T>(at: usize, reason: impl Into<String>, help: impl Into<Help>) -> Res<T> {
+    Err(ErrMode::Cut(Fail { at, why: Why::Not(reason.into(), help.into()) }))
 }
 
 
@@ -121,12 +121,12 @@ pub fn read<'a, T>(text: &'a str, start: usize, end: usize, mut item: impl FnMut
         let rest = &text[at..end];
         let found = if rest.is_empty() { "the end of the line".to_string() } else { format!("'{}'", short(rest)) };
         let (message, help) = match why {
-            Why::Unnamed => (format!("unexpected {found}"), ""),
+            Why::Unnamed => (format!("unexpected {found}"), Help::default()),
             // what has to be written like this is quoted, and a description is not
-            Why::Want(w) => (format!("expected {}, found {found}", if w.len() <= 2 || matches!(w, "over" | "fill") { format!("'{w}'") } else { w.to_string() }), ""),
+            Why::Want(w) => (format!("expected {}, found {found}", if w.len() <= 2 || matches!(w, "over" | "fill") { format!("'{w}'") } else { w.to_string() }), Help::default()),
             Why::Not(reason, help) => (reason, help),
         };
-        let help = if help.is_empty() { guess(rest) } else { help };
+        let help = if help.is_empty() { guess(rest).into() } else { help };
         let p = Problem::error(Pos::at(at), message);
         if help.is_empty() { p } else { p.help(help) }
     })

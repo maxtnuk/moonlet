@@ -291,7 +291,7 @@ fn a_result_of_another_type() {
     let model = flat("f(x : {t:8}):\n  return silu(x) + x\n");
     let lines = "program\n  chip:ld1: load x ← ext → x : {t:8} f32 ^\n  chip:e1: silu x[t] → s : {t:8} f32 ^  after(chip:ld1)\n  chip:e2: add s[t], x[t] → z : {t:8} f32 ^  after(chip:ld1, chip:e1)\n  chip:e3: convert z[t] → y : {t:8} f64 ^  after(chip:e2)\n";
     let Ok(Answer::Different(d)) = answer(&model, "f", &over_o(lines)) else { panic!("it is f64") };
-    assert_eq!(d.problem.help, ["the result is f64 here and f32 in the model"]);
+    assert_eq!(d.problem.help, ["the result is f64 here and f32 in the model".into()]);
 }
 
 /// Only what the comparison knows nothing of can be taken on trust, and a wrong name is not passed over.

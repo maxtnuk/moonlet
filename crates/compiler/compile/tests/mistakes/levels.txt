@@ -36,3 +36,21 @@ place model on G:
 # ^ not every node has the same number of chip: node[1] is different
 # help: nothing can be divided over such a level yet
   node: layer
+
+--- the help names the levels of the line
+place model on G:
+  node,pod: kv
+#      ^ pod is outside of node, so it has to come first
+#      help: to number the pieces in another order, add a line such as kv → (node·pod)
+  chip: hidden
+  pod: hidden
+#      ^ hidden is divided twice
+#      help: to divide it over several levels, write them in one line: pod,chip: hidden
+  pod: g
+  pod: tok
+  node: tok
+#       ^ tok is divided twice
+#       help: to divide it over several levels, write them in one line: pod,node: tok
+  time: ffn
+# ^ the topology has no level time to divide something over. It has pod (2), node (3), chip (8)
+# help: to compute an axis in pieces, one after the other, say how many: time: ffn:8

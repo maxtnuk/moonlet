@@ -41,11 +41,13 @@
 mod error;
 pub mod flat;
 mod flatten;
+mod help;
 pub mod syntax;
 
 pub use error::{Place, Problem, MAX_PROBLEMS};
 pub use flat::Flat;
 pub use flatten::{flatten, flatten_with, usual, Options};
+pub use help::{Help, Words};
 pub use moonlet::error::DecimalError;
 pub use moonlet::near;
 pub use moonlet::Decimal;

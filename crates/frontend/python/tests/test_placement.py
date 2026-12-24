@@ -11,7 +11,7 @@ from models import Net, mlp, step
 from moonlet import _native
 from moonlet.errors import ModelError
 from moonlet.model import Model, build
-from moonlet.ops import flatten, unflatten
+from moonlet.ops import flatten, silu, softmax, unflatten
 from moonlet.placement import Placement, compile, rows, written
 from moonlet.topology import Level, Topology
 
@@ -183,6 +183,49 @@ def test_an_axis_that_is_made_in_the_model():
         "  |          ^^^^\n"
         "  help: head is made from hidden, so divide hidden"
     )
+
+
+def advised[tok, hidden](x: {tok, hidden}):
+    y = silu(x)
+    return softmax(y, over=hidden)
+
+
+TRAYS = Topology("gpu", tray=Level(2, "a", bw=9), rack=Level(2, "b", bw=9), room=Level(2, "c", bw=9))
+
+
+@pytest.mark.parametrize(
+    "lines, keep, advice",
+    [
+        ({"gpu": "tok", "rack": "tok"}, {}, [("rack,gpu", "tok")]),
+        ({"gpu,tray": "tok"}, {"tray,gpu": "tok"}, [("tok ->", "(gpu·tray)")]),
+        ({"tok ->": "(gpu·rack)"}, {"tok ->": "(gpu·rack)"}, [("rack,gpu", "tok")]),
+        ({"tok ->": "whole"}, {}, [("gpu", "tok")]),
+        ({"rack": ["tok", "hidden"]}, {}, [("rack", "(tok · hidden)")]),
+        ({"rack": "tok(2·6)"}, {}, [("rack", "tok")]),
+        ({"time": "tok"}, {}, [("time", "tok:8")]),
+    ],
+)
+def test_the_lines_of_a_help_can_be_copied(lines, keep, advice):
+    m = build(advised, {"tok": 16, "hidden": 16})
+    help = said(lambda: Placement(m, TRAYS, lines)).partition("\n  help: ")[2]
+    assert all(f'"{key}": "{value}"' in help for key, value in advice) and "→" not in help and "chip" not in help
+    compile(Placement(m, TRAYS, keep | dict(advice)))
+
+
+def test_a_help_for_a_text_is_a_line_of_it():
+    m = build(advised, {"tok": 16, "hidden": 16})
+    text = said(lambda: Placement(m, TRAYS, "place advised on G:\n  gpu: tok\n  rack: tok\n"))
+    assert text.endswith("\n  help: to divide it over several levels, write them in one line: rack,gpu: tok")
+
+
+def test_an_entry_instead_of_a_gather():
+    m, lines = build(advised, {"tok": 16, "hidden": 16}), {"tray": "hidden"}
+    (g,) = compile(Placement(m, TRAYS, lines)).gathers
+    assert g.line == '"y ->": "whole"' and str(g).endswith('\n  help: to write it in the placement: "y ->": "whole"')
+    assert not compile(Placement(m, TRAYS, lines | {"y ->": "whole"})).gathers
+    text = Placement(m, TRAYS, lines).text
+    (g,) = compile(Placement(m, TRAYS, text)).gathers
+    assert g.line == "y → whole" and not compile(Placement(m, TRAYS, text + f"  {g.line}\n")).gathers
 
 
 def turned[tok, hidden, outer, inner](x: {tok, hidden}):

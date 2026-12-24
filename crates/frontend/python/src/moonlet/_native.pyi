@@ -6,6 +6,9 @@ from typing import final
 type Place = tuple[int, int, int]
 """Line, column and length in characters. The first two count from 1."""
 
+type Words = str | tuple[str, str]
+"""A part of a help. A pair is a line of a placement: `("k →", "whole")` or `("node,chip", "ffn")`."""
+
 @final
 class Problem:
     @property
@@ -15,7 +18,7 @@ class Problem:
     @property
     def place(self) -> Place | None: ...
     @property
-    def help(self) -> list[str]: ...
+    def help(self) -> list[list[Words]]: ...
     @property
     def calls(self) -> list[tuple[str, Place | None]]:
         """The calls that led here, innermost first: the function called, and where."""
@@ -48,7 +51,7 @@ class Gathered:
     @property
     def repeated(self) -> bool: ...
     @property
-    def line(self) -> str | None: ...
+    def line(self) -> tuple[str, str] | None: ...
 
 @final
 class Definition:

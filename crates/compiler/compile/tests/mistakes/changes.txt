@@ -80,7 +80,6 @@ place f on G:
 #     help: did you mean chip?
   z → chip,node: h
 #          ^ node is outside of chip, so it has to come first
-#          help: to number the pieces in another order, add a line such as kv → (chip·node)
 
 --- an order of levels
 place f on G:
@@ -116,7 +115,6 @@ place f on G:
 #     help: did you mean chip?
   z → chip,node: whole
 #          ^ node is outside of chip, so it has to come first
-#          help: to number the pieces in another order, add a line such as kv → (chip·node)
   z → whole: whole
 #     ^ the topology has no level whole to divide something over. It has pod (2), node (3), chip (8)
   x → chip: whole

@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import _native
-from .errors import Place, Problem, shown
+from .errors import Place, Problem, help_text, in_file, shown
 
 
 @dataclass(frozen=True)
@@ -62,9 +62,17 @@ class Given:
             return entry.place(self.name, column, length) if entry else None
         return Place(self.name, line, column, column + length, self.text.split("\n")[line - 1].rstrip("\r"))
 
+    def line(self, before: str, after: str) -> str:
+        """A line of a placement, in the way that the user writes them."""
+        if self.entries is None:
+            return in_file(before, after)
+        key = before.replace("→", "->")
+        # `→ whole` leaves out the values, and a key cannot begin with an arrow
+        return f'"{"… " if key.startswith("->") else ""}{key}": "{after}"'
+
     def problem(self, p: _native.Problem) -> Problem:
         message, place = p.message, self.place(p.place)
         if not place:
             # not about a single line; the command says the file too
             message = f"{shown(self.name)}: {message}"
-        return Problem(message, place, tuple(p.help), warning=p.warning)
+        return Problem(message, place, tuple(help_text(h, self.line) for h in p.help), warning=p.warning)
