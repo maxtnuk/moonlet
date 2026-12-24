@@ -1,8 +1,7 @@
 // Why a device computes nothing though it still has something to compute.
 
-/** For the clocks that do not say how long something waits. */
+/** For the clocks that do not say how long something waits. The order needs none: above it stands that there are no times. */
 const NO_WAITS = {
-  order: 'Only the order is known, and nobody can say how long anything waits.',
   measured: 'What waits is only found in the estimate: in a measured run, the start of a line also has the time of the program itself in it.',
   estimate: 'Here every device does one line after the other, so all communication keeps it from computing.',
 };
@@ -77,7 +76,7 @@ function waitAt(w) {
 function waited(c) {
   const box = $('waits'), all = waits(c);
   box.replaceChildren();
-  if (c.id !== 'estimate' || !c.overlap) return box.append(NO_WAITS[c.id]);
+  if (c.id !== 'estimate' || !c.overlap) return box.append(NO_WAITS[c.id] ?? '');
   if (!all.length) return box.append(`No ${DEVICE} waits for anything.`);
   const sum = w => (w.b - w.a) * c.rows[w.n].devices.length, whole = all.reduce((n, w) => n + sum(w), 0), who = w => called(c.rows[w.n].devices).replace(', the same', '');
   const line = el('p', {}, el('i', { className: 'waits' }), el('b', {}, `The ${DEVICE}s wait ${percent(whole / COUNT / c.total)} of the time`), `, ${took(c, whole)}${COUNT > 1 ? ` added up over ${COUNT} ${DEVICE}s` : ''}. ${all.length > 1 ? 'The longest: ' : ''}`);
