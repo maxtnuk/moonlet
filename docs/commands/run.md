@@ -21,13 +21,14 @@ $ moonlet run --help
 moonlet run: a plan on this computer, with one process for each device; with --times, how long each line takes
 
 usage:
-  moonlet run <plan or folder> --inputs <folder> --results <new folder> [--built <folder>] [--device-program <kind>=<file>] … [--record <new folder>] [--timeout <seconds>]
-  moonlet run <plan or folder> --times (--inputs <folder> | --random <seed>) [--repeat <number>] [--results <new folder>]
-  moonlet run <plan or folder> --inputs <folder> --results <folder> --device <number> --join <address> [--record <folder>] [--timeout <seconds>]
-  moonlet run <plan or folder> --inputs <folder> --results <folder> --device <number> --replay <recording>
+  moonlet run <plan or folder> --inputs <folder> --results <new folder> [--overlap] [--built <folder>] [--device-program <kind>=<file>] … [--record <new folder>] [--timeout <seconds>]
+  moonlet run <plan or folder> --times (--inputs <folder> | --random <seed>) [--overlap] [--repeat <number>] [--results <new folder>]
+  moonlet run <plan or folder> --inputs <folder> --results <folder> --device <number> --join <address> [--overlap] [--record <folder>] [--timeout <seconds>]
+  moonlet run <plan or folder> --inputs <folder> --results <folder> --device <number> --replay <recording> [--overlap]
 
   --inputs <folder>               the whole inputs, as .npy files
   --results <new folder>          where the results go
+  --overlap                       every device computes while it communicates, in the order that the plan has for each binary
   --built <folder>                the devices are the executables of moonlet build
   --device-program <kind>=<file>  another program for the devices of one kind
   --record <new folder>           also writes what every device received
@@ -56,7 +57,8 @@ The first form starts one process per device, with the third form or as [executa
 ## Details
 
 - **A plan** is split as `moonlet split` does it, into a folder in `TMPDIR` that is removed at the end. If the command is killed, the folder stays.
-- **Execution.** A device executes its lines one after the other, and drops a value after its last use. Before that, it checks the folder, the shapes of the inputs, and whether the backend has every instruction. `switch_reduce` is not supported: no process stands for a switch.
+- **Execution.** Without `--overlap`, a device executes its lines one after the other, and drops a value after its last use. Before that, it checks the folder, the shapes of the inputs, and whether the backend has every instruction. `switch_reduce` is not supported: no process stands for a switch.
+- **Overlap.** With `--overlap` a device computes while it communicates. Its lines are in queues: one for all that it loads and computes, and one for the communication of each binary, such as `nvswitch` and `ib`. Each queue keeps the order of the plan, and a line begins when the one before it in its queue has ended, and so have those that it needs. A loop with communication has the queues of all its lines for itself. The results are the same, bit by bit. A plan with `memory` lines is refused, because values stay longer and nobody has counted whether they fit.
 - **Element types.** All types of [SPEC 3.8](../../SPEC.md#38-element-types) are computed in `f64`, and each result is rounded once to its type. Devices send the bytes of the type.
 - **Sums.** The first device of the group makes the sum in the order that the line says, and `order=any` is `((x₀ + x₁) + x₂) + …`. So all devices get the same bits. The last digits can differ from the undivided computation.
 - **Device programs.** `--device-program cpu=<file>` starts that file for every device of the kind `cpu`, with the arguments of the third form. A name without `/` is looked up in `PATH`. All other kinds run on the CPU backend, or with `--built` as their executables. A program made with `moonlet_device::interpret` takes the first form too, and is then every device.

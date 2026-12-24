@@ -25,16 +25,17 @@ impl Command for Run {
     }
     fn usage(&self) -> &'static [&'static str] {
         &[
-            "<plan or folder> --inputs <folder> --results <new folder> [--built <folder>] [--device-program <kind>=<file>] … [--record <new folder>] [--timeout <seconds>]",
-            "<plan or folder> --times (--inputs <folder> | --random <seed>) [--repeat <number>] [--results <new folder>]",
-            "<plan or folder> --inputs <folder> --results <folder> --device <number> --join <address> [--record <folder>] [--timeout <seconds>]",
-            "<plan or folder> --inputs <folder> --results <folder> --device <number> --replay <recording>",
+            "<plan or folder> --inputs <folder> --results <new folder> [--overlap] [--built <folder>] [--device-program <kind>=<file>] … [--record <new folder>] [--timeout <seconds>]",
+            "<plan or folder> --times (--inputs <folder> | --random <seed>) [--overlap] [--repeat <number>] [--results <new folder>]",
+            "<plan or folder> --inputs <folder> --results <folder> --device <number> --join <address> [--overlap] [--record <folder>] [--timeout <seconds>]",
+            "<plan or folder> --inputs <folder> --results <folder> --device <number> --replay <recording> [--overlap]",
         ]
     }
     fn options(&self) -> &'static [Opt] {
         const { &[
             Opt::value("--inputs", "folder", "the whole inputs, as .npy files"),
             Opt::value("--results", "new folder", "where the results go"),
+            Opt::flag(OVERLAP, "every device computes while it communicates, in the order that the plan has for each binary"),
             Opt::value("--built", "folder", "the devices are the executables of moonlet build"),
             Opt::value("--device-program", "kind>=<file", "another program for the devices of one kind").many(),
             Opt::value("--record", "new folder", "also writes what every device received"),
@@ -67,6 +68,10 @@ Without --device it starts all devices, and puts the results together."
         }
         a.need("--inputs")?;
         a.need("--results")?;
+        let overlap = a.has(OVERLAP);
+        if overlap && (a.given("--built") || a.given("--device-program")) {
+            return Err(Error::Usage { why: format!("{OVERLAP} is only for the devices of moonlet run itself, so --built and --device-program do not go with it") });
+        }
         let watched = measured || a.given(compare::VALUES);
         let mut others = DevicePrograms::new();
         for p in a.all("--device-program") {
@@ -86,9 +91,9 @@ Without --device it starts all devices, and puts the results together."
                 let p = parts(&programs)?;
                 // what the other programs do with memories is for them to say
                 Planned::say_imitated(p.devices.iter().filter(|d| !others.contains_key(&d.kind)));
-                all(&programs.on_disk()?.dir, &p, &o.folders, built.map(Path::new), &others)
+                all(&programs.on_disk()?.dir, &p, &o.folders, built.map(Path::new), &others, overlap)
             }),
-            (Some((device, from)), None) if others.is_empty() => Programs::read(system).and_then(|programs| device_run(&parts(&programs)?, device, &from, &o.folders, &a.named)).map_err(Error::device(device)),
+            (Some((device, from)), None) if others.is_empty() => Programs::read(system).and_then(|programs| device_run(&parts(&programs)?, device, &from, &o.folders, a)).map_err(Error::device(device)),
             // one device with another program is started as that program, and only the commands that need values or times ask for them
             _ => return Err(Error::Usage { why: "these options do not go together".to_string() }),
         };
@@ -97,10 +102,11 @@ Without --device it starts all devices, and puts the results together."
 }
 
 const TIMES: &str = "--times";
+const OVERLAP: &str = "--overlap";
 
 /// Runs a system several times, and says how long each line took.
 fn times(system: &str, a: &Args) -> Result<bool, Error> {
-    if let Some(o) = a.options().find(|o| ![TIMES, "--inputs", "--random", time::REPEAT, "--results"].contains(o)) {
+    if let Some(o) = a.options().find(|o| ![TIMES, OVERLAP, "--inputs", "--random", time::REPEAT, "--results"].contains(o)) {
         return Err(Error::Usage { why: format!("{o} does not go with {TIMES}") });
     }
     let repeat = a.get(time::REPEAT).map_or(Ok(time::RUNS), |n| n.parse().ok().filter(|n| *n > 0).ok_or_else(|| Error::Repeat { given: n.to_string() }))?;
@@ -113,12 +119,13 @@ fn times(system: &str, a: &Args) -> Result<bool, Error> {
     if let Some(there) = results.filter(|r| r.exists()) {
         return Err(moonlet_device::OptionsError::Exists { path: there.into() }.into());
     }
-    let done = Programs::read(system).and_then(|p| time::run(&p, &inputs, repeat, results));
+    let done = Programs::read(system).and_then(|p| time::run(&p, &inputs, repeat, a.has(OVERLAP).then_some(OVERLAP), results));
     Ok(or_print(done).is_some())
 }
 
 /// Is one device. `moonlet same` and `moonlet run --times` start it with an option of their own, which says what else to write.
-fn device_run(p: &Parts, device: usize, from: &Others, folders: &Folders, named: &BTreeMap<String, String>) -> Result<(), Error> {
+fn device_run(p: &Parts, device: usize, from: &Others, folders: &Folders, a: &Args) -> Result<(), Error> {
+    let (named, overlap) = (&a.named, a.has(OVERLAP));
     let program = || p.devices.get(device).map(|d| &d.program).ok_or(Error::NoDevice { devices: p.devices.len() });
     if let Some(values) = named.get(compare::VALUES) {
         let mut keep = compare::Keep::new(program()?, Path::new(values), device)?;
@@ -127,7 +134,13 @@ fn device_run(p: &Parts, device: usize, from: &Others, folders: &Folders, named:
     if let Some(times) = named.get(time::MEASURE) {
         let repeat = named.get(time::REPEAT).and_then(|n| n.parse().ok()).ok_or(Error::Together { option: time::MEASURE, other: time::REPEAT })?;
         let (devices, lines) = (p.devices.len(), program()?.steps.len());
-        return Ok(p.run_with(device, from, folders, &Cpu, |ready, net| time::measure(ready, net, (device, devices), lines, repeat, Path::new(times)))?);
+        return Ok(p.run_with(device, from, folders, &Cpu, |ready, net| time::measure(ready, net, (device, devices), (lines, overlap), repeat, Path::new(times)))?);
+    }
+    if overlap {
+        return Ok(p.run_with(device, from, folders, &Cpu, |ready, net| {
+            let lanes = ready.lanes(net)?;
+            Ok(ready.overlapped(net, &lanes, &mut ())?)
+        })?);
     }
     Ok(p.run(device, from, folders, &Cpu)?)
 }
@@ -136,13 +149,13 @@ fn device_run(p: &Parts, device: usize, from: &Others, folders: &Folders, named:
 pub type DevicePrograms = BTreeMap<Name, PathBuf>;
 
 /// Every device is the program for its kind in `others`, or else the executable of its program in the folder `built`, or else this
-/// program.
-pub fn all(dir: &str, parts: &Parts, folders: &Folders, built: Option<&Path>, others: &DevicePrograms) -> Result<(), Error> {
+/// program, which computes while it communicates if `overlap` says so.
+pub fn all(dir: &str, parts: &Parts, folders: &Folders, built: Option<&Path>, others: &DevicePrograms, overlap: bool) -> Result<(), Error> {
     parts.has_kinds(others.keys().map(Name::as_str))?;
     let start = |d: &Planned| match (others.get(&d.kind), built) {
         (Some(file), _) => Start::Program(file.clone()),
         (None, Some(folder)) => Start::Built(folder.to_path_buf()),
-        (None, None) => Start::Myself(vec![]),
+        (None, None) => Start::Myself(overlap.then(|| OVERLAP.to_string()).into_iter().collect()),
     };
     // a folder that no device needs is still one that was asked for
     if let Some(b) = built.filter(|_| parts.devices.iter().all(|d| others.contains_key(&d.kind))) {

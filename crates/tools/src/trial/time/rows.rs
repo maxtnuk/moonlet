@@ -61,6 +61,35 @@ impl Lap {
     }
 }
 
+/// What a device did at the same time in one run.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct Together {
+    /// How long it communicated, over one link or several, waiting included.
+    pub talks: u64,
+    /// How much of that time it also computed or read files.
+    pub hidden: u64,
+    /// By how much the times of all lines together are more than the time in which any line ran.
+    pub twice: u64,
+}
+
+impl Together {
+    /// `lines` and `laps` are those of one device.
+    pub fn of(lines: &[Timed], laps: &[Lap]) -> Together {
+        let covered = |which: &dyn Fn(&Timed) -> bool| {
+            let mut all: Vec<_> = lines.iter().zip(laps).filter(|(l, _)| which(l)).map(|(_, lap)| (lap.began, lap.ended)).collect();
+            all.sort_unstable();
+            let (mut sum, mut end) = (0, 0);
+            for (a, b) in all {
+                sum += b.max(end) - a.max(end);
+                end = b.max(end);
+            }
+            sum
+        };
+        let (talks, computes, any) = (covered(&|l| !l.group.is_empty()), covered(&|l| l.group.is_empty()), covered(&|_| true));
+        Together { talks, hidden: talks + computes - any, twice: laps.iter().map(|l| l.ended - l.began).sum::<u64>() - any }
+    }
+}
+
 /// Median, quartiles and extremes of some times in nanoseconds.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Spread {
@@ -167,6 +196,7 @@ impl<'a> TimeRow<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use test_case::test_case;
 
     #[test]
     fn waiting_ends_when_the_last_device_comes() {
@@ -182,6 +212,16 @@ mod tests {
         // nobody can receive before the other one has begun to send, but for what the clocks are off
         assert_eq!(w(lap(100, 900), Does::Receives, &[(1, 950)]), (800, Some(1)));
         assert!(lap(100, 900).waits(Does::Receives, [(1, 90_000)].into_iter()).unwrap_err().to_string().contains("the clocks of the devices disagree"));
+    }
+
+    /// A line that computes, two over different links, and one that computes after them.
+    #[test_case([(0, 10), (10, 30), (30, 40), (40, 50)] => (30, 0, 0); "line by line")]
+    #[test_case([(0, 10), (5, 25), (8, 20), (12, 22)] => (20, 15, 27); "all at once")]
+    #[test_case([(0, 10), (2, 4), (5, 9), (12, 22)] => (6, 6, 6); "a gap that nobody uses")]
+    fn what_runs_at_the_same_time(laps: [(u64, u64); 4]) -> (u64, u64, u64) {
+        let line = |group: &[usize]| Timed { id: String::new(), op: "", does: Does::Computes, group: group.to_vec() };
+        let t = Together::of(&[line(&[]), line(&[0, 1]), line(&[0, 2]), line(&[])], &laps.map(|(began, ended)| Lap { began, ended, made: true }));
+        (t.talks, t.hidden, t.twice)
     }
 
     #[test]

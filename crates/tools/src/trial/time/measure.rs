@@ -37,25 +37,25 @@ impl Clock {
 
 /// When every line began and ended.
 struct Laps {
-    began: Instant,
-    /// The line, and whether it made a value on this device.
+    /// For every line, and whether it made a value on this device. Lines need not end in the order in which they began.
     laps: Vec<(Instant, Instant, bool)>,
 }
 
 impl Watch for Laps {
-    fn before(&mut self, _: usize) {
-        self.began = Instant::now();
+    fn before(&mut self, line: usize) {
+        self.laps[line].0 = Instant::now();
     }
 
-    fn after(&mut self, _: usize, made: &[Tensor]) -> Result<(), Reason> {
-        self.laps.push((self.began, Instant::now(), !made.is_empty()));
+    fn after(&mut self, line: usize, made: &[Tensor]) -> Result<(), Reason> {
+        let lap = &mut self.laps[line];
+        (lap.1, lap.2) = (Instant::now(), !made.is_empty());
         Ok(())
     }
 }
 
 /// Is one device that runs its program once to warm up, then `repeat` times without and `repeat` times with a clock at every
-/// line, in turns. `lines` is the length of the program. All devices begin every run together. Writes the times to `<times>/device<k>.txt`.
-pub fn measure(ready: &Ready, net: &mut dyn Transport, (device, devices): (usize, usize), lines: usize, repeat: usize, times: &Path) -> Result<Vec<Tensor>, Reason> {
+/// line, in turns. `lines` is the length of the program, and whether it computes while it communicates. All devices begin every run together. Writes the times to `<times>/device<k>.txt`.
+pub fn measure(ready: &Ready, net: &mut dyn Transport, (device, devices): (usize, usize), (lines, overlap): (usize, bool), repeat: usize, times: &Path) -> Result<Vec<Tensor>, Reason> {
     let clock = Clock::new();
     let mut out = format!("{TITLE}\nmet {}\n", clock.read(Instant::now()));
     let before = memory("VmRSS:");
@@ -69,15 +69,22 @@ pub fn measure(ready: &Ready, net: &mut dyn Transport, (device, devices): (usize
         Ok::<_, Reason>(Instant::now())
     };
     together(net)?;
-    let mut results = ready.run(net)?;
+    let lanes = if overlap { Some(ready.lanes(net)?) } else { None };
+    let run = |net: &mut dyn Transport, laps: Option<&mut Laps>| match (&lanes, laps) {
+        (None, None) => ready.run(net),
+        (None, Some(laps)) => ready.watched(net, laps),
+        (Some(lanes), None) => ready.overlapped(net, lanes, &mut ()),
+        (Some(lanes), Some(laps)) => ready.overlapped(net, lanes, laps),
+    };
+    let mut results = run(net, None)?;
     let mut runs = vec![];
     for k in 0..2 * repeat {
         // plain, watched, watched, plain, …: so neither is always the first
         let watched = k % 4 == 1 || k % 4 == 2;
         results.clear();
-        let mut laps = Laps { began: Instant::now(), laps: Vec::with_capacity(if watched { lines } else { 0 }) };
+        let mut laps = Laps { laps: vec![(Instant::now(), Instant::now(), false); if watched { lines } else { 0 }] };
         let began = together(net)?;
-        results = if watched { ready.watched(net, &mut laps)? } else { ready.run(net)? };
+        results = run(net, watched.then_some(&mut laps))?;
         runs.push((watched, began, Instant::now(), laps.laps));
     }
     let memory = [before, memory("VmHWM:")].map(|m| m.map_or("-".to_string(), |b| b.to_string()));

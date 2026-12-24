@@ -16,7 +16,7 @@ use std::fmt::{self, Display, Formatter};
 /// What [`schedule`] finds.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Schedule {
-    /// Until the last device is done, if each does one line after the other. This is what the executor of Moonlet does.
+    /// Until the last device is done, if each does one line after the other. This is what the executor of Moonlet does without `--overlap`.
     pub one_by_one: Seconds,
     /// The same if a device computes and communicates at the same time: it has a lane for computing, and one for each kind of link.
     pub overlapped: Seconds,

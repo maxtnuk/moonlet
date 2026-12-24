@@ -15,7 +15,7 @@ moonlet-cost --constants example.constants --loaded tests/ir/two-batches.system.
 ```
 
 - **One line after the other** is what the devices of `moonlet run` do. The time ends when the last device is done.
-- **Overlap** is the same plan on devices that compute and communicate at the same time. **Those that come with Moonlet do not do this**, so no run of them gets this time.
+- **Overlap** is the same plan on devices that compute and communicate at the same time, as those of [`moonlet run --overlap`](../commands/run.md#details) do, with the same lanes.
 - **Hidden** is the part of the time of communication in which the same device computes too.
 - **`--loaded`** gives `load` no time, as in every run but the first if the weights stay on the devices. Without it, the constants need `bytes_per_s.load`.
 
@@ -29,6 +29,6 @@ Lanes take their lines in the order of the file. So a line that has to wait stop
 
 ## What is not in it
 
-- **Nothing here is measured.** The times of the single lines are [estimates](measured.md), and the overlap is counted from them. No run was compared with it.
+- **The devices are never late.** The times of the single lines are [estimates](measured.md), and the overlap is counted from them. One plan of 8 parts, in two orders, was run on 4 devices with messages that took a fixed time, and counted from the measured times of its lines. If computing took a fixed time too, 41 % and 93 % was hidden, and 44 % and 94 % counted. If the CPU computed, only 25 % and 64 %, and 44 % and 93 % counted: devices that share a computer drift apart, and wait for the slowest.
 - **Computing and communicating slow each other down** if they use the same memory. Here they do not.
 - **A communication that crosses two kinds of links** is only in the lane of its own kind.

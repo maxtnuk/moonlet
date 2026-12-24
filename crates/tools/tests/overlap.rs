@@ -301,3 +301,39 @@ fn what_cannot_overlap() {
     let said: Vec<_> = all.into_iter().map(|r| r.unwrap_err().to_string()).collect();
     assert!(said[0].contains("start all devices in the same way") || said[1].contains("message for lanes"), "{said:?}");
 }
+
+/// A run on processes, a recording of it that one device plays back, and the times.
+#[test]
+fn the_command() {
+    let (dir, text) = (folder("overlap-command"), Plan::text_of(4));
+    let (file, (inputs, _)) = (dir.join("p.system.moonlet"), inputs(&dir, &text, 4));
+    std::fs::write(&file, &text).unwrap();
+    let run = |results: &str, more: &[&str]| {
+        let (code, out, err) = moonlet(&[&["run", s(&file), "--inputs", s(&inputs), "--results", s(&dir.join(results))], more].concat());
+        assert!(code == 0 && err.is_empty(), "{out}{err}");
+    };
+    let recording = dir.join("recording");
+    run("line-by-line", &[]);
+    run("overlap", &["--overlap", "--record", s(&recording)]);
+    run("alone", &["--overlap", "--device", "3", "--replay", s(&recording)]);
+    let read = |results: &str| {
+        let files = std::fs::read_dir(dir.join(results)).unwrap().map(|f| f.unwrap());
+        files.map(|f| (f.file_name().into_string().unwrap(), std::fs::read(f.path()).unwrap())).collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let want = read("line-by-line");
+    assert!(want == read("overlap"), "other bytes");
+    let mine: std::collections::BTreeMap<_, _> = want.into_iter().filter(|f| f.0.contains("device3")).collect();
+    assert!(!mine.is_empty() && mine == read("alone"), "other bytes alone");
+
+    let (code, out, err) = moonlet(&["run", s(&file), "--times", "--random", "1", "--repeat", "3", "--overlap"]);
+    assert!(code == 0 && err.is_empty(), "{out}{err}");
+    let hidden = out.lines().last().unwrap().split("\"hidden_us\": ").skip(1).map(|t| t.split(',').next().unwrap().parse::<f64>().unwrap());
+    assert!(hidden.clone().count() == 4 && hidden.sum::<f64>() > 0.0 && out.contains("\nhidden: "), "{out}");
+}
+
+#[test_case(&["--built", "x"]; "executables")]
+#[test_case(&["--device-program", "chip=x"]; "another program")]
+fn only_devices_of_the_command_overlap(more: &[&str]) {
+    let (code, _, err) = moonlet(&[&["run", "x.system.moonlet", "--inputs", "x", "--results", "y", "--overlap"], more].concat());
+    assert!(code == 2 && err.starts_with("--overlap is only for"), "{code} {err}");
+}
