@@ -96,7 +96,7 @@ fn printing_sorts_hand_built_programs() {
 // ---------------- strict reading ----------------
 
 // the topology
-#[test_case("topology\n", "# comment\ntopology\n", 1, "expected 'topology'"; "a comment before the file")]
+#[test_case("topology\n", "# comment\ntopology\n", 1, "comments (#)"; "a comment before the file")]
 #[test_case("  level chip", "    level chip", 2, "this line is 'level chip device'"; "four spaces in the topology")]
 #[test_case("× 2  nvswitch", "× 2 nvswitch", 3, "this line is 'level node = chip × 2  nvswitch bw=900'"; "one space before a link")]
 #[test_case("bw=900", "bw=900 # fast", 3, "comments (#)"; "a comment in the topology")]
@@ -113,13 +113,15 @@ fn printing_sorts_hand_built_programs() {
 #[test_case("  return y\n", "  return y", 10, "newline"; "no newline at the end")]
 #[test_case("  return y\n", "  return y,x\n", 10, "expected end of line"; "no space between two values")]
 #[test_case("  return y\n", "  return y, \n", 10, "expected value name"; "nothing after the comma")]
+#[test_case("  return y\n", "  return y\n# comment\n", 11, "comments (#)"; "a comment at the end")]
+#[test_case("  return y\n", "  return y  # comment\n", 10, "comments (#)"; "a comment after the values")]
 #[test_case("  return y\n", "  return y\n  return x\n", 11, "must be the last line"; "two lines")]
 #[test_case("  return y\n", "  return \n", 10, "expected value name"; "return of nothing")]
 // instructions
 #[test_case("  chip:ld1", "chip:ld1", 6, "indented by two spaces"; "no spaces before an instruction")]
 #[test_case("  chip:ld1", "  ld1", 6, "expected instruction name"; "an instruction without a binary")]
 #[test_case("  chip:ld1", "\n  chip:ld1", 6, "indented by two spaces"; "a blank line in the program")]
-#[test_case("  chip:ld1", "  # comment\n  chip:ld1", 6, "expected a binary name"; "a comment in the program")]
+#[test_case("  chip:ld1", "  # comment\n  chip:ld1", 6, "comments (#)"; "a comment in the program")]
 fn reading_is_strict(from: &str, to: &str, line: usize, why: &str) {
     let t = HIDDEN_CHIP.replacen(from, to, 1);
     assert_ne!(t, HIDDEN_CHIP);

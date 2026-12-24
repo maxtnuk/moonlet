@@ -71,6 +71,19 @@ impl<'a> Reader<'a> {
     }
 
     pub(crate) fn file(mut self) -> Result<SystemFile, ParseError> {
+        self.whole().map_err(|e| self.or_comment(e))
+    }
+
+    /// What was expected in the place of a comment would not say that it has to go.
+    fn or_comment(&self, e: ParseError) -> ParseError {
+        let line = e.line.checked_sub(1).and_then(|k| self.lines.get(k));
+        match line.and_then(|l| l.chars().position(|c| c == '#')) {
+            Some(at) if e.rule == Some(Rule::F1) => ParseError { column: at + 1, reason: ParseReason::Form("comments (#) are not allowed in a plan".to_string()), ..e },
+            _ => e,
+        }
+    }
+
+    fn whole(&mut self) -> Result<SystemFile, ParseError> {
         self.exact("topology")?;
         let topology = self.topology()?;
         self.exact("")?;
@@ -180,8 +193,8 @@ impl<'a> Reader<'a> {
         let first = self.at;
         let mut lines = vec![];
         while let Some(l) = self.indented() {
-            if let Some(at) = l.chars().position(|c| c == '#') {
-                return Err(self.fail(at + 3, "comments (#) are not allowed in a plan"));
+            if l.contains('#') {
+                return Err(self.fail(0, "a comment")); // the topology reader would accept it
             }
             lines.push(l);
             self.at += 1;
@@ -214,7 +227,7 @@ impl Placed {
     pub fn read_lines(text: &str, ops: &[Arc<OpDef>], known: &Instructions) -> Result<Placed, ParseError> {
         let mut r = Reader::new("", text, known)?;
         let Some(first) = r.indented() else { return Err(r.fail(1, "expected an instruction indented by two spaces")) };
-        let p = r.instruction(first, ops, 1)?;
+        let p = r.instruction(first, ops, 1).map_err(|e| r.or_comment(e))?;
         if r.at < r.lines.len() { Err(r.fail(1, format!("this line is not inside of {}:{}", p.binary, p.instr.id))) } else { Ok(p) }
     }
 }
@@ -240,6 +253,27 @@ mod tests {
     fn errors_in_the_topology_are_at_their_place(lines: &str, at: (usize, usize)) {
         let (line, column, _) = refused(&format!("topology\n{lines}\nprogram\n  return x\n"));
         assert_eq!((line, column), at);
+    }
+
+    /// Lines are counted from 1 in the file. The reason is the same at every place, and so is the rule.
+    #[test_case("topology", "# why\ntopology", (1, 1); "before the file")]
+    #[test_case("  chip:l1", "  # why\n  chip:l1", (6, 3); "between two lines")]
+    #[test_case("x : {a:4} f64 ^", "x : {a:4} f64 ^  # why", (6, 44); "after an instruction")]
+    #[test_case("return x", "return x\n  # why", (8, 3); "after the last line")]
+    #[test_case("return x", "return x  # why", (7, 13); "within the last line")]
+    #[test_case("device", "device  # why", (2, 22); "in the topology")]
+    fn a_comment_is_called_one(from: &str, to: &str, at: (usize, usize)) {
+        let plan = "topology\n  level chip device\n  level node = chip × 2  nvswitch\n\nprogram\n  chip:l1: load x ← ext → x : {a:4} f64 ^\n  return x\n";
+        assert!(System::parse("x", plan).is_ok());
+        let e = System::parse("x", &plan.replacen(from, to, 1)).unwrap_err();
+        assert_eq!((e.line, e.column, e.rule), (at.0, at.1, Some(Rule::F1)));
+        assert_eq!(e.reason, ParseReason::Form("comments (#) are not allowed in a plan".to_string()));
+    }
+
+    #[test]
+    fn a_mistake_of_another_rule_comes_before_the_comment() {
+        let e = System::parse("x", "topology\n  level chip device\n  level node = chip × 2  nvswitch\n\nprogram\n  chip:l1: load x ← ext → x : {a:4} f63 ^  # why\n  return x\n").unwrap_err();
+        assert!(e.rule != Some(Rule::F1) && !e.to_string().contains("comments"), "{e}");
     }
 
     #[test]
