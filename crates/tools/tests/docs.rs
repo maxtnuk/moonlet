@@ -157,7 +157,7 @@ fn commands_now() -> Vec<String> {
 const WORDS: usize = 600;
 
 /// Pages from before this rule. They are divided one after the other, and none is added.
-const LONG: [&str; 5] = ["comparing.md", "extending.md", "pytorch.md", "running.md", "status.md"];
+const LONG: [&str; 4] = ["comparing.md", "extending.md", "running.md", "status.md"];
 
 /// The words of a page outside of code blocks and tables. The address of a link is no word.
 fn words(text: &str) -> usize {
@@ -237,7 +237,7 @@ fn pytorch_runs_the_llama_example() {
     let root = root();
     let example = root.join("examples/llama-mlp");
     let bash = |p: &str| read(&root.join(p)).split("```bash\n").skip(1).map(|b| b.split("```").next().unwrap().to_string()).collect::<Vec<_>>();
-    let (again, page, function) = (bash("examples/llama-mlp/README.md"), bash("docs/pytorch.md"), bash("docs/pytorch/function.md"));
+    let (again, page, function) = (bash("examples/llama-mlp/README.md"), [bash("docs/pytorch/record.md"), bash("docs/pytorch/ci.md")].concat(), bash("docs/pytorch/function.md"));
     assert_eq!((again.len(), page.len(), function.len()), (1, 2, 1));
 
     let dir = folder("docs-pytorch");
@@ -275,9 +275,9 @@ fn pytorch_runs_the_llama_example() {
 #[test]
 fn python_of_the_examples() {
     let sources: String = ["llama-mlp", "decayed-sum"].iter().flat_map(|d| files(&root().join("examples").join(d), &[".py"])).map(|p| read(&p)).collect();
-    let pages = ["docs/pytorch.md", "docs/pytorch/function.md", "README.md"].map(|p| read(&root().join(p)));
+    let pages: Vec<String> = files(&root().join("docs/pytorch"), &[".md"]).into_iter().chain(["docs/pytorch.md", "README.md"].map(|p| root().join(p))).map(|p| read(&p)).collect();
     let shown: Vec<&str> = pages.iter().flat_map(|p| p.split("```python\n").skip(1)).map(|p| p.split("```").next().unwrap()).collect();
-    assert_eq!(shown.len(), 6);
+    assert_eq!(shown.len(), 7);
     shown.iter().for_each(|s| assert!(sources.contains(s), "in no file:\n{s}"));
 }
 

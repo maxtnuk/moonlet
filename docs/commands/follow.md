@@ -19,6 +19,8 @@ The command reads all files in the folder that end in `.log`, one from each rank
 |---|---|
 | check your own program | [Checking your PyTorch code](../pytorch.md) |
 | know what an answer means | [The answers](../pytorch/answers.md) |
+| see whether an operation is known | [Operations that are known](../pytorch/known.md) |
+| compare the pieces of the weights, with `--inputs` | [The pieces of the weights](../pytorch/weights.md) |
 | know in which order messages and collectives may be | [Exchanges and their order](../pytorch/exchanges.md) |
 | say which tensor is which input | [Names of inputs and weights](../pytorch/names.md) |
 | read a log | [The log](../pytorch/log.md) |

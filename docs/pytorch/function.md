@@ -1,6 +1,6 @@
 # A function in another form
 
-A model can compute a state token by token, and the code all tokens at once with a matrix. No comparison of the steps can end well then. But mistakes with several devices are mostly *around* such a function: a missing sum, or a divided axis that has to be whole. So give the function a name in the model, and say with `ops=` which one it is:
+Your code computes a state for all tokens at once with a matrix, and the model computes it token by token. [`moonlet follow`](../commands/follow.md) cannot compare such steps. But mistakes with several devices are mostly *around* such a function: a missing sum, or a divided axis that has to be whole. So give the function a name in the model, and say with `ops=` which one it is:
 
 ```python
 with Log(folder, cells=True, ops={"decayed_sum": decayed}) as log:

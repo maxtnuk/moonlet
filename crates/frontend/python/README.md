@@ -12,21 +12,7 @@ Install it from this folder with `pip install .`. It needs Python 3.14 or newer.
 
 ## Logs of a PyTorch program
 
-`moonlet.torch` writes down what a program for `torch.distributed` does, and [`moonlet follow`](../../../docs/comparing.md#did-a-pytorch-program-do-what-the-ir-says) says whether that is what an IR file says. It needs PyTorch 2.14 to 2.16. The rest of the package needs no PyTorch, and `import moonlet` does not import this module.
-
-```python
-from moonlet.torch import Log
-
-with Log("logs", model):  # an nn.Module: its weights and what forward is given are the inputs
-    y = model(x)
-
-with Log("logs") as log:  # a function
-    y = log.call(f, x, w)
-```
-
-`names={"up_proj.weight": "up"}` is for inputs that the IR file calls something else ([more](../../../docs/pytorch/names.md)). `{"q_proj.weight": "q[heads·hd, hidden]"}` also says the axes of the tensor: here two of them are one dimension, and `heads` counts most. `*` can be typed for `·`. `log.input` and `log.result` say single tensors.
-
-Of a `DTensor`, the log has the piece of this rank, where it begins, and the operations and collectives that PyTorch does with the pieces. It is no input of the log if the pieces are parts of a sum (`Partial`), or if its cells are not next to one another in the whole tensor. A warning says so.
+`moonlet.torch` writes down what a program for `torch.distributed` does, for `moonlet follow`: [Recording a run](../../../docs/pytorch/record.md). It needs PyTorch 2.14 to 2.16. The rest of the package needs no PyTorch, and `import moonlet` does not import this module.
 
 ## Inside of the package
 
