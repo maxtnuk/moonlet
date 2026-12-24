@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 430" width="400" height="430" role="img" aria-labelledby="title text">
+  <!-- The words in class "m" are those of: examples/short/attention.place.moonlet -->
+  <title id="title">One head on each of two chips</title>
+  <desc id="text">Both chips read all of x. Chip 0 computes the scores of head 0, and chip 1 those of head 1, and nothing is sent for that. The last product sums over the heads, so each chip has a part of the sum, and one all_reduce adds them.</desc>
+  <style>
+    text { font: 13px system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', Helvetica, Arial, sans-serif; fill: #1f2937 }
+    .m { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, 'Roboto Mono', 'DejaVu Sans Mono', monospace }
+    .b { font-weight: 700 } .d { fill: #566171 } .w { fill: #ffffff } .mid { text-anchor: middle } .end { text-anchor: end }
+  </style>
+  <defs>
+    <pattern id="part-2f6fd0" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="#ffffff"/><rect width="2.6" height="5" fill="#2f6fd0"/></pattern>
+    <pattern id="part-d9731a" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="#ffffff"/><rect width="2.6" height="5" fill="#d9731a"/></pattern>
+  </defs>
+  <rect x=".5" y=".5" width="399" height="429" rx="10" fill="#ffffff" stroke="#c3cad3"/>
+
+  <!-- chip 0: head 0 -->
+  <g transform="translate(8 8)">
+    <rect x="0" y="0" width="188" height="414" rx="8" fill="#ffffff" stroke="#2f6fd0" stroke-width="1.8"/>
+    <text x="12" y="22" class="b" style="fill: #2f6fd0">chip 0</text>
+    <text x="176" y="22" class="d end">head 0</text>
+    <rect x="12" y="36" width="48" height="36" fill="#ffffff"/>
+    <rect x="12" y="36" width="48" height="36" fill="#4b8f7a"/>
+    <path d="M18 36v36M24 36v36M30 36v36M36 36v36M42 36v36M48 36v36M54 36v36M12 42h48M12 48h48M12 54h48M12 60h48M12 66h48" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+    <rect x="12" y="36" width="48" height="36" fill="none" stroke="#566171"/>
+    <text x="72" y="48" class="m"><tspan class="b">x</tspan> <tspan x="72" dy="15" class="d">tok:6 hidden:8</tspan></text>
+    <text x="72" y="79" class="d">all of it</text>
+    <path d="M30 78 L30 96" fill="none" stroke="#566171" stroke-width="1.6" stroke-linejoin="round"/>
+    <path d="M30 100 l-4.5 -7 l9 0 z" fill="#566171"/>
+    <text x="42" y="95" class="d">q, k, softmax</text>
+    <rect x="12" y="108" width="48" height="48" fill="#ffffff"/>
+    <rect x="12" y="108" width="8" height="8" fill="#2f6fd0"/>
+    <rect x="12" y="116" width="16" height="8" fill="#2f6fd0"/>
+    <path d="M20 116v8" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+    <rect x="12" y="124" width="24" height="8" fill="#2f6fd0"/>
+    <path d="M20 124v8M28 124v8" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+    <rect x="12" y="132" width="32" height="8" fill="#2f6fd0"/>
+    <path d="M20 132v8M28 132v8M36 132v8" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+    <rect x="12" y="140" width="40" height="8" fill="#2f6fd0"/>
+    <path d="M20 140v8M28 140v8M36 140v8M44 140v8" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+    <rect x="12" y="148" width="48" height="8" fill="#2f6fd0"/>
+    <path d="M20 148v8M28 148v8M36 148v8M44 148v8M52 148v8" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+    <rect x="12" y="108" width="48" height="48" fill="none" stroke="#566171"/>
+    <text x="36" y="172" class="d mid">head 0</text>
+    <path d="M12 116h8M12 124h16M12 132h24M12 140h32M12 148h40" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+    <rect x="72" y="108" width="48" height="48" fill="#ffffff" stroke="#c3cad3" stroke-dasharray="4 3"/>
+    <text x="96" y="172" class="d mid">head 1</text>
+    <text x="12" y="194" class="m"><tspan class="b">seen</tspan> <tspan x="12" dy="15" class="d">tok:6 t:6</tspan> <tspan x="12" dy="15" class="d">head:2/chip</tspan></text>
+    <path d="M30 232 L30 250" fill="none" stroke="#566171" stroke-width="1.6" stroke-linejoin="round"/>
+    <path d="M30 254 l-4.5 -7 l9 0 z" fill="#566171"/>
+    <text x="42" y="249" class="d">× v, × o</text>
+    <rect x="12" y="260" width="48" height="36" fill="#ffffff"/>
+    <rect x="12" y="260" width="48" height="36" fill="url(#part-2f6fd0)"/>
+    <path d="M18 260v36M24 260v36M30 260v36M36 260v36M42 260v36M48 260v36M54 260v36M12 266h48M12 272h48M12 278h48M12 284h48M12 290h48" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+    <rect x="12" y="260" width="48" height="36" fill="none" stroke="#566171"/>
+    <text x="72" y="270" class="m"><tspan class="b">attention.p</tspan> <tspan x="72" dy="15" class="d">tok:6 hidden:8</tspan></text>
+    <text x="72" y="301" class="d">a part: +chip</text>
+    <path d="M30 300 L30 312" fill="none" stroke="#6b4fa3" stroke-width="1.6" stroke-linejoin="round"/>
+    <path d="M30 316 l-4.5 -7 l9 0 z" fill="#6b4fa3"/>
+    <path d="M30 348 L30 360" fill="none" stroke="#6b4fa3" stroke-width="1.6" stroke-linejoin="round"/>
+    <path d="M30 364 l-4.5 -7 l9 0 z" fill="#6b4fa3"/>
+    <rect x="12" y="368" width="48" height="36" fill="#ffffff"/>
+    <rect x="12" y="368" width="48" height="36" fill="#4b8f7a"/>
+    <path d="M18 368v36M24 368v36M30 368v36M36 368v36M42 368v36M48 368v36M54 368v36M12 374h48M12 380h48M12 386h48M12 392h48M12 398h48" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+    <rect x="12" y="368" width="48" height="36" fill="none" stroke="#566171"/>
+    <text x="72" y="380" class="m"><tspan class="b">attention</tspan> <tspan class="b" style="fill: #4b8f7a">^</tspan> <tspan x="72" dy="15" class="d">tok:6 hidden:8</tspan></text>
+  </g>
+
+  <!-- chip 1: head 1 -->
+  <g transform="translate(204 8)">
+    <rect x="0" y="0" width="188" height="414" rx="8" fill="#ffffff" stroke="#d9731a" stroke-width="1.8"/>
+    <text x="12" y="22" class="b" style="fill: #d9731a">chip 1</text>
+    <text x="176" y="22" class="d end">head 1</text>
+    <rect x="12" y="36" width="48" height="36" fill="#ffffff"/>
+    <rect x="12" y="36" width="48" height="36" fill="#4b8f7a"/>
+    <path d="M18 36v36M24 36v36M30 36v36M36 36v36M42 36v36M48 36v36M54 36v36M12 42h48M12 48h48M12 54h48M12 60h48M12 66h48" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+    <rect x="12" y="36" width="48" height="36" fill="none" stroke="#566171"/>
+    <text x="72" y="48" class="m"><tspan class="b">x</tspan> <tspan x="72" dy="15" class="d">tok:6 hidden:8</tspan></text>
+    <text x="72" y="79" class="d">all of it</text>
+    <path d="M30 78 L30 96" fill="none" stroke="#566171" stroke-width="1.6" stroke-linejoin="round"/>
+    <path d="M30 100 l-4.5 -7 l9 0 z" fill="#566171"/>
+    <text x="42" y="95" class="d">q, k, softmax</text>
+    <rect x="12" y="108" width="48" height="48" fill="#ffffff" stroke="#c3cad3" stroke-dasharray="4 3"/>
+    <text x="36" y="172" class="d mid">head 0</text>
+    <rect x="72" y="108" width="48" height="48" fill="#ffffff"/>
+    <rect x="72" y="108" width="8" height="8" fill="#d9731a"/>
+    <rect x="72" y="116" width="16" height="8" fill="#d9731a"/>
+    <path d="M80 116v8" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+    <rect x="72" y="124" width="24" height="8" fill="#d9731a"/>
+    <path d="M80 124v8M88 124v8" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+    <rect x="72" y="132" width="32" height="8" fill="#d9731a"/>
+    <path d="M80 132v8M88 132v8M96 132v8" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+    <rect x="72" y="140" width="40" height="8" fill="#d9731a"/>
+    <path d="M80 140v8M88 140v8M96 140v8M104 140v8" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+    <rect x="72" y="148" width="48" height="8" fill="#d9731a"/>
+    <path d="M80 148v8M88 148v8M96 148v8M104 148v8M112 148v8" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+    <rect x="72" y="108" width="48" height="48" fill="none" stroke="#566171"/>
+    <text x="96" y="172" class="d mid">head 1</text>
+    <path d="M72 116h8M72 124h16M72 132h24M72 140h32M72 148h40" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+    <text x="12" y="194" class="m"><tspan class="b">seen</tspan> <tspan x="12" dy="15" class="d">tok:6 t:6</tspan> <tspan x="12" dy="15" class="d">head:2/chip</tspan></text>
+    <path d="M30 232 L30 250" fill="none" stroke="#566171" stroke-width="1.6" stroke-linejoin="round"/>
+    <path d="M30 254 l-4.5 -7 l9 0 z" fill="#566171"/>
+    <text x="42" y="249" class="d">× v, × o</text>
+    <rect x="12" y="260" width="48" height="36" fill="#ffffff"/>
+    <rect x="12" y="260" width="48" height="36" fill="url(#part-d9731a)"/>
+    <path d="M18 260v36M24 260v36M30 260v36M36 260v36M42 260v36M48 260v36M54 260v36M12 266h48M12 272h48M12 278h48M12 284h48M12 290h48" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+    <rect x="12" y="260" width="48" height="36" fill="none" stroke="#566171"/>
+    <text x="72" y="270" class="m"><tspan class="b">attention.p</tspan> <tspan x="72" dy="15" class="d">tok:6 hidden:8</tspan></text>
+    <text x="72" y="301" class="d">a part: +chip</text>
+    <path d="M30 300 L30 312" fill="none" stroke="#6b4fa3" stroke-width="1.6" stroke-linejoin="round"/>
+    <path d="M30 316 l-4.5 -7 l9 0 z" fill="#6b4fa3"/>
+    <path d="M30 348 L30 360" fill="none" stroke="#6b4fa3" stroke-width="1.6" stroke-linejoin="round"/>
+    <path d="M30 364 l-4.5 -7 l9 0 z" fill="#6b4fa3"/>
+    <rect x="12" y="368" width="48" height="36" fill="#ffffff"/>
+    <rect x="12" y="368" width="48" height="36" fill="#4b8f7a"/>
+    <path d="M18 368v36M24 368v36M30 368v36M36 368v36M42 368v36M48 368v36M54 368v36M12 374h48M12 380h48M12 386h48M12 392h48M12 398h48" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+    <rect x="12" y="368" width="48" height="36" fill="none" stroke="#566171"/>
+    <text x="72" y="380" class="m"><tspan class="b">attention</tspan> <tspan class="b" style="fill: #4b8f7a">^</tspan> <tspan x="72" dy="15" class="d">tok:6 hidden:8</tspan></text>
+  </g>
+  <rect x="20" y="326" width="360" height="28" rx="14.0" fill="#6b4fa3"/>
+  <text x="200" y="344" class="m b w mid">nvswitch:ar1: all_reduce</text>
+</svg>

@@ -57,12 +57,12 @@ The plan is written only if it [computes what the model says](commands/compile.m
 | divide an axis over the chips of a node | `chip: ffn` | this page |
 | divide two axes that are in different weights, as `head` and `ffn` | two lines, `chip: head` and `chip: ffn` | [All lines of a placement](placements/lines.md) |
 | divide two axes of the same weight | `chip: (hidden:2 · ffn)` | [All lines of a placement](placements/lines.md) |
-| divide over nodes and chips | `node,chip: ffn`, or a line for each level | [Divide over nodes and chips](placements/levels.md) |
+| divide over nodes and chips, or more levels | `node,chip: ffn`, or a line for each level | [Divide over several levels](placements/levels.md) |
 | put each block of layers on another node | `node: layer` | [Put layers on different nodes](placements/pipeline.md) |
 | say what becomes of a value in the middle | `a → chip: h`, `k → whole` | [Divide a value again in the middle](placements/again.md) |
 | keep the pieces of a result, as for a cache | `chip: k.kv` | [Keep a result divided](placements/divided-results.md) |
 | know why the result communicates | `--stop-after divide` | [Rules for the communication](placements/communication.md) |
-| know why there are two sums, one after the other | | [Divide over nodes and chips](placements/levels.md) |
+| know why there are two sums, one after the other | | [Divide over several levels](placements/levels.md) |
 | divide 32 entries over 3 chips | `chip: ffn` | [Divide a size that does not come out even](placements/uneven.md) |
 | have a shorter file for many layers | `--loops` | [Write layers as a loop](placements/loops.md) |
 | choose between two placements | | [Compare what two placements send](placements/compare.md) |

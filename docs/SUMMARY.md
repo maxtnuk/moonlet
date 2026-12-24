@@ -47,7 +47,7 @@
     - [Limits of a model in Python](python/limits.md)
 - [Describe the devices](topologies.md)
 - [Write a placement](placements.md)
-    - [Divide over nodes and chips](placements/levels.md)
+    - [Divide over several levels](placements/levels.md)
     - [Divide a size that does not come out even](placements/uneven.md)
     - [Divide a value again in the middle](placements/again.md)
     - [Keep a result divided](placements/divided-results.md)

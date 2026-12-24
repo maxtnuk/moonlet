@@ -15,11 +15,13 @@ The sizes are always those of the whole value. So a chip has 8 × 2 cells of `x`
 
 Only communication makes a value whole again:
 
+![all_gather joins the pieces of two chips, all_reduce adds their parts of a sum, and send copies a value from node 0 to node 1. Green is a whole value, stripes are a part of a sum.](../images/states.svg)
+
 | A chip has | Instruction | Then it has |
 |---|---|---|
 | a piece, `hidden:4/chip` | `all_gather` | the whole value |
 | a part of a sum, `+chip` | `all_reduce` | the whole value |
-| it only on node 0, `@node:0` | `send` | it on another node |
+| it only on node 0, `@node:0` | `send` | a copy on another node, `@node:1` |
 
 The other way needs none: a device that has the whole value just keeps its piece.
 

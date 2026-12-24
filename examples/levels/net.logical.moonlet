@@ -1,0 +1,6 @@
+mlp(x : {batch:4, tok:8, hidden:4}, up : {hidden, ffn:16}, down : {ffn, hidden}):
+  wide = silu(x *[hidden] up)
+  return x + (wide *[ffn] down)
+
+net(x : {batch, tok, hidden}, up : {layer:2, hidden, ffn}, down : {layer, ffn, hidden}):
+  return repeat mlp over layer (x, up, down)

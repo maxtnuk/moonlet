@@ -13,7 +13,7 @@ The things that compute are called `chip`. A `node` is two chips, joined by `nvs
 
 ## The names are yours
 
-Moonlet knows no kind of device or link: `chip`, `node` and `nvswitch` are only names that this file gives. Another machine has others, and more levels. These are four cores on two boards, and the link between the boards is slow:
+Moonlet knows no kind of device or link: `chip`, `node` and `nvswitch` are only names that this file gives. Another machine has others, and [as many levels as you want](placements/levels.md). These are four cores on two boards, and the link between the boards is slow:
 
 ```console
 $ cat rack.topo.moonlet

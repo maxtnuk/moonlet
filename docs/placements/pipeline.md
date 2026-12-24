@@ -26,7 +26,7 @@ program
   return net
 ```
 
-Node 0 computes layer 0 and sends the result, and only node 1 has the answer.
+![Node 0 reads row 0 of w and computes layer 0. ib sends the result to node 1, which reads row 1 of w, computes layer 1, and has the answer.](../images/pipeline.svg)
 
 `w` is one file, `w.npy`, with the weights of both layers. `load w[layer:2=1, h]` reads only layer 1 of it, so each node holds only its own layers. Weights in a group (`params`) have [a file for each layer](../models/layers.md#files).
 

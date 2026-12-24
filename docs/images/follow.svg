@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 560" width="400" height="560" role="img" aria-labelledby="title text">
+  <!-- The words in class "m" are those of: examples/llama-mlp/two-chips.place.moonlet examples/llama-mlp/logs/no-reduce/rank0.log docs/pytorch.md -->
+  <title id="title">How a program in PyTorch is compared with a plan</title>
+  <desc id="text">moonlet compile makes a plan from the model, the placement and the topology. The program writes a log for each rank. moonlet follow compares them step by step: each torch call has its line in the plan, but nothing in the log does the all_reduce. The answer names it.</desc>
+  <style>
+    text { font: 13px system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', Helvetica, Arial, sans-serif; fill: #1f2937 }
+    .m { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, 'Roboto Mono', 'DejaVu Sans Mono', monospace }
+    .b { font-weight: 700 } .d { fill: #566171 } .w { fill: #ffffff } .mid { text-anchor: middle } .end { text-anchor: end }
+  </style>
+  <rect x=".5" y=".5" width="399" height="559" rx="10" fill="#ffffff" stroke="#c3cad3"/>
+  <rect x="8" y="8" width="188" height="74" rx="8" fill="#f3f5f8" stroke="#c3cad3"/>
+  <text x="102" y="30" class="b mid">What should happen</text>
+  <text x="102" y="50" class="d mid">model, placement,</text>
+  <text x="102" y="67" class="d mid">topology</text>
+  <path d="M102 82 L102 98" fill="none" stroke="#566171" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M102 102 l-4.5 -7 l9 0 z" fill="#566171"/>
+  <rect x="204" y="8" width="188" height="74" rx="8" fill="#f3f5f8" stroke="#c3cad3"/>
+  <text x="298" y="30" class="b mid">What happened</text>
+  <text x="298" y="50" class="d mid">your program, on</text>
+  <text x="298" y="67" class="d mid">two ranks</text>
+  <path d="M298 82 L298 98" fill="none" stroke="#566171" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M298 102 l-4.5 -7 l9 0 z" fill="#566171"/>
+  <rect x="20" y="104" width="164" height="28" rx="14.0" fill="#1f2937"/>
+  <text x="102" y="122" class="m b w mid">moonlet compile</text>
+  <rect x="216" y="104" width="164" height="28" rx="14" fill="#1f2937"/>
+  <text x="298" y="122" class="w mid">a Log around the call</text>
+  <path d="M102 132 L102 146" fill="none" stroke="#566171" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M102 150 l-4.5 -7 l9 0 z" fill="#566171"/>
+  <path d="M298 132 L298 146" fill="none" stroke="#566171" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M298 150 l-4.5 -7 l9 0 z" fill="#566171"/>
+
+  <!-- the plan and the log of a rank -->
+  <path d="M8 158 q0 -6 6 -6 H184 l12 12 V362 q0 6 -6 6 H14 q-6 0 -6 -6 z M184 152 v12 h12" fill="#ffffff" stroke="#6b4fa3" stroke-width="1.3"/>
+  <path d="M204 158 q0 -6 6 -6 H380 l12 12 V362 q0 6 -6 6 H210 q-6 0 -6 -6 z M380 152 v12 h12" fill="#ffffff" stroke="#566171" stroke-width="1.3"/>
+  <text x="20" y="173" class="b">plan</text>
+  <text x="216" y="173" class="b">log</text>
+  <text x="246" y="173" class="d">of each rank</text>
+  <text x="20" y="196" class="m">chip:m1: matmul</text>
+  <text x="236" y="196" class="m">aten::mm</text>
+  <path d="M164 192 L228 192" fill="none" stroke="#4b8f7a" stroke-width="2" stroke-linejoin="round"/>
+  <circle cx="200" cy="192" r="9" fill="#4b8f7a"/>
+  <path d="M196 192 l3 3.5 l5.500 -7" fill="none" stroke="#ffffff" stroke-width="2"/>
+  <text x="20" y="223" class="m">chip:e1: silu</text>
+  <text x="236" y="223" class="m">aten::silu</text>
+  <path d="M164 219 L228 219" fill="none" stroke="#4b8f7a" stroke-width="2" stroke-linejoin="round"/>
+  <circle cx="200" cy="219" r="9" fill="#4b8f7a"/>
+  <path d="M196 219 l3 3.5 l5.500 -7" fill="none" stroke="#ffffff" stroke-width="2"/>
+  <text x="20" y="250" class="m">chip:m2: matmul</text>
+  <text x="236" y="250" class="m">aten::mm</text>
+  <path d="M164 246 L228 246" fill="none" stroke="#4b8f7a" stroke-width="2" stroke-linejoin="round"/>
+  <circle cx="200" cy="246" r="9" fill="#4b8f7a"/>
+  <path d="M196 246 l3 3.5 l5.500 -7" fill="none" stroke="#ffffff" stroke-width="2"/>
+  <text x="20" y="277" class="m">chip:e2: mul</text>
+  <text x="236" y="277" class="m">aten::mul</text>
+  <path d="M164 273 L228 273" fill="none" stroke="#4b8f7a" stroke-width="2" stroke-linejoin="round"/>
+  <circle cx="200" cy="273" r="9" fill="#4b8f7a"/>
+  <path d="M196 273 l3 3.5 l5.500 -7" fill="none" stroke="#ffffff" stroke-width="2"/>
+  <text x="20" y="304" class="m">chip:m3: matmul</text>
+  <text x="236" y="304" class="m">aten::mm</text>
+  <path d="M164 300 L228 300" fill="none" stroke="#4b8f7a" stroke-width="2" stroke-linejoin="round"/>
+  <circle cx="200" cy="300" r="9" fill="#4b8f7a"/>
+  <path d="M196 300 l3 3.5 l5.500 -7" fill="none" stroke="#ffffff" stroke-width="2"/>
+  <rect x="14" y="315" width="176" height="40" rx="6" fill="#efeaf7" stroke="#6b4fa3"/>
+  <text x="20" y="331" class="m"><tspan class="b">nvswitch:ar1:</tspan> <tspan x="20" dy="15" class="d">all_reduce</tspan></text>
+  <rect x="210" y="315" width="176" height="40" rx="6" fill="#ffffff" stroke="#d9731a" stroke-width="1.6" stroke-dasharray="4 3"/>
+  <text x="298" y="339" class="mid b" style="fill: #b4560a">nothing does this</text>
+  <circle cx="200" cy="335" r="9" fill="#b4560a"/>
+  <path d="M196.500 331.5 l7 7 m0 -7 l-7 7" stroke="#ffffff" stroke-width="2"/>
+  <path d="M102 368 L102 386" fill="none" stroke="#566171" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M102 390 l-4.5 -7 l9 0 z" fill="#566171"/>
+  <path d="M298 368 L298 386" fill="none" stroke="#566171" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M298 390 l-4.5 -7 l9 0 z" fill="#566171"/>
+  <rect x="20" y="392" width="360" height="28" rx="14.0" fill="#1f2937"/>
+  <text x="200" y="410" class="m b w mid">moonlet follow</text>
+  <path d="M200 420 L200 436" fill="none" stroke="#566171" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M200 440 l-4.5 -7 l9 0 z" fill="#566171"/>
+
+  <!-- the answer -->
+  <rect x="8" y="442" width="384" height="110" rx="8" fill="#ffffff" stroke="#b4560a" stroke-width="1.8"/>
+  <text x="20" y="464" class="m b" style="fill: #b4560a">different</text>
+  <text x="20" y="484" class="m">distributed.py:34: the result is mlp.p,</text>
+  <text x="20" y="500" class="m">before the ranks added up their parts</text>
+  <text x="20" y="522" class="m">rank 0 1: never does nvswitch:ar1:</text>
+  <text x="20" y="538" class="m">all_reduce of mlp.p</text>
+</svg>
