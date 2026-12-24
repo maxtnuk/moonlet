@@ -3,10 +3,12 @@
 use super::line::{moved, Line};
 use super::rounds::Around;
 use super::Ready;
+use crate::store::fits;
 use crate::{Call, Error, Exchange, Format, Meeting, Reason, Tensor, Transport};
 use moonlet::ops::Kind;
 use moonlet::{Instr, InstrRef, ValueName};
 use moonlet_split::{DeviceProgram, Machine, Step, Values};
+use std::collections::HashMap;
 
 /// The communication of one line, with all that it needs from the device that computes. So it does not have to be done where that one is.
 pub(super) struct Talk<'t> {
@@ -50,8 +52,12 @@ impl<'t> Talk<'t> {
         Ok(Talk { id, instr: i, step: line.step, receives, group, device: ready.device, format, collective, program: ready.program, machine: around.machine, values })
     }
 
-    pub fn instr(&self) -> &'t Instr {
-        self.instr
+    /// Like [`Talk::run`], with all that it reads.
+    pub fn over(&self, inputs: &HashMap<&ValueName, Tensor>, net: &mut dyn Transport) -> Result<Vec<Tensor>, Reason> {
+        let mut get = |v: &ValueName| inputs.get(v).cloned().ok_or_else(|| Error::NotHere { value: v.clone() }.into());
+        let made = self.run(&mut get, net)?;
+        fits(self.instr, &made, self.machine)?;
+        Ok(made)
     }
 
     /// The values that the line makes on this device: an empty list for the sending side of a message. `get` gives the values that it reads.

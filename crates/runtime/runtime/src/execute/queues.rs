@@ -1,8 +1,7 @@
 //! Which lines of a program wait for which, if it overlaps computing and communication.
 
-use moonlet::ops::Kind;
 use moonlet::BinaryName;
-use moonlet_split::{DeviceProgram, Step};
+use moonlet_split::DeviceProgram;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// The lines of a device program in queues: one for all that it computes and loads, and one for the communication of every binary.
@@ -37,7 +36,7 @@ impl<'a> Queues<'a> {
         let numbers: HashMap<_, _> = program.steps.iter().enumerate().map(|(k, s)| (s.id(), k)).collect();
         let mut before = vec![];
         for (k, s) in program.steps.iter().enumerate() {
-            let mut needs: BTreeSet<usize> = binaries(s).into_iter().map(Some).chain(computes(s).then_some(None)).filter_map(|queue| last.insert(queue, k)).collect();
+            let mut needs: BTreeSet<usize> = s.placed.lanes().into_iter().filter_map(|queue| last.insert(queue, k)).collect();
             needs.extend(s.placed.instr.after.iter().filter_map(|a| {
                 let section = a.section.clone().or_else(|| s.section.clone());
                 numbers.get(&moonlet::InstrRef { section, ..a.clone() })
@@ -48,20 +47,10 @@ impl<'a> Queues<'a> {
             if s.section == program.section {
                 makes.extend(s.placed.instr.outs().map(|o| (&o.name, k)));
             }
-            if computes(s) { compute.push(k) } else { lanes.entry(&s.placed.binary).or_default().push(k) }
+            if s.placed.lanes().contains(&None) { compute.push(k) } else { lanes.entry(&s.placed.binary).or_default().push(k) }
         }
         Queues { before, compute, lanes }
     }
-}
-
-/// Whether a line needs what the device computes with. A loop does, whatever is in it.
-fn computes(s: &Step) -> bool {
-    matches!(s.placed.instr.op.kind(), Kind::Compute | Kind::Load { .. } | Kind::Loop { .. })
-}
-
-/// The binaries over which a line communicates.
-pub(super) fn binaries(s: &Step) -> BTreeSet<&BinaryName> {
-    s.placed.every().into_iter().filter(|p| !matches!(p.instr.op.kind(), Kind::Compute | Kind::Load { .. } | Kind::Loop { .. })).map(|p| &p.binary).collect()
 }
 
 #[cfg(test)]

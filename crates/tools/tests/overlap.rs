@@ -76,7 +76,7 @@ impl Plan {
         let (n, w) = (self.lines.len(), "{a:4, b:8} f32 ^");
         let (x, at) = self.any(0);
         let (binary, level, other) = if self.pick(2) == 0 { ("nvswitch", "chip", "node") } else { ("ib", "node", "chip") };
-        let made = match self.pick(7) {
+        let made = match self.pick(9) {
             0 => self.add("chip", &format!("silu {x}[a, b] → v{n} : {w}"), &[at]),
             1 => {
                 let (y, from) = self.any(0);
@@ -102,6 +102,26 @@ impl Plan {
                 let r = self.add("nvswitch", &format!("all_reduce q{n} group=chip op=sum order=[0 1] → r{n} : {{b:8}} f32 +node ^chip"), &[p]);
                 let k = self.add("ib", &format!("all_reduce r{n} group=node op=sum order=[0 1] → s{n} : {{b:8}} f32 ^"), &[r]);
                 return self.whole[1].push((format!("s{n}"), k));
+            }
+            // rounds that overlap: one line needs what is communicated, one loop carries a value, and one result is a sum
+            6 | 7 => {
+                let (ahead, carried) = (1 + self.pick(3), self.pick(2) == 0);
+                let (r, e, g) = (format!("a:4/i{n}"), format!("chip:e{n}"), format!("{binary}:g{n}"));
+                let (carry, state, made) = if carried { (format!(" carry c{n}={x}"), format!("c{n}"), format!("n{n}")) } else { (String::new(), x.clone(), x.clone()) };
+                let results = if carried { format!("t{n} : {w}, v{n} : {w}, s{n} : {{b:8}} f32 ^") } else { format!("v{n} : {w}, s{n} : {{b:8}} f32 ^") };
+                let step = if carried { format!("\n    chip:c{n}: silu {state}[a, b] → {made} : {w}") } else { String::new() };
+                let body = format!("    {e}: silu {x}[a/i{n}, b/{level}] → p{n} : {{{r}, b:8/{level}}} f32 ^{other}
+    {g}: all_gather p{n} group={level} axis=b order=[0 1] → g{n} : {{{r}, b:8}} f32 ^node ^chip  after({e}){step}
+    chip:f{n}: silu g{n}[a/i{n}, b] → f{n} : {{{r}, b:8}} f32 ^node ^chip  after({g})
+    chip:h{n}: sumsq f{n}[a/i{n}, b] over=a → h{n} : {{b:8}} f32 +i{n} ^node ^chip  after(chip:f{n})
+    {binary}:k{n}: all_gather p{n} group={level} axis=b order=[0 1] → k{n} : {{{r}, b:8}} f32 ^node ^chip  after(chip:h{n})
+    yield {}k{n}, h{n}", if carried { format!("{made}, ") } else { String::new() });
+                let k = self.add("chip", &format!("loop i{n}:4 ahead={ahead}{carry} → {results}  AFTER\n{body}"), &[at]);
+                self.whole[1].push((format!("s{n}"), k));
+                if carried {
+                    self.whole[0].push((format!("t{n}"), k));
+                }
+                k
             }
             // communication in every round of a loop
             _ => self.add("chip", &format!("loop i{n}:2 → v{n} : {w}  AFTER\n    chip:e{n}: silu {x}[a/i{n}, b/{level}] → p{n} : {{a:4/i{n}, b:8/{level}}} f32 ^{other}\n    {binary}:g{n}: all_gather p{n} group={level} axis=b order=[0 1] → g{n} : {{a:4/i{n}, b:8}} f32 ^node ^chip  after(chip:e{n})\n    yield g{n}"), &[at]),
@@ -284,6 +304,63 @@ fn a_device_that_fails_does_not_wait_for_its_own_lanes() {
     assert_eq!(all[1].as_ref().unwrap_err().to_string(), "chip:h2: 13");
 }
 
+/// `h1` does not need what is on its way, and `h2` of the same round does.
+const ROUNDS: &str = "\
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+op hop x{*} → {*}
+
+program
+  chip:ld1: load x ← ext → x : {a:4/chip, t:3} f64
+  chip:lp1: loop i:3 ahead=1 → y : {a:4, t:3} f64 ^  after(chip:ld1)
+    chip:e1: silu x[a/chip, t/i] → p : {a:4/chip, t:3/i} f64
+    chip:h1: hop p[a/chip, t/i] → z : {a:4/chip, t:3/i} f64  after(chip:e1)
+    nvswitch:ar1: all_gather z group=chip axis=a order=[0 1] → g : {a:4, t:3/i} f64 ^chip  after(chip:h1)
+    chip:h2: silu g[a, t/i] → w : {a:4, t:3/i} f64 ^chip  after(nvswitch:ar1)
+    yield w
+  return y
+";
+
+/// The messages of round 0 take until both devices compute round 1. That needs more than rounds whose lines follow each other: `h2` of round 0 waits too.
+#[test]
+fn a_round_begins_while_the_one_before_it_waits() {
+    let hops = std::sync::Arc::new((Mutex::new(0), Condvar::new()));
+    let (ours, theirs) = (hops.clone(), hops);
+    let backend = with_hop(move |_| {
+        *ours.0.lock().unwrap() += 1;
+        ours.1.notify_all();
+        Ok(())
+    });
+    let wires = Wires::late(move |_, _| {
+        let (_seen, late) = theirs.1.wait_timeout_while(theirs.0.lock().unwrap(), Duration::from_secs(20), |n| *n < 4).unwrap();
+        assert!(!late.timed_out(), "no round begins while a message is on its way");
+        Duration::ZERO
+    });
+    let (dir, programs) = (folder("overlap-rounds"), programs(ROUNDS));
+    let (inputs, _) = inputs(&dir, ROUNDS, 1);
+    let all = on_wires(&programs, &wires, |d, net| over(&programs[d], d, &backend, &inputs, net, 1));
+    same(&run_threads(&programs, &with_hop(|_| Ok(())), &inputs, |_, net| net), &all, ROUNDS);
+}
+
+/// Device 1 fails in round 1, whose messages device 0 waits for, if not still for those of round 0.
+#[test]
+fn a_round_that_fails_ends_all() {
+    let calls = Mutex::new(0);
+    let backend = with_hop(move |first| {
+        let mut calls = calls.lock().unwrap();
+        *calls += usize::from(first > 0);
+        if first > 0 && *calls == 2 { Err("13".into()) } else { Ok(()) }
+    });
+    let (dir, programs) = (folder("overlap-round-fails"), programs(ROUNDS));
+    let (inputs, _) = inputs(&dir, ROUNDS, 1);
+    let all = overlapped(&programs, &backend, &inputs, 1);
+    let said: Vec<_> = all.into_iter().map(|r| r.unwrap_err().to_string()).collect();
+    assert_eq!(said[1], "chip:lp1: in round 1 of i: chip:h1: 13");
+    assert!(said[0].starts_with("chip:lp1: in round ") && said[0].ends_with(said[1].as_str()), "{said:?}");
+}
+
 /// What is not known to be right is refused before the first line.
 #[test]
 fn what_cannot_overlap() {
@@ -305,7 +382,7 @@ fn what_cannot_overlap() {
 /// A run on processes, a recording of it that one device plays back, and the times.
 #[test]
 fn the_command() {
-    let (dir, text) = (folder("overlap-command"), Plan::text_of(4));
+    let (dir, text) = (folder("overlap-command"), Plan::text_of(1));
     let (file, (inputs, _)) = (dir.join("p.system.moonlet"), inputs(&dir, &text, 4));
     std::fs::write(&file, &text).unwrap();
     let run = |results: &str, more: &[&str]| {

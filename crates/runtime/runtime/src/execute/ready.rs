@@ -1,14 +1,14 @@
 //! Executes a device program, one line after the other.
 
 use super::line::Line;
-use super::rounds::{joined, Around, Round};
+use super::rounds::{cells, Around, Round};
 use super::steps::carried as stays_here;
 use super::talk::{round, Talk};
 use super::uses::last_uses_inside;
 use super::Watch;
 use crate::exchange::Net;
 use crate::store::{Held, Memories};
-use crate::{block, whole_shape, Block, Compute, Device, Error, Format, Inputs, PlaceError, Reason, Share, Tensor, Transport};
+use crate::{block, whole_shape, Compute, Device, Error, Format, Inputs, PlaceError, Reason, Share, Tensor, Transport};
 use moonlet::ops::Kind;
 use moonlet::{at_entry, without_entry, Instr, Value, ValueName};
 use moonlet_split::{DeviceProgram, Values};
@@ -181,10 +181,7 @@ impl<'a> Ready<'a> {
             let mut ways = vec![];
             for (r, v) in whole.iter().zip(parts) {
                 let part = values.get(v).ok_or_else(|| Error::NotHere { value: v.clone() })?;
-                let along = joined(&part.ty, &rounds.name);
-                let cells: Block = along.iter().zip(machine.local_shape(&part.ty)?).map(|(cut, size)| if *cut { n * size..(n + 1) * size } else { 0..size }).collect();
-                // the first part of a sum is written where the sum will be
-                let adds = n > 0 && !along.contains(&true);
+                let (cells, adds) = cells(&part.ty, &rounds.name, n, &machine)?;
                 if !adds && last.contains_key(v) && (&part.ty.memory, &part.ty.elem) == (&r.ty.memory, &r.ty.elem) {
                     held.aim(v, &r.name, &cells)?;
                 }

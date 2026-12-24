@@ -36,3 +36,7 @@ chip:lp1: loop l:5 carry s@l=s, s@l.count=last.start → last : {h:2} f32 ^, las
 
 - **No such loop** is written if `tok` is divided. If the `repeat` reads a weight of a group, as in `repeat step over tok (S ; p.x)`, the tokens are written one by one, and a warning says so.
 - **A loop with a value for each token is not written out again:** `moonlet split` leaves it in the program of every device. The compiler compares it with the rounds written out, so with very many rounds (more than 100000 lines) a warning says that it was not compared.
+
+## Rounds that overlap
+
+A loop over [pieces](in-pieces.md) can say that its rounds overlap: `loop i:32 ahead=2` ([SPEC 1.7](../../SPEC.md#17-loops-provisional)). Then two more rounds can begin before one is over, and [`moonlet run --overlap`](../commands/run.md) computes them while it communicates. The compiler does not write `ahead` yet, so it has to be added to the plan. As many as there are communications in a round are usually enough. `moonlet check --memory` counts what is there then, and `moonlet show` does not accept such a loop yet.
