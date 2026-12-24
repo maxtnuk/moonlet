@@ -9,7 +9,7 @@ use crate::sections::SystemFile;
 use crate::program::lines::Lines;
 use crate::system::Placed;
 use crate::topology::{MemoryLine, Topology};
-use crate::types::{InstrRef, Rounds};
+use crate::types::{Digit, InstrRef, Rounds};
 use crate::verify::Levels;
 
 /// What the devices of one program have in their memories during every line. Made by [`SystemFile::filled`].
@@ -178,7 +178,8 @@ impl SystemFile {
         let order = self.order().into_iter().map(|(k, i)| (k, &self.sections[k].program.instrs[i]));
         let here: Vec<(usize, &Placed)> = order.filter(|(k, p)| *k == section || reads(p)).collect();
         let full = |k: usize, at: InstrRef| InstrRef { section: self.sections[k].name().cloned(), ..at };
-        let mut w = Walk::new(&self.topology, &levels, 0);
+        let count = |d: &Digit| levels.count(d);
+        let mut w = Walk::new(&self.topology.memories, &count, 0);
         for (line, (k, p)) in here.iter().copied().enumerate() {
             let s = Step { line, text: p, round: p };
             match p.instr.op.kind() {

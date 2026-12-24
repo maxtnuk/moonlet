@@ -25,3 +25,15 @@ All values together can fit although one device has more than its part, which is
 ```text
 note ME4  core:cp3 (line 14): this line needs 2080 bytes of dram on device 1 (chip:0 core:1), but each of the 4 devices that share it has a part of 2 KiB: x 1040 bytes, y 1040 bytes; all values together fit
 ```
+
+## Lines that overlap
+
+ME4 is about lines that are done one after the other. With [`moonlet run --overlap`](../commands/run.md), values stay longer: what a slow message reads is still there while the lines after it are computed. So every device counts once more before it starts, and stops if it needs more than its part of a memory:
+
+```text
+to compute while it communicates, this device needs 10 KiB of ram at chip:h2, and it has 9 KiB: y 4 KiB, z 2 KiB, w 2 KiB, x 2 KiB. Run the lines one after the other
+```
+
+- **However long a message takes,** there is never more than this. It can be a little more than any run needs, so a plan that would just fit can be refused.
+- **Its part,** and not the whole of a shared memory, because devices that overlap their lines do not wait for each other.
+- Only values are counted, as in ME4. The CPU still imitates the memories.

@@ -5,10 +5,12 @@ mod common;
 mod wires;
 
 use common::*;
+use moonlet::verify::{busiest, Queued};
 use moonlet::OpDef;
 use moonlet_cpu::Cpu;
 use moonlet_runtime::{Device, Kernels, Ready, Reason, Tensor, Transport};
 use moonlet_split::DeviceProgram;
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;
@@ -54,6 +56,8 @@ struct Plan {
     lines: Vec<(String, String, Vec<usize>)>,
     /// The names of the whole values, with the line that makes each: those with a and b, and those with b.
     whole: [Vec<(String, usize)>; 2],
+    /// Of how many kinds the lines are: 9, or 6 without loops.
+    kinds: usize,
 }
 
 impl Plan {
@@ -76,7 +80,7 @@ impl Plan {
         let (n, w) = (self.lines.len(), "{a:4, b:8} f32 ^");
         let (x, at) = self.any(0);
         let (binary, level, other) = if self.pick(2) == 0 { ("nvswitch", "chip", "node") } else { ("ib", "node", "chip") };
-        let made = match self.pick(9) {
+        let made = match self.pick(self.kinds) {
             0 => self.add("chip", &format!("silu {x}[a, b] → v{n} : {w}"), &[at]),
             1 => {
                 let (y, from) = self.any(0);
@@ -154,8 +158,8 @@ impl Plan {
         format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level rack = node × 2  ib bw=50\n\nprogram\n{text}  return {}\n", all.join(", "))
     }
 
-    fn text_of(seed: u64) -> String {
-        let mut p = Plan { random: Random(seed), lines: vec![], whole: [vec![], vec![]] };
+    fn text_of(seed: u64, kinds: usize) -> String {
+        let mut p = Plan { random: Random(seed), lines: vec![], whole: [vec![], vec![]], kinds };
         for x in ["x", "y"] {
             let k = p.add("chip", &format!("load {x} ← ext → {x} : {{a:4, b:8}} f32 ^"), &[]);
             p.whole[0].push((x.to_string(), k));
@@ -170,7 +174,7 @@ impl Plan {
 fn random_plans_give_the_same_bits() {
     let mut loops = 0;
     for seed in 0..60 {
-        let text = Plan::text_of(seed);
+        let text = Plan::text_of(seed, 9);
         loops += text.matches("loop ").count();
         let (dir, programs) = (folder(&format!("overlap-random-{seed}")), programs(&text));
         let (inputs, _) = inputs(&dir, &text, seed);
@@ -361,14 +365,117 @@ fn a_round_that_fails_ends_all() {
     assert!(said[0].starts_with("chip:lp1: in round ") && said[0].ends_with(said[1].as_str()), "{said:?}");
 }
 
+/// While `h2` is computed, `ar1` can still read `x`, so all four values are there. Line by line, `x` is gone then. Two chips share `ram`, and each has half of it.
+#[test_case("chip", 10 => None; "enough")]
+#[test_case("chip", 9 => Some("to compute while it communicates, this device needs 10 KiB of ram at chip:h2, and it has 9 KiB: y 4 KiB, z 2 KiB, w 2 KiB, x 2 KiB. Run the lines one after the other".to_string()); "too little")]
+#[test_case("node", 20 => None; "enough for two")]
+#[test_case("node", 19 => Some("to compute while it communicates, this device needs 10 KiB of ram at chip:h2, and it has 9728 bytes: y 4 KiB, z 2 KiB, w 2 KiB, x 2 KiB. Run the lines one after the other".to_string()); "too little for two")]
+fn room_for_lines_that_overlap(of: &str, size: usize) -> Option<String> {
+    let text = HOP.replace("bw=50\n", &format!("bw=50\n  memory ram of {of}  dram size={size}KiB\n")).replace("  return y, z", "  chip:h2: hop z[a/chip] → w : {a:4/chip} f64  after(chip:h1)\n  return y, z, w").replace("a:4", "a:512");
+    // it keeps ME4
+    assert_eq!(moonlet::SystemFile::parse("x", &text).unwrap().verify().unwrap().violations, []);
+    let (dir, backend) = (folder(&format!("overlap-room-{of}-{size}")), with_hop(|_| Ok(())));
+    let (inputs, _) = inputs(&dir, &text, 1);
+    let programs = programs(&text);
+    let want = run_threads(&programs, &backend, &inputs, |_, net| net);
+    let mut got = overlapped(&programs, &backend, &inputs, 1);
+    if got.iter().all(|r| r.is_ok()) {
+        same(&want, &got, &text);
+        return None;
+    }
+    Some(got.swap_remove(0).unwrap_err().to_string())
+}
+
+/// In random plans whose lines take random times, no device ever has more than was counted, and in some plans as much. A loop is one line here, with what is around it and
+/// what it makes. What is in its rounds is counted, and not seen.
+#[test]
+fn no_device_has_more_than_was_counted() {
+    let (mut plans, mut reached) = (0, 0);
+    for seed in 0..200 {
+        let text = Plan::text_of(seed, if seed % 2 == 0 { 6 } else { 9 }).replace("bw=50\n", "bw=50\n  memory ram of chip  dram size=1MiB\n");
+        let program = &programs(&text)[(seed % 4) as usize];
+        let steps = &program.steps;
+        // the lines before each: the last ones in its queues, and those that `after` names
+        let (mut last, mut before) = (HashMap::new(), Vec::<Vec<usize>>::new());
+        for (k, s) in steps.iter().enumerate() {
+            let mut all: Vec<usize> = s.placed.lanes().into_iter().filter_map(|q| last.insert(q, k)).collect();
+            all.extend(s.placed.instr.after.iter().filter_map(|a| steps.iter().position(|o| o.id() == *a)));
+            before.push(all);
+        }
+        let queued: Vec<Queued> = steps.iter().zip(&before).map(|(s, before)| Queued { line: &s.placed, before, makes: true }).collect();
+        let count = |d: &moonlet::Digit| program.machine.pieces(std::slice::from_ref(d)).ok();
+        let counted = busiest(&program.memories, &count, &queued, &program.returns).unwrap()[0].bytes;
+
+        let bytes = |ty: &moonlet::Type, split: &dyn Fn(&moonlet::Axis) -> Vec<moonlet::Digit>| {
+            ty.axes.iter().map(|a| a.size.most().unwrap().div_ceil(split(a).iter().map(|d| count(d).unwrap_or(4)).product())).product::<usize>() as u64 * 4
+        };
+        let mut random = Random(seed);
+        let mut most = 0;
+        for _ in 0..200 {
+            // when each line begins and ends
+            let mut times: Vec<(u64, u64)> = vec![];
+            for all in &before {
+                let begin = all.iter().map(|b| times[*b].1).max().unwrap_or(0);
+                let long = [1, 3, 40, 1000][(random.next() % 4) as usize];
+                times.push((begin, begin + 1 + random.next() % long));
+            }
+            let end = times.iter().map(|t| t.1).max().unwrap();
+            // from when to when each value and each part that is read is there
+            let mut there: Vec<(u64, u64, u64)> = vec![];
+            for (k, s) in steps.iter().enumerate() {
+                for o in s.placed.instr.outs() {
+                    let readers = steps.iter().zip(&times).filter(|(r, _)| r.reads().contains(&&o.name)).map(|(_, t)| t.1);
+                    let to = if program.returns.contains(&o.name) { end } else { readers.chain([times[k].1]).max().unwrap() };
+                    there.push((times[k].0, to, bytes(&o.ty, &|a| a.split.clone())));
+                }
+                for x in s.placed.instr.op.written_axes() {
+                    let ty = program.type_of(&x.value).unwrap();
+                    let split = |a: &moonlet::Axis| x.axes.iter().find(|r| r.name == a.name).map_or(a.split.clone(), |r| r.split.to_vec());
+                    if ty.axes.iter().any(|a| split(a) != a.split) {
+                        there.push((times[k].0, times[k].1, bytes(ty, &split)));
+                    }
+                }
+            }
+            most = times.iter().map(|t| there.iter().filter(|v| v.0 <= t.0 && t.0 < v.1).map(|v| v.2).sum()).chain([most]).max().unwrap();
+        }
+        assert!(most <= counted, "seed {seed}: {most} and not at most {counted}\n{text}");
+        if !text.contains("loop ") {
+            plans += 1;
+            reached += usize::from(most == counted);
+        }
+    }
+    assert!(reached * 5 > plans, "{reached} of {plans}");
+}
+
+/// Device 0 sends `x`, and does not have the `z` that it becomes on device 1.
+#[test]
+fn room_for_a_message() {
+    let text = "topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+  memory ram of chip  dram size=4KiB
+
+program
+  chip:ld1: load x ← ext → x : {a:256} f64 @chip:0
+  nvswitch:sd1: send x group=chip from=0 to=1 → z : {a:256} f64 @chip:1  after(chip:ld1)
+  chip:e2: silu z[a] → w : {a:256} f64 @chip:1  after(nvswitch:sd1)
+  return w
+";
+    let (dir, all) = (folder("overlap-message"), programs(text));
+    let (inputs, _) = inputs(&dir, text, 1);
+    same(&run_threads(&all, &Cpu, &inputs, |_, net| net), &overlapped(&all, &Cpu, &inputs, 1), text);
+    // as if the memory were smaller, which `moonlet split` would refuse
+    let small: Vec<_> = all.iter().map(|p| DeviceProgram::parse("t", &p.to_string().replace("size=4KiB", "size=1KiB")).unwrap()).collect();
+    let said: Vec<_> = overlapped(&small, &Cpu, &inputs, 1).into_iter().map(|r| r.unwrap_err().to_string()).collect();
+    assert!(said[0].contains("needs 2 KiB of ram at chip:ld1, and it has 1 KiB: x 2 KiB."), "{said:?}");
+    assert!(said[1].contains("needs 4 KiB of ram at chip:e2, and it has 1 KiB: z 2 KiB, w 2 KiB."), "{said:?}");
+}
+
 /// What is not known to be right is refused before the first line.
 #[test]
 fn what_cannot_overlap() {
-    let sized = HOP.replace("bw=50\n", "bw=50\n  memory dram of chip  dram size=1GiB\n");
     let (dir, backend) = (folder("overlap-refused"), with_hop(|_| Ok(())));
     let (inputs, _) = inputs(&dir, HOP, 1);
-    let e = overlapped(&programs(&sized), &backend, &inputs, 1).swap_remove(0).unwrap_err().to_string();
-    assert!(e.contains("how large the memory dram is") && e.contains("one after the other"), "{e}");
     // device 1 does its lines one after the other
     let programs = programs(HOP);
     let all = on_threads(&programs, |d, connect| {
@@ -382,7 +489,7 @@ fn what_cannot_overlap() {
 /// A run on processes, a recording of it that one device plays back, and the times.
 #[test]
 fn the_command() {
-    let (dir, text) = (folder("overlap-command"), Plan::text_of(1));
+    let (dir, text) = (folder("overlap-command"), Plan::text_of(1, 9));
     let (file, (inputs, _)) = (dir.join("p.system.moonlet"), inputs(&dir, &text, 4));
     std::fs::write(&file, &text).unwrap();
     let run = |results: &str, more: &[&str]| {
