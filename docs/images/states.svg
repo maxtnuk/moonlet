@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 494" width="400" height="494" role="img" aria-labelledby="title text">
+  <!-- The words in class "m" are those of: docs/plan/states.md -->
+  <title id="title">What an exchange does to a value</title>
+  <desc id="text">all_gather joins pieces, all_reduce adds parts of a sum, and send copies a value to a device that does not have it.</desc>
+  <style>
+    text { font: 13px system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', Helvetica, Arial, sans-serif; fill: #1f2937 }
+    .m { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, 'Roboto Mono', 'DejaVu Sans Mono', monospace }
+    .b { font-weight: 700 } .d { fill: #566171 } .w { fill: #ffffff } .mid { text-anchor: middle } .end { text-anchor: end }
+  </style>
+  <defs>
+    <pattern id="part-2f6fd0" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="#ffffff"/><rect width="2.6" height="5" fill="#2f6fd0"/></pattern>
+    <pattern id="part-d9731a" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="#ffffff"/><rect width="2.6" height="5" fill="#d9731a"/></pattern>
+  </defs>
+  <rect x=".5" y=".5" width="399" height="493" rx="10" fill="#ffffff" stroke="#c3cad3"/>
+
+  <!-- all_gather -->
+  <rect x="8" y="8" width="384" height="154" rx="8" fill="#f3f5f8" stroke="#c3cad3"/>
+  <rect x="18" y="40" width="56" height="68" rx="6" fill="#ffffff" stroke="#2f6fd0" stroke-width="1.8"/>
+  <text x="46" y="55" class="b mid" style="fill: #2f6fd0">chip 0</text>
+  <rect x="26" y="61" width="40" height="40" fill="#ffffff"/>
+  <rect x="26" y="61" width="20" height="40" fill="#2f6fd0"/>
+  <path d="M31 61v40M36 61v40M41 61v40M26 66h20M26 71h20M26 76h20M26 81h20M26 86h20M26 91h20M26 96h20" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+  <rect x="26" y="61" width="40" height="40" fill="none" stroke="#566171"/>
+  <rect x="80" y="40" width="56" height="68" rx="6" fill="#ffffff" stroke="#d9731a" stroke-width="1.8"/>
+  <text x="108" y="55" class="b mid" style="fill: #d9731a">chip 1</text>
+  <rect x="88" y="61" width="40" height="40" fill="#ffffff"/>
+  <rect x="108" y="61" width="20" height="40" fill="#d9731a"/>
+  <path d="M113 61v40M118 61v40M123 61v40M108 66h20M108 71h20M108 76h20M108 81h20M108 86h20M108 91h20M108 96h20" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+  <rect x="88" y="61" width="40" height="40" fill="none" stroke="#566171"/>
+  <rect x="264" y="40" width="56" height="68" rx="6" fill="#ffffff" stroke="#2f6fd0" stroke-width="1.8"/>
+  <text x="292" y="55" class="b mid" style="fill: #2f6fd0">chip 0</text>
+  <rect x="272" y="61" width="40" height="40" fill="#ffffff"/>
+  <rect x="272" y="61" width="40" height="40" fill="#4b8f7a"/>
+  <path d="M277 61v40M282 61v40M287 61v40M292 61v40M297 61v40M302 61v40M307 61v40M272 66h40M272 71h40M272 76h40M272 81h40M272 86h40M272 91h40M272 96h40" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+  <rect x="272" y="61" width="40" height="40" fill="none" stroke="#566171"/>
+  <rect x="326" y="40" width="56" height="68" rx="6" fill="#ffffff" stroke="#d9731a" stroke-width="1.8"/>
+  <text x="354" y="55" class="b mid" style="fill: #d9731a">chip 1</text>
+  <rect x="334" y="61" width="40" height="40" fill="#ffffff"/>
+  <rect x="334" y="61" width="40" height="40" fill="#4b8f7a"/>
+  <path d="M339 61v40M344 61v40M349 61v40M354 61v40M359 61v40M364 61v40M369 61v40M334 66h40M334 71h40M334 76h40M334 81h40M334 86h40M334 91h40M334 96h40" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+  <rect x="334" y="61" width="40" height="40" fill="none" stroke="#566171"/>
+  <text x="18" y="29" class="d">before</text>
+  <text x="264" y="29" class="d">after</text>
+  <path d="M142 74 L254 74" fill="none" stroke="#6b4fa3" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M258 74 l-7 -4.5 l0 9 z" fill="#6b4fa3"/>
+  <rect x="150" y="61" width="96" height="26" rx="13" fill="#6b4fa3"/>
+  <text x="198" y="78" class="m b w mid">all_gather</text>
+  <text x="198" y="104" class="d mid">joins</text>
+  <text x="18" y="128" class="m b">hidden:4/chip</text>
+  <text x="264" y="128" class="m b">^</text>
+  <text x="18" y="145" class="d">a piece each</text>
+  <text x="264" y="145" class="d">whole, on both</text>
+
+  <!-- all_reduce -->
+  <rect x="8" y="170" width="384" height="154" rx="8" fill="#f3f5f8" stroke="#c3cad3"/>
+  <rect x="18" y="202" width="56" height="68" rx="6" fill="#ffffff" stroke="#2f6fd0" stroke-width="1.8"/>
+  <text x="46" y="217" class="b mid" style="fill: #2f6fd0">chip 0</text>
+  <rect x="26" y="223" width="40" height="40" fill="#ffffff"/>
+  <rect x="26" y="223" width="40" height="40" fill="url(#part-2f6fd0)"/>
+  <path d="M31 223v40M36 223v40M41 223v40M46 223v40M51 223v40M56 223v40M61 223v40M26 228h40M26 233h40M26 238h40M26 243h40M26 248h40M26 253h40M26 258h40" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+  <rect x="26" y="223" width="40" height="40" fill="none" stroke="#566171"/>
+  <rect x="80" y="202" width="56" height="68" rx="6" fill="#ffffff" stroke="#d9731a" stroke-width="1.8"/>
+  <text x="108" y="217" class="b mid" style="fill: #d9731a">chip 1</text>
+  <rect x="88" y="223" width="40" height="40" fill="#ffffff"/>
+  <rect x="88" y="223" width="40" height="40" fill="url(#part-d9731a)"/>
+  <path d="M93 223v40M98 223v40M103 223v40M108 223v40M113 223v40M118 223v40M123 223v40M88 228h40M88 233h40M88 238h40M88 243h40M88 248h40M88 253h40M88 258h40" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+  <rect x="88" y="223" width="40" height="40" fill="none" stroke="#566171"/>
+  <rect x="264" y="202" width="56" height="68" rx="6" fill="#ffffff" stroke="#2f6fd0" stroke-width="1.8"/>
+  <text x="292" y="217" class="b mid" style="fill: #2f6fd0">chip 0</text>
+  <rect x="272" y="223" width="40" height="40" fill="#ffffff"/>
+  <rect x="272" y="223" width="40" height="40" fill="#4b8f7a"/>
+  <path d="M277 223v40M282 223v40M287 223v40M292 223v40M297 223v40M302 223v40M307 223v40M272 228h40M272 233h40M272 238h40M272 243h40M272 248h40M272 253h40M272 258h40" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+  <rect x="272" y="223" width="40" height="40" fill="none" stroke="#566171"/>
+  <rect x="326" y="202" width="56" height="68" rx="6" fill="#ffffff" stroke="#d9731a" stroke-width="1.8"/>
+  <text x="354" y="217" class="b mid" style="fill: #d9731a">chip 1</text>
+  <rect x="334" y="223" width="40" height="40" fill="#ffffff"/>
+  <rect x="334" y="223" width="40" height="40" fill="#4b8f7a"/>
+  <path d="M339 223v40M344 223v40M349 223v40M354 223v40M359 223v40M364 223v40M369 223v40M334 228h40M334 233h40M334 238h40M334 243h40M334 248h40M334 253h40M334 258h40" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+  <rect x="334" y="223" width="40" height="40" fill="none" stroke="#566171"/>
+  <text x="18" y="191" class="d">before</text>
+  <text x="264" y="191" class="d">after</text>
+  <path d="M142 236 L254 236" fill="none" stroke="#6b4fa3" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M258 236 l-7 -4.5 l0 9 z" fill="#6b4fa3"/>
+  <rect x="150" y="223" width="96" height="26" rx="13" fill="#6b4fa3"/>
+  <text x="198" y="240" class="m b w mid">all_reduce</text>
+  <text x="198" y="266" class="d mid">adds</text>
+  <text x="18" y="290" class="m b">+chip</text>
+  <text x="264" y="290" class="m b">^</text>
+  <text x="18" y="307" class="d">a part of a sum each</text>
+  <text x="264" y="307" class="d">whole, on both</text>
+
+  <!-- send -->
+  <rect x="8" y="332" width="384" height="154" rx="8" fill="#f3f5f8" stroke="#c3cad3"/>
+  <rect x="18" y="364" width="56" height="68" rx="6" fill="#ffffff" stroke="#2f6fd0" stroke-width="1.8"/>
+  <text x="46" y="379" class="b mid" style="fill: #2f6fd0">node 0</text>
+  <rect x="26" y="385" width="40" height="40" fill="#ffffff"/>
+  <rect x="26" y="385" width="40" height="40" fill="#4b8f7a"/>
+  <path d="M31 385v40M36 385v40M41 385v40M46 385v40M51 385v40M56 385v40M61 385v40M26 390h40M26 395h40M26 400h40M26 405h40M26 410h40M26 415h40M26 420h40" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+  <rect x="26" y="385" width="40" height="40" fill="none" stroke="#566171"/>
+  <rect x="80" y="364" width="56" height="68" rx="6" fill="#ffffff" stroke="#d9731a" stroke-width="1.8"/>
+  <text x="108" y="379" class="b mid" style="fill: #d9731a">node 1</text>
+  <rect x="88" y="385" width="40" height="40" fill="#ffffff" stroke="#c3cad3" stroke-dasharray="4 3"/>
+  <rect x="264" y="364" width="56" height="68" rx="6" fill="#ffffff" stroke="#2f6fd0" stroke-width="1.8"/>
+  <text x="292" y="379" class="b mid" style="fill: #2f6fd0">node 0</text>
+  <rect x="272" y="385" width="40" height="40" fill="#ffffff"/>
+  <rect x="272" y="385" width="40" height="40" fill="#4b8f7a"/>
+  <path d="M277 385v40M282 385v40M287 385v40M292 385v40M297 385v40M302 385v40M307 385v40M272 390h40M272 395h40M272 400h40M272 405h40M272 410h40M272 415h40M272 420h40" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+  <rect x="272" y="385" width="40" height="40" fill="none" stroke="#566171"/>
+  <rect x="326" y="364" width="56" height="68" rx="6" fill="#ffffff" stroke="#d9731a" stroke-width="1.8"/>
+  <text x="354" y="379" class="b mid" style="fill: #d9731a">node 1</text>
+  <rect x="334" y="385" width="40" height="40" fill="#ffffff"/>
+  <rect x="334" y="385" width="40" height="40" fill="#4b8f7a"/>
+  <path d="M339 385v40M344 385v40M349 385v40M354 385v40M359 385v40M364 385v40M369 385v40M334 390h40M334 395h40M334 400h40M334 405h40M334 410h40M334 415h40M334 420h40" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+  <rect x="334" y="385" width="40" height="40" fill="none" stroke="#566171"/>
+  <text x="18" y="353" class="d">before</text>
+  <text x="264" y="353" class="d">after</text>
+  <path d="M142 398 L254 398" fill="none" stroke="#6b4fa3" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M258 398 l-7 -4.5 l0 9 z" fill="#6b4fa3"/>
+  <rect x="150" y="385" width="96" height="26" rx="13" fill="#6b4fa3"/>
+  <text x="198" y="402" class="m b w mid">send</text>
+  <text x="198" y="428" class="d mid">copies</text>
+  <text x="18" y="452" class="m b">@node:0</text>
+  <text x="264" y="452" class="m b">@node:1</text>
+  <text x="18" y="469" class="d">whole, but only there</text>
+  <text x="264" y="469" class="d">a copy, there</text>
+</svg>

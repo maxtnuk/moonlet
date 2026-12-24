@@ -83,7 +83,9 @@ Each line says who does it, what it does, and after the last `→` the value tha
 - `+chip`: a *partial sum*. `m2` sums over `ffn`, but each chip has only half of it.
 - So the compiler adds the `all_reduce`, which adds the two halves.
 
-The result has the name of the function, `mlp`, for every placement. [Read a plan](plan.md) explains the rest.
+![Both chips have all of x, and half of up, wide and down. Each gets a part of the last sum, mlp.p. The nvswitch links add the two parts, and both chips have the whole mlp.](images/two-chips.svg)
+
+The stripes are a part of a sum, and green is a whole value. The result has the name of the function, `mlp`, for every placement. [Read a plan](plan.md) explains the rest.
 
 ## 5. What each device does
 
@@ -122,6 +124,7 @@ $ python3 -c "
 
 ## Next
 
+- [Divide over several levels](placements/levels.md) goes on to four and eight chips, in nodes and racks.
 - [Compare what two placements send](placements/compare.md) places this model on four cores.
 - [Write a placement](placements.md) says what else a line can do, and [what the compiler says](placements/mistakes.md) if something is wrong.
 - [Run a plan](running.md) has more about step 6. [`moonlet same`](comparing.md) says whether a plan that you changed by hand still computes the model.

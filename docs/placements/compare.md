@@ -2,7 +2,7 @@
 
 Which placement sends less, and over which link? If you changed a *plan* by hand and want to know whether it still computes the same, see [Compare two plans by running them](../comparing/plans.md).
 
-Here a small model is placed on four cores on two boards. The link between the boards is slow. Each board takes half of `tok`, and each of its cores half of `ffn`:
+Here a small model is placed on four cores on two boards. The link between the boards is slow. Each board takes half of `tok`, and each of its cores half of `ffn` ([a picture of two levels](levels.md)):
 
 ```console
 $ cp -r examples/small-mlp my-mlp && cd my-mlp

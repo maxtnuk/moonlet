@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 620" width="400" height="620" role="img" aria-labelledby="title text">
+  <!-- The words in class "m" are those of: crates/compiler/compile/examples/pipeline.logical.moonlet crates/compiler/compile/examples/pipeline.place.moonlet -->
+  <title id="title">A layer on each of two nodes</title>
+  <desc id="text">The file of w has a row for each layer. Node 0 reads row 0 and computes layer 0, then ib sends the result to node 1. Node 1 reads row 1 and computes layer 1, and has the answer, net.</desc>
+  <style>
+    text { font: 13px system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', Helvetica, Arial, sans-serif; fill: #1f2937 }
+    .m { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, 'Roboto Mono', 'DejaVu Sans Mono', monospace }
+    .b { font-weight: 700 } .d { fill: #566171 } .w { fill: #ffffff } .mid { text-anchor: middle } .end { text-anchor: end }
+  </style>
+  <rect x=".5" y=".5" width="399" height="619" rx="10" fill="#ffffff" stroke="#c3cad3"/>
+
+  <!-- the weights of both layers, in one file -->
+  <text x="20" y="28" class="m"><tspan class="b">w</tspan> <tspan x="20" dy="15" class="d">layer:2 h</tspan></text>
+  <text x="20" y="61" class="d">one file, a row for each layer</text>
+  <rect x="216" y="16" width="56" height="28" fill="#ffffff"/>
+  <rect x="216" y="16" width="56" height="14" fill="#2f6fd0"/>
+  <path d="M230 16v14M244 16v14M258 16v14" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+  <rect x="216" y="30" width="56" height="14" fill="#d9731a"/>
+  <path d="M230 30v14M244 30v14M258 30v14" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+  <rect x="216" y="16" width="56" height="28" fill="none" stroke="#566171"/>
+
+  <!-- node 0: layer 0 -->
+  <rect x="8" y="84" width="360" height="222" rx="8" fill="#ffffff" stroke="#2f6fd0" stroke-width="1.8"/>
+  <text x="20" y="106" class="b" style="fill: #2f6fd0">node 0</text>
+  <text x="74" y="106" class="d">layer 0, on both chips</text>
+  <text x="20" y="130" class="m"><tspan class="b">x</tspan> <tspan x="20" dy="80" class="d">tok:8 h:4</tspan></text>
+  <rect x="20" y="138" width="28" height="56" fill="#ffffff"/>
+  <rect x="20" y="138" width="28" height="56" fill="#4b8f7a"/>
+  <path d="M27 138v56M34 138v56M41 138v56M20 145h28M20 152h28M20 159h28M20 166h28M20 173h28M20 180h28M20 187h28" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+  <rect x="20" y="138" width="28" height="56" fill="none" stroke="#566171"/>
+  <text x="136" y="174" class="d mid">×</text>
+  <text x="216" y="160" class="m"><tspan class="b">w@0</tspan> <tspan x="216" dy="36" class="d">h:4</tspan></text>
+  <rect x="216" y="168" width="56" height="14" fill="#ffffff"/>
+  <rect x="216" y="168" width="56" height="14" fill="#2f6fd0"/>
+  <path d="M230 168v14M244 168v14M258 168v14" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+  <rect x="216" y="168" width="56" height="14" fill="none" stroke="#566171"/>
+  <path d="M34 218 L34 236" fill="none" stroke="#566171" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M34 240 l-4.5 -7 l9 0 z" fill="#566171"/>
+  <text x="46" y="233" class="d">mul, silu</text>
+  <rect x="20" y="244" width="28" height="56" fill="#ffffff"/>
+  <rect x="20" y="244" width="28" height="56" fill="#4b8f7a"/>
+  <path d="M27 244v56M34 244v56M41 244v56M20 251h28M20 258h28M20 265h28M20 272h28M20 279h28M20 286h28M20 293h28" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+  <rect x="20" y="244" width="28" height="56" fill="none" stroke="#566171"/>
+  <text x="60" y="260" class="m"><tspan class="b">step@0</tspan> <tspan x="60" dy="15" class="d">tok:8 h:4</tspan></text>
+  <text x="60" y="291" class="d">only on node 0</text>
+
+  <!-- node 1: layer 1 -->
+  <rect x="8" y="390" width="360" height="222" rx="8" fill="#ffffff" stroke="#d9731a" stroke-width="1.8"/>
+  <text x="20" y="412" class="b" style="fill: #d9731a">node 1</text>
+  <text x="74" y="412" class="d">layer 1, on both chips</text>
+  <text x="20" y="436" class="m"><tspan class="b">step@0.to1</tspan> <tspan x="20" dy="80" class="d">tok:8 h:4</tspan></text>
+  <rect x="20" y="444" width="28" height="56" fill="#ffffff"/>
+  <rect x="20" y="444" width="28" height="56" fill="#4b8f7a"/>
+  <path d="M27 444v56M34 444v56M41 444v56M20 451h28M20 458h28M20 465h28M20 472h28M20 479h28M20 486h28M20 493h28" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+  <rect x="20" y="444" width="28" height="56" fill="none" stroke="#566171"/>
+  <text x="136" y="480" class="d mid">×</text>
+  <text x="216" y="466" class="m"><tspan class="b">w@1</tspan> <tspan x="216" dy="36" class="d">h:4</tspan></text>
+  <rect x="216" y="474" width="56" height="14" fill="#ffffff"/>
+  <rect x="216" y="474" width="56" height="14" fill="#d9731a"/>
+  <path d="M230 474v14M244 474v14M258 474v14" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+  <rect x="216" y="474" width="56" height="14" fill="none" stroke="#566171"/>
+  <path d="M34 524 L34 542" fill="none" stroke="#566171" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M34 546 l-4.5 -7 l9 0 z" fill="#566171"/>
+  <text x="46" y="539" class="d">mul, silu</text>
+  <rect x="20" y="550" width="28" height="56" fill="#ffffff"/>
+  <rect x="20" y="550" width="28" height="56" fill="#4b8f7a"/>
+  <path d="M27 550v56M34 550v56M41 550v56M20 557h28M20 564h28M20 571h28M20 578h28M20 585h28M20 592h28M20 599h28" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+  <rect x="20" y="550" width="28" height="56" fill="none" stroke="#566171"/>
+  <text x="60" y="566" class="m"><tspan class="b">net</tspan> <tspan x="60" dy="15" class="d">tok:8 h:4</tspan></text>
+  <text x="60" y="597" class="d">only on node 1</text>
+
+  <!-- each node reads its row -->
+  <path d="M244 48 L244 142" fill="none" stroke="#2f6fd0" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M244 146 l-4.5 -7 l9 0 z" fill="#2f6fd0"/>
+  <path d="M274 37 L384 37 L384 481 L284 481" fill="none" stroke="#d9731a" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M280 481 l7 4.5 l0 -9 z" fill="#d9731a"/>
+
+  <!-- from node to node -->
+  <path d="M34 304 L34 382" fill="none" stroke="#6b4fa3" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M34 386 l-4.5 -7 l9 0 z" fill="#6b4fa3"/>
+  <rect x="16" y="322" width="344" height="44" rx="14" fill="#6b4fa3"/>
+  <text x="188" y="340" class="m b w mid">ib:sd1@0: send step@0</text>
+  <text x="188" y="356" class="w mid">to the other node</text>
+</svg>

@@ -20,7 +20,9 @@ program
   return double
 ```
 
-The plan adds a row of zeros, so that both chips have three rows: `5▹6`. Chip 0 has the rows 0 to 2, and chip 1 has 3, 4 and the zeros. A weight is divided in the same way. `trim` takes it away at the end.
+![A row of zeros makes six rows of five. Chip 0 has three rows, and chip 1 has two and the zeros. all_gather joins the pieces, and trim takes the zeros away.](../images/uneven.svg)
+
+`5▹6` means 5 rows, padded to 6. A weight is divided in the same way.
 
 - `ffn:32` over 3 chips is padded with zeros to 33, so that every piece has the same size: `ffn:32▹33/chip`. If a piece has only padding, there is a warning. Layers are never padded.
 - Every device loads the whole axis, pads it and keeps its piece. A returned value loses its padding at the end, with `trim`.

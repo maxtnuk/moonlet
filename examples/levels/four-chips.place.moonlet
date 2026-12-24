@@ -1,0 +1,6 @@
+use net.logical.moonlet
+use four-chips.topo.moonlet
+
+place net on G:
+  node: batch
+  chip: ffn

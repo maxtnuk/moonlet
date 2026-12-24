@@ -77,7 +77,11 @@ in all   nvswitch ×1, gives 96, makes 96
 held     736, at e1
 ```
 
-`moonlet follow` then compares each operation of each rank with the plan. With the `all_reduce`, and with the whole weights in `inputs/` to compare the pieces, the answer is
+`moonlet follow` then compares each operation of each rank with the plan. This is the run without the `all_reduce`:
+
+![Each torch call in the log has its line in the plan, up to the last one: nothing in the log does the all_reduce. The answer is "different", and names the line of the program.](images/follow.svg)
+
+With the `all_reduce`, and with the whole weights in `inputs/` to compare the pieces, the answer is
 
 ```console
 $ moonlet follow plan.system.moonlet logs/right --inputs inputs

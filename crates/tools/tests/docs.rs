@@ -1,4 +1,4 @@
-//! The documents: their commands are run again and must print what is shown, what they quote is in a file, and links lead somewhere.
+//! The documents: their commands are run again and must print what is shown, what they and their pictures quote is in a file or a plan, and links lead somewhere.
 //!
 //! `BLESS=1` writes what the commands print now into the documents. Commands that are not to be run are in ```` ```bash ````.
 
@@ -195,6 +195,63 @@ fn quotes_are_in_the_examples() {
         wrong.extend(lines.filter(|l| !sources.contains(l)).map(|l| format!("{}: in no example: {l}", path.display())));
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The words of a line, without brackets, commas and backticks.
+fn terms(line: &str) -> Vec<&str> {
+    line.split(|c: char| c.is_whitespace() || "(){}[],`".contains(c)).map(|w| w.trim_matches(':')).filter(|w| !w.is_empty()).collect()
+}
+
+/// What a picture quotes: its texts in the class `m`, without the tags in them.
+fn quoted(svg: &str) -> Vec<String> {
+    let texts = svg.split("<text ").skip(1).map(|t| t.split("</text>").next().unwrap().split_once('>').unwrap());
+    let quotes = texts.filter(|(tag, _)| tag.split("class=\"").nth(1).is_some_and(|c| c.split('"').next().unwrap().split(' ').any(|c| c == "m")));
+    quotes.map(|(_, t)| t.split('<').map(|p| p.split_once('>').map_or(p, |p| p.1)).collect::<String>().replace("&gt;", ">").replace("&lt;", "<").replace("&amp;", "&")).collect()
+}
+
+/// The texts of a picture that are on no line of its sources, where a line needs to have all words of a text.
+fn not_there(svg: &str, sources: &str) -> Vec<String> {
+    let lines: Vec<Vec<&str>> = sources.lines().map(terms).collect();
+    quoted(svg).into_iter().filter(|q| !lines.iter().any(|l| terms(q).iter().all(|w| l.contains(w)))).collect()
+}
+
+/// A picture says in its first comment which files its quotes are from. Of a placement, this is the plan too.
+#[test]
+fn pictures_show_what_the_plans_say() {
+    let (root, mut wrong) = (root(), vec![]);
+    let pages: String = files(&root.join("docs"), &[".md"]).iter().map(|p| read(p)).collect();
+    let pictures = files(&root.join("docs/images"), &[".svg"]);
+    assert!(!pictures.is_empty());
+    for picture in pictures {
+        let (svg, name) = (read(&picture), picture.file_name().unwrap().to_str().unwrap().to_string());
+        let from = svg.split_once("are those of: ").and_then(|(_, s)| s.split_once(" -->")).unwrap_or_else(|| panic!("{name} does not say where its words are from")).0;
+        let mut sources = String::new();
+        for file in from.split(' ').map(|f| root.join(f)) {
+            sources += &read(&file);
+            if file.to_str().unwrap().ends_with(".place.moonlet") {
+                let (code, plan, error) = common::moonlet(&["compile", file.to_str().unwrap()]);
+                assert_eq!(code, 0, "{error}");
+                sources += &plan;
+            }
+        }
+        assert!(quoted(&svg).len() > 2, "{name} quotes nothing");
+        wrong.extend(not_there(&svg, &sources).into_iter().map(|q| format!("{name}: not in {from}: {q}")));
+        if !pages.contains(&format!("images/{name})")) {
+            wrong.push(format!("{name}: on no page"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn what_a_picture_quotes() {
+    let svg = r#"<text x="1" class="m mid"><tspan class="b">y.p</tspan> <tspan dy="15">tok:8 ffn:16/chip</tspan></text><text class="mid">free</text><text>x</text>"#;
+    assert_eq!(quoted(svg), ["y.p tok:8 ffn:16/chip"]);
+    assert!(not_there(svg, "chip:m1: matmul → y.p : {tok:8, ffn:16/chip} f32").is_empty());
+    // another size, a longer number, and words that are on two lines
+    for other in ["y.p : {tok:8, ffn:16}", "y.p : {tok:80, ffn:16/chip}", "y.p : {tok:8}\nz : {ffn:16/chip}"] {
+        assert_eq!(not_there(svg, other).len(), 1, "{other}");
+    }
 }
 
 /// The part of a link after `#`, as GitHub makes it from a heading.

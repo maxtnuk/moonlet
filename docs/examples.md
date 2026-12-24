@@ -11,6 +11,7 @@ Each page is one small task, from the files to the plan. The files are in the re
 | compute only the experts that a token needs | [A mixture of experts](examples/moe.md) |
 | see that one placement sends almost three times as much as another | [Linear attention](examples/linear-attention.md) |
 | divide 5 tokens over 2 chips | [Divide a size that does not come out even](placements/uneven.md) |
+| divide a model over chips, nodes and racks | [Divide over several levels](placements/levels.md) |
 | put one half of the layers on each of two nodes | [Put layers on different nodes](placements/pipeline.md) |
 | write a PyTorch module as a model, and prove it | [A PyTorch module](examples/pytorch-module.md) |
 | find a sum that a PyTorch program forgot | [A missing all_reduce](examples/missing-all-reduce.md) |

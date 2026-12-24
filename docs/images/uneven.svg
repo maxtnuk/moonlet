@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 404" width="400" height="404" role="img" aria-labelledby="title text">
+  <!-- The words in class "m" are those of: crates/compiler/compile/examples/uneven.place.moonlet -->
+  <title id="title">Five rows on two chips</title>
+  <desc id="text">A row of zeros makes six rows of five, so that each chip gets three. Chip 1 has the row of zeros. all_gather joins the pieces, and trim takes the zeros away.</desc>
+  <style>
+    text { font: 13px system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', Helvetica, Arial, sans-serif; fill: #1f2937 }
+    .m { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, 'Roboto Mono', 'DejaVu Sans Mono', monospace }
+    .b { font-weight: 700 } .d { fill: #566171 } .w { fill: #ffffff } .mid { text-anchor: middle } .end { text-anchor: end }
+  </style>
+  <rect x=".5" y=".5" width="399" height="403" rx="10" fill="#ffffff" stroke="#c3cad3"/>
+
+  <!-- one more row -->
+  <text x="20" y="26" class="m"><tspan class="b">x</tspan> <tspan x="20" dy="76" class="d">tok:5 h:4</tspan></text>
+  <rect x="20" y="34" width="44" height="55" fill="#ffffff"/>
+  <rect x="20" y="34" width="44" height="55" fill="#4b8f7a"/>
+  <path d="M31 34v55M42 34v55M53 34v55M20 45h44M20 56h44M20 67h44M20 78h44" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+  <rect x="20" y="34" width="44" height="55" fill="none" stroke="#566171"/>
+  <path d="M76 62 L144 62" fill="none" stroke="#566171" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M148 62 l-7 -4.5 l0 9 z" fill="#566171"/>
+  <text x="112" y="54" class="m mid">pad</text>
+  <text x="160" y="26" class="m"><tspan class="b">x.pd</tspan> <tspan x="160" dy="93" class="d">tok:5▹6/chip</tspan></text>
+  <rect x="160" y="34" width="44" height="66" fill="#ffffff"/>
+  <rect x="160" y="34" width="44" height="33" fill="#2f6fd0"/>
+  <path d="M171 34v33M182 34v33M193 34v33M160 45h44M160 56h44" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+  <rect x="160" y="67" width="44" height="22" fill="#d9731a"/>
+  <path d="M171 67v22M182 67v22M193 67v22M160 78h44" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+  <rect x="160" y="34" width="44" height="66" fill="none" stroke="#566171"/>
+  <rect x="160" y="89" width="44" height="11" rx="0" fill="#ffffff" stroke="#566171" stroke-dasharray="3 2"/>
+  <text x="210" y="99" class="d">zeros</text>
+  <text x="258" y="52" class="b" style="fill: #2f6fd0">chip 0: three rows</text>
+  <text x="258" y="80" class="b" style="fill: #b4560a">chip 1: two rows</text>
+  <text x="258" y="96" class="d">and the zeros</text>
+  <path d="M182 126 L182 142" fill="none" stroke="#566171" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M182 146 l-4.5 -7 l9 0 z" fill="#566171"/>
+  <text x="194" y="138" class="d">each chip: scale by=2</text>
+
+  <!-- each chip has three rows -->
+  <rect x="8" y="150" width="188" height="84" rx="8" fill="#ffffff" stroke="#2f6fd0" stroke-width="1.8"/>
+  <text x="20" y="171" class="b" style="fill: #2f6fd0">chip 0</text>
+  <rect x="20" y="182" width="44" height="33" fill="#ffffff"/>
+  <rect x="20" y="182" width="44" height="33" fill="#2f6fd0"/>
+  <path d="M31 182v33M42 182v33M53 182v33M20 193h44M20 204h44" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+  <rect x="20" y="182" width="44" height="33" fill="none" stroke="#566171"/>
+  <text x="76" y="194" class="m"><tspan class="b">double.s</tspan> <tspan x="76" dy="15" class="d">tok:5▹6/chip</tspan></text>
+  <path d="M42 234 L42 246" fill="none" stroke="#6b4fa3" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M42 250 l-4.5 -7 l9 0 z" fill="#6b4fa3"/>
+  <rect x="204" y="150" width="188" height="84" rx="8" fill="#ffffff" stroke="#d9731a" stroke-width="1.8"/>
+  <text x="216" y="171" class="b" style="fill: #d9731a">chip 1</text>
+  <rect x="216" y="182" width="44" height="33" fill="#ffffff"/>
+  <rect x="216" y="182" width="44" height="22" fill="#d9731a"/>
+  <path d="M227 182v22M238 182v22M249 182v22M216 193h44" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+  <rect x="216" y="182" width="44" height="33" fill="none" stroke="#566171"/>
+  <rect x="216" y="204" width="44" height="11" rx="0" fill="#ffffff" stroke="#566171" stroke-dasharray="3 2"/>
+  <text x="272" y="194" class="m"><tspan class="b">double.s</tspan> <tspan x="272" dy="15" class="d">tok:5▹6/chip</tspan></text>
+  <path d="M238 234 L238 246" fill="none" stroke="#6b4fa3" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M238 250 l-4.5 -7 l9 0 z" fill="#6b4fa3"/>
+  <rect x="20" y="252" width="360" height="28" rx="14.0" fill="#6b4fa3"/>
+  <text x="200" y="270" class="m b w mid">nvswitch:ag1: all_gather</text>
+  <path d="M42 280 L42 292" fill="none" stroke="#6b4fa3" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M42 296 l-4.5 -7 l9 0 z" fill="#6b4fa3"/>
+
+  <!-- the zeros go away -->
+  <rect x="20" y="300" width="44" height="66" fill="#ffffff"/>
+  <rect x="20" y="300" width="44" height="55" fill="#4b8f7a"/>
+  <path d="M31 300v55M42 300v55M53 300v55M20 311h44M20 322h44M20 333h44M20 344h44" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+  <rect x="20" y="300" width="44" height="66" fill="none" stroke="#566171"/>
+  <rect x="20" y="355" width="44" height="11" rx="0" fill="#ffffff" stroke="#566171" stroke-dasharray="3 2"/>
+  <text x="70" y="365" class="d">zeros</text>
+  <text x="20" y="384" class="m d">tok:5▹6</text>
+  <path d="M124 330 L208 330" fill="none" stroke="#566171" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M212 330 l-7 -4.5 l0 9 z" fill="#566171"/>
+  <text x="168" y="322" class="m mid">trim</text>
+  <rect x="226" y="300" width="44" height="55" fill="#ffffff"/>
+  <rect x="226" y="300" width="44" height="55" fill="#4b8f7a"/>
+  <path d="M237 300v55M248 300v55M259 300v55M226 311h44M226 322h44M226 333h44M226 344h44" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+  <rect x="226" y="300" width="44" height="55" fill="none" stroke="#566171"/>
+  <text x="286" y="316" class="m"><tspan class="b">double</tspan> <tspan class="b" style="fill: #4b8f7a">^</tspan> <tspan x="286" dy="15" class="d">tok:5 h:4</tspan></text>
+  <text x="286" y="347" class="d">on both chips</text>
+</svg>

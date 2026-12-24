@@ -4,6 +4,8 @@ Moonlet is a language for saying **how a model is divided over many devices**, w
 
 You write what the model computes, and which axis goes over which devices. Moonlet makes a *plan* from this: one text file that says which piece of each value a device has, and where the devices communicate. A plan can be checked before anything runs, and a program in PyTorch can be checked against it.
 
+![You write three files: the model, the placement and the topology. moonlet compile makes one plan from them, for all devices. show and check read the plan, run computes it on this computer, and follow compares a PyTorch program with it.](images/overview.svg)
+
 ## In a few lines
 
 What is computed, and how it is divided over two chips:
