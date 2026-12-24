@@ -346,14 +346,11 @@ def from_start(x, pos):                      # the positions are given: a start,
 ```text
 dim head:3, tok:4, hd:6, r:2, j:3
 
-turned(x, angle):
-  other = rotate_half(x, axis=hd)
-  y = unflatten(x, hd -> r, j) * cos(angle) + unflatten(other, hd -> r, j) * sin(angle)
-  return flatten(y, r, j -> hd)
-
 by_halves(x : {head, tok, hd}):
+  x = unflatten(x, hd -> r, j)
   freq = exp(convert(position(j), to=f32) * (-9.210340371976184 / size(j)))
-  return turned(x, outer(convert(position(tok), to=f32), freq))
+  angle = outer(convert(position(tok), to=f32), freq)
+  return flatten(x * cos(angle) + rotate_half(x, axis=r) * sin(angle), r, j -> hd)
 
 neighbours(x : {head, tok, hd}):
   x = unflatten(x, hd -> j, r)
@@ -362,11 +359,12 @@ neighbours(x : {head, tok, hd}):
   return flatten(x * cos(angle) + rotate_half(x, axis=r) * sin(angle), j, r -> hd)
 
 from_start(x : {head, tok, hd}, pos : {tok} i32):
+  x = unflatten(x, hd -> r, j)
   freq = exp(convert(position(j), to=f32) * (-9.210340371976184 / size(j)))
-  return turned(x, outer(convert(pos, to=f32), freq))
+  angle = outer(convert(pos, to=f32), freq)
+  return flatten(x * cos(angle) + rotate_half(x, axis=r) * sin(angle), r, j -> hd)
 ```
 
-- For halves, write `rotate_half` with the whole axis `hd` and the angles without `hd`, as in `turned`. The values are the same with `axis=r`, or with `join(freq, freq, j, j -> hd)`, but `moonlet follow` does not recognise these in a run yet.
 - 9.210340371976184 is the natural logarithm of 10000, the base (`theta`) here. Compute that of your module, and write all digits: with another base the values are only a little off.
 - `position(tok)` counts from 0. If the module is given the positions, they are an input, as here. If it is given one number, the input has no axes: `start : {} i32`, and `pos = position(tok) + start`.
 
