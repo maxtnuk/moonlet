@@ -46,7 +46,9 @@ const T = {
   speed: 1,
   // a plan and a value, by its name without the number of its piece, so that others can show the same
   open: null,
+  playing: false,
 };
+const MOVES = matchMedia('(prefers-reduced-motion: no-preference)');
 /** Filled by views.js. */
 const views = [];
 

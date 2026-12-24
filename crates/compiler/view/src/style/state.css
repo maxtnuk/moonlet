@@ -29,6 +29,8 @@ svg text.pill { fill: var(--surface); font: 600 12px ui-monospace, Menlo, Consol
 svg text.name { font: 11px ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: -.3px; }
 .tile.busy text.name { fill: var(--ink); font-weight: 600; }
 svg text.tag { font-size: 10.5px; font-variant-numeric: tabular-nums; border: 0; }
+svg .together { fill: none; stroke: var(--edge); stroke-width: 1; }
+svg text.kept { font-size: 11px; }
 svg .wire { fill: none; stroke: var(--ink); stroke-width: 1.4; }
 svg .link { fill: none; stroke: var(--ink); stroke-width: 1.6; stroke-dasharray: 4 3; opacity: .85; }
 svg .link.head { stroke-dasharray: none; opacity: 1; }

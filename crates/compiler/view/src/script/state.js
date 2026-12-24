@@ -1,4 +1,4 @@
-// What every device has at one moment. A value stays in one place for as long as it is there.
+// What every device has at one moment.
 
 /** For every value and device a place in `has`, or -1. */
 let shares = null;
@@ -73,27 +73,6 @@ function extent(k, devices) {
   return extents.get(key);
 }
 
-/** A value keeps its place for as long as it lives, and the card its size, so that nothing jumps. */
-function arranged(c, card, width) {
-  const slots = [], before = new Map();
-  for (const x of card.lives) {
-    const [w, h] = extent(x.k, card.devices), free = slots.filter(s => s.until <= x.from + 1e-12 * c.total);
-    const grows = s => Math.max(s.w, w) * Math.max(s.h, h) - s.w * s.h + Math.max(0, s.w * s.h - w * h) * 0.3;
-    let s = free.includes(before.get(x.k)) ? before.get(x.k) : free.sort((p, q) => grows(p) - grows(q))[0];
-    if (!s) slots.push(s = { w: 0, h: 0 });
-    Object.assign(s, { w: Math.max(s.w, w), h: Math.max(s.h, h), until: x.end });
-    before.set(x.k, s);
-    x.slot = s;
-  }
-  let x = 0, y = 0, high = 0;
-  for (const s of slots) {
-    if (x && x + s.w + 8 > width) { x = 0; y += high; high = 0; }
-    Object.assign(s, { x, y });
-    x += s.w + 20; high = Math.max(high, s.h + 36);
-  }
-  return y + high;
-}
-
 // ---- the cards, which stay until the width, the clock or the folding changes
 
 let scene = null;
@@ -138,7 +117,7 @@ function build() {
   [scene.over, scene.dots] = ['over', 'over dots'].map(name => shape(document.createDocumentFragment(), 'svg', { class: name, 'aria-hidden': 'true' }));
   box.replaceChildren(group(0, 0, D.top ?? 'all'), scene.over, scene.dots);
   for (const card of scene.cards) {
-    const w = card.box.clientWidth - 18, h = arranged(c, card, w);
+    const w = card.box.clientWidth - 18, h = (card.places = new Places(card, w)).high;
     card.svg.setAttribute('width', w); card.svg.setAttribute('height', h); card.svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
   }
   const columns = new Set(scene.cards.map(card => card.box.getBoundingClientRect().left));
@@ -186,7 +165,7 @@ function moment() {
     card.does.title = mine === undefined ? '' : `${D.lines[mine].at}: ${formula(D.lines[mine])}`;
 
     card.svg.replaceChildren();
-    const there = card.lives.filter(x => x.from <= T.now && T.now < x.end), spots = new Map();
+    const there = card.lives.filter(x => x.from <= T.now && T.now < x.end), spots = new Map(), places = card.places.at(T.now, T.playing), before = card.before ?? places;
     const wires = shape(card.svg, 'g');
     let bytes = 0, read = new Set(), stock = 0;
     for (const x of there) {
@@ -203,7 +182,7 @@ function moment() {
       if (by.some(i => D.lines[i].does === 'comm')) tags.push('is sent');
       if (D.values[x.k].view) tags.unshift(D.values[x.k].view[1]);
       const chosen = S.line !== null && active.includes(S.line) && (by.includes(S.line) || making && maker === S.line);
-      const { x: X, y: Y, w, h } = x.slot;
+      const at = places.get(x.k), [X, Y, w, h] = [at.x, at.y, at.w - EDGE, at.h - FOOT];
       const g = shape(card.svg, 'g', { class: `tile${tags.length > (D.values[x.k].view ? 1 : 0) ? ' busy' : ''}${chosen ? ' of' : ''}${S.open === x.k || T.open && T.open.plan !== plan && T.open.name === base(x.k) ? ' open' : ''}`, 'data-value': x.k, tabindex: 0, role: 'button', 'aria-label': `${D.values[x.k].name}: ${tags.join(', ') || 'waits to be read'}` });
       shape(g, 'rect', { x: X + 0.75, y: Y + 0.75, width: w + 6, height: h + 31, rx: 4, class: 'back' });
       const s = drawing(x.k, card.devices, p, loop?.side);
@@ -212,10 +191,19 @@ function moment() {
       shape(g, 'text', { x: X + 4, y: Y + h + 15, class: 'name' }, cutName(D.values[x.k].view?.[0] ?? D.values[x.k].name, Math.floor(w / NAME)));
       shape(g, 'text', { x: X + 4, y: Y + h + 27, class: 'tag' }, tags.length > 1 ? tags.map(t => t.replace('is ', '')).join(', ') : tags[0] ?? '');
       spots.set(x.k, { x: X + 0.75, y: Y + 0.75, w: w + 6, h: h + 31 });
+      const was = before.get(x.k);
+      if (!T.playing && MOVES.matches && was && (was.x !== at.x || was.y !== at.y)) g.animate([{ transform: `translate(${was.x - X}px, ${was.y - Y}px)` }, { transform: 'none' }], { duration: 260, easing: 'ease-out' });
     }
+    card.before = places;
+    if (card.places.waits(T.now)) shape(card.svg, 'text', { x: 0, y: card.places.line, class: 'quiet kept' }, 'kept for later');
     if (mine !== undefined) {
       const l = D.lines[mine];
-      for (const a of new Set(l.reads)) for (const b of l.makes) if (spots.has(a) && spots.has(b)) wire(wires, spots.get(a), spots.get(b));
+      const reads = [...new Set(l.reads)].filter(k => spots.has(k)).map(k => spots.get(k));
+      if (reads.length) {
+        const all = around(reads);
+        if (reads.length > 1) shape(wires, 'rect', { x: all.x, y: all.y, width: all.w, height: all.h, rx: 7, class: 'together' });
+        for (const b of l.makes) if (spots.has(b)) wire(wires, all, spots.get(b));
+      }
     }
     for (const i of active) if (D.lines[i].does === 'comm') {
       if (!moving.has(i)) moving.set(i, { when: r.when.get(i), ends: [] });
@@ -234,6 +222,12 @@ function moment() {
   links(moving);
   modules();
   if (focus !== undefined) scene.box.querySelector(`[data-value="${focus}"]`)?.focus({ preventScroll: true });
+}
+
+/** What a line reads, as one: `A · B` before the arrow. */
+function around(all) {
+  const [x, y] = [Math.min(...all.map(a => a.x)), Math.min(...all.map(a => a.y))], out = all.length > 1 ? FRAME - 0.75 : 0;
+  return { x: x - out, y: y - out, w: Math.max(...all.map(a => a.x + a.w)) - x + 2 * out, h: Math.max(...all.map(a => a.y + a.h)) - y + 2 * out };
 }
 
 function wire(parent, a, b) {
