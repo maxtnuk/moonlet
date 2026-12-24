@@ -268,7 +268,7 @@ pad x axis=tok ..4096→×8                                   makes the second f
 A loop does the same lines several times. It writes layers that do the same work once, and it goes through a large value piece by piece, so that a small memory has to hold only one of them:
 
 ```
-loop line  = id ": loop " name ":" rounds [" carry " value "=" value (", " value "=" value)*]
+loop line  = id ": loop " name ":" rounds [" ahead=" number] [" carry " value "=" value (", " value "=" value)*]
              " → " result (", " result)* ["  after(" ref (", " ref)* ")"]
 rounds     = number                                            that many, counted from 0
            | number ".." number                                both ends included; the first is not 0
@@ -284,7 +284,7 @@ The leaf executes a loop line. Its body follows it, with every line indented by 
     yield r@l
 ```
 
-- **Rounds.** `l:3` does the body for l = 0, 1, 2, and `l:16..31` for 16 to 31. All lines of a round finish before the next round starts. `@l` stands for the number of the round, so `w@l` is `w@0`, then `w@1`. In `load w[layer:4=l, h] ← ext → w@l`, the round l reads entry l of the one input `w`, while `load w@l ← ext` reads another input in every round.
+- **Rounds.** `l:3` does the body for l = 0, 1, 2, and `l:16..31` for 16 to 31. Without `ahead`, all lines of a round finish before the next round starts. `@l` stands for the number of the round, so `w@l` is `w@0`, then `w@1`. In `load w[layer:4=l, h] ← ext → w@l`, the round l reads entry l of the one input `w`, while `load w@l ← ext` reads another input in every round.
 - **`carry h@l=embed`.** In the first round `h@l` is `embed`, and in every other one what the round before yielded. After the last round, what it yielded is the result. The first yielded values and results are those of what the loop carries, in the same order.
 - **Pieces.** The name of a loop can stand where a digit stands: `tok:256/i` is the i-th of the pieces of `tok`, `/(core·i)` the i-th piece of what each core holds, and `+i` a part of a sum over the rounds. Every device does all rounds, so the name of a loop cannot stand in `^`, `@` or `group`, and that a value is the same in every round is not marked.
 - **What a loop does not carry.** The other yielded values and results come after those. If the yielded value has `/i`, the result is the pieces of all rounds, joined in the order of the rounds. If it has `+i`, the result is their sum: it starts as the value of the first round, the others are added in their order, and it is rounded to the element type after each one. So its last digits can differ from those of the same sum without a loop. A yielded value with neither is an error, because only that of the last round would remain.
@@ -306,7 +306,27 @@ Here every round multiplies one piece of `x` with a state that goes from round t
 
 If the axis does not divide by the number of rounds, `pad` fills up the last one, as it does for devices: `tok:250▹256/i` with 4 rounds of 64 cells (L3).
 
-A loop does not say that its rounds can run at the same time, and there is no way to stop it early. The rules are in 3.9.
+**Rounds that overlap.** With `loop i:8 ahead=2`, a round can begin when the round three before it has ended, so at most 3 rounds are begun and not over. A device that computes while it communicates (1.2) then has something to compute while it waits:
+
+```
+  chip:lp1: loop i:4 ahead=2 → y : {t:8, h:4} f32 ^  after(chip:ld1, chip:ld2, chip:ld3)
+    chip:m1: matmul x[t/i, h], u[h, f/chip] contract=h → a : {t:8/i, f:16/chip} f32
+    chip:m2: matmul a[t/i, f/chip], d[f/chip, h] contract=f → p : {t:8/i, h:4} f32 +chip  after(chip:m1)
+    nvswitch:ar1: all_reduce p group=chip op=sum order=[0 1] → q : {t:8/i, h:4} f32 ^chip  after(chip:m2)
+    chip:e1: mul q[t/i, h], s[h] → r : {t:8/i, h:4} f32 ^chip  after(nvswitch:ar1)
+    yield r
+
+chip      m1₀ m2₀ m1₁ m2₁ e1₀ m1₂ m2₂ e1₁ …
+nvswitch          ar1₀    ar1₁        ar1₂ …
+```
+
+- **The values are those without `ahead`,** and a runtime may do the rounds one by one. In every round, `after`, what a line reads and what the loop carries mean the same. A sum over the rounds is added in their order.
+- **Stages.** A line is in stage n if it comes after n communications of its round, one after the other. It is never in an earlier stage than the line of its binary before it, so within a round every binary keeps the order of the text.
+- **Turns.** Round r does its stage n in turn r·p + n. Within a turn, the youngest round comes first, and within a round the order of the text holds. This one order is that of every binary, on every device.
+- **The pace p** is the smallest number from 1 on for which at most `ahead` + 1 rounds have turns at one time, and every value that the loop carries is made in an earlier turn than those that read it. If it is made only after all communication of the round, nothing overlaps but the last stage.
+- **Two devices never wait for each other,** because the order is one and the same for all of them, and a line waits only for earlier ones.
+
+There is no way to stop a loop early. The rules are in 3.9.
 
 ## 2. What a state means
 
@@ -625,6 +645,7 @@ The lines of a body are checked once, whatever the number of rounds, because no 
 | LP5 | Everything in a body has the owner of the result of the loop. There is no `send` and no `move` in it |
 | LP6 | `after` in a body names only lines of that body, and `after` outside of it none of them |
 | LP7 | What the rounds of i take pieces of is the same value in all of them: a line does not cut with `/i` what the loop i carries, an input named with `@i` or read with `=i`, or what is computed from these or from pieces, and the result of a `load` or `pad` that reads such a value is no piece `/i`. A line can read them whole, also together with pieces |
+| LP8 | A loop has `ahead` only if its rounds make pieces or parts of a sum, and something in it communicates. The number is at least 1 and smaller than that of the rounds |
 
 **Refused because it is not known:** a value between two stages of a sum that a loop carries (AR4).
 
