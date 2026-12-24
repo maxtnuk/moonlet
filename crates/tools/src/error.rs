@@ -1,7 +1,6 @@
 //! What stops a command: wrong usage, files, and the errors of the libraries. The text of an error contains that of the error
 //! behind it, so only the text is printed.
 
-use crate::USAGE;
 use moonlet::error::{FilledError, GroupError, ParseError, TopologyError, UnrollError};
 use moonlet::verify::SystemFinding;
 use moonlet::{InstrRef, Type};
@@ -15,8 +14,9 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum Error {
-    #[error("{USAGE}")]
-    Usage,
+    /// How to call the command is printed after it.
+    #[error("{why}")]
+    Usage { why: String },
     #[error("--device-program needs <kind>=<file>: {given}")]
     DeviceProgram { given: String },
     #[error("--device-program names the same kind twice: {given}")]
@@ -53,6 +53,8 @@ pub enum Error {
     Width { given: String },
     #[error("--repeat needs a number of runs: {given}")]
     Repeat { given: String },
+    #[error("--threads needs a number from 1: {given}")]
+    Threads { given: String },
     #[error("{option} needs {other}")]
     Together { option: &'static str, other: &'static str },
     #[error("there is no pass {name}. There is {}", .known.join(", "))]

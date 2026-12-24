@@ -23,7 +23,7 @@ The options, files and exact behaviour of the tools. To learn how to use them, b
 | [`moonlet build`](running.md#executables) | make an executable from each such program |
 | [`moonlet-cost`](../crates/compiler/cost/README.md) | print facts about each instruction (`--facts`), or estimated times (`--constants <file>`) |
 
-`moonlet` without arguments prints the options of all its commands. `moonlet-cost` is a program of its own: `cargo install --locked --path crates/compiler/cost`.
+`moonlet` lists its commands, and `moonlet <command> --help` prints the options of one. `moonlet-cost` is a program of its own: `cargo install --locked --path crates/compiler/cost`.
 
 ## Showing a plan
 

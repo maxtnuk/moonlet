@@ -13,7 +13,7 @@ examples/matmul-2-chips-broken.system.moonlet: 4 instructions, 2 violations, 0 n
   violation AR1  nvswitch:ar1 (line 9): the input must have +chip, the partial sum to reduce: {tok:8, ffn:16} f64
 ```
 
-Without arguments, `moonlet` lists all commands and options.
+`moonlet` lists all commands, and `moonlet <command> --help` says how to call one.
 
 - From a model to a result: [Getting started](../../docs/getting-started.md).
 - A table of all commands: [Tools reference](../../docs/tools-reference.md#all-commands).
