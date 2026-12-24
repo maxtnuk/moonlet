@@ -22,7 +22,7 @@ Each rank writes `rank<k>.log`, a line for each thing that happens, and at once,
 | Line | Meaning |
 |---|---|
 | `moonlet log 1`, `torch <version>`, `rank 0 of 2` | the head |
-| `input x %0:float64[8,2]&0 at [0,2]` | this tensor is the piece of `x` that begins at this cell. `at` and `axes tok,hidden` can be missing. After `at`, `of [16,4]` is the shape of the whole tensor, if the program says it (`whole=`) or PyTorch divided it (`DTensor`) |
+| `input x %0:float64[8,2]&0 at [0,2]` | this tensor is the piece of `x` that begins at this cell. `at` and `axes tok,hidden` can be missing. After `at`, `of [16,4]` is the shape of the whole tensor, if the program says it (`whole=`) or PyTorch divided it (`DTensor`). A piece with [padding](padding.md) has `at` without it |
 | `aten::mm(self=%0, mat2=%1) -> %2:float64[8,16]&2 @ f.py:9` | an operation, its arguments and what it made; `!%2` is an argument that it writes to |
 | `aten::lift_fresh(self=%3:float32[]&3, value=0.5) -> %3 @ f.py:9` | `torch.tensor(0.5)`. The number is written if the tensor has one cell and is on the CPU |
 | `begin 0 c10d::allreduce_(…) group 0 [0,1] reduce sum @ f.py:10` | a collective starts: its number, the name of the group, its ranks in order. ` strides %2=[6,1]` before the `@` is for tensors that are not contiguous |
