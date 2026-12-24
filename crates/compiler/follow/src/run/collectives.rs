@@ -118,8 +118,10 @@ impl<'a> Run<'a> {
         for ((r, k), pieces) in calls.iter().zip(rows.iter().flat_map(|x| &x.pieces)) {
             self.ranks[*r].started[*k].given = Ok(pieces.clone());
         }
+        if moves == Moves::Reduce && self.reduce_placed(calls) {
+            return;
+        }
         let of = |(r, k): &(usize, usize)| &self.ranks[*r].started[*k];
-        let first = of(&calls[0]);
         if calls.iter().any(|c| of(c).given.is_err()) {
             let all: Vec<_> = calls.iter().filter_map(|c| Some((c.0, of(c).call.place.clone(), of(c).given.clone().err()?))).collect();
             let sure = all.iter().all(|x| x.2.sure);
@@ -129,6 +131,11 @@ impl<'a> Run<'a> {
             return self.finish(calls, |place, _| Err(Lost { sure, ..told(place) }));
         }
         let pieces: Vec<Vec<Piece>> = calls.iter().map(|c| of(c).given.clone().expect("no error")).collect();
+        if moves == Moves::Gather && rows.is_none() && self.gather_terms(calls, &places, &pieces) {
+            return;
+        }
+        let of = |(r, k): &(usize, usize)| &self.ranks[*r].started[*k];
+        let first = of(&calls[0]);
         // what is done to all rows alike is done to the whole value
         let given = rows.as_ref().map_or_else(|| pieces.clone(), |x| x.wholes.clone());
         let result = match moves {

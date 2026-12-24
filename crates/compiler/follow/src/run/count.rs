@@ -23,7 +23,7 @@ pub(crate) struct Sent {
 }
 
 /// The bytes of a cell, of the types whose cells stand alone.
-fn width(dtype: &str) -> Option<usize> {
+pub(super) fn width(dtype: &str) -> Option<usize> {
     Some(match dtype {
         "complex128" => 16,
         "float64" | "int64" | "complex64" => 8,

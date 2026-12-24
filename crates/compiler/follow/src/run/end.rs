@@ -10,6 +10,7 @@ use crate::system::Moves;
 impl<'a> Run<'a> {
     /// What is left when no rank can go on.
     pub(super) fn end(&mut self) {
+        self.settle();
         for r in 0..self.ranks.len() {
             self.alone(r);
         }
@@ -74,11 +75,11 @@ impl<'a> Run<'a> {
             let mut run = vec![];
             for (k, s) in rank.started.iter().enumerate() {
                 if let (Some(moves), Some(sent)) = (s.moves, &s.sent) {
-                    // a run can leave out the padding of what it is known to send
-                    let line = rank.did.get(&k).map(|x| &self.program.exchanges[*x]).filter(|x| x.padded);
+                    // a run can leave out the padding of what it is known to send, or do a line in another way
+                    let line = rank.did.get(&k).map(|x| &self.program.exchanges[*x]).filter(|x| x.padded || x.moves != moves);
                     let cells = line.map_or_else(|| sent.shape.iter().product(), |x| x.cells);
                     let ranks = s.message().map_or_else(|| s.group.ranks.iter().copied().collect(), |(_, other, _)| [r, other].into());
-                    run.push((Sent { moves, ranks, cells }, &**sent));
+                    run.push((Sent { moves: line.map_or(moves, |x| x.moves), ranks, cells }, &**sent));
                 }
             }
             let complete = rank.shared.is_empty() && rank.log.shows_all();
@@ -152,7 +153,7 @@ impl<'a> Run<'a> {
 }
 
 /// So many lines are named in a note.
-const NAMED: usize = 5;
+pub(super) const NAMED: usize = 5;
 
 #[cfg(test)]
 mod tests {
