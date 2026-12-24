@@ -31,7 +31,18 @@ held     2048, at ar1                        832, at m1
 - `in all` adds up, for each kind of link, what one device gives, and the values that the communication makes on it.
 - `held` is the most that a device has at once. If the topology has memories, each has a row instead.
 
-With `--device`, it shows one device step by step:
+[The page of a plan](page.md) has a frame for each program, on one time:
+
+```console
+$ moonlet show examples/prep-2-chips.system.moonlet --html programs.html
+programs.html: open it in a browser
+```
+
+<!-- page: programs.html at step 2 -->
+
+At **step 2**, `pcie:mv1` takes `x` from the CPU, and each chip gets its half.
+
+With `--device`, `moonlet show` prints one device step by step:
 
 ```console
 $ moonlet show --device 1 examples/matmul-4-cores.system.moonlet
