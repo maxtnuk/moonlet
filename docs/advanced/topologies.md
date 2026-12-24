@@ -22,7 +22,7 @@ pairs: pcie:ar2 2.00 ns
 racks: nvlink:ar1 0.14 ns
 racks: pcie:ar2 2.00 ns
 pairs, by token: pcie:ag1 1.50 ns
-ring, by token: nvlink:ag1 0.11 ns
+ring, by token: nvlink:ag1 0.05 ns
 ```
 
 <!-- page: pairs.html at step 4 -->
