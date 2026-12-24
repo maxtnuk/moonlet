@@ -9,7 +9,7 @@
 //! Names and meaning follow `sort` of StableHLO and `top_k` of CHLO. `sort` is ascending; `top_k` gives the largest values, largest first,
 //! and of equal values the one with the lower index first.
 //!
-//! Moonlet has `topk` by now, which does the same but for NaN and −0. `top_k` stays here to show an instruction with several results and a
+//! Moonlet has `topk` by now, which does the same but for a negative NaN. `top_k` stays here to show an instruction with several results and a
 //! new axis.
 
 use moonlet::{Op, OpDef};
