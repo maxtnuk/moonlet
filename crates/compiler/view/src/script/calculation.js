@@ -113,7 +113,9 @@ function exchange(l, d) {
   const meets = (p, q) => p.map(([a, b], k) => [Math.max(a, q[k][0]), Math.min(b, q[k][1])]);
   const comes = h => !told ? [] : team.map((d, k) => ({ k, has: own(before, d) })).filter(x => x.has).map(x => ({ k: x.k, cells: before.axes.length === after.axes.length ? meets(h.cells, x.has.cells) : h.cells })).filter(x => x.cells.every(([a, b]) => b > a));
   const sum = D.run ? l.op.startsWith('all_reduce') : /\bop=/.test(l.text);
-  const top = shown.map(d => draw(before, d, h => [{ cells: h.cells, label: h.part ? '' : `${team.indexOf(d)}` }]));
+  // each device gets other cells of what this one has
+  const gives = told && l.op === 'all_to_all' ? h => team.map((d, k) => ({ cells: meets(h.cells, own(after, d).cells), label: `${k}` })) : null;
+  const top = shown.map(d => draw(before, d, h => gives ? gives(h) : [{ cells: h.cells, label: h.part ? '' : `${team.indexOf(d)}` }]));
   const low = shown.map(d => draw(after, d, h => {
     const from = comes(h);
     // if pieces overlap, no device is the only one that had a cell
@@ -145,7 +147,7 @@ function exchange(l, d) {
   if (n < team.length) shape(svg, 'text', { x: wide * 7, y: 11, 'text-anchor': 'middle' }, '…');
   const says = [], one = own(before, team.find(d => own(before, d)) ?? team[0]), last = own(after, team.find(d => own(after, d)) ?? team[0]);
   if (one) says.push(`Before, above: ${one.part ? 'every device has a part of the sum, as large as the whole' : `${sizes(before, one.cells)} on ${team.filter(d => own(before, d)).length === 1 ? 'one device' : 'each'}`}, ${size(one.bytes)}.`);
-  if (last) says.push(`After, below: ${sizes(after, last.cells)}${last.part ? ', still not the whole sum' : ''}. ${low.some(s => s.querySelector('.mark')) ? 'The numbers say which device of the group had the cells.' : ''}`);
+  if (last) says.push(`After, below: ${sizes(after, last.cells)}${last.part ? ', still not the whole sum' : ''}. ${low.some(s => s.querySelector('.mark')) ? gives ? 'The numbers above say which device of the group gets the cells, and those below which one had them.' : 'The numbers say which device of the group had the cells.' : ''}`);
   if (l.makes.length > 1 && D.run) says.push('Drawn is the first of its results on each.');
   if (l.order) says.push(sum ? (l.order === 'any' ? 'Every device can add in an order of its own.' : `They are added in the order ${l.order}.`) : `order=${l.order}: which device of the group has each piece.`);
   if (!exact) says.push('Some sides are drawn longer than in proportion.');

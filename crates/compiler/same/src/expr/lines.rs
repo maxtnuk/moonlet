@@ -5,7 +5,7 @@ use moonlet::{Attr, Instr, Op, Placed, Size, ValueName};
 use std::collections::HashMap;
 
 /// The whole value stays the same.
-pub(crate) const MOVES: [&str; 7] = ["all_reduce", "switch_reduce", "all_gather", "send", "copy", "pad", "trim"];
+pub(crate) const MOVES: [&str; 8] = ["all_reduce", "switch_reduce", "all_gather", "all_to_all", "send", "copy", "pad", "trim"];
 
 pub(crate) struct Lines {
     /// By the name of the one that gives the result.

@@ -24,7 +24,7 @@ The fields have the names below, and a missing value is `null`. `examples/model.
 
 | communication | |
 |---|---|
-| `kind` | `all_reduce`, `all_gather`, `scatter`, `broadcast`, `send`, `switch_reduce` |
+| `kind` | `all_reduce`, `all_gather`, `all_to_all`, `scatter`, `broadcast`, `send`, `switch_reduce` |
 | `bytes_in`, `bytes_out` | bytes one device puts in, and ends up with, padding included |
 | `group_size`, `groups` | devices in one group, and groups working at the same time |
 | `links` | links crossed: `kind`, `bw` (GB/s in one direction, missing if unknown), `sharing` (number of groups that share this direction of this link), `count` (number of such links, each direction counted) |

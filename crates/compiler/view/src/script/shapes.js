@@ -132,6 +132,7 @@ const SIGNS = {
   all_reduce: 'M6 1.5V10.5M1.5 6H10.5',
   switch_reduce: 'M1 1H11V11H1ZM6 3.2V8.8M3.2 6H8.8',
   all_gather: 'M.5 6H4.5M2.7 3.6L5 6L2.7 8.4M11.5 6H7.5M9.3 3.6L7 6L9.3 8.4',
+  all_to_all: 'M1 2.5H3.5L8.5 9.5H11M9 7.3L11.2 9.5L9 11.6M1 9.5H3.5L8.5 2.5H11M9 .4L11.2 2.5L9 4.7',
   scatter: 'M5 6H1M3.2 3.6L.8 6L3.2 8.4M7 6H11M8.8 3.6L11.2 6L8.8 8.4',
   broadcast: 'M1 6H11M1 6L10.5 1.5M1 6L10.5 10.5M8 6L8 6',
   send: 'M1 6H10.5M6.8 2.3L10.7 6L6.8 9.7', move: 'M1 6H10.5M6.8 2.3L10.7 6L6.8 9.7',
@@ -139,6 +140,7 @@ const SIGNS = {
 };
 const SAYS = {
   all_reduce: 'adds, and every device gets the sum', switch_reduce: 'the switch adds, and every device gets the sum', all_gather: 'joins the pieces on every device',
+  all_to_all: 'every device gives each other one a different piece',
   scatter: 'one device gives each a piece', broadcast: 'one device gives all the same', send: 'copies to other devices', move: 'brings a value from another program',
 };
 const sign = op => SIGNS[op] ?? SIGNS.other;
