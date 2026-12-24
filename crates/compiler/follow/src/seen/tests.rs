@@ -16,7 +16,7 @@ fn nobody(_: &str, _: usize, _: usize) -> Option<bool> {
 
 /// Both ranks do the same. Where FROM stands, rank 1 has the second half of what has 4 cells.
 fn both(text: &str) -> Vec<String> {
-    (0..2).map(|r| text.replace("FROM", &(2 * r).to_string()).replace("OTHER", &(1 - r).to_string()).replace("RANK", &r.to_string())).collect()
+    (0..2).map(|r| text.replace("FROM", &(2 * r).to_string()).replace("OTHER", &(2 - 2 * r).to_string()).replace("PEER", &(1 - r).to_string()).replace("RANK", &r.to_string())).collect()
 }
 
 fn found(s: &Seen) -> Vec<String> {
@@ -85,7 +85,7 @@ fn gather(at: &str, group: &str) -> Vec<String> {
 }
 
 #[test_case("[FROM,0]", "[0,1]" => Vec::<String>::new(); "in order")]
-#[test_case("[OTHER,0]", "[0,1]" => Vec::<String>::new(); "cells that no piece begins at")]
+#[test_case("[PEER,0]", "[0,1]" => Vec::<String>::new(); "cells that no piece begins at")]
 #[test_case("[FROM,0]", "[1,0]" => vec!["rank 0 1, f.py:4: all_gather joins the pieces in the order [1, 0] (the pieces of x begin where the log says)".to_string()]; "in another order")]
 #[test_case("[0,0]", "[0,1]" => vec!["rank 0 1, f.py:4: all_gather gathers the same cells of 2 ranks (the pieces of x begin where the log says)".to_string()]; "the same cells")]
 fn a_gather(at: &str, group: &str) -> Vec<String> {
@@ -126,6 +126,8 @@ fn cells(lines: &str) -> Vec<String> {
 #[test_case("aten::rand(size=[4]) -> %9:float32[4]&9 @ f.py:1\n" => ["aten::rand is not known here", "aten::rand is not known here", "two values"]; "random numbers")]
 #[test_case("aten::dropout(input=%0, p=0.5, train=true) -> %9:float32[2,4]&9 @ f.py:1\n" => with |c: Vec<String>| assert_eq!(c[2], "two values"); "dropout")]
 #[test_case("aten::select(self=%0, dim=0, index=0) -> %9:float32[4]&0 @ f.py:1\n" => ["0/4 at 0/4", "0/4 at 2/4", "one value"]; "one row, which is another one on each rank")]
+#[test_case("aten::slice(self=%1, dim=0, start=FROM, end=4, step=1) -> %2:float32[2,4]&1 @ f.py:1\naten::add(self=%0, other=%2, alpha=1) -> %9:float32[2,4]&9 @ f.py:1\n" => ["0/4 0/4", "2/4 0/4", "one value"]; "rows with the same rows")]
+#[test_case("aten::slice(self=%1, dim=0, start=OTHER, end=4, step=1) -> %2:float32[2,4]&1 @ f.py:1\naten::add(self=%0, other=%2, alpha=1) -> %9:float32[2,4]&9 @ f.py:1\n" => ["?", "?", "two values"]; "rows with other rows")]
 #[test_case("torch::numpy(self=%0) -> none @ f.py:1\naten::silu(self=%0) -> %9:float32[2,4]&9 @ f.py:1\n" => with |c: Vec<String>| assert!(c[0].contains("another library"), "{c:?}"); "memory that numpy has too")]
 #[test_case("begin 0 c10d::allreduce_(tensors=[%1], sparse_indices=none, config=none) group 0 [0,1] reduce sum strides %1=[1,4] @ f.py:1\nbegan 0 -> [[%1], ?Work]\nwaited 0\naten::silu(self=%1) -> %9:float32[4,4]&9 @ f.py:1\n"
     => with |c: Vec<String>| assert!(c[0].contains("not contiguous"), "{c:?}"); "a collective of cells in another order")]
@@ -133,7 +135,7 @@ fn cells(lines: &str) -> Vec<String> {
 #[test_case("aten::_to_copy(self=%0, dtype=?dtype, memory_format=none) -> %9:float64[2,4]&9 @ f.py:1\n" => ["0/4 0/4", "2/4 0/4", "one value"]; "a type that the result shows")]
 #[test_case("aten::empty(size=[4]) -> %9:float32[4]&9 @ f.py:1\n" => with |c: Vec<String>| assert!(c[0].contains("nothing was written")); "empty memory")]
 #[test_case("aten::empty(size=[4]) -> %9:float32[4]&9 @ f.py:1\naten::zero_(self=!%9) -> %9 @ f.py:1\n" => ["0/4", "0/4", "one value"]; "empty memory with zeros")]
-#[test_case("begin 0 c10d::recv_(tensors=[%1], process_group=?ProcessGroup, src=OTHER, tag=0) group 0 [0,1] @ f.py:1\nbegan 0 -> ?Work\nwaited 0\naten::silu(self=%1) -> %9:float32[4,4]&9 @ f.py:1\n"
+#[test_case("begin 0 c10d::recv_(tensors=[%1], process_group=?ProcessGroup, src=PEER, tag=0) group 0 [0,1] @ f.py:1\nbegan 0 -> ?Work\nwaited 0\naten::silu(self=%1) -> %9:float32[4,4]&9 @ f.py:1\n"
     => with |c: Vec<String>| assert_eq!(c[2], "two values", "{c:?}"); "received")]
 #[test_case("aten::softmax(self=%0, dim=0, dtype=none) -> %9:float32[2,4]&9 @ f.py:1\n" => ["0/4 0/4", "2/4 0/4", "one value"]; "a softmax of each piece")]
 fn where_the_cells_are(lines: &str) -> Vec<String> {

@@ -311,3 +311,31 @@ fn with_terms(mut sums: Vec<Fixed>, terms: &Fixed) -> Option<Vec<Fixed>> {
 fn canonical(gone: &[Digit], terms: &Fixed) -> Vec<Digit> {
     merged_fixed(gone.iter().chain(terms.keys()).map(|d| (d.clone(), 0))).into_keys().collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    fn d(inner: usize, count: usize) -> Digit {
+        Digit::new("t", inner, count)
+    }
+
+    /// Of the axis t, one digit is fixed, by the cells of a rank.
+    #[test_case(&[], &[d(1, 4)], d(4, 2) => Some(true); "all that the rank has is summed")]
+    #[test_case(&[d(2, 2)], &[d(1, 2)], d(4, 2) => Some(false); "next to what stays")]
+    #[test_case(&[d(4, 2)], &[d(1, 2)], d(2, 2) => None; "between what stays and what is summed")]
+    #[test_case(&[], &[d(1, 2)], d(4, 2) => None; "away from what is summed")]
+    fn whether_it_is_a_term(kept: &[Digit], gone: &[Digit], fixed: Digit) -> Option<bool> {
+        terms(&[kept.to_vec()], gone, [(fixed, 1)].into()).map(|(terms, _)| !terms.is_empty())
+    }
+
+    /// Of 8 cells, the digit of 2 · k for k below 4 is cut at `lo` and at `lo · n`.
+    #[test_case(2, 4 => Some([1, 4, 1]); "all of it")]
+    #[test_case(4, 2 => Some([2, 2, 1]); "its upper half")]
+    #[test_case(1, 4 => Some([1, 2, 2]); "its lower half")]
+    #[test_case(3, 2 => None; "not at a cell of it")]
+    fn cut_in_parts(lo: usize, n: usize) -> Option<[usize; 3]> {
+        parts(&d(2, 4), lo, n).map(|p| p.map(|d| d.count))
+    }
+}
