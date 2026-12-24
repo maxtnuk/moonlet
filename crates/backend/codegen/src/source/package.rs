@@ -1,6 +1,7 @@
 //! Rust source → executables, with cargo.
 
 use crate::{BuildError, Sources};
+use moonlet_split::Fingerprint;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -109,9 +110,10 @@ moonlet-device = {{ path = {} }}
         Ok(self.programs.keys().cloned().collect())
     }
 
-    /// It names the system too, so that builds of several systems can share a target folder.
+    /// Builds can share a target folder. If the package that made an executable is inside of it, cargo compares only that one, and takes
+    /// the executable for every later package with this name. So another source gets another name. The source names its system.
     fn target(&self, name: &str) -> String {
-        format!("{name}-{}", self.system.to_string().replace(':', "-"))
+        format!("{name}-{}", Fingerprint::of(&self.programs[name]).to_string().replace(':', "-"))
     }
 }
 
