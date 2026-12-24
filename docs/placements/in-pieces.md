@@ -9,11 +9,9 @@ $ printf 'place mlp on G:\n  chip: ffn\n  time: tok:2\n' > mlp/in-pieces.place.m
 
 The number is that of the pieces. There can be one such line. A level with the name `time` stays possible, because a line about a level has no number after its axis.
 
-There are two reasons to do it, and a way to write the plan for each. [A page for a browser](../plan/page.md) shows where a piece lies in its axis, and what overlaps.
-
 ## To compute while another piece is on its way
 
-A chip that has to wait for a sum has nothing to do. With two pieces, it computes the second one while the first one is on its way:
+With two pieces, a chip computes the second one while the sum of the first one is on its way:
 
 ```console
 $ moonlet compile mlp --topo one-node --place in-pieces -o - | grep -E 'cut|_i|join'
@@ -33,9 +31,24 @@ mlp: model mlp, topology one-node, placement in-pieces
   chip:e5: join mlp.i0[tok_i, hidden], mlp.i1[tok_i, hidden] tok_i,tok_i→tok → mlp : {tok:8, hidden:6} f32 ^  after(chip:e2_i0, chip:e2_i1)
 ```
 
-The lines are in the order in which they are done. A piece moves on by one communication in every turn, so about as many pieces are begun at a time as there are communications on the way of one. More pieces are not always better: each of them pays the latency of the link again. [An example in Python](../python/pieces.md) looks for a good number.
+Two larger layers, whole and in four pieces, with times from [made-up speeds](../cost.md#the-constants), not measured:
 
-Devices that do one line after the other gain nothing from it. Those of `moonlet run` compute while they communicate only with [`--overlap`](../commands/run.md). Two of them ran two MLP layers with `chip: ffn` on one computer (1024 tokens, hidden 512, ffn 64). These are medians of 8 measurements while the computer was busy with other work too, and no times of a GPU or a real network:
+```console
+$ moonlet show ../examples/pieces --place whole --place four --html pieces.html --constants ../crates/compiler/cost/example.constants
+../examples/pieces: model net, topology two-chips, placement whole
+../examples/pieces: model net, topology two-chips, placement four
+pieces.html: open it in a browser
+```
+
+<!-- page: pieces.html -->
+
+- **18 µs**: `nvswitch:ar1_i0@0` adds piece 0, while `chip:m1_i1@0` computes piece 1.
+- **60 µs**: without pieces, the chips wait for `nvswitch:ar1@0`.
+- **126 µs**: with four pieces, the chips wait only for the last one, `nvswitch:ar1_i3@1`.
+
+The lines are in the order in which they are done. A piece moves on by one communication in every turn, so about as many are begun at a time as there are communications on the way of one. More pieces are not always better: each of them pays the latency of the link again. [An example in Python](../python/pieces.md) looks for a good number.
+
+Devices that do one line after the other gain nothing from it. Those of `moonlet run` do both at once only with [`--overlap`](../commands/run.md). Two of them ran two layers with `chip: ffn` on one computer (1024 tokens, hidden 512, ffn 64). Medians of 8 measurements, on a busy computer, not times of a GPU or a real network:
 
 | | whole run with `--overlap` | hidden communication |
 |---|---|---|

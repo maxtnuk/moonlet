@@ -1,5 +1,6 @@
 /target/
 __pycache__/
 /book/
+/docs/pages/
 # What moonlet compile makes from the examples.
 /examples/**/output/

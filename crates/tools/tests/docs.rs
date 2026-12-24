@@ -87,13 +87,18 @@ fn steady(script: &str, output: &str) -> String {
 /// Runs all commands of a page in one shell, in a new folder that has the same files as `start`.
 fn run(name: &str, start: &Path, scripts: &[&str]) -> Vec<String> {
     let dir = folder(name);
+    let printed = run_in(&dir, start, scripts);
+    std::fs::remove_dir_all(&dir).unwrap();
+    printed
+}
+
+fn run_in(dir: &Path, start: &Path, scripts: &[&str]) -> Vec<String> {
     for f in ["Cargo.toml", "Cargo.lock", "crates", "examples"].iter().filter(|f| start.join(f).exists()) {
         std::os::unix::fs::symlink(start.join(f), dir.join(f)).unwrap();
     }
     let script: String = scripts.iter().map(|s| format!("{s}printf '\\036'\n")).collect();
     let path = format!("{}:{}", Path::new(MOONLET).parent().unwrap().display(), std::env::var("PATH").unwrap());
-    let shell = Command::new("bash").args(["-c", &format!("exec 2>&1 </dev/null\n{script}")]).current_dir(&dir).env("PATH", path).env("CARGO_TARGET_DIR", common::work()).env("TMPDIR", env!("CARGO_TARGET_TMPDIR")).env("LC_ALL", "C.UTF-8").output().unwrap();
-    std::fs::remove_dir_all(&dir).unwrap();
+    let shell = Command::new("bash").args(["-c", &format!("exec 2>&1 </dev/null\n{script}")]).current_dir(dir).env("PATH", path).env("CARGO_TARGET_DIR", common::work()).env("TMPDIR", env!("CARGO_TARGET_TMPDIR")).env("LC_ALL", "C.UTF-8").output().unwrap();
     String::from_utf8(shell.stdout).unwrap().split_terminator('\x1e').map(String::from).collect()
 }
 
@@ -255,6 +260,124 @@ fn what_a_picture_quotes() {
     for other in ["y.p : {tok:8, ffn:16}", "y.p : {tok:80, ffn:16/chip}", "y.p : {tok:8}\nz : {ffn:16/chip}"] {
         assert_eq!(not_there(svg, other).len(), 1, "{other}");
     }
+}
+
+/// When the lines of a plan run, from the JSON of a page for a browser: with speeds in seconds, else in steps.
+struct Shown {
+    steps: bool,
+    /// The text of a line, and from when to when it runs on some devices.
+    lines: Vec<(String, Vec<(f64, f64)>)>,
+    /// The texts of those that compute.
+    computes: Vec<String>,
+}
+
+impl Shown {
+    /// The plans of a page.
+    fn all(html: &str) -> Vec<Shown> {
+        html.split("\"lines\": [\n").skip(1).map(Shown::new).collect()
+    }
+
+    /// `html` begins with the lines of the plan.
+    fn new(html: &str) -> Shown {
+        let html = html.split("\"measured\": ").next().unwrap();
+        let clocks = html.split_once("\"clocks\": [\n").unwrap().1;
+        let clock = clocks.lines().find(|l| l.contains("\"id\": \"estimate\"")).unwrap_or_else(|| clocks.lines().next().unwrap());
+        // a span is `[start, end, [devices]]`, and a line has a list of them
+        let span = |t: &str| t.strip_suffix(", ").filter(|t| !t.contains(']'))?.split_once(", ").map(|(a, b)| (a.parse().unwrap(), b.parse().unwrap()));
+        let spans = clock.split_once("\"spans\": [").unwrap().1.split("[[").skip(1).map(|l| l.split('[').filter_map(span).collect());
+        let texts: Vec<(&str, &str)> = html.lines().filter_map(|l| l.split_once("\"text\": \"")?.1.split_once("\", \"op\"")).collect();
+        let computes = texts.iter().filter(|(_, rest)| rest.contains("\"does\": \"compute\"")).map(|(t, _)| t.to_string()).collect();
+        let lines: Vec<_> = texts.iter().map(|(t, _)| t.to_string()).zip(spans).collect();
+        assert!(!lines.is_empty() && lines.iter().all(|(_, s): &(_, Vec<_>)| !s.is_empty()), "{clock}");
+        Shown { steps: clock.contains("\"id\": \"order\""), lines, computes }
+    }
+
+    /// The lines that run at a moment such as `step 2` or `3.2 µs`.
+    fn at(&self, moment: &str) -> Vec<&str> {
+        let t = match (moment.strip_prefix("step "), moment.split_once(' ')) {
+            (Some(n), _) if self.steps => n.parse::<f64>().unwrap() - 0.5,
+            (None, Some((n, unit))) if !self.steps => n.parse::<f64>().unwrap() * [("s", 1.0), ("ms", 1e-3), ("µs", 1e-6)].iter().find(|(u, _)| *u == unit).unwrap().1,
+            _ => return vec![],
+        };
+        self.lines.iter().filter(|(_, spans)| spans.iter().any(|(a, b)| *a <= t && t < *b)).map(|(l, _)| &**l).collect()
+    }
+}
+
+/// A text in bold that is a moment, by the same rule as in `pages.py`.
+fn is_moment(bold: &str) -> bool {
+    let number = |n: &str| n.split('.').count() <= 2 && n.split('.').all(|d| !d.is_empty() && d.chars().all(|c| c.is_ascii_digit()));
+    bold.strip_prefix("step ").is_some_and(|n| !n.contains('.') && number(n)) || bold.split_once(' ').is_some_and(|(n, unit)| ["s", "ms", "µs"].contains(&unit) && number(n))
+}
+
+/// What is wrong in the points of a text about the moments of a page. All that a point has in backticks has to be in a line that runs at one of
+/// its moments, and something runs at each of them that the point names. If a point says that somebody waits, a plan computes nothing then.
+fn wrong_moments(text: &str, page: &[Shown]) -> Vec<String> {
+    let mut wrong = vec![];
+    for point in text.split("```").step_by(2).flat_map(str::lines) {
+        let moments: Vec<&str> = point.split("**").skip(1).step_by(2).filter(|b| is_moment(b)).collect();
+        if moments.is_empty() {
+            continue;
+        }
+        let quotes: Vec<&str> = point.split('`').skip(1).step_by(2).collect();
+        let says = |line: &str, quote: &str| { let line = terms(line); terms(quote).iter().all(|w| line.contains(w)) };
+        let running: Vec<Vec<&str>> = moments.iter().map(|m| page.iter().flat_map(|p| p.at(m)).collect()).collect();
+        wrong.extend(moments.iter().zip(&running).filter(|(_, lines)| !lines.iter().any(|l| quotes.iter().any(|q| says(l, q)))).map(|(m, lines)| format!("at {m}, nothing runs that is named, but {lines:?}: {point}")));
+        let waits = |p: &Shown| moments.iter().any(|m| !p.at(m).is_empty() && p.at(m).iter().all(|l| !p.computes.iter().any(|c| c == l)));
+        if point.contains(" wait") && !page.iter().any(waits) {
+            wrong.push(format!("nobody waits: {point}"));
+        }
+        wrong.extend(quotes.iter().filter(|q| !running.iter().flatten().any(|l| says(l, q))).map(|q| format!("`{q}` is in no line that runs then: {point}")));
+    }
+    wrong
+}
+
+/// `<!-- page: name.html -->` is where the book shows a page that the commands of the document make. The moments in the text after it are
+/// those of the page.
+#[test]
+fn moments_are_those_of_the_pages() {
+    let (mut wrong, mut all) = (vec![], vec![]);
+    for (path, start) in pages() {
+        let text = read(&path);
+        let shown: Vec<(&str, &str)> = text.split("\n<!-- page: ").skip(1).map(|p| p.split_once(" -->\n").unwrap()).collect();
+        if shown.is_empty() {
+            continue;
+        }
+        let dir = folder(&format!("moments-{}", all.len()));
+        let mut page = parts(&text);
+        let scripts: Vec<String> = commands(&mut page).iter().map(|(_, s, _)| s.to_string()).collect();
+        run_in(&dir, &start, &scripts.iter().map(|s| &**s).collect::<Vec<_>>());
+        let made: Vec<PathBuf> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| !p.is_symlink() && p.is_dir()).flat_map(|d| files(&d, &[".html"])).chain(files_here(&dir)).collect();
+        for (name, after) in shown {
+            let file = made.iter().find(|p| p.file_name().unwrap() == name).unwrap_or_else(|| panic!("{}: no command makes {name}", path.display()));
+            wrong.extend(wrong_moments(after, &Shown::all(&read(file))).into_iter().map(|w| format!("{}: {w}", path.display())));
+            all.push(name.to_string());
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    let many = all.len();
+    all.sort();
+    all.dedup();
+    assert!(many > 10 && all.len() == many, "each page has a name of its own: {all:?}");
+}
+
+/// The pages in a folder, and not in those below.
+fn files_here(dir: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "html")).collect()
+}
+
+#[test]
+fn what_a_moment_says() {
+    let html = |id: &str| format!("\"lines\": [\n{{\"at\": \"m1\", \"text\": \"chip:m1: matmul x[tok] → y : {{tok:8}}\", \"op\": 0, \"does\": \"compute\"}},\n{{\"text\": \"bus:sd1: send y → z : {{tok:8}}\", \"op\": 0}}\n],\n\"clocks\": [\n{{\"id\": \"{id}\", \"spans\": [[[0, 1, [0, 1]], [2, 3, [2]]], [[1, 2, [0, 1, 2]]]]}}\n],\n");
+    let wrong = |text: &str, id: &str| wrong_moments(text, &Shown::all(&html(id))).len();
+    // on some devices the first line runs later
+    assert_eq!(["- **step 1**: `chip:m1` makes `y`, `tok:8`", "- **step 3**: `matmul`", "- **step 1** and **step 2**: `chip:m1`, `bus:sd1`", "**bold** and `other`"].map(|t| wrong(t, "order")), [0; 4]);
+    assert_eq!(["- **step 2**: `chip:m1`", "- **step 1**: `chip:m1` makes `z`", "- **step 4**: nothing"].map(|t| wrong(t, "order")), [2, 1, 1]);
+    assert_eq!(["- **step 2**: `bus:sd1`, and the chips wait", "- **step 1**: `chip:m1`, and the others wait"].map(|t| wrong(t, "order")), [0, 1]);
+    // a time on a page that has only steps, and the other way round
+    assert_eq!((wrong("- **0.5 s**: `chip:m1`", "estimate"), wrong("- **1200 ms**: `bus:sd1`", "estimate")), (0, 0));
+    assert!(wrong("- **0.5 s**: `chip:m1`", "order") > 0 && wrong("- **step 1**: `chip:m1`", "estimate") > 0);
+    assert!(["step 2", "3.2 µs", "12 ms"].iter().all(|m| is_moment(m)) && !["step", "2 steps", "step 1.5", "3. ms", "Overlap", "one s"].iter().any(|m| is_moment(m)));
 }
 
 /// The part of a link after `#`, as GitHub makes it from a heading.

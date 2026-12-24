@@ -22,7 +22,7 @@ examples/matmul-2-chips.system.moonlet: 4 instructions, 0 violations, 0 notes
 |---|---|---|
 | write a model in Python, or [record a PyTorch program](pytorch.md) | `pip install ./crates/frontend/python` | Python 3.14 or newer; PyTorch 2.14 to 2.16 only to record |
 | [estimate times](cost.md) for other hardware | `cargo install --locked --path crates/compiler/cost` | |
-| read these pages as a book | `cargo install mdbook`, then `mdbook build --open` | |
+| read these pages as a book, with plans that one can play | `cargo install mdbook`, then `mdbook build --open` | Python 3.11 or newer; it compiles `moonlet` first |
 
 In the book, links to files outside of `docs/`, such as the specification, lead nowhere; on GitHub they work.
 
