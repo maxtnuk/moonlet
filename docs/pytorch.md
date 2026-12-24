@@ -131,6 +131,7 @@ with torch.no_grad(), Log("logs/right", layer, names=names, cells=True):
 ```
 
 - `names` is for weights that have another name in the plan. The names of the plan stand after `load`: `grep load two-chips.system.moonlet`.
+- If the plan has two axes where the weight has one dimension, as for the heads of an attention, say so: `"q_proj.weight": "q[head·hd, hidden]"`.
 - If the model has several layers, `"layers.{layer}.up.weight": "layers_up"` is for all of them. In the plan, that of layer 0 is `layers_up@0`.
 - `cells=True` also writes the numbers of the inputs. Step 6 needs them.
 - **A table that the model makes when it is built**, such as `inv_freq` of a rotary embedding, is older than the log, and the answer is `unclear`. Make it again while the log is open, with the same function: `layer.rotary.inv_freq = make_inv_freq()` before `y = layer(x)`. Or let the plan have it as an input.
@@ -192,6 +193,8 @@ The answer has a condition, so **the exit code is 1**. To check the condition, s
         for name, weight in mlp.named_parameters():
             np.save(f"inputs/{name.removesuffix('_proj.weight')}.npy", weight)
 ```
+
+A file has the axes of the plan. For a weight with `q[head·hd, hidden]` in `names`, save `weight.unflatten(0, (heads, -1))`.
 
 ```console
 $ moonlet follow two-chips.system.moonlet logs/first-half --inputs inputs; echo "exit code $?"

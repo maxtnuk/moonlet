@@ -110,7 +110,7 @@ The first form starts one process per device, with the second form or as [execut
 - **Execution.** A device executes its lines one after the other, and drops a value after its last use. Before that, it checks the folder, the shapes of the inputs, and whether the backend has every instruction. `switch_reduce` is not supported: no process stands for a switch.
 - **Upper bounds** (`tok:..4096`, 1.6). Every device reads the size from the heads of the input files. An empty input, one above the bound, and two that differ are errors. Devices that found different sizes do not start together.
 - **Element types.** All types of (3.8) are computed in `f64`, and each result is rounded once to its type. Devices send the bytes of the type.
-- **Inputs.** `<value>.npy` for every `load` line: the whole value, little-endian, C order, as `<f2`, `<f4`, `<f8`, `<i4` or `<i8`. The name is that of the line, also for a layer: `layers_up@0.npy`. A number that the element type does not have is an error, because only `convert` rounds. The inputs of a named program are in a folder with its name: `prep/raw.npy`.
+- **Inputs.** `<value>.npy` for every `load` line: the whole value, little-endian, C order, as `<f2`, `<f4`, `<f8`, `<i4` or `<i8`. If the program pads the value next, the file can have this padding already, with 0 in the added cells, as a result does. The name is that of the line, also for a layer: `layers_up@0.npy`. A number that the element type does not have is an error, because only `convert` rounds. The inputs of a named program are in a folder with its name: `prep/raw.npy`.
 - **Results.** Device k writes its piece to `<value>.device<k>.npy`, and the first form also `<value>.npy`, the whole value with its padding. `bf16` is written as `<f4`. Copies of the same piece must have the same bits.
 - **Device programs.** `--device-program cpu=<file>` starts that file for every device of the kind `cpu`, with the arguments of the second form. A name without `/` is looked up in `PATH`. All other kinds run on the CPU backend, or with `--built` as their executables. A program made with `moonlet_device::interpret` takes the first form too, and is then every device.
 - **Meeting.** Device 0 listens at the address; port 0 means any free one, which it prints. All compare the fingerprint and the number of devices. A difference, a device that appears twice, and one that does not appear in time are errors on all devices.
@@ -131,7 +131,7 @@ moonlet build <folder> -o <new folder> [--moonlet <folder>]
 
 An executable is a [device](#running-device-programs): inputs, results, failures and recordings are the same, and so are the bits. Built and interpreted devices can take part in one run. [Running](running.md#executables) has an example.
 
-- **What is written.** An executable for every `<name>.prog`, and `rust-source`, a cargo package with one source file per program. Instructions that cannot be built are listed, and then nothing is written. If cargo fails, `rust-source` stays, to be looked at.
+- **What is written.** An executable for every `<name>.prog`, and `rust-source`, a cargo package with one source file per program. Instructions that cannot be built, such as a loop over pieces or tokens, are listed, and then nothing is written. If cargo fails, `rust-source` stays, to be looked at.
 - **The source.** Each instruction is preceded by its line, and computation is written as loops. What depends on the device is a `match` over the devices that run the program.
 - **Named programs** (1.4). The programs of all kinds of devices are built, also of a kind that gets a `--device-program` later.
 - **Upper bounds** (1.6). The size is found when the executable starts, as in `moonlet run`. An instruction that somebody else adds with `moonlet_codegen::Emitters` cannot have such an axis.
@@ -187,7 +187,7 @@ moonlet follow <system file> <folder with logs> [--inputs <folder>]
 
 - **Only what the run reads** is in the log.
 - **`names={own: system}`** is for other names. `{layer}` is any number: `"layers.{layer}.up.weight": "layers_up"` is `layers_up@0` for layer 0. A name that only one side has makes the answer `unclear`, and both sides are listed.
-- **Axes** are found by their sizes, so a weight can be {out, in} or {in, out}. If two axes have the same size, the answer is `unclear` until you name them: `"up[ffn, hidden]"`.
+- **Axes** are found by their sizes, so a weight can be {out, in} or {in, out}. If two axes have the same size, the answer is `unclear` until you name them: `"up[ffn, hidden]"`. If two axes are one dimension of the tensor, `·` or `*` stands between them, the one that counts most first: `"q[heads·hd, hidden]"`.
 - **A weight with several names** (tied) has the one that is in `names`, or else the first. If the system loads it as two inputs, the answer is `unclear`.
 - **Results** are the returned tensors, in their order. If the system returns fewer, compute what it returns in a function, and use `log.call`.
 - **One log is one call.** A second one is an error.
