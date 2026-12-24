@@ -1,7 +1,7 @@
 """The MLP on two ranks, each with half of ffn, as `two-chips.place.moonlet` says, with a log for `moonlet follow`.
 
     torchrun --nproc-per-node 2 distributed.py logs/right
-    torchrun --nproc-per-node 2 distributed.py logs/no-reduce
+    torchrun --nproc-per-node 2 distributed.py logs/no-reduce     # or logs/first-half: two mistakes
 """
 
 import sys
@@ -23,7 +23,7 @@ def mlp(x, gate, up, down, reduce):
 
 
 dist.init_process_group("gloo")
-half, first = FFN // 2, dist.get_rank() * FFN // 2
+half, first = FFN // 2, 0 if sys.argv[1] == "logs/first-half" else dist.get_rank() * FFN // 2
 whole, x = example()
 # a Linear has its weight as {out, in}
 gate, up = (p.weight[first : first + half] for p in (whole.gate_proj, whole.up_proj))

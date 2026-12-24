@@ -17,7 +17,7 @@ When these decisions are buried in library calls, a wrong one often still runs a
 | [`moonlet check`](docs/reading-the-ir.md#checking-a-file) | finds mistakes in the plan before it runs, such as a forgotten sum |
 | [`moonlet why`](docs/reading-the-ir.md#why-a-line-communicates) | says why the devices have to communicate at a line |
 | [`moonlet show`](docs/reading-the-ir.md#what-each-device-does) | shows what each device does: shapes, bytes, and with whom it communicates |
-| [`moonlet follow`](docs/comparing.md#did-a-pytorch-program-do-what-the-ir-says) | says whether a PyTorch program did what the plan says, from logs that the program writes |
+| [`moonlet follow`](docs/pytorch.md) | says whether a PyTorch program did what the plan says, from logs that the program writes |
 
 **What it does not do:**
 
@@ -115,6 +115,7 @@ Without installing, write `cargo run -q --bin moonlet --` in place of `moonlet`.
 
 | You want to | Read |
 |---|---|
+| know if your PyTorch code for several devices is right | [Checking your PyTorch code](docs/pytorch.md) |
 | try it, from a model to a result | [Getting started](docs/getting-started.md) |
 | understand an IR file, and the messages of `moonlet check` | [Reading the IR](docs/reading-the-ir.md) |
 | run a program, one device of it, or make executables | [Running](docs/running.md) |

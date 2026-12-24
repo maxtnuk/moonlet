@@ -150,7 +150,7 @@ It splits both system files, runs both [with one process per device](#running-de
 moonlet follow <system file> <folder with logs> [--inputs <folder>]
 ```
 
-It reads all files in the folder that end in `.log`, one from each rank of one run. Rank k is device k of the system, which must have no violations.
+[Checking your PyTorch code](pytorch.md) has an example. The command reads all files in the folder that end in `.log`, one from each rank of one run. Rank k is device k of the system, which must have no violations.
 
 - **Answers.** `matches`, `different`, `looks equal` or `unclear`, and then what was found, with ranks and place. The exit code is 0 only for `matches`, 1 for the other three, and 2 for wrong usage or a file that cannot be opened.
 - **`matches`** means that every rank computed its result as the system says, from the inputs that the program names, and that the ranks did the communication of the system and no other. Collectives in groups of one rank do not count. A `note` is no mistake.
@@ -162,6 +162,7 @@ It reads all files in the folder that end in `.log`, one from each rank of one r
 - **Order.** Ranks that begin two exchanges in different orders are `different`, even if this run went well: with some libraries they wait for each other for ever. With a `send`, only if each rank waits for its first one before it begins the second. If all ranks have the same order and the system has another one, that is a note.
 - **`wait()`** is followed. A result that is used before it, and a tensor that is written before it, are `different`. If the program finds out in another way whether a collective is done, such as `is_completed()` or a future, the answer is `unclear`.
 
+- **Single tensors.** `log.input("W", w, start=[2, 0])` says that `w` is the piece of the input `W` that begins at that cell, and `log.result(y)` that `y` is the result. [`matmul.py`](../examples/followed/matmul.py) is written like this. `log.call` and a module say both by themselves, without the start.
 - **Pieces of the inputs.** `log.input("W", w)` without `start` leaves open which piece this is. It is taken for the one that the system gives this device, and `matches` then has the condition `if the inputs have the cells that the system says`, with a note that names these inputs. Two ranks that both have the first piece are not seen without `--inputs`. Without `start` and `axes`, the axes are found by their sizes: `nn.Linear` keeps a weight as {out, in}, and the system can have {in, out}. If two axes have the same number of cells, both ways fit, and the answer is `unclear` until `axes` names them. A shape that does not fit is `different`.
 - **Names of the inputs.** `Log(folder, model)` takes the weights, the buffers and the arguments of `forward` for the inputs, and `log.call(f, …)` the arguments of a function. In a list or a dictionary they are `xs.0` and `batch.ids`, and arguments without a name `args.0`.
   - **Only what the run reads** is in the log, just before the line that reads it. A weight that nothing reads is not.
