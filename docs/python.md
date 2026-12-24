@@ -56,15 +56,15 @@ A size that [differs from run to run](models/open-sizes.md) gets an upper bound:
 
 | You want to | Read |
 |---|---|
-| find how an operation is written | [All operations in Python](python/operations.md) |
-| repeat a layer, or choose with a setting | [Repeat a layer in Python, and use settings](python/layers.md) |
-| begin with a Transformer that is ready | [Layers that are ready](python/layers.md#layers-that-are-ready) |
+| find how an operation is written | [All operations](models/operations.md) |
+| repeat a layer, or choose with a setting | [Repeat a layer](models/layers.md) |
+| begin with a Transformer that is ready | [Layers that are ready](models/layers.md#layers-that-are-ready) |
 | choose element types | [Choose element types](models/types.md) |
 | use an operation that is not here | [Use an operation of your own](models/own-operations.md) |
 | divide the model over devices | [Compile for several devices from Python](python/compile.md) |
 | find out which placement is faster | [Find a fast placement in Python](python/estimate.md) |
 | let a device compute while it communicates | [Compute in pieces, one after the other](placements/in-pieces.md) |
 | run it, one token after the other | [Run a model for every token](python/run.md) |
-| understand a message, or use a type checker | [Mistakes and type checkers in Python](python/mistakes.md) |
+| understand a message, or use a type checker | [Check a model](models/mistakes.md) |
 | know what is refused, and why | [Limits of a model](models/limits.md) |
 | check a program for `torch.distributed` | [Check a PyTorch layer, step by step](pytorch.md) |

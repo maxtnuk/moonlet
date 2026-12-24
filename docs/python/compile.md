@@ -76,7 +76,7 @@ A name that does not exist is found where the `Placement` is made. `Placement(mo
   help: did you mean ffn?
 ```
 
-Whether every step of the model can read its pieces is found by `compile`, and [shown at the Python code](mistakes.md).
+Whether every step of the model can read its pieces is found by `compile`, and [shown at the Python code](../models/mistakes.md).
 
 ## The result
 

@@ -29,7 +29,7 @@ model = build(mlp, {"tok": 8, "hidden": 4, "ffn": 16})
 | `silu(x)`, `exp(x)`, `sqrt(x)` | a function of each number |
 | `softmax(x, over=tok)`, `sum(x, over=tok)` | along an axis |
 
-Functions such as `dot` and `softmax` are imported from `moonlet.ops`. [All operations in Python](python/operations.md) has the others.
+Functions such as `dot` and `softmax` are imported from `moonlet.ops`. [All operations](models/operations.md) has the others.
 
 ## Attention, by hand
 

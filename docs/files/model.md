@@ -28,7 +28,7 @@ A size can also stand at an axis: `mlp(x : {tok:8, hidden:4}, …)`.
 | `(x *[hidden] up) * 0.5 + b` | `dot(x, up, over=hidden) * 0.5 + b` | several in one line. `*[…]` and `*` need parentheses, and `+` does not |
 | `softmax(x, over=tok)` | the same | along an axis |
 
-[All operations](../models/operations.md) has the others, and [All operations in Python](../python/operations.md) how they are written there.
+[All operations](../models/operations.md) has the others, each as in Python and as in the text.
 
 ## Check it
 
