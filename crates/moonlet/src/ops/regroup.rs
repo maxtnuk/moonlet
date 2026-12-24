@@ -37,6 +37,14 @@ impl NoRun {
 
 /// Whether a device has one run of the cells that `axes` have together, the first of them counting most: every axis before the
 /// last one that is split must be split into single cells. What has no known size or count is not looked at.
+///
+/// ```
+/// use moonlet::{ops::runs, Type};
+///
+/// let on_2_chips = |t: &str| runs(&t.parse::<Type>().unwrap().axes, &|_| Some(2)).is_ok();
+/// assert!(on_2_chips("{head:4/chip, hd:2} f32")); // chip 0 has the cells 0 1 2 3 of head and hd together
+/// assert!(!on_2_chips("{head:4, hd:2/chip} f32")); // it would have 0 2 4 6
+/// ```
 pub fn runs(axes: &[Axis], count: &dyn Fn(&Digit) -> Option<usize>) -> Result<(), NoRun> {
     let mut several: Option<&Axis> = None;
     for a in axes {

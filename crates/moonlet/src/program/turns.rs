@@ -105,6 +105,7 @@ impl<'a> Turns<'a> {
     }
 
     /// After how many turns the next round begins: so late that at most `ahead` others are not over then, and that what it carries is there.
+    /// With three stages and `ahead=1` it is every second turn: after one turn, round 2 would begin while round 0 is in its last stage.
     fn pace(&self, stage: &[usize], ahead: usize) -> usize {
         let stages = stage.iter().max().map_or(1, |s| s + 1);
         let carried = self.body.lines.iter().zip(stage).flat_map(|(p, s)| p.instr.reads().into_iter().map(move |v| (v, *s))).filter(|(v, _)| self.carried(v).is_some());

@@ -138,7 +138,8 @@ impl<'a> Checker<'a> {
     }
 
     /// The first loop in the split of `a` that has more rounds than the `actual` cells need, and the cells that there is room for
-    /// without its last one. The devices share the cells of a round, so only the loops count.
+    /// without its last one. The devices share the cells of a round, so only the loops count: 3 rounds of 64 for `tok:100▹192/i` are one
+    /// too many, because 2 have room for 128 cells.
     fn idle(&self, a: &Axis, actual: usize, padded: usize) -> Option<(&'a Name, usize)> {
         let mut cells = padded;
         a.split.iter().filter_map(|d| self.round(&d.level)).find_map(|r| {
