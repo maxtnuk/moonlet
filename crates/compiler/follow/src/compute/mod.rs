@@ -154,7 +154,7 @@ impl Computer<'_> {
     }
 
     pub(crate) fn op(&self) -> &str {
-        self.call.op.split_once("::").map_or(&self.call.op, |x| x.1)
+        self.call.plain()
     }
 
     fn read(&self, arg: &str) -> Known {
@@ -268,7 +268,7 @@ impl Computer<'_> {
             "empty" | "empty_like" | "new_empty" => vec![Err(self.lost(true, "memory that nothing was written to"))],
             "slice" | "select" | "split" | "split_with_sizes" | "unbind" | "narrow" => return self.parts(op, outs),
             "cat" | "stack" => vec![self.cat(outs[0])],
-            "expand" | "repeat" if same_type("self") => vec![self.repeated(plain, outs[0])],
+            "expand" | "repeat" if same_type("self") => vec![self.repeated(outs[0])],
             // so does the attention of PyTorch with its scale
             "mul" | "div" if *self.call.arg("other") == one && same_type("self") && *self.call.arg("rounding_mode") == Arg::None => vec![self.read("self")],
             "copy" => {

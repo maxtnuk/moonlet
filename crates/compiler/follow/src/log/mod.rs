@@ -132,6 +132,11 @@ impl Call {
         self.args.iter().find(|(n, _)| n == name).map_or(&Arg::None, |(_, a)| a)
     }
 
+    /// `mm` of `aten::mm`.
+    pub(crate) fn plain(&self) -> &str {
+        self.op.split_once("::").map_or(&self.op, |x| x.1)
+    }
+
     /// `a.__or__(b)` is `a | b`, which PyTorch writes in both ways.
     ///
     /// `x[mask] = 0` is `masked_fill_` from PyTorch 2.16 on, and `index_put_` in 2.14. Of several numbers each goes to another cell, and a mask with
