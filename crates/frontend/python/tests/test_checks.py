@@ -1,12 +1,14 @@
-"""`Plan.of`, `Plan.same` and `Plan.follow`. What the comparisons find is tested in moonlet-same and moonlet-follow."""
+"""`Plan.of`, `Plan.same`, `Plan.follow` and `moonlet.view`. What the comparisons find is tested in moonlet-same and moonlet-follow."""
 
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
+from models import mlp as grouped
 
 from moonlet._text.answer import Answer
 from moonlet.errors import ModelError, Place, Problem
@@ -14,6 +16,7 @@ from moonlet.model import Model, Plan, build
 from moonlet.ops import dot, silu
 from moonlet.placement import Placement, compile
 from moonlet.topology import Topology
+from moonlet.view import show
 
 EXAMPLES = Path(__file__).parents[4] / "examples"
 LLAMA = EXAMPLES / "llama-mlp"
@@ -256,3 +259,58 @@ def test_same_needs_a_model(plan):
     for f in (lambda p: p.same(build(mlp, {"tok": 6, "hidden": 4, "ffn": 16})), lambda p: p.follow(RUNS[0])):
         with pytest.raises(ValueError, match="the plan has 2 violations, so its types say nothing"):
             f(Plan(broken))
+
+
+# pages
+
+
+def test_several_plans_on_the_page_of_the_command(moonlet, tmp_path):
+    files = [EXAMPLES / "matmul-2-chips.system.moonlet", EXAMPLES / "matmul-2-chips-ffn.system.moonlet"]
+    subprocess.run([moonlet, "show", *files, "--html", tmp_path / "command.html"], check=True, capture_output=True)
+    show({str(f): Plan.of(f) for f in files}, tmp_path / "python.html")
+    here, there = ((tmp_path / f"{name}.html").read_text(encoding="utf-8") for name in ("python", "command"))
+    assert here.replace('"speeds_by":"hardware="', '"speeds_by":"--constants"') == there
+
+
+def test_what_only_one_placement_has(tmp_path):
+    model = build(grouped, {"tok": 8, "hidden": 4, "ffn": 16})
+    plans = {axis: compile(Placement(model, CHIPS, {"chip": axis})) for axis in ("ffn", "hidden", "tok")}
+    show(plans, tmp_path / "a.html")
+    page = (tmp_path / "a.html").read_text(encoding="utf-8")
+    assert "<title>ffn and hidden and tok</title>" in page
+    assert all(f'"chip: {axis}"' in page for axis in plans)
+
+
+@pytest.mark.parametrize("logs", RUNS, ids=lambda p: "/".join(p.parts[-2:]))
+def test_the_page_of_a_run(logs, moonlet, tmp_path):
+    subprocess.run([moonlet, "show", logs, "--html", tmp_path / "command.html"], check=True, capture_output=True)
+    show(logs, tmp_path / "python.html")
+    assert (tmp_path / "python.html").read_bytes() == (tmp_path / "command.html").read_bytes()
+
+
+def test_no_page(plan, model, tmp_path):
+    other = compile(Placement(build(mlp, {"tok": 8, "hidden": 4, "ffn": 16}), CHIPS, {}))
+    to = tmp_path / "a.html"
+    for what, more, error, says in [
+        (plan, {}, TypeError, "For a single one, write plan.show(path)"),
+        ([plan], {}, TypeError, "or the folder of a run, not a list"),
+        ({}, {}, TypeError, "show needs names and plans"),
+        ({"a": model}, {}, TypeError, "show needs names and plans"),
+        (RUNS[0], {"hardware": Path("x")}, TypeError, "hardware= is for plans"),
+        (tmp_path / "nothing", {}, FileNotFoundError, "nothing"),
+        (tmp_path, {}, ValueError, "ends in .log"),
+    ]:
+        with pytest.raises(error, match=re.escape(says)):
+            show(what, to, **more)
+    with pytest.raises(ValueError, match=r"^a and b are not plans of the same model: only a "):
+        show({"a": plan, "b": other}, to)
+    with pytest.raises(ValueError, match=re.escape("has to end in .html")):
+        show(RUNS[0], tmp_path / "a.txt")
+    assert not to.exists()
+
+
+def test_traces_that_not_all_ranks_have(tmp_path):
+    shutil.copytree(RUNS[0], tmp_path / "logs")
+    (tmp_path / "logs/rank0.trace.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError, match="every rank needs a trace"):
+        show(tmp_path / "logs", tmp_path / "a.html")

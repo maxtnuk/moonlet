@@ -460,6 +460,8 @@ fn no_page_of_several(args: &[&str], code: i32, says: &str) {
     let args: Vec<String> = args.iter().map(|a| if a.contains("mlp") || a.ends_with(".moonlet") { example(a) } else { a.to_string() }).collect();
     let (found, _, err) = moonlet(&[&["show"], &args.iter().map(String::as_str).collect::<Vec<_>>()[..]].concat());
     assert!(found == code && err.contains(says), "{found}: {err}");
+    // no plan is named twice
+    assert!(says != "are not plans of the same model" || err.matches("matmul-2-chips").count() == 1, "{err}");
     assert!(!Path::new("x.html").exists());
 }
 

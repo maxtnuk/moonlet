@@ -1,20 +1,15 @@
 //! Checks logical programs and compiles them.
 
 use crate::STACK;
-use crate::costs::{Constants, basic};
 use crate::problems::{Gathered, Problem};
 use moonlet::error::TopologyError;
-use moonlet::{Axis, ParseError, ParseReason, System, SystemFile, Topology};
-use moonlet_compile::why::Why;
+use moonlet::{Axis, ParseError, ParseReason, Topology};
 use moonlet_compile::{Context, Failure, Ir, Pipeline, Placement, Within};
-use moonlet_cost::Loaded;
 use moonlet_logical::flat::FlatInput;
 use moonlet_logical::{File, Options};
 use moonlet_same::{Answer, Unclear, same};
-use moonlet_view::{ONLY_ORDER, Page, WHY_WIDTH};
-use pyo3::exceptions::{PyRuntimeError, PyValueError};
+use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
-use std::error::Error;
 use std::thread::{Builder, scope};
 
 /// Runs `f` in a thread of its own, because the stack of the caller can be too small, and running out of it would
@@ -44,38 +39,6 @@ pub(crate) fn canonical(py: Python, text: &str) -> PyResult<(Option<String>, Vec
         Ok(file) => (Some(file.to_string()), vec![]),
         Err(errors) => (None, Problem::all(errors, text)),
     })
-}
-
-/// What `moonlet show --html` writes for a plan that is called `name`. `speeds` are those for times on the page, and where they are from.
-/// A `ValueError` says why there is no page.
-#[pyfunction]
-pub(crate) fn page(py: Python, name: &str, text: &str, speeds: Option<(String, Constants)>) -> PyResult<String> {
-    work(py, || drawn(name, text, speeds).map_err(|e| e.to_string()))?.map_err(PyValueError::new_err)
-}
-
-/// The argument of `Plan.show`.
-const SPEEDS_BY: &str = "hardware=";
-
-fn drawn(name: &str, text: &str, speeds: Option<(String, Constants)>) -> Result<String, Box<dyn Error>> {
-    let file = SystemFile::parse(name, text)?;
-    let named = file.sections.iter().any(|s| s.head.is_some());
-    if named && speeds.is_some() {
-        return Err(format!("{SPEEDS_BY} does not go with {name}: {ONLY_ORDER}").into());
-    }
-    let page = if named { of_programs(name, file) } else { of_plan(name, &System::parse(name, text)?, file, speeds) };
-    // a mistake in the text has the name already, and the line
-    page.map_err(|e| format!("{name}: {e}").into())
-}
-
-fn of_plan(name: &str, system: &System, file: SystemFile, speeds: Option<(String, Constants)>) -> Result<String, Box<dyn Error>> {
-    // as in the command: the page begins when the inputs are there
-    let speeds = speeds.map(|(from, constants)| (from, Loaded(basic(constants))));
-    let page = Page::new(name, system)?.why(Why::new(file)?.every(WHY_WIDTH, None)?).speeds_by(SPEEDS_BY);
-    Ok(if let Some((from, model)) = &speeds { page.speeds(from, model) } else { page }.html()?)
-}
-
-fn of_programs(name: &str, file: SystemFile) -> Result<String, Box<dyn Error>> {
-    Ok(moonlet_view::programs(name, &file, Why::new(file.clone())?.every(WHY_WIDTH, None)?)?)
 }
 
 /// The device and the levels, from the inside out, and whether there are `element` or `edge` lines. Only a device is no mistake here, because

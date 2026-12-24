@@ -25,3 +25,10 @@ pub enum Error {
     #[error("{file} has no times of moonlet run --times: its last line is not the JSON of that command")]
     NoTimes { file: String },
 }
+
+impl Error {
+    /// Whether the text says which of several plans it is about, so that their names need not stand before it.
+    pub fn names_plans(&self) -> bool {
+        matches!(self, Error::OtherModel { .. })
+    }
+}

@@ -2,12 +2,13 @@
 //!
 //! Everything goes in and out as values, and nothing is kept between two calls, except by `Running`.
 //!
-//! `programs` checks and compiles, `checks` compares a plan with its model or with a run, `operations` says what a program can call, `costs` how long a plan would take, and `running` has devices
+//! `programs` checks and compiles, `checks` compares a plan with its model or with a run, `pages` draws, `operations` says what a program can call, `costs` how long a plan would take, and `running` has devices
 //! that stay. The first two give `problems`.
 
 mod checks;
 mod costs;
 mod operations;
+mod pages;
 mod problems;
 mod programs;
 mod running;
@@ -29,9 +30,11 @@ mod _native {
     #[pymodule_export]
     use crate::operations::{Definition, decimal, definition, dtypes, names, op_line, operations, results};
     #[pymodule_export]
+    use crate::pages::{page, run_page};
+    #[pymodule_export]
     use crate::problems::{Gathered, Problem};
     #[pymodule_export]
-    use crate::programs::{canonical, compile, fit, flatten, page, topology};
+    use crate::programs::{canonical, compile, fit, flatten, topology};
     #[pymodule_export]
     use crate::running::{Running, device};
 }
