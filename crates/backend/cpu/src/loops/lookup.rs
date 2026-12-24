@@ -10,17 +10,16 @@ use moonlet_runtime::{row, Compute, RowError, RowsOnce};
 pub struct Lookup {
     /// `ids`, the table and the value with the rows that are read or to be written, without the rows of the table. Those over `ids` come first.
     pub cells: Plan<3>,
-    /// The piece of `ids` that is read.
+    /// The piece that is read.
     pub ids: Plan<1>,
-    /// The rows of the table that this device has.
+    /// Those of the table that this device has.
     pub row: Loop<3>,
-    /// The number of rows of the whole table, without padding.
+    /// Of the whole table, without padding.
     pub rows: usize,
-    /// The value with the ids.
+    /// Of the value with the ids.
     pub name: ValueName,
 }
 
-/// The loops of `update`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Update {
     /// The table as it was and the result: all cells are copied first.
@@ -32,7 +31,6 @@ pub struct Update {
 }
 
 impl Lookup {
-    /// The loops of `lookup`.
     pub fn of(c: &Compute) -> Result<Lookup, PlanError> {
         Lookup::by_number(c, Plan::read(c, 0)?, Plan::held(c, c.out)?)
     }
@@ -52,12 +50,12 @@ impl Lookup {
         Ok(Lookup { cells, ids, row, rows, name: c.op.operands()[1].value.clone() })
     }
 
-    /// The place among the rows of this device of the one with the number `id`.
+    /// `None` if this device does not have the row.
     fn here(&self, id: f64) -> Option<usize> {
         (id as usize).checked_sub(self.row.cells.start).filter(|r| *r < self.row.count)
     }
 
-    /// Lets `check` see the places of all numbers, and gives the first error.
+    /// `check` gets the places of all numbers. Returns the first error.
     fn checked(&self, mut check: impl FnMut(usize) -> Result<usize, RowError>) -> Result<(), RowError> {
         let mut all = Ok(());
         self.ids.each(|[i]| if all.is_ok() {
@@ -87,7 +85,7 @@ impl Update {
         self.put(x[1], x[2], y)
     }
 
-    /// Only the rows with these numbers. `y` has all others already.
+    /// `y` has all other rows already.
     pub(crate) fn put(&self, ids: &[f64], value: &[f64], y: &mut [f64]) -> Result<(), RowError> {
         let (w, mut once) = (&self.written, RowsOnce::default());
         w.checked(|i| {

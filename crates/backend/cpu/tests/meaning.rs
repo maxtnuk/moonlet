@@ -14,13 +14,12 @@ use moonlet_split::{DeviceProgram, Machine};
 use std::collections::BTreeMap;
 use test_case::test_case;
 
-/// How many lines are drawn for every instruction. Most are refused.
+/// For every instruction. Most are refused.
 const LINES: usize = 1500;
 
-/// The names of the operands.
 const VALUES: [&str; 3] = ["x", "y", "w"];
 
-/// What became of a line that the verifier accepts.
+/// Of a line that the verifier accepts.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Found {
     Right,
@@ -51,7 +50,7 @@ impl Draw {
 
 struct Place {
     topology: &'static str,
-    /// The first lines of a device program.
+    /// Of a device program.
     levels: &'static str,
     split: &'static str,
     digits: &'static [&'static str],
@@ -72,7 +71,7 @@ const PLACES: [Place; 2] = [
     },
 ];
 
-/// An axis of an operand, as it is drawn.
+/// An axis of an operand.
 #[derive(Debug, Clone)]
 struct Drawn {
     name: &'static str,
@@ -109,7 +108,7 @@ impl Drawn {
         a
     }
 
-    /// Splits it over digits that are free, with the padding that this needs, or not at all.
+    /// Over digits that are free, with the padding that this needs, or not at all.
     fn divide(&mut self, d: &mut Draw, place: &Place, free: &mut Vec<&'static str>) {
         self.split.clear();
         while !free.is_empty() && self.split.len() < 2 && d.one_in(2) {
@@ -129,7 +128,7 @@ impl Drawn {
     }
 }
 
-/// A line that reads values of the types `inputs`, without its result.
+/// Without its result. `inputs` are the types of what it reads.
 struct Line {
     op: String,
     inputs: Vec<String>,
@@ -308,7 +307,7 @@ fn line(d: &mut Draw, place: &Place, name: &str) -> Line {
     Line { op: format!("{name} {}{rest}", reads.join(", ")), inputs: types.collect() }
 }
 
-/// The type that the rules give the result, or none if they do not allow the line.
+/// `None` if the rules do not allow the line.
 fn result(d: &mut Draw, place: &Place, op: &Op, inputs: &[&Type], machine: &Machine) -> Option<Type> {
     let t = op.infer_result(inputs);
     if !t.broken.is_empty() {
@@ -357,7 +356,6 @@ fn digit(text: &str) -> Digit {
     State::of(&ty).partial.remove(0)
 }
 
-/// The same line for values that are not divided.
 fn undivided(op: &Op, types: &[&Type]) -> (Op, Vec<Type>) {
     let mut op = op.clone();
     op.operands_mut().iter_mut().flat_map(|o| &mut o.axes).for_each(|a| a.split.clear());
@@ -374,14 +372,14 @@ fn program(place: &Place, op: &str, binary: &str, inputs: &[String], out: &str) 
     format!("\nprogram\n{}{loads}  {binary}:e1: {op} → r : {out}  after({after})\n", place.split)
 }
 
-/// The program as every device gets it, also if a rule does not allow its loads.
+/// As every device gets it, also if a rule does not allow its loads.
 fn device_program(place: &Place, text: &str) -> DeviceProgram {
     let rest = &text["\nprogram\n".len() + place.split.len()..];
     let text = format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\n{}{}\nprogram\n{rest}", place.levels, place.split.trim_start());
     DeviceProgram::parse("p0.prog", &text).unwrap_or_else(|e| panic!("{e}\n{text}"))
 }
 
-/// What the backend makes of the values. The inner error is why it does not.
+/// The error is why the backend does not compute it.
 fn computed(p: &DeviceProgram, device: usize, inputs: &[Tensor]) -> Result<Tensor, String> {
     let c = Compute::new(p, p.steps.last().unwrap(), device).map_err(|e| e.to_string())?;
     Cpu.supports(&c).map_err(|e| e.to_string())?;
@@ -392,7 +390,7 @@ fn computed(p: &DeviceProgram, device: usize, inputs: &[Tensor]) -> Result<Tenso
     Ok(made)
 }
 
-/// The cells of `x` that are not padding, if it is `block` of a value of the type `ty`.
+/// The cells that are not padding, if `x` is `block` of a value of the type `ty`.
 fn actual(x: &Tensor, ty: &Type, block: &[std::ops::Range<usize>]) -> Tensor {
     let cells: Vec<_> = ty.axes.iter().zip(block).map(|(a, r)| 0..a.size.actual().unwrap().clamp(r.start, r.end) - r.start).collect();
     x.block(&cells)
@@ -404,7 +402,7 @@ fn sum<'a>(mut all: impl Iterator<Item = &'a Tensor>) -> Tensor {
     y
 }
 
-/// A whole value of the type, whose padded cells are 0.
+/// Padded cells are 0.
 fn value(ty: &Type, seed: u64, rows: usize) -> Tensor {
     let actual: Vec<usize> = ty.axes.iter().map(|a| a.size.actual().unwrap()).collect();
     let mut x = Tensor::random(&actual, seed);
@@ -434,14 +432,14 @@ fn distinct(ids: &Type, table: &Type) -> Option<Tensor> {
     Some(padded(ids, &Tensor::new(actual.clone(), (0..actual.iter().product()).map(cell).collect())))
 }
 
-/// The value with these cells, and 0 in all that are padding.
+/// 0 in all cells that are padding.
 fn padded(ty: &Type, x: &Tensor) -> Tensor {
     let mut y = Tensor::full(whole_shape(ty).unwrap(), 0.0);
     y.put(&vec![0; x.shape().len()], x);
     y
 }
 
-/// What each device has of a value: its block, or a part of the sum of it. None if it is not an owner.
+/// Its block, or a part of the sum of it. `None` for a device that is not an owner.
 fn pieces(m: &Machine, ty: &Type, whole: &Tensor, seed: u64) -> Vec<Option<Tensor>> {
     let partial = State::of(ty).partial;
     let parts = m.pieces(&partial).unwrap();
@@ -497,7 +495,7 @@ fn after(p: &DeviceProgram, i: &Instr, inputs: &[Vec<Option<Tensor>>]) -> Result
     Ok(all)
 }
 
-/// None if the verifier refuses the line.
+/// `None` if the verifier refuses the line.
 fn judge(d: &mut Draw, place: &Place, name: &str) -> Option<(String, Found)> {
     let line = line(d, place, name);
     let op: Op = line.op.parse().unwrap_or_else(|e| panic!("{e}: {}", line.op));

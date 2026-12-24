@@ -7,7 +7,7 @@ use crate::PlanError;
 use moonlet::ops;
 use moonlet_runtime::{maximum, minimum, Compute, Kernel, Kernels, Reason, RowError, Tensor};
 
-/// The functions of this backend, one for every instruction. Add more, and the table is a backend that knows them too.
+/// One for every instruction. Add more, and the table is a backend that knows them too.
 pub fn kernels() -> Kernels {
     let mut all = Kernels::new("cpu");
     let def = |name| ops::find(name).expect("a standard instruction");
@@ -59,8 +59,8 @@ pub fn kernels() -> Kernels {
     all
 }
 
-/// An instruction with one result: what to go through, which also finds out whether that is possible, and what to compute.
-/// The second function gets the cells that every operand reads, and those of the result, which are 0.
+/// The first function also finds out whether it is possible. The second one gets the cells that every operand reads, and those of the
+/// result, which are 0.
 struct Loops<P, R>(fn(&Compute) -> Result<P, PlanError>, fn(&P, &[&[f64]], &mut [f64]) -> R);
 
 impl<P, R: RowOutcome> Kernel for Loops<P, R> {
@@ -78,7 +78,7 @@ impl<P, R: RowOutcome> Kernel for Loops<P, R> {
     }
 }
 
-/// An instruction that changes no number. If all cells also stay in their places, the result shares them with the operand.
+/// If all cells also stay in their places, the result shares them with the operand.
 struct Same(fn(&Compute) -> Result<Plan<2>, PlanError>);
 
 impl Same {
@@ -145,7 +145,7 @@ impl Kernel for Rows {
     }
 }
 
-/// What a computation returns: nothing, or an error if it depends on the values whether it is possible.
+/// Nothing, or an error if it depends on the values whether it is possible.
 trait RowOutcome {
     fn into_result(self) -> Result<(), RowError>;
 }

@@ -15,7 +15,7 @@ pub struct Selected {
 }
 
 impl Selected {
-    /// The loops of `select`.
+    /// Of `select`.
     pub fn entry(c: &Compute) -> Result<Selected, PlanError> {
         let (axis, index) = (c.op.axis("axis")?, c.op.number("index")? as usize);
         let mut cells = Plan::new([Plan::read(c, 0)?, Plan::held(c, c.out)?], std::slice::from_ref(axis))?;
@@ -32,7 +32,7 @@ impl Selected {
         Selected::part((Plan::read(c, 0)?, from), c.op.number("from")? as usize, (&Plan::held(c, c.out)?, to))
     }
 
-    /// For every operand of a `join` where its cells are in the result: one after the other.
+    /// Where the cells of every operand of a `join` are in the result: one after the other.
     pub fn joined(c: &Compute) -> Result<Vec<Selected>, PlanError> {
         let Attr::Join { from, to } = c.op.attr("")? else { return Err(PlanError::NoRegrouping { attribute: c.op.attr("")?.to_string() }) };
         let (whole, mut first) = (Plan::held(c, c.out)?, 0);
@@ -73,7 +73,6 @@ impl Selected {
         self.cells.each(|[i, k]| y[k] = x[0][self.first + i]);
     }
 
-    /// Puts the cells of one operand of a `join` where they belong.
     pub(crate) fn join(&self, x: &[f64], y: &mut [f64]) {
         self.cells.each(|[i, k]| y[self.first + i] = x[k]);
     }

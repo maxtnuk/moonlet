@@ -7,7 +7,7 @@ use moonlet::{Name, Type};
 use moonlet_runtime::Compute;
 
 impl Plan<2> {
-    /// The loops of `unflatten` and `flatten`, over the several axes. Where the single axis is, its cells are as far apart as if the others stood in its place,
+    /// Over the several axes. Where the single axis is, its cells are as far apart as if the others stood in its place,
     /// so it makes no difference where the other value has them.
     pub fn regrouped(c: &Compute) -> Result<Plan<2>, PlanError> {
         let (x, y) = (Plan::read(c, 0)?, Plan::held(c, c.out)?);
@@ -28,7 +28,7 @@ impl Plan<2> {
 }
 
 impl Plan<1> {
-    /// With the axes `several` of `other` in the place of `single`. An error if they are not the same cells. `ty` is the type of `other`.
+    /// `several` of `other` take the place of `single`. An error if they are not the same cells. `ty` is the type of `other`.
     fn replaced(mut self, single: &Name, several: &[&Name], other: &Plan<1>, ty: &Type) -> Result<Plan<1>, PlanError> {
         let at = self.0.iter().position(|a| a.name == *single).ok_or_else(|| PlanError::NoSuchAxis { axis: single.clone() })?;
         let (mut first, mut cells, mut count, mut parts) = (0, 1, 1, vec![]);
