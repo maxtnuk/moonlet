@@ -6,6 +6,7 @@ use test_case::test_case;
 #[test_case("window(x, tok -> tok, k:4, before=3)" => "{tok:9, k:4, hidden:4} f32 = window x {tok → tok, k:4, before=3}"; "each entry and those before it")]
 #[test_case("window(x, tok -> out, k:3, stride=2, before=1, after=1)" => "{out:5, k:3, hidden:4} f32 = window x {tok → out, k:3, stride=2, before=1, after=1}"; "every second one")]
 #[test_case("window(x, tok -> out, k:3, dilation=2)" => "{out:5, k:3, hidden:4} f32 = window x {tok → out, k:3, dilation=2}"; "entries that are not neighbours")]
+#[test_case("window(x, hidden -> out, k:3)" => "{tok:9, out:2, k:3} f32 = window x {hidden → out, k:3}"; "the new axes stand where the old one was")]
 #[test_case("window(y, up -> up, k:2, before=1)" => "{up, k:2} f32 = window y {up → up, k:2, before=1}"; "an axis with an upper bound")]
 fn one_step(formula: &str) -> String {
     let text = format!("dim up:..8\n\nf(x : {{tok:9, hidden:4}}, y : {{up}}):\n  return {formula}\n");

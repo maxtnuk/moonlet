@@ -60,6 +60,11 @@ const CAUSAL: &str = "f(x : {t:9, h:4} f64, w : {k:3, h} f64):
   return sum(window(x, t -> t, k:3, before=2) * w, over=k)
 ";
 
+/// The axes before t stay before it, as in PyTorch, and are divided.
+const CHANNELS: &str = "f(x : {b:2, h:4, t:9} f64, w : {h, k:3} f64):
+  return sum(window(x, t -> t, k:3, before=2) * w, over=k)
+";
+
 fn succeeds(args: &[&str]) {
     let (code, out, err) = moonlet(args);
     assert_eq!(code, 0, "{args:?}: {out}{err}");
@@ -124,6 +129,10 @@ fn causal(x: &[&[f64]]) -> Vec<f64> {
     (0..36).map(|n| seen(n / 4, 1, 1, 2).map(|(k, t)| x[0][t * 4 + n % 4] * x[1][k * 4 + n % 4]).sum()).collect()
 }
 
+fn channels(x: &[&[f64]]) -> Vec<f64> {
+    (0..72).map(|n| seen(n % 9, 1, 1, 2).map(|(k, t)| x[0][n / 9 * 9 + t] * x[1][n / 9 % 4 * 3 + k]).sum()).collect()
+}
+
 fn padded(x: &[&[f64]]) -> Vec<f64> {
     x[0].iter().map(|x| silu(*x)).collect()
 }
@@ -139,6 +148,7 @@ fn padded(x: &[&[f64]]) -> Vec<f64> {
 #[test_case("windows-of-pieces", WINDOWS, NODES, "node: h\n  chip: t", windows, &[5, 6], false; "windows over a divided axis")]
 #[test_case("around", AROUND, NODES, "chip: h", around, &[9, 4], false; "windows around each entry")]
 #[test_case("causal", CAUSAL, THREE, "chip: t", causal, &[9, 4], true; "windows that are divided like their axis")]
+#[test_case("channels", CHANNELS, NODES, "node: b\n  chip: h", channels, &[2, 4, 9], false; "windows on the last axis, with those before it divided")]
 #[test_case("padded", PADDED, THREE, "chip: head", padded, &[3, 8], true; "a device with nothing but padding")]
 fn values(name: &str, model: &str, topology: &str, lines: &str, want: fn(&[&[f64]]) -> Vec<f64>, shape: &[usize], build: bool) {
     let dir = folder(&format!("regroup-{name}"));
