@@ -115,7 +115,7 @@ function build() {
     scene.boxes.push({ level: l.name, first, many, pills });
     const shared = sharedBy(c, first, many, around);
     scene.panes.push(...shared);
-    return el('div', { className: 'box' }, el('div', { className: 'title' }, name, el('span', { className: 'link' }, links)), pills, ...shared.map(p => p.box), level(k, first));
+    return el('div', { className: 'box' }, el('div', { className: 'title' }, name, el('span', { className: 'link' }, ...[links, ...paired(k, first)].filter(Boolean).flatMap((x, n) => [n ? ' and ' : '', el('span', {}, x)]))), pills, ...shared.map(p => p.box), level(k, first));
   };
   [scene.over, scene.dots] = ['over', 'over dots'].map(name => shape(document.createDocumentFragment(), 'svg', { class: name, 'aria-hidden': 'true' }));
   box.classList.toggle('memories', D.memories !== undefined);
@@ -276,44 +276,98 @@ function sender(d) {
   return free.length < 2 ? 'var(--ink)' : `var(--c${free[d % free.length]})`;
 }
 
+/** The numbers of a device from level `k` on: `1.0` is chip 0 of node 1. */
+const numbers = (d, k) => D.levels.map((_, n) => n).slice(k).map(n => place(d, n)).join('.');
+
+/** `0—1, 2—3 by nvlink 900 GB/s`: of the devices of a box, those that no smaller box has both of. */
+function paired(k, first) {
+  const box = d => Math.floor(d / (D.levels[k].count * step(k))), here = box(first);
+  return (D.pairs ?? []).flatMap(({ link, bw, between }) => {
+    const mine = between.filter(p => p.every(d => box(d) === here) && place(p[0], k) !== place(p[1], k)), some = mine.slice(0, mine.length > 4 ? 3 : 4), more = mine.length - some.length;
+    return mine.length ? [`${some.map(p => p.map(d => numbers(d, k)).join('—')).join(', ')}${more ? ` and ${more} more pairs` : ''} by ${link}${bw === null ? '' : ` ${bw} GB/s`}`] : [];
+  });
+}
+
+/** The signs of a line in one box: one for each group, as `{0 1}{2 3}` are two sums that know nothing of each other. */
+function signs(b, i, p, mine) {
+  const l = D.lines[i], k = D.levels.findIndex(x => x.name === b.level), all = teamsOf(l).filter(t => t.some(d => d >= b.first && d < b.first + b.many));
+  const sign = what => {
+    const sig = document.createElementNS(SVG, 'svg');
+    sig.setAttribute('width', 13); sig.setAttribute('height', 13);
+    signed(sig, l.op, 0.5, 0.5, 'var(--surface)');
+    const pill = el('span', { className: `pill${S.line === i ? ' of' : ''}` }, sig, `${l.op} ${what} ${Math.floor(p * 100)} %`);
+    b.pills.append(pill);
+    return pill;
+  };
+  const teams = all.map(team => ({ l, p, team, ends: mine.filter(({ card }) => card.shared ? card.devices.some(d => team.includes(d)) : team.includes(card.devices[0])) })).filter(s => s.ends.length);
+  if (teams.length > 1) {
+    const some = t => t.length > 4 ? [...t.slice(0, 3).map(d => numbers(d, k)), '…', numbers(t.at(-1), k)] : t.map(d => numbers(d, k));
+    const own = teams.map((s, n) => ({ ...s, n, side: 0, pill: sign(`of ${DEVICE}s ${some(s.team).join(' ')},`) }));
+    if (own.reduce((n, s) => n + s.pill.offsetWidth + 8, -8) <= b.pills.clientWidth) return own;
+    own.forEach(s => s.pill.remove());
+  }
+  const pill = sign(`${D.values[l.makes[0]]?.name ?? ''}${all.length > 1 ? ` in ${all.length} groups,` : ''}`);
+  return teams.length > 1 ? teams.map((s, n) => ({ ...s, n, side: (n + 0.5) / teams.length - 0.5, pill })) : [{ l, p, team: null, ends: mine, side: 0, pill }];
+}
+
+/** Each sign goes above the middle of its own devices, as far as the others leave room. */
+function spread(box, all) {
+  const { left, width } = box.getBoundingClientRect(), middles = new Map();
+  for (const s of all) for (const e of s.ends) { const r = e.card.box.getBoundingClientRect(); middles.set(s.pill, [...middles.get(s.pill) ?? [], r.left + r.width / 2 - left]); }
+  const at = [...middles].map(([pill, xs]) => ({ pill, w: pill.offsetWidth, was: pill.getBoundingClientRect().left - left, middle: xs.reduce((n, x) => n + x, 0) / xs.length })).sort((a, b) => a.middle - b.middle);
+  // those that would cover each other stand side by side around the middle that they share
+  const rows = [];
+  for (const s of at) {
+    let row = { all: [s], w: s.w, x: s.middle - s.w / 2 };
+    while (rows.length && rows.at(-1).x + rows.at(-1).w + 8 > row.x) {
+      const last = rows.pop(), all = [...last.all, ...row.all], w = last.w + 8 + row.w;
+      row = { all, w, x: Math.max(0, Math.min(width - w, all.reduce((n, s) => n + s.middle, 0) / all.length - w / 2)) };
+    }
+    rows.push(row);
+  }
+  for (const row of rows) row.all.reduce((x, s) => (s.x = x) + s.w + 8, Math.max(0, Math.min(width - row.w, row.x)));
+  for (const s of at) s.pill.style.left = `${s.x - s.was}px`;
+}
+
 /** From the values that are sent, through a sign at the level whose links are used, to those that arrive. */
 function links(moving) {
   const zero = scene.box.getBoundingClientRect(), W = scene.box.scrollWidth, H = scene.box.scrollHeight;
   for (const o of [scene.over, scene.dots]) { o.setAttribute('width', W); o.setAttribute('height', H); o.replaceChildren(); }
-  scene.boxes.forEach(b => b.pills.replaceChildren());
-  for (const [i, { when, ends }] of moving) {
-    const l = D.lines[i], p = far(when);
-    for (const b of scene.boxes.filter(b => b.level === l.level)) {
-      const mine = ends.filter(e => e.card.devices.some(d => d >= b.first && d < b.first + b.many));
-      if (!mine.length) continue;
-      const sig = document.createElementNS(SVG, 'svg');
-      sig.setAttribute('width', 13); sig.setAttribute('height', 13);
-      signed(sig, l.op, 0.5, 0.5, 'var(--surface)');
-      const pill = el('span', { className: `pill${S.line === i ? ' of' : ''}` }, sig, `${l.op} ${D.values[l.makes[0]]?.name ?? ''} ${Math.floor(p * 100)} %`);
-      b.pills.append(pill);
-      const at = pill.getBoundingClientRect(), hub = [at.left + at.width / 2 - zero.left, at.bottom - zero.top];
-      // one of the group, or null if several values become one on the way
-      const teams = teamsOf(l), gives = d => l.reads.some(k => shareOf(d, k));
-      const from = d => { const all = teams.find(t => t.includes(d))?.filter(gives) ?? []; return all.length === 1 ? all[0] : null; };
-      const all = [...new Set(mine.map(e => e.card.devices[0]).filter(gives))].sort((x, y) => x - y), apart = Math.min(20, (at.width - 24) / Math.max(1, all.length - 1));
-      const differ = D.levels.map((_, k) => k).filter(k => new Set(all.map(d => place(d, k))).size > 1);
-      const number = d => (differ.length ? differ : [D.levels.length - 1]).map(k => place(d, k)).join('.');
-      // so that the ways of two senders can be told apart
-      const way = d => d === null || !all.includes(d) ? { hub, fill: 'var(--ink)', number: '' } : { hub: [hub[0] + (all.indexOf(d) - (all.length - 1) / 2) * apart, hub[1]], fill: sender(d), number: number(d) };
-      for (const { card, spots } of mine) {
-        const s = card.svg.getBoundingClientRect(), end = k => {
-          const q = spots.get(k);
-          if (!q) return null;
-          const [x, y] = [s.left - zero.left + q.x, s.top - zero.top + q.y];
-          // from the side if another value stands above it
-          if (![...spots.values()].some(o => o !== q && o.y < q.y && o.x < q.x + q.w / 2 && q.x + q.w / 2 < o.x + o.w)) return { x: x + q.w / 2, y, side: 0 };
-          const side = hub[0] > x + q.w / 2 ? 1 : -1;
-          return { x: x + (side > 0 ? q.w : 0), y: y + q.h / 2, side };
-        };
-        for (const k of l.reads) if (end(k)) flow(end(k), way(card.shared ? null : card.devices[0]), p * 2, false);
-        for (const k of l.makes) if (end(k)) flow(end(k), way(card.shared ? null : from(card.devices[0])), p * 2 - 1, true);
-      }
+  for (const b of scene.boxes) {
+    b.pills.replaceChildren();
+    const all = [];
+    for (const [i, { when, ends }] of moving) {
+      const mine = D.lines[i].level === b.level ? ends.filter(e => e.card.devices.some(d => d >= b.first && d < b.first + b.many)) : [];
+      if (mine.length) all.push(...signs(b, i, far(when), mine));
     }
+    if (all.some(s => s.team)) spread(b.pills, all);
+    for (const s of all) ways(s, zero);
+  }
+}
+
+function ways({ l, p, team, ends, n, side, pill }, zero) {
+  const at = pill.getBoundingClientRect(), hub = [at.left + at.width * (0.5 + side * 0.8) - zero.left, at.bottom - zero.top];
+  // one of the group, or null if several values become one on the way
+  const teams = team ? [team] : teamsOf(l), gives = d => l.reads.some(k => shareOf(d, k));
+  const from = d => { const all = teams.find(t => t.includes(d))?.filter(gives) ?? []; return all.length === 1 ? all[0] : null; };
+  const all = [...new Set(ends.map(e => e.card.devices[0]).filter(gives))].sort((x, y) => x - y), apart = side ? 0 : Math.min(20, (at.width - 24) / Math.max(1, all.length - 1));
+  const differ = D.levels.map((_, k) => k).filter(k => new Set(all.map(d => place(d, k))).size > 1);
+  const number = d => (differ.length ? differ : [D.levels.length - 1]).map(k => place(d, k)).join('.');
+  // the ways of two senders can be told apart, and if there are groups, those of two groups
+  const whole = team ? sender(n) : 'var(--ink)';
+  const way = d => d === null || !all.includes(d) ? { hub, fill: whole, number: '' } : { hub: [hub[0] + (all.indexOf(d) - (all.length - 1) / 2) * apart, hub[1]], fill: team ? whole : sender(d), number: number(d) };
+  for (const { card, spots } of ends) {
+    const s = card.svg.getBoundingClientRect(), end = k => {
+      const q = spots.get(k);
+      if (!q) return null;
+      const [x, y] = [s.left - zero.left + q.x, s.top - zero.top + q.y];
+      // from the side if another value stands above it
+      if (![...spots.values()].some(o => o !== q && o.y < q.y && o.x < q.x + q.w / 2 && q.x + q.w / 2 < o.x + o.w)) return { x: x + q.w / 2, y, side: 0 };
+      const side = hub[0] > x + q.w / 2 ? 1 : -1;
+      return { x: x + (side > 0 ? q.w : 0), y: y + q.h / 2, side };
+    };
+    for (const k of l.reads) if (end(k)) flow(end(k), way(card.shared ? null : card.devices[0]), p * 2, false);
+    for (const k of l.makes) if (end(k)) flow(end(k), way(card.shared ? null : from(card.devices[0])), p * 2 - 1, true);
   }
 }
 

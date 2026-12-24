@@ -12,11 +12,12 @@ svg text.pill { fill: var(--surface); font: 600 12px ui-monospace, Menlo, Consol
 .cards .tile { pointer-events: auto; }
 .cards .chip > b, .cards .does, .cards .holds { width: fit-content; max-width: 100%; background: var(--page); padding-right: 4px; }
 .cards .link { font-weight: 400; color: var(--soft); }
+.cards .link span { display: inline-block; }
 .cards .does { border: 0; margin: 2px 0 0; padding: 0; min-height: 0; height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cards .does b { display: inline; }
 .cards .holds { height: 18px; margin-bottom: 6px; }
 .pills { height: 26px; display: flex; justify-content: center; gap: 8px; white-space: nowrap; overflow: hidden; }
-.pill { background: var(--ink); color: var(--surface); border-radius: 12px; padding: 2px 11px 0 9px; height: 22px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pill { position: relative; background: var(--ink); color: var(--surface); border-radius: 12px; padding: 2px 11px 0 9px; height: 22px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .pill svg { display: inline; vertical-align: -2px; margin-right: 5px; }
 .tile { cursor: pointer; }
 .tile .back { fill: var(--surface); stroke: none; }

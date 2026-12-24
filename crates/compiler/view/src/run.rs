@@ -106,6 +106,7 @@ pub fn run(file: &str, seen: &Seen, times: Option<&Times>) -> Result<String, Err
         name: file.to_string(),
         own: None,
         levels: vec![Level { name: RANK, count: ranks, link: Some(LINK), bw: None, shape: "switch" }],
+        pairs: vec![],
         top: Some("the run".into()),
         program: None,
         digits: BTreeMap::from([(RANK.to_string(), (1, ranks))]),
