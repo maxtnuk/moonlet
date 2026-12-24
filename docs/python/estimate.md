@@ -50,7 +50,7 @@ if __name__ == "__main__":
 ```
 
 ```console
-$ python examples/fastest.py
+$ python crates/frontend/python/examples/fastest.py
 one by one  overlapped  hidden
    26.1 µs     26.1 µs      0%  chip: head
    27.5 µs     27.5 µs      0%  chip: tok

@@ -28,6 +28,6 @@
 
 `sort` is not a standard instruction, and neither is [an operation of your own](own-operations.md). If a model calls one, `build` also writes [its `op` line](../models/own-operations.md), and a device program must [compute it](../extending/instruction.md).
 
-A new axis such as `t` is also a type parameter of the function: `def attention[tok, hidden, t](…)`. It gets no size in `build`.
+A new axis such as `t` is also a type parameter of the function: `def attention[tok, hidden, t](…)`. It gets no size in `build`. The new name can also be that of an axis of the model, as in `rename(y, hd, to=hidden)`: both need the same size.
 
 A value never changes, so there is no `x += y`. `x = x + y` makes a new value and calls it `x`.

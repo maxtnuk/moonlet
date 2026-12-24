@@ -1,32 +1,76 @@
 # Run a plan
 
-`moonlet run` runs a plan on this computer. It starts one process per device. Each one reads its own pieces of the inputs, executes its own program, and exchanges values with the others over TCP:
+`plan.start` starts one process on this computer for each device. Each one does its lines of the plan, and exchanges values with the others. This is from the file of [Getting started](getting-started.md):
 
-```console
-$ moonlet run examples/matmul-2-chips.system.moonlet --inputs examples/matmul-2-chips.inputs --results out
-2 devices, one process each: 1708632 1708634
-y : {tok:8, ffn:16} f64 ^ → out/y.npy
-$ ls out
-y.device0.npy
-y.device1.npy
-y.npy
-$ python3 -c "
-> import numpy as np
-> x, W, y = (np.load(f) for f in ['examples/matmul-2-chips.inputs/x.npy', 'examples/matmul-2-chips.inputs/W.npy', 'out/y.npy'])
-> print(y.shape, (y == x @ W).all())"
-(8, 16) True
+```python
+    with plan.start(up=up, down=down) as devices:
+        y = np.asarray(devices.run(x=x))
 ```
 
-This is for finding out whether a plan is right. It is not a fast way to run a model.
+- **`start`** gets the inputs that stay the same, such as weights. Each device keeps its piece of them.
+- **`run`** gets the others, and gives the whole result. It can be called as often as you like, each time with another `x`.
+- **At the end of `with`** the processes end.
 
-- **Inputs and results are NumPy files** (`.npy`, little-endian, C order). The input folder has one file per loaded value, with the whole value. Its numbers must be ones that the [element type](../SPEC.md#38-element-types) of the value has: for `bf16`, they are rounded before they are saved. NumPy itself computes in `f64`, so for an `f32` value save `x.astype(np.float32)`. `y.device1.npy` is what device 1 returned. `y.npy` is put together from all pieces, and copies that should be equal are compared bit by bit. With `return y, z` there are such files for each of the two.
-- **An axis can have an upper bound**, `dim tok: ..4096` in the model. Then the same program runs with inputs of any size from 1 to 4096. Every device reads the size from the heads of the input files, so it needs those files. All inputs with the axis must agree, and devices that found different sizes do not start together.
-- **Mistakes are found before anything starts** if possible: files that do not belong together, a missing or wrongly shaped input, an instruction that the backend cannot execute. If a device fails later, the others stop with an error that names it, and no process is left behind.
+This is for finding out whether a plan is right. It is on the CPU, and not a fast way to run a model.
 
-No process directs the others: they wait for each other only where the program communicates. [Start the devices one by one](running/devices.md) says how they meet.
+## Inputs of your own
+
+An input is always the whole value: each device takes its piece from it. Its axes are in the order of the model, so `x: {tok, hidden}` with 8 tokens is an array of shape (8, 4).
+
+An input is `float32` if the model does not say anything else, and nothing is rounded. NumPy makes `float64` by itself, so write `.astype("float32")`. A missing input or a wrong shape raises `ValueError`, which says what is wrong. You can go on after it.
+
+If a model has more than one result, `run` gives them all: `y, z = devices.run(x=x)`.
+
+## Is it right?
+
+To see that dividing changes nothing, run the same model on one device:
+
+```python
+"""The model of small_mlp.py on two chips and on one: both have to give the same."""
+
+import numpy as np
+from small_mlp import model, placement
+
+from moonlet.placement import Placement, compile
+from moonlet.topology import Level, Topology
+
+one_chip = Topology("chip", node=Level(1, "nvswitch"))
+random = np.random.default_rng(1)
+inputs = {
+    "x": random.normal(size=(8, 4)).astype("float32"),
+    "up": random.normal(size=(4, 16)).astype("float32"),
+    "down": random.normal(size=(16, 4)).astype("float32"),
+}
+
+
+def result(placement):
+    with compile(placement).start() as devices:
+        return np.asarray(devices.run(inputs))
+
+
+if __name__ == "__main__":
+    print(np.allclose(result(placement), result(Placement(model, one_chip)), atol=1e-5))
+```
+
+```console
+$ cp crates/frontend/python/examples/small_mlp.py crates/frontend/python/examples/one_chip.py .
+$ python one_chip.py
+True
+```
+
+The last digits can differ, because the numbers are added in another order.
+
+You need not do this for every placement. `compile` compares each plan with the model, without running it, and raises an error if it computes something else.
+
+## With your own model
+
+1. Copy `small_mlp.py`, and write [your model](models.md) into it, with the size of each axis.
+2. Choose [the devices](topologies.md) and [the placement](placements.md).
+3. Make the inputs, with the shapes of the model.
+4. Look at the page of `plan.show` to see what the devices do.
 
 ## Next
 
-Now you can write a model, divide it, and run it. [All examples](examples.md) has more to copy from.
+[All examples](examples.md) has more to copy from. A cache that stays on the devices is in [Run a model for every token](python/run.md).
 
-To start the devices by yourself, or with a program of your own: [More ways to run](advanced/running.md). To find out what takes the time: [Compare and make faster](advanced/faster.md).
+To find out what takes the time: [Compare and make faster](advanced/faster.md). To run a plan with the command `moonlet`, or with a program of your own: [More ways to run](advanced/running.md).
