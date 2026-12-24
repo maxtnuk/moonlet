@@ -305,6 +305,7 @@ NODES = Topology("chip").group("node", 2, "ib")
         (lambda: NODES.edge("chip[0]", "chip[1]", "x").group("rack", 2, "ib"), "a group comes before", '>.group("rack", 2, "ib")<'),
         (lambda: NODES.edge("chip[0]", "chip[2]", "x"), "there is no chip[2]: the last", '>.edge("chip[0]", "chip[2]", "x")<'),
         (lambda: NODES.edge("chip[n,0]", "chip[1]", "x"), "chip needs 1 number", '>.edge("chip[n, 0]", "chip[1]", "x")<'),
+        (lambda: NODES.edge("chip[0]", "chip[0]", "x"), "it only joins chip[0] with itself", '>.edge("chip[0]", "chip[0]", "x")<'),
         (lambda: NODES.edge("gpu[0]", "chip[1]", "x"), "there is no gpu, only", '>.edge("gpu[0]", "chip[1]", "x")<'),
         (lambda: NODES.edge("chip[0 1]", "chip[1]", "x"), "'chip[0 1]' is not", '.edge(">chip[0 1]<", "chip[1]", "x")'),
         (lambda: NODES.edge("chip[0]", "chip[1]", "x", replace="nod"), "no level nod", None),
