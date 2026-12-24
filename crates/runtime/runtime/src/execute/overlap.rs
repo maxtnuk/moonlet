@@ -1,6 +1,6 @@
 //! Executes a device program with a thread for the communication of each binary, while the device computes.
 
-use super::board::{Board, Inputs, Needs};
+use super::board::{Board, Inputs, Needs, Numbered};
 use super::line::Line;
 use super::queues::Queues;
 use super::rounds::Around;
@@ -11,7 +11,7 @@ use crate::store::{fits, Held, Share};
 use crate::{Error, Lanes, Reason, Tensor, Transport};
 use moonlet::ops::Kind;
 use moonlet::verify::{busiest, Queued};
-use moonlet::{Digit, ValueName};
+use moonlet::{BinaryName, Digit, ValueName};
 use moonlet_split::MachineError;
 use std::collections::BTreeSet;
 use std::sync::{Mutex, PoisonError};
@@ -71,11 +71,9 @@ impl<'a> Ready<'a> {
 
     fn in_queues<W: Watch + Send>(&self, lanes: &Lanes, watch: &mut W) -> Result<Vec<Tensor>, Error> {
         let steps = &self.program.steps;
-        let line = |k: usize| Line { id: steps[k].id(), instr: &steps[k].placed.instr, step: Some(&steps[k]) };
         let around = Around { machine: &self.program.machine, values: &self.values, rounds: &[] };
         let queues = Queues::of(self.program);
-        let talk = |k: usize| Ok((k, Talk::new(self, &line(k), around).map_err(|reason| Error::Line { line: steps[k].id(), reason })?));
-        let talks = queues.lanes.iter().map(|(name, all)| Ok((*name, all.iter().map(|k| talk(*k)).collect::<Result<Vec<_>, Error>>()?))).collect::<Result<Vec<_>, Error>>()?;
+        let talks = self.talks(&queues, around)?;
 
         let needs = steps.iter().zip(&queues.before).map(|(s, before)| {
             let reads: BTreeSet<_> = s.reads().into_iter().collect();
@@ -98,11 +96,11 @@ impl<'a> Ready<'a> {
                 s.spawn(move || {
                     board.queue(talks.iter().map(|(k, t)| (*k, t)), |k, talk, inputs, _| {
                         begins(k);
-                        ended(k, lanes.lane(name).map_err(Reason::from).and_then(|mut lane| talk.over(&inputs, &mut **lane)))
+                        ended(k, Net::Lanes(lanes).with(name, |net| talk.over(&inputs, net)))
                     })
                 });
             }
-            board.queue(queues.compute.iter().map(|k| (*k, line(*k))), |k, line, inputs, last| {
+            board.queue(queues.compute.iter().map(|k| (*k, Line::of(&steps[*k]))), |k, line, inputs, last| {
                 begins(k);
                 ended(k, match line.instr.op.kind() {
                     Kind::Loop { rounds, .. } if rounds.ahead > 0 => self.turns(&steps[k].placed, inputs, around, lanes),
@@ -112,6 +110,14 @@ impl<'a> Ready<'a> {
         });
         let values = board.kept()?;
         self.program.returns.iter().map(|v| values.get(v).cloned().ok_or_else(|| Error::NotHere { value: v.clone() })).collect()
+    }
+
+    fn talks<'t>(&'t self, queues: &Queues<'t>, around: Around<'t>) -> Result<Vec<(&'t BinaryName, Numbered<Talk<'t>>)>, Error> {
+        let talk = |k: usize| {
+            let line = Line::of(&self.program.steps[k]);
+            Ok((k, Talk::new(self, &line, around).map_err(|reason| Error::Line { line: line.id, reason })?))
+        };
+        queues.lanes.iter().map(|(name, all)| Ok((*name, all.iter().map(|k| talk(*k)).collect::<Result<_, Error>>()?))).collect()
     }
 
     /// What a line makes that the device does itself, from the values that it reads. Nobody else will read the `last` ones.

@@ -14,6 +14,10 @@ pub(super) struct Line<'a> {
 }
 
 impl<'a> Line<'a> {
+    pub fn of(s: &'a Step) -> Line<'a> {
+        Line { id: s.id(), instr: &s.placed.instr, step: Some(s) }
+    }
+
     pub fn inside(program: &DeviceProgram, p: &'a Placed) -> Line<'a> {
         Line { id: InstrRef { section: program.section.clone(), binary: p.binary.clone(), id: p.instr.id.clone() }, instr: &p.instr, step: None }
     }

@@ -1,6 +1,6 @@
 //! Executes a loop whose rounds overlap: `loop i:8 ahead=2`.
 
-use super::board::{Board, Needs};
+use super::board::{Board, Inputs, Needs, Numbered};
 use super::line::Line;
 use super::rounds::{cells, Around, Round};
 use super::talk::Talk;
@@ -8,8 +8,9 @@ use super::Ready;
 use crate::exchange::Net;
 use crate::{Error, Format, Lanes, Reason, Tensor};
 use moonlet::ops::Kind;
-use moonlet::{Placed, Turn, ValueName};
-use std::collections::{BTreeSet, HashMap};
+use moonlet::{BinaryName, Body, Placed, Rounds, Turn, Turns, ValueName};
+use moonlet_split::{DeviceProgram, Machine, Values};
+use std::collections::BTreeSet;
 
 impl<'a> Ready<'a> {
     /// The results of the loop. The rounds are done in the order of [`Placed::turns`], in which every binary has its own queue. This thread computes. One more
@@ -26,77 +27,114 @@ impl<'a> Ready<'a> {
     /// Round 2 begins when round 0 has ended, as `ahead=1` says.
     ///
     /// The loop has the lanes of its binaries for itself. A loop inside of it is one line, and its rounds do not overlap.
-    pub(super) fn turns(&self, p: &'a Placed, inputs: HashMap<&'a ValueName, Tensor>, around: Around, lanes: &Lanes) -> Result<Vec<Tensor>, Reason> {
+    pub(super) fn turns(&self, p: &'a Placed, inputs: Inputs<'a>, around: Around, lanes: &Lanes) -> Result<Vec<Tensor>, Reason> {
         let i = &p.instr;
         let (Kind::Loop { rounds, carry }, Some(body), Some(turns)) = (i.op.kind(), i.bodies.first(), p.turns()) else { return Err(Error::NoRounds.into()) };
         let carried = i.carried();
-        let values = around.values.inside(i, &carried);
-        let machines: Vec<_> = (0..rounds.count).map(|n| around.machine.in_round(&rounds.name, rounds.count, n)).collect();
-        let numbers: Vec<_> = (0..rounds.count).map(|n| [around.rounds, &[Round { line: &i.id, name: &rounds.name, number: rounds.first + n }]].concat()).collect();
-        let inside = |n: usize| Around { machine: &machines[n], values: &values, rounds: &numbers[n] };
-        let failed = |t: &Turn, line: &Line, reason| Error::Round { name: rounds.name.clone(), round: rounds.first + t.round, line: line.id.clone().into(), reason };
-
-        let whole: Vec<_> = i.outs().skip(carry.len()).collect();
+        let values = &around.values.inside(i, &carried);
+        let machines = (0..rounds.count).map(|n| around.machine.in_round(&rounds.name, rounds.count, n)).collect();
+        let numbers = (0..rounds.count).map(|n| [around.rounds, &[Round { line: &i.id, name: &rounds.name, number: rounds.first + n }]].concat()).collect();
         let (next, parts) = body.yields.split_at(carry.len());
-        let needs = turns.all.iter().map(|t| {
-            let reads: BTreeSet<_> = t.line.map_or_else(|| parts.iter().collect(), |k| body.lines[k].instr.reads().into_iter().collect());
-            Needs { before: &t.before, reads: reads.into_iter().map(|v| (v, turns.value(v, t.round))).collect() }
-        });
-        let kept: Vec<_> = next.iter().map(|v| turns.value(v, rounds.count - 1)).collect();
-        let halt = || lanes.halt();
-        let board = Board::new(needs.collect(), inputs.into_iter().map(|(v, x)| ((None, v), x)), kept.iter().copied(), &halt);
+        let all = Loop { program: self.program, placed: p, rounds, body, parts, turns, values, machines, numbers };
 
-        let line = |k: usize| Line::inside(self.program, &body.lines[k]);
-        let named = |t: &Turn, k: usize, made: Vec<Tensor>| body.lines[k].instr.outs().map(|o| (Some(t.round), &o.name)).zip(made).collect();
-        // the turns of one queue, and nothing of the ends of rounds
-        let of = |lane| turns.all.iter().enumerate().filter_map(move |(at, t)| t.line.filter(|k| body.lines[*k].lanes().contains(&lane)).map(|k| (at, (t, k))));
-        let this = &Line::inside(self.program, p);
-        let mut talks = vec![];
-        for name in p.communicates() {
-            // a loop with communication is done where the device computes
-            let own = of(Some(name)).filter(|(_, (_, k))| !body.lines[*k].lanes().contains(&None));
-            let all = own.map(|(at, (t, k))| Ok((at, (t, k, Talk::new(self, &line(k), inside(t.round)).map_err(|e| failed(t, &line(k), e))?)))).collect::<Result<Vec<_>, Error>>()?;
-            talks.push((name, all));
-        }
-        let mut results = whole.iter().map(|r| Ok((Tensor::full(around.machine.local_shape(&r.ty)?, 0.0), Format::on(self.backend, &r.ty)?))).collect::<Result<Vec<_>, Reason>>()?;
+        let kept: Vec<_> = next.iter().map(|v| all.turns.value(v, rounds.count - 1)).collect();
+        let halt = || lanes.halt();
+        let board = Board::new(all.needs(), inputs.into_iter().map(|(v, x)| ((None, v), x)), kept.iter().copied(), &halt);
+        let talks = p.communicates().into_iter().map(|name| Ok((name, all.talks(self, name)?))).collect::<Result<Vec<_>, Error>>()?;
+        let whole = i.outs().skip(carry.len());
+        let mut results = whole.map(|r| Ok((Tensor::full(around.machine.local_shape(&r.ty)?, 0.0), Format::on(self.backend, &r.ty)?))).collect::<Result<Vec<_>, Reason>>()?;
         std::thread::scope(|s| {
+            let (board, all, results) = (&board, &all, &mut results);
             for (name, talks) in &talks {
-                let (board, named, failed, line) = (&board, &named, &failed, &line);
                 s.spawn(move || {
-                    board.queue(talks.iter().map(|(at, t)| (*at, t)), |_, (t, k, talk), inputs, _| {
-                        let made = lanes.lane(name).map_err(Reason::from).and_then(|mut lane| talk.over(&inputs, &mut **lane));
-                        Ok(named(t, *k, made.map_err(|e| failed(t, &line(*k), e))?))
+                    board.queue(talks.iter().map(|(at, t)| (*at, t)), |_, (t, talk), inputs, _| {
+                        all.made(t, Net::Lanes(lanes).with(name, |net| talk.over(&inputs, net)))
                     })
                 });
             }
-            let (board, results, turns, inside, failed) = (&board, &mut results, &turns, &inside, &failed);
-            s.spawn(move || {
-                let ends = turns.all.iter().enumerate().filter(|(_, t)| t.line.is_none());
-                board.queue(ends, |_, t, inputs, _| {
-                    let mut join = || {
-                        for (v, (x, format)) in parts.iter().zip(results.iter_mut()) {
-                            let none = || Error::NotHere { value: v.clone() };
-                            let (part, around) = (inputs.get(v).ok_or_else(none)?, inside(t.round));
-                            let (cells, adds) = cells(&around.values.get(v).ok_or_else(none)?.ty, &rounds.name, t.round, around.machine)?;
-                            if adds {
-                                *x = format.sum(std::mem::replace(x, Tensor::new(vec![0], vec![])), part)?;
-                            } else {
-                                x.put(&cells.iter().map(|c| c.start).collect::<Vec<_>>(), part);
-                            }
-                        }
-                        Ok(vec![])
-                    };
-                    join().map_err(|e| failed(t, this, e))
-                });
-            });
-            board.queue(of(None), |_, (t, k), inputs, last| {
-                let made = self.computed(&line(k), inside(t.round), inputs, last, &mut Net::Lanes(lanes));
-                Ok(named(t, k, made.map_err(|e| failed(t, &line(k), e))?))
+            s.spawn(move || board.queue(all.ends(), |_, t, inputs, _| all.join(t, &inputs, results).map(|()| vec![]).map_err(|e| all.failed(t, e))));
+            board.queue(all.queue(None), |_, (t, line), inputs, last| {
+                all.made(t, self.computed(&line, all.inside(t.round), inputs, last, &mut Net::Lanes(lanes)))
             });
         });
         let values = board.kept()?;
         let through = kept.iter().map(|k| values.get(k).cloned().ok_or_else(|| Error::NotHere { value: k.1.clone() }));
         Ok(through.chain(results.into_iter().map(|(x, _)| Ok(x))).collect::<Result<_, _>>()?)
+    }
+}
+
+/// The round that makes a value, or `None` if it is from outside, and its name there.
+type Key<'a> = (Option<usize>, &'a ValueName);
+
+/// What the threads of a loop share. `machines` and `numbers` have one entry for every round.
+struct Loop<'l, 'a> {
+    program: &'a DeviceProgram,
+    placed: &'a Placed,
+    rounds: &'a Rounds,
+    body: &'a Body,
+    /// The yielded values that become parts of the results.
+    parts: &'a [ValueName],
+    turns: Turns<'a>,
+    values: &'l Values<'l>,
+    machines: Vec<Machine>,
+    numbers: Vec<Vec<Round<'l>>>,
+}
+
+impl<'a> Loop<'_, 'a> {
+    fn needs(&self) -> Vec<Needs<'_, Key<'a>>> {
+        let needs = self.turns.all.iter().map(|t| {
+            let reads: BTreeSet<&'a ValueName> = t.line.map_or_else(|| self.parts.iter().collect(), |k| self.body.lines[k].instr.reads().into_iter().collect());
+            Needs { before: &t.before, reads: reads.into_iter().map(|v| (v, self.turns.value(v, t.round))).collect() }
+        });
+        needs.collect()
+    }
+
+    /// The turns of one queue with their places, without the ends of rounds.
+    fn queue(&self, lane: Option<&BinaryName>) -> impl Iterator<Item = (usize, (&Turn, Line<'a>))> {
+        let all = self.turns.all.iter().enumerate().filter_map(|(at, t)| Some((at, t, &self.body.lines[t.line?])));
+        all.filter(move |(_, _, p)| p.lanes().contains(&lane)).map(|(at, t, p)| (at, (t, Line::inside(self.program, p))))
+    }
+
+    fn ends(&self) -> impl Iterator<Item = (usize, &Turn)> {
+        self.turns.all.iter().enumerate().filter(|(_, t)| t.line.is_none())
+    }
+
+    /// The communication over the lane `name`, without that of a loop inside of this one: it is done where the device computes.
+    fn talks<'t>(&'t self, ready: &'t Ready<'_>, name: &BinaryName) -> Result<Numbered<(&'t Turn, Talk<'t>)>, Error> {
+        let own = self.queue(Some(name)).filter(|(_, (t, _))| t.line.is_some_and(|k| !self.body.lines[k].lanes().contains(&None)));
+        own.map(|(at, (t, line))| Ok((at, (t, Talk::new(ready, &line, self.inside(t.round)).map_err(|e| self.failed(t, e))?)))).collect()
+    }
+
+    fn inside(&self, round: usize) -> Around<'_> {
+        Around { machine: &self.machines[round], values: self.values, rounds: &self.numbers[round] }
+    }
+
+    fn made(&self, t: &Turn, made: Result<Vec<Tensor>, Reason>) -> Result<Vec<(Key<'a>, Tensor)>, Error> {
+        let made = made.map_err(|e| self.failed(t, e))?;
+        let outs = t.line.into_iter().flat_map(|k| self.body.lines[k].instr.outs());
+        Ok(outs.map(|o| (Some(t.round), &o.name)).zip(made).collect())
+    }
+
+    /// Makes what a round yields a part of the results.
+    fn join(&self, t: &Turn, inputs: &Inputs, results: &mut [(Tensor, Format)]) -> Result<(), Reason> {
+        let around = self.inside(t.round);
+        for (v, (x, format)) in self.parts.iter().zip(results) {
+            let none = || Error::NotHere { value: v.clone() };
+            let (part, ty) = (inputs.get(v).ok_or_else(none)?, &around.values.get(v).ok_or_else(none)?.ty);
+            let (cells, adds) = cells(ty, &self.rounds.name, t.round, around.machine)?;
+            if adds {
+                *x = format.sum(std::mem::replace(x, Tensor::new(vec![0], vec![])), part)?;
+            } else {
+                x.put(&cells.iter().map(|c| c.start).collect::<Vec<_>>(), part);
+            }
+        }
+        Ok(())
+    }
+
+    /// The end of a round has no line of its own, so its errors are those of the loop.
+    fn failed(&self, t: &Turn, reason: Reason) -> Error {
+        let line = Line::inside(self.program, t.line.map_or(self.placed, |k| &self.body.lines[k]));
+        Error::Round { name: self.rounds.name.clone(), round: self.rounds.first + t.round, line: line.id.into(), reason }
     }
 }
 

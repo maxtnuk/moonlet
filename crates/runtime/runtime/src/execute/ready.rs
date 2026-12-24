@@ -96,7 +96,7 @@ impl<'a> Ready<'a> {
         let around = Around { machine: &self.program.machine, values: &self.values, rounds: &[] };
         for (k, s) in self.program.steps.iter().enumerate() {
             watch.before(k);
-            let line = Line { id: s.id(), instr: &s.placed.instr, step: Some(s) };
+            let line = Line::of(s);
             let failed = |reason| Error::Line { line: s.id(), reason };
             let made = if skip.contains(&&line.instr.out.name) { None } else { self.line(&line, around, &|v| last[v] == k, &mut held, &mut net).map_err(failed)? };
             match made {

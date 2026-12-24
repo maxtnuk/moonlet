@@ -77,55 +77,69 @@ impl Compute<'_> {
                 x.axes.iter_mut().filter(|a| a.name == *from).for_each(|a| a.name = to.clone());
                 (x, self.result(y)?)
             }
-            "select" => {
-                let (axis, index) = (self.op.axis("axis")?, self.op.number("index")? as usize);
-                let mut x = self.operand(0, x)?;
-                let at = x.axes.iter().position(|a| a.name == *axis).ok_or_else(|| Error::NoAxis { axis: axis.clone() })?;
-                let a = x.axes.remove(at);
-                if index >= a.size {
-                    return Err(Error::NoEntry { axis: a.name, entries: a.size, index });
-                }
-                x.start += index * a.step;
-                (x, self.result(y)?)
-            }
+            "select" => (self.selected(x)?, self.result(y)?),
             "cut" => {
                 let Attr::Cut { from, to, size } = self.op.attr("")? else { return Ok(None) };
-                let first = self.op.number("from")? as usize;
-                let mut x = self.operand(0, x)?;
-                let a = x.axes.iter_mut().find(|a| a.name == *from).ok_or_else(|| Error::NoAxis { axis: from.clone() })?;
-                if first.checked_add(*size).is_none_or(|end| end > a.size) {
-                    return Err(Error::NoEntry { axis: from.clone(), entries: a.size, index: first.saturating_add(*size).saturating_sub(1) });
-                }
-                (a.name, a.size) = (to.clone(), *size);
-                x.start += first * a.step;
-                (x, self.result(y)?)
+                (self.cut(x, from, (to, *size))?, self.result(y)?)
             }
             "unflatten" => {
                 let Attr::Unflatten { from, to } = self.op.attr("")? else { return Ok(None) };
-                let (held, ty) = self.cut_out(0, x)?;
-                let several: Vec<&Name> = to.iter().map(|(n, _)| n).collect();
-                let x = held.apart(from, self.first(&ty, &[from])?, &several, self.first(self.out, &several)?, y)?;
-                // the padding of one axis is that of the first of several, so the result says which cells are actual
-                let y = self.result(y)?;
-                let actual: Vec<_> = x.axes.iter().map(|a| 0..y.axes.iter().find(|b| b.name == a.name).map_or(a.size, |b| b.size)).collect();
-                (x.part(&actual), y)
+                self.unflattened(x, y, from, &to.iter().map(|(n, _)| n).collect::<Vec<_>>())?
             }
             "flatten" => {
                 let Attr::Flatten { from, to } = self.op.attr("")? else { return Ok(None) };
-                let (held, ty) = self.cut_out(0, x)?;
-                let several: Vec<&Name> = from.iter().collect();
-                let result = self.result(y)?;
-                let y = y.apart(to, self.first(self.out, &[to])?, &several, self.first(&ty, &several)?, &held)?;
-                let x = self.operand(0, x)?;
-                if let Some(x) = x.joined(&several, to) && let Ok(from) = x.over(&result.axes) && result.over(&x.axes).is_ok() {
-                    return Ok(Some(Move { from, to: result }));
-                }
-                let actual: Vec<_> = y.axes.iter().map(|a| 0..x.axes.iter().find(|b| b.name == a.name).map_or(a.size, |b| b.size)).collect();
-                (x, y.part(&actual))
+                return self.flattened(x, y, &from.iter().collect::<Vec<_>>(), to).map(Some);
             }
             _ => return Ok(None),
         };
         Move::of(from, to).map(Some)
+    }
+
+    fn selected(&self, x: &View) -> Result<View, Error> {
+        let (axis, index) = (self.op.axis("axis")?, self.op.number("index")? as usize);
+        let mut x = self.operand(0, x)?;
+        let at = x.axes.iter().position(|a| a.name == *axis).ok_or_else(|| Error::NoAxis { axis: axis.clone() })?;
+        let a = x.axes.remove(at);
+        if index >= a.size {
+            return Err(Error::NoEntry { axis: a.name, entries: a.size, index });
+        }
+        x.start += index * a.step;
+        Ok(x)
+    }
+
+    fn cut(&self, x: &View, from: &Name, (to, size): (&Name, usize)) -> Result<View, Error> {
+        let first = self.op.number("from")? as usize;
+        let mut x = self.operand(0, x)?;
+        let a = x.axes.iter_mut().find(|a| a.name == *from).ok_or_else(|| Error::NoAxis { axis: from.clone() })?;
+        if first.checked_add(size).is_none_or(|end| end > a.size) {
+            return Err(Error::NoEntry { axis: from.clone(), entries: a.size, index: first.saturating_add(size).saturating_sub(1) });
+        }
+        (a.name, a.size) = (to.clone(), size);
+        x.start += first * a.step;
+        Ok(x)
+    }
+
+    /// The cells that are read, and where they go, both with the axes `several`.
+    fn unflattened(&self, x: &View, y: &View, from: &Name, several: &[&Name]) -> Result<(View, View), Error> {
+        let (held, ty) = self.cut_out(0, x)?;
+        let x = held.apart(from, self.first(&ty, &[from])?, several, self.first(self.out, several)?, y)?;
+        // the padding of one axis is that of the first of several, so the result says which cells are actual
+        let y = self.result(y)?;
+        let x = x.starts_of(&y);
+        Ok((x, y))
+    }
+
+    /// With the one axis `to` if one step goes through all of `several` in the operand, and otherwise with `several`: then the result is taken apart.
+    fn flattened(&self, x: &View, y: &View, several: &[&Name], to: &Name) -> Result<Move, Error> {
+        let (held, ty) = self.cut_out(0, x)?;
+        let result = self.result(y)?;
+        let y = y.apart(to, self.first(self.out, &[to])?, several, self.first(&ty, several)?, &held)?;
+        let x = self.operand(0, x)?;
+        if let Some(x) = x.joined(several, to) && let Ok(from) = x.over(&result.axes) && result.over(&x.axes).is_ok() {
+            return Ok(Move { from, to: result });
+        }
+        let y = y.starts_of(&x);
+        Move::of(x, y)
     }
 
     /// What operand `k` reads of `held`, with the type of that: a device can cut its share out of an axis.
@@ -197,6 +211,12 @@ impl View {
         let mut view = self.clone();
         view.axes.splice(at..=at, parts);
         Ok(view)
+    }
+
+    /// As many entries of every axis as `other` has, from the first one on.
+    fn starts_of(&self, other: &View) -> View {
+        let size = |a: &Along| other.axes.iter().find(|b| b.name == a.name).map_or(a.size, |b| b.size);
+        self.part(&self.axes.iter().map(|a| 0..size(a)).collect::<Vec<_>>())
     }
 
     /// This view with the axis `one` in the place of `several`, if steps of one size go through all of them.

@@ -59,15 +59,7 @@ pub fn check_rules(op: &Op, inputs: &[(Type, Tensor)], backend: &dyn Device) -> 
     let want = compute(op, inputs, &undivided, &machine(1)?, 0, backend)?;
 
     for together in op.def().definition().into_iter().flat_map(|d| d.linear()) {
-        let named = || together.iter().map(|k| op.operands()[*k].value.to_string()).collect();
-        let wrong = |reason: RuleError| RuleError::NotLinear { operands: named(), op: op.to_string(), reason: reason.into() };
-        let held = taken_apart(inputs, &together, &digit());
-        let outs = results(op, &held[0], 2, backend)?.map_err(|reason| wrong(RuleError::Undivided { reason }))?;
-        let machine = machine(2)?;
-        let made = held.iter().enumerate().map(|(d, x)| compute(op, x, &outs, &machine, d, backend)).collect::<Result<Vec<_>, _>>().map_err(wrong)?;
-        for (k, (want, out)) in want.iter().zip(&outs).enumerate() {
-            compare(&machine, k, out, &made, want, backend).map_err(wrong)?;
-        }
+        check_linear(op, inputs, &want, &together, backend)?;
     }
     let mut axes: Vec<(&Name, usize)> = vec![];
     for a in inputs.iter().flat_map(|i| &i.0.axes) {
@@ -76,39 +68,51 @@ pub fn check_rules(op: &Op, inputs: &[(Type, Tensor)], backend: &dyn Device) -> 
             _ => {}
         }
     }
-    let mut tried = vec![];
-    for (axis, size) in axes {
-        // one more than the size: then some device has only padding, also if the size is 1 or 2
-        for devices in 2..=size + 1 {
-            let padded = Some(size.next_multiple_of(devices)).filter(|to| *to != size);
-            let (mut op, mut inputs) = (op.clone(), inputs.to_vec());
-            let read = op.operands_mut().iter_mut().flat_map(|o| &mut o.axes).filter(|a| a.name == *axis);
-            read.for_each(|a| a.split = vec![digit()]);
-            for (ty, x) in &mut inputs {
-                for a in ty.axes.iter_mut().filter(|a| a.name == *axis) {
-                    a.split = vec![digit()];
-                    if let Some(to) = padded {
-                        a.size = Size::Padded { actual: size, to };
-                    }
-                }
-                *x = extended(x, ty)?;
-            }
-            let refused = match results(&op, &inputs, devices, backend)? {
-                Err(why) => Some(why),
-                Ok(outs) => {
-                    let wrong = |reason: RuleError| RuleError::Split { axis: axis.clone(), padded, devices, op: op.to_string(), reason: reason.into() };
-                    let machine = machine(devices)?;
-                    let made = (0..devices).map(|d| compute(&op, &inputs, &outs, &machine, d, backend)).collect::<Result<Vec<_>, _>>().map_err(wrong)?;
-                    for (k, (want, out)) in want.iter().zip(&outs).enumerate() {
-                        compare(&machine, k, out, &made, &extended(want, out)?, backend).map_err(wrong)?;
-                    }
-                    None
-                }
-            };
-            tried.push(Tried { axis: axis.clone(), devices, padded, refused });
-        }
+    // one more than the size: then some device has only padding, also if the size is 1 or 2
+    let ways = axes.into_iter().flat_map(|a| (2..=a.1 + 1).map(move |devices| (a, devices)));
+    ways.map(|(axis, devices)| check_split(op, inputs, &want, axis, devices, backend)).collect()
+}
+
+/// The operands `together` as sums over two devices.
+fn check_linear(op: &Op, inputs: &[(Type, Tensor)], want: &[Tensor], together: &[usize], backend: &dyn Device) -> Result<(), RuleError> {
+    let named = || together.iter().map(|k| op.operands()[*k].value.to_string()).collect();
+    let wrong = |reason: RuleError| RuleError::NotLinear { operands: named(), op: op.to_string(), reason: reason.into() };
+    let held = taken_apart(inputs, together, &digit());
+    let outs = results(op, &held[0], 2, backend)?.map_err(|reason| wrong(RuleError::Undivided { reason }))?;
+    let machine = machine(2)?;
+    let made = held.iter().enumerate().map(|(d, x)| compute(op, x, &outs, &machine, d, backend)).collect::<Result<Vec<_>, _>>().map_err(wrong)?;
+    for (k, (want, out)) in want.iter().zip(&outs).enumerate() {
+        compare(&machine, k, out, &made, want, backend).map_err(wrong)?;
     }
-    Ok(tried)
+    Ok(())
+}
+
+fn check_split(op: &Op, inputs: &[(Type, Tensor)], want: &[Tensor], (axis, size): (&Name, usize), devices: usize, backend: &dyn Device) -> Result<Tried, RuleError> {
+    let padded = Some(size.next_multiple_of(devices)).filter(|to| *to != size);
+    let tried = |refused| Tried { axis: axis.clone(), devices, padded, refused };
+    let (mut op, mut inputs) = (op.clone(), inputs.to_vec());
+    let read = op.operands_mut().iter_mut().flat_map(|o| &mut o.axes).filter(|a| a.name == *axis);
+    read.for_each(|a| a.split = vec![digit()]);
+    for (ty, x) in &mut inputs {
+        for a in ty.axes.iter_mut().filter(|a| a.name == *axis) {
+            a.split = vec![digit()];
+            if let Some(to) = padded {
+                a.size = Size::Padded { actual: size, to };
+            }
+        }
+        *x = extended(x, ty)?;
+    }
+    let outs = match results(&op, &inputs, devices, backend)? {
+        Err(why) => return Ok(tried(Some(why))),
+        Ok(outs) => outs,
+    };
+    let wrong = |reason: RuleError| RuleError::Split { axis: axis.clone(), padded, devices, op: op.to_string(), reason: reason.into() };
+    let machine = machine(devices)?;
+    let made = (0..devices).map(|d| compute(&op, &inputs, &outs, &machine, d, backend)).collect::<Result<Vec<_>, _>>().map_err(wrong)?;
+    for (k, (want, out)) in want.iter().zip(&outs).enumerate() {
+        compare(&machine, k, out, &made, &extended(want, out)?, backend).map_err(wrong)?;
+    }
+    Ok(tried(None))
 }
 
 fn digit() -> Digit {

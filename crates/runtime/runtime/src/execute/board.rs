@@ -37,6 +37,9 @@ struct Now<K> {
     failed: Option<Error>,
 }
 
+/// The lines of one queue with their numbers.
+pub(super) type Numbered<L> = Vec<(usize, L)>;
+
 /// The values that a line reads, as it calls them.
 pub(super) type Inputs<'b> = HashMap<&'b ValueName, Tensor>;
 
