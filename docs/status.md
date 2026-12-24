@@ -30,7 +30,7 @@ This is an early version. What does not work is listed here, by part.
 
 ## Following a PyTorch program
 
-[`moonlet follow`](comparing.md#did-a-pytorch-program-do-what-the-ir-says) compares the logs of a run with an IR file.
+[`moonlet follow`](pytorch.md) compares the logs of a run with an IR file.
 
 - **It does not know every operation** ([what it knows](../crates/compiler/follow/README.md)). If it meets another one, it computes small tensors with random inputs, and says `different` or `looks equal`. Otherwise the answer is `unclear`.
 - **It refuses systems** with sizes that are known only later, with several programs, or with other communication than `all_reduce`, `switch_reduce`, `all_gather` and `send` of whole values.

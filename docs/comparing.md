@@ -79,45 +79,7 @@ If the model needs something for this value that the instruction does not read, 
 
 ## Did a PyTorch program do what the IR says?
 
-A program that somebody wrote for `torch.distributed` can be followed. [`examples/followed/matmul.py`](../examples/followed/matmul.py) says which tensors are the inputs, where their pieces begin, and which one is the result:
-
-```python
-with Log(sys.argv[1]) as log:
-    log.input("x", x, start=[0, 2 * rank])
-    log.input("W", W, start=[2 * rank, 0])
-    y = x @ W
-    dist.all_reduce(y)
-    if sys.argv[1] == "twice":
-        dist.all_reduce(y)
-    log.result(y)
-```
-
-Every rank writes a log, on any backend of PyTorch. `moonlet follow` compares the logs with the IR file, and needs no PyTorch:
-
-```console
-$ moonlet follow examples/matmul-2-chips.system.moonlet examples/followed/right
-matches, if the inputs have the cells that the run says
-$ moonlet follow examples/matmul-2-chips.system.moonlet examples/followed/twice
-different
-  rank 0 1, matmul.py:27: all_reduce of y, which every rank has whole, so it is counted 2 times
-```
-
-Names and starts need not be written by hand. A module has names for its weights, and `forward` has names for its arguments:
-
-```python
-with Log("logs", model, names={"layers.{layer}.mlp.up_proj.weight": "layers_mlp_up"}):
-    y = model(x)
-```
-
-What the run reads is an input, and what `forward` returns is the result. `names` is only for what the IR calls something else; `{layer}` is any number. For a function, `y = log.call(f, x, W)` does the same. Names that have no partner are listed, those of the run and those of the IR.
-
-- **`different`** comes with the ranks and the line of the Python file. It means that a rank does something that the IR does not say: another value, piece, group or reduction, a result used before `wait()`, or ranks that wait for each other. The numbers can be right by chance.
-- **`looks equal`** means that something in the log is not understood, such as an operation that `moonlet follow` does not know, and the results still have the same cells for a few random inputs. That is no proof: a very small eps would not show.
-- **`unclear`** means that nothing can be said, with the reason. The exit code is 0 only for `matches`, also if it comes with a condition.
-- **`start` can be left out.** Then the piece is taken for the one that the IR gives this device, and the answer says that this is a condition: `matches, if the inputs have the cells that the system says`. The exit code is 0 then too, also if a rank has cut the wrong piece. `--inputs` compares the cells, so give it wherever only the exit code is looked at, as in CI.
-- **It does not see** a kernel that computes something wrong, because the log has names, shapes, the numbers in the program and the order of what happened, and no cells of inputs and weights. With `Log(…, cells=True)` and `--inputs <folder>`, the cells of the inputs are compared too, which finds weights that were cut or rounded in another way.
-
-[This list](../crates/compiler/follow/README.md) has the operations that it knows. It works with PyTorch 2.14 to 2.16. The [tools reference](tools-reference.md#following-a-run) describes the log. [The MLP of a Llama layer](../examples/llama-mlp/README.md) goes the whole way, from a module for one device to its log.
+`moonlet follow` compares the logs of a program for `torch.distributed` with an IR file. [Checking your PyTorch code](pytorch.md) shows it from the first line to CI.
 
 ## Where the time goes
 
