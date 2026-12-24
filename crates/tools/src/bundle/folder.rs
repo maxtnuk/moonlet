@@ -84,11 +84,14 @@ impl Folder {
         found
     }
 
-    /// The plans in `output`.
+    /// The plans in the folder itself, or else in its `output`.
     pub fn plans(&self) -> Vec<String> {
-        let output = inside(&self.path, OUTPUT);
-        let all = names(&output).map_or(vec![], |(files, _)| files);
-        all.iter().filter(|f| f.ends_with(".system.moonlet")).map(|f| inside(&output, f)).collect()
+        let within = |folder: &str| -> Vec<String> {
+            let all = names(folder).map_or(vec![], |(files, _)| files);
+            all.iter().filter(|f| f.ends_with(".system.moonlet")).map(|f| inside(folder, f)).collect()
+        };
+        let own = within(&self.path);
+        if own.is_empty() { within(&inside(&self.path, OUTPUT)) } else { own }
     }
 }
 
