@@ -38,6 +38,7 @@ Of the operations that PyTorch does:
 |---|---|
 | `matmul`, `add`, `sub`, `mul`, `div`, `maximum`, `minimum`, `sqrt`, `silu`, `exp`, `log`, `cos`, `sin`, `softmax`, `topk`, `convert` | the same, also `addmm`, and views and `cat` in between |
 | `clamp_min`, `clamp_max` | `clamp` with one bound or both, `clamp_min`, `clamp_max`, and `relu` for `clamp_min` with `by=0`. Also with numbers around it: `F.relu(x + 0.5) - 0.5` is `clamp_min x by=-0.5`, and `-(-x).clamp(max=0.5)` too |
+| `i32` | `int64` and `int32`: PyTorch has numbers of rows in `int64`, and the same numbers are the same rows. If they are made without an input also `int16`, `int8` and `uint8`, as long as they fit. For an input such a small type is at best `looks equal`, and `different` if one of its cells goes round, as 256 does in `uint8` |
 | `maximum`, `minimum` | also with the same numbers in both operands: `-torch.minimum(-x, -w)` |
 | `sum` | `sum` along one dimension, also of a piece, which gives a part of the sum, along several in `f32` or `f64` if the system has one `sum` after the other, and `torch.einsum("th->t", x)`. `mean` is a `sum` and a `scale` |
 | `amax` | `amax` and `max` along one dimension that the rank has whole |
@@ -56,7 +57,7 @@ Of the operations that PyTorch does:
 | an axis that only one operand has | `expand`, `repeat`, `repeat_interleave`, such as for keys that several heads share |
 | `matmul`, `scale`, `softmax`, `matmul`, also with `causal_inf`, or an `add` of an input before the `softmax` | `F.scaled_dot_product_attention` in `f32` or `f64`, without dropout. An `attn_mask` of numbers can be an input. Seen on a CPU only |
 | `rotate_half` | `a, b = x.chunk(2, -1)` and `torch.cat([-b, a], -1)`, or `x[..., 0::2]`, `x[..., 1::2]` and `torch.stack([-b, a], -1).flatten(-2)` for an axis of 2. Also `x * cos - torch.cat([b, -a], -1) * sin`, and each half by itself: `torch.cat([a * cos - b * sin, b * cos + a * sin], -1)`. The axis can be a part of what the run cuts: `axis=r` after `unflatten hd→r:2,j`. A product of complex numbers turns neighbours: `torch.view_as_real(torch.view_as_complex(x) * torch.polar(ones, angle))` |
-| `position`, and what is computed from nothing else | numbers that the program makes without an input: `torch.arange`, `full`, `10000 ** -(k / 4)`, `cos`, `outer`, `cat`, `triu`, … |
+| `position`, and what is computed from nothing else | numbers that the program makes without an input: `torch.arange`, `full`, `10000 ** -(k / 4)`, `cos`, `outer`, `cat`, `triu`, `clamp`, `minimum`, `where`, … |
 | `causal_inf` | such numbers in `s + torch.full((n, n), -math.inf).triu(1)`, `s.masked_fill(hidden, -math.inf)`, `torch.where(seen, s, -math.inf)`, `is_causal=True` or an `attn_mask`. A mask can be put together with `&`, <code>&#124;</code>, `~`, `logical_and`, `logical_or`, `tril` and `triu`, and compared with `True` or `False` |
 
 - **Not understood** are a step of an `rmsnorm` that is used for something else, attention with another mask, and an entry that is taken after a product and not before it.
@@ -119,7 +120,7 @@ Also after the computation cell by cell, the answer stays `unclear`
 - after more than 16,777,216 cells and products in all, or for a tensor of more than 262,144 cells;
 - if the program reads a number that comes from an input, such as with `x.max().item()`. With other inputs it would have been another one;
 - if an input that is not whole numbers is compared with something, since it may be a mask, or if the run does not have an input of the system;
-- if the run did not finish, or its result has another type, or as many cells in a shape that cuts an axis or has them in another order. With another number of cells it is `different`;
+- if the run did not finish, or its result has another type (`int64` for `i32` is none), or as many cells in a shape that cuts an axis or has them in another order. With another number of cells it is `different`;
 - if two cells that a `topk` or a `max` chooses from are too close, or a number is larger or smaller than its type has.
 
 ## In Rust

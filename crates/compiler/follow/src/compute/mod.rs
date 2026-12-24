@@ -31,7 +31,7 @@ pub(crate) mod windows;
 
 use moonlet_same::Expr;
 use crate::cells::Cells;
-use crate::cells::number::{elem, is_whole};
+use crate::cells::number::{elem, is_integer};
 use crate::compute::numbers::Numbers;
 use crate::compute::other::Other;
 use crate::log::{Arg, Call, Tensor};
@@ -268,11 +268,15 @@ impl Computer<'_> {
                 vec![self.read("src")]
             }
             "_to_copy" if same_type("self") => vec![self.read("self")],
-            "_to_copy" if outs.iter().copied().chain(self.call.arg("self").tensor().map(|t| &**t)).all(|t| is_whole(elem(&t.dtype))) => {
+            "_to_copy" if outs.iter().copied().chain(self.call.arg("self").tensor().map(|t| &**t)).all(|t| is_integer(elem(&t.dtype))) => {
                 let mut all = self.read("self")?;
                 let own = self.unary("convert", outs[0], None).unwrap_or_default();
                 // the same numbers, if they fit
-                all.retain(|p| elem(&outs[0].dtype) == "i64" || self.program.whole.all()[p.of].elem == "i32");
+                all.retain(|p| match elem(&outs[0].dtype) {
+                    "i64" => true,
+                    "i32" => self.program.whole.all()[p.of].elem == "i32",
+                    _ => false,
+                });
                 all.extend(own);
                 vec![if all.is_empty() { Err(self.unknown(" to smaller numbers")) } else { Ok(all) }]
             }
@@ -297,6 +301,10 @@ impl Computer<'_> {
             "add" if *self.call.arg("alpha") == one => vec![self.elementwise("add", self.read("self")?, self.read("other")?, outs[0])],
             "mul" => vec![self.elementwise("mul", self.read("self")?, self.read("other")?, outs[0])],
             "div" if *self.call.arg("rounding_mode") == Arg::None => vec![self.elementwise("div", self.read("self")?, self.read("other")?, outs[0])],
+            "maximum" | "minimum" if let Some((x, by)) = [("self", "other"), ("other", "self")].into_iter().find_map(|(x, n)| Some((x, self.number(n)?))) => {
+                let name = if plain == "maximum" { "clamp_min" } else { "clamp_max" };
+                vec![self.clamped(&self.read(x)?, &[(name, by)], outs[0])]
+            }
             "maximum" | "minimum" => vec![self.elementwise(plain, self.read("self")?, self.read("other")?, outs[0])],
             "relu" => vec![self.clamped(&self.read("self")?, &[("clamp_min", 0.0)], outs[0])],
             "clamp" | "clamp_min" | "clamp_max" => vec![self.clamp(outs[0])],
@@ -377,7 +385,7 @@ impl Computer<'_> {
         let steps = name == "add" && reads.iter().all(|p| !p.sums.is_empty() && p.of == reads[0].of) && reads[0].sums != reads[1].sums;
         let blind = matches!(name, "mul" | "matmul" | "add" | "sub" | "div" | "maximum" | "minimum") && reads.iter().any(|p| self.program.blind[p.of]);
         let part = part || blind || name == "softmax" && !self.weighs || made || steps || all.iter().any(numbers) || matches!(name, "mul" | "add" | "sub" | "matmul") && reads.iter().any(turned);
-        let sure = self.program.understood && !part && !is_whole(elem(&out.dtype)) && !self.program.whole.all().iter().any(later);
+        let sure = self.program.understood && !part && !is_integer(elem(&out.dtype)) && !self.program.whole.all().iter().any(later);
         let way = !self.program.whole.all().iter().any(|e| near(&e));
         Lost { way, ..self.lost(sure, format!("{name} of {}, {why}", names.join(" and "))) }
     }

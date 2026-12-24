@@ -9,7 +9,7 @@ pub(crate) mod placed;
 pub(crate) mod solved;
 
 use std::rc::Rc;
-use crate::cells::number::is_whole;
+use crate::cells::number::{is_whole, put};
 use crate::system::points::NEAR;
 
 /// Larger tensors are not computed: 4096 tokens with 64 cells each, or a mask of 512 × 512.
@@ -31,7 +31,7 @@ pub(crate) fn rounding(elem: &str) -> Option<f64> {
         "f32" => f64::from(f32::EPSILON),
         "f16" => 2f64.powi(-10),
         "bf16" => 2f64.powi(-7),
-        "i64" | "i32" | "bool" => 0.0,
+        "i64" | "i32" | "int16" | "int8" | "uint8" | "bool" => 0.0,
         _ => return None,
     })
 }
@@ -129,8 +129,14 @@ impl Cells {
         Cells::of(vec![], vec![(n, rounded(n, digit) / 2.0)])
     }
 
-    pub(crate) fn is_known(&self, whole: bool) -> bool {
-        self.cells.iter().all(|(v, e)| !v.is_nan() && !e.is_nan() && (!whole || v.abs() < 2f64.powi(31)))
+    /// The cells as this type has them, or `None` if one of them is not known.
+    pub(crate) fn put(self, elem: &str) -> Option<Cells> {
+        let known = |(v, e): &Cell| !v.is_nan() && !e.is_nan();
+        if self.cells.iter().all(|c| known(c) && put(elem, c.0) == Some(c.0)) {
+            return Some(self);
+        }
+        let cells = self.cells.iter().map(|c| Some((put(elem, c.0).filter(|_| known(c))?, c.1))).collect::<Option<_>>()?;
+        Some(Cells::of(self.shape, cells))
     }
 
     /// Whether both are the same but for what rounding does, and this one was not rounded much more than the other.

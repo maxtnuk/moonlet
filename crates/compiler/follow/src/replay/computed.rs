@@ -26,7 +26,7 @@ impl Replay<'_> {
             let one = |call: &Call, t: &Rc<Tensor>, own: &HashMap<usize, Cells>| self.op(rank, call, std::slice::from_ref(t), 0, &|t| own.get(&t.id).cloned().or_else(|| read(t)));
             (which == 0).then(|| computer.formula_cells(out, one)).flatten()
         })?;
-        (made.shape == out.shape && made.is_known(is_whole(elem(&out.dtype)))).then_some(made)
+        Some(made).filter(|c| c.shape == out.shape)?.put(elem(&out.dtype))
     }
 }
 
@@ -170,18 +170,7 @@ impl Computer<'_> {
             "silu" | "sigmoid" | "softplus" | "sqrt" | "abs" | "log" => read("self")?.both_within(op, digit, shape, &one(0.0), budget),
             "rsqrt" => one(1.0).both_within("div", digit, shape, &read("self")?.both_within("sqrt", digit, shape, &one(0.0), budget)?, budget),
             "square" => read("self")?.both_within("mul", digit, shape, &read("self")?, budget),
-            "maximum" | "minimum" => read("self")?.both_within(op, digit, shape, &read("other")?, budget),
-            "relu" => read("self")?.both_within("maximum", digit, shape, &one(0.0), budget),
-            "clamp" | "clamp_min" | "clamp_max" => {
-                let mut x = read("self")?;
-                for (a, op) in [("min", "maximum"), ("max", "minimum")] {
-                    if *arg(a) != Arg::None {
-                        x = x.both_within(op, digit, shape, &operand(a)?, budget)?;
-                    }
-                }
-                Some(x)
-            }
-            "lt" | "le" | "gt" | "ge" | "eq" | "ne" => {
+            "lt" | "le" | "gt" | "ge" | "eq" | "ne" if self.compares_as_written() => {
                 let (x, y) = (read("self")?, operand("other")?);
                 let top = most(&x.cells).max(most(&y.cells));
                 Cells::new(shape, |i| {

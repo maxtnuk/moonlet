@@ -190,10 +190,9 @@ impl Computer<'_> {
             let (which, fixed): (Fixed, Fixed) = t.fixed.clone().into_iter().partition(|(d, _)| d.axis == *axis);
             for n in ids.iter().filter(|n| n.fixed.keys().chain(n.dims.iter().flatten()).all(|d| t.fixed.keys().chain(t.dims.iter().flatten()).all(|e| e.axis != d.axis))) {
                 let e = Expr { op: "lookup".into(), attrs: vec![axis.clone()], reads: vec![t.of, n.of], result: 0, elem: elem(&out.dtype).into() };
-                let Some(of) = self.program.whole.find(e) else { continue };
-                let dims = n.dims.iter().chain(&t.dims[1..]).cloned().collect();
-                let fixed = fixed.iter().chain(&n.fixed).map(|(d, k)| (d.clone(), *k)).collect();
-                found.push(Piece { of, dims, fixed, sums: vec![which.clone()] });
+                let dims: Vec<_> = n.dims.iter().chain(&t.dims[1..]).cloned().collect();
+                let fixed: Fixed = fixed.iter().chain(&n.fixed).map(|(d, k)| (d.clone(), *k)).collect();
+                found.extend(self.program.lines(e).into_iter().map(|of| Piece { of, dims: dims.clone(), fixed: fixed.clone(), sums: vec![which.clone()] }));
             }
         }
         (!found.is_empty()).then_some(Ok(found))

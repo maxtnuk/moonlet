@@ -20,7 +20,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use crate::cells::{Cell, Cells, rounding};
 use crate::cells::arith::{Budget, differ, most};
-use crate::cells::number::{elem, is_whole};
+use crate::cells::number::{elem, is_small, is_whole};
 use crate::compute::uneven::Span;
 use crate::log::{Arg, Call, Tensor};
 use crate::log::views::View;
@@ -236,6 +236,10 @@ impl Replay<'_> {
             Node::Rows { of, dim, span } => read(of)?.lines(*dim, self.budget, |l| Some((span.start..span.start + span.len).map(|k| l.get(k).copied().unwrap_or((0.0, 0.0))).collect())),
             Node::Op { rank, call, outs, which, reads } => self.op(*rank, call, outs, *which, &|t| read(reads.get(&t.id)?)),
             Node::Reduced { how, parts, out } => {
+                // how a small type goes round there is not known
+                if is_small(elem(&out.dtype)) {
+                    return None;
+                }
                 let (digit, all) = (rounding(elem(&out.dtype))?, parts.iter().map(read).collect::<Option<Vec<_>>>()?);
                 let op = match how.as_str() {
                     "sum" | "avg" => "add",

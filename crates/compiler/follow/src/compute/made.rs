@@ -13,7 +13,7 @@
 use std::rc::Rc;
 use crate::cells::{CELLS, Cell, Cells, rounded, rounding};
 use crate::cells::arith::Budget;
-use crate::cells::number::{elem, is_whole};
+use crate::cells::number::{elem, is_integer, is_small, put};
 use crate::compute::uneven::{CELLWISE, Rows, Span, Uneven, is_attention};
 use crate::compute::{Computer, Step};
 use crate::log::{Arg, Tensor};
@@ -107,7 +107,7 @@ impl Computer<'_> {
                     "to_copy" | "_to_copy" => match (elem, self.call.arg("self").tensor()?.dtype.as_str()) {
                         ("bool", _) => Some(x.truths(true)),
                         // to whole numbers it cuts
-                        (e, from) if is_whole(e) && !matches!(from, "int64" | "int32" | "bool") => None,
+                        (e, from) if is_integer(e) && !is_integer(self::elem(from)) && from != "bool" => None,
                         _ => x.mapped("convert", digit, 0.0),
                     },
                     "neg" => x.mapped("mul", 0.0, -1.0),
@@ -117,9 +117,21 @@ impl Computer<'_> {
                     "rsub" => operand("other")?.both("sub", digit, shape, &x),
                     "div" if *self.call.arg("rounding_mode") != Arg::None => None,
                     "add" | "sub" | "mul" | "div" => x.both(op, digit, shape, &operand("other")?),
+                    "maximum" | "minimum" => x.both(op, digit, shape, &operand("other")?),
+                    "relu" => x.mapped("maximum", digit, 0.0),
+                    "clamp" | "clamp_min" | "clamp_max" => {
+                        let mut x = x;
+                        for (a, op) in [("min", "maximum"), ("max", "minimum")] {
+                            if *self.call.arg(a) != Arg::None {
+                                x = x.both(op, digit, shape, &operand(a)?)?;
+                            }
+                        }
+                        Some(x)
+                    }
                     "pow" => x.both("pow", digit, shape, &operand("exponent")?),
                     "lt" | "le" | "gt" | "ge" | "eq" | "ne" => {
                         let y = operand("other")?;
+                        self.compares_as_written().then_some(())?;
                         // two numbers that were rounded can be the same or not
                         if x.cells.iter().chain(&*y.cells).any(|c| c.1 != 0.0) {
                             return None;
@@ -147,7 +159,13 @@ impl Computer<'_> {
                 }
             }
         };
-        made.filter(|c| c.shape == out.shape && c.is_known(is_whole(elem)))
+        made.filter(|c| c.shape == out.shape)?.put(elem)
+    }
+
+    /// Whether a number that something is compared with is one of its type. `x > 300` compares with 44 if x is `uint8`.
+    pub(crate) fn compares_as_written(&self) -> bool {
+        let (x, n) = (self.call.arg("self").tensor(), self.call.arg("other").number());
+        x.zip(n).is_none_or(|(x, n)| !is_small(elem(&x.dtype)) || put(elem(&x.dtype), n) == Some(n))
     }
 
     fn rearranged(&self, op: &str, out: &Tensor) -> Option<Cells> {
@@ -337,6 +355,13 @@ program
     #[test_case(&["arange(start=2, end=8, step=1, dtype=none) -> %1:float32[6]", "lift_fresh(self=%2:int64[]&2, value=2) -> %2", "sub(self=%1, other=%2, alpha=1) -> %3:float32[6]", "view(self=%3, size=[2, 3]) -> %9:float32[2,3]"] => "matches"; "a whole number in a tensor")]
     fn numbers(lines: &[&str]) -> &'static str {
         said(lines)
+    }
+
+    /// Of the numbers 0 to 5, those that are more than 256, which is 0 in `uint8`.
+    #[test_case("int64" => "matches"; "a type that has it")]
+    #[test_case("uint8" => "unclear"; "a type that does not have it")]
+    fn compared_with_a_large_number(dtype: &str) -> &'static str {
+        said(&[&format!("arange(end=6, dtype=none) -> %1:{dtype}[6]"), "gt(self=%1, other=256) -> %2:bool[6]", &format!("masked_fill(self=%1, mask=%2, value=1) -> %3:{dtype}[6]"), &format!("view(self=%3, size=[2, 3]) -> %4:{dtype}[2,3]"), "_to_copy(self=%4, dtype=?dtype) -> %9:float32[2,3]"])
     }
 
     const ONES: [&str; 3] = [SIX, "view(self=%1, size=[2, 3]) -> %3:int64[2,3]", "ones_like(self=%3, dtype=none) -> %4:int64[2,3]"];
