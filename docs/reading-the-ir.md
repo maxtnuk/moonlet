@@ -210,11 +210,11 @@ The [tools reference](tools-reference.md#showing-a-plan) has the details.
 
 ## Why a line communicates
 
-`moonlet why` answers three questions about one line of communication: what the value is like before it, what made it so, and who needs it to be different. [`rack.place.moonlet`](../examples/small-mlp/rack.place.moonlet) splits a small model in two ways, over boards and over the cores of a board:
+With the name of a line, `moonlet show` answers three questions about one line of communication: what the value is like before it, what made it so, and who needs it to be different. [`rack.place.moonlet`](../examples/small-mlp/rack.place.moonlet) splits a small model in two ways, over boards and over the cores of a board:
 
 ```console
 $ moonlet compile examples/small-mlp/rack.place.moonlet -o rack.system.moonlet
-$ moonlet why rack.system.moonlet bus:ar1
+$ moonlet show rack.system.moonlet bus:ar1
 bus:ar1  all_reduce mlp.p → mlp.s  among core, over bus
   state      +core: each core has only a part of the sum
   made by    m2 matmul sums over ffn (sum ffn), and ffn is split over core
@@ -222,7 +222,7 @@ bus:ar1  all_reduce mlp.p → mlp.s  among core, over bus
              ld2 load up, ld3 load down read only the device's piece of ffn
   needed by  the result mlp must be the complete sum
              on the way, ag1 all_gather passes it on
-$ moonlet why rack.system.moonlet cable:ag1 --place examples/small-mlp/rack.place.moonlet
+$ moonlet show rack.system.moonlet cable:ag1 --place examples/small-mlp/rack.place.moonlet
 cable:ag1  all_gather mlp.s → mlp  among board, over cable
   state      tok:8/board: each board has 1 of 2 pieces of tok
   made by    m1 matmul, e1 silu, m2 matmul keep tok

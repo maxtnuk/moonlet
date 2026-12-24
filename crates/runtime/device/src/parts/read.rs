@@ -23,7 +23,7 @@ pub struct Planned {
 }
 
 impl Parts {
-    /// Checks all files, as `moonlet join` does. So devices with the same fingerprint have programs that fit together.
+    /// Checks all files, as `moonlet check` does. So devices with the same fingerprint have programs that fit together.
     /// `dir` is the name to use in errors.
     pub fn read(dir: &str, files: &Files) -> Result<Parts, Error> {
         Parts::read_with(dir, files, &ops::known())

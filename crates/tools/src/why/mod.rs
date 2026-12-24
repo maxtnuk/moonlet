@@ -1,4 +1,4 @@
-//! `moonlet why`: for one line of communication, what the value is like before it, what made it so, and who needs it to be different.
+//! `moonlet show` for one line of communication, what the value is like before it, what made it so, and who needs it to be different.
 //!
 //! All of it is from the types, the axis rules of the instructions and which line reads which value ([`trace`]). It says no more than
 //! that: not whether another program would be faster, and also if nobody needs what the line does. With the placement, also which line
@@ -27,10 +27,10 @@ const SHOWN: usize = 4;
 /// What stands before the text of an answer.
 const LABEL: usize = 13;
 
-/// The answer about the line `id`, as `bus:ar1`, in lines that are at most `w` wide if the names allow it. `placement` is the one that
+/// The answer about the line `id` of a system, as `bus:ar1`, in lines that are at most `w` wide if the names allow it. `placement` is the one that
 /// the system was made from.
-pub fn run(file: &str, id: &str, w: usize, placement: Option<&Sources>) -> Result<String, Error> {
-    let system = SystemFile::parse(file, &crate::read(file)?)?;
+pub fn run(file: &str, text: &str, id: &str, w: usize, placement: Option<&Sources>) -> Result<String, Error> {
+    let system = SystemFile::parse(file, text)?;
     sound(&system).map_err(Error::file(file))?;
     let origin = placement.map(|p| Origin::of(p, file, &system)).transpose()?;
     origin.iter().flat_map(|(_, warnings)| warnings).for_each(|w| eprintln!("{w}"));

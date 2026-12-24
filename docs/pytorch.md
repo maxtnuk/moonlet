@@ -109,7 +109,7 @@ in all   nvswitch ×1, gives 96, gets 96
 held     736, at e1
 ```
 
-The messages of the tools call the plan *the system*, as the name of the file does. Each row with a name, such as `ar1`, is communication. Here it is one `all_reduce` of the result, as in the code. If the plan has one that you did not expect, `moonlet why two-chips.system.moonlet nvswitch:ar1` says [why it is there](reading-the-ir.md#why-a-line-communicates).
+The messages of the tools call the plan *the system*, as the name of the file does. Each row with a name, such as `ar1`, is communication. Here it is one `all_reduce` of the result, as in the code. If the plan has one that you did not expect, `moonlet show two-chips.system.moonlet nvswitch:ar1` says [why it is there](reading-the-ir.md#why-a-line-communicates).
 
 ## 4. Write a log
 

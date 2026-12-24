@@ -20,7 +20,7 @@ impl TextFile {
 
     /// All mistakes in it as one error.
     pub fn mistakes(&self, all: &[Problem]) -> Error {
-        Error::Mistakes { shown: self.show(all) }
+        Error::Mistakes { count: all.len(), shown: self.show(all) }
     }
 
     /// What to print for them.

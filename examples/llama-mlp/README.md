@@ -36,7 +36,7 @@ Everything up to the last product stays on its chip:
 
 ```console
 $ moonlet compile examples/llama-mlp/two-chips.place.moonlet -o two-chips.system.moonlet
-$ moonlet why two-chips.system.moonlet nvswitch:ar1 --place examples/llama-mlp/two-chips.place.moonlet
+$ moonlet show two-chips.system.moonlet nvswitch:ar1 --place examples/llama-mlp/two-chips.place.moonlet
 nvswitch:ar1  all_reduce mlp.p → mlp  among chip, over nvswitch
   state      +chip: each chip has only a part of the sum
   made by    m3 matmul sums over ffn (sum ffn), and ffn is split over chip

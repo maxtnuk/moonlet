@@ -420,15 +420,15 @@ fn output_that_nobody_reads_is_no_error() {
     let commands: [(&[&str], i32); 16] = [
         (&["check", s(&whole)], 0),
         (&["check", s(&bad)], 1),
-        (&["topo", &topology], 0),
-        (&["logical", &model], 0),
+        (&["show", &topology], 0),
+        (&["show", &model], 0),
         (&["compile", &place], 0),
-        (&["compile", "--check", &place], 0),
+        (&["show", &place], 0),
         (&["compile", "--list-passes"], 0),
         (&["compile", "--print-after", "all", "--times", &place], 0),
         (&["compile", "missing"], 2),
         (&["split", s(&whole), "-o", &split], 0),
-        (&["join", parts], 0),
+        (&["show", parts, "--text"], 0),
         (&["build", parts, "-o", &built], 0),
         (&["run", parts, "--inputs", s(&c.inputs), "--results", &results], 0),
         (&["compare", s(&whole), s(&whole), "--random", "1"], 0),
@@ -450,7 +450,7 @@ fn output_that_nobody_reads_is_no_error() {
         assert_eq!(run(args, closed(), closed()).0, Some(*code), "{args:?}\nonce more, with an output: {:?}", moonlet(args));
     }
     // any other failure is one
-    for args in [&["compile", &place][..], &["check", s(&whole)], &["join", parts]] {
+    for args in [&["compile", &place][..], &["check", s(&whole)], &["show", parts]] {
         let (got, err) = run(args, std::fs::File::create("/dev/full").unwrap().into(), Stdio::piped());
         assert!(got != Some(0) && err.contains("No space left on device"), "{args:?}: {got:?} {err}");
     }

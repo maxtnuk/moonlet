@@ -1,4 +1,4 @@
-//! `moonlet why`. The two lines of a small model are in `docs/reading-the-ir.md`; see `docs.rs`.
+//! `moonlet show` with the name of a line. The two lines of a small model are in `docs/reading-the-ir.md`; see `docs.rs`.
 
 mod common;
 
@@ -34,7 +34,7 @@ program
 fn instructions_of_the_file_and_axes_with_other_names() {
     let file = folder("why-own").join("x.system.moonlet");
     std::fs::write(&file, OWN).unwrap();
-    let (code, out, err) = moonlet(&["why", s(&file), "nvswitch:ag1"]);
+    let (code, out, err) = moonlet(&["show", s(&file), "nvswitch:ag1"]);
     assert_eq!((code, err.as_str()), (0, ""));
     assert_eq!(out, "\
 nvswitch:ag1  all_gather s → g  among chip, over nvswitch
@@ -98,7 +98,7 @@ noc:ag1  all_gather product → y  among core, over noc
   needed by  the result y is returned whole
 "; "through the rounds of loops")]
 fn an_answer(file: &str, id: &str, want: &str) {
-    let (code, out, err) = moonlet(&["why", s(&corpus(&format!("{file}.system.moonlet"))), id]);
+    let (code, out, err) = moonlet(&["show", s(&corpus(&format!("{file}.system.moonlet"))), id]);
     assert_eq!((code, err.as_str()), (0, ""));
     assert_eq!(out, want);
 }
@@ -109,7 +109,7 @@ fn an_answer(file: &str, id: &str, want: &str) {
 #[test_case("pieces/joined", "core:m1", "this line is not communication"; "a line that computes in a loop")]
 #[test_case("sections/ping-pong", "pcie:mv1", "several lines have the name pcie:mv1; give the program or the loop too: a/pcie:mv1, b/pcie:mv1"; "a name that two programs have")]
 fn no_answer(file: &str, id: &str, says: &str) {
-    let (code, out, err) = moonlet(&["why", s(&corpus(&format!("{file}.system.moonlet"))), id]);
+    let (code, out, err) = moonlet(&["show", s(&corpus(&format!("{file}.system.moonlet"))), id]);
     assert!(code == 1 && out.is_empty() && err.contains(says), "{code}: {err}");
 }
 
@@ -176,7 +176,7 @@ nvswitch:ar1  all_reduce p → q
 fn in_rounds(id: &str, want: &str) {
     let file = folder(&format!("why-rounds-{}", id.replace([':', '/'], "-"))).join("x.system.moonlet");
     std::fs::write(&file, ROUNDS).unwrap();
-    let (code, out, err) = moonlet(&["why", s(&file), id]);
+    let (code, out, err) = moonlet(&["show", s(&file), id]);
     assert_eq!((code, err.as_str()), (0, ""));
     assert_eq!(out, want);
 }
@@ -188,7 +188,7 @@ const FOUR: &str = "topology\n  level core device\n  level chip = core × 4  noc
 fn refused(program: &str, id: &str, says: &str) {
     let file = folder(&format!("why-refused-{}", id.replace(':', "-"))).join("x.system.moonlet");
     std::fs::write(&file, format!("{FOUR}{program}")).unwrap();
-    let (code, out, err) = moonlet(&["why", s(&file), id]);
+    let (code, out, err) = moonlet(&["show", s(&file), id]);
     assert!(code == 1 && out.is_empty() && err.contains(says), "{code}: {err}");
 }
 
@@ -208,7 +208,7 @@ fn all_communication() {
                 if !["all_reduce", "all_gather", "switch_reduce", "send", "move"].contains(&rest.split(' ').next().unwrap()) || line.starts_with("op ") {
                     continue;
                 }
-                let (code, out, err) = moonlet(&["why", s(&f), &format!("{section}{id}")]);
+                let (code, out, err) = moonlet(&["show", s(&f), &format!("{section}{id}")]);
                 assert_eq!((code, err.as_str()), (0, ""), "{} {id}", f.display());
                 assert!(["\n  state ", "\n  made by ", "\n  needed by "].iter().all(|p| out.contains(p)), "{out}");
                 assert!(out.lines().all(|l| l.chars().count() <= 80), "{out}");
@@ -249,10 +249,10 @@ fn compiled(folder: &Path, placement: &Path, options: &[&str]) -> PathBuf {
 
 /// What stands after `begins at`, and the warnings.
 fn begins(system: &Path, id: &str, placement: &Path) -> (String, String) {
-    let (code, out, err) = moonlet(&["why", s(system), id, "--place", s(placement), "--width", "1000"]);
+    let (code, out, err) = moonlet(&["show", s(system), id, "--place", s(placement), "--width", "1000"]);
     assert_eq!(code, 0, "{err}");
     let (before, said) = out.split_once("  begins at  ").unwrap_or_else(|| panic!("{out}"));
-    assert_eq!(moonlet(&["why", s(system), id, "--width", "1000"]).1, before, "without the placement, the rest is the same");
+    assert_eq!(moonlet(&["show", s(system), id, "--width", "1000"]).1, before, "without the placement, the rest is the same");
     let folder = format!("{}/", s(placement.parent().unwrap()));
     (said.replace("\n             ", "\n").replace(&folder, "").trim_end().to_string(), err.replace(&folder, ""))
 }
@@ -356,7 +356,7 @@ fn placements_that_do_not_fit(name: &str, lines: &str, says: &str) {
     let folder = folder(&this_test());
     let system = compiled(&folder, &placement(&folder, "x", TWO, "  chip: ffn\n"), &[]);
     let place = placement(&folder, name, if name == "two" { TWO } else { NAMES }, lines);
-    let (code, out, err) = moonlet(&["why", s(&system), "nvswitch:ar1", "--place", s(&place)]);
+    let (code, out, err) = moonlet(&["show", s(&system), "nvswitch:ar1", "--place", s(&place)]);
     let err = err.replace(&format!("{}/", s(&folder)), "");
     assert!(code == 1 && out.is_empty() && err.contains(says), "{code}: {err}");
 }
@@ -365,7 +365,7 @@ fn placements_that_do_not_fit(name: &str, lines: &str, says: &str) {
 #[test_case("valid/stage-2", "pcie:ar2", "is for other devices than the placement: chip 4, and not node 2, chip 4 as in "; "other devices")]
 fn systems_that_do_not_fit(file: &str, id: &str, says: &str) {
     let place = placement(&folder(&this_test()), "x", TWO, "  chip: ffn\n");
-    let (code, out, err) = moonlet(&["why", s(&corpus(&format!("{file}.system.moonlet"))), id, "--place", s(&place)]);
+    let (code, out, err) = moonlet(&["show", s(&corpus(&format!("{file}.system.moonlet"))), id, "--place", s(&place)]);
     assert!(code == 1 && out.is_empty() && err.contains(says), "{code}: {err}");
 }
 
@@ -382,7 +382,7 @@ program
   return y
 ";
 
-/// What `why` says about the order, and what `show` adds to the line, for all devices and for one.
+/// What is said of the line about the order, and what `show` adds to it, for all devices and for one.
 #[test_case("chip", "[0 1 2 3]" => ("((0 + 1) + 2) + 3, by the place in the group".to_string(), "among 0-3".to_string(), "with 0 2 3, over nvswitch".to_string()); "from left to right")]
 #[test_case("chip", "[[0 1] [2 3]]" => ("(0 + 1) + (2 + 3), by the place in the group".to_string(), "among 0-3 order=[[0 1] [2 3]]".to_string(), "with 0 2 3, over nvswitch, order=[[0 1] [2 3]]".to_string()); "in pairs")]
 #[test_case("chip", "any" => ("in any order (order=any): the last digits are not promised".to_string(), "among 0-3 order=any".to_string(), "with 0 2 3, over nvswitch, order=any".to_string()); "not promised")]
@@ -396,5 +396,5 @@ fn the_order_of_a_sum(group: &str, order: &str) -> (String, String, String) {
         out.lines().find_map(|l| Some(l[l.find(start)? + start.len()..].trim().to_string())).unwrap_or_else(|| panic!("{start}: {out}"))
     };
     let all = after(&["show", s(&file)], "all_reduce y  ");
-    (after(&["why", s(&file), "nvswitch:ar1"], "adds "), all[all.find("among").unwrap()..].to_string(), after(&["show", s(&file), "--device", "1"], "└ "))
+    (after(&["show", s(&file), "nvswitch:ar1"], "adds "), all[all.find("among").unwrap()..].to_string(), after(&["show", s(&file), "--device", "1"], "└ "))
 }

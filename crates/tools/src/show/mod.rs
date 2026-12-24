@@ -11,10 +11,8 @@ mod row;
 use crate::error::Error;
 use moonlet::verify::{Filled, FilledLoop, Use};
 use moonlet::{InstrRef, Layer, Name, SystemFile, ValueName};
-use moonlet_device::read_folder;
-use moonlet_split::{DeviceProgram, PlanLine, RunPlan, PLAN, PROGRAM, SYSTEM};
+use moonlet_split::{DeviceProgram, Files, PlanLine, RunPlan, PLAN, PROGRAM, SYSTEM};
 use std::collections::{BTreeMap, HashMap};
-use std::path::Path;
 use crate::text::{at, listed, named, size, spans, wrap};
 
 /// How wide the tables are if nothing else is asked for.
@@ -31,15 +29,9 @@ struct Shown {
     programs: BTreeMap<Name, DeviceProgram>,
 }
 
-/// The tables for a system file, or a folder of `moonlet split`: of one device, or of all together. At most `w` wide, if the names allow it.
-pub fn run(file: &str, device: Option<usize>, w: usize) -> Result<String, Error> {
-    let files = if Path::new(file).is_dir() {
-        let files = read_folder(file)?;
-        moonlet_split::join(&files).map_err(Error::file(file))?;
-        files
-    } else {
-        moonlet_split::split(&crate::read(file)?).map_err(Error::file(file))?
-    };
+/// The tables for a system with its device programs: of one device, or of all together. At most `w` wide, if the names allow it. `file` is
+/// for errors and the title.
+pub fn run(file: &str, files: &Files, device: Option<usize>, w: usize) -> Result<String, Error> {
     let devices = RunPlan::parse(PLAN, &files[PLAN])?.devices;
     let mut programs = BTreeMap::new();
     for d in &devices {

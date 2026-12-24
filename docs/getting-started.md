@@ -31,7 +31,7 @@ mlp(x : {tok:8, hidden:4}, up : {hidden, ffn:16}, down : {ffn, hidden}):
 
 `x` has 8 × 4 cells. `*[hidden]` multiplies and sums over `hidden`, which is a matrix product here. An axis needs its size only once.
 
-[Models as text](../crates/frontend/logical/README.md) has all operations, such as `softmax` and `rmsnorm`. You can also write models [in Python](../crates/frontend/python/README.md). `moonlet logical <file>` finds mistakes in a model before there is a placement.
+[Models as text](../crates/frontend/logical/README.md) has all operations, such as `softmax` and `rmsnorm`. You can also write models [in Python](../crates/frontend/python/README.md). `moonlet check <file>` finds mistakes in a model before there is a placement.
 
 ## 2. The topology
 
@@ -144,7 +144,7 @@ In an `all_reduce` between two devices, each sends its whole value once, the byt
 
 If the next step can work with the halves, the last exchange is not needed. A line in the placement [keeps the result divided](../crates/compiler/compile/README.md#results-that-stay-divided).
 
-- [`moonlet why`](reading-the-ir.md#why-a-line-communicates) says why a line communicates, and which line of the placement asked for it.
+- [`moonlet show`](reading-the-ir.md#why-a-line-communicates) with the name of a line says why a line communicates, and which line of the placement asked for it.
 - [`moonlet-cost`](../crates/compiler/cost/README.md) estimates times from the bytes, with numbers for your hardware that you supply.
 - Moonlet does not say which placement is better. You decide that.
 

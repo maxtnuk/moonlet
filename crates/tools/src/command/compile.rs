@@ -3,6 +3,7 @@
 use crate::error::Error;
 use crate::or_print;
 use super::args::{Args, Opt};
+use super::kind::Kind;
 use super::Command;
 use crate::model::{show_all, Sources};
 use moonlet::System;
@@ -17,7 +18,6 @@ const FLATTEN: &str = "flatten";
 
 struct Asked<'a> {
     file: &'a str,
-    check: bool,
     loops: bool,
     list: bool,
     times: bool,
@@ -31,14 +31,14 @@ struct Asked<'a> {
 
 impl Asked<'_> {
     fn of(a: &Args) -> Result<Asked<'_>, Error> {
-        let (check, list) = (a.has("--check"), a.has("--list-passes"));
-        if let Some(alone) = [(check, "--check"), (list, "--list-passes")].iter().find(|x| x.0).map(|x| x.1) && let Some(o) = Compile.options().iter().find(|o| o.name != alone && a.given(o.name)) {
-            return Err(Error::Usage { why: format!("{alone} and {} do not go together", o.name) });
+        let list = a.has("--list-passes");
+        if list && let Some(o) = a.options().find(|o| *o != "--list-passes") {
+            return Err(Error::Usage { why: format!("--list-passes and {o} do not go together") });
         }
         let file = if list { a.files([]).map(|[]| "")? } else { a.files(["placement"]).map(|[f]| f)? };
         let threads = a.get("--threads").map(|n| n.parse().ok().filter(|n| *n > 0).ok_or_else(|| Error::Threads { given: n.to_string() })).transpose()?;
         Ok(Asked {
-            file, check, list, threads,
+            file, list, threads,
             loops: a.has("--loops"), times: a.has("--times"), no_same: a.has("--no-same"),
             out: a.get("-o"), print_after: a.all("--print-after"), stop_after: a.get("--stop-after"),
         })
@@ -57,7 +57,6 @@ impl Command for Compile {
     fn usage(&self) -> &'static [&'static str] {
         &[
             "<placement> [-o <new system file>] [--print-after <pass>] … [--stop-after <pass>] [--loops] [--times] [--threads <number>] [--no-same]",
-            "<placement> --check",
             "--list-passes",
         ]
     }
@@ -70,7 +69,6 @@ impl Command for Compile {
             Opt::flag("--times", "how long every pass takes"),
             Opt::value("--threads", "number", "for compiling; the result does not depend on it"),
             Opt::flag("--no-same", "do not compare the result with the model"),
-            Opt::flag("--check", "only print how every axis is divided"),
             Opt::flag("--list-passes", "the names of the passes"),
         ] }
     }
@@ -94,7 +92,8 @@ What happens on the way goes to the standard error."
         }
         let prints = |n: &str| asked.print_after.iter().any(|p| p == n || p == "all");
 
-        let Some(sources) = Sources::read(asked.file)? else { return Ok(false) };
+        Kind::one_of(asked.file, &[Kind::Placement], "a placement")?;
+        let sources = Sources::read(asked.file)?;
 
         // mistakes in both files are shown, before the placement is compared with them
         let start = std::time::Instant::now();
@@ -109,15 +108,6 @@ What happens on the way goes to the standard error."
         if !warnings.is_empty() {
             eprintln!("{}", logical.show(&warnings));
         }
-        if asked.check {
-            let Some((plan, warnings)) = or_print(sources.plan(&flat, &topology)) else { return Ok(false) };
-            if !warnings.is_empty() {
-                eprintln!("{}", file.show(&warnings));
-            }
-            print!("{plan}");
-            return Ok(true);
-        }
-
         // the result goes to standard output, everything on the way to standard error
         let print = |shown: &mut Vec<String>, name: &str, ir: &dyn std::fmt::Display| {
             if prints(name) {
@@ -219,7 +209,7 @@ mod tests {
     #[test_case("two-products-wrong" => "Err: the result does not compute what the model says, which is a mistake of the compiler and not of the input. It is not written; --no-same writes it"; "different")]
     fn the_model_and_the_result(name: &str) -> String {
         let at = |file: &str| format!("{}/../../examples/{file}", env!("CARGO_MANIFEST_DIR"));
-        let sources = Sources::read(&at("two-products.place.moonlet")).unwrap().unwrap();
+        let sources = Sources::read(&at("two-products.place.moonlet")).unwrap();
         let system = System::parse(name, &std::fs::read_to_string(at(&format!("{name}.system.moonlet"))).unwrap()).unwrap();
         match sources.fits(&sources.flat(false).unwrap().0, &system) {
             Ok(why) => why.map_or(String::new(), |w| format!("Ok: {w}")),

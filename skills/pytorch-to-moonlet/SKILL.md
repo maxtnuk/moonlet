@@ -35,7 +35,7 @@ mlp(x : {batch, tok, hidden}, p : Mlp):
 
 `a *[hidden] b` multiplies and sums over `hidden`; `a * b` is for each cell. For everything else, read the part of [operations.md](operations.md) that you need: it has PyTorch and the same as a model, in pairs that were compared, from `view` and `softmax` to attention, rotary positions, caches, `topk` and convolutions, and a list of what is not there.
 
-Give every axis another size, and no 1: then a wrong axis does not fit. Where the module forces two sizes to be equal, only the values can show it. `moonlet logical <file>` checks names and axes, with the line of each mistake.
+Give every axis another size, and no 1: then a wrong axis does not fit. Where the module forces two sizes to be equal, only the values can show it. `moonlet check <file>` checks names and axes, with the line of each mistake.
 
 **4. Compare.** Do not write a script for this. Say in a file which tensor is which:
 

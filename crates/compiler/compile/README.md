@@ -85,7 +85,7 @@ The system is written only if it [computes what the model says](#the-result-is-c
 
 ### Checking a placement
 
-`--check` only reads a placement, compares it with the model and the topology, and says how every input is divided. This one is for [two levels](examples/two-nodes.topo.moonlet):
+`moonlet show` only reads a placement, compares it with the model and the topology, and says how every input is divided. This one is for [two levels](examples/two-nodes.topo.moonlet):
 
 ```console
 $ cat examples/two-nodes.place.moonlet
@@ -98,7 +98,7 @@ place model on G:
 ```
 
 ```console
-$ moonlet compile --check examples/two-nodes.place.moonlet
+$ moonlet show examples/two-nodes.place.moonlet
 levels: node 2, chip 8
 split chip = chip⟨2⟩ × chip⟨4⟩
 divided: hidden:6/chip⟨2⟩
@@ -128,7 +128,7 @@ mlp
 All mistakes that can be found are reported at once, with their lines:
 
 ```console
-$ moonlet compile --check examples/mistakes.place.moonlet
+$ moonlet show examples/mistakes.place.moonlet
 examples/mistakes.place.moonlet:5:9: there is no axis fnn in model
   | chip: fnn
   |       ^

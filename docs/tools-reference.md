@@ -8,22 +8,34 @@ The options, files and exact behaviour of the tools. To learn how to use them, b
 
 | Command | Purpose |
 |---|---|
-| [`moonlet logical`](../crates/frontend/logical/README.md) | check a model, and print it with one computation in each line |
-| [`moonlet topo`](../SPEC.md#12-the-system-file) | check a topology, and print it in canonical form with its levels and binaries |
 | [`moonlet compile`](../crates/compiler/compile/README.md) | make an IR file from a model, a topology and a placement |
-| [`moonlet check`](reading-the-ir.md#checking-a-file) | check IR files |
-| [`moonlet show`](reading-the-ir.md#what-each-device-does) | print what each device does: shapes, bytes, memory, and with whom it communicates |
-| [`moonlet why`](reading-the-ir.md#why-a-line-communicates) | say why a line communicates |
+| [`moonlet check`](reading-the-ir.md#checking-a-file) | check IR files, models, topologies, placements, and folders of `split` |
+| [`moonlet show`](reading-the-ir.md#what-each-device-does) | print what each device does, [why a line communicates](reading-the-ir.md#why-a-line-communicates), or what a model, topology or placement says |
 | [`moonlet same`](comparing.md#does-it-compute-what-the-model-says) | check without running anything that an IR file computes what its model says |
 | [`moonlet follow`](pytorch.md) | compare the logs of a PyTorch program with an IR file |
 | [`moonlet compare`](comparing.md#are-the-values-the-same) | run two IR files with the same inputs, and compare the results |
 | [`moonlet time`](comparing.md#where-the-time-goes) | measure how long each instruction takes, on this computer |
-| [`moonlet split`, `moonlet join`](running.md#one-program-per-device) | write one program per device, and check that such programs join back to the IR file |
+| [`moonlet split`](running.md#one-program-per-device) | write one program per device |
 | [`moonlet run`](running.md#running-the-programs) | run such programs, one process per device, or one device alone |
 | [`moonlet build`](running.md#executables) | make an executable from each such program |
 | [`moonlet-cost`](../crates/compiler/cost/README.md) | print facts about each instruction (`--facts`), or estimated times (`--constants <file>`) |
 
 `moonlet` lists its commands, and `moonlet <command> --help` prints the options of one. `moonlet-cost` is a program of its own: `cargo install --locked --path crates/compiler/cost`.
+
+## Files
+
+`moonlet check` and `moonlet show` see from the end of a name what a file is:
+
+| | `moonlet check` | `moonlet show` |
+|---|---|---|
+| `.system.moonlet` | the rules of the specification, and that the text prints back unchanged | [what each device does](#showing-a-plan), or [why a line is there](#why-a-line-is-there) |
+| a folder of `moonlet split` | that the programs fit together and make its system file; and that file | the same |
+| [`.logical.moonlet`](../crates/frontend/logical/README.md) | names, axes and sizes | one computation in each line |
+| [`.topo.moonlet`](../SPEC.md#12-the-system-file) | whether its lines fit together | its levels and binaries, and the text |
+| [`.place.moonlet`](../crates/compiler/compile/README.md) | the three files together, but without compiling | how every axis is divided |
+
+- **`moonlet show --text`** prints only the text in canonical form. For a folder, that is the system file which its programs make.
+- **The last line of `moonlet check` is JSON**: `files`, `instrs`, `parse_errors`, `differ` (files that print back in another way), `violations` and `notes`. If there is a model, a placement or a folder, `mistakes` and `warnings` are there too.
 
 ## Showing a plan
 
@@ -45,7 +57,7 @@ moonlet show <folder or system file> [--device <number>] [--width <columns>]
 ## Why a line is there
 
 ```text
-moonlet why <system file> <instruction> [--place <placement>] [--width <columns>]
+moonlet show <folder or system file> <instruction> [--place <placement>] [--width <columns>]
 ```
 
 [Reading the IR](reading-the-ir.md#why-a-line-communicates) has an example. The instruction is written as in the file, `bus:ar1`. If that is not enough, more comes with it: the program, `train/nvswitch:ar1`; the round of a loop over layers, `nvswitch:ar1@3`; or the loop over pieces, `lp2/nvswitch:ar1`.
@@ -93,7 +105,7 @@ fingerprint  = "fnv1a64:" 16 hexadecimal digits, lower case
 - **`after`** is unchanged. It can name an instruction that the device does not have, and the device does not wait for that.
 - **Order.** The lines of every program are in the order of the system (1.2), so blocking communication cannot deadlock. A runtime that overlaps work must keep the order of communication in some other way.
 
-`moonlet join` accepts a folder only if fingerprints, levels and definitions agree, every device has the lines and values that the system says, and the programs together give `system.moonlet` byte for byte.
+`moonlet check`, `show` and `run` accept a folder only if fingerprints, levels and definitions agree, every device has the lines and values that the system says, and the programs together give `system.moonlet` byte for byte.
 
 `moonlet split` refuses a system that breaks a rule or is outside the core form (1.1), levels whose groups differ in size, stages over only a part of a level, and an instruction of your own (1.5) that gathers over several digits in an order other than that of the `split` line and has no `order=`.
 

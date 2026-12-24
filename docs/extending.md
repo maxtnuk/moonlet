@@ -101,7 +101,7 @@ The [standard instructions](../SPEC.md#33-compute-instructions-input-state--outp
 
 ## An element type
 
-The parser, the verifier, `split` and `join` know an element type such as `bf16` only by its answers to a few questions ([SPEC 3.8](../SPEC.md#38-element-types)), so a new one is one type with the trait `DType` ([`element_type.rs`](../crates/moonlet/examples/element_type.rs)):
+The parser, the verifier, `split` and `check` know an element type such as `bf16` only by its answers to a few questions ([SPEC 3.8](../SPEC.md#38-element-types)), so a new one is one type with the trait `DType` ([`element_type.rs`](../crates/moonlet/examples/element_type.rs)):
 
 ```rust
 /// 4-bit numbers. 8 neighbours share a scale of one byte.
