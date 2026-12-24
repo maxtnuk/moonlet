@@ -52,22 +52,17 @@ You need [Rust](https://rustup.rs) 1.100 or newer; `rustup` gets the right versi
 cargo install --locked --path crates/tools   # puts moonlet on your PATH
 ```
 
-Without installing, write `cargo run -q --bin moonlet --` in place of `moonlet`. The commands in the documents start in the folder of the repository.
+[Installing](docs/install.md) says how to do without that, and what the Python package needs.
 
-## What do you want to do?
+## Documentation
 
-| You want to | Read |
-|---|---|
-| know if your PyTorch code for several devices is right | [Checking your PyTorch code](docs/pytorch.md) |
-| write a PyTorch module as a model, or let an agent do it | [The skill `pytorch-to-moonlet`](skills/pytorch-to-moonlet/SKILL.md) |
-| decide how to divide a new model, and see what that costs | [Getting started](docs/getting-started.md) |
-| understand a plan, and the messages of `check` and `show` | [Reading the IR](docs/reading-the-ir.md) |
-| run a plan on this computer, with one process for each device | [Running](docs/running.md) |
-| know if two plans compute the same, and what takes time | [Comparing](docs/comparing.md) |
-| add an instruction, a kind of device or a compiler pass | [Extending](docs/extending.md) |
-| know what does not work yet | [Status and limits](docs/status.md) |
+**[The documentation](docs/README.md)** begins with an overview, and says what to read for what you want to do. The first pages for most people:
 
-To look something up: [models as text](crates/frontend/logical/README.md) or [in Python](crates/frontend/python/README.md), [placements](crates/compiler/compile/README.md), [cost](crates/compiler/cost/README.md), the [tools reference](docs/tools-reference.md), and the [specification](SPEC.md) of the IR. Longer examples are [a mixture of experts](examples/moe/README.md) and [attention with a memory of fixed size](examples/linear-attention/README.md).
+- [Checking your PyTorch code](docs/pytorch.md), if you have a program for several devices
+- [Getting started](docs/getting-started.md), if you want to divide a new model
+- [The skill `pytorch-to-moonlet`](skills/pytorch-to-moonlet/SKILL.md), to write a PyTorch module as a model, or let an agent do it
+
+It reads well on GitHub. `mdbook build` makes a book of it, with a table of contents and a search. The rules of the format are in the [specification](SPEC.md).
 
 ## What it does not do
 

@@ -1,0 +1,8 @@
+# The documents as a book: `mdbook build`, then open `book/index.html`. On GitHub they read as they are.
+[book]
+title = "Moonlet"
+language = "en"
+src = "docs"
+
+[output.html]
+no-section-label = true

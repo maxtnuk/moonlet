@@ -2,7 +2,7 @@
 
 You have a model, and want to decide how to divide it over several devices. This page writes a small model, divides it in two ways, looks at what each way sends, and runs it. No PyTorch is needed. If you already have a program in PyTorch, read [Checking your PyTorch code](pytorch.md) instead.
 
-You need `moonlet` ([install](../README.md#install)), and Python with NumPy to look at the results. Start in the folder of the repository:
+You need `moonlet` ([install](install.md)), and Python with NumPy to look at the results. Start in the folder of the repository:
 
 ```console
 $ cp -r examples/small-mlp my-mlp && cd my-mlp
