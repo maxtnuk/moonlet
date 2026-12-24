@@ -36,8 +36,8 @@
 //! and nobody waits there: a contradiction. The lines inside of a loop are in that sequence once for every round, since all devices that have a loop
 //! do all of its rounds.
 //!
-//! `after` is kept, so a later runtime may overlap work instead of following the lines one by one. It must then keep
-//! the order of communication in some other way.
+//! `after` is kept, so a runtime can overlap work instead of following the lines one by one, if it keeps the order of communication in some
+//! other way. `moonlet_runtime` has a queue for each binary. Each is a part of the one sequence, so the first waiting instruction still has nothing to wait for.
 
 mod devices;
 mod error;

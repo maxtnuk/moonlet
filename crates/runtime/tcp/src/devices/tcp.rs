@@ -1,26 +1,30 @@
 //! The connections of one device.
 
+use super::lanes::Above;
 use crate::stream::{Fault, Head, Kind, Stream};
 use crate::TcpError;
-use moonlet::InstrRef;
-use moonlet_runtime::{Call, Format, Reason, Tensor, Transport};
+use moonlet::{BinaryName, InstrRef};
+use moonlet_runtime::{Call, Format, Lanes, Reason, Tensor, Transport};
 use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /// How long a device that stops waits for the others to take the message.
-const GOODBYE: Duration = Duration::from_secs(1);
+pub(super) const GOODBYE: Duration = Duration::from_secs(1);
 
 /// The connections of one device to all others. Made by [`Host::meet`](crate::Host::meet) and [`Tcp::join`].
 pub struct Tcp {
     pub(super) device: usize,
     pub(super) peers: BTreeMap<usize, Stream>,
     /// Another device has stopped the run; its reason, to be passed on unchanged.
-    heard: Option<String>,
+    pub(super) heard: Arc<Mutex<Option<String>>>,
+    /// If this is a lane: the connections beside it.
+    pub(super) above: Option<Arc<Above>>,
 }
 
 impl Tcp {
     pub(super) fn new(device: usize) -> Tcp {
-        Tcp { device, peers: BTreeMap::new(), heard: None }
+        Tcp { device, peers: BTreeMap::new(), heard: Arc::default(), above: None }
     }
 
     pub(super) fn peer(&self, device: usize) -> Result<&Stream, TcpError> {
@@ -40,8 +44,10 @@ impl Tcp {
         let stream = self.peer(to)?;
         // While this device writes here, the other one has nothing to say to it, unless it stops or is somewhere else
         let written = stream.write(message, || if stream.incoming() { Err(Fault::Late) } else { Ok(()) });
-        if written.is_ok() {
-            return Ok(());
+        match written {
+            Ok(()) => return Ok(()),
+            Err(over @ Fault::Over(_)) => return Err(over.of(to)),
+            Err(_) => {}
         }
         // a device that stops says why before it closes the connection
         let h = self.next(to, Some(Instant::now() + GOODBYE))?;
@@ -57,17 +63,25 @@ impl Tcp {
         if h.body != size {
             return Err(TcpError::Length { device: from, found: h.body, expected: size });
         }
-        let body = self.peer(from)?.bytes(size, None).map_err(|f| f.of(from))?;
+        let body = self.peer(from)?.bytes(size, None).map_err(|f| self.why(f, from))?;
         Ok(format.decode(&body, shape)?)
+    }
+
+    /// The error if this went wrong with the connection to `device`.
+    fn why(&self, f: Fault, device: usize) -> TcpError {
+        match &self.above {
+            Some(above) if f == Fault::Closed => above.closed(device),
+            _ => f.of(device),
+        }
     }
 
     /// The next message of a device. If the device has stopped, that is an error with its reason.
     pub(super) fn next(&mut self, from: usize, deadline: Option<Instant>) -> Result<Head, TcpError> {
         let stream = self.peer(from)?;
-        let h = stream.head(deadline).map_err(|f| f.of(from))?;
+        let h = stream.head(deadline).map_err(|f| self.why(f, from))?;
         if h.kind == Kind::Stop {
-            let reason = stream.text(&h, deadline).map_err(|f| f.of(from))?;
-            self.heard = Some(reason.clone());
+            let reason = stream.text(&h, deadline).map_err(|f| self.why(f, from))?;
+            *self.heard.lock().unwrap_or_else(PoisonError::into_inner) = Some(reason.clone());
             return Err(TcpError::Stopped { reason });
         }
         Ok(h)
@@ -87,8 +101,12 @@ impl Transport for Tcp {
         Ok(self.take(call.group[0], call.id, shape, &call.format)?)
     }
 
+    fn lanes(&mut self, names: &[BinaryName]) -> Result<Lanes, Reason> {
+        Ok(self.open_lanes(names)?)
+    }
+
     fn stop(&mut self, why: &str) {
-        let why = self.heard.take().unwrap_or_else(|| format!("device {}: {why}", self.device));
+        let why = self.heard.lock().unwrap_or_else(PoisonError::into_inner).take().unwrap_or_else(|| format!("device {}: {why}", self.device));
         let deadline = Instant::now() + GOODBYE;
         let peers = std::mem::take(&mut self.peers);
         for stream in peers.values() {
@@ -101,7 +119,7 @@ impl Transport for Tcp {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use moonlet::{BinaryName, InstrId, Name, ReduceOp};
+    use moonlet::{InstrId, Name, ReduceOp};
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
 

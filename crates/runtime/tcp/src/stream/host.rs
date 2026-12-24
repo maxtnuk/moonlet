@@ -1,8 +1,9 @@
 //! A place that others connect to.
 
-use super::{local, Stream};
+use super::{local, Head, Kind, Stream};
 use crate::TcpError;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener};
+use std::time::{Duration, Instant};
 
 /// A place where others connect. Device 0 has the one where all devices meet.
 pub struct Host(TcpListener);
@@ -25,6 +26,30 @@ impl Host {
     /// The address to give to the others.
     pub fn address(&self) -> Result<SocketAddr, TcpError> {
         Ok(self.0.local_addr()?)
+    }
+
+    /// The next connection that begins with a text under this label. Whoever says something else, or nothing, is ignored. `None` at the deadline.
+    pub(crate) fn next(&self, label: &str, deadline: Instant) -> Result<Option<(Stream, String)>, TcpError> {
+        self.first(deadline, |h| h.kind == Kind::Say && h.label == label)
+    }
+
+    /// The same for any first message that is `right`.
+    pub(crate) fn first(&self, deadline: Instant, right: impl Fn(&Head) -> bool) -> Result<Option<(Stream, String)>, TcpError> {
+        while Instant::now() < deadline {
+            let Some(stream) = self.accept() else {
+                std::thread::sleep(Duration::from_millis(2));
+                continue;
+            };
+            let stream = stream?;
+            // a device introduces itself at once
+            let patience = Some(deadline.min(Instant::now() + Duration::from_secs(2)));
+            let Ok(h) = stream.head(patience) else { continue };
+            let Ok(said) = stream.text(&h, patience) else { continue };
+            if right(&h) {
+                return Ok(Some((stream, said)));
+            }
+        }
+        Ok(None)
     }
 
     /// Somebody who has connected, if there is one. The inner error is about that connection.

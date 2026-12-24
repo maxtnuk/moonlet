@@ -32,6 +32,10 @@
 //! Within a collective, the first device reads everything before it writes, and the others write before they read. Between
 //! instructions, all devices keep one common order, so the argument of `moonlet_split` holds. No thread is needed.
 //!
+//! For lines that overlap, two devices have one more connection for every binary over which both communicate
+//! ([`Transport::lanes`](moonlet_runtime::Transport::lanes)), and over each of them the same holds. The first connections then only carry the reason of a device that stops.
+//! Whoever waits in a lane looks there every 50 ms.
+//!
 //! # When something goes wrong
 //! - Every message carries the name of its instruction. If a device gets the message of another instruction, that is an error.
 //! - A device that fails tells the others why ([`Transport::stop`](moonlet_runtime::Transport::stop)). One that dies closes its connections; whoever waits for

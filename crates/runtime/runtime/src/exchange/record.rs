@@ -3,8 +3,8 @@
 //! The folder of a device, `device1`, has one `.npy` file per communication instruction that gave it a value
 //! (`nvswitch.ar1.npy`; `nvswitch.ar1#2.npy` for the second value of the same one), and `recording.txt`, which is written last and therefore only there if the run finished.
 
-use crate::{npy, Call, Error, NpyError, Reason, Tensor, Transport};
-use moonlet::{InstrRef, ReduceOp, ReduceOrder};
+use crate::{npy, Call, Error, Lane, Lanes, NpyError, Reason, Tensor, Transport};
+use moonlet::{BinaryName, InstrRef, ReduceOp, ReduceOrder};
 use moonlet_split::Fingerprint;
 use std::path::{Path, PathBuf};
 
@@ -66,6 +66,11 @@ impl<T: Transport> Transport for Record<T> {
         self.keep(call, y)
     }
 
+    fn lanes(&mut self, names: &[BinaryName]) -> Result<Lanes, Reason> {
+        let received = self.received.clone();
+        Ok(self.inner.lanes(names)?.map(|inner| Box::new(Record { inner, received: received.clone() })))
+    }
+
     fn stop(&mut self, why: &str) {
         self.inner.stop(why)
     }
@@ -74,6 +79,7 @@ impl<T: Transport> Transport for Record<T> {
 /// Gives a device what it received in a recorded run. There is no network, and what the device sends is ignored.
 ///
 /// The recording belongs to the inputs of the recorded run. It does not contain them, so other inputs are not noticed.
+#[derive(Clone)]
 pub struct Replay {
     /// That of the device in the recording.
     folder: PathBuf,
@@ -137,6 +143,11 @@ impl Transport for Replay {
         Ok(self.next(call, shape)?)
     }
 
+    /// Every instruction has files of its own.
+    fn lanes(&mut self, names: &[BinaryName]) -> Result<Lanes, Reason> {
+        Ok(Lanes::new(names.iter().map(|n| (n.clone(), Box::new(self.clone()) as Lane)), || {}))
+    }
+
     fn stop(&mut self, _: &str) {}
 }
 
@@ -144,7 +155,7 @@ impl Transport for Replay {
 mod tests {
     use super::*;
     use crate::Format;
-    use moonlet::{BinaryName, InstrId, Name};
+    use moonlet::{InstrId, Name};
 
     struct Several(Vec<usize>);
 

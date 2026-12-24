@@ -50,6 +50,10 @@ impl<'t> Talk<'t> {
         Ok(Talk { id, instr: i, step: line.step, receives, group, device: ready.device, format, collective, program: ready.program, machine: around.machine, values })
     }
 
+    pub fn instr(&self) -> &'t Instr {
+        self.instr
+    }
+
     /// The values that the line makes on this device: an empty list for the sending side of a message. `get` gives the values that it reads.
     pub fn run(&self, get: &mut dyn FnMut(&ValueName) -> Result<Tensor, Reason>, net: &mut dyn Transport) -> Result<Vec<Tensor>, Reason> {
         let (i, group) = (self.instr, &self.group[..]);

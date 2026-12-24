@@ -11,6 +11,7 @@
 //!   `gather` and `all_reduce`, for which a library can have something faster.
 //! - [`Ready::new`] checks everything that can be checked before a device starts, and [`Ready::run`] executes the program
 //!   line by line: it loads the device's own pieces, drops every value after its last use and returns the result.
+//! - [`Ready::overlapped`] does the same, and computes while it communicates, over the [`Lanes`] of a transport.
 //! - [`Steps`] runs a program again and again, and keeps values such as a cache in the memory of the device in between.
 //! - [`Record`] keeps what a device receives, and [`Replay`] plays it back, so that the device can run alone.
 //! - [`Watch`] is told about every line that is executed, to keep values or to measure times.
@@ -24,7 +25,8 @@
 //!   another type gives other last digits.
 //! - **Values are in the memory of the host** ([`Tensor`]). A device with memory of its own would have to copy every
 //!   value in and out, until the traits can speak about values that stay on the device.
-//! - The executor does one instruction after the other. It does not use the freedom that `after` leaves.
+//! - [`Ready::overlapped`] computes while it communicates, but only with values in the memory of the host, without sizes of memories, and for one run: [`Steps`]
+//!   does one instruction after the other.
 
 mod compute;
 mod error;
@@ -36,7 +38,7 @@ mod tensor;
 
 pub use compute::{check_rules, Backend, Compute, Kernel, Kernels, OpTable, Tried};
 pub use error::{AssembleError, CarryError, EntryError, Error, NpyError, NpyReason, PlaceError, Reason, RowError, RuleError, Unsupported};
-pub use exchange::{standard_exchange, Call, Exchange, Meeting, Record, Replay, Transport};
+pub use exchange::{standard_exchange, Call, Exchange, Lane, Lanes, Meeting, Record, Replay, Transport};
 pub use execute::{last_uses_inside, moved, Carry, Ready, Steps, Watch};
 pub use pieces::{assemble, block, row, whole_shape, Block, Inputs, Needed, RowsOnce};
 pub use store::{Along, Buffer, Device, Share, Store, View};

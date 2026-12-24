@@ -6,7 +6,7 @@ use crate::TcpError;
 use std::fmt::{Display, Formatter};
 use std::hash::{BuildHasher, RandomState};
 use std::net::SocketAddr;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 /// What a device says about itself.
 pub struct Hello {
@@ -21,17 +21,8 @@ pub struct Hello {
 impl Hello {
     /// The next connection that introduces itself. Whoever does not speak this protocol, or says nothing, is ignored. `None` at the deadline.
     pub fn next(host: &Host, deadline: Instant) -> Result<Option<(Stream, Hello)>, TcpError> {
-        while Instant::now() < deadline {
-            let Some(stream) = host.accept() else {
-                std::thread::sleep(Duration::from_millis(2));
-                continue;
-            };
-            let stream = stream?;
-            // a device introduces itself at once
-            let patience = Some(deadline.min(Instant::now() + Duration::from_secs(2)));
-            let Ok(h) = stream.head(patience) else { continue };
-            let Ok(said) = stream.text(&h, patience) else { continue };
-            if let (Kind::Hello, Some(hello)) = (h.kind, Hello::parse(&said)) {
+        while let Some((stream, said)) = host.first(deadline, |h| h.kind == Kind::Hello)? {
+            if let Some(hello) = Hello::parse(&said) {
                 return Ok(Some((stream, hello)));
             }
         }

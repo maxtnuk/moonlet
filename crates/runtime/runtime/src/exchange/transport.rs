@@ -1,7 +1,7 @@
 //! The interface for communication.
 
-use crate::{Error, Format, Reason, Tensor};
-use moonlet::{InstrRef, ReduceOp, ReduceOrder};
+use crate::{Error, Format, Lanes, Reason, Tensor};
+use moonlet::{BinaryName, InstrRef, ReduceOp, ReduceOrder};
 use std::borrow::Cow;
 
 /// A way for devices to communicate. The methods are those of libraries such as NCCL or MPI, so that one can stand behind each of them.
@@ -129,8 +129,61 @@ pub trait Transport {
         Ok(whole)
     }
 
+    /// A way to communicate for each of these binaries, which do not wait for each other. All devices call it at the same place, each with the binaries of its
+    /// own program, and two devices can talk over those that both have. In every lane, all devices keep one order, as in a transport without lanes. This is what a library calls
+    /// communicators.
+    ///
+    /// While the lanes are used, nothing is sent over this transport, but for [`stop`](Transport::stop): then the lanes of the other devices end their calls
+    /// with the reason. Nobody calls `stop` of a lane. Without an implementation: an error.
+    fn lanes(&mut self, _: &[BinaryName]) -> Result<Lanes, Reason> {
+        Err(Error::NoLanes.into())
+    }
+
     /// This device cannot go on. Tells the others, so that they stop too instead of waiting. Called at most once, as the last call.
     fn stop(&mut self, why: &str);
+}
+
+/// Passes everything on.
+impl<T: Transport + ?Sized> Transport for Box<T> {
+    fn send(&mut self, call: &Call, x: &Tensor) -> Result<(), Reason> {
+        (**self).send(call, x)
+    }
+
+    fn recv(&mut self, call: &Call, shape: &[usize]) -> Result<Tensor, Reason> {
+        (**self).recv(call, shape)
+    }
+
+    fn send_all(&mut self, call: &Call, to: &[usize], x: &Tensor) -> Result<(), Reason> {
+        (**self).send_all(call, to, x)
+    }
+
+    fn gather(&mut self, call: &Call, x: &Tensor) -> Result<Vec<Tensor>, Reason> {
+        (**self).gather(call, x)
+    }
+
+    fn scatter(&mut self, call: &Call, pieces: &[Tensor], shape: &[usize]) -> Result<Tensor, Reason> {
+        (**self).scatter(call, pieces, shape)
+    }
+
+    fn all_reduce(&mut self, call: &Call, op: ReduceOp, x: &Tensor) -> Result<Tensor, Reason> {
+        (**self).all_reduce(call, op, x)
+    }
+
+    fn all_reduce_in(&mut self, call: &Call, order: &ReduceOrder, op: ReduceOp, x: &Tensor) -> Result<Tensor, Reason> {
+        (**self).all_reduce_in(call, order, op, x)
+    }
+
+    fn all_gather(&mut self, call: &Call, axis: usize, order: &[usize], x: &Tensor) -> Result<Tensor, Reason> {
+        (**self).all_gather(call, axis, order, x)
+    }
+
+    fn lanes(&mut self, names: &[BinaryName]) -> Result<Lanes, Reason> {
+        (**self).lanes(names)
+    }
+
+    fn stop(&mut self, why: &str) {
+        (**self).stop(why)
+    }
 }
 
 /// One communication instruction as one device sees it. A `move` to several devices is one `send` to each of them, all with the same name.
@@ -156,7 +209,7 @@ impl<'a> Call<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use moonlet::{BinaryName, InstrId, Name};
+    use moonlet::{InstrId, Name};
     use test_case::test_case;
 
     fn id() -> InstrRef {
