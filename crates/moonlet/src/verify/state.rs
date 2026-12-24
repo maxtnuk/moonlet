@@ -8,8 +8,8 @@ use crate::rule::Rule;
 use crate::types::{Axis, Coord, Digit, MarkKind, Name, Operand, Type};
 use std::fmt;
 
-/// The distribution state of a value: a [`Type`] without the replication mark `^`. When `^d` must be written is undecided (SPEC 6.1),
-/// but the meaning does not depend on it: a digit that is in no split, partial sum or owner is replicated.
+/// A [`Type`] without the replication mark `^`. When `^d` must be written is undecided (SPEC 6.1), but the meaning does not depend on it: a
+/// digit that is in no split, partial sum or owner is replicated.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct State {
     pub axes: Vec<Axis>,
@@ -20,10 +20,9 @@ pub struct State {
     pub owner: Vec<Coord>,
 }
 
-/// What is known about the element type of a value (SPEC 3.8).
+/// See SPEC 3.8.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stored {
-    /// It is this one.
     As(Elem),
     /// The line says it. It must be one whose values can be added, because the value is computed.
     Adds,
@@ -31,14 +30,13 @@ pub enum Stored {
     Any,
 }
 
-/// A statement about one rule: what should be different, and how.
+/// What should be different, and how.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Remark {
     pub rule: Rule,
     pub detail: String,
 }
 
-/// The output an instruction must have.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Expected {
     /// Read from outside: the inputs do not determine the type (only LD1 and LD2 apply).
@@ -60,7 +58,6 @@ pub enum Expected {
     Outside(&'static str),
 }
 
-/// The result of [`Op::transfer`].
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Transfer {
     /// `None` if the inputs are so inconsistent that no output can be stated.
@@ -69,18 +66,16 @@ pub struct Transfer {
     pub more: Vec<State>,
     /// Input conditions that are broken.
     pub broken: Vec<Remark>,
-    /// Points that touch an undecided rule (SPEC 6).
+    /// These touch an undecided rule (SPEC 6).
     pub open: Vec<Remark>,
 }
 
 impl State {
-    /// The state that a written type describes.
     pub fn of(t: &Type) -> State {
         let partial = t.placement.marked(MarkKind::Partial).cloned().collect();
         State { axes: t.axes.clone(), elem: Stored::As(t.elem.clone()), partial, owner: t.owner.clone() }
     }
 
-    /// The axis with this name.
     pub fn axis(&self, name: &Name) -> Option<&Axis> {
         self.axes.iter().find(|a| a.name == *name)
     }
@@ -100,7 +95,6 @@ impl State {
         self.partial.iter().filter(|d| d.level == *level).cloned().collect()
     }
 
-    /// All digits that split an axis.
     pub fn split(&self) -> impl Iterator<Item = &Digit> {
         self.axes.iter().flat_map(|a| &a.split)
     }
@@ -111,7 +105,7 @@ impl State {
         all.iter().enumerate().find(|(i, d)| all[..*i].iter().any(|e| e.overlaps(d))).map(|(_, d)| *d)
     }
 
-    /// Whether axis names, order, sizes, splits and partial sums are equal. Element types and owners are compared elsewhere.
+    /// Without element types and owners, which are compared elsewhere.
     pub(crate) fn same_shape(&self, o: &State) -> bool {
         self.axes.len() == o.axes.len()
             && self.axes.iter().zip(&o.axes).all(|(a, b)| a.name == b.name && a.agrees(b))
@@ -120,14 +114,14 @@ impl State {
 }
 
 impl Type {
-    /// Whether two types say the same, without the owner.
+    /// Without the owner.
     pub(super) fn agrees(&self, o: &Type) -> bool {
         let fills = self.axes.iter().map(|x| x.size).eq(o.axes.iter().map(|x| x.size));
         self.elem == o.elem && self.memory == o.memory && fills && State::of(self).same_shape(&State::of(o))
     }
 }
 
-/// The type written without `^`.
+/// The type without `^`.
 impl fmt::Display for State {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         f.write_str("{")?;
@@ -164,9 +158,9 @@ impl Op {
     }
 }
 
-/// The checks on input conditions. Broken ones are collected in `broken`. The public ones are for new instructions ([`crate::ops::Instruction::transfer`]).
+/// The public ones are for new instructions ([`crate::ops::Instruction::transfer`]).
 impl Transfer {
-    /// Reports a condition that is broken. For instructions without rules of their own it is [`Rule::OP1`].
+    /// For instructions without rules of their own, `rule` is [`Rule::OP1`].
     pub fn bad(&mut self, rule: Rule, detail: String) {
         self.broken.push(Remark { rule, detail });
     }
@@ -200,7 +194,7 @@ impl Transfer {
         Some(s)
     }
 
-    /// An input that is not a partial sum (O3).
+    /// Reports a partial sum (O3).
     pub fn whole(&mut self, x: &Operand, made: &Type) -> Option<State> {
         let mut s = self.read(x, made)?;
         if !s.partial.is_empty() {
@@ -210,7 +204,7 @@ impl Transfer {
         Some(s)
     }
 
-    /// One digit does not split different axes in the two inputs.
+    /// One digit must not split different axes in the two inputs.
     pub(crate) fn no_clash(&mut self, a: &State, b: &State, rule: Rule) {
         for x in &a.axes {
             for y in b.axes.iter().filter(|y| y.name != x.name) {
@@ -236,7 +230,7 @@ impl Transfer {
         }
     }
 
-    /// The owner that holds both inputs.
+    /// Holds both inputs.
     pub fn owners(&mut self, a: &State, b: &State) -> Vec<Coord> {
         let mut o = a.owner.clone();
         for c in &b.owner {
@@ -249,7 +243,7 @@ impl Transfer {
         o
     }
 
-    /// The state with every partial sum of `level` resolved. `None` if there is none (AR1).
+    /// `None` if `s` is no partial sum over `level` (AR1).
     pub fn reduced(&mut self, mut s: State, level: &Name) -> Option<State> {
         if s.partial.iter().all(|d| d.level != *level) {
             self.bad(Rule::AR1, format!("the input must have +{level}, the partial sum to reduce: {s}"));

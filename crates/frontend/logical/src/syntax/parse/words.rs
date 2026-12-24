@@ -1,5 +1,3 @@
-//! Names, numbers and lists.
-
 use crate::reading::{arrow, letters, need, not, short, space, t, yes, Fail, In, Res, Why};
 use crate::syntax::{Ident, Layers, MAX_NAME, RESERVED};
 use moonlet::error::DecimalError;
@@ -10,7 +8,6 @@ use winnow::prelude::*;
 use winnow::stream::{Location, LocatingSlice};
 use winnow::token::{literal, one_of, take_while};
 
-/// A name or a reserved word.
 pub(super) fn raw<'a>(i: &mut In<'a>) -> Res<&'a str> {
     letters.verify(|s: &str| !s.starts_with(|c: char| c.is_ascii_digit())).parse_next(i)
 }
@@ -19,10 +16,9 @@ pub(super) fn word<'a>(w: &'static str) -> impl Parser<In<'a>, (), ErrMode<Fail>
     raw.verify(move |s: &str| s == w).void()
 }
 
-/// The help for a name that begins with a digit.
 pub(super) const NAMES: &str = "a name begins with a letter or _";
 
-/// What comes next, if it begins with a digit but is not a number: `2nd`.
+/// `2nd`, which is not a number.
 pub(super) fn digit_first<'a>(i: &mut In<'a>) -> Res<Option<&'a str>> {
     let s = peek(opt(letters)).parse_next(i)?;
     Ok(s.filter(|s| s.starts_with(|c: char| c.is_ascii_digit()) && s.parse::<f64>().is_err()))
@@ -74,7 +70,7 @@ pub(super) fn constant(i: &mut In) -> Res<Option<Decimal>> {
     s.parse().map(Some).or_else(|e: DecimalError| not(at, e.to_string(), ""))
 }
 
-/// The value of an attribute. What begins like a number has to be one.
+/// What begins like a number has to be one.
 pub(super) fn decimal(key: &str, i: &mut In) -> Res<Decimal> {
     let at = i.current_token_start();
     let first = |c: char| c.is_ascii_digit() || matches!(c, '.' | '+' | '-');
@@ -97,7 +93,7 @@ pub(super) fn need_arrow(i: &mut In) -> Res<()> {
     cut_err(arrow).context(Why::Want("->")).parse_next(i)
 }
 
-/// Items with commas between them, up to `close`. A comma after the last one is allowed.
+/// A comma after the last item is allowed.
 pub(super) fn list<'a, T>(i: &mut In<'a>, close: &'static str, mut item: impl FnMut(&mut In<'a>) -> Res<T>) -> Res<Vec<T>> {
     let mut all = vec![];
     while !yes(i, close)? {

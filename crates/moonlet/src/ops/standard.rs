@@ -1,5 +1,3 @@
-//! The compute instructions that are always there.
-
 use super::for_tools::MOVED;
 use super::rules::append;
 use super::{Attr, AttrKind, Axes, Elems, ForTools, InParts, Muls, Op, OpDef, Syntax};
@@ -9,14 +7,14 @@ use crate::parse::Signs;
 use crate::rule::Rule;
 use crate::verify::{join, Expected, State, Stored, Transfer};
 
-/// Those that the axis rules describe, one `op` line each. SPEC 3.3 shows the same lines.
+/// One `op` line each. SPEC 3.3 shows the same lines.
 const BY_AXIS_RULES: &str = include_str!("standard.ops");
 
 fn read(text: &str) -> OpDef {
     OpDef::of_text(text, &DTypes::standard(), Signs::One).unwrap_or_else(|e| panic!("{e}"))
 }
 
-/// What only tools ask. An instruction that is not here does divisions, roots or exponentials.
+/// An instruction that is not here does divisions, roots or exponentials.
 fn for_tools(name: &str) -> ForTools {
     let computed = |muls| ForTools { muls, ..ForTools::default() };
     match name {
@@ -33,7 +31,7 @@ fn for_tools(name: &str) -> ForTools {
     }
 }
 
-/// One that is not in `standard.ops`. `broken`: the rules of SPEC 3.3 to report, for the inputs and for the results.
+/// `broken`: the rules of SPEC 3.3 to report, for the inputs and for the results.
 fn def(text: &str, broken: (Rule, Rule)) -> OpDef {
     OpDef { broken, ..read(text) }
 }
@@ -50,7 +48,7 @@ impl OpDef {
         }
     }
 
-    /// Adds an attribute that the text of a definition cannot say.
+    /// For an attribute that the text of a definition cannot say.
     fn and(mut self, key: &'static str, kind: AttrKind) -> OpDef {
         self.syntax = self.syntax.attr(key, kind);
         self
@@ -116,7 +114,7 @@ fn has_entry(c: &Op, made: &[&Type], t: &mut Transfer) {
     }
 }
 
-/// The two that `causal_inf` and `causal_zero` compare.
+/// For `causal_inf` and `causal_zero`, which compare two of them.
 fn numbers_of_entries(made: &[&Type], t: &mut Transfer) {
     for (name, ty) in ["pos", "t"].iter().zip(&made[1..]).filter(|(_, ty)| !ty.elem.is_whole_numbers()) {
         t.bad(Rule::DT5, format!("{name} has numbers of entries, so its element type must be one of whole numbers, such as i32, and not {}", ty.elem));

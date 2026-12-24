@@ -11,7 +11,6 @@ use crate::dtype::Elem;
 use crate::rule::Rule;
 use crate::verify::{Expected, State, Stored, Transfer};
 
-/// Why devices would not have one run of cells each.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum NoRun {
@@ -24,7 +23,7 @@ pub enum NoRun {
 }
 
 impl NoRun {
-    /// What to change in a placement.
+    /// In a placement.
     pub fn help(&self) -> String {
         match self {
             NoRun::Inside { count, axis, cells, .. } if count % cells == 0 => {
@@ -82,7 +81,7 @@ impl State {
     }
 }
 
-/// The product, unless a size is not known or it is too large.
+/// `None` if a size is not known or the product is too large.
 fn product(all: impl IntoIterator<Item = Option<usize>>) -> Option<usize> {
     all.into_iter().try_fold(1usize, |n, k| n.checked_mul(k?))
 }
@@ -112,7 +111,7 @@ pub struct Regroup<'a> {
 }
 
 impl Attr {
-    /// What is regrouped, if this says so. A condition of `rename` is not part of it.
+    /// Without the condition of a `rename`.
     pub fn regroup(&self) -> Option<Regroup<'_>> {
         Some(match self {
             Attr::Renaming { from, to, .. } => Regroup { from: vec![from], to: vec![(to, None)] },
@@ -156,7 +155,7 @@ impl Op {
         Some(Expected::Regrouped { state: s, read: if from.len() > 1 { read } else { vec![] }, made })
     }
 
-    /// The new axes. The first one has all digits.
+    /// The first one has all digits.
     fn regrouped(&self, s: &State, read: &[Axis], to: &[(&Name, Option<usize>)], rule: Rule, t: &mut Transfer) -> Option<Vec<Axis>> {
         let old = &read[0];
         if let Some(a) = read.iter().find(|a| a.size.bound().is_some()) {
@@ -197,7 +196,7 @@ impl Op {
         Some(new)
     }
 
-    /// The element type of the result. Cells that share a scale must still be neighbours along one axis.
+    /// Cells that share a scale must still be neighbours along one axis.
     pub(super) fn elem_of_regroup(&self, made: &Type, t: &mut Transfer) -> Stored {
         let old: &Elem = &made.elem;
         let block = old.dtype.block();

@@ -1,4 +1,4 @@
-//! Canonical output. There is exactly one form and no settings: it is the `Display` of every type.
+//! There is exactly one form and no settings: it is the `Display` of every type.
 
 use crate::ops::{Attr, Op, FROM_OUTSIDE};
 use crate::types::{
@@ -7,7 +7,6 @@ use crate::types::{
 };
 use std::fmt::{Display, Formatter, Result};
 
-/// Joins items with `sep` between them.
 pub(crate) fn list<T: Display>(f: &mut Formatter, items: &[T], sep: &str) -> Result {
     for (i, x) in items.iter().enumerate() {
         if i > 0 {
@@ -18,7 +17,7 @@ pub(crate) fn list<T: Display>(f: &mut Formatter, items: &[T], sep: &str) -> Res
     Ok(())
 }
 
-/// A split: nothing, `/chip`, or `/(node·chip)`.
+/// Nothing, `/chip`, or `/(node·chip)`.
 fn split(f: &mut Formatter, digits: &[Digit]) -> Result {
     match digits {
         [] => Ok(()),
@@ -161,7 +160,7 @@ impl Display for OperandAxis {
     }
 }
 
-/// The instruction without its result: `sort x[tok, hidden] over=hidden`.
+/// Without its result: `sort x[tok, hidden] over=hidden`.
 impl Display for Op {
     fn fmt(&self, f: &mut Formatter) -> Result {
         let s = self.def().syntax();

@@ -6,7 +6,7 @@ use crate::types::{Digit, MarkKind, Name, Placement, Type};
 use crate::verify::{join, Line, State, Transfer};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-/// How a device has made what it holds. The numbers are those of other steps in [`Sums`].
+/// The numbers are those of other steps in [`Sums`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Step {
     /// What a device has before the first stage.
@@ -34,7 +34,7 @@ impl Sums {
         })
     }
 
-    /// What the devices of a group have together. `None` if `order` does not fit (AR6).
+    /// `None` if `order` does not fit (AR6).
     fn sum(&mut self, group: &[usize], order: &ReduceOrder) -> Option<usize> {
         let mut places = order.places()?;
         places.sort_unstable();
@@ -155,11 +155,11 @@ impl Line<'_> {
     }
 }
 
-/// The stages of a sum within a level, the first one first: the groups of devices, and the order in which each group adds.
+/// The first one first: the groups of devices, and the order in which each group adds.
 pub(super) struct Stages<'a>(Vec<(&'a [Vec<usize>], &'a ReduceOrder)>);
 
 impl<'a> Stages<'a> {
-    /// The groups of the stages within a level that lead up to a line.
+    /// Those that lead up to the line, with its own.
     pub(super) fn of(line: &Line<'a>) -> Stages<'a> {
         let (mut chain, mut seen, mut at, mut of) = (vec![], HashSet::new(), Some(line.instr()), None);
         while let Some(i) = at.filter(|i| seen.insert(std::ptr::from_ref(*i))) {
@@ -174,12 +174,12 @@ impl<'a> Stages<'a> {
         Stages(chain)
     }
 
-    /// The devices listed, once for every stage.
+    /// Once for every stage.
     pub(super) fn devices(&self) -> impl Iterator<Item = usize> {
         self.0.iter().flat_map(|(sets, _)| *sets).flatten().copied()
     }
 
-    /// What every device has after these stages: how many times it has each share. `start` is the share of each device.
+    /// How many times every device has each share after these stages. `start` is the share of each device.
     pub(super) fn shares(&self, start: impl Iterator<Item = (usize, usize)>) -> HashMap<usize, BTreeMap<usize, u64>> {
         let mut have: HashMap<_, _> = start.map(|(d, share)| (d, BTreeMap::from([(share, 1u64)]))).collect();
         for (sets, _) in &self.0 {

@@ -2,8 +2,6 @@
 //!
 //! An axis of 8 cells that is cut into two pieces has the digits `(8/4) · 4`: the first says which piece, and the second which cell of it. A
 //! dimension of a tensor is a list of digits, so reshaping only moves digits, and a digit that the tensor has one number of is fixed.
-//!
-//! [`digit`] has what is done with digits alone.
 
 pub(crate) mod digit;
 
@@ -33,7 +31,6 @@ impl Piece {
         self.dims.iter().map(|d| size(d)).collect()
     }
 
-    /// The same cells with another shape.
     pub(crate) fn viewed(&self, shape: &[usize]) -> Option<Piece> {
         let (mut rest, mut dims) = (self.dims.concat(), vec![]);
         for n in shape.iter().rev() {
@@ -44,7 +41,6 @@ impl Piece {
         rest.iter().all(|d| d.count == 1).then(|| Piece { dims, ..self.clone() })
     }
 
-    /// The cells `start .. start + n` along a dimension, which `keep` says whether it stays. `None` if they are not one number of a digit.
     /// Each `step`th cell of a dimension, from `start` on, which is before `step`.
     pub(crate) fn every(&self, dim: usize, start: usize, step: usize) -> Option<Piece> {
         let (outer, inner) = cut(&self.dims[dim], step)?;
@@ -59,6 +55,7 @@ impl Piece {
         Some(p)
     }
 
+    /// The cells `start .. start + n` along a dimension, which `keep` says whether it stays. `None` if they are not one number of a digit.
     pub(crate) fn taken(&self, dim: usize, start: usize, n: usize, keep: bool) -> Option<Piece> {
         if n == 0 || !start.is_multiple_of(n) {
             return None;
@@ -215,7 +212,6 @@ impl Piece {
     }
 }
 
-/// Why pieces do not make a larger one.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Unjoined {
     Other,
@@ -224,7 +220,6 @@ pub(crate) enum Unjoined {
     Numbers(Vec<usize>),
 }
 
-/// Why adding does not give the sum.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Unreduced {
     /// Not parts of one sum.

@@ -1,15 +1,12 @@
-//! Cutting a text into lines: comments, and brackets that go on over several lines.
-
 use crate::error::{Problem, MAX_PROBLEMS};
 use crate::reading::blank;
 use crate::syntax::{Comments, Pos};
 
-/// The deepest nesting of brackets.
 const MAX_BRACKETS: usize = 32;
-/// The most operators in one line. With the limit above, this keeps trees shallow enough to walk by recursion.
+/// In one line. With [`MAX_BRACKETS`], this keeps trees shallow enough to walk by recursion.
 const MAX_OPERATORS: usize = 96;
 
-/// One line, or several that belong together because a bracket is open.
+/// Several lines of the text, if a bracket is open.
 pub(super) struct Line {
     pub(super) start: usize,
     /// Without a comment at the end.
@@ -18,13 +15,13 @@ pub(super) struct Line {
     pub(super) comments: Comments,
 }
 
-/// Text that is kept as it is: without the comments and line ends that can be inside of brackets.
+/// Without the comments and line ends that can be inside of brackets.
 pub(super) fn one_line(text: &str) -> String {
     let words: Vec<&str> = text.lines().flat_map(|l| l.split('#').next().unwrap_or(l).split_whitespace()).collect();
     words.join(" ")
 }
 
-/// Finds the lines. Those with wrong brackets are reported and left out.
+/// Lines with wrong brackets are reported and left out.
 pub(super) fn lines(text: &str, problems: &mut Vec<Problem>) -> (Vec<Line>, Vec<String>) {
     let (mut all, mut above): (Vec<Line>, Vec<String>) = (vec![], vec![]);
     let mut open: Vec<(usize, char)> = vec![];

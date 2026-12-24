@@ -9,7 +9,7 @@ use crate::log::{Arg, Call, Event, Group, Joined, Log, Tensor};
 const TITLE: &str = "moonlet log 1";
 
 impl Log {
-    /// Reads the log of one rank. `file` is for errors.
+    /// `file` is for errors.
     pub(crate) fn parse(file: &str, text: &str) -> Result<Log, Error> {
         let error = |line: usize, reason: LogReason| Error::Log { file: file.into(), line, reason };
         // a rank that was killed can leave a part of a line

@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 pub use super::split::Split;
 
-/// A topology and the program that runs on it: the content of one file.
+/// The content of one file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct System {
     pub topology: Topology,
@@ -29,7 +29,6 @@ pub struct System {
     pub returns: Vec<ValueName>,
 }
 
-/// The program of a [`System`].
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Program {
     /// Levels that the placement uses as several digits.
@@ -38,7 +37,6 @@ pub struct Program {
     pub instrs: Vec<Placed>,
 }
 
-/// An instruction and the binary that executes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Placed {
     pub binary: BinaryName,
@@ -53,17 +51,17 @@ impl System {
         System { topology, ops: vec![], program, returns }
     }
 
-    /// What the topology rules need: the levels of the topology plus the digits this program splits them into.
+    /// Those of the topology, with the digits that this program splits them into.
     pub fn levels(&self) -> Result<Levels, TopologyError> {
         self.program.levels(&self.topology)
     }
 
-    /// Reads the text of one file. `file` is the name to use in errors. An error if the file has named programs; [`SystemFile`] reads those.
+    /// `file` is the name to use in errors. An error if the file has named programs; [`SystemFile`] reads those.
     pub fn parse(file: &str, text: &str) -> Result<System, ParseError> {
         System::parse_with(file, text, &ops::known())
     }
 
-    /// Like [`System::parse`], with another table of instructions than the default one.
+    /// With another table of instructions than the default one.
     pub fn parse_with(file: &str, text: &str, known: &Instructions) -> Result<System, ParseError> {
         let f = SystemFile::parse_with(file, text, known)?;
         let line = f.all().first_program();
@@ -82,7 +80,7 @@ impl System {
 }
 
 impl Program {
-    /// The levels of an unnamed program: those of the topology, with the digits of the `split` lines.
+    /// Of an unnamed program: those of the topology, with the digits of the `split` lines.
     pub(crate) fn levels(&self, topology: &Topology) -> Result<Levels, TopologyError> {
         let mut levels = topology.levels()?;
         for l in &mut levels.levels {
@@ -101,14 +99,14 @@ impl Program {
         Lines::in_block(leaf.as_str(), &self.instrs)
     }
 
-    /// All instructions, also those inside of others, which come directly after the one that they are in.
+    /// Also those inside of others, which come directly after the one that they are in.
     pub fn every(&self) -> Vec<&Placed> {
         let mut all = vec![];
         self.instrs.iter().for_each(|p| p.collect(&mut all));
         all
     }
 
-    /// How many lines of text the instructions have.
+    /// In lines of text.
     pub(crate) fn height(&self) -> usize {
         self.instrs.iter().map(|p| p.instr.height()).sum()
     }
@@ -127,12 +125,12 @@ impl fmt::Display for Placed {
 }
 
 impl Placed {
-    /// The name of this line, for the lines of the same program.
+    /// For the lines of the same program.
     pub fn at(&self) -> InstrRef {
         self.at_in(None)
     }
 
-    /// The name of this line in a file with named programs, of which `section` is its own.
+    /// In a file with named programs, of which `section` is its own.
     pub fn at_in(&self, section: Option<&Name>) -> InstrRef {
         InstrRef { section: section.cloned(), binary: self.binary.clone(), id: self.instr.id.clone() }
     }
@@ -162,7 +160,7 @@ impl Placed {
         self
     }
 
-    /// This instruction and all inside of it, which come directly after the one that they are in.
+    /// Itself, and all inside of it, which come directly after the one that they are in.
     pub fn every(&self) -> Vec<&Placed> {
         let mut all = vec![];
         self.collect(&mut all);
@@ -174,12 +172,12 @@ impl Placed {
         self.instr.bodies.iter().flat_map(|b| &b.lines).for_each(|p| p.collect(all));
     }
 
-    /// Reads one instruction line, without the indentation, that can also use the definitions of its file.
+    /// Without the indentation. `ops` are the definitions of its file.
     pub fn read(line: &str, ops: &[Arc<OpDef>]) -> Result<Placed, ParseReason> {
         Placed::read_with(line, ops, &ops::known())
     }
 
-    /// Like [`Placed::read`], with another table than the default one.
+    /// With another table than the default one.
     pub fn read_with(line: &str, ops: &[Arc<OpDef>], known: &Instructions) -> Result<Placed, ParseReason> {
         let p = read(line, placed(known, ops)).map_err(|e| e.reason)?;
         Ok(Placed { instr: p.instr.alone()?, ..p })
@@ -188,7 +186,7 @@ impl Placed {
 
 impl std::str::FromStr for Placed {
     type Err = ParseReason;
-    /// Reads one instruction line, without the indentation.
+    /// Without the indentation.
     fn from_str(line: &str) -> Result<Placed, ParseReason> {
         Placed::read(line, &[])
     }

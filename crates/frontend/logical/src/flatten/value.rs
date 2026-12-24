@@ -1,5 +1,3 @@
-//! Values: tensors, and groups of them.
-
 use super::stack::Stack;
 use super::Res;
 use crate::error::{shape, Problem};
@@ -14,7 +12,7 @@ pub(super) struct Tensor {
     pub(super) axes: Vec<String>,
     /// `None` in what a type says, if it says none. A value has one.
     pub(super) elem: Option<Stored>,
-    /// If it is a weight: the last part of its name.
+    /// For a weight: the last part of its name.
     pub(super) weight: Option<String>,
     /// Axes of which only some entries exist: `Block over layer[2..5]`.
     pub(super) parts: Vec<(String, (usize, usize))>,
@@ -25,29 +23,28 @@ impl Tensor {
         self.elem.as_ref().expect("a value has an element type")
     }
 
-    /// What to say if neither of two values has all axes of the other. It would be all pairs of cells, which is mostly a forgotten axis.
+    /// It would be all pairs of cells, which is mostly a forgotten axis.
     pub(super) fn apart(&self, y: &Tensor, what: &str, pos: Pos) -> Option<Problem> {
         let within = |p: &Tensor, q: &Tensor| p.axes.iter().all(|a| q.axes.contains(a));
         let message = || format!("{what} needs one side to have all axes of the other. Left is {}, right is {}", shape(&self.axes), shape(&y.axes));
         (!within(self, y) && !within(y, self)).then(|| Problem::error(pos, message()))
     }
 
-    /// The axes of a product before anything is summed: its own, then the others of `y`.
+    /// Before anything is summed: its own, then the others of `y`.
     pub(super) fn all_axes(&self, y: &Tensor) -> Vec<String> {
         self.axes.iter().chain(y.axes.iter().filter(|a| !self.axes.contains(a))).cloned().collect()
     }
 }
 
-/// The axes and the element type of a value.
 pub(super) type Made = (Vec<String>, Stored);
 
 #[derive(Debug, Clone)]
 pub(super) enum Val {
     Tensor(Tensor),
     Group(Rc<Vec<(String, Val)>>),
-    /// What the layers of a `repeat` returned beyond the values they pass on.
+    /// Beyond the values that they pass on.
     Stacked(Stack),
-    /// Came from a mistake that has been reported.
+    /// The mistake has been reported.
     Unknown,
 }
 
@@ -56,7 +53,7 @@ pub(super) fn same_axes(a: &[String], b: &[String]) -> bool {
 }
 
 impl Val {
-    /// All tensors of a value, with their path.
+    /// With their path.
     pub(super) fn leaves(&self, path: &str, f: &mut dyn FnMut(&str, &Tensor)) {
         match self {
             Val::Tensor(t) => f(path, t),
@@ -66,7 +63,6 @@ impl Val {
         }
     }
 
-    /// The same value with other tensors.
     pub(super) fn map(&self, path: &str, f: &mut dyn FnMut(&str, &Tensor) -> Res<Tensor>) -> Res<Val> {
         Ok(match self {
             Val::Tensor(t) => Val::Tensor(f(path, t)?),

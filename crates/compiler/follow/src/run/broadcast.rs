@@ -87,7 +87,7 @@ impl Program {
 }
 
 impl Run<'_> {
-    /// All ranks came to a `broadcast`. `false` if their tensors do not fit each other.
+    /// `false` if the tensors of the ranks do not fit each other.
     pub(super) fn meet_broadcast(&mut self, calls: &[(usize, usize)], places: &[String]) -> bool {
         let of = |(r, k): &(usize, usize)| &self.ranks[*r].started[*k];
         let Some(roots) = calls.iter().map(|c| of(c).root.clone()).collect::<Option<Vec<Root>>>() else { return false };

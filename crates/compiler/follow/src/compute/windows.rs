@@ -5,8 +5,8 @@
 //! aten::convolution(input, weight, stride=[1], padding=[0])     for each window, which rows of x it reads: − − − 0, − − 0 1, − 0 1 2, …
 //! ```
 //!
-//! The system has the same value if one with the same rows, axes and sums is there, see [`crate::system::windows`]. A convolution that is not there
-//! can have more windows than the system: `conv(x)[..., :-3]` takes those away that came with `padding=3`.
+//! The system has the same value if one with the same rows, axes and sums is there. A convolution that is not there can have more windows than the
+//! system: `conv(x)[..., :-3]` takes those away that came with `padding=3`.
 
 use std::collections::BTreeSet;
 use crate::cells::number::elem;
@@ -17,7 +17,7 @@ use crate::piece::digit::{Digit, Dim, cut, merged, size};
 use crate::system::Program;
 use crate::system::windows::{How, Seen, Slid, Source};
 
-/// A value with the same number in new cells before and after it.
+/// `F.pad(x, (1, 1))`: the same number in new cells before and after.
 #[derive(Debug, Clone)]
 pub(crate) struct Padded {
     all: Vec<Piece>,
@@ -39,7 +39,6 @@ enum Of {
     Mean(f64),
 }
 
-/// A convolution or a pooling that is no value of the system.
 #[derive(Debug, Clone)]
 pub(crate) struct Slide {
     x: Vec<Piece>,
@@ -150,7 +149,7 @@ impl Computer<'_> {
         self.read_by(self.call.arg("self").tensor()?, [&kernel, stride, &self.sizes("padding")?, dilation], out, outside)
     }
 
-    /// Some of the windows.
+    /// `conv(x)[..., :-3]`
     fn fewer(&self, out: &Tensor) -> Option<Slide> {
         let Some(Step::Slide(mut x)) = (self.step)(self.call.arg("self").tensor()?) else { return None };
         let ranges = self.ranges(self.op(), &[out]).ok()?;
@@ -160,7 +159,6 @@ impl Computer<'_> {
         Some(x)
     }
 
-    /// The values of the system that are this.
     fn slid(&self, s: &Slide, out: &Tensor) -> Option<Vec<Piece>> {
         let mut found: Vec<Piece> = vec![];
         for x in &s.x {

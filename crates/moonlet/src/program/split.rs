@@ -12,14 +12,12 @@ use winnow::prelude::*;
 /// `split chip = chip⟨4⟩ × chip⟨2⟩`: the first digit is the most significant (outermost) one of the device number.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Split {
-    /// The level that is split.
     pub level: Name,
     /// The n of each digit `⟨n⟩`, most significant first.
     pub parts: Vec<usize>,
 }
 
 impl Split {
-    /// Whether a line at the start of the program has this form.
     pub(crate) fn starts(line: &str) -> bool {
         line.starts_with("split ")
     }

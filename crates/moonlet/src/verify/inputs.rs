@@ -1,5 +1,3 @@
-//! What `load` says about the files that it reads.
-
 use super::{join, Checker, Rule, State};
 use crate::ops::Kind;
 use crate::program::inputs::Loaded;

@@ -8,18 +8,18 @@ use crate::error::TopologyError;
 use crate::types::BinaryName;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-/// The links of a topology, prepared for finding paths.
+/// Prepared for finding paths.
 pub struct Net {
     names: Vec<String>,
-    /// Per element: (neighbour, link number).
+    /// (neighbour, link number), per element.
     near: Vec<Vec<(usize, usize)>>,
-    /// Per link: (kind, bandwidth).
+    /// (kind, bandwidth), per link.
     pub edges: Vec<(String, Option<Bandwidth>)>,
-    /// The bandwidths that occur, fastest first.
+    /// Those that occur, fastest first.
     speeds: Vec<Bandwidth>,
 }
 
-/// One direction of a link: (link number, element it leaves).
+/// (link number, element it leaves).
 pub type Hop = (usize, usize);
 
 impl Net {
@@ -41,7 +41,6 @@ impl Net {
         }
     }
 
-    /// The path from one element to another. An error if there is none.
     pub fn path(&self, from: usize, to: usize) -> Result<Vec<Hop>, TopologyError> {
         let fast = self.speeds.iter().find_map(|s| self.shortest(from, to, |bw| bw >= Some(*s)));
         fast.or_else(|| self.shortest(from, to, |_| true))

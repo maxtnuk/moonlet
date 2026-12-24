@@ -1,20 +1,8 @@
-//! Instructions. The parser, the printer, the verifier and the crates that split, run and count know an instruction only through
-//! the traits of this module, so a new one needs no change in any of them.
+//! Instructions. All other code knows them only through the traits of this module, so a new one needs no change in the parser, the printer,
+//! the verifier or the tools.
 //!
-//! - An [`Op`] is one line, as **data**: the instruction, the values read, and the attributes. Reading, printing and comparing are the same for all.
-//! - An [`Instruction`] is **behaviour**: how its lines are written, and what the result must be. What only some answer is in a
-//!   trait of its own: [`Collective`], for what a group does together. [`Kind`] says which it is.
-//! - An [`OpDef`] is an instruction in one line of text. That is enough for most that compute.
-//!
-//! # Definitions
-//! A definition says the operands, the attributes, the axes of the results, and a **rule** for every axis, i.e. what
-//! happens if the axis is split over devices:
-//!
-//! - *keep*: every piece can be computed alone, and the result is split the same way.
-//! - *sum*: the axis is summed away, so the pieces of the devices are partial sums (`+chip`).
-//! - *whole*: the axis must be neither split nor padded. **An axis without a rule is whole:** slower, never wrong.
-//!
-//! It is the same in Rust and in a system file (`SPEC.md` 1.5, provisional):
+//! An [`Op`] is one line, as data. An [`Instruction`] is behaviour, and most that compute need only an [`OpDef`], which is one line of text. It
+//! has a rule for every axis: keep, sum or whole (`SPEC.md` 1.5, provisional). **An axis without a rule is whole:** slower, never wrong.
 //!
 //! ```
 //! use moonlet::{ops, Op, OpDef};
@@ -25,14 +13,8 @@
 //! assert_eq!(line.axis("over").unwrap().as_str(), "hidden");
 //! ```
 //!
-//! `*` stands for all other axes, which are kept. Every name in braces is an attribute of the instruction that says which axis
-//! is meant.
-//!
-//! # Where instructions come from
-//! - [`standard`](find) ones are always there.
-//! - A file brings definitions with `op` lines. Then every tool can check it, also one that has never heard of the instruction.
-//! - A Rust program can put more into a table ([`Instructions`]) and read with that, or [`register`] them in the default one. Only there can an instruction have code: a definition with
-//!   [`OpDef::with_code`], or another implementation of [`Instruction`]. The repository has a collective made like that in `examples/reduce-scatter`.
+//! A file brings definitions with `op` lines, and then every tool can check it. An instruction with code can only come from a Rust program, which
+//! adds it to a table ([`Instructions`]) or to the default one ([`register`]): `examples/reduce-scatter` is a collective made like that.
 
 use std::collections::BTreeSet;
 use std::sync::Mutex;
@@ -59,7 +41,7 @@ pub(crate) use def::{Axes, Clause, Elems, Pattern, Slot, Var};
 pub(crate) use instruction::{AttrDef, FROM_OUTSIDE};
 pub(crate) use known::change_default;
 
-/// What stands for all axes without a name in a definition.
+/// All axes without a name.
 pub(crate) const REST: &str = "*";
 
 /// Texts live as long as the process, once each: there are only as many as there are different names in definitions.

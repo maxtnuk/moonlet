@@ -1,5 +1,3 @@
-//! The number after `bw=`.
-
 use crate::ir::decimal::{digits, shown};
 use crate::error::BandwidthError;
 use std::fmt;
@@ -32,7 +30,7 @@ pub struct Bandwidth {
 const PLACES: usize = 9;
 
 impl Bandwidth {
-    /// The bytes that pass in one second, for a formula that divides by them.
+    /// For a formula that divides by them.
     pub fn bytes_per_s(self) -> f64 {
         (u128::from(self.whole) * 10u128.pow(PLACES as u32) + u128::from(self.rest)) as f64
     }

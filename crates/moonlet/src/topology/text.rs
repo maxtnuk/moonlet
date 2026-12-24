@@ -1,5 +1,3 @@
-//! Reading and canonical output of topology text.
-
 use super::{Bandwidth, ComputeLine, EdgeLine, ElementIndex, ElementLine, EndIndex, Endpoint, From, IndexStart, InsertLine, LevelLine, Link, MemoryLine, OverrideLine, Shape, Topology};
 use crate::types::{BinaryName, Name};
 use crate::error::{MemoryKindError, ParseError, ParseReason, TopologyError};
@@ -31,7 +29,7 @@ impl Topology {
         Topology::parse_with(file, text, &ops::known())
     }
 
-    /// Like [`Topology::parse`], with another table of kinds of memory and instructions than the default one.
+    /// With another table of kinds of memory and instructions than the default one.
     pub fn parse_with(file: &str, text: &str, known: &Instructions) -> Result<Topology, ParseError> {
         let fail = |line, column, reason| ParseError { file: file.to_string(), line, column, reason, rule: Some(Rule::F1) };
         let mut device = None;
@@ -62,7 +60,7 @@ impl Topology {
         Ok(t)
     }
 
-    /// Chains the level lines starting from the device, innermost first.
+    /// Starting from the device, innermost first.
     fn chain(&self) -> Result<Vec<LevelLine>, TopologyError> {
         let mut rest = self.levels.clone();
         let mut out: Vec<LevelLine> = vec![];
@@ -80,15 +78,15 @@ impl Topology {
 }
 
 impl MemoryLine {
-    /// Reads one line, as a device program has it: `memory dram of chip  dram size=16GiB`. Spacing is free. Whether the level and the memory after
-    /// `from` are there is not checked.
+    /// One line, as a device program has it: `memory dram of chip  dram size=16GiB`. Spacing is free. Whether the level and the memory after `from`
+    /// are there is not checked.
     pub fn read_with(text: &str, known: &Instructions) -> Result<MemoryLine, ParseReason> {
         let words: Vec<_> = text.split_whitespace().collect();
         read(&words.join(" "), preceded("memory ", cut_err(|i: &mut _| memory(known, i)))).map_err(|e| e.reason)
     }
 }
 
-/// Turns a column of the line with runs of spaces collapsed into the column of the line as written.
+/// In the line as written, for a column of the line with runs of spaces collapsed.
 fn column(raw: &str, collapsed: usize) -> usize {
     let (mut seen, mut last) = (0, ' ');
     for (i, c) in raw.chars().enumerate() {
@@ -104,7 +102,7 @@ fn column(raw: &str, collapsed: usize) -> usize {
     raw.chars().count() + 1
 }
 
-/// One line of text with runs of spaces collapsed.
+/// With runs of spaces collapsed.
 fn line<'a>(known: &Instructions) -> impl Parser<&'a str, Line, ErrMode<Fail>> {
     move |i: &mut &'a str| {
         alt((
@@ -257,7 +255,6 @@ fn endpoint(i: &mut &str) -> Res<Endpoint> {
     seq!(Endpoint { base: binary_name, index: index(one) }).parse_next(i)
 }
 
-// ---------------- output ----------------
 
 impl Display for Topology {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {

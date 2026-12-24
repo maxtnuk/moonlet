@@ -22,10 +22,9 @@ use crate::piece::Piece;
 use crate::system::Program;
 use crate::system::chains::{Linear, Reader, moves};
 
-/// A tensor that is a value of the system with numbers that the system does not have for it.
+/// `x * 0.5`, where the system only has `x`.
 #[derive(Debug, Clone)]
 pub(crate) struct Numbers {
-    /// Each piece that x is.
     pub(crate) all: Vec<(Piece, Linear)>,
     pub(crate) elem: String,
     pub(crate) place: String,
@@ -71,7 +70,6 @@ impl Numbers {
 }
 
 impl Computer<'_> {
-    /// The operand, if it is one number.
     pub(crate) fn number(&self, arg: &str) -> Option<f64> {
         match self.call.arg(arg) {
             a @ (Arg::Number(_) | Arg::Bool(_)) => a.number(),
@@ -85,7 +83,6 @@ impl Computer<'_> {
         }
     }
 
-    /// What this tensor is a value of the system with numbers of.
     pub(crate) fn chain(&self, t: &Tensor) -> Option<Vec<(Piece, Linear)>> {
         if let Some(Step::Numbers(n)) = (self.step)(t) {
             return n.all.iter().all(|(p, _)| p.shape() == t.shape).then_some(n.all);
@@ -214,7 +211,6 @@ impl Computer<'_> {
         (!found.is_empty()).then_some(found)
     }
 
-    /// The values of the system that have these numbers.
     pub(super) fn numbered(&self, all: Vec<(Piece, Linear)>, out: &Tensor) -> Known {
         let elem = elem(&out.dtype);
         let mut found = vec![];
@@ -254,7 +250,6 @@ impl Computer<'_> {
         (!all.is_empty()).then_some(Step::Numbers(Numbers { all, ..n }))
     }
 
-    /// A new tensor with one number in all cells.
     pub(crate) fn constant(&self, out: &Tensor) -> Option<Step> {
         let n = match self.op() {
             "zeros" | "zeros_like" | "new_zeros" | "zero_" => 0.0,

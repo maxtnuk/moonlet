@@ -12,7 +12,6 @@ use std::fmt::{Display, Formatter, Result};
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ReduceOrder(Option<Vec<Addend>>);
 
-/// One summand.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Addend {
     /// The value of a device, by its place in the group.
@@ -32,7 +31,7 @@ impl ReduceOrder {
         ReduceOrder(Some((0..n).map(Addend::Place).collect()))
     }
 
-    /// The list `all`. `None` if it or an inner one is empty.
+    /// `None` if a list is empty.
     pub fn of(all: Vec<Addend>) -> Option<ReduceOrder> {
         Some(ReduceOrder(Some(match Addend::canonical(all)? {
             Addend::Sum(all) => all,
@@ -40,12 +39,12 @@ impl ReduceOrder {
         })))
     }
 
-    /// The list. `None` for `any`.
+    /// `None` for `any`.
     pub fn list(&self) -> Option<&[Addend]> {
         self.0.as_deref()
     }
 
-    /// Whether it is `[0 1 … n-1]` for the number of its places.
+    /// For the number of its places: `[0 1 … n-1]`.
     pub fn is_up(&self) -> bool {
         self.list().is_some_and(|all| all.iter().enumerate().all(|(k, a)| *a == Addend::Place(k)))
     }
@@ -57,7 +56,7 @@ impl ReduceOrder {
         Some(all)
     }
 
-    /// Adds in this order: `value` gives that of a place. `None` for `any`.
+    /// `value` gives that of a place. `None` for `any`.
     pub fn fold<T>(&self, value: &mut impl FnMut(usize) -> T, add: &mut impl FnMut(T, T) -> T) -> Option<T> {
         sum(self.list()?, value, add)
     }
@@ -79,7 +78,7 @@ fn sum<T>(all: &[Addend], value: &mut impl FnMut(usize) -> T, add: &mut impl FnM
 }
 
 impl Addend {
-    /// The one way in which this sum is written.
+    /// `[1 [3 2]]` → `[2 3 1]`, and `[[3 2] [1 0]]` → `[[0 1] [2 3]]`.
     fn canonical(all: Vec<Addend>) -> Option<Addend> {
         let mut total: Option<Addend> = None;
         for a in all {
@@ -92,8 +91,7 @@ impl Addend {
         total
     }
 
-    /// The sum of two summands. What has more brackets inside one another is first, else what has the smallest number. If both have as many, they
-    /// are two inner lists, else the second one goes on with the list of the first.
+    /// If both have as many brackets inside one another, they are two inner lists, else the second one goes on with the list of the first.
     fn joined(self, o: Addend) -> Addend {
         let (deep_a, deep_b) = (self.depth(), o.depth());
         let (first, second) = if deep_a > deep_b || deep_a == deep_b && self.least() <= o.least() { (self, o) } else { (o, self) };
@@ -106,7 +104,7 @@ impl Addend {
         }
     }
 
-    /// How many brackets are inside one another. In the canonical form, no summand of a list has more than the first.
+    /// Of brackets inside one another. In the canonical form, no summand of a list has more than the first.
     fn depth(&self) -> usize {
         match self {
             Addend::Place(_) => 0,

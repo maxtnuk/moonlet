@@ -13,8 +13,8 @@ use moonlet::{Decimal, Name, OpDef};
 use std::fmt;
 use std::sync::Arc;
 
-/// Where something stands in the text, in bytes, for error messages. A front end that builds the types itself uses
-/// [`Pos::NONE`]. Two positions are always equal, so that files can be compared by content.
+/// In bytes. A front end that builds the types itself uses [`Pos::NONE`]. Two positions are always equal, so that files can be compared by
+/// content.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Pos(pub(crate) Option<usize>);
 
@@ -36,14 +36,13 @@ impl PartialEq for Pos {
 
 impl Eq for Pos {}
 
-/// Words with a meaning in the grammar. They cannot be names.
+/// They cannot be names.
 pub const RESERVED: [&str; 15] = ["and", "convert", "cut", "dim", "flatten", "join", "over", "params", "rename", "repeat", "return", "same", "shift", "unflatten", "where"];
 
-/// The longest name, in characters.
+/// In characters.
 pub const MAX_NAME: usize = 128;
 
-/// The name of an axis, value, function, group of weights or operation: a [`Name`] of the IR, but not starting with a
-/// digit, at most [`MAX_NAME`] characters, and not one of the [`RESERVED`] words.
+/// A [`Name`] of the IR, but not starting with a digit, at most [`MAX_NAME`] characters, and not one of the [`RESERVED`] words.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ident {
     name: String,
@@ -51,7 +50,6 @@ pub struct Ident {
 }
 
 impl Ident {
-    /// `None` if `name` is not a valid name.
     pub fn new(name: &str) -> Option<Ident> {
         let ok = name.chars().all(Name::allows)
             && name.chars().next().is_some_and(|c| !c.is_ascii_digit())
@@ -74,20 +72,16 @@ impl fmt::Display for Ident {
     }
 }
 
-/// Comments, without the `#`.
+/// Without the `#`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Comments {
-    /// The lines above.
     pub above: Vec<String>,
-    /// At the end of the line.
     pub after: Option<String>,
 }
 
-/// A whole model.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct File {
     pub items: Vec<Item>,
-    /// Comments after the last item.
     pub end: Vec<String>,
 }
 
@@ -109,7 +103,6 @@ pub enum ItemKind {
     Storage(Pos, String),
 }
 
-/// The size of an axis.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Dim {
     pub axis: Ident,
@@ -125,7 +118,7 @@ pub enum DimSize {
     Symbolic(String),
 }
 
-/// A named group of weights: `params Mlp:` and the lines below it.
+/// `params Mlp:` and the lines below it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Params {
     pub name: Ident,
@@ -182,7 +175,7 @@ pub struct Layers {
 pub struct Function {
     pub name: Ident,
     pub inputs: Vec<Input>,
-    /// The types of the results, if they are written down.
+    /// Empty if the head does not say them.
     pub returns: Vec<Type>,
     pub body: Vec<Statement>,
 }
@@ -271,9 +264,7 @@ pub enum ExprKind {
 /// Which entries of an axis the windows of `window` have: entry `k` of window `n` is entry `n * stride + k * dilation - before`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Reach {
-    /// How far one window is from the next one.
     pub stride: usize,
-    /// How far one entry of a window is from the next one.
     pub dilation: usize,
     /// How many entries that do not exist the windows can have before the first one, and after the last one.
     pub before: usize,
@@ -290,7 +281,7 @@ impl Reach {
     /// The words of the text, and the number that each has if it is not there.
     pub(crate) const WORDS: [(&str, usize); 4] = [("stride", 1), ("dilation", 1), ("before", 0), ("after", 0)];
 
-    /// In the order of the words.
+    /// In the order of [`Reach::WORDS`].
     pub(crate) fn numbers(&self) -> [usize; 4] {
         [self.stride, self.dilation, self.before, self.after]
     }
@@ -299,7 +290,7 @@ impl Reach {
         [&mut self.stride, &mut self.dilation, &mut self.before, &mut self.after].into_iter().nth(word).expect("one of the words")
     }
 
-    /// How many entries of the axis lie between the first and the last one of a window, with both.
+    /// With the first and the last one.
     pub(crate) fn span(&self, by: usize) -> Option<usize> {
         by.checked_sub(1)?.checked_mul(self.dilation)?.checked_add(1)
     }
@@ -336,7 +327,6 @@ impl Named {
         let name = if RESERVED.contains(&key) { Ident { name: key.to_string(), pos: Pos::NONE } } else { Ident::new(key)? };
         Some(Named { name, value })
     }
-    /// The axis in the value, if there is one.
     pub fn axis(&self) -> Option<&Ident> {
         match &self.value {
             NamedValue::Axis(axis) | NamedValue::NewAxis { axis, .. } => Some(axis),

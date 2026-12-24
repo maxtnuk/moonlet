@@ -10,7 +10,7 @@ use moonlet::{Attr, Decimal, Name, Op, OpDef, Operand, OperandAxis, Type, ValueN
 use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock};
 
-/// The standard instructions that a file can call. The others are what the compiler writes for the grammar, or makes itself.
+/// The other standard instructions are what the compiler writes for the grammar, or makes itself.
 const CALLED: [&str; 14] = ["amax", "cos", "exp", "log", "maximum", "minimum", "rmsnorm", "rotate_half", "silu", "sin", "softmax", "sqrt", "sum", "topk"];
 
 /// Those that it writes with a sign, or as `maximum(x, 0)` and `minimum(x, 0)`, and that are an [`Op`](crate::flat::Compute::Op) in the flat form.
@@ -29,35 +29,32 @@ fn definitions<const N: usize>(names: [&'static str; N]) -> BTreeMap<&'static st
     names.into_iter().map(|name| (name, Arc::new(def(name)))).collect()
 }
 
-/// The definitions of the standard instructions that a file does not write with their name.
 pub(crate) fn signs() -> &'static BTreeMap<&'static str, Arc<OpDef>> {
     &SIGNS
 }
 
-/// The definitions of the standard instructions that fill the cells which a condition leaves out, by name.
 pub(crate) fn causal() -> &'static BTreeMap<&'static str, Arc<OpDef>> {
     &CAUSAL
 }
 
-/// The definitions of operations that are often needed and are not standard, for help: a file that calls one has to have its line.
+/// Often needed, but not standard, for help: a file that calls one has to have its line.
 pub const LINES: [&str; 1] = ["sort x{*, over} -> {*, over} whole over"];
 
-/// Those that every file can call, by name.
 pub fn standard() -> &'static BTreeMap<&'static str, Arc<OpDef>> {
     &STANDARD
 }
 
-/// The definition of an operation of [`LINES`], as an `op` line has it.
+/// From [`LINES`].
 pub fn line(name: &str) -> Option<&'static str> {
     LINES.into_iter().find(|l| l.split(' ').next() == Some(name))
 }
 
-/// The number that is meant if a call does not say it.
+/// If a call does not say it.
 pub fn usual(op: &str, key: &str) -> Option<Decimal> {
     ((op, key) == ("rmsnorm", "eps")).then(|| Decimal::new(1e-5).expect("a number above 0"))
 }
 
-/// How to call it: `softmax(x, over=<axis>)`. What is in brackets can be left out, and is this then.
+/// `softmax(x, over=<axis>)`. What is in brackets can be left out, and is this then.
 pub fn usage(def: &OpDef) -> String {
     let mut s = format!("{}({}", def.name(), def.operands().map(|n| n.as_str()).collect::<Vec<_>>().join(", "));
     for (key, kind) in def.attributes() {

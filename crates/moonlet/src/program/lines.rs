@@ -1,20 +1,20 @@
-//! The canonical order of lines (SPEC 1.2).
+//! See SPEC 1.2.
 
 use crate::system::Placed;
 use crate::types::{BinaryName, InstrId, Name};
 use std::collections::{BTreeMap, HashMap};
 
-/// The instructions of all programs of a file, one program after the other.
+/// So that one number names a line of any program.
 pub(crate) struct Lines<'a> {
     /// (program, instruction)
     pub(super) items: Vec<(usize, &'a Placed)>,
-    /// The binary that computes, per program.
+    /// Per program.
     pub(super) leaves: Vec<&'a str>,
     pub(super) names: Vec<Option<&'a Name>>,
 }
 
 impl Lines<'_> {
-    /// The canonical order of lines that belong together: a program, or the lines inside of an instruction.
+    /// Of a program, or of the lines inside of an instruction.
     pub(crate) fn in_block(leaf: &str, lines: &[Placed]) -> Vec<usize> {
         Lines { items: lines.iter().map(|p| (0, p)).collect(), leaves: vec![leaf], names: vec![None] }.order()
     }
@@ -29,7 +29,7 @@ impl Lines<'_> {
         if again == queues { once } else { merge(&again, waits, &readers) }
     }
 
-    /// The instructions of every binary, in the order of `seq`: the leaf last, then in the order of the programs, then by name.
+    /// In the order of `seq`: the leaf last, then in the order of the programs, then by name.
     fn queues(&self, seq: impl Iterator<Item = usize>) -> Vec<Vec<usize>> {
         let mut queues: BTreeMap<(bool, usize, &BinaryName), Vec<usize>> = BTreeMap::new();
         for i in seq {
@@ -39,7 +39,7 @@ impl Lines<'_> {
         queues.into_values().collect()
     }
 
-    /// For how many instructions each one waits, and which ones wait for it. An after that names a missing one (F5) is not waited for.
+    /// For how many each one waits, and which ones wait for it. An after that names a missing one (F5) is not waited for.
     fn waiting(&self) -> (Vec<usize>, Vec<Vec<usize>>) {
         let n = self.items.len();
         let mut by_id: HashMap<(usize, &BinaryName, &InstrId), Vec<usize>> = HashMap::with_capacity(n);
@@ -60,7 +60,7 @@ impl Lines<'_> {
     }
 }
 
-/// Always takes the first instruction of a queue that waits for nothing more, from the first queue that has one.
+/// Takes from the first queue whose first instruction waits for nothing more.
 fn merge(queues: &[Vec<usize>], mut waits: Vec<usize>, readers: &[Vec<usize>]) -> Vec<usize> {
     let n = waits.len();
     let (mut out, mut done) = (Vec::with_capacity(n), vec![false; n]);

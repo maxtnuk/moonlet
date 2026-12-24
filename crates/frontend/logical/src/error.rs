@@ -1,26 +1,21 @@
-//! Errors and warnings, and how they are shown.
-
 use crate::syntax::Pos;
 use moonlet::Name;
 use std::fmt::Write;
 
-/// Reading and checking stop after this many problems.
+/// Reading and checking stop after this many.
 pub const MAX_PROBLEMS: usize = 100;
 
-/// One mistake, or one thing that is probably a mistake.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Problem {
-    /// A warning does not stop anything.
     pub warning: bool,
     pub pos: Pos,
     pub message: String,
-    /// How to repair it.
     pub help: Vec<String>,
     /// The calls that led here, innermost first: the function called, and where.
     pub calls: Vec<(String, Pos)>,
 }
 
-/// Where a [`Pos`] is in a text, for programs that show problems in their own way. All numbers count characters.
+/// For programs that show problems in their own way. All numbers count characters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Place {
     /// From 1.
@@ -32,24 +27,23 @@ pub struct Place {
 }
 
 impl Pos {
-    /// `text` is what was read. `None` for [`Pos::NONE`].
+    /// `None` for [`Pos::NONE`].
     pub fn place(self, text: &str) -> Option<Place> {
         let (line, column, all) = place(text, self.byte()?);
         let rest = || all.chars().skip(column - 1);
         let length = rest().take_while(|c| Name::allows(*c)).count().max(rest().take(1).count());
         Some(Place { line, column, length })
     }
-    /// The number of the line and what it says, as messages show it. `None` for [`Pos::NONE`].
+    /// `None` for [`Pos::NONE`].
     pub fn line(self, text: &str) -> Option<(usize, String)> {
         let (n, column, line) = place(text, self.byte()?);
         Some((n, window(line, column).0))
     }
 }
 
-/// The longest part of a source line that is shown, in characters.
 const WIDTH: usize = 120;
 
-/// Line and column from 1, in characters, and the line.
+/// Line and column from 1, in characters, and the text of the line.
 fn place(text: &str, byte: usize) -> (usize, usize, &str) {
     let mut at = byte.min(text.len());
     while !text.is_char_boundary(at) {
@@ -60,7 +54,6 @@ fn place(text: &str, byte: usize) -> (usize, usize, &str) {
     (text[..at].matches('\n').count() + 1, text[start..at].chars().count() + 1, text[start..end].trim_end())
 }
 
-/// The part of a line around a column, and where the column is in it.
 fn window(line: &str, column: usize) -> (String, usize) {
     let indent = line.chars().take_while(|c| c.is_whitespace()).count().min(column - 1);
     let from = if column - indent > WIDTH * 2 / 3 { column - WIDTH / 2 } else { indent };
@@ -79,13 +72,11 @@ impl Problem {
     pub fn error(pos: Pos, message: impl Into<String>) -> Problem {
         Problem { warning: false, pos, message: message.into(), help: vec![], calls: vec![] }
     }
-    /// Adds a line that says how to repair it.
     pub fn help(mut self, help: impl Into<String>) -> Problem {
         self.help.push(help.into());
         self
     }
-    /// Several lines: the place and the message, the line of the source, help, and the calls that led there.
-    /// `file` is the name to show, and `text` what was read.
+    /// `file` is only a name to show, and `text` is what was read.
     pub fn show(&self, file: &str, text: &str) -> String {
         let mut s = String::from(file);
         let at = self.pos.byte().map(|b| place(text, b));
@@ -114,7 +105,6 @@ pub(crate) fn shape(axes: &[String]) -> String {
     format!("{{{}}}", some(axes.iter().map(|a| a.as_str())))
 }
 
-/// A list for a message, not longer than is useful.
 pub(crate) fn some<'a>(all: impl Iterator<Item = &'a str>) -> String {
     let all: Vec<&str> = all.collect();
     let s = all[..all.len().min(16)].join(", ");

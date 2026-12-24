@@ -115,7 +115,6 @@ impl Seen {
         Seen { of: self.of, axes: self.axes.iter().map(|(a, s)| (a.clone(), source(s))).collect() }
     }
 
-    /// The axes of the result that it has.
     pub(crate) fn seen(&self) -> BTreeSet<String> {
         self.axes.iter().flat_map(|(_, s)| match s {
             Source::Axis(all) => all.iter().map(|a| a.0.clone()).collect::<Vec<_>>(),
@@ -124,7 +123,6 @@ impl Seen {
     }
 }
 
-/// What is done with the cells that are read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum How {
     Read,
@@ -236,7 +234,6 @@ impl Slid {
         self.reads.iter().flat_map(|r| &r.axes).any(|(_, s)| matches!(s, Source::Rows(_)))
     }
 
-    /// The axes of the value.
     fn seen(&self) -> BTreeSet<String> {
         self.reads.iter().flat_map(Seen::seen).filter(|a| !self.over.contains(a)).collect()
     }

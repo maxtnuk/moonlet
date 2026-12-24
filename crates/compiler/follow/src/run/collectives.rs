@@ -105,7 +105,6 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// All ranks of a group came to a collective.
     fn meet(&mut self, calls: &[(usize, usize)]) {
         let of = |(r, k): &(usize, usize)| &self.ranks[*r].started[*k];
         let first = of(&calls[0]);

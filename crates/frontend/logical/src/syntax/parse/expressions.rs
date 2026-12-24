@@ -1,5 +1,3 @@
-//! Expressions.
-
 use super::elem;
 use super::words::{axes, constant, decimal, digit_first, entry, ident, layers, list, name, need_arrow, number, raw, size, word};
 use crate::reading::{need, not, space, t, yes, Fail, In, Res, Why};
@@ -29,7 +27,6 @@ pub(super) fn expr(i: &mut In) -> Res<Expr> {
     }
 }
 
-/// An expression that has to come here.
 pub(super) fn value<'a>(what: &'static str) -> impl Parser<In<'a>, Expr, ErrMode<Fail>> {
     cut_err(expr).context(Why::Want(what))
 }
@@ -233,7 +230,7 @@ pub(super) fn rename(i: &mut In, at: usize) -> Res<Expr> {
     Ok(node(at, ExprKind::Rename { value, from, to, only }))
 }
 
-/// The value of `unflatten`, `flatten` or `cut`, and whether it is written as in the flat form: `unflatten x {hidden → head:4, hd:2}`.
+/// With whether it is written as in the flat form: `unflatten x {hidden → head:4, hd:2}`.
 pub(super) fn regrouped(i: &mut In) -> Res<(Box<Expr>, &'static str)> {
     if yes(i, "(")? {
         let value = Box::new(value("a value").parse_next(i)?);

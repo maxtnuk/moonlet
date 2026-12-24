@@ -4,24 +4,23 @@ use crate::ops::Kind;
 use crate::types::{Axis, FileAxis, Instr, Layer, Name, Size, Type, ValueName};
 use std::ops::Range;
 
-/// The input that a `load` reads. In `load w[layer:4=0, h] ← ext → w@0 : {h:8/chip} f32` it is `{layer:4, h:8/chip} f32`, and the entry
-/// is 0 of `layer`.
+/// For `load w[layer:4=0, h] ← ext → w@0 : {h:8/chip} f32` it is `{layer:4, h:8/chip} f32`, and the entry is 0 of `layer`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Loaded<'a> {
     pub source: &'a ValueName,
-    /// The type of the whole input. It is divided as the result is.
+    /// Of the whole input. It is divided as the result is.
     pub ty: Type,
     /// Which of its axes the result does not have, by their numbers, and the entry that is read. Empty if the input is read whole.
     pub entry: Vec<(usize, Layer)>,
 }
 
 impl Instr {
-    /// What it reads, if it is a `load`.
+    /// `None` if this is no `load`.
     pub fn loaded(&self) -> Option<Loaded<'_>> {
         self.loaded_as(&self.out.ty)
     }
 
-    /// The same if its result had this type, such as the one with padding that a `pad` makes of it.
+    /// As if its result had this type, such as the one with padding that a `pad` makes of it.
     pub fn loaded_as(&self, result: &Type) -> Option<Loaded<'_>> {
         let Kind::Load { source, file, .. } = self.op.kind() else { return None };
         let mut ty = result.clone();
@@ -43,25 +42,24 @@ impl Instr {
 }
 
 impl Loaded<'_> {
-    /// The same in a round of the loops around the line, of which `number` says the number.
+    /// `number` says the number of the round, for the loops around the line.
     pub fn in_rounds(self, number: impl Fn(&Name) -> Option<usize>) -> Self {
         Loaded { entry: self.entry.into_iter().map(|(k, at)| (k, at.in_rounds(&number))).collect(), ..self }
     }
 
-    /// The numbers of the entries. `None` if one of them is that of a loop.
+    /// `None` if one of them is that of a loop.
     pub fn numbers(&self) -> Option<Vec<(usize, usize)>> {
         self.entry.iter().map(|(k, at)| if let Layer::Number(n) = at { Some((*k, *n)) } else { None }).collect()
     }
 }
 
-/// The cells of the input that a device reads: `own` along the axes that the result has, and one entry along the others. `own` has all axes of the
-/// input; what it says about those of `entry` does not count.
+/// The cells that a device reads: `own` along the axes that the result has, and one entry along the others. `own` has all axes of the input;
+/// what it says about those of `entry` does not count.
 pub fn at_entry(mut own: Vec<Range<usize>>, entry: &[(usize, usize)]) -> Vec<Range<usize>> {
     entry.iter().for_each(|(k, n)| own[*k] = *n..n + 1);
     own
 }
 
-/// The shape of what is read, without the axes of `entry`.
 pub fn without_entry(shape: &[usize], entry: &[(usize, usize)]) -> Vec<usize> {
     shape.iter().enumerate().filter(|(k, _)| entry.iter().all(|e| e.0 != *k)).map(|(_, n)| *n).collect()
 }

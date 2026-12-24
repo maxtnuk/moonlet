@@ -1,5 +1,4 @@
-//! `cut` and `join`: one axis becomes several values, one after the other, or several values become one along an axis. What is checked
-//! here holds for every machine.
+//! What is checked here holds for every machine.
 
 use super::body::{Scope, Work};
 use super::value::{Tensor, Val};
@@ -103,7 +102,6 @@ impl<'a> Checker<'a> {
         self.make(w, &new.clone(), e.pos, (made, elem), reads, move |_, r| Compute::Join { inputs: r.to_vec(), from: old.clone(), to: new.clone() })
     }
 
-    /// The element type of a value whose axis `old` is `new` in the result.
     fn along_new(&mut self, sc: &Scope, pos: Pos, elem: &Stored, old: &str, new: &str) -> Res<Stored> {
         let mut elem = elem.clone();
         if elem.dtype.whole_scale() {

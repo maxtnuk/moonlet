@@ -1,12 +1,7 @@
-//! Core of Moonlet: types for instructions, values and distribution state, a strict parser ([`parse`]), the
-//! canonical printer ([`mod@print`]) and a static verifier ([`mod@verify`]).
+//! The IR of Moonlet: its types, a strict parser ([`parse`]), the canonical printer ([`mod@print`]) and a static verifier ([`mod@verify`]).
 //!
-//! The grammar and the rules are defined in `SPEC.md` at the root of the repository.
-//!
-//! A program is one file, a [`System`]: a [`mod@topology`], and the instructions with the binary that executes each.
-//!
-//! This crate does not execute anything, does not choose where or in how many stages to communicate, and reads no
-//! environment variables.
+//! `SPEC.md` at the root of the repository defines the grammar and the rules. Nothing here runs a program, chooses where or in how many
+//! stages to communicate, or reads environment variables.
 //!
 //! ```
 //! use moonlet::System;
@@ -83,7 +78,6 @@ pub use text::{parse, print};
 pub use topology::Topology;
 pub use types::*;
 
-/// Runs the Rust example of the README.
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
 struct Readme;

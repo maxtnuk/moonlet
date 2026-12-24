@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Flat {
-    /// Axes whose size is not a number, and the text that describes it.
+    /// Axes whose size is not a number, and the text that describes it: `R`.
     pub symbolic: Vec<(String, String)>,
     /// Axes whose size is known only when the program starts, and the most that it can be. Sorted by name, like `sizes`.
     pub bounds: Vec<(String, usize)>,
@@ -63,7 +63,6 @@ pub struct Written(pub Vec<LineName>);
 /// A name to the left of a `=`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LineName {
-    /// The function that the line is in.
     pub function: String,
     pub name: String,
     /// Of the name. A function can use one name in several lines, for different values.
@@ -86,11 +85,10 @@ impl PartialEq for Written {
 
 impl Eq for Written {}
 
-/// A tensor.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Value {
     pub name: String,
-    /// The axes and their sizes. `None` if the size is not known, or has only a bound.
+    /// `None` if the size is not known, or has only a bound.
     pub axes: Vec<(String, Option<usize>)>,
     pub elem: Elem,
 }
@@ -109,7 +107,7 @@ pub struct FlatInput {
 }
 
 impl FlatInput {
-    /// Whether the function gets it by itself, and not in a group of weights such as `p.w`.
+    /// Not in a group of weights, such as `p.w`.
     pub fn is_direct(&self) -> bool {
         is_direct(&self.path)
     }
@@ -123,7 +121,7 @@ impl FlatInput {
     }
 }
 
-/// Whether this is the path of an input that a function gets by itself: `w`, and not `p.w`.
+/// `w`, and not `p.w`.
 pub(crate) fn is_direct(path: &str) -> bool {
     !path.contains('.')
 }
@@ -133,7 +131,7 @@ pub struct Step {
     /// One, except for operations with several results.
     pub outputs: Vec<Value>,
     pub compute: Compute,
-    /// The layer this step was written out for, if layers were written out one by one: `("layer", 3)`.
+    /// If layers were written out one by one: `("layer", 3)`.
     pub layers: Vec<(String, usize)>,
     /// Of the operator or the name of the operation.
     pub site: Site,
@@ -141,7 +139,6 @@ pub struct Step {
     pub written: Vec<Written>,
 }
 
-/// What a step computes from the values it names.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Compute {
     Contract { left: String, right: String, over: Vec<String> },
@@ -149,7 +146,7 @@ pub enum Compute {
     Add(String, String),
     /// The product of each cell of one with each of the other that matches it along the axes that both have.
     Outer(String, String),
-    /// The number of each entry of an axis, from 0.
+    /// From 0.
     Position { axis: String },
     /// A call of an instruction that has a definition ([`crate::ops`]). `attrs` are all of its attributes, in the order of
     /// [`OpDef::attributes`], also those that the call did not say.
@@ -188,7 +185,7 @@ pub enum Until {
 }
 
 impl Compute {
-    /// The names of the values that it reads, in the order of its text.
+    /// In the order of the text.
     pub fn reads(&self) -> Vec<&str> {
         match self {
             Compute::Contract { left, right, .. } => vec![left, right],
@@ -207,7 +204,7 @@ impl Compute {
         }
     }
 
-    /// The function that it calls for every layer, and the axis of these.
+    /// The function, and the axis of the layers.
     pub fn repeats(&self) -> Option<(&String, &String)> {
         match self {
             Compute::Repeat { function, axis, .. } | Compute::Loop { function, axis, .. } => Some((function, axis)),
@@ -217,7 +214,7 @@ impl Compute {
 }
 
 impl Flat {
-    /// The definitions that the text needs, because not every file can call them. Sorted by name.
+    /// What the text has to define, because not every file can call it. Sorted by name.
     pub fn definitions(&self) -> Vec<&Arc<OpDef>> {
         let all = self.functions.iter().flat_map(|g| &g.steps).filter_map(|s| if let Compute::Op { def, .. } = &s.compute { Some((def.name(), def)) } else { None });
         let all: BTreeMap<_, _> = all.filter(|(name, _)| !standard().contains_key(name) && !signs().contains_key(name) && !causal().contains_key(name)).collect();

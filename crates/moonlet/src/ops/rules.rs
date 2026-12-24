@@ -1,12 +1,9 @@
-//! The results of an instruction, from the rules of its definition.
-
 use super::{AttrKind, AxisRule, Elems, Op, OpDef, REST};
 use crate::rule::Rule;
 use crate::types::{Axis, Digit, Operand, Size, Type};
 use crate::verify::{Expected, State, Stored, Transfer};
 
 impl Elems {
-    /// The element type of the results.
     pub(super) fn stored(self, op: &Op, made: &[&Type], t: &mut Transfer) -> Stored {
         let numbers = match self {
             Elems::Written => return Stored::Any,
@@ -29,7 +26,6 @@ impl Elems {
 }
 
 impl OpDef {
-    /// The results that the definition demands for inputs of the types `made`.
     pub(super) fn infer(&self, c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
         let mut all = self.by_rules(c, made, t)?.into_iter();
         let first = all.next()?;
@@ -139,9 +135,8 @@ impl OpDef {
     }
 }
 
-/// The digits over which the results are partial sums because operands are. `linear` lists the operands that can be, together. `None`
-/// if the sum of what the devices compute would not be the result: for a digit, exactly the operands of one list must be partial
-/// sums, and it must not split any other.
+/// `linear` lists the operands that can be partial sums together. `None` if the sum of what the devices compute would not be the result: for a
+/// digit, exactly the operands of one list must be partial sums, and it must not split any other.
 fn still_partial(linear: &[Vec<usize>], inputs: &[State]) -> Option<Vec<Digit>> {
     let mut all: Vec<Digit> = vec![];
     for d in inputs.iter().flat_map(|s| &s.partial) {

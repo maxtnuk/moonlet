@@ -52,7 +52,6 @@ pub(crate) fn merged(digits: impl IntoIterator<Item = Digit>) -> Dim {
     out
 }
 
-/// The same with the fewest digits.
 pub(crate) fn merged_fixed(fixed: impl IntoIterator<Item = (Digit, usize)>) -> Fixed {
     // which of the copies it is does not matter
     let mut all: Vec<(Digit, usize)> = fixed.into_iter().filter(|(d, _)| d.count > 1 && !d.is_copy()).collect();

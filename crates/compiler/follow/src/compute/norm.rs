@@ -39,7 +39,6 @@ pub(crate) struct Norm {
 }
 
 impl Computer<'_> {
-    /// Whether the system has an rmsnorm of this value.
     fn read_by_norm(&self, of: Id) -> bool {
         self.program.whole.all().iter().any(|e| matches!(e.op.as_str(), "rmsnorm" | "sumsq") && e.reads.contains(&of))
     }
@@ -63,7 +62,6 @@ impl Computer<'_> {
         (!x.is_empty() && matches!(elem(&t.dtype), "f32" | "f64")).then_some(Norm { x, stage: Stage::Squares, eps: None })
     }
 
-    /// The step that this operation makes, if it is one.
     pub(crate) fn norm_step(&self, out: &Tensor) -> Option<Norm> {
         let (own, other) = (self.call.arg("self"), self.call.arg("other"));
         let op = self.op().trim_end_matches('_');
@@ -111,7 +109,7 @@ impl Computer<'_> {
         (!s.x.is_empty()).then_some(s)
     }
 
-    /// The last operation, if it is one: `x` times or divided by a step that was made from the same cells of the same `x`.
+    /// `x` times or divided by a step that was made from the same cells of the same `x`.
     pub(crate) fn norm_end(&self, out: &Tensor) -> Option<Known> {
         let (a, b) = (self.call.arg("self").tensor()?, self.call.arg("other").tensor()?);
         let (x, step) = match self.op().trim_end_matches('_') {

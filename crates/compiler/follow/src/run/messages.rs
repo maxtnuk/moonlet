@@ -45,7 +45,6 @@ impl Rank {
         self.started.iter().enumerate().any(|(k, s)| s.message().is_some() && !self.did.contains_key(&k))
     }
 
-    /// Whether it waited for its call `a` before it began `b`.
     fn waited_before(&self, a: usize, b: usize) -> bool {
         let (a, b) = (self.started[a].work, self.started[b].work);
         let waited = self.log.events.iter().position(|e| matches!(e, Event::Waited { work } if *work == a));

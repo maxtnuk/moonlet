@@ -95,7 +95,6 @@ impl<'a> Filled<'a> {
         Filled { program, size, round, number, budget, values: RefCell::new(HashMap::new()) }
     }
 
-    /// The cells of a piece of a value.
     pub(crate) fn piece(&self, p: &Piece) -> Option<Cells> {
         if !p.sums.is_empty() {
             return None;

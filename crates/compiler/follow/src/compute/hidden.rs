@@ -84,7 +84,6 @@ impl Computer<'_> {
 }
 
 impl Cells {
-    /// Whether all cells from `n` on along `dim` are hidden.
     fn hides_after(&self, dim: usize, n: usize) -> bool {
         indices(&self.shape).filter(|i| i[dim] >= n).all(|i| self.at(&i).0 != 0.0)
     }
@@ -96,10 +95,9 @@ mod tests {
     use crate::cells::tests::made;
     use test_case::test_case;
 
-    /// An attention with 5 tokens on two ranks, or with 3, of which one rank has a single one. The ranks pad the keys with `pad[0]` and the values with `pad[1]`, and gather them as `%20` and `%21`. `%1`:
-    /// the own queries; `%6`: which keys are after them; `%30`: what they get. `«N»`: how many queries a rank has;
-    /// `«T»`: how many tokens there are, and `«P»` with the padding; `divided`: whether each rank has only some of the
-    /// queries.
+    /// An attention with 5 tokens on two ranks, or with 3, of which one rank has a single one. The ranks pad the keys with `pad[0]` and the values
+    /// with `pad[1]`, and gather them as `%20` and `%21`. `%1`: the own queries; `%6`: which keys are after them; `%30`: what they get. `«N»`: how
+    /// many queries a rank has; `«T»`: how many tokens there are, and `«P»` with the padding; `divided`: whether each rank has only some of the queries.
     fn attention(divided: bool, tokens: usize, run: &[&str], pad: [&str; 2], d: usize) -> &'static str {
         let one = tokens.div_ceil(2);
         let all = 2 * one;

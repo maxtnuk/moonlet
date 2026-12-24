@@ -1,4 +1,4 @@
-//! Writing a file in canonical form. Text in this form reads and prints back unchanged.
+//! Text in canonical form reads and prints back unchanged.
 
 use crate::syntax::{
     AxisSize, Bound, Comments, Dim, DimSize, Elem, Expr, ExprKind, File, Input, ItemKind, Layers, Named, NamedValue, Reach, StatementKind, Type,
@@ -25,7 +25,6 @@ fn comment(f: &mut Formatter, indent: &str, text: &str) -> fmt::Result {
 }
 
 impl Comments {
-    /// The lines of `text` with the comments around it.
     fn around(&self, f: &mut Formatter, indent: &str, text: &str) -> fmt::Result {
         self.above.iter().try_for_each(|c| comment(f, indent, c))?;
         write!(f, "{indent}{text}")?;
@@ -178,7 +177,7 @@ impl Display for Bound {
 }
 
 impl Expr {
-    /// How strongly it holds together: sums, products, everything else.
+    /// Sums, products, everything else.
     fn strength(&self) -> u8 {
         match self.kind {
             ExprKind::Add(..) | ExprKind::Sub(..) => 0,
@@ -187,7 +186,7 @@ impl Expr {
         }
     }
 
-    /// As a part of something, in parentheses if it is weaker than `least`.
+    /// In parentheses if it is weaker.
     fn within(&self, least: u8) -> impl Display {
         fmt::from_fn(move |f| if self.strength() < least { write!(f, "({self})") } else { write!(f, "{self}") })
     }

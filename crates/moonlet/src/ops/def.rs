@@ -1,5 +1,3 @@
-//! What a definition consists of, and its text.
-
 use super::{known, Attr, AttrKind, ForTools, Instruction, Instructions, Kind, Op, Syntax, REST};
 use crate::types::{FileAxis, Name, ReduceGroup, Type};
 use crate::dtype::{DTypes, Elem};
@@ -10,7 +8,7 @@ use crate::ir::decimal::Decimal;
 use crate::verify::{Expected, Stored, Transfer};
 use std::fmt;
 
-/// The definition of a compute instruction in one line of text. The [module](super) explains it.
+/// One line of text. The [module](super) explains it.
 #[derive(Clone)]
 pub struct OpDef {
     pub(crate) syntax: Syntax,
@@ -21,7 +19,7 @@ pub struct OpDef {
     pub(crate) stored: Vec<Option<Elem>>,
     pub(crate) clauses: Vec<Clause>,
     pub(crate) axes: Axes,
-    /// What the inputs must also be, besides the rules.
+    /// Conditions on the inputs besides the rules.
     pub(crate) also: Option<fn(&Op, &[&Type], &mut Transfer)>,
     pub(crate) elems: Elems,
     pub(crate) for_tools: ForTools,
@@ -29,21 +27,19 @@ pub struct OpDef {
     pub(crate) broken: (Rule, Rule),
 }
 
-/// What says what the axes of the results are.
 #[derive(Clone, Copy)]
 pub(crate) enum Axes {
-    /// The text, with a rule for every axis.
+    /// A rule for every axis.
     Rules,
     /// The attribute, with a [`Regroup`](super::Regroup).
     Regroup,
     Code(Code),
 }
 
-/// Determines the result from the types of the inputs, as they are on the lines that make them. Reports what is wrong with
-/// [`Transfer::bad`]; `None` if no result can be stated. Results after the first go to [`Transfer::more`].
+/// Gets the types of the inputs as they are on the lines that make them. Reports what is wrong with [`Transfer::bad`]; `None` if no result can
+/// be stated. Results after the first go to [`Transfer::more`].
 pub type Code = fn(&Op, &[&Type], &mut Transfer) -> Option<Expected>;
 
-/// What happens to an axis that is split over devices.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AxisRule {
     /// Every piece is computed alone, and the result is split the same way.
@@ -54,10 +50,10 @@ pub enum AxisRule {
     Whole,
 }
 
-/// The element type of the results (SPEC 3.8).
+/// See SPEC 3.8.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Elems {
-    /// The one of all operands that can be added. If there are none, the line says it.
+    /// That of all operands that can be added. If there are none, the line says it.
     Computed,
     /// The same, for all operands but these, which hold only numbers of rows or entries.
     AllBut(&'static [usize]),
@@ -173,27 +169,25 @@ impl OpDef {
         read(text, op_def(known, signs)).map_err(|e| ParseReason::NotDefinition { text: text.to_string(), column: e.column, reason: e.reason.into() })
     }
 
-    /// The instruction name.
     pub fn name(&self) -> &'static str {
         self.syntax.name
     }
 
-    /// The names of the operands: `x` in `sort x{*, over} → …`.
+    /// `x` in `sort x{*, over} → …`.
     pub fn operands(&self) -> impl Iterator<Item = &Name> {
         self.operands.iter().map(|o| &o.name)
     }
 
-    /// How many results it has.
     pub fn results(&self) -> usize {
         self.results.len()
     }
 
-    /// The attributes in the order of the text, first those that name axes: `over`, and then `eps`.
+    /// In the order of the text, first those that name axes: `over`, and then `eps`.
     pub fn attributes(&self) -> impl Iterator<Item = (&'static str, AttrKind)> {
         self.syntax.attrs.iter().map(|a| (a.key, a.kind))
     }
 
-    /// Whether an operand (counted from 0) must have the axis that this attribute names.
+    /// `operand` is counted from 0.
     pub fn has_axis(&self, operand: usize, key: &str) -> bool {
         self.operands.get(operand).is_some_and(|o| o.pattern.axes.iter().any(|v| v.key == key))
     }
@@ -216,12 +210,12 @@ impl OpDef {
         self.rule_of(op.key_of(axis))
     }
 
-    /// The rule for the axes that no attribute names.
+    /// That of `*`.
     pub fn rule_of_rest(&self) -> AxisRule {
         self.rule_of(REST)
     }
 
-    /// The rule of an axis, given by its attribute or `*`. An axis without a rule is whole.
+    /// `key` can be `*`. An axis without a rule is whole.
     pub(crate) fn rule_of(&self, key: &str) -> AxisRule {
         let written = self.clauses.iter().find_map(|c| match c {
             Clause::Rule(r, k) if *k == key => Some(*r),
@@ -230,7 +224,7 @@ impl OpDef {
         written.unwrap_or(if key == REST { AxisRule::Keep } else { AxisRule::Whole })
     }
 
-    /// Whether a number of the line can be `n`. A `linear` result needs finite ones: ∞ · 2 + ∞ · −1 is NaN, and ∞ · (2 − 1) is not.
+    /// A `linear` result needs finite numbers: ∞ · 2 + ∞ · −1 is NaN, and ∞ · (2 − 1) is not.
     pub fn takes(&self, n: Decimal) -> bool {
         n.get().is_finite() || self.linear().next().is_none()
     }
@@ -247,7 +241,7 @@ impl OpDef {
         })
     }
 
-    /// The new axis that takes the place of `old`.
+    /// `k` for `over` in `k ≤ over`.
     pub(crate) fn replaced(&self, old: &str) -> Option<&'static str> {
         self.clauses.iter().find_map(|c| match c {
             Clause::Replaces { new, old: o } if *o == old => Some(*new),
@@ -255,7 +249,7 @@ impl OpDef {
         })
     }
 
-    /// `numbers` are the attributes that are no axes, with their kinds. Puts the parts of a definition together. An error if they contradict each other.
+    /// `numbers` are the attributes that are no axes, with their kinds.
     pub(crate) fn build(name: &'static str, operands: Vec<Slot>, numbers: Vec<(&'static str, AttrKind)>, results: Vec<(Pattern, Option<Elem>)>, clauses: Vec<Clause>) -> Result<OpDef, DefinitionError> {
         let (results, stored): (Vec<_>, Vec<_>) = results.into_iter().unzip();
         let mut vars: Vec<Var> = vec![];

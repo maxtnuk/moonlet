@@ -1,5 +1,3 @@
-//! Names, order, and who reads what.
-
 use super::{Checker, Rule};
 use std::collections::HashSet;
 
@@ -81,7 +79,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Whether one of `goals` is an after ancestor of `i`. It is nearly always the direct parent, so no table of ancestors is built.
+    /// It is nearly always the direct parent, so no table of ancestors is built.
     pub(super) fn reaches(&self, i: usize, goals: &[usize]) -> bool {
         if self.after(i).any(|p| goals.contains(&p)) {
             return true;
@@ -97,7 +95,7 @@ impl<'a> Checker<'a> {
         false
     }
 
-    /// Values nobody reads, and returned values with padded cells (SPEC 6.2): there is no rule, so they are only noted.
+    /// There is no rule (SPEC 6.2), so values that nobody reads and returned values with padded cells are only noted.
     pub(super) fn unread(&mut self) {
         let returns = self.part.returns;
         for i in 0..self.all.len() {

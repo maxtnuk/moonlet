@@ -9,7 +9,6 @@
 use crate::log::parse::joined;
 use crate::log::{Arg, Call, Event, Joined, Log};
 
-/// A function that stands for an instruction.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Stand {
     pub(crate) op: String,
@@ -32,7 +31,6 @@ impl Stand {
 }
 
 impl Call {
-    /// The instruction that this function stands for.
     pub(crate) fn stands_for(&self) -> &str {
         self.op.strip_prefix("op::").unwrap_or(&self.op)
     }

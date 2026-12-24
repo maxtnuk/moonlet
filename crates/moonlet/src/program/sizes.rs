@@ -8,11 +8,11 @@ use crate::ops::{Attr, Kind};
 use crate::types::{Axis, Instr, Name, Size, Type, Value};
 use std::collections::BTreeMap;
 
-/// The size of every axis that has a bound.
+/// Of every axis that has a bound.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Sizes(BTreeMap<Name, usize>);
 
-/// Why a program cannot start with these inputs.
+/// With the inputs that it got.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SizesError {
     #[error("the axis {axis} has {size} entries in {from}, but the program was compiled for at most {max}. Compile it again with a larger bound: dim {axis}:..{size}")]
@@ -25,7 +25,7 @@ pub enum SizesError {
     Missing { axis: Name },
 }
 
-/// An input of a program, and the shape that its file has.
+/// With the shape that its file has.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Given<'a> {
     pub name: String,
@@ -33,17 +33,16 @@ pub struct Given<'a> {
     pub shape: Vec<usize>,
 }
 
-/// An axis with an upper bound that `rename` gives another name.
+/// `rename` gives an axis with an upper bound another name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Renamed {
     pub from: Name,
     pub to: Name,
-    /// The bound of the new axis.
     pub max: usize,
 }
 
 impl Renamed {
-    /// Those of some lines, each once.
+    /// Each once.
     pub fn all(instrs: &[&Instr]) -> Vec<Renamed> {
         let mut all: Vec<Renamed> = vec![];
         for i in instrs {
@@ -70,7 +69,7 @@ impl Sizes {
         }
     }
 
-    /// Like [`Sizes::find`], for a program of which only the renamed axes are known. An axis that has no size is not noticed.
+    /// For a program of which only the renamed axes are known. An axis that has no size is not noticed.
     pub fn of_inputs(given: &[Given], renamed: &[Renamed]) -> Result<Sizes, SizesError> {
         let mut found: BTreeMap<Name, (usize, String)> = BTreeMap::new();
         for g in given {
@@ -96,12 +95,10 @@ impl Sizes {
         Ok(Sizes(found.into_iter().map(|(a, (n, _))| (a, n)).collect()))
     }
 
-    /// The size of one axis.
     pub fn get(&self, axis: &str) -> Option<usize> {
         self.0.iter().find(|(a, _)| a.as_str() == axis).map(|(_, n)| *n)
     }
 
-    /// Whether no axis has a bound.
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
@@ -111,7 +108,7 @@ impl Sizes {
         self.0.iter().map(|(a, n)| (a, *n))
     }
 
-    /// The type with these sizes. The same formula as for a size that is known when the program is compiled.
+    /// The same formula as for a size that is known when the program is compiled.
     pub fn ty(&self, ty: &Type) -> Result<Type, SizesError> {
         let axis = |a: &Axis| {
             let of = |max: usize| {
@@ -128,7 +125,7 @@ impl Sizes {
         Ok(Type { axes: ty.axes.iter().map(axis).collect::<Result<_, _>>()?, ..ty.clone() })
     }
 
-    /// The line with these sizes, and the lines inside of it.
+    /// Also the lines inside of it.
     pub fn instr(&self, i: &Instr) -> Result<Instr, SizesError> {
         let value = |v: &Value| Ok(Value { name: v.name.clone(), ty: self.ty(&v.ty)? });
         let mut made = Instr { out: value(&i.out)?, more: i.more.iter().map(value).collect::<Result<_, _>>()?, ..i.clone() };

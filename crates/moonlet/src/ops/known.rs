@@ -1,5 +1,3 @@
-//! [`Instructions`]: the table of what a text can name, and the default one.
-
 use super::{collective, Def, Instruction, OpDef, standard, structure};
 use crate::dtype::DTypes;
 use crate::error::DefinitionError;
@@ -27,13 +25,12 @@ use std::sync::{Arc, LazyLock, RwLock};
 /// ```
 #[derive(Debug, Clone)]
 pub struct Instructions {
-    /// By name: the Rust type of the instruction, and the instruction.
+    /// With the Rust type, because what an instruction without a definition does is known only by its type.
     all: BTreeMap<&'static str, (TypeId, Def)>,
     dtypes: DTypes,
     memories: MemoryKinds,
 }
 
-/// The standard ones.
 impl Default for Instructions {
     fn default() -> Instructions {
         Instructions::standard()
@@ -41,39 +38,33 @@ impl Default for Instructions {
 }
 
 impl Instructions {
-    /// Those that are always there.
     pub fn standard() -> Instructions {
         let computed = standard::all().into_iter().map(|d| (TypeId::of::<OpDef>(), d.into()));
         let others = collective::all().into_iter().chain(structure::all()).map(|d| (TypeId::of::<()>(), d));
         Instructions { all: computed.chain(others).map(|k: (TypeId, Def)| (k.1.name(), k)).collect(), dtypes: DTypes::standard(), memories: MemoryKinds::standard() }
     }
 
-    /// The element types.
     pub fn dtypes(&self) -> &DTypes {
         &self.dtypes
     }
 
-    /// To add an element type: `known.dtypes_mut().add(…)`.
     pub fn dtypes_mut(&mut self) -> &mut DTypes {
         &mut self.dtypes
     }
 
-    /// The kinds of memory.
     pub fn memories(&self) -> &MemoryKinds {
         &self.memories
     }
 
-    /// To add a kind of memory: `known.memories_mut().add(…)`.
     pub fn memories_mut(&mut self) -> &mut MemoryKinds {
         &mut self.memories
     }
 
-    /// The instruction with this name.
     pub fn find(&self, name: &str) -> Option<Def> {
         self.all.get(name).map(|k| k.1.clone())
     }
 
-    /// All names, sorted.
+    /// Sorted.
     pub fn names(&self) -> Vec<&'static str> {
         self.all.keys().copied().collect()
     }
@@ -93,7 +84,7 @@ impl Instructions {
         if same { Ok(()) } else { Err(old.1.other()) }
     }
 
-    /// Adds the definition of an `op` line to those of a file. An error if the name is taken or has another definition here.
+    /// Of an `op` line, to those of a file. An error if the name is taken or has another definition here.
     pub fn declare(&self, file: &mut Vec<Arc<OpDef>>, def: OpDef) -> Result<(), DefinitionError> {
         let name = def.name();
         if file.iter().any(|d| d.name() == name) {
@@ -119,12 +110,12 @@ pub fn known() -> Arc<Instructions> {
     DEFAULT.read().expect("nothing panics while it is locked").clone()
 }
 
-/// [`Instructions::find`] in the default table.
+/// In the default table.
 pub fn find(name: &str) -> Option<Def> {
     known().find(name)
 }
 
-/// [`Instructions::add`] to the default table, for everything that is read afterwards without another table.
+/// For everything that is read afterwards without another table.
 pub fn register<T: Instruction + 'static>(def: T) -> Result<(), DefinitionError> {
     change_default(|all| all.add(def))
 }

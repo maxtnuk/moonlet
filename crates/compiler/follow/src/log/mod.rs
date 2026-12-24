@@ -1,7 +1,4 @@
 //! What one rank wrote down while it ran. `moonlet.torch` writes it, and its documentation describes the lines.
-//!
-//! [`parse`] reads the text, [`complex`] writes complex numbers as pairs of real ones, [`views`] keeps which tensors share their memory, and
-//! [`ops`] has the functions that stand for one instruction.
 
 mod complex;
 pub(crate) mod ops;
@@ -16,7 +13,6 @@ use crate::Error;
 pub(crate) struct Log {
     pub(crate) rank: usize,
     pub(crate) ranks: usize,
-    /// The functions that stand for one instruction, by its name.
     pub(crate) stands: Vec<ops::Stand>,
     pub(crate) events: Vec<Event>,
 }
@@ -128,7 +124,6 @@ pub(crate) struct Call {
     /// `aten::mm`, without the name of the variant.
     pub(crate) op: String,
     pub(crate) args: Vec<(String, Arg)>,
-    /// The line of the source.
     pub(crate) place: String,
 }
 
@@ -173,7 +168,7 @@ pub(crate) type Joined = Vec<String>;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Event {
-    /// `whole`: the shape of the tensor of which this is a piece, if PyTorch divided it.
+    /// `whole`: the shape of the tensor of which this is a piece, if the program or PyTorch says it.
     Input { name: String, tensor: Rc<Tensor>, start: Option<Vec<usize>>, whole: Option<Vec<usize>>, axes: Option<Vec<Joined>> },
     Op { call: Call, out: Arg },
     /// Written before the call, so that a rank which hangs says where. `strides` are those of the tensors whose cells do not stand one after the

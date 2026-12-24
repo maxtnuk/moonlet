@@ -10,7 +10,6 @@ use crate::verify::Switch;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-/// The elements and links that a topology expands to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Graph {
     /// Outermost first, after `insert`s are applied.
@@ -23,7 +22,7 @@ pub struct Graph {
     pub replaced: Vec<Name>,
 }
 
-/// One level after `insert`s are applied: one `name` groups `count` of `sub`.
+/// One `name` groups `count` of `sub`. `insert`s are applied.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GraphLevel {
     pub name: Name,
@@ -38,20 +37,19 @@ pub struct GraphLevel {
 }
 
 impl GraphLevel {
-    /// Whether the groups of this level have a switch element of their own.
+    /// A switch element of their own.
     fn switched(&self) -> bool {
         !self.inherited && self.shape == Shape::Switch
     }
 }
 
-/// One element: a name and its numbers, such as `chip[1,3]`.
+/// `chip[1,3]`: a name and its numbers.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ElementId {
     pub base: BinaryName,
     pub index: Vec<usize>,
 }
 
-/// One link between two elements.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GraphEdge {
     pub a: ElementId,
@@ -79,12 +77,12 @@ impl Graph {
         first_seen(self.edges.iter().map(|e| &e.link.kind))
     }
 
-    /// Names of elements without their numbers, in order of first appearance.
+    /// Without their numbers, in order of first appearance.
     pub fn element_bases(&self) -> Vec<BinaryName> {
         first_seen(self.elements.iter().map(|(e, _)| &e.base))
     }
 
-    /// The binaries of this system, sorted by name: element names and link kinds.
+    /// Element names and link kinds, sorted by name.
     pub fn binaries(&self) -> Vec<BinaryName> {
         let all: BTreeSet<_> = self.element_bases().into_iter().chain(self.link_kinds().iter().map(Name::binary)).collect();
         all.into_iter().collect()
@@ -194,7 +192,7 @@ impl Topology {
         Ok(levels)
     }
 
-    /// Devices, one switch per group, and the links between them.
+    /// With one switch per group, and the links between them.
     fn groups(&self, tree: &Tree, g: &mut Graph) {
         let device_kind = Name::new("device").unwrap();
         let depth = tree.levels.len();
@@ -217,7 +215,7 @@ impl Topology {
         }
     }
 
-    /// The links of a level without a switch: between members, device by device.
+    /// For a level without a switch: between members, device by device.
     fn joined(&self, tree: &Tree, i: usize, g: &mut Graph) {
         let l = &tree.levels[i];
         let depth = tree.levels.len();
@@ -233,7 +231,6 @@ impl Topology {
         }
     }
 
-    /// The `element` and `edge` lines.
     fn lines(&self, tree: &Tree, g: &mut Graph) -> Result<(), TopologyError> {
         // n = number of the group just above the device, c = device number within it
         let devices: Vec<Vec<usize>> = g.elements.iter().map(|(e, _)| e.index.clone()).take(tree.addrs[tree.levels.len()].len()).collect();
@@ -332,7 +329,7 @@ impl EndIndex {
     }
 }
 
-/// Every way to pick one item per position; the first position changes slowest.
+/// One item per position; the first position changes slowest.
 fn product(each: &[Vec<usize>]) -> Vec<Vec<usize>> {
     each.iter().fold(vec![vec![]], |all, r| {
         all.iter()
@@ -347,11 +344,11 @@ fn product(each: &[Vec<usize>]) -> Vec<Vec<usize>> {
     })
 }
 
-/// The tree of groups. Depth 0 is the single outermost element (address `[]`), the last depth is the devices.
+/// Depth 0 is the single outermost element (address `[]`), the last depth is the devices.
 struct Tree<'a> {
     levels: &'a [GraphLevel],
     overrides: &'a [OverrideLine],
-    /// The addresses at each depth: numbers from outer to inner.
+    /// At each depth: numbers from outer to inner.
     addrs: Vec<Vec<Vec<usize>>>,
 }
 
@@ -391,7 +388,6 @@ impl<'a> Tree<'a> {
         }
     }
 
-    /// All devices in group `a` at depth `i`.
     fn devices(&self, i: usize, a: &[usize]) -> Vec<Vec<usize>> {
         let mut all = vec![a.to_vec()];
         for j in i..self.levels.len() {
@@ -400,7 +396,6 @@ impl<'a> Tree<'a> {
         all
     }
 
-    /// What group `a` at depth `i` contains.
     fn members(&self, i: usize, a: &[usize]) -> Vec<Vec<usize>> {
         let n = self.over(i, a).map_or(self.levels[i].count, |o| o.count);
         (0..n).map(|k| a.iter().copied().chain([k]).collect()).collect()

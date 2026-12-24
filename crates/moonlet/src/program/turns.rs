@@ -27,7 +27,7 @@ pub struct Turn {
     pub before: Vec<usize>,
 }
 
-/// All rounds of a loop, in one order. Every binary does its lines in this order.
+/// Every binary does its lines in this order.
 pub struct Turns<'a> {
     pub all: Vec<Turn>,
     /// The most communications of one round that wait for each other. With `ahead` as large as this, all of them can be on their way while others compute.
@@ -38,7 +38,7 @@ pub struct Turns<'a> {
 }
 
 impl Placed {
-    /// The binaries that it communicates over, also in lines inside of it.
+    /// Also in lines inside of it.
     pub fn communicates(&self) -> BTreeSet<&BinaryName> {
         self.every().into_iter().filter(|p| p.is_communication()).map(|p| &p.binary).collect()
     }
@@ -47,12 +47,12 @@ impl Placed {
         !matches!(self.instr.op.kind(), Kind::Compute | Kind::Load { .. } | Kind::Loop { .. })
     }
 
-    /// What does this line: the device for all that it computes and for loops (`None`), and the binaries that it communicates over.
+    /// `None` is the device, for all that it computes and for loops.
     pub fn lanes(&self) -> BTreeSet<Option<&BinaryName>> {
         self.communicates().into_iter().map(Some).chain((!self.is_communication()).then_some(None)).collect()
     }
 
-    /// The rounds of a loop, if that is what the line is. Without `ahead`, a round begins when the one before it has ended.
+    /// `None` if the line is no loop. Without `ahead`, a round begins when the one before it has ended.
     pub fn turns(&self) -> Option<Turns<'_>> {
         let (Kind::Loop { rounds, carry }, [body]) = (self.instr.op.kind(), &self.instr.bodies[..]) else { return None };
         let made = body.lines.iter().enumerate().flat_map(|(k, p)| p.instr.outs().map(move |o| (&o.name, k))).collect();
@@ -66,7 +66,7 @@ impl Placed {
 }
 
 impl<'a> Turns<'a> {
-    /// The value that a line means by `v` in this round: the round that makes it, or `None` if it is from outside, and its name there.
+    /// The round that makes what a line means by `v` in this round, or `None` if it is from outside, and its name there.
     pub fn value(&self, v: &'a ValueName, round: usize) -> (Option<usize>, &'a ValueName) {
         let (mut v, mut round) = (v, round);
         while let Some(k) = self.carried(v) {
@@ -97,7 +97,7 @@ impl<'a> Turns<'a> {
         stage
     }
 
-    /// The lines of the same round that `p` waits for.
+    /// Only those of the same round.
     fn needs(&self, p: &Placed) -> BTreeSet<usize> {
         let at = |b: &BinaryName, id: &InstrId| self.body.lines.iter().position(|q| q.binary == *b && q.instr.id == *id);
         let after = p.instr.after.iter().filter(|r| r.section.is_none()).filter_map(|r| at(&r.binary, &r.id));

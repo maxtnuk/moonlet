@@ -19,7 +19,6 @@ use moonlet::{Attr, Decimal};
 pub(super) const INFINITY: &str = "inf";
 
 impl ExprKind {
-    /// Whether it is one of the four signs.
     fn arithmetic(&self) -> bool {
         matches!(self, ExprKind::Mul(..) | ExprKind::Div(..) | ExprKind::Add(..) | ExprKind::Sub(..))
     }
@@ -36,29 +35,28 @@ impl ExprKind {
 }
 
 impl<'a> Checker<'a> {
-    /// Whether this is infinity: `inf`, if no value here is called so.
+    /// `inf`, if no value here is called so.
     fn infinity(e: &Expr, sc: &Scope) -> bool {
         matches!(&e.kind, ExprKind::Path(p) if p.len() == 1 && p[0].as_str() == INFINITY) && !sc.vars.contains_key(INFINITY)
     }
 
-    /// Whether a part of an expression can be a number: next to a sign, and in `maximum(x, 0)`.
+    /// Next to a sign, and in `maximum(x, 0)`.
     pub(super) fn takes_number(&self, e: &Expr) -> bool {
         e.kind.arithmetic() || matches!(&e.kind, ExprKind::Call { function, args, named } if args.len() == 2 && named.is_empty() && self.is_extreme(function))
     }
 
-    /// Whether a call is of `maximum` or `minimum`, and not of a function that the file calls so.
+    /// Not if the file has a function with this name.
     pub(super) fn is_extreme(&self, name: &Ident) -> bool {
         matches!(name.as_str(), "maximum" | "minimum") && !self.functions.contains_key(name.as_str())
     }
 
-    /// Whether a call is `size(hd)`. A function of the file and an operation can be called `size` too.
+    /// `size(hd)`, if no function of the file and no operation is called `size`.
     pub(super) fn is_size(&self, function: &Ident, args: &[Expr]) -> bool {
         let one = matches!(args, [Expr { kind: ExprKind::Path(p), .. }] if p.len() == 1);
         one && function.as_str() == "size" && !self.functions.contains_key("size") && !self.operations.contains_key("size")
     }
 
-    /// Whether an expression is a number, where `sc` says which values there are. The root of a value is an
-    /// operation, and a function of the file can be called `sqrt` too.
+    /// The root of a value is an operation, and a function of the file can be called `sqrt`.
     pub(super) fn numeric(&self, e: &Expr, sc: &Scope) -> bool {
         match &e.kind {
             ExprKind::Number(_) => true,
@@ -76,7 +74,7 @@ impl<'a> Checker<'a> {
         self.report(p.help("a number can stand next to a value and *, /, + or -, and in maximum and minimum"), &sc.calls)
     }
 
-    /// The number that a [numeric](Checker::numeric) expression is. Only `inf` makes it infinite, and not a number that got too large.
+    /// For a [numeric](Checker::numeric) expression. Only `inf` makes it infinite, and not a number that got too large.
     fn number(&mut self, e: &Expr, sc: &Scope) -> Res<f64> {
         let mut infinite = false;
         let mut part = |c: &mut Self, e: &Expr| c.number(e, sc).inspect(|n| infinite |= n.is_infinite());
@@ -105,7 +103,7 @@ impl<'a> Checker<'a> {
         if n.is_finite() || infinite && !n.is_nan() { Ok(n) } else { Err(self.fail(sc, e.pos, format!("{e} is not a {}number", if infinite { "" } else { "finite " }))) }
     }
 
-    /// `value` and a number on both sides of a sign. `first`: the number is on the left.
+    /// `first`: the number is on the left.
     pub(super) fn with_number(&mut self, e: &Expr, value: &Expr, number: &Expr, first: bool, w: &mut Work) -> Res<Val> {
         let sc = w.scope;
         let x = self.one(value, w)?;

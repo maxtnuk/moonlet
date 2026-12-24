@@ -1,5 +1,3 @@
-//! The text of a flat program.
-
 use super::{Compute, Flat, FlatFunction, Step, Until, Value};
 use crate::syntax::head;
 use moonlet::Attr;

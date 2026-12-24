@@ -35,7 +35,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::rc::Rc;
 
-/// One statement about one line of a system file.
+/// About one line of a system file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SystemFinding {
     pub rule: Rule,
@@ -57,10 +57,8 @@ impl fmt::Display for SystemFinding {
     }
 }
 
-/// The result of [`System::verify`].
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SystemReport {
-    /// Broken rules.
     pub violations: Vec<SystemFinding>,
     /// Noted only: the rule is undecided, or SPEC defines no rule for the form.
     pub notes: Vec<SystemFinding>,
@@ -73,7 +71,6 @@ pub struct SystemReport {
 }
 
 impl System {
-    /// Checks it against the rules.
     /// `Err` if no levels can be taken from the topology. This does not happen for a [`System`] that was read from text.
     pub fn verify(&self) -> Result<SystemReport, TopologyError> {
         self.all().verify(Some(self.levels()?))
@@ -81,8 +78,8 @@ impl System {
 }
 
 impl SystemFile {
-    /// Checks all programs. The rules are applied to each program with its own devices, and then those about the programs together
-    /// (SPEC 3.7). `Err` as for [`System::verify`].
+    /// The rules are applied to each program with its own devices, and then those about the programs together (SPEC 3.7). `Err` as for
+    /// [`System::verify`].
     pub fn verify(&self) -> Result<SystemReport, TopologyError> {
         let unnamed = self.sections.iter().find(|s| s.head.is_none());
         self.all().verify(unnamed.map(|u| u.program.levels(&self.topology)).transpose()?)
@@ -146,25 +143,25 @@ impl Parts<'_> {
     }
 }
 
-/// What [`Checker::marks`] compares between all values of a program.
+/// Between all values of a program.
 struct Marks<'a> {
-    /// The digits that some type names.
+    /// Those that some type names.
     every: Vec<&'a Digit>,
-    /// The actual size of every axis, and the first instruction that says so.
+    /// With the first instruction that says so.
     sizes: HashMap<&'a Name, (Size, String)>,
-    /// The whole inputs, as the first `load` of each has them.
+    /// As the first `load` of each has them.
     inputs: HashMap<&'a ValueName, (String, String)>,
 }
 
-/// Checks the lines of a program, or those inside of a loop, which have a checker of their own ([`loops`]).
-/// Instructions are referred to by their position in `all`.
+/// For the lines of a program, or those inside of a loop, which have a checker of their own ([`loops`]). Instructions are referred to by their
+/// position in `all`.
 struct Checker<'a> {
     topology: &'a Topology,
     part: Part<'a>,
     levels: &'a Levels,
     /// The devices are of a kind added by an `element` line.
     added: bool,
-    /// Values that a `move` of another program reads.
+    /// By a `move` of another program.
     sent: HashSet<&'a ValueName>,
     /// Grouped by binary, in the order of the names. Findings are reported in this order.
     all: Vec<&'a Placed>,
@@ -172,7 +169,6 @@ struct Checker<'a> {
     lines: Vec<usize>,
     /// Line number of the first `split` line, or of what stands in its place.
     first: usize,
-    /// The loop that the lines are in.
     inside: Option<loops::Inside<'a>>,
     /// Several if names repeat.
     by_id: HashMap<(&'a BinaryName, &'a InstrId), Vec<usize>>,
@@ -185,7 +181,7 @@ struct Checker<'a> {
 }
 
 impl<'a> Checker<'a> {
-    /// The checker of program `k`. `order` is that of its lines, and `first` the number of the line after its title.
+    /// For program `k`. `order` is that of its lines, and `first` the number of the line after its title.
     fn new(t: &'a Topology, parts: &[Part<'a>], k: usize, levels: &'a Levels, order: Vec<usize>, first: usize) -> Checker<'a> {
         let part = parts[k];
         let program = part.program;
@@ -203,7 +199,7 @@ impl<'a> Checker<'a> {
         empty.with(&program.instrs, order, first + program.splits.len())
     }
 
-    /// With these instructions, written in this order from line `at`.
+    /// In this order, from line `at`.
     fn with(mut self, instrs: &'a [Placed], order: Vec<usize>, mut at: usize) -> Checker<'a> {
         let place = |i: usize| {
             let line = at;
@@ -260,7 +256,7 @@ impl<'a> Checker<'a> {
         self.report.violations.push(f);
     }
 
-    /// A violation on a `split` or `return` line.
+    /// For a `split` or `return` line.
     fn bad_line(&mut self, line: usize, rule: Rule, detail: String) {
         self.report.violations.push(SystemFinding { rule, line, at: None, detail });
     }
@@ -270,7 +266,7 @@ impl<'a> Checker<'a> {
         self.report.notes.push(f);
     }
 
-    /// The type of a value, as written on the line that makes it.
+    /// As written on the line that makes it.
     fn made(&self, v: &ValueName) -> Option<&'a Type> {
         match self.makers.get(v).and_then(|m| m.first()) {
             Some(m) => self.all[*m].instr.outs().find(|o| o.name == *v).map(|o| &o.ty),
@@ -278,7 +274,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// The instruction that makes a value, here or around the loop.
+    /// Here or around the loop.
     fn maker(&self, v: &ValueName) -> Option<&'a Instr> {
         match self.makers.get(v).and_then(|m| m.first()) {
             Some(m) => Some(&self.all[*m].instr),
@@ -417,7 +413,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// What adds up `v`, a partial sum over `partial`: one all_reduce for each level, the inner ones first (L8).
+    /// One all_reduce for each level, the inner ones first (L8).
     fn added_up(&self, v: &ValueName, partial: &[Digit]) -> String {
         let mut levels: Vec<&Name> = vec![];
         for d in partial {

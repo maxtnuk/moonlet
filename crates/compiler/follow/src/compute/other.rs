@@ -9,10 +9,9 @@
 //!                        the run  reads  x ⊙ w · 0.4  = -0.336: no other way to write it gives that
 //! ```
 //!
-//! If the numbers are equal, that proves nothing. If they are not, the run computes something else. This needs that a tensor of the run has
-//! all cells of its axes, but for the division among the ranks: `a₁ @ b₁ + a₂ @ b₂` of two halves is `a @ b`, and here twice as much. So
-//! nothing is computed for a part that the program took, for a sum of which a rank has only a part, and for a sum over an axis that no
-//! `matmul` of the system is over.
+//! If the numbers are equal, that proves nothing. If they are not, the run computes something else, as long as the tensor has all cells of its
+//! axes: `a₁ @ b₁ + a₂ @ b₂` of two halves is `a @ b`, and here twice as much. So nothing is computed for a part that the program took, for a
+//! sum of which a rank has only a part, and for a sum over an axis that no `matmul` of the system is over.
 
 use moonlet_same::{Expr, Id};
 use std::collections::BTreeSet;
@@ -25,7 +24,6 @@ use crate::system::Program;
 use crate::system::chains::Reader;
 use crate::system::points::{CELLS, Point, computed, near, read};
 
-/// A dimension of a tensor.
 #[derive(Debug, Clone, Default)]
 struct Along {
     n: usize,
@@ -39,7 +37,6 @@ impl Along {
         Along { n, ..Default::default() }
     }
 
-    /// What this and another dimension are after an operation cell by cell.
     fn and(&self, other: &Along) -> Along {
         Along { n: self.n.max(other.n), axes: self.axes.union(&other.axes).cloned().collect() }
     }
@@ -56,7 +53,6 @@ impl Along {
     }
 }
 
-/// A tensor that is no value of the system, and what it is at the point.
 #[derive(Debug, Clone)]
 pub(crate) struct Other {
     at: Point,
@@ -70,7 +66,6 @@ pub(crate) struct Other {
 }
 
 impl Other {
-    /// What is said if something reads this that makes nothing known of it.
     pub(crate) fn lost(&self, program: &Program, reader: Reader) -> Lost {
         let there: Vec<Id> = match reader {
             Reader::Line(op @ ("softmax" | "silu")) => program.whole.all().iter().filter(|e| e.op == op).map(|e| e.reads[0]).collect(),
@@ -90,7 +85,6 @@ impl Other {
     }
 }
 
-/// What an operation reads.
 struct Operand {
     at: Point,
     dims: Vec<Along>,
@@ -104,7 +98,7 @@ impl Operand {
         Operand { at: [n; CELLS], dims: vec![], converted: false, first: None, why: None }
     }
 
-    /// The dimension with this number, counted from the last one.
+    /// Counted from the last one.
     fn along(&self, k: usize) -> Along {
         self.dims.len().checked_sub(k + 1).map_or(Along::of(1), |j| self.dims[j].clone())
     }
@@ -159,7 +153,7 @@ impl Computer<'_> {
         own.map(|(id, _)| id).all(|id| !self.program.blind[id] && self.program.points[id].is_none_or(|p| !near(&p, at))).then(|| why.clone())
     }
 
-    /// What this operation makes at the point. `why` says why it is no value of the system.
+    /// `why` says why it is no value of the system.
     pub(crate) fn other(&self, out: &Tensor, why: &Lost) -> Option<Other> {
         let arg = |a: &str| self.call.arg(a);
         let one = Arg::Number(1.0);

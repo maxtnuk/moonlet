@@ -8,7 +8,6 @@ use crate::run::count::Sent;
 use crate::system::Moves;
 
 impl<'a> Run<'a> {
-    /// What is left when no rank can go on.
     pub(super) fn end(&mut self) {
         self.settle();
         for r in 0..self.ranks.len() {

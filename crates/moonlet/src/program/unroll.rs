@@ -41,7 +41,7 @@ use std::collections::{HashMap, HashSet};
 const MOST: usize = 100_000;
 
 impl System {
-    /// The same program without loops. It must have no violations.
+    /// It must have no violations.
     pub fn unroll(self) -> Result<System, UnrollError> {
         let device = self.topology.device.clone();
         let (program, top) = self.program.without_loops(device.as_str(), false)?;
@@ -50,17 +50,16 @@ impl System {
 }
 
 impl SystemFile {
-    /// Whether there are loops in it.
     pub fn has_loops(&self) -> bool {
         self.sections.iter().flat_map(|s| &s.program.instrs).any(|p| matches!(p.instr.op.kind(), Kind::Loop { .. }))
     }
 
-    /// Whether there are loops that [`SystemFile::unroll_layers`] writes out.
+    /// Whether [`SystemFile::unroll_layers`] changes anything.
     pub fn has_layers(&self) -> bool {
         self.sections.iter().flat_map(|s| &s.program.instrs).any(|p| matches!(p.instr.op.kind(), Kind::Loop { .. }) && !p.instr.makes_pieces())
     }
 
-    /// The same programs without loops. They must have no violations.
+    /// They must have no violations.
     pub fn unroll(self) -> Result<SystemFile, UnrollError> {
         self.written(false)
     }
@@ -100,7 +99,7 @@ impl SystemFile {
     }
 }
 
-/// A program without loops over layers, as [`Program::flat`] gives it.
+/// Without loops over layers.
 pub(crate) struct Flat<'a> {
     /// In canonical order, each with the line that it comes from.
     pub(crate) lines: Vec<(Origin<'a>, Placed)>,
@@ -108,7 +107,7 @@ pub(crate) struct Flat<'a> {
 }
 
 impl Program {
-    /// The program without its loops, and what became of the values and loops outside of any loop. See [`Lines::keep`].
+    /// With what became of the values and loops outside of any loop. See [`Lines::keep`].
     fn without_loops(self, leaf: &str, keep: bool) -> Result<(Program, Lines), UnrollError> {
         let mut top = Lines { keep, ..Lines::default() };
         if self.instrs.iter().all(|p| p.instr.bodies.is_empty()) {
@@ -118,7 +117,7 @@ impl Program {
         Ok((Program { splits: self.splits, instrs: out }, top))
     }
 
-    /// What [`SystemFile::unroll_layers`] makes, for a tool that has to say where in the text something is.
+    /// For a tool that has to say where in the text something is.
     pub(crate) fn flat(&self, leaf: &str, returns: &[ValueName]) -> Result<Flat<'_>, UnrollError> {
         let mut top = Lines { keep: true, ..Lines::default() };
         let (at, all): (Vec<Origin>, Vec<Placed>) = top.written_out(leaf, self)?.into_iter().unzip();
@@ -135,7 +134,7 @@ fn add(to: &mut Vec<InstrRef>, r: InstrRef) {
     }
 }
 
-/// The line of the text that an instruction comes from.
+/// In the text.
 #[derive(Clone, Copy)]
 pub(crate) struct Origin<'a> {
     /// Counted from 0 at the first instruction.
@@ -146,24 +145,23 @@ pub(crate) struct Origin<'a> {
 /// What the names mean in lines that stand together: those of a program, or of one round of a loop.
 #[derive(Clone, Default)]
 struct Lines {
-    /// The numbers of the rounds that they are in.
+    /// Only of the loops that they are in.
     rounds: HashMap<Name, usize>,
     /// The names that values of the last round get.
     renamed: HashMap<ValueName, ValueName>,
     /// Which value a carried one is, and a result that no line makes under its own name.
     values: HashMap<ValueName, ValueName>,
-    /// What makes every value written so far, by its new name.
+    /// By the new name of the value.
     makers: HashMap<ValueName, InstrRef>,
-    /// The loops among these lines, by their old names, and the values that they give.
+    /// By their old names, with the values that they give.
     loops: HashMap<InstrRef, Vec<ValueName>>,
-    /// Whether they are inside of a loop.
     inside: bool,
     /// Whether loops that make pieces stay.
     keep: bool,
 }
 
 impl Lines {
-    /// The number of the round of the loop `name`, if they are in one.
+    /// `None` if they are not in this loop.
     fn number(&self, name: &Name) -> Option<usize> {
         self.rounds.get(name).copied()
     }
@@ -178,7 +176,7 @@ impl Lines {
         self.values.get(v).cloned().unwrap_or_else(|| self.made(v))
     }
 
-    /// The names of the values that a program returns. Two results of a loop can be one value of its last round.
+    /// Two results of a loop can be one value of its last round.
     fn all(&self, returns: &[ValueName]) -> Result<Vec<ValueName>, UnrollError> {
         let all: Vec<_> = returns.iter().map(|v| self.read(v)).collect();
         for (k, v) in all.iter().enumerate() {
@@ -193,7 +191,7 @@ impl Lines {
         InstrId { layer: id.layer.as_ref().map(|l| l.in_rounds(|name| self.number(name))), ..id.clone() }
     }
 
-    /// All lines of a program, after checking that their names differ.
+    /// After checking that their names differ.
     fn written_out<'a>(&mut self, leaf: &str, p: &'a Program) -> Result<Vec<(Origin<'a>, Placed)>, UnrollError> {
         let mut out = vec![];
         self.write(leaf, &p.instrs, 0, &mut out)?;
@@ -209,7 +207,7 @@ impl Lines {
         Ok(out)
     }
 
-    /// These lines, of which the first is line `at` of the text.
+    /// The first of these is line `at` of the text.
     fn write<'a>(&mut self, leaf: &str, lines: &'a [Placed], mut at: usize, out: &mut Vec<(Origin<'a>, Placed)>) -> Result<(), UnrollError> {
         let own: HashSet<&ValueName> = lines.iter().flat_map(|p| p.instr.outs()).map(|o| &o.name).collect();
         // in this order, what is read is there
@@ -234,7 +232,7 @@ impl Lines {
         Ok(())
     }
 
-    /// The names in a line that is written out, and in the lines inside of it.
+    /// Also in the lines inside of it.
     fn rename(&self, i: &mut Instr) {
         i.id = self.id(&i.id);
         i.op.operands_mut().iter_mut().for_each(|x| x.value = self.read(&x.value));
@@ -286,7 +284,6 @@ impl Lines {
         sorted
     }
 
-    /// All rounds of the loop `p`, whose body starts at line `first`.
     fn rounds_of<'a>(&mut self, p: &'a Placed, rounds: &Rounds, carry: &[Carry], first: usize, out: &mut Vec<(Origin<'a>, Placed)>) -> Result<(), UnrollError> {
         let [body] = &p.instr.bodies[..] else { return Err(UnrollError::Body { line: Box::new(p.at()) }) };
         if p.instr.makes_pieces() {

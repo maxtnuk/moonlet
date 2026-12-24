@@ -9,7 +9,6 @@ use winnow::prelude::*;
 use winnow::stream::{Location, LocatingSlice, Stream};
 use winnow::token::{literal, take_while};
 
-// ---------------- errors ----------------
 
 /// Trying an alternative makes an error and throws it away, so it holds no formatted text.
 #[derive(Debug)]
@@ -54,7 +53,6 @@ pub fn not<T>(at: usize, reason: impl Into<String>, help: &'static str) -> Res<T
     Err(ErrMode::Cut(Fail { at, why: Why::Not(reason.into(), help) }))
 }
 
-// ---------------- words ----------------
 
 pub fn blank(c: char) -> bool {
     c.is_whitespace() || c == '\u{feff}'
@@ -70,12 +68,10 @@ pub fn space(i: &mut In) -> Res<()> {
     }
 }
 
-/// A symbol, and the space after it.
 pub fn t<'a>(s: &'static str) -> impl Parser<In<'a>, (), ErrMode<Fail>> {
     (literal(s), space).void()
 }
 
-/// A symbol that has to come here.
 pub fn need<'a>(s: &'static str) -> impl Parser<In<'a>, (), ErrMode<Fail>> {
     cut_err(t(s)).context(Why::Want(s))
 }
@@ -89,12 +85,12 @@ pub fn arrow(i: &mut In) -> Res<()> {
     alt((t("->"), t("→"))).parse_next(i)
 }
 
-/// Letters, digits and `_`: a name, a reserved word or a number.
+/// A name, a reserved word or a number.
 pub fn letters<'a>(i: &mut In<'a>) -> Res<&'a str> {
     terminated(take_while(1.., Name::allows), space).parse_next(i)
 }
 
-/// Items with `by` between them, at least one.
+/// At least one item.
 pub fn separated<'a, T>(i: &mut In<'a>, by: &'static str, item: impl FnMut(&mut In<'a>) -> Res<T>) -> Res<Vec<T>> {
     separated_by(i, t(by), item)
 }
@@ -108,13 +104,11 @@ pub fn separated_by<'a, T>(i: &mut In<'a>, mut by: impl Parser<In<'a>, (), ErrMo
     Ok(all)
 }
 
-/// The beginning of a text, for a message.
 pub fn short(text: &str) -> String {
     let s: String = text.chars().take_while(|c| *c != '\n').take(24).collect();
     if s.len() < text.len() { s + "…" } else { s }
 }
 
-// ---------------- lines ----------------
 
 /// Reads all of `text[start..end]` with `item`. If a mistake has no help of its own, `guess` gives it from the text where
 /// reading stopped.

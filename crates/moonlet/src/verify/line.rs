@@ -1,12 +1,10 @@
-//! One line and its surroundings, for instructions with conditions of their own.
+//! For instructions with conditions of their own.
 
 use super::{join, Checker, Levels, Rule, State, Transfer};
 use crate::types::{BinaryName, Instr, Name, Type, ValueName};
 
-/// A line of the program that is being checked.
 pub struct Line<'a> {
     pub(super) checker: &'a Checker<'a>,
-    /// The place of the line.
     pub(super) at: usize,
 }
 
@@ -15,33 +13,30 @@ impl<'a> Line<'a> {
         &self.checker.all[self.at].instr
     }
 
-    /// The type of the value that operand `k` reads. `None` if no line makes it.
+    /// `None` if no line makes the value that operand `k` reads.
     pub fn input(&self, k: usize) -> Option<&'a Type> {
         self.checker.made(&self.instr().op.operands().get(k)?.value)
     }
 
-    /// The line that makes a value. `None` too for what a loop carries, which has a new one in every round.
+    /// `None` too for what a loop carries, which has a new one in every round.
     pub fn maker(&self, v: &ValueName) -> Option<&'a Instr> {
         self.checker.maker(v)
     }
 
-    /// The lines that read a value.
     pub fn readers(&self, v: &ValueName) -> impl Iterator<Item = &'a Instr> {
         let all = &self.checker.all;
         self.checker.readers.get(v).into_iter().flatten().map(|r| &all[*r].instr)
     }
 
-    /// Whether the lines that this one stands among, inside of a loop, yield the value.
+    /// By the body of the loop that the line is in. `false` outside of loops.
     pub fn yielded(&self, v: &ValueName) -> bool {
         self.checker.yields().contains(v)
     }
 
-    /// The binary of the line.
     pub fn binary(&self) -> &'a BinaryName {
         &self.checker.all[self.at].binary
     }
 
-    /// The levels of the topology.
     pub fn levels(&self) -> &'a Levels {
         self.checker.levels
     }

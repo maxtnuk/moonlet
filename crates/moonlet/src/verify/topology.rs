@@ -1,4 +1,4 @@
-//! Rules that need the topology (SPEC 3.5).
+//! See SPEC 3.5.
 
 use super::{join, Checker, Line, Rule};
 use crate::ops::{Attr, Kind};
@@ -172,7 +172,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// L5: the binary that executes the instruction. In a named program, GR4 and MV5.
+    /// L5. In a named program, GR4 and MV5.
     fn place(&mut self, i: usize) {
         let l = self.levels;
         let Placed { binary: bin, instr: Instr { op, .. } } = self.all[i];
@@ -204,7 +204,7 @@ impl<'a> Checker<'a> {
 }
 
 impl Topology {
-    /// Its links, and how many devices it has. `None` if it does not expand.
+    /// `None` if the topology does not expand.
     pub(super) fn joins(&self) -> Option<(Net, usize)> {
         let g = self.graph().ok()?;
         Some((Net::new(&g), g.elements.iter().filter(|(e, _)| e.base.as_str() == self.device.as_str()).count()))

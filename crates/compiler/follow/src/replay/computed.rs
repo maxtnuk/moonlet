@@ -12,7 +12,7 @@ use crate::log::{Arg, Call, Tensor};
 use crate::replay::Replay;
 
 impl Replay<'_> {
-    /// One result of an operation. `read` has the cells of its operands.
+    /// `read` has the cells of the operands.
     pub(super) fn op(&self, rank: usize, call: &Call, outs: &[Rc<Tensor>], which: usize, read: &dyn Fn(&Tensor) -> Option<Cells>) -> Option<Cells> {
         let out = &outs[which];
         self.budget.take(out.shape.iter().product())?;

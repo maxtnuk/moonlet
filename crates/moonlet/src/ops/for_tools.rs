@@ -1,7 +1,7 @@
 //! What tools want to know of an instruction, besides what it does to axes. Nothing here has a say in whether a program is right:
 //! the verifier does not read it, and a file cannot write it.
 
-/// The answers of one instruction. Without them, everything still works, but the tools know less.
+/// Without these, everything still works, but the tools know less.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ForTools {
     /// For estimates of time (`moonlet-cost`). Asked only of what a device computes alone.
@@ -42,7 +42,7 @@ pub struct InParts {
     pub suffix: &'static str,
 }
 
-/// How many multiplications the instruction does, for estimates of time.
+/// Of an instruction, for estimates of time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Muls {
     /// It also does something else, such as divisions, so a number would not describe it.

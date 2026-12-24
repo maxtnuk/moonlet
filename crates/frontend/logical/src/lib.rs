@@ -54,7 +54,6 @@ pub use syntax::ops;
 pub use syntax::reading;
 pub use syntax::{File, Ident, Pos};
 
-/// Runs the Rust example of the README.
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
 struct Readme;

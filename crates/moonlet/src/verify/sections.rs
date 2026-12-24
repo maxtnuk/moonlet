@@ -1,4 +1,4 @@
-//! Rules about several programs in one file (SPEC 3.7). Provisional, like the syntax.
+//! See SPEC 3.7. Provisional, like the syntax.
 
 use super::{join, Checker, Rule, State, SystemFinding, SystemReport};
 use crate::error::TopologyError;
@@ -11,7 +11,7 @@ use crate::topology::route::Net;
 use std::collections::HashSet;
 
 impl Parts<'_> {
-    /// GR1 · GR2 · GR3. The devices of every named program. If one of these rules is broken, the other rules cannot be checked.
+    /// GR1 · GR2 · GR3. If one of these rules is broken, the other rules cannot be checked.
     pub(super) fn heads(&self, titles: &[usize], report: &mut SystemReport) -> Vec<Option<Devices>> {
         let parts = &self.parts;
         let mut bad = |k: usize, rule: Rule, detail: String| report.violations.push(SystemFinding { rule, line: titles[k], at: None, detail });

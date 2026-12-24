@@ -1,5 +1,3 @@
-//! How the axes of a function are called where it is used.
-
 use super::body::{Callee, Scope};
 use super::{Checker, Res};
 use crate::error::{some, Problem};
@@ -8,7 +6,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 impl<'a> Checker<'a> {
-    /// `ffn=wide` in a call: how the axes of the function are called here.
+    /// `ffn=wide` in a call: the axis `ffn` of the function is `wide` here.
     pub(super) fn bind(&mut self, g: &'a Function, pos: Pos, named: &[Named], sc: &Scope) -> Res<Callee<'a>> {
         if named.is_empty() {
             return Ok(Callee { function: g, pos, axes: sc.axes.clone() });
@@ -41,7 +39,7 @@ impl<'a> Checker<'a> {
         }
         Ok(Callee { function: g, pos, axes: Rc::new(m) })
     }
-    /// The axes that a function itself mentions, also through the types of its inputs.
+    /// Also through the types of its inputs.
     fn axes_of(&self, g: &Function, used: &mut std::collections::BTreeSet<String>) {
         let mut add = |a: &Ident| {
             used.insert(a.to_string());

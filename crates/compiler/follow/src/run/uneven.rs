@@ -23,7 +23,6 @@ pub(super) struct Alike {
 }
 
 impl Run<'_> {
-    /// How the rows of an input can be computed.
     pub(super) fn rows_known(&mut self, u: &Uneven) -> Option<usize> {
         let whole = u.whole.as_ref().ok()?.first()?.clone();
         let of = self.node(Node::Known(whole));
@@ -32,7 +31,6 @@ impl Run<'_> {
 }
 
 impl Alike {
-    /// These rows of a value that is known with all rows.
     pub(super) fn of(&self, whole: Vec<Piece>) -> State {
         Uneven { whole: Ok(whole), ..self.rows.clone() }.plain().into()
     }
@@ -96,7 +94,6 @@ impl<'a> Run<'a> {
         self.padded_rows(own, &started(&calls[0]).call.place).find_map(|first| alike(&first).filter(|a| self.exchanged(calls, moves, &a.pieces)))
     }
 
-    /// Whether the system has an exchange of these pieces.
     fn exchanged(&self, calls: &[(usize, usize)], moves: Moves, given: &[Vec<Piece>]) -> bool {
         let system = |x: &Exchange| x.moves == moves && calls.iter().zip(given).all(|((r, _), g)| g.iter().any(|p| p.of == x.of && p.fixed == x.pieces[*r]));
         self.program.exchanges.iter().any(system)

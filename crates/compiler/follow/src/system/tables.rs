@@ -9,7 +9,6 @@ use crate::piece::Piece;
 use crate::piece::digit::{Digit, Fixed};
 use crate::system::Program;
 
-/// A value of the system with its axes.
 pub(crate) struct Table {
     pub(crate) axes: Vec<(String, usize)>,
     pub(crate) cells: Cells,
@@ -75,17 +74,15 @@ impl Tables {
         Some(Table { axes, cells })
     }
 
-    /// The cells of a piece of a value.
     pub(crate) fn cells(&self, p: &Piece) -> Option<Cells> {
         if p.sums.is_empty() { self.values.get(&p.of)?.piece(p, &p.shape()) } else { None }
     }
 
-    /// Whether it is a table of ones.
     pub(crate) fn is_one(&self, id: Id) -> bool {
         self.values.get(&id).is_some_and(|t| t.cells.cells.iter().all(|c| *c == (1.0, 0.0)))
     }
 
-    /// The last cell of a value. It stays the last one in every view.
+    /// It stays the last one in every view.
     pub(crate) fn last(&self, id: Id) -> Option<f64> {
         self.values.get(&id)?.cells.last()
     }

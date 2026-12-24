@@ -13,15 +13,14 @@ use std::rc::Rc;
 #[derive(Debug, Clone)]
 pub(super) struct Stack {
     pub(super) axis: String,
-    /// The number of the first layer.
     pub(super) first: usize,
     pub(super) all: Rc<Vec<Val>>,
-    /// What a line calls it, if one does.
+    /// If a line of the file calls it something.
     pub(super) named: Option<(Wish, LineName)>,
 }
 
 impl Stack {
-    /// The number of the last layer. There is at least one.
+    /// There is at least one layer.
     pub(super) fn last(&self) -> usize {
         self.first + self.all.len() - 1
     }
@@ -101,12 +100,10 @@ impl Checker<'_> {
         Ok((one, unit))
     }
 
-    /// A value that something reads as it is: the layers of a stack become one tensor.
     pub(super) fn solid(&mut self, v: Val, b: &mut Body, sc: &Scope, pos: Pos) -> Res<Val> {
         if let Val::Stacked(s) = &v { self.stacked(s, b, sc, pos).map(Val::Tensor) } else { Ok(v) }
     }
 
-    /// Makes one tensor, which is read afterwards.
     pub(super) fn tensor(&mut self, w: &mut Work, label: &str, pos: Pos, made: super::value::Made, reads: Vec<usize>, make: impl Fn(&[String], &[String]) -> Compute + 'static) -> Res<Tensor> {
         let Val::Tensor(t) = self.make(w, label, pos, made, reads, make)? else { return Err(Reported) };
         self.whole(w.scope, w.body, &t, pos)?;

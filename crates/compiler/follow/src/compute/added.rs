@@ -5,8 +5,6 @@
 //! a.sum(0)                                     the second part of the sum of a
 //! x[:, 3:6] @ w[3:6]                           the second part of x @ w, if both have the same rows
 //! ```
-//!
-//! What the operation makes of the whole tensors is asked first. Which part of the sum it is comes from the rows.
 
 use crate::compute::uneven::Uneven;
 use crate::compute::{Computer, Made};
@@ -16,14 +14,13 @@ use crate::piece::digit::Fixed;
 use std::rc::Rc;
 
 impl Computer<'_> {
-    /// The sum of the rows.
     pub(super) fn rows_added(&self, outs: &[&Tensor]) -> Option<Vec<Made>> {
         let x = self.call.arg("self").tensor()?;
         let u = self.uneven_of(x)?.along(self.removed(outs[0]).ok()?.0, &x.shape)?;
         self.part_of_a_sum(outs, "sum", &[(x, u)])
     }
 
-    /// A product that goes over the rows of both operands, which are the same rows.
+    /// `x[3:5].T @ y[3:5]`: the rows 3 and 4 of a sum over all of them.
     pub(super) fn rows_multiplied(&self, op: &str, outs: &[&Tensor]) -> Option<Vec<Made>> {
         let (other, dims) = match op {
             "mm" => ("mat2", (1, 0)),
@@ -37,7 +34,7 @@ impl Computer<'_> {
         uneven[0].1.span.same_rows(&uneven[1].1.span).then(|| self.part_of_a_sum(outs, "product", &uneven))?
     }
 
-    /// An operation that adds up the rows makes a part of the sum over the axis, if what comes after its end is 0. `all`: the operands.
+    /// The padding is added up too, so what comes after the end has to be 0. `all`: the operands.
     fn part_of_a_sum(&self, outs: &[&Tensor], what: &str, all: &[(&Rc<Tensor>, Uneven)]) -> Option<Vec<Made>> {
         let u = &all[0].1;
         let wholes: Vec<&Vec<Piece>> = all.iter().map(|(_, u)| u.whole.as_ref().ok()).collect::<Option<_>>()?;
@@ -110,11 +107,9 @@ mod tests {
     const ONE_W: &str = "constant_pad_nd(self=%3, pad=[0, 0, 0, «M»], value=1.0) -> %5:float32[«P»,«H»]&5";
     const MM: &str = "mm(self=%4, mat2=%5) -> %9:float32[2,«H»]&9";
     const OWN: &[&str] = &["mm(self=%2, mat2=%3) -> %9:float32[2,«H»]&9"];
-    /// The product of the turned tensors, and one of batches.
     const TURNED: &[&str] = &[PAD_X, PAD_W, "t(self=%5) -> %6:float32[«H»,«P»]&5", "t(self=%4) -> %7:float32[«P»,2]&4", "mm(self=%6, mat2=%7) -> %8:float32[«H»,2]&8", "t(self=%8) -> %9:float32[2,«H»]&8"];
     const BATCH: &[&str] = &[PAD_X, PAD_W, "unsqueeze(self=%4, dim=0) -> %6:float32[1,2,«P»]&4", "unsqueeze(self=%5, dim=0) -> %7:float32[1,«P»,«H»]&5", "bmm(self=%6, mat2=%7) -> %8:float32[1,2,«H»]&8", "select(self=%8, dim=0, index=0) -> %9:float32[2,«H»]&8"];
 
-    /// 3 and 2 rows; 3, 3 and a single one; a row each and none for the last rank; and two ranks without rows.
     #[test_case(5, 2; "3 and 2")]
     #[test_case(7, 3; "a single row at the end")]
     #[test_case(3, 4; "a rank without rows")]
@@ -143,7 +138,6 @@ mod tests {
         let log = Log::parse("r", &format!("moonlet log 1\nrank 1 of 2\naten::{op} -> %2:float32[{shape}]&2 @ f.py:1\nfinished\n")).unwrap();
         let Some(Event::Op { call, .. }) = log.events.first() else { panic!() };
         let why = Lost::new(false, "", "");
-        // the names in both orders
         let named = |axes: [&str; 2], names: [&str; 2], dim: usize| {
             let of = |name: &str| (0..program.whole.all().len()).find(|id| program.axes(*id).iter().map(|a| a.0).eq(axes.map(|a| if a == "k" { name } else { a }))).unwrap();
             let whole = names.iter().map(|n| Piece { of: of(n), dims: program.axes(of(n)).iter().map(|(a, size)| Digit::all(a, *size)).collect(), fixed: Fixed::new(), sums: vec![] });

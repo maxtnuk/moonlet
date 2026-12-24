@@ -30,7 +30,7 @@ impl std::str::FromStr for Instr {
 }
 
 impl Instr {
-    /// A line that is read without those that follow it.
+    /// Without the lines that follow it.
     pub(crate) fn alone(self) -> Result<Instr, ParseReason> {
         match self.op.kind() {
             Kind::Loop { .. } => Err(ParseReason::Form("a loop consists of several lines, so it can be read only as a part of a file".to_string())),
@@ -41,7 +41,7 @@ impl Instr {
 
 impl std::str::FromStr for Op {
     type Err = ParseReason;
-    /// Reads an instruction without its name and result: `sort x[tok, hidden] over=hidden`.
+    /// Without its name and result: `sort x[tok, hidden] over=hidden`.
     fn from_str(text: &str) -> Result<Op, ParseReason> {
         read(text, op(&ops::known(), &[])).map_err(|e| e.reason)
     }
@@ -61,7 +61,6 @@ impl std::str::FromStr for ValueName {
     }
 }
 
-/// What is wrong with one line.
 pub(crate) struct Broken {
     pub(crate) rule: Rule,
     /// From 1, in characters. 0 if the error is about the whole line.
@@ -118,7 +117,7 @@ impl<'a> AddContext<&'a str, Why> for Fail {
     }
 }
 
-/// An error at `at`, the rest of the line from there.
+/// `at` is the rest of the line, from the mistake on.
 pub(crate) fn not<T>(at: &str, rule: Rule, reason: String) -> Res<T> {
     refuse(at, rule, ParseReason::Form(reason))
 }
@@ -132,7 +131,6 @@ fn under<'a, T>(rule: Option<Rule>, item: impl Parser<&'a str, T, ErrMode<Fail>>
     item.map_err(move |e: ErrMode<Fail>| e.map(|f| Fail { rule: rule.unwrap_or(f.rule), ..f }))
 }
 
-/// Reads a whole line with `item`.
 pub(crate) fn read<'a, T>(line: &'a str, item: impl Parser<&'a str, T, ErrMode<Fail>>) -> Result<T, Broken> {
     terminated(item, eof.context(Why::Item("end of line"))).parse(line).map_err(|e| {
         let Fail { left, rule, why } = e.into_inner();
@@ -159,7 +157,6 @@ pub(crate) fn read<'a, T>(line: &'a str, item: impl Parser<&'a str, T, ErrMode<F
 
 // The first character decides between alternatives, so once `after` or `list` has seen its literal, errors are final.
 
-/// Exactly this text.
 pub(crate) fn text<'a>(t: &'static str) -> impl Parser<&'a str, &'a str, ErrMode<Fail>> {
     t.context(Why::Text(t))
 }
@@ -183,7 +180,7 @@ pub(crate) fn name<'a>(what: &'static str) -> impl Parser<&'a str, Name, ErrMode
     take_while(1.., Name::allows).verify_map(Name::new).context(Why::Item(what))
 }
 
-/// A number without leading zeros.
+/// Without leading zeros.
 pub(crate) fn num<T: std::str::FromStr>(i: &mut &str) -> Res<T> {
     let at = *i;
     let digits = take_while(1.., '0'..='9').verify(|s: &str| s == "0" || !s.starts_with('0'));

@@ -1,12 +1,9 @@
-//! How mistakes are reported.
-
 use super::body::{led, Scope};
 use super::{Checker, Reported, Res, MAX_WORK};
 use crate::error::{shape, Problem, MAX_PROBLEMS};
 use crate::syntax::{Ident, Pos};
 use moonlet::near;
 
-/// A size that is not a number, for a message.
 pub(super) fn quoted(symbol: &str) -> String {
     format!("'{}'", crate::reading::short(symbol))
 }
@@ -30,7 +27,6 @@ impl<'a> Checker<'a> {
             self.problems.push(Problem { warning: true, ..Problem::error(pos, message) });
         }
     }
-    /// A name that does not exist among `all`.
     pub(super) fn unknown<'b>(&mut self, calls: &[(String, Pos)], pos: Pos, message: String, word: &str, all: impl Iterator<Item = &'b str>) -> Reported {
         let mut p = Problem::error(pos, message);
         if let Some(n) = near(word, all) {
@@ -43,7 +39,6 @@ impl<'a> Checker<'a> {
         let also = if here == a.as_str() { String::new() } else { format!(" (here {here})") };
         self.unknown(&sc.calls, a.pos, format!("there is no axis {a}{also} in {what} {}", shape(axes)), &here, axes.iter().map(|x| x.as_str()))
     }
-    /// Counts work, and stops when it is too much.
     pub(super) fn spend(&mut self, n: usize, sc: &Scope, pos: Pos) -> Res<()> {
         self.work = self.work.saturating_add(n);
         if self.work <= MAX_WORK {

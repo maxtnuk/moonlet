@@ -1,4 +1,4 @@
-//! What an instruction answers about itself. All other code knows instructions only through these traits.
+//! All other code knows instructions only through these traits.
 
 use super::{keep, Axes, ForTools, Op, OpDef};
 use crate::error::DefinitionError;
@@ -16,15 +16,12 @@ use std::sync::Arc;
 ///
 /// It must not have a state that changes, such as a counter behind a lock: many threads can ask the same one, and must get the same answers.
 pub trait Instruction: Send + Sync {
-    /// The name, and how a line is written.
     fn syntax(&self) -> &Syntax;
 
-    /// The name.
     fn name(&self) -> &'static str {
         self.syntax().name
     }
 
-    /// Who does the work: `Kind::Compute` or `Kind::Collective(self)`.
     fn kind<'a>(&'a self, op: &'a Op) -> Kind<'a>;
 
     /// The state that the result must have if the values read have the types `inputs`, as on the lines that make them. Reports
@@ -42,7 +39,7 @@ pub trait Instruction: Send + Sync {
         None
     }
 
-    /// What tools want to know besides. The verifier does not ask.
+    /// The verifier does not ask.
     fn for_tools(&self) -> ForTools {
         ForTools::default()
     }
@@ -94,7 +91,6 @@ pub trait Collective: Send + Sync {
     fn check_topology(&self, _: &Line, _: &mut Transfer) {}
 }
 
-/// The devices that do a line together.
 pub enum Party<'a> {
     /// Those that differ only in these digits.
     Digits(Vec<Digit>),
@@ -138,10 +134,9 @@ pub(crate) struct AttrDef {
     pub(crate) rule: Option<Rule>,
 }
 
-/// Where a `load` gets its value from.
 pub(crate) const FROM_OUTSIDE: &str = " ← ext";
 
-/// What an attribute can be. Each kind is one variant of [`Attr`](super::Attr), where there are examples.
+/// Each kind is one variant of [`Attr`](super::Attr), where there are examples.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AttrKind {
     Axis,
@@ -208,7 +203,6 @@ impl Syntax {
         Syntax { more: true, ..self }
     }
 
-    /// Whether a line can have so many operands.
     pub(crate) fn takes(&self, operands: usize) -> bool {
         operands == self.operands || self.more && operands > self.operands
     }
@@ -240,12 +234,11 @@ impl Syntax {
         (there && !key.is_empty() && self.attrs.iter().all(|b| b.key != key)).then_some((key, field))
     }
 
-    /// Changes the number of results, which is 1 without this.
+    /// Without this, an instruction has one.
     pub fn results(self, results: usize) -> Syntax {
         Syntax { results, ..self }
     }
 
-    /// The instruction name.
     pub fn name(&self) -> &'static str {
         self.name
     }
@@ -255,7 +248,6 @@ impl Syntax {
         if self.operands == 0 && self.attrs.first().is_some_and(|a| a.text.starts_with(' ')) { "" } else { " " }
     }
 
-    /// Why this cannot be a new instruction, if so.
     pub(crate) fn refused(&self) -> Option<DefinitionError> {
         let name = self.name;
         if Name::new(name).is_none() || name == "recv" {
@@ -273,7 +265,6 @@ impl Syntax {
     }
 }
 
-/// For messages.
 impl fmt::Display for Syntax {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         let value = if self.bare { "<value>" } else { "<value>[<axes>]" };
@@ -282,7 +273,7 @@ impl fmt::Display for Syntax {
     }
 }
 
-/// An instruction that many lines and tables share. A clone is another reference to the same one.
+/// Many lines and tables share one, so a clone is another reference to it.
 #[derive(Debug, Clone)]
 pub struct Def(Arc<dyn Instruction>);
 
@@ -293,7 +284,6 @@ impl<T: Instruction + 'static> From<T> for Def {
     }
 }
 
-/// The definition of an `op` line, which its file shares.
 impl From<Arc<OpDef>> for Def {
     fn from(def: Arc<OpDef>) -> Def {
         Def(def)
@@ -313,7 +303,7 @@ impl PartialEq for Def {
     }
 }
 
-/// Whether both have the same name and definition. In one process, and one file, there are no two that differ in anything else.
+/// In one process, and one file, there are no two instructions of one name and definition that differ in anything else.
 impl PartialEq for dyn Instruction + '_ {
     fn eq(&self, o: &Self) -> bool {
         self.name() == o.name() && self.definition() == o.definition()
@@ -321,14 +311,13 @@ impl PartialEq for dyn Instruction + '_ {
 }
 
 impl dyn Instruction + '_ {
-    /// That its name cannot get another definition.
     pub(super) fn other(&self) -> DefinitionError {
         let code = self.definition().is_none_or(|d| !matches!(d.axes, Axes::Rules));
         DefinitionError::Other { name: self.name(), known: self.to_string(), code }
     }
 }
 
-/// The definition, or how a line is written if there is none.
+/// How a line is written, if there is no definition.
 impl fmt::Display for dyn Instruction + '_ {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self.definition() {

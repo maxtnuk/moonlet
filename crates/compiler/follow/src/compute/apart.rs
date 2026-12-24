@@ -9,8 +9,7 @@
 //!                                       all_reduce(a)                         x, if the ranks have different places
 //! ```
 //!
-//! Neither is a value of the system, so an operation that is not named here makes nothing known of them. Which exchange of the system it is
-//! instead of is looked up in [`crate::run`].
+//! Neither is a value of the system, so an operation that is not named here makes nothing known of them.
 
 use std::collections::BTreeSet;
 use crate::cells::Cells;
@@ -21,12 +20,11 @@ use crate::piece::Piece;
 use crate::piece::digit::{Digit, merged, size};
 use crate::system::Program;
 
-/// The parts of a sum that all ranks of a group sent, or some of them.
+/// `all_gather(x)`, where the `x` of each rank is a part of one sum.
 #[derive(Debug, Clone)]
 pub(crate) struct Terms {
     /// The exchange of the system that adds them up. Those of another one can be other parts of the same value.
     pub(crate) exchange: usize,
-    /// How many there are.
     n: usize,
     /// The whole value, with a digit that says which part it is.
     all: Vec<Piece>,
@@ -36,13 +34,12 @@ pub(crate) struct Terms {
     mixed: bool,
 }
 
-/// The digit of the parts. No axis has this name.
+/// No axis has this name.
 fn part(n: usize) -> Digit {
     Digit::new("+", 1, n)
 }
 
 impl Terms {
-    /// The part with this number of each of these values.
     pub(crate) fn one(exchange: usize, n: usize, wholes: &[Piece], k: usize) -> Terms {
         Terms { exchange, n, all: wholes.iter().map(|p| p.with(&part(n), k)).collect(), added: None, mixed: false }
     }
@@ -78,7 +75,7 @@ impl Terms {
     }
 }
 
-/// A piece of a value where it belongs in a tensor of zeros.
+/// `z = torch.zeros(8); z[4:] = x`: a piece where it belongs among zeros.
 #[derive(Debug, Clone)]
 pub(crate) struct Placed {
     pub(crate) all: Vec<Place>,
@@ -119,7 +116,6 @@ impl Placed {
 }
 
 impl Computer<'_> {
-    /// What the operation makes of such tensors, or that it makes one.
     pub(super) fn apart(&self, outs: &[&Tensor]) -> Option<Vec<Made>> {
         let op = self.op().trim_end_matches('_');
         let tensors: Vec<&Tensor> = self.call.args.iter().flat_map(|a| a.1.tensors()).map(|t| &**t.0).collect();
@@ -230,7 +226,6 @@ impl Computer<'_> {
         Some(if added.len() == x.n { Made::Value(Ok(all)) } else { Made::Step(Step::Terms(Terms { all, added: Some(added), ..x })) })
     }
 
-    /// All parts at once.
     fn terms_summed(&self, out: &Tensor, x: &Terms) -> Option<Made> {
         let (dim, keep) = self.removed(out).ok()?;
         let sum = |p: &Piece| {
@@ -245,7 +240,7 @@ impl Computer<'_> {
         (x.added.is_none() && !all.is_empty()).then_some(Made::Value(Ok(all)))
     }
 
-    /// Whether every cell is 0, whatever the inputs are.
+    /// Whatever the inputs are.
     pub(crate) fn is_zero(&self, t: &Tensor) -> bool {
         matches!((self.step)(t), Some(Step::Constant(0.0))) || self.cells(t).is_some_and(|c: Cells| c.cells.iter().all(|c| *c == (0.0, 0.0)))
     }
@@ -307,7 +302,6 @@ mod tests {
         Some(Placed::of(&[own], dim, start, total, new)?.all[0].whole.shape())
     }
 
-    /// Of three parts.
     #[test]
     fn parts_side_by_side() {
         let whole = piece(&[&["t"], &["h"]], &[]);

@@ -1,28 +1,26 @@
-//! As much of the topology as verification needs. [`crate::System::levels`] makes it.
+//! Only as much of the topology as verification needs. [`crate::System::levels`] makes it.
 
 use crate::types::{BinaryName, Coord, Digit, Name};
 use std::collections::BTreeMap;
 
-/// The levels of a topology, as the verifier sees them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Levels {
     /// The binary that executes compute instructions.
     pub leaf: BinaryName,
     /// Outermost level first.
     pub levels: Vec<Level>,
-    /// Elements that can reduce inside a switch.
+    /// Those that can reduce inside a switch.
     pub switches: Vec<Switch>,
 }
 
-/// One level.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Level {
     pub name: Name,
     /// How many there are in one group of the next outer level.
     pub count: usize,
-    /// The link binary that does the communication of this level.
+    /// Does the communication of this level.
     pub link: BinaryName,
-    /// The links that may execute a stage within this level.
+    /// May execute a stage within this level.
     pub stages: Vec<BinaryName>,
     /// If the level is split into digits, the n of each `⟨n⟩`, most significant first. Empty if not split.
     pub parts: Vec<usize>,
@@ -36,12 +34,11 @@ pub struct Switch {
 }
 
 impl Levels {
-    /// The level with this name.
     pub fn level(&self, name: &Name) -> Option<&Level> {
         self.levels.iter().find(|l| l.name == *name)
     }
 
-    /// Count of a digit. `None` if the topology does not have it.
+    /// `None` if the topology does not have the digit.
     pub fn count(&self, d: &Digit) -> Option<usize> {
         let l = self.level(&d.level)?;
         match d.part {
@@ -59,18 +56,18 @@ impl Levels {
         Some((inside * l.parts[k + 1..].iter().product::<usize>(), n))
     }
 
-    /// Product of the counts of the digits. `None` if one is unknown or the product overflows.
+    /// `None` if a count is unknown or the product overflows.
     pub(crate) fn product<'a>(&self, ds: impl IntoIterator<Item = &'a Digit>) -> Option<usize> {
         ds.into_iter().try_fold(1usize, |n, d| n.checked_mul(self.count(d)?))
     }
 
-    /// Whether `a` is a level inside `b`. `false` if either does not exist.
+    /// `false` if either does not exist.
     pub(crate) fn inside(&self, a: &Name, b: &Name) -> bool {
         let at = |n: &Name| self.levels.iter().position(|l| l.name == *n);
         matches!((at(a), at(b)), (Some(a), Some(b)) if a > b)
     }
 
-    /// How many devices share one memory `of` this level.
+    /// The number of devices for one memory `of` this level.
     pub(super) fn share(&self, of: &Name) -> usize {
         // the outermost level is only the name of all devices together
         let inside = self.levels.iter().position(|l| l.name == *of).map_or(0, |at| at + 1);
@@ -91,13 +88,13 @@ impl Levels {
         all.into_iter().collect()
     }
 
-    /// How many of the devices that share memory number `k` have the values of each of the `owners`.
+    /// For each of the `owners`, in memory number `k`.
     pub(super) fn having(&self, share: usize, k: usize, owners: &[&[Coord]]) -> Vec<usize> {
         let holds = |d: usize, o: &[Coord]| o.iter().all(|c| self.place(&c.digit).is_some_and(|(step, count)| d / step % count == c.index));
         owners.iter().map(|o| (k * share..(k + 1) * share).filter(|d| holds(*d, o)).count()).collect()
     }
 
-    /// The coordinates of memory number `k` of a level.
+    /// Of memory number `k` of a level.
     pub(super) fn coords(&self, of: &Name, k: usize) -> Vec<Coord> {
         let first = k * self.share(of);
         let inside = self.levels.iter().position(|l| l.name == *of).map_or(0, |at| at + 1);

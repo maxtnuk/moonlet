@@ -28,7 +28,7 @@ fn elem(i: &mut In) -> Res<Elem> {
     Ok(Elem { dtype, along })
 }
 
-/// An element type, if a name comes next.
+/// Only if a name comes next.
 fn maybe_elem(i: &mut In) -> Res<Option<Elem>> {
     // a name and : is the next input, after a comma that is missing. At the end of the line, the : ends a head
     let input = peek(opt((ident, t(":"), any))).parse_next(i)?.is_some();
@@ -171,7 +171,6 @@ fn op(text: &str, at: usize, known: &Instructions) -> Result<ItemKind, Problem> 
 }
 
 impl Line {
-    /// Reads all of it with `item`.
     fn read<'a, T>(&self, text: &'a str, item: impl FnMut(&mut In<'a>) -> Res<T>) -> Result<T, Problem> {
         let whole = &text[self.start..self.end];
         read(text, self.start, self.end, item, |rest| guess(rest, whole)).map_err(|p| match import(whole) {
@@ -190,7 +189,6 @@ fn import(line: &str) -> Option<&str> {
     (matches!(word, "use" | "import" | "from" | "include") && !other).then_some(word)
 }
 
-/// What someone probably wanted who wrote `rest` where it cannot be read.
 fn guess(rest: &str, line: &str) -> &'static str {
     let first = line.split_whitespace().next().unwrap_or("");
     match rest.chars().next() {
@@ -283,7 +281,6 @@ mod tests {
     use crate::syntax::{ExprKind, MAX_NAME};
     use test_case::test_case;
 
-    /// Reads all of `text`, or gives the message.
     fn all<T>(text: &str, mut item: impl FnMut(&mut In) -> Res<T>) -> Result<T, String> {
         read(text, 0, text.len(), |i| item(i), |_| "").map_err(|p| p.message)
     }

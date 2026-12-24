@@ -1,7 +1,4 @@
 //! All ranks of a run together. Each is followed until it waits for others; then the calls that met are compared with the system.
-//!
-//! This file reads the events, and [`rank`] keeps what is known of the tensors. [`collectives`] and [`messages`] are the calls that need others.
-//! [`uneven`] has collectives of pieces that have several sizes, and [`instead`] those of another kind than in the system. [`result`] compares a result, [`stands`] has the functions whose inside is not compared, and [`end`] looks for what was never done, with [`count`] where only the number of calls is known.
 
 pub(crate) mod broadcast;
 pub(crate) mod collectives;
@@ -32,7 +29,6 @@ use crate::replay::{Node, Open, Replay, Verdict};
 use crate::system::{Moves, Program};
 use crate::system::chains::Reader;
 
-/// What is known of a tensor of one rank.
 #[derive(Debug, Clone)]
 enum State {
     Is(Vec<Piece>),
@@ -58,7 +54,6 @@ impl From<Known> for State {
     }
 }
 
-/// What the log says when a collective starts.
 struct Begun {
     work: usize,
     call: Call,
@@ -67,7 +62,6 @@ struct Begun {
     strides: Vec<(usize, Vec<usize>)>,
 }
 
-/// A collective that a rank started.
 struct Started {
     work: usize,
     call: Call,
@@ -82,9 +76,7 @@ struct Started {
     sent: Option<Rc<Tensor>>,
     /// What it gives if that is something else for each rank.
     spread: Option<spread::Spread>,
-    /// Who has the value of a `broadcast`.
     root: Option<broadcast::Root>,
-    /// What a `scatter` gives to each rank.
     scatter: Option<scatter::Scatter>,
     given: Known,
     /// The same, if that is no value of the system.
@@ -109,7 +101,6 @@ struct Rank {
     nodes: HashMap<usize, usize>,
     /// The tensors that share cells.
     memory: HashMap<usize, BTreeSet<usize>>,
-    /// Which cells they share.
     views: Views,
     /// Memory that other libraries can write to, and how they got it.
     shared: HashMap<usize, Lost>,
@@ -120,7 +111,6 @@ struct Rank {
     given: BTreeMap<String, usize>,
     /// The inputs of which it read or got all cells, although the system gives it a piece.
     whole: BTreeMap<String, whole::Whole>,
-    /// The inputs that it got from another rank.
     received: BTreeSet<String>,
     /// Whether it took part in a `broadcast` of a value that it does not load, which can be there for an exchange of the system.
     handed: bool,
@@ -150,11 +140,9 @@ pub(crate) struct Run<'a> {
     notes: BTreeSet<String>,
     /// The gathers that are right if the program adds up what it got.
     pending: Vec<instead::Pending>,
-    /// The lines that ranks did in another way.
     instead: Vec<instead::Instead>,
     scattered: Vec<spread::Scattered>,
     handed: Vec<broadcast::Handed>,
-    /// The functions that stood for an instruction.
     calls: stands::Calls,
 }
 
@@ -259,7 +247,7 @@ impl<'a> Run<'a> {
         self.nodes.len() - 1
     }
 
-    /// The next event of a rank. `false` if it has to wait for others, or is at the end.
+    /// `false` if the rank has to wait for others, or is at the end.
     fn step(&mut self, r: usize) -> Result<bool, Error> {
         let rank = &mut self.ranks[r];
         let Some(event) = rank.log.events.get(rank.at).cloned() else { return Ok(false) };

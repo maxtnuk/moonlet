@@ -1,5 +1,3 @@
-//! What a file declares: axes, types and weights.
-
 use super::body::Scope;
 use super::report::quoted;
 use super::value::{Tensor, Val};
@@ -12,7 +10,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 impl File {
-    /// The axes that the bodies of the functions make.
     fn made(&self) -> HashSet<&str> {
         let mut all = HashSet::new();
         for g in self.items.iter().filter_map(|i| if let ItemKind::Function(g) = &i.kind { Some(g) } else { None }) {
@@ -29,7 +26,7 @@ impl File {
 }
 
 impl<'a> Checker<'a> {
-    /// What can be checked without following calls.
+    /// Without following calls.
     pub(super) fn declarations(&mut self) {
         let file = self.file;
         // the types of weights and inputs, and those that functions say of the values they make
@@ -126,7 +123,6 @@ impl<'a> Checker<'a> {
             _ => {}
         }
     }
-    /// Notes the size of an axis.
     pub(super) fn size(&mut self, at: &Ident, axis: &str, n: usize) -> Res<()> {
         match self.sizes.get(axis) {
             _ if n == 0 => Err(self.report(Problem::error(at.pos, "a size has to be at least 1"), &[])),
@@ -151,7 +147,6 @@ impl<'a> Checker<'a> {
     fn symbol(&self, axis: &str) -> String {
         quoted(self.flat.symbolic.iter().find(|(a, _)| a == axis).map_or("", |(_, s)| s))
     }
-    /// The size of an axis, as the file says it.
     pub(super) fn said(&self, axis: &str) -> String {
         match (self.sizes.get(axis), self.bounds.get(axis)) {
             (Some(n), _) => n.to_string(),
@@ -167,7 +162,7 @@ impl<'a> Checker<'a> {
         Scope { vars: HashMap::new(), prefix: String::new(), line: String::new(), axes: Rc::default(), calls: vec![(function.to_string(), Pos::NONE)], led: Arc::default(), called: false, layers: vec![] }
     }
 
-    /// The value that a type describes. Its tensors have no index yet.
+    /// Its tensors have no index yet.
     pub(super) fn val(&mut self, t: &Type, sc: &Scope, depth: usize) -> Res<Val> {
         match t {
             Type::Shape(pos, all, elem) => {
@@ -268,7 +263,7 @@ impl<'a> Checker<'a> {
         let p = Problem::error(all.get(k).map_or(*pos, |x| x.axis.pos), format!("the weights in {group} have the axis {a}, whose size is known only when the program starts: ..{max}"));
         Err(self.report(p.help(format!("weights have one size in all runs: write a number in the dim line of {a}, or give the weights another axis")), &sc.calls))
     }
-    /// First and last layer.
+    /// First and last, both included.
     pub(super) fn range(&mut self, l: &Layers, sc: &Scope) -> Res<(usize, usize)> {
         let axis = sc.axis(&l.axis);
         let Some(&n) = self.sizes.get(&axis) else {

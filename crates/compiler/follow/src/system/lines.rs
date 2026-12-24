@@ -10,7 +10,6 @@ use moonlet::{Attr, Instr};
 use moonlet_same::Id;
 use crate::system::Program;
 
-/// An axis of a line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LineAxis {
     pub(crate) name: String,
@@ -91,7 +90,6 @@ impl Program {
         }
     }
 
-    /// Whether the system computes something with this instruction.
     pub(crate) fn has(&self, op: &str) -> bool {
         self.whole.all().iter().any(|e| e.op == op)
     }

@@ -1,5 +1,3 @@
-//! Calls and repeats.
-
 use super::body::{led, Callee, Claim, Part, Repeat, Scope, Wish, Work};
 use super::functions::Layer;
 use super::stack::Stack;
@@ -43,7 +41,7 @@ impl<'a> Checker<'a> {
         self.operation(name, def, args, named, w)
     }
 
-    /// Checks a call before its arguments are looked at.
+    /// Comes before a look at the arguments.
     fn can_call(&mut self, g: &Function, pos: Pos, given: usize, sc: &Scope) -> Res<()> {
         if sc.calls.iter().any(|c| c.0 == g.name.as_str()) {
             let path: Vec<&str> = sc.calls.iter().map(|c| c.0.as_str()).chain([g.name.as_str()]).collect();
@@ -59,7 +57,6 @@ impl<'a> Checker<'a> {
         Ok(())
     }
 
-    /// The scope inside of a call.
     fn inside(&mut self, callee: &Callee, args: Vec<Val>, prefix: String, sc: &Scope) -> Res<Scope> {
         let (g, pos, axes) = (callee.function, callee.pos, callee.axes.clone());
         let mut calls = sc.calls.clone();
@@ -76,7 +73,6 @@ impl<'a> Checker<'a> {
         Ok(inner)
     }
 
-    /// Calls a function for every layer.
     pub(super) fn repeat(&mut self, r: &Repeat, w: &mut Work) -> Res<Vec<Val>> {
         let Repeat { pos, function, layers, carried, rest, .. } = *r;
         let sc = w.scope;
@@ -189,7 +185,6 @@ impl<'a> Checker<'a> {
         Ok(cur)
     }
 
-    /// A repeated function that stays a function.
     fn keep(&mut self, r: &Repeat, callee: &Callee<'a>, last: usize, first: &Val, others: &[Val], w: &mut Work) -> Res<Vec<Val>> {
         let (pos, sc, g) = (r.pos, w.scope, callee.function);
         let axis = sc.axis(&r.layers.axis);
@@ -212,8 +207,7 @@ impl<'a> Checker<'a> {
         Ok(vec![self.make(w, "", pos, (first.axes.clone(), first.stored().clone()), vec![t.id], move |_, r| Compute::Entry { input: r[0].clone(), axis: axis.clone(), index: last })?])
     }
 
-    /// The same for [`Options::loops`](super::Options::loops). `None` if the results of all layers are no tensor: then single layers can still be read, but
-    /// only if they are written out.
+    /// `None` if the results of all layers are no tensor: then single layers can still be read, but only if they are written out.
     fn keep_loop(&mut self, r: &Repeat, callee: &Callee<'a>, cur: &[Val], others: &[Val], w: &mut Work) -> Res<Option<Vec<Val>>> {
         let (pos, sc, g, carried) = (r.pos, w.scope, callee.function, cur.len());
         let axis = sc.axis(&r.layers.axis);
@@ -255,7 +249,7 @@ impl<'a> Checker<'a> {
         self.warn(pos, format!("the layers of {function} are written one by one and not as a loop: {input} is an input of which single entries are read"));
     }
 
-    /// What every layer gets, and the scope of the function for it. Checks the types of the inputs.
+    /// With the scope of the function for it.
     fn one_layer(&mut self, callee: &Callee, axis: &String, cur: &[Val], others: &[Val], sc: &Scope) -> Res<(Vec<Val>, Scope)> {
         let one = |v: &Val| v.map("", &mut |_, t| Ok(Tensor { axes: t.axes.iter().filter(|a| *a != axis).cloned().collect(), ..t.clone() }));
         let args = cur.iter().cloned().map(Ok).chain(others.iter().map(one)).collect::<Res<Vec<Val>>>()?;
@@ -264,8 +258,8 @@ impl<'a> Checker<'a> {
         Ok((args, inner))
     }
 
-    /// The values that a repeated function gets, by their numbers. `parts`: the inputs that each tensor became. A repeat in the function gives
-    /// its layers single entries. These are inputs of their own, so they are given one by one.
+    /// `parts`: the inputs that each tensor became. A repeat in the function gives its layers single entries. These are inputs of their own, so
+    /// they are given one by one.
     fn given(&mut self, all: &[Val], parts: &[Vec<Part>], pos: Pos, w: &mut Work) -> Res<Vec<usize>> {
         let mut given = vec![];
         all.iter().for_each(|v| v.leaves("", &mut |_, t| given.push(t.clone())));

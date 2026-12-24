@@ -1,5 +1,3 @@
-//! Types of the IR. The crate documentation explains why they are shaped this way.
-
 use crate::dtype::Elem;
 use crate::ops::{Kind, Op};
 use crate::system::Placed;
@@ -14,20 +12,17 @@ use std::fmt;
 pub struct Name(SmolStr);
 
 impl Name {
-    /// `None` if `s` is not a valid name.
     pub fn new(s: &str) -> Option<Name> {
         (!s.is_empty() && s.chars().all(Name::allows)).then(|| Name(s.into()))
     }
-    /// Whether a name can have this character: a letter, a digit or `_`. A front end needs it to find where a name ends.
+    /// A front end needs it to find where a name ends.
     pub fn allows(c: char) -> bool {
         c.is_alphanumeric() || c == '_'
     }
-    /// The name as text.
     pub fn as_str(&self) -> &str {
         &self.0
     }
 
-    /// The binary with this name.
     pub(crate) fn binary(&self) -> BinaryName {
         BinaryName(self.0.clone())
     }
@@ -38,22 +33,20 @@ impl Name {
 pub struct BinaryName(SmolStr);
 
 impl BinaryName {
-    /// `None` if `s` is not a valid name.
     pub fn new(s: &str) -> Option<BinaryName> {
         s.split('.').all(|p| Name::new(p).is_some()).then(|| BinaryName(s.into()))
     }
-    /// The name as text.
     pub fn as_str(&self) -> &str {
         &self.0
     }
 }
 
-/// One instruction. Which binary executes it is in [`crate::Placed`].
+/// The binary that executes it is in [`crate::Placed`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Instr {
     pub id: InstrId,
     pub op: Op,
-    /// The result, or the first one. An instruction makes at least one value.
+    /// The first one, if there are several.
     pub out: Value,
     /// The other results. Only some compute instructions have any, and [`Instr::outs`] gives all.
     pub more: Vec<Value>,
@@ -88,7 +81,6 @@ impl From<usize> for Layer {
 }
 
 impl Layer {
-    /// In lines that are written once for every round: the number of the round, if `number` knows that of the loop.
     pub fn in_rounds(&self, number: impl Fn(&Name) -> Option<usize>) -> Layer {
         match self {
             Layer::Loop(name) => number(name).map_or_else(|| self.clone(), Layer::Number),
@@ -97,7 +89,7 @@ impl Layer {
     }
 }
 
-/// An axis of the file that a `load` reads one entry of: `[layer:4=0, h]` has two, in the order of the file.
+/// In `load x[layer:4=0, h]`, in the order of the file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FileAxis {
     /// `h`: all of it. The result has this axis, and says its size.
@@ -154,14 +146,13 @@ impl ValueName {
     }
 }
 
-/// Name and type of a value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Value {
     pub name: ValueName,
     pub ty: Type,
 }
 
-/// Type of a value: its axes, how its cells are stored, how it is distributed, and which devices hold it.
+/// Without the name of the value: `{tok:8, hidden:4/chip} bf16 +node`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Type {
     pub axes: Vec<Axis>,
@@ -199,7 +190,7 @@ impl Axis {
         self.size.is_padded()
     }
 
-    /// Whether size and split are equal. An axis without a size cannot be shown to differ, so it counts as equal.
+    /// An axis without a size cannot be shown to differ, so it counts as equal.
     pub(crate) fn agrees(&self, o: &Axis) -> bool {
         let size = match (self.size, o.size) {
             (Size::Unknown, _) | (_, Size::Unknown) => true,
@@ -214,7 +205,7 @@ impl Axis {
     }
 }
 
-/// Size of an axis (of the whole axis, before splitting).
+/// Of the whole axis, before splitting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Size {
     /// An axis written without a size: `tok`.
@@ -234,15 +225,14 @@ impl Size {
         matches!(self, Size::Padded { .. } | Size::PaddedUpTo { .. })
     }
 
-    /// The upper bound, if the size is known only when the program starts.
+    /// If the size is known only when the program starts.
     pub fn bound(self) -> Option<usize> {
         match self {
             Size::UpTo(max) | Size::PaddedUpTo { max, .. } => Some(max),
             Size::Unknown | Size::Exact(_) | Size::Padded { .. } => None,
         }
     }
-    /// The number of cells, padding included. `None` if the text has no size, or if it is known only when the program starts
-    /// ([`Size::bound`]).
+    /// Padding included. `None` if the text has no size, or if it is known only when the program starts ([`Size::bound`]).
     pub fn cells(self) -> Option<usize> {
         match self {
             Size::Exact(n) | Size::Padded { to: n, .. } => Some(n),
@@ -256,8 +246,7 @@ impl Size {
             Size::Unknown | Size::UpTo(_) | Size::PaddedUpTo { .. } => None,
         }
     }
-    /// The most cells that it can have, padding included. This is what memory is reserved for. `None` if there is no size, or if it is
-    /// too large.
+    /// Padding included. This is what memory is reserved for. `None` if there is no size, or if it is too large.
     pub fn most(self) -> Option<usize> {
         match self {
             Size::Unknown => None,
@@ -276,12 +265,11 @@ pub struct Digit {
 }
 
 impl Digit {
-    /// The whole level.
     pub(crate) fn whole(level: &Name) -> Digit {
         Digit { level: level.clone(), part: None }
     }
 
-    /// Whether the digits are the same, or one is the whole level of the other.
+    /// `chip` overlaps `chip⟨4⟩`, and `chip⟨4⟩` does not overlap `chip⟨2⟩`.
     pub(crate) fn overlaps(&self, o: &Digit) -> bool {
         self.level == o.level && (self.part == o.part || self.part.is_none() || o.part.is_none())
     }
@@ -294,7 +282,7 @@ pub struct Coord {
     pub index: usize,
 }
 
-/// Distribution state other than splits, written after the element type.
+/// Written after the element type.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Placement {
     /// `^`: whole on every digit.
@@ -312,20 +300,17 @@ impl Placement {
         }
     }
 
-    /// The digits with this mark.
     pub(crate) fn marked(&self, kind: MarkKind) -> impl Iterator<Item = &Digit> {
         self.marks().iter().filter(move |m| m.kind == kind).map(|m| &m.digit)
     }
 }
 
-/// One mark of a tail: `+node` or `^chip`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mark {
     pub kind: MarkKind,
     pub digit: Digit,
 }
 
-/// The kind of a [`Mark`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MarkKind {
     /// `^d`: whole (replicated) over d.
@@ -341,7 +326,6 @@ pub struct Operand {
     pub axes: Vec<OperandAxis>,
 }
 
-/// One axis of an operand, with the digits that split the part being read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OperandAxis {
     pub name: Name,
@@ -357,14 +341,12 @@ pub enum ReduceGroup {
     Stage { level: Name, sets: Vec<Vec<usize>> },
 }
 
-/// How a reduction combines values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReduceOp {
-    /// Addition.
     Sum,
 }
 
-/// The coordinates between which a `send` moves along one digit.
+/// `chip from=0 to=1`: where a `send` moves along one digit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hop {
     pub digit: Digit,
@@ -372,7 +354,7 @@ pub struct Hop {
     pub to: usize,
 }
 
-/// Range condition on the new axis made by a rename. There are two ways to write it and both are kept as written (whether to merge them is undecided).
+/// On the new axis of a rename. There are two ways to write it and both are kept as written (whether to merge them is undecided).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Range {
     /// `{tok → t:tok ≤ tok}`.
@@ -381,7 +363,6 @@ pub enum Range {
     Where(Vec<Cond>),
 }
 
-/// One condition of [`Range::Where`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Cond {
     /// `same req(tok, t)`: positions on the two axes belong to the same `dim`. `new_first` means it was written `(t, tok)`.
@@ -390,7 +371,7 @@ pub enum Cond {
     UpTo(Bound),
 }
 
-/// The upper end of a range.
+/// Included.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Bound {
     /// `tok`.
@@ -400,7 +381,7 @@ pub enum Bound {
 }
 
 impl Body {
-    /// The values from outside that are read, where `carry` is not from outside.
+    /// From outside, where `carry` is not from outside.
     pub(crate) fn reads(&self, carry: &[Carry]) -> Vec<&ValueName> {
         let made = self.lines.iter().flat_map(|p| p.instr.outs()).map(|o| &o.name);
         let own: HashSet<&ValueName> = made.chain(carry.iter().map(|c| &c.name)).collect();
@@ -409,12 +390,12 @@ impl Body {
 }
 
 impl Instr {
-    /// All results, in the order of the text.
+    /// In the order of the text.
     pub fn outs(&self) -> impl Iterator<Item = &Value> + Clone {
         std::iter::once(&self.out).chain(&self.more)
     }
 
-    /// The values that are read, also by the lines inside of it, without those that are made there.
+    /// Also by the lines inside of it, without those that are made there.
     pub fn reads(&self) -> Vec<&ValueName> {
         let carry = if let Kind::Loop { carry, .. } = self.op.kind() { carry } else { &[] };
         self.op.inputs().into_iter().chain(self.bodies.iter().flat_map(|b| b.reads(carry))).collect()
@@ -427,7 +408,7 @@ impl Instr {
         carry.iter().zip(self.outs()).map(|(c, o)| Value { name: c.name.clone(), ty: o.ty.clone() }).collect()
     }
 
-    /// How many lines of text it has.
+    /// In lines of text.
     pub(crate) fn height(&self) -> usize {
         1 + self.bodies.iter().map(|b| b.lines.iter().map(|p| p.instr.height()).sum::<usize>() + 1).sum::<usize>()
     }

@@ -1,4 +1,4 @@
-//! The memory of a device: the lines `memory` and `compute`, and what must be true of them together (SPEC 1.2).
+//! See SPEC 1.2.
 
 use super::{Bandwidth, Graph, Topology};
 use crate::error::TopologyError;
@@ -13,7 +13,6 @@ pub struct MemoryLine {
     /// The device, or a level.
     pub of: Name,
     pub kind: MemoryKindRef,
-    /// The size in KiB.
     pub kib: u64,
     /// Those of [`MemoryKind::keys`](crate::memory::MemoryKind::keys) that are written, in that order.
     pub keys: Vec<(Name, u64)>,
@@ -36,34 +35,31 @@ pub struct ComputeLine {
 }
 
 impl MemoryLine {
-    /// The number after `key=`.
     pub fn key(&self, key: &str) -> Option<u64> {
         self.keys.iter().find(|(k, _)| k.as_str() == key).map(|(_, n)| *n)
     }
 
-    /// The size in bytes.
     pub fn bytes(&self) -> u64 {
         self.kib.saturating_mul(1024)
     }
 }
 
 impl Topology {
-    /// The memory with this name.
     pub fn memory(&self, name: &Name) -> Option<&MemoryLine> {
         self.memories.iter().find(|m| m.name == *name)
     }
 
-    /// The memory where values are of which nothing else is said: the one without `from`. `None` if there are no `memory` lines.
+    /// The one without `from`, where values are of which nothing else is said. `None` if there are no `memory` lines.
     pub fn default_memory(&self) -> Option<&MemoryLine> {
         self.memories.iter().find(|m| m.from.is_none())
     }
 
-    /// The line that says in which memories this instruction is computed. Without one, it can be in any.
+    /// Without one, the instruction can be computed in any memory.
     pub fn compute_line(&self, op: &str) -> Option<&ComputeLine> {
         self.computes.iter().find(|c| c.ops.iter().any(|o| o.as_str() == op))
     }
 
-    /// Whether the `memory` and `compute` lines fit together, and to the levels.
+    /// To each other, and to the levels.
     pub(super) fn memories_fit(&self, g: &Graph) -> Result<(), TopologyError> {
         let Some(first) = self.memories.first() else {
             return self.computes.first().map_or(Ok(()), |c| Err(TopologyError::line("there are no memory lines", c)));

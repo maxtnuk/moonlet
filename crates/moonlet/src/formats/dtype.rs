@@ -51,21 +51,19 @@ pub trait DType: Send + Sync {
         1
     }
 
-    /// Whether two values can be added cell by cell, with a result of the same type. Only then can a value be a partial sum
-    /// (DT4), and be what an instruction computes (DT5).
+    /// Cell by cell, with a result of the same type. Only then can a value be a partial sum (DT4), and be what an instruction computes (DT5).
     fn adds(&self) -> bool;
 
-    /// Whether all cells of the value share something, such as a scale. Devices that each convert a piece would choose different
-    /// ones, so only an undivided value can be converted to it (DT6).
+    /// `true` if all cells share something, such as a scale. Devices that each convert a piece would choose different ones, so only an undivided
+    /// value can be converted to it (DT6).
     fn whole_scale(&self) -> bool {
         false
     }
 
-    /// How close a stored number is to the one that was computed.
     fn precision(&self) -> Precision;
 }
 
-/// An element type that many values and tables share. A clone is another reference to the same one.
+/// Many values and tables share one, so a clone is another reference to it.
 #[derive(Debug, Clone)]
 pub struct DTypeRef(Arc<dyn DType>);
 
@@ -89,16 +87,15 @@ impl PartialEq for DTypeRef {
     }
 }
 
-/// How close a stored number is to the one that was computed.
+/// Of the stored number to the one that was computed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Precision {
-    /// Whole numbers.
     Whole,
     /// So many binary digits, with the leading one that is not stored: 53 for `f64`. If cells share a scale, those of the largest cell.
     Digits(u32),
 }
 
-/// What a type says about the cells of a value: `bf16`, or `nvfp4(hidden)`.
+/// `bf16`, or `nvfp4(hidden)`.
 #[derive(Clone)]
 pub struct Elem {
     pub dtype: DTypeRef,
@@ -107,12 +104,11 @@ pub struct Elem {
 }
 
 impl dyn DType + '_ {
-    /// Everything that a format answers, to compare two of the same name.
+    /// To compare two of the same name.
     fn answers(&self) -> (&str, u64, usize, bool, bool, Precision) {
         (self.name(), self.bytes(self.block() as u64), self.block(), self.adds(), self.whole_scale(), self.precision())
     }
 
-    /// Why this cannot be an element type, if so.
     fn refused(&self) -> Option<DTypeError> {
         let name = self.name().to_string();
         if Name::new(&name).is_none() || RULES.contains(&&name[..]) {
@@ -139,7 +135,7 @@ impl fmt::Debug for dyn DType + '_ {
 }
 
 impl Elem {
-    /// Whether the cells are whole numbers, for which every order gives the same sum.
+    /// For these, every order gives the same sum.
     pub(crate) fn is_whole_numbers(&self) -> bool {
         self.dtype.precision() == Precision::Whole
     }
@@ -166,7 +162,6 @@ impl fmt::Debug for Elem {
     }
 }
 
-/// A number that is stored by itself.
 struct Number {
     name: &'static str,
     bytes: u64,
@@ -197,27 +192,22 @@ static F32: LazyLock<DTypeRef> = LazyLock::new(|| Number { name: "f32", bytes: 4
 
 static I32: LazyLock<DTypeRef> = LazyLock::new(|| Number { name: "i32", bytes: 4, precision: Precision::Whole }.into());
 
-/// The element type `f64`.
 pub fn f64() -> Elem {
     Elem { dtype: F64.clone(), along: None }
 }
 
-/// The element type `f32`.
 pub fn f32() -> Elem {
     Elem { dtype: F32.clone(), along: None }
 }
 
-/// The element type `i32`.
 pub fn i32() -> Elem {
     Elem { dtype: I32.clone(), along: None }
 }
 
-/// A table of element types: the standard ones, and those that somebody adds. It is a part of
-/// [`Instructions`](crate::ops::Instructions), so whatever reads text with a table of instructions knows them too.
+/// A part of [`Instructions`](crate::ops::Instructions), so whatever reads text with a table of instructions knows them too.
 #[derive(Debug, Clone)]
 pub struct DTypes(Table<DTypeRef>);
 
-/// The standard ones.
 impl Default for DTypes {
     fn default() -> DTypes {
         DTypes::standard()
@@ -241,23 +231,20 @@ impl DTypes {
         DTypes(all)
     }
 
-    /// The element type with this name.
     pub fn find(&self, name: &str) -> Option<DTypeRef> {
         self.0.find(name)
     }
 
-    /// That there is no type with this name.
     pub(crate) fn unknown(&self, name: &str) -> DTypeError {
         DTypeError::Unknown { name: name.to_string(), known: self.names().join(", ") }
     }
 
-    /// All names, sorted.
+    /// Sorted.
     pub fn names(&self) -> Vec<&str> {
         self.0.names()
     }
 
-    /// Adds an element type. An error if the name is that of another one, or if its answers do not fit together. To add the same one
-    /// again changes nothing.
+    /// An error if the name is that of another one, or if its answers do not fit together. To add the same one again changes nothing.
     pub fn add<T: DType + 'static>(&mut self, new: T) -> Result<(), DTypeError> {
         if let Some(why) = (&new as &dyn DType).refused() {
             return Err(why);
@@ -267,7 +254,7 @@ impl DTypes {
     }
 }
 
-/// [`DTypes::add`] to the default table, for everything that is read afterwards without another table.
+/// For everything that is read afterwards without another table.
 pub fn register<T: DType + 'static>(new: T) -> Result<(), DTypeError> {
     crate::ops::change_default(|all| all.dtypes_mut().add(new))
 }

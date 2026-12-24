@@ -1,8 +1,4 @@
 //! What the system says that every device does, in the form in which a run is compared with it.
-//!
-//! [`read`] makes a [`Program`]. The other files say when two of its values are the same: [`views`] by their cells, [`chains`] but for a number,
-//! [`tables`] by all cells of what needs no input, [`points`] by a few random numbers, and [`filled`] by all cells for random inputs. [`lines`] has the
-//! lines for which a function of the run can stand.
 
 pub(crate) mod chains;
 pub(crate) mod filled;
@@ -45,7 +41,6 @@ impl Moves {
     }
 }
 
-/// A line that communicates.
 pub(crate) struct Exchange {
     pub(crate) line: InstrRef,
     pub(crate) moves: Moves,
@@ -135,12 +130,10 @@ pub(crate) struct Program {
 }
 
 impl Program {
-    /// Whether this device has the values of this type.
     pub(crate) fn holds(&self, ty: &Type, device: usize) -> bool {
         self.machine.holds(&ty.owner, device).expect("all owners were looked at")
     }
 
-    /// The inputs that a device loads under this name.
     pub(crate) fn loaded(&self, name: &str, device: usize) -> Vec<&(Id, Type)> {
         self.loads.get(name).into_iter().flatten().filter(|(_, ty)| self.holds(ty, device)).collect()
     }
@@ -150,7 +143,6 @@ impl Program {
         kinds(&e.op, &e.elem).into_iter().filter_map(|elem| self.whole.find(Expr { elem: elem.into(), ..e.clone() })).collect()
     }
 
-    /// All names and types that a value has in the system.
     pub(crate) fn named(&self, id: Id) -> &[(ValueName, Type)] {
         &self.names[&id]
     }
@@ -209,7 +201,6 @@ impl Program {
         axes.map(|a| (a.name.as_str(), a.size.actual().expect("all sizes were looked at"))).collect()
     }
 
-    /// What the system calls it.
     pub(crate) fn name(&self, p: &Piece) -> String {
         let all = &self.names[&p.of];
         let (name, _) = all.iter().find(|(_, t)| t.is_partial() != p.sums.is_empty()).unwrap_or(&all[0]);

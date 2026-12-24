@@ -71,7 +71,6 @@ pub(super) struct Scattered {
 }
 
 impl Spread {
-    /// Nothing is known of what it gives.
     pub(super) fn lose(&mut self, why: &Lost) {
         self.parts.iter_mut().for_each(|p| (p.known, p.node) = (Err(why.clone()), None));
     }
@@ -151,7 +150,7 @@ impl Run<'_> {
         Some(Spread { how, parts, sent })
     }
 
-    /// All ranks came to one of these. `false` if their tensors do not fit each other.
+    /// `false` if the tensors of the ranks do not fit each other.
     pub(super) fn meet_spread(&mut self, calls: &[(usize, usize)], places: &[String]) -> bool {
         let of = |(r, k): &(usize, usize)| &self.ranks[*r].started[*k];
         let Some(all) = calls.iter().map(|c| of(c).spread.as_ref()).collect::<Option<Vec<&Spread>>>() else { return false };
@@ -259,7 +258,6 @@ impl Run<'_> {
 }
 
 impl Started {
-    /// The tensors that it reads.
     pub(super) fn sent(&self) -> impl Iterator<Item = &Rc<Tensor>> {
         self.sent.iter().chain(self.spread.iter().flat_map(|x| &x.sent)).chain(self.scatter.iter().flat_map(|x| x.sent()))
     }
