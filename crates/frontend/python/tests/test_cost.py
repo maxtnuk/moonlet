@@ -2,6 +2,7 @@
 
 import pickle
 import re
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -144,11 +145,24 @@ def test_the_hardware(tmp_path):
         (lambda: Hardware(0, 1), "the constants must give muls_per_s, greater than 0"),
         (lambda: Hardware(1, 1, latency={"ib": -1}), "latency.ib has to be a number of seconds"),
         (lambda: Hardware(1, 1, bytes_per_s={"softmx": 1}), "no instruction has this name"),
+        (lambda: Hardware(1, 1, start=-1), "start has to be a number of seconds, 0 or more"),
     ],
 )
 def test_wrong_hardware(make, says):
     with pytest.raises(ValueError, match=says):
         make()
+
+
+def test_every_compute_line_starts_once(tmp_path):
+    """In a loop in every round, but no `load` and no communication."""
+    slow = replace(ALL, start=1.0)
+    (tmp_path / "a.constants").write_text("muls_per_s 1\nmemory_bytes_per_s 1\nstart 1\n", encoding="utf-8")
+    assert Hardware.of(tmp_path / "a.constants") == Hardware(1, 1, start=1)
+    plan = compile(P | {"chip": "ffn", "time": "tok:2"})
+    with_it, without = estimate(plan, slow).instructions, estimate(plan, ALL).instructions
+    more = {(i.at, i.rounds): round(i.seconds - j.seconds, 6) for i, j in zip(with_it, without, strict=True)}
+    assert {i.kind for i in without if more[i.at, i.rounds] == 0} == {"load", "all_reduce"}
+    assert {i.kind for i in without if more[i.at, i.rounds] == 1} >= {"matmul", "silu", "cut"} and set(more.values()) == {0, 1}
 
 
 def test_what_cannot_be_estimated():

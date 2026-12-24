@@ -3,7 +3,7 @@
 The estimates of `Basic` were compared with real times on one GPU and on one CPU, with constants measured on each of them. They were never compared with several real devices or a real network.
 
 - **Large operations and a few pieces:** close, on the GPU mostly within 5 %.
-- **Many small pieces:** too short. The time that it takes to begin an operation or a copy is not in the formula.
+- **Many small pieces:** too short. The constants below have no [`start`](../cost.md#the-constants), the time that it takes to begin an operation, and the time to begin a copy is longer than their latency.
 
 ## One GPU
 

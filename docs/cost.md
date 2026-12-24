@@ -48,11 +48,13 @@ memory_bytes_per_s  2e12   # bytes per second that one device reads and writes i
 latency.nvswitch    1e-6   # seconds, for each kind of link
 latency.cable       5e-6
 bytes_per_s.softmax 5e11   # optional: a speed for one instruction, instead of the first two
+start               2e-6   # optional: seconds that every compute instruction takes besides
 ```
 
 - **The first two are needed.** An unknown name is an error.
 - **`latency.<link>`** has the name that the link has in the topology, also one of your own such as `cable`. A communication that crosses a link without this line gets no time.
 - **`bytes_per_s.<instruction>`** is for any compute instruction, and for `load`, which has no time without it. The bytes are those read and written.
+- **`start`** is added once to every compute instruction, in a loop in every round. Without the line it is 0. It is not added to `load`, or to communication, which has its latency. It matters for a plan with many small instructions: the shortest ones on one GPU, sums and copies of a few cells, took 1.4 to 2.7 µs.
 - **Bandwidths are not here.** They are in the topology, `bw=50`, in GB/s in one direction. They need not be whole: 1 Gb/s Ethernet is `eth bw=0.125`.
 - **The values in `example.constants` are only illustrative.** They were not measured and do not come from product tables. Replace them with those of your hardware. [`rtx-4060-ti.constants`](../crates/compiler/cost/rtx-4060-ti.constants) has the speeds of one GPU, [measured](cost/measured.md#one-gpu).
 

@@ -11,6 +11,7 @@ use thiserror::Error;
 ///   each link once. Latency is counted once per instruction, the largest among the link kinds crossed.
 /// - Compute: bytes ÷ the speed of this instruction, if the constants give one. Otherwise the longer of multiplication time and memory
 ///   time; an instruction without a multiplication count then uses memory time only, which is too short if it computes much.
+///   [`Basic::start`] is added to each of these, but not to a `load`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Basic {
     pub muls_per_s: f64,
@@ -20,6 +21,8 @@ pub struct Basic {
     pub latency: BTreeMap<String, Seconds>,
     /// Read and written together, of the compute instructions that have a speed of their own, and of `load`.
     pub bytes_per_s: BTreeMap<String, f64>,
+    /// Of one compute instruction, however small it is. In a loop, every round has it again.
+    pub start: Seconds,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -39,7 +42,7 @@ pub enum ConstantsError {
     #[error("the constants must give more than 0 for {name}")]
     Zero { name: String },
     #[error("{name} has to be a number of seconds, 0 or more")]
-    Latency { name: String },
+    Time { name: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -79,6 +82,7 @@ impl Basic {
         }
         let mut speed = |name| all.remove(name).ok_or(ConstantsError::Missing { name });
         let (muls_per_s, memory_bytes_per_s) = (speed("muls_per_s")?, speed("memory_bytes_per_s")?);
+        let start = all.remove("start").unwrap_or(0.0);
         let (mut latency, mut bytes_per_s) = (BTreeMap::new(), BTreeMap::new());
         for (name, x) in all {
             if let Some(link) = name.strip_prefix("latency.") {
@@ -89,7 +93,7 @@ impl Basic {
                 return Err(ConstantsError::Unknown { name });
             }
         }
-        let all = Basic { muls_per_s, memory_bytes_per_s, latency, bytes_per_s };
+        let all = Basic { muls_per_s, memory_bytes_per_s, latency, bytes_per_s, start };
         all.check()?;
         Ok(all)
     }
@@ -102,8 +106,12 @@ impl Basic {
                 return Err(ConstantsError::Missing { name });
             }
         }
-        if let Some((link, _)) = self.latency.iter().find(|(_, x)| !x.is_finite() || **x < 0.0) {
-            return Err(ConstantsError::Latency { name: format!("latency.{link}") });
+        let time = |x: f64| x.is_finite() && x >= 0.0;
+        if !time(self.start) {
+            return Err(ConstantsError::Time { name: "start".to_string() });
+        }
+        if let Some((link, _)) = self.latency.iter().find(|(_, x)| !time(**x)) {
+            return Err(ConstantsError::Time { name: format!("latency.{link}") });
         }
         for (instruction, x) in &self.bytes_per_s {
             let name = format!("bytes_per_s.{instruction}");
@@ -121,14 +129,12 @@ impl Basic {
 impl CostModel for Basic {
     fn compute_time(&self, f: &ComputeFacts) -> Result<Seconds, NoTime> {
         let bytes = (f.bytes_read + f.bytes_written) as f64;
-        if let Some(speed) = self.bytes_per_s.get(f.kind) {
-            return Ok(bytes / speed);
-        }
+        let own = self.bytes_per_s.get(f.kind).map(|speed| bytes / speed);
         if f.kind == "load" {
-            return Err(ModelError::Outside.into());
+            return own.ok_or_else(|| ModelError::Outside.into());
         }
-        let memory = bytes / self.memory_bytes_per_s;
-        Ok(memory.max(f.muls.unwrap_or(0) as f64 / self.muls_per_s))
+        let all = own.unwrap_or_else(|| (bytes / self.memory_bytes_per_s).max(f.muls.unwrap_or(0) as f64 / self.muls_per_s));
+        Ok(self.start + all)
     }
 
     fn communication_time(&self, f: &CommFacts) -> Result<Seconds, NoTime> {
@@ -225,8 +231,29 @@ mod tests {
     #[test_case(1.0, 1.0, 0.0, "softmx", 1.0 => "the constants have bytes_per_s.softmx, but no instruction has this name"; "no such instruction")]
     fn constants_that_are_values(muls_per_s: f64, memory_bytes_per_s: f64, latency: f64, instruction: &str, speed: f64) -> String {
         let one = |name: &str, x| BTreeMap::from([(name.to_string(), x)]);
-        let all = Basic { muls_per_s, memory_bytes_per_s, latency: one("ib", latency), bytes_per_s: one(instruction, speed) };
+        let all = Basic { muls_per_s, memory_bytes_per_s, latency: one("ib", latency), bytes_per_s: one(instruction, speed), start: 0.0 };
         all.check().map_or_else(|e| e.to_string(), |()| String::new())
+    }
+
+    #[test_case(0.0 => ""; "nothing to start")]
+    #[test_case(-1e-6 => "start has to be a number of seconds, 0 or more"; "negative")]
+    #[test_case(f64::NAN => "start has to be a number of seconds, 0 or more"; "no number")]
+    #[test_case(f64::INFINITY => "start has to be a number of seconds, 0 or more"; "endless")]
+    fn a_start_that_is_a_value(start: f64) -> String {
+        let all = Basic { start, ..Basic::parse("muls_per_s 1\nmemory_bytes_per_s 1").unwrap() };
+        all.check().map_or_else(|e| e.to_string(), |()| String::new())
+    }
+
+    /// 60 bytes and 200 multiplications with a start of 1000 s. Without the line, the times are those of before.
+    #[test_case("matmul", "" => Some((20.0, 1020.0)); "the multiplications take longer")]
+    #[test_case("cut", "" => Some((6.0, 1006.0)); "only the memory")]
+    #[test_case("silu", "bytes_per_s.silu 2" => Some((30.0, 1030.0)); "a speed of its own")]
+    #[test_case("load", "bytes_per_s.load 2" => Some((30.0, 30.0)); "a load starts nothing")]
+    #[test_case("load", "" => None; "a load without a speed has no time")]
+    fn without_a_start_and_with_one(kind: &'static str, more: &str) -> Option<(f64, f64)> {
+        let f = ComputeFacts { kind, bytes_read: 40, bytes_written: 20, muls: (kind == "matmul").then_some(200) };
+        let of = |start: &str| Basic::parse(&format!("muls_per_s 10\nmemory_bytes_per_s 10\n{more}\n{start}")).unwrap().compute_time(&f).ok();
+        of("").zip(of("start 1000"))
     }
 
     /// 100 bytes over links with a bandwidth in GB/s, which a number of groups share.

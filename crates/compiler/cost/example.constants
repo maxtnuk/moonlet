@@ -2,6 +2,7 @@
 muls_per_s          1e14   # multiplications per second of one device
 memory_bytes_per_s  2e12   # bytes per second one device reads and writes in its own memory
 # bytes_per_s.softmax 5e11   # optional, for any compute instruction and load: bytes per second it reads and writes, instead of the two above
+# start             2e-6   # optional: seconds that every compute instruction takes besides, however small it is
 latency.nvlink      1e-6   # latency of each link kind, in seconds
 latency.nvswitch    1e-6
 latency.pcie        2e-6
