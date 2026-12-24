@@ -4,8 +4,7 @@ In this run, both ranks took the *first* half of each weight. All shapes are rig
 
 ```console
 $ cp -r examples/llama-mlp my-layer && cd my-layer
-$ moonlet compile . --topo two-chips --place two-chips -o plan.system.moonlet
-.: model mlp, topology two-chips, placement two-chips
+$ python plan.py
 $ moonlet follow plan.system.moonlet logs/first-half; echo "exit code $?"
 matches, if the inputs have the cells that the plan says
   note: the run does not say which cells of down, gate, up each rank has, and they are taken for those of the plan. --inputs compares them
@@ -60,7 +59,7 @@ matches
 
 ## Saving the whole weights
 
-The folder needs one file for each input of the plan: `inputs/gate.npy` for `load gate`. Write them from the undivided weights, **and not with the code that cuts them**, or both have the same mistake. A module that exists only cut for a rank can be made as rank 0 of 1, which cuts nothing. [`mlp.py`](../../examples/llama-mlp/mlp.py) does it like this:
+The folder needs one file for each input of the model: `inputs/gate.npy` for `gate`. Write them from the undivided weights, **and not with the code that cuts them**, or both have the same mistake. A module that exists only cut for a rank can be made as rank 0 of 1, which cuts nothing. [`mlp.py`](../../examples/llama-mlp/mlp.py) does it like this:
 
 ```python
         for name, weight in mlp.named_parameters():
@@ -70,7 +69,7 @@ The folder needs one file for each input of the plan: `inputs/gate.npy` for `loa
 - **The file has the axes of the plan.** For a weight with `q[head·hd, hidden]` in [`names`](names.md), save `weight.unflatten(0, (heads, -1))`.
 - **The cells must be equal,** also in the last digit.
 - **The log needs the cells too:** `Log(folder, cells=True)`. An input whose cells were not written makes the answer `unclear`.
-- It is the same folder as for [`moonlet run`](../running.md).
+- It is the same folder as for [`moonlet run`](../files/run.md).
 - The weights can be small and random. This is about the program that cuts them, and not about trained weights.
 
 Next: [Check every change in CI](ci.md).

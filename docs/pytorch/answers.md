@@ -4,8 +4,7 @@
 
 ```console
 $ cp -r examples/llama-mlp my-layer && cd my-layer
-$ moonlet compile . --topo two-chips --place two-chips -o plan.system.moonlet
-.: model mlp, topology two-chips, placement two-chips
+$ python plan.py
 $ moonlet follow plan.system.moonlet logs/right --inputs inputs
 matches
 $ moonlet follow plan.system.moonlet logs/no-reduce --inputs inputs
@@ -43,7 +42,7 @@ If your code is right and the plan is not what you meant, change the model or th
 
 The line that is named need not be wrong. It is where the comparison stopped.
 
-- **Write the model as your code computes it.** If the code has `x @ (a + b)` and the model `x *[hidden] a + x *[hidden] b`, the answer is `looks equal`, and names the `all_reduce` after it. With `x *[hidden] (a + b)` in the model, it is `matches`. Then make the plan again.
+- **Write the model as your code computes it.** If the code has `x @ (a + b)` and the model `dot(x, a, over=hidden) + dot(x, b, over=hidden)`, the answer is `looks equal`, and names the `all_reduce` after it. With `dot(x, a + b, over=hidden)` in the model, it is `matches`. Then make the plan again.
 - **Write the step in your code in a form that is known.** Here is [the list](known.md).
 - **Take a function for one instruction** if it computes the same in [quite another form](function.md).
 - **Name the inputs and their axes,** if the answer [asks for that](names.md).

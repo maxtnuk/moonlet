@@ -5,7 +5,8 @@ The MLP of a Llama layer, `down(silu(gate x) * up x)`, small and with random wei
 | File | What it is |
 |---|---|
 | [`mlp.py`](mlp.py) | the module, with nothing of Moonlet. Writes `inputs/` and `expected.npy` |
-| [`mlp.logical.moonlet`](mlp.logical.moonlet) | the same as a model |
+| [`mlp.logical.moonlet`](mlp.logical.moonlet) | the same model as text, for the commands below |
+| [`plan.py`](plan.py) | the model, the two chips and the placement in Python. Writes the plan, and a page of it |
 | [`translated.py`](translated.py) | which weight of the module is which input of the model |
 | `one-chip.*`, `two-chips.*` | topologies, and placements of the model on them. `moonlet compile . --topo two-chips --place two-chips` takes the two |
 | [`distributed.py`](distributed.py) | the program for two chips by hand, with `torch.distributed` |
