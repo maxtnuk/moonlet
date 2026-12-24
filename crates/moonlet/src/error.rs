@@ -26,23 +26,21 @@ pub struct ParseError {
     pub rule: Option<Rule>,
 }
 
-/// Why text cannot be read, without the place.
+/// Without the place.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum ParseReason {
-    /// The text does not have the form that is expected at this place.
     #[error("{0}")]
     Form(String),
-    /// Another instruction comes first in canonical order. Printing the program puts them in order.
+    /// Printing the program puts the lines in order.
     #[error("canonical order has {}:{} here (SPEC 1.2)", .want.binary, .want.instr.id)]
     Order { want: Box<Placed> },
-    /// The line means the same as `want`, which is how it must be written.
+    /// It means the same, but there is one way to write it.
     #[error("the canonical form of this line is '{want}'")]
     Spelling { want: String },
     /// [`crate::System`] holds one unnamed program. [`crate::SystemFile`] can read this file.
     #[error("the file has named programs; only a file with one unnamed program is supported here")]
     NamedPrograms,
-    /// The text of an [`crate::OpDef`] that was read alone, and the column (from 1) of what is wrong.
     #[error("'{text}' is not a definition: {reason} (column {column})")]
     NotDefinition { text: String, column: usize, reason: Box<ParseReason> },
     #[error(transparent)]
@@ -61,7 +59,7 @@ pub enum ParseReason {
     Topology(#[from] TopologyError),
 }
 
-/// Why text is not a [`crate::Decimal`]. `text` is shortened if it is long.
+/// `text` is shortened if it is long.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum DecimalError {
     #[error("expected a number such as 1e-5 or 0.5, found '{text}'")]
@@ -75,7 +73,6 @@ pub enum DecimalError {
     TooLarge { text: String },
 }
 
-/// Why text is not a [`crate::topology::Bandwidth`]. `text` is shortened if it is long.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum BandwidthError {
@@ -89,11 +86,10 @@ pub enum BandwidthError {
     TooLarge { text: String },
 }
 
-/// Why an element type cannot be read, or put into a table.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum DTypeError {
-    /// The table does not have it. `known` are the names that it has.
+    /// `known` are the names that the table has.
     #[error("unknown element type '{name}'; there are {known}. Another one has to be registered in the program that reads the file (moonlet::dtype::register)")]
     Unknown { name: String, known: String },
     #[error("'{name}' cannot be the name of an element type")]
@@ -107,11 +103,10 @@ pub enum DTypeError {
     Other { name: String },
 }
 
-/// Why a kind of memory cannot be read, or put into a table.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum MemoryKindError {
-    /// The table does not have it. `known` are the names that it has.
+    /// `known` are the names that the table has.
     #[error("unknown kind of memory '{name}'; there are {known}. Another one has to be registered in the program that reads the file (moonlet::memory::register)")]
     Unknown { name: String, known: String },
     #[error("'{name}' cannot be the name of a kind of memory")]
@@ -123,7 +118,7 @@ pub enum MemoryKindError {
     Other { name: String },
 }
 
-/// What is wrong with a line of an instruction, or with a question about its attributes.
+/// Also of a question about its attributes.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum OpError {
@@ -144,7 +139,7 @@ pub enum OpError {
     Not { key: String, value: Box<Attr>, want: AttrKind },
 }
 
-/// Why an instruction cannot be defined, or put into a table.
+/// Or not be put into a table.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum DefinitionError {
@@ -168,7 +163,6 @@ pub enum DefinitionError {
     Contradiction { key: String, reason: String },
 }
 
-/// Why the lines of a topology do not fit together, or do not have what is asked for.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum TopologyError {
@@ -203,7 +197,6 @@ pub enum TopologyError {
     NoPath { from: String, to: String },
 }
 
-/// Why a [`crate::Group`] does not stand for devices of a topology.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum GroupError {
@@ -213,7 +206,6 @@ pub enum GroupError {
     Uneven { line: String },
     #[error("named programs are not supported yet if a level has no links of its own: {level}")]
     Inherited { level: Name },
-    /// Several programs can use a memory at the same time.
     #[error("named programs are not supported yet if the topology has memory lines: {line}")]
     Memories { line: String },
     #[error("{kind} is not a kind of device; the topology says so with 'element {kind}[…] device'")]
@@ -222,14 +214,14 @@ pub enum GroupError {
     Numbers { kind: Name, numbers: usize, most: usize, found: usize, group: String },
     #[error("the kind {kind} has the name of a level")]
     NameOfLevel { kind: Name },
-    /// `last` is the largest number that the topology has at the place of `numbers`.
+    /// `last` is the largest number at the place of `numbers`.
     #[error("{group} must be devices of the topology, where this number is at most {last}: {numbers}")]
     Outside { group: String, last: usize, numbers: String },
     #[error("{group} must be devices of the topology, which has no {element}")]
     NoElement { group: String, element: ElementId },
 }
 
-/// Why loops cannot be written out ([`crate::unroll`]).
+/// See [`crate::unroll`].
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum UnrollError {
@@ -248,7 +240,7 @@ pub enum UnrollError {
     Body { line: Box<InstrRef> },
 }
 
-/// Why nobody can say what is in the memories during every line ([`crate::verify::Filled`]).
+/// See [`crate::verify::Filled`].
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum FilledError {
@@ -272,7 +264,6 @@ impl AttrKind {
 }
 
 impl OpError {
-    /// The attribute `key` is `value`, and not what was asked for.
     pub(crate) fn not(key: &str, value: &Attr, want: AttrKind) -> OpError {
         OpError::Not { key: key.to_string(), value: value.clone().into(), want }
     }

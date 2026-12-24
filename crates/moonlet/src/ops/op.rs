@@ -4,7 +4,7 @@ use crate::error::OpError;
 use crate::ir::order::ReduceOrder;
 use crate::types::{Carry, Coord, FileAxis, Hop, Name, Operand, Range, ReduceGroup, ReduceOp, Rounds, ValueName};
 
-/// What a line does: an instruction with its operands and attributes, which always fit its [`Syntax`](super::Syntax).
+/// Operands and attributes always fit the [`Syntax`](super::Syntax).
 #[derive(Debug, Clone)]
 pub struct Op {
     pub(super) def: Def,
@@ -20,7 +20,6 @@ impl PartialEq for Op {
 
 impl Eq for Op {}
 
-/// The value of an attribute.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Attr {
     /// `over=hidden`.
@@ -110,17 +109,16 @@ impl Op {
         &mut self.attrs
     }
 
-    /// Who does the work.
     pub fn kind(&self) -> Kind<'_> {
         self.def.kind(self)
     }
 
-    /// This line, if it is of the instruction with this name.
+    /// This line, if the instruction has this name.
     pub fn computes(&self, name: &str) -> Option<&Op> {
         (self.mnemonic() == name).then_some(self)
     }
 
-    /// The number of results. A `loop` can have more: this is how many values it carries.
+    /// A `loop` can have more: this is how many values it carries.
     pub fn results(&self) -> usize {
         if let Kind::Loop { carry, .. } = self.kind() { carry.len() } else { self.def.syntax().results }
     }
@@ -135,7 +133,7 @@ impl Op {
         }
     }
 
-    /// The operands that are written with their axes: all or none.
+    /// All or none are written with their axes.
     pub fn written_axes(&self) -> &[Operand] {
         if self.def.syntax().bare { &[] } else { &self.operands }
     }
@@ -154,7 +152,7 @@ impl Op {
         &self.attrs
     }
 
-    /// The attributes with their names. `16→18`, `tok→t` and the digits of a `send` have the empty name.
+    /// `16→18`, `tok→t` and the digits of a `send` have the empty name.
     pub fn named_attrs(&self) -> impl Iterator<Item = (&'static str, &Attr)> {
         self.def.syntax().attrs.iter().map(|d| d.key).zip(&self.attrs)
     }
@@ -163,7 +161,7 @@ impl Op {
         self.named_attrs().find(|(k, _)| *k == key).map(|(_, a)| a).ok_or_else(|| OpError::NoAttribute { op: self.mnemonic(), key: key.to_string() })
     }
 
-    /// Changes an attribute. An error if the definition has none like that.
+    /// An error if the definition has no attribute like that.
     pub fn set(&mut self, key: &str, to: Attr) -> Result<(), OpError> {
         let Some(k) = self.def.syntax().attrs.iter().position(|d| d.key == key && d.kind.fits(&to)) else {
             return Err(OpError::CannotBe { op: self.mnemonic(), key: key.to_string(), value: to.into() });
@@ -172,7 +170,7 @@ impl Op {
         Ok(())
     }
 
-    /// The axis that an attribute names: `over=hidden`.
+    /// `hidden` for `over=hidden`.
     pub fn axis(&self, key: &str) -> Result<&Name, OpError> {
         match self.attr(key)? {
             Attr::Axis(n) => Ok(n),
@@ -180,7 +178,7 @@ impl Op {
         }
     }
 
-    /// The axes that an attribute names: `contract=kv,g,hd`, also if the definition allows only one.
+    /// `contract=kv,g,hd`, also if the definition allows only one.
     pub fn axes(&self, key: &str) -> Result<&[Name], OpError> {
         match self.attr(key)? {
             Attr::Axis(n) => Ok(std::slice::from_ref(n)),
@@ -189,7 +187,7 @@ impl Op {
         }
     }
 
-    /// A number: `n=16`.
+    /// `n=16`.
     pub fn number(&self, key: &str) -> Result<u64, OpError> {
         match self.attr(key)? {
             Attr::Number(n) => Ok(*n),
@@ -197,7 +195,7 @@ impl Op {
         }
     }
 
-    /// A number that need not be whole: `eps=1e-5`.
+    /// `eps=1e-5`.
     pub fn decimal(&self, key: &str) -> Result<f64, OpError> {
         match self.attr(key)? {
             Attr::Decimal(n) => Ok(n.get()),
@@ -205,7 +203,7 @@ impl Op {
         }
     }
 
-    /// A new axis and its size: `k=best:2`.
+    /// `k=best:2`.
     pub fn new_axis(&self, key: &str) -> Result<(&Name, usize), OpError> {
         match self.attr(key)? {
             Attr::NewAxis { name, size } => Ok((name, *size)),
@@ -213,14 +211,14 @@ impl Op {
         }
     }
 
-    /// The level that `group=` names, also if the line does only a stage within it.
+    /// That of `group=`, also if the line does only a stage within it.
     pub fn level(&self) -> Option<&Name> {
         match self.group()? {
             ReduceGroup::Level(level) | ReduceGroup::Stage { level, .. } => Some(level),
         }
     }
 
-    /// The level and the groups of `group=chip[{0 1}{2 3}]`.
+    /// `group=chip[{0 1}{2 3}]`.
     pub fn stage(&self) -> Option<(&Name, &[Vec<usize>])> {
         match self.group()? {
             ReduceGroup::Stage { level, sets } => Some((level, sets)),
@@ -232,13 +230,13 @@ impl Op {
         self.attrs.iter().find_map(|a| if let Attr::Group(g) = a { Some(g) } else { None })
     }
 
-    /// How values are combined: `op=sum`.
+    /// `op=sum`.
     pub fn reduce_op(&self) -> Result<ReduceOp, OpError> {
         let found = self.attrs.iter().find_map(|a| if let Attr::ReduceOp(r) = a { Some(*r) } else { None });
         found.ok_or(OpError::NoReduceOp { op: self.mnemonic() })
     }
 
-    /// In which order a sum is made: the `order=` of `all_reduce` and `switch_reduce`.
+    /// The `order=` of `all_reduce` and `switch_reduce`.
     pub fn reduce_order(&self) -> Option<&ReduceOrder> {
         self.attrs.iter().find_map(|a| if let Attr::ReduceOrder(o) = a { Some(o) } else { None })
     }
@@ -248,7 +246,7 @@ impl Op {
         self.attrs.iter().find_map(|a| if let Attr::Order(o) = a { Some(&o[..]) } else { None })
     }
 
-    /// The attribute that names this axis; `*` if none does.
+    /// `*` if no attribute names it.
     pub(crate) fn key_of(&self, axis: &Name) -> &'static str {
         let named = |a: &Attr| match a {
             Attr::Axis(n) => n == axis,

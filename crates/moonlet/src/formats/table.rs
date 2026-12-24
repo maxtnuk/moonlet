@@ -1,9 +1,7 @@
-//! What the tables of element types and of kinds of memory have in common: a name stands for one thing.
-
 use std::any::TypeId;
 use std::collections::BTreeMap;
 
-/// Things by name, each with the Rust type that somebody added.
+/// With the Rust type that somebody added: another type is another thing, also if it is equal otherwise.
 #[derive(Debug, Clone)]
 pub(crate) struct Table<T>(BTreeMap<String, (TypeId, T)>);
 

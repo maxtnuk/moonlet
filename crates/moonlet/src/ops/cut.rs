@@ -12,13 +12,13 @@ use crate::types::{Axis, Name, Size, Type};
 use crate::verify::{Expected, State, Stored, Transfer};
 
 impl Op {
-    /// The attributes of a `cut`: the axis, the new one with its size, and the first cell.
+    /// The axis, the new one with its size, and the first cell.
     fn cut_of(&self) -> Option<(&Name, &Name, usize, u64)> {
         let Attr::Cut { from, to, size } = self.attr("").ok()? else { return None };
         Some((from, to, *size, self.number("from").ok()?))
     }
 
-    /// The attributes of a `join`: an axis for every operand, and the new one.
+    /// An axis for every operand, and the new one.
     fn join_of(&self) -> Option<(&[Name], &Name)> {
         let Attr::Join { from, to } = self.attr("").ok()? else { return None };
         Some((from, to))

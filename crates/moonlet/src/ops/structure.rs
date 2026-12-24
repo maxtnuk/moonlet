@@ -1,5 +1,4 @@
-//! `load`, `send`, `move` and `loop`, of which [`Kind`] says why they are not like the others. And `position`, the only instruction that
-//! computes something from nothing.
+//! [`Kind`] says why these are not like the others. `position` is the only instruction that computes something from nothing.
 
 use super::{Attr, AttrKind, Def, ForTools, Instruction, Kind, Muls, Op, Syntax};
 use crate::dtype;

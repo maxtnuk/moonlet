@@ -1,5 +1,3 @@
-//! Instruction lines: the operands and attributes that the syntax of an instruction says.
-
 use super::{after, Fail, field, list, name, not, num, refuse, Res, text, under, Why};
 use super::types::{axis_name, binary_name, coord, digit, instr_id, instr_ref, no_value, operand, positive, ty, value_name};
 use crate::ir::decimal::Decimal;
@@ -17,7 +15,7 @@ use winnow::error::ErrMode;
 use winnow::prelude::*;
 use winnow::token::take_while;
 
-/// A number that need not be whole. Other forms than the one that is printed can be read too.
+/// Other forms than the one that is printed can be read too.
 fn decimal(key: &str, i: &mut &str) -> Res<Decimal> {
     let at = *i;
     let s: &str = take_while(1.., |c: char| !c.is_whitespace()).context(Why::Item("a number such as 1e-5")).parse_next(i)?;
@@ -32,7 +30,7 @@ fn reduce_op(i: &mut &str) -> Res<ReduceOp> {
     }
 }
 
-/// `chip:ld1: load …`: an instruction line. `file` are the definitions of the file.
+/// `chip:ld1: load …`. `file` are the definitions of the file.
 pub(crate) fn placed<'a>(known: &Instructions, file: &[Arc<OpDef>]) -> impl Parser<&'a str, Placed, ErrMode<Fail>> {
     move |i: &mut &'a str| seq!(Placed { binary: binary_name, _: text(":"), instr: instr(known, file) }).parse_next(i)
 }
@@ -76,7 +74,6 @@ pub(super) fn op<'a>(known: &Instructions, file: &[Arc<OpDef>]) -> impl Parser<&
     }
 }
 
-/// The operands and attributes that the syntax of an instruction says.
 fn fields(def: Def, i: &mut &str) -> Res<Op> {
     let (at, s) = (*i, def.syntax());
     let mut operands = vec![];

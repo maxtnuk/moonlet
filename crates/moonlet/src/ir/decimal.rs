@@ -1,5 +1,3 @@
-//! Numbers that need not be whole, such as that of `eps=1e-5`.
-
 use crate::error::DecimalError;
 use std::fmt;
 use std::hash::{Hash, Hasher};
@@ -26,7 +24,7 @@ impl Decimal {
         if !n.is_nan() { Some(Decimal(if n == 0.0 { 0.0 } else { n })) } else { None }
     }
 
-    /// Whether an attribute with this name can be this number: `eps` is finite and at least 0.
+    /// `eps` is finite and at least 0.
     pub fn fits(self, key: &str) -> bool {
         key != "eps" || self.0 >= 0.0 && self.0.is_finite()
     }
@@ -86,7 +84,7 @@ pub(crate) fn digits(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// The text for an error, shortened if it is long.
+/// Shortened if it is long.
 pub(crate) fn shown(s: &str) -> String {
     if s.chars().count() > 40 { s.chars().take(40).chain(['…']).collect() } else { s.to_string() }
 }

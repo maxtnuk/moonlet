@@ -1,5 +1,3 @@
-//! [`Instructions`]: the table of what a text can name, and the default one.
-
 use super::{collective, Def, Instruction, OpDef, standard, structure};
 use crate::dtype::DTypes;
 use crate::error::DefinitionError;
@@ -27,7 +25,7 @@ use std::sync::{Arc, LazyLock, RwLock};
 /// ```
 #[derive(Debug, Clone)]
 pub struct Instructions {
-    /// By name: the Rust type of the instruction, and the instruction.
+    /// With the Rust type, because what an instruction without a definition does is known only by its type.
     all: BTreeMap<&'static str, (TypeId, Def)>,
     dtypes: DTypes,
     memories: MemoryKinds,
@@ -86,7 +84,7 @@ impl Instructions {
         if same { Ok(()) } else { Err(old.1.other()) }
     }
 
-    /// Adds the definition of an `op` line to those of a file. An error if the name is taken or has another definition here.
+    /// Of an `op` line, to those of a file. An error if the name is taken or has another definition here.
     pub fn declare(&self, file: &mut Vec<Arc<OpDef>>, def: OpDef) -> Result<(), DefinitionError> {
         let name = def.name();
         if file.iter().any(|d| d.name() == name) {
@@ -112,12 +110,12 @@ pub fn known() -> Arc<Instructions> {
     DEFAULT.read().expect("nothing panics while it is locked").clone()
 }
 
-/// [`Instructions::find`] in the default table.
+/// In the default table.
 pub fn find(name: &str) -> Option<Def> {
     known().find(name)
 }
 
-/// [`Instructions::add`] to the default table, for everything that is read afterwards without another table.
+/// For everything that is read afterwards without another table.
 pub fn register<T: Instruction + 'static>(def: T) -> Result<(), DefinitionError> {
     change_default(|all| all.add(def))
 }

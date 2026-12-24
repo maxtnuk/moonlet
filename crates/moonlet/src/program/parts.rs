@@ -1,4 +1,4 @@
-//! The programs of a file, whichever type holds them: what [`System`](crate::System) and [`SystemFile`](crate::SystemFile) have in common.
+//! What [`System`](crate::System) and [`SystemFile`](crate::SystemFile) have in common.
 
 use super::lines::Lines;
 use crate::ops::OpDef;
@@ -9,7 +9,7 @@ use crate::types::{Name, ValueName};
 use std::fmt;
 use std::sync::Arc;
 
-/// One program of a file, whichever type holds it.
+/// Whichever type holds it.
 #[derive(Clone, Copy)]
 pub(crate) struct Part<'a> {
     pub(crate) head: Option<&'a Head>,
@@ -31,7 +31,7 @@ pub(crate) struct Parts<'a> {
 }
 
 impl Parts<'_> {
-    /// The canonical order of all programs together, as (program, instruction).
+    /// Of all programs together, as (program, instruction).
     pub(crate) fn order(&self) -> Vec<(usize, usize)> {
         let parts = &self.parts;
         let all = Lines {
@@ -44,14 +44,12 @@ impl Parts<'_> {
         all.order().into_iter().map(|i| (all.items[i].0, i - starts[all.items[i].0])).collect()
     }
 
-    /// The number of the first line `program`.
     pub(crate) fn first_program(&self) -> usize {
         let ops = self.ops.len();
         self.topology.to_string().lines().count() + 3 + if ops > 0 { ops + 1 } else { 0 }
     }
 }
 
-/// The canonical text.
 impl fmt::Display for Parts<'_> {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         writeln!(f, "topology")?;

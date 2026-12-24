@@ -1,5 +1,3 @@
-//! What an instruction makes, compared with its rules.
-
 use super::{join, same_set, Checker, Expected, Line, Rule, State, Stored, Transfer};
 use crate::ops::{runs, Kind};
 use crate::types::{Axis, Type, Value};
@@ -19,7 +17,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// DT5 · DT6: how a result is stored.
+    /// DT5 · DT6.
     fn elem(&mut self, i: usize, want: &State, out: &Value) {
         let (found, state) = (&out.ty.elem, State::of(&out.ty));
         match &want.elem {
@@ -36,7 +34,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Meaning of instructions (3.2 – 3.4).
+    /// See SPEC 3.2 – 3.4.
     pub(super) fn op(&mut self, i: usize) {
         let ins = &self.all[i].instr;
         if let Kind::Move { .. } = ins.op.kind() {
@@ -129,7 +127,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// The operands that are read in smaller pieces, one in each round, as if they had been made so. `None` for the others.
+    /// One piece in each round, as if the operand had been made so. `None` for the others.
     fn in_rounds(&mut self, i: usize, made: &[&Type]) -> Vec<Option<Type>> {
         let op = &self.all[i].instr.op;
         let mut all = vec![None; made.len()];
@@ -156,7 +154,7 @@ impl<'a> Checker<'a> {
         t.open.into_iter().for_each(|r| self.note(i, r.rule, r.detail));
     }
 
-    /// Lets an instruction check conditions of its own.
+    /// For conditions of the instruction itself.
     pub(super) fn ask(&mut self, i: usize, check: impl Fn(&Line, &mut Transfer)) {
         let mut t = Transfer::default();
         check(&Line { checker: self, at: i }, &mut t);
@@ -169,7 +167,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Cutting a value that was loaded whole (SPEC 6.3).
+    /// See SPEC 6.3.
     fn cut_loads(&mut self, i: usize) {
         for x in self.all[i].instr.op.written_axes() {
             let Some(m) = self.maker(&x.value) else { continue };

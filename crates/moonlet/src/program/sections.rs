@@ -17,7 +17,7 @@ use std::collections::HashSet;
 use std::fmt;
 use std::sync::Arc;
 
-/// A topology and the programs that run on it: the content of one file.
+/// The content of one file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SystemFile {
     pub topology: Topology,
@@ -27,7 +27,7 @@ pub struct SystemFile {
     pub sections: Vec<Section>,
 }
 
-/// One program of a file. The names of its values, instructions and axes mean something only within it.
+/// The names of values, instructions and axes mean something only within one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Section {
     /// `None` for the unnamed program, which runs on all devices of the first kind.
@@ -37,7 +37,7 @@ pub struct Section {
     pub returns: Vec<ValueName>,
 }
 
-/// `prep on cpu[0]`: the name of a program and its devices.
+/// `prep on cpu[0]`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Head {
     pub name: Name,
@@ -52,7 +52,6 @@ pub struct Group {
     pub index: Vec<Span>,
 }
 
-/// One number of a [`Group`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Span {
     /// `1`: the devices do not differ in this number, so it cannot split anything.
@@ -61,10 +60,10 @@ pub enum Span {
     Range(usize, usize),
 }
 
-/// The devices that a [`Group`] stands for.
+/// What a [`Group`] stands for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Devices {
-    /// The levels of the program: the numbers written as ranges, with their counts within the group.
+    /// The numbers written as ranges, with their counts within the group.
     pub levels: Levels,
     /// In the order of their numbers within the program: the last range changes fastest.
     pub elements: Vec<ElementId>,
@@ -73,7 +72,7 @@ pub struct Devices {
 }
 
 impl SystemFile {
-    /// Puts the instructions of every program in canonical order. There are no `op` lines; set [`SystemFile::ops`] to write some.
+    /// Puts the instructions in canonical order. There are no `op` lines; set [`SystemFile::ops`] to write some.
     pub fn new(topology: Topology, sections: Vec<Section>) -> SystemFile {
         let mut file = SystemFile { topology, ops: vec![], sections };
         let order = file.order();
@@ -83,12 +82,12 @@ impl SystemFile {
         file
     }
 
-    /// Reads the text of one file. `file` is the name to use in errors.
+    /// `file` is the name to use in errors.
     pub fn parse(file: &str, text: &str) -> Result<SystemFile, ParseError> {
         SystemFile::parse_with(file, text, &ops::known())
     }
 
-    /// Like [`SystemFile::parse`], with another table of instructions than the default one.
+    /// With another table of instructions than the default one.
     pub fn parse_with(file: &str, text: &str, known: &Instructions) -> Result<SystemFile, ParseError> {
         Reader::new(file, text, known)?.file()
     }
@@ -99,7 +98,6 @@ impl SystemFile {
         self.all().order()
     }
 
-    /// The levels of the devices of program number `section`.
     pub fn levels(&self, section: usize) -> Result<Levels, GroupError> {
         let s = &self.sections[section];
         Ok(match &s.head {
@@ -112,7 +110,7 @@ impl SystemFile {
         self.sections.iter().position(|s| s.name() == Some(name))
     }
 
-    /// The values of a program that other programs get, and the `move` that gets each.
+    /// The values that other programs get, and the `move` that gets each.
     pub fn sent(&self, name: &Name) -> Vec<(&ValueName, InstrRef)> {
         let mut out = vec![];
         for s in &self.sections {

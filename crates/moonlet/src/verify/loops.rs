@@ -13,16 +13,15 @@ use crate::program::parts::Part;
 use crate::system::Placed;
 use std::collections::{HashMap, HashSet};
 
-/// What the lines inside of a loop know about the loop and what is around it.
 pub(super) struct Inside<'a> {
     body: &'a Body,
-    /// The owner of the results of the loop, which is that of everything inside.
+    /// That of the results of the loop.
     owner: &'a [Coord],
     /// This loop and those around it, the outermost first.
     loops: Vec<&'a Rounds>,
     /// Of the values around the loop, and those that it carries.
     changing: Changing<'a>,
-    /// The values made around the loop, and those that it carries.
+    /// Made around the loop, or carried by it.
     values: HashMap<&'a ValueName, Given<'a>>,
     /// The instructions around it.
     pub(super) ids: HashSet<(&'a BinaryName, &'a InstrId)>,
@@ -36,12 +35,12 @@ pub(super) struct Given<'a> {
 }
 
 impl<'a> Checker<'a> {
-    /// A value from outside of the loop, or one that it carries.
+    /// Also a value that the loop carries.
     pub(super) fn around(&self, v: &ValueName) -> Option<Given<'a>> {
         self.inside.as_ref()?.values.get(v).copied()
     }
 
-    /// What the lines yield. Nothing if they are not in a loop.
+    /// Nothing if the lines are not in a loop.
     pub(super) fn yields(&self) -> &'a [ValueName] {
         self.inside.as_ref().map_or(&[], |n| &n.body.yields)
     }
@@ -59,7 +58,7 @@ impl<'a> Checker<'a> {
         Some(format!("{r} is inside of a loop; wait for the loop, {}:{}", of.binary, of.instr.id))
     }
 
-    /// LP2: whether instruction `i` cannot see the value `v` because it is inside of a loop. If so, this is reported here.
+    /// LP2: `true` if `v` is made inside of a loop that instruction `i` is not in. If so, this is reported here.
     pub(super) fn hidden(&mut self, i: usize, v: &ValueName) -> bool {
         if self.stray(&v.layer).is_some() {
             return true; // `scopes` says so
@@ -73,7 +72,7 @@ impl<'a> Checker<'a> {
         true
     }
 
-    /// The name of a loop that these lines are not in.
+    /// A loop that these lines are not in.
     fn stray<'b>(&self, layer: &'b Option<Layer>) -> Option<&'b Name> {
         match layer {
             Some(Layer::Loop(l)) if self.inside.as_ref().is_none_or(|n| n.loops.iter().all(|r| r.name != *l)) => Some(l),
@@ -234,7 +233,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// What is known about the values here that are other ones in every round of a loop.
+    /// About the values here that are other ones in every round of a loop.
     fn changing(&self) -> Changing<'a> {
         let mut all = self.inside.as_ref().map_or(Changing::default(), |n| n.changing.clone());
         // the lines are those of the body, or of the program
@@ -265,12 +264,12 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// The loop with this name, if the lines are inside of it.
+    /// `None` if the lines are not inside of this loop.
     pub(super) fn round(&self, name: &Name) -> Option<&'a Rounds> {
         self.inside.as_ref()?.loops.iter().find(|r| r.name == *name).copied()
     }
 
-    /// The number of pieces that a digit makes: of a level, or of a loop that the lines are in.
+    /// Of a level, or of a loop that the lines are in.
     pub(super) fn count(&self, d: &Digit) -> Option<usize> {
         match self.round(&d.level) {
             Some(r) => d.part.is_none().then_some(r.count),
@@ -278,13 +277,13 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Product of the counts. `None` if one is not known or it is too large.
+    /// `None` if a count is not known or the product is too large.
     pub(super) fn product(&self, ds: &[Digit]) -> Option<usize> {
         ds.iter().try_fold(1usize, |n, d| n.checked_mul(self.count(d)?))
     }
 
-    /// Whether an axis that is split already is read in still smaller pieces, one in each round. A device has all of them, so it
-    /// needs no other one for that.
+    /// For an axis that is split already and read in still smaller pieces, one in each round. A device has all of them, so it needs no other one
+    /// for that.
     pub(super) fn cut_by_rounds(&self, made: &Axis, read: &OperandAxis) -> bool {
         let more = read.split.strip_prefix(&made.split[..]);
         more.is_some_and(|m| !m.is_empty() && m.iter().all(|d| self.round(&d.level).is_some()))

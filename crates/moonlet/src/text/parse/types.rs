@@ -1,5 +1,3 @@
-//! Names, values and their types.
-
 use super::{after, Fail, list, list0, name, not, num, refuse, Res, text, Why};
 use crate::dtype::{DTypes, Elem};
 use crate::rule::Rule;
@@ -27,7 +25,7 @@ pub(super) fn no_value<'a>(start: &'static str, end: &'static str) -> impl Parse
     }
 }
 
-/// The number of parts that padding is for.
+/// For padding.
 pub(super) fn positive(i: &mut &str) -> Res<usize> {
     let at = *i;
     match num(i)? {

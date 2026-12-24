@@ -59,16 +59,15 @@ pub trait MemoryKind: Send + Sync {
     fn room(&self, memory: &MemoryLine, piece: &Piece) -> Result<u64, Unfit>;
 }
 
-/// Who decides what is in a memory.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FilledBy {
-    /// The instructions of the program: a value can be in it.
+    /// A value can be in it.
     Program,
-    /// The hardware, as for a cache: no line can say that a value is in it.
+    /// As for a cache: no line can say that a value is in it.
     Hardware,
 }
 
-/// What one device holds of a value.
+/// On one device.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Piece<'a> {
     /// The cells of the piece along each axis, padded ones included, in the order of the type.
@@ -86,12 +85,12 @@ impl Piece<'_> {
     }
 }
 
-/// Why a piece cannot be in a memory, whatever else is there.
+/// Whatever else is in the memory.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
 pub struct Unfit(pub String);
 
-/// A kind of memory that topologies and tables share. A clone is another reference to the same one.
+/// Topologies and tables share one, so a clone is another reference to it.
 #[derive(Clone)]
 pub struct MemoryKindRef(Arc<dyn MemoryKind>);
 
@@ -109,7 +108,7 @@ impl Deref for MemoryKindRef {
     }
 }
 
-/// Whether they are the same one, or answer the same without a memory at hand.
+/// The same one, or one that answers the same without a memory at hand.
 impl PartialEq for MemoryKindRef {
     fn eq(&self, o: &MemoryKindRef) -> bool {
         let answers = |k: &MemoryKindRef| (k.name().to_string(), k.filled_by(), k.keys().iter().map(|k| k.to_string()).collect::<Vec<_>>());
@@ -125,7 +124,7 @@ impl fmt::Debug for MemoryKindRef {
     }
 }
 
-/// A memory where a value takes its bytes, rounded up to `align` if the kind has that key.
+/// A value takes its bytes, rounded up to `align` if the kind has that key.
 struct Plain {
     name: &'static str,
     filled_by: FilledBy,
@@ -150,8 +149,7 @@ impl MemoryKind for Plain {
     }
 }
 
-/// A table of kinds of memory: the standard ones, and those that somebody adds. It is a part of
-/// [`Instructions`](crate::ops::Instructions), so whatever reads text with a table of instructions knows them too.
+/// A part of [`Instructions`](crate::ops::Instructions), so whatever reads text with a table of instructions knows them too.
 #[derive(Debug, Clone)]
 pub struct MemoryKinds(Table<MemoryKindRef>);
 
@@ -180,8 +178,7 @@ impl MemoryKinds {
         self.0.names()
     }
 
-    /// Adds a kind. An error if the name is that of another one, or if its answers cannot be written. To add the same one again
-    /// changes nothing.
+    /// An error if the name is that of another one, or if its answers cannot be written. To add the same one again changes nothing.
     pub fn add<T: MemoryKind + 'static>(&mut self, new: T) -> Result<(), MemoryKindError> {
         let name = new.name().to_string();
         if Name::new(&name).is_none() {
@@ -196,7 +193,7 @@ impl MemoryKinds {
     }
 }
 
-/// [`MemoryKinds::add`] to the default table, for everything that is read afterwards without another table.
+/// For everything that is read afterwards without another table.
 pub fn register<T: MemoryKind + 'static>(new: T) -> Result<(), MemoryKindError> {
     crate::ops::change_default(|all| all.memories_mut().add(new))
 }

@@ -1,5 +1,3 @@
-//! Definitions: what stands after `op`.
-
 use super::{after, Fail, list, list0, name, not, refuse, Res, text, Why};
 use crate::dtype::{DTypes, Elem};
 use crate::ops::{self, AttrKind, AxisRule, Clause, OpDef, Pattern, REST, Slot, Var};
@@ -10,7 +8,7 @@ use winnow::combinator::{alt, delimited, opt, terminated};
 use winnow::error::ErrMode;
 use winnow::prelude::*;
 
-/// How a definition may write its arrow and its `≤`.
+/// `→` and `≤` can be written in two ways.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Signs {
     /// `→` and `≤`: a system file has one form for everything.
@@ -20,7 +18,7 @@ pub(crate) enum Signs {
 }
 
 impl Signs {
-    /// Whether the arrow, or the beginning of one, comes next.
+    /// Also if only its beginning is there.
     fn arrow_next(self, i: &str) -> bool {
         i.starts_with(" →") || self == Signs::Both && i.starts_with(" -")
     }
@@ -36,13 +34,13 @@ impl Signs {
         i.starts_with(" ≤") || self == Signs::Both && i.starts_with(" <=")
     }
 
-    /// `≤`, as a message writes it.
+    /// For a message.
     fn at_most(self) -> &'static str {
         if self == Signs::Both { "<=" } else { "≤" }
     }
 }
 
-/// The text of a definition: `sort x{*, over} → {*, over} whole over`.
+/// `sort x{*, over} → {*, over} whole over`.
 pub(crate) fn op_def<'a>(known: &DTypes, signs: Signs) -> impl Parser<&'a str, OpDef, ErrMode<Fail>> {
     move |i: &mut &'a str| definition(known, signs, i)
 }
@@ -77,7 +75,7 @@ fn pattern(i: &mut &str) -> Res<Pattern> {
     list0("}", var).map(|axes| Pattern { rest, axes }).parse_next(i)
 }
 
-/// The element type of a result, ` i32`, unless a rule or the next result comes.
+/// ` i32`, unless a rule or the next result comes.
 fn stored(known: &DTypes, signs: Signs, i: &mut &str) -> Res<Option<Elem>> {
     let Some(rest) = i.strip_prefix(' ') else { return Ok(None) };
     let word = &rest[..rest.find(|c| !Name::allows(c)).unwrap_or(rest.len())];

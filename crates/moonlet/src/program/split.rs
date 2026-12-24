@@ -18,7 +18,6 @@ pub struct Split {
 }
 
 impl Split {
-    /// Whether a line at the start of the program has this form.
     pub(crate) fn starts(line: &str) -> bool {
         line.starts_with("split ")
     }

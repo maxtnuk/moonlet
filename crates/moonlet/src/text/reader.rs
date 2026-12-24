@@ -15,7 +15,7 @@ use winnow::error::ErrMode;
 pub(crate) struct Reader<'a> {
     file: &'a str,
     lines: Vec<&'a str>,
-    /// The next line (from 0).
+    /// From 0.
     at: usize,
     ops: Vec<Arc<OpDef>>,
     known: &'a Instructions,
@@ -40,7 +40,7 @@ impl<'a> Reader<'a> {
         ParseError { file: self.file.to_string(), line: self.at + 1, column, reason, rule: Some(Rule::F1) }
     }
 
-    /// The first column where the next line differs from `want`.
+    /// The first such column of the next line.
     fn differs(&self, want: &str) -> usize {
         let line = self.lines.get(self.at).unwrap_or(&"");
         1 + line.chars().zip(want.chars()).take_while(|(a, b)| a == b).count()
@@ -55,12 +55,11 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
-    /// The next line indented by two spaces, or `None` at the end of the section.
+    /// By two spaces. `None` at the end of the section.
     fn indented(&self) -> Option<&'a str> {
         self.lines.get(self.at)?.strip_prefix("  ")
     }
 
-    /// Reads `rest`, the end of the next line.
     fn line<T>(&mut self, rest: &'a str, item: impl Parser<&'a str, T, ErrMode<Fail>>) -> Result<T, ParseError> {
         let x = read(rest, item).map_err(|e| {
             let line = self.lines[self.at];
@@ -98,14 +97,14 @@ impl<'a> Reader<'a> {
         Ok(file)
     }
 
-    /// Whether these lines, of which the first is line `first`, are in the canonical order.
+    /// The first of these is line `first`.
     fn in_order(&mut self, first: usize, lines: &[Placed], order: &[usize]) -> Result<(), ParseError> {
         let Some(k) = order.iter().enumerate().position(|(k, &i)| k != i) else { return Ok(()) };
         self.at = first + lines[..k].iter().map(|p| p.instr.height()).sum::<usize>();
         Err(self.refuse(0, ParseReason::Order { want: lines[order[k]].clone().into() }))
     }
 
-    /// The `op` lines and the blank line after them, if there are any.
+    /// With the blank line after them.
     fn definitions(&mut self) -> Result<(), ParseError> {
         while let Some(def) = self.lines.get(self.at).and_then(|l| l.strip_prefix("op ")) {
             let def = self.line(def, op_def(self.known.dtypes(), Signs::One))?;
@@ -117,12 +116,11 @@ impl<'a> Reader<'a> {
         if self.ops.is_empty() { Ok(()) } else { self.exact("") }
     }
 
-    /// Whether a blank line and another program follow.
     fn next_program(&self) -> bool {
         self.lines.get(self.at) == Some(&"") && self.lines.get(self.at + 1).is_some_and(|l| l.starts_with("program"))
     }
 
-    /// One program, and the number of its first instruction line.
+    /// With the number of its first instruction line.
     fn section(&mut self) -> Result<(usize, Section), ParseError> {
         let head = match self.lines.get(self.at).and_then(|l| l.strip_prefix("program ")) {
             Some(rest) => Some(self.line(rest, head)?),
@@ -151,7 +149,7 @@ impl<'a> Reader<'a> {
         Ok((first, Section { head, program, returns }))
     }
 
-    /// An instruction with the lines inside of it. `line` is the next line without its indentation, which is `depth` times two spaces.
+    /// With the lines inside of it. `line` is the next line without its indentation, which is `depth` times two spaces.
     fn instruction(&mut self, line: &'a str, ops: &[Arc<OpDef>], depth: usize) -> Result<Placed, ParseError> {
         let mut p = self.line(line, placed(self.known, ops))?;
         if !matches!(p.instr.op.kind(), Kind::Loop { .. }) {

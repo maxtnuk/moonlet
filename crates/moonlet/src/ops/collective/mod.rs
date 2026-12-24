@@ -1,5 +1,3 @@
-//! The collectives that are always there.
-
 mod stages;
 
 use crate::ops::{AttrKind, Collective, Def, Instruction, Kind, Op, Party, Syntax};
@@ -29,22 +27,21 @@ pub(super) fn all() -> Vec<Def> {
 }
 
 impl Type {
-    /// The digits of `level` that split an axis.
     fn split_along(&self, axis: &Name, level: &Name) -> Vec<Digit> {
         self.axes.iter().filter(|a| a.name == *axis).flat_map(|a| &a.split).filter(|d| d.level == *level).cloned().collect()
     }
 }
 
 impl Op {
-    /// The two attributes that `all_gather` and `scatter` have.
+    /// For `all_gather` and `scatter`.
     fn level_and_axis(&self) -> Option<(&Name, &Name)> {
         Some((self.level()?, self.axis("axis").ok()?))
     }
 }
 
 impl Levels {
-    /// For every piece of an axis split over `digits` of a level, the number within the group of the device that has it. The devices
-    /// of a group are counted by their numbers, so by the digits in the order of the split line.
+    /// The number within the group, for every piece of an axis split over `digits`. The devices of a group are counted by their numbers, so by the
+    /// digits in the order of the split line.
     fn holders(&self, level: &Name, digits: &[Digit]) -> Option<Vec<usize>> {
         let parts = &self.level(level)?.parts;
         // place in the split line and count

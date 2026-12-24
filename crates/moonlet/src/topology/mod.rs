@@ -68,7 +68,7 @@ pub enum Shape {
 }
 
 impl Shape {
-    /// The word of the level line, `None` for a switch.
+    /// `None` for a switch, which has no word in the level line.
     pub fn word(self) -> Option<&'static str> {
         match self {
             Shape::Switch => None,
@@ -78,7 +78,7 @@ impl Shape {
         }
     }
 
-    /// The pairs of members, out of `n`, that are joined directly. Empty for a switch.
+    /// Out of `n`, those that are joined directly. Empty for a switch.
     pub fn pairs(self, n: usize) -> Vec<(usize, usize)> {
         match self {
             Shape::Switch => vec![],
@@ -119,7 +119,6 @@ pub struct ElementLine {
     pub kind: Name,
 }
 
-/// One index in the `[…]` of an `element` line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ElementIndex {
     /// `3`: a single number.
@@ -153,7 +152,6 @@ pub struct EndIndex {
     pub divide: Vec<usize>,
 }
 
-/// What an [`EndIndex`] starts from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IndexStart {
     Num(usize),

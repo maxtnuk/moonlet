@@ -1,5 +1,5 @@
-//! Loops whose rounds go through the pieces of an axis. The name of such a loop is a digit like that of a level: `tok:256/i` is the
-//! i-th piece in round i, and `+i` is a sum over the rounds (SPEC 1.7).
+//! The name of a loop over pieces is a digit like that of a level: `tok:256/i` is the i-th piece in round i, and `+i` is a sum over the
+//! rounds (SPEC 1.7).
 
 use crate::ops::Kind;
 use crate::system::Placed;
@@ -7,32 +7,32 @@ use crate::types::{Body, Carry, Digit, FileAxis, Instr, Layer, MarkKind, Name, O
 use std::collections::{BTreeSet, HashMap};
 
 impl Type {
-    /// The digits that it is split or partial over.
+    /// Those it is split or partial over.
     fn digits(&self) -> impl Iterator<Item = &Digit> {
         self.axes.iter().flat_map(|a| &a.split).chain(self.placement.marked(MarkKind::Partial))
     }
 }
 
 impl Instr {
-    /// The digits with which it reads a part of its operands, or that its results are split or partial over.
+    /// Those with which it reads a part of its operands, or that its results are split or partial over.
     pub(crate) fn digits(&self) -> impl Iterator<Item = &Digit> {
         self.op.written_axes().iter().flat_map(|x| &x.axes).flat_map(|a| &a.split).chain(self.outs().flat_map(|o| o.ty.digits()))
     }
 
-    /// Whether it is a loop whose rounds make pieces of a value or parts of a sum.
+    /// Pieces of a value, or parts of a sum.
     pub(super) fn makes_pieces(&self) -> bool {
         matches!(self.op.kind(), Kind::Loop { rounds, .. } if self.bodies.iter().any(|b| b.makes_pieces(&rounds.name)))
     }
 
-    /// The loops of which a `load` reads another input, or another entry, in every round.
+    /// Those of which a `load` reads another input, or another entry, in every round.
     pub(crate) fn rounds_loaded(&self) -> impl Iterator<Item = &Name> {
         let (source, file) = if let Kind::Load { source, file, .. } = self.op.kind() { (Some(source), file) } else { (None, &[][..]) };
         let entries = file.iter().filter_map(|a| if let FileAxis::One { at, .. } = a { Some(at) } else { None });
         source.and_then(|v| v.layer.as_ref()).into_iter().chain(entries).filter_map(|l| if let Layer::Loop(l) = l { Some(l) } else { None })
     }
 
-    /// What a line takes a piece of, or a part of a sum, and the digits that do it: the brackets around an operand say more than its type
-    /// `made`. Without brackets, as in `load` and `pad`, the type of the result does.
+    /// With the digits that do it: the brackets around an operand say more than its type `made`. Without brackets, as in `load` and `pad`, the type
+    /// of the result does.
     pub(crate) fn cuts<'a>(&'a self, made: impl Fn(&ValueName) -> Option<&'a Type>) -> Vec<(&'a ValueName, Vec<&'a Digit>)> {
         if let Kind::Load { source, .. } = self.op.kind() {
             return vec![(source, self.out.ty.digits().collect())];
@@ -48,14 +48,14 @@ impl Instr {
 }
 
 impl Body {
-    /// Whether the rounds of the loop `name`, of which these are the lines, make pieces of a value or parts of a sum.
+    /// Of a value, or parts of a sum. These are the lines of the loop `name`.
     pub(crate) fn makes_pieces(&self, name: &Name) -> bool {
         self.lines.iter().any(|p| p.instr.digits().any(|d| d.level == *name) || p.instr.bodies.iter().any(|b| b.makes_pieces(name)))
     }
 }
 
-/// The loops of which a value is another one in every round: what a loop carries, an input with the round in its name, a piece or a
-/// part of a sum, and what is computed from these.
+/// The loops of which a value is another one in every round: what a loop carries, an input with the round in its name, a piece or a part of a
+/// sum, and what is computed from these.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Changing<'a>(HashMap<&'a ValueName, BTreeSet<&'a Name>>);
 
@@ -67,12 +67,12 @@ impl<'a> Changing<'a> {
         self.0.insert(&c.name, all);
     }
 
-    /// Whether the value is another one in every round of the loop `name`.
+    /// Whether the value is another one in every round of `name`.
     pub(crate) fn has(&self, v: &ValueName, name: &Name) -> bool {
         self.0.get(v).is_some_and(|c| c.contains(name))
     }
 
-    /// Adds what these lines make to what is known about the values around them. `loops` are those that the lines are in. The order of the lines does not matter.
+    /// `loops` are those that the lines are in. The order of the lines does not matter.
     pub(crate) fn follow(&mut self, lines: &'a [Placed], loops: &[&'a Name]) {
         let mut again = true;
         while again {
@@ -110,7 +110,7 @@ impl<'a> Changing<'a> {
         }
     }
 
-    /// The loops of which the results of a line that is not a loop are other ones in every round.
+    /// For a line that is not a loop.
     fn of_line(&self, i: &'a Instr, loops: &[&'a Name]) -> BTreeSet<&'a Name> {
         let named = i.rounds_loaded();
         let split = i.digits().map(|d| &d.level).filter(|n| loops.contains(n));

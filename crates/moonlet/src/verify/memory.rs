@@ -1,4 +1,4 @@
-//! Rules about the memory that a value is in (SPEC 3.10).
+//! See SPEC 3.10.
 
 use super::{join, Checker, Rule, SystemFinding};
 use crate::memory::FilledBy;
@@ -9,17 +9,16 @@ use crate::topology::{MemoryLine, Topology};
 use crate::types::{Name, Operand, OperandAxis, Type, Value, ValueName};
 
 impl Topology {
-    /// The memory that values of this type are in. `None` if the topology has no such memory, or no `memory` lines at all.
+    /// `None` if the topology has no such memory, or no `memory` lines at all.
     pub(crate) fn holds(&self, ty: &Type) -> Option<&MemoryLine> {
         ty.memory.as_ref().map_or(self.default_memory(), |m| self.memory(m))
     }
 
-    /// The memory that values of this type are in, if it is not the default one.
+    /// `None` for the default memory.
     pub(crate) fn elsewhere<'a>(&self, ty: &'a Type) -> Option<&'a Name> {
         ty.memory.as_ref().filter(|m| self.default_memory().is_none_or(|d| d.name != **m))
     }
 
-    /// Why no value can be `in` this memory, if so.
     fn not_there(&self, name: &Name) -> Option<String> {
         let Some(m) = self.memory(name) else {
             let have = if self.memories.is_empty() { "no memory lines".to_string() } else { join(self.memories.iter().map(|m| &m.name)) };
@@ -31,7 +30,7 @@ impl Topology {
         m.from.is_none().then(|| format!("{name} is the default memory, so 'in {name}' must be left out"))
     }
 
-    /// The instruction that brings a whole value into another memory: `copy W[h/core, o] → W.s : … in scratch`.
+    /// `copy W[h/core, o] → W.s : … in scratch`.
     fn copied(&self, v: &ValueName, ty: &Type, to: &MemoryLine) -> String {
         let axes = ty.axes.iter().map(|a| OperandAxis { name: a.name.clone(), split: a.split.clone() }).collect();
         let memory = self.default_memory().is_none_or(|d| d.name != to.name).then(|| to.name.clone());
@@ -40,7 +39,7 @@ impl Topology {
 }
 
 impl MemoryLine {
-    /// Whether one memory gets its values from the other.
+    /// `from`, in one direction or the other.
     fn joined(&self, o: &MemoryLine) -> bool {
         let from = |m: &MemoryLine, of: &Name| m.from.as_ref().is_some_and(|f| f.memory == *of);
         from(self, &o.name) || from(o, &self.name)
@@ -119,8 +118,7 @@ impl<'a> Checker<'a> {
 }
 
 impl Parts<'_> {
-    /// Names in `compute` lines that no instruction seems to have. The topology can be for other programs too, which define them, so
-    /// they are only noted.
+    /// The topology can be for other programs too, which define these instructions, so the names are only noted.
     pub(super) fn unknown_names(&self) -> Vec<SystemFinding> {
         let t = self.topology;
         if t.computes.is_empty() {

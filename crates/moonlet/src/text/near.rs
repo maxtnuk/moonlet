@@ -1,4 +1,4 @@
-/// The name that was probably meant: one that differs in at most two places.
+/// Differs in at most two places.
 pub fn near<'a>(word: &str, all: impl Iterator<Item = &'a str>) -> Option<&'a str> {
     let n = word.chars().count();
     all.filter_map(|x| distance(word, x).map(|d| (d, x))).filter(|(d, _)| *d <= 2 && *d < n).min().map(|x| x.1)
