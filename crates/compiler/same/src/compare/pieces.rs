@@ -1,4 +1,4 @@
-//! A value that is computed from a part of an axis at a time, as part of the value that the same lines make of the whole axis:
+//! A value that is computed from some entries of an axis at a time, as part of the value that the same lines make of the whole axis:
 //!
 //! ```text
 //! cut x[t, h] t→a:2 from=0 → x0                 x0 is entries 0 and 1 of x
@@ -8,30 +8,105 @@
 //! join y0[a, o], y1[b, o] a,b→t → y             all entries, so y is the product of x and w
 //! ```
 //!
-//! This holds for an instruction that computes every entry of the axis by itself. That is what its definition says of an axis that devices may
-//! divide with a result that is divided too, so this relies on nothing that a placement does not rely on. A softmax over the axis, a sum over
-//! it, and numbers that count its entries end it, and so does anything that is not certain.
+//! or, if the lines add up the axis:
+//!
+//! ```text
+//! matmul x0[a, h], v0[a, o] contract=a → s0     the share of entries 0 and 1 in the product of x and v over t
+//! matmul x1[b, h], v1[b, o] contract=b → s1
+//! add s0[h, o], s1[h, o] → s                    every entry once, so s is that product
+//! ```
+//!
+//! This holds for an instruction that computes every entry of the axis by itself, or adds them up. That is what its definition says of an axis
+//! that devices may divide, so this relies on nothing that a placement does not rely on, and like there, a sum in another order is rounded in
+//! another way. A softmax over the axis, and numbers that count its entries, end it, and so does anything that is not certain.
 
 use super::Comparison;
-use crate::expr::{Expr, Id, MOVES};
+use crate::expr::{attrs, Expr, Id, MOVES};
 use moonlet::ops::AxisRule;
-use moonlet::{Attr, Instr, Name, Type};
+use moonlet::{Attr, Instr, Name, Type, ValueName};
+use std::rc::Rc;
 
-/// The entries `first..first + size` of an axis of a value.
+/// Some entries of an axis of a value, or what they add to a sum over the axis.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Piece {
+    /// The value, or the sum of all entries.
     pub(super) of: Id,
     axis: Name,
     /// How many entries it has there.
     entries: usize,
-    first: usize,
-    size: usize,
-    /// The name of the axis in the piece.
-    here: Name,
+    /// Which of them these are, in their order here. There can be others: the padding of the axis.
+    cells: Rc<Vec<usize>>,
+    /// The axes that the entries are along here, with their sizes, the one that counts most first. None if they are added up.
+    here: Vec<(Name, usize)>,
 }
 
 fn has(ty: &Type, axis: &Name) -> bool {
     ty.axes.iter().any(|a| a.name == *axis)
+}
+
+impl Piece {
+    fn along(&self, axis: &Name) -> Option<usize> {
+        self.here.iter().position(|(a, _)| a == axis)
+    }
+
+    /// How many cells there are for each step before the axis `k`, and for each step of it.
+    fn steps(&self, k: usize) -> (usize, usize) {
+        let size = |axes: &[(Name, usize)]| axes.iter().map(|a| a.1).product::<usize>();
+        (size(&self.here[k..]), size(&self.here[k + 1..]))
+    }
+
+    /// `size` entries of the axis `from` here, with a new name.
+    fn cut(&self, from: &Name, to: &Name, size: usize, first: usize) -> Option<Piece> {
+        let k = self.along(from)?;
+        let (all, one) = self.steps(k);
+        let cells = self.cells.chunks(all).map(|c| c.get(first * one..(first + size) * one)).collect::<Option<Vec<_>>>()?.concat();
+        let mut here = self.here.clone();
+        here[k] = (to.clone(), size);
+        Some(Piece { cells: Rc::new(cells), here, ..self.clone() })
+    }
+
+    /// Pieces of one value next to each other: the axis of each, and that of all.
+    fn joined(all: &[(&Piece, &Name)], to: &Name) -> Option<Piece> {
+        let (first, k) = (all[0].0, all[0].0.along(all[0].1)?);
+        let mut here = first.here.clone();
+        here[k] = (to.clone(), 0);
+        for (p, _) in all {
+            let mut other = p.here.clone();
+            other.get_mut(k)?.0 = to.clone();
+            here[k].1 += std::mem::take(&mut other[k].1);
+            if !p.same_value(first) || other.iter().enumerate().any(|(j, a)| j != k && *a != here[j]) {
+                return None;
+            }
+        }
+        let rows = first.cells.len() / first.steps(k).0.max(1);
+        let row = |r: usize| all.iter().flat_map(move |(p, _)| p.cells.iter().skip(r * p.steps(k).0).take(p.steps(k).0));
+        Some(Piece { cells: Rc::new((0..rows).flat_map(row).copied().collect()), here, ..first.clone() })
+    }
+
+    /// The sum of two shares in one sum.
+    fn added(&self, other: &Piece) -> Option<Piece> {
+        self.same_value(other).then(|| Piece { cells: Rc::new([&self.cells[..], &other.cells].concat()), ..self.clone() })
+    }
+
+    fn same_value(&self, other: &Piece) -> bool {
+        (self.of, &self.axis, self.entries) == (other.of, &other.axis, other.entries)
+    }
+
+    /// Whether the entries are in the order of the axis, or none is twice in a sum. A line that makes something else is not one that a person
+    /// wants to write.
+    pub(super) fn is_in_order(&self) -> bool {
+        let mut cells = self.cells.to_vec();
+        if self.here.is_empty() {
+            cells.sort_unstable();
+        }
+        cells.is_sorted_by(|a, b| a < b)
+    }
+
+    /// Whether it is all of the value: every entry in its place, or each once in a sum.
+    fn is_all(&self) -> bool {
+        // so many different ones, of which none is padding
+        self.cells.len() == self.entries && self.here.len() <= 1 && self.is_in_order() && self.cells.iter().all(|c| *c < self.entries)
+    }
 }
 
 impl Comparison<'_> {
@@ -39,21 +114,35 @@ impl Comparison<'_> {
     pub(super) fn piece(&mut self, i: &Instr) {
         let ([out], op) = (&i.outs().collect::<Vec<_>>()[..], &i.op) else { return };
         let name = out.name.clone();
+        let in_model = self.model.origins.contains_key(&self.lines.values[&name]);
         let made = match (op.mnemonic(), op.attrs()) {
             (op, _) if MOVES.contains(&op) => self.piece_of(i, 0).cloned(),
-            ("cut", [Attr::Cut { from, to, size }, Attr::Number(first)]) => self.cut(i, from, to, *size, *first),
-            ("rename", [Attr::Renaming { from, to, range: None }]) if self.piece_of(i, 0).is_some_and(|p| p.here == *from) => {
-                self.piece_of(i, 0).map(|p| Piece { here: to.clone(), ..p.clone() })
+            ("cut", [Attr::Cut { from, to, size }, Attr::Number(first)]) => {
+                let read = self.piece_of(i, 0).filter(|p| p.along(from).is_some()).cloned().or_else(|| self.all_of(i, from));
+                usize::try_from(*first).ok().and_then(|first| read?.cut(from, to, *size, first))
             }
-            ("join", [Attr::Join { from, to }]) => self.joined(i, from, to).or_else(|| self.alone(i)),
-            _ => self.alone(i),
+            ("join", [Attr::Join { from, to }]) => {
+                let all = from.iter().enumerate().map(|(k, a)| Some((self.piece_of(i, k)?, a))).collect::<Option<Vec<_>>>();
+                all.and_then(|all| Piece::joined(&all, to)).or_else(|| self.computed(i))
+            }
+            ("add", _) if let (Some(a), Some(b)) = (self.piece_of(i, 0), self.piece_of(i, 1)) && a.here.is_empty() && b.here.is_empty() => a.added(b),
+            ("rename", [Attr::Renaming { from, to, range: None }]) if let Some((p, k)) = self.regrouped(i, from) => {
+                let mut p = p.clone();
+                p.here[k].0 = to.clone();
+                Some(p)
+            }
+            _ => self.computed(i),
         };
         // the name of the axis in the value is free
-        let Some(p) = made.filter(|p| has(&out.ty, &p.here) && (p.here == p.axis || !has(&out.ty, &p.axis)) && out.ty.elem.dtype.adds()) else { return };
-        if p.size == p.entries && !self.model.origins.contains_key(&self.lines.values[&name]) {
+        let fits = |p: &Piece| p.here.iter().all(|a| has(&out.ty, &a.0)) && (p.along(&p.axis).is_some() || !has(&out.ty, &p.axis));
+        let Some(p) = made.filter(|p| fits(p) && out.ty.elem.dtype.adds()) else { return };
+        if p.is_all() && !in_model {
             let elem = out.ty.elem.to_string();
-            let renamed = || Expr { op: "rename".into(), attrs: vec![p.axis.to_string(), p.here.to_string()], reads: vec![p.of], result: 0, elem };
-            let whole = if p.here == p.axis { p.of } else { self.exprs.add(renamed()) };
+            let renamed = |here: &Name| Expr { op: "rename".into(), attrs: vec![p.axis.to_string(), here.to_string()], reads: vec![p.of], result: 0, elem };
+            let whole = match &p.here[..] {
+                [(here, _)] if *here != p.axis => self.exprs.add(renamed(here)),
+                _ => p.of,
+            };
             self.lines.values.insert(name.clone(), whole);
         }
         self.pieces.insert(name, p);
@@ -63,44 +152,65 @@ impl Comparison<'_> {
         self.pieces.get(&i.op.operands()[k].value)
     }
 
-    fn cut(&self, i: &Instr, from: &Name, to: &Name, size: usize, first: u64) -> Option<Piece> {
+    /// The piece that the line reads, and which of its axes `axis` is.
+    fn regrouped(&self, i: &Instr, axis: &Name) -> Option<(&Piece, usize)> {
+        let p = self.piece_of(i, 0)?;
+        Some((p, p.along(axis)?))
+    }
+
+    /// All entries of an axis of the value that the line reads.
+    fn all_of(&self, i: &Instr, axis: &Name) -> Option<Piece> {
         let read = &i.op.operands()[0].value;
-        let entries = self.types.get(read)?.axes.iter().find(|a| a.name == *from)?.size.actual()?;
-        Some(Piece { of: *self.lines.values.get(read)?, axis: from.clone(), entries, first: usize::try_from(first).ok()?, size, here: to.clone() })
+        let size = self.types.get(read)?.axes.iter().find(|a| a.name == *axis)?.size;
+        let (entries, cells) = (size.actual()?, size.cells()?);
+        Some(Piece { of: *self.lines.values.get(read)?, axis: axis.clone(), entries, cells: Rc::new((0..cells).collect()), here: vec![(axis.clone(), cells)] })
     }
 
-    /// Pieces that follow each other are one.
-    fn joined(&self, i: &Instr, from: &[Name], to: &Name) -> Option<Piece> {
-        let mut all: Option<Piece> = None;
-        for (k, axis) in from.iter().enumerate() {
-            let p = self.piece_of(i, k).filter(|p| p.here == *axis)?;
-            all = Some(match all {
-                None => Piece { here: to.clone(), ..p.clone() },
-                Some(a) if (a.of, &a.axis, a.entries, a.first + a.size) == (p.of, &p.axis, p.entries, p.first) => Piece { size: a.size + p.size, ..a },
-                Some(_) => return None,
-            });
-        }
-        all
-    }
-
-    /// What the line makes of a piece, if it computes every entry of its axis by itself.
-    fn alone(&mut self, i: &Instr) -> Option<Piece> {
+    /// What the line makes of a piece, if it computes every entry of its axis by itself, or adds them up.
+    fn computed(&mut self, i: &Instr) -> Option<Piece> {
         let operands = i.op.operands();
-        let p = (0..operands.len()).find_map(|k| self.piece_of(i, k))?.clone();
+        let p = operands.iter().filter_map(|o| self.pieces.get(&o.value)).find(|p| !p.here.is_empty())?.clone();
         let mut reads = vec![];
-        for (k, o) in operands.iter().enumerate() {
+        for o in operands {
             let ty = self.types.get(&o.value)?;
-            reads.push(match self.piece_of(i, k) {
+            reads.push(match self.pieces.get(&o.value) {
                 // the same entries
-                Some(q) if has(ty, &p.here) => (Piece { of: p.of, ..q.clone() } == p).then_some(q.of)?,
-                // the same for all entries, and without an axis that has their name
-                _ if !has(ty, &p.here) && !has(ty, &p.axis) => self.lines.read("", &o.value).ok()?,
+                Some(q) if q.here == p.here => ((&q.axis, q.entries, &q.cells) == (&p.axis, p.entries, &p.cells)).then_some(q.of)?,
+                // the same for all entries
+                _ if !p.here.iter().any(|a| has(ty, &a.0)) => self.read(&o.value)?,
                 _ => return None,
             });
         }
-        let named = i.op.attrs().iter().filter_map(|a| a.regroup()).any(|r| r.from.contains(&&p.here) || r.to.iter().any(|(a, _)| **a == p.here));
-        let alone = !named && i.op.def().definition()?.axis_rule(&i.op, &p.here) == AxisRule::Keep;
-        let of = *self.lines.made(self.exprs, i, &reads).filter(|_| alone)?.first()?;
-        Some(Piece { of, ..p })
+        let regroups = i.op.attrs().iter().filter_map(|a| a.regroup()).any(|r| r.from.iter().chain(r.to.iter().map(|a| &a.0)).any(|a| p.along(a).is_some()));
+        let def = i.op.def().definition()?;
+        let mut rules = p.here.iter().map(|a| def.axis_rule(&i.op, &a.0));
+        let rule = rules.next().filter(|r| *r != AxisRule::Whole && !regroups && rules.all(|q| q == *r))?;
+        let attrs = Self::with_whole_axis(i, &p)?;
+        let of = *self.lines.made(self.exprs, i, attrs, &reads).first()?;
+        Some(Piece { of, here: if rule == AxisRule::Sum { vec![] } else { p.here.clone() }, ..p })
+    }
+
+    fn read(&self, v: &ValueName) -> Option<Id> {
+        self.lines.values.get(v).copied()
+    }
+
+    /// The attributes of the line with the axis of the value in the place of those that its entries are along here.
+    /// `None` if the line says something of these axes that it would not say of the whole one: the rows of an `update` have other
+    /// numbers, and `rmsnorm_apply` divides by the size of the axis.
+    fn with_whole_axis(i: &Instr, p: &Piece) -> Option<Vec<String>> {
+        let all = attrs(i)?;
+        let op = i.op.mnemonic();
+        let is_here = |a: &str| p.here.iter().any(|(h, _)| h.as_str() == a);
+        if !all.iter().any(|a| is_here(a.split_once('=').map_or(a, |(_, a)| a))) {
+            return Some(all);
+        }
+        match (op, &p.here[..]) {
+            ("matmul", _) => Some(all.into_iter().filter(|a| !is_here(a)).chain([p.axis.to_string()]).collect()),
+            ("sum" | "sumsq", [_]) => {
+                let whole = |a: String| if a.split_once('=').is_some_and(|(_, a)| is_here(a)) { format!("over={}", p.axis) } else { a };
+                Some(all.into_iter().map(whole).collect())
+            }
+            _ => None,
+        }
     }
 }

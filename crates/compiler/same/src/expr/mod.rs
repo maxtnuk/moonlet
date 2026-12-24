@@ -8,7 +8,7 @@ mod number;
 mod stack;
 mod whole;
 
-pub(crate) use lines::{Lines, MOVES};
+pub(crate) use lines::{attrs, Lines, MOVES};
 pub(crate) use model::{Made, Model, Origin};
 pub(crate) use stack::Stack;
 pub use whole::Whole;
