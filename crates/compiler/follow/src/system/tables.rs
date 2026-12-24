@@ -95,8 +95,8 @@ impl Tables {
         Some(t.cells.at(&last).0)
     }
 
-    /// Every value that has these cells, and every half of a table for an axis that is rotated. If there is none, those whose cells these are several
-    /// times: `torch.cat((angle, angle), -1)`, and `angle.repeat_interleave(2, -1)`.
+    /// Every value that has these cells, and every half of a table for an axis that is rotated. If there is none, those whose cells these are
+    /// twice: `torch.cat((angle, angle), -1)`, and `angle.repeat_interleave(2, -1)`.
     pub(crate) fn find(&self, program: &Program, cells: &Cells, elem: &str) -> Vec<Piece> {
         let found = self.like(program, &cells.shape, elem, None, &|own| cells.is(own, elem));
         if !found.is_empty() {
@@ -104,8 +104,8 @@ impl Tables {
         }
         let two = |(dim, first): (usize, bool)| {
             let half = cells.half(dim, first)?;
-            // a single number does not say of which axis it is
-            let mut all = if half.cells.len() > 1 { self.find(program, &half, elem) } else { vec![] };
+            // only once: of zeros every half has two equal halves again, in more ways than can be tried. A single number does not say of which axis it is
+            let mut all = if half.cells.len() > 1 { self.like(program, &half.shape, elem, None, &|own| half.is(own, elem)) } else { vec![] };
             for d in all.iter_mut().map(|p| &mut p.dims[dim]) {
                 d.insert(if first { 0 } else { d.len() }, Digit::copies(2));
             }
@@ -332,6 +332,13 @@ mod tests {
     fn parts_of_a_table((chips, tokens): (usize, usize), device: usize, all: &[f64]) -> Vec<usize> {
         let p = program(chips, tokens);
         p.tables.find_part(&p, &cells(&[all.len() / 2, 2], all), "i64", device).iter().flat_map(|p| p.fixed.iter().map(|(d, k)| d.inner * k)).collect()
+    }
+
+    /// The steps of this grow with the size of the tensor, and not with the number of ways to halve it.
+    #[test]
+    fn zeros_of_a_large_shape() {
+        let p = program(1, 4);
+        assert!(p.tables.find(&p, &cells(&[64, 64, 64], &vec![0.0; 1 << 18]), "i64").is_empty());
     }
 
     #[test]
