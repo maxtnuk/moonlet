@@ -54,7 +54,7 @@ racks = (
 
 `.element("nic[n, 0..1]", "nic")` adds two network cards to each node, and `.edge("chip[n, c]", "nic[n, c/2]", "pcie")` joins them with the chips: `c` is the number of a chip in its node, and `c/2` is rounded down.
 
-**The compiler does not use them yet.** The plan is the same as without them. `replace="node"` in an edge takes away the links of that level, and then a plan that has to communicate over the level is refused.
+The compiler computes nothing on them, but it uses links that go through one: chips that share an `nvlink` switch add their parts first, as with an edge between them. `replace="node"` in an edge takes away the links of that level. If those in their place have another name, a plan that has to communicate over the level is refused.
 
 ## Lines that only a text has
 

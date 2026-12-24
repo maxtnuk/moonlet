@@ -98,7 +98,15 @@ def test_a_text_can_be_continued():
         Topology.of(more.text).group("room", 2, "ib")
 
 
-def test_what_an_element_does_to_a_plan():
+def test_links_through_an_element_are_used():
+    switched = Topology("chip").group("node", 4, "pcie", bw=64).element("sw[0..1]", "switch")
+    for c in range(4):
+        switched = switched.edge(f"chip[{c}]", f"sw[{c // 2}]", "nvlink", bw=900)
+    text = compile(Placement(model_of(mlp), switched, {"chip": "ffn"})).text
+    assert "nvlink:ar1: all_reduce mlp.p group=chip[{0 1}{2 3}]" in text
+
+
+def test_an_element_that_makes_nothing_faster():
     rack = Topology("chip").group("node", 4, "pcie", bw=64).group("rack", 2, "ib", bw=50)
     cards = rack.element("nic[n, 0..1]", "nic").edge("chip[n, c]", "nic[n, c/2]", "wire", bw=64)
     assert cards.text.endswith("element nic[n, 0..1] nic\nedge chip[n, c] — nic[n, c/2]  wire bw=64\n")
