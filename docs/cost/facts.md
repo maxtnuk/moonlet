@@ -19,7 +19,7 @@ The fields have the names below, and a missing value is `null`. `examples/model.
 | compute | |
 |---|---|
 | `kind` | instruction name |
-| `bytes_read`, `bytes_written` | bytes one device reads and writes, padding included. `load` reads from outside, so it reads 0 |
+| `bytes_read`, `bytes_written` | bytes one device reads and writes, padding included. `load` reads from outside, so it reads 0. An instruction that only takes a part, such as `cut`, `select`, `pad` and `trim`, reads as many cells as it writes, or all if it has fewer. `lookup` reads one cell of the table for every cell that it writes, and all ids. With a split table that is the most that a device can read, because it writes 0 for the rows of others. `update` counts with the whole table, although the executor writes only the new rows if nothing else needs the old table |
 | `muls` | multiplications on one device. Missing for `div`, `sqrt`, `rmsnorm`, `rmsnorm_apply`, `softmax`, `silu`, `exp`, `log`, `cos` and `sin`, which mix in divisions, roots, exponentials and logarithms |
 
 | communication | |
