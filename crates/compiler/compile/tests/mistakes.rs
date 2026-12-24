@@ -1,7 +1,7 @@
 //! Placements with mistakes, and what is said about them: one file for each subject, `tests/mistakes/<subject>.txt`.
 //!
 //! Each case begins with `--- <what is wrong>`. A comment under a line is what is said about that line. A case that does not
-//! begin with `use` gets the use lines at the top of its file.
+//! begin with `# model: ` gets the model and the topology that are named at the top of its file.
 //!
 //! `BLESS=1 cargo test -p moonlet-compile --test mistakes` writes the comments. Read the changes before you keep them.
 
@@ -12,7 +12,7 @@ use std::path::Path;
 
 /// The case with its comments.
 fn with_comments(case: &Case, dir: &Path, warnings: bool) -> String {
-    let (title, text) = (&case.title, format!("{}{}", case.uses, case.lines));
+    let (title, text) = (&case.title, format!("{}{}", case.named, case.lines));
     let (problems, wrong) = match check(dir, &text) {
         Ok((_, warnings)) => (warnings, false),
         Err(errors) => (errors, true),
@@ -24,7 +24,7 @@ fn with_comments(case: &Case, dir: &Path, warnings: bool) -> String {
         let at = p.pos.place(&text).unwrap_or_else(|| panic!("{title}: no place for {}", p.message));
         // the first column has the #
         let indent = " ".repeat(at.column.max(2) - 2);
-        let said = &mut under[at.line - 1 - case.uses.lines().count()];
+        let said = &mut under[at.line - 1 - case.named.lines().count()];
         *said += &format!("#{indent}^ {}\n", p.message);
         p.help.iter().for_each(|h| *said += &format!("#{indent}help: {h}\n"));
     }

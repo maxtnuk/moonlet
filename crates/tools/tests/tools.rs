@@ -195,15 +195,16 @@ fn placement_files() {
     std::fs::write(dir.join("f.logical.moonlet"), "f(x : {t:8, h:4}):\n  return flatten(rename(x, t -> u), h, u -> k)\n").unwrap();
     std::fs::write(dir.join("f.topo.moonlet"), "level chip device\nlevel node = chip × 2  nvswitch bw=900\n").unwrap();
     let stops = dir.join("f.place.moonlet");
-    std::fs::write(&stops, "use f.logical.moonlet\nuse f.topo.moonlet\nplace f on G:\n  chip: t\n").unwrap();
-    let (code, said) = compile(&[stops.to_str().unwrap()]);
+    std::fs::write(&stops, "place f on G:\n  chip: t\n").unwrap();
+    let [model, topology] = ["f.logical.moonlet", "f.topo.moonlet"].map(|f| dir.join(f).display().to_string());
+    let stops = stops.to_str().unwrap();
+    let (code, said) = compile(&[&model, &topology, stops]);
     assert!(code == 1 && said.contains("the placement does not fit flatten"), "{said}");
     // the model is in another folder, and the function of the step is not the one that is placed
     std::fs::create_dir_all(dir.join("models")).unwrap();
     std::fs::write(dir.join("models/g.logical.moonlet"), "# a comment\nturn(a):\n  return rotate_half(a, axis=h)\n\nf(x : {t:8, h:5}):\n  y = turn(x)\n  return y + x\n").unwrap();
-    std::fs::write(&stops, "use models/g.logical.moonlet\nuse f.topo.moonlet\nplace f on G:\n  chip: t\n").unwrap();
-    let (code, said) = compile(&[stops.to_str().unwrap()]);
     let model = dir.join("models/g.logical.moonlet");
+    let (code, said) = compile(&[stops, &topology, model.to_str().unwrap()]);
     assert!(code == 1 && said.starts_with(&format!("{}:3:10: f: rotate_half is not possible", model.display())), "{said}");
     assert!(said.ends_with("\n  | return rotate_half(a, axis=h)\n  |        ^\n  in turn, called in line 6: y = turn(x)\n"), "{said}");
 

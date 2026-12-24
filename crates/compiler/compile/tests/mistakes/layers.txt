@@ -1,7 +1,7 @@
 # Blocks of layers.
 
-use ../logical/llama.logical.moonlet
-use ../topology/pods-2x3x8.topo.moonlet
+# model: ../logical/llama.logical.moonlet
+# topology: ../topology/pods-2x3x8.topo.moonlet
 
 --- not as many blocks as groups of devices
 place model on G:

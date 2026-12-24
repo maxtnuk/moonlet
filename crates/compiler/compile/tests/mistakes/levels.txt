@@ -1,7 +1,7 @@
 # Levels that nothing can be divided over.
 
-use ../logical/llama.logical.moonlet
-use ../topology/pods-2x3x8.topo.moonlet
+# model: ../logical/llama.logical.moonlet
+# topology: ../topology/pods-2x3x8.topo.moonlet
 
 --- levels that are not there
 place model on G:
@@ -29,8 +29,8 @@ place model on G:
 #      ^ the level chip is there twice
 
 --- a level whose groups have different sizes
-use ../logical/llama.logical.moonlet
-use ../topology/uneven.topo.moonlet
+# model: ../logical/llama.logical.moonlet
+# topology: ../topology/uneven.topo.moonlet
 place model on G:
   chip: kv
 # ^ not every node has the same number of chip: node[1] is different

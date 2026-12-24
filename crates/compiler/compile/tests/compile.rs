@@ -5,7 +5,7 @@ use common::changes::Random;
 use common::*;
 use moonlet::System;
 use moonlet::ops::{ForTools, InParts, Instructions};
-use moonlet_compile::{Context, Failure, Flat, Ir, IrError, Pass, Pipeline, PipelineError, Mistake, Placement, Problem};
+use moonlet_compile::{Context, Failure, Flat, Ir, IrError, Pass, Pipeline, PipelineError, Mistake, Problem};
 use moonlet_logical::{flatten, File, Options};
 use std::path::Path;
 use std::sync::Arc;
@@ -13,10 +13,9 @@ use test_case::test_case;
 
 /// Context and model of a placement file.
 fn read(file: &Path) -> (Context, Flat) {
-    let p = Placement::parse(&text(file)).unwrap();
-    let uses = p.uses.clone().unwrap();
-    let at = |name: &str| text(&file.parent().unwrap().join(name));
-    (Context::new(p, topology(&at(&uses.topology.file))), flat(&at(&uses.logical.file)))
+    let place = text(file);
+    let [model, machine] = files_of(file.parent().unwrap(), &place);
+    (Context::new(place.parse().unwrap(), topology(&machine)), flat(&model))
 }
 
 fn four_chips(model: &str, lines: &str) -> (Context, Flat) {
@@ -71,8 +70,7 @@ fn names_of_the_machine_mean_nothing() {
     for file in placements(&root().join("tests/systems")) {
         let (_, model) = read(&file);
         let place = text(&file);
-        let at = Placement::parse(&place).unwrap().uses.unwrap().topology.file;
-        let machine = text(&file.parent().unwrap().join(&at));
+        let [_, machine] = files_of(file.parent().unwrap(), &place);
         let want = text(Path::new(&file.to_str().unwrap().replace(".place.moonlet", ".system.moonlet")));
         for links in [same_order, other_order] {
             let names = [levels, links].concat();

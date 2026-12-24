@@ -14,8 +14,6 @@ use std::fmt::{self, Display, Formatter};
 /// A whole file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Placement {
-    /// The files that it belongs to. Older placements do not say it.
-    pub uses: Option<Uses>,
     pub comments: Comments,
     /// The function that is placed, with all that it calls.
     pub function: Ident,
@@ -24,22 +22,6 @@ pub struct Placement {
     pub lines: Vec<Line>,
     /// Comments after the last line.
     pub end: Vec<String>,
-}
-
-/// The two `use` lines.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Uses {
-    pub logical: Use,
-    pub topology: Use,
-}
-
-/// `use llama3.logical.moonlet`
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Use {
-    pub comments: Comments,
-    pub pos: Pos,
-    /// A path that starts at the folder of the placement. It ends in `.logical.moonlet` or `.topo.moonlet`.
-    pub file: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -122,9 +104,6 @@ fn around(f: &mut Formatter, c: &Comments, indent: &str, text: &str) -> fmt::Res
 
 impl Display for Placement {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
-        for u in self.uses.iter().flat_map(|u| [&u.logical, &u.topology]) {
-            around(f, &u.comments, "", &format!("use {}", u.file))?;
-        }
         around(f, &self.comments, "", &format!("place {} on {}:", self.function, self.on))?;
         self.lines.iter().try_for_each(|l| around(f, &l.comments, "  ", &l.kind.to_string()))?;
         above(f, &self.end, "")

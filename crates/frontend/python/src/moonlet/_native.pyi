@@ -109,7 +109,7 @@ def compile(
 ) -> tuple[str | None, list[Problem], list[Problem], list[Problem], list[Gathered]]:
     """Makes the text of a plan from the texts of a logical program, a topology and a placement, or `None` if there are
     mistakes. Then come the mistakes or warnings in each of the three. Those without a place that are about two of them
-    stand with the placement; what the model computes and the placement does not fit stands with the model. The `use` lines of the placement are not followed.
+    stand with the placement; what the model computes and the placement does not fit stands with the model.
     Last comes what is gathered in the middle of the program, which the placement does not say.
     With `compare`, the plan is compared with the model, and `RuntimeError` is raised if it computes something else."""
 

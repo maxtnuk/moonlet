@@ -1,6 +1,6 @@
 # All lines of a placement
 
-After `use` and `place mlp on G:`, each line divides something:
+After `place mlp on G:`, each line divides something:
 
 | Line | Meaning |
 |---|---|

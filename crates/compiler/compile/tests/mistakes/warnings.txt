@@ -1,7 +1,7 @@
 # Not wrong, but probably not what was meant.
 
-use ../logical/llama.logical.moonlet
-use ../topology/pods-2x3x8.topo.moonlet
+# model: ../logical/llama.logical.moonlet
+# topology: ../topology/pods-2x3x8.topo.moonlet
 
 --- more devices than entries
 place model on G:

@@ -2,13 +2,13 @@
 
 mod common;
 
-use common::{folder, moonlet, s};
+use common::{compiles, folder, moonlet, output, s, this_test, three, tool};
 use std::path::PathBuf;
 use test_case::test_case;
 
 const MODEL: &str = "# a product\ndim tok:8, h:4, o:6\n\nf(x : {tok, h}, w : {h, o}):\n  return x *[h] w\n";
 const TOPOLOGY: &str = "level chip device\nlevel node = chip × 2  nvswitch bw=900\n";
-const PLACEMENT: &str = "use f.logical.moonlet\nuse two.topo.moonlet\nplace f on G:\n  chip: tok\n";
+const PLACEMENT: &str = "place f on G:\n  chip: tok\n";
 
 /// A folder with these files, a system made of them, and its programs in `parts`.
 fn files(name: &str) -> PathBuf {
@@ -17,7 +17,7 @@ fn files(name: &str) -> PathBuf {
     put("f.logical.moonlet", MODEL);
     put("two.topo.moonlet", TOPOLOGY);
     put("f.place.moonlet", PLACEMENT);
-    good(&["compile", s(&dir.join("f.place.moonlet")), "-o", s(&dir.join("f.system.moonlet"))]);
+    assert_eq!(compiles(&dir.join("f.place.moonlet"), &["-o", s(&dir.join("f.system.moonlet"))]).0, 0);
     good(&["split", s(&dir.join("f.system.moonlet")), "-o", s(&dir.join("parts"))]);
     dir
 }
@@ -48,22 +48,33 @@ fn all_kinds_are_checked_at_once() {
 #[test_case("f.logical.moonlet", "*[h]", "*[z]", "f.logical.moonlet", "there is no axis z", "\"mistakes\": 1"; "a model")]
 #[test_case("f.logical.moonlet", "*[h]", "*[z]", "f.place.moonlet", "there is no axis z", "\"mistakes\": 1"; "the model of a placement")]
 #[test_case("two.topo.moonlet", "× 2", "* 2", "two.topo.moonlet", "violation F1", "\"parse_errors\": 1"; "a topology")]
-#[test_case("two.topo.moonlet", "× 2", "* 2", "f.place.moonlet", "two.topo.moonlet:2", "\"mistakes\": 1"; "the topology of a placement")]
+#[test_case("two.topo.moonlet", "× 2", "* 2", "f.place.moonlet", "two.topo.moonlet:2", "\"mistakes\": 0"; "the topology of a placement")]
 #[test_case("f.place.moonlet", "chip: tok", "chip: tik", "f.place.moonlet", "there is no axis tik in f", "\"mistakes\": 1"; "a placement")]
-#[test_case("f.place.moonlet", "use f.logical.moonlet\nuse two.topo.moonlet", "", "f.place.moonlet", "check needs a model and a topology too", "\"mistakes\": 1"; "a placement that names nothing")]
+#[test_case("f.place.moonlet", "place f", "use f.logical.moonlet\nplace f", "f.place.moonlet", "f.place.moonlet:1:1: a placement does not name its files any more\n  | use f.logical.moonlet\n  | ^\n  help: delete this line", "\"mistakes\": 1"; "a placement that names its model")]
 #[test_case("parts/p0.prog", "{h:4, o:6}", "{h:4, o:7}", "parts", "p0.prog", "\"mistakes\": 1"; "a program of a folder")]
 fn a_mistake_in_one_of_them(file: &str, old: &str, new: &str, asked: &str, says: &str, counted: &str) {
     let dir = files(&format!("kinds-{}-{}", file.replace('/', "-"), new.len() + asked.len()));
     let text = std::fs::read_to_string(dir.join(file)).unwrap();
     assert!(text.contains(old), "{text}");
     std::fs::write(dir.join(file), text.replace(old, new)).unwrap();
+    let asked = dir.join(asked);
+    let given = if s(&asked).ends_with(".place.moonlet") { three(&asked).to_vec() } else { vec![s(&asked).to_string()] };
     // the mistake does not stop the check of the next file
-    let (code, out, err) = moonlet(&["check", s(&dir.join(asked)), s(&dir.join("f.system.moonlet"))]);
+    let (code, out, err) = output(tool(&["check"]).args(&given).arg(dir.join("f.system.moonlet")));
     assert!(code == 1 && err.is_empty() && out.contains(says) && out.contains(counted) && out.contains("f.system.moonlet: "), "{out}{err}");
-    let (code, out, err) = moonlet(&["show", s(&dir.join(asked))]);
-    // to show it alone is a wrong call and not a mistake in the file
-    let alone = says.contains("check needs");
-    assert!(code == 1 + alone as i32 && out.is_empty() && err.contains(&says.trim_start_matches("violation F1").replace("check needs", "show needs")), "{code} {out}{err}");
+    let (code, out, err) = output(tool(&["show"]).args(&given));
+    assert!(code == 1 && out.is_empty() && err.contains(says.trim_start_matches("violation F1")), "{code} {out}{err}");
+}
+
+/// Nothing says which model it is for, but its own lines are checked all the same.
+#[test_case("place f", "check needs a model and a topology too"; "nothing is wrong with it")]
+#[test_case("use f.logical.moonlet\nplace f", "delete this line"; "a line that has to go")]
+fn a_placement_alone(begins: &str, says: &str) {
+    let dir = folder(&this_test());
+    let place = dir.join("f.place.moonlet");
+    std::fs::write(&place, format!("{begins} on G:\n  chip: tok\n")).unwrap();
+    let (code, out, _) = moonlet(&["check", s(&place)]);
+    assert!(code == 1 && out.contains(says) && out.contains("\"mistakes\": 1") && out.contains("needs") != out.contains("delete"), "{out}");
 }
 
 #[test]
@@ -93,6 +104,8 @@ fn a_line_of_a_folder() {
 #[test_case(&["show", "f.system.moonlet", "nvswitch:ag1", "--device", "1"], "--device does not go with one line"; "a device and a line")]
 #[test_case(&["show", "f.system.moonlet", "--text", "--device", "1"], "--device does not go with --text"; "text of a device")]
 #[test_case(&["show", "f.system.moonlet", "nvswitch:ag1", "--text"], "nvswitch:ag1 does not go with --text"; "text of a line")]
+#[test_case(&["show", "f.system.moonlet", "nvswitch:ag1", "--place", "f.place.moonlet"], "--place needs --from <folder>"; "a placement without its folder")]
+#[test_case(&["show", "f.place.moonlet"], "f.place.moonlet was given, and show needs a model and a topology too"; "a placement alone")]
 #[test_case(&["check", "f.logical.moonlet", "--memory"], "--memory is for a plan or a folder of split"; "memory of a model")]
 #[test_case(&["compile", "f.logical.moonlet"], "f.logical.moonlet was given, and compile needs a topology and a placement too"; "compiling a model")]
 #[test_case(&["check", "parts/devices.txt"], "devices.txt: the end of the name must say what this is: .logical.moonlet for a model, "; "another file")]

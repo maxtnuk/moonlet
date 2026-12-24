@@ -316,8 +316,8 @@ fn compiled(name: &str, model: &str, lines: &str) -> Case {
     let dir = folder(&format!("build-model-{name}"));
     std::fs::write(dir.join("f.logical.moonlet"), model).unwrap();
     std::fs::write(dir.join("g.topo.moonlet"), "level chip device\nlevel node = chip × 2  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n").unwrap();
-    std::fs::write(dir.join("p.place.moonlet"), format!("use f.logical.moonlet\nuse g.topo.moonlet\nplace f on G:\n{lines}")).unwrap();
-    let (code, text, err) = moonlet(&["compile", s(&dir.join("p.place.moonlet"))]);
+    std::fs::write(dir.join("p.place.moonlet"), format!("place f on G:\n{lines}")).unwrap();
+    let (code, text, err) = compiles(&dir.join("p.place.moonlet"), &[]);
     assert_eq!(code, 0, "{err}");
     case(name, &text)
 }

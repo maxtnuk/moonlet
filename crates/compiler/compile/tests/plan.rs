@@ -157,7 +157,7 @@ fn pieces_of_every_device() {
 fn threads() {
     fn all<T: Send + Sync + 'static>() {}
     use moonlet_compile::placement::*;
-    all::<(Placement, Uses, Use, Line, LineKind, LevelRef)>();
+    all::<(Placement, Line, LineKind, LevelRef)>();
     all::<(What, Part, InputAxis)>();
     all::<(Plan, moonlet_compile::Blocks, moonlet_compile::Problem)>();
 }

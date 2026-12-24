@@ -33,6 +33,24 @@ pub fn moonlet(args: &[&str]) -> (i32, String, String) {
     output(&mut tool(args))
 }
 
+/// The files to compile with this placement: the model and the topology next to it, with its name if there are several.
+pub fn three(place: &Path) -> [String; 3] {
+    let folder = place.parent().unwrap();
+    let name = place.file_name().unwrap().to_str().unwrap().strip_suffix(".place.moonlet").unwrap();
+    let near = |end: &str| {
+        let own = folder.join(format!("{name}{end}"));
+        let all: Vec<PathBuf> = std::fs::read_dir(folder).unwrap().map(|e| e.unwrap().path()).filter(|p| s(p).ends_with(end)).collect();
+        assert!(own.exists() || all.len() == 1, "{end} for {name}: {all:?}");
+        s(if own.exists() { &own } else { &all[0] }).to_string()
+    };
+    [near(".logical.moonlet"), near(".topo.moonlet"), s(place).to_string()]
+}
+
+/// Compiles a placement with the [`three`] files that belong together.
+pub fn compiles(place: &Path, options: &[&str]) -> (i32, String, String) {
+    output(tool(&["compile"]).args(three(place)).args(options))
+}
+
 /// Whether `python3` has these modules. In CI it must have them, so that no test is left out there without notice.
 pub fn python_has(modules: &str) -> bool {
     let o = Command::new("python3").args(["-c", &format!("import {modules}")]).output();

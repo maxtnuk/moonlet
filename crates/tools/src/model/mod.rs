@@ -7,7 +7,6 @@ use moonlet::{System, Topology};
 use moonlet_compile::{Mistake, Placement, Plan};
 use moonlet_logical::{flatten, File, Flat, Options, Problem};
 use moonlet_same::{same, Answer, Unclear};
-use std::path::Path;
 
 mod file;
 mod found;
@@ -31,18 +30,7 @@ impl Sources {
     pub fn of([logical, topology, place]: &Picked) -> Result<Sources, Error> {
         let [logical, topology, file] = [logical, topology, place].map(|e| TextFile::read(e.path.clone()));
         let (logical, topology, file) = (logical?, topology?, file?);
-        Ok(Sources { placement: Placement::parse(&file.text).map_err(|all| file.mistakes(&all))?, file, logical, topology })
-    }
-
-    /// A placement and the files that its `use` lines name. `None` if it has none.
-    pub fn used(name: &str) -> Result<Option<Sources>, Error> {
-        let file = TextFile::read(name.to_string())?;
-        let placement = Placement::parse(&file.text).map_err(|all| file.mistakes(&all))?;
-        let Some(uses) = &placement.uses else { return Ok(None) };
-        let folder = Path::new(name).parent().unwrap_or(Path::new(""));
-        let at = |name: &str| TextFile::read(folder.join(name).display().to_string());
-        let (logical, topology) = (at(&uses.logical.file)?, at(&uses.topology.file)?);
-        Ok(Some(Sources { placement, file, logical, topology }))
+        Ok(Sources { placement: file.placement()?, file, logical, topology })
     }
 
     /// The model with its functions called, and warnings about it. `loops`: see [`Options::loops`].

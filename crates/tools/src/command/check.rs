@@ -6,7 +6,7 @@ use crate::error::Error;
 use super::args::{Args, Opt};
 use super::kind::Kind;
 use super::Command;
-use crate::model::{Found, Sources};
+use crate::model::{Found, Sources, TextFile};
 use moonlet::error::ParseError;
 use moonlet::{SystemFile, Topology};
 use moonlet::verify::{Peak, Rule, SystemFinding};
@@ -64,11 +64,17 @@ The last line is JSON. The exit code is 1 if a rule is broken or a text cannot b
                 Kind::System => c.system(file, &read(file)?)?,
                 Kind::Topology => c.topology(file, &read(file)?)?,
                 Kind::Model => c.found(file, |f| f.flat(file).map(|_| ()))?,
-                Kind::Placement => match Sources::used(file) {
-                    Ok(None) if loose.missing().is_empty() => c.placement(file, &loose)?,
-                    Ok(None) => c.open(file, &Call { command: self.name(), args: a, paths: vec![file] }.sources().err().expect("it is alone")),
-                    used => c.found(file, |f| f.plan(used.map(|s| s.expect("not none"))).map(|_| ()))?,
+                Kind::Placement if loose.missing().is_empty() => match unreadable(&loose)? {
+                    Some(other) => println!("{file}: not checked, because of the mistakes in {other}"),
+                    None => c.placement(file, &loose)?,
                 },
+                Kind::Placement => {
+                    let mut f = Found::default();
+                    match f.take(TextFile::read(file.clone()).and_then(|t| t.placement()))? {
+                        Some(_) => c.open(file, &Call { command: self.name(), args: a, paths: vec![file] }.sources().err().expect("it is alone")),
+                        None => c.say(file, &f, ""),
+                    }
+                }
                 Kind::Bundle => count += c.folder(&Call { command: self.name(), args: a, paths: vec![file] })? - 1,
                 Kind::Folder => {
                     let programs = read_folder(file)?;
@@ -86,6 +92,21 @@ The last line is JSON. The exit code is 1 if a rule is broken or a text cannot b
         println!("{}", c.json(count));
         Ok(c.bad.is_empty() && c.differ == 0 && c.others.is_none_or(|o| o.0 == 0))
     }
+}
+
+/// A model or topology with mistakes of its own, which would be said again for every placement.
+fn unreadable(pool: &Pool) -> Result<Option<&str>, Error> {
+    for m in pool.of(Part::Model) {
+        if Found::default().flat(&m.path)?.is_none() {
+            return Ok(Some(&m.path));
+        }
+    }
+    for t in pool.of(Part::Topology) {
+        if Topology::parse(&t.path, &read(&t.path)?).is_err() {
+            return Ok(Some(&t.path));
+        }
+    }
+    Ok(None)
 }
 
 /// What was found in all files.

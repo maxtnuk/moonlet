@@ -287,12 +287,12 @@ fn what_the_compiler_writes(repeat: &str, lines: &str, has: &str, layers: usize)
     let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
     write("f.logical.moonlet", &format!("one(x, w):\n  return silu(x * w)\n\nf(x : {{h:8}} f64, w : {{layer:4, h}} f64):\n  return repeat one {repeat}\n"));
     write("f.topo.moonlet", &format!("level chip device\nlevel node = chip × {}  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n", if has.starts_with("pad") { 3 } else { 2 }));
-    write("f.place.moonlet", &format!("use f.logical.moonlet\nuse f.topo.moonlet\nplace f on G:\n{lines}"));
+    write("f.place.moonlet", &format!("place f on G:\n{lines}"));
     let inputs = given(&dir, &["x", "w"], None);
     let want = expected(&[|h| ("w", vec![0, h]), |h| ("w", vec![1, h]), |h| ("w", vec![2, h]), |h| ("w", vec![3, h])][..layers]);
     for (k, options) in [&[][..], &["--loops"]].into_iter().enumerate() {
         let (system, out) = (dir.join(format!("{k}.system.moonlet")), dir.join(format!("out{k}")));
-        let (code, _, err) = moonlet(&[&["compile", s(&dir.join("f.place.moonlet")), "-o", s(&system)], options].concat());
+        let (code, _, err) = compiles(&dir.join("f.place.moonlet"), &[&["-o", s(&system)], options].concat());
         assert_eq!(code, 0, "{err}");
         let text = std::fs::read_to_string(&system).unwrap();
         // some of the layers are never a loop

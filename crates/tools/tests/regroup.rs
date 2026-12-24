@@ -155,8 +155,9 @@ fn values(name: &str, model: &str, topology: &str, lines: &str, want: fn(&[&[f64
     let [place, system, results] = ["f.place.moonlet", "f.system.moonlet", "results"].map(|n| dir.join(n));
     std::fs::write(dir.join("f.logical.moonlet"), model).unwrap();
     std::fs::write(dir.join("f.topo.moonlet"), topology).unwrap();
-    std::fs::write(&place, format!("use f.logical.moonlet\nuse f.topo.moonlet\nplace f on G:\n  {lines}\n")).unwrap();
-    succeeds(&["compile", s(&place), "-o", s(&system)]);
+    std::fs::write(&place, format!("place f on G:\n  {lines}\n")).unwrap();
+    let (code, _, err) = compiles(&place, &["-o", s(&system)]);
+    assert_eq!(code, 0, "{err}");
     let text = std::fs::read_to_string(&system).unwrap();
     let parts = split(&dir, &text);
     let (inputs, made) = inputs(&dir, &text, 7);

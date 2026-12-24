@@ -1,5 +1,5 @@
-use ../logical/layers.logical.moonlet
-use ../topology/chips-4.topo.moonlet
+# model: ../logical/layers.logical.moonlet
+# topology: ../topology/chips-4.topo.moonlet
 
 place model on G:
   chip: ffn

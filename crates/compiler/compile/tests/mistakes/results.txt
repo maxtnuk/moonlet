@@ -1,7 +1,7 @@
 # Lines for the axis of a result.
 
-use ../logical/cache.logical.moonlet
-use ../topology/pods-2x3x8.topo.moonlet
+# model: ../logical/cache.logical.moonlet
+# topology: ../topology/pods-2x3x8.topo.moonlet
 
 --- a value that is not returned
 place step on G:
