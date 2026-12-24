@@ -76,6 +76,11 @@ impl Writer {
                     self.events.push(Event::Op { call: Call { args, ..call }, out: real(&out) });
                 }
             }
+            Event::Input { name, tensor, start, whole, axes } if tensor.parts().is_some() => {
+                // the two parts are an axis of the input in the system, the last one if nothing else is said
+                let and = |of: Option<Vec<usize>>, n| of.map(|all| [all, vec![n]].concat());
+                self.events.push(Event::Input { name, tensor: Rc::new(tensor.real()), start: and(start, 0), whole: and(whole, 2), axes });
+            }
             Event::Result { tensor, place } => self.events.push(Event::Result { tensor: Rc::new(tensor.real()), place }),
             e => self.events.push(e),
         }
@@ -226,6 +231,14 @@ mod tests {
         let ops: Vec<&str> = all[4..].iter().map(|l| l.split(' ').next().unwrap()).collect();
         assert_eq!(ops, ["mul", "mul", "sub", "mul", "mul", "add", "stack"]);
         assert_eq!(all[10], "stack dim=2 float32[3, 2, 2]");
+    }
+
+    #[test]
+    fn an_input() {
+        let log = Log::parse("r", "moonlet log 1\nrank 0 of 1\ninput z %0:complex64[3,2]&0 at [3,0] of [6,2] axes t,j,c\nfinished\n").unwrap().real();
+        let Event::Input { tensor, start, whole, axes, .. } = &log.events[0] else { panic!("{:?}", log.events) };
+        assert_eq!((tensor.dtype.as_str(), &tensor.shape[..]), ("float32", &[3, 2, 2][..]));
+        assert_eq!((start.clone(), whole.clone(), axes.as_ref().unwrap().join(",")), (Some(vec![3, 0, 0]), Some(vec![6, 2, 2]), "t,j,c".to_string()));
     }
 
     #[test]

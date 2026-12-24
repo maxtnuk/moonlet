@@ -120,7 +120,7 @@ impl Computer<'_> {
         let mut found: Vec<Piece> = vec![];
         for a in all_a {
             for b in all_b {
-                for made in a.combined(b, letters, &self.shared(a, b)) {
+                for made in a.combined(b, letters, &self.shared(a, b)).into_iter().filter(|m| name == "matmul" || m.over.is_empty()) {
                     let e = Expr { op: name.into(), attrs: made.over.clone(), reads: vec![a.of, b.of], result: 0, elem: elem(&out.dtype).into() };
                     if let Some(p) = self.program.whole.find(e).map(|of| made.of(of)) {
                         let counted = self.program.counted_with_padding(&p, self.rank);
@@ -128,6 +128,11 @@ impl Computer<'_> {
                     }
                 }
             }
+        }
+        // a sum over a single cell adds nothing: PyTorch can write an outer product as `x[:, None] @ y[None, :]`
+        let single = |p: &Piece, own: &str| own.chars().zip(&p.dims).all(|(l, d)| letters[2].contains(l) || d.is_empty());
+        if found.is_empty() && name == "matmul" && letters[2].len() > 1 && single(a, letters[0]) && single(b, letters[1]) {
+            return self.pairs("mul", all_a, all_b, letters, out);
         }
         if found.is_empty() { Err(self.not_there(name, &[a, b], out, 0)) } else { Ok(found) }
     }

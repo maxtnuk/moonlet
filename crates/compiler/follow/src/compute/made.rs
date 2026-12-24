@@ -11,7 +11,8 @@
 //! How far a cell can be off by rounding is computed too. `(x + 1e8) - 1e8` does not count as x.
 
 use std::rc::Rc;
-use crate::cells::{Cell, Cells, rounded, rounding};
+use crate::cells::{CELLS, Cell, Cells, rounded, rounding};
+use crate::cells::arith::Budget;
 use crate::cells::number::{elem, is_whole};
 use crate::compute::uneven::{CELLWISE, Rows, Span, Uneven, is_attention};
 use crate::compute::{Computer, Step};
@@ -59,6 +60,8 @@ impl Computer<'_> {
                 Cells::new(shape, |_| (n, rounded(n, digit)))
             }
             "permute" | "cat" | "stack" => self.rearranged(op, out),
+            "mm" => Cells::product((&operand("self")?, &[0, 2]), (&operand("mat2")?, &[2, 1]), &[0, 1], digit, &Budget::new(CELLS)),
+            "bmm" => Cells::product((&operand("self")?, &[3, 0, 2]), (&operand("mat2")?, &[3, 2, 1]), &[3, 0, 1], digit, &Budget::new(CELLS)),
             "where" => {
                 let (c, x, y) = (operand("condition")?, operand("self")?, operand("other")?);
                 Cells::new(shape, |i| if c.at(&i).0 != 0.0 { x.at(&i) } else { y.at(&i) })
@@ -468,5 +471,58 @@ program
             crate::Answer::LooksEqual(_) => "looks equal",
             crate::Answer::Unclear(_) => "unclear",
         }
+    }
+
+    /// Tables that a program can make before the run, or in other shapes: what the system does after it loads `x`, `f` and `w`, and what the run does.
+    fn table(lines: &[&str], y: &str, run: &[&str]) -> &'static str {
+        let mut system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:3, hd:4} f32\n  chip:ld2: load f ← ext → f : {j:2} f32\n  chip:ld3: load w ← ext → w : {pos:5, hd:4} f32\n".to_string();
+        for (k, l) in lines.iter().enumerate() {
+            system += &format!("  chip:e{k}: {l}  after(chip:ld1, chip:ld2, chip:ld3{})\n", (0..k).map(|k| format!(", chip:e{k}")).collect::<String>());
+        }
+        let ops: String = run.iter().map(|l| format!("aten::{l} @ f.py:1\n")).collect();
+        let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[3,4]&0\ninput f %1:float32[2]&1\ninput w %2:float32[5,4]&2\n{ops}result %9 @ f.py:3\nfinished\n");
+        match crate::follow(&moonlet::System::parse("s", &format!("{system}  return {y}\n")).unwrap(), &[("r".into(), log)], &moonlet::ops::known()).unwrap() {
+            crate::Answer::Matches(_) => "matches",
+            crate::Answer::Different(_) => "different",
+            crate::Answer::LooksEqual(_) => "looks equal",
+            crate::Answer::Unclear(_) => "unclear",
+        }
+    }
+
+    const POSITIONS: [&str; 2] = ["position axis=t → p : {t:3} i32", "convert p[t] → q : {t:3} f32"];
+
+    /// `q ⊗ f`, as a product of a column and a row.
+    #[test_case("arange(end=3, dtype=none)", "[1, 2, 1]", "[1, 1, 3]" => "matches"; "a column and a row")]
+    #[test_case("arange(start=1, end=4, step=1, dtype=none)", "[1, 2, 1]", "[1, 1, 3]" => "different"; "other positions")]
+    fn outer(positions: &str, column: &str, row: &str) -> &'static str {
+        let system = [&POSITIONS[..], &["mul q[t], f[j] → y : {t:3, j:2} f32"]].concat();
+        let run = [&format!("{positions} -> %3:float32[3]&3"), &format!("view(self=%1, size={column}) -> %4:float32[1,2,1]&1"), &format!("view(self=%3, size={row}) -> %5:float32[1,1,3]&3"),
+            "bmm(self=%4, mat2=%5) -> %6:float32[1,2,3]&6", "transpose(self=%6, dim0=1, dim1=2) -> %7:float32[1,3,2]&6", "view(self=%7, size=[3, 2]) -> %9:float32[3,2]&6"];
+        table(&system, "y", &run)
+    }
+
+    /// `w[pos=p]`, as the first rows of `w`.
+    #[test_case("start=0, end=3, step=1" => "matches"; "the first rows")]
+    #[test_case("start=1, end=4, step=1" => "different"; "the rows after the first")]
+    #[test_case("start=2, end=5, step=1" => "different"; "the last rows")]
+    #[test_case("start=0, end=5, step=2" => "different"; "every second row")]
+    fn rows_of_a_table(rows: &str) -> &'static str {
+        let system = [&POSITIONS[..], &["lookup w[pos, hd], p[t] axis=pos → r : {t:3, hd:4} f32", "mul x[t, hd], r[t, hd] → y : {t:3, hd:4} f32"]].concat();
+        table(&system, "y", &[&format!("slice(self=%2, dim=0, {rows}) -> %3:float32[3,4]&2"), "mul(self=%0, other=%3) -> %9:float32[3,4]&9"])
+    }
+
+    /// 0 and 1 for both halves of `hd`, from a table that is longer than the one of the system.
+    #[test_case("r:2,j:2", "r,j", "stack(tensors=[%3, %3], dim=0) -> %4:float32[2,3]&4", "slice(self=%4, dim=1, start=0, end=2, step=1)" => "matches"; "one half after the other")]
+    #[test_case("j:2,r:2", "j,r", "stack(tensors=[%3, %3], dim=0) -> %4:float32[2,3]&4", "slice(self=%4, dim=1, start=0, end=2, step=1)" => "different"; "halves where the system has neighbours")]
+    #[test_case("j:2,r:2", "j,r", "stack(tensors=[%3, %3], dim=1) -> %4:float32[3,2]&4", "slice(self=%4, dim=0, start=0, end=2, step=1)" => "matches"; "each next to itself")]
+    #[test_case("r:2,j:2", "r,j", "stack(tensors=[%3, %3], dim=1) -> %4:float32[3,2]&4", "slice(self=%4, dim=0, start=0, end=2, step=1)" => "different"; "neighbours where the system has halves")]
+    #[test_case("r:2,j:2", "r,j", "stack(tensors=[%3, %3], dim=0) -> %4:float32[2,3]&4", "slice(self=%4, dim=1, start=1, end=3, step=1)" => "different"; "other numbers")]
+    fn twice(cut: &str, both: &str, joined: &str, part: &str) -> &'static str {
+        let sizes = cut.replace(',', ", ");
+        let axes = both.replace(',', ", ");
+        let system = ["position axis=j → p : {j:2} i32", "convert p[j] → q : {j:2} f32", &format!("unflatten x[t, hd] hd→{cut} → a : {{t:3, {sizes}}} f32"),
+            &format!("mul a[t, {axes}], q[j] → b : {{t:3, {sizes}}} f32"), &format!("flatten b[t, {axes}] {both}→hd → y : {{t:3, hd:4}} f32")];
+        let run = ["arange(end=3, dtype=none) -> %3:float32[3]&3", joined, &format!("{part} -> %5:float32[2,2]&4"), "clone(self=%5, memory_format=none) -> %6:float32[2,2]&6", "view(self=%6, size=[4]) -> %7:float32[4]&6", "mul(self=%0, other=%7) -> %9:float32[3,4]&9"];
+        table(&system, "y", &run)
     }
 }
