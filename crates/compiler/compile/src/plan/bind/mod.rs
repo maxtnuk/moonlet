@@ -6,6 +6,7 @@
 mod change;
 mod digits;
 mod divide;
+mod made;
 mod names;
 
 use crate::error::{Reported, Res};

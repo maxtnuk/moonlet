@@ -1,11 +1,12 @@
 //! What the names in a placement mean: axes, sizes, levels and values.
 
+use super::made::instead;
 use super::Binder;
 use crate::error::Res;
 use crate::placement::{InputAxis, LevelRef, ValueRef};
 use crate::plan::results::called;
 use crate::plan::table::{AxisId, FunctionId, LevelId, ValueId};
-use moonlet_logical::flat::{Compute, LineName, Value};
+use moonlet_logical::flat::{LineName, Value};
 use moonlet_logical::{near, Ident, Pos};
 use std::collections::BTreeSet;
 
@@ -17,12 +18,7 @@ impl<'a> Binder<'a> {
         let function = self.placement.function.as_str();
         let made = self.reached.iter().flat_map(|f| &f.steps).flat_map(|s| &s.outputs).any(|v| v.axes.iter().any(|(x, _)| x == a.as_str()));
         if made {
-            let of = self.reached.iter().flat_map(|f| &f.steps).find_map(|s| match &s.compute {
-                Compute::Unflatten { from, to, .. } | Compute::Cut { from, to, .. } if to.iter().any(|(x, _)| x == a.as_str()) => Some(from.clone()),
-                Compute::Flatten { from, to, .. } | Compute::Join { from, to, .. } if to == a.as_str() => Some(from.join(" or ")),
-                _ => None,
-            });
-            let help = of.map_or("computed values are divided like the inputs they are made of".to_string(), |of| format!("{a} is made from {of}, so divide {of}"));
+            let help = instead(&self.reached, function, a.as_str(), |x| self.axis_ids.contains_key(x)).unwrap_or("computed values are divided like the inputs they are made of".to_string());
             return self.fail(a.pos, format!("no input of {function} has the axis {a}"), &help);
         }
         let help = near(a.as_str(), self.axis_ids.keys().copied()).map_or(String::new(), |n| format!("did you mean {n}?"));
