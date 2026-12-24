@@ -34,7 +34,7 @@ $ moonlet show examples/decayed-sum/logs/right --html decayed.html
 decayed.html: open it in a browser
 ```
 
-<!-- page: decayed.html at step 9 -->
+<!-- page: decayed.html at step 7 -->
 
 - **step 7**: `decayed.py:11` ends the inside of the function. In the plan, all from **step 2**, `decayed.py:8`, to here is one line.
 - **step 9**: `layer.py:19` adds the parts of the two ranks. This is around the function, and is compared.
