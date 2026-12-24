@@ -82,6 +82,7 @@
     - [Compare a plan with instructions of your own](comparing/own.md)
 - [Estimate the cost](cost.md)
     - [Formulas for estimates](cost/models.md)
+    - [Does computing hide the communication?](cost/overlap.md)
     - [Facts about every instruction](cost/facts.md)
     - [Errors of an estimate](cost/measured.md)
 

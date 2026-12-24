@@ -32,17 +32,20 @@ pub fn facts(s: &System) -> Result<Vec<Fact>, Error> {
     if c.levels.levels.iter().map(|l| l.count).product::<usize>() != c.devices {
         return Err(Error::UnevenTopology);
     }
+    let numbers: HashMap<String, usize> = s.program.instrs.iter().enumerate().map(|(i, p)| (p.at().to_string(), i)).collect();
     let one = |p: &Placed| {
         let at = p.at().to_string();
-        let work = c.work(&p.instr).map_err(|e| Error::Instruction { at: at.clone(), reason: e.into() })?;
-        Ok(Fact { at, binary: p.binary.to_string(), work })
+        let (work, devices) = c.work(&p.instr).map_err(|e| Error::Instruction { at: at.clone(), reason: e.into() })?;
+        // the verifier has seen that they are there
+        let after = p.instr.after.iter().filter_map(|a| numbers.get(&a.to_string()).copied()).collect();
+        Ok(Fact { at, binary: p.binary.to_string(), work, after, devices })
     };
     s.program.instrs.iter().map(one).collect()
 }
 
-/// One group: its number of devices, and the pairs (sending device, receiving device) between which data moves.
+/// One group: its devices, and the pairs (sending device, receiving device) between which data moves.
 struct Group {
-    size: usize,
+    devices: Vec<usize>,
     pairs: Vec<(usize, usize)>,
 }
 
@@ -50,7 +53,7 @@ impl Group {
     /// Data moves between all of these devices.
     fn of(g: &[usize]) -> Group {
         let pairs = g.iter().flat_map(|a| g.iter().filter(move |b| *b != a).map(move |b| (*a, *b))).collect();
-        Group { size: g.len(), pairs }
+        Group { devices: g.to_vec(), pairs }
     }
 }
 
@@ -65,7 +68,8 @@ struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
-    fn work(&self, i: &Instr) -> Result<Work, Error> {
+    /// What an instruction does, and the devices that do it.
+    fn work(&self, i: &Instr) -> Result<(Work, Vec<usize>), Error> {
         let read = |o: &Operand| self.read(o);
         let cells = |o: &Operand| if o.axes.is_empty() { self.elements(self.made[&o.value]) } else { read(o) };
         let (bytes_read, muls) = match i.op.kind() {
@@ -99,7 +103,7 @@ impl Ctx<'_> {
             }
         };
         let bytes_written = i.outs().map(|o| self.bytes(&o.ty)).sum::<Result<_, _>>()?;
-        Ok(Work::Compute(ComputeFacts { kind: i.op.mnemonic(), bytes_read, bytes_written, muls }))
+        Ok((Work::Compute(ComputeFacts { kind: i.op.mnemonic(), bytes_read, bytes_written, muls }), self.owners(&i.out.ty, None)?))
     }
 
     /// The shape of the level whose devices are a group, if a group is all of one level.
@@ -111,10 +115,10 @@ impl Ctx<'_> {
         whole.then(|| self.shapes.get(level).copied()).flatten()
     }
 
-    fn comm(&self, i: &Instr, inputs: &[&Type], groups: Result<Vec<Group>, Error>, shape: Option<moonlet::topology::Shape>) -> Result<Work, Error> {
+    fn comm(&self, i: &Instr, inputs: &[&Type], groups: Result<Vec<Group>, Error>, shape: Option<moonlet::topology::Shape>) -> Result<(Work, Vec<usize>), Error> {
         let groups = groups?;
-        let size = groups.first().ok_or(Error::NoDevice)?.size;
-        if groups.iter().any(|g| g.size != size) {
+        let size = groups.first().ok_or(Error::NoDevice)?.devices.len();
+        if groups.iter().any(|g| g.devices.len() != size) {
             return Err(Error::UnevenGroups);
         }
         // a group that crosses the same link several times counts as one flow
@@ -131,7 +135,7 @@ impl Ctx<'_> {
             *alike.entry((&self.net.edges[edge], n)).or_default() += 1;
         }
         let links = alike.into_iter().map(|(((kind, bw), sharing), count)| LinkUse { kind: kind.clone(), bw: *bw, sharing, count });
-        Ok(Work::Comm(CommFacts {
+        let work = Work::Comm(CommFacts {
             kind: i.op.mnemonic(),
             bytes_in: inputs.iter().map(|t| self.bytes(t)).sum::<Result<_, _>>()?,
             bytes_out: self.bytes(&i.out.ty)?,
@@ -140,7 +144,8 @@ impl Ctx<'_> {
             links: links.collect(),
             shape,
             order: i.op.reduce_order().cloned(),
-        }))
+        });
+        Ok((work, groups.into_iter().flat_map(|g| g.devices).collect()))
     }
 
     /// Number of cells one device holds along an axis.
@@ -220,7 +225,7 @@ impl Ctx<'_> {
             .map(|g| {
                 let Some(root) = root else { return Ok(Group::of(&g)) };
                 let r = *g.get(root).ok_or(Error::NoRoot { root })?;
-                Ok(Group { size: g.len(), pairs: g.iter().filter(|d| **d != r).map(|d| (r, *d)).collect() })
+                Ok(Group { devices: g.clone(), pairs: g.iter().filter(|d| **d != r).map(|d| (r, *d)).collect() })
             })
             .collect()
     }
@@ -232,7 +237,7 @@ impl Ctx<'_> {
                 let (stride, _) = self.place(&h.digit)?;
                 Ok::<_, Error>(d + h.to * stride - h.from * stride)
             })?;
-            Ok(Group { size: 2, pairs: vec![(d, to)] })
+            Ok(Group { devices: vec![d, to], pairs: vec![(d, to)] })
         });
         each.collect()
     }

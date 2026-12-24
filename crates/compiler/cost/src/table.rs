@@ -1,6 +1,6 @@
 //! Tables for people (markdown). All times are estimates.
 
-use crate::{CostModel, Fact, LinkUse, NoTime, Seconds, Work};
+use crate::{schedule, CostModel, Fact, LinkUse, NoTime, Schedule, Seconds, Work};
 use std::collections::BTreeMap;
 
 /// Models to show side by side, each with a name for the table header.
@@ -70,6 +70,7 @@ pub fn instrs(file: &str, facts: &[Fact], models: &Models) -> String {
     out += &head(names);
     let mut sums = vec![Sum::default(); models.len()];
     let mut why: BTreeMap<(usize, String), usize> = BTreeMap::new();
+    let mut times: Vec<Vec<Seconds>> = vec![vec![]; models.len()];
     for f in facts {
         let mut cells = vec![f.at.clone(), f.work.kind().to_string()];
         cells.extend(match &f.work {
@@ -87,7 +88,10 @@ pub fn instrs(file: &str, facts: &[Fact], models: &Models) -> String {
             let t = f.work.time(*m);
             sums[i].add(&t);
             cells.push(match t {
-                Ok(s) => format!("{s:.3e}"),
+                Ok(s) => {
+                    times[i].push(s);
+                    format!("{s:.3e}")
+                }
                 Err(e) => {
                     *why.entry((i, e.to_string())).or_default() += 1;
                     "—".to_string()
@@ -100,9 +104,22 @@ pub fn instrs(file: &str, facts: &[Fact], models: &Models) -> String {
     last[0] = "total".to_string();
     last.extend(sums.iter().map(Sum::show));
     out += &row(last);
-    out += "\nLinks are written `kind bandwidth(GB/s in one direction) ×number of groups sharing it`. Totals add up the estimates of single instructions; they are not the running time.\n";
+    out += "\nLinks are written `kind bandwidth(GB/s in one direction) ×number of groups sharing it`. Totals add up the estimates of single instructions; they are not the running time. What overlaps is only told if every instruction has a time.\n";
     for ((i, e), n) in why {
         out += &format!("- {}: {n} instructions without a time: {e}\n", models[i].0);
+    }
+    for ((name, _), times) in models.iter().zip(&times).filter(|(_, t)| t.len() == facts.len()) {
+        out += &overlap(name, &schedule(facts, times));
+    }
+    out
+}
+
+/// What a schedule says, in a few lines.
+fn overlap(model: &str, s: &Schedule) -> String {
+    let hidden = s.hidden.map_or("nothing is communicated".to_string(), |h| format!("{:.0} % of the communication is hidden behind computing", h * 100.0));
+    let mut out = format!("- {model}: {:.3e} s with one line after the other, {:.3e} s if computing and communicating overlap: {hidden}\n", s.one_by_one, s.overlapped);
+    for e in &s.exposed {
+        out += &format!("  - {}: {:.3e} s not hidden: {e}\n", e.at, e.seconds);
     }
     out
 }

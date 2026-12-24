@@ -3,7 +3,7 @@
 How long would each instruction of a plan take on your hardware? `moonlet-cost` reads plans and computes **facts** about every instruction, such as its bytes and the links that it crosses. **A model turns the facts into times.** [Two models](cost/models.md) are here, and you can [write your own](../crates/compiler/cost/README.md#writing-a-model).
 
 - **Every time is an estimate.** [How far off it can be](cost/measured.md) was measured only on one CPU.
-- **Only single instructions are timed.** Totals add them up, and do not know what overlaps, so they are not the running time.
+- **Only single instructions are timed.** Totals add them up, so they are not the running time. What happens if [computing and communicating overlap](cost/overlap.md) is counted, not measured.
 - **A plan with a loop over pieces** is refused, also one that gives a value for each token. For such a model, [compile it without `--loops`](placements/loops.md).
 
 ## Two plans side by side

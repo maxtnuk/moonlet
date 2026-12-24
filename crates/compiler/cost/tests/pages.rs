@@ -45,6 +45,14 @@ fn the_facts_read_by_a_model_in_python() {
     assert!(commands(include_str!("../README.md")).iter().any(|c| c.0 == command));
 }
 
+#[test]
+fn what_is_hidden() {
+    let page = page("docs/cost/overlap.md");
+    let [(command, after)] = commands(&page)[..] else { panic!("one command is in the page") };
+    let shown = after.split("```text\n").nth(1).and_then(|t| t.split("```").next()).unwrap();
+    assert_eq!(shown, printed(command));
+}
+
 /// The names in the first column of the tables are those of the JSON.
 #[test]
 fn the_names_of_the_facts() {

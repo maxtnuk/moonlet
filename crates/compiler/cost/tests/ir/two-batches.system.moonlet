@@ -1,0 +1,32 @@
+topology
+  level chip device
+  level node = chip × 8  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {all:8192, hidden:4096} f32 ^
+  chip:ld2: load u1 ← ext → u1 : {hidden:4096, ffn:16384/chip} f32
+  chip:ld3: load d1 ← ext → d1 : {ffn:16384/chip, hidden:4096} f32
+  chip:ld4: load u2 ← ext → u2 : {hidden:4096, ffn:16384/chip} f32
+  chip:ld5: load d2 ← ext → d2 : {ffn:16384/chip, hidden:4096} f32
+  chip:e1: cut x[all, hidden] all→t0:4096 from=0 → p0 : {t0:4096, hidden:4096} f32 ^  after(chip:ld1)
+  chip:e2: cut x[all, hidden] all→t1:4096 from=4096 → p1 : {t1:4096, hidden:4096} f32 ^  after(chip:ld1)
+  chip:e3: rename p0[t0, hidden] t0→tok → a0_tok : {tok:4096, hidden:4096} f32 ^  after(chip:e1)
+  chip:m1: matmul a0_tok[tok, hidden], u1[hidden, ffn/chip] contract=hidden → mlp_h_dot : {tok:4096, ffn:16384/chip} f32  after(chip:e3, chip:ld2)
+  chip:e4: silu mlp_h_dot[tok, ffn/chip] → mlp_h : {tok:4096, ffn:16384/chip} f32  after(chip:m1)
+  chip:m2: matmul mlp_h[tok, ffn/chip], d1[ffn/chip, hidden] contract=ffn → a0.p : {tok:4096, hidden:4096} f32 +chip  after(chip:e4, chip:ld3)
+  nvswitch:ar1: all_reduce a0.p group=chip op=sum order=[0 1 2 3 4 5 6 7] → a0 : {tok:4096, hidden:4096} f32 ^  after(chip:m2)
+  chip:m3: matmul a0[tok, hidden], u2[hidden, ffn/chip] contract=hidden → mlp_2_h_dot : {tok:4096, ffn:16384/chip} f32  after(nvswitch:ar1, chip:ld4)
+  chip:e5: silu mlp_2_h_dot[tok, ffn/chip] → mlp_2_h : {tok:4096, ffn:16384/chip} f32  after(chip:m3)
+  chip:m4: matmul mlp_2_h[tok, ffn/chip], d2[ffn/chip, hidden] contract=ffn → b0.p : {tok:4096, hidden:4096} f32 +chip  after(chip:e5, chip:ld5)
+  nvswitch:ar2: all_reduce b0.p group=chip op=sum order=[0 1 2 3 4 5 6 7] → b0 : {tok:4096, hidden:4096} f32 ^  after(chip:m4)
+  chip:e6: rename p1[t1, hidden] t1→tok → a1_tok : {tok:4096, hidden:4096} f32 ^  after(chip:e2)
+  chip:m5: matmul a1_tok[tok, hidden], u1[hidden, ffn/chip] contract=hidden → mlp_3_h_dot : {tok:4096, ffn:16384/chip} f32  after(chip:e6, chip:ld2)
+  chip:e7: silu mlp_3_h_dot[tok, ffn/chip] → mlp_3_h : {tok:4096, ffn:16384/chip} f32  after(chip:m5)
+  chip:m6: matmul mlp_3_h[tok, ffn/chip], d1[ffn/chip, hidden] contract=ffn → a1.p : {tok:4096, hidden:4096} f32 +chip  after(chip:e7, chip:ld3)
+  nvswitch:ar3: all_reduce a1.p group=chip op=sum order=[0 1 2 3 4 5 6 7] → a1 : {tok:4096, hidden:4096} f32 ^  after(chip:m6)
+  chip:m7: matmul a1[tok, hidden], u2[hidden, ffn/chip] contract=hidden → mlp_4_h_dot : {tok:4096, ffn:16384/chip} f32  after(nvswitch:ar3, chip:ld4)
+  chip:e8: silu mlp_4_h_dot[tok, ffn/chip] → mlp_4_h : {tok:4096, ffn:16384/chip} f32  after(chip:m7)
+  chip:m8: matmul mlp_4_h[tok, ffn/chip], d2[ffn/chip, hidden] contract=ffn → b1.p : {tok:4096, hidden:4096} f32 +chip  after(chip:e8, chip:ld5)
+  nvswitch:ar4: all_reduce b1.p group=chip op=sum order=[0 1 2 3 4 5 6 7] → b1 : {tok:4096, hidden:4096} f32 ^  after(chip:m8)
+  chip:e9: join b0[tok, hidden], b1[tok, hidden] tok,tok→all → net : {all:8192, hidden:4096} f32 ^  after(nvswitch:ar2, nvswitch:ar4)
+  return net
