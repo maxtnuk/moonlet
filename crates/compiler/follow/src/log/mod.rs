@@ -132,9 +132,15 @@ impl Call {
         self.args.iter().find(|(n, _)| n == name).map_or(&Arg::None, |(_, a)| a)
     }
 
+    /// `a.__or__(b)` is `a | b`, which PyTorch writes in both ways.
+    ///
     /// `x[mask] = 0` is `masked_fill_` from PyTorch 2.16 on, and `index_put_` in 2.14. Of several numbers each goes to another cell, and a mask with
     /// fewer dimensions counts them from the first one here, and from the last one there.
-    fn renamed(self) -> Call {
+    fn renamed(mut self) -> Call {
+        let bits = [("__or__", "bitwise_or"), ("__and__", "bitwise_and")];
+        if let Some((_, op)) = bits.iter().find(|(own, _)| self.op.strip_prefix("aten::") == Some(own)) {
+            self.op = format!("aten::{op}");
+        }
         let (Arg::List(at), Some(value), Some(x)) = (self.arg("indices"), self.arg("values").tensor(), self.arg("self").tensor()) else { return self };
         let [Arg::Tensor { tensor: mask, .. }] = &at[..] else { return self };
         let fills = self.op == "aten::index_put_" && *self.arg("accumulate") == Arg::Bool(false);
@@ -159,7 +165,8 @@ pub(crate) struct Group {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Event {
-    Input { name: String, tensor: Rc<Tensor>, start: Option<Vec<usize>>, axes: Option<Vec<String>> },
+    /// `whole`: the shape of the tensor of which this is a piece, if PyTorch divided it.
+    Input { name: String, tensor: Rc<Tensor>, start: Option<Vec<usize>>, whole: Option<Vec<usize>>, axes: Option<Vec<String>> },
     Op { call: Call, out: Arg },
     /// Written before the call, so that a rank which hangs says where.
     Begin { work: usize, call: Call, group: Group, reduce: Option<String> },

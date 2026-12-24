@@ -34,13 +34,13 @@ pub fn inputs(system: &System, logs: &[(String, String)], known: &Instructions) 
     let mut all = vec![];
     for Log { rank, events, .. } in Log::all(logs, program.devices)? {
         for event in events {
-            let Event::Input { name, tensor, start, axes } = event else { continue };
+            let Event::Input { name, tensor, start, whole, axes } = event else { continue };
             let Some((id, ty)) = program.loaded(&name, rank).first().copied() else { continue };
             let sizes = program.piece(*id, ty, rank)?.shape();
-            let Ok(order) = Said { shape: &tensor.shape, start: start.as_deref(), axes: axes.as_deref() }.order(ty, &sizes) else { continue };
+            let Ok(order) = Said { shape: &tensor.shape, start: start.as_deref(), whole: whole.as_deref(), axes: axes.as_deref() }.order(ty, &sizes) else { continue };
             let block: Vec<_> = program.start(ty, rank)?.iter().zip(&sizes).map(|(s, n)| *s..s + n).collect();
-            let whole = program.fixed(ty, rank)?.is_empty() && (axes.is_some() || order.is_sorted());
-            all.push(Input { rank, name, ty: ty.clone(), block, order, said: start.is_some() || whole });
+            let all_cells = program.fixed(ty, rank)?.is_empty() && (axes.is_some() || order.is_sorted());
+            all.push(Input { rank, name, ty: ty.clone(), block, order, said: start.is_some() || all_cells });
         }
     }
     Ok(all)

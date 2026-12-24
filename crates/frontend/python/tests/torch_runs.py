@@ -21,6 +21,8 @@ import torch.distributed as dist
 import torch.distributed._functional_collectives as fc
 import torch.multiprocessing as mp
 import torch.nn.functional as F
+from torch.distributed.device_mesh import DeviceMesh
+from torch.distributed.tensor import DTensor, Partial, Placement, Replicate, Shard, distribute_tensor
 from torch.utils._python_dispatch import _disable_current_modes
 
 from moonlet.torch import Log
@@ -1625,6 +1627,56 @@ def layer(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
 
 for how in ["right", "padded, sdpa", "positions from 0", "mask one further", "padding is seen"]:
     case(f"layer/{how}", "layer", layer, how=how)
+
+
+# tensors that PyTorch divides by itself
+
+
+def divided(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    four = "four" in how
+    ranks = torch.arange(4).view(2, 2) if four else torch.tensor([1, 0] if how == "mlp, ranks in another order" else [0, 1])
+    mesh = unseen(DeviceMesh)("cpu", ranks.t() if how == "mlp on four, the other way round" else ranks)
+
+    def give(t: torch.Tensor, *on: Placement) -> DTensor:
+        return unseen(distribute_tensor)(t.contiguous(), mesh, on, src_data_rank=None)
+
+    def whole(y: DTensor) -> torch.Tensor:
+        return y.to_local() if "not reduced" in how else y.full_tensor()
+
+    def mlp(x: DTensor, up: DTensor, down: DTensor) -> torch.Tensor:
+        y = F.linear(x, up)
+        return whole(F.linear(y if how == "mlp, no silu" else F.silu(y), down))
+
+    every = Replicate()
+    if how.startswith("table"):
+        ids, table = torch.tensor([3, 4, 0, 7, 5, 3]), rand(1, 8, 4)
+        given = {"ids": give(ids, every), "table": give(table, Shard(0))}
+        if how == "table, said by hand":
+            for n, t in given.items():
+                log.input(n, t)
+            y = whole(F.embedding(*given.values()))
+            log.result(y)
+        else:
+            y = log.call(lambda ids, table: whole(F.embedding(ids, table)), **given)
+        return y, table[ids]
+    if how == "padded":
+        x = rand(1, 5, 4)
+        return log.call(lambda x: whole(x.redistribute(placements=[Shard(0)]).softmax(-1)), x=give(x, every)), x.softmax(-1)
+    x, up, down = rand(1, 8, 4), rand(2, 4, 16), rand(3, 16, 4)
+    right = F.silu(x @ up) @ down
+    if four:
+        return log.call(mlp, give(x, Shard(0), every), give(up.t(), every, Shard(0)), give(down.t(), every, Shard(1))), right
+    # a weight that every rank has a part of, such as after a product that nobody has added up
+    first = unseen(DTensor.from_local)(up.t() / 2, mesh, [Partial()]) if how == "mlp, a weight in parts" else give(up.t(), Shard(0))
+    return log.call(mlp, give(x, every), first, give(down.t(), Shard(1))), right
+
+
+for how in ["table", "table, said by hand", "table, not reduced", "mlp", "mlp, not reduced", "mlp, no silu", "mlp, ranks in another order"]:
+    case(f"divided/{how}", "rows" if "table" in how else "cut-ffn", divided, how=how)
+case("divided/mlp, a weight in parts", "cut-ffn", divided, how="mlp, a weight in parts")
+for how in ["mlp on four", "mlp on four, the other way round"]:
+    case(f"divided/{how}", "on-four", divided, 4, how=how)
+case("divided/padded", "padded", divided, how="padded")
 
 
 def one_rank(rank: int, name: str, folder: str) -> None:

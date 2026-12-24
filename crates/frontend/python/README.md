@@ -351,6 +351,8 @@ with Log("logs") as log:  # a function
 
 `names={"up_proj.weight": "up"}` is for inputs that the IR file calls something else ([more](../../../docs/tools-reference.md#following-a-run)). `log.input` and `log.result` say single tensors.
 
+Of a `DTensor`, the log has the piece of this rank, where it begins, and the operations and collectives that PyTorch does with the pieces. It is no input of the log if the pieces are parts of a sum (`Partial`), or if its cells are not next to one another in the whole tensor. A warning says so.
+
 ### Editors and type checkers
 
 Python accepts a set as an annotation, but type checkers do not know it as a type. These two lines at the top of a file turn that message off, and so does `invalid-type-form = "ignore"` under `[tool.ty.rules]` in `pyproject.toml`:

@@ -12,6 +12,8 @@ from torch.utils.weak import WeakIdKeyDictionary
 
 from moonlet._log_names import Name, Table, plain
 
+from . import shards
+
 KINDS = {torch.float64: "<f8", torch.float32: "<f4", torch.bfloat16: "<f4", torch.float16: "<f2", torch.int64: "<i8", torch.int32: "<i4"}
 
 
@@ -40,13 +42,26 @@ class Inputs:
         self._model = model
         self._names = Table(names)
         self._unread = WeakIdKeyDictionary()
+        self._places = WeakIdKeyDictionary()
 
     def take(self, t: torch.Tensor) -> list[Name]:
         """The names of a tensor that is read for the first time."""
         return self._unread.pop(t, []) if self._unread else []
 
+    def place(self, t: torch.Tensor) -> shards.Place | str | None:
+        """Where the piece is that `t` is of a `DTensor`, or why that cannot be said. `None` for any other tensor."""
+        return self._places.get(t)
+
+    def _add(self, t: torch.Tensor, names: list[Name]) -> None:
+        """Operations read the piece of a `DTensor`, and not the `DTensor`."""
+        piece = shards.mine(t)
+        if piece is not t:
+            self._places[piece] = shards.place(t)
+        self._unread[piece] = list(dict.fromkeys([*self._unread.get(piece, []), *names]))
+
     def clear(self) -> None:
         self._unread.clear()
+        self._places.clear()
 
     def weights(self) -> None:
         """Those of the model, and its buffers. Of one with several names, the one in the table counts, or else the first."""
@@ -62,7 +77,7 @@ class Inputs:
                 if to.name in whose:
                     raise ValueError(f"names: {whose[to.name]} and {n} are both {to.name}, and they are two tensors")
                 whose[to.name] = n
-            self._unread[t] = list(said) or [Name(plain(own[0]))]
+            self._add(t, list(said) or [Name(plain(own[0]))])
 
     def arguments(self, f: Any, args: Sequence[Any], kwargs: Mapping[str, Any]) -> None:
         """Those of a call."""
@@ -70,7 +85,7 @@ class Inputs:
         self._check([name for name, _ in given], inspect.signature(f).parameters)
         for name, t in given:
             if isinstance(t, torch.Tensor):
-                self._unread[t] = list(dict.fromkeys([*self._unread.get(t, []), self._names.of(name) or Name(name)]))
+                self._add(t, [self._names.of(name) or Name(name)])
 
     @staticmethod
     def _arguments_of(f: Any, args: Sequence[Any], kwargs: Mapping[str, Any]) -> Iterable[tuple[str, Any]]:

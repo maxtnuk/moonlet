@@ -142,6 +142,12 @@ impl Computer<'_> {
 
     /// The results, of which `outs` are the tensors.
     pub(crate) fn results(&self, outs: &[&Tensor]) -> Vec<Made> {
+        // these only wait, and give what they get
+        if matches!(self.op(), "wait_tensor" | "_wrap_tensor_autograd")
+            && let Some(same) = self.call.args.first().and_then(|a| (self.step)(a.1.tensor()?))
+        {
+            return vec![Made::Step(same)];
+        }
         let cells = if let [out] = outs { self.made(out).map(|c| (c, elem(&out.dtype))) } else { None };
         if let Some((cells, elem)) = &cells {
             let mut found = self.program.tables.find(self.program, cells, elem);

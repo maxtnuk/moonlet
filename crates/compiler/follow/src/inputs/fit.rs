@@ -1,7 +1,8 @@
 //! How a tensor of a run lies in an input of the system: which of its axes is which, from what the log says and from the sizes.
 //!
 //! A program that says nothing about a weight `W : {hidden:4/chip, ffn:16}` has a tensor of 2 × 16 cells or, as `nn.Linear` keeps it, of
-//! 16 × 2. Both are clear. If the piece has 16 × 16 cells, both ways fit, and nothing is assumed.
+//! 16 × 2. Both are clear. If the piece has 16 × 16 cells, both ways fit, and nothing is assumed. If PyTorch divided the weight, the log also has
+//! the shape of all of it: a piece of 4 × 4 cells is clear if it is one of 8 × 4.
 
 use moonlet::Type;
 use thiserror::Error;
@@ -34,6 +35,8 @@ impl Misfit {
 pub(crate) struct Said<'a> {
     pub(crate) shape: &'a [usize],
     pub(crate) start: Option<&'a [usize]>,
+    /// The shape of the tensor of which this is a piece, if PyTorch divided it.
+    pub(crate) whole: Option<&'a [usize]>,
     pub(crate) axes: Option<&'a [String]>,
 }
 
@@ -41,31 +44,42 @@ impl Said<'_> {
     /// For each axis of the tensor, which axis of the type it is. `sizes` are those of the piece, in the order of the type.
     pub(crate) fn order(self, ty: &Type, sizes: &[usize]) -> Result<Vec<usize>, Misfit> {
         let own: Vec<usize> = (0..sizes.len()).collect();
+        // without the shape of the whole tensor, that of the piece says nothing new
+        let all: Vec<usize> = match self.whole {
+            Some(_) => ty.axes.iter().zip(sizes).map(|(a, n)| a.size.actual().unwrap_or(*n)).collect(),
+            None => sizes.to_vec(),
+        };
         let order = match (self.axes, self.start) {
             (Some(names), _) => named(ty, names)?,
-            // whoever says where a piece begins knows its axes
-            (None, Some(_)) => own,
-            (None, None) => self.by_size(ty, sizes)?.unwrap_or(own),
+            // whoever says where a piece begins knows its axes, but PyTorch does not know those of the system
+            (None, Some(_)) if self.whole.is_none() => own,
+            _ => self.by_size(ty, &all, sizes)?.unwrap_or(own),
         };
-        let system: Vec<usize> = order.iter().map(|k| sizes[*k]).collect();
-        if system == self.shape { Ok(order) } else { Err(Misfit::Shape { system, run: self.shape.to_vec() }) }
+        for (system, run) in [(&all[..], self.whole.unwrap_or(self.shape)), (sizes, self.shape)] {
+            let system: Vec<usize> = order.iter().map(|k| system[*k]).collect();
+            if system != run {
+                return Err(Misfit::Shape { system, run: run.to_vec() });
+            }
+        }
+        Ok(order)
     }
 
-    /// The only order of the axes in which they have the sizes of the tensor. `None` if there is none.
-    fn by_size(self, ty: &Type, sizes: &[usize]) -> Result<Option<Vec<usize>>, Misfit> {
+    /// The only order of the axes in which they have the sizes of the tensor, and of its piece. `None` if there is none.
+    fn by_size(self, ty: &Type, all: &[usize], piece: &[usize]) -> Result<Option<Vec<usize>>, Misfit> {
+        let sizes: Vec<(usize, usize)> = all.iter().copied().zip(piece.iter().copied()).collect();
         let mut left: Vec<usize> = (0..sizes.len()).collect();
         let mut order = vec![];
-        for n in self.shape {
-            let Some(k) = left.iter().position(|k| sizes[*k] == *n) else { return Ok(None) };
+        for n in self.whole.unwrap_or(self.shape).iter().copied().zip(self.shape.iter().copied()) {
+            let Some(k) = left.iter().position(|k| sizes[*k] == n) else { return Ok(None) };
             order.push(left.remove(k));
         }
         if !left.is_empty() {
             return Ok(None);
         }
         // axes of one cell can change places, and every cell stays where it is
-        let twice = (0..sizes.len()).flat_map(|b| (0..b).map(move |a| (a, b))).find(|(a, b)| sizes[*a] > 1 && sizes[*a] == sizes[*b]);
+        let twice = (0..sizes.len()).flat_map(|b| (0..b).map(move |a| (a, b))).find(|(a, b)| sizes[*a].0 > 1 && sizes[*a] == sizes[*b]);
         match twice {
-            Some((a, b)) => Err(Misfit::Open { size: sizes[a], axes: [a, b].map(|k| ty.axes[k].name.to_string()), named: names(ty) }),
+            Some((a, b)) => Err(Misfit::Open { size: piece[a], axes: [a, b].map(|k| ty.axes[k].name.to_string()), named: names(ty) }),
             None => Ok(Some(order)),
         }
     }
@@ -92,7 +106,7 @@ mod tests {
         let text = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{a:{}, b:{}, c:{}}} f32\n  return x\n", sizes[0], sizes[1], sizes[2]);
         let system = moonlet::System::parse("f", &text).unwrap();
         let axes: Option<Vec<String>> = axes.map(|a| a.split(',').map(String::from).collect());
-        Said { shape, start, axes: axes.as_deref() }.order(&system.program.instrs[0].instr.out.ty, &sizes).map_err(|e| e.to_string())
+        Said { shape, start, whole: None, axes: axes.as_deref() }.order(&system.program.instrs[0].instr.out.ty, &sizes).map_err(|e| e.to_string())
     }
 
     #[test_case([2, 3, 4], &[2, 3, 4], None => Ok(vec![0, 1, 2]); "the order of the system")]
@@ -119,6 +133,34 @@ mod tests {
     #[test_case([2, 3, 4], &[4, 3, 3] => true; "other sizes")]
     fn is_wrong(system: [usize; 3], run: &[usize]) -> bool {
         Misfit::Shape { system: system.to_vec(), run: run.to_vec() }.sure()
+    }
+
+    /// `x` is {a:8, b:4} divided along `a` for two devices, or along what `split` says. The run has the piece `shape` of a tensor `whole`.
+    #[test_case("a", &[4, 4], &[8, 4], None => Ok(vec![0, 1]); "the order of the system")]
+    #[test_case("a", &[4, 4], &[4, 8], None => Ok(vec![1, 0]); "another order, which only the whole shape shows")]
+    #[test_case("b", &[8, 2], &[8, 4], None => Ok(vec![0, 1]); "divided along the other axis")]
+    #[test_case("b", &[4, 4], &[8, 4], None => Err("has the shape [4, 4], and [8, 2] in the system".into()); "not divided as in the system")]
+    #[test_case("a", &[4, 4], &[8, 5], None => Err("has the shape [8, 5], and [8, 4] in the system".into()); "a piece of something else")]
+    #[test_case("a", &[4, 4], &[4, 8], Some("b,a") => Ok(vec![1, 0]); "said")]
+    #[test_case("a", &[4, 4], &[8, 4], Some("b,a") => Err("has the shape [8, 4], and [4, 8] in the system".into()); "said, and it is the other way round")]
+    fn divided(split: &str, shape: &[usize], whole: &[usize], axes: Option<&str>) -> Result<Vec<usize>, String> {
+        let ty = if split == "a" { "{a:8/chip, b:4}" } else { "{a:8, b:4/chip}" };
+        in_type(ty, if split == "a" { &[4, 4] } else { &[8, 2] }, shape, whole, axes)
+    }
+
+    /// Of a square, the sides are known if the system divides one of them.
+    #[test_case("{a:8/chip, b:8}", &[4, 8], &[8, 4] => Ok(vec![1, 0]); "one side is divided")]
+    #[test_case("{a:8, b:8}", &[8, 8], &[8, 8] => Err("has two axes of 8 cells, a and b, and the log does not say which is which. If they are in the order of the system, axes=[\"a\", \"b\"] says it, or [a, b] after the name in the names= of Log".into()); "none is")]
+    fn squares(ty: &str, sizes: &[usize], shape: &[usize]) -> Result<Vec<usize>, String> {
+        in_type(ty, sizes, shape, &[8, 8], None)
+    }
+
+    fn in_type(ty: &str, sizes: &[usize], shape: &[usize], whole: &[usize], axes: Option<&str>) -> Result<Vec<usize>, String> {
+        let everywhere = if ty.contains('/') { "" } else { " ^" };
+        let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {ty} f32{everywhere}\n  return x\n");
+        let system = moonlet::System::parse("f", &text).unwrap();
+        let axes: Option<Vec<String>> = axes.map(|a| a.split(',').map(String::from).collect());
+        Said { shape, start: Some(&[0, 0]), whole: Some(whole), axes: axes.as_deref() }.order(&system.program.instrs[0].instr.out.ty, sizes).map_err(|e| e.to_string())
     }
 
     #[test]

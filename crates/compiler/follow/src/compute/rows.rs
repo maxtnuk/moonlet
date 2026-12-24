@@ -118,7 +118,7 @@ impl Computer<'_> {
             ("ge", Stage::Shifted(start)) => Stage::From(start.checked_add(other?)?),
             ("unsqueeze", Stage::Outside { range, row: false }) if out.shape[..out.shape.len() - 1] == x.shape => Stage::Outside { range, row: true },
             ("masked_fill", Stage::Shifted(start)) => {
-                let (range, value) = (self.outside(&mut of.ids, "mask", false)?, Arg::Number(self.number("value")?).whole()?);
+                let (range, value) = (self.outside(&mut of.ids, call.arg("mask").tensor()?, false)?, Arg::Number(self.number("value")?).whole()?);
                 // the row has to be there
                 (range.start == start && (0..range.end - range.start).contains(&value)).then_some(Stage::Local(range))?
             }
@@ -163,15 +163,25 @@ impl Computer<'_> {
     /// The last operation, if it is one: rows that are 0 for all tokens whose rows are on another rank.
     pub(crate) fn rows_end(&self, out: &Tensor) -> Option<Known> {
         // torch.where(no, 0, rows) is rows.masked_fill(no, 0)
+        // before PyTorch 2.16, rows[no] = 0 is index_put_, and its mask has no axis for the columns
+        if let (Arg::List(at), "index_put") = (self.call.arg("indices"), self.op().trim_end_matches('_'))
+            && let ([Arg::Tensor { tensor: no, .. }], Some(Step::Constant(0.0)), Arg::Bool(false)) = (&at[..], (self.step)(self.call.arg("values").tensor()?), self.call.arg("accumulate"))
+        {
+            return self.rows_kept(out, self.call.arg("self").tensor()?, no, false);
+        }
         let (rows, mask) = match self.op().trim_end_matches('_') {
             "masked_fill" if self.number("value") == Some(0.0) => ("self", "mask"),
             "where" if matches!((self.step)(self.call.arg("self").tensor()?), Some(Step::Constant(0.0))) => ("other", "condition"),
             _ => return None,
         };
-        let rows = self.call.arg(rows).tensor()?;
+        self.rows_kept(out, self.call.arg(rows).tensor()?, self.call.arg(mask).tensor()?, true)
+    }
+
+    /// `rows` with 0 where `mask` says so. `row`: whether the mask has an axis for the columns.
+    fn rows_kept(&self, out: &Tensor, rows: &Tensor, mask: &Tensor, row: bool) -> Option<Known> {
         let Some(Step::Rows(Rows { mut ids, stage: Stage::Looked { range, tables } })) = (self.step)(rows) else { return None };
         // a zero of a larger type or shape would change that of the result
-        if out.dtype != rows.dtype || out.shape != rows.shape || self.outside(&mut ids, mask, true)? != range {
+        if out.dtype != rows.dtype || out.shape != rows.shape || self.outside(&mut ids, mask, row)? != range {
             return None;
         }
         let mut found = vec![];
@@ -190,8 +200,8 @@ impl Computer<'_> {
     }
 
     /// The range of this mask, if it is made from the same numbers.
-    fn outside(&self, ids: &mut Vec<Piece>, mask: &str, needs_row: bool) -> Option<Range<i64>> {
-        let Some(Step::Rows(Rows { ids: of, stage: Stage::Outside { range, row } })) = (self.step)(self.call.arg(mask).tensor()?) else { return None };
+    fn outside(&self, ids: &mut Vec<Piece>, mask: &Tensor, needs_row: bool) -> Option<Range<i64>> {
+        let Some(Step::Rows(Rows { ids: of, stage: Stage::Outside { range, row } })) = (self.step)(mask) else { return None };
         both(ids, &of)?;
         (row == needs_row).then_some(range)
     }
@@ -252,6 +262,9 @@ program
     #[test_case("aten::unsqueeze(self=%4", "aten::ge(self=%0, other=7) -> %11:bool[4]&11 @ f.py:5\naten::bitwise_or(self=%2, other=%11) -> %12:bool[4]&12 @ f.py:5\naten::unsqueeze(self=%12" => "different"; "another end for the zeros")]
     #[test_case("aten::ge(self=%0", "aten::ge(self=%10" => "looks equal"; "the end of other tokens")]
     #[test_case("aten::sub(self=%0", "aten::sub(self=%10" => "unclear"; "the start of other tokens")]
+    #[test_case("aten::masked_fill(self=%7, mask=%8, value=0) -> %9:float32[4,4]&9", "aten::lift_fresh(self=%11:float32[]&11, value=0.0) -> %11 @ f.py:5\naten::index_put_(self=!%7, indices=[%4], values=%11, accumulate=false) -> %7 @ f.py:5\naten::clone(self=%7) -> %9:float32[4,4]&9" => "matches"; "zeros in an earlier version of PyTorch")]
+    #[test_case("aten::masked_fill(self=%7, mask=%8, value=0) -> %9:float32[4,4]&9", "aten::lift_fresh(self=%11:float32[]&11, value=1.0) -> %11 @ f.py:5\naten::index_put_(self=!%7, indices=[%4], values=%11, accumulate=false) -> %7 @ f.py:5\naten::clone(self=%7) -> %9:float32[4,4]&9" => "unclear"; "ones in an earlier version")]
+    #[test_case("aten::masked_fill(self=%7, mask=%8, value=0) -> %9:float32[4,4]&9", "aten::lift_fresh(self=%11:float32[]&11, value=0.0) -> %11 @ f.py:5\naten::index_put_(self=!%7, indices=[%2], values=%11, accumulate=false) -> %7 @ f.py:5\naten::clone(self=%7) -> %9:float32[4,4]&9" => "unclear"; "zeros at one end only, in an earlier version")]
     fn steps(from: &str, to: &str) -> &'static str {
         let run = |r: usize| {
             let (lo, hi) = (4 * r, 4 * r + 4);
