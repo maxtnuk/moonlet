@@ -1,8 +1,8 @@
 //! What a file is, by the end of its name.
 
-use super::logs::has_logs;
 use crate::bundle::{misnamed, of_split, Folder};
 use crate::error::Error;
+use moonlet_follow::folder::has_logs;
 use std::path::Path;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

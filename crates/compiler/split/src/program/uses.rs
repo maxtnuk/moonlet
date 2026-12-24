@@ -72,6 +72,11 @@ impl DeviceProgram {
         Some(self.steps[load].placed.instr.loaded_as(&last.ty)?.ty)
     }
 
+    /// The inputs that it pads as soon as it has loaded them, with the type that they then have. What is given for them can have this padding already.
+    pub fn padded_inputs(&self) -> impl Iterator<Item = (String, Type)> {
+        self.loads().into_iter().filter_map(|r| Some((r.input, self.padded_input(r.step)?)))
+    }
+
     /// `W`, or `train/W` in a program with the name `train`, so the inputs of a named program are in a folder of their own.
     pub fn input_name(&self, source: &ValueName) -> String {
         self.section.as_ref().map_or(source.to_string(), |name| format!("{name}/{source}"))

@@ -180,6 +180,7 @@ name = "moonlet-follow"
 version = "0.1.0"
 dependencies = [
  "moonlet",
+ "moonlet-runtime",
  "moonlet-same",
  "moonlet-split",
  "serde",

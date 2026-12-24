@@ -1,0 +1,79 @@
+//! The folder that `moonlet.torch.Log` writes, compared with a plan ([`compare`]) or by itself ([`Logs`]).
+
+mod cells;
+mod compared;
+mod error;
+mod files;
+
+pub use cells::Given;
+pub use compared::{Compared, Kind};
+pub use error::Error;
+pub use files::has_logs;
+
+use crate::seen::{seen, Seen};
+use crate::trace::{times, Times};
+use crate::{follow, inputs};
+use cells::{cells, Whole};
+use moonlet::System;
+use std::path::Path;
+
+/// Compares all logs of the folder with a system, which must have no violations. With the `whole` inputs, also the cells that the ranks had.
+/// `by` is how the reader can give those: `--inputs`.
+pub fn compare(system: &System, folder: &Path, whole: Option<Given>, by: &str) -> Result<Compared, Error> {
+    let (logs, known) = (files::logs(folder, |f| f.ends_with(".log"))?, moonlet::ops::known());
+    let answer = match follow(system, &logs, &known) {
+        Ok(answer) => answer,
+        Err(e) => return Ok(Compared::unclear(e.to_string())),
+    };
+    let named = inputs(system, &logs, &known)?;
+    let Some(whole) = whole else { return Ok(Compared::without_cells(answer, &named, by)) };
+    let whole = Whole::new(whole, system);
+    let wrong = named.iter().map(|i| cells(i, &whole, folder)).filter_map(Result::transpose).collect::<Result<Vec<_>, _>>()?;
+    Ok(Compared::with_cells(answer, wrong))
+}
+
+/// The logs of a run without a plan.
+pub struct Logs<'a> {
+    folder: &'a Path,
+    all: Vec<(String, String)>,
+}
+
+impl Logs<'_> {
+    /// Of `rank0.log` and so on, and of no other files that end in `.log`.
+    pub fn read(folder: &Path) -> Result<Logs<'_>, Error> {
+        Ok(Logs { folder, all: files::of_ranks(folder)? })
+    }
+
+    /// With times if there are traces next to the logs.
+    pub fn seen(&self) -> Result<(Seen, Option<Times>), Error> {
+        let traces = files::traces(self.folder, self.all.len())?;
+        let same = |input: &str, a, b| files::same_cells(self.folder, input, a, b);
+        let seen = seen(&self.all, &same).map_err(|e| Error::Logs { folder: self.folder.into(), error: Box::new(e) })?;
+        let times = traces.map(|t| times(&self.all, &seen, &t)).transpose()?;
+        Ok((seen, times))
+    }
+
+    /// That of the folder, without where it is: a page is shown to others.
+    pub fn name(&self) -> String {
+        name(self.folder)
+    }
+}
+
+fn name(folder: &Path) -> String {
+    // `.` and `..` have none by themselves
+    let whole = || folder.canonicalize().ok().and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned()));
+    folder.file_name().map(|n| n.to_string_lossy().into_owned()).or_else(whole).unwrap_or_else(|| "run".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    #[test_case("runs/my-run/" => "my-run"; "one below")]
+    #[test_case("." => "follow"; "here, where the tests run")]
+    #[test_case(".." => "compiler"; "above")]
+    fn names(folder: &str) -> String {
+        name(Path::new(folder))
+    }
+}

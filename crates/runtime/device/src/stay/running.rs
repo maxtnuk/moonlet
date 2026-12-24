@@ -91,10 +91,9 @@ impl Parts {
         self.devices.iter().flat_map(|d| d.program.loads()).filter(|r| !r.entry.is_empty()).map(|r| r.input).collect()
     }
 
-    /// The inputs that a program pads as soon as it has loaded them, with the type that they then have. Their files can have this padding already.
+    /// [`DeviceProgram::padded_inputs`](moonlet_split::DeviceProgram::padded_inputs) of all devices.
     pub fn padded(&self) -> BTreeMap<String, Type> {
-        let programs = self.devices.iter().map(|d| &d.program);
-        programs.flat_map(|p| p.loads().into_iter().filter_map(|r| Some((r.input, p.padded_input(r.step)?)))).collect()
+        self.devices.iter().flat_map(|d| d.program.padded_inputs()).collect()
     }
 
     /// Starts all devices on this computer, as [`Parts::run_all_with`] does, and returns when they have met. They wait for [`Running::run`].
@@ -179,14 +178,7 @@ fn known(name: &str, inputs: &BTreeMap<String, Type>) -> Result<(), StepsError> 
 fn fits(name: &str, (ty, padded): (&Type, Option<&Type>), x: &mut Tensor, backend: &(dyn Device + Sync)) -> Result<(), Error> {
     let expected = whole_shape(ty).map_err(moonlet_runtime::Error::from)?;
     if let Some(p) = padded.filter(|p| whole_shape(p).is_ok_and(|p| p == x.shape())) {
-        let cells = x.block(&expected.iter().map(|n| 0..*n).collect::<Vec<_>>());
-        let mut again = Tensor::full(x.shape().to_vec(), 0.0);
-        again.put(&vec![0; expected.len()], &cells);
-        // two zeros are equal, whatever their signs are, and no number but NaN differs from itself
-        if again.data().iter().zip(x.data()).any(|(a, b)| a != b && !(a.is_nan() && b.is_nan())) {
-            return Err(StepsError::Padding { input: name.to_string(), ty: Box::new(p.clone()) }.into());
-        }
-        *x = cells;
+        *x = x.without_padding(&expected).ok_or_else(|| StepsError::Padding { input: name.to_string(), ty: Box::new(p.clone()) })?;
     }
     if x.shape() != expected {
         return Err(StepsError::Shape { input: name.to_string(), found: x.shape().to_vec(), expected }.into());

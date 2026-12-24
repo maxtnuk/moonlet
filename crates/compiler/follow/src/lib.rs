@@ -8,11 +8,12 @@
 //! If the program does not say which piece of an input a rank has, it is taken for the piece that the system gives this device, and
 //! [`Input::said`] is `false`. Then the ranks could also have other pieces, which only their cells show.
 //!
-//! [`seen`] reads the same logs without a system, and [`trace`] says when each operation of a log ran.
+//! [`folder`] does this with the files of a run. [`seen`] reads the same logs without a system, and [`trace`] says when each operation of a log ran.
 
 mod cells;
 mod compute;
 mod error;
+pub mod folder;
 mod inputs;
 mod log;
 mod piece;
@@ -50,7 +51,7 @@ pub enum Answer {
 pub struct Finding {
     /// Whether it is a difference, or something that is not known.
     pub sure: bool,
-    /// The ranks that do it.
+    /// The ranks that do it. Empty if it is not about single ones, such as a number of ranks that the plan does not have.
     pub ranks: Vec<usize>,
     /// The line of the source, such as `train.py:12`. Empty if there is none.
     pub place: String,
@@ -59,6 +60,9 @@ pub struct Finding {
 
 impl fmt::Display for Finding {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        if self.ranks.is_empty() {
+            return f.write_str(&self.text);
+        }
         let ranks: Vec<String> = self.ranks.iter().map(|r| r.to_string()).collect();
         let place = if self.place.is_empty() { String::new() } else { format!(", {}", self.place) };
         write!(f, "rank {}{place}: {}", ranks.join(" "), self.text)

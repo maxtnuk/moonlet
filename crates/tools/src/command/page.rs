@@ -1,6 +1,5 @@
 use super::args::Args;
 use super::kind::Kind;
-use super::logs::{has_logs, of_ranks, same_cells, traces};
 use super::show::{system_text, CONSTANTS, HTML, TIMES};
 use crate::bundle::{Call, Folder, FROM, PLACEMENT, TOPOLOGY};
 use crate::error::Error;
@@ -9,8 +8,7 @@ use crate::{or_print, read, why};
 use moonlet::{System, SystemFile};
 use moonlet_cost::models::Basic;
 use moonlet_cost::Loaded;
-use moonlet_follow::seen::seen;
-use moonlet_follow::trace::times;
+use moonlet_follow::folder::{has_logs, Logs};
 use moonlet_view::{side_by_side, Page, ONLY_ORDER, WHY_WIDTH};
 use std::path::Path;
 
@@ -111,21 +109,9 @@ fn is_run(a: &Args, given: &[String], kinds: &[Kind]) -> Result<bool, Error> {
 
 /// A page from the logs alone, and with times if there are traces next to them.
 fn run(folder: &str, out: &str) -> Result<bool, Error> {
-    let at = Path::new(folder);
-    let logs = of_ranks(at)?;
-    let page = |traces: Option<Vec<_>>| {
-        let seen = seen(&logs, &|input, a, b| same_cells(at, input, a, b)).map_err(Error::file(folder))?;
-        let times = traces.map(|t| times(&logs, &seen, &t)).transpose().map_err(Error::from)?;
-        moonlet_view::run(&name(at), &seen, times.as_ref()).map_err(Error::file(folder))
-    };
-    finish(out, traces(at, logs.len()).and_then(page))
-}
-
-/// Of a folder, without where it is: a page is shown to others.
-fn name(folder: &Path) -> String {
-    // `.` and `..` have none by themselves
-    let whole = || folder.canonicalize().ok().and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned()));
-    folder.file_name().map(|n| n.to_string_lossy().into_owned()).or_else(whole).unwrap_or_else(|| "run".into())
+    let logs = Logs::read(Path::new(folder))?;
+    let page = logs.seen().map_err(Error::from).and_then(|(seen, times)| moonlet_view::run(&logs.name(), &seen, times.as_ref()).map_err(Error::file(folder)));
+    finish(out, page)
 }
 
 fn finish(out: &str, page: Result<String, Error>) -> Result<bool, Error> {
@@ -181,17 +167,4 @@ fn compiled(command: &'static str, a: &Args, folder: &str) -> Result<Option<Vec<
         all.push(Shown { name, text: system.to_string(), system, sources: Some(sources) });
     }
     Ok(Some(all))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use test_case::test_case;
-
-    #[test_case("runs/my-run/" => "my-run"; "one below")]
-    #[test_case("." => "tools"; "here, where the tests run")]
-    #[test_case(".." => "crates"; "above")]
-    fn names(folder: &str) -> String {
-        name(Path::new(folder))
-    }
 }

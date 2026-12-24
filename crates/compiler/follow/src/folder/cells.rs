@@ -1,0 +1,193 @@
+//! Whether the cells that a rank had of an input are those of the whole one.
+
+use super::{files, Error};
+use crate::{Finding, Input};
+use moonlet::ops::known;
+use moonlet::{at_entry, without_entry, System, Type};
+use moonlet_runtime::{npy, standard_codec, whole_shape, Format, Inputs, Tensor};
+use moonlet_split::{split, DeviceList, DeviceProgram, DEVICES, PROGRAM};
+use std::cell::OnceCell;
+use std::collections::BTreeMap;
+use std::ops::Range;
+use std::path::Path;
+
+/// The whole inputs, by the names that the plan has for them.
+#[derive(Clone, Copy)]
+pub enum Given<'a> {
+    /// A file `<name>.npy` for each.
+    Folder(&'a Path),
+    Tensors(&'a BTreeMap<String, Tensor>),
+}
+
+fn format(ty: &Type) -> Result<Format<'_>, Error> {
+    Ok(Format::new(ty, standard_codec(&*ty.elem.dtype)?))
+}
+
+pub(super) struct Whole<'a> {
+    given: Given<'a>,
+    system: &'a System,
+    /// Empty until an input needs them.
+    padded: OnceCell<BTreeMap<String, Type>>,
+}
+
+impl<'a> Whole<'a> {
+    pub(super) fn new(given: Given<'a>, system: &'a System) -> Whole<'a> {
+        Whole { given, system, padded: OnceCell::new() }
+    }
+
+    /// As for `moonlet run`, the input can have the padding that the program gives it, if that is 0.
+    fn shape(&self, i: &Input) -> Result<Vec<usize>, Error> {
+        // `whole_shape` counts the padding of a piece that has some
+        let shape: Vec<usize> = i.whole.axes.iter().map(|a| a.size.actual()).zip(whole_shape(&i.whole)?).map(|(n, all)| n.unwrap_or(all)).collect();
+        let there = match self.given {
+            Given::Folder(folder) => npy::shape(&Inputs::file(folder, &i.source))?,
+            Given::Tensors(all) => tensor(all, i)?.shape().to_vec(),
+        };
+        if there == shape {
+            return Ok(shape);
+        }
+        let padded = self.padded()?.get(&i.source).map(whole_shape).transpose()?;
+        match self.given {
+            Given::Folder(folder) => Ok(Inputs::shape(folder, &i.source, &shape, padded.as_deref(), &format(&i.ty)?)?),
+            Given::Tensors(_) if padded.as_ref() != Some(&there) => Err(Error::Shape { input: i.source.clone(), found: there, expected: shape }),
+            Given::Tensors(all) => tensor(all, i)?.without_padding(&shape).map(|_| there).ok_or_else(|| Error::Padding { input: i.source.clone(), expected: shape }),
+        }
+    }
+
+    fn padded(&self) -> Result<&BTreeMap<String, Type>, Error> {
+        if let Some(padded) = self.padded.get() {
+            return Ok(padded);
+        }
+        let read = || -> Result<_, crate::Error> {
+            let files = split(&self.system.to_string())?;
+            let list = DeviceList::parse(DEVICES, &files[DEVICES])?;
+            let mut padded = BTreeMap::new();
+            for device in &list.devices {
+                let name = format!("{}{PROGRAM}", device.program);
+                padded.extend(DeviceProgram::parse_with(&name, &files[&name], &known())?.padded_inputs());
+            }
+            Ok(padded)
+        };
+        let padded = read()?;
+        Ok(self.padded.get_or_init(|| padded))
+    }
+
+    /// `all` is what [`Whole::shape`] gives.
+    fn block(&self, i: &Input, all: &[usize], block: &[Range<usize>]) -> Result<Tensor, Error> {
+        match self.given {
+            Given::Folder(folder) => Ok(npy::read_block(&Inputs::file(folder, &i.source), all, block, &format(&i.ty)?)?),
+            Given::Tensors(given) => {
+                let x = tensor(given, i)?.block(block);
+                format(&i.ty)?.check(&x).map_err(|error| Error::Value { input: i.source.clone(), error })?;
+                Ok(x)
+            }
+        }
+    }
+
+    fn name(&self, i: &Input) -> String {
+        match self.given {
+            Given::Folder(folder) => Inputs::file(folder, &i.source).display().to_string(),
+            Given::Tensors(_) => format!("the whole {}", i.source),
+        }
+    }
+}
+
+fn tensor<'a>(all: &'a BTreeMap<String, Tensor>, i: &Input) -> Result<&'a Tensor, Error> {
+    all.get(&i.source).ok_or_else(|| Error::NotGiven { input: i.source.clone() })
+}
+
+/// The cells that a rank had must be those of the file, also in the last digit.
+pub(super) fn cells(i: &Input, whole: &Whole, logs: &Path) -> Result<Option<Finding>, Error> {
+    let finding = |sure, text| Ok(Some(Finding { sure, ranks: vec![i.rank], place: String::new(), text }));
+    let had = files::cells(logs, i.rank, &i.name);
+    if !had.exists() {
+        return finding(false, format!("did not write the cells of {}. Log(folder, cells=True) does that", i.name));
+    }
+    let format = format(&i.ty)?;
+    let sizes: Vec<usize> = i.block.iter().map(|r| r.len()).collect();
+    let shape: Vec<usize> = i.order.iter().map(|axes| axes.iter().map(|k| sizes[*k]).product()).collect();
+    let had = npy::read(&had, &shape, &format)?;
+    // what is after the end of the whole input is padding
+    let all = whole.shape(i)?;
+    let mut own = i.block.iter().cloned();
+    let block = (0..i.whole.axes.len()).map(|k| if i.entry.iter().any(|e| e.0 == k) { 0..1 } else { own.next().expect("the others are those of the value") }).collect();
+    // an axis of an entry has one cell, which changes nothing in the order of the others
+    let there: Vec<_> = at_entry(block, &i.entry).iter().zip(&all).map(|(r, n)| r.start.min(*n)..r.end.min(*n)).collect();
+    let mut want = Tensor::full(sizes.clone(), 0.0);
+    if there.iter().all(|r| !r.is_empty()) {
+        want.put(&vec![0; sizes.len()], &whole.block(i, &all, &there)?.reshaped(without_entry(&there.iter().map(|r| r.len()).collect::<Vec<_>>(), &i.entry)));
+    }
+    let had = in_order(had.data(), &i.order.concat(), &sizes);
+    let differ: Vec<usize> = (0..had.len()).filter(|k| had[*k] != want.data()[*k] && !(had[*k].is_nan() && want.data()[*k].is_nan())).collect();
+    let Some(first) = differ.first() else { return Ok(None) };
+    let mut rest = *first;
+    let mut at: Vec<String> = i.block.iter().zip(&i.ty.axes).rev().map(|(r, a)| {
+        let k = rest % r.len();
+        rest /= r.len();
+        format!("{} {}", a.name, r.start + k)
+    }).collect();
+    at.reverse();
+    let text = format!("{} of {} cells of {} are not those of {}: at [{}] {} and not {}", differ.len(), had.len(), i.name, whole.name(i), at.join(", "), had[*first], want.data()[*first]);
+    finding(true, text)
+}
+
+/// In the order of axes that has these `sizes`; `order` says in which order the tensor has them.
+/// `[0 1 2 3 4 5]` with order `[1 0]` and sizes `[2 3]` is columns of 2: `[0 2 4 1 3 5]`.
+fn in_order(x: &[f64], order: &[usize], sizes: &[usize]) -> Vec<f64> {
+    let mut steps = vec![0; sizes.len()];
+    let mut step = 1;
+    for k in order.iter().rev() {
+        steps[*k] = step;
+        step *= sizes[*k];
+    }
+    (0..x.len()).map(|cell| {
+        let (mut rest, mut from) = (cell, 0);
+        for (n, step) in sizes.iter().zip(&steps).rev() {
+            from += rest % n * step;
+            rest /= n;
+        }
+        x[from]
+    }).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    const SYSTEM: &str = "\
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {t:3} f32 ^
+  chip:pd1: pad x axis=t 3→4 → a : {t:3▹4/chip} f32  after(chip:ld1)
+  return a
+";
+
+    #[test_case("x", &[1.0, 2.0, 3.0] => "[3]"; "as in the plan")]
+    #[test_case("x", &[1.0, 2.0, 3.0, 0.0] => "[4]"; "with padding")]
+    #[test_case("x", &[1.0, 2.0, 3.0, 4.0] => "the whole input x is larger than [3], and the cells after that are not all 0"; "a number in the padding")]
+    #[test_case("x", &[1.0, 2.0] => "the whole input x has the shape [2], and [3] in the plan"; "too few")]
+    #[test_case("y", &[1.0, 2.0, 3.0] => "the whole input x was not given"; "another one")]
+    #[test_case("x", &[1.0, 2.0, 0.1] => matches s if s.starts_with("the whole input x: ") && s.contains("f32"); "a number that the type does not have")]
+    fn whole_inputs_in_memory(name: &str, cells: &[f64]) -> String {
+        let system = System::parse("s", SYSTEM).unwrap();
+        let all = BTreeMap::from([(name.to_string(), Tensor::new(vec![cells.len()], cells.to_vec()))]);
+        let ty = system.program.instrs[0].instr.out.ty.clone();
+        let i = Input { rank: 0, name: "x".into(), source: "x".into(), whole: ty.clone(), entry: vec![], ty, block: vec![0..3], order: vec![vec![0]], said: true };
+        let whole = Whole::new(Given::Tensors(&all), &system);
+        let read = || whole.shape(&i).and_then(|s| whole.block(&i, &s, &[0..3]).map(|_| s));
+        read().map_or_else(|e| e.to_string(), |s| format!("{s:?}"))
+    }
+
+    #[test]
+    fn axes_in_another_order() {
+        let x = [0., 1., 2., 3., 4., 5.];
+        assert_eq!(in_order(&x, &[0, 1], &[3, 2]), x);
+        assert_eq!(in_order(&x, &[1, 0], &[2, 3]), [0., 2., 4., 1., 3., 5.]);
+        // 2 × 1 × 3 cells, whose axes are the last, the first and the second
+        assert_eq!(in_order(&x, &[2, 0, 1], &[1, 3, 2]), [0., 3., 1., 4., 2., 5.]);
+    }
+}
