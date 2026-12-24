@@ -648,7 +648,7 @@ recurrence(state : {h}, x : {tok, h}, g : {tok}):
 |---|---|
 | random numbers: `rand_like`, `multinomial`, `bernoulli`, dropout in training | Stop. If the caller can make them, ask whether they may be an input. Dropout in `eval()` is left out |
 | a loop or an `if` that depends on the values of a tensor; shapes from data (`nonzero`, `x[mask]`, `unique`) | Stop, unless the result does not depend on it, as with [`experts`](#tables-caches-choosing) |
-| the values of `torch.sort` | `sort(x, over=h)`, the smallest first, with the `op` line `op sort x{*, over} -> {*, over} whole over`. With `descending=True`: `-1 * sort(-1 * x, over=h)`. The indices need an `op` line of their own, and for all of these see below |
+| the values of `torch.sort` | `sort(x, over=h)`, the smallest first, with the `op` line `op sort x{*, over} -> {*, over} whole over`. With `descending=True`: `-1 * sort(-1 * x, over=h)`, which still has NaN last, and PyTorch has it first. The indices need an `op` line of their own, and for all of these see below |
 | `erf`, `gelu` without `approximate="tanh"`, `x > 0` where it matters, `linalg.*`, `fft`, whole numbers divided (`//`, `%`) | An `op` line, below |
 | gradients, losses, optimizers | Not part of a model |
 | `scaled_dot_product_attention(…, dropout_p=…)`, `need_weights`, `past_key_values=None`, and other branches | Only the branch that runs. Write down which |

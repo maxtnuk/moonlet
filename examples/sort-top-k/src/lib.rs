@@ -39,12 +39,12 @@ fn over(op: &Op) -> Result<usize, Reason> {
 }
 
 
-/// Ascending. NaN comes last.
+/// Ascending. NaN comes last, also a negative one, as `inf - inf` is on x86: `total_cmp` alone puts it before −∞.
 pub fn sort(x: &Tensor, axis: usize) -> Tensor {
     let n = x.shape()[axis];
     along(x, axis, n, |line| {
         let mut line = line.to_vec();
-        line.sort_by(f64::total_cmp);
+        line.sort_by(|a, b| a.is_nan().cmp(&b.is_nan()).then(a.total_cmp(b)));
         line
     })
 }
@@ -95,7 +95,7 @@ fn write_sort(s: &Site) -> Result<String, Reason> {
 for o in 0..{outer} {{
     for s in 0..{step} {{
         let mut line: Vec<f64> = (0..{n}).map(|i| y[(o * {n} + i) * {step} + s]).collect();
-        line.sort_by(f64::total_cmp);
+        line.sort_by(|a, b| a.is_nan().cmp(&b.is_nan()).then(a.total_cmp(b)));
         for i in 0..{n} {{
             y[(o * {n} + i) * {step} + s] = line[i];
         }}
