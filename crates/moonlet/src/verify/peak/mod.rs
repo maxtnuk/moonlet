@@ -1,15 +1,25 @@
-//! Whether the values that exist at one moment fit into every memory (ME4).
+//! Whether the values that exist at one moment fit into every memory (ME4). SPEC 3.10 says what is counted.
 //!
-//! The lines are followed as they are done: loops over layers are written out before ([`crate::unroll`]), and the rounds of every other
-//! loop are gone through one after the other. SPEC 3.10 says what is counted.
+//! [`Filled`] is the same count for whoever wants to see every line, and not only the fullest one. [`busiest`] counts what a device needs if its lines
+//! overlap, which ME4 does not ask.
 //!
-//! [`Filled`] is the same count for whoever wants to see every line, and not only the fullest one. [`busiest`] counts what a device needs if its lines overlap,
-//! which ME4 does not ask.
+//! The files here show what they do with this program. On a device, y has 256 bytes and the others 128:
+//!
+//! ```text
+//! # program
+//! chip:ld1: load x ← ext → x : {h:64/chip} f32
+//! nvswitch:g1: all_gather x group=chip axis=h order=[0 1] → y : {h:64} f32 ^  after(chip:ld1)
+//! chip:e1: silu x[h/chip] → u : {h:64/chip} f32  after(chip:ld1)
+//! chip:e2: silu u[h/chip] → w : {h:64/chip} f32  after(chip:e1)
+//! return w, y
+//! ```
 
 mod beside;
 mod busy;
 mod filled;
 mod moments;
+#[cfg(test)]
+mod tables;
 mod walk;
 
 pub use busy::{busiest, Busiest};
@@ -30,13 +40,12 @@ use walk::{Spans, Step, Walk};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Peak {
     pub memory: Name,
-    /// The size of the memory in bytes.
+    /// Of the memory, in bytes.
     pub size: u64,
     /// What is used of it. `u64::MAX` if that is too much to count.
     pub bytes: u64,
     /// The line of the text during which it is used.
     pub line: usize,
-    /// The instruction on that line.
     pub at: InstrRef,
     /// The same with the number of the round in its name, if it is in a loop: `core:e1@0` for `core:e1@l`.
     pub round: InstrRef,
@@ -46,7 +55,6 @@ pub struct Peak {
     pub values: Vec<Held>,
 }
 
-/// Something in a memory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Held {
     pub value: ValueName,
@@ -66,7 +74,7 @@ impl Held {
         all
     }
 
-    /// The bytes on all devices that share the memory.
+    /// On all devices that share the memory.
     pub fn bytes(&self) -> u64 {
         self.each.saturating_mul(self.devices as u64)
     }
@@ -113,7 +121,7 @@ impl Peak {
         SystemFinding { rule: Rule::ME4, line: self.line, at: Some(self.at.clone()), detail }
     }
 
-    /// The line, as a message about it names it.
+    /// For messages.
     fn during(&self) -> String {
         if self.round == self.at { "this line".to_string() } else { self.round.to_string() }
     }

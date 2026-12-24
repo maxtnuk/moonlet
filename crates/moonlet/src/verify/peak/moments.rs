@@ -1,11 +1,19 @@
 //! Every moment that there can be in a program whose lines overlap.
 //!
 //! In each queue, the lines that are over are the first ones, so one number for each queue says which lines are over. Between two ends of lines, most is there when
-//! every line that can be on its way is on its way. So the numbers of the queues are enough to know the most that can be there:
+//! every line that can be on its way is on its way. So these numbers are enough to know the most that can be there. For the program in [`super`], whose queues
+//! are `ld1 e1 e2` and `g1`:
 //!
 //! ```text
-//! chip      m1 m2 | m3 m4         over: 2 and 0. m3 is on its way, and so is ar1 if it only waits for m1
-//! nvswitch  | ar1 ar2
+//! # moments
+//! over  on their way  there    bytes
+//! 0 0   ld1           x        128
+//! 1 0   e1 g1         x y u    512
+//! 2 0   e2 g1         x y u w  640
+//! 1 1   e1            x y u    512
+//! 3 0   g1            x y w    512
+//! 2 1   e2            y u w    512
+//! 3 1   ·             y w      384
 //! ```
 
 use super::beside::Overlap;
@@ -19,12 +27,11 @@ type Over = (usize, usize);
 /// More moments than this are not gone through. It takes less than a second.
 const MOST: usize = 1_000_000;
 
-/// The moment with most.
 pub(super) struct Moment {
     pub(super) bytes: u128,
     /// What is done then, as a step of the walk: what the device computes, if it does.
     pub(super) step: usize,
-    /// What is there, as places in the list of spans.
+    /// As places in the list of spans.
     pub(super) there: Vec<usize>,
 }
 
@@ -43,7 +50,7 @@ struct Turn {
     reads: Vec<usize>,
 }
 
-/// The lines of each queue, and the places of every line.
+/// The lines of each queue, and for each line its places in them: `[[0, 2, 3], [1]]` and `[[(0, 0)], [(1, 0)], [(0, 1)], [(0, 2)]]` for the program above.
 fn in_queues(lines: &[Queued]) -> (Vec<Vec<usize>>, Vec<Vec<Over>>) {
     let mut names = HashMap::from([(None, 0)]);
     let mut queues: Vec<Vec<usize>> = vec![vec![]];
@@ -90,7 +97,7 @@ fn turns(lines: &[Queued], overlap: &Overlap, spans: &[Span], memory: usize, pla
 }
 
 impl Turn {
-    /// `comes` says at which steps bytes come, and with a minus, go.
+    /// `comes`: 128 bytes that are there during steps 3 and 4 are `(3, 128)` and `(5, -128)`.
     fn add_most(&mut self, mut comes: Vec<(usize, i128)>) {
         comes.sort_unstable();
         let mut now = 0;
@@ -141,7 +148,6 @@ impl<'a> Queues<'a> {
         all.iter().all(|(q, n)| self.over(state, *q) >= *n)
     }
 
-    /// The lines that can be on their way.
     fn running(&self, state: u128) -> impl Iterator<Item = usize> {
         self.queues.iter().enumerate().filter_map(move |(q, lines)| {
             let k = *lines.get(self.over(state, q))?;
@@ -151,7 +157,7 @@ impl<'a> Queues<'a> {
         })
     }
 
-    /// The moment with most, or `None` if there are too many to go through.
+    /// `None` if there are too many moments to go through.
     pub(super) fn most(&self) -> Option<Moment> {
         self.most_of(MOST)
     }
@@ -191,7 +197,6 @@ impl<'a> Queues<'a> {
         Some(Moment { bytes: best, step: self.turns[*running.first()?].step, there })
     }
 
-    /// Whether a value is there while the `running` lines are on their way.
     fn is_there(&self, value: usize, state: u128, running: &[usize]) -> bool {
         let (s, users) = (&self.spans[value], &self.overlap.needs[value]);
         let by = &self.turns[users[0]];
@@ -208,6 +213,7 @@ impl<'a> Queues<'a> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tables::{block, example, queued};
     use super::super::walk::Walk;
     use super::*;
     use crate::SystemFile;
@@ -261,5 +267,33 @@ program
         let most = Queues::new(&queued, &overlap, &spans.all, 0).unwrap().most_of(limit)?;
         let there: Vec<String> = most.there.iter().map(|v| spans.all[*v].value.to_string()).collect();
         Some((most.bytes, steps[most.step].round.at().to_string(), there.join(" ")))
+    }
+
+    #[test]
+    fn the_table_at_the_top() {
+        let file = example();
+        let levels = file.levels(0).unwrap();
+        let count = |d: &crate::Digit| levels.count(d);
+        let lines = queued(&file);
+        let mut walk = Walk::new(&file.topology.memories, &count, 0);
+        let overlap = walk.queues(&lines, &file.sections[0].returns).unwrap();
+        let (_, spans) = walk.end(&[]);
+        let queues = Queues::new(&lines, &overlap, &spans.all, 0).unwrap();
+        let list = |all: Vec<String>| if all.is_empty() { "·".to_string() } else { all.join(" ") };
+        let table = block(include_str!("moments.rs"), "moments");
+        let mut most = 0;
+        for row in table.lines().skip(1) {
+            let cells: Vec<&str> = row.split("  ").map(str::trim).filter(|c| !c.is_empty()).collect();
+            let over: Vec<u128> = cells[0].split(' ').map(|n| n.parse().unwrap()).collect();
+            let state = over.iter().zip(&queues.ones).map(|(n, one)| n * one).sum();
+            let running: Vec<usize> = queues.running(state).collect();
+            let there: Vec<usize> = (0..overlap.needs.len()).filter(|v| queues.is_there(*v, state, &running)).collect();
+            let bytes = there.iter().map(|v| spans.all[*v].each as u128).sum::<u128>();
+            let names = (list(running.iter().map(|k| lines[*k].line.instr.id.to_string()).collect()), list(there.iter().map(|v| spans.all[*v].value.to_string()).collect()));
+            assert_eq!((names.0.as_str(), names.1.as_str(), bytes.to_string().as_str()), (cells[1], cells[2], cells[3]), "{row}");
+            most = most.max(bytes);
+        }
+        assert_eq!(queues.most_of(table.lines().count() - 1).unwrap().bytes, most, "and these are all moments");
+        assert!(queues.most_of(table.lines().count() - 2).is_none());
     }
 }
