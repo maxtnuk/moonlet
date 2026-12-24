@@ -66,7 +66,7 @@ A backend that does not have an instruction refuses the program before the run, 
 
 - **Executables.** `moonlet build` has only the standard instructions. A program of your own can add functions that write source for others, with `moonlet_codegen::Emitters` and `Sources::with`, as the example does.
 - **Rules that cannot be written** in an `op` line, for instructions like `lookup` or `pad`, are Rust functions: `OpDef::with_code` and `moonlet::ops::register`. Then every program that reads the file must register them, and the `moonlet` command cannot read it.
-- **Rounding.** `OpDef::with` can say more for the tools: that no number is rounded, as in `sort` (`exact`), so that `moonlet compare` allows no more than it needs to, and whose cells the result has (`cells_of`).
+- **Rounding.** `OpDef::with` can say more for the tools: that no number is rounded, as in `sort` (`exact`), so that `moonlet same` allows no more than it needs to, and whose cells the result has (`cells_of`).
 
 A [model](../crates/frontend/logical/README.md#operations-of-your-own) can have the same line, and then call `sort(x, over=…)`. `moonlet compile` places it by its definition and writes the line into the system file ([`strongest.logical.moonlet`](../examples/sort-top-k/models/strongest.logical.moonlet)). In Python, the definition stands [above a function](../crates/frontend/python/README.md#operations-of-your-own): `@op("x{*, over} -> {*, over} whole over")`.
 

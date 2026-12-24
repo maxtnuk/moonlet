@@ -431,7 +431,7 @@ fn output_that_nobody_reads_is_no_error() {
         (&["show", parts, "--text"], 0),
         (&["build", parts, "-o", &built], 0),
         (&["run", parts, "--inputs", s(&c.inputs), "--results", &results], 0),
-        (&["compare", s(&whole), s(&whole), "--random", "1"], 0),
+        (&["same", s(&whole), s(&whole), "--random", "1"], 0),
         (&["run", "--times", s(&whole), "--random", "1", "--repeat", "2"], 0),
         (&[], 2),
     ];

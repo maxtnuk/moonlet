@@ -91,7 +91,7 @@ impl Rounding {
         let verdict = match &why {
             Some(_) => Verdict::NothingProven,
             None if worst.is_some_and(|w| w.1 > allowed) => Verdict::Different,
-            None => Verdict::Same,
+            None => Verdict::LooksEqual,
         };
         Comparison { verdict, why, worst: worst.map(|w| cell(w.0)), allowed, same_bits: reference.same_bits(changed), hidden }
     }
@@ -106,7 +106,7 @@ const HIDDEN: usize = 100;
 /// The answer, from the weakest to the strongest: with several seeds or results, the largest counts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Verdict {
-    Same,
+    LooksEqual,
     NothingProven,
     Different,
 }
@@ -114,7 +114,7 @@ pub enum Verdict {
 impl Verdict {
     pub fn name(self) -> &'static str {
         match self {
-            Verdict::Same => "same",
+            Verdict::LooksEqual => "looks equal",
             Verdict::NothingProven => "nothing proven",
             Verdict::Different => "different",
         }
@@ -236,7 +236,7 @@ program
 
     #[test]
     fn rounding_is_the_same_and_more_is_not() {
-        assert_eq!(verdict(&[1.0, -2.0], &[1.0 + 1e-15, -2.0]), (Verdict::Same, None));
+        assert_eq!(verdict(&[1.0, -2.0], &[1.0 + 1e-15, -2.0]), (Verdict::LooksEqual, None));
         assert_eq!(verdict(&[1.0, -2.0], &[1.0 + 1e-9, -2.0]), (Verdict::Different, None));
         let c = F64.compare(&Tensor::new(vec![2, 2], vec![1.0, 2.0, 3.0, 4.0]), &Tensor::new(vec![2, 2], vec![1.0, 2.0, 3.5, 4.1]));
         assert_eq!(c.worst, Some(Cell { at: vec![1, 0], reference: 3.0, changed: 3.5 }));
@@ -258,7 +258,7 @@ program
             let (v, found) = verdict(a, b);
             assert!(v == Verdict::NothingProven && found.as_ref().is_some_and(|w| w.contains(why)), "{a:?}: {v:?} {found:?}");
         }
-        assert_eq!(verdict(&[2.0], &[2.0]).0, Verdict::Same);
+        assert_eq!(verdict(&[2.0], &[2.0]).0, Verdict::LooksEqual);
     }
 
     #[test]
@@ -278,9 +278,9 @@ program
             let c = F64.compare(&Tensor::new(vec![1000], a.to_vec()), &Tensor::new(vec![1000], b.to_vec()));
             (c.verdict, c.hidden)
         };
-        assert_eq!(hidden(&a, &b), (Verdict::Same, 1));
+        assert_eq!(hidden(&a, &b), (Verdict::LooksEqual, 1));
         // so little is only the rounding of the cells around
         (a[0], b[0]) = (1e-17, -3e-17);
-        assert_eq!(hidden(&a, &b), (Verdict::Same, 0));
+        assert_eq!(hidden(&a, &b), (Verdict::LooksEqual, 0));
     }
 }

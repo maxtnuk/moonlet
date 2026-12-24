@@ -114,7 +114,7 @@ fn times(system: &str, a: &Args) -> Result<bool, Error> {
     Ok(or_print(done).is_some())
 }
 
-/// Is one device. `moonlet compare` and `moonlet run --times` start it with an option of their own, which says what else to write.
+/// Is one device. `moonlet same` and `moonlet run --times` start it with an option of their own, which says what else to write.
 fn device_run(p: &Parts, device: usize, from: &Others, folders: &Folders, named: &BTreeMap<String, String>) -> Result<(), Error> {
     let program = || p.devices.get(device).map(|d| &d.program).ok_or(Error::NoDevice { devices: p.devices.len() });
     if let Some(values) = named.get(compare::VALUES) {

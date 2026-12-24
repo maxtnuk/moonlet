@@ -4,24 +4,24 @@ You changed an IR file, by hand or with a program, to make it faster. Does it st
 
 ## Are the values the same?
 
-`moonlet compare` runs a reference and a changed file with the same inputs and compares the results. Here `ffn` is split instead of `hidden`:
+`moonlet same` with two system files runs a reference and a changed file with the same inputs and compares the results. Here `ffn` is split instead of `hidden`:
 
 ```console
-$ moonlet compare examples/matmul-2-chips.system.moonlet examples/matmul-2-chips-ffn.system.moonlet --random 1
-seed 1: same
+$ moonlet same examples/matmul-2-chips.system.moonlet examples/matmul-2-chips-ffn.system.moonlet --random 1
+seed 1: looks equal
   largest difference 2.220446049250313e-16 at y[tok 7, ffn 5]: reference -1.8010417515160855, changed -1.8010417515160853; allowed 1.8845053754115683e-10
-{"result": "same", "why": null, "value": "y", "largest_difference": 2.220446049250313e-16, "at": {"seed": 1, "cell": {"tok": 7, "ffn": 5}, "reference": -1.8010417515160855, "changed": -1.8010417515160853}, "allowed": 1.8845053754115683e-10, "same_bits": false, "hidden_cells": 0, "first_different": null, "notes": [], "tolerance": 1e-10, "seeds": [1]}
+{"result": "looks equal", "why": null, "value": "y", "largest_difference": 2.220446049250313e-16, "at": {"seed": 1, "cell": {"tok": 7, "ffn": 5}, "reference": -1.8010417515160855, "changed": -1.8010417515160853}, "allowed": 1.8845053754115683e-10, "same_bits": false, "hidden_cells": 0, "first_different": null, "notes": [], "tolerance": 1e-10, "seeds": [1]}
 ```
 
-The last line has the same as JSON. The exit code is 0 only if the result is the same. A difference may be at most 10⁻¹⁰ of the largest cell of the reference, which leaves room for rounding (`--tolerance` sets another part). It is more if something is computed in a type with fewer digits, such as `bf16`.
+The last line has the same as JSON. The answer is `looks equal` and not `same`, because it is about these inputs only. The exit code is 0 only for `looks equal`. A difference may be at most 10⁻¹⁰ of the largest cell of the reference, which leaves room for rounding (`--tolerance` sets another part). It is more if something is computed in a type with fewer digits, such as `bf16`.
 
-[`two-products-wrong.system.moonlet`](../examples/two-products-wrong.system.moonlet) multiplies the wrong one of two values with the same type. All its types are right, so `check` finds no violation. `compare` does find it, and names the first value that differs:
+[`two-products-wrong.system.moonlet`](../examples/two-products-wrong.system.moonlet) multiplies the wrong one of two values with the same type. All its types are right, so `check` finds no violation. `same` does find it, and names the first value that differs:
 
 ```console
 $ moonlet check examples/two-products-wrong.system.moonlet | sed '$d'
 examples/two-products-wrong.system.moonlet: 9 instructions, 0 violations, 1 notes
   note RT1  nvswitch:ar1 (line 11): u is neither read nor returned (SPEC 6.2)
-$ moonlet compare examples/two-products.system.moonlet examples/two-products-wrong.system.moonlet --random 1 | sed '$d'
+$ moonlet same examples/two-products.system.moonlet examples/two-products-wrong.system.moonlet --random 1 | sed '$d'
 seed 1: different
   largest difference 3.5984578321582275 at y[tok 7, c 3]: reference 2.371087853219664, changed -1.2273699789385633; allowed 2.371087853219664e-10
 first value of the same name that differs: y, made by chip:m3 in the reference and chip:m3 in the changed file
@@ -29,7 +29,7 @@ first value of the same name that differs: y, made by chip:m3 in the reference a
   compared by name: 8 values besides the result; the same name is taken to mean the same value
 ```
 
-[Mistakes that people reported](../examples/reported-bugs/README.md) in other projects, written as small files: some are found by `check`, one only by `compare`, and one by neither.
+[Mistakes that people reported](../examples/reported-bugs/README.md) in other projects, written as small files: some are found by `check`, one only by running, and one by neither.
 
 - **Give several seeds,** `--random 1,2,3`, or inputs of your own with `--inputs <folder>`. An input that is the `ids` of a `lookup` gets numbers of rows. Random cells are between −1 and 1. In a wide model, the numbers before a `softmax` can then be so large that it only picks one cell, and a mistake there can be hidden. Use inputs of the usual size for such a model.
 - **What looks equal but proves nothing is not a success:** results that are all 0 or all the same, NaN in both, or no result because the two files have other inputs, axes or sizes. The answer is then `nothing proven` or `not compared`, with the reason, and the exit code is 1.
@@ -39,7 +39,7 @@ The [tools reference](tools-reference.md#comparing-two-systems) defines the tole
 
 ## Does it compute what the model says?
 
-If there is a model, `moonlet same` needs no reference and no inputs. It runs nothing, so it also works for a model that is too large to run here. It leaves out what only moves pieces, writes out what is left as expressions over the inputs, and compares them with those of the model that the placement names:
+If there is a model, give its placement instead of the reference. Then `moonlet same` needs no inputs. It runs nothing, so it also works for a model that is too large to run here. It leaves out what only moves pieces, writes out what is left as expressions over the inputs, and compares them with those of the model that the placement names:
 
 ```console
 $ moonlet same examples/two-products.place.moonlet examples/two-products.system.moonlet

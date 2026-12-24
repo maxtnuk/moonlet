@@ -140,10 +140,10 @@ True True
 The other placement gives the same for the second token, whose `S` is no longer zero:
 
 ```console
-$ moonlet compare heads.system.moonlet gathered.system.moonlet --inputs in | sed '$d'
-y: same
+$ moonlet same heads.system.moonlet gathered.system.moonlet --inputs in | sed '$d'
+y: looks equal
   largest difference 2.384185791015625e-7 at y[hidden 6]: reference 3.0746374130249023, changed 3.0746376514434814; allowed 0.00046761584405880744
-S.new: same
+S.new: looks equal
   largest difference 0.0 at S.new[head 0, key 0, val 0]: reference 2.586172342300415, changed 2.586172342300415; allowed 0.0001136438844972458, all bits are equal
 ```
 

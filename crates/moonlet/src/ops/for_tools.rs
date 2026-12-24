@@ -9,7 +9,7 @@ pub struct ForTools {
     /// Whether no number of the result is rounded, given what is read: they are only moved, picked or negated. Otherwise they count
     /// as computed. [`Kind::Load`](super::Kind::Load), `Send`, `Move` and `Loop` say what they do, so nobody asks them.
     ///
-    /// This is about digits: `moonlet compare` leaves room for the rounding of every element type that something is computed in. It is not
+    /// This is about digits: `moonlet same` leaves room for the rounding of every element type that something is computed in. It is not
     /// the same as `cells_of`: `rotate_half` rounds nothing but changes signs, and `convert` keeps the cells but rounds them.
     pub exact: bool,
     /// The operand (counted from 0) whose cells the result has, maybe in other places, fewer of them, converted, or with padding,

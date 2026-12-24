@@ -1,4 +1,4 @@
-//! `moonlet compare`: equal systems pass, wrong ones that the verifier accepts do not, and what proves nothing is not a success.
+//! `moonlet same` with two systems: equal systems pass, wrong ones that the verifier accepts do not, and what proves nothing is not a success.
 
 mod common;
 
@@ -41,10 +41,10 @@ program
   chip:m1: matmul embed[tok, hidden], W_lm[hidden, vocab] contract=hidden → lm_head : {tok:4, vocab:16} f64 ^  after(chip:e1, chip:ld3)
   return lm_head
 ";
-    compare("ids", one, VOCAB, &["--random", "1,2,3"]).is(0, "same");
+    compare("ids", one, VOCAB, &["--random", "1,2,3"]).is(0, "looks equal");
     // the table split in another order
     let other = VOCAB.replace("vocab:16/(chip·node), hidden:4}", "vocab:16/(node·chip), hidden:4}").replace("lookup E[vocab/(chip·node)", "lookup E[vocab/(node·chip)");
-    compare("ids-order", one, &other, &["--random", "1,2,3"]).is(0, "same");
+    compare("ids-order", one, &other, &["--random", "1,2,3"]).is(0, "looks equal");
     let wrong = one.replace("ids[tok] axis=vocab → embed :", "ids[tok] axis=vocab → e :").replace("  chip:m1: matmul", "  chip:e2: silu e[tok, hidden] → embed : {tok:4, hidden:4} f64 ^  after(chip:e1)\n  chip:m1: matmul").replace("after(chip:e1, chip:ld3)", "after(chip:e2, chip:ld3)");
     compare("ids-wrong", one, &wrong, &["--random", "1"]).is(1, "different");
     // ids that no input is: the first fraction stops the run
@@ -78,7 +78,7 @@ program train on chip[0]
         )
     };
     let lookup = file("lookup E[row, hidden], ids[tok] axis=row");
-    compare("ids-move", &lookup, &lookup, &["--random", "1,2"]).is(0, "same");
+    compare("ids-move", &lookup, &lookup, &["--random", "1,2"]).is(0, "looks equal");
     // here the reference only computes with them, but the changed file must be able to run
     let product = file("mul W[tok, hidden], n[tok]").replace("  chip:e1:", "  chip:c1: convert ids[tok] → n : {tok:4} f64 ^  after(pcie:mv1)\n  chip:e1:").replace("after(pcie:mv1, chip:ld1", "after(chip:c1, chip:ld1");
     compare("ids-changed", &product, &lookup, &["--random", "1,2"]).is(1, "different");
@@ -92,7 +92,7 @@ fn compare(name: &str, reference: &str, changed: &str, more: &[&str]) -> Answer 
     std::fs::write(&a, reference).unwrap();
     std::fs::write(&b, changed).unwrap();
     std::fs::create_dir(&tmp).unwrap();
-    let o = Command::new(MOONLET).args(["compare", s(&a), s(&b)]).args(more).env("TMPDIR", &tmp).output().unwrap();
+    let o = Command::new(MOONLET).args(["same", s(&a), s(&b)]).args(more).env("TMPDIR", &tmp).output().unwrap();
     assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 0);
     std::fs::remove_dir_all(&dir).unwrap();
     Answer { code: o.status.code().unwrap(), out: String::from_utf8(o.stdout).unwrap(), err: String::from_utf8(o.stderr).unwrap() }
@@ -127,11 +127,11 @@ program
 fn every_way_to_split_gives_the_same_values() {
     for name in PRODUCTS {
         let a = compare(name, &undivided(name), &system(name), &["--random", "1,2"]);
-        a.is(0, "same");
+        a.is(0, "looks equal");
         assert!(a.json().contains("\"seeds\": [1, 2]") && a.json().contains("\"first_different\": null"), "{}", a.out);
     }
     // hidden split against ffn split
-    compare("hidden-ffn", &system("hidden-chip"), &system("ffn-chip"), &["--random", "3"]).is(0, "same");
+    compare("hidden-ffn", &system("hidden-chip"), &system("ffn-chip"), &["--random", "3"]).is(0, "looks equal");
     // a program of its own for the CPU, and W split over ffn instead of hidden
     let other = PREP_TRAIN
         .replace("x : {tok:8, hidden:4/chip} f64  after(prep", "x : {tok:8, hidden:4} f64 ^  after(prep")
@@ -140,7 +140,7 @@ fn every_way_to_split_gives_the_same_values() {
         .replace("y.p : {tok:8, ffn:16} f64 +chip", "y.p : {tok:8, ffn:16/chip} f64")
         .replace("all_reduce y.p group=chip op=sum order=[0 1]", "all_gather y.p group=chip axis=ffn order=[0 1]");
     assert_ne!(other, PREP_TRAIN);
-    compare("sections", PREP_TRAIN, &other, &["--random", "4"]).is(0, "same");
+    compare("sections", PREP_TRAIN, &other, &["--random", "4"]).is(0, "looks equal");
 }
 
 /// y = x · V · W with `a` split. V2 has the type of V; what is made of it is not used.
@@ -178,9 +178,9 @@ fn wrong_programs_that_the_verifier_accepts_are_different(changes: &[(&str, &str
 }
 
 /// Each returned value is compared, and the answer is about the one that is furthest off.
-#[test_case(&[], 0, "same", ["y: same", "u: same", "v: same"]; "all")]
-#[test_case(&[STALE], 1, "different", ["y: different", "u: same", "v: same"]; "only the first")]
-#[test_case(&[("matmul x[tok, a/chip], V2[a/chip, b]", "matmul x[tok, a/chip], V[a/chip, b]"), ("f64 +chip  after(chip:ld1, chip:ld3)", "f64 +chip  after(chip:ld1, chip:ld2)")], 1, "different", ["y: same", "u: same", "v: different"]; "only the last")]
+#[test_case(&[], 0, "looks equal", ["y: looks equal", "u: looks equal", "v: looks equal"]; "all")]
+#[test_case(&[STALE], 1, "different", ["y: different", "u: looks equal", "v: looks equal"]; "only the first")]
+#[test_case(&[("matmul x[tok, a/chip], V2[a/chip, b]", "matmul x[tok, a/chip], V[a/chip, b]"), ("f64 +chip  after(chip:ld1, chip:ld3)", "f64 +chip  after(chip:ld1, chip:ld2)")], 1, "different", ["y: looks equal", "u: looks equal", "v: different"]; "only the last")]
 fn several_results(changes: &[(&str, &str)], code: i32, result: &str, want: [&str; 3]) {
     let returned = ("  return y\n", "  return y, u, v\n");
     let a = compare(&this_test(), &two(&[returned]), &two(&[changes, &[returned]].concat()), &["--random", "1"]);
@@ -195,7 +195,7 @@ fn several_results(changes: &[(&str, &str)], code: i32, result: &str, want: [&st
 /// Without the mistake, the other way to split is right.
 #[test]
 fn another_way_to_split_is_the_same() {
-    compare("right", TWO, &two(&SPLIT_OTHERWISE), &["--random", "1,2"]).is(0, "same");
+    compare("right", TWO, &two(&SPLIT_OTHERWISE), &["--random", "1,2"]).is(0, "looks equal");
 }
 
 /// Puts the instruction lines in the order that the reader asks for.
@@ -269,10 +269,10 @@ fn inputs_that_prove_nothing_are_not_a_success(x: fn(usize) -> f64, w: fn(usize)
 
 #[test]
 fn inputs_from_a_folder() {
-    run("numbers", &given("numbers", some, some)).is(0, "same");
+    run("numbers", &given("numbers", some, some)).is(0, "looks equal");
     // said, but no reason to refuse
     let answer = run("constant", &given("constant", |_| 1.0, some));
-    answer.is(0, "same");
+    answer.is(0, "looks equal");
     assert!(answer.json().contains("\"notes\": [\"every cell of the input x is 1, so cells taken from the wrong place would not show\"]"), "{}", answer.out);
     // an input is missing
     let dir = given("missing", some, some);
@@ -286,7 +286,7 @@ fn inputs_from_a_folder() {
 fn a_file_compared_with_itself() {
     let a = system("hidden-chip");
     let answer = compare("itself", &a, &a, &["--random", "1"]);
-    answer.is(0, "same");
+    answer.is(0, "looks equal");
     assert!(answer.json().contains("\"same_bits\": true") && answer.json().contains("the two files are the same text"), "{}", answer.out);
 }
 
@@ -311,10 +311,10 @@ fn wrong_use_is_an_error(args: &[&str]) {
 }
 
 /// The number that a norm adds is a part of what it computes, whether it is divided or not.
-#[test_case("1e-5", "1e-5", "same"; "1e-5 in both")]
-#[test_case("1e-6", "1e-6", "same"; "1e-6 in both")]
-#[test_case("0.1", "0.1", "same"; "a tenth in both")]
-#[test_case("1e-5", "0.00001", "same"; "one number in two forms")]
+#[test_case("1e-5", "1e-5", "looks equal"; "1e-5 in both")]
+#[test_case("1e-6", "1e-6", "looks equal"; "1e-6 in both")]
+#[test_case("0.1", "0.1", "looks equal"; "a tenth in both")]
+#[test_case("1e-5", "0.00001", "looks equal"; "one number in two forms")]
 #[test_case("1e-5", "1e-6", "different"; "small numbers")]
 #[test_case("1e-6", "0.1", "different"; "numbers far apart")]
 fn another_eps_is_different(a: &str, b: &str, result: &str) {
@@ -333,8 +333,8 @@ program
 ";
     let with = |text: &str, eps: &str| (assert!(text.contains("eps=1e-5")), text.replace("eps=1e-5", &format!("eps={eps}"))).1;
     let name = |k: usize| format!("{}-{k}", this_test());
-    compare(&name(1), &with(whole, a), &with(&divided, b), &["--random", "1,2"]).is((result != "same") as i32, result);
-    compare(&name(2), &with(whole, a), &with(whole, b), &["--random", "1"]).is((result != "same") as i32, result);
+    compare(&name(1), &with(whole, a), &with(&divided, b), &["--random", "1,2"]).is((result != "looks equal") as i32, result);
+    compare(&name(2), &with(whole, a), &with(whole, b), &["--random", "1"]).is((result != "looks equal") as i32, result);
 }
 
 /// Weights that are half a percent off, behind an instruction that only moves the `bf16` cells of an input. All that is computed is
@@ -410,7 +410,7 @@ fn compiled_systems_compute_the_same(chips: usize, lines: &str) {
     assert!(!whole.contains("nvswitch:"));
     let system = compile(chips, &format!("  chip: {lines}\n"));
     assert!(system.contains("nvswitch:"), "{system}");
-    compare(&this_test(), &whole, &system, &["--random", "1,2"]).is(0, "same");
+    compare(&this_test(), &whole, &system, &["--random", "1,2"]).is(0, "looks equal");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

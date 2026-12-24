@@ -567,11 +567,11 @@ fn an_input_with_padding() {
     assert_eq!(again.data(), [4.0, 8.0, 12.0, 16.0, 20.0, 24.0, 0.0, 0.0]);
     let wrong = run("wrong", &[4, 2], &[1.0; 8]).unwrap_err();
     assert!(wrong.contains("c.npy: axis 0 has 4 cells, and those after the first 3 are padding, which must be 0, but one is 1"), "{wrong}");
-    // `compare` reads the same folder
+    // `same` reads the same folder
     let system = dir.join("s.system.moonlet");
     std::fs::write(&system, &text).unwrap();
-    let (code, out, err) = moonlet(&["compare", s(&system), s(&system), "--inputs", s(&dir.join("again"))]);
-    assert!(code == 0 && out.lines().last().unwrap().contains("\"same\""), "{out}{err}");
+    let (code, out, err) = moonlet(&["same", s(&system), s(&system), "--inputs", s(&dir.join("again"))]);
+    assert!(code == 0 && out.lines().last().unwrap().contains("\"looks equal\""), "{out}{err}");
 }
 
 #[test]
@@ -645,7 +645,7 @@ fn other_memories_are_imitated() {
         s(&dir.join(name)).to_string()
     };
     let (with_file, without_file) = (file("with.system.moonlet", &with), file("without.system.moonlet", &without));
-    let (code, out, err) = moonlet(&["compare", &without_file, &with_file, "--random", "1,2", "--tolerance", "0"]);
+    let (code, out, err) = moonlet(&["same", &without_file, &with_file, "--random", "1,2", "--tolerance", "0"]);
     assert_eq!((code, err.as_str()), (0, NOTE), "{out}");
     assert!(out.lines().last().unwrap().contains("\"same_bits\": true") && !out.contains("ordinary"), "{out}");
     let (code, out, err) = moonlet(&["run", "--times", &with_file, "--random", "1", "--repeat", "1"]);

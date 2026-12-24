@@ -142,7 +142,7 @@ const FILES: &str = "  core:ld2: load W ← ext → W : {h:32/core, o:4} f32
   return y
 ";
 
-/// The last line that `moonlet compare` prints. It must find no difference that rounding does not explain.
+/// The last line that `moonlet same` prints. It must find no difference that rounding does not explain.
 fn compared(name: &str, whole: &str, rounds: &str, inputs: &[&str]) -> String {
     let dir = folder(&format!("pieces-{}", name.replace(' ', "-")));
     let file = |name: &str, lines: &str| {
@@ -151,7 +151,7 @@ fn compared(name: &str, whole: &str, rounds: &str, inputs: &[&str]) -> String {
         file.to_str().unwrap().to_string()
     };
     let (whole, rounds) = (file("whole.system.moonlet", whole), file("rounds.system.moonlet", rounds));
-    let (code, out, err) = moonlet(&[&["compare", &whole, &rounds], inputs].concat());
+    let (code, out, err) = moonlet(&[&["same", &whole, &rounds], inputs].concat());
     assert_eq!((code, err.as_str()), (0, ""), "{out}");
     out.lines().last().unwrap().to_string()
 }

@@ -1,4 +1,4 @@
-//! `moonlet compare`: whether a changed system still computes the values of a reference.
+//! `moonlet same` with two systems: whether a changed system still computes the values of a reference.
 
 use crate::error::Error;
 use crate::trial::{format, whole, Given, Inputs, Work};
@@ -39,7 +39,7 @@ struct Found {
 }
 
 impl Found {
-    /// Prints everything. `true` if the results are the same.
+    /// Prints everything. `true` if the results look equal.
     fn report(&self, head: &str) -> bool {
         for Pair { seed, result, comparison: c, .. } in &self.each {
             let of = &self.returns[*result];
@@ -53,7 +53,7 @@ impl Found {
                 let bits = if c.same_bits { ", all bits are equal" } else { "" };
                 println!("  largest difference {:?} at {}: reference {}, changed {}; allowed {:?}{bits}", w.difference(), w.name(&of.name, &of.ty), w.reference, w.changed, c.allowed);
             }
-            if c.hidden > 0 && c.verdict == Verdict::Same {
+            if c.hidden > 0 && c.verdict == Verdict::LooksEqual {
                 println!("  {} cells are off by more than the tolerance of their own size, and only within that of the largest cell", c.hidden);
             }
         }
@@ -88,11 +88,11 @@ impl Found {
             self.each.iter().map(|e| e.comparison.hidden).sum::<usize>(),
             list(self.notes.iter().map(|n| text(n))),
         );
-        c.verdict == Verdict::Same
+        c.verdict == Verdict::LooksEqual
     }
 }
 
-/// Compares two system files and prints what it found; the last line is JSON. `true` if the results are the same. An error is a
+/// Compares two system files and prints what it found; the last line is JSON. `true` if the results look equal. An error is a
 /// file that cannot be read.
 pub fn run(files: [&str; 2], inputs: &Inputs, tolerance: Option<f64>) -> Result<bool, Error> {
     let read = |f: &str| std::fs::read_to_string(f).map_err(Error::io(f));
