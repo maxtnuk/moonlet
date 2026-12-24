@@ -148,6 +148,8 @@ pub enum CarryError {
     NotReturned { input: String, result: String },
     #[error("this device returns {result}, but {input} is not one of its inputs, so {result} would be lost")]
     NotLoaded { input: String, result: String },
+    #[error("the lines read single entries of {input}, so the result {result} cannot take its place. Give {input} to every run")]
+    Entries { input: String, result: String },
     #[error("{input} is there twice")]
     Twice { input: String },
     #[error("{input} is loaded by {lines} lines, or in a loop, and only one line outside of loops can be left out")]

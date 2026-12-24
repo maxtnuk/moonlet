@@ -169,18 +169,6 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// LD1 · LD2.
-    fn load(&mut self, i: usize, got: &State) {
-        let ins = &self.all[i].instr;
-        if let Kind::Load { source, .. } = ins.op.kind() && *source != ins.out.name {
-            self.bad(i, Rule::LD1, format!("the output must have the name of the input, {source}, found {}", ins.out.name));
-        }
-        let padded = got.axes.iter().any(|a| a.size.is_padded());
-        if !got.partial.is_empty() || padded || !ins.after.is_empty() {
-            self.bad(i, Rule::LD2, format!("a load has no partial sum, padding or after: {}", ins.out.ty));
-        }
-    }
-
     /// Cutting a value that was loaded whole (SPEC 6.3).
     fn cut_loads(&mut self, i: usize) {
         for x in self.all[i].instr.op.written_axes() {

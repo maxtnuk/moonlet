@@ -26,7 +26,7 @@ pub(crate) struct Round<'a> {
 
 impl Round<'_> {
     /// The number that the round of the loop `name` has.
-    fn number(rounds: &[Round], name: &Name) -> Option<usize> {
+    pub fn number(rounds: &[Round], name: &Name) -> Option<usize> {
         rounds.iter().find(|r| r.name == name).map(|r| r.number)
     }
 

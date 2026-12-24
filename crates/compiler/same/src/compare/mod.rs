@@ -8,7 +8,7 @@ use crate::expr::{text, Expr, Exprs, Id, Lines, Model, Origin, MOVES};
 use crate::rounds::Written;
 use crate::{Answer, Difference, Same, Trusted, Unclear};
 use moonlet::ops::{Instructions, Kind};
-use moonlet::{Instr, Layer, Name, Op, Placed, System, Type, ValueName};
+use moonlet::{Instr, Layer, Loaded, Name, Op, Placed, System, Type, ValueName};
 use moonlet_logical::flat::Value;
 use moonlet_logical::{Ident, Pos, Problem};
 use std::collections::{HashMap, HashSet};
@@ -106,7 +106,7 @@ impl<'a> Comparison<'a> {
             return Ok(None);
         }
         match i.op.kind() {
-            Kind::Load { source, at: [] } => match self.load(source, &i.out.ty) {
+            Kind::Load { at: [], .. } => match self.load(i) {
                 Ok(id) => {
                     self.lines.values.insert(i.out.name.clone(), id);
                 }
@@ -203,13 +203,15 @@ impl<'a> Comparison<'a> {
         Ok(all)
     }
 
-    /// `W@2` is entry 2 of the only axis that the input `W` of the model has and the line does not.
-    fn load(&mut self, source: &ValueName, ty: &Type) -> Result<Id, Problem> {
+    /// `W@2` is entry 2 of the only axis that the input `W` of the model has and the line does not. With `W[layer:4=2, h]` the line names the axis, and
+    /// has to have all axes of the model.
+    fn load(&mut self, i: &Instr) -> Result<Id, Problem> {
+        let Loaded { source, ty, entry } = &i.loaded().expect("it is a load");
         let name = source.base.as_str();
-        let Some(i) = self.model.function.inputs.iter().find(|i| i.value.name == name) else {
+        let Some(input) = self.model.function.inputs.iter().find(|i| i.value.name == name) else {
             return Err(Problem::error(self.model.function.site.pos, format!("the system loads {source}, but the model has no input {name}")));
         };
-        let v = &i.value;
+        let v = &input.value;
         let size = |axis: &str, n: Option<usize>| n.or_else(|| self.model.flat.bounds.iter().find(|(a, _)| a == axis).map(|x| x.1));
         let mut want: Vec<(String, Option<usize>)> = v.axes.iter().map(|(a, n)| (a.clone(), size(a, *n))).collect();
         let have: Vec<(String, Option<usize>)> = ty.axes.iter().map(|a| (a.name.to_string(), a.size.actual().or(a.size.bound()))).collect();
@@ -218,12 +220,17 @@ impl<'a> Comparison<'a> {
         if let Some(Layer::Number(l)) = source.layer {
             let layer = want.iter().position(|(a, _)| !have.iter().any(|(b, _)| a == b));
             let Some(layer) = layer.map(|k| want.remove(k)).filter(|(_, n)| n.is_none_or(|n| l < n)) else {
-                return Err(Problem::error(i.site.pos, format!("the system loads {source}, but the model has no entry {l} of {v}")));
+                return Err(Problem::error(input.site.pos, format!("the system loads {source}, but the model has no entry {l} of {v}")));
             };
             id = self.exprs.add(Expr::select(whole, &layer.0, l, v.elem.to_string()));
         }
+        for (axis, at) in entry {
+            // the loops were written out
+            let Layer::Number(n) = at else { return Err(Problem::error(input.site.pos, format!("the system loads another entry of {source} in every round"))) };
+            id = self.exprs.add(Expr::select(id, ty.axes[*axis].name.as_str(), *n, v.elem.to_string()));
+        }
         if want != have || v.elem != ty.elem {
-            return Err(Problem::error(i.site.pos, format!("the system loads {source} : {ty}, but the model has {v}")));
+            return Err(Problem::error(input.site.pos, format!("the system loads {source} : {ty}, but the model has {v}")));
         }
         Ok(id)
     }

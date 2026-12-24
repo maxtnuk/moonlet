@@ -3,7 +3,7 @@
 use super::{keep, Axes, ForTools, Op, OpDef};
 use crate::error::DefinitionError;
 use crate::rule::Rule;
-use crate::types::{BinaryName, Carry, Coord, Digit, Hop, Name, Rounds, Type, ValueName};
+use crate::types::{BinaryName, Carry, Coord, Digit, FileAxis, Hop, Name, Rounds, Type, ValueName};
 use crate::verify::{Expected, Levels, Line, Transfer};
 use std::fmt;
 use std::ops::Deref;
@@ -55,8 +55,9 @@ pub trait Instruction: Send + Sync {
 /// instructions, `send` and `recv`. `move` joins two programs, which have rules of their own (SPEC 3.7). `loop` has
 /// lines inside of it. Any other exchange between devices is a [`Collective`], whatever each device sends in it.
 pub enum Kind<'a> {
-    /// Reads a value from outside. If `at` is not empty, only that device reads it.
-    Load { source: &'a ValueName, at: &'a [Coord] },
+    /// Reads a value from outside. If `file` is not empty, only one entry of some of its axes ([`Instr::loaded`](crate::Instr::loaded)). If `at` is
+    /// not empty, only that device reads it.
+    Load { source: &'a ValueName, file: &'a [FileAxis], at: &'a [Coord] },
     /// Every device by itself, from values that it holds.
     Compute,
     /// The devices of a group together.
@@ -121,8 +122,6 @@ pub struct Syntax {
     pub(crate) more: bool,
     /// Operands are written without axes.
     pub(crate) bare: bool,
-    /// What follows the operands. Only `load` has such a text.
-    pub(crate) tail: &'static str,
     /// In the order of the text.
     pub(crate) attrs: Vec<AttrDef>,
     pub(crate) results: usize,
@@ -138,6 +137,9 @@ pub(crate) struct AttrDef {
     /// The rule to report if it cannot be read, in the place of the usual one.
     pub(crate) rule: Option<Rule>,
 }
+
+/// Where a `load` gets its value from.
+pub(crate) const FROM_OUTSIDE: &str = " ← ext";
 
 /// What an attribute can be. Each kind is one variant of [`Attr`](super::Attr), where there are examples.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -169,6 +171,8 @@ pub enum AttrKind {
     ReduceOp,
     /// In which order a sum is made: `order=[[0 1] [2 3]]`, or `order=any`.
     ReduceOrder,
+    /// The axes of a file, and where the value comes from. Only in `load`.
+    File,
     /// Only in `load`.
     Coords,
     /// Only in `send`.
@@ -184,7 +188,7 @@ pub enum AttrKind {
 impl Syntax {
     /// `operands` values, written with their axes: `x[tok, hidden/chip]`.
     pub fn values(name: &str, operands: usize) -> Syntax {
-        Syntax { name: keep(name), operands, more: false, bare: false, tail: "", attrs: vec![], results: 1 }
+        Syntax { name: keep(name), operands, more: false, bare: false, attrs: vec![], results: 1 }
     }
 
     /// `operands` values, of which only the names are written. The line reads them as this device holds them, which is usual for communication.
@@ -218,6 +222,7 @@ impl Syntax {
     pub(crate) fn attr_under(mut self, rule: Option<Rule>, key: &str, kind: AttrKind) -> Syntax {
         let text = match kind {
             AttrKind::Hops => "", // it has three keys of its own
+            AttrKind::File => "",
             AttrKind::Rounds => "",
             AttrKind::Carry => " carry ",
             _ if key.is_empty() => " ",
@@ -262,7 +267,7 @@ impl Syntax {
         if self.attrs.iter().enumerate().any(|(i, a)| self.attrs[..i].iter().any(|b| b.key == a.key)) {
             return Some(DefinitionError::SameAttributes { name });
         }
-        let only = |k| matches!(k, AttrKind::Coords | AttrKind::Hops | AttrKind::Program | AttrKind::Rounds | AttrKind::Carry);
+        let only = |k| matches!(k, AttrKind::File | AttrKind::Coords | AttrKind::Hops | AttrKind::Program | AttrKind::Rounds | AttrKind::Carry);
         let a = self.attrs.iter().find(|a| only(a.kind))?;
         Some(DefinitionError::Reserved { name, kind: a.kind })
     }
@@ -272,8 +277,8 @@ impl Syntax {
 impl fmt::Display for Syntax {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         let value = if self.bare { "<value>" } else { "<value>[<axes>]" };
-        write!(f, "{}{}{}{}{}", self.name, self.gap(), vec![value; self.operands].join(", "), if self.more { ", …" } else { "" }, self.tail)?;
-        self.attrs.iter().try_for_each(|a| write!(f, "{}<{}>", a.text, format!("{:?}", a.kind).to_lowercase()))
+        write!(f, "{}{}{}{}", self.name, self.gap(), vec![value; self.operands].join(", "), if self.more { ", …" } else { "" })?;
+        self.attrs.iter().try_for_each(|a| if a.kind == AttrKind::File { write!(f, "{FROM_OUTSIDE}") } else { write!(f, "{}<{}>", a.text, format!("{:?}", a.kind).to_lowercase()) })
     }
 }
 

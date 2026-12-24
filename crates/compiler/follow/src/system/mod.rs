@@ -64,14 +64,37 @@ pub(crate) struct Exchange {
     pub(crate) padded: bool,
 }
 
+/// The one entry of an input that a line loads.
+pub(crate) struct EntryOf {
+    pub(crate) source: String,
+    /// The type of the whole input.
+    pub(crate) ty: Type,
+    /// The axes that the value does not have, by their numbers, and the entry.
+    pub(crate) entry: Vec<(usize, usize)>,
+}
+
+impl EntryOf {
+    /// The type of the whole input if the entry has this type, which is that of the `load` or of a `pad` after it.
+    pub(crate) fn whole_of(&self, entry: &Type) -> Type {
+        let mut own = entry.axes.iter();
+        let axes = self.ty.axes.iter().enumerate();
+        let axes = axes.map(|(k, a)| if self.entry.iter().any(|e| e.0 == k) { a } else { own.next().expect("the others are those of the value") });
+        Type { axes: axes.cloned().collect(), ..entry.clone() }
+    }
+}
+
 pub(crate) struct Program {
     pub(crate) whole: Whole,
     pub(crate) devices: usize,
     pub(crate) machine: Machine,
-    /// The inputs, by the name that the line loads.
+    /// What a run can name as an input: the whole input by the name that the line loads, and the entry that a line loads by the name of its value.
     pub(crate) loads: BTreeMap<String, Vec<(Id, Type)>>,
     /// The types that values have after a `pad`.
     pub(crate) padded: HashMap<Id, Vec<Type>>,
+    /// The names in `loads` that are entries.
+    pub(crate) entries: BTreeMap<String, EntryOf>,
+    /// The inputs that a run has to name itself, because some line loads all of it, or an entry whose value has the name of another input.
+    pub(crate) whole_inputs: BTreeSet<String>,
     /// In the order that all devices follow.
     pub(crate) exchanges: Vec<Exchange>,
     /// In the order of the text.
@@ -127,9 +150,19 @@ impl Program {
         kinds(&e.op, &e.elem).into_iter().filter_map(|elem| self.whole.find(Expr { elem: elem.into(), ..e.clone() })).collect()
     }
 
-    /// The names of all inputs that a device loads.
-    pub(crate) fn names_of(&self, device: usize) -> impl Iterator<Item = &String> {
-        self.loads.iter().filter(move |(_, l)| l.iter().any(|(_, ty)| self.holds(ty, device))).map(|l| l.0)
+    /// The names of all inputs that a device loads. A run can name the whole input of an entry or the entry: this has the one that is `given`, and the
+    /// entry if none is.
+    pub(crate) fn names_of(&self, device: usize, given: impl Fn(&str) -> bool) -> impl Iterator<Item = &String> {
+        let held = self.loads.iter().filter(move |(_, l)| l.iter().any(|(_, ty)| self.holds(ty, device))).map(|l| l.0);
+        held.filter(move |n| given(n) || match self.entries.get(*n) {
+            Some(e) => !given(&e.source),
+            None => self.whole_inputs.contains(*n),
+        })
+    }
+
+    /// Whether some line loads only an entry of this input.
+    pub(crate) fn has_entries(&self, input: &str) -> bool {
+        self.entries.values().any(|e| e.source == input)
     }
 
     /// The results that a device has, in the order of the text.
@@ -187,6 +220,7 @@ impl Program {
 mod tests {
     use super::*;
     use moonlet::System;
+    use test_case::test_case;
 
     fn program(lines: &str) -> Result<Program, Error> {
         let text = format!("topology\n  level chip device\n  level node = chip × 4  nvswitch bw=900\n\nprogram\n{lines}");
@@ -205,10 +239,30 @@ mod tests {
     #[test]
     fn values_that_only_some_devices_have() {
         let p = program("  chip:ld1: load x ← ext → x : {t:4} f32 @chip:0\n  nvswitch:sd1: send x group=chip from=0 to=2 → y : {t:4} f32 @chip:2  after(chip:ld1)\n  chip:ld2: load w ← ext → w : {t:4} f32 @chip:2\n  chip:e1: mul y[t], w[t] → z : {t:4} f32 @chip:2  after(nvswitch:sd1, chip:ld2)\n  return x, z\n").unwrap();
-        assert_eq!([0, 1, 2].map(|d| p.names_of(d).cloned().collect::<Vec<_>>()), [vec!["x".to_string()], vec![], vec!["w".into()]]);
+        assert_eq!([0, 1, 2].map(|d| p.names_of(d, |_| false).cloned().collect::<Vec<_>>()), [vec!["x".to_string()], vec![], vec!["w".into()]]);
         assert_eq!([0, 1, 2].map(|d| p.returned(d).iter().map(|r| r.1.to_string()).collect::<Vec<_>>()), [vec!["x".to_string()], vec![], vec!["z".into()]]);
         // the two others have nothing to do
         assert_eq!(p.exchanges[0].groups, [vec![0, 2], vec![], vec![0, 2], vec![]]);
+    }
+
+    /// Chip 0 has entry 0 of `w`, chip 1 has entry 1, and `v` is read whole too.
+    #[test_case("" => ["v v@0 w@0", "v w@1"]; "nothing is given")]
+    #[test_case("w v" => ["v w", "v w"]; "whole inputs")]
+    #[test_case("w@0 w@1 v v@0" => ["v v@0 w@0", "v w@1"]; "entries")]
+    #[test_case("w@0" => ["v v@0 w@0", "v w@1"]; "one entry")]
+    fn what_a_run_has_to_name(given: &str) -> [String; 2] {
+        let lines = "  chip:ld1: load w[layer:2=0, h] ← ext → w@0 : {h:4} f32 @chip:0\n  chip:ld2: load w[layer:2=1, h] ← ext → w@1 : {h:4} f32 @chip:1\n  chip:ld3: load v ← ext → v : {layer:2, h:4} f32 ^\n  chip:ld4: load v[layer:2=0, h] ← ext → v@0 : {h:4} f32 @chip:0\n  return w@0, w@1, v, v@0\n";
+        let p = program(lines).unwrap();
+        [0, 1].map(|d| p.names_of(d, |n| given.split(' ').any(|g| g == n)).cloned().collect::<Vec<_>>().join(" "))
+    }
+
+    /// The value of the second line has the name of the input that the first one reads, so a run cannot name that entry.
+    #[test]
+    fn an_entry_with_the_name_of_an_input() {
+        let p = program("  chip:ld1: load v[layer:2=0, h] ← ext → a : {h:4} f32 ^\n  chip:ld2: load w[layer:2=1, h] ← ext → v : {h:4} f32 ^\n  chip:ld3: load w[layer:2=0, h] ← ext → b : {h:4} f32 ^\n  return a, v, b\n").unwrap();
+        assert_eq!(p.names_of(0, |_| false).cloned().collect::<Vec<_>>(), ["a", "b", "w"]);
+        assert_eq!(p.loaded("v", 0).iter().map(|l| l.1.to_string()).collect::<Vec<_>>(), ["{layer:2, h:4} f32 ^"]);
+        assert_eq!(p.loads["w"].len(), 1, "two lines read the same input");
     }
 
     #[test]

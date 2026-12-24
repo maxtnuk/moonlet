@@ -4,7 +4,7 @@ use super::{AttrDef, AttrKind, Def, find, Kind, REST};
 use crate::ir::decimal::Decimal;
 use crate::error::OpError;
 use crate::ir::order::ReduceOrder;
-use crate::types::{Carry, Coord, Hop, Name, Operand, Range, ReduceGroup, ReduceOp, Rounds, ValueName};
+use crate::types::{Carry, Coord, FileAxis, Hop, Name, Operand, Range, ReduceGroup, ReduceOp, Rounds, ValueName};
 
 /// What a line does: an instruction with its operands and attributes, which always fit its [`Syntax`](super::Syntax).
 #[derive(Debug, Clone)]
@@ -57,6 +57,8 @@ pub enum Attr {
     ReduceOp(ReduceOp),
     /// `order=[0 1 2 3]` of a sum.
     ReduceOrder(ReduceOrder),
+    /// `[layer:4=0, h]`: the axes of the file, if only one entry of some of them is read. Not written if it is empty. Only in `load`.
+    File(Vec<FileAxis>),
     /// `at=node:0,chip:0`. Not written if it is empty. Only in `load`.
     Coords(Vec<Coord>),
     /// `group=pod·node from=0·1 to=1·0`. Only in `send`.
@@ -74,6 +76,11 @@ impl Op {
     /// Attributes are in the order of the text.
     pub fn new(name: &str, operands: Vec<Operand>, attrs: Vec<Attr>) -> Result<Op, OpError> {
         Op::of(find(name).ok_or_else(|| OpError::Unknown { name: name.to_string() })?, operands, attrs)
+    }
+
+    /// `load x ← ext`, or `load x[layer:4=0, h] ← ext`, if `file` has the axes of the file.
+    pub fn load(source: ValueName, file: Vec<FileAxis>) -> Result<Op, OpError> {
+        Op::new("load", vec![Operand { value: source, axes: vec![] }], vec![Attr::File(file), Attr::Coords(vec![])])
     }
 
     /// Like [`Op::new`], for an instruction that a file defines.

@@ -5,10 +5,10 @@ use super::words::{kept, say, shapes, DONE, READ, RUN};
 use crate::launch::Started;
 use crate::one::STOP_ON_EOF;
 use crate::{Error, Parts, Planned, Start};
-use moonlet::{Sizes, Type, Value};
-use moonlet_runtime::{whole_shape, Carry, CodecError, Device, Format, Needed, Steps, Tensor, Unsupported};
-use moonlet_tcp::Talk;
-use std::collections::BTreeMap;
+use moonlet::{at_entry, Sizes, Type, Value};
+use moonlet_runtime::{block, whole_shape, Carry, CodecError, Device, Format, Needed, Steps, Tensor, Unsupported};
+use moonlet_tcp::{Talk, TcpError};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Duration;
@@ -69,9 +69,11 @@ pub enum StepsError {
 }
 
 impl Parts {
-    /// The results that are the next value of an input, by their names: `kc.new` is the next `kc`.
+    /// The results that are the next value of an input, by their names: `kc.new` is the next `kc`. Not one whose entries are read by themselves, because
+    /// no result can take its place.
     pub fn carried(&self) -> Vec<Carry> {
-        let inputs = self.inputs();
+        let mut inputs = self.inputs();
+        self.entries().iter().for_each(|name| drop(inputs.remove(name)));
         let pair = |v: &Value| {
             let result = v.name.to_string();
             let input = result.strip_suffix(".new").filter(|i| inputs.contains_key(*i))?.to_string();
@@ -81,13 +83,18 @@ impl Parts {
     }
 
     fn inputs(&self) -> BTreeMap<String, Type> {
-        self.devices.iter().flat_map(|d| d.program.loads()).map(|(_, name, ty)| (name, ty.clone())).collect()
+        self.devices.iter().flat_map(|d| d.program.loads()).map(|r| (r.input, r.ty)).collect()
+    }
+
+    /// The inputs of which some line reads single entries.
+    fn entries(&self) -> BTreeSet<String> {
+        self.devices.iter().flat_map(|d| d.program.loads()).filter(|r| !r.entry.is_empty()).map(|r| r.input).collect()
     }
 
     /// The inputs that a program pads as soon as it has loaded them, with the type that they then have. Their files can have this padding already.
     pub fn padded(&self) -> BTreeMap<String, Type> {
         let programs = self.devices.iter().map(|d| &d.program);
-        programs.flat_map(|p| p.loads().into_iter().filter_map(|(k, name, _)| Some((name, p.padded(k).last()?.ty.clone())))).collect()
+        programs.flat_map(|p| p.loads().into_iter().filter_map(|r| Some((r.input, p.padded_input(r.step)?)))).collect()
     }
 
     /// Starts all devices on this computer, as [`Parts::run_all_with`] does, and returns when they have met. They wait for [`Running::run`].
@@ -277,6 +284,9 @@ impl Running<'_> {
         for t in &mut self.talks {
             let _ = t.tell(&say(READ, input.to_string()));
         }
+        if self.parts.entries().contains(input) {
+            return self.asked_entries(input);
+        }
         let mut found = vec![];
         for device in 0..self.parts.devices.len() {
             found.extend(self.value(device, input)?.map(|bytes| (device, bytes)));
@@ -286,6 +296,27 @@ impl Running<'_> {
         let place = place.filter_map(|ty| ty.ok().flatten()).next().unwrap_or(&self.inputs[input]);
         let x = self.whole(place, found)?;
         Ok(x.part(&whole_shape(&self.inputs[input]).map_err(moonlet_runtime::Error::from)?.into_iter().map(|n| 0..n).collect::<Vec<_>>()).into_owned())
+    }
+
+    /// Every device gives the entries that it has, one after the other.
+    fn asked_entries(&mut self, input: &str) -> Result<Tensor, Error> {
+        let mut x = Tensor::full(whole_shape(&self.inputs[input]).map_err(moonlet_runtime::Error::from)?, 0.0);
+        for device in 0..self.parts.devices.len() {
+            let mut reads = self.parts.devices[device].program.loads();
+            reads.retain(|r| r.input == input);
+            if reads.is_empty() && self.value(device, input)?.is_some() {
+                return Err(TcpError::Unexpected { device, what: "an input that it does not read" }.into());
+            }
+            for r in reads {
+                let bytes = self.value(device, input)?.ok_or(Error::NothingReturned)?;
+                let program = &self.parts.devices[device].program;
+                let own = block(&program.machine, &r.ty, program.local(device).map_err(moonlet_runtime::Error::from)?).map_err(moonlet_runtime::Error::from)?;
+                let cells = at_entry(own, &r.entry);
+                let piece = Format::on(self.backend, &r.ty)?.decode(&bytes, &cells.iter().map(|c| c.len()).collect::<Vec<_>>())?;
+                x.put(&cells.iter().map(|c| c.start).collect::<Vec<_>>(), &piece);
+            }
+        }
+        Ok(x)
     }
 
     fn alive(&self) -> Result<(), StepsError> {

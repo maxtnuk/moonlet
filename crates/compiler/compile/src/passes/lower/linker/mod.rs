@@ -260,10 +260,10 @@ mod tests {
     use super::*;
     use crate::passes::testing::{context, looped};
     use crate::plan::shape::local;
-    use moonlet::{Attr, Op, Operand, Topology};
+    use moonlet::{Op, Topology};
 
     fn line(id: (Series, usize)) -> Line {
-        let op = Op::new("load", vec![Operand { value: local(&Name::new("x").unwrap()), axes: vec![] }], vec![Attr::Coords(vec![])]).unwrap();
+        let op = Op::load(local(&Name::new("x").unwrap()), vec![]).unwrap();
         Line { binary: BinaryName::new("chip").unwrap(), id, op, reads: vec![], makes: vec![] }
     }
 

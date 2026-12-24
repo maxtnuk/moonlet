@@ -10,6 +10,7 @@ mod text;
 mod uses;
 
 pub use plan::{PlanLine, RunPlan};
+pub use uses::Reads;
 
 use crate::{Crew, Error, Fingerprint, Machine};
 use moonlet::ops::Kind;

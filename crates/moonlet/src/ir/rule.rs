@@ -11,7 +11,7 @@ pub enum Rule {
     // 3.2 operands
     O1, O2, O3, O4,
     // 3.3 compute instructions
-    LD1, LD2,
+    LD1, LD2, LD4, LD5,
     // those that the axis rules describe, standard or defined in a file, and what two of them ask for besides
     OP1, OP2, PM3, SL1,
     // those with a rule in code

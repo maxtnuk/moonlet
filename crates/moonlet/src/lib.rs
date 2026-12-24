@@ -72,6 +72,7 @@ pub use ir::decimal::Decimal;
 pub use ir::order::{Addend, ReduceOrder};
 pub use ir::{rule, types};
 pub use ops::{Attr, Op, OpDef};
+pub use program::inputs::{at_entry, without_entry, Loaded};
 pub use program::{sections, sizes, system, unroll};
 pub use sections::{Group, Head, Section, Span, SystemFile};
 pub use sizes::{Sizes, SizesError};

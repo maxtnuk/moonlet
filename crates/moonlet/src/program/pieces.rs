@@ -3,7 +3,7 @@
 
 use crate::ops::Kind;
 use crate::system::Placed;
-use crate::types::{Body, Carry, Digit, Instr, Layer, MarkKind, Name, Operand, Type, ValueName};
+use crate::types::{Body, Carry, Digit, FileAxis, Instr, Layer, MarkKind, Name, Operand, Type, ValueName};
 use std::collections::{BTreeSet, HashMap};
 
 impl Type {
@@ -22,6 +22,13 @@ impl Instr {
     /// Whether it is a loop whose rounds make pieces of a value or parts of a sum.
     pub(super) fn makes_pieces(&self) -> bool {
         matches!(self.op.kind(), Kind::Loop { rounds, .. } if self.bodies.iter().any(|b| b.makes_pieces(&rounds.name)))
+    }
+
+    /// The loops of which a `load` reads another input, or another entry, in every round.
+    pub(crate) fn rounds_loaded(&self) -> impl Iterator<Item = &Name> {
+        let (source, file) = if let Kind::Load { source, file, .. } = self.op.kind() { (Some(source), file) } else { (None, &[][..]) };
+        let entries = file.iter().filter_map(|a| if let FileAxis::One { at, .. } = a { Some(at) } else { None });
+        source.and_then(|v| v.layer.as_ref()).into_iter().chain(entries).filter_map(|l| if let Layer::Loop(l) = l { Some(l) } else { None })
     }
 
     /// What a line takes a piece of, or a part of a sum, and the digits that do it: the brackets around an operand say more than its type
@@ -105,8 +112,7 @@ impl<'a> Changing<'a> {
 
     /// The loops of which the results of a line that is not a loop are other ones in every round.
     fn of_line(&self, i: &'a Instr, loops: &[&'a Name]) -> BTreeSet<&'a Name> {
-        let source = if let Kind::Load { source, .. } = i.op.kind() { source.layer.as_ref() } else { None };
-        let named = source.and_then(|l| if let Layer::Loop(l) = l { Some(l) } else { None });
+        let named = i.rounds_loaded();
         let split = i.digits().map(|d| &d.level).filter(|n| loops.contains(n));
         i.op.inputs().into_iter().filter_map(|v| self.0.get(v)).flatten().copied().chain(named).chain(split).collect()
     }

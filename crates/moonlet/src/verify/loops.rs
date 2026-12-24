@@ -7,7 +7,7 @@
 use super::{join, same_set, Checker, Marks, Rule, State, SystemReport};
 use crate::ops::Kind;
 use crate::program::pieces::Changing;
-use crate::types::{Axis, BinaryName, Body, Coord, Digit, Instr, InstrId, InstrRef, Layer, Name, OperandAxis, Rounds, Type, Value, ValueName};
+use crate::types::{Axis, BinaryName, Body, Coord, Digit, FileAxis, Instr, InstrId, InstrRef, Layer, Name, OperandAxis, Rounds, Type, Value, ValueName};
 use crate::program::lines::Lines;
 use crate::program::parts::Part;
 use crate::system::Placed;
@@ -88,6 +88,16 @@ impl<'a> Checker<'a> {
             let layers = std::iter::once(&ins.id.layer).chain(ins.outs().map(|o| &o.name.layer)).chain(ins.op.inputs().into_iter().map(|v| &v.layer));
             if let Some(l) = layers.filter_map(|l| self.stray(l)).next() {
                 self.bad(i, Rule::LP2, format!("@{l} is the round of a loop {l}, but this line is not inside of one"));
+            }
+            if let Kind::Load { source, file, .. } = ins.op.kind() && !file.is_empty() {
+                if let Some(l) = self.stray(&source.layer) {
+                    self.bad(i, Rule::LP2, format!("@{l} is the round of a loop {l}, but this line is not inside of one"));
+                }
+                let of = |a: &'a FileAxis| if let FileAxis::One { at: Layer::Loop(l), .. } = a { Some((a, l)) } else { None };
+                let strays: Vec<_> = file.iter().filter_map(of).filter(|(_, l)| self.round(l).is_none()).collect();
+                for (a, l) in strays {
+                    self.bad(i, Rule::LP2, format!("{a} is the entry of a round of a loop {l}, but this line is not inside of one"));
+                }
             }
             let Some(owner) = self.inside.as_ref().map(|n| n.owner) else { continue };
             if let Some(o) = ins.outs().find(|o| !same_set(&o.ty.owner, owner)) {
@@ -234,7 +244,7 @@ impl<'a> Checker<'a> {
             for (v, by) in ins.cuts(|v| self.made(v)) {
                 let new = |n: &Name| match ins.op.kind() {
                     // the result has the name of the input, which is not a value of the program
-                    Kind::Load { .. } => v.layer == Some(Layer::Loop(n.clone())),
+                    Kind::Load { .. } => ins.rounds_loaded().any(|l| l == n),
                     _ => known.has(v, n),
                 };
                 let Some(n) = by.iter().map(|d| &d.level).find(|n| new(n)) else { continue };

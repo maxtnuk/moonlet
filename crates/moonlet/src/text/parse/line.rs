@@ -5,11 +5,11 @@ use super::types::{axis_name, binary_name, coord, digit, instr_id, instr_ref, no
 use crate::ir::decimal::Decimal;
 use crate::dtype::DTypes;
 use crate::error::OpError;
-use crate::ops::{Attr, AttrDef, AttrKind, Def, Instructions, Kind, Op, OpDef};
+use crate::ops::{Attr, AttrDef, AttrKind, Def, Instructions, Kind, Op, OpDef, FROM_OUTSIDE};
 use crate::ir::order::{Addend, ReduceOrder};
 use crate::rule::Rule;
 use crate::system::Placed;
-use crate::types::{Bound, Carry, Cond, Hop, Instr, Name, Operand, Range, ReduceGroup, ReduceOp, Rounds, Value};
+use crate::types::{Bound, Carry, Cond, FileAxis, Hop, Instr, Layer, Name, Operand, Range, ReduceGroup, ReduceOp, Rounds, Value};
 use std::sync::Arc;
 use winnow::seq;
 use winnow::combinator::{alt, cut_err, delimited, opt, preceded, repeat, terminated};
@@ -87,7 +87,6 @@ fn fields(def: Def, i: &mut &str) -> Res<Op> {
         }
         operands.push(if s.bare { value_name.map(|value| Operand { value, axes: vec![] }).parse_next(i)? } else { operand(i)? });
     }
-    text(s.tail).parse_next(i)?;
     let mut attrs = vec![];
     for a in &s.attrs {
         if let Some((key, field)) = s.surplus(a, i) {
@@ -101,6 +100,7 @@ fn fields(def: Def, i: &mut &str) -> Res<Op> {
 fn attr(a: &AttrDef, i: &mut &str) -> Res<Attr> {
     match a.kind {
         AttrKind::Coords => return after(a.text, list(",", coord)).map(|at| Attr::Coords(at.unwrap_or_default())).parse_next(i),
+        AttrKind::File => return terminated(file, text(FROM_OUTSIDE)).map(Attr::File).parse_next(i),
         AttrKind::Hops => return hops(i).map(Attr::Hops),
         AttrKind::Carry => {
             let one = |i: &mut _| seq!(Carry { name: value_name, _: text("="), first: value_name }).parse_next(i);
@@ -137,8 +137,30 @@ fn attr(a: &AttrDef, i: &mut &str) -> Res<Attr> {
         AttrKind::ReduceOrder => reduce_order(i).map(Attr::ReduceOrder),
         AttrKind::Program => name("the name of a program").map(Attr::Program).parse_next(i),
         AttrKind::Rounds => rounds(i).map(Attr::Rounds),
-        AttrKind::Coords | AttrKind::Hops | AttrKind::Carry => unreachable!("read above"),
+        AttrKind::File | AttrKind::Coords | AttrKind::Hops | AttrKind::Carry => unreachable!("read above"),
     }
+}
+
+/// `[layer:4=0, h]`, or nothing.
+fn file(i: &mut &str) -> Res<Vec<FileAxis>> {
+    let at = *i;
+    let one = |i: &mut _| {
+        let name = axis_name(i)?;
+        match after(":", (num, text("="), layer)).parse_next(i)? {
+            Some((size, _, at)) => Ok(FileAxis::One { name, size, at }),
+            None => Ok(FileAxis::All(name)),
+        }
+    };
+    let axes = after("[", terminated(list(", ", one), text("]"))).parse_next(i)?.unwrap_or_default();
+    if !axes.is_empty() && axes.iter().all(|a| matches!(a, FileAxis::All(_))) {
+        return not(at, Rule::F1, "a load of a whole input is written without brackets; one entry of an axis is read with [<axis>:<size>=<number>, …]".to_string());
+    }
+    Ok(axes)
+}
+
+/// The number of an entry, or the loop whose round has that number.
+fn layer(i: &mut &str) -> Res<Layer> {
+    if i.starts_with(|c: char| c.is_ascii_digit()) { num.map(Layer::Number).parse_next(i) } else { name("the number of an entry, or the name of a loop").map(Layer::Loop).parse_next(i) }
 }
 
 /// `any`, `[0 1 2 3]` or `[[0 1] [2 3]]`.

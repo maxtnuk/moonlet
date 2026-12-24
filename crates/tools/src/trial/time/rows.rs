@@ -110,7 +110,7 @@ pub struct TimeRow<'a> {
 impl Times {
     /// The lines of the program `p` on the device that wrote this.
     pub fn lines(&self, p: &DeviceProgram, device: usize) -> Result<Vec<Timed>, Error> {
-        let files: Vec<_> = p.loads().into_iter().map(|l| l.0).collect();
+        let files: Vec<_> = p.loads().into_iter().map(|r| r.step).collect();
         let values = p.values();
         let line = |(k, s): (usize, &moonlet_split::Step)| {
             let group = p.members_with(s, device, &values)?.unwrap_or_default();

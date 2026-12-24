@@ -1,6 +1,6 @@
 //! How a [`Program`] is made from the text of a system.
 
-use moonlet::{InstrRef, System, ValueName};
+use moonlet::{Instr, InstrRef, Loaded, System, ValueName};
 use moonlet::dtype::Precision;
 use moonlet::ops::{Instructions, Kind};
 use moonlet_same::Whole;
@@ -10,7 +10,7 @@ use crate::Error;
 use crate::cells::number::number_of;
 use crate::log::Log;
 use crate::piece::digit::{Digit, Fixed};
-use crate::system::{Exchange, Moves, Program};
+use crate::system::{EntryOf, Exchange, Moves, Program};
 use crate::system::chains::Chains;
 use crate::system::points::blind;
 use crate::system::tables::Tables;
@@ -29,6 +29,39 @@ impl Error {
 }
 
 impl Program {
+    /// Notes what a run can name for this `load`.
+    fn load(&mut self, i: &Instr, sources: &HashSet<String>) {
+        let id = self.whole.value(&i.out.name).expect("a load is an expression");
+        let Loaded { source, mut ty, .. } = i.loaded().expect("it is a load");
+        let entry = i.loaded().and_then(|l| l.numbers()).expect("the loops are written out");
+        let name = source.to_string();
+        if entry.is_empty() {
+            self.loads.entry(name.clone()).or_default().push((id, ty));
+            self.whole_inputs.insert(name);
+            return;
+        }
+        let (whole, mut of, mut without) = (ty.clone(), id, vec![]);
+        // the expression is one `select` for each entry, the last one outside
+        for (axis, _) in entry.iter().rev() {
+            of = self.whole.all()[of].reads[0];
+            without.push(*axis);
+            ty.axes = whole.axes.iter().enumerate().filter(|(k, _)| !entry.iter().any(|e| e.0 == *k) || without.contains(k)).map(|a| a.1.clone()).collect();
+            self.names.entry(of).or_default().push((source.clone(), ty.clone()));
+        }
+        let all = self.loads.entry(name.clone()).or_default();
+        // several lines load entries of one input
+        if !all.contains(&(of, whole.clone())) {
+            all.push((of, whole.clone()));
+        }
+        let value = i.out.name.to_string();
+        if sources.contains(&value) {
+            self.whole_inputs.insert(name);
+        } else {
+            self.loads.entry(value.clone()).or_default().push((id, i.out.ty.clone()));
+            self.entries.insert(value, EntryOf { source: name, ty: whole, entry });
+        }
+    }
+
     pub(crate) fn of(system: &System, known: &Instructions) -> Result<Program, Error> {
         let system = system.clone().unroll()?;
         let whole = Whole::of(&system, known)?;
@@ -45,6 +78,8 @@ impl Program {
             devices: programs.len(),
             loads: BTreeMap::new(),
             padded: HashMap::new(),
+            entries: BTreeMap::new(),
+            whole_inputs: BTreeSet::new(),
             exchanges: vec![],
             returns: vec![],
             lines: vec![],
@@ -67,6 +102,7 @@ impl Program {
             whole,
             machine,
         };
+        let sources: HashSet<String> = system.program.instrs.iter().filter_map(|l| Some(l.instr.loaded()?.source.to_string())).collect();
         for placed in &system.program.instrs {
             let i = &placed.instr;
             let line = InstrRef { section: None, binary: placed.binary.clone(), id: i.id.clone() };
@@ -88,13 +124,16 @@ impl Program {
                 // the same expression as what it reads, so that this is an input only if that is one
                 let id = p.whole.value(&i.out.name).expect("every value of a system is an expression");
                 p.padded.entry(id).or_default().push(i.out.ty.clone());
+                let of = p.entries.iter().find(|(value, _)| p.loads[*value].iter().any(|l| l.0 == id));
+                if let Some((whole, input)) = of.and_then(|(_, e)| Some((e.whole_of(&i.out.ty), p.loads.get(&e.source)?.last()?.0))) {
+                    p.padded.entry(input).or_default().push(whole);
+                }
             }
             p.add_line(i);
             let moves = match (i.op.kind(), i.op.mnemonic()) {
-                (Kind::Load { source, .. }, _) => {
-                    let id = p.whole.value(&i.out.name).expect("a load is an expression");
+                (Kind::Load { .. }, _) => {
                     p.has_numbers |= i.out.ty.axes.is_empty();
-                    p.loads.entry(source.to_string()).or_default().push((id, i.out.ty.clone()));
+                    p.load(i, &sources);
                     continue;
                 }
                 (Kind::Compute, _) | (_, "copy") => continue,

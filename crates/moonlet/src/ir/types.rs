@@ -97,6 +97,15 @@ impl Layer {
     }
 }
 
+/// An axis of the file that a `load` reads one entry of: `[layer:4=0, h]` has two, in the order of the file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileAxis {
+    /// `h`: all of it. The result has this axis, and says its size.
+    All(Name),
+    /// `layer:4=0`, or `layer:4=l` in the loop `l`: one entry. The result does not have the axis, so the line says its size.
+    One { name: Name, size: usize, at: Layer },
+}
+
 /// `l:3`, or `l:16..31`: the name of a loop and the numbers that it goes through.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rounds {

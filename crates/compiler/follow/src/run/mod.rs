@@ -217,7 +217,7 @@ impl<'a> Run<'a> {
     /// Computes the results of which nothing is known for sure, and says which cells are others than in the system. Whether all are equal.
     fn compute(&mut self) -> bool {
         // an input that is missing can be a number in the text of the program
-        let given = self.ranks.iter().enumerate().all(|(k, r)| self.program.names_of(k).all(|n| r.given.contains_key(n)));
+        let given = self.ranks.iter().enumerate().all(|(k, r)| self.program.names_of(k, |n| r.given.contains_key(n)).all(|n| r.given.contains_key(n)));
         if self.read_numbers || !given || self.has_facts() {
             return false;
         }
@@ -306,6 +306,8 @@ impl<'a> Run<'a> {
             self.say(false, r, "", format!("the run reads {name}, which only other devices load in the system"));
             loads = p.loads[name].iter().collect();
         }
+        // where every device has other entries, a program can keep only its own ones together, and that is right
+        let parts = p.has_entries(name);
         for (id, ty) in loads {
             let held = match p.held(said, *id, ty, r)? {
                 Ok(held) => held,
@@ -320,8 +322,9 @@ impl<'a> Run<'a> {
                         Some(Err(open)) => open,
                         None => e,
                     };
-                    sure &= e.sure();
-                    self.say(e.sure(), r, "", format!("the input {name} {e}"));
+                    let wrong = e.sure() && !parts;
+                    sure &= wrong;
+                    self.say(wrong, r, "", format!("the input {name} {e}"));
                     continue;
                 }
             };

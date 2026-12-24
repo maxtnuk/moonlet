@@ -26,7 +26,10 @@ impl Carry {
         let (input, result) = (self.input.clone(), self.result.clone());
         let returned = program.returns.iter().find(|r| r.to_string() == result);
         let made = returned.and_then(|r| Some((r, program.values().get(r)?.ty.clone())));
-        match (Carry::loaded(program, &input)?, made) {
+        if program.loads().iter().any(|r| r.input == input && !r.entry.is_empty()) {
+            return Err(CarryError::Entries { input, result }.into());
+        }
+        match (Carry::loaded(program, &input)?.pop(), made) {
             (None, None) => Ok(None),
             (None, Some(_)) => Err(CarryError::NotLoaded { input, result }.into()),
             (Some(_), None) => Err(CarryError::NotReturned { input, result }.into()),
@@ -44,16 +47,19 @@ impl Carry {
         }
     }
 
-    /// The step that loads an input, and the value that it makes. `None` if this device does not load it.
-    fn loaded<'a>(program: &'a DeviceProgram, input: &str) -> Result<Option<(usize, &'a Value)>, Box<CarryError>> {
-        let found: Vec<_> = program.loads().into_iter().filter(|(_, name, _)| name == input).collect();
+    /// The step that loads an input, and the value that it makes. None if this device does not load it, and one for each entry if it reads
+    /// single ones.
+    fn loaded<'a>(program: &'a DeviceProgram, input: &str) -> Result<Vec<(usize, &'a Value)>, Box<CarryError>> {
+        let found: Vec<_> = program.loads().into_iter().filter(|r| r.input == input).collect();
         let input = input.to_string();
-        match found[..] {
-            [] => Ok(None),
-            [(_, _, ty)] if ty.axes.iter().any(|a| a.size.bound().is_some()) => Err(CarryError::Bound { input, ty: Box::new(ty.clone()) }.into()),
-            [(step, ..)] if matches!(program.steps[step].placed.instr.op.kind(), Kind::Load { .. }) => Ok(Some((step, &program.steps[step].placed.instr.out))),
-            _ => Err(CarryError::Lines { input, lines: found.len() }.into()),
+        if let Some(r) = found.iter().find(|r| r.ty.axes.iter().any(|a| a.size.bound().is_some())) {
+            return Err(CarryError::Bound { input, ty: Box::new(r.ty.clone()) }.into());
         }
+        let once = |k: usize| matches!(program.steps[k].placed.instr.op.kind(), Kind::Load { .. });
+        if found.len() > 1 && found.iter().any(|r| r.entry.is_empty()) || !found.iter().all(|r| once(r.step)) {
+            return Err(CarryError::Lines { input, lines: found.len() }.into());
+        }
+        Ok(found.iter().map(|r| (r.step, &program.steps[r.step].placed.instr.out)).collect())
     }
 
     /// Whether every device has the same cells of both, in the same form. Neither is a partial sum: one is loaded, and the other is returned.
@@ -115,7 +121,7 @@ impl<'a> Steps<'a> {
             found.extend(c.kept(program)?);
         }
         for input in stay {
-            found.extend(Carry::loaded(program, input)?.map(|(_, v)| Kept { input: input.clone(), value: &v.name, next: &v.name, skip: vec![&v.name] }));
+            found.extend(Carry::loaded(program, input)?.into_iter().map(|(_, v)| Kept { input: input.clone(), value: &v.name, next: &v.name, skip: vec![&v.name] }));
         }
         Ok(found)
     }
@@ -146,13 +152,14 @@ impl<'a> Steps<'a> {
         self.program.returns.iter().filter(|v| !carried(&self.carry, v))
     }
 
-    /// This device's piece of what the next run gets for a carried input. `None` if it is not one of this device. Copies it to the host.
-    pub fn read(&mut self, input: &str) -> Result<Option<Tensor>, Reason> {
-        match self.inputs.iter().position(|i| i == input) {
-            Some(_) if self.lost => Err(Error::Lost.into()),
-            Some(k) => self.memory.read(self.carry[k].0).map(Some),
-            None => Ok(None),
+    /// This device's piece of what the next run gets for an input that stays. If the lines read single entries of it, the piece of each, in the order
+    /// of [`DeviceProgram::loads`]. Empty if it is not an input of this device. Copies it to the host.
+    pub fn read(&mut self, input: &str) -> Result<Vec<Tensor>, Reason> {
+        let all: Vec<usize> = (0..self.inputs.len()).filter(|k| self.inputs[*k] == input).collect();
+        if self.lost && !all.is_empty() {
+            return Err(Error::Lost.into());
         }
+        all.into_iter().map(|k| self.memory.read(self.carry[k].0)).collect()
     }
 }
 
@@ -311,11 +318,11 @@ mod tests {
         for folder in [&first, &later, &later] {
             let y = steps.run(&Sizes::default(), Inputs::Folder(folder), &mut Alone::default()).unwrap();
             assert_eq!(y.len(), 1, "what is carried is not copied to the host");
-            found.push((y[0].data().to_vec(), steps.read("c").unwrap().unwrap().data().to_vec()));
+            found.push((y[0].data().to_vec(), steps.read("c").unwrap()[0].data().to_vec()));
         }
         [first, later].iter().for_each(|f| std::fs::remove_dir_all(f).unwrap());
         assert_eq!(found, [(vec![102.0, 204.0], vec![101.0, 202.0]), (vec![121.0, 242.0], vec![111.0, 222.0]), (vec![131.0, 262.0], vec![121.0, 242.0])]);
-        assert!(steps.read("q").unwrap().is_none());
+        assert!(steps.read("q").unwrap().is_empty());
     }
 
     #[test]
@@ -343,7 +350,7 @@ mod tests {
         let (first, later) = (inputs("padded-1", &[("c", &[1.0, 2.0, 3.0])]), inputs("padded-2", &[]));
         let found: Vec<Vec<f64>> = [&first, &later, &later].map(|folder| {
             assert!(steps.run(&Sizes::default(), Inputs::Folder(folder), &mut Alone::default()).unwrap().is_empty());
-            steps.read("c").unwrap().unwrap().data().to_vec()
+            steps.read("c").unwrap()[0].data().to_vec()
         }).into();
         [first, later].iter().for_each(|f| std::fs::remove_dir_all(f).unwrap());
         assert_eq!(found, [[2.0, 4.0], [4.0, 8.0], [8.0, 16.0]]);

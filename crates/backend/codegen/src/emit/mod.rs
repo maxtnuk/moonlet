@@ -22,7 +22,7 @@ use crate::numbers::{Bounded, Formulas, Num, Span, Used};
 use crate::source::{Emitters, Writer};
 use crate::Error;
 use moonlet::ops::Kind;
-use moonlet::{dtype, Type, Value, ValueName};
+use moonlet::{at_entry, dtype, Type, Value, ValueName};
 use moonlet_runtime::{block, whole_shape, Compute};
 use moonlet_split::{DeviceProgram, Step, Values};
 use names::{names, Functions};
@@ -213,13 +213,25 @@ impl<'a> Emit<'a> {
         let (id, shape) = (s.id(), self.shape()?);
         match op.kind() {
             Kind::Load { source, .. } => {
-                let cases = self.cases(|d| Ok(Span::all(&self.versions(|p, s| Ok(block(&p.program.machine, &s.placed.instr.out.ty, p.program.local(d)?)?))?)))?;
+                let read = |s: &'a Step| {
+                    let read = s.placed.instr.loaded().ok_or(Error::Loop)?;
+                    Ok::<_, Error>((read.numbers().ok_or(Error::Loop)?, read.ty))
+                };
+                let cells = |p: &Version, s: &'a Step, d| {
+                    let (entry, ty) = read(s)?;
+                    Ok(at_entry(block(&p.program.machine, &ty, p.program.local(d)?)?, &entry))
+                };
+                let cases = self.cases(|d| Ok(Span::all(&self.versions(|p, s| cells(p, s, d))?)))?;
+                let entry = read(s)?.0;
                 for b in cases.values() {
-                    self.fits(s, &b.iter().map(Span::len).collect::<Vec<_>>(), &shape)?;
+                    let all: Vec<_> = b.iter().map(Span::len).enumerate().filter(|(k, _)| entry.iter().all(|e| e.0 != *k)).map(|(_, n)| n).collect();
+                    self.fits(s, &all, &shape)?;
                 }
                 self.choose(1, "block", &cases.try_map(|b| self.formulas.block(&b))?);
-                let whole = self.formulas.list(&Num::all(&self.versions(|_, s| Ok(whole_shape(&s.placed.instr.out.ty)?))?))?;
-                self.keep(&out.name, &format!("d.load({:?}, &{whole}, &block, \"{}\").map_err(at(\"{id}\"))?", self.program.input_name(source), out.ty.elem));
+                let whole = self.formulas.list(&Num::all(&self.versions(|_, s| Ok(whole_shape(&read(s)?.1)?))?))?;
+                // the value does not have the axes of its entry
+                let without = if entry.is_empty() { String::new() } else { format!(".reshaped(vec!{})", self.formulas.list(&shape)?) };
+                self.keep(&out.name, &format!("d.load({:?}, &{whole}, &block, \"{}\").map_err(at(\"{id}\"))?{without}", self.program.input_name(source), out.ty.elem));
             }
             Kind::Compute => match self.emitters.computed(op)? {
                 Writer::Own(o) => o.write(self, s)?,

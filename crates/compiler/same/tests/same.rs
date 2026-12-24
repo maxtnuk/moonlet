@@ -85,6 +85,34 @@ program
     }
 }
 
+const STACKED: &str = "layer(x : {h:4}, w : {h}):\n  return silu(x * w)\n\nf(x : {h:4}, w : {layer:3, h}):\n  x = repeat layer over layer (x ; w)\n  return x\n";
+
+/// Three lines read one entry of `w` each, or a line in a loop does.
+#[test_case(["w[layer:3=0, h]", "w[layer:3=1, h]", "w[layer:3=2, h]"], "" => ""; "the layers in their order")]
+#[test_case(["w[layer:3=0, h]", "w[layer:3=2, h]", "w[layer:3=1, h]"], "" => "chip:l1: load w[layer:3=2, h] ← ext is not w@1 of the model: it has axis=layer, index=2 here and axis=layer, index=1 in the model"; "two layers in the place of each other")]
+#[test_case(["w[layer:3=0, h]", "w[layer:3=0, h]", "w[layer:3=2, h]"], "" => "chip:l1: load w[layer:3=0, h] ← ext is not w@1 of the model: it has axis=layer, index=0 here and axis=layer, index=1 in the model"; "a layer twice")]
+#[test_case(["w[layer:4=0, h]", "w[layer:4=1, h]", "w[layer:4=2, h]"], "" => "the system loads w : {layer:4, h:4} f32 ^, but the model has w : {layer:3, h:4} f32"; "an input with more layers")]
+#[test_case(["w[h, layer:3=0]", "w[h, layer:3=1]", "w[h, layer:3=2]"], "" => "the system loads w : {h:4, layer:3} f32 ^, but the model has w : {layer:3, h:4} f32"; "the axes in another order")]
+#[test_case([""; 3], "=l" => ""; "a loop")]
+#[test_case([""; 3], "=0" => "chip:l1@1: load w[layer:3=0, h] ← ext is not w@1 of the model: it has axis=layer, index=0 here and axis=layer, index=1 in the model"; "a loop that always reads the first")]
+fn entries_of_an_input(loads: [&str; 3], of_loop: &str) -> String {
+    let mut lines = "  chip:ld1: load x ← ext → x : {h:4} f32 ^\n".to_string();
+    if of_loop.is_empty() {
+        for (l, load) in loads.iter().enumerate() {
+            let (x, by) = if l == 0 { ("x".to_string(), "chip:ld1".to_string()) } else { (format!("y{}", l - 1), format!("chip:s{}", l - 1)) };
+            let y = if l == 2 { "y".to_string() } else { format!("y{l}") };
+            lines += &format!("  chip:l{l}: load {load} ← ext → w@{l} : {{h:4}} f32 ^\n  chip:m{l}: mul {x}[h], w@{l}[h] → t{l} : {{h:4}} f32 ^  after({by}, chip:l{l})\n  chip:s{l}: silu t{l}[h] → {y} : {{h:4}} f32 ^  after(chip:m{l})\n");
+        }
+    } else {
+        lines += &format!("  chip:lp1: loop l:3 carry c=x → y : {{h:4}} f32 ^  after(chip:ld1)\n    chip:l1@l: load w[layer:3{of_loop}, h] ← ext → w@l : {{h:4}} f32 ^\n    chip:m1@l: mul c[h], w@l[h] → t@l : {{h:4}} f32 ^  after(chip:l1@l)\n    chip:s1@l: silu t@l[h] → n@l : {{h:4}} f32 ^  after(chip:m1@l)\n    yield n@l\n");
+    }
+    match answer(&flat(STACKED), "f", &over_o(&format!("program\n{lines}"))) {
+        Ok(Answer::Same(_)) => String::new(),
+        Ok(Answer::Different(d)) => d.problem.message,
+        found => panic!("{found:?}"),
+    }
+}
+
 /// `check` accepts all of them.
 #[test_case("pipeline", "matmul probs@1[tok, kv, g, t], v@1[t, kv, hd]", "matmul probs@1[tok, kv, g, t], k@1[t, kv, hd]", "chip:e13@1, chip:e12@1", "chip:e13@1, chip:e11@1", "chip:m5@1", "it reads k@1 here and v@1 in the model"; "k for v")]
 #[test_case("layers-ffn", "mul xn@2[tok, hidden], w1@2[hidden]", "mul xn@2[tok, hidden], w1@1[hidden]", "chip:e1@2, chip:ld1@2", "chip:e1@2, chip:ld1@1", "chip:e2@2", "it reads w1@1 here and w1@2 in the model"; "the weights of another layer")]
