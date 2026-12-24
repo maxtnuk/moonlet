@@ -8,7 +8,7 @@ use common::*;
 use moonlet::verify::{busiest, Queued};
 use moonlet::OpDef;
 use moonlet_cpu::Cpu;
-use moonlet_runtime::{Device, Kernels, Ready, Reason, Tensor, Transport};
+use moonlet_runtime::{Device, Kernels, Ready, Reason, Tensor, Transport, Watch};
 use moonlet_split::DeviceProgram;
 use std::collections::HashMap;
 use std::path::Path;
@@ -350,6 +350,51 @@ fn a_round_begins_while_the_one_before_it_waits() {
     let (inputs, _) = inputs(&dir, ROUNDS, 1);
     let all = on_wires(&programs, &wires, |d, net| over(&programs[d], d, &backend, &inputs, net, 1));
     same(&run_threads(&programs, &with_hop(|_| Ok(())), &inputs, |_, net| net), &all, ROUNDS);
+}
+
+/// A loop inside of the rounds communicates. It is done where the device computes, as one line.
+#[test]
+fn a_loop_inside_of_rounds_that_overlap() {
+    let text = ROUNDS.replace("    yield w\n", "    chip:lp2: loop j:2 → q : {a:4, t:3/i} f64 ^chip  after(chip:h1, chip:h2)
+      nvswitch:ar2: all_gather z group=chip axis=a order=[0 1] → r : {a:4, t:3/i} f64 ^chip
+      chip:e2: silu r[a/j, t/i] → s : {a:4/j, t:3/i} f64 ^chip  after(nvswitch:ar2)
+      yield s
+    yield q
+");
+    let (dir, programs) = (folder("overlap-inside"), programs(&text));
+    let (inputs, _) = inputs(&dir, &text, 1);
+    let want = run_threads(&programs, &with_hop(|_| Ok(())), &inputs, |_, net| net);
+    same(&want, &overlapped(&programs, &with_hop(|_| Ok(())), &inputs, 2), &text);
+}
+
+/// The lane makes `y`, and the device computes `z`. In both queues a line is seen before it begins, and once after it has ended.
+#[test]
+fn every_line_is_seen_twice() {
+    #[derive(Default)]
+    struct Seen(Vec<usize>, Vec<(usize, usize)>);
+    impl Watch for Seen {
+        fn before(&mut self, line: usize) {
+            self.0.push(line);
+        }
+        fn after(&mut self, line: usize, made: &[Tensor]) -> Result<(), Reason> {
+            assert!(self.0.contains(&line), "{line} has not begun");
+            self.1.push((line, made.len()));
+            Ok(())
+        }
+    }
+    let (dir, programs) = (folder("overlap-seen"), programs(HOP));
+    let (inputs, _) = inputs(&dir, HOP, 1);
+    let all: Pieces = on_threads(&programs, |d, connect| {
+        let (mut net, backend, mut seen) = (connect()?, with_hop(|_| Ok(())), Seen::default());
+        let ready = Ready::new(&programs[d], d, &backend, &inputs)?;
+        let lanes = ready.lanes(&mut net)?;
+        let results = ready.overlapped(&mut net, &lanes, &mut seen)?;
+        seen.0.sort();
+        seen.1.sort();
+        assert_eq!((seen.0, seen.1), (vec![0, 1, 2], vec![(0, 1), (1, 1), (2, 1)]));
+        Ok(results)
+    });
+    all.into_iter().for_each(|r| drop(r.unwrap()));
 }
 
 /// Device 1 fails in round 1, whose messages device 0 waits for, if not still for those of round 0.

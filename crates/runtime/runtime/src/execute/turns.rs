@@ -15,6 +15,16 @@ impl<'a> Ready<'a> {
     /// The results of the loop. The rounds are done in the order of [`Placed::turns`], in which every binary has its own queue. This thread computes. One more
     /// puts the results together, round after round, so a sum has the same bits as without `ahead`.
     ///
+    /// ```text
+    /// loop i:3 ahead=1
+    ///   e1: silu … → p          chip     e1#0  e1#1        e2#0        e1#2  e2#1        e2#2
+    ///   ar1: all_gather p → g   nvswitch       ar1#0 ar1#0 ar1#1 ar1#1       ar1#2 ar1#2
+    ///   e2: silu g → w          results                          #0                #1          #2
+    ///   yield w
+    /// ```
+    ///
+    /// Round 2 begins when round 0 has ended, as `ahead=1` says.
+    ///
     /// The loop has the lanes of its binaries for itself. A loop inside of it is one line, and its rounds do not overlap.
     pub(super) fn turns(&self, p: &'a Placed, inputs: HashMap<&'a ValueName, Tensor>, around: Around, lanes: &Lanes) -> Result<Vec<Tensor>, Reason> {
         let i = &p.instr;
@@ -87,5 +97,51 @@ impl<'a> Ready<'a> {
         let values = board.kept()?;
         let through = kept.iter().map(|k| values.get(k).cloned().ok_or_else(|| Error::NotHere { value: k.1.clone() }));
         Ok(through.chain(results.into_iter().map(|(x, _)| Ok(x))).collect::<Result<_, _>>()?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::execute::queues::drawn;
+    use moonlet_split::DeviceProgram;
+    use test_case::test_case;
+
+    /// The first is the picture at `Ready::turns`. A communication takes two units of time, and everything else one.
+    #[test_case(" ahead=1" => "\
+chip     e1#0  e1#1        e2#0        e1#2  e2#1        e2#2
+nvswitch       ar1#0 ar1#0 ar1#1 ar1#1       ar1#2 ar1#2
+results                          #0                #1          #2
+"; "one round ahead")]
+    #[test_case(" ahead=2" => "\
+chip     e1#0  e1#1        e2#0  e1#2  e2#1        e2#2
+nvswitch       ar1#0 ar1#0 ar1#1 ar1#1 ar1#2 ar1#2
+results                          #0          #1          #2
+"; "two rounds ahead")]
+    #[test_case("" => "\
+chip     e1#0              e2#0        e1#1              e2#1        e1#2              e2#2
+nvswitch       ar1#0 ar1#0                   ar1#1 ar1#1                   ar1#2 ar1#2
+results                          #0                            #1                            #2
+"; "one round after the other")]
+    fn rounds_that_overlap(ahead: &str) -> String {
+        let p = DeviceProgram::parse("t", &format!("\
+moonlet device program (provisional)
+source fnv1a64:0000000000000000
+levels chip × 2
+
+program
+  chip:ld1: load x ← ext → x : {{a:4/chip, t:3}} f64
+  chip:lp1: loop i:3{ahead} → y : {{a:4, t:3}} f64 ^  after(chip:ld1)
+    chip:e1: silu x[a/chip, t/i] → p : {{a:4/chip, t:3/i}} f64
+    nvswitch:ar1: all_gather p group=chip axis=a order=[0 1] → g : {{a:4, t:3/i}} f64 ^chip  after(chip:e1)
+    chip:e2: silu g[a, t/i] → w : {{a:4, t:3/i}} f64 ^chip  after(nvswitch:ar1)
+    yield w
+  return y
+")).unwrap();
+        let placed = &p.steps[1].placed;
+        let lines: Vec<_> = placed.turns().unwrap().all.into_iter().map(|t| match t.line.map(|k| &placed.instr.bodies[0].lines[k]) {
+            Some(l) => (format!("{}#{}", l.instr.id, t.round), vec![l.binary.to_string()], if l.lanes().contains(&None) { 1 } else { 2 }, t.before),
+            None => (format!("#{}", t.round), vec!["results".to_string()], 1, t.before),
+        }).collect();
+        drawn(&lines)
     }
 }

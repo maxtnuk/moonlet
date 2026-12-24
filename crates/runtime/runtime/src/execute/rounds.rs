@@ -89,6 +89,17 @@ mod tests {
         Around { machine, values: &values, rounds: &rounds[..loops] }.name(&line(id)).to_string()
     }
 
+    /// On a chip with 2 of the 4 cells of `a`, round `n` of `loop i:3`.
+    #[test_case("{a:4/chip, t:6/i}", 0 => (vec![0..2, 0..2], false); "the first piece")]
+    #[test_case("{a:4/chip, t:6/i}", 2 => (vec![0..2, 4..6], false); "the last piece")]
+    #[test_case("{a:4/chip, b:3}", 0 => (vec![0..2, 0..3], false); "the first part of a sum")]
+    #[test_case("{a:4/chip, b:3}", 2 => (vec![0..2, 0..3], true); "another part of a sum")]
+    fn where_the_piece_of_a_round_goes(ty: &str, n: usize) -> (Block, bool) {
+        let i = Name::new("i").unwrap();
+        let machine = Machine::new(vec![(Name::new("chip").unwrap(), 2)], vec![]).unwrap().in_round(&i, 3, n);
+        cells(&format!("{ty} f64").parse().unwrap(), &i, n, &machine).unwrap()
+    }
+
     #[test_case("w@i" => "w@2"; "of a loop around the line")]
     #[test_case("w@7.a" => "w@7.a"; "a number")]
     #[test_case("w" => "w"; "none")]

@@ -222,6 +222,19 @@ mod tests {
     use crate::store::Buffer;
     use test_case::test_case;
 
+    /// Two axes of a part of `{a:2, c:3, b:4}` as one: its size and its step. With one cell of `c`, the entries of `a` are still 12 cells apart.
+    #[test_case(["c", "b"], [2, 3, 4] => Some((12, 1)); "neighbours")]
+    #[test_case(["a", "c"], [2, 3, 4] => Some((6, 4)); "with an axis behind them")]
+    #[test_case(["a", "b"], [2, 1, 4] => None; "with a gap between them")]
+    #[test_case(["a", "b"], [1, 3, 4] => Some((4, 1)); "a step that is never taken")]
+    #[test_case(["b", "c"], [2, 3, 4] => None; "in another order")]
+    fn several_axes_as_one(several: [&str; 2], sizes: [usize; 3]) -> Option<(usize, usize)> {
+        let name = |n: &str| Name::new(n).unwrap();
+        let x = View::whole(Buffer(0), [("a", 2), ("c", 3), ("b", 4)].map(|(n, size)| (name(n), size))).part(&sizes.map(|n| 0..n));
+        let several = several.map(name);
+        x.joined(&[&several[0], &several[1]], &name("d")).map(|x| x.axes.last().map(|a| (a.size, a.step)).unwrap())
+    }
+
     /// The axis `b`, which begins at cell 6 of the whole axis, as `c` and `d` with these sizes, which begin at `start`.
     #[test_case(6, [2, 3] => Some(vec![(4, 30), (2, 15), (3, 5), (5, 1)]); "the same cells")]
     #[test_case(0, [2, 3] => None; "cells that begin elsewhere")]

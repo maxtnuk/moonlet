@@ -128,3 +128,53 @@ impl<K: Copy + Eq + Hash> Drop for OnPanic<'_, '_, K> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use test_case::test_case;
+
+    fn x() -> ValueName {
+        "x".parse().unwrap()
+    }
+
+    fn needs<'b>(before: &'b [usize], reads: &[&'b ValueName]) -> Needs<'b, &'b ValueName> {
+        Needs { before, reads: reads.iter().map(|v| (*v, *v)).collect() }
+    }
+
+    /// Two lines read `x`. The first one shares it, and the last one may write over it, unless it is asked for at the end.
+    #[test_case(false => vec![false, true]; "nobody else reads it")]
+    #[test_case(true => vec![false, false]; "it is a result")]
+    fn who_reads_a_value_last(kept: bool) -> Vec<bool> {
+        let x = x();
+        let halt = || panic!("nothing fails");
+        let board = Board::new(vec![needs(&[], &[&x]), needs(&[0], &[&x])], [(&x, Tensor::full(vec![1], 7.0))], kept.then_some(&x), &halt);
+        let mut said = vec![];
+        board.queue([(0, ()), (1, ())].into_iter(), |_, (), inputs, last| {
+            assert_eq!(inputs[&x].data(), [7.0]);
+            said.push(last.contains(&x));
+            Ok(vec![])
+        });
+        assert_eq!(board.kept().unwrap().len(), usize::from(kept));
+        said
+    }
+
+    /// Line 1 waits for line 0, which fails or panics in another thread. It never begins, and the lanes are told.
+    #[test_case(false => "x is not on this device"; "an error")]
+    #[test_case(true => ""; "a panic")]
+    fn a_queue_that_ends_ends_the_others(panics: bool) -> String {
+        let halted = AtomicUsize::new(0);
+        let halt = || {
+            halted.fetch_add(1, Ordering::Relaxed);
+        };
+        let board: Board<&ValueName> = Board::new(vec![needs(&[], &[]), needs(&[0], &[])], [], [], &halt);
+        std::thread::scope(|s| {
+            s.spawn(|| board.queue([(1, ())].into_iter(), |_, (), _, _| panic!("line 0 has not ended")));
+            let first = s.spawn(|| board.queue([(0, ())].into_iter(), |_, (), _, _| if panics { panic!("13") } else { Err(Error::NotHere { value: x() }) }));
+            assert_eq!(first.join().is_err(), panics);
+        });
+        assert_eq!(halted.load(Ordering::Relaxed), 1);
+        board.kept().map_or_else(|e| e.to_string(), |_| String::new())
+    }
+}
