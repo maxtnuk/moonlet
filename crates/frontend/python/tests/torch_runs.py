@@ -1937,13 +1937,45 @@ def turned_parts(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor
             y = torch.stack(p).flip(1).sum(0)
         case "the first":
             y = torch.stack([p[1], p[0]])[0]
+        case "one by one" | "the same one twice":
+            turned = torch.stack(p).flip(0)
+            y = turned[0] + (turned[1] if how == "one by one" else p[1])
+        case "chunks":
+            first, second = torch.cat(p).flip(0).chunk(2)
+            y = (first + second).flip(0)
+        case "rolled" | "rolled, one twice":
+            turned = torch.stack(p).roll(3, 0)
+            y = turned.sum(0) if how == "rolled" else turned[0] + p[1]
+        case "multiplied":
+            y = torch.stack(p).prod(0)
+        case "numbers":
+            y = torch.stack(p)[torch.tensor([1, 0])].sum(0)
+        case "halves":
+            half = torch.stack(p)[k]
+            dist.all_reduce(half)
+            y = half
         case _:
             raise ValueError(how)
     log.result(y)
     return y, x @ w
 
 
-for how in ["stack", "cat", "flip", "one twice", "tokens flipped", "the first"]:
+for how in [
+    "stack",
+    "cat",
+    "flip",
+    "one twice",
+    "tokens flipped",
+    "the first",
+    "one by one",
+    "the same one twice",
+    "chunks",
+    "rolled",
+    "rolled, one twice",
+    "multiplied",
+    "numbers",
+    "halves",
+]:
     case(f"kinds/turned, {how}", "product", turned_parts, how=how)
 
 

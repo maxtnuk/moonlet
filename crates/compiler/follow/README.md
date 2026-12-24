@@ -93,7 +93,7 @@ all_gather and a sum for nvswitch:ar1, which is an all_reduce in the system. A r
 | `all_gather` | `all_reduce` of the pieces, each where it belongs among zeros: `a = torch.zeros(…); a[4:8] = x`, `F.pad`, `torch.cat` with zeros |
 
 - **The same ranks and pieces, and one call for one line.** With another group, a part that is added twice or left out, a piece in the place of another one, or one rank that does it differently, the answer is what it was: `different`, or not `matches`.
-- **Every rank has to add up the parts.** Until then nothing else is known of them, and a rank that uses them for something else makes the gather one that the system does not have.
+- **Every rank has to add up the parts.** Until then nothing else is known of them. If they go into an operation or an exchange that is not in this table, such as `parts.roll(1, 0)`, the cells of the result are computed, and the answer is `looks equal`, `different` or `unclear`. If a rank does nothing with them, the gather is one that the system does not have.
 - **Not for** a gather over more ranks than the line has, messages, pieces of an axis that is padded, and a sum of some parts that is joined with other sums.
 
 ### Wrong numbers
