@@ -24,7 +24,8 @@ if __name__ == "__main__":
 Each board takes half of `tok`, and each core of a board half of `ffn`.
 
 ```console
-$ cp crates/frontend/python/examples/small_mlp.py crates/frontend/python/examples/four_cores.py .
+$ cp crates/frontend/python/examples/small_mlp.py .
+$ cp crates/frontend/python/examples/four_cores.py .
 $ python four_cores.py
 ```
 
@@ -40,7 +41,7 @@ What crosses a link follows from the axis on its level. A level that you do not 
 
 ## As many as you want
 
-One more level of devices and one more entry in the placement divide the same model once more:
+Each level of devices can have its entry in the placement. This is a larger model, with a `batch` and two layers, on 2, 4 and 8 chips:
 
 ![The same model on 2, 4 and 8 chips. First ffn is divided: the columns of wide are cut for the two chips of a node. Then batch is divided too: its rows are cut for the two nodes of a rack. Then each of two racks gets one of the two layers.](../images/levels-grow.svg)
 

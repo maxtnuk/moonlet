@@ -28,7 +28,7 @@ Moonlet does what the placement says, and looks for no better one. If it cannot 
 
 ## Two axes
 
-- **Two axes that never meet in one value,** as `head` of attention and `ffn` of the MLP after it: a list, `{"chip": ["head", "ffn"]}`. First the chips divide the one, and later the other.
+- **Two axes that never meet in one value,** as `head` in [attention with several heads](examples/attention.md) and `ffn` in the layer after it: a list, `{"chip": ["head", "ffn"]}`. First the chips divide the one, and later the other.
 - **Two axes that do meet,** as `tok` and `ffn` in `wide`: each over [a level of its own](placements/levels.md). A list works for them too, but the compiler has to gather one of the two.
 
 ## If the compiler gathers something
@@ -58,7 +58,8 @@ if __name__ == "__main__":
 ```
 
 ```console
-$ cp crates/frontend/python/examples/small_mlp.py crates/frontend/python/examples/scores.py .
+$ cp crates/frontend/python/examples/small_mlp.py .
+$ cp crates/frontend/python/examples/scores.py .
 $ python scores.py
 scores.py:11:16: note: scores: 'softmax = softmax over hidden (x)' cannot read the pieces of x, so hidden is gathered over chip. Each chip receives 96 bytes and holds 192
   | return x + softmax(x, over=hidden)

@@ -15,6 +15,8 @@ $ python crates/frontend/python/examples/one_chip.py
 True
 ```
 
+`True` says that a small model gave the same on two devices as on one.
+
 ## The command `moonlet`
 
 The pages about PyTorch, and those under "Advanced", also use a command:

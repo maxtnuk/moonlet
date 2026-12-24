@@ -34,6 +34,6 @@ def mlp[tok, hidden, ffn](
 
 [All operations](../models/operations.md) are on one page, and the weights of many layers can be [one group](../python.md). What is not there is written as a formula: `F.gelu` with `approximate="tanh"`, `F.layer_norm` and others [are here](../../skills/pytorch-to-moonlet/operations.md#functions-of-each-cell), as [the text of a model](../files/model.md). For a longer module there is [a skill](../../skills/pytorch-to-moonlet/SKILL.md), for an agent or for you: PyTorch and the same as a model in pairs, and a script that compares both on random numbers.
 
-**A mistake in the model** makes a right program `different`. If the program has the same mistake, it `matches`. That is why the comparison above comes first.
+**A mistake in the model** makes a right program `different`. If the program has the same mistake, it `matches`. That is why [the comparison](../examples/pytorch-module.md#is-it-really-the-same) comes first.
 
 Next: divide it. For one axis, the devices and the placement are as in [the example](../pytorch.md#what-you-write); for attention, see [Divide attention as PyTorch does](attention.md). Then [record a run](record.md).
