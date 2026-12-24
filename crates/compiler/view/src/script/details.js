@@ -51,6 +51,10 @@ const ofThis = (all, d) => D.values[all.find(k => D.values[k].has.some(h => h.de
 function moved(l) {
   // a call of which the logs do not say with whom it met
   if (D.run && (l.group === 1 || !l.reads.length || !l.makes.length)) return `gives ${size(l.bytes)} on each ${DEVICE}`;
+  if (l.other) {
+    const there = DATA[l.other[0]].name, [from, to] = l.makes.length ? [there, D.name] : [D.name, there];
+    return `${size(l.bytes)} from ${from} to ${to}`;
+  }
   const teams = teamsOf(l), team = teams[0], own = (all, d) => ofThis(all, d)?.has.find(h => h.devices.includes(d));
   const give = team.filter(d => own(l.reads, d)), get = team.filter(d => own(l.makes, d));
   if (give.length === team.length) return `${size(l.bytes)} from each ${DEVICE}, ${l.group} ${DEVICE}s together`;
@@ -61,7 +65,7 @@ function moved(l) {
 
 /** Empty for a line that does not communicate. */
 function teamsOf(l) {
-  return l.does === 'comm' ? Array.from({ length: l.devices.length / l.group }, (_, k) => l.devices.slice(k * l.group, (k + 1) * l.group)) : [];
+  return l.does === 'comm' && !l.other ? Array.from({ length: l.devices.length / l.group }, (_, k) => l.devices.slice(k * l.group, (k + 1) * l.group)) : [];
 }
 
 /** `ffn 4096 of 8192`. A piece names the axis that it was cut from. */

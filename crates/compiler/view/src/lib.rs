@@ -26,12 +26,14 @@ mod json;
 mod memories;
 mod modules;
 mod paths;
+mod programs;
 mod rounds;
 mod ran;
 mod run;
 mod windows;
 
 pub use error::Error;
+pub use programs::programs;
 pub use run::run;
 
 use data::Data;

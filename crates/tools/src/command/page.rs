@@ -6,7 +6,7 @@ use crate::bundle::{Call, Folder, FROM, PLACEMENT, TOPOLOGY};
 use crate::error::Error;
 use crate::model::Sources;
 use crate::{or_print, read, why};
-use moonlet::System;
+use moonlet::{System, SystemFile};
 use moonlet_cost::models::Basic;
 use moonlet_cost::Loaded;
 use moonlet_follow::seen::seen;
@@ -39,6 +39,9 @@ pub fn write(command: &'static str, a: &Args) -> Result<bool, Error> {
     if is_run(a, given, &kinds)? {
         return run(&given[0], out);
     }
+    if let ([file], [kind @ (Kind::System | Kind::Folder)]) = (given, &kinds[..]) && !a.given(FROM) && let Some(all) = named(file, *kind)? {
+        return programs(a, file, &all, out);
+    }
     let speeds = a.get(CONSTANTS).map(|f| Ok::<_, Error>((f, Loaded(Basic::parse(&read(f)?).map_err(Error::file(f))?)))).transpose()?;
     let times = a.get(TIMES).map(|f| Ok::<_, Error>((f, read(f)?))).transpose()?;
     let made = match &kinds[..] {
@@ -66,6 +69,20 @@ pub fn write(command: &'static str, a: &Args) -> Result<bool, Error> {
     let pages = pages.collect::<Result<Vec<Page>, Error>>();
     let names = all.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(" and ");
     finish(out, pages.and_then(|p| side_by_side(&p).map_err(Error::file(&names))))
+}
+
+/// If the file has named programs. A mistake in it is told where plans are read.
+fn named(file: &str, kind: Kind) -> Result<Option<SystemFile>, Error> {
+    let read = system_text(kind, file)?.ok().and_then(|text| SystemFile::parse(file, &text).ok());
+    Ok(read.filter(|f| f.sections.iter().any(|s| s.head.is_some())))
+}
+
+fn programs(a: &Args, file: &str, all: &SystemFile, out: &str) -> Result<bool, Error> {
+    if let Some(o) = [CONSTANTS, TIMES].into_iter().find(|o| a.given(o)) {
+        return usage(format!("{o} does not go with {file}: it has named programs, and only their order can be shown so far, without times"));
+    }
+    let page = why::every(file, &all.to_string(), WHY_WIDTH, None).and_then(|why| moonlet_view::programs(file, all, why).map_err(Error::file(file)));
+    finish(out, page)
 }
 
 /// Whether this is one folder with logs. An error if nobody can tell what is meant.

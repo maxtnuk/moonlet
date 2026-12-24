@@ -36,8 +36,12 @@ def moonlet() -> Path:
     return Path(file)
 
 
-# one level; stages; layers on other devices, with sends; several memories
-@pytest.mark.parametrize("path", [SYSTEMS / "product-ffn", SYSTEMS / "stages", SYSTEMS / "layers-ffn", CORPUS / "memory/two-memories"], ids=lambda p: p.name)
+# one level; stages; layers on other devices, with sends; several memories; named programs
+@pytest.mark.parametrize(
+    "path",
+    [SYSTEMS / "product-ffn", SYSTEMS / "stages", SYSTEMS / "layers-ffn", CORPUS / "memory/two-memories", CORPUS / "sections/prep-train"],
+    ids=lambda p: p.name,
+)
 def test_the_same_page_as_the_command(path, moonlet, tmp_path):
     file = f"{path.name}.system.moonlet"
     subprocess.run([moonlet, "show", file, "--html", tmp_path / "command.html"], cwd=path.parent, stdout=subprocess.DEVNULL, check=True)

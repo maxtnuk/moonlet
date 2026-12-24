@@ -63,7 +63,7 @@ function plot(c, main) {
 function said(c) {
   const p = el('p', { className: 'said' });
   const from = {
-    order: `Only the order is known. ${folded ? 'A bar that stands for many operations is as wide as one operation, so its width is not a time.' : 'Every line takes one step, so the width of a bar is not a time.'}${D.run || D.memories ? '' : ' With the speeds of the devices (--constants) there are times.'}`,
+    order: `Only the order is known. ${folded ? 'A bar that stands for many operations is as wide as one operation, so its width is not a time.' : 'Every line takes one step, so the width of a bar is not a time.'}${D.run || D.memories || PROGRAMS ? '' : ' With the speeds of the devices (--constants) there are times.'}`,
     trace: D.run?.trace,
     measured: `Measured: one run of ${c.runs}, on the CPU and the loopback network of one computer. Not the times of the hardware in the topology.`,
   }[c.id] ?? `Estimate, counted from the speeds in ${c.speeds}. Nobody measured it. Loading takes no time.` + (c.hidden === null ? '' : ` ${percent(c.hidden)} of the communication is hidden behind computing.`) + (c.overlap ? '' : ' Every device does one line after the other.');

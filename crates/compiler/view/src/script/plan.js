@@ -137,7 +137,8 @@ function open(k) {
   views.forEach(v => v.plan !== plan && T.open?.plan === v.plan && v.shut());
   S.open = k;
   S.about = now ?? MADE.get(k);
-  T.open = { plan, name: base(k) };
+  // the same name means something else in another program
+  T.open = { plan, name: PROGRAMS ? null : base(k) };
   details();
   // the cards are narrower beside the details
   if (was) layout(); else moment();

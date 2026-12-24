@@ -6,6 +6,7 @@
 mod error;
 mod facts;
 mod lines;
+mod programs;
 pub mod json;
 pub mod models;
 mod schedule;
@@ -13,6 +14,7 @@ pub mod table;
 
 pub use error::Error;
 pub use facts::{facts, facts_in_memories, in_one_memory};
+pub use programs::{programs, Program, Programs};
 pub use schedule::{schedule, Exposed, Loaded, Schedule, Span, Times};
 pub use moonlet::topology::{Bandwidth, Shape};
 pub use moonlet::ReduceOrder;

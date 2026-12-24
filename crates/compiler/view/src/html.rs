@@ -8,7 +8,7 @@ use maud::{html, Html, DOCTYPE};
 const STYLE: Html = Html::from_already_escaped_const(concat!(
     include_str!("style/colours.css"), include_str!("style/base.css"), include_str!("style/controls.css"), include_str!("style/keys.css"),
     include_str!("style/devices.css"), include_str!("style/details.css"), include_str!("style/compared.css"), include_str!("style/times.css"),
-    include_str!("style/waits.css"), include_str!("style/state.css"), include_str!("style/memories.css"), include_str!("style/run.css"), include_str!("style/narrow.css")
+    include_str!("style/waits.css"), include_str!("style/state.css"), include_str!("style/memories.css"), include_str!("style/programs.css"), include_str!("style/run.css"), include_str!("style/narrow.css")
 ));
 
 /// The files in the middle are inside one function, which runs once for every plan.
@@ -19,7 +19,7 @@ const SCRIPT: Html = Html::from_already_escaped_const(concat!(
     include_str!("script/waits.js"), include_str!("script/ran.js"), include_str!("script/places.js"), include_str!("script/memories.js"),
     include_str!("script/state.js"), include_str!("script/figures.js"),
     "}\n",
-    include_str!("script/views.js"), include_str!("script/compared.js"), include_str!("script/moments.js"), include_str!("script/controls.js"),
+    include_str!("script/views.js"), include_str!("script/compared.js"), include_str!("script/programs.js"), include_str!("script/moments.js"), include_str!("script/controls.js"),
     include_str!("script/start.js")
 ));
 
@@ -27,7 +27,7 @@ const SCRIPT: Html = Html::from_already_escaped_const(concat!(
 const POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:";
 
 pub fn document(plans: &[Plan], json: &str) -> Html {
-    let files = plans.iter().map(|p| p.file).collect::<Vec<_>>().join(" and ");
+    let files = if programs(plans) { plans[0].file.to_string() } else { plans.iter().map(|p| p.file).collect::<Vec<_>>().join(" and ") };
     html! {
         (DOCTYPE)
         html lang="en" {
@@ -44,10 +44,10 @@ pub fn document(plans: &[Plan], json: &str) -> Html {
                 main {
                     @for p in plans { @if let Some(run) = &p.run { (said(run)) } }
                     section #time aria-label="Time" {
-                        #compared hidden[plans.len() < 2] {}
+                        #compared hidden[plans.len() < 2 || programs(plans)] {}
                         @for (n, p) in plans.iter().enumerate() { (times(n, p, plans.len() > 1)) }
                     }
-                    #below.many[plans.len() > 1] {
+                    #below.many[plans.len() > 1].programs[programs(plans)] {
                         @for (n, p) in plans.iter().enumerate() { (state(n, p, plans.len() > 1)) }
                     }
                     #legend {}
@@ -64,11 +64,11 @@ pub fn document(plans: &[Plan], json: &str) -> Html {
 }
 
 fn title(plans: &[Plan]) -> Html {
-    let names = plans.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(" and ");
+    let names = if programs(plans) { plans[0].file.to_string() } else { plans.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(" and ") };
     html! {
         header {
             h1 { (names) }
-            p { @if let [one] = plans { (about(one)) } @else { "the same model, and one time for all plans" } }
+            p { @if programs(plans) { (about_programs(plans)) } @else if let [one] = plans { (about(one)) } @else { "the same model, and one time for all plans" } }
             button type="button" popovertarget="keys" { "Keys" }
             button #theme type="button" { "Dark" }
         }
@@ -125,6 +125,20 @@ fn about(p: &Plan) -> String {
     let (count, device) = (p.levels.iter().map(|l| l.count).product::<usize>(), p.levels.last().map_or("device", |l| l.name));
     let levels: Vec<_> = p.levels.iter().map(|l| counted(l.count, l.name)).collect();
     format!("{}: {}. {}", counted(count, device), levels.join(" × "), counted(p.lines.iter().filter(|l| l.r#loop.is_none()).count(), "line"))
+}
+
+/// Whether they are the programs of one file, and not plans to compare.
+fn programs(plans: &[Plan]) -> bool {
+    plans.iter().any(|p| p.program.is_some())
+}
+
+/// `2 programs on 3 devices: prep on cpu[0], train on chip[0..1]. 7 lines`
+fn about_programs(plans: &[Plan]) -> String {
+    let devices = plans.iter().map(|p| p.levels.iter().map(|l| l.count).product::<usize>()).sum();
+    let names = plans.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ");
+    // a `move` is one line, which both ends show
+    let lines = plans.iter().flat_map(|p| &p.lines).filter(|l| l.r#loop.is_none() && (l.other.is_none() || !l.makes.is_empty())).count();
+    format!("{} on {}: {names}. {}", counted(plans.len(), "program"), counted(devices, "device"), counted(lines, "line"))
 }
 
 /// The script fills the lists, since what is in them depends on the clocks that all plans have.

@@ -1,7 +1,7 @@
 // What is said about all plans together.
 
 function compared() {
-  if (!MANY) return;
+  if (!MANY || PROGRAMS) return;
   const lines = DATA[0].own && DATA.map(D => D.own), t = el('table'), head = el('tr'), k = T.clock, waits = views[0].waits() !== null, order = CLOCKS[k].id === 'order', hidden = views.some(v => v.clocks[k].hidden !== null);
   const all = ['plan', ...(lines ? ['only in its placement'] : []), 'devices', ...(order ? ['steps'] : ['takes', '', 'computing']), ...(waits ? ['waiting'] : []), ...(hidden ? ['communication hidden'] : []), 'sent by a device', 'most in the memory of one'];
   head.append(...all.map(h => el('th', {}, h)));

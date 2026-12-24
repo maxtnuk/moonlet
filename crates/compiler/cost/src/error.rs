@@ -1,4 +1,4 @@
-use moonlet::error::{TopologyError, UnrollError};
+use moonlet::error::{GroupError, TopologyError, UnrollError};
 use moonlet::verify::SystemFinding;
 use moonlet::{Digit, Name, ValueName};
 use thiserror::Error;
@@ -8,6 +8,8 @@ use thiserror::Error;
 pub enum Error {
     #[error(transparent)]
     Topology(#[from] TopologyError),
+    #[error(transparent)]
+    Group(#[from] GroupError),
     #[error("the verifier reports a violation: {0}")]
     Violation(Box<SystemFinding>),
     #[error("topologies whose groups differ in size are not supported")]

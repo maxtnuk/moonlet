@@ -85,6 +85,7 @@ pub fn run(file: &str, seen: &Seen, times: Option<&Times>) -> Result<String, Err
             makes,
             why: None,
             r#loop: None,
+            other: None,
         });
     }
     let open = drawn.values.iter().filter(|v| v.has.iter().any(|h| h.unknown.is_some())).count();
@@ -104,8 +105,9 @@ pub fn run(file: &str, seen: &Seen, times: Option<&Times>) -> Result<String, Err
         file,
         name: file.to_string(),
         own: None,
-        levels: vec![Level { name: RANK, count: ranks, link: LINK, bw: None, shape: "switch" }],
-        top: Some("the run"),
+        levels: vec![Level { name: RANK, count: ranks, link: Some(LINK), bw: None, shape: "switch" }],
+        top: Some("the run".into()),
+        program: None,
         digits: BTreeMap::from([(RANK.to_string(), (1, ranks))]),
         along: None,
         returns,

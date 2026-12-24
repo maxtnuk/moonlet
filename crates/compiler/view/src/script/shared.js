@@ -3,6 +3,8 @@
 
 const DATA = JSON.parse(document.getElementById('data').textContent);
 const MANY = DATA.length > 1;
+/** They are the programs of one file, and not plans to compare. */
+const PROGRAMS = DATA.some(D => D.program !== undefined);
 const the = id => document.getElementById(id);
 
 function el(name, given = {}, ...inside) {

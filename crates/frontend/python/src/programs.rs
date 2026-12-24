@@ -49,11 +49,18 @@ pub(crate) fn page(py: Python, name: &str, text: &str) -> PyResult<String> {
 }
 
 fn drawn(name: &str, text: &str) -> Result<String, Box<dyn Error>> {
-    let system = System::parse(name, text)?;
-    let why = SystemFile::parse(name, text)?;
-    let page = || -> Result<String, Box<dyn Error>> { Ok(Page::new(name, &system)?.why(Why::new(why)?.every(WHY_WIDTH, None)?).html()?) };
+    let file = SystemFile::parse(name, text)?;
+    let page = if file.sections.iter().any(|s| s.head.is_some()) { of_programs(name, file) } else { of_plan(name, &System::parse(name, text)?, file) };
     // a mistake in the text has the name already, and the line
-    page().map_err(|e| format!("{name}: {e}").into())
+    page.map_err(|e| format!("{name}: {e}").into())
+}
+
+fn of_plan(name: &str, system: &System, file: SystemFile) -> Result<String, Box<dyn Error>> {
+    Ok(Page::new(name, system)?.why(Why::new(file)?.every(WHY_WIDTH, None)?).html()?)
+}
+
+fn of_programs(name: &str, file: SystemFile) -> Result<String, Box<dyn Error>> {
+    Ok(moonlet_view::programs(name, &file, Why::new(file.clone())?.every(WHY_WIDTH, None)?)?)
 }
 
 /// What is wrong with it, or `None`.
