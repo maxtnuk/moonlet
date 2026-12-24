@@ -10,6 +10,7 @@ pub(super) enum Series {
     Other,
     Reduce,
     Gather,
+    Exchange,
     Pad,
     Trim,
     Send,
@@ -24,6 +25,7 @@ impl Series {
             Series::Other => "e",
             Series::Reduce => "ar",
             Series::Gather => "ag",
+            Series::Exchange => "aa",
             Series::Pad => "pd",
             Series::Trim => "tr",
             Series::Send => "sd",
@@ -69,7 +71,7 @@ mod tests {
     /// Two series with one name would make two instructions with one name.
     #[test]
     fn series_have_different_names() {
-        let all = [Series::Load, Series::Product, Series::Other, Series::Reduce, Series::Gather, Series::Pad, Series::Trim, Series::Send, Series::Loop];
+        let all = [Series::Load, Series::Product, Series::Other, Series::Reduce, Series::Gather, Series::Exchange, Series::Pad, Series::Trim, Series::Send, Series::Loop];
         let names: std::collections::BTreeSet<String> = all.iter().map(|s| s.id(1).to_string()).collect();
         assert_eq!(names.len(), all.len());
     }

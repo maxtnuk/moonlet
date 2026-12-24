@@ -18,7 +18,7 @@
 //! }
 //! let mut p = Pipeline::standard();
 //! p.insert_before("divide", Count).unwrap();
-//! assert_eq!(p.passes().iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["conditions", "count", "divide", "locate", "loops", "lower", "time"]);
+//! assert_eq!(p.passes().iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["conditions", "count", "divide", "exchange", "locate", "loops", "lower", "time"]);
 //! // Count cannot read what divide makes
 //! assert!(p.insert_after("divide", Count).unwrap_err().to_string().contains("reads the logical IR"));
 //! ```

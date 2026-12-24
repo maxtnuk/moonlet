@@ -19,7 +19,7 @@ import pytest
 
 from moonlet.dtypes import bf16, f16, f64, i32, i64
 from moonlet.model import System, UpTo, build
-from moonlet.ops import convert, dot, silu
+from moonlet.ops import convert, dot, silu, softmax
 from moonlet.placement import Placement, compile
 from moonlet.topology import Topology
 from moonlet.weights import Params, Stack
@@ -95,6 +95,25 @@ def test_token_by_token_is_the_same_as_all_at_once(devices, runs):
     assert cache == [[[a * b for a, b in zip(x, w)] for w in W] for x in X] + EMPTY[5:]
     far = max(abs(a - b) for t, u in zip(found, at_once(), strict=True) for h, i in zip(t, u) for a, b in zip(h, i))
     assert far < 1e-6
+
+
+def both_ways[tok, h](x: {tok, h}):
+    a = softmax(x, over=h)
+    return softmax(a, over=tok)
+
+
+# 3 devices cannot divide the 4 entries of h equally, so there is padding
+@pytest.mark.parametrize("devices", [2, 3, 4])
+def test_a_value_that_is_divided_again(devices):
+    m, topology = build(both_ways, {"tok": 5, "h": 4}), Topology("chip").group("node", devices, "nvswitch", bw=900)
+    plan = compile(Placement(m, topology, {"chip": "tok", "a -> chip": "h"}))
+    assert "all_to_all a" in plan.text and not plan.gathers
+    x = numbers(5, 4, seed=3)
+    a = [[math.exp(c) / sum(map(math.exp, row)) for c in row] for row in x]
+    right = [[math.exp(row[h]) / sum(math.exp(r[h]) for r in a) for h in range(4)] for row in a]
+    with plan.start() as p:
+        got = p.run(x=x).tolist()
+    assert max(abs(b - c) for row, own in zip(got, right, strict=True) for b, c in zip(row, own, strict=True)) < 1e-6
 
 
 def two[a](x: {a} @ bf16, y: {a} @ f16, z: {a} @ i32):

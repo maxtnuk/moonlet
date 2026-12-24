@@ -2,6 +2,7 @@
 
 import os
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
@@ -67,9 +68,9 @@ class Model:
     def _calls(self, all: list[tuple[str, _native.Place | None]]) -> tuple[tuple[str, Place | None], ...]:
         return tuple((name, self._place(at)) for name, at in all)
 
-    def note(self, g: _native.Gathered, line: str | None) -> Problem:
-        """`line` is that of the placement which does the same."""
-        help = (f"to write it in the placement: {line}",) if line else ()
+    def note(self, g: _native.Gathered, written: Callable[[str, str], str]) -> Problem:
+        """`written` is how the user writes a line of the placement."""
+        help = tuple(help_text(h, written) for h in g.help)
         return Problem(f"note: {g.message}", self._place(g.place), help, self._calls(g.calls))
 
     def problem(self, p: _native.Problem) -> Problem:

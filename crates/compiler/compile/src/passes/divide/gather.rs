@@ -56,7 +56,7 @@ impl Plan {
         let mut trimmed: Vec<AxisId> = of().filter(|(x, y)| x.padded.is_some() && y.padded.is_none()).map(|(x, _)| x.axis).collect();
         // each is removed by itself, and any order gives the same values
         trimmed.sort_by(|a, b| self.axes[*a].name.as_str().cmp(self.axes[*b].name.as_str()));
-        Ok(Gathering { levels: links.gathering(self, &pieces)?, trimmed })
+        Ok(Gathering { levels: links.gathering(self, &pieces)?, trimmed, again: vec![] })
     }
 }
 

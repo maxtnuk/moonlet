@@ -67,6 +67,7 @@ $ moonlet compile --list-passes
 flatten: logical file → logical IR
 conditions: logical IR → logical IR
 divide: logical IR → divided IR
+exchange: divided IR → divided IR
 locate: divided IR → divided IR
 loops: divided IR → divided IR
 lower: divided IR → plan

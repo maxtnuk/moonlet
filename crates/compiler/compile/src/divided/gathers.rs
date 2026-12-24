@@ -1,4 +1,4 @@
-use super::{Divided, Step, TOP};
+use super::{exchange, Again, Divided, Step, TOP};
 use crate::placement::{LineKind, Target, ValueRef};
 use crate::plan::Plan;
 use crate::plan::results::result_names;
@@ -37,6 +37,9 @@ pub struct Gathered {
     pub device: Name,
     /// The line of the placement that does the same: `k → whole` or `k → chip: whole`. `None` if no line can say it.
     pub line: Option<LineKind>,
+    /// A line of the placement with which a device receives fewer bytes, and how many: `k → chip: tok`. Only if every step that reads the value
+    /// takes the same piece of it already, so that nothing else in the program changes.
+    pub less: Option<(LineKind, u64)>,
 }
 
 impl Divided {
@@ -64,13 +67,30 @@ impl Divided {
             at_most: has.axes.iter().any(|x| plan.axes[x.axis].bounded),
             device: plan.levels.iter().last().expect("a topology has levels").name.clone(),
             line: self.written(f, *from).and_then(|v| self.whole(&v, had, has)),
+            less: self.written(f, *from).and_then(|v| self.less(f, k, &v)),
         })
+    }
+
+    fn less(&self, f: FunctionId, k: usize, value: &str) -> Option<(LineKind, u64)> {
+        let (plan, mut b) = (&self.plan, self.bodies[f].clone());
+        let Step::Gather { from: first, .. } = b.steps[k] else { return None };
+        let (sent, made) = exchange(plan, &mut b, k)?;
+        let how = b.steps.iter().find_map(|s| if let Step::Gather { makes, how, .. } = s { (*makes == made).then_some(how) } else { None })?;
+        // a line says one axis, over levels that it names
+        let ([Again { level, from, to }], [_]) = (&how.again[..], &how.levels[..]) else { return None };
+        let had = &self.bodies[f].values[first].shape;
+        let digits: Vec<_> = had.axis(*from)?.digits.iter().copied().filter(|d| plan.digits[*d].level == *level).collect();
+        let pieces = plan.pieces(&digits) as u64;
+        let same = plan.changed(had, Some(&[*level]), Some(&(*to, digits))) == b.values[made].shape;
+        let axis = Ident::new(plan.axes[*to].name.as_str())?;
+        let line = LineKind::Change { values: vec![written_as(value)?], to: Target::Over { levels: plan.level_refs(&[*level]), axis: Some(axis) } };
+        same.then(|| (line, plan.bytes(&b.values[sent].shape) / pieces * (pieces - 1)))
     }
 
     /// It can name the levels, but not the axis.
     fn whole(&self, value: &str, had: &Shape, has: &Shape) -> Option<LineKind> {
         let plan = &self.plan;
-        let value = ValueRef(value.split('.').map(Ident::new).collect::<Option<_>>()?);
+        let value = written_as(value)?;
         let line = |to| LineKind::Change { values: vec![value], to };
         if has.divided().next().is_none() {
             return Some(line(Target::Whole));
@@ -101,6 +121,10 @@ impl Divided {
     }
 }
 
+fn written_as(value: &str) -> Option<ValueRef> {
+    value.split('.').map(Ident::new).collect::<Option<_>>().map(ValueRef)
+}
+
 /// Each once, in this order.
 fn once<T: PartialEq>(all: impl Iterator<Item = T>) -> Vec<T> {
     let mut found = vec![];
@@ -118,10 +142,15 @@ impl Plan {
 }
 
 impl Gathered {
+    /// The lines of the placement that do the same, or send less.
+    pub fn help(&self) -> Vec<Help> {
+        let less = self.less.iter().map(|(l, n)| Help::from("to send less: ").with(l).with(format!(". Each {} then receives {n} bytes, because all that read {} take only this piece", self.device, self.value)));
+        self.line.iter().map(|l| Help::from("to write it in the placement: ").with(l)).chain(less).collect()
+    }
+
     /// `file` is the name of the logical file, and `text` what was read. See [`Problem::show`].
     pub fn show(&self, file: &str, text: &str) -> String {
-        let help = self.line.iter().map(|l| Help::from("to write it in the placement: ").with(l)).collect();
-        Problem { calls: self.site.calls.to_vec(), help, ..Problem::error(self.site.pos, format!("note: {self}")) }.show(file, text)
+        Problem { calls: self.site.calls.to_vec(), help: self.help(), ..Problem::error(self.site.pos, format!("note: {self}")) }.show(file, text)
     }
 }
 

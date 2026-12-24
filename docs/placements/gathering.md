@@ -23,6 +23,15 @@ gathered.html: open it in a browser
 - **step 1**: `nvswitch:ag1` gathers `x`. Each chip keeps its own piece of it too.
 - **step 3**: `chip:e2` adds, and reads only a piece of `norm`, because the other operand `x` is divided.
 
+If all that read the value take the same piece of it already, there is a second line that [sends less](../plan/communication/all-to-all.md), and nothing else in the plan changes. For `x + y` with `chip: x.tok, y.h`:
+
+```text
+  help: to write it in the placement: y → whole
+  help: to send less: y → chip: tok. Each chip then receives 32 bytes, because all that read y take only this piece
+```
+
+It is only said, and not done, because the whole program can take longer with another line than without it.
+
 `moonlet show` writes the same as `gives 96, holds 192`: what a chip has before and after the line.
 
 The rule is: gather one operand if that is enough, and as little as makes the instruction possible, counted in the bytes that a device then has of it. Time is not estimated. So

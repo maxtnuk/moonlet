@@ -72,6 +72,7 @@
     - [Kinds of communication](plan/communication.md)
         - [all_reduce: add the parts of a sum](plan/communication/all-reduce.md)
         - [all_gather: put the pieces together](plan/communication/all-gather.md)
+        - [all_to_all: divide along another axis](plan/communication/all-to-all.md)
         - [send: copy a value to another node](plan/communication/send.md)
         - [broadcast: one device gives all the same](plan/communication/broadcast.md)
         - [scatter: one device gives each a piece](plan/communication/scatter.md)

@@ -277,6 +277,24 @@ def test_an_entry_instead_of_a_gather():
     assert g.line == "y → whole" and not compile(Placement(m, TRAYS, text + f"  {g.line}\n")).gathers
 
 
+def fitted[tok, hidden](x: {tok, hidden}, y: {tok, hidden}):
+    return x + y
+
+
+def test_an_entry_that_sends_less():
+    m, lines = build(fitted, {"tok": 16, "hidden": 16}), {"tray": ["x.tok", "y.hidden"]}
+    (g,) = compile(Placement(m, TRAYS, lines)).gathers
+    assert g.line == '"y ->": "whole"' and g.less == '"y -> tray": "tok"'
+    assert g.received == 512
+    less = 'to send less: "y -> tray": "tok". Each gpu then receives 256 bytes, because all that read y take only this piece'
+    assert str(g).endswith(f'\n  help: to write it in the placement: "y ->": "whole"\n  help: {less}')
+    plan = compile(Placement(m, TRAYS, lines | {"y -> tray": "tok"}))
+    assert not plan.gathers and "all_to_all y group=tray from=hidden to=tok" in plan.text
+    text = Placement(m, TRAYS, lines).text
+    (g,) = compile(Placement(m, TRAYS, text)).gathers
+    assert g.less == "y → tray: tok" and compile(Placement(m, TRAYS, text + f"  {g.less}\n")).text == plan.text
+
+
 def turned[tok, hidden, outer, inner](x: {tok, hidden}):
     y = unflatten(x, hidden, to=(outer, inner), sizes=(2, ...))
     return flatten(y, (inner, outer), to=hidden)

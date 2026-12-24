@@ -1,7 +1,7 @@
 """A compiled model, and the texts besides the model that it is made from."""
 
 import os
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -33,12 +33,16 @@ class Gathered:
     line: str | None
     """What to write in the placement to say the same: `"x ->": "whole"` for a dictionary, and `x → whole` for a text. `None` if no line
     can say it."""
+    less: str | None
+    """What to write instead so that a device receives fewer bytes, and nothing else in the plan changes: `"x -> chip": "tok"`. `None` if that
+    is not known. `str` says how many bytes."""
     note: Problem = field(repr=False)
     """The same in words, at the step that needs it."""
 
     @staticmethod
-    def of(g: _native.Gathered, line: str | None, note: Problem) -> Gathered:
-        return Gathered(g.value, tuple(g.axes), tuple(g.levels), g.received, g.held, g.at_most, g.repeated, line, note)
+    def of(g: _native.Gathered, written: Callable[[str, str], str], note: Problem) -> Gathered:
+        line, less = (written(*words) if words else None for words in (g.line, g.less))
+        return Gathered(g.value, tuple(g.axes), tuple(g.levels), g.received, g.held, g.at_most, g.repeated, line, less, note)
 
     def __str__(self) -> str:
         return str(self.note)

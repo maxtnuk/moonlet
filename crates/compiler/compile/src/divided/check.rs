@@ -106,6 +106,9 @@ impl Body {
         let (x, y) = (&self.values[from].shape, &self.values[makes].shape);
         let over = |a: AxisId| how.levels.iter().filter(|(_, b)| *b == a).count();
         let one = |(x, y): (&Extent, &Extent)| {
+            if how.again.iter().any(|a| a.to == x.axis) {
+                return x.axis == y.axis && x.padded == y.padded && over(x.axis) == 0 && y.digits.len() > x.digits.len() && y.digits.starts_with(&x.digits);
+            }
             let more = x.digits.len() > y.digits.len() && x.digits.starts_with(&y.digits);
             let padded = y.padded == x.padded.filter(|_| !y.digits.is_empty());
             let trimmed = (x.padded != y.padded) == how.trimmed.contains(&x.axis);

@@ -4,6 +4,7 @@
 //! |---|---|---|---|
 //! | `conditions` | logical IR | logical IR | Writes the condition of a rename, such as `t <= tok`, as instructions that fill the cells which are left out. |
 //! | `divide` | logical IR | divided IR | Says what every device has of each value: the placement divides the inputs, and the rules of the instructions say the rest. |
+//! | `exchange` | divided IR | divided IR | Sends every device only its piece of a value that is gathered, if nothing reads more of it. |
 //! | `locate` | divided IR | divided IR | Says which devices have a value, and what they send, if every group of devices has its own layers. |
 //! | `loops` | divided IR | divided IR | Says which layers are written as a loop, if the context asks for loops. |
 //! | `lower` | divided IR | plan | Writes the instructions, with their names, links and order. |
@@ -144,11 +145,32 @@
 //!   chip: ffn
 //!   time: tok:2
 //! ```
+//!
+//! # A value that is divided again
+//!
+//! ```text
+//! # swap: model
+//! swap(x : {tok:8, h:4}):
+//!   a = softmax(x, over=h)
+//!   return softmax(a, over=tok)
+//! ```
+//! ```text
+//! # swap: topology
+//! level chip device
+//! level node = chip × 2  nvswitch bw=900
+//! ```
+//! ```text
+//! # swap: placement
+//! place swap on G:
+//!   chip: tok
+//!   a → chip: h
+//! ```
 
 pub(crate) mod conditions;
 pub(crate) mod divide;
 #[cfg(test)]
 mod examples;
+pub(crate) mod exchange;
 pub(crate) mod locate;
 pub(crate) mod loops;
 pub(crate) mod lower;
