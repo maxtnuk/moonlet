@@ -59,6 +59,7 @@ place model on G:  # after the head
   chip: vocab  # an order
   block.q, ids → whole  # a value
   head → chip: vocab
+  time: tok:2  # one after the other
 # at the end
 ";
 
@@ -92,9 +93,9 @@ fn long_texts() {
     }
 }
 
-const PIECES: [&str; 49] = [
+const PIECES: [&str; 50] = [
     "(", ")", "·", "→", "->", "*", ":", ",", ".", "#", "\n", "\n  ", "\t", " ", "\r\n", "\u{feff}", "0", "1", "2", "3", "4", "8", "24", "99999999999999999999", "18446744073709551615", "chip", "node", "pod", "kv", "g", "ffn",
-    "layer", "layers.up.ffn", "kv:4 · g", "(kv · g)", "layer (3·3)", "kv → (chip·node)", "place ", "use ", " on ", "z → chip: h", "z → chip: whole", "whole", "attention.k", "layer.y, z → whole", "é", "\u{d55c}", "🦀", "return",
+    "layer", "layers.up.ffn", "kv:4 · g", "(kv · g)", "layer (3·3)", "kv → (chip·node)", "place ", "use ", " on ", "z → chip: h", "z → chip: whole", "whole", "attention.k", "layer.y, z → whole", "time: tok:2", "é", "\u{d55c}", "🦀", "return",
 ];
 
 /// `CHANGES=50000 cargo test --release -p moonlet-compile --test robust changed` tries more, in each of four threads.

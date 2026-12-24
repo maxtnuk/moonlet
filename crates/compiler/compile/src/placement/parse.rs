@@ -1,6 +1,6 @@
 //! Reading a placement. Spacing is free, and each line is read by itself, so that one mistake does not hide the next.
 
-use crate::placement::{InputAxis, LevelRef, Line, LineKind, Part, Placement, Target, ValueRef, What};
+use crate::placement::{InputAxis, LevelRef, Line, LineKind, Part, Placement, Target, ValueRef, What, TIME};
 use moonlet::Name;
 use moonlet_logical::reading::{arrow, blank, letters, need, not, read, separated, separated_by, space, t, yes, Fail, In, Res, Why};
 use moonlet_logical::syntax::Comments;
@@ -85,6 +85,11 @@ fn line(i: &mut In) -> Res<LineKind> {
     }
     let levels = separated(i, ",", level)?;
     need(":").parse_next(i)?;
+    if levels.len() == 1 && levels[0].name.as_str() == TIME && peek(opt((space, letters, space, literal(":")))).parse_next(i)?.is_some() {
+        let axis = name("an axis").parse_next(i)?;
+        need(":").parse_next(i)?;
+        return Ok(LineKind::Time { axis, pieces: size(i)? });
+    }
     Ok(LineKind::Divide { levels, what: what(i)? })
 }
 
@@ -248,6 +253,8 @@ mod tests {
     #[test_case("ffn -> (chip*node)", "ffn → (chip·node)"; "an order with a star")]
     #[test_case("chip: (kv * g:2)", "chip: (kv · g:2)"; "parts")]
     #[test_case("node: n (12*10 * 10)", "node: n (12·10·10)"; "blocks")]
+    #[test_case("time:tok : 8", "time: tok:8"; "pieces of time")]
+    #[test_case("time: tok", "time: tok"; "a level with the name time")]
     #[test_case("k -> node,chip:whole", "k → node,chip: whole"; "whole over some levels")]
     #[test_case("use -> whole", "use → whole"; "a value with the name of a word")]
     #[test_case("place->chip: h", "place → chip: h"; "a word without a space")]

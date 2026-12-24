@@ -53,13 +53,12 @@ mod template;
 use crate::divided::{Divided, TOP};
 use crate::error::{LowerError, Mistake};
 use crate::pass::jobs::in_order;
-use crate::pass::memory::HELP;
+use crate::pass::memory::{too_much, HELP};
 use crate::pass::{Context, Outcome};
 use crate::plan::table::{FunctionId, Table};
 use linker::Linker;
-use moonlet::error::{DefinitionError, TopologyError};
+use moonlet::error::DefinitionError;
 use moonlet::ops::Instructions;
-use moonlet::verify::Rule;
 use moonlet::{OpDef, Program, System};
 use moonlet_logical::{Pos, Problem};
 use std::sync::Arc;
@@ -93,22 +92,11 @@ pub(crate) fn run(cx: &Context, ir: Divided) -> Outcome<System> {
     let returns = l.templates[TOP].returned.iter().map(|s| l.outer(*s).0).collect();
     let mut system = System::new(cx.topology.clone(), Program { splits: ir.plan.splits(), instrs }, returns);
     system.ops = definitions(&system, &cx.instructions).map_err(|e| wrong(e.into()))?;
-    if let Some(m) = too_much(&system).map_err(|e| wrong(e.into()))? {
+    // the pass `time` makes smaller values of these, and looks at them itself
+    if cx.placement.time().is_none() && let Some(m) = too_much(&system).map_err(|e| wrong(e.into()))? {
         return Err(vec![m]);
     }
     Ok((system, vec![]))
-}
-
-/// That the values do not fit into the memory of the devices (ME4) is a mistake in the placement, not in the compiler.
-fn too_much(s: &System) -> Result<Option<Mistake>, TopologyError> {
-    if s.topology.memories.is_empty() {
-        return Ok(None);
-    }
-    let f = s.verify()?.violations.into_iter().find(|v| v.rule == Rule::ME4);
-    Ok(f.map(|f| {
-        let at = f.at.map_or(String::new(), |at| format!("{at}: "));
-        Mistake::from(Problem::error(Pos::NONE, format!("{at}{}", f.detail))).help("divide it over more devices, or give the topology more memory")
-    }))
 }
 
 /// Those that a file has to bring, because not every program knows them.

@@ -213,6 +213,6 @@ fn placement_files() {
     let system = compile(&one).1;
     assert!(code == 0 && all.starts_with(system.split_once("examples/mlp: model").unwrap().0), "{all}");
     let heads: Vec<&str> = all.lines().filter(|l| l.starts_with("# after ")).collect();
-    assert_eq!(heads, ["# after flatten", "# after conditions", "# after divide", "# after locate", "# after loops", "# after lower"]);
+    assert_eq!(heads, ["# after flatten", "# after conditions", "# after divide", "# after locate", "# after loops", "# after lower", "# after time"]);
     assert!(all.contains("\nlower: "), "{all}");
 }

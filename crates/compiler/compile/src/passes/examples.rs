@@ -14,15 +14,16 @@ fn blocks(file: &str) -> Vec<(String, String)> {
     all.map(|b| b.split_once('\n').unwrap()).map(|(head, rest)| (head.strip_prefix("# ").expect("a line that says what it is").to_string(), rest.to_string())).collect()
 }
 
-/// What a program is after `pass`.
+/// What a program is after `pass`, with loops unless it ends in `, without loops`.
 fn after(program: &str, pass: &str) -> String {
+    let (pass, loops) = pass.strip_suffix(", without loops").map_or((pass, true), |p| (p, false));
     let part = |what: &str| blocks(OVERVIEW).into_iter().find(|(h, _)| *h == format!("{program}: {what}")).unwrap_or_else(|| panic!("no {what} of {program}")).1;
     let flat = crate::passes::testing::flat_with_loops(&part("model"));
     if pass == "flatten" {
         return flat.to_string();
     }
     let topology = Topology::parse("g", &part("topology")).unwrap();
-    let cx = Context { loops: true, ..Context::new(part("placement").parse().unwrap(), topology) };
+    let cx = Context { loops, ..Context::new(part("placement").parse().unwrap(), topology) };
     Pipeline::standard().run(&cx, flat, Some(pass)).unwrap().ir.to_string()
 }
 
@@ -44,6 +45,7 @@ fn shows(text: &str, block: &str) -> bool {
 #[test_case(include_str!("locate.rs"), &["divide", "locate"]; "locate")]
 #[test_case(include_str!("loops.rs"), &["locate", "loops"]; "loops")]
 #[test_case(include_str!("lower/mod.rs"), &["divide", "lower", "lower"]; "lower")]
+#[test_case(include_str!("time/mod.rs"), &["lower", "time", "time, without loops"]; "time")]
 #[test_case(include_str!("lower/rounds.rs"), &["flatten", "divide", "lower"]; "rounds")]
 fn examples(file: &str, passes: &[&str]) {
     let mut seen = vec![];
@@ -73,6 +75,7 @@ fn tables() {
 #[test_case(include_str!("locate.rs"); "locate")]
 #[test_case(include_str!("loops.rs"); "loops")]
 #[test_case(include_str!("lower/mod.rs"); "lower")]
+#[test_case(include_str!("time/mod.rs"); "time")]
 fn headings(file: &str) {
     let all: Vec<&str> = file.lines().map_while(|l| l.strip_prefix("//!")).filter_map(|l| l.strip_prefix(" # ")).filter(|h| !h.contains(" after ")).collect();
     assert_eq!(all[..3], ["Example", "What is decided here", "What is not decided here"]);

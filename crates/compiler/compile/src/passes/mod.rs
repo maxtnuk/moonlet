@@ -7,6 +7,7 @@
 //! | `locate` | divided IR | divided IR | Says which devices have a value, and what they send, if every group of devices has its own layers. |
 //! | `loops` | divided IR | divided IR | Says which layers are written as a loop, if the context asks for loops. |
 //! | `lower` | divided IR | plan | Writes the instructions, with their names, links and order. |
+//! | `time` | plan | plan | Computes an axis in pieces, one after the other, if the placement asks for it. |
 //!
 //! There is no pass for reading the placement: [`crate::Placement::bind`] makes a [`crate::Plan`] of it, which is no program, and `divide` begins
 //! with that. Padding is a part of `divide`, because an instruction can only be asked about pieces that have it already.
@@ -135,6 +136,28 @@
 //!   chip: hd
 //! ```
 //!
+//! # A program that is computed in pieces
+//!
+//! It is the first one, with another line in the placement.
+//!
+//! ```text
+//! # turns: model
+//! turns(x : {tok:8, hidden:6}, up : {hidden, ffn:16}, down : {ffn, hidden}):
+//!   h = x *[hidden] up
+//!   return h *[ffn] down
+//! ```
+//! ```text
+//! # turns: topology
+//! level chip device
+//! level node = chip × 2  nvswitch bw=900
+//! ```
+//! ```text
+//! # turns: placement
+//! place turns on G:
+//!   chip: ffn
+//!   time: tok:2
+//! ```
+//!
 //! # How the modules fit together
 //!
 //! Each pass is a module, and none uses another one. What they share is outside: [`crate::Divided`] is the IR between them, and
@@ -148,5 +171,6 @@ mod examples;
 pub(crate) mod locate;
 pub(crate) mod loops;
 pub(crate) mod lower;
+pub(crate) mod time;
 #[cfg(test)]
 pub(crate) mod testing;

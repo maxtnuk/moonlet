@@ -4,7 +4,7 @@ use super::ir::sealed::Sealed;
 use super::{from_fn, Context, Ir, Kind, Outcome, Pass, Stage};
 use crate::divided::Gathered;
 use crate::error::{Failure, PipelineError};
-use crate::passes::{conditions, divide, locate, loops, lower};
+use crate::passes::{conditions, divide, locate, loops, lower, time};
 use moonlet_logical::Problem;
 use std::time::{Duration, Instant};
 
@@ -65,6 +65,7 @@ impl Pipeline {
     /// | `locate` | divided IR | divided IR | Says which devices have a value, and what they send, if every group of devices has its own layers. |
     /// | `loops` | divided IR | divided IR | Says which layers are written as a loop, if the context asks for loops. |
     /// | `lower` | divided IR | plan | Writes the instructions, with their names, links and order. |
+    /// | `time` | plan | plan | Computes an axis in pieces, one after the other, if the placement asks for it. |
     ///
     /// A small program after every pass. The chips divide the inner axis of an mlp:
     ///
@@ -79,13 +80,14 @@ impl Pipeline {
     /// assert!(flat.to_string().contains("mlp = h ·[ffn] down"));
     /// let mut after = vec![];
     /// Pipeline::standard().watch(&cx, flat, None, &mut |pass, ir| after.push((pass.to_string(), ir.to_string()))).unwrap();
-    /// let [_, (_, divided), (_, located), (_, loops), (last, system)] = &after[..] else { panic!("five passes") };
+    /// let [_, (_, divided), (_, located), (_, loops), (_, system), (last, same)] = &after[..] else { panic!("six passes") };
     ///
     /// // what each chip has of the result, and why
     /// assert!(divided.contains("ffn is summed away but divided, so each device has a part of the sum (+chip): all_reduce over chip"));
     /// // there are no layers
     /// assert!(divided == located && located == loops);
-    /// assert_eq!(last, "lower");
+    /// // and the placement does not ask for pieces one after the other
+    /// assert!(last == "time" && system == same);
     /// assert!(system.contains("contract=ffn → mlp.p : {tok:8, hidden:6} f32 +chip"));
     /// assert!(system.contains("nvswitch:ar1: all_reduce mlp.p group=chip op=sum order=[0 1] → mlp : {tok:8, hidden:6} f32 ^"));
     /// ```
@@ -96,6 +98,7 @@ impl Pipeline {
         p.push(from_fn("locate", locate::run)).expect("it reads what divide makes");
         p.push(from_fn("loops", loops::run)).expect("it reads what locate makes");
         p.push(from_fn("lower", lower::run)).expect("it reads what loops makes");
+        p.push(from_fn("time", time::run)).expect("it reads what lower makes");
         p
     }
 

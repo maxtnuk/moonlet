@@ -3,6 +3,7 @@
 use super::Context;
 use crate::divided::Divided;
 use crate::error::IrError;
+use moonlet::verify::{Rule, SystemFinding};
 use moonlet::System;
 use moonlet_logical::Flat;
 use std::collections::HashSet;
@@ -150,8 +151,11 @@ impl Sealed for System {
     /// The rules of the IR, and that its text can be read.
     fn verify_in(&self, cx: &Context) -> Result<(), IrError> {
         let report = self.verify()?;
-        if let Some(v) = report.violations.first() {
-            return Err(IrError::Violation { first: v.clone().into(), more: report.violations.len() - 1 });
+        // the pass `time` makes smaller values, so before it they need not fit, and after it the pass itself has looked
+        let later = |f: &&SystemFinding| f.rule == Rule::ME4 && cx.placement.time().is_some();
+        let broken: Vec<_> = report.violations.iter().filter(|f| !later(f)).collect();
+        if let Some(v) = broken.first() {
+            return Err(IrError::Violation { first: Box::new((*v).clone()), more: broken.len() - 1 });
         }
         match System::parse_with("the result", &self.to_string(), &cx.instructions) {
             Ok(again) if again == *self => Ok(()),

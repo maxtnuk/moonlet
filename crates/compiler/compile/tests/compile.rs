@@ -554,14 +554,14 @@ impl Pass for Break {
 fn passes_have_to_fit() {
     let mut p = Pipeline::standard();
     let names = |p: &Pipeline| p.passes().into_iter().map(|p| p.name).collect::<Vec<_>>();
-    assert_eq!(p.push(Rename("y")).unwrap_err().to_string(), "the pass rename reads the logical IR, but lower before it makes the plan");
+    assert_eq!(p.push(Rename("y")).unwrap_err().to_string(), "the pass rename reads the logical IR, but time before it makes the plan");
     assert_eq!(p.insert_before("conditions", Break(false)).unwrap_err().to_string(), "the pass break makes the plan, but conditions after it reads the logical IR");
-    assert_eq!(p.insert_after("nothing", Break(false)).unwrap_err().to_string(), "there is no pass nothing. There is conditions, divide, locate, loops, lower");
-    assert!(matches!(p.insert_after("nothing", Break(false)), Err(PipelineError::NoPass { known, .. }) if known == ["conditions", "divide", "locate", "loops", "lower"]));
+    assert_eq!(p.insert_after("nothing", Break(false)).unwrap_err().to_string(), "there is no pass nothing. There is conditions, divide, locate, loops, lower, time");
+    assert!(matches!(p.insert_after("nothing", Break(false)), Err(PipelineError::NoPass { known, .. }) if known == ["conditions", "divide", "locate", "loops", "lower", "time"]));
     p.push(Break(false)).unwrap();
     assert_eq!(p.push(Break(false)).unwrap_err().to_string(), "there is a pass break already");
     p.insert_before("conditions", Rename("y")).unwrap();
-    assert_eq!(names(&p), ["rename", "conditions", "divide", "locate", "loops", "lower", "break"]);
+    assert_eq!(names(&p), ["rename", "conditions", "divide", "locate", "loops", "lower", "time", "break"]);
 
     let (cx, model) = four_chips("f(x : {t:8}):\n  y = silu(x)\n  return y\n", "  chip: t\n");
     let mut seen = vec![];
@@ -827,4 +827,51 @@ fn files_of_layers(group: &str, input: &str, repeat: &str, line: &str) {
     let model = format!("dim layer:4, h:4\n\n{group}one(x, p{}):\n  return x * {own}\n\nf(x : {{h}}, {input}):\n  return repeat one over {repeat}\n", if input.contains("over") { " : W" } else { "" });
     let s = system(four_chips(&model, "")).to_string();
     assert!(s.contains(line), "{s}");
+}
+
+const TWO_PRODUCTS: &str = "f(x : {t:8, h:4}, u : {h, w:8}, d : {w, h}, v : {h, w}):\n  a = silu(x *[h] u) *[w] d\n  return a *[h] v\n";
+
+/// Without loops the lines stand in the order in which a piece is computed while others are on their way; what the chips divide is cut on each.
+#[test_case("  chip: w\n  time: t:2\n", "m1_i0 e1_i0 m2_i0 ar1_i0 m1_i1 e1_i1 m2_i1 ar1_i1 m3_i0 m3_i1"; "the second piece before the second product of the first")]
+#[test_case("  chip: w\n  time: h:2\n", "m1_i0 m1_i1 e1 m2_i0 ar1_i0 m2_i1 ar1_i1 m3_i0 m3_i1"; "an axis that is summed away")]
+#[test_case("  time: w:2\n", "m1_i0 e1_i0 m2_i0 m1_i1 e1_i1 m2_i1 m3_i0 m3_i1"; "nothing to wait for")]
+fn the_order_of_pieces(lines: &str, want: &str) {
+    let s = system(four_chips(TWO_PRODUCTS, lines));
+    let old = |id: &str| ["m1", "m2", "m3", "ar1", "e1"].contains(&id.split("_i").next().unwrap());
+    let all: Vec<String> = s.program.instrs.iter().map(|p| p.instr.id.to_string()).filter(|id| old(id)).collect();
+    assert_eq!(all.join(" "), want, "{s}");
+    assert!(s.verify().unwrap().violations.is_empty(), "{s}");
+}
+
+/// Every reason why there are no pieces, and what to do.
+#[test_case(false, "t:7", "  chip: t\n  time: t:2\n", "the devices pad t, so its pieces cannot be written one by one"; "padding")]
+#[test_case(true, "t:20", "  chip: t\n  time: t:2\n", "a device has 5 of the entries of t, padding included, and rounds of equal size cannot be 2 pieces of them"; "uneven rounds")]
+#[test_case(false, "t:8", "  chip: t\n  time: t:3\n", "t has 2 entries on a device, so there are no 3 pieces of them"; "too few")]
+#[test_case(false, "t:4", "  chip: t\n  time: t:2\n", "t has 1 entry on a device, so there are no 2 pieces of it"; "a single one")]
+#[test_case(false, "t:4", "  time: h:2\n", "h has 1 entry, so there are no 2 pieces of it"; "a single one in all")]
+#[test_case(true, "t:9", "  time: t:8\n", "all rounds have the same size, so 8 rounds of 9 entries of t would leave the last one empty"; "an empty round")]
+fn no_such_pieces(loops: bool, size: &str, lines: &str, want: &str) {
+    let (mut cx, model) = four_chips(&format!("f(x : {{{size}, h:1}}):\n  return silu(x)\n"), lines);
+    cx.loops = loops;
+    assert_eq!(refused((cx, model)), want);
+}
+
+/// The size of the whole axis is in what `rmsnorm_apply` computes, and a type says that of a piece.
+#[test]
+fn a_mean_needs_the_size_of_the_axis() {
+    let s = system(four_chips("f(x : {t:3, h:8}):\n  return rmsnorm(x, over=h, eps=1e-5)\n", "  chip: h\n  time: h:2\n")).to_string();
+    assert!(s.contains("sumsq x.i1[") && s.contains("rmsnorm_apply x[t, h/chip]"), "{s}");
+}
+
+/// With pieces that do not have to be there at the same time, less memory is enough.
+#[test_case("", "hbm holds 8 KiB, but this line needs 16640 bytes there"; "at once")]
+#[test_case("  time: t:8\n", ""; "in pieces")]
+fn memory_for_pieces(line: &str, want: &str) {
+    let t = topology("level chip device\nlevel node = chip × 4  nvswitch bw=900\nmemory hbm of chip  dram size=8KiB\n");
+    let cx = Context { loops: true, ..Context::new(format!("place f on G:\n{line}").parse().unwrap(), t) };
+    let model = flat("f(x : {t:64, h:2}, u : {h, w:32}, d : {w, h}):\n  return silu(x *[h] u) *[w] d\n");
+    match Pipeline::standard().run(&cx, model, None) {
+        Ok(_) => assert_eq!(want, ""),
+        Err(e) => assert!(!want.is_empty() && e.to_string().contains(want), "{e}"),
+    }
 }
