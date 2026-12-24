@@ -25,7 +25,7 @@ pub struct Basic {
     pub bytes_per_s: BTreeMap<String, f64>,
 }
 
-/// What is wrong with a constants file.
+/// What is wrong with the constants.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum ConstantsError {
@@ -34,14 +34,16 @@ pub enum ConstantsError {
     Line { line: usize, text: String },
     #[error("constants file, line {line}: {name} appears twice")]
     Twice { line: usize, name: String },
-    #[error("the constants file must give {name}, greater than 0")]
+    #[error("the constants must give {name}, greater than 0")]
     Missing { name: &'static str },
     #[error("unknown name in the constants file: {name}")]
     Unknown { name: String },
-    #[error("the constants file has {name}, but no instruction has this name")]
+    #[error("the constants have {name}, but no instruction has this name")]
     NoInstruction { name: String },
-    #[error("the constants file must give more than 0 for {name}")]
+    #[error("the constants must give more than 0 for {name}")]
     Zero { name: String },
+    #[error("{name} has to be a number of seconds, 0 or more")]
+    Latency { name: String },
 }
 
 /// Why the models of this module have no time for an instruction.
@@ -81,25 +83,44 @@ impl Basic {
                 _ => return Err(bad()),
             }
         }
-        let mut speed = |name| all.remove(name).filter(|x| *x > 0.0).ok_or(ConstantsError::Missing { name });
+        let mut speed = |name| all.remove(name).ok_or(ConstantsError::Missing { name });
         let (muls_per_s, memory_bytes_per_s) = (speed("muls_per_s")?, speed("memory_bytes_per_s")?);
         let (mut latency, mut bytes_per_s) = (BTreeMap::new(), BTreeMap::new());
         for (name, x) in all {
             if let Some(link) = name.strip_prefix("latency.") {
                 latency.insert(link.to_string(), x);
             } else if let Some(instruction) = name.strip_prefix("bytes_per_s.") {
-                if ops::find(instruction).is_none() {
-                    return Err(ConstantsError::NoInstruction { name });
-                }
-                if x == 0.0 {
-                    return Err(ConstantsError::Zero { name });
-                }
                 bytes_per_s.insert(instruction.to_string(), x);
             } else {
                 return Err(ConstantsError::Unknown { name });
             }
         }
-        Ok(Basic { muls_per_s, memory_bytes_per_s, latency, bytes_per_s })
+        let all = Basic { muls_per_s, memory_bytes_per_s, latency, bytes_per_s };
+        all.check()?;
+        Ok(all)
+    }
+
+    /// Whether the numbers can be used. [`Basic::parse`] does this too; it is for constants that do not come from a file.
+    pub fn check(&self) -> Result<(), ConstantsError> {
+        let speed = |x: f64| x.is_finite() && x > 0.0;
+        for (name, x) in [("muls_per_s", self.muls_per_s), ("memory_bytes_per_s", self.memory_bytes_per_s)] {
+            if !speed(x) {
+                return Err(ConstantsError::Missing { name });
+            }
+        }
+        if let Some((link, _)) = self.latency.iter().find(|(_, x)| !x.is_finite() || **x < 0.0) {
+            return Err(ConstantsError::Latency { name: format!("latency.{link}") });
+        }
+        for (instruction, x) in &self.bytes_per_s {
+            let name = format!("bytes_per_s.{instruction}");
+            if ops::find(instruction).is_none() {
+                return Err(ConstantsError::NoInstruction { name });
+            }
+            if !speed(*x) {
+                return Err(ConstantsError::Zero { name });
+            }
+        }
+        Ok(())
     }
 }
 
@@ -199,6 +220,20 @@ mod tests {
     use super::*;
     use crate::LinkUse;
     use test_case::test_case;
+
+    /// What a file cannot say, because the parser reads no such number.
+    #[test_case(1.0, 1.0, 0.0, "softmax", 1.0 => ""; "no latency")]
+    #[test_case(f64::INFINITY, 1.0, 0.0, "softmax", 1.0 => "the constants must give muls_per_s, greater than 0"; "endless")]
+    #[test_case(1.0, -1.0, 0.0, "softmax", 1.0 => "the constants must give memory_bytes_per_s, greater than 0"; "negative")]
+    #[test_case(1.0, 1.0, -1e-6, "softmax", 1.0 => "latency.ib has to be a number of seconds, 0 or more"; "a negative latency")]
+    #[test_case(1.0, 1.0, f64::NAN, "softmax", 1.0 => "latency.ib has to be a number of seconds, 0 or more"; "a latency that is no number")]
+    #[test_case(1.0, 1.0, 0.0, "softmax", f64::NAN => "the constants must give more than 0 for bytes_per_s.softmax"; "a speed that is no number")]
+    #[test_case(1.0, 1.0, 0.0, "softmx", 1.0 => "the constants have bytes_per_s.softmx, but no instruction has this name"; "no such instruction")]
+    fn constants_that_are_values(muls_per_s: f64, memory_bytes_per_s: f64, latency: f64, instruction: &str, speed: f64) -> String {
+        let one = |name: &str, x| BTreeMap::from([(name.to_string(), x)]);
+        let all = Basic { muls_per_s, memory_bytes_per_s, latency: one("ib", latency), bytes_per_s: one(instruction, speed) };
+        all.check().map_or_else(|e| e.to_string(), |()| String::new())
+    }
 
     /// 100 bytes over links with a bandwidth in GB/s, which a number of groups share.
     #[test_case(&[] => Ok(0.0); "no link")]

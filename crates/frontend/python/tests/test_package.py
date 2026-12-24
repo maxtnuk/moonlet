@@ -16,11 +16,11 @@ def test_pages():
     docs = ROOT.parents[2] / "docs"
     text = "".join(p.read_text(encoding="utf-8") for p in [docs / "python.md", *sorted((docs / "python").glob("*.md"))])
     blocks = re.findall(r"```(\w+)\n(.*?)```", text, re.DOTALL)
-    for name in ["mlp", "two_chips", "mistakes", "own_operation", "decode", "placements"]:
+    for name in ["mlp", "two_chips", "mistakes", "own_operation", "decode", "placements", "fastest"]:
         code = (ROOT / "examples" / f"{name}.py").read_text(encoding="utf-8")
         assert ("python", code) in blocks
     shown = [b for kind, b in blocks if kind == "console" and b.startswith("$ python ")]
-    assert len(shown) == 5
+    assert len(shown) == 6
     for b in shown:
         command, out = b.split("\n", 1)
         r = subprocess.run([sys.executable, *command.split()[2:]], cwd=ROOT, capture_output=True, encoding="utf-8", check=True)
@@ -51,6 +51,7 @@ PARTS = [
     "_source",
     "_text",
     "placement",
+    "cost",
     "_eval",
     "model",
     "__init__",

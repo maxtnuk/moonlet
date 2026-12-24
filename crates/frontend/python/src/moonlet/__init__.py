@@ -7,6 +7,7 @@
 - `moonlet.model`: `build`, which writes the program
 - `moonlet.topology`: `Topology`, the devices
 - `moonlet.placement`: `Placement`, which divides a model over them, and `compile`
+- `moonlet.cost`: `estimate`, how long a plan would take
 - `moonlet.running`: devices that stay, which `System.start` makes
 - `moonlet.errors`: what `build` says about mistakes
 
@@ -14,6 +15,6 @@ The functions of a model are never run. `build` reads their source and evaluates
 layers are still there in the text that comes out.
 """
 
-from . import dtypes, errors, layers, model, ops, placement, running, topology, weights
+from . import cost, dtypes, errors, layers, model, ops, placement, running, topology, weights
 
-__all__ = ["dtypes", "errors", "layers", "model", "ops", "placement", "running", "topology", "weights"]
+__all__ = ["cost", "dtypes", "errors", "layers", "model", "ops", "placement", "running", "topology", "weights"]

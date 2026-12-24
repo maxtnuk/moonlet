@@ -41,6 +41,7 @@
     - [Choose element types in Python](python/types.md)
     - [Define an operation in Python](python/own-operations.md)
     - [Compile for several devices from Python](python/compile.md)
+    - [Find a fast placement in Python](python/estimate.md)
     - [Run a model for every token](python/run.md)
     - [All operations in Python](python/operations.md)
     - [Mistakes and type checkers in Python](python/mistakes.md)

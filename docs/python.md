@@ -62,6 +62,7 @@ A size that [differs from run to run](models/open-sizes.md) gets an upper bound:
 | choose element types | [Choose element types in Python](python/types.md) |
 | use an operation that is not here | [Define an operation in Python](python/own-operations.md) |
 | divide the model over devices | [Compile for several devices from Python](python/compile.md) |
+| find out which placement is faster | [Find a fast placement in Python](python/estimate.md) |
 | run it, one token after the other | [Run a model for every token](python/run.md) |
 | understand a message, or use a type checker | [Mistakes and type checkers in Python](python/mistakes.md) |
 | know what is refused, and why | [Limits of a model in Python](python/limits.md) |
