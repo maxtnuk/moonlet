@@ -114,7 +114,7 @@ fn after(line: &str, why: &str) {
 #[test_case(" ld1: load x ← ext → x : {tok:8} f64 ^", "expected instruction name"; "a space before the name")]
 #[test_case("ld1: load x ← ext → x : {tok:8} f64 ^\r", "'\\r'"; "a carriage return")]
 #[test_case("", "expected instruction name"; "an empty line")]
-#[test_case("# a comment", "expected instruction name"; "a comment")]
+#[test_case("# a comment", "comments (#)"; "a comment")]
 fn whole_lines(line: &str, why: &str) {
     unreadable(line, why);
 }
