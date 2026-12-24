@@ -8,7 +8,8 @@ use crate::log::{Arg, Call, Tensor};
 use crate::piece::{Piece, Unreduced};
 use crate::replay::Node;
 use crate::run::{Begun, Run, Started, State};
-use crate::system::{Exchange, Moves};
+use crate::run::uneven::Alike;
+use crate::system::{Exchange, Moves, Program};
 use crate::system::chains::Reader;
 
 impl Call {
@@ -109,18 +110,9 @@ impl<'a> Run<'a> {
         let of = |(r, k): &(usize, usize)| &self.ranks[*r].started[*k];
         let first = of(&calls[0]);
         let places: Vec<String> = calls.iter().map(|c| of(c).call.place.clone()).collect();
-        let ranks: Vec<usize> = calls.iter().map(|c| c.0).collect();
         let kind = |s: &Started| (s.moves, s.reduce.clone(), s.sent.as_ref().map(|t| (t.shape.clone(), t.dtype.clone())), if s.moves.is_some() { "" } else if s.root.is_some() { "broadcast" } else { &s.call.op }.to_string());
-        let told = |place: &str| Lost { told: true, ..Lost::new(true, "a collective", place) };
         if calls.iter().any(|c| kind(of(c)) != kind(first)) {
-            let each: Vec<String> = calls.iter().map(|c| format!("rank {} has {} at {}", c.0, self.describe(of(c)), of(c).call.place)).collect();
-            let text = format!("calls that do not fit met, number {} of group {}: {}", first.number, first.group.name, each.join(", "));
-            // a list with a place for each piece can have places of several sizes. NCCL does this, and gloo fails
-            let shapes = |all: &[Rc<Tensor>]| all.iter().map(|t| (t.shape.clone(), t.dtype.clone())).collect::<Vec<_>>();
-            let sent: Vec<Rc<Tensor>> = calls.iter().filter_map(|c| of(c).sent.clone()).collect();
-            let uneven = calls.iter().all(|c| of(c).moves == Some(Moves::Gather) && shapes(&of(c).targets) == shapes(&sent));
-            ranks.iter().for_each(|r| self.say(!uneven, *r, "", text.clone()));
-            return self.finish(calls, |place, _| Err(Lost { proof: (!uneven).into(), ..told(place) }));
+            return self.do_not_fit(calls);
         }
         if first.spread.is_some() && self.meet_spread(calls, &places) {
             return self.say_scrambled(calls, &places);
@@ -136,7 +128,7 @@ impl<'a> Run<'a> {
                 let text = format!("{} is not understood here", first.name());
                 calls.iter().zip(&places).for_each(|(c, place)| self.say(false, c.0, place, text.clone()));
             }
-            return self.finish(calls, |place, _| Err(Lost { proof: Proof::Open, ..told(place) }));
+            return self.finish(calls, |place, _| Err(told(Proof::Open, place)));
         };
         self.say_scrambled(calls, &places);
         if moves == Moves::Gather && self.gather_rows(calls, &places) {
@@ -151,46 +143,21 @@ impl<'a> Run<'a> {
         }
         let of = |(r, k): &(usize, usize)| &self.ranks[*r].started[*k];
         if calls.iter().any(|c| of(c).given.is_err()) {
-            let all: Vec<_> = calls.iter().filter_map(|c| Some((c.0, of(c).call.place.clone(), of(c).given.clone().err()?))).collect();
-            let proof = all.iter().map(|x| x.2.proof).min().expect("one of them is an error");
-            for (r, place, e) in all.into_iter().filter(|x| !x.2.told) {
-                self.say_of_value(e.proof, r, &place, format!("{} of something else than the plan has: {}", moves.name(), e.because(&place)));
-            }
-            return self.finish(calls, |place, _| Err(Lost { proof, ..told(place) }));
+            return self.give_unknown(calls, moves);
         }
         let pieces: Vec<Vec<Piece>> = calls.iter().map(|c| of(c).given.clone().expect("no error")).collect();
         if moves == Moves::Gather && rows.is_none() && self.gather_terms(calls, &places, &pieces) {
             return;
         }
-        let of = |(r, k): &(usize, usize)| &self.ranks[*r].started[*k];
-        let first = of(&calls[0]);
         // what is done to all rows alike is done to the whole value
         let given = rows.as_ref().map_or_else(|| pieces.clone(), |x| x.wholes.clone());
         let result = match moves {
-            Moves::Reduce => self.reduce(first.reduce.as_deref(), &given),
-            Moves::Gather | Moves::Send => Ok(given[0].iter().filter(|p| given.iter().all(|g| p.like(g, false).is_some())).cloned().collect()),
+            Moves::Reduce => self.reduce(self.ranks[calls[0].0].started[calls[0].1].reduce.as_deref(), &given),
+            Moves::Gather | Moves::Send => Ok(given[0].iter().filter(|p| given.iter().all(|g| p.like(g, false).is_some())).cloned().collect::<Vec<Piece>>()),
         };
-        let result = result.and_then(|all: Vec<Piece>| if all.is_empty() { Err(None) } else { Ok(all) });
         let all = match result {
-            Ok(all) => all,
-            Err(why) => {
-                let names: Vec<String> = given.iter().map(|g| self.program.name(&g[0])).collect();
-                let one = names.iter().all(|n| *n == names[0]);
-                let text = why.unwrap_or_else(|| {
-                    if one {
-                        let line = self.program.exchanges.iter().find(|x| x.moves == moves && given[0].iter().any(|g| g.of == x.of));
-                        let system = line.map_or(String::new(), |x| format!("; {} of the plan is over the ranks {:?}", x.line, x.groups[ranks[0]]));
-                        return format!("{} of {} over the ranks {ranks:?}, which have different pieces of it{system}", moves.name(), names[0]);
-                    }
-                    let each: Vec<String> = calls.iter().zip(&names).map(|(c, n)| format!("rank {} gives {n} at {}", c.0, of(c).call.place)).collect();
-                    format!("number {} of group {} puts different values together: {}. The shapes are equal, so nothing fails", first.number, first.group.name, each.join(", "))
-                });
-                // ranks with nothing but padding can give any of the last parts
-                let padded = given.iter().flatten().flat_map(|p| p.sums.iter().flat_map(|s| s.keys())).any(|d| self.program.uneven.iter().any(|(u, _)| u.axis == d.axis));
-                let sure = !padded && (one || !given.iter().flatten().any(|g| self.program.parted[g.of]));
-                ranks.iter().zip(&places).for_each(|(r, place)| self.say_of_value(sure, *r, if one { place } else { "" }, text.clone()));
-                return self.finish(calls, |place, _| Err(Lost { proof: sure.into(), ..told(place) }));
-            }
+            Ok(all) if !all.is_empty() => all,
+            result => return self.give_no_value(calls, &places, moves, &given, result.err().flatten()),
         };
         self.compare(calls, &places, moves, &all, &pieces);
         let known = |all: Vec<Piece>| rows.as_ref().map_or_else(|| Ok(all.clone()).into(), |r| r.of(all.clone()));
@@ -198,24 +165,61 @@ impl<'a> Run<'a> {
             Moves::Reduce => self.finish_as(calls, |_, _| known(all.clone())),
             Moves::Gather | Moves::Send => {
                 let program = self.program;
-                let joined = |place: &str, t: &Tensor| {
-                    let other = || Lost::new(false, format!("the shape {:?} of what is gathered", t.shape), place);
-                    // with the rows that are not here
-                    let shape = rows.as_ref().map_or(Some(t.shape.clone()), |r| r.whole_shape(&t.shape)).ok_or_else(other)?;
-                    let row = |p: &Piece| if p.dims.is_empty() { p.viewed(&[1]) } else { Some(p.clone()) };
-                    let whole = program.joined(&given, row, 0).map_err(|(proof, why)| Lost::new(proof, why, place))?;
-                    let whole: Vec<Piece> = whole.iter().filter_map(|p| p.viewed(&shape)).collect();
-                    if whole.is_empty() { Err(other()) } else { Ok(whole) }
-                };
                 self.finish_as(calls, |place, (k, t, n)| {
                     // one tensor for each rank, or one for all
                     if n > 1 || given.len() == 1 && t.shape == given[0][0].shape() {
                         return known(given[k].clone());
                     }
-                    joined(place, t).map_or_else(|e| Err(e).into(), &known)
+                    gathered(program, &given, rows.as_ref(), place, t).map_or_else(|e| Err(e).into(), &known)
                 });
             }
         }
+    }
+
+    fn do_not_fit(&mut self, calls: &[(usize, usize)]) {
+        let of = |(r, k): &(usize, usize)| &self.ranks[*r].started[*k];
+        let first = of(&calls[0]);
+        let each: Vec<String> = calls.iter().map(|c| format!("rank {} has {} at {}", c.0, self.describe(of(c)), of(c).call.place)).collect();
+        let text = format!("calls that do not fit met, number {} of group {}: {}", first.number, first.group.name, each.join(", "));
+        // a list with a place for each piece can have places of several sizes. NCCL does this, and gloo fails
+        let shapes = |all: &[Rc<Tensor>]| all.iter().map(|t| (t.shape.clone(), t.dtype.clone())).collect::<Vec<_>>();
+        let sent: Vec<Rc<Tensor>> = calls.iter().filter_map(|c| of(c).sent.clone()).collect();
+        let uneven = calls.iter().all(|c| of(c).moves == Some(Moves::Gather) && shapes(&of(c).targets) == shapes(&sent));
+        calls.iter().for_each(|c| self.say(!uneven, c.0, "", text.clone()));
+        self.finish(calls, |place, _| Err(told(!uneven, place)));
+    }
+
+    /// Of some ranks it is not known what they give. The result is as uncertain as the least certain of these.
+    fn give_unknown(&mut self, calls: &[(usize, usize)], moves: Moves) {
+        let of = |(r, k): &(usize, usize)| &self.ranks[*r].started[*k];
+        let all: Vec<_> = calls.iter().filter_map(|c| Some((c.0, of(c).call.place.clone(), of(c).given.clone().err()?))).collect();
+        let proof = all.iter().map(|x| x.2.proof).min().expect("one of them is an error");
+        for (r, place, e) in all.into_iter().filter(|x| !x.2.told) {
+            self.say_of_value(e.proof, r, &place, format!("{} of something else than the plan has: {}", moves.name(), e.because(&place)));
+        }
+        self.finish(calls, |place, _| Err(told(proof, place)));
+    }
+
+    /// What the ranks give makes no value of the system together. `why` says it, if [`Self::reduce`] knows.
+    fn give_no_value(&mut self, calls: &[(usize, usize)], places: &[String], moves: Moves, given: &[Vec<Piece>], why: Option<String>) {
+        let of = |(r, k): &(usize, usize)| &self.ranks[*r].started[*k];
+        let (first, ranks) = (of(&calls[0]), calls.iter().map(|c| c.0).collect::<Vec<_>>());
+        let names: Vec<String> = given.iter().map(|g| self.program.name(&g[0])).collect();
+        let one = names.iter().all(|n| *n == names[0]);
+        let text = why.unwrap_or_else(|| {
+            if one {
+                let line = self.program.exchanges.iter().find(|x| x.moves == moves && given[0].iter().any(|g| g.of == x.of));
+                let system = line.map_or(String::new(), |x| format!("; {} of the plan is over the ranks {:?}", x.line, x.groups[ranks[0]]));
+                return format!("{} of {} over the ranks {ranks:?}, which have different pieces of it{system}", moves.name(), names[0]);
+            }
+            let each: Vec<String> = calls.iter().zip(&names).map(|(c, n)| format!("rank {} gives {n} at {}", c.0, of(c).call.place)).collect();
+            format!("number {} of group {} puts different values together: {}. The shapes are equal, so nothing fails", first.number, first.group.name, each.join(", "))
+        });
+        // ranks with nothing but padding can give any of the last parts
+        let padded = given.iter().flatten().flat_map(|p| p.sums.iter().flat_map(|s| s.keys())).any(|d| self.program.uneven.iter().any(|(u, _)| u.axis == d.axis));
+        let sure = !padded && (one || !given.iter().flatten().any(|g| self.program.parted[g.of]));
+        ranks.iter().zip(places).for_each(|(r, place)| self.say_of_value(sure, *r, if one { place } else { "" }, text.clone()));
+        self.finish(calls, |place, _| Err(told(sure, place)));
     }
 
     /// What the ranks have after they added their parts. The error says why that is nothing of the system; `None` if they are different values.
@@ -345,6 +349,20 @@ impl<'a> Run<'a> {
         let shape = s.sent.as_ref().map_or(String::new(), |t| format!(" {}{:?}", elem(&t.dtype), t.shape));
         format!("{} of {what}{shape}", s.name())
     }
+}
+
+fn told(proof: impl Into<Proof>, place: &str) -> Lost {
+    Lost { told: true, ..Lost::new(proof, "a collective", place) }
+}
+
+/// With `rows`, all rows of what `t` has some of.
+fn gathered(program: &Program, given: &[Vec<Piece>], rows: Option<&Alike>, place: &str, t: &Tensor) -> Known {
+    let other = || Lost::new(false, format!("the shape {:?} of what is gathered", t.shape), place);
+    let shape = rows.map_or(Some(t.shape.clone()), |r| r.whole_shape(&t.shape)).ok_or_else(other)?;
+    let row = |p: &Piece| if p.dims.is_empty() { p.viewed(&[1]) } else { Some(p.clone()) };
+    let whole = program.joined(given, row, 0).map_err(|(proof, why)| Lost::new(proof, why, place))?;
+    let whole: Vec<Piece> = whole.iter().filter_map(|p| p.viewed(&shape)).collect();
+    if whole.is_empty() { Err(other()) } else { Ok(whole) }
 }
 
 impl Piece {
