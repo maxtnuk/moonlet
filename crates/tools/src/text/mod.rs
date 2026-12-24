@@ -79,6 +79,15 @@ pub fn listed(all: Vec<String>) -> Vec<String> {
     all.into_iter().enumerate().map(|(k, x)| if k + 1 < n { x + "," } else { x }).collect()
 }
 
+/// `a, b and c`
+pub fn and(all: impl IntoIterator<Item = String>) -> String {
+    let mut all: Vec<String> = all.into_iter().collect();
+    match all.pop() {
+        Some(last) if !all.is_empty() => format!("{} and {last}", all.join(", ")),
+        last => last.unwrap_or_default(),
+    }
+}
+
 /// The first `n`, and how many more there are.
 pub fn some(all: impl IntoIterator<Item = String>, n: usize) -> Vec<String> {
     let mut all: Vec<String> = all.into_iter().collect();
@@ -123,6 +132,13 @@ mod tests {
     #[test_case(1 => "a and 2 more"; "several more")]
     fn the_first(n: usize) -> String {
         some(["a", "b", "c"].map(String::from), n).join(" ")
+    }
+
+    #[test_case(&[] => ""; "nothing to name")]
+    #[test_case(&["a"] => "a"; "one name")]
+    #[test_case(&["a", "b", "c"] => "a, b and c"; "three")]
+    fn in_a_sentence(all: &[&str]) -> String {
+        and(all.iter().map(|x| x.to_string()))
     }
 
     #[test_case("abcdef", 6 => "abcdef"; "fits")]

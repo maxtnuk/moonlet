@@ -41,6 +41,15 @@ pub struct Args {
     flags: Vec<String>,
     many: BTreeMap<String, Vec<String>>,
     rest: Vec<String>,
+    /// Everything in the order in which it was given.
+    pub words: Vec<Word>,
+}
+
+/// One thing that was given: an option with what comes after it, or something without an option.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Word {
+    pub option: Option<String>,
+    pub value: Option<String>,
 }
 
 fn usage(why: impl Into<String>) -> Error {
@@ -53,6 +62,7 @@ impl Args {
         let mut it = given.into_iter();
         while let Some(x) = it.next() {
             if !x.starts_with('-') {
+                a.words.push(Word { option: None, value: Some(x.clone()) });
                 a.rest.push(x);
                 continue;
             }
@@ -61,10 +71,12 @@ impl Args {
                 if a.has(&x) {
                     return Err(usage(format!("{x} is there twice")));
                 }
+                a.words.push(Word { option: Some(x.clone()), value: None });
                 a.flags.push(x);
                 continue;
             };
             let v = it.next().ok_or_else(|| usage(format!("{x} needs <{what}> after it")))?;
+            a.words.push(Word { option: Some(x.clone()), value: Some(v.clone()) });
             if o.many {
                 a.many.entry(x).or_default().push(v);
             } else if a.named.insert(x.clone(), v).is_some() {

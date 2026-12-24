@@ -51,19 +51,24 @@ $ moonlet show --help
 moonlet show: what every device does, why a line communicates, or what a model, topology or placement says
 
 usage:
-  moonlet show <plan or folder> [--device <number>] [--width <columns>]
-  moonlet show <plan or folder> <instruction> [--place <placement>] [--width <columns>]
-  moonlet show <model, topology or placement>
-  moonlet show <file or folder> --text
+  moonlet show <plan or folder of split> [--device <number>] [--width <columns>]
+  moonlet show <plan or folder of split> <instruction> [--from <folder> [--topo <name>] [--place <name>]] [--width <columns>]
+  moonlet show <folder> [--topo <name>] [--place <name>]
+  moonlet show <model or topology>
+  moonlet show <model> <topology> <placement>
+  moonlet show <file or folder of split> --text
 
-  --device <number>    one device, step by step
-  --place <placement>  also in which line of it the split was asked for
-  --width <columns>    how wide the text may be, 80 if this is left out
-  --text               only the text of the file in canonical form; for a folder, the plan that its programs make
+  --device <number>  one device, step by step
+  --from <folder>    where the plan was compiled from: also in which line of the placement the split was asked for
+  --topo <name>      the topology, if the folder has several
+  --place <name>     the placement, if the folder has several
+  --width <columns>  how wide the text may be, 80 if this is left out
+  --text             only the text of the file in canonical form; for a folder, the plan that its programs make
 
 A plan or a folder of split: what every device does, with shapes, bytes, memory, and with whom it communicates.
 With the name of a line, such as bus:ar1: what the value is like before it, what made it so, and who needs it to be different.
-A model: one computation in each line. A topology: its levels, binaries and text. A placement: how every axis is divided.
+A folder with a model, topologies and placements: which of them fit together. With --topo or --place: how the placement divides every axis.
+A model: one computation in each line. A topology: its levels, binaries and text.
 ```
 
 ## What the tables say

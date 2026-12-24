@@ -7,6 +7,7 @@
 #[macro_use(print, println, eprintln)]
 extern crate moonlet_device;
 
+mod bundle;
 mod command;
 mod error;
 mod model;

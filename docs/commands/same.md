@@ -18,15 +18,18 @@ $ moonlet same --help
 moonlet same: whether a plan computes what a model says, or what another plan does
 
 usage:
-  moonlet same <placement> <plan> [--assume <instruction>] …
+  moonlet same <folder> <plan> [--topo <name>] [--place <name>] [--assume <instruction>] …
+  moonlet same <model> <topology> <placement> <plan> [--assume <instruction>] …
   moonlet same <reference plan> <changed plan> (--inputs <folder> | --random <seed>[,<seed>…]) [--tolerance <number>]
 
+  --topo <name>           the topology, if the folder has several
+  --place <name>          the placement, if the folder has several
   --assume <instruction>  take the result of an instruction that the model does not have for the value of the model with that name
   --inputs <folder>       the whole inputs, as .npy files
   --random <seed>         random inputs, or several sets of them: 1,2,3
   --tolerance <number>    how far a cell may be off, for a largest cell of 1
 
-With a placement: compared with its model, without running anything. The answer is same, different or unclear, with the reason. The exit code is 0 only for same.
+With a folder that has a model, or with the files that moonlet compile takes: the plan is compared with the model, without running anything. The answer is same, different or unclear, with the reason. The exit code is 0 only for same.
 With --assume it also prints what these instructions must compute for that.
 With two plans: both are run, so equal results are no proof. The answer is looks equal, different, nothing proven or not compared. The exit code is 0 only for looks equal. The last line is JSON.
 ```

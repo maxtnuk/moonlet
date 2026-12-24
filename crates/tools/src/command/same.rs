@@ -1,5 +1,6 @@
 //! `moonlet same`: a system next to a model, which nothing has to be run for, or next to another system.
 
+use crate::bundle::{Call, PLACE, PLACEMENT, TOPO, TOPOLOGY};
 use crate::error::Error;
 use crate::model::Sources;
 use super::args::{Args, Opt};
@@ -21,12 +22,15 @@ impl Command for Same {
     }
     fn usage(&self) -> &'static [&'static str] {
         &[
-            "<placement> <plan> [--assume <instruction>] …",
+            "<folder> <plan> [--topo <name>] [--place <name>] [--assume <instruction>] …",
+            "<model> <topology> <placement> <plan> [--assume <instruction>] …",
             "<reference plan> <changed plan> (--inputs <folder> | --random <seed>[,<seed>…]) [--tolerance <number>]",
         ]
     }
     fn options(&self) -> &'static [Opt] {
         const { &[
+            TOPO,
+            PLACE,
             Opt::value("--assume", "instruction", "take the result of an instruction that the model does not have for the value of the model with that name").many(),
             Opt::value("--inputs", "folder", "the whole inputs, as .npy files"),
             Opt::value("--random", "seed", "random inputs, or several sets of them: 1,2,3"),
@@ -35,29 +39,29 @@ impl Command for Same {
     }
     fn more(&self) -> &'static str {
         "\
-With a placement: compared with its model, without running anything. The answer is same, different or unclear, with the reason. The exit code is 0 only for same.
+With a folder that has a model, or with the files that moonlet compile takes: the plan is compared with the model, without running anything. The answer is same, different or unclear, with the reason. The exit code is 0 only for same.
 With --assume it also prints what these instructions must compute for that.
 With two plans: both are run, so equal results are no proof. The answer is looks equal, different, nothing proven or not compared. The exit code is 0 only for looks equal. The last line is JSON."
     }
     fn run(&self, a: &Args) -> Result<bool, Error> {
-        let [first, file] = a.files(["placement or reference plan", "plan"])?;
-        let (kind, second) = (Kind::of(first)?, Kind::of(file)?);
+        let files = a.some("folder or reference plan")?;
+        let kinds = files.iter().map(|f| Kind::of(f)).collect::<Result<Vec<_>, _>>()?;
         let wrong = |why: String| Err(Error::Usage { why });
         // what the other way takes
-        let (what, others): (_, &[&str]) = match kind {
-            Kind::Placement => ("a placement", &["--inputs", "--random", "--tolerance"]),
-            Kind::System => ("two plans", &["--assume"]),
-            _ => return wrong(format!("{first} is {}. A placement or a plan comes first, and then the plan to compare with it", kind.name())),
-        };
-        if second != Kind::System {
-            return wrong(format!("{file} is {}, and not a plan. The plan to compare comes last", second.name()));
-        }
+        let model = kinds.iter().any(|k| *k != Kind::System);
+        let (what, others): (_, &[&str]) = if model { ("a model", &["--inputs", "--random", "--tolerance"]) } else { ("two plans", &["--assume", TOPOLOGY, PLACEMENT]) };
         if let Some(o) = others.iter().find(|o| a.given(o)) {
-            return wrong(format!("{o} does not go with {what}: {}", if kind == Kind::Placement { "nothing is run" } else { "there is no model" }));
+            return wrong(format!("{o} does not go with {what}: {}", if model { "nothing is run" } else { "there is no model" }));
         }
-        if kind == Kind::Placement {
-            return with_model(first, file, a.all("--assume"));
+        if model {
+            let (plans, sources): (Vec<_>, Vec<_>) = files.iter().map(|f| f.as_str()).zip(&kinds).partition(|(_, k)| **k == Kind::System);
+            let [(plan, _)] = plans[..] else {
+                return wrong(if plans.is_empty() { "<plan> is missing".to_string() } else { format!("a model is compared with one plan, and there are {}", plans.len()) });
+            };
+            let sources = Call { command: self.name(), args: a, paths: sources.into_iter().map(|s| s.0).collect() }.sources()?;
+            return with_model(&sources, plan, a.all("--assume"));
         }
+        let [first, file] = a.files(["reference plan", "plan"])?;
         if !a.given("--inputs") && !a.given("--random") {
             return wrong("two plans are compared by running both. Say with which inputs: --random 1, or --inputs <folder>".to_string());
         }
@@ -67,9 +71,8 @@ With two plans: both are run, so equal results are no proof. The answer is looks
     }
 }
 
-/// Whether a system computes what the model of a placement says.
-fn with_model(placement: &str, file: &str, assumed: &[String]) -> Result<bool, Error> {
-    let sources = Sources::read(placement)?;
+/// Whether a system computes what a model says.
+fn with_model(sources: &Sources, file: &str, assumed: &[String]) -> Result<bool, Error> {
     let text = read(file)?;
     // of the placement, only the model and its function are used: the system can be divided in another way
     let (flat, system) = (or_print(sources.flat(false)), or_print(System::parse(file, &text).map_err(Error::from)));

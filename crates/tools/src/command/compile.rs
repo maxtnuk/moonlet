@@ -1,9 +1,9 @@
 //! `moonlet compile`.
 
+use crate::bundle::{rules, Call, PLACE, TOPO};
 use crate::error::Error;
 use crate::or_print;
 use super::args::{Args, Opt};
-use super::kind::Kind;
 use super::Command;
 use crate::model::{show_all, Sources};
 use moonlet::System;
@@ -17,7 +17,8 @@ use std::path::Path;
 const FLATTEN: &str = "flatten";
 
 struct Asked<'a> {
-    file: &'a str,
+    /// A folder or files.
+    sources: Vec<&'a str>,
     loops: bool,
     list: bool,
     times: bool,
@@ -35,10 +36,10 @@ impl Asked<'_> {
         if list && let Some(o) = a.options().find(|o| *o != "--list-passes") {
             return Err(Error::Usage { why: format!("--list-passes and {o} do not go together") });
         }
-        let file = if list { a.files([]).map(|[]| "")? } else { a.files(["placement"]).map(|[f]| f)? };
+        let sources = if list { a.files([]).map(|[]| vec![])? } else { a.some("folder")?.iter().map(|f| f.as_str()).collect() };
         let threads = a.get("--threads").map(|n| n.parse().ok().filter(|n| *n > 0).ok_or_else(|| Error::Threads { given: n.to_string() })).transpose()?;
         Ok(Asked {
-            file, list, threads,
+            sources, list, threads,
             loops: a.has("--loops"), times: a.has("--times"), no_same: a.has("--no-same"),
             out: a.get("-o"), print_after: a.all("--print-after"), stop_after: a.get("--stop-after"),
         })
@@ -52,16 +53,19 @@ impl Command for Compile {
         "compile"
     }
     fn about(&self) -> &'static str {
-        "a plan from a placement, and the model and topology that it names"
+        "a plan from a model, a topology and a placement"
     }
     fn usage(&self) -> &'static [&'static str] {
         &[
-            "<placement> [-o <new plan>] [--print-after <pass>] … [--stop-after <pass>] [--loops] [--times] [--threads <number>] [--no-same]",
+            "<folder> [--topo <name>] [--place <name>] [-o <new plan>] [--print-after <pass>] … [--stop-after <pass>] [--loops] [--times] [--threads <number>] [--no-same]",
+            "<model> <topology> <placement> …",
             "--list-passes",
         ]
     }
     fn options(&self) -> &'static [Opt] {
         const { &[
+            TOPO,
+            PLACE,
             Opt::value("-o", "new plan", "where it goes; it is printed if this is left out"),
             Opt::value("--print-after", "pass", "also print the program after this pass, or after all").many(),
             Opt::value("--stop-after", "pass", "give the program after this pass"),
@@ -73,9 +77,10 @@ impl Command for Compile {
         ] }
     }
     fn more(&self) -> &'static str {
-        "\
+        const { concat!(rules!(), "
+
 The result is compared with the model as moonlet same does. If it computes something else it is not written, and if that cannot be told there is a warning.
-What happens on the way goes to the standard error."
+What happens on the way goes to the standard error.") }
     }
     fn run(&self, a: &Args) -> Result<bool, Error> {
         let asked = Asked::of(a)?;
@@ -92,8 +97,7 @@ What happens on the way goes to the standard error."
         }
         let prints = |n: &str| asked.print_after.iter().any(|p| p == n || p == "all");
 
-        Kind::one_of(asked.file, &[Kind::Placement], "a placement")?;
-        let sources = Sources::read(asked.file)?;
+        let sources = Call { command: self.name(), args: a, paths: asked.sources }.sources()?;
 
         // mistakes in both files are shown, before the placement is compared with them
         let start = std::time::Instant::now();
@@ -209,7 +213,7 @@ mod tests {
     #[test_case("two-products-wrong" => "Err: the result does not compute what the model says, which is a mistake of the compiler and not of the input. It is not written; --no-same writes it"; "different")]
     fn the_model_and_the_result(name: &str) -> String {
         let at = |file: &str| format!("{}/../../examples/{file}", env!("CARGO_MANIFEST_DIR"));
-        let sources = Sources::read(&at("two-products.place.moonlet")).unwrap();
+        let sources = Sources::used(&at("two-products.place.moonlet")).unwrap().unwrap();
         let system = System::parse(name, &std::fs::read_to_string(at(&format!("{name}.system.moonlet"))).unwrap()).unwrap();
         match sources.fits(&sources.flat(false).unwrap().0, &system) {
             Ok(why) => why.map_or(String::new(), |w| format!("Ok: {w}")),

@@ -50,7 +50,7 @@ fn all_kinds_are_checked_at_once() {
 #[test_case("two.topo.moonlet", "× 2", "* 2", "two.topo.moonlet", "violation F1", "\"parse_errors\": 1"; "a topology")]
 #[test_case("two.topo.moonlet", "× 2", "* 2", "f.place.moonlet", "two.topo.moonlet:2", "\"mistakes\": 1"; "the topology of a placement")]
 #[test_case("f.place.moonlet", "chip: tok", "chip: tik", "f.place.moonlet", "there is no axis tik in f", "\"mistakes\": 1"; "a placement")]
-#[test_case("f.place.moonlet", "use f.logical.moonlet\nuse two.topo.moonlet", "", "f.place.moonlet", "does not say what it belongs to", "\"mistakes\": 1"; "a placement that names nothing")]
+#[test_case("f.place.moonlet", "use f.logical.moonlet\nuse two.topo.moonlet", "", "f.place.moonlet", "check needs a model and a topology too", "\"mistakes\": 1"; "a placement that names nothing")]
 #[test_case("parts/p0.prog", "{h:4, o:6}", "{h:4, o:7}", "parts", "p0.prog", "\"mistakes\": 1"; "a program of a folder")]
 fn a_mistake_in_one_of_them(file: &str, old: &str, new: &str, asked: &str, says: &str, counted: &str) {
     let dir = files(&format!("kinds-{}-{}", file.replace('/', "-"), new.len() + asked.len()));
@@ -61,7 +61,9 @@ fn a_mistake_in_one_of_them(file: &str, old: &str, new: &str, asked: &str, says:
     let (code, out, err) = moonlet(&["check", s(&dir.join(asked)), s(&dir.join("f.system.moonlet"))]);
     assert!(code == 1 && err.is_empty() && out.contains(says) && out.contains(counted) && out.contains("f.system.moonlet: "), "{out}{err}");
     let (code, out, err) = moonlet(&["show", s(&dir.join(asked))]);
-    assert!(code == 1 && out.is_empty() && err.contains(says.trim_start_matches("violation F1")), "{code} {out}{err}");
+    // to show it alone is a wrong call and not a mistake in the file
+    let alone = says.contains("check needs");
+    assert!(code == 1 + alone as i32 && out.is_empty() && err.contains(&says.trim_start_matches("violation F1").replace("check needs", "show needs")), "{code} {out}{err}");
 }
 
 #[test]
@@ -92,7 +94,7 @@ fn a_line_of_a_folder() {
 #[test_case(&["show", "f.system.moonlet", "--text", "--device", "1"], "--device does not go with --text"; "text of a device")]
 #[test_case(&["show", "f.system.moonlet", "nvswitch:ag1", "--text"], "nvswitch:ag1 does not go with --text"; "text of a line")]
 #[test_case(&["check", "f.logical.moonlet", "--memory"], "--memory is for a plan or a folder of split"; "memory of a model")]
-#[test_case(&["compile", "f.logical.moonlet"], "f.logical.moonlet is a model, and not a placement"; "compiling a model")]
+#[test_case(&["compile", "f.logical.moonlet"], "f.logical.moonlet was given, and compile needs a topology and a placement too"; "compiling a model")]
 #[test_case(&["check", "parts/run.plan"], "run.plan: the end of the name must say what this is: .logical.moonlet for a model, "; "another file")]
 #[test_case(&["check", "nothing.system.moonlet"], "nothing.system.moonlet: No such file"; "no file")]
 fn what_does_not_fit(args: &[&str], says: &str) {

@@ -1,7 +1,8 @@
 //! The commands. Each is a [`Command`] in the table [`ALL`]; the help, and what `moonlet` can do, is made of that.
 
 use crate::error::Error;
-use args::{Args, Opt};
+pub use args::{Args, Opt, Word};
+pub use kind::Kind;
 use moonlet::System;
 use std::fmt::Write;
 use std::process::ExitCode;

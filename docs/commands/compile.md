@@ -17,12 +17,15 @@ The model and the topology are not named in the command, because the placement n
 
 ```console
 $ moonlet compile --help
-moonlet compile: a plan from a placement, and the model and topology that it names
+moonlet compile: a plan from a model, a topology and a placement
 
 usage:
-  moonlet compile <placement> [-o <new plan>] [--print-after <pass>] … [--stop-after <pass>] [--loops] [--times] [--threads <number>] [--no-same]
+  moonlet compile <folder> [--topo <name>] [--place <name>] [-o <new plan>] [--print-after <pass>] … [--stop-after <pass>] [--loops] [--times] [--threads <number>] [--no-same]
+  moonlet compile <model> <topology> <placement> …
   moonlet compile --list-passes
 
+  --topo <name>         the topology, if the folder has several
+  --place <name>        the placement, if the folder has several
   -o <new plan>         where it goes; it is printed if this is left out
   --print-after <pass>  also print the program after this pass, or after all
   --stop-after <pass>   give the program after this pass
@@ -31,6 +34,12 @@ usage:
   --threads <number>    for compiling; the result does not depend on it
   --no-same             do not compare the result with the model
   --list-passes         the names of the passes
+
+A folder has one model, and topologies and placements for it. The ends of the names say what each file is:
+  <name>.logical.moonlet  the model: what is computed
+  <name>.topo.moonlet     a topology: which devices there are. If there are several, --topo <name> says which
+  <name>.place.moonlet    a placement: what is divided over which devices. If there are several, --place <name> says which
+Files in folders below are not read. The three files can also be given themselves, in any order.
 
 The result is compared with the model as moonlet same does. If it computes something else it is not written, and if that cannot be told there is a warning.
 What happens on the way goes to the standard error.
