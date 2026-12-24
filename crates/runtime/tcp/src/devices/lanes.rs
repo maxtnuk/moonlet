@@ -12,9 +12,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-/// How long the devices may take to connect once all have said where they listen.
+/// For the devices to connect once all have said where they listen.
 const LIMIT: Duration = Duration::from_secs(30);
-/// The label of the message with which a device asks for lanes.
+/// Of the message with which a device asks for lanes.
 const LANES: &str = "lanes";
 
 /// What the lanes of a device look at while they wait: the connections that the devices had before. Nothing goes over them now but the reason of a device
@@ -40,7 +40,7 @@ impl Above {
         heard.as_ref().map_or(Ok(()), |why| Err(Fault::Over(why.clone())))
     }
 
-    /// Why the lane to a device was closed. One that stops says so here, but the two connections need not end in this order.
+    /// One that stops says so here, but the two connections need not end in this order.
     pub fn closed(&self, device: usize) -> TcpError {
         let deadline = Instant::now() + super::tcp::GOODBYE;
         loop {
@@ -55,7 +55,7 @@ impl Above {
     }
 }
 
-/// What a device says to every other one that has met it.
+/// To every other device that has met it.
 struct Asks {
     /// Whoever connects has to know it, as in [`Hello`].
     meeting: u64,
@@ -77,7 +77,7 @@ impl Asks {
     }
 }
 
-/// How a connection for a lane begins: for which meeting, which device it comes from and which lane it is.
+/// For which meeting, which device it comes from and which lane it is.
 fn opening(meeting: u64, device: usize, name: &str) -> String {
     format!("{}\ndevice {device}\nlane {name}\n", Hello::meeting_line(meeting))
 }

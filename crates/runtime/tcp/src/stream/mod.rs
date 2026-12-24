@@ -15,7 +15,7 @@ pub use message::{Fault, Head, Kind};
 use crate::TcpError;
 use std::net::SocketAddr;
 
-/// The address, if it is one of this computer that others cannot reach.
+/// An error if others can reach it.
 pub fn local(at: SocketAddr) -> Result<SocketAddr, TcpError> {
     if at.ip().is_loopback() { Ok(at) } else { Err(TcpError::NotLoopback { at }) }
 }

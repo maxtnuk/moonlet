@@ -10,7 +10,7 @@ use std::convert::Infallible;
 
 pub(super) const MAGIC: [u8; 3] = *b"MLT";
 pub(super) const VERSION: u8 = b'1';
-/// The longest label or text that is accepted, so that a wrong length does not ask for a lot of memory.
+/// Of a label or a text, so that a wrong length does not ask for a lot of memory.
 pub(super) const TEXT: usize = 1 << 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,21 +27,19 @@ pub enum Kind {
     Say = 5,
 }
 
-/// Why reading or writing did not work.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Fault {
-    /// The time limit passed.
+    /// After the time limit.
     Late,
-    /// The other side is gone.
     Closed,
-    /// The run has ended somewhere else, for this reason.
+    /// The run has ended elsewhere, for this reason.
     Over(String),
-    /// The other side sent something that does not belong here.
+    /// From the other side.
     Wrong(&'static str),
 }
 
 impl Fault {
-    /// The same, if the other side is this device.
+    /// If the other side is this device.
     pub fn of(&self, device: usize) -> TcpError {
         match self {
             Fault::Closed => TcpError::Closed { device },
@@ -52,7 +50,7 @@ impl Fault {
     }
 }
 
-/// A header and its label. The body has to be read next.
+/// The body has to be read next.
 pub struct Head {
     pub kind: Kind,
     pub label: String,
@@ -60,7 +58,7 @@ pub struct Head {
 }
 
 impl Head {
-    /// The error if this comes from `device` while the instruction `here` waits for something else.
+    /// It comes from `device` while the instruction `here` waits for something else.
     pub fn out_of_order(&self, device: usize, here: &InstrRef) -> TcpError {
         TcpError::Order { device, theirs: self.label.clone(), here: here.clone().into() }
     }
@@ -77,7 +75,7 @@ impl Kind {
         f
     }
 
-    /// A message whose body is appended by `body`. It should have `size` bytes, so that the message is made in one piece of memory.
+    /// `body` appends the body. It should have `size` bytes, so that the message is made in one piece of memory.
     pub fn filled<E>(self, label: &str, size: usize, body: impl FnOnce(&mut Vec<u8>) -> Result<(), E>) -> Result<Vec<u8>, E> {
         let mut f = Vec::with_capacity(20 + label.len() + size);
         f.extend(MAGIC);
