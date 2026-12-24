@@ -7,10 +7,10 @@
 //! ```
 
 use std::collections::{BTreeMap, HashMap};
-use crate::Finding;
 use crate::log::{Event, Joined, Log, Tensor};
 use crate::piece::Piece;
 use crate::seen::value::{Basis, Values};
+use crate::seen::Found;
 
 /// Whether two ranks have the same cells in an input that both saved. `None` if they did not save it.
 pub type Saved<'a> = &'a dyn Fn(&str, usize, usize) -> Option<bool>;
@@ -29,8 +29,14 @@ pub(super) struct Given {
     /// By rank, name, and how often the rank named an input so before.
     pub(super) pieces: HashMap<(usize, String, usize), Piece>,
     pub(super) unsaid: Vec<String>,
-    pub(super) found: Vec<Finding>,
+    /// With the name of the input.
+    pub(super) found: Vec<(String, Found)>,
+    /// The inputs without a start, by the ranks that do not say it.
+    open: BTreeMap<String, Vec<String>>,
 }
+
+/// So many inputs are named in one sentence: a model can have hundreds.
+pub(super) const NAMED: usize = 5;
 
 /// The shape of the smallest tensor of which these are pieces of one size that leave nothing out.
 fn smallest(lines: &[Line]) -> Option<Vec<usize>> {
@@ -82,6 +88,11 @@ impl Given {
                 given.pieces.insert((l.rank, name.to_string(), *nth), piece);
             }
         }
+        for (ranks, names) in &given.open {
+            let more = if names.len() > NAMED { format!(" and {} more", names.len() - NAMED) } else { String::new() };
+            let names = names.iter().take(NAMED).map(String::as_str).collect::<Vec<_>>().join(", ");
+            given.unsaid.push(format!("which cells of {names}{more} rank {ranks} has: log.input(…, start=, whole=) says it"));
+        }
         given
     }
 
@@ -94,14 +105,14 @@ impl Given {
         }
         let without: Vec<String> = lines.iter().filter(|l| l.start.is_none()).map(|l| l.rank.to_string()).collect();
         if !without.is_empty() {
-            self.unsaid.push(format!("which cells of {name} rank {} has: log.input(…, start=, whole=) says it", without.join(" ")));
+            self.open.entry(without.join(" ")).or_default().push(name.to_string());
             return nobody;
         }
         for (k, a) in lines.iter().enumerate() {
             let same = |b: &&Line| b.start == a.start && b.tensor.shape == a.tensor.shape && saved(a.rank, b.rank) == Some(false);
             if let Some(b) = lines[k + 1..].iter().find(same) {
                 let text = format!("the log says that both have the cells of {name} from {:?} on, and the saved cells are not the same", a.start.unwrap_or_default());
-                self.found.push(Finding { sure: true, ranks: vec![a.rank, b.rank], place: String::new(), text });
+                self.found.push((name.to_string(), Found { ranks: vec![a.rank, b.rank], place: String::new(), text, given: None, steps: vec![] }));
                 return nobody;
             }
         }

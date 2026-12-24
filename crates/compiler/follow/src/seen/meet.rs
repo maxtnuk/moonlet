@@ -1,19 +1,24 @@
 //! What the ranks have after a collective, and whether it did something that nobody wants without saying so.
 
 use std::collections::BTreeSet;
-use crate::log::{Event, Tensor};
+use crate::log::Event;
 use crate::piece::{Piece, Unjoined, Unreduced};
 use crate::seen::apply::Known;
+use crate::seen::given::NAMED;
 use crate::seen::value::Basis;
-use crate::seen::{Sent, State, Watch};
+use crate::seen::{Sent, Shared, State, Watch};
 use crate::system::Moves;
 
 impl Sent {
-    fn name(&self) -> &str {
+    pub(super) fn name(&self) -> &str {
         match self.moves {
             Some(m) => m.name(),
             None => self.call.plain().trim_end_matches('_'),
         }
+    }
+
+    fn kind(&self) -> (&str, Option<&String>) {
+        (self.name(), self.reduce.as_ref())
     }
 
     pub(super) fn is_message(&self) -> bool {
@@ -46,8 +51,12 @@ impl Watch<'_> {
             s.targets = s.call.args.iter().flat_map(|(_, a)| a.tensors()).map(|(t, _)| t.clone()).collect();
         }
         if let Some(t) = first {
-            s.given = self.read(r, &t, &s.call.place.clone());
+            s.given = self.read(r, step, &t, &s.call.place.clone());
             s.reads.push(t.memory);
+            self.reads(r, step, &t, &s.given);
+        } else {
+            let all: Vec<_> = s.call.args.iter().filter(|_| s.call.op != "c10d::recv_").flat_map(|(_, a)| a.tensors()).map(|(t, _)| t.clone()).collect();
+            all.iter().for_each(|t| self.reads(r, step, t, &Err(format!("{} is not followed here", s.call.op))));
         }
         if !strides.is_empty() {
             s.given = Err(format!("the {} is of a tensor that is not contiguous", s.at()));
@@ -55,12 +64,15 @@ impl Watch<'_> {
         if s.is_message() {
             s.made = Some(Err(format!("{} is not followed here", s.call.op)));
         }
+        let name = s.name().to_string() + &s.reduce.as_ref().map(|how| format!(" {how}")).unwrap_or_default();
+        self.lanes[r].steps[step].shared = Some(Shared { name, ranks: s.group.ranks.clone(), meeting: None, done: None });
         let k = self.lanes[r].sent.len();
         for t in &s.targets {
-            self.write(r, t, State::Waiting(k));
+            self.write(r, step, t, State::Waiting(k));
         }
         let (message, key) = (s.is_message(), (s.group.clone(), s.number));
         self.lanes[r].sent.push(s);
+        self.promised(r, k);
         if message {
             return;
         }
@@ -70,10 +82,23 @@ impl Watch<'_> {
             let mut calls = came.clone();
             calls.sort_by_key(|(r, _)| key.0.ranks.iter().position(|x| x == r));
             let made = self.meet(&calls);
+            let fit = calls.iter().all(|c| self.sent(*c).kind() == self.sent(calls[0]).kind());
+            self.met += 1;
             for (r, k) in calls {
-                self.lanes[r].sent[k].made = Some(made.clone());
+                let lane = &mut self.lanes[r];
+                lane.sent[k].made = Some(made.clone());
+                if let Some(shared) = lane.steps[lane.sent[k].step].shared.as_mut().filter(|_| fit) {
+                    shared.meeting = Some(self.met);
+                }
             }
         }
+    }
+
+    /// The step has its results from now on, though what they are is only known later.
+    pub(super) fn promised(&mut self, r: usize, k: usize) {
+        let s = &self.lanes[r].sent[k];
+        let (targets, step, unknown) = (s.targets.clone(), s.step, Err(format!("the result of the {}, for which the program did not wait", s.at())));
+        self.made(r, step, &targets.iter().map(|t| &**t).collect::<Vec<_>>(), &vec![unknown; targets.len()], |_| false);
     }
 
     fn sent(&self, (r, k): (usize, usize)) -> &Sent {
@@ -84,10 +109,11 @@ impl Watch<'_> {
     fn meet(&mut self, calls: &[(usize, usize)]) -> Result<Vec<Piece>, String> {
         let first = self.sent(calls[0]);
         let (moves, reduce, at) = (first.moves, first.reduce.clone(), first.at());
-        let kind = |s: &Sent| (s.name().to_string(), s.reduce.clone());
-        if calls.iter().any(|c| kind(self.sent(*c)) != kind(first)) {
+        if calls.iter().any(|c| self.sent(*c).kind() != first.kind()) {
             let each: Vec<String> = calls.iter().map(|c| format!("rank {} has {}{}", c.0, self.sent(*c).at(), self.sent(*c).reduce.as_ref().map(|x| format!(" ({x})")).unwrap_or_default())).collect();
-            calls.iter().for_each(|c| self.say(c.0, "", format!("calls that do not fit meet: {}", each.join(", "))));
+            for c in calls {
+                self.say((c.0, self.sent(*c).step), "", format!("calls that do not fit meet: {}", each.join(", ")), None);
+            }
             return Err("calls that do not fit met".into());
         }
         if let Some(root) = first.root {
@@ -112,8 +138,8 @@ impl Watch<'_> {
                 if how == "sum" {
                     match Piece::reduced(&all) {
                         Ok(p) => return Ok(vec![p]),
-                        Err(Unreduced::Whole) => self.say_same(calls, &all, |n| format!("adds up the same cells of {n} ranks, which is {n} times these cells")),
-                        Err(Unreduced::Twice) => self.say_same(calls, &all, |n| format!("adds up the same part of a sum {n} times")),
+                        Err(Unreduced::Whole) => self.say_same(calls, &all, |n| format!("adds {n} copies of the same cells, so its result is {n} times what one rank gave")),
+                        Err(Unreduced::Twice) => self.say_same(calls, &all, |n| format!("adds {n} copies of the same part of a sum")),
                         Err(Unreduced::Missing | Unreduced::Other) => {}
                     }
                 }
@@ -124,7 +150,7 @@ impl Watch<'_> {
                     return Err(format!("the {at} does not give one tensor for each rank"));
                 }
                 if all.len() > 1 && all.iter().all(|p| *p == all[0]) {
-                    self.say_same(calls, &all, |n| format!("gathers the same cells of {n} ranks"));
+                    self.say_same(calls, &all, |n| format!("joins {n} copies of the same cells"));
                 }
                 Ok(pieces)
             }
@@ -134,8 +160,8 @@ impl Watch<'_> {
                 }
                 match Piece::joined(&all, 0) {
                     Ok(p) => return Ok(vec![p]),
-                    Err(Unjoined::Same) => self.say_same(calls, &all, |n| format!("gathers the same cells of {n} ranks")),
-                    Err(Unjoined::Order(order)) => self.say_of(calls, &all, format!("joins the pieces in the order {order:?}")),
+                    Err(Unjoined::Same) => self.say_same(calls, &all, |n| format!("joins {n} copies of the same cells")),
+                    Err(Unjoined::Order(order)) => self.say_of(calls, &all, format!("joins the pieces in the order {order:?}, which is not that of their cells")),
                     Err(Unjoined::Numbers(_) | Unjoined::Other) => {}
                 }
                 let long = [&[shape[0] * calls.len()], &shape[1..]].concat();
@@ -155,23 +181,24 @@ impl Watch<'_> {
     }
 
     fn say_of(&mut self, calls: &[(usize, usize)], all: &[&Piece], text: String) {
-        let Some(why) = self.because(all) else { return };
+        let Some(given) = self.because(all) else { return };
         for c in calls {
-            let (name, place) = (self.sent(*c).name().to_string(), self.sent(*c).call.place.clone());
-            self.say(c.0, &place, format!("{name} {text}{why}"));
+            let s = self.sent(*c);
+            let (what, place, step) = (format!("{} {text}", s.name()), s.call.place.clone(), s.step);
+            self.say((c.0, step), &place, what, Some(given.clone()));
         }
     }
 
     /// What has to be true for this. `None` if no input is in it.
     pub(super) fn because(&self, all: &[&Piece]) -> Option<String> {
         let basis: BTreeSet<_> = all.iter().flat_map(|p| &self.values.get(p.of).basis).collect();
-        let of = |b: Basis| basis.iter().filter(|x| x.0 == b).map(|x| x.1.as_str()).collect::<Vec<_>>().join(", ");
+        let of = |b: Basis| listed(&basis.iter().filter(|x| x.0 == b).map(|x| x.1.as_str()).collect::<Vec<_>>());
         let (said, saved, met) = (of(Basis::Said), of(Basis::Saved), of(Basis::Met));
-        let said = (!said.is_empty()).then(|| format!("the pieces of {said} begin where the log says"));
-        let saved = (!saved.is_empty()).then(|| format!("they have the same saved cells of {saved}"));
-        let met = (!met.is_empty()).then(|| format!("they have the result of the {met}"));
-        let all: Vec<String> = met.into_iter().chain(saved).chain(said).collect();
-        (!all.is_empty()).then(|| format!(" ({})", all.join(", and ")))
+        let said = said.map(|names| format!("if the pieces of {names} begin where the log says"));
+        let saved = saved.map(|names| format!("since the ranks saved the same cells of {names}"));
+        let met = met.map(|places| format!("since all of them have the result of the {places}"));
+        let all: Vec<String> = said.into_iter().chain(saved).chain(met).collect();
+        (!all.is_empty()).then(|| all.join(", and "))
     }
 
     /// The rank waited for its collective `k`. `false` if not all ranks were there yet.
@@ -186,11 +213,32 @@ impl Watch<'_> {
         // something else may have been written there since
         let still: Vec<bool> = targets.iter().map(|t| matches!(self.lanes[r].states.get(&t.id), Some(State::Waiting(j)) if *j == k)).collect();
         for (j, t) in targets.iter().enumerate().filter(|(j, _)| still[*j]) {
-            self.write(r, t, State::from(result(j)));
+            self.write(r, step, t, State::from(result(j)));
         }
-        let made: Vec<&Tensor> = targets.iter().map(|t| &**t).collect();
-        self.lanes[r].steps[step].makes = made.iter().enumerate().map(|(j, t)| self.held(t, &result(j))).collect();
+        for (j, t) in targets.iter().enumerate() {
+            let held = self.held(t, &result(j), false);
+            let lane = &mut self.lanes[r];
+            lane.steps[step].makes[j] = held;
+            if still[j] {
+                lane.from.insert(t.id, (step, Some(j)));
+            }
+        }
+        let lane = &mut self.lanes[r];
+        let begun = lane.steps.len();
+        if let Some(shared) = &mut lane.steps[step].shared {
+            shared.done = Some(begun);
+        }
         true
     }
 }
 
+/// `a, b and c`, and of many only the first ones: a run can have hundreds of weights. `None` if there are none.
+pub(super) fn listed(names: &[&str]) -> Option<String> {
+    let more = format!("{} more", names.len().saturating_sub(NAMED));
+    let mut all: Vec<&str> = names.iter().take(NAMED).copied().collect();
+    if names.len() > NAMED {
+        all.push(&more);
+    }
+    let last = all.pop()?;
+    Some(if all.is_empty() { last.to_string() } else { format!("{} and {last}", all.join(", ")) })
+}

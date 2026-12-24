@@ -34,9 +34,9 @@ fn reduce(work: usize, how: &str) -> String {
 
 const X: &str = " at [0,FROM]";
 const W: &str = " at [FROM,0]";
-const TWICE: &str = "rank 0 1, f.py:5: all_reduce adds up the same cells of 2 ranks, which is 2 times these cells (the pieces of W, x begin where the log says)";
+const TWICE: &str = "f.py:5: all_reduce adds 2 copies of the same cells, so its result is 2 times what one rank gave (rank 0 1), if the pieces of W and x begin where the log says";
 
-const AGAIN: &str = "rank 0 1, f.py:5: all_reduce adds up the same cells of 2 ranks, which is 2 times these cells (they have the result of the all_reduce at f.py:4)";
+const AGAIN: &str = "f.py:5: all_reduce adds 2 copies of the same cells, so its result is 2 times what one rank gave (rank 0 1), since all of them have the result of the all_reduce at f.py:4";
 
 #[test_case(X, W, &reduce(0, "sum") => Vec::<String>::new(); "right")]
 #[test_case(X, W, &(reduce(0, "sum") + &reduce(1, "sum")) => vec![TWICE.to_string()]; "added up twice")]
@@ -45,8 +45,8 @@ const AGAIN: &str = "rank 0 1, f.py:5: all_reduce adds up the same cells of 2 ra
 #[test_case("", "", &(reduce(0, "sum") + &reduce(1, "sum")) => vec![AGAIN.to_string()]; "all have the result whatever they had")]
 #[test_case("", "", &(reduce(0, "sum") + "aten::silu_(self=!%2) -> %2 @ f.py:8\n" + &reduce(1, "max")) => Vec::<String>::new(); "the largest of the same")]
 #[test_case(X, "", &reduce(0, "sum") => Vec::<String>::new(); "one input is not said")]
-#[test_case(" at [0,0]", " at [0,0]", &reduce(0, "sum") => vec!["rank 0 1, f.py:4: all_reduce adds up the same cells of 2 ranks, which is 2 times these cells (the pieces of W, x begin where the log says)".to_string()]; "both have the first half")]
-#[test_case(X, W, "" => vec!["rank 0 1: the results are the parts of one sum, which nothing adds up (the pieces of W, x begin where the log says)".to_string()]; "not added up")]
+#[test_case(" at [0,0]", " at [0,0]", &reduce(0, "sum") => vec!["f.py:4: all_reduce adds 2 copies of the same cells, so its result is 2 times what one rank gave (rank 0 1), if the pieces of W and x begin where the log says".to_string()]; "both have the first half")]
+#[test_case(X, W, "" => vec!["the results are the parts of one sum, and nothing adds them up (rank 0 1), if the pieces of W and x begin where the log says".to_string()]; "not added up")]
 #[test_case(" at [0,0]", " at [0,0]", "" => Vec::<String>::new(); "each has the whole result")]
 #[test_case(" at [0,0] of [8,4]", " at [0,0] of [4,16]", "" => Vec::<String>::new(); "the same part of a sum twice")]
 #[test_case(X, " at [OTHER,0]", &reduce(0, "sum") => Vec::<String>::new(); "cells that do not go together")]
@@ -55,7 +55,7 @@ fn a_product(x: &str, w: &str, rest: &str) -> Vec<String> {
 }
 
 /// The saved cells of each input: the same on both ranks, others, or none.
-#[test_case(Some(true), Some(true) => with |f: Vec<String>| assert!(f.len() == 1 && f[0].ends_with("(they have the same saved cells of W, x)"), "{f:?}"); "all the same")]
+#[test_case(Some(true), Some(true) => with |f: Vec<String>| assert!(f.len() == 1 && f[0].ends_with(", since the ranks saved the same cells of W and x"), "{f:?}"); "all the same")]
 #[test_case(Some(true), Some(false) => Vec::<String>::new(); "another W")]
 #[test_case(Some(true), None => Vec::<String>::new(); "W is not saved")]
 fn saved_cells(x: Option<bool>, w: Option<bool>) -> Vec<String> {
@@ -78,14 +78,21 @@ fn what_is_left_open(at: &str) -> String {
     run(both(&format!("input x %0:float32[2,3]&0{at}\nfinished\n")), &nobody).unsaid.join("; ")
 }
 
+#[test]
+fn many_inputs_without_a_start_are_one_sentence() {
+    let inputs: String = (0..7).map(|k| format!("input w{k} %{k}:float32[2]&{k}\n")).collect();
+    let said = run(both(&format!("{inputs}finished\n")), &nobody).unsaid;
+    assert_eq!(said, ["which cells of w0, w1, w2, w3, w4 and 2 more rank 0 1 has: log.input(…, start=, whole=) says it"]);
+}
+
 const ASYNC: &str = "begin 0 c10d::allreduce_(tensors=[%2], sparse_indices=none, async_op=true, config=none) group 0 [0,1] reduce sum @ f.py:4\nbegan 0 -> [[%2], ?Work]\n";
 
-#[test_case("aten::silu(self=%2) -> %3:float32[8,16]&3 @ f.py:5\nwaited 0\n" => vec!["rank 0 1, f.py:5: reads the result of the all_reduce at f.py:4 before it waits for it".to_string()]; "read too early")]
+#[test_case("aten::silu(self=%2) -> %3:float32[8,16]&3 @ f.py:5\nwaited 0\n" => vec!["f.py:5: reads the result of the all_reduce at f.py:4 before it waits for it (rank 0 1)".to_string()]; "read too early")]
 #[test_case("waited 0\naten::silu(self=%2) -> %3:float32[8,16]&3 @ f.py:5\n" => Vec::<String>::new(); "read after")]
 #[test_case("asked 0 is_completed\naten::silu(self=%2) -> %3:float32[8,16]&3 @ f.py:5\nwaited 0\n" => Vec::<String>::new(); "asked in another way")]
 #[test_case("aten::view(self=%2, size=[128]) -> %3:float32[128]&2 @ f.py:5\nwaited 0\n" => Vec::<String>::new(); "only another shape")]
 #[test_case("aten::add_(self=!%2, other=1, alpha=1) -> %2 @ f.py:5\nwaited 0\n" => with |f: Vec<String>| assert!(f[0].contains("writes to a tensor of the all_reduce at f.py:4 before it waits for it"), "{f:?}"); "written too early")]
-#[test_case("aten::zero_(self=!%2) -> %2 @ f.py:5\nwaited 0\n" => vec!["rank 0 1, f.py:5: writes to a tensor of the all_reduce at f.py:4 before it waits for it".to_string()]; "written and not read")]
+#[test_case("aten::zero_(self=!%2) -> %2 @ f.py:5\nwaited 0\n" => vec!["f.py:5: writes to a tensor of the all_reduce at f.py:4 before it waits for it (rank 0 1)".to_string()]; "written and not read")]
 #[test_case("aten::silu(self=%0) -> %3:float32[8,2]&3 @ f.py:5\naten::zero_(self=!%3) -> %3 @ f.py:6\nwaited 0\n" => Vec::<String>::new(); "something else meanwhile")]
 fn waiting(rest: &str) -> Vec<String> {
     found(&run(product(X, W, &format!("{ASYNC}{rest}")), &nobody))
@@ -97,8 +104,8 @@ fn gather(at: &str, group: &str) -> Vec<String> {
 
 #[test_case("[FROM,0]", "[0,1]" => Vec::<String>::new(); "in order")]
 #[test_case("[PEER,0]", "[0,1]" => Vec::<String>::new(); "cells that no piece begins at")]
-#[test_case("[FROM,0]", "[1,0]" => vec!["rank 0 1, f.py:4: all_gather joins the pieces in the order [1, 0] (the pieces of x begin where the log says)".to_string()]; "in another order")]
-#[test_case("[0,0]", "[0,1]" => vec!["rank 0 1, f.py:4: all_gather gathers the same cells of 2 ranks (the pieces of x begin where the log says)".to_string()]; "the same cells")]
+#[test_case("[FROM,0]", "[1,0]" => vec!["f.py:4: all_gather joins the pieces in the order [1, 0], which is not that of their cells (rank 0 1), if the pieces of x begin where the log says".to_string()]; "in another order")]
+#[test_case("[0,0]", "[0,1]" => vec!["f.py:4: all_gather joins 2 copies of the same cells (rank 0 1), if the pieces of x begin where the log says".to_string()]; "the same cells")]
 fn a_gather(at: &str, group: &str) -> Vec<String> {
     found(&run(gather(at, group), &nobody))
 }
@@ -108,9 +115,9 @@ fn calls_that_do_not_fit() {
     let mut texts = product(X, W, &reduce(0, "sum"));
     assert!(found(&run(texts.clone(), &nobody)).is_empty());
     texts[1] = texts[1].replace("reduce sum", "reduce max");
-    assert_eq!(found(&run(texts.clone(), &nobody)), ["rank 0 1: calls that do not fit meet: rank 0 has all_reduce at f.py:4 (sum), rank 1 has all_reduce at f.py:4 (max)"]);
+    assert_eq!(found(&run(texts.clone(), &nobody)), ["calls that do not fit meet: rank 0 has all_reduce at f.py:4 (sum), rank 1 has all_reduce at f.py:4 (max) (rank 0 1)"]);
     texts[1] = product(X, W, "").remove(1);
-    assert!(found(&run(texts, &nobody)).contains(&"rank 0, f.py:4: is at the all_reduce at f.py:4, to which rank 1 never comes".to_string()));
+    assert!(found(&run(texts, &nobody)).contains(&"f.py:4: all_reduce waits for rank 1, which never comes (rank 0)".to_string()));
 }
 
 /// What `%9` is on both ranks: the same value, and where its cells are.
@@ -120,7 +127,7 @@ fn cells(lines: &str) -> Vec<String> {
     let same = matches!(&all[..], [Ok(a), Ok(b)] if a.value == b.value);
     let show = |c: &Result<Cells, String>| match c {
         Err(e) => e.clone(),
-        Ok(c) => c.along.as_ref().map_or("?".into(), |all| all.iter().map(|a| format!("{}/{}", a.start, a.of)).collect::<Vec<_>>().join(" ")) + &c.at.iter().map(|a| format!(" at {}/{}", a.start, a.of)).collect::<String>() + if c.is_part { " part" } else { "" },
+        Ok(c) => c.along.as_ref().filter(|_| c.is_placed).map_or("?".into(), |all| all.iter().map(|a| format!("{}/{}", a.start, a.of)).collect::<Vec<_>>().join(" ")) + &c.at.iter().map(|a| format!(" at {}/{}", a.start, a.of)).collect::<String>() + if c.is_part { " part" } else { "" },
     };
     all.iter().map(show).chain([if same { "one value".into() } else { "two values".into() }]).collect()
 }
@@ -184,4 +191,80 @@ fn the_examples(folder: &str) -> usize {
     let s = seen(&logs(folder), &nobody).unwrap();
     assert!(s.steps.iter().all(|r| r.len() > 3) && !s.unsaid.is_empty());
     s.found.len()
+}
+
+/// Each step of a rank with what it reads: `silu(3.0)` reads the first result of step 3. `~` stands for a view.
+fn steps(rest: &str) -> String {
+    let s = run(product(X, W, rest), &nobody);
+    let show = |s: &Step| {
+        let reads: Vec<String> = s.reads.iter().map(|(k, j)| format!("{k}.{j}")).collect();
+        let makes: String = s.makes.iter().map(|h| if h.is_view { '~' } else { '.' }).collect();
+        format!("{}({}){makes}", s.what.rsplit(':').next().unwrap(), reads.join(" "))
+    };
+    s.steps[0].iter().map(show).collect::<Vec<_>>().join(" ")
+}
+
+const SUM: &str = "begin 0 c10d::allreduce_(tensors=[%2], sparse_indices=none, async_op=false, config=none) group 0 [0,1] reduce sum @ f.py:4\nbegan 0 -> [[%2], ?Work]\nwaited 0\n";
+
+#[test_case("" => "input x(). input W(). mm(0.0 1.0). result(2.0)~"; "a product")]
+#[test_case(SUM => "input x(). input W(). mm(0.0 1.0). allreduce_(2.0). result(3.0)~"; "in place, from the sum on")]
+#[test_case("aten::t(self=%2) -> %3:float32[16,8]&2 @ f.py:5\naten::zero_(self=!%2) -> %2 @ f.py:6\naten::silu(self=%3) -> %4:float32[16,8]&4 @ f.py:7\n" => "input x(). input W(). mm(0.0 1.0). t(2.0)~ zero_().~ silu(4.1). result(4.0)~"; "a view of what is overwritten")]
+#[test_case("aten::t(self=%2) -> %3:float32[16,8]&2 @ f.py:5\naten::silu(self=%3) -> %4:float32[16,8]&4 @ f.py:7\n" => "input x(). input W(). mm(0.0 1.0). t(2.0)~ silu(3.0). result(2.0)~"; "a view that stays")]
+#[test_case("aten::silu(self=%7:float32[2]&7) -> %8:float32[2]&8 @ f.py:5\n" => "input x(). input W(). mm(0.0 1.0). silu(4.0). (). result(2.0)~"; "a tensor from nowhere")]
+fn what_each_step_reads(rest: &str) -> String {
+    steps(rest)
+}
+
+/// The meeting of the collective on both ranks, and how many steps they had begun when they had waited for it.
+#[test_case(SUM => vec![(Some(1), Some(4)); 2]; "waited for at once")]
+#[test_case("begin 0 c10d::allreduce_(tensors=[%2], sparse_indices=none, async_op=true, config=none) group 0 [0,1] reduce sum @ f.py:4\nbegan 0 -> [[%2], ?Work]\naten::silu(self=%0) -> %3:float32[8,2]&3 @ f.py:5\nwaited 0\n" => vec![(Some(1), Some(5)); 2]; "after another step")]
+#[test_case("begin 0 c10d::allreduce_(tensors=[%2], sparse_indices=none, async_op=true, config=none) group 0 [0,1] reduce sum @ f.py:4\nbegan 0 -> [[%2], ?Work]\n" => vec![(Some(1), None); 2]; "never")]
+fn who_meets(rest: &str) -> Vec<(Option<usize>, Option<usize>)> {
+    let s = run(product(X, W, rest), &nobody);
+    s.steps.iter().flat_map(|r| r.iter().filter_map(|s| s.shared.as_ref())).map(|s| (s.meeting, s.done)).collect()
+}
+
+#[test]
+fn calls_that_do_not_fit_are_no_meeting() {
+    let mut texts = product(X, W, SUM);
+    texts[1] = texts[1].replace("reduce sum", "reduce max");
+    let s = run(texts, &nobody);
+    let shared: Vec<_> = s.steps.iter().flat_map(|r| r.iter().filter_map(|s| s.shared.clone())).map(|s| (s.name, s.meeting)).collect();
+    assert_eq!(shared, [("all_reduce sum".to_string(), None), ("all_reduce max".to_string(), None)]);
+}
+
+#[test]
+fn which_part_of_a_sum() {
+    let s = run(product(X, W, ""), &nobody);
+    let part = |r: usize| s.steps[r][2].makes[0].cells.as_ref().unwrap().part;
+    assert_eq!([part(0), part(1)], [Some((0, 2)), Some((1, 2))]);
+}
+
+/// The sum of a tensor that is cut in two along both axes: each rank has another one of 4 parts.
+#[test]
+fn which_part_of_a_sum_over_two_axes() {
+    let log = |r: usize| format!("moonlet log 1\nrank {r} of 4\ninput x %0:float32[2,2]&0 at [{},{}] of [4,4]\naten::sum(self=%0, dtype=none) -> %1:float32[]&1 @ f.py:1\nfinished\n", r / 2 * 2, r % 2 * 2);
+    let s = seen(&(0..4).map(|r| (format!("rank{r}.log"), log(r))).collect::<Vec<_>>(), &nobody).unwrap();
+    let mut parts: Vec<_> = s.steps.iter().map(|r| r[1].makes[0].cells.as_ref().unwrap().part).collect();
+    parts.sort();
+    assert_eq!(parts, [0, 1, 2, 3].map(|k| Some((k, 4))));
+}
+
+/// The step of what is found, on both ranks: the line of a page that is marked.
+#[test_case(X, W, &(reduce(0, "sum") + &reduce(1, "sum")), None => ["c10d::allreduce_ f.py:5"; 2]; "a collective")]
+#[test_case(X, W, "", None => ["result f.py:9"; 2]; "the results")]
+#[test_case(" at [0,0]", " at [0,0]", "", Some(false) => ["input W ", "input W ", "input x ", "input x "]; "inputs")]
+fn where_it_is(x: &str, w: &str, rest: &str, same: Option<bool>) -> Vec<String> {
+    let s = run(product(x, w, rest), &|_, _, _| same);
+    let mut all: Vec<_> = s.found.iter().flat_map(|f| &f.steps).map(|(r, k)| &s.steps[*r][*k]).map(|s| format!("{} {}", s.what, s.place)).collect();
+    all.sort();
+    all
+}
+
+#[test_case(&[] => None; "none")]
+#[test_case(&["a"] => Some("a".to_string()); "one")]
+#[test_case(&["a", "b", "c"] => Some("a, b and c".to_string()); "three")]
+#[test_case(&["a", "b", "c", "d", "e", "f", "g"] => Some("a, b, c, d, e and 2 more".to_string()); "many")]
+fn names_in_a_sentence(names: &[&str]) -> Option<String> {
+    meet::listed(names)
 }
