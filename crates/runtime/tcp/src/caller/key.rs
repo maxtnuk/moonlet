@@ -8,12 +8,12 @@ use std::str::FromStr;
 
 const RANDOM: &str = "/dev/urandom";
 
-/// What a device shows, so that no other program of this computer can take its place. Do not put it on a command line, which everybody can read.
+/// So that no other program of this computer can take the place of a device. Do not put it on a command line, which everybody can read.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Key([u8; 16]);
 
 impl Key {
-    /// A new one, from the random numbers of the operating system. An error where there is no `/dev/urandom`: nothing in the standard library
+    /// From the random numbers of the operating system. An error where there is no `/dev/urandom`: nothing in the standard library
     /// promises numbers that nobody can guess.
     pub fn random() -> Result<Key, TcpError> {
         let mut key = [0; 16];

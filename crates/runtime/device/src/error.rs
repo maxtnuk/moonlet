@@ -33,14 +33,13 @@ pub enum OptionsError {
     Source(#[from] moonlet_split::Error),
 }
 
-/// Why a run failed on a device, or could not begin.
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum Error {
     /// The program failed, or what communicates for it.
     #[error(transparent)]
     Program(Reason),
-    /// An instruction of generated code failed.
+    /// Of generated code.
     #[error("{line}: {reason}")]
     Line { line: &'static str, reason: Reason },
     /// Before the program starts: something that the backend does not support, or wrong inputs.
@@ -63,7 +62,7 @@ pub enum Error {
     #[error("{} already exists, not written", .path.display())]
     NotWritten { path: PathBuf },
 
-    /// The files of a folder do not fit together. `dir` is the name that was given for errors.
+    /// `dir` is the name that was given for errors.
     #[error("{dir}: {error}")]
     Files { dir: String, error: Box<moonlet_split::Error> },
     #[error(transparent)]

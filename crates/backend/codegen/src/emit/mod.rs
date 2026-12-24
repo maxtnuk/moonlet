@@ -31,7 +31,7 @@ use std::collections::{HashMap, HashSet};
 /// The operands, by their numbers, of which a device reads only some cells.
 type Cuts = Vec<(usize, Cases<Vec<Span>>)>;
 
-/// A program with the table of its values, since every line is looked at for every device.
+/// With the table of its values, since every line is looked at for every device.
 pub(crate) struct Version<'a> {
     program: &'a DeviceProgram,
     values: Values<'a>,
@@ -55,28 +55,27 @@ pub(crate) struct Emit<'a> {
     program: &'a DeviceProgram,
     /// Those of `program`.
     values: Values<'a>,
-    /// The program with several sizes for the axes with an upper bound.
+    /// One for each of the sizes that are tried for the axes with an upper bound.
     versions: Vec<Version<'a>>,
     bounded: &'a Bounded,
     pub(crate) formulas: Formulas<'a>,
-    /// The number of the line that is written.
+    /// Of the line that is written.
     at: usize,
     emitters: &'a Emitters,
     /// The devices that run the program.
     runs: &'a [usize],
     names: HashMap<&'a ValueName, String>,
-    /// The last line that uses a value, as the interpreter counts it.
+    /// As the interpreter counts it.
     last: HashMap<&'a ValueName, usize>,
     /// The values that the source sets.
     set: HashSet<String>,
     functions: Functions,
-    /// The function that is written.
+    /// Of the function that is written.
     text: String,
-    /// Whether it uses the number of the device.
+    /// Whether `text` uses the number of the device.
     numbered: bool,
 }
 
-/// Something that is written by itself.
 struct Aside {
     text: String,
     numbered: bool,
@@ -91,7 +90,7 @@ impl<'a> Emit<'a> {
         Emit { program, values: program.values(), versions: versions.iter().map(Version::new).collect(), bounded, formulas: Formulas::new(bounded), at: 0, emitters, runs, names, last: program.last_uses(), set: HashSet::new(), functions: Functions::default(), text: String::new(), numbered: false }
     }
 
-    /// Writes something, but not into the function that is written now.
+    /// `write` does not write into the function that is written now.
     fn aside(&mut self, write: impl FnOnce(&mut Self) -> Result<(), Error>) -> Result<Aside, Error> {
         let (text, numbered, sizes) = (std::mem::take(&mut self.text), std::mem::take(&mut self.numbered), self.formulas.swap(Used::new()));
         write(self)?;
@@ -100,8 +99,7 @@ impl<'a> Emit<'a> {
         Ok(Aside { text, numbered: std::mem::replace(&mut self.numbered, numbered), sizes })
     }
 
-    /// The call of a function with the body that `write` writes. The operands are there as `in0`, `in1`, …, and a collective also
-    /// has `net` and `call`.
+    /// Returns the call. In the body, which `write` writes, the operands are `in0`, `in1`, …, and a collective also has `net` and `call`.
     pub(crate) fn function(&mut self, s: &Step, returns: &str, write: impl FnOnce(&mut Self) -> Result<(), Error>) -> Result<String, Error> {
         self.function_over(s, None, returns, write)
     }
@@ -134,20 +132,19 @@ impl<'a> Emit<'a> {
         Ok(format!("{name}({})", given.join(", ")))
     }
 
-    /// Refuses a line that would make another shape than its type says. A mistake here would give wrong numbers instead of an error.
+    /// A mistake here would give wrong numbers instead of an error.
     fn fits(&self, s: &Step, made: &[Num], shape: &[Num]) -> Result<(), Error> {
         let largest = |all: &[Num]| all.iter().map(Num::largest).collect();
         if made == shape { Ok(()) } else { Err(Error::Shape { made: largest(made), expected: largest(shape) }.at(s.id())) }
     }
 
-    /// Keeps a value.
     fn keep(&mut self, v: &ValueName, made: &str) {
         let y = self.names[v].clone();
         self.line(1, &format!("v.{y}.set({made});"));
         self.set.insert(y);
     }
 
-    /// Rounds a result to its element type, as the interpreter does, and keeps it.
+    /// As the interpreter does.
     fn rounded(&mut self, s: &Step, o: &Value, made: &str) {
         match o.ty.elem == dtype::f64() {
             true => self.keep(&o.name, made),
@@ -155,13 +152,11 @@ impl<'a> Emit<'a> {
         }
     }
 
-    /// Keeps what a line computed that has two results.
     pub(crate) fn put_both(&mut self, s: &Step, made: &str) {
         self.line(1, &format!("let (made0, made1) = {made};"));
         s.placed.instr.outs().zip(["made0", "made1"]).for_each(|(o, name)| self.rounded(s, o, name));
     }
 
-    /// Keeps what a line computed that has one result.
     pub(crate) fn put(&mut self, s: &Step, made: &str) {
         self.rounded(s, &s.placed.instr.out, made);
     }
@@ -172,7 +167,7 @@ impl<'a> Emit<'a> {
         self.text.push('\n');
     }
 
-    /// Evaluates `f` for every device that runs the program.
+    /// Of all devices that run the program.
     pub(crate) fn cases<T: PartialEq>(&self, f: impl Fn(usize) -> Result<T, Error>) -> Result<Cases<T>, Error> {
         Cases::of(self.runs.iter().copied(), f)
     }
@@ -189,12 +184,12 @@ impl<'a> Emit<'a> {
         self.line(indent, "};");
     }
 
-    /// Works something out for every version of the program, from the line that is written.
+    /// From the line that is written.
     pub(crate) fn versions<T>(&self, f: impl Fn(&Version<'a>, &'a Step) -> Result<T, Error>) -> Result<Vec<T>, Error> {
         self.versions.iter().map(|p| f(p, &p.program.steps[self.at])).collect()
     }
 
-    /// The shapes that the results of the line have on a device.
+    /// Of every result of the line that is written.
     fn made(&self) -> Result<Vec<Vec<Num>>, Error> {
         let outs = self.program.steps[self.at].placed.instr.outs().count();
         (0..outs).map(|k| Ok(Num::all(&self.versions(|p, s| p.local_shape(&s.placed.instr.outs().nth(k).expect("the versions have the same results").ty))?))).collect()
@@ -256,12 +251,12 @@ impl<'a> Emit<'a> {
         Ok(())
     }
 
-    /// The local shape of the first result of the line that is written.
+    /// Of the first result of the line that is written.
     fn shape(&self) -> Result<Vec<Num>, Error> {
         Ok(self.made()?.swap_remove(0))
     }
 
-    /// The shape of what is read of every operand, and the cells of those of which only a part is read.
+    /// And the cells of those operands of which only a part is read.
     pub(crate) fn reads(&self, s: &Step) -> Result<(Vec<Vec<Num>>, Cuts), Error> {
         let c = &s.placed.instr.op;
         let (mut cuts, mut inputs) = (vec![], vec![]);
@@ -285,7 +280,7 @@ impl<'a> Emit<'a> {
         Ok((inputs, cuts))
     }
 
-    /// Cuts `in0`, `in1`, … to what is read of the operands, inside of a function.
+    /// Inside of a function, where the operands are `in0`, `in1`, ….
     pub(crate) fn bring(&mut self, cuts: Cuts) -> Result<(), Error> {
         for (k, cells) in cuts {
             self.choose(1, "cells", &cells.try_map(|c| self.formulas.block(&c))?);

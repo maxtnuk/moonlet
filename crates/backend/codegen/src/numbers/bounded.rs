@@ -7,18 +7,18 @@ use moonlet::{Instr, Name, Size, Sizes, Type};
 use moonlet_split::DeviceProgram;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Axes that always have the same size, because `rename` makes one from the other.
+/// They always have the same size, because `rename` makes one from the other.
 pub(super) struct Class {
     pub axes: BTreeSet<Name>,
     pub max: usize,
-    /// The numbers of pieces that they are padded for.
+    /// That they are padded for.
     pub parts: BTreeSet<usize>,
-    /// The name in the source.
+    /// In the source.
     pub name: String,
 }
 
 impl Class {
-    /// Adds it to others, together with those that have an axis of it.
+    /// Together with those that have an axis of it.
     fn join(mut self, classes: &mut Vec<Class>) {
         let (same, others): (Vec<_>, Vec<_>) = std::mem::take(classes).into_iter().partition(|c| !c.axes.is_disjoint(&self.axes));
         for c in same {
@@ -30,7 +30,7 @@ impl Class {
         classes.push(self);
     }
 
-    /// The sizes that are tried: those that the proof above needs, and more where mistakes are likely.
+    /// Those that the proof in `numbers` needs, and more where mistakes are likely.
     pub fn versions(classes: &[Class]) -> Vec<Vec<usize>> {
         let most: Vec<usize> = classes.iter().map(|c| c.max).collect();
         let mut all = vec![vec![1; classes.len()]];
@@ -49,11 +49,11 @@ impl Class {
     }
 }
 
-/// All sizes that a system finds when it starts.
+/// All that a system can find when it starts.
 #[derive(Default)]
 pub(crate) struct Bounded {
     pub(super) classes: Vec<Class>,
-    /// The size of every class in every version. The first has 1 everywhere, and the last the bounds.
+    /// Of every class in every version. The first has 1 everywhere, and the last the bounds.
     pub(super) at: Vec<Vec<usize>>,
     pub(super) sizes: Vec<Sizes>,
     /// What [`moonlet_device::Bounds`](https://docs.rs/moonlet-device) needs: inputs and their types, and renamed axes.
@@ -62,7 +62,7 @@ pub(crate) struct Bounded {
 }
 
 impl Bounded {
-    /// Looks at all programs of a system.
+    /// Of all programs of a system.
     pub fn of<'a>(programs: impl Iterator<Item = &'a DeviceProgram> + Clone) -> Result<Bounded, Error> {
         let instrs: Vec<&Instr> = programs.clone().flat_map(|p| p.instrs()).collect();
         let renamed = Renamed::all(&instrs);
@@ -97,12 +97,11 @@ impl Bounded {
         Ok(Bounded { classes, at, sizes, inputs, renamed })
     }
 
-    /// Whether there are no such axes.
     pub fn is_empty(&self) -> bool {
         self.classes.is_empty()
     }
 
-    /// The program for every version; only the program itself if all sizes are known.
+    /// Only the program itself if all sizes are known.
     pub fn versions(&self, p: &DeviceProgram) -> Result<Vec<DeviceProgram>, Error> {
         if self.is_empty() {
             return Ok(vec![p.clone()]);
@@ -115,7 +114,7 @@ impl Bounded {
         parts.map_or(format!("size_{name}"), |k| format!("part_{name}_{k}"))
     }
 
-    /// The table with what an executable reads the sizes from.
+    /// What an executable reads the sizes from.
     pub fn table(&self) -> String {
         let inputs: String = self.inputs.iter().map(|(v, ty)| format!("        ({v:?}, {:?}),\n", format!("{ty}"))).collect();
         let renamed: Vec<_> = self.renamed.iter().map(|r| format!("({:?}, {:?}, {})", r.from.as_str(), r.to.as_str(), r.max)).collect();
@@ -127,7 +126,7 @@ impl Bounded {
 mod tests {
     use super::*;
 
-    /// The proof at the top of this file, tried out: products that are equal in all versions are equal for every size.
+    /// The proof in `numbers`, tried out: products that are equal in all versions are equal for every size.
     #[test]
     fn the_versions_tell_products_apart() {
         for max in 1..40 {

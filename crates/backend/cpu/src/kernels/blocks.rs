@@ -2,7 +2,7 @@
 
 use moonlet_runtime::{Compute, PlaceError, Reason, Tensor};
 
-/// The shape of the first result on this device.
+/// Of the first result, on this device.
 pub(super) fn shape(c: &Compute) -> Result<Vec<usize>, PlaceError> {
     Ok(c.block(c.out)?.iter().map(|r| r.len()).collect())
 }

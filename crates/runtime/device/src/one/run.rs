@@ -13,7 +13,7 @@ use std::time::Duration;
 /// If this variable is set, a device ends when its standard input ends. `moonlet run` sets it for the devices it starts, so
 /// that none outlives it, however it ends.
 pub(crate) const STOP_ON_EOF: &str = "MOONLET_STOP_ON_EOF";
-/// What device 0 prints before the address.
+/// Of device 0, before the address.
 pub(crate) const LISTENS: &str = "device 0 listens at ";
 
 /// Where values are, and how long to wait for the devices to meet.
@@ -33,18 +33,16 @@ impl Folders {
         }
     }
 
-    /// The file for one device's piece of a value that is returned.
+    /// Of a value that is returned.
     pub fn piece(&self, value: impl Display, device: usize) -> PathBuf {
         self.results.join(format!("{value}.device{device}.npy"))
     }
 
-    /// The file for the whole value.
     pub fn whole(&self, value: impl Display) -> PathBuf {
         self.results.join(format!("{value}.npy"))
     }
 }
 
-/// Where a device gets the values of other devices from.
 pub enum Others {
     /// From the devices that meet at this address.
     Join(SocketAddr),
@@ -55,17 +53,16 @@ pub enum Others {
 /// Which device of which system.
 pub struct Part<'a> {
     pub source: Fingerprint,
-    /// The number of devices of the system.
+    /// Of the system.
     pub devices: usize,
     pub device: usize,
-    /// The values that this device returns, in the order in which its program gives them.
-    /// Each has its name, and how it is stored.
+    /// In the order in which the program gives them, each with its name and how it is stored.
     pub returns: Vec<(String, Format<'a>)>,
 }
 
 impl Part<'_> {
-    /// Is one device: connects it, calls `program`, and writes its pieces of the results. If `program` fails, it has to tell the
-    /// others itself ([`Transport::stop`]).
+    /// Connects the device, calls `program`, and writes its pieces of the results. If `program` fails, it has to tell the others itself
+    /// ([`Transport::stop`]).
     pub fn run(&self, from: &Others, folders: &Folders, program: impl FnOnce(&mut dyn Transport) -> Result<Vec<Tensor>, Reason>) -> Result<(), Error> {
         let device = self.device;
         if std::env::var_os(STOP_ON_EOF).is_some() {

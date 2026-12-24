@@ -8,7 +8,6 @@ use std::net::SocketAddr;
 use std::time::Duration;
 use thiserror::Error;
 
-/// Why devices did not meet, or why a message did not come through.
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum TcpError {

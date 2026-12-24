@@ -8,7 +8,7 @@ use moonlet_split::Step;
 use std::ops::Range;
 
 impl Emit<'_> {
-    /// The numbers of the cells that a device holds, counted in the whole value.
+    /// Counted in the whole value.
     pub(crate) fn position(&mut self, s: &Step) -> Result<(), Error> {
         let shape = self.shape()?;
         // those that are not padding, and the piece that they are a part of
@@ -72,7 +72,7 @@ impl Emit<'_> {
         self.copy(s, &from, &shape, &cells)
     }
 
-    /// Copies a block of cells of the operand to the start of a new value, whose other cells are 0. Every axis has a first cell and an end.
+    /// Along every axis from its first cell to its end. The other cells of the result are 0.
     fn copy(&mut self, s: &Step, from: &[Num], shape: &[Num], cells: &Cases<Vec<[String; 2]>>) -> Result<(), Error> {
         let call = self.function(s, "Tensor", |e| e.copied(from, shape, cells))?;
         self.put(s, &call);
@@ -112,7 +112,7 @@ impl Emit<'_> {
     }
 }
 
-/// The place of a cell in row-major order: `(i0 * 3 + i1) * 4 + i2`.
+/// `(i0 * 3 + i1) * 4 + i2`
 fn index(at: &[String], shape: &[String]) -> String {
     let all = at.iter().zip(shape).enumerate();
     all.fold(String::new(), |outer, (k, (i, n))| match (k, &n[..]) {

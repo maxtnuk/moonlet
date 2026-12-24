@@ -6,7 +6,7 @@ use moonlet::{Name, Size, Type};
 use moonlet_runtime::Compute;
 use std::ops::Range;
 
-/// A loop over one axis, for `N` arrays at once.
+/// For `N` arrays at once.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Loop<const N: usize> {
     pub name: Name,
@@ -18,7 +18,7 @@ pub struct Loop<const N: usize> {
     pub step: [usize; N],
 }
 
-/// The loops of an instruction, outermost first. The last array is the result.
+/// Outermost first. The last array is the result.
 ///
 /// They leave out padded cells. So these take part in no sum, and in the result they keep the 0 that the type promises, also
 /// where the instruction would make something else of a 0, as `add` and `softmax` can.
@@ -53,18 +53,17 @@ impl<const N: usize> Plan<N> {
         order.into_iter().map(one).collect::<Result<_, _>>().map(Plan)
     }
 
-    /// The loop over an axis.
     pub(crate) fn along(&self, name: &Name) -> Option<&Loop<N>> {
         self.0.iter().find(|l| l.name == *name)
     }
 
-    /// Takes the loop over an axis out, for an instruction that needs all cells along it at once.
+    /// For an instruction that needs all cells along it at once.
     pub(crate) fn take(&mut self, name: &Name) -> Result<Loop<N>, PlanError> {
         let at = self.0.iter().position(|l| l.name == *name).ok_or_else(|| PlanError::NoAxis { axis: name.clone() })?;
         Ok(self.0.remove(at))
     }
 
-    /// Calls `f` with the places of the cells that belong together, one in each array.
+    /// `f` gets the places of the cells that belong together, one in each array.
     pub(crate) fn each(&self, mut f: impl FnMut([usize; N])) {
         self.rows(|at, n, step| (0..n).for_each(|m| f(std::array::from_fn(|k| at[k] + m * step[k]))));
     }
@@ -87,7 +86,7 @@ fn nest<const N: usize>(loops: &[Loop<N>], mut at: [usize; N], f: &mut impl FnMu
 }
 
 impl Plan<1> {
-    /// The piece that this device has of a value with the type `ty`.
+    /// On this device, of a value with the type `ty`.
     pub(crate) fn held(c: &Compute, ty: &Type) -> Result<Plan<1>, PlanError> {
         let mut all: Vec<Loop<1>> = vec![];
         for (a, cells) in ty.axes.iter().zip(c.block(ty)?) {
@@ -103,7 +102,6 @@ impl Plan<1> {
         Ok(Plan(all).row_major())
     }
 
-    /// The part that operand `k` reads.
     pub(crate) fn read(c: &Compute, k: usize) -> Result<Plan<1>, PlanError> {
         let (Some(x), Some(held)) = (c.op.operands().get(k), c.inputs.get(k)) else { return Err(PlanError::NoOperand { number: k }) };
         let mut ty = held.ty.clone();
@@ -130,14 +128,14 @@ impl Plan<1> {
         self
     }
 
-    /// The cell of the whole value that is at `at` in this piece.
+    /// In the whole value, of the cell that is at `at` in this piece.
     pub(crate) fn place(&self, at: usize) -> Vec<usize> {
         self.0.iter().map(|l| l.cells.start + at / l.step[0] % l.cells.len()).collect()
     }
 }
 
 impl Plan<2> {
-    /// The loops over all axes but `old` of the operand, in the place of which the result has `new`, and those over these two.
+    /// `new` is in the result what `old` is in the operand. The plan has all other axes, and the two loops are over these.
     pub(crate) fn exchanged(mut read: Plan<1>, old: &Name, mut made: Plan<1>, new: &Name) -> Result<(Plan<2>, Loop<1>, Loop<1>), PlanError> {
         let ends = (read.take(old)?, made.take(new)?);
         let mut both = vec![];
@@ -154,13 +152,13 @@ impl Plan<2> {
         Ok((Plan(both), ends.0, ends.1))
     }
 
-    /// Whether the loops go over all `cells` of the result, and each one is at the same place in the operand. Not if there is padding.
+    /// And the loops go over all `cells` of the result. Not if there is padding.
     pub fn keeps_places(&self, cells: usize) -> bool {
         self.0.iter().map(|l| l.count).product::<usize>() == cells && self.0.iter().all(|l| l.count < 2 || l.step[0] == l.step[1])
     }
 }
 
-/// How many cells the whole axis of the value that operand `k` reads has, without padding.
+/// Of the whole axis, without padding, in the value that operand `k` reads.
 pub(crate) fn size(c: &Compute, k: usize, axis: &Name) -> Result<usize, PlanError> {
     let held = c.inputs.get(k).ok_or(PlanError::NoOperand { number: k })?;
     let found = held.ty.axes.iter().find(|a| a.name == *axis).ok_or_else(|| PlanError::NoAxis { axis: axis.clone() })?;

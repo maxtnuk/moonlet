@@ -9,14 +9,14 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-/// How long a device that stops waits for the others to take the message.
+/// For the others to take the message of a device that stops.
 pub(super) const GOODBYE: Duration = Duration::from_secs(1);
 
-/// The connections of one device to all others. Made by [`Host::meet`](crate::Host::meet) and [`Tcp::join`].
+/// To all other devices. Made by [`Host::meet`](crate::Host::meet) and [`Tcp::join`].
 pub struct Tcp {
     pub(super) device: usize,
     pub(super) peers: BTreeMap<usize, Stream>,
-    /// Another device has stopped the run; its reason, to be passed on unchanged.
+    /// The reason of another device that has stopped the run, to be passed on unchanged.
     pub(super) heard: Arc<Mutex<Option<String>>>,
     /// If this is a lane: the connections beside it.
     pub(super) above: Option<Arc<Above>>,
@@ -31,7 +31,7 @@ impl Tcp {
         self.peers.get(&device).ok_or(TcpError::NotConnected { device })
     }
 
-    /// Sends the same message to one device after the other.
+    /// To one device after the other.
     fn give(&mut self, to: &[usize], id: &InstrRef, x: &Tensor, format: &Format) -> Result<(), TcpError> {
         if to.is_empty() {
             return Ok(());
@@ -67,7 +67,7 @@ impl Tcp {
         Ok(format.decode(&body, shape)?)
     }
 
-    /// The error if this went wrong with the connection to `device`.
+    /// If this went wrong with the connection to `device`.
     fn why(&self, f: Fault, device: usize) -> TcpError {
         match &self.above {
             Some(above) if f == Fault::Closed => above.closed(device),
@@ -75,7 +75,7 @@ impl Tcp {
         }
     }
 
-    /// The next message of a device. If the device has stopped, that is an error with its reason.
+    /// If the device has stopped, that is an error with its reason.
     pub(super) fn next(&mut self, from: usize, deadline: Option<Instant>) -> Result<Head, TcpError> {
         let stream = self.peer(from)?;
         let h = stream.head(deadline).map_err(|f| self.why(f, from))?;

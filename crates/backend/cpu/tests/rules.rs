@@ -5,7 +5,7 @@ use moonlet_cpu::Cpu;
 use moonlet_runtime::{check_rules, Backend, Compute, Kernels, Reason, Tensor};
 use test_case::test_case;
 
-/// What was tried: the axis, the number of devices, and whether the rules refused it.
+/// The axis, the number of devices, and whether the rules refused it.
 fn tried(op: &str, inputs: &[&str], backend: &dyn Backend) -> Result<Vec<(String, usize, bool)>, String> {
     let op: Op = op.parse().unwrap();
     let inputs: Vec<_> = inputs

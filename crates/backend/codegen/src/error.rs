@@ -11,14 +11,12 @@ use std::path::PathBuf;
 use std::process::ExitStatus;
 use thiserror::Error;
 
-/// Why there is no source for the programs of a folder.
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum Error {
-    /// All instructions that cannot be built, of all programs.
+    /// All of them, of all programs.
     #[error("{} instructions cannot be built:{}", .lines.len(), .lines.iter().map(|l| format!("\n  {l}")).collect::<String>())]
     Unsupported { lines: Vec<Refused> },
-    /// The files do not fit together.
     #[error(transparent)]
     Files(#[from] moonlet_split::Error),
     #[error(transparent)]
@@ -67,7 +65,6 @@ pub enum Error {
 }
 
 impl Error {
-    /// The error of a line.
     pub(crate) fn at(self, line: InstrRef) -> Error {
         Error::Line { line, reason: self.into() }
     }
@@ -81,7 +78,6 @@ pub struct Refused {
     pub line: Unsupported,
 }
 
-/// Why source did not become executables.
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum BuildError {

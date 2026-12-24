@@ -8,21 +8,20 @@ use std::time::{Duration, Instant};
 
 pub(super) const HELLO: &str = "hello";
 
-/// What a device and its caller tell each other.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Message {
     /// A question or an answer.
     Say { what: String, text: String },
-    /// The cells of a value, as bytes of its element type.
+    /// As bytes of its element type.
     Value { name: String, bytes: Vec<u8> },
     /// The device cannot go on. `own` if that did not begin at another device.
     Failed { own: bool, why: String },
 }
 
-/// The connection between one device and its caller. Both have one.
+/// Between one device and its caller. Both have one.
 pub struct Talk {
     stream: Stream,
-    /// The number of the other side, if that is a device.
+    /// Of the other side, if that is a device.
     device: Option<usize>,
 }
 
@@ -32,7 +31,7 @@ impl Talk {
         Talk { stream, device: Some(device) }
     }
 
-    /// Connects a device to the program that has started it.
+    /// To the program that has started the device.
     pub fn join(at: SocketAddr, key: Key, device: usize, limit: Duration) -> Result<Talk, TcpError> {
         let stream = Stream::connect(at, Instant::now() + limit)?.ok_or(TcpError::NoCaller { at })?;
         let mut talk = Talk { stream, device: None };
@@ -50,7 +49,7 @@ impl Talk {
         self.stream.write(&message, || Ok(())).map_err(|f| self.fault(&f))
     }
 
-    /// The next message. Without a deadline, waits as long as the other side is there.
+    /// Without a deadline, waits as long as the other side is there.
     pub fn hear(&mut self, deadline: Option<Instant>) -> Result<Message, TcpError> {
         let read = || {
             let h = self.stream.head(deadline)?;
@@ -69,12 +68,12 @@ impl Talk {
         self.stream.incoming()
     }
 
-    /// The same connection for another thread, which can [close](Talk::close) it while this one waits in [`Talk::hear`] or [`Talk::tell`].
+    /// For another thread, which can [close](Talk::close) it while this one waits in [`Talk::hear`] or [`Talk::tell`].
     pub fn again(&self) -> Result<Talk, TcpError> {
         Ok(Talk { stream: self.stream.again()?, device: self.device })
     }
 
-    /// Ends the connection for both sides.
+    /// For both sides.
     pub fn close(&self) {
         self.stream.close();
     }

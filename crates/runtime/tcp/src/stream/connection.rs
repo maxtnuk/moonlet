@@ -7,17 +7,17 @@ use std::io::{ErrorKind, Read, Write};
 use std::net::{IpAddr, Shutdown, SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
 
-/// A connection over which messages go, in both directions.
+/// In both directions.
 pub struct Stream {
     tcp: TcpStream,
-    /// Is asked from time to time while this side waits.
+    /// Asked from time to time while this side waits.
     look: Option<Look>,
 }
 
 /// Whether to go on waiting.
 type Look = Box<dyn Fn() -> Result<(), Fault> + Send + Sync>;
 
-/// How often somebody who waits looks around.
+/// Between two looks of somebody who waits.
 const PATIENCE: Duration = Duration::from_millis(50);
 
 impl Stream {
@@ -34,7 +34,7 @@ impl Stream {
         self.look.as_ref().map_or(Ok(()), |look| look())
     }
 
-    /// The address of this side.
+    /// Of this side.
     pub fn here(&self) -> std::io::Result<IpAddr> {
         Ok(self.tcp.local_addr()?.ip())
     }
@@ -81,7 +81,7 @@ impl Stream {
         Ok(Head { kind, label, body: usize::try_from(body).unwrap_or(usize::MAX) })
     }
 
-    /// Reads the body of a message that is a text.
+    /// Of a message that is a text, after its head.
     pub fn text(&self, head: &Head, deadline: Option<Instant>) -> Result<String, Fault> {
         if head.body > TEXT {
             return Err(Fault::Wrong("the text is too long"));
@@ -108,7 +108,7 @@ impl Stream {
         Ok(b)
     }
 
-    /// Writes all of `f`. Whenever the other side has not taken anything for a while, asks `blocked` whether to go on.
+    /// Whenever the other side has not taken anything for a while, asks `blocked` whether to go on.
     pub fn write(&self, mut f: &[u8], mut blocked: impl FnMut() -> Result<(), Fault>) -> Result<(), Fault> {
         let mut stream = &self.tcp;
         stream.set_write_timeout(Some(PATIENCE)).map_err(|_| Fault::Closed)?;
@@ -124,12 +124,11 @@ impl Stream {
         Ok(())
     }
 
-    /// Writes a message with a text and without a label.
+    /// Without a label.
     pub fn say(&self, kind: Kind, text: &str, deadline: Instant) -> Result<(), Fault> {
         self.put(&kind.frame("", text.as_bytes()), deadline)
     }
 
-    /// Writes a text with a label.
     pub fn tell(&self, label: &str, text: &str, deadline: Instant) -> Result<(), Fault> {
         self.put(&Kind::Say.frame(label, text.as_bytes()), deadline)
     }
@@ -138,23 +137,23 @@ impl Stream {
         self.write(message, || if Instant::now() < deadline { Ok(()) } else { Err(Fault::Late) })
     }
 
-    /// Says that the run is over. Nothing can be done if that fails.
+    /// Nothing can be done if that fails.
     pub fn refuse(&self, why: &str, deadline: Instant) {
         let _ = self.say(Kind::Stop, why, deadline);
         let _ = self.tcp.shutdown(Shutdown::Write);
     }
 
-    /// Whether there is something to read, or the connection was closed.
+    /// Also if the connection was closed.
     pub fn incoming(&self) -> bool {
         self.tcp.set_read_timeout(Some(Duration::from_millis(1))).is_ok() && self.tcp.peek(&mut [0]).is_ok()
     }
 
-    /// Whether the other side has closed the connection, and everything that it sent was read.
+    /// And everything that it sent was read.
     pub fn ended(&self) -> bool {
         self.tcp.set_read_timeout(Some(Duration::from_millis(1))).is_ok() && matches!(self.tcp.peek(&mut [0]), Ok(0))
     }
 
-    /// The reason of the other side, if the next message says that the run is over. Any other message stays unread.
+    /// `None` if the next message says something else, which then stays unread.
     pub fn stopped(&self) -> Option<String> {
         let mut h = [0; 8];
         let stops = self.incoming() && self.tcp.peek(&mut h).is_ok_and(|n| n == 8) && h[..3] == MAGIC && h[4..] == (Kind::Stop as u32).to_le_bytes();
@@ -178,12 +177,12 @@ impl Stream {
         }
     }
 
-    /// The same connection for another thread.
+    /// For another thread.
     pub fn again(&self) -> Result<Stream, TcpError> {
         Ok(Stream::of(self.tcp.try_clone()?))
     }
 
-    /// Ends the connection for both sides.
+    /// For both sides.
     pub fn close(&self) {
         // an error means that it is closed already
         let _ = self.tcp.shutdown(Shutdown::Both);

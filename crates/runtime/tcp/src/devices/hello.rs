@@ -8,18 +8,17 @@ use std::hash::{BuildHasher, RandomState};
 use std::net::SocketAddr;
 use std::time::Instant;
 
-/// What a device says about itself.
 pub struct Hello {
     pub run: Run,
     pub device: usize,
-    /// Where it listens for devices with a higher number.
+    /// For devices with a higher number.
     pub listens: SocketAddr,
-    /// The number that device 0 has told it. Nothing, if it speaks to device 0.
+    /// As device 0 has told it. `None` if it speaks to device 0.
     pub meeting: Option<u64>,
 }
 
 impl Hello {
-    /// The next connection that introduces itself. Whoever does not speak this protocol, or says nothing, is ignored. `None` at the deadline.
+    /// Whoever does not speak this protocol, or says nothing, is ignored. `None` at the deadline.
     pub fn next(host: &Host, deadline: Instant) -> Result<Option<(Stream, Hello)>, TcpError> {
         while let Some((stream, said)) = host.first(deadline, |h| h.kind == Kind::Hello)? {
             if let Some(hello) = Hello::parse(&said) {

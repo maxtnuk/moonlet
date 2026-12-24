@@ -20,23 +20,22 @@ pub(crate) use formulas::{Formulas, Used};
 
 use std::ops::Range;
 
-/// A number of the source: what it is in every version of the program.
+/// In the source: what it is in every version of the program.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Num(pub Vec<usize>);
 
 impl Num {
-    /// Lists of the same length, one per version, as one list of numbers.
+    /// One list for each version, as one list of numbers: `[1, 2]`, `[1, 3]` → `1 1`, `2 3`.
     pub fn all(versions: &[Vec<usize>]) -> Vec<Num> {
         (0..versions[0].len()).map(|k| Num(versions.iter().map(|v| v[k]).collect())).collect()
     }
 
-    /// The number of cells of a shape.
     pub fn product(shape: &[Num]) -> Num {
         let versions = (0..shape.first().map_or(1, |n| n.0.len())).map(|v| shape.iter().map(|n| n.0[v]).product());
         Num(versions.collect())
     }
 
-    /// The number, if it is the same in every version.
+    /// `None` if versions differ.
     pub fn fixed(&self) -> Option<usize> {
         self.0.iter().all(|n| *n == self.0[0]).then_some(self.0[0])
     }
@@ -45,7 +44,7 @@ impl Num {
         Num(self.0.iter().map(|m| m * n).collect())
     }
 
-    /// The number of the last version, which has the largest sizes.
+    /// Of the last version, which has the largest sizes.
     pub fn largest(&self) -> usize {
         self.0[self.0.len() - 1]
     }
@@ -59,7 +58,7 @@ impl Num {
     }
 }
 
-/// The first cell of every version and the end, as two numbers of the source.
+/// The first cell and the end, in every version.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Span {
     pub from: Num,
@@ -72,12 +71,11 @@ impl Span {
         Span { from: Num(versions.clone().map(|r| r.start).collect()), to: Num(versions.map(|r| r.end).collect()) }
     }
 
-    /// Blocks of cells, one per version, as one block.
+    /// One block for each version, as one block.
     pub fn all(versions: &[Vec<Range<usize>>]) -> Vec<Span> {
         (0..versions[0].len()).map(|k| Span::new(versions.iter().map(|v| v[k].clone()))).collect()
     }
 
-    /// The number of cells.
     pub fn len(&self) -> Num {
         self.to.less(&self.from)
     }

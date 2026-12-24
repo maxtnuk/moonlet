@@ -8,7 +8,7 @@ use moonlet_cpu::loops::{Applied, Plan, Selected};
 use moonlet_split::Step;
 
 impl Emit<'_> {
-    /// Computes every cell by itself. In `each`, `{a}`, `{b}` and `{y}` stand for the cells.
+    /// In `each`, `{a}`, `{b}` and `{y}` stand for the cells.
     pub(crate) fn cells<const N: usize>(&mut self, s: &Step, plan: Find<Plan<N>>, each: &str) -> Result<(), Error> {
         self.computed(s, plan, false, |e, plans| {
             let loops = e.write_loops(plans, |p| &p.0)?;
@@ -23,7 +23,7 @@ impl Emit<'_> {
         })
     }
 
-    /// An instruction that changes no number. If all cells also stay in their places, the result shares them with the operand.
+    /// If all cells also stay in their places, the result shares them with the operand.
     pub(crate) fn same(&mut self, s: &Step, plan: Find<Plan<2>>) -> Result<(), Error> {
         let (shape, plans) = (self.shape()?, self.plans(s, plan)?);
         // for every size
@@ -41,7 +41,7 @@ impl Emit<'_> {
         Ok(())
     }
 
-    /// Some cells of the operand, as `select` and `cut` take them.
+    /// For `cut` too.
     pub(crate) fn select(&mut self, s: &Step, plan: Find<Selected>) -> Result<(), Error> {
         self.computed(s, plan, false, |e, plans| {
             let first = plans.part(|all| Num(all.iter().map(|p| p.first).collect()));
@@ -57,7 +57,6 @@ impl Emit<'_> {
         })
     }
 
-    /// The cells of every operand, one after the other.
     pub(crate) fn join(&mut self, s: &Step, plan: Find<Vec<Selected>>) -> Result<(), Error> {
         self.computed(s, plan, false, |e, plans| {
             for k in 0..plans.first()[0].len() {
@@ -73,7 +72,7 @@ impl Emit<'_> {
         })
     }
 
-    /// A cell and the number on the line, such as for `scale`. `of` writes what is made of the two.
+    /// As for `scale`. `of` writes what is made of the cell and the number on the line.
     pub(crate) fn with_number(&mut self, s: &Step, plan: Find<Plan<2>>, of: fn(&str, &str) -> String) -> Result<(), Error> {
         let by = s.placed.instr.op.decimal("by")?;
         let by = match by {

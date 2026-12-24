@@ -7,10 +7,9 @@ use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
-/// How long the other devices may take to stop by themselves after one has failed, so that they can say what they saw.
+/// For the other devices to stop by themselves after one has failed, so that they can say what they saw.
 pub(crate) const GRACE: Duration = Duration::from_secs(2);
 
-/// What to start for a device.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Start {
     /// The program that runs now ([`std::env::current_exe`]), once more, with these options after those that every device gets. Its
@@ -34,7 +33,7 @@ pub(crate) struct Process {
 }
 
 impl Planned {
-    /// What to start for this device. `dir` is the folder of the parts, and `system` the fingerprint that executables were built with.
+    /// `dir` is the folder of the parts, and `system` the fingerprint that executables were built with.
     pub(crate) fn process(&self, start: Start, dir: &str, system: Fingerprint) -> Result<Process, Error> {
         let interpreter = |file, mut before: Vec<String>, after| {
             before.extend(["run".to_string(), dir.to_string()]);
@@ -58,7 +57,7 @@ impl Planned {
 }
 
 impl Process {
-    /// Starts it as this device. It ends when its standard input does, which stays open here.
+    /// It ends when its standard input does, which stays open here.
     pub fn start(&self, device: usize, options: impl FnOnce(&mut Command), out: Stdio) -> Result<Child, Error> {
         let mut c = Command::new(&self.file);
         c.args(&self.before).args(["--device", &device.to_string()]);
@@ -69,16 +68,16 @@ impl Process {
     }
 }
 
-/// The processes that were started. Dropping this ends them.
+/// Dropping this ends them.
 pub(crate) struct Started(pub Vec<(usize, Child)>);
 
 impl Started {
-    /// The numbers of the processes, in the order of the devices.
+    /// In the order of the devices.
     pub fn ids(&self) -> Vec<u32> {
         self.0.iter().map(|(_, c)| c.id()).collect()
     }
 
-    /// Waits until all have ended, or until [`GRACE`] after the first failure. Returns the failures, first one first.
+    /// At most [`GRACE`] after the first failure. Returns the failures, first one first.
     pub(super) fn wait(&mut self) -> Result<Vec<(usize, ExitStatus)>, Error> {
         let (mut failed, mut since) = (vec![], None);
         while !self.0.is_empty() && since.is_none_or(|t: Instant| t.elapsed() < GRACE) {

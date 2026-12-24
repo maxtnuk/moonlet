@@ -23,17 +23,17 @@ impl Host {
     /// The address that is usual for this computer.
     pub(crate) const HERE: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 
-    /// The address to give to the others.
+    /// To give to the others.
     pub fn address(&self) -> Result<SocketAddr, TcpError> {
         Ok(self.0.local_addr()?)
     }
 
-    /// The next connection that begins with a text under this label. Whoever says something else, or nothing, is ignored. `None` at the deadline.
+    /// Whoever does not begin with a text under this label is ignored. `None` at the deadline.
     pub(crate) fn next(&self, label: &str, deadline: Instant) -> Result<Option<(Stream, String)>, TcpError> {
         self.first(deadline, |h| h.kind == Kind::Say && h.label == label)
     }
 
-    /// The same for any first message that is `right`.
+    /// Whoever begins with something that is not `right` is ignored.
     pub(crate) fn first(&self, deadline: Instant, right: impl Fn(&Head) -> bool) -> Result<Option<(Stream, String)>, TcpError> {
         while Instant::now() < deadline {
             let Some(stream) = self.accept() else {
@@ -52,7 +52,7 @@ impl Host {
         Ok(None)
     }
 
-    /// Somebody who has connected, if there is one. The inner error is about that connection.
+    /// `None` if nobody waits. The inner error is about that connection.
     pub(crate) fn accept(&self) -> Option<std::io::Result<Stream>> {
         self.0.accept().ok().map(|(stream, _)| Stream::accepted(stream))
     }

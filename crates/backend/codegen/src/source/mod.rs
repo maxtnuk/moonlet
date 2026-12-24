@@ -18,27 +18,26 @@ use moonlet_runtime::Unsupported;
 use moonlet_split::{DeviceProgram, Files, Fingerprint, DeviceList, DEVICES, PROGRAM};
 use std::collections::{BTreeMap, HashSet};
 
-/// The Rust source of every program, by the name of the program.
+/// By the name of the program.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sources {
-    /// The system that the programs were made from.
+    /// That the programs were made from.
     pub system: moonlet_split::Fingerprint,
     pub programs: BTreeMap<String, String>,
 }
 
 impl Sources {
-    /// Writes the source of every program of a folder that `moonlet split` wrote. Checks the folder like [`moonlet_split::join`].
-    /// If there are instructions that cannot be built, the error lists all of them.
+    /// Of a folder that `moonlet split` wrote, checked like [`moonlet_split::join`]. The error lists all instructions that cannot be built.
     pub fn of(files: &Files) -> Result<Sources, Error> {
         Sources::with(files, &Emitters::standard())
     }
 
-    /// Like [`Sources::of`], with the instructions that `emitters` knows.
+    /// With the instructions that `emitters` knows.
     pub fn with(files: &Files, emitters: &Emitters) -> Result<Sources, Error> {
         Sources::with_table(files, emitters, &ops::known())
     }
 
-    /// Like [`Sources::with`], with another table of instructions than the default one.
+    /// With another table of instructions than the default one.
     pub fn with_table(files: &Files, emitters: &Emitters, known: &Instructions) -> Result<Sources, Error> {
         let text = moonlet_split::join_with(files, known)?;
         let system = SystemFile::parse_with(moonlet_split::SYSTEM, &text, known)?;
@@ -80,7 +79,7 @@ impl Sources {
     }
 }
 
-/// The loops, which have no source yet.
+/// They have no source yet.
 fn loops(p: &DeviceProgram) -> impl Iterator<Item = Unsupported> {
     let loops = p.steps.iter().filter(|s| matches!(s.placed.instr.op.kind(), Kind::Loop { .. }));
     loops.map(|s| Unsupported { line: s.id(), instruction: s.placed.instr.op.mnemonic().to_string(), reason: Error::Loop.into() })
@@ -125,7 +124,7 @@ program
         assert!(e.starts_with("1 instructions cannot be built:\n  p0.prog: chip:h1: hop: the code that was added for this instruction needs numbers"), "{e}");
     }
 
-    /// A model of `layers` layers that are all the same.
+    /// All `layers` are the same.
     fn model(layers: usize) -> String {
         let mut text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n".to_string();
         (0..layers).for_each(|k| text += &format!("  chip:ld{0}: load w{k} ← ext → w{k} : {{h:4, f:4}} f32 ^\n", k + 1));
@@ -138,7 +137,7 @@ program
         text + &format!("  return x{layers}\n")
     }
 
-    /// The numbers of lines of all functions, by their names.
+    /// By their names.
     fn functions(source: &str) -> BTreeMap<&str, usize> {
         source.split("\nfn ").skip(1).map(|f| (&f[..f.find('(').unwrap()], f.lines().take_while(|l| *l != "}").count())).collect()
     }

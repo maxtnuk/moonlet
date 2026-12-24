@@ -32,7 +32,7 @@ impl Parts {
         started.run_sized(device, from, folders, backend, how)
     }
 
-    /// The same if all sizes are known.
+    /// If all sizes are known.
     fn run_sized(
         &self,
         device: usize,

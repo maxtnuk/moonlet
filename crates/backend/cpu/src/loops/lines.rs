@@ -20,17 +20,17 @@ impl Lines {
         Ok(Lines { others, line })
     }
 
-    /// The loops of `softmax` and `rmsnorm`.
+    /// Of `softmax` and `rmsnorm`.
     pub fn over(c: &Compute) -> Result<Lines, PlanError> {
         Lines::along(Plan::one(c)?, c.op.axis("over")?)
     }
 
-    /// The loops of `rmsnorm`, and what is added to the mean of the squares.
+    /// Of `rmsnorm`, with what is added to the mean of the squares.
     pub(crate) fn normed(c: &Compute) -> Result<(Lines, f64), PlanError> {
         Ok((Lines::over(c)?, c.op.decimal("eps")?))
     }
 
-    /// The loops of `rotate_half`.
+    /// Of `rotate_half`.
     pub fn halves(c: &Compute) -> Result<Lines, PlanError> {
         let p = Lines::along(Plan::one(c)?, c.op.axis("axis")?)?;
         if p.line.count % 2 == 1 {
@@ -39,7 +39,7 @@ impl Lines {
         Ok(p)
     }
 
-    /// The loops of `amax`. The result has no axis along the line.
+    /// Of `amax`. The result has no axis along the line.
     pub fn extreme(c: &Compute) -> Result<Lines, PlanError> {
         Lines::along(Plan::summed(c)?, c.op.axis("over")?)
     }

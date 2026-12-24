@@ -2,11 +2,11 @@
 
 use crate::Error;
 
-/// What is the same for groups of devices: the devices, and their common value.
+/// `[([0, 1, 2, 3], x), ([4, 5], y)]`: groups of devices, and what is the same in each.
 pub(crate) struct Cases<T>(Vec<(Vec<usize>, T)>);
 
 impl<T> Cases<T> {
-    /// Evaluates `f` for every device, and puts equal results together.
+    /// Equal results are one case.
     pub fn of(devices: impl IntoIterator<Item = usize>, f: impl Fn(usize) -> Result<T, Error>) -> Result<Cases<T>, Error>
     where
         T: PartialEq,
@@ -26,17 +26,17 @@ impl<T> Cases<T> {
         self.0.iter().map(|c| &c.1)
     }
 
-    /// The value of the first device, for what is the same on all of them.
+    /// For what is the same on all devices.
     pub fn first(&self) -> &T {
         &self.0[0].1
     }
 
-    /// The value, if all devices have the same.
+    /// `None` if devices differ.
     pub fn one(&self) -> Option<&T> {
         if let [(_, one)] = &self.0[..] { Some(one) } else { None }
     }
 
-    /// The cases of a part of a value.
+    /// Cases that are equal in this part become one.
     pub fn part<U: PartialEq>(&self, part: impl Fn(&T) -> U) -> Cases<U> {
         let mut devices: Vec<usize> = self.0.iter().flat_map(|c| &c.0).copied().collect();
         devices.sort_unstable();
@@ -44,7 +44,7 @@ impl<T> Cases<T> {
         Cases::of(devices, |d| Ok(of(d))).expect("nothing fails")
     }
 
-    /// The same devices with what `f` makes of their value, also if it makes the same of two.
+    /// Cases stay apart, also if `f` makes the same of two.
     pub fn map<U>(self, f: impl Fn(T) -> U) -> Cases<U> {
         Cases(self.0.into_iter().map(|(d, x)| (d, f(x))).collect())
     }
@@ -55,7 +55,6 @@ impl<T> Cases<T> {
 }
 
 impl Cases<String> {
-    /// The arms of a `match` over the devices.
     pub fn arms(&self) -> impl Iterator<Item = String> {
         self.0.iter().map(|(devices, x)| format!("{} => {x},", devices.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(" | ")))
     }

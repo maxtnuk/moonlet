@@ -12,23 +12,20 @@ use std::process::ExitCode;
 
 /// What a generated executable knows about itself.
 pub struct Program {
-    /// The fingerprint of the system that it was made from.
+    /// Of the system that it was made from.
     pub source: &'static str,
-    /// The number of devices of the system.
+    /// Of the system.
     pub devices: usize,
-    /// The devices that run this program.
     pub runs: &'static [usize],
-    /// The inputs that it reads.
     pub loads: &'static [Load],
-    /// The values that it returns, with their element types, in the order in which `lines` gives them.
+    /// With their element types, in the order in which `lines` gives them.
     pub returns: &'static [(&'static str, &'static str)],
 }
 
-/// An input of a generated executable.
 pub struct Load {
-    /// Its name. In a named program it has that name in front: `train/W`.
+    /// In a named program it has that name in front: `train/W`.
     pub value: &'static str,
-    /// The whole shape. An axis with an upper bound counts with that; its size is found with [`Bounds`].
+    /// An axis with an upper bound counts with that; its size is found with [`Bounds`].
     pub shape: &'static [usize],
     /// See [`Inputs::shape`].
     pub padded: Option<&'static [usize]>,
@@ -36,7 +33,7 @@ pub struct Load {
 }
 
 impl Program {
-    /// Is the device that the options name, if this is its program.
+    /// An error if this is not the program of the device that the options name.
     fn start(&self, bounds: &Bounds, lines: Lines, o: Options, expected: Option<String>) -> Ended {
         let (device, from) = o.device.ok_or(OptionsError::NoDevice)?;
         let source: Fingerprint = self.source.parse()?;
@@ -66,7 +63,7 @@ impl Program {
     }
 }
 
-/// The device that generated code runs on.
+/// That generated code runs on.
 pub struct Device<'a> {
     pub number: usize,
     pub net: &'a mut dyn Transport,
@@ -76,12 +73,12 @@ pub struct Device<'a> {
 }
 
 impl Device<'_> {
-    /// The size that the inputs gave to an axis with an upper bound. Panics if there is no such axis.
+    /// That the inputs gave to an axis with an upper bound. Panics if there is no such axis.
     pub fn size(&self, axis: &str) -> usize {
         self.sizes.get(axis).unwrap_or_else(|| panic!("no size of the axis {axis}"))
     }
 
-    /// Reads one block of an input that has the given shape and element type.
+    /// `shape` and `dtype` are those of the whole input.
     pub fn load(&self, value: &str, shape: &[usize], block: &[Range<usize>], dtype: &str) -> Result<Tensor, NpyError> {
         let format = Format::standard(dtype);
         let padded = self.loads.iter().find(|l| l.value == value).and_then(|l| l.padded);
@@ -89,17 +86,17 @@ impl Device<'_> {
     }
 }
 
-/// A result, rounded to its element type.
+/// To its element type.
 pub fn round(x: Tensor, dtype: &str) -> Result<Tensor, CodecError> {
     Format::standard(dtype).round(x)
 }
 
-/// Puts the name of an instruction in front of an error.
+/// With the name of the instruction in front of the error.
 pub fn at<E: Into<Reason>>(line: &'static str) -> impl Fn(E) -> Error {
     move |e| Error::Line { line, reason: e.into() }
 }
 
-/// The name of an instruction, such as `nvswitch:ar1`, `ib:sd1@15` or `train/pcie:mv1`. Panics if it is not one.
+/// `nvswitch:ar1`, `ib:sd1@15` or `train/pcie:mv1`. Panics if it is not one.
 pub fn id(text: &str) -> InstrRef {
     let read = || {
         let (section, text) = match text.split_once('/') {
@@ -116,7 +113,6 @@ pub fn id(text: &str) -> InstrRef {
     read().unwrap_or_else(|| panic!("not the name of an instruction: {text}"))
 }
 
-/// The instructions of a generated executable.
 type Lines = fn(&mut Device) -> Result<Vec<Tensor>, Error>;
 
 /// The `main` function of a generated executable: reads the options, checks what can be checked, and runs `lines` as one device.

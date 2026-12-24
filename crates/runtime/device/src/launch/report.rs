@@ -6,7 +6,7 @@ use moonlet_runtime::Device;
 use std::collections::BTreeSet;
 
 impl Parts {
-    /// Runs all devices and prints what `moonlet run` prints: the numbers of the processes, and where the results are.
+    /// Prints what `moonlet run` prints: the numbers of the processes, and where the results are.
     pub fn run_all_and_print(&self, dir: &str, folders: &Folders, backend: &dyn Device, start: impl Fn(&Planned) -> Start) -> Result<(), Error> {
         self.run_all_with(dir, folders, backend, start, |ids| {
             crate::println!("{} devices, one process each: {}", ids.len(), ids.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(" "));
@@ -20,14 +20,14 @@ impl Parts {
 }
 
 impl Planned {
-    /// Says once, on the standard error, which memories are only imitated. Nothing if no value is in one.
+    /// Once, on the standard error. Nothing if no value is in such a memory.
     pub fn say_imitated<'a>(devices: impl IntoIterator<Item = &'a Planned>) {
         if let Some(line) = imitated(&Planned::memories(devices)) {
             crate::eprintln!("{line}");
         }
     }
 
-    /// The memories that values of these devices are in, without the default one.
+    /// Those that values are in, without the default one.
     fn memories<'a>(devices: impl IntoIterator<Item = &'a Planned>) -> BTreeSet<&'a Name> {
         let values = devices.into_iter().flat_map(|d| d.program.instrs()).flat_map(|i| i.outs());
         values.filter_map(|v| v.ty.memory.as_ref()).collect()

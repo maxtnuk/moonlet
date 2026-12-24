@@ -13,11 +13,10 @@ use moonlet_split::{DeviceProgram, Step};
 /// What code for an instruction can know: the sizes on one device.
 pub struct Site<'a> {
     pub op: &'a Op,
-    /// The shape of what is read of every operand.
+    /// Of what is read of every operand.
     pub inputs: Vec<Vec<usize>>,
-    /// The shape of every result.
     pub outputs: Vec<Vec<usize>>,
-    /// The type of the first result, for the position of an axis.
+    /// Of the first result, for the position of an axis.
     pub out: &'a Type,
 }
 
@@ -52,7 +51,7 @@ pub(crate) enum Writer {
     Given(Box<dyn Emitter>),
 }
 
-/// How an instruction with the loops of `moonlet-cpu` is written.
+/// With the loops of `moonlet-cpu`.
 pub(crate) trait BuiltInEmitter: Send + Sync {
     fn supports(&self, c: &Compute) -> Result<(), PlanError>;
     fn write(&self, e: &mut Emit, s: &Step) -> Result<(), Error>;
@@ -80,7 +79,7 @@ impl Writer {
     }
 }
 
-/// The instructions that can be built. Without an entry, a program is refused before anything is written.
+/// Without an entry, a program is refused before anything is written.
 pub struct Emitters {
     computed: OpTable<Writer>,
     collective: OpTable<Writer>,
@@ -138,17 +137,17 @@ impl Emitters {
         Emitters { computed, collective }
     }
 
-    /// Adds a compute instruction. An error if there is one with the same name.
+    /// An error if there is one with the same name.
     pub fn add(&mut self, def: impl Into<Def>, emitter: impl Emitter + 'static) -> Result<(), EntryError> {
         self.computed.add(def, Writer::Given(Box::new(emitter)))
     }
 
-    /// Like [`Emitters::add`], for a function that supports every line of the instruction.
+    /// For a function that supports every line of the instruction.
     pub fn add_fn(&mut self, def: impl Into<Def>, write: impl Fn(&Site) -> Result<String, Reason> + Send + Sync + 'static) -> Result<(), EntryError> {
         self.add(def, write)
     }
 
-    /// Adds a collective instruction. An error if there is one with the same name.
+    /// An error if there is one with the same name.
     pub fn add_exchange(&mut self, def: impl Into<Def>, write: impl Fn(&Site) -> Result<String, Reason> + Send + Sync + 'static) -> Result<(), EntryError> {
         self.collective.add(def, Writer::Given(Box::new(write)))
     }
@@ -161,7 +160,7 @@ impl Emitters {
         self.collective.get(op)
     }
 
-    /// The lines with an axis whose size is known only when the program starts, for which somebody else writes the code.
+    /// Somebody else writes the code for these, and it needs numbers, but the size of an axis is known only when the program starts.
     pub(super) fn given_sizes(&self, p: &DeviceProgram) -> Vec<Unsupported> {
         let bounded = |ty: &Type| ty.axes.iter().any(|a| a.size.bound().is_some());
         let values = p.values();
