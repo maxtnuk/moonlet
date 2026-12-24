@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-/// The number `cell / inner % count` of the cells of an axis.
+/// The number `cell / inner % count` of the cells of an axis: with `inner` 3 and `count` 4, it is 2 for the cells 6 to 8 of 12.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) struct Digit {
     pub(crate) axis: String,
@@ -70,7 +70,7 @@ pub(crate) fn merged_fixed(fixed: impl IntoIterator<Item = (Digit, usize)>) -> F
     out.into_iter().collect()
 }
 
-/// `dim` in two parts, of which the second has `n` cells. `None` if no digit can be cut there.
+/// `dim` in two parts, of which the second has `n` cells: 4 × 6 cells are 2 and 2 × 6 for 12. `None` for 8, where no digit can be cut.
 pub(crate) fn cut(dim: &[Digit], mut n: usize) -> Option<(Dim, Dim)> {
     let (mut outer, mut inner) = (dim.to_vec(), vec![]);
     while n > 1 {
@@ -90,7 +90,8 @@ pub(crate) fn cut(dim: &[Digit], mut n: usize) -> Option<(Dim, Dim)> {
 }
 
 /// A dimension of two operands that go together cell by cell, in parts that are each the same in both, or that only one of them has: the
-/// other has one cell there, or the same ones again and again. `None` if they have different cells.
+/// other has one cell there, or the same ones again and again. `x.repeat_interleave(3)` with the cells `k`, and `y` with `k · g:3`, have the
+/// parts `k`, and `g` of `y` alone. `None` if they have different cells.
 pub(crate) fn aligned(x: &[Digit], y: &[Digit]) -> Option<Vec<[Dim; 2]>> {
     if x.is_empty() || y.is_empty() || x == y {
         return Some(vec![[x.to_vec(), y.to_vec()]]);
@@ -118,7 +119,9 @@ pub(crate) fn aligned(x: &[Digit], y: &[Digit]) -> Option<Vec<[Dim; 2]>> {
 }
 
 impl Digit {
-    /// The digit in terms of others: `table` says for digits that cover the axis which ones they are. Axes that are not in the table stay.
+    /// The digit in terms of others: `table` says for digits that cover the axis which ones they are. If `g` of 8 cells is `f:4 · two:2`, four
+    /// neighbours in `g` are two of `f` with both of `two`. Axes that are not in the table stay. `None` for three neighbours, which are no digits
+    /// of `f` and `two`.
     pub(crate) fn translate(&self, table: &[(Digit, Digit)]) -> Option<Dim> {
         if table.iter().all(|(from, _)| from.axis != self.axis) {
             return Some(vec![self.clone()]);

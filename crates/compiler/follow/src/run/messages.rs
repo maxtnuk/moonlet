@@ -151,8 +151,15 @@ impl Run<'_> {
         self.say(sure, r, &place, text);
     }
 
-    /// Whether two ranks that do the exchanges `a` and `b` in different orders each wait for the first one before they begin the second, so that
-    /// none of them comes if a `send` waits for its receiver. `at`: the number of the call for each exchange, by rank.
+    /// Whether two ranks do the exchanges `a` and `b` in different orders, and each waits for the first one before it begins the second. If a
+    /// `send` waits for its receiver, neither goes on:
+    ///
+    /// ```text
+    /// rank 0   dist.send(a, 1)   dist.send(b, 1)
+    /// rank 1   dist.recv(b, 0)   dist.recv(a, 0)
+    /// ```
+    ///
+    /// `at`: the number of the call for each exchange, by rank.
     pub(super) fn waits_for_ever(&self, [a, b]: [usize; 2], at: &[HashMap<usize, usize>]) -> bool {
         let p = &self.program.exchanges;
         let waits = |first: usize, second: usize| -> Vec<usize> {

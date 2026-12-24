@@ -103,7 +103,7 @@ impl Program {
                         ("lookup", _) => (!over).then_some(x),
                         ("select", _) if over => {
                             let (size, index) = (halves(attrs.next()?)?, attrs.next()?.strip_prefix("index=")?.parse::<usize>().ok()?);
-                            // one of the two halves is the same for whoever asks
+                            // `select x axis=r index=1` of {j:4, r:2} is the second half. It has no rotated axis, so it is the same in both halves of its own
                             (size.inner == 1).then(|| std::array::from_fn(|k| x[k % EACH + EACH * index]))
                         }
                         (_, []) => computed(&e.op, &e.attrs, x, None, over),

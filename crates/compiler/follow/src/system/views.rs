@@ -95,7 +95,7 @@ impl Program {
         }
     }
 
-    /// Which cells of what it reads a `select` is.
+    /// `select x axis=tok index=3` is cell 3 of `tok`. `None` for any other operation.
     fn entry(&self, e: &Expr, of: Id) -> Option<(Digit, usize)> {
         let ("select", [axis, index]) = (e.op.as_str(), &e.attrs[..]) else { return None };
         let axis = axis.strip_prefix("axis=")?;
@@ -103,7 +103,8 @@ impl Program {
         Some((Digit::new(axis, 1, size), index.strip_prefix("index=")?.parse().ok()?))
     }
 
-    /// Which digit of what `e` reads is which digit of `e`. `None` if it does something with the cells.
+    /// Digits of what `e` reads, each with the one that it is in `e`. For `flatten x t,h→g` with 4 cells of `h`, `t` is `g / 4` and `h` is `g % 4`.
+    /// `None` if it does something with the cells.
     fn table(&self, e: &Expr, of: Id) -> Option<Vec<(Digit, Digit)>> {
         let axes = self.axes(of);
         let size = |a: &str| axes.iter().find(|(x, _)| *x == a).map(|x| x.1);
@@ -144,5 +145,34 @@ impl Program {
             all.push(p);
         }
         all
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    /// What `y` is, computed from `x : {t:2, h:4}`.
+    fn of_line<T>(line: &str, f: impl Fn(&Program, &Expr, Id) -> T) -> T {
+        let text = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:2, h:4}} f32\n  chip:e1: {line} f32  after(chip:ld1)\n  return y\n");
+        let program = Program::of(&moonlet::System::parse("s", &text).unwrap(), &moonlet::ops::known()).ok().unwrap();
+        let e = &program.whole.all()[program.returns[0].0];
+        f(&program, e, e.reads[0])
+    }
+
+    #[test_case("flatten x[t, h] t,h→g → y : {g:8}" => Some(vec![("h/1%4".into(), "g/1%4".into()), ("t/1%2".into(), "g/4%2".into())]); "two axes in one")]
+    #[test_case("unflatten x[t, h] h→a:2,b:2 → y : {t:2, a:2, b:2}" => Some(vec![("h/1%2".into(), "b/1%2".into()), ("h/2%2".into(), "a/1%2".into())]); "one axis in two")]
+    #[test_case("rename x[t, h] h→k → y : {t:2, k:4}" => Some(vec![("h/1%4".into(), "k/1%4".into())]); "another name")]
+    #[test_case("silu x[t, h] → y : {t:2, h:4}" => None; "other cells")]
+    fn digits(line: &str) -> Option<Vec<(String, String)>> {
+        let text = |d: &Digit| format!("{}/{}%{}", d.axis, d.inner, d.count);
+        of_line(line, |p, e, of| p.table(e, of)).map(|all| all.iter().map(|(a, b)| (text(a), text(b))).collect())
+    }
+
+    #[test_case("select x[t, h] axis=h index=3 → y : {t:2}" => Some((Digit::new("h", 1, 4), 3)); "one entry")]
+    #[test_case("silu x[t, h] → y : {t:2, h:4}" => None; "all cells")]
+    fn entries(line: &str) -> Option<(Digit, usize)> {
+        of_line(line, |p, e, of| p.entry(e, of))
     }
 }

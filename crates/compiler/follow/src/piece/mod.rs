@@ -41,7 +41,7 @@ impl Piece {
         rest.iter().all(|d| d.count == 1).then(|| Piece { dims, ..self.clone() })
     }
 
-    /// Each `step`th cell of a dimension, from `start` on, which is before `step`.
+    /// `x[start::step]`, with `start` before `step`.
     pub(crate) fn every(&self, dim: usize, start: usize, step: usize) -> Option<Piece> {
         let (outer, inner) = cut(&self.dims[dim], step)?;
         let (mut p, mut k) = (self.clone(), start);
@@ -55,7 +55,8 @@ impl Piece {
         Some(p)
     }
 
-    /// The cells `start .. start + n` along a dimension, which `keep` says whether it stays. `None` if they are not one number of a digit.
+    /// `x[start : start + n]` along a dimension, or without `keep` the entry `x[start]`. `None` if they are not one number of a digit: of 4 cells,
+    /// `x[2:4]` is the second half, and `x[1:3]` is nothing.
     pub(crate) fn taken(&self, dim: usize, start: usize, n: usize, keep: bool) -> Option<Piece> {
         if n == 0 || !start.is_multiple_of(n) {
             return None;
@@ -81,7 +82,8 @@ impl Piece {
         Some(p)
     }
 
-    /// The pieces one after the other along `dim`. They must be all numbers of one digit, in order.
+    /// The pieces one after the other along `dim`. They must be all numbers of one digit, in order: of 4 pieces, the last two are a half, and the
+    /// two in the middle are nothing.
     pub(crate) fn joined(parts: &[&Piece], dim: usize) -> Result<Piece, Unjoined> {
         let first = parts[0];
         if parts.iter().any(|p| p.of != first.of || p.dims != first.dims || p.sums != first.sums || !p.fixed.keys().eq(first.fixed.keys())) {
@@ -112,7 +114,8 @@ impl Piece {
         Ok(p)
     }
 
-    /// What the ranks have after they added up their parts, or why that is not the sum.
+    /// What the ranks have after they added up their parts, or why that is not the sum. Two of four terms can be a half of it, which another
+    /// `all_reduce` completes.
     pub(crate) fn reduced(parts: &[&Piece]) -> Result<Piece, Unreduced> {
         let first = parts[0];
         if parts.iter().any(|p| p.of != first.of || p.dims != first.dims || p.fixed != first.fixed || p.sums.len() != first.sums.len()) {
