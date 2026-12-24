@@ -41,6 +41,7 @@ Of the operations that PyTorch does:
 | `maximum`, `minimum` | also with the same numbers in both operands: `-torch.minimum(-x, -w)` |
 | `sum` | `sum` along one dimension, also of a piece, which gives a part of the sum, along several in `f32` or `f64` if the system has one `sum` after the other, and `torch.einsum("th->t", x)`. `mean` is a `sum` and a `scale` |
 | `amax` | `amax` and `max` along one dimension that the rank has whole |
+| `window(…)` of a model with a product and `sum` over its entries, or with `amax`, or a mean | `F.conv1d`, `F.conv2d`, `F.conv3d`, `F.max_pool1d` to `3d` and `F.avg_pool1d` to `3d`, also with `groups`, `stride`, `dilation`, `bias`, `padding` or an `F.pad` before it, and `[..., :-3]` after it. The axis that the windows go along must be whole. A `max_pool` with padding needs −∞ outside, as in the system |
 | the first number of a `topk` | `argmax`, and the second result of `max` |
 | `mul x, x`, `sqrt` | also `x ** 2`, `x.pow(2)`, `x.square()` and `x ** 0.5` |
 | `lookup` | `F.embedding`, `table[ids]`, `index_select`, in a table that the rank has whole |

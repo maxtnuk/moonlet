@@ -1,11 +1,12 @@
-//! Sums of products in which not every cell goes with every other.
+//! Sums of products in which not every cell goes with every other, and the largest cells of windows.
 //!
 //! ```text
 //! solve_triangular([[1, 0], [3, 1]], [2, 7])     [2, 7 − 3 · 2]
 //! convolution([1, 2, 3], [10, 1], padding 1)     [1 · 1, 1 · 10 + 2 · 1, 2 · 10 + 3 · 1, 3 · 10]
+//! largest_in([1, 3, 2], 2 cells, padding 1)      [1, 3, 3, 2]
 //! ```
 
-use crate::cells::arith::Budget;
+use crate::cells::arith::{Budget, largest};
 use crate::cells::{Cell, Cells, indices, is_loose};
 
 /// Which part of a matrix `solve_triangular` reads.
@@ -87,6 +88,21 @@ impl Cells {
             (v, e + 2.0 * digit * size)
         })
     }
+
+    /// The largest cell of each window of `kernel` cells, for the last dimensions. Cells outside do not count.
+    pub(crate) fn largest_in(&self, kernel: &[usize], w: &Window, shape: &[usize], budget: &Budget) -> Option<Cells> {
+        let first = self.shape.len().checked_sub(kernel.len())?;
+        if shape.len() != self.shape.len() || shape[..first] != self.shape[..first] || [&w.stride, &w.padding, &w.dilation].iter().any(|all| all.len() != kernel.len()) {
+            return None;
+        }
+        budget.take(shape.iter().product::<usize>() * kernel.iter().product::<usize>())?;
+        let made = indices(shape).map(|at| {
+            let place = |k: &[usize]| (0..kernel.len()).map(|d| (at[first + d] * w.stride[d] + k[d] * w.dilation[d]).checked_sub(w.padding[d]).filter(|i| *i < self.shape[first + d])).collect::<Option<Vec<_>>>();
+            let line: Vec<Cell> = indices(kernel).filter_map(|k| place(&k)).map(|k| self.at(&[&at[..first], &k[..]].concat())).collect();
+            largest(&line)
+        });
+        Some(Cells::of(shape.to_vec(), made.collect::<Option<_>>()?))
+    }
 }
 
 #[cfg(test)]
@@ -131,6 +147,16 @@ mod tests {
     fn a_window(groups: usize, stride: usize, padding: usize, dilation: usize, shape: &[usize]) -> Option<Vec<f64>> {
         let x = exact(&[1, 2, 4], &[1., 2., 3., 4., 10., 20., 30., 40.]);
         numbers(x.convolved(&exact(&[2, 1, 2], &[1., 100., 1., 100.]), &Window { stride: vec![stride], padding: vec![padding], dilation: vec![dilation], groups }, shape, 0.0, &Budget::new(100)))
+    }
+
+    /// Over `[-1, -2, -3, -4]`.
+    #[test_case(2, 2, 0, 1, 2 => Some(vec![-1., -3.]); "one after the other")]
+    #[test_case(2, 1, 1, 1, 5 => Some(vec![-1., -1., -2., -3., -4.]); "nothing outside counts")]
+    #[test_case(2, 1, 0, 2, 2 => Some(vec![-1., -2.]); "every second cell")]
+    #[test_case(2, 1, 0, 1, 5 => None; "a window without a cell")]
+    fn the_largest(kernel: usize, stride: usize, padding: usize, dilation: usize, n: usize) -> Option<Vec<f64>> {
+        let window = Window { stride: vec![stride], padding: vec![padding], dilation: vec![dilation], groups: 1 };
+        numbers(exact(&[1, 4], &[-1., -2., -3., -4.]).largest_in(&[kernel], &window, &[1, n], &Budget::new(100)))
     }
 
     /// With one group, a result has the cells of all channels.

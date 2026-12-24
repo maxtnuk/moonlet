@@ -9,6 +9,7 @@ pub(crate) mod points;
 pub(crate) mod read;
 pub(crate) mod tables;
 pub(crate) mod views;
+pub(crate) mod windows;
 
 use moonlet::{InstrRef, Type, ValueName};
 use moonlet_same::{Id, Whole};
@@ -80,6 +81,8 @@ pub(crate) struct Program {
     pub(crate) has_numbers: bool,
     pub(crate) chains: Chains,
     pub(crate) tables: Tables,
+    /// The values that are made of windows.
+    pub(crate) windows: Vec<(Id, windows::Slid)>,
     pub(crate) points: Vec<Option<Point>>,
     /// Which of them have none for a reason that leaves everything open.
     pub(crate) blind: Vec<bool>,

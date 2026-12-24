@@ -13,6 +13,7 @@ use crate::system::{Exchange, Moves, Program};
 use crate::system::chains::Chains;
 use crate::system::points::blind;
 use crate::system::tables::Tables;
+use crate::system::windows;
 
 /// Operations of which it is known here what PyTorch calls them. If a system has another one, a run can write it out in a way that
 /// is not in the system, and still be right.
@@ -50,6 +51,7 @@ impl Program {
             has_numbers: false,
             chains: Chains::of(whole.all()),
             tables: Tables::none(),
+            windows: vec![],
             points: vec![],
             blind: vec![],
             parted: vec![],
@@ -122,6 +124,7 @@ impl Program {
         p.returns = system.returns.iter().map(|v| (p.whole.value(v).expect("it was made"), v.clone(), made(v).ty.clone())).collect();
         p.views = p.all_views();
         p.tables = Tables::of(&p);
+        p.windows = windows::all(&p);
         p.understood &= p.tables.complete;
         p.points = match p.all_halves() {
             Some(halves) => {

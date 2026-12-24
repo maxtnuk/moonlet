@@ -75,7 +75,7 @@ const NOT_SEEN: [&str; 2] = ["module/same piece", "scales/wrong"];
 fn nothing_wrong_matches() {
     let matching = |right: bool| RUNS.iter().filter(move |(n, r)| r.right == right && said(n, None).starts_with("matches")).map(|(n, _)| n.as_str());
     assert_eq!(matching(false).collect::<Vec<_>>(), NOT_SEEN);
-    assert_eq!((RUNS.len(), matching(true).count()), (374, 139));
+    assert_eq!((RUNS.len(), matching(true).count()), (396, 147));
 }
 
 /// The system is the one of the run, or the one given.
@@ -92,8 +92,15 @@ fn nothing_wrong_matches() {
 #[test_case("module/right", None => "matches"; "a module that says its inputs itself")]
 #[test_case("kinds/sum, stack", None => "matches\nall_gather and a sum for nvswitch:ar1, which is an all_reduce in the system. A rank gives 192 bytes and gets 384, and in the system it gives 192 and gets 192"; "parts that are gathered and added up")]
 #[test_case("kinds/pieces, pad", None => "matches\nall_reduce of pieces among zeros for nvswitch:ag1, which is an all_gather in the system. A rank gives 128 bytes and gets 128, and in the system it gives 64 and gets 128"; "pieces that are added up")]
-#[test_case("kinds/turned, stack", None => "matches\nall_gather and a sum for nvswitch:ar1, which is an all_reduce in the system. A rank gives 192 bytes and gets 384, and in the system it gives 192 and gets 192"; "parts in another order")]
 #[test_case("kinds/groups, neither", None => "matches"; "the kinds of the system")]
+#[test_case("kinds/turned, stack", None => "matches\nall_gather and a sum for nvswitch:ar1, which is an all_reduce in the system. A rank gives 192 bytes and gets 384, and in the system it gives 192 and gets 192"; "parts in another order")]
+#[test_case("mean of windows/pool", None => "matches"; "the mean of windows")]
+#[test_case("windows/pad", None => "matches"; "a convolution with zeros in front")]
+#[test_case("windows/cut off", None => "matches"; "a convolution of which the last windows are cut off")]
+#[test_case("two windows/padding", None => "matches"; "a convolution of images")]
+#[test_case("two windows/pad at the end", None => "matches"; "more windows than the system has")]
+#[test_case("largest of windows/pool", None => "matches"; "the largest cells of windows")]
+#[test_case("largest of windows/pad", None => "matches"; "the same with cells of -inf around")]
 #[test_case("module/by keyword", None => "matches"; "an argument with its name")]
 #[test_case("module/function", None => "matches"; "a function that says its inputs itself")]
 #[test_case("module/no names", None => "unclear: rank 0 1: the run reads down_proj.weight, up_proj.weight, which the system does not load, and the system loads down, up, which the run does not name. The names= of Log pairs them"; "names that the system does not have")]
@@ -217,6 +224,12 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("kinds/groups, both", "matches\nall_gather and a sum for nvswitch:ar1, which is an all_reduce in the system. A rank gives 32 bytes and gets 64, and in the system it gives 32 and gets 32\nall_reduce of pieces among zeros for ib:ag1, "; "two kinds")]
 #[test_case("kinds/four parts, in pairs", "all_gather and a sum for nvswitch:ar1, nvswitch:ar2, which are each an all_reduce in the system. A rank gives 120 bytes and gets 480, and"; "the same twice")]
 #[test_case("kinds/turned, the first", "different: rank 0 1"; "one of the parts in another order")]
+#[test_case("mean of windows/only what is there", "avg_pool2d, which is not understood here"; "a mean of fewer cells at the ends")]
+#[test_case("windows/cut off at the other end", "different: rank 0 1, torch_runs.py:1977: cell"; "a convolution that sees later tokens")]
+#[test_case("windows/turned round", "different: rank 0 1, torch_runs.py:1977: cell"; "a weight that is turned round")]
+#[test_case("two windows/rows for columns", "over windows of x that were not found in the system"; "a weight with rows for columns")]
+#[test_case("largest of windows/zeros around", "different: "; "the largest cells with zeros around")]
+#[test_case("largest of windows/rows, then columns", "looks equal"; "the largest of the largest")]
 #[test_case("kinds/sum, one twice", "different: rank 0 1, torch_runs.py:1701: all_gather of y.p, which the system does not do"; "a part that is added twice")]
 #[test_case("kinds/sum, one rank forgets", "different: rank 0 1, torch_runs.py:1701: all_gather of y.p, which the system does not do"; "parts that one rank does not add up")]
 #[test_case("kinds/sum, one rank gathers", "calls that do not fit met, number 0 of group 0"; "one rank with another kind")]
@@ -339,7 +352,9 @@ fn broken(line: &str, all: &[&str]) -> Vec<String> {
         if made.contains(&name) {
             // two lines can make the same numbers: `position axis=tok`
             let makes = |m: &str| all.iter().find_map(|l| l.split_once(&format!(" → {m} : "))?.0.split_once(": ")).map(|x| x.1).filter(|x| x.starts_with("position "));
-            let others = made.iter().filter(|m| makes(m).is_none() || makes(m) != makes(name));
+            // the windows before the first row: 1 − a is larger than r just where it is larger than 2 · r
+            let twice = |m: &str| left.contains(" causal_") && name.strip_suffix("_scale").is_some_and(|r| m == format!("{r}_position"));
+            let others = made.iter().filter(|m| (makes(m).is_none() || makes(m) != makes(name)) && !twice(m));
             new.extend(others.map(|m| format!("{} {m}{} → {rest}", &left[..at], &left[at + 1 + name.len()..])));
         }
     }

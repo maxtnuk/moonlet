@@ -7,7 +7,8 @@
 //! along an axis. What several operations of a run do for one of the system is put together first: numbers in [`numbers`] and [`through`],
 //! `rmsnorm` in [`norm`], `rotate_half` in [`rotate`], and a lookup in a divided table in [`rows`]. Pieces that are no equal part of an axis are in
 //! [`uneven`], sums over their rows in [`added`], and padding that is hidden in [`hidden`]. An operation that is a formula of several
-//! lines in the system is in [`formulas`]. What a run has of a value that it exchanges in another way is in [`apart`]. [`made`] is for tensors without an input, and [`other`] says whether a tensor that is not found can still be a value of the system.
+//! lines in the system is in [`formulas`]. What a run has of a value that it exchanges in another way is in [`apart`]. Convolutions are in [`windows`].
+//! [`made`] is for tensors without an input, and [`other`] says whether a tensor that is not found can still be a value of the system.
 //!
 //! [`Whole::find`]: moonlet_same::Whole::find
 
@@ -26,6 +27,7 @@ pub(crate) mod rows;
 pub(crate) mod shapes;
 pub(crate) mod through;
 pub(crate) mod uneven;
+pub(crate) mod windows;
 
 use moonlet_same::Expr;
 use crate::cells::Cells;
@@ -84,6 +86,10 @@ pub(crate) enum Step {
     Terms(apart::Terms),
     /// A piece among zeros.
     Placed(apart::Placed),
+    /// A value with more cells around it.
+    Padded(windows::Padded),
+    /// Something over windows that the system does not have, or not with all of these.
+    Slide(windows::Slide),
     /// Something else, or a value of the system written in another way.
     Other(Other),
 }
@@ -99,6 +105,8 @@ impl Step {
             Step::Uneven(u) => return u.why.clone(),
             Step::Terms(t) => t.what(program),
             Step::Placed(p) => p.what(program),
+            Step::Padded(p) => p.what(program),
+            Step::Slide(s) => s.what(program),
             Step::Other(o) => return o.lost(program, reader),
             Step::Made(_) => "numbers that the run makes without an input, and that the system does not have".into(),
         };
@@ -187,9 +195,19 @@ impl Computer<'_> {
             }];
         }
         if values.iter().any(|v| v.is_err())
+            && let Some(made) = self.windows(outs[0])
+        {
+            return std::iter::once(made).chain(values.into_iter().skip(1).map(Made::Value)).collect();
+        }
+        if values.iter().any(|v| v.is_err())
             && let Some(made) = self.uneven(outs)
         {
             return values.into_iter().zip(made).map(|(v, m)| if v.is_ok() { Made::Value(v) } else { m }).collect();
+        }
+        if values.iter().any(|v| v.is_err())
+            && let Some(step) = self.padded(outs[0])
+        {
+            return vec![Made::Step(Step::Padded(step))];
         }
         if let ([out], [Err(why)]) = (outs, &values[..])
             && (!why.sure || why.way)

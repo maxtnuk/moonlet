@@ -264,15 +264,25 @@ impl<'a> Filled<'a> {
                     (if first { -v } else { v }, off)
                 })
             }
-            ("causal_inf", 3) => {
+            ("causal_inf" | "causal_zero", 3) => {
                 let (x, pos, t) = (read(0)?, read(1)?, read(2)?);
-                Cells::new(&shape, |i| if t.at(&i).0 > pos.at(&i).0 { (f64::NEG_INFINITY, 0.0) } else { x.at(&i) })
+                let hidden = if e.op == "causal_inf" { f64::NEG_INFINITY } else { 0.0 };
+                Cells::new(&shape, |i| if t.at(&i).0 > pos.at(&i).0 { (hidden, 0.0) } else { x.at(&i) })
             }
             ("lookup", 2) => {
                 let (t, ids) = (table(0)?, table(1)?);
                 let dim = along(t, e.attrs.first()?)?;
-                // an axis that both have goes together, and is not looked at here
-                t.axes.iter().all(|a| !ids.axes.iter().any(|b| a.0 == b.0)).then_some(())?;
+                // an axis that both have goes together
+                if t.axes.iter().any(|a| ids.axes.iter().any(|b| a.0 == b.0)) {
+                    self.budget.take(shape.iter().product())?;
+                    let fits = |c: &(f64, f64)| c.1 == 0.0 && c.0.fract() == 0.0 && c.0 >= 0.0 && c.0 < t.axes[dim].1 as f64;
+                    ids.cells.cells.iter().all(fits).then_some(())?;
+                    return Cells::new(&shape, |i| {
+                        let row = ids.named(axes, &i).0 as usize;
+                        let own = |(a, _): &(String, usize)| axes.iter().position(|(b, _)| a == b).map_or(0, |k| i[k]);
+                        t.cells.at(&t.axes.iter().enumerate().map(|(k, a)| if k == dim { row } else { own(a) }).collect::<Vec<_>>())
+                    });
+                }
                 let mut own = t.axes.clone();
                 own.splice(dim..=dim, ids.axes.iter().cloned());
                 sorted(t.cells.taken(dim, &ids.cells, self.budget)?, own)

@@ -1947,6 +1947,127 @@ for how in ["stack", "cat", "flip", "one twice", "tokens flipped", "the first"]:
     case(f"kinds/turned, {how}", "product", turned_parts, how=how)
 
 
+def windows(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    """A depthwise convolution that sees no later tokens. Each rank has half of the channels."""
+    x, w, v = rand(1, 2, 4, 8), rand(2, 4, 4), rand(3, 4)
+    (a, sa), (b, sb) = piece(x, 1, k, 2), piece(w, 0, k, 2)
+    log.input("x", a, sa)
+    log.input("w", b, sb)
+    log.input("v", v, [0])
+    c = v[2 * k : 2 * k + 2] if how != "the numbers of the other rank" else v[2 - 2 * k : 4 - 2 * k]
+    f = b[:, None]
+    match how:
+        case "pad":
+            y = F.conv1d(F.pad(a, (3, 0)), f, groups=2) + c[:, None]
+        case "cut off" | "the numbers of the other rank":
+            y = F.conv1d(a, f, c, padding=3, groups=2)[..., :-3]
+        case "cut off at the other end":
+            y = F.conv1d(a, f, c, padding=3, groups=2)[..., 3:]
+        case "cut off at both ends":
+            y = F.conv1d(a, f, c, padding=3, groups=2)[..., 1:-2]
+        case "turned round":
+            y = F.conv1d(F.pad(a, (3, 0)), f.flip(2), c, groups=2)
+        case "ones in front":
+            y = F.conv1d(F.pad(a, (3, 0), value=1.0), f, c, groups=2)
+        case "two cells apart":
+            y = F.conv1d(F.pad(a, (6, 0)), f, c, dilation=2, groups=2)
+        case _:
+            raise ValueError(how)
+    y = gather(y, 1)
+    log.result(y)
+    return y, unseen(lambda: F.conv1d(F.pad(x, (3, 0)), w[:, None], v, groups=4))()
+
+
+for how in [
+    "pad",
+    "cut off",
+    "the numbers of the other rank",
+    "cut off at the other end",
+    "cut off at both ends",
+    "turned round",
+    "ones in front",
+    "two cells apart",
+]:
+    case(f"windows/{how}", "windows", windows, how=how)
+
+
+def two_windows(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    """A convolution of images. Each rank has half of the channels that are summed."""
+    x, w = rand(1, 2, 4, 9, 7), rand(2, 6, 4, 3, 3)
+    (a, sa), (b, sb) = piece(x, 1, k, 2), piece(w, 1, k, 2)
+    log.input("x", a, sa)
+    log.input("w", b, sb)
+    match how:
+        case "padding":
+            y = F.conv2d(a, b, stride=(2, 1), padding=1)
+        case "pad":
+            y = F.conv2d(F.pad(a, (1, 1, 1, 1)), b, stride=(2, 1))
+        case "pad at the end":
+            y = F.conv2d(F.pad(a, (0, 1, 0, 1)), b, stride=(2, 1), padding=1)[:, :, :5, :7].contiguous()
+        case "rows for columns":
+            y = F.conv2d(a, b.transpose(2, 3), stride=(2, 1), padding=1)
+        case "one row later":
+            y = F.conv2d(F.pad(a, (1, 1, 0, 2)), b, stride=(2, 1))
+        case _:
+            raise ValueError(how)
+    dist.all_reduce(y)
+    y = y.permute(0, 2, 3, 1)
+    log.result(y)
+    return y, unseen(lambda: F.conv2d(x, w, stride=(2, 1), padding=1).permute(0, 2, 3, 1))()
+
+
+for how in ["padding", "pad", "pad at the end", "rows for columns", "one row later"]:
+    case(f"two windows/{how}", "two-windows", two_windows, how=how)
+
+
+def largest_of_windows(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    x = rand(1, 4, 3, 9, 5)
+    a, sa = piece(x, 0, k, 2)
+    log.input("x", a, sa)
+    match how:
+        case "pool":
+            y = F.max_pool2d(a, 3, 2, 1)
+        case "pad":
+            y = F.max_pool2d(F.pad(a, (1, 1, 1, 1), value=-math.inf), 3, 2)
+        case "zeros around":
+            y = F.max_pool2d(F.pad(a, (1, 1, 1, 1)), 3, 2)
+        case "one later":
+            y = F.max_pool2d(F.pad(a, (0, 2, 0, 2), value=-math.inf), 3, 2)
+        case "smallest":
+            y = -F.max_pool2d(-a, 3, 2, 1)
+        case "rows, then columns":
+            y = F.max_pool2d(F.max_pool2d(a, (3, 1), (2, 1), (1, 0)), (1, 3), (1, 2), (0, 1))
+        case _:
+            raise ValueError(how)
+    y = gather(y, 0)
+    log.result(y)
+    return y, unseen(lambda: F.max_pool2d(x, 3, 2, 1))()
+
+
+for how in ["pool", "pad", "zeros around", "one later", "smallest", "rows, then columns"]:
+    case(f"largest of windows/{how}", "largest-of-windows", largest_of_windows, how=how)
+
+
+def mean_of_windows(log: Log, _: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    x = rand(1, 2, 3, 8)
+    log.input("x", x, [0, 0, 0])
+    match how:
+        case "pool":
+            y = F.avg_pool1d(x, 3, 1, 1)
+        case "only what is there":
+            y = F.avg_pool1d(x, 3, 1, 1, count_include_pad=False)
+        case "sum":
+            y = F.avg_pool1d(x, 3, 1, 1) * 3
+        case _:
+            raise ValueError(how)
+    log.result(y)
+    return y, unseen(F.avg_pool1d)(x, 3, 1, 1)
+
+
+for how in ["pool", "only what is there", "sum"]:
+    case(f"mean of windows/{how}", "mean-of-windows", mean_of_windows, 1, how=how)
+
+
 def one_rank(rank: int, name: str, folder: str) -> None:
     warnings.simplefilter("ignore")
     torch.set_num_threads(1)
