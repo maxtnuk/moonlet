@@ -22,56 +22,81 @@ impl DeviceProgram {
         Cursor::read(file, text, |c| {
             c.exact(PROGRAM_TITLE)?;
             let source = c.fingerprint()?;
-            let (mut section, mut crews, mut splits, mut memories, mut ops) = (None, vec![], vec![], vec![], vec![]);
-            let first = c.next()?;
-            let machine = if let Some(name) = first.strip_prefix("section ") {
-                let name = Name::new(name).ok_or_else(|| form("expected the name of a program"))?;
-                loop {
-                    match c.next()? {
-                        "" => break,
-                        line if defines(line, &mut ops, known)? => {}
-                        line => crews.push(Crew::read(line)?),
-                    }
-                }
-                let own = crews.iter().find(|c| c.name == name).ok_or_else(|| form(format!("no line says which devices {name} has")))?;
-                section = Some(name);
-                own.machine.clone()
-            } else {
-                let levels = levels(first.strip_prefix("levels ").ok_or_else(|| form("expected a line that starts with 'levels '"))?)?;
-                let mut line = c.next()?;
-                while !line.is_empty() {
-                    if line.starts_with("memory ") {
-                        memories.push(MemoryLine::read_with(line, known)?);
-                    } else if !defines(line, &mut ops, known)? {
-                        splits.push(line.parse()?);
-                    }
-                    line = c.next()?;
-                }
-                let machine = Machine::new(levels, splits).map_err(misfit)?;
-                machine.fits(&memories)?;
-                machine
-            };
+            let Head { section, crews, machine, memories, ops } = Head::read(c, known)?;
             c.exact("program")?;
             let (mut steps, mut returns) = (vec![], vec![]);
             while let Ok(line) = c.next() {
                 let line = line.strip_prefix("  ").ok_or_else(|| form("expected a line indented by two spaces"))?;
                 match line.strip_prefix("return ") {
                     Some(all) => returns = all.split(", ").map(str::parse).collect::<Result<_, _>>()?,
-                    None if c.inside().next().is_some() => {
-                        let text: String = std::iter::once(line).chain(c.inside()).flat_map(|l| ["  ", l, "\n"]).collect();
-                        let placed = Placed::read_lines(&text, &ops, known).map_err(|e| {
-                            c.at += e.line - 1;
-                            e.reason
-                        })?;
-                        (0..c.inside().count()).try_for_each(|_| c.next().map(drop))?;
-                        steps.push(Step { section: section.clone(), placed, receives: false });
-                    }
+                    None if c.inside().next().is_some() => steps.push(Step { section: section.clone(), placed: with_bodies(c, line, &ops, known)?, receives: false }),
                     None => steps.push(Step::read_in(line, section.as_ref(), &ops, known)?),
                 }
             }
             Ok(DeviceProgram { source, section, crews, machine, memories, ops, steps, returns })
         })
     }
+}
+
+/// All that stands before `program`.
+struct Head {
+    section: Option<Name>,
+    crews: Vec<Crew>,
+    machine: Machine,
+    memories: Vec<MemoryLine>,
+    ops: Vec<Arc<OpDef>>,
+}
+
+impl Head {
+    fn read(c: &mut Cursor, known: &Instructions) -> Result<Head, ParseReason> {
+        let first = c.next()?;
+        match first.strip_prefix("section ") {
+            Some(name) => Head::of_section(c, name, known),
+            None => Head::of_levels(c, first, known),
+        }
+    }
+
+    fn of_section(c: &mut Cursor, name: &str, known: &Instructions) -> Result<Head, ParseReason> {
+        let name = Name::new(name).ok_or_else(|| form("expected the name of a program"))?;
+        let (mut crews, mut ops) = (vec![], vec![]);
+        loop {
+            match c.next()? {
+                "" => break,
+                line if defines(line, &mut ops, known)? => {}
+                line => crews.push(Crew::read(line)?),
+            }
+        }
+        let own = crews.iter().find(|c| c.name == name).ok_or_else(|| form(format!("no line says which devices {name} has")))?;
+        Ok(Head { section: Some(name), machine: own.machine.clone(), crews, memories: vec![], ops })
+    }
+
+    fn of_levels(c: &mut Cursor, first: &str, known: &Instructions) -> Result<Head, ParseReason> {
+        let levels = levels(first.strip_prefix("levels ").ok_or_else(|| form("expected a line that starts with 'levels '"))?)?;
+        let (mut splits, mut memories, mut ops) = (vec![], vec![], vec![]);
+        let mut line = c.next()?;
+        while !line.is_empty() {
+            if line.starts_with("memory ") {
+                memories.push(MemoryLine::read_with(line, known)?);
+            } else if !defines(line, &mut ops, known)? {
+                splits.push(line.parse()?);
+            }
+            line = c.next()?;
+        }
+        let machine = Machine::new(levels, splits).map_err(misfit)?;
+        machine.fits(&memories)?;
+        Ok(Head { section: None, crews: vec![], machine, memories, ops })
+    }
+}
+
+/// `first` and the lines inside of it, which the cursor then has read.
+fn with_bodies<'a>(c: &mut Cursor<'a>, first: &'a str, ops: &[Arc<OpDef>], known: &Instructions) -> Result<Placed, ParseReason> {
+    let text: String = std::iter::once(first).chain(c.inside()).flat_map(|l| ["  ", l, "\n"]).collect();
+    let placed = Placed::read_lines(&text, ops, known).map_err(|e| {
+        c.at += e.line - 1;
+        e.reason
+    })?;
+    (0..c.inside().count()).try_for_each(|_| c.next().map(drop))?;
+    Ok(placed)
 }
 
 impl Display for DeviceProgram {
