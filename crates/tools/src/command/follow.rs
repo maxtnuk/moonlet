@@ -52,39 +52,38 @@ The logs are written by moonlet.torch of the Python package. The exit code is 0 
             let wrong = named.iter().map(|i| cells(i, &whole, Path::new(folder))).filter_map(Result::transpose).collect::<Result<Vec<_>, _>>()?;
             *before = with(std::mem::replace(before, Answer::Matches(vec![])), wrong);
         }
-        let all = |found: Vec<Finding>| found.iter().map(|f| f.to_string()).collect::<Vec<_>>();
-        let note = |n: &String| format!("note: {n}");
         let taken = if whole.is_none() { taken(&named) } else { None };
-        let (first, says): (String, Vec<String>) = match answer {
-            Ok(answer @ (Answer::Matches(_) | Answer::MatchesIf(..))) => {
-                let (functions, notes) = match answer {
-                    Answer::MatchesIf(functions, notes) => (functions, notes),
-                    Answer::Matches(notes) => (vec![], notes),
-                    _ => unreachable!("it is one of these"),
-                };
-                let (inputs, how) = match (whole, &taken) {
-                    (Some(_), _) => (None, None),
-                    // nothing to compare
-                    _ if named.is_empty() => (None, None),
-                    (None, None) => (Some("the inputs have the cells that the run says"), Some(COMPARE.to_string())),
-                    (None, Some(_)) => (Some("the inputs have the cells that the plan says"), taken.clone()),
-                };
-                let conditions: Vec<String> = inputs.map(String::from).into_iter().chain(functions).collect();
-                let first = if conditions.is_empty() { MATCHES.into() } else { format!("{MATCHES}, if {}", conditions.join(", and ")) };
-                (first, how.iter().chain(&notes).map(note).collect())
-            }
-            Ok(Answer::Different(found)) => ("different".into(), all(found)),
-            Ok(Answer::LooksEqual(found)) => {
-                let first = "looks equal, for a few random inputs, which is no proof: a very small eps would not show";
-                (first.into(), all(found).into_iter().chain(taken.iter().map(note)).collect())
-            }
-            Ok(Answer::Unclear(found)) => ("unclear".into(), all(found)),
-            Err(e) => ("unclear".into(), vec![e.to_string()]),
-        };
+        // without inputs, or with their files, nothing is open about them
+        let open = whole.is_none() && !named.is_empty();
+        let (first, says) = answer.map_or_else(|e| ("unclear".into(), vec![e.to_string()]), |answer| said(answer, open, taken));
         println!("{first}");
         says.iter().for_each(|s| println!("  {s}"));
         Ok(first == MATCHES)
     }
+}
+
+/// The answer, and the lines below it. `open`: the cells of the inputs are not compared. `taken`: what [`taken`] says of them.
+fn said(answer: Answer, open: bool, taken: Option<String>) -> (String, Vec<String>) {
+    let all = |found: Vec<Finding>| found.iter().map(|f| f.to_string()).collect::<Vec<_>>();
+    let note = |n: &String| format!("note: {n}");
+    let (functions, notes) = match answer {
+        Answer::MatchesIf(functions, notes) => (functions, notes),
+        Answer::Matches(notes) => (vec![], notes),
+        Answer::Different(found) => return ("different".into(), all(found)),
+        Answer::LooksEqual(found) => {
+            let first = "looks equal, for a few random inputs, which is no proof: a very small eps would not show";
+            return (first.into(), all(found).into_iter().chain(taken.iter().map(note)).collect());
+        }
+        Answer::Unclear(found) => return ("unclear".into(), all(found)),
+    };
+    let (inputs, how) = match taken {
+        _ if !open => (None, None),
+        None => (Some("the inputs have the cells that the run says"), Some(COMPARE.to_string())),
+        taken => (Some("the inputs have the cells that the plan says"), taken),
+    };
+    let conditions: Vec<String> = inputs.map(String::from).into_iter().chain(functions).collect();
+    let first = if conditions.is_empty() { MATCHES.into() } else { format!("{MATCHES}, if {}", conditions.join(", and ")) };
+    (first, how.iter().chain(&notes).map(note).collect())
 }
 
 /// The only answer with exit code 0. With a condition, a rank that cut the wrong piece of a weight would pass.

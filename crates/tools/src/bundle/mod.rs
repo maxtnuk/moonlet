@@ -56,6 +56,19 @@ pub fn wanted(args: &Args) -> Wanted<'_> {
     Wanted { topology: args.get(TOPOLOGY), placement: args.get(PLACEMENT) }
 }
 
+/// What is missing in `given` can be in the same folders.
+fn with_near(given: &Pool, folders: &[&str], files: &[&str]) -> Result<Pool, Error> {
+    let mut all = given.clone();
+    let mut near: Vec<String> = folders.iter().map(|f| f.to_string()).chain(files.iter().map(|f| above(f))).collect();
+    near.sort();
+    near.dedup();
+    for folder in near.iter().filter(|f| !of_split(Path::new(f))) {
+        let folder = Folder::read(folder)?;
+        given.missing().into_iter().flat_map(|p| folder.pool.of(p)).for_each(|e| all.add(&e.path));
+    }
+    Ok(all)
+}
+
 impl Call<'_> {
     /// If they were picked from a folder, that is told on the standard error.
     pub fn sources(&self) -> Result<Sources, Error> {
@@ -73,13 +86,8 @@ impl Call<'_> {
             return Err(said(message::compiled(self, f)));
         }
         if let ([folder], []) = (&folders[..], &files[..]) {
-            let folder = Folder::read(folder)?;
-            let picked = folder.pool.pick(wanted).map_err(|lacks| self.unclear(&folder, &lacks))?;
-            let each: Vec<String> = Part::ALL.iter().zip(&picked).map(|(p, e)| format!("{} {}", p.word(), e.name)).collect();
-            eprintln!("{}: {}", folder.path, each.join(", "));
-            let topology = (folder.pool.of(Part::Topology).len() > 1).then_some(picked[Part::Topology as usize].name.as_str());
-            let target = Target::plan(&folder.path, &picked[Part::Placement as usize].name, topology);
-            return Ok((Sources::of(&picked)?, Some(target)));
+            let (sources, target) = self.of_folder(folder)?;
+            return Ok((sources, Some(target)));
         }
         let mut given = Pool::default();
         for f in &files {
@@ -88,15 +96,7 @@ impl Call<'_> {
             }
             given.add(f);
         }
-        // what is not given can be in the same folders
-        let mut all = given.clone();
-        let mut near: Vec<String> = folders.iter().map(|f| f.to_string()).chain(files.iter().map(|f| above(f))).collect();
-        near.sort();
-        near.dedup();
-        for folder in near.iter().filter(|f| !of_split(Path::new(f))) {
-            let folder = Folder::read(folder)?;
-            given.missing().into_iter().flat_map(|p| folder.pool.of(p)).for_each(|e| all.add(&e.path));
-        }
+        let all = with_near(&given, &folders, &files)?;
         if !folders.is_empty() {
             let why = if files.is_empty() { "several folders were given" } else { "a folder and files were given" };
             return Err(said(message::mixed(self, why, &all)));
@@ -106,6 +106,16 @@ impl Call<'_> {
         }
         let picked = given.pick(Wanted::default()).map_err(|_| said(message::files(self, &given, &all)))?;
         Ok((Sources::of(&picked)?, None))
+    }
+
+    fn of_folder(&self, folder: &str) -> Result<(Sources, Target), Error> {
+        let folder = Folder::read(folder)?;
+        let picked = folder.pool.pick(wanted(self.args)).map_err(|lacks| self.unclear(&folder, &lacks))?;
+        let each: Vec<String> = Part::ALL.iter().zip(&picked).map(|(p, e)| format!("{} {}", p.word(), e.name)).collect();
+        eprintln!("{}: {}", folder.path, each.join(", "));
+        let topology = (folder.pool.of(Part::Topology).len() > 1).then_some(picked[Part::Topology as usize].name.as_str());
+        let target = Target::plan(&folder.path, &picked[Part::Placement as usize].name, topology);
+        Ok((Sources::of(&picked)?, target))
     }
 
     pub fn not_written(&self, e: OutputError) -> Error {

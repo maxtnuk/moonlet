@@ -7,6 +7,7 @@ use super::{moment, name, Shown};
 use crate::error::Error;
 use moonlet::ops::Kind;
 use moonlet::{InstrRef, Name, Placed};
+use moonlet_split::DeviceProgram;
 
 /// More columns go below.
 const COLUMN: usize = 30;
@@ -66,17 +67,8 @@ impl Shown {
         let p = &self.programs.iter().find(|(n, _)| n.as_str() == program).expect("one of them").1;
         let devices = self.devices.iter().filter(|d| d.program.as_str() == program).map(|d| Device::new(d, p)).collect::<Result<Vec<_>, _>>()?;
         let first = &devices[0];
-        let numbers: Vec<usize> = devices.iter().map(|d| d.line.device).collect();
-        // the coordinates that all of them have
-        let shared = devices.iter().fold(first.line.clone(), |mut a, d| {
-            a.coords.retain(|c| d.line.coords.contains(c));
-            a
-        });
-        let what = name(&shared, p);
-        let head = format!("{} {}{}", if numbers.len() == 1 { "device" } else { "devices" }, ranges(&numbers), if what.is_empty() { what } else { format!(" ({what})") });
-
         let fold = Fold::new(p);
-        let mut c = DeviceColumn { head, section: p.section.as_ref(), ..DeviceColumn::default() };
+        let mut c = DeviceColumn { head: head(p, &devices), section: p.section.as_ref(), ..DeviceColumn::default() };
         for part in fold.parts() {
             let round = fold.round(&part);
             // loads of all layers are one row
@@ -103,9 +95,15 @@ impl Shown {
         }
         c.rows.push(Entry { about: About::Links, label: "in all".to_string(), texts: first.totals()?, apart: true });
 
+        c.rows.extend(self.memories(p, &devices)?);
+        Ok(c)
+    }
+
+    /// The most that is in each memory of the devices, which all have the program `p`.
+    fn memories(&self, p: &DeviceProgram, devices: &[Device]) -> Result<Vec<Entry>, Error> {
         let filled = self.filled(p)?;
-        let uses = filled.of(first.local);
-        for (m, u) in uses.iter().enumerate() {
+        let uses = filled.of(devices[0].local);
+        Ok(uses.iter().enumerate().map(|(m, u)| {
             // devices that do the same can share a memory with some that do not
             let others = if u.devices > 1 { devices.iter().map(|d| filled.of(d.local).swap_remove(m)).collect() } else { vec![] };
             let most = others.iter().chain([u]).max_by_key(|u| u.bytes.get(u.most)).expect("there is one");
@@ -113,10 +111,20 @@ impl Shown {
             let bytes = u.memory.map_or(bytes.clone(), |l| format!("{bytes} of {}", size(l.bytes())));
             let at = moment(&filled, most.most).map_or(vec![], |l| vec![format!("at {l}")]);
             let of = if u.devices > 1 { vec![format!("for {} devices", u.devices)] } else { vec![] };
-            c.rows.push(Entry { about: About::Memory(m), label: u.memory.map_or("held".to_string(), |l| l.name.to_string()), texts: vec![listed([vec![bytes], at, of].concat())], apart: false });
-        }
-        Ok(c)
+            Entry { about: About::Memory(m), label: u.memory.map_or("held".to_string(), |l| l.name.to_string()), texts: vec![listed([vec![bytes], at, of].concat())], apart: false }
+        }).collect())
     }
+}
+
+/// As in `devices 0 1 (node:0)`, with the coordinates that all of them have.
+fn head(p: &DeviceProgram, devices: &[Device]) -> String {
+    let numbers: Vec<usize> = devices.iter().map(|d| d.line.device).collect();
+    let shared = devices.iter().fold(devices[0].line.clone(), |mut a, d| {
+        a.coords.retain(|c| d.line.coords.contains(c));
+        a
+    });
+    let what = name(&shared, p);
+    format!("{} {}{}", if numbers.len() == 1 { "device" } else { "devices" }, ranges(&numbers), if what.is_empty() { what } else { format!(" ({what})") })
 }
 
 fn table(cols: &[DeviceColumn], label: usize, w: usize) -> Vec<String> {

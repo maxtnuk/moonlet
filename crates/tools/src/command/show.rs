@@ -3,7 +3,7 @@ use super::kind::Kind;
 use super::{page, Command};
 use crate::bundle::{Call, Folder, FROM, PLACE, PLACEMENT, TOPO, TOPOLOGY};
 use crate::error::Error;
-use crate::model::{Found, Programs, TextFile};
+use crate::model::{Found, Programs, Sources, TextFile};
 use crate::{or_print, read, show, why};
 use moonlet::{SystemFile, Topology};
 use moonlet_compile::Placement;
@@ -71,23 +71,9 @@ A model: one computation in each line. A topology: its levels, binaries and text
         let several = !system && rest.len() > 1 && !a.has("--text") && rest[1..].iter().all(|f| Path::new(f).exists() || f.ends_with(".moonlet"));
         let placed = several || kind == Kind::Bundle && [TOPOLOGY, PLACEMENT].iter().any(|o| a.given(o));
         let id = if several { None } else { a.file_and("file or folder", "instruction")?.1 };
-        let (what, fits): (&str, &[&str]) = match id {
-            Some(_) if !system => return Err(Error::Usage { why: format!("{file} is {}; only a plan or a folder of split has lines to ask about", kind.name()) }),
-            _ if a.has("--text") => ("--text", &["--text"]),
-            Some(_) => ("one line", &[FROM, TOPOLOGY, PLACEMENT, "--width"]),
-            None if system => ("a whole plan", &["--device", "--width"]),
-            None if several || kind == Kind::Bundle => ("a folder to compile", &[TOPOLOGY, PLACEMENT]),
-            None => (kind.name(), &[]),
-        };
-        if let Some(o) = a.options().find(|o| !fits.contains(o)).or(id.filter(|_| a.has("--text"))) {
-            return Err(Error::Usage { why: format!("{o} does not go with {what}") });
-        }
-        let call = |paths: &[String]| Call { command: self.name(), args: a, paths: paths.iter().map(|p| p.as_str()).collect() }.sources();
-        let placement = || match (a.all(FROM), [TOPOLOGY, PLACEMENT].into_iter().find(|o| a.given(o))) {
-            ([], Some(o)) => Err(Error::Usage { why: format!("{o} needs {FROM} <folder>: where the model, the topology and the placement are") }),
-            ([], None) => Ok(None),
-            (from, _) => call(from).map(Some),
-        };
+        let asked = Asked { a, file, kind, id };
+        asked.options_fit(several)?;
+        let call = |paths: &[String]| self.call(a, paths);
         let shown = match (kind, id) {
             (Kind::Bundle, _) if a.has("--text") => return Err(Error::Usage { why: format!("--text is for one file or a folder of split, and {file} is {}", kind.name()) }),
             _ if a.has("--text") => or_print(canonical(kind, file)?),
@@ -97,23 +83,69 @@ A model: one computation in each line. A topology: its levels, binaries and text
             (Kind::Bundle, _) => Some(folder(file)?),
             (Kind::Topology, _) => or_print(topology(file, &read(file)?)),
             (Kind::System | Kind::Folder, Some(id)) => {
-                let (w, placement) = (a.width()?, placement()?);
+                let (w, placement) = (a.width()?, self.placement(a)?);
                 or_print(system_text(kind, file)?.and_then(|text| why::run(file, &text, id, w, placement.as_ref())))
             }
-            (Kind::System | Kind::Folder, None) => {
-                let device = a.get("--device").map(|n| n.parse().map_err(|_| Error::DeviceNumber { given: n.to_string() })).transpose()?;
-                let w = a.width()?;
-                let programs = Programs::read(file).and_then(|p| {
-                    if kind == Kind::Folder {
-                        moonlet_split::join(&p.files).map_err(Error::file(file))?;
-                    }
-                    Ok(p)
-                });
-                or_print(programs.and_then(|p| show::run(file, &p.files, device, w)))
-            }
+            (Kind::System | Kind::Folder, None) => asked.plan()?,
         };
         shown.iter().for_each(|text| print!("{text}"));
         Ok(shown.is_some())
+    }
+}
+
+impl Show {
+    fn call(&self, a: &Args, paths: &[String]) -> Result<Sources, Error> {
+        Call { command: self.name(), args: a, paths: paths.iter().map(|p| p.as_str()).collect() }.sources()
+    }
+
+    /// What the plan was compiled from, if that is said.
+    fn placement(&self, a: &Args) -> Result<Option<Sources>, Error> {
+        match (a.all(FROM), [TOPOLOGY, PLACEMENT].into_iter().find(|o| a.given(o))) {
+            ([], Some(o)) => Err(Error::Usage { why: format!("{o} needs {FROM} <folder>: where the model, the topology and the placement are") }),
+            ([], None) => Ok(None),
+            (from, _) => self.call(a, from).map(Some),
+        }
+    }
+}
+
+struct Asked<'a> {
+    a: &'a Args,
+    file: &'a str,
+    kind: Kind,
+    id: Option<&'a str>,
+}
+
+impl Asked<'_> {
+    /// `several`: three files, or a folder with the names of two of them.
+    fn options_fit(&self, several: bool) -> Result<(), Error> {
+        let Asked { a, file, kind, id } = *self;
+        let system = matches!(kind, Kind::System | Kind::Folder);
+        let (what, fits): (&str, &[&str]) = match id {
+            Some(_) if !system => return Err(Error::Usage { why: format!("{file} is {}; only a plan or a folder of split has lines to ask about", kind.name()) }),
+            _ if a.has("--text") => ("--text", &["--text"]),
+            Some(_) => ("one line", &[FROM, TOPOLOGY, PLACEMENT, "--width"]),
+            None if system => ("a whole plan", &["--device", "--width"]),
+            None if several || kind == Kind::Bundle => ("a folder to compile", &[TOPOLOGY, PLACEMENT]),
+            None => (kind.name(), &[]),
+        };
+        match a.options().find(|o| !fits.contains(o)).or(id.filter(|_| a.has("--text"))) {
+            Some(o) => Err(Error::Usage { why: format!("{o} does not go with {what}") }),
+            None => Ok(()),
+        }
+    }
+
+    /// `None` for a mistake, which is printed.
+    fn plan(&self) -> Result<Option<String>, Error> {
+        let Asked { a, file, kind, .. } = *self;
+        let device = a.get("--device").map(|n| n.parse().map_err(|_| Error::DeviceNumber { given: n.to_string() })).transpose()?;
+        let w = a.width()?;
+        let programs = Programs::read(file).and_then(|p| {
+            if kind == Kind::Folder {
+                moonlet_split::join(&p.files).map_err(Error::file(file))?;
+            }
+            Ok(p)
+        });
+        Ok(or_print(programs.and_then(|p| show::run(file, &p.files, device, w))))
     }
 }
 

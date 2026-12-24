@@ -52,11 +52,18 @@ impl Watch for Laps {
     }
 }
 
+struct Run {
+    watched: bool,
+    began: Instant,
+    ended: Instant,
+    laps: Vec<(Instant, Instant, bool)>,
+}
+
 /// One run to warm up, then `repeat` times without and `repeat` times with a clock at every line, in turns. `lines` is the length of the
 /// program, and whether it computes while it communicates. All devices begin every run together. The times go to `<times>/device<k>.txt`.
 pub fn measure(ready: &Ready, net: &mut dyn Transport, (device, devices): (usize, usize), (lines, overlap): (usize, bool), repeat: usize, times: &Path) -> Result<Vec<Tensor>, Reason> {
     let clock = Clock::new();
-    let mut out = format!("{TITLE}\nmet {}\n", clock.read(Instant::now()));
+    let met = Instant::now();
     let before = memory("VmRSS:");
     let start = InstrRef { section: None, binary: BinaryName::new("time").expect("a name"), id: InstrId { name: Name::new("start").expect("a name"), layer: None } };
     let all: Vec<_> = (0..devices).collect();
@@ -84,18 +91,24 @@ pub fn measure(ready: &Ready, net: &mut dyn Transport, (device, devices): (usize
         let mut laps = Laps { laps: vec![(Instant::now(), Instant::now(), false); if watched { lines } else { 0 }] };
         let began = together(net)?;
         results = run(net, watched.then_some(&mut laps))?;
-        runs.push((watched, began, Instant::now(), laps.laps));
+        runs.push(Run { watched, began, ended: Instant::now(), laps: laps.laps });
     }
-    let memory = [before, memory("VmHWM:")].map(|m| m.map_or("-".to_string(), |b| b.to_string()));
-    out += &format!("memory {}\nread {}\n", memory.join(" "), read_cost());
-    for (watched, began, ended, laps) in runs {
-        out += &format!("{} {} {}", if watched { "watched" } else { "plain" }, clock.read(began), clock.read(ended));
-        laps.iter().for_each(|(a, b, made)| out += &format!(" {}:{}:{}", clock.read(*a), clock.read(*b), if *made { "made" } else { "gave" }));
-        out.push('\n');
-    }
+    let out = written(&clock, met, [before, memory("VmHWM:")], &runs);
     let write = std::fs::create_dir_all(times).and_then(|_| std::fs::write(file(times, device), out));
     write.map_err(Error::io(times))?;
     Ok(results)
+}
+
+/// As [`Times::parse`] reads it.
+fn written(clock: &Clock, met: Instant, memory: [Option<u64>; 2], runs: &[Run]) -> String {
+    let memory = memory.map(|m| m.map_or("-".to_string(), |b| b.to_string()));
+    let mut out = format!("{TITLE}\nmet {}\nmemory {}\nread {}\n", clock.read(met), memory.join(" "), read_cost());
+    for Run { watched, began, ended, laps } in runs {
+        out += &format!("{} {} {}", if *watched { "watched" } else { "plain" }, clock.read(*began), clock.read(*ended));
+        laps.iter().for_each(|(a, b, made)| out += &format!(" {}:{}:{}", clock.read(*a), clock.read(*b), if *made { "made" } else { "gave" }));
+        out.push('\n');
+    }
+    out
 }
 
 pub fn file(times: &Path, device: usize) -> PathBuf {

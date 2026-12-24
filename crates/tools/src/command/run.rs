@@ -71,13 +71,7 @@ Without --device it starts all devices, and puts the results together."
             return Err(Error::Usage { why: format!("{OVERLAP} is only for the devices of moonlet run itself, so --built and --device-program do not go with it") });
         }
         let watched = measured || a.given(compare::VALUES);
-        let mut others = DevicePrograms::new();
-        for p in a.all("--device-program") {
-            let (kind, file) = p.split_once('=').and_then(|(k, f)| Some((Name::new(k)?, f))).ok_or_else(|| Error::DeviceProgram { given: p.clone() })?;
-            if others.insert(kind, file.into()).is_some() {
-                return Err(Error::KindTwice { given: p.clone() });
-            }
-        }
+        let others = device_programs(a.all("--device-program"))?;
         let o = moonlet_device::Options::read(&a.named, &super::usage(self))?;
         Kind::system(system)?;
         if o.device.is_none() {
@@ -97,6 +91,17 @@ Without --device it starts all devices, and puts the results together."
         };
         Ok(or_print(done).is_some())
     }
+}
+
+fn device_programs(given: &[String]) -> Result<DevicePrograms, Error> {
+    let mut others = DevicePrograms::new();
+    for p in given {
+        let (kind, file) = p.split_once('=').and_then(|(k, f)| Some((Name::new(k)?, f))).ok_or_else(|| Error::DeviceProgram { given: p.clone() })?;
+        if others.insert(kind, file.into()).is_some() {
+            return Err(Error::KindTwice { given: p.clone() });
+        }
+    }
+    Ok(others)
 }
 
 const TIMES: &str = "--times";

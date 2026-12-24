@@ -56,6 +56,12 @@ pub enum Held {
     Piece(Name),
 }
 
+impl Held {
+    fn start(&self, piece: fn(Name) -> Start) -> Start {
+        if let Held::Piece(a) = self { piece(a.clone()) } else { Start::Unknown }
+    }
+}
+
 /// Lines that do not change what is missing. All numbers are places in [`Lines::all`].
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Way {
@@ -261,50 +267,20 @@ impl<'a> Lines<'a> {
         let mut out = Made::default();
         let (mut open, mut seen) = (vec![x], HashSet::from([x]));
         while let Some(v) = open.pop() {
-            let (k, ty) = (v.line, self.ty(v));
-            let op = &self.all[k].placed.instr.op;
-            let Some(after) = held(ty, d) else { continue };
-            if let Kind::Loop { carry, .. } = op.kind() {
-                // out of the last round, or from the one before, or from outside
-                let (n, first) = match v.of {
-                    Of::Carried(n) => (n, self.read_by(k, &carry[n].first)),
-                    Of::Result(n) => (n, None),
-                };
-                if let Of::Result(_) = v.of {
-                    out.way.pass.push(k);
+            let Some(after) = held(self.ty(v), d) else { continue };
+            let before = match self.all[v.line].placed.instr.op.kind() {
+                Kind::Loop { carry, .. } => self.out_of_loop(v, carry, &mut out),
+                Kind::Load { .. } => {
+                    out.starts.push((v.line, after.start(Start::Loads)));
+                    vec![]
                 }
-                open.extend(self.yielded(k, n).into_iter().chain(first).filter(|v| seen.insert(*v)));
-                continue;
-            }
-            let start = |piece: fn(Name) -> Start| if let Held::Piece(a) = &after { piece(a.clone()) } else { Start::Unknown };
-            let alone = match op.kind() {
-                Kind::Load { .. } => Some(start(Start::Loads)),
-                Kind::Move { .. } => Some(start(Start::Makes)),
-                Kind::Loop { .. } | Kind::Compute | Kind::Collective(_) | Kind::Send { .. } => None,
+                Kind::Move { .. } => {
+                    out.starts.push((v.line, after.start(Start::Makes)));
+                    vec![]
+                }
+                Kind::Compute | Kind::Collective(_) | Kind::Send { .. } => self.read_with(v.line, &after, d, &mut out),
             };
-            if let Some(s) = alone {
-                out.starts.push((k, s));
-                continue;
-            }
-            let mut found = false;
-            for (o, at) in op.operands().iter().filter_map(|o| Some((o, self.read_by(k, &o.value)?))) {
-                let whole = self.ty(at);
-                let Some(before) = held(&read(o, whole), d) else { continue };
-                found = true;
-                match (&before, &after) {
-                    (Held::Piece(a), Held::Part) => out.sums.push((k, a.clone())),
-                    (Held::Piece(a), Held::Piece(b)) if matches!(op.kind(), Kind::Compute) => out.way.keep.push((k, a.clone(), b.clone())),
-                    _ => out.way.pass.push(k),
-                }
-                match before {
-                    Held::Piece(a) if held(whole, d).is_none() => out.starts.push((k, Start::Cuts(a, o.value.clone()))),
-                    _ if seen.insert(at) => open.push(at),
-                    _ => {}
-                }
-            }
-            if !found {
-                out.starts.push((k, start(Start::Makes)));
-            }
+            open.extend(before.into_iter().filter(|v| seen.insert(*v)));
         }
         out.sums.sort();
         out.sums.dedup();
@@ -312,6 +288,42 @@ impl<'a> Lines<'a> {
         out.starts.dedup();
         out.way.sort();
         out
+    }
+
+    /// The values that `v` can be, which a loop carries or gives: out of the last round, or from the one before, or from outside.
+    fn out_of_loop(&self, v: At, carry: &[Carry], out: &mut Made) -> Vec<At> {
+        let (n, first) = match v.of {
+            Of::Carried(n) => (n, self.read_by(v.line, &carry[n].first)),
+            Of::Result(n) => {
+                out.way.pass.push(v.line);
+                (n, None)
+            }
+        };
+        self.yielded(v.line, n).into_iter().chain(first).collect()
+    }
+
+    /// The operands of line `k` that already have the digit, which is at `after` in its result.
+    fn read_with(&self, k: usize, after: &Held, d: &Digit, out: &mut Made) -> Vec<At> {
+        let op = &self.all[k].placed.instr.op;
+        let (mut found, mut before_it) = (false, vec![]);
+        for (o, at) in op.operands().iter().filter_map(|o| Some((o, self.read_by(k, &o.value)?))) {
+            let whole = self.ty(at);
+            let Some(before) = held(&read(o, whole), d) else { continue };
+            found = true;
+            match (&before, after) {
+                (Held::Piece(a), Held::Part) => out.sums.push((k, a.clone())),
+                (Held::Piece(a), Held::Piece(b)) if matches!(op.kind(), Kind::Compute) => out.way.keep.push((k, a.clone(), b.clone())),
+                _ => out.way.pass.push(k),
+            }
+            match before {
+                Held::Piece(a) if held(whole, d).is_none() => out.starts.push((k, Start::Cuts(a, o.value.clone()))),
+                _ => before_it.push(at),
+            }
+        }
+        if !found {
+            out.starts.push((k, after.start(Start::Makes)));
+        }
+        before_it
     }
 
     /// What needs `y` as it is, and not as `before`, which is its type with the digit `d` where it was before the communication.
@@ -339,37 +351,10 @@ impl<'a> Lines<'a> {
                 self.through(k, rounds, carry, &mut all, &mut out, d);
                 continue;
             }
-            let read = |o: &Operand| self.read_by(k, &o.value).and_then(|v| all.get(&v));
-            if !i.op.operands().iter().any(|o| read(o).is_some()) {
+            if !i.op.operands().iter().any(|o| self.read_by(k, &o.value).is_some_and(|v| all.contains_key(&v))) {
                 continue;
             }
-            let types = if let Kind::Compute = i.op.kind() {
-                match self.instead(k, &all, d) {
-                    Ok(types) => types,
-                    Err(end) => {
-                        out.ends.push(end);
-                        continue;
-                    }
-                }
-            } else {
-                out.way.pass.push(k);
-                i.op.operands().iter().find_map(read).map(|x| undone(&i.out.ty, x, d)).into_iter().collect()
-            };
-            if let Kind::Compute = i.op.kind() {
-                let before = i.op.operands().iter().find_map(|o| held(read(o)?, d));
-                match (before, types.iter().find_map(|t| held(t, d))) {
-                    (Some(Held::Piece(a)), Some(Held::Piece(b))) => out.way.keep.push((k, a, b)),
-                    (Some(Held::Piece(a)), Some(Held::Part)) => {
-                        out.ends.push(End::Sums(k, a));
-                        continue;
-                    }
-                    (Some(Held::Part), Some(Held::Part)) => out.way.pass.push(k),
-                    _ => {
-                        out.ends.push(End::Unknown(k));
-                        continue;
-                    }
-                }
-            }
+            let types = self.made_instead(k, &all, &mut out, d);
             for (n, ty) in types.into_iter().enumerate().take(i.outs().count()).filter(|(_, t)| held(t, d).is_some()) {
                 all.insert(At { line: k, of: Of::Result(n) }, ty);
             }
@@ -383,6 +368,37 @@ impl<'a> Lines<'a> {
         }
         out.way.sort();
         (all, out)
+    }
+
+    /// The types of the results of line `k`, which reads some of these other values. None if it ends the way of the digit.
+    fn made_instead(&self, k: usize, all: &BTreeMap<At, Type>, out: &mut Needed, d: &Digit) -> Vec<Type> {
+        let i = &self.all[k].placed.instr;
+        let read = |o: &Operand| self.read_by(k, &o.value).and_then(|v| all.get(&v));
+        if !matches!(i.op.kind(), Kind::Compute) {
+            out.way.pass.push(k);
+            return i.op.operands().iter().find_map(read).map(|x| undone(&i.out.ty, x, d)).into_iter().collect();
+        }
+        let types = match self.computed_instead(k, all, d) {
+            Ok(types) => types,
+            Err(end) => {
+                out.ends.push(end);
+                return vec![];
+            }
+        };
+        let before = i.op.operands().iter().find_map(|o| held(read(o)?, d));
+        match (before, types.iter().find_map(|t| held(t, d))) {
+            (Some(Held::Piece(a)), Some(Held::Piece(b))) => out.way.keep.push((k, a, b)),
+            (Some(Held::Part), Some(Held::Part)) => out.way.pass.push(k),
+            (Some(Held::Piece(a)), Some(Held::Part)) => {
+                out.ends.push(End::Sums(k, a));
+                return vec![];
+            }
+            _ => {
+                out.ends.push(End::Unknown(k));
+                return vec![];
+            }
+        }
+        types
     }
 
     /// As [`Self::once`], for the line of a loop: what it carries, and its results.
@@ -413,65 +429,22 @@ impl<'a> Lines<'a> {
         }
     }
 
-    /// The types of the results of line `k`, if it read these values with other types, or why it cannot.
-    fn instead(&self, k: usize, other: &BTreeMap<At, Type>, d: &Digit) -> Result<Vec<Type>, End> {
+    /// As [`Self::made_instead`], for a line that computes. An error if it cannot read these values.
+    fn computed_instead(&self, k: usize, other: &BTreeMap<At, Type>, d: &Digit) -> Result<Vec<Type>, End> {
         let i = &self.all[k].placed.instr;
-        let round = |d: &&Digit| self.rounds(k, d).is_some();
-        let (mut op, mut types, mut at) = (i.op.clone(), vec![], None);
-        for o in op.operands_mut() {
-            let Some(v) = self.read_by(k, &o.value) else { return Err(End::Unknown(k)) };
-            let ty = other.get(&v).unwrap_or(self.ty(v));
-            if other.contains_key(&v) {
-                at = at.or(held(ty, d));
-                for (r, a) in o.axes.iter_mut().zip(&ty.axes).filter(|(_, a)| a.split.contains(d)) {
-                    if r.split.contains(d) {
-                        let own = r.split.strip_prefix(&a.split[..]).is_some_and(|more| more.iter().all(|d| round(&d)));
-                        let piece = OperandAxis { name: r.name.clone(), split: r.split.clone() };
-                        return Err(if own { End::OwnPiece(k, a.name.clone(), o.value.clone()) } else { End::OtherPiece(k, piece.to_string(), o.value.clone()) });
-                    }
-                    // a round takes its piece of what the device has
-                    let more = r.split.iter().filter(|d| round(d) && !a.split.contains(d)).cloned();
-                    r.split = a.split.iter().cloned().chain(more).collect();
-                }
-            }
-            types.push(ty);
-        }
-        // what a round cuts is read as if it had been made so
-        let cut = |o: &Operand, ty: &Type| {
-            let mut ty = ty.clone();
-            for (r, a) in o.axes.iter().zip(&mut ty.axes) {
-                if r.split.strip_prefix(&a.split[..]).is_some_and(|more| more.iter().all(|d| round(&d))) {
-                    a.split = r.split.clone();
-                }
-            }
-            ty
-        };
-        let transfer = |op: &Op| {
-            let types: Vec<Type> = op.operands().iter().zip(&types).map(|(o, ty)| cut(o, ty)).collect();
-            op.infer_result(&types.iter().collect::<Vec<_>>())
-        };
-        let Some(at) = at else { return Err(End::Unknown(k)) };
+        let (mut op, types, at) = self.reads_instead(k, other, d)?;
+        let transfer = |op: &Op| op.infer_result(&self.as_read(k, op, &types).iter().collect::<Vec<_>>());
         let mut t = transfer(&op);
-        if let (false, Held::Piece(axis)) = (t.broken.is_empty(), &at) {
-            // an operand of which every device has all can be read in the same pieces
-            let split = op.operands().iter().flat_map(|o| &o.axes).find(|r| r.name == *axis && r.split.contains(d)).map(|r| r.split.clone());
-            let whole = |r: &&mut OperandAxis| r.name == *axis && split.as_ref().is_some_and(|s| r.split.iter().eq(s.iter().filter(|e| *e != d)));
-            let mut again = false;
-            for r in op.operands_mut().iter_mut().flat_map(|o| &mut o.axes).filter(whole) {
-                r.split = split.clone().unwrap_or_default();
-                again = true;
-            }
-            if again {
-                t = transfer(&op);
-            }
+        if let (false, Held::Piece(axis)) = (t.broken.is_empty(), &at) && in_the_same_pieces(&mut op, axis, d) {
+            t = transfer(&op);
         }
-        if let Held::Part = at {
-            if !t.broken.is_empty() {
-                return Err(End::Complete(k));
+        match (&at, t.broken.first()) {
+            (Held::Part, Some(_)) => return Err(End::Complete(k)),
+            (Held::Piece(axis), Some(r)) => {
+                let whole = i.op.def().definition().is_some_and(|def| def.axis_rule(&i.op, axis) == AxisRule::Whole);
+                return Err(if whole { End::Whole(k, axis.clone()) } else { End::Refused(k, axis.clone(), r.detail.clone()) });
             }
-        } else if let (Held::Piece(axis), Some(r)) = (&at, t.broken.first()) {
-            let whole = i.op.def().definition().is_some_and(|def| def.axis_rule(&i.op, axis) == AxisRule::Whole);
-            return Err(if whole { End::Whole(k, axis.clone()) } else { End::Refused(k, axis.clone(), r.detail.clone()) });
+            (_, None) => {}
         }
         let first = match t.expected {
             Some(Expected::Exact(s) | Expected::Pad { state: s, .. }) => s,
@@ -485,6 +458,61 @@ impl<'a> Lines<'a> {
         let states = std::iter::once(first).chain(t.more);
         Ok(i.outs().zip(states).map(|(o, s)| Type { axes: s.axes, placement: marks(s.partial), ..o.ty.clone() }).collect())
     }
+
+    /// Line `k` with the pieces that the other values have, the types of all its operands, and where the digit is in the first other one.
+    fn reads_instead<'t>(&'t self, k: usize, other: &'t BTreeMap<At, Type>, d: &Digit) -> Result<(Op, Vec<&'t Type>, Held), End> {
+        let (mut op, mut types, mut at) = (self.all[k].placed.instr.op.clone(), vec![], None);
+        for o in op.operands_mut() {
+            let Some(v) = self.read_by(k, &o.value) else { return Err(End::Unknown(k)) };
+            let ty = other.get(&v).unwrap_or(self.ty(v));
+            types.push(ty);
+            if !other.contains_key(&v) {
+                continue;
+            }
+            at = at.or(held(ty, d));
+            for (r, a) in o.axes.iter_mut().zip(&ty.axes).filter(|(_, a)| a.split.contains(d)) {
+                if r.split.contains(d) {
+                    let own = self.only_cut_by_rounds(k, &r.split, &a.split);
+                    let piece = OperandAxis { name: r.name.clone(), split: r.split.clone() };
+                    return Err(if own { End::OwnPiece(k, a.name.clone(), o.value.clone()) } else { End::OtherPiece(k, piece.to_string(), o.value.clone()) });
+                }
+                // a round takes its piece of what the device has
+                let more = r.split.iter().filter(|d| self.rounds(k, d).is_some() && !a.split.contains(d)).cloned();
+                r.split = a.split.iter().cloned().chain(more).collect();
+            }
+        }
+        Ok((op, types, at.ok_or(End::Unknown(k))?))
+    }
+
+    /// `h/(chip·i)` of a value with `h/chip`, in a loop over `i`.
+    fn only_cut_by_rounds(&self, k: usize, read: &[Digit], has: &[Digit]) -> bool {
+        read.strip_prefix(has).is_some_and(|more| more.iter().all(|d| self.rounds(k, d).is_some()))
+    }
+
+    /// The types of the operands of `op` in line `k`. What a round cuts is read as if it had been made so.
+    fn as_read(&self, k: usize, op: &Op, types: &[&Type]) -> Vec<Type> {
+        let cut = |(o, ty): (&Operand, &&Type)| {
+            let mut ty = (*ty).clone();
+            for (r, a) in o.axes.iter().zip(&mut ty.axes) {
+                if self.only_cut_by_rounds(k, &r.split, &a.split) {
+                    a.split = r.split.clone();
+                }
+            }
+            ty
+        };
+        op.operands().iter().zip(types).map(cut).collect()
+    }
+}
+
+/// An operand of which every device has all can be read in the pieces that another one has. `false` if there is none.
+fn in_the_same_pieces(op: &mut Op, axis: &Name, d: &Digit) -> bool {
+    let Some(split) = op.operands().iter().flat_map(|o| &o.axes).find(|r| r.name == *axis && r.split.contains(d)).map(|r| r.split.clone()) else { return false };
+    let mut found = false;
+    for r in op.operands_mut().iter_mut().flat_map(|o| &mut o.axes).filter(|r| r.name == *axis && r.split.iter().eq(split.iter().filter(|e| *e != d))) {
+        r.split = split.clone();
+        found = true;
+    }
+    found
 }
 
 impl Way {

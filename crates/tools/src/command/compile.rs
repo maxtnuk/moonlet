@@ -1,15 +1,18 @@
-use crate::bundle::{rules, Call, PLACE, TOPO};
+use crate::bundle::{rules, Call, Target, PLACE, TOPO};
 use crate::error::Error;
 use crate::or_print;
 use super::args::{Args, Opt};
 use super::Command;
 use crate::model::{show_all, Sources};
 use moonlet::System;
+use moonlet_compile::pass::Done;
 use moonlet_compile::{Context, Failure, Ir, Pipeline};
 use moonlet_logical::flat::Compute;
 use moonlet_logical::Flat;
 use moonlet_same::{Answer, Unclear};
+use std::fmt::Display;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 /// What comes before any pass. It can be named like one.
 const FLATTEN: &str = "flatten";
@@ -40,6 +43,35 @@ impl Asked<'_> {
             loops: a.has("--loops"), times: a.has("--times"), no_same: a.has("--no-same"),
             out: a.get("-o"), print_after: a.all("--print-after"), stop_after: a.get("--stop-after"),
         })
+    }
+
+    fn names_are_known(&self, pipeline: &Pipeline) -> Result<(), Error> {
+        let names: Vec<String> = [FLATTEN.to_string()].into_iter().chain(pipeline.passes().into_iter().map(|p| p.name)).collect();
+        let known = |n: &str| names.iter().any(|k| k == n) || n == "all" && self.stop_after != Some("all");
+        match self.print_after.iter().map(|n| n.as_str()).chain(self.stop_after).find(|n| !known(n)) {
+            Some(n) => Err(Error::Pass { name: n.to_string(), known: names }),
+            None => Ok(()),
+        }
+    }
+
+    /// `None` if nobody asked for the program after this pass.
+    fn shown(&self, name: &str, ir: &dyn Display) -> Option<String> {
+        self.print_after.iter().any(|p| p == name || p == "all").then(|| format!("# after {name}\n{}\n", ir.to_string().trim_end()))
+    }
+
+    fn write(&self, ir: &Ir, target: Option<Target>, call: &Call) -> Result<(), Error> {
+        match (self.out, target) {
+            (Some("-"), _) => print!("{ir}"),
+            (Some(out), _) if Path::new(out).exists() => return Err(moonlet_device::Error::NotWritten { path: out.into() }.into()),
+            (Some(out), _) => std::fs::write(out, ir.to_string()).map_err(Error::io(out))?,
+            // what a pass before the last one gives is no plan, and only somebody who looks at it wants it
+            (None, Some(target)) if matches!(ir, Ir::System(_)) => {
+                target.write(&ir.to_string()).map_err(|e| call.not_written(e))?;
+                println!("{}", target.path());
+            }
+            (None, _) => print!("{ir}"),
+        }
+        Ok(())
     }
 }
 
@@ -91,102 +123,97 @@ The plan of three files is printed.") }
             pipeline.passes().iter().for_each(|p| println!("{}: {} → {}", p.name, p.from, p.to));
             return Ok(true);
         }
-        let names: Vec<String> = [FLATTEN.to_string()].into_iter().chain(pipeline.passes().into_iter().map(|p| p.name)).collect();
-        let known = |n: &str| names.iter().any(|k| k == n) || n == "all" && asked.stop_after != Some("all");
-        if let Some(n) = asked.print_after.iter().map(|n| n.as_str()).chain(asked.stop_after).find(|n| !known(n)) {
-            return Err(Error::Pass { name: n.to_string(), known: names });
-        }
-        let prints = |n: &str| asked.print_after.iter().any(|p| p == n || p == "all");
-
-        let call = Call { command: self.name(), args: a, paths: asked.sources };
+        asked.names_are_known(&pipeline)?;
+        let call = Call { command: self.name(), args: a, paths: asked.sources.clone() };
         let (sources, target) = call.sources_and_target()?;
 
         // mistakes in both files are shown, before the placement is compared with them
-        let start = std::time::Instant::now();
+        let start = Instant::now();
         let flat = sources.flat(asked.loops);
         let flattened = start.elapsed();
-        let Sources { placement, file, logical, .. } = &sources;
         let (Some((flat, warnings)), Some(topology)) = (or_print(flat), or_print(sources.topology())) else { return Ok(false) };
         // before the warnings, which would say it again
         if asked.stop_after != Some(FLATTEN) && or_print(sources.check_sizes(&flat)).is_none() {
             return Ok(false);
         }
         if !warnings.is_empty() {
-            eprintln!("{}", logical.show(&warnings));
+            eprintln!("{}", sources.logical.show(&warnings));
         }
-        // the result goes to standard output, everything on the way to standard error
-        let print = |shown: &mut Vec<String>, name: &str, ir: &dyn std::fmt::Display| {
-            if prints(name) {
-                shown.push(format!("# after {name}\n{}\n", ir.to_string().trim_end()));
-            }
-        };
         let mut times = vec![(FLATTEN.to_string(), flattened)];
         let ir = if asked.stop_after == Some(FLATTEN) {
-            let mut shown = vec![];
-            print(&mut shown, FLATTEN, &flat);
-            shown.iter().for_each(|text| eprintln!("{text}"));
+            asked.shown(FLATTEN, &flat).iter().for_each(|text| eprintln!("{text}"));
             Ir::Logical(flat)
         } else {
-            let cx = Context { threads: asked.threads.unwrap_or(1), loops: asked.loops, ..Context::new(placement.clone(), topology) };
-            let compile = |flat: &Flat| {
-                let mut shown = vec![];
-                print(&mut shown, FLATTEN, flat);
-                let done = pipeline.watch(&cx, flat.clone(), asked.stop_after, &mut |name, ir| print(&mut shown, name, ir));
-                (done, shown)
-            };
-            let (mut done, mut shown) = compile(&flat);
-            let mut model = Ok(flat);
-            if model.as_ref().is_ok_and(has_loops) {
-                // the model as every other command reads it: with these layers written out
-                model = sources.flat(false).map(|(flat, _)| flat);
-                if let (Err(Failure::Problems { problems, .. }), Ok(written_out)) = (&done, &model) {
-                    let why = problems.first().map_or(String::new(), |m| m.problem.message.clone());
-                    (done, shown) = compile(written_out);
-                    if done.is_ok() {
-                        eprintln!("{}: warning: layers are written one by one and not as a loop: {why}", file.name);
-                    }
-                }
-            }
-            shown.iter().for_each(|text| eprintln!("{text}"));
-            let done = done.map_err(|e| sources.failed(e));
-            let Some(done) = or_print(done) else { return Ok(false) };
-            if !done.warnings.is_empty() {
-                eprintln!("{}", file.show(&done.warnings));
-            }
-            if !done.gathers.is_empty() {
-                eprintln!("{}", show_all(&done.gathers, |g| g.show(&logical.name, &logical.text)));
-            }
-            times.extend(done.times);
-            if let (Ir::System(system), false) = (&done.ir, asked.no_same) {
-                let start = std::time::Instant::now();
-                let fits = match &model {
-                    Ok(model) => or_print(sources.fits(model, system)),
-                    Err(e) => Some(Some(format!("the result was not compared with the model, which cannot be written out: {e}"))),
-                };
-                times.push(("same".to_string(), start.elapsed()));
-                match fits {
-                    Some(None) => {}
-                    Some(Some(why)) => eprintln!("{}: warning: {why}", file.name),
-                    None => return Ok(false),
-                }
-            }
-            done.ir
+            let cx = Context { threads: asked.threads.unwrap_or(1), loops: asked.loops, ..Context::new(sources.placement.clone(), topology) };
+            let Some(ir) = (Passes { asked: &asked, pipeline: &pipeline, sources: &sources, cx }).compile(flat, &mut times) else { return Ok(false) };
+            ir
         };
         if asked.times {
             times.iter().for_each(|(n, t)| eprintln!("{n}: {:.3} ms", t.as_secs_f64() * 1e3));
         }
-        match (asked.out, target) {
-            (Some("-"), _) => print!("{ir}"),
-            (Some(out), _) if Path::new(out).exists() => return Err(moonlet_device::Error::NotWritten { path: out.into() }.into()),
-            (Some(out), _) => std::fs::write(out, ir.to_string()).map_err(Error::io(out))?,
-            // what a pass before the last one gives is no plan, and only somebody who looks at it wants it
-            (None, Some(target)) if matches!(ir, Ir::System(_)) => {
-                target.write(&ir.to_string()).map_err(|e| call.not_written(e))?;
-                println!("{}", target.path());
-            }
-            (None, _) => print!("{ir}"),
-        }
+        asked.write(&ir, target, &call)?;
         Ok(true)
+    }
+}
+
+/// The result goes to the standard output, and everything on the way to the standard error.
+struct Passes<'a> {
+    asked: &'a Asked<'a>,
+    pipeline: &'a Pipeline,
+    sources: &'a Sources,
+    cx: Context,
+}
+
+impl Passes<'_> {
+    /// `None` for a mistake, which is printed.
+    fn compile(&self, flat: Flat, times: &mut Vec<(String, Duration)>) -> Option<Ir> {
+        let (done, shown, model) = self.run_with_loops(flat);
+        shown.iter().for_each(|text| eprintln!("{text}"));
+        let Sources { file, logical, .. } = self.sources;
+        let done = or_print(done.map_err(|e| self.sources.failed(e)))?;
+        if !done.warnings.is_empty() {
+            eprintln!("{}", file.show(&done.warnings));
+        }
+        if !done.gathers.is_empty() {
+            eprintln!("{}", show_all(&done.gathers, |g| g.show(&logical.name, &logical.text)));
+        }
+        times.extend(done.times);
+        if let Ir::System(system) = &done.ir && !self.asked.no_same {
+            let start = Instant::now();
+            let unclear = match &model {
+                Ok(model) => or_print(self.sources.fits(model, system))?,
+                Err(e) => Some(format!("the result was not compared with the model, which cannot be written out: {e}")),
+            };
+            times.push(("same".to_string(), start.elapsed()));
+            unclear.iter().for_each(|why| eprintln!("{}: warning: {why}", file.name));
+        }
+        Some(done.ir)
+    }
+
+    /// Layers that cannot stay a loop are written one by one. The third result is the model as every other command reads it: with all layers
+    /// written out.
+    fn run_with_loops(&self, flat: Flat) -> (Result<Done, Failure>, Vec<String>, Result<Flat, Error>) {
+        let (done, shown) = self.run(&flat);
+        if !has_loops(&flat) {
+            return (done, shown, Ok(flat));
+        }
+        let model = self.sources.flat(false).map(|(flat, _)| flat);
+        if let (Err(Failure::Problems { problems, .. }), Ok(written_out)) = (&done, &model) {
+            let why = problems.first().map_or(String::new(), |m| m.problem.message.clone());
+            let (done, shown) = self.run(written_out);
+            if done.is_ok() {
+                eprintln!("{}: warning: layers are written one by one and not as a loop: {why}", self.sources.file.name);
+            }
+            return (done, shown, model);
+        }
+        (done, shown, model)
+    }
+
+    /// Also what `--print-after` asks for.
+    fn run(&self, flat: &Flat) -> (Result<Done, Failure>, Vec<String>) {
+        let mut shown: Vec<String> = self.asked.shown(FLATTEN, flat).into_iter().collect();
+        let done = self.pipeline.watch(&self.cx, flat.clone(), self.asked.stop_after, &mut |name, ir| shown.extend(self.asked.shown(name, ir)));
+        (done, shown)
     }
 }
 
