@@ -5,6 +5,7 @@ Moonlet does not look for the best placement. It shows what yours costs, so that
 | You want to know | Read |
 |---|---|
 | how two placements differ, and what the devices wait for | [Compare placements](../plan/compare.md) |
+| when each line begins and ends, in a picture | [Times on the page of a plan](../plan/times.md) |
 | which one sends less, and over which link | [Compare what two placements send](../placements/compare.md) |
 | how long it would take on other hardware | [Estimate the cost](../cost.md) |
 | how long each line takes on this computer | [Measure the times](../running/times.md) |

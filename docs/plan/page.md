@@ -36,28 +36,11 @@ The page is one file with everything in it, to send to someone.
 - **What every device has** at that moment. At **step 1** each chip reads its halves of `x` and `w`, and `product.p` fills.
 - **Details.** Click on `product.p`, a value of **step 1**: which chip has what, and the shapes of the product.
 
-`Play` moves the time. So do the left and right arrow keys, while held, and `W` and `S` zoom. `Step` goes to where a line begins or ends. `Keys` lists the rest. A click on a bar frames what the line reads and makes. An address that ends in `#at=step 2`, or in `#at=3.2 µs` if there are times, opens the page at that moment.
+`Play` moves the time. So do the left and right arrow keys, while held, and `W` and `S` zoom. `Step` goes to where a line begins or ends. `Keys` lists the rest. A click on a bar frames what the line reads and makes. An address that ends in `#at=step 2` opens the page at that moment.
 
 ## When
 
-Devices that do the same share their rows. How long a bar is depends on `Times`:
-
-| Times | A bar is as long as |
-|---|---|
-| order only | every other one: nothing is known but the order |
-| estimate | multiplications ÷ speed, or bytes ÷ speed of the memory, if that is longer. For communication, latency + bytes ÷ bandwidth |
-| measured | the line took in a run |
-
-The estimate needs [the speeds of your devices](../python/estimate.md#the-times-on-a-page): `plan.show("plan.html", hardware=gpu)`.
-
-The measured times need a run, and the command `moonlet`. `plan.save("plan.system.moonlet")` and `gpu.save("my.constants")` write the files for it:
-
-```bash
-moonlet run plan.system.moonlet --random 1 --times > plan.times
-moonlet show plan.system.moonlet --html plan.html --constants my.constants --times plan.times
-```
-
-The estimate is that of [`moonlet-cost`](../cost/overlap.md), with and without overlap, and [this far off](../cost/measured.md). The measured times are one run. Both can stand one above the other, and so can [several placements](compare.md).
+Devices that do the same share their rows. All bars are equally long, because without the speeds of your devices only the order is known. [With them](times.md), a bar is as long as its line takes.
 
 A sign tells the [kinds of communication](communication.md) apart. A kind that Moonlet does not know has a general sign and its own name.
 
