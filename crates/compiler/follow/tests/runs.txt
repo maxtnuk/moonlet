@@ -25198,3 +25198,207 @@ aten::slice(self=%11, dim=1, start=0, end=2, step=1) -> %20:float32[3,2]&11 @ to
 aten::add(self=%19, other=%20, alpha=1) -> %21:float32[3,2]&19 @ torch_runs.py:1905
 result %21 @ torch_runs.py:1911
 finished
+=== kinds/turned, stack | product | right
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[6,2]&0 at [0,0]
+input w %1:float32[2,8]&1 at [0,0]
+aten::empty(size=[6, 8], dtype=none, memory_format=none) -> %2:float32[6,8]&2 @ torch_runs.py:1925
+aten::empty(size=[6, 8], dtype=none, memory_format=none) -> %3:float32[6,8]&3 @ torch_runs.py:1925
+aten::mm(self=%0, mat2=%1) -> %4:float32[6,8]&4 @ torch_runs.py:1926
+begin 0 c10d::allgather_(output_tensors=[[%2, %3]], input_tensors=[%4], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:1926
+began 0 -> [[[%2, %3]], ?Work]
+waited 0
+aten::stack(tensors=[%3, %2], dim=0) -> %5:float32[2,6,8]&5 @ torch_runs.py:1929
+aten::sum(self=%5, dim=[0], keepdim=false, dtype=none) -> %6:float32[6,8]&6 @ torch_runs.py:1929
+result %6 @ torch_runs.py:1942
+aten::mm(self=%7:float32[6,4]&7, mat2=%8:float32[4,8]&8) -> %9:float32[6,8]&9 @ torch_runs.py:1943
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[6,2]&0 at [0,2]
+input w %1:float32[2,8]&1 at [2,0]
+aten::empty(size=[6, 8], dtype=none, memory_format=none) -> %2:float32[6,8]&2 @ torch_runs.py:1925
+aten::empty(size=[6, 8], dtype=none, memory_format=none) -> %3:float32[6,8]&3 @ torch_runs.py:1925
+aten::mm(self=%0, mat2=%1) -> %4:float32[6,8]&4 @ torch_runs.py:1926
+begin 0 c10d::allgather_(output_tensors=[[%2, %3]], input_tensors=[%4], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:1926
+began 0 -> [[[%2, %3]], ?Work]
+waited 0
+aten::stack(tensors=[%3, %2], dim=0) -> %5:float32[2,6,8]&5 @ torch_runs.py:1929
+aten::sum(self=%5, dim=[0], keepdim=false, dtype=none) -> %6:float32[6,8]&6 @ torch_runs.py:1929
+result %6 @ torch_runs.py:1942
+aten::mm(self=%7:float32[6,4]&7, mat2=%8:float32[4,8]&8) -> %9:float32[6,8]&9 @ torch_runs.py:1943
+finished
+=== kinds/turned, cat | product | right
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[6,2]&0 at [0,0]
+input w %1:float32[2,8]&1 at [0,0]
+aten::empty(size=[6, 8], dtype=none, memory_format=none) -> %2:float32[6,8]&2 @ torch_runs.py:1925
+aten::empty(size=[6, 8], dtype=none, memory_format=none) -> %3:float32[6,8]&3 @ torch_runs.py:1925
+aten::mm(self=%0, mat2=%1) -> %4:float32[6,8]&4 @ torch_runs.py:1926
+begin 0 c10d::allgather_(output_tensors=[[%2, %3]], input_tensors=[%4], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:1926
+began 0 -> [[[%2, %3]], ?Work]
+waited 0
+aten::cat(tensors=[%3, %2], dim=0) -> %5:float32[12,8]&5 @ torch_runs.py:1931
+aten::view(self=%5, size=[2, 6, 8]) -> %6:float32[2,6,8]&5 @ torch_runs.py:1931
+aten::sum(self=%6, dim=[0], keepdim=false, dtype=none) -> %7:float32[6,8]&6 @ torch_runs.py:1931
+result %7 @ torch_runs.py:1942
+aten::mm(self=%8:float32[6,4]&7, mat2=%9:float32[4,8]&8) -> %10:float32[6,8]&9 @ torch_runs.py:1943
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[6,2]&0 at [0,2]
+input w %1:float32[2,8]&1 at [2,0]
+aten::empty(size=[6, 8], dtype=none, memory_format=none) -> %2:float32[6,8]&2 @ torch_runs.py:1925
+aten::empty(size=[6, 8], dtype=none, memory_format=none) -> %3:float32[6,8]&3 @ torch_runs.py:1925
+aten::mm(self=%0, mat2=%1) -> %4:float32[6,8]&4 @ torch_runs.py:1926
+begin 0 c10d::allgather_(output_tensors=[[%2, %3]], input_tensors=[%4], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:1926
+began 0 -> [[[%2, %3]], ?Work]
+waited 0
+aten::cat(tensors=[%3, %2], dim=0) -> %5:float32[12,8]&5 @ torch_runs.py:1931
+aten::view(self=%5, size=[2, 6, 8]) -> %6:float32[2,6,8]&5 @ torch_runs.py:1931
+aten::sum(self=%6, dim=[0], keepdim=false, dtype=none) -> %7:float32[6,8]&6 @ torch_runs.py:1931
+result %7 @ torch_runs.py:1942
+aten::mm(self=%8:float32[6,4]&7, mat2=%9:float32[4,8]&8) -> %10:float32[6,8]&9 @ torch_runs.py:1943
+finished
+=== kinds/turned, flip | product | right
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[6,2]&0 at [0,0]
+input w %1:float32[2,8]&1 at [0,0]
+aten::empty(size=[6, 8], dtype=none, memory_format=none) -> %2:float32[6,8]&2 @ torch_runs.py:1925
+aten::empty(size=[6, 8], dtype=none, memory_format=none) -> %3:float32[6,8]&3 @ torch_runs.py:1925
+aten::mm(self=%0, mat2=%1) -> %4:float32[6,8]&4 @ torch_runs.py:1926
+begin 0 c10d::allgather_(output_tensors=[[%2, %3]], input_tensors=[%4], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:1926
+began 0 -> [[[%2, %3]], ?Work]
+waited 0
+aten::stack(tensors=[%2, %3], dim=0) -> %5:float32[2,6,8]&5 @ torch_runs.py:1933
+aten::flip(self=%5, dims=[0]) -> %6:float32[2,6,8]&6 @ torch_runs.py:1933
+aten::sum(self=%6, dim=[0], keepdim=false, dtype=none) -> %7:float32[6,8]&7 @ torch_runs.py:1933
+result %7 @ torch_runs.py:1942
+aten::mm(self=%8:float32[6,4]&8, mat2=%9:float32[4,8]&9) -> %10:float32[6,8]&10 @ torch_runs.py:1943
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[6,2]&0 at [0,2]
+input w %1:float32[2,8]&1 at [2,0]
+aten::empty(size=[6, 8], dtype=none, memory_format=none) -> %2:float32[6,8]&2 @ torch_runs.py:1925
+aten::empty(size=[6, 8], dtype=none, memory_format=none) -> %3:float32[6,8]&3 @ torch_runs.py:1925
+aten::mm(self=%0, mat2=%1) -> %4:float32[6,8]&4 @ torch_runs.py:1926
+begin 0 c10d::allgather_(output_tensors=[[%2, %3]], input_tensors=[%4], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:1926
+began 0 -> [[[%2, %3]], ?Work]
+waited 0
+aten::stack(tensors=[%2, %3], dim=0) -> %5:float32[2,6,8]&5 @ torch_runs.py:1933
+aten::flip(self=%5, dims=[0]) -> %6:float32[2,6,8]&6 @ torch_runs.py:1933
+aten::sum(self=%6, dim=[0], keepdim=false, dtype=none) -> %7:float32[6,8]&7 @ torch_runs.py:1933
+result %7 @ torch_runs.py:1942
+aten::mm(self=%8:float32[6,4]&8, mat2=%9:float32[4,8]&9) -> %10:float32[6,8]&10 @ torch_runs.py:1943
+finished
+=== kinds/turned, one twice | product | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[6,2]&0 at [0,0]
+input w %1:float32[2,8]&1 at [0,0]
+aten::empty(size=[6, 8], dtype=none, memory_format=none) -> %2:float32[6,8]&2 @ torch_runs.py:1925
+aten::empty(size=[6, 8], dtype=none, memory_format=none) -> %3:float32[6,8]&3 @ torch_runs.py:1925
+aten::mm(self=%0, mat2=%1) -> %4:float32[6,8]&4 @ torch_runs.py:1926
+begin 0 c10d::allgather_(output_tensors=[[%2, %3]], input_tensors=[%4], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:1926
+began 0 -> [[[%2, %3]], ?Work]
+waited 0
+aten::stack(tensors=[%3, %3], dim=0) -> %5:float32[2,6,8]&5 @ torch_runs.py:1935
+aten::sum(self=%5, dim=[0], keepdim=false, dtype=none) -> %6:float32[6,8]&6 @ torch_runs.py:1935
+result %6 @ torch_runs.py:1942
+aten::mm(self=%7:float32[6,4]&7, mat2=%8:float32[4,8]&8) -> %9:float32[6,8]&9 @ torch_runs.py:1943
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[6,2]&0 at [0,2]
+input w %1:float32[2,8]&1 at [2,0]
+aten::empty(size=[6, 8], dtype=none, memory_format=none) -> %2:float32[6,8]&2 @ torch_runs.py:1925
+aten::empty(size=[6, 8], dtype=none, memory_format=none) -> %3:float32[6,8]&3 @ torch_runs.py:1925
+aten::mm(self=%0, mat2=%1) -> %4:float32[6,8]&4 @ torch_runs.py:1926
+begin 0 c10d::allgather_(output_tensors=[[%2, %3]], input_tensors=[%4], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:1926
+began 0 -> [[[%2, %3]], ?Work]
+waited 0
+aten::stack(tensors=[%3, %3], dim=0) -> %5:float32[2,6,8]&5 @ torch_runs.py:1935
+aten::sum(self=%5, dim=[0], keepdim=false, dtype=none) -> %6:float32[6,8]&6 @ torch_runs.py:1935
+result %6 @ torch_runs.py:1942
+aten::mm(self=%7:float32[6,4]&7, mat2=%8:float32[4,8]&8) -> %9:float32[6,8]&9 @ torch_runs.py:1943
+finished
+=== kinds/turned, tokens flipped | product | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[6,2]&0 at [0,0]
+input w %1:float32[2,8]&1 at [0,0]
+aten::empty(size=[6, 8], dtype=none, memory_format=none) -> %2:float32[6,8]&2 @ torch_runs.py:1925
+aten::empty(size=[6, 8], dtype=none, memory_format=none) -> %3:float32[6,8]&3 @ torch_runs.py:1925
+aten::mm(self=%0, mat2=%1) -> %4:float32[6,8]&4 @ torch_runs.py:1926
+begin 0 c10d::allgather_(output_tensors=[[%2, %3]], input_tensors=[%4], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:1926
+began 0 -> [[[%2, %3]], ?Work]
+waited 0
+aten::stack(tensors=[%2, %3], dim=0) -> %5:float32[2,6,8]&5 @ torch_runs.py:1937
+aten::flip(self=%5, dims=[1]) -> %6:float32[2,6,8]&6 @ torch_runs.py:1937
+aten::sum(self=%6, dim=[0], keepdim=false, dtype=none) -> %7:float32[6,8]&7 @ torch_runs.py:1937
+result %7 @ torch_runs.py:1942
+aten::mm(self=%8:float32[6,4]&8, mat2=%9:float32[4,8]&9) -> %10:float32[6,8]&10 @ torch_runs.py:1943
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[6,2]&0 at [0,2]
+input w %1:float32[2,8]&1 at [2,0]
+aten::empty(size=[6, 8], dtype=none, memory_format=none) -> %2:float32[6,8]&2 @ torch_runs.py:1925
+aten::empty(size=[6, 8], dtype=none, memory_format=none) -> %3:float32[6,8]&3 @ torch_runs.py:1925
+aten::mm(self=%0, mat2=%1) -> %4:float32[6,8]&4 @ torch_runs.py:1926
+begin 0 c10d::allgather_(output_tensors=[[%2, %3]], input_tensors=[%4], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:1926
+began 0 -> [[[%2, %3]], ?Work]
+waited 0
+aten::stack(tensors=[%2, %3], dim=0) -> %5:float32[2,6,8]&5 @ torch_runs.py:1937
+aten::flip(self=%5, dims=[1]) -> %6:float32[2,6,8]&6 @ torch_runs.py:1937
+aten::sum(self=%6, dim=[0], keepdim=false, dtype=none) -> %7:float32[6,8]&7 @ torch_runs.py:1937
+result %7 @ torch_runs.py:1942
+aten::mm(self=%8:float32[6,4]&8, mat2=%9:float32[4,8]&9) -> %10:float32[6,8]&10 @ torch_runs.py:1943
+finished
+=== kinds/turned, the first | product | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[6,2]&0 at [0,0]
+input w %1:float32[2,8]&1 at [0,0]
+aten::empty(size=[6, 8], dtype=none, memory_format=none) -> %2:float32[6,8]&2 @ torch_runs.py:1925
+aten::empty(size=[6, 8], dtype=none, memory_format=none) -> %3:float32[6,8]&3 @ torch_runs.py:1925
+aten::mm(self=%0, mat2=%1) -> %4:float32[6,8]&4 @ torch_runs.py:1926
+begin 0 c10d::allgather_(output_tensors=[[%2, %3]], input_tensors=[%4], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:1926
+began 0 -> [[[%2, %3]], ?Work]
+waited 0
+aten::stack(tensors=[%3, %2], dim=0) -> %5:float32[2,6,8]&5 @ torch_runs.py:1939
+aten::select(self=%5, dim=0, index=0) -> %6:float32[6,8]&5 @ torch_runs.py:1939
+result %6 @ torch_runs.py:1942
+aten::mm(self=%7:float32[6,4]&6, mat2=%8:float32[4,8]&7) -> %9:float32[6,8]&8 @ torch_runs.py:1943
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[6,2]&0 at [0,2]
+input w %1:float32[2,8]&1 at [2,0]
+aten::empty(size=[6, 8], dtype=none, memory_format=none) -> %2:float32[6,8]&2 @ torch_runs.py:1925
+aten::empty(size=[6, 8], dtype=none, memory_format=none) -> %3:float32[6,8]&3 @ torch_runs.py:1925
+aten::mm(self=%0, mat2=%1) -> %4:float32[6,8]&4 @ torch_runs.py:1926
+begin 0 c10d::allgather_(output_tensors=[[%2, %3]], input_tensors=[%4], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:1926
+began 0 -> [[[%2, %3]], ?Work]
+waited 0
+aten::stack(tensors=[%3, %2], dim=0) -> %5:float32[2,6,8]&5 @ torch_runs.py:1939
+aten::select(self=%5, dim=0, index=0) -> %6:float32[6,8]&5 @ torch_runs.py:1939
+result %6 @ torch_runs.py:1942
+aten::mm(self=%7:float32[6,4]&6, mat2=%8:float32[4,8]&7) -> %9:float32[6,8]&8 @ torch_runs.py:1943
+finished

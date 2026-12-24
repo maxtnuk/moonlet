@@ -75,7 +75,7 @@ const NOT_SEEN: [&str; 2] = ["module/same piece", "scales/wrong"];
 fn nothing_wrong_matches() {
     let matching = |right: bool| RUNS.iter().filter(move |(n, r)| r.right == right && said(n, None).starts_with("matches")).map(|(n, _)| n.as_str());
     assert_eq!(matching(false).collect::<Vec<_>>(), NOT_SEEN);
-    assert_eq!((RUNS.len(), matching(true).count()), (368, 136));
+    assert_eq!((RUNS.len(), matching(true).count()), (374, 139));
 }
 
 /// The system is the one of the run, or the one given.
@@ -92,6 +92,7 @@ fn nothing_wrong_matches() {
 #[test_case("module/right", None => "matches"; "a module that says its inputs itself")]
 #[test_case("kinds/sum, stack", None => "matches\nall_gather and a sum for nvswitch:ar1, which is an all_reduce in the system. A rank gives 192 bytes and gets 384, and in the system it gives 192 and gets 192"; "parts that are gathered and added up")]
 #[test_case("kinds/pieces, pad", None => "matches\nall_reduce of pieces among zeros for nvswitch:ag1, which is an all_gather in the system. A rank gives 128 bytes and gets 128, and in the system it gives 64 and gets 128"; "pieces that are added up")]
+#[test_case("kinds/turned, stack", None => "matches\nall_gather and a sum for nvswitch:ar1, which is an all_reduce in the system. A rank gives 192 bytes and gets 384, and in the system it gives 192 and gets 192"; "parts in another order")]
 #[test_case("kinds/groups, neither", None => "matches"; "the kinds of the system")]
 #[test_case("module/by keyword", None => "matches"; "an argument with its name")]
 #[test_case("module/function", None => "matches"; "a function that says its inputs itself")]
@@ -215,6 +216,7 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("gathers-without-order/two orders, groups 1", "puts different values together: rank 0 gives a at "; "two values in one gather")]
 #[test_case("kinds/groups, both", "matches\nall_gather and a sum for nvswitch:ar1, which is an all_reduce in the system. A rank gives 32 bytes and gets 64, and in the system it gives 32 and gets 32\nall_reduce of pieces among zeros for ib:ag1, "; "two kinds")]
 #[test_case("kinds/four parts, in pairs", "all_gather and a sum for nvswitch:ar1, nvswitch:ar2, which are each an all_reduce in the system. A rank gives 120 bytes and gets 480, and"; "the same twice")]
+#[test_case("kinds/turned, the first", "different: rank 0 1"; "one of the parts in another order")]
 #[test_case("kinds/sum, one twice", "different: rank 0 1, torch_runs.py:1701: all_gather of y.p, which the system does not do"; "a part that is added twice")]
 #[test_case("kinds/sum, one rank forgets", "different: rank 0 1, torch_runs.py:1701: all_gather of y.p, which the system does not do"; "parts that one rank does not add up")]
 #[test_case("kinds/sum, one rank gathers", "calls that do not fit met, number 0 of group 0"; "one rank with another kind")]
