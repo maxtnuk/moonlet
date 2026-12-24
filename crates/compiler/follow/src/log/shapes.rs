@@ -15,22 +15,22 @@ type Shape = Vec<usize>;
 type Made<T> = Result<T, Option<ShapeReason>>;
 
 /// Of one cell each, or of all operands together, which are made as large as each other.
-const EACH: [&str; 88] = [
+const EACH: [&str; 97] = [
     "add", "sub", "mul", "div", "rsub", "maximum", "minimum", "pow", "remainder", "fmod", "floor_divide", "atan2", "lt", "le", "gt", "ge", "eq", "ne", "bitwise_or",
     "bitwise_and", "bitwise_xor", "__or__", "__and__", "__xor__", "logical_or", "logical_and", "logical_xor", "where", "masked_fill", "clamp", "clamp_min", "clamp_max",
     "polar", "neg", "abs", "sqrt", "rsqrt", "exp", "expm1", "log", "log2", "log10", "log1p", "sin", "cos", "tan", "sinh", "cosh", "tanh", "erf", "erfinv", "sigmoid", "silu",
     "relu", "gelu", "leaky_relu", "elu", "softplus", "round", "floor", "ceil", "trunc", "sign", "reciprocal", "square", "bitwise_not", "logical_not", "isnan", "isinf", "clone",
     "detach", "alias", "contiguous", "_to_copy", "lift_fresh", "softmax", "_softmax", "_safe_softmax", "log_softmax", "_log_softmax", "cumsum", "cummax", "flip", "roll", "tril", "triu",
-    "sort", "wait_tensor",
+    "sort", "wait_tensor", "_wrap_tensor_autograd", "complex", "real", "imag", "_conj", "exp2", "hardtanh", "cumprod", "argsort",
 ];
 
 /// The operands of those above, by the names that they can have.
-const OPERANDS: [&str; 10] = ["self", "other", "exponent", "condition", "mask", "min", "max", "abs", "angle", "tensor"];
+const OPERANDS: [&str; 13] = ["self", "other", "exponent", "condition", "mask", "min", "max", "abs", "angle", "real", "imag", "tensor", "input"];
 
 /// What is wrong with the shapes of the line, and `view gives [4, 3] from [4, 4]`.
 pub(super) fn misfit(call: &Call, out: &Arg) -> Option<(String, ShapeReason)> {
     let (space, name) = call.op.split_once("::")?;
-    if space != "aten" && name != "wait_tensor" {
+    if space != "aten" && !matches!(name, "wait_tensor" | "_wrap_tensor_autograd") {
         return None;
     }
     let outs: Vec<&Shape> = out.tensors().into_iter().map(|t| &t.0.shape).collect();
@@ -134,8 +134,20 @@ impl Call {
             }
             "copy" => vec![together(x()?, self.shape("src")?)?],
             "zero" | "fill" | "empty_like" | "zeros_like" | "ones_like" | "full_like" | "scatter" | "scatter_add" | "index_put" | "embedding_renorm" => vec![x()?.clone()],
-            "native_layer_norm" => vec![self.shape("input")?.clone()],
-            "zeros" | "ones" | "empty" | "full" | "new_zeros" | "new_ones" | "new_empty" | "new_full" => vec![self.sizes("size")?],
+            "native_layer_norm" | "layer_norm" | "rms_norm" | "_fused_rms_norm" => vec![self.shape("input")?.clone()],
+            "zeros" | "ones" | "empty" | "full" | "new_zeros" | "new_ones" | "new_empty" | "new_full" | "empty_strided" | "new_empty_strided" | "as_strided" | "resize" => vec![self.sizes("size")?],
+            "scalar_tensor" => vec![vec![]],
+            "eye" => {
+                let n = self.size("n")?;
+                vec![vec![n, if *self.arg("m") == Arg::None { n } else { self.size("m")? }]]
+            }
+            "linspace" => vec![vec![self.size("steps")?]],
+            "arange" => vec![vec![self.counted()?]],
+            "one_hot" => match self.whole("num_classes")? {
+                // as many as the largest number in it says
+                -1 => return Err(None),
+                _ => vec![[&x()?[..], &[self.size("num_classes")?]].concat()],
+            },
             "select_backward" => {
                 let whole = self.sizes("input_sizes")?;
                 let entry = self.along(&whole, |_| Ok(None))?;
@@ -174,6 +186,7 @@ impl Call {
                 }
                 vec![dims.iter().map(|d| x[*d]).collect()]
             }
+            "diagonal" => vec![self.diagonal()?],
             "unsqueeze" => {
                 let mut x = x()?.clone();
                 x.insert(self.dim(x.len() + 1)?, 1);
@@ -210,6 +223,18 @@ impl Call {
                 vec![x]
             }
             "mm" | "bmm" | "mv" | "dot" | "addmm" | "baddbmm" => vec![self.product(plain)?],
+            "outer" => vec![[&self.shape_of("self", 1)?[..], self.shape_of("vec2", 1)?].concat()],
+            "linalg_solve_triangular" => vec![self.solved()?],
+            "searchsorted" => {
+                let (rows, x) = (self.shape("sorted_sequence")?, x()?);
+                if let ([before @ .., _], [own @ .., _]) = (&rows[..], &x[..])
+                    && !before.is_empty()
+                {
+                    alike(&before.to_vec(), &own.to_vec(), None)?;
+                }
+                vec![x.clone()]
+            }
+            _ if plain.starts_with("_scaled_dot_product_") && !plain.ends_with("backward") => vec![self.attended()?],
             "embedding" => vec![[self.shape("indices")?, &self.shape_of("weight", 2)?[1..]].concat()],
             // these take a tensor without dimensions as one of a single cell
             "index_select" | "topk" if x()?.is_empty() => vec![vec![]],
@@ -235,7 +260,8 @@ impl Call {
             "convolution" if *self.arg("transposed") == Arg::Bool(false) => {
                 let (x, w) = (self.shape("input")?, self.shape("weight")?);
                 alike(&vec![0; x.len()], &vec![0; w.len()], None)?;
-                let [batch, _, rest @ ..] = &x[..] else { return Err(None) };
+                let [batch, channels, rest @ ..] = &x[..] else { return Err(None) };
+                same(*channels, w[1].saturating_mul(self.size("groups")?))?;
                 vec![[&[*batch, w[0]], &self.windows(rest, &w[2..])?[..]].concat()]
             }
             "max_pool2d_with_indices" | "max_pool3d_with_indices" | "avg_pool2d" | "avg_pool3d" if *self.arg("ceil_mode") == Arg::Bool(false) => {
@@ -261,6 +287,61 @@ impl Call {
             Arg::List(_) => self.wholes("dim")?.iter().map(|d| dimension(*d, dims)).collect(),
             _ => Ok(vec![self.dim(dims)?]),
         }
+    }
+
+    /// `arange(0, 1, 0.3)` has 4 numbers.
+    fn counted(&self) -> Made<usize> {
+        let number = |name: &str, without: f64| if *self.arg(name) == Arg::None { Ok(without) } else { self.arg(name).number().ok_or(None) };
+        let n = ((number("end", f64::NAN)? - number("start", 0.0)?) / number("step", 1.0)?).ceil();
+        // above this an f64 does not have every whole number
+        if n.is_nan() || n >= (1u64 << 53) as f64 {
+            return Err(None);
+        }
+        if n < 0.0 { Err(self.wrong("end")) } else { Ok(n as usize) }
+    }
+
+    /// Of `[3, 4]` it is `[3]`, and one further to the right too. It comes last, after the other dimensions.
+    fn diagonal(&self) -> Made<Shape> {
+        let x = self.shape("self")?;
+        let or = |name: &str, without: i64| if *self.arg(name) == Arg::None { Ok(without) } else { self.whole(name) };
+        let (a, b) = (dimension(or("dim1", 0)?, x.len())?, dimension(or("dim2", 1)?, x.len())?);
+        if a == b {
+            return Err(self.wrong("dim2"));
+        }
+        let offset = or("offset", 0)?;
+        let left = |n: usize, by: i64| (n as i64).saturating_sub(by.max(0)).max(0) as usize;
+        let mut rest: Shape = (0..x.len()).filter(|d| ![a, b].contains(d)).map(|d| x[d]).collect();
+        rest.push(left(x[a], offset.saturating_neg()).min(left(x[b], offset)));
+        Ok(rest)
+    }
+
+    fn solved(&self) -> Made<Shape> {
+        let (a, b) = (self.shape("self")?, self.shape("B")?);
+        let ([many @ .., n, m], [each @ .., rows, columns]) = (&a[..], &b[..]) else { return Err(Some(ShapeReason::Dimensions(a.len().min(b.len()), 2))) };
+        same(*n, *m)?;
+        same(*n, if *self.arg("left") == Arg::Bool(false) { *columns } else { *rows })?;
+        Ok([together(many, each)?, vec![*rows, *columns]].concat())
+    }
+
+    fn attended(&self) -> Made<Shape> {
+        let all = [self.shape("query")?, self.shape("key")?, self.shape("value")?];
+        let [[a @ .., rows, q], [b @ .., n, k], [c @ .., m, size]] = all.map(|s| &s[..]) else {
+            return Err(Some(ShapeReason::Dimensions(all.iter().map(|s| s.len()).min().unwrap_or(0), 2)));
+        };
+        same(*q, *k)?;
+        same(*n, *m)?;
+        let others = together(b, c)?;
+        // several heads of the query can share one of the others: `[2, 8, 5, 4]` with `[2, 4, 6, 4]`
+        let shared = match (a, &others[..]) {
+            ([x @ .., heads], [y @ .., fewer]) => x == y && heads.checked_rem(*fewer) == Some(0),
+            _ => false,
+        };
+        let before = if shared { a.to_vec() } else { together(a, &others)? };
+        if let Ok(mask) = self.shape("attn_mask") {
+            let scores = [&before[..], &[*rows, *n]].concat();
+            alike(&together(mask, &scores)?, &scores, None)?;
+        }
+        Ok([before, vec![*rows, *size]].concat())
     }
 
     /// One size can be -1: `[2, -1]` of 12 cells is `[2, 6]`.
@@ -407,7 +488,7 @@ impl Call {
         (0..x.len()).map(|d| {
             let whole = padding[d].saturating_mul(2).saturating_add(x[d]);
             let window = kernel[d].saturating_sub(1).saturating_mul(dilation[d]).saturating_add(1);
-            let left = whole.checked_sub(window).ok_or(Some(ShapeReason::Entry(window as i64 - 1, whole)))?;
+            let left = whole.checked_sub(window).ok_or(Some(ShapeReason::Entry(i64::try_from(window).unwrap_or(i64::MAX) - 1, whole)))?;
             Ok(left.checked_div(stride[d]).ok_or_else(|| self.wrong("stride"))? + 1)
         }).collect()
     }
@@ -428,8 +509,54 @@ fn alike(x: &Shape, y: &Shape, but: Option<usize>) -> Made<()> {
 
 #[cfg(test)]
 mod tests {
+    use super::EACH;
     use crate::log::Log;
+    use std::collections::BTreeSet;
+    use std::path::Path;
     use test_case::test_case;
+
+    /// Names of operations in the code that need no rule.
+    const WITHOUT: [(&str, &[&str]); 4] = [
+        ("an argument, or an end of a name", &["angle", "backward", "dim", "indices", "ord", "pad", "reduce", "size", "sorted", "stride", "tensor", "threshold", "upper", "values"]),
+        ("an instruction of a system. PyTorch takes this one apart before it is written", &["join", "matmul"]),
+        ("a collective, or a message", &["broadcast"]),
+        ("how large the result is depends on numbers, or on other memory", &["repeat_interleave", "set"]),
+    ];
+
+    /// The texts of a line of code: `op` of `"op" => …`, and also of `"aten::op"`.
+    fn names(line: &str) -> impl Iterator<Item = &str> {
+        line.split('"').skip(1).step_by(2).map(|w| w.strip_prefix("aten::").unwrap_or(w).trim_end_matches('_'))
+    }
+
+    fn code(folder: &Path) -> Vec<(String, String)> {
+        std::fs::read_dir(folder).unwrap().map(|f| f.unwrap().path()).flat_map(|p| {
+            if p.is_dir() {
+                return code(&p);
+            }
+            let text = std::fs::read_to_string(&p).unwrap();
+            let own = text.split("#[cfg(test)]").next().unwrap().lines().filter(|l| !l.trim_start().starts_with("//"));
+            vec![(p.to_str().unwrap().replace('\\', "/"), own.collect::<Vec<_>>().join("\n"))]
+        }).collect()
+    }
+
+    /// An operation that is computed from its shapes, and has no rule here, can end in a panic.
+    #[test]
+    fn every_operation_has_a_rule() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let torch = std::fs::read_to_string(root.join("tests/operations.txt")).unwrap();
+        let torch: BTreeSet<&str> = torch.lines().skip(1).flat_map(|l| l.split(' ')).collect();
+        let own = code(&root.join("src/log")).into_iter().find(|f| f.0.ends_with("log/shapes.rs")).unwrap().1;
+        let made = own.split_once("fn made(").unwrap().1.split_once("\n    }\n").unwrap().0;
+        let arms = made.lines().filter(|l| l.trim_start().starts_with('"')).flat_map(|l| names(l.split(" => ").next().unwrap().split(" if ").next().unwrap()));
+        let rules: BTreeSet<&str> = arms.chain(EACH.map(|n| n.trim_end_matches('_'))).collect();
+        let without: BTreeSet<&str> = WITHOUT.iter().flat_map(|w| w.1).copied().collect();
+        assert_eq!(rules.intersection(&without).collect::<Vec<_>>(), Vec::<&&str>::new());
+        let files: Vec<(String, String)> = ["compute", "replay", "run", "seen", "log"].iter().flat_map(|f| code(&root.join("src").join(f))).filter(|f| !["log/shapes.rs", "tests.rs"].iter().any(|e| f.0.ends_with(e))).collect();
+        let used: BTreeSet<&str> = files.iter().flat_map(|f| f.1.lines()).flat_map(names).filter(|n| torch.contains(n)).collect();
+        assert!(used.contains("complex") && used.contains("searchsorted"));
+        assert_eq!(used.iter().filter(|n| !rules.contains(*n) && !without.contains(*n)).collect::<Vec<_>>(), Vec::<&&str>::new());
+        assert_eq!(without.iter().filter(|n| !used.contains(*n)).collect::<Vec<_>>(), Vec::<&&str>::new());
+    }
 
     fn read(line: &str) -> String {
         Log::parse("rank1.log", &format!("moonlet log 1\nrank 1 of 2\naten::{line} @ f.py:1\nfinished\n")).map_or_else(|e| e.to_string(), |_| "read".into())
@@ -443,6 +570,10 @@ mod tests {
     #[test_case("select(self=%1:float32[4,3]&1, dim=1, index=3) -> %2:float32[4]&1" => "rank1.log:3: select gives [4] from [4, 3]: there is no entry 3 among 3"; "an entry that is not there")]
     #[test_case("slice(self=%1:float32[4]&1, dim=0, start=0, end=4, step=-1) -> %2:float32[4]&1" => "rank1.log:3: slice gives [4] from [4]: step cannot be this number"; "a number that nothing can have")]
     #[test_case("split(self=%1:float32[99999999999]&1, split_size=1, dim=0) -> [%2:float32[1]&1]" => "rank1.log:3: split gives [1] from [99999999999]: it would be 99999999999 tensors"; "more pieces than fit in the memory")]
+    #[test_case("_scaled_dot_product_flash_attention_for_cpu(query=%1:float32[2,5,4]&1, key=%2:float32[2,3,4]&2, value=%2, attn_mask=%3:bool[5,5]&3) -> %4:float32[2,5,4]&4" => "rank1.log:3: _scaled_dot_product_flash_attention_for_cpu gives [2, 5, 4] from [2, 5, 4] and [2, 3, 4] and [2, 3, 4] and [5, 5]: 5 and 3 are not the same size"; "a mask for more keys")]
+    #[test_case("complex(real=%1:float32[4,2]&1, imag=%2:float32[4,2]&2) -> %3:complex64[5,2]&3" => "rank1.log:3: complex gives [5, 2] from [4, 2] and [4, 2]: it would be [4, 2]"; "a complex number of two parts")]
+    #[test_case("arange(start=0, end=1, step=0.3) -> %1:float32[3]&1" => "rank1.log:3: arange gives [3]: it would be [4]"; "a number too few")]
+    #[test_case("diagonal(self=%1:float32[3,4]&1, offset=2, dim1=0, dim2=1) -> %2:float32[3]&1" => "rank1.log:3: diagonal gives [3] from [3, 4]: it would be [2]"; "a diagonal that is too long")]
     #[test_case("neg(self=%1:float32[4294967296,4294967296]&1) -> %2:float32[4]&2" => "rank1.log:3: this line is not in a form that is known"; "more cells than there are numbers")]
     fn shapes_that_do_not_fit(line: &str) -> String {
         read(line)
@@ -458,6 +589,9 @@ mod tests {
     #[test_case("index(self=%1:float32[4,5]&1, indices=[%2:bool[4]&2]) -> %4:float32[3,5]&4"; "a mask")]
     #[test_case("view(self=%1:float32[4]&1, dtype=?dtype) -> %2:int16[8]&1"; "another type of the same bytes")]
     #[test_case("sum(self=%1:float32[4,2]&1) -> %2:float32[4]&2"; "a line that leaves out its dimension")]
+    #[test_case("_scaled_dot_product_flash_attention_for_cpu(query=%1:float32[2,8,5,4]&1, key=%2:float32[2,4,3,4]&2, value=%2) -> %4:float32[2,8,5,4]&4"; "two heads of the query for each of the others")]
+    #[test_case("diagonal(self=%1:float32[3,4]&1, offset=-1, dim1=0, dim2=1) -> %2:float32[2]&1"; "a diagonal below")]
+    #[test_case("one_hot(self=%1:int64[3]&1, num_classes=-1) -> %2:int64[3,7]&2"; "as many as the numbers need")]
     #[test_case("take(self=%1:float32[4,2]&1, index=?Tensor) -> %2:float32[7]&2"; "an operation that is not known here")]
     fn shapes_that_can_be(line: &str) {
         assert_eq!(read(line), "read");

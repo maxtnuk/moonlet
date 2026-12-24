@@ -70,7 +70,8 @@ impl<'a> Reader<'a, '_> {
     }
 
     fn number(&mut self) -> Option<usize> {
-        self.until(|c| !c.is_ascii_digit()).parse().ok()
+        // new tensors get the numbers after the largest one
+        self.until(|c| !c.is_ascii_digit()).parse().ok().filter(|n| i64::try_from(*n).is_ok())
     }
 
     fn numbers(&mut self) -> Option<Vec<usize>> {
