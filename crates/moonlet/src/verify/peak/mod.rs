@@ -259,6 +259,53 @@ program
         r.violations.into_iter().map(|v| v.detail).collect()
     }
 
+    /// On each core x has 4096 bytes and y 8192, and in a round u and p have 1024, and q and r 2048.
+    ///
+    /// ```text
+    /// core  cp1₀ cp2₀ cp1₁ cp2₁ e1₀ cp1₂ …
+    /// noc            g₀        g₁          with q₀ and r₀, there can be p₁ and q₁
+    /// ```
+    ///
+    /// Only one round at a time has something in l1, because only lines that compute have values there.
+    #[test_case("" => (12288 + 2048 + 2048, 1024); "one round after the other")]
+    #[test_case(" ahead=1" => (12288 + 2048 + 2048 + 1024 + 2048, 1024); "the next round is on its way")]
+    #[test_case(" ahead=2" => (12288 + 2048 + 2048 + 1024 + 2048 + 2048, 1024); "and what an older one yields has not become a part of y")]
+    fn rounds_that_overlap(ahead: &str) -> (u64, u64) {
+        overlapped(ahead, &[])
+    }
+
+    /// In `e2`, p is also read by a line that computes, which can be over before the communication is: s has 1024 bytes in a round, and 4096 in all. With q and r of a
+    /// round and its s, there are p, q and s of the next one.
+    #[test]
+    fn a_value_with_two_readers() {
+        let more = [("    core:e1:", "    core:e2: silu p[h/i, a/core] → s : {h:256/i, a:8/core} f32  after(core:cp2)\n    core:e1:"), ("yield r", "yield r, s"), ("→ y : {h:256, a:8} f32 ^", "→ y : {h:256, a:8} f32 ^, z : {h:256, a:8/core} f32")];
+        assert_eq!(overlapped(" ahead=1", &more).0, 12288 + 4096 + (2048 + 2048 + 1024) + (1024 + 2048 + 1024));
+    }
+
+    /// The peaks of both memories.
+    fn overlapped(ahead: &str, changes: &[(&str, &str)]) -> (u64, u64) {
+        let text = format!("topology
+  level core device
+  level chip = core × 2  noc bw=64
+  memory dram of core  dram size=1MiB
+  memory l1 of core  scratchpad size=1KiB  from dram
+
+program
+  core:ld1: load x ← ext → x : {{h:256, a:8/core}} f32
+  core:lp1: loop i:4{ahead} → y : {{h:256, a:8}} f32 ^  after(core:ld1)
+    core:cp1: copy x[h/i, a/core] → u : {{h:256/i, a:8/core}} f32 in l1
+    core:cp2: copy u[h/i, a/core] → p : {{h:256/i, a:8/core}} f32  after(core:cp1)
+    noc:g1: all_gather p group=core axis=a order=[0 1] → q : {{h:256/i, a:8}} f32 ^core  after(core:cp2)
+    core:e1: silu q[h/i, a] → r : {{h:256/i, a:8}} f32 ^core  after(noc:g1)
+    yield r
+  return y
+");
+        let text = changes.iter().fold(text, |t, (old, new)| t.replacen(old, new, 1));
+        let r = SystemFile::parse("x", &text).unwrap_or_else(|e| panic!("{e}")).verify().unwrap();
+        assert_eq!(r.violations, []);
+        (r.peaks[0].bytes, r.peaks[1].bytes)
+    }
+
     /// The names in the body are the same in every round, so there is no text without the loops.
     #[test]
     fn loops_that_cannot_be_written_out() {

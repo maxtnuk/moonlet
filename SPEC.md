@@ -671,7 +671,7 @@ A topology can say which memories a device has (1.2). A type that ends with `in 
 
 A value that a loop carries stays in one memory (LP4).
 
-**What ME4 counts.** The lines are counted *as they are done*: first the loops over layers are written out as `moonlet split` does it (3.9), and the lines are taken in canonical order (1.2). A loop that is left goes through pieces. Its lines are done round by round, all lines of a round before the next one. If the loops over layers cannot be written out, because two lines would have one name or there would be too many, every loop is gone through round by round.
+**What ME4 counts.** The lines are counted *as they are done*: first the loops over layers are written out as `moonlet split` does it (3.9), and the lines are taken in canonical order (1.2). A loop that is left goes through pieces. Its lines are done round by round, all lines of a round before the next one, unless it has `ahead` (see the end). If the loops over layers cannot be written out, because two lines would have one name or there would be too many, every loop is gone through round by round.
 
 1. **When.** A value is there from the line that makes it to the last line that reads it, both included. If no line reads it, it is there during the line that makes it. The values of `return` are there until the last line. So the inputs and the results of a line are there together.
 2. **How much.** On one device, the cells of a piece are, for each axis, the size divided by the product of the counts of the digits in its split, rounded up. The size is the padded one if there is padding. An upper bound counts as the size, for `▹×k` rounded up to a multiple of k. The bytes are those that the element type needs for so many cells (3.8), rounded up to a multiple of `align`. A kind of memory that a program adds can say otherwise.
@@ -697,6 +697,8 @@ For example, with 2 rounds, `r` of 64 cells and `p` of 32, the memory has `x` (6
     core:e1: silu x[h/i] → p : {h:64/i} f32 ^core
     yield p
 ```
+
+**With `ahead`** (1.7), the rounds are counted in the order of their turns. For the default memory, everything counts that a device can have while it computes a line, however long the communication takes: a value is there unless all lines that read it are surely over, or the line that makes it surely begins later. What is yielded is there until the end of its round. Values in the other memories are made and read only by lines that compute (ME5). These are done one after the other, so nothing else has to be counted: if no value there is read again after communication, a small memory holds one round, as without `ahead`.
 
 A program that does more than 1000000 lines with all rounds is not counted, which breaks ME4 if the topology has memory lines.
 

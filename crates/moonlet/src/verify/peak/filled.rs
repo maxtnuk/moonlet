@@ -142,6 +142,11 @@ impl SystemFile {
         let order = self.order().into_iter().map(|(k, i)| (k, &self.sections[k].program.instrs[i]));
         let here: Vec<(usize, &Placed)> = order.filter(|(k, p)| *k == section || reads(p)).collect();
         let full = |k: usize, at: InstrRef| InstrRef { section: self.sections[k].name().cloned(), ..at };
+        for (k, p) in &here {
+            if let Some(l) = p.every().into_iter().find(|l| matches!(l.instr.op.kind(), Kind::Loop { rounds, .. } if rounds.ahead > 0)) {
+                return Err(FilledError::Ahead { at: Box::new(full(*k, l.at())) });
+            }
+        }
         let mut w = Walk::new(&self.topology, &levels, 0);
         for (line, (k, p)) in here.iter().copied().enumerate() {
             let s = Step { line, text: p, round: p };
