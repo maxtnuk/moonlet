@@ -1,0 +1,23 @@
+# All kinds of lines
+
+After `use` and `place mlp on G:`, each line divides something:
+
+| Line | Meaning |
+|---|---|
+| `chip: ffn` | Every chip of a node has a piece of `ffn`, in all values that have this axis. |
+| `node,chip: ffn` | One piece for each chip of all nodes. The outer level comes first, and counts most: node 0 has the first half. |
+| `chip: (kv · g)` | The chips are divided among two axes. `kv` gets the outer part, and as many pieces as it has entries; `g` gets the devices that are left. |
+| `chip: (hidden:2 · ffn)` | The same, with a number of pieces. |
+| `chip: layers.up.ffn, head.vocab` | Only these inputs are divided. |
+| `node: layer` | `layer` is an axis of `repeat`: each node computes a block of layers. The blocks differ by at most one layer. |
+| `node: layer (12·10·10)` | The same, with the sizes of the blocks. |
+| `ffn → (chip·node)` | Changes which level counts most when the pieces are numbered. If the axis has several parts of a level, they stay together. |
+| `k, attention.v → whole` | These values are gathered after they are made, so every chip has all of them. |
+| `k → chip: whole` | The same over the chips only. What the nodes divide stays. |
+| `a → chip: h` | After `a` is made, it is divided along `h` over the chips, and not along what the chips divided before. |
+
+- What no line names is not divided. `#` starts a comment. You can type `->` for `→`, and `*` for `·`.
+- **Each axis has a line of its own**, also over the same level. A list with commas is only for axes of single inputs, such as `layers.up.ffn`.
+- Two axes of one value cannot be divided over the same devices. Divide the devices among them: `chip: (ffn · hidden)`.
+- **Every axis of the function that is placed needs a size**, also one that is not divided. Functions of the file that are not placed can leave sizes out.
+- Every group of a level must have the same number of devices.

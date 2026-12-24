@@ -42,7 +42,7 @@ fn pages() -> Vec<(PathBuf, PathBuf)> {
     let root = root();
     let docs = files(&root.join("docs"), &[".md"]);
     let mut all: Vec<_> = [root.join("README.md")].into_iter().chain(docs).map(|p| (p, root.clone())).collect();
-    all.extend(["crates/frontend/logical", "crates/compiler/compile"].map(|c| (root.join(c).join("README.md"), root.join(c))));
+    all.push((root.join("crates/frontend/logical/README.md"), root.join("crates/frontend/logical")));
     all.extend(["crates/tools", "examples/reported-bugs", "examples/linear-attention", "examples/llama-mlp", "examples/moe", "examples/decayed-sum"].map(|c| (root.join(c).join("README.md"), root.clone())));
     all
 }
@@ -157,7 +157,7 @@ fn commands_now() -> Vec<String> {
 const WORDS: usize = 600;
 
 /// Pages from before this rule. They are divided one after the other, and none is added.
-const LONG: [&str; 6] = ["comparing.md", "extending.md", "getting-started.md", "pytorch.md", "running.md", "status.md"];
+const LONG: [&str; 5] = ["comparing.md", "extending.md", "pytorch.md", "running.md", "status.md"];
 
 /// The words of a page outside of code blocks and tables. The address of a link is no word.
 fn words(text: &str) -> usize {

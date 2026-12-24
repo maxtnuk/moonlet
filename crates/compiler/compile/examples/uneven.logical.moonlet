@@ -1,0 +1,2 @@
+double(x : {tok:5, h:4}):
+  return x * 2

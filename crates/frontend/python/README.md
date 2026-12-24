@@ -187,7 +187,7 @@ A weight of the type `… | None` is only in the model if the model reads it. In
 
 ### Compiling for several devices
 
-`compile` divides the model as a [placement](../../compiler/compile/README.md#placements) says over the devices of a topology. This is [`examples/two_chips.py`](examples/two_chips.py):
+`compile` divides the model as a [placement](../../../docs/placements.md) says over the devices of a topology. This is [`examples/two_chips.py`](examples/two_chips.py):
 
 ```python
 """The model of mlp.py for two chips, each with half of ffn."""
@@ -211,11 +211,11 @@ if __name__ == "__main__":
     print(model.compile(TOPOLOGY, PLACEMENT).text, end="")
 ```
 
-The result is a `System`, the same file that `moonlet compile` writes. It has the `text`, `save(path)`, `warnings` and `gathers`, which says what the compiler [gathers by itself](../../compiler/compile/README.md#gathering-in-the-middle) and how many bytes that is.
+The result is a `System`, the same file that `moonlet compile` writes. It has the `text`, `save(path)`, `warnings` and `gathers`, which says what the compiler [gathers by itself](../../../docs/placements/gathering.md) and how many bytes that is.
 
 - For a topology or placement in a file, give a `Path`. The `use` lines of a placement are not followed.
 - Without a placement, every device computes everything.
-- The result is [compared with the model](../../compiler/compile/README.md#the-result-is-compared-with-the-model). If it computes something else, which is a mistake of the compiler, `compile` raises `RuntimeError`. `compare=False` leaves this out.
+- The result is [compared with the model](../../../docs/commands/compile.md#the-result-is-compared-with-the-model). If it computes something else, which is a mistake of the compiler, `compile` raises `RuntimeError`. `compare=False` leaves this out.
 
 ### Running it for every token
 

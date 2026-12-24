@@ -1,0 +1,6 @@
+use again.logical.moonlet
+use one-node.topo.moonlet
+
+place f on G:
+  chip: tok
+  a → chip: h
