@@ -16,7 +16,7 @@ use moonlet::ops::{Instructions, Kind};
 use moonlet::{Instr, Layer, Loaded, Name, Op, Placed, System, Type, ValueName};
 use moonlet_logical::flat::Value;
 use moonlet_logical::{Ident, Pos, Problem};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 pub(crate) struct Comparison<'a> {
     exprs: &'a mut Exprs,
@@ -32,6 +32,8 @@ pub(crate) struct Comparison<'a> {
     types: HashMap<&'a ValueName, &'a Type>,
     /// Values that are a part of another one, see [`pieces`].
     pieces: HashMap<ValueName, Piece>,
+    /// The names that the model gives to an axis of a value with `rename`.
+    renames: HashMap<(Id, Name), Vec<Name>>,
     /// See [`Written::ones`].
     ones: &'a HashMap<ValueName, ValueName>,
 }
@@ -63,7 +65,14 @@ impl<'a> Comparison<'a> {
             }
         }
         let types = system.program.instrs.iter().flat_map(|p| p.instr.outs()).map(|o| (&o.name, &o.ty)).collect();
-        Ok(Comparison { exprs, model, lines, known, trust, trusted: HashMap::new(), system, types, pieces: HashMap::new(), ones })
+        let mut renames: HashMap<(Id, Name), Vec<Name>> = HashMap::new();
+        for id in model.origins.keys().copied().collect::<BTreeSet<_>>() {
+            let e = exprs.get(id);
+            if let ("rename", [from, to]) = (e.op.as_str(), &e.attrs[..]) && let (Some(from), Some(to)) = (Name::new(from), Name::new(to)) {
+                renames.entry((e.reads[0], from)).or_default().push(to);
+            }
+        }
+        Ok(Comparison { exprs, model, lines, known, trust, trusted: HashMap::new(), system, types, pieces: HashMap::new(), renames, ones })
     }
 
     /// Compares all lines, and then what is returned.

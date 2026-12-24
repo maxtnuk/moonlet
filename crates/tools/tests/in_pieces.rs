@@ -34,6 +34,14 @@ const RESHAPED: &str = "net(x : {tok:6, hidden:4} f64):
   return unflatten(y, all -> tok:6, hidden:4) * x
 ";
 
+const CACHE: &str = "net(q : {tok:1, head:2, hd:4} f64, k : {tok, head, hd} f64, v : {tok, head, hd} f64, kc : {ctx:8, head, hd} f64, vc : {ctx, head, hd} f64, slot : {tok} i32):
+  kc = kc[ctx=slot <- k]
+  vc = vc[ctx=slot <- v]
+  scores = q *[hd] rename(kc, ctx -> t where t <= slot[tok])
+  y = softmax(scores, over=t) *[t] rename(vc, ctx -> t where t <= slot[tok])
+  return y, kc, vc
+";
+
 /// The sums of pieces are rounded in another order. Without such sums, every bit is the same.
 #[derive(Clone, Copy)]
 enum Sums {
@@ -51,6 +59,7 @@ use Sums::{Cut, None as Whole};
 #[test_case(ATTENTION, ONE, "  chip: hidden", "hidden:2", Cut; "a mean over the pieces")]
 #[test_case(LAYERS, ONE, "  chip: ffn", "tok:4", Whole; "through layers")]
 #[test_case(LAYERS, NODES, "  node: layer\n  chip: ffn", "tok:4", Whole; "through layers on several nodes")]
+#[test_case(CACHE, ONE, "  chip: head\n  chip: kc.new.head, vc.new.head", "ctx:2", Cut; "a cache, whose axis has another name where it is read")]
 #[test_case(RESHAPED, ONE, "", "tok:3", Whole; "an axis that is put together with another one")]
 #[test_case(RESHAPED, ONE, "  chip: tok", "tok:2", Whole; "a device has three rows of six, which are not two equal pieces")]
 fn the_same_values(model: &str, topology: &str, lines: &str, pieces: &str, sums: Sums) {
