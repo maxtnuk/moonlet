@@ -113,7 +113,7 @@ class Log(TorchDispatchMode):
             place = own
         axes = None if axes is None else [dimension(a) for a in axes]
         tensor = shards.mine(tensor)
-        self._inputs.take(tensor)
+        self._inputs.say(tensor, name)
         self._write_input(name, tensor, place, axes)
         if self._cells and not self._save_cells(name, tensor):
             raise TypeError(f"the cells of {name} of the type {tensor.dtype} cannot be written")

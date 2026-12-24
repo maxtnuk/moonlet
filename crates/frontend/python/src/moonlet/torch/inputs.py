@@ -43,10 +43,16 @@ class Inputs:
         self._names = Table(names)
         self._unread = WeakIdKeyDictionary()
         self._places = WeakIdKeyDictionary()
+        self._said = WeakIdKeyDictionary()
 
     def take(self, t: torch.Tensor) -> list[Name]:
         """The names of a tensor that is read for the first time."""
         return self._unread.pop(t, []) if self._unread else []
+
+    def say(self, t: torch.Tensor, name: str) -> None:
+        """The program names it itself, so what it is as a weight or an argument does not count."""
+        self.take(t)
+        self._said.setdefault(t, set()).add(name)
 
     def place(self, t: torch.Tensor) -> shards.Place | str | None:
         """Where the piece is that `t` is of a `DTensor`, or why that cannot be said. `None` for any other tensor."""
@@ -62,6 +68,7 @@ class Inputs:
     def clear(self) -> None:
         self._unread.clear()
         self._places.clear()
+        self._said.clear()
 
     def weights(self) -> None:
         """Those of the model, and its buffers. Of one with several names, the one in the table counts, or else the first."""
@@ -83,8 +90,10 @@ class Inputs:
         given = list(self._arguments_of(f, args, kwargs))
         self._check([name for name, _ in given], inspect.signature(f).parameters)
         for name, t in given:
-            if isinstance(t, torch.Tensor):
-                self._add(t, [self._names.of(name) or Name(name)])
+            own = self._names.of(name) or Name(name)
+            # a second line would take back what the program said about its cells
+            if isinstance(t, torch.Tensor) and own.name not in self._said.get(shards.mine(t), ()):
+                self._add(t, [own])
 
     @staticmethod
     def _arguments_of(f: Any, args: Sequence[Any], kwargs: Mapping[str, Any]) -> Iterable[tuple[str, Any]]:

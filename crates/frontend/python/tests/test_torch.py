@@ -411,6 +411,24 @@ def test_what_is_said_by_hand_counts(tmp_path):
 
 
 @with_torch
+@pytest.mark.parametrize(
+    ("said", "names", "is_"),
+    [
+        ("x", {}, ["x %0:float32[4,3]&0 at [4,0]"]),
+        ("ids", {"x": "ids"}, ["ids %0:float32[4,3]&0 at [4,0]"]),
+        # the plan can have both
+        ("y", {}, ["y %0:float32[4,3]&0 at [4,0]", "x %0"]),
+    ],
+)
+def test_an_argument_that_is_said_by_hand(tmp_path, said, names, is_):
+    model, x = Two(), torch.ones(4, 3)
+    with log.Log(tmp_path, model, names=names) as out:
+        out.input(said, x, start=[4, 0])
+        model(x)
+    assert [line for line in inputs(tmp_path) if line.split(" ")[0] in ("x", "y", "ids")] == is_
+
+
+@with_torch
 def test_where_the_cells_are(tmp_path):
     dist = torch.distributed
     dist.init_process_group("gloo", init_method=f"file://{tmp_path}/store", rank=0, world_size=1)
