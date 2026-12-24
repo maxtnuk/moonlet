@@ -14,7 +14,7 @@ both.html: open it in a browser
 - **step 1**: `chip:m1` reads all of `gate` in the first plan, where both chips do all of the work. In the second one, each chip reads its half.
 - **step 6**: `nvswitch:ar1` is what the second plan has to do for that.
 
-With `--constants <file>`, it also has [estimated times](page.md#when). Plans that are written already work too:
+With `--constants <file>`, it also has [estimated times](times.md). Plans that are written already work too:
 
 ```bash
 moonlet show a.system.moonlet b.system.moonlet --html both.html --constants my.constants

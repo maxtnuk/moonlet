@@ -79,6 +79,7 @@
     - [Memories in a plan](plan/memory.md)
     - [Loops over pieces](plan/loops.md)
 - [Compare and make faster](advanced/faster.md)
+    - [Times on the page of a plan](plan/times.md)
     - [Compare placements](plan/compare.md)
     - [Compare what two placements send](placements/compare.md)
     - [Estimate the cost](cost.md)
