@@ -3,6 +3,7 @@
 use moonlet::System;
 use moonlet_cost::models::Basic;
 use moonlet_view::{side_by_side, Error, Page};
+use serde_json::{json, Value};
 use test_case::test_case;
 
 const CHIPS: &str = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n";
@@ -21,13 +22,18 @@ fn system(lines: &str) -> System {
 }
 
 /// The JSON of a page.
-fn data(page: &str) -> &str {
-    page.split_once("<script type=\"application/json\" id=\"data\">").unwrap().1.split_once("</script>").unwrap().0
+fn json(page: &str) -> &str {
+    page.split_once("<script id=\"data\" type=\"application/json\">").unwrap().1.split_once("</script>").unwrap().0
 }
 
-/// The line of the JSON that begins like this.
-fn row<'a>(page: &'a str, what: &str) -> &'a str {
-    data(page).lines().find(|l| l.contains(what)).unwrap_or_else(|| panic!("no {what} in {}", data(page)))
+/// What the script gets of the first plan.
+fn data(page: &str) -> Value {
+    serde_json::from_str::<Value>(json(page)).unwrap()[0].take()
+}
+
+/// The value, line or clock for which this field is this text.
+fn find(data: &Value, all: &str, field: &str, is: &str) -> Value {
+    data[all].as_array().unwrap().iter().find(|x| x[field] == is).unwrap_or_else(|| panic!("no {is} in {data}")).clone()
 }
 
 #[test_case("x", r#"[{"devices": [0], "cells": [[0, 8], [0, 2]], "part": null, "bytes": 64}, {"devices": [1], "cells": [[0, 8], [2, 4]], "part": null, "bytes": 64}]"#; "a piece each, and node 1 has nothing")]
@@ -36,26 +42,24 @@ fn row<'a>(page: &'a str, what: &str) -> &'a str {
 fn who_has_what(value: &str, has: &str) {
     let system = system(PLAN);
     let page = Page::new("plan", &system).unwrap().html().unwrap();
-    let row = row(&page, &format!("{{\"name\": \"{value}\", \"type\""));
-    assert!(row.contains(&format!("\"has\": {has}")), "{row}");
+    assert_eq!(find(&data(&page), "values", "name", value)["has"], serde_json::from_str::<Value>(has).unwrap());
 }
 
 /// Every communication says over which level it is, and which devices are in a group: the first two, then the next two.
-#[test_case("ib:sd1", r#""level": "node""#, r#""devices": [0, 2, 1, 3], "group": 2"#; "a send")]
-#[test_case("nvswitch:ar1", r#""level": "chip", "order": "[0 1]""#, r#""devices": [0, 1], "group": 2"#; "a sum")]
-fn groups(line: &str, level: &str, devices: &str) {
-    let system = system(PLAN);
-    let page = Page::new("plan", &system).unwrap().html().unwrap();
-    let row = row(&page, &format!("\"at\": \"{line}\""));
-    assert!(row.contains(level) && row.contains(devices), "{row}");
+#[test_case("ib:sd1", json!(["node", null, [0, 2, 1, 3], 2]); "a send")]
+#[test_case("nvswitch:ar1", json!(["chip", "[0 1]", [0, 1], 2]); "a sum")]
+fn groups(line: &str, is: Value) {
+    let page = Page::new("plan", &system(PLAN)).unwrap().html().unwrap();
+    let line = find(&data(&page), "lines", "at", line);
+    assert_eq!(json!([line["level"], line["order"], line["devices"], line["group"]]), is);
 }
 
 /// By these the script knows how long a value is there. The values are x, W, y.p, y.s and y.
 #[test]
 fn what_is_read() {
     let page = Page::new("plan", &system(PLAN)).unwrap().html().unwrap();
-    assert!(row(&page, "\"at\": \"chip:m1\"").contains(r#""reads": [0, 1], "makes": [2]"#));
-    assert!(data(&page).contains("\"returns\": [4]"));
+    let (data, line) = (data(&page), find(&data(&page), "lines", "at", "chip:m1"));
+    assert_eq!(json!([line["reads"], line["makes"], data["returns"]]), json!([[0, 1], [2], [4]]));
 }
 
 /// Where a piece is in the axis that was cut.
@@ -68,9 +72,10 @@ fn pieces() {
   return a, c
 ");
     let page = Page::new("plan", &system).unwrap().html().unwrap();
-    assert!(data(&page).contains("\"along\": \"tok\""));
-    assert!(row(&page, "{\"name\": \"c\"").contains(r#""window": ["tok", 6, 8]"#));
-    assert!(row(&page, "\"at\": \"chip:e3\"").contains("\"piece\": 1"));
+    let data = data(&page);
+    assert_eq!(data["along"], "tok");
+    assert_eq!(find(&data, "values", "name", "c")["axes"][0]["window"], json!(["tok", 6, 8]));
+    assert_eq!(find(&data, "lines", "at", "chip:e3")["piece"], 1);
 }
 
 #[test]
@@ -81,12 +86,16 @@ fn times() {
         Page::new("plan", &system).unwrap().speeds("my.constants", &speeds).html()
     };
     let all = page("latency.nvswitch 1e-6\nlatency.ib 1e-6").unwrap();
-    assert_eq!(data(&all).matches("{\"id\": \"estimate\", \"speeds\": \"my.constants\"").count(), 2);
+    let clocks = |page: &str| data(page)["clocks"].as_array().unwrap().iter().map(|c| json!([c["id"], c["speeds"], c["overlap"]])).collect::<Vec<_>>();
+    assert_eq!(clocks(&all), [json!(["order", null, true]), json!(["estimate", "my.constants", true]), json!(["estimate", "my.constants", false])]);
     let missing = page("latency.nvswitch 1e-6").unwrap_err();
     assert!(matches!(&missing, Error::NoTime { line, .. } if line == "ib:sd1"), "{missing}");
+    let speeds = Basic::parse("muls_per_s 1e14\nmemory_bytes_per_s 1e-320\nbytes_per_s.load 1e11\nlatency.nvswitch 1e-6\nlatency.ib 1e-6").unwrap();
+    let endless = Page::new("plan", &system).unwrap().speeds("my.constants", &speeds).html().unwrap_err();
+    assert_eq!(endless.to_string(), "chip:m1 has no time: with the speeds in my.constants, it never ends");
     // without speeds, there is only the order
     let page = Page::new("plan", &system).unwrap().html().unwrap();
-    assert!(data(&page).contains("{\"id\": \"order\"") && !data(&page).contains("estimate"));
+    assert_eq!(clocks(&page), [json!(["order", null, true])]);
 }
 
 #[test]
@@ -94,7 +103,7 @@ fn measured() {
     let system = system(PLAN);
     let page = |printed: &str| Page::new("plan", &system).unwrap().measured("my.times", printed).html();
     let row = "{\"warning\": \"w\", \"instructions\": []}";
-    assert!(data(&page(&format!("a table\n{row}\n")).unwrap()).contains(r#""file": "my.times", "json": "{\"warning\""#));
+    assert_eq!(data(&page(&format!("a table\n{row}\n")).unwrap())["measured"], json!({"file": "my.times", "json": row}));
     assert_eq!(page("a table\n").unwrap_err(), Error::NoTimes { file: "my.times".to_string() });
 }
 
@@ -103,23 +112,24 @@ fn measured() {
 fn not_hidden() {
     let speeds = Basic::parse("muls_per_s 1e14\nmemory_bytes_per_s 2e12\nbytes_per_s.load 1e11\nlatency.nvswitch 1e-6\nlatency.ib 1e-6").unwrap();
     let page = Page::new("plan", &system(PLAN)).unwrap().speeds("my.constants", &speeds).html().unwrap();
-    let clock = |what: &str| row(&page, what).to_string();
-    let found = clock("\"id\": \"estimate\", \"speeds\": \"my.constants\", \"overlap\": true");
-    assert!(found.contains("\"exposed\": [{\"at\": \"nvswitch:ar1\", \"seconds\": ") && found.contains("{\"at\": \"ib:sd1\""), "{found}");
-    for other in ["\"overlap\": false", "\"id\": \"order\""] {
-        assert!(clock(other).contains("\"exposed\": null"), "{other}");
-    }
+    let clocks = &data(&page)["clocks"];
+    let at: Vec<_> = clocks[1]["exposed"].as_array().unwrap().iter().map(|e| (&e["at"], e["seconds"].as_f64().unwrap() > 0.0)).collect();
+    assert_eq!(at, [(&json!("nvswitch:ar1"), true), (&json!("ib:sd1"), true)]);
+    assert!(clocks[0]["exposed"].is_null() && clocks[2]["exposed"].is_null());
 }
 
-/// Every plan has its own data, in the order in which they were given, with the placement that it was made from.
-#[test]
-fn several_plans() {
+/// Every plan has its own data, in the order in which they were given. What only its placement has is known if all placements are.
+#[test_case(Some("place net on G:\n  # small\n  chip: h\n"), json!([["chip: h"], []]); "both placements")]
+#[test_case(None, json!([null, null]); "one is not known")]
+fn several_plans(placement: Option<&str>, own: Value) {
     let (one, two) = (system(PLAN), system(&PLAN.replace("order=[0 1]", "order=[1 0]")));
-    let pages = [Page::new("a", &one).unwrap().placement("place net on G:\n  chip: h\n"), Page::new("b", &two).unwrap()];
+    let first = Page::new("out/a.system.moonlet", &one).unwrap();
+    let pages = [if let Some(p) = placement { first.placement(p) } else { first }, Page::new("out/b.system.moonlet", &two).unwrap().placement("place net on G:")];
     let page = side_by_side(&pages).unwrap();
-    let places: Vec<_> = data(&page).lines().filter(|l| l.contains("\"file\": ") || l.starts_with("\"placement\"")).map(|l| l.trim_start_matches('[')).collect();
-    assert_eq!(places, ["{\"file\": \"a\",", "\"placement\": \"place net on G:\\u000a  chip: h\\u000a\",", "{\"file\": \"b\",", "\"placement\": null,"]);
-    assert!(page.contains("<title>a and b</title>"));
+    let all: Value = serde_json::from_str(json(&page)).unwrap();
+    assert_eq!(json!([all[0]["name"], all[1]["name"]]), json!(["a", "b"]));
+    assert_eq!(json!([all[0]["own"], all[1]["own"]]), own);
+    assert!(page.contains("<title>out/a.system.moonlet and out/b.system.moonlet</title>") && page.contains("<h1>a and b</h1>"));
 }
 
 /// Two plans of one model can load it in other pieces, but they read and return the same.
@@ -137,13 +147,22 @@ fn same_model(is: &str, becomes: &str) -> String {
 #[test]
 fn text_stays_text() {
     let system = system(PLAN);
-    let bad = "</script><img src=x onerror=alert(1)>/*SCRIPT*/<!--TITLE-->&\"";
+    let bad = "</script><img src=x onerror=alert(1)><!--&\"";
     let printed = format!("{{\"warning\": \"{bad}");
     let page = Page::new(bad, &system).unwrap().measured(bad, &printed).placement(bad).why([("nvswitch:ar1".to_string(), bad.to_string())]).html().unwrap();
     assert!(!page.contains("<img") && !page.contains("&\""));
     assert_eq!((page.matches("</script>").count(), page.matches("<script").count()), (2, 2));
-    assert!(row(&page, "\"at\": \"nvswitch:ar1\"").contains("\\u003cimg"));
+    assert!(json(&page).contains("\\u003cimg") && !json(&page).contains(['<', '>', '&']));
+    // and the script gets it as it was
+    assert_eq!(find(&data(&page), "lines", "at", "nvswitch:ar1")["why"], bad);
     assert!(page.contains("<title>&lt;/script&gt;&lt;img"));
+}
+
+/// The name and the size of a plan are there before the script runs.
+#[test]
+fn what_the_page_is_called() {
+    let page = Page::new("my.system.moonlet", &system(PLAN)).unwrap().html().unwrap();
+    assert!(page.contains("<h1>my.system.moonlet</h1><p>4 chips: 2 nodes × 2 chips. 5 lines</p>"), "{}", &page[page.find("<header>").unwrap()..][..300]);
 }
 
 /// The page may ask for nothing from outside.
@@ -172,5 +191,18 @@ fn repeated(rounds: usize) -> String {
 fn rounds(n: usize) -> Result<usize, String> {
     let system = system(&repeated(n));
     let page = Page::new("plan", &system).map_err(|e| e.to_string())?.html().unwrap();
-    Ok(data(&page).matches("\"at\": ").count())
+    Ok(data(&page)["lines"].as_array().unwrap().len())
+}
+
+/// `moonlet-cost` has facts for every round of a loop over pieces, but the page would put them next to the wrong lines.
+#[test]
+fn no_loop_over_pieces() {
+    let system = system("  chip:ld1: load x ← ext → x : {tok:8, h:4} f32 ^
+  chip:lp1: loop i:2 → y : {tok:8, h:4} f32 ^  after(chip:ld1)
+    chip:e1: silu x[tok/i, h] → y.i : {tok:8/i, h:4} f32
+    yield y.i
+  return y
+");
+    let refused = Page::new("plan", &system).and_then(|p| p.html()).unwrap_err();
+    assert!(refused.to_string().contains("the rounds of chip:lp1 make pieces of a value"), "{refused}");
 }

@@ -1,0 +1,43 @@
+/* What every device has at one moment. */
+svg text.pill { fill: var(--surface); font: 600 12px ui-monospace, Menlo, Consolas, monospace; }
+.cards { position: relative; }
+.cards .over { position: absolute; left: 0; top: 0; pointer-events: none; max-width: none; }
+.cards .inside.boxes { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
+.cards .inside.chips { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
+.cards .chip { padding: 7px 9px; }
+/* the arrows between devices run behind the words and the values */
+.cards .over { z-index: 1; }
+.cards .dots { z-index: 3; }
+.cards .chip > b, .cards .does, .cards .holds, .cards .chip > svg, .cards .shelf, .cards .stock, .cards .title { position: relative; z-index: 2; }
+.cards .chip > svg { pointer-events: none; }
+.cards .tile { pointer-events: auto; }
+.cards .chip > b, .cards .does, .cards .holds { width: fit-content; max-width: 100%; background: var(--page); padding-right: 4px; }
+.cards .link { font-weight: 400; color: var(--soft); }
+.cards .does { border: 0; margin: 2px 0 0; padding: 0; min-height: 0; height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cards .does b { display: inline; }
+.cards .holds { height: 18px; margin-bottom: 6px; }
+.pills { height: 26px; display: flex; justify-content: center; gap: 8px; white-space: nowrap; overflow: hidden; }
+.pill { background: var(--ink); color: var(--surface); border-radius: 12px; padding: 2px 11px 0 9px; height: 22px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pill svg { display: inline; vertical-align: -2px; margin-right: 5px; }
+.tile { cursor: pointer; }
+.tile .back { fill: var(--surface); stroke: none; }
+.tile svg { opacity: .45; }
+.tile.busy svg { opacity: 1; }
+.tile.busy .back { stroke: var(--ink); stroke-width: 1.2; }
+.tile.of .back { stroke-width: 2.6; }
+.tile.open .back { fill: var(--wash); stroke: var(--c0); stroke-width: 2; }
+.tile:hover .back { stroke: var(--soft); stroke-width: 1.2; }
+svg text.name { font: 11px ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: -.3px; }
+.tile.busy text.name { fill: var(--ink); font-weight: 600; }
+svg text.tag { font-size: 10.5px; font-variant-numeric: tabular-nums; border: 0; }
+svg .wire { fill: none; stroke: var(--ink); stroke-width: 1.4; }
+svg .link { fill: none; stroke: var(--ink); stroke-width: 1.6; stroke-dasharray: 4 3; opacity: .85; }
+svg .link.head { stroke-dasharray: none; opacity: 1; }
+svg rect.from { fill: var(--surface); stroke-width: 2.6; }
+svg text.from { fill: var(--ink); font-size: 11px; font-weight: 700; }
+svg .dot { fill: var(--ink); stroke: var(--surface); stroke-width: 1.5; }
+.shelf { font-size: 12px; padding: 1px 8px; margin-top: 4px; color: var(--soft); }
+.stock { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin-top: 6px; }
+.stock:empty { display: none; }
+.piece { cursor: pointer; font-size: 11px; opacity: .6; }
+.piece.busy { opacity: 1; font-weight: 700; }

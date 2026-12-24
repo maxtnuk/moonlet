@@ -16,13 +16,6 @@ function el(name, given = {}, ...inside) {
 // into how many pieces an axis is divided
 for (const D of DATA) for (const v of D.values) for (const a of v.axes) a.pieces = a.over.reduce((n, d) => n * D.digits[d][1], 1);
 
-/** What the plans are called: their files, without what is the same in all of them. */
-const NAMES = (() => {
-  if (!MANY) return [DATA[0].file];
-  const short = DATA.map(D => D.file.replace(/\/+$/, '').split('/').at(-1).replace(/\.system\.moonlet$/, ''));
-  return new Set(short).size === short.length ? short : DATA.map(D => D.file);
-})();
-
 // ---- the state of the page. Every plan has its own besides.
 
 const some = key => new Set(DATA.flatMap(D => D.lines.map(l => l[key])).filter(x => x !== null));
@@ -37,7 +30,7 @@ const T = {
   // the value whose details are open: of which plan, and its name without the number of its piece
   open: null,
 };
-/** Every plan, after start.js has made them. */
+/** Every plan, after views.js has made them. */
 const views = [];
 
 /** Draws all plans. */

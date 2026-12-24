@@ -25,6 +25,7 @@ enum_glob_use = "warn"
 
 [workspace.dependencies]
 thiserror = "2.0.21"
+serde_json = "1.0.157"
 moonlet = { path = "crates/moonlet", version = "0.1.0" }
 moonlet-split = { path = "crates/compiler/split", version = "0.1.0" }
 moonlet-runtime = { path = "crates/runtime/runtime", version = "0.1.0" }

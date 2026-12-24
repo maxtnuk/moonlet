@@ -1,0 +1,8 @@
+/* The list of keys, and the words at the pointer. */
+#keys { background: var(--surface); color: var(--ink); border: 1px solid var(--edge); border-radius: 8px; padding: 14px 18px; font-size: 13px; box-shadow: 0 6px 24px rgb(0 0 0 / .25); }
+#keys h2 + dl { margin: 6px 0 12px; }
+#keys dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; }
+#keys dd { margin: 0; }
+kbd { font: 12px ui-monospace, Menlo, Consolas, monospace; border: 1px solid var(--edge); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; }
+#tip { position: fixed; z-index: 5; pointer-events: none; background: var(--surface); border: 1px solid var(--edge); border-radius: 6px; padding: 6px 10px; font-size: 12px; max-width: 340px; box-shadow: 0 3px 12px rgb(0 0 0 / .18); }
+#tip b { display: block; }

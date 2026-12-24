@@ -21,6 +21,8 @@
 
 mod data;
 mod error;
+mod html;
+mod json;
 mod windows;
 
 pub use error::Error;
@@ -28,15 +30,7 @@ pub use error::Error;
 use data::Data;
 use moonlet::System;
 use moonlet_cost::{facts, CostModel, Fact};
-use std::collections::HashMap;
-
-const PAGE: &str = include_str!("page.html");
-const STYLE: &str = include_str!("page.css");
-const SCRIPT: &str = concat!(
-    include_str!("shapes.js"), include_str!("shared.js"),
-    "\nfunction view(D, at, plan) {\n", include_str!("page.js"), include_str!("waits.js"), include_str!("now.js"), "}\n",
-    include_str!("start.js")
-);
+use std::collections::{BTreeSet, HashMap};
 
 /// A browser draws no more lines than this in a reasonable time.
 const MOST: usize = 10_000;
@@ -105,21 +99,43 @@ pub fn side_by_side(pages: &[Page]) -> Result<String, Error> {
     if let Some((first, rest)) = all.split_first() {
         rest.iter().try_for_each(|d| first.same_model(d))?;
     }
-    let data = in_html(&format!("[{}]", all.iter().map(|d| d.json()).collect::<Vec<_>>().join(",\n")));
-    let title = escaped(&pages.iter().map(|p| p.file).collect::<Vec<_>>().join(" and "));
-    // the marks are replaced from the last one to the first, so that nothing that was put in is looked at
-    let put = |page: String, (mark, what): (&str, &str)| match page.split_once(mark) {
-        Some((before, after)) => format!("{before}{what}{after}"),
-        None => page,
+    let files: Vec<_> = pages.iter().map(|p| p.file).collect();
+    let placements = all.iter().map(Data::placement).collect::<Option<Vec<_>>>();
+    let plans: Vec<_> = all.iter().zip(names(&files)).enumerate().map(|(k, (d, name))| d.plan(name, placements.as_ref().map(|p| own(p, k)))).collect();
+    let json = serde_json::to_string(&plans).expect("texts and numbers can be JSON");
+    Ok(html::document(&plans, &json).into_string())
+}
+
+/// What the plans are called on the page: one by its file, and several without what is the same in all names, if they still differ.
+fn names(files: &[&str]) -> Vec<String> {
+    let short = |f: &&str| {
+        let last = f.trim_end_matches('/').rsplit('/').next().unwrap_or(f);
+        last.strip_suffix(".system.moonlet").unwrap_or(last).to_string()
     };
-    Ok([("/*SCRIPT*/", SCRIPT), ("/*DATA*/", &data), ("/*STYLE*/", STYLE), ("<!--TITLE-->", &title)].into_iter().fold(PAGE.to_string(), put))
+    let all: BTreeSet<String> = files.iter().map(short).collect();
+    if files.len() > 1 && all.len() == files.len() { files.iter().map(short).collect() } else { files.iter().map(|f| f.to_string()).collect() }
 }
 
-/// JSON that can stand in a `<script>`: nothing in it can end the element or begin a comment.
-fn in_html(json: &str) -> String {
-    json.replace('<', "\\u003c").replace('>', "\\u003e").replace('&', "\\u0026")
+/// The lines of placement `k` that not all of them have.
+fn own(placements: &[Vec<&str>], k: usize) -> Vec<String> {
+    placements[k].iter().filter(|l| !placements.iter().all(|p| p.contains(l))).map(|l| l.to_string()).collect()
 }
 
-fn escaped(text: &str) -> String {
-    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    #[test_case(&["out/a.system.moonlet"] => vec!["out/a.system.moonlet"]; "one keeps its file")]
+    #[test_case(&["out/a.system.moonlet", "net/b/"] => vec!["a", "b"]; "a file and a folder")]
+    #[test_case(&["x/a.system.moonlet", "y/a.system.moonlet"] => vec!["x/a.system.moonlet", "y/a.system.moonlet"]; "the same name twice")]
+    fn what_plans_are_called(files: &[&str]) -> Vec<String> {
+        names(files)
+    }
+
+    #[test]
+    fn lines_that_not_all_have() {
+        let all = [vec!["place net on G:", "chip: ffn"], vec!["place net on G:", "chip: ffn", "time: tok:4"], vec!["place net on G:"]];
+        assert_eq!([0, 1, 2].map(|k| own(&all, k)), [vec!["chip: ffn"], vec!["chip: ffn", "time: tok:4"], vec![]]);
+    }
 }

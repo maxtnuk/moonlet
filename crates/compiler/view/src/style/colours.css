@@ -1,0 +1,15 @@
+/* The colours, in the light and in the dark. */
+:root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --soft: #666666; --grid: #e7e7e7; --edge: #c2c2c2;
+  --none: #9a9a9a; --wait: #b5b5b5; --mark: #191919; --wash: #eef4fc;
+  --c0: #257de0; --c1: #f47230; --c2: #00b894; --c3: #f2a600; --c4: #ee7fac; --c5: #008a17; --c6: #6a4ce2; --c7: #ec4647;
+  --odd: #84b9f3; --even: #2370cd;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0b0b0b; --surface: #191919; --ink: #efefef; --soft: #9c9c9c; --grid: #303030; --edge: #474747;
+  --none: #7d7d7d; --wait: #5c5c5c; --mark: #efefef; --wash: #1b2735;
+  --c0: #338ced; --c1: #e76624; --c2: #00a888; --c3: #d28e05; --c4: #e24d8b; --c5: #0aac23; --c6: #9887ef; --c7: #eb6263;
+  --odd: #84b9f3; --even: #2370cd;
+}

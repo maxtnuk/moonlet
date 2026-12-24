@@ -28,6 +28,7 @@ moonlet-view.workspace = true
 
 [dev-dependencies]
 moonlet-tcp.workspace = true
+serde_json.workspace = true
 test-case.workspace = true
 
 [[bin]]

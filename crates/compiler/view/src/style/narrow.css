@@ -1,0 +1,12 @@
+/* Narrow windows, and colours that the reader has chosen. It comes last, so that it wins. */
+@media (max-width: 860px) {
+  header, nav { padding-left: 10px; padding-right: 10px; }
+  main { padding: 0 8px 20px; }
+  section { padding: 10px; }
+  #below, #below.many, .plan { grid-template-columns: minmax(0, 1fr); }
+  .details { position: static; max-height: none; }
+  /* the devices stand below each other here, and arrows would run through all of them */
+  .cards .over { display: none; }
+  nav { position: static; }
+}
+@media (forced-colors: active) { svg .bar { stroke: CanvasText; } }

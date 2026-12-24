@@ -1,0 +1,270 @@
+// The times of one plan: a row of bars for everything that a device does, the moment, and all lines as a table.
+
+const LANE = 19, BAR = 15, TOP = 26;
+const gutter = width => width < 640 ? 74 : 124;
+
+function plot(c, main) {
+  const box = el('div', { className: 'plot' });
+  $('plots').append(box);
+  box.append(said(c));
+  const W = Math.max(300, box.clientWidth), narrow = W < 640, L = gutter(W), R = 46;
+  const heights = c.rows.map(r => 20 + (r.strip.length > 1 ? 15 : 0) + r.lanes.length * LANE + 8);
+  const H = TOP + heights.reduce((a, b) => a + b, 0);
+  const svg = shape(box, 'svg', { viewBox: `0 0 ${W} ${H}`, height: H, tabindex: 0, role: 'group', 'aria-label': `Time, ${c.name}. The left and right arrow keys move the time.` });
+  const id = main ? 'wait' : 'wait2';
+  const pattern = shape(shape(svg, 'defs'), 'pattern', { id, width: 5, height: 5, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' });
+  shape(pattern, 'line', { x1: 0, y1: 0, x2: 0, y2: 5, stroke: 'var(--wait)', 'stroke-width': 1.4 });
+  const strong = shape(svg.querySelector('defs'), 'pattern', { id: `${id}-strong`, width: 5, height: 5, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' });
+  shape(strong, 'rect', { width: 5, height: 5, fill: 'var(--surface)' });
+  shape(strong, 'line', { x1: 0, y1: 0, x2: 0, y2: 5, stroke: 'var(--ink)', 'stroke-width': 3.4 });
+  const t0 = T.from * c.whole, t1 = T.to * c.whole, scale = (W - L - R) / (t1 - t0);
+  const x = t => L + (t - t0) * scale, cut = v => Math.min(W - R, Math.max(L, v));
+  ticks(svg, c, t0, t1, x, H);
+  let y = TOP, thin = 0;
+  const spots = new Map();
+  c.rows.forEach((r, n) => {
+    shape(svg, 'text', { x: 0, y: y + 13, class: 'row' }, called(r.devices));
+    y += 20;
+    if (r.strip.length > 1) {
+      for (const s of r.strip) {
+        const [a, b] = [cut(x(s.a)), cut(x(s.b))];
+        if (b - a < 0.5) continue;
+        const e = shape(svg, 'rect', { x: a, y, width: Math.max(1, b - a - 1.5), height: 12, rx: 2, class: 'strip' });
+        e.addEventListener('click', () => { const w = (s.b - s.a) * 0.04; look((s.a - w) / c.whole, (s.b + w) / c.whole); redraw(); });
+        hover(e, () => [`layer ${s.n}`, `${time(c, s.a)} to ${time(c, s.b)}. Click to zoom in.`]);
+        const word = b - a > 48 ? `layer ${s.n}` : b - a > 15 ? `${s.n}` : '';
+        if (word) shape(svg, 'text', { x: (a + b) / 2, y: y + 9.5, 'text-anchor': 'middle', class: 'in', 'font-size': 10 }, word);
+      }
+      if (!narrow) shape(svg, 'text', { x: 12, y: y + 10 }, 'layers');
+      y += 15;
+    }
+    for (const lane of r.lanes) {
+      shape(svg, 'line', { x1: L, x2: W - R, y1: y + BAR + 1.5, y2: y + BAR + 1.5, class: 'grid' });
+      shape(svg, 'text', { x: 12, y: y + 11.5 }, lane.name);
+      shape(svg, 'text', { x: W, y: y + 11.5, 'text-anchor': 'end' }, percent(lane.busy / c.total));
+      if (lane.name === DEVICE && c.overlap) waiting(svg, c, r, lane, { x, y, cut, id });
+      thin += bars(svg, c, r, n, lane, { x, y, cut, spots });
+      if (lane.name !== DEVICE) keeping(svg, c, n, lane, { x, y, cut, id });
+      y += LANE;
+    }
+    y += 8;
+  });
+  if (spots.has(`${S.row} ${S.line}`) || !main) marks(svg, c, spots, main);
+  if (main && sooner(c) && c.total / c.whole <= T.to && c.total / c.whole >= T.from) {
+    // on a narrow page there is only room for the first word: the table above has the rest
+    const e = x(c.total), all = `done, ${sooner(c)}`, words = e + all.length * 6.6 > W ? 'done' : all, left = e + words.length * 6.6 > W;
+    shape(svg, 'line', { x1: e, x2: e, y1: TOP, y2: H, class: 'end' });
+    shape(svg, 'text', { x: e + (left ? -6 : 6), y: TOP + 13, class: 'end', 'text-anchor': left ? 'end' : 'start' }, words);
+  }
+  if (main) cursor(svg, c, { x, H, L, R, W, t0, t1 });
+  return thin;
+}
+
+function said(c) {
+  const p = el('p', { className: 'said' });
+  const from = {
+    order: `Only the order is known. Every line takes one step, so the width of a bar is not a time. With the speeds of the devices (--constants) there are times.`,
+    measured: `Measured: one run of ${c.runs}, on the CPU and the loopback network of one computer. Not the times of the hardware in the topology.`,
+  }[c.id] ?? `Estimate, counted from the speeds in ${c.speeds}. Nobody measured it. Loading takes no time.` + (c.hidden === null ? '' : ` ${percent(c.hidden)} of the communication is hidden behind computing.`) + (c.overlap ? '' : ' Every device does one line after the other.');
+  if (MANY && plan) return p.append(el('b', {}, c.id === 'order' ? `${c.total} steps` : time(c, c.total)), el('span', { className: 'from' }, c.hidden === null ? '' : `${percent(c.hidden)} of the communication is hidden behind computing.`)), p;
+  p.append(el('b', {}, c.id === 'order' ? `${c.total} steps` : time(c, c.total)), el('span', { className: 'from' }, from));
+  return p;
+}
+
+function ticks(svg, c, t0, t1, x, H) {
+  const rough = (t1 - t0) / 7, ten = 10 ** Math.floor(Math.log10(rough));
+  let each = [1, 2, 5, 10].map(k => k * ten).find(k => k >= rough);
+  if (c.id === 'order') each = Math.max(1, Math.round(each));
+  for (let k = Math.ceil(t0 / each); k * each <= t1 * (1 + 1e-9); k++) {
+    shape(svg, 'line', { x1: x(k * each), x2: x(k * each), y1: TOP - 6, y2: H, class: 'grid' });
+    shape(svg, 'text', { x: x(k * each), y: 12, 'text-anchor': 'middle' }, short(c, k * each, each));
+  }
+}
+function short(c, t, each) {
+  if (c.id === 'order') return `${Math.round(t)}`;
+  const [by, name] = unit(c);
+  return `${(t * by).toFixed(Math.max(0, Math.ceil(-Math.log10(each * by) - 1e-9)))}${t === 0 ? ` ${name}` : ''}`;
+}
+
+/** The gaps in which a device computes nothing, each with the line that it waits for. */
+function waiting(svg, c, r, lane, { x, y, cut, id }) {
+  let end = 0;
+  for (const s of lane.shown) {
+    const [a, b] = [cut(x(end)), cut(x(s.a))];
+    if (s.a > end && b - a > 3) {
+      const on = waitsFor(r, s.i), w = waits(c).find(w => w.n === c.rows.indexOf(r) && w.next === s.i);
+      const e = shape(svg, 'rect', { x: a + 1, y: y + 2, width: b - a - 2, height: BAR - 4, fill: `url(#${id})`, class: `gap${w && S.wait === w ? ' of' : ''}` });
+      const words = on === null ? 'waits' : `waits for ${D.lines[on].at}`;
+      hover(e, () => [words, `${took(c, s.a - end)} until ${D.lines[s.i].at} can begin`, ...(w ? reasons(c, w).map(r => r.words) : [])]);
+      if (w && c === clock()) e.addEventListener('click', () => waitAt(w));
+      else if (on !== null) e.addEventListener('click', () => choose(on, c === clock() ? c.rows.indexOf(r) : undefined));
+      if (on !== null && b - a > words.length * 6.3 + 14) {
+        shape(svg, 'rect', { x: (a + b) / 2 - words.length * 3.1 - 3, y: y + 1, width: words.length * 6.2 + 6, height: BAR - 2, fill: 'var(--surface)', 'pointer-events': 'none' });
+        shape(svg, 'text', { x: (a + b) / 2, y: y + 11.5, 'text-anchor': 'middle', class: 'in' }, words);
+      }
+    }
+    end = Math.max(end, s.b);
+  }
+}
+
+/** The part of a communication that something waited for has a frame, and the same stripes as the gap below it. */
+function keeping(svg, c, n, lane, { x, y, cut, id }) {
+  let last = -Infinity;
+  for (const s of lane.shown) {
+    const part = blocking(c).get(`${n} ${s.i}`);
+    if (!part) continue;
+    const [a, b] = [cut(x(part[0])), cut(x(part[1])) - 1.2], w = Math.max(2.4, b - a);
+    if (x(part[1]) < cut(x(part[1])) || x(part[0]) > cut(x(part[0])) || a < last) continue;
+    last = a + w;
+    shape(svg, 'rect', { x: a, y: y + BAR - 1.5, width: w, height: 4, fill: `url(#${id}-strong)`, class: 'keeps' });
+    if (w > 5) shape(svg, 'rect', { x: a + 0.8, y: y - 0.2, width: w - 1.6, height: BAR + 2.6, rx: 2.5, class: 'keeps frame' });
+  }
+}
+
+/** Lines that are too narrow are drawn together with their neighbours of the same colour. The result is how many that are. */
+function bars(svg, c, r, n, lane, { x, y, cut, spots }) {
+  let thin = 0, group = null;
+  const flush = (free = Infinity) => {
+    if (!group) return;
+    const g = group; group = null;
+    const w = Math.max(1.5, g.b - g.a);
+    const e = shape(svg, 'rect', { x: g.a, y, width: w, height: BAR, rx: Math.min(3, w / 3), fill: g.fill, class: 'bar' });
+    if (g.all.length === 1) {
+      const { i, a, b } = g.all[0], l = D.lines[i];
+      hover(e, () => [`${l.op}  ${took(c, b - a)}`, `${l.at}, ${c.id === 'order' ? time(c, a) : `${time(c, a)} to ${time(c, b)}`}`, ...about(l), ...(c.id === 'estimate' && c.overlap && shown(l) ? [shown(l)] : [])]);
+      e.addEventListener('click', ev => { if (c === clock()) choose(i, n); else choose(i); ev.stopPropagation(); });
+      const number = T.colour === 'kind' || l[T.colour] === null ? '' : `${l[T.colour]}`;
+      const talks = l.does === 'comm', full = [number, l.op].filter(Boolean).join(' '), first = talks ? 15 : 0;
+      const word = w > full.length * 6.4 + 8 + first ? full : w > number.length * 6.5 + 6 + first ? number : '';
+      if (word) shape(svg, 'text', { x: g.a + 5 + first, y: y + 11.5, class: 'in', style: `fill:${g.ink}` }, word);
+      // the sign stands in the bar, or behind it if the bar is short and there is room
+      if (talks && w >= 14) signed(svg, l.op, g.a + (word ? 4 : (w - 11) / 2), y + 2.2, g.ink, 0.9);
+      else if (talks && free > g.b + 14) signed(svg, l.op, g.a + w + 2, y + 3, 'var(--soft)', 0.75);
+    } else {
+      const last = g.all.at(-1);
+      hover(e, () => [`${g.all.length} lines  ${took(c, last.b - g.all[0].a)}`, `${D.lines[g.all[0].i].at} to ${D.lines[last.i].at}, too short to be drawn one by one. Click to zoom in.`]);
+      e.addEventListener('click', () => { const m = (last.b - g.all[0].a) * 0.1; look((g.all[0].a - m) / c.whole, (last.b + m) / c.whole); redraw(); });
+    }
+  };
+  for (const s of lane.shown) {
+    const [p, q] = [x(s.a), x(s.b)];
+    spots.set(`${n} ${s.i}`, { a: p, b: q, y });
+    if (cut(q) - cut(p) <= 0 && (q < cut(q) || p > cut(p) || cut(p) !== p)) continue;
+    const [a, b] = [cut(p), cut(q)], [fill, ink] = colour(D.lines[s.i]);
+    const small = q - p < 3;
+    if (q - p < 1) thin++;
+    if (group && small && group.small && group.fill === fill && a - group.b < 1.5) { group.b = Math.max(group.b, b); group.all.push(s); continue; }
+    flush(a);
+    group = { a, b: small ? b : b - 1.2, fill, ink, small, all: [s] };
+  }
+  flush();
+  return thin;
+}
+
+/** Why a communication is not hidden behind computing, as moonlet-cost says it. */
+function shown(l) {
+  const e = clocks.find(c => c.exposed)?.exposed.find(e => e.at === l.at);
+  return e ? `not hidden for ${took(clocks.find(c => c.exposed), e.seconds)}: ${e.why}` : null;
+}
+
+function about(l) {
+  const out = [];
+  if (l.layer !== null || l.piece !== null) out.push([l.layer !== null && `layer ${l.layer}`, l.piece !== null && `piece ${l.piece}`].filter(Boolean).join(', '));
+  out.push(l.does === 'comm' ? moved(l) : `makes ${size(l.bytes)} on each ${DEVICE}`);
+  return out;
+}
+
+/** The chosen line, and what it waits for. */
+function marks(plot, c, spots, main) {
+  if (S.line === null) return;
+  const svg = shape(plot, 'g', main ? { class: 'marks' } : {});
+  const rows = main ? [S.row] : c.rows.map((_, k) => k);
+  c.rows.forEach((_, n) => {
+    const s = spots.get(`${n} ${S.line}`);
+    if (!s || s.b < 0) return;
+    const width = plot.viewBox.baseVal.width, [L, R] = [gutter(width), width - 46];
+    if (s.b < L || s.a > R) return;
+    const [a, b] = [Math.max(L, s.a), Math.min(R, s.b)];
+    shape(svg, 'rect', { x: a - 1.5, y: s.y - 1.5, width: Math.max(3, b - a + 1.8), height: BAR + 3, rx: 4, class: 'chosen' });
+    if (!rows.includes(n) || s.a < L) return;
+    for (const p of D.lines[S.line].after) {
+      const from = spots.get(`${n} ${p}`);
+      if (!from || from.b < L) continue;
+      const [y1, y2] = [from.y + BAR / 2, s.y + BAR / 2], bend = Math.max(10, Math.min(60, (s.a - from.b) / 2));
+      if (y1 === y2 && s.a - from.b < 6) continue;
+      shape(svg, 'path', { d: y1 === y2 ? `M${from.b} ${y1 - BAR / 2} q${(s.a - from.b) / 2} -14 ${s.a - from.b} 0` : `M${from.b} ${y1} C${from.b + bend} ${y1} ${s.a - bend} ${y2} ${s.a} ${y2}`, class: 'after' });
+      shape(svg, 'circle', { cx: from.b, cy: y1 === y2 ? y1 - BAR / 2 : y1, r: 2.5, fill: 'var(--mark)' });
+    }
+  });
+}
+
+function cursor(svg, c, { x, H, L, R, W, t0, t1 }) {
+  const g = shape(svg, 'g', { id: 'cursor' });
+  const line = shape(g, 'line', { y1: 18, y2: H, class: 'now' });
+  const back = shape(g, 'rect', { y: 1, height: 17, rx: 3, class: 'head' }), word = shape(g, 'text', { y: 13, 'text-anchor': 'middle', class: 'headtext' });
+  const area = shape(svg, 'rect', { x: L, y: 0, width: W - L - R, height: TOP - 4, class: 'axis' });
+  put = () => {
+    const at = x(T.now), inside = at >= L - 0.5 && at <= W - R + 0.5, says = time(c, T.now), w = says.length * 6.2 + 12;
+    g.setAttribute('visibility', inside ? 'visible' : 'hidden');
+    line.setAttribute('x1', at); line.setAttribute('x2', at);
+    const mid = Math.min(W - w / 2, Math.max(w / 2, at));
+    back.setAttribute('x', mid - w / 2); back.setAttribute('width', w);
+    word.setAttribute('x', mid); word.textContent = says;
+  };
+  put();
+  const to = ev => {
+    const r = svg.getBoundingClientRect(), at = (ev.clientX - r.left) * W / r.width;
+    T.now = Math.min(t1, Math.max(t0, t0 + (at - L) / (W - L - R) * (t1 - t0)));
+    move();
+  };
+  area.addEventListener('pointerdown', ev => { area.setPointerCapture(ev.pointerId); to(ev); area.onpointermove = to; });
+  area.addEventListener('pointerup', () => { area.onpointermove = null; });
+  svg.addEventListener('click', ev => { if (ev.target === svg) to(ev); });
+  svg.addEventListener('wheel', ev => {
+    const side = ev.shiftKey && !ev.deltaX ? ev.deltaY : ev.deltaX;
+    if (!ev.ctrlKey) {
+      if (Math.abs(side) <= Math.abs(ev.deltaY) && !ev.shiftKey) return;
+      ev.preventDefault();
+      return glide(side * [1, 16, W][ev.deltaMode] / (W - L - R));
+    }
+    ev.preventDefault();
+    const r = svg.getBoundingClientRect(), at = ((ev.clientX - r.left) * W / r.width - L) / (W - L - R);
+    zoom(ev.deltaY > 0 ? 1.25 : 0.8, T.from + Math.min(1, Math.max(0, at)) * (T.to - T.from));
+  }, { passive: false });
+}
+let put = () => {};
+/** The frame around a line that was clicked goes away when the time is another one. */
+function unmarked() {
+  if (S.line === null) return;
+  const at = clock().rows[S.row]?.when.get(S.line);
+  if (at && T.now >= at[0] && T.now <= at[1]) return;
+  S.line = null;
+  $('plots').querySelector('.marks')?.remove();
+}
+
+function draw() {
+  $('plots').replaceChildren();
+  unmarked();
+  const c = clock(), thin = plot(c, true);
+  waited(c);
+  if (T.other >= 0 && T.other !== T.clock) plot(clocks[T.other], false);
+  const loads = c.id === 'measured' ? 0 : D.lines.filter(l => l.does === 'load').length;
+  $('notes').textContent = [
+    thin && `${thin === 1 ? '1 bar is' : `${thin} bars are`} shorter than one dot of the screen at this zoom, and drawn wider.`,
+    loads && `${loads === 1 ? '1 load is' : `${loads} loads are`} not drawn in “${c.name}”: loading takes no time there.`,
+  ].filter(Boolean).join(' ');
+  if (scene?.c === c) moment(); else layout();
+}
+
+/** All lines, as a table. */
+function table() {
+  const c = clock(), t = el('table'), head = el('tr');
+  for (const h of ['line', 'instruction', 'layer', 'piece', 'devices', 'begins', 'takes', 'waits for']) head.append(el('th', {}, h));
+  t.append(head);
+  D.lines.forEach((l, i) => c.spans[i].forEach(s => {
+    const tr = el('tr'), number = x => el('td', { className: 'number' }, x);
+    tr.append(el('td', {}, l.at), el('td', {}, l.op), number(l.layer ?? ''), number(l.piece ?? ''), el('td', {}, called(s[2]).replace(', the same', '')), number(time(c, s[0])), number(took(c, s[1] - s[0])), el('td', {}, l.after.map(a => D.lines[a].at).slice(0, 4).join(', ') + (l.after.length > 4 ? ', …' : '')));
+    t.append(tr);
+  }));
+  return t;
+}

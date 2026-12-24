@@ -98,3 +98,9 @@ function waited(c) {
   why.append('.');
   box.append(why);
 }
+
+/** The part of the time in which the devices wait, or null if this clock does not say it. */
+function waitingPart() {
+  const c = clock();
+  return c.id === 'estimate' && c.overlap ? waits(c).reduce((n, w) => n + (w.b - w.a) * c.rows[w.n].devices.length, 0) / COUNT / c.total : null;
+}

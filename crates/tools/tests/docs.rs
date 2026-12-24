@@ -5,6 +5,7 @@
 mod common;
 
 use common::{folder, python_has, MOONLET};
+use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -274,22 +275,24 @@ struct Shown {
 impl Shown {
     /// The plans of a page.
     fn all(html: &str) -> Vec<Shown> {
-        html.split("\"lines\": [\n").skip(1).map(Shown::new).collect()
+        let json = html.split_once("type=\"application/json\">").unwrap().1.split_once("</script>").unwrap().0;
+        serde_json::from_str::<Vec<Value>>(json).unwrap().iter().map(Shown::new).collect()
     }
 
-    /// `html` begins with the lines of the plan.
-    fn new(html: &str) -> Shown {
-        let html = html.split("\"measured\": ").next().unwrap();
-        let clocks = html.split_once("\"clocks\": [\n").unwrap().1;
-        let clock = clocks.lines().find(|l| l.contains("\"id\": \"estimate\"")).unwrap_or_else(|| clocks.lines().next().unwrap());
+    fn new(plan: &Value) -> Shown {
+        let of = |x: &Value, key: &str| x[key].as_array().unwrap().clone();
+        let (lines, clocks) = (of(plan, "lines"), of(plan, "clocks"));
+        let clock = clocks.iter().find(|c| c["id"] == "estimate").unwrap_or(&clocks[0]);
+        let text = |l: &Value| l["text"].as_str().unwrap().to_string();
         // a span is `[start, end, [devices]]`, and a line has a list of them
-        let span = |t: &str| t.strip_suffix(", ").filter(|t| !t.contains(']'))?.split_once(", ").map(|(a, b)| (a.parse().unwrap(), b.parse().unwrap()));
-        let spans = clock.split_once("\"spans\": [").unwrap().1.split("[[").skip(1).map(|l| l.split('[').filter_map(span).collect());
-        let texts: Vec<(&str, &str)> = html.lines().filter_map(|l| l.split_once("\"text\": \"")?.1.split_once("\", \"op\"")).collect();
-        let computes = texts.iter().filter(|(_, rest)| rest.contains("\"does\": \"compute\"")).map(|(t, _)| t.to_string()).collect();
-        let lines: Vec<_> = texts.iter().map(|(t, _)| t.to_string()).zip(spans).collect();
-        assert!(!lines.is_empty() && lines.iter().all(|(_, s): &(_, Vec<_>)| !s.is_empty()), "{clock}");
-        Shown { steps: clock.contains("\"id\": \"order\""), lines, computes }
+        let spans = |all: &Value| all.as_array().unwrap().iter().map(|s| (s[0].as_f64().unwrap(), s[1].as_f64().unwrap())).collect();
+        let runs: Vec<_> = lines.iter().map(text).zip(of(clock, "spans").iter().map(spans)).collect();
+        assert!(!runs.is_empty() && runs.iter().all(|(_, s): &(_, Vec<_>)| !s.is_empty()), "{clock}");
+        Shown {
+            steps: clock["id"] == "order",
+            lines: runs,
+            computes: lines.iter().filter(|l| l["does"] == "compute").map(text).collect(),
+        }
     }
 
     /// The lines that run at a moment such as `step 2` or `3.2 µs`.
@@ -368,7 +371,11 @@ fn files_here(dir: &Path) -> Vec<PathBuf> {
 
 #[test]
 fn what_a_moment_says() {
-    let html = |id: &str| format!("\"lines\": [\n{{\"at\": \"m1\", \"text\": \"chip:m1: matmul x[tok] → y : {{tok:8}}\", \"op\": 0, \"does\": \"compute\"}},\n{{\"text\": \"bus:sd1: send y → z : {{tok:8}}\", \"op\": 0}}\n],\n\"clocks\": [\n{{\"id\": \"{id}\", \"spans\": [[[0, 1, [0, 1]], [2, 3, [2]]], [[1, 2, [0, 1, 2]]]]}}\n],\n");
+    let lines = json!([{"text": "chip:m1: matmul x[tok] → y : {tok:8}", "does": "compute"}, {"text": "bus:sd1: send y → z : {tok:8}", "does": "comm"}]);
+    let html = |id: &str| {
+        let clocks = json!([{"id": id, "spans": [[[0, 1, [0, 1]], [2, 3, [2]]], [[1, 2, [0, 1, 2]]]]}]);
+        format!("<script type=\"application/json\">{}</script>", json!([{"lines": lines, "clocks": clocks}]))
+    };
     let wrong = |text: &str, id: &str| wrong_moments(text, &Shown::all(&html(id))).len();
     // on some devices the first line runs later
     assert_eq!(["- **step 1**: `chip:m1` makes `y`, `tok:8`", "- **step 3**: `matmul`", "- **step 1** and **step 2**: `chip:m1`, `bus:sd1`", "**bold** and `other`"].map(|t| wrong(t, "order")), [0; 4]);
