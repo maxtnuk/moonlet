@@ -1,15 +1,15 @@
 //! What one device does: a [`DeviceProgram`] with its [`Step`]s and [`Values`].
 //!
-//! `groups` says who takes part in a line, `text` reads and writes a program, and `plan` which device runs which one. The last two read their files
+//! `groups` says who takes part in a line, `text` reads and writes a program, and `list` which device runs which one. The last two read their files
 //! with `lines`.
 
 mod groups;
 mod lines;
-mod plan;
+mod list;
 mod text;
 mod uses;
 
-pub use plan::{PlanLine, RunPlan};
+pub use list::{DeviceLine, DeviceList};
 pub use uses::Reads;
 
 use crate::{Crew, Error, Fingerprint, Machine};

@@ -13,7 +13,7 @@ program
   return x
 ";
 let files = moonlet_split::split(system).unwrap();
-assert_eq!(files.keys().collect::<Vec<_>>(), ["p0.prog", "run.plan", "system.moonlet"]);
+assert_eq!(files.keys().collect::<Vec<_>>(), ["devices.txt", "p0.prog", "system.moonlet"]);
 assert_eq!(moonlet_split::join(&files).unwrap(), system);
 ```
 

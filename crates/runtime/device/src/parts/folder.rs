@@ -1,7 +1,7 @@
 //! The folder that `moonlet split` writes.
 
 use crate::Error;
-use moonlet_split::{Files, PLAN, PROGRAM, SYSTEM};
+use moonlet_split::{Files, DEVICES, PROGRAM, SYSTEM};
 use std::path::Path;
 
 /// The name that `moonlet split` once gave to the copy of the system.
@@ -14,13 +14,16 @@ pub fn read_folder(dir: &str) -> Result<Files, Error> {
     for e in std::fs::read_dir(dir).map_err(of_dir)? {
         let e = e.map_err(of_dir)?;
         let name = e.file_name().to_string_lossy().into_owned();
-        if name == SYSTEM || name == PLAN || name.ends_with(PROGRAM) {
+        if name == SYSTEM || name == DEVICES || name.ends_with(PROGRAM) {
             files.insert(name, std::fs::read_to_string(e.path()).map_err(|error| Error::Io { path: e.path(), error })?);
         }
     }
     let old = Path::new(dir).join(OLD_SYSTEM);
     if !files.contains_key(SYSTEM) && old.exists() {
         return Err(Error::OldFolder { dir: dir.to_string(), found: OLD_SYSTEM, old });
+    }
+    if !files.contains_key(DEVICES) && files.contains_key(SYSTEM) && files.keys().any(|f| f.ends_with(PROGRAM)) {
+        return Err(Error::NoDevices { dir: dir.to_string(), system: Path::new(dir).join(SYSTEM) });
     }
     Ok(files)
 }
@@ -53,6 +56,17 @@ pub fn write_folder(dir: impl AsRef<Path>, files: &Files) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Without this file, which had another name once, the folder is no mystery but has to be made again.
+    #[test]
+    fn a_folder_without_the_list_of_devices() {
+        let dir = std::env::temp_dir().join(format!("moonlet-no-devices-{}", std::process::id()));
+        let files = Files::from([SYSTEM, "p0.prog", "old.txt"].map(|f| (f.to_string(), String::new())));
+        write_folder(&dir, &files).unwrap();
+        let said = read_folder(dir.to_str().unwrap()).map_err(|e| e.to_string());
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(said.unwrap_err().ends_with(&format!("Split the plan again: moonlet split {}", dir.join(SYSTEM).display())));
+    }
 
     #[test]
     fn a_folder_that_exists_is_left_as_it_is() {

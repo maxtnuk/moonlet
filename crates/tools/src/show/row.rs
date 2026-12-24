@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use moonlet::memory::Piece;
 use moonlet::{Axis, BinaryName, Body, Digit, Instr, Name, Placed, Rounds, Size, Type, Value, ValueName};
 use moonlet::ops::Kind;
-use moonlet_split::{DeviceProgram, Machine, PlanLine, Step, Values};
+use moonlet_split::{DeviceProgram, Machine, DeviceLine, Step, Values};
 
 /// The rounds and the lines of a loop, or `None` for another line.
 pub fn rounds(p: &Placed) -> Option<(&Rounds, &Body)> {
@@ -15,7 +15,7 @@ pub fn rounds(p: &Placed) -> Option<(&Rounds, &Body)> {
 
 /// A device of the run and its program.
 pub struct Device<'a> {
-    pub plan: &'a PlanLine,
+    pub line: &'a DeviceLine,
     pub program: &'a DeviceProgram,
     /// Its number within a program with a name.
     pub local: usize,
@@ -150,15 +150,15 @@ impl Row<'_> {
 }
 
 impl<'a> Device<'a> {
-    pub fn new(plan: &'a PlanLine, program: &'a DeviceProgram) -> Result<Device<'a>, Error> {
-        Ok(Device { local: program.local(plan.device)?, plan, program, values: program.values() })
+    pub fn new(line: &'a DeviceLine, program: &'a DeviceProgram) -> Result<Device<'a>, Error> {
+        Ok(Device { local: program.local(line.device)?, line, program, values: program.values() })
     }
 
     pub fn row(&self, step: &'a Step) -> Result<Row<'a>, Error> {
         let (i, m) = (&step.placed.instr, &self.program.machine);
         // the sender of a `move` has a line of another program, whose owners are devices of that one
         let makes = step.section == self.program.section && m.holds(&i.out.ty.owner, self.local)?;
-        let group = self.program.members_with(step, self.plan.device, &self.values)?;
+        let group = self.program.members_with(step, self.line.device, &self.values)?;
         let row = Inside { machine: m, values: &self.values }.row(&step.placed, &step.reads(), makes, group)?;
         Ok(Row { op: if step.receives && !matches!(i.op.kind(), Kind::Move { .. }) { "recv" } else { row.op }, ..row })
     }
@@ -173,7 +173,7 @@ impl<'a> Device<'a> {
 
     /// A line of a round. All devices of the loop do it (LP5).
     pub fn inner<'b>(&self, p: &'b Placed, round: &Inside<'_, 'b>) -> Result<Row<'b>, Error> {
-        let group = self.program.group_with(&p.instr, self.plan.device, round.values)?;
+        let group = self.program.group_with(&p.instr, self.line.device, round.values)?;
         round.row(p, &p.instr.reads(), true, group)
     }
 
@@ -263,14 +263,14 @@ fn whole(s: Size) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use moonlet_split::{split, RunPlan};
+    use moonlet_split::{split, DeviceList};
     use test_case::test_case;
 
     /// What the last line makes on device 1 of 4, and which cells it has.
     fn last(lines: &str) -> (String, u64, Vec<String>) {
         let files = split(&format!("topology\n  level chip device\n  level node = chip × 4  nvswitch bw=900\n\nprogram\n{lines}  return x\n")).unwrap();
-        let (plan, program) = (RunPlan::parse("plan", &files["run.plan"]).unwrap(), DeviceProgram::parse("p", &files["p0.prog"]).unwrap());
-        let d = Device::new(&plan.devices[1], &program).unwrap();
+        let (list, program) = (DeviceList::parse("devices.txt", &files["devices.txt"]).unwrap(), DeviceProgram::parse("p", &files["p0.prog"]).unwrap());
+        let d = Device::new(&list.devices[1], &program).unwrap();
         let row = d.row(program.steps.last().unwrap()).unwrap();
         (row.values[0].shape.clone(), row.values[0].bytes, d.cells().unwrap())
     }

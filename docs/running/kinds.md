@@ -19,8 +19,8 @@ examples/prep-2-chips.system.moonlet: 7 instructions, 0 violations, 0 notes
   program train on chip[0..1] sends nothing
 {"files": 1, "instrs": 7, "parse_errors": 0, "differ": 0, "violations": {"n": 0, "rules": {}}, "notes": {"n": 0, "rules": {}}}
 $ moonlet split examples/prep-2-chips.system.moonlet -o prep-parts
-prep-parts: p0.prog p1.prog run.plan system.moonlet
-$ grep device prep-parts/run.plan
+prep-parts: devices.txt p0.prog p1.prog system.moonlet
+$ grep ^device prep-parts/devices.txt
 device 0 chip chip:0 runs p0
 device 1 chip chip:1 runs p0
 device 2 cpu cpu:0 runs p1

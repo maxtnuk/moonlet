@@ -211,7 +211,7 @@ fn case(name: &str, text: &str) -> Case {
     let sys = SystemFile::parse(name, text).unwrap();
     let returned = sys.sections.iter().find_map(|s| s.program.instrs.iter().map(|p| &p.instr.out).find(|v| s.returns.contains(&v.name))).unwrap();
     let parts = split(&dir, text);
-    let devices = std::fs::read_to_string(parts.join("run.plan")).unwrap().lines().filter(|l| l.starts_with("device ")).count();
+    let devices = std::fs::read_to_string(parts.join("devices.txt")).unwrap().lines().filter(|l| l.starts_with("device ")).count();
     Case { name: name.to_string(), shape: whole_shape(&returned.ty).unwrap(), returns: returned.name.to_string(), dir, parts, inputs, matrices, devices }
 }
 
@@ -253,7 +253,7 @@ impl Case {
     /// The command for one device: its executable, or the interpreter.
     fn device(&self, device: usize, built: bool, results: &str) -> Command {
         let mut c = if built {
-            let plan = std::fs::read_to_string(self.parts.join("run.plan")).unwrap();
+            let plan = std::fs::read_to_string(self.parts.join("devices.txt")).unwrap();
             let line = plan.lines().find(|l| l.starts_with(&format!("device {device} ")));
             // a device that does not exist gets the first program
             Command::new(self.dir.join("built").join(line.map_or("p0", |l| l.rsplit(' ').next().unwrap())))

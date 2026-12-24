@@ -1,7 +1,7 @@
 //! The errors of this crate. An error whose text already contains that of another one does not give it as its
 //! [`source`](std::error::Error::source), so a chain of errors never says anything twice.
 
-use crate::{Fingerprint, PLAN, PROGRAM, SYSTEM};
+use crate::{Fingerprint, DEVICES, PROGRAM, SYSTEM};
 use moonlet::error::{GroupError, ParseError, TopologyError, UnrollError};
 use moonlet::verify::SystemFinding;
 use moonlet::{Digit, InstrRef, Name, Split, ValueName};
@@ -38,17 +38,17 @@ pub enum Error {
     Fingerprint { text: String },
     #[error("{file} is missing")]
     Missing { file: &'static str },
-    /// The plan names a program that is not there.
-    #[error("{PLAN} needs {program}{PROGRAM}, which is missing")]
+    /// The list of the devices names a program that is not there.
+    #[error("{DEVICES} needs {program}{PROGRAM}, which is missing")]
     NeedsProgram { program: Name },
     /// Files of different systems.
     #[error("{file} belongs to another plan: it has the fingerprint {found}, {SYSTEM} has {source_of_system}")]
     Mixed { file: String, found: Fingerprint, source_of_system: Fingerprint },
-    /// A device program that does not fit the system or the plan. The reason names the file.
+    /// A device program that does not fit the system or the list of the devices. The reason names the file.
     #[error("{reason}")]
     Program { file: String, reason: String },
-    /// The plan does not have every device once and in order. `found` is what it has at `device`.
-    #[error("{PLAN} must have the devices 0 … {last} once each, in order, with their {with}; at device {device} it has {found}")]
+    /// The list does not have every device once and in order. `found` is what it has at `device`.
+    #[error("{DEVICES} must have the devices 0 … {last} once each, in order, with their {with}; at device {device} it has {found}")]
     Plan { last: usize, with: &'static str, device: usize, found: String },
     /// The values of one device are not those that it should have.
     #[error("device {device} ({program}{PROGRAM}): {reason}")]

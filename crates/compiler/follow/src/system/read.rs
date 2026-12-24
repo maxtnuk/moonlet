@@ -4,7 +4,7 @@ use moonlet::{Instr, InstrRef, Loaded, System, ValueName};
 use moonlet::dtype::Precision;
 use moonlet::ops::{Instructions, Kind};
 use moonlet_same::Whole;
-use moonlet_split::{DeviceProgram, RunPlan};
+use moonlet_split::{DeviceProgram, DeviceList};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use crate::Error;
 use crate::cells::number::number_of;
@@ -66,8 +66,8 @@ impl Program {
         let system = system.clone().unroll()?;
         let whole = Whole::of(&system, known)?;
         let files = moonlet_split::split_with(&system.to_string(), known)?;
-        let plan = RunPlan::parse(moonlet_split::PLAN, &files[moonlet_split::PLAN])?;
-        let programs = plan.devices.iter().map(|l| {
+        let list = DeviceList::parse(moonlet_split::DEVICES, &files[moonlet_split::DEVICES])?;
+        let programs = list.devices.iter().map(|l| {
             let name = format!("{}{}", l.program, moonlet_split::PROGRAM);
             DeviceProgram::parse_with(&name, &files[&name], known)
         });

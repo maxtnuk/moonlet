@@ -237,7 +237,7 @@ fn the_programs_go_to_output_too() {
     let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap();
     assert_eq!(moonlet(&dir, "compile b").0, 0);
     let split = "split b/output/ffn.system.moonlet";
-    let says = |to: &str| format!("{to}: p0.prog run.plan system.moonlet\n");
+    let says = |to: &str| format!("{to}: devices.txt p0.prog system.moonlet\n");
     for _ in 0..2 {
         assert_eq!(moonlet(&dir, split), (0, says("b/output/ffn.parts"), String::new()));
     }

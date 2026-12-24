@@ -3,7 +3,7 @@
 use crate::StepsError;
 use moonlet::{Name, ParseError};
 use moonlet_runtime::{AssembleError, CodecError, NpyError, Reason};
-use moonlet_split::{Fingerprint, SYSTEM};
+use moonlet_split::{Fingerprint, DEVICES, SYSTEM};
 use moonlet_tcp::TcpError;
 use std::io;
 use std::path::PathBuf;
@@ -68,7 +68,10 @@ pub enum Error {
     Files { dir: String, error: Box<moonlet_split::Error> },
     #[error(transparent)]
     Parse(#[from] ParseError),
-    #[error("{dir}: made by an older moonlet split: it has {found} instead of {SYSTEM}. Split it again: moonlet split {} -o <new folder>", .old.display())]
+    /// It can be from an older `moonlet split` too, which gave the file another name.
+    #[error("{dir}: there is no {DEVICES}, which says which program each device runs. An older moonlet split called it something else. Split the plan again: moonlet split {}", .system.display())]
+    NoDevices { dir: String, system: PathBuf },
+    #[error("{dir}: made by an older moonlet split: it has {found} instead of {SYSTEM}. Split it again: moonlet split {}", .old.display())]
     OldFolder { dir: String, found: &'static str, old: PathBuf },
     #[error("the program of this device gave {found} values, but returns {expected}")]
     Results { found: usize, expected: usize },

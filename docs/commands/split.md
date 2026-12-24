@@ -4,9 +4,9 @@
 
 ```console
 $ moonlet split examples/matmul-2-chips.system.moonlet -o parts
-parts: p0.prog run.plan system.moonlet
-$ cat parts/run.plan
-moonlet run plan (provisional)
+parts: devices.txt p0.prog system.moonlet
+$ cat parts/devices.txt
+moonlet devices (provisional)
 source fnv1a64:07bca1330a6790a1
 device 0 chip:0 runs p0
 device 1 chip:1 runs p0
@@ -23,7 +23,7 @@ moonlet split: one program for each device
 usage:
   moonlet split <plan> [-o <new folder>]
 
-  -o <new folder>  where the programs go, with a copy of the plan, and run.plan, which says who runs what
+  -o <new folder>  where the programs go, with a copy of the plan, and devices.txt, which says which device runs which
 
 Devices that do the same share one program.
 Without -o, the folder is output/<name of the plan>.parts next to the plan. It is replaced when it is made again, but not if somebody changed it.
@@ -37,7 +37,7 @@ Without -o, the folder is output/<name of the plan>.parts next to the plan. It i
 |---|---|
 | `system.moonlet` | a copy of the plan, byte for byte. If it has [loops over layers](../placements/loops.md), they are written out |
 | `<name>.prog` | a device program. Devices that do the same share one file |
-| `run.plan` | which device runs which program |
+| `devices.txt` | which device runs which program |
 
 `moonlet check`, `show` and `run` accept a folder only if fingerprints, levels and definitions agree, every device has the lines and values that the plan says, and the programs together give `system.moonlet` byte for byte.
 
@@ -56,7 +56,7 @@ program file = "moonlet device program (provisional)" newline
                ("op " definition newline)*                                          those of the plan (1.5)
                newline "program" newline ("  " step newline)* ["  return " value (", " value)* newline]
 step         = program line of 1.2; in a send, "recv" replaces "send" on the devices that receive
-plan file    = "moonlet run plan (provisional)" newline "source " fingerprint newline (device newline)+
+devices.txt  = "moonlet devices (provisional)" newline "source " fingerprint newline (device newline)+
 device       = "device " number [" " kind] (" " level ":" number)+ " runs " name    every device once, in the order of their numbers;
                                                                                     the kind if the programs of the plan have names
 fingerprint  = "fnv1a64:" 16 hexadecimal digits, lower case
@@ -67,6 +67,6 @@ fingerprint  = "fnv1a64:" 16 hexadecimal digits, lower case
 - **Memories.** The `memory` lines are those of the topology. The devices share a memory of a larger group equally: with `levels core × 4`, each may use 4 GiB of `memory dram of chip  dram size=16GiB`.
 - **Which device has which line.** Compute and collective instructions are on the devices that hold the result: all, unless the type names owners (`@node:0`). `send` is on the devices at `from`, and `recv`, with the same instruction name, on those at `to`. `return` is on the devices that hold the value.
 - **Lines are those of the plan,** so a device finds its piece, its group and its peer from the line, the levels and its own coordinates. A group are the devices that differ only in the digits that are reduced or gathered, in the order of their numbers. `order=` counts in that order. A device that a stage does not list keeps its value.
-- **Named programs** ([SPEC 1.4](../../SPEC.md#14-several-programs-in-one-file-provisional)). Instead of `levels` and `split` lines there is `section <name>`, and one line for each program of the plan: `devices train on chip 0 1  levels chip × 2`. `run.plan` has the kind of each device (`device 2 cpu cpu:0 runs p1`). A `move` is in the programs of the receivers, and with the name of its program in front in that of the sender.
+- **Named programs** ([SPEC 1.4](../../SPEC.md#14-several-programs-in-one-file-provisional)). Instead of `levels` and `split` lines there is `section <name>`, and one line for each program of the plan: `devices train on chip 0 1  levels chip × 2`. `devices.txt` has the kind of each device (`device 2 cpu cpu:0 runs p1`). A `move` is in the programs of the receivers, and with the name of its program in front in that of the sender.
 - **`after`** is unchanged. It can name an instruction that the device does not have, and the device does not wait for that.
-- **Order.** The lines of every program are in the order of the plan ([SPEC 1.2](../../SPEC.md#12-the-system-file)), so blocking communication cannot deadlock. A runtime that overlaps work must keep the order of communication in some other way.
+- **Order.** `devices.txt` says nothing about it: all devices start together. A line waits for those in its `after(…)`, and the lines of every program stand in one order that does so, that of the plan ([SPEC 1.2](../../SPEC.md#12-the-system-file)), so blocking communication cannot deadlock. A runtime that overlaps work must keep the order of communication in some other way.

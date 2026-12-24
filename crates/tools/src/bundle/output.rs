@@ -2,7 +2,7 @@
 //! is called again, but not if somebody changed it. For that, a small file has the fingerprints of what the command wrote.
 
 use super::folder::{above, inside};
-use moonlet_split::Fingerprint;
+use moonlet_split::{Fingerprint, SYSTEM};
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -87,6 +87,9 @@ impl Target {
 
     /// The folder that a command makes from a plan, or from a folder of `split`: next to it if that is in `output` already.
     pub fn made_from(system: &str, command: &'static str, end: &str) -> Target {
+        // the plan in a folder of `split` has the name of the folder
+        let of_split = Path::new(system).file_name().is_some_and(|f| f == SYSTEM) && above(system) != ".";
+        let system = if of_split { &above(system) } else { system };
         let (folder, file) = (above(system), system.trim_end_matches('/').rsplit('/').next().unwrap_or(system));
         let name = [".system.moonlet", PARTS].iter().find_map(|e| file.strip_suffix(e)).filter(|n| !n.is_empty()).unwrap_or(file);
         let there = Path::new(&folder).canonicalize().is_ok_and(|p| p.file_name().is_some_and(|n| n == OUTPUT));
@@ -276,7 +279,7 @@ mod tests {
     #[test_case("a/output/x.system.moonlet" => "a/output/x.built"; "a plan that compile wrote")]
     #[test_case("a/output/x.parts/" => "a/output/x.built"; "what split wrote from it")]
     #[test_case("a/parts" => "a/output/parts.built"; "another folder of split")]
-    #[test_case("a/system.moonlet" => "a/output/system.moonlet.built"; "a plan without a name")]
+    #[test_case("a/parts/system.moonlet" => "a/output/parts.built"; "the plan in it")]
     fn where_it_goes(system: &str) -> String {
         let dir = folder(&format!("where-{}", system.replace('/', "-")));
         fs::create_dir_all(dir.join("a/output")).unwrap();

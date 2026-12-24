@@ -1,10 +1,10 @@
 # Make one program for each device
 
-`moonlet split` writes what each device has to do. Both chips of the example, the product of [Read a plan](../plan.md), do the same, so there is one program. In a pipeline there are several. `run.plan` says which device runs which.
+`moonlet split` writes what each device has to do. Both chips of the example, the product of [Read a plan](../plan.md), do the same, so there is one program. In a pipeline there are several. `devices.txt` says which device runs which.
 
 ```console
 $ moonlet split examples/matmul-2-chips.system.moonlet -o parts
-parts: p0.prog run.plan system.moonlet
+parts: devices.txt p0.prog system.moonlet
 $ cat parts/p0.prog
 moonlet device program (provisional)
 source fnv1a64:07bca1330a6790a1
@@ -16,8 +16,8 @@ program
   chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} f64 +chip  after(chip:ld1, chip:ld2)
   nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {tok:8, ffn:16} f64 ^  after(chip:m1)
   return y
-$ cat parts/run.plan
-moonlet run plan (provisional)
+$ cat parts/devices.txt
+moonlet devices (provisional)
 source fnv1a64:07bca1330a6790a1
 device 0 chip:0 runs p0
 device 1 chip:1 runs p0

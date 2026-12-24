@@ -11,7 +11,7 @@ mod row;
 use crate::error::Error;
 use moonlet::verify::{Filled, FilledLoop, Use};
 use moonlet::{InstrRef, Layer, Name, SystemFile, ValueName};
-use moonlet_split::{DeviceProgram, Files, PlanLine, RunPlan, PLAN, PROGRAM, SYSTEM};
+use moonlet_split::{DeviceProgram, Files, DeviceLine, DeviceList, DEVICES, PROGRAM, SYSTEM};
 use std::collections::{BTreeMap, HashMap};
 use crate::text::{at, listed, named, size, spans, wrap};
 
@@ -25,14 +25,14 @@ struct Shown {
     /// The file that was given.
     file: String,
     system: SystemFile,
-    devices: Vec<PlanLine>,
+    devices: Vec<DeviceLine>,
     programs: BTreeMap<Name, DeviceProgram>,
 }
 
 /// The tables for a system with its device programs: of one device, or of all together. At most `w` wide, if the names allow it. `file` is
 /// for errors and the title.
 pub fn run(file: &str, files: &Files, device: Option<usize>, w: usize) -> Result<String, Error> {
-    let devices = RunPlan::parse(PLAN, &files[PLAN])?.devices;
+    let devices = DeviceList::parse(DEVICES, &files[DEVICES])?.devices;
     let mut programs = BTreeMap::new();
     for d in &devices {
         if !programs.contains_key(&d.program) {
@@ -89,7 +89,7 @@ fn moment(filled: &Filled, step: usize) -> Option<String> {
 }
 
 /// `train  chip:1`: the program of the system, if it has a name, and where the device is.
-fn name(d: &PlanLine, p: &DeviceProgram) -> String {
+fn name(d: &DeviceLine, p: &DeviceProgram) -> String {
     let program = p.section.iter().map(|n| n.to_string());
     program.chain(d.coords.iter().map(|c| c.to_string())).collect::<Vec<_>>().join(" ")
 }

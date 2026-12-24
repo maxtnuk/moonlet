@@ -108,7 +108,7 @@ held     856, at m1
 
 ```console
 $ moonlet split heads.system.moonlet -o parts
-parts: p0.prog run.plan system.moonlet
+parts: devices.txt p0.prog system.moonlet
 $ cp -r examples/linear-attention/inputs in
 $ moonlet run parts --inputs in --results first
 2 devices, one process each: 1799288 1799290

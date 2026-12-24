@@ -1,7 +1,7 @@
 //! System IR → device programs.
 
 use crate::devices::Layout;
-use crate::{DeviceProgram, Error, Files, Fingerprint, Machine, PlanLine, RunPlan, Step, PLAN, PROGRAM, SYSTEM};
+use crate::{DeviceProgram, Error, Files, Fingerprint, Machine, DeviceLine, DeviceList, Step, DEVICES, PROGRAM, SYSTEM};
 use moonlet::{ops, Name, Placed, SystemFile};
 use moonlet::ops::{Instructions, Kind};
 use moonlet::verify::Rule;
@@ -35,11 +35,11 @@ pub fn split_with(text: &str, known: &Instructions) -> Result<Files, Error> {
             programs.push(new);
         }
         let program = Name::new(&format!("p{k}")).expect("a letter and digits");
-        devices.push(PlanLine { device, kind: layout.kind(device).cloned(), coords: layout.coords[device].clone(), program });
+        devices.push(DeviceLine { device, kind: layout.kind(device).cloned(), coords: layout.coords[device].clone(), program });
     }
     let mut files: Files = programs.iter().enumerate().map(|(k, p)| (format!("p{k}{PROGRAM}"), p.to_string())).collect();
     files.insert(SYSTEM.to_string(), text.to_string());
-    files.insert(PLAN.to_string(), RunPlan { source, devices }.to_string());
+    files.insert(DEVICES.to_string(), DeviceList { source, devices }.to_string());
     layout.joins(&files, text, known)?; // also stops at groups that cannot be determined
     Ok(files)
 }

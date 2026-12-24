@@ -9,7 +9,7 @@ use crate::model::TextFile;
 use moonlet::Topology;
 use moonlet_compile::Placement;
 use moonlet_logical::{flatten, File, Options};
-use moonlet_split::{PLAN, PROGRAM, SYSTEM};
+use moonlet_split::{DEVICES, PROGRAM, SYSTEM};
 use std::path::Path;
 
 /// How deep, and in how many folders, is looked for files that somebody put below the folder.
@@ -55,7 +55,7 @@ pub fn names(folder: &str) -> std::io::Result<(Vec<String>, Vec<String>)> {
 
 /// Whether `moonlet split` wrote this folder.
 pub fn of_split(folder: &Path) -> bool {
-    let program = |name: &str| [SYSTEM, PLAN, "system.ir"].contains(&name) || name.ends_with(PROGRAM);
+    let program = |name: &str| [SYSTEM, DEVICES, "system.ir"].contains(&name) || name.ends_with(PROGRAM);
     std::fs::read_dir(folder).is_ok_and(|all| all.flatten().any(|e| e.file_name().to_str().is_some_and(program)))
 }
 
