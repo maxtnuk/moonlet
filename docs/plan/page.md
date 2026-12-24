@@ -22,7 +22,7 @@ moonlet run plan.system.moonlet --random 1 --times > plan.times
 moonlet show plan.system.moonlet --html plan.html --constants my.constants --times plan.times
 ```
 
-The estimate is that of [`moonlet-cost`](../cost/overlap.md), with and without overlap. The measured times are one run, on the computer that ran it. Both can stand one above the other.
+The estimate is that of [`moonlet-cost`](../cost/overlap.md), with and without overlap. The measured times are one run, on the computer that ran it. Both can stand one above the other. Several placements on one page: [Compare placements](compare.md).
 
 A sign tells the kinds of communication apart. A kind that Moonlet does not know has a general sign and its own name.
 

@@ -43,7 +43,7 @@ function stripes(svg, ink, wide, crossed = false) {
 
 /** How long an axis is drawn at least: so that its pieces can be told apart. */
 const room = (a, least) => {
-  const pieces = a.over.reduce((n, d) => n * D.digits[d][1], 1) * (a.window ? Math.min(8, wholeOf(a) / a.size) : 1);
+  const pieces = a.pieces * (a.window ? Math.min(8, wholeOf(a) / a.size) : 1);
   return pieces > 1 ? Math.max(least, Math.min(44, 11 * pieces)) : least;
 };
 

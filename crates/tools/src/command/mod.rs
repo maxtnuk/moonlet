@@ -13,6 +13,7 @@ mod compile;
 mod folder;
 mod follow;
 mod kind;
+mod page;
 mod run;
 mod same;
 mod show;

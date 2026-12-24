@@ -93,7 +93,7 @@ function arranged(c, card, width) {
 let scene = null;
 
 function build() {
-  const c = clock(), box = $('now');
+  const c = clock(), box = $('cards');
   scene = { c, cards: [], boxes: [], box };
   $('each').parentElement.hidden = COUNT < 2;
   const cardsOf = (first, count) => {
@@ -141,12 +141,12 @@ function build() {
 function layout() { build(); moment(); }
 
 /** How far a line is, from 0 to 1. */
-const far = ([a, b]) => b > a ? Math.min(1, Math.max(0, (S.now - a) / (b - a))) : 1;
+const far = ([a, b]) => b > a ? Math.min(1, Math.max(0, (T.now - a) / (b - a))) : 1;
 
 /** The lines that a row of devices is doing now. */
 function current(r) {
   const out = [];
-  for (const l of r.lanes) for (const s of l.shown) if (s.a <= S.now && S.now < s.b) out.push(s.i);
+  for (const l of r.lanes) for (const s of l.shown) if (s.a <= T.now && T.now < s.b) out.push(s.i);
   return out;
 }
 
@@ -159,11 +159,11 @@ function formula(l) {
 function moment() {
   if (!scene) return;
   const { c } = scene, focus = document.activeElement?.dataset?.value, moving = new Map();
-  $('when').textContent = `At ${time(c, S.now)}`;
+  $('when').textContent = !MANY ? `At ${time(c, T.now)}` : T.now >= c.total * (1 - 1e-9) ? `${NAMES[plan]}: done${c.id === 'order' ? '' : ` at ${time(c, c.total)}`}` : `${NAMES[plan]} at ${time(c, T.now)}`;
   for (const card of scene.cards) {
     const active = current(card.r), r = card.r, d = card.devices[0];
     const mine = active.find(i => D.lines[i].does !== 'comm'), own = r.lanes.find(l => l.name === DEVICE)?.shown ?? [];
-    const next = own.find(s => s.a > S.now), on = next && waitsFor(r, next.i);
+    const next = own.find(s => s.a > T.now), on = next && waitsFor(r, next.i);
     if (mine !== undefined) {
       const l = D.lines[mine], i = el('i');
       i.style.background = colour(l)[0];
@@ -173,11 +173,11 @@ function moment() {
     card.does.title = mine === undefined ? '' : `${D.lines[mine].at}: ${formula(D.lines[mine])}`;
 
     card.svg.replaceChildren();
-    const there = card.lives.filter(x => x.from <= S.now && S.now < x.end), spots = new Map();
+    const there = card.lives.filter(x => x.from <= T.now && T.now < x.end), spots = new Map();
     const wires = shape(card.svg, 'g');
     let bytes = 0, read = new Set(), stock = 0;
     for (const x of there) {
-      const by = active.filter(i => D.lines[i].reads.includes(x.k)), making = S.now < x.made && !loaded(x.k), maker = MADE.get(x.k);
+      const by = active.filter(i => D.lines[i].reads.includes(x.k)), making = T.now < x.made && !loaded(x.k), maker = MADE.get(x.k);
       if (!loaded(x.k)) bytes += shareOf(d, x.k).bytes;
       if (loaded(x.k)) read.add(x.k);
       const p = making ? far([x.from, x.made]) : 1, talks = D.lines[maker].does === 'comm';
@@ -187,7 +187,7 @@ function moment() {
       if (by.some(i => D.lines[i].does === 'comm')) tags.push('is sent');
       const chosen = S.line !== null && active.includes(S.line) && (by.includes(S.line) || making && maker === S.line);
       const { x: X, y: Y, w, h } = x.slot;
-      const g = shape(card.svg, 'g', { class: `tile${tags.length ? ' busy' : ''}${chosen ? ' of' : ''}${S.open === x.k ? ' open' : ''}`, 'data-value': x.k, tabindex: 0, role: 'button', 'aria-label': `${D.values[x.k].name}: ${tags.join(', ') || 'waits to be read'}` });
+      const g = shape(card.svg, 'g', { class: `tile${tags.length ? ' busy' : ''}${chosen ? ' of' : ''}${S.open === x.k || T.open && T.open.plan !== plan && T.open.name === base(x.k) ? ' open' : ''}`, 'data-value': x.k, tabindex: 0, role: 'button', 'aria-label': `${D.values[x.k].name}: ${tags.join(', ') || 'waits to be read'}` });
       shape(g, 'rect', { x: X + 0.75, y: Y + 0.75, width: w + 6, height: h + 31, rx: 4, class: 'back' });
       const s = drawing(x.k, card.devices, p);
       s.setAttribute('x', X + 4); s.setAttribute('y', Y + 4 + h - +s.getAttribute('height'));
@@ -204,7 +204,7 @@ function moment() {
       if (!moving.has(i)) moving.set(i, { when: r.when.get(i), ends: [] });
       moving.get(i).ends.push({ card, spots });
     }
-    const ready = card.shelf.filter(k => (r.when.get(MADE.get(k)) ?? [0, 0])[1] <= S.now);
+    const ready = card.shelf.filter(k => (r.when.get(MADE.get(k)) ?? [0, 0])[1] <= T.now);
     stock = ready.reduce((n, k) => n + shareOf(d, k).bytes, 0);
     card.holds.textContent = `${size(bytes)} of values${card.devices.length > 1 ? ` on each ${DEVICE}` : ''}`;
     card.button.textContent = `${S.shelf.has(d) ? '▾' : '▸'} ${ready.length} loaded, ${size(stock)}${read.size ? `, ${read.size} read now` : ''}`;
@@ -230,7 +230,7 @@ function wire(parent, a, b) {
 
 /** The colour of a device that sends: one that no value on the page has. With too many colours in use, the numbers alone tell them apart. */
 function sender(d) {
-  const keys = [...COLOURS[S.colour][1]], used = S.colour === 'kind' ? [0, 1] : Math.max(...keys) > 7 ? [0] : keys;
+  const keys = [...COLOURS[T.colour][1]], used = T.colour === 'kind' ? [0, 1] : Math.max(...keys) > 7 ? [0] : keys;
   const free = [0, 1, 2, 3, 4, 5, 6, 7].filter(k => !used.includes(k));
   return free.length < 2 ? 'var(--ink)' : `var(--c${free[d % free.length]})`;
 }
@@ -292,46 +292,56 @@ function flow({ x, y, side }, { hub: [X, Y], fill, number }, p, arrives) {
   shape(scene.dots, 'text', { x: cx, y: cy + 4, 'text-anchor': 'middle', class: 'from' }, number);
 }
 
-// ---- from moment to moment
+// ---- about the whole time
 
-/** All times at which something begins or ends. */
-function events(c) {
-  if (c.events) return c.events;
-  const all = [0, c.total, ...c.spans.flat().flatMap(s => [s[0], s[1]])].sort((a, b) => a - b), out = [];
-  // those that are nearly the same are one, the last of them, so that all have happened
-  for (const t of all) if (out.length && t - out.at(-1) < 1e-9 * c.total) out[out.length - 1] = t; else out.push(t);
-  return c.events = out;
-}
-
-/** To where the next line begins or ends, or the one before. */
-function jump(by) {
-  const c = clock(), all = events(c), near = 1e-9 * c.total;
-  const t = by > 0 ? all.find(t => t > S.now + near) : all.findLast(t => t < S.now - near);
-  if (t === undefined) return;
-  S.now = t;
-  S.line = null;
-  const w = S.to - S.from, at = t / c.total;
-  if (at < S.from || at > S.to) look(at - w / 2, at + w / 2);
-  draw();
-}
-
-/** How many seconds of playing belong to each time between two events: in proportion, but none so short that nobody sees it. */
-function pace(c, from, to) {
-  const all = [from, ...events(c).filter(t => t > from && t < to), to], least = Math.min(0.35, 60 / all.length);
-  let at = 0;
-  return all.slice(1).map((t, k) => { const s = Math.max(least, 12 * (t - all[k]) / (to - from)); return { a: all[k], b: t, at, for: s, end: (at += s) }; });
-}
-
-/** The first moment to show: near the middle, where as many devices as possible compute and communicate at once. */
-function lively(c) {
-  const all = events(c);
-  let best = null;
-  for (let k = 1; k < all.length; k++) {
-    const t = (all[k - 1] + all[k]) / 2, has = (r, talks) => r.lanes.some(l => (l.name !== DEVICE) === talks && l.shown.some(s => s.a <= t && t < s.b));
-    const busy = talks => c.rows.reduce((n, r) => n + (has(r, talks) ? r.devices.length : 0), 0) / COUNT;
-    const score = (busy(false) ? 2 : 0) + (busy(true) ? 1 : 0) + busy(false) + busy(true) + (all[k] - all[k - 1] > c.total / 2000 ? 0.5 : 0) - Math.abs(t / c.total - 0.5);
-    if (!best || score > best.score) best = { t, score };
-    if (all.length > 4000) k += 3;
+/** How well the devices are used: `busy`, the part of the time in which a device computes; `sent`, what the busiest one gives to others; and
+ * `most`, what is in the memory of one at once, with what was loaded. */
+function figures() {
+  const c = clock(), out = { busy: 0, sent: 0, most: 0 };
+  for (const r of c.rows) {
+    const d = r.devices[0], own = r.lanes.find(l => l.name === DEVICE);
+    out.busy += (own?.busy ?? 0) / c.total * r.devices.length / COUNT;
+    out.sent = Math.max(out.sent, D.lines.filter((l, i) => l.does === 'comm' && r.when.has(i) && l.reads.some(k => shareOf(d, k))).reduce((n, l) => n + l.bytes, 0));
+    let held = D.values.reduce((n, _, k) => n + (loaded(k) ? shareOf(d, k)?.bytes ?? 0 : 0), 0);
+    out.most = Math.max(out.most, held);
+    const steps = lives(c, r, d).filter(x => !loaded(x.k)).flatMap(x => { const b = shareOf(d, x.k).bytes; return [[x.from, b], [x.end, -b]]; });
+    for (const [, b] of steps.sort((x, y) => x[0] - y[0] || x[1] - y[1])) out.most = Math.max(out.most, held += b);
   }
-  return best?.t ?? 0;
+  return out;
 }
+
+/** How much goes on at a time: most if some devices compute while others, or the same, communicate. */
+function busy(t) {
+  const c = clock(), part = talks => c.rows.reduce((n, r) => n + (r.lanes.some(l => (l.name !== DEVICE) === talks && l.shown.some(s => s.a <= t && t < s.b)) ? r.devices.length : 0), 0) / COUNT;
+  const [computes, talks] = [part(false), part(true)];
+  return (computes ? 2 : 0) + (talks ? 1 : 0) + computes + talks;
+}
+
+// ---- what is done with it
+
+$('each').checked = S.each;
+$('each').onchange = () => { S.each = $('each').checked; layout(); };
+const tile = ev => ev.target.closest('[data-value]');
+// not `click`: while it plays, what was pressed is drawn anew before it is let go
+$('cards').addEventListener('pointerdown', ev => { if (tile(ev) && ev.button === 0) { ev.preventDefault(); the('tip').hidden = true; open(+tile(ev).dataset.value); } });
+// what helps to read a page clicks without a pointer
+$('cards').addEventListener('click', ev => { if (tile(ev) && !ev.detail) open(+tile(ev).dataset.value); });
+$('cards').addEventListener('keydown', ev => { if (tile(ev) && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); open(+tile(ev).dataset.value); } });
+$('cards').addEventListener('pointermove', ev => {
+  if (!tile(ev)) { the('tip').hidden = true; return; }
+  const k = +tile(ev).dataset.value;
+  tip(ev, [D.values[k].name, D.values[k].type, `made by ${D.lines[MADE.get(k)].at}. Click for more.`]);
+});
+$('cards').addEventListener('pointerleave', () => { the('tip').hidden = true; });
+
+return {
+  plan, clocks, count: COUNT, draw, details, table, moment, figures, busy, shut,
+  about: `${COUNT} ${DEVICE}s: ${D.levels.map(l => `${l.count} ${l.name}s`).join(' × ')}. ${D.lines.length} lines`,
+  move() { put(); unmarked(); moment(); },
+  /** No line is chosen any more. */
+  unmark() { S.line = null; },
+  /** The times are another clock's. */
+  again() { S.line = null; details(); },
+  /** The cards have to be made anew. */
+  reset() { scene = null; },
+};

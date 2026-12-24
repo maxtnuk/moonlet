@@ -16,6 +16,8 @@ pub enum Error {
     TooLong { lines: usize, most: usize },
     #[error("{line} has no time: {why}")]
     NoTime { line: String, why: String },
+    #[error("{} and {} are not plans of the same model: only {only} {what} {name}", .files[0], .files[1])]
+    OtherModel { files: [String; 2], only: String, what: &'static str, name: String },
     #[error("{file} has no times of moonlet run --times: its last line is not the JSON of that command")]
     NoTimes { file: String },
 }

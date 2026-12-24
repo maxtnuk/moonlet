@@ -2,7 +2,7 @@
 
 use moonlet::System;
 use moonlet_cost::models::Basic;
-use moonlet_view::{Error, Page};
+use moonlet_view::{side_by_side, Error, Page};
 use test_case::test_case;
 
 const CHIPS: &str = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n";
@@ -98,13 +98,35 @@ fn measured() {
     assert_eq!(page("a table\n").unwrap_err(), Error::NoTimes { file: "my.times".to_string() });
 }
 
+/// Every plan has its own data, in the order in which they were given, with the placement that it was made from.
+#[test]
+fn several_plans() {
+    let (one, two) = (system(PLAN), system(&PLAN.replace("order=[0 1]", "order=[1 0]")));
+    let pages = [Page::new("a", &one).unwrap().placement("place net on G:\n  chip: h\n"), Page::new("b", &two).unwrap()];
+    let page = side_by_side(&pages).unwrap();
+    let places: Vec<_> = data(&page).lines().filter(|l| l.contains("\"file\": ") || l.starts_with("\"placement\"")).map(|l| l.trim_start_matches('[')).collect();
+    assert_eq!(places, ["{\"file\": \"a\",", "\"placement\": \"place net on G:\\u000a  chip: h\\u000a\",", "{\"file\": \"b\",", "\"placement\": null,"]);
+    assert!(page.contains("<title>a and b</title>"));
+}
+
+/// Two plans of one model can load it in other pieces, but they read and return the same.
+#[test_case("W", "V" => "a and b are not plans of the same model: only a reads W"; "another tensor")]
+#[test_case("return y", "return y, W" => "a and b are not plans of the same model: only b returns W : {h:4, o:2}"; "one more result")]
+#[test_case("o:2}", "o:3}" => "a and b are not plans of the same model: only a returns y : {tok:8, o:2}"; "another size")]
+#[test_case("order=[0 1]", "order=[1 0]" => ""; "another order")]
+fn same_model(is: &str, becomes: &str) -> String {
+    assert!(PLAN.contains(is));
+    let (one, two) = (system(PLAN), system(&PLAN.replace(is, becomes)));
+    side_by_side(&[Page::new("a", &one).unwrap(), Page::new("b", &two).unwrap()]).err().map_or(String::new(), |e| e.to_string())
+}
+
 /// Names of files, reasons and printed times are text. Nothing of them can end the script, and nothing takes the place of another part.
 #[test]
 fn text_stays_text() {
     let system = system(PLAN);
     let bad = "</script><img src=x onerror=alert(1)>/*SCRIPT*/<!--TITLE-->&\"";
     let printed = format!("{{\"warning\": \"{bad}");
-    let page = Page::new(bad, &system).unwrap().measured(bad, &printed).why([("nvswitch:ar1".to_string(), bad.to_string())]).html().unwrap();
+    let page = Page::new(bad, &system).unwrap().measured(bad, &printed).placement(bad).why([("nvswitch:ar1".to_string(), bad.to_string())]).html().unwrap();
     assert!(!page.contains("<img") && !page.contains("&\""));
     assert_eq!((page.matches("</script>").count(), page.matches("<script").count()), (2, 2));
     assert!(row(&page, "\"at\": \"nvswitch:ar1\"").contains("\\u003cimg"));
