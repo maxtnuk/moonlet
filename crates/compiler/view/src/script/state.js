@@ -45,7 +45,7 @@ function lives(c, r, d) {
 }
 
 /** A few values that are much longer than the others do not make those small: they are cut off, with a sign. */
-const LONG = 62, NAME = 6.7;
+const LONG = 62, NAME = 6.7, TAG = 5.8;
 let scaled = null;
 function scale() {
   if (scaled) return scaled;
@@ -61,6 +61,14 @@ function drawing(k, devices, grown = 1, side = null, together = false) {
     scale: scale(), cap: LONG * 1.3, least: 6, fill: colour(D.lines[MADE.get(k)])[0], grown, side,
     sheets: parts.length ? { of: parts[0].part[1], own: parts.flatMap(added) } : null,
   }).svg;
+}
+
+/** What happens to a value now stands last, so the first words go if there is no room: `permute, expand, view, read` → `… view, read`. */
+function fitting(words, width) {
+  let n = 0;
+  const said = () => (n ? '… ' : '') + words.slice(n).join(', ');
+  while (n < words.length - 1 && said().length * TAG > width) n++;
+  return said();
 }
 
 const cutName = (name, n) => name.length <= n ? name : `${name.slice(0, Math.ceil(n * 0.6) - 1)}…${name.slice(name.length - Math.floor(n * 0.4))}`;
@@ -184,7 +192,9 @@ function values(card, active) {
     s.setAttribute('x', X + 4); s.setAttribute('y', Y + 4 + h - +s.getAttribute('height'));
     g.append(s);
     shape(g, 'text', { x: X + 4, y: Y + h + 15, class: 'name' }, `${same > 1 ? `${same} × ` : ''}${cutName(D.values[x.k].view?.[0] ?? D.values[x.k].name, Math.floor(w / NAME) - (same > 1 ? 4 : 0))}`);
-    shape(g, 'text', { x: X + 4, y: Y + h + 27, class: 'tag' }, tags.length > 1 ? tags.map(t => t.replace('is ', '')).join(', ') : tags[0] ?? '');
+    const words = tags.flatMap(t => t.split(', ')), all = words.length > 1 ? words.map(t => t.replace(/^is /, '')) : words, tag = fitting(all, w + 2);
+    shape(g, 'text', { x: X + 4, y: Y + h + 27, class: 'tag' }, tag);
+    if (tag[0] === '…') shape(g, 'title', {}, all.join(', '));
     spots.set(x.k, { x: X + 0.75, y: Y + 0.75, w: w + 6, h: h + 31 });
     const was = before.get(x.k);
     if (!T.playing && MOVES.matches && was && (was.x !== at.x || was.y !== at.y)) g.animate([{ transform: `translate(${was.x - X}px, ${was.y - Y}px)` }, { transform: 'none' }], { duration: 260, easing: 'ease-out' });
