@@ -75,6 +75,14 @@ impl Asks {
         let listens = lines.next()?.strip_prefix("listens ")?.parse().ok()?;
         Some(Asks { meeting, listens, names: lines.map(String::from).collect() })
     }
+
+    /// From the device `me` to `device`, which has asked for this.
+    fn connect(&self, me: usize, device: usize, name: &str) -> Result<Stream, TcpError> {
+        let deadline = Instant::now() + LIMIT;
+        let stream = Stream::connect(self.listens, deadline)?.ok_or(TcpError::NoAnswer { device, at: self.listens, limit: LIMIT })?;
+        stream.tell(LANES, &opening(self.meeting, me, name), deadline).map_err(|f| f.of(device))?;
+        Ok(stream)
+    }
 }
 
 /// For which meeting, which device it comes from and which lane it is.
@@ -89,47 +97,10 @@ fn read_opening(text: &str, meeting: u64) -> Option<(usize, String)> {
 }
 
 impl Tcp {
-    /// The device with the lower number listens, as when the devices met.
     pub(super) fn open_lanes(&mut self, names: &[BinaryName]) -> Result<Lanes, TcpError> {
-        let me = self.device;
-        let mut each: BTreeMap<String, BTreeMap<usize, Stream>> = names.iter().map(|n| (n.to_string(), BTreeMap::new())).collect();
-        if let Some(here) = self.peers.values().next().map(Stream::here).transpose()? {
-            let own = Host::free(here)?;
-            let asks = Asks { meeting: Hello::new_meeting(), listens: own.address()?, names: each.keys().cloned().collect() };
-            for (device, stream) in &self.peers {
-                stream.tell(LANES, &asks.text(), Instant::now() + LIMIT).map_err(|f| f.of(*device))?;
-            }
-            let mut to_come = BTreeSet::new();
-            let peers: Vec<usize> = self.peers.keys().copied().collect();
-            for device in peers {
-                // that device may still have to compute
-                let h = self.next(device, None)?;
-                if h.kind != Kind::Say || h.label != LANES {
-                    return Err(TcpError::NoLanes { device });
-                }
-                let text = self.peer(device)?.text(&h, Some(Instant::now() + LIMIT)).map_err(|f| f.of(device))?;
-                let theirs = Asks::parse(&text).ok_or(TcpError::WrongLine { line: text })?;
-                for (name, streams) in each.iter_mut().filter(|e| theirs.names.contains(e.0)) {
-                    if device > me {
-                        to_come.insert((device, name.clone()));
-                        continue;
-                    }
-                    let deadline = Instant::now() + LIMIT;
-                    let stream = Stream::connect(theirs.listens, deadline)?.ok_or(TcpError::NoAnswer { device, at: theirs.listens, limit: LIMIT })?;
-                    stream.tell(LANES, &opening(theirs.meeting, me, name), deadline).map_err(|f| f.of(device))?;
-                    streams.insert(device, stream);
-                }
-            }
-            let deadline = Instant::now() + LIMIT;
-            while !to_come.is_empty() {
-                let Some((stream, text)) = own.next(LANES, deadline)? else { return Err(TcpError::TooFew { limit: LIMIT }) };
-                // whoever else comes here is ignored
-                if let Some((device, name)) = read_opening(&text, asks.meeting).filter(|who| to_come.remove(who)) {
-                    each.entry(name).or_default().insert(device, stream);
-                }
-            }
-        }
+        let mut each = self.streams(names)?;
         let peers = self.peers.iter().map(|(d, s)| Ok((*d, s.again()?))).collect::<Result<_, TcpError>>()?;
+        let device = self.device;
         let above = Arc::new(Above { halted: AtomicBool::new(false), peers, heard: self.heard.clone() });
         let lanes = names.iter().map(|name| {
             let streams = each.remove(name.as_str()).unwrap_or_default();
@@ -138,10 +109,52 @@ impl Tcp {
                 move || above.look()
             };
             let peers = streams.into_iter().map(|(d, s)| (d, s.looking(look()))).collect();
-            (name.clone(), Box::new(Tcp { device: me, peers, heard: self.heard.clone(), above: Some(above.clone()) }) as Lane)
+            (name.clone(), Box::new(Tcp { device, peers, heard: self.heard.clone(), above: Some(above.clone()) }) as Lane)
         });
         let halted = above.clone();
         Ok(Lanes::new(lanes.collect::<Vec<_>>(), move || halted.halted.store(true, Ordering::Relaxed)))
+    }
+
+    /// Of every lane, one to each device that has it too. The device with the lower number listens, as when the devices met.
+    fn streams(&mut self, names: &[BinaryName]) -> Result<BTreeMap<String, BTreeMap<usize, Stream>>, TcpError> {
+        let mut each: BTreeMap<String, BTreeMap<usize, Stream>> = names.iter().map(|n| (n.to_string(), BTreeMap::new())).collect();
+        let Some(here) = self.peers.values().next().map(Stream::here).transpose()? else { return Ok(each) };
+        let own = Host::free(here)?;
+        let asks = Asks { meeting: Hello::new_meeting(), listens: own.address()?, names: each.keys().cloned().collect() };
+        for (device, stream) in &self.peers {
+            stream.tell(LANES, &asks.text(), Instant::now() + LIMIT).map_err(|f| f.of(*device))?;
+        }
+        let mut to_come = BTreeSet::new();
+        let peers: Vec<usize> = self.peers.keys().copied().collect();
+        for device in peers {
+            let theirs = self.asked_by(device)?;
+            for (name, streams) in each.iter_mut().filter(|e| theirs.names.contains(e.0)) {
+                if device > self.device {
+                    to_come.insert((device, name.clone()));
+                } else {
+                    streams.insert(device, theirs.connect(self.device, device, name)?);
+                }
+            }
+        }
+        let deadline = Instant::now() + LIMIT;
+        while !to_come.is_empty() {
+            let Some((stream, text)) = own.next(LANES, deadline)? else { return Err(TcpError::TooFew { limit: LIMIT }) };
+            // whoever else comes here is ignored
+            if let Some((device, name)) = read_opening(&text, asks.meeting).filter(|who| to_come.remove(who)) {
+                each.entry(name).or_default().insert(device, stream);
+            }
+        }
+        Ok(each)
+    }
+
+    fn asked_by(&mut self, device: usize) -> Result<Asks, TcpError> {
+        // that device may still have to compute
+        let h = self.next(device, None)?;
+        if h.kind != Kind::Say || h.label != LANES {
+            return Err(TcpError::NoLanes { device });
+        }
+        let text = self.peer(device)?.text(&h, Some(Instant::now() + LIMIT)).map_err(|f| f.of(device))?;
+        Asks::parse(&text).ok_or(TcpError::WrongLine { line: text })
     }
 }
 

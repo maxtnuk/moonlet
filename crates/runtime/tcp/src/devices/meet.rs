@@ -18,6 +18,24 @@ pub struct Run {
     pub devices: usize,
 }
 
+impl Run {
+    /// Why a device that comes to device 0 cannot take part. `there` says which ones have come before.
+    fn refuses(&self, hello: &Hello, there: impl Fn(usize) -> bool) -> Option<TcpError> {
+        let Hello { run: other, device, .. } = *hello;
+        if other.source != self.source {
+            Some(TcpError::OtherSystem { device, theirs: other.source, here: self.source })
+        } else if other.devices != self.devices {
+            Some(TcpError::OtherCount { device, theirs: other.devices, here: self.devices })
+        } else if device == 0 || device >= self.devices {
+            Some(TcpError::Number { device, last: self.devices - 1 })
+        } else if there(device) {
+            Some(TcpError::Twice { device })
+        } else {
+            None
+        }
+    }
+}
+
 impl Host {
     /// At most for `limit`.
     pub fn meet(self, run: Run, limit: Duration) -> Result<Tcp, TcpError> {
@@ -34,24 +52,12 @@ impl Host {
                 let missing: Vec<_> = (1..run.devices).filter(|d| !table.contains_key(d)).collect();
                 return Err(TcpError::Missing { devices: missing, limit });
             };
-            let Hello { run: other, device, listens, .. } = hello;
-            let wrong = if other.source != run.source {
-                Some(TcpError::OtherSystem { device, theirs: other.source, here: run.source })
-            } else if other.devices != run.devices {
-                Some(TcpError::OtherCount { device, theirs: other.devices, here: run.devices })
-            } else if device == 0 || device >= run.devices {
-                Some(TcpError::Number { device, last: run.devices - 1 })
-            } else if table.contains_key(&device) {
-                Some(TcpError::Twice { device })
-            } else {
-                None
-            };
-            if let Some(why) = wrong {
+            if let Some(why) = run.refuses(&hello, |d| table.contains_key(&d)) {
                 stream.refuse(&format!("device 0: {why}"), Instant::now() + Duration::from_secs(1));
                 return Err(why);
             }
-            table.insert(device, listens);
-            net.peers.insert(device, stream);
+            table.insert(hello.device, hello.listens);
+            net.peers.insert(hello.device, stream);
         }
         let addresses: String = table.iter().map(|(d, at)| format!("{d} {at}\n")).collect();
         let text = format!("{}\n{addresses}", Hello::meeting_line(Hello::new_meeting()));
@@ -82,22 +88,10 @@ impl Tcp {
             Ok::<_, TcpError>(())
         };
         greet(self, 0, at, &hello)?;
-        // Device 0 may have started later. It knows better who is missing, so give it time to say so
-        let answer = Some(deadline + Duration::from_secs(1));
-        let h = self.next(0, answer)?;
-        if h.kind != Kind::Table {
-            return Err(TcpError::NoList);
-        }
-        let table = self.peer(0)?.text(&h, answer).map_err(|f| f.of(0))?;
-        let (first, addresses) = table.split_once('\n').unwrap_or((&table, ""));
-        let meeting = Hello::read_meeting(first).ok_or_else(|| TcpError::WrongLine { line: first.to_string() })?;
+        let (meeting, table) = self.table(deadline)?;
         hello.meeting = Some(meeting);
-        for line in addresses.lines() {
-            let entry = line.split_once(' ').and_then(|(d, at)| Some((d.parse::<usize>().ok()?, at.parse::<SocketAddr>().ok()?)));
-            let (device, at) = entry.ok_or_else(|| TcpError::WrongLine { line: line.to_string() })?;
-            if device < me {
-                greet(self, device, at, &hello)?;
-            }
+        for (device, at) in table.into_iter().filter(|(device, _)| *device < me) {
+            greet(self, device, at, &hello)?;
         }
         while self.peers.len() + 1 < run.devices {
             let Some((stream, hello)) = Hello::next(&own, deadline)? else { return Err(TcpError::TooFew { limit }) };
@@ -111,6 +105,22 @@ impl Tcp {
             self.peers.insert(hello.device, stream);
         }
         Ok(())
+    }
+
+    /// Which meeting this is and where the devices listen, from device 0.
+    fn table(&mut self, deadline: Instant) -> Result<(u64, Vec<(usize, SocketAddr)>), TcpError> {
+        // Device 0 may have started later. It knows better who is missing, so give it time to say so
+        let answer = Some(deadline + Duration::from_secs(1));
+        let h = self.next(0, answer)?;
+        if h.kind != Kind::Table {
+            return Err(TcpError::NoList);
+        }
+        let table = self.peer(0)?.text(&h, answer).map_err(|f| f.of(0))?;
+        let (first, addresses) = table.split_once('\n').unwrap_or((&table, ""));
+        let wrong = |line: &str| TcpError::WrongLine { line: line.to_string() };
+        let meeting = Hello::read_meeting(first).ok_or_else(|| wrong(first))?;
+        let entry = |line: &str| line.split_once(' ').and_then(|(d, at)| Some((d.parse().ok()?, at.parse().ok()?))).ok_or_else(|| wrong(line));
+        Ok((meeting, addresses.lines().map(entry).collect::<Result<_, _>>()?))
     }
 }
 
@@ -146,6 +156,22 @@ mod tests {
             }
             net
         })
+    }
+
+    /// Device 0 of four devices, where device 2 is there already.
+    #[test_case(0xff, 4, 1 => ""; "one that is missing")]
+    #[test_case(0xff, 4, 2 => "Twice { device: 2 }"; "one that is there")]
+    #[test_case(0xff, 4, 0 => "Number { device: 0, last: 3 }"; "a second device 0")]
+    #[test_case(0xff, 4, 4 => "Number { device: 4, last: 3 }"; "one too many")]
+    #[test_case(0xff, 5, 4 => "OtherCount { device: 4, theirs: 5, here: 4 }"; "of more devices")]
+    #[test_case(0xee, 5, 4 => "OtherSystem"; "another system is said first")]
+    fn who_cannot_take_part(source: u64, devices: usize, device: usize) -> String {
+        let run = |source, devices| Run { source: format!("fnv1a64:{source:016x}").parse().unwrap(), devices };
+        let hello = Hello { run: run(source, devices), device, listens: "127.0.0.1:9".parse().unwrap(), meeting: None };
+        match run(0xff, 4).refuses(&hello, |d| d == 2) {
+            Some(TcpError::OtherSystem { .. }) => "OtherSystem".to_string(),
+            why => why.map_or(String::new(), |e| format!("{e:?}")),
+        }
     }
 
     #[test_case("source fnv1a64:00000000000000ff\ndevices 3\ndevice 2\nlistens 127.0.0.1:9\n"; "that looks for its device 0")]
