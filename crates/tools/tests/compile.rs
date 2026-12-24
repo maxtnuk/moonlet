@@ -433,6 +433,38 @@ f(x : {t:4, h:6}, v_l0 : {h}, v_l1 : {h}, u_l0 : {n:4, h}, u_l1 : {n, h}, u : {n
     same(&dir, &on(written_out), &on(model));
 }
 
+/// A state that goes from token to token, and what each token reads of it: the same as with every token written out in the model.
+#[test_case("  chip: h\n", "axis=tok index=2"; "no token waits for another device")]
+#[test_case("  node: d\n  chip: h\n", "join "; "two axes")]
+fn a_state_for_each_token(lines: &str, has: &str) {
+    let step = "step(S, k, v):
+  S = S + outer(k, v - S *[d] k)
+  return S, (S *[d] k) * 2
+
+f(k : {tok:3, h:6, d:4}, v : {tok, h}, S : {h, d}):
+  q = silu(k)
+  u = v * 3
+";
+    let model = format!("{step}  last, all = repeat step over tok (S ; q, u)\n  y = all * v\n  return last, y\n");
+    let written_out = format!("{step}  S0, a = step(S, q[tok=0], u[tok=0])
+  S1, b = step(S0, q[tok=1], u[tok=1])
+  last, c = step(S1, q[tok=2], u[tok=2])
+  one = convert(position(e) + 1, to=f32)
+  y = join(outer(one, a), outer(one, b), outer(one, c), e, e, e -> tok) * v
+  return last, y
+");
+    check_model(&this_test(), &model, NODES, lines, &[has]);
+    let dir = folder(&format!("compile-{}-written-out", this_test()));
+    let on = |model: &str| {
+        std::fs::write(dir.join("f.logical.moonlet"), format!("dim e:1\n\n{model}")).unwrap();
+        std::fs::write(dir.join("one.topo.moonlet"), ALONE).unwrap();
+        let place = dir.join("one.place.moonlet");
+        std::fs::write(&place, "use f.logical.moonlet\nuse one.topo.moonlet\nplace f on G:\n").unwrap();
+        compile(&place)
+    };
+    same(&dir, &on(&written_out), &on(&model));
+}
+
 const STEP: &str = "step(x, w):\n  return silu(x) * w\n\n";
 const OUTER: &str = "outer(x, v):\n  return repeat step over b (x ; v)\n\n";
 

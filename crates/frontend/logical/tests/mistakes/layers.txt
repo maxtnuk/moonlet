@@ -36,20 +36,40 @@ net(x : {tok, hidden}, p : Mlp):
   return repeat f over layer (x, p)
 #        ^ what f returns for the next layer should be {tok, hidden}, but is {tok, ffn}
 
---- a computed value with an entry for each layer
-add(x, y):
-  return x + y
-net(x : {tok, hidden}, w : {layer, tok, hidden}):
-  return repeat add over layer (x, w * w)
-#        ^ a computed value with the axis layer cannot be divided among the layers yet. Only inputs can
+--- the values of some layers in place of all
+two(x):
+  return silu(x), x
+net(x : {tok, hidden}):
+  y, g = repeat two over layer[1..2] (x)
+  return y + g
+#            ^ this has only layer 1 to 2, so it is no tensor with the axis layer
+#            help: select one with [layer=number]
 
---- the values of all layers in place of one
+--- a value with the axis of the layers, for each layer
+all(w, x):
+  return w, x * convert(outer(position(layer), position(hidden)), to=f32)
+net(w : {hidden}, x : {layer, hidden}):
+  y, g = repeat all over layer (w ; x)
+  return y + g
+#            ^ the value of each layer has the axis layer already, so all of them are no tensor
+
+--- the layers of another axis
 two(x):
   return silu(x), x
 net(x : {tok, hidden}):
   y, g = repeat two over layer (x)
-  return y + g
-#            ^ a tensor is needed here, but this is one value per layer. Select one with [layer=number]
+  return y + g[ffn=2]
+#              ^ there is no axis ffn in the value {layer, tok, hidden}
+
+--- a type for the values of all layers
+two(x):
+  return silu(x), x
+net(x : {tok, hidden}):
+  y, g = repeat two over layer (x)
+  return y + sum(one(g), over=layer)
+#                ^ the input x of one should be {tok, hidden}, but is {layer, tok, hidden}
+one(x : {tok, hidden}):
+  return x
 
 --- the value of a layer that is not there
 two(x):
@@ -109,25 +129,6 @@ net(x : {tok, hidden}, p : Net):
   return x *[hidden] p.front.gate
 #                    ^ this weight has only layer 0 to 1
 #                    help: use it in repeat … over layer[0..1]
-
---- layers in layers that divide a computed value
-inner(x, w):
-  return x * w
-outer(x, w):
-  return repeat inner over tok (x ; w)
-net(x : {hidden}, w : {tok, hidden}):
-  return repeat outer over layer (x ; silu(w))
-#        ^ a computed value with the axis tok cannot be divided among the layers yet. Only inputs can
-
---- layers in layers that divide what goes from layer to layer
-inner(y, x):
-  return y + x
-outer(x, y):
-  return x + repeat inner over tok (y ; x)
-#            ^ a computed value with the axis tok cannot be divided among the layers yet. Only inputs can
-#            in outer, called in: return repeat outer over layer (x ; y)
-net(x : {tok, hidden}, y : {hidden}):
-  return repeat outer over layer (x ; y)
 
 --- layers in layers in layers, with weights for each
 inner(x, w):

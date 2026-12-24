@@ -150,7 +150,7 @@ impl<'a> Checker<'a> {
         self.by(w, instruction, name.as_str(), name.pos, &x, n).map(Some)
     }
 
-    fn by(&mut self, w: &mut Work, name: &'static str, label: &str, pos: Pos, x: &Tensor, n: f64) -> Res<Val> {
+    pub(super) fn by(&mut self, w: &mut Work, name: &'static str, label: &str, pos: Pos, x: &Tensor, n: f64) -> Res<Val> {
         let elem = self.computed(w.scope, pos, &[x])?;
         let Some(by) = Decimal::new(n) else { unreachable!("NaN is refused before") };
         if elem.dtype.precision() == Precision::Whole && by.get().is_infinite() {

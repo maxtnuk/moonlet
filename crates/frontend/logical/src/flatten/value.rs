@@ -1,5 +1,6 @@
 //! Values: tensors, and groups of them.
 
+use super::stack::Stack;
 use super::Res;
 use crate::error::{shape, Problem};
 use crate::syntax::Pos;
@@ -44,8 +45,8 @@ pub(super) type Made = (Vec<String>, Stored);
 pub(super) enum Val {
     Tensor(Tensor),
     Group(Rc<Vec<(String, Val)>>),
-    /// What the layers of a `repeat` returned beyond the values they pass on, with the number of the first layer.
-    Stacked(usize, Rc<Vec<Val>>),
+    /// What the layers of a `repeat` returned beyond the values they pass on.
+    Stacked(Stack),
     /// Came from a mistake that has been reported.
     Unknown,
 }
@@ -60,7 +61,7 @@ impl Val {
         match self {
             Val::Tensor(t) => f(path, t),
             Val::Group(g) => g.iter().for_each(|(n, v)| v.leaves(&format!("{path}.{n}"), f)),
-            Val::Stacked(_, all) => all.iter().for_each(|v| v.leaves(path, f)),
+            Val::Stacked(s) => s.all.iter().for_each(|v| v.leaves(path, f)),
             Val::Unknown => {}
         }
     }
@@ -97,7 +98,7 @@ mod tests {
     #[test]
     fn paths_of_tensors() {
         let one = |a: &str| Val::Tensor(tensor(&[a]));
-        let v = Val::Group(Rc::new(vec![("w".into(), one("a")), ("s".into(), Val::Stacked(0, Rc::new(vec![one("b"), one("c")])))]));
+        let v = Val::Group(Rc::new(vec![("w".into(), one("a")), ("s".into(), Val::Stacked(Stack { axis: "l".into(), first: 0, all: Rc::new(vec![one("b"), one("c")]), named: None }))]));
         let mut seen = vec![];
         v.leaves("p", &mut |path, t| seen.push(format!("{path} {}", t.axes[0])));
         assert_eq!(seen, ["p.w a", "p.s b", "p.s c"]);

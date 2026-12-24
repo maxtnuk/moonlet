@@ -44,7 +44,7 @@ impl<'a> Checker<'a> {
         }
         Ok(())
     }
-    /// One entry of an axis of an input, as an input of its own.
+    /// One entry of an axis. That of an input is an input of its own.
     pub(super) fn entry(&mut self, sc: &Scope, b: &mut Body, t: &Tensor, axis: &str, n: usize, pos: Pos) -> Res<Tensor> {
         self.can_divide(sc, pos, t, axis)?;
         let Some(&i) = b.input_of.get(&t.id) else {
@@ -52,7 +52,13 @@ impl<'a> Checker<'a> {
                 let message = format!("{} is divided along two different axes, {} and {axis}", w.path, w.axis.as_deref().unwrap_or_default());
                 return Err(self.fail(sc, pos, message));
             }
-            return Err(self.fail(sc, pos, format!("a computed value with the axis {axis} cannot be divided among the layers yet. Only inputs can")));
+            // of a value that is computed, each layer selects its entry
+            self.whole(sc, b, t, pos)?;
+            let wish = Some(Wish { name: format!("{}_l{n}", b.values[t.id].wish.name), claim: Claim::Made });
+            let (axes, a) = (t.axes.iter().filter(|x| *x != axis).cloned().collect(), axis.to_string());
+            let mut w = Work { parts: vec![].into_iter(), body: b, scope: sc, wish };
+            let v = self.make(&mut w, "at", pos, (axes, t.stored().clone()), vec![t.id], move |_, r| Compute::Entry { input: r[0].clone(), axis: a.clone(), index: n })?;
+            return if let Val::Tensor(e) = v { Ok(Tensor { weight: t.weight.clone(), ..e }) } else { Err(Reported) };
         };
         let w = &mut b.inputs[i];
         if let Some(a) = w.axis.as_ref().filter(|a| *a != axis) {
@@ -86,7 +92,11 @@ impl<'a> Checker<'a> {
                 Ok(t)
             }
             Val::Group(g) => Err(self.fail(sc, e.pos, format!("a tensor is needed here, but this is a group of weights: {}", some(g.iter().map(|x| x.0.as_str()))))),
-            Val::Stacked(..) => Err(self.fail(sc, e.pos, "a tensor is needed here, but this is one value per layer. Select one with [layer=number]")),
+            Val::Stacked(s) => {
+                let t = self.stacked(&s, w.body, sc, e.pos)?;
+                self.whole(sc, w.body, &t, e.pos)?;
+                Ok(t)
+            }
             Val::Unknown => Err(Reported),
         }
     }
@@ -305,7 +315,10 @@ impl<'a> Checker<'a> {
     fn select(&mut self, e: &Expr, value: &'a Expr, axis: &Ident, index: i64, w: &mut Work) -> Res<Val> {
         let sc = w.scope;
         let a = sc.axis(axis);
-        let v = self.arguments(std::slice::from_ref(value), w)?.remove(0);
+        let mut v = self.arguments(std::slice::from_ref(value), w)?.remove(0);
+        if !matches!(&v, Val::Stacked(s) if s.axis == a) {
+            v = self.solid(v, w.body, sc, e.pos)?;
+        }
         if let Val::Tensor(t) = &v {
             if !t.axes.contains(&a) {
                 return Err(self.no_axis(sc, axis, "the value", &t.axes));
@@ -337,10 +350,10 @@ impl<'a> Checker<'a> {
                 }
                 self.entry(sc, w.body, t, &a, n, axis.pos)
             }),
-            Val::Stacked(first, all) => match n.checked_sub(*first).and_then(|k| all.get(k)) {
+            Val::Stacked(s) => match s.layer(n) {
                 Some(Val::Unknown) => Err(Reported),
                 Some(v) => Ok(v.clone()),
-                None => Err(self.fail(sc, axis.pos, format!("there are only the layers {first} to {}", first + all.len() - 1))),
+                None => Err(self.fail(sc, axis.pos, format!("there are only the layers {} to {}", s.first, s.last()))),
             },
             Val::Unknown => Err(Reported),
         }
@@ -349,14 +362,18 @@ impl<'a> Checker<'a> {
     /// Of a group, in each of its tensors.
     fn lookup(&mut self, e: &Expr, v: &Val, axis: Option<&Ident>, ids: &Tensor, w: &mut Work) -> Res<Val> {
         let sc = w.scope;
+        let all;
         let t = match v {
             Val::Tensor(t) => t,
+            Val::Stacked(s) => {
+                all = self.stacked(s, w.body, sc, e.pos)?;
+                &all
+            }
             Val::Group(g) => {
                 w.wish = None;
                 let all = g.iter().map(|(n, v)| Ok((n.clone(), self.lookup(e, v, axis, ids, w)?))).collect::<Res<_>>()?;
                 return Ok(Val::Group(Rc::new(all)));
             }
-            Val::Stacked(..) => return Err(self.fail(sc, e.pos, "this is one value per layer. Select one with [layer=number]")),
             Val::Unknown => return Err(Reported),
         };
         self.whole(sc, w.body, t, e.pos)?;
@@ -414,6 +431,7 @@ fn from_start(index: i64, size: Option<usize>) -> Result<usize, Option<usize>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::flatten::stack::Stack;
     use crate::flatten::tests::{checker, computed, expression, input, messages, ok, read, wish, wishes};
     use crate::flatten::usual;
     use crate::syntax::File;
@@ -492,7 +510,7 @@ mod tests {
         let group = ["a", "b"].map(|n| (n.to_string(), Val::Tensor(Tensor { weight: Some(n.into()), ..input(&mut b, n, &["v", "h"]) })));
         let layers = ["two", "three"].map(|axis| Val::Tensor(computed(&mut b, "s", &[axis], usual())));
         let from = b.values.len();
-        let vars = [("x", Val::Tensor(x)), ("i", Val::Tensor(i)), ("p", Val::Group(Rc::new(group.into()))), ("s", Val::Stacked(2, Rc::new(layers.into())))];
+        let vars = [("x", Val::Tensor(x)), ("i", Val::Tensor(i)), ("p", Val::Group(Rc::new(group.into()))), ("s", Val::Stacked(Stack { axis: "l".into(), first: 2, all: Rc::new(layers.into()), named: None }))];
         sc.vars.extend(vars.map(|(n, v)| (n.to_string(), v)));
         let r = c.eval(e, &mut b, &sc, Some(wish("y", Claim::Own)));
         assert_eq!(c.depth, depth);

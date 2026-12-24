@@ -452,3 +452,31 @@ fn what_the_last_layer_returned() {
     assert_ne!(of(-1), of(1));
     assert_eq!(of(-4), Err("l has the entries 0 to 2, so there is no -4".into()));
 }
+
+/// What a layer reads of a value is its entry, whether the value is an input or computed, also in layers in layers.
+#[test_case("f(x : {h}, w : {l, h}):\n  return repeat g over l (x ; w * 2)\n" => 1; "computed")]
+#[test_case("two(x, w):\n  return repeat g over l (x ; w * 2)\nf(x : {h}, w : {n, l, h}):\n  return repeat two over n (x ; w)\n" => 2; "computed in the layers outside")]
+#[test_case("back(x, w):\n  return x * repeat g over l (w ; x)\nf(x : {l, h}, w : {h}):\n  return repeat back over n (x ; w)\n" => 1; "what goes from layer to layer, which is an input for the first")]
+#[test_case("both(x, w):\n  return x * w, silu(x)\nf(x : {h}, w : {l, h}):\n  y, all = repeat both over l (x ; w)\n  return repeat g over l (y ; all)\n" => 0; "the values of the layers of another repeat")]
+fn entries_of_computed_values(model: &str) -> usize {
+    let f = flat(&format!("dim l:3, n:2, h:4\ng(x, w):\n  return x * w\n{model}"), true);
+    let count = |of: usize| f.functions[0].steps.iter().filter(|s| matches!(&s.compute, flat::Compute::Entry { axis, index, .. } if axis == "l" && *index == of)).count();
+    assert!(count(0) == count(1) && count(0) == count(2), "{f}");
+    count(0)
+}
+
+/// The values of all layers are a tensor wherever one can be. It has the name that the line gives it. What is returned:
+#[test_case("f(x : {h}):\n  y, each = repeat g over l (x)\n  return y, each\n" => ["y : {h:4} f32", "each : {l:3, h:4} f32"]; "returned")]
+#[test_case("f(x : {h}):\n  y, all = repeat g over one (x)\n  return y, all\n" => ["y : {h:4} f32", "all : {one:1, h:4} f32"]; "one layer")]
+#[test_case("f(x : {h}) -> {h}, {h, l}:\n  y, all = repeat g over l (x)\n  return y, all\n" => ["y : {h:4} f32", "all : {l:3, h:4} f32"]; "the function says its result")]
+#[test_case("last(x):\n  y, all = repeat g over l (x)\n  return all\nf(x : {h}):\n  z : {l, h} = last(x)\n  return x, z\n" => ["x : {h:4} f32", "z : {l:3, h:4} f32"]; "the line says its shape")]
+#[test_case("add(x, w):\n  return x + w\nf(x : {h}):\n  y, all = repeat g over l (x)\n  return y, repeat add over n (all, all)\n" => ["y : {h:4} f32", "f_2 : {l:3, h:4} f32"]; "read whole by another repeat")]
+#[test_case("add(x, w):\n  return x + sum(w, over=l)\nf(x : {h}):\n  y, all = repeat both over l (x)\n  return y, repeat add over n (x, all)\nboth(x):\n  return x * x, outer(convert(position(n), to=f32), x)\n" => ["y : {h:4} f32", "add_l1 : {h:4} f32"]; "divided by another repeat")]
+fn all_layers_as_a_tensor(model: &str) -> Vec<String> {
+    let f = flat(&format!("dim l:3, n:2, h:4, one:1\n{}{model}", if model.contains("repeat g") { "g(x):\n  return x * x, silu(x)\n" } else { "" }), false);
+    // it can be read again
+    flat(&f.to_string(), false);
+    let f = f.functions.last().unwrap();
+    let all: Vec<_> = f.inputs.iter().map(|i| &i.value).chain(f.steps.iter().flat_map(|s| &s.outputs)).collect();
+    f.returns.iter().map(|r| all.iter().find(|v| v.name == *r).unwrap().to_string()).collect()
+}

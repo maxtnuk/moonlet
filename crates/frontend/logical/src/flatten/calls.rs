@@ -1,6 +1,7 @@
 //! Calls and repeats.
 
 use super::body::{led, Callee, Claim, Repeat, Scope, Wish, Work};
+use super::stack::Stack;
 use super::value::{Tensor, Val};
 use super::{Checker, Reported, Res, MAX_CALLS};
 use crate::error::{shape, some, Problem};
@@ -14,13 +15,18 @@ impl<'a> Checker<'a> {
         let sc = w.scope;
         if let Some(g) = self.functions.get(name.as_str()).copied() {
             self.can_call(g, name.pos, args.len(), sc)?;
-            let args = self.arguments(args, w)?;
+            let mut given = self.arguments(args, w)?;
+            for ((v, x), e) in given.iter_mut().zip(&g.inputs).zip(args) {
+                if x.ty.is_some() {
+                    *v = self.solid(v.clone(), w.body, sc, e.pos)?;
+                }
+            }
             let callee = self.bind(g, name.pos, named, sc)?;
             let base = format!("{}{name}", sc.prefix);
             let n = w.body.prefixes.entry(base.clone()).and_modify(|n| *n += 1).or_insert(1);
             let base = if *n == 1 { base } else { format!("{base}_{n}") };
             let wish = w.wish.take().or(Some(Wish { name: base.clone(), claim: Claim::Called }));
-            let inner = self.inside(&callee, args, base + "_", sc)?;
+            let inner = self.inside(&callee, given, base + "_", sc)?;
             return self.body(g, w.body, inner, wish);
         }
         if self.built_in(name, "outer") {
@@ -82,7 +88,13 @@ impl<'a> Checker<'a> {
         let (first_layer, to) = self.range(layers, sc)?;
         let callee = self.bind(g, function.pos, r.named, sc)?;
         let (cur, others) = (self.arguments(carried, w), self.arguments(rest, w));
-        let (mut cur, others) = (cur?, others?);
+        let (mut cur, mut others) = (cur?, others?);
+        for (v, e) in cur.iter_mut().zip(carried).chain(others.iter_mut().zip(rest)) {
+            // the values of all layers of another repeat over this axis are given one by one
+            if !matches!(v, Val::Stacked(s) if s.axis == axis) {
+                *v = self.solid(v.clone(), w.body, sc, e.pos)?;
+            }
+        }
         for (v, e) in cur.iter().zip(carried) {
             match v {
                 Val::Tensor(t) if t.axes.contains(&axis) => return Err(self.fail(sc, e.pos, format!("a value that goes from layer to layer cannot have the axis {axis}: {}", shape(&t.axes)))),
@@ -112,10 +124,10 @@ impl<'a> Checker<'a> {
             if let Some((a, z)) = missing {
                 return Err(self.fail(sc, e.pos, format!("this has only {axis} {a} to {z}, but the layers are {from} to {to}")));
             }
-            if let Val::Stacked(first, all) = v {
+            if let Val::Stacked(s) = v {
                 plain = false;
-                if from < *first || to >= first + all.len() {
-                    return Err(self.fail(sc, e.pos, format!("this has only the layers {first} to {}, but the layers are {from} to {to}", first + all.len() - 1)));
+                if from < s.first || to > s.last() {
+                    return Err(self.fail(sc, e.pos, format!("this has only the layers {} to {}, but the layers are {from} to {to}", s.first, s.last())));
                 }
             }
         }
@@ -133,7 +145,7 @@ impl<'a> Checker<'a> {
             let mut args = cur.clone();
             for v in &others {
                 args.push(match v {
-                    Val::Stacked(first, all) => all[l - first].clone(),
+                    Val::Stacked(s) => s.all[l - s.first].clone(),
                     v => v.map("", &mut |_, t| if t.axes.contains(&axis) { self.entry(sc, w.body, t, &axis, l, pos) } else { Ok(t.clone()) })?,
                 });
             }
@@ -155,11 +167,12 @@ impl<'a> Checker<'a> {
             results.extend(made.first().cloned());
             cur = made;
         }
+        let stack = |all: Vec<Val>| Val::Stacked(Stack { axis: axis.clone(), first: from, all: Rc::new(all), named: None });
         if r.stacked {
-            return Ok(vec![Val::Stacked(from, Rc::new(results))]);
+            return Ok(vec![stack(results)]);
         }
         for k in 0..extra[0].len() {
-            cur.push(Val::Stacked(from, Rc::new(extra.iter().map(|v| v[k].clone()).collect())));
+            cur.push(stack(extra.iter().map(|v| v[k].clone()).collect()));
         }
         Ok(cur)
     }
