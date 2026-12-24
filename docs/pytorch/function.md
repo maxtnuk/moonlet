@@ -8,7 +8,7 @@ with Log(folder, cells=True, ops={"decayed_sum": decayed}) as log:
 
 In the model, `op` says which axes the function needs whole. Those of `*` can be divided. The operands have the names of the arguments:
 
-```console
+```console,wrap
 $ head -5 examples/decayed-sum/layer/layer.logical.moonlet
 op decayed_sum x{*, tok}, rate{*} -> {*, tok}
 

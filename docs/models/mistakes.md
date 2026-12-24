@@ -30,7 +30,7 @@ except ModelError as e:
     print(str(e).strip())
 ```
 
-```console
+```console,wrap
 $ python crates/frontend/python/examples/mistakes.py
 crates/frontend/python/examples/mistakes.py:17:9: mlp needs more: p
   | y = mlp(x)
@@ -64,7 +64,7 @@ What is left works, as tried with pyright, mypy and ty: misspelled axes, weights
 
 `moonlet show` finds them in the text of a model, all at once, with the calls that led to them:
 
-```console
+```console,wrap
 $ cp -r crates/frontend/logical/examples models && cd models
 $ moonlet show mistakes.logical.moonlet
 mistakes.logical.moonlet:8:19: there is no axis hiden in the left side {tok, hidden}

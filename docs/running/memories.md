@@ -2,7 +2,7 @@
 
 A value can be in [another memory](../plan/memory.md) than the default one, as `x.s : {tok:64, h:512/core} f32 in scratch`. The CPU has no such memory. `moonlet run`, `build` and `same` put the value into ordinary memory and say so once, on the standard error:
 
-```text
+```text,wrap
 note: ordinary memory stands for scratch: the values are right, but sizes are not enforced and times are not real
 ```
 

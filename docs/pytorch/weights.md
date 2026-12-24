@@ -2,7 +2,7 @@
 
 In this run, both ranks took the *first* half of each weight. All shapes are right, and so is the communication:
 
-```console
+```console,wrap
 $ cp -r examples/llama-mlp my-layer && cd my-layer
 $ python plan.py
 $ moonlet follow plan.system.moonlet logs/first-half; echo "exit code $?"
@@ -13,7 +13,7 @@ exit code 1
 
 The answer has a condition, so **the exit code is 1**. With the whole weights, `moonlet follow` checks the condition and finds the mistake:
 
-```console
+```console,wrap
 $ moonlet follow plan.system.moonlet logs/first-half --inputs inputs; echo "exit code $?"
 different
   rank 1: 32 of 32 cells of gate are not those of inputs/gate.npy: at [ffn 8, hidden 0] 0.2576315999031067 and not 0.3300299048423767
@@ -47,7 +47,7 @@ gate = load("gate").chunk(2, 0)[rank]
 
 A device of the plan loads only its piece. If the rank only cuts the weight, the answer is `matches`, with a note:
 
-```text
+```text,wrap
 matches
   note: every device reads all of gate, and only its piece in the plan. A rank reads 256 bytes, and in the plan it loads 128
 ```

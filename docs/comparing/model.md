@@ -2,7 +2,7 @@
 
 With the folder of a model, and of its topology and placement, `moonlet same` needs no inputs. It runs nothing, so it also works for a model that is too large to run here. It leaves out what only moves pieces, writes out what is left as expressions over the inputs, and compares them with those of the model:
 
-```console
+```console,wrap
 $ moonlet same examples/two-products examples/two-products.system.moonlet
 examples/two-products: model product, topology two-chips, placement two-chips
 same

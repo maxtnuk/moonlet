@@ -22,7 +22,7 @@ If it is more than the memory has, that is a violation (ME4). [SPEC 3.10](../../
 
 All values together can fit although one device has more than its part, which is the size divided by the number of devices that share the memory. That is no violation, but `--memory` notes it, because a device that [keeps to its part](../extending/device.md) can stop there:
 
-```text
+```text,wrap
 note ME4  core:cp3 (line 14): this line needs 2080 bytes of dram on device 1 (chip:0 core:1), but each of the 4 devices that share it has a part of 2 KiB: x 1040 bytes, y 1040 bytes; all values together fit
 ```
 

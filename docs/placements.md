@@ -57,7 +57,7 @@ if __name__ == "__main__":
     plan.show("scores.html")
 ```
 
-```console
+```console,wrap
 $ cp crates/frontend/python/examples/small_mlp.py .
 $ cp crates/frontend/python/examples/scores.py .
 $ python scores.py

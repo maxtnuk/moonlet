@@ -13,7 +13,7 @@ If all ranks have the same order and the plan has another one, that is a note. C
 
 A run can do one exchange of the plan with one of another kind that gives every rank the same value. That is `matches`, with a note:
 
-```text
+```text,wrap
 all_gather and a sum for nvswitch:ar1, which is an all_reduce in the plan. A rank gives 192 bytes and gets 384, and in the plan it gives 192 and gets 192
 ```
 
