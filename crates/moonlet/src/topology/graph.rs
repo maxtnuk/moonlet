@@ -3,7 +3,7 @@
 //! The address of an element is its numbers from outer to inner, without the single outermost element: `chip[1,3]` = chip 3 of node 1.
 //! Each group has one switch element `sw.<level>[…]`, linked to what is below it (devices, or the switches of the level below).
 
-use super::{ElementIndex, EndIndex, Endpoint, IndexStart, LevelLine, Link, OverrideLine, Shape, Topology};
+use super::{EdgeLine, ElementIndex, EndIndex, Endpoint, IndexStart, LevelLine, Link, OverrideLine, Shape, Topology};
 use crate::error::TopologyError;
 use crate::types::{BinaryName, Name};
 use crate::verify::Switch;
@@ -119,6 +119,25 @@ fn first_seen<'a, T: Clone + Ord + 'a>(items: impl Iterator<Item = &'a T>) -> Ve
     items.filter(|x| seen.insert(*x)).cloned().collect()
 }
 
+type Numbers<'a> = BTreeMap<&'a BinaryName, Vec<BTreeSet<usize>>>;
+
+/// What each variable of an edge line stands for: a variable without a range has the numbers that the elements have there.
+fn numbers<'a>(l: &'a EdgeLine, range: &BTreeMap<&str, Vec<usize>>, own: &Numbers) -> Result<BTreeMap<&'a Name, Vec<usize>>, TopologyError> {
+    let mut vars: BTreeMap<&Name, Vec<usize>> = BTreeMap::new();
+    for end in [&l.a, &l.b] {
+        for (at, i) in end.index.iter().enumerate() {
+            let IndexStart::Var(v) = &i.start else { continue };
+            if vars.contains_key(v) {
+                continue;
+            }
+            let here = || own.get(&end.base)?.get(at).map(|s| s.iter().copied().collect());
+            let r = range.get(v.as_str()).cloned().or_else(here).ok_or_else(|| TopologyError::line(format!("variable {v} has no range"), l))?;
+            vars.insert(v, r);
+        }
+    }
+    Ok(vars)
+}
+
 impl Topology {
     /// `Err` if the lines do not fit together (they name a level or element that does not exist).
     pub fn graph(&self) -> Result<Graph, TopologyError> {
@@ -173,6 +192,11 @@ impl Topology {
             let new = GraphLevel { name: x.name.clone(), sub: x.sub.clone(), count: x.count, link, inherited: x.link.is_none(), shape: Shape::Switch };
             levels.insert(at + 1, new);
         }
+        self.overrides_fit(&levels)?;
+        Ok(levels)
+    }
+
+    fn overrides_fit(&self, levels: &[GraphLevel]) -> Result<(), TopologyError> {
         for (i, o) in self.overrides.iter().enumerate() {
             let l = levels.iter().find(|l| l.name == o.name).ok_or_else(|| TopologyError::NoLevel { level: o.name.clone(), line: o.to_string() })?;
             // if an inserted level and an overridden group overlap, it is not defined which count wins
@@ -189,7 +213,7 @@ impl Topology {
                 return Err(TopologyError::line("the same group is overridden twice", o));
             }
         }
-        Ok(levels)
+        Ok(())
     }
 
     /// With one switch per group, and the links between them.
@@ -231,17 +255,23 @@ impl Topology {
         }
     }
 
-    fn lines(&self, tree: &Tree, g: &mut Graph) -> Result<(), TopologyError> {
+    /// The numbers that `n` and `c` stand for.
+    fn variables(&self, tree: &Tree, g: &Graph) -> BTreeMap<&'static str, Vec<usize>> {
         // n = number of the group just above the device, c = device number within it
         let devices: Vec<Vec<usize>> = g.elements.iter().map(|(e, _)| e.index.clone()).take(tree.addrs[tree.levels.len()].len()).collect();
-        let mut range: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+        let mut range = BTreeMap::new();
         for (v, back) in [("c", 1), ("n", 2)] {
             if let Some(max) = devices.iter().filter_map(|a| Some(a[a.len().checked_sub(back)?])).max() {
                 range.insert(v, (0..=max).collect());
             }
         }
-        // numbers at each position, per element name; lines with the same name are merged
-        let mut own: BTreeMap<&BinaryName, Vec<BTreeSet<usize>>> = BTreeMap::new();
+        range
+    }
+
+    /// Those of the element lines. Gives the numbers at each position, per element name.
+    fn add_elements(&self, range: &BTreeMap<&str, Vec<usize>>, g: &mut Graph) -> Result<Numbers<'_>, TopologyError> {
+        // lines with the same name are merged
+        let mut own = Numbers::new();
         for l in &self.elements {
             let mut each: Vec<Vec<usize>> = vec![];
             for i in &l.index {
@@ -261,24 +291,19 @@ impl Topology {
             }
             sets.iter_mut().zip(each).for_each(|(s, e)| s.extend(e));
         }
+        Ok(own)
+    }
+
+    fn lines(&self, tree: &Tree, g: &mut Graph) -> Result<(), TopologyError> {
+        let range = self.variables(tree, g);
+        let own = self.add_elements(&range, g)?;
         let mut have = BTreeSet::new();
         if let Some((e, _)) = g.elements.iter().find(|(e, _)| !have.insert(e)) {
             return Err(TopologyError::ElementTwice { element: e.clone() });
         }
         let mut new = vec![];
         for l in &self.edges {
-            let mut vars: BTreeMap<&Name, Vec<usize>> = BTreeMap::new();
-            for end in [&l.a, &l.b] {
-                for (at, i) in end.index.iter().enumerate() {
-                    let IndexStart::Var(v) = &i.start else { continue };
-                    if vars.contains_key(v) {
-                        continue;
-                    }
-                    let here = || own.get(&end.base)?.get(at).map(|s| s.iter().copied().collect());
-                    let r = range.get(v.as_str()).cloned().or_else(here).ok_or_else(|| TopologyError::line(format!("variable {v} has no range"), l))?;
-                    vars.insert(v, r);
-                }
-            }
+            let vars = numbers(l, &range, &own)?;
             let ranges: Vec<_> = vars.values().cloned().collect();
             let before = new.len();
             for pick in product(&ranges) {

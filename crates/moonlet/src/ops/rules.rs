@@ -1,6 +1,6 @@
 use super::{AttrKind, AxisRule, Elems, Op, OpDef, REST};
 use crate::rule::Rule;
-use crate::types::{Axis, Digit, Operand, Size, Type};
+use crate::types::{Axis, Digit, Name, Operand, Size, Type};
 use crate::verify::{Expected, InferredResult, State, Stored};
 
 impl Elems {
@@ -43,17 +43,43 @@ impl OpDef {
         for (i, a) in inputs.iter().enumerate() {
             inputs[i + 1..].iter().for_each(|b| t.match_axes(a, b, rule));
         }
-        let mut partial = still_partial(&linear, &inputs);
+        let partial = still_partial(&linear, &inputs);
         if partial.is_none() {
-            t.bad(Rule::O3, format!("a partial sum must be reduced before it is read: {}", inputs.iter().map(|s| s.to_string()).collect::<Vec<_>>().join(", ")));
+            t.bad(Rule::O3, format!("a partial sum must be reduced before it is read: {}", show(&inputs)));
         }
-        let mut add = |axis: &Axis| {
-            if let Some(p) = &mut partial {
-                p.extend(axis.split.iter().filter(|d| !p.contains(d)).cloned().collect::<Vec<_>>());
-            }
-        };
-        let show = || inputs.iter().map(|s| s.to_string()).collect::<Vec<_>>().join(", ");
+        let mut summed = self.named_axes(c, &inputs, t)?;
+        summed.extend(self.other_axes(c, &inputs, t));
 
+        let mut rest = inputs.iter();
+        let mut whole = rest.next()?.clone();
+        for s in rest {
+            whole.owner = t.owners(&whole, s);
+            whole.axes = append(whole.axes, s.axes.clone());
+        }
+        whole.partial = partial?;
+        for axis in summed {
+            let new: Vec<Digit> = axis.split.iter().filter(|d| !whole.partial.contains(d)).cloned().collect();
+            whole.partial.extend(new);
+        }
+        self.replaced_fit(c, &whole, &inputs, t)?;
+        let results = self.results.iter().map(|r| {
+            let axis = |a: &Axis| {
+                let key = c.key_of(&a.name);
+                if r.has(key) {
+                    return Some(a.clone());
+                }
+                let (name, size) = self.replaced(key).filter(|k| r.has(k)).map(|k| new_axis(c, k))?;
+                Some(Axis { name: name.clone(), size: Size::Exact(size), split: vec![] })
+            };
+            State { axes: whole.axes.iter().filter_map(axis).collect(), elem: Stored::Any, partial: whole.partial.clone(), owner: whole.owner.clone() }
+        });
+        Some(results.collect())
+    }
+
+    /// Those that attributes name. Gives the ones that are summed away; `None` if there is no result to speak of.
+    fn named_axes<'s>(&self, c: &Op, inputs: &'s [State], t: &mut InferredResult) -> Option<Vec<&'s Axis>> {
+        let rule = self.broken.0;
+        let mut summed = vec![];
         for (at, (d, _)) in self.syntax.attrs.iter().zip(&c.attrs).enumerate().filter(|(_, (d, _))| matches!(d.kind, AttrKind::Axis | AttrKind::Axes)) {
             let having: Vec<bool> = self.operands.iter().map(|o| o.pattern.has(d.key)).collect();
             for n in c.axes(d.key).expect("the kind is that of axes") {
@@ -61,17 +87,17 @@ impl OpDef {
                     t.bad(rule, format!("two attributes name the axis {n}: {c}"));
                     return None;
                 }
-                if let Some((_, s)) = having.iter().zip(&inputs).find(|(h, s)| !**h && s.axis(n).is_some()) {
+                if let Some((_, s)) = having.iter().zip(inputs).find(|(h, s)| !**h && s.axis(n).is_some()) {
                     t.bad(rule, format!("{} axis {n} must not be in an operand that the definition gives no {}: {s}", d.key, d.key));
                     return None;
                 }
-                let of: Vec<_> = having.iter().zip(&inputs).filter(|(h, _)| **h).map(|(_, s)| s).collect();
+                let of: Vec<_> = having.iter().zip(inputs).filter(|(h, _)| **h).map(|(_, s)| s).collect();
                 let whole = self.rule_of(d.key) == AxisRule::Whole;
                 if of.iter().any(|s| s.axis(n).is_none()) {
                     match (&of[..], whole) {
                         ([s], true) => t.bad(rule, format!("axis {n} must exist and be neither split nor padded: {s}")),
                         ([s], false) => t.bad(rule, format!("{} axis {n} must be in the input: {s}", d.key)),
-                        (all, _) => t.bad(rule, format!("{} axis {n} must be in {} inputs: {}", d.key, if all.len() == 2 { "both" } else { "all" }, show())),
+                        (all, _) => t.bad(rule, format!("{} axis {n} must be in {} inputs: {}", d.key, if all.len() == 2 { "both" } else { "all" }, show(inputs))),
                     }
                     if whole && self.replaced(d.key).is_none() {
                         continue;
@@ -82,35 +108,39 @@ impl OpDef {
                 for (k, (s, a)) in of.iter().filter_map(|s| Some((s, s.axis(n)?))).enumerate() {
                     match self.rule_of(d.key) {
                         AxisRule::Whole if !a.is_whole() => t.bad(rule, format!("axis {n} must exist and be neither split nor padded: {s}")),
-                        AxisRule::Sum if k == 0 => add(a),
+                        AxisRule::Sum if k == 0 => summed.push(a),
                         _ => {}
                     }
                 }
             }
         }
-        for (o, s) in self.operands.iter().zip(&inputs) {
+        Some(summed)
+    }
+
+    /// Those that `*` stands for. Gives the ones that are summed away.
+    fn other_axes<'s>(&self, c: &Op, inputs: &'s [State], t: &mut InferredResult) -> Vec<&'s Axis> {
+        let rule = self.broken.0;
+        let mut summed = vec![];
+        for (o, s) in self.operands.iter().zip(inputs) {
             for a in s.axes.iter().filter(|a| c.key_of(&a.name) == REST) {
                 match self.rule_of(REST) {
                     _ if !o.pattern.rest => t.bad(rule, format!("the definition of {} allows no axis {} in {}: {s}", self.syntax.name, a.name, o.name)),
                     AxisRule::Whole if !a.is_whole() => t.bad(rule, format!("{} works only if no axis is split or padded: {s}", self.syntax.name)),
-                    AxisRule::Sum => add(a),
+                    AxisRule::Sum => summed.push(a),
                     _ => {}
                 }
             }
         }
+        summed
+    }
 
-        let mut rest = inputs.iter();
-        let mut whole = rest.next()?.clone();
-        for s in rest {
-            whole.owner = t.owners(&whole, s);
-            whole.axes = append(whole.axes, s.axes.clone());
-        }
-        whole.partial = partial?;
-        let new = |key: &'static str| c.new_axis(key).expect("the kind is that of a new axis");
+    /// `k ≤ over`: the new axis fits into the place of the old one, which is one of `whole`.
+    fn replaced_fit(&self, c: &Op, whole: &State, inputs: &[State], t: &mut InferredResult) -> Option<()> {
+        let rule = self.broken.0;
         for a in &whole.axes {
-            let Some((name, size)) = self.replaced(c.key_of(&a.name)).map(new) else { continue };
+            let Some((name, size)) = self.replaced(c.key_of(&a.name)).map(|k| new_axis(c, k)) else { continue };
             if whole.axis(name).is_some() {
-                t.bad(rule, format!("the new axis must have another name than the axes of the input, found {name}: {}", show()));
+                t.bad(rule, format!("the new axis must have another name than the axes of the input, found {name}: {}", show(inputs)));
                 return None;
             }
             if matches!(a.size, Size::Exact(n) if size > n) {
@@ -120,19 +150,16 @@ impl OpDef {
                 t.bad(rule, format!("the new axis {name}:{size} could be longer than {a}, whose size is known only when the program starts"));
             }
         }
-        let results = self.results.iter().map(|r| {
-            let axis = |a: &Axis| {
-                let key = c.key_of(&a.name);
-                if r.has(key) {
-                    return Some(a.clone());
-                }
-                let (name, size) = self.replaced(key).filter(|k| r.has(k)).map(new)?;
-                Some(Axis { name: name.clone(), size: Size::Exact(size), split: vec![] })
-            };
-            State { axes: whole.axes.iter().filter_map(axis).collect(), elem: Stored::Any, partial: whole.partial.clone(), owner: whole.owner.clone() }
-        });
-        Some(results.collect())
+        Some(())
     }
+}
+
+fn new_axis<'o>(c: &'o Op, key: &str) -> (&'o Name, usize) {
+    c.new_axis(key).expect("the kind is that of a new axis")
+}
+
+fn show(inputs: &[State]) -> String {
+    inputs.iter().map(|s| s.to_string()).collect::<Vec<_>>().join(", ")
 }
 
 /// `linear` lists the operands that can be partial sums together. `None` if the sum of what the devices compute would not be the result: for a
@@ -180,5 +207,14 @@ mod tests {
     fn partial_operands(types: [&str; 3]) -> Option<String> {
         let inputs = types.map(|t| State::of(&t.parse().unwrap()));
         still_partial(&[vec![0, 2], vec![1]], &inputs).map(|all| all.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(" "))
+    }
+
+    /// Each mistake is told, also after one that leaves no result.
+    #[test]
+    fn a_partial_sum_does_not_hide_the_owners() {
+        let op: Op = "add a[t], b[t]".parse().unwrap();
+        let types = ["{t:4} f64 +chip @node:0", "{t:4} f64 @node:1"].map(|t| t.parse::<Type>().unwrap());
+        let rules: Vec<_> = op.infer_result(&types.iter().collect::<Vec<_>>()).broken.iter().map(|b| b.rule).collect();
+        assert_eq!(rules, [Rule::O3, Rule::O4]);
     }
 }

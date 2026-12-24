@@ -8,6 +8,24 @@ use crate::topology::Topology;
 use crate::types::{Axis, BinaryName, Digit, Instr, MarkKind, Name, OperandAxis, ReduceGroup, Size};
 use crate::dtype::Elem;
 
+/// The digits in the places where only devices can stand.
+fn devices_named(ins: &Instr) -> Vec<Digit> {
+    let mut used: Vec<Digit> = vec![];
+    for t in ins.outs().map(|o| &o.ty) {
+        used.extend(t.owner.iter().map(|c| c.digit.clone()));
+        used.extend(t.placement.marked(MarkKind::Replicated).cloned());
+    }
+    for a in ins.op.attrs() {
+        match a {
+            Attr::Coords(at) => used.extend(at.iter().map(|c| c.digit.clone())),
+            Attr::Hops(hops) => used.extend(hops.iter().map(|h| h.digit.clone())),
+            Attr::Group(ReduceGroup::Level(level) | ReduceGroup::Stage { level, .. }) => used.push(Digit::whole(level)),
+            _ => {}
+        }
+    }
+    used
+}
+
 impl<'a> Checker<'a> {
     pub(super) fn topology(&mut self, i: usize) {
         let ins = &self.all[i].instr;
@@ -47,20 +65,7 @@ impl<'a> Checker<'a> {
         let ins = &self.all[i].instr;
         // the rounds of a loop can stand here
         let pieces: Vec<Digit> = ins.digits().filter(|d| self.round(&d.level).is_none() || self.count(d).is_none()).cloned().collect();
-        // and only devices here
-        let mut used: Vec<Digit> = vec![];
-        for t in ins.outs().map(|o| &o.ty) {
-            used.extend(t.owner.iter().map(|c| c.digit.clone()));
-            used.extend(t.placement.marked(MarkKind::Replicated).cloned());
-        }
-        for a in ins.op.attrs() {
-            match a {
-                Attr::Coords(at) => used.extend(at.iter().map(|c| c.digit.clone())),
-                Attr::Hops(hops) => used.extend(hops.iter().map(|h| h.digit.clone())),
-                Attr::Group(ReduceGroup::Level(level) | ReduceGroup::Stage { level, .. }) => used.push(Digit::whole(level)),
-                _ => {}
-            }
-        }
+        let mut used = devices_named(ins);
         if let Some(d) = used.iter().find(|d| self.round(&d.level).is_some()) {
             let n = &d.level;
             self.bad(i, Rule::LP2, format!("{n} is a loop, whose rounds are not devices: it can only split an axis (/{n}) or a sum (+{n}), so it cannot stand in ^, @, group or at"));
@@ -106,17 +111,7 @@ impl<'a> Checker<'a> {
                 return;
             }
             Size::PaddedUpTo { parts, .. } => {
-                match self.product(&a.split) {
-                    Some(c) if c > 0 && parts % c == 0 => {
-                        if pad && parts != c {
-                            self.bad(i, Rule::L3, format!("the padding of {a} must be to a multiple of {c}, the number of its parts"));
-                        }
-                    }
-                    c => {
-                        let c = c.map_or("too many".to_string(), |c| c.to_string());
-                        self.bad(i, Rule::L2, format!("{}: a multiple of {parts} must divide by {}, which has {c} parts", a.name, join(&a.split)));
-                    }
-                }
+                self.even_at_the_start(i, a, parts, pad);
                 return;
             }
         };
@@ -133,6 +128,21 @@ impl<'a> Checker<'a> {
             c => {
                 let c = c.map_or("too many".to_string(), |c| c.to_string());
                 self.bad(i, Rule::L2, format!("{}: {n} must divide by {}, which has {c} parts", a.name, join(&a.split)));
+            }
+        }
+    }
+
+    /// Of an axis that is padded to a multiple of `parts`.
+    fn even_at_the_start(&mut self, i: usize, a: &Axis, parts: usize, pad: bool) {
+        match self.product(&a.split) {
+            Some(c) if c > 0 && parts.is_multiple_of(c) => {
+                if pad && parts != c {
+                    self.bad(i, Rule::L3, format!("the padding of {a} must be to a multiple of {c}, the number of its parts"));
+                }
+            }
+            c => {
+                let c = c.map_or("too many".to_string(), |c| c.to_string());
+                self.bad(i, Rule::L2, format!("{}: a multiple of {parts} must divide by {}, which has {c} parts", a.name, join(&a.split)));
             }
         }
     }

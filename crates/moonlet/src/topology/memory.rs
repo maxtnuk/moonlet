@@ -72,33 +72,44 @@ impl Topology {
         }
         // from the device outwards
         let around: Vec<&Name> = [&self.device].into_iter().chain(g.levels.iter().rev().map(|l| &l.name)).collect();
-        let depth = |of: &Name| around.iter().position(|n| *n == of);
         for (i, m) in self.memories.iter().enumerate() {
-            if around.contains(&&m.name) {
-                return Err(TopologyError::line("a memory cannot have the name of a level", m));
-            }
-            if self.memories[..i].iter().any(|o| o.name == m.name) {
-                return Err(TopologyError::line("there are two memories with this name", m));
-            }
-            let Some(at) = depth(&m.of) else { return Err(TopologyError::NoLevel { level: m.of.clone(), line: m.to_string() }) };
-            let filled = m.kind.filled_by() == FilledBy::Program;
-            let Some(from) = &m.from else {
-                if let Some(other) = self.memories[..i].iter().find(|o| o.from.is_none()) {
-                    return Err(TopologyError::line(format!("one memory has no from, the one where all other values are, and that is {} already", other.name), m));
-                }
-                if !filled {
-                    return Err(TopologyError::line("a memory that the hardware fills needs a from: no instruction could put a value into it", m));
-                }
-                continue;
-            };
-            let up = self.source(m, &from.memory)?;
-            if depth(&up.of).is_some_and(|up| up < at) {
-                return Err(TopologyError::line(format!("{} is of {}, so a {} would have several of them", up.name, up.of, m.of), m));
-            }
-            if filled && up.kind.filled_by() == FilledBy::Hardware {
-                return Err(TopologyError::line(format!("no instruction could put a value into it, because only the hardware fills {}", up.name), m));
-            }
+            self.memory_fits(m, &self.memories[..i], &around)?;
         }
+        self.all_lead_to_the_default()?;
+        self.computes_fit()
+    }
+
+    /// `before` are the memory lines before that of `m`; `around` the device and the levels, from the device outwards.
+    fn memory_fits(&self, m: &MemoryLine, before: &[MemoryLine], around: &[&Name]) -> Result<(), TopologyError> {
+        let depth = |of: &Name| around.iter().position(|n| *n == of);
+        if around.contains(&&m.name) {
+            return Err(TopologyError::line("a memory cannot have the name of a level", m));
+        }
+        if before.iter().any(|o| o.name == m.name) {
+            return Err(TopologyError::line("there are two memories with this name", m));
+        }
+        let Some(at) = depth(&m.of) else { return Err(TopologyError::NoLevel { level: m.of.clone(), line: m.to_string() }) };
+        let filled = m.kind.filled_by() == FilledBy::Program;
+        let Some(from) = &m.from else {
+            if let Some(other) = before.iter().find(|o| o.from.is_none()) {
+                return Err(TopologyError::line(format!("one memory has no from, the one where all other values are, and that is {} already", other.name), m));
+            }
+            if !filled {
+                return Err(TopologyError::line("a memory that the hardware fills needs a from: no instruction could put a value into it", m));
+            }
+            return Ok(());
+        };
+        let up = self.source(m, &from.memory)?;
+        if depth(&up.of).is_some_and(|up| up < at) {
+            return Err(TopologyError::line(format!("{} is of {}, so a {} would have several of them", up.name, up.of, m.of), m));
+        }
+        if filled && up.kind.filled_by() == FilledBy::Hardware {
+            return Err(TopologyError::line(format!("no instruction could put a value into it, because only the hardware fills {}", up.name), m));
+        }
+        Ok(())
+    }
+
+    fn all_lead_to_the_default(&self) -> Result<(), TopologyError> {
         // each has one from, so a memory from which no way leads to the default one is in a cycle
         for m in &self.memories {
             let mut at = m;
@@ -110,7 +121,7 @@ impl Topology {
                 return Err(TopologyError::line("from leads back to the same memory", m));
             }
         }
-        self.computes_fit()
+        Ok(())
     }
 
     fn source(&self, m: &MemoryLine, from: &Name) -> Result<&MemoryLine, TopologyError> {

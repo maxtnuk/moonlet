@@ -7,7 +7,7 @@
 use super::{join, same_set, Checker, Marks, Rule, State, SystemReport};
 use crate::ops::Kind;
 use crate::program::pieces::Changing;
-use crate::types::{Axis, BinaryName, Body, Coord, Digit, FileAxis, Instr, InstrId, InstrRef, Layer, Name, OperandAxis, Rounds, Type, Value, ValueName};
+use crate::types::{Axis, BinaryName, Body, Carry, Coord, Digit, FileAxis, Instr, InstrId, InstrRef, Layer, Name, OperandAxis, Rounds, Type, Value, ValueName};
 use crate::program::lines::Lines;
 use crate::program::parts::Part;
 use crate::system::Placed;
@@ -120,51 +120,14 @@ impl<'a> Checker<'a> {
         };
         let mut loops = self.inside.as_ref().map_or(vec![], |n| n.loops.clone());
         let name = &rounds.name;
-        if name.as_str().bytes().all(|b| b.is_ascii_digit()) {
-            self.bad(i, Rule::LP1, format!("the name of a loop must not be a number, because @{name} is then a layer"));
-        }
-        if self.levels.level(name).is_some() || self.topology.memory(name).is_some() || loops.iter().any(|r| r.name == *name) {
-            self.bad(i, Rule::LP1, format!("the name of a loop must differ from those of levels, of memories and of the loops around it: {name}"));
-        }
-        if rounds.count == 0 {
-            self.bad(i, Rule::LP1, "a loop must have at least one round".to_string());
-        }
-        if rounds.ahead > 0 {
-            let why = if !body.makes_pieces(name) {
-                Some("a loop over layers is written out, and then its lines overlap without it".to_string())
-            } else if self.all[i].communicates().is_empty() {
-                Some("nothing in this loop communicates, so there is nothing to hide".to_string())
-            } else if rounds.ahead >= rounds.count {
-                Some(format!("only {} rounds come after the first one", rounds.count.saturating_sub(1)))
-            } else {
-                None
-            };
-            why.into_iter().for_each(|why| self.bad(i, Rule::LP8, format!("ahead={} is not possible: {why}", rounds.ahead)));
-        }
+        self.rounds_fit(i, rounds, body, &loops);
         loops.push(rounds);
-        if rounds.first != 0 && body.makes_pieces(name) {
-            self.bad(i, Rule::LP3, format!("a loop that goes through pieces must begin at 0, because no type can say that only some pieces are there: {rounds}"));
-        }
 
         let mut values = self.inside.as_ref().map_or(HashMap::new(), |n| n.values.clone());
         for (v, m) in &self.makers {
             values.extend(self.made(v).map(|ty| (*v, Given { ty, maker: Some(&self.all[m[0]].instr) })));
         }
-        if carry.len() > ins.outs().count() || ins.outs().count() != body.yields.len() {
-            let (carries, yields, results) = (carry.len(), body.yields.len(), ins.outs().count());
-            self.bad(i, Rule::LP4, format!("a loop must yield one value for each result, and have a result for each value that it carries: it carries {carries}, yields {yields} and has {results} results"));
-        }
-        for (c, o) in carry.iter().zip(ins.outs()) {
-            let ty = &o.ty;
-            if values.insert(&c.name, Given { ty, maker: None }).is_some() {
-                self.bad(i, Rule::F4, format!("value {} must be made once only, but a loop carries it, and there is another one", c.name));
-            }
-            // like the result of an instruction, it can be on fewer devices than what it comes from
-            let Some(first) = self.made(&c.first) else { continue };
-            if !first.agrees(ty) || !first.owner.iter().all(|x| ty.owner.contains(x)) {
-                self.bad(i, Rule::LP4, format!("what a loop carries must have one type from the first round to the result, but {} : {first} becomes {} : {ty}", c.first, o.name));
-            }
-        }
+        self.carried_fit(i, carry, body, &mut values);
 
         let mut ids = self.inside.as_ref().map_or(HashSet::new(), |n| n.ids.clone());
         ids.extend(self.by_id.keys());
@@ -189,20 +152,74 @@ impl<'a> Checker<'a> {
         .with(&body.lines, Lines::in_block(self.all[i].binary.as_str(), &body.lines), self.lines[i] + 1);
         inner.check(marks);
         inner.rounds();
-        let line = self.lines[i] + ins.height() - 1;
+        inner.yields_fit(self.lines[i] + ins.height() - 1, name, carry.len(), ins);
+        self.report.violations.extend(inner.report.violations);
+        self.report.notes.extend(inner.report.notes);
+    }
+
+    /// LP1 · LP3 · LP8. `around` are the loops that this one is in.
+    fn rounds_fit(&mut self, i: usize, rounds: &Rounds, body: &Body, around: &[&Rounds]) {
+        let name = &rounds.name;
+        if name.as_str().bytes().all(|b| b.is_ascii_digit()) {
+            self.bad(i, Rule::LP1, format!("the name of a loop must not be a number, because @{name} is then a layer"));
+        }
+        if self.levels.level(name).is_some() || self.topology.memory(name).is_some() || around.iter().any(|r| r.name == *name) {
+            self.bad(i, Rule::LP1, format!("the name of a loop must differ from those of levels, of memories and of the loops around it: {name}"));
+        }
+        if rounds.count == 0 {
+            self.bad(i, Rule::LP1, "a loop must have at least one round".to_string());
+        }
+        if rounds.ahead > 0 {
+            let why = if !body.makes_pieces(name) {
+                Some("a loop over layers is written out, and then its lines overlap without it".to_string())
+            } else if self.all[i].communicates().is_empty() {
+                Some("nothing in this loop communicates, so there is nothing to hide".to_string())
+            } else if rounds.ahead >= rounds.count {
+                Some(format!("only {} rounds come after the first one", rounds.count.saturating_sub(1)))
+            } else {
+                None
+            };
+            why.into_iter().for_each(|why| self.bad(i, Rule::LP8, format!("ahead={} is not possible: {why}", rounds.ahead)));
+        }
+        if rounds.first != 0 && body.makes_pieces(name) {
+            self.bad(i, Rule::LP3, format!("a loop that goes through pieces must begin at 0, because no type can say that only some pieces are there: {rounds}"));
+        }
+    }
+
+    /// LP4 and F4: what a loop carries, which is added to the `values` that its lines can read.
+    fn carried_fit(&mut self, i: usize, carry: &'a [Carry], body: &Body, values: &mut HashMap<&'a ValueName, Given<'a>>) {
+        let ins = &self.all[i].instr;
+        if carry.len() > ins.outs().count() || ins.outs().count() != body.yields.len() {
+            let (carries, yields, results) = (carry.len(), body.yields.len(), ins.outs().count());
+            self.bad(i, Rule::LP4, format!("a loop must yield one value for each result, and have a result for each value that it carries: it carries {carries}, yields {yields} and has {results} results"));
+        }
+        for (c, o) in carry.iter().zip(ins.outs()) {
+            let ty = &o.ty;
+            if values.insert(&c.name, Given { ty, maker: None }).is_some() {
+                self.bad(i, Rule::F4, format!("value {} must be made once only, but a loop carries it, and there is another one", c.name));
+            }
+            // like the result of an instruction, it can be on fewer devices than what it comes from
+            let Some(first) = self.made(&c.first) else { continue };
+            if !first.agrees(ty) || !first.owner.iter().all(|x| ty.owner.contains(x)) {
+                self.bad(i, Rule::LP4, format!("what a loop carries must have one type from the first round to the result, but {} : {first} becomes {} : {ty}", c.first, o.name));
+            }
+        }
+    }
+
+    /// LP2 · LP3 · LP4 · F7: what the lines of `ins` yield, on this line of the text. The first `carried` go to the next round.
+    fn yields_fit(&mut self, line: usize, name: &Name, carried: usize, ins: &Instr) {
+        let Some(body) = ins.bodies.first() else { return };
         for (k, (v, o)) in body.yields.iter().zip(ins.outs()).enumerate() {
-            match inner.made(v) {
-                None if inner.stray(&v.layer).is_some() => inner.bad_line(line, Rule::LP2, format!("{v} belongs to another loop")),
-                None => inner.bad_line(line, Rule::F7, format!("some instruction must make {v}, which is yielded here")),
-                Some(ty) if k >= carry.len() => inner.joined(line, name, v, ty, o),
+            match self.made(v) {
+                None if self.stray(&v.layer).is_some() => self.bad_line(line, Rule::LP2, format!("{v} belongs to another loop")),
+                None => self.bad_line(line, Rule::F7, format!("some instruction must make {v}, which is yielded here")),
+                Some(ty) if k >= carried => self.joined(line, name, v, ty, o),
                 Some(ty) if !ty.agrees(&o.ty) || !same_set(&ty.owner, &o.ty.owner) => {
-                    inner.bad_line(line, Rule::LP4, format!("what a loop yields must have the type of its result, but {v} : {ty} becomes {} : {}", o.name, o.ty));
+                    self.bad_line(line, Rule::LP4, format!("what a loop yields must have the type of its result, but {v} : {ty} becomes {} : {}", o.name, o.ty));
                 }
                 Some(_) => {}
             }
         }
-        self.report.violations.extend(inner.report.violations);
-        self.report.notes.extend(inner.report.notes);
     }
 
     /// LP3: what becomes of a value that every round yields and none carries on.

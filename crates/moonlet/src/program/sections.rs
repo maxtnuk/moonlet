@@ -10,7 +10,7 @@ use crate::print::list;
 use super::parts::{Part, Parts};
 use crate::system::{Program, System};
 use crate::text::reader::Reader;
-use crate::topology::{ElementId, Topology};
+use crate::topology::{ElementId, Graph, Topology};
 use crate::types::{Coord, Digit, InstrRef, Name, ValueName};
 use crate::verify::Levels;
 use std::collections::HashSet;
@@ -142,20 +142,26 @@ impl Section {
     }
 }
 
+/// GR2: whether programs can say on which devices of `t` they run.
+fn supported(t: &Topology, graph: &Graph) -> Result<(), GroupError> {
+    if let Some(o) = t.overrides.iter().find(|o| t.levels.iter().any(|l| l.name == o.name && (l.count != o.count || l.link.kind != o.link.kind))) {
+        return Err(GroupError::Uneven { line: o.to_string() });
+    }
+    if let Some(l) = graph.levels.iter().find(|l| l.inherited) {
+        return Err(GroupError::Inherited { level: l.sub.clone() });
+    }
+    if let Some(m) = t.memories.first() {
+        return Err(GroupError::Memories { line: m.to_string() });
+    }
+    Ok(())
+}
+
 impl Group {
     /// `Err` says why the topology does not have these devices, or that they are not supported yet (GR2).
     pub fn devices(&self, t: &Topology) -> Result<Devices, GroupError> {
         let (all, graph) = (t.levels()?, t.graph()?);
         let first = self.kind == t.device;
-        if let Some(o) = t.overrides.iter().find(|o| t.levels.iter().any(|l| l.name == o.name && (l.count != o.count || l.link.kind != o.link.kind))) {
-            return Err(GroupError::Uneven { line: o.to_string() });
-        }
-        if let Some(l) = graph.levels.iter().find(|l| l.inherited) {
-            return Err(GroupError::Inherited { level: l.sub.clone() });
-        }
-        if let Some(m) = t.memories.first() {
-            return Err(GroupError::Memories { line: m.to_string() });
-        }
+        supported(t, &graph)?;
         // the devices of the level lines come first, before all switches
         let have: HashSet<&ElementId> = match first {
             true => graph.elements.iter().map(|(e, _)| e).take_while(|e| e.base.as_str() == t.device.as_str()).collect(),

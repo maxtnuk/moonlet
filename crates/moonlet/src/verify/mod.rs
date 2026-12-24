@@ -30,7 +30,7 @@ use crate::program::parts::{Part, Parts};
 use crate::system::{Placed, Program, System};
 use crate::topology::route::Net;
 use crate::topology::Topology;
-use crate::types::{BinaryName, Digit, Instr, InstrId, InstrRef, MarkKind, Name, Placement, Size, Type, ValueName};
+use crate::types::{Axis, BinaryName, Digit, Instr, InstrId, InstrRef, MarkKind, Name, Placement, Size, Type, ValueName};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::rc::Rc;
@@ -120,14 +120,8 @@ impl Parts<'_> {
             report.violations.extend(c.report.violations);
             report.notes.extend(c.report.notes);
         }
-        let mut returning = parts.iter().enumerate().filter(|(_, p)| !p.returns.is_empty());
-        let detail = match (returning.next(), returning.next()) {
-            (None, _) => Some((titles[0], "one of the programs must return a value".to_string())),
-            (_, Some((k, _))) => Some((titles[k + 1] - 2, "return in several programs is not supported yet".to_string())),
-            _ => None,
-        };
         report.notes.extend(self.unknown_names());
-        report.violations.extend(detail.map(|(line, detail)| SystemFinding { rule: Rule::RT3, line, at: None, detail }));
+        report.violations.extend(self.one_returns(&titles));
         // a value of which nothing is wrong has one size, one maker and one place in the text
         if report.violations.is_empty() && !t.memories.is_empty() {
             let (part, levels) = counted;
@@ -140,6 +134,17 @@ impl Parts<'_> {
             }
         }
         Ok(report)
+    }
+
+    /// RT3. `titles` are the lines on which the programs begin, and the one after the last.
+    fn one_returns(&self, titles: &[usize]) -> Option<SystemFinding> {
+        let mut returning = self.parts.iter().enumerate().filter(|(_, p)| !p.returns.is_empty());
+        let (line, detail) = match (returning.next(), returning.next()) {
+            (None, _) => (titles[0], "one of the programs must return a value".to_string()),
+            (_, Some((k, _))) => (titles[k + 1] - 2, "return in several programs is not supported yet".to_string()),
+            _ => return None,
+        };
+        Some(SystemFinding { rule: Rule::RT3, line, at: None, detail })
     }
 }
 
@@ -308,47 +313,57 @@ impl<'a> Checker<'a> {
                 if out.ty.axes[..k].iter().any(|b| b.name == a.name) {
                     self.note(i, Rule::Outside, format!("axis {} appears twice in one type; SPEC has no rule for this", a.name));
                 }
-                let n = match a.size {
-                    Size::Unknown => {
-                        self.note(i, Rule::Outside, format!("axis {} has no size; this is outside SPEC section 1, so sizes are not checked", a.name));
-                        continue;
-                    }
-                    Size::Exact(n) => Size::Exact(n),
-                    Size::UpTo(max) => Size::UpTo(max),
-                    Size::PaddedUpTo { max, parts, .. } => {
-                        if parts < 2 {
-                            self.bad(i, Rule::N3, format!("the padding of {a} must be to a multiple of 2 or more"));
-                        }
-                        Size::UpTo(max)
-                    }
-                    Size::Padded { actual, to, .. } => {
-                        if to <= actual {
-                            self.bad(i, Rule::N3, format!("the padded size of {a} must be larger than the actual size {actual}"));
-                        }
-                        Size::Exact(actual)
-                    }
-                };
+                let Some(n) = self.unpadded(i, a) else { continue };
                 self.size(i, &a.name, n, sizes);
             }
-            let used: Vec<_> = s.split().chain(&s.partial).collect();
-            let copied: Vec<_> = match &out.ty.placement {
-                Placement::Full => used.clone(),
-                Placement::Marks(_) => out.ty.placement.marked(MarkKind::Replicated).collect(),
-            };
-            let wrong: Vec<_> = copied.iter().filter(|d| used.iter().any(|u| u.overlaps(d))).collect();
-            if !wrong.is_empty() {
-                self.bad(i, Rule::N4, format!("{} is split or partial here, so it must not be marked ^: {}", join(wrong), out.ty));
-                continue;
+            self.tail(i, &out.ty, &s, every);
+        }
+    }
+
+    /// N3: the size of the axis without its padding, if it is known.
+    fn unpadded(&mut self, i: usize, a: &Axis) -> Option<Size> {
+        Some(match a.size {
+            Size::Unknown => {
+                self.note(i, Rule::Outside, format!("axis {} has no size; this is outside SPEC section 1, so sizes are not checked", a.name));
+                return None;
             }
-            let rest: Vec<_> = every.iter().copied().filter(|d| !used.contains(d)).collect();
-            let as_wide = match &out.ty.placement {
-                Placement::Full => true,
-                Placement::Marks(_) => !used.is_empty() && same_set(&rest, &copied),
-            };
-            if !as_wide {
-                let want = if used.is_empty() { "^".to_string() } else { join(rest.iter().map(|d| format!("^{d}"))) };
-                self.note(i, Rule::N5, format!("if every replicated digit were marked, the tail would be {want}, found {} (SPEC 6.1)", out.ty));
+            Size::Exact(n) => Size::Exact(n),
+            Size::UpTo(max) => Size::UpTo(max),
+            Size::PaddedUpTo { max, parts, .. } => {
+                if parts < 2 {
+                    self.bad(i, Rule::N3, format!("the padding of {a} must be to a multiple of 2 or more"));
+                }
+                Size::UpTo(max)
             }
+            Size::Padded { actual, to, .. } => {
+                if to <= actual {
+                    self.bad(i, Rule::N3, format!("the padded size of {a} must be larger than the actual size {actual}"));
+                }
+                Size::Exact(actual)
+            }
+        })
+    }
+
+    /// N4 · N5: which digits stand after the axes.
+    fn tail(&mut self, i: usize, ty: &Type, s: &State, every: &[&Digit]) {
+        let used: Vec<_> = s.split().chain(&s.partial).collect();
+        let copied: Vec<_> = match &ty.placement {
+            Placement::Full => used.clone(),
+            Placement::Marks(_) => ty.placement.marked(MarkKind::Replicated).collect(),
+        };
+        let wrong: Vec<_> = copied.iter().filter(|d| used.iter().any(|u| u.overlaps(d))).collect();
+        if !wrong.is_empty() {
+            self.bad(i, Rule::N4, format!("{} is split or partial here, so it must not be marked ^: {}", join(wrong), ty));
+            return;
+        }
+        let rest: Vec<_> = every.iter().copied().filter(|d| !used.contains(d)).collect();
+        let as_wide = match &ty.placement {
+            Placement::Full => true,
+            Placement::Marks(_) => !used.is_empty() && same_set(&rest, &copied),
+        };
+        if !as_wide {
+            let want = if used.is_empty() { "^".to_string() } else { join(rest.iter().map(|d| format!("^{d}"))) };
+            self.note(i, Rule::N5, format!("if every replicated digit were marked, the tail would be {want}, found {} (SPEC 6.1)", ty));
         }
     }
 
