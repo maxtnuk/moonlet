@@ -31,20 +31,20 @@ except ModelError as e:
 ```
 
 ```console
-$ python examples/mistakes.py
-examples/mistakes.py:17:9: mlp needs more: p
+$ python crates/frontend/python/examples/mistakes.py
+crates/frontend/python/examples/mistakes.py:17:9: mlp needs more: p
   | y = mlp(x)
   |     ^^^^^^
   help: it is called as mlp(x, p)
-examples/mistakes.py:18:25: there is no axis hiden in model
+crates/frontend/python/examples/mistakes.py:18:25: there is no axis hiden in model
   | z = softmax(x, over=hiden)
   |                     ^^^^^
   help: did you mean hidden?
-examples/mistakes.py:13:21: * needs one side to have all axes of the other. Left is {tok, hidden}, right is {hidden, ffn}
+crates/frontend/python/examples/mistakes.py:13:21: * needs one side to have all axes of the other. Left is {tok, hidden}, right is {hidden, ffn}
   | return dot(silu(x * p.gate), p.down, over=ffn)
   |                 ^^^^^^^^^^
   help: to multiply matrices, write dot(x, p.gate, over=hidden). To multiply without a sum, matching along hidden, write outer(x, p.gate)
-  in mlp, called in examples/mistakes.py:19: return x + mlp(x, p)
+  in mlp, called in crates/frontend/python/examples/mistakes.py:19: return x + mlp(x, p)
 ```
 
 What `check()` and `compile` find is shown in the same way, for a topology or placement at its own lines, or at the entry of the dictionary. If the placement does not fit a computation, that is shown at the Python code too, and `divided in` names the lines or entries of the placement. The files in [`tests`](../../crates/frontend/python/tests) have many more, each with what is said under the line.

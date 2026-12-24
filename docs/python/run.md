@@ -41,7 +41,7 @@ if __name__ == "__main__":
 ```
 
 ```console
-$ python examples/decode.py
+$ python crates/frontend/python/examples/decode.py
 0 [[1.0, 0.0], [3.0, 0.0]]
 1 [[0.119, 1.762], [0.054, 3.928]]
 2 [[0.755, 1.82], [2.86, 3.931]]

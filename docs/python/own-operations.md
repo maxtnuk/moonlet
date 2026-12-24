@@ -28,7 +28,7 @@ if __name__ == "__main__":
 ```
 
 ```console
-$ python examples/own_operation.py
+$ python crates/frontend/python/examples/own_operation.py
 dim tok:8, expert:6
 
 op gelu x{*} -> {*}

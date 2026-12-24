@@ -6,7 +6,7 @@ Write a model as Python functions over named axes, and get a [logical program](m
 pip install ./crates/frontend/python   # in the folder of the repository
 ```
 
-[Install Moonlet](install.md) says what it needs. The commands of these pages start in `crates/frontend/python`. This is [`examples/mlp.py`](../crates/frontend/python/examples/mlp.py):
+[Install Moonlet](install.md) says what it needs. The commands of these pages start in the folder of the repository. This is [`examples/mlp.py`](../crates/frontend/python/examples/mlp.py):
 
 ```python
 from moonlet.model import build
@@ -35,7 +35,7 @@ if __name__ == "__main__":
 - **`build`** gets the function, the size of each of its axes, and its settings.
 
 ```console
-$ python examples/mlp.py
+$ python crates/frontend/python/examples/mlp.py
 dim tok:8, hidden:4, ffn:16
 
 params Mlp:

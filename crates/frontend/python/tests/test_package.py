@@ -23,7 +23,7 @@ def test_pages():
     assert len(shown) == 7
     for b in shown:
         command, out = b.split("\n", 1)
-        r = subprocess.run([sys.executable, *command.split()[2:]], cwd=ROOT, capture_output=True, encoding="utf-8", check=True)
+        r = subprocess.run([sys.executable, *command.split()[2:]], cwd=ROOT.parents[2], capture_output=True, encoding="utf-8", check=True)
         assert r.stdout == out
 
 

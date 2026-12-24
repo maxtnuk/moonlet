@@ -33,7 +33,7 @@ if __name__ == "__main__":
 ```
 
 ```console
-$ python examples/pieces.py
+$ python crates/frontend/python/examples/pieces.py
 pieces  one by one  overlapped  hidden
      1      683 µs      683 µs      0%
      2      726 µs      515 µs     75%

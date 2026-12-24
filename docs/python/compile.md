@@ -50,7 +50,7 @@ if __name__ == "__main__":
 ```
 
 ```console
-$ python examples/placements.py
+$ python crates/frontend/python/examples/placements.py
 chip: ffn
   {hidden:4, ffn:16/chip}
   nvswitch:ar1: all_reduce mlp.p
