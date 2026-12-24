@@ -95,7 +95,7 @@ impl Loops<'_> {
                 let held = (!is_loop(l)).then(|| self.uses.iter().map(|u| u.bytes[self.moments.of(&path).0]).collect());
                 let from = l.instr.reads().into_iter().filter_map(|v| makers.get(v).cloned()).collect::<Vec<_>>().join(" ");
                 self.rows.extend(Cells::of(&row, format!("{}{}", "  ".repeat(path.len() - 1), l.instr.id), from, None, held));
-                for text in row.under(device.plan.device) {
+                for text in row.under(device.line.device) {
                     self.between(Between::Under(text));
                 }
                 self.body(l, Some(inside), &path, &makers)?;

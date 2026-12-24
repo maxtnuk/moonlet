@@ -37,7 +37,7 @@ fn split_and_join_round_trip() {
         // an existing folder is left alone
         let (code, out) = run(&["split", file_s, "-o", parts_s]);
         assert!(code == 2 && out.contains("already exists"), "{name}: {out}");
-        std::fs::write(parts.join("run.plan"), "").unwrap();
+        std::fs::write(parts.join("devices.txt"), "").unwrap();
         assert_eq!(run(&["show", parts_s, "--text"]).0, 1, "{name}");
     }
 }

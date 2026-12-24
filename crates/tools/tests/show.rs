@@ -3,7 +3,7 @@
 mod common;
 
 use common::{folder, moonlet, s, split};
-use moonlet_split::RunPlan;
+use moonlet_split::DeviceList;
 use std::path::{Path, PathBuf};
 use test_case::test_case;
 
@@ -275,7 +275,7 @@ fn whatever_can_be_split() {
     for f in &files {
         let parts = moonlet_split::split(&std::fs::read_to_string(f).unwrap()).unwrap();
         let mut seen = vec![];
-        let first = RunPlan::parse("run.plan", &parts["run.plan"]).unwrap().devices.into_iter().filter(|d| {
+        let first = DeviceList::parse("devices.txt", &parts["devices.txt"]).unwrap().devices.into_iter().filter(|d| {
             let new = !seen.contains(&d.program);
             seen.push(d.program.clone());
             new

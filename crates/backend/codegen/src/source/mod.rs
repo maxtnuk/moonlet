@@ -15,7 +15,7 @@ use crate::{Error, Refused};
 use moonlet::ops::{self, Instructions, Kind};
 use moonlet::SystemFile;
 use moonlet_runtime::Unsupported;
-use moonlet_split::{DeviceProgram, Files, Fingerprint, RunPlan, PLAN, PROGRAM};
+use moonlet_split::{DeviceProgram, Files, Fingerprint, DeviceList, DEVICES, PROGRAM};
 use std::collections::{BTreeMap, HashSet};
 
 /// The Rust source of every program, by the name of the program.
@@ -45,9 +45,9 @@ impl Sources {
         if system.sections.iter().all(|s| s.returns.is_empty()) {
             return Err(Error::NothingReturned);
         }
-        let plan = RunPlan::parse(PLAN, &files[PLAN])?;
+        let list = DeviceList::parse(DEVICES, &files[DEVICES])?;
         let mut programs: BTreeMap<String, (DeviceProgram, Vec<usize>)> = BTreeMap::new();
-        for line in &plan.devices {
+        for line in &list.devices {
             let name = line.program.to_string();
             if !programs.contains_key(&name) {
                 let file = format!("{name}{PROGRAM}");
@@ -73,7 +73,7 @@ impl Sources {
             return Err(Error::Unsupported { lines: refused });
         }
         let source = |(name, (p, runs)): (&String, &(DeviceProgram, Vec<usize>))| {
-            let text = Emit::new(p, &versions[name], &bounded, runs, emitters).file(name, plan.devices.len()).map_err(|e| Error::Program { program: name.clone(), reason: e.into() })?;
+            let text = Emit::new(p, &versions[name], &bounded, runs, emitters).file(name, list.devices.len()).map_err(|e| Error::Program { program: name.clone(), reason: e.into() })?;
             Ok::<_, Error>((name.clone(), text))
         };
         Ok(Sources { system: Fingerprint::of(&text), programs: programs.iter().map(source).collect::<Result<_, _>>()? })

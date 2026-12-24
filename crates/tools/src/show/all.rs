@@ -67,10 +67,10 @@ impl Shown {
         let p = &self.programs.iter().find(|(n, _)| n.as_str() == program).expect("one of them").1;
         let devices = self.devices.iter().filter(|d| d.program.as_str() == program).map(|d| Device::new(d, p)).collect::<Result<Vec<_>, _>>()?;
         let first = &devices[0];
-        let numbers: Vec<usize> = devices.iter().map(|d| d.plan.device).collect();
+        let numbers: Vec<usize> = devices.iter().map(|d| d.line.device).collect();
         // the coordinates that all of them have
-        let shared = devices.iter().fold(first.plan.clone(), |mut a, d| {
-            a.coords.retain(|c| d.plan.coords.contains(c));
+        let shared = devices.iter().fold(first.line.clone(), |mut a, d| {
+            a.coords.retain(|c| d.line.coords.contains(c));
             a
         });
         let what = name(&shared, p);

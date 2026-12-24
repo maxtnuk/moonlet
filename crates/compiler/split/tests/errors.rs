@@ -1,7 +1,7 @@
 //! What is wrong can be matched, without a look at the text.
 
 use moonlet::error::{OpError, ParseReason};
-use moonlet_split::{join, split, DeviceProgram, Error, Machine, MachineError, PLAN};
+use moonlet_split::{join, split, DeviceProgram, Error, Machine, MachineError, DEVICES};
 
 const SYSTEM: &str = "topology\n  level chip device\n  level node = chip × 2  nvswitch\n\nprogram\n  chip:ld1: load x ← ext → x : {tok:8/chip} f64\n  return x\n";
 
@@ -12,8 +12,8 @@ fn errors_of_split_and_join() {
 
     let files = split(SYSTEM).unwrap();
     let mut some = files.clone();
-    some.remove(PLAN);
-    assert!(matches!(join(&some), Err(Error::Missing { file: PLAN })));
+    some.remove(DEVICES);
+    assert!(matches!(join(&some), Err(Error::Missing { file: DEVICES })));
     some = files.clone();
     some.remove("p0.prog");
     assert!(matches!(join(&some), Err(Error::NeedsProgram { program }) if program.as_str() == "p0"));

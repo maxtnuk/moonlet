@@ -4,7 +4,7 @@
 
 use moonlet::{dtype::Precision, Size, SystemFile};
 use moonlet_runtime::{assemble, npy, Device, Format, Ready, Reason, Tensor, Transport, Watch};
-use moonlet_split::{DeviceProgram, RunPlan};
+use moonlet_split::{DeviceProgram, DeviceList};
 use moonlet_tcp::{Host, Run, Tcp};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -258,7 +258,7 @@ pub fn compare_in(epsilon: f64, y: &Tensor, inputs: &[(String, Tensor)], factors
 /// The program of every device.
 pub fn programs(text: &str) -> Vec<DeviceProgram> {
     let files = moonlet_split::split(text).unwrap();
-    let plan = RunPlan::parse("run.plan", &files["run.plan"]).unwrap();
+    let plan = DeviceList::parse("devices.txt", &files["devices.txt"]).unwrap();
     plan.devices.iter().map(|d| DeviceProgram::parse("test", &files[&format!("{}.prog", d.program)]).unwrap()).collect()
 }
 

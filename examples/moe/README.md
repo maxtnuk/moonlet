@@ -83,7 +83,7 @@ held     18672, at ar3
 ```console
 $ cargo build -q --manifest-path examples/moe/Cargo.toml --target-dir moe-target
 $ moonlet split chosen.system.moonlet -o chosen-parts
-chosen-parts: p0.prog run.plan system.moonlet
+chosen-parts: devices.txt p0.prog system.moonlet
 $ SHOW_WORK=1 moonlet run chosen-parts --inputs examples/moe/inputs --results out --device-program chip=moe-target/debug/moe 2>&1 | grep ^experts | sort
 experts 0 to 3: 5 of 24 pairs of a token and an expert computed
 experts 4 to 7: 7 of 24 pairs of a token and an expert computed

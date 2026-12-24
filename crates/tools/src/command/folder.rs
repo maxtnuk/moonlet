@@ -57,7 +57,7 @@ impl Command for Split {
         &["<plan> [-o <new folder>]"]
     }
     fn options(&self) -> &'static [Opt] {
-        const { &[Opt::value("-o", "new folder", "where the programs go, with a copy of the plan, and run.plan, which says who runs what")] }
+        const { &[Opt::value("-o", "new folder", "where the programs go, with a copy of the plan, and devices.txt, which says which device runs which")] }
     }
     fn more(&self) -> &'static str {
         concat!("Devices that do the same share one program.\n", goes!(".parts"))

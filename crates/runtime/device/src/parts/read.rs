@@ -3,7 +3,7 @@
 use crate::Error;
 use moonlet::ops::{self, Instructions};
 use moonlet::{Name, Section, SystemFile, Value};
-use moonlet_split::{DeviceProgram, Files, Fingerprint, RunPlan, PLAN, PROGRAM};
+use moonlet_split::{DeviceProgram, Files, Fingerprint, DeviceList, DEVICES, PROGRAM};
 
 /// All devices of a system, from the files of `moonlet split`.
 pub struct Parts {
@@ -14,7 +14,7 @@ pub struct Parts {
     pub returns: Vec<Value>,
 }
 
-/// What `run.plan` says about a device.
+/// What `devices.txt` says about a device.
 pub struct Planned {
     pub kind: Name,
     /// The name of the program in the plan.
@@ -37,13 +37,13 @@ impl Parts {
         // one program returns values, and its lines make them (RT3)
         let made = |s: &Section| s.returns.iter().filter_map(|r| s.program.instrs.iter().flat_map(|p| p.instr.outs()).find(|v| v.name == *r).cloned()).collect::<Vec<_>>();
         let returns = system.sections.iter().map(made).find(|all| !all.is_empty()).ok_or(Error::NothingReturned)?;
-        let plan = RunPlan::parse(PLAN, &files[PLAN])?;
-        let device = |d: moonlet_split::PlanLine| {
+        let list = DeviceList::parse(DEVICES, &files[DEVICES])?;
+        let device = |d: moonlet_split::DeviceLine| {
             let file = format!("{}{PROGRAM}", d.program);
             let program = DeviceProgram::parse_with(&file, &files[&file], known)?;
             Ok(Planned { kind: d.kind.unwrap_or_else(|| system.topology.device.clone()), name: d.program, program })
         };
-        let devices = plan.devices.into_iter().map(device).collect::<Result<_, Error>>()?;
+        let devices = list.devices.into_iter().map(device).collect::<Result<_, Error>>()?;
         Ok(Parts { source, devices, returns })
     }
 

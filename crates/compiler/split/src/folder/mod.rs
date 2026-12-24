@@ -16,7 +16,7 @@ pub type Files = BTreeMap<String, String>;
 /// Name of the copy of the original.
 pub const SYSTEM: &str = "system.moonlet";
 /// Name of the file that says which device runs which program.
-pub const PLAN: &str = "run.plan";
+pub const DEVICES: &str = "devices.txt";
 /// Ending of the names of device programs.
 pub const PROGRAM: &str = ".prog";
 

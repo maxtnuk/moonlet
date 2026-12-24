@@ -338,8 +338,9 @@ program
     fn neighbours_with_the_same_block_get_one_message(ty: &str, want: &[(&[usize], &[f64])]) {
         let text = MOVE.replace("{tok:4} f64 ^  after", &format!("{ty}  after"));
         let files = moonlet_split::split(&text).unwrap();
-        // the only file with the value that it makes and the move
-        let p = files.values().map(|t| DeviceProgram::parse("test", t).unwrap()).find(|p| p.steps.len() == 2).unwrap();
+        // the only program with the value that it makes and the move
+        let mut programs = files.iter().filter(|(name, _)| name.ends_with(moonlet_split::PROGRAM)).map(|(_, t)| DeviceProgram::parse("test", t).unwrap());
+        let p = programs.find(|p| p.steps.len() == 2).unwrap();
         let backend = Kernels::new("test");
         let mut memory = Memories::open(&backend, &[]).unwrap();
         let mut held = memory.held(&[]).unwrap();

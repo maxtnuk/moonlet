@@ -11,7 +11,7 @@
 //!   return x
 //! ";
 //! let files = moonlet_split::split(system).unwrap();
-//! assert_eq!(files.keys().collect::<Vec<_>>(), ["p0.prog", "run.plan", "system.moonlet"]);
+//! assert_eq!(files.keys().collect::<Vec<_>>(), ["devices.txt", "p0.prog", "system.moonlet"]);
 //! assert_eq!(moonlet_split::join(&files).unwrap(), system);
 //! ```
 //!
@@ -46,8 +46,8 @@ mod program;
 
 pub use devices::{Crew, Machine};
 pub use error::{Error, MachineError};
-pub use folder::{join, join_with, split, split_with, Files, Fingerprint, PLAN, PROGRAM, SYSTEM};
-pub use program::{DeviceProgram, PlanLine, Reads, RunPlan, Step, Values};
+pub use folder::{join, join_with, split, split_with, Files, Fingerprint, DEVICES, PROGRAM, SYSTEM};
+pub use program::{DeviceProgram, DeviceLine, Reads, DeviceList, Step, Values};
 
 /// Runs the Rust example of the README.
 #[cfg(doctest)]

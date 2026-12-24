@@ -76,7 +76,7 @@ fn runs(name: &str, seed: u64) {
     let results = c.dir.join("out");
     let (code, out, err) = moonlet(&c.args(&results));
     assert_eq!((code, err.as_str()), (0, ""), "{name}: {out}");
-    let devices = std::fs::read_to_string(c.parts.join("run.plan")).unwrap().lines().filter(|l| l.starts_with("device ")).count();
+    let devices = std::fs::read_to_string(c.parts.join("devices.txt")).unwrap().lines().filter(|l| l.starts_with("device ")).count();
     let processes = out.lines().next().unwrap().strip_prefix(&format!("{devices} devices, one process each: ")).unwrap_or_else(|| panic!("{out}"));
     assert_eq!(processes.split(' ').collect::<std::collections::HashSet<_>>().len(), devices);
     let sys = System::parse(name, &text).unwrap();
@@ -215,10 +215,10 @@ fn mistakes_are_found_before_anything_starts() {
     // one device reduces in the wrong order: made by hand, because split never writes it
     let c = case("order", &system("two-reductions"), 1);
     let at = |f: &str| c.parts.join(f);
-    let (p, plan) = (std::fs::read_to_string(at("p0.prog")).unwrap(), std::fs::read_to_string(at("run.plan")).unwrap());
+    let (p, plan) = (std::fs::read_to_string(at("p0.prog")).unwrap(), std::fs::read_to_string(at("devices.txt")).unwrap());
     let ar1 = p.lines().find(|l| l.contains("ar1: ")).unwrap();
     std::fs::write(at("other.prog"), p.replace(&format!("{ar1}\n"), "").replace("  return", &format!("{ar1}\n  return"))).unwrap();
-    std::fs::write(at("run.plan"), plan.replace("chip:1 runs p0", "chip:1 runs other")).unwrap();
+    std::fs::write(at("devices.txt"), plan.replace("chip:1 runs p0", "chip:1 runs other")).unwrap();
     refused(&c, &["other.prog: nvswitch:ar1 is not in the order of system.moonlet"]);
     // a device started by itself checks the folder too
     let e = fails(c.device("1", "127.0.0.1:4000", PATIENCE));
@@ -226,17 +226,21 @@ fn mistakes_are_found_before_anything_starts() {
 }
 
 #[test]
-fn a_folder_with_the_old_name_of_the_system_has_to_be_split_again() {
+fn a_folder_with_old_names_has_to_be_split_again() {
     let _g = alone();
     let c = case("old-name", &system("hidden-chip"), 1);
     let old_system = c.parts.join("system.ir");
     std::fs::rename(c.parts.join("system.moonlet"), &old_system).unwrap();
-    let again = format!("Split it again: moonlet split {} -o <new folder>", old_system.display());
+    let again = format!("Split it again: moonlet split {}", old_system.display());
     refused(&c, &["it has system.ir instead of system.moonlet", &again]); // OLD_SYSTEM
     // what the message says works: a command reads a file with any name
     let (code, _, err) = moonlet(&["split", s(&old_system), "-o", s(&c.dir.join("again"))]);
     assert_eq!((code, err.as_str()), (0, ""));
     assert!(c.dir.join("again/system.moonlet").exists());
+    std::fs::rename(&old_system, c.parts.join("system.moonlet")).unwrap();
+    std::fs::rename(c.parts.join("devices.txt"), c.parts.join("run-plan")).unwrap();
+    let again = format!("Split the plan again: moonlet split {}", c.parts.join("system.moonlet").display());
+    refused(&c, &["there is no devices.txt, which says which program each device runs", &again]);
 }
 
 #[test]

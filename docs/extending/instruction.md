@@ -44,7 +44,7 @@ fn main() -> std::process::ExitCode {
 
 ```console
 $ moonlet split examples/sort-top-k/systems/sort-split-hidden.system.moonlet -o sort-parts
-sort-parts: p0.prog run.plan system.moonlet
+sort-parts: devices.txt p0.prog system.moonlet
 $ cargo build -q --manifest-path examples/sort-top-k/Cargo.toml --target-dir sort-target
 $ moonlet run sort-parts --inputs examples/sort-top-k/inputs --results sort-out --device-program chip=sort-target/debug/sort-top-k
 4 devices, one process each: 1708632 1708634 1708636 1708638

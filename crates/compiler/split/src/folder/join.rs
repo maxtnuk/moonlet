@@ -2,14 +2,14 @@
 
 use super::split::sends;
 use crate::devices::Layout;
-use crate::{DeviceProgram, Error, Files, Fingerprint, RunPlan, Values, PLAN, PROGRAM, SYSTEM};
+use crate::{DeviceProgram, Error, Files, Fingerprint, DeviceList, Values, DEVICES, PROGRAM, SYSTEM};
 use moonlet::{ops, InstrRef, Placed, Program, Section, SystemFile, ValueName};
 use moonlet::ops::{Instructions, Kind};
 use std::collections::{HashMap, HashSet};
 
 /// Checks the files of a run folder and returns the system text, if the device programs together give it.
 ///
-/// Checked are: fingerprints and levels; that `run.plan` has every device once; that every line is a line of `system.moonlet`, in
+/// Checked are: fingerprints and levels; that `devices.txt` has every device once; that every line is a line of `system.moonlet`, in
 /// the same order on every device; that every value is on exactly the devices that its type says, and is there before it is
 /// read; that all devices of a group, and both ends of a `send`, have the instruction; and that the lines put together say the same as `system.moonlet`.
 ///
@@ -36,8 +36,8 @@ impl Layout {
             false => Err(Error::Mixed { file: file.to_string(), found, source_of_system: source }),
         };
 
-        let plan = RunPlan::parse(PLAN, files.get(PLAN).ok_or(Error::Missing { file: PLAN })?)?;
-        mixed(PLAN, plan.source)?;
+        let list = DeviceList::parse(DEVICES, files.get(DEVICES).ok_or(Error::Missing { file: DEVICES })?)?;
+        mixed(DEVICES, list.source)?;
         let mut programs: HashMap<&str, DeviceProgram> = HashMap::new();
         for (file, text) in files {
             let Some(name) = file.strip_suffix(PROGRAM) else { continue };
@@ -54,24 +54,24 @@ impl Layout {
             if p.ops != self.system.ops {
                 return wrong(format!("{file} does not have the definitions (op) of {SYSTEM}"));
             }
-            if !plan.devices.iter().any(|d| d.program.as_str() == name) {
-                return wrong(format!("no device in {PLAN} runs {file}"));
+            if !list.devices.iter().any(|d| d.program.as_str() == name) {
+                return wrong(format!("no device in {DEVICES} runs {file}"));
             }
             if let Some((other, _)) = programs.iter().find(|(_, q)| **q == p) {
                 return wrong(format!("{file} and {other}{PROGRAM} are the same program; it must be stored once"));
             }
             programs.insert(name, p);
         }
-        for k in 0..self.devices().max(plan.devices.len()) {
+        for k in 0..self.devices().max(list.devices.len()) {
             let want = self.coords.get(k).map(|c| (k, self.kind(k), c));
-            let found = plan.devices.get(k);
+            let found = list.devices.get(k);
             if found.map(|d| (d.device, d.kind.as_ref(), &d.coords)) != want {
                 let found = found.map_or("the end".to_string(), |d| format!("'{d}'"));
                 let with = if self.crews.is_empty() { "coordinates" } else { "kinds and coordinates" };
                 return Err(Error::Plan { last: self.devices() - 1, with, device: k, found });
             }
         }
-        let on: Vec<&DeviceProgram> = plan
+        let on: Vec<&DeviceProgram> = list
             .devices
             .iter()
             .map(|d| programs.get(d.program.as_str()).ok_or_else(|| Error::NeedsProgram { program: d.program.clone() }))
@@ -83,7 +83,7 @@ impl Layout {
             self.lines(&order, p, &mut found, |e| Error::Program { file: format!("{name}{PROGRAM}"), reason: format!("{name}{PROGRAM}: {e}") })?;
         }
         for (device, p) in on.iter().enumerate() {
-            self.values(p, device, |reason| Error::Device { device, program: plan.devices[device].program.clone(), reason })?;
+            self.values(p, device, |reason| Error::Device { device, program: list.devices[device].program.clone(), reason })?;
         }
         groups(&on)?;
 
