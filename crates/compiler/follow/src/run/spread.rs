@@ -5,8 +5,9 @@
 //! all_to_all       rank 0 has the rows a b, and rank 1 has c d           rank 0 gets a c, and rank 1 gets b d
 //! ```
 //!
-//! The system has another line in its place: `all_reduce` of the whole sum, or `all_gather` of all rows, of which each device then reads a piece. What each rank gets is worked
-//! out from what the others gave it, so pieces in another order are other pieces, whatever the line is.
+//! The system can have an `all_to_all` too, or another line in its place: `all_reduce` of the whole sum, or `all_gather` of all rows, of which each
+//! device then reads a piece. What each rank gets is worked out from what the others gave it, so pieces in another order are other pieces,
+//! whatever the line is.
 
 use std::rc::Rc;
 use crate::compute::{Known, Lost};
@@ -40,11 +41,11 @@ impl How {
         }
     }
 
-    /// The line of the system for which a run can do this.
+    /// The line of the system for which a run does this. It can also be one that is [alike](Moves::alike).
     fn moves(self) -> Moves {
         match self {
             How::Sum => Moves::Reduce,
-            How::Swap => Moves::Gather,
+            How::Swap => Moves::Swap,
         }
     }
 }
@@ -215,23 +216,38 @@ impl Run<'_> {
             How::Sum => made.iter().flatten().flat_map(|m| calls.iter().map(move |c| (c.0, &m.0))).collect(),
             How::Swap => calls.iter().zip(&all).flat_map(|(c, x)| x.parts.iter().map(move |p| (c.0, &p.known))).collect(),
         };
-        let line = |x: &Exchange| x.moves == how.moves() && x.cells == cells && moved.iter().all(|(r, known)| known.iter().flatten().any(|p| p.of == x.of && within(&p.fixed, &x.pieces[*r])));
+        let same = |x: &Exchange| x.cells == cells && moved.iter().all(|(r, known)| known.iter().flatten().any(|p| p.of == x.of && within(&p.fixed, &x.pieces[*r])));
+        // the part that rank r has for the rank j is of the piece that j has afterwards
+        let lands = |x: &Exchange| calls.iter().enumerate().all(|(j, (to, _))| all.iter().all(|s| s.parts[j].known.iter().flatten().any(|p| p.of == x.of && within(&p.fixed, &x.after[*to]))));
+        let own = |x: &Exchange| x.moves == how.moves() && same(x);
+        let line = match how {
+            How::Sum => self.line(calls, own),
+            How::Swap => self.line(calls, |x| own(x) && lands(x)).or_else(|| self.line(calls, |x| x.moves == Moves::Gather && same(x))),
+        };
+        let astray = if how == How::Swap && line.is_none() { self.line(calls, own) } else { None };
         let text = if let Some(e) = made.iter().flatten().find_map(|m| m.0.as_ref().err()) {
             Some(format!("{} of something else than the plan has: {}", how.name(), e.because(&places[0])))
-        } else if let Some(k) = self.line(calls, line) {
+        } else if let Some(k) = line {
             self.take(calls, k);
             let n = calls.len();
-            let more = self.instead(calls, k, how.name(), |bytes| [bytes, if how == How::Sum { bytes / n } else { bytes }]);
-            self.instead.extend(more);
+            if self.program.exchanges[k].moves != Moves::Swap {
+                let more = self.instead(calls, k, how.name(), |bytes| [bytes, if how == How::Sum { bytes / n } else { bytes }]);
+                self.instead.extend(more);
+            }
             if how == How::Sum {
                 self.scattered.push(Scattered { exchange: k, ranks: calls.iter().map(|c| c.0).collect(), gathered: false });
             }
             None
+        } else if let Some(k) = astray {
+            self.take(calls, k);
+            let x = &self.program.exchanges[k];
+            Some(format!("{} gives other pieces of {} than in the plan", x.line, x.reads))
         } else {
             // it can be one of several steps in the place of a line
             self.guessed = true;
             let name = moved[0].1.as_ref().map_or_else(|e| e.why.clone(), |p| self.program.name(&p[0]));
-            Some(format!("{} of {name}, for which the plan has no {} over these ranks", how.name(), how.moves().name()))
+            let lines = if how == How::Swap { "all_to_all or all_gather" } else { how.moves().name() };
+            Some(format!("{} of {name}, for which the plan has no {lines} over these ranks", how.name()))
         };
         if let Some(text) = text {
             calls.iter().zip(places).for_each(|(c, place)| self.say_of_value(false, c.0, place, text.clone()));
@@ -324,6 +340,54 @@ aten::cat(tensors=[%7, %8], dim=1) -> %9:float32[4,4]&7 @ f.py:7\nresult %9\nfin
         };
         let said = told(COLUMNS, &[log(0), log(1)]);
         if said.starts_with("matches") { "matches".into() } else { said.split(':').next().unwrap().into() }
+    }
+
+    const SWAP: (&str, &str) = ("ag1: all_gather a group=chip axis=tok order=[0 1] → a.whole1 : {tok:4, h:4} f32 ^", "aa1: all_to_all a group=chip from=tok to=h order=[0 1] → a.whole1 : {tok:4, h:4/chip} f32");
+
+    /// Rank `k` has the rows `x[2k..2k + 2]`. `made`: the lines that make %1 of them, and `last`: those that make the result %11 of %9.
+    fn exchanged(system: &str, made: &str, last: &str, swap: bool) -> String {
+        let result = if last.is_empty() { "%9" } else { "%11" };
+        let log = |k: usize| {
+            let own = if swap {
+                "aten::split(self=%1, split_size=2, dim=1) -> [%2:float32[2,2]&1, %3:float32[2,2]&1] @ f.py:2
+aten::cat(tensors=[%2, %3], dim=0) -> %4:float32[4,2]&2 @ f.py:3
+begin 0 c10d::alltoall_base_(output=%5:float32[4,2]&3, input=%4, output_split_sizes=none, input_split_sizes=none, config=none) group 0 [0,1] @ f.py:4\nwaited 0\n"
+            } else {
+                "begin 0 c10d::_allgather_base_(output_tensor=%4:float32[4,4]&3, input_tensor=%1) group 0 [0,1] @ f.py:4\nwaited 0
+aten::slice(self=%4, dim=1, start=C, end=E, step=1) -> %5:float32[4,2]&3 @ f.py:4\n"
+            };
+            let text = format!("moonlet log 1\nrank {k} of 2\ninput x %0:float32[2,4]&0 at [{0},0]\n{made}{own}aten::_softmax(self=%5, dim=0, half_to_float=false) -> %6:float32[4,2]&4 @ f.py:5
+begin 1 c10d::allgather_(output_tensors=[[%7:float32[4,2]&5, %8:float32[4,2]&6]], input_tensors=[%6]) group 0 [0,1] @ f.py:6\nwaited 1
+aten::cat(tensors=[%7, %8], dim=1) -> %9:float32[4,4]&7 @ f.py:7\n{last}result {result}\nfinished\n", 2 * k);
+            (k.to_string(), text.replace("start=C, end=E", &format!("start={}, end={}", 2 * k, 2 * k + 2)))
+        };
+        told(system, &[log(0), log(1)])
+    }
+
+    const SILU: &str = "aten::silu(self=%0) -> %1:float32[2,4]&1 @ f.py:1\n";
+    const SCALED: (&str, &str) = ("silu x[tok/chip, h]", "scale x[tok/chip, h] by=0.25");
+
+    /// The system has one of the two, and the run the other or the same.
+    #[test_case(false, false; "a gather for a gather")]
+    #[test_case(false, true; "a swap for a gather")]
+    #[test_case(true, false; "a gather for a swap")]
+    #[test_case(true, true; "a swap for a swap")]
+    fn one_exchange_for_the_other(system: bool, run: bool) {
+        let plan = |s: &str| if system { s.replace(SWAP.0, SWAP.1).replace("after(nvswitch:ag1)", "after(nvswitch:aa1)") } else { s.to_string() };
+        let of = |made: &str| exchanged(&plan(COLUMNS), made, "", run);
+        assert!(of(SILU).starts_with("matches"), "{}", of(SILU));
+        // the same formula in another way is no mistake for sure
+        let other = of("aten::sigmoid(self=%0) -> %10:float32[2,4]&10 @ f.py:1\naten::mul(self=%10, other=%0) -> %1:float32[2,4]&1 @ f.py:1\n");
+        assert!(other.starts_with("unclear: "), "{other}");
+        // the value before it, whose silu is never computed
+        let early = of("aten::contiguous(self=%0) -> %1:float32[2,4]&0 @ f.py:1\n");
+        assert!(early.starts_with("different: ") && early.contains("f.py:4: all_"), "{early}");
+        let scaled = |by: &str, last: &str| exchanged(&plan(COLUMNS).replace(SCALED.0, SCALED.1), &format!("aten::mul(self=%0, other={by}) -> %1:float32[2,4]&1 @ f.py:1\n"), last, run);
+        assert!(scaled("0.25", "").starts_with("matches"), "{}", scaled("0.25", ""));
+        assert!(scaled("0.5", "").starts_with("different: "), "{}", scaled("0.5", ""));
+        // now the cells of the result cannot show it, but the number is another one
+        let hidden = scaled("0.5", "aten::unheard_of(self=%9) -> %11:float32[4,4]&11 @ f.py:8\n");
+        assert!(run || hidden.starts_with("different: "), "{hidden}");
     }
 
     /// `then`: after the call, and before the wait.

@@ -3,6 +3,7 @@
 //! ```text
 //! the system   all_reduce y.p            the run   all_gather y.p, and a sum of the parts
 //! the system   all_gather x              the run   all_reduce of x among zeros
+//! the system   all_to_all x              the run   all_gather x, or all_reduce of x among zeros, and each rank reads its piece
 //! ```
 //!
 //! Only that is compared here: the same ranks, the same pieces, and one call for one line. The first one is right only once the parts are
@@ -176,7 +177,7 @@ impl<'a> Run<'a> {
             let pieces = |x: &Exchange| calls.iter().zip(&each).all(|((r, _), p)| p.own.fixed == x.pieces[*r]);
             match &mut found {
                 Some((_, wholes)) => wholes.push(first.whole.clone()),
-                None => found = self.line(calls, |x| x.moves == Moves::Gather && x.of == first.whole.of && pieces(x)).map(|k| (k, vec![first.whole.clone()])),
+                None => found = self.line(calls, |x| x.moves.alike(Moves::Gather) && x.of == first.whole.of && pieces(x)).map(|k| (k, vec![first.whole.clone()])),
             }
         }
         let Some((k, wholes)) = found else { return false };
@@ -185,6 +186,16 @@ impl<'a> Run<'a> {
         self.instead.extend(more);
         let all = self.program.alike(wholes);
         self.finish_as(calls, |_, _| State::Is(all.clone()));
+        true
+    }
+
+    /// An `all_gather` for an `all_to_all` of the system. `false` if there is none.
+    pub(super) fn gather_for_swap(&mut self, calls: &[(usize, usize)], given: &[Vec<Piece>]) -> bool {
+        let pieces = |x: &Exchange| calls.iter().zip(given).all(|((r, _), g)| g.iter().any(|p| p.of == x.of && p.fixed == x.pieces[*r]));
+        let Some(k) = self.line(calls, |x| x.moves == Moves::Swap && pieces(x)) else { return false };
+        self.take(calls, k);
+        let more = self.instead(calls, k, Moves::Gather.name(), |n| [n, n * calls.len()]);
+        self.instead.extend(more);
         true
     }
 

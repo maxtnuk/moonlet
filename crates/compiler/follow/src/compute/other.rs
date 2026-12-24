@@ -70,7 +70,7 @@ impl Other {
         let there: Vec<Id> = match reader {
             Reader::Line(op @ ("softmax" | "silu")) => program.whole.all().iter().filter(|e| e.op == op).map(|e| e.reads[0]).collect(),
             Reader::Result(id) => vec![id],
-            Reader::Exchange(moves) => program.exchanges.iter().filter(|x| x.moves == moves).map(|x| x.of).collect(),
+            Reader::Exchange(moves) => program.exchanges.iter().filter(|x| x.moves.alike(moves)).map(|x| x.of).collect(),
             _ => vec![],
         };
         let op = if let Reader::Line(op) = reader { op } else { "" };

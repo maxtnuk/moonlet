@@ -90,7 +90,7 @@ const NOT_SEEN: [&str; 2] = ["module/same piece", "scales/wrong"];
 fn nothing_wrong_matches() {
     let matching = |right: bool| RUNS.iter().filter(move |(n, r)| r.right == right && said(n, None).starts_with("matches")).map(|(n, _)| n.as_str());
     assert_eq!(matching(false).collect::<Vec<_>>(), NOT_SEEN);
-    assert_eq!((RUNS.len(), matching(true).count()), (460, 171));
+    assert_eq!((RUNS.len(), matching(true).count()), (483, 180));
 }
 
 /// The system is the one of the run, or the one given.
@@ -114,6 +114,15 @@ fn nothing_wrong_matches() {
 #[test_case("scattered and gathered/right", None => "matches\nreduce_scatter and an all_gather for nvswitch:ar1, which is an all_reduce in the plan. A rank gives 288 bytes and gets 288, and in the plan it gives 192 and gets 192"; "a reduce_scatter and an all_gather")]
 #[test_case("rows to columns/list", None => "matches\nall_to_all for nvswitch:ag1, which is an all_gather in the plan. A rank gives 48 bytes and gets 48, and in the plan it gives 48 and gets 96"; "an all_to_all of lists")]
 #[test_case("rows to columns/tensor", None => "matches\nall_to_all for nvswitch:ag1, which is an all_gather in the plan. A rank gives 48 bytes and gets 48, and in the plan it gives 48 and gets 96"; "an all_to_all of one tensor")]
+#[test_case("exchanged/list", None => "matches"; "an all_to_all of lists, as in the plan")]
+#[test_case("exchanged/tensor", None => "matches"; "an all_to_all of one tensor, as in the plan")]
+#[test_case("exchanged/functional", None => "matches"; "a functional all_to_all, as in the plan")]
+#[test_case("exchanged/async", None => "matches"; "an all_to_all that is waited for, as in the plan")]
+#[test_case("exchanged on two levels/right", None => "matches"; "an all_to_all there and one back")]
+#[test_case("exchanged/gathered", None => "matches\nall_gather for nvswitch:aa1, which is an all_to_all in the plan. A rank gives 48 bytes and gets 96, and in the plan it gives 48 and gets 48"; "an all_gather for an all_to_all")]
+#[test_case("exchanged on two levels/with a gather back", None => "matches\nall_gather for nvswitch:aa2, which is an all_to_all in the plan. A rank gives 96 bytes and gets 192, and in the plan it gives 96 and gets 96"; "an all_gather for one of two all_to_all")]
+#[test_case("exchanged/gathered", Some("rows-to-columns") => "matches"; "an all_gather, as in the plan")]
+#[test_case("exchanged/among zeros", None => "matches\nall_reduce of pieces among zeros for nvswitch:aa1, which is an all_to_all in the plan. A rank gives 96 bytes and gets 96, and in the plan it gives 48 and gets 48"; "an all_reduce for an all_to_all")]
 #[test_case("handed out/from rank 0", None => "matches\nbroadcast of x, which every device loads in the plan"; "one rank reads an input")]
 #[test_case("handed out/another rank changes it before", None => "matches\nbroadcast of x, which every device loads in the plan"; "what a rank had before a broadcast is gone")]
 #[test_case("handed out/the result once more", None => "matches\nbroadcast of y, which every device has in the plan"; "a broadcast of the result")]
@@ -280,6 +289,18 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("rows to columns/async, used before wait", "is used before it is waited for"; "an all_to_all that is used too early")]
 #[test_case("rows to columns/into columns of a larger tensor", "unclear: rank 0 1, torch_runs.py:"; "an all_to_all into a tensor with gaps")]
 #[test_case("rows to columns/back and once more", "unclear: rank 0 1, torch_runs.py:"; "more all_to_all than the system has all_gather")]
+#[test_case("exchanged/in another order", "nvswitch:aa1 gives other pieces of a than in the plan"; "an all_to_all in the plan, and parts in another order")]
+#[test_case("exchanged/one rank gives them in another order", "nvswitch:aa1 gives other pieces of a than in the plan"; "an all_to_all in the plan, and one rank gives its parts in another order")]
+#[test_case("exchanged/joined in another order", "the pieces of a are joined in the order [1, 0]"; "an all_to_all in the plan, and what comes from it in another order")]
+#[test_case("exchanged/each alone", "different: "; "an all_to_all in the plan, and groups of one rank")]
+#[test_case("exchanged/one rank skips", "different: rank 0 1: calls that do not fit met"; "an all_to_all in the plan, and a rank without it")]
+#[test_case("exchanged/async, used before wait", "is used before it is waited for"; "an all_to_all in the plan that is used too early")]
+#[test_case("exchanged/back and once more", "unclear: rank 0 1, torch_runs.py:"; "more all_to_all than the plan has")]
+#[test_case("exchanged/gathered, and the columns of the other rank", "nvswitch:ag1 gets another piece of b.s than in the plan"; "an all_gather for an all_to_all, and then the wrong columns")]
+#[test_case("exchanged on two levels/over the nodes", "all_to_all of a, for which the plan has no all_to_all or all_gather over these ranks"; "an all_to_all between the wrong ranks")]
+#[test_case("exchanged on two levels/back in another order", "different: "; "an all_to_all back, and the rows in another order")]
+#[test_case("exchanged with padding/right", "looks equal: "; "an all_to_all of padded pieces")]
+#[test_case("exchanged with padding/zeros in front", "different: "; "an all_to_all of pieces with the padding on the other side")]
 #[test_case("handed out/async, used before wait", "the result of the broadcast at torch_runs.py:"; "a broadcast that is used too early")]
 #[test_case("handed out/from another rank", "unclear: rank 1, torch_runs.py:"; "a broadcast from a rank that does not have it")]
 #[test_case("handed out/rank 0 changes it before", "different: "; "the root changes what it hands out")]
