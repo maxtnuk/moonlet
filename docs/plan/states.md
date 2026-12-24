@@ -6,7 +6,7 @@ On several devices, "the value `mlp`" can mean different things. A chip can have
 |---|---|---|
 | **a piece** of the value | a filled part, and the rest is empty | often ends in `.s` |
 | **a part of a sum:** adding over the chips gives the value | striped sheets, one behind the other | often ends in `.p` |
-| **the whole value,** the same on every chip | all is filled | |
+| **the whole value,** the same on every chip | all is filled | sometimes ends in `.whole1` |
 
 With several levels, a value has a state for each. On [four cores](../placements/levels.md), each board can have a piece, and both cores of a board the same one.
 

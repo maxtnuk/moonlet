@@ -37,4 +37,4 @@ if __name__ == "__main__":
 
     scores = np.exp((x @ q) @ (x @ k).T * 4**-0.5)
     print(y.shape, np.allclose(y, scores / scores.sum(axis=1, keepdims=True) @ (x @ v), atol=1e-5))
-    print(*plan.gathers)
+    print(*plan.gathers, sep="\n")

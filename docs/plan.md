@@ -27,17 +27,17 @@ A plan is a list of lines, and each line is one step of some devices:
 | computes | `matmul` for `dot`, `silu`, `add`. A device does this alone, with what it has |
 | communicates | `all_reduce` and `all_gather`, between devices that are joined by a link |
 
-A line begins when all that it reads is there. In the picture, a hatched bar is a device that waits for others.
+A line begins when all that it reads is there. The steps in the picture count from the first line that computes or communicates, because loading takes no time there. In the picture, a hatched bar is a device that waits for others.
 
 ## The names
 
 - **Yours stay:** `x`, `up` and `wide` are called as in the model.
 - **The result** has the name of the function, `mlp`.
 - **A value without a name** gets one from the text around it. `silu(dot(…))` in the line of `wide` makes a `wide_dot` first.
-- **An ending** says that a device does not have the whole value: `mlp.p` is a part of a sum, and `mlp.s` a piece.
+- **An ending** is added if a value is there in several forms: `mlp.p` is a part of the sum for `mlp`, `mlp.s` a piece of it, and `x.whole1` an `x` that was gathered. A value that is only there in pieces has no ending, such as `wide`.
 
 ## Next
 
 [States of a value](plan/states.md) is about pieces and parts of a sum. [See a plan in a browser](plan/page.md) explains the picture.
 
-A plan is also a text that people and programs can read and change: [The files behind a plan](files.md).
+Without a browser, `print(plan.text)` shows all lines. This is a text that people and programs can read and change: [The files behind a plan](files.md).

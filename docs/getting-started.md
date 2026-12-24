@@ -120,6 +120,5 @@ Both placements are right, but this one sends more. Moonlet does what you write 
 
 Change the model, the number of chips or the placement in the file, and look at the page again.
 
-- [Write a model in Python](python.md) says what a model can have.
-- [Compile for several devices from Python](python/compile.md) says what a topology and a placement can have.
-- [Run a model for every token](python/run.md) keeps a cache on the devices.
+- [Write a model](models.md) begins the pages with which you do this for a model of your own.
+- [All examples](examples.md) has more to copy from.

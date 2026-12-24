@@ -14,7 +14,7 @@ placement = Placement(model, chips, {"chip": "ffn"})
 
 ## Which axis?
 
-You can divide almost any axis. The result stays the same, and the compiler adds the communication that is needed for it. What that is depends on the axis:
+You can divide almost any axis; [`compile` says](placements/mistakes.md#if-a-step-cannot-be-divided) if a step cannot do it. The result stays the same, and the compiler adds the communication that is needed for it. What that is depends on the axis:
 
 | The axis | What follows |
 |---|---|
@@ -29,7 +29,7 @@ Moonlet does what the placement says, and looks for no better one. If it cannot 
 ## Two axes
 
 - **Two axes that never meet in one value,** as `head` of attention and `ffn` of the MLP after it: a list, `{"chip": ["head", "ffn"]}`. First the chips divide the one, and later the other.
-- **Two axes that do meet,** as `tok` and `ffn` in `wide`: each over [a level of its own](placements/levels.md).
+- **Two axes that do meet,** as `tok` and `ffn` in `wide`: each over [a level of its own](placements/levels.md). A list works for them too, but the compiler has to gather one of the two.
 
 ## If the compiler gathers something
 
@@ -71,7 +71,7 @@ scores.py:11:16: note: scores: 'softmax = softmax over hidden (x)' cannot read t
 - **step 1**: an `all_gather` gives each chip all of `x`.
 - **step 3**: the `add` works on pieces again.
 
-**This is no mistake.** The plan is right as it is. To send less, divide another axis. To say that you want it, add `"x ->": "whole"` to the dictionary, and `gathers` is empty ([more](placements/gathering.md)).
+**This is no mistake.** The plan is right as it is. To send less, divide another axis. To say that you want it, add `"x ->": "whole"` to the dictionary, and `gathers` is empty ([more](placements/gathering.md)). This needs a name: for `softmax(dot(…))`, write `b = dot(…)` in a line of its own first, and then `"b ->"`.
 
 ## Next
 

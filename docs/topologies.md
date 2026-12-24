@@ -24,6 +24,8 @@ cores = Topology(
 )
 ```
 
+The name of a level is that of the group, and in a placement it stands for its groups: `"board"` divides something over the two boards, and `"core"` over the two cores of each. The outermost, `"rack"`, is there only once, so nothing can be divided over it.
+
 The devices need not exist. To run a plan, Moonlet starts a process on this computer for each of them, and a plan can be made and looked at for any number.
 
 ## Next
