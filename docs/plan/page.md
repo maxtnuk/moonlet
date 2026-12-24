@@ -1,22 +1,42 @@
 # See a plan in a browser
 
-`moonlet show --html` writes a plan as one page. It shows when each device does what, and all that every device has at any moment:
+`plan.show` writes a plan as one page. It shows when each device does what, and all that every device has at any moment. Here for one product, whose sum is divided over two chips:
+
+```python
+"""One matrix product, whose sum is divided over two chips."""
+
+from moonlet.model import build
+from moonlet.ops import dot
+from moonlet.placement import Placement, compile
+from moonlet.topology import Level, Topology
+
+
+def product[tok, hidden, out](x: {tok, hidden}, w: {hidden, out}) -> {tok, out}:
+    return dot(x, w, over=hidden)
+
+
+model = build(product, {"tok": 8, "hidden": 4, "out": 16})
+chips = Topology("chip", node=Level(2, "nvswitch"))
+
+if __name__ == "__main__":
+    compile(Placement(model, chips, {"chip": "hidden"})).show("product.html")
+```
 
 ```console
-$ moonlet show examples/matmul-2-chips.system.moonlet --html two-chips.html
-two-chips.html: open it in a browser
+$ cp crates/frontend/python/examples/product.py .
+$ python product.py
 ```
 
 The page is one file with everything in it, to send to someone.
 
-<!-- page: two-chips.html -->
+<!-- page: product.html -->
 ![The page: when the lines run, and at the chosen moment the values that each chip has, with the two that it reads and the one that it makes](../images/page.svg)
 
-- **When.** Each device has a row for computing and one for each kind of link. At **step 1** the chips compute `chip:m1`, at **step 2** they communicate: `nvswitch:ar1`.
-- **What every device has** at that moment. At **step 1** each chip reads its halves of `x` and `W`, and `y.p` fills.
-- **Details.** Click on `y.p`, a value of **step 1**: which chip has what, and the shapes of the product.
+- **When.** Each device has a row for computing and one for each kind of link. At **step 1** the chips compute a `matmul`, at **step 2** they communicate: `all_reduce`.
+- **What every device has** at that moment. At **step 1** each chip reads its halves of `x` and `w`, and `product.p` fills.
+- **Details.** Click on `product.p`, a value of **step 1**: which chip has what, and the shapes of the product.
 
-`Play` moves the time. So do the left and right arrow keys, while held, and `W` and `S` zoom. `Step` goes to where a line begins or ends. `Keys` lists the rest. A click on a bar goes to the middle of its time, and frames what the line reads and makes. An address that ends in `#at=step 2`, or in `#at=3.2 µs` if there are times, opens the page at that moment.
+`Play` moves the time. So do the left and right arrow keys, while held, and `W` and `S` zoom. `Step` goes to where a line begins or ends. `Keys` lists the rest. A click on a bar frames what the line reads and makes. An address that ends in `#at=step 2`, or in `#at=3.2 µs` if there are times, opens the page at that moment.
 
 ## When
 
@@ -28,7 +48,7 @@ Devices that do the same share their rows. How long a bar is depends on `Times`:
 | estimate | multiplications ÷ speed, or bytes ÷ speed of the memory, if that is longer. For communication, latency + bytes ÷ bandwidth |
 | measured | the line took in a run |
 
-The estimate needs [the speeds of your devices](../cost.md#the-constants), and the measured times the output of `moonlet run --times`:
+The last two need the command `moonlet`: [the speeds of your devices](../cost.md#the-constants) for the estimate, and a run for the measured times. `plan.save("plan.system.moonlet")` writes the file for it:
 
 ```bash
 moonlet run plan.system.moonlet --random 1 --times > plan.times
@@ -49,8 +69,8 @@ What was loaded stays, so it is one line, such as `76 loaded`, that opens. Of mo
 
 | Looks like | Means |
 |---|---|
-| a filled part | the piece of this device: `/chip` |
-| striped sheets, one behind the other | parts of a sum, which have to be added: `+chip` |
+| a filled part | the piece of this device |
+| striped sheets, one behind the other | parts of a sum, which have to be added |
 | a dashed outline | the part that is not made yet; in the details, a device that never has the value |
 | a pale band | the [piece in time](../placements/in-pieces.md) that is computed now, of which each device has the full-coloured part |
 | a crossed pattern | padding |
@@ -63,7 +83,7 @@ A click on a value opens them, and they can stay open while the time goes on:
 
 - which device has which piece
 - **if it was computed**, the shapes that the line reads and makes. For a product, equal axes stand along each other, and the axis that is summed meets at the corner
-- **if it was communicated**, what each device had before and after, and [why the line is there](why.md). With `--from`, that includes the line of the placement that asked for it
+- **if it was communicated**, what each device had before and after, and [why the line is there](why.md).
 
 ## Limits
 
