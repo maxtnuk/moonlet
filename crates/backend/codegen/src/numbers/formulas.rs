@@ -6,10 +6,10 @@ use moonlet::Name;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
-/// Sizes that a piece of source uses.
+/// By a piece of source.
 pub(crate) type Used = BTreeSet<Variable>;
 
-/// Writes numbers for one program, and remembers which sizes the source uses.
+/// For one program. Remembers which sizes the source uses.
 pub(crate) struct Formulas<'a> {
     of: &'a Bounded,
     used: RefCell<Used>,
@@ -20,19 +20,19 @@ impl<'a> Formulas<'a> {
         Formulas { of, used: RefCell::default() }
     }
 
-    /// Begins to note sizes for another piece of source.
+    /// Begins to note sizes for another piece of source, and returns those of this one.
     pub fn swap(&self, next: Used) -> Used {
         self.used.replace(next)
     }
 
-    /// The sizes in a piece of source. Some were noted for a formula that was not written in the end.
+    /// Some were noted for a formula that was not written in the end.
     pub fn within(&self, mut sizes: Used, text: &str) -> Used {
         let words: BTreeSet<&str> = text.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').collect();
         sizes.retain(|v| words.contains(&self.of.name(*v)[..]));
         sizes
     }
 
-    /// Notes that these are used, and gives their names.
+    /// Returns their names.
     pub fn mention(&self, sizes: Used) -> Vec<String> {
         let names = sizes.iter().map(|v| self.of.name(*v)).collect();
         self.used.borrow_mut().extend(sizes);
@@ -127,7 +127,7 @@ impl<'a> Formulas<'a> {
         Ok(format!("{name}.min({})", self.num(at)?))
     }
 
-    /// Defines sizes, at the start of a function that has the device `d`.
+    /// For the start of a function that has the device `d`.
     pub fn definitions(&self, mut used: Used) -> String {
         let axis = |c: usize| self.of.classes[c].axes.first().expect("a class has an axis");
         let whole: Vec<Variable> = used.iter().map(|(c, _)| (*c, None)).collect();

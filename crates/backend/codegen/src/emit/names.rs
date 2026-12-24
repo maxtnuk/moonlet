@@ -4,12 +4,12 @@ use moonlet::ValueName;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Display;
 
-/// The keywords of Rust, which cannot be the names of values.
+/// They cannot be the names of values.
 const KEYWORDS: &str = "Self abstract as async await become box break const continue crate do dyn else enum extern false final fn for gen if impl in let loop macro \
     match mod move mut override priv pub ref return self static struct super trait true try type typeof union unsafe unsized use \
     virtual where while yield";
 
-/// A Rust name for every value: `y.p` is `y_p`. If two values would get the same name, the later one gets a number.
+/// `y.p` is `y_p`. If two values would get the same name, the later one gets a number.
 pub(super) fn names<'a>(values: impl Iterator<Item = &'a ValueName>) -> HashMap<&'a ValueName, String> {
     let mut used: HashSet<String> = KEYWORDS.split_whitespace().map(|s| s.to_string()).collect();
     let mut names = HashMap::new();
@@ -29,10 +29,10 @@ pub(crate) fn plain(v: impl Display) -> String {
     v.to_string().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect()
 }
 
-/// The functions that compute. Lines of the IR with the same code share one, such as those of the layers of a model.
+/// Lines of the IR with the same code share one, such as those of the layers of a model.
 #[derive(Default)]
 pub(super) struct Functions {
-    /// The names, by the mnemonic and everything after the name.
+    /// By the mnemonic and everything after the name.
     names: HashMap<(String, String), String>,
     pub text: String,
 }

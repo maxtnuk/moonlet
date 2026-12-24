@@ -10,7 +10,7 @@ use moonlet_cpu::PlanError;
 use moonlet_runtime::Compute;
 use moonlet_split::Step;
 
-/// What the operands are called. In the arrays of a plan the result comes after them.
+/// In the arrays of a plan the result comes after them.
 pub(super) const OPERANDS: [&str; 3] = ["a", "b", "c"];
 
 /// Only `join` has more than three.
@@ -18,7 +18,6 @@ pub(super) fn operand(k: usize) -> String {
     OPERANDS.get(k).map_or_else(|| format!("x{k}"), |name| name.to_string())
 }
 
-/// One loop in the source.
 pub(super) struct Written<const N: usize> {
     pub variable: String,
     /// A number, or the name of a variable if devices have different numbers of cells that are not padding, or if it is a longer formula.
@@ -26,19 +25,18 @@ pub(super) struct Written<const N: usize> {
     pub step: [Distance; N],
 }
 
-/// How far apart neighbouring cells are: the number in the source, and one to sort by.
+/// Between neighbouring cells: the number in the source, and one to sort by.
 #[derive(Clone)]
 pub(super) struct Distance {
     pub text: String,
     pub largest: usize,
 }
 
-/// What finds the loops of a line on one device.
+/// For one device.
 pub(crate) type Find<P> = fn(&Compute) -> Result<P, PlanError>;
 
 impl<'a> Emit<'a> {
-    /// Lets `body` write what happens to every line along an axis. It gets the depth, the variable along the line and its end,
-    /// and the cells of `a` and `y`.
+    /// `body` gets the depth, the variable along the line and its end, and the cells of `a` and `y`.
     pub(super) fn lines_along(&mut self, s: &Step, plan: Find<Lines>, body: impl Fn(&mut Self, usize, [&str; 2], [&str; 2])) -> Result<(), Error> {
         self.computed(s, plan, false, |e, plans| {
             let (others, line) = e.write_lines(plans)?;
@@ -50,13 +48,12 @@ impl<'a> Emit<'a> {
         })
     }
 
-    /// The loops of a line on every device, in every version.
+    /// For every device, in every version.
     pub(super) fn plans<P: PartialEq>(&self, s: &Step, plan: Find<P>) -> Result<Cases<Vec<P>>, Error> {
         self.cases(|d| self.versions(|p, s| Ok(plan(&p.compute(s, d)?)?))).map_err(|e| e.at(s.id()))
     }
 
-    /// Writes an instruction with one result: the operands, the result with 0 in every cell, and what `body` makes of it. With
-    /// `fails`, `body` can end with an error.
+    /// `body` finds a result with 0 in every cell. With `fails`, it can end with an error.
     pub(super) fn computed<P: PartialEq>(&mut self, s: &Step, plan: Find<P>, fails: bool, body: impl FnOnce(&mut Self, &Cases<Vec<P>>) -> Result<(), Error>) -> Result<(), Error> {
         let (shape, plans) = (self.shape()?, self.plans(s, plan)?);
         let (inputs, cuts) = self.reads(s)?;
@@ -79,8 +76,7 @@ impl<'a> Emit<'a> {
         Ok(())
     }
 
-    /// The loops of all devices. They have the same axes and steps, since the shapes are the same, but they can end at different
-    /// cells where there is padding.
+    /// All devices have the same axes and steps, since the shapes are the same, but where there is padding they can end at different cells.
     pub(super) fn write_loops<P, const N: usize>(&mut self, plans: &Cases<Vec<P>>, loops: impl Fn(&P) -> &Vec<Loop<N>>) -> Result<Vec<Written<N>>, Error> {
         let mut all: Vec<Written<N>> = vec![];
         for (k, l) in loops(&plans.first()[0]).iter().enumerate() {
@@ -113,7 +109,7 @@ impl<'a> Emit<'a> {
         Ok(Distance { text: self.formulas.num(&n)?, largest: n.largest() })
     }
 
-    /// The loops over the other axes, and the one along the line.
+    /// The last one is along the line.
     pub(super) fn write_lines(&mut self, plans: &Cases<Vec<Lines>>) -> Result<(Vec<Written<2>>, Written<2>), Error> {
         let one = |p: &Lines| -> Vec<Loop<2>> { p.others.0.iter().chain([&p.line]).cloned().collect() };
         let joined = plans.part(|all| all.iter().map(one).collect::<Vec<_>>());
@@ -122,7 +118,7 @@ impl<'a> Emit<'a> {
         Ok((all, line))
     }
 
-    /// Opens loops, and returns the depth inside of them.
+    /// Returns the depth inside of them.
     pub(super) fn open<const N: usize>(&mut self, depth: usize, loops: &[Written<N>]) -> usize {
         loops.iter().enumerate().for_each(|(k, l)| self.line(depth + k, &format!("for {} in 0..{} {{", l.variable, l.count)));
         depth + loops.len()
@@ -133,12 +129,11 @@ impl<'a> Emit<'a> {
     }
 }
 
-/// The cell of the array `k` in the loops.
 pub(super) fn cell<const N: usize>(array: &str, loops: &[Written<N>], k: usize) -> String {
     cell_of(array, loops.iter().map(|l| (l.variable.clone(), l.step[k].clone())))
 }
 
-/// `a[i_tok * 4 + i_hidden]`, from the places along the axes and the steps. An array does not have the axes with the step 0.
+/// `a[i_tok * 4 + i_hidden]`. An array does not have the axes with the step 0.
 pub(super) fn cell_of(array: &str, at: impl Iterator<Item = (String, Distance)>) -> String {
     let mut at: Vec<_> = at.filter(|(_, step)| step.largest > 0).collect();
     at.sort_by_key(|(_, step)| std::cmp::Reverse(step.largest));
@@ -146,7 +141,6 @@ pub(super) fn cell_of(array: &str, at: impl Iterator<Item = (String, Distance)>)
     if terms.is_empty() { format!("{array}[0]") } else { format!("{array}[{}]", terms.join(" + ")) }
 }
 
-/// A number of cells as an `f64` of the source.
 pub(super) fn float(n: &str) -> String {
     if n.parse::<usize>().is_ok() { format!("{n}.0") } else { format!("({n}) as f64") }
 }

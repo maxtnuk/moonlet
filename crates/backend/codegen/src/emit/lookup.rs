@@ -12,7 +12,7 @@ impl Emit<'_> {
         self.computed(s, plan, true, |e, plans| e.by_number(s, plans, None, ["a", "y"], |table, y| format!("{y} = {table};")))
     }
 
-    /// The rows are written into the table itself, as in the interpreter, or into a copy if the table has other cells than the result.
+    /// The rows go into the table itself, as in the interpreter, or into a copy if the table has other cells than the result.
     pub(crate) fn update(&mut self, s: &Step, plan: Find<Update>) -> Result<(), Error> {
         let (shape, plans) = (self.shape()?, self.plans(s, plan)?);
         let (inputs, mut cuts) = self.reads(s)?;
@@ -43,8 +43,8 @@ impl Emit<'_> {
         self.by_number(s, &rows, Some(&plans.first()[0].beside), ["y", "c"], |table, x| format!("{table} = {x};"))
     }
 
-    /// Goes through the numbers in `b`, and writes what `each` makes of the cells of the two `arrays`: that of the table, in the row with
-    /// this number, and that of the other value. With `beside`, a row can be there only once for every place along these axes of the numbers.
+    /// `each` gets the cells of the two `arrays`: that of the table, in the row that a number of `b` names, and that of the other value. With
+    /// `beside`, a row can be there only once for every place along these axes of the numbers.
     fn by_number(&mut self, s: &Step, plans: &Cases<Vec<Lookup>>, beside: Option<&[usize]>, arrays: [&str; 2], each: impl Fn(&str, &str) -> String) -> Result<(), Error> {
         let (id, one) = (s.id(), &plans.first()[0]);
         let loops = self.write_loops(plans, |p| &p.cells.0)?;

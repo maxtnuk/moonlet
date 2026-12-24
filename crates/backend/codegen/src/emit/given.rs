@@ -10,7 +10,7 @@ use moonlet_runtime::Compute;
 use moonlet_split::Step;
 
 impl Emit<'_> {
-    /// Code that somebody else wrote for an instruction. It sees only the pieces that it needs, and of the devices only the group.
+    /// It sees only the pieces that it needs, and of the devices only the group.
     pub(super) fn given(&mut self, s: &Step, emitter: &dyn Emitter) -> Result<(), Error> {
         let c = &s.placed.instr.op;
         let collective = matches!(c.kind(), Kind::Collective(_));
@@ -53,7 +53,7 @@ impl Emit<'_> {
         Ok(())
     }
 
-    /// Writes 0 into the padded cells of a result. The code for it cannot, because it does not know the device.
+    /// The code that was given cannot write the 0 of padded cells, because it does not know the device.
     fn fill(&mut self, s: &Step, ty: &Type, y: &str, shape: &[usize]) -> Result<(), Error> {
         if !ty.axes.iter().any(|a| matches!(a.size, Size::Padded { .. })) {
             return Ok(());

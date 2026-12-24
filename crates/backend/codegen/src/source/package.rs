@@ -4,9 +4,9 @@ use crate::{BuildError, Sources};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// The folder for the generated source inside the output. No program can have this name, because of the hyphen.
+/// Inside the output. No program can have this name, because of the hyphen.
 const SOURCE: &str = "rust-source";
-/// The crate that generated source depends on.
+/// That generated source depends on.
 const DEVICE: &str = "crates/runtime/device";
 
 /// The source of Moonlet, which the executables are linked with.
@@ -16,7 +16,7 @@ const DEVICE: &str = "crates/runtime/device";
 pub struct Library(PathBuf);
 
 impl Library {
-    /// The workspace in the folder `given`, or else the one that this program was built from. An error if it is not there (any more).
+    /// In the folder `given`, or else the one that this program was built from. An error if it is not there (any more).
     pub fn find(given: Option<&Path>) -> Result<Library, BuildError> {
         let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
         let root = given.unwrap_or(&here);
@@ -41,7 +41,7 @@ impl Sources {
         self.compile(&package, out, work.as_deref()).map_err(|reason| BuildError::Compile { reason: reason.into(), package })
     }
 
-    /// Writes a cargo package with one executable per program into the new folder `package`.
+    /// With one executable per program. `package` is a new folder.
     pub fn write(&self, library: &Library, package: &Path) -> Result<(), BuildError> {
         let device = library.0.join(DEVICE);
         let device = device.to_str().ok_or_else(|| BuildError::NotUtf8 { path: device.clone() })?;
@@ -103,7 +103,7 @@ moonlet-device = {{ path = {} }}
         Ok(self.programs.keys().cloned().collect())
     }
 
-    /// The name of an executable for cargo. It names the system too, so that builds of several systems can share a target folder.
+    /// It names the system too, so that builds of several systems can share a target folder.
     fn target(&self, name: &str) -> String {
         format!("{name}-{}", self.system.to_string().replace(':', "-"))
     }
@@ -120,7 +120,6 @@ fn cargo_command(cargo: &str) -> Command {
     c
 }
 
-/// A text in quotes, as TOML has it.
 fn toml(text: &str) -> String {
     let each = text.chars().map(|c| match c {
         '"' | '\\' => format!("\\{c}"),
