@@ -42,7 +42,7 @@ matches
 
 - **Name the whole weight in the log,** before it is cut. Then `--inputs` compares all its cells on each rank.
 - **A wrong piece is still a mistake,** also on one rank only.
-- **A rank that computes with the whole weight,** or sends it, does something else than the plan. The answer is then not `matches`, even if the numbers are right.
+- **A rank that computes with the whole weight** does something else than the plan, if it has only a piece there. The answer is then not `matches`, even if the numbers are right.
 - **Memory is not checked,** only told in the note.
 
 ## Saving the whole weights

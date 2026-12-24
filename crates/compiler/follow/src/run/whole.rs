@@ -17,14 +17,15 @@ use crate::piece::Piece;
 use crate::run::{Run, State};
 use crate::run::broadcast::{Bytes, Handed, Has};
 use crate::run::count::width;
-use crate::run::spread::within;
 
-/// An input of which a rank read all cells.
+/// An input of which a rank read all cells, or got them from another rank.
 pub(super) struct Whole {
     of: Id,
-    /// What was said about it.
+    /// What was said about it. Nothing if another rank handed it out, which has its own note.
     said: Vec<String>,
     bytes: Bytes,
+    /// Whether another rank handed it out.
+    handed: bool,
     /// Whether the rank did more with it than to cut its piece.
     used: bool,
 }
@@ -34,17 +35,28 @@ impl Run<'_> {
         let program = self.program;
         let own = program.loaded(name, r).iter().filter_map(|(_, ty)| Some(program.machine.local_shape(ty).ok()?.iter().product::<usize>())).max();
         let bytes = own.zip(width(dtype)).map(|(own, width)| [all.shape().iter().product::<usize>() * width, own * width]);
-        let whole = self.ranks[r].whole.entry(name.into()).or_insert(Whole { of, said: vec![], bytes, used: false });
+        let whole = self.ranks[r].whole.entry(name.into()).or_insert(Whole { of, said: vec![], bytes, handed: false, used: false });
         whole.used |= whole.of != of;
         whole.said.push(said.into());
     }
 
-    /// The inputs of which this tensor has cells that the rank does not load in the system.
+    /// Another rank handed out this input. That it has more cells than the system gives it is what the note says.
+    pub(super) fn got_whole(&mut self, r: usize, name: &str, of: Id) {
+        let before = self.ranks[r].whole.remove(name);
+        if let Some(whole) = &before {
+            self.unsay(r, whole);
+        }
+        let used = before.is_some_and(|w| w.used);
+        self.ranks[r].whole.insert(name.into(), Whole { of, said: vec![], bytes: None, handed: true, used });
+    }
+
+    /// The inputs of which this tensor has cells that the rank has nowhere in the system.
     fn wide(&self, r: usize, t: &Tensor) -> Vec<(String, Id)> {
         let rank = &self.ranks[r];
         let Some(State::Is(all)) = rank.states.get(&t.id) else { return vec![] };
-        let own = |name: &str, p: &Piece| self.program.loaded(name, r).iter().any(|(id, ty)| *id == p.of && self.program.fixed(ty, r).is_ok_and(|own| within(&p.fixed, &own)));
-        rank.whole.iter().filter(|(name, w)| all.iter().any(|p| p.of == w.of && !own(name, p))).map(|(name, w)| (name.clone(), w.of)).collect()
+        // such as after an `all_gather` of the system
+        let there = |p: &Piece| self.program.there(p, r).is_some_and(|has| has != Has::Divided);
+        rank.whole.iter().filter(|(_, w)| all.iter().any(|p| p.of == w.of && !there(p))).map(|(name, w)| (name.clone(), w.of)).collect()
     }
 
     /// An operation reads these tensors. If it only cuts an input or turns it, it makes pieces of the same input.
@@ -61,23 +73,37 @@ impl Run<'_> {
     }
 
     /// Takes back what was said about an input that a rank has whole.
-    pub(super) fn unsay(&mut self, r: usize, whole: &Whole) {
+    fn unsay(&mut self, r: usize, whole: &Whole) {
         self.found.iter_mut().filter(|(proof, f)| *proof == Proof::Missing && whole.said.contains(&f.text)).for_each(|(_, f)| f.ranks.retain(|x| *x != r));
         self.found.retain(|(_, f)| !f.ranks.is_empty());
     }
 
-    /// At the end it is known which of these inputs were only cut.
-    pub(super) fn cut_wholes(&mut self) {
-        let mut cut = vec![];
+    /// At the end it is known which of these inputs were only cut. Gives the others that were handed out, with their ranks.
+    pub(super) fn cut_wholes(&mut self) -> Vec<(usize, String)> {
+        let (mut cut, mut used) = (vec![], vec![]);
         for r in 0..self.ranks.len() {
-            for (name, whole) in std::mem::take(&mut self.ranks[r].whole).into_iter().filter(|w| !w.1.used) {
-                self.unsay(r, &whole);
-                cut.push((name, whole.bytes));
+            for (name, whole) in std::mem::take(&mut self.ranks[r].whole).into_iter() {
+                match (whole.used, whole.handed) {
+                    (true, true) => used.push((r, name)),
+                    (false, false) => {
+                        self.unsay(r, &whole);
+                        cut.push((name, whole.bytes));
+                    }
+                    _ => {}
+                }
             }
         }
         for (name, bytes) in &cut {
             let all = cut.iter().filter(|c| c.0 == *name).count() == self.ranks.len();
             self.handed.push(Handed { how: "read", has: Has::Read, all, name: name.clone(), bytes: *bytes });
+        }
+        used
+    }
+
+    /// Said after what is missing, which is not always said if there is something else.
+    pub(super) fn used_wholes(&mut self, used: Vec<(usize, String)>) {
+        for (r, name) in used {
+            self.say_of_value(Proof::Missing, r, "", format!("computes with more of {name} than the piece that it has in the plan"));
         }
     }
 }
@@ -117,7 +143,7 @@ mod tests {
     }
 
     fn scaled(starts: [String; 2]) -> String {
-        let system = TOPOLOGY.to_string() + "  chip:ld1: load w ← ext → w : {tok:4/chip, h:4} f32\n  chip:e1: scale w[tok/chip, h] by=0.5 → y : {tok:4/chip, h:4} f32  after(chip:ld1)\n  return y\n";
+        let system = TOPOLOGY.to_string() + SCALED;
         let log = |k: usize| (k.to_string(), format!("moonlet log 1\nrank {k} of 2\n{}aten::mul(self=%1, other=0.5) -> %2:float32[2,4]&2 @ f.py:2\nresult %2 @ f.py:3\nfinished\n", starts[k]));
         told(&system, &[log(0), log(1)])
     }
@@ -143,6 +169,71 @@ mod tests {
         if said == format!("matches{NOTE}") { "matches".into() } else { first(&said).into() }
     }
 
+    const SCALED: &str = "  chip:ld1: load w ← ext → w : {tok:4/chip, h:4} f32\n  chip:e1: scale w[tok/chip, h] by=0.5 → y : {tok:4/chip, h:4} f32  after(chip:ld1)\n  return y\n";
+    const GATHERED: &str = "  chip:ld1: load w ← ext → w : {tok:4/chip, h:4} f32\n  nvswitch:ag1: all_gather w group=chip axis=tok order=[0 1] → w.r : {tok:4, h:4} f32 ^  after(chip:ld1)\n  chip:e1: scale w.r[tok, h] by=0.5 → y : {tok:4, h:4} f32 ^  after(nvswitch:ag1)\n  return y\n";
+    const ZEROS: &str = "aten::zeros(size=[4, 4], dtype=none) -> %0:float32[4,4]&0 @ f.py:1\n";
+    const BROADCAST: &str = "begin 0 c10d::broadcast_(tensors=[%0], root_rank=0, root_tensor=0, config=none) group 0 [0,1] @ f.py:1\nwaited 0\n";
+
+    /// How rank `k` gets `w`: all ranks read it, or rank 0 hands all of it to the others.
+    fn got(k: usize, handed: bool) -> String {
+        match (handed, k) {
+            (false, _) => read(k, true),
+            (true, 0) => read(0, true) + BROADCAST,
+            (true, _) => ZEROS.to_string() + BROADCAST,
+        }
+    }
+
+    /// Each rank scales what it has of `w`, before or after the cut.
+    #[test_case(true, false => "matches"; "handed out and cut")]
+    #[test_case(true, true => "looks equal"; "handed out, and all of it scaled")]
+    #[test_case(false, true => "looks equal"; "read, and all of it scaled")]
+    fn scaled_whole(handed: bool, before: bool) -> String {
+        let log = |k: usize| {
+            let (from, to) = (2 * k, 2 * k + 2);
+            let rest = if before {
+                format!("aten::mul(self=%0, other=0.5) -> %1:float32[4,4]&1 @ f.py:2\naten::slice(self=%1, dim=0, start={from}, end={to}, step=1) -> %2:float32[2,4]&1 @ f.py:2\n")
+            } else {
+                rows(from) + "aten::mul(self=%1, other=0.5) -> %2:float32[2,4]&2 @ f.py:2\n"
+            };
+            (k.to_string(), format!("moonlet log 1\nrank {k} of 2\n{}{rest}result %2 @ f.py:3\nfinished\n", got(k, handed)))
+        };
+        plain(&told(&(TOPOLOGY.to_string() + SCALED), &[log(0), log(1)]))
+    }
+
+    /// The answer without its notes.
+    fn plain(said: &str) -> String {
+        if said.starts_with("matches") { "matches".into() } else { first(said).into() }
+    }
+
+    /// In this plan every device has all of `w`, after an all_gather.
+    #[test_case(false => "matches"; "all read it")]
+    #[test_case(true => "matches"; "handed out")]
+    fn scaled_after_the_gather(handed: bool) -> String {
+        let log = |k: usize| (k.to_string(), format!("moonlet log 1\nrank {k} of 2\n{}{}begin 1 c10d::_allgather_base_(output_tensor=%2:float32[4,4]&2, input_tensor=%1) group 0 [0,1] @ f.py:2\nwaited 1\naten::mul(self=%2, other=0.5) -> %3:float32[4,4]&3 @ f.py:3\nresult %3 @ f.py:3\nfinished\n", got(k, handed), rows(2 * k)));
+        plain(&told(&(TOPOLOGY.to_string() + GATHERED), &[log(0), log(1)]))
+    }
+
+    /// The same without the all_gather: a broadcast can be there for it, which is not known.
+    #[test_case(false => "different"; "all read it")]
+    #[test_case(true => "unclear"; "handed out")]
+    fn scaled_without_the_gather(handed: bool) -> String {
+        let log = |k: usize| (k.to_string(), format!("moonlet log 1\nrank {k} of 2\n{}aten::mul(self=%0, other=0.5) -> %3:float32[4,4]&3 @ f.py:3\nresult %3 @ f.py:3\nfinished\n", got(k, handed)));
+        plain(&told(&(TOPOLOGY.to_string() + GATHERED), &[log(0), log(1)]))
+    }
+
+    /// Rank 0 reads all of `w` and hands out the pieces.
+    #[test_case("" => "matches"; "each scales its piece")]
+    #[test_case("aten::mul(self=%0, other=0.5) -> %7:float32[4,4]&7 @ f.py:2\naten::slice(self=%7, dim=0, start=0, end=2, step=1) -> %2:float32[2,4]&7 @ f.py:2\n" => "looks equal"; "rank 0 scales all of it")]
+    fn scattered(root: &str) -> String {
+        let log = |k: usize| {
+            let own = "aten::zeros(size=[2, 4], dtype=none) -> %5:float32[2,4]&5 @ f.py:1\n";
+            let (start, sent) = if k == 0 { (read(0, true) + &rows(0) + &rows(2).replace("%1", "%3"), "[[%1, %3]]") } else { (String::new(), "[]") };
+            let scaled = if k == 0 && !root.is_empty() { root } else { "aten::mul(self=%5, other=0.5) -> %2:float32[2,4]&2 @ f.py:2\n" };
+            (k.to_string(), format!("moonlet log 1\nrank {k} of 2\n{start}{own}begin 0 c10d::scatter_(output_tensors=[%5], input_tensors={sent}, root_rank=0) group 0 [0,1] @ f.py:1\nwaited 0\n{scaled}result %2 @ f.py:3\nfinished\n"))
+        };
+        plain(&told(&(TOPOLOGY.to_string() + SCALED), &[log(0), log(1)]))
+    }
+
     /// An all_gather that is left out after a broadcast is only said if nothing else is, and the whole input is nothing.
     #[test]
     fn a_missing_exchange_is_still_said() {
@@ -153,14 +244,6 @@ mod tests {
         };
         let said = told(&system, &[log(0), log(1)]);
         assert!(said.starts_with("unclear") && said.contains("never does nvswitch:ag1"), "{said}");
-    }
-
-    /// The rank scales all of `w` and cuts the result. The numbers are right, but no device of the plan computes them all.
-    #[test]
-    fn computed_before_the_cut() {
-        let system = TOPOLOGY.to_string() + "  chip:ld1: load w ← ext → w : {tok:4/chip, h:4} f32\n  chip:e1: scale w[tok/chip, h] by=0.5 → y : {tok:4/chip, h:4} f32  after(chip:ld1)\n  return y\n";
-        let log = |k: usize| (k.to_string(), format!("moonlet log 1\nrank {k} of 2\n{}aten::mul(self=%0, other=0.5) -> %1:float32[4,4]&1 @ f.py:2\naten::slice(self=%1, dim=0, start={}, end={}, step=1) -> %2:float32[2,4]&1 @ f.py:2\nresult %2 @ f.py:3\nfinished\n", read(k, true), 2 * k, 2 * k + 2));
-        assert_eq!(first(&told(&system, &[log(0), log(1)])), "looks equal");
     }
 
     /// The plan adds up what each device has of the sum over `h`. With all of `x` and `w`, each rank has the sum already.

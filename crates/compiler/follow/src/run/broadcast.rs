@@ -124,7 +124,9 @@ impl Run<'_> {
                 best = Some((has, p));
             }
         }
-        if let Some((Has::Divided, p)) = best {
+        // the system can also have all of it later, after an `all_gather`
+        let input = |has: Has, p: &Piece| has != Has::Loaded && calls.iter().all(|c| program.own_of(p, c.0).is_some());
+        if let Some((has, p)) = best && input(has, p) {
             let ranks: Vec<usize> = calls.iter().map(|c| c.0).collect();
             self.handed_input("broadcast", &ranks, calls.len() == self.ranks.len(), p, dtype);
         } else if let Some((has, p)) = best {
@@ -157,12 +159,8 @@ impl Run<'_> {
             let own = program.machine.local_shape(ty).ok().map(|n| n.iter().product::<usize>());
             let bytes = own.zip(width(dtype)).map(|(own, width)| [p.shape().iter().product::<usize>() * width, own * width]);
             handed.push(Handed { how, has: Has::Divided, all, name: name.clone(), bytes });
-            let rank = &mut self.ranks[*r];
-            rank.received.insert(name.clone());
-            // that it has more cells than the system gives it is what the note says
-            if let Some(whole) = rank.whole.remove(name) {
-                self.unsay(*r, &whole);
-            }
+            self.ranks[*r].received.insert(name.clone());
+            self.got_whole(*r, name, p.of);
         }
         self.handed.extend(handed);
     }
