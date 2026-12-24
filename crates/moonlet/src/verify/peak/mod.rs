@@ -282,6 +282,91 @@ program
         assert_eq!(overlapped(" ahead=1", &more).0, 12288 + 4096 + (2048 + 2048 + 1024) + (1024 + 2048 + 1024));
     }
 
+    /// Most can be there while the device computes nothing: after e2₁ and before e3₀, which waits for g₀.
+    ///
+    /// ```text
+    /// core  e1₀ e5₀ e2₀ e1₁ e5₁ e2₁    e3₀ e4₀ e3₁ e4₁
+    /// noc        g₀         g₁                            reads p, as e5 does. It can still need p when e5 is over
+    /// ib                a₀          a₁                    begins after e2, so t₁ is not there during e2₁. But then r₁ is not there any more
+    /// ```
+    ///
+    /// x and z have 2048 bytes, and y has 1024. In a round p, r and s have 1024, and q and t 2048. During e3₀ v is there, but p₀ is not, and it is larger.
+    #[test]
+    fn a_value_that_a_slow_communication_reads() {
+        let text = "topology
+  level core device
+  level chip = core × 2  noc bw=64
+  level board = chip × 2  ib bw=8
+  memory dram of core  dram size=1MiB
+
+program
+  core:ld1: load x ← ext → x : {h:256, a:4/core, b:2/chip} f32
+  core:lp1: loop i:2 ahead=1 → y : {h:256, b:2/chip} f32 ^core, z : {h:256, a:4/core} f32 ^chip  after(core:ld1)
+    core:e1: silu x[h/i, a/core, b/chip] → p : {h:256/i, a:4/core, b:2/chip} f32
+    noc:g1: all_gather p group=core axis=a order=[0 1] → q : {h:256/i, a:4, b:2/chip} f32 ^core  after(core:e1)
+    core:e5: silu p[h/i, a/core, b/chip] → r : {h:256/i, a:4/core, b:2/chip} f32  after(core:e1)
+    core:e2: silu r[h/i, a/core, b/chip] → s : {h:256/i, a:4/core, b:2/chip} f32  after(core:e5)
+    ib:a1: all_gather s group=chip axis=b order=[0 1] → t : {h:256/i, a:4/core, b:2} f32 ^chip  after(core:e2)
+    core:e3: matmul q[h/i, a, b/chip], q[h/i, a, b/chip] contract=a → v : {h:256/i, b:2/chip} f32 ^core  after(noc:g1)
+    core:e4: matmul t[h/i, a/core, b], t[h/i, a/core, b] contract=b → w : {h:256/i, a:4/core} f32 ^chip  after(ib:a1)
+    yield v, w
+  return y, z
+";
+        let r = SystemFile::parse("x", text).unwrap_or_else(|e| panic!("{e}")).verify().unwrap();
+        assert_eq!(r.violations, []);
+        assert_eq!((r.peaks[0].bytes, r.peaks[0].round.to_string().as_str()), (2 * 2048 + 1024 + 2 * (1024 + 2048 + 1024 + 2048), "ib:a1"));
+    }
+
+    /// A round that ends with a message. While e₂ is computed, that of round 1 can still be on its way, with p₁ and q₁.
+    #[test_case("" => 2048 + 4096 + 512 + 1024; "one round after the other")]
+    #[test_case(" ahead=1" => 2048 + 4096 + 2 * (512 + 1024); "two at a time")]
+    #[test_case(" ahead=2" => 2048 + 4096 + 3 * (512 + 1024); "three")]
+    fn rounds_that_end_with_a_message(ahead: &str) -> u64 {
+        let text = format!("topology
+  level core device
+  level chip = core × 2  noc bw=64
+  memory dram of core  dram size=1MiB
+
+program
+  core:ld1: load x ← ext → x : {{h:256, a:4/core}} f32
+  core:lp1: loop i:4{ahead} → y : {{h:256, a:4}} f32 ^  after(core:ld1)
+    core:e1: silu x[h/i, a/core] → p : {{h:256/i, a:4/core}} f32
+    noc:g1: all_gather p group=core axis=a order=[0 1] → q : {{h:256/i, a:4}} f32 ^core  after(core:e1)
+    yield q
+  return y
+");
+        let r = SystemFile::parse("x", &text).unwrap_or_else(|e| panic!("{e}")).verify().unwrap();
+        assert_eq!(r.violations, []);
+        r.peaks[0].bytes
+    }
+
+    /// Two messages, one after the other, are not held up by what the device computes. So during e3₀, those of the two next rounds can be there already.
+    ///
+    /// x has 2048 bytes and y 1024. In a round p has 512, q 1024, and t and r 2048.
+    #[test]
+    fn messages_that_come_early() {
+        let text = "topology
+  level core device
+  level chip = core × 2  noc bw=64
+  level board = chip × 2  ib bw=8
+  memory dram of core  dram size=1MiB
+
+program
+  core:ld1: load x ← ext → x : {h:256, a:4/core, b:2/chip} f32
+  core:lp1: loop i:4 ahead=2 → y : {h:256} f32 ^  after(core:ld1)
+    core:e1: silu x[h/i, a/core, b/chip] → p : {h:256/i, a:4/core, b:2/chip} f32
+    noc:g1: all_gather p group=core axis=a order=[0 1] → q : {h:256/i, a:4, b:2/chip} f32 ^core  after(core:e1)
+    ib:a1: all_gather q group=chip axis=b order=[0 1] → t : {h:256/i, a:4, b:2} f32 ^core ^chip  after(noc:g1)
+    core:e3: silu t[h/i, a, b] → r : {h:256/i, a:4, b:2} f32 ^core ^chip  after(ib:a1)
+    core:e4: matmul r[h/i, a, b], r[h/i, a, b] contract=a,b → v : {h:256/i} f32 ^core ^chip  after(core:e3)
+    yield v
+  return y
+";
+        let r = SystemFile::parse("x", text).unwrap_or_else(|e| panic!("{e}")).verify().unwrap();
+        assert_eq!(r.violations, []);
+        assert_eq!((r.peaks[0].bytes, r.peaks[0].round.to_string().as_str()), (2048 + 1024 + (2048 + 2048) + 2 * (512 + 1024 + 2048), "core:e3"));
+    }
+
     /// The peaks of both memories.
     fn overlapped(ahead: &str, changes: &[(&str, &str)]) -> (u64, u64) {
         let text = format!("topology
