@@ -92,6 +92,8 @@ class Topology:
         are in a rack, `"chip[1, 0]"` is chip 0 of node 1. A letter is every number: `edge("chip[n, 0]", "chip[n, 1]", "nvlink")` is
         a link in each node, and `c/2` is half of `c`, rounded down.
 
+        The compiler uses these links if they are faster than those of the group. For that, both need a `bw`.
+
         `replace` is a level whose own links are not there."""
         call = Call(".edge").end("edge ", a).end(" — ", b).word("  ", link).bandwidth(bw)
         if replace is not None:

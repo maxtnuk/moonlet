@@ -23,9 +23,10 @@ examples/small-mlp: model mlp, topology two-chips, placement split-ffn
 In which order something is added up or gathered, and in which stages, comes from the topology.
 
 - **Sums go from the inside out**: over the chips of a node first, on the fast links, then over the nodes. With `node,chip: ffn`, the sum over `ffn:16/(node·chip)` is added up in two steps, `+node +chip`.
-- **Stages.** If [edges](../advanced/topologies.md) join some devices of a level with faster links, these make their sums first, and the slower links add up the results. With `nvlink` between the chips 0 and 1 and between 2 and 3, a sum over 4 chips is `group=chip[{0 1}{2 3}]` on `nvlink`, and then `group=chip[{0 2}{1 3}]`. If the faster links join all of them, as in a cycle 0 — 1 — 2 — 3 — 0, the sum is one step over these, `group=chip[{0 1 2 3}]` on `nvlink`. This needs a `bw` on the links. The IR has stages only for all devices of a level, so a sum over a part of it is one step over the link of the level.
+- **Stages.** If [edges](../advanced/topologies.md) join some devices of a level with faster links, these make their sums first, and the slower links add up the results. With `nvlink` between the chips 0 and 1 and between 2 and 3, a sum over 4 chips is `group=chip[{0 1}{2 3}]` on `nvlink`, and then `group=chip[{0 2}{1 3}]`. If the faster links join all of them, as in a cycle 0 — 1 — 2 — 3 — 0, the sum is one step over these, `group=chip[{0 1 2 3}]` on `nvlink`. This needs a `bw` on the links. A sum over a part of a level has no stages.
+- **An `all_gather` or a `send`** is one step, so faster links have to join all of its devices, or the two ends. In that cycle, `nvlink` gathers over all 4 chips and sends from 0 to 1, but `pcie` from 0 to 2. They also have to take less time by [the formulas of the estimates](../cost/models.md), without latency.
 - **An axis over several levels** is gathered with the digit that counts least first, so that each step joins neighbouring pieces. If there is a choice between axes, the inner level comes first.
-- If the faster links join parts of different sizes, or not in the same way in every node, they are not used: the sum is one step over the link of the level, and a warning says why.
+- If the faster links join parts of different sizes, or not in the same way in every node, a sum is one step over the link of the level, and a warning says why.
 
 ## A norm over a divided axis
 
