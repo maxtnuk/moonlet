@@ -10,7 +10,7 @@ from .errors import Place, Problem, help_text, in_file, shown
 
 @dataclass(frozen=True)
 class Entry:
-    """What one line of the text was made from: `node=Level(2, 'ib')` for `level node = chip × 2  ib`."""
+    """What one line of the text was made from: `.group("node", 2, "ib")` for `level node = chip × 2  ib`."""
 
     text: str
     same: tuple[tuple[int, int, int], ...] = ()
@@ -21,6 +21,9 @@ class Entry:
             if start <= column <= start + size:
                 here += column - start
                 return Place(name, 0, here, here + max(1, length), self.text)
+        return self.all(name)
+
+    def all(self, name: str) -> Place:
         return Place(name, 0, 1, len(self.text) + 1, self.text)
 
 

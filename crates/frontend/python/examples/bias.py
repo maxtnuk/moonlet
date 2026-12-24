@@ -5,7 +5,7 @@ import numpy as np
 from moonlet.model import build
 from moonlet.ops import dot
 from moonlet.placement import Placement, compile
-from moonlet.topology import Level, Topology
+from moonlet.topology import Topology
 
 
 def layer[tok, h, c](x: {tok, h}, W: {h, c}, b: {c}) -> {tok, c}:
@@ -14,7 +14,7 @@ def layer[tok, h, c](x: {tok, h}, W: {h, c}, b: {c}) -> {tok, c}:
 
 
 model = build(layer, {"tok": 4, "h": 6, "c": 3})
-chips = Topology("chip", node=Level(2, "nvswitch"))
+chips = Topology("chip").group("node", 2, "nvswitch")
 placement = Placement(model, chips, {"chip": "h"})
 
 if __name__ == "__main__":

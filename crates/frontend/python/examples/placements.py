@@ -6,11 +6,11 @@ from mlp import mlp
 
 from moonlet.model import build
 from moonlet.placement import Placement, compile
-from moonlet.topology import Level, Topology
+from moonlet.topology import Topology
 
 if __name__ == "__main__":
     model = build(mlp, {"tok": 8, "hidden": 4, "ffn": 16})
-    cluster = Topology("chip", node=Level(2, "nvswitch", bw=900), rack=Level(2, "ib", bw=50))
+    cluster = Topology("chip").group("node", 2, "nvswitch", bw=900).group("rack", 2, "ib", bw=50)
     p = Placement(model, cluster, {"node": "tok"})
     for axis in ("ffn", "hidden"):
         q = p | {"chip": axis}

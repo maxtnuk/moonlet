@@ -4,9 +4,9 @@ import numpy as np
 from small_mlp import model, placement
 
 from moonlet.placement import Placement, compile
-from moonlet.topology import Level, Topology
+from moonlet.topology import Topology
 
-one_chip = Topology("chip", node=Level(1, "nvswitch"))
+one_chip = Topology("chip").group("node", 1, "nvswitch")
 random = np.random.default_rng(1)
 inputs = {
     "x": random.normal(size=(8, 4)).astype("float32"),

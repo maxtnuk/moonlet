@@ -3,7 +3,8 @@
 use crate::STACK;
 use crate::costs::{Constants, basic};
 use crate::problems::{Gathered, Problem};
-use moonlet::{Axis, ParseError, System, SystemFile, Topology};
+use moonlet::error::TopologyError;
+use moonlet::{Axis, ParseError, ParseReason, System, SystemFile, Topology};
 use moonlet_compile::why::Why;
 use moonlet_compile::{Context, Failure, Ir, Pipeline, Placement, Within};
 use moonlet_cost::Loaded;
@@ -77,10 +78,18 @@ fn of_programs(name: &str, file: SystemFile) -> Result<String, Box<dyn Error>> {
     Ok(moonlet_view::programs(name, &file, Why::new(file.clone())?.every(WHY_WIDTH, None)?)?)
 }
 
-/// What is wrong with it, or `None`.
+/// The device and the levels, from the inside out, and whether there are `element` or `edge` lines. Only a device is no mistake here, because
+/// Python adds the levels one after the other.
 #[pyfunction]
-pub(crate) fn wrong_topology(py: Python, text: &str) -> PyResult<Option<Problem>> {
-    work(py, || Topology::parse("", text).err().map(|e| Problem::in_topology(e, text)))
+pub(crate) fn topology(py: Python, text: &str) -> PyResult<(Vec<String>, bool, Option<Problem>)> {
+    work(py, || match Topology::parse("", text) {
+        Ok(t) => {
+            let names = [&t.device].into_iter().chain(t.levels.iter().map(|l| &l.name));
+            (names.map(|n| n.to_string()).collect(), !(t.elements.is_empty() && t.edges.is_empty()), None)
+        }
+        Err(ParseError { reason: ParseReason::Topology(TopologyError::NoLevels), .. }) => (vec![], false, None),
+        Err(e) => (vec![], false, Some(Problem::in_topology(e, text))),
+    })
 }
 
 /// Compares a placement with its model and its topology, and compiles nothing. Gives what a device has of every input of the

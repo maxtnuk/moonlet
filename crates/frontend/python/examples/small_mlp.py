@@ -5,7 +5,7 @@ import numpy as np
 from moonlet.model import build
 from moonlet.ops import dot, silu
 from moonlet.placement import Placement, compile
-from moonlet.topology import Level, Topology
+from moonlet.topology import Topology
 
 
 # the model: what is computed
@@ -21,7 +21,7 @@ def mlp[tok, hidden, ffn](
 model = build(mlp, {"tok": 8, "hidden": 4, "ffn": 16})
 
 # the devices: two chips, joined by a link
-chips = Topology("chip", node=Level(2, "nvswitch"))
+chips = Topology("chip").group("node", 2, "nvswitch")
 
 # the placement: each chip gets a piece of ffn
 placement = Placement(model, chips, {"chip": "ffn"})

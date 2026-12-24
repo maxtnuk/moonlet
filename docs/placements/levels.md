@@ -8,12 +8,12 @@ If the devices have several levels, each can divide an axis of its own. This div
 from small_mlp import model
 
 from moonlet.placement import Placement, compile
-from moonlet.topology import Level, Topology
+from moonlet.topology import Topology
 
-cores = Topology(
-    "core",
-    board=Level(2, "bus", bw=100),
-    rack=Level(2, "cable", bw=10),
+cores = (
+    Topology("core")
+    .group("board", 2, "bus", bw=100)  # two cores make a board
+    .group("rack", 2, "cable", bw=10)  # two boards make a rack
 )
 placement = Placement(model, cores, {"board": "tok", "core": "ffn"})
 

@@ -9,7 +9,7 @@ level node = chip × 2  nvswitch
 ```
 
 - **The first line** names what computes, here `chip`.
-- **Each line after it** is a *level*: a group of what the line before it made, and the link that joins them. In Python, this is `node=Level(2, "nvswitch")`.
+- **Each line after it** is a *level*: a group of what the line before it made, and the link that joins them. In Python, this is `.group("node", 2, "nvswitch")`.
 - **The name of the link** is needed, also for a group of one: `level node = chip × 1  nvswitch`.
 - **`bw=900`** after the link is its speed in GB/s, in each direction. It can be left out.
 
@@ -27,4 +27,4 @@ level board = core × 2  bus bw=100
 level rack = board × 2  cable bw=10
 ```
 
-[Links and memories of a topology](../advanced/topologies.md) has what only a text can say. `Topology.of(Path("my.topo.moonlet"))` reads a file in Python.
+[Links and memories of a topology](../advanced/topologies.md) has the lines for single links and for memories. `Topology.of(Path("my.topo.moonlet"))` reads a file in Python.

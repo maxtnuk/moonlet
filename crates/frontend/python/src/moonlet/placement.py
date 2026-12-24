@@ -43,7 +43,7 @@ class Placement:
     ) -> None:
         if not isinstance(model, Model):
             raise TypeError(f"the first argument has to be a model that build made, not {model!r}")
-        topology = Topology.of(topology)
+        topology = Topology.of(topology).complete()
         if lines is None or isinstance(lines, Mapping):
             own = rows(lines or {})
             given = written(model.name, own)

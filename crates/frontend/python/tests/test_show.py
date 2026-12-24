@@ -14,7 +14,7 @@ from moonlet._measure import Speeds
 from moonlet.cost import Hardware, estimate
 from moonlet.model import System, build
 from moonlet.placement import Placement, compile
-from moonlet.topology import Level, Topology
+from moonlet.topology import Topology
 
 ROOT = Path(__file__).parents[4]
 SYSTEMS = ROOT / "crates/compiler/compile/tests/systems"
@@ -89,7 +89,7 @@ def test_the_same_page_as_the_command(name, moonlet, tmp_path):
 
 
 def test_the_page_is_called_as_the_model(tmp_path):
-    plan = compile(Placement(build(mlp, {"tok": 8, "hidden": 4, "ffn": 16}), Topology("chip", node=Level(2, "link")), {"chip": "ffn"}))
+    plan = compile(Placement(build(mlp, {"tok": 8, "hidden": 4, "ffn": 16}), Topology("chip").group("node", 2, "link"), {"chip": "ffn"}))
     plan.show(str(tmp_path / "a.html"))
     page = (tmp_path / "a.html").read_text(encoding="utf-8")
     assert re.findall("<title>(.*?)</title>", page) == ["mlp"]
@@ -103,7 +103,7 @@ LINK = {"latency": {"link": 1e-6}}
 def shown(tmp_path, bw: float | None = 900, **options) -> tuple[dict, System]:
     """What the page gets, and the plan."""
     plan = compile(
-        Placement(build(mlp, {"tok": 8, "hidden": 4, "ffn": 16}), Topology("chip", node=Level(2, "link", bw=bw)), {"chip": "ffn"})
+        Placement(build(mlp, {"tok": 8, "hidden": 4, "ffn": 16}), Topology("chip").group("node", 2, "link", bw=bw), {"chip": "ffn"})
     )
     plan.show(tmp_path / "a.html", **options)
     text = (tmp_path / "a.html").read_text(encoding="utf-8")

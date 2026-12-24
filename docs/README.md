@@ -22,7 +22,7 @@ def mlp[tok, hidden, ffn](
 
 
 model = build(mlp, {"tok": 6, "hidden": 4, "ffn": 16})
-chips = Topology("chip", node=Level(2, "nvswitch"))
+chips = Topology("chip").group("node", 2, "nvswitch")
 placement = Placement(model, chips, {"chip": "ffn"})
 ```
 

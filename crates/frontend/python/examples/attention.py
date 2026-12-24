@@ -5,7 +5,7 @@ import numpy as np
 from moonlet.model import build
 from moonlet.ops import dot, rename, softmax
 from moonlet.placement import Placement, compile
-from moonlet.topology import Level, Topology
+from moonlet.topology import Topology
 from moonlet.weights import Params
 
 
@@ -32,7 +32,7 @@ def attention[tok, hidden, head, hd, t](
 # four numbers for each head, so the scores are divided by the square root of 4
 sizes = {"tok": 6, "hidden": 8, "head": 2, "hd": 4}
 model = build(attention, sizes, scale=sizes["hd"] ** -0.5)
-chips = Topology("chip", node=Level(2, "nvswitch"))
+chips = Topology("chip").group("node", 2, "nvswitch")
 # each chip gets one head
 placement = Placement(model, chips, {"chip": "head"})
 

@@ -4,6 +4,7 @@
 //! Each group has one switch element `sw.<level>[…]`, linked to what is below it (devices, or the switches of the level below).
 
 use super::{EdgeLine, ElementIndex, EndIndex, Endpoint, IndexStart, LevelLine, Link, OverrideLine, Shape, Topology};
+use crate::counted;
 use crate::error::TopologyError;
 use crate::types::{BinaryName, Name};
 use crate::verify::Switch;
@@ -136,6 +137,21 @@ fn numbers<'a>(l: &'a EdgeLine, range: &BTreeMap<&str, Vec<usize>>, own: &Number
         }
     }
     Ok(vars)
+}
+
+/// Why an end names no element, whatever its variables stand for.
+fn no_such(e: &Endpoint, have: &BTreeSet<ElementId>) -> Option<String> {
+    let same: Vec<&ElementId> = have.iter().filter(|x| x.base == e.base).collect();
+    let Some(last) = same.last() else {
+        let bases: BTreeSet<&BinaryName> = have.iter().map(|x| &x.base).collect();
+        return Some(format!("there is no {}, only {}", e.base, bases.into_iter().map(|b| b.to_string()).collect::<Vec<_>>().join(", ")));
+    };
+    let (wants, has) = (last.index.len(), e.index.len());
+    if same.iter().all(|x| x.index.len() != has) {
+        return Some(format!("{} needs {}, the outermost first, and {e} has {has}: the last one is {last}", e.base, counted(wants, "number")));
+    }
+    let fits = |x: &&&ElementId| x.index.len() == has && x.index.iter().zip(&e.index).all(|(n, i)| matches!(i.start, IndexStart::Var(_)) || i.value(&BTreeMap::new()) == *n);
+    if same.iter().any(|x| fits(&x)) { None } else { Some(format!("there is no {e}: the last one is {last}")) }
 }
 
 impl Topology {
@@ -298,11 +314,14 @@ impl Topology {
         let range = self.variables(tree, g);
         let own = self.add_elements(&range, g)?;
         let mut have = BTreeSet::new();
-        if let Some((e, _)) = g.elements.iter().find(|(e, _)| !have.insert(e)) {
+        if let Some((e, _)) = g.elements.iter().find(|(e, _)| !have.insert(e.clone())) {
             return Err(TopologyError::ElementTwice { element: e.clone() });
         }
         let mut new = vec![];
         for l in &self.edges {
+            if let Some(why) = [&l.a, &l.b].into_iter().find_map(|e| no_such(e, &have)) {
+                return Err(TopologyError::line(why, l));
+            }
             let vars = numbers(l, &range, &own)?;
             let ranges: Vec<_> = vars.values().cloned().collect();
             let before = new.len();

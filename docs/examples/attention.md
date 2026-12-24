@@ -34,7 +34,7 @@ def attention[tok, hidden, head, hd, t](
 # four numbers for each head, so the scores are divided by the square root of 4
 sizes = {"tok": 6, "hidden": 8, "head": 2, "hd": 4}
 model = build(attention, sizes, scale=sizes["hd"] ** -0.5)
-chips = Topology("chip", node=Level(2, "nvswitch"))
+chips = Topology("chip").group("node", 2, "nvswitch")
 # each chip gets one head
 placement = Placement(model, chips, {"chip": "head"})
 ```
@@ -63,7 +63,7 @@ A head needs nothing from another head until the last product, which sums over t
 
 ## Next
 
-- For four heads on four chips, write `"head": 4` in the sizes and `Level(4, "nvswitch")` in the topology, and give `q`, `k`, `v` and `o` four heads.
+- For four heads on four chips, write `"head": 4` in the sizes and `.group("node", 4, "nvswitch")` in the topology, and give `q`, `k`, `v` and `o` four heads.
 - If the weights have the heads and their numbers in one axis, as in `nn.Linear`, the placement needs [three lines](../pytorch/attention.md).
 - `moonlet.layers` has [an attention that is ready](../python/layers.md#layers-that-are-ready).
 - [A cache of keys and values](cache.md) computes one token after the other.

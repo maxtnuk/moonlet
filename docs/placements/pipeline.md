@@ -22,7 +22,7 @@ def net[tok, h, layer](x: {tok, h}, p: Net[h, layer]) -> {tok, h}:
 
 
 model = build(net, {"tok": 8, "h": 4, "layer": 2})
-chips = Topology("chip", node=Level(2, "nvswitch"), rack=Level(2, "ib"))
+chips = Topology("chip").group("node", 2, "nvswitch").group("rack", 2, "ib")
 ```
 
 `{"node": "layer"}` gives each node its layers:
