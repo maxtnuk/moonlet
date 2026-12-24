@@ -109,6 +109,19 @@ fn sort_on_four_processes() {
     }
 }
 
+/// Both kinds of NaN, wherever they stand before. No other test may build this system: in a target folder that they share, with the sources
+/// inside of it, cargo takes the older executable for this one.
+#[test]
+fn nan_comes_last() {
+    let (inf, nan) = (f64::INFINITY, f64::NAN.copysign(1.0));
+    let row = [-inf, -2.0, -0.0, 0.0, 3.0, inf, -nan, nan];
+    let x = Tensor::new(vec![5, 8], (0..5).flat_map(|r| (0..8).map(move |i| row[(i * 5 + r) % 8])).collect());
+    let want = Tensor::new(vec![5, 8], row.repeat(5));
+    for build in [false, true] {
+        run(&format!("nan-{build}"), &system("sort-split-hidden"), &x, "y", &want, build);
+    }
+}
+
 /// The device is made from the kernels of the CPU backend, so ordinary memory stands for every other. That is said once, not by all four.
 #[test]
 fn sort_in_another_memory() {
