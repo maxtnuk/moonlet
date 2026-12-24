@@ -1,6 +1,6 @@
 # Getting started
 
-Moonlet leaves the computation of a model as it is. Beside it you write how the devices are joined, and which axis is divided over which of them. From this it makes the plan of who has which part of each value, and where the devices communicate, and checks it before it runs. It does not look for the best way to divide a model, it knows no backward pass, and it has not been tried on a large model in use ([status and limits](status.md)).
+Moonlet leaves the computation of a model as it is. Beside it you write how the devices are joined, and which axis is divided over which of them. From this it makes the plan of who has which part of each value, and where the devices communicate, and checks it before it runs. It does not look for the best way to divide a model, it knows no backward pass, and it has not been tried on a large model ([status and limits](status.md)).
 
 This page goes from a small model to a result, one step at a time. You need `moonlet` ([install](../README.md#install)), and Python with NumPy to look at the numbers.
 

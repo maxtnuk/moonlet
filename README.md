@@ -17,14 +17,14 @@ When these decisions are buried in library calls, a wrong one often still runs a
 | [`moonlet check`](docs/reading-the-ir.md#checking-a-file) | finds mistakes in the plan before it runs, such as a forgotten sum |
 | [`moonlet why`](docs/reading-the-ir.md#why-a-line-communicates) | says why the devices have to communicate at a line |
 | [`moonlet show`](docs/reading-the-ir.md#what-each-device-does) | shows what each device does: shapes, bytes, and with whom it communicates |
-| [`moonlet follow`](docs/comparing.md#did-a-pytorch-program-do-what-the-ir-says) | says whether a PyTorch program did what the plan says, from logs that the program writes. It knows few operations so far |
+| [`moonlet follow`](docs/comparing.md#did-a-pytorch-program-do-what-the-ir-says) | says whether a PyTorch program did what the plan says, from logs that the program writes |
 
 **What it does not do:**
 
 - It does not look for the best way to divide a model. You decide that.
 - It knows no backward pass, so it cannot plan training.
 - It does not read a model from PyTorch. You write the model as a short text or in Python.
-- It has not been tried on a large model in use: Llama 3 8B has only been compiled, not run.
+- It has not been tried on a large model. The largest that has been run is SmolLM2-135M, on three processes of a CPU.
 
 ## An example
 
@@ -148,8 +148,8 @@ Besides partial sums, `moonlet check` looks at padding, at whether each communic
 This is an early version, and the format may change.
 
 - **Works:** compiling a model for several levels of devices, checking, and running small programs on the CPU of one computer, with one process for each device.
-- **Only an example:** [`examples/cuda`](examples/cuda/src/lib.rs) runs a program on one NVIDIA GPU, with [kernels that are compiled before](examples/cuda/kernels/README.md). Some instructions have no kernel yet, and several GPUs have not been tried.
-- **Does not work:** there is no supported backend for GPUs or other hardware, a KV cache goes through files between two runs, and nothing runs over several computers. The CPU backend is not optimised. No large model has been run.
+- **Only an example:** [`examples/cuda`](examples/cuda/src/lib.rs) runs a program on one NVIDIA GPU, with [kernels that are compiled before](examples/cuda/kernels/README.md). Not every element type has all kernels, and several GPUs have not been tried.
+- **Does not work:** there is no supported backend for GPUs or other hardware, and nothing runs over several computers. The CPU backend is not optimised. No large model has been run.
 
 [Status and limits](docs/status.md) has the whole list.
 
