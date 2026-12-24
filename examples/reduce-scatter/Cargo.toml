@@ -17,6 +17,7 @@ moonlet-codegen = { path = "../../crates/backend/codegen" }
 [dev-dependencies]
 moonlet-cost = { path = "../../crates/compiler/cost" }
 moonlet-split = { path = "../../crates/compiler/split" }
+moonlet-view = { path = "../../crates/compiler/view" }
 
 # not a part of the workspace around it, like a crate somewhere else
 [workspace]

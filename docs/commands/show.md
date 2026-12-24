@@ -43,7 +43,7 @@ mlp
   down : {hidden:4, ffn:16/chip} f32
 ```
 
-Two pages explain the first two: [See what each device does](../plan/devices.md) and [Find out why a line communicates](../plan/why.md).
+More about plans: [See what each device does](../plan/devices.md), [Find out why a line communicates](../plan/why.md), [See a plan in a browser](../plan/page.md).
 
 ## Options
 
@@ -54,17 +54,21 @@ moonlet show: what every device does, why a line communicates, or what a model, 
 usage:
   moonlet show <plan or folder of split> [--device <number>] [--width <columns>]
   moonlet show <plan or folder of split> <instruction> [--from <folder> [--topo <name>] [--place <name>]] [--width <columns>]
+  moonlet show <plan or folder of split> --html <file> [--constants <file>] [--times <file>] [--from <folder> [--topo <name>] [--place <name>]]
   moonlet show <folder> [--topo <name>] [--place <name>]
   moonlet show <model or topology>
   moonlet show <model> <topology> <placement>
   moonlet show <file or folder of split> --text
 
-  --device <number>  one device, step by step
-  --from <folder>    where the plan was compiled from: also in which line of the placement the split was asked for
-  --topo <name>      the topology, if the folder has several
-  --place <name>     the placement, if the folder has several
-  --width <columns>  how wide the text may be, 80 if this is left out
-  --text             only the text of the file in canonical form; for a folder, the plan that its programs make
+  --device <number>   one device, step by step
+  --from <folder>     where the plan was compiled from: also in which line of the placement the split was asked for
+  --topo <name>       the topology, if the folder has several
+  --place <name>      the placement, if the folder has several
+  --width <columns>   how wide the text may be, 80 if this is left out
+  --html <file>       write a page for a browser instead: what every device has, and when it does what
+  --constants <file>  the speeds of the devices and links, for the times on the page; without them it only has the order
+  --times <file>      what moonlet run --times has printed for this plan, for measured times on the page
+  --text              only the text of the file in canonical form; for a folder, the plan that its programs make
 
 A plan or a folder of split: what every device does, with shapes, bytes, memory, and with whom it communicates.
 With the name of a line, such as bus:ar1: what the value is like before it, what made it so, and who needs it to be different.

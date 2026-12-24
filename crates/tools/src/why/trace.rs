@@ -25,6 +25,8 @@ pub struct Lines<'a> {
     levels: &'a Levels,
     /// What a name means in a loop, or outside of all of them. Two loops can use the same names.
     names: HashMap<(Option<usize>, &'a ValueName), At>,
+    /// The lines that read a value, in their order.
+    readers: HashMap<At, Vec<usize>>,
 }
 
 pub struct Line<'a> {
@@ -170,8 +172,12 @@ fn read(x: &Operand, ty: &Type) -> Type {
 
 impl<'a> Lines<'a> {
     pub fn new(program: impl IntoIterator<Item = &'a Placed>, returns: &'a [ValueName], levels: &'a Levels) -> Lines<'a> {
-        let mut lines = Lines { all: vec![], returns, levels, names: HashMap::new() };
+        let mut lines = Lines { all: vec![], returns, levels, names: HashMap::new(), readers: HashMap::new() };
         program.into_iter().for_each(|p| lines.add(p, None));
+        for k in 0..lines.all.len() {
+            let read: HashSet<At> = lines.all[k].placed.instr.op.inputs().into_iter().filter_map(|x| lines.read_by(k, x)).collect();
+            read.into_iter().for_each(|v| lines.readers.entry(v).or_default().push(k));
+        }
         lines
     }
 
@@ -237,7 +243,7 @@ impl<'a> Lines<'a> {
 
     /// The lines that read a value, and the loops that begin with it.
     pub fn readers(&self, v: At) -> impl Iterator<Item = usize> {
-        self.all.iter().enumerate().filter(move |(k, l)| l.placed.instr.op.inputs().into_iter().any(|x| self.read_by(*k, x) == Some(v))).map(|(k, _)| k)
+        self.readers.get(&v).into_iter().flatten().copied()
     }
 
     /// The loop whose rounds yield a value.

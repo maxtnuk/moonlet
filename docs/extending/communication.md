@@ -81,6 +81,7 @@ fn definition() -> ReduceScatter {
 | `split` | `moonlet_split::split_with`, then `moonlet_device::write_folder` |
 | `run` | `Parts::run_all`, or the device program itself |
 | `build` | `moonlet_codegen::Sources::with_table`, then `Sources::build` |
+| `show --html` | `moonlet_view::Page`, as in [`page.rs`](../../examples/reduce-scatter/examples/page.rs) |
 
 From a text to its result ([`from-text.rs`](../../examples/reduce-scatter/examples/from-text.rs)):
 

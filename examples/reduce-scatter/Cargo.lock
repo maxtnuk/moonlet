@@ -111,6 +111,16 @@ name = "moonlet-utils"
 version = "0.1.0"
 
 [[package]]
+name = "moonlet-view"
+version = "0.1.0"
+dependencies = [
+ "moonlet",
+ "moonlet-cost",
+ "moonlet-utils",
+ "thiserror",
+]
+
+[[package]]
 name = "proc-macro2"
 version = "1.0.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -139,6 +149,7 @@ dependencies = [
  "moonlet-device",
  "moonlet-runtime",
  "moonlet-split",
+ "moonlet-view",
 ]
 
 [[package]]

@@ -36,6 +36,7 @@ moonlet-logical = { path = "crates/frontend/logical", version = "0.1.0" }
 moonlet-compile = { path = "crates/compiler/compile", version = "0.1.0" }
 moonlet-same = { path = "crates/compiler/same", version = "0.1.0" }
 moonlet-follow = { path = "crates/compiler/follow", version = "0.1.0" }
+moonlet-view = { path = "crates/compiler/view", version = "0.1.0" }
 moonlet-utils = { path = "crates/utils", version = "0.1.0" }
 moonlet-codegen = { path = "crates/backend/codegen", version = "0.1.0" }
 

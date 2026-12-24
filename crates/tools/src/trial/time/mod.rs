@@ -131,17 +131,27 @@ fn report(given: &Given, times: &[Times], (rows, together): (&[TimeRow], &[[f64;
         micros(plain.median, 1), micros(plain.low, 1), micros(plain.high, 1), micros(reads, 1)
     );
     println!("not in it: {} µs to start the processes, to check the programs, and to connect", micros(met, 1));
-    let row = |r: &TimeRow| {
+    // one run, so that its lines fit together: the one that took as long as the median
+    let took = |r: usize| times.iter().map(|t| t.watched[r].1).max().unwrap_or(0) - times.iter().map(|t| t.watched[r].0).min().unwrap_or(0);
+    let mut runs: Vec<usize> = (0..repeat).collect();
+    runs.sort_by_key(|r| took(*r));
+    let middle = runs[(repeat - 1) / 2];
+    let zero = times.iter().map(|t| t.watched[middle].0).min().unwrap_or(0);
+    let mut nth = vec![0; times.len()];
+    let mut row = |r: &TimeRow| {
+        let lap = &times[r.device].watched[middle].2[nth[r.device]];
+        nth[r.device] += 1;
+        let since = |t: u64| micros(t.saturating_sub(zero) as f64, 3);
         format!(
-            "{{\"device\": {}, \"instruction\": {}, \"op\": \"{}\", \"does\": \"{}\", \"time_us\": {}, \"waiting_us\": {}, \"own_us\": {}, \"waits_for\": {}}}",
-            r.device, text(&r.line.id), r.line.op, r.line.does.name(), r.time.json(), r.wait.json(), r.own.json(), or_null(r.waits_for)
+            "{{\"device\": {}, \"instruction\": {}, \"op\": \"{}\", \"does\": \"{}\", \"time_us\": {}, \"waiting_us\": {}, \"own_us\": {}, \"waits_for\": {}, \"middle_run_us\": [{}, {}]}}",
+            r.device, text(&r.line.id), r.line.op, r.line.does.name(), r.time.json(), r.wait.json(), r.own.json(), or_null(r.waits_for), since(lap.began), since(lap.ended)
         )
     };
     println!(
         "{{\"warning\": {}, \"runs\": {repeat}, \"whole_us\": {}, \"whole_without_clocks_us\": {}, \"clock_reading_us\": {}, \"start_us\": {}, \"longest\": {}, \"devices\": {}, \"instructions\": {}}}",
         text(WARNING), watched.json(), plain.json(), micros(reads, 3), micros(met, 3),
         or_null(longest.map(|r| format!("{{\"device\": {}, \"instruction\": {}, \"own_us\": {}}}", r.device, text(&r.line.id), micros(r.own.median, 3)))),
-        list(per_device), list(rows.iter().map(row))
+        list(per_device), list(rows.iter().map(&mut row))
     );
     Ok(())
 }

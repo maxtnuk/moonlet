@@ -320,3 +320,39 @@ fn a_program_with_a_mistake() {
     let (code, out, err) = moonlet(&["show", s(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/matmul-2-chips-broken.system.moonlet"))]);
     assert!(code == 1 && out.is_empty() && err.contains("OP2"), "{err}");
 }
+
+fn example(name: &str) -> String {
+    s(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples").join(name)).to_string()
+}
+
+/// The page itself is tested in `moonlet-view`. Here it gets what the command knows: the speeds, the times, and why a line is there.
+#[test]
+fn a_page() {
+    let dir = folder("show-page");
+    let (plan, page, speeds, times) = (dir.join("rack.system.moonlet"), dir.join("rack.html"), dir.join("my.constants"), dir.join("my.times"));
+    let from = [&example("small-mlp"), "--topo", "rack", "--place", "rack"].map(String::from);
+    let from: Vec<&str> = from.iter().map(String::as_str).collect();
+    assert_eq!(moonlet(&[&["compile"], &from[..], &["-o", s(&plan)]].concat()).0, 0);
+    std::fs::write(&speeds, "muls_per_s 1e14\nmemory_bytes_per_s 2e12\nlatency.bus 1e-6\nlatency.cable 1e-6\n").unwrap();
+    let run = moonlet(&["run", s(&plan), "--times", "--repeat", "1", "--random", "1"]);
+    assert_eq!(run.0, 0, "{}", run.2);
+    std::fs::write(&times, run.1).unwrap();
+    let (code, out, err) = moonlet(&[&["show", s(&plan), "--html", s(&page), "--constants", s(&speeds), "--times", s(&times), "--from"], &from[..]].concat());
+    assert_eq!((code, out), (0, format!("{}: open it in a browser\n", s(&page))), "{err}");
+    let page = std::fs::read_to_string(page).unwrap();
+    for part in ["begins at", "rack.place.moonlet:2:", "\"id\": \"estimate\"", "middle_run_us"] {
+        assert!(page.contains(part), "{part}");
+    }
+}
+
+#[test_case(&["--constants", "a"], 2, "--constants does not go with a whole plan"; "speeds without a page")]
+#[test_case(&["--html", "x.html", "--device", "0"], 2, "--device does not go with a page"; "one device")]
+#[test_case(&["nvswitch:ar1", "--html", "x.html"], 2, "--html does not go with one line"; "one line")]
+#[test_case(&["--html", "x.html", "--place", "p"], 2, "--place needs --from <folder>"; "a placement without its folder")]
+#[test_case(&["--html", "x.html", "--constants", "Cargo.toml"], 2, "Cargo.toml: constants file, line 1"; "a file without speeds")]
+#[test_case(&["--html", "x.html", "--times", "Cargo.toml"], 1, "Cargo.toml has no times of moonlet run --times"; "a file without times")]
+fn no_page(options: &[&str], code: i32, says: &str) {
+    let (found, out, err) = moonlet(&[&["show", &example("matmul-2-chips.system.moonlet")], options].concat());
+    assert!(found == code && out.is_empty() && err.contains(says), "{found}: {err}");
+    assert!(!Path::new("x.html").exists());
+}

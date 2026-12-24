@@ -9,7 +9,7 @@ $ printf 'place mlp on G:\n  chip: ffn\n  time: tok:2\n' > mlp/in-pieces.place.m
 
 The number is that of the pieces. There can be one such line. A level with the name `time` stays possible, because a line about a level has no number after its axis.
 
-There are two reasons to do it, and a way to write the plan for each.
+There are two reasons to do it, and a way to write the plan for each. [A page for a browser](../plan/page.md) shows where a piece lies in its axis, and what overlaps.
 
 ## To compute while another piece is on its way
 

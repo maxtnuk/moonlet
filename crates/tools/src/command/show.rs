@@ -7,13 +7,23 @@ use crate::bundle::{Call, Folder, FROM, PLACE, PLACEMENT, TOPO, TOPOLOGY};
 use crate::error::Error;
 use crate::model::{Found, Programs, TextFile};
 use crate::{or_print, read, show, why};
-use moonlet::{SystemFile, Topology};
+use moonlet::{System, SystemFile, Topology};
 use moonlet_compile::Placement;
+use moonlet_cost::models::Basic;
+use moonlet_cost::Loaded;
+use moonlet_view::Page;
 use moonlet_device::read_folder;
 use moonlet_logical::File;
 use std::path::Path;
 
 pub struct Show;
+
+const HTML: &str = "--html";
+const CONSTANTS: &str = "--constants";
+const TIMES: &str = "--times";
+
+/// How wide the reasons for a communication are on a page.
+const PAGE_WIDTH: usize = 58;
 
 impl Command for Show {
     fn name(&self) -> &'static str {
@@ -26,6 +36,7 @@ impl Command for Show {
         &[
             "<plan or folder of split> [--device <number>] [--width <columns>]",
             "<plan or folder of split> <instruction> [--from <folder> [--topo <name>] [--place <name>]] [--width <columns>]",
+            "<plan or folder of split> --html <file> [--constants <file>] [--times <file>] [--from <folder> [--topo <name>] [--place <name>]]",
             "<folder> [--topo <name>] [--place <name>]",
             "<model or topology>",
             "<model> <topology> <placement>",
@@ -39,6 +50,9 @@ impl Command for Show {
             TOPO,
             PLACE,
             Opt::value("--width", "columns", "how wide the text may be, 80 if this is left out"),
+            Opt::value(HTML, "file", "write a page for a browser instead: what every device has, and when it does what"),
+            Opt::value(CONSTANTS, "file", "the speeds of the devices and links, for the times on the page; without them it only has the order"),
+            Opt::value(TIMES, "file", "what moonlet run --times has printed for this plan, for measured times on the page"),
             Opt::flag("--text", "only the text of the file in canonical form; for a folder, the plan that its programs make"),
         ] }
     }
@@ -61,6 +75,7 @@ A model: one computation in each line. A topology: its levels, binaries and text
             Some(_) if !system => return Err(Error::Usage { why: format!("{file} is {}; only a plan or a folder of split has lines to ask about", kind.name()) }),
             _ if a.has("--text") => ("--text", &["--text"]),
             Some(_) => ("one line", &[FROM, TOPOLOGY, PLACEMENT, "--width"]),
+            None if system && a.given(HTML) => ("a page", &[HTML, CONSTANTS, TIMES, FROM, TOPOLOGY, PLACEMENT]),
             None if system => ("a whole plan", &["--device", "--width"]),
             None if several || kind == Kind::Bundle => ("a folder to compile", &[TOPOLOGY, PLACEMENT]),
             None => (kind.name(), &[]),
@@ -69,6 +84,11 @@ A model: one computation in each line. A topology: its levels, binaries and text
             return Err(Error::Usage { why: format!("{o} does not go with {what}") });
         }
         let call = |paths: &[String]| Call { command: self.name(), args: a, paths: paths.iter().map(|p| p.as_str()).collect() }.sources();
+        let placement = || match (a.all(FROM), [TOPOLOGY, PLACEMENT].into_iter().find(|o| a.given(o))) {
+            ([], Some(o)) => Err(Error::Usage { why: format!("{o} needs {FROM} <folder>: where the model, the topology and the placement are") }),
+            ([], None) => Ok(None),
+            (from, _) => call(from).map(Some),
+        };
         let shown = match (kind, id) {
             (Kind::Bundle, _) if a.has("--text") => return Err(Error::Usage { why: format!("--text is for one file or a folder of split, and {file} is {}", kind.name()) }),
             _ if a.has("--text") => or_print(canonical(kind, file)?),
@@ -78,13 +98,31 @@ A model: one computation in each line. A topology: its levels, binaries and text
             (Kind::Bundle, _) => Some(folder(file)?),
             (Kind::Topology, _) => or_print(topology(file, &read(file)?)),
             (Kind::System | Kind::Folder, Some(id)) => {
-                let w = a.width()?;
-                let placement = match (a.all(FROM), [TOPOLOGY, PLACEMENT].into_iter().find(|o| a.given(o))) {
-                    ([], Some(o)) => return Err(Error::Usage { why: format!("{o} needs {FROM} <folder>: where the model, the topology and the placement are") }),
-                    ([], None) => None,
-                    (from, _) => Some(call(from)?),
-                };
+                let (w, placement) = (a.width()?, placement()?);
                 or_print(system_text(kind, file)?.and_then(|text| why::run(file, &text, id, w, placement.as_ref())))
+            }
+            (Kind::System | Kind::Folder, None) if a.given(HTML) => {
+                let (out, placement) = (a.need(HTML)?, placement()?);
+                let speeds = a.get(CONSTANTS).map(|f| Ok::<_, Error>((f, Loaded(Basic::parse(&read(f)?).map_err(Error::file(f))?)))).transpose()?;
+                let times = a.get(TIMES).map(|f| Ok::<_, Error>((f, read(f)?))).transpose()?;
+                let written = |text: String| {
+                    let system = System::parse(file, &text)?;
+                    let mut page = Page::new(file, &system).map_err(Error::file(file))?.why(why::every(file, &text, PAGE_WIDTH, placement.as_ref())?);
+                    if let Some((name, model)) = &speeds {
+                        page = page.speeds(name, model);
+                    }
+                    if let Some((name, printed)) = &times {
+                        page = page.measured(name, printed);
+                    }
+                    page.html().map_err(Error::file(file))
+                };
+                match or_print(system_text(kind, file)?.and_then(written)) {
+                    Some(page) => {
+                        std::fs::write(out, page).map_err(Error::io(out))?;
+                        Some(format!("{out}: open it in a browser\n"))
+                    }
+                    None => None,
+                }
             }
             (Kind::System | Kind::Folder, None) => {
                 let device = a.get("--device").map(|n| n.parse().map_err(|_| Error::DeviceNumber { given: n.to_string() })).transpose()?;

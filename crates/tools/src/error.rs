@@ -151,6 +151,10 @@ pub enum Error {
     Options(#[from] OptionsError),
     #[error(transparent)]
     Run(#[from] moonlet_device::Error),
+    #[error(transparent)]
+    View(#[from] moonlet_view::Error),
+    #[error(transparent)]
+    Constants(#[from] moonlet_cost::models::ConstantsError),
 }
 
 /// Errors that are too large to be part of every result.
