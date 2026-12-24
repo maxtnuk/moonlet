@@ -139,16 +139,16 @@ program
 ";
     let dir = folder(&format!("types-compare-{dtype}"));
     let put = |name: &str, text: &str| {
-        let file = dir.join(name);
+        let file = dir.join(format!("{name}.system.moonlet"));
         std::fs::write(&file, text.replace(" f64", &format!(" {dtype}"))).unwrap();
         s(&file).to_string()
     };
     let one = put("one", one);
-    let (code, out, _) = moonlet(&["compare", &one, &put("two", &system("hidden-chip")), "--random", "1,2,3,4,5"]);
+    let (code, out, _) = moonlet(&["same", &one, &put("two", &system("hidden-chip")), "--random", "1,2,3,4,5"]);
     assert!(code == 0 && out.contains("\"same_bits\": false"), "{out}");
     // one more instruction at the end
     let line = "  chip:e9: silu y.q[tok, ffn] → y : {tok:8, ffn:16} f64 ^  after(nvswitch:ar1)\n  return y\n";
     let wrong = put("wrong", &system("hidden-chip").replace("→ y : ", "→ y.q : ").replace("  return y\n", line));
-    let (code, out, err) = moonlet(&["compare", &one, &wrong, "--random", "1"]);
+    let (code, out, err) = moonlet(&["same", &one, &wrong, "--random", "1"]);
     assert!(code == 1 && out.contains("{\"result\": \"different\""), "{out}{err}");
 }

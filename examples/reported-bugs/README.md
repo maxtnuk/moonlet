@@ -8,7 +8,7 @@ Each folder has a mistake from a public issue or pull request as a small system 
 | `token-from-a-piece` | [DeepSpeed#9158](https://github.com/deepspeedai/DeepSpeed/issues/9158) | Each device picks a token from its own piece of the vocabulary | `check` |
 | `mean-of-means` | [torchtitan#2206](https://github.com/pytorch/torchtitan/pull/2206) | Each device divides by its own number of tokens, before the sum | `check` |
 | [`nvfp4/systems`](../nvfp4/systems) | [vllm#66211](https://github.com/vllm-project/vllm/issues/66211) | Cells that share a scale are divided between two devices | the verifier with `nvfp4`, in the tests of that example |
-| `pieces-in-another-layout` | [torchtitan#6258](https://github.com/pytorch/torchtitan/issues/6258) | Pieces are sent with their axes in one order and joined in another | only `compare` |
+| `pieces-in-another-layout` | [torchtitan#6258](https://github.com/pytorch/torchtitan/issues/6258) | Pieces are sent with their axes in one order and joined in another | only `same`, by running both |
 | `gathers-without-order` | [Megatron-LM#1810](https://github.com/NVIDIA/Megatron-LM/issues/1810) | Two collectives can start in another order on each device, and then wait for each other | neither |
 
 **Written by hand.** Somebody who knew the mistake wrote these files. They are neither code of those projects nor made from it, so they do not show that Moonlet would have found the mistake there. They show whether it is noticed in a program that is written as a system file.
@@ -44,7 +44,7 @@ A device sends its piece as `[f, two]`, and the receiver reads the same memory a
 $ cd examples/reported-bugs/pieces-in-another-layout
 $ moonlet check wrong.system.moonlet | grep -E 'violations,|  violation '
 wrong.system.moonlet: 8 instructions, 0 violations, 0 notes
-$ moonlet compare right.system.moonlet wrong.system.moonlet --random 1 | sed '$d'
+$ moonlet same right.system.moonlet wrong.system.moonlet --random 1 | sed '$d'
 seed 1: different
   largest difference 1.488102545208319 at y[tok 1, f 1, two 1]: reference 0.0779108415470886, changed -1.4101917036612304; allowed 1.4101917036612303e-10
 first value of the same name that differs: w.5, made by chip:u2 in the reference and chip:u2 in the changed file
@@ -66,8 +66,8 @@ $ diff right.system.moonlet wrong.system.moonlet
 >   nvswitch:ag2: all_gather b group=chip axis=tok order=[0 1] → b.g : {tok:4, d:3} f64 ^  after(chip:ld2)
 $ moonlet check wrong.system.moonlet | grep -E 'violations,|  violation '
 wrong.system.moonlet: 5 instructions, 0 violations, 0 notes
-$ moonlet compare right.system.moonlet wrong.system.moonlet --random 1 | head -1
-seed 1: same
+$ moonlet same right.system.moonlet wrong.system.moonlet --random 1 | head -1
+seed 1: looks equal
 $ cd ../../..
 ```
 

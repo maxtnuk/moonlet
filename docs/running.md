@@ -117,7 +117,7 @@ device 1: y → alone-built/y.device1.npy
 
 ## Other memories
 
-A value can be in [another memory](reading-the-ir.md) than the default one, as `x.s : {tok:64, h:512/core} f32 in scratch`. The CPU has no such memory. `moonlet run`, `build` and `compare` put the value into ordinary memory and say so once, on the standard error:
+A value can be in [another memory](reading-the-ir.md) than the default one, as `x.s : {tok:64, h:512/core} f32 in scratch`. The CPU has no such memory. `moonlet run`, `build` and `same` put the value into ordinary memory and say so once, on the standard error:
 
 ```text
 note: ordinary memory stands for scratch: the values are right, but sizes are not enforced and times are not real

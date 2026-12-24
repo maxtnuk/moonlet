@@ -96,9 +96,9 @@ fn same(dir: &Path, whole: &str, divided: &str) {
     let (a, b) = (dir.join("a.system.moonlet"), dir.join("b.system.moonlet"));
     std::fs::write(&a, whole).unwrap();
     std::fs::write(&b, divided).unwrap();
-    let o = tool(&["compare", s(&a), s(&b), "--random", "1,2"]).output().unwrap();
+    let o = tool(&["same", s(&a), s(&b), "--random", "1,2"]).output().unwrap();
     let out = String::from_utf8(o.stdout).unwrap();
-    assert!(o.status.success() && out.lines().last().unwrap().starts_with("{\"result\": \"same\""), "{out}{divided}");
+    assert!(o.status.success() && out.lines().last().unwrap().starts_with("{\"result\": \"looks equal\""), "{out}{divided}");
 }
 
 /// Compiles for the devices of a topology and for one device. `has` is what the program must have, so that the case tests it.

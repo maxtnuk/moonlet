@@ -172,7 +172,7 @@ $ python3 -c "
 (8, 4) True
 ```
 
-[Running](running.md) has more about this, and [`moonlet compare`](comparing.md) runs two plans with the same inputs and compares the results.
+[Running](running.md) has more about this, and [`moonlet same`](comparing.md) with two plans runs both with the same inputs and compares the results.
 
 ## 8. What the compiler tells you
 

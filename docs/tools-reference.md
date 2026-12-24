@@ -11,9 +11,8 @@ The options, files and exact behaviour of the tools. To learn how to use them, b
 | [`moonlet compile`](../crates/compiler/compile/README.md) | make an IR file from a model, a topology and a placement |
 | [`moonlet check`](reading-the-ir.md#checking-a-file) | check IR files, models, topologies, placements, and folders of `split` |
 | [`moonlet show`](reading-the-ir.md#what-each-device-does) | print what each device does, [why a line communicates](reading-the-ir.md#why-a-line-communicates), or what a model, topology or placement says |
-| [`moonlet same`](comparing.md#does-it-compute-what-the-model-says) | check without running anything that an IR file computes what its model says |
+| [`moonlet same`](comparing.md#does-it-compute-what-the-model-says) | check without running anything that an IR file computes what its model says; or [run two IR files](comparing.md#are-the-values-the-same) with the same inputs, and compare the results |
 | [`moonlet follow`](pytorch.md) | compare the logs of a PyTorch program with an IR file |
-| [`moonlet compare`](comparing.md#are-the-values-the-same) | run two IR files with the same inputs, and compare the results |
 | [`moonlet split`](running.md#one-program-per-device) | write one program per device |
 | [`moonlet run`](running.md#running-the-programs) | run a system, one process per device, or one device alone; [`--times`](comparing.md#where-the-time-goes) measures how long each instruction takes, on this computer |
 | [`moonlet build`](running.md#executables) | make an executable for each device |
@@ -153,7 +152,7 @@ An executable is a [device](#running-device-programs): inputs, results, failures
 ## Comparing two systems
 
 ```text
-moonlet compare <reference> <changed> (--inputs <folder> | --random <seed>[,<seed>…]) [--tolerance <number>]
+moonlet same <reference system file> <changed system file> (--inputs <folder> | --random <seed>[,<seed>…]) [--tolerance <number>]
 ```
 
 It runs both with the same inputs, and compares the returned values. [Comparing](comparing.md#are-the-values-the-same) has examples.
@@ -162,7 +161,7 @@ It runs both with the same inputs, and compares the returned values. [Comparing]
 - **Random inputs.** Cells between −1 and 1, or whole numbers from −128 to 127 for `i32` and `i64`. The same seed gives the same inputs.
 - **Random ids.** An input that is the `ids` of a `lookup` or an `update` gets numbers of rows. This also works if it is only moved, cut or converted before that. If the ids are computed in another way, the run stops at the first number that is no row.
 - **Tolerance.** A cell may be off by **r × the largest cell of the result of the reference**. r is 10⁻¹⁰, or the number given. If something is computed in a type with fewer digits, it is larger: 3·10⁻⁵ for `f32`, 0.8 % for `f16`, 3 % for `bf16`. Results of whole numbers must be equal. This leaves room for rounding, and is no proof: a mistake with a smaller effect passes.
-- **Answers.** `same`, `different`, `nothing proven`, or `not compared` if the systems do not fit together or one did not run. The exit code is 0 only for `same`, 1 for the others, and 2 for wrong usage or a file that cannot be opened.
+- **Answers.** `looks equal`, `different`, `nothing proven`, or `not compared` if the systems do not fit together or one did not run. The exit code is 0 only for `looks equal`, 1 for the others, and 2 for wrong usage or a file that cannot be opened.
 - **Nothing proven** means that many wrong programs would look equal too: NaN or the same infinity on both sides, all cells 0 or all the same, no cells, or more than one cell in 100 that passes only because another one is much larger.
 - **The first value that differs.** After `different`, both run again, and values with the same name, axes and sizes are compared in the order of the reference. A name can mean something else in the changed file, so this is a hint.
 - **The last line is JSON**: `result`, `why`, `value` (the returned value that is furthest off), `largest_difference`, `at` (seed, cell, both numbers), `allowed`, `same_bits`, `hidden_cells` (cells that pass only because of larger ones), `first_different`, `notes`, `tolerance`, `seeds`. For `not compared` there are only `result`, `why`, `tolerance` and `seeds`. NaN and infinity are strings.
