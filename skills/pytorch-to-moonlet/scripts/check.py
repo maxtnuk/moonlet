@@ -239,8 +239,8 @@ class Model:
         self.open = []
         self.function = a.function or self.only_function(file.read_text())
         (folder / "one.topo.moonlet").write_text("level chip device\nlevel node = chip x 1  nvswitch bw=900\n")
-        (folder / "one.place.moonlet").write_text(f"use model.logical.moonlet\nuse one.topo.moonlet\n\nplace {self.function} on G:\n")
-        said = self.moonlet("compile", folder / "one.place.moonlet", "-o", folder / "one.system.moonlet")
+        (folder / "one.place.moonlet").write_text(f"place {self.function} on G:\n")
+        said = self.moonlet("compile", *(folder / f"{f}.moonlet" for f in ["model.logical", "one.topo", "one.place"]), "-o", folder / "one.system.moonlet")
         print(said.replace(f"{folder}/", ""), end="")
         self.text = (folder / "one.system.moonlet").read_text()
         # `along`: the axis of which `repeat` reads one entry in each round, and its number in the input, if there is one such axis

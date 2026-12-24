@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 404" width="400" height="404" role="img" aria-labelledby="title text">
-  <!-- The words in class "m" are those of: crates/compiler/compile/examples/uneven.place.moonlet -->
+  <!-- The words in class "m" are those of: crates/compiler/compile/examples/uneven/one-node.topo.moonlet crates/compiler/compile/examples/uneven/uneven.place.moonlet -->
   <title id="title">Five rows on two chips</title>
   <desc id="text">A row of zeros makes six rows of five, so that each chip gets three. Chip 1 has the row of zeros. all_gather joins the pieces, and trim takes the zeros away.</desc>
   <style>

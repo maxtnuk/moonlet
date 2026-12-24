@@ -1,6 +1,3 @@
-use mlp.logical.moonlet
-use two-nodes.topo.moonlet
-
 place model on G:
   chip: fnn
   chipp: hidden

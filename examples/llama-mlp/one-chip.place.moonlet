@@ -1,4 +1,1 @@
-use mlp.logical.moonlet
-use one-chip.topo.moonlet
-
 place mlp on G:

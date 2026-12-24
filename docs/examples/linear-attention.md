@@ -5,11 +5,13 @@ This layer keeps one matrix `S` for each head instead of all keys and values, an
 **By heads.** Each chip has half of the heads, and its half of `S`:
 
 ```console
-$ tail -n 3 examples/linear-attention/heads.place.moonlet
+$ cat examples/linear-attention/heads.place.moonlet
+# each chip has half of the heads, and keeps its half of S for the next token
 place attention on G:
   chip: head
   chip: S.new.head
-$ moonlet compile examples/linear-attention/heads.place.moonlet -o heads.system.moonlet
+$ moonlet compile examples/linear-attention --place heads -o heads.system.moonlet
+examples/linear-attention: model attention, topology two-chips, placement heads
 $ moonlet show heads.system.moonlet | grep -E 'all_|in all'
 ar1      all_reduce y  hidden:8, 32  among 0 1
 in all   nvswitch ×1, gives 32, makes 32
@@ -18,11 +20,13 @@ in all   nvswitch ×1, gives 32, makes 32
 **Layer by layer.** Only the products with the weights are divided, and each gives back a whole value. This is what comes out if every linear layer is divided by itself:
 
 ```console
-$ tail -n 3 examples/linear-attention/gathered.place.moonlet
+$ cat examples/linear-attention/gathered.place.moonlet
+# only the products with the weights are divided: q, k, v and fade are gathered, and each chip keeps all of S
 place attention on G:
   chip: p.q.head, p.k.head, p.v.head, p.fade.head, p.out.hidden
   q, k, v, fade → whole
-$ moonlet compile examples/linear-attention/gathered.place.moonlet -o gathered.system.moonlet
+$ moonlet compile examples/linear-attention --place gathered -o gathered.system.moonlet
+examples/linear-attention: model attention, topology two-chips, placement gathered
 $ moonlet show gathered.system.moonlet | grep -E 'all_|in all'
 ag1      all_gather q.whole1  head:4 key:3, gives 24, holds 48  among 0 1
 ag2      all_gather k.whole1  head:4 key:3, gives 24, holds 48  among 0 1

@@ -7,7 +7,7 @@ The MLP of a Llama layer, `down(silu(gate x) * up x)`, small and with random wei
 | [`mlp.py`](mlp.py) | the module, with nothing of Moonlet. Writes `inputs/` and `expected.npy` |
 | [`mlp.logical.moonlet`](mlp.logical.moonlet) | the same as a model |
 | [`translated.py`](translated.py) | which weight of the module is which input of the model |
-| `one-chip.*`, `two-chips.*` | topologies, and placements of the model on them |
+| `one-chip.*`, `two-chips.*` | topologies, and placements of the model on them. `moonlet compile . --topo two-chips --place two-chips` takes the two |
 | [`distributed.py`](distributed.py) | the program for two chips by hand, with `torch.distributed` |
 | `inputs/`, `expected.npy` | the weights and an input, and the result of the module |
 | `logs/right` | the log of `distributed.py` |
@@ -35,8 +35,10 @@ torchrun --nproc-per-node 2 distributed.py logs/first-half   # as the whole modu
 Everything up to the last product stays on its chip:
 
 ```console
-$ moonlet compile examples/llama-mlp/two-chips.place.moonlet -o two-chips.system.moonlet
-$ moonlet show two-chips.system.moonlet nvswitch:ar1 --place examples/llama-mlp/two-chips.place.moonlet
+$ moonlet compile examples/llama-mlp --topo two-chips --place two-chips -o two-chips.system.moonlet
+examples/llama-mlp: model mlp, topology two-chips, placement two-chips
+$ moonlet show two-chips.system.moonlet nvswitch:ar1 --from examples/llama-mlp --topo two-chips --place two-chips
+examples/llama-mlp: model mlp, topology two-chips, placement two-chips
 nvswitch:ar1  all_reduce mlp.p → mlp  among chip, over nvswitch
   state      +chip: each chip has only a part of the sum
   made by    m3 matmul sums over ffn (sum ffn), and ffn is split over chip
@@ -44,7 +46,7 @@ nvswitch:ar1  all_reduce mlp.p → mlp  among chip, over nvswitch
              ld2 load gate, ld3 load up, ld4 load down read only the device's
                piece of ffn
   needed by  the result mlp must be the complete sum
-  begins at  examples/llama-mlp/two-chips.place.moonlet:5: chip: ffn
+  begins at  examples/llama-mlp/two-chips.place.moonlet:2: chip: ffn
 ```
 
 ## What was checked, and how

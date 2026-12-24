@@ -157,7 +157,11 @@ fn logical_files() {
     assert_eq!((run(&["show"]).0, run(&["show", "--form", mlp]).0, run(&["show", "missing.logical.moonlet"]).0), (2, 2, 2));
 }
 
-const ONE_NODE: &str = "examples/one-node.place.moonlet";
+/// A placement of `mlp` in the examples, printed.
+fn placed(name: &str) -> [&str; 7] {
+    let topology = if name == "mistakes" { "two-nodes" } else { name };
+    ["examples/mlp", "--topo", topology, "--place", name, "-o", "-"]
+}
 
 /// `moonlet compile`, in the folder of its crate.
 fn compile(args: &[&str]) -> (i32, String) {
@@ -167,12 +171,12 @@ fn compile(args: &[&str]) -> (i32, String) {
 }
 
 #[test_case(&[]; "no file")]
-#[test_case(&["--chek", ONE_NODE]; "an unknown option")]
+#[test_case(&["--chek", "examples/again"]; "an unknown option")]
 #[test_case(&["missing"]; "a file that is not there")]
-#[test_case(&["--stop-after", "all", ONE_NODE]; "stop after no pass")]
-#[test_case(&["--print-after", "nothing", ONE_NODE]; "print after an unknown pass")]
+#[test_case(&["--stop-after", "all", "examples/again"]; "stop after no pass")]
+#[test_case(&["--print-after", "nothing", "examples/again"]; "print after an unknown pass")]
 #[test_case(&["--list-passes", "--times"]; "times of a list")]
-#[test_case(&["--threads", "0", ONE_NODE]; "no threads")]
+#[test_case(&["--threads", "0", "examples/again"]; "no threads")]
 fn wrong_use_of_compile_is_an_error(args: &[&str]) {
     assert_eq!(compile(args).0, 2);
 }
@@ -180,10 +184,10 @@ fn wrong_use_of_compile_is_an_error(args: &[&str]) {
 /// `moonlet compile`: the exit codes and the options. What it prints is in the documents, see `docs.rs`.
 #[test]
 fn placement_files() {
-    let (one, place) = (ONE_NODE, "examples/two-nodes.place.moonlet");
-    assert_eq!((compile(&[place]).0, compile(&["examples/mistakes.place.moonlet"]).0), (0, 1));
+    let one = placed("one-node");
+    assert_eq!(compile(&placed("mistakes")).0, 1);
     // divided layers
-    let (code, said) = compile(&[place]);
+    let (code, said) = compile(&placed("two-nodes"));
     assert!(code == 0 && said.contains("  ib:sd1@2: send mlp@2 group=node from=0 to=1 → mlp@2.to1 : "), "{said}");
     // what cannot be compiled: said, with exit code 1
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("compile-stops");
@@ -204,9 +208,9 @@ fn placement_files() {
     assert!(said.ends_with("\n  | return rotate_half(a, axis=h)\n  |        ^\n  in turn, called in line 6: y = turn(x)\n"), "{said}");
 
     // what is printed on the way does not change the result
-    let (code, all) = compile(&["--print-after", "all", "--times", "--threads", "4", one]);
-    let system = compile(&[one]).1;
-    assert!(code == 0 && all.starts_with(&system), "{all}");
+    let (code, all) = compile(&[&["--print-after", "all", "--times", "--threads", "4"], &one[..]].concat());
+    let system = compile(&one).1;
+    assert!(code == 0 && all.starts_with(system.split_once("examples/mlp: model").unwrap().0), "{all}");
     let heads: Vec<&str> = all.lines().filter(|l| l.starts_with("# after ")).collect();
     assert_eq!(heads, ["# after flatten", "# after conditions", "# after divide", "# after locate", "# after loops", "# after lower"]);
     assert!(all.contains("\nlower: "), "{all}");

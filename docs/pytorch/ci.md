@@ -4,10 +4,10 @@ Keep the model, the topology, the placement and [the whole inputs](weights.md) n
 
 ```bash
 set -e
-rm -rf plan.system.moonlet logs/ci
-moonlet compile two-chips.place.moonlet -o plan.system.moonlet
+rm -rf logs/ci
+moonlet compile . --topo two-chips --place two-chips
 torchrun --nproc-per-node 2 distributed.py logs/ci
-moonlet follow plan.system.moonlet logs/ci --inputs inputs
+moonlet follow output/two-chips.system.moonlet logs/ci --inputs inputs
 ```
 
 The files are those of [`examples/llama-mlp`](../../examples/llama-mlp/README.md), and [Check a PyTorch layer, step by step](../pytorch.md) explains them.
@@ -16,7 +16,7 @@ The files are those of [`examples/llama-mlp`](../../examples/llama-mlp/README.md
 - **Only `matches` passes.** `looks equal` and `unclear` fail too, although the program can be right. So a harmless change can fail the check: read [the answer](answers.md), and not only the exit code.
 - **A [`broadcast`](broadcast.md) more than in the plan is only told in a note,** if every rank has the value anyway, or loads a piece of it. The check passes, so read the notes if you want to find such calls. The same holds for a rank that [reads a whole weight](weights.md#a-rank-that-reads-a-whole-weight) and cuts its piece.
 - **With [`ops=`](function.md)** the exit code stays 1. Look at the first line instead: `moonlet follow … --inputs inputs | head -1` has to be exactly `matches, if decayed_sum is what decayed computes`.
-- **Remove the old plan first,** as above: `moonlet compile -o` does not write over a file.
+- **The plan is made anew each time.** `moonlet compile` stops if somebody changed the old one by hand.
 - **No GPU is needed:** `gloo` on a CPU does. The inputs can be small and random.
 
 ## What the check does not see

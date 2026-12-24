@@ -6,11 +6,12 @@ The files are in [`crates/compiler/compile/examples`](../../crates/compiler/comp
 $ cp -r crates/compiler/compile/examples placements && cd placements
 ```
 
-`softmax` needs all of the axis that it goes along. If it is divided, [the compiler](../../crates/compiler/compile/examples/scores.place.moonlet) gathers it and says so on standard error, with the bytes:
+`softmax` needs all of the axis that it goes along. If it is divided, [the compiler](../../crates/compiler/compile/examples/scores/scores.place.moonlet) gathers it and says so on standard error, with the bytes:
 
 ```console
-$ moonlet compile scores.place.moonlet -o scores.system.moonlet
-scores.logical.moonlet:4:10: note: scores: 'norm = softmax over hidden (x)' cannot read the pieces of x, so hidden is gathered over chip. Each chip receives 96 bytes and holds 192
+$ moonlet compile scores -o scores.system.moonlet
+scores: model scores, topology one-node, placement scores
+scores/scores.logical.moonlet:4:10: note: scores: 'norm = softmax over hidden (x)' cannot read the pieces of x, so hidden is gathered over chip. Each chip receives 96 bytes and holds 192
   | return softmax(x, over=hidden)
   |        ^
   help: to write it in the placement: x → whole

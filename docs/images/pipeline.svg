@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 620" width="400" height="620" role="img" aria-labelledby="title text">
-  <!-- The words in class "m" are those of: crates/compiler/compile/examples/pipeline.logical.moonlet crates/compiler/compile/examples/pipeline.place.moonlet -->
+  <!-- The words in class "m" are those of: crates/compiler/compile/examples/pipeline/pipeline.logical.moonlet crates/compiler/compile/examples/pipeline/four-chips.topo.moonlet crates/compiler/compile/examples/pipeline/pipeline.place.moonlet -->
   <title id="title">A layer on each of two nodes</title>
   <desc id="text">The file of w has a row for each layer. Node 0 reads row 0 and computes layer 0, then ib sends the result to node 1. Node 1 reads row 1 and computes layer 1, and has the answer, net.</desc>
   <style>

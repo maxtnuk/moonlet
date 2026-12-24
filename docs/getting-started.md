@@ -47,13 +47,10 @@ The things that compute are called `chip`. A `node` is two chips, joined by `nvs
 
 ## 3. The placement
 
-A placement names the other two files, and says which axis is divided over which level:
+A placement says which axis is divided over which level:
 
 ```console
 $ cat split-ffn.place.moonlet
-use mlp.logical.moonlet
-use two-chips.topo.moonlet
-
 place mlp on G:
   chip: ffn
 ```
@@ -62,9 +59,13 @@ place mlp on G:
 
 ## 4. The plan
 
+This folder has several topologies and placements for its model, so say which:
+
 ```console
-$ moonlet compile split-ffn.place.moonlet -o split-ffn.system.moonlet
-$ sed -n '/^program/,$p' split-ffn.system.moonlet
+$ moonlet compile . --topo two-chips --place split-ffn
+.: model mlp, topology two-chips, placement split-ffn
+output/split-ffn.two-chips.system.moonlet
+$ sed -n '/^program/,$p' output/split-ffn.two-chips.system.moonlet
 program
   chip:ld1: load x ← ext → x : {tok:8, hidden:4} f32 ^
   chip:ld2: load up ← ext → up : {hidden:4, ffn:16/chip} f32
@@ -90,8 +91,8 @@ The stripes are a part of a sum, and green is a whole value. The result has the 
 ## 5. What each device does
 
 ```console
-$ moonlet show split-ffn.system.moonlet
-split-ffn.system.moonlet: 2 devices, all do the same
+$ moonlet show output/split-ffn.two-chips.system.moonlet
+output/split-ffn.two-chips.system.moonlet: 2 devices, all do the same
 
          devices 0 1
 load     3 values, 384
@@ -110,7 +111,7 @@ Each chip loads 384 bytes and has at most 640 at once, and it takes part in one 
 This starts one process for each device on this computer. The inputs are NumPy files with the whole values:
 
 ```console
-$ moonlet run split-ffn.system.moonlet --inputs inputs --results out
+$ moonlet run output/split-ffn.two-chips.system.moonlet --inputs inputs --results out
 2 devices, one process each: 1956473 1956475
 mlp : {tok:8, hidden:4} f32 ^ → out/mlp.npy
 $ python3 -c "

@@ -1,5 +1,0 @@
-use convolution.logical.moonlet
-use two-chips.topo.moonlet
-
-place conv on G:
-  chip: out

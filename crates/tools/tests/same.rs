@@ -6,7 +6,7 @@ use common::*;
 use std::path::Path;
 use test_case::test_case;
 
-const MODEL: &str = "examples/two-products.place.moonlet";
+const MODEL: &str = "examples/two-products";
 
 fn example(name: &str) -> String {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(name).display().to_string()

@@ -4,7 +4,8 @@ A layer runs on two processes with `torch.distributed`, and each has half of the
 
 ```console
 $ cp -r examples/llama-mlp my-layer && cd my-layer
-$ moonlet compile two-chips.place.moonlet -o plan.system.moonlet
+$ moonlet compile . --topo two-chips --place two-chips -o plan.system.moonlet
+.: model mlp, topology two-chips, placement two-chips
 $ moonlet follow plan.system.moonlet logs/no-reduce
 different
   rank 0 1, distributed.py:34: the result is mlp.p, before the ranks added up their parts
@@ -45,9 +46,6 @@ $ cat two-chips.topo.moonlet
 level chip device
 level node = chip × 2  nvswitch bw=900
 $ cat two-chips.place.moonlet
-use mlp.logical.moonlet
-use two-chips.topo.moonlet
-
 place mlp on G:
   chip: ffn
 ```

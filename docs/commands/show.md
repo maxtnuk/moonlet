@@ -28,10 +28,11 @@ nvswitch:ar1  all_reduce y.p → y  among chip, over nvswitch
   needed by  the result y must be the complete sum
 ```
 
-Other files, such as a placement:
+A placement, in its folder:
 
 ```console
-$ moonlet show examples/llama-mlp/two-chips.place.moonlet
+$ moonlet show examples/llama-mlp --topo two-chips --place two-chips
+examples/llama-mlp: model mlp, topology two-chips, placement two-chips
 levels: chip 2
 divided: ffn:16/chip
 
@@ -93,6 +94,6 @@ The instruction is written as in the file, `bus:ar1`. If that is not enough, mor
 - **made by.** The lines that sum over a split axis, those that keep it, and those where it was split.
 - **needed by.** The lines that need the complete sum or the whole axis, and the result. A reader that needs less is named too. That a returned value is whole is a fact about the file and not a rule.
 - **Loops over pieces** ([SPEC 1.7](../../SPEC.md#17-loops-provisional)). *state* names the pieces of a device and those of a round, and only the first can be a reason to communicate.
-- **begins at,** only with `--place`: the line of the placement that asked for the split. If the placement does not divide that input like this, the answer is `no line`. If the placement divides any input in another way than the file, or if it cannot be told whether the models agree, there is a warning. Another model or other devices are refused.
+- **begins at,** only with `--from`: the line of the placement that asked for the split. If the placement does not divide that input like this, the answer is `no line`. If the placement divides any input in another way than the file, or if it cannot be told whether the models agree, there is a warning. Another model or other devices are refused.
 - **For `send` and `move`,** only the lines next to them are named. The line `ffn → (chip·node)`, which only numbers the pieces, is not mentioned.
 - **Refused,** with the reason and exit code 1: a file with violations, `broadcast`, `scatter`, and lines that do not communicate.

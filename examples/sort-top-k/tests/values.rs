@@ -146,8 +146,10 @@ fn top_k_on_four_processes() {
 /// From the model, whose `op` lines are all that the compiler knows of the two.
 #[test]
 fn a_model_on_four_processes() {
-    let place = concat!(env!("CARGO_MANIFEST_DIR"), "/models/strongest.place.moonlet");
-    let text = moonlet(&["compile", place]);
+    let plan = Path::new(env!("CARGO_TARGET_TMPDIR")).join("strongest.system.moonlet");
+    let _ = std::fs::remove_file(&plan);
+    moonlet(&["compile", concat!(env!("CARGO_MANIFEST_DIR"), "/models"), "-o", plan.to_str().unwrap()]);
+    let text = std::fs::read_to_string(plan).unwrap();
     assert!(text.contains(&format!("\nop {SORT}\nop {TOP_K}\n")), "{text}");
     let (x, weight) = (coarse(&[8, 6], 5), Tensor::random(&[6], 6));
     let [mut v, i] = largest(&x, 2);

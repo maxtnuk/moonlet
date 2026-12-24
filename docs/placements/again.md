@@ -4,16 +4,17 @@ A line with a value to the left of the arrow says how it is divided after it is 
 
 ```console
 $ cp -r crates/compiler/compile/examples placements && cd placements
-$ cat again.logical.moonlet
+$ cat again/again.logical.moonlet
 f(x : {tok:8, h:4}, w : {h, o:4}):
   a = softmax(x, over=h)
   b = softmax(a, over=tok)
   return b *[h] w
-$ tail -n +4 again.place.moonlet
+$ cat again/again.place.moonlet
 place f on G:
   chip: tok
   a → chip: h
-$ moonlet compile again.place.moonlet | sed -n '/^program/,$p'
+$ moonlet compile again -o - | sed -n '/^program/,$p'
+again: model again, topology one-node, placement again
 program
   chip:ld1: load x ← ext → x : {tok:8/chip, h:4} f32
   chip:ld2: load w ← ext → w : {h:4, o:4} f32 ^

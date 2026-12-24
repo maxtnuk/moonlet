@@ -215,7 +215,7 @@ fn not_there(svg: &str, sources: &str) -> Vec<String> {
     quoted(svg).into_iter().filter(|q| !lines.iter().any(|l| terms(q).iter().all(|w| l.contains(w)))).collect()
 }
 
-/// A picture says in its first comment which files its quotes are from. Of a placement, this is the plan too.
+/// A picture says in its first comment which files its quotes are from. Of a placement, this is also the plan for the topology before it.
 #[test]
 fn pictures_show_what_the_plans_say() {
     let (root, mut wrong) = (root(), vec![]);
@@ -225,11 +225,14 @@ fn pictures_show_what_the_plans_say() {
     for picture in pictures {
         let (svg, name) = (read(&picture), picture.file_name().unwrap().to_str().unwrap().to_string());
         let from = svg.split_once("are those of: ").and_then(|(_, s)| s.split_once(" -->")).unwrap_or_else(|| panic!("{name} does not say where its words are from")).0;
-        let mut sources = String::new();
+        let (mut sources, mut topology) = (String::new(), None);
         for file in from.split(' ').map(|f| root.join(f)) {
             sources += &read(&file);
-            if file.to_str().unwrap().ends_with(".place.moonlet") {
-                let (code, plan, error) = common::moonlet(&["compile", file.to_str().unwrap()]);
+            let name = |end: &str| file.file_name().unwrap().to_str().unwrap().strip_suffix(end).map(String::from);
+            topology = name(".topo.moonlet").or(topology);
+            if let Some(placement) = name(".place.moonlet") {
+                let topology = topology.as_deref().unwrap_or_else(|| panic!("{name}: no topology before {placement}", name = picture.display()));
+                let (code, plan, error) = common::moonlet(&["compile", file.parent().unwrap().to_str().unwrap(), "--topo", topology, "--place", &placement, "-o", "-"]);
                 assert_eq!(code, 0, "{error}");
                 sources += &plan;
             }

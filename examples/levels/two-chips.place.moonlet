@@ -1,5 +1,2 @@
-use net.logical.moonlet
-use two-chips.topo.moonlet
-
 place net on G:
   chip: ffn

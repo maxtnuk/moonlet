@@ -410,8 +410,7 @@ fn output_that_nobody_reads_is_no_error() {
     let _g = alone();
     let c = case("closed", &system("hidden-chip"), 1);
     let from = |p: &str| Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(p).to_str().unwrap().to_string();
-    let topology = from("compiler/compile/examples/one-node.topo.moonlet");
-    let (place, model) = (from("compiler/compile/examples/one-node.place.moonlet"), from("compiler/compile/examples/mlp.logical.moonlet"));
+    let [again, topology, model] = ["again", "again/one-node.topo.moonlet", "mlp/mlp.logical.moonlet"].map(|f| from(&format!("compiler/compile/examples/{f}")));
     let bad = c.dir.join("bad.system.moonlet");
     std::fs::write(&bad, system("hidden-chip").replace("+chip", "^")).unwrap();
     let (whole, parts) = (c.parts.join("system.moonlet"), s(&c.parts));
@@ -422,10 +421,10 @@ fn output_that_nobody_reads_is_no_error() {
         (&["check", s(&bad)], 1),
         (&["show", &topology], 0),
         (&["show", &model], 0),
-        (&["compile", &place], 0),
-        (&["show", &place], 0),
+        (&["compile", &again, "-o", "-"], 0),
+        (&["show", &again], 0),
         (&["compile", "--list-passes"], 0),
-        (&["compile", "--print-after", "all", "--times", &place], 0),
+        (&["compile", "--print-after", "all", "--times", &again, "-o", "-"], 0),
         (&["compile", "missing"], 2),
         (&["split", s(&whole), "-o", &split], 0),
         (&["show", parts, "--text"], 0),
@@ -450,7 +449,7 @@ fn output_that_nobody_reads_is_no_error() {
         assert_eq!(run(args, closed(), closed()).0, Some(*code), "{args:?}\nonce more, with an output: {:?}", moonlet(args));
     }
     // any other failure is one
-    for args in [&["compile", &place][..], &["check", s(&whole)], &["show", parts]] {
+    for args in [&["compile", &again, "-o", "-"][..], &["check", s(&whole)], &["show", parts]] {
         let (got, err) = run(args, std::fs::File::create("/dev/full").unwrap().into(), Stdio::piped());
         assert!(got != Some(0) && err.contains("No space left on device"), "{args:?}: {got:?} {err}");
     }

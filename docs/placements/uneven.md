@@ -4,13 +4,14 @@ Five tokens over two chips. Nothing special has to be written, because the compi
 
 ```console
 $ cp -r crates/compiler/compile/examples placements && cd placements
-$ cat uneven.logical.moonlet
+$ cat uneven/uneven.logical.moonlet
 double(x : {tok:5, h:4}):
   return x * 2
-$ tail -n +4 uneven.place.moonlet
+$ cat uneven/uneven.place.moonlet
 place double on G:
   chip: tok
-$ moonlet compile uneven.place.moonlet | sed -n '/^program/,$p'
+$ moonlet compile uneven -o - | sed -n '/^program/,$p'
+uneven: model uneven, topology one-node, placement uneven
 program
   chip:ld1: load x ← ext → x : {tok:5, h:4} f32 ^
   chip:pd1: pad x axis=tok 5→6 → x.pd : {tok:5▹6/chip, h:4} f32  after(chip:ld1)

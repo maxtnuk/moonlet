@@ -40,7 +40,8 @@ The pairs of `chosen` are what the instruction counts while it runs. The multipl
 The program of `chosen` has one communication, for the partial sums:
 
 ```console
-$ moonlet compile examples/moe/chosen.place.moonlet -o chosen.system.moonlet
+$ moonlet compile examples/moe --place chosen -o chosen.system.moonlet
+examples/moe: model moe, topology two-chips, placement chosen
 $ moonlet show chosen.system.moonlet
 chosen.system.moonlet: 2 devices, all do the same
 
@@ -57,7 +58,8 @@ held     5280, at e3
 That of `fetched` has three, for the weights:
 
 ```console
-$ moonlet compile examples/moe/fetched.place.moonlet -o fetched.system.moonlet
+$ moonlet compile examples/moe --place fetched -o fetched.system.moonlet
+examples/moe: model moe, topology two-chips, placement fetched
 $ moonlet show fetched.system.moonlet
 fetched.system.moonlet: 2 devices, all do the same
 

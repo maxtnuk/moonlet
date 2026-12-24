@@ -4,16 +4,17 @@ Two layers on two nodes:
 
 ```console
 $ cp -r crates/compiler/compile/examples placements && cd placements
-$ cat pipeline.logical.moonlet
+$ cat pipeline/pipeline.logical.moonlet
 step(x : {tok:8, h:4}, w : {h}):
   return silu(x * w)
 
 net(x : {tok, h}, w : {layer:2, h}):
   return repeat step over layer (x, w)
-$ tail -n +4 pipeline.place.moonlet
+$ cat pipeline/pipeline.place.moonlet
 place net on G:
   node: layer
-$ moonlet compile pipeline.place.moonlet | sed -n '/^program/,$p'
+$ moonlet compile pipeline -o - | sed -n '/^program/,$p'
+pipeline: model pipeline, topology four-chips, placement pipeline
 program
   chip:ld1: load x ← ext → x : {tok:8, h:4} f32 ^ @node:0
   chip:ld1@0: load w[layer:2=0, h] ← ext → w@0 : {h:4} f32 ^ @node:0

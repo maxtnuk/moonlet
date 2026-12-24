@@ -21,9 +21,6 @@ level node = chip × 2  nvswitch bw=900
 level rack = node × 2  ib bw=50
 level cluster = rack × 2  ethernet bw=12.5
 $ cat eight-chips.place.moonlet
-use net.logical.moonlet
-use eight-chips.topo.moonlet
-
 place net on G:
   rack: layer
   node: batch
@@ -40,13 +37,16 @@ Each level has its own link, and what crosses it follows from the axis on that l
 
 ```console
 $ for n in two four eight; do
->   moonlet compile $n-chips.place.moonlet -o $n.system.moonlet
->   echo "$n chips:" $(moonlet show $n.system.moonlet | grep ^held | cut -d, -f1)
+>   moonlet compile . --topo $n-chips --place $n-chips 2>/dev/null
+>   echo "$n chips:" $(moonlet show output/$n-chips.system.moonlet | grep ^held | cut -d, -f1)
 > done
+output/two-chips.system.moonlet
 two chips: held 2944
+output/four-chips.system.moonlet
 four chips: held 1664
+output/eight-chips.system.moonlet
 eight chips: held 1408
-$ grep -oE '^  (nvswitch|ib|ethernet).* → [^ ]*' eight.system.moonlet
+$ grep -oE '^  (nvswitch|ib|ethernet).* → [^ ]*' output/eight-chips.system.moonlet
   nvswitch:ar1@0: all_reduce dot@0.p group=chip op=sum order=[0 1] → dot@0
   ethernet:sd1@0: send mlp@0 group=rack from=0 to=1 → mlp@0.to1
   nvswitch:ar1@1: all_reduce dot@1.p group=chip op=sum order=[0 1] → dot@1
@@ -59,11 +59,13 @@ Another placement on the same chips needs no other model. Here all eight chips d
 
 ```console
 $ sed 's/rack: layer/rack: batch/; s/node: batch/node: tok/' eight-chips.place.moonlet > same-work.place.moonlet
-$ tail -n 3 same-work.place.moonlet
+$ cat same-work.place.moonlet
+place net on G:
   rack: batch
   node: tok
   chip: ffn
-$ moonlet compile same-work.place.moonlet | grep -oE '^  (nvswitch|ib|ethernet).* → [^ ]*'
+$ moonlet compile . --topo eight-chips --place same-work -o - | grep -oE '^  (nvswitch|ib|ethernet).* → [^ ]*'
+.: model net, topology eight-chips, placement same-work
   nvswitch:ar1@0: all_reduce dot@0.p group=chip op=sum order=[0 1] → dot@0
   nvswitch:ar1@1: all_reduce dot@1.p group=chip op=sum order=[0 1] → dot@1
   ib:ag1: all_gather mlp@1 group=node axis=tok order=[0 1] → net.g1

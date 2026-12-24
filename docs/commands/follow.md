@@ -3,7 +3,8 @@
 `moonlet follow` says whether a run in PyTorch did what a plan says:
 
 ```console
-$ moonlet compile examples/llama-mlp/two-chips.place.moonlet -o plan.system.moonlet
+$ moonlet compile examples/llama-mlp --topo two-chips --place two-chips -o plan.system.moonlet
+examples/llama-mlp: model mlp, topology two-chips, placement two-chips
 $ moonlet follow plan.system.moonlet examples/llama-mlp/logs/no-reduce
 different
   rank 0 1, distributed.py:34: the result is mlp.p, before the ranks added up their parts

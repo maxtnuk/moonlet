@@ -3,7 +3,8 @@
 `moonlet same` says whether a plan computes what a model says, or what another plan does:
 
 ```console
-$ moonlet same examples/two-products.place.moonlet examples/two-products.system.moonlet
+$ moonlet same examples/two-products examples/two-products.system.moonlet
+examples/two-products: model product, topology two-chips, placement two-chips
 same
 $ moonlet same examples/matmul-2-chips.system.moonlet examples/matmul-2-chips-ffn.system.moonlet --random 1 | head -1
 seed 1: looks equal

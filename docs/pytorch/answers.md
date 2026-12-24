@@ -4,7 +4,8 @@
 
 ```console
 $ cp -r examples/llama-mlp my-layer && cd my-layer
-$ moonlet compile two-chips.place.moonlet -o plan.system.moonlet
+$ moonlet compile . --topo two-chips --place two-chips -o plan.system.moonlet
+.: model mlp, topology two-chips, placement two-chips
 $ moonlet follow plan.system.moonlet logs/right --inputs inputs
 matches
 $ moonlet follow plan.system.moonlet logs/no-reduce --inputs inputs

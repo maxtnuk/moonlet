@@ -76,14 +76,11 @@ If the module keeps something from call to call, such as a cache, compare a late
 
 ## Several devices
 
-Which device has what stands in a second file, the placement, and the model stays as it is:
+Which device has what stands in a second file, the placement `two-chips.place.moonlet`, and the model stays as it is:
 
 ```text
-use mlp.logical.moonlet
-use two-chips.topo.moonlet
-
 place mlp on G:
   chip: ffn
 ```
 
-`two-chips.topo.moonlet` has the devices: `level chip device`, and in the next line `level node = chip × 2  nvswitch bw=900`. `moonlet compile <placement> -o <plan>` finds the communication that this needs. If there is already a program for `torch.distributed`, `moonlet follow` says whether it does the same: record a run with `moonlet.torch.Log`, which takes the same `names`. Call `dist.all_reduce` on `y.contiguous()` if `y` is a slice or a transpose: gloo can give wrong numbers otherwise, without an error. In the repository of Moonlet, `docs/pytorch.md` goes through both, and `examples/llama-mlp` is an example.
+`two-chips.topo.moonlet` has the devices: `level chip device`, and in the next line `level node = chip × 2  nvswitch bw=900`. Put the three files in one folder, with no other model in it. `moonlet compile <folder>` finds the communication that this needs, and writes the plan into `output` in the folder. If there is already a program for `torch.distributed`, `moonlet follow` says whether it does the same: record a run with `moonlet.torch.Log`, which takes the same `names`. Call `dist.all_reduce` on `y.contiguous()` if `y` is a slice or a transpose: gloo can give wrong numbers otherwise, without an error. In the repository of Moonlet, `docs/pytorch.md` goes through both, and `examples/llama-mlp` is an example.

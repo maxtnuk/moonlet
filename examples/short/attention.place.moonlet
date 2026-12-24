@@ -1,5 +1,0 @@
-use attention.logical.moonlet
-use two-chips.topo.moonlet
-
-place attention on G:
-  chip: head

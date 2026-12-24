@@ -1,13 +1,15 @@
 # Compare a plan with its model
 
-With the placement of a model, `moonlet same` needs no inputs. It runs nothing, so it also works for a model that is too large to run here. It leaves out what only moves pieces, writes out what is left as expressions over the inputs, and compares them with those of the model that the placement names:
+With the folder of a model, and of its topology and placement, `moonlet same` needs no inputs. It runs nothing, so it also works for a model that is too large to run here. It leaves out what only moves pieces, writes out what is left as expressions over the inputs, and compares them with those of the model:
 
 ```console
-$ moonlet same examples/two-products.place.moonlet examples/two-products.system.moonlet
+$ moonlet same examples/two-products examples/two-products.system.moonlet
+examples/two-products: model product, topology two-chips, placement two-chips
 same
-$ moonlet same examples/two-products.place.moonlet examples/two-products-wrong.system.moonlet
+$ moonlet same examples/two-products examples/two-products-wrong.system.moonlet
+examples/two-products: model product, topology two-chips, placement two-chips
 different
-examples/two-products.logical.moonlet:6:12: chip:m3: matmul v[tok, b], W[b, c] contract=b is not product of the model: it reads v here and u in the model
+examples/two-products/product.logical.moonlet:6:12: chip:m3: matmul v[tok, b], W[b, c] contract=b is not product of the model: it reads v here and u in the model
   | return u *[b] W
   |          ^
 ```

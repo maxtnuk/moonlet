@@ -95,7 +95,7 @@ The names of the files say what is in them:
 | `.place.moonlet` | the placement: which axis is divided over which level | people |
 | `.system.moonlet` | the system file, which this document defines | `moonlet compile` |
 
-A placement finds the other two files by these endings. Otherwise they are only a convention: a command reads a file with any name.
+In a folder, commands find a model, a topology and a placement by these endings. Otherwise they are only a convention: a command reads a file with any name.
 
 Symbols not defined here are those of 1.1.
 
