@@ -52,12 +52,8 @@ impl Net {
     /// not say so: with `pcie` for all chips and `nvlink` between two of them, a `pcie` line crosses only `pcie`.
     ///
     /// Only links of the binary; if they do not join the two, also those of the levels (chip → node → `ib` → node → chip); if they
-    /// do not either, all (chip → network card → `ib` → …). If none of these crosses a link of the binary, or there is no `edge` line,
-    /// it is [`Net::path`].
+    /// do not either, all (chip → network card → `ib` → …). If none of these crosses a link of the binary, it is [`Net::path`].
     pub fn path_over(&self, binary: &BinaryName, from: usize, to: usize) -> Result<Vec<Hop>, TopologyError> {
-        if self.from.iter().all(|(_, level)| *level) {
-            return self.path(from, to);
-        }
         let own = |k: usize| self.edges[k].0 == binary.as_str() || self.from[k].0.contains(binary);
         let usable: [&dyn Fn(usize) -> bool; 3] = [&own, &|k| own(k) || self.from[k].1, &|_| true];
         let path = usable.iter().find_map(|u| self.widest(from, to, u).filter(|p| p.iter().any(|(k, _)| own(*k))));
@@ -134,7 +130,7 @@ mod tests {
     const CARDS: &str = "element nic[0..1] nic\nedge chip[n, 0] — nic[n]  cable bw=100\nedge nic[0] — nic[1]  ib bw=50  replace pod\n";
 
     /// `wire` has no bandwidth, and the switch of the pod joins the chips too.
-    #[test_case("" => "ib ib"; "without edge lines")]
+    #[test_case("" => "wire"; "without edge lines")]
     #[test_case("edge chip[0, 0] — chip[0, 1]  nvlink bw=900\n" => "wire"; "with one")]
     fn over_a_link_without_a_bandwidth(more: &str) -> String {
         let text = format!("level chip device\nlevel node = chip × 3  wire  ring\nlevel pod = node × 2  ib bw=50\n{more}");
