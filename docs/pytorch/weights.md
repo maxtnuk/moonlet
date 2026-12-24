@@ -1,0 +1,41 @@
+# The pieces of the weights
+
+In this run, both ranks took the *first* half of each weight. All shapes are right, and so is the communication:
+
+```console
+$ cp -r examples/llama-mlp my-layer && cd my-layer
+$ moonlet compile two-chips.place.moonlet -o plan.system.moonlet
+$ moonlet follow plan.system.moonlet logs/first-half; echo "exit code $?"
+matches, if the inputs have the cells that the system says
+  note: the run does not say which cells of down, gate, up each rank has, and they are taken for those of the system. --inputs compares them
+exit code 1
+```
+
+The answer has a condition, so **the exit code is 1**. With the whole weights, `moonlet follow` checks the condition and finds the mistake:
+
+```console
+$ moonlet follow plan.system.moonlet logs/first-half --inputs inputs; echo "exit code $?"
+different
+  rank 1: 32 of 32 cells of gate are not those of inputs/gate.npy: at [ffn 8, hidden 0] 0.2576315999031067 and not 0.3300299048423767
+  rank 1: 32 of 32 cells of up are not those of inputs/up.npy: at [ffn 8, hidden 0] -0.28027981519699097 and not 0.17048782110214233
+  rank 1: 32 of 32 cells of down are not those of inputs/down.npy: at [hidden 0, ffn 8] 0.1440427303314209 and not 0.15812909603118896
+exit code 1
+$ moonlet follow plan.system.moonlet logs/right --inputs inputs; echo "exit code $?"
+matches
+exit code 0
+```
+
+## Saving the whole weights
+
+The folder needs one file for each input of the plan: `inputs/gate.npy` for `load gate`. Write them from the undivided weights, **and not with the code that cuts them**, or both have the same mistake. [`mlp.py`](../../examples/llama-mlp/mlp.py) does it like this:
+
+```python
+        for name, weight in mlp.named_parameters():
+            np.save(f"inputs/{name.removesuffix('_proj.weight')}.npy", weight)
+```
+
+- **The file has the axes of the plan.** For a weight with `q[head·hd, hidden]` in [`names`](names.md), save `weight.unflatten(0, (heads, -1))`.
+- **The cells must be equal,** also in the last digit.
+- **The log needs the cells too:** `Log(folder, cells=True)`. An input whose cells were not written makes the answer `unclear`.
+- It is the same folder as for [`moonlet run`](../running.md).
+- The weights can be small and random. This is about the program that cuts them, and not about trained weights.

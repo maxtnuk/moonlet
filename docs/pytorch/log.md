@@ -1,5 +1,22 @@
 # The log of a PyTorch program
 
+One rank of a program that adds up a matrix product wrote this:
+
+```console
+$ cat examples/followed/right/rank0.log
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float64[8,2]&0 at [0,0]
+input W %1:float64[2,16]&1 at [0,0]
+aten::mm(self=%0, mat2=%1) -> %2:float64[8,16]&2 @ matmul.py:24
+begin 0 c10d::allreduce_(tensors=[%2], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ matmul.py:25
+began 0 -> [[%2], ?Work]
+waited 0
+result %2 @ matmul.py:28
+finished
+```
+
 Each rank writes `rank<k>.log`, a line for each thing that happens, and at once, so that a rank that hangs has a log too:
 
 | Line | Meaning |
@@ -12,7 +29,7 @@ Each rank writes `rank<k>.log`, a line for each thing that happens, and at once,
 | `began 0 -> …`, `waited 0`, `asked 0 is_completed` | the call came back; `wait()` came back; the program asked in another way |
 | `op rule f model.py:3 [tok, h]` | in the head: the function `f` stands for the instruction `rule`. The axes are there if the program says them |
 | `call 0 op::rule(q=%1, n=64) @ f.py:9`, `called 0 -> [%4]` | the function is called, and what it returned, or `called 0 raised`. The lines in between are its inside |
-| `result %2 @ matmul.py:28` | what the system returns, and the line that says so |
+| `result %2 @ matmul.py:28` | the result, and the line that says so |
 | `finished`, `stopped <error>` | the end; without it, the process was killed |
 
 `%2` is a tensor. After it come its element type, its shape and the number of its memory, where they are new. The log keeps no tensor alive, except those of a collective until `wait()`.

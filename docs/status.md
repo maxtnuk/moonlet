@@ -36,9 +36,9 @@ This is an early version. What does not work is listed here, by part.
 
 [`moonlet follow`](pytorch.md) compares the logs of a run with an IR file.
 
-- **It does not know every operation** ([what it knows](../crates/compiler/follow/README.md)). If it meets another one, it tries to compute small tensors with random inputs, and says `different` or `looks equal`. It cannot compute every operation of PyTorch: with the others the answer is `unclear`, also for a right program.
+- **It does not know every operation** ([what it knows](pytorch/known.md)). If it meets another one, it tries to compute small tensors with random inputs, and says `different` or `looks equal`. It cannot compute every operation of PyTorch: with the others the answer is `unclear`, also for a right program.
 - **It refuses systems** with sizes that are known only later, with several programs, or with other communication than `all_reduce`, `switch_reduce`, `all_gather` and `send` of whole values.
-- **It does not understand `reduce_scatter` and `all_to_all`** in a run. The answer is then `unclear`, also if the numbers are right. One change is understood: an `all_gather` and a sum for an `all_reduce`, or [the other way round](../crates/compiler/follow/README.md#an-exchange-of-another-kind).
+- **It does not understand `reduce_scatter` and `all_to_all`** in a run. The answer is then `unclear`, also if the numbers are right. One change is understood: an `all_gather` and a sum for an `all_reduce`, or [the other way round](pytorch/exchanges.md#an-exchange-of-another-kind).
 - **It sees no wrong kernel,** because the log does not have the values that were computed.
 - **PyTorch 2.14 to 2.16 only,** because the log uses parts of PyTorch that are not public. Backward passes and NCCL have not been tried. One real model has: SmolLM2-135M on three processes of a CPU.
 

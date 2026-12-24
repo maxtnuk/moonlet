@@ -33,42 +33,7 @@ Of `tok:5▹6/chip`, the ranks have 3 and 2 cells, or 3 and 3 with zeros at the 
 
 ## What is understood
 
-Of the operations that PyTorch does:
-
-| In the system | In the run |
-|---|---|
-| `matmul`, `add`, `sub`, `mul`, `div`, `maximum`, `minimum`, `sqrt`, `silu`, `exp`, `log`, `cos`, `sin`, `softmax`, `topk`, `convert` | the same, also `addmm`, and views and `cat` in between |
-| `clamp_min`, `clamp_max` | `clamp` with one bound or both, `clamp_min`, `clamp_max`, and `relu` for `clamp_min` with `by=0`. Also with numbers around it: `F.relu(x + 0.5) - 0.5` is `clamp_min x by=-0.5`, and `-(-x).clamp(max=0.5)` too |
-| `i32` | `int64` and `int32`: PyTorch has numbers of rows in `int64`, and the same numbers are the same rows. If they are made without an input also `int16`, `int8` and `uint8`, as long as they fit. For an input such a small type is at best `looks equal`, and `different` if one of its cells goes round, as 256 does in `uint8` |
-| `maximum`, `minimum` | also with the same numbers in both operands: `-torch.minimum(-x, -w)` |
-| `sum` | `sum` along one dimension, also of a piece, which gives a part of the sum, along several in `f32` or `f64` if the system has one `sum` after the other, and `torch.einsum("th->t", x)`. `mean` is a `sum` and a `scale` |
-| `amax` | `amax` and `max` along one dimension that the rank has whole |
-| `window(…)` of a model with a product and `sum` over its entries, or with `amax`, or a mean | `F.conv1d`, `F.conv2d`, `F.conv3d`, `F.max_pool1d` to `3d` and `F.avg_pool1d` to `3d`, also with `groups`, `stride`, `dilation`, `bias`, `padding` or an `F.pad` before it, and `[..., :-3]` after it. The axis that the windows go along must be whole. A `max_pool` with padding needs −∞ outside, as in the system |
-| the first number of a `topk` | `argmax`, and the second result of `max` |
-| `mul x, x`, `sqrt` | also `x ** 2`, `x.pow(2)`, `x.square()` and `x ** 0.5` |
-| `lookup` | `F.embedding`, `table[ids]`, `index_select`, in a table that the rank has whole |
-| the lines that `compile` adds if the head of a function says another order of the axes | `transpose`, `permute`: the cells are the same, and only their order has to be that of the result |
-| `scale`, `offset` | `x * 0.5`, `x / 2`, `x + 1`, `1 - x`. Two numbers are the same if they are so in the type of the cells: `1 / 3**0.5` and `3**-0.5` in `f32`. Steps in a row count as one: `-(x * 0.25)`, `x / 2 / -2` and `x * 0.75 - x` are `scale x by=-0.25`. The number can be in a tensor that is made while the log is open: `x * torch.tensor(0.5)`. It can be anywhere in a product: `(q / 2) @ k`, and `q / 2**0.5` with `k / 2**0.5`, are `(q @ k) / 2`. In a sum both terms have it. Not in `f16`, where a product can be too large without it |
-| `select` | `x[-1]`, `x[:, 3]`, `x.select`, and `x[-1:]` |
-| `cut`, `join` | `split`, `x[2:]`, `narrow`, and `torch.cat` of the same values in the same order. `torch.stack`, if the system gives each of them an axis of one cell with a product with ones |
-| `lookup` in a divided table | `no = (ids < lo) \| (ids >= hi)`, `(ids - lo).masked_fill(no, 0)`, `F.embedding`, and `.masked_fill(no[:, None], 0)`; also `index_select`, `torch.where(no[:, None], 0.0, rows)`, and `at = ids - lo` with `at < 0` and `at >= n`. The rows can also be multiplied or go through a `silu` before the zeros, if the system does this with the tables. `at[no] = 0` is known from PyTorch 2.16 on; before, the log does not have the number |
-| `rmsnorm` | `F.rms_norm`, `nn.RMSNorm`, or `x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + eps)`, also with `x * x`, `sqrt` and a division. The mean must be over one whole axis, the eps the same and under the root, and every step in `f32` or `f64` |
-| `exp x·0 / x`, or other ones over x | `1 / x`, `x.reciprocal()`, `torch.rsqrt(x)` |
-| the lines of a formula, such as `1 / (exp(-x) + 1)` | `sigmoid`, `tanh`, `softplus` in `f32`, `F.gelu(x, approximate="tanh")`, `abs`, `x ** 3`, `F.leaky_relu` with a slope of at most 1, `F.layer_norm` over one dimension, `var` and `std`, `F.normalize`, and `F.log_softmax`. [`formulas.rs`](src/compute/formulas.rs) has the table. All but `abs` and `leaky_relu` in `f32` or `f64` only, since PyTorch rounds once to a smaller type. The exact `gelu` is another function |
-| an axis that only one operand has | `expand`, `repeat`, `repeat_interleave`, such as for keys that several heads share |
-| `matmul`, `scale`, `softmax`, `matmul`, also with `causal_inf`, or an `add` of an input before the `softmax` | `F.scaled_dot_product_attention` in `f32` or `f64`, without dropout. An `attn_mask` of numbers can be an input. Seen on a CPU only |
-| `rotate_half` | `a, b = x.chunk(2, -1)` and `torch.cat([-b, a], -1)`, or `x[..., 0::2]`, `x[..., 1::2]` and `torch.stack([-b, a], -1).flatten(-2)` for an axis of 2. Also `x * cos - torch.cat([b, -a], -1) * sin`, and each half by itself: `torch.cat([a * cos - b * sin, b * cos + a * sin], -1)`. The axis can be a part of what the run cuts: `axis=r` after `unflatten hd→r:2,j`. A product of complex numbers turns neighbours: `torch.view_as_real(torch.view_as_complex(x) * torch.polar(ones, angle))` |
-| `position`, and what is computed from nothing else | numbers that the program makes without an input: `torch.arange`, `full`, `10000 ** -(k / 4)`, `cos`, `outer`, `cat`, `triu`, `clamp`, `minimum`, `where`, … |
-| `causal_inf` | such numbers in `s + torch.full((n, n), -math.inf).triu(1)`, `s.masked_fill(hidden, -math.inf)`, `torch.where(seen, s, -math.inf)`, `is_causal=True` or an `attn_mask`. A mask can be put together with `&`, <code>&#124;</code>, `~`, `logical_and`, `logical_or`, `tril` and `triu`, and compared with `True` or `False` |
-
-- **Windows are known only as in the table.** With `x.unfold`, with `x[:, at]` for a table of numbers `at`, or with `torch.cat([torch.zeros(…), x])` in front of `F.conv1d`, the answer is `unclear`. Write `F.pad` for the zeros.
-- **Not understood** are a step of an `rmsnorm` that is used for something else, attention with another mask, and an entry that is taken after a product and not before it.
-- **Of the system** are refused: sizes that are known only later, and other communication than `all_reduce`, `switch_reduce`, `all_gather` and `send` of whole values.
-- **Numbers that are made without an input** are not compared step by step. Both sides are computed, with how far rounding can put each cell off, and a tensor is a value of the system if it has the same cells. More than 262,144 cells are not computed: the angles of 4096 tokens with 64 cells each fit, and a mask of 512 × 512. Of a table or a mask that the system does not have, only the result says whether it is wrong.
-- **Complex numbers** are read as pairs of real ones, for `view_as_complex`, `view_as_real`, `polar`, `complex`, the product and the sum of two complex tensors, and views. Others, such as `conj`, a quotient and a product with a real tensor, are not understood. An input can be complex too: it has one more axis in the system, for the real and the imaginary part.
-- **A table that is made before the log begins**, such as `inv_freq` in a buffer, has no cells in the log. Either it is an input of the system, `freq : {j}`, or the program makes it once more while the log is open: `model.rotary.inv_freq = make_inv_freq()` in the `with Log(…)`. `cos[:n]` of a table that is an input is `lookup cos axis=pos` with `position axis=tok`.
-- **A number in the text of the program** where the system loads one is `unclear`, unless no number there gives the cells of the system.
-- **If a line of the system has `by=inf` or `by=-inf`,** only the cells of the result and a missing exchange make a run `different`.
+[Operations that are known](../../../docs/pytorch/known.md) has all of them, and in which forms. [`formulas.rs`](src/compute/formulas.rs) has the table of the formulas.
 
 ## The answers
 
@@ -82,20 +47,7 @@ Of the operations that PyTorch does:
 
 ### An exchange of another kind
 
-A run can do one exchange of the system with one of another kind that gives every rank the same value. That is `matches`, with a note:
-
-```text
-all_gather and a sum for nvswitch:ar1, which is an all_reduce in the system. A rank gives 192 bytes and gets 384, and in the system it gives 192 and gets 192
-```
-
-| In the system | In the run |
-|---|---|
-| `all_reduce` | `all_gather` of the parts, and a sum of all of them: `sum(parts)`, `parts[0] + parts[1]`, `torch.stack(parts).sum(0)`, `out.view(n, …).sum(0)`, in any order |
-| `all_gather` | `all_reduce` of the pieces, each where it belongs among zeros: `a = torch.zeros(…); a[4:8] = x`, `F.pad`, `torch.cat` with zeros |
-
-- **The same ranks and pieces, and one call for one line.** With another group, a part that is added twice or left out, a piece in the place of another one, or one rank that does it differently, the answer is what it was: `different`, or not `matches`.
-- **Every rank has to add up the parts.** Until then nothing else is known of them. If they go into an operation or an exchange that is not in this table, such as `parts.roll(1, 0)`, the cells of the result are computed, and the answer is `looks equal`, `different` or `unclear`. If a rank does nothing with them, the gather is one that the system does not have.
-- **Not for** a gather over more ranks than the line has, messages, pieces of an axis that is padded, and a sum of some parts that is joined with other sums.
+An `all_gather` and a sum can stand for an `all_reduce`, and the other way round: [Exchanges and their order](../../../docs/pytorch/exchanges.md#an-exchange-of-another-kind).
 
 ### Wrong numbers
 
