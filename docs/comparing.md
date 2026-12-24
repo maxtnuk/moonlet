@@ -31,7 +31,7 @@ first value of the same name that differs: y, made by chip:m3 in the reference a
 
 [Mistakes that people reported](../examples/reported-bugs/README.md) in other projects, written as small files: some are found by `check`, one only by `compare`, and one by neither.
 
-- **Give several seeds,** `--random 1,2,3`, or inputs of your own with `--inputs <folder>`. An input that is the `ids` of a `lookup` gets numbers of rows.
+- **Give several seeds,** `--random 1,2,3`, or inputs of your own with `--inputs <folder>`. An input that is the `ids` of a `lookup` gets numbers of rows. Random cells are between −1 and 1. In a wide model, the numbers before a `softmax` can then be so large that it only picks one cell, and a mistake there can be hidden. Use inputs of the usual size for such a model.
 - **What looks equal but proves nothing is not a success:** results that are all 0 or all the same, NaN in both, or no result because the two files have other inputs, axes or sizes. The answer is then `nothing proven` or `not compared`, with the reason, and the exit code is 1.
 - **It is a test and not a proof.** It says something about these inputs only.
 
