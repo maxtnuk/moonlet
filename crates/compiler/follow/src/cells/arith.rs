@@ -162,15 +162,16 @@ pub(crate) fn highest(line: &[Cell], k: usize) -> Option<Vec<Cell>> {
     Some(all[..k].iter().map(|v| (*v, off)).collect())
 }
 
-/// The places of the `k` largest cells. `None` if two of them are so close that a run can have them in another order.
+/// The places of the `k` largest cells. If two of them are so close that a run can have them in another order, it can be any place.
 pub(crate) fn best(line: &[Cell], k: usize) -> Option<Vec<Cell>> {
     let mut order: Vec<usize> = (0..line.len()).collect();
     order.sort_by(|a, b| line[*b].0.total_cmp(&line[*a].0));
-    let most = most(line);
-    if k > line.len() || order.windows(2).take(k).any(|w| !differ(line[w[0]], line[w[1]], most)) {
+    if k > line.len() || line.iter().any(|c| c.0.is_nan() || c.1.is_nan()) {
         return None;
     }
-    Some(order[..k].iter().map(|i| (*i as f64, 0.0)).collect())
+    let most = most(line);
+    let close = |a: usize| order.get(a + 1).is_some_and(|b| !differ(line[order[a]], line[*b], most));
+    Some((0..k).map(|a| (order[a] as f64, if close(a) || a > 0 && close(a - 1) { line.len() as f64 } else { 0.0 })).collect())
 }
 
 /// What a single operation does to a cell, or to two.
@@ -182,9 +183,21 @@ pub(crate) fn cell(op: &str, digit: f64, x: Cell, y: Cell) -> Option<Cell> {
             // of a large number the exponential hardly counts
             (a * s, 1.1 * ea + digit * (a * s).abs() * (2.0 + a.abs() * (1.0 - s)))
         }
+        "sigmoid" => {
+            let s = 1.0 / (1.0 + (-a).exp());
+            // the slope is s · (1 − s), and at most a quarter
+            (s, 0.25 * ea + digit * s * (2.0 + a.abs() * (1.0 - s)))
+        }
+        "softplus" => {
+            let v = a.max(0.0) + (-a.abs()).exp().ln_1p();
+            // where a program stops to add the logarithm
+            (v, ea + digit * v * (2.0 + a.abs().min(1.0)) + if a >= 15.0 { (-a).exp() } else { 0.0 })
+        }
         // near 0 a root is much further off than what it is of
         "sqrt" => (a.sqrt(), if ea == 0.0 { 0.0 } else { (ea / (2.0 * a.sqrt())).min(ea.sqrt()) }),
         "abs" => (a.abs(), ea),
+        // of whole numbers, which are not rounded
+        "floor_divide" => (if ea + eb == 0.0 { (a / b).floor() } else { f64::NAN }, 0.0),
         "maximum" => (a.max(b), ea.max(eb)),
         "minimum" => (a.min(b), ea.max(eb)),
         _ => return crate::cells::cell(op, digit, x, y),
@@ -196,17 +209,19 @@ pub(crate) fn cell(op: &str, digit: f64, x: Cell, y: Cell) -> Option<Cell> {
 
 impl Cells {
 
-    /// The entries of `x` along `dim` with these numbers. `None` if there is no such entry.
+    /// The entries of `x` along `dim` with these numbers. `None` if there is no such entry. If a number is not known, it can be any of them.
     pub(crate) fn taken(&self, dim: usize, at: &Cells, budget: &Budget) -> Option<Cells> {
         let n = *self.shape.get(dim)?;
-        if at.cells.iter().any(|(v, e)| *e != 0.0 || v.fract() != 0.0 || *v < 0.0 || *v >= n as f64) {
+        if at.cells.iter().any(|(v, _)| v.fract() != 0.0 || *v < 0.0 || *v >= n as f64) {
             return None;
         }
         let shape = [&self.shape[..dim], &at.shape[..], &self.shape[dim + 1..]].concat();
         budget.take(shape.iter().product())?;
         Cells::new(&shape, |i| {
-            let k = at.at(&i[dim..dim + at.shape.len()]).0 as usize;
-            self.at(&[&i[..dim], &[k], &i[dim + at.shape.len()..]].concat())
+            let (k, off) = at.at(&i[dim..dim + at.shape.len()]);
+            let entry = |k: usize| self.at(&[&i[..dim], &[k], &i[dim + at.shape.len()..]].concat());
+            let own = entry(k as usize);
+            if off == 0.0 { own } else { (own.0, (0..n).map(entry).fold(0.0, |far, c| far.max((c.0 - own.0).abs() + c.1 + own.1))) }
         })
     }
 }
@@ -267,14 +282,14 @@ mod tests {
         assert_eq!(numbers(&turned), [3., 4., 1., 2., 7., 8., 5., 6.]);
     }
 
-    #[test_case(&[3., 1., 2.], 2 => Some(vec![0., 2.]); "in order")]
-    #[test_case(&[3., 3., 2.], 1 => None; "two are the same")]
-    #[test_case(&[3., 2., 2.], 1 => Some(vec![0.]); "the same after those that count")]
-    #[test_case(&[3., 2., 2.], 2 => None; "the same as one that is left out")]
-    #[test_case(&[f64::NEG_INFINITY, 2., f64::NEG_INFINITY], 2 => None; "hidden cells")]
+    #[test_case(&[3., 1., 2.], 2 => Some(vec![(0., 0.), (2., 0.)]); "in order")]
+    #[test_case(&[3., 3., 2.], 1 => Some(vec![(0., 3.)]); "two are the same")]
+    #[test_case(&[3., 2., 2.], 1 => Some(vec![(0., 0.)]); "the same after those that count")]
+    #[test_case(&[3., 2., 2.], 2 => Some(vec![(0., 0.), (1., 3.)]); "the same as one that is left out")]
+    #[test_case(&[f64::NEG_INFINITY, 2., f64::NEG_INFINITY], 2 => Some(vec![(1., 0.), (0., 3.)]); "hidden cells")]
     #[test_case(&[3., 2.], 3 => None; "more than there are")]
-    fn the_largest(line: &[f64], k: usize) -> Option<Vec<f64>> {
-        Some(best(&exact(&[line.len()], line).cells, k)?.iter().map(|c| c.0).collect())
+    fn the_largest(line: &[f64], k: usize) -> Option<Vec<Cell>> {
+        best(&exact(&[line.len()], line).cells, k)
     }
 
     #[test_case(&[(0.0, 0.0), (0.0, 0.1), (-1.0, 0.0)], 2 => Some(vec![(0.0, 0.1), (0.0, 0.1)]); "the same twice")]
@@ -308,6 +323,8 @@ mod tests {
         let b = Budget::new(99);
         assert_eq!(numbers(&x.taken(0, &exact(&[2], &[2., 0.]), &b).unwrap()), [5., 6., 1., 2.]);
         assert_eq!(numbers(&x.taken(1, &exact(&[1], &[1.]), &b).unwrap()), [2., 4., 6.]);
+        // any of the rows, which are up to 4 apart
+        assert_eq!(x.taken(0, &Cells::of(vec![1], vec![(0., 3.)]), &b).unwrap().cells[..], [(1., 4.), (2., 4.)]);
         assert!(x.taken(0, &exact(&[1], &[3.]), &b).is_none());
         assert!(x.taken(0, &exact(&[1], &[-1.]), &b).is_none());
     }

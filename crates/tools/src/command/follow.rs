@@ -6,7 +6,7 @@ use super::{sound, Args};
 use crate::{or_print, read};
 use moonlet::System;
 use moonlet_follow::{follow, inputs, Answer, Finding, Input};
-use moonlet_runtime::{npy, whole_shape, Inputs, Tensor};
+use moonlet_runtime::{npy, whole_shape, Inputs};
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -88,10 +88,11 @@ fn cells(i: &Input, whole: &Path, logs: &Path) -> Result<Option<Finding>, Error>
     }
     let format = format(&i.ty)?;
     let sizes: Vec<usize> = i.block.iter().map(|r| r.len()).collect();
-    let had = npy::read(&had, &i.order.iter().map(|k| sizes[*k]).collect::<Vec<_>>(), &format)?;
+    let shape: Vec<usize> = i.order.iter().map(|axes| axes.iter().map(|k| sizes[*k]).product()).collect();
+    let had = npy::read(&had, &shape, &format)?;
     let file = Inputs::file(whole, &i.name);
     let want = npy::read_block(&file, &whole_shape(&i.ty)?, &i.block, &format)?;
-    let had = in_order(&had, &i.order, &sizes);
+    let had = in_order(had.data(), &i.order.concat(), &sizes);
     let differ: Vec<usize> = (0..had.len()).filter(|k| had[*k] != want.data()[*k] && !(had[*k].is_nan() && want.data()[*k].is_nan())).collect();
     let Some(first) = differ.first() else { return Ok(None) };
     let mut rest = *first;
@@ -105,21 +106,21 @@ fn cells(i: &Input, whole: &Path, logs: &Path) -> Result<Option<Finding>, Error>
     finding(true, text)
 }
 
-/// The cells of a tensor in the order of axes that has these `sizes`; `order` says which of them each axis of the tensor is.
-fn in_order(x: &Tensor, order: &[usize], sizes: &[usize]) -> Vec<f64> {
+/// The cells of a tensor in the order of axes that has these `sizes`; `order` says in which order the tensor has them.
+fn in_order(x: &[f64], order: &[usize], sizes: &[usize]) -> Vec<f64> {
     let mut steps = vec![0; sizes.len()];
     let mut step = 1;
-    for (k, n) in order.iter().zip(x.shape()).rev() {
+    for k in order.iter().rev() {
         steps[*k] = step;
-        step *= n;
+        step *= sizes[*k];
     }
-    (0..x.data().len()).map(|cell| {
+    (0..x.len()).map(|cell| {
         let (mut rest, mut from) = (cell, 0);
         for (n, step) in sizes.iter().zip(&steps).rev() {
             from += rest % n * step;
             rest /= n;
         }
-        x.data()[from]
+        x[from]
     }).collect()
 }
 
@@ -141,12 +142,11 @@ mod tests {
 
     #[test]
     fn axes_in_another_order() {
-        let x = Tensor::new(vec![3, 2], vec![0., 1., 2., 3., 4., 5.]);
-        assert_eq!(in_order(&x, &[0, 1], &[3, 2]), x.data());
+        let x = [0., 1., 2., 3., 4., 5.];
+        assert_eq!(in_order(&x, &[0, 1], &[3, 2]), x);
         assert_eq!(in_order(&x, &[1, 0], &[2, 3]), [0., 2., 4., 1., 3., 5.]);
-        let y = Tensor::new(vec![2, 1, 3], vec![0., 1., 2., 3., 4., 5.]);
-        // its axes are the last, the first and the second
-        assert_eq!(in_order(&y, &[2, 0, 1], &[1, 3, 2]), [0., 3., 1., 4., 2., 5.]);
+        // 2 × 1 × 3 cells, whose axes are the last, the first and the second
+        assert_eq!(in_order(&x, &[2, 0, 1], &[1, 3, 2]), [0., 3., 1., 4., 2., 5.]);
     }
 
     #[test]

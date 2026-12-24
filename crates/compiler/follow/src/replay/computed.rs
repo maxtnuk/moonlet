@@ -4,6 +4,7 @@ use std::rc::Rc;
 use crate::cells::{Cell, Cells, rounded, rounding};
 use crate::cells::arith::{Budget, best, differ, highest, largest, most, softmax, summed};
 use crate::cells::number::{elem, is_whole};
+use crate::cells::placed::running;
 use crate::compute::{Computer, Lost, Step};
 use crate::log::{Arg, Call, Tensor};
 use crate::replay::Replay;
@@ -61,6 +62,25 @@ impl Computer<'_> {
                 let Arg::List(all) = arg("dims") else { return None };
                 all.iter().map(|d| place(d, &x)).collect::<Option<Vec<_>>>()?.into_iter().try_fold(x, |x, d| x.lines(d, budget, |l| Some(l.iter().rev().copied().collect())))
             }
+            "scatter" | "scatter_add" if *arg("reduce") == Arg::None => {
+                let (x, add) = (read("self")?, op == "scatter_add");
+                let from = if *arg("src") == Arg::None { one(self.number("value")?) } else { read("src")? };
+                x.scattered(dim(&x)?, &read("index")?, &from, add, digit, budget)
+            }
+            "searchsorted" if *arg("sorter") == Arg::None => {
+                let right = *arg("right") == Arg::Bool(true) || *arg("side") == Arg::Text("right".into());
+                read("sorted_sequence")?.searched(&read("self")?, right, budget)
+            }
+            "cumsum" => {
+                let x = read("self")?;
+                x.lines(dim(&x)?, budget, |l| Some(running(l, |a, b| (a.0 + b.0, a.1 + b.1 + digit * (a.0 + b.0).abs()))))
+            }
+            // where they are is not computed
+            "cummax" if which == 0 => {
+                let x = read("self")?;
+                x.lines(dim(&x)?, budget, |l| Some(running(l, |a, b| (a.0.max(b.0), a.1.max(b.1)))))
+            }
+            "floor_divide" if is_whole(elem(&out.dtype)) => read("self")?.both_within(op, digit, shape, &operand("other")?, budget),
             "softmax" | "_softmax" | "_safe_softmax" => {
                 let x = read("self")?;
                 x.lines(dim(&x)?, budget, |l| Some(softmax(l, digit)))
@@ -106,7 +126,8 @@ impl Computer<'_> {
                 let (x, k) = (read("self")?, arg("k").whole()? as usize);
                 x.lines(dim(&x)?, budget, |l| if which == 0 { highest(l, k) } else { best(l, k) })
             }
-            "silu" | "sqrt" | "abs" | "log" => read("self")?.both_within(op, digit, shape, &one(0.0), budget),
+            "softplus" if [arg("beta"), arg("threshold")] != [&Arg::Number(1.0), &Arg::Number(20.0)] => None,
+            "silu" | "sigmoid" | "softplus" | "sqrt" | "abs" | "log" => read("self")?.both_within(op, digit, shape, &one(0.0), budget),
             "rsqrt" => one(1.0).both_within("div", digit, shape, &read("self")?.both_within("sqrt", digit, shape, &one(0.0), budget)?, budget),
             "square" => read("self")?.both_within("mul", digit, shape, &read("self")?, budget),
             "maximum" | "minimum" => read("self")?.both_within(op, digit, shape, &read("other")?, budget),
@@ -120,7 +141,7 @@ impl Computer<'_> {
                 }
                 Some(x)
             }
-            "lt" | "le" | "gt" | "ge" => {
+            "lt" | "le" | "gt" | "ge" | "eq" | "ne" => {
                 let (x, y) = (read("self")?, operand("other")?);
                 let top = most(&x.cells).max(most(&y.cells));
                 Cells::new(shape, |i| {
@@ -131,6 +152,8 @@ impl Computer<'_> {
                         "lt" => a.0 < b.0,
                         "le" => a.0 <= b.0,
                         "gt" => a.0 > b.0,
+                        "eq" => a.0 == b.0,
+                        "ne" => a.0 != b.0,
                         _ => a.0 >= b.0,
                     };
                     (if open { f64::NAN } else { f64::from(holds) }, 0.0)

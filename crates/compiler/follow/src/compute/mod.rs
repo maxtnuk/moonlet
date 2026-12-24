@@ -6,12 +6,14 @@
 //! This file asks each way in turn. [`shapes`] has the operations that only move cells, [`products`] those of two tensors, and [`along`] those
 //! along an axis. What several operations of a run do for one of the system is put together first: numbers in [`numbers`] and [`through`],
 //! `rmsnorm` in [`norm`], `rotate_half` in [`rotate`], and a lookup in a divided table in [`rows`]. Pieces that are no equal part of an axis are in
-//! [`uneven`], sums over their rows in [`added`], and padding that is hidden in [`hidden`]. [`made`] is for tensors without an input, and [`other`] says whether a tensor that is not found can still be a value of the system.
+//! [`uneven`], sums over their rows in [`added`], and padding that is hidden in [`hidden`]. An operation that is a formula of several
+//! lines in the system is in [`formulas`]. [`made`] is for tensors without an input, and [`other`] says whether a tensor that is not found can still be a value of the system.
 //!
 //! [`Whole::find`]: moonlet_same::Whole::find
 
 pub(crate) mod added;
 pub(crate) mod along;
+pub(crate) mod formulas;
 pub(crate) mod hidden;
 pub(crate) mod made;
 pub(crate) mod norm;
@@ -277,6 +279,7 @@ impl Computer<'_> {
             "pow" if *self.call.arg("exponent") == Arg::Number(2.0) => vec![self.elementwise("mul", self.read("self")?, self.read("self")?, outs[0])],
             "pow" if *self.call.arg("exponent") == Arg::Number(0.5) => vec![self.unary("sqrt", outs[0], None)],
             "silu" | "sqrt" | "exp" | "log" | "cos" | "sin" => vec![self.unary(plain, outs[0], None)],
+            "sigmoid" | "softplus" => vec![self.formula(plain, outs[0])],
             "softmax" | "_softmax" | "_safe_softmax" => vec![self.unary("softmax", outs[0], Some(whole("dim").ok_or_else(|| self.unknown(""))?))],
             "topk" if *self.call.arg("largest") == Arg::Bool(true) && *self.call.arg("sorted") == Arg::Bool(true) => return self.topk(outs),
             "embedding" => vec![self.lookup("weight", self.call.arg("indices"), 0, outs[0])],

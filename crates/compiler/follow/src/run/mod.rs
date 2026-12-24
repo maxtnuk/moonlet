@@ -17,7 +17,7 @@ use crate::{Answer, Error, Finding};
 use crate::cells::number::{elem, is_whole};
 use crate::compute::{Computer, Known, Lost, Made, Step};
 use crate::compute::shapes::only_shapes;
-use crate::inputs::fit::Said;
+use crate::inputs::fit::{self, Said};
 use crate::log::{Arg, Call, Event, Group, Log, Tensor};
 use crate::log::views::{Path, Views, only_views};
 use crate::piece::Piece;
@@ -114,12 +114,14 @@ pub(crate) struct Run<'a> {
     /// Whether an exchange was taken for one of the system that is made with `cut` or `join`, which may be another one. Then no later exchange is surely
     /// one too many, and none that is missing is surely left out.
     guessed: bool,
+    /// What is no mistake, but good to know of the results.
+    notes: BTreeSet<String>,
 }
 
 impl<'a> Run<'a> {
     pub(crate) fn new(program: &'a Program, logs: Vec<Log>) -> Run<'a> {
         let rank = |log| Rank { log, at: 0, states: HashMap::new(), nodes: HashMap::new(), memory: HashMap::new(), views: Views::default(), shared: HashMap::new(), started: vec![], given: BTreeMap::new(), results: 0, done: HashSet::new(), did: BTreeMap::new() };
-        Run { program, ranks: logs.into_iter().map(rank).collect(), came: HashMap::new(), found: vec![], nodes: vec![], open: vec![], unclear: false, read_numbers: false, guessed: false }
+        Run { program, ranks: logs.into_iter().map(rank).collect(), came: HashMap::new(), found: vec![], nodes: vec![], open: vec![], unclear: false, read_numbers: false, guessed: false, notes: BTreeSet::new() }
     }
 
     pub(crate) fn answer(mut self) -> Result<Answer, Error> {
@@ -139,6 +141,7 @@ impl<'a> Run<'a> {
         let equal = self.compute();
         let mut notes = self.orders();
         notes.extend(self.sums());
+        notes.extend(std::mem::take(&mut self.notes));
         self.found.iter_mut().for_each(|f| f.ranks.sort_unstable());
         // what is sure comes first
         self.found.sort_by_key(|f| !f.sure);
@@ -262,9 +265,9 @@ impl<'a> Run<'a> {
                     continue;
                 }
             };
-            piece.dims = order.iter().map(|k| piece.dims[*k].clone()).collect();
-            let cells = p.start(ty, r)?;
-            let want: Vec<usize> = order.iter().map(|k| cells[*k]).collect();
+            piece.dims = order.iter().map(|axes| axes.iter().flat_map(|k| piece.dims[*k].clone()).collect()).collect();
+            let all: Vec<usize> = ty.axes.iter().map(|a| a.size.actual().expect("all sizes were looked at")).collect();
+            let want = fit::start(&order, &p.start(ty, r)?, &all);
             if elem(&t.dtype) != ty.elem.to_string() && !(is_whole(elem(&t.dtype)) && is_whole(&ty.elem.to_string())) {
                 self.say(true, r, "", format!("the input {name} is {}, and {} in the system", elem(&t.dtype), ty.elem));
             } else if let Some(start) = said.start.filter(|s| *s != want) {

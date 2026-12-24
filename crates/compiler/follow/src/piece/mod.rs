@@ -172,6 +172,13 @@ impl Piece {
         self.of == other.of && self.fixed == other.fixed && self.sums == other.sums && self.dims.iter().flatten().eq(other.dims.iter().flatten())
     }
 
+    /// Whether this is `other` with neighbouring axes in one dimension, such as 9 × 64 cells for {tok:9, hc:4, hidden:16}. No axis is cut.
+    pub(crate) fn joins_axes_of(&self, other: &Piece) -> bool {
+        let ends = |p: &Piece| p.dims.iter().scan(0, |n, d| { *n += d.len(); Some(*n) }).collect::<Vec<_>>();
+        let all = ends(other);
+        self.same_in_a_row(other) && ends(self).iter().all(|n| *n == 0 || all.contains(n))
+    }
+
     /// Without an axis that it has only this number of. `None` if it has other cells, or adds them up.
     pub(crate) fn without(&self, all: &Digit, k: usize) -> Option<Piece> {
         let mut p = self.clone();
@@ -270,6 +277,15 @@ mod tests {
         // 24 cells, but 8 of them are no equal part of the 6
         assert_eq!(x.viewed(&[3, 8]), None);
         assert_eq!(x.viewed(&[4, 3]), None);
+    }
+
+    #[test_case(&[4, 18] => true; "the last two in one")]
+    #[test_case(&[1, 72] => true; "all in one, and a batch of one")]
+    #[test_case(&[4, 6, 3] => true; "each in its own")]
+    #[test_case(&[8, 9] => false; "an axis is cut")]
+    fn axes_in_one_dimension(shape: &[usize]) -> bool {
+        let x = p(&[&[d("a", 1, 4)], &[d("b", 1, 6)], &[d("c", 1, 3)]], &[]);
+        x.viewed(shape).unwrap().joins_axes_of(&x)
     }
 
     #[test_case(0, 2, Some(0); "the first half")]

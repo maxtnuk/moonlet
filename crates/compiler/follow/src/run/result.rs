@@ -57,6 +57,9 @@ impl<'a> Run<'a> {
                 open(self);
                 self.say_of_value(false, r, place, format!("the result {name} is padded in the system, {ty}, so only its cells are compared"));
             }
+            Ok(all) if all.iter().any(|p| p.joins_axes_of(&want)) => {
+                self.notes.insert(format!("the result has the shape {:?}, and {name} is {ty} in the system. The cells are in the same order", t.shape));
+            }
             // `flatten` and `view` keep the order, and a system has names for axes and not a shape
             Ok(all) if all.iter().any(|p| p.same_in_a_row(&want)) => self.say(false, r, place, format!("the result is {name} in another shape")),
             Ok(all) => {
