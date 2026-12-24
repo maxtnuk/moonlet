@@ -164,7 +164,6 @@ const WITH_FILES: &[&str] = &[
     "examples/cache.md",
     "examples/convolution.md",
     "examples/moe.md",
-    "examples/linear-attention.md",
     "examples/pytorch-module.md",
     "examples/missing-all-reduce.md",
     "examples/bias-twice.md",

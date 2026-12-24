@@ -1,64 +1,78 @@
 # Linear attention
 
-This layer keeps one matrix `S` for each head instead of all keys and values, and every token changes it a little. There are two natural ways to divide it over two chips. One sends almost three times as much as the other.
-
-**By heads.** Each chip has half of the heads, and its half of `S`:
+This layer keeps one matrix `S` for each head instead of all keys and values, and every token changes it a little. There are two natural ways to divide it over two chips. One sends almost three times as much as the other:
 
 ```console
-$ cat examples/linear-attention/heads.place.moonlet
+$ cp crates/frontend/python/examples/linear_attention.py .
+$ python linear_attention.py
+heads True True
+gathered True True
+```
+
+Each placement was run for three tokens, and `y` and `S` are the same as with NumPy. This is the model, for one token, and the two placements:
+
+```python
+# one token: S fades, the key and the value are written into it, and the query reads it
+def attention[hidden, head, key, val](
+    x: {hidden},
+    S: {head, key, val},
+    p: Weights[hidden, head, key, val],
+):
+    q = dot(x, p.q, over=hidden)
+    k = dot(x, p.k, over=hidden)
+    v = dot(x, p.v, over=hidden)
+    fade = dot(x, p.fade, over=hidden)
+    unit = k / sqrt(sum(k * k, over=key) + 1e-6)
+    S = S * exp(maximum(fade, 0) * -1)
+    # what S already says about this key is not written again
+    S = S + outer(unit, v - dot(S, unit, over=key))
+    y = dot(dot(S, q, over=key), p.out, over=(head, val))
+    return y, S
+
+
+model = build(attention, {"hidden": 8, "head": 4, "key": 3, "val": 2})
+chips = Topology("chip", node=Level(2, "nvswitch"))
+
 # each chip has half of the heads, and keeps its half of S for the next token
-place attention on G:
-  chip: head
-  chip: S.new.head
-$ moonlet compile examples/linear-attention --place heads -o heads.system.moonlet
-examples/linear-attention: model attention, topology two-chips, placement heads
-$ moonlet show heads.system.moonlet | grep -E 'all_|in all'
-ar1      all_reduce y  hidden:8, 32  among 0 1
-in all   nvswitch ×1, gives 32, makes 32
+heads = Placement(model, chips, {"chip": ["head", "S.new.head"]})
+
+# only the products with the weights are divided, and each gives back a whole value
+products = "p.q.head, p.k.head, p.v.head, p.fade.head, p.out.hidden"
+gathered = Placement(model, chips, {"chip": products, "q, k, v, fade ->": "whole"})
 ```
 
-**Layer by layer.** Only the products with the weights are divided, and each gives back a whole value. This is what comes out if every linear layer is divided by itself:
+`p` has the five weights, as the [whole file](../../crates/frontend/python/examples/linear_attention.py) shows. `S` comes in and goes out, so the result of one token is the input of the next.
 
-```console
-$ cat examples/linear-attention/gathered.place.moonlet
-# only the products with the weights are divided: q, k, v and fade are gathered, and each chip keeps all of S
-place attention on G:
-  chip: p.q.head, p.k.head, p.v.head, p.fade.head, p.out.hidden
-  q, k, v, fade → whole
-$ moonlet compile examples/linear-attention --place gathered -o gathered.system.moonlet
-examples/linear-attention: model attention, topology two-chips, placement gathered
-$ moonlet show gathered.system.moonlet | grep -E 'all_|in all'
-ag1      all_gather q.whole1  head:4 key:3, gives 24, holds 48  among 0 1
-ag2      all_gather k.whole1  head:4 key:3, gives 24, holds 48  among 0 1
-ag3      all_gather v.whole1  head:4 val:2, gives 16, holds 32  among 0 1
-ag4      all_gather fade.whole1  head:4, gives 8, holds 16  among 0 1
-ag5      all_gather y  hidden:8, gives 16, holds 32  among 0 1
-in all   nvswitch ×5, gives 88, makes 176
-```
+## By heads
 
-Both on one page:
+Each chip has half of the heads. `S.new` is the `S` that goes out, and `"S.new.head"` says that each chip keeps its half of it.
 
-```console
-$ moonlet show heads.system.moonlet gathered.system.moonlet --html linear.html
-linear.html: open it in a browser
-```
+<!-- page: linear-heads.html at step 17 -->
 
-<!-- page: linear.html at step 5 -->
+- **step 5**: a `mul` reads `k`, half of the heads.
+- **step 17**: an `add` makes `S.new`. Each chip makes its half, and keeps it.
+- **step 20**: an `all_reduce` adds the two parts of `y`. This is all that the chips send.
 
-- **step 5**: `chip:e1` reads `k`, half of the heads, in the first plan. In the second one, each chip has `k.whole1`, all four heads, and computes the same as the other one.
-- **step 17**: `chip:e12` makes `S.new`. Each chip keeps half of it in the first plan, and all in the second one.
-- **step 20**: the last sum, `nvswitch:ar1`, is all that the first plan sends.
+## Layer by layer
 
-Both give the same values:
+Only the products with the weights are divided, and each gives back a whole value. This is what comes out if every linear layer is divided by itself. `"q, k, v, fade ->": "whole"` means that both chips get all of these four.
 
-```console
-$ moonlet same heads.system.moonlet gathered.system.moonlet --random 1 | grep ^seed
-seed 1: y: looks equal
-seed 1: S.new: looks equal
-```
+<!-- page: linear-gathered.html at step 5 -->
+
+- **step 2**, **step 3**, **step 4** and **step 5**: an `all_gather` joins the halves of `q`, `k`, `v` and `fade`, one after the other.
+- **step 9**: a `div` makes `unit`. From here on, both chips compute the same, with all four heads.
+- **step 17**: an `add` makes `S.new`, all of it on both chips.
+- **step 20**: another `all_gather` joins the halves of `y`.
+
+## What each chip sends for a token
+
+| Placement | What | Numbers | Bytes | Of `S` on each chip |
+|---|---|---|---|---|
+| `heads` | its part of the sum `y` | 8 | 32 | half |
+| `gathered` | its halves of `q`, `k`, `v`, `fade` and `y` | 6 + 6 + 4 + 2 + 4 = 22 | 88 | all |
 
 - **Why:** a head needs nothing from another head until the last product, which sums over them. So dividing by heads leaves one communication.
 - **It depends on the sizes.** With few or small heads and a large `hidden`, gathering can be less.
-- **The compiler does not choose.** It does what the placement says, and `moonlet show` says what that costs.
+- **The compiler does not choose.** It does what the placement says.
 
-The [README of the example](../../examples/linear-attention/README.md) has the whole model, runs it for two tokens, and compares with NumPy.
+The [README of the example](../../examples/linear-attention/README.md) has the same model as a file, and counts the bytes with a command.
