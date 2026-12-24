@@ -4,7 +4,7 @@
 use crate::{CodecError, NumPy};
 use moonlet::error::OpError;
 use moonlet::topology::MemoryLine;
-use moonlet::{InstrRef, Name, SizesError, Type, ValueName};
+use moonlet::{BinaryName, InstrRef, Name, SizesError, Type, ValueName};
 use moonlet_split::{Fingerprint, MachineError};
 use std::io;
 use std::path::PathBuf;
@@ -28,6 +28,17 @@ pub enum Error {
     /// An instruction failed during a run. The reason is what the backend or the transport gave, or an error of this crate.
     #[error("{line}: {reason}")]
     Line { line: InstrRef, reason: Reason },
+    /// Of [`Ready::lanes`](crate::Ready::lanes).
+    #[error("this device cannot compute while it communicates: {0}")]
+    Lanes(Reason),
+    #[error("the transport does not say how lines can communicate at the same time (Transport::lanes)")]
+    NoLanes,
+    #[error("there is no lane for {name}")]
+    NoLane { name: BinaryName },
+    #[error("the topology says how large the memory {memory} is, and a run that computes while it communicates does not check whether the values fit then. Run the lines one after the other")]
+    OverlapMemory { memory: Name },
+    #[error("the backend '{backend}' has memory of its own, and only values in the memory of the host can be used while others are sent. Run the lines one after the other")]
+    OverlapStore { backend: String },
     #[error("a loop without lines")]
     NoRounds,
     /// A line inside of a loop failed. `round` begins at 0.

@@ -36,6 +36,9 @@ pub enum TcpError {
     /// The devices are at different instructions.
     #[error("device {device} sent its message for {theirs} while this device is at {here}: the devices do not communicate in the same order")]
     Order { device: usize, theirs: String, here: Box<InstrRef> },
+    /// One device overlaps its lines, and another one does not.
+    #[error("device {device} does its lines one after the other, but this device computes while it communicates: start all devices in the same way")]
+    NoLanes { device: usize },
     #[error("device {device} sent {found} bytes instead of {expected}")]
     Length { device: usize, found: usize, expected: usize },
     #[error("there is no connection to device {device}")]

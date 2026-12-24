@@ -63,6 +63,17 @@ impl<'s> Memories<'s> {
     }
 }
 
+/// An error if what a line has made does not have the shapes of the pieces of this device.
+pub(crate) fn fits(i: &Instr, made: &[Tensor], machine: &Machine) -> Result<(), Reason> {
+    for (out, x) in i.outs().zip(made) {
+        let want = machine.local_shape(&out.ty)?;
+        if x.shape() != want {
+            return Err(Error::Shape { found: x.shape().to_vec(), expected: want }.into());
+        }
+    }
+    Ok(())
+}
+
 impl<'a> Held<'a> {
     /// All values, for [`Memories::keep`].
     pub fn end(self) -> (HashMap<ValueName, Tensor>, HashMap<ValueName, View>) {
@@ -83,14 +94,8 @@ impl<'a> Held<'a> {
 
     /// Stores what a line has made.
     pub fn keep(&mut self, i: &'a Instr, made: Vec<Tensor>, machine: &Machine) -> Result<(), Reason> {
-        for (out, x) in i.outs().zip(made) {
-            let want = machine.local_shape(&out.ty)?;
-            if x.shape() != want {
-                return Err(Error::Shape { found: x.shape().to_vec(), expected: want }.into());
-            }
-            self.put(out, x, machine)?;
-        }
-        Ok(())
+        fits(i, &made, machine)?;
+        i.outs().zip(made).try_for_each(|(out, x)| self.put(out, x, machine))
     }
 
     /// `x` has the shape of the local piece.

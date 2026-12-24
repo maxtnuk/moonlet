@@ -13,7 +13,7 @@ mod stored;
 mod view;
 
 pub use device::{Buffer, Device, Store};
-pub(crate) use held::{Held, Memories};
+pub(crate) use held::{fits, Held, Memories};
 pub use share::Share;
 pub(crate) use stored::Stored;
 pub use view::{Along, View};

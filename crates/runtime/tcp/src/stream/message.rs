@@ -34,6 +34,8 @@ pub enum Fault {
     Late,
     /// The other side is gone.
     Closed,
+    /// The run has ended somewhere else, for this reason.
+    Over(String),
     /// The other side sent something that does not belong here.
     Wrong(&'static str),
 }
@@ -44,6 +46,7 @@ impl Fault {
         match self {
             Fault::Closed => TcpError::Closed { device },
             Fault::Late => TcpError::Late { device },
+            Fault::Over(reason) => TcpError::Stopped { reason: reason.clone() },
             Fault::Wrong(what) => TcpError::Unexpected { device, what },
         }
     }

@@ -6,6 +6,7 @@ use super::steps::carried as stays_here;
 use super::talk::{round, Talk};
 use super::uses::last_uses_inside;
 use super::Watch;
+use crate::exchange::Net;
 use crate::store::{Held, Memories};
 use crate::{block, whole_shape, Block, Compute, Device, Error, Format, Inputs, PlaceError, Reason, Share, Tensor, Transport};
 use moonlet::ops::Kind;
@@ -91,12 +92,13 @@ impl<'a> Ready<'a> {
         // the next run needs an input that stays
         last.extend(carry.iter().filter(|(v, from)| v == from).map(|(v, _)| (*v, self.program.steps.len())));
         let mut held = memory.held(there)?;
+        let mut net = Net::One(transport);
         let around = Around { machine: &self.program.machine, values: &self.values, rounds: &[] };
         for (k, s) in self.program.steps.iter().enumerate() {
             watch.before(k);
             let line = Line { id: s.id(), instr: &s.placed.instr, step: Some(s) };
             let failed = |reason| Error::Line { line: s.id(), reason };
-            let made = if skip.contains(&&line.instr.out.name) { None } else { self.line(&line, around, &|v| last[v] == k, &mut held, transport).map_err(failed)? };
+            let made = if skip.contains(&&line.instr.out.name) { None } else { self.line(&line, around, &|v| last[v] == k, &mut held, &mut net).map_err(failed)? };
             match made {
                 Some(made) => {
                     watch.after(k, &made).map_err(Error::Watch)?;
@@ -119,7 +121,7 @@ impl<'a> Ready<'a> {
 
     /// The values that a line makes on this device: an empty list for the sending side of a `send`, and `None` if they are among the `held` ones
     /// already. `done` says whether nobody needs a value after this line.
-    fn line(&self, line: &Line<'a>, around: Around, done: &dyn Fn(&ValueName) -> bool, held: &mut Held<'a>, transport: &mut dyn Transport) -> Result<Option<Vec<Tensor>>, Reason> {
+    pub(super) fn line(&self, line: &Line<'a>, around: Around, done: &dyn Fn(&ValueName) -> bool, held: &mut Held<'a>, net: &mut Net) -> Result<Option<Vec<Tensor>>, Reason> {
         let (i, machine) = (line.instr, around.machine);
         match i.op.kind() {
             Kind::Load { source, .. } => {
@@ -147,8 +149,11 @@ impl<'a> Ready<'a> {
                 let formats = i.outs().map(|o| Format::on(self.backend, &o.ty)).collect::<Result<Vec<_>, _>>()?;
                 round(backend.run_over(&c, inputs)?, &formats).map(Some)
             }
-            Kind::Loop { .. } => self.rounds(i, around, done, held, transport).map(|()| None),
-            _ => Talk::new(self, line, around)?.run(&mut |v| held.get(v), transport).map(Some),
+            Kind::Loop { .. } => self.rounds(i, around, done, held, net).map(|()| None),
+            _ => {
+                let talk = Talk::new(self, line, around)?;
+                net.with(&line.id.binary, |net| talk.run(&mut |v| held.get(v), net)).map(Some)
+            },
         }
     }
 
@@ -156,7 +161,7 @@ impl<'a> Ready<'a> {
     ///
     /// The place for a result that the rounds make together is found once, before the first round. The line that makes a piece writes it there. What
     /// a loop carries is not copied: after a round, the name of the carried value means what the round has yielded.
-    fn rounds(&self, i: &'a Instr, around: Around, done: &dyn Fn(&ValueName) -> bool, held: &mut Held<'a>, transport: &mut dyn Transport) -> Result<(), Reason> {
+    fn rounds(&self, i: &'a Instr, around: Around, done: &dyn Fn(&ValueName) -> bool, held: &mut Held<'a>, net: &mut Net) -> Result<(), Reason> {
         let (Kind::Loop { rounds, carry }, Some(body)) = (i.op.kind(), i.bodies.first()) else { return Err(Error::NoRounds.into()) };
         let (carried, last) = (i.carried(), last_uses_inside(i));
         let read = |v: &ValueName| body.yields.contains(v) || body.lines.iter().any(|p| p.instr.reads().contains(&v));
@@ -188,7 +193,7 @@ impl<'a> Ready<'a> {
             for (k, p) in body.lines.iter().enumerate() {
                 let line = Line::inside(self.program, p);
                 let failed = |reason| Error::Round { name: rounds.name.clone(), round: rounds.first + n, line: line.id.clone().into(), reason };
-                if let Some(made) = self.line(&line, inside, &|v| last.get(v) == Some(&k), held, transport).map_err(failed)? {
+                if let Some(made) = self.line(&line, inside, &|v| last.get(v) == Some(&k), held, net).map_err(failed)? {
                     held.keep(line.instr, made, &machine).map_err(failed)?;
                 }
                 held.retain(|v| last.get(v).is_none_or(|l| *l > k));
@@ -318,7 +323,7 @@ program
         let ready = Ready::unchecked(&p, 4, &backend, Inputs::Folder(Path::new("")));
         let around = Around { machine: &p.machine, values: &ready.values, rounds: &[] };
         let line = Line { id: p.steps[1].id(), instr: &p.steps[1].placed.instr, step: Some(&p.steps[1]) };
-        ready.line(&line, around, &|_| false, &mut held, &mut net).unwrap();
+        ready.line(&line, around, &|_| false, &mut held, &mut Net::One(&mut net)).unwrap();
         assert_eq!(net.0, want.iter().map(|(d, x)| (d.to_vec(), x.to_vec())).collect::<Vec<_>>());
     }
 }
