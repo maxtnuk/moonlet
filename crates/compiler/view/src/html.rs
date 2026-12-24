@@ -76,7 +76,7 @@ fn title(plans: &[Plan]) -> Html {
 fn about(p: &Plan) -> String {
     let (count, device) = (p.levels.iter().map(|l| l.count).product::<usize>(), p.levels.last().map_or("device", |l| l.name));
     let levels: Vec<_> = p.levels.iter().map(|l| format!("{} {}s", l.count, l.name)).collect();
-    format!("{count} {device}s: {}. {} lines", levels.join(" × "), p.lines.len())
+    format!("{count} {device}s: {}. {} lines", levels.join(" × "), p.lines.iter().filter(|l| l.r#loop.is_none()).count())
 }
 
 /// The script fills the lists, since what is in them depends on the clocks that all plans have.

@@ -13,13 +13,28 @@ function el(name, given = {}, ...inside) {
   return e;
 }
 
-// into how many pieces an axis is divided
-for (const D of DATA) for (const v of D.values) for (const a of v.axes) a.pieces = a.over.reduce((n, d) => n * D.digits[d][1], 1);
+/** What device `d` has of a digit in these rounds, and how many there are of it. */
+function digit(D, name, rounds, d = 0) {
+  if (D.digits[name]) { const [step, count] = D.digits[name]; return [Math.floor(d / step) % count, count]; }
+  const [at, n] = rounds.find(([at]) => D.lines[at].loop.name === name);
+  return [n, D.lines[at].loop.count];
+}
+
+for (const D of DATA) {
+  // `m1₃` is m1 in round 3, as in the text about loops, and `e2₃,₀` of a loop inside of that round
+  const low = rounds => rounds.map(([at, n]) => [...`${n + D.lines[at].loop.first}`].map(x => '₀₁₂₃₄₅₆₇₈₉'[x]).join('')).join(',');
+  for (const v of D.values) {
+    v.base = v.name;
+    v.name += low(v.rounds);
+    for (const a of v.axes) a.pieces = a.over.reduce((n, name) => n * digit(D, name, v.rounds)[1], 1);
+  }
+  for (const l of D.lines) l.at += low(l.rounds);
+}
 
 // ---- the state of the page. Every plan has its own besides.
 
 const some = key => new Set(DATA.flatMap(D => D.lines.map(l => l[key])).filter(x => x !== null));
-const COLOURS = { piece: [`piece of ${DATA.find(D => D.along)?.along}`, some('piece')], layer: ['layer', some('layer')], kind: ['kind of work', new Set(['a', 'b'])] };
+const COLOURS = { piece: [DATA.some(D => D.along) ? `piece of ${DATA.find(D => D.along).along}` : 'round', some('piece')], layer: ['layer', some('layer')], kind: ['kind of work', new Set(['a', 'b'])] };
 const T = {
   // a place in `CLOCKS`: the one that is drawn, and one below it or -1
   clock: 0, other: -1,

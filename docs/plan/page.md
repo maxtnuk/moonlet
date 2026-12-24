@@ -57,7 +57,7 @@ A click on a value opens them, and they can stay open while the time goes on:
 
 ## Limits
 
-- Loops are written out, round by round. A plan with more than 10000 lines is refused.
-- [Loops over pieces](loops.md), named programs, and values in a memory other than the default one are refused too, with the reason.
+- Every round of a loop is drawn: `a₃` is the `a` of [round 3](../placements/loops.md#rounds-that-overlap). More than 10000 lines are refused.
+- Named programs, and values in a memory other than the default one, are refused with the reason.
 - Every device that has another piece is drawn by itself. With 128 devices, the page is long.
 - A plan with an instruction of your own is [drawn from Rust](../extending/communication.md).

@@ -121,6 +121,9 @@ function words(v, has) {
 
 // ---- one line of the plan
 
+/** `round 3 of i:0..7` */
+const where = rounds => rounds.map(([at, n]) => { const { name, first, count } = D.lines[at].loop; return `round ${n + first} of ${name}:${first}..${first + count - 1}`; }).join(', ');
+
 function details() {
   const box = $('details'), k = S.open;
   box.hidden = k === null;
@@ -147,7 +150,7 @@ function details() {
   const device = clock().rows[S.row]?.devices.find(d => l.devices.includes(d)) ?? l.devices[0];
   const figure = l.does === 'comm' ? exchange(l, device) : calculation(l, device);
   box.replaceChildren(
-    el('div', { className: 'top' }, el('h2', {}, v.name), el('button', { type: 'button', onclick: shut }, 'Close')), el('p', { className: 'type' }, `${v.name} : ${v.type}`),
+    el('div', { className: 'top' }, el('h2', {}, v.name), el('button', { type: 'button', onclick: shut }, 'Close')), el('p', { className: 'type' }, `${v.base} : ${v.type}`, v.rounds.length ? `, ${where(v.rounds)}` : '', v.later ? `. After the loop it is ${v.later}` : ''),
     of, holders(k),
     el('h2', { className: 'next' }, `${l.at}${[l.layer !== null && `, layer ${l.layer}`, l.piece !== null && `, piece ${l.piece}`].filter(Boolean).join('')}`), figure ?? '', el('pre', {}, l.text), dl);
   if (l.why) box.append(el('h2', { className: 'next' }, 'Why it communicates'), el('pre', { className: 'why' }, l.why));

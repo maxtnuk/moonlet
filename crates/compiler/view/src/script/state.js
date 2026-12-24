@@ -12,27 +12,34 @@ const MADE = new Map(D.lines.flatMap((l, i) => l.makes.map(k => [k, i])));
 const READ = D.values.map(() => []);
 D.lines.forEach((l, i) => new Set(l.reads).forEach(k => READ[k].push(i)));
 const RETURNED = new Set(D.returns);
-const loaded = k => D.lines[MADE.get(k)]?.does === 'load';
+/** What a loop loads is gone after the round, like all that is made there. */
+const loaded = k => D.lines[MADE.get(k)]?.does === 'load' && !D.values[k].rounds.length;
+/** The rounds that yield a value. */
+const YIELDED = D.values.map(() => []);
+D.lines.forEach((l, i) => l.loop?.yields.forEach((all, n) => all.forEach(k => YIELDED[k].push([i, n]))));
 
 /**
  * From when to when the values of a device are there. `made`: when it is ready. A value that was loaded stays, and comes out of the shelf
- * while a line reads it.
+ * while a line reads it. What a loop puts together has its place from the first round on, and what a round yields is there until the round is over.
  */
 function lives(c, r, d) {
-  const out = [];
+  const out = [], drawn = new Set(r.lanes.flatMap(l => l.spans.map(s => s.i)));
   D.values.forEach((_, k) => {
     if (!shareOf(d, k)) return;
-    const reads = READ[k].filter(i => r.when.has(i)).map(i => r.when.get(i)).filter(([a, b]) => b > a);
+    const times = READ[k].filter(i => r.when.has(i)).map(i => [...r.when.get(i), i]).filter(([a, b]) => b > a);
     if (loaded(k)) {
       let last = null;
-      for (const [a, b] of reads.sort((x, y) => x[0] - y[0])) {
+      for (const [a, b] of times.filter(([, , i]) => drawn.has(i)).sort((x, y) => x[0] - y[0])) {
         if (last && a <= last.end) last.end = Math.max(last.end, b);
         else out.push(last = { k, from: a, made: a, end: b });
       }
       return;
     }
-    const [from, made] = r.when.get(MADE.get(k)) ?? [0, 0];
-    const end = RETURNED.has(k) ? Infinity : Math.max(made, ...reads.map(x => x[1]));
+    // of a loop that was measured as one line, only what is needed after it can be shown
+    const maker = MADE.get(k), whole = D.lines[maker].rounds.map(([at]) => r.when.get(at)).find(x => x);
+    if (!r.when.has(maker) && whole && !times.length && !RETURNED.has(k)) return;
+    const [from, made] = r.when.get(maker) ?? whole ?? [0, 0];
+    const end = RETURNED.has(k) ? Infinity : Math.max(made, ...times.map(x => x[1]), ...YIELDED[k].map(([at, n]) => r.ends.get(at)[n]));
     if (end > from) out.push({ k, from, made, end });
   });
   return out.sort((x, y) => x.from - y.from || x.k - y.k);
@@ -48,11 +55,11 @@ function scale() {
 }
 
 /** A value on some devices that do the same. The piece of the first one is strong, those of the others are pale. */
-function drawing(k, devices, grown = 1) {
+function drawing(k, devices, grown = 1, side = null) {
   const has = [...new Set(devices.map(d => shareOf(d, k)).filter(Boolean))], parts = has.filter(h => h.part);
   const seen = new Set(), regions = has.filter(h => !seen.has(String(h.cells)) && seen.add(String(h.cells))).map((h, n) => ({ cells: h.cells, pale: n > 0 }));
   return picture(D.values[k], regions, {
-    scale: scale(), cap: LONG * 1.3, least: 6, fill: colour(D.lines[MADE.get(k)])[0], grown,
+    scale: scale(), cap: LONG * 1.3, least: 6, fill: colour(D.lines[MADE.get(k)])[0], grown, side,
     sheets: parts.length ? { of: parts[0].part[1], own: parts.flatMap(added) } : null,
   }).svg;
 }
@@ -140,6 +147,13 @@ function build() {
 /** Builds the cards again, and draws the moment. */
 function layout() { build(); moment(); }
 
+/** How many rounds of a loop are over, and the axis of its result that they fill: null for a sum over the rounds. */
+function filled(r, k) {
+  const l = D.lines[MADE.get(k)], carries = l.loop.yields[0].length - l.makes.length, part = D.values[l.loop.yields[0][carries + l.makes.indexOf(k)]];
+  const side = part.axes.findIndex(a => a.over.includes(l.loop.name));
+  return { over: c => r.ends.get(MADE.get(k)).filter(b => b > 0 && b <= c).length, count: l.loop.count, side: side < 0 ? null : side };
+}
+
 /** How far a line is, from 0 to 1. */
 const far = ([a, b]) => b > a ? Math.min(1, Math.max(0, (T.now - a) / (b - a))) : 1;
 
@@ -180,16 +194,19 @@ function moment() {
       const by = active.filter(i => D.lines[i].reads.includes(x.k)), making = T.now < x.made && !loaded(x.k), maker = MADE.get(x.k);
       if (!loaded(x.k)) bytes += shareOf(d, x.k).bytes;
       if (loaded(x.k)) read.add(x.k);
-      const p = making ? far([x.from, x.made]) : 1, talks = D.lines[maker].does === 'comm';
+      const talks = D.lines[maker].does === 'comm', loop = making && D.lines[maker].loop && r.ends.get(maker).at(-1) > 0 ? filled(r, x.k) : null, over = loop?.over(T.now);
+      // a sum is as large after one round as after all
+      const p = !making ? 1 : !loop ? far([x.from, x.made]) : loop.side === null ? Math.min(1, over) : over / loop.count;
       const tags = [];
-      if (making) tags.push(`${talks ? 'arrives' : 'is made'} ${Math.floor(p * 100)} %`);
+      if (loop) tags.push(`${over} of ${loop.count} rounds`);
+      else if (making) tags.push(`${talks ? 'arrives' : 'is made'} ${Math.floor(p * 100)} %`);
       if (by.some(i => D.lines[i].does !== 'comm')) tags.push('is read');
       if (by.some(i => D.lines[i].does === 'comm')) tags.push('is sent');
       const chosen = S.line !== null && active.includes(S.line) && (by.includes(S.line) || making && maker === S.line);
       const { x: X, y: Y, w, h } = x.slot;
       const g = shape(card.svg, 'g', { class: `tile${tags.length ? ' busy' : ''}${chosen ? ' of' : ''}${S.open === x.k || T.open && T.open.plan !== plan && T.open.name === base(x.k) ? ' open' : ''}`, 'data-value': x.k, tabindex: 0, role: 'button', 'aria-label': `${D.values[x.k].name}: ${tags.join(', ') || 'waits to be read'}` });
       shape(g, 'rect', { x: X + 0.75, y: Y + 0.75, width: w + 6, height: h + 31, rx: 4, class: 'back' });
-      const s = drawing(x.k, card.devices, p);
+      const s = drawing(x.k, card.devices, p, loop?.side);
       s.setAttribute('x', X + 4); s.setAttribute('y', Y + 4 + h - +s.getAttribute('height'));
       g.append(s);
       shape(g, 'text', { x: X + 4, y: Y + h + 15, class: 'name' }, cutName(D.values[x.k].name, Math.floor(w / NAME)));

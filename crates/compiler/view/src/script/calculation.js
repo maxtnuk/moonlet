@@ -1,14 +1,14 @@
 // What a line does with the shapes: what it reads and makes, or who gives what to whom.
 
 /** Which piece of an axis that is divided over these digits a device has. */
-function piece(d, over) {
-  return over.reduce(([k, of], name) => { const [step, count] = D.digits[name]; return [k * count + Math.floor(d / step) % count, of * count]; }, [0, 1]);
+function piece(d, over, rounds) {
+  return over.reduce(([k, of], name) => { const [n, count] = digit(D, name, rounds, d); return [k * count + n, of * count]; }, [0, 1]);
 }
-function readBy(d, [value, axes]) {
+function readBy(d, [value, axes], rounds) {
   const v = D.values[value];
   if (!axes.length) return v.has.find(h => h.devices.includes(d))?.cells ?? v.axes.map(a => [0, a.size ?? 1]);
   return v.axes.map(a => {
-    const [k, of] = piece(d, axes.find(x => x[0] === a.name)?.[1] ?? []), each = (a.size ?? 1) / of;
+    const [k, of] = piece(d, axes.find(x => x[0] === a.name)?.[1] ?? [], rounds), each = (a.size ?? 1) / of;
     return [k * each, (k + 1) * each];
   });
 }
@@ -16,8 +16,10 @@ function readBy(d, [value, axes]) {
 /** The shapes that a line reads and makes on one device. */
 function calculation(l, d) {
   const fill = colour(l)[0], box = el('div', { className: 'figure' });
-  const reads = (l.operands.length ? l.operands : l.reads.map(k => [k, []])).map(o => ({ v: D.values[o[0]], cells: readBy(d, o) }));
-  const makes = l.makes.map(k => ({ v: D.values[k], cells: D.values[k].has.find(h => h.devices.includes(d))?.cells })).filter(m => m.cells);
+  // a loop puts together what its rounds yield, after what it carries
+  const pieces = l.loop && l.loop.yields.map(all => all[all.length - l.makes.length]).filter(k => k !== undefined);
+  const reads = (pieces || !l.operands.length ? (pieces ?? l.reads).map(k => [k, []]) : l.operands).map(o => ({ v: D.values[o[0]], cells: readBy(d, o, l.rounds) }));
+  const makes = (l.loop ? l.makes.slice(0, 1) : l.makes).map(k => ({ v: D.values[k], cells: D.values[k].has.find(h => h.devices.includes(d))?.cells })).filter(m => m.cells);
   if (!makes.length) return null;
   const made = new Set(makes.flatMap(m => m.v.axes.map(a => a.name)));
   const gone = [...new Set(reads.flatMap(r => r.v.axes.map(a => a.name)))].filter(n => !made.has(n));
@@ -35,7 +37,7 @@ function calculation(l, d) {
   }
   const list = el('table', { className: 'shapes' });
   const line = (what, r) => list.append(el('tr', {}, el('td', { className: 'quiet' }, what), el('td', {}, el('code', {}, r.v.name)), el('td', {}, sizes(r.v, r.cells))));
-  reads.slice(0, 8).forEach(r => line('reads', r));
+  reads.slice(0, 8).forEach(r => line(l.loop ? 'yielded' : 'reads', r));
   makes.forEach(r => line('makes', r));
   box.append(list);
   return box;

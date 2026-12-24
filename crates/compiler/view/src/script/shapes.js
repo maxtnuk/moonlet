@@ -51,7 +51,7 @@ const room = (a, least) => {
  * One value. `regions` are the cells that are filled: `{ cells: [[from, to] for every axis], label }`. An empty list leaves the outline.
  * `sheets` is `{ of, own }` for a part of a sum: so many copies of the whole size that have to be added, of which `own` are filled.
  */
-function picture(v, regions, { most = 96, high = 60, least = 7, fill, made = true, sheets = null, labels = false, never = false, named = '', rooms = {}, scale: given = null, cap = Infinity, grown = 1 } = {}) {
+function picture(v, regions, { most = 96, high = 60, least = 7, fill, made = true, sheets = null, labels = false, never = false, named = '', rooms = {}, scale: given = null, cap = Infinity, grown = 1, side = null } = {}) {
   const at = drawn(v.axes), axis = k => k === null ? null : v.axes[k];
   const [down, across, deep] = [axis(at.down), axis(at.across), axis(at.deep)];
   const size = a => a ? wholeOf(a) : 0;
@@ -94,7 +94,7 @@ function picture(v, regions, { most = 96, high = 60, least = 7, fill, made = tru
     if (cut) solid(all(at.across), all(at.down), all(at.deep), s, { fill, 'fill-opacity': 0.18, stroke: 'none' });
     for (const r of regions) {
       // while it is made, it fills up along the first side that is drawn
-      const along = at.down ?? at.across, cells = k => part(k, k === null ? null : k === along && grown < 1 ? [r.cells[k][0], r.cells[k][0] + (r.cells[k][1] - r.cells[k][0]) * grown] : r.cells[k]);
+      const along = side ?? at.down ?? at.across, cells = k => part(k, k === null ? null : k === along && grown < 1 ? [r.cells[k][0], r.cells[k][0] + (r.cells[k][1] - r.cells[k][0]) * grown] : r.cells[k]);
       if (grown < 1) { const own = k => part(k, k === null ? null : r.cells[k]); solid(own(at.across), own(at.down), own(at.deep), s, { fill: 'none', stroke: fill, 'stroke-width': 1.2, 'stroke-dasharray': '3 2' }); }
       solid(cells(at.across), cells(at.down), cells(at.deep), s, made ? { fill: ink, 'fill-opacity': r.pale ? 0.3 : 0.85, stroke: sheets ? fill : 'var(--surface)', 'stroke-width': 0.8 } : { fill: 'none', stroke: fill, 'stroke-width': 1.5 });
       if (r.label) {

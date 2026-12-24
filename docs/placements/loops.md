@@ -6,7 +6,7 @@ With `--loops`, a `repeat` is written once, as a loop ([SPEC 1.7](../../SPEC.md#
 |---|---|---|
 | layers | `loop l:4 carry x@l=x → …` | accept it everywhere, and write it out again where they need to |
 | tokens, if only the last value is used | the same with a counter, `S@l.count=…` | the same |
-| tokens, with a value for each of them | the same with a counter, and results in pieces, `{tok:5/l, …}` | `moonlet build` and the [page of a plan](../plan/page.md) refuse it, as *a loop over pieces*. All other commands accept it |
+| tokens, with a value for each of them | the same with a counter, and results in pieces, `{tok:5/l, …}` | `moonlet build` refuses it, as *a loop over pieces*. All other commands accept it |
 
 So for executables of a model that returns something for each token, compile it without `--loops`. No option writes only the layers as a loop. Two files from the same model can be [compared](../comparing/plans.md).
 
@@ -62,4 +62,25 @@ mlp: model mlp, topology one-node, placement rounds
 - `moonlet check --memory` counts what is in the memories then, and [`moonlet show`](../commands/show.md#what-the-tables-say) names it: `q 2×64` is the `q` of two rounds.
 - Without `--loops`, and in Python, the pieces are written out. They can overlap whatever `ahead` says, and a warning says that it changes nothing.
 
-The plan says it too, as `loop i:4 ahead=1`. The exact order is in [SPEC 1.7](../../SPEC.md#17-loops-provisional).
+Two larger layers in a browser: round by round, with `ahead=2`, and written out. The times are from [made-up speeds](../cost.md#the-constants), not measured:
+
+```console
+$ cp -r ../examples/pieces net
+$ printf 'place net on G:\n  chip: ffn\n  time: tok:4 ahead=0\n' > net/zero.place.moonlet
+$ printf 'place net on G:\n  chip: ffn\n  time: tok:4 ahead=2\n' > net/two.place.moonlet
+$ moonlet compile net --place zero --loops -o one-by-one.system.moonlet
+net: model net, topology two-chips, placement zero
+$ moonlet compile net --place two --loops -o ahead.system.moonlet
+net: model net, topology two-chips, placement two
+$ moonlet compile net --place four -o written-out.system.moonlet
+net: model net, topology two-chips, placement four
+$ moonlet show one-by-one.system.moonlet ahead.system.moonlet written-out.system.moonlet --html rounds.html --constants ../crates/compiler/cost/example.constants
+rounds.html: open it in a browser
+```
+
+<!-- page: rounds.html -->
+
+- **16 µs**: `nvswitch:ar1@0` adds round 0. In the second plan, the chips compute `chip:m1@0` of round 1 meanwhile. In the first one they wait.
+- **93 µs**: written out, `nvswitch:ar1_i3@0` of layer 0 is on its way while the chips compute `chip:m1_i2@1` of layer 1. A loop has to end before the next one begins.
+
+The plan says `ahead` too, as `loop i:4 ahead=1`. The exact order is in [SPEC 1.7](../../SPEC.md#17-loops-provisional).
