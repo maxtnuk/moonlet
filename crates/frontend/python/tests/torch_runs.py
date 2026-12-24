@@ -2129,6 +2129,111 @@ for how in ["columns", "columns, copied", "columns, functional", "turned", "turn
     case(f"not contiguous/{how}", "product", not_contiguous, how=how)
 
 
+def scattered_sum(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    """The system adds up s in an `all_reduce`, and then each device goes on with its rows of it."""
+    x, w = rand(1, 6, 4), rand(2, 4, 8)
+    (a, sa), (b, sb) = piece(x, 1, k, 2), piece(w, 0, k, 2)
+    log.input("x", a, sa)
+    log.input("w", b, sb)
+    s, own = a @ b, torch.empty(3, 8)
+    right = unseen(torch.mm)(x, w)
+    lists = (
+        "list",
+        "in another order",
+        "one rank gives them in another order",
+        "each alone",
+        "columns of a larger tensor",
+        "into columns of a larger tensor",
+    )
+    rows = list(s.chunk(2)) if how in lists else []
+    match how:
+        case "list" | "one rank gives them in another order" | "in another order":
+            exchanged = how == "in another order" or how != "list" and k == 1
+            dist.reduce_scatter(own, rows[::-1] if exchanged else rows)
+        case "functional":
+            own = fc.reduce_scatter_tensor(s, "sum", 0, dist.group.WORLD)
+        case "async":
+            dist.reduce_scatter_tensor(own, s, async_op=True).wait()
+        case "async, used before wait":
+            work = dist.reduce_scatter_tensor(own, s, async_op=True)
+            early = own * 1.0
+            work.wait()
+            own = early
+        case "async, written before wait":
+            work = dist.reduce_scatter_tensor(own, s, async_op=True)
+            s.zero_()
+            work.wait()
+        case "max":
+            dist.reduce_scatter_tensor(own, s, op=dist.ReduceOp.MAX)
+        case "after the sum":
+            dist.all_reduce(s)
+            dist.reduce_scatter_tensor(own, s)
+        case "each alone":
+            alone = [dist.new_group([r]) for r in range(2)]
+            dist.reduce_scatter(own, [rows[k]], group=alone[k])
+        case "columns of a larger tensor":
+            dist.reduce_scatter(own, [torch.cat([r, r], 1)[:, :8] for r in rows])
+        case "into columns of a larger tensor":
+            whole = torch.zeros(3, 9)
+            dist.reduce_scatter(whole[:, :8], rows)
+            own = whole[:, :8]
+        case "turned on one rank":
+            dist.reduce_scatter_tensor(own, s if k == 0 else (b.t() @ a.t()).t())
+        case "one rank skips":
+            if k == 0:
+                dist.reduce_scatter_tensor(own, s)
+        case _:
+            dist.reduce_scatter_tensor(own, s)
+    y = F.silu(own)
+    if how == "no gather":
+        log.result(y)
+        return y, unseen(F.silu)(right)
+    y = gather(y, 0)
+    log.result(y)
+    return y, unseen(F.silu)(right)
+
+
+for how in [
+    "tensor",
+    "list",
+    "functional",
+    "async",
+    "async, used before wait",
+    "async, written before wait",
+    "in another order",
+    "one rank gives them in another order",
+    "max",
+    "after the sum",
+    "each alone",
+    "columns of a larger tensor",
+    "into columns of a larger tensor",
+    "turned on one rank",
+    "one rank skips",
+    "no gather",
+]:
+    case(f"scattered/{how}", "sum-in-pieces", scattered_sum, how=how)
+
+
+def scattered_and_gathered(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    """Both together are an `all_reduce`."""
+    x, w = rand(1, 6, 4), rand(2, 4, 8)
+    (a, sa), (b, sb) = piece(x, 1, k, 2), piece(w, 0, k, 2)
+    log.input("x", a, sa)
+    log.input("w", b, sb)
+    own, parts = torch.empty(3, 8), [torch.empty(3, 8) for _ in range(2)]
+    dist.reduce_scatter_tensor(own, a @ b)
+    dist.all_gather(parts, own)
+    if how == "gathered twice":
+        dist.all_gather(parts, own)
+    y = torch.cat(parts[::-1] if how == "in another order" else parts)
+    log.result(y)
+    return y, unseen(torch.mm)(x, w)
+
+
+for how in ["right", "gathered twice", "in another order"]:
+    case(f"scattered and gathered/{how}", "product", scattered_and_gathered, how=how)
+
+
 def one_rank(rank: int, name: str, folder: str) -> None:
     warnings.simplefilter("ignore")
     torch.set_num_threads(1)

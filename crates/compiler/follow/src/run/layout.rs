@@ -7,8 +7,9 @@
 //!
 //! Gloo says nothing then, and the numbers are wrong. It is right if all ranks have their cells in one order, such as `w.t()` on every rank, and
 //! for everything that is a copy: `all_gather`, and the functions of `torch.distributed._functional_collectives`. Of what is not understood here,
-//! `reduce`, `broadcast`, `scatter`, `reduce_scatter` and `all_to_all_single` have the same mistake.
+//! `reduce`, `broadcast`, `scatter` and `all_to_all_single` have the same mistake.
 
+use crate::log::Tensor;
 use crate::run::{Run, Started};
 
 /// How far the next cell is in each dimension with several, or `None` if there are gaps. Without `strides`, the cells stand in their order.
@@ -27,22 +28,48 @@ fn steps(shape: &[usize], strides: Option<&[usize]>) -> Option<Vec<usize>> {
     Some(all.into_iter().map(|x| x.0).collect())
 }
 
+/// The dimensions with several cells, from the one whose cells are nearest to each other. `None` if one row stands for several.
+fn order(shape: &[usize], strides: Option<&[usize]>) -> Option<Vec<usize>> {
+    let Some(strides) = strides else { return Some((0..shape.len()).rev().filter(|k| shape[*k] > 1).collect()) };
+    let mut all: Vec<usize> = (0..shape.len()).filter(|k| shape[*k] > 1).collect();
+    all.sort_by_key(|k| strides[*k]);
+    all.iter().all(|k| strides[*k] > 0).then_some(all)
+}
+
 impl Started {
-    fn steps(&self) -> Option<Vec<usize>> {
-        let t = self.sent.as_ref()?;
-        steps(&t.shape, self.strides.iter().find(|s| s.0 == t.id).map(|s| &s.1[..]))
+    fn strides_of(&self, t: &Tensor) -> Option<&[usize]> {
+        self.strides.iter().find(|s| s.0 == t.id).map(|s| &s.1[..])
     }
 }
 
 impl Run<'_> {
     /// Whether this exchange can give wrong numbers because of where the cells are. A log that says nothing of it has nothing to look at.
-    pub(super) fn scrambled(&self, calls: &[(usize, usize)]) -> bool {
+    fn scrambled(&self, calls: &[(usize, usize)]) -> bool {
         let all: Vec<&Started> = calls.iter().map(|(r, k)| &self.ranks[*r].started[*k]).collect();
-        if all.len() < 2 || all[0].call.op != "c10d::allreduce_" || all.iter().all(|s| s.strides.is_empty()) {
+        if all.len() < 2 || all.iter().all(|s| s.strides.is_empty()) {
             return false;
         }
-        let first = all[0].steps();
-        first.is_none() || all.iter().any(|s| s.steps() != first)
+        let same = |all: Vec<Option<Vec<usize>>>| all[0].is_some() && all.iter().all(|x| *x == all[0]);
+        let given = |s: &&Started| s.spread.iter().flat_map(|x| &x.sent).cloned().collect::<Vec<_>>();
+        !match all[0].call.op.as_str() {
+            "c10d::allreduce_" => same(all.iter().map(|s| s.sent.as_ref().and_then(|t| steps(&t.shape, s.strides_of(t)))).collect()),
+            // it copies what it is given into one tensor without gaps, which keeps the order of the dimensions
+            "c10d::_reduce_scatter_base_" => same(all.iter().flat_map(|s| given(s).iter().map(|t| order(&t.shape, s.strides_of(t))).collect::<Vec<_>>()).collect()),
+            // and here in the order of the tensor that it writes to
+            "c10d::reduce_scatter_" => {
+                let made = all.iter().all(|s| s.targets.iter().all(|t| steps(&t.shape, s.strides_of(t)).is_some()));
+                made && same(all.iter().flat_map(|s| given(s).iter().chain(&s.targets).map(|t| order(&t.shape, s.strides_of(t))).collect::<Vec<_>>()).collect())
+            }
+            _ => true,
+        }
+    }
+
+    pub(super) fn say_scrambled(&mut self, calls: &[(usize, usize)], places: &[String]) {
+        if self.scrambled(calls) {
+            let (r, k) = calls[0];
+            let text = format!("{} of a tensor that is not contiguous. Gloo gives wrong numbers for it, without an error. Call it on `y.contiguous()`", self.ranks[r].started[k].name());
+            calls.iter().zip(places).for_each(|(c, place)| self.say(false, c.0, place, text.clone()));
+        }
     }
 }
 
@@ -61,6 +88,15 @@ mod tests {
     #[test_case(&[4, 1], &[3, 1] => None; "one of several columns")]
     fn the_steps(shape: &[usize], strides: &[usize]) -> Option<Vec<usize>> {
         steps(shape, Some(strides))
+    }
+
+    #[test_case(&[4, 6], None => Some(vec![1, 0]); "in their order")]
+    #[test_case(&[4, 6], Some(&[8, 1]) => Some(vec![1, 0]); "with gaps")]
+    #[test_case(&[4, 6], Some(&[1, 5]) => Some(vec![0, 1]); "turned, with gaps")]
+    #[test_case(&[1, 6], Some(&[1, 2]) => Some(vec![1]); "one row")]
+    #[test_case(&[4, 6], Some(&[0, 1]) => None; "one row that stands for all")]
+    fn the_order(shape: &[usize], strides: Option<&[usize]>) -> Option<Vec<usize>> {
+        order(shape, strides)
     }
 
     const SYSTEM: &str = "\

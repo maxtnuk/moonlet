@@ -335,3 +335,24 @@ def test_where_the_cells_are(tmp_path):
         dist.destroy_process_group()
     begun = [line.split(" group ")[1] for line in lines(tmp_path) if line.startswith("begin")]
     assert [line.split("strides ")[1] if "strides" in line else "" for line in begun] == ["", "%1=[6,1]", "%3=[1,4] %6=[1,4]"], begun
+
+
+@with_torch
+def test_what_a_library_does_during_wait(tmp_path):
+    """Gloo ends a `reduce_scatter_tensor` with a `split` and a `copy_` of its own."""
+    dist = torch.distributed
+    dist.init_process_group("gloo", init_method=f"file://{tmp_path}/store", rank=0, world_size=1)
+    try:
+        x, y = torch.ones(4, 6), torch.empty(4, 6)
+        with log.Log(tmp_path) as out:
+            out.input("x", x)
+            dist.reduce_scatter_tensor(y, x)
+            dist.reduce_scatter_tensor(y, x, async_op=True).wait()
+            out.result(y + 1)
+    finally:
+        dist.destroy_process_group()
+    after = lines(tmp_path)[1:]
+    kinds = [line.split("(")[0].split(" ->")[0] for line in after]
+    one = "c10d::_reduce_scatter_base_"
+    assert kinds == [f"begin 0 {one}", "began 0", "waited 0", f"begin 1 {one}", "began 1", "waited 1", "aten::add", "result %2", "finished"]
+    assert torch.equal(y, x)

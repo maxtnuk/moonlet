@@ -12,7 +12,7 @@ use crate::system::{Exchange, Moves};
 use crate::system::chains::Reader;
 
 impl Call {
-    fn tensors(&self, arg: &str) -> Vec<Rc<Tensor>> {
+    pub(super) fn tensors(&self, arg: &str) -> Vec<Rc<Tensor>> {
         self.arg(arg).tensors().into_iter().map(|(t, _)| t.clone()).collect()
     }
 
@@ -41,12 +41,16 @@ impl<'a> Run<'a> {
         let rank = &mut self.ranks[r];
         let k = rank.started.len();
         let number = rank.started.iter().filter(|s| s.group == group && !s.is_message()).count();
-        let mut s = Started { work, group: group.clone(), number, reduce, strides, moves: None, sent: None, given: Err(Lost::new(false, "", &call.place)), step: None, node: None, targets: vec![], made: None, nodes: vec![], waited: false, asked: None, call };
+        let mut s = Started { work, group: group.clone(), number, reduce, strides, moves: None, sent: None, spread: None, given: Err(Lost::new(false, "", &call.place)), step: None, node: None, targets: vec![], made: None, nodes: vec![], waited: false, asked: None, call };
         if let Some((moves, sent, targets)) = s.call.collective() {
             s.given = rank.read(&sent, &s.call.place, self.program, Reader::Exchange(moves));
             s.step = rank.step(&sent);
             s.node = self.node_of(r, &sent);
             (s.moves, s.sent, s.targets) = (Some(moves), Some(sent), targets);
+        } else if let Some((sent, targets)) = s.call.spread() {
+            s.spread = self.spread(r, sent, group.ranks.len(), &s.call.place);
+            s.given = s.spread.as_ref().map_or_else(|| Err(Lost::new(false, "", &s.call.place)), |x| x.first());
+            s.targets = targets;
         } else if s.call.op != "c10d::send" {
             // it could write to any of them
             s.targets = s.call.args.iter().flat_map(|(_, a)| a.tensors()).map(|(t, _)| t.clone()).collect();
@@ -55,6 +59,7 @@ impl<'a> Run<'a> {
         let terms: Vec<_> = operands.filter_map(|(t, _)| if let Some(Step::Terms(terms)) = self.ranks[r].step(t) { Some(terms) } else { None }).collect();
         terms.iter().for_each(|x| self.parts_unknown(r, x, &s.call.op, &s.call.place));
         if let Some(e) = self.inside_of(r) {
+            s.spread.iter_mut().for_each(|x| x.lose(&e));
             (s.given, s.step, s.node) = (Err(e), None, None);
         }
         let message = s.message();
@@ -109,6 +114,11 @@ impl<'a> Run<'a> {
             ranks.iter().for_each(|r| self.say(!uneven, *r, "", text.clone()));
             return self.finish(calls, |place, _| Err(Lost { proof: (!uneven).into(), ..told(place) }));
         }
+        if first.spread.is_some() && self.meet_spread(calls, &places) {
+            return self.say_scrambled(calls, &places);
+        }
+        let of = |(r, k): &(usize, usize)| &self.ranks[*r].started[*k];
+        let first = of(&calls[0]);
         let Some(moves) = first.moves else {
             // it moves nothing, and every rank waits for all others in the same place
             if first.call.op != "c10d::barrier" {
@@ -117,10 +127,7 @@ impl<'a> Run<'a> {
             }
             return self.finish(calls, |place, _| Err(Lost { proof: Proof::Open, ..told(place) }));
         };
-        if self.scrambled(calls) {
-            let text = format!("{} of a tensor that is not contiguous. Gloo gives wrong numbers for it, without an error. Call it on `y.contiguous()`", moves.name());
-            ranks.iter().zip(&places).for_each(|(r, place)| self.say(false, *r, place, text.clone()));
-        }
+        self.say_scrambled(calls, &places);
         if moves == Moves::Gather && self.gather_rows(calls, &places) {
             return;
         }
@@ -239,6 +246,9 @@ impl<'a> Run<'a> {
         let group = |x: &Exchange| ranks.iter().all(|r| sorted(&x.groups[*r]) == sorted(&ranks));
         let pieces = |x: &Exchange| ranks.iter().zip(given).all(|(r, g)| g.iter().any(|a| a.of == x.of && a.fixed == x.pieces[*r]));
         let line = open.iter().find(|(_, x)| group(x) && pieces(x)).or_else(|| open.iter().find(|(_, x)| group(x))).or(open.first());
+        if line.is_none() && moves == Moves::Gather && self.gathers_scattered(calls, all) {
+            return;
+        }
         // the numbers can come after the exchange, and what comes then is compared. Two formulas can also be the same
         let later = |x: &Exchange| x.moves == moves && all.iter().any(|a| p.chains.alike(a.of, x.of) || p.look_equal(a.of, x.of) == Some(true)) && ranks.iter().zip(given).all(|(r, g)| g[0].fixed == x.pieces[*r]) && group(x);
         let later = if line.is_none() && lines().next().is_none() { p.exchanges.iter().enumerate().find(|(k, x)| later(x) && !self.ranks[ranks[0]].done.contains(k)) } else { None };
@@ -340,6 +350,9 @@ impl Started {
     pub(super) fn name(&self) -> &str {
         if self.message().is_some_and(|m| !m.0) {
             return "recv";
+        }
+        if self.spread.is_some() {
+            return "reduce_scatter";
         }
         self.moves.map_or(self.call.op.split_once("::").map_or(&self.call.op, |x| x.1), |m| m.name())
     }

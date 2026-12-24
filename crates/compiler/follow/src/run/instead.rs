@@ -47,28 +47,36 @@ pub(super) struct Instead {
 
 impl<'a> Run<'a> {
     /// The line of the system that exchanges this between these ranks and that none of them did.
-    fn line(&self, calls: &[(usize, usize)], fits: impl Fn(&Exchange) -> bool) -> Option<usize> {
+    pub(super) fn line(&self, calls: &[(usize, usize)], fits: impl Fn(&Exchange) -> bool) -> Option<usize> {
         let ranks: BTreeSet<usize> = calls.iter().map(|c| c.0).collect();
         let group = |x: &Exchange| ranks.iter().all(|r| x.groups[*r].iter().copied().collect::<BTreeSet<_>>() == ranks);
         self.program.exchanges.iter().enumerate().position(|(k, x)| !x.padded && group(x) && fits(x) && ranks.iter().all(|r| !self.ranks[*r].done.contains(&k)))
     }
 
-    fn take(&mut self, calls: &[(usize, usize)], k: usize) {
+    pub(super) fn take(&mut self, calls: &[(usize, usize)], k: usize) {
         for (r, call) in calls {
             self.ranks[*r].done.insert(k);
             self.ranks[*r].did.insert(*call, k);
         }
     }
 
-    /// `gets`: how many times as much as it gives a rank has afterwards.
-    fn instead(&self, calls: &[(usize, usize)], k: usize, how: &'static str, gets: usize) -> Vec<Instead> {
+    /// `bytes`: what a rank gives, and what it has afterwards, if it gives so many bytes.
+    pub(super) fn instead(&self, calls: &[(usize, usize)], k: usize, how: &'static str, bytes: impl Fn(usize) -> [usize; 2]) -> Vec<Instead> {
         let x = &self.program.exchanges[k];
         let in_system = [x.bytes, x.bytes * if x.moves == Moves::Gather { calls.len() } else { 1 }];
         let given = |(r, call): &(usize, usize)| {
-            let t = self.ranks[*r].started[*call].sent.as_ref()?;
-            Some(t.shape.iter().product::<usize>() * width(&t.dtype)?)
+            let sizes = self.ranks[*r].started[*call].sent().map(|t| Some(t.shape.iter().product::<usize>() * width(&t.dtype)?));
+            Some(bytes(sizes.sum::<Option<usize>>()?))
         };
-        calls.iter().map(|c| Instead { how, exchange: k, rank: c.0, in_run: given(c).map(|n| [n, n * gets]), in_system }).collect()
+        calls.iter().map(|c| Instead { how, exchange: k, rank: c.0, in_run: given(c), in_system }).collect()
+    }
+
+    /// After a `reduce_scatter` for the line `k`, these ranks gathered what they got.
+    pub(super) fn and_a_gather(&mut self, k: usize, ranks: &[usize]) {
+        for x in self.instead.iter_mut().filter(|x| x.exchange == k && ranks.contains(&x.rank)) {
+            x.how = "reduce_scatter and an all_gather";
+            x.in_run = x.in_run.map(|[gives, gets]| [gives + gets, gets + gets * ranks.len()]);
+        }
     }
 
     /// One line for each kind, since a model has as many of them as layers.
@@ -130,7 +138,7 @@ impl<'a> Run<'a> {
     pub(super) fn settle(&mut self) {
         for p in std::mem::take(&mut self.pending) {
             if p.calls.iter().all(|c| p.added.contains(&c.0)) {
-                let more = self.instead(&p.calls, p.exchange, "all_gather and a sum", p.calls.len());
+                let more = self.instead(&p.calls, p.exchange, "all_gather and a sum", |n| [n, n * p.calls.len()]);
                 self.instead.extend(more);
                 continue;
             }
@@ -172,7 +180,7 @@ impl<'a> Run<'a> {
         }
         let Some((k, wholes)) = found else { return false };
         self.take(calls, k);
-        let more = self.instead(calls, k, "all_reduce of pieces among zeros", 1);
+        let more = self.instead(calls, k, "all_reduce of pieces among zeros", |n| [n, n]);
         self.instead.extend(more);
         let all = self.program.alike(wholes);
         self.finish_as(calls, |_, _| State::Is(all.clone()));

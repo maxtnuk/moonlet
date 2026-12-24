@@ -11,6 +11,7 @@ pub(crate) mod layout;
 pub(crate) mod messages;
 pub(crate) mod rank;
 pub(crate) mod result;
+pub(crate) mod spread;
 pub(crate) mod stands;
 pub(crate) mod uneven;
 
@@ -76,6 +77,8 @@ struct Started {
     /// `None` for a collective that is not understood.
     moves: Option<Moves>,
     sent: Option<Rc<Tensor>>,
+    /// What it gives if that is something else for each rank.
+    spread: Option<spread::Spread>,
     given: Known,
     /// The same, if that is no value of the system.
     step: Option<Step>,
@@ -136,6 +139,7 @@ pub(crate) struct Run<'a> {
     pending: Vec<instead::Pending>,
     /// The lines that ranks did in another way.
     instead: Vec<instead::Instead>,
+    scattered: Vec<spread::Scattered>,
     /// The functions that stood for an instruction.
     calls: stands::Calls,
 }
@@ -143,7 +147,7 @@ pub(crate) struct Run<'a> {
 impl<'a> Run<'a> {
     pub(crate) fn new(program: &'a Program, logs: Vec<Log>) -> Run<'a> {
         let rank = |log| Rank { log, at: 0, states: HashMap::new(), nodes: HashMap::new(), memory: HashMap::new(), views: Views::default(), shared: HashMap::new(), started: vec![], inside: None, given: BTreeMap::new(), results: 0, done: HashSet::new(), did: BTreeMap::new() };
-        Run { program, ranks: logs.into_iter().map(rank).collect(), came: HashMap::new(), found: vec![], nodes: vec![], open: vec![], unclear: false, read_numbers: false, guessed: false, notes: BTreeSet::new(), pending: vec![], instead: vec![], calls: stands::Calls::default() }
+        Run { program, ranks: logs.into_iter().map(rank).collect(), came: HashMap::new(), found: vec![], nodes: vec![], open: vec![], unclear: false, read_numbers: false, guessed: false, notes: BTreeSet::new(), pending: vec![], instead: vec![], scattered: vec![], calls: stands::Calls::default() }
     }
 
     pub(crate) fn answer(mut self) -> Result<Answer, Error> {
@@ -442,9 +446,11 @@ impl<'a> Run<'a> {
         let written: Vec<Rc<Tensor>> = call.written().into_iter().cloned().collect();
         for t in written.iter().filter(|_| !only_shapes(call.op.strip_prefix("aten::").unwrap_or(&call.op))) {
             for s in self.ranks[r].started.iter().filter(|s| !s.waited && s.asked.is_none()) {
-                if s.moves.is_some() && s.sent.iter().chain(&s.targets).any(|x| x.memory == t.memory) {
+                if (s.moves.is_some() || s.spread.is_some()) && s.sent().chain(&s.targets).any(|x| x.memory == t.memory) {
                     let text = format!("writes to a tensor of the {} at {}, for which it has not waited", s.name(), s.call.place);
-                    self.say(true, r, &call.place, text);
+                    // an older log has what gloo does at the end of a `reduce_scatter_tensor`
+                    let sure = s.spread.is_none() || s.call.place != call.place;
+                    self.say(sure, r, &call.place, text);
                     break;
                 }
             }

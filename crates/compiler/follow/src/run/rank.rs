@@ -26,7 +26,7 @@ impl Rank {
                 let s = &self.started[*k];
                 Err(match &s.asked {
                     Some(how) => Lost::new(false, format!("the result of the {} at {}, of which the program found out with {how} whether it is done", s.name(), s.call.place), place),
-                    None => Lost::new(s.moves.is_some(), format!("the result of the {} at {} is used before it is waited for", s.name(), s.call.place), place),
+                    None => Lost::new(s.moves.is_some() || s.spread.is_some(), format!("the result of the {} at {} is used before it is waited for", s.name(), s.call.place), place),
                 })
             }
             None => Err(Lost::new(false, format!("a tensor {}{:?} that the log does not explain", elem(&t.dtype), t.shape), place)),

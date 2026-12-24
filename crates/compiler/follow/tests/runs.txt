@@ -26522,3 +26522,759 @@ waited 0
 result %4 @ torch_runs.py:2092
 aten::mm(self=%5:float32[6,4]&4, mat2=%6:float32[4,8]&5) -> %7:float32[6,8]&6 @ torch_runs.py:2093
 finished
+=== scattered/tensor | sum-in-pieces | right
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[6,2]&0 at [0,0]
+input w %1:float32[2,8]&1 at [0,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[6,8]&2 @ torch_runs.py:2138
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2138
+begin 0 c10d::_reduce_scatter_base_(output_tensor=%3, input_tensor=%2, process_group=?ProcessGroup, reduce_op=?ReduceOp, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2186
+began 0 -> [%3, ?Work]
+waited 0
+aten::silu(self=%3) -> %4:float32[3,8]&4 @ torch_runs.py:2187
+aten::empty_like(self=%4, dtype=none, memory_format=none) -> %5:float32[3,8]&5 @ torch_runs.py:70
+aten::empty_like(self=%4, dtype=none, memory_format=none) -> %6:float32[3,8]&6 @ torch_runs.py:70
+begin 1 c10d::allgather_(output_tensors=[[%5, %6]], input_tensors=[%4], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 1 -> [[[%5, %6]], ?Work]
+waited 1
+aten::cat(tensors=[%5, %6], dim=0) -> %7:float32[6,8]&7 @ torch_runs.py:72
+result %7 @ torch_runs.py:2192
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[6,2]&0 at [0,2]
+input w %1:float32[2,8]&1 at [2,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[6,8]&2 @ torch_runs.py:2138
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2138
+begin 0 c10d::_reduce_scatter_base_(output_tensor=%3, input_tensor=%2, process_group=?ProcessGroup, reduce_op=?ReduceOp, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2186
+began 0 -> [%3, ?Work]
+waited 0
+aten::silu(self=%3) -> %4:float32[3,8]&4 @ torch_runs.py:2187
+aten::empty_like(self=%4, dtype=none, memory_format=none) -> %5:float32[3,8]&5 @ torch_runs.py:70
+aten::empty_like(self=%4, dtype=none, memory_format=none) -> %6:float32[3,8]&6 @ torch_runs.py:70
+begin 1 c10d::allgather_(output_tensors=[[%5, %6]], input_tensors=[%4], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 1 -> [[[%5, %6]], ?Work]
+waited 1
+aten::cat(tensors=[%5, %6], dim=0) -> %7:float32[6,8]&7 @ torch_runs.py:72
+result %7 @ torch_runs.py:2192
+finished
+=== scattered/list | sum-in-pieces | right
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[6,2]&0 at [0,0]
+input w %1:float32[2,8]&1 at [0,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[6,8]&2 @ torch_runs.py:2138
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2138
+aten::split(self=%2, split_size=3, dim=0) -> [%4:float32[3,8]&2, %5:float32[3,8]&2] @ torch_runs.py:2148
+begin 0 c10d::reduce_scatter_(output_tensors=[%3], input_tensors=[[%4, %5]], process_group=?ProcessGroup, reduce_op=?ReduceOp, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2152
+began 0 -> [[%3], ?Work]
+waited 0
+aten::silu(self=%3) -> %6:float32[3,8]&4 @ torch_runs.py:2187
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %7:float32[3,8]&5 @ torch_runs.py:70
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %8:float32[3,8]&6 @ torch_runs.py:70
+begin 1 c10d::allgather_(output_tensors=[[%7, %8]], input_tensors=[%6], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 1 -> [[[%7, %8]], ?Work]
+waited 1
+aten::cat(tensors=[%7, %8], dim=0) -> %9:float32[6,8]&7 @ torch_runs.py:72
+result %9 @ torch_runs.py:2192
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[6,2]&0 at [0,2]
+input w %1:float32[2,8]&1 at [2,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[6,8]&2 @ torch_runs.py:2138
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2138
+aten::split(self=%2, split_size=3, dim=0) -> [%4:float32[3,8]&2, %5:float32[3,8]&2] @ torch_runs.py:2148
+begin 0 c10d::reduce_scatter_(output_tensors=[%3], input_tensors=[[%4, %5]], process_group=?ProcessGroup, reduce_op=?ReduceOp, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2152
+began 0 -> [[%3], ?Work]
+waited 0
+aten::silu(self=%3) -> %6:float32[3,8]&4 @ torch_runs.py:2187
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %7:float32[3,8]&5 @ torch_runs.py:70
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %8:float32[3,8]&6 @ torch_runs.py:70
+begin 1 c10d::allgather_(output_tensors=[[%7, %8]], input_tensors=[%6], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 1 -> [[[%7, %8]], ?Work]
+waited 1
+aten::cat(tensors=[%7, %8], dim=0) -> %9:float32[6,8]&7 @ torch_runs.py:72
+result %9 @ torch_runs.py:2192
+finished
+=== scattered/functional | sum-in-pieces | right
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[6,2]&0 at [0,0]
+input w %1:float32[2,8]&1 at [0,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[6,8]&2 @ torch_runs.py:2138
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2138
+begin 0 _c10d_functional::reduce_scatter_tensor(input=%2, reduce_op='sum', group_size=2, group_name='0', config=none) group 0 [0,1] reduce sum @ torch_runs.py:2154
+began 0 -> %4:float32[3,8]&4
+_c10d_functional::_wrap_tensor_autograd(input=%4) -> %4 @ torch_runs.py:2154
+_c10d_functional::wait_tensor(tensor=%4) -> %4 @ torch_runs.py:2187
+aten::silu(self=%4) -> %5:float32[3,8]&5 @ torch_runs.py:2187
+aten::empty_like(self=%5, dtype=none, memory_format=none) -> %6:float32[3,8]&6 @ torch_runs.py:70
+aten::empty_like(self=%5, dtype=none, memory_format=none) -> %7:float32[3,8]&7 @ torch_runs.py:70
+begin 1 c10d::allgather_(output_tensors=[[%6, %7]], input_tensors=[%5], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 1 -> [[[%6, %7]], ?Work]
+waited 1
+aten::cat(tensors=[%6, %7], dim=0) -> %8:float32[6,8]&8 @ torch_runs.py:72
+result %8 @ torch_runs.py:2192
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[6,2]&0 at [0,2]
+input w %1:float32[2,8]&1 at [2,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[6,8]&2 @ torch_runs.py:2138
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2138
+begin 0 _c10d_functional::reduce_scatter_tensor(input=%2, reduce_op='sum', group_size=2, group_name='0', config=none) group 0 [0,1] reduce sum @ torch_runs.py:2154
+began 0 -> %4:float32[3,8]&4
+_c10d_functional::_wrap_tensor_autograd(input=%4) -> %4 @ torch_runs.py:2154
+_c10d_functional::wait_tensor(tensor=%4) -> %4 @ torch_runs.py:2187
+aten::silu(self=%4) -> %5:float32[3,8]&5 @ torch_runs.py:2187
+aten::empty_like(self=%5, dtype=none, memory_format=none) -> %6:float32[3,8]&6 @ torch_runs.py:70
+aten::empty_like(self=%5, dtype=none, memory_format=none) -> %7:float32[3,8]&7 @ torch_runs.py:70
+begin 1 c10d::allgather_(output_tensors=[[%6, %7]], input_tensors=[%5], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 1 -> [[[%6, %7]], ?Work]
+waited 1
+aten::cat(tensors=[%6, %7], dim=0) -> %8:float32[6,8]&8 @ torch_runs.py:72
+result %8 @ torch_runs.py:2192
+finished
+=== scattered/async | sum-in-pieces | right
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[6,2]&0 at [0,0]
+input w %1:float32[2,8]&1 at [0,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[6,8]&2 @ torch_runs.py:2138
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2138
+begin 0 c10d::_reduce_scatter_base_(output_tensor=%3, input_tensor=%2, process_group=?ProcessGroup, reduce_op=?ReduceOp, async_op=true, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2156
+began 0 -> [%3, ?Work]
+waited 0
+aten::silu(self=%3) -> %4:float32[3,8]&4 @ torch_runs.py:2187
+aten::empty_like(self=%4, dtype=none, memory_format=none) -> %5:float32[3,8]&5 @ torch_runs.py:70
+aten::empty_like(self=%4, dtype=none, memory_format=none) -> %6:float32[3,8]&6 @ torch_runs.py:70
+begin 1 c10d::allgather_(output_tensors=[[%5, %6]], input_tensors=[%4], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 1 -> [[[%5, %6]], ?Work]
+waited 1
+aten::cat(tensors=[%5, %6], dim=0) -> %7:float32[6,8]&7 @ torch_runs.py:72
+result %7 @ torch_runs.py:2192
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[6,2]&0 at [0,2]
+input w %1:float32[2,8]&1 at [2,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[6,8]&2 @ torch_runs.py:2138
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2138
+begin 0 c10d::_reduce_scatter_base_(output_tensor=%3, input_tensor=%2, process_group=?ProcessGroup, reduce_op=?ReduceOp, async_op=true, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2156
+began 0 -> [%3, ?Work]
+waited 0
+aten::silu(self=%3) -> %4:float32[3,8]&4 @ torch_runs.py:2187
+aten::empty_like(self=%4, dtype=none, memory_format=none) -> %5:float32[3,8]&5 @ torch_runs.py:70
+aten::empty_like(self=%4, dtype=none, memory_format=none) -> %6:float32[3,8]&6 @ torch_runs.py:70
+begin 1 c10d::allgather_(output_tensors=[[%5, %6]], input_tensors=[%4], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 1 -> [[[%5, %6]], ?Work]
+waited 1
+aten::cat(tensors=[%5, %6], dim=0) -> %7:float32[6,8]&7 @ torch_runs.py:72
+result %7 @ torch_runs.py:2192
+finished
+=== scattered/async, used before wait | sum-in-pieces | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[6,2]&0 at [0,0]
+input w %1:float32[2,8]&1 at [0,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[6,8]&2 @ torch_runs.py:2138
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2138
+begin 0 c10d::_reduce_scatter_base_(output_tensor=%3, input_tensor=%2, process_group=?ProcessGroup, reduce_op=?ReduceOp, async_op=true, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2158
+began 0 -> [%3, ?Work]
+aten::mul(self=%3, other=1.0) -> %4:float32[3,8]&4 @ torch_runs.py:2159
+waited 0
+aten::silu(self=%4) -> %5:float32[3,8]&5 @ torch_runs.py:2187
+aten::empty_like(self=%5, dtype=none, memory_format=none) -> %6:float32[3,8]&6 @ torch_runs.py:70
+aten::empty_like(self=%5, dtype=none, memory_format=none) -> %7:float32[3,8]&7 @ torch_runs.py:70
+begin 1 c10d::allgather_(output_tensors=[[%6, %7]], input_tensors=[%5], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 1 -> [[[%6, %7]], ?Work]
+waited 1
+aten::cat(tensors=[%6, %7], dim=0) -> %8:float32[6,8]&8 @ torch_runs.py:72
+result %8 @ torch_runs.py:2192
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[6,2]&0 at [0,2]
+input w %1:float32[2,8]&1 at [2,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[6,8]&2 @ torch_runs.py:2138
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2138
+begin 0 c10d::_reduce_scatter_base_(output_tensor=%3, input_tensor=%2, process_group=?ProcessGroup, reduce_op=?ReduceOp, async_op=true, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2158
+began 0 -> [%3, ?Work]
+aten::mul(self=%3, other=1.0) -> %4:float32[3,8]&4 @ torch_runs.py:2159
+waited 0
+aten::silu(self=%4) -> %5:float32[3,8]&5 @ torch_runs.py:2187
+aten::empty_like(self=%5, dtype=none, memory_format=none) -> %6:float32[3,8]&6 @ torch_runs.py:70
+aten::empty_like(self=%5, dtype=none, memory_format=none) -> %7:float32[3,8]&7 @ torch_runs.py:70
+begin 1 c10d::allgather_(output_tensors=[[%6, %7]], input_tensors=[%5], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 1 -> [[[%6, %7]], ?Work]
+waited 1
+aten::cat(tensors=[%6, %7], dim=0) -> %8:float32[6,8]&8 @ torch_runs.py:72
+result %8 @ torch_runs.py:2192
+finished
+=== scattered/async, written before wait | sum-in-pieces | right
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[6,2]&0 at [0,0]
+input w %1:float32[2,8]&1 at [0,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[6,8]&2 @ torch_runs.py:2138
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2138
+begin 0 c10d::_reduce_scatter_base_(output_tensor=%3, input_tensor=%2, process_group=?ProcessGroup, reduce_op=?ReduceOp, async_op=true, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2163
+began 0 -> [%3, ?Work]
+aten::zero_(self=!%2) -> %2 @ torch_runs.py:2164
+waited 0
+aten::silu(self=%3) -> %4:float32[3,8]&4 @ torch_runs.py:2187
+aten::empty_like(self=%4, dtype=none, memory_format=none) -> %5:float32[3,8]&5 @ torch_runs.py:70
+aten::empty_like(self=%4, dtype=none, memory_format=none) -> %6:float32[3,8]&6 @ torch_runs.py:70
+begin 1 c10d::allgather_(output_tensors=[[%5, %6]], input_tensors=[%4], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 1 -> [[[%5, %6]], ?Work]
+waited 1
+aten::cat(tensors=[%5, %6], dim=0) -> %7:float32[6,8]&7 @ torch_runs.py:72
+result %7 @ torch_runs.py:2192
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[6,2]&0 at [0,2]
+input w %1:float32[2,8]&1 at [2,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[6,8]&2 @ torch_runs.py:2138
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2138
+begin 0 c10d::_reduce_scatter_base_(output_tensor=%3, input_tensor=%2, process_group=?ProcessGroup, reduce_op=?ReduceOp, async_op=true, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2163
+began 0 -> [%3, ?Work]
+aten::zero_(self=!%2) -> %2 @ torch_runs.py:2164
+waited 0
+aten::silu(self=%3) -> %4:float32[3,8]&4 @ torch_runs.py:2187
+aten::empty_like(self=%4, dtype=none, memory_format=none) -> %5:float32[3,8]&5 @ torch_runs.py:70
+aten::empty_like(self=%4, dtype=none, memory_format=none) -> %6:float32[3,8]&6 @ torch_runs.py:70
+begin 1 c10d::allgather_(output_tensors=[[%5, %6]], input_tensors=[%4], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 1 -> [[[%5, %6]], ?Work]
+waited 1
+aten::cat(tensors=[%5, %6], dim=0) -> %7:float32[6,8]&7 @ torch_runs.py:72
+result %7 @ torch_runs.py:2192
+finished
+=== scattered/in another order | sum-in-pieces | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[6,2]&0 at [0,0]
+input w %1:float32[2,8]&1 at [0,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[6,8]&2 @ torch_runs.py:2138
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2138
+aten::split(self=%2, split_size=3, dim=0) -> [%4:float32[3,8]&2, %5:float32[3,8]&2] @ torch_runs.py:2148
+begin 0 c10d::reduce_scatter_(output_tensors=[%3], input_tensors=[[%5, %4]], process_group=?ProcessGroup, reduce_op=?ReduceOp, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2152
+began 0 -> [[%3], ?Work]
+waited 0
+aten::silu(self=%3) -> %6:float32[3,8]&4 @ torch_runs.py:2187
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %7:float32[3,8]&5 @ torch_runs.py:70
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %8:float32[3,8]&6 @ torch_runs.py:70
+begin 1 c10d::allgather_(output_tensors=[[%7, %8]], input_tensors=[%6], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 1 -> [[[%7, %8]], ?Work]
+waited 1
+aten::cat(tensors=[%7, %8], dim=0) -> %9:float32[6,8]&7 @ torch_runs.py:72
+result %9 @ torch_runs.py:2192
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[6,2]&0 at [0,2]
+input w %1:float32[2,8]&1 at [2,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[6,8]&2 @ torch_runs.py:2138
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2138
+aten::split(self=%2, split_size=3, dim=0) -> [%4:float32[3,8]&2, %5:float32[3,8]&2] @ torch_runs.py:2148
+begin 0 c10d::reduce_scatter_(output_tensors=[%3], input_tensors=[[%5, %4]], process_group=?ProcessGroup, reduce_op=?ReduceOp, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2152
+began 0 -> [[%3], ?Work]
+waited 0
+aten::silu(self=%3) -> %6:float32[3,8]&4 @ torch_runs.py:2187
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %7:float32[3,8]&5 @ torch_runs.py:70
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %8:float32[3,8]&6 @ torch_runs.py:70
+begin 1 c10d::allgather_(output_tensors=[[%7, %8]], input_tensors=[%6], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 1 -> [[[%7, %8]], ?Work]
+waited 1
+aten::cat(tensors=[%7, %8], dim=0) -> %9:float32[6,8]&7 @ torch_runs.py:72
+result %9 @ torch_runs.py:2192
+finished
+=== scattered/one rank gives them in another order | sum-in-pieces | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[6,2]&0 at [0,0]
+input w %1:float32[2,8]&1 at [0,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[6,8]&2 @ torch_runs.py:2138
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2138
+aten::split(self=%2, split_size=3, dim=0) -> [%4:float32[3,8]&2, %5:float32[3,8]&2] @ torch_runs.py:2148
+begin 0 c10d::reduce_scatter_(output_tensors=[%3], input_tensors=[[%4, %5]], process_group=?ProcessGroup, reduce_op=?ReduceOp, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2152
+began 0 -> [[%3], ?Work]
+waited 0
+aten::silu(self=%3) -> %6:float32[3,8]&4 @ torch_runs.py:2187
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %7:float32[3,8]&5 @ torch_runs.py:70
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %8:float32[3,8]&6 @ torch_runs.py:70
+begin 1 c10d::allgather_(output_tensors=[[%7, %8]], input_tensors=[%6], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 1 -> [[[%7, %8]], ?Work]
+waited 1
+aten::cat(tensors=[%7, %8], dim=0) -> %9:float32[6,8]&7 @ torch_runs.py:72
+result %9 @ torch_runs.py:2192
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[6,2]&0 at [0,2]
+input w %1:float32[2,8]&1 at [2,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[6,8]&2 @ torch_runs.py:2138
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2138
+aten::split(self=%2, split_size=3, dim=0) -> [%4:float32[3,8]&2, %5:float32[3,8]&2] @ torch_runs.py:2148
+begin 0 c10d::reduce_scatter_(output_tensors=[%3], input_tensors=[[%5, %4]], process_group=?ProcessGroup, reduce_op=?ReduceOp, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2152
+began 0 -> [[%3], ?Work]
+waited 0
+aten::silu(self=%3) -> %6:float32[3,8]&4 @ torch_runs.py:2187
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %7:float32[3,8]&5 @ torch_runs.py:70
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %8:float32[3,8]&6 @ torch_runs.py:70
+begin 1 c10d::allgather_(output_tensors=[[%7, %8]], input_tensors=[%6], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 1 -> [[[%7, %8]], ?Work]
+waited 1
+aten::cat(tensors=[%7, %8], dim=0) -> %9:float32[6,8]&7 @ torch_runs.py:72
+result %9 @ torch_runs.py:2192
+finished
+=== scattered/max | sum-in-pieces | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[6,2]&0 at [0,0]
+input w %1:float32[2,8]&1 at [0,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[6,8]&2 @ torch_runs.py:2138
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2138
+begin 0 c10d::_reduce_scatter_base_(output_tensor=%3, input_tensor=%2, process_group=?ProcessGroup, reduce_op=?ReduceOp, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce max @ torch_runs.py:2167
+began 0 -> [%3, ?Work]
+waited 0
+aten::silu(self=%3) -> %4:float32[3,8]&4 @ torch_runs.py:2187
+aten::empty_like(self=%4, dtype=none, memory_format=none) -> %5:float32[3,8]&5 @ torch_runs.py:70
+aten::empty_like(self=%4, dtype=none, memory_format=none) -> %6:float32[3,8]&6 @ torch_runs.py:70
+begin 1 c10d::allgather_(output_tensors=[[%5, %6]], input_tensors=[%4], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 1 -> [[[%5, %6]], ?Work]
+waited 1
+aten::cat(tensors=[%5, %6], dim=0) -> %7:float32[6,8]&7 @ torch_runs.py:72
+result %7 @ torch_runs.py:2192
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[6,2]&0 at [0,2]
+input w %1:float32[2,8]&1 at [2,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[6,8]&2 @ torch_runs.py:2138
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2138
+begin 0 c10d::_reduce_scatter_base_(output_tensor=%3, input_tensor=%2, process_group=?ProcessGroup, reduce_op=?ReduceOp, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce max @ torch_runs.py:2167
+began 0 -> [%3, ?Work]
+waited 0
+aten::silu(self=%3) -> %4:float32[3,8]&4 @ torch_runs.py:2187
+aten::empty_like(self=%4, dtype=none, memory_format=none) -> %5:float32[3,8]&5 @ torch_runs.py:70
+aten::empty_like(self=%4, dtype=none, memory_format=none) -> %6:float32[3,8]&6 @ torch_runs.py:70
+begin 1 c10d::allgather_(output_tensors=[[%5, %6]], input_tensors=[%4], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 1 -> [[[%5, %6]], ?Work]
+waited 1
+aten::cat(tensors=[%5, %6], dim=0) -> %7:float32[6,8]&7 @ torch_runs.py:72
+result %7 @ torch_runs.py:2192
+finished
+=== scattered/after the sum | sum-in-pieces | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[6,2]&0 at [0,0]
+input w %1:float32[2,8]&1 at [0,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[6,8]&2 @ torch_runs.py:2138
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2138
+begin 0 c10d::allreduce_(tensors=[%2], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2169
+began 0 -> [[%2], ?Work]
+waited 0
+begin 1 c10d::_reduce_scatter_base_(output_tensor=%3, input_tensor=%2, process_group=?ProcessGroup, reduce_op=?ReduceOp, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2170
+began 1 -> [%3, ?Work]
+waited 1
+aten::silu(self=%3) -> %4:float32[3,8]&4 @ torch_runs.py:2187
+aten::empty_like(self=%4, dtype=none, memory_format=none) -> %5:float32[3,8]&5 @ torch_runs.py:70
+aten::empty_like(self=%4, dtype=none, memory_format=none) -> %6:float32[3,8]&6 @ torch_runs.py:70
+begin 2 c10d::allgather_(output_tensors=[[%5, %6]], input_tensors=[%4], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 2 -> [[[%5, %6]], ?Work]
+waited 2
+aten::cat(tensors=[%5, %6], dim=0) -> %7:float32[6,8]&7 @ torch_runs.py:72
+result %7 @ torch_runs.py:2192
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[6,2]&0 at [0,2]
+input w %1:float32[2,8]&1 at [2,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[6,8]&2 @ torch_runs.py:2138
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2138
+begin 0 c10d::allreduce_(tensors=[%2], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2169
+began 0 -> [[%2], ?Work]
+waited 0
+begin 1 c10d::_reduce_scatter_base_(output_tensor=%3, input_tensor=%2, process_group=?ProcessGroup, reduce_op=?ReduceOp, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2170
+began 1 -> [%3, ?Work]
+waited 1
+aten::silu(self=%3) -> %4:float32[3,8]&4 @ torch_runs.py:2187
+aten::empty_like(self=%4, dtype=none, memory_format=none) -> %5:float32[3,8]&5 @ torch_runs.py:70
+aten::empty_like(self=%4, dtype=none, memory_format=none) -> %6:float32[3,8]&6 @ torch_runs.py:70
+begin 2 c10d::allgather_(output_tensors=[[%5, %6]], input_tensors=[%4], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 2 -> [[[%5, %6]], ?Work]
+waited 2
+aten::cat(tensors=[%5, %6], dim=0) -> %7:float32[6,8]&7 @ torch_runs.py:72
+result %7 @ torch_runs.py:2192
+finished
+=== scattered/each alone | sum-in-pieces | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[6,2]&0 at [0,0]
+input w %1:float32[2,8]&1 at [0,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[6,8]&2 @ torch_runs.py:2138
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2138
+aten::split(self=%2, split_size=3, dim=0) -> [%4:float32[3,8]&2, %5:float32[3,8]&2] @ torch_runs.py:2148
+begin 0 c10d::reduce_scatter_(output_tensors=[%3], input_tensors=[[%4]], process_group=?ProcessGroup, reduce_op=?ReduceOp, async_op=false, timeout=-1, config=none) group 1 [0] reduce sum @ torch_runs.py:2173
+began 0 -> [[%3], ?Work]
+waited 0
+aten::silu(self=%3) -> %6:float32[3,8]&4 @ torch_runs.py:2187
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %7:float32[3,8]&5 @ torch_runs.py:70
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %8:float32[3,8]&6 @ torch_runs.py:70
+begin 1 c10d::allgather_(output_tensors=[[%7, %8]], input_tensors=[%6], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 1 -> [[[%7, %8]], ?Work]
+waited 1
+aten::cat(tensors=[%7, %8], dim=0) -> %9:float32[6,8]&7 @ torch_runs.py:72
+result %9 @ torch_runs.py:2192
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[6,2]&0 at [0,2]
+input w %1:float32[2,8]&1 at [2,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[6,8]&2 @ torch_runs.py:2138
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2138
+aten::split(self=%2, split_size=3, dim=0) -> [%4:float32[3,8]&2, %5:float32[3,8]&2] @ torch_runs.py:2148
+begin 0 c10d::reduce_scatter_(output_tensors=[%3], input_tensors=[[%5]], process_group=?ProcessGroup, reduce_op=?ReduceOp, async_op=false, timeout=-1, config=none) group 2 [1] reduce sum @ torch_runs.py:2173
+began 0 -> [[%3], ?Work]
+waited 0
+aten::silu(self=%3) -> %6:float32[3,8]&4 @ torch_runs.py:2187
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %7:float32[3,8]&5 @ torch_runs.py:70
+aten::empty_like(self=%6, dtype=none, memory_format=none) -> %8:float32[3,8]&6 @ torch_runs.py:70
+begin 1 c10d::allgather_(output_tensors=[[%7, %8]], input_tensors=[%6], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 1 -> [[[%7, %8]], ?Work]
+waited 1
+aten::cat(tensors=[%7, %8], dim=0) -> %9:float32[6,8]&7 @ torch_runs.py:72
+result %9 @ torch_runs.py:2192
+finished
+=== scattered/columns of a larger tensor | sum-in-pieces | right
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[6,2]&0 at [0,0]
+input w %1:float32[2,8]&1 at [0,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[6,8]&2 @ torch_runs.py:2138
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2138
+aten::split(self=%2, split_size=3, dim=0) -> [%4:float32[3,8]&2, %5:float32[3,8]&2] @ torch_runs.py:2148
+aten::cat(tensors=[%4, %4], dim=1) -> %6:float32[3,16]&4 @ torch_runs.py:2175
+aten::slice(self=%6, dim=1, start=0, end=8, step=1) -> %7:float32[3,8]&4 @ torch_runs.py:2175
+aten::cat(tensors=[%5, %5], dim=1) -> %8:float32[3,16]&5 @ torch_runs.py:2175
+aten::slice(self=%8, dim=1, start=0, end=8, step=1) -> %9:float32[3,8]&5 @ torch_runs.py:2175
+begin 0 c10d::reduce_scatter_(output_tensors=[%3], input_tensors=[[%7, %9]], process_group=?ProcessGroup, reduce_op=?ReduceOp, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum strides %7=[16,1] %9=[16,1] @ torch_runs.py:2175
+began 0 -> [[%3], ?Work]
+waited 0
+aten::silu(self=%3) -> %10:float32[3,8]&6 @ torch_runs.py:2187
+aten::empty_like(self=%10, dtype=none, memory_format=none) -> %11:float32[3,8]&7 @ torch_runs.py:70
+aten::empty_like(self=%10, dtype=none, memory_format=none) -> %12:float32[3,8]&8 @ torch_runs.py:70
+begin 1 c10d::allgather_(output_tensors=[[%11, %12]], input_tensors=[%10], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 1 -> [[[%11, %12]], ?Work]
+waited 1
+aten::cat(tensors=[%11, %12], dim=0) -> %13:float32[6,8]&9 @ torch_runs.py:72
+result %13 @ torch_runs.py:2192
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[6,2]&0 at [0,2]
+input w %1:float32[2,8]&1 at [2,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[6,8]&2 @ torch_runs.py:2138
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2138
+aten::split(self=%2, split_size=3, dim=0) -> [%4:float32[3,8]&2, %5:float32[3,8]&2] @ torch_runs.py:2148
+aten::cat(tensors=[%4, %4], dim=1) -> %6:float32[3,16]&4 @ torch_runs.py:2175
+aten::slice(self=%6, dim=1, start=0, end=8, step=1) -> %7:float32[3,8]&4 @ torch_runs.py:2175
+aten::cat(tensors=[%5, %5], dim=1) -> %8:float32[3,16]&5 @ torch_runs.py:2175
+aten::slice(self=%8, dim=1, start=0, end=8, step=1) -> %9:float32[3,8]&5 @ torch_runs.py:2175
+begin 0 c10d::reduce_scatter_(output_tensors=[%3], input_tensors=[[%7, %9]], process_group=?ProcessGroup, reduce_op=?ReduceOp, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum strides %7=[16,1] %9=[16,1] @ torch_runs.py:2175
+began 0 -> [[%3], ?Work]
+waited 0
+aten::silu(self=%3) -> %10:float32[3,8]&6 @ torch_runs.py:2187
+aten::empty_like(self=%10, dtype=none, memory_format=none) -> %11:float32[3,8]&7 @ torch_runs.py:70
+aten::empty_like(self=%10, dtype=none, memory_format=none) -> %12:float32[3,8]&8 @ torch_runs.py:70
+begin 1 c10d::allgather_(output_tensors=[[%11, %12]], input_tensors=[%10], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 1 -> [[[%11, %12]], ?Work]
+waited 1
+aten::cat(tensors=[%11, %12], dim=0) -> %13:float32[6,8]&9 @ torch_runs.py:72
+result %13 @ torch_runs.py:2192
+finished
+=== scattered/into columns of a larger tensor | sum-in-pieces | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[6,2]&0 at [0,0]
+input w %1:float32[2,8]&1 at [0,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[6,8]&2 @ torch_runs.py:2138
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2138
+aten::split(self=%2, split_size=3, dim=0) -> [%4:float32[3,8]&2, %5:float32[3,8]&2] @ torch_runs.py:2148
+aten::zeros(size=[3, 9], dtype=none) -> %6:float32[3,9]&4 @ torch_runs.py:2177
+aten::slice(self=%6, dim=1, start=0, end=8, step=1) -> %7:float32[3,8]&4 @ torch_runs.py:2178
+begin 0 c10d::reduce_scatter_(output_tensors=[%7], input_tensors=[[%4, %5]], process_group=?ProcessGroup, reduce_op=?ReduceOp, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum strides %7=[9,1] @ torch_runs.py:2178
+began 0 -> [[%7], ?Work]
+waited 0
+aten::slice(self=%6, dim=1, start=0, end=8, step=1) -> %8:float32[3,8]&4 @ torch_runs.py:2179
+aten::silu(self=%8) -> %9:float32[3,8]&5 @ torch_runs.py:2187
+aten::empty_like(self=%9, dtype=none, memory_format=none) -> %10:float32[3,8]&6 @ torch_runs.py:70
+aten::empty_like(self=%9, dtype=none, memory_format=none) -> %11:float32[3,8]&7 @ torch_runs.py:70
+begin 1 c10d::allgather_(output_tensors=[[%10, %11]], input_tensors=[%9], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 1 -> [[[%10, %11]], ?Work]
+waited 1
+aten::cat(tensors=[%10, %11], dim=0) -> %12:float32[6,8]&8 @ torch_runs.py:72
+result %12 @ torch_runs.py:2192
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[6,2]&0 at [0,2]
+input w %1:float32[2,8]&1 at [2,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[6,8]&2 @ torch_runs.py:2138
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2138
+aten::split(self=%2, split_size=3, dim=0) -> [%4:float32[3,8]&2, %5:float32[3,8]&2] @ torch_runs.py:2148
+aten::zeros(size=[3, 9], dtype=none) -> %6:float32[3,9]&4 @ torch_runs.py:2177
+aten::slice(self=%6, dim=1, start=0, end=8, step=1) -> %7:float32[3,8]&4 @ torch_runs.py:2178
+begin 0 c10d::reduce_scatter_(output_tensors=[%7], input_tensors=[[%4, %5]], process_group=?ProcessGroup, reduce_op=?ReduceOp, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum strides %7=[9,1] @ torch_runs.py:2178
+began 0 -> [[%7], ?Work]
+waited 0
+aten::slice(self=%6, dim=1, start=0, end=8, step=1) -> %8:float32[3,8]&4 @ torch_runs.py:2179
+aten::silu(self=%8) -> %9:float32[3,8]&5 @ torch_runs.py:2187
+aten::empty_like(self=%9, dtype=none, memory_format=none) -> %10:float32[3,8]&6 @ torch_runs.py:70
+aten::empty_like(self=%9, dtype=none, memory_format=none) -> %11:float32[3,8]&7 @ torch_runs.py:70
+begin 1 c10d::allgather_(output_tensors=[[%10, %11]], input_tensors=[%9], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 1 -> [[[%10, %11]], ?Work]
+waited 1
+aten::cat(tensors=[%10, %11], dim=0) -> %12:float32[6,8]&8 @ torch_runs.py:72
+result %12 @ torch_runs.py:2192
+finished
+=== scattered/turned on one rank | sum-in-pieces | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[6,2]&0 at [0,0]
+input w %1:float32[2,8]&1 at [0,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[6,8]&2 @ torch_runs.py:2138
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2138
+begin 0 c10d::_reduce_scatter_base_(output_tensor=%3, input_tensor=%2, process_group=?ProcessGroup, reduce_op=?ReduceOp, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2181
+began 0 -> [%3, ?Work]
+waited 0
+aten::silu(self=%3) -> %4:float32[3,8]&4 @ torch_runs.py:2187
+aten::empty_like(self=%4, dtype=none, memory_format=none) -> %5:float32[3,8]&5 @ torch_runs.py:70
+aten::empty_like(self=%4, dtype=none, memory_format=none) -> %6:float32[3,8]&6 @ torch_runs.py:70
+begin 1 c10d::allgather_(output_tensors=[[%5, %6]], input_tensors=[%4], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 1 -> [[[%5, %6]], ?Work]
+waited 1
+aten::cat(tensors=[%5, %6], dim=0) -> %7:float32[6,8]&7 @ torch_runs.py:72
+result %7 @ torch_runs.py:2192
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[6,2]&0 at [0,2]
+input w %1:float32[2,8]&1 at [2,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[6,8]&2 @ torch_runs.py:2138
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2138
+aten::t(self=%1) -> %4:float32[8,2]&1 @ torch_runs.py:2181
+aten::t(self=%0) -> %5:float32[2,6]&0 @ torch_runs.py:2181
+aten::mm(self=%4, mat2=%5) -> %6:float32[8,6]&4 @ torch_runs.py:2181
+aten::t(self=%6) -> %7:float32[6,8]&4 @ torch_runs.py:2181
+begin 0 c10d::_reduce_scatter_base_(output_tensor=%3, input_tensor=%7, process_group=?ProcessGroup, reduce_op=?ReduceOp, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum strides %7=[1,6] @ torch_runs.py:2181
+began 0 -> [%3, ?Work]
+waited 0
+aten::silu(self=%3) -> %8:float32[3,8]&5 @ torch_runs.py:2187
+aten::empty_like(self=%8, dtype=none, memory_format=none) -> %9:float32[3,8]&6 @ torch_runs.py:70
+aten::empty_like(self=%8, dtype=none, memory_format=none) -> %10:float32[3,8]&7 @ torch_runs.py:70
+begin 1 c10d::allgather_(output_tensors=[[%9, %10]], input_tensors=[%8], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 1 -> [[[%9, %10]], ?Work]
+waited 1
+aten::cat(tensors=[%9, %10], dim=0) -> %11:float32[6,8]&8 @ torch_runs.py:72
+result %11 @ torch_runs.py:2192
+finished
+=== scattered/one rank skips | sum-in-pieces | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[6,2]&0 at [0,0]
+input w %1:float32[2,8]&1 at [0,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[6,8]&2 @ torch_runs.py:2138
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2138
+begin 0 c10d::_reduce_scatter_base_(output_tensor=%3, input_tensor=%2, process_group=?ProcessGroup, reduce_op=?ReduceOp, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2184
+began 0 -> [%3, ?Work]
+stopped RuntimeError: [/__w/pytorch/pytorch/third_party/gloo/gloo/transport/tcp/pair.cc:561] Connection closed by peer [127.0.0.1]:12947. This is typically caused by a remote worker crashing. Check the logs o
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[6,2]&0 at [0,2]
+input w %1:float32[2,8]&1 at [2,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[6,8]&2 @ torch_runs.py:2138
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2138
+aten::silu(self=%3) -> %4:float32[3,8]&4 @ torch_runs.py:2187
+aten::empty_like(self=%4, dtype=none, memory_format=none) -> %5:float32[3,8]&5 @ torch_runs.py:70
+aten::empty_like(self=%4, dtype=none, memory_format=none) -> %6:float32[3,8]&6 @ torch_runs.py:70
+begin 0 c10d::allgather_(output_tensors=[[%5, %6]], input_tensors=[%4], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:71
+began 0 -> [[[%5, %6]], ?Work]
+stopped RuntimeError: [/__w/pytorch/pytorch/third_party/gloo/gloo/transport/tcp/unbound_buffer.cc:129] Timed out waiting 6000ms for send operation to complete
+=== scattered/no gather | sum-in-pieces | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[6,2]&0 at [0,0]
+input w %1:float32[2,8]&1 at [0,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[6,8]&2 @ torch_runs.py:2138
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2138
+begin 0 c10d::_reduce_scatter_base_(output_tensor=%3, input_tensor=%2, process_group=?ProcessGroup, reduce_op=?ReduceOp, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2186
+began 0 -> [%3, ?Work]
+waited 0
+aten::silu(self=%3) -> %4:float32[3,8]&4 @ torch_runs.py:2187
+result %4 @ torch_runs.py:2189
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[6,2]&0 at [0,2]
+input w %1:float32[2,8]&1 at [2,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[6,8]&2 @ torch_runs.py:2138
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2138
+begin 0 c10d::_reduce_scatter_base_(output_tensor=%3, input_tensor=%2, process_group=?ProcessGroup, reduce_op=?ReduceOp, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2186
+began 0 -> [%3, ?Work]
+waited 0
+aten::silu(self=%3) -> %4:float32[3,8]&4 @ torch_runs.py:2187
+result %4 @ torch_runs.py:2189
+finished
+=== scattered and gathered/right | product | right
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[6,2]&0 at [0,0]
+input w %1:float32[2,8]&1 at [0,0]
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %2:float32[3,8]&2 @ torch_runs.py:2223
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2223
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %4:float32[3,8]&4 @ torch_runs.py:2223
+aten::mm(self=%0, mat2=%1) -> %5:float32[6,8]&5 @ torch_runs.py:2224
+begin 0 c10d::_reduce_scatter_base_(output_tensor=%2, input_tensor=%5, process_group=?ProcessGroup, reduce_op=?ReduceOp, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2224
+began 0 -> [%2, ?Work]
+waited 0
+begin 1 c10d::allgather_(output_tensors=[[%3, %4]], input_tensors=[%2], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:2225
+began 1 -> [[[%3, %4]], ?Work]
+waited 1
+aten::cat(tensors=[%3, %4], dim=0) -> %6:float32[6,8]&6 @ torch_runs.py:2228
+result %6 @ torch_runs.py:2229
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[6,2]&0 at [0,2]
+input w %1:float32[2,8]&1 at [2,0]
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %2:float32[3,8]&2 @ torch_runs.py:2223
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2223
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %4:float32[3,8]&4 @ torch_runs.py:2223
+aten::mm(self=%0, mat2=%1) -> %5:float32[6,8]&5 @ torch_runs.py:2224
+begin 0 c10d::_reduce_scatter_base_(output_tensor=%2, input_tensor=%5, process_group=?ProcessGroup, reduce_op=?ReduceOp, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2224
+began 0 -> [%2, ?Work]
+waited 0
+begin 1 c10d::allgather_(output_tensors=[[%3, %4]], input_tensors=[%2], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:2225
+began 1 -> [[[%3, %4]], ?Work]
+waited 1
+aten::cat(tensors=[%3, %4], dim=0) -> %6:float32[6,8]&6 @ torch_runs.py:2228
+result %6 @ torch_runs.py:2229
+finished
+=== scattered and gathered/gathered twice | product | right
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[6,2]&0 at [0,0]
+input w %1:float32[2,8]&1 at [0,0]
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %2:float32[3,8]&2 @ torch_runs.py:2223
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2223
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %4:float32[3,8]&4 @ torch_runs.py:2223
+aten::mm(self=%0, mat2=%1) -> %5:float32[6,8]&5 @ torch_runs.py:2224
+begin 0 c10d::_reduce_scatter_base_(output_tensor=%2, input_tensor=%5, process_group=?ProcessGroup, reduce_op=?ReduceOp, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2224
+began 0 -> [%2, ?Work]
+waited 0
+begin 1 c10d::allgather_(output_tensors=[[%3, %4]], input_tensors=[%2], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:2225
+began 1 -> [[[%3, %4]], ?Work]
+waited 1
+begin 2 c10d::allgather_(output_tensors=[[%3, %4]], input_tensors=[%2], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:2227
+began 2 -> [[[%3, %4]], ?Work]
+waited 2
+aten::cat(tensors=[%3, %4], dim=0) -> %6:float32[6,8]&6 @ torch_runs.py:2228
+result %6 @ torch_runs.py:2229
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[6,2]&0 at [0,2]
+input w %1:float32[2,8]&1 at [2,0]
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %2:float32[3,8]&2 @ torch_runs.py:2223
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2223
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %4:float32[3,8]&4 @ torch_runs.py:2223
+aten::mm(self=%0, mat2=%1) -> %5:float32[6,8]&5 @ torch_runs.py:2224
+begin 0 c10d::_reduce_scatter_base_(output_tensor=%2, input_tensor=%5, process_group=?ProcessGroup, reduce_op=?ReduceOp, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2224
+began 0 -> [%2, ?Work]
+waited 0
+begin 1 c10d::allgather_(output_tensors=[[%3, %4]], input_tensors=[%2], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:2225
+began 1 -> [[[%3, %4]], ?Work]
+waited 1
+begin 2 c10d::allgather_(output_tensors=[[%3, %4]], input_tensors=[%2], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:2227
+began 2 -> [[[%3, %4]], ?Work]
+waited 2
+aten::cat(tensors=[%3, %4], dim=0) -> %6:float32[6,8]&6 @ torch_runs.py:2228
+result %6 @ torch_runs.py:2229
+finished
+=== scattered and gathered/in another order | product | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[6,2]&0 at [0,0]
+input w %1:float32[2,8]&1 at [0,0]
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %2:float32[3,8]&2 @ torch_runs.py:2223
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2223
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %4:float32[3,8]&4 @ torch_runs.py:2223
+aten::mm(self=%0, mat2=%1) -> %5:float32[6,8]&5 @ torch_runs.py:2224
+begin 0 c10d::_reduce_scatter_base_(output_tensor=%2, input_tensor=%5, process_group=?ProcessGroup, reduce_op=?ReduceOp, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2224
+began 0 -> [%2, ?Work]
+waited 0
+begin 1 c10d::allgather_(output_tensors=[[%3, %4]], input_tensors=[%2], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:2225
+began 1 -> [[[%3, %4]], ?Work]
+waited 1
+aten::cat(tensors=[%4, %3], dim=0) -> %6:float32[6,8]&6 @ torch_runs.py:2228
+result %6 @ torch_runs.py:2229
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[6,2]&0 at [0,2]
+input w %1:float32[2,8]&1 at [2,0]
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %2:float32[3,8]&2 @ torch_runs.py:2223
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %3:float32[3,8]&3 @ torch_runs.py:2223
+aten::empty(size=[3, 8], dtype=none, memory_format=none) -> %4:float32[3,8]&4 @ torch_runs.py:2223
+aten::mm(self=%0, mat2=%1) -> %5:float32[6,8]&5 @ torch_runs.py:2224
+begin 0 c10d::_reduce_scatter_base_(output_tensor=%2, input_tensor=%5, process_group=?ProcessGroup, reduce_op=?ReduceOp, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2224
+began 0 -> [%2, ?Work]
+waited 0
+begin 1 c10d::allgather_(output_tensors=[[%3, %4]], input_tensors=[%2], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:2225
+began 1 -> [[[%3, %4]], ?Work]
+waited 1
+aten::cat(tensors=[%4, %3], dim=0) -> %6:float32[6,8]&6 @ torch_runs.py:2228
+result %6 @ torch_runs.py:2229
+finished

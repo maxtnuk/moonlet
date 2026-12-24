@@ -75,7 +75,7 @@ const NOT_SEEN: [&str; 2] = ["module/same piece", "scales/wrong"];
 fn nothing_wrong_matches() {
     let matching = |right: bool| RUNS.iter().filter(move |(n, r)| r.right == right && said(n, None).starts_with("matches")).map(|(n, _)| n.as_str());
     assert_eq!(matching(false).collect::<Vec<_>>(), NOT_SEEN);
-    assert_eq!((RUNS.len(), matching(true).count()), (410, 151));
+    assert_eq!((RUNS.len(), matching(true).count()), (429, 157));
 }
 
 /// The system is the one of the run, or the one given.
@@ -94,6 +94,9 @@ fn nothing_wrong_matches() {
 #[test_case("kinds/pieces, pad", None => "matches\nall_reduce of pieces among zeros for nvswitch:ag1, which is an all_gather in the system. A rank gives 128 bytes and gets 128, and in the system it gives 64 and gets 128"; "pieces that are added up")]
 #[test_case("kinds/groups, neither", None => "matches"; "the kinds of the system")]
 #[test_case("kinds/turned, stack", None => "matches\nall_gather and a sum for nvswitch:ar1, which is an all_reduce in the system. A rank gives 192 bytes and gets 384, and in the system it gives 192 and gets 192"; "parts in another order")]
+#[test_case("scattered/tensor", None => "matches\nreduce_scatter for nvswitch:ar1, which is an all_reduce in the system. A rank gives 192 bytes and gets 96, and in the system it gives 192 and gets 192"; "a reduce_scatter")]
+#[test_case("scattered/columns of a larger tensor", None => "matches\nreduce_scatter for nvswitch:ar1, which is an all_reduce in the system. A rank gives 192 bytes and gets 96, and in the system it gives 192 and gets 192"; "a reduce_scatter that copies what has gaps")]
+#[test_case("scattered and gathered/right", None => "matches\nreduce_scatter and an all_gather for nvswitch:ar1, which is an all_reduce in the system. A rank gives 288 bytes and gets 288, and in the system it gives 192 and gets 192"; "a reduce_scatter and an all_gather")]
 #[test_case("mean of windows/pool", None => "matches"; "the mean of windows")]
 #[test_case("not contiguous/turned", None => "matches"; "turned round in memory on every rank")]
 #[test_case("not contiguous/columns", None => "unclear: rank 0 1, torch_runs.py:2091: all_reduce of a tensor that is not contiguous. Gloo gives wrong numbers for it, without an error. Call it on `y.contiguous()`"; "columns, which have gaps in memory")]
@@ -236,6 +239,17 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("kinds/turned, multiplied", "different: "; "the product of the parts")]
 #[test_case("kinds/turned, numbers", "unclear: "; "parts by numbers that the log does not have")]
 #[test_case("kinds/turned, halves", "looks equal: "; "parts that are exchanged once more")]
+#[test_case("scattered/in another order", "different: rank 0 1, torch_runs.py:"; "pieces of a reduce_scatter in another order")]
+#[test_case("scattered/one rank gives them in another order", "different: rank 0 1, torch_runs.py:"; "one rank gives its pieces in another order")]
+#[test_case("scattered/max", "different: "; "a reduce_scatter with another reduction")]
+#[test_case("scattered/after the sum", "different: "; "a reduce_scatter of what is a sum already")]
+#[test_case("scattered/async, used before wait", "is used before it is waited for"; "a reduce_scatter that is used too early")]
+#[test_case("scattered/async, written before wait", "for which it has not waited"; "a write to what a reduce_scatter reads")]
+#[test_case("scattered/each alone", "different: "; "a reduce_scatter in groups of one rank")]
+#[test_case("scattered/one rank skips", "different: rank 0 1: calls that do not fit met"; "a rank without the reduce_scatter")]
+#[test_case("scattered/into columns of a larger tensor", "unclear: rank 0 1, torch_runs.py:"; "a reduce_scatter into a tensor with gaps")]
+#[test_case("scattered/turned on one rank", "Call it on `y.contiguous()`"; "a reduce_scatter of a tensor that one rank has turned")]
+#[test_case("scattered and gathered/in another order", "the pieces of y are joined in the order [1, 0]"; "gathered in another order")]
 #[test_case("windows/cut off at the other end", "different: rank 0 1, torch_runs.py:1977: cell"; "a convolution that sees later tokens")]
 #[test_case("windows/turned round", "different: rank 0 1, torch_runs.py:1977: cell"; "a weight that is turned round")]
 #[test_case("two windows/rows for columns", "over windows of x that were not found in the system"; "a weight with rows for columns")]
