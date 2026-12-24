@@ -1,6 +1,6 @@
 # Check a model
 
-All mistakes are reported at once, with the calls that led to them:
+`build` shows the mistakes [at the lines of your Python file](../python/mistakes.md). For a text, `moonlet show` does the same: all mistakes at once, with the calls that led to them:
 
 ```console
 $ cp -r crates/frontend/logical/examples models && cd models

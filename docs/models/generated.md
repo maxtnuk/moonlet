@@ -1,6 +1,6 @@
 # Write a model from a program
 
-A program can write text, one line for each step, or, in Rust, build a `File` and call `flatten`; all types are public.
+The package for [Python](../python.md) writes the text for you. Another program can write it too, one line for each step, or, in Rust, build a `File` and call `flatten`; all types are public.
 
 - **Names** have only letters, digits and `_`, do not start with a digit, and are at most 128 characters. `layers.0.attn` is not possible. These words are taken: `and`, `convert`, `cut`, `dim`, `flatten`, `join`, `over`, `params`, `rename`, `repeat`, `return`, `same`, `shift`, `unflatten`, `where`.
 - **Long formulas:** a line can have at most 96 operators and 32 brackets in brackets. Give the parts names. Expressions and calls together can be at most 250 deep, and calls 48.

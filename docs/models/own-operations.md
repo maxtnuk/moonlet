@@ -1,6 +1,6 @@
 # Use an operation of your own
 
-An `op` line defines an operation. It says which shapes go in and come out, and not what is computed:
+In Python, [`@op("x{*} -> {*}")` defines an operation](../python/own-operations.md). In the text this is an `op` line. It says which shapes go in and come out, and not what is computed:
 
 ```console
 $ cp -r crates/frontend/logical/examples models && cd models
