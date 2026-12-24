@@ -91,6 +91,9 @@ function corner([a, b], c, gone, fill) {
 }
 const label = (r, n) => { const k = r.v.axes.findIndex(x => x.name === n), a = r.v.axes[k]; return `${nameOf(a)} ${wholeOf(a)}`; };
 
+/** The cells that are in both. */
+const meets = (p, q) => p.map(([a, b], k) => [Math.max(a, q[k][0]), Math.min(b, q[k][1])]);
+
 function exchange(l, d) {
   const teams = teamsOf(l), at = Math.max(0, teams.findIndex(t => t.includes(d))), team = teams[at], fill = colour(l)[0];
   const all = { before: l.reads, after: l.makes }, before = ofThis(l.reads, d) ?? D.values[l.reads[0]], after = ofThis(l.makes, d) ?? D.values[l.makes[0]];
@@ -110,7 +113,6 @@ function exchange(l, d) {
     return p.svg;
   };
   // the devices that had some of these cells
-  const meets = (p, q) => p.map(([a, b], k) => [Math.max(a, q[k][0]), Math.min(b, q[k][1])]);
   const comes = h => !told ? [] : team.map((d, k) => ({ k, has: own(before, d) })).filter(x => x.has).map(x => ({ k: x.k, cells: before.axes.length === after.axes.length ? meets(h.cells, x.has.cells) : h.cells })).filter(x => x.cells.every(([a, b]) => b > a));
   const sum = D.run ? l.op.startsWith('all_reduce') : /\bop=/.test(l.text);
   // each device gets other cells of what this one has

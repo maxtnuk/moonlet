@@ -47,7 +47,17 @@ const within = (team, d) => D.levels.map((x, k) => [x, k]).filter(([, k]) => new
 /** The first of these values that a device has. Of a run, ranks can have different ones, if they are not known to be the same. */
 const ofThis = (all, d) => D.values[all.find(k => D.values[k].has.some(h => h.devices.includes(d)))];
 
-/** `512 KiB from each chip, 4 chips together` */
+/** The bytes that other devices get from this one, and those that it gets from them. `null` if that is not known: a sum can go in several ways,
+ * and the logs of a run do not say which part of its cells a rank keeps. */
+function traffic(l, d) {
+  const of = all => ofThis(all, d)?.has.find(h => h.devices.includes(d)), [had, has] = [of(l.reads), of(l.makes)], again = /^all_?to_?all/.test(l.op);
+  if (D.run || !again && l.op !== 'all_gather' || !had?.cells || !has?.cells) return { gives: again ? null : l.bytes, gets: null };
+  const count = cells => cells.reduce((n, [a, b]) => n * Math.max(0, b - a), 1);
+  const stays = had.bytes / Math.max(1, count(had.cells)) * count(meets(had.cells, has.cells));
+  return { gives: again ? had.bytes - stays : had.bytes, gets: has.bytes - stays };
+}
+
+/** `4 chips together: each gives 48 B and gets 48 B` */
 function moved(l) {
   // a call of which the logs do not say with whom it met
   if (D.run && (l.group === 1 || !l.reads.length || !l.makes.length)) return `gives ${size(l.bytes)} on each ${DEVICE}`;
@@ -57,7 +67,10 @@ function moved(l) {
   }
   const teams = teamsOf(l), team = teams[0], own = (all, d) => ofThis(all, d)?.has.find(h => h.devices.includes(d));
   const give = team.filter(d => own(l.reads, d)), get = team.filter(d => own(l.makes, d));
-  if (give.length === team.length) return `${size(l.bytes)} from each ${DEVICE}, ${l.group} ${DEVICE}s together`;
+  if (give.length === team.length) {
+    const { gives, gets } = traffic(l, l.devices[0]);
+    return `${l.group} ${DEVICE}s together: each ${gives === null ? `has ${size(l.bytes)} before` : `gives ${size(gives)}`}${gets === null ? '' : ` and gets ${size(gets)}`}`;
+  }
   const to = get.length === 1 ? within(team, get[0]) : `each of ${get.length} ${DEVICE}s`, one = size(own(l.makes, get[0])?.bytes ?? 0);
   const from = `${size(l.bytes)} from ${give.map(d => within(team, d)).join(', ')}`;
   return `${from}${one === size(l.bytes) ? '' : `, ${one}`} to ${to}${teams.length > 1 ? `, in each of ${teams.length} groups` : ''}`;

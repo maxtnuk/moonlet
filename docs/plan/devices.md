@@ -27,7 +27,7 @@ held     2048, at ar1                        832, at m1
 
 - A row with a name, such as `ar1`, is communication: the instruction, the shape and the bytes on one device, and who takes part. `2→0 1` means that device 2 sends to devices 0 and 1.
 - `compute` is everything between two such rows, and `·` means that these devices do nothing there.
-- `gives 16, holds 32` in such a row are the bytes on one device before and after it. After an `all_gather`, they include its own piece, which nobody sent. One number means that both are the same.
+- `gives 16, holds 32` in such a row are the bytes on one device before and after it. After an `all_gather`, and on both sides of an `all_to_all`, they include its own piece, which nobody sent. One number means that both are the same.
 - `in all` adds up, for each kind of link, what one device gives, and the values that the communication makes on it.
 - `held` is the most that a device has at once. If the topology has memories, each has a row instead.
 

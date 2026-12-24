@@ -5,7 +5,7 @@ function figures() {
   for (const r of c.rows) {
     const d = r.devices[0], own = r.lanes.find(l => l.name === DEVICE);
     out.busy += (own?.busy ?? 0) / c.total * r.devices.length / COUNT;
-    out.sent = Math.max(out.sent, D.lines.filter((l, i) => l.does === 'comm' && r.when.has(i) && l.reads.some(k => shareOf(d, k))).reduce((n, l) => n + l.bytes, 0));
+    out.sent = Math.max(out.sent, D.lines.filter((l, i) => l.does === 'comm' && r.when.has(i) && l.reads.some(k => shareOf(d, k))).reduce((n, l) => n + (traffic(l, d).gives ?? l.bytes), 0));
     let held = D.values.reduce((n, _, k) => n + (loaded(k) ? shareOf(d, k)?.bytes ?? 0 : 0), 0);
     out.most = Math.max(out.most, held);
     const steps = lives(c, r, d).filter(x => !loaded(x.k)).flatMap(x => { const b = shareOf(d, x.k).bytes; return [[x.from, b], [x.end, -b]]; });
