@@ -738,21 +738,19 @@ These rules have no sample and are covered by unit tests instead: RN2 and RA2 (t
 The tools:
 
 ```bash
-moonlet logical <logical file>                # check a model, and print it with one computation per line
 moonlet compile <placement> -o <new system file>   # model, topology and placement → system file
-moonlet check [--memory] <system file> …      # read, print back, apply all rules
+moonlet check <file or folder> …              # apply all rules; also to a model, topology or placement
 moonlet show <system file> [--device <number>]   # what each device does, as tables
-moonlet why <system file> <instruction> [--place <placement>]   # why a line communicates
-moonlet topo <.topo.moonlet file> …                   # canonical form, levels, binaries
+moonlet show <system file> <instruction>      # why a line communicates
+moonlet show <model, topology or placement>   # what it says, line by line
 moonlet split <system file> -o <new folder>   # system file → device programs
-moonlet join <folder>                         # check them, and print the system text they make
 moonlet build <folder> -o <new folder>        # device programs → executables
 moonlet run <folder> --inputs <folder> --results <new folder> …   # run them
 moonlet compare <system file> <changed system file> --random <seed>   # do both compute the same?
 moonlet time <system file> --random <seed>    # how long each instruction takes on this computer
 ```
 
-The [tools reference](docs/tools-reference.md) has the details from `split` on. For `logical` and `compile`, see the pages of [moonlet-logical](crates/frontend/logical/README.md) and [moonlet-compile](crates/compiler/compile/README.md).
+The [tools reference](docs/tools-reference.md) has the details from `split` on. For models and `compile`, see the pages of [moonlet-logical](crates/frontend/logical/README.md) and [moonlet-compile](crates/compiler/compile/README.md).
 
 ## 8. Device programs
 

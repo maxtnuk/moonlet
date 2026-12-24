@@ -17,6 +17,10 @@ pub enum Error {
     /// How to call the command is printed after it.
     #[error("{why}")]
     Usage { why: String },
+    #[error("{file}: the end of the name must say what this is: .logical.moonlet for a model, .topo.moonlet for a topology, .place.moonlet for a placement, or .system.moonlet for a system")]
+    Kind { file: String },
+    #[error("{file} is {kind}, and not {wanted}")]
+    OtherKind { file: String, kind: &'static str, wanted: &'static str },
     #[error("--device-program needs <kind>=<file>: {given}")]
     DeviceProgram { given: String },
     #[error("--device-program names the same kind twice: {given}")]
@@ -70,7 +74,7 @@ pub enum Error {
     Device { device: usize, error: Box<Error> },
     /// Mistakes in a logical file or a placement, each with the line that has it.
     #[error("{shown}")]
-    Mistakes { shown: String },
+    Mistakes { count: usize, shown: String },
 
     #[error("no file in {} ends in .log. A program writes one for each rank with moonlet.torch", .folder.display())]
     NoLogs { folder: PathBuf },

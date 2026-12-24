@@ -1,7 +1,6 @@
 //! A placement and the model that it names, read from their files. The commands that need a model begin here.
 
 use crate::error::Error;
-use crate::or_print;
 use moonlet::ops::known;
 use moonlet::{System, Topology};
 use moonlet_compile::{Mistake, Placement, Plan};
@@ -10,8 +9,10 @@ use moonlet_same::{same, Answer, Unclear};
 use std::path::Path;
 
 mod file;
+mod found;
 
 pub use file::{show_all, TextFile};
+pub use found::Found;
 
 /// The files as they were read.
 pub struct Sources {
@@ -23,17 +24,16 @@ pub struct Sources {
 }
 
 impl Sources {
-    /// `None` if the placement cannot be read; the mistakes are printed.
-    pub fn read(name: &str) -> Result<Option<Sources>, Error> {
+    pub fn read(name: &str) -> Result<Sources, Error> {
         let file = TextFile::read(name.to_string())?;
-        let Some(placement) = or_print(Placement::parse(&file.text).map_err(|all| file.mistakes(&all))) else { return Ok(None) };
+        let placement = Placement::parse(&file.text).map_err(|all| file.mistakes(&all))?;
         let Some(uses) = &placement.uses else {
             return Err(Error::NoUse { file: file.name });
         };
         let folder = Path::new(name).parent().unwrap_or(Path::new(""));
         let at = |name: &str| TextFile::read(folder.join(name).display().to_string());
         let (logical, topology) = (at(&uses.logical.file)?, at(&uses.topology.file)?);
-        Ok(Some(Sources { placement, file, logical, topology }))
+        Ok(Sources { placement, file, logical, topology })
     }
 
     /// The model with its functions called, and warnings about it. `loops`: see [`Options::loops`].
@@ -48,7 +48,7 @@ impl Sources {
 
     /// Mistakes that a pass found in these files.
     pub fn mistakes(&self, all: &[Mistake]) -> Error {
-        Error::Mistakes { shown: show_all(all, |m| m.show((&self.file.name, &self.file.text), (&self.logical.name, &self.logical.text))) }
+        Error::Mistakes { count: all.len(), shown: show_all(all, |m| m.show((&self.file.name, &self.file.text), (&self.logical.name, &self.logical.text))) }
     }
 
     pub fn check_sizes(&self, flat: &Flat) -> Result<(), Error> {

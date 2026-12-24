@@ -30,7 +30,7 @@ With --assume it also prints what these instructions must compute for that."
     }
     fn run(&self, a: &Args) -> Result<bool, Error> {
         let [placement, file] = a.files(["placement", "system file"])?;
-        let Some(sources) = Sources::read(placement)? else { return Ok(false) };
+        let sources = Sources::read(placement)?;
         let text = read(file)?;
         // of the placement, only the model and its function are used: the system can be divided in another way
         let (flat, system) = (or_print(sources.flat(false)), or_print(System::parse(file, &text).map_err(Error::from)));

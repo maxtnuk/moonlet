@@ -491,7 +491,7 @@ fn placements_of_layers(outer: &str, model: &str, layer: &str) {
 
 /// Only what is placed needs all sizes. A missing one is said once, and not as a warning too.
 #[test_case(&["compile"], "{t, h:4}", false; "compile")]
-#[test_case(&["compile", "--check"], "{t, h:4}", false; "check")]
+#[test_case(&["show"], "{t, h:4}", false; "show")]
 #[test_case(&["compile", "--stop-after", "flatten"], "{t, h:4}", true; "only the model")]
 #[test_case(&["compile"], "{t:8, h:4}", true; "in another function")]
 fn an_axis_without_a_size(args: &[&str], shape: &str, good: bool) {

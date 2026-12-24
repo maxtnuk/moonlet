@@ -1,4 +1,4 @@
-//! `moonlet split`, `moonlet join` and `moonlet build`: folders of device programs.
+//! `moonlet split` and `moonlet build`: folders of device programs.
 
 use crate::{or_print, read};
 use crate::error::Error;
@@ -36,27 +36,6 @@ Devices that do the same share one program."
         let names: Vec<_> = files.keys().map(|n| n.as_str()).collect();
         println!("{}: {}", out.display(), names.join(" "));
         Ok(true)
-    }
-}
-
-pub struct Join;
-
-impl Command for Join {
-    fn name(&self) -> &'static str {
-        "join"
-    }
-    fn about(&self) -> &'static str {
-        "the system file that a folder of split makes"
-    }
-    fn usage(&self) -> &'static [&'static str] {
-        &["<folder>"]
-    }
-    fn run(&self, a: &Args) -> Result<bool, Error> {
-        let [dir] = a.files(["folder"])?;
-        let files = read_folder(dir)?;
-        let joined = or_print(moonlet_split::join(&files).map_err(Error::file(dir)));
-        joined.iter().for_each(|text| print!("{text}"));
-        Ok(joined.is_some())
     }
 }
 

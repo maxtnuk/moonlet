@@ -42,7 +42,7 @@ different
   rank 0 1: never does nvswitch:ar1: all_reduce of mlp.p
 ```
 
-It names the line of the Python file, and the line of the plan that nobody did. [`moonlet why`](docs/reading-the-ir.md#why-a-line-communicates) says why the plan has that line. [Checking your PyTorch code](docs/pytorch.md) goes through all of this step by step, up to a check in CI.
+It names the line of the Python file, and the line of the plan that nobody did. [`moonlet show`](docs/reading-the-ir.md#why-a-line-communicates) with the name of a line says why the plan has that line. [Checking your PyTorch code](docs/pytorch.md) goes through all of this step by step, up to a check in CI.
 
 ## Install
 
@@ -61,7 +61,7 @@ Without installing, write `cargo run -q --bin moonlet --` in place of `moonlet`.
 | know if your PyTorch code for several devices is right | [Checking your PyTorch code](docs/pytorch.md) |
 | write a PyTorch module as a model, or let an agent do it | [The skill `pytorch-to-moonlet`](skills/pytorch-to-moonlet/SKILL.md) |
 | decide how to divide a new model, and see what that costs | [Getting started](docs/getting-started.md) |
-| understand a plan, and the messages of `check`, `show` and `why` | [Reading the IR](docs/reading-the-ir.md) |
+| understand a plan, and the messages of `check` and `show` | [Reading the IR](docs/reading-the-ir.md) |
 | run a plan on this computer, with one process for each device | [Running](docs/running.md) |
 | know if two plans compute the same, and what takes time | [Comparing](docs/comparing.md) |
 | add an instruction, a kind of device or a compiler pass | [Extending](docs/extending.md) |

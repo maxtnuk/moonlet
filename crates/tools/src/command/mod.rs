@@ -9,13 +9,13 @@ use std::process::ExitCode;
 mod args;
 mod check;
 mod compile;
-mod explain;
 mod folder;
 mod follow;
-mod logical;
+mod kind;
 mod measure;
 mod run;
 mod same;
+mod show;
 
 /// A command of `moonlet`.
 trait Command: Sync {
@@ -35,9 +35,17 @@ trait Command: Sync {
     fn run(&self, args: &Args) -> Result<bool, Error>;
 }
 
-const ALL: [&dyn Command; 14] = [
-    &compile::Compile, &check::Check, &explain::Show, &explain::Why, &check::Topo, &logical::Logical, &same::Same, &measure::Compare, &follow::Follow,
-    &folder::Split, &folder::Join, &folder::Build, &run::Run, &measure::Time,
+const ALL: [&dyn Command; 10] = [
+    &compile::Compile, &check::Check, &show::Show, &same::Same, &measure::Compare, &follow::Follow, &folder::Split, &folder::Build, &run::Run, &measure::Time,
+];
+
+/// Commands and options that there were once, and what does the same now.
+const GONE: [(&str, Option<&str>, &str); 5] = [
+    ("why", None, "moonlet show <system file> <instruction>"),
+    ("topo", None, "moonlet show <topology>, or moonlet check"),
+    ("logical", None, "moonlet show <model>, or moonlet check; for --format, moonlet show <model> --text"),
+    ("join", None, "moonlet show <folder> --text"),
+    ("compile", Some("--check"), "moonlet show <placement>, or moonlet check"),
 ];
 
 /// Does what these arguments say.
@@ -52,8 +60,12 @@ pub fn main(args: Vec<String>) -> ExitCode {
         println!("{}", commands());
         return ExitCode::SUCCESS;
     }
-    let Some(c) = ALL.iter().find(|c| c.name() == name) else { return wrong(&format!("there is no command {name}\n\n")) };
     let args: Vec<String> = args.collect();
+    if let Some((_, option, now)) = GONE.iter().find(|g| g.0 == name && g.1.is_none_or(|o| args.iter().any(|a| a == o))) {
+        eprintln!("there is no moonlet {name}{} any more. Use {now}", option.map_or(String::new(), |o| format!(" {o}")));
+        return ExitCode::from(2);
+    }
+    let Some(c) = ALL.iter().find(|c| c.name() == name) else { return wrong(&format!("there is no command {name}\n\n")) };
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!("{}", help(*c));
         return ExitCode::SUCCESS;
@@ -65,7 +77,8 @@ pub fn main(args: Vec<String>) -> ExitCode {
             if matches!(e, Error::Usage { .. }) {
                 eprintln!("\n{}", usage(*c));
             }
-            ExitCode::from(2)
+            // mistakes are in what a file says, all other errors in how the command was called or in the files themselves
+            ExitCode::from(if matches!(e, Error::Mistakes { .. }) { 1 } else { 2 })
         }
     }
 }

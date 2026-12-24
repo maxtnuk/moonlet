@@ -233,3 +233,76 @@ fn one_version_of_rust() {
         assert!(read(&file).contains(&says), "{} must say: {says}", file.display());
     }
 }
+
+/// Names of commands that are gone, in the places that may still have them: the paragraphs of SPEC are changed on their own.
+const STAYS: [(&str, &str); 4] = [
+    ("SPEC.md", "`moonlet compare` and `moonlet time` refuse them so far"),
+    ("SPEC.md", "what a `rmsnorm_apply` comes from; `moonlet compare` can show it"),
+    ("SPEC.md", "Then `moonlet run`, `compare` and `time` do the lines of the body"),
+    ("SPEC.md", "On the CPU, `moonlet run`, `build`, `compare` and `time` imitate every memory"),
+];
+
+/// What a line of a file calls: each a command and the options after it. In a page, `time` in backticks is a command too if it is named
+/// next to one with `moonlet`, or next to one of `now`. `join` alone is not: models have an operation with that name.
+fn called(line: &str, page: bool, now: &[String]) -> Vec<Vec<String>> {
+    let mut all = vec![];
+    for (k, _) in line.match_indices("moonlet ") {
+        if line[..k].ends_with(|c: char| c.is_alphanumeric() || "_-/.".contains(c)) {
+            continue;
+        }
+        let call = line[k + 8..].split(['`', '"', '\'', '|', ';']).next().unwrap();
+        let word = |w: &str| w.trim_end_matches(['.', ',', ':', ')', ']']).to_string();
+        let mut words = call.split_whitespace().map(word);
+        let Some(name) = words.next().filter(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_lowercase())) else { continue };
+        all.push([name].into_iter().chain(words.filter(|w| w.starts_with("--"))).collect());
+    }
+    if page {
+        let quoted: Vec<&str> = line.split('`').skip(1).step_by(2).collect();
+        if quoted.iter().any(|q| q.starts_with("moonlet ") || now.iter().any(|n| n == q)) {
+            all.extend(quoted.iter().filter(|q| q.chars().all(|c| c.is_ascii_lowercase()) && !q.is_empty() && **q != "join").map(|q| vec![q.to_string()]));
+        }
+    }
+    all
+}
+
+/// Whether the tool says that this is gone. It never does anything else than print, because of `--help`.
+fn gone(call: &[String]) -> bool {
+    let args: Vec<&str> = call.iter().map(|a| a.as_str()).chain(["--help"]).collect();
+    common::moonlet(&args).2.contains(" any more. Use ")
+}
+
+/// In documents, comments, messages, the skill, the examples and CI.
+#[test]
+fn nobody_names_a_command_that_is_gone() {
+    let (root, mut asked, mut wrong) = (root(), std::collections::BTreeMap::new(), vec![]);
+    let ends = [".md", ".rs", ".py", ".pyi", ".toml", ".yml", ".txt"];
+    let now: Vec<String> = common::moonlet(&["--help"]).1.lines().filter_map(|l| l.strip_prefix("  ")?.split(' ').next().map(String::from)).collect();
+    let all = [files(&root, &ends), files(&root.join(".github"), &ends)].concat();
+    assert!(all.len() > 500 && now.contains(&"compile".to_string()), "{} files, {now:?}", all.len());
+    for file in all {
+        let name = file.strip_prefix(&root).unwrap().to_str().unwrap().to_string();
+        // these two say what is there instead
+        if ["crates/tools/src/command/mod.rs", "crates/tools/tests/help.rs", "crates/tools/tests/docs.rs"].contains(&name.as_str()) {
+            continue;
+        }
+        for (k, line) in read(&file).lines().enumerate().filter(|(_, l)| !STAYS.iter().any(|s| s.0 == name && l.contains(s.1))) {
+            for call in called(line, name.ends_with(".md"), &now) {
+                if *asked.entry(call.clone()).or_insert_with_key(|c| gone(c)) {
+                    wrong.push(format!("{name}:{}: moonlet {}", k + 1, call.join(" ")));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "moonlet --help has the commands that there are\n{}", wrong.join("\n"));
+}
+
+#[test]
+fn how_a_command_is_named() {
+    let now = ["show".to_string()];
+    let of = |line: &str, page: bool| called(line, page, &now).into_iter().map(|c| c.join(" ")).collect::<Vec<_>>();
+    assert_eq!(of("$ moonlet compile --check a.place.moonlet | head", true), ["compile --check"]);
+    assert_eq!(of("//! `moonlet why`: one line, or `time`", false), ["why"]);
+    assert_eq!(of("`moonlet run`, `compare` and `time` do it", true), ["run", "run", "compare", "time"].map(String::from)[1..]);
+    assert_eq!(of("`show` and `why`", true), ["show", "why"]);
+    assert!(of("the JSON has `result` and `why`", true).is_empty() && of("import my_moonlet why, a.moonlet why", true).is_empty());
+}

@@ -27,10 +27,10 @@ device 0 chip:0 runs p0
 device 1 chip:1 runs p0
 ```
 
-`moonlet join` is the way back. It does not trust the folder: it checks every file against `system.moonlet` and prints the text put together from the programs.
+`moonlet show --text` is the way back. It does not trust the folder: it checks every file against `system.moonlet` and prints the text put together from the programs.
 
 ```console
-$ moonlet join parts | cmp - examples/matmul-2-chips.system.moonlet && echo same
+$ moonlet show --text parts | cmp - examples/matmul-2-chips.system.moonlet && echo same
 same
 ```
 

@@ -33,12 +33,12 @@ fn split_and_join_round_trip() {
         let _ = std::fs::remove_dir_all(&parts);
         let (code, out) = run(&["split", file_s, "-o", parts_s]);
         assert!(code == 0 && out.contains("p0.prog"), "{name}: {out}");
-        assert_eq!(run(&["join", parts_s]), (0, text(&file)), "{name}");
+        assert_eq!(run(&["show", parts_s, "--text"]), (0, text(&file)), "{name}");
         // an existing folder is left alone
         let (code, out) = run(&["split", file_s, "-o", parts_s]);
         assert!(code == 2 && out.contains("already exists"), "{name}: {out}");
         std::fs::write(parts.join("run.plan"), "").unwrap();
-        assert_eq!(run(&["join", parts_s]).0, 1, "{name}");
+        assert_eq!(run(&["show", parts_s, "--text"]).0, 1, "{name}");
     }
 }
 
@@ -87,7 +87,7 @@ fn other_memories_are_carried(name: &str, in_a_program: &str) {
     assert_eq!(run(&["split", file, "-o", &parts]).0, 0);
     // a loop is written out
     let whole = System::parse(name, &text(Path::new(file))).unwrap();
-    assert_eq!(run(&["join", &parts]), (0, whole.unroll().unwrap().to_string()));
+    assert_eq!(run(&["show", &parts, "--text"]), (0, whole.unroll().unwrap().to_string()));
     assert!(text(&dir.join("parts/p0.prog")).contains(in_a_program));
     if name == "layers" {
         let (code, out) = run(&["time", &parts, "--random", "1", "--repeat", "1"]);
@@ -121,36 +121,40 @@ fn exit_codes_tell_mistakes_from_misuse() {
 }
 
 #[test]
-fn topo_prints_the_canonical_form() {
+fn a_topology_is_shown_in_canonical_form() {
     let canonical = System::parse("stage-2", &text(&corpus().join("valid/stage-2.system.moonlet"))).unwrap().topology.to_string();
-    let file = tmp().join("stage-2.topo");
+    let file = tmp().join("stage-2.topo.moonlet");
     std::fs::write(&file, format!("# by hand\n\n{}", canonical.replace("  ", "    "))).unwrap();
-    let (code, out) = run(&["topo", file.to_str().unwrap()]);
+    let (code, out) = run(&["show", file.to_str().unwrap()]);
     assert!(code == 0 && out.contains("levels: chip 4 pcie; binaries: chip nvlink nvsw pcie sw.node"), "{out}");
     assert!(out.ends_with(&canonical), "{out}");
     // a level joined without a switch says how
     std::fs::write(&file, canonical.replace("pcie bw=64", "pcie bw=64  ring")).unwrap();
-    let (code, out) = run(&["topo", file.to_str().unwrap()]);
+    let (code, out) = run(&["show", file.to_str().unwrap()]);
     assert!(code == 0 && out.contains("6 elements, 8 links, levels: chip 4 pcie ring; binaries: chip nvlink nvsw pcie"), "{out}");
 }
 
-/// `moonlet logical`: `--format` and the exit codes. What it prints is in the README of the crate, see `docs.rs`.
+/// `moonlet show` and `moonlet check` with models: `--text` and the exit codes. What is shown is in the README of the crate, see `docs.rs`.
 #[test]
 fn logical_files() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../frontend/logical");
     let run = |args: &[&str]| {
-        let o = Command::new(env!("CARGO_BIN_EXE_moonlet")).current_dir(&root).arg("logical").args(args).output().unwrap();
+        let o = Command::new(env!("CARGO_BIN_EXE_moonlet")).current_dir(&root).args(args).output().unwrap();
         (o.status.code().unwrap(), String::from_utf8(o.stdout).unwrap() + &String::from_utf8(o.stderr).unwrap())
     };
     let mlp = "examples/mlp.logical.moonlet";
-    assert_eq!((run(&[mlp]).0, run(&["examples/mistakes.logical.moonlet"]).0), (0, 1));
-    assert_eq!(run(&["--format", mlp]), (0, text(&root.join(mlp))));
+    assert_eq!((run(&["show", mlp]).0, run(&["show", "examples/mistakes.logical.moonlet"]).0), (0, 1));
+    assert_eq!(run(&["show", "--text", mlp]), (0, text(&root.join(mlp))));
     // a warning is not a mistake
     let unused = tmp().join("unused.logical.moonlet");
     std::fs::write(&unused, "f(x : {t:8}):\n  y = silu(x)\n  return x\n").unwrap();
-    let (code, out) = run(&[unused.to_str().unwrap()]);
+    let (code, out) = run(&["show", unused.to_str().unwrap()]);
     assert!(code == 0 && out.contains("warning: nothing reads y"), "{out}");
-    assert_eq!((run(&[]).0, run(&["--form", mlp]).0, run(&["missing"]).0), (2, 2, 2));
+    let (code, out) = run(&["check", unused.to_str().unwrap()]);
+    assert!(code == 0 && out.contains(": 0 mistakes, 1 warnings\n") && out.contains("warning: nothing reads y") && out.ends_with(", \"mistakes\": 0, \"warnings\": 1}\n"), "{out}");
+    let (code, out) = run(&["check", "examples/mistakes.logical.moonlet", mlp]);
+    assert!(code == 1 && out.contains("mlp.logical.moonlet: 0 mistakes, 0 warnings\n") && out.contains("there is no axis hiden") && !out.contains("topology"), "{out}");
+    assert_eq!((run(&["show"]).0, run(&["show", "--form", mlp]).0, run(&["show", "missing.logical.moonlet"]).0), (2, 2, 2));
 }
 
 const ONE_NODE: &str = "examples/one-node.place.moonlet";
@@ -164,10 +168,10 @@ fn compile(args: &[&str]) -> (i32, String) {
 
 #[test_case(&[]; "no file")]
 #[test_case(&["--chek", ONE_NODE]; "an unknown option")]
-#[test_case(&["--check", "missing"]; "a file that is not there")]
+#[test_case(&["missing"]; "a file that is not there")]
 #[test_case(&["--stop-after", "all", ONE_NODE]; "stop after no pass")]
 #[test_case(&["--print-after", "nothing", ONE_NODE]; "print after an unknown pass")]
-#[test_case(&["--check", "--times", ONE_NODE]; "times of a check")]
+#[test_case(&["--list-passes", "--times"]; "times of a list")]
 #[test_case(&["--threads", "0", ONE_NODE]; "no threads")]
 fn wrong_use_of_compile_is_an_error(args: &[&str]) {
     assert_eq!(compile(args).0, 2);
@@ -177,7 +181,7 @@ fn wrong_use_of_compile_is_an_error(args: &[&str]) {
 #[test]
 fn placement_files() {
     let (one, place) = (ONE_NODE, "examples/two-nodes.place.moonlet");
-    assert_eq!((compile(&["--check", place]).0, compile(&["--check", "examples/mistakes.place.moonlet"]).0), (0, 1));
+    assert_eq!((compile(&[place]).0, compile(&["examples/mistakes.place.moonlet"]).0), (0, 1));
     // divided layers
     let (code, said) = compile(&[place]);
     assert!(code == 0 && said.contains("  ib:sd1@2: send mlp@2 group=node from=0 to=1 → mlp@2.to1 : "), "{said}");

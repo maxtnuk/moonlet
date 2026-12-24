@@ -33,9 +33,6 @@ impl Opt {
     }
 }
 
-/// Both `show` and `why` have it.
-pub const WIDTH: Opt = Opt::value("--width", "columns", "how wide the text may be, 80 if this is left out");
-
 /// The options that were given, and the rest.
 #[derive(Debug, Default)]
 pub struct Args {
@@ -110,7 +107,17 @@ impl Args {
         Ok(std::array::from_fn(|k| self.rest[k].as_str()))
     }
 
-    /// The same for a command that takes any number of files, but at least one.
+    /// One file, and `second` if it was given.
+    pub fn file_and(&self, file: &str, second: &str) -> Result<(&str, Option<&str>), Error> {
+        if self.rest.len() > 1 { self.files([file, second]).map(|[f, s]| (f, Some(s))) } else { self.files([file]).map(|[f]| (f, None)) }
+    }
+
+    /// The options that were given.
+    pub fn options(&self) -> impl Iterator<Item = &str> {
+        self.named.keys().chain(self.many.keys()).chain(&self.flags).map(|o| o.as_str())
+    }
+
+    /// Any number of files, but at least one.
     pub fn some(&self, what: &str) -> Result<&[String], Error> {
         if self.rest.is_empty() { Err(usage(format!("<{what}> is missing"))) } else { Ok(&self.rest) }
     }

@@ -31,10 +31,10 @@ mlp(x : {tok, hidden}, p : Mlp):
   return (gate * (x *[hidden] p.up)) *[ffn] p.down
 ```
 
-`moonlet logical` checks it and prints one computation per line:
+`moonlet show` checks it and prints one computation per line:
 
 ```console
-$ moonlet logical examples/mlp.logical.moonlet
+$ moonlet show examples/mlp.logical.moonlet
 mlp(x : {tok:8, hidden:4} f32,
     p_gate : {hidden:4, ffn:16} f32,
     p_up : {hidden:4, ffn:16} f32,
@@ -119,7 +119,7 @@ y = amax(window(x, row -> out, a:3, stride=2, before=1, after=1), over=a)  # max
 
 **Order.** Everything goes from left to right, `+` and `-` last. `*[…]` and `*` in one line need parentheses, because it would be easy to read them wrongly.
 
-**Axes.** An axis has one size in the whole file. If a value needs the same axis twice, rename one of them. In a file without `dim` lines sizes can be left out, for functions that you only want to look at: `moonlet logical` then gives a warning. `moonlet compile` needs the size of every axis in the function that it places.
+**Axes.** An axis has one size in the whole file. If a value needs the same axis twice, rename one of them. In a file without `dim` lines sizes can be left out, for functions that you only want to look at: `moonlet show` then gives a warning. `moonlet compile` needs the size of every axis in the function that it places.
 
 ### Numbers
 
@@ -238,7 +238,7 @@ conv(x : {n, in, row, col}, w : {out, in, a, b}) -> {n, out, row, col}:
 All mistakes are reported at once, with the calls that led to them:
 
 ```console
-$ moonlet logical examples/mistakes.logical.moonlet
+$ moonlet show examples/mistakes.logical.moonlet
 examples/mistakes.logical.moonlet:8:19: there is no axis hiden in the left side {tok, hidden}
   | gate = silu(x *[hiden] p.gate)
   |                 ^
@@ -257,7 +257,7 @@ examples/mistakes.logical.moonlet:15:18: there is no value w
   |                ^
 ```
 
-The exit code is 0, or 1 if there are mistakes. `moonlet logical --format <file>` prints the file in canonical form instead, with its comments.
+The exit code is 0, or 1 if there are mistakes. `moonlet show --text <file>` prints the file in canonical form instead, with its comments. `moonlet check <file>` only looks for mistakes.
 
 ## What it cannot do
 
