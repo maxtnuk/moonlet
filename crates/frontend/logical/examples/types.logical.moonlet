@@ -1,0 +1,10 @@
+dim tok:8, vocab:100, hidden:16
+
+params Net:
+  embed : {vocab, hidden}
+  scale : {hidden} f32
+
+net(ids : {tok} i32, p : Net bf16):
+  x = p.embed[vocab=ids]
+  y = rmsnorm(convert(x, to=f32), over=hidden) * p.scale
+  return convert(y, to=bf16)

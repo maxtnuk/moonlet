@@ -134,7 +134,7 @@ fn a_topology_is_shown_in_canonical_form() {
     assert!(code == 0 && out.contains("6 elements, 8 links, levels: chip 4 pcie ring; binaries: chip nvlink nvsw pcie"), "{out}");
 }
 
-/// `moonlet show` and `moonlet check` with models: `--text` and the exit codes. What is shown is in the README of the crate, see `docs.rs`.
+/// `moonlet show` and `moonlet check` with models: `--text` and the exit codes. What is shown is in the documents, see `docs.rs`.
 #[test]
 fn logical_files() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../frontend/logical");

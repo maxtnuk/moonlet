@@ -1,0 +1,4 @@
+dim tok: ..4096, hidden:64, vocab:1000
+
+logits(x : {tok, hidden}, w : {hidden, vocab}):
+  return softmax(x *[hidden] w, over=vocab)

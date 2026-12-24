@@ -19,7 +19,7 @@ place mlp on G:
   chip: ffn
 ```
 
-The [model](../crates/compiler/compile/examples/mlp.logical.moonlet) is written [for one device](../crates/frontend/logical/README.md), and the [topology](../crates/compiler/compile/examples/one-node.topo.moonlet) says which devices there are. The line reads: *divide this axis over these devices*. The rest follows from it:
+The [model](../crates/compiler/compile/examples/mlp.logical.moonlet) is written [for one device](models.md), and the [topology](../crates/compiler/compile/examples/one-node.topo.moonlet) says which devices there are. The line reads: *divide this axis over these devices*. The rest follows from it:
 
 ```console
 $ moonlet compile one-node.place.moonlet

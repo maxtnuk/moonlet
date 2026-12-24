@@ -68,11 +68,11 @@ A backend that does not have an instruction refuses the program before the run, 
 - **Rules that cannot be written** in an `op` line, for instructions like `lookup` or `pad`, are Rust functions: `OpDef::with_code` and `moonlet::ops::register`. Then every program that reads the file must register them, and the `moonlet` command cannot read it.
 - **Rounding.** `OpDef::with` can say more for the tools: that no number is rounded, as in `sort` (`exact`), so that `moonlet same` allows no more than it needs to, and whose cells the result has (`cells_of`).
 
-A [model](../crates/frontend/logical/README.md#operations-of-your-own) can have the same line, and then call `sort(x, over=…)`. `moonlet compile` places it by its definition and writes the line into the system file ([`strongest.logical.moonlet`](../examples/sort-top-k/models/strongest.logical.moonlet)). In Python, the definition stands [above a function](../crates/frontend/python/README.md#operations-of-your-own): `@op("x{*, over} -> {*, over} whole over")`.
+A [model](models/own-operations.md) can have the same line, and then call `sort(x, over=…)`. `moonlet compile` places it by its definition and writes the line into the system file ([`strongest.logical.moonlet`](../examples/sort-top-k/models/strongest.logical.moonlet)). In Python, the definition stands [above a function](../crates/frontend/python/README.md#operations-of-your-own): `@op("x{*, over} -> {*, over} whole over")`.
 
 ### Say only what happens to the axes
 
-A definition does not say what is computed, so the verifier can check an instruction that nothing here can compute. (A model that only needs a convolution can use [`window`](../crates/frontend/logical/README.md#windows).) This is a convolution of images `x` with filters `f` ([`conv-2-chips.system.moonlet`](../examples/conv-2-chips.system.moonlet)):
+A definition does not say what is computed, so the verifier can check an instruction that nothing here can compute. (A model that only needs a convolution can use [`window`](models/windows.md).) This is a convolution of images `x` with filters `f` ([`conv-2-chips.system.moonlet`](../examples/conv-2-chips.system.moonlet)):
 
 ```
 op conv x{*, in, h, w}, f{in, out, a, b} → {*, out, oh, ow} keep out, sum in, whole h, whole w, whole a, whole b, oh ≤ h, ow ≤ w
