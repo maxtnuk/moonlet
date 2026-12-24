@@ -124,4 +124,17 @@ program
         assert_eq!(of("[8,3]&0 at [4,0]"), []);
         assert_eq!(of("[7,3]&0"), []);
     }
+
+    /// The system pads entry 0 of `w` from 5 cells to 6. A run that has both entries in one tensor can pad and divide that in the same way.
+    #[test]
+    fn a_whole_input_of_which_an_entry_is_padded() {
+        let text = SYSTEM.split("  chip:ld1").next().unwrap().to_string() + "  chip:ld1: load w[layer:2=0, t] ← ext → w@0 : {t:5} f32 ^\n  chip:pd1: pad w@0 axis=t 5→6 → a : {t:5▹6/chip} f32  after(chip:ld1)\n  return a\n";
+        let system = System::parse("f", &text).unwrap();
+        let logs = [0, 1].map(|k| (String::new(), format!("moonlet log 1\nrank {} of 2\ninput w %0:float32[2,3]&0 at [0,{}]\n", k, 3 * k)));
+        let found = inputs(&system, &logs, &moonlet::ops::known()).unwrap();
+        assert_eq!(found.iter().map(|i| (i.rank, i.ty.to_string(), i.block.clone())).collect::<Vec<_>>(), [
+            (0, "{layer:2, t:5▹6/chip} f32".to_string(), vec![0..2, 0..3]),
+            (1, "{layer:2, t:5▹6/chip} f32".to_string(), vec![0..2, 3..6]),
+        ]);
+    }
 }
