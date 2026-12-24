@@ -39,7 +39,7 @@ net(x : {tok, hidden}, first : Mlp, p : Mlp over layer):
 - **`*[…]` next to `*`, `/`, `+` or `-`** can need parentheses: `(q *[hd] k) / 2`.
 - **Numbers** are `0.5`, `1e-6`, `inf`, `size(hd)`, `sqrt(size(hd))` and what `* / + -` make of them. Not the logarithm: write the number.
 - **Several results** each need a name: `return y, cache`, and not `return y * 2, cache`. An input can be a result too.
-- **A result has its axes in some order**, that of the operation that made it, and `moonlet run` writes the cells so. `a *[s] b` and `outer(a, b)` have first what is left of `a`, then that of `b`, and `x[h=i]` has first the axes of `i`. `check.py` says it if the module has another order. Then exchange the two operands, or go through one axis: `unflatten(flatten(y, b, tok -> all), all -> b, tok)`.
+- **A result has its axes in some order**, that of the operation that made it, and `moonlet run` writes the cells so. `a *[s] b` and `outer(a, b)` have first what is left of `a`, then that of `b`, and `x[h=i]` has first the axes of `i`. `check.py` says it if the module has another order. Then write that of the module into the head of the function that is placed: `f(x : {b, tok}) -> {tok, b}:`. It must have all axes. The cells are moved at the end, without communication. A head of a function that is called does not do this.
 - **Names** have letters, digits and `_`. Taken are `and`, `convert`, `cut`, `dim`, `flatten`, `join`, `over`, `params`, `rename`, `repeat`, `return`, `same`, `shift`, `unflatten`, `where`.
 
 ## Products and shapes
@@ -108,7 +108,7 @@ evens(x : {b, in}):
   pair = unflatten(x, in -> d, two)
   return pair[two=0] - x[in=-1]
 
-copies(x : {b, in}):
+copies(x : {b, in}) -> {b, copy, in}:
   return outer(x, convert(position(copy) * 0 + 1, to=f32))
 
 stack(x : {b, in}, y : {b, in}):
@@ -455,7 +455,7 @@ experts(x : {tok, h}, score : {tok, expert}, w : {expert, o, h}):
   y = silu(x *[h] w)
   return sum(y * share, over=expert)
 
-flip(x : {tok, h}):
+flip(x : {tok, h}) -> {tok, back}:
   return x[h=position(back) * -1 + (size(h) - 1)]
 ```
 
@@ -558,18 +558,16 @@ causal_conv(x : {n, tok, ch}, w : {ch, one, k}):
 cut_off(x : {n, ch, tok}, w : {ch, one, k}):
   return sum(window(x, tok -> tok, k, dilation=2, before=6) * w[one=0], over=k)
 
-conv1d(x : {n, in, tok}, w : {out, in, j}, b : {out}):
-  y = w *[in, j] window(x, tok -> t2, j, stride=2, before=1, after=1) + b
-  return unflatten(flatten(y, n, out -> all), all -> n, out)
+conv1d(x : {n, in, tok}, w : {out, in, j}, b : {out}) -> {n, out, t2}:
+  return w *[in, j] window(x, tok -> t2, j, stride=2, before=1, after=1) + b
 
-conv2d(x : {n, in, row, col}, w : {out, in, a, b}):
-  y = w *[in, a, b] window(window(x, row -> row, a, before=1, after=1), col -> col, b, before=1, after=1)
-  return unflatten(flatten(y, n, out -> all), all -> n, out)
+conv2d(x : {n, in, row, col}, w : {out, in, a, b}) -> {n, out, row, col}:
+  return w *[in, a, b] window(window(x, row -> row, a, before=1, after=1), col -> col, b, before=1, after=1)
 
-conv_groups(x : {n, ch, row, col}, w : {few, half, a, b}):
+conv_groups(x : {n, ch, row, col}, w : {few, half, a, b}) -> {n, filters, r2, c2}:
   x = window(window(x, row -> r2, a, stride=2, before=1, after=1), col -> c2, b, stride=2, before=1, after=1)
   y = unflatten(w, few -> g, each) *[half, a, b] unflatten(x, ch -> g, half)
-  return unflatten(flatten(y, n, g, each -> filters), filters -> n, few)
+  return flatten(y, g, each -> filters)
 
 patches(x : {n, in, row, col}, w : {out, in, c, d}):
   p = unflatten(unflatten(x, row -> y, c), col -> x, d) *[in, c, d] w
@@ -597,7 +595,7 @@ cummax(x : {tok, ch}):
 - **`padding=p`** is `before=p, after=p`, and `F.pad(x, (l, r))` is `before=l, after=r`. Look at which side is padded: `before=3` and `after=3` have the same shape, and only one is causal. Entries that do not exist count 0 in a sum, and `amax` skips them, as `max_pool2d` does. Another padding (`mode="reflect"`, a number that is not 0) is a `join` before the window.
 - **`stride` and `dilation`** are those of PyTorch. The number of windows is computed: give the new axis no size, or the one that you expect, which is then checked. `tok -> tok` keeps the name, and needs as many windows as entries.
 - **The kernel is not turned round**, neither in PyTorch nor here.
-- **The order of the axes.** The two new axes stand where the old one was, so a depthwise convolution and a pooling have the order of PyTorch. `w *[in, a, b] window(…)` has first what is left of `w`: {out, row, col} for one image, as PyTorch, and {out, n, row, col} for several. The line with `flatten` and `unflatten` puts `n` first. Leave it out if the next step does not depend on the order, as most do not.
+- **The order of the axes.** The two new axes stand where the old one was, so a depthwise convolution and a pooling have the order of PyTorch. `w *[in, a, b] window(…)` has first what is left of `w`: {out, row, col} for one image, as PyTorch, and {out, n, row, col} for several. The head puts `n` first: `-> {n, out, row, col}`. In a model of several functions only the one that is placed needs that, because no other step depends on the order.
 - **The weight** is {out, in / groups, kernel}. That of a depthwise `nn.Conv1d` has a 1 there, which gets an axis of its own: `w[one=0]`.
 - **Attention to the last 4 tokens** is `softmax(q *[hd] window(k, tok -> tok, t:4, before=3), over=t) *[t] window(v, tok -> tok, t:4, before=3)`.
 - **Memory:** a window of 3 × 3 is 9 times as large as its value. For a stride as long as the kernel, use `unflatten`, as in `patches`: it copies nothing twice.

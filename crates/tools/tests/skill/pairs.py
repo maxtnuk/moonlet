@@ -52,10 +52,8 @@ def pair(f, name, text, folder):
         run = Run(lambda: (f, tuple(numbers(*of) for of in whole(model.inputs).values())), seed)
         names = {a: b for a, b in zip([own[0] for own, _ in run.given], whole(model.inputs), strict=True) if a != b}
         lines, same = compare(model, run, model.run(assign(model, run, Table(names))[0]), [])
-        # the page says that the order of the axes can differ
-        unproven = [n for n in model.open if "has the axes in the order" not in n]
-        if not same or unproven or len(run.results) != len(model.returns):
-            raise Stop("; ".join(lines + unproven) + f" ({len(run.results)} results in PyTorch)")
+        if not same or model.open or len(run.results) != len(model.returns):
+            raise Stop("; ".join(lines + model.open) + f" ({len(run.results)} results in PyTorch)")
 
 
 def pairs(only=()):
