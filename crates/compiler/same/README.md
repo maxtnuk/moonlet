@@ -2,7 +2,7 @@
 
 Checks that a plan computes what its model says. Nothing is run, so the size of the model does not matter.
 
-The plan must have no violations (`moonlet check`). Then the type of every value says which whole value its pieces make, and what only moves pieces (`all_reduce`, `switch_reduce`, `all_gather`, `send`, `copy`, `pad`, `trim`) can be left out. What is left is a program for one device, and every value in it must be the same expression as in the model.
+The plan must have no violations (`moonlet check`). Then the type of every value says which whole value its pieces make, and what only moves pieces (`all_reduce`, `switch_reduce`, `all_gather`, `all_to_all`, `send`, `copy`, `pad`, `trim`) can be left out. What is left is a program for one device, and every value in it must be the same expression as in the model.
 
 ```rust
 use moonlet_same::{same, Answer};

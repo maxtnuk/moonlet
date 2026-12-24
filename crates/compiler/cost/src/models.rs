@@ -149,7 +149,7 @@ impl CostModel for Basic {
     }
 }
 
-/// Bandwidth only: no latency, and only all_reduce and all_gather. Both are done as a ring, but an all_reduce of three or more devices
+/// Bandwidth only: no latency, and only all_reduce, all_gather and all_to_all. The first two are done as a ring, but an all_reduce of three or more devices
 /// that promises its order is made by the first device of the group.
 pub struct Ring;
 
@@ -207,7 +207,22 @@ impl CommFacts {
         match self.kind {
             "all_reduce" => Some(2.0 * each * self.bytes_in as f64),
             "all_gather" => Some(each * self.bytes_out as f64), // bytes_out is the size after gathering
+            "all_to_all" => Some(self.pairs() / k * self.bytes_in as f64),
             _ => None,
+        }
+    }
+
+    /// If every device has something else for each other one, the pairs whose way goes in one direction over the busiest link.
+    fn pairs(&self) -> f64 {
+        let k = self.group_size as f64;
+        match self.shape {
+            Some(Shape::Full) => 1.0,
+            Some(Shape::Switch) => k - 1.0,
+            // the link in the middle. No link has more on shortest ways, so it is also the answer where the shape is not known
+            Some(Shape::Line) | None => (k / 2.0).floor() * (k / 2.0).ceil(),
+            // the shorter way round, and half of what goes to the opposite device on each side
+            Some(Shape::Ring) if self.group_size > 2 => (k * k / 4.0).floor() / 2.0,
+            Some(Shape::Ring) => 1.0,
         }
     }
 
@@ -259,6 +274,19 @@ mod tests {
         let f = ComputeFacts { kind, bytes_read: 40, bytes_written: 20, muls: (kind == "matmul").then_some(200) };
         let of = |start: &str| Basic::parse(&format!("muls_per_s 10\nmemory_bytes_per_s 10\n{more}\n{start}")).unwrap().compute_time(&f).ok();
         of("").zip(of("start 1000"))
+    }
+
+    /// Every device keeps 1 of its 8 (or 5) pieces and sends the others, over the shortest way.
+    #[test_case(Some(Shape::Switch), 8 => 7.0; "through a switch: all that one device sends")]
+    #[test_case(None, 8 => 16.0; "not known: at most half of the devices send to the other half over one link")]
+    #[test_case(Some(Shape::Full), 8 => 1.0; "a link for each pair")]
+    #[test_case(Some(Shape::Line), 5 => 6.0; "two devices on one side of the middle and three on the other")]
+    #[test_case(Some(Shape::Ring), 2 => 1.0; "a ring of two")]
+    #[test_case(Some(Shape::Ring), 5 => 3.0; "one, two and no further")]
+    #[test_case(Some(Shape::Ring), 8 => 8.0; "half of what goes to the opposite one on each side")]
+    fn pieces_over_the_busiest_link(shape: Option<Shape>, group_size: usize) -> f64 {
+        let bytes_in = 100 * group_size as u64;
+        CommFacts { kind: "all_to_all", bytes_in, bytes_out: bytes_in, group_size, groups: 1, links: vec![], shape, order: None }.link_bytes().unwrap() / 100.0
     }
 
     /// 100 bytes over links with a bandwidth in GB/s, which a number of groups share.
