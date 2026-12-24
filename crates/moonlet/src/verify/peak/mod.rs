@@ -23,7 +23,7 @@ mod tables;
 mod walk;
 
 pub use busy::{busiest, Busiest};
-pub use filled::{Filled, FilledLine, FilledLoop, Use};
+pub use filled::{Filled, FilledLine, FilledLoop, Stay, Use};
 
 use super::{Levels, Rule, SystemFinding};
 use crate::memory::FilledBy;
@@ -567,7 +567,7 @@ program
     #[test]
     fn too_much_to_count_is_not_little() {
         let name = "x".parse().unwrap();
-        let span = |from, to| Span { value: &name, cut: false, from, to, each: u64::MAX, memory: 0, owner: 0 };
+        let span = |from, to| Span { value: &name, cut: false, by: from, from, to, each: u64::MAX, memory: 0, owner: 0 };
         let (a, b) = (span(0, 1), span(1, 2));
         let spans = Spans { steps: 3, owners: vec![&[]], all: vec![a, b] };
         assert_eq!(highest(&spans.during(0, &[2])), (1, u64::MAX));

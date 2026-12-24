@@ -12,7 +12,7 @@ mod schedule;
 pub mod table;
 
 pub use error::Error;
-pub use facts::facts;
+pub use facts::{facts, facts_in_memories, in_one_memory};
 pub use schedule::{schedule, Exposed, Loaded, Schedule, Span, Times};
 pub use moonlet::topology::{Bandwidth, Shape};
 pub use moonlet::ReduceOrder;

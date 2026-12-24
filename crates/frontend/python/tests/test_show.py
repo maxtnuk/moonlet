@@ -15,6 +15,7 @@ from moonlet.topology import Level, Topology
 
 ROOT = Path(__file__).parents[4]
 SYSTEMS = ROOT / "crates/compiler/compile/tests/systems"
+CORPUS = ROOT / "crates/moonlet/tests/corpus"
 
 LONG = """topology
   level chip device
@@ -35,12 +36,12 @@ def moonlet() -> Path:
     return Path(file)
 
 
-# one level; stages; layers on other devices, with sends
-@pytest.mark.parametrize("name", ["product-ffn", "stages", "layers-ffn"])
-def test_the_same_page_as_the_command(name, moonlet, tmp_path):
-    file = f"{name}.system.moonlet"
-    subprocess.run([moonlet, "show", file, "--html", tmp_path / "command.html"], cwd=SYSTEMS, stdout=subprocess.DEVNULL, check=True)
-    System((SYSTEMS / file).read_text(encoding="utf-8"), (), (), file).show(tmp_path / "python.html")
+# one level; stages; layers on other devices, with sends; several memories
+@pytest.mark.parametrize("path", [SYSTEMS / "product-ffn", SYSTEMS / "stages", SYSTEMS / "layers-ffn", CORPUS / "memory/two-memories"], ids=lambda p: p.name)
+def test_the_same_page_as_the_command(path, moonlet, tmp_path):
+    file = f"{path.name}.system.moonlet"
+    subprocess.run([moonlet, "show", file, "--html", tmp_path / "command.html"], cwd=path.parent, stdout=subprocess.DEVNULL, check=True)
+    System((path.parent / file).read_text(encoding="utf-8"), (), (), file).show(tmp_path / "python.html")
     assert (tmp_path / "python.html").read_bytes() == (tmp_path / "command.html").read_bytes()
 
 
@@ -64,7 +65,6 @@ def test_a_folder_that_is_not_there(tmp_path):
         System(text).show(tmp_path / "no" / "a.html")
 
 
-MEMORIES = ROOT / "crates/moonlet/tests/corpus/memory/two-memories.system.moonlet"
 BROKEN = ROOT / "examples/matmul-2-chips-broken.system.moonlet"
 
 
@@ -72,11 +72,10 @@ BROKEN = ROOT / "examples/matmul-2-chips-broken.system.moonlet"
     ("text", "says"),
     [
         (LONG, "plan: the plan has 10001 lines"),
-        (MEMORIES.read_text(encoding="utf-8"), "plan: .* only values in the default memory are supported"),
         (BROKEN.read_text(encoding="utf-8"), "plan: the verifier reports a violation: OP2 .* .line 8.: matmul"),
         ("no plan\n", "^plan:1:1: "),
     ],
-    ids=["too long", "memories", "broken", "no plan"],
+    ids=["too long", "broken", "no plan"],
 )
 def test_no_page(text, says, tmp_path):
     with pytest.raises(ValueError, match=says):

@@ -114,6 +114,7 @@ pub fn run(file: &str, seen: &Seen, times: Option<&Times>) -> Result<String, Err
         clocks: &clocks,
         measured: None,
         run: Some(Run { found: found(seen, &lines), unsaid, trace: ran.map(|r| r.said), modules: modules.calls }),
+        memories: None,
     };
     let plans = [plan];
     let json = serde_json::to_string(&plans).expect("texts and numbers can be JSON");
@@ -429,6 +430,7 @@ impl<'a> Drawn<'a> {
             ty: format!("{{{}}} {}{at}{}", sizes.join(", "), kind.dtype, if kind.placed.is_none() { " on one rank" } else { "" }),
             bytes: whole.map(|n| n as u64),
             axes: kind.axes,
+            memory: None,
             over: vec![],
             has: has.into_iter().map(|x| x.1).collect(),
             number: kind.placed.map(|p| p.0),
