@@ -66,7 +66,7 @@ impl Command for Compile {
         const { &[
             TOPO,
             PLACE,
-            Opt::value("-o", "new plan", "where it goes; it is printed if this is left out"),
+            Opt::value("-o", "new plan", "where it goes, or - to print it; for a folder, output/<placement>.system.moonlet in it if this is left out"),
             Opt::value("--print-after", "pass", "also print the program after this pass, or after all").many(),
             Opt::value("--stop-after", "pass", "give the program after this pass"),
             Opt::flag("--loops", "keep layers that are alike as a loop"),
@@ -80,7 +80,11 @@ impl Command for Compile {
         const { concat!(rules!(), "
 
 The result is compared with the model as moonlet same does. If it computes something else it is not written, and if that cannot be told there is a warning.
-What happens on the way goes to the standard error.") }
+What happens on the way goes to the standard error.
+
+The plan of a folder goes into the folder output in it, as <placement>.system.moonlet, or as <placement>.<topology>.system.moonlet if there are several
+topologies and this one has another name. The name of the file is printed. It is replaced when it is compiled again, but not if somebody changed it.
+The plan of three files is printed.") }
     }
     fn run(&self, a: &Args) -> Result<bool, Error> {
         let asked = Asked::of(a)?;
@@ -97,7 +101,8 @@ What happens on the way goes to the standard error.") }
         }
         let prints = |n: &str| asked.print_after.iter().any(|p| p == n || p == "all");
 
-        let sources = Call { command: self.name(), args: a, paths: asked.sources }.sources()?;
+        let call = Call { command: self.name(), args: a, paths: asked.sources };
+        let (sources, target) = call.sources_and_target()?;
 
         // mistakes in both files are shown, before the placement is compared with them
         let start = std::time::Instant::now();
@@ -176,10 +181,16 @@ What happens on the way goes to the standard error.") }
         if asked.times {
             times.iter().for_each(|(n, t)| eprintln!("{n}: {:.3} ms", t.as_secs_f64() * 1e3));
         }
-        match &asked.out {
-            Some(out) if Path::new(out).exists() => return Err(moonlet_device::Error::NotWritten { path: out.into() }.into()),
-            Some(out) => std::fs::write(out, ir.to_string()).map_err(Error::io(out))?,
-            None => print!("{ir}"),
+        match (asked.out, target) {
+            (Some("-"), _) => print!("{ir}"),
+            (Some(out), _) if Path::new(out).exists() => return Err(moonlet_device::Error::NotWritten { path: out.into() }.into()),
+            (Some(out), _) => std::fs::write(out, ir.to_string()).map_err(Error::io(out))?,
+            // what a pass before the last one gives is no plan, and only somebody who looks at it wants it
+            (None, Some(target)) if matches!(ir, Ir::System(_)) => {
+                target.write(&ir.to_string()).map_err(|e| call.not_written(e))?;
+                println!("{}", target.path());
+            }
+            (None, _) => print!("{ir}"),
         }
         Ok(true)
     }

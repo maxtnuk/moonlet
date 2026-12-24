@@ -26,7 +26,7 @@ usage:
 
   --topo <name>         the topology, if the folder has several
   --place <name>        the placement, if the folder has several
-  -o <new plan>         where it goes; it is printed if this is left out
+  -o <new plan>         where it goes, or - to print it; for a folder, output/<placement>.system.moonlet in it if this is left out
   --print-after <pass>  also print the program after this pass, or after all
   --stop-after <pass>   give the program after this pass
   --loops               keep layers that are alike as a loop
@@ -43,6 +43,10 @@ Files in folders below are not read. The three files can also be given themselve
 
 The result is compared with the model as moonlet same does. If it computes something else it is not written, and if that cannot be told there is a warning.
 What happens on the way goes to the standard error.
+
+The plan of a folder goes into the folder output in it, as <placement>.system.moonlet, or as <placement>.<topology>.system.moonlet if there are several
+topologies and this one has another name. The name of the file is printed. It is replaced when it is compiled again, but not if somebody changed it.
+The plan of three files is printed.
 ```
 
 ## The result is compared with the model

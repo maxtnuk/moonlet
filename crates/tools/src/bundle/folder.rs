@@ -1,6 +1,7 @@
 //! The files of a folder, and which of them fit together.
 
 use super::call::Way;
+use super::output::OUTPUT;
 use super::part::{misnamed, Part};
 use super::pick::{Picked, Pool};
 use crate::error::Error;
@@ -77,10 +78,17 @@ impl Folder {
                 found.push(f);
             }
             if deep < DEEP && seen < MANY && let Ok((_, folders)) = names(&path) {
-                next.extend(folders.iter().rev().map(|f| (inside(&path, f), deep + 1)));
+                next.extend(folders.iter().rev().filter(|f| *f != OUTPUT).map(|f| (inside(&path, f), deep + 1)));
             }
         }
         found
+    }
+
+    /// The plans in `output`.
+    pub fn plans(&self) -> Vec<String> {
+        let output = inside(&self.path, OUTPUT);
+        let all = names(&output).map_or(vec![], |(files, _)| files);
+        all.iter().filter(|f| f.ends_with(".system.moonlet")).map(|f| inside(&output, f)).collect()
     }
 }
 
