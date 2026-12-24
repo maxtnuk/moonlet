@@ -1,4 +1,4 @@
-/* The list of keys, and the words at the pointer. */
+/* Also the words at the pointer. */
 #keys { background: var(--surface); color: var(--ink); border: 1px solid var(--edge); border-radius: 8px; padding: 14px 18px; font-size: 13px; box-shadow: 0 6px 24px rgb(0 0 0 / .25); }
 #keys h2 + dl { margin: 6px 0 12px; }
 #keys dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; }

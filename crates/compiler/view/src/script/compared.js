@@ -1,4 +1,4 @@
-// What is said about all plans together: the table that compares them, and what the colours and signs mean.
+// What is said about all plans together.
 
 function compared() {
   if (!MANY) return;

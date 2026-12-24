@@ -33,15 +33,14 @@ use moonlet::System;
 use moonlet_cost::{facts, CostModel, Fact};
 use std::collections::{BTreeSet, HashMap};
 
-/// A browser draws no more lines than this in a reasonable time.
+/// With more, a browser takes too long to draw.
 const MOST: usize = 10_000;
 
-/// What the page is about. Only the plan is needed.
 #[derive(Clone)]
 pub struct Page<'a> {
     file: &'a str,
     system: &'a System,
-    /// With every round of the loops.
+    /// Of every round of the loops.
     facts: Vec<Fact>,
     speeds: Option<(&'a str, &'a dyn CostModel)>,
     measured: Option<(&'a str, &'a str)>,
@@ -50,7 +49,7 @@ pub struct Page<'a> {
 }
 
 impl<'a> Page<'a> {
-    /// `file` is the name of the plan on the page. `Err` if the plan is wrong, or if it is too long or of a kind that cannot be drawn.
+    /// `file` is what the page calls the plan. `Err` also if it is too long to draw.
     pub fn new(file: &'a str, system: &'a System) -> Result<Page<'a>, Error> {
         let facts = facts(system)?;
         if facts.len() > MOST {
@@ -59,34 +58,32 @@ impl<'a> Page<'a> {
         Ok(Page { file, system, facts, speeds: None, measured: None, why: HashMap::new(), placement: None })
     }
 
-    /// Estimated times, by a model that has a time for every line. `name` says where its speeds are from.
+    /// Adds estimated times. `name` says where the speeds are from.
     pub fn speeds(self, name: &'a str, model: &'a dyn CostModel) -> Page<'a> {
         Page { speeds: Some((name, model)), ..self }
     }
 
-    /// Measured times: what `moonlet run --times` has printed for this plan into `file`.
+    /// Adds measured times: what `moonlet run --times` has printed into `file`.
     pub fn measured(self, file: &'a str, printed: &'a str) -> Page<'a> {
         Page { measured: Some((file, printed)), ..self }
     }
 
-    /// Texts that say why a line communicates, by the name of the line: `nvswitch:ar1`.
+    /// Texts that say why a line communicates, by its name: `nvswitch:ar1`.
     pub fn why(self, why: impl IntoIterator<Item = (String, String)>) -> Page<'a> {
         Page { why: why.into_iter().collect(), ..self }
     }
 
-    /// The text of the placement that the plan was made from. Next to another plan, the page shows which of its lines are only here.
+    /// The text of the placement. Next to another plan, the page shows which lines only this one has.
     pub fn placement(self, text: &'a str) -> Page<'a> {
         Page { placement: Some(text), ..self }
     }
 
-    /// The page.
     pub fn html(&self) -> Result<String, Error> {
         side_by_side(std::slice::from_ref(self))
     }
 }
 
-/// One page for several plans of the same model, in the order in which they are given: their times below each other on one scale, and what
-/// every device has in each of them at the same moment. `Err` also if they read other tensors or give other results.
+/// One page for several plans of the same model, all on one time. `Err` also if they read other tensors or give other results.
 ///
 /// ```
 /// # let text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {tok:8} f32 ^\n  return x\n";
@@ -107,7 +104,7 @@ pub fn side_by_side(pages: &[Page]) -> Result<String, Error> {
     Ok(html::document(&plans, &json).into_string())
 }
 
-/// What the plans are called on the page: one by its file, and several without what is the same in all names, if they still differ.
+/// Several are called by what differs: `out/a.system.moonlet` and `net/b/` are `a` and `b`.
 fn names(files: &[&str]) -> Vec<String> {
     let short = |f: &&str| {
         let last = f.trim_end_matches('/').rsplit('/').next().unwrap_or(f);
@@ -117,7 +114,6 @@ fn names(files: &[&str]) -> Vec<String> {
     if files.len() > 1 && all.len() == files.len() { files.iter().map(short).collect() } else { files.iter().map(|f| f.to_string()).collect() }
 }
 
-/// The lines of placement `k` that not all of them have.
 fn own(placements: &[Vec<&str>], k: usize) -> Vec<String> {
     placements[k].iter().filter(|l| !placements.iter().all(|p| p.contains(l))).map(|l| l.to_string()).collect()
 }

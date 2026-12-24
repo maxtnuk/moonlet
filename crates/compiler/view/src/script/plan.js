@@ -31,7 +31,7 @@ if (D.measured) {
   }
   clocks.push({ id: 'measured', overlap: true, hidden: null, spans, runs: m.runs, warning: m.warning });
 }
-/** A loop lasts from its first line to its last one, on every device. */
+/** The data has no times for a loop. In a measured run it has its own, since its lines have none. */
 function loops(spans) {
   D.lines.forEach((l, i) => {
     if (!l.loop || spans[i]?.length) return;
@@ -46,7 +46,6 @@ for (const c of clocks) {
   c.total = Math.max(1e-12, ...c.spans.flat().map(s => s[1]));
   const said = { order: 'order only', measured: 'measured' }[c.id] ?? (c.overlap ? 'estimate' : 'estimate, one line at a time');
   c.name = said;
-  // devices that do the same at the same time are one row
   const like = Array.from({ length: COUNT }, () => []);
   c.spans.forEach((all, i) => all.forEach((s, g) => s[2].forEach(d => like[d].push(i, g))));
   const rows = new Map();
@@ -54,7 +53,6 @@ for (const c of clocks) {
   c.rows = [...rows.values()].map(devices => row(c, devices));
 }
 
-/** What some devices do: their lanes, each with its lines in the order of time. */
 function row(c, devices) {
   const lanes = new Map(), when = new Map();
   c.spans.forEach((all, i) => {
@@ -75,7 +73,7 @@ function row(c, devices) {
     for (const s of spans) { busy += Math.max(0, s.b - Math.max(s.a, end)); end = Math.max(end, s.b); }
     return { name, spans, busy, shown: spans.filter(s => s.b > s.a) };
   }).filter(l => l.shown.length || l.name === DEVICE);
-  // when each round of a loop is over: not before those that began earlier
+  // a round is not over before those that began earlier (SPEC 3.10)
   const ends = new Map(D.lines.flatMap((l, i) => l.loop ? [[i, Array(l.loop.count).fill(0)]] : []));
   for (const [i, [, b]] of when) for (const [at, n] of D.lines[i].rounds) ends.get(at)[n] = Math.max(ends.get(at)[n], b);
   for (const all of ends.values()) all.forEach((b, n) => { all[n] = Math.max(b, all[n - 1] ?? 0); });
@@ -93,7 +91,7 @@ function row(c, devices) {
   return r;
 }
 
-/** Why a line does not begin earlier: the line that it waits for on this device, if that ends when it begins. */
+/** Of the lines that it waits for, the one that ended last on this device. */
 function waitsFor(r, i) {
   let last = null;
   for (const a of D.lines[i].after) if (r.when.has(a) && (last === null || r.when.get(a)[1] > r.when.get(last)[1])) last = a;
@@ -103,18 +101,18 @@ function waitsFor(r, i) {
 // ---- the state of this plan
 
 const S = {
-  // the line that was clicked in the timeline, and its row
+  // chosen in the timeline, with its row
   line: null, row: 0,
-  // the gap that was clicked, out of `waits`
+  // out of `waits`
   wait: null,
-  // the value whose details are open, and the line that they are about
+  // a value, and the line that its details are about
   open: null, about: null,
-  // whether every device has a card, and the cards of which what was loaded is shown
+  // a card for every device, and the cards whose loaded values are shown
   each: COUNT <= 4 && !(MANY && COUNT > 2), shelf: new Set(),
 };
 const clock = () => clocks[T.clock];
 
-/** Goes to a line: to the middle of its time. */
+/** To the middle of its time, where what it reads and makes is there. */
 function choose(i, r) {
   S.line = i;
   S.wait = null;
@@ -127,7 +125,7 @@ function choose(i, r) {
   redraw();
 }
 
-/** Opens the details of a value, about the line that does something with it now, or else the one that made it. */
+/** The details are about the line that uses the value now, or else the one that made it. */
 function open(k) {
   const c = clock(), now = c.rows.flatMap(r => current(r)).find(i => D.lines[i].reads.includes(k) || D.lines[i].makes.includes(k));
   const was = S.open === null;
@@ -136,12 +134,11 @@ function open(k) {
   S.about = now ?? MADE.get(k);
   T.open = { plan, name: base(k) };
   details();
-  // the cards are narrower beside it
+  // the cards are narrower beside the details
   if (was) layout(); else moment();
   others();
 }
 function shut() { S.open = null; T.open = null; details(); layout(); others(); }
-/** The same value stands out in the other plans. */
 const others = () => views.forEach(v => v.plan !== plan && v.moment());
-/** The name of a value without the number of its piece: `x` for `x.i2`. */
+/** `x.i2` and `x₂` → `x` */
 const base = k => D.values[k].rounds.length || D.lines[MADE.get(k)].piece === null ? D.values[k].base : D.values[k].name.replace(/\.i\d+$/, '');

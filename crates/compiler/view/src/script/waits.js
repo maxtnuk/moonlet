@@ -1,6 +1,6 @@
-// When a device computes nothing though it still has something to compute, and what kept it from that.
+// Why a device computes nothing though it still has something to compute.
 
-/** Only an estimate in which computing and communicating overlap says how long something waits. */
+/** For the clocks that do not say how long something waits. */
 const NO_WAITS = {
   order: 'Only the order is known, and nobody can say how long anything waits.',
   measured: 'What waits is only found in the estimate: in a measured run, the start of a line also has the time of the program itself in it.',
@@ -8,16 +8,15 @@ const NO_WAITS = {
 };
 
 /**
- * The gaps of all devices: `a` to `b`, the line `next` that is computed after it, and `parts`, the lines that lasted until it could begin, the last
+ * A gap is from `a` to `b`, before the line `next`. `parts` are the lines that lasted until it could begin, the last
  * one first. Each part was waited for from `a` to `b` on device `d`, which can be another one.
  */
 function waits(c) {
   if (c.waits) return c.waits;
   if (c.id !== 'estimate' || !c.overlap) return c.waits = [];
   const near = 1e-9 * c.total, rowOf = d => c.rows.findIndex(r => r.devices.includes(d)), rows = Array.from({ length: COUNT }, (_, d) => rowOf(d));
-  // the line before each one in its lane
   const before = c.rows.map(r => new Map(r.lanes.flatMap(l => l.spans.map((s, k) => [s.i, l.spans[k - 1]?.i]))));
-  /** What ended when line `i` began on device `d`, or on one that began it together with that. */
+  /** What ended last before line `i` began, on device `d` or on one that began it together with that. */
   const kept = (i, d) => {
     const l = D.lines[i];
     let best = null;
@@ -42,7 +41,7 @@ function waits(c) {
   return c.waits;
 }
 
-/** The parts of communication that kept something from being computed: by row and line, from when to when. */
+/** By row and line: from when to when communication kept something from being computed. */
 function blocking(c) {
   if (c.blocking) return c.blocking;
   c.blocking = new Map();
@@ -54,7 +53,7 @@ function blocking(c) {
   return c.blocking;
 }
 
-/** What a device waited for, in words: how long for which devices and which kind of work. */
+/** `all_reduce takes 0.13 ms` */
 function reasons(c, w) {
   const sums = new Map();
   for (const p of w.parts.toReversed()) {
@@ -66,7 +65,6 @@ function reasons(c, w) {
   return [...sums.values()].map(s => ({ ...s, words: s.talks ? `${s.op} takes ${took(c, s.sum)}` : `${called(c.rows[s.n].devices).replace(', the same', '')} ${c.rows[s.n].devices.length > 1 ? 'compute' : 'computes'} for ${took(c, s.sum)}` }));
 }
 
-/** Goes to a gap, and shows what is behind it. */
 function waitAt(w) {
   S.line = null;
   S.wait = w;
@@ -76,7 +74,6 @@ function waitAt(w) {
   redraw();
 }
 
-/** Below the times: how long the devices wait, and the reason for the gap that was chosen. */
 function waited(c) {
   const box = $('waits'), all = waits(c);
   box.replaceChildren();
@@ -99,7 +96,7 @@ function waited(c) {
   box.append(why);
 }
 
-/** The part of the time in which the devices wait, or null if this clock does not say it. */
+/** Null if this clock does not say it. */
 function waitingPart() {
   const c = clock();
   return c.id === 'estimate' && c.overlap ? waits(c).reduce((n, w) => n + (w.b - w.a) * c.rows[w.n].devices.length, 0) / COUNT / c.total : null;

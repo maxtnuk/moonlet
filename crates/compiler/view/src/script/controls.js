@@ -1,5 +1,3 @@
-// The controls: the lists, the buttons and the keys.
-
 function options(select, all, chosen, then) {
   for (const [value, name] of all) select.append(el('option', { value, selected: String(value) === String(chosen) }, name));
   select.addEventListener('change', () => { then(select.value); compared(); redraw(); });
@@ -45,7 +43,7 @@ the('play').onclick = () => {
   };
   playing = requestAnimationFrame(tick);
 };
-// whoever moves the time takes over
+// so that playing does not pull the moment away from the pointer
 the('time').addEventListener('pointerdown', stop);
 
 // ---- keys. By their place on the keyboard, so that they work in every script that the keyboard is set to.
@@ -53,7 +51,7 @@ the('time').addEventListener('pointerdown', stop);
 const HELD = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], KeyA: [-1, 0], KeyD: [1, 0], KeyW: [0, -1], KeyS: [0, 1] };
 const held = new Map();
 let running = null;
-/** As long as something is held, the time moves by 0.6 of what is drawn in a second, or the zoom changes four times. */
+/** In a second, the time moves by 0.6 of what is drawn, and the zoom changes four times. */
 function hold(name, what) {
   stop();
   held.set(name, what);

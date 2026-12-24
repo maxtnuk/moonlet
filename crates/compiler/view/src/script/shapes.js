@@ -1,5 +1,5 @@
 'use strict';
-// Pictures of values: an outline that is as large as the whole value, and in it the cells that somebody has. `D` is the plan of the page.
+// Pictures of values: an outline for the whole value, and in it the cells that somebody has. `D` is the plan of the page.
 const SVG = 'http://www.w3.org/2000/svg';
 
 function shape(parent, name, given = {}, text) {
@@ -10,11 +10,11 @@ function shape(parent, name, given = {}, text) {
   return e;
 }
 
-/** The size of an axis with everything that a `cut` left out. */
+/** With everything that a `cut` left out. */
 const wholeOf = a => a.window ? a.window[2] : a.size ?? 1;
 const nameOf = a => a.window ? a.window[0] : a.name;
 
-/** Which axes are drawn: down, across and into the page. With more than three, those that are divided or cut, then the largest. */
+/** Down, across and into the page. Of more than three axes, those that are divided or cut go first, and then the largest. */
 function drawn(axes) {
   let all = axes.map((a, k) => k);
   const rank = k => (axes[k].over.length || axes[k].window ? 1e15 : 0) + (axes[k].size ?? 0);
@@ -26,13 +26,13 @@ function drawn(axes) {
     all = by.slice(0, keep).sort((p, q) => p - q);
   }
   if (all.length < 3) return { down: all.length === 2 ? all[0] : null, across: all.at(-1) ?? null, deep: null, rest };
-  // into the page goes the smallest of those that are whole
+  // a depth shows least, so it is for the smallest of those that are whole
   const deep = [...all].sort((p, q) => rank(p) - rank(q))[0], [down, across] = all.filter(k => k !== deep);
   return { down, across, deep, rest };
 }
 
 let patterns = 0;
-/** Stripes of `ink`, and with `crossed` in both directions. */
+/** `crossed`: in both directions. */
 function stripes(svg, ink, wide, crossed = false) {
   const id = `stripes${++patterns}`;
   const p = shape(shape(svg, 'defs'), 'pattern', { id, width: 6, height: 6, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' });
@@ -41,21 +41,20 @@ function stripes(svg, ink, wide, crossed = false) {
   return `url(#${id})`;
 }
 
-/** How long an axis is drawn at least: so that its pieces can be told apart. */
+/** The least length at which the pieces of an axis can be told apart. */
 const room = (a, least) => {
   const pieces = a.pieces * (a.window ? Math.min(8, wholeOf(a) / a.size) : 1);
   return pieces > 1 ? Math.max(least, Math.min(44, 11 * pieces)) : least;
 };
 
 /**
- * One value. `regions` are the cells that are filled: `{ cells: [[from, to] for every axis], label }`. An empty list leaves the outline.
- * `sheets` is `{ of, own }` for a part of a sum: so many copies of the whole size that have to be added, of which `own` are filled.
+ * `regions` are the cells that are filled: `{ cells: [[from, to] for every axis], label }`.
+ * `sheets` is `{ of, own }` for a part of a sum: `of` copies that have to be added, of which `own` are filled.
  */
 function picture(v, regions, { most = 96, high = 60, least = 7, fill, made = true, sheets = null, labels = false, never = false, named = '', rooms = {}, scale: given = null, cap = Infinity, grown = 1, side = null } = {}) {
   const at = drawn(v.axes), axis = k => k === null ? null : v.axes[k];
   const [down, across, deep] = [axis(at.down), axis(at.across), axis(at.deep)];
   const size = a => a ? wholeOf(a) : 0;
-  // one scale for both directions, as long as it fits into the height too
   const scale = given ?? Math.min(most / Math.max(1, size(across)), down ? high / size(down) : Infinity);
   const short = a => Math.max(room(a, least), rooms[nameOf(a)] ?? 0), long = a => Math.min(cap, Math.max(short(a), size(a) * scale));
   const w = across ? long(across) : least + 4, h = down ? long(down) : 11;
@@ -69,7 +68,7 @@ function picture(v, regions, { most = 96, high = 60, least = 7, fill, made = tru
   svg.setAttribute('width', Math.ceil(W)); svg.setAttribute('height', Math.ceil(H)); svg.setAttribute('viewBox', `0 0 ${Math.ceil(W)} ${Math.ceil(H)}`);
   svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', named || v.name);
   const x0 = 1, y0 = 1 + slip + z * 0.6;
-  // a place in the value, each direction from 0 to 1, on the screen
+  // each direction from 0 to 1 → a place on the screen
   const spot = (a, b, c, s) => `${(x0 + a * w + c * z + s * off).toFixed(1)} ${(y0 + b * h - c * z * 0.6 - s * off).toFixed(1)}`;
   const face = (points, s, given) => shape(svg, 'path', { d: `M${points.map(p => spot(...p, s)).join('L')}Z`, ...given });
   const solid = ([a0, a1], [b0, b1], [c0, c1], s, given) => {
@@ -79,7 +78,7 @@ function picture(v, regions, { most = 96, high = 60, least = 7, fill, made = tru
     }
     face([[a0, b0, c0], [a1, b0, c0], [a1, b1, c0], [a0, b1, c0]], s, given);
   };
-  // the cells from..to of an axis as a part of the whole axis
+  // cells 2..4 of an axis of 8 → [0.25, 0.5]
   const part = (k, cells) => {
     if (k === null) return [0, 1];
     const a = v.axes[k], first = a.window?.[1] ?? 0;
@@ -93,7 +92,7 @@ function picture(v, regions, { most = 96, high = 60, least = 7, fill, made = tru
     if (never || !own) continue;
     if (cut) solid(all(at.across), all(at.down), all(at.deep), s, { fill, 'fill-opacity': 0.18, stroke: 'none' });
     for (const r of regions) {
-      // while it is made, it fills up along the first side that is drawn
+      // fills along this side while it is made
       const along = side ?? at.down ?? at.across, cells = k => part(k, k === null ? null : k === along && grown < 1 ? [r.cells[k][0], r.cells[k][0] + (r.cells[k][1] - r.cells[k][0]) * grown] : r.cells[k]);
       if (grown < 1) { const own = k => part(k, k === null ? null : r.cells[k]); solid(own(at.across), own(at.down), own(at.deep), s, { fill: 'none', stroke: fill, 'stroke-width': 1.2, 'stroke-dasharray': '3 2' }); }
       solid(cells(at.across), cells(at.down), cells(at.deep), s, made ? { fill: ink, 'fill-opacity': r.pale ? 0.3 : 0.85, stroke: sheets ? fill : 'var(--surface)', 'stroke-width': 0.8 } : { fill: 'none', stroke: fill, 'stroke-width': 1.5 });
@@ -102,7 +101,7 @@ function picture(v, regions, { most = 96, high = 60, least = 7, fill, made = tru
         if ((a[1] - a[0]) * w >= 8 && (b[1] - b[0]) * h >= 9) shape(svg, 'text', { x: x0 + (a[0] + a[1]) / 2 * w, y: y0 + (b[0] + b[1]) / 2 * h + 4, 'text-anchor': 'middle', class: 'mark' }, r.label);
       }
     }
-    // cells behind the end of the data
+    // padding
     for (const [k, across] of [[at.across, true], [at.down, false]]) {
       const a = axis(k);
       if (!a || a.size === null || a.actual === null || a.actual >= a.size || a.window) continue;
@@ -110,11 +109,10 @@ function picture(v, regions, { most = 96, high = 60, least = 7, fill, made = tru
       face(across ? [[end[0], 0, 0], [1, 0, 0], [1, 1, 0], [end[0], 1, 0]] : [[0, end[0], 0], [1, end[0], 0], [1, 1, 0], [0, 1, 0]], s, { fill: stripes(svg, 'var(--ink)', 1.2, true), stroke: 'none' });
     }
   }
-  // a side that is cut off
   for (const [a, line] of [[across, [[0.68, -0.06], [0.62, 1.06]]], [down, [[-0.06, 0.68], [1.06, 0.62]]]]) {
     if (a && size(a) * scale > cap) shape(svg, 'path', { d: `M${spot(...line[0], 0, 0)}L${spot(...line[1], 0, 0)}`, stroke: 'var(--surface)', 'stroke-width': 5 });
   }
-  // a size of which only an upper bound is known has no firm end
+  // no firm end, since only an upper bound of the size is known
   if (across?.bound) shape(svg, 'path', { d: `M${spot(1, 0, 0, 0)}L${spot(1, 1, 0, 0)}`, stroke: 'var(--surface)', 'stroke-width': 3, 'stroke-dasharray': '3 3' });
   if (down?.bound) shape(svg, 'path', { d: `M${spot(0, 1, 0, 0)}L${spot(1, 1, 0, 0)}`, stroke: 'var(--surface)', 'stroke-width': 3, 'stroke-dasharray': '3 3' });
   if (labels && across) shape(svg, 'text', { x: x0, y: y0 + h + 12 }, words);
@@ -124,7 +122,7 @@ function picture(v, regions, { most = 96, high = 60, least = 7, fill, made = tru
 
 // ---- communication
 
-/** A sign for each kind, in a square of 12. A kind that is not here has the last one, and its own name. */
+/** In a square of 12. A kind that is not here has the last sign, and its own name. */
 const SIGNS = {
   all_reduce: 'M6 1.5V10.5M1.5 6H10.5',
   switch_reduce: 'M1 1H11V11H1ZM6 3.2V8.8M3.2 6H8.8',

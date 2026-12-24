@@ -1,7 +1,5 @@
-// Numbers about the whole time, and what the page may ask of a plan.
-
-/** How well the devices are used: `busy`, the part of the time in which a device computes; `sent`, what the busiest one gives to others; and
- * `most`, what is in the memory of one at once, with what was loaded. */
+/** `busy`: the part of the time in which a device computes. `sent`: bytes of the device that gives most. `most`: bytes in the memory of one at once,
+ * with what was loaded. */
 function figures() {
   const c = clock(), out = { busy: 0, sent: 0, most: 0 };
   for (const r of c.rows) {
@@ -16,7 +14,7 @@ function figures() {
   return out;
 }
 
-/** How much goes on at a time: most if some devices compute while others, or the same, communicate. */
+/** Computing counts more than communicating, and both at once most. */
 function busy(t) {
   const c = clock(), part = talks => c.rows.reduce((n, r) => n + (r.lanes.some(l => (l.name !== DEVICE) === talks && l.shown.some(s => s.a <= t && t < s.b)) ? r.devices.length : 0), 0) / COUNT;
   const [computes, talks] = [part(false), part(true)];
@@ -26,10 +24,9 @@ function busy(t) {
 return {
   plan, clocks, waits: waitingPart, count: COUNT, draw, details, table, moment, figures, busy, shut,
   move() { put(); unmarked(); moment(); },
-  /** No line is chosen any more. */
   unmark() { S.line = null; },
-  /** The times are another clock's. */
+  /** For another clock: a line or a gap of the old one can be missing there. */
   again() { S.line = null; S.wait = null; details(); },
-  /** The cards have to be made anew. */
+  /** So that the cards are made anew. */
   reset() { scene = null; },
 };

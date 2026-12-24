@@ -1,5 +1,3 @@
-//! Counts what the page draws.
-
 use super::json::{Axis, Clock, Does, Exposed, Has, Level, Line, Loop, Measured, Plan, Value as Shown};
 use super::rounds::{Around, Made, Rounds};
 use super::windows::{Window, Windows};
@@ -10,7 +8,7 @@ use moonlet::{Digit, Instr, Layer, MarkKind, Name, Placement, System, SystemFile
 use moonlet_cost::{schedule, Fact, Seconds, Times, Work};
 use std::collections::{BTreeMap, HashMap};
 
-/// What a device has of a value: from where to where on every axis, and for a part of a sum its number and how many there are.
+/// From where to where on every axis, and for a part of a sum its number and how many there are.
 type Share = (Vec<(usize, usize)>, Option<(usize, usize)>);
 
 pub struct Data<'a> {
@@ -20,7 +18,7 @@ pub struct Data<'a> {
     levels: Levels,
     facts: &'a [Fact],
     clocks: Vec<Clock<'a>>,
-    /// Why a line communicates, by its name.
+    /// By the name of the line that communicates.
     why: &'a HashMap<String, String>,
     measured: Option<Measured<'a>>,
     placement: Option<&'a str>,
@@ -50,7 +48,7 @@ impl<'a> Data<'a> {
         Ok(Data { file: page.file, levels: system.levels()?, system, facts, clocks, why: &page.why, measured: measured.transpose()?, placement: page.placement })
     }
 
-    /// `Err` if the other plan reads other tensors, or gives something else. Whether both compute the same is not looked at.
+    /// Only what they read and return. Whether both compute the same is not looked at.
     pub fn same_model(&self, other: &Data) -> Result<(), Error> {
         let differ = |what: &'static str, [a, b]: [Vec<String>; 2]| {
             let only = |x: &[String], y: &[String]| x.iter().find(|n| !y.contains(n)).cloned();
@@ -65,25 +63,24 @@ impl<'a> Data<'a> {
         differ("returns", [self.returned(), other.returned()])
     }
 
-    /// The names of the tensors that the plan loads.
     fn read(&self) -> Vec<String> {
         let source = |i: &Instr| if let Kind::Load { source, .. } = i.op.kind() { Some(source.to_string()) } else { None };
         self.system.program.every().iter().filter_map(|p| source(&p.instr)).collect()
     }
 
-    /// What the plan returns, with its whole sizes.
+    /// `y : {tok:8, h:4}`, with whole sizes.
     fn returned(&self) -> Vec<String> {
         let made = |v: &ValueName| self.system.program.instrs.iter().flat_map(|p| p.instr.outs()).find(|o| o.name == *v);
         let sizes = |v: &Value| v.ty.axes.iter().map(|a| format!("{}:{}", a.name, a.size.most().map_or("?".to_string(), |n| n.to_string()))).collect::<Vec<_>>().join(", ");
         self.system.returns.iter().map(|v| format!("{v} : {{{}}}", made(v).map(sizes).unwrap_or_default())).collect()
     }
 
-    /// The lines of its placement, without comments and in what order they are.
+    /// Without comments, which say nothing about where anything is.
     pub fn placement(&self) -> Option<Vec<&'a str>> {
         Some(self.placement?.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).collect())
     }
 
-    /// What the script gets, with the name of the plan and the lines that only its placement has.
+    /// `own`: the lines that only its placement has.
     pub fn plan(&self, name: String, own: Option<Vec<String>>) -> Plan<'_> {
         let program = &self.system.program.instrs;
         let all = Rounds::new(program, self.facts);
@@ -115,7 +112,7 @@ impl<'a> Data<'a> {
             (Some(Work::Compute(c)), _) => (Does::Compute, 1, c.bytes_written),
             (None, _) => (Does::Loop, 1, l.makes.iter().map(own).sum()),
         };
-        // which cells each operand reads, by the split that the line writes
+        // the line can read less of a value than the device has
         let operands = i.op.written_axes().iter().filter_map(|o| Some((all.find(&l.around, &o.value)?, o.axes.iter().map(|a| (a.name.as_str(), names(&a.split))).collect())));
         let level = i.op.level().or_else(|| if let Kind::Send { hops, .. } = i.op.kind() { hops.first().map(|h| &h.digit.level) } else { None });
         let at = l.placed.at().to_string();
@@ -169,7 +166,6 @@ impl<'a> Data<'a> {
         }
     }
 
-    /// Which cells of a value each device has.
     fn has(&self, made: &Made, all: &Rounds) -> Vec<Has> {
         let ty = &made.value.ty;
         let at = |d: usize, digits: &[Digit]| self.at(d, digits, &made.around, all);
@@ -190,14 +186,14 @@ impl<'a> Data<'a> {
         has.collect()
     }
 
-    /// Where the number of a device has each digit: how far apart two devices are that differ by one in it, and its count.
+    /// For each digit, how far apart two devices are that differ by one in it, and its count. `chip` of 2 nodes with 4 chips: (1, 4), and `node`: (4, 2).
     fn digits(&self) -> BTreeMap<String, (usize, usize)> {
         let of = |name: &Name, part| Digit { level: name.clone(), part };
         let all = self.levels.levels.iter().flat_map(|l| std::iter::once(of(&l.name, None)).chain(l.parts.iter().map(|n| of(&l.name, Some(*n)))));
         all.filter_map(|d| Some((d.to_string(), self.levels.place(&d)?))).collect()
     }
 
-    /// Which piece a device has, in these rounds, of what is divided over these digits, the most significant first, and how many pieces there are.
+    /// Which piece a device has in these rounds, and how many there are. The most significant digit comes first: `/(node·chip)` on chip 1 of node 1 is (3, 4) if both levels have 2.
     fn at(&self, device: usize, digits: &[Digit], around: &Around, all: &Rounds) -> (usize, usize) {
         let one = |d: &Digit| {
             let round = || around.iter().find_map(|(at, round)| all.lines[*at].rounds.as_ref().filter(|r| r.numbers.name == d.level).map(|r| (*round, r.numbers.count)));
@@ -211,7 +207,6 @@ fn names(digits: &[Digit]) -> Vec<String> {
     digits.iter().map(|d| d.to_string()).collect()
 }
 
-/// The digits over which a value is a partial sum.
 fn partial(ty: &Type) -> Vec<Digit> {
     let Placement::Marks(all) = &ty.placement else { return vec![] };
     all.iter().filter(|m| m.kind == MarkKind::Partial).map(|m| m.digit.clone()).collect()

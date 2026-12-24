@@ -1,4 +1,3 @@
-/* What the devices wait for. */
 svg .gap { stroke: var(--wait); stroke-width: .7; cursor: pointer; }
 svg .gap.of { stroke: var(--mark); stroke-width: 2; }
 svg .keeps { pointer-events: none; }
