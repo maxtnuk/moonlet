@@ -66,11 +66,10 @@ The definitions had to be exact where SPEC is not. Each point is a choice made h
 
 1. **Several digits.** Section 2 explains one digit at a time. With `/(node·chip)`, concatenating over `chip` alone does not give the whole value, and with `+a +b`, neither does adding over `a`. `Represents` in [Types.lean](Moonlet/Types.lean) says it for all digits at once.
 2. **N1 and L2 for operands.** They must also hold for the splits in the brackets of an operand that is cut. SPEC states them for values. `moonlet check` applies both.
-3. **An axis twice in `contract=`.** `contract=k,k` is refused here. SPEC does not mention it. `moonlet check` accepts it, and `moonlet run` computes the same as for `contract=k`.
-4. **The same axis twice in a type (6.13)** is refused here. Cells are found by the names of the axes, so such a type has no meaning in this model. `moonlet check` only notes it, and `moonlet run` refuses it.
-5. **Partial sums as operands (6.4, 6.11).** These are proved right: adding two values with the same `+`; multiplying by a value that is replicated over the digits of the `+`; `all_gather` of a value with `+`. SPEC allows the first two, with `linear`. It leaves the third open, and the verifier accepts it.
-6. **An operand in several groups.** SPEC 1.5 allows an operand in more than one `linear` clause, as for `a · b + c`, where `c` belongs to `a` and to `b`. Here an operand is in one group at most (`apart` in [Ops.lean](Moonlet/Ops.lean)), so such an instruction is not covered.
-7. **Not needed for right values:** AR1, and three parts of OP1. That one digit does not split different axes of two inputs follows from N1 for the operands and the result. A new axis can be longer than the one it replaces, or have the same name; `check` accepts both, and `moonlet check` refuses them (`newAxis` in Examples.lean).
+3. **The same axis twice in a type (6.13)** is refused here. Cells are found by the names of the axes, so such a type has no meaning in this model. `moonlet check` only notes it, and `moonlet run` refuses it.
+4. **Partial sums as operands (6.4, 6.11).** These are proved right: adding two values with the same `+`; multiplying by a value that is replicated over the digits of the `+`; `all_gather` of a value with `+`. SPEC allows the first two, with `linear`. It leaves the third open, and the verifier accepts it.
+5. **An operand in several groups.** SPEC 1.5 allows an operand in more than one `linear` clause, as for `a · b + c`, where `c` belongs to `a` and to `b`. Here an operand is in one group at most (`apart` in [Ops.lean](Moonlet/Ops.lean)), so such an instruction is not covered.
+6. **Not needed for right values:** AR1, and three parts of OP1. That one digit does not split different axes of two inputs follows from N1 for the operands and the result. A new axis can be longer than the one it replaces, or have the same name; `check` accepts both, and `moonlet check` refuses them (`newAxis` in Examples.lean).
 
 ## Check the proofs
 
@@ -88,7 +87,7 @@ It takes a few seconds and uses nothing besides Lean itself, not even its librar
 proofs/compare.sh            # 10000 programs; or proofs/compare.sh <seed> <number>
 ```
 
-It makes random programs, most of them with a mistake, and asks `check` and `moonlet check`. They have the instructions of 3.3 that need only the axis rules, and instructions that the file defines. Both must refuse the same line. If they do not, it prints the program and ends with 1, unless it is one of the differences explained above: an axis twice in `contract=` or in a type, and a new axis that is longer than the old one or has its name. It also needs Rust and Python. What is left out above is not compared.
+It makes random programs, most of them with a mistake, and asks `check` and `moonlet check`. They have the instructions of 3.3 that need only the axis rules, and instructions that the file defines. Both must refuse the same line. If they do not, it prints the program and ends with 1, unless it is one of the differences explained above: an axis twice in a type, and a new axis that is longer than the old one or has its name. It also needs Rust and Python. What is left out above is not compared.
 
 ## Read the definitions
 

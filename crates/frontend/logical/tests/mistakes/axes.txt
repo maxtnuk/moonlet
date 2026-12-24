@@ -11,6 +11,11 @@ net(x : {tok, hidden}, p : Mlp):
 #            ^ there is no axis hiden in the left side {tok, hidden}
 #            help: did you mean hidden?
 
+--- an axis to sum over twice
+net(x : {tok, hidden}, p : Mlp):
+  return x *[hidden, hidden] p.gate
+#                    ^ the axis hidden is summed over twice
+
 --- a product of matrices without the axis to sum over
 mlp(x, p):
   return (silu(x * p.gate) * (x * p.up)) *[ffn] p.down
