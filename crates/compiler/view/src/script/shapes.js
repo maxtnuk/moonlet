@@ -82,7 +82,8 @@ function picture(v, regions, { most = 96, high = 60, least = 7, fill, made = tru
   const part = (k, cells) => {
     if (k === null) return [0, 1];
     const a = v.axes[k], first = a.window?.[1] ?? 0;
-    return cells.map(n => (first + n) / wholeOf(a));
+    // an axis can have no cells: then there is only the outline
+    return cells.map(n => (first + n) / Math.max(1, wholeOf(a)));
   };
   const all = k => part(k, k === null ? null : [0, v.axes[k].size ?? 1]), full = [0, 1];
   const cut = v.axes.some(a => a.window), ink = sheets ? stripes(svg, fill, 3.6) : fill;

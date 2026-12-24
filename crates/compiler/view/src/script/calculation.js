@@ -11,9 +11,10 @@ function readBy(d, [value, axes], rounds) {
   });
 }
 
-/** The names of axes in a run are guesses, but which dimensions these operations sum is certain. */
-function multiplied(l, [a, b], gone) {
-  return ['mm', 'bmm', 'matmul'].includes(l.op) && gone.length === 1 && a.v.axes.at(-1).name === gone[0] && b.v.axes.at(-2)?.name === gone[0];
+/** The names of axes in a run are guesses, but which dimensions these operations sum is certain. In `q · kᵀ` of one text, the result has an axis
+ * `tok'` that neither of them has, and then there is no picture of a product. */
+function multiplied(l, [a, b], gone, made) {
+  return made.v.axes.every(x => [a, b].some(r => r.v.axes.some(y => y.name === x.name))) && ['mm', 'bmm', 'matmul'].includes(l.op) && gone.length === 1 && a.v.axes.at(-1).name === gone[0] && b.v.axes.at(-2)?.name === gone[0];
 }
 
 function calculation(l, d) {
@@ -25,7 +26,7 @@ function calculation(l, d) {
   if (!makes.length) return null;
   const made = new Set(makes.flatMap(m => m.v.axes.map(a => a.name)));
   const gone = [...new Set(reads.flatMap(r => r.v.axes.map(a => a.name)))].filter(n => !made.has(n));
-  const product = reads.length === 2 && makes.length === 1 && gone.length && gone.every(n => reads.every(r => r.v.axes.some(a => a.name === n))) && (!D.run || multiplied(l, reads, gone));
+  const product = reads.length === 2 && makes.length === 1 && gone.length && gone.every(n => reads.every(r => r.v.axes.some(a => a.name === n))) && (!D.run || multiplied(l, reads, gone, makes[0]));
   if (product) box.append(corner(reads, makes[0], gone, fill));
   else {
     const row = el('div', { className: 'row' }), shown = reads.slice(0, 5);
