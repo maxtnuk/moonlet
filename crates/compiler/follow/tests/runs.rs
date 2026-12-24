@@ -76,7 +76,7 @@ const NOT_SEEN: [&str; 2] = ["module/same piece", "scales/wrong"];
 fn nothing_wrong_matches() {
     let matching = |right: bool| RUNS.iter().filter(move |(n, r)| r.right == right && said(n, None).starts_with("matches")).map(|(n, _)| n.as_str());
     assert_eq!(matching(false).collect::<Vec<_>>(), NOT_SEEN);
-    assert_eq!((RUNS.len(), matching(true).count()), (321, 115));
+    assert_eq!((RUNS.len(), matching(true).count()), (321, 116));
 }
 
 /// The system is the one of the run, or the one given.
@@ -186,7 +186,7 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("extremes/only one bound", "sqrt of b, which the system does not compute (torch_runs.py:"; "a bound left out")]
 #[test_case("entropy/a factor taken off later", "unclear: rank 0 1, torch_runs.py:"; "a factor in a logarithm that is taken off later")]
 #[test_case("entropy/exp for log", "exp of p, which the system does not compute (torch_runs.py:"; "exp for log")]
-#[test_case("entropy/log_softmax", "_log_softmax, which is not understood here (torch_runs.py:"; "a function that is not known")]
+#[test_case("entropy/log_softmax", "matches\nlog_softmax is the logarithm of a softmax in the system."; "a formula that is less exact in the system")]
 #[test_case("extremes/no root", "add of c and e, which the system does not compute (torch_runs.py:"; "a root left out")]
 #[test_case("extremes/bounds that are tensors", "looks equal: rank 0 1, torch_runs.py:"; "bounds that are not in the text")]
 #[test_case("extremes/relu with wrong numbers", "b · -1.0 + 0.5, which the system does not compute (torch_runs.py:"; "a wrong number before a relu")]

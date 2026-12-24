@@ -2,7 +2,7 @@
 
 use moonlet_same::{Expr, Id};
 use crate::cells::number::{elem, is_whole};
-use crate::compute::{Computer, Known};
+use crate::compute::{Computer, Known, Lost};
 use crate::log::{Arg, Tensor};
 use crate::piece::Piece;
 use crate::piece::digit::{Digit, Dim, Fixed, aligned, merged};
@@ -81,7 +81,12 @@ impl Computer<'_> {
             (Arg::Bool(false) | Arg::None, Arg::Tensor { .. }) => Some(self.attention_mask("attn_mask")),
             _ => Some(None),
         };
-        if let Some(mask) = mask {
+        // numbers that come from an input are added, as in the system
+        let given = self.call.arg("attn_mask").tensor().filter(|m| m.dtype == out.dtype && *self.call.arg("is_causal") != Arg::Bool(true));
+        if let (Some(None), Some(Ok(given))) = (&mask, given.map(|m| self.known(m))) {
+            let sum = self.elementwise("add", scores, given, &weights).map_err(|e| Lost { sure: false, ..e })?;
+            scores = self.program.alike(sum);
+        } else if let Some(mask) = mask {
             let mask = mask.ok_or_else(|| self.unknown(" with this mask"))?;
             scores = self.program.alike(self.masked(&scores, &mask, elem(&out.dtype)));
             if scores.is_empty() {
