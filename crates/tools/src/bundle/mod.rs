@@ -5,7 +5,7 @@
 //! ```
 //!
 //! [`part`] says what a file is by its name, [`pick`] which of the names are meant, [`folder`] reads, [`message`] says what is not clear, and
-//! [`output`] is where the plans go.
+//! [`output`] is where the commands write.
 
 mod call;
 mod folder;
@@ -16,7 +16,7 @@ mod pick;
 
 pub use call::{Call, FROM, PLACEMENT, TOPOLOGY};
 pub use folder::{of_split, Folder};
-pub use output::{OutputError, Target};
+pub use output::{OutputError, Target, BUILT, PARTS};
 pub use part::{misnamed, Part};
 pub use pick::{Lack, Picked, Pool, Wanted};
 
@@ -81,7 +81,7 @@ impl Call<'_> {
             let each: Vec<String> = Part::ALL.iter().zip(&picked).map(|(p, e)| format!("{} {}", p.word(), e.name)).collect();
             eprintln!("{}: {}", folder.path, each.join(", "));
             let topology = (folder.pool.of(Part::Topology).len() > 1).then_some(picked[Part::Topology as usize].name.as_str());
-            let target = Target::new(&folder.path, &picked[Part::Placement as usize].name, topology);
+            let target = Target::plan(&folder.path, &picked[Part::Placement as usize].name, topology);
             return Ok((Sources::of(&picked)?, Some(target)));
         }
         let mut given = Pool::default();
@@ -114,7 +114,7 @@ impl Call<'_> {
         Ok((Sources::of(&picked)?, None))
     }
 
-    /// A plan that is not written, with what to do.
+    /// Something that is not written, with what to do.
     pub fn not_written(&self, e: OutputError) -> Error {
         said(message::not_written(self, &e))
     }

@@ -1,43 +1,48 @@
-//! Where the plans go that are compiled from a folder: into `output` in it. A plan is replaced when it is compiled again, but not if
-//! somebody changed it. For that, a small file next to it has the fingerprints of what `moonlet compile` wrote.
+//! Where the commands write if nobody says where: into a folder `output`, next to what they read. What is there is replaced when the command
+//! is called again, but not if somebody changed it. For that, a small file has the fingerprints of what the command wrote.
 
-use super::folder::inside;
+use super::folder::{above, inside};
 use moonlet_split::Fingerprint;
 use std::fs;
 use std::io;
 use std::path::Path;
 use thiserror::Error;
 
-/// The folder in the one that was compiled. Nothing in it is read as a model, a topology or a placement.
+/// Nothing in a folder with this name is read as a model, a topology or a placement.
 pub const OUTPUT: &str = "output";
-/// The folder in `output` with a file for each plan, so that two that are compiled at the same time do not write to the same one.
-const WRITTEN: &str = ".compiled";
+/// The end of the name of a folder that `split` writes, and of one that `build` writes.
+pub const PARTS: &str = ".parts";
+pub const BUILT: &str = ".built";
+/// The folder in `output` with a file for each thing in it, so that two commands at the same time do not write to the same one.
+const WRITTEN: &str = ".written";
 
-/// The file for a plan.
+/// What a command writes: a file, or a folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Target {
+    /// The command, as in `was changed after compile`.
+    command: &'static str,
     /// The folder `output`.
     folder: String,
-    file: String,
+    name: String,
 }
 
 #[derive(Debug, Error)]
 pub enum OutputError {
-    #[error("{path} was changed after compile and is not replaced")]
-    Changed { path: String },
-    #[error("{path} is not from compile, or nothing says so any more, and is not replaced")]
-    Unknown { path: String },
-    #[error("{path} is a file, and the plans go into a folder with this name")]
+    #[error("{path} was changed after {command} and is not replaced")]
+    Changed { path: String, command: &'static str },
+    #[error("{path} is not from {command}, or nothing says so any more, and is not replaced")]
+    Unknown { path: String, command: &'static str },
+    #[error("{path} is a file, and what the commands write goes into a folder with this name")]
     NoFolder { path: String },
     #[error("{path}: {error}")]
     Io { path: String, error: io::Error },
 }
 
 impl OutputError {
-    /// The file that is in the way.
+    /// What is in the way.
     pub fn in_the_way(&self) -> Option<&str> {
         match self {
-            OutputError::Changed { path } | OutputError::Unknown { path } => Some(path),
+            OutputError::Changed { path, .. } | OutputError::Unknown { path, .. } => Some(path),
             _ => None,
         }
     }
@@ -47,9 +52,14 @@ fn io_at(path: &str) -> impl Fn(io::Error) -> OutputError {
     move |error| OutputError::Io { path: path.to_string(), error }
 }
 
-/// Writes a file so that nobody ever sees a part of it: under another name first.
+/// The name that something has while it is written, next to `name`. Nothing that looks like a part of it ever has the right name.
+fn unfinished(folder: &str, name: &str) -> String {
+    inside(folder, &format!(".{name}.{}", std::process::id()))
+}
+
+/// Writes a file so that nobody ever sees a part of it.
 fn replace(folder: &str, file: &str, text: &str) -> Result<(), OutputError> {
-    let (new, path) = (inside(folder, &format!(".{file}.{}", std::process::id())), inside(folder, file));
+    let (new, path) = (unfinished(folder, file), inside(folder, file));
     let done = fs::write(&new, text).and_then(|_| fs::rename(&new, &path));
     done.map_err(|error| {
         let _ = fs::remove_file(&new);
@@ -57,40 +67,96 @@ fn replace(folder: &str, file: &str, text: &str) -> Result<(), OutputError> {
     })
 }
 
+/// Of the content: of a file its bytes, and of a folder the names and the content of all that is in it.
+fn fingerprint(path: &Path) -> io::Result<Fingerprint> {
+    if !path.is_dir() {
+        return Ok(Fingerprint::of(fs::read(path)?));
+    }
+    let mut names = fs::read_dir(path)?.map(|e| Ok(e?.file_name())).collect::<io::Result<Vec<_>>>()?;
+    names.sort();
+    let each = names.iter().map(|n| Ok(format!("{n:?} {}\n", fingerprint(&path.join(n))?)));
+    Ok(Fingerprint::of(each.collect::<io::Result<String>>()?))
+}
+
 impl Target {
-    /// For a placement of this folder, and with several topologies also for one of them. The same name is not said twice.
-    pub fn new(folder: &str, placement: &str, topology: Option<&str>) -> Target {
+    /// The plan for a placement of this folder, and with several topologies also for one of them. The same name is not said twice.
+    pub fn plan(folder: &str, placement: &str, topology: Option<&str>) -> Target {
         let on = topology.filter(|t| *t != placement).map_or(String::new(), |t| format!(".{t}"));
-        Target { folder: inside(folder, OUTPUT), file: format!("{placement}{on}.system.moonlet") }
+        Target { command: "compile", folder: inside(folder, OUTPUT), name: format!("{placement}{on}.system.moonlet") }
+    }
+
+    /// The folder that a command makes from a plan, or from a folder of `split`: next to it if that is in `output` already.
+    pub fn made_from(system: &str, command: &'static str, end: &str) -> Target {
+        let (folder, file) = (above(system), system.trim_end_matches('/').rsplit('/').next().unwrap_or(system));
+        let name = [".system.moonlet", PARTS].iter().find_map(|e| file.strip_suffix(e)).filter(|n| !n.is_empty()).unwrap_or(file);
+        let there = Path::new(&folder).canonicalize().is_ok_and(|p| p.file_name().is_some_and(|n| n == OUTPUT));
+        Target { command, folder: if there { folder } else { inside(&folder, OUTPUT) }, name: format!("{name}{end}") }
     }
 
     pub fn path(&self) -> String {
-        inside(&self.folder, &self.file)
+        inside(&self.folder, &self.name)
     }
 
-    pub fn write(&self, text: &str) -> Result<(), OutputError> {
-        let (path, records) = (self.path(), inside(&self.folder, WRITTEN));
+    fn records(&self) -> String {
+        inside(&self.folder, WRITTEN)
+    }
+
+    /// The fingerprint of what is there, if the command wrote it. An error if somebody else did, unless it is `same`.
+    fn there(&self, same: Option<&str>) -> Result<Option<String>, OutputError> {
+        let path = self.path();
         if Path::new(&self.folder).exists() && !Path::new(&self.folder).is_dir() {
             return Err(OutputError::NoFolder { path: self.folder.clone() });
         }
-        fs::create_dir_all(&records).map_err(io_at(&self.folder))?;
-        let new = Fingerprint::of(text).to_string();
-        let mut known = vec![new.clone()];
-        if Path::new(&path).exists() {
-            // it can be something else than a text
-            let there = Fingerprint::of(&String::from_utf8_lossy(&fs::read(&path).map_err(io_at(&path))?)).to_string();
-            let record = fs::read_to_string(inside(&records, &self.file)).unwrap_or_default();
-            if there != new {
-                match record.lines().any(|l| l == there) {
-                    true => known.push(there),
-                    false if record.is_empty() => return Err(OutputError::Unknown { path }),
-                    false => return Err(OutputError::Changed { path }),
-                }
-            }
+        if !Path::new(&path).exists() {
+            return Ok(None);
         }
-        // both, and before the plan: whatever stops this, the plan that is there then is known
-        replace(&records, &self.file, &(known.join("\n") + "\n"))?;
-        if known.len() > 1 || !Path::new(&path).exists() { replace(&self.folder, &self.file, text) } else { Ok(()) }
+        let there = fingerprint(Path::new(&path)).map_err(io_at(&path))?.to_string();
+        let record = fs::read_to_string(inside(&self.records(), &self.name)).unwrap_or_default();
+        match record.lines().any(|l| l == there) || same == Some(&there) {
+            true => Ok(Some(there)),
+            false if record.is_empty() => Err(OutputError::Unknown { path, command: self.command }),
+            false => Err(OutputError::Changed { path, command: self.command }),
+        }
+    }
+
+    /// Writes down what this command makes. What is there now stays known, so that whatever stops the command, it can be replaced later.
+    fn record(&self, new: &str, there: Option<&str>) -> Result<(), OutputError> {
+        let known: Vec<&str> = [Some(new), there.filter(|t| *t != new)].into_iter().flatten().collect();
+        replace(&self.records(), &self.name, &(known.join("\n") + "\n"))
+    }
+
+    /// Writes a file.
+    pub fn write(&self, text: &str) -> Result<(), OutputError> {
+        let new = Fingerprint::of(text).to_string();
+        let there = self.there(Some(&new))?;
+        fs::create_dir_all(self.records()).map_err(io_at(&self.folder))?;
+        self.record(&new, there.as_deref())?;
+        if there.as_ref() == Some(&new) { Ok(()) } else { replace(&self.folder, &self.name, text) }
+    }
+
+    /// Puts a folder there that `make` writes, which gets a path at which nothing is. If it fails, what it wrote stays at that path, and what
+    /// was there before stays too.
+    pub fn fill<T, E: From<OutputError>>(&self, make: impl FnOnce(&Path) -> Result<T, E>) -> Result<T, E> {
+        // before the work, which can take minutes
+        self.there(None)?;
+        fs::create_dir_all(self.records()).map_err(io_at(&self.folder))?;
+        let (path, new) = (self.path(), unfinished(&self.folder, &self.name));
+        let made = make(Path::new(&new))?;
+        let there = self.there(None)?;
+        self.record(&fingerprint(Path::new(&new)).map_err(io_at(&new))?.to_string(), there.as_deref())?;
+        // a folder cannot be renamed to one that is there
+        let old = format!("{new}.old");
+        if there.is_some() {
+            fs::rename(&path, &old).map_err(io_at(&path))?;
+        }
+        if let Err(e) = fs::rename(&new, &path) {
+            let _ = fs::rename(&old, &path);
+            return Err(io_at(&path)(e).into());
+        }
+        if there.is_some() {
+            fs::remove_dir_all(&old).map_err(io_at(&old))?;
+        }
+        Ok(made)
     }
 }
 
@@ -98,6 +164,7 @@ impl Target {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+    use test_case::test_case;
 
     fn folder(name: &str) -> PathBuf {
         let p = std::env::temp_dir().join(format!("moonlet-output-{name}-{}", std::process::id()));
@@ -120,7 +187,7 @@ mod tests {
     #[test]
     fn what_compile_wrote_is_replaced_and_nothing_else() {
         let dir = folder("replaced");
-        let target = Target::new(dir.to_str().unwrap(), "rack", None);
+        let target = Target::plan(dir.to_str().unwrap(), "rack", None);
         let there = || fs::read_to_string(target.path()).unwrap();
         for text in ["one", "two", "two", "three"] {
             target.write(text).unwrap();
@@ -133,12 +200,12 @@ mod tests {
         target.write("by hand").unwrap();
         target.write("four").unwrap();
         assert_eq!(there(), "four");
-        fs::remove_dir_all(dir.join("output/.compiled")).unwrap();
+        fs::remove_dir_all(dir.join("output/.written")).unwrap();
         assert!(matches!(target.write("five"), Err(OutputError::Unknown { .. })));
         assert_eq!(there(), "four");
         fs::remove_file(target.path()).unwrap();
         target.write("five").unwrap();
-        assert_eq!(all(&dir), ["output/.compiled/rack.system.moonlet", "output/rack.system.moonlet"]);
+        assert_eq!(all(&dir), ["output/.written/rack.system.moonlet", "output/rack.system.moonlet"]);
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -146,7 +213,7 @@ mod tests {
     #[test]
     fn a_topology_with_the_name_of_the_placement() {
         let dir = folder("names");
-        let plan = |topology| Target::new(dir.to_str().unwrap(), "rack", topology);
+        let plan = |topology| Target::plan(dir.to_str().unwrap(), "rack", topology);
         plan(None).write("on chips").unwrap();
         plan(Some("rack")).write("on rack").unwrap();
         plan(Some("chips")).write("on chips").unwrap();
@@ -162,9 +229,9 @@ mod tests {
     #[test]
     fn nothing_is_left_half_done() {
         let dir = folder("half");
-        let target = Target::new(dir.to_str().unwrap(), "rack", Some("chips"));
+        let target = Target::plan(dir.to_str().unwrap(), "rack", Some("chips"));
         target.write("one").unwrap();
-        let record = dir.join("output/.compiled/rack.chips.system.moonlet");
+        let record = dir.join("output/.written/rack.chips.system.moonlet");
         let known = format!("{}\n{}\n", Fingerprint::of("two"), Fingerprint::of("one"));
         fs::write(&record, known).unwrap();
         target.write("three").unwrap();
@@ -174,7 +241,7 @@ mod tests {
         fs::create_dir_all(Path::new(&path).join("x")).unwrap();
         assert!(replace(dir.join("output").to_str().unwrap(), "rack.chips.system.moonlet", "four").is_err());
         fs::remove_dir_all(&path).unwrap();
-        assert_eq!(all(&dir), ["output/.compiled/rack.chips.system.moonlet"]);
+        assert_eq!(all(&dir), ["output/.written/rack.chips.system.moonlet"]);
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -183,14 +250,14 @@ mod tests {
     fn a_plan_is_replaced_at_once() {
         use std::io::Read;
         let dir = folder("once");
-        let target = Target::new(dir.to_str().unwrap(), "rack", None);
+        let target = Target::plan(dir.to_str().unwrap(), "rack", None);
         target.write("one").unwrap();
         let (mut open, mut read) = (fs::File::open(target.path()).unwrap(), String::new());
         target.write("two").unwrap();
         open.read_to_string(&mut read).unwrap();
         assert_eq!(read, "one");
         // the record cannot be written
-        let new = dir.join(format!("output/.compiled/.rack.system.moonlet.{}", std::process::id()));
+        let new = dir.join(format!("output/.written/.rack.system.moonlet.{}", std::process::id()));
         fs::create_dir(&new).unwrap();
         assert!(target.write("three").is_err());
         assert_eq!(fs::read_to_string(target.path()).unwrap(), "two");
@@ -199,11 +266,61 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
+    #[test_case("a/x.system.moonlet" => "a/output/x.built"; "a plan")]
+    #[test_case("x.system.moonlet" => "output/x.built"; "a plan here")]
+    #[test_case("a/output/x.system.moonlet" => "a/output/x.built"; "a plan that compile wrote")]
+    #[test_case("a/output/x.parts/" => "a/output/x.built"; "what split wrote from it")]
+    #[test_case("a/parts" => "a/output/parts.built"; "another folder of split")]
+    #[test_case("a/system.moonlet" => "a/output/system.moonlet.built"; "a plan without a name")]
+    fn where_it_goes(system: &str) -> String {
+        let dir = folder(&format!("where-{}", system.replace('/', "-")));
+        fs::create_dir_all(dir.join("a/output")).unwrap();
+        let path = Target::made_from(dir.join(system).to_str().unwrap(), "build", BUILT).path();
+        // here is a folder that is not called output
+        let path = if system.contains('/') { path } else { Target::made_from(system, "build", BUILT).path() };
+        fs::remove_dir_all(&dir).unwrap();
+        path.trim_start_matches(&format!("{}/", dir.display())).to_string()
+    }
+
+    /// A folder is made anew if it is as the command wrote it. Anything else in it, also a file more or one byte, keeps it.
+    #[test]
+    fn a_folder_is_replaced_and_a_changed_one_is_not() {
+        let dir = folder("parts");
+        let target = Target::made_from(dir.join("x.system.moonlet").to_str().unwrap(), "split", PARTS);
+        let path = dir.join("output/x.parts");
+        let put = |bytes: &'static [u8]| target.fill(|new| {
+            fs::create_dir_all(new.join("src")).and_then(|_| fs::write(new.join("src/a"), bytes)).map_err(io_at("new"))
+        });
+        for bytes in [&b"one"[..], b"\xff", b"\xfe", b"\xfe"] {
+            put(bytes).unwrap();
+            assert_eq!(fs::read(path.join("src/a")).unwrap(), bytes);
+        }
+        // not Unicode, so that a comparison of texts would take them for the same
+        fs::write(path.join("src/a"), b"\xfd").unwrap();
+        assert!(matches!(put(b"two"), Err(OutputError::Changed { .. })));
+        fs::write(path.join("src/a"), b"\xfe").unwrap();
+        fs::write(path.join("notes"), "mine").unwrap();
+        assert!(matches!(put(b"two"), Err(OutputError::Changed { .. })));
+        assert_eq!(fs::read_to_string(path.join("notes")).unwrap(), "mine");
+        fs::remove_file(path.join("notes")).unwrap();
+        // the work fails half way: the old one is still there
+        let failed = target.fill(|new| {
+            fs::create_dir_all(new).unwrap();
+            Err::<(), _>(OutputError::NoFolder { path: new.display().to_string() })
+        });
+        let Err(OutputError::NoFolder { path: left }) = failed else { panic!("{failed:?}") };
+        assert_eq!(fs::read(path.join("src/a")).unwrap(), b"\xfe");
+        fs::remove_dir_all(left).unwrap();
+        put(b"two").unwrap();
+        assert_eq!(all(&dir), ["output/.written/x.parts", "output/x.parts/src/a"]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn output_is_a_file() {
         let dir = folder("file");
         fs::write(dir.join("output"), "mine").unwrap();
-        assert!(matches!(Target::new(dir.to_str().unwrap(), "p", None).write("x"), Err(OutputError::NoFolder { .. })));
+        assert!(matches!(Target::plan(dir.to_str().unwrap(), "p", None).write("x"), Err(OutputError::NoFolder { .. })));
         assert_eq!(fs::read_to_string(dir.join("output")).unwrap(), "mine");
         fs::remove_dir_all(dir).unwrap();
     }

@@ -230,11 +230,41 @@ fn what_is_no_plan_is_printed() {
     assert!(code == 0 && out.starts_with("mlp(x : ") && !dir.join("b/output").exists(), "{out}");
 }
 
+/// What `split` makes goes next to the plan, is made anew, and stays if somebody changed it. Both ways out that are given work.
+#[test]
+fn the_programs_go_to_output_too() {
+    let dir = put(ONE);
+    let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap();
+    assert_eq!(moonlet(&dir, "compile b").0, 0);
+    let split = "split b/output/ffn.system.moonlet";
+    let says = |to: &str| format!("{to}: p0.prog run.plan system.moonlet\n");
+    for _ in 0..2 {
+        assert_eq!(moonlet(&dir, split), (0, says("b/output/ffn.parts"), String::new()));
+    }
+    assert_eq!(moonlet(&dir, "check b/output/ffn.parts").0, 0);
+    // another plan, and then a file in the folder of its programs
+    std::fs::write(dir.join("b/ffn.place.moonlet"), "place mlp on G:\n  chip: hidden\n").unwrap();
+    assert_eq!((moonlet(&dir, "compile b").0, moonlet(&dir, split).0), (0, 0));
+    assert_eq!(read("b/output/ffn.parts/system.moonlet"), read("b/output/ffn.system.moonlet"));
+    std::fs::write(dir.join("b/output/ffn.parts/notes"), "mine").unwrap();
+    let (code, out, err) = moonlet(&dir, split);
+    assert!(code == 2 && out.is_empty() && err.starts_with("b/output/ffn.parts was changed after split and is not replaced\n"), "{err}");
+    let [other, again] = commands(&err)[..] else { panic!("{err}") };
+    assert_eq!((other, moonlet(&dir, other).1), ("split b/output/ffn.system.moonlet -o ffn.parts", says("ffn.parts")));
+    assert!(err.contains("\n  rm -r b/output/ffn.parts\n") && read("b/output/ffn.parts/notes") == "mine", "{err}");
+    std::fs::remove_dir_all(dir.join("b/output/ffn.parts")).unwrap();
+    assert_eq!(moonlet(&dir, again).0, 0);
+    // the plan is somewhere else
+    std::fs::copy(dir.join("b/output/ffn.system.moonlet"), dir.join("p.system.moonlet")).unwrap();
+    assert_eq!(moonlet(&dir, "split p.system.moonlet"), (0, says("output/p.parts"), String::new()));
+}
+
 /// Commands that need a plan give the one that compiles it, and then themselves with the plan.
-#[test_case("split b -o parts", "split b/output/ffn.chips.system.moonlet -o parts"; "split")]
+#[test_case("split b", "split b/output/ffn.chips.system.moonlet"; "split")]
+#[test_case("split b -o parts", "split b/output/ffn.chips.system.moonlet -o parts"; "split to another place")]
 #[test_case("run --times b --random 1 --repeat 1", "run --times b/output/ffn.chips.system.moonlet --random 1 --repeat 1"; "run")]
 #[test_case("run b", "run b/output/ffn.chips.system.moonlet …"; "run without its options")]
-#[test_case("build b -o built", "build b/output/ffn.chips.system.moonlet -o built"; "build")]
+#[test_case("build b", "build b/output/ffn.chips.system.moonlet"; "build")]
 #[test_case("follow b logs", "follow b/output/ffn.chips.system.moonlet logs"; "follow")]
 fn a_plan_is_needed(line: &str, then: &str) {
     let dir = put(TWO);

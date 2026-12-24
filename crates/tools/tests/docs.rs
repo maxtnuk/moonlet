@@ -125,18 +125,18 @@ fn commands_print_what_the_documents_show() {
     assert!(wrong.is_empty() || std::env::var_os("BLESS").is_some(), "{wrong}");
 }
 
-/// Every page is in the table of contents of the book once, with its own title, and there is nothing else.
+/// Every page is in the table of contents of the book once, with its own title, and there is nothing else but titles of groups.
 #[test]
 fn the_book_has_all_pages() {
     let docs = root().join("docs");
     let summary = read(&docs.join("SUMMARY.md"));
-    let mut listed: Vec<&str> = summary.lines().filter_map(|l| l.trim_start().strip_prefix("- [")?.split_once("](")?.1.strip_suffix(')')).collect();
+    let mut listed: Vec<&str> = summary.lines().filter_map(|l| l.trim_start().strip_prefix("- [")?.split_once("](")?.1.strip_suffix(')')).filter(|p| !p.is_empty()).collect();
     let mut there: Vec<String> = files(&docs, &[".md"]).iter().map(|p| p.strip_prefix(&docs).unwrap().to_str().unwrap().to_string()).filter(|p| p != "SUMMARY.md").collect();
     listed.sort();
     there.sort();
     assert_eq!(listed, there);
     let title = |l: &str| l.trim_start().strip_prefix("- [").map(|l| l.trim_end_matches(')').split_once("](").unwrap()).map(|(t, p)| (t.to_string(), p.to_string()));
-    for (title, page) in summary.lines().filter_map(title) {
+    for (title, page) in summary.lines().filter_map(title).filter(|(_, page)| !page.is_empty()) {
         assert_eq!(read(&docs.join(&page)).lines().next(), Some(format!("# {title}").as_str()), "{page}");
     }
 }

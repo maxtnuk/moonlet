@@ -28,7 +28,7 @@ fn every_command_says_how_to_call_it_and_nothing_of_the_others() {
 }
 
 #[test_case(&["split"], "<plan> is missing"; "no file")]
-#[test_case(&["split", "a"], "-o is missing"; "a missing option")]
+#[test_case(&["run", "a"], "--inputs is missing"; "a missing option")]
 #[test_case(&["split", "a", "-o"], "-o needs <new folder> after it"; "an option without its value")]
 #[test_case(&["split", "a", "b", "-o", "c"], "b is too much"; "too many files")]
 #[test_case(&["split", "--what"], "there is no option --what"; "an unknown option")]

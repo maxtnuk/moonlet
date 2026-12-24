@@ -26,9 +26,9 @@ pub const PROGRAM: &str = ".prog";
 pub struct Fingerprint(u64);
 
 impl Fingerprint {
-    /// The fingerprint of a text.
-    pub fn of(text: &str) -> Fingerprint {
-        Fingerprint(text.bytes().fold(0xcbf29ce484222325, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3)))
+    /// The fingerprint of a text, or of other bytes.
+    pub fn of(text: impl AsRef<[u8]>) -> Fingerprint {
+        Fingerprint(text.as_ref().iter().fold(0xcbf29ce484222325, |h, b| (h ^ *b as u64).wrapping_mul(0x100000001b3)))
     }
 }
 
