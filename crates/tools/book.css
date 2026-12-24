@@ -1,0 +1,2 @@
+/* An error is read as a sentence. Other output has columns, which a broken line would destroy, so it scrolls. */
+pre > code.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -2,7 +2,7 @@
 
 `softmax` needs all of the axis that it goes along. If it is divided, [the compiler](../../crates/compiler/compile/examples/scores/scores.place.moonlet) gathers it, and says so with the bytes. In Python, [`plan.gathers`](../placements.md#if-the-compiler-gathers-something) has these notes, and nothing is printed. `moonlet compile` writes them on standard error:
 
-```console
+```console,wrap
 $ cp -r crates/compiler/compile/examples placements && cd placements
 $ moonlet compile scores -o scores.system.moonlet
 scores: model scores, topology one-node, placement scores
@@ -38,7 +38,7 @@ A value is gathered once for all steps that read it in this way, and without its
 
 If a computation of the model is the reason, the error is in the logical file, with the calls that lead there. The lines of the placement that divide what it reads come after that:
 
-```console
+```console,wrap
 $ moonlet compile heads -o -
 heads: model heads, topology one-node, placement heads
 heads/heads.logical.moonlet:4:10: heads: the placement does not fit flatten: hd is split, but head counts more and is not split into single cells, so a device would have several separate runs of cells, in 'joined = flatten x {head, hd → hidden}'

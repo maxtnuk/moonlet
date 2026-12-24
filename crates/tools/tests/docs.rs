@@ -1,6 +1,7 @@
 //! The documents: their commands are run again and must print what is shown, what they and their pictures quote is in a file or a plan, and links lead somewhere.
 //!
 //! `BLESS=1` writes what the commands print now into the documents. Commands that are not to be run are in ```` ```bash ````.
+//! The book breaks the long lines of ```` ```console,wrap ````, for errors. Output in columns stays in ```` ```console ````.
 
 mod common;
 
@@ -50,7 +51,7 @@ fn parts(text: &str) -> Vec<Part> {
     let (mut all, mut console) = (vec![], false);
     for line in text.split_inclusive('\n') {
         if line.starts_with("```") {
-            console = line == "```console\n";
+            console = line.starts_with("```console");
         } else if console {
             match (line.strip_prefix("$ "), line.strip_prefix("> "), all.last_mut()) {
                 (Some(c), ..) => all.push(Part::Command(line.into(), c.into(), String::new())),

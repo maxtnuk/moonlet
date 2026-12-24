@@ -25,7 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PAGES = "pages"
 PLACE = re.compile(r"^<!-- page: ([\w-]+\.html)(?: at ([^>]+))? -->\n(?:!\[[^\]]*\]\([^)]*\)\n)?", re.M)
-CONSOLE = re.compile(r"^```console\n(.*?)^```", re.M | re.S)
+CONSOLE = re.compile(r"^```console[^\n]*\n(.*?)^```", re.M | re.S)
 PYTHON = re.compile(r"^\$ python ", re.M)
 MOMENT = re.compile(r"\*\*(step \d+|\d+(?:\.\d+)? (?:s|ms|µs))\*\*")
 
@@ -61,7 +61,7 @@ SCRIPT = """<script>
       ready.add(frame);
       try {
         // several plans would be too much for a frame that scrolls: one would see the first, and stop in it on the way down
-        const inside = frame.contentDocument.body, most = inside.querySelector('#below.many') || innerWidth <= 860 ? Infinity : 1200;
+        const inside = frame.contentDocument.body, most = inside.querySelector('#below.many') || innerWidth <= 860 ? Infinity : 2200;
         const fit = () => { frame.style.height = `${Math.min(inside.scrollHeight + 2, most)}px`; };
         new ResizeObserver(fit).observe(inside);
       } catch { /* opened as a file: a browser does not say how high the page is */ }

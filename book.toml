@@ -11,6 +11,7 @@ src = "docs"
 
 [output.html]
 no-section-label = true
+additional-css = ["crates/tools/book.css"]
 
 # only the part that is read is open in the contents
 [output.html.fold]

@@ -54,7 +54,7 @@ Closing a module does not change the table. The bar of a closed module also cove
 
 Every operation of the log must be in the file, in the same order and with the same shapes. Otherwise there is no page, and the first line that differs is named:
 
-```text
+```text,wrap
 my-run/rank0.trace.json does not have the times of rank 0: line 6 of the log is aten::silu at f.py:3, and there the trace has aten::relu of [6,8]
 ```
 

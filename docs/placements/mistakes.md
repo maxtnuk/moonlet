@@ -2,7 +2,7 @@
 
 `Placement` compares itself with the model and the devices at once. It shows all mistakes together, at the entries of the dictionary:
 
-```console
+```console,wrap
 $ cp crates/frontend/python/examples/small_mlp.py .
 $ sed 's/"chip": "ffn"/"chip": "fnn", "chipp": "hidden"/' small_mlp.py > wrong.py
 $ python wrong.py 2>&1 | tail -8
@@ -40,7 +40,7 @@ if __name__ == "__main__":
     compile(Placement(model, chips, {"chip": "hd"}))
 ```
 
-```console
+```console,wrap
 $ cp crates/frontend/python/examples/joined.py .
 $ python joined.py 2>&1 | tail -5
 joined.py:10:17: joined: the placement does not fit flatten: hd is split, but head counts more and is not split into single cells, so a device would have several separate runs of cells, in 'hidden = flatten x {head, hd → hidden}'

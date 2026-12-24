@@ -2,7 +2,7 @@
 
 An `op` line ([SPEC 1.5](../../SPEC.md#15-instructions-that-a-file-defines-provisional)) says what an instruction does with axes, and not what it computes. In [`two-products-in-one.system.moonlet`](../../examples/two-products-in-one.system.moonlet), `chain` does the work of two `matmul`:
 
-```console
+```console,wrap
 $ moonlet same examples/two-products examples/two-products-in-one.system.moonlet
 examples/two-products: model product, topology two-chips, placement two-chips
 unclear

@@ -34,7 +34,7 @@ own = w.chunk(2, 1)[rank]
 
 In the plan every device loads only its own 4 × 4 cells. The numbers are the same, so this is `matches` too, and the note says what it costs:
 
-```text
+```text,wrap
 matches
   note: broadcast of w, of which every device loads its piece in the plan. A rank gets 128 bytes, and in the plan it loads 64
 ```
