@@ -15,6 +15,7 @@ examples/matmul-2-chips-broken.system.moonlet: 4 instructions, 2 violations, 0 n
 
 Without arguments, `moonlet` lists all commands and options.
 
-- From a model to a result, and a table of all commands: [Getting started](../../docs/getting-started.md).
+- From a model to a result: [Getting started](../../docs/getting-started.md).
+- A table of all commands: [Tools reference](../../docs/tools-reference.md#all-commands).
 - The files and exact behaviour: [Tools reference](../../docs/tools-reference.md).
 - To do the same from Rust, use the other [crates](../../docs/extending.md#the-crates). Nothing should depend on this one.

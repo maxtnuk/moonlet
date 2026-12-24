@@ -4,6 +4,27 @@ The files and the exact behaviour of `moonlet show`, `why`, `split`, `join`, `ru
 
 **All of this is provisional.** It describes what the tools do today, and may change. Numbers in parentheses, such as (1.4), are sections of the [specification](../SPEC.md).
 
+## All commands
+
+| Command | Purpose |
+|---|---|
+| [`moonlet logical`](../crates/frontend/logical/README.md) | check a model, and print it with one computation in each line |
+| [`moonlet topo`](../SPEC.md#12-the-system-file) | check a topology, and print it in canonical form with its levels and binaries |
+| [`moonlet compile`](../crates/compiler/compile/README.md) | make an IR file from a model, a topology and a placement |
+| [`moonlet check`](reading-the-ir.md#checking-a-file) | check IR files |
+| [`moonlet show`](reading-the-ir.md#what-each-device-does) | print what each device does: shapes, bytes, memory, and with whom it communicates |
+| [`moonlet why`](reading-the-ir.md#why-a-line-communicates) | say why a line communicates |
+| [`moonlet same`](comparing.md#does-it-compute-what-the-model-says) | check without running anything that an IR file computes what its model says |
+| [`moonlet follow`](pytorch.md) | compare the logs of a PyTorch program with an IR file |
+| [`moonlet compare`](comparing.md#are-the-values-the-same) | run two IR files with the same inputs, and compare the results |
+| [`moonlet time`](comparing.md#where-the-time-goes) | measure how long each instruction takes, on this computer |
+| [`moonlet split`, `moonlet join`](running.md#one-program-per-device) | write one program per device, and check that such programs join back to the IR file |
+| [`moonlet run`](running.md#running-the-programs) | run such programs, one process per device, or one device alone |
+| [`moonlet build`](running.md#executables) | make an executable from each such program |
+| [`moonlet-cost`](../crates/compiler/cost/README.md) | print facts about each instruction (`--facts`), or estimated times (`--constants <file>`) |
+
+`moonlet` without arguments prints the options of all its commands. `moonlet-cost` is a program of its own: `cargo install --locked --path crates/compiler/cost`.
+
 ## Showing a plan
 
 ```text
