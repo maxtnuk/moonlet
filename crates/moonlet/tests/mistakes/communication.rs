@@ -1,4 +1,4 @@
-//! `all_reduce`, `all_gather` and `send`. For a sum in stages, see `stages.rs`.
+//! `all_reduce`, `all_gather`, `all_to_all` and `send`. For a sum in stages, see `stages.rs`.
 
 use super::*;
 use test_case::test_case;
@@ -25,6 +25,21 @@ fn cannot_be_read(base: &str, rule: &str, edits: &[Edit]) {
 #[test_case("ffn-digits", "AG5", &[
     change("nvswitch:ag1", "[0 2 4 1 3 5]", "[0 1 2 3 4 5]"),
 ]; "order goes by number, but the split line has the digits in another order")]
+#[test_case("ffn-chip-node", "AA1", &[
+    line("ib:ag1: all_to_all y.s group=node from=tok to=ffn order=[0 1] → y.c1 : {tok:8/node, ffn:16/chip} f64  after(chip:m1)"),
+]; "all_to_all from an axis that is not split")]
+#[test_case("ffn-chip-node", "AA2", &[
+    line("ib:ag1: all_to_all y.s group=node from=ffn to=tok order=[0 1] → y.c1 : {tok:8, ffn:16/chip} f64  after(chip:m1)"),
+]; "after all_to_all the other axis is not split")]
+#[test_case("ffn-chip-node", "AA3", &[
+    line("nvswitch:ag2: all_to_all y.s group=chip from=ffn to=tok order=[0 1] → y : {tok:8/chip, ffn:16/node} f64  after(chip:m1)"),
+]; "all_to_all of the most significant digit first")]
+#[test_case("ffn-chip-node", "AA4", &[
+    line("ib:ag1: all_to_all y.s group=node from=ffn to=tok order=[0 0] → y.c1 : {tok:8/node, ffn:16/chip} f64  after(chip:m1)"),
+]; "order of all_to_all has a device twice")]
+#[test_case("ffn-chip-node", "AA5", &[
+    line("ib:ag1: all_to_all y.s group=node from=ffn to=tok order=[1 0] → y.c1 : {tok:8/node, ffn:16/chip} f64  after(chip:m1)"),
+]; "order of all_to_all is the reverse")]
 #[test_case("pp-node2", "SD1", &[change("ib:sd1@1", "from=0 to=1", "from=1 to=0")]; "from and to are the reverse of the owners")]
 #[test_case("pp-node2", "SD2", &[change("ib:sd1@1", "hidden:4}", "hidden:4/chip}")]; "send changes the shape")]
 #[test_case("pp-node2", "SD3", &[change("ib:sd1@1", "to=1", "to=0"), change("ib:sd1@1", "@node:1", "@node:0")]; "send to the sender itself")]

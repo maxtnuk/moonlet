@@ -1,3 +1,4 @@
+mod all_to_all;
 mod stages;
 
 use crate::ops::{AttrKind, Collective, Def, Instruction, Kind, Op, Participants, Syntax};
@@ -21,6 +22,7 @@ pub(super) fn all() -> Vec<Def> {
         AllReduce(Syntax::names("all_reduce", 1).attr("group", LevelOrStage).attr("op", ReduceOp).attr("order", ReduceOrder)).into(),
         SwitchReduce(on("switch_reduce").attr("op", ReduceOp).attr("order", ReduceOrder)).into(),
         AllGather(on("all_gather").attr("axis", Axis).attr_under(Some(Rule::AG4), "order", Order)).into(),
+        all_to_all::definition().into(),
         Scatter(on("scatter").attr("root", Number).attr("axis", Axis).attr("order", Order)).into(),
         Broadcast(on("broadcast").attr("root", Number)).into(),
     ]
@@ -217,13 +219,7 @@ impl Instruction for AllGather {
             }
             a.split.retain(|d| !hit.contains(d));
         }
-        let mut sorted = order.to_vec();
-        sorted.sort_unstable();
-        if sorted.iter().enumerate().any(|(i, k)| i != *k) {
-            t.bad(Rule::AG4, format!("order must contain each of 0 … {} once, found {order:?}", order.len().saturating_sub(1)));
-        } else if hit.len() == 1 && sorted != *order {
-            t.bad(Rule::AG5, format!("an order that gathers a single digit must be in number order, found {order:?}"));
-        }
+        GATHERED.listed(order, hit.len(), t);
         Some(Expected::Exact(s))
     }
 
@@ -241,32 +237,58 @@ impl Collective for AllGather {
         Participants::Pieces(op.level_and_axis().map_or(vec![], |(level, axis)| inputs[0].split_along(axis, level)))
     }
 
-    /// AG5 for several digits: every piece must get the place that the type gives it.
     fn check_program(&self, line: &Line, t: &mut InferredResult) {
-        let op = &line.instr().op;
-        let (Some((level, axis)), Some(order), Some(x)) = (op.level_and_axis(), op.order(), line.input(0)) else { return };
-        let digits = x.split_along(axis, level);
-        let mut found = order.to_vec();
-        found.sort_unstable();
-        if digits.len() < 2 || !found.into_iter().eq(0..order.len()) {
-            return; // AG4
-        }
-        // if it cannot be said, a digit is not in the split line (L1), or the length is wrong (L6)
-        if let Some(want) = line.levels().holders(level, &digits).filter(|w| w.len() == order.len() && w != order) {
-            t.bad(Rule::AG5, format!("the pieces are numbered by {} in this order, so piece k is on the devices {want:?} of the group, found {order:?}", join(&digits)));
+        if let (Some((level, axis)), Some(x)) = (line.instr().op.level_and_axis(), line.input(0)) {
+            GATHERED.placed(line, level, &x.split_along(axis, level), t);
         }
     }
 
     /// L6.
     fn check_topology(&self, line: &Line, t: &mut InferredResult) {
-        let op = &line.instr().op;
-        let (Some((level, axis)), Some(order), Some(x)) = (op.level_and_axis(), op.order(), line.input(0)) else { return };
-        let Some(a) = x.axes.iter().find(|a| a.name == *axis) else { return };
-        let hit: Vec<_> = a.split.iter().filter(|d| d.level == *level).collect();
-        if hit.is_empty() {
-            return; // AG1
+        if let (Some((level, axis)), Some(x)) = (line.instr().op.level_and_axis(), line.input(0)) {
+            GATHERED.long_enough(line, &x.split_along(axis, level), t);
         }
-        if let Some(n) = line.levels().product(hit).filter(|n| *n != order.len()) {
+    }
+}
+
+const GATHERED: PieceRules = PieceRules { each: Rule::AG4, place: Rule::AG5 };
+
+/// What an `order=` of pieces has to say, and the rules that say it.
+struct PieceRules {
+    each: Rule,
+    place: Rule,
+}
+
+impl PieceRules {
+    /// What the line alone shows.
+    fn listed(&self, order: &[usize], digits: usize, t: &mut InferredResult) {
+        let mut sorted = order.to_vec();
+        sorted.sort_unstable();
+        if sorted.iter().enumerate().any(|(i, k)| i != *k) {
+            t.bad(self.each, format!("order must contain each of 0 … {} once, found {order:?}", order.len().saturating_sub(1)));
+        } else if digits == 1 && sorted != *order {
+            t.bad(self.place, format!("the order of a single digit must be in number order, found {order:?}"));
+        }
+    }
+
+    /// Of several digits, every piece must get the place that the type gives it.
+    fn placed(&self, line: &Line, level: &Name, digits: &[Digit], t: &mut InferredResult) {
+        let Some(order) = line.instr().op.order() else { return };
+        let mut found = order.to_vec();
+        found.sort_unstable();
+        if digits.len() < 2 || !found.into_iter().eq(0..order.len()) {
+            return; // `listed` says it
+        }
+        // if it cannot be said, a digit is not in the split line (L1), or the length is wrong (L6)
+        if let Some(want) = line.levels().holders(level, digits).filter(|w| w.len() == order.len() && w != order) {
+            t.bad(self.place, format!("the pieces are numbered by {} in this order, so piece k is on the devices {want:?} of the group, found {order:?}", join(digits)));
+        }
+    }
+
+    fn long_enough(&self, line: &Line, digits: &[Digit], t: &mut InferredResult) {
+        // without digits, another rule is broken
+        let Some(order) = line.instr().op.order().filter(|_| !digits.is_empty()) else { return };
+        if let Some(n) = line.levels().product(digits).filter(|n| *n != order.len()) {
             t.bad(Rule::L6, format!("the length of order must be the number of devices in the group, {n}, found {}", order.len()));
         }
     }
@@ -355,7 +377,7 @@ mod tests {
     }
 
     /// The rules that these lines break, each with its reason.
-    fn broken(top: &str, lines: &str) -> Vec<String> {
+    pub(super) fn broken(top: &str, lines: &str) -> Vec<String> {
         report(top, lines).violations.iter().map(|f| format!("{} {}", f.rule, f.detail)).collect()
     }
 
@@ -370,7 +392,7 @@ mod tests {
         ReduceOrder::up(sets.split('}').map(|s| s.split_whitespace().count()).max().unwrap())
     }
 
-    fn report(top: &str, lines: &str) -> SystemReport {
+    pub(super) fn report(top: &str, lines: &str) -> SystemReport {
         let last = lines.trim_end().lines().last().unwrap();
         let result = last.split_once(" → ").unwrap().1.split_once(" : ").unwrap().0;
         let text = format!("topology\n  level chip device\n  {top}\n\nprogram\n{lines}\n  return {result}\n");
