@@ -1,0 +1,7 @@
+use attention.logical.moonlet
+use two-chips.topo.moonlet
+
+# only the products with the weights are divided: q, k, v and fade are gathered, and each chip keeps all of S
+place attention on G:
+  chip: p.q.head, p.k.head, p.v.head, p.fade.head, p.out.hidden
+  q, k, v, fade → whole
