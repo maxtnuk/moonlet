@@ -2068,6 +2068,35 @@ for how in ["pool", "only what is there", "sum"]:
     case(f"mean of windows/{how}", "mean-of-windows", mean_of_windows, 1, how=how)
 
 
+def not_contiguous(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    """An `all_reduce` of a tensor whose cells do not stand one after the other. Gloo takes the first cells of the memory then."""
+    x, w = rand(1, 6, 4), rand(2, 4, 8)
+    (a, sa), (b, sb) = piece(x, 1, k, 2), piece(w, 0, k, 2)
+    log.input("x", a, sa)
+    log.input("w", b, sb)
+    y = a @ b
+    match how:
+        case "columns" | "columns, copied" | "columns, functional":
+            y = torch.cat([y, y], 1)[:, :8]
+        case "turned" | "turned on one rank":
+            y = (b.t() @ a.t()).t() if how == "turned" or k == 1 else y
+        case "the first rows":
+            y = torch.cat([y, y])[:6]
+        case _:
+            raise ValueError(how)
+    if how == "columns, functional":
+        y = fc.all_reduce(y, "sum", dist.group.WORLD)
+    else:
+        y = y.contiguous() if how == "columns, copied" else y
+        dist.all_reduce(y)
+    log.result(y)
+    return y, x @ w
+
+
+for how in ["columns", "columns, copied", "columns, functional", "turned", "turned on one rank", "the first rows"]:
+    case(f"not contiguous/{how}", "product", not_contiguous, how=how)
+
+
 def one_rank(rank: int, name: str, folder: str) -> None:
     warnings.simplefilter("ignore")
     torch.set_num_threads(1)

@@ -317,3 +317,21 @@ def test_what_is_said_by_hand_counts(tmp_path):
         out.input("w", model.up.weight, start=[0, 0])
         model(torch.ones(4, 3))
     assert [line.split(" ")[0] for line in inputs(tmp_path)] == ["w", "up.bias", "x", "scale"]
+
+
+@with_torch
+def test_where_the_cells_are(tmp_path):
+    dist = torch.distributed
+    dist.init_process_group("gloo", init_method=f"file://{tmp_path}/store", rank=0, world_size=1)
+    try:
+        with log.Log(tmp_path) as out:
+            whole = torch.ones(4, 6)
+            out.input("x", whole)
+            dist.all_reduce(whole)
+            dist.all_reduce(whole[:, :4])
+            dist.all_gather([torch.ones(6, 4).t()], whole.t().contiguous().t())
+            out.result(whole)
+    finally:
+        dist.destroy_process_group()
+    begun = [line.split(" group ")[1] for line in lines(tmp_path) if line.startswith("begin")]
+    assert [line.split("strides ")[1] if "strides" in line else "" for line in begun] == ["", "%1=[6,1]", "%3=[1,4] %6=[1,4]"], begun

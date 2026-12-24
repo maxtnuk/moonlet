@@ -326,6 +326,12 @@ class Log(TorchDispatchMode):
             op = _REDUCTIONS[number] if number < len(_REDUCTIONS) else None
         return f" reduce {op.lower()}" if isinstance(op, str) else ""
 
+    def _strides(self, values: Sequence[Any]) -> str:
+        """Those of the tensors whose cells do not stand one after the other in memory: some libraries take the first cells of the memory then."""
+        tensors = [shards.mine(v) for _, v in parts(values) if isinstance(v, torch.Tensor)]
+        apart = [t for t in tensors if t.layout == torch.strided and not t.is_contiguous()]
+        return "".join([" strides", *(f" {self._tensors.text(t)}=[{','.join(map(str, t.stride()))}]" for t in apart)]) if apart else ""
+
     def __torch_dispatch__(self, func: Any, types: Any, args: Sequence[Any] = (), kwargs: dict[str, Any] | None = None) -> Any:
         kwargs = kwargs or {}
         if shards.stand_for_others(types):
@@ -356,7 +362,8 @@ class Log(TorchDispatchMode):
             self._write(f"{text} -> {self._value(out, made=True)} @ {place}")
             return out
         number, self._begun = self._begun, self._begun + 1
-        self._write(f"begin {number} {text} {self._group(args)}{self._reduction({a.name: v for a, v in given})} @ {place}")
+        reduction, strides = self._reduction({a.name: v for a, v in given}), self._strides([v for _, v in given])
+        self._write(f"begin {number} {text} {self._group(args)}{reduction}{strides} @ {place}")
         out = func(*args, **kwargs)
         for work in out if isinstance(out, (list, tuple)) else [out]:
             if isinstance(work, torch.ScriptObject) and work._type().name() == "Work":

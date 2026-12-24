@@ -75,7 +75,7 @@ const NOT_SEEN: [&str; 2] = ["module/same piece", "scales/wrong"];
 fn nothing_wrong_matches() {
     let matching = |right: bool| RUNS.iter().filter(move |(n, r)| r.right == right && said(n, None).starts_with("matches")).map(|(n, _)| n.as_str());
     assert_eq!(matching(false).collect::<Vec<_>>(), NOT_SEEN);
-    assert_eq!((RUNS.len(), matching(true).count()), (396, 147));
+    assert_eq!((RUNS.len(), matching(true).count()), (402, 151));
 }
 
 /// The system is the one of the run, or the one given.
@@ -95,6 +95,8 @@ fn nothing_wrong_matches() {
 #[test_case("kinds/groups, neither", None => "matches"; "the kinds of the system")]
 #[test_case("kinds/turned, stack", None => "matches\nall_gather and a sum for nvswitch:ar1, which is an all_reduce in the system. A rank gives 192 bytes and gets 384, and in the system it gives 192 and gets 192"; "parts in another order")]
 #[test_case("mean of windows/pool", None => "matches"; "the mean of windows")]
+#[test_case("not contiguous/turned", None => "matches"; "turned round in memory on every rank")]
+#[test_case("not contiguous/columns", None => "unclear: rank 0 1, torch_runs.py:2091: all_reduce of a tensor that is not contiguous. Gloo gives wrong numbers for it, without an error. Call it on `y.contiguous()`"; "columns, which have gaps in memory")]
 #[test_case("windows/pad", None => "matches"; "a convolution with zeros in front")]
 #[test_case("windows/cut off", None => "matches"; "a convolution of which the last windows are cut off")]
 #[test_case("two windows/padding", None => "matches"; "a convolution of images")]
