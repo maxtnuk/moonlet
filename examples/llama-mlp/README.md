@@ -2,7 +2,7 @@
 
 The MLP of a Llama layer, `down(silu(gate x) * up x)`, small and with random weights. From top to bottom: the module, the same as a Moonlet model, its program for two chips, that program written by hand in PyTorch, and a mistake in it.
 
-You need `moonlet` ([install](../../README.md#install)) and Python with NumPy. The two Python files also need PyTorch, and [`moonlet` for Python](../../crates/frontend/python/README.md). What they write is in this folder already, so you can also read on without them.
+You need `moonlet` ([install](../../README.md#install)) and Python with NumPy. The Python files also need PyTorch, and `distributed.py` needs [`moonlet` for Python](../../crates/frontend/python/README.md). What they write is in this folder already, so you can also read on without them.
 
 ```console
 $ cp -r examples/llama-mlp my-mlp && cd my-mlp
@@ -57,7 +57,13 @@ $ python3 -c "
 True
 ```
 
-[TRANSLATING.md](TRANSLATING.md) says how to do this step for another module, also as instructions for an agent.
+For another module, this step is a skill: [`skills/pytorch-to-moonlet`](../../skills/pytorch-to-moonlet/SKILL.md) has the instructions, for an agent or a person, and a script that compares. [`translated.py`](translated.py) says which weight is which:
+
+```bash
+python ../skills/pytorch-to-moonlet/scripts/check.py translated.py mlp.logical.moonlet
+```
+
+It takes new random numbers three times, and exchanges `gate` and `up` to see that this is noticed.
 
 ## 3. Two chips
 
