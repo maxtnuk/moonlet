@@ -11,7 +11,7 @@ use moonlet_cpu::Cpu;
 use crate::model::Programs;
 use moonlet_device::Start;
 use moonlet_utils::json::{list, or_null, text};
-use rows::{micros, Does, TimeRow, Spread};
+use rows::{micros, Does, Spread, TimeRow, Together};
 use std::path::Path;
 
 mod held;
@@ -25,8 +25,8 @@ pub const RUNS: usize = 10;
 
 const WARNING: &str = "These are times of this computer: its CPU and its loopback network. They are not the times of the hardware in the topology.";
 
-/// Measures a system and prints the times; the last line is JSON. The results go to the new folder `results`, if there is one.
-pub fn run(programs: &Programs, inputs: &Inputs, repeat: usize, results: Option<&Path>) -> Result<(), Error> {
+/// Measures a system and prints the times; the last line is JSON. `overlap` is the option for devices that compute while they communicate. The results go to the new folder `results`, if there is one.
+pub fn run(programs: &Programs, inputs: &Inputs, repeat: usize, overlap: Option<&str>, results: Option<&Path>) -> Result<(), Error> {
     let work = Work::new("time")?;
     let disk = programs.on_disk()?;
     let given = Given::read(&programs.name, &programs.files, Path::new(&disk.dir))?;
@@ -38,14 +38,15 @@ pub fn run(programs: &Programs, inputs: &Inputs, repeat: usize, results: Option<
         }
     };
     let out = work.path("times");
-    let more = [MEASURE.to_string(), out.to_str().ok_or(Error::NotUnicode)?.to_string(), REPEAT.to_string(), repeat.to_string()];
+    let mut more = vec![MEASURE.to_string(), out.to_str().ok_or(Error::NotUnicode)?.to_string(), REPEAT.to_string(), repeat.to_string()];
+    more.extend(overlap.map(String::from));
     moonlet_device::Planned::say_imitated(&given.parts.devices);
     let start = Clock::new();
     let mut folders = work.folders(&folder, "results");
     if let Some(results) = results {
         folders.results = results.to_path_buf();
     }
-    given.parts.run_all_with(&given.dir, &folders, &Cpu, |_| Start::Myself(more.to_vec()), |_| ())?;
+    given.parts.run_all_with(&given.dir, &folders, &Cpu, |_| Start::Myself(more.clone()), |_| ())?;
     let devices = &given.parts.devices;
     let read = |device: usize| {
         let file = file(&out, device);
@@ -55,10 +56,15 @@ pub fn run(programs: &Programs, inputs: &Inputs, repeat: usize, results: Option<
     };
     let times: Vec<_> = (0..devices.len()).map(read).collect::<Result<_, _>>()?;
     let lines: Vec<_> = devices.iter().enumerate().map(|(k, d)| times[k].lines(&d.program, k)).collect::<Result<_, _>>()?;
-    report(&given, &times, &TimeRow::all(&lines, &times)?, start.wall, repeat)
+    // what each device did at the same time, in the median of the runs
+    let together: Vec<_> = lines.iter().zip(&times).map(|(lines, t)| {
+        let runs: Vec<_> = t.watched.iter().map(|w| Together::of(lines, &w.2)).collect();
+        [|t: &Together| t.talks, |t: &Together| t.hidden, |t: &Together| t.twice].map(|f| Spread::of(runs.iter().map(f)).median)
+    }).collect();
+    report(&given, &times, (&TimeRow::all(&lines, &times)?, &together), start.wall, (repeat, overlap.is_some()))
 }
 
-fn report(given: &Given, times: &[Times], rows: &[TimeRow], start: u64, repeat: usize) -> Result<(), Error> {
+fn report(given: &Given, times: &[Times], (rows, together): (&[TimeRow], &[[f64; 3]]), start: u64, (repeat, overlap): (usize, bool)) -> Result<(), Error> {
     // from the moment when the first device begins until the last one has finished
     let whole = |runs: &dyn Fn(&Times, usize) -> (u64, u64)| {
         Spread::of((0..repeat).map(|r| {
@@ -93,7 +99,8 @@ fn report(given: &Given, times: &[Times], rows: &[TimeRow], start: u64, repeat: 
         let compute = sum(&|r| if r.line.does == Does::Computes { r.time.median } else { 0.0 });
         let waiting = sum(&|r| r.wait.median);
         let moving = sum(&|r| if r.line.group.is_empty() { 0.0 } else { r.own.median });
-        let rest = (all.median - files - compute - waiting - moving).max(0.0);
+        let [talks, hidden, twice] = together[device];
+        let rest = (all.median - files - compute - waiting - moving + twice).max(0.0);
         let (bytes, at) = held(&given.parts.devices[device].program, device)?;
         let peak = t.memory[1].map_or("unknown".to_string(), size);
         let parts = [all.median, files, compute, waiting, moving, rest].map(|x| micros(x, 1));
@@ -101,12 +108,16 @@ fn report(given: &Given, times: &[Times], rows: &[TimeRow], start: u64, repeat: 
         table.push([device.to_string(), a, b, c, d, e, f, peak, format!("{} at {at}", size(bytes as u64))]);
         let us = |x| micros(x, 3);
         per_device.push(format!(
-            "{{\"device\": {device}, \"all_us\": {}, \"files_us\": {}, \"compute_us\": {}, \"waiting_us\": {}, \"moving_us\": {}, \"rest_us\": {}, \"process_bytes_before\": {}, \"process_bytes_peak\": {}, \"value_bytes_peak\": {bytes}, \"value_bytes_peak_at\": {}}}",
-            all.json(), us(files), us(compute), us(waiting), us(moving), us(rest), or_null(t.memory[0]), or_null(t.memory[1]), text(&at)
+            "{{\"device\": {device}, \"all_us\": {}, \"files_us\": {}, \"compute_us\": {}, \"waiting_us\": {}, \"moving_us\": {}, \"rest_us\": {}, \"communicating_us\": {}, \"hidden_us\": {}, \"process_bytes_before\": {}, \"process_bytes_peak\": {}, \"value_bytes_peak\": {bytes}, \"value_bytes_peak_at\": {}}}",
+            all.json(), us(files), us(compute), us(waiting), us(moving), us(rest), us(talks), us(hidden), or_null(t.memory[0]), or_null(t.memory[1]), text(&at)
         ));
     }
     print(&table, 1);
-    println!("memory: the most that the process had, with the program itself; values: the most that the values of the program need at once");
+    println!("memory: the most that the process had, with the program itself; values: the most that the values of the program need at once{}", if overlap { ", line by line; they can need more here" } else { "" });
+    if overlap {
+        let each = together.iter().enumerate().map(|(d, [talks, hidden, _])| format!("device {d} {} of {}", micros(*hidden, 1), micros(*talks, 1)));
+        println!("hidden: so much of the time with communication a device also computed or read files: {}", each.collect::<Vec<_>>().join(", "));
+    }
     println!();
 
     let longest = rows.iter().filter(|r| r.line.does != Does::ReadsFile).max_by(|a, b| a.own.median.total_cmp(&b.own.median));
