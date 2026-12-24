@@ -159,7 +159,8 @@ pub(crate) fn highest(line: &[Cell], k: usize) -> Option<Vec<Cell>> {
     let off = line.iter().map(|c| c.1).fold(0.0, f64::max);
     let mut all: Vec<f64> = line.iter().map(|c| c.0).collect();
     all.sort_by(|a, b| b.total_cmp(a));
-    Some(all[..k].iter().map(|v| (*v, off)).collect())
+    // rounding does not make infinity of another cell
+    Some(all[..k].iter().map(|v| (*v, if v.is_infinite() { 0.0 } else { off })).collect())
 }
 
 /// The places of the `k` largest cells. If two of them are so close that a run can have them in another order, it can be any place.
@@ -308,6 +309,7 @@ mod tests {
 
     #[test_case(&[(0.0, 0.0), (0.0, 0.1), (-1.0, 0.0)], 2 => Some(vec![(0.0, 0.1), (0.0, 0.1)]); "the same twice")]
     #[test_case(&[(1.0, 0.0), (f64::NEG_INFINITY, 0.0), (3.0, 0.0)], 3 => Some(vec![(3.0, 0.0), (1.0, 0.0), (f64::NEG_INFINITY, 0.0)]); "in order")]
+    #[test_case(&[(f64::NEG_INFINITY, 0.0), (3.0, 0.1)], 2 => Some(vec![(3.0, 0.1), (f64::NEG_INFINITY, 0.0)]); "a hidden cell beside one that was rounded")]
     #[test_case(&[(1.0, 0.0), (2.0, f64::NAN)], 1 => None; "a cell that can be anything")]
     #[test_case(&[(1.0, 0.0)], 2 => None; "more than there are")]
     fn the_highest(line: &[Cell], k: usize) -> Option<Vec<Cell>> {

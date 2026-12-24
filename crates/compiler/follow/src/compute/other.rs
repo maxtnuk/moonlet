@@ -394,7 +394,7 @@ program
     }
 
     /// An input says which cells are hidden: those where `n` is 0. The system adds the logarithm of 1 or 0, and the run fills them in.
-    #[test_case("eq", "" => "unclear"; "the same cells")]
+    #[test_case("eq", "" => "looks equal"; "the same cells")]
     #[test_case("eq", "aten::softmax(self=%5, dim=-1) -> %9:float32[4]&9 @ f.py:3\n" => "looks equal"; "the same cells, before a softmax")]
     #[test_case("ne", "" => "different"; "the other cells")]
     #[test_case("ne", "aten::softmax(self=%5, dim=-1) -> %9:float32[4]&9 @ f.py:3\n" => "different"; "the other cells, before a softmax")]

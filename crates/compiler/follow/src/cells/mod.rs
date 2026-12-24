@@ -49,6 +49,18 @@ pub(crate) fn fitted((v, e): Cell, digit: f64) -> Cell {
     if v.abs() > high { (f64::NAN, 0.0) } else if v != 0.0 && v.abs() < low { (v, e + low) } else { (v, e) }
 }
 
+/// Whether a type has this number, which is more than `fitted` takes. Masks have the smallest one, -3.4e38, instead of -∞.
+fn is_end(v: f64, digit: f64) -> bool {
+    let end = (2.0 - digit) * 2f64.powi(if digit == f64::EPSILON { 1023 } else if digit == 2f64.powi(-10) { 15 } else { 127 });
+    v.abs() <= end && rounded(v, digit) == 0.0 && fitted((v, 0.0), digit).0.is_nan()
+}
+
+/// Whether `x + y` is `x`, because `x` is such a number.
+fn swallows((v, e): Cell, y: Cell, digit: f64) -> bool {
+    // a quarter of the digit is never more than half of the way to the next number
+    e == 0.0 && y.0.abs() + y.1 < v.abs() * digit / 4.0 && is_end(v, digit)
+}
+
 /// Whether a number can be 0, or far off next to its size.
 fn is_loose((v, e): Cell) -> bool {
     e >= v.abs() / 2.0 && e > 0.0
@@ -134,6 +146,9 @@ impl Cells {
 /// What both sides compute cell by cell. Another number of operands than the operation has gives `None`.
 pub(crate) fn cell(op: &str, digit: f64, x: Cell, y: Cell) -> Option<Cell> {
     let ((a, ea), (b, eb)) = (x, y);
+    if matches!(op, "add" | "sub") && (swallows(x, y, digit) || swallows(y, x, digit)) {
+        return Some((if swallows(x, y, digit) { a } else if op == "add" { b } else { -b }, 0.0));
+    }
     let (v, e) = match op {
         "convert" => (a, ea),
         "add" => (a + b, ea + eb),
@@ -153,6 +168,8 @@ pub(crate) fn cell(op: &str, digit: f64, x: Cell, y: Cell) -> Option<Cell> {
     }
     // log 0 is −∞, and not only too large
     let exact = op == "log" && (a, ea) == (0.0, 0.0);
+    // the exact product or sum of exact numbers is what every program gets
+    let exact = exact || ea + eb == 0.0 && matches!(op, "convert" | "add" | "sub" | "mul") && is_end(v, digit);
     let (v, e) = if finite && !exact { fitted((v, e), digit) } else { (v, e) };
     // smaller than f64 has
     let e = if op == "exp" && v == 0.0 && finite { 1e-300 } else { e };
@@ -176,6 +193,24 @@ pub(crate) mod tests {
     #[test_case(f64::NEG_INFINITY => true; "minus infinity")]
     fn numbers_that_stay(n: f64) -> bool {
         rounded(n, f64::from(f32::EPSILON)) == 0.0
+    }
+
+    #[test_case("add", 3.0, f64::from(f32::MIN), "f32" => Some(f64::from(f32::MIN)); "a score and the smallest number")]
+    #[test_case("add", f64::from(f32::MIN), 3.0, "f32" => Some(f64::from(f32::MIN)); "the other way round")]
+    #[test_case("sub", 3.0, f64::from(f32::MAX), "f32" => Some(f64::from(f32::MIN)); "less the largest number")]
+    #[test_case("sub", f64::from(f32::MIN), 3.0, "f32" => Some(f64::from(f32::MIN)); "a little less than the smallest one")]
+    #[test_case("add", 15.0, -65504.0, "f16" => Some(-65504.0); "half of a digit is more")]
+    #[test_case("add", 16.0, -65504.0, "f16" => None; "half of a digit")]
+    #[test_case("add", f64::from(f32::MIN), f64::from(f32::MIN), "f32" => None; "twice the smallest number")]
+    #[test_case("add", 3.0, -1e39, "f32" => None; "a number that f32 does not have")]
+    #[test_case("add", 3.0, -(2f64.powi(130)), "f32" => None; "one that would have few digits")]
+    #[test_case("add", 3.0, f64::from(f32::MIN), "bf16" => None; "the smallest number of another type")]
+    #[test_case("mul", 1.0, f64::from(f32::MIN), "f32" => Some(f64::from(f32::MIN)); "a product")]
+    #[test_case("mul", 1.5, f64::from(f32::MIN), "f32" => None; "a product that is too large")]
+    #[test_case("mul", 1.1, 1.1e37, "f32" => None; "a product that is rounded")]
+    fn beside_the_smallest_number(op: &str, a: f64, b: f64, elem: &str) -> Option<f64> {
+        let (v, e) = cell(op, rounding(elem).unwrap(), (a, 0.0), (b, 0.0)).unwrap();
+        (!v.is_nan()).then(|| assert_eq!(e, 0.0)).map(|()| v)
     }
 
     /// In f32, `exp(-200)` is 0 and `exp(200)` is infinity, and here they are not.
