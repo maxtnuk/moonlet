@@ -7,6 +7,13 @@ cd crates/compiler/cost
 moonlet-cost --facts tests/ir/ffn-node-chip.system.moonlet | python3 examples/model.py
 ```
 
+```text
+tests/ir/ffn-node-chip.system.moonlet
+  nvswitch:ag1  estimate 1.000071e-06 s
+  ib:ag2  estimate 1.005120e-06 s
+  communication total  estimate 2.005191e-06 s (0 without a time)
+```
+
 The fields have the names below, and a missing value is `null`. `examples/model.py` is a small model that reads them. In Rust, a model [implements two functions](../../crates/compiler/cost/README.md#writing-a-model).
 
 | compute | |

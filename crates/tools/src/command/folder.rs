@@ -22,7 +22,7 @@ impl Command for Split {
         &["<system file> -o <new folder>"]
     }
     fn options(&self) -> &'static [Opt] {
-        const { &[Opt::value("-o", "new folder", "where the programs go, with a copy of the system file and a plan of who runs what")] }
+        const { &[Opt::value("-o", "new folder", "where the programs go, with a copy of the plan, and run.plan, which says who runs what")] }
     }
     fn more(&self) -> &'static str {
         "\

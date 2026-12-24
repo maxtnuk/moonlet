@@ -20,7 +20,7 @@ impl Command for Run {
         "run"
     }
     fn about(&self) -> &'static str {
-        "a system on this computer, with one process for each device; with --times, how long each line takes"
+        "a plan on this computer, with one process for each device; with --times, how long each line takes"
     }
     fn usage(&self) -> &'static [&'static str] {
         &[
@@ -50,7 +50,7 @@ impl Command for Run {
     }
     fn more(&self) -> &'static str {
         "\
-A folder is one that moonlet split wrote. A system file is split into a temporary folder.
+A folder is one that moonlet split wrote. A plan is split into a temporary folder.
 Without --device it starts all devices, and puts the results together."
     }
     fn run(&self, a: &Args) -> Result<bool, Error> {

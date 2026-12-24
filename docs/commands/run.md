@@ -18,7 +18,7 @@ y.npy
 
 ```console
 $ moonlet run --help
-moonlet run: a system on this computer, with one process for each device; with --times, how long each line takes
+moonlet run: a plan on this computer, with one process for each device; with --times, how long each line takes
 
 usage:
   moonlet run <system file or folder> --inputs <folder> --results <new folder> [--built <folder>] [--device-program <kind>=<file>] … [--record <new folder>] [--timeout <seconds>]
@@ -39,7 +39,7 @@ usage:
   --join <address>                where device 0 listens
   --replay <recording>            take what the others send from a recording
 
-A folder is one that moonlet split wrote. A system file is split into a temporary folder.
+A folder is one that moonlet split wrote. A plan is split into a temporary folder.
 Without --device it starts all devices, and puts the results together.
 ```
 

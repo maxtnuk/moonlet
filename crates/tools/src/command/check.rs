@@ -26,17 +26,17 @@ impl Command for Check {
         "check"
     }
     fn about(&self) -> &'static str {
-        "whether files keep the rules: models, topologies, placements, systems, and folders of split"
+        "whether files keep the rules: models, topologies, placements, plans, and folders of split"
     }
     fn usage(&self) -> &'static [&'static str] {
         &["<file or folder> … [--memory]"]
     }
     fn options(&self) -> &'static [Opt] {
-        const { &[Opt::flag("--memory", "for a system, also what is in every memory when it is fullest")] }
+        const { &[Opt::flag("--memory", "for a plan, also what is in every memory when it is fullest")] }
     }
     fn more(&self) -> &'static str {
         "\
-A system file must keep the rules of SPEC.md and print back unchanged. The programs of a folder must also make its system file.
+A plan must keep the rules of SPEC.md and print back unchanged. The programs of a folder must also make its plan.
 A placement is checked together with its model and topology. Some mistakes are only found by moonlet compile.
 The last line is JSON. The exit code is 1 if a rule is broken or a text cannot be read."
     }

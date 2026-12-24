@@ -17,7 +17,7 @@ The model and the topology are not named in the command, because the placement n
 
 ```console
 $ moonlet compile --help
-moonlet compile: a system file from a placement, and the model and topology that it names
+moonlet compile: a plan from a placement, and the model and topology that it names
 
 usage:
   moonlet compile <placement> [-o <new system file>] [--print-after <pass>] … [--stop-after <pass>] [--loops] [--times] [--threads <number>] [--no-same]

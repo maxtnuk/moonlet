@@ -88,7 +88,7 @@ pub fn main(args: Vec<String>) -> ExitCode {
 fn commands() -> String {
     let mut s = String::from("usage: moonlet <command> …\n\n");
     table(&mut s, ALL.iter().map(|c| (c.name().to_string(), c.about())));
-    s + "\nmoonlet <command> --help says how to call it.\nThe exit code is 1 if a rule is broken or a text cannot be read, and 2 for wrong usage or file errors."
+    s + "\nmoonlet <command> --help says how to call it. A plan is a system file, .system.moonlet.\nThe exit code is 1 if a rule is broken or a text cannot be read, and 2 for wrong usage or file errors."
 }
 
 fn usage(c: &dyn Command) -> String {

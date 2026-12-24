@@ -23,7 +23,7 @@ impl Command for Follow {
         "follow"
     }
     fn about(&self) -> &'static str {
-        "whether a run in PyTorch did what a system file says"
+        "whether a run in PyTorch did what a plan says"
     }
     fn usage(&self) -> &'static [&'static str] {
         &["<system file> <folder with logs> [--inputs <folder>]"]

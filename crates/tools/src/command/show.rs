@@ -33,12 +33,12 @@ impl Command for Show {
             Opt::value("--device", "number", "one device, step by step"),
             Opt::value("--place", "placement", "also in which line of it the split was asked for"),
             Opt::value("--width", "columns", "how wide the text may be, 80 if this is left out"),
-            Opt::flag("--text", "only the text of the file in canonical form; for a folder, the system file that its programs make"),
+            Opt::flag("--text", "only the text of the file in canonical form; for a folder, the plan that its programs make"),
         ] }
     }
     fn more(&self) -> &'static str {
         "\
-A system file or a folder of split: what every device does, with shapes, bytes, memory, and with whom it communicates.
+A plan or a folder of split: what every device does, with shapes, bytes, memory, and with whom it communicates.
 With the name of a line, such as bus:ar1: what the value is like before it, what made it so, and who needs it to be different.
 A model: one computation in each line. A topology: its levels, binaries and text. A placement: how every axis is divided."
     }
