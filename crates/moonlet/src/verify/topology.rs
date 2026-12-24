@@ -102,7 +102,9 @@ impl<'a> Checker<'a> {
         if a.split.is_empty() {
             return;
         }
-        let pad = self.all[i].instr.op.computes("pad").is_some();
+        // another axis can have come from an `all_gather` over an inner level: `v:7▹12/(node·chip)` → `v:7▹12/node`
+        let op = &self.all[i].instr.op;
+        let pad = op.computes("pad").is_some() && op.axis("axis").is_ok_and(|x| *x == a.name);
         let (n, least) = match a.size {
             Size::Unknown => return,
             Size::Exact(n) => (n, None),

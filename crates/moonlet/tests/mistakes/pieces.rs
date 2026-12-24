@@ -99,6 +99,20 @@ fn padding_for_rounds(actual: usize, to: usize, split: &str, i: usize, j: usize,
     assert!(why.is_none_or(|w| found[0].detail.contains(w)), "{}", shown(&found));
 }
 
+/// After the first two lines, `t` has the padding for 8 pieces, although only the 2 nodes still divide it. `pad` answers only for its own axis.
+#[test_case("h", "5→8", "t:6▹8/node, h:5▹8/chip", None; "another axis has padding already")]
+#[test_case("h", "5→12", "t:6▹8/node, h:5▹12/chip", Some("the padded size of h:5▹12/chip must be 8"); "its own axis has too much")]
+fn padding_of_another_axis(axis: &str, sizes: &str, ty: &str, why: Option<&str>) {
+    let text = format!(
+        "topology\n  level chip device\n  level node = chip × 4  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:6, h:5}} f32 ^\n  \
+         chip:pd1: pad x axis=t 6→8 → a : {{t:6▹8/(node·chip), h:5}} f32  after(chip:ld1)\n  nvswitch:ag1: all_gather a group=chip axis=t order=[0 1 2 3] → b : {{t:6▹8/node, h:5}} f32 ^chip  after(chip:pd1)\n  \
+         chip:pd2: pad b axis={axis} {sizes} → c : {{{ty}}} f32  after(nvswitch:ag1)\n  return c\n"
+    );
+    let found = System::parse("x", &text).unwrap_or_else(|e| panic!("{e}")).verify().unwrap().violations;
+    assert_eq!(rules(&found), why.map(|_| "L3".to_string()).into_iter().collect(), "{}", shown(&found));
+    assert!(why.is_none_or(|w| found[0].detail.contains(w)), "{}", shown(&found));
+}
+
 /// Devices add the parts of one piece after the other, and the rounds put the sums together.
 #[test]
 fn communication_in_every_round() {

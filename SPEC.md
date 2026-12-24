@@ -536,7 +536,7 @@ A communication instruction waits for its whole group. Therefore F8 only asks th
 |---|---|---|
 | L1 | Names of digits and groups are levels of the topology. A digit in `/` and `+` can also be a loop that the line is in (LP2) | level names |
 | L2 | The (padded) size divides by the product of the counts in the split. The count of a loop is its number of rounds. With an upper bound, only a padded axis can be split, and k of `▹×k` divides by that product | level counts |
-| L3 | The padded size is the **smallest** multiple of that product that fits. With an upper bound: k of `▹×k` is that product. If loops split the axis too, no loop has more rounds than the actual cells need instead: see below | level counts |
+| L3 | The padded size is the **smallest** multiple of that product that fits. With an upper bound: k of `▹×k` is that product. If loops split the axis too, no loop has more rounds than the actual cells need instead: see below. Judged at a `pad`, for the axis that it pads: after an `all_gather` over an inner level the rest of the digits keep the padding, `v:7▹12/(node·chip)` → `v:7▹12/node` | level counts |
 | L4 | Owner numbers, from and to are below the count | level counts |
 | L5 | The instruction is in the right binary: compute in the leaf, communication in the link of its group, `send` in the link of the first digit where from and to differ, `switch_reduce` in a switch that joins the level. Another link can take the place of that of the level if it joins the same devices: see below | levels ↔ links and switches |
 | L6 | The length of order is the number of devices in the group | level counts |
