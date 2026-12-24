@@ -2,7 +2,7 @@
 
 From a model and a **placement**, which says how the model is divided over the devices, to a system IR file.
 
-It does what the placement says and looks for no better one. To compare two placements, use [`moonlet show`](../../../docs/getting-started.md), [`moonlet-cost`](../cost/README.md) or [`moonlet time`](../../../docs/comparing.md#where-the-time-goes). If something cannot be compiled yet, the compiler says what, and stops.
+It does what the placement says and looks for no better one. To compare two placements, use [`moonlet show`](../../../docs/getting-started.md), [`moonlet-cost`](../cost/README.md) or [`moonlet run --times`](../../../docs/comparing.md#where-the-time-goes). If something cannot be compiled yet, the compiler says what, and stops.
 
 | What you want | Write | More |
 |---|---|---|
@@ -121,7 +121,7 @@ mlp
 - `ffn:32` over 3 chips is padded with zeros to 33, so that every piece has the same size: `ffn:32▹33/chip`. If a piece has only padding, there is a warning. Layers are never padded.
 - Every device loads the whole axis, pads it and keeps its piece. A returned value loses its padding at the end, with `trim`.
 - A padded axis can be summed after any instruction, because every backend leaves 0 in the padded cells of every result ([SPEC 3.3](../../../SPEC.md#33-compute-instructions-input-state--output-state)). `check_rules` tests a new instruction for that.
-- With `dim tok: ..4096`, `tok` has at most 4096 entries. The program is compiled once, and `moonlet run` and executables find the size in the inputs when they start. If such an axis is divided, it is always padded: `tok:..4096▹×8/chip` to a multiple of 8. `moonlet compare` and `moonlet time` still need a number ([SPEC 1.6](../../../SPEC.md#16-sizes-that-are-known-when-the-program-starts)).
+- With `dim tok: ..4096`, `tok` has at most 4096 entries. The program is compiled once, and `moonlet run` and executables find the size in the inputs when they start. If such an axis is divided, it is always padded: `tok:..4096▹×8/chip` to a multiple of 8. `moonlet compare` and `moonlet run --times` still need a number ([SPEC 1.6](../../../SPEC.md#16-sizes-that-are-known-when-the-program-starts)).
 
 ### Mistakes
 

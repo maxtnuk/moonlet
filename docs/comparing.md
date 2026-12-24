@@ -83,10 +83,10 @@ If the model needs something for this value that the instruction does not read, 
 
 ## Where the time goes
 
-`moonlet time` runs a system 10 times and says how long every instruction takes on every device. The last line is JSON with the same numbers and more; it is left out here:
+`moonlet run --times` runs a system 10 times and says how long every instruction takes on every device. The last line is JSON with the same numbers and more; it is left out here:
 
 ```console
-$ moonlet time examples/matmul-2-chips.system.moonlet --random 1 | sed '$d'
+$ moonlet run examples/matmul-2-chips.system.moonlet --times --random 1 | sed '$d'
 These are times of this computer: its CPU and its loopback network. They are not the times of the hardware in the topology.
 2 devices, 10 runs after one to warm up; all times in µs; middle half: the runs without the fastest and the slowest quarter
 

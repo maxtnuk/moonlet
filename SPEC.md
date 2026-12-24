@@ -744,10 +744,10 @@ moonlet show <system file> [--device <number>]   # what each device does, as tab
 moonlet show <system file> <instruction>      # why a line communicates
 moonlet show <model, topology or placement>   # what it says, line by line
 moonlet split <system file> -o <new folder>   # system file → device programs
-moonlet build <folder> -o <new folder>        # device programs → executables
-moonlet run <folder> --inputs <folder> --results <new folder> …   # run them
+moonlet build <system file or folder> -o <new folder>   # an executable for each device program
+moonlet run <system file or folder> --inputs <folder> --results <new folder>   # run it on this computer
+moonlet run <system file> --times --random <seed>   # how long each instruction takes on this computer
 moonlet compare <system file> <changed system file> --random <seed>   # do both compute the same?
-moonlet time <system file> --random <seed>    # how long each instruction takes on this computer
 ```
 
 The [tools reference](docs/tools-reference.md) has the details from `split` on. For models and `compile`, see the pages of [moonlet-logical](crates/frontend/logical/README.md) and [moonlet-compile](crates/compiler/compile/README.md).

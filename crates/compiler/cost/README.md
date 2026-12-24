@@ -77,7 +77,7 @@ On a `ring` the busiest link carries ⌊k/2⌋·S, with `full` S. Two devices ad
 
 ## Compared with measured times
 
-`Basic` against `moonlet time`: single instructions and products of two matrices on one desktop CPU and its loopback network, with constants fitted to that computer. Other programs were running, so the smallest of many times counts. This says nothing about a GPU or a real network.
+`Basic` against `moonlet run --times`: single instructions and products of two matrices on one desktop CPU and its loopback network, with constants fitted to that computer. Other programs were running, so the smallest of many times counts. This says nothing about a GPU or a real network.
 
 **Which of two plans is faster?** Of 83 pairs of ways to split a product or a `softmax` that differed by more than 10 %, the estimated totals were right for 65, equal for 7 and wrong for 11. The plan with the lowest estimate took at most 1.5 times as long as the fastest one. Without `bytes_per_s.load` it was 63, 10 and 10, and 3.3 times.
 

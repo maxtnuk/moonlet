@@ -276,7 +276,7 @@ fn it_runs_all_devices_as_moonlet_does() {
     assert!(mine.0 == Some(0) && mine.1.starts_with("4 devices, 4 numbers\ny : {tok:5, hidden:8} f64 ^ → ") && mine.3.len() == 5, "{}", mine.1);
     let [theirs, mine] = both("inputs", "empty");
     assert_eq!(mine, theirs);
-    assert!(mine.0 == Some(1) && mine.2.ends_with("empty already exists, not written\n") && dir.join("empty").exists(), "{mine:?}");
+    assert!(mine.0 == Some(2) && mine.2.ends_with("empty already exists, not written\n") && dir.join("empty").exists(), "{mine:?}");
 
     // this program knows what it can do, so nothing starts if something is missing; moonlet has to leave that to the devices
     let [theirs, mine] = both("nowhere", "out");

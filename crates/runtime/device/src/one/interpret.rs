@@ -90,6 +90,9 @@ fn start(mut args: impl Iterator<Item = String>, backend: &dyn Device, known: &I
         return stay::start(&dir, &caller, &named, backend, known);
     }
     let o = Options::read(&named, USAGE)?;
+    if o.device.is_none() {
+        o.folders.are_new()?;
+    }
     let parts = read_folder(&dir).and_then(|f| Parts::read_with(&dir, &f, known));
     let imitates = backend.backend().is_some_and(|b| b.imitates_memories());
     Ok(match o.device {

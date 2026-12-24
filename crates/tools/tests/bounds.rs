@@ -509,7 +509,7 @@ fn not_yet() {
     let system = dir.join("f.system.moonlet");
     let all = [
         vec!["compare", s(&system), s(&system), "--random", "1"],
-        vec!["time", s(&system), "--random", "1"],
+        vec!["run", "--times", s(&system), "--random", "1"],
     ];
     for args in all {
         let o = tool(&args).output().unwrap();

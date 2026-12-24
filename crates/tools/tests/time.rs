@@ -1,4 +1,4 @@
-//! `moonlet time`: it points at the instruction that takes long, and at the device that others wait for.
+//! `moonlet run --times`: it points at the instruction that takes long, and at the device that others wait for.
 
 mod common;
 
@@ -10,7 +10,7 @@ use test_case::test_case;
 /// The last line, which is JSON.
 fn time(test: &str, args: &[&str]) -> String {
     let tmp = folder(&format!("time-tmp-{test}"));
-    let o = Command::new(MOONLET).arg("time").args(args).env("TMPDIR", &tmp).output().unwrap();
+    let o = Command::new(MOONLET).args(["run", "--times"]).args(args).env("TMPDIR", &tmp).output().unwrap();
     let (out, err) = (String::from_utf8(o.stdout).unwrap(), String::from_utf8(o.stderr).unwrap());
     assert!(o.status.success() && err.is_empty(), "{out}{err}");
     assert!(out.starts_with("These are times of this computer") && out.contains("not the times of the hardware"), "{out}");
@@ -98,12 +98,46 @@ fn every_instruction_of_every_device_has_a_time() {
     }
 }
 
-#[test_case(&["time"], 2; "nothing else")]
-#[test_case(&["time", "x"], 2; "no inputs")]
-#[test_case(&["time", "x", "--random", "1,2"], 2; "two seeds")]
-#[test_case(&["time", "x", "--random", "1", "--repeat", "0"], 2; "no repeats")]
-#[test_case(&["run", "x", "--inputs", "i", "--results", "o", "--values", "v"], 2; "values of a run")]
-#[test_case(&["time", "/no/such/file", "--random", "1"], 1; "a file that is not there")]
-fn wrong_use_is_an_error(args: &[&str], code: i32) {
-    assert_eq!(Command::new(MOONLET).args(args).output().unwrap().status.code(), Some(code));
+#[test_case(&["--times"], "the inputs are missing: --inputs or --random"; "no inputs")]
+#[test_case(&["--times", "--random", "1,2"], "--times takes one seed"; "two seeds")]
+#[test_case(&["--times", "--random", "1", "--repeat", "0"], "--repeat needs a number of runs: 0"; "no repeats")]
+#[test_case(&["--times", "--random", "1", "--built", "b"], "--built does not go with --times"; "times of executables")]
+#[test_case(&["--random", "1", "--results", "o"], "--random is only for --times"; "random inputs without times")]
+#[test_case(&["--inputs", "i", "--results", "o", "--repeat", "3"], "--repeat is only for --times"; "several runs without times")]
+#[test_case(&["--inputs", "i", "--results", "o", "--values", "v"], "these options do not go together"; "values of a run")]
+#[test_case(&["--times", "--random", "1"], "x.system.moonlet: No such file"; "a file that is not there")]
+fn wrong_use_is_an_error(args: &[&str], says: &str) {
+    let dir = folder(&format!("time-wrong-{}", args.concat()));
+    let file = dir.join("x.system.moonlet");
+    if !says.contains("No such file") {
+        std::fs::write(&file, system("hidden-chip")).unwrap();
+    }
+    let (code, out, err) = moonlet(&[&["run", s(&file)], args].concat());
+    assert!(code == 2 && out.is_empty() && err.contains(says), "{code}: {out}{err}");
+}
+
+/// As for `split` and `compile`, this is no run that failed.
+#[test_case(&["--inputs", "i", "--results", "there"]; "results")]
+#[test_case(&["--inputs", "i", "--results", "new", "--record", "there"]; "a recording")]
+#[test_case(&["--times", "--random", "1", "--results", "there"]; "results with times")]
+fn a_folder_that_is_there_is_not_written(args: &[&str]) {
+    let dir = folder(&this_test());
+    std::fs::write(dir.join("x.system.moonlet"), system("hidden-chip")).unwrap();
+    std::fs::create_dir(dir.join("there")).unwrap();
+    let (code, out, err) = output(tool(&[&["run", "x.system.moonlet"], args].concat()).current_dir(&dir));
+    assert!(code == 2 && out.is_empty() && err.contains("there already exists"), "{code}: {out}{err}");
+}
+
+/// The results are those of a run without clocks.
+#[test]
+fn the_results_can_be_kept() {
+    let c = Case::new("time-results", &system("hidden-chip"), 1);
+    let file = s(&c.parts.join("system.moonlet")).to_string();
+    let new = |n: &str| s(&c.dir.join(n)).to_string();
+    let (once, timed) = (new("once"), new("timed"));
+    let (code, _, err) = moonlet(&["run", &file, "--inputs", s(&c.inputs), "--results", &once]);
+    assert_eq!(code, 0, "{err}");
+    time("results", &[&file, "--inputs", s(&c.inputs), "--results", &timed, "--repeat", "2"]);
+    let y = |dir: &str| std::fs::read(Path::new(dir).join("y.npy")).unwrap();
+    assert!(y(&once) == y(&timed));
 }

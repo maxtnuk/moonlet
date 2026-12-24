@@ -23,6 +23,9 @@ pub enum OptionsError {
     Address { text: String },
     #[error("not a device number: {text}")]
     Device { text: String },
+    /// The folder of a whole run has to be new.
+    #[error("{} already exists, not written", .path.display())]
+    Exists { path: PathBuf },
     #[error("an executable is one device: --device is missing")]
     NoDevice,
     /// The fingerprint in a [`Program`](crate::Program) is not one.

@@ -246,7 +246,7 @@ fn results_are_not_overwritten() {
     let out = c.dir.join("out");
     assert_eq!(moonlet(&c.args(&out)).0, 0);
     let (code, _, err) = moonlet(&c.args(&out));
-    assert!(code == 1 && err.contains("already exists"), "{err}");
+    assert!(code == 2 && err.contains("already exists"), "{err}");
     assert!(out.join("y.npy").exists());
 }
 
@@ -432,7 +432,7 @@ fn output_that_nobody_reads_is_no_error() {
         (&["build", parts, "-o", &built], 0),
         (&["run", parts, "--inputs", s(&c.inputs), "--results", &results], 0),
         (&["compare", s(&whole), s(&whole), "--random", "1"], 0),
-        (&["time", s(&whole), "--random", "1", "--repeat", "2"], 0),
+        (&["run", "--times", s(&whole), "--random", "1", "--repeat", "2"], 0),
         (&[], 2),
     ];
     let run = |args: &[&str], out: Stdio, err: Stdio| {

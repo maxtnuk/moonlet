@@ -648,7 +648,7 @@ fn other_memories_are_imitated() {
     let (code, out, err) = moonlet(&["compare", &without_file, &with_file, "--random", "1,2", "--tolerance", "0"]);
     assert_eq!((code, err.as_str()), (0, NOTE), "{out}");
     assert!(out.lines().last().unwrap().contains("\"same_bits\": true") && !out.contains("ordinary"), "{out}");
-    let (code, out, err) = moonlet(&["time", &with_file, "--random", "1", "--repeat", "1"]);
+    let (code, out, err) = moonlet(&["run", "--times", &with_file, "--random", "1", "--repeat", "1"]);
     assert_eq!((code, err.as_str()), (0, NOTE), "{out}");
     assert!(out.lines().last().unwrap().starts_with('{') && !out.contains("ordinary"), "{out}");
 
@@ -671,4 +671,32 @@ fn other_memories_are_imitated() {
     assert!(want == bytes(&with_parts, "b", &[], NOTE) && want == bytes(&with_parts, "c", &["--built", s(&built)], NOTE));
     // what another program does with memories, it says itself
     assert!(want == bytes(&with_parts, "d", &["--device-program", &format!("core={MOONLET}")], ""));
+}
+
+/// `build` and `run` split a system file themselves, and leave nothing behind.
+#[test]
+fn a_system_file_needs_no_split() {
+    let _g = alone();
+    let c = case("whole", &system("hidden-chip"));
+    let (file, tmp) = (c.path("whole.system.moonlet"), folder("build-whole-tmp"));
+    std::fs::write(&file, system("hidden-chip")).unwrap();
+    let run = |args: &[&str]| {
+        let (code, out, err) = output(tool(args).env("TMPDIR", &tmp));
+        assert_eq!((code, std::fs::read_dir(&tmp).unwrap().count()), (0, 0), "{out}{err}");
+    };
+    run(&["build", &file, "-o", &c.path("built")]);
+    let expected = c.run("from-parts", &[]).unwrap();
+    for (results, more) in [("plain", &[][..]), ("executables", &["--built", &c.path("built")])] {
+        run(&[&["run", &file, "--inputs", s(&c.inputs), "--results", &c.path(results)], more].concat());
+        assert!(files(&c.path(results)) == expected, "{results}");
+    }
+    // also if it fails
+    let (code, _, err) = output(tool(&["run", &file, "--inputs", "nothing", "--results", &c.path("failed")]).env("TMPDIR", &tmp));
+    assert_eq!((code, std::fs::read_dir(&tmp).unwrap().count()), (1, 0), "{err}");
+    // the kind of the file is looked at first
+    std::fs::write(c.path("m.logical.moonlet"), "f(x : {t:8}):\n  return silu(x)\n").unwrap();
+    for args in [&["run", &c.path("m.logical.moonlet"), "--inputs", "i", "--results", "r"][..], &["build", &c.path("m.logical.moonlet"), "-o", "o"]] {
+        let (code, _, err) = moonlet(args);
+        assert!(code == 2 && err.contains("m.logical.moonlet is a model, and not a system file or a folder of split"), "{err}");
+    }
 }

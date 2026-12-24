@@ -10,9 +10,11 @@ use std::path::Path;
 
 mod file;
 mod found;
+mod programs;
 
 pub use file::{show_all, TextFile};
 pub use found::Found;
+pub use programs::Programs;
 
 /// The files as they were read.
 pub struct Sources {

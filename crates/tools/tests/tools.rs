@@ -90,7 +90,7 @@ fn other_memories_are_carried(name: &str, in_a_program: &str) {
     assert_eq!(run(&["show", &parts, "--text"]), (0, whole.unroll().unwrap().to_string()));
     assert!(text(&dir.join("parts/p0.prog")).contains(in_a_program));
     if name == "layers" {
-        let (code, out) = run(&["time", &parts, "--random", "1", "--repeat", "1"]);
+        let (code, out) = run(&["run", "--times", &parts, "--random", "1", "--repeat", "1"]);
         assert!(code == 0 && out.contains("note: ordinary memory stands for l1, l2: "), "{out}");
     }
 }

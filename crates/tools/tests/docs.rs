@@ -79,7 +79,7 @@ fn write(path: &Path, parts: Vec<Part>) {
 fn steady(script: &str, output: &str) -> String {
     let line = |l: &str| match l.split_once("one process each:") {
         Some((start, _)) => start.to_string(),
-        None if script.starts_with("moonlet time ") => l.split_whitespace().take(3).collect::<Vec<_>>().join(" ").replace(|c: char| c.is_ascii_digit(), ""),
+        None if script.starts_with("moonlet run ") && script.contains(" --times") => l.split_whitespace().take(3).collect::<Vec<_>>().join(" ").replace(|c: char| c.is_ascii_digit(), ""),
         None => l.to_string(),
     };
     output.lines().map(line).collect::<Vec<_>>().join("\n")

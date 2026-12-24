@@ -35,16 +35,17 @@ trait Command: Sync {
     fn run(&self, args: &Args) -> Result<bool, Error>;
 }
 
-const ALL: [&dyn Command; 10] = [
-    &compile::Compile, &check::Check, &show::Show, &same::Same, &measure::Compare, &follow::Follow, &folder::Split, &folder::Build, &run::Run, &measure::Time,
+const ALL: [&dyn Command; 9] = [
+    &compile::Compile, &check::Check, &show::Show, &same::Same, &measure::Compare, &follow::Follow, &folder::Split, &folder::Build, &run::Run,
 ];
 
 /// Commands and options that there were once, and what does the same now.
-const GONE: [(&str, Option<&str>, &str); 5] = [
+const GONE: [(&str, Option<&str>, &str); 6] = [
     ("why", None, "moonlet show <system file> <instruction>"),
     ("topo", None, "moonlet show <topology>, or moonlet check"),
     ("logical", None, "moonlet show <model>, or moonlet check; for --format, moonlet show <model> --text"),
     ("join", None, "moonlet show <folder> --text"),
+    ("time", None, "moonlet run <system file or folder> --times"),
     ("compile", Some("--check"), "moonlet show <placement>, or moonlet check"),
 ];
 

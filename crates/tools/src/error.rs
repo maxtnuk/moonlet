@@ -29,7 +29,7 @@ pub enum Error {
     Random { given: String },
     #[error("--random has a seed twice: {given}")]
     SeedTwice { given: String },
-    #[error("moonlet time takes one seed")]
+    #[error("--times takes one seed")]
     OneSeed,
     #[error("--tolerance needs a number from 0 to less than 1: {given}")]
     Tolerance { given: String },

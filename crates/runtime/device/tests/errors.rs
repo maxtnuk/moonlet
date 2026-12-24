@@ -1,6 +1,6 @@
 //! What is wrong with a run can be matched, without a look at the text.
 
-use moonlet_device::{Error, Options, OptionsError, Parts};
+use moonlet_device::{Error, Folders, Options, OptionsError, Parts};
 use moonlet_runtime::{npy, Compute, Format, Kernels, NpyReason, Ready, Reason, Tensor, Transport};
 use moonlet_split::{split, DeviceProgram, Files, Fingerprint};
 use moonlet_tcp::{Host, Run, Tcp, TcpError};
@@ -83,6 +83,16 @@ fn errors_of_folders_and_options() {
     assert_eq!(given(&[]), Some(OptionsError::Usage("usage".to_string())));
     let device = [("--inputs", "i"), ("--results", "r"), ("--device", "one"), ("--join", "127.0.0.1:1")];
     assert_eq!(given(&device), Some(OptionsError::Device { text: "one".to_string() }));
+}
+
+#[test]
+fn the_folders_of_a_whole_run_are_new() {
+    let there = std::env::temp_dir();
+    let new = there.join("moonlet-not-there");
+    let folders = |results: &PathBuf, record: Option<&PathBuf>| Folders { inputs: "i".into(), results: results.clone(), record: record.cloned(), limit: Duration::ZERO };
+    assert_eq!(folders(&new, None).are_new(), Ok(()));
+    assert_eq!(folders(&there, None).are_new(), Err(OptionsError::Exists { path: there.clone() }));
+    assert_eq!(folders(&new, Some(&there)).are_new(), Err(OptionsError::Exists { path: there.clone() }));
 }
 
 #[test]

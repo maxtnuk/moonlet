@@ -7,9 +7,9 @@ use moonlet_runtime::{Call, Format, Ready, Reason, Transport, Watch};
 use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-/// The options of a device that measures. Only this module gives them.
-pub const TIMES: &str = "--times";
-
+/// The folder for the times, for a device that measures.
+pub const MEASURE: &str = "--measure";
+/// People give this one too.
 pub const REPEAT: &str = "--repeat";
 const TITLE: &str = "moonlet times (provisional)";
 
