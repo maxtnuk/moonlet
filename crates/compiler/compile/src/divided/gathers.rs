@@ -53,6 +53,7 @@ impl Divided {
         let Step::Gather { from, makes, how, asked: None } = s else { return None };
         let (b, plan) = (&self.bodies[f], &self.plan);
         let (had, has) = (&b.values[*from].shape, &b.values[*makes].shape);
+        let (received, held) = self.bytes_gathered(f, k);
         let step = self.origin(f, k);
         Some(Gathered {
             function: plan.functions[f].name.clone(),
@@ -62,13 +63,21 @@ impl Divided {
             value: b.values[*from].name.to_string(),
             axes: once(how.levels.iter().map(|(_, a)| *a)).into_iter().map(|a: AxisId| plan.axes[a].name.clone()).collect(),
             levels: once(how.levels.iter().map(|(l, _)| *l)).into_iter().map(|l: LevelId| plan.levels[l].name.clone()).collect(),
-            received: plan.received(had, has),
-            held: plan.bytes(has),
+            received,
+            held,
             at_most: has.axes.iter().any(|x| plan.axes[x.axis].bounded),
             device: plan.levels.iter().last().expect("a topology has levels").name.clone(),
             line: self.written(f, *from).and_then(|v| self.whole(&v, had, has)),
             less: self.written(f, *from).and_then(|v| self.less(f, k, &v)),
         })
+    }
+
+    /// What a device receives in this step, and what it holds of the value after that.
+    pub(crate) fn bytes_gathered(&self, f: FunctionId, k: usize) -> (u64, u64) {
+        let (b, plan) = (&self.bodies[f], &self.plan);
+        let Step::Gather { from, makes, .. } = b.steps[k] else { return (0, 0) };
+        let (had, has) = (&b.values[from].shape, &b.values[makes].shape);
+        (plan.received(had, has), plan.bytes(has))
     }
 
     fn less(&self, f: FunctionId, k: usize, value: &str) -> Option<(LineKind, u64)> {

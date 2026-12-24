@@ -1,8 +1,8 @@
 //! From `all_gather` to `all_to_all`, for the pass `exchange` and for what [`super::Gathered`] proposes.
 
-use super::{Again, Body, Gathering, Step};
+use super::{Again, Body, Divided, Gathering, Step};
 use crate::plan::Plan;
-use crate::plan::table::{DigitId, ValueId};
+use crate::plan::table::{DigitId, FunctionId, ValueId};
 use moonlet::Name;
 
 /// `None`, and nothing changes, if it has to be gathered. Otherwise the value that the devices exchange, and the one that they have then.
@@ -56,6 +56,50 @@ pub(crate) fn exchange(plan: &Plan, body: &mut Body, k: usize) -> Option<(ValueI
     body.values[makes].suffix = name;
     body.steps[k] = Step::Gather { from, makes, how, asked };
     Some((from, makes))
+}
+
+impl Divided {
+    /// Why [`exchange`] leaves the step `k` as it is.
+    pub(crate) fn why_gathered(&self, f: FunctionId, k: usize) -> String {
+        let (b, plan) = (&self.bodies[f], &self.plan);
+        let Step::Gather { makes, how, .. } = &b.steps[k] else { return String::new() };
+        if how.levels.len() > 1 {
+            return "its pieces come together over several levels".into();
+        }
+        let copies: Vec<ValueId> = b.steps.iter().filter_map(|s| if let Step::Pad { from, makes: padded } = s { (from == makes).then_some(*padded) } else { None }).chain([*makes]).collect();
+        if b.returned.iter().any(|r| copies.contains(&r.value)) {
+            return "it is returned".into();
+        }
+        // the steps that add padding read it, but nothing else does
+        if copies.iter().map(|v| b.readers(*v)).sum::<usize>() == copies.len() - 1 {
+            return "nothing reads it".into();
+        }
+        for (n, s) in b.steps.iter().enumerate() {
+            let step = || self.origin(f, n);
+            match s {
+                Step::Gather { from, how, .. } if copies.contains(from) => {
+                    let axes: Vec<_> = how.levels.iter().map(|(l, a)| format!("{} over {}", plan.axes[*a].name, plan.levels[*l].name)).collect();
+                    return format!("'{}' also needs all of {}", step(), axes.join(" and "));
+                }
+                Step::Compute { op, reads, .. } => {
+                    // the axes that the line divided, and this step reads whole
+                    let whole = |a: &moonlet::OperandAxis| a.split.is_empty() && self.divides(k, f, &a.name);
+                    let read = reads.iter().zip(op.operands()).filter(|(r, _)| copies.contains(r)).find_map(|(_, o)| o.axes.iter().find(|a| whole(a)));
+                    if let Some(a) = read {
+                        return format!("'{}' reads all of {}", step(), a.name);
+                    }
+                }
+                _ => {}
+            }
+        }
+        "the pieces before and after do not fit together".into()
+    }
+
+    /// Whether the line behind the step `k` divides this axis.
+    fn divides(&self, k: usize, f: FunctionId, axis: &Name) -> bool {
+        let Step::Gather { asked: Some(c), .. } = self.bodies[f].steps[k] else { return false };
+        self.plan.changes[c].to.as_ref().is_some_and(|(a, _)| self.plan.axes[*a].name == *axis)
+    }
 }
 
 impl Body {

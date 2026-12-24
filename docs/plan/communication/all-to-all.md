@@ -22,4 +22,4 @@ all-to-all.html: open it in a browser
 
 With an [`all_gather`](all-gather.md), a chip would receive 64 bytes here, and then use only half of what it has. The more devices, the more it saves: of a value of S bytes on k devices, each receives S·(k−1)/k² bytes, and with an `all_gather` S·(k−1)/k.
 
-The reason is the line `a → chip: h`. The compiler writes an `all_gather` for it if something reads all of `a`, if the model returns `a`, or if pieces of the same axis have to come together over several levels. Without such a line it [gathers](../../placements/gathering.md), and says which line would send less, if it knows one.
+The reason is the line `a → chip: h`. The compiler writes an `all_gather` for it if something reads all of `a`, if the model returns `a`, or if pieces of the same axis have to come together over several levels. Then a warning at the line says why, and how many bytes a device receives. Without such a line it [gathers](../../placements/gathering.md), and says which line would send less, if it knows one.

@@ -78,7 +78,7 @@ Also with the entry there is an `all_gather`, and each step then takes the piece
 - if the model returns `a`;
 - if several levels divide the same axis, `{"node,chip": "tok"}`, and the next step needs all of it.
 
-`plan.gathers` does not name what the entry asks for, so look for it in the plan. `"a ->": "whole"` always gathers, over all levels, and `"a -> chip": "whole"` over one.
+`plan.warnings` then says why, and how many bytes a chip receives. `"a ->": "whole"` always gathers, over all levels, and `"a -> chip": "whole"` over one.
 
 ## More about the entry
 

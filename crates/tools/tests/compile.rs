@@ -324,6 +324,22 @@ fn gathering_is_told() {
     assert_eq!(on("  chip: h\n")[1], "");
 }
 
+/// The plan is the one of `a → whole`, and only the other line has something to tell.
+#[test]
+fn a_line_that_does_not_send_less_is_told() {
+    let dir = folder("compile-again-note");
+    std::fs::write(dir.join("f.logical.moonlet"), "f(x : {t:8, h:4}):\n  a = silu(x)\n  return a\n").unwrap();
+    std::fs::write(dir.join("g.topo.moonlet"), NODES).unwrap();
+    let place = dir.join("g.place.moonlet");
+    let on = |line: &str| {
+        std::fs::write(&place, format!("place f on G:\n  chip: t\n  {line}\n")).unwrap();
+        compiles(&place, &[])
+    };
+    let (code, out, err) = on("a → chip: h");
+    assert_eq!((code, err.split_once("g.place.moonlet:").unwrap().1.trim_end()), (0, "3:3: warning: a is gathered, because it is returned. Each chip receives 64 bytes and holds 128\n  | a → chip: h\n  | ^"));
+    assert_eq!(on("a → whole"), (0, out, String::new()));
+}
+
 const LAYERS: &str = "g(x : {t:4, h:4}, s : {h, p:3}, w : {h, k:6}, v : {k, h}, r : {p, h}):
   a = x *[h] w
   b = a *[k] v
