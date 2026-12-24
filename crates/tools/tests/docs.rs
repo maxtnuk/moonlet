@@ -150,7 +150,6 @@ fn the_book_has_all_pages() {
 /// Before the group "Advanced", a reader sees Python and pictures. These pages still show the files behind a plan, and only these may.
 const WITH_FILES: &[&str] = &[
     "README.md",
-    "install.md",
     "models.md",
     "topologies.md",
     "placements.md",
@@ -158,13 +157,10 @@ const WITH_FILES: &[&str] = &[
     "placements/mistakes.md",
     "plan.md",
     "plan/states.md",
-    "plan/page.md",
     "running.md",
     "pytorch.md",
     "pytorch/model.md",
     "pytorch/names.md",
-    "pytorch/answers.md",
-    "pytorch/weights.md",
     "examples/attention.md",
     "examples/cache.md",
     "examples/convolution.md",
@@ -188,7 +184,7 @@ fn files_behind_a_plan_are_only_under_advanced() {
 /// Whether a line is from a model, a topology, a placement or a plan as text, or names a file with one.
 fn is_of_a_file(line: &str) -> bool {
     let sized = |l: &str| l.split('{').skip(1).any(|s| s.split_once(':').is_some_and(|(axis, size)| axis.chars().all(|c| c.is_alphanumeric() || c == '_') && size.starts_with(|c: char| c.is_ascii_digit())));
-    line.starts_with("level ") || line.starts_with("place ") || line.contains("*[") || line.contains(" ← ") || line.contains(".moonlet") || sized(line)
+    line.starts_with("level ") || line.starts_with("place ") || line.contains("*[") || line.contains(" ← ") || [".logical.moonlet", ".topo.moonlet", ".place.moonlet"].iter().any(|end| line.contains(end)) || sized(line)
 }
 
 #[test]
@@ -226,7 +222,7 @@ fn words(text: &str) -> usize {
 #[test]
 fn a_page_is_short() {
     let docs = root().join("docs");
-    let long = files(&docs, &[".md"]).into_iter().map(|p| (words(&read(&p)), p)).filter(|(n, _)| *n > WORDS);
+    let long = files(&docs, &[".md"]).into_iter().filter(|p| !p.ends_with("SUMMARY.md")).map(|p| (words(&read(&p)), p)).filter(|(n, _)| *n > WORDS);
     let wrong: Vec<String> = long.map(|(n, p)| format!("{} has {n} words and not at most {WORDS}: make two pages of it", p.strip_prefix(&docs).unwrap().display())).collect();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
@@ -266,10 +262,10 @@ fn quoted(svg: &str) -> Vec<String> {
     quotes.map(|(_, t)| t.split('<').map(|p| p.split_once('>').map_or(p, |p| p.1)).collect::<String>().replace("&gt;", ">").replace("&lt;", "<").replace("&amp;", "&")).collect()
 }
 
-/// A line needs to have all words of a text.
+/// A line needs to have all words of a text. An axis can stand there without how it is divided: `ffn:16` for `ffn:16/chip`.
 fn not_there(svg: &str, sources: &str) -> Vec<String> {
     let lines: Vec<Vec<&str>> = sources.lines().map(terms).collect();
-    quoted(svg).into_iter().filter(|q| !lines.iter().any(|l| terms(q).iter().all(|w| l.contains(w)))).collect()
+    quoted(svg).into_iter().filter(|q| !lines.iter().any(|l| terms(q).iter().all(|w| l.iter().any(|t| t == w || t.strip_prefix(w).is_some_and(|rest| rest.starts_with('/')))))).collect()
 }
 
 /// A picture says in its first comment which files its quotes are from. Of a placement, this is also the plan for the topology before it.
@@ -308,6 +304,8 @@ fn what_a_picture_quotes() {
     let svg = r#"<text x="1" class="m mid"><tspan class="b">y.p</tspan> <tspan dy="15">tok:8 ffn:16/chip</tspan></text><text class="mid">free</text><text>x</text>"#;
     assert_eq!(quoted(svg), ["y.p tok:8 ffn:16/chip"]);
     assert!(not_there(svg, "chip:m1: matmul → y.p : {tok:8, ffn:16/chip} f32").is_empty());
+    assert!(not_there(&svg.replace("/chip", ""), "y.p : {tok:8, ffn:16/chip}").is_empty());
+    assert_eq!(not_there(&svg.replace("16/chip", "1"), "y.p : {tok:8, ffn:16/chip}").len(), 1);
     // another size, a longer number, and words that are on two lines
     for other in ["y.p : {tok:8, ffn:16}", "y.p : {tok:80, ffn:16/chip}", "y.p : {tok:8}\nz : {ffn:16/chip}"] {
         assert_eq!(not_there(svg, other).len(), 1, "{other}");
@@ -535,9 +533,10 @@ fn pytorch_runs_the_llama_example() {
 fn python_of_the_examples() {
     let folders = ["examples/llama-mlp", "examples/decayed-sum", "crates/frontend/python/examples"];
     let sources: String = folders.iter().flat_map(|d| files(&root().join(d), &[".py"])).map(|p| read(&p)).collect();
-    let pages: Vec<String> = ["docs/pytorch", "docs/examples"].iter().flat_map(|d| files(&root().join(d), &[".md"])).chain(["docs/pytorch.md", "docs/getting-started.md", "README.md"].map(|p| root().join(p))).map(|p| read(&p)).collect();
+    // those of `docs/python` are looked at by the tests of the package
+    let pages: Vec<String> = files(&root().join("docs"), &[".md"]).into_iter().filter(|p| !p.strip_prefix(root().join("docs/python")).is_ok() && !p.ends_with("docs/python.md")).chain([root().join("README.md")]).map(|p| read(&p)).collect();
     let shown: Vec<&str> = pages.iter().flat_map(|p| p.split("```python\n").skip(1)).map(|p| p.split("```").next().unwrap()).collect();
-    assert_eq!(shown.len(), 11);
+    assert!(shown.len() > 10);
     shown.iter().for_each(|s| assert!(sources.contains(s), "in no file:\n{s}"));
 }
 

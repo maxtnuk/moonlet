@@ -20,4 +20,4 @@ all-reduce.html: open it in a browser
 
 The reason is the line `chip: ffn` of the placement. Click on `mlp`: its details show the parts, the sum and this line.
 
-What a sum over several levels does is in [Divide over several levels](../../placements/levels.md#one-axis-over-two-levels).
+What a sum over several levels does is in [Rules for the communication](../../placements/communication.md#in-which-order).
