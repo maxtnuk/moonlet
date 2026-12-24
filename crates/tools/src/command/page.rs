@@ -11,7 +11,7 @@ use moonlet_cost::models::Basic;
 use moonlet_cost::Loaded;
 use moonlet_follow::seen::seen;
 use moonlet_follow::trace::times;
-use moonlet_view::{side_by_side, Page, WHY_WIDTH};
+use moonlet_view::{side_by_side, Page, ONLY_ORDER, WHY_WIDTH};
 use std::path::Path;
 
 struct Shown {
@@ -42,7 +42,7 @@ pub fn write(command: &'static str, a: &Args) -> Result<bool, Error> {
     if let ([file], [kind @ (Kind::System | Kind::Folder)]) = (given, &kinds[..]) && !a.given(FROM) && let Some(all) = named(file, *kind)? {
         return programs(a, file, &all, out);
     }
-    let speeds = a.get(CONSTANTS).map(|f| Ok::<_, Error>((f, Loaded(Basic::parse(&read(f)?).map_err(Error::file(f))?)))).transpose()?;
+    let speeds = a.get(CONSTANTS).map(|f| Ok::<_, Error>((format!("in {f}"), Loaded(Basic::parse(&read(f)?).map_err(Error::file(f))?)))).transpose()?;
     let times = a.get(TIMES).map(|f| Ok::<_, Error>((f, read(f)?))).transpose()?;
     let made = match &kinds[..] {
         [Kind::Bundle] => compiled(command, a, &given[0]),
@@ -58,8 +58,8 @@ pub fn write(command: &'static str, a: &Args) -> Result<bool, Error> {
     }
     let pages = all.iter().map(|Shown { name, text, system, sources }| {
         let mut page = Page::new(name, system).map_err(Error::file(name))?.why(why::every(name, text, WHY_WIDTH, sources.as_ref())?);
-        if let Some((name, model)) = &speeds {
-            page = page.speeds(name, model);
+        if let Some((from, model)) = &speeds {
+            page = page.speeds(from, model);
         }
         if let Some((name, printed)) = &times {
             page = page.measured(name, printed);
@@ -79,7 +79,7 @@ fn named(file: &str, kind: Kind) -> Result<Option<SystemFile>, Error> {
 
 fn programs(a: &Args, file: &str, all: &SystemFile, out: &str) -> Result<bool, Error> {
     if let Some(o) = [CONSTANTS, TIMES].into_iter().find(|o| a.given(o)) {
-        return usage(format!("{o} does not go with {file}: it has named programs, and only their order can be shown so far, without times"));
+        return usage(format!("{o} does not go with {file}: {ONLY_ORDER}"));
     }
     let page = why::every(file, &all.to_string(), WHY_WIDTH, None).and_then(|why| moonlet_view::programs(file, all, why).map_err(Error::file(file)));
     finish(out, page)

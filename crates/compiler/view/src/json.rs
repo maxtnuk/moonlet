@@ -30,6 +30,9 @@ pub struct Plan<'a> {
     pub lines: Vec<Line<'a>>,
     pub clocks: &'a [Clock<'a>],
     pub measured: Option<Measured<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    /// `None` if there can be no estimate.
+    pub speeds_by: Option<&'a str>,
     /// If this is no plan, but what the logs of a run say.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub run: Option<Run>,
@@ -197,7 +200,7 @@ pub enum Does {
 #[derive(Serialize)]
 pub struct Clock<'a> {
     pub id: &'static str,
-    /// `None` if only the order is known.
+    /// What comes after "the speeds". `None` if only the order is known.
     pub speeds: Option<&'a str>,
     pub overlap: bool,
     /// Of the communication, from 0 to 1.

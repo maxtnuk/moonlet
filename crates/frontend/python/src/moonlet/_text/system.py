@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .. import _native
+from .._hardware import Hardware, given, origin
 from ..errors import Problem
 from ..running import Running, Value, joined
 
@@ -56,14 +57,18 @@ class System:
     _names: tuple[tuple[str, str], ...] = field(default=(), repr=False, compare=False)
     """The inputs that the model and the plan call differently: `("p.gate", "p_gate")`."""
 
-    def show(self, path: str | os.PathLike[str]) -> None:
+    def show(self, path: str | os.PathLike[str], *, hardware: Hardware | os.PathLike[str] | None = None) -> None:
         """Writes a page that shows what every device has, and when it does what. A browser opens it.
 
-        If the plan cannot be drawn, because it is too long for example, this raises `ValueError`."""
+        With `hardware`, a bar is as long as the time that `moonlet.cost.estimate` gives for its line, and else only the order is known. A
+        `Path` is a file with the constants. The inputs are on the devices already.
+
+        If the plan cannot be drawn, because it is too long for example, or a line has no time, this raises `ValueError`."""
         path = Path(path)
         if path.suffix != ".html":
             raise ValueError(f"the name of a page has to end in .html, or a browser shows its text: {str(path)!r}")
-        path.write_text(_native.page(self._name, self.text), encoding="utf-8", newline="\n")
+        speeds = None if hardware is None else (origin(hardware), given(hardware).constants())
+        path.write_text(_native.page(self._name, self.text, speeds), encoding="utf-8", newline="\n")
 
     def save(self, path: str | os.PathLike[str]) -> None:
         # the same bytes on every system

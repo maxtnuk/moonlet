@@ -27,6 +27,8 @@ pub struct Data<'a> {
     memories: Option<Memories>,
     /// If it is one of the named programs of a file.
     part: Option<Part>,
+    /// `None` if no speeds can be given.
+    speeds_by: Option<&'a str>,
 }
 
 impl<'a> Data<'a> {
@@ -41,27 +43,28 @@ impl<'a> Data<'a> {
         }
         let order = memories.as_ref().map(|m| one_by_one(facts, &m.steps));
         let mut clocks = vec![order.unwrap_or_else(|| clock("order", None, facts, &steps(facts), true))];
-        if let Some((name, model)) = page.speeds {
+        if let Some((from, model)) = page.speeds {
             let time = |f: &Fact| f.work.time(model).map_err(|why| Error::NoTime { line: f.at.clone(), why: why.to_string() });
             let seconds = facts.iter().map(time).collect::<Result<Vec<_>, _>>()?;
             // JSON has no infinity
             if let Some((f, _)) = facts.iter().zip(&seconds).find(|(_, s)| !s.is_finite()) {
-                return Err(Error::NoTime { line: f.at.clone(), why: format!("with the speeds in {name}, it never ends") });
+                return Err(Error::NoTime { line: f.at.clone(), why: format!("with the speeds {from}, it never ends") });
             }
-            clocks.extend([true, false].map(|overlap| clock("estimate", Some(name), facts, &seconds, overlap)));
+            clocks.extend([true, false].map(|overlap| clock("estimate", Some(from), facts, &seconds, overlap)));
         }
         let measured = page.measured.map(|(file, printed)| {
             let last = printed.lines().last().filter(|l| l.starts_with("{\"warning\""));
             last.map(|json| Measured { file, json }).ok_or(Error::NoTimes { file: file.to_string() })
         });
-        Ok(Data { file: page.file, levels: system.levels()?, system, facts, clocks, why: &page.why, measured: measured.transpose()?, placement: page.placement, memories, part: None })
+        let speeds_by = memories.is_none().then_some(page.speeds_by);
+        Ok(Data { file: page.file, levels: system.levels()?, system, facts, clocks, why: &page.why, measured: measured.transpose()?, placement: page.placement, memories, part: None, speeds_by })
     }
 
     /// `file` has no loops over layers, and `clock` has the times of the lines that send too.
     #[allow(clippy::too_many_arguments, reason = "each is a field")]
     pub fn of_program(name: &'a str, file: &SystemFile, section: &Section, levels: Levels, facts: &'a [Fact], clock: Clock<'a>, why: &'a HashMap<String, String>, part: Part) -> Data<'a> {
         let system = System::new(file.topology.clone(), section.program.clone(), section.returns.clone());
-        Data { file: name, system, levels, facts, clocks: vec![clock], why, measured: None, placement: None, memories: None, part: Some(part) }
+        Data { file: name, system, levels, facts, clocks: vec![clock], why, measured: None, placement: None, memories: None, part: Some(part), speeds_by: None }
     }
 
     /// `prep on cpu[0]`
@@ -120,6 +123,7 @@ impl<'a> Data<'a> {
             lines: (0..all.lines.len()).map(|k| self.line(k, &all, &windows)).chain(self.part.iter().flat_map(|p| &p.sent).map(|s| self.sends(s, &all))).collect(),
             clocks: &self.clocks,
             measured: self.measured,
+            speeds_by: self.speeds_by,
             run: None,
             memories: self.memories.as_ref(),
         }

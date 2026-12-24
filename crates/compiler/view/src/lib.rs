@@ -36,6 +36,9 @@ pub use error::Error;
 pub use programs::programs;
 pub use run::run;
 
+/// Why speeds and times do not go with a file of named programs.
+pub const ONLY_ORDER: &str = "it has named programs, and only their order can be shown so far, without times";
+
 use data::Data;
 use moonlet::System;
 use moonlet_cost::{facts_in_memories, CostModel, Fact};
@@ -57,6 +60,7 @@ pub struct Page<'a> {
     measured: Option<(&'a str, &'a str)>,
     why: HashMap<String, String>,
     placement: Option<&'a str>,
+    speeds_by: &'a str,
 }
 
 impl<'a> Page<'a> {
@@ -66,12 +70,17 @@ impl<'a> Page<'a> {
         if facts.len() > MOST {
             return Err(Error::TooLong { lines: facts.len(), most: MOST });
         }
-        Ok(Page { file, system, facts, speeds: None, measured: None, why: HashMap::new(), placement: None })
+        Ok(Page { file, system, facts, speeds: None, measured: None, why: HashMap::new(), placement: None, speeds_by: "--constants" })
     }
 
-    /// Adds estimated times. `name` says where the speeds are from.
-    pub fn speeds(self, name: &'a str, model: &'a dyn CostModel) -> Page<'a> {
-        Page { speeds: Some((name, model)), ..self }
+    /// Adds estimated times. `from` is what comes after "the speeds": `in my.constants`.
+    pub fn speeds(self, from: &'a str, model: &'a dyn CostModel) -> Page<'a> {
+        Page { speeds: Some((from, model)), ..self }
+    }
+
+    /// How a reader of a page without speeds can give some. If nothing is said, it is the option of `moonlet show`.
+    pub fn speeds_by(self, how: &'a str) -> Page<'a> {
+        Page { speeds_by: how, ..self }
     }
 
     /// Adds measured times: what `moonlet run --times` has printed into `file`.

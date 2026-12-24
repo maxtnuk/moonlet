@@ -387,7 +387,7 @@ fn a_page() {
     let (code, out, err) = moonlet(&[&["show", s(&plan), "--html", s(&page), "--constants", s(&speeds), "--times", s(&times), "--from"], &from[..]].concat());
     assert_eq!((code, out), (0, format!("{}: open it in a browser\n", s(&page))), "{err}");
     let page = std::fs::read_to_string(page).unwrap();
-    for part in ["begins at", "rack.place.moonlet:2:", "\"id\":\"estimate\"", "middle_run_us"] {
+    for part in ["begins at", "rack.place.moonlet:2:", "\"id\":\"estimate\"", &format!("\"speeds\":\"in {}\"", s(&speeds)), "middle_run_us"] {
         assert!(page.contains(part), "{part}");
     }
 }
