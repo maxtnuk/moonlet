@@ -13,9 +13,10 @@ chosen (6, 8) True
 `cargo` builds a program for the devices, which this example needs for its own operations. These are the two models, from the [file](../../crates/frontend/python/examples/experts.py):
 
 ```python
-@op("""\
-share{*, over}, x{*, hid}, gate{over, wide, hid}, up{over, wide, hid}, \
-down{over, hid, wide} -> {*, hid} sum over, sum wide, whole hid""")
+@op(
+    "share{*, over}, x{*, hid}, gate{over, wide, hid}, up{over, wide, hid}, down{over, hid, wide} "  # goes in
+    "-> {*, hid} sum over, sum wide, whole hid"  # comes out
+)
 def experts(
     share: Tensor,
     x: Tensor,

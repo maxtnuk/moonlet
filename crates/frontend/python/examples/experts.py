@@ -24,9 +24,10 @@ class Moe[route, expert, ffn, hidden](Params):
 def top_softmax(x: Tensor, *, over: Axis, n: int): ...
 
 
-@op("""\
-share{*, over}, x{*, hid}, gate{over, wide, hid}, up{over, wide, hid}, \
-down{over, hid, wide} -> {*, hid} sum over, sum wide, whole hid""")
+@op(
+    "share{*, over}, x{*, hid}, gate{over, wide, hid}, up{over, wide, hid}, down{over, hid, wide} "  # goes in
+    "-> {*, hid} sum over, sum wide, whole hid"  # comes out
+)
 def experts(
     share: Tensor,
     x: Tensor,
