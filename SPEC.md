@@ -52,6 +52,7 @@ The core instructions:
 | leaf | `pad X axis=<axis> <actual>→<padded>`, with an upper bound `..<bound>→×<parts>` (1.6); `trim X axis=<axis>` |
 | link | `all_reduce X group=<level> op=sum order=[0 1 …]`, or `order=any`; one stage within a level: `group=<level>[{0 1}{2 3}]` |
 | link | `all_gather X group=<level> axis=<axis> order=[0 1 …]` |
+| link | `all_to_all X group=<level> from=<axis> to=<axis> order=[0 1 …]` |
 | link | `send X group=<digit>[·<digit>…] from=<k>[·<k>…] to=<k>[·<k>…]` |
 | switch element | `switch_reduce X group=<level> op=sum order=[0 1 …]`, or `order=any` |
 
@@ -507,6 +508,8 @@ The digits of level L are those named `L` or `L⟨n⟩`.
 | all_reduce, switch_reduce order | a list that has every place of the group once, or `any`; the first group of a stage is in number order | — | AR6 | L |
 | all_gather group=L axis=a | a is split over L, and those digits are the **last** (least significant) ones in the parentheses | the digits of L disappear from a, the rest is kept (also `+` of other levels) | AG1 AG2 AG3 | T |
 | all_gather order | contains each of 0 … n−1 once, and the device order[k] of the group is the one that holds piece k (section 2) | — | AG4 AG5 | T |
+| all_to_all group=L from=a to=b | a is split over L, and those digits are the last ones in the parentheses; b is another axis of the value | the digits of L disappear from a and become the last ones of b, in the same order; the rest is kept (also `+` of other levels, and padding) | AA1 AA2 AA3 | T |
+| all_to_all order | contains each of 0 … n−1 once, and the device order[k] of the group is the one that holds piece k of a before, and gets piece k of b | — | AA4 AA5 | T |
 | send group=d from=i to=j | the owner of the input is `@d:i`; i ≠ j | only the owner changes, to `@d:j`. With several digits, field by field | SD1 SD2 SD3 | T |
 
 **The order of a sum** (AR5, AR6, L9). `(a + b) + c` and `a + (b + c)` can differ in the last digits, so `order=` says how a group adds what its devices have. A number is a place in the group: devices count in the order of their numbers, and in a stage in the order in which `{…}` lists them.
@@ -527,6 +530,14 @@ The digits of level L are those named `L` or `L⟨n⟩`.
 `all_gather` has an `order=` too. There it says which piece comes where, so another order gives another value. Here it changes only the last digits.
 
 `order[k]` is the number, within the group, of the device that contributed piece k. The group are the devices that differ only in the digits that are gathered, counted in the order of their device numbers, so by these digits in the order of the `split` line. The pieces are numbered by the same digits in the order written in the type. So a single digit always has number order, and so have several digits that the type has in the order of the `split` line. With `split chip = chip⟨3⟩ × chip⟨2⟩`, gathering `/(chip⟨2⟩·chip⟨3⟩)` needs `order=[0 2 4 1 3 5]`: piece 1 is on chip 2. Places count and not values: two pieces that hold only padding cannot be exchanged either.
+
+**Another axis** (AA1 – AA5). `all_to_all` divides a value along another axis than before. It is `all_gather` along `from` and then cutting `to`, but a device receives only what it keeps:
+
+```
+nvswitch:aa1: all_to_all a group=chip from=tok to=h order=[0 1] → b : {tok:8, h:4/chip} f32
+```
+
+The value is the same before and after. Its `order=` is that of `all_gather`, once for the pieces of `from` and once for those of `to`. An axis that is divided over several levels needs one line for each level, the least significant digits first.
 
 A communication instruction waits for its whole group. Therefore F8 only asks that earlier instructions **on this device** have finished. That `send` waits for both sides in the same way is provisional (6.10).
 
@@ -749,7 +760,7 @@ Except for 4, 5, 6 and 8, which have been decided and keep their numbers, these 
 8. **Decided: the meaning of `rotate_half`.** It cuts the axis into halves (a, b) and produces (−b, a). An odd size is an error (3.3, PM3).
 9. **Batch axes in matmul.** An axis that is in both inputs and is not contracted is accepted here. Whether every generator and executor must support it is undecided.
 10. **Provisional rules.** These are implemented as described but have not been confirmed: owners and `send`, the notation of stages, the `order` field, `switch_reduce`, the order of digits in parentheses, the order in which digits are gathered, and cutting when reading.
-11. **May all_gather read a partial sum?** O3 does not list it, but 3.4 says that all_gather keeps the `+` of other levels. The verifier follows 3.4 and accepts it.
+11. **May all_gather read a partial sum?** O3 does not list it, but 3.4 says that all_gather keeps the `+` of other levels. The verifier follows 3.4 and accepts it. The same holds for all_to_all.
 12. **Axes without a size, `{tok}`.** They appear in the output of a rename with a range condition. Whether they are allowed, and how N2 and L2 treat them, is undecided. The verifier notes them and skips the size rules.
 13. **The same axis twice in one type.** No rule forbids `{tok:4, tok:4}`. The verifier only notes it.
 14. **A send with several digits of which some have from = to**, such as `group=pod·node from=0·1 to=1·1`. Does the "i ≠ j" of SD3 apply to each field or to all together? The verifier reports a violation only if all fields are equal.
