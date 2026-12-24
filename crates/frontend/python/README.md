@@ -1,14 +1,22 @@
 # moonlet for Python
 
-Write a model as Python functions over named axes, and get a [logical program](../logical/README.md): one text file with the whole model, before anyone thinks about devices.
+Write a model as Python functions over named axes, and get a [logical program](../logical/README.md): one text file with the whole model, before anyone thinks about devices. **Your functions are never run.** The package reads their source and evaluates it. Nothing is traced, so functions, names and loops over layers are still there in the text.
 
-Your functions are never run. The package reads their source and evaluates it. Nothing is traced, so functions, names and loops over layers are still there in the text.
+| What you want | Where |
+|---|---|
+| write a model | [Five minutes](#five-minutes), then [Computations](#computations) |
+| repeat a layer, or choose with a setting | [Functions and layers](#functions-and-layers), [Settings](#settings) |
+| begin with a Transformer that is ready | [Layers that are ready](#layers-that-are-ready) |
+| divide the model over devices | [Compiling for several devices](#compiling-for-several-devices) |
+| run it, one token after the other | [Running it for every token](#running-it-for-every-token) |
+| check a program for `torch.distributed` | [Checking your PyTorch code](../../../docs/pytorch.md); its log is written by [`moonlet.torch`](#logs-of-a-pytorch-program) |
+| know what is refused, and why | [What it cannot do](#what-it-cannot-do), [What to know](#what-to-know) |
 
 It needs Python 3.14 or newer. The checker inside is written in Rust, so installing from source also needs [Rust](https://rustup.rs) 1.100 or newer.
 
 ## Five minutes
 
-Install it from this folder with `pip install .`. This is all of [`examples/mlp.py`](examples/mlp.py):
+Install it from this folder with `pip install .`. This is [`examples/mlp.py`](examples/mlp.py):
 
 ```python
 from moonlet.model import build
@@ -52,7 +60,7 @@ mlp(x : {tok, hidden}, p : Mlp) -> {tok, hidden}:
 
 `build(…)` gives a `Model`. It has the `text`, `save(path)`, and `check()`, which looks for mistakes that only show in the whole text and gives the warnings. `flat()` gives the program with one computation in each line.
 
-A size that differs from run to run gets an upper bound: `build(mlp, {"tok": UpTo(4096), "hidden": 4, "ffn": 16})`, with `from moonlet.model import UpTo, build`. This writes `dim tok:..4096`. The program is compiled once, and finds the size in its inputs when it starts. Weights and the number of layers need a number.
+A size that [differs from run to run](../logical/README.md#sizes-that-differ-from-run-to-run) gets an upper bound: `build(mlp, {"tok": UpTo(4096), "hidden": 4, "ffn": 16})`, with `from moonlet.model import UpTo, build`. Weights and the number of layers need a number.
 
 ### Computations
 
@@ -202,7 +210,11 @@ if __name__ == "__main__":
     print(model.compile(TOPOLOGY, PLACEMENT).text, end="")
 ```
 
-The result is a `System`. It has the `text`, `save(path)`, `warnings` and `gathers`, which says what the compiler [gathers by itself](../../compiler/compile/README.md#gathering-in-the-middle) and how many bytes that is. It is the same file that `moonlet compile` writes. As there, it is compared with the model: if it computes something else, which is a mistake of the compiler, `compile` raises `RuntimeError`. `compare=False` leaves this out. For a topology or placement in a file, give a `Path`. Without a placement, every device computes everything. The `use` lines of a placement are not followed.
+The result is a `System`, the same file that `moonlet compile` writes. It has the `text`, `save(path)`, `warnings` and `gathers`, which says what the compiler [gathers by itself](../../compiler/compile/README.md#gathering-in-the-middle) and how many bytes that is.
+
+- For a topology or placement in a file, give a `Path`. The `use` lines of a placement are not followed.
+- Without a placement, every device computes everything.
+- The result is [compared with the model](../../compiler/compile/README.md#the-result-is-compared-with-the-model). If it computes something else, which is a mistake of the compiler, `compile` raises `RuntimeError`. `compare=False` leaves this out.
 
 ### Running it for every token
 
@@ -262,7 +274,8 @@ $ python examples/decode.py
 - **A cache:** the result `cache.new` is the `cache` of the next run, and is not returned. For other names, `carry` has all pairs: `carry={"k": "kc"}` for the result `k` and the input `kc`. Such a result must be divided like its input, which the last line of the placement above does.
 - **Values** are arrays of NumPy, or anything else that a `memoryview` can be made of, or numbers in lists. For a tensor of PyTorch, write `x.numpy()`. Nothing is rounded: a number that the element type does not have is refused, such as 0.1 for `f32`. Write `x.astype("float32")`.
 - **Results** are `memoryview`s: `numpy.asarray(y)` makes an array without a copy. `bf16` comes back as `f32`.
-- **A wrong input** raises `ValueError` or `TypeError`, and you can go on. If a device fails, `RuntimeError` says why, all devices end, and the caches are lost. Ctrl-C ends them too. `p.read("cache")` gives you a copy.
+- **A wrong input** raises `ValueError` or `TypeError`, and you can go on.
+- **If a device fails,** `RuntimeError` says why, all devices end, and the caches are lost. Ctrl-C ends them too. `p.read("cache")` gives you a copy of a cache.
 - **It computes on the CPU**, to find out whether a model and its placement are right. It is not fast. For a device of another kind, name its program: `system.start(…, device_programs={"chip": "./my-device"})`. This is the option `--device-program` of [`moonlet run`](../../../docs/running.md#different-kinds-of-devices); [`f32-memory`](../../../examples/f32-memory) and [`cuda`](../../../examples/cuda) are such programs.
 - An input whose name is that of an argument, such as `limit` or `device_programs`, goes in the dictionary too.
 
@@ -364,6 +377,8 @@ Python accepts a set as an annotation, but type checkers do not know it as a typ
 
 What is left works, as tried with pyright, mypy and ty: misspelled axes, weights that do not exist, and missing arguments such as `over=` are found while you type. Shapes are only checked by `build`. For a weight of the type `… | None`, checkers ask for a test against `None`, which a model function cannot have; add `# type: ignore` there.
 
+## Inside of the package
+
 ### How text is written
 
 `_eval/` never writes lines. It makes a tree of components, and `_text/render.py` writes them when `Model.text` is first read. Only that file knows about indents and widths.
@@ -379,7 +394,7 @@ What is left works, as tried with pyright, mypy and ty: misspelled axes, weights
 
 `Mark` remembers the Python code behind a text. `Axis` and `Call` are names that are known only at the end.
 
-## Tests
+### Tests
 
 ```console
 $ pip install . --group dev
@@ -390,6 +405,8 @@ $ ty check
 ```
 
 Each file in `tests` is about one subject, with models that are right and models that are not. For the second kind, comments under the lines have what is said, and the test compares them. After a change of the words, `pytest --write` writes them again.
+
+### The parts
 
 Inside of `src/moonlet`, each part only imports those above it:
 
