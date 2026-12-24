@@ -32,3 +32,6 @@ jobs:
       # fails also if a proof has a gap (Axioms.lean)
       - run: lake build
         working-directory: proofs
+      # the proved rules and moonlet check must say the same
+      - run: ./compare.sh
+        working-directory: proofs
