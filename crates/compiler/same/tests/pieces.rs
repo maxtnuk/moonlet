@@ -294,3 +294,27 @@ fn some_numbers_in_a_table_of_pieces(halves: &str, axes: &str) -> bool {
     let pieces = format!("{table}; i0, i1 = cut(i, t -> a:2, b:2); return join(z[z=i0], z[z=i1], a, b -> t)");
     matches!(answer("z = rename(silu(x), t -> z); return z[z=i]", &pieces, ""), Ok(Answer::Same(_)))
 }
+
+/// The model gives the axis another name, and the plan does that with the parts, which have other names again.
+#[test_case("silu(k)" => true; "a value")]
+#[test_case("k * rename(v, t -> s)" => true; "two that are renamed")]
+#[test_case("x *[h] k" => true; "with a value that has the first name too")]
+#[test_case("k * rename(cos(x), t -> s)" => true; "with another value of the same input")]
+#[test_case("exp(k)" => false; "another instruction in the model")]
+fn parts_with_another_name(model: &str) -> bool {
+    let body = if model == "exp(k)" { "silu(k)" } else { model };
+    let part = |n: &str, t: &str| body.replace("rename(v, t -> s)", &format!("rename(v{n}, {t} -> {t}s)")).replace("rename(cos(x), t -> s)", &format!("rename(cos(x{n}), {t} -> {t}s)")).replace('k', &format!("k{n}"));
+    let (cut, part0, part1) = ("x0, x1 = cut(x, t -> a:2, b:2); v0, v1 = cut(v, t -> a:2, b:2)", part("0", "a"), part("1", "b"));
+    let pieces = format!("{cut}; k0 = rename(x0, a -> as); k1 = rename(x1, b -> bs); y0 = {part0}; y1 = {part1}; return join(y0, y1, as, bs -> s)");
+    matches!(answer(&format!("k = rename(x, t -> s); return {model}"), &pieces, ""), Ok(Answer::Same(_)))
+}
+
+/// Parts of the same entries of two axes of one value belong together only if both are called the same in the model.
+#[test]
+fn parts_of_two_axes() {
+    let pieces = "x0, x1 = cut(x, t -> a:2, b:2); y0, y1 = cut(x, h -> a:2, b:2); z0 = rename(x0, h -> k) + rename(y0, t -> k); z1 = rename(x1, h -> k) + rename(y1, t -> k); return join(z0, z1, a, b -> s)";
+    let same = |model: &str| matches!(answer(model, pieces, ""), Ok(Answer::Same(_)));
+    let (a, b) = ("rename(rename(x, t -> s), h -> k)", "rename(rename(x, h -> s), t -> k)");
+    assert!(same(&format!("return {a} + {b}")));
+    assert!(!same(&format!("return {a} + {a}")) && !same(&format!("return {b} + {b}")));
+}

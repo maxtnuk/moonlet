@@ -204,12 +204,31 @@ impl Comparison<'_> {
         let operands = i.op.operands();
         // one that has all entries is a value like any other, such as a table that is read with some of the numbers
         let p = operands.iter().filter_map(|o| self.pieces.get(&o.value)).find(|p| !p.here.is_empty() && !p.is_all())?.clone();
+        let read: Vec<&Piece> = operands.iter().filter_map(|o| self.pieces.get(&o.value)).filter(|q| q.here == p.here).collect();
+        let mut names = vec![p.axis.clone()];
+        for q in read {
+            names.extend(self.renames.get(&(q.of, q.axis.clone())).into_iter().flatten().cloned());
+        }
+        // whatever the axis of the whole value is called, the entries are the same. So it gets the name with which the model has the result
+        let mut found: Option<Piece> = None;
+        for axis in names {
+            let Some(new) = self.computed_along(i, &Piece { axis, ..p.clone() }) else { continue };
+            if self.model.origins.contains_key(&new.of) {
+                return Some(new);
+            }
+            found = found.or(Some(new));
+        }
+        found
+    }
+
+    /// The same, if the axis of the whole value has the name that it has in `p`.
+    fn computed_along(&mut self, i: &Instr, p: &Piece) -> Option<Piece> {
         let mut reads = vec![];
-        for o in operands {
+        for o in i.op.operands() {
             let ty = self.types.get(&o.value)?;
             reads.push(match self.pieces.get(&o.value) {
                 // the same entries
-                Some(q) if q.here == p.here => ((&q.axis, q.entries, &q.cells) == (&p.axis, p.entries, &p.cells)).then_some(q.of)?,
+                Some(q) if q.here == p.here => self.called(q, &p.axis).filter(|_| (q.entries, &q.cells) == (p.entries, &p.cells))?,
                 // the same for all entries
                 _ if !p.here.iter().any(|a| has(ty, &a.0)) => self.read(&o.value)?,
                 _ => return None,
@@ -219,9 +238,18 @@ impl Comparison<'_> {
         let def = i.op.def().definition()?;
         let mut rules = p.here.iter().map(|a| def.axis_rule(&i.op, &a.0));
         let rule = rules.next().filter(|r| *r != AxisRule::Whole && !regroups && rules.all(|q| q == *r))?;
-        let attrs = Self::with_whole_axis(i, &p)?;
+        let attrs = Self::with_whole_axis(i, p)?;
         let of = *self.lines.made(self.exprs, i, attrs, &reads).first()?;
-        Some(Piece { of, here: if rule == AxisRule::Sum { vec![] } else { p.here.clone() }, ..p })
+        Some(Piece { of, here: if rule == AxisRule::Sum { vec![] } else { p.here.clone() }, ..p.clone() })
+    }
+
+    /// The value that `p` is a part of, with this name for its axis. `None` if nothing makes that.
+    fn called(&self, p: &Piece, axis: &Name) -> Option<Id> {
+        if p.axis == *axis {
+            return Some(p.of);
+        }
+        let elem = self.exprs.get(p.of).elem.clone();
+        self.exprs.find(Expr { op: "rename".into(), attrs: vec![p.axis.to_string(), axis.to_string()], reads: vec![p.of], result: 0, elem })
     }
 
     fn read(&self, v: &ValueName) -> Option<Id> {
