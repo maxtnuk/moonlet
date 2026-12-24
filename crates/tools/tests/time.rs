@@ -15,7 +15,23 @@ fn time(test: &str, args: &[&str]) -> String {
     assert!(o.status.success() && err.is_empty(), "{out}{err}");
     assert!(out.starts_with("These are times of this computer") && out.contains("not the times of the hardware"), "{out}");
     assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 0);
-    out.lines().last().unwrap().to_string()
+    let json = out.lines().last().unwrap().to_string();
+    from_one_run(&json);
+    json
+}
+
+/// When each line began and ended is from a single run: a line begins after the one before it on the same device, and the first one at 0.
+fn from_one_run(json: &str) {
+    let mut last = std::collections::HashMap::new();
+    let mut first = f64::MAX;
+    for row in json.split("{\"device\": ").filter(|r| r.contains("\"middle_run_us\": ")) {
+        let device = row.split(',').next().unwrap();
+        let (began, ended) = row.split_once("\"middle_run_us\": [").unwrap().1.split_once(']').unwrap().0.split_once(", ").unwrap();
+        let (began, ended): (f64, f64) = (began.parse().unwrap(), ended.parse().unwrap());
+        assert!(last.insert(device, ended).unwrap_or(0.0) <= began && began <= ended, "{row}\n{json}");
+        first = first.min(began);
+    }
+    assert!(!last.is_empty() && first >= 0.0, "{json}");
 }
 
 /// What stands after the first `key` that comes after `start`, up to a comma or bracket.

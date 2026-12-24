@@ -9,7 +9,7 @@ use crate::model::Sources;
 use crate::text::{listed, some, value, wrap};
 use moonlet::{Axis, Digit, Hop, Layer, Name, Placed, SystemFile, Type, ValueName};
 use moonlet::ops::Kind;
-use moonlet::verify::State;
+use moonlet::verify::{Levels, State};
 use origin::Origin;
 use trace::{held, undone, At, End, Held, Lines, Made, Needed, Start, Way};
 use written::Written;
@@ -48,15 +48,45 @@ fn answer(system: SystemFile, id: &str, w: usize, origin: Option<Origin>) -> Res
     let looped = Written::all(&system).into_iter().find(|l| matches!(l.at.id.layer, Some(Layer::Loop(_))) && l.called(id)).map(|l| l.at);
     let system = if system.has_layers() { system.unroll_layers()? } else { system };
     let (section, line) = Written::find(&system, id, looped)?;
-    let s = &system.sections[section];
     let levels = system.levels(section)?;
-    let order = system.order().into_iter().filter(|(k, _)| *k == section).map(|(_, i)| &s.program.instrs[i]);
-    let lines = Lines::new(order, &s.returns, &levels);
+    about(&system, section, &in_order(&system, section, &levels), line, w, origin.as_ref())
+}
+
+/// The lines of program number `section`, in the order in which the file is read.
+fn in_order<'a>(system: &'a SystemFile, section: usize, levels: &'a Levels) -> Lines<'a> {
+    let s = &system.sections[section];
+    Lines::new(system.order().into_iter().filter(|(k, _)| *k == section).map(|(_, i)| &s.program.instrs[i]), &s.returns, levels)
+}
+
+/// The answers about all lines of a system that communicate, each with the name of its line. Those that have no answer are left out.
+pub fn every(file: &str, text: &str, w: usize, placement: Option<&Sources>) -> Result<Vec<(String, String)>, Error> {
+    let system = SystemFile::parse(file, text)?;
+    sound(&system)?;
+    let origin = placement.map(|p| Origin::of(p, file, &system)).transpose()?;
+    origin.iter().flat_map(|(_, warnings)| warnings).for_each(|w| eprintln!("{w}"));
+    let origin = origin.map(|(o, _)| o);
+    let system = if system.has_layers() { system.unroll_layers()? } else { system };
+    let mut all = vec![];
+    for (section, s) in system.sections.iter().enumerate() {
+        let levels = system.levels(section)?;
+        let lines = in_order(&system, section, &levels);
+        for line in s.program.instrs.iter().filter(|p| matches!(p.instr.op.kind(), Kind::Send { .. } | Kind::Move { .. } | Kind::Collective(_))) {
+            if let Ok(lines) = about(&system, section, &lines, line, w, origin.as_ref()) {
+                all.push((line.at_in(s.name()).to_string(), lines.iter().map(|l| l.trim_end()).collect::<Vec<_>>().join("\n")));
+            }
+        }
+    }
+    Ok(all)
+}
+
+/// The answer about a line of program number `section`. The loops over layers are written out.
+fn about(system: &SystemFile, section: usize, lines: &Lines, line: &Placed, w: usize, origin: Option<&Origin>) -> Result<Vec<String>, Error> {
+    let s = &system.sections[section];
     let at = lines.all.iter().position(|l| std::ptr::eq(l.placed, line)).expect("it is one of them");
     let asked = Question { section: s.name(), lines, at, w, origin };
     match line.instr.op.kind() {
         Kind::Send { hops, .. } => Ok(asked.sent(hops)),
-        Kind::Move { x, from } => Ok(asked.moved(&system, x, from)),
+        Kind::Move { x, from } => Ok(asked.moved(system, x, from)),
         Kind::Collective(c) if c.root(&line.instr.op).is_none() => Ok(asked.together()),
         Kind::Collective(_) => Err(Error::WhyRoot { line: line.instr.op.to_string() }),
         Kind::Load { .. } | Kind::Compute | Kind::Loop { .. } => Err(alone(line)),
@@ -71,11 +101,11 @@ fn alone(p: &Placed) -> Error {
 struct Question<'a> {
     /// The name of the program, if it has one.
     section: Option<&'a Name>,
-    lines: Lines<'a>,
+    lines: &'a Lines<'a>,
     at: usize,
     w: usize,
     /// The placement, if it was given.
-    origin: Option<Origin<'a>>,
+    origin: Option<&'a Origin<'a>>,
 }
 
 /// What is said about several lines: `m1 matmul, e1 silu keep tok`.

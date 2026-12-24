@@ -1,0 +1,23 @@
+[package]
+name = "moonlet-view"
+description = "A plan of Moonlet as one page for a browser: which device has which piece of every value, and when it does what"
+readme = "README.md"
+keywords = ["ir", "visualization", "tensor", "distributed", "timeline"]
+categories = ["compilers", "visualization"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+moonlet.workspace = true
+moonlet-cost.workspace = true
+moonlet-utils.workspace = true
+
+[dev-dependencies]
+test-case.workspace = true
+
+[lints]
+workspace = true

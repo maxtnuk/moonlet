@@ -12,6 +12,7 @@ crates/
     follow/   did a PyTorch program do what a plan says?
     split/    plan → one program for each device
     cost/     facts per instruction, estimated times
+    view/     a plan as a page for a browser
   runtime/    the process of a device
     runtime/  runs one device program; interfaces Backend, Device and Transport
     device/   everything around the program: options, meeting, results

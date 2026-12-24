@@ -23,9 +23,10 @@ moonlet-logical.workspace = true
 moonlet-compile.workspace = true
 moonlet-same.workspace = true
 moonlet-follow.workspace = true
+moonlet-cost.workspace = true
+moonlet-view.workspace = true
 
 [dev-dependencies]
-moonlet-cost.workspace = true
 moonlet-tcp.workspace = true
 test-case.workspace = true
 

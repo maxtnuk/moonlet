@@ -242,6 +242,7 @@ dependencies = [
  "moonlet-split",
  "moonlet-tcp",
  "moonlet-utils",
+ "moonlet-view",
  "test-case",
  "thiserror",
 ]
@@ -251,6 +252,17 @@ name = "moonlet-utils"
 version = "0.1.0"
 dependencies = [
  "test-case",
+]
+
+[[package]]
+name = "moonlet-view"
+version = "0.1.0"
+dependencies = [
+ "moonlet",
+ "moonlet-cost",
+ "moonlet-utils",
+ "test-case",
+ "thiserror",
 ]
 
 [[package]]
