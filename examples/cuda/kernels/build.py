@@ -1,4 +1,5 @@
-"""Compiles the kernels to files and describes them in `kernels.json`. It needs Triton 3.9, but neither a GPU nor the CUDA toolkit.
+"""Compiles the kernels to files and describes them in `kernels.json`. It needs Triton 3.9, which stops if it finds no GPU,
+but not the CUDA toolkit.
 
 python build.py <folder> [--arch 89]
 """
