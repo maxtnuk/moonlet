@@ -10,7 +10,6 @@ fn place(p: Pos, text: &str) -> Option<Place> {
     p.place(text).map(|p| (p.line, p.column, p.length))
 }
 
-/// One mistake or warning.
 #[pyclass(frozen, get_all, module = "moonlet._native")]
 pub(crate) struct Problem {
     warning: bool,
