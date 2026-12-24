@@ -113,6 +113,7 @@ const S = {
   open: null, about: null,
   // a card for every device, and the cards whose loaded values are shown
   each: COUNT <= 4 && !(MANY && COUNT > 2), shelf: new Set(),
+  ...kept,
 };
 const clock = () => clocks[T.clock];
 

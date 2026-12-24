@@ -116,6 +116,42 @@ fn another_order_on_each_rank() {
     assert_eq!([page.matches("\"f.py:1 silu\"").count(), page.matches("\"f.py:2 silu\"").count()], [1, 1]);
 }
 
+const IN_B: &str = "in a.1\nin a.1.b\naten::silu(self=%0) -> %3:float32[8,2]&3 @ f.py:6\nout a.1.b\nout a.1\n";
+
+/// Of each line that computes: its name, the modules around it and the layer.
+#[test_case(&format!("{IN_B}{MM}") => vec!["f.py:6 silu a.1/a.1.b 1", "f.py:3 mm  null"]; "one in a module, one in none")]
+#[test_case(&format!("{IN_B}{IN_B}").replacen("%3:float32[8,2]&3", "%4:float32[8,2]&4", 1) => vec!["f.py:6 silu a.1/a.1.b 1", "f.py:6 silu (2) a.1/a.1.b 1"]; "two calls")]
+#[test_case("in a.FROM\naten::silu(self=%0) -> %3:float32[8,2]&3 @ f.py:6\nout a.FROM\n" => vec!["f.py:6 silu a.0 0", "f.py:6 silu (2) a.2 2"]; "each rank in another module")]
+fn modules(text: &str) -> Vec<String> {
+    let data = data(2, &format!("{INPUTS}{text}"));
+    let calls = &data["run"]["modules"];
+    data["lines"].as_array().unwrap().iter().filter(|l| l["does"] == "compute").map(|l| {
+        let mut around = vec![];
+        let mut at = &l["within"];
+        while let Some(k) = at.as_u64() {
+            around.insert(0, calls[k as usize]["name"].as_str().unwrap());
+            at = &calls[k as usize]["within"];
+        }
+        format!("{} {} {}", l["at"].as_str().unwrap(), around.join("/"), l["layer"])
+    }).collect()
+}
+
+/// Older logs name no module, and then there is nothing to choose.
+#[test_case(IN_B => (true, true); "with modules")]
+#[test_case(MM => (false, false); "without")]
+fn what_to_fold(text: &str) -> (bool, bool) {
+    let page = page(&[("rank0.log".into(), format!("moonlet log 1\nrank 0 of 1\n{}{text}finished\n", INPUTS.replace("FROM", "0")))]);
+    (page.contains("<select id=\"parts\""), parsed(&page)["run"].get("modules").is_some())
+}
+
+/// A page is shown to others, and an error can say where the files are.
+#[test]
+fn no_folders_of_an_error() {
+    let logs = [("rank0.log".to_string(), "moonlet log 1\nrank 0 of 1\ninput x %0:float32[2]&0\nstopped FileNotFoundError: No such file: '/home/me/x.pt'\n".to_string())];
+    let page = page(&logs);
+    assert!(page.contains("No such file: 'x.pt'") && !page.contains("/home/me"));
+}
+
 /// All text of a log is text on the page.
 #[test]
 fn no_html_from_a_log() {

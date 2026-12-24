@@ -23,6 +23,8 @@ mod data;
 mod error;
 mod html;
 mod json;
+mod modules;
+mod paths;
 mod rounds;
 mod run;
 mod windows;

@@ -126,6 +126,7 @@ impl<'a> Data<'a> {
             order: i.op.named_attrs().find(|(key, _)| *key == "order").map(|(_, a)| a.to_string()),
             operands: operands.collect(),
             layer: if let Some(Layer::Number(n)) = &i.id.layer { Some(*n) } else { None },
+            within: None,
             piece: l.around.first().map(|(_, round)| *round).or_else(|| windows.piece(i)),
             after: all.after(k, self.facts),
             devices: all.devices(k, self.facts),

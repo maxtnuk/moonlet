@@ -16,6 +16,16 @@ pub(crate) struct Log {
     pub(crate) ranks: usize,
     pub(crate) stands: Vec<ops::Stand>,
     pub(crate) events: Vec<Event>,
+    pub(crate) modules: Vec<Module>,
+}
+
+/// Where a module of the program begins or ends.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Module {
+    pub(crate) name: String,
+    pub(crate) begins: bool,
+    /// The number of the event after it.
+    pub(crate) at: usize,
 }
 
 impl Log {

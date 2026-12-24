@@ -45,10 +45,24 @@ log.input("gate", gate, start=[8 * rank, 0], whole=[16, 4], axes=["ffn", "hidden
 
 A `DTensor` says all but the names by itself. The other part at the top lists what the logs do not say.
 
+## Open and close modules
+
+With `Log(folder, model)`, the logs name the modules of the model. A page with more than 40 bars then opens with one bar for what a layer computes between two collectives:
+
+| You do | The page |
+|---|---|
+| click a bar twice, or press "Open" below the times | draws what is inside of that module |
+| press "Close" there | folds it again |
+| choose in "Show" | opens all modules to the same depth |
+
+Collectives and what stands out are never folded.
+
 ## Limits
 
-- The logs have the order and no times, so every operation is as wide as another.
+- The logs have the order and no times, so every operation is as wide as another, and so is a folded module.
 - After an operation that is not known here, such as one with random numbers, and after messages, `all_to_all` and `reduce_scatter`, values have a `?`. So do pieces of several sizes.
 - Operations at the same line of the program are drawn as one line. If the ranks have cells of different values there, each value stands by itself.
 - One page is for one run, with at most 10000 lines.
+- What is computed outside of every module, such as a backward pass, is not folded.
+- Texts of errors are shown without the folders of the files in them. Other text, such as names, is shown as the logs have it.
 - A folder with `rank0.log` and with a model or a plan is refused: put the logs into a folder of their own.

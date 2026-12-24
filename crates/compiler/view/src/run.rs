@@ -9,6 +9,8 @@
 //! Steps are put together by where they are in the program, and that says nothing about cells: only the numbers of `moonlet_follow::seen` do.
 
 use super::json::{Axis, Clock, Does, Found, Has, Level, Line, Plan, Run, Value};
+use super::modules::Modules;
+use super::paths::without_folders;
 use super::{html, Error, MOST};
 use moonlet::counted;
 use moonlet_follow::seen::{Along, Cells, Held, Seen, Step};
@@ -25,7 +27,8 @@ type At = (usize, usize);
 /// assert!(moonlet_view::run("my-run", &seen).unwrap().contains("What stands out"));
 /// ```
 pub fn run(file: &str, seen: &Seen) -> Result<String, Error> {
-    let lines = lines(&seen.steps);
+    let lines = lines(seen);
+    let modules = Modules::of(&seen.modules);
     if lines.len() > MOST {
         return Err(Error::LongRun { lines: lines.len(), most: MOST });
     }
@@ -46,6 +49,7 @@ pub fn run(file: &str, seen: &Seen) -> Result<String, Error> {
         l.steps.iter().for_each(|(r, k)| drawn.reads(*r, &seen.steps[*r][*k], &mut reads));
         let after: BTreeSet<usize> = reads.iter().filter_map(|v| makers.get(v)).filter(|k| !lines[**k].is_load(&seen.steps)).copied().collect();
         let op = op(step);
+        let within = modules.around(l.steps.iter().filter_map(|(r, k)| Some((*r, seen.steps[*r][*k].module?))));
         let name = if step.place.is_empty() { op.to_string() } else { format!("{} {op}", step.place) };
         let nth = times.entry(name.clone()).or_default();
         *nth += 1;
@@ -64,7 +68,8 @@ pub fn run(file: &str, seen: &Seen) -> Result<String, Error> {
             level: step.shared.as_ref().map(|_| RANK),
             order: None,
             operands: vec![],
-            layer: None,
+            layer: within.and_then(|k| modules.layer(k)),
+            within,
             piece: None,
             after: after.into_iter().collect(),
             devices: l.steps.iter().map(|s| s.0).collect(),
@@ -100,7 +105,7 @@ pub fn run(file: &str, seen: &Seen) -> Result<String, Error> {
         lines: json,
         clocks: &clocks,
         measured: None,
-        run: Some(Run { found: found(seen, &lines), unsaid }),
+        run: Some(Run { found: found(seen, &lines), unsaid, modules: modules.calls }),
     };
     let plans = [plan];
     let json = serde_json::to_string(&plans).expect("texts and numbers can be JSON");
@@ -142,8 +147,9 @@ fn op(s: &Step) -> &str {
 }
 
 /// The lines of the page, such that each stands after those before it on every rank.
-fn lines(steps: &[Vec<Step>]) -> Vec<Together> {
-    let all = together(steps);
+fn lines(seen: &Seen) -> Vec<Together> {
+    let steps = &seen.steps;
+    let all = together(seen);
     let line_of: HashMap<At, usize> = all.iter().enumerate().flat_map(|(n, l)| l.steps.iter().map(move |at| (*at, n))).collect();
     let (mut next, mut done, mut order) = (vec![0; steps.len()], vec![false; all.len()], vec![]);
     loop {
@@ -163,16 +169,18 @@ fn lines(steps: &[Vec<Step>]) -> Vec<Together> {
     order
 }
 
-/// What ranks did at the same place of the program for the same time is one line. Of collectives, only those that really met are.
-fn together(steps: &[Vec<Step>]) -> Vec<Together> {
+/// What ranks did at the same place of the program, in the same module, for the same time is one line. Of collectives, only those that really met are.
+fn together(seen: &Seen) -> Vec<Together> {
+    let steps = &seen.steps;
     let mut met: BTreeMap<usize, Vec<At>> = BTreeMap::new();
-    let mut same: BTreeMap<(&str, &str, &str, usize), Vec<At>> = BTreeMap::new();
+    let mut same: BTreeMap<(&str, &str, &str, &str, usize), Vec<At>> = BTreeMap::new();
     for (r, own) in steps.iter().enumerate() {
         let mut times: HashMap<_, usize> = HashMap::new();
         for (k, s) in own.iter().enumerate().filter(|(_, s)| s.what != RESULT) {
-            let key = (s.what.as_str(), s.place.as_str(), op(s));
+            let module = s.module.map_or("", |m| &seen.modules[r][m].name);
+            let key = (s.what.as_str(), s.place.as_str(), op(s), module);
             let nth = times.entry(key).or_default();
-            same.entry((key.0, key.1, key.2, *nth)).or_default().push((r, k));
+            same.entry((key.0, key.1, key.2, key.3, *nth)).or_default().push((r, k));
             *nth += 1;
             if let Some(m) = s.shared.as_ref().and_then(|x| x.meeting) {
                 met.entry(m).or_default().push((r, k));
@@ -224,7 +232,7 @@ fn found(seen: &Seen, lines: &[Together]) -> Vec<Found> {
         let all: BTreeSet<usize> = f.steps.iter().filter_map(line).collect();
         let place = if f.place.is_empty() { String::new() } else { format!("{}: ", f.place) };
         let ranks: Vec<String> = f.ranks.iter().map(|r| r.to_string()).collect();
-        let text = format!("{place}{} (rank{} {})", f.text, if ranks.len() > 1 { "s" } else { "" }, ranks.join(" "));
+        let text = format!("{place}{} (rank{} {})", without_folders(&f.text), if ranks.len() > 1 { "s" } else { "" }, ranks.join(" "));
         Found { text, given: f.given.clone(), line: all.first().copied(), lines: all.into_iter().collect() }
     }).collect()
 }

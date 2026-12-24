@@ -22,9 +22,11 @@ function busy(t) {
 }
 
 return {
-  plan, clocks, choose, waits: waitingPart, count: COUNT, draw, details, table, moment, figures, busy, shut,
+  plan, clocks, choose, open, waits: waitingPart, count: COUNT, draw, details, table, moment, figures, busy, shut,
   move() { put(); unmarked(); moment(); },
   unmark() { S.line = null; },
+  /** What stays when modules open or close. */
+  kept: () => ({ value: S.open, each: S.each, shelf: S.shelf }),
   /** For another clock: a line or a gap of the old one can be missing there. */
   again() { S.line = null; S.wait = null; details(); },
   /** So that the cards are made anew. */

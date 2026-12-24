@@ -62,7 +62,7 @@ function plot(c, main) {
 function said(c) {
   const p = el('p', { className: 'said' });
   const from = {
-    order: `Only the order is known. Every line takes one step, so the width of a bar is not a time.${D.run ? '' : ' With the speeds of the devices (--constants) there are times.'}`,
+    order: `Only the order is known. ${folded ? 'A bar that stands for many operations is as wide as one operation, so its width is not a time.' : 'Every line takes one step, so the width of a bar is not a time.'}${D.run ? '' : ' With the speeds of the devices (--constants) there are times.'}`,
     measured: `Measured: one run of ${c.runs}, on the CPU and the loopback network of one computer. Not the times of the hardware in the topology.`,
   }[c.id] ?? `Estimate, counted from the speeds in ${c.speeds}. Nobody measured it. Loading takes no time.` + (c.hidden === null ? '' : ` ${percent(c.hidden)} of the communication is hidden behind computing.`) + (c.overlap ? '' : ' Every device does one line after the other.');
   if (MANY && plan) return p.append(el('b', {}, c.id === 'order' ? `${c.total} steps` : time(c, c.total)), el('span', { className: 'from' }, c.hidden === null ? '' : `${percent(c.hidden)} of the communication is hidden behind computing.`)), p;
@@ -129,11 +129,12 @@ function bars(svg, c, r, n, lane, { x, y, cut, spots }) {
     const e = shape(svg, 'rect', { x: g.a, y, width: w, height: BAR, rx: Math.min(3, w / 3), fill: g.fill, class: 'bar' });
     if (g.all.length === 1) {
       const { i, a, b } = g.all[0], l = D.lines[i];
-      hover(e, () => [`${l.op}  ${took(c, b - a)}`, `${l.at}, ${c.id === 'order' ? time(c, a) : `${time(c, a)} to ${time(c, b)}`}`, ...(STANDS.get(l) ?? []), ...about(l), ...(c.id === 'estimate' && c.overlap && shown(l) ? [shown(l)] : [])]);
-      e.addEventListener('click', ev => { if (c === clock()) choose(i, n); else choose(i); ev.stopPropagation(); });
-      const number = T.colour === 'kind' || l[T.colour] === null ? '' : `${l[T.colour]}`;
-      const talks = l.does === 'comm', full = [number, l.op].filter(Boolean).join(' '), first = talks ? 15 : 0;
-      const word = w > full.length * 6.4 + 8 + first ? full : w > number.length * 6.5 + 6 + first ? number : '';
+      hover(e, () => [l.opens ? `${l.op}  ${l.count} operations` : `${l.op}  ${took(c, b - a)}`, `${l.at}, ${c.id === 'order' ? time(c, a) : `${time(c, a)} to ${time(c, b)}`}`, ...(STANDS.get(l) ?? []), ...about(l), ...(c.id === 'estimate' && c.overlap && shown(l) ? [shown(l)] : []), ...(l.opens ? ['Click twice to open it.'] : [])]);
+      // not `dblclick`: the first click draws the bars anew
+      e.addEventListener('click', ev => { if (ev.detail === 2 && l.opens) openModule(l.opens); else if (c === clock()) choose(i, n); else choose(i); ev.stopPropagation(); });
+      const number = T.colour === 'kind' || l[T.colour] === null || l.module ? '' : `${l[T.colour]}`;
+      const talks = l.does === 'comm', full = [number, l.op].filter(Boolean).join(' '), first = talks ? 15 : 0, room = Math.floor((w - 5 - first) / 6.4);
+      const word = l.opens ? shortened(l.parts, room) : talks && l.module ? shortened([l.module], room) : w > full.length * 6.4 + 8 + first ? full : w > number.length * 6.5 + 6 + first ? number : '';
       if (word) shape(svg, 'text', { x: g.a + 5 + first, y: y + 11.5, class: 'in', style: `fill:${g.ink}` }, word);
       if (talks && w >= 14) signed(svg, l.op, g.a + (word ? 4 : (w - 11) / 2), y + 2.2, g.ink, 0.9);
       else if (talks && free > g.b + 14) signed(svg, l.op, g.a + w + 2, y + 3, 'var(--soft)', 0.75);
@@ -157,6 +158,29 @@ function bars(svg, c, r, n, lane, { x, y, cut, spots }) {
   flush();
   for (const s of lane.shown) if (STANDS.has(D.lines[s.i])) standing(svg, cut(x(s.a)), cut(x(s.b)) - 1.2, y);
   return thin;
+}
+
+/** Of a list its end: what is just before the next communication. */
+function shortened(all, room) {
+  for (let n = 0; n < all.length; n++) { const text = (n ? '… ' : '') + all.slice(n).join(', '); if (text.length <= room) return text; }
+  return room >= 4 ? `…${all.at(-1).slice(1 - room)}` : '';
+}
+
+/** Which module is at the moment, to open or close it. */
+let shownModule = null;
+function modules() {
+  if (!folded) return;
+  const box = $('modules'), r = clock().rows[S.row], i = S.line ?? current(r).sort((a, b) => (D.lines[a].does === 'comm') - (D.lines[b].does === 'comm'))[0], l = D.lines[i];
+  // while it plays, a button must stay for as long as it takes to press it
+  if (shownModule === i) return;
+  shownModule = i;
+  box.hidden = false;
+  const had = box.contains(document.activeElement), button = (word, name, then) => el('button', { type: 'button', onclick: () => then(name) }, word, ' ', el('code', {}, name));
+  box.replaceChildren(...!l ? ['Nothing at this moment.'] : [
+    el('b', {}, l.opens ? l.at : l.op), l.opens ? `: ${l.count} operations` : ` at ${l.at.replace(` ${l.op}`, '')}${l.inside ? ` in ${l.inside}` : ''}`,
+    ...(l.opens ? [button('Open', l.opens, openModule)] : []), ...(l.closes ? [button('Close', l.closes, closeModule)] : []),
+  ]);
+  if (had) box.querySelector('button')?.focus({ preventScroll: true });
 }
 
 /** By a frame and a sign, and not by the colour. */

@@ -31,7 +31,14 @@ impl Log {
         if all.iter().any(|t| t.parts().is_some()) {
             let next = all.iter().map(|t| t.id.max(t.memory) + 1).max().unwrap_or(0);
             let mut writer = Writer { events: vec![], next };
-            self.events.into_iter().for_each(|e| writer.event(e));
+            // one event can become several
+            let mut at = vec![];
+            for e in self.events {
+                at.push(writer.events.len());
+                writer.event(e);
+            }
+            at.push(writer.events.len());
+            self.modules.iter_mut().for_each(|m| m.at = at[m.at]);
             self.events = writer.events;
         }
         self
@@ -223,6 +230,16 @@ mod tests {
             }
             _ => None,
         }).collect()
+    }
+
+    /// The product becomes several operations, and all of them are in the module.
+    #[test]
+    fn modules_stay_around_their_operations() {
+        let text = "moonlet log 1\nrank 0 of 1\naten::neg(self=%0:complex64[2]&0) -> %1:complex64[2]&1 @ f.py:1\nin a\naten::mul(self=%0, other=%1) -> %2:complex64[2]&2 @ f.py:2\nout a\nfinished\n";
+        let log = Log::parse("r", text).unwrap().real();
+        let place = |e: &Event| if let Event::Op { call, .. } = e { call.place.clone() } else { String::new() };
+        let inside = &log.events[log.modules[0].at..log.modules[1].at];
+        assert!(inside.len() > 1 && inside.iter().all(|e| place(e) == "f.py:2") && log.events.iter().filter(|e| place(e) == "f.py:2").count() == inside.len());
     }
 
     #[test_case("view(self=%0, size=[2, 3]) -> %3:complex64[2,3]&0" => "view size=[2, 3, 2] float32[2, 3, 2]"; "a shape")]

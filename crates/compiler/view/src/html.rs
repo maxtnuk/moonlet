@@ -13,8 +13,8 @@ const STYLE: Html = Html::from_already_escaped_const(concat!(
 
 /// The files in the middle are inside one function, which runs once for every plan.
 const SCRIPT: Html = Html::from_already_escaped_const(concat!(
-    include_str!("script/shapes.js"), include_str!("script/shared.js"),
-    "\nfunction view(D, at, plan) {\n",
+    include_str!("script/shapes.js"), include_str!("script/shared.js"), include_str!("script/fold.js"),
+    "\nfunction view(D, at, plan, kept = {}) {\n",
     include_str!("script/plan.js"), include_str!("script/times.js"), include_str!("script/details.js"), include_str!("script/calculation.js"),
     include_str!("script/waits.js"), include_str!("script/state.js"), include_str!("script/figures.js"),
     "}\n",
@@ -39,7 +39,7 @@ pub fn document(plans: &[Plan], json: &str) -> Html {
             }
             body {
                 (title(plans))
-                (controls())
+                (controls(plans.iter().any(|p| p.run.as_ref().is_some_and(|r| !r.modules.is_empty()))))
                 main {
                     @for p in plans { @if let Some(run) = &p.run { (said(run)) } }
                     section #time aria-label="Time" {
@@ -127,9 +127,10 @@ fn about(p: &Plan) -> String {
 }
 
 /// The script fills the lists, since what is in them depends on the clocks that all plans have.
-fn controls() -> Html {
+fn controls(modules: bool) -> Html {
     html! {
         nav #controls aria-label="What is drawn" {
+            @if modules { label { "Show " select #parts {} } }
             label { "Times " select #clock {} }
             label #comparing { "Also show " select #other {} }
             label { "Colour " select #colour {} }
@@ -158,6 +159,7 @@ fn times(n: usize, p: &Plan, many: bool) -> Html {
         .times data-plan=(n) {
             h2.title hidden[!many] { (p.name) }
             .plots {}
+            p.modules hidden {}
             .waits {}
             p.notes {}
         }

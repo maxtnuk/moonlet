@@ -37,6 +37,6 @@ compared();
 redraw();
 // a run opens at the first thing that stands out
 const standsAt = document.querySelectorAll('#run [data-line]');
-standsAt.forEach(b => { b.onclick = () => { stop(); views[0].choose(+b.dataset.line); }; });
+standsAt.forEach(b => { b.onclick = () => { stop(); views[0].choose(folded ? folded.to[b.dataset.line] : +b.dataset.line); }; });
 standsAt[0]?.click();
 asked();

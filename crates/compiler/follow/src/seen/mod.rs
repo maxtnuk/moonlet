@@ -13,9 +13,11 @@
 mod apply;
 mod given;
 mod meet;
+mod modules;
 mod value;
 
 pub use given::Saved;
+pub use modules::Module;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
@@ -27,6 +29,7 @@ use crate::piece::Piece;
 use crate::piece::digit::{size, Digit, Fixed};
 use crate::seen::apply::{apply, Known};
 use crate::seen::given::Given;
+use crate::seen::modules::Modules;
 use crate::run::count::width;
 use crate::seen::value::Values;
 use crate::system::Moves;
@@ -36,6 +39,8 @@ use crate::system::Moves;
 pub struct Seen {
     /// For each rank what it did, in its order.
     pub steps: Vec<Vec<Step>>,
+    /// For each rank the calls of modules.
+    pub modules: Vec<Vec<Module>>,
     pub found: Vec<Found>,
     /// What the logs leave open.
     pub unsaid: Vec<String>,
@@ -73,6 +78,8 @@ pub struct Step {
     pub reads: Vec<(usize, usize)>,
     pub makes: Vec<Held>,
     pub shared: Option<Shared>,
+    /// The innermost module that was running, in `Seen::modules` of its rank.
+    pub module: Option<usize>,
 }
 
 /// What a rank does with others.
@@ -146,7 +153,8 @@ pub fn seen(logs: &[(String, String)], saved: Saved) -> Result<Seen, Error> {
         f.steps = f.ranks.iter().filter_map(first).collect();
         watch.found.insert(0, f);
     }
-    Ok(Seen { steps: watch.lanes.into_iter().map(|l| l.steps).collect(), found: watch.found, unsaid: watch.unsaid })
+    let (steps, modules) = watch.lanes.into_iter().map(|l| (l.steps, l.modules.calls)).unzip();
+    Ok(Seen { steps, modules, found: watch.found, unsaid: watch.unsaid })
 }
 
 #[derive(Debug, Clone)]
@@ -203,11 +211,12 @@ struct Lane {
     steps: Vec<Step>,
     /// The step that gave each tensor its cells, and which of its `makes` that is. `None` if it is not among them yet.
     from: HashMap<usize, (usize, Option<usize>)>,
+    modules: Modules,
 }
 
 impl Lane {
     fn new(log: Log) -> Lane {
-        Lane { log, at: 0, states: HashMap::new(), memory: HashMap::new(), home: HashMap::new(), views: Views::default(), outside: HashSet::new(), sent: vec![], named: HashMap::new(), results: vec![], steps: vec![], from: HashMap::new() }
+        Lane { log, at: 0, states: HashMap::new(), memory: HashMap::new(), home: HashMap::new(), views: Views::default(), outside: HashSet::new(), sent: vec![], named: HashMap::new(), results: vec![], steps: vec![], from: HashMap::new(), modules: Modules::default() }
     }
 
     fn put(&mut self, t: &Tensor, state: State) {
@@ -257,8 +266,9 @@ impl Watch<'_> {
     }
 
     fn step_of(&mut self, r: usize, what: &str, place: &str) -> usize {
-        self.lanes[r].steps.push(Step { what: what.into(), place: place.into(), reads: vec![], makes: vec![], shared: None });
-        self.lanes[r].steps.len() - 1
+        let lane = &mut self.lanes[r];
+        lane.steps.push(Step { what: what.into(), place: place.into(), reads: vec![], makes: vec![], shared: None, module: lane.modules.last });
+        lane.steps.len() - 1
     }
 
     /// What a step gave to these tensors. They are the first of its `makes`.
@@ -344,6 +354,7 @@ impl Watch<'_> {
     fn go(&mut self, r: usize) -> Result<bool, Error> {
         let lane = &mut self.lanes[r];
         let Some(event) = lane.log.events.get(lane.at).cloned() else { return Ok(false) };
+        lane.modules.until(&lane.log.modules, lane.at);
         match event {
             Event::Input { name, tensor, .. } => {
                 let nth = lane.named.entry(name.clone()).or_default();
