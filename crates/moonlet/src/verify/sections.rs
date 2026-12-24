@@ -4,8 +4,8 @@ use super::{join, Checker, Rule, State, SystemFinding, SystemReport};
 use crate::error::TopologyError;
 use crate::ops::Kind;
 use crate::program::parts::Parts;
-use crate::topology::Topology;
-use crate::types::Name;
+use crate::topology::{Graph, Topology};
+use crate::types::{BinaryName, Name, Type, Value};
 use crate::sections::Devices;
 use crate::topology::route::Net;
 use std::collections::HashSet;
@@ -76,38 +76,49 @@ pub(super) fn across(t: &Topology, devices: &[Option<Devices>], all: &[Checker])
             if !near.copied().any(|m| makers.contains(&m) || sender.reaches(m, makers)) {
                 bad(Rule::F8, format!("{}, which makes {x} read here, must be an ancestor through after", sender.at(makers[0])));
             }
-            let (Some(made), got) = (sender.made(x), &p.instr.out.ty) else { continue };
-            if !made.axes.iter().map(|a| (&a.name, a.size)).eq(got.axes.iter().map(|a| (&a.name, a.size))) {
-                bad(Rule::MV2, format!("a move changes only how a value is split, so axes, sizes and padding must be those of {made}, found {got}"));
-            }
-            if made.elem != got.elem {
-                bad(Rule::DT5, format!("the element type of {} must be {}, found {}; only convert changes it", p.instr.out.name, made.elem, got.elem));
-            }
-            if !State::of(made).partial.is_empty() || !State::of(got).partial.is_empty() {
-                bad(Rule::MV3, format!("a partial sum must be reduced before it is moved, and a move does not make one: {made} → {got}"));
-            }
+            let Some(made) = sender.made(x) else { continue };
+            value_fits(made, &p.instr.out, &mut bad);
             let (Some(sends), Some(gets)) = (&devices[o], &devices[k]) else { continue };
-            let [one] = &sends.elements[..] else {
-                bad(Rule::MV1, format!("a move from a program on several devices is not supported yet, and {from} has {}", sends.elements.len()));
-                continue;
-            };
-            let number = |e| graph.elements.iter().position(|(x, _)| x == e).expect("devices are elements of the graph");
-            let mut kinds: Vec<&str> = vec![];
-            for to in &gets.elements {
-                match net.path(number(one), number(to)) {
-                    Err(e) => bad(Rule::MV4, e.to_string()),
-                    Ok(path) => kinds.extend(path.iter().map(|(link, _)| net.edges[*link].0.as_str())),
-                }
-            }
-            kinds.sort_unstable();
-            kinds.dedup();
-            if !kinds.is_empty() && !kinds.contains(&p.binary.as_str()) {
-                bad(Rule::MV4, format!("a move must be in a link kind on the way from {one} to the devices of this program, {}, but is in {}", join(&kinds), p.binary));
-            }
+            link_fits(&graph, &net, from, (sends, gets), &p.binary, &mut bad);
         }
     }
     cycles(all, &named, &mut out);
     Ok(out)
+}
+
+/// MV2 · DT5 · MV3: `out` is `made` with other splits.
+fn value_fits(made: &Type, out: &Value, bad: &mut dyn FnMut(Rule, String)) {
+    let got = &out.ty;
+    if !made.axes.iter().map(|a| (&a.name, a.size)).eq(got.axes.iter().map(|a| (&a.name, a.size))) {
+        bad(Rule::MV2, format!("a move changes only how a value is split, so axes, sizes and padding must be those of {made}, found {got}"));
+    }
+    if made.elem != got.elem {
+        bad(Rule::DT5, format!("the element type of {} must be {}, found {}; only convert changes it", out.name, made.elem, got.elem));
+    }
+    if !State::of(made).partial.is_empty() || !State::of(got).partial.is_empty() {
+        bad(Rule::MV3, format!("a partial sum must be reduced before it is moved, and a move does not make one: {made} → {got}"));
+    }
+}
+
+/// MV1 · MV4: the move is in a link kind on the way.
+fn link_fits(graph: &Graph, net: &Net, from: &Name, (sends, gets): (&Devices, &Devices), link: &BinaryName, bad: &mut dyn FnMut(Rule, String)) {
+    let [one] = &sends.elements[..] else {
+        bad(Rule::MV1, format!("a move from a program on several devices is not supported yet, and {from} has {}", sends.elements.len()));
+        return;
+    };
+    let number = |e| graph.elements.iter().position(|(x, _)| x == e).expect("devices are elements of the graph");
+    let mut kinds: Vec<&str> = vec![];
+    for to in &gets.elements {
+        match net.path(number(one), number(to)) {
+            Err(e) => bad(Rule::MV4, e.to_string()),
+            Ok(path) => kinds.extend(path.iter().map(|(edge, _)| net.edges[*edge].0.as_str())),
+        }
+    }
+    kinds.sort_unstable();
+    kinds.dedup();
+    if !kinds.is_empty() && !kinds.contains(&link.as_str()) {
+        bad(Rule::MV4, format!("a move must be in a link kind on the way from {one} to the devices of this program, {}, but is in {}", join(&kinds), link));
+    }
 }
 
 /// GR6: a cycle of after that goes through several programs. F6 finds the others.

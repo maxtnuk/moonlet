@@ -1,6 +1,6 @@
 use super::{join, same_set, Checker, Expected, InferredResult, Line, Rule, State, Stored};
 use crate::ops::{runs, Kind};
-use crate::types::{Axis, Type, Value};
+use crate::types::{Axis, Name, Type, Value};
 
 impl<'a> Checker<'a> {
     /// DT2 · DT4.
@@ -76,33 +76,8 @@ impl<'a> Checker<'a> {
                 self.shape(i, rule, &want, &got);
                 Some(want)
             }
-            Some(Expected::Regrouped { mut state, read, made }) => {
-                let new = |s: &State| -> Vec<Axis> { made.iter().filter_map(|n| s.axis(n).cloned()).collect() };
-                let digits = |axes: Vec<Axis>| axes.into_iter().flat_map(|a| a.split).collect::<Vec<_>>();
-                if digits(new(&state)) == digits(new(&got)) {
-                    for a in state.axes.iter_mut().filter(|a| made.contains(&a.name)) {
-                        a.split = got.axis(&a.name).map(|o| o.split.clone()).unwrap_or_default();
-                    }
-                }
-                self.shape(i, rule, &state, &got);
-                for axes in [read, new(&got)] {
-                    if let Err(e) = runs(&axes, &|d| self.count(d)) {
-                        self.bad(i, Rule::L11, format!("every device must have one run of the cells of {}: {e}", join(&axes)));
-                    }
-                }
-                Some(state)
-            }
-            Some(Expected::Pad { mut state, may_split }) => {
-                for a in &mut state.axes {
-                    let Some(o) = got.axis(&a.name).filter(|o| o.split != a.split) else { continue };
-                    if !may_split.contains(&a.name) {
-                        self.bad(i, Rule::PD5, format!("only a whole axis that is being padded can become split on this line: expected {a}, found {o}"));
-                    }
-                    a.split = o.split.clone();
-                }
-                self.shape(i, rule, &state, &got);
-                Some(state)
-            }
+            Some(Expected::Regrouped { state, read, made }) => Some(self.regrouped(i, state, read, &made, &got)),
+            Some(Expected::Pad { state, may_split }) => Some(self.padded(i, state, &may_split, &got)),
         };
         if let (Some(_), Kind::Collective(c)) = (&want, ins.op.kind()) {
             self.ask(i, |line, t| c.check_program(line, t));
@@ -112,7 +87,46 @@ impl<'a> Checker<'a> {
             self.owner(i, &want, &got);
             self.elem(i, &want, &ins.out);
         }
-        // the results after the first; nothing is known if the inputs do not say what they must be
+        self.more_results(i, &others, &got);
+    }
+
+    /// L11. How the axes `made` share the digits is what the line says, if they are the right ones in the right order. Gives the state with that.
+    fn regrouped(&mut self, i: usize, mut state: State, read: Vec<Axis>, made: &[Name], got: &State) -> State {
+        let rule = self.all[i].instr.op.def().result_rule();
+        let new = |s: &State| -> Vec<Axis> { made.iter().filter_map(|n| s.axis(n).cloned()).collect() };
+        let digits = |axes: Vec<Axis>| axes.into_iter().flat_map(|a| a.split).collect::<Vec<_>>();
+        if digits(new(&state)) == digits(new(got)) {
+            for a in state.axes.iter_mut().filter(|a| made.contains(&a.name)) {
+                a.split = got.axis(&a.name).map(|o| o.split.clone()).unwrap_or_default();
+            }
+        }
+        self.shape(i, rule, &state, got);
+        for axes in [read, new(got)] {
+            if let Err(e) = runs(&axes, &|d| self.count(d)) {
+                self.bad(i, Rule::L11, format!("every device must have one run of the cells of {}: {e}", join(&axes)));
+            }
+        }
+        state
+    }
+
+    /// PD5. Gives the state with the splits that the line says.
+    fn padded(&mut self, i: usize, mut state: State, may_split: &[Name], got: &State) -> State {
+        let rule = self.all[i].instr.op.def().result_rule();
+        for a in &mut state.axes {
+            let Some(o) = got.axis(&a.name).filter(|o| o.split != a.split) else { continue };
+            if !may_split.contains(&a.name) {
+                self.bad(i, Rule::PD5, format!("only a whole axis that is being padded can become split on this line: expected {a}, found {o}"));
+            }
+            a.split = o.split.clone();
+        }
+        self.shape(i, rule, &state, got);
+        state
+    }
+
+    /// The results after the first. `others` is empty if the inputs do not say what they must be.
+    fn more_results(&mut self, i: usize, others: &[State], got: &State) {
+        let ins = &self.all[i].instr;
+        let rule = ins.op.def().result_rule();
         for (k, o) in ins.more.iter().enumerate() {
             let other = State::of(&o.ty);
             if let Some(want) = others.get(k) {
