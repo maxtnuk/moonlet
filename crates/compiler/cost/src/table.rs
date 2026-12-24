@@ -1,7 +1,7 @@
 //! Tables for people (markdown). All times are estimates.
 
-use crate::{schedule, CostModel, Fact, LinkUse, NoTime, Schedule, Seconds, Work};
-use std::collections::BTreeMap;
+use crate::{schedule, CostModel, Exposed, Fact, LinkUse, NoTime, Schedule, Seconds, Work};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Models to show side by side, each with a name for the table header.
 pub type Models<'a> = [(&'a str, &'a dyn CostModel)];
@@ -71,8 +71,13 @@ pub fn instrs(file: &str, facts: &[Fact], models: &Models) -> String {
     let mut sums = vec![Sum::default(); models.len()];
     let mut why: BTreeMap<(usize, String), usize> = BTreeMap::new();
     let mut times: Vec<Vec<Seconds>> = vec![vec![]; models.len()];
+    // a line of a loop has the same facts in every round, so it has one row
+    let mut rounds: HashMap<&str, usize> = HashMap::new();
+    facts.iter().filter(|f| !f.rounds.is_empty()).for_each(|f| *rounds.entry(&f.at).or_default() += 1);
+    let mut shown = HashSet::new();
     for f in facts {
-        let mut cells = vec![f.at.clone(), f.work.kind().to_string()];
+        let name = rounds.get(f.at.as_str()).map_or(f.at.clone(), |n| format!("{} ×{n}", f.at));
+        let mut cells = vec![name, f.work.kind().to_string()];
         cells.extend(match &f.work {
             Work::Compute(c) => {
                 let muls = c.muls.map_or("—".to_string(), |n| n.to_string());
@@ -98,28 +103,46 @@ pub fn instrs(file: &str, facts: &[Fact], models: &Models) -> String {
                 }
             });
         }
-        out += &row(cells);
+        if f.rounds.is_empty() || shown.insert(&f.at) {
+            out += &row(cells);
+        }
     }
     let mut last = vec![String::new(); 7];
     last[0] = "total".to_string();
     last.extend(sums.iter().map(Sum::show));
     out += &row(last);
     out += "\nLinks are written `kind bandwidth(GB/s in one direction) ×number of groups sharing it`. Totals add up the estimates of single instructions; they are not the running time. What overlaps is only told if every instruction has a time.\n";
+    if !rounds.is_empty() {
+        out += "`×8` after an instruction: it is in a loop and done 8 times. The row is for one of them, and the total has all.\n";
+    }
     for ((i, e), n) in why {
         out += &format!("- {}: {n} instructions without a time: {e}\n", models[i].0);
     }
     for ((name, _), times) in models.iter().zip(&times).filter(|(_, t)| t.len() == facts.len()) {
-        out += &overlap(name, &schedule(facts, times));
+        out += &overlap(name, facts, &schedule(facts, times));
     }
     out
 }
 
 /// What a schedule says, in a few lines.
-fn overlap(model: &str, s: &Schedule) -> String {
+fn overlap(model: &str, facts: &[Fact], s: &Schedule) -> String {
     let hidden = s.hidden.map_or("nothing is communicated".to_string(), |h| format!("{:.0} % of the communication is hidden behind computing", h * 100.0));
     let mut out = format!("- {model}: {:.3e} s with one line after the other, {:.3e} s if computing and communicating overlap: {hidden}\n", s.one_by_one, s.overlapped);
+    // all rounds of a line together, where the first of them stands
+    let mut lines: Vec<Vec<&Exposed>> = vec![];
     for e in &s.exposed {
-        out += &format!("  - {}: {:.3e} s not hidden: {e}\n", e.at, e.seconds);
+        match lines.iter_mut().find(|l| !facts[e.line].rounds.is_empty() && l[0].at == e.at) {
+            Some(l) => l.push(e),
+            None => lines.push(vec![e]),
+        }
+    }
+    for l in lines {
+        let most = l.iter().fold(l[0], |a, b| if b.seconds > a.seconds { *b } else { a });
+        let all: Seconds = l.iter().map(|e| e.seconds).sum();
+        out += &match l.len() {
+            1 => format!("  - {}: {all:.3e} s not hidden: {most}\n", facts[most.line].name()),
+            n => format!("  - {} in {n} rounds: {all:.3e} s not hidden, most of it in round {}: {most}\n", most.at, facts[most.line].numbers()),
+        };
     }
     out
 }

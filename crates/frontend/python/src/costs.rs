@@ -32,15 +32,15 @@ pub(crate) fn wrong_constants(constants: Constants) -> Option<String> {
     basic(constants).check().err().map(|e| e.to_string())
 }
 
-/// Where an instruction is, its name, and its seconds or why there are none.
-type Timed = (String, &'static str, Option<Seconds>, Option<String>);
+/// Where an instruction is, the numbers of its rounds, its name, and its seconds or why there are none.
+type Timed = (String, Vec<usize>, &'static str, Option<Seconds>, Option<String>);
 
 /// The number of an instruction, the devices that run it together, and from when to when.
 type Spans = Vec<(usize, Vec<usize>, Seconds, Seconds)>;
 
-/// One line after the other, overlapped, and the part of the communication that is hidden; what is not: where, for how long, and why; and
+/// One line after the other, overlapped, and the part of the communication that is hidden; what is not: the number of the instruction, for how long, and why; and
 /// when every line runs, one after the other and overlapped.
-type Lanes = (Seconds, Seconds, Option<f64>, Vec<(String, Seconds, String)>, Spans, Spans);
+type Lanes = (Seconds, Seconds, Option<f64>, Vec<(usize, Seconds, String)>, Spans, Spans);
 
 fn spans(all: &[Fact], known: &[Seconds], overlap: bool) -> Spans {
     let times = Times::new(all, known, overlap);
@@ -59,9 +59,9 @@ pub(crate) fn estimate(py: Python, plan: &str, constants: Constants, loaded: boo
         let known: Option<Vec<Seconds>> = times.iter().map(|t| t.as_ref().ok().copied()).collect();
         let lanes = known.map(|known| {
             let s = schedule(&all, &known);
-            (s.one_by_one, s.overlapped, s.hidden, s.exposed.into_iter().map(|e| (e.at.clone(), e.seconds, e.to_string())).collect(), spans(&all, &known, false), spans(&all, &known, true))
+            (s.one_by_one, s.overlapped, s.hidden, s.exposed.into_iter().map(|e| (e.line, e.seconds, e.to_string())).collect(), spans(&all, &known, false), spans(&all, &known, true))
         });
-        let timed = all.into_iter().zip(times).map(|(f, t)| (f.at, f.work.kind(), t.as_ref().ok().copied(), t.err().map(|e| e.to_string())));
+        let timed = all.into_iter().zip(times).map(|(f, t)| (f.at, f.rounds.iter().map(|r| r.number).collect(), f.work.kind(), t.as_ref().ok().copied(), t.err().map(|e| e.to_string())));
         Ok((timed.collect(), lanes))
     })
 }

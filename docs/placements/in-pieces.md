@@ -74,7 +74,7 @@ $ moonlet compile mlp --topo one-node --place in-pieces --loops -o - 2> /dev/nul
   return mlp
 ```
 
-`moonlet build` and `moonlet-cost` do not accept such a loop yet.
+`moonlet build` does not accept such a loop yet.
 
 ## Where the pieces are put together
 

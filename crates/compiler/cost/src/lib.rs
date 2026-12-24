@@ -6,6 +6,7 @@
 
 mod error;
 mod facts;
+mod lines;
 pub mod json;
 pub mod models;
 mod schedule;
@@ -35,10 +36,12 @@ pub trait CostModel {
 /// The facts of one instruction.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Fact {
-    /// `chip:m1@3`: binary and instruction name.
+    /// `chip:m1@3`: binary and instruction name. It is the same in every round of a loop over pieces.
     pub at: String,
     pub binary: String,
     pub work: Work,
+    /// The rounds that it is done in, if it is in a loop over pieces: that of the outermost loop first. Every round has facts of its own.
+    pub rounds: Vec<Round>,
     /// The instructions that have to be done before, by their numbers among all facts.
     pub after: Vec<usize>,
     /// The numbers of the devices that do it. Those that communicate with each other stand together: the first
@@ -46,7 +49,27 @@ pub struct Fact {
     pub devices: Vec<usize>,
 }
 
+/// One round of a loop.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Round {
+    /// The line of the loop: `chip:lp1`.
+    pub of: String,
+    pub number: usize,
+    /// The number of the line in the body of the loop.
+    pub line: usize,
+}
+
 impl Fact {
+    /// `chip:m1`, or `chip:m1 in round 3`. Of loops inside of each other, the outermost comes first: `chip:m1 in round 3, 0`.
+    pub fn name(&self) -> String {
+        if self.rounds.is_empty() { self.at.clone() } else { format!("{} in round {}", self.at, self.numbers()) }
+    }
+
+    /// The numbers of its rounds: `3, 0`.
+    pub(crate) fn numbers(&self) -> String {
+        moonlet_utils::text::join(self.rounds.iter().map(|r| r.number), ", ")
+    }
+
     /// How many devices begin it together.
     pub(crate) fn together(&self) -> usize {
         if let Work::Comm(c) = &self.work { c.group_size } else { 1 }

@@ -30,10 +30,12 @@ pub struct Schedule {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Exposed {
     pub at: String,
+    /// Its number among the facts.
+    pub line: usize,
     /// The time in which it does not compute, on the device where that is longest.
     pub seconds: Seconds,
-    /// The next line that this device computes, and the one that it waits for. `None` if nothing is left to compute.
-    pub next: Option<(String, String)>,
+    /// The next line that this device computes, and the one that it waits for if that is not this communication. `None` if nothing is left to compute.
+    pub next: Option<(String, Option<String>)>,
     /// A later line that could be computed instead, if the lines had another order.
     pub meanwhile: Option<String>,
 }
@@ -43,8 +45,8 @@ impl Display for Exposed {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
         match &self.next {
             None => write!(f, "nothing is left to compute")?,
-            Some((next, on)) if *on == self.at => write!(f, "{next}, which is computed next, waits for it")?,
-            Some((next, on)) => write!(f, "{next}, which is computed next, waits for {on}")?,
+            Some((next, None)) => write!(f, "{next}, which is computed next, waits for it")?,
+            Some((next, Some(on))) => write!(f, "{next}, which is computed next, waits for {on}")?,
         }
         self.meanwhile.iter().try_for_each(|m| write!(f, "; {m} could be computed meanwhile, but is a later line"))
     }
@@ -73,7 +75,7 @@ impl Times {
     /// When the lines run, from the seconds that each takes: one after the other, or with a lane for computing and one for each kind of link.
     pub fn new(facts: &[Fact], seconds: &[Seconds], overlap: bool) -> Times {
         let lane = if overlap { lanes(facts) } else { vec![0; facts.len()] };
-        run(facts, seconds, count(facts), |i| lane[i])
+        run(facts, seconds, count(facts), |i| lane[i], if overlap { (0..facts.len()).collect() } else { by_rounds(facts) })
     }
 
     /// When the line with this number runs, and on which devices. If layers are on different devices, there can be several times.
@@ -119,13 +121,23 @@ fn lanes(facts: &[Fact]) -> Vec<usize> {
     }).collect()
 }
 
-/// Gives every line to its lane. `lane` is the number of the lane on each of its devices.
-fn run(facts: &[Fact], seconds: &[Seconds], devices: usize, lane: impl Fn(usize) -> usize) -> Times {
+/// The lines with one round of a loop after the other. The facts of a loop with `ahead` are in the order in which its rounds overlap.
+fn by_rounds(facts: &[Fact]) -> Vec<usize> {
+    let mut first: HashMap<&str, usize> = HashMap::new();
+    let mut order: Vec<usize> = (0..facts.len()).collect();
+    // the rounds of a loop inside of another one are in order already
+    order.sort_by_cached_key(|i| facts[*i].rounds.first().map_or((*i, 0, 0), |r| (*first.entry(&r.of).or_insert(*i), r.number, r.line)));
+    order
+}
+
+/// Gives every line to its lane, in this order. `lane` is the number of the lane on each of its devices.
+fn run(facts: &[Fact], seconds: &[Seconds], devices: usize, lane: impl Fn(usize) -> usize, order: Vec<usize>) -> Times {
     let nobody = || vec![vec![f64::NAN; devices]; facts.len()];
     let mut t = Times { start: nobody(), end: nobody() };
     let mut free: HashMap<(usize, usize), Seconds> = HashMap::new();
-    // in the order of a file, a line comes after those that it waits for
-    for (i, f) in facts.iter().enumerate() {
+    // a line comes after those that it waits for. If there is only one lane, those that come later are only of other rounds, and it need not wait
+    for i in order {
+        let f = &facts[i];
         let lane = lane(i);
         for group in f.devices.chunks(f.together()) {
             // those that communicate begin together. `max` leaves out the devices that did not take part in a line before
@@ -147,7 +159,7 @@ fn run(facts: &[Fact], seconds: &[Seconds], devices: usize, lane: impl Fn(usize)
 pub fn schedule(facts: &[Fact], seconds: &[Seconds]) -> Schedule {
     let (devices, lane) = (count(facts), lanes(facts));
     let one_by_one = Times::new(facts, seconds, false).last();
-    let t = run(facts, seconds, devices, |i| lane[i]);
+    let t = run(facts, seconds, devices, |i| lane[i], (0..facts.len()).collect());
     // what each device computes, in this order
     let computed: Vec<Vec<usize>> = (0..devices).map(|d| (0..facts.len()).filter(|i| lane[*i] == 0 && !t.end[*i][d].is_nan()).collect()).collect();
     let (mut all, mut open, mut exposed) = (0.0, 0.0, vec![]);
@@ -197,14 +209,14 @@ fn uncovered(t: &Times, computed: &[usize], d: usize, from: Seconds, to: Seconds
 #[allow(clippy::too_many_arguments)]
 fn why(facts: &[Fact], seconds: &[Seconds], t: &Times, computed: &[usize], d: usize, comm: usize, first: Seconds, gap: Seconds) -> Exposed {
     let left = &computed[computed.partition_point(|c| t.end[*c][d] <= first)..];
-    let at = |i: usize| facts[i].at.clone();
+    let at = |i: usize| facts[i].name();
     let next = left.first().map(|n| {
         let on = facts[*n].after.iter().copied().filter(|a| !t.end[*a][d].is_nan()).max_by(|a, b| t.end[*a][d].total_cmp(&t.end[*b][d]));
-        (at(*n), at(on.unwrap_or(comm)))
+        (at(*n), on.filter(|on| *on != comm).map(at))
     });
     // the next line is none of them, because it waits. One that takes no time, such as a load, would hide nothing
     let can = |c: &&usize| seconds[**c] > 0.0 && !facts[**c].after.iter().any(|a| t.end[*a][d] > first);
-    Exposed { at: at(comm), seconds: gap, next, meanwhile: left.iter().find(can).map(|c| at(*c)) }
+    Exposed { at: facts[comm].at.clone(), line: comm, seconds: gap, next, meanwhile: left.iter().find(can).map(|c| at(*c)) }
 }
 
 #[cfg(test)]
@@ -310,5 +322,58 @@ mod tests {
   chip:e1: add a[t], b[t] → c : {t:4} f64 ^  after(nvswitch:ag1, ib:ag2) | 1";
         let waits = "chip:e1, which is computed next, waits for";
         assert_eq!(said(&planned(levels, lines, "c")), format!("9 6 Some(0.0)|nvswitch:ag1 3: {waits} ib:ag2|ib:ag2 5: {waits} it"));
+    }
+
+    /// A loop whose rounds compute for 1 second, communicate for 2, and compute for 1, between two sums that have nothing to do with it.
+    fn looped(ahead: &str) -> (Vec<Fact>, Vec<Seconds>) {
+        let text = format!("topology
+  level chip device
+{NODE}
+program
+  chip:ld1: load x ← ext → x : {{t:6, h:4/chip}} f64
+  nvswitch:ag1: all_gather x group=chip axis=h order=[0 1] → a : {{t:6, h:4}} f64 ^  after(chip:ld1)
+  chip:lp1: loop i:3{ahead} → y : {{t:6, h:4}} f64 ^  after(chip:ld1)
+    chip:e1: silu x[t/i, h/chip] → p : {{t:6/i, h:4/chip}} f64
+    nvswitch:ag2: all_gather p group=chip axis=h order=[0 1] → q : {{t:6/i, h:4}} f64 ^chip  after(chip:e1)
+    chip:e2: silu q[t/i, h] → r : {{t:6/i, h:4}} f64 ^chip  after(nvswitch:ag2)
+    yield r
+  chip:e3: silu x[t, h/chip] → c : {{t:6, h:4/chip}} f64  after(chip:ld1)
+  nvswitch:ag3: all_gather c group=chip axis=h order=[0 1] → b : {{t:6, h:4}} f64 ^  after(chip:e3)
+  return a, b, y
+");
+        let all = facts(&System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}"))).unwrap();
+        let seconds = all.iter().map(|f| match f.at.as_str() { "chip:ld1" => 0.0, "nvswitch:ag1" => 3.0, "nvswitch:ag2" => 2.0, _ => 1.0 }).collect();
+        (all, seconds)
+    }
+
+    /// The loop begins when the first sum is over, because it needs the lane.
+    #[test_case("", true => "ld1 0-0, ag1 0-3, e1₀ 3-4, ag2₀ 4-6, e2₀ 6-7, e1₁ 7-8, ag2₁ 8-10, e2₁ 10-11, e1₂ 11-12, ag2₂ 12-14, e2₂ 14-15, e3 15-16, ag3 16-17"; "round by round")]
+    #[test_case(" ahead=1", true => "ld1 0-0, ag1 0-3, e1₀ 3-4, ag2₀ 4-6, e1₁ 4-5, ag2₁ 6-8, e2₀ 6-7, e1₂ 7-8, ag2₂ 8-10, e2₁ 8-9, e2₂ 10-11, e3 11-12, ag3 12-13"; "two at a time")]
+    #[test_case(" ahead=2", true => "ld1 0-0, ag1 0-3, e1₀ 3-4, ag2₀ 4-6, e1₁ 4-5, ag2₁ 6-8, e2₀ 6-7, e1₂ 7-8, ag2₂ 8-10, e2₁ 8-9, e2₂ 10-11, e3 11-12, ag3 12-13"; "more do not help")]
+    #[test_case(" ahead=1", false => "ld1 0-0, ag1 0-3, e1₀ 3-4, ag2₀ 4-6, e1₁ 7-8, ag2₁ 8-10, e2₀ 6-7, e1₂ 11-12, ag2₂ 12-14, e2₁ 10-11, e2₂ 14-15, e3 15-16, ag3 16-17"; "one line after the other")]
+    fn rounds(ahead: &str, overlap: bool) -> String {
+        let (all, seconds) = looped(ahead);
+        let times = Times::new(&all, &seconds, overlap);
+        let line = |(k, f): (usize, &Fact)| {
+            let round = f.rounds.first().map_or("", |r| ["₀", "₁", "₂"][r.number]);
+            format!("{}{round} {}-{}", f.at.split_once(':').unwrap().1, times.start[k][0], times.end[k][0])
+        };
+        all.iter().enumerate().map(line).collect::<Vec<_>>().join(", ")
+    }
+
+    /// While ag2 of round 0 is on its way, e1 of round 1 takes one of its two seconds.
+    #[test]
+    fn what_rounds_hide() {
+        let (all, seconds) = looped(" ahead=1");
+        let s = schedule(&all, &seconds);
+        // ag1 0 of 3, ag2 1 of 2 and 2 of 2 and 1 of 2, ag3 0 of 1
+        assert_eq!((s.one_by_one, s.overlapped, s.hidden), (17.0, 13.0, Some(0.4)));
+        let said: Vec<String> = s.exposed.iter().map(|e| format!("{} {}: {e}", all[e.line].name(), e.seconds)).collect();
+        assert_eq!(said, [
+            "nvswitch:ag1 3: chip:e1 in round 0, which is computed next, waits for it",
+            "nvswitch:ag2 in round 0 1: chip:e2 in round 0, which is computed next, waits for it",
+            "nvswitch:ag2 in round 2 1: chip:e2 in round 2, which is computed next, waits for it",
+            "nvswitch:ag3 1: nothing is left to compute",
+        ]);
     }
 }

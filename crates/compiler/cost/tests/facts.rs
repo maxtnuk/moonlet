@@ -57,6 +57,36 @@ fn every_round_of_a_loop_counts() {
     assert_eq!(format!("{facts:?}"), format!("{:?}", try_facts(&flat).unwrap()));
 }
 
+/// In a round, x[t/i, h/j] has 2 × 2 of the 4 × 6 cells. The loop over j is in every round of the one over i.
+#[test]
+fn rounds_of_a_loop_over_pieces() {
+    let text = system(&["level chip device", "level node = chip × 2  nvswitch bw=900"], &[
+        "chip:ld1: load x ← ext → x : {t:4, h:6} f64 ^",
+        "chip:lp1: loop i:2 → y : {t:4, h:6} f64 ^  after(chip:ld1)",
+        "  chip:lp2: loop j:3 → z : {t:4/i, h:6} f64 ^chip",
+        "    chip:e1: silu x[t/i, h/j] → a : {t:4/i, h:6/j} f64 ^chip",
+        "    yield a",
+        "  chip:e2: silu z[t/i, h] → b : {t:4/i, h:6} f64 ^chip  after(chip:lp2)",
+        "  yield b",
+        "chip:e3: silu y[t, h] → c : {t:4, h:6} f64 ^  after(chip:lp1)",
+        "return c",
+    ]);
+    let all = try_facts(&text).unwrap();
+    let bytes = |f: &Fact| if let Work::Compute(c) = &f.work { c.bytes_written } else { 0 };
+    let said: Vec<String> = all.iter().map(|f| format!("{} {} {:?}", f.name(), bytes(f), f.after)).collect();
+    assert_eq!(said, [
+        "chip:ld1 192 []",
+        "chip:e1 in round 0, 0 32 [0]", "chip:e1 in round 0, 1 32 [1]", "chip:e1 in round 0, 2 32 [2]", "chip:e2 in round 0 96 [3]",
+        "chip:e1 in round 1, 0 32 [4]", "chip:e1 in round 1, 1 32 [5]", "chip:e1 in round 1, 2 32 [6]", "chip:e2 in round 1 96 [7]",
+        "chip:e3 192 [8]",
+    ]);
+    let table = table::instrs("f", &all, &[]);
+    assert!(table.contains("| chip:e1 ×6 | silu | 32 | 32 |") && table.contains("| chip:e2 ×2 |") && table.matches("| chip:e").count() == 3, "{table}");
+    assert!(json::facts(&[("f".into(), all)]).contains("{\"at\": \"chip:e1\", \"rounds\": [1, 2], \"binary\": \"chip\""));
+    let long = text.replace("t:4", "t:100000").replace("i:2", "i:100000");
+    assert_eq!(try_facts(&long).unwrap_err(), Error::TooLong { most: 100_000 });
+}
+
 fn near(a: Result<Seconds, NoTime>, b: f64) {
     let a = a.unwrap();
     assert!((a - b).abs() <= 1e-12 * b, "{a} ≠ {b}");

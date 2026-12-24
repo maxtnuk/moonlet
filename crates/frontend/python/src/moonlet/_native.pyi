@@ -133,13 +133,16 @@ def wrong_constants(constants: Constants) -> str | None:
 type Spans = list[tuple[int, list[int], float, float]]
 """The number of an instruction, the devices that run it together, and from when to when."""
 
-type Lanes = tuple[float, float, float | None, list[tuple[str, float, str]], Spans, Spans]
-"""One line after the other, overlapped, and the part of the communication that is hidden; what is not: where, for how long, and why; and
+type Lanes = tuple[float, float, float | None, list[tuple[int, float, str]], Spans, Spans]
+"""One line after the other, overlapped, and the part of the communication that is hidden; what is not: the number of the
+instruction, for how long, and why; and
 when every line runs, one after the other and overlapped."""
 
-def estimate(plan: str, constants: Constants, loaded: bool) -> tuple[list[tuple[str, str, float | None, str | None]], Lanes | None]:
-    """For every instruction: where it is, its name, and its seconds or why there are none. If all have a time, then also when they
-    run. With `loaded`, a `load` takes no time. A plan that cannot be counted raises `ValueError`."""
+def estimate(
+    plan: str, constants: Constants, loaded: bool
+) -> tuple[list[tuple[str, list[int], str, float | None, str | None]], Lanes | None]:
+    """For every instruction: where it is, the numbers of its rounds, its name, and its seconds or why there are none. If all have a time,
+    then also when they run. With `loaded`, a `load` takes no time. A plan that cannot be counted raises `ValueError`."""
 
 def operations() -> list[tuple[str, str | None, str | None, int, str | None]]:
     """The operations that a program can call by name: the name, the argument for the axis to work along, the one for

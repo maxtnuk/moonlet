@@ -55,6 +55,8 @@ class Timed:
     seconds: float | None
     why: str | None = None
     """Why it has no time."""
+    rounds: tuple[int, ...] = ()
+    """In a loop over pieces, the number of the round, that of the outermost loop first. Every round is an instruction of its own here."""
 
 
 @dataclass(frozen=True)
@@ -66,6 +68,8 @@ class Exposed:
     """How long it does not compute, on the device where that is longest."""
     why: str
     """What the device waits for, and what it could compute meanwhile."""
+    rounds: tuple[int, ...] = ()
+    """The rounds that it is in, as in `Timed`."""
 
 
 @dataclass(frozen=True)
@@ -78,6 +82,8 @@ class Span:
     """The devices that begin it together and end it together."""
     start: float
     end: float
+    rounds: tuple[int, ...] = ()
+    """The rounds that it is in, as in `Timed`."""
 
 
 @dataclass(frozen=True)
@@ -123,7 +129,8 @@ class Estimate:
 
     def spans(self, *, overlap: bool) -> tuple[Span, ...]:
         """When every instruction runs, in the order of the plan: with `overlap` as `overlapped` counts, without it as `seconds` does.
-        An instruction has several spans if not all of its devices run it at the same time."""
+        An instruction has several spans if not all of its devices run it at the same time. In a loop, those of every round are there, and with
+        `ahead` they overlap."""
         return self._all().together if overlap else self._all().one_by_one
 
     @property
@@ -162,14 +169,13 @@ def estimate(plan: System, hardware: Hardware | os.PathLike[str], *, loaded: boo
         raise TypeError(f"estimate needs a plan, which compile(placement) makes, not {plan!r}")
     known = hardware if isinstance(hardware, Hardware) else Hardware.of(hardware)
     timed, lanes = _native.estimate(plan.text, known._constants(), loaded)
-    instructions = tuple(Timed(*one) for one in timed)
+    instructions = tuple(Timed(at, kind, seconds, why, tuple(rounds)) for at, rounds, kind, seconds, why in timed)
     if not lanes:
         return Estimate(instructions, None)
     seconds, overlapped, hidden, exposed, one_by_one, together = lanes
 
     def runs(spans: _native.Spans) -> tuple[Span, ...]:
-        return tuple(Span(instructions[n].at, tuple(devices), start, end) for n, devices, start, end in spans)
+        return tuple(Span(instructions[n].at, tuple(devices), start, end, instructions[n].rounds) for n, devices, start, end in spans)
 
-    return Estimate(
-        instructions, _Lanes(seconds, overlapped, hidden, tuple(Exposed(*one) for one in exposed), runs(one_by_one), runs(together))
-    )
+    open = tuple(Exposed(instructions[n].at, time, why, instructions[n].rounds) for n, time, why in exposed)
+    return Estimate(instructions, _Lanes(seconds, overlapped, hidden, open, runs(one_by_one), runs(together)))

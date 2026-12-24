@@ -3,6 +3,8 @@
 use crate::{Fact, LinkUse, Work};
 use moonlet_utils::json::{or_null, text};
 
+/// An instruction in a loop over pieces is there once for every round, with `"rounds": [3]` after its name: the number of the round, that of the outermost loop first.
+///
 /// `{"files": [{"file": …, "instrs": [{"at": …, "binary": …, "compute"|"comm": {…}}]}]}`
 pub fn facts(files: &[(String, Vec<Fact>)]) -> String {
     let files: Vec<_> = files
@@ -41,6 +43,7 @@ impl Fact {
                 )
             }
         };
-        format!("{{\"at\": {}, \"binary\": {}, {work}}}", text(&self.at), text(&self.binary))
+        let rounds = if self.rounds.is_empty() { String::new() } else { format!("\"rounds\": [{}], ", self.numbers()) };
+        format!("{{\"at\": {}, {rounds}\"binary\": {}, {work}}}", text(&self.at), text(&self.binary))
     }
 }

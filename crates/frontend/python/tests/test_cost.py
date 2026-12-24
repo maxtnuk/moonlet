@@ -91,6 +91,29 @@ def test_what_is_hidden():
     assert str(alone) == f"{alone.seconds:.3e} s, overlapped {alone.seconds:.3e} s"
 
 
+def test_the_rounds_of_a_loop():
+    """The first product of a round is computed while the sum of the round before it is on its way."""
+    head = compile(P).text.split("program\n")[0]
+    lines = """  chip:ld1: load x ← ext → x : {t:4, h:4/chip} f64
+  chip:lp1: loop i:2 ahead=1 → y : {t:4, h:4} f64 ^  after(chip:ld1)
+    chip:e1: silu x[t/i, h/chip] → p : {t:4/i, h:4/chip} f64
+    nvswitch:ag1: all_gather p group=chip axis=h order=[0 1] → y.i : {t:4/i, h:4} f64 ^chip  after(chip:e1)
+    yield y.i
+  return y
+"""
+    e = estimate(System(f"{head}program\n{lines}"), ALL, loaded=True)
+    assert [(i.at, i.rounds) for i in e.instructions] == [
+        ("chip:ld1", ()),
+        ("chip:e1", (0,)),
+        ("nvswitch:ag1", (0,)),
+        ("chip:e1", (1,)),
+        ("nvswitch:ag1", (1,)),
+    ]
+    spans = {(s.at, s.rounds): s for s in e.spans(overlap=True)}
+    assert spans["chip:e1", (1,)].start == spans["nvswitch:ag1", (0,)].start == spans["chip:e1", (0,)].end
+    assert [(x.at, x.rounds) for x in e.exposed][-1] == ("nvswitch:ag1", (1,))
+
+
 def test_without_a_time_nothing_is_said_about_overlap():
     e = estimate(compile(P | {"chip": "ffn"}), Hardware(1e14, 2e12), loaded=True)
     for name in ("seconds", "overlapped", "hidden", "exposed"):

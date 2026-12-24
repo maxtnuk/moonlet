@@ -27,6 +27,8 @@ pub enum Error {
     Memory { value: Box<ValueName>, memory: Name },
     #[error(transparent)]
     Unroll(#[from] UnrollError),
+    #[error("with all rounds of its loops, the plan has more than {most} lines")]
+    TooLong { most: usize },
     #[error("a loop does nothing by itself")]
     Loop,
     #[error("no device executes this instruction")]
