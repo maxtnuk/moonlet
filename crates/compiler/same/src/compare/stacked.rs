@@ -86,4 +86,4 @@ impl Comparison<'_> {
 }
 
 /// The instruction of an expression that no model has: a value for each entry of an axis.
-const STACK: &str = "stack";
+pub(super) const STACK: &str = "stack";

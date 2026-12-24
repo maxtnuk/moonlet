@@ -10,7 +10,7 @@ use moonlet::System;
 use moonlet_compile::{Context, Failure, Ir, Pipeline};
 use moonlet_logical::flat::Compute;
 use moonlet_logical::Flat;
-use moonlet_same::Answer;
+use moonlet_same::{Answer, Unclear};
 use std::path::Path;
 
 /// Reading the logical file and calling its functions, before any pass. It can be named like a pass.
@@ -207,6 +207,8 @@ impl Sources {
         match self.same(flat, system, &[]) {
             Ok(Answer::Same(_)) => Ok(None),
             Ok(Answer::Different(d)) => Err(Error::Miscompiled { shown: d.problem.show(&self.logical.name, &self.logical.text).trim_end().to_string() }),
+            // the compiler writes the lines of the model, so there is no other way that could be right too
+            Err(Unclear::Unproven(d)) => Err(Error::Miscompiled { shown: d.problem.show(&self.logical.name, &self.logical.text).trim_end().to_string() }),
             Err(why) if why.is_broken() => Err(Error::Miscompiled { shown: why.to_string() }),
             Err(why) => Ok(Some(format!("the result was not compared with the model: {why}"))),
         }
@@ -220,13 +222,18 @@ mod tests {
     use test_case::test_case;
 
     /// The compiler makes none of these from the model, so the texts are written by hand.
-    #[test_case("two-products" => String::new(); "the same")]
-    #[test_case("two-products-in-one" => "Ok: the result was not compared with the model: chip:c1: nothing says what chain computes. The model does not have it"; "not known")]
-    #[test_case("two-products-wrong" => "Err: the result does not compute what the model says, which is a mistake of the compiler and not of the input. It is not written; --no-same writes it"; "different")]
-    fn the_model_and_the_result(name: &str) -> String {
+    #[test_case("two-products", false => String::new(); "the same")]
+    #[test_case("two-products-in-one", false => "Ok: the result was not compared with the model: chip:c1: nothing says what chain computes. The model does not have it"; "not known")]
+    #[test_case("two-products-wrong", false => "Err: the result does not compute what the model says, which is a mistake of the compiler and not of the input. It is not written; --no-same writes it"; "different")]
+    #[test_case("two-products", true => "Err: the result does not compute what the model says, which is a mistake of the compiler and not of the input. It is not written; --no-same writes it"; "a line that the model does not have, although it changes nothing")]
+    fn the_model_and_the_result(name: &str, longer: bool) -> String {
         let at = |file: &str| format!("{}/../../examples/{file}", env!("CARGO_MANIFEST_DIR"));
         let sources = Sources::of(&Folder::read(&at("two-products")).unwrap().pool.fits()[0]).unwrap();
-        let system = System::parse(name, &std::fs::read_to_string(at(&format!("{name}.system.moonlet"))).unwrap()).unwrap();
+        let mut text = std::fs::read_to_string(at(&format!("{name}.system.moonlet"))).unwrap();
+        if longer {
+            text = text.replace("  return y", "  chip:e1: scale y[tok, c] by=1 → z : {tok:8, c:5} f64 ^  after(chip:m3)\n  return z");
+        }
+        let system = System::parse(name, &text).unwrap();
         match sources.fits(&sources.flat(false).unwrap().0, &system) {
             Ok(why) => why.map_or(String::new(), |w| format!("Ok: {w}")),
             Err(e) => format!("Err: {}", e.to_string().lines().next().unwrap()),

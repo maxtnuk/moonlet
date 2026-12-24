@@ -37,6 +37,30 @@ fn a_result_in_pieces() {
     assert_eq!((code, out.as_str()), (0, "same\n  the result f is in pieces, which together are the value of the model: {t:8/chip} f32\n"));
 }
 
+/// The help is a command that finds out.
+#[test]
+fn computed_in_another_way() {
+    let folder = folder("same-another-way");
+    let write = |name: &str, text: &str| std::fs::write(folder.join(name), text).unwrap();
+    let plan = |sum: &str| {
+        write("m.logical.moonlet", &format!("f(x : {{t:8}} f64, y : {{t}} f64):\n  return {sum}\n"));
+        let done = tool(&["compile", ".", "-o", "my plan.system.moonlet"]).current_dir(&folder).output().unwrap();
+        assert!(done.status.success(), "{done:?}");
+    };
+    write("g.topo.moonlet", "level chip device\nlevel node = chip × 2  nvswitch bw=900\n");
+    write("p.place.moonlet", "place f on G:\n  chip: t\n");
+    plan("(x + y) + x * y");
+    write("m.logical.moonlet", "f(x : {t:8} f64, y : {t} f64):\n  return x + (y + x * y)\n");
+    let said = tool(&["same", ".", "--place", "p", "my plan.system.moonlet"]).current_dir(&folder).output().unwrap();
+    let out = String::from_utf8(said.stdout).unwrap();
+    assert!(said.status.code() == Some(1) && out.contains("unclear\n") && !out.contains("different"), "{out}");
+    let command = out.lines().find_map(|l| l.strip_prefix("  help: running both can tell, also with smaller sizes: ")).expect("a command");
+    assert_eq!(command, "moonlet compile . --place p -o of-the-model.system.moonlet && moonlet same of-the-model.system.moonlet 'my plan.system.moonlet' --random 1,2,3");
+    let path = format!("{}:{}", Path::new(MOONLET).parent().unwrap().display(), std::env::var("PATH").unwrap());
+    let ran = std::process::Command::new("sh").args(["-c", command]).env("PATH", path).current_dir(&folder).output().unwrap();
+    assert!(ran.status.success() && String::from_utf8_lossy(&ran.stdout).contains("seed 3: looks equal"), "{ran:?}");
+}
+
 #[test]
 fn an_instruction_on_trust() {
     let (model, system) = (example(MODEL), example("examples/two-products-in-one.system.moonlet"));

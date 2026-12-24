@@ -1,9 +1,12 @@
 //! The system as expressions, and the first line whose expression the model does not have. `trust` writes what an instruction must compute that is
 //! taken on trust.
 
+mod probe;
+mod proof;
 mod stacked;
 mod trust;
 
+use proof::Proof;
 use crate::expr::{text, Expr, Exprs, Id, Lines, Model, Origin, MOVES};
 use crate::rounds::Written;
 use crate::{Answer, Difference, Same, Trusted, Unclear};
@@ -64,15 +67,23 @@ impl<'a> Comparison<'a> {
                 return Ok(Answer::Different(d));
             }
         }
+        let mut open = None;
         for (name, (want, _)) in self.system.returns.iter().zip(&self.model.returned) {
             let id = self.lines.read("return", name)?;
             if id != *want {
-                return self.first(&Returned { name, id, want: *want }).map(Answer::Different);
+                match self.first(&Returned { name, id, want: *want }) {
+                    Ok(d) => return Ok(Answer::Different(d)),
+                    // another result can be certainly different
+                    Err(why) => open = open.or(Some(why)),
+                }
             }
         }
         let different = |message: String| Ok(Answer::Different(Difference { at: None, problem: Problem::error(self.model.function.site.pos, message) }));
         if self.system.returns.len() != self.model.returned.len() {
             return different(format!("the plan returns {} values, but the model returns {}", self.system.returns.len(), self.model.returned.len()));
+        }
+        if let Some(why) = open {
+            return Err(why);
         }
         let mut divided = vec![];
         for (name, (_, value)) in self.system.returns.iter().zip(&self.model.returned) {
@@ -118,7 +129,7 @@ impl<'a> Comparison<'a> {
                 let ids = match &done {
                     Ok((ids, _)) => ids.clone(),
                     // something that the model does not have, so that whatever needs it is different
-                    Err(_) => i.outs().map(|o| self.exprs.add(Expr { op: i.op.mnemonic().into(), attrs: vec![p.at().to_string()], reads: vec![], result: 0, elem: o.name.to_string() })).collect(),
+                    Err(_) => i.outs().map(|o| self.exprs.add(Expr { op: i.op.mnemonic().into(), attrs: vec![p.at().to_string()], reads: reads.clone(), result: 0, elem: o.name.to_string() })).collect(),
                 };
                 self.lines.values.extend(i.outs().map(|o| o.name.clone()).zip(ids));
                 self.trusted.insert(i.out.name.clone(), done.map(|d| d.1));
@@ -238,7 +249,8 @@ impl<'a> Comparison<'a> {
     }
 
     /// The first line that the result needs and that makes something else than the model: an expression that the model does not have, or
-    /// that of another name. All that it reads is in the model. An error if nothing says what the line computes.
+    /// that of another name. All that it reads is in the model. An error if nothing says what the line computes, or if the result can be the
+    /// same all the same.
     fn first(&self, returned: &Returned) -> Result<Difference, Unclear> {
         let needed = self.needed();
         let sums: HashSet<&str> = self.lines.parts.values().map(|(_, p)| p.sum).collect();
@@ -254,7 +266,7 @@ impl<'a> Comparison<'a> {
         let line = lines.clone().find(|p| !sums.contains(p.instr.op.mnemonic()) && !counts(p) && !self.only_entries(p));
         // a right value in the wrong place, although it was counted in another way
         let line = line.or_else(|| lines.next().filter(|_| !self.model.origins.contains_key(&returned.id)));
-        Ok(match line {
+        let mut d = match line {
             Some(p) if self.trusted.contains_key(&p.instr.out.name) => match &self.trusted[&p.instr.out.name] {
                 Err(Failed::Unclear(why)) => return Err(why.clone()),
                 Err(Failed::Different(problem)) => Difference { at: Some(p.at()), problem: problem.clone() },
@@ -268,7 +280,19 @@ impl<'a> Comparison<'a> {
                 let (a, b) = (self.name(returned.id), self.name(returned.want));
                 Difference { at: None, problem: Problem::error(self.model.function.site.pos, format!("the plan returns {}, which is {a} in the model, but the model returns {b}", returned.name)) }
             }
-        })
+        };
+        let (here, want) = (self.exprs.get(returned.id), self.exprs.get(returned.want));
+        let other_elem = || (here.elem != want.elem).then(|| format!("the result is {} here and {} in the model", here.elem, want.elem));
+        let of_lines = self.system.program.instrs.iter().flat_map(|p| p.instr.outs()).filter_map(|o| Some((*self.lines.values.get(&o.name)?, o.ty.axes.len())));
+        let axes = of_lines.chain(self.model.origins.iter().map(|(id, o)| (*id, o.value.axes.len()))).collect();
+        let proof = Proof { exprs: self.exprs, known: &self.known, sizes: &self.model.flat.sizes, axes: &axes };
+        match proof.differ(returned.id, returned.want).or_else(other_elem) {
+            Some(why) => {
+                d.problem.help.push(why);
+                Ok(d)
+            }
+            None => Err(Unclear::Unproven(Box::new(d))),
+        }
     }
 
     fn name(&self, id: Id) -> &str {
@@ -384,11 +408,13 @@ program
         same(&model, "f", &System::parse("s", &text).unwrap_or_else(|e| panic!("{e}")), &Instructions::standard(), &[])
     }
 
-    /// The message if it is different.
+    /// The message if it is not the same.
     fn found(load: &str, sum: &str, apply: &str) -> String {
-        match compared(load, sum, apply).unwrap() {
-            Answer::Same(_) => String::new(),
-            Answer::Different(d) => d.problem.message,
+        match compared(load, sum, apply) {
+            Ok(Answer::Same(_)) => String::new(),
+            Ok(Answer::Different(d)) => d.problem.message,
+            Err(Unclear::Unproven(d)) => format!("unproven: {}", d.problem.message),
+            Err(why) => panic!("{why}"),
         }
     }
 
@@ -401,7 +427,7 @@ program
     const LOAD: &str = "w@1 ← ext → w@1 : {h:4/chip} f32";
 
     #[test_case(LOAD, "sumsq a", "eps=1e-5", ""; "both parts of an instruction")]
-    #[test_case(LOAD, "sumsq x", "eps=1e-5", "it is rmsnorm_apply here and rmsnorm in the model"; "the sum of something else")]
+    #[test_case(LOAD, "sumsq x", "eps=1e-5", "unproven: chip:e3: rmsnorm_apply a[t, h/chip], s[t] over=h eps=1e-5 is not f of the model: it is rmsnorm_apply here and rmsnorm in the model"; "the sum of something else")]
     #[test_case(LOAD, "sumsq a", "eps=0.5", "over=h, eps=0.5 here"; "another number in the last part")]
     #[test_case("w@2 ← ext → w@1 : {h:4/chip} f32", "sumsq a", "eps=1e-5", "no entry 2 of w : {layer:2, h:4} f32"; "a layer that is not there")]
     #[test_case("w@1 ← ext → w@1 : {h:4/chip} f64", "sumsq a", "eps=1e-5", "but the model has w : {layer:2, h:4} f32"; "another element type")]
