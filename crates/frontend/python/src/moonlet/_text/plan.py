@@ -8,8 +8,8 @@ from pathlib import Path
 from .. import _native
 from .._given import Given
 from .._hardware import Hardware, given, origin
-from ..errors import ModelError, Problem, shown
-from ..running import Running, Value, joined
+from ..errors import ModelError, Place, Problem, shown
+from ..running import Running, Value, array, joined
 from .answer import Answer
 from .program import Model
 
@@ -92,7 +92,7 @@ class Plan:
         problems = tuple(map(model.problem, why))
         if kind is None:
             raise ModelError(problems)
-        return Answer(kind, problems, (*notes, *self._line(at)))
+        return Answer(kind, (), problems, (*notes, *self._line(at)))
 
     def _line(self, at: str | None) -> Iterator[str]:
         """Where the instruction `chip:m3` is in the text."""
@@ -100,6 +100,21 @@ class Plan:
             if at and line.strip().startswith(f"{at}: "):
                 yield f"{at} is in line {number} of {self._name if self._name.endswith('.moonlet') else 'the plan'}"
                 return
+
+    def follow(self, logs: str | os.PathLike[str], *, inputs: Mapping[str, Value] | str | os.PathLike[str] | None = None) -> Answer:
+        """Whether a PyTorch program did what this plan says. `logs` is the folder that `moonlet.torch.Log` wrote, or the `Log` itself. All
+        ranks must have closed theirs.
+
+            assert plan.follow("logs", inputs={"x": x, "gate": gate})
+
+        `inputs` are the whole inputs, as for `start`, or a folder with a file `<name>.npy` for each. Without them, nobody has looked whether
+        a rank has the right piece of a weight: that is then a condition, and the answer is false. The log needs `cells=True` for it.
+
+        PyTorch is not needed here. A folder without logs raises `ValueError`."""
+        given = [(name, array(name, x)) for name, x in inputs.items()] if isinstance(inputs, Mapping) else inputs
+        kind, first, conditions, found, notes = _native.follow(self.text, os.fspath(logs), given, list(self._names))
+        problems = tuple(Problem(text, _source(place), ranks=tuple(ranks)) for ranks, place, text in found)
+        return Answer(kind, tuple(conditions), problems, tuple(notes), first)
 
     def show(self, path: str | os.PathLike[str], *, hardware: Hardware | os.PathLike[str] | None = None) -> None:
         """Writes a page that shows what every device has, and when it does what. A browser opens it.
@@ -145,3 +160,9 @@ class Plan:
         `limit` is how many seconds the devices may take to start. What is wrong with the inputs is found before that, and raises
         `ValueError` or `TypeError`."""
         return Running(self.text, joined(first, more), carry, limit, device_programs, self._names)
+
+
+def _source(place: str) -> Place | None:
+    """`train.py:12`"""
+    file, _, line = place.rpartition(":")
+    return Place(file, int(line), 0, 0, "") if file and line.isdecimal() else None

@@ -4,7 +4,7 @@ import math
 import os
 import sys
 import tempfile
-from array import array
+from array import array as numbers
 from collections.abc import Buffer, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Self
@@ -43,7 +43,7 @@ class Running:
     ) -> None:
         if not sys.executable:
             raise RuntimeError("the devices are started as Python programs, but sys.executable does not say where Python is")
-        given = [(name, _given(name, x)) for name, x in first.items()]
+        given = [(name, array(name, x)) for name, x in first.items()]
         with tempfile.TemporaryDirectory(prefix="moonlet-") as folder:
             before = ["-I", "-c", _DEVICE, _native.__file__]
             pairs = None if carry is None else list(carry.items())
@@ -72,7 +72,7 @@ class Running:
 
         A wrong input raises `ValueError` or `TypeError`; nothing has run then, and the next call can be right. If a device fails,
         this raises `RuntimeError`: all devices have ended, and what they kept is lost. So it is after Ctrl-C."""
-        results = tuple(_array(*x) for x in self._all.run([(name, _given(name, x)) for name, x in joined(inputs, more).items()]))
+        results = tuple(_array(*x) for x in self._all.run([(name, array(name, x)) for name, x in joined(inputs, more).items()]))
         return results[0] if len(results) == 1 else results
 
     def read(self, input: str) -> memoryview:
@@ -102,12 +102,12 @@ def _array(format: Any, shape: list[int], cells: bytearray) -> memoryview:
     return memoryview(cells).cast(format, shape)
 
 
-def _given(name: str, x: Value) -> _native.Array:
+def array(name: str, x: Value) -> _native.Array:
     if sys.byteorder != "little":
         raise NotImplementedError("values are given to devices only on computers with little-endian numbers")
     if isinstance(x, int | float | list | tuple):
         shape, cells = _numbers(name, x)
-        return "d", shape, array("d", cells).tobytes()
+        return "d", shape, numbers("d", cells).tobytes()
     try:
         view = memoryview(x)  # ty: ignore[invalid-argument-type]
     except TypeError:

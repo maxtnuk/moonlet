@@ -17,7 +17,7 @@ class Place:
     line: int
     """From 1, or 0 if it is not in a file: then `text` is an argument of `Topology` or an entry of the dictionary of a `Placement`."""
     column: int
-    """From 1, in characters."""
+    """From 1, in characters. 0 if only the line is known; then `text` is empty."""
     end: int
     """The column after the last one, in the same line."""
     text: str
@@ -34,13 +34,15 @@ class Place:
         return Place(file, first, column + 1, max(end, column + 1) + 1, text)
 
     def __str__(self) -> str:
-        return f"{self.where()}:{self.column}" if self.line else self.where()
+        return f"{self.where()}:{self.column}" if self.line and self.column else self.where()
 
     def where(self) -> str:
         """`model.py:12`"""
         return f"{shown(self.file)}:{self.line}" if self.line else self.file
 
     def mark(self) -> str:
+        if not self.column:
+            return ""
         text = self.text.replace("\t", " ")
         indent = len(text) - len(text.lstrip())
         return f"  | {text[indent:]}\n  | {' ' * (self.column - 1 - indent)}{'^' * max(1, self.end - self.column)}\n"
@@ -78,9 +80,13 @@ class Problem:
     """If the model cannot be compiled: the lines of the placement that divide what is computed at `place`."""
     warning: bool = False
     """A warning does not stop anything."""
+    ranks: tuple[int, ...] = ()
+    """The ranks of a PyTorch program that do this, if it is about one."""
 
     def __str__(self) -> str:
-        s = f"{self.place}: " if self.place else ""
+        who = [f"rank {' '.join(map(str, self.ranks))}"] if self.ranks else []
+        at = ", ".join([*who, *([str(self.place)] if self.place else [])])
+        s = f"{at}: " if at else ""
         s += f"{'warning: ' if self.warning else ''}{self.message}\n"
         s += self.place.mark() if self.place else ""
         s += "".join(f"  help: {h}\n" for h in self.help)

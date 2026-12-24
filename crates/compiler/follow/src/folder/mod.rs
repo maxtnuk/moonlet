@@ -28,6 +28,7 @@ pub fn compare(system: &System, folder: &Path, whole: Option<Given>, by: &str) -
     let named = inputs(system, &logs, &known)?;
     let Some(whole) = whole else { return Ok(Compared::without_cells(answer, &named, by)) };
     let whole = Whole::new(whole, system);
+    whole.check()?;
     let wrong = named.iter().map(|i| cells(i, &whole, folder)).filter_map(Result::transpose).collect::<Result<Vec<_>, _>>()?;
     Ok(Compared::with_cells(answer, wrong))
 }

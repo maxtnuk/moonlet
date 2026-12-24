@@ -16,7 +16,7 @@ use std::thread::{Builder, scope};
 use std::time::Duration;
 
 /// The format as `memoryview` calls it, the shape, and the bytes of the cells.
-type Given = (char, Vec<usize>, PyBackedBytes);
+pub(crate) type Given = (char, Vec<usize>, PyBackedBytes);
 type Back<'py> = (char, Vec<usize>, Bound<'py, PyByteArray>);
 
 /// How long Ctrl-C can take to be seen.
@@ -52,13 +52,13 @@ fn waiting<T: Send>(py: Python, f: impl FnOnce() -> T + Send, stop: impl Fn()) -
 }
 
 /// What the model calls its inputs, and what the plan does, which has no dots in its names: `p.gate` and `p_gate`.
-struct Names {
+pub(crate) struct Names {
     plan: BTreeMap<String, String>,
     model: BTreeMap<String, String>,
 }
 
 impl Names {
-    fn new(all: Vec<(String, String)>) -> Names {
+    pub(crate) fn new(all: Vec<(String, String)>) -> Names {
         Names { model: all.iter().map(|(model, plan)| (plan.clone(), model.clone())).collect(), plan: all.into_iter().collect() }
     }
 
@@ -87,11 +87,11 @@ impl Names {
     }
 
     /// What the caller can do better is a `ValueError`. After a `RuntimeError`, the devices are gone.
-    fn error(&self, e: Error) -> PyErr {
+    pub(crate) fn error(&self, e: Error) -> PyErr {
         error(if let Error::Steps(e) = e { Error::Steps(self.of_model(e)) } else { e })
     }
 
-    fn given(&self, all: Vec<(String, Given)>) -> PyResult<BTreeMap<String, Given>> {
+    pub(crate) fn given(&self, all: Vec<(String, Given)>) -> PyResult<BTreeMap<String, Given>> {
         let (mut found, mut called) = (BTreeMap::new(), BTreeMap::new());
         for (name, x) in all {
             let plan = self.in_plan(&name);
@@ -115,7 +115,7 @@ fn error(e: Error) -> PyErr {
     if gone(&e) { PyRuntimeError::new_err(e.to_string()) } else { PyValueError::new_err(e.to_string()) }
 }
 
-fn tensors(all: &BTreeMap<String, Given>) -> Result<BTreeMap<String, Tensor>, Error> {
+pub(crate) fn tensors(all: &BTreeMap<String, Given>) -> Result<BTreeMap<String, Tensor>, Error> {
     let tensor = |(name, (format, shape, bytes)): (&String, &Given)| {
         let dtype = match format {
             'e' => "f16",

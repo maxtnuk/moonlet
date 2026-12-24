@@ -1,17 +1,23 @@
-"""`Plan.of` and `Plan.same`. What the comparison finds is tested in moonlet-same."""
+"""`Plan.of`, `Plan.same` and `Plan.follow`. What the comparisons find is tested in moonlet-same and moonlet-follow."""
 
 import re
+import subprocess
+import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
-from moonlet.errors import ModelError
+from moonlet._text.answer import Answer
+from moonlet.errors import ModelError, Place, Problem
 from moonlet.model import Model, Plan, build
 from moonlet.ops import dot, silu
 from moonlet.placement import Placement, compile
 from moonlet.topology import Topology
 
 EXAMPLES = Path(__file__).parents[4] / "examples"
+LLAMA = EXAMPLES / "llama-mlp"
+RUNS = [LLAMA / "logs/right", LLAMA / "logs/no-reduce", LLAMA / "logs/first-half", EXAMPLES / "followed/right", EXAMPLES / "followed/twice"]
 CHIPS = Topology("chip").group("node", 2, "nvswitch", bw=900)
 
 
@@ -28,6 +34,134 @@ def model() -> Model:
 @pytest.fixture(scope="module")
 def plan(model) -> Plan:
     return compile(Placement(model, CHIPS, {"chip": "ffn"}))
+
+
+@pytest.fixture(scope="module")
+def whole() -> dict[str, np.ndarray]:
+    return {name: np.load(LLAMA / f"inputs/{name}.npy") for name in ("x", "gate", "up", "down")}
+
+
+# the answers
+
+
+@pytest.mark.parametrize("inputs", [None, LLAMA / "inputs"], ids=["alone", "with inputs"])
+@pytest.mark.parametrize("logs", RUNS, ids=lambda p: "/".join(p.parts[-2:]))
+def test_the_same_answer_as_the_command(logs, inputs, plan, moonlet, tmp_path):
+    if "followed" in logs.parts:
+        plan, inputs = Plan.of(EXAMPLES / "matmul-2-chips.system.moonlet"), inputs and EXAMPLES / "matmul-2-chips.inputs"
+    plan.save(tmp_path / "a.system.moonlet")
+    more = ["--inputs", inputs] if inputs else []
+    r = subprocess.run([moonlet, "follow", tmp_path / "a.system.moonlet", logs, *more], capture_output=True, encoding="utf-8", check=False)
+    answer = plan.follow(logs, inputs=inputs)
+    assert (f"{answer}\n", bool(answer)) == (r.stdout.replace("--inputs", "inputs="), r.returncode == 0)
+
+
+@pytest.mark.parametrize(
+    ("logs", "given", "kind", "ranks"),
+    [("right", True, "matches", []), ("right", False, "matches if", []), ("first-half", True, "different", [(1,)] * 3)],
+)
+def test_whole_inputs_in_memory(logs, given, kind, ranks, plan, whole):
+    answer = plan.follow(LLAMA / "logs" / logs, inputs=whole if given else None)
+    assert (answer.kind, [p.ranks for p in answer.problems], bool(answer.conditions)) == (kind, ranks, not given)
+    assert bool(answer) == (kind == "matches")
+
+
+def test_where_a_run_is_different(plan):
+    first, second = plan.follow(str(LLAMA / "logs/no-reduce")).problems
+    assert (first.ranks, first.place) == ((0, 1), Place("distributed.py", 34, 0, 0, ""))
+    assert (second.ranks, second.place) == ((0, 1), None)
+    assert str(first) == "rank 0 1, distributed.py:34: the result is mlp.p, before the ranks added up their parts"
+
+
+def test_the_names_of_the_model(tmp_path):
+    """`p.up` is `p_up` in the plan and in the log."""
+    weights = {name: np.random.default_rng(1).random(shape, "f4") for name, shape in {"x": (3, 2), "p.up": (2, 4)}.items()}
+
+    def net[tok, hidden, ffn](x: {tok, hidden}, p: {hidden, ffn}) -> {tok, ffn}:
+        return dot(x, p, over=hidden)
+
+    plan = compile(Placement(build(net, {"tok": 3, "hidden": 2, "ffn": 4}), CHIPS, {}))
+    assert plan.text.count("load p ") == 1
+    named = Plan(plan.text.replace(" p ", " p_up ").replace(" p[", " p_up["), _names=(("p.up", "p_up"),))
+    log = "moonlet log 1\nrank {} of 2\ninput x %0:float32[3,2]&0\ninput p_up %1:float32[2,4]&1\n"
+    log += "aten::mm(self=%0, mat2=%1) -> %2:float32[3,4]&2 @ f.py:1\nresult %2 @ f.py:2\nfinished\n"
+    for rank in range(2):
+        (tmp_path / f"rank{rank}.log").write_text(log.format(rank), encoding="utf-8")
+        for name, x in weights.items():
+            np.save(tmp_path / f"rank{rank}.{name.replace('.', '_')}.npy", x)
+    assert named.follow(tmp_path, inputs=weights).kind == "matches"
+    with pytest.raises(TypeError, match=r"given twice: (p_up and p.up|p.up and p_up) are the same input"):
+        named.follow(tmp_path, inputs={**weights, "p_up": weights["p.up"]})
+
+
+@pytest.mark.parametrize(
+    ("change", "error", "says"),
+    [
+        (lambda w: {"x": w["x"]}, ValueError, "the whole input gate was not given"),
+        (lambda w: w | {"gat": w["gate"]}, ValueError, "the plan has no input gat. It has down, gate, up, x"),
+        (lambda w: w | {"x": w["x"].T}, ValueError, "the whole input x has the shape [4, 6], and [6, 4] in the plan"),
+        (lambda w: w | {"x": np.pad(w["x"], (0, 1))}, ValueError, "the whole input x has the shape [7, 5], and [6, 4] in the plan"),
+        (lambda w: w | {"x": w["x"].astype("f8") + 1e-12}, ValueError, "the whole input x: "),
+        (lambda w: w | {"x": "x.npy"}, TypeError, "x is a str, and not an array"),
+        (lambda _: LLAMA / "logs", FileNotFoundError, "logs/gate.npy"),
+    ],
+    ids=["too few", "another name", "turned", "padded", "not rounded", "no array", "no files"],
+)
+def test_inputs_that_are_wrong(change, error, says, plan, whole):
+    with pytest.raises(error, match=re.escape(says)):
+        plan.follow(LLAMA / "logs/right", inputs=change(whole))
+
+
+def test_no_logs(plan, tmp_path):
+    with pytest.raises(FileNotFoundError, match="nothing"):
+        plan.follow(tmp_path / "nothing")
+    with pytest.raises(ValueError, match=r"no file in .* ends in \.log"):
+        plan.follow(tmp_path)
+    assert str(
+        compile(Placement(build(mlp, {"tok": 6, "hidden": 4, "ffn": 16}), Topology("chip").group("node", 4, "x"), {})).follow(RUNS[0])
+    ) == ("unclear\n  the plan has 4 devices, and there are logs of 2 ranks")
+
+
+NO_PROOF = Answer("looks equal", (), (Problem("a"),), ("b",), "looks equal, for a few random inputs")
+
+
+@pytest.mark.parametrize(
+    ("answer", "true"),
+    [
+        (Answer("matches", notes=("a",)), True),
+        (Answer("same"), True),
+        (Answer("matches if", ("a",)), False),
+        (NO_PROOF, False),
+        (Answer("different"), False),
+        (Answer("unclear"), False),
+    ],
+    ids=lambda x: x.kind if isinstance(x, Answer) else "",
+)
+def test_only_a_proof_is_true(answer, true):
+    assert bool(answer) is true
+
+
+def test_how_an_answer_is_written():
+    assert str(NO_PROOF) == "looks equal, for a few random inputs\n  a\n  note: b"
+    assert repr(NO_PROOF) == "<looks equal, for a few random inputs: a (and 1 more)>"
+    assert repr(Answer("same")) == "<same>"
+
+
+def test_what_pytest_shows(tmp_path):
+    """The rank and the line of the source, without more than an `assert`."""
+    (tmp_path / "test_it.py").write_text(
+        f"""
+from pathlib import Path
+from moonlet.model import Plan
+def test_it():
+    plan = Plan.of(Path({str(EXAMPLES / "matmul-2-chips.system.moonlet")!r}))
+    assert plan.follow({str(EXAMPLES / "followed/twice")!r})
+""",
+        encoding="utf-8",
+    )
+    run = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--rootdir", tmp_path, tmp_path / "test_it.py"]
+    said = subprocess.run(run, capture_output=True, encoding="utf-8", check=False).stdout
+    assert re.search(r"assert <different: rank 0 1, matmul\.py:27: all_reduce of y, which every rank has whole", said), said
 
 
 # a plan that is a text
@@ -119,5 +253,6 @@ def test_same_needs_a_model(plan):
     with pytest.raises(ValueError, match=r"^plan:1:1: "):
         Plan("no plan\n").same(build(mlp, {"tok": 6, "hidden": 4, "ffn": 16}))
     broken = (EXAMPLES / "matmul-2-chips-broken.system.moonlet").read_text(encoding="utf-8")
-    with pytest.raises(ValueError, match="the plan has 2 violations, so its types say nothing"):
-        Plan(broken).same(build(mlp, {"tok": 6, "hidden": 4, "ffn": 16}))
+    for f in (lambda p: p.same(build(mlp, {"tok": 6, "hidden": 4, "ffn": 16})), lambda p: p.follow(RUNS[0])):
+        with pytest.raises(ValueError, match="the plan has 2 violations, so its types say nothing"):
+            f(Plan(broken))
