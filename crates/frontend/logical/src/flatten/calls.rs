@@ -82,7 +82,7 @@ impl<'a> Checker<'a> {
         };
         self.can_call(g, function.pos, carried.len() + rest.len(), sc)?;
         let axis = sc.axis(&layers.axis);
-        let (first_layer, to) = self.range(layers, sc)?;
+        let (from, to) = self.range(layers, sc)?;
         let callee = self.bind(g, function.pos, r.named, sc)?;
         let (cur, others) = (self.arguments(carried, w), self.arguments(rest, w));
         let (mut cur, mut others) = (cur?, others?);
@@ -92,42 +92,13 @@ impl<'a> Checker<'a> {
                 *v = self.solid(v.clone(), w.body, sc, e.pos)?;
             }
         }
-        for (v, e) in cur.iter().zip(carried) {
-            match v {
-                Val::Tensor(t) if t.axes.contains(&axis) => return Err(self.fail(sc, e.pos, format!("a value that goes from layer to layer cannot have the axis {axis}: {}", shape(&t.axes)))),
-                Val::Tensor(_) => {}
-                Val::Unknown => return Err(Reported),
-                _ => {
-                    let p = Problem::error(e.pos, "only tensors go from layer to layer").help("write a ; before the first value that is the same for all layers");
-                    return Err(self.report(p, &sc.calls));
-                }
-            }
-        }
-        let from = first_layer;
+        self.can_carry(&cur, carried, &axis, sc)?;
         for (v, e) in others.iter().zip(rest) {
             let mut all = vec![];
             v.leaves("", &mut |_, t| all.push(t.clone()));
             all.iter().try_for_each(|t| self.can_divide(sc, e.pos, t, &axis))?;
         }
-        // each layer needs its own entry of everything with this axis
-        let mut plain = true;
-        for (v, e) in others.iter().zip(rest) {
-            let mut missing = None;
-            v.leaves("", &mut |_, t| {
-                let part = t.parts.iter().find(|p| p.0 == axis).map(|p| p.1);
-                missing = missing.or(part.filter(|p| from < p.0 || to > p.1));
-                plain &= t.parts.is_empty() && (!t.axes.contains(&axis) || w.body.input_of.contains_key(&t.id));
-            });
-            if let Some((a, z)) = missing {
-                return Err(self.fail(sc, e.pos, format!("this has only {axis} {a} to {z}, but the layers are {from} to {to}")));
-            }
-            if let Val::Stacked(s) = v {
-                plain = false;
-                if from < s.first || to > s.last() {
-                    return Err(self.fail(sc, e.pos, format!("this has only the layers {} to {}, but the layers are {from} to {to}", s.first, s.last())));
-                }
-            }
-        }
+        let plain = self.layers_there(&others, rest, &axis, (from, to), w)?;
         let returns = g.body.iter().find_map(|s| if let StatementKind::Return { values, .. } = &s.kind { Some(values.len()) } else { None });
         let full = self.sizes.get(&axis) == Some(&(to - from + 1));
         let keep = !self.options.unroll && !w.body.repeated && full && plain && cur.len() == 1 && returns == Some(1);
@@ -145,13 +116,59 @@ impl<'a> Checker<'a> {
                 return Ok(all);
             }
         }
+        self.one_by_one(r, &callee, (from, to), cur, &others, w)
+    }
+
+    fn can_carry(&mut self, cur: &[Val], carried: &[Expr], axis: &String, sc: &Scope) -> Res<()> {
+        for (v, e) in cur.iter().zip(carried) {
+            match v {
+                Val::Tensor(t) if t.axes.contains(axis) => return Err(self.fail(sc, e.pos, format!("a value that goes from layer to layer cannot have the axis {axis}: {}", shape(&t.axes)))),
+                Val::Tensor(_) => {}
+                Val::Unknown => return Err(Reported),
+                _ => {
+                    let p = Problem::error(e.pos, "only tensors go from layer to layer").help("write a ; before the first value that is the same for all layers");
+                    return Err(self.report(p, &sc.calls));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Each layer needs its own entry of everything with this axis. `true` if these are entries of whole inputs, which a loop can read.
+    fn layers_there(&mut self, others: &[Val], rest: &[Expr], axis: &String, (from, to): (usize, usize), w: &Work) -> Res<bool> {
+        let sc = w.scope;
+        let mut plain = true;
+        for (v, e) in others.iter().zip(rest) {
+            let mut missing = None;
+            v.leaves("", &mut |_, t| {
+                let part = t.parts.iter().find(|p| p.0 == *axis).map(|p| p.1);
+                missing = missing.or(part.filter(|p| from < p.0 || to > p.1));
+                plain &= t.parts.is_empty() && (!t.axes.contains(axis) || w.body.input_of.contains_key(&t.id));
+            });
+            if let Some((a, z)) = missing {
+                return Err(self.fail(sc, e.pos, format!("this has only {axis} {a} to {z}, but the layers are {from} to {to}")));
+            }
+            if let Val::Stacked(s) = v {
+                plain = false;
+                if from < s.first || to > s.last() {
+                    return Err(self.fail(sc, e.pos, format!("this has only the layers {} to {}, but the layers are {from} to {to}", s.first, s.last())));
+                }
+            }
+        }
+        Ok(plain)
+    }
+
+    /// Writes out the layers, without a loop.
+    fn one_by_one(&mut self, r: &Repeat, callee: &Callee<'a>, (from, to): (usize, usize), mut cur: Vec<Val>, others: &[Val], w: &mut Work) -> Res<Vec<Val>> {
+        let (sc, pos, function, g) = (w.scope, r.pos, r.function, callee.function);
+        let axis = sc.axis(&r.layers.axis);
         let mut weights = 1;
         others.iter().for_each(|v| v.leaves("", &mut |_, _| weights += 1));
         let (mut results, mut extra): (Vec<Val>, Vec<Vec<Val>>) = (vec![], vec![]);
         for l in from..=to {
             self.spend(weights, sc, pos)?;
             let mut args = cur.clone();
-            for v in &others {
+            for v in others {
                 args.push(match v {
                     Val::Stacked(s) => s.all[l - s.first].clone(),
                     v => v.map("", &mut |_, t| if t.axes.contains(&axis) { self.entry(sc, w.body, t, &axis, l, pos) } else { Ok(t.clone()) })?,
@@ -161,7 +178,7 @@ impl<'a> Checker<'a> {
             let n = w.body.prefixes.entry(prefix.clone()).and_modify(|n| *n += 1).or_insert(1);
             let prefix = if *n == 1 { prefix } else { format!("{prefix}_{n}") };
             let wish = Wish { name: prefix.clone(), claim: Claim::Called };
-            let mut inner = self.inside(&callee, args, prefix + "_", sc)?;
+            let mut inner = self.inside(callee, args, prefix + "_", sc)?;
             inner.layers.push((axis.clone(), l));
             let mut made = self.body(g, w.body, inner, Some(wish))?;
             if made.len() < cur.len() {

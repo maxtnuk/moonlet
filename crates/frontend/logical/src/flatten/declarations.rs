@@ -4,7 +4,7 @@ use super::value::{Tensor, Val};
 use super::{Checker, Reported, Res, MAX_AXES, MAX_GROUPS, MAX_WORK};
 use crate::error::Problem;
 use crate::ops;
-use crate::syntax::{DimSize, ExprKind, File, Function, Ident, ItemKind, Layers, NamedValue, Pos, StatementKind, Type};
+use crate::syntax::{AxisSize, Dim, DimSize, Elem, ExprKind, File, Function, Ident, ItemKind, Layers, NamedValue, Pos, StatementKind, Type};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -35,23 +35,7 @@ impl<'a> Checker<'a> {
             match &i.kind {
                 ItemKind::Dims(all) => {
                     self.has_dims = true;
-                    for d in all {
-                        let a = d.axis.as_str();
-                        match &d.size {
-                            DimSize::Known(n) => drop(self.size(&d.axis, a, *n)),
-                            DimSize::UpTo(n) if !self.known(a) => drop(self.bounds.insert(a.to_string(), *n)),
-                            DimSize::UpTo(n) if self.bounds.get(a) == Some(n) => {}
-                            DimSize::UpTo(n) => {
-                                let before = self.said(a);
-                                self.two_sizes(d.axis.pos, a, &before, &format!("..{n}"));
-                            }
-                            DimSize::Symbolic(s) if !self.sizes.contains_key(a) && !self.bounds.contains_key(a) && self.symbolic.insert(a.to_string()) => self.flat.symbolic.push((a.to_string(), s.clone())),
-                            DimSize::Symbolic(s) => {
-                                let before = self.said(a);
-                                self.two_sizes(d.axis.pos, a, &before, &quoted(s));
-                            }
-                        }
-                    }
+                    all.iter().for_each(|d| self.dim(d));
                 }
                 ItemKind::Params(p) => {
                     if self.groups.insert(p.name.as_str(), p).is_some() {
@@ -103,6 +87,24 @@ impl<'a> Checker<'a> {
         }
         self.work = 0;
     }
+    fn dim(&mut self, d: &Dim) {
+        let a = d.axis.as_str();
+        match &d.size {
+            DimSize::Known(n) => drop(self.size(&d.axis, a, *n)),
+            DimSize::UpTo(n) if !self.known(a) => drop(self.bounds.insert(a.to_string(), *n)),
+            DimSize::UpTo(n) if self.bounds.get(a) == Some(n) => {}
+            DimSize::UpTo(n) => {
+                let before = self.said(a);
+                self.two_sizes(d.axis.pos, a, &before, &format!("..{n}"));
+            }
+            DimSize::Symbolic(s) if !self.sizes.contains_key(a) && !self.bounds.contains_key(a) && self.symbolic.insert(a.to_string()) => self.flat.symbolic.push((a.to_string(), s.clone())),
+            DimSize::Symbolic(s) => {
+                let before = self.said(a);
+                self.two_sizes(d.axis.pos, a, &before, &quoted(s));
+            }
+        }
+    }
+
     fn distinct<'b>(&mut self, names: impl Iterator<Item = &'b Ident>, what: &str) {
         let mut seen = HashSet::new();
         for n in names {
@@ -165,96 +167,101 @@ impl<'a> Checker<'a> {
     /// Its tensors have no index yet.
     pub(super) fn val(&mut self, t: &Type, sc: &Scope, depth: usize) -> Res<Val> {
         match t {
-            Type::Shape(pos, all, elem) => {
-                self.spend(1, sc, *pos)?;
-                if all.len() > MAX_AXES {
-                    return Err(self.fail(sc, *pos, format!("a value can have at most {MAX_AXES} axes")));
-                }
-                let mut axes: Vec<String> = vec![];
-                for a in all {
-                    let here = sc.axis(&a.axis);
-                    if axes.contains(&here) {
-                        return Err(self.fail(sc, a.axis.pos, format!("the axis {here} is twice in one shape")));
-                    }
-                    if !self.known(&here) {
-                        let message = format!("the size of the axis {here} is not known");
-                        if self.has_dims {
-                            let all: Vec<String> = self.sizes.keys().chain(self.bounds.keys()).chain(&self.symbolic).cloned().collect();
-                            return Err(self.unknown(&sc.calls, a.axis.pos, message + ": it is not in a dim line", &here, all.iter().map(|x| x.as_str())));
-                        }
-                        self.warn(a.axis.pos, message);
-                    }
-                    axes.push(here);
-                }
-                let elem = match elem {
-                    Some(e) => {
-                        let stored = self.elem(e, sc)?;
-                        self.can_store(&stored, &axes, "this", e.dtype.pos, sc)?;
-                        Some(stored)
-                    }
-                    None => None,
-                };
-                Ok(Val::Tensor(Tensor { id: usize::MAX, axes, elem, weight: None, parts: vec![] }))
-            }
-            Type::Params { name, axes, elem, over } => {
-                self.spend(1, sc, name.pos)?;
-                let Some(group) = self.groups.get(name.as_str()).copied() else {
-                    let all: Vec<&str> = self.groups.keys().copied().collect();
-                    return Err(self.unknown(&sc.calls, name.pos, format!("there are no params {name}"), name.as_str(), all.into_iter()));
-                };
-                if depth == MAX_GROUPS {
-                    return Err(self.fail(sc, name.pos, format!("params are nested more than {MAX_GROUPS} deep. Does {name} contain itself?")));
-                }
-                let mut inner = sc.clone();
-                if !axes.is_empty() {
-                    let mut m = (*sc.axes).clone();
-                    axes.iter().for_each(|(a, b)| drop(m.insert(a.to_string(), sc.axis(b))));
-                    inner.axes = Rc::new(m);
-                }
-                let over = match over {
-                    Some(l) => {
-                        let (axis, range) = (sc.axis(&l.axis), self.range(l, sc)?);
-                        let all = self.sizes.get(&axis) == Some(&(range.1 - range.0 + 1));
-                        Some((axis, range, all, l))
-                    }
-                    None => None,
-                };
-                let mut fields = vec![];
-                for f in &group.fields {
-                    let mut v = self.val(&f.ty, &inner, depth + 1)?;
-                    self.weights_have_sizes(&f.ty, &v, name, sc)?;
-                    if let Some((axis, range, all, l)) = &over {
-                        v = v.map("", &mut |_, t| {
-                            if t.axes.contains(axis) {
-                                return Err(self.fail(sc, l.axis.pos, format!("the weights in {name} have the axis {axis} already")));
-                            }
-                            let mut t = t.clone();
-                            t.axes.insert(0, axis.clone());
-                            if !all {
-                                t.parts.push((axis.clone(), *range));
-                            }
-                            Ok(t)
-                        })?;
-                    }
-                    if f.names.len() > 1 {
-                        let mut n = 0;
-                        v.leaves("", &mut |_, _| n += 1);
-                        self.spend(n * (f.names.len() - 1), sc, f.names[0].pos)?;
-                    }
-                    fields.extend(f.names.iter().map(|n| (n.to_string(), v.clone())));
-                }
-                let group = Val::Group(Rc::new(fields));
-                let Some(e) = elem else { return Ok(group) };
-                let stored = self.elem(e, sc)?;
-                group.map(name.as_str(), &mut |path, t| {
-                    if t.elem.is_none() {
-                        self.can_store(&stored, &t.axes, path, e.dtype.pos, sc)?;
-                    }
-                    Ok(Tensor { elem: t.elem.clone().or(Some(stored.clone())), ..t.clone() })
-                })
-            }
+            Type::Shape(pos, all, elem) => self.tensor_said(*pos, all, elem.as_ref(), sc),
+            Type::Params { name, axes, elem, over } => self.weights_said(name, axes, elem.as_ref(), over.as_ref(), sc, depth),
         }
     }
+
+    fn tensor_said(&mut self, pos: Pos, all: &[AxisSize], elem: Option<&Elem>, sc: &Scope) -> Res<Val> {
+        self.spend(1, sc, pos)?;
+        if all.len() > MAX_AXES {
+            return Err(self.fail(sc, pos, format!("a value can have at most {MAX_AXES} axes")));
+        }
+        let mut axes: Vec<String> = vec![];
+        for a in all {
+            let here = sc.axis(&a.axis);
+            if axes.contains(&here) {
+                return Err(self.fail(sc, a.axis.pos, format!("the axis {here} is twice in one shape")));
+            }
+            if !self.known(&here) {
+                let message = format!("the size of the axis {here} is not known");
+                if self.has_dims {
+                    let all: Vec<String> = self.sizes.keys().chain(self.bounds.keys()).chain(&self.symbolic).cloned().collect();
+                    return Err(self.unknown(&sc.calls, a.axis.pos, message + ": it is not in a dim line", &here, all.iter().map(|x| x.as_str())));
+                }
+                self.warn(a.axis.pos, message);
+            }
+            axes.push(here);
+        }
+        let elem = match elem {
+            Some(e) => {
+                let stored = self.elem(e, sc)?;
+                self.can_store(&stored, &axes, "this", e.dtype.pos, sc)?;
+                Some(stored)
+            }
+            None => None,
+        };
+        Ok(Val::Tensor(Tensor { id: usize::MAX, axes, elem, weight: None, parts: vec![] }))
+    }
+
+    fn weights_said(&mut self, name: &Ident, axes: &[(Ident, Ident)], elem: Option<&Elem>, over: Option<&Layers>, sc: &Scope, depth: usize) -> Res<Val> {
+        self.spend(1, sc, name.pos)?;
+        let Some(group) = self.groups.get(name.as_str()).copied() else {
+            let all: Vec<&str> = self.groups.keys().copied().collect();
+            return Err(self.unknown(&sc.calls, name.pos, format!("there are no params {name}"), name.as_str(), all.into_iter()));
+        };
+        if depth == MAX_GROUPS {
+            return Err(self.fail(sc, name.pos, format!("params are nested more than {MAX_GROUPS} deep. Does {name} contain itself?")));
+        }
+        let mut inner = sc.clone();
+        if !axes.is_empty() {
+            let mut m = (*sc.axes).clone();
+            axes.iter().for_each(|(a, b)| drop(m.insert(a.to_string(), sc.axis(b))));
+            inner.axes = Rc::new(m);
+        }
+        let over = match over {
+            Some(l) => {
+                let (axis, range) = (sc.axis(&l.axis), self.range(l, sc)?);
+                let all = self.sizes.get(&axis) == Some(&(range.1 - range.0 + 1));
+                Some((axis, range, all, l))
+            }
+            None => None,
+        };
+        let mut fields = vec![];
+        for f in &group.fields {
+            let mut v = self.val(&f.ty, &inner, depth + 1)?;
+            self.weights_have_sizes(&f.ty, &v, name, sc)?;
+            if let Some((axis, range, all, l)) = &over {
+                v = v.map("", &mut |_, t| {
+                    if t.axes.contains(axis) {
+                        return Err(self.fail(sc, l.axis.pos, format!("the weights in {name} have the axis {axis} already")));
+                    }
+                    let mut t = t.clone();
+                    t.axes.insert(0, axis.clone());
+                    if !all {
+                        t.parts.push((axis.clone(), *range));
+                    }
+                    Ok(t)
+                })?;
+            }
+            if f.names.len() > 1 {
+                let mut n = 0;
+                v.leaves("", &mut |_, _| n += 1);
+                self.spend(n * (f.names.len() - 1), sc, f.names[0].pos)?;
+            }
+            fields.extend(f.names.iter().map(|n| (n.to_string(), v.clone())));
+        }
+        let group = Val::Group(Rc::new(fields));
+        let Some(e) = elem else { return Ok(group) };
+        let stored = self.elem(e, sc)?;
+        group.map(name.as_str(), &mut |path, t| {
+            if t.elem.is_none() {
+                self.can_store(&stored, &t.axes, path, e.dtype.pos, sc)?;
+            }
+            Ok(Tensor { elem: t.elem.clone().or(Some(stored.clone())), ..t.clone() })
+        })
+    }
+
     /// Weights are the same in every run, so none of their axes can have only an upper bound.
     fn weights_have_sizes(&mut self, ty: &Type, v: &Val, group: &Ident, sc: &Scope) -> Res<()> {
         let (Type::Shape(pos, all, _), Val::Tensor(t)) = (ty, v) else { return Ok(()) };
