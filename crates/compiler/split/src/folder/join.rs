@@ -5,7 +5,7 @@ use crate::devices::Layout;
 use crate::{DeviceProgram, Error, Files, Fingerprint, DeviceList, Values, DEVICES, PROGRAM, SYSTEM};
 use moonlet::{ops, InstrRef, Placed, Program, Section, SystemFile, ValueName};
 use moonlet::ops::{Instructions, Kind};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Checks the files of a run folder and returns the system text, if the device programs together give it.
 ///
@@ -55,9 +55,9 @@ impl Layout {
         Ok(())
     }
 
-    /// By their names in the device list. Whether their lines are right is not known yet.
-    fn programs<'f>(&self, files: &'f Files, source: Fingerprint, list: &DeviceList, known: &Instructions) -> Result<HashMap<&'f str, DeviceProgram>, Error> {
-        let mut programs: HashMap<&str, DeviceProgram> = HashMap::new();
+    /// By their names in the device list, in order: of two mistakes always the same one is reported. Whether their lines are right is not known yet.
+    fn programs<'f>(&self, files: &'f Files, source: Fingerprint, list: &DeviceList, known: &Instructions) -> Result<BTreeMap<&'f str, DeviceProgram>, Error> {
+        let mut programs: BTreeMap<&str, DeviceProgram> = BTreeMap::new();
         for (file, text) in files {
             let Some(name) = file.strip_suffix(PROGRAM) else { continue };
             let p = DeviceProgram::parse_with(file, text, known)?;
