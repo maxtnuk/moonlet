@@ -83,6 +83,18 @@ impl Program {
             all.push(match (self.tables.last(id), &e.reads[..]) {
                 // the last cell stays the last one, whatever the shape. The run does not say which dimension is rotated
                 (Some(n), _) => self.axes(id).iter().filter_map(|a| halves(a.0)).all(|d| self.tables.last_but(id, d) == Some(n)).then_some([n; CELLS]),
+                // nothing is known of the numbers that a function gives, but the same ones come from the same arguments. In any order, since it could be a sum
+                (None, reads) if self.functions.contains(&e.op) => {
+                    let mut seed = reads.to_vec();
+                    seed.sort_unstable();
+                    let same = |f: &Expr| {
+                        let mut own = f.reads.clone();
+                        own.sort_unstable();
+                        (&f.op, &f.attrs, f.result, &own) == (&e.op, &e.attrs, e.result, &seed)
+                    };
+                    let first = self.whole.all().iter().position(same).expect("it is one itself");
+                    Some(random(first, self.axes(id).iter().any(|a| halves(a.0).is_some())))
+                }
                 (None, []) if e.op == "input" => Some(random(id, self.axes(id).iter().any(|a| halves(a.0).is_some()))),
                 (None, [x, more @ ..]) if e.result == 0 => all[*x].and_then(|x| {
                     let over = attrs.clone().any(|a| halves(a).is_some());

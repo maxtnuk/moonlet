@@ -40,6 +40,9 @@ use std::fmt;
 pub enum Answer {
     /// Every rank computed its result as the system says, with the same communication and no other. With what is good to know.
     Matches(Vec<String>),
+    /// The same, if these hold: that a function of the run computes what the instruction does for which the program says that it stands. Its inside
+    /// is not compared. Then what is good to know, with how the function was called.
+    MatchesIf(Vec<String>, Vec<String>),
     /// A rank does something that the system does not say. The values can be the same by chance.
     Different(Vec<Finding>),
     /// Something is not understood, which is said here, but every result has the cells of the system for a few random inputs. That is no proof.
@@ -72,7 +75,9 @@ impl fmt::Display for Finding {
 /// `known` are the instructions of the system.
 pub fn follow(system: &System, logs: &[(String, String)], known: &Instructions) -> Result<Answer, Error> {
     let program = system::Program::of(system, known)?;
-    run::Run::new(&program, log::Log::all(logs, program.devices)?).answer()
+    let logs = log::Log::all(logs, program.devices)?;
+    let program = program.with_functions(&logs);
+    run::Run::new(&program, logs).answer()
 }
 
 /// Runs the Rust example of the README.

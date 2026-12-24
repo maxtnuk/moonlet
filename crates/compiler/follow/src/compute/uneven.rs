@@ -526,7 +526,7 @@ mod tests {
         };
         let text = |f: Vec<crate::Finding>| f[0].text.clone();
         match follow(&system, &[log(0), log(1)], &moonlet::ops::known()).unwrap() {
-            Answer::Matches(_) => "matches".into(),
+            Answer::Matches(_) | Answer::MatchesIf(..) => "matches".into(),
             Answer::Different(f) => format!("different: {}", text(f)),
             Answer::LooksEqual(f) => format!("looks equal: {}", text(f)),
             Answer::Unclear(f) => format!("unclear: {}", text(f)),
@@ -692,7 +692,7 @@ mod tests {
                 aten::_scaled_dot_product_flash_attention_for_cpu(query=%3, key=%{key}, value=%{value}, {hidden}, scale=none) -> [%9:float32[2,{n},4]&9, %10:float32[]&10] @ f.py:2\nresult %9 @ f.py:3\nfinished\n", a + n, a + n))
         };
         match follow(&moonlet::System::parse("s", system).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap() {
-            Answer::Matches(_) => "matches",
+            Answer::Matches(_) | Answer::MatchesIf(..) => "matches",
             Answer::Different(_) => "different",
             Answer::LooksEqual(_) => "looks equal",
             Answer::Unclear(_) => "unclear",
@@ -709,7 +709,7 @@ mod tests {
         let log = |r: usize| (format!("rank{r}.log"), format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[5,4]&0 at [0,0]\ninput w %1:float32[4]&1 at [0]\ninput v %2:float32[4,4]&2 at [0,0]\naten::slice(self=%0, dim=0, start={}, end={}, step=1) -> %3:float32[{n},4]&0 @ f.py:1\n\
             aten::addmm(self={bias}, mat1=%3, mat2=%2, beta=1, alpha=1) -> %9:float32[{n},4]&9 @ f.py:2\nresult %9 @ f.py:3\nfinished\n", 3 * r, 3 + 2 * r, n = 3 - r));
         match follow(&moonlet::System::parse("s", system).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap() {
-            Answer::Matches(_) => "matches".into(),
+            Answer::Matches(_) | Answer::MatchesIf(..) => "matches".into(),
             Answer::Different(f) => format!("different: {}", f[0]),
             Answer::LooksEqual(_) => "looks equal".into(),
             Answer::Unclear(_) => "unclear".into(),
@@ -729,7 +729,7 @@ mod tests {
         };
         let system = moonlet::System::parse("s", &system).unwrap();
         match follow(&system, &of.iter().enumerate().map(log).collect::<Vec<_>>(), &moonlet::ops::known()).unwrap() {
-            Answer::Matches(_) => "matches".into(),
+            Answer::Matches(_) | Answer::MatchesIf(..) => "matches".into(),
             Answer::Different(f) => format!("different: {}", f[0]),
             Answer::LooksEqual(_) => "looks equal".into(),
             Answer::Unclear(_) => "unclear".into(),

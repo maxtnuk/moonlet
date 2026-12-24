@@ -151,7 +151,7 @@ program
                 aten::gt(self=%5, other=%4) -> %6:bool[{n},{all}]&6 @ f.py:1\n{lines}result %30 @ f.py:3\nfinished\n", from + n))
         };
         match follow(&moonlet::System::parse("s", &system).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap() {
-            Answer::Matches(_) => "matches",
+            Answer::Matches(_) | Answer::MatchesIf(..) => "matches",
             Answer::Different(_) => "different",
             Answer::LooksEqual(_) => "looks equal",
             Answer::Unclear(_) => "unclear",

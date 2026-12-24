@@ -439,7 +439,7 @@ mod tests {
         }).collect();
         let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:{float}[6]&0 at [0]\n{steps}result %9 @ f.py:2\nfinished\n");
         match follow(&system, &[("rank0.log".into(), log)], &moonlet::ops::known()).unwrap() {
-            Answer::Matches(_) => "matches",
+            Answer::Matches(_) | Answer::MatchesIf(..) => "matches",
             Answer::Different(_) => "different",
             Answer::LooksEqual(_) => "looks equal",
             Answer::Unclear(_) => "unclear",
@@ -469,7 +469,7 @@ mod tests {
 
     fn word(a: &Answer) -> &'static str {
         match a {
-            Answer::Matches(_) => "matches",
+            Answer::Matches(_) | Answer::MatchesIf(..) => "matches",
             Answer::Different(_) => "different",
             Answer::LooksEqual(_) => "looks equal",
             Answer::Unclear(_) => "unclear",

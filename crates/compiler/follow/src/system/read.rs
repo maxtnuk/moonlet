@@ -8,6 +8,7 @@ use moonlet_split::{DeviceProgram, RunPlan};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use crate::Error;
 use crate::cells::number::number_of;
+use crate::log::Log;
 use crate::piece::digit::{Digit, Fixed};
 use crate::system::{Exchange, Moves, Program};
 use crate::system::chains::Chains;
@@ -15,7 +16,7 @@ use crate::system::points::blind;
 use crate::system::tables::Tables;
 use crate::system::windows;
 
-/// Operations of which it is known here what PyTorch calls them. If a system has another one, a run can write it out in a way that
+/// Instructions of which it is known here what PyTorch calls them. If a system has another one, a run can write it out in a way that
 /// is not in the system, and still be right.
 ///
 /// `top_k` is the name that files gave to `topk` before it was a standard instruction.
@@ -46,7 +47,9 @@ impl Program {
             padded: HashMap::new(),
             exchanges: vec![],
             returns: vec![],
-            understood: whole.all().iter().all(|e| UNDERSTOOD.contains(&e.op.as_str())) && !infinite,
+            lines: vec![],
+            understood: !infinite,
+            functions: BTreeSet::new(),
             infinite,
             has_numbers: false,
             chains: Chains::of(whole.all()),
@@ -86,6 +89,7 @@ impl Program {
                 let id = p.whole.value(&i.out.name).expect("every value of a system is an expression");
                 p.padded.entry(id).or_default().push(i.out.ty.clone());
             }
+            p.add_line(i);
             let moves = match (i.op.kind(), i.op.mnemonic()) {
                 (Kind::Load { source, .. }, _) => {
                     let id = p.whole.value(&i.out.name).expect("a load is an expression");
@@ -125,15 +129,8 @@ impl Program {
         p.views = p.all_views();
         p.tables = Tables::of(&p);
         p.windows = windows::all(&p);
-        p.understood &= p.tables.complete;
-        p.points = match p.all_halves() {
-            Some(halves) => {
-                p.halves = halves;
-                p.all_points()
-            }
-            None => vec![None; p.whole.all().len()],
-        };
-        p.blind = blind(p.whole.all(), &p.points);
+        p.understood &= p.tables.complete && p.others().is_empty();
+        p.set_points();
         for e in p.whole.all() {
             p.parted.push(matches!(e.op.as_str(), "cut" | "join") || e.reads.iter().any(|r| p.parted[*r]));
         }
@@ -142,5 +139,33 @@ impl Program {
             p.own[k] = all.into_iter().flatten().collect();
         }
         Ok(p)
+    }
+
+    /// The instructions of which it is not known here what PyTorch calls them.
+    fn others(&self) -> BTreeSet<String> {
+        self.whole.all().iter().map(|e| &e.op).filter(|op| !UNDERSTOOD.contains(&op.as_str())).cloned().collect()
+    }
+
+    /// With functions of the run that stand for instructions. If a rank calls one for every line, no line is left that it could write out.
+    pub(crate) fn with_functions(mut self, logs: &[Log]) -> Program {
+        let lines = |op: &str, k: usize| self.lines_of(op, k);
+        let all = |op: &String| self.lines.iter().any(|l| l.op == *op) && logs.iter().all(|l| l.calls_of(op) >= lines(op, l.rank).max(1));
+        let others = self.others();
+        let functions: BTreeSet<String> = others.iter().filter(|op| all(op)).cloned().collect();
+        self.understood |= !self.infinite && self.tables.complete && functions == others;
+        self.functions = functions;
+        self.set_points();
+        self
+    }
+
+    fn set_points(&mut self) {
+        self.points = match self.all_halves() {
+            Some(halves) => {
+                self.halves = halves;
+                self.all_points()
+            }
+            None => vec![None; self.whole.all().len()],
+        };
+        self.blind = blind(self.whole.all(), &self.points);
     }
 }

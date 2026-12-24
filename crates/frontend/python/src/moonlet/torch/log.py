@@ -5,7 +5,7 @@ import sys
 import warnings
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
-from types import TracebackType
+from types import FrameType, TracebackType
 from typing import Any, Self, TextIO
 
 import torch
@@ -16,6 +16,7 @@ from moonlet._log_names import dimension
 
 from . import shards
 from .inputs import KINDS, Inputs, parts, save
+from .ops import Ops, Stated
 from .tensors import Tensors
 
 _COLLECTIVES = ("c10d", "_c10d_functional", "_c10d_functional_autograd")
@@ -34,6 +35,10 @@ class Log(TorchDispatchMode):
     axes of the tensor, which are needed if two of them have the same size, or if two are one dimension: `"q[heads·hd, hidden]"`. `{layer}` is any number: `"layers.{layer}.up.weight": "layers_up"`
     is `layers_up@0` for layer 0, as in the system. Of a weight with several names, the one in `names` counts, or else the first.
 
+    `ops` are functions that stand for one instruction of the system, whose inside is not compared: `{"delta_rule": chunk_gated_delta_rule}`
+    for a model with `op delta_rule query{*, tok, kd}, … -> {*, tok, vd}`. Its operands have the names of the arguments. If the sizes do not
+    say which axes the result has, it is `(chunk_gated_delta_rule, "[1, tok, heads·per, vd]")`. The answer is then `matches, if …`.
+
     One log is one call. The log changes nothing that the model computes or sends, and takes its hooks away at the end.
     """
 
@@ -46,12 +51,14 @@ class Log(TorchDispatchMode):
         *,
         names: Mapping[str, str] | None = None,
         cells: bool = False,
+        ops: Mapping[str, Stated] | None = None,
     ) -> None:
         super().__init__()
         if model is not None and not isinstance(model, torch.nn.Module):
             raise TypeError(f"the model must be a torch.nn.Module, and this is a {type(model).__name__}. `log.call(f, …)` is for functions")
         self._model = model
         self._inputs = Inputs(model, names or {})
+        self._ops = Ops(ops or {})
         self._tensors = Tensors()
         self._hooks: list[Any] = []
         self._depth = 0
@@ -156,6 +163,7 @@ class Log(TorchDispatchMode):
         self._path.mkdir(parents=True, exist_ok=True)
         self._file = open(self._path / f"rank{rank}.log", "w", encoding="utf-8")
         self._write(f"moonlet log 1\ntorch {torch.__version__}\nrank {rank} of {ranks}")
+        self._ops.begin(self._write, self._value, self._place)
         Log._open = self
         self._patch()
         if self._model is not None:
@@ -178,6 +186,7 @@ class Log(TorchDispatchMode):
 
     def __exit__(self, kind: type[BaseException] | None, error: BaseException | None, trace: TracebackType | None) -> None:
         super().__exit__(kind, error, trace)
+        self._ops.end()
         for hook in self._hooks:
             hook.remove()
         self._hooks.clear()
@@ -297,12 +306,12 @@ class Log(TorchDispatchMode):
                 yield a, a.default_value
 
     @staticmethod
-    def _place() -> str:
+    def _place(f: FrameType | None = None) -> str:
         def own(file: str) -> bool:
             library = file.startswith((_TORCH, "<")) or file.startswith(_PYTHON) and "site-packages" not in file
             return not library and os.path.dirname(os.path.abspath(file)) != _HERE
 
-        f = sys._getframe(1)
+        f = f or sys._getframe(1)
         while f is not None and not own(f.f_code.co_filename):
             f = f.f_back
         return f"{os.path.basename(f.f_code.co_filename)}:{f.f_lineno}" if f else "?"

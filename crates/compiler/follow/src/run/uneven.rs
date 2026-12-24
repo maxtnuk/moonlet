@@ -211,7 +211,7 @@ mod tests {
             (format!("{r}"), text)
         };
         match follow(&moonlet::System::parse("s", &system).unwrap(), &[log(0), log(1), log(2), log(3)], &moonlet::ops::known()).unwrap() {
-            Answer::Matches(_) => "matches",
+            Answer::Matches(_) | Answer::MatchesIf(..) => "matches",
             Answer::Different(_) => "different",
             Answer::LooksEqual(_) => "looks equal",
             Answer::Unclear(_) => "unclear",
@@ -309,7 +309,7 @@ mod tests {
             (format!("{r}"), text)
         };
         match follow(&moonlet::System::parse("s", &system).unwrap(), &[log(0), log(1), log(2), log(3)], &moonlet::ops::known()).unwrap() {
-            Answer::Matches(_) => "matches",
+            Answer::Matches(_) | Answer::MatchesIf(..) => "matches",
             Answer::Different(_) => "different",
             Answer::LooksEqual(_) => "looks equal",
             Answer::Unclear(_) => "unclear",

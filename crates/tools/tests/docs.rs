@@ -43,7 +43,7 @@ fn pages() -> Vec<(PathBuf, PathBuf)> {
     let docs = files(&root.join("docs"), &[".md"]);
     let mut all: Vec<_> = [root.join("README.md")].into_iter().chain(docs).map(|p| (p, root.clone())).collect();
     all.extend(["crates/frontend/logical", "crates/compiler/compile"].map(|c| (root.join(c).join("README.md"), root.join(c))));
-    all.extend(["crates/tools", "examples/reported-bugs", "examples/linear-attention", "examples/llama-mlp", "examples/moe"].map(|c| (root.join(c).join("README.md"), root.clone())));
+    all.extend(["crates/tools", "examples/reported-bugs", "examples/linear-attention", "examples/llama-mlp", "examples/moe", "examples/decayed-sum"].map(|c| (root.join(c).join("README.md"), root.clone())));
     all
 }
 
@@ -237,8 +237,8 @@ fn pytorch_runs_the_llama_example() {
     let root = root();
     let example = root.join("examples/llama-mlp");
     let bash = |p: &str| read(&root.join(p)).split("```bash\n").skip(1).map(|b| b.split("```").next().unwrap().to_string()).collect::<Vec<_>>();
-    let (again, page) = (bash("examples/llama-mlp/README.md"), bash("docs/pytorch.md"));
-    assert_eq!((again.len(), page.len()), (1, 2));
+    let (again, page, function) = (bash("examples/llama-mlp/README.md"), bash("docs/pytorch.md"), bash("docs/pytorch/function.md"));
+    assert_eq!((again.len(), page.len(), function.len()), (1, 2, 1));
 
     let dir = folder("docs-pytorch");
     for f in ["examples", "skills"] {
@@ -248,7 +248,7 @@ fn pytorch_runs_the_llama_example() {
     std::fs::create_dir_all(dir.join("python/moonlet")).unwrap();
     std::fs::write(dir.join("python/moonlet/__init__.py"), format!("__path__ = [{:?}]\n", root.join("crates/frontend/python/src/moonlet"))).unwrap();
     // each command has to succeed, which a page need not say
-    let script = format!("set -e\n{}\necho follow:\n{}\n{}", again[0], page[0], page[1]);
+    let script = format!("set -e\n{}\n{}\necho follow:\n{}\n{}", function[0], again[0], page[0], page[1]);
     let path = format!("{}:{}", Path::new(MOONLET).parent().unwrap().display(), std::env::var("PATH").unwrap());
     let mut shell = Command::new("bash");
     shell.args(["-c", &script]).current_dir(&dir).env("PATH", path).env("PYTHONPATH", dir.join("python"));
@@ -273,12 +273,11 @@ fn pytorch_runs_the_llama_example() {
 
 /// What is shown of the Python files must be in them.
 #[test]
-fn python_of_the_llama_example() {
-    let folder = root().join("examples/llama-mlp");
-    let sources: String = files(&folder, &[".py"]).iter().map(|p| read(p)).collect();
-    let pages = [root().join("docs/pytorch.md"), root().join("README.md")].map(|p| read(&p));
+fn python_of_the_examples() {
+    let sources: String = ["llama-mlp", "decayed-sum"].iter().flat_map(|d| files(&root().join("examples").join(d), &[".py"])).map(|p| read(&p)).collect();
+    let pages = ["docs/pytorch.md", "docs/pytorch/function.md", "README.md"].map(|p| read(&root().join(p)));
     let shown: Vec<&str> = pages.iter().flat_map(|p| p.split("```python\n").skip(1)).map(|p| p.split("```").next().unwrap()).collect();
-    assert_eq!(shown.len(), 4);
+    assert_eq!(shown.len(), 6);
     shown.iter().for_each(|s| assert!(sources.contains(s), "in no file:\n{s}"));
 }
 

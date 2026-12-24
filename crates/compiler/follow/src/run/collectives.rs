@@ -54,6 +54,9 @@ impl<'a> Run<'a> {
         let operands = s.call.args.iter().flat_map(|(_, a)| a.tensors());
         let terms: Vec<_> = operands.filter_map(|(t, _)| if let Some(Step::Terms(terms)) = self.ranks[r].step(t) { Some(terms) } else { None }).collect();
         terms.iter().for_each(|x| self.parts_unknown(r, x, &s.call.op, &s.call.place));
+        if let Some(e) = self.inside_of(r) {
+            (s.given, s.step, s.node) = (Err(e), None, None);
+        }
         let message = s.message();
         if let (Some((sends, ..)), [t]) = (message, &s.call.tensors("tensors")[..]) {
             (s.moves, s.sent) = (Some(Moves::Send), Some(t.clone()));

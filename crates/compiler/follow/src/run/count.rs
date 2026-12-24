@@ -127,7 +127,7 @@ program
         };
         let found = follow(&moonlet::System::parse("s", &system).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap();
         let (answer, all) = match &found {
-            Answer::Matches(_) => ("matches", String::new()),
+            Answer::Matches(_) | Answer::MatchesIf(..) => ("matches", String::new()),
             Answer::Different(all) => ("different", format!("{all:?}")),
             Answer::LooksEqual(all) => ("looks equal", format!("{all:?}")),
             Answer::Unclear(all) => ("unclear", format!("{all:?}")),
@@ -154,7 +154,7 @@ program
             (format!("rank{r}.log"), format!("moonlet log 1\ntorch 2.16.0\nrank {r} of 2\n{inputs}{run}{}result %9 @ f.py:20\nfinished\n", unknown(9, "float32[6]")))
         };
         let (answer, found) = match follow(&System::parse("s", SYSTEM).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap() {
-            Answer::Matches(_) => ("matches", vec![]),
+            Answer::Matches(_) | Answer::MatchesIf(..) => ("matches", vec![]),
             Answer::Different(f) => ("different", f),
             Answer::LooksEqual(f) => ("looks equal", f),
             Answer::Unclear(f) => ("unclear", f),

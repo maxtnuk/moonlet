@@ -10,6 +10,8 @@ Each rank writes `rank<k>.log`, a line for each thing that happens, and at once,
 | `aten::lift_fresh(self=%3:float32[]&3, value=0.5) -> %3 @ f.py:9` | `torch.tensor(0.5)`. The number is written if the tensor has one cell and is on the CPU |
 | `begin 0 c10d::allreduce_(…) group 0 [0,1] reduce sum @ f.py:10` | a collective starts: its number, the name of the group, its ranks in order. ` strides %2=[6,1]` before the `@` is for tensors that are not contiguous |
 | `began 0 -> …`, `waited 0`, `asked 0 is_completed` | the call came back; `wait()` came back; the program asked in another way |
+| `op rule f model.py:3 [tok, h]` | in the head: the function `f` stands for the instruction `rule`. The axes are there if the program says them |
+| `call 0 op::rule(q=%1, n=64) @ f.py:9`, `called 0 -> [%4]` | the function is called, and what it returned, or `called 0 raised`. The lines in between are its inside |
 | `result %2 @ matmul.py:28` | what the system returns, and the line that says so |
 | `finished`, `stopped <error>` | the end; without it, the process was killed |
 

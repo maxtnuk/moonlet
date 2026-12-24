@@ -13,6 +13,7 @@
     - [The answers](pytorch/answers.md)
     - [Exchanges and their order](pytorch/exchanges.md)
     - [Names of inputs and weights](pytorch/names.md)
+    - [A function in another form](pytorch/function.md)
     - [The log](pytorch/log.md)
 - [Running](running.md)
     - [Devices that run together](running/devices.md)

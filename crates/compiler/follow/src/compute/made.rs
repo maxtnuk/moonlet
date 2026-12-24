@@ -331,7 +331,7 @@ program
         // each tensor has memory of its own
         let log = log.lines().enumerate().map(|(k, l)| if l.contains("-> %") && !l.contains('&') { l.replacen(" @", &format!("&{k} @"), 1) + "\n" } else { format!("{l}\n") }).collect::<String>();
         match crate::follow(&moonlet::System::parse("s", SYSTEM).unwrap(), &[("r".into(), log)], &moonlet::ops::known()).unwrap() {
-            crate::Answer::Matches(_) => "matches",
+            crate::Answer::Matches(_) | crate::Answer::MatchesIf(..) => "matches",
             crate::Answer::Different(_) => "different",
             crate::Answer::LooksEqual(_) => "looks equal",
             crate::Answer::Unclear(_) => "unclear",
@@ -420,7 +420,7 @@ program
                 (format!("rank{r}.log"), format!("moonlet log 1\nrank {r} of {ranks}\ninput x %0:float32[5,5]&0 at [0,0]\naten::slice(self=%0, dim=0, start={from}, end={to}, step=1) -> %1:float32[{n},5]&0 @ f.py:1\n{lines}{end}result %10 @ f.py:3\nfinished\n"))
             };
             match crate::follow(&moonlet::System::parse("s", &system).unwrap(), &(0..ranks).map(log).collect::<Vec<_>>(), &moonlet::ops::known()).unwrap() {
-                crate::Answer::Matches(_) => "matches",
+                crate::Answer::Matches(_) | crate::Answer::MatchesIf(..) => "matches",
                 crate::Answer::Different(_) => "different",
                 crate::Answer::LooksEqual(_) => "looks equal",
                 crate::Answer::Unclear(_) => "unclear",
@@ -491,7 +491,7 @@ program
   chip:e4: silu m[tok, t] → y : {{tok:3, t:{n}}} f32  after(chip:e3)\n  return y\n");
         let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[3,{n}]&0\naten::silu(self=%0) -> %1:float32[3,{n}]&1 @ f.py:1\nresult %1 @ f.py:2\nfinished\n");
         match crate::follow(&moonlet::System::parse("s", &system).unwrap(), &[("r".into(), log)], &moonlet::ops::known()).unwrap() {
-            crate::Answer::Matches(_) => "matches",
+            crate::Answer::Matches(_) | crate::Answer::MatchesIf(..) => "matches",
             crate::Answer::Different(_) => "different",
             crate::Answer::LooksEqual(_) => "looks equal",
             crate::Answer::Unclear(_) => "unclear",
@@ -507,7 +507,7 @@ program
         let ops: String = run.iter().map(|l| format!("aten::{l} @ f.py:1\n")).collect();
         let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[3,4]&0\ninput f %1:float32[2]&1\ninput w %2:float32[5,4]&2\n{ops}result %9 @ f.py:3\nfinished\n");
         match crate::follow(&moonlet::System::parse("s", &format!("{system}  return {y}\n")).unwrap(), &[("r".into(), log)], &moonlet::ops::known()).unwrap() {
-            crate::Answer::Matches(_) => "matches",
+            crate::Answer::Matches(_) | crate::Answer::MatchesIf(..) => "matches",
             crate::Answer::Different(_) => "different",
             crate::Answer::LooksEqual(_) => "looks equal",
             crate::Answer::Unclear(_) => "unclear",

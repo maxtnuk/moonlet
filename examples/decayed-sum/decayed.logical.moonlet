@@ -1,0 +1,7 @@
+step(y : {h:6}, x : {h}, rate : {h}):
+  y = y * rate + x
+  return y, y * 1
+
+decayed(x : {tok:8, h:6}, rate : {h}):
+  last, all = repeat step over tok (x[tok=0] * 0 ; x, rate)
+  return all

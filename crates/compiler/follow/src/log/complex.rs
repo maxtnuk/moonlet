@@ -22,8 +22,8 @@ impl Log {
             match e {
                 Event::Input { tensor, .. } | Event::Result { tensor, .. } => vec![tensor.clone()],
                 Event::Op { call, out } => call.args.iter().map(|a| &a.1).chain([out]).flat_map(|a| a.tensors()).map(|t| t.0.clone()).collect(),
-                Event::Begin { call, .. } => call.args.iter().flat_map(|a| a.1.tensors()).map(|t| t.0.clone()).collect(),
-                Event::Began { out, .. } => out.tensors().into_iter().map(|t| t.0.clone()).collect(),
+                Event::Begin { call, .. } | Event::Call { call } => call.args.iter().flat_map(|a| a.1.tensors()).map(|t| t.0.clone()).collect(),
+                Event::Began { out, .. } | Event::Called { out: Some(out) } => out.tensors().into_iter().map(|t| t.0.clone()).collect(),
                 _ => vec![],
             }
         };
@@ -81,6 +81,11 @@ impl Writer {
                 let and = |of: Option<Vec<usize>>, n| of.map(|all| [all, vec![n]].concat());
                 self.events.push(Event::Input { name, tensor: Rc::new(tensor.real()), start: and(start, 0), whole: and(whole, 2), axes });
             }
+            Event::Call { call } => {
+                let args = call.args.iter().map(|(n, a)| (n.clone(), a.mapped(&|t| t.real()))).collect();
+                self.events.push(Event::Call { call: Call { args, ..call } });
+            }
+            Event::Called { out: Some(out) } => self.events.push(Event::Called { out: Some(out.mapped(&|t| t.real())) }),
             Event::Result { tensor, place } => self.events.push(Event::Result { tensor: Rc::new(tensor.real()), place }),
             e => self.events.push(e),
         }
@@ -292,7 +297,7 @@ result %10 @ f.py:5
 finished
 ");
         match crate::follow(&moonlet::System::parse("s", SYSTEM).unwrap(), &[("r".into(), log)], &moonlet::ops::known()).unwrap() {
-            crate::Answer::Matches(_) => "matches",
+            crate::Answer::Matches(_) | crate::Answer::MatchesIf(..) => "matches",
             crate::Answer::Different(_) => "different",
             crate::Answer::LooksEqual(_) => "looks equal",
             crate::Answer::Unclear(_) => "unclear",

@@ -1,8 +1,10 @@
 //! What one rank wrote down while it ran. `moonlet.torch` writes it, and its documentation describes the lines.
 //!
-//! [`parse`] reads the text, [`complex`] writes complex numbers as pairs of real ones, and [`views`] keeps which tensors share their memory.
+//! [`parse`] reads the text, [`complex`] writes complex numbers as pairs of real ones, [`views`] keeps which tensors share their memory, and
+//! [`ops`] has the functions that stand for one instruction.
 
 mod complex;
+pub(crate) mod ops;
 pub(crate) mod parse;
 pub(crate) mod views;
 
@@ -14,6 +16,8 @@ use crate::Error;
 pub(crate) struct Log {
     pub(crate) rank: usize,
     pub(crate) ranks: usize,
+    /// The functions that stand for one instruction, by its name.
+    pub(crate) stands: Vec<ops::Stand>,
     pub(crate) events: Vec<Event>,
 }
 
@@ -180,6 +184,10 @@ pub(crate) enum Event {
     Waited { work: usize },
     /// The program asked in another way than `wait` whether the work is done.
     Asked { work: usize, how: String },
+    /// A function that stands for one instruction begins. What follows is its inside, until it is `Called`.
+    Call { call: Call },
+    /// `None`: it raised an error, or gave nothing.
+    Called { out: Option<Arg> },
     /// The place is empty in a log that was written before the line had one.
     Result { tensor: Rc<Tensor>, place: String },
     Stopped { error: String },

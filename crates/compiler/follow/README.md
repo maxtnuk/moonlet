@@ -73,6 +73,7 @@ Of the operations that PyTorch does:
 ## The answers
 
 - **`Matches`** means that every rank computed its result as the system says, with the same communication and no other. An exchange can be [of another kind](#an-exchange-of-another-kind); a note says so.
+- **`MatchesIf`** is the same on conditions, which it has as text: that a function of the program computes what an instruction of the system does. The program names it with `ops=`. The inside of such a function is not compared, but it may not read, write or send anything besides its arguments. What goes in has to be what a line of the system reads, with all cells of the axes that the instruction needs whole.
 - **`Different`** means that a rank does something that the system does not say, even if the numbers happen to be the same. So it is also the answer if a rank sends other values, and a later step removes the difference.
 - **`LooksEqual`** means that something is not understood, and every result has the cells of the system for seven sets of random inputs. That is no proof: it misses an eps of 1e-12 that the run leaves out, and another bound that is reached for rare inputs only.
 - **`Unclear`** is the answer whenever something is not understood, and its result cannot be computed either.

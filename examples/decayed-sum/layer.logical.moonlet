@@ -1,0 +1,5 @@
+op decayed_sum x{*, tok}, rate{*} -> {*, tok}
+
+layer(x : {tok:8, hidden:4}, up : {h:6, hidden}, rate : {h}, down : {hidden, h}):
+  y = decayed_sum(x *[hidden] up, rate, tok=tok)
+  return y *[h] down
