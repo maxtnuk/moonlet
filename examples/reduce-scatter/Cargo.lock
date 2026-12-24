@@ -114,6 +114,8 @@ dependencies = [
  "moonlet",
  "moonlet-same",
  "moonlet-split",
+ "serde",
+ "serde_json",
  "thiserror",
 ]
 

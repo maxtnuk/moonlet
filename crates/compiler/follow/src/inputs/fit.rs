@@ -26,7 +26,7 @@ impl Misfit {
     pub(crate) fn sure(&self) -> bool {
         match self {
             Misfit::Axes { .. } => true,
-            Misfit::Shape { system, run, .. } => system.len() == run.len() || system.iter().product::<usize>() != run.iter().product(),
+            Misfit::Shape { system, run, .. } => system.len() == run.len() || system.iter().product::<usize>() != run.iter().product::<usize>(),
             Misfit::Apart { sure, .. } => *sure,
             Misfit::Open { .. } => false,
         }

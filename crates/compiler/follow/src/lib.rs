@@ -8,7 +8,7 @@
 //! If the program does not say which piece of an input a rank has, it is taken for the piece that the system gives this device, and
 //! [`Input::said`] is `false`. Then the ranks could also have other pieces, which only their cells show.
 //!
-//! [`seen`] reads the same logs without a system.
+//! [`seen`] reads the same logs without a system, and [`trace`] says when each operation of a log ran.
 
 mod cells;
 mod compute;
@@ -20,6 +20,7 @@ mod replay;
 mod run;
 pub mod seen;
 mod system;
+pub mod trace;
 
 pub use error::{Error, LogReason, ShapeReason};
 pub use inputs::{inputs, Input};

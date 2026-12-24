@@ -80,7 +80,7 @@ impl Steps {
         let mut w = Writer { call, x, rest: row.is, names: HashMap::new(), next, calls: vec![] };
         let made = w.program()?.tensor()?.clone();
         if made.shape != out.shape {
-            if made.shape.iter().product::<usize>() != out.shape.iter().product() {
+            if made.shape.iter().product::<usize>() != out.shape.iter().product::<usize>() {
                 return None;
             }
             let size = out.shape.iter().map(|n| Arg::Number(*n as f64)).collect();
