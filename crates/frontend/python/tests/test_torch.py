@@ -351,6 +351,37 @@ def test_a_module_that_looks_for_hooks(tmp_path):
 
 
 @with_torch
+def test_the_model_itself_looks_for_hooks(tmp_path):
+    model = torch.nn.TransformerEncoderLayer(8, 2, 16, batch_first=True).eval()
+    x = torch.ones(1, 3, 8)
+    with torch.no_grad(), log.Log(tmp_path, model):
+        model(src=x)
+    assert [line.split("(")[0] for line in lines(tmp_path) if line.startswith("aten::")] == ["aten::_transformer_encoder_layer_fwd"]
+    assert "src" in [line.split(" ")[0] for line in inputs(tmp_path)] and lines(tmp_path)[-2].startswith("result ")
+    assert not model._forward_pre_hooks_with_kwargs
+
+
+@with_torch
+@pytest.mark.filterwarnings("error")
+def test_a_model_that_raises(tmp_path):
+    model = Two()
+    with pytest.raises(RuntimeError), log.Log(tmp_path, model):
+        model(torch.ones(4, 7))
+    assert lines(tmp_path)[-1].startswith("stopped RuntimeError: ") and not any(line.startswith("result") for line in lines(tmp_path))
+
+
+@with_torch
+def test_what_other_hooks_make_is_in_the_log(tmp_path):
+    model = Two()
+    hooks = [model.register_forward_pre_hook(lambda _, args: (args[0][:2],)), model.register_forward_hook(lambda _m, _a, out: out[:1])]
+    with log.Log(tmp_path, model):
+        model(torch.ones(4, 3))
+    made = [line.split(" -> ")[1].split(":")[0] for line in lines(tmp_path) if line.startswith("aten::slice")]
+    assert f"x {made[0]}" in inputs(tmp_path) and lines(tmp_path)[-2].startswith(f"result {made[-1]}")
+    assert list(model._forward_pre_hooks) == [hooks[0].id]
+
+
+@with_torch
 def test_something_that_the_log_cannot_look_into(tmp_path):
     class Out:
         pass
