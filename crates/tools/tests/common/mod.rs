@@ -33,6 +33,14 @@ pub fn moonlet(args: &[&str]) -> (i32, String, String) {
     output(&mut tool(args))
 }
 
+/// Whether `python3` has these modules. In CI it must have them, so that no test is left out there without notice.
+pub fn python_has(modules: &str) -> bool {
+    let o = Command::new("python3").args(["-c", &format!("import {modules}")]).output();
+    let has = o.as_ref().is_ok_and(|o| o.status.success());
+    assert!(has || std::env::var_os("CI").is_none(), "python3 cannot import {modules}, and in CI no test may be left out: {o:?}");
+    has
+}
+
 /// What Linux says about a process, from its state on.
 #[cfg(target_os = "linux")]
 fn stat(pid: &str) -> Option<Vec<String>> {

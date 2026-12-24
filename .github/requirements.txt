@@ -1,0 +1,4 @@
+# What the tests need in CI. `+cpu` is only at this address: 223 MB, where the wheel of PyPI has 546 MB and needs the libraries of CUDA too
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.16.0+cpu
+numpy==2.5.5

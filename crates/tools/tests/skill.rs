@@ -1,10 +1,10 @@
 //! The skill in `skills/pytorch-to-moonlet`: what it shows compiles, and what its script compares is the same as in PyTorch.
 //!
-//! The second part needs PyTorch in the `python3` of this computer, and is left out without it.
+//! The second part needs PyTorch in the `python3` of this computer, and is left out without it, but not in CI.
 
 mod common;
 
-use common::{folder, moonlet, MOONLET};
+use common::{folder, moonlet, python_has, MOONLET};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -34,12 +34,11 @@ fn functions(model: &str) -> Vec<&str> {
 
 /// Python with PyTorch, if there is one.
 fn python(args: &[&str]) -> Option<(bool, String)> {
-    let run = |args: &[&str]| Command::new("python3").args(args).env("PYTHONDONTWRITEBYTECODE", "1").env("CUDA_VISIBLE_DEVICES", "").env("TMPDIR", env!("CARGO_TARGET_TMPDIR")).output();
-    if !run(&["-c", "import torch, numpy"]).is_ok_and(|o| o.status.success()) {
+    if !python_has("torch, numpy") {
         eprintln!("not run, python3 has no PyTorch");
         return None;
     }
-    let o = run(args).unwrap();
+    let o = Command::new("python3").args(args).env("PYTHONDONTWRITEBYTECODE", "1").env("CUDA_VISIBLE_DEVICES", "").env("TMPDIR", env!("CARGO_TARGET_TMPDIR")).output().unwrap();
     Some((o.status.success(), String::from_utf8_lossy(&o.stdout).into_owned() + &String::from_utf8_lossy(&o.stderr)))
 }
 
