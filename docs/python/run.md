@@ -48,7 +48,7 @@ $ python crates/frontend/python/examples/decode.py
 [[[1.0, 0.0], [3.0, 0.0]], [[0.0, 2.0], [0.0, 4.0]], [[1.0, 2.0], [3.0, 4.0]], [[0.0, 0.0], [0.0, 0.0]]]
 ```
 
-- **What `start` gets stays** on the devices, and `run` gets the other inputs. Names such as `p.gate` go in a dictionary: `system.start({"p.gate": gate}, cache=empty)`.
+- **What `start` gets stays** on the devices, and `run` gets the other inputs. A weight in a group is called as in the model, `p.gate`, and such a name goes in a dictionary: `system.start({"p.gate": gate}, cache=empty)`. The name in the plan, `p_gate=gate`, is right too. In a `Stack`, `p.layers.up@0` is the weight of the first layer.
 - **A cache:** the result `cache.new` is the `cache` of the next run, and is not returned. For other names, `carry` has all pairs: `carry={"k": "kc"}` for the result `k` and the input `kc`. Such a result must be divided like its input, which `cache.new.head` above does. If the devices cannot divide the axis equally, both have padding, and it is in no result.
 - **Values** are arrays of NumPy, or anything else that a `memoryview` can be made of, or numbers in lists. For a tensor of PyTorch, write `x.numpy()`. Nothing is rounded: a number that the element type does not have is refused, such as 0.1 for `f32`. Write `x.astype("float32")`.
 - **Results** are `memoryview`s: `numpy.asarray(y)` makes an array without a copy. `bf16` comes back as `f32`.

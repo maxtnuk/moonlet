@@ -54,7 +54,7 @@ ALL = sorted(p.name.split(".")[0] for p in SYSTEMS.glob("*.system.moonlet"))
 def test_the_systems_of_the_compiler(name):
     place = SYSTEMS / f"{name}.place.moonlet"
     texts = [p.read_text(encoding="utf-8") for p in (used(place, "logical"), used(place, "topo"), place)]
-    text, *problems, gathers = _native.compile(*texts, True)
+    text, *problems, gathers, _ = _native.compile(*texts, True)
     assert all(p.warning for found in problems for p in found) and not gathers
     assert text == (SYSTEMS / f"{name}.system.moonlet").read_text(encoding="utf-8")
 
@@ -294,7 +294,7 @@ def test_deep_text_in_a_thread_with_a_small_stack():
     finally:
         threading.stack_size(before)
     t.join()
-    assert out[0][1:] == ([], [], [], [])
+    assert out[0][1:] == ([], [], [], [], [])
     assert out[0][0].count(": silu ") == 210
 
 

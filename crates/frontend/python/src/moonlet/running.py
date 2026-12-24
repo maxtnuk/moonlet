@@ -39,6 +39,7 @@ class Running:
         carry: Mapping[str, str] | None,
         limit: float,
         device_programs: Mapping[str, str | os.PathLike[str]] | None = None,
+        names: Sequence[tuple[str, str]] = (),
     ) -> None:
         if not sys.executable:
             raise RuntimeError("the devices are started as Python programs, but sys.executable does not say where Python is")
@@ -47,7 +48,7 @@ class Running:
             before = ["-I", "-c", _DEVICE, _native.__file__]
             pairs = None if carry is None else list(carry.items())
             self._all = _native.Running(
-                system, str(Path(folder) / "parts"), sys.executable, before, dict(device_programs or {}), given, pairs, limit
+                system, str(Path(folder) / "parts"), sys.executable, before, dict(device_programs or {}), given, pairs, limit, list(names)
             )
 
     @property

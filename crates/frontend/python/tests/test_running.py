@@ -4,6 +4,7 @@ import json
 import math
 import os
 import random
+import re
 import shutil
 import signal
 import subprocess
@@ -21,6 +22,7 @@ from moonlet.model import System, UpTo, build
 from moonlet.ops import convert, dot, silu
 from moonlet.placement import Placement, compile
 from moonlet.topology import Level, Topology
+from moonlet.weights import Params, Stack
 
 ROOT = Path(__file__).parents[1]
 ONE = "level chip device\nlevel node = chip × 1  nvswitch bw=900\n"
@@ -186,6 +188,81 @@ def test_arrays_of_numpy():
         y = np.asarray(p.run(x=x, slot=np.arange(5)))
     assert y.dtype == np.float32 and y.flags.writeable
     assert np.abs(y - at_once()).max() < 1e-6
+
+
+# ---------------- the names of the model ----------------
+
+ROWS = [[1, 2], [3, 4]]
+
+
+class Scale[h](Params):
+    k: {h}
+
+
+class Scales[layer, h](Params):
+    layers: Stack[layer, Scale[h]]
+
+
+def scaled[t, h](x: {t, h}, p: Scale[h]) -> {t, h}:
+    return x * p.k
+
+
+def every[t, h, layer](x: {t, h}, p: Scales[layer, h]):
+    for q in p.layers:
+        x = scaled(x, q)
+    return x
+
+
+def last[t, h, layer](x: {t, h}, p: Scales[layer, h]):
+    return scaled(x, p.layers[1])
+
+
+def alike[t, h](x: {t, h}, p: Scale[h], p_k: {h}) -> {t, h}:
+    return x * p.k + p_k
+
+
+def plan_of(model, **more: int) -> System:
+    return compile(Placement(build(model, {"t": 2, "h": 2} | more), Topology("chip", node=Level(2, "nvswitch")), {"chip": "h"}))
+
+
+@pytest.mark.parametrize("name", ["p.k", "p_k"])
+def test_an_input_has_the_name_of_the_model_or_of_the_plan(name):
+    with plan_of(scaled).start({name: [2, 3]}) as p:
+        assert p.run(x=ROWS).tolist() == [[2, 6], [6, 12]]
+        assert p.inputs == ("p.k", "x")
+        assert p.read("p.k").tolist() == p.read("p_k").tolist() == [2, 3]
+        with pytest.raises(ValueError, match=r"^p\.k was given at the start"):
+            p.run({"p_k": [2, 3]}, x=ROWS)
+
+
+def test_a_weight_and_an_input_that_the_plan_would_call_the_same():
+    # the plan has p_k for p.k, and p_k_2 for p_k
+    with plan_of(alike).start({"p.k": [2, 3], "p_k": [10, 20]}) as p:
+        assert p.run(x=ROWS).tolist() == [[12, 26], [16, 32]]
+        assert p.inputs == ("p.k", "p_k", "x")
+
+
+@pytest.mark.parametrize("dot", ["p.layers.k", "p_layers_k"])
+def test_a_weight_of_a_layer(dot):
+    with plan_of(every, layer=2).start({f"{dot}@0": [2, 3], f"{dot}@1": [1, 10]}) as p:
+        assert p.run(x=ROWS).tolist() == [[2, 60], [6, 120]]
+        assert p.inputs == ("p.layers.k@0", "p.layers.k@1", "x")
+    with plan_of(last, layer=2).start({f"{dot}@1": [2, 3]}) as p:
+        assert p.run(x=ROWS).tolist() == [[2, 6], [6, 12]]
+
+
+@pytest.mark.parametrize(
+    "given, kind, says",
+    [
+        ({"p.kk": [2, 3]}, ValueError, "there is no input p.kk. The inputs are p.k, x"),
+        ({"p.k": [2, 3, 4]}, ValueError, "p.k has the shape [3], the program needs [2]"),
+        ({"p.k": [0.1, 3]}, ValueError, "p.k: "),
+        ({"p.k": [2, 3], "p_k": [2, 3]}, TypeError, "given twice: p.k and p_k are the same input"),
+    ],
+)
+def test_a_mistake_has_the_name_of_the_model(given, kind, says):
+    with pytest.raises(kind, match="^" + re.escape(says)):
+        plan_of(scaled).start(given)
 
 
 # ---------------- mistakes ----------------

@@ -53,6 +53,8 @@ class System:
     """What is gathered in the middle of the program, although the placement does not say so."""
     _name: str = field(default="plan", repr=False, compare=False)
     """That of the model."""
+    _names: tuple[tuple[str, str], ...] = field(default=(), repr=False, compare=False)
+    """The inputs that the model and the plan call differently: `("p.gate", "p_gate")`."""
 
     def show(self, path: str | os.PathLike[str]) -> None:
         """Writes a page that shows what every device has, and when it does what. A browser opens it.
@@ -93,4 +95,4 @@ class System:
 
         `limit` is how many seconds the devices may take to start. What is wrong with the inputs is found before that, and raises
         `ValueError` or `TypeError`."""
-        return Running(self.text, joined(first, more), carry, limit, device_programs)
+        return Running(self.text, joined(first, more), carry, limit, device_programs, self._names)

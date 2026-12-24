@@ -5,6 +5,7 @@ use crate::problems::{Gathered, Problem};
 use moonlet::{Axis, ParseError, System, SystemFile, Topology};
 use moonlet_compile::why::Why;
 use moonlet_compile::{Context, Failure, Ir, Pipeline, Placement, Within};
+use moonlet_logical::flat::FlatInput;
 use moonlet_logical::{File, Options};
 use moonlet_same::{Answer, Unclear, same};
 use moonlet_view::{Page, WHY_WIDTH};
@@ -102,17 +103,27 @@ pub(crate) fn fit(py: Python, model: &str, topology: &str, placement: &str) -> P
     done.map_err(|e| PyRuntimeError::new_err(e.to_string()))
 }
 
+/// The names that this input can have in a plan, without the entry of a layer after an `@`, if they are not those of the model. Which one it is
+/// depends on whether its layers are repeated: entry 1 of 2 of `p.layers.k` is `p_layers_k@1` or `p_layers_k_l1`.
+fn names(input: &FlatInput) -> Vec<(String, String)> {
+    let whole = &input.whole.as_ref().unwrap_or(&input.value).name;
+    let own = input.own_file().map(|(name, _)| name);
+    let all = [Some(input.value.name.clone()), own, Some(whole.clone())].into_iter().flatten();
+    all.filter_map(|plan| Some((format!("{}{}", input.path, plan.strip_prefix(whole)?), plan))).filter(|(model, plan)| model != plan).collect()
+}
+
 /// Makes the text of a system from the texts of a logical program, a topology and a placement, or `None` if there are
 /// mistakes. Then come the mistakes or warnings in each of the three. Those without a place that are about two of
 /// them stand with the placement; what the model computes and the placement does not fit stands with the model.
 ///
-/// Last comes what is gathered in the middle of the program.
+/// Then comes what is gathered in the middle of the program, and last the inputs that the plan calls differently than the model, as pairs of both:
+/// `p.gate` and `p_gate`.
 ///
 /// The system is compared with the model if `compare` is true. It is an error of Python if it computes something else, because
 /// that is a mistake of the compiler, and a warning if that cannot be told.
 #[pyfunction]
 #[allow(clippy::type_complexity)]
-pub(crate) fn compile(py: Python, model: &str, topology: &str, placement: &str, compare: bool) -> PyResult<(Option<String>, Vec<Problem>, Vec<Problem>, Vec<Problem>, Vec<Gathered>)> {
+pub(crate) fn compile(py: Python, model: &str, topology: &str, placement: &str, compare: bool) -> PyResult<(Option<String>, Vec<Problem>, Vec<Problem>, Vec<Problem>, Vec<Gathered>, Vec<(String, String)>)> {
     let done = work(py, || {
         let (mut of_model, mut on_devices, mut in_placement, mut gathers) = (vec![], vec![], vec![], vec![]);
         // all three are read before the first mistake stops anything
@@ -120,7 +131,7 @@ pub(crate) fn compile(py: Python, model: &str, topology: &str, placement: &str, 
         let devices = Topology::parse("", topology).map_err(|e| on_devices.push(Problem::in_topology(e, topology)));
         let placed = Placement::parse(placement).map_err(|e| in_placement = Problem::all(e, placement));
         let (Ok((flat, warnings)), Ok(devices), Ok(placed)) = (flat, devices, placed) else {
-            return Ok((None, of_model, on_devices, in_placement, gathers));
+            return Ok((None, of_model, on_devices, in_placement, gathers, vec![]));
         };
         of_model = Problem::all(warnings, model);
         let (function, in_pieces) = (placed.function.to_string(), placed.time().is_some());
@@ -154,7 +165,8 @@ pub(crate) fn compile(py: Python, model: &str, topology: &str, placement: &str, 
             }
             Err(other) => return Err(other.to_string()),
         };
-        Ok((system, of_model, on_devices, in_placement, gathers))
+        let names = flat.functions.iter().filter(|f| f.name == function).flat_map(|f| &f.inputs).flat_map(names).collect();
+        Ok((system, of_model, on_devices, in_placement, gathers, names))
     })?;
     done.map_err(PyRuntimeError::new_err)
 }
