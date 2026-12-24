@@ -43,7 +43,7 @@ Devices that do one line after the other gain nothing from it. Those of `moonlet
 | `time: tok:4` | 28.7 ms | 88 % |
 | `time: tok:8` | 25.7 ms | 93 % |
 
-The plan is [compared with the model](../commands/compile.md#the-result-is-compared-with-the-model). For a loop, or if `flatten` puts the axis together with another one, it cannot be told yet whether they are the same: there is a warning, and the plan is written. `moonlet same <plan> <plan> --random 1` compares two plans by running them.
+The plan is [compared with the model](../commands/compile.md#the-result-is-compared-with-the-model). If `flatten` puts the axis together with another one, and the pieces are written out, it cannot be told yet whether they are the same: there is a warning, and the plan is written. With `--loops` it can be told. `moonlet same <plan> <plan> --random 1` compares two plans by running them.
 
 ## To need less memory
 

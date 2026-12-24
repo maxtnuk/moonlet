@@ -65,6 +65,8 @@ fn the_same_values(model: &str, topology: &str, lines: &str, pieces: &str, sums:
         // a plan of which moonlet same says that it computes something else is not written
         let (code, _, said) = moonlet(&[&["compile", s(&dir), "--place", place, "-o", s(&plan)], loops].concat());
         assert_eq!(code, 0, "{said}");
+        // an axis that is put together with another one is not followed in pieces that are written out; on chips that divide it, it is not cut before
+        assert_eq!(said.contains("was not compared"), place == "pieces" && loops.is_empty() && model == RESHAPED && !lines.contains("chip: tok"), "{said}");
         plan
     };
     let once = compile("once", "once", &[]);
