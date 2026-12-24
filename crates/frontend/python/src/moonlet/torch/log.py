@@ -73,11 +73,22 @@ class Log(TorchDispatchMode):
         self._in_library = False
         self._patched: list[tuple[type, str, Any]] = []
 
-    def input(self, name: str, tensor: torch.Tensor, start: Sequence[int] | None = None, axes: Sequence[str] | None = None) -> None:
+    def input(
+        self,
+        name: str,
+        tensor: torch.Tensor,
+        start: Sequence[int] | None = None,
+        axes: Sequence[str] | None = None,
+        *,
+        whole: Sequence[int] | None = None,
+    ) -> None:
         """Say that `tensor` is the input `name` of the plan, or the piece of it that begins at the cell `start`.
 
         `axes` are the names of its axes, if they are not in the order of the plan, and `"heads·hd"` for two in one dimension; `start` is in
         the order of `tensor`.
+
+        `whole` is the shape of the undivided input, in the order of `tensor`: without it, nobody who has only the log can tell a piece from
+        the whole. It needs `start`, and `axes` if two axes have the same size.
 
         Without `start`, `moonlet follow` takes it for the piece that the plan gives this rank, and says that this is a condition of its
         answer. Without `axes` too, it finds the axes by their sizes, and asks for `axes` if two have the same.
@@ -85,6 +96,8 @@ class Log(TorchDispatchMode):
         Of a `DTensor`, this is about the piece of this rank. The `DTensor` says itself where that begins, and its axes are found by their sizes.
         """
         place = None if start is None else shards.Place(list(start), [])
+        if whole is not None:
+            place = shards.said(name, list(shards.mine(tensor).shape), start, whole)
         if place is None and isinstance(tensor, shards.DTensor):
             own = shards.place(tensor)
             if isinstance(own, str):
