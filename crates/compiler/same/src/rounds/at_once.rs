@@ -12,10 +12,9 @@
 //!
 //! A loop that carries a value, or that reads another input or entry in every round, stays as it is.
 
-use super::Names;
+use super::{with, Names, Renamed};
 use moonlet::ops::Kind;
-use moonlet::{Attr, Digit, FileAxis, Instr, InstrId, Layer, Name, Op, Placed, Placement, Value, ValueName};
-use std::collections::HashMap;
+use moonlet::{Attr, Digit, FileAxis, Instr, Layer, Name, Placed, Placement};
 
 /// `around`: the loop around the lines, whose rounds stay.
 pub(super) fn at_once(lines: &mut [Placed], around: Option<&Name>, names: &mut Names) {
@@ -29,20 +28,15 @@ pub(super) fn at_once(lines: &mut [Placed], around: Option<&Name>, names: &mut N
         }
         // names in two loops can be the same, and in every round of the one around them they have to differ
         let layer = around.unwrap_or(&name);
-        let values = body.lines.iter().flat_map(|q| q.instr.outs()).map(|o| (o.name.clone(), names.value(&o.name, layer))).collect();
-        let ids = body.lines.iter().map(|q| (q.instr.id.clone(), names.id(&q.instr.id, layer))).collect();
-        let new = New { name: &name, values, ids };
-        body.lines.iter_mut().for_each(|q| new.line(&mut q.instr));
-        body.yields.iter_mut().for_each(|v| new.value(v));
+        let new = Renamed::of(body, layer, names);
+        for q in &mut body.lines {
+            new.line(&mut q.instr);
+            without_digit(&mut q.instr, &name);
+        }
+        body.yields.iter_mut().for_each(|v| *v = new.value(v));
         at_once(&mut body.lines, around, names);
         p.instr.op = with(&p.instr.op, |a| if let Attr::Rounds(r) = a { r.count = 1 });
     }
-}
-
-fn with(op: &Op, change: impl Fn(&mut Attr)) -> Op {
-    let mut attrs = op.attrs().to_vec();
-    attrs.iter_mut().for_each(change);
-    Op::of(op.def().clone(), op.operands().to_vec(), attrs).expect("attributes of the same kinds fit")
 }
 
 /// Also of a line inside of it.
@@ -55,52 +49,15 @@ fn reads_number(i: &Instr, name: &Name) -> bool {
     load || i.bodies.iter().flat_map(|b| &b.lines).any(|p| reads_number(&p.instr, name))
 }
 
-struct New<'a> {
-    /// The loop whose pieces are no longer there.
-    name: &'a Name,
-    values: HashMap<ValueName, ValueName>,
-    ids: HashMap<InstrId, InstrId>,
-}
-
-impl New<'_> {
-    fn value(&self, v: &mut ValueName) {
-        if let Some(new) = self.values.get(v) {
-            *v = new.clone();
-        }
-    }
-
-    fn whole(&self, split: &mut Vec<Digit>) {
-        split.retain(|d| d.level != *self.name);
-    }
-
-    fn made(&self, o: &mut Value) {
-        self.value(&mut o.name);
-        o.ty.axes.iter_mut().for_each(|a| self.whole(&mut a.split));
+/// Its pieces are no longer there. Also of the lines inside of this one.
+fn without_digit(i: &mut Instr, name: &Name) {
+    let whole = |split: &mut Vec<Digit>| split.retain(|d| d.level != *name);
+    i.op.operands_mut().iter_mut().flat_map(|x| &mut x.axes).for_each(|a| whole(&mut a.split));
+    for o in std::iter::once(&mut i.out).chain(&mut i.more) {
+        o.ty.axes.iter_mut().for_each(|a| whole(&mut a.split));
         if let Placement::Marks(marks) = &mut o.ty.placement {
-            marks.retain(|m| m.digit.level != *self.name);
+            marks.retain(|m| m.digit.level != *name);
         }
     }
-
-    fn line(&self, i: &mut Instr) {
-        if let Some(id) = self.ids.get(&i.id) {
-            i.id = id.clone();
-        }
-        // the name of an input is not that of a value
-        let load = matches!(i.op.kind(), Kind::Load { .. });
-        for x in i.op.operands_mut() {
-            if !load {
-                self.value(&mut x.value);
-            }
-            x.axes.iter_mut().for_each(|a| self.whole(&mut a.split));
-        }
-        if matches!(i.op.kind(), Kind::Loop { .. }) {
-            i.op = with(&i.op, |a| if let Attr::Carry(all) = a { all.iter_mut().for_each(|c| self.value(&mut c.first)) });
-        }
-        std::iter::once(&mut i.out).chain(&mut i.more).for_each(|o| self.made(o));
-        i.after.iter_mut().for_each(|r| r.id = self.ids.get(&r.id).unwrap_or(&r.id).clone());
-        for b in &mut i.bodies {
-            b.lines.iter_mut().for_each(|p| self.line(&mut p.instr));
-            b.yields.iter_mut().for_each(|v| self.value(v));
-        }
-    }
+    i.bodies.iter_mut().flat_map(|b| &mut b.lines).for_each(|p| without_digit(&mut p.instr, name));
 }
