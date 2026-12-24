@@ -4,6 +4,7 @@ use moonlet::error::PeersError;
 use moonlet::{BinaryName, Digit, Instr, Name, Operand, Placed, Section, Size, System, SystemFile, Type, ValueName};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use moonlet::topology::route::{Hop, Net};
+use moonlet::topology::Shape;
 use moonlet::verify::{Level, Levels, Peers};
 use moonlet::ops::{Kind, Muls, Participants};
 
@@ -49,7 +50,15 @@ pub(crate) struct Ctx {
     /// How many rounds each has, the outermost first.
     pub(crate) loops: Vec<(Name, usize)>,
     /// Per level, as the IR names it (the inner name of a level line): how its devices are joined.
-    shapes: HashMap<Name, moonlet::topology::Shape>,
+    shapes: HashMap<Name, Shape>,
+}
+
+/// How the links that a line crosses join the devices of a group.
+enum Joined {
+    /// As far as it is known without looking at them.
+    As(Option<Shape>),
+    /// By links of `edge` lines, of which the topology does not say what they make.
+    ByEdges,
 }
 
 impl Ctx {
@@ -90,12 +99,12 @@ impl Ctx {
         let (bytes_read, muls) = match i.op.kind() {
             Kind::Collective(c) => {
                 let inputs: Vec<&Type> = i.op.inputs().iter().map(|v| &self.made[*v]).collect();
-                let shape = self.shape(&p.binary, &c.participants(&i.op, &inputs, &i.out.ty));
-                return self.comm(i, binary, &inputs, self.levels.peers(&i.op, &inputs, &i.out.ty)?, shape);
+                let joined = self.joined(&p.binary, &c.participants(&i.op, &inputs, &i.out.ty));
+                return self.comm(i, binary, &inputs, self.levels.peers(&i.op, &inputs, &i.out.ty)?, joined);
             }
             Kind::Send { x, .. } => {
                 let inputs = [&self.made[x]];
-                return self.comm(i, binary, &inputs, self.levels.peers(&i.op, &inputs, &i.out.ty)?, None);
+                return self.comm(i, binary, &inputs, self.levels.peers(&i.op, &inputs, &i.out.ty)?, Joined::As(None));
             }
             Kind::Move { from, .. } => {
                 let sender = self.devices + self.programs.iter().position(|p| p.as_ref() == Some(from)).ok_or(Error::NamedPrograms)?;
@@ -105,7 +114,7 @@ impl Ctx {
                 let to = self.levels.owners(&i.out.ty, None)?;
                 let pairs = to.iter().map(|d| (sender, *d)).collect();
                 // its binary follows from the widest path (MV4), and not the path from the binary
-                return self.comm(i, None, &[&whole], vec![Peers { devices: [&[sender], &to[..]].concat(), pairs }], None);
+                return self.comm(i, None, &[&whole], vec![Peers { devices: [&[sender], &to[..]].concat(), pairs }], Joined::As(None));
             }
             Kind::Loop { .. } => return Err(Error::Loop),
             Kind::Load { .. } => (0, Some(0)),
@@ -132,32 +141,65 @@ impl Ctx {
         Ok((Work::Compute(ComputeFacts { kind: i.op.mnemonic(), bytes_read, bytes_written, muls }), self.levels.owners(&i.out.ty, None)?))
     }
 
-    /// Of a line over other links than those of the level, the topology does not say how these join the devices.
-    fn shape(&self, binary: &BinaryName, participants: &Participants) -> Option<moonlet::topology::Shape> {
-        let (Participants::Digits(digits) | Participants::Pieces(digits)) = participants else { return None };
-        let level = &digits.first()?.level;
-        let Level { link, stages, parts, .. } = self.levels.level(level)?;
-        let whole = digits.iter().all(|d| d.level == *level) && (digits.iter().any(|d| d.part.is_none()) || parts.iter().all(|n| digits.iter().any(|d| d.part == Some(*n))));
-        let other = link != binary && stages.contains(binary);
-        (whole && !other).then(|| self.shapes.get(level).copied()).flatten()
+    fn joined(&self, binary: &BinaryName, participants: &Participants) -> Joined {
+        let level = match participants {
+            Participants::Digits(digits) | Participants::Pieces(digits) => digits.first().map(|d| &d.level),
+            Participants::Stage { level, .. } => Some(*level),
+        };
+        let Some(Level { name, link, stages, parts, .. }) = level.and_then(|l| self.levels.level(l)) else { return Joined::As(None) };
+        if link != binary && stages.contains(binary) {
+            return Joined::ByEdges;
+        }
+        let (Participants::Digits(digits) | Participants::Pieces(digits)) = participants else { return Joined::As(None) };
+        let whole = digits.iter().all(|d| d.level == *name) && (digits.iter().any(|d| d.part.is_none()) || parts.iter().all(|n| digits.iter().any(|d| d.part == Some(*n))));
+        Joined::As(whole.then(|| self.shapes.get(name).copied()).flatten())
+    }
+
+    /// `Ring` or `Full` if the links that a group crosses are exactly those of one, between its own devices. So a link that is too slow for
+    /// any path does not count: with it, a ring of four is a line.
+    fn made(&self, group: &Peers, crossed: &BTreeSet<Hop>) -> Option<Shape> {
+        let mut ends: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        crossed.iter().for_each(|(edge, from)| ends.entry(*edge).or_default().push(*from));
+        let mut near: BTreeMap<usize, usize> = group.devices.iter().map(|d| (self.elements[*d], 0)).collect();
+        for both in ends.values() {
+            let [a, b] = both[..] else { return None };
+            for end in [a, b] {
+                *near.get_mut(&end)? += 1;
+            }
+        }
+        // they are joined, because there is a path between any two. Three in a ring are also each with each, and take the same time
+        let each = |n: usize| near.values().all(|k| *k == n);
+        match near.len() {
+            0..3 => None,
+            _ if each(2) => Some(Shape::Ring),
+            n => each(n - 1).then_some(Shape::Full),
+        }
     }
 
     /// `over`: the binary that says which links are used.
-    fn comm(&self, i: &Instr, over: Option<&BinaryName>, inputs: &[&Type], groups: Vec<Peers>, shape: Option<moonlet::topology::Shape>) -> Result<(Work, Vec<usize>), Error> {
+    fn comm(&self, i: &Instr, over: Option<&BinaryName>, inputs: &[&Type], groups: Vec<Peers>, joined: Joined) -> Result<(Work, Vec<usize>), Error> {
         let size = groups.first().ok_or(Error::NoDevice)?.devices.len();
         if groups.iter().any(|g| g.devices.len() != size) {
             return Err(Error::UnevenGroups);
         }
         // a group that crosses the same link several times counts as one flow
         let mut sharing: BTreeMap<Hop, usize> = BTreeMap::new();
+        let mut made = BTreeSet::new();
         for g in &groups {
             let mut used = BTreeSet::new();
             for &(a, b) in &g.pairs {
                 let (a, b) = (self.elements[a], self.elements[b]);
                 used.extend(over.map_or_else(|| self.net.path(a, b), |o| self.net.path_over(o, a, b))?);
             }
+            if let Joined::ByEdges = joined {
+                made.insert(self.made(g, &used));
+            }
             used.into_iter().for_each(|h| *sharing.entry(h).or_default() += 1);
         }
+        let shape = match joined {
+            Joined::As(shape) => shape,
+            Joined::ByEdges => made.pop_first().flatten().filter(|_| made.is_empty()),
+        };
         let mut alike: BTreeMap<_, usize> = BTreeMap::new();
         for ((edge, _), n) in sharing {
             *alike.entry((&self.net.edges[edge], n)).or_default() += 1;
@@ -230,7 +272,6 @@ impl Ctx {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use moonlet::topology::Shape;
     use test_case::test_case;
 
     fn last(levels: &str, lines: &str) -> CommFacts {
@@ -295,9 +336,10 @@ mod tests {
         (l.bw.unwrap().to_string().parse().unwrap(), l.count)
     }
 
-    /// With `full`, a chip gets three pieces of 64 bytes over three links. A line over the cycle does not have the shape of the level.
+    /// With `full`, a chip gets three pieces of 64 bytes over three links. A line over the cycle does not have the shape of the level: half of each
+    /// piece goes round either way.
     #[test_case("pcie:ag1: all_gather x group=chip axis=t order=[0 1 2 3]" => (Some(Shape::Full), 1.0); "over the links of the level")]
-    #[test_case("nvlink:ag1: all_gather x group=chip axis=t order=[0 1 2 3]" => (None, 0.3); "over others")]
+    #[test_case("nvlink:ag1: all_gather x group=chip axis=t order=[0 1 2 3]" => (Some(Shape::Ring), 0.15); "over others")]
     fn a_shape_is_that_of_the_level(line: &str) -> (Option<Shape>, f64) {
         let cycle: String = (0..4).map(|k| format!("  edge chip[{k}] — chip[{}]  nvlink bw=640\n", (k + 1) % 4)).collect();
         let c = last(
@@ -305,6 +347,71 @@ mod tests {
             &format!("  chip:ld1: load x ← ext → x : {{t:32/chip}} f64\n  {line} → y : {{t:32}} f64 ^  after(chip:ld1)"),
         );
         (c.shape, (crate::CostModel::communication_time(&crate::models::Ring, &c).unwrap() * 1e12).round() / 1e3)
+    }
+
+    /// The same machine as a level line and as `edge` lines, and a sum and an `all_gather` on it. The times are in ps.
+    #[test_case(3, "ring" => vec![Some(Shape::Ring); 2]; "three in a ring")]
+    #[test_case(4, "ring" => vec![Some(Shape::Ring); 2]; "four in a ring")]
+    #[test_case(5, "ring" => vec![Some(Shape::Ring); 2]; "five in a ring")]
+    #[test_case(5, "full" => vec![Some(Shape::Full); 2]; "each with each")]
+    #[test_case(4, "line" => vec![None; 2]; "a line")]
+    #[test_case(2, "full" => vec![None; 2]; "two")]
+    fn as_a_level_and_as_edges(n: usize, word: &str) -> Vec<Option<Shape>> {
+        let shape = [Shape::Ring, Shape::Full, Shape::Line].into_iter().find(|s| s.word() == Some(word)).unwrap();
+        let edges: String = shape.pairs(n).iter().map(|(a, b)| format!("  edge chip[{a}] — chip[{b}]  nvlink bw=900\n")).collect();
+        let all: Vec<usize> = (0..n).collect();
+        let order = format!("[{}]", all.iter().map(|k| k.to_string()).collect::<Vec<_>>().join(" "));
+        let of = |levels: String, group: &str| {
+            let gather = format!("  chip:ld1: load x ← ext → x : {{t:{}/chip}} f64\n  nvlink:ag1: all_gather x group=chip axis=t order={order} → y : {{t:{}}} f64 ^  after(chip:ld1)", 60 * n, 60 * n);
+            let sum = format!("  chip:ld1: load x ← ext → x : {{t:{n}/chip}} f64\n  chip:e1: sumsq x[t/chip] over=t → s.p : {{}} f64 +chip  after(chip:ld1)\n  nvlink:ar1: all_reduce s.p group={group} op=sum order={order} → s : {{}} f64 ^  after(chip:e1)");
+            [gather, sum].map(|l| last(&levels, &l))
+        };
+        let level = of(format!("  level node = chip × {n}  nvlink bw=900  {word}\n"), "chip");
+        let edges = of(format!("  level node = chip × {n}  pcie bw=64\n{edges}"), &format!("chip[{{{}}}]", order.trim_matches(['[', ']'])));
+        let time = |c: &CommFacts| (c.without_latency().unwrap() * 1e15).round();
+        assert!(level.iter().zip(&edges).all(|(a, b)| time(a) == time(b) && a.links == b.links), "{level:?} {edges:?}");
+        edges.map(|c| c.shape).to_vec()
+    }
+
+    const FOUR: &str = "0—1 1—2 2—3 0—3";
+
+    /// `nvlink` between the four chips of node 0 and of node 1: with its bandwidth if this is not 900.
+    #[test_case(FOUR, FOUR => Some(Shape::Ring); "a ring in both")]
+    #[test_case("0—2 1—2 1—3 0—3", FOUR => Some(Shape::Ring); "in another order")]
+    #[test_case("0—1 1—2 2—3 0—3 0—2 1—3", "0—1 1—2 2—3 0—3 0—2 1—3" => Some(Shape::Full); "each with each in both")]
+    #[test_case(FOUR, "0—1 1—2 2—3 0—3 0—2 1—3" => None; "not the same in both")]
+    #[test_case(FOUR, "0—1 1—2 2—3" => None; "a line in one")]
+    #[test_case("0—1 1—2 2—3 0—3 0—2", "0—1 1—2 2—3 0—3 0—2" => None; "a ring with one link more")]
+    #[test_case("0—1 1—2 2—3 0—3 0—2/10", FOUR => Some(Shape::Ring); "one more that is too slow for any path")]
+    #[test_case("0—1 1—2 2—3 0—3/10", FOUR => None; "one link of the ring is slow, so nothing goes over it")]
+    #[test_case("0—1 1—2/300 2—3 0—3/300", FOUR => Some(Shape::Ring); "two are slow, so there is no way without them")]
+    #[test_case("0—b 1—b 2—b 3—b", FOUR => None; "a switch in one")]
+    #[test_case("0—1 1—2 2—3 0—b 3—b", FOUR => None; "a ring through something else")]
+    fn what_edges_make(first: &str, second: &str) -> Option<Shape> {
+        let mut edges = "  element b[0..1] box\n".to_string();
+        for (n, pairs) in [first, second].into_iter().enumerate() {
+            for pair in pairs.split(' ') {
+                let (pair, bw) = pair.split_once('/').unwrap_or((pair, "900"));
+                let [a, b] = pair.split_once('—').map(|(a, b)| [a, b].map(|x| if x == "b" { format!("b[{n}]") } else { format!("chip[{n}, {x}]") })).unwrap();
+                edges += &format!("  edge {a} — {b}  nvlink bw={bw}\n");
+            }
+        }
+        last(
+            &format!("  level node = chip × 4  pcie bw=64\n  level pod = node × 2  ib bw=50\n{edges}"),
+            "  chip:ld1: load x ← ext → x : {t:8/chip} f64\n  nvlink:ag1: all_gather x group=chip axis=t order=[0 1 2 3] → y : {t:8} f64 ^  after(chip:ld1)",
+        )
+        .shape
+    }
+
+    /// The links between the nodes are faster, so from chip 0 to 1 the path is over node 1. A ring of four would take longer than this says.
+    #[test]
+    fn a_path_over_other_devices() {
+        let edges = "  edge chip[0, 0] — chip[0, 1]  nvlink bw=300\n  edge chip[0, 1] — chip[0, 2]  nvlink bw=300\n  edge chip[0, 2] — chip[0, 3]  nvlink bw=300\n  edge chip[0, 3] — chip[0, 0]  nvlink bw=300\n  edge chip[0, c] — chip[1, c]  nvlink bw=900\n  edge chip[1, 0] — chip[1, 1]  nvlink bw=900\n";
+        let c = last(
+            &format!("  level node = chip × 4  pcie bw=64\n  level pod = node × 2  ib bw=50\n{edges}"),
+            "  chip:ld1: load x ← ext → x : {t:8/chip} f64 @node:0\n  nvlink:ag1: all_gather x group=chip axis=t order=[0 1 2 3] → y : {t:8} f64 ^ @node:0  after(chip:ld1)",
+        );
+        assert_eq!(c.shape, None, "{c:?}");
     }
 
     /// A switch that adds is an element and no link, and it joins the devices as the level says.

@@ -28,7 +28,7 @@ The fields have the names below, and a missing value is `null`. `examples/model.
 | `bytes_in`, `bytes_out` | bytes one device puts in, and ends up with, padding included |
 | `group_size`, `groups` | devices in one group, and groups working at the same time |
 | `links` | links crossed: `kind`, `bw` (GB/s in one direction, missing if unknown), `sharing` (number of groups that share this direction of this link), `count` (number of such links, each direction counted) |
-| `shape` | if a group is all devices of one level: `switch`, or the `ring`, `line` or `full` of its level line. Missing for a stage, a part of a level, `send`, and a line over other links than those of the level |
+| `shape` | if a group is all devices of one level: `switch`, or the `ring`, `line` or `full` of its level line. Missing for a stage, a part of a level, and `send`. Over the links of `edge` lines: [see below](#links-of-edge-lines) |
 | `order` | the `order=` of a sum, as the file writes it: `[0 1 2 3]`, `[[0 1] [2 3]]` or `any`. Missing for instructions that add nothing |
 
 - **The bytes that one link carries** depend on the algorithm (ring, tree), so they are not a fact. An `all_gather` over `level pod = node × 2  eth bw=0.125` in which two groups share a link, and each device gets 128 bytes from the other, takes 128 × 2 ÷ (0.125 × 10⁹) = 2.048e-6 s by the formula of `Ring`. In the JSON, the link is `{"kind": "eth", "bw": 0.125, "sharing": 2, …}`.
@@ -36,3 +36,17 @@ The fields have the names below, and a missing value is `null`. `examples/model.
 - **Groups** are counted by the digits that are really reduced or gathered, not by the text of `group=`. If a value has only `+chip⟨4⟩` left, `group=chip` works in groups of 4 even when there are 8 chips.
 - **A loop over [pieces](../placements/in-pieces.md)** gives the facts of its lines once for every round, with the number of the round: `{"at": "chip:m1", "rounds": [3], …}`. For a loop inside of another one, the outer number comes first. With `ahead`, the rounds are in the order in which they overlap. Loops over layers have a name for each layer instead, such as `chip:m1@3`.
 - **Rejected,** with a reason: text with a rule violation, axes without a size, and topologies whose groups differ in size.
+
+## Links of `edge` lines
+
+The topology does not say what they make. A line over them, also a stage, has the shape `ring` or `full` if the links that it crosses are exactly that in every group, between three or more of its own devices. It then has the same estimate as a level with this shape. Three chips that are joined each with each are a `ring`, which takes the same time.
+
+Otherwise there is no shape, and the time is that of a `line`. Take four chips in a ring of `nvlink`:
+
+| | shape |
+|---|---|
+| all links have `bw=900` | `ring` |
+| one has `bw=10` | none: every path goes the other way round, over the faster ones |
+| two have `bw=300` | `ring`, and the slower ones count |
+| one more link with `bw=900`, from chip 0 to 2 | none |
+| in one node a ring, and in the other a line | none |
