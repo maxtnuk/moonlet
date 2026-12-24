@@ -54,4 +54,4 @@ to compute while it communicates, this device needs 10 KiB of ram at chip:h2, an
 
 - **However long a message takes,** there is never more than this, and there can be as much. In a loop with [`ahead`](../placements/loops.md#rounds-that-overlap) it can be more than any run needs, and also if the queues have more than a million moments together. Then a plan that would fit can be refused.
 - **Its part,** and not the whole of a shared memory, because devices that overlap their lines do not wait for each other.
-- Only values are counted, as in ME4. The CPU still imitates the memories.
+- Only values are counted, as in ME4.

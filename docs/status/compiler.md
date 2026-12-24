@@ -2,7 +2,6 @@
 
 What `moonlet compile` does not do.
 
-- **It looks for no better placement.** It does what the placement says, or says why it cannot.
 - **It gathers in the middle of a program by a fixed rule**, and says so with the bytes ([more](../placements/gathering.md)). A placement can say it for single values: `k → whole`, `k → chip: whole` over one level, or `a → chip: h` to divide a value again. There is no `all_to_all`: every device first gets all of the value. It does not exchange only the edges of a divided image or sequence for a `window` either: every device gets all windows.
 - **Every group of a level must have the same number of devices.**
 - **It does not say how to go round a ring.** A level is joined through a switch, or, with `ring`, `line` or `full` at the end of its line, only between neighbours or each with each ([SPEC 1.2](../../SPEC.md#12-the-system-file)). A grid is a level for each direction. Faster links that join equal parts of a level are used first, in stages. The program says which devices take part, not in which order they pass the data on; that is up to whatever runs it. Links that are neither of these, such as a twisted torus, can be written with `edge` lines that replace those of the level, but only with another name: then `moonlet compile` stops where the devices must communicate.

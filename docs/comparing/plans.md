@@ -19,7 +19,7 @@ matmuls.html: open it in a browser
 - **step 1**: `chip:m1` makes a part of every cell of the result in the first plan, and all of half of the cells in the second one.
 - **step 2**: so `nvswitch:ar1` has to add in the first plan, and `nvswitch:ag1` only joins in the second one. The cells are added in another order, so the last digits can differ, as above.
 
-The last line has the same as JSON. The answer is `looks equal` and not `same`, because it is about these inputs only. The exit code is 0 only for `looks equal`. A difference may be at most 10⁻¹⁰ of the largest cell of the reference, which leaves room for rounding (`--tolerance` sets another part). It is more if something is computed in a type with fewer digits, such as `bf16`.
+The last line has the same as JSON. The answer is `looks equal` and not `same`, because it is about these inputs only. [How large a difference may be](../commands/same.md#the-answer-for-two-plans) depends on the element types.
 
 [`two-products-wrong.system.moonlet`](../../examples/two-products-wrong.system.moonlet) multiplies the wrong one of two values with the same type. All its types are right, so `check` finds no violation. `same` does find it, and names the first value that differs:
 
@@ -37,9 +37,8 @@ first value of the same name that differs: y, made by chip:m3 in the reference a
 
 [Mistakes that people reported](../../examples/reported-bugs/README.md) in other projects, written as small files: some are found by `check`, one only by running, and one by neither.
 
-- **Give several seeds,** `--random 1,2,3`, or inputs of your own with `--inputs <folder>`. An input that is the `ids` of a `lookup` gets numbers of rows. Random cells are between −1 and 1. In a wide model, the numbers before a `softmax` can then be so large that it only picks one cell, and a mistake there can be hidden. Use inputs of the usual size for such a model.
-- **What looks equal but proves nothing is not a success:** results that are all 0 or all the same, NaN in both, or no result because the two files have other inputs, axes or sizes. The answer is then `nothing proven` or `not compared`, with the reason, and the exit code is 1.
-- **It is a test and not a proof.** It says something about these inputs only.
+- **Give several seeds,** `--random 1,2,3`, or inputs of your own with `--inputs <folder>`. Random cells are between −1 and 1. In a wide model, the numbers before a `softmax` can then be so large that it only picks one cell, and a mistake there can be hidden. Use inputs of the usual size for such a model.
+- **`nothing proven` and `not compared`** are no success: [what they mean](../commands/same.md#the-answer-for-two-plans).
 
 What two placements send, and how much memory they need, is another question: [Compare placements](../plan/compare.md#what-they-send).
 

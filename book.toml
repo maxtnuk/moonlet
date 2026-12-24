@@ -30,3 +30,5 @@ level = 0
 "/models/attention.html" = "../examples/attention.html"
 "/placements/compare.html" = "../plan/compare.html"
 "/running/alone.html" = "../running/devices.html"
+"/extending/memory-kind.html" = "element-type.html"
+"/extending/backend.html" = "device.html"
