@@ -52,7 +52,7 @@ Of the operations that PyTorch does:
 | `exp x·0 / (exp -x + 1)`, and `max(x, 0) + log(exp(min(x, -x)) + 1)` | `sigmoid` and `softplus` |
 | an axis that only one operand has | `expand`, `repeat`, `repeat_interleave`, such as for keys that several heads share |
 | `matmul`, `scale`, `softmax`, `matmul`, also with `causal_inf` | `F.scaled_dot_product_attention` in `f32` or `f64`, without dropout. Seen on a CPU only |
-| `rotate_half` | `a, b = x.chunk(2, -1)` and `torch.cat([-b, a], -1)`, or `x[..., 0::2]`, `x[..., 1::2]` and `torch.stack([-b, a], -1).flatten(-2)` for an axis of 2. Also `x * cos - torch.cat([b, -a], -1) * sin`, and each half by itself: `torch.cat([a * cos - b * sin, b * cos + a * sin], -1)` |
+| `rotate_half` | `a, b = x.chunk(2, -1)` and `torch.cat([-b, a], -1)`, or `x[..., 0::2]`, `x[..., 1::2]` and `torch.stack([-b, a], -1).flatten(-2)` for an axis of 2. Also `x * cos - torch.cat([b, -a], -1) * sin`, and each half by itself: `torch.cat([a * cos - b * sin, b * cos + a * sin], -1)`. The axis can be a part of what the run cuts: `axis=r` after `unflatten hd→r:2,j` |
 | `position`, and what is computed from nothing else | numbers that the program makes without an input: `torch.arange`, `full`, `10000 ** -(k / 4)`, `cos`, `outer`, `cat`, `triu`, … |
 | `causal_inf` | such numbers in `s + torch.full((n, n), -math.inf).triu(1)`, `s.masked_fill(hidden, -math.inf)`, `torch.where(seen, s, -math.inf)`, `is_causal=True` or an `attn_mask`. A mask can be put together with `&`, <code>&#124;</code>, `~`, `logical_and`, `logical_or`, `tril` and `triu`, and compared with `True` or `False` |
 

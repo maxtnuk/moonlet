@@ -57,6 +57,7 @@ impl Tables {
             ("offset", 1) => read(0)?.mapped("add", digit, by()?),
             ("convert" | "exp" | "log" | "cos" | "sin", 1) => read(0)?.mapped(&e.op, digit, 0.0),
             ("add" | "sub" | "mul" | "div", 2) => read(0)?.both(&e.op, digit, &shape, &read(1)?),
+            ("cut" | "join", _) => Table::cut_or_joined(e, axes, &e.reads.iter().map(|r| &self.values[r]).collect::<Vec<_>>()),
             // the same cells under other names
             ("rename" | "flatten" | "unflatten" | "select", 1) => program.alike(vec![own]).iter().find(|p| p.of == e.reads[0]).and_then(|p| self.cells(p)),
             _ => None,
@@ -221,6 +222,40 @@ impl Table {
     pub(crate) fn named(&self, axes: &[(String, usize)], index: &[usize]) -> Cell {
         let own: Vec<usize> = self.axes.iter().map(|(a, _)| axes.iter().position(|(b, _)| a == b).map_or(0, |k| index[k])).collect();
         self.cells.at(&own)
+    }
+
+    /// What `cut` or `join` makes of these, with the `axes` of the result.
+    pub(crate) fn cut_or_joined(e: &Expr, axes: &[(String, usize)], reads: &[&Table]) -> Option<Cells> {
+        let shape: Vec<usize> = axes.iter().map(|a| a.1).collect();
+        let place = |axis: &str| axes.iter().position(|(a, _)| a == axis);
+        // the axes of the result, with the name that an operand has for the one that is cut or joined
+        let named = |dim: usize, axis: &str| {
+            let mut own = axes.to_vec();
+            own[dim].0 = axis.to_string();
+            own
+        };
+        if e.op == "cut" {
+            let ([t], [from, to, first]) = (reads, &e.attrs[..]) else { return None };
+            let (dim, first) = (place(to.split_once(':')?.0)?, first.strip_prefix("from=")?.parse::<usize>().ok()?);
+            let own = named(dim, from);
+            return Cells::new(&shape, |mut i| {
+                i[dim] += first;
+                t.named(&own, &i)
+            });
+        }
+        let (to, from) = e.attrs.split_last()?;
+        let dim = place(to)?;
+        // where each begins
+        let (mut parts, mut end) = (vec![], 0);
+        for (t, axis) in reads.iter().zip(from) {
+            parts.push((t, named(dim, axis), end));
+            end += t.axes.iter().find(|(a, _)| a == axis)?.1;
+        }
+        Cells::new(&shape, |mut i| {
+            let (t, own, first) = parts.iter().rev().find(|p| p.2 <= i[dim]).expect("the first one begins at 0");
+            i[dim] -= first;
+            t.named(own, &i)
+        })
     }
 
     /// The first cells of a piece, as many as `shape` says. It can have more axes than this table, and longer ones: these are padded, with 0.

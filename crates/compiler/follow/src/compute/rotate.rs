@@ -7,6 +7,8 @@
 //! a, b = x[..., 0::2], x[..., 1::2];  y = torch.stack([-b, a], -1)    the halves of an axis of 2, after unflatten hd→j,r:2
 //! ```
 //!
+//! The axis that is turned can be a part of what is cut: `rotate_half x axis=r` after `unflatten hd→r:2,j`, where the halves of `hd` are those of r.
+//!
 //! With y = `rotate_half x`, (b, −a) is y · −1. A program can also do without it: b is the first half of y · −1, and a the second half of y, so
 //!
 //! ```text
@@ -48,7 +50,7 @@ impl Computer<'_> {
                 }
                 dims[dim] = merged([half.clone()].into_iter().chain(dims[dim].drain(..)).collect::<Vec<_>>());
                 let whole = Digit::new(&half.axis, 1, 2 * half.inner);
-                if !turned || dims[dim] != [whole.clone()] || !self.program.axes(a.of).contains(&(half.axis.as_str(), whole.count)) {
+                if !turned || !self.program.axes(a.of).contains(&(half.axis.as_str(), whole.count)) {
                     continue;
                 }
                 let mut fixed = a.fixed.clone();
@@ -135,6 +137,31 @@ program
         let lines = "unflatten x[t, hd] hd→j:2,r:2 → a : {t:3, j:2, r:2} f32  after(chip:ld1)\n  chip:e2: rotate_half a[t, j, r] axis=r → b : {t:3, j:2, r:2} f32  after(chip:e1)\n  chip:e3: flatten b[t, j, r] j,r→hd";
         let system = SYSTEM.replace("LINE", lines).replace("{t:3, hd:4} f32  after(chip:ld1)\n  return", "{t:3, hd:4} f32  after(chip:e2)\n  return");
         answer(&system, &run.concat())
+    }
+
+    /// The system cuts `hd` into r and j first, and turns r.
+    #[test_case(&[CHUNK, TURN, CAT] => "matches"; "halves of an axis that is cut")]
+    #[test_case(&[CHUNK, TURN, &CAT.replace("%3, %1", "%1, %3")] => "different"; "the other order of an axis that is cut")]
+    #[test_case(&[CHUNK, &CAT.replace("%3", "%2")] => "different"; "no sign for an axis that is cut")]
+    #[test_case(&[CHUNK, &TURN.replace("%2", "%1"), &CAT.replace("%1", "%2")] => "different"; "the other sign for an axis that is cut")]
+    #[test_case(&[EVERY, TURN, CAT] => "different"; "neighbours that are put into halves of an axis that is cut")]
+    #[test_case(&[EVERY, TURN, STACK] => "different"; "neighbours of an axis that is cut into halves")]
+    fn halves_of_a_cut_axis(run: &[&str]) -> &'static str {
+        let lines = "unflatten x[t, hd] hd→r:2,j:2 → a : {t:3, r:2, j:2} f32  after(chip:ld1)\n  chip:e2: rotate_half a[t, r, j] axis=r → b : {t:3, r:2, j:2} f32  after(chip:e1)\n  chip:e3: flatten b[t, r, j] r,j→hd";
+        let system = SYSTEM.replace("LINE", lines).replace("{t:3, hd:4} f32  after(chip:ld1)\n  return", "{t:3, hd:4} f32  after(chip:e2)\n  return");
+        answer(&system, &run.concat())
+    }
+
+    /// The system joins 0, 1 and 0, 1 to the angles of `hd`.
+    #[test_case("repeat(self=%2, repeats=[2])" => "matches"; "the same angles for both halves")]
+    #[test_case("arange(start=0, end=4, step=1, dtype=none)" => "different"; "other angles for the second half")]
+    fn joined_angles(both: &str) -> &'static str {
+        let lines = "position axis=j → p : {j:2} i32\n  chip:e2: convert p[j] → f : {j:2} f32  after(chip:e1)\n  chip:e3: join f[j], f[j] j,j→hd → a : {hd:4} f32  after(chip:e2)
+  chip:e4: cos a[hd] → c : {hd:4} f32  after(chip:e3)\n  chip:e5: mul x[t, hd], c[hd]";
+        let system = SYSTEM.replace("LINE", lines).replace("after(chip:ld1)\n  return", "after(chip:ld1, chip:e4)\n  return");
+        let run = format!("aten::arange(end=2, dtype=none) -> %1:int64[2]&1 @ f.py:1\naten::_to_copy(self=%1, dtype=?dtype) -> %2:float32[2]&2 @ f.py:1\n\
+aten::{both} -> %3:float32[4]&3 @ f.py:1\naten::cos(self=%3) -> %5:float32[4]&5 @ f.py:1\naten::mul(self=%0, other=%5) -> %4:float32[3,4]&4 @ f.py:2\n");
+        answer(&system, &run)
     }
 
     /// The same with neighbours in place of halves, which is another rotation.

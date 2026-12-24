@@ -243,33 +243,9 @@ impl<'a> Filled<'a> {
                 own[dim] = (name.to_string(), k);
                 sorted(made, own)
             }
-            ("cut", 1) => {
-                let (t, (name, n)) = (table(0)?, e.attrs[1].split_once(':')?);
-                let (dim, n, first) = (along(t, &e.attrs[0])?, n.parse::<usize>().ok()?, text("from")?.parse::<usize>().ok()?);
-                let made = t.cells.lines(dim, self.budget, |l| Some(l.get(first..first + n)?.to_vec()))?;
-                let mut own = t.axes.clone();
-                own[dim] = (name.to_string(), n);
-                sorted(made, own)
-            }
-            ("join", _) => {
-                let (to, from) = e.attrs.split_last()?;
-                let dim = axes.iter().position(|(a, _)| a == to)?;
-                // each with its own name for the axis, and where it begins
-                let (mut parts, mut names, mut end) = (vec![], vec![], 0);
-                for (k, axis) in from.iter().enumerate() {
-                    let t = table(k)?;
-                    let mut own = axes.to_vec();
-                    own[dim] = (axis.clone(), t.axes[along(t, axis)?].1);
-                    parts.push((t, end));
-                    end += own[dim].1;
-                    names.push(own);
-                }
+            ("cut" | "join", _) => {
                 self.budget.take(shape.iter().product())?;
-                Cells::new(&shape, |mut i| {
-                    let k = parts.iter().rposition(|(_, first)| *first <= i[dim]).expect("the first one begins at 0");
-                    i[dim] -= parts[k].1;
-                    parts[k].0.named(&names[k], &i)
-                })
+                Table::cut_or_joined(e, axes, &(0..e.reads.len()).map(table).collect::<Option<Vec<_>>>()?)
             }
             ("softmax" | "rmsnorm", 1) => {
                 let t = table(0)?;
