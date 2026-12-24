@@ -81,7 +81,7 @@ impl Choice {
     /// `None` if the line stays where it is.
     fn of(&mut self, p: &Placed) -> Option<BinaryName> {
         let op = &p.instr.op;
-        if !["all_gather", "send"].contains(&op.mnemonic()) {
+        if !["all_gather", "all_to_all", "send"].contains(&op.mnemonic()) {
             return None;
         }
         let inputs: Vec<&Type> = op.inputs().into_iter().map(|v| self.made.get(v)).collect::<Option<_>>()?;
@@ -167,6 +167,24 @@ mod tests {
     #[test_case(FOUR, &[edges("nvlink", " bw=900", &CHAIN[1..]), edges("nvlink", " bw=50", &CHAIN[..1])].concat() => "pcie"; "one link of the kind is slow")]
     fn a_gather(level: &str, edges: &str) -> String {
         gather(&format!("{level}{edges}"))
+    }
+
+    fn swap(topology: &str) -> String {
+        link(&chosen(topology, "{t:8/chip, h:8} f64", "$X\n  pcie:aa1: all_to_all x group=chip from=t to=h order=[0 1 2 3] → y : {t:8, h:8/chip} f64  after(chip:ld1)"), "aa1")
+    }
+
+    /// Of 16 parts, 3 leave each chip over `pcie`, and 4 go over the link in the middle of a chain.
+    #[test_case(FOUR, "" => "pcie"; "without edges")]
+    #[test_case(FOUR, &edges("nvlink", " bw=900", RING) => "nvlink"; "a ring")]
+    #[test_case(FOUR, &edges("nvlink", " bw=900", CHAIN) => "nvlink"; "a chain")]
+    #[test_case(FOUR, &edges("nvlink", " bw=80", CHAIN) => "pcie"; "faster links that take longer")]
+    #[test_case(FOUR, &edges("nvlink", " bw=88", CHAIN) => "nvlink"; "less time")]
+    #[test_case(FOUR, &edges("nvlink", " bw=900", &[(0, 1), (2, 3)]) => "pcie"; "pairs")]
+    #[test_case(FOUR, &edges("nvlink", " bw=9", RING) => "pcie"; "slower")]
+    #[test_case(FOUR, &edges("nvlink", "", RING) => "pcie"; "of an unknown bandwidth")]
+    #[test_case("level node = chip × 4  pcie", &edges("nvlink", " bw=900", RING) => "pcie"; "the bandwidth of the level is not known")]
+    fn a_swap(level: &str, edges: &str) -> String {
+        swap(&format!("{level}{edges}"))
     }
 
     /// With `full`, each of three links carries a piece at the same time. A chain passes on three pieces over one.
