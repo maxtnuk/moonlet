@@ -263,3 +263,32 @@ impl Writer<'_, '_> {
 fn split_of(ty: &Type, axis: &Name) -> Vec<Digit> {
     ty.axes.iter().find(|a| a.name == *axis).map_or(vec![], |a| a.split.clone())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use moonlet::System;
+    use test_case::test_case;
+
+    /// The first of two pieces of 8 entries, and what makes it. If each chip has 4 of them, it is entries 0, 1, 4 and 5: some of each chip.
+    #[test_case("", " ^", &[
+        "chip:e2: cut x[t] t→t_i:4 from=0 → x.i0 : {t_i:4} f32 ^",
+        "chip:e1_i0: silu x.i0[t_i] → y.i0 : {t_i:4} f32 ^",
+    ]; "every device computes all of the piece")]
+    #[test_case("/chip", "", &[
+        "chip:e2: unflatten x[t] t→t_c:2,t_q:4 → x.q : {t_c:2, t_q:4} f32 ^",
+        "chip:e3: cut x.q[t_c, t_q] t_q→t_r:2 from=0 → x.i0.r : {t_c:2, t_r:2} f32 ^",
+        "chip:e4: flatten x.i0.r[t_c, t_r] t_c,t_r→t_i → x.i0 : {t_i:4} f32 ^",
+        "chip:e1_i0: silu x.i0[t_i/chip] → y.i0 : {t_i:4/chip} f32",
+    ]; "every device computes a part of the piece")]
+    fn the_first_piece(split: &str, marks: &str, want: &[&str]) {
+        let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:8}} f32 ^\n  chip:e1: silu x[t{split}] → y : {{t:8{split}}} f32{marks}  after(chip:ld1)\n  return y\n");
+        let s = System::parse("x", &text).unwrap_or_else(|e| panic!("{e}"));
+        let (levels, mut names) = (s.levels().unwrap(), Names::of(&s));
+        let time = Time::new(&s, &levels, "t", 2, false, &mut names).unwrap();
+        let all = write(&time, &mut names, &s.program.instrs, &s.returns.iter().collect::<Vec<_>>(), &Given::default(), None, &mut 0).unwrap();
+        let until = all.iter().position(|p| p.instr.op.mnemonic() == "silu").unwrap();
+        let lines: Vec<String> = all[1..=until].iter().map(|p| p.to_string().split("  after").next().unwrap().to_string()).collect();
+        assert_eq!(lines, want);
+    }
+}

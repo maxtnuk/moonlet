@@ -156,3 +156,25 @@ impl Binder<'_> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::passes::testing::{context, plan};
+    use crate::plan::table::Id;
+    use test_case::test_case;
+
+    /// Of 2 nodes: the parts of the levels as `count, step`, where the digit of element `k` is `k / step % count`, and the parts
+    /// that each axis is divided over.
+    #[test_case(8, "chip: t" => "0: node 2, 1; 1: chip 8, 1 | t [1]"; "a level as a whole")]
+    #[test_case(8, "chip: (t:4 · h)" => "0: node 2, 1; 1: chip 4, 2; 2: chip 2, 1 | t [1], h [2]"; "two axes over one level")]
+    #[test_case(8, "node,chip: (t:4 · h)" => "0: node 2, 1; 1: chip 2, 4; 2: chip 4, 1 | t [0, 1], h [2]"; "an axis over a level and a part of the next")]
+    #[test_case(8, "chip: (t:2 · h:4)\n  node,chip: (u:4 · k)" => "0: node 2, 1; 1: chip 2, 4; 2: chip 4, 1 | t [1], h [2], u [0, 1], k [2]"; "a part that two lines use")]
+    #[test_case(8, "node,chip: t\n  t → (chip·node)" => "0: node 2, 1; 1: chip 8, 1 | t [1, 0]"; "the inner level counts most")]
+    #[test_case(24, "chip: (t:6 · h:4)\n  node,chip: (u:4 · k:12)" => "0: node 2, 1; 1: chip 2, 12; 2: chip 3, 4; 3: chip 4, 1 | t [1, 2], h [3], u [0, 1], k [2, 3]"; "cut by one line, and further by the next")]
+    fn parts_of_levels(chips: usize, lines: &str) -> String {
+        let p = plan(&context(2, chips, &format!("  {lines}")), "f(x : {t:16, h:16}, y : {u:16, k:16}):\n  return silu(x), silu(y)\n");
+        let digits: Vec<String> = p.digits.ids().map(|d| format!("{}: {} {}, {}", d.index(), p.levels[p.digits[d].level].name, p.digits[d].count, p.digits[d].step)).collect();
+        let axes: Vec<String> = p.axes.ids().filter_map(|a| Some(format!("{} {:?}", p.axes[a].name, p.axes[a].division.as_ref()?.digits.iter().map(|d| d.index()).collect::<Vec<_>>()))).collect();
+        format!("{} | {}", digits.join("; "), axes.join(", "))
+    }
+}

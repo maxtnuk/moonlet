@@ -217,6 +217,16 @@ mod tests {
     use moonlet::System;
     use test_case::test_case;
 
+    /// A device communicates from 2 to 8, and computes at these times.
+    #[test_case(&[(0.0, 3.0), (4.0, 6.0)] => (3.0, 3.0); "in between and at the end")]
+    #[test_case(&[(5.0, 9.0)] => (3.0, 2.0); "at the beginning")]
+    #[test_case(&[(0.0, 1.0), (1.0, 9.0)] => (0.0, 2.0); "never")]
+    #[test_case(&[(0.0, 2.0), (8.0, 9.0)] => (6.0, 2.0); "all the time")]
+    fn time_without_computing(computed: &[(Seconds, Seconds)]) -> (Seconds, Seconds) {
+        let (start, end) = computed.iter().map(|(a, b)| (vec![*a], vec![*b])).unzip();
+        uncovered(&Times { start, end }, &(0..computed.len()).collect::<Vec<_>>(), 0, 2.0, 8.0)
+    }
+
     const NODE: &str = "  level node = chip × 2  nvswitch bw=900\n";
 
     /// Each line takes the seconds after the `|`.

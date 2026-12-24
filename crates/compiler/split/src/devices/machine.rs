@@ -235,6 +235,18 @@ mod tests {
         Machine::new(levels.to_vec(), vec![]).unwrap().sharing(&Name::new(of).unwrap())
     }
 
+    /// On 2 nodes of 3 chips. A message goes from node 0 to node 1, also to another chip there if the line says so.
+    #[test_case(&[("node", 0, 1)], 1 => Some((1, 4)); "the sender")]
+    #[test_case(&[("node", 0, 1)], 4 => Some((1, 4)); "the receiver")]
+    #[test_case(&[("node", 0, 1), ("chip", 2, 0)], 2 => Some((2, 3)); "the sender on another chip")]
+    #[test_case(&[("node", 0, 1), ("chip", 2, 0)], 3 => Some((2, 3)); "the receiver on another chip")]
+    #[test_case(&[("node", 0, 1), ("chip", 2, 0)], 5 => None; "its node receives, but not this chip")]
+    fn both_ends_of_a_message(hops: &[(&str, usize, usize)], device: usize) -> Option<(usize, usize)> {
+        let level = |l: &str| Name::new(l).unwrap();
+        let hops: Vec<Hop> = hops.iter().map(|(l, from, to)| Hop { digit: Digit { level: level(l), part: None }, from: *from, to: *to }).collect();
+        Machine::new(vec![(level("node"), 2), (level("chip"), 3)], vec![]).unwrap().ends(&hops, device).unwrap()
+    }
+
     /// 12 cells over 2 chips and the 3 rounds of i: the first digit counts most.
     #[test_case("{a:12/(chip·i)}", 1 => (vec![2], 5); "pieces of what a device holds")]
     #[test_case("{a:12/(i·chip)}", 1 => (vec![2], 5); "pieces of a piece")]

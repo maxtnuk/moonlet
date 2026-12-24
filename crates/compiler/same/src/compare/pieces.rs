@@ -268,3 +268,37 @@ impl Comparison<'_> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    fn n(s: &str) -> Name {
+        Name::new(s).unwrap()
+    }
+
+    fn grid(t: &Piece) -> Option<Piece> {
+        t.apart(&n("t"), &[(n("c"), 2), (n("q"), 4)])
+    }
+
+    fn part(p: &Piece, axis: &str, first: usize) -> Option<Piece> {
+        p.cut(&n(axis), &n("r"), 2, first)
+    }
+
+    /// All 8 entries of `t`, and what the lines make of them: the entries in their order, and the axes that they are along.
+    #[test_case(|t| part(t, "t", 2) => Some((vec![2, 3], "r:2".into())); "two of them")]
+    #[test_case(|t| part(t, "t", 7) => None; "more than there are")]
+    #[test_case(|t| part(&grid(t)?, "q", 0) => Some((vec![0, 1, 4, 5], "c:2 r:2".into())); "some of each part")]
+    #[test_case(|t| part(&grid(t)?, "q", 0)?.together(&[n("c"), n("r")], &n("a")) => Some((vec![0, 1, 4, 5], "a:4".into())); "as one axis")]
+    #[test_case(|t| grid(t)?.cut(&n("c"), &n("r"), 1, 1) => Some((vec![4, 5, 6, 7], "r:1 q:4".into())); "all of one part")]
+    #[test_case(|t| t.apart(&n("t"), &[(n("c"), 2), (n("u"), 2), (n("v"), 2)])?.together(&[n("c"), n("v")], &n("a")) => None; "axes with one between them")]
+    #[test_case(|t| t.apart(&n("t"), &[(n("c"), 3), (n("q"), 3)]) => None; "with padding")]
+    #[test_case(|t| Piece::joined(&[(&part(t, "t", 2)?, &n("r")), (&part(t, "t", 0)?, &n("r"))], &n("a")) => Some((vec![2, 3, 0, 1], "a:4".into())); "joined in another order")]
+    #[test_case(|t| Piece::joined(&[(&part(&grid(t)?, "q", 0)?, &n("r")), (&part(&grid(t)?, "q", 2)?, &n("r"))], &n("a")) => Some((vec![0, 1, 2, 3, 4, 5, 6, 7], "c:2 a:4".into())); "joined in each part")]
+    fn entries_of_lines(lines: fn(&Piece) -> Option<Piece>) -> Option<(Vec<usize>, String)> {
+        let all = Piece { of: 0, axis: n("t"), entries: 8, cells: Rc::new((0..8).collect()), here: vec![(n("t"), 8)] };
+        let found = lines(&all)?;
+        Some((found.cells.to_vec(), found.here.iter().map(|(a, k)| format!("{a}:{k}")).collect::<Vec<_>>().join(" ")))
+    }
+}
