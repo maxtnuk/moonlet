@@ -1,9 +1,9 @@
-//! Facts as JSON. Field names are those of the Rust types.
+//! The names of the fields are those of the Rust types.
 
 use crate::{Fact, LinkUse, Work};
 use moonlet_utils::json::{or_null, text};
 
-/// An instruction in a loop over pieces is there once for every round, with `"rounds": [3]` after its name: the number of the round, that of the outermost loop first.
+/// An instruction in a loop over pieces is there once for every round, with `"rounds": [3]` after its name, the outermost loop first.
 ///
 /// `{"files": [{"file": …, "instrs": [{"at": …, "binary": …, "compute"|"comm": {…}}]}]}`
 pub fn facts(files: &[(String, Vec<Fact>)]) -> String {

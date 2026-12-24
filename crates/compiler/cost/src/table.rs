@@ -1,13 +1,12 @@
-//! Tables for people (markdown). All times are estimates.
+//! Markdown. All times are estimates.
 
 use crate::{schedule, CostModel, Exposed, Fact, LinkUse, NoTime, Schedule, Seconds, Work};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-/// Models to show side by side, each with a name for the table header.
+/// Each with its name for the head of the table.
 pub type Models<'a> = [(&'a str, &'a dyn CostModel)];
 
 impl Work {
-    /// The time of this instruction by a model.
     pub fn time(&self, m: &dyn CostModel) -> Result<Seconds, NoTime> {
         match self {
             Work::Compute(c) => m.compute(c),
@@ -15,7 +14,7 @@ impl Work {
         }
     }
 
-    /// Instruction name: `matmul`, `all_reduce`, …
+    /// `matmul`, `all_reduce`, …
     pub fn kind(&self) -> &'static str {
         match self {
             Work::Compute(c) => c.kind,
@@ -24,7 +23,6 @@ impl Work {
     }
 }
 
-/// A sum of times, and the number of instructions without a time.
 #[derive(Default, Clone, Copy)]
 struct Sum {
     seconds: Seconds,
@@ -62,7 +60,6 @@ fn head(cells: Vec<String>) -> String {
     row(cells) + &line
 }
 
-/// Table of the instructions of one file, with totals.
 pub fn instrs(file: &str, facts: &[Fact], models: &Models) -> String {
     let mut out = format!("## {file}\n\n");
     let mut names: Vec<String> = ["instruction", "kind", "read (B)", "written (B)", "multiplications", "groups", "links crossed"].map(String::from).to_vec();
@@ -124,11 +121,10 @@ pub fn instrs(file: &str, facts: &[Fact], models: &Models) -> String {
     out
 }
 
-/// What a schedule says, in a few lines.
 fn overlap(model: &str, facts: &[Fact], s: &Schedule) -> String {
     let hidden = s.hidden.map_or("nothing is communicated".to_string(), |h| format!("{:.0} % of the communication is hidden behind computing", h * 100.0));
     let mut out = format!("- {model}: {:.3e} s with one line after the other, {:.3e} s if computing and communicating overlap: {hidden}\n", s.one_by_one, s.overlapped);
-    // all rounds of a line together, where the first of them stands
+    // one entry for all rounds of a line, or a loop of 100 rounds would say the same 100 times
     let mut lines: Vec<Vec<&Exposed>> = vec![];
     for e in &s.exposed {
         match lines.iter_mut().find(|l| !facts[e.line].rounds.is_empty() && l[0].at == e.at) {
@@ -147,7 +143,7 @@ fn overlap(model: &str, facts: &[Fact], s: &Schedule) -> String {
     out
 }
 
-/// Files side by side: count and sum of estimates per binary and kind of instruction.
+/// Side by side, for each binary and kind of instruction.
 pub fn compare(files: &[(String, Vec<Fact>)], models: &Models) -> String {
     // per file, the number of instructions and the sum of each model
     let mut rows = BTreeMap::new();

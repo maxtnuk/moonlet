@@ -36,7 +36,6 @@ fn link(kind: &str, bw: impl Into<Option<u64>>, sharing: usize, count: usize) ->
     LinkUse { kind: kind.to_string(), bw: bw.into().map(|b| b.to_string().parse().unwrap()), sharing, count }
 }
 
-/// Builds a text from the lines of the `topology` and `program` sections.
 fn system(topology: &[&str], program: &[&str]) -> String {
     let lines = |ls: &[&str]| ls.iter().map(|l| format!("  {l}\n")).collect::<String>();
     format!("topology\n{}\nprogram\n{}", lines(topology), lines(program))
@@ -246,7 +245,6 @@ fn stops_with_a_reason() {
     assert!(try_facts(&wrong).unwrap_err().to_string().contains("violation"));
 }
 
-/// Two placements: same topology and expression, only the digit order of ffn differs. Crossing the slow ib with small pieces gathers faster.
 /// To bring a value into another memory takes time that no model knows yet.
 #[test]
 fn another_memory_is_refused() {
@@ -254,6 +252,7 @@ fn another_memory_is_refused() {
     assert_eq!(try_facts(text).unwrap_err().to_string(), "x.s is in scratch, and only values in the default memory are supported");
 }
 
+/// The same topology and expression, only the digit order of ffn differs. Crossing the slow ib with small pieces gathers faster.
 #[test]
 fn compare_two_placements() {
     let files: Vec<_> = [("node·chip", NODE_CHIP), ("chip·node", CHIP_NODE)].map(|(n, t)| (n.to_string(), try_facts(t).unwrap())).into();

@@ -1,5 +1,3 @@
-//! Prints a table of estimated times per instruction for each system IR file, and a comparison if there are several.
-
 use moonlet_cost::models::{Basic, ConstantsError, Ring};
 use moonlet_cost::{facts, json, table, Fact, Loaded};
 use moonlet::{ParseError, System};
@@ -11,7 +9,6 @@ const USAGE: &str = "usage:
   moonlet-cost --facts <plan> …                       facts only, as JSON
   --loaded: the inputs are on the devices already, so that load takes no time";
 
-/// Every way to fail. The texts are what the user sees.
 #[derive(Debug, Error)]
 enum Failure {
     #[error("{USAGE}")]

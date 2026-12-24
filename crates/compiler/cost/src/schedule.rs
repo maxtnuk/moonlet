@@ -13,16 +13,15 @@ use crate::{CostModel, ComputeFacts, CommFacts, Fact, NoTime, Seconds, Work};
 use std::collections::HashMap;
 use std::fmt::{self, Display, Formatter};
 
-/// What [`schedule`] finds.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Schedule {
-    /// Until the last device is done, if each does one line after the other. This is what the executor of Moonlet does without `--overlap`.
+    /// Until the last device is done, if each does one line after the other, as the executor of Moonlet does without `--overlap`.
     pub one_by_one: Seconds,
-    /// The same if a device computes and communicates at the same time: it has a lane for computing, and one for each kind of link.
+    /// With a lane for computing on each device, and one for each kind of link.
     pub overlapped: Seconds,
     /// The part of the time of communication, from 0 to 1, in which the device computes too. `None` if nothing is communicated.
     pub hidden: Option<f64>,
-    /// The communication that is not hidden, or only in part, in the order of the file.
+    /// In the order of the file.
     pub exposed: Vec<Exposed>,
 }
 
@@ -30,17 +29,16 @@ pub struct Schedule {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Exposed {
     pub at: String,
-    /// Its number among the facts.
+    /// Among the facts.
     pub line: usize,
     /// The time in which it does not compute, on the device where that is longest.
     pub seconds: Seconds,
-    /// The next line that this device computes, and the one that it waits for if that is not this communication. `None` if nothing is left to compute.
+    /// What this device computes next, and what that waits for if it is not this communication. `None` if nothing is left to compute.
     pub next: Option<(String, Option<String>)>,
     /// A later line that could be computed instead, if the lines had another order.
     pub meanwhile: Option<String>,
 }
 
-/// Why it is not hidden.
 impl Display for Exposed {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
         match &self.next {
@@ -64,7 +62,7 @@ impl<M: CostModel> CostModel for Loaded<M> {
     }
 }
 
-/// When every line begins and ends: by the number of the line, then by that of the device. A device that does not take part has NaN.
+/// By the number of the line, then by that of the device. A device that does not take part has NaN.
 #[derive(Debug, Clone)]
 pub struct Times {
     pub start: Vec<Vec<Seconds>>,
@@ -72,13 +70,13 @@ pub struct Times {
 }
 
 impl Times {
-    /// When the lines run, from the seconds that each takes: one after the other, or with a lane for computing and one for each kind of link.
+    /// `overlap`: a device has a lane for computing and one for each kind of link, and else one for all.
     pub fn new(facts: &[Fact], seconds: &[Seconds], overlap: bool) -> Times {
         let lane = if overlap { lanes(facts) } else { vec![0; facts.len()] };
         run(facts, seconds, count(facts), |i| lane[i], if overlap { (0..facts.len()).collect() } else { by_rounds(facts) })
     }
 
-    /// When the line with this number runs, and on which devices. If layers are on different devices, there can be several times.
+    /// If layers are on different devices, a line can run at several times.
     pub fn spans(&self, line: usize) -> Vec<Span> {
         let mut all: Vec<Span> = vec![];
         for (device, (&start, &end)) in self.start[line].iter().zip(&self.end[line]).enumerate().filter(|(_, (_, end))| !end.is_nan()) {
@@ -90,13 +88,11 @@ impl Times {
         all
     }
 
-    /// When the last device is done.
     pub fn last(&self) -> Seconds {
         self.end.iter().flatten().copied().fold(0.0, f64::max)
     }
 }
 
-/// The devices that begin a line together and end it together.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Span {
     pub devices: Vec<usize>,
@@ -104,12 +100,11 @@ pub struct Span {
     pub end: Seconds,
 }
 
-/// The number of devices that do anything.
 fn count(facts: &[Fact]) -> usize {
     facts.iter().flat_map(|f| &f.devices).max().map_or(0, |d| d + 1)
 }
 
-/// The number of the lane of every line. 0 is for computing.
+/// 0 is for computing.
 fn lanes(facts: &[Fact]) -> Vec<usize> {
     let mut links: Vec<&str> = vec![];
     facts.iter().map(|f| {
@@ -130,7 +125,6 @@ fn by_rounds(facts: &[Fact]) -> Vec<usize> {
     order
 }
 
-/// Gives every line to its lane, in this order. `lane` is the number of the lane on each of its devices.
 fn run(facts: &[Fact], seconds: &[Seconds], devices: usize, lane: impl Fn(usize) -> usize, order: Vec<usize>) -> Times {
     let nobody = || vec![vec![f64::NAN; devices]; facts.len()];
     let mut t = Times { start: nobody(), end: nobody() };
@@ -152,15 +146,12 @@ fn run(facts: &[Fact], seconds: &[Seconds], devices: usize, lane: impl Fn(usize)
     t
 }
 
-/// When the lines of a plan run, from the seconds that each takes.
-///
 /// The devices of a group begin a communication together, and each device only waits for what it does itself. What two lanes do to each
 /// other is not covered: sharing the memory, or a link that two kinds of communication cross.
 pub fn schedule(facts: &[Fact], seconds: &[Seconds]) -> Schedule {
     let (devices, lane) = (count(facts), lanes(facts));
     let one_by_one = Times::new(facts, seconds, false).last();
     let t = run(facts, seconds, devices, |i| lane[i], (0..facts.len()).collect());
-    // what each device computes, in this order
     let computed: Vec<Vec<usize>> = (0..devices).map(|d| (0..facts.len()).filter(|i| lane[*i] == 0 && !t.end[*i][d].is_nan()).collect()).collect();
     let (mut all, mut open, mut exposed) = (0.0, 0.0, vec![]);
     for i in (0..facts.len()).filter(|i| lane[*i] > 0) {
@@ -184,7 +175,7 @@ pub fn schedule(facts: &[Fact], seconds: &[Seconds]) -> Schedule {
     Schedule { one_by_one, overlapped: t.last(), hidden: (all > 0.0).then(|| (1.0 - open / all).clamp(0.0, 1.0)), exposed }
 }
 
-/// How long a device does not compute between two times, and when that begins.
+/// (how long, from when on)
 fn uncovered(t: &Times, computed: &[usize], d: usize, from: Seconds, to: Seconds) -> (Seconds, Seconds) {
     let (mut now, mut gap, mut first) = (from, 0.0, None);
     for &c in &computed[computed.partition_point(|c| t.end[*c][d] <= from)..] {
@@ -205,7 +196,7 @@ fn uncovered(t: &Times, computed: &[usize], d: usize, from: Seconds, to: Seconds
     (gap, first.unwrap_or(from))
 }
 
-/// Says what device `d` waits for, from the time `first` on, while it communicates in line `comm`.
+/// `first`: from when on it does not compute. `comm`: the line in which it communicates then.
 #[allow(clippy::too_many_arguments)]
 fn why(facts: &[Fact], seconds: &[Seconds], t: &Times, computed: &[usize], d: usize, comm: usize, first: Seconds, gap: Seconds) -> Exposed {
     let left = &computed[computed.partition_point(|c| t.end[*c][d] <= first)..];
