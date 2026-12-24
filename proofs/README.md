@@ -20,7 +20,7 @@ The proof does not know what `add` or `softmax` computes. An instruction is any 
 
 An operand that does not have the axis is the same for every piece. There can be several operands and several results, and a new axis can take the place of a whole one (`k ≤ over`).
 
-These three do not say when an operand may be a **partial sum**. That needs a fourth property, here called *additive*: adding two values to an operand adds the results. It belongs to operands, not to axes. `add` is additive in both operands *together*, so both must have the same `+`. `mul` and `matmul` are additive in each operand *alone*, so one can have a `+` over which the other is replicated. `silu` and `softmax` are not additive.
+These three do not say when an operand may be a **partial sum**. That needs a fourth property, here called *additive*: adding two values to an operand adds the results. An `op` line says it with `linear`. It belongs to operands, not to axes. `add` is additive in both operands *together*, so both must have the same `+`. `mul` and `matmul` are additive in each operand *alone*, so one can have a `+` over which the other is replicated. `silu` and `softmax` are not additive.
 
 `op_sound` proves once, from these properties alone, that the results are right. A new instruction needs only a proof that its function obeys its own rules:
 
@@ -68,8 +68,8 @@ The definitions had to be exact where SPEC is not. Each point is a choice made h
 4. **N1 and L2 for operands.** They must also hold for the splits in the brackets of an operand that is cut. SPEC states them for values. `moonlet check` applies both.
 5. **An axis twice in `contract=`.** `contract=k,k` is refused here. SPEC does not mention it, and `moonlet check` accepts it.
 6. **The same axis twice in a type (6.13)** is refused here. Cells are found by the names of the axes, so such a type has no meaning in this model.
-7. **Partial sums as operands (6.4, 6.11).** These are proved right: adding two values with the same `+`; multiplying by a value that is replicated over the digits of the `+`; `all_gather` of a value with `+`. O3 as written allows none of them.
-8. **Additive is not in an `op` line.** SPEC 1.5 refuses partial sums for instructions that a file defines, which is safe. For `add`, `mul` and `matmul`, 6.4 needs the additive property above.
+7. **Partial sums as operands (6.4, 6.11).** These are proved right: adding two values with the same `+`; multiplying by a value that is replicated over the digits of the `+`; `all_gather` of a value with `+`. SPEC allows the first two, with `linear`. O3 does not list the third, but the verifier accepts it.
+8. **An operand in several groups.** SPEC 1.5 allows an operand in more than one `linear` clause, as for `a · b + c`, where `c` belongs to `a` and to `b`. Here an operand is in one group at most (`apart` in [Ops.lean](Moonlet/Ops.lean)), so such an instruction is not covered.
 9. **Not needed for right values:** AR1, and the sentence in 3.3 about one digit that splits different axes of two inputs, because N1 for the operands and the result already refuses that.
 
 ## Check the proofs
