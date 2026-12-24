@@ -41,6 +41,9 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-ci'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # enough for the lines in a backtrace, and quicker to build
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v7
       # the version in rust-toolchain.toml
