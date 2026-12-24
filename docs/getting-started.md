@@ -31,7 +31,7 @@ mlp(x : {tok:8, hidden:4}, up : {hidden, ffn:16}, down : {ffn, hidden}):
 
 `x` has 8 × 4 cells. `*[hidden]` multiplies and sums over `hidden`, which is a matrix product here. An axis needs its size only once.
 
-[All operations](models/operations.md) has more of them, such as `softmax` and `rmsnorm`. You can also write models [in Python](../crates/frontend/python/README.md). `moonlet check <file>` finds mistakes in a model before there is a placement.
+[All operations](models/operations.md) has more of them, such as `softmax` and `rmsnorm`. You can also write models [in Python](python.md). `moonlet check <file>` finds mistakes in a model before there is a placement.
 
 ## 2. The topology
 

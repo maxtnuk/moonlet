@@ -39,14 +39,14 @@ The program forgot an `all_reduce`. PyTorch gave no error: the shapes are right,
 |---|---|
 | know if your PyTorch code for several devices is right | [Checking your PyTorch code](pytorch.md) |
 | write a PyTorch module as a model, or let an agent do it | [The skill `pytorch-to-moonlet`](../skills/pytorch-to-moonlet/SKILL.md) |
-| write down what a model computes | [Writing a model](models.md) |
+| write down what a model computes | [Writing a model](models.md), or [in Python](python.md) |
 | divide a new model, and see what that costs | [Getting started](getting-started.md), then [Writing a placement](placements.md) |
 | understand a plan, or a mark in it | [The plan](plan.md) |
 | run a plan on this computer | [Running](running.md) |
 | know if two plans compute the same, and what takes time | [Comparing](comparing.md) |
 | add an instruction, a kind of device or a compiler pass | [Extending](extending.md) |
 
-To look something up: models [as text](models/operations.md) or [in Python](../crates/frontend/python/README.md), [cost](../crates/compiler/cost/README.md), the [commands](commands.md), and the [specification](../SPEC.md). Longer examples are [a mixture of experts](../examples/moe/README.md) and [attention with a memory of fixed size](../examples/linear-attention/README.md).
+To look something up: models [as text](models/operations.md) or [in Python](python/operations.md), [cost](../crates/compiler/cost/README.md), the [commands](commands.md), and the [specification](../SPEC.md). Longer examples are [a mixture of experts](../examples/moe/README.md) and [attention with a memory of fixed size](../examples/linear-attention/README.md).
 
 ## What it is made of
 

@@ -52,7 +52,7 @@ The names of the values come from the text around them, so they stay when you ad
 | use an operation that is not here | [Use an operation of your own](models/own-operations.md) |
 | find a mistake | [Check a model](models/mistakes.md) |
 | know what is not possible | [What a model cannot do](models/limits.md) |
-| write the text from a program | [Write a model from a program](models/generated.md), or the package for [Python](../crates/frontend/python/README.md) |
+| write the text from a program | [Write a model from a program](models/generated.md), or the package for [Python](python.md) |
 | translate a PyTorch module | [the skill `pytorch-to-moonlet`](../skills/pytorch-to-moonlet/SKILL.md) |
 
 More examples: [Llama 3](../crates/frontend/logical/examples/llama3-8b.logical.moonlet), with positions, layers and an MLP; [two kinds of layers](../crates/frontend/logical/examples/mixed-layers.logical.moonlet); [the same function with another axis](../crates/frontend/logical/examples/mlp-twice.logical.moonlet); [mixture of experts](../crates/frontend/logical/examples/moe.logical.moonlet); [a cache](../crates/frontend/logical/examples/decode.logical.moonlet).
