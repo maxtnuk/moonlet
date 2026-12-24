@@ -1,5 +1,6 @@
-//! A placement and the model that it names, read from their files. The commands that need a model begin here.
+//! A model, a topology and a placement, read from their files. The commands that need a model begin here.
 
+use crate::bundle::Picked;
 use crate::error::Error;
 use moonlet::ops::known;
 use moonlet::{System, Topology};
@@ -26,16 +27,22 @@ pub struct Sources {
 }
 
 impl Sources {
-    pub fn read(name: &str) -> Result<Sources, Error> {
+    /// The three files that were picked.
+    pub fn of([logical, topology, place]: &Picked) -> Result<Sources, Error> {
+        let [logical, topology, file] = [logical, topology, place].map(|e| TextFile::read(e.path.clone()));
+        let (logical, topology, file) = (logical?, topology?, file?);
+        Ok(Sources { placement: Placement::parse(&file.text).map_err(|all| file.mistakes(&all))?, file, logical, topology })
+    }
+
+    /// A placement and the files that its `use` lines name. `None` if it has none.
+    pub fn used(name: &str) -> Result<Option<Sources>, Error> {
         let file = TextFile::read(name.to_string())?;
         let placement = Placement::parse(&file.text).map_err(|all| file.mistakes(&all))?;
-        let Some(uses) = &placement.uses else {
-            return Err(Error::NoUse { file: file.name });
-        };
+        let Some(uses) = &placement.uses else { return Ok(None) };
         let folder = Path::new(name).parent().unwrap_or(Path::new(""));
         let at = |name: &str| TextFile::read(folder.join(name).display().to_string());
         let (logical, topology) = (at(&uses.logical.file)?, at(&uses.topology.file)?);
-        Ok(Sources { placement, file, logical, topology })
+        Ok(Some(Sources { placement, file, logical, topology }))
     }
 
     /// The model with its functions called, and warnings about it. `loops`: see [`Options::loops`].

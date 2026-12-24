@@ -11,6 +11,8 @@ pub struct Found {
     pub mistakes: usize,
     pub warnings: usize,
     pub shown: Vec<String>,
+    /// The warnings about the model were told before.
+    pub model_told: bool,
 }
 
 impl Found {
@@ -18,7 +20,7 @@ impl Found {
     pub fn take<T>(&mut self, r: Result<T, Error>) -> Result<Option<T>, Error> {
         match r {
             Ok(x) => Ok(Some(x)),
-            Err(e @ Error::Io { .. }) => Err(e),
+            Err(e @ (Error::Io { .. } | Error::Unclear { .. })) => Err(e),
             Err(e) => {
                 self.mistakes += if let Error::Mistakes { count, .. } = &e { *count } else { 1 };
                 self.shown.push(e.to_string());
@@ -44,8 +46,8 @@ impl Found {
     }
 
     /// How a placement divides its model, if there is no mistake in the three files.
-    pub fn plan(&mut self, name: &str) -> Result<Option<Plan>, Error> {
-        let Some(sources) = self.take(Sources::read(name))? else { return Ok(None) };
+    pub fn plan(&mut self, sources: Result<Sources, Error>) -> Result<Option<Plan>, Error> {
+        let Some(sources) = self.take(sources)? else { return Ok(None) };
         // mistakes in both files are shown, before the placement is compared with them
         let (flat, topology) = (self.take(sources.flat(false))?, self.take(sources.topology())?);
         let (Some((flat, warnings)), Some(topology)) = (flat, topology) else { return Ok(None) };
@@ -53,7 +55,9 @@ impl Found {
         if self.take(sources.check_sizes(&flat))?.is_none() {
             return Ok(None);
         }
-        self.warn(&sources.logical, &warnings);
+        if !self.model_told {
+            self.warn(&sources.logical, &warnings);
+        }
         let Some((plan, warnings)) = self.take(sources.plan(&flat, &topology))? else { return Ok(None) };
         self.warn(&sources.file, &warnings);
         Ok(Some(plan))

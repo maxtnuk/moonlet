@@ -17,8 +17,8 @@ pub enum Error {
     /// How to call the command is printed after it.
     #[error("{why}")]
     Usage { why: String },
-    #[error("{file}: the end of the name must say what this is: .logical.moonlet for a model, .topo.moonlet for a topology, .place.moonlet for a placement, or .system.moonlet for a plan")]
-    Kind { file: String },
+    #[error("{file}: the end of the name must say what this is: .logical.moonlet for a model, .topo.moonlet for a topology, .place.moonlet for a placement, or .system.moonlet for a plan{}", .right.as_ref().map_or(String::new(), |r| format!(". Call it {r}")))]
+    Kind { file: String, right: Option<String> },
     #[error("{file} is {kind}, and not {wanted}")]
     OtherKind { file: String, kind: &'static str, wanted: &'static str },
     #[error("--device-program needs <kind>=<file>: {given}")]
@@ -63,8 +63,9 @@ pub enum Error {
     Together { option: &'static str, other: &'static str },
     #[error("there is no pass {name}. There is {}", .known.join(", "))]
     Pass { name: String, known: Vec<String> },
-    #[error("{file} does not say what it belongs to. It needs two lines at the top: use <name>.logical.moonlet and use <name>.topo.moonlet")]
-    NoUse { file: String },
+    /// Which model, topology and placement are meant. It says what to do too.
+    #[error("{shown}")]
+    Unclear { shown: String },
 
     #[error("{path}: {error}", path = .path.display())]
     Io { path: PathBuf, error: io::Error },

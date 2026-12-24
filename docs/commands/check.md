@@ -31,11 +31,15 @@ moonlet check: whether files keep the rules: models, topologies, placements, pla
 
 usage:
   moonlet check <file or folder> … [--memory]
+  moonlet check <folder> [--topo <name>] [--place <name>]
 
-  --memory  for a plan, also what is in every memory when it is fullest
+  --memory        for a plan, also what is in every memory when it is fullest
+  --topo <name>   the topology, if the folder has several
+  --place <name>  the placement, if the folder has several
 
 A plan must keep the rules of SPEC.md and print back unchanged. The programs of a folder must also make its plan.
-A placement is checked together with its model and topology. Some mistakes are only found by moonlet compile.
+A folder with a model, topologies and placements: all of them, and that every placement fits one of the topologies. --topo and --place pick some.
+A placement is checked with the model and the topologies that are given with it. Some mistakes are only found by moonlet compile.
 The last line is JSON. The exit code is 1 if a rule is broken or a text cannot be read.
 ```
 

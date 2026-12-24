@@ -1,11 +1,12 @@
 //! `moonlet check`: whether files keep the rules.
 
 use crate::read;
+use crate::bundle::{wanted, Call, Folder, Lack, Part, Pool, PLACE, PLACEMENT, TOPO, TOPOLOGY};
 use crate::error::Error;
 use super::args::{Args, Opt};
 use super::kind::Kind;
 use super::Command;
-use crate::model::Found;
+use crate::model::{Found, Sources};
 use moonlet::error::ParseError;
 use moonlet::{SystemFile, Topology};
 use moonlet::verify::{Peak, Rule, SystemFinding};
@@ -29,15 +30,16 @@ impl Command for Check {
         "whether files keep the rules: models, topologies, placements, plans, and folders of split"
     }
     fn usage(&self) -> &'static [&'static str] {
-        &["<file or folder> … [--memory]"]
+        &["<file or folder> … [--memory]", "<folder> [--topo <name>] [--place <name>]"]
     }
     fn options(&self) -> &'static [Opt] {
-        const { &[Opt::flag("--memory", "for a plan, also what is in every memory when it is fullest")] }
+        const { &[Opt::flag("--memory", "for a plan, also what is in every memory when it is fullest"), TOPO, PLACE] }
     }
     fn more(&self) -> &'static str {
         "\
 A plan must keep the rules of SPEC.md and print back unchanged. The programs of a folder must also make its plan.
-A placement is checked together with its model and topology. Some mistakes are only found by moonlet compile.
+A folder with a model, topologies and placements: all of them, and that every placement fits one of the topologies. --topo and --place pick some.
+A placement is checked with the model and the topologies that are given with it. Some mistakes are only found by moonlet compile.
 The last line is JSON. The exit code is 1 if a rule is broken or a text cannot be read."
     }
     fn run(&self, a: &Args) -> Result<bool, Error> {
@@ -48,12 +50,26 @@ The last line is JSON. The exit code is 1 if a rule is broken or a text cannot b
             return Err(Error::Usage { why: "--memory is for a plan or a folder of split".to_string() });
         }
         let mut c = Checked { memory, ..Checked::default() };
+        let named = [TOPOLOGY, PLACEMENT].into_iter().find(|o| a.given(o));
+        if let Some(o) = named.filter(|_| files.len() > 1 || kinds[0] != Kind::Bundle) {
+            return Err(Error::Usage { why: format!("{o} is for one folder with a model, topologies and placements") });
+        }
+        // the files that were given themselves are together like those of a folder
+        let mut loose = Pool::default();
+        files.iter().zip(&kinds).filter(|(_, k)| matches!(k, Kind::Model | Kind::Topology | Kind::Placement)).for_each(|(f, _)| loose.add(f));
+        let mut count = 0;
         for (file, kind) in files.iter().zip(&kinds) {
+            count += 1;
             match kind {
                 Kind::System => c.system(file, &read(file)?)?,
                 Kind::Topology => c.topology(file, &read(file)?)?,
                 Kind::Model => c.found(file, |f| f.flat(file).map(|_| ()))?,
-                Kind::Placement => c.found(file, |f| f.plan(file).map(|_| ()))?,
+                Kind::Placement => match Sources::used(file) {
+                    Ok(None) if loose.missing().is_empty() => c.placement(file, &loose)?,
+                    Ok(None) => c.open(file, &Call { command: self.name(), args: a, paths: vec![file] }.sources().err().expect("it is alone")),
+                    used => c.found(file, |f| f.plan(used.map(|s| s.expect("not none"))).map(|_| ()))?,
+                },
+                Kind::Bundle => count += c.folder(&Call { command: self.name(), args: a, paths: vec![file] })? - 1,
                 Kind::Folder => {
                     let programs = read_folder(file)?;
                     let mut text = None;
@@ -67,7 +83,7 @@ The last line is JSON. The exit code is 1 if a rule is broken or a text cannot b
                 }
             }
         }
-        println!("{}", c.json(files.len()));
+        println!("{}", c.json(count));
         Ok(c.bad.is_empty() && c.differ == 0 && c.others.is_none_or(|o| o.0 == 0))
     }
 }
@@ -105,10 +121,83 @@ impl Checked {
     fn found(&mut self, file: &str, look: impl FnOnce(&mut Found) -> Result<(), Error>) -> Result<(), Error> {
         let mut f = Found::default();
         look(&mut f)?;
-        println!("{file}: {} mistakes, {} warnings", f.mistakes, f.warnings);
+        self.say(file, &f, "");
+        Ok(())
+    }
+
+    fn say(&mut self, file: &str, f: &Found, more: &str) {
+        println!("{file}: {} mistakes, {} warnings{more}", f.mistakes, f.warnings);
         f.shown.iter().for_each(|text| println!("{text}"));
+        self.count(f.mistakes, f.warnings);
+    }
+
+    fn count(&mut self, mistakes: usize, warnings: usize) {
         let (m, w) = self.others.unwrap_or_default();
-        self.others = Some((m + f.mistakes, w + f.warnings));
+        self.others = Some((m + mistakes, w + warnings));
+    }
+
+    /// All files of a folder. The number of them.
+    fn folder(&mut self, call: &Call) -> Result<usize, Error> {
+        let folder = Folder::read(call.paths[0])?;
+        let wanted = wanted(call.args);
+        let open = folder.pool.open(wanted);
+        let files = |part: Part| open.of(part).iter().map(|e| e.path.as_str());
+        let mut readable = true;
+        for f in files(Part::Model) {
+            self.found(f, |found| {
+                readable &= found.flat(f)?.is_some();
+                Ok(())
+            })?;
+        }
+        for f in files(Part::Topology) {
+            let before = self.errors;
+            self.topology(f, &read(f)?)?;
+            readable &= self.errors == before;
+        }
+        // several topologies or placements are no mistake here
+        let lacks: Vec<_> = folder.pool.pick(wanted).err().unwrap_or_default().into_iter().filter(|l| !matches!(l, Lack::Several(_))).collect();
+        if !lacks.is_empty() {
+            self.open(&folder.path, &call.unclear(&folder, &lacks));
+            return Ok(Part::ALL.iter().map(|p| open.of(*p).len()).sum());
+        }
+        for f in files(Part::Placement) {
+            if !readable {
+                println!("{f}: not checked, because of the mistakes above");
+                continue;
+            }
+            self.placement(f, &open)?;
+        }
+        Ok(Part::ALL.iter().map(|p| open.of(*p).len()).sum())
+    }
+
+    /// It is not clear which files belong together. The next files are checked all the same.
+    fn open(&mut self, file: &str, why: &Error) {
+        self.say(file, &Found { mistakes: 1, shown: vec![why.to_string()], ..Found::default() }, "");
+    }
+
+    /// A placement with the model and the topologies that are there. It has to fit one of them.
+    fn placement(&mut self, file: &str, pool: &Pool) -> Result<(), Error> {
+        let place = pool.of(Part::Placement).iter().find(|e| e.path == file).expect("it is one of them");
+        let mut all = vec![];
+        for m in pool.of(Part::Model) {
+            for t in pool.of(Part::Topology) {
+                let mut f = Found { model_told: true, ..Found::default() };
+                f.plan(Sources::of(&[m.clone(), t.clone(), place.clone()]))?;
+                all.push((t, f));
+            }
+        }
+        let fit: Vec<&str> = all.iter().filter(|(_, f)| f.mistakes == 0).map(|(t, _)| t.name.as_str()).collect();
+        // what is wrong with one is not wrong with the others
+        if all.len() > 1 && fit.is_empty() {
+            let each = all.iter().map(|(t, f)| format!("  with {}: {}", t.path, f.shown.first().map_or("", |s| s)));
+            let shown = format!("{file}: 1 mistakes, 0 warnings\nit fits none of the topologies\n{}", each.collect::<Vec<_>>().join("\n"));
+            println!("{shown}");
+            self.count(1, 0);
+            return Ok(());
+        }
+        let on = if all.len() > 1 { format!(", fits {}", fit.join(", ")) } else { String::new() };
+        let (_, f) = all.into_iter().reduce(|a, b| if a.1.mistakes > 0 { b } else { a }).expect("nothing is missing");
+        self.say(file, &f, &on);
         Ok(())
     }
 

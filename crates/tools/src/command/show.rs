@@ -3,6 +3,7 @@
 use super::args::{Args, Opt};
 use super::kind::Kind;
 use super::Command;
+use crate::bundle::{Call, Folder, FROM, PLACE, PLACEMENT, TOPO, TOPOLOGY};
 use crate::error::Error;
 use crate::model::{Found, Programs, Sources, TextFile};
 use crate::{or_print, read, show, why};
@@ -10,6 +11,7 @@ use moonlet::{SystemFile, Topology};
 use moonlet_compile::Placement;
 use moonlet_device::read_folder;
 use moonlet_logical::File;
+use std::path::Path;
 
 pub struct Show;
 
@@ -22,16 +24,20 @@ impl Command for Show {
     }
     fn usage(&self) -> &'static [&'static str] {
         &[
-            "<plan or folder> [--device <number>] [--width <columns>]",
-            "<plan or folder> <instruction> [--place <placement>] [--width <columns>]",
-            "<model, topology or placement>",
-            "<file or folder> --text",
+            "<plan or folder of split> [--device <number>] [--width <columns>]",
+            "<plan or folder of split> <instruction> [--from <folder> [--topo <name>] [--place <name>]] [--width <columns>]",
+            "<folder> [--topo <name>] [--place <name>]",
+            "<model or topology>",
+            "<model> <topology> <placement>",
+            "<file or folder of split> --text",
         ]
     }
     fn options(&self) -> &'static [Opt] {
         const { &[
             Opt::value("--device", "number", "one device, step by step"),
-            Opt::value("--place", "placement", "also in which line of it the split was asked for"),
+            Opt::value(FROM, "folder", "where the plan was compiled from: also in which line of the placement the split was asked for").many(),
+            TOPO,
+            PLACE,
             Opt::value("--width", "columns", "how wide the text may be, 80 if this is left out"),
             Opt::flag("--text", "only the text of the file in canonical form; for a folder, the plan that its programs make"),
         ] }
@@ -40,30 +46,46 @@ impl Command for Show {
         "\
 A plan or a folder of split: what every device does, with shapes, bytes, memory, and with whom it communicates.
 With the name of a line, such as bus:ar1: what the value is like before it, what made it so, and who needs it to be different.
-A model: one computation in each line. A topology: its levels, binaries and text. A placement: how every axis is divided."
+A folder with a model, topologies and placements: which of them fit together. With --topo or --place: how the placement divides every axis.
+A model: one computation in each line. A topology: its levels, binaries and text."
     }
     fn run(&self, a: &Args) -> Result<bool, Error> {
-        let (file, id) = a.file_and("file or folder", "instruction")?;
-        let kind = Kind::of(file)?;
+        let rest = a.some("file or folder")?;
+        let (file, kind) = (rest[0].as_str(), Kind::of(&rest[0])?);
         let system = matches!(kind, Kind::System | Kind::Folder);
+        // three files, or a folder with the names of two of them
+        let several = !system && rest.len() > 1 && !a.has("--text") && rest[1..].iter().all(|f| Path::new(f).exists() || f.ends_with(".moonlet"));
+        let placed = several || kind == Kind::Bundle && [TOPOLOGY, PLACEMENT].iter().any(|o| a.given(o));
+        let id = if several { None } else { a.file_and("file or folder", "instruction")?.1 };
         let (what, fits): (&str, &[&str]) = match id {
             Some(_) if !system => return Err(Error::Usage { why: format!("{file} is {}; only a plan or a folder of split has lines to ask about", kind.name()) }),
             _ if a.has("--text") => ("--text", &["--text"]),
-            Some(_) => ("one line", &["--place", "--width"]),
+            Some(_) => ("one line", &[FROM, TOPOLOGY, PLACEMENT, "--width"]),
             None if system => ("a whole plan", &["--device", "--width"]),
+            None if several || kind == Kind::Bundle => ("a folder to compile", &[TOPOLOGY, PLACEMENT]),
             None => (kind.name(), &[]),
         };
         if let Some(o) = a.options().find(|o| !fits.contains(o)).or(id.filter(|_| a.has("--text"))) {
             return Err(Error::Usage { why: format!("{o} does not go with {what}") });
         }
+        let call = |paths: &[String]| Call { command: self.name(), args: a, paths: paths.iter().map(|p| p.as_str()).collect() }.sources();
         let shown = match (kind, id) {
+            (Kind::Bundle, _) if a.has("--text") => return Err(Error::Usage { why: format!("--text is for one file or a folder of split, and {file} is {}", kind.name()) }),
             _ if a.has("--text") => or_print(canonical(kind, file)?),
+            _ if placed => found(|f| f.plan(call(rest)))?,
             (Kind::Model, _) => found(|f| f.flat(file))?,
-            (Kind::Placement, _) => found(|f| f.plan(file))?,
+            (Kind::Placement, _) => found(|f| f.plan(call(rest)))?,
+            (Kind::Bundle, _) => Some(folder(file)?),
             (Kind::Topology, _) => or_print(topology(file, &read(file)?)),
             (Kind::System | Kind::Folder, Some(id)) => {
                 let w = a.width()?;
-                let placement = a.get("--place").map(Sources::read).transpose()?;
+                let placement = match (a.all(FROM), a.get(PLACEMENT)) {
+                    ([], None) if a.given(TOPOLOGY) => return Err(needs_from(TOPOLOGY)),
+                    ([], None) => None,
+                    // the files that it names in its use lines
+                    ([], Some(p)) => Some(Sources::used(p)?.ok_or_else(|| needs_from(PLACEMENT))?),
+                    (from, _) => Some(call(from)?),
+                };
                 or_print(system_text(kind, file)?.and_then(|text| why::run(file, &text, id, w, placement.as_ref())))
             }
             (Kind::System | Kind::Folder, None) => {
@@ -81,6 +103,18 @@ A model: one computation in each line. A topology: its levels, binaries and text
         shown.iter().for_each(|text| print!("{text}"));
         Ok(shown.is_some())
     }
+}
+
+fn needs_from(option: &str) -> Error {
+    Error::Usage { why: format!("{option} needs {FROM} <folder>: where the model, the topology and the placement are") }
+}
+
+/// What a folder has, and what fits together.
+fn folder(path: &str) -> Result<String, Error> {
+    let folder = Folder::read(path)?;
+    let args = Args::default();
+    let call = Call { command: "show", args: &args, paths: vec![] };
+    Ok(folder.shown(&call))
 }
 
 /// What `make` gives as text. What it finds goes to the standard error.
@@ -107,7 +141,7 @@ fn canonical(kind: Kind, name: &str) -> Result<Result<String, Error>, Error> {
         Kind::Model => File::parse(&file.text).map(|f| f.to_string()).map_err(|all| file.mistakes(&all)),
         Kind::Placement => Placement::parse(&file.text).map(|p| p.to_string()).map_err(|all| file.mistakes(&all)),
         Kind::Topology => Topology::parse(name, &file.text).map(|t| t.to_string()).map_err(Error::from),
-        Kind::System | Kind::Folder => SystemFile::parse(name, &file.text).map(|s| s.to_string()).map_err(Error::from),
+        Kind::System | Kind::Folder | Kind::Bundle => SystemFile::parse(name, &file.text).map(|s| s.to_string()).map_err(Error::from),
     })
 }
 
