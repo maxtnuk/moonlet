@@ -47,6 +47,7 @@ const AGAIN: &str = "rank 0 1, f.py:5: all_reduce adds up the same cells of 2 ra
 #[test_case(" at [0,0]", " at [0,0]", &reduce(0, "sum") => vec!["rank 0 1, f.py:4: all_reduce adds up the same cells of 2 ranks, which is 2 times these cells (the pieces of W, x begin where the log says)".to_string()]; "both have the first half")]
 #[test_case(X, W, "" => vec!["rank 0 1: the results are the parts of one sum, which nothing adds up (the pieces of W, x begin where the log says)".to_string()]; "not added up")]
 #[test_case(" at [0,0]", " at [0,0]", "" => Vec::<String>::new(); "each has the whole result")]
+#[test_case(" at [0,0] of [8,4]", " at [0,0] of [4,16]", "" => Vec::<String>::new(); "the same part of a sum twice")]
 #[test_case(X, " at [OTHER,0]", &reduce(0, "sum") => Vec::<String>::new(); "cells that do not go together")]
 fn a_product(x: &str, w: &str, rest: &str) -> Vec<String> {
     found(&run(product(x, w, rest), &nobody))
@@ -68,6 +69,14 @@ fn a_place_that_is_wrong(at: &str, same: Option<bool>) -> usize {
     s.found.iter().filter(|f| f.text.contains("the saved cells are not the same")).count()
 }
 
+#[test_case("" => "which cells of x rank 0 1 has: log.input(…, start=, whole=) says it"; "no start")]
+#[test_case(" at [FROM,0]" => "how large x is: taken for [4, 3], which all ranks have together"; "no whole")]
+#[test_case(" at [PEER,0]" => "what the whole x is, of which the ranks have pieces of several sizes, or with cells between them"; "cells between")]
+#[test_case(" at [FROM,0] of [4,3]" => ""; "all is said")]
+fn what_is_left_open(at: &str) -> String {
+    run(both(&format!("input x %0:float32[2,3]&0{at}\nfinished\n")), &nobody).unsaid.join("; ")
+}
+
 const ASYNC: &str = "begin 0 c10d::allreduce_(tensors=[%2], sparse_indices=none, async_op=true, config=none) group 0 [0,1] reduce sum @ f.py:4\nbegan 0 -> [[%2], ?Work]\n";
 
 #[test_case("aten::silu(self=%2) -> %3:float32[8,16]&3 @ f.py:5\nwaited 0\n" => vec!["rank 0 1, f.py:5: reads the result of the all_reduce at f.py:4 before it waits for it".to_string()]; "read too early")]
@@ -75,6 +84,7 @@ const ASYNC: &str = "begin 0 c10d::allreduce_(tensors=[%2], sparse_indices=none,
 #[test_case("asked 0 is_completed\naten::silu(self=%2) -> %3:float32[8,16]&3 @ f.py:5\nwaited 0\n" => Vec::<String>::new(); "asked in another way")]
 #[test_case("aten::view(self=%2, size=[128]) -> %3:float32[128]&2 @ f.py:5\nwaited 0\n" => Vec::<String>::new(); "only another shape")]
 #[test_case("aten::add_(self=!%2, other=1, alpha=1) -> %2 @ f.py:5\nwaited 0\n" => with |f: Vec<String>| assert!(f[0].contains("writes to a tensor of the all_reduce at f.py:4 before it waits for it"), "{f:?}"); "written too early")]
+#[test_case("aten::zero_(self=!%2) -> %2 @ f.py:5\nwaited 0\n" => vec!["rank 0 1, f.py:5: writes to a tensor of the all_reduce at f.py:4 before it waits for it".to_string()]; "written and not read")]
 #[test_case("aten::silu(self=%0) -> %3:float32[8,2]&3 @ f.py:5\naten::zero_(self=!%3) -> %3 @ f.py:6\nwaited 0\n" => Vec::<String>::new(); "something else meanwhile")]
 fn waiting(rest: &str) -> Vec<String> {
     found(&run(product(X, W, &format!("{ASYNC}{rest}")), &nobody))
@@ -128,6 +138,9 @@ fn cells(lines: &str) -> Vec<String> {
 #[test_case("aten::select(self=%0, dim=0, index=0) -> %9:float32[4]&0 @ f.py:1\n" => ["0/4 at 0/4", "0/4 at 2/4", "one value"]; "one row, which is another one on each rank")]
 #[test_case("aten::slice(self=%1, dim=0, start=FROM, end=4, step=1) -> %2:float32[2,4]&1 @ f.py:1\naten::add(self=%0, other=%2, alpha=1) -> %9:float32[2,4]&9 @ f.py:1\n" => ["0/4 0/4", "2/4 0/4", "one value"]; "rows with the same rows")]
 #[test_case("aten::slice(self=%1, dim=0, start=OTHER, end=4, step=1) -> %2:float32[2,4]&1 @ f.py:1\naten::add(self=%0, other=%2, alpha=1) -> %9:float32[2,4]&9 @ f.py:1\n" => ["?", "?", "two values"]; "rows with other rows")]
+#[test_case("input z %5:float32[2,4]&5\naten::add(self=%0, other=%5, alpha=1) -> %9:float32[2,4]&9 @ f.py:1\n" => ["?", "?", "two values"]; "with rows of which nothing says where they are")]
+#[test_case("aten::t(self=%0) -> %2:float32[4,2]&0 @ f.py:1\naten::mm(self=%2, mat2=%0) -> %3:float32[4,4]&3 @ f.py:1\naten::neg(self=%3) -> %9:float32[4,4]&9 @ f.py:1\n" => ["0/4 0/4 part", "0/4 0/4 part", "one value"]; "the negative of a part of a sum")]
+#[test_case("aten::t(self=%0) -> %2:float32[4,2]&0 @ f.py:1\naten::mm(self=%2, mat2=%0) -> %3:float32[4,4]&3 @ f.py:1\naten::silu(self=%3) -> %9:float32[4,4]&9 @ f.py:1\n" => ["?", "?", "two values"]; "a silu of a part of a sum")]
 #[test_case("torch::numpy(self=%0) -> none @ f.py:1\naten::silu(self=%0) -> %9:float32[2,4]&9 @ f.py:1\n" => with |c: Vec<String>| assert!(c[0].contains("another library"), "{c:?}"); "memory that numpy has too")]
 #[test_case("begin 0 c10d::allreduce_(tensors=[%1], sparse_indices=none, config=none) group 0 [0,1] reduce sum strides %1=[1,4] @ f.py:1\nbegan 0 -> [[%1], ?Work]\nwaited 0\naten::silu(self=%1) -> %9:float32[4,4]&9 @ f.py:1\n"
     => with |c: Vec<String>| assert!(c[0].contains("not contiguous"), "{c:?}"); "a collective of cells in another order")]
@@ -146,6 +159,7 @@ fn where_the_cells_are(lines: &str) -> Vec<String> {
 #[test_case("aten::t(self=%1) -> %9:float32[4,4]&1 @ f.py:1\naten::mul_(self=!%1, other=2) -> %1 @ f.py:2\n" => (true, true); "the first tensor")]
 #[test_case("aten::detach(self=%1) -> %2:float32[4,4]&1 @ f.py:1\naten::t(self=%1) -> %9:float32[4,4]&1 @ f.py:1\naten::mul_(self=!%2, other=2) -> %2 @ f.py:2\n" => (true, true); "a detached one")]
 #[test_case("aten::slice(self=%1, dim=0, start=0, end=2, step=1) -> %2:float32[2,4]&1 @ f.py:1\naten::t(self=%1) -> %9:float32[4,4]&1 @ f.py:1\naten::mul_(self=!%2, other=2) -> %2 @ f.py:2\n" => (false, true); "some rows")]
+#[test_case("aten::alias(self=%1) -> %9:float32[4,4]&1 @ f.py:1\naten::t(self=%1) -> %2:float32[4,4]&1 @ f.py:1\naten::mul_(self=!%2, other=2) -> %2 @ f.py:2\n" => (false, true); "one of the same shape with its rows as columns")]
 #[test_case("aten::t(self=%1) -> %9:float32[4,4]&1 @ f.py:1\naten::normal_(self=!%1) -> %1 @ f.py:2\n" => (false, true); "random numbers")]
 fn a_write(lines: &str) -> (bool, bool) {
     let before = "aten::t(self=%1) -> %9:float32[4,4]&1 @ f.py:1\n";
