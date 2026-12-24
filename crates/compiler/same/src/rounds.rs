@@ -107,6 +107,50 @@ impl Names {
     }
 }
 
+/// The lines of the body of a loop under names that are free in every round.
+struct Renamed {
+    values: HashMap<ValueName, ValueName>,
+    ids: HashMap<InstrId, InstrId>,
+}
+
+impl Renamed {
+    fn of(body: &Body, layer: &Name, names: &mut Names) -> Renamed {
+        let values = body.lines.iter().flat_map(|q| q.instr.outs()).map(|o| (o.name.clone(), names.value(&o.name, layer))).collect();
+        let ids = body.lines.iter().map(|q| (q.instr.id.clone(), names.id(&q.instr.id, layer))).collect();
+        Renamed { values, ids }
+    }
+
+    /// One from outside of the loop keeps its name.
+    fn value(&self, v: &ValueName) -> ValueName {
+        self.values.get(v).unwrap_or(v).clone()
+    }
+
+    /// Also the lines inside of it.
+    fn line(&self, i: &mut Instr) {
+        let id = |id: &InstrId| self.ids.get(id).unwrap_or(id).clone();
+        i.id = id(&i.id);
+        // the name of an input is not that of a value
+        if !matches!(i.op.kind(), Kind::Load { .. }) {
+            i.op.operands_mut().iter_mut().for_each(|x| x.value = self.value(&x.value));
+        }
+        if matches!(i.op.kind(), Kind::Loop { .. }) {
+            i.op = with(&i.op, |a| if let Attr::Carry(all) = a { all.iter_mut().for_each(|c| c.first = self.value(&c.first)) });
+        }
+        std::iter::once(&mut i.out).chain(&mut i.more).for_each(|o| o.name = self.value(&o.name));
+        i.after.iter_mut().for_each(|r| r.id = id(&r.id));
+        for b in &mut i.bodies {
+            b.lines.iter_mut().for_each(|p| self.line(&mut p.instr));
+            b.yields.iter_mut().for_each(|v| *v = self.value(v));
+        }
+    }
+}
+
+fn with(op: &Op, change: impl Fn(&mut Attr)) -> Op {
+    let mut attrs = op.attrs().to_vec();
+    attrs.iter_mut().for_each(change);
+    Op::of(op.def().clone(), op.operands().to_vec(), attrs).expect("attributes of the same kinds fit")
+}
+
 fn numbered(name: &Name, taken: impl Fn(&Name) -> bool) -> Name {
     (2..).filter_map(|n| Name::new(&format!("{name}_{n}"))).find(|n| !taken(n)).expect("there are more numbers than names")
 }
@@ -146,9 +190,7 @@ fn without_pieces(p: &Placed, names: &mut Names) -> Option<(Placed, Vec<Stacked>
     if body.lines.iter().any(|q| !q.instr.bodies.is_empty()) {
         return None;
     }
-    let own: HashMap<ValueName, ValueName> = body.lines.iter().flat_map(|q| q.instr.outs()).map(|o| (o.name.clone(), names.value(&o.name, &rounds.name))).collect();
-    let ids: HashMap<InstrId, InstrId> = body.lines.iter().map(|q| (q.instr.id.clone(), names.id(&q.instr.id, &rounds.name))).collect();
-    let now = |v: &ValueName| own.get(v).unwrap_or(v).clone();
+    let own = Renamed::of(body, &rounds.name, names);
     let mut lines = vec![];
     let mut outs: Vec<Value> = p.instr.outs().cloned().collect();
     let mut stacks = vec![];
@@ -157,36 +199,32 @@ fn without_pieces(p: &Placed, names: &mut Names) -> Option<(Placed, Vec<Stacked>
         if let Some(e) = Entry::of(&q.instr, rounds) {
             let mut at = (0..body.yields.len()).filter(|k| body.yields[*k] == q.instr.out.name);
             let (Some(k), None) = (at.next(), at.next()) else { return None };
-            if own.contains_key(e.one) {
+            if own.values.contains_key(e.one) {
                 return None;
             }
             new.instr.op = Op::new("copy", vec![e.of.clone()], vec![]).ok()?;
             new.instr.out.ty.axes.remove(e.axis);
-            let name = now(&q.instr.out.name);
-            let round = |n: usize| name.in_rounds(|_| Some(n));
-            let axis = q.instr.out.ty.axes[e.axis].name.clone();
-            let each = (0..rounds.count).map(|n| Operand { value: round(n), axes: vec![] }).collect();
-            // one round makes no `join`, and then the loop stays as it is
-            let op = Op::new("join", each, vec![Attr::Join { from: vec![axis.clone(); rounds.count], to: axis }]).ok()?;
-            let last = round(rounds.count - 1);
+            let name = own.value(&q.instr.out.name);
+            let op = joined(&name, &q.instr.out.ty.axes[e.axis].name, rounds.count)?;
+            let last = name.in_rounds(|_| Some(rounds.count - 1));
             // the loop still gives a value there: that of the last round, under its own name
             let all = std::mem::replace(&mut outs[k], Value { name: last.clone(), ty: new.instr.out.ty.clone() });
             let instr = Instr { op, out: all, more: vec![], after: vec![], bodies: vec![], id: p.instr.id.clone() };
             stacks.push(Stacked { line: Placed { binary: p.binary.clone(), instr }, last, one: e.one.clone() });
         }
-        let i = &mut new.instr;
-        i.id = ids[&i.id].clone();
-        if !matches!(i.op.kind(), Kind::Load { .. }) {
-            i.op.operands_mut().iter_mut().for_each(|x| x.value = now(&x.value));
-        }
-        std::iter::once(&mut i.out).chain(&mut i.more).for_each(|o| o.name = now(&o.name));
-        i.after.iter_mut().for_each(|r| r.id = ids.get(&r.id).unwrap_or(&r.id).clone());
+        own.line(&mut new.instr);
         lines.push(new);
     }
-    let body = Body { lines, yields: body.yields.iter().map(now).collect() };
+    let body = Body { lines, yields: body.yields.iter().map(|v| own.value(v)).collect() };
     let mut outs = outs.into_iter();
     let instr = Instr { out: outs.next()?, more: outs.collect(), bodies: vec![body], ..p.instr.clone() };
     Some((Placed { binary: p.binary.clone(), instr }, stacks))
+}
+
+/// `join y@0.l[], y@1.l[], … tok,tok,…→tok`. `None` for one round, and then the loop stays as it is.
+fn joined(name: &ValueName, axis: &Name, rounds: usize) -> Option<Op> {
+    let each = (0..rounds).map(|n| Operand { value: name.in_rounds(|_| Some(n)), axes: vec![] }).collect();
+    Op::new("join", each, vec![Attr::Join { from: vec![axis.clone(); rounds], to: axis.clone() }]).ok()
 }
 
 #[cfg(test)]
