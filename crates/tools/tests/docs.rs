@@ -155,8 +155,6 @@ const WITH_FILES: &[&str] = &[
     "placements.md",
     "placements/levels.md",
     "placements/mistakes.md",
-    "plan.md",
-    "plan/states.md",
     "running.md",
     "pytorch.md",
     "pytorch/model.md",

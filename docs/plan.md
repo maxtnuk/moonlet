@@ -1,50 +1,43 @@
 # Read a plan
 
-A plan is what `moonlet compile` writes: one text file, `.system.moonlet`, that says for every device what it computes, which piece of each value it has, and where the devices communicate. The specification calls the language the IR. You can write or change one by hand too. The exact rules are in the [specification](../SPEC.md).
-
-`y = x · W`, a matrix product that sums over the axis `hidden`, which is divided over two chips:
+A plan says what every device computes, which piece of each value it has, and where the devices communicate. `compile` makes it. You need not read it to run it. Look at it if you want to know what the devices really do:
 
 ```console
-$ cat examples/matmul-2-chips.system.moonlet
-topology
-  level chip device
-  level node = chip × 2  nvswitch bw=900
-
-program
-  chip:ld1: load x ← ext → x : {tok:8, hidden:4/chip} f64
-  chip:ld2: load W ← ext → W : {hidden:4/chip, ffn:16} f64
-  chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} f64 +chip  after(chip:ld1, chip:ld2)
-  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {tok:8, ffn:16} f64 ^  after(chip:m1)
-  return y
+$ cp crates/frontend/python/examples/small_mlp.py .
+$ sed 's/"chip": "ffn"/"chip": "tok"/; s/mlp.html/tokens.html/' small_mlp.py > tokens.py
+$ python tokens.py
+(8, 4) True
 ```
 
-| Line | Meaning |
+This is the model of [Getting started](getting-started.md) with another axis: each chip computes half of the tokens. `plan.show` has drawn the plan:
+
+<!-- page: tokens.html at step 3 -->
+
+- **step 1**: a `matmul`, the first product of the model. Each chip reads its half of `x`, and all of `up`, which has no tokens.
+- **step 3**: the second `matmul`. No sum goes over the tokens, so each chip makes a finished half of the result.
+- **step 4**: an `all_gather` joins the halves, and both chips have the whole `mlp`.
+
+## What is in it
+
+A plan is a list of lines, and each line is one step of some devices:
+
+| A line | Such as |
 |---|---|
-| `level chip device` | The things that compute are called `chip`. |
-| `level node = chip × 2  nvswitch bw=900` | A node has two chips, joined by `nvswitch` links of 900 GB/s in each direction. |
-| `chip:ld1: load x ← ext → x : {tok:8, hidden:4/chip} f64` | Every chip reads its own piece of `x` from outside. `x` has 8 × 4 cells in total. `/chip` means that `hidden` is split over the chips, so each chip holds 8 × 2 cells. |
-| `chip:ld2: load W …` | The same for `W`: each chip holds 2 of the 4 rows. |
-| `chip:m1: matmul … contract=hidden → y.p : {…} +chip` | Every chip multiplies its pieces and sums over the part of `hidden` that it has. The result has the full shape, but it is only a part of the sum. `+chip` says so: adding over the chips gives the real value. `after(…)` says that both loads must have finished. |
-| `nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {…} ^` | The nvswitch links add the parts of the two chips. `^` means that every chip now has the same whole value. |
-| `return y` | The result of the program. There can be several: `return y, z`. |
+| loads an input | each chip loads its half of `x` |
+| computes | `matmul` for `dot`, `silu`, `add`. A device does this alone, with what it has |
+| communicates | `all_reduce` and `all_gather`, between devices that are joined by a link |
 
-A `load` can also read one entry of an input. `load w[layer:4=0, h] ← ext → w@0` reads layer 0 of the four in `w`, and the rest stays in the file ([SPEC 1.1](../SPEC.md#11-the-symbols-and-instructions-of-a-line)).
+A line begins when all that it reads is there. In the picture, a hatched bar is a device that waits for others.
 
-## The parts of a line
+## The names
 
-```text
-chip   :  m1  :  matmul x[…], W[…] contract=hidden  →  y.p  :  {tok:8, ffn:16} f64 +chip   after(chip:ld1, chip:ld2)
-binary    id     instruction                           name    type: sizes, and state  what it waits for
-```
-
-- **Binary**: the part of the machine that does it. This is the device that computes (`chip`) or a kind of link (`nvswitch`, `ib`). The names come from the topology and [can be any](topologies.md#the-names-are-yours).
-- **Instruction**: what is done, with the names of its operands and with settings such as `contract=hidden`. A setting can be a number: `rmsnorm x[tok, hidden] over=hidden eps=1e-5` adds 10⁻⁵ to the mean, so that a line of zeros is not divided by 0.
-- **Sizes** are those of the whole value, not of the piece on one device.
-- **Element type**: how a cell is stored, here `f64`. It is always written, and only the instruction `convert` changes it ([SPEC 3.8](../SPEC.md#38-element-types)).
-- **`after`** is the only thing that orders the program. The order of the lines has no meaning. A line that reads a value must wait, directly or through others, for the line that makes it.
+- **Yours stay:** `x`, `up` and `wide` are called as in the model.
+- **The result** has the name of the function, `mlp`.
+- **A value without a name** gets one from the text around it. `silu(dot(…))` in the line of `wide` makes a `wide_dot` first.
+- **An ending** says that a device does not have the whole value: `mlp.p` is a part of a sum, and `mlp.s` a piece.
 
 ## Next
 
-[States of a value](plan/states.md) explains `+chip`, `^` and the other marks, and [See a plan in a browser](plan/page.md) draws them. Then [run the plan](running.md).
+[States of a value](plan/states.md) is about pieces and parts of a sum. [See a plan in a browser](plan/page.md) explains the picture.
 
-Why a line is there, the kinds of communication, and memories are under [More about plans](advanced/plans.md).
+A plan is also a text that people and programs can read and change: [The files behind a plan](files.md).
