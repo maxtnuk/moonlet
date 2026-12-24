@@ -1,4 +1,9 @@
 # The documents as a book: `mdbook build`, then open `book/index.html`. On GitHub they read as they are.
+
+# makes the pages of plans that the documents show
+[preprocessor.pages]
+command = "python3 crates/tools/pages.py"
+
 [book]
 title = "Moonlet"
 language = "en"

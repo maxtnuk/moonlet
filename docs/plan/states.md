@@ -13,7 +13,7 @@ The sizes are always those of the whole value. So a chip has 8 × 2 cells of `x`
 
 ## From one state to another
 
-Only communication makes a value whole again:
+Only [communication](communication.md) makes a value whole again:
 
 ![all_gather joins the pieces of two chips, all_reduce adds their parts of a sum, and send copies a value from node 0 to node 1. Green is a whole value, stripes are a part of a sum.](../images/states.svg)
 

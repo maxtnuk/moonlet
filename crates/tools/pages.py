@@ -1,0 +1,157 @@
+"""The pages of `moonlet show --html` in the book.
+
+`mdbook build` calls this program. In a document, a line such as
+
+    <!-- page: all-reduce.html -->
+
+says where the book shows a page that the commands of the document make. So the commands of each document with such a line are run, and
+the pages are written to `docs/pages/`, from where mdBook copies them. The line itself is not seen on GitHub. If a picture follows it, the
+picture stands for the page there, and the book shows the page in its place.
+
+A time in bold after the page, `**3.20 µs**` or `**step 2**`, becomes a link that moves the page to that moment.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from posixpath import dirname, relpath
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+PAGES = "pages"
+PLACE = re.compile(r"^<!-- page: ([\w-]+\.html) -->\n(?:!\[[^\]]*\]\([^)]*\)\n)?", re.M)
+CONSOLE = re.compile(r"^```console\n(.*?)^```", re.M | re.S)
+MOMENT = re.compile(r"\*\*(step \d+|\d+(?:\.\d+)? (?:s|ms|µs))\*\*")
+
+STYLE = """<style>
+.plan { margin: 1.5em 0; scroll-margin-top: 60px; }
+.plan iframe { display: block; width: 100%; height: 1000px; border: 1px solid var(--table-border-color, #8888); border-radius: 8px; }
+.plan figcaption { font-size: .8em; opacity: .8; margin-top: .4em; }
+/* wider than the text, if there is room between the arrows to the next pages: without it, the page leaves out what runs between devices */
+@supports (width: 1cqw) {
+  .content { container-type: inline-size; }
+  .plan { width: max(100%, min(1240px, 100cqw - 200px)); position: relative; left: 50%; transform: translateX(-50%); }
+}
+@media print { .plan { display: none; } }
+</style>
+"""
+
+SCRIPT = """<script>
+(() => {
+  const root = document.documentElement, frames = [...document.querySelectorAll('.plan iframe:not([src])')], ready = new Set();
+  const dark = () => ['coal', 'navy', 'ayu'].some(c => root.classList.contains(c));
+  // the pages read the end of their address: which moment, and which colours
+  const say = (frame, what) => {
+    // the address is that of the link: mdBook writes it anew for the page that has all chapters
+    const to = `${frame.closest('.plan').querySelector('a.alone').href}#${what}`;
+    if (ready.has(frame)) frame.contentWindow.location.replace(to); else frame.src = to;
+  };
+  const colours = () => `theme=${dark() ? 'dark' : 'light'}`;
+  for (const frame of frames) {
+    say(frame, colours());
+    frame.addEventListener('load', () => {
+      ready.add(frame);
+      try {
+        const inside = frame.contentDocument.body, fit = () => { frame.style.height = `${Math.min(inside.scrollHeight + 2, innerWidth > 860 ? 1200 : Infinity)}px`; };
+        new ResizeObserver(fit).observe(inside);
+      } catch { /* opened as a file: a browser does not say how high the page is */ }
+    });
+  }
+  new MutationObserver(() => frames.forEach(f => say(f, colours()))).observe(root, { attributeFilter: ['class'] });
+  document.addEventListener('click', ev => {
+    const link = ev.target.closest?.('a.moment'), frame = link && frames.find(f => f.name === link.target);
+    if (!frame || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+    ev.preventDefault();
+    say(frame, `${link.hash.slice(1)}&${colours()}`);
+    const { top, bottom } = frame.getBoundingClientRect();
+    if (top < 0 || bottom > innerHeight) frame.closest('.plan').scrollIntoView({ block: 'start', behavior: 'smooth' });
+  });
+})();
+</script>
+"""
+
+
+def commands(text):
+    """What the document types into its shell."""
+    lines = [line for block in CONSOLE.findall(text) for line in block.splitlines()]
+    return "\n".join(line[2:] for line in lines if line.startswith(("$ ", "> ")))
+
+
+def made(text, names, moonlet):
+    """The pages of these names, by the commands of the document. They run in a new folder that has the files of the repository."""
+    with tempfile.TemporaryDirectory() as folder:
+        for name in ["Cargo.toml", "Cargo.lock", "crates", "examples"]:
+            Path(folder, name).symlink_to(ROOT / name)
+        env = os.environ | {"PATH": f"{moonlet.parent}{os.pathsep}{os.environ['PATH']}"}
+        run = subprocess.run(["bash", "-c", commands(text)], cwd=folder, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        there = {p.name: p.read_text() for p in Path(folder).glob("**/*.html")}
+        if missing := [n for n in names if n not in there]:
+            sys.exit(f"the commands did not make {', '.join(missing)}. They said:\n{run.stdout}")
+        return {n: there[n] for n in names}
+
+
+def shown(text, document):
+    """The text with a frame for each of its pages, and with links to the moments."""
+    to = relpath(PAGES, dirname(document) or ".")
+    parts = PLACE.split(text)
+    out = [parts[0]]
+    for name, after in zip(parts[1::2], parts[2::2]):
+        address, frame = f"{to}/{name}", name.removesuffix(".html")
+        out.append(
+            f'<figure class="plan"><iframe name="{frame}" title="What every device has, and when it does what" loading="lazy"></iframe>'
+            f'<figcaption>What <code>moonlet show --html</code> makes of this plan. <a class="alone" href="{address}" target="_blank">Open it by itself</a></figcaption></figure>\n'
+        )
+        out.append(MOMENT.sub(lambda m: f'<a class="moment" href="{address}#at={m[1].replace(" ", "%20")}" target="{frame}"><strong>{m[1]}</strong></a>', after))
+    return STYLE + "".join(out) + "\n" + SCRIPT
+
+
+def chapters(items):
+    for item in items:
+        if isinstance(item, dict) and (chapter := item.get("Chapter")):
+            yield chapter
+            yield from chapters(chapter["sub_items"])
+
+
+def tool():
+    """The command `moonlet` of this repository, compiled if it is not yet."""
+    build = ["cargo", "build", "-q", "--release", "--locked", "-p", "moonlet-tools", "--bin", "moonlet", "--message-format", "json-render-diagnostics"]
+    said = subprocess.run(build, cwd=ROOT, stdout=subprocess.PIPE, text=True)
+    if said.returncode:
+        sys.exit("the pages of plans need the command moonlet, which could not be compiled")
+    return next(Path(m["executable"]) for m in map(json.loads, said.stdout.splitlines()) if m.get("executable"))
+
+
+def preprocess(context, book):
+    folder = Path(context["root"], context["config"]["book"]["src"], PAGES)
+    pages, moonlet = {}, None
+    for c in chapters(book["items"]):
+        names = PLACE.findall(c["content"])
+        if not names or not c["source_path"]:
+            continue
+        if twice := pages.keys() & set(names):
+            sys.exit(f"{c['source_path']}: another document has a page {', '.join(twice)} too")
+        moonlet = moonlet or tool()
+        pages |= made(c["content"], names, moonlet)
+        c["content"] = shown(c["content"], c["source_path"])
+    folder.mkdir(exist_ok=True)
+    for old in folder.glob("*.html"):
+        if old.name not in pages:
+            old.unlink()
+    for name, page in pages.items():
+        # `mdbook serve` builds again when a file changes
+        if not (folder / name).exists() or (folder / name).read_text() != page:
+            (folder / name).write_text(page)
+    return book
+
+
+if __name__ == "__main__":
+    match sys.argv[1:]:
+        case ["supports", renderer]:
+            sys.exit(renderer != "html")
+        case []:
+            json.dump(preprocess(*json.load(sys.stdin)), sys.stdout)
+        case _:
+            sys.exit(__doc__)

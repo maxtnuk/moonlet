@@ -31,6 +31,7 @@ place net on G:
 
 ## What the chips send
 
+<!-- page: eight-chips.html -->
 ![Rack 0 computes layer 0. In each node, nvswitch adds the two parts of a sum. Then each chip sends its piece over ethernet to the chip in the same place of rack 1, which computes layer 1 in the same way. At the end, ib joins the two halves of batch.](../images/levels-flow.svg)
 
 Each level has its own link, and what crosses it follows from the axis on that level:
@@ -53,7 +54,17 @@ $ grep -oE '^  (nvswitch|ib|ethernet).* → [^ ]*' output/eight-chips.system.moo
   ib:ag1: all_gather mlp@1 group=node axis=batch order=[0 1] → net
 ```
 
-`held` is what one chip has at most at once, in bytes. [`moonlet show`](../plan/devices.md) has the rest.
+`held` is what one chip has at most at once, in bytes. [`moonlet show`](../plan/devices.md) has the rest, and [draws it for a browser](../plan/page.md):
+
+```console
+$ moonlet show output/eight-chips.system.moonlet --html eight-chips.html
+eight-chips.html: open it in a browser
+```
+
+- **step 4**: `nvswitch:ar1@0` adds inside each node of rack 0. Rack 1 waits.
+- **step 6**: `ethernet:sd1@0` crosses the outermost level, from rack to rack.
+- **step 10**: `nvswitch:ar1@1`, the same sum as in step 4, now in rack 1.
+- **step 12**: `ib:ag1` joins the two halves, `axis=batch`, between the nodes of rack 1.
 
 Another placement on the same chips needs no other model. Here all eight chips do the same, and nothing is sent between the layers:
 

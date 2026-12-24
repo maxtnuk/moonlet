@@ -7,15 +7,20 @@ $ moonlet show examples/matmul-2-chips.system.moonlet --html two-chips.html
 two-chips.html: open it in a browser
 ```
 
-The page is one file with everything in it, which you can send to someone. It asks for nothing from outside.
+The page is one file with everything in it, to send to someone. It asks for nothing from outside.
 
+<!-- page: two-chips.html -->
 ![The page: when the lines run, and at the chosen moment the values that each chip has, with the two that it reads and the one that it makes](../images/page.svg)
 
-`Play` moves the time. So do the left and right arrow keys, as long as they are held, and `W` and `S` zoom. `Step` goes to where a line begins or ends. `Keys` lists the rest. A click on a bar goes to the middle of its time, and frames what the line reads and makes.
+- **When.** Each device has a row for computing and one for each kind of link. At **step 1** the chips compute `chip:m1`, at **step 2** they communicate: `nvswitch:ar1`.
+- **What every device has** at that moment. At **step 1** each chip reads its halves of `x` and `W`, and `y.p` fills.
+- **Details.** Click on `y.p`, a value of **step 1**: which chip has what, and the shapes of the product.
+
+`Play` moves the time. So do the left and right arrow keys, while held, and `W` and `S` zoom. `Step` goes to where a line begins or ends. `Keys` lists the rest. A click on a bar goes to the middle of its time, and frames what the line reads and makes. An address that ends in `#at=step 2`, or in `#at=3.2 µs` if there are times, opens the page at that moment.
 
 ## When
 
-Each device has a row for computing and one for each kind of link. Devices that do the same share them. Without speeds, only the order is known, and every line is as wide as another. With a [file of speeds](../cost.md#the-constants), the page has estimated times, and with the output of `moonlet run --times`, measured ones:
+Devices that do the same share their rows. Without speeds, only the order is known, and every line is as wide as another. With a [file of speeds](../cost.md#the-constants), the page has estimated times, and with the output of `moonlet run --times`, measured ones:
 
 ```bash
 moonlet run plan.system.moonlet --random 1 --times > plan.times
@@ -24,11 +29,11 @@ moonlet show plan.system.moonlet --html plan.html --constants my.constants --tim
 
 The estimate is that of [`moonlet-cost`](../cost/overlap.md), with and without overlap. The measured times are one run, on the computer that ran it. Both can stand one above the other. What the devices wait for, and several placements on one page: [Compare placements](compare.md).
 
-A sign tells the kinds of communication apart. A kind that Moonlet does not know has a general sign and its own name.
+A sign tells the [kinds of communication](communication.md) apart. A kind that Moonlet does not know has a general sign and its own name.
 
 ## What every device has
 
-Below the times are the devices, in the levels of the topology, with every value that is in their memory at that moment. A value appears when a line begins to make it, fills while it is made or arrives, and goes after its last use. It keeps its place until then. All values have the same scale.
+Below the times are the devices, in the levels of the topology, with every value in their memory at that moment. A value appears when a line begins to make it, fills while it is made or arrives, and goes after its last use. All values have the same scale.
 
 What was loaded stays, so it is one line, such as `76 loaded`, that opens. A loaded value stands with the others while it is read. Of more than four devices, those that do the same are drawn as one.
 

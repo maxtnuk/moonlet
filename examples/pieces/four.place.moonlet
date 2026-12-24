@@ -1,0 +1,3 @@
+place net on G:
+  chip: ffn
+  time: tok:4

@@ -44,6 +44,17 @@ held     800, at m1
 
 ![Each chip reads all of x and computes the scores of one head. The last product gives each chip a part of the sum over the heads, and one all_reduce adds the two.](../images/heads.svg)
 
+```console
+$ moonlet show attention.system.moonlet --html attention.html
+attention.html: open it in a browser
+```
+
+<!-- page: attention.html -->
+
+- **step 6**: `chip:m4` makes the scores, `seen_dot`. Each chip has the square of `tok` and `t` for one head, `head:2/chip`.
+- **step 10**: `chip:e6` hides the later tokens, with `causal_inf`.
+- **step 14**: `nvswitch:ar1` adds the parts of the two heads.
+
 A head needs nothing from another head until the last product, `*[head, hd] p.o`, which sums over the heads. So there is one `all_reduce`, of the size of the result: 6 × 8 cells of 4 bytes are the 192 bytes that each chip gives. With more than two chips, how much a chip really sends [depends on the algorithm](../placements/compare.md).
 
 ```console

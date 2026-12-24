@@ -38,6 +38,17 @@ in all   nvswitch ×1, gives 16, makes 32
 held     436, at e1
 ```
 
+```console
+$ moonlet show cache.system.moonlet --html cache.html
+cache.html: open it in a browser
+```
+
+<!-- page: cache.html -->
+
+- **step 1**: `chip:e1` puts the new `k` into `kc`. Each chip has the places of one head, `head:2/chip`.
+- **step 4**: `chip:m1` compares `q` with all 8 places, and `chip:e5` in **step 6** hides those that are not used yet.
+- **step 10**: `nvswitch:ag1` joins the heads of `y`. The caches stay where they are.
+
 Only `y` is communicated. `kc.new` is the new value of `kc`: a result with the name of an input [gets `.new`](../placements/names.md).
 
 - **To run it token by token,** with the cache in the memory of the chips: [Run a model for every token](../python/run.md).

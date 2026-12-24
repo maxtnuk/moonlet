@@ -14,6 +14,20 @@ moonlet-cost --constants example.constants --loaded tests/ir/two-batches.system.
   - nvswitch:ar4: 5.230e-4 s not hidden: chip:e9, which is computed next, waits for it
 ```
 
+The same in a browser:
+
+```console
+$ moonlet show crates/compiler/cost/tests/ir/two-batches.system.moonlet --html two-batches.html --constants crates/compiler/cost/example.constants
+two-batches.html: open it in a browser
+```
+
+<!-- page: two-batches.html -->
+
+- **1.2 ms**: not hidden. `nvswitch:ar1` is on its way, and the chips wait for it.
+- **2.4 ms**: hidden. `nvswitch:ar2` is on its way, and meanwhile the chips compute the other half of the batch, `chip:m5`.
+
+The words:
+
 - **One line after the other** is what the devices of `moonlet run` do. The time ends when the last device is done.
 - **Overlap** is the same plan on devices that compute and communicate at the same time, as those of [`moonlet run --overlap`](../commands/run.md#details) do, with the same lanes.
 - **Hidden** is the part of the time of communication in which the same device computes too.

@@ -21,7 +21,19 @@ program
   return double
 ```
 
+<!-- page: uneven.html -->
 ![A row of zeros makes six rows of five. Chip 0 has three rows, and chip 1 has two and the zeros. all_gather joins the pieces, and trim takes the zeros away.](../images/uneven.svg)
+
+```console
+$ moonlet compile uneven -o uneven.system.moonlet
+uneven: model uneven, topology one-node, placement uneven
+$ moonlet show uneven.system.moonlet --html uneven.html
+uneven.html: open it in a browser
+```
+
+- **step 1**: `chip:pd1` adds the row of zeros. It is the crossed part of `x.pd`, and only chip 1 has it.
+- **step 3**: `nvswitch:ag1` joins the pieces, with the padding.
+- **step 4**: `chip:tr1` takes it away, and `double` has five rows.
 
 `5▹6` means 5 rows, padded to 6. A weight is divided in the same way.
 

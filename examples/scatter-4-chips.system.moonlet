@@ -1,0 +1,9 @@
+topology
+  level chip device
+  level node = chip × 4  nvswitch bw=900
+
+program
+  chip:ld1: load x.w ← ext → x.w : {tok:8, hidden:8} f32 @chip:0
+  nvswitch:sc1: scatter x.w group=chip root=0 axis=tok order=[0 1 2 3] → x : {tok:8/chip, hidden:8} f32  after(chip:ld1)
+  chip:e1: silu x[tok/chip, hidden] → y : {tok:8/chip, hidden:8} f32  after(nvswitch:sc1)
+  return y
