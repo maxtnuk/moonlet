@@ -40,7 +40,7 @@ What a rank can do with the padding: [Pieces of several sizes](../../../docs/pyt
 
 ### An exchange of another kind
 
-An `all_gather` and a sum can stand for an `all_reduce`, and the other way round: [Exchanges and their order](../../../docs/pytorch/exchanges.md#an-exchange-of-another-kind).
+One exchange can stand for another, such as an `all_gather` and a sum, or a `reduce_scatter`, for an `all_reduce`: [Exchanges and their order](../../../docs/pytorch/exchanges.md#an-exchange-of-another-kind).
 
 ### Wrong numbers
 

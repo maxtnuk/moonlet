@@ -70,6 +70,7 @@ class Log(TorchDispatchMode):
         self._works: dict[int, Any] = {}
         self._asked: set[int] = set()
         self._begun = 0
+        self._in_library = False
         self._patched: list[tuple[type, str, Any]] = []
 
     def input(self, name: str, tensor: torch.Tensor, start: Sequence[int] | None = None, axes: Sequence[str] | None = None) -> None:
@@ -219,8 +220,13 @@ class Log(TorchDispatchMode):
     def _patch(self) -> None:
         def waits(_: str, method: Any) -> Any:
             def wait(work: Any, *args: Any, **kwargs: Any) -> Any:
-                done = method(work, *args, **kwargs)
                 number = self._number_of(work)
+                # gloo ends a `reduce_scatter_tensor` with operations of its own, which are no part of the program
+                before, self._in_library = self._in_library, number is not None
+                try:
+                    done = method(work, *args, **kwargs)
+                finally:
+                    self._in_library = before
                 if number is not None:
                     self._write(f"waited {number}")
                     # nothing that comes later is about this work, and it holds the tensors
@@ -343,6 +349,8 @@ class Log(TorchDispatchMode):
 
     def __torch_dispatch__(self, func: Any, types: Any, args: Sequence[Any] = (), kwargs: dict[str, Any] | None = None) -> Any:
         kwargs = kwargs or {}
+        if self._in_library:
+            return func(*args, **kwargs)
         if shards.stand_for_others(types):
             # then PyTorch does it on the others, with this mode still on, and those operations come here
             return NotImplemented

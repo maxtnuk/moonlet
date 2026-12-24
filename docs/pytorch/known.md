@@ -50,6 +50,15 @@
 | `position`, and what is computed from nothing else | numbers that the program makes without an input: `torch.arange`, `full`, `10000 ** -(k / 4)`, `cos`, `outer`, `cat`, `triu`, `clamp`, `minimum`, `where`, … |
 | `causal_inf` | such numbers in `s + torch.full((n, n), -math.inf).triu(1)`, `s.masked_fill(hidden, -math.inf)`, `torch.where(seen, s, -math.inf)`, `is_causal=True` or an `attn_mask`. A mask can be put together with `&`, <code>&#124;</code>, `~`, `logical_and`, `logical_or`, `tril` and `triu`, and compared with `True` or `False` |
 
+## Exchanges
+
+| In the plan | In the run |
+|---|---|
+| `all_reduce` | `all_reduce`; or `reduce_scatter` and `reduce_scatter_tensor`, if each rank goes on with its own piece of the sum, or an `all_gather` follows |
+| `all_gather` | `all_gather` |
+
+With `all_gather` and a sum, `all_reduce` among zeros, and what the notes say: [Exchanges and their order](exchanges.md).
+
 ## What to look out for
 
 - **Windows are known only as in the table.** With `x.unfold`, with `x[:, at]` for a table of numbers `at`, or with `torch.cat([torch.zeros(…), x])` in front of `F.conv1d`, the answer is `unclear`. Write `F.pad` for the zeros.
