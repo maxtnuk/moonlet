@@ -6,7 +6,7 @@ The files are in [`crates/compiler/compile/examples`](../../crates/compiler/comp
 $ cp -r crates/compiler/compile/examples placements && cd placements
 ```
 
-`softmax` needs all of the axis that it goes along. If it is divided, [the compiler](../../crates/compiler/compile/examples/scores/scores.place.moonlet) gathers it and says so on standard error, with the bytes:
+`softmax` needs all of the axis that it goes along. If it is divided, [the compiler](../../crates/compiler/compile/examples/scores/scores.place.moonlet) gathers it, and `moonlet compile` says so on standard error, with the bytes. In Python nothing is printed, and `plan.gathers` has the same:
 
 ```console
 $ moonlet compile scores -o scores.system.moonlet
@@ -39,7 +39,22 @@ The rule is: gather one operand if that is enough, and as little as makes the in
 
 A value is gathered once for all steps that read it in this way, and without its padding. It is not divided again, but a step whose other operand is divided reads only that piece. If this moves more than you want, divide another axis, or [say what becomes of the value](again.md).
 
-The compiler stops instead
+## When the compiler stops
+
+If a computation of the model is the reason, the error is in the logical file, with the calls that lead there. The lines of the placement that divide what it reads come after that:
+
+```console
+$ moonlet compile heads -o -
+heads: model heads, topology one-node, placement heads
+heads/heads.logical.moonlet:4:10: heads: the placement does not fit flatten: hd is split, but head counts more and is not split into single cells, so a device would have several separate runs of cells, in 'joined = flatten x {head, hd → hidden}'
+  | return flatten(x, head, hd -> hidden)
+  |        ^
+  help: divide head instead of hd
+  in joined, called in line 7: return silu(joined(x))
+  divided in heads/heads.place.moonlet:2: chip: hd
+```
+
+It stops instead of gathering
 
 - if an axis is taken apart or put together (`unflatten`, `flatten`) and a device would not have one run of the cells, because dividing the right one of these axes needs no communication;
 - if the layers of a `repeat` do not give back values that are divided like those they get.

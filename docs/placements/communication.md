@@ -8,6 +8,27 @@ The placement divides the inputs, and [single values](again.md) if a line names 
 - `rmsnorm` over a divided axis is done in parts: each device sums the squares of its piece (`sumsq`), the sums are added up (`all_reduce`), and with the result each device computes its own piece (`rmsnorm_apply`, with the same `eps`).
 - If an instruction cannot read the pieces that the devices have, they are [gathered](gathering.md) directly before it.
 
+This is why there is an `all_reduce` in the plan of [Getting started](../getting-started.md):
+
+```console
+$ moonlet compile --stop-after divide examples/small-mlp --topo two-chips --place split-ffn | grep -A 2 '^  mlp :'
+examples/small-mlp: model mlp, topology two-chips, placement split-ffn
+  mlp : {tok:8, hidden:4} f32 ^
+      matmul wide[tok, ffn/chip], down[ffn/chip, hidden] contract=ffn
+      ffn is summed away but divided, so each device has a part of the sum (+chip): all_reduce over chip
+```
+
+## In which order
+
+In which order something is added up or gathered, and in which stages, comes from the topology.
+
+- **Sums go from the inside out**: over the chips of a node first, on the fast links, then over the nodes. With `node,chip: ffn`, the sum over `ffn:16/(node·chip)` is added up in two steps, `+node +chip`.
+- **Stages.** If `edge` lines join some devices of a level with faster links, these make their sums first, and the slower links add up the results. With `nvlink` between the chips 0 and 1 and between 2 and 3, a sum over 4 chips is `group=chip[{0 1}{2 3}]` on `nvlink`, and then `group=chip[{0 2}{1 3}]`. This needs a `bw` on the links. The IR has stages only for all devices of a level, so a sum over a part of it is one step over the link of the level.
+- **An axis over several levels** is gathered with the digit that counts least first, so that each step joins neighbouring pieces. If there is a choice between axes, the inner level comes first.
+- If the faster links join parts of different sizes, or not in the same way in every node, the compiler stops.
+
+## A norm over a divided axis
+
 `rmsnorm` over a divided axis, in its parts:
 
 ```console

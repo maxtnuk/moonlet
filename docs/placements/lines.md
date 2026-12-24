@@ -21,5 +21,5 @@ After `place mlp on G:`, each line says how something is divided:
 - What no line names is not divided. If a level is in no line, all its devices compute the same. `#` starts a comment. You can type `->` for `→`, and `*` for `·`.
 - **Each axis has a line of its own**, also over the same level. A list with commas is only for axes of single inputs, such as `layers.up.ffn`.
 - Two axes of one value cannot be divided over the same devices. Divide the devices among them: `chip: (ffn · hidden)`.
-- **Every axis of the function that is placed needs a size**, also one that is not divided. Functions of the file that are not placed can leave sizes out.
+- **Every axis of the function that is placed needs a size**, also one that is not divided. Only a new axis, which an operation of the function makes, has it from there. Functions of the file that are not placed can leave sizes out.
 - Every group of a level must have the same number of devices.

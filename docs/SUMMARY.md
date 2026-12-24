@@ -37,6 +37,12 @@
     - [A bias that is added twice](examples/bias-twice.md)
 
 # Advanced
+- [The files behind a plan](files.md)
+    - [The text of a model](files/model.md)
+    - [The text of a topology](files/topology.md)
+    - [The text of a placement](files/placement.md)
+    - [The text of a plan](files/plan.md)
+    - [Run a plan from its files](files/run.md)
 - [Larger models](advanced/models.md)
     - [Write an attention layer](models/attention.md)
     - [Repeat a layer](models/layers.md)
@@ -56,6 +62,7 @@
     - [Divide a size that does not come out even](placements/uneven.md)
     - [Compute in pieces, one after the other](placements/in-pieces.md)
     - [Write layers as a loop](placements/loops.md)
+    - [Links and memories of a topology](advanced/topologies.md)
     - [Rules for the communication](placements/communication.md)
     - [Values that the compiler gathers](placements/gathering.md)
     - [Names of the results](placements/names.md)

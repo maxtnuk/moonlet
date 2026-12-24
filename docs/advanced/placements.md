@@ -10,8 +10,9 @@
 | divide 32 entries over 3 chips | `chip: ffn` | [Divide a size that does not come out even](../placements/uneven.md) |
 | compute an axis in pieces, one after the other | `time: tok:8` | [Compute in pieces](../placements/in-pieces.md) |
 | have a shorter file for many layers | `--loops` | [Write layers as a loop](../placements/loops.md) |
-| know why the result communicates | `--stop-after divide` | [Rules for the communication](../placements/communication.md) |
+| know why the result communicates, and in which order | `--stop-after divide` | [Rules for the communication](../placements/communication.md) |
 | know why a value is gathered in the middle | | [Values that the compiler gathers](../placements/gathering.md) |
+| say that links form a ring, or that a core has a small memory | | [Links and memories of a topology](topologies.md) |
 | know what a result is called | | [Names of the results](../placements/names.md) |
 
 Which of two placements is better is on the pages under [Compare and make faster](faster.md).
