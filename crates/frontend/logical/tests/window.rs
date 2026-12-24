@@ -27,3 +27,13 @@ fn a_value_and_an_axis_called_window() {
     let text = "f(window : {window:4}, k : {window}):\n  return window * window + k\n";
     assert_eq!(File::parse(text).unwrap().to_string(), text);
 }
+
+/// Four edges of an image are left out, and a reader of the plan sees which value they belong to.
+#[test]
+fn names_of_what_is_left_out() {
+    let text = "f(x : {row:8, col:8}, w : {a:3, b:3}):\n  a = window(x, row -> row, a:3, before=1, after=1)\n  both = window(a, col -> col, b:3, before=1, after=1)\n  return both *[a, b] w\n";
+    let (flat, _) = flatten(&File::parse(text).unwrap(), Options::default()).unwrap();
+    let plain = flat.without_conditions().unwrap();
+    let names = plain.functions[0].steps.iter().flat_map(|s| &s.outputs).map(|v| v.name.as_str()).filter(|n| n.contains("causal"));
+    assert_eq!(names.collect::<Vec<_>>(), ["both_causal", "both_causal_2", "both_causal_3", "both_causal_4"]);
+}
