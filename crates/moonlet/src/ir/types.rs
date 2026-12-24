@@ -106,12 +106,14 @@ pub enum FileAxis {
     One { name: Name, size: usize, at: Layer },
 }
 
-/// `l:3`, or `l:16..31`: the name of a loop and the numbers that it goes through.
+/// `l:3`, `l:16..31`, or `i:8 ahead=2`: the name of a loop and the numbers that it goes through.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rounds {
     pub name: Name,
     pub first: usize,
     pub count: usize,
+    /// How many rounds can begin before a round has ended: 2 for `ahead=2`, and 0 if nothing is written.
+    pub ahead: usize,
 }
 
 /// `h=embed`: in the first round, `name` is the value `first`; in every other one, what the round before yields.

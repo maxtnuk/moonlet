@@ -255,7 +255,8 @@ impl Display for Rounds {
         match self.first {
             0 => write!(f, "{}:{}", self.name, self.count),
             n => write!(f, "{}:{n}..{}", self.name, (n + self.count).saturating_sub(1)),
-        }
+        }?;
+        if self.ahead > 0 { write!(f, " ahead={}", self.ahead) } else { Ok(()) }
     }
 }
 

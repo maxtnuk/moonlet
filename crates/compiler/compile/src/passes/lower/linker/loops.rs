@@ -60,7 +60,7 @@ impl<'a> Linker<'a> {
         after.extend(self.waits(f, run));
         let mut seen = HashSet::new();
         after.retain(|at| seen.insert(at.clone()));
-        let rounds = Rounds { name: self.round.clone(), first: run.first, count: run.count };
+        let rounds = Rounds { name: self.round.clone(), first: run.first, count: run.count, ahead: 0 };
         let carry = names.into_iter().zip(first).map(|(name, first)| Carry { name, first }).collect();
         let op = Op::new("loop", vec![], vec![Attr::Rounds(rounds), Attr::Carry(carry)]).expect("loop is always there");
         let yields = t.returned.iter().map(|s| self.in_carry(*s, f).unwrap_or_else(|| self.read(self.inner(*s, f, Which::Round), run.group).0)).collect();

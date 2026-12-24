@@ -42,6 +42,9 @@ const AFTER: &str = "product : {tok:256, o:512} f32 ^";
 #[test_case("joined", "LP3", &[("noc bw=64\n", "noc bw=64\n  memory dram of chip  dram size=16GiB\n  memory scratch of core  scratchpad size=1MiB  from dram bw=32\n"), (WHOLE, "product.p : {tok:256, o:512} f32 +core in scratch")], "must be in the memory of product.i"; "the result is in another memory")]
 #[test_case("joined", "LP3", &[("loop i:4", "loop i:1..4")], "must begin at 0"; "some of the pieces")]
 #[test_case("joined", "LP4", &[("yield product.i", "yield product.i, x")], "yields 2 and has 1 results"; "more is yielded than there are results")]
+// ---------------- rounds that overlap ----------------
+#[test_case("joined", "LP8", &[("loop i:4", "loop i:4 ahead=1")], "nothing in this loop communicates"; "there is nothing to hide")]
+#[test_case("joined", "LP8", &[("loop i:4", "loop i:4 ahead=4"), (PIECE, "q : {tok:256/i, o:512} f32 +core\n    noc:ar2: all_reduce q group=core op=sum order=[0 1] → product.i : {tok:256/i, o:512} f32 ^  after(core:m1)"), (WHOLE, "product.p : {tok:256, o:512} f32 ^")], "only 3 rounds come after the first one"; "more rounds than there are")]
 // ---------------- the pieces are those of one value ----------------
 #[test_case("joined", "LP7", &[("loop i:4 →", "loop i:4 carry a=x → x4 : {tok:256, h:512/core} f32,"), ("matmul x[", "matmul a["),
     ("    yield product.i", "    core:e1: silu a[tok, h/core] → b : {tok:256, h:512/core} f32\n    yield b, product.i")], "another piece of a, but a is another value"; "a piece of what the loop carries")]

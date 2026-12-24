@@ -76,6 +76,7 @@ pub use program::inputs::{at_entry, without_entry, Loaded};
 pub use program::{sections, sizes, system, unroll};
 pub use sections::{Group, Head, Section, Span, SystemFile};
 pub use sizes::{Sizes, SizesError};
+pub use program::turns::{Turn, Turns};
 pub use system::{Placed, Program, Split, System};
 pub use text::near::near;
 pub use text::{parse, print};

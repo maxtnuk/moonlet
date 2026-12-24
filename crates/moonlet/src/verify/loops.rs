@@ -110,7 +110,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// LP1 · LP3 · LP4, and all rules for the lines inside of instruction `i`.
+    /// LP1 · LP3 · LP4 · LP8, and all rules for the lines inside of instruction `i`.
     pub(super) fn bodies(&mut self, i: usize, marks: &mut Marks<'a>) {
         let ins = &self.all[i].instr;
         let (rounds, carry, body) = match (ins.op.kind(), &ins.bodies[..]) {
@@ -129,6 +129,18 @@ impl<'a> Checker<'a> {
         }
         if rounds.count == 0 {
             self.bad(i, Rule::LP1, "a loop must have at least one round".to_string());
+        }
+        if rounds.ahead > 0 {
+            let why = if !body.makes_pieces(name) {
+                Some("a loop over layers is written out, and then its lines overlap without it".to_string())
+            } else if self.all[i].communicates().is_empty() {
+                Some("nothing in this loop communicates, so there is nothing to hide".to_string())
+            } else if rounds.ahead >= rounds.count {
+                Some(format!("only {} rounds come after the first one", rounds.count.saturating_sub(1)))
+            } else {
+                None
+            };
+            why.into_iter().for_each(|why| self.bad(i, Rule::LP8, format!("ahead={} is not possible: {why}", rounds.ahead)));
         }
         loops.push(rounds);
         if rounds.first != 0 && body.makes_pieces(name) {

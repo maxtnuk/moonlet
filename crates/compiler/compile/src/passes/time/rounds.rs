@@ -125,7 +125,7 @@ impl Writer<'_, '_> {
             let instr = Instr { id: p.instr.id.clone(), op, out, more: outs, after: vec![], bodies: vec![] };
             body.add(When::At(Key { line, ..Key::default() }), Placed { binary: p.binary.clone(), instr });
         }
-        let rounds = Rounds { name: self.time.round.clone(), first: 0, count: self.time.pieces };
+        let rounds = Rounds { name: self.time.round.clone(), first: 0, count: self.time.pieces, ahead: 0 };
         let op = Op::new("loop", vec![], vec![Attr::Rounds(rounds), Attr::Carry(vec![])])?;
         self.add("lp", op, results, vec![Body { lines: body.arranged(&yields.iter().collect::<Vec<_>>()), yields }], When::At(key));
         Ok(())

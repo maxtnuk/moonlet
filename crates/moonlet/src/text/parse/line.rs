@@ -136,7 +136,14 @@ fn attr(a: &AttrDef, i: &mut &str) -> Res<Attr> {
         AttrKind::ReduceOp => reduce_op(i).map(Attr::ReduceOp),
         AttrKind::ReduceOrder => reduce_order(i).map(Attr::ReduceOrder),
         AttrKind::Program => name("the name of a program").map(Attr::Program).parse_next(i),
-        AttrKind::Rounds => rounds(i).map(Attr::Rounds),
+        AttrKind::Rounds => {
+            let r = rounds(i)?;
+            let at = *i;
+            match after(" ahead=", num).parse_next(i)? {
+                Some(0) => not(at, Rule::F1, "without rounds that begin early, there is no ahead=".to_string()),
+                ahead => Ok(Attr::Rounds(Rounds { ahead: ahead.unwrap_or(0), ..r })),
+            }
+        }
         AttrKind::File | AttrKind::Coords | AttrKind::Hops | AttrKind::Carry => unreachable!("read above"),
     }
 }
@@ -212,7 +219,7 @@ fn hops(i: &mut &str) -> Res<Vec<Hop>> {
     Ok(digits.into_iter().zip(from).zip(to).map(|((digit, from), to)| Hop { digit, from, to }).collect())
 }
 
-/// `l:3` or `l:16..31`.
+/// `l:3` or `l:16..31`, without `ahead=`.
 fn rounds(i: &mut &str) -> Res<Rounds> {
     let (name, _) = (name("the name of a loop"), text(":")).parse_next(i)?;
     let at = *i;
@@ -220,10 +227,10 @@ fn rounds(i: &mut &str) -> Res<Rounds> {
         return not(at, Rule::F1, format!("the number of rounds of {name} must be a number; one that is known only when the program starts is not supported yet"));
     }
     let n: usize = num(i)?;
-    let Some(last) = after("..", num).parse_next(i)? else { return Ok(Rounds { name, first: 0, count: n }) };
+    let Some(last) = after("..", num).parse_next(i)? else { return Ok(Rounds { name, first: 0, count: n, ahead: 0 }) };
     let count = usize::checked_sub(last, n).and_then(|d| d.checked_add(1));
     match count {
-        Some(count) if n > 0 => Ok(Rounds { name, first: n, count }),
+        Some(count) if n > 0 => Ok(Rounds { name, first: n, count, ahead: 0 }),
         Some(count) => not(at, Rule::F1, format!("a loop that begins at 0 is written with the number of rounds: {name}:{count}")),
         None => not(at, Rule::F1, format!("the last number of a loop must not be below the first: {n}..{last}")),
     }
