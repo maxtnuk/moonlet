@@ -56,9 +56,9 @@ To look something up: models [as text](models/operations.md) or [in Python](pyth
 | **model** | `.logical.moonlet` | you, as text or in Python |
 | **topology** | `.topo.moonlet` | you: the devices, and what connects them |
 | **placement** | `.place.moonlet` | you: which axis goes over which devices |
-| **plan**, also called the system or the IR | `.system.moonlet` | `moonlet compile` |
+| **plan** | `.system.moonlet` | `moonlet compile` |
 
-A plan is all that the other tools need. It has everything in it, also the topology.
+A plan is all that the other tools need. It has everything in it, also the topology. The usage of the commands calls it the system file.
 
 ## What it does not do
 

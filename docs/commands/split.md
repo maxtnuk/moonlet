@@ -1,5 +1,21 @@
 # moonlet split
 
+`moonlet split` writes one program for each device:
+
+```console
+$ moonlet split examples/matmul-2-chips.system.moonlet -o parts
+parts: p0.prog run.plan system.moonlet
+$ cat parts/run.plan
+moonlet run plan (provisional)
+source fnv1a64:07bca1330a6790a1
+device 0 chip:0 runs p0
+device 1 chip:1 runs p0
+```
+
+Both chips do the same, so they share `p0`. [One program for each device](../running/split.md) shows what is in it. `moonlet run` splits a plan by itself, so you need this only to look at the programs.
+
+## Options
+
 ```console
 $ moonlet split --help
 moonlet split: one program for each device
@@ -12,17 +28,21 @@ usage:
 Devices that do the same share one program.
 ```
 
-[One program for each device](../running/split.md) has an example.
-
 ## The folder
 
 `moonlet split` writes a folder. Its files are generated, and nobody edits them:
 
 | File | Content |
 |---|---|
-| `system.moonlet` | a copy of the system IR, byte for byte. If it has [loops over layers](../placements/loops.md), they are written out |
+| `system.moonlet` | a copy of the plan, byte for byte. If it has [loops over layers](../placements/loops.md), they are written out |
 | `<name>.prog` | a device program. Devices that do the same share one file |
 | `run.plan` | which device runs which program |
+
+`moonlet check`, `show` and `run` accept a folder only if fingerprints, levels and definitions agree, every device has the lines and values that the plan says, and the programs together give `system.moonlet` byte for byte.
+
+`moonlet split` refuses a plan that breaks a rule or is outside the core form ([SPEC 1.1](../../SPEC.md#11-the-symbols-and-instructions-of-a-line)), levels whose groups differ in size, stages over only a part of a level, and an instruction of your own ([SPEC 1.5](../../SPEC.md#15-instructions-that-a-file-defines-provisional)) that gathers over several digits in an order other than that of the `split` line and has no `order=`.
+
+## Details
 
 The numbers in this grammar are sections of the [specification](../../SPEC.md):
 
@@ -45,11 +65,7 @@ fingerprint  = "fnv1a64:" 16 hexadecimal digits, lower case
 - **Device number.** Its digits are the coordinates, outermost level first. With `levels node × 2, chip × 4`, device 6 is chip 2 of node 1.
 - **Memories.** The `memory` lines are those of the topology. The devices share a memory of a larger group equally: with `levels core × 4`, each may use 4 GiB of `memory dram of chip  dram size=16GiB`.
 - **Which device has which line.** Compute and collective instructions are on the devices that hold the result: all, unless the type names owners (`@node:0`). `send` is on the devices at `from`, and `recv`, with the same instruction name, on those at `to`. `return` is on the devices that hold the value.
-- **Lines are those of the system,** so a device finds its piece, its group and its peer from the line, the levels and its own coordinates. A group are the devices that differ only in the digits that are reduced or gathered, in the order of their numbers. `order=` counts in that order. A device that a stage does not list keeps its value.
-- **Named programs** ([SPEC 1.4](../../SPEC.md#14-several-programs-in-one-file-provisional)). Instead of `levels` and `split` lines there is `section <name>`, and one line for each program of the system: `devices train on chip 0 1  levels chip × 2`. `run.plan` has the kind of each device (`device 2 cpu cpu:0 runs p1`). A `move` is in the programs of the receivers, and with the name of its program in front in that of the sender.
+- **Lines are those of the plan,** so a device finds its piece, its group and its peer from the line, the levels and its own coordinates. A group are the devices that differ only in the digits that are reduced or gathered, in the order of their numbers. `order=` counts in that order. A device that a stage does not list keeps its value.
+- **Named programs** ([SPEC 1.4](../../SPEC.md#14-several-programs-in-one-file-provisional)). Instead of `levels` and `split` lines there is `section <name>`, and one line for each program of the plan: `devices train on chip 0 1  levels chip × 2`. `run.plan` has the kind of each device (`device 2 cpu cpu:0 runs p1`). A `move` is in the programs of the receivers, and with the name of its program in front in that of the sender.
 - **`after`** is unchanged. It can name an instruction that the device does not have, and the device does not wait for that.
-- **Order.** The lines of every program are in the order of the system ([SPEC 1.2](../../SPEC.md#12-the-system-file)), so blocking communication cannot deadlock. A runtime that overlaps work must keep the order of communication in some other way.
-
-`moonlet check`, `show` and `run` accept a folder only if fingerprints, levels and definitions agree, every device has the lines and values that the system says, and the programs together give `system.moonlet` byte for byte.
-
-`moonlet split` refuses a system that breaks a rule or is outside the core form ([SPEC 1.1](../../SPEC.md#11-the-symbols-and-instructions-of-a-line)), levels whose groups differ in size, stages over only a part of a level, and an instruction of your own ([SPEC 1.5](../../SPEC.md#15-instructions-that-a-file-defines-provisional)) that gathers over several digits in an order other than that of the `split` line and has no `order=`.
+- **Order.** The lines of every program are in the order of the plan ([SPEC 1.2](../../SPEC.md#12-the-system-file)), so blocking communication cannot deadlock. A runtime that overlaps work must keep the order of communication in some other way.

@@ -1,5 +1,20 @@
 # moonlet compile
 
+`moonlet compile` makes a plan from a placement, and from the model and the topology that it names:
+
+```console
+$ moonlet compile examples/llama-mlp/two-chips.place.moonlet -o plan.system.moonlet
+$ tail -n 4 plan.system.moonlet
+  chip:e2: mul wide_silu[tok, ffn/chip], wide_dot_2[tok, ffn/chip] → wide : {tok:6, ffn:16/chip} f32  after(chip:e1, chip:m2)
+  chip:m3: matmul wide[tok, ffn/chip], down[hidden, ffn/chip] contract=ffn → mlp.p : {tok:6, hidden:4} f32 +chip  after(chip:e2, chip:ld4)
+  nvswitch:ar1: all_reduce mlp.p group=chip op=sum order=[0 1] → mlp : {tok:6, hidden:4} f32 ^  after(chip:m3)
+  return mlp
+```
+
+The model and the topology are not named in the command, because the placement names them. What a placement can say, and what the compiler makes of it, is in [Writing a placement](../placements.md).
+
+## Options
+
 ```console
 $ moonlet compile --help
 moonlet compile: a system file from a placement, and the model and topology that it names
@@ -21,25 +36,12 @@ The result is compared with the model as moonlet same does. If it computes somet
 What happens on the way goes to the standard error.
 ```
 
-## An example
-
-```console
-$ moonlet compile examples/llama-mlp/two-chips.place.moonlet -o plan.system.moonlet
-$ tail -n 4 plan.system.moonlet
-  chip:e2: mul wide_silu[tok, ffn/chip], wide_dot_2[tok, ffn/chip] → wide : {tok:6, ffn:16/chip} f32  after(chip:e1, chip:m2)
-  chip:m3: matmul wide[tok, ffn/chip], down[hidden, ffn/chip] contract=ffn → mlp.p : {tok:6, hidden:4} f32 +chip  after(chip:e2, chip:ld4)
-  nvswitch:ar1: all_reduce mlp.p group=chip op=sum order=[0 1] → mlp : {tok:6, hidden:4} f32 ^  after(chip:m3)
-  return mlp
-```
-
-The model and the topology are not named in the command, because the placement names them. What a placement can say, and what the compiler makes of it, is in [Writing a placement](../placements.md).
-
 ## The result is compared with the model
 
-`moonlet compile` writes a system only if it computes what the model says. It finds this out [without running anything](../comparing/model.md), with code that is not a part of the compiler ([`moonlet-same`](../../crates/compiler/same/README.md)).
+`moonlet compile` writes a plan only if it computes what the model says. It finds this out [without running anything](../comparing/model.md), with code that is not a part of the compiler ([`moonlet-same`](../../crates/compiler/same/README.md)).
 
-- If the system computes something else, that is a mistake of the compiler. The message has the first line that is wrong, nothing is written, and the exit code is 1.
-- If it cannot be told, there is a warning and the system is written.
+- If the plan computes something else, that is a mistake of the compiler. The message has the first line that is wrong, nothing is written, and the exit code is 1.
+- If it cannot be told, there is a warning and the plan is written.
 - `--no-same` leaves the comparison out.
 
 ## Passes

@@ -1,5 +1,19 @@
 # moonlet build
 
+`moonlet build` makes an executable for each device. Devices that do the same share one:
+
+```console
+$ moonlet build examples/matmul-2-chips.system.moonlet -o built
+built: p0
+$ moonlet run examples/matmul-2-chips.system.moonlet --built built --inputs examples/matmul-2-chips.inputs --results out
+2 devices, one process each: 3178276 3178325
+y : {tok:8, ffn:16} f64 ^ → out/y.npy
+```
+
+[Build executables](../running/executables.md) shows the source.
+
+## Options
+
 ```console
 $ moonlet build --help
 moonlet build: an executable for each device; those that do the same share one
@@ -13,7 +27,9 @@ usage:
 It needs cargo and the source of Moonlet. moonlet run --built starts the executables.
 ```
 
-[Build executables](../running/executables.md) has an example. An executable can be called by itself:
+## Details
+
+An executable can be called by itself:
 
 ```text
 <executable> --inputs <folder> --results <folder> --device <number> --join <address> [--record <folder>] [--timeout <seconds>] [--source <fingerprint>]
