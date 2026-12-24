@@ -25,6 +25,26 @@ matches
 exit code 0
 ```
 
+## A rank that reads a whole weight
+
+Many programs read all of a weight on every rank, and then cut it:
+
+```text
+gate = load("gate").chunk(2, 0)[rank]
+```
+
+A device of the plan loads only its piece. If the rank only cuts the weight, the answer is `matches`, with a note:
+
+```text
+matches
+  note: every device reads all of gate, and only its piece in the plan. A rank reads 256 bytes, and in the plan it loads 128
+```
+
+- **Name the whole weight in the log,** before it is cut. Then `--inputs` compares all its cells on each rank.
+- **A wrong piece is still a mistake,** also on one rank only.
+- **A rank that computes with the whole weight,** or sends it, does something else than the plan. The answer is then not `matches`, even if the numbers are right.
+- **Memory is not checked,** only told in the note.
+
 ## Saving the whole weights
 
 The folder needs one file for each input of the plan: `inputs/gate.npy` for `load gate`. Write them from the undivided weights, **and not with the code that cuts them**, or both have the same mistake. A module that exists only cut for a rank can be made as rank 0 of 1, which cuts nothing. [`mlp.py`](../../examples/llama-mlp/mlp.py) does it like this:

@@ -13,6 +13,7 @@ pub(crate) mod messages;
 pub(crate) mod rank;
 pub(crate) mod result;
 pub(crate) mod scatter;
+pub(crate) mod whole;
 pub(crate) mod spread;
 pub(crate) mod stands;
 pub(crate) mod uneven;
@@ -117,8 +118,8 @@ struct Rank {
     inside: Option<stands::Inside>,
     /// The inputs that the log names, and which tensor each is.
     given: BTreeMap<String, usize>,
-    /// The inputs of which it has more cells than the system gives it, with what was said about that.
-    whole: BTreeMap<String, String>,
+    /// The inputs of which it read all cells, although the system gives it a piece.
+    whole: BTreeMap<String, whole::Whole>,
     /// The inputs that it got from another rank.
     received: BTreeSet<String>,
     /// Whether it took part in a `broadcast` of a value that it does not load, which can be there for an exchange of the system.
@@ -175,6 +176,7 @@ impl<'a> Run<'a> {
                 break;
             }
         }
+        self.cut_wholes();
         self.end();
         self.count();
         if self.called_again() {
@@ -335,7 +337,7 @@ impl<'a> Run<'a> {
                         Some(Ok(piece)) => {
                             let text = format!("the input {name} {e}");
                             if elem(&t.dtype) == ty.elem.to_string() {
-                                self.ranks[r].whole.insert(name.into(), text.clone());
+                                self.read_whole(r, name, *id, &text, &piece, &t.dtype);
                             }
                             self.say_of_value(Proof::Missing, r, "", text);
                             pieces.push(piece);
@@ -473,6 +475,7 @@ impl<'a> Run<'a> {
                 }
             }
         }
+        self.uses(r, &operands, &results);
         let (call_, reads) = (Rc::new(call.clone()), Rc::new(reads));
         let all: Rc<Vec<Rc<Tensor>>> = Rc::new(outs.iter().map(|o| o.0.clone()).collect());
         for (which, ((t, _), known)) in outs.iter().zip(results).enumerate() {
