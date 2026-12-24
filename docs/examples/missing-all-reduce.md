@@ -11,47 +11,55 @@ def mlp(x, gate, up, down, reduce):
     return y
 ```
 
-With `reduce=False` nothing fails. The shapes are right, and both ranks have a result, but a wrong one. The program ran inside of a [`Log`](../pytorch/record.md), and `moonlet follow` compares the logs with the plan:
+With `reduce=False` nothing fails. The shapes are right, and both processes have a result, but a wrong one.
+
+## Find it
+
+The model of this layer is that of [A PyTorch module](pytorch-module.md), with `ffn` divided over two chips. A few lines save its plan:
+
+```python
+from pytorch_module import placement
+
+from moonlet.placement import compile
+
+if __name__ == "__main__":
+    plan = compile(placement)
+    plan.save("plan.system.moonlet")
+    plan.show("missing.html")
+```
+
+The PyTorch program ran inside of a [`Log`](../pytorch/record.md), which wrote down what each process did. The logs are in the repository, so you need no PyTorch here. `moonlet follow` compares them with the plan:
 
 ```console
-$ cp -r examples/llama-mlp my-layer && cd my-layer
-$ cat two-chips.place.moonlet
-place mlp on G:
-  chip: ffn
-$ moonlet compile . --topo two-chips --place two-chips -o plan.system.moonlet
-.: model mlp, topology two-chips, placement two-chips
-$ moonlet follow plan.system.moonlet logs/no-reduce
+$ cp crates/frontend/python/examples/pytorch_module.py crates/frontend/python/examples/missing_sum.py .
+$ python missing_sum.py
+$ moonlet follow plan.system.moonlet examples/llama-mlp/logs/no-reduce
 different
   rank 0 1, distributed.py:34: the result is mlp.p, before the ranks added up their parts
   rank 0 1: never does nvswitch:ar1: all_reduce of mlp.p
 ```
 
-Line 34 is the call of `mlp`, whose result this is. `mlp.p` is a part of the sum `mlp`, and `nvswitch:ar1` the line of the plan that no rank did. Why is it there?
+- **`rank 0 1`** are the two processes. Both have the mistake.
+- **`distributed.py:34`** is the line of the program that calls `mlp`, whose result this is.
+- **`mlp.p`** is a part of the sum `mlp`.
+- **`nvswitch:ar1`** is a step of the plan: the first `all_reduce` over the link `nvswitch`. No rank did it.
 
-```console
-$ moonlet show plan.system.moonlet nvswitch:ar1
-nvswitch:ar1  all_reduce mlp.p → mlp  among chip, over nvswitch
-  state      +chip: each chip has only a part of the sum
-  made by    m3 matmul sums over ffn (sum ffn), and ffn is split over chip
-             m1 matmul, e1 silu, m2 matmul, e2 mul keep ffn
-             ld2 load gate, ld3 load up, ld4 load down read only the device's
-               piece of ffn
-  needed by  the result mlp must be the complete sum
-```
+## Why the plan has it
 
 `ffn` is divided, and the last product sums over it. So each chip has only a part of the sum:
 
-```console
-$ moonlet show plan.system.moonlet --html missing.html --from . --topo two-chips --place two-chips
-.: model mlp, topology two-chips, placement two-chips
-missing.html: open it in a browser
-```
-
 <!-- page: missing.html at step 5 -->
 
-- **step 5**: `chip:m3` makes `mlp.p`. This is what the program returned.
-- **step 6**: `nvswitch:ar1` is the step that no rank did. A click on `mlp` says why it is there.
+- **step 5**: a `matmul` makes `mlp.p`. This is what the program returned.
+- **step 6**: the `all_reduce` that no rank did. A click on `mlp` says why it is there.
 
-The logs [as a page](../pytorch.md#what-happens) end after step 5.
+## The right program
 
-The way from your own code to this answer is in [Check a PyTorch layer, step by step](../pytorch.md).
+With `reduce=True`, and with the whole weights to compare the pieces of each rank:
+
+```console
+$ moonlet follow plan.system.moonlet examples/llama-mlp/logs/right --inputs examples/llama-mlp/inputs
+matches
+```
+
+The logs [as a page](../pytorch.md#what-happens) show what each rank did, without a plan. The way from your own code to this answer is in [Check a PyTorch layer, step by step](../pytorch.md).

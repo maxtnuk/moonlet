@@ -1,6 +1,6 @@
 # All examples
 
-Each page is one small task, from the files to the plan. The files are in the repository, so every command can be copied.
+Each page is one small task: a Python file that you can run, what its parts mean, and a picture of what the devices do. The files are in the repository, so every command can be copied.
 
 | Task | Page |
 |---|---|
