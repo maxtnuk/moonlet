@@ -67,12 +67,29 @@ Of the operations that PyTorch does:
 
 ## The answers
 
-- **`Matches`** means that every rank computed its result as the system says, with the same communication and no other.
+- **`Matches`** means that every rank computed its result as the system says, with the same communication and no other. An exchange can be [of another kind](#an-exchange-of-another-kind); a note says so.
 - **`Different`** means that a rank does something that the system does not say, even if the numbers happen to be the same. So it is also the answer if a rank sends other values, and a later step removes the difference.
 - **`LooksEqual`** means that something is not understood, and every result has the cells of the system for seven sets of random inputs. That is no proof: it misses an eps of 1e-12 that the run leaves out, and another bound that is reached for rare inputs only.
 - **`Unclear`** is the answer whenever something is not understood, and its result cannot be computed either.
 
 **Not seen:** cells of an input that were wrong before the log began, which `moonlet follow --inputs` compares with the help of `inputs`; kernels that compute something else than they should; and what the [log itself](../../../docs/tools-reference.md#following-a-run) does not have.
+
+### An exchange of another kind
+
+A run can do one exchange of the system with one of another kind that gives every rank the same value. That is `matches`, with a note:
+
+```text
+all_gather and a sum for nvswitch:ar1, which is an all_reduce in the system. A rank gives 192 bytes and gets 384, and in the system it gives 192 and gets 192
+```
+
+| In the system | In the run |
+|---|---|
+| `all_reduce` | `all_gather` of the parts, and a sum of all of them: `sum(parts)`, `parts[0] + parts[1]`, `torch.stack(parts).sum(0)`, `out.view(n, …).sum(0)` |
+| `all_gather` | `all_reduce` of the pieces, each where it belongs among zeros: `a = torch.zeros(…); a[4:8] = x`, `F.pad`, `torch.cat` with zeros |
+
+- **The same ranks and pieces, and one call for one line.** With another group, a part that is added twice or left out, a piece in the place of another one, or one rank that does it differently, the answer is what it was: `different`, or not `matches`.
+- **Every rank has to add up the parts.** Until then nothing else is known of them, and a rank that uses them for something else makes the gather one that the system does not have.
+- **Not for** a gather over more ranks than the line has, messages, pieces of an axis that is padded, and a sum of some parts that is joined with other sums.
 
 ### Wrong numbers
 

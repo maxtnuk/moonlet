@@ -1,11 +1,12 @@
 //! All ranks of a run together. Each is followed until it waits for others; then the calls that met are compared with the system.
 //!
 //! This file reads the events, and [`rank`] keeps what is known of the tensors. [`collectives`] and [`messages`] are the calls that need others.
-//! [`uneven`] has collectives of pieces that have several sizes. [`result`] compares a result, and [`end`] looks for what was never done, with [`count`] where only the number of calls is known.
+//! [`uneven`] has collectives of pieces that have several sizes, and [`instead`] those of another kind than in the system. [`result`] compares a result, and [`end`] looks for what was never done, with [`count`] where only the number of calls is known.
 
 pub(crate) mod collectives;
 pub(crate) mod count;
 pub(crate) mod end;
+pub(crate) mod instead;
 pub(crate) mod messages;
 pub(crate) mod rank;
 pub(crate) mod result;
@@ -116,12 +117,16 @@ pub(crate) struct Run<'a> {
     guessed: bool,
     /// What is no mistake, but good to know of the results.
     notes: BTreeSet<String>,
+    /// The gathers that are right if the program adds up what it got.
+    pending: Vec<instead::Pending>,
+    /// The lines that ranks did in another way.
+    instead: Vec<instead::Instead>,
 }
 
 impl<'a> Run<'a> {
     pub(crate) fn new(program: &'a Program, logs: Vec<Log>) -> Run<'a> {
         let rank = |log| Rank { log, at: 0, states: HashMap::new(), nodes: HashMap::new(), memory: HashMap::new(), views: Views::default(), shared: HashMap::new(), started: vec![], given: BTreeMap::new(), results: 0, done: HashSet::new(), did: BTreeMap::new() };
-        Run { program, ranks: logs.into_iter().map(rank).collect(), came: HashMap::new(), found: vec![], nodes: vec![], open: vec![], unclear: false, read_numbers: false, guessed: false, notes: BTreeSet::new() }
+        Run { program, ranks: logs.into_iter().map(rank).collect(), came: HashMap::new(), found: vec![], nodes: vec![], open: vec![], unclear: false, read_numbers: false, guessed: false, notes: BTreeSet::new(), pending: vec![], instead: vec![] }
     }
 
     pub(crate) fn answer(mut self) -> Result<Answer, Error> {
@@ -141,6 +146,7 @@ impl<'a> Run<'a> {
         let equal = self.compute();
         let mut notes = self.orders();
         notes.extend(self.sums());
+        notes.extend(self.other_kinds());
         notes.extend(std::mem::take(&mut self.notes));
         self.found.iter_mut().for_each(|f| f.ranks.sort_unstable());
         // what is sure comes first
@@ -291,7 +297,15 @@ impl<'a> Run<'a> {
         let rank = &mut self.ranks[r];
         let path = rank.views.path(t).cloned();
         let before = path.as_ref().and_then(|p| rank.nodes.get(&p.first.id).copied());
+        let placed = match (&path, &state) {
+            (Some(Path { first, views }), State::Is(x)) if let [view] = &views[..] => self.placed_in(r, first, view, x).map(|s| (first.clone(), s)),
+            _ => None,
+        };
+        let rank = &mut self.ranks[r];
         rank.write(t, state, place);
+        if let Some((first, step)) = placed {
+            rank.states.insert(first.id, State::Step(step));
+        }
         let Some(value) = node else { return };
         rank.nodes.insert(t.id, value);
         if let (Some(Path { first, views }), Some(into)) = (path, before)
@@ -371,6 +385,13 @@ impl<'a> Run<'a> {
         let all: Rc<Vec<Rc<Tensor>>> = Rc::new(outs.iter().map(|o| o.0.clone()).collect());
         for (which, ((t, _), known)) in outs.iter().zip(results).enumerate() {
             let state: State = known.into();
+            if let State::Is(_) = &state {
+                for t in &operands {
+                    if let Some(Step::Terms(terms)) = self.ranks[r].step(t) {
+                        self.added(r, &terms);
+                    }
+                }
+            }
             if let (0, State::Is(_), Some(note)) = (which, &state, call.note(t)) {
                 self.notes.insert(note.into());
             }

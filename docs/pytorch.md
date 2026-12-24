@@ -162,7 +162,7 @@ different
 
 | Answer | What it means | Exit code |
 |---|---|---|
-| `matches` | Each rank computed what the plan says, and communicated as it says. | 0 |
+| `matches` | Each rank computed what the plan says, and communicated as it says. If it did an `all_gather` and a sum for an `all_reduce`, or the other way round, a note says so. | 0 |
 | `matches, if …` | The same, but nobody has looked at the numbers of the inputs. Go on with step 6. | 1 |
 | `different` | A rank does something else. The lines below say which ranks, and where in your file. The mistake can be some lines before the place that is named first. | 1 |
 | `looks equal` | It met something that it does not know. With a few random inputs the results are the same, which is no proof. | 1 |

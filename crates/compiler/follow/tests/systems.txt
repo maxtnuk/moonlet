@@ -540,3 +540,40 @@ program
   nvswitch:ag3: all_gather f.s group=chip axis=tok order=[0 1] → f.g3 : {tok:5▹6, hidden:8} f32 ^  after(chip:e41)
   chip:tr3: trim f.g3 axis=tok → f : {tok:5, hidden:8} f32 ^  after(nvswitch:ag3)
   return f
+=== gathered
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:8/chip, hidden:4} f32
+  chip:e1: silu x[tok/chip, hidden] → y.s : {tok:8/chip, hidden:4} f32  after(chip:ld1)
+  nvswitch:ag1: all_gather y.s group=chip axis=tok order=[0 1] → y : {tok:8, hidden:4} f32 ^  after(chip:e1)
+  return y
+=== sum-and-gather
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+  level rack = node × 2  ib bw=100
+
+program
+  chip:ld1: load x ← ext → x : {t:4/node, h:8/chip} f32
+  chip:ld2: load w ← ext → w : {h:8/chip, f:4} f32 ^node
+  chip:m1: matmul x[t/node, h/chip], w[h/chip, f] contract=h → y.p : {t:4/node, f:4} f32 +chip  after(chip:ld1, chip:ld2)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y.s : {t:4/node, f:4} f32 ^chip  after(chip:m1)
+  ib:ag1: all_gather y.s group=node axis=t order=[0 1] → y : {t:4, f:4} f32 ^  after(nvswitch:ar1)
+  return y
+=== two-sums
+topology
+  level chip device
+  level node = chip × 4  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {t:3, h:8/chip} f32
+  chip:ld2: load w ← ext → w : {h:8/chip, f:8} f32
+  chip:ld3: load v ← ext → v : {f:8/chip, o:2} f32
+  chip:m1: matmul x[t, h/chip], w[h/chip, f] contract=h → dot.p : {t:3, f:8} f32 +chip  after(chip:ld1, chip:ld2)
+  nvswitch:ar1: all_reduce dot.p group=chip op=sum order=[0 1 2 3] → dot : {t:3, f:8} f32 ^  after(chip:m1)
+  chip:m2: matmul dot[t, f/chip], v[f/chip, o] contract=f → z.p : {t:3, o:2} f32 +chip  after(nvswitch:ar1, chip:ld3)
+  nvswitch:ar2: all_reduce z.p group=chip op=sum order=[0 1 2 3] → z : {t:3, o:2} f32 ^  after(chip:m2)
+  return z

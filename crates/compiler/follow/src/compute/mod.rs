@@ -7,12 +7,13 @@
 //! along an axis. What several operations of a run do for one of the system is put together first: numbers in [`numbers`] and [`through`],
 //! `rmsnorm` in [`norm`], `rotate_half` in [`rotate`], and a lookup in a divided table in [`rows`]. Pieces that are no equal part of an axis are in
 //! [`uneven`], sums over their rows in [`added`], and padding that is hidden in [`hidden`]. An operation that is a formula of several
-//! lines in the system is in [`formulas`]. [`made`] is for tensors without an input, and [`other`] says whether a tensor that is not found can still be a value of the system.
+//! lines in the system is in [`formulas`]. What a run has of a value that it exchanges in another way is in [`apart`]. [`made`] is for tensors without an input, and [`other`] says whether a tensor that is not found can still be a value of the system.
 //!
 //! [`Whole::find`]: moonlet_same::Whole::find
 
 pub(crate) mod added;
 pub(crate) mod along;
+pub(crate) mod apart;
 pub(crate) mod formulas;
 pub(crate) mod hidden;
 pub(crate) mod made;
@@ -79,6 +80,10 @@ pub(crate) enum Step {
     Made(Cells),
     /// Some rows of a tensor that are no equal part of it.
     Uneven(Box<uneven::Uneven>),
+    /// Parts of a sum that are not added up yet.
+    Terms(apart::Terms),
+    /// A piece among zeros.
+    Placed(apart::Placed),
     /// Something else, or a value of the system written in another way.
     Other(Other),
 }
@@ -92,6 +97,8 @@ impl Step {
             Step::Numbers(n) => return n.lost(program, reader),
             Step::Constant(n) => format!("{n:?} in every cell"),
             Step::Uneven(u) => return u.why.clone(),
+            Step::Terms(t) => t.what(program),
+            Step::Placed(p) => p.what(program),
             Step::Other(o) => return o.lost(program, reader),
             Step::Made(_) => "numbers that the run makes without an input, and that the system does not have".into(),
         };
@@ -161,6 +168,11 @@ impl Computer<'_> {
             }
         }
         let values = self.values(outs);
+        if values.iter().any(|v| v.is_err())
+            && let Some(made) = self.apart(outs)
+        {
+            return made;
+        }
         if let ([out], [Err(_)]) = (outs, &values[..])
             && let Some(step) = self.norm_step(out).map(Step::Norm).or_else(|| self.rows_step(out).map(Step::Rows)).or_else(|| self.constant(out)).or(cells.map(|c| Step::Made(c.0))).or_else(|| self.numbers(out)).or_else(|| self.formula_step(out))
         {

@@ -1679,6 +1679,243 @@ for how in ["mlp on four", "mlp on four, the other way round"]:
 case("divided/padded", "padded", divided, how="padded")
 
 
+# an exchange of another kind than in the system, with the same values
+
+
+def gathered_sum(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    """The system adds up y in an `all_reduce`."""
+    x, w = rand(1, 6, 4), rand(2, 4, 8)
+    (a, sa), (b, sb) = piece(x, 1, k, 2), piece(w, 0, k, 2)
+    log.input("x", a, sa)
+    log.input("w", b, sb)
+    y = a @ b
+    parts, whole = [torch.empty_like(y) for _ in range(2)], torch.empty(12, 8)
+    if how in ("one tensor", "one tensor, the mean", "functional", "along the tokens"):
+        if how == "functional":
+            whole = fc.all_gather_tensor(y, 0, dist.group.WORLD)
+        else:
+            dist.all_gather_into_tensor(whole, y)
+        each = whole.view(2, 6, 8)
+        y = each.mean(0) if "mean" in how else whole.view(6, 2, 8).sum(1) if "tokens" in how else each.sum(0)
+    else:
+        dist.all_gather(parts, y)
+        match how:
+            case "stack":
+                y = torch.stack(parts).sum(0)
+            case "stack at the end":
+                y = torch.stack(parts, -1).sum(-1)
+            case "sum":
+                y = sum(parts, torch.zeros(()))
+            case "in place":
+                y = torch.zeros(6, 8)
+                for p in parts:
+                    y += p
+            case "the turned ones":
+                y = (parts[1].t() + parts[0].t()).t()
+            case "one twice":
+                y = parts[0] + parts[0]
+            case "only its own":
+                y = parts[k]
+            case "the first":
+                y = parts[0]
+            case "added again":
+                y = parts[0] + parts[1] + parts[1]
+            case "the difference":
+                y = parts[0] - parts[1]
+            case "silu of each":
+                y = F.silu(parts[0]) + F.silu(parts[1])
+            case "and reduced":
+                y = parts[0] + parts[1]
+                dist.all_reduce(y)
+            case "one rank forgets":
+                y = parts[0] + parts[1] if k == 0 else parts[1]
+            case "one rank gathers":
+                y = parts[0] + parts[1]
+            case "not used, and reduced":
+                dist.all_reduce(y)
+            case _:
+                y = parts[0] + parts[1]
+    log.result(y)
+    return y, x @ w
+
+
+for how in ["parts", "stack", "stack at the end", "sum", "in place", "the turned ones", "one tensor", "functional"]:
+    case(f"kinds/sum, {how}", "product", gathered_sum, how=how)
+for how in [
+    "one twice",
+    "only its own",
+    "the first",
+    "added again",
+    "the difference",
+    "silu of each",
+    "and reduced",
+    "one rank forgets",
+    "one tensor, the mean",
+    "along the tokens",
+    "not used, and reduced",
+]:
+    case(f"kinds/sum, {how}", "product", gathered_sum, how=how)
+
+
+def one_rank_gathers(log: Log, k: int) -> tuple[torch.Tensor, torch.Tensor]:
+    x, w = rand(1, 6, 4), rand(2, 4, 8)
+    (a, sa), (b, sb) = piece(x, 1, k, 2), piece(w, 0, k, 2)
+    log.input("x", a, sa)
+    log.input("w", b, sb)
+    y = a @ b
+    if k == 0:
+        dist.all_reduce(y)
+    else:
+        y = gather(y, 0).view(2, 6, 8).sum(0)
+    log.result(y)
+    return y, x @ w
+
+
+case("kinds/sum, one rank gathers", "product", one_rank_gathers)
+
+
+def reduced_pieces(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    """The system puts the pieces together in an `all_gather`."""
+    x = rand(1, 8, 4)
+    a, start = piece(x, 0, k, 2)
+    log.input("x", a, start)
+    a = F.silu(a)
+    at = {"other order": 1 - k, "both first": 0}.get(how, k)
+    y = torch.zeros(8, 4)
+    match how:
+        case "pad":
+            y = F.pad(a, (0, 0, 4 * k, 4 - 4 * k))
+        case "cat":
+            y = torch.cat([torch.zeros(4 * k, 4), a, torch.zeros(4 - 4 * k, 4)])
+        case "a dimension for the ranks":
+            y = torch.zeros(2, 4, 4)
+            y[k] = a
+        case "ones":
+            y = torch.ones(8, 4)
+            y[4 * k : 4 * k + 4] = a
+        case "other columns":
+            y = torch.zeros(4, 8)
+            y[:, 4 * k : 4 * k + 4] = a
+            y = y.view(8, 4)
+        case "written twice":
+            y[4 * k : 4 * k + 4] = a
+            y[4 - 4 * k : 8 - 4 * k] = a
+        case "one rank twice":
+            y[4 * at : 4 * at + 4] = 2 * a if k else a
+        case _:
+            y[4 * at : 4 * at + 4] = a
+    match how:
+        case "no reduce":
+            pass
+        case "max":
+            dist.all_reduce(y, op=dist.ReduceOp.MAX)
+        case "functional":
+            y = fc.all_reduce(y, "sum", dist.group.WORLD)
+        case "reduced twice":
+            dist.all_reduce(y)
+            dist.all_reduce(y)
+        case _:
+            dist.all_reduce(y)
+    y = y.view(8, 4)
+    log.result(y)
+    return y, F.silu(x)
+
+
+for how in [
+    "slice",
+    "pad",
+    "cat",
+    "a dimension for the ranks",
+    "functional",
+    "other order",
+    "both first",
+    "ones",
+    "other columns",
+    "written twice",
+    "one rank twice",
+    "no reduce",
+    "max",
+    "reduced twice",
+]:
+    case(f"kinds/pieces, {how}", "gathered", reduced_pieces, how=how)
+
+
+def in_groups(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    """Both kinds on four ranks: a sum in each node, and then the pieces of the nodes."""
+    x, w = rand(1, 4, 8), rand(2, 8, 4)
+    node, chip = divmod(k, 2)
+    a, sa = piece(piece(x, 0, node, 2)[0], 1, chip, 2)
+    b, sb = piece(w, 0, chip, 2)
+    log.input("x", a, [2 * node, sa[1]])
+    log.input("w", b, sb)
+    nodes = [dist.new_group(g) for g in ([0, 1], [2, 3])]
+    across = [dist.new_group(g) for g in ([0, 2], [1, 3])]
+    inner, outer = nodes[node], across[chip]
+    y = a @ b
+    if how in ("sum", "both"):
+        parts = [torch.empty_like(y) for _ in range(2)]
+        dist.all_gather(parts, y, group=inner)
+        y = parts[0] + parts[1]
+    elif how == "sum over the other ranks":
+        parts = [torch.empty_like(y) for _ in range(2)]
+        dist.all_gather(parts, y, group=outer)
+        y = parts[0] + parts[1]
+    elif how == "sum over all":
+        parts = [torch.empty_like(y) for _ in range(4)]
+        dist.all_gather(parts, y)
+        y = parts[2 * node] + parts[2 * node + 1]
+    elif how == "sum in one node" and node:
+        y = gather(y, 0, inner).view(2, 2, 4).sum(0)
+    else:
+        dist.all_reduce(y, group=inner)
+    if how in ("pieces", "both", "pieces over all"):
+        out = torch.zeros(4, 4)
+        out[2 * node : 2 * node + 2] = y / 2 if how == "pieces over all" else y
+        dist.all_reduce(out, group=None if how == "pieces over all" else outer)
+        y = out
+    else:
+        y = gather(y, 0, outer)
+    log.result(y)
+    return y, x @ w
+
+
+for how in ["neither", "sum", "pieces", "both", "sum in one node", "sum over the other ranks", "sum over all", "pieces over all"]:
+    case(f"kinds/groups, {how}", "sum-and-gather", in_groups, 4, how=how)
+
+
+def four_parts(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    """Two sums, one after the other."""
+    x, w, v = rand(1, 3, 8), rand(2, 8, 8), rand(3, 8, 2)
+    (a, sa), (b, sb), (c, sc) = piece(x, 1, k, 4), piece(w, 0, k, 4), piece(v, 0, k, 4)
+    log.input("x", a, sa)
+    log.input("w", b, sb)
+    log.input("v", c, sc)
+
+    def add(y: torch.Tensor, other: torch.Tensor | None = None) -> torch.Tensor:
+        p = [torch.empty_like(y) for _ in range(4)]
+        dist.all_gather(p, y)
+        match how:
+            case "in pairs":
+                return (p[3] + p[1]) + (p[0] + p[2])
+            case "without one":
+                return p[0] + p[1] + p[2]
+            case "one twice":
+                return p[0] + p[1] + p[2] + p[2]
+            case "of both sums" if other is not None:
+                return p[0] + p[1] + p[2] + other[:, : y.shape[1]]
+            case _:
+                return sum(p)
+
+    y = add(a @ b)
+    z = add(y[:, 2 * k : 2 * k + 2] @ c, y)
+    log.result(z)
+    return z, unseen(torch.linalg.multi_dot)([x, w, v])
+
+
+for how in ["one after the other", "in pairs", "without one", "one twice", "of both sums"]:
+    case(f"kinds/four parts, {how}", "two-sums", four_parts, 4, how=how)
+
+
 def one_rank(rank: int, name: str, folder: str) -> None:
     warnings.simplefilter("ignore")
     torch.set_num_threads(1)

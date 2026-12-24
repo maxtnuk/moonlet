@@ -76,7 +76,7 @@ const NOT_SEEN: [&str; 2] = ["module/same piece", "scales/wrong"];
 fn nothing_wrong_matches() {
     let matching = |right: bool| RUNS.iter().filter(move |(n, r)| r.right == right && said(n, None).starts_with("matches")).map(|(n, _)| n.as_str());
     assert_eq!(matching(false).collect::<Vec<_>>(), NOT_SEEN);
-    assert_eq!((RUNS.len(), matching(true).count()), (321, 116));
+    assert_eq!((RUNS.len(), matching(true).count()), (368, 136));
 }
 
 /// The system is the one of the run, or the one given.
@@ -91,6 +91,9 @@ fn nothing_wrong_matches() {
 #[test_case("gathers-without-order/b first, groups 1", None => "matches\nevery rank does nvswitch:ag2 before nvswitch:ag1, and the system has them in the other order; no value depends on it"; "another order")]
 #[test_case("gathers-without-order/b first, groups 1", Some("gathers-without-order/wrong") => "matches"; "an order where the system has none")]
 #[test_case("module/right", None => "matches"; "a module that says its inputs itself")]
+#[test_case("kinds/sum, stack", None => "matches\nall_gather and a sum for nvswitch:ar1, which is an all_reduce in the system. A rank gives 192 bytes and gets 384, and in the system it gives 192 and gets 192"; "parts that are gathered and added up")]
+#[test_case("kinds/pieces, pad", None => "matches\nall_reduce of pieces among zeros for nvswitch:ag1, which is an all_gather in the system. A rank gives 128 bytes and gets 128, and in the system it gives 64 and gets 128"; "pieces that are added up")]
+#[test_case("kinds/groups, neither", None => "matches"; "the kinds of the system")]
 #[test_case("module/by keyword", None => "matches"; "an argument with its name")]
 #[test_case("module/function", None => "matches"; "a function that says its inputs itself")]
 #[test_case("module/no names", None => "unclear: rank 0 1: the run reads down_proj.weight, up_proj.weight, which the system does not load, and the system loads down, up, which the run does not name. The names= of Log pairs them"; "names that the system does not have")]
@@ -211,6 +214,17 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("mean-of-means/wrong", "div of sum.p and n.p, before the ranks added up their parts"; "a mean of means")]
 #[test_case("pieces-in-another-layout/wrong", ": the result is y with its cells in another order"; "axes in another order")]
 #[test_case("gathers-without-order/two orders, groups 1", "puts different values together: rank 0 gives a at "; "two values in one gather")]
+#[test_case("kinds/groups, both", "matches\nall_gather and a sum for nvswitch:ar1, which is an all_reduce in the system. A rank gives 32 bytes and gets 64, and in the system it gives 32 and gets 32\nall_reduce of pieces among zeros for ib:ag1, "; "two kinds")]
+#[test_case("kinds/four parts, in pairs", "all_gather and a sum for nvswitch:ar1, nvswitch:ar2, which are each an all_reduce in the system. A rank gives 120 bytes and gets 480, and"; "the same twice")]
+#[test_case("kinds/sum, one twice", "different: rank 0 1, torch_runs.py:1701: all_gather of y.p, which the system does not do"; "a part that is added twice")]
+#[test_case("kinds/sum, one rank forgets", "different: rank 0 1, torch_runs.py:1701: all_gather of y.p, which the system does not do"; "parts that one rank does not add up")]
+#[test_case("kinds/sum, one rank gathers", "calls that do not fit met, number 0 of group 0"; "one rank with another kind")]
+#[test_case("kinds/sum, and reduced", "all_reduce of y, which every rank has whole, so it is counted 2 times"; "added up in both ways")]
+#[test_case("kinds/sum, not used, and reduced", "all_reduce of y.p once more than in the system"; "a gather that nobody needs")]
+#[test_case("kinds/pieces, other order", "different: rank 0 1, torch_runs.py:1820: cell"; "pieces in the places of others")]
+#[test_case("kinds/pieces, reduced twice", "all_reduce of y.s, which every rank has whole"; "pieces that are added up twice")]
+#[test_case("kinds/groups, sum over the other ranks", "different: "; "parts of other ranks")]
+#[test_case("kinds/four parts, of both sums", "different: "; "parts of two sums")]
 #[test_case("gathers-without-order/two orders, groups 2", "and rank 1 waits in all_gather of b"; "ranks that wait for each other")]
 #[test_case("gathers-without-order/two orders, groups 2, overlap", "different: rank 1: begins nvswitch:ag2 before nvswitch:ag1, and rank 0 begins them in the other order"; "ranks that could have waited for each other")]
 fn what_is_said(run: &str, want: &str) {
