@@ -1,11 +1,12 @@
 //! Cells of tensors as numbers, each with how far a run can be from it.
 //!
-//! [`arith`] has the operations on them, [`placed`] those in which numbers are places, and [`number`] says when two numbers are the same in the type of the cells. Nothing here knows of a
+//! [`arith`] has the operations on them, [`placed`] those in which numbers are places, [`solved`] solves equations and moves windows, and [`number`] says when two numbers are the same in the type of the cells. Nothing here knows of a
 //! system or a run.
 
 pub(crate) mod arith;
 pub(crate) mod number;
 pub(crate) mod placed;
+pub(crate) mod solved;
 
 use std::rc::Rc;
 use crate::cells::number::is_whole;

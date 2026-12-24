@@ -5,6 +5,7 @@ use std::rc::Rc;
 use crate::cells::{Cell, Cells, rounded, rounding};
 use crate::cells::arith::{Budget, best, differ, highest, largest, most, softmax, summed};
 use crate::cells::number::{elem, is_whole};
+use crate::cells::solved::{Triangle, Window};
 use crate::cells::placed::running;
 use crate::compute::{Computer, Lost, Step};
 use crate::log::{Arg, Call, Tensor};
@@ -54,6 +55,23 @@ impl Computer<'_> {
         match op {
             "mm" => mm("self", "mat2", [&[0, 2], &[2, 1], &[0, 1]]),
             "bmm" => mm("self", "mat2", [&[3, 0, 2], &[3, 2, 1], &[3, 0, 1]]),
+            "linalg_solve_triangular" if *arg("left") == Arg::Bool(true) => {
+                let triangle = Triangle { upper: *arg("upper") == Arg::Bool(true), unit: *arg("unitriangular") == Arg::Bool(true) };
+                read("self")?.solved(triangle, &read("B")?, shape, digit, budget)
+            }
+            "convolution" if *arg("transposed") == Arg::Bool(false) => {
+                let all = |a: &str| if let Arg::List(all) = arg(a) { all.iter().map(|n| usize::try_from(n.whole()?).ok()).collect::<Option<Vec<_>>>() } else { None };
+                let window = Window { stride: all("stride")?, padding: all("padding")?, dilation: all("dilation")?, groups: usize::try_from(arg("groups").whole()?).ok()? };
+                let made = read("input")?.convolved(&read("weight")?, &window, shape, digit, budget)?;
+                if *arg("bias") == Arg::None {
+                    return Some(made);
+                }
+                let bias = read("bias")?;
+                let along: Vec<usize> = (0..shape.len()).map(|d| if d == 1 { shape[1] } else { 1 }).collect();
+                made.both_within("add", digit, shape, &bias.reshaped(&along)?, budget)
+            }
+            // these only wait, and give what they get
+            "wait_tensor" | "_wrap_tensor_autograd" => self.cells(self.call.args.first()?.1.tensor()?),
             "mv" => mm("self", "vec", [&[0, 2], &[2], &[0]]),
             "dot" => mm("self", "tensor", [&[2], &[2], &[]]),
             "addmm" if [arg("alpha"), arg("beta")] == [&Arg::Number(1.0); 2] => read("self")?.both_within("add", digit, shape, &mm("mat1", "mat2", [&[0, 2], &[2, 1], &[0, 1]])?, budget),

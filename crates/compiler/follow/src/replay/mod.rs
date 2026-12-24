@@ -315,6 +315,18 @@ mod tests {
         word(&alone(elem, &["maximum x[t], x[t] → y : {t:6}"], run)).into()
     }
 
+    /// `x − x[k] ⊙ w[k]` for a triangle of zeros or of ones, a window of one cell, and a wait.
+    #[test_case(&["zeros(size=[6, 6], dtype=none) -> %3:T[6,6]&3", "view(self=%0, size=[6, 1]) -> %4:T[6,1]&0", "linalg_solve_triangular(self=%3, B=%4, upper=false, left=true, unitriangular=true) -> %5:T[6,1]&5"] => "looks equal"; "nothing to solve")]
+    #[test_case(&["ones(size=[6, 6], dtype=none) -> %3:T[6,6]&3", "view(self=%0, size=[6, 1]) -> %4:T[6,1]&0", "linalg_solve_triangular(self=%3, B=%4, upper=false, left=true, unitriangular=true) -> %5:T[6,1]&5"] => "different"; "a triangle of ones")]
+    #[test_case(&["ones(size=[6, 6], dtype=none) -> %3:T[6,6]&3", "view(self=%0, size=[6, 1]) -> %4:T[6,1]&0", "linalg_solve_triangular(self=%3, B=%4, upper=false, left=false, unitriangular=true) -> %5:T[6,1]&5"] => "unclear"; "from the right")]
+    #[test_case(&["ones(size=[1, 1, 1], dtype=none) -> %3:T[1,1,1]&3", "view(self=%0, size=[1, 1, 6]) -> %4:T[1,1,6]&0", "convolution(input=%4, weight=%3, bias=none, stride=[1], padding=[0], dilation=[1], transposed=false, output_padding=[0], groups=1) -> %5:T[1,1,6]&5"] => "looks equal"; "a window of one cell")]
+    #[test_case(&["ones(size=[1, 1, 1], dtype=none) -> %3:T[1,1,1]&3", "ones(size=[1], dtype=none) -> %6:T[1]&6", "view(self=%0, size=[1, 1, 6]) -> %4:T[1,1,6]&0", "convolution(input=%4, weight=%3, bias=%6, stride=[1], padding=[0], dilation=[1], transposed=false, output_padding=[0], groups=1) -> %5:T[1,1,6]&5"] => "different"; "a window with a bias")]
+    #[test_case(&["ones(size=[1, 1, 1], dtype=none) -> %3:T[1,1,1]&3", "view(self=%0, size=[1, 1, 6]) -> %4:T[1,1,6]&0", "convolution(input=%4, weight=%3, bias=none, stride=[1], padding=[0], dilation=[1], transposed=true, output_padding=[0], groups=1) -> %5:T[1,1,6]&5"] => "unclear"; "a window that is transposed")]
+    #[test_case(&["view(self=%0, size=[6, 1]) -> %3:T[6,1]&0", "abs(self=%3) -> %4:T[6,1]&4", "wait_tensor(tensor=%4) -> %5:T[6,1]&4"] => "different"; "a wait after something else")]
+    fn sums_of_products(run: &[&str]) -> String {
+        word(&alone("f32", &["maximum x[t], x[t] → y : {t:6}"], &[run, &["view(self=%5, size=[6]) -> %9:T[6]&5"]].concat())).into()
+    }
+
     /// For negative inputs all cells are 0 behind the wrong bound, and `topk` has the same value more than once.
     #[test_case("min=0" => "different"; "a bound that the system does not have")]
     #[test_case("min=-1000" => "looks equal"; "the bound of the system")]
