@@ -18,6 +18,27 @@ pub(super) struct Class {
 }
 
 impl Class {
+    /// Of all axes that have an upper bound.
+    fn all(instrs: &[&Instr], renamed: &[Renamed]) -> Vec<Class> {
+        let mut classes: Vec<Class> = vec![];
+        for a in instrs.iter().flat_map(|i| i.outs()).flat_map(|v| &v.ty.axes) {
+            let Some(max) = a.size.bound() else { continue };
+            let one = Class { axes: [a.name.clone()].into(), max, parts: if let Size::PaddedUpTo { parts, .. } = a.size { [parts].into() } else { [].into() }, name: String::new() };
+            one.join(&mut classes);
+        }
+        for r in renamed {
+            Class { axes: [r.from.clone(), r.to.clone()].into(), max: r.max, parts: [].into(), name: String::new() }.join(&mut classes);
+        }
+        let mut used = BTreeSet::new();
+        for c in &mut classes {
+            let name = crate::emit::plain(c.axes.first().expect("a class has an axis"));
+            // only names with other letters than those of ASCII can be the same
+            c.name = std::iter::once(name.clone()).chain((2..).map(|k| format!("{name}_{k}x"))).find(|n| !used.contains(n)).expect("endless");
+            used.insert(c.name.clone());
+        }
+        classes
+    }
+
     /// Together with those that have an axis of it.
     fn join(mut self, classes: &mut Vec<Class>) {
         let (same, others): (Vec<_>, Vec<_>) = std::mem::take(classes).into_iter().partition(|c| !c.axes.is_disjoint(&self.axes));
@@ -66,24 +87,9 @@ impl Bounded {
     pub fn of<'a>(programs: impl Iterator<Item = &'a DeviceProgram> + Clone) -> Result<Bounded, Error> {
         let instrs: Vec<&Instr> = programs.clone().flat_map(|p| p.instrs()).collect();
         let renamed = Renamed::all(&instrs);
-        let mut classes: Vec<Class> = vec![];
-        for a in instrs.iter().flat_map(|i| i.outs()).flat_map(|v| &v.ty.axes) {
-            let Some(max) = a.size.bound() else { continue };
-            let one = Class { axes: [a.name.clone()].into(), max, parts: if let Size::PaddedUpTo { parts, .. } = a.size { [parts].into() } else { [].into() }, name: String::new() };
-            one.join(&mut classes);
-        }
-        for r in &renamed {
-            Class { axes: [r.from.clone(), r.to.clone()].into(), max: r.max, parts: [].into(), name: String::new() }.join(&mut classes);
-        }
+        let classes = Class::all(&instrs, &renamed);
         if classes.is_empty() {
             return Ok(Bounded::default());
-        }
-        let mut used = BTreeSet::new();
-        for c in &mut classes {
-            let name = crate::emit::plain(c.axes.first().expect("a class has an axis"));
-            // only names with other letters than those of ASCII can be the same
-            c.name = std::iter::once(name.clone()).chain((2..).map(|k| format!("{name}_{k}x"))).find(|n| !used.contains(n)).expect("endless");
-            used.insert(c.name.clone());
         }
         let bounded = |ty: &Type| ty.axes.iter().any(|a| a.size.bound().is_some());
         let inputs: BTreeMap<String, Type> = programs.flat_map(DeviceProgram::loads).filter(|r| bounded(&r.ty)).map(|r| (r.input, r.ty)).collect();
