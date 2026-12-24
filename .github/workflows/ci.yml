@@ -57,6 +57,8 @@ jobs:
         with:
           python-version: "3.14"
       - run: pip install -r .github/requirements.txt
+      # some documents run Python files
+      - run: pip install ./crates/frontend/python
       - run: cargo nextest run --workspace --locked --profile ci
       # nextest does not run the examples in the documentation
       - run: cargo test --workspace --locked --doc

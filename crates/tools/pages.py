@@ -4,8 +4,8 @@
 
     <!-- page: all-reduce.html at step 4 -->
 
-says where the book shows a page that the commands of the document make, and at which moment it opens, if not at the one that the page
-chooses. So the commands of each document with such a line are run, and the pages are written to `docs/pages/`, from where mdBook copies
+says where the book shows a page that the commands of the document make, with `moonlet show --html` or with `python`, and at which moment it
+opens, if not at the one that the page chooses. So the commands of each document with such a line are run, and the pages are written to `docs/pages/`, from where mdBook copies
 them. The line itself is not seen on GitHub. If a picture follows it, the picture stands for the page there, and the book shows the page in
 its place.
 
@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PAGES = "pages"
 PLACE = re.compile(r"^<!-- page: ([\w-]+\.html)(?: at ([^>]+))? -->\n(?:!\[[^\]]*\]\([^)]*\)\n)?", re.M)
 CONSOLE = re.compile(r"^```console\n(.*?)^```", re.M | re.S)
+PYTHON = re.compile(r"^\$ python ", re.M)
 MOMENT = re.compile(r"\*\*(step \d+|\d+(?:\.\d+)? (?:s|ms|µs))\*\*")
 
 STYLE = """<style>
@@ -92,7 +93,7 @@ def commands(text):
         else:
             # after it, `> ` is what a command such as `diff` prints
             output = True
-    last = max((n for n, command in enumerate(typed) if " --html " in command), default=-1)
+    last = max((n for n, command in enumerate(typed) if " --html " in command or command.startswith("python ")), default=-1)
     return "\n".join(typed[: last + 1])
 
 
@@ -113,16 +114,28 @@ def shown(text, document):
     """The text with a frame for each of its pages, and with links to the moments."""
     to = relpath(PAGES, dirname(document) or ".")
     parts = PLACE.split(text)
+    caption = "The page that <code>moonlet show --html</code> writes" if " --html " in text else "The page that <code>plan.show</code> writes"
     out = [parts[0]]
     for name, at, after in zip(parts[1::3], parts[2::3], parts[3::3]):
         opens = f' data-at="{at.replace(" ", "%20")}"' if at else ""
         address, frame = f"{to}/{name}", name.removesuffix(".html")
         out.append(
             f'<figure class="plan"><iframe name="{frame}" title="What every device has, and when it does what"{opens} loading="lazy"></iframe>'
-            f'<figcaption>The page that <code>moonlet show --html</code> writes. <a class="alone" href="{address}" target="_blank">Open it by itself</a></figcaption></figure>\n'
+            f'<figcaption>{caption}. <a class="alone" href="{address}" target="_blank">Open it by itself</a></figcaption></figure>\n'
         )
         out.append(MOMENT.sub(lambda m: f'<a class="moment" href="{address}#at={m[1].replace(" ", "%20")}" target="{frame}"><strong>{m[1]}</strong></a>', after))
     return STYLE + "".join(out) + "\n" + SCRIPT
+
+
+def check_python():
+    """What `python` in a document needs. Without this, the error would be about a page that nobody has made."""
+    try:
+        said = subprocess.run(["python", "-c", "import numpy, moonlet.placement"], capture_output=True, text=True)
+        why = said.stderr.strip().rpartition("\n")[2] if said.returncode else None
+    except FileNotFoundError:
+        why = "there is no command python"
+    if why:
+        sys.exit(f"the pages of plans need Python 3.14 as `python`, with NumPy and the package moonlet: {why}\nInstall them with: pip install numpy ./crates/frontend/python")
 
 
 def chapters(items):
@@ -145,6 +158,8 @@ def preprocess(context, book):
     folder = Path(context["root"], context["config"]["book"]["src"], PAGES)
     documents = [(c, [m[1] for m in PLACE.finditer(c["content"])]) for c in chapters(book["items"]) if c["source_path"]]
     documents = [(c, names) for c, names in documents if names]
+    if any(PYTHON.search(c["content"]) for c, _ in documents):
+        check_python()
     pages, moonlet = {}, tool() if documents else None
     with ThreadPoolExecutor(4) as threads:
         each = threads.map(lambda d: made(d[0]["content"], d[1], moonlet), documents)

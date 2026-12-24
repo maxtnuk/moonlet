@@ -27,7 +27,7 @@ locked = true
 strip = true
 
 [dependency-groups]
-dev = ["pytest>=9", "ruff==0.17.*", "ty==1.5.*"]
+dev = ["numpy>=2", "pytest>=9", "ruff==0.17.*", "ty==1.5.*"]
 
 [tool.pytest]
 testpaths = ["tests"]
