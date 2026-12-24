@@ -1,5 +1,0 @@
-use layer.logical.moonlet
-use two-chips.topo.moonlet
-
-place layer on G:
-  chip: h

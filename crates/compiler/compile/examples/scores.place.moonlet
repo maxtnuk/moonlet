@@ -1,5 +1,0 @@
-use scores.logical.moonlet
-use one-node.topo.moonlet
-
-place scores on G:
-  chip: hidden

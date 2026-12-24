@@ -4,7 +4,8 @@ In this run, both ranks took the *first* half of each weight. All shapes are rig
 
 ```console
 $ cp -r examples/llama-mlp my-layer && cd my-layer
-$ moonlet compile two-chips.place.moonlet -o plan.system.moonlet
+$ moonlet compile . --topo two-chips --place two-chips -o plan.system.moonlet
+.: model mlp, topology two-chips, placement two-chips
 $ moonlet follow plan.system.moonlet logs/first-half; echo "exit code $?"
 matches, if the inputs have the cells that the plan says
   note: the run does not say which cells of down, gate, up each rank has, and they are taken for those of the plan. --inputs compares them

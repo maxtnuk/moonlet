@@ -1,0 +1,3 @@
+place step on G:
+  chip: kv
+  chip: kc.new.kv

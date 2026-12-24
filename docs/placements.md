@@ -8,21 +8,19 @@ The files are in [`crates/compiler/compile/examples`](../crates/compiler/compile
 $ cp -r crates/compiler/compile/examples placements && cd placements
 ```
 
-A placement names the two files that it belongs to, and the function to place:
+Each folder in it has one model, with topologies and placements for it. A placement names the function to place, and what is divided:
 
 ```console
-$ cat one-node.place.moonlet
-use mlp.logical.moonlet
-use one-node.topo.moonlet
-
+$ cat mlp/one-node.place.moonlet
 place mlp on G:
   chip: ffn
 ```
 
-The [model](../crates/compiler/compile/examples/mlp.logical.moonlet) is written [for one device](models.md), and the [topology](../crates/compiler/compile/examples/one-node.topo.moonlet) says which devices there are. The line reads: *divide this axis over these devices*. The rest follows from it:
+The [model](../crates/compiler/compile/examples/mlp/mlp.logical.moonlet) is written [for one device](models.md), and the [topology](../crates/compiler/compile/examples/mlp/one-node.topo.moonlet) says which devices there are. The line reads: *divide this axis over these devices*. The rest follows from it:
 
 ```console
-$ moonlet compile one-node.place.moonlet
+$ moonlet compile mlp --topo one-node --place one-node -o -
+mlp: model mlp, topology one-node, placement one-node
 topology
   level chip device
   level node = chip × 2  nvswitch bw=900
@@ -39,10 +37,11 @@ program
   return mlp
 ```
 
-`-o <file>` writes it to a new file, and stops if the file is there already. `--stop-after divide` shows the program one step earlier: for every value, what a device has of it, and which rule says so. This is why there is an `all_reduce`:
+`-o -` prints the plan. Without it, the plan goes [into the folder `output`](commands/compile.md#options) in the folder of the model. `--stop-after divide` shows the program one step earlier: for every value, what a device has of it, and which rule says so. This is why there is an `all_reduce`:
 
 ```console
-$ moonlet compile --stop-after divide one-node.place.moonlet | grep -A 2 '^  down'
+$ moonlet compile --stop-after divide mlp --topo one-node --place one-node | grep -A 2 '^  down'
+mlp: model mlp, topology one-node, placement one-node
   down : {tok:8, hidden:6} f32 ^
       matmul silu[tok, ffn/chip], p_down[ffn/chip, hidden] contract=ffn
       ffn is summed away but divided, so each device has a part of the sum (+chip): all_reduce over chip

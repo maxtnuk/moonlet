@@ -1,6 +1,3 @@
-use attention.logical.moonlet
-use two-chips.topo.moonlet
-
 # each chip has half of the heads, and keeps its half of S for the next token
 place attention on G:
   chip: head

@@ -1,5 +1,0 @@
-use heads.logical.moonlet
-use one-node.topo.moonlet
-
-place heads on G:
-  chip: hd

@@ -3,7 +3,7 @@
 Two heads on two chips. The model is ordinary attention, in which each token sees itself and those before it:
 
 ```console
-$ cp -r examples/short short && cd short
+$ cp -r examples/short/attention my-attention && cd my-attention
 $ cat attention.logical.moonlet
 dim tok:6, hidden:8, head:2, hd:4
 
@@ -17,12 +17,9 @@ attention(x : {tok, hidden}, p : Attn):
   v = rename(x *[hidden] p.v, tok -> t where t <= tok)
   seen = softmax((q *[hd] k) / sqrt(size(hd)), over=t)
   return seen *[t] v *[head, hd] p.o
-$ cat two-chips.topo.moonlet attention.place.moonlet
+$ cat two-chips.topo.moonlet two-chips.place.moonlet
 level chip device
 level node = chip × 2  nvswitch bw=900
-use attention.logical.moonlet
-use two-chips.topo.moonlet
-
 place attention on G:
   chip: head
 ```
@@ -30,7 +27,8 @@ place attention on G:
 One line, `chip: head`, divides all four weights:
 
 ```console
-$ moonlet compile attention.place.moonlet -o attention.system.moonlet
+$ moonlet compile . --topo two-chips --place two-chips -o attention.system.moonlet
+.: model attention, topology two-chips, placement two-chips
 $ moonlet show attention.system.moonlet
 attention.system.moonlet: 2 devices, all do the same
 
@@ -63,7 +61,8 @@ nvswitch:ar1  all_reduce attention.p → attention  among chip, over nvswitch
 Is it the same as on one chip? Both plans are run with the same random numbers:
 
 ```console
-$ moonlet compile attention-one-chip.place.moonlet -o one-chip.system.moonlet
+$ moonlet compile . --topo one-chip --place one-chip -o one-chip.system.moonlet
+.: model attention, topology one-chip, placement one-chip
 $ moonlet same one-chip.system.moonlet attention.system.moonlet --random 3 | head -1
 seed 3: looks equal
 ```

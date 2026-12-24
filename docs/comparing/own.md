@@ -3,11 +3,13 @@
 An `op` line ([SPEC 1.5](../../SPEC.md#15-instructions-that-a-file-defines-provisional)) says what an instruction does with axes, and not what it computes. In [`two-products-in-one.system.moonlet`](../../examples/two-products-in-one.system.moonlet), `chain` does the work of two `matmul`:
 
 ```console
-$ moonlet same examples/two-products.place.moonlet examples/two-products-in-one.system.moonlet
+$ moonlet same examples/two-products examples/two-products-in-one.system.moonlet
+examples/two-products: model product, topology two-chips, placement two-chips
 unclear
 examples/two-products-in-one.system.moonlet: chip:c1: nothing says what chain computes. The model does not have it
   help: if its result has the name of a value of the model, --assume chain takes it for that value and compares the rest
-$ moonlet same examples/two-products.place.moonlet examples/two-products-in-one.system.moonlet --assume chain
+$ moonlet same examples/two-products examples/two-products-in-one.system.moonlet --assume chain
+examples/two-products: model product, topology two-chips, placement two-chips
 same, if this is what these instructions compute, which was not checked:
 
 chain at chip:c1

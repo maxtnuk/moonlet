@@ -1,6 +1,0 @@
-use cache.logical.moonlet
-use one-node.topo.moonlet
-
-place step on G:
-  chip: kv
-  chip: kc.new.kv

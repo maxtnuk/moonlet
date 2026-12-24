@@ -1,5 +1,0 @@
-use mlp.logical.moonlet
-use one-node.topo.moonlet
-
-place mlp on G:
-  chip: ffn

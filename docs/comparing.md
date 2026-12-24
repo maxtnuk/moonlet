@@ -4,11 +4,12 @@ You changed a plan, by hand or with a program, to make it faster. Does it still 
 
 | You have | Write | The answer |
 |---|---|---|
-| the model and its placement | `moonlet same a.place.moonlet changed.system.moonlet` | [It follows from the text](comparing/model.md), and nothing is run. It holds for all inputs, and says nothing about rounding |
+| the folder with the model and its placement | `moonlet same my-model changed.system.moonlet` | [It follows from the text](comparing/model.md), and nothing is run. It holds for all inputs, and says nothing about rounding |
 | only the plan before the change | `moonlet same before.system.moonlet changed.system.moonlet --random 1` | [Both are run](comparing/plans.md) with the same inputs. It holds for these inputs |
 
 ```console
-$ moonlet same examples/two-products.place.moonlet examples/two-products.system.moonlet
+$ moonlet same examples/two-products examples/two-products.system.moonlet
+examples/two-products: model product, topology two-chips, placement two-chips
 same
 $ moonlet same examples/two-products.system.moonlet examples/two-products-wrong.system.moonlet --random 1 | head -1
 seed 1: different

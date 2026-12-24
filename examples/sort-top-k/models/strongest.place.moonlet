@@ -1,5 +1,2 @@
-use strongest.logical.moonlet
-use four-chips.topo.moonlet
-
 place strongest on G:
   chip: tok

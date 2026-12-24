@@ -216,6 +216,7 @@ impl Sources {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bundle::Folder;
     use test_case::test_case;
 
     /// The compiler makes none of these from the model, so the texts are written by hand.
@@ -224,7 +225,7 @@ mod tests {
     #[test_case("two-products-wrong" => "Err: the result does not compute what the model says, which is a mistake of the compiler and not of the input. It is not written; --no-same writes it"; "different")]
     fn the_model_and_the_result(name: &str) -> String {
         let at = |file: &str| format!("{}/../../examples/{file}", env!("CARGO_MANIFEST_DIR"));
-        let sources = Sources::used(&at("two-products.place.moonlet")).unwrap().unwrap();
+        let sources = Sources::of(&Folder::read(&at("two-products")).unwrap().pool.fits()[0]).unwrap();
         let system = System::parse(name, &std::fs::read_to_string(at(&format!("{name}.system.moonlet"))).unwrap()).unwrap();
         match sources.fits(&sources.flat(false).unwrap().0, &system) {
             Ok(why) => why.map_or(String::new(), |w| format!("Ok: {w}")),

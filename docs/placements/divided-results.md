@@ -6,16 +6,17 @@ A gathered cache would be cut again in the next run. `chip: k.kv` for a returned
 
 ```console
 $ cp -r crates/compiler/compile/examples placements && cd placements
-$ cat cache.logical.moonlet
+$ cat cache/cache.logical.moonlet
 step(q : {kv:4, h:8}, kc : {kv, h}):
   kc = kc + q
   y = silu(kc)
   return y, kc
-$ tail -n +4 cache.place.moonlet
+$ cat cache/cache.place.moonlet
 place step on G:
   chip: kv
   chip: kc.new.kv
-$ moonlet compile cache.place.moonlet | sed -n '/^program/,$p'
+$ moonlet compile cache -o - | sed -n '/^program/,$p'
+cache: model cache, topology one-node, placement cache
 program
   chip:ld1: load q ← ext → q : {kv:4/chip, h:8} f32
   chip:ld2: load kc ← ext → kc : {kv:4/chip, h:8} f32

@@ -6,13 +6,15 @@ Here a small model is placed on four cores on two boards. The link between the b
 
 ```console
 $ cp -r examples/small-mlp my-mlp && cd my-mlp
-$ tail -n 3 rack.place.moonlet
+$ cat rack.place.moonlet
 place mlp on G:
   board: tok
   core: ffn
-$ moonlet compile rack.place.moonlet -o rack.system.moonlet
-$ moonlet show rack.system.moonlet
-rack.system.moonlet: 4 devices, all do the same
+$ moonlet compile . --topo rack --place rack
+.: model mlp, topology rack, placement rack
+output/rack.system.moonlet
+$ moonlet show output/rack.system.moonlet
+output/rack.system.moonlet: 4 devices, all do the same
 
          devices 0-3
 load     3 values, 320
@@ -35,8 +37,10 @@ Without the line `board: tok`, nothing crosses the cable:
 
 ```console
 $ sed '/board: tok/d' rack.place.moonlet > cores.place.moonlet
-$ moonlet compile cores.place.moonlet -o cores.system.moonlet
-$ moonlet show cores.system.moonlet | grep -E 'load|in all|held'
+$ moonlet compile . --topo rack --place cores
+.: model mlp, topology rack, placement cores
+output/cores.rack.system.moonlet
+$ moonlet show output/cores.rack.system.moonlet | grep -E 'load|in all|held'
 load     3 values, 384
 in all   bus ×1, gives 128, makes 128
 held     640, at m1
@@ -45,7 +49,7 @@ held     640, at m1
 Both compute the same, here for three sets of random inputs:
 
 ```console
-$ moonlet same rack.system.moonlet cores.system.moonlet --random 1,2,3 | grep ^seed
+$ moonlet same output/rack.system.moonlet output/cores.rack.system.moonlet --random 1,2,3 | grep ^seed
 seed 1: looks equal
 seed 2: looks equal
 seed 3: looks equal

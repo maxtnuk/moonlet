@@ -1,5 +1,0 @@
-use levels.logical.moonlet
-use four-chips.topo.moonlet
-
-place product on G:
-  node,chip: h

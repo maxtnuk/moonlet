@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 716" width="400" height="716" role="img" aria-labelledby="title text">
-  <!-- The words in class "m" are those of: docs/commands.md docs/README.md examples/small-mlp/split-ffn.place.moonlet -->
+  <!-- The words in class "m" are those of: docs/commands.md docs/README.md examples/small-mlp/two-chips.topo.moonlet examples/small-mlp/split-ffn.place.moonlet -->
   <title id="title">From three files to a plan, and what a plan is good for</title>
   <desc id="text">You write a model, a placement and a topology. moonlet compile makes one plan from them. moonlet show and check read the plan, moonlet run runs it on this computer, and moonlet follow compares a PyTorch program with it.</desc>
   <style>

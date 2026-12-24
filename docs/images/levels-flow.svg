@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 944" width="400" height="944" role="img" aria-labelledby="title text">
-  <!-- The words in class "m" are those of: examples/levels/eight-chips.place.moonlet -->
+  <!-- The words in class "m" are those of: examples/levels/eight-chips.topo.moonlet examples/levels/eight-chips.place.moonlet -->
   <title id="title">What the eight chips send</title>
   <desc id="text">Rack 0 computes layer 0, and rack 1 layer 1. In each node, nvswitch adds the two parts of the sum over ffn. Each chip of rack 0 then sends its piece to the chip with the same place in rack 1, over ethernet. At the end, ib joins the two halves of batch, and the chips of rack 1 have the whole result.</desc>
   <style>

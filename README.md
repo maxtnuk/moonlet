@@ -27,7 +27,7 @@ mlp(x : {tok:6, hidden:4}, gate : {ffn:16, hidden}, up : {ffn, hidden}, down : {
   wide = silu(x *[hidden] gate) * (x *[hidden] up)
   y = wide *[ffn] down
   return y
-$ tail -n 2 examples/llama-mlp/two-chips.place.moonlet
+$ cat examples/llama-mlp/two-chips.place.moonlet
 place mlp on G:
   chip: ffn
 ```
@@ -35,7 +35,8 @@ place mlp on G:
 `x *[hidden] gate` is a matrix product that sums over the axis `hidden`, and `chip: ffn` gives each chip a piece of `ffn`. Make the plan, and compare it with the log of a run without the `all_reduce`:
 
 ```console
-$ moonlet compile examples/llama-mlp/two-chips.place.moonlet -o plan.system.moonlet
+$ moonlet compile examples/llama-mlp --topo two-chips --place two-chips -o plan.system.moonlet
+examples/llama-mlp: model mlp, topology two-chips, placement two-chips
 $ moonlet follow plan.system.moonlet examples/llama-mlp/logs/no-reduce
 different
   rank 0 1, distributed.py:34: the result is mlp.p, before the ranks added up their parts

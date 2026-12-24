@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 618" width="400" height="618" role="img" aria-labelledby="title text">
-  <!-- The words in class "m" are those of: examples/small-mlp/split-ffn.place.moonlet -->
+  <!-- The words in class "m" are those of: examples/small-mlp/two-chips.topo.moonlet examples/small-mlp/split-ffn.place.moonlet -->
   <title id="title">A small model on two chips</title>
   <desc id="text">Both chips have all of x, and half of up, wide and down along ffn. So each has only a part of the last sum, mlp.p. The nvswitch links add the two parts, and then both chips have the whole result, mlp.</desc>
   <style>

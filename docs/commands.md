@@ -18,6 +18,8 @@ What these pages say is what the tools do today, and may change.
 
 ## Files
 
+A folder can have one model, with several topologies and placements for it. `compile`, `same`, `show` and `check` take the folder. If something is missing, or if there are several, they say what is there and what to write: [`--topo` and `--place`](commands/compile.md#options).
+
 `moonlet check` and `moonlet show` see from the end of a name what a file is:
 
 | | `moonlet check` | `moonlet show` |

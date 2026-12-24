@@ -5,7 +5,7 @@ The function in [`decayed.py`](decayed.py) computes a sum in which older tokens 
 | File | What it is |
 |---|---|
 | [`decayed.py`](decayed.py), [`decayed.logical.moonlet`](decayed.logical.moonlet) | the function, and the same as a model |
-| [`layer.logical.moonlet`](layer.logical.moonlet), `two-chips.*` | a layer with the function as one instruction, and its placement on two chips |
+| [`layer`](layer) | the folder of a layer with the function as one instruction, and its placement on two chips |
 | [`layer.py`](layer.py) | the program for two chips |
 | `logs/right`, `logs/no-reduce` | the logs of `layer.py`, and those without the `all_reduce` |
 

@@ -65,6 +65,16 @@ fn compiled(files: &[&str], args: &str, says: &str, to: &str) {
     assert!(out.starts_with(&format!("topology\n  level {starts} device\n")) && out.contains(has), "{out}");
 }
 
+/// The placement fits both topologies.
+#[test]
+fn the_example_has_the_topology_with_the_same_name() {
+    let dir = put(&["mlp.logical.moonlet", "chips.topo.moonlet", "two.topo.moonlet", "two.place.moonlet"]);
+    for line in ["compile b", "compile b/two.place.moonlet"] {
+        let (code, _, err) = moonlet(&dir, line);
+        assert_eq!((code, commands(&err)), (2, vec!["compile b --topo two"]), "{err}");
+    }
+}
+
 #[test]
 fn the_folder_in_which_one_is() {
     let dir = put(TWO);

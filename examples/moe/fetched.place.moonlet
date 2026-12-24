@@ -1,5 +1,2 @@
-use moe.logical.moonlet
-use two-chips.topo.moonlet
-
 place fetched on G:
   chip: expert

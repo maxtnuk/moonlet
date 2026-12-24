@@ -1,4 +1,0 @@
-use attention.logical.moonlet
-use one-chip.topo.moonlet
-
-place attention on G:

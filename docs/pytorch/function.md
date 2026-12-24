@@ -9,13 +9,14 @@ with Log(folder, cells=True, ops={"decayed_sum": decayed}) as log:
 In the model, `op` says which axes the function needs whole. Those of `*` can be divided. The operands have the names of the arguments:
 
 ```console
-$ head -5 examples/decayed-sum/layer.logical.moonlet
+$ head -5 examples/decayed-sum/layer/layer.logical.moonlet
 op decayed_sum x{*, tok}, rate{*} -> {*, tok}
 
 layer(x : {tok:8, hidden:4}, up : {h:6, hidden}, rate : {h}, down : {hidden, h}):
   y = decayed_sum(x *[hidden] up, rate, tok=tok)
   return y *[h] down
-$ moonlet compile examples/decayed-sum/two-chips.place.moonlet -o one-op.system.moonlet
+$ moonlet compile examples/decayed-sum/layer -o one-op.system.moonlet
+examples/decayed-sum/layer: model layer, topology two-chips, placement two-chips
 $ moonlet follow one-op.system.moonlet examples/decayed-sum/logs/right
 matches, if the inputs have the cells that the plan says, and decayed_sum is what decayed computes
   note: the run does not say which cells of down, rate, up each rank has, and they are taken for those of the plan. --inputs compares them

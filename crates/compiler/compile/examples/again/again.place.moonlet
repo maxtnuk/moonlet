@@ -1,0 +1,3 @@
+place f on G:
+  chip: tok
+  a → chip: h

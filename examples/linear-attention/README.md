@@ -38,12 +38,13 @@ attention(x : {hidden}, S : {head, key, val}, p : Weights):
 The first divides everything by heads, also the memory. `chip: S.new.head` says that each chip keeps its half of the new `S` ([more](../../docs/placements/divided-results.md)):
 
 ```console
-$ tail -n 4 examples/linear-attention/heads.place.moonlet
+$ cat examples/linear-attention/heads.place.moonlet
 # each chip has half of the heads, and keeps its half of S for the next token
 place attention on G:
   chip: head
   chip: S.new.head
-$ moonlet compile examples/linear-attention/heads.place.moonlet -o heads.system.moonlet
+$ moonlet compile examples/linear-attention --place heads -o heads.system.moonlet
+examples/linear-attention: model attention, topology two-chips, placement heads
 $ moonlet show heads.system.moonlet
 heads.system.moonlet: 2 devices, all do the same
 
@@ -61,12 +62,13 @@ held     808, at m1
 The second divides only the products with the weights. This is what comes out if each linear layer is divided by itself and has to give back a whole tensor: the lines between them are computed on both chips, with all of `S`.
 
 ```console
-$ tail -n 4 examples/linear-attention/gathered.place.moonlet
+$ cat examples/linear-attention/gathered.place.moonlet
 # only the products with the weights are divided: q, k, v and fade are gathered, and each chip keeps all of S
 place attention on G:
   chip: p.q.head, p.k.head, p.v.head, p.fade.head, p.out.hidden
   q, k, v, fade → whole
-$ moonlet compile examples/linear-attention/gathered.place.moonlet -o gathered.system.moonlet
+$ moonlet compile examples/linear-attention --place gathered -o gathered.system.moonlet
+examples/linear-attention: model attention, topology two-chips, placement gathered
 $ moonlet show gathered.system.moonlet
 gathered.system.moonlet: 2 devices, all do the same
 

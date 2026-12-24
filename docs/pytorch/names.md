@@ -13,7 +13,8 @@ with torch.no_grad(), Log("logs/right", layer, names=names, cells=True):
 The names of the plan stand after `load`:
 
 ```console
-$ moonlet compile examples/llama-mlp/two-chips.place.moonlet | grep " load "
+$ moonlet compile examples/llama-mlp --topo two-chips --place two-chips -o - | grep " load "
+examples/llama-mlp: model mlp, topology two-chips, placement two-chips
   chip:ld1: load x ← ext → x : {tok:6, hidden:4} f32 ^
   chip:ld2: load gate ← ext → gate : {ffn:16/chip, hidden:4} f32
   chip:ld3: load up ← ext → up : {ffn:16/chip, hidden:4} f32

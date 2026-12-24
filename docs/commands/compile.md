@@ -1,9 +1,10 @@
 # moonlet compile
 
-`moonlet compile` makes a plan from a placement, and from the model and the topology that it names:
+`moonlet compile` makes a plan from a folder with a model, and with topologies and placements for it:
 
 ```console
-$ moonlet compile examples/llama-mlp/two-chips.place.moonlet -o plan.system.moonlet
+$ moonlet compile examples/llama-mlp --topo two-chips --place two-chips -o plan.system.moonlet
+examples/llama-mlp: model mlp, topology two-chips, placement two-chips
 $ tail -n 4 plan.system.moonlet
   chip:e2: mul wide_silu[tok, ffn/chip], wide_dot_2[tok, ffn/chip] → wide : {tok:6, ffn:16/chip} f32  after(chip:e1, chip:m2)
   chip:m3: matmul wide[tok, ffn/chip], down[hidden, ffn/chip] contract=ffn → mlp.p : {tok:6, hidden:4} f32 +chip  after(chip:e2, chip:ld4)
@@ -11,7 +12,9 @@ $ tail -n 4 plan.system.moonlet
   return mlp
 ```
 
-The model and the topology are not named in the command, because the placement names them. What a placement can say, and what the compiler makes of it, is in [Write a placement](../placements.md).
+This folder has two topologies and two placements, so the command says which. If something is missing or not clear, it says what is there, and gives a command that works. Without `-o`, the plan goes into the folder `output` in the folder itself.
+
+What a placement can say, and what the compiler makes of it, is in [Write a placement](../placements.md).
 
 ## Options
 

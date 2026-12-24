@@ -61,7 +61,7 @@ fn expected() -> Tensor {
 fn run(name: &str) -> (String, String, Tensor) {
     let dir = folder(name);
     let at = |file: &str| dir.join(file).to_str().unwrap().to_string();
-    moonlet(&["compile", &format!("{HERE}/{name}.place.moonlet"), "-o", &at("system.moonlet")]);
+    moonlet(&["compile", HERE, "--place", name, "-o", &at("system.moonlet")]);
     moonlet(&["split", &at("system.moonlet"), "-o", &at("parts")]);
     let device = format!("chip={}", env!("CARGO_BIN_EXE_moe"));
     let said = moonlet(&["run", &at("parts"), "--inputs", &format!("{HERE}/inputs"), "--results", &at("out"), "--device-program", &device]);

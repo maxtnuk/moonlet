@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 430" width="400" height="430" role="img" aria-labelledby="title text">
-  <!-- The words in class "m" are those of: examples/short/attention.place.moonlet -->
+  <!-- The words in class "m" are those of: examples/short/attention/two-chips.topo.moonlet examples/short/attention/two-chips.place.moonlet -->
   <title id="title">One head on each of two chips</title>
   <desc id="text">Both chips read all of x. Chip 0 computes the scores of head 0, and chip 1 those of head 1, and nothing is sent for that. The last product sums over the heads, so each chip has a part of the sum, and one all_reduce adds them.</desc>
   <style>

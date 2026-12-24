@@ -7,11 +7,9 @@ $ cp -r examples/llama-mlp my-layer && cd my-layer
 $ cat one-chip.topo.moonlet one-chip.place.moonlet
 level chip device
 level node = chip × 1  nvswitch bw=900
-use mlp.logical.moonlet
-use one-chip.topo.moonlet
-
 place mlp on G:
-$ moonlet compile one-chip.place.moonlet -o one-chip.system.moonlet
+$ moonlet compile . --topo one-chip --place one-chip -o one-chip.system.moonlet
+.: model mlp, topology one-chip, placement one-chip
 $ moonlet run one-chip.system.moonlet --inputs inputs --results out
 1 devices, one process each: 2104806
 mlp : {tok:6, hidden:4} f32 ^ → out/mlp.npy

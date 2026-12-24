@@ -1,0 +1,3 @@
+level chip device
+level node = chip × 2  nvswitch bw=900
+level rack = node × 2  ib bw=50

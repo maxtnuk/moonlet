@@ -43,8 +43,8 @@ fn all(text: &str, models: &[Flat], topologies: &[Topology]) -> usize {
 
 fn models() -> (Vec<Flat>, Vec<Topology>) {
     let read = |file: &str| text(&root().join(file));
-    let models = ["tests/logical/llama", "examples/mlp"].map(|f| flat(&read(&format!("{f}.logical.moonlet"))));
-    let topologies = ["tests/topology/chips-4", "tests/topology/chips-12", "tests/topology/pods-2x3x8", "tests/topology/uneven", "examples/one-node", "examples/two-nodes"];
+    let models = ["tests/logical/llama", "examples/mlp/mlp"].map(|f| flat(&read(&format!("{f}.logical.moonlet"))));
+    let topologies = ["tests/topology/chips-4", "tests/topology/chips-12", "tests/topology/pods-2x3x8", "tests/topology/uneven", "examples/mlp/one-node", "examples/mlp/two-nodes"];
     (models.into(), topologies.map(|f| topology(&read(&format!("{f}.topo.moonlet")))).into())
 }
 
@@ -102,7 +102,7 @@ const PIECES: [&str; 49] = [
 /// `CHANGES=50000 cargo test --release -p moonlet-compile --test robust changed` tries more, in each of four threads.
 #[test]
 fn changed_files() {
-    let mut samples: Vec<String> = placements(&root().join("examples")).iter().map(|p| text(p)).collect();
+    let mut samples: Vec<String> = files(&root().join("examples"), "").iter().flat_map(|d| placements(d)).collect::<Vec<_>>().iter().map(|p| text(p)).collect();
     samples.extend(files(&root().join("tests/mistakes"), ".txt").iter().flat_map(|f| cases(&text(f)).1).map(|c| c.uses + &c.lines));
     samples.push(ALL_LINES.to_string());
     samples.push("place model on G:\n  pod,node: layer\n  chip: (kv:4 · g)\n  chip: ffn\n  chip: vocab # shared\n".to_string());

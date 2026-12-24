@@ -20,8 +20,10 @@ chosen(x : {tok, hidden}, p : Moe):
 The placement is the same line, `chip: expert`, and so is the communication:
 
 ```console
-$ moonlet compile examples/moe/all.place.moonlet -o all.system.moonlet
-$ moonlet compile examples/moe/chosen.place.moonlet -o chosen.system.moonlet
+$ moonlet compile examples/moe --place all -o all.system.moonlet
+examples/moe: model moe, topology two-chips, placement all
+$ moonlet compile examples/moe --place chosen -o chosen.system.moonlet
+examples/moe: model moe, topology two-chips, placement chosen
 $ for p in all chosen; do moonlet show $p.system.moonlet | grep all_; done
 ar1      all_reduce all  tok:6 hidden:8, 192  among 0 1
 ar1      all_reduce chosen  tok:6 hidden:8, 192  among 0 1

@@ -3,7 +3,7 @@
 One new token is written into a cache with 8 places, and attends to all tokens so far. `kc[ctx=slot <- k]` is the cache with `k` at the place `slot`:
 
 ```console
-$ cp -r examples/short short && cd short
+$ cp -r examples/short/cache my-cache && cd my-cache
 $ cat cache.logical.moonlet
 dim tok:1, ctx:8, head:2, hd:4
 
@@ -19,14 +19,12 @@ decode(q : {tok, head, hd}, k : {tok, head, hd}, v : {tok, head, hd},
 The new caches are results. Without the last line, the compiler would gather them, and the next step would cut them again. With it, each chip keeps its heads:
 
 ```console
-$ cat cache.place.moonlet
-use cache.logical.moonlet
-use two-chips.topo.moonlet
-
+$ cat two-chips.place.moonlet
 place decode on G:
   chip: head
   chip: kc.new.head, vc.new.head
-$ moonlet compile cache.place.moonlet -o cache.system.moonlet
+$ moonlet compile . -o cache.system.moonlet
+.: model cache, topology two-chips, placement two-chips
 $ moonlet show cache.system.moonlet
 cache.system.moonlet: 2 devices, all do the same
 
