@@ -353,6 +353,21 @@ mod tests {
         (l.bw.unwrap().to_string().parse().unwrap(), l.count)
     }
 
+    /// The switch of the pod joins the chips of a node too, but the line says `wire`.
+    #[test_case("wire  ring", None; "a ring")]
+    #[test_case("wire  line", None; "a line")]
+    #[test_case("wire  full", None; "each with each")]
+    #[test_case("wire bw=20  ring", Some("20"); "a slower ring")]
+    fn a_shape_below_a_switch(link: &str, bw: Option<&str>) {
+        let c = last(
+            &format!("  level node = chip × 3  {link}\n  level pod = node × 2  ib bw=50\n"),
+            "  chip:ld1: load x ← ext → x : {t:6/chip} f64 ^node\n  wire:ag1: all_gather x group=chip axis=t order=[0 1 2] → y : {t:6} f64 ^  after(chip:ld1)",
+        );
+        assert!(c.links.iter().all(|l| l.kind == "wire" && l.bw.map(|bw| bw.to_string()).as_deref() == bw), "{c:?}");
+        let why = crate::CostModel::communication_time(&crate::models::Ring, &c).err().map(|e| e.to_string());
+        assert_eq!(why.as_deref(), bw.is_none().then_some("bandwidth of wire is unknown"));
+    }
+
     /// Every chip of node 1 sends to the one with the same number in node 0. They share the links between the switches.
     #[test]
     fn a_send_goes_back_too() {
