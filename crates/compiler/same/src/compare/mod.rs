@@ -1,9 +1,11 @@
 //! The system as expressions, and the first line whose expression the model does not have. `trust` writes what an instruction must compute that is
 //! taken on trust.
 
+mod stacked;
 mod trust;
 
 use crate::expr::{text, Expr, Exprs, Id, Lines, Model, Origin, MOVES};
+use crate::rounds::Written;
 use crate::{Answer, Difference, Same, Trusted, Unclear};
 use moonlet::ops::{Instructions, Kind};
 use moonlet::{Instr, Layer, Name, Op, Placed, System, Type, ValueName};
@@ -22,6 +24,8 @@ pub(crate) struct Comparison<'a> {
     /// What they must compute for that, or why it cannot be so; by the first result.
     trusted: HashMap<ValueName, Result<String, Failed>>,
     system: &'a System,
+    /// See [`Written::ones`].
+    ones: &'a HashMap<ValueName, ValueName>,
 }
 
 /// A returned value that is not the one that the model returns at its place.
@@ -38,7 +42,7 @@ enum Failed {
 
 impl<'a> Comparison<'a> {
     /// `known` are the instructions with parts. An error if one of `trust` cannot be taken on trust.
-    pub(crate) fn new(exprs: &'a mut Exprs, model: &'a Model<'a>, system: &'a System, known: &Instructions, trust: &'a [&'a str]) -> Result<Comparison<'a>, Unclear> {
+    pub(crate) fn new(exprs: &'a mut Exprs, model: &'a Model<'a>, Written { system, ones }: &'a Written, known: &Instructions, trust: &'a [&'a str]) -> Result<Comparison<'a>, Unclear> {
         let lines = Lines::new(known);
         let standard = Instructions::standard().names().into_iter().map(String::from);
         let known: HashSet<String> = standard.chain(model.origins.keys().map(|id| exprs.get(*id).op.clone())).collect();
@@ -50,7 +54,7 @@ impl<'a> Comparison<'a> {
                 return Err(Unclear::NoLine { op: name.to_string() });
             }
         }
-        Ok(Comparison { exprs, model, lines, known, trust, trusted: HashMap::new(), system })
+        Ok(Comparison { exprs, model, lines, known, trust, trusted: HashMap::new(), system, ones })
     }
 
     /// Compares all lines, and then what is returned.
@@ -97,6 +101,10 @@ impl<'a> Comparison<'a> {
     /// Notes what a line makes. Gives a difference only for an input that is not that of the model.
     fn line(&mut self, p: &Placed) -> Result<Option<Difference>, Unclear> {
         let i = &p.instr;
+        if let Some(id) = self.stacked(p)?.or_else(|| self.entry(i)) {
+            self.lines.values.insert(i.out.name.clone(), id);
+            return Ok(None);
+        }
         match i.op.kind() {
             Kind::Load { source, at: [] } => match self.load(source, &i.out.ty) {
                 Ok(id) => {
@@ -231,8 +239,12 @@ impl<'a> Comparison<'a> {
             !self.model.origins.contains_key(id) || other(o, id)
         });
         let mut lines = self.system.program.instrs.iter().filter(|p| !MOVES.contains(&p.instr.op.mnemonic())).filter(new);
-        // the sum of an instruction in parts is not in the model, and its last part says whether it is right
-        let line = lines.clone().find(|p| !sums.contains(p.instr.op.mnemonic())).or_else(|| lines.next());
+        // the sum of an instruction in parts is not in the model, and its last part says whether it is right. A loop counts its rounds with
+        // numbers that are not there either, and what it reads with them says that
+        let counts = |p: &Placed| p.instr.op.mnemonic() == "position" || self.exprs.number(self.lines.values[&p.instr.out.name]).is_some();
+        let line = lines.clone().find(|p| !sums.contains(p.instr.op.mnemonic()) && !counts(p));
+        // a right value in the wrong place, although it was counted in another way
+        let line = line.or_else(|| lines.next().filter(|_| !self.model.origins.contains_key(&returned.id)));
         Ok(match line {
             Some(p) if self.trusted.contains_key(&p.instr.out.name) => match &self.trusted[&p.instr.out.name] {
                 Err(Failed::Unclear(why)) => return Err(why.clone()),
@@ -261,6 +273,9 @@ impl<'a> Comparison<'a> {
             return Problem::error(Pos::NONE, format!("{line}: the model computes nothing like this"));
         };
         let (a, b) = (self.exprs.get(id), self.exprs.get(want));
+        if let Some(why) = self.other_rounds(id, want) {
+            return self.at_origin(o, format!("{}: {} is not {} of the model: {why}", p.at(), i.out.name, o.name));
+        }
         let mut why = vec![];
         if a.op != b.op {
             why.push(format!("it is {} here and {} in the model", a.op, b.op));
