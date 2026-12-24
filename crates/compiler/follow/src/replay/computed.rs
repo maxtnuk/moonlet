@@ -31,7 +31,7 @@ impl Computer<'_> {
         let (shape, digit) = (&out.shape[..], rounding(elem(&out.dtype))?);
         let arg = |a: &str| self.call.arg(a);
         let read = |a: &str| self.cells(arg(a).tensor()?);
-        let operand = |a: &str| if let Arg::Number(n) = arg(a) { Some(Cells::text(*n, digit)) } else { read(a) };
+        let operand = |a: &str| arg(a).number().map_or_else(|| read(a), |n| Some(Cells::text(n, digit)));
         let one = |n: f64| Cells::text(n, digit);
         let place = |d: &Arg, x: &Cells| Some(d.whole()?.rem_euclid(x.shape.len().max(1) as i64) as usize);
         let dim = |x: &Cells| place(arg("dim"), x);

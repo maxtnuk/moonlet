@@ -74,7 +74,7 @@ impl Computer<'_> {
     /// The operand, if it is one number.
     pub(crate) fn number(&self, arg: &str) -> Option<f64> {
         match self.call.arg(arg) {
-            Arg::Number(n) => Some(*n),
+            a @ (Arg::Number(_) | Arg::Bool(_)) => a.number(),
             // if the result gets another dimension from it, it no longer has the shape of what is known
             Arg::Tensor { tensor, .. } if tensor.shape.iter().all(|n| *n == 1) => match (self.step)(tensor)? {
                 Step::Constant(n) => Some(n),
@@ -259,10 +259,10 @@ impl Computer<'_> {
         let n = match self.op() {
             "zeros" | "zeros_like" | "new_zeros" | "zero_" => 0.0,
             "ones" | "ones_like" | "new_ones" => 1.0,
-            "full" | "full_like" | "new_full" => if let Arg::Number(n) = *self.call.arg("fill_value") { n } else { return None },
-            "scalar_tensor" => if let Arg::Number(n) = *self.call.arg("s") { n } else { return None },
+            "full" | "full_like" | "new_full" => self.call.arg("fill_value").number()?,
+            "scalar_tensor" => self.call.arg("s").number()?,
             // torch.tensor(0.5), of which the log has the number since it writes `value`
-            "lift_fresh" | "fill_" => if let Arg::Number(n) = *self.call.arg("value") { n } else { return None },
+            "lift_fresh" | "fill_" => self.call.arg("value").number()?,
             _ => return None,
         };
         match elem(&out.dtype) {
