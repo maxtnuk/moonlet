@@ -26,46 +26,10 @@ impl Layout {
         let source = Fingerprint::of(text);
         // not always the text itself, because a number such as 1e-5 can be written in several ways
         let printed = self.system.to_string();
-        let mixed = |file: &str, found: Fingerprint| match found == source {
-            true => Ok(()),
-            false => Err(Error::Mixed { file: file.to_string(), found, source_of_system: source }),
-        };
-
         let list = DeviceList::parse(DEVICES, files.get(DEVICES).ok_or(Error::Missing { file: DEVICES })?)?;
-        mixed(DEVICES, list.source)?;
-        let mut programs: HashMap<&str, DeviceProgram> = HashMap::new();
-        for (file, text) in files {
-            let Some(name) = file.strip_suffix(PROGRAM) else { continue };
-            let p = DeviceProgram::parse_with(file, text, known)?;
-            let wrong = |reason: String| Err(Error::Program { file: file.clone(), reason });
-            mixed(file, p.source)?;
-            let own = self.system.sections.iter().position(|s| s.name() == p.section.as_ref());
-            if p.crews != self.crews || own.is_none_or(|k| p.machine != self.machines[k]) {
-                return wrong(format!("{file} does not have the levels of {SYSTEM}"));
-            }
-            if p.memories != self.system.topology.memories {
-                return wrong(format!("{file} does not have the memories of {SYSTEM}"));
-            }
-            if p.ops != self.system.ops {
-                return wrong(format!("{file} does not have the definitions (op) of {SYSTEM}"));
-            }
-            if !list.devices.iter().any(|d| d.program.as_str() == name) {
-                return wrong(format!("no device in {DEVICES} runs {file}"));
-            }
-            if let Some((other, _)) = programs.iter().find(|(_, q)| **q == p) {
-                return wrong(format!("{file} and {other}{PROGRAM} are the same program; it must be stored once"));
-            }
-            programs.insert(name, p);
-        }
-        for k in 0..self.devices().max(list.devices.len()) {
-            let want = self.coords.get(k).map(|c| (k, self.kind(k), c));
-            let found = list.devices.get(k);
-            if found.map(|d| (d.device, d.kind.as_ref(), &d.coords)) != want {
-                let found = found.map_or("the end".to_string(), |d| format!("'{d}'"));
-                let with = if self.crews.is_empty() { "coordinates" } else { "kinds and coordinates" };
-                return Err(Error::Plan { last: self.devices() - 1, with, device: k, found });
-            }
-        }
+        made_from(source, DEVICES, list.source)?;
+        let programs = self.programs(files, source, &list, known)?;
+        self.has_devices(&list)?;
         let on: Vec<&DeviceProgram> = list
             .devices
             .iter()
@@ -85,17 +49,63 @@ impl Layout {
         if on.iter().all(|p| p.returns.is_empty()) {
             return Err(Error::NoReturn);
         }
+        if self.with_lines(found, &on).to_string() != printed {
+            return Err(Error::NotTheSystem);
+        }
+        Ok(())
+    }
+
+    /// By their names in the device list. Whether their lines are right is not known yet.
+    fn programs<'f>(&self, files: &'f Files, source: Fingerprint, list: &DeviceList, known: &Instructions) -> Result<HashMap<&'f str, DeviceProgram>, Error> {
+        let mut programs: HashMap<&str, DeviceProgram> = HashMap::new();
+        for (file, text) in files {
+            let Some(name) = file.strip_suffix(PROGRAM) else { continue };
+            let p = DeviceProgram::parse_with(file, text, known)?;
+            let wrong = |reason: String| Err(Error::Program { file: file.clone(), reason });
+            made_from(source, file, p.source)?;
+            let own = self.system.sections.iter().position(|s| s.name() == p.section.as_ref());
+            if p.crews != self.crews || own.is_none_or(|k| p.machine != self.machines[k]) {
+                return wrong(format!("{file} does not have the levels of {SYSTEM}"));
+            }
+            if p.memories != self.system.topology.memories {
+                return wrong(format!("{file} does not have the memories of {SYSTEM}"));
+            }
+            if p.ops != self.system.ops {
+                return wrong(format!("{file} does not have the definitions (op) of {SYSTEM}"));
+            }
+            if !list.devices.iter().any(|d| d.program.as_str() == name) {
+                return wrong(format!("no device in {DEVICES} runs {file}"));
+            }
+            if let Some((other, _)) = programs.iter().find(|(_, q)| **q == p) {
+                return wrong(format!("{file} and {other}{PROGRAM} are the same program; it must be stored once"));
+            }
+            programs.insert(name, p);
+        }
+        Ok(programs)
+    }
+
+    fn has_devices(&self, list: &DeviceList) -> Result<(), Error> {
+        for k in 0..self.devices().max(list.devices.len()) {
+            let want = self.coords.get(k).map(|c| (k, self.kind(k), c));
+            let found = list.devices.get(k);
+            if found.map(|d| (d.device, d.kind.as_ref(), &d.coords)) != want {
+                let found = found.map_or("the end".to_string(), |d| format!("'{d}'"));
+                let with = if self.crews.is_empty() { "coordinates" } else { "kinds and coordinates" };
+                return Err(Error::Plan { last: self.devices() - 1, with, device: k, found });
+            }
+        }
+        Ok(())
+    }
+
+    /// The system that the device programs make: a line that no device has is missing.
+    fn with_lines(self, found: Vec<Vec<Option<Placed>>>, on: &[&DeviceProgram]) -> SystemFile {
         let system = self.system;
         let sections = system.sections.into_iter().zip(found).map(|(s, found)| {
             let returned = |v: &ValueName| on.iter().any(|p| p.section.as_ref() == s.name() && p.returns.contains(v));
             let returns = s.returns.iter().filter(|v| returned(v)).cloned().collect();
             Section { head: s.head, program: Program { splits: s.program.splits, instrs: found.into_iter().flatten().collect() }, returns }
         });
-        let joined = SystemFile { ops: system.ops, ..SystemFile::new(system.topology, sections.collect()) }.to_string();
-        if joined != printed {
-            return Err(Error::NotTheSystem);
-        }
-        Ok(())
+        SystemFile { ops: system.ops, ..SystemFile::new(system.topology, sections.collect()) }
     }
 
     /// Every line is one of the system, and they are in its order. As every device then keeps one common order, the devices of
@@ -157,6 +167,10 @@ impl Layout {
         }
         Ok(())
     }
+}
+
+fn made_from(source: Fingerprint, file: &str, found: Fingerprint) -> Result<(), Error> {
+    if found == source { Ok(()) } else { Err(Error::Mixed { file: file.to_string(), found, source_of_system: source }) }
 }
 
 /// That each end of a `send` is the right one follows from [`Layout::values`].
