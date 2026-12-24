@@ -1,8 +1,17 @@
-//! Goes through a program line by line, with every round of its loops.
+//! Goes through a program line by line, with every round of its loops, and keeps from when to when each value is there: from the line that makes it to the last
+//! one that reads it, or to the end if it is returned. For the program in [`super`]:
 //!
-//! The rounds of a loop with `ahead` are gone through in the order of their [`Turns`]. A device that overlaps them computes while it communicates, so a value can
-//! be there during lines that are neither before nor after its own. For the default memory these count too. Only lines that
-//! compute have values in other memories (ME5), and they are done one after the other, in this order.
+//! ```text
+//! # one after the other
+//! during  x    y    u    w    bytes
+//! ld1     128  ·    ·    ·    128
+//! g1      128  256  ·    ·    384
+//! e1      128  256  128  ·    512
+//! e2      ·    256  128  128  512
+//! ```
+//!
+//! The rounds of a loop with `ahead` are gone through in the order of their [`Turns`], and [`Beside`] adds the lines that are neither before nor after a value.
+//! Only for the default memory: values in other memories are of lines that compute (ME5), and those are done one after the other, in this order.
 
 use super::beside::{Beside, Overlap};
 use super::Held;
@@ -32,15 +41,13 @@ pub(super) struct Span<'a> {
 }
 
 impl Span<'_> {
-    /// It, if so many devices that share the memory have one.
+    /// `devices` of those that share the memory have one.
     pub(super) fn held(&self, devices: usize) -> Held {
         Held { value: self.value.clone(), cut: self.cut, each: self.each, devices }
     }
 }
 
-/// Everything that is in a memory at some step.
 pub(super) struct Spans<'a> {
-    /// The number of steps.
     pub(super) steps: usize,
     pub(super) owners: Vec<&'a [Coord]>,
     pub(super) all: Vec<Span<'a>>,
@@ -85,14 +92,12 @@ pub(super) struct Step<'a> {
 /// More steps than this are not counted, so that a check does not take long.
 const MOST: usize = 1_000_000;
 
-/// Goes through the lines as they are done, and keeps what is there from when to when.
 pub(super) struct Walk<'a, 'l> {
     memories: &'a [MemoryLine],
     /// How many numbers a digit has that is not one of a loop.
     count: &'l dyn Fn(&Digit) -> Option<usize>,
-    /// The line of the first instruction.
+    /// The line of the text with the first instruction.
     start: usize,
-    /// The loops around the lines.
     loops: Vec<&'a Rounds>,
     steps: Vec<Step<'a>>,
     owners: Vec<&'a [Coord]>,
@@ -106,7 +111,6 @@ impl<'a, 'l> Walk<'a, 'l> {
         Walk { memories, count, start, loops: vec![], steps: vec![], owners: vec![], spans: vec![], made: HashMap::new() }
     }
 
-    /// The end of the program, which returns these values.
     pub(super) fn end(mut self, returns: &[ValueName]) -> (Vec<Step<'a>>, Spans<'a>) {
         let last: Vec<_> = returns.iter().filter_map(|r| self.made.get(r)).map(|(k, _)| *k).collect();
         self.keep(last);
@@ -118,7 +122,7 @@ impl<'a, 'l> Walk<'a, 'l> {
         Box::new(SystemFinding { rule: Rule::ME4, line: self.start + s.line, at: Some(s.text.at()), detail })
     }
 
-    /// The memory of a value and its bytes there, with these splits of its axes. If the topology has no `memory` lines, all values are in
+    /// With these splits of its axes. If the topology has no `memory` lines, all values are in
     /// one place without gaps, which is number 0.
     fn place_and_bytes(&self, s: Step, v: &ValueName, ty: &Type, axes: &[(&Axis, &[Digit])]) -> Result<(usize, u64), Box<SystemFinding>> {
         let count = |d: &Digit| match self.loops.iter().find(|r| r.name == d.level) {
@@ -144,7 +148,7 @@ impl<'a, 'l> Walk<'a, 'l> {
         })
     }
 
-    /// A value is there from step `i` on.
+    /// Gives the place in `spans`.
     fn make(&mut self, s: Step, i: usize, o: &'a Value) -> Result<usize, Box<SystemFinding>> {
         let axes: Vec<_> = o.ty.axes.iter().map(|a| (a, &a.split[..])).collect();
         let (memory, each) = self.place_and_bytes(s, &o.name, &o.ty, &axes)?;
@@ -195,7 +199,6 @@ impl<'a, 'l> Walk<'a, 'l> {
         self.keep(read);
     }
 
-    /// All rounds of the loop on the line `s`.
     fn rounds(&mut self, s: Step<'a>, rounds: &'a Rounds, carry: &'a [Carry], body: &'a Body) -> Result<(), Box<SystemFinding>> {
         // what is put together out of the rounds has its place from the first line on
         let first = self.steps.len();
@@ -232,7 +235,7 @@ impl<'a, 'l> Walk<'a, 'l> {
         Ok(())
     }
 
-    /// All rounds of a loop with `ahead`. Gives what the last round yields.
+    /// With `ahead`, the lines of several rounds are mixed, so `each` keeps what the names mean in every round. Gives what the last one yields.
     fn overlapped(&mut self, turns: &Turns<'a>, lines: &[Step<'a>], (carry, body): (&'a [Carry], &'a Body), rounds: &Rounds) -> Result<Vec<Known<'a>>, Box<SystemFinding>> {
         let (begin, around) = (self.spans.len(), self.made.clone());
         let mut each: Vec<HashMap<&'a ValueName, Known<'a>>> = vec![HashMap::new(); rounds.count];
@@ -265,7 +268,7 @@ impl<'a, 'l> Walk<'a, 'l> {
 }
 
 impl<'a> Walk<'a, '_> {
-    /// All lines of a device that computes while it communicates, and the end of its program.
+    /// Of a device that computes while it communicates.
     pub(super) fn queues(&mut self, lines: &[Queued<'a>], returns: &[ValueName]) -> Result<Overlap, Box<SystemFinding>> {
         let mut beside = Beside::new(0);
         for (line, q) in lines.iter().enumerate() {
@@ -289,7 +292,7 @@ impl<'a> Walk<'a, '_> {
     }
 }
 
-/// A line of a device program whose lines overlap.
+/// A line of a device program.
 #[derive(Debug, Clone, Copy)]
 pub struct Queued<'a> {
     pub line: &'a Placed,

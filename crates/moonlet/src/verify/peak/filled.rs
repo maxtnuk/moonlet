@@ -1,4 +1,36 @@
 //! [`Filled`]: what is in the memories during every line.
+//!
+//! The rounds of a loop with `ahead` are not one after the other, so a line has a step of its own in each of them:
+//!
+//! ```text
+//! # lines
+//! chip:ld1: load x ← ext → x : {t:6, h:64} f32 ^
+//! chip:lp1: loop i:3 ahead=1 → y : {t:6, h:64} f32 ^  after(chip:ld1)
+//!   chip:e1: silu x[t/i, h/chip] → a : {t:6/i, h:64/chip} f32
+//!   nvswitch:g1: all_gather a group=chip axis=h order=[0 1] → b : {t:6/i, h:64} f32 ^chip  after(chip:e1)
+//!   chip:e2: silu b[t/i, h] → c : {t:6/i, h:64} f32 ^chip  after(nvswitch:g1)
+//!   yield c
+//! return y
+//! ```
+//!
+//! ```text
+//! # steps
+//! line  first  later
+//! ld1   0
+//! e1    1      0 2 5
+//! g1    2      0 2 5
+//! e2    5      0 3 4
+//! ```
+//!
+//! On a device x has 1536 bytes, and so has the place for y, which is there from the first round on. In a round a and the part of x that e1 reads have 256, and
+//! b and c 512:
+//!
+//! ```text
+//! # bytes
+//! step   0     1     2     3     4     5     6     7     8     9
+//! line   ld1   e1₀   g1₀   e1₁   g1₁   e2₀   e1₂   g1₂   e2₁   e2₂
+//! bytes  1536  3584  3840  4352  4608  4864  4352  4608  4864  4608
+//! ```
 
 use super::{at_most_u64, highest, Held};
 use super::walk::{Spans, Step, Walk};

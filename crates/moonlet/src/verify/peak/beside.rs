@@ -1,4 +1,24 @@
 //! Beside which lines a value can be there, if the lines of a device overlap.
+//!
+//! A message can take so long that the values it reads are still there when the lines after it are computed. The program in [`super`] is done like this:
+//!
+//! ```text
+//! chip      ld1  e1  e2
+//! nvswitch       g1                 begins after ld1, and nothing waits for it
+//! ```
+//!
+//! So this is added, in parentheses, to what [`super::walk`] finds:
+//!
+//! ```text
+//! # overlapped
+//! during  x      y    u    w    bytes
+//! ld1     128    ·    ·    ·    128
+//! g1      128    256  ·    ·    384
+//! e1      128    256  128  ·    512
+//! e2      (128)  256  128  128  640
+//! ```
+//!
+//! Each value is looked at by itself, so two can be counted together that never are. [`super::moments`] is exact.
 
 use super::walk::Span;
 use crate::system::Placed;
@@ -14,7 +34,6 @@ pub(super) struct Overlap {
     pub(super) steps: Vec<(usize, usize)>,
 }
 
-/// Finds during which other lines a value can be there, if the lines overlap.
 pub(super) struct Beside<'a> {
     /// The first value that is meant, as a place in the list of spans.
     begin: usize,
@@ -61,10 +80,9 @@ impl<'a> Beside<'a> {
     }
 }
 
-/// Who does a turn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Lane<'a> {
-    /// What computes. It does one line at a time.
+    /// It does one line at a time.
     Compute,
     Binary(&'a BinaryName),
     /// The end of a round, where the results are put together, or that of the program.
@@ -108,8 +126,13 @@ impl<'a> Times<'a> {
         self.turns[b].lanes.first().is_some_and(|l| self.turns[a].over.get(l).is_some_and(|k| *k >= b))
     }
 
-    /// Whether a value can be there during turn `k`, which none of its `users` is. If the device computes then, that is a moment while it does. A turn that
-    /// communicates stands for the time after the last line that was computed before it, and before the next one. All other moments with it are those of lines that compute.
+    /// Whether a value can be there during turn `k`, which none of its `users` is. If `k` communicates, it stands for the time between two lines that compute,
+    /// because all other moments with it are those of such lines:
+    ///
+    /// ```text
+    /// chip      e1      e2
+    /// nvswitch      g1            while e2 is done, that is the turn e2, also if g1 is still on its way
+    /// ```
     fn there(&self, users: &[usize], k: usize) -> bool {
         let next = self.computes.partition_point(|c| *c < k);
         let (last, next) = match self.computes.get(next) {
