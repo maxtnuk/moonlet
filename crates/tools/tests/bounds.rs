@@ -497,7 +497,7 @@ fn executables_meet_interpreted_devices() {
         let all: Vec<_> = std::iter::once(host).chain(others).map(|c| c.wait_with_output().unwrap()).collect();
         let said: String = all.iter().map(|o| String::from_utf8_lossy(&o.stderr).into_owned()).collect();
         assert_eq!(all.iter().all(|o| o.status.success()), meets, "{said}");
-        assert_eq!(said.contains("runs a program of another system"), !meets, "{said}");
+        assert_eq!(said.contains("runs a program of another plan"), !meets, "{said}");
     }
 }
 

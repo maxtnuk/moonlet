@@ -101,7 +101,7 @@ impl Run<'_> {
                 Ok(all) => self.handed(calls, places, all, &sent.dtype.clone()),
                 Err(e) if e.told => {}
                 Err(e) => {
-                    let text = format!("broadcast of something else than the system has: {}", e.because(&places[number]));
+                    let text = format!("broadcast of something else than the plan has: {}", e.because(&places[number]));
                     self.say_of_value(false, calls[number].0, &places[number], text);
                 }
             }
@@ -132,7 +132,7 @@ impl Run<'_> {
             let name = program.named(p.of).iter().find(|(_, ty)| same(ty)).map_or_else(|| program.name(p), |x| x.0.to_string());
             self.handed.push(Handed { how: "broadcast", has, all: calls.len() == self.ranks.len(), name, bytes: None });
         } else {
-            let text = format!("broadcast of {}, which not all of these ranks have in the system", program.name(&all[0]));
+            let text = format!("broadcast of {}, which not all of these ranks have in the plan", program.name(&all[0]));
             calls.iter().zip(places).for_each(|(c, place)| self.say_of_value(false, c.0, place, text.clone()));
         }
         for (r, _) in calls {
@@ -183,11 +183,11 @@ impl Run<'_> {
             let named = names.iter().take(NAMED).map(|x| x.0).collect::<Vec<_>>().join(", ");
             let who = if all { "every device" } else { "every device that takes part" };
             let bytes = names.iter().try_fold([0; 2], |n, x| Some([n[0] + x.1?[0], n[1] + x.1?[1]]));
-            let bytes = bytes.filter(|[gets, own]| gets != own).map_or(String::new(), |[gets, own]| format!(". A rank gets {gets} bytes, and in the system it loads {own}"));
+            let bytes = bytes.filter(|[gets, own]| gets != own).map_or(String::new(), |[gets, own]| format!(". A rank gets {gets} bytes, and in the plan it loads {own}"));
             match has {
-                Has::Loaded => format!("{how} of {named}{more}, which {who} loads in the system"),
-                Has::Somewhere => format!("{how} of {named}{more}, which {who} has in the system"),
-                Has::Divided => format!("{how} of {named}{more}, of which {who} loads its piece in the system{bytes}"),
+                Has::Loaded => format!("{how} of {named}{more}, which {who} loads in the plan"),
+                Has::Somewhere => format!("{how} of {named}{more}, which {who} has in the plan"),
+                Has::Divided => format!("{how} of {named}{more}, of which {who} loads its piece in the plan{bytes}"),
             }
         }).collect()
     }
@@ -236,7 +236,7 @@ begin 1 c10d::_allgather_base_(output_tensor=%4:float32[4,2]&3, input_tensor=%3)
     #[test_case(["c10d::broadcast_(tensors=[%0], root_rank=0, root_tensor=0, config=?Options)"; 2] => "unclear"; "an option that is not known")]
     fn who_has_it(calls: [&str; 2]) -> String {
         let said = run(calls, [SHAPE; 2], "");
-        if said == "matchesbroadcast of x, which every device loads in the system" { "matches".into() } else { said.split(':').next().unwrap().into() }
+        if said == "matchesbroadcast of x, which every device loads in the plan" { "matches".into() } else { said.split(':').next().unwrap().into() }
     }
 
     #[test_case([SHAPE, "float32[2,4]"], "" => "unclear"; "another shape on one rank")]
@@ -325,7 +325,7 @@ begin 1 c10d::_allgather_base_(output_tensor=%4:float32[4,2]&3, input_tensor=%3)
             (k.to_string(), text)
         };
         let said = told(SYSTEM, &[log(0), log(1)]);
-        if said == "matchesbroadcast of w, of which every device loads its piece in the system. A rank gets 32 bytes, and in the system it loads 16" {
+        if said == "matchesbroadcast of w, of which every device loads its piece in the plan. A rank gets 32 bytes, and in the plan it loads 16" {
             "matches, 32 and 16 bytes".into()
         } else {
             said.split(':').next().unwrap().into()

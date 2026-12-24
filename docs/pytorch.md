@@ -13,8 +13,6 @@ different
 
 It finds, for example, a sum over the ranks that is missing or done twice, pieces that are joined in the wrong order, and a result that is used before `wait()`. PyTorch gives no error for any of these.
 
-The messages call the plan *the system*.
-
 You need [`moonlet`](install.md). The logs of this example are in the repository, so you can try it without PyTorch.
 
 ## What you write

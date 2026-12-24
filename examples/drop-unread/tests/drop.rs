@@ -7,7 +7,7 @@ fn compile(model: &str, passes: &Pipeline) -> System {
     let model = flatten(&File::parse(model).unwrap(), Options::default()).unwrap().0;
     let topology = Topology::parse("g", "level chip device\nlevel node = chip × 2  nvswitch bw=900\n").unwrap();
     let cx = Context::new("place f on G:\n  chip: h\n".parse().unwrap(), topology);
-    let Ir::System(s) = passes.run(&cx, model, None).unwrap().ir else { panic!("the last pass makes a system") };
+    let Ir::System(s) = passes.run(&cx, model, None).unwrap().ir else { panic!("the last pass makes a plan") };
     s
 }
 
@@ -30,5 +30,5 @@ fn unread_values_are_gone() {
 #[test]
 fn it_only_fits_after_lower() {
     let mut p = Pipeline::standard();
-    assert_eq!(p.insert_after("divide", DropUnread).unwrap_err().to_string(), "the pass drop-unread reads the system IR, but divide before it makes the divided IR");
+    assert_eq!(p.insert_after("divide", DropUnread).unwrap_err().to_string(), "the pass drop-unread reads the plan, but divide before it makes the divided IR");
 }

@@ -86,10 +86,10 @@ fn also_right(all: &[(&str, &str)]) {
 #[test_case(&[("yield t, n2", "yield t, n")], "chip:b3@1 | "; "it stays 0")]
 #[test_case(&[("x1[tok, u], n[] axis=tok", "x1[tok, u], n[] axis=u"), ("xl : {u:3}", "xk : {tok:3}"), ("    chip:b2", "    chip:b0: rename xk[tok] tok→u → xl : {u:3} f32 ^  after(chip:b1)\n    chip:b2"), ("after(chip:b1, chip:b3)", "after(chip:b0, chip:b3)")], "chip:b1@0 | "; "a column in the place of a row")]
 #[test_case(&[("lookup w1", "lookup x1")], "chip:b3@0 | "; "another table")]
-#[test_case(&[("r.l, q.l", "q.l, r.l")], "the system returns a, which is b in the model, but the model returns a"; "results in another order")]
+#[test_case(&[("r.l, q.l", "q.l, r.l")], "the plan returns a, which is b in the model, but the model returns a"; "results in another order")]
 #[test_case(&[("yield t", "yield d")], "chip:b3@1 | "; "another state is passed on")]
 #[test_case(&[("mul one[tok/l], r[u]", "mul one[tok/l], d[u]")], "chip:lp1 | chip:lp1: a is not a of the model: round 0 gives g_l0_s_mul here and g_l0_2 in the model"; "another value of each round")]
-#[test_case(&[("return last, a, b", "return last, b, a")], "the system returns b, which is b in the model, but the model returns a"; "returned in another order")]
+#[test_case(&[("return last, a, b", "return last, b, a")], "the plan returns b, which is b in the model, but the model returns a"; "returned in another order")]
 fn wrong(all: &[(&str, &str)], why: &str) {
     let message = found(MODEL, &changed(SYSTEM, all));
     assert!(message.contains(why) && !message.starts_with("unclear"), "{message}");
@@ -111,7 +111,7 @@ fn not_read(all: &[(&str, &str)]) {
 
 /// Four tokens, and rounds that make another axis or none, so that no type says how many rounds there have to be.
 #[test_case(4 => ""; "all")]
-#[test_case(3 => "the system returns last, which is g_l2_s in the model, but the model returns last"; "one is missing")]
+#[test_case(3 => "the plan returns last, which is g_l2_s in the model, but the model returns last"; "one is missing")]
 #[test_case(5 => "chip:e1@4 | chip:e1@4: lookup x1[tok, u], n@3[] axis=tok is not y_l0 of the model: it has axis=tok, index=4 here and axis=tok, index=0 in the model"; "one too many")]
 fn the_number_of_rounds(rounds: usize) -> String {
     let model = "g(s, x):\n  s = s + x\n  return s, s\n\nf(x : {tok:4, u:2}, s : {u}):\n  y = x * 1\n  last, all = repeat g over tok (s ; y)\n  return last\n";
@@ -156,7 +156,7 @@ fn the_number_of_results(rounds: usize, axis: &str) -> String {
 
 /// Two loops next to each other can use the same names, and the second goes on from the first.
 #[test_case("last1", "" ; "one after the other")]
-#[test_case("s", "the system returns last2, which is last1 in the model"; "both from the start")]
+#[test_case("s", "the plan returns last2, which is last1 in the model"; "both from the start")]
 fn two_loops_with_the_same_names(first: &str, why: &str) {
     let model = "g(s, x):\n  s = s + x\n  return s, silu(s)\n\nf(x : {tok:2, u:2}, s : {u}):\n  y = x * 1\n  last1, a = repeat g over tok (s ; y)\n  last2, b = repeat g over tok (last1 ; y)\n  return last2, a, b\n";
     let mut lines = String::from("  \
@@ -260,7 +260,7 @@ fn one_entry_of_all_rounds(model: &str) {
     }
     // the values of other rounds
     let wrong = found(model, &changed(ENTRIES_SYSTEM, &[("yield t, n,", "yield c, n,")]));
-    assert!(wrong.starts_with("chip:b") || wrong.starts_with("chip:e3 | ") || wrong.starts_with("the system returns last"), "{wrong}");
+    assert!(wrong.starts_with("chip:b") || wrong.starts_with("chip:e3 | ") || wrong.starts_with("the plan returns last"), "{wrong}");
 }
 
 /// Along another axis of the same size it is no round.

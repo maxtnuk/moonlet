@@ -1,6 +1,6 @@
 [package]
 name = "moonlet-follow"
-description = "Checks whether a run in another framework, such as PyTorch, does what a Moonlet system IR says"
+description = "Checks whether a run in another framework, such as PyTorch, does what a Moonlet plan says"
 readme = "README.md"
 keywords = ["ir", "pytorch", "tensor", "distributed", "verifier"]
 categories = ["compilers"]

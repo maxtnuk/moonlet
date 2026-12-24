@@ -36,7 +36,7 @@ def parts(value: Any) -> Iterable[tuple[list[str], Any]]:
 
 
 class Inputs:
-    """The weights and arguments that nothing has read yet, with their names in the system."""
+    """The weights and arguments that nothing has read yet, with their names in the plan."""
 
     def __init__(self, model: torch.nn.Module | None, names: Mapping[str, str]) -> None:
         self._model = model

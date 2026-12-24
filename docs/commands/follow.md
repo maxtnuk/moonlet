@@ -19,7 +19,7 @@ $ moonlet follow --help
 moonlet follow: whether a run in PyTorch did what a plan says
 
 usage:
-  moonlet follow <system file> <folder with logs> [--inputs <folder>]
+  moonlet follow <plan> <folder with logs> [--inputs <folder>]
 
   --inputs <folder>  the whole inputs, as .npy files: also compares the cells
 

@@ -51,8 +51,8 @@ $ moonlet show --help
 moonlet show: what every device does, why a line communicates, or what a model, topology or placement says
 
 usage:
-  moonlet show <system file or folder> [--device <number>] [--width <columns>]
-  moonlet show <system file or folder> <instruction> [--place <placement>] [--width <columns>]
+  moonlet show <plan or folder> [--device <number>] [--width <columns>]
+  moonlet show <plan or folder> <instruction> [--place <placement>] [--width <columns>]
   moonlet show <model, topology or placement>
   moonlet show <file or folder> --text
 

@@ -76,7 +76,7 @@ pub enum Error {
     NothingReturned,
     #[error("there is no such device; there are {devices}")]
     NoDevice { devices: usize },
-    #[error("this executable was built from another system: its fingerprint is {found}, expected is {expected}")]
+    #[error("this executable was built from another plan: its fingerprint is {found}, expected is {expected}")]
     OtherSystem { found: Fingerprint, expected: String },
     #[error("this executable is the program of other devices: {}", .runs.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(", "))]
     OtherDevices { runs: Vec<usize> },

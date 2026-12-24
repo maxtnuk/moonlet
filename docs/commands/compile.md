@@ -20,10 +20,10 @@ $ moonlet compile --help
 moonlet compile: a plan from a placement, and the model and topology that it names
 
 usage:
-  moonlet compile <placement> [-o <new system file>] [--print-after <pass>] … [--stop-after <pass>] [--loops] [--times] [--threads <number>] [--no-same]
+  moonlet compile <placement> [-o <new plan>] [--print-after <pass>] … [--stop-after <pass>] [--loops] [--times] [--threads <number>] [--no-same]
   moonlet compile --list-passes
 
-  -o <new system file>  where it goes; it is printed if this is left out
+  -o <new plan>         where it goes; it is printed if this is left out
   --print-after <pass>  also print the program after this pass, or after all
   --stop-after <pass>   give the program after this pass
   --loops               keep layers that are alike as a loop
@@ -53,7 +53,7 @@ conditions: logical IR → logical IR
 divide: logical IR → divided IR
 locate: divided IR → divided IR
 loops: divided IR → divided IR
-lower: divided IR → system IR
+lower: divided IR → plan
 ```
 
 - `conditions` writes the `where` of a `rename` as instructions.

@@ -1,6 +1,6 @@
 # moonlet-split
 
-From a system IR file to one program for each device, and back. Devices that do the same share a program. This crate works on texts; the command `moonlet split` writes the files.
+From a plan to one program for each device, and back. Devices that do the same share a program. This crate works on texts; the command `moonlet split` writes the files.
 
 ```rust
 let system = "\

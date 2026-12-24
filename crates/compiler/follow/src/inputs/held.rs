@@ -120,8 +120,8 @@ mod tests {
     #[test_case("%0:float32[3,4]&0", HALF => "matches"; "own rows")]
     #[test_case("%0:float32[4,3]&0", "mul(self=%0, other=0.5) -> %1:float32[4,3]&1 @ f.py:1\naten::t(self=%1) -> %9:float32[3,4]&1" => "matches"; "the axes the other way round")]
     #[test_case("%0:float32[3,4]&0 at [START,0]", HALF => "matches"; "where they begin")]
-    #[test_case("%0:float32[3,4]&0 at [0,0]", HALF => "different: the input x has the shape [3, 4], and [5, 4] in the system"; "both ranks from the first row on")]
-    #[test_case("%0:float32[2,4]&0", "mul(self=%0, other=0.5) -> %9:float32[2,4]&9" => "different: the input x has the shape [2, 4], and [5, 4] in the system"; "too few rows")]
+    #[test_case("%0:float32[3,4]&0 at [0,0]", HALF => "different: the input x has the shape [3, 4], and [5, 4] in the plan"; "both ranks from the first row on")]
+    #[test_case("%0:float32[2,4]&0", "mul(self=%0, other=0.5) -> %9:float32[2,4]&9" => "different: the input x has the shape [2, 4], and [5, 4] in the plan"; "too few rows")]
     #[test_case("%0:float32[3,4]&0", "mul(self=%0, other=0.25) -> %9:float32[3,4]&9" => with |s: String| assert!(s.starts_with("different: cell ["), "{s}"); "another number")]
     #[test_case("%0:float32[3,4]&0", "add(self=%0, other=0.5, alpha=1) -> %9:float32[3,4]&9" => with |s: String| assert!(s.starts_with("different: cell ["), "{s}"); "a number that the padding gets too")]
     fn rows_with_padding(input: &str, run: &str) -> String {
@@ -129,9 +129,9 @@ mod tests {
     }
 
     /// Only a `pad` of the input itself says so, and its axes can be as open as those of a `load`.
-    #[test_case("{t:5, h:4}", &["scale x[t, h] by=0.5 → a : {t:5, h:4}", "pad a axis=t 5→6 → y : {t:5▹6/chip, h:4}"], "%0:float32[3,4]&0", HALF => "different: the input x has the shape [3, 4], and [5, 4] in the system"; "a pad of something else")]
+    #[test_case("{t:5, h:4}", &["scale x[t, h] by=0.5 → a : {t:5, h:4}", "pad a axis=t 5→6 → y : {t:5▹6/chip, h:4}"], "%0:float32[3,4]&0", HALF => "different: the input x has the shape [3, 4], and [5, 4] in the plan"; "a pad of something else")]
     #[test_case("{t:5, h:3}", &["pad x axis=t 5→6 → p : {t:5▹6/chip, h:3}", "scale p[t/chip, h] by=0.5 → y : {t:5▹6/chip, h:3}"], "%0:float32[3,3]&0", "mul(self=%0, other=0.5) -> %9:float32[3,3]&9"
-        => "unclear: the input x has two axes of 3 cells, t and h, and the log does not say which is which. If they are in the order of the system, axes=[\"t\", \"h\"] says it, or [t, h] after the name in the names= of Log"; "two axes of 3 cells")]
+        => "unclear: the input x has two axes of 3 cells, t and h, and the log does not say which is which. If they are in the order of the plan, axes=[\"t\", \"h\"] says it, or [t, h] after the name in the names= of Log"; "two axes of 3 cells")]
     #[test_case("{t:5, h:4}", &["pad x axis=t 5→6 → p : {t:5▹6/chip, h:4}", "scale p[t/chip, h] by=0.5 → y : {t:5▹6/chip, h:4}"], "%0:float32[12]&0 axes t·h", "mul(self=%0, other=0.5) -> %9:float32[12]&9"
         => "unclear: the result is not y: the input x with padding along an axis that is no dimension of its own"; "two axes in one dimension")]
     fn others(load: &str, lines: &[&str], input: &str, run: &str) -> String {
@@ -141,10 +141,10 @@ mod tests {
     /// Every rank has all four rows, and the system gives it two of them.
     #[test_case("%0:float32[4,3]&0", "2 * RANK", "0.5" => "looks equal"; "its own rows")]
     #[test_case("%0:float32[4,3]&0 at [0,0]", "2 * RANK", "0.5" => "looks equal"; "its own rows, and the log says where the whole begins")]
-    #[test_case("%0:float32[4,3]&0", "0", "0.5" => "different: the result is another piece of y than in the system"; "both ranks the first rows")]
+    #[test_case("%0:float32[4,3]&0", "0", "0.5" => "different: the result is another piece of y than in the plan"; "both ranks the first rows")]
     #[test_case("%0:float32[4,3]&0", "2 * RANK", "0.25" => with |s: String| assert!(s.starts_with("different: "), "{s}"); "another number")]
-    #[test_case("%0:float32[4,3]&0 at [2,0]", "2 * RANK", "0.5" => "different: the input x has the shape [4, 3], and [2, 3] in the system"; "a tensor that begins elsewhere")]
-    #[test_case("%0:float32[5,3]&0", "2 * RANK", "0.5" => "different: the input x has the shape [5, 3], and [2, 3] in the system"; "neither the whole nor a piece")]
+    #[test_case("%0:float32[4,3]&0 at [2,0]", "2 * RANK", "0.5" => "different: the input x has the shape [4, 3], and [2, 3] in the plan"; "a tensor that begins elsewhere")]
+    #[test_case("%0:float32[5,3]&0", "2 * RANK", "0.5" => "different: the input x has the shape [5, 3], and [2, 3] in the plan"; "neither the whole nor a piece")]
     fn the_whole_input(input: &str, from: &str, by: &str) -> String {
         let system = System::parse("f", "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:4/chip, h:3} f32\n  chip:e1: scale x[t/chip, h] by=0.5 → y : {t:4/chip, h:3} f32  after(chip:ld1)\n  return y\n").unwrap();
         let log = |r: usize| {
@@ -169,7 +169,7 @@ mod tests {
 
     /// `max(x, 0)` as `x + max(-x, 0)`, of which only the cells say that it is the same.
     #[test_case("" => "looks equal"; "the same")]
-    #[test_case(" at [0,0]" => "different: the input x has the shape [3, 4], and [5, 4] in the system"; "rows of the other rank")]
+    #[test_case(" at [0,0]" => "different: the input x has the shape [3, 4], and [5, 4] in the plan"; "rows of the other rank")]
     fn cell_by_cell(at: &str) -> String {
         let system = system("{t:5, h:4}", &["pad x axis=t 5→6 → p : {t:5▹6/chip, h:4}", "clamp_min p[t/chip, h] by=0 → y : {t:5▹6/chip, h:4}"]);
         let run = "neg(self=%0) -> %1:float32[3,4]&1 @ f.py:1\naten::relu(self=%1) -> %2:float32[3,4]&2 @ f.py:1\naten::add(self=%0, other=%2, alpha=1) -> %9:float32[3,4]&9";

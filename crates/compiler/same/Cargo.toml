@@ -1,6 +1,6 @@
 [package]
 name = "moonlet-same"
-description = "Checks without running anything that a Moonlet system IR computes what its model says"
+description = "Checks without running anything that a Moonlet plan computes what its model says"
 readme = "README.md"
 keywords = ["ir", "compiler", "tensor", "distributed", "verifier"]
 categories = ["compilers"]

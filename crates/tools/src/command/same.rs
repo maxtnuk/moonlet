@@ -21,8 +21,8 @@ impl Command for Same {
     }
     fn usage(&self) -> &'static [&'static str] {
         &[
-            "<placement> <system file> [--assume <instruction>] …",
-            "<reference system file> <changed system file> (--inputs <folder> | --random <seed>[,<seed>…]) [--tolerance <number>]",
+            "<placement> <plan> [--assume <instruction>] …",
+            "<reference plan> <changed plan> (--inputs <folder> | --random <seed>[,<seed>…]) [--tolerance <number>]",
         ]
     }
     fn options(&self) -> &'static [Opt] {
@@ -40,17 +40,17 @@ With --assume it also prints what these instructions must compute for that.
 With two plans: both are run, so equal results are no proof. The answer is looks equal, different, nothing proven or not compared. The exit code is 0 only for looks equal. The last line is JSON."
     }
     fn run(&self, a: &Args) -> Result<bool, Error> {
-        let [first, file] = a.files(["placement or reference system file", "system file"])?;
+        let [first, file] = a.files(["placement or reference plan", "plan"])?;
         let (kind, second) = (Kind::of(first)?, Kind::of(file)?);
         let wrong = |why: String| Err(Error::Usage { why });
         // what the other way takes
         let (what, others): (_, &[&str]) = match kind {
             Kind::Placement => ("a placement", &["--inputs", "--random", "--tolerance"]),
-            Kind::System => ("two systems", &["--assume"]),
-            _ => return wrong(format!("{first} is {}. A placement or a system file comes first, and then the system file to compare with it", kind.name())),
+            Kind::System => ("two plans", &["--assume"]),
+            _ => return wrong(format!("{first} is {}. A placement or a plan comes first, and then the plan to compare with it", kind.name())),
         };
         if second != Kind::System {
-            return wrong(format!("{file} is {}, and not a system file. The system file to compare comes last", second.name()));
+            return wrong(format!("{file} is {}, and not a plan. The plan to compare comes last", second.name()));
         }
         if let Some(o) = others.iter().find(|o| a.given(o)) {
             return wrong(format!("{o} does not go with {what}: {}", if kind == Kind::Placement { "nothing is run" } else { "there is no model" }));
@@ -59,7 +59,7 @@ With two plans: both are run, so equal results are no proof. The answer is looks
             return with_model(first, file, a.all("--assume"));
         }
         if !a.given("--inputs") && !a.given("--random") {
-            return wrong("two systems are compared by running both. Say with which inputs: --random 1, or --inputs <folder>".to_string());
+            return wrong("two plans are compared by running both. Say with which inputs: --random 1, or --inputs <folder>".to_string());
         }
         let read = |t: &str| t.parse().ok().filter(|t| (0.0..1.0).contains(t)).ok_or_else(|| Error::Tolerance { given: t.to_string() });
         let tolerance = a.get("--tolerance").map(read).transpose()?;

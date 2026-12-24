@@ -7,7 +7,7 @@
 use moonlet::System;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let path = std::env::args().nth(1).ok_or("usage: inspect <system file>")?;
+    let path = std::env::args().nth(1).ok_or("usage: inspect <plan>")?;
     let text = std::fs::read_to_string(&path)?;
 
     let system = System::parse(&path, &text)?;

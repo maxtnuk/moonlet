@@ -24,10 +24,10 @@ impl Command for Run {
     }
     fn usage(&self) -> &'static [&'static str] {
         &[
-            "<system file or folder> --inputs <folder> --results <new folder> [--built <folder>] [--device-program <kind>=<file>] … [--record <new folder>] [--timeout <seconds>]",
-            "<system file or folder> --times (--inputs <folder> | --random <seed>) [--repeat <number>] [--results <new folder>]",
-            "<system file or folder> --inputs <folder> --results <folder> --device <number> --join <address> [--record <folder>] [--timeout <seconds>]",
-            "<system file or folder> --inputs <folder> --results <folder> --device <number> --replay <recording>",
+            "<plan or folder> --inputs <folder> --results <new folder> [--built <folder>] [--device-program <kind>=<file>] … [--record <new folder>] [--timeout <seconds>]",
+            "<plan or folder> --times (--inputs <folder> | --random <seed>) [--repeat <number>] [--results <new folder>]",
+            "<plan or folder> --inputs <folder> --results <folder> --device <number> --join <address> [--record <folder>] [--timeout <seconds>]",
+            "<plan or folder> --inputs <folder> --results <folder> --device <number> --replay <recording>",
         ]
     }
     fn options(&self) -> &'static [Opt] {
@@ -54,7 +54,7 @@ A folder is one that moonlet split wrote. A plan is split into a temporary folde
 Without --device it starts all devices, and puts the results together."
     }
     fn run(&self, a: &Args) -> Result<bool, Error> {
-        let [system] = a.files(["system file or folder"])?;
+        let [system] = a.files(["plan or folder"])?;
         if a.has(TIMES) {
             return times(system, a);
         }

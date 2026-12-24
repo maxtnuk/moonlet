@@ -22,8 +22,8 @@ impl Command for Show {
     }
     fn usage(&self) -> &'static [&'static str] {
         &[
-            "<system file or folder> [--device <number>] [--width <columns>]",
-            "<system file or folder> <instruction> [--place <placement>] [--width <columns>]",
+            "<plan or folder> [--device <number>] [--width <columns>]",
+            "<plan or folder> <instruction> [--place <placement>] [--width <columns>]",
             "<model, topology or placement>",
             "<file or folder> --text",
         ]
@@ -47,10 +47,10 @@ A model: one computation in each line. A topology: its levels, binaries and text
         let kind = Kind::of(file)?;
         let system = matches!(kind, Kind::System | Kind::Folder);
         let (what, fits): (&str, &[&str]) = match id {
-            Some(_) if !system => return Err(Error::Usage { why: format!("{file} is {}; only a system file or a folder of split has lines to ask about", kind.name()) }),
+            Some(_) if !system => return Err(Error::Usage { why: format!("{file} is {}; only a plan or a folder of split has lines to ask about", kind.name()) }),
             _ if a.has("--text") => ("--text", &["--text"]),
             Some(_) => ("one line", &["--place", "--width"]),
-            None if system => ("a whole system", &["--device", "--width"]),
+            None if system => ("a whole plan", &["--device", "--width"]),
             None => (kind.name(), &[]),
         };
         if let Some(o) = a.options().find(|o| !fits.contains(o)).or(id.filter(|_| a.has("--text"))) {

@@ -56,13 +56,13 @@ impl Command for Compile {
     }
     fn usage(&self) -> &'static [&'static str] {
         &[
-            "<placement> [-o <new system file>] [--print-after <pass>] … [--stop-after <pass>] [--loops] [--times] [--threads <number>] [--no-same]",
+            "<placement> [-o <new plan>] [--print-after <pass>] … [--stop-after <pass>] [--loops] [--times] [--threads <number>] [--no-same]",
             "--list-passes",
         ]
     }
     fn options(&self) -> &'static [Opt] {
         const { &[
-            Opt::value("-o", "new system file", "where it goes; it is printed if this is left out"),
+            Opt::value("-o", "new plan", "where it goes; it is printed if this is left out"),
             Opt::value("--print-after", "pass", "also print the program after this pass, or after all").many(),
             Opt::value("--stop-after", "pass", "give the program after this pass"),
             Opt::flag("--loops", "keep layers that are alike as a loop"),

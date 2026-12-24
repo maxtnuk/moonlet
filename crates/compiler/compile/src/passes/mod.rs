@@ -6,7 +6,7 @@
 //! | `divide` | logical IR | divided IR | Says what every device has of each value: the placement divides the inputs, and the rules of the instructions say the rest. |
 //! | `locate` | divided IR | divided IR | Says which devices have a value, and what they send, if every group of devices has its own layers. |
 //! | `loops` | divided IR | divided IR | Says which layers are written as a loop, if the context asks for loops. |
-//! | `lower` | divided IR | system IR | Writes the instructions, with their names, links and order. |
+//! | `lower` | divided IR | plan | Writes the instructions, with their names, links and order. |
 //!
 //! There is no pass for reading the placement: [`crate::Placement::bind`] makes a [`crate::Plan`] of it, which is no program, and `divide` begins
 //! with that. Padding is a part of `divide`, because an instruction can only be asked about pieces that have it already.

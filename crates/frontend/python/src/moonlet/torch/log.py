@@ -31,11 +31,11 @@ class Log(TorchDispatchMode):
     """Writes the log of this rank to a folder, which all ranks can share. The process group must be there, if there is one.
 
     With a `model`, its weights, its buffers and the arguments of its `forward` are the inputs, and what it returns is the result. Only what
-    the run reads is in the log. `names` says how the system calls them, such as `{"up_proj.weight": "up"}`, or `"up[ffn, hidden]"` with the
+    the run reads is in the log. `names` says how the plan calls them, such as `{"up_proj.weight": "up"}`, or `"up[ffn, hidden]"` with the
     axes of the tensor, which are needed if two of them have the same size, or if two are one dimension: `"q[heads·hd, hidden]"`. `{layer}` is any number: `"layers.{layer}.up.weight": "layers_up"`
-    is `layers_up@0` for layer 0, as in the system. Of a weight with several names, the one in `names` counts, or else the first.
+    is `layers_up@0` for layer 0, as in the plan. Of a weight with several names, the one in `names` counts, or else the first.
 
-    `ops` are functions that stand for one instruction of the system, whose inside is not compared: `{"delta_rule": chunk_gated_delta_rule}`
+    `ops` are functions that stand for one instruction of the plan, whose inside is not compared: `{"delta_rule": chunk_gated_delta_rule}`
     for a model with `op delta_rule query{*, tok, kd}, … -> {*, tok, vd}`. Its operands have the names of the arguments. If the sizes do not
     say which axes the result has, it is `(chunk_gated_delta_rule, "[1, tok, heads·per, vd]")`. The answer is then `matches, if …`.
 
@@ -74,12 +74,12 @@ class Log(TorchDispatchMode):
         self._patched: list[tuple[type, str, Any]] = []
 
     def input(self, name: str, tensor: torch.Tensor, start: Sequence[int] | None = None, axes: Sequence[str] | None = None) -> None:
-        """Say that `tensor` is the input `name` of the system, or the piece of it that begins at the cell `start`.
+        """Say that `tensor` is the input `name` of the plan, or the piece of it that begins at the cell `start`.
 
-        `axes` are the names of its axes, if they are not in the order of the system, and `"heads·hd"` for two in one dimension; `start` is in
+        `axes` are the names of its axes, if they are not in the order of the plan, and `"heads·hd"` for two in one dimension; `start` is in
         the order of `tensor`.
 
-        Without `start`, `moonlet follow` takes it for the piece that the system gives this rank, and says that this is a condition of its
+        Without `start`, `moonlet follow` takes it for the piece that the plan gives this rank, and says that this is a condition of its
         answer. Without `axes` too, it finds the axes by their sizes, and asks for `axes` if two have the same.
 
         Of a `DTensor`, this is about the piece of this rank. The `DTensor` says itself where that begins, and its axes are found by their sizes.
@@ -113,9 +113,9 @@ class Log(TorchDispatchMode):
         return True
 
     def result(self, tensor: torch.Tensor) -> None:
-        """Say that `tensor` is what the system returns, or the piece of it that this rank has.
+        """Say that `tensor` is what the plan returns, or the piece of it that this rank has.
 
-        If the system returns several values, call this once for each, in its order.
+        If the plan returns several values, call this once for each, in its order.
         """
         self._write(f"result {self._tensor(tensor)} @ {self._place()}")
 

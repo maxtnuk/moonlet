@@ -64,7 +64,7 @@ impl Pipeline {
     /// | `divide` | logical IR | divided IR | Says what every device has of each value: the placement divides the inputs, and the rules of the instructions say the rest. |
     /// | `locate` | divided IR | divided IR | Says which devices have a value, and what they send, if every group of devices has its own layers. |
     /// | `loops` | divided IR | divided IR | Says which layers are written as a loop, if the context asks for loops. |
-    /// | `lower` | divided IR | system IR | Writes the instructions, with their names, links and order. |
+    /// | `lower` | divided IR | plan | Writes the instructions, with their names, links and order. |
     ///
     /// A small program after every pass. The chips divide the inner axis of an mlp:
     ///

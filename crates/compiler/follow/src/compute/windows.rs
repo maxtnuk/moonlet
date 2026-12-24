@@ -61,7 +61,7 @@ impl Slide {
             Of::Largest => "the largest cells",
             Of::Mean(_) => "the mean",
         };
-        format!("{what} over windows of {} that were not found in the system", program.name(&self.x[0]))
+        format!("{what} over windows of {} that were not found in the plan", program.name(&self.x[0]))
     }
 }
 

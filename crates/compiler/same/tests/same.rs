@@ -60,9 +60,9 @@ fn what_the_compiler_makes(place: &str) {
 
 /// A model that returns two values, and a system that returns `all` of them.
 #[test_case("y, k", None; "in the order of the model")]
-#[test_case("k, y", Some("the system returns k, which is k in the model, but the model returns y"); "in another order")]
-#[test_case("y, w", Some("the system returns w, which is w in the model, but the model returns k"); "the second is another one")]
-#[test_case("y", Some("the system returns 1 values, but the model returns 2"); "one is missing")]
+#[test_case("k, y", Some("the plan returns k, which is k in the model, but the model returns y"); "in another order")]
+#[test_case("y, w", Some("the plan returns w, which is w in the model, but the model returns k"); "the second is another one")]
+#[test_case("y", Some("the plan returns 1 values, but the model returns 2"); "one is missing")]
 #[test_case("y, k.s", None; "the second in pieces")]
 fn several_results(all: &str, why: Option<&str>) {
     let model = flat("f(x : {t:8, h:4}, w : {t, h}):\n  k = x * w\n  y = silu(k)\n  return y, k\n");
@@ -91,8 +91,8 @@ const STACKED: &str = "layer(x : {h:4}, w : {h}):\n  return silu(x * w)\n\nf(x :
 #[test_case(["w[layer:3=0, h]", "w[layer:3=1, h]", "w[layer:3=2, h]"], "" => ""; "the layers in their order")]
 #[test_case(["w[layer:3=0, h]", "w[layer:3=2, h]", "w[layer:3=1, h]"], "" => "chip:l1: load w[layer:3=2, h] ← ext is not w@1 of the model: it has axis=layer, index=2 here and axis=layer, index=1 in the model"; "two layers in the place of each other")]
 #[test_case(["w[layer:3=0, h]", "w[layer:3=0, h]", "w[layer:3=2, h]"], "" => "chip:l1: load w[layer:3=0, h] ← ext is not w@1 of the model: it has axis=layer, index=0 here and axis=layer, index=1 in the model"; "a layer twice")]
-#[test_case(["w[layer:4=0, h]", "w[layer:4=1, h]", "w[layer:4=2, h]"], "" => "the system loads w : {layer:4, h:4} f32 ^, but the model has w : {layer:3, h:4} f32"; "an input with more layers")]
-#[test_case(["w[h, layer:3=0]", "w[h, layer:3=1]", "w[h, layer:3=2]"], "" => "the system loads w : {h:4, layer:3} f32 ^, but the model has w : {layer:3, h:4} f32"; "the axes in another order")]
+#[test_case(["w[layer:4=0, h]", "w[layer:4=1, h]", "w[layer:4=2, h]"], "" => "the plan loads w : {layer:4, h:4} f32 ^, but the model has w : {layer:3, h:4} f32"; "an input with more layers")]
+#[test_case(["w[h, layer:3=0]", "w[h, layer:3=1]", "w[h, layer:3=2]"], "" => "the plan loads w : {h:4, layer:3} f32 ^, but the model has w : {layer:3, h:4} f32"; "the axes in another order")]
 #[test_case([""; 3], "=l" => ""; "a loop")]
 #[test_case([""; 3], "=0" => "chip:l1@1: load w[layer:3=0, h] ← ext is not w@1 of the model: it has axis=layer, index=0 here and axis=layer, index=1 in the model"; "a loop that always reads the first")]
 fn entries_of_an_input(loads: [&str; 3], of_loop: &str) -> String {
@@ -165,7 +165,7 @@ fn a_result_that_is_not_added_up() {
 
 /// The value of the model, but not in its form.
 #[test_case("t:9▹10/chip" => None; "padding of the pieces")]
-#[test_case("t:9▹10" => Some("the system returns f as {t:9▹10} f32 ^, which still has its padding".into()); "padding of what is whole")]
+#[test_case("t:9▹10" => Some("the plan returns f as {t:9▹10} f32 ^, which still has its padding".into()); "padding of what is whole")]
 fn a_result_with_padding(axis: &str) -> Option<String> {
     let whole = if axis.ends_with("chip") { "" } else { " ^" };
     let read = if whole.is_empty() { "t/chip" } else { "t" };

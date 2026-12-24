@@ -211,7 +211,7 @@ impl Run<'_> {
         };
         let line = |x: &Exchange| x.moves == how.moves() && x.cells == cells && moved.iter().all(|(r, known)| known.iter().flatten().any(|p| p.of == x.of && within(&p.fixed, &x.pieces[*r])));
         let text = if let Some(e) = made.iter().flatten().find_map(|m| m.0.as_ref().err()) {
-            Some(format!("{} of something else than the system has: {}", how.name(), e.because(&places[0])))
+            Some(format!("{} of something else than the plan has: {}", how.name(), e.because(&places[0])))
         } else if let Some(k) = self.line(calls, line) {
             self.take(calls, k);
             let n = calls.len();
@@ -225,7 +225,7 @@ impl Run<'_> {
             // it can be one of several steps in the place of a line
             self.guessed = true;
             let name = moved[0].1.as_ref().map_or_else(|e| e.why.clone(), |p| self.program.name(&p[0]));
-            Some(format!("{} of {name}, for which the system has no {} over these ranks", how.name(), how.moves().name()))
+            Some(format!("{} of {name}, for which the plan has no {} over these ranks", how.name(), how.moves().name()))
         };
         if let Some(text) = text {
             calls.iter().zip(places).for_each(|(c, place)| self.say_of_value(false, c.0, place, text.clone()));

@@ -21,10 +21,10 @@ $ moonlet run --help
 moonlet run: a plan on this computer, with one process for each device; with --times, how long each line takes
 
 usage:
-  moonlet run <system file or folder> --inputs <folder> --results <new folder> [--built <folder>] [--device-program <kind>=<file>] … [--record <new folder>] [--timeout <seconds>]
-  moonlet run <system file or folder> --times (--inputs <folder> | --random <seed>) [--repeat <number>] [--results <new folder>]
-  moonlet run <system file or folder> --inputs <folder> --results <folder> --device <number> --join <address> [--record <folder>] [--timeout <seconds>]
-  moonlet run <system file or folder> --inputs <folder> --results <folder> --device <number> --replay <recording>
+  moonlet run <plan or folder> --inputs <folder> --results <new folder> [--built <folder>] [--device-program <kind>=<file>] … [--record <new folder>] [--timeout <seconds>]
+  moonlet run <plan or folder> --times (--inputs <folder> | --random <seed>) [--repeat <number>] [--results <new folder>]
+  moonlet run <plan or folder> --inputs <folder> --results <folder> --device <number> --join <address> [--record <folder>] [--timeout <seconds>]
+  moonlet run <plan or folder> --inputs <folder> --results <folder> --device <number> --replay <recording>
 
   --inputs <folder>               the whole inputs, as .npy files
   --results <new folder>          where the results go

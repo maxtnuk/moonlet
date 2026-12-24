@@ -56,7 +56,7 @@ const FORMULAS: &[Formula] = &[
     Formula { op: "var", is: "c = x - mean(x); mean(c * c)", when: |c| *c.arg("correction") == Arg::Number(0.0), elems: LARGE, note: None },
     Formula { op: "var", is: "c = x - mean(x); sum(c * c) / (n - correction)", when: ANY, elems: LARGE, note: None },
     Formula { op: "std", is: "sqrt(var(x))", when: ANY, elems: LARGE, note: None },
-    Formula { op: "_log_softmax", is: "log(softmax(x))", when: ANY, elems: LARGE, note: Some("log_softmax is the logarithm of a softmax in the system. That is minus infinity for a cell that is far less than the largest one, by about 100 in f32, and log_softmax gives the number") },
+    Formula { op: "_log_softmax", is: "log(softmax(x))", when: ANY, elems: LARGE, note: Some("log_softmax is the logarithm of a softmax in the plan. That is minus infinity for a cell that is far less than the largest one, by about 100 in f32, and log_softmax gives the number") },
     Formula { op: "linalg_vector_norm", is: "sqrt(sum(x * x))", when: |c| *c.arg("ord") == Arg::Number(2.0), elems: LARGE, note: None },
     Formula { op: "native_layer_norm", is: "c = x - mean(x); c / sqrt(mean(c * c) + eps) * weight? + bias?", when: ANY, elems: LARGE, note: None },
 ];
@@ -294,7 +294,7 @@ impl Computer<'_> {
         // it says more why the operand is not known
         let x = self.call.args.first()?.1.tensor()?;
         Some(Err(match (self.known(x), (self.step)(x)) {
-            (Ok(all), _) => self.lost(false, format!("{} of {}, of which the system does not have the formula that is known here", self.op(), self.program.name(&all[0]))),
+            (Ok(all), _) => self.lost(false, format!("{} of {}, of which the plan does not have the formula that is known here", self.op(), self.program.name(&all[0]))),
             (Err(e), None) if !e.told => Lost { proof: Proof::Open, ..e },
             _ => self.unknown(""),
         }))
@@ -330,7 +330,7 @@ impl Computer<'_> {
             let divides = all.iter().enumerate().filter(|(id, e)| e.op == "div" && e.reads[1] == p.of && e.elem == elem(&out.dtype) && self.program.is_one(e.reads[0]) && same_axes(*id));
             found.extend(divides.map(|(of, _)| Piece { of, ..p.clone() }));
         }
-        if found.is_empty() { Err(self.lost(false, format!("1 / {}, which the system does not compute", self.program.name(&x[0])))) } else { Ok(found) }
+        if found.is_empty() { Err(self.lost(false, format!("1 / {}, which the plan does not compute", self.program.name(&x[0])))) } else { Ok(found) }
     }
 
     /// `x` with a new dimension of one cell, as the system makes it for a `join`: ones along an axis of one cell, times x.

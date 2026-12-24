@@ -40,12 +40,12 @@ const ALL: [&dyn Command; 8] = [
 
 /// Commands and options that there were once, and what does the same now.
 const GONE: [(&str, Option<&str>, &str); 7] = [
-    ("why", None, "moonlet show <system file> <instruction>"),
+    ("why", None, "moonlet show <plan> <instruction>"),
     ("topo", None, "moonlet show <topology>, or moonlet check"),
     ("logical", None, "moonlet show <model>, or moonlet check; for --format, moonlet show <model> --text"),
     ("join", None, "moonlet show <folder> --text"),
-    ("compare", None, "moonlet same <reference system file> <changed system file> --random 1"),
-    ("time", None, "moonlet run <system file or folder> --times"),
+    ("compare", None, "moonlet same <reference plan> <changed plan> --random 1"),
+    ("time", None, "moonlet run <plan or folder> --times"),
     ("compile", Some("--check"), "moonlet show <placement>, or moonlet check"),
 ];
 
@@ -88,7 +88,7 @@ pub fn main(args: Vec<String>) -> ExitCode {
 fn commands() -> String {
     let mut s = String::from("usage: moonlet <command> …\n\n");
     table(&mut s, ALL.iter().map(|c| (c.name().to_string(), c.about())));
-    s + "\nmoonlet <command> --help says how to call it. A plan is a system file, .system.moonlet.\nThe exit code is 1 if a rule is broken or a text cannot be read, and 2 for wrong usage or file errors."
+    s + "\nmoonlet <command> --help says how to call it. A plan is a file `.system.moonlet`.\nThe exit code is 1 if a rule is broken or a text cannot be read, and 2 for wrong usage or file errors."
 }
 
 fn usage(c: &dyn Command) -> String {

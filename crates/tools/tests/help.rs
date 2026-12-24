@@ -27,7 +27,7 @@ fn every_command_says_how_to_call_it_and_nothing_of_the_others() {
     }
 }
 
-#[test_case(&["split"], "<system file> is missing"; "no file")]
+#[test_case(&["split"], "<plan> is missing"; "no file")]
 #[test_case(&["split", "a"], "-o is missing"; "a missing option")]
 #[test_case(&["split", "a", "-o"], "-o needs <new folder> after it"; "an option without its value")]
 #[test_case(&["split", "a", "b", "-o", "c"], "b is too much"; "too many files")]
@@ -50,7 +50,7 @@ fn an_unknown_command_lists_all() {
     assert!(commands().iter().all(|c| err.contains(&format!("\n  {c} "))), "{err}");
 }
 
-#[test_case(&["why", "a", "bus:ar1"], "there is no moonlet why any more. Use moonlet show <system file> <instruction>\n"; "a command")]
+#[test_case(&["why", "a", "bus:ar1"], "there is no moonlet why any more. Use moonlet show <plan> <instruction>\n"; "a command")]
 #[test_case(&["join"], "there is no moonlet join any more. Use moonlet show <folder> --text\n"; "without anything else")]
 #[test_case(&["compile", "a", "--check"], "there is no moonlet compile --check any more. Use moonlet show <placement>, or moonlet check\n"; "an option")]
 fn what_was_there_once_says_what_does_it_now(args: &[&str], says: &str) {

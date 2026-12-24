@@ -91,7 +91,7 @@ fn a_piece_that_is_not_said() {
     let inputs = example("examples/matmul-2-chips.inputs");
     let right = with_logs("follow-unsaid", None, unsaid);
     let (code, out, _) = moonlet(&["follow", &example(SYSTEM), &right]);
-    let taken = "matches, if the inputs have the cells that the system says\n  note: the run does not say which cells of W each rank has, and they are taken for those of the system. --inputs compares them\n";
+    let taken = "matches, if the inputs have the cells that the plan says\n  note: the run does not say which cells of W each rank has, and they are taken for those of the plan. --inputs compares them\n";
     assert_eq!((code, &out[..]), (1, taken));
     let (code, out, _) = moonlet(&["follow", &example(SYSTEM), &right, "--inputs", &inputs]);
     assert_eq!((code, &out[..]), (0, "matches\n"));

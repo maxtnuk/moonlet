@@ -112,7 +112,7 @@ impl Run<'_> {
             Err(e) => {
                 // a program can pack its values in another way for the way between the ranks
                 if !e.told {
-                    self.say_of_value(false, from.0, &place, format!("send of something else than the system has: {}", e.because(&place)));
+                    self.say_of_value(false, from.0, &place, format!("send of something else than the plan has: {}", e.because(&place)));
                 }
                 return Err(told(false));
             }
@@ -131,7 +131,7 @@ impl Run<'_> {
         });
         let Some(line) = line else {
             let place = self.ranks[from.0].started[from.1].call.place.clone();
-            return self.say_of_value(false, from.0, &place, format!("send of {} to rank {}, which the system does not do, or not so often", p.name(&given[0]), to.0));
+            return self.say_of_value(false, from.0, &place, format!("send of {} to rank {}, which the plan does not do, or not so often", p.name(&given[0]), to.0));
         };
         for (r, call) in [from, to] {
             self.ranks[r].done.insert(line);
@@ -218,7 +218,7 @@ program
 
     #[test_case(&[A, B], &[X, Y] => "matches"; "in one order")]
     #[test_case(&[B, A], &[Y, X] => "matches"; "in another order, on both")]
-    #[test_case(&[A, B], &[Y, X] => "different: rank 1, f.py:9: the result is not y: scale by=-1.0 of y, which the system does not compute"; "in two orders")]
+    #[test_case(&[A, B], &[Y, X] => "different: rank 1, f.py:9: the result is not y: scale by=-1.0 of y, which the plan does not compute"; "in two orders")]
     #[test_case(&[&A.replace("tag=0", "tag=5"), B], &[&X.replace("tag=0", "tag=5"), Y] => "matches"; "with tags")]
     #[test_case(&[&A.replace("tag=0", "tag=5"), B], &[Y, &X.replace("tag=0", "tag=5")] => "unclear: rank 1, f.py:0: which message of rank 0 this gets is not known: the tags are in another order than the messages, and not every library looks at them"; "tags in another order")]
     #[test_case(&[A, B], &[&X.replace("[4]", "[3]"), Y] => "different: rank 1, f.py:0: recv of f32[3] from rank 0, which sends f32[4] at f.py:0"; "another size")]
@@ -252,7 +252,7 @@ program
         let system = SYSTEM.replace("to=1", "to=2").replace("@chip:1", "@chip:2");
         let to = |c: &str| c.replace("dst=1", "dst=2");
         let runs = [INPUTS.to_string() + &calls(&[A, &to(A), &to(B)]), calls(&[X]), calls(&[X, Y]) + SUB];
-        assert_eq!(said(&system, runs), "unclear: rank 0, f.py:0: send of a to rank 1, which the system does not do, or not so often");
+        assert_eq!(said(&system, runs), "unclear: rank 0, f.py:0: send of a to rank 1, which the plan does not do, or not so often");
     }
 
     /// The numbers of the ranks are those within the group.
@@ -268,7 +268,7 @@ program
     #[test]
     fn an_input_of_another_device() {
         let runs = [INPUTS.to_string() + &calls(&[A, B]), calls(&[X, Y]) + SUB, "input a %0:float32[4]&0 at [0]\n".into()];
-        assert_eq!(said(SYSTEM, runs), "unclear: rank 2: the run reads a, which only other devices load in the system");
+        assert_eq!(said(SYSTEM, runs), "unclear: rank 2: the run reads a, which only other devices load in the plan");
         let log = |k: usize| (String::new(), format!("moonlet log 1\nrank {k} of 3\ninput a %0:float32[4]&0 at [0]\n"));
         let found = inputs(&moonlet::System::parse("f", SYSTEM).unwrap(), &[0, 1, 2].map(log), &moonlet::ops::known()).unwrap();
         assert_eq!(found.iter().map(|i| i.rank).collect::<Vec<_>>(), [0]);

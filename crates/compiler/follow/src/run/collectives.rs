@@ -155,7 +155,7 @@ impl<'a> Run<'a> {
             let all: Vec<_> = calls.iter().filter_map(|c| Some((c.0, of(c).call.place.clone(), of(c).given.clone().err()?))).collect();
             let proof = all.iter().map(|x| x.2.proof).min().expect("one of them is an error");
             for (r, place, e) in all.into_iter().filter(|x| !x.2.told) {
-                self.say_of_value(e.proof, r, &place, format!("{} of something else than the system has: {}", moves.name(), e.because(&place)));
+                self.say_of_value(e.proof, r, &place, format!("{} of something else than the plan has: {}", moves.name(), e.because(&place)));
             }
             return self.finish(calls, |place, _| Err(Lost { proof, ..told(place) }));
         }
@@ -180,7 +180,7 @@ impl<'a> Run<'a> {
                 let text = why.unwrap_or_else(|| {
                     if one {
                         let line = self.program.exchanges.iter().find(|x| x.moves == moves && given[0].iter().any(|g| g.of == x.of));
-                        let system = line.map_or(String::new(), |x| format!("; {} of the system is over the ranks {:?}", x.line, x.groups[ranks[0]]));
+                        let system = line.map_or(String::new(), |x| format!("; {} of the plan is over the ranks {:?}", x.line, x.groups[ranks[0]]));
                         return format!("{} of {} over the ranks {ranks:?}, which have different pieces of it{system}", moves.name(), names[0]);
                     }
                     let each: Vec<String> = calls.iter().zip(&names).map(|(c, n)| format!("rank {} gives {n} at {}", c.0, of(c).call.place)).collect();
@@ -268,7 +268,7 @@ impl<'a> Run<'a> {
         let parted = |x: &Exchange| all.iter().any(|a| (p.parted[a.of] || p.parted[x.of]) && p.look_equal(a.of, x.of) != Some(false));
         let guess = || p.exchanges.iter().enumerate().find(|(k, x)| x.moves == moves && group(x) && parted(x) && !self.ranks[ranks[0]].done.contains(k));
         if later.is_none() && !line.is_some_and(|(_, x)| group(x) && pieces(x)) && let Some((k, x)) = guess() {
-            let text = format!("{} of {}, which can be {} of the system: {} is made with cut or join", moves.name(), p.name(&given[0][0]), x.line, x.reads);
+            let text = format!("{} of {}, which can be {} of the plan: {} is made with cut or join", moves.name(), p.name(&given[0][0]), x.line, x.reads);
             self.guessed = true;
             for (r, place) in ranks.iter().zip(places) {
                 self.ranks[*r].done.insert(k);
@@ -278,11 +278,11 @@ impl<'a> Run<'a> {
         }
         let line = line.or(later.as_ref());
         let text = match line {
-            Some((_, x)) if later.is_some() => Some(format!("{} of {}, and of {} in the system, which is not the same formula", moves.name(), p.name(&given[0][0]), x.reads)),
-            None if lines().next().is_some() => Some(format!("{} of {} once more than in the system", moves.name(), p.name(&given[0][0]))),
-            None => Some(format!("{} of {}, which the system does not do", moves.name(), p.name(&given[0][0]))),
-            Some((_, x)) if !group(x) => Some(format!("{} is over the ranks {ranks:?}, and over {:?} in the system", x.line, x.groups[ranks[0]])),
-            Some((_, x)) if !pieces(x) => Some(format!("{} gets another piece of {} than in the system", x.line, x.reads)),
+            Some((_, x)) if later.is_some() => Some(format!("{} of {}, and of {} in the plan, which is not the same formula", moves.name(), p.name(&given[0][0]), x.reads)),
+            None if lines().next().is_some() => Some(format!("{} of {} once more than in the plan", moves.name(), p.name(&given[0][0]))),
+            None => Some(format!("{} of {}, which the plan does not do", moves.name(), p.name(&given[0][0]))),
+            Some((_, x)) if !group(x) => Some(format!("{} is over the ranks {ranks:?}, and over {:?} in the plan", x.line, x.groups[ranks[0]])),
+            Some((_, x)) if !pieces(x) => Some(format!("{} gets another piece of {} than in the plan", x.line, x.reads)),
             Some(_) => None,
         };
         // pieces of an axis that is padded are cut in another way if the run does not pad it

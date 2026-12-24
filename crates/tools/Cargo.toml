@@ -1,6 +1,6 @@
 [package]
 name = "moonlet-tools"
-description = "Command-line tools for Moonlet IR: check system IR files, split them into device programs, run, compare and time those"
+description = "Command-line tools for Moonlet IR: check plans, split them into device programs, run, compare and time those"
 readme = "README.md"
 keywords = ["ir", "compiler", "tensor", "distributed", "verifier"]
 categories = ["command-line-utilities", "compilers"]

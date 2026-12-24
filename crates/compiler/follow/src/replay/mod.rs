@@ -215,7 +215,7 @@ impl Replay<'_> {
         let (a, b) = (run.cells[k].0, want.cells[k].0);
         // small ones would look the same
         let (a, b) = if shown(a) == shown(b) || a.abs().max(b.abs()) < 0.01 { (format!("{a:.4e}"), format!("{b:.4e}")) } else { (shown(a), shown(b)) };
-        Verdict::Different(format!("cell {at:?} of {} is {a}, and {b} in the system", o.name))
+        Verdict::Different(format!("cell {at:?} of {} is {a}, and {b} in the plan", o.name))
     }
 
     fn of(&mut self, node: usize) -> Option<Cells> {
@@ -430,7 +430,7 @@ mod tests {
     #[test_case(&["clamp_max x[t] by=1000 → y : {t:6}"], &["abs(self=%0) -> %3:T[6]&3", "neg(self=%3) -> %4:T[6]&4", "maximum(self=%0, other=%4) -> %9:T[6]&9"], "near 1000"; "a bound")]
     fn other_sizes(lines: &[&str], run: &[&str], size: &str) {
         let said = alone("f32", lines, run);
-        assert!(said.starts_with("different: cell [") && said.contains(&format!("in the system, for random inputs {size}")), "{said}");
+        assert!(said.starts_with("different: cell [") && said.contains(&format!("in the plan, for random inputs {size}")), "{said}");
     }
 
     /// `abs(y) - 2 · relu(-y)` is `y`, which no rule here knows.
@@ -470,7 +470,7 @@ mod tests {
     #[test]
     fn what_is_said() {
         let said = alone("f32", &["maximum x[t], x[t] → y : {t:6}"], &["abs(self=%0) -> %3:T[6]&3", "neg(self=%3) -> %9:T[6]&9"]);
-        assert!(said.starts_with("different: cell [") && said.contains("] of y is -") && said.contains(" in the system, for random inputs"), "{said}");
+        assert!(said.starts_with("different: cell [") && said.contains("] of y is -") && said.contains(" in the plan, for random inputs"), "{said}");
     }
 
     const ABS: &str = "abs(self=%0) -> %9:T[6]&9";

@@ -85,13 +85,13 @@ fn a_line_of_a_folder() {
     assert_eq!((why("parts"), why("parts/system.moonlet")), (why("f.system.moonlet"), why("f.system.moonlet")));
 }
 
-#[test_case(&["show", "f.logical.moonlet", "bus:ar1"], "f.logical.moonlet is a model; only a system file or a folder of split has lines to ask about"; "a line of a model")]
+#[test_case(&["show", "f.logical.moonlet", "bus:ar1"], "f.logical.moonlet is a model; only a plan or a folder of split has lines to ask about"; "a line of a model")]
 #[test_case(&["show", "two.topo.moonlet", "--width", "90"], "--width does not go with a topology"; "a width for a topology")]
-#[test_case(&["show", "f.system.moonlet", "--place", "f.place.moonlet"], "--place does not go with a whole system"; "a placement without a line")]
+#[test_case(&["show", "f.system.moonlet", "--place", "f.place.moonlet"], "--place does not go with a whole plan"; "a placement without a line")]
 #[test_case(&["show", "f.system.moonlet", "nvswitch:ag1", "--device", "1"], "--device does not go with one line"; "a device and a line")]
 #[test_case(&["show", "f.system.moonlet", "--text", "--device", "1"], "--device does not go with --text"; "text of a device")]
 #[test_case(&["show", "f.system.moonlet", "nvswitch:ag1", "--text"], "nvswitch:ag1 does not go with --text"; "text of a line")]
-#[test_case(&["check", "f.logical.moonlet", "--memory"], "--memory is for a system file or a folder of split"; "memory of a model")]
+#[test_case(&["check", "f.logical.moonlet", "--memory"], "--memory is for a plan or a folder of split"; "memory of a model")]
 #[test_case(&["compile", "f.logical.moonlet"], "f.logical.moonlet is a model, and not a placement"; "compiling a model")]
 #[test_case(&["check", "parts/run.plan"], "run.plan: the end of the name must say what this is: .logical.moonlet for a model, "; "another file")]
 #[test_case(&["check", "nothing.system.moonlet"], "nothing.system.moonlet: No such file"; "no file")]

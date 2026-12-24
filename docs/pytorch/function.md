@@ -17,8 +17,8 @@ layer(x : {tok:8, hidden:4}, up : {h:6, hidden}, rate : {h}, down : {hidden, h})
   return y *[h] down
 $ moonlet compile examples/decayed-sum/two-chips.place.moonlet -o one-op.system.moonlet
 $ moonlet follow one-op.system.moonlet examples/decayed-sum/logs/right
-matches, if the inputs have the cells that the system says, and decayed_sum is what decayed computes
-  note: the run does not say which cells of down, rate, up each rank has, and they are taken for those of the system. --inputs compares them
+matches, if the inputs have the cells that the plan says, and decayed_sum is what decayed computes
+  note: the run does not say which cells of down, rate, up each rank has, and they are taken for those of the plan. --inputs compares them
   note: the inside of decayed (decayed.py:6) was not compared. It was called with x[tok, h], rate[h], and gave [tok, h]
 $ moonlet follow one-op.system.moonlet examples/decayed-sum/logs/no-reduce
 different

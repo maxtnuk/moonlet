@@ -509,7 +509,7 @@ fn executables_of_another_system_or_device_are_refused() {
     let (a, b, two) = (Case::new("hidden-chip"), Case::new("x-hidden-chip"), Case::new("there-and-back"));
     let built = [&a, &b, &two].map(|c| c.build());
     let e = a.run("out", &["--built", &built[1]]).unwrap_err();
-    assert!(e.contains("device 0: this executable was built from another system: its fingerprint is fnv1a64:"), "{e}");
+    assert!(e.contains("device 0: this executable was built from another plan: its fingerprint is fnv1a64:"), "{e}");
     assert!(!a.dir.join("out").exists());
 
     // started by hand, they notice it when they meet
@@ -519,7 +519,7 @@ fn executables_of_another_system_or_device_are_refused() {
     let mut other = b.device(1, true, "out");
     other.args(["--join", line.trim().strip_prefix("device 0 listens at ").unwrap()]);
     for (code, _, e) in [output(&mut other), { let o = host.wait_with_output().unwrap(); (o.status.code().unwrap(), String::new(), String::from_utf8(o.stderr).unwrap()) }] {
-        assert!(code == 1 && e.contains("device 1 runs a program of another system"), "{e}");
+        assert!(code == 1 && e.contains("device 1 runs a program of another plan"), "{e}");
     }
 
     // the programs of two devices exchanged
@@ -697,6 +697,6 @@ fn a_system_file_needs_no_split() {
     std::fs::write(c.path("m.logical.moonlet"), "f(x : {t:8}):\n  return silu(x)\n").unwrap();
     for args in [&["run", &c.path("m.logical.moonlet"), "--inputs", "i", "--results", "r"][..], &["build", &c.path("m.logical.moonlet"), "-o", "o"]] {
         let (code, _, err) = moonlet(args);
-        assert!(code == 2 && err.contains("m.logical.moonlet is a model, and not a system file or a folder of split"), "{err}");
+        assert!(code == 2 && err.contains("m.logical.moonlet is a model, and not a plan or a folder of split"), "{err}");
     }
 }

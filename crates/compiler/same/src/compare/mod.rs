@@ -72,13 +72,13 @@ impl<'a> Comparison<'a> {
         }
         let different = |message: String| Ok(Answer::Different(Difference { at: None, problem: Problem::error(self.model.function.site.pos, message) }));
         if self.system.returns.len() != self.model.returned.len() {
-            return different(format!("the system returns {} values, but the model returns {}", self.system.returns.len(), self.model.returned.len()));
+            return different(format!("the plan returns {} values, but the model returns {}", self.system.returns.len(), self.model.returned.len()));
         }
         let mut divided = vec![];
         for (name, (_, value)) in self.system.returns.iter().zip(&self.model.returned) {
             let Some(ty) = self.system.program.instrs.iter().flat_map(|p| p.instr.outs()).find(|v| v.name == *name).map(|v| &v.ty) else { continue };
             if let Some(why) = another_form(ty, value) {
-                return different(format!("the system returns {} as {ty}, {why}", value.name));
+                return different(format!("the plan returns {} as {ty}, {why}", value.name));
             }
             if ty.axes.iter().any(|a| !a.split.is_empty()) {
                 divided.push((name.clone(), ty.clone()));
@@ -210,7 +210,7 @@ impl<'a> Comparison<'a> {
         let name = source.base.as_str();
         let mut inputs = self.model.function.inputs.iter().map(|i| (i, i.whole.as_ref().unwrap_or(&i.value)));
         let Some((input, v)) = inputs.find(|(_, v)| v.name == name) else {
-            return Err(Problem::error(self.model.function.site.pos, format!("the system loads {source}, but the model has no input {name}")));
+            return Err(Problem::error(self.model.function.site.pos, format!("the plan loads {source}, but the model has no input {name}")));
         };
         let size = |axis: &str, n: Option<usize>| n.or_else(|| self.model.flat.bounds.iter().find(|(a, _)| a == axis).map(|x| x.1));
         let mut want: Vec<(String, Option<usize>)> = v.axes.iter().map(|(a, n)| (a.clone(), size(a, *n))).collect();
@@ -220,17 +220,17 @@ impl<'a> Comparison<'a> {
         if let Some(Layer::Number(l)) = source.layer {
             let layer = want.iter().position(|(a, _)| !have.iter().any(|(b, _)| a == b));
             let Some(layer) = layer.map(|k| want.remove(k)).filter(|(_, n)| n.is_none_or(|n| l < n)) else {
-                return Err(Problem::error(input.site.pos, format!("the system loads {source}, but the model has no entry {l} of {v}")));
+                return Err(Problem::error(input.site.pos, format!("the plan loads {source}, but the model has no entry {l} of {v}")));
             };
             id = self.exprs.add(Expr::select(whole, &layer.0, l, v.elem.to_string()));
         }
         for (axis, at) in entry {
             // the loops were written out
-            let Layer::Number(n) = at else { return Err(Problem::error(input.site.pos, format!("the system loads another entry of {source} in every round"))) };
+            let Layer::Number(n) = at else { return Err(Problem::error(input.site.pos, format!("the plan loads another entry of {source} in every round"))) };
             id = self.exprs.add(Expr::select(id, ty.axes[*axis].name.as_str(), *n, v.elem.to_string()));
         }
         if want != have || v.elem != ty.elem {
-            return Err(Problem::error(input.site.pos, format!("the system loads {source} : {ty}, but the model has {v}")));
+            return Err(Problem::error(input.site.pos, format!("the plan loads {source} : {ty}, but the model has {v}")));
         }
         Ok(id)
     }
@@ -264,7 +264,7 @@ impl<'a> Comparison<'a> {
             Some(p) => Difference { at: Some(p.at()), problem: self.explain(p, returned) },
             None => {
                 let (a, b) = (self.name(returned.id), self.name(returned.want));
-                Difference { at: None, problem: Problem::error(self.model.function.site.pos, format!("the system returns {}, which is {a} in the model, but the model returns {b}", returned.name)) }
+                Difference { at: None, problem: Problem::error(self.model.function.site.pos, format!("the plan returns {}, which is {a} in the model, but the model returns {b}", returned.name)) }
             }
         })
     }

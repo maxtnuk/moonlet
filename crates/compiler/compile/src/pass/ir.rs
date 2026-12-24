@@ -21,7 +21,7 @@ impl Display for Kind {
         f.write_str(match self {
             Kind::Logical => "logical IR",
             Kind::Divided => "divided IR",
-            Kind::System => "system IR",
+            Kind::System => "plan",
         })
     }
 }

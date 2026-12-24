@@ -19,7 +19,7 @@ impl Command for Split {
         "one program for each device"
     }
     fn usage(&self) -> &'static [&'static str] {
-        &["<system file> -o <new folder>"]
+        &["<plan> -o <new folder>"]
     }
     fn options(&self) -> &'static [Opt] {
         const { &[Opt::value("-o", "new folder", "where the programs go, with a copy of the plan, and run.plan, which says who runs what")] }
@@ -29,7 +29,7 @@ impl Command for Split {
 Devices that do the same share one program."
     }
     fn run(&self, a: &Args) -> Result<bool, Error> {
-        let ([file], out) = (a.files(["system file"])?, Path::new(a.need("-o")?));
+        let ([file], out) = (a.files(["plan"])?, Path::new(a.need("-o")?));
         if out.exists() {
             return Err(moonlet_device::Error::NotWritten { path: out.into() }.into());
         }
@@ -51,7 +51,7 @@ impl Command for Build {
         "an executable for each device; those that do the same share one"
     }
     fn usage(&self) -> &'static [&'static str] {
-        &["<system file or folder> -o <new folder> [--moonlet <folder>]"]
+        &["<plan or folder> -o <new folder> [--moonlet <folder>]"]
     }
     fn options(&self) -> &'static [Opt] {
         const { &[
@@ -64,7 +64,7 @@ impl Command for Build {
 It needs cargo and the source of Moonlet. moonlet run --built starts the executables."
     }
     fn run(&self, a: &Args) -> Result<bool, Error> {
-        let ([system], out) = (a.files(["system file or folder"])?, Path::new(a.need("-o")?));
+        let ([system], out) = (a.files(["plan or folder"])?, Path::new(a.need("-o")?));
         if out.exists() {
             return Err(moonlet_device::Error::NotWritten { path: out.into() }.into());
         }

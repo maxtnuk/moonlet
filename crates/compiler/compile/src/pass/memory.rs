@@ -13,7 +13,7 @@ impl Context {
     }
 }
 
-pub(crate) const HELP: &str = "a placement cannot bring values into another memory yet. Write copy lines into the system file, or leave out the compute line";
+pub(crate) const HELP: &str = "a placement cannot bring values into another memory yet. Write copy lines into the plan, or leave out the compute line";
 
 #[cfg(test)]
 mod tests {

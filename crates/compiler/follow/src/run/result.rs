@@ -23,7 +23,7 @@ impl<'a> Run<'a> {
         self.ranks[r].results += 1;
         // a program can say its only result several times
         let Some((id, name, ty)) = all.get(if all.len() == 1 { 0 } else { k }) else {
-            self.say(false, r, place, format!("this is result number {}, but the system returns {}", k + 1, all.len()));
+            self.say(false, r, place, format!("this is result number {}, but the plan returns {}", k + 1, all.len()));
             return Ok(());
         };
         let known = self.ranks[r].read(t, place, self.program, Reader::Result(*id));
@@ -45,7 +45,7 @@ impl<'a> Run<'a> {
         match known {
             // the names of several results can be in another order
             Err(_) if !sizes.as_flattened().contains(&cells(&t.shape)) => {
-                self.say(true, r, place, format!("the result has {} cells, and {name} has {} in the system", cells(&t.shape), cells(&kept)));
+                self.say(true, r, place, format!("the result has {} cells, and {name} has {} in the plan", cells(&t.shape), cells(&kept)));
             }
             Err(e) if e.told => open(self),
             Err(e) => {
@@ -55,10 +55,10 @@ impl<'a> Run<'a> {
             Ok(all) if all.iter().any(|p| p.same_but_for_single_cells(&bare)) => {}
             Ok(_) if padded => {
                 open(self);
-                self.say_of_value(false, r, place, format!("the result {name} is padded in the system, {ty}, so only its cells are compared"));
+                self.say_of_value(false, r, place, format!("the result {name} is padded in the plan, {ty}, so only its cells are compared"));
             }
             Ok(all) if all.iter().any(|p| p.joins_axes_of(&want)) => {
-                self.notes.insert(format!("the result has the shape {:?}, and {name} is {ty} in the system. The cells are in the same order", t.shape));
+                self.notes.insert(format!("the result has the shape {:?}, and {name} is {ty} in the plan. The cells are in the same order", t.shape));
             }
             // `flatten` and `view` keep the order, and a system has names for axes and not a shape
             Ok(all) if all.iter().any(|p| p.same_in_a_row(&want)) => self.say(false, r, place, format!("the result is {name} in another shape")),
@@ -66,9 +66,9 @@ impl<'a> Run<'a> {
                 let text = match all.iter().find(|p| p.of == *id) {
                     Some(p) if !p.sums.is_empty() => format!("the result is {}, before the ranks added up their parts", self.program.name(p)),
                     Some(p) if p.dims.iter().flatten().any(Digit::is_copy) => format!("the result is {name} with some of its cells repeated"),
-                    Some(p) if p.fixed != want.fixed => format!("the result is another piece of {name} than in the system"),
+                    Some(p) if p.fixed != want.fixed => format!("the result is another piece of {name} than in the plan"),
                     Some(_) => format!("the result is {name} with its cells in another order"),
-                    None => format!("the result is {}, and {name} in the system", self.program.name(&all[0])),
+                    None => format!("the result is {}, and {name} in the plan", self.program.name(&all[0])),
                 };
                 // the same numbers in a type that has all of them, which the system only makes larger at the end
                 let e = &self.program.whole.all()[*id];
@@ -120,10 +120,10 @@ mod tests {
 
     #[test_case(SAME => "matches"; "without the padding")]
     #[test_case(ZEROS => "matches"; "with zeros")]
-    #[test_case(&ZEROS.replace("value=0.0", "value=1.0") => "different: rank 0 1, f.py:2: cell [3, 1] of y is 1, and 0 in the system, for random inputs"; "with something else")]
-    #[test_case(&ZEROS.replace("0, 0, 0, 1", "0, 0, 1, 0") => "different: rank 0 1, f.py:2: cell [1, 0] of y is 1.4844, and -3.1406 in the system, for random inputs"; "in front")]
-    #[test_case(&ZEROS.replace("0, 1]", "0, 2]").replace("[4,2]", "[5,2]") => "different: rank 0 1, f.py:2: the result has 10 cells, and y has 6 in the system"; "too much")]
-    #[test_case(&ZEROS.replace("0, 1]", "0, -1]").replace("[4,2]", "[2,2]") => "different: rank 0 1, f.py:2: the result has 4 cells, and y has 6 in the system"; "too little")]
+    #[test_case(&ZEROS.replace("value=0.0", "value=1.0") => "different: rank 0 1, f.py:2: cell [3, 1] of y is 1, and 0 in the plan, for random inputs"; "with something else")]
+    #[test_case(&ZEROS.replace("0, 0, 0, 1", "0, 0, 1, 0") => "different: rank 0 1, f.py:2: cell [1, 0] of y is 1.4844, and -3.1406 in the plan, for random inputs"; "in front")]
+    #[test_case(&ZEROS.replace("0, 1]", "0, 2]").replace("[4,2]", "[5,2]") => "different: rank 0 1, f.py:2: the result has 10 cells, and y has 6 in the plan"; "too much")]
+    #[test_case(&ZEROS.replace("0, 1]", "0, -1]").replace("[4,2]", "[2,2]") => "different: rank 0 1, f.py:2: the result has 4 cells, and y has 6 in the plan"; "too little")]
     fn a_result_that_is_padded(run: &str) -> String {
         let said = padded("{tok:3▹4, h:2} f32 ^", [run, run]);
         if said.contains("cell") { said.split("; ").next().unwrap().to_string() } else { said.split(':').next().unwrap().to_string() }
@@ -140,7 +140,7 @@ mod tests {
     /// The last lines of the system only put the axes of `y` in the order of the result: {h, tok} from {tok, h}, each of 2 cells for a device.
     #[test_case("aten::transpose(self=%1, dim0=0, dim1=1) -> %2:float32[2,2]&1 @ f.py:2\n", "2" => "matches"; "in the order of the system")]
     #[test_case("", "1" => "different: rank 0 1, f.py:3: the result is f with its cells in another order"; "as they were computed")]
-    #[test_case("aten::transpose(self=%0, dim0=0, dim1=1) -> %2:float32[2,2]&0 @ f.py:2\n", "2" => "different: rank 0 1, f.py:3: the result is x, and f in the system"; "another value")]
+    #[test_case("aten::transpose(self=%0, dim0=0, dim1=1) -> %2:float32[2,2]&0 @ f.py:2\n", "2" => "different: rank 0 1, f.py:3: the result is x, and f in the plan"; "another value")]
     fn a_result_in_another_order(turn: &str, last: &str) -> String {
         let lines = [
             "chip:ld1: load x ← ext → x : {tok:4/chip, h:2} f32",

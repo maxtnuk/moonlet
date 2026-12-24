@@ -47,7 +47,7 @@ pub enum TcpError {
     /// Device 0 waited in vain for these devices.
     #[error("these devices did not appear within {limit:?}: {}", .devices.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(", "))]
     Missing { devices: Vec<usize>, limit: Duration },
-    #[error("device {device} runs a program of another system: its fingerprint is {theirs}, here it is {here}")]
+    #[error("device {device} runs a program of another plan: its fingerprint is {theirs}, here it is {here}")]
     OtherSystem { device: usize, theirs: Fingerprint, here: Fingerprint },
     #[error("device {device} expects {theirs} devices, here there are {here}")]
     OtherCount { device: usize, theirs: usize, here: usize },

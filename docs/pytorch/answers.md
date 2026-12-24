@@ -13,7 +13,7 @@ different
   rank 0 1: never does nvswitch:ar1: all_reduce of mlp.p
 ```
 
-The lines below the answer say which ranks, and where in your file. The messages call the plan *the system*, as the name of the file does.
+The lines below the answer say which ranks, and where in your file.
 
 | Answer | What it means | Exit code |
 |---|---|---|

@@ -68,7 +68,7 @@ impl Program {
             let n = run.iter().filter(|(r, _)| r == s).count();
             let more = if lines.len() > 3 { format!(", and {} more", lines.len() - 2) } else { String::new() };
             let some = lines[..if lines.len() > 3 { 2 } else { lines.len() }].join(", ");
-            let text = || format!("{} of {} over the ranks {:?} is done {}, and {} in the system ({some}{more})", s.moves.name(), if s.cells == 1 { "1 cell".into() } else { format!("{} cells", s.cells) }, Vec::from_iter(&s.ranks), times(n), times(lines.len()));
+            let text = || format!("{} of {} over the ranks {:?} is done {}, and {} in the plan ({some}{more})", s.moves.name(), if s.cells == 1 { "1 cell".into() } else { format!("{} cells", s.cells) }, Vec::from_iter(&s.ranks), times(n), times(lines.len()));
             (n != lines.len()).then(|| (less && n < lines.len(), text()))
         });
         each.collect()
@@ -110,15 +110,15 @@ program
         unknown(5, of) + &reduce(0, 5)
     }
 
-    const ONCE: &str = "all_reduce of 6 cells over the ranks [0, 1] is done once, and 2 times in the system (nvswitch:ar1, nvswitch:ar2)";
+    const ONCE: &str = "all_reduce of 6 cells over the ranks [0, 1] is done once, and 2 times in the plan (nvswitch:ar1, nvswitch:ar2)";
 
-    const NEVER: &str = "all_reduce of 6 cells over the ranks [0, 1] is done never, and 2 times in the system (nvswitch:ar1, nvswitch:ar2)";
+    const NEVER: &str = "all_reduce of 6 cells over the ranks [0, 1] is done never, and 2 times in the plan (nvswitch:ar1, nvswitch:ar2)";
 
     /// The system returns `c` and `a`, in this order.
     #[test_case(&["result %5", "result %0"] => vec!["matches"]; "both")]
-    #[test_case(&["result %0", "result %5"] => vec!["unclear", "a, and c in the system", "c, and a in the system"]; "in another order")]
+    #[test_case(&["result %0", "result %5"] => vec!["unclear", "a, and c in the plan", "c, and a in the plan"]; "in another order")]
     #[test_case(&["result %5"] => vec!["unclear", "the log does not say which tensor is the result a"]; "one is missing")]
-    #[test_case(&["result %5", "result %0", "result %0"] => vec!["unclear", "this is result number 3, but the system returns 2"]; "one too many")]
+    #[test_case(&["result %5", "result %0", "result %0"] => vec!["unclear", "this is result number 3, but the plan returns 2"]; "one too many")]
     fn several_results(said: &[&str]) -> Vec<&'static str> {
         let system = SYSTEM.split_once("  chip:m2").unwrap().0.to_string() + "  return c, a\n";
         let log = |r: usize| {
@@ -132,7 +132,7 @@ program
             Answer::LooksEqual(all) => ("looks equal", format!("{all:?}")),
             Answer::Unclear(all) => ("unclear", format!("{all:?}")),
         };
-        let texts = ["a, and c in the system", "c, and a in the system", "the log does not say which tensor is the result a", "this is result number 3, but the system returns 2"];
+        let texts = ["a, and c in the plan", "c, and a in the plan", "the log does not say which tensor is the result a", "this is result number 3, but the plan returns 2"];
         std::iter::once(answer).chain(texts.into_iter().filter(|t| all.contains(t))).collect()
     }
 

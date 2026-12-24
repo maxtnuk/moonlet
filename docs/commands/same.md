@@ -18,8 +18,8 @@ $ moonlet same --help
 moonlet same: whether a plan computes what a model says, or what another plan does
 
 usage:
-  moonlet same <placement> <system file> [--assume <instruction>] …
-  moonlet same <reference system file> <changed system file> (--inputs <folder> | --random <seed>[,<seed>…]) [--tolerance <number>]
+  moonlet same <placement> <plan> [--assume <instruction>] …
+  moonlet same <reference plan> <changed plan> (--inputs <folder> | --random <seed>[,<seed>…]) [--tolerance <number>]
 
   --assume <instruction>  take the result of an instruction that the model does not have for the value of the model with that name
   --inputs <folder>       the whole inputs, as .npy files
