@@ -16,7 +16,7 @@ It reads all files in the folder that end in `.log`, one from each rank of one r
 
 ```console
 $ moonlet follow --help
-moonlet follow: whether a run in PyTorch did what a system file says
+moonlet follow: whether a run in PyTorch did what a plan says
 
 usage:
   moonlet follow <system file> <folder with logs> [--inputs <folder>]

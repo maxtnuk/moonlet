@@ -23,7 +23,7 @@ moonlet split: one program for each device
 usage:
   moonlet split <system file> -o <new folder>
 
-  -o <new folder>  where the programs go, with a copy of the system file and a plan of who runs what
+  -o <new folder>  where the programs go, with a copy of the plan, and run.plan, which says who runs what
 
 Devices that do the same share one program.
 ```

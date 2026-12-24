@@ -15,7 +15,7 @@ seed 1: looks equal
 
 ```console
 $ moonlet same --help
-moonlet same: whether a system computes what a model says, or what another system does
+moonlet same: whether a plan computes what a model says, or what another plan does
 
 usage:
   moonlet same <placement> <system file> [--assume <instruction>] …
@@ -28,7 +28,7 @@ usage:
 
 With a placement: compared with its model, without running anything. The answer is same, different or unclear, with the reason. The exit code is 0 only for same.
 With --assume it also prints what these instructions must compute for that.
-With two systems: both are run, so equal results are no proof. The answer is looks equal, different, nothing proven or not compared. The exit code is 0 only for looks equal. The last line is JSON.
+With two plans: both are run, so equal results are no proof. The answer is looks equal, different, nothing proven or not compared. The exit code is 0 only for looks equal. The last line is JSON.
 ```
 
 ## The answer for two plans

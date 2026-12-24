@@ -27,14 +27,14 @@ examples/matmul-2-chips-broken.system.moonlet: 4 instructions, 2 violations, 0 n
 
 ```console
 $ moonlet check --help
-moonlet check: whether files keep the rules: models, topologies, placements, systems, and folders of split
+moonlet check: whether files keep the rules: models, topologies, placements, plans, and folders of split
 
 usage:
   moonlet check <file or folder> … [--memory]
 
-  --memory  for a system, also what is in every memory when it is fullest
+  --memory  for a plan, also what is in every memory when it is fullest
 
-A system file must keep the rules of SPEC.md and print back unchanged. The programs of a folder must also make its system file.
+A plan must keep the rules of SPEC.md and print back unchanged. The programs of a folder must also make its plan.
 A placement is checked together with its model and topology. Some mistakes are only found by moonlet compile.
 The last line is JSON. The exit code is 1 if a rule is broken or a text cannot be read.
 ```

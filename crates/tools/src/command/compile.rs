@@ -52,7 +52,7 @@ impl Command for Compile {
         "compile"
     }
     fn about(&self) -> &'static str {
-        "a system file from a placement, and the model and topology that it names"
+        "a plan from a placement, and the model and topology that it names"
     }
     fn usage(&self) -> &'static [&'static str] {
         &[
