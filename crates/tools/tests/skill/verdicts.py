@@ -74,6 +74,40 @@ CASES = [
         "x_l0 and x_l1 exchanged: noticed",
     ),
     (
+        "a weight with two axes in one dimension",
+        "class Q(nn.Module):\n    def __init__(self): super().__init__(); self.q = nn.Linear(6, 8, bias=False)\n"
+        "    def forward(self, x): return self.q(x).view(5, 2, 4)\n"
+        "def example(): return Q(), torch.randn(5, 6)\nnames = {'q.weight': 'q[heads*hd, h]'}",
+        "f(x : {t:5, h:6}, q : {heads:2, hd:4, h}):\n  return x *[h] q\n",
+        0,
+        "the same as the module",
+    ),
+    (
+        "two axes in one dimension in the wrong order",
+        "def f(x, q): return (x @ q.T).view(5, 2, 4)\ndef example(): return f, (torch.randn(5, 6), torch.randn(8, 6))\n"
+        "names = {'q': 'q[hd·heads, h]'}",
+        "f(x : {t:5, h:6}, q : {heads:2, hd:4, h}):\n  return x *[h] q\n",
+        1,
+        "DIFFERENT",
+    ),
+    (
+        "two axes in one dimension that have other sizes",
+        "def f(x, q): return (x @ q.T).view(5, 2, 4)\ndef example(): return f, (torch.randn(5, 6), torch.randn(8, 6))\n"
+        "names = {'q': 'q[heads·hd, h]'}",
+        "f(x : {t:5, h:6}, q : {heads:2, hd:3, h}):\n  return x *[h] q\n",
+        2,
+        "names: q has the shape [8, 6] and the axes [heads·hd, h], and q of the model is {heads:2, hd:3, h:6}",
+    ),
+    (
+        "a stack of weights with two axes in one dimension",
+        "def f(x, q):\n    for w in q: x = x + (x @ w.T).view(5, 2, 3).flatten(1)\n    return x\n"
+        "def example(): return f, (torch.randn(5, 6), torch.randn(4, 6, 6))\nnames = {'q': 'q[layer, heads·hd, h]'}",
+        "one(x, q):\n  return x + flatten(x *[h] q, heads, hd -> h)\n\n"
+        "f(x : {t:5, h:6}, q : {layer:4, heads:2, hd:3, h}):\n  return repeat one over layer (x, q)\n",
+        0,
+        "the same as the module",
+    ),
+    (
         "equal cells at the edge of a topk",
         "def f(x): return x.round().topk(2, -1).indices\ndef example(): return f, torch.randn(9, 9)",
         "f(x : {t:9, h:9}):\n  v, i = topk(x, over=h, k=b:2)\n  return i\n",

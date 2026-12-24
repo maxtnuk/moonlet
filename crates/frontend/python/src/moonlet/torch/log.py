@@ -12,6 +12,8 @@ import torch
 import torch.distributed as dist
 from torch.utils._python_dispatch import TorchDispatchMode, _disable_current_modes
 
+from moonlet._log_names import dimension
+
 from . import shards
 from .inputs import KINDS, Inputs, parts, save
 from .tensors import Tensors
@@ -29,7 +31,7 @@ class Log(TorchDispatchMode):
 
     With a `model`, its weights, its buffers and the arguments of its `forward` are the inputs, and what it returns is the result. Only what
     the run reads is in the log. `names` says how the system calls them, such as `{"up_proj.weight": "up"}`, or `"up[ffn, hidden]"` with the
-    axes of the tensor, which are needed if two of them have the same size. `{layer}` is any number: `"layers.{layer}.up.weight": "layers_up"`
+    axes of the tensor, which are needed if two of them have the same size, or if two are one dimension: `"q[heads·hd, hidden]"`. `{layer}` is any number: `"layers.{layer}.up.weight": "layers_up"`
     is `layers_up@0` for layer 0, as in the system. Of a weight with several names, the one in `names` counts, or else the first.
 
     One log is one call. The log changes nothing that the model computes or sends, and takes its hooks away at the end.
@@ -66,7 +68,8 @@ class Log(TorchDispatchMode):
     def input(self, name: str, tensor: torch.Tensor, start: Sequence[int] | None = None, axes: Sequence[str] | None = None) -> None:
         """Say that `tensor` is the input `name` of the system, or the piece of it that begins at the cell `start`.
 
-        `axes` are the names of its axes, if they are not in the order of the system; `start` is in the order of `tensor`.
+        `axes` are the names of its axes, if they are not in the order of the system, and `"heads·hd"` for two in one dimension; `start` is in
+        the order of `tensor`.
 
         Without `start`, `moonlet follow` takes it for the piece that the system gives this rank, and says that this is a condition of its
         answer. Without `axes` too, it finds the axes by their sizes, and asks for `axes` if two have the same.
@@ -79,6 +82,7 @@ class Log(TorchDispatchMode):
             if isinstance(own, str):
                 raise ValueError(f"the piece that this rank has of {name} cannot be said: {own}")
             place = own
+        axes = None if axes is None else [dimension(a) for a in axes]
         tensor = shards.mine(tensor)
         self._inputs.take(tensor)
         self._write_input(name, tensor, place, axes)

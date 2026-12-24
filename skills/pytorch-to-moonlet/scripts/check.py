@@ -33,6 +33,7 @@ import importlib.util
 import inspect
 import itertools
 import linecache
+import math
 import os
 import re
 import shutil
@@ -334,10 +335,22 @@ def stored(name, x, kind):
     return y
 
 
+def apart(x, axes, sizes):
+    """A tensor whose names say `heads·hd` for a dimension, with a dimension for each axis. As it is, if they do not fit."""
+    names = [d.split("·") for d in axes]
+    if len(names) != x.ndim or all(len(d) == 1 for d in names):
+        return x, axes
+    shape = [[int(n) if (n := str(sizes.get(a))).isdigit() else 0 for a in d] if len(d) > 1 else [size] for d, size in zip(names, x.shape)]
+    if [math.prod(d) for d in shape] != list(x.shape):
+        return x, axes
+    return x.reshape(sum(shape, [])), sum(names, [])
+
+
 def split(own, x, parts, axes):
     """A tensor that the model reads entry by entry, as `repeat` does. The axis of the entries is the one that a part does not have."""
     have = [n for n, _ in parts[0][1]]
     if axes is not None:
+        x, axes = apart(x, axes, dict(parts[0][1]))
         ways = [k for k, n in enumerate(axes) if n not in have] if len(axes) == x.ndim else []
         rest = [n for n in axes if n in have]
     else:
@@ -382,15 +395,17 @@ def assign(model, run, table):
                 continue
             used = True
             have, kind = model.inputs[name]
-            want = [n for n, _ in have]
+            want, y = [n for n, _ in have], x
+            if axes is not None:
+                y, axes = apart(x, axes, dict(have))
             if axes is None:
                 give(name, own[0], x)
-            elif sorted(axes) != sorted(want) or len(axes) != x.ndim:
+            elif sorted(axes) != sorted(want) or len(axes) != y.ndim:
                 raise Stop(
                     f"names: {own[0]} has the shape {list(x.shape)} and the axes [{', '.join(axes)}], and {name} of the model is {shown(have, kind)}"
                 )
             else:
-                give(name, own[0], x.transpose([axes.index(n) for n in want]))
+                give(name, own[0], y.transpose([axes.index(n) for n in want]))
         if not used:
             left.append((own[0], x.shape))
     missing = [f"  {n} : {shown(*s)}" for n, s in model.inputs.items() if n not in found]

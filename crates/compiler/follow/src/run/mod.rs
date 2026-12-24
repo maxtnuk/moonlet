@@ -490,6 +490,22 @@ program
         told(system, &[("0".into(), format!("moonlet log 1\nrank 0 of 1\ninput w %0:float32[4,4]&0{axes}\naten::silu(self=%0) -> %1:float32[4,4]&1 @ f.py:1\nresult %1 @ f.py:1\nfinished\n"))])
     }
 
+    /// `w` is {h:H, d:D, k:3}, and has one dimension for `h` and `d` in the run, which takes them apart. Both orders have the shape H·D × 3.
+    #[test_case([2, 4], "" => "unclear: rank 0: the input w has the shape [8, 3], and [2, 4, 3] in the system. If neighbouring axes are one dimension there, [h·d, k] after the name in the names= of Log says it"; "not said")]
+    #[test_case([2, 4], " axes h·d,k" => "matches"; "said")]
+    #[test_case([2, 4], " axes h*d,k" => "matches"; "said with a star")]
+    #[test_case([2, 4], " axes d·h,k" => "different"; "the wrong order")]
+    #[test_case([4, 4], " axes h·d,k" => "matches"; "axes of one size")]
+    #[test_case([4, 4], " axes d·h,k" => "different"; "axes of one size in the wrong order")]
+    #[test_case([2, 4], " axes h,k" => "different: rank 0: the input w has the axes h, d, k in the system, and h, k in the run"; "one is missing")]
+    fn two_axes_in_one(sizes: [usize; 2], axes: &str) -> String {
+        let ([h, d], n) = (sizes, sizes[0] * sizes[1]);
+        let ty = format!("{{h:{h}, d:{d}, k:3}} f32");
+        let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load w ← ext → w : {ty}\n  chip:e1: silu w[h, d, k] → y : {ty}  after(chip:ld1)\n  return y\n");
+        let said = told(&system, &[("0".into(), format!("moonlet log 1\nrank 0 of 1\ninput w %0:float32[{n},3]&0{axes}\naten::view(self=%0, size=[{h}, {d}, 3]) -> %1:float32[{h},{d},3]&0 @ f.py:1\naten::silu(self=%1) -> %2:float32[{h},{d},3]&2 @ f.py:2\nresult %2 @ f.py:3\nfinished\n"))]);
+        if said.contains("rank 0:") { said } else { said.split(':').next().unwrap().to_string() }
+    }
+
     /// The system loads `x` and `w`, which have the same shape.
     #[test_case("x %0:float32[4]&0", "w %1:float32[4]&1" => "matches"; "two tensors")]
     #[test_case("x %0:float32[4]&0", "x %1:float32[4]&1" => "unclear: rank 0: the log gives the name x to two tensors; rank 0: the log does not say which tensor is the input w, or the run does not read it"; "two tensors with one name")]
