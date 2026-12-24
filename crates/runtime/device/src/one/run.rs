@@ -74,35 +74,40 @@ impl Part<'_> {
         }
         let results = match from {
             Others::Replay(recording) => program(&mut Replay::open(recording, self.source, device)?).map_err(Error::Program)?,
-            Others::Join(at) => {
-                let run = Run { source: self.source, devices: self.devices };
-                let mut net = if device == 0 {
-                    let host = Host::bind(*at)?;
-                    println!("{LISTENS}{}", host.address()?);
-                    host.meet(run, folders.limit)?
-                } else {
-                    Tcp::join(*at, run, device, folders.limit)?
-                };
-                match &folders.record {
-                    None => program(&mut net).map_err(Error::Program)?,
-                    Some(recording) => {
-                        let mut net = Record::new(net, recording, self.source, device)?;
-                        let results = program(&mut net).map_err(Error::Program)?;
-                        net.finish()?;
-                        results
-                    }
-                }
-            }
+            Others::Join(at) => self.together(*at, folders, program)?,
         };
         if results.len() != self.returns.len() {
             return Err(Error::Results { found: results.len(), expected: self.returns.len() });
         }
+        self.write(&results, &files, folders)
+    }
+
+    /// Meets the other devices at this address first.
+    fn together(&self, at: SocketAddr, folders: &Folders, program: impl FnOnce(&mut dyn Transport) -> Result<Vec<Tensor>, Reason>) -> Result<Vec<Tensor>, Error> {
+        let run = Run { source: self.source, devices: self.devices };
+        let mut net = if self.device == 0 {
+            let host = Host::bind(at)?;
+            println!("{LISTENS}{}", host.address()?);
+            host.meet(run, folders.limit)?
+        } else {
+            Tcp::join(at, run, self.device, folders.limit)?
+        };
+        let Some(recording) = &folders.record else { return program(&mut net).map_err(Error::Program) };
+        let mut net = Record::new(net, recording, self.source, self.device)?;
+        let results = program(&mut net).map_err(Error::Program)?;
+        net.finish()?;
+        Ok(results)
+    }
+
+    /// Each piece to its file.
+    fn write(&self, results: &[Tensor], files: &[PathBuf], folders: &Folders) -> Result<(), Error> {
+        let device = self.device;
         if results.is_empty() {
             println!("device {device} returns nothing");
             return Ok(());
         }
         std::fs::create_dir_all(&folders.results).map_err(|error| Error::Io { path: folders.results.clone(), error })?;
-        for (((value, format), x), file) in self.returns.iter().zip(&results).zip(&files) {
+        for (((value, format), x), file) in self.returns.iter().zip(results).zip(files) {
             npy::write(file, x, format)?;
             println!("device {device}: {value} → {}", file.display());
         }
