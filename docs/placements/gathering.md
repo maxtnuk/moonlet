@@ -1,14 +1,9 @@
 # Values that the compiler gathers
 
-The files are in [`crates/compiler/compile/examples`](../../crates/compiler/compile/examples):
+`softmax` needs all of the axis that it goes along. If it is divided, [the compiler](../../crates/compiler/compile/examples/scores/scores.place.moonlet) gathers it, and says so with the bytes. In Python, [`plan.gathers`](../placements.md#if-the-compiler-gathers-something) has these notes, and nothing is printed. `moonlet compile` writes them on standard error:
 
 ```console
 $ cp -r crates/compiler/compile/examples placements && cd placements
-```
-
-`softmax` needs all of the axis that it goes along. If it is divided, [the compiler](../../crates/compiler/compile/examples/scores/scores.place.moonlet) gathers it, and `moonlet compile` says so on standard error, with the bytes. In Python nothing is printed, and `plan.gathers` has the same:
-
-```console
 $ moonlet compile scores -o scores.system.moonlet
 scores: model scores, topology one-node, placement scores
 scores/scores.logical.moonlet:4:10: note: scores: 'norm = softmax over hidden (x)' cannot read the pieces of x, so hidden is gathered over chip. Each chip receives 96 bytes and holds 192

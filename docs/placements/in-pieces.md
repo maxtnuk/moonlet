@@ -1,13 +1,13 @@
 # Compute in pieces, one after the other
 
-A line of a placement divides an axis over devices. With `time` in the place of the level, it is divided over time: every device computes one piece, then the next one.
+A line of a placement divides an axis over devices. With `time` in the place of the level, it is divided over time: every device computes one piece, then the next one. In Python this is `{"chip": "ffn", "time": "tok:2"}`, and [an example](../python/pieces.md) looks for a good number of pieces. In a file:
 
 ```console
 $ cp -r crates/compiler/compile/examples placements && cd placements
 $ printf 'place mlp on G:\n  chip: ffn\n  time: tok:2\n' > mlp/in-pieces.place.moonlet
 ```
 
-The number is that of the pieces. There can be one such line. A level with the name `time` stays possible, because a line about a level has no number after its axis.
+The number is that of the pieces. There can be one such line.
 
 ## To compute while another piece is on its way
 
@@ -46,7 +46,7 @@ pieces.html: open it in a browser
 - **0.95 ms**: without pieces, the chips wait for `pcie:ar1@0`.
 - **1.78 ms**: with four pieces, the chips wait only for the last one, `pcie:ar1_i3@1`.
 
-The lines are in the order in which they are done. A piece moves on by one communication in every turn, so about as many are begun at a time as there are communications on the way of one. More pieces are not always better: each of them pays the latency of the link again, and the time to begin its operations. [An example in Python](../python/pieces.md) looks for a good number.
+The lines are in the order in which they are done. A piece moves on by one communication in every turn, so about as many are begun at a time as there are communications on the way of one. More pieces are not always better: each of them pays the latency of the link again, and the time to begin its operations.
 
 Devices that do one line after the other gain nothing from it. Those of `moonlet run` do both at once only with [`--overlap`](../commands/run.md).
 

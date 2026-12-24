@@ -1,6 +1,6 @@
 # Write layers as a loop
 
-With `--loops`, a `repeat` is written once, as a loop ([SPEC 1.7](../../SPEC.md#17-loops-provisional)), and the file is shorter. There are three kinds, and a file can have all of them:
+With `moonlet compile --loops`, a `repeat` is written once, as a loop ([SPEC 1.7](../../SPEC.md#17-loops-provisional)), and the file is shorter. Python has no such option yet: save the model and the placement [as files](../files.md) for it. There are three kinds, and a file can have all of them:
 
 | `repeat` over | The line in the file | The tools |
 |---|---|---|
@@ -18,7 +18,7 @@ The layers have to be on the same devices. A placement that divides them over no
 chip:lp2: loop l:1..2 carry x@l=residual2@0.to1 → residual2@2 : {tok:4, hidden:16} f32 ^ @node:1  after(ib:sd1@0, chip:ld3, chip:ld4)
 ```
 
-Each round loads its own weights: `load w[layer:4=l, h]` reads layer `l` of the file `w.npy`. The files are the same with and without `--loops`. Written out again, which `moonlet split` does first, these are the same lines as without the option. Layers are written one by one, with a warning that says why, if a layer gives back what it gets, or if two `repeat`s read the same stack of weights. Layers that the logical file writes out one by one stay as they are.
+Each round loads its own weights: `load w[layer:4=l, h]` reads layer `l` of the file `w.npy`. The files are the same with and without `--loops`. Written out again, which `moonlet split` does first, these are the same lines as without the option. Layers are written one by one, with a warning that says why, if a layer gives back what it gets, or if two `repeat`s read the same stack of weights.
 
 ## Over tokens
 

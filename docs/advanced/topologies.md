@@ -1,6 +1,6 @@
 # Links and memories of a topology
 
-[Describe the devices](../topologies.md) has levels of equal groups, each joined by a switch. [The text of a topology](../files/topology.md) can say more:
+[Describe the devices](../topologies.md) has levels of equal groups, each joined by a switch. [The text of a topology](../files/topology.md) can say more, and Python cannot write these lines yet: `Topology.of(Path("my.topo.moonlet"))` reads them from a file.
 
 | Line | Meaning |
 |---|---|
