@@ -31,6 +31,17 @@ pub fn of_ranks(folder: &Path) -> Result<Vec<(String, String)>, Error> {
     logs(folder, is_log)
 }
 
+/// `rank0.trace.json` and so on, which `torch.profiler` writes, in the order of the ranks. `None` if there is none. If only some ranks have one, the
+/// page would look as if the others did nothing.
+pub fn traces(folder: &Path, ranks: usize) -> Result<Option<Vec<(String, String)>>, Error> {
+    let (there, missing): (Vec<PathBuf>, Vec<PathBuf>) = (0..ranks).map(|r| folder.join(format!("rank{r}.trace.json"))).partition(|p| p.exists());
+    match (&there[..], missing.first()) {
+        ([], _) => Ok(None),
+        ([one, ..], Some(missing)) => Err(Error::NoTrace { there: one.clone(), missing: missing.clone() }),
+        (all, None) => all.iter().map(|p| Ok((p.display().to_string(), read(p)?))).collect::<Result<_, _>>().map(Some),
+    }
+}
+
 /// The file with the cells that a rank had.
 pub fn cells(folder: &Path, rank: usize, input: &str) -> PathBuf {
     folder.join(format!("rank{rank}.{input}.npy"))

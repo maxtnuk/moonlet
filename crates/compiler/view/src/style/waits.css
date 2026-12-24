@@ -9,3 +9,7 @@ svg .keeps.frame { fill: none; stroke: var(--ink); stroke-width: 1.8; }
 .waits .why { background: var(--wash); border-radius: 6px; padding: 7px 10px; line-height: 1.8; }
 .waits .why button { font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; }
 .waits { color: var(--ink); }
+.ran { border-collapse: collapse; margin: 6px 0; }
+.ran th { font-weight: 400; color: var(--soft); text-align: left; }
+.ran th, .ran td { padding: 2px 18px 2px 0; }
+.waits .about { color: var(--soft); font-size: 13px; }

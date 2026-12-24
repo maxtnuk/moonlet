@@ -11,29 +11,34 @@
 use super::json::{Axis, Clock, Does, Found, Has, Level, Line, Plan, Run, Value};
 use super::modules::Modules;
 use super::paths::without_folders;
+use super::ran;
 use super::{html, Error, MOST};
 use moonlet::counted;
 use moonlet_follow::seen::{Along, Cells, Held, Seen, Step};
+use moonlet_follow::trace::Times;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// A step of a rank: the rank, and the number of the step.
-type At = (usize, usize);
+pub(super) type At = (usize, usize);
 
-/// One page for a run, from what its logs say. `file` is what the page calls it.
+/// One page for a run, from what its logs say, and from traces if there are times. `file` is what the page calls it.
 ///
 /// ```
 /// let log = "moonlet log 1\nrank 0 of 1\ninput x %0:float32[2]&0\naten::silu(self=%0) -> %1:float32[2]&1 @ f.py:3\nresult %1 @ f.py:4\nfinished\n";
 /// let seen = moonlet_follow::seen::seen(&[("rank0.log".into(), log.into())], &|_, _, _| None).unwrap();
-/// assert!(moonlet_view::run("my-run", &seen).unwrap().contains("What stands out"));
+/// assert!(moonlet_view::run("my-run", &seen, None).unwrap().contains("What stands out"));
 /// ```
-pub fn run(file: &str, seen: &Seen) -> Result<String, Error> {
+pub fn run(file: &str, seen: &Seen, times: Option<&Times>) -> Result<String, Error> {
     let lines = lines(seen);
     let modules = Modules::of(&seen.modules);
     if lines.len() > MOST {
         return Err(Error::LongRun { lines: lines.len(), most: MOST });
     }
     let ranks = seen.steps.len();
-    let clocks = [Clock { id: "order", speeds: None, overlap: true, hidden: None, exposed: None, spans: spans(&lines, &seen.steps) }];
+    let clock = |id, spans| Clock { id, speeds: None, overlap: true, hidden: None, exposed: None, spans };
+    let ran = times.map(|t| ran::Drawn::of(t, &seen.steps));
+    let mut clocks = vec![clock("order", spans(&lines, &seen.steps))];
+    clocks.extend(ran.iter().map(|ran| clock("trace", lines.iter().map(|l| ran.line(&l.steps)).collect())));
     let mut drawn = Drawn { steps: &seen.steps, values: vec![], places: HashMap::new(), named: HashMap::new() };
     let made: Vec<Vec<usize>> = lines.iter().map(|l| drawn.made(l)).collect();
     let makers: HashMap<usize, usize> = made.iter().enumerate().flat_map(|(k, all)| all.iter().map(move |v| (*v, k))).collect();
@@ -41,7 +46,7 @@ pub fn run(file: &str, seen: &Seen) -> Result<String, Error> {
     for (r, steps) in seen.steps.iter().enumerate() {
         steps.iter().filter(|s| s.what == RESULT).for_each(|s| drawn.reads(r, s, &mut returns));
     }
-    let mut times: HashMap<String, usize> = HashMap::new();
+    let mut called: HashMap<String, usize> = HashMap::new();
     let mut json: Vec<Line> = vec![];
     for (l, makes) in lines.iter().zip(made) {
         let step = drawn.step(l.steps[0]);
@@ -51,7 +56,7 @@ pub fn run(file: &str, seen: &Seen) -> Result<String, Error> {
         let op = op(step);
         let within = modules.around(l.steps.iter().filter_map(|(r, k)| Some((*r, seen.steps[*r][*k].module?))));
         let name = if step.place.is_empty() { op.to_string() } else { format!("{} {op}", step.place) };
-        let nth = times.entry(name.clone()).or_default();
+        let nth = called.entry(name.clone()).or_default();
         *nth += 1;
         let (does, lane) = match &step.shared {
             _ if l.is_load(&seen.steps) => (Does::Load, RANK),
@@ -91,7 +96,10 @@ pub fn run(file: &str, seen: &Seen) -> Result<String, Error> {
     if !types.is_empty() {
         unsaid.push(format!("how many bytes the tensors of {} have: they count as 0", types.into_iter().collect::<Vec<_>>().join(", ")));
     }
-    unsaid.push("when anything began or ended: the logs have the order and no times".into());
+    unsaid.push(match times {
+        None => "when anything began or ended: the logs have the order and no times",
+        Some(_) => "whether the program waits where nothing is computed: the time between two operations is also that of Python",
+    }.into());
     let plan = Plan {
         file,
         name: file.to_string(),
@@ -105,7 +113,7 @@ pub fn run(file: &str, seen: &Seen) -> Result<String, Error> {
         lines: json,
         clocks: &clocks,
         measured: None,
-        run: Some(Run { found: found(seen, &lines), unsaid, modules: modules.calls }),
+        run: Some(Run { found: found(seen, &lines), unsaid, trace: ran.map(|r| r.said), modules: modules.calls }),
     };
     let plans = [plan];
     let json = serde_json::to_string(&plans).expect("texts and numbers can be JSON");
@@ -237,7 +245,8 @@ fn found(seen: &Seen, lines: &[Together]) -> Vec<Found> {
     }).collect()
 }
 
-type Span = (f64, f64, Vec<usize>);
+/// Begin, end, and the ranks with these times.
+pub(super) type Span = (f64, f64, Vec<usize>);
 
 /// When each line is, if all but inputs and views take one step. A collective begins when the last rank of its group has come, and for each rank
 /// it lasts until that one has waited for it.

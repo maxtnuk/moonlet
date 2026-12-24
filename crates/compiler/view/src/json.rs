@@ -35,6 +35,9 @@ pub struct Plan<'a> {
 pub struct Run {
     pub found: Vec<Found>,
     pub unsaid: Vec<String>,
+    /// How the times were measured, if they were.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trace: Option<String>,
     /// The calls of modules, if the logs name them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub modules: Vec<Module>,

@@ -41,7 +41,8 @@ function plot(c, main) {
       shape(svg, 'text', { x: 12, y: y + 11.5 }, lane.name);
       // of a run, a part of the steps would look like a part of the time
       if (!D.run) shape(svg, 'text', { x: W, y: y + 11.5, 'text-anchor': 'end' }, percent(lane.busy / c.total));
-      if (lane.name === DEVICE && c.overlap) waiting(svg, c, r, lane, { x, y, cut, id });
+      if (lane.name === DEVICE && c.id === 'trace') between(svg, c, r, { x, y, cut, id });
+      else if (lane.name === DEVICE && c.overlap) waiting(svg, c, r, lane, { x, y, cut, id });
       thin += bars(svg, c, r, n, lane, { x, y, cut, spots });
       if (lane.name !== DEVICE) keeping(svg, c, n, lane, { x, y, cut, id });
       y += LANE;
@@ -63,6 +64,7 @@ function said(c) {
   const p = el('p', { className: 'said' });
   const from = {
     order: `Only the order is known. ${folded ? 'A bar that stands for many operations is as wide as one operation, so its width is not a time.' : 'Every line takes one step, so the width of a bar is not a time.'}${D.run ? '' : ' With the speeds of the devices (--constants) there are times.'}`,
+    trace: D.run?.trace,
     measured: `Measured: one run of ${c.runs}, on the CPU and the loopback network of one computer. Not the times of the hardware in the topology.`,
   }[c.id] ?? `Estimate, counted from the speeds in ${c.speeds}. Nobody measured it. Loading takes no time.` + (c.hidden === null ? '' : ` ${percent(c.hidden)} of the communication is hidden behind computing.`) + (c.overlap ? '' : ' Every device does one line after the other.');
   if (MANY && plan) return p.append(el('b', {}, c.id === 'order' ? `${c.total} steps` : time(c, c.total)), el('span', { className: 'from' }, c.hidden === null ? '' : `${percent(c.hidden)} of the communication is hidden behind computing.`)), p;

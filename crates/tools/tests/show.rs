@@ -482,6 +482,30 @@ fn a_page_of_a_run() {
     assert!(found.len() == 1 && found[0]["text"].as_str().unwrap().starts_with("matmul.py:27: all_reduce adds 2 copies of the same cells"), "{found:?}");
 }
 
+/// The traces are next to the logs. A page without times would look as if there were no traces.
+#[test_case(&[0, 1], "SILU", 0, ""; "with times")]
+#[test_case(&[], "SILU", 0, ""; "without")]
+#[test_case(&[1], "SILU", 1, "rank0.trace.json. For times, every rank needs a trace; without times, remove those that are there"; "only of one rank")]
+#[test_case(&[0, 1], "aten::relu", 1, "rank0.trace.json does not have the times of rank 0: line 4 of the log is aten::silu at f.py:3, and there the trace has aten::relu of [2]"; "of another run")]
+fn a_page_with_times(traces: &[usize], op: &str, code: i32, says: &str) {
+    let dir = folder(&format!("show-run-times-{}-{code}", traces.len()));
+    for r in 0..2 {
+        std::fs::write(dir.join(format!("rank{r}.log")), format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[2]&0\naten::silu(self=%0) -> %1:float32[2]&1 @ f.py:3\nfinished\n")).unwrap();
+    }
+    for r in traces {
+        let ran = serde_json::json!({"ph": "X", "cat": "cpu_op", "name": op.replace("SILU", "aten::silu"), "tid": 1, "ts": 5, "dur": 2, "args": {"Input Dims": [[2]], "Input type": ["float"]}});
+        std::fs::write(dir.join(format!("rank{r}.trace.json")), serde_json::json!({"record_shapes": 1, "distributedInfo": {"rank": r, "world_size": 2}, "traceEvents": [ran]}).to_string()).unwrap();
+    }
+    let page = dir.join("run.html");
+    let (found, out, err) = moonlet(&["show", s(&dir), "--html", s(&page)]);
+    assert!(found == code && (out + &err).contains(says), "{found}: {err}");
+    assert_eq!(page.exists(), code == 0);
+    if code == 0 {
+        let clocks = in_page(&std::fs::read_to_string(&page).unwrap())[0]["clocks"].as_array().unwrap().len();
+        assert_eq!(clocks, if traces.is_empty() { 1 } else { 2 });
+    }
+}
+
 /// The first number of `x` on rank 1, whose log says that it has the same cells as rank 0.
 #[test_case(1.0, 0; "the same")]
 #[test_case(2.0, 1; "another number")]

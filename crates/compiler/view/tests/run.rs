@@ -1,11 +1,12 @@
 //! Pages of runs, made from the text of logs. What the script draws is not tested here.
 
 use moonlet_follow::seen::seen;
+use moonlet_follow::trace::{Apart, Ran, Span, Times};
 use serde_json::{json, Value};
 use test_case::test_case;
 
 fn page(logs: &[(String, String)]) -> String {
-    moonlet_view::run("my-run", &seen(logs, &|_, _, _| None).unwrap()).unwrap()
+    moonlet_view::run("my-run", &seen(logs, &|_, _, _| None).unwrap(), None).unwrap()
 }
 
 fn parsed(page: &str) -> Value {
@@ -72,7 +73,11 @@ fn other_numbers_are_another_value() {
 
 /// The names of the lines, with their ranks and when they are.
 fn when(data: &Value) -> Vec<String> {
-    let (lines, spans) = (data["lines"].as_array().unwrap(), data["clocks"][0]["spans"].as_array().unwrap());
+    by(data, 0)
+}
+
+fn by(data: &Value, clock: usize) -> Vec<String> {
+    let (lines, spans) = (data["lines"].as_array().unwrap(), data["clocks"][clock]["spans"].as_array().unwrap());
     lines.iter().zip(spans).filter(|(l, _)| l["does"] != "load").map(|(l, s)| {
         let s: Vec<String> = s.as_array().unwrap().iter().map(|s| format!("{}-{} {}", s[0].as_f64().unwrap(), s[1].as_f64().unwrap(), s[2])).collect();
         format!("{} {}", l["at"].as_str().unwrap(), s.join(" "))
@@ -156,7 +161,7 @@ fn no_folders_of_an_error() {
 #[test]
 fn no_html_from_a_log() {
     let logs = [("rank0.log".to_string(), "moonlet log 1\nrank 0 of 1\ninput x %0:float32[2]&0\nstopped ValueError: <script>alert(1)</script>\n".to_string())];
-    let page = moonlet_view::run("<b>", &seen(&logs, &|_, _, _| None).unwrap()).unwrap();
+    let page = moonlet_view::run("<b>", &seen(&logs, &|_, _, _| None).unwrap(), None).unwrap();
     assert!(!page.contains("<script>alert") && !page.contains("<b>") && page.contains("&lt;script&gt;alert"), "{page}");
 }
 
@@ -176,4 +181,40 @@ fn names_of_views() {
 #[test_case(&format!("{MM}{SUM}").replace("result", &SUM.replace("result %2 @ f.py:5\n", "").replace("begin 0", "begin 1").replace("began 0", "began 1").replace("waited 0\n", "waited 1\nresult")) => json!([[4]]); "added twice")]
 fn the_line_that_stands_out(text: &str) -> Value {
     data(2, &format!("{INPUTS}{text}"))["run"]["found"].as_array().unwrap().iter().map(|f| f["lines"].clone()).collect()
+}
+
+/// Two inputs, `mm`, `t`, an `all_reduce` and the result, of which rank 1 is later by a second. In seconds: the call, the kernels, and the work.
+fn measured(kernels: bool, apart: Option<Apart>) -> Value {
+    let text = format!("{INPUTS}{MM}aten::t(self=%2) -> %3:float32[16,8]&2 @ f.py:3\n{SUM}");
+    let logs: Vec<_> = (0..2).map(|r| (format!("rank{r}.log"), format!("moonlet log 1\nrank {r} of 2\n{}finished\n", text.replace("FROM", &(2 * r).to_string())))).collect();
+    let of_rank = |r: i64| {
+        let span = |begin: i64, end: i64| Span { begin: (r + begin) * 1_000_000_000, end: (r + end) * 1_000_000_000 };
+        let ran = |called, on_gpu: Option<Span>, work| Some(Ran { called, kernels: on_gpu.filter(|_| kernels), work });
+        vec![None, None, ran(span(0, 2), Some(span(3, 5)), None), ran(span(2, 3), None, None), ran(span(4, 5), None, Some(span(6, 9))), None]
+    };
+    let times = Times { steps: vec![of_rank(0), of_rank(1)], apart };
+    parsed(&moonlet_view::run("my-run", &seen(&logs, &|_, _, _| None).unwrap(), Some(&times)).unwrap())
+}
+
+#[test]
+fn on_the_cpu_a_bar_is_the_call() {
+    let data = measured(false, None);
+    assert_eq!(by(&data, 1), ["f.py:3 mm 0-2 [0] 1-3 [1]", "f.py:3 t 2-3 [0] 3-4 [1]", "f.py:4 all_reduce 6-9 [0] 7-10 [1]"]);
+    assert_eq!(by(&data, 0)[0], "f.py:3 mm 0-1 [0,1]");
+}
+
+/// `t` has no kernel, and is where `mm` ends.
+#[test]
+fn on_a_gpu_a_bar_is_the_kernels() {
+    assert_eq!(by(&measured(true, None), 1), ["f.py:3 mm 3-5 [0] 4-6 [1]", "f.py:3 t 5-5 [0] 6-6 [1]", "f.py:4 all_reduce 6-9 [0] 7-10 [1]"]);
+}
+
+#[test_case(false, None => (true, false); "one clock")]
+#[test_case(true, Some(Apart::Hosts) => (false, true); "several clocks")]
+fn how_it_was_measured(kernels: bool, apart: Option<Apart>) -> (bool, bool) {
+    let data = measured(kernels, apart);
+    let said = data["run"]["trace"].as_str().unwrap();
+    assert!(said.contains("in another run of the program") && said.contains("kernels") == kernels, "{said}");
+    assert!(!data["run"]["unsaid"].to_string().contains("no times"));
+    (said.contains("taken for the same"), said.contains("cannot be compared: the ranks ran on several computers"))
 }
