@@ -34,42 +34,44 @@ impl Ready<'_> {
 
     /// The line itself, or those inside of it. Whether a line is supported is the same in every round.
     fn refused_line(&self, line: Line, around: Around, sized: bool) -> Vec<Unsupported> {
-        let Ready { program, device, backend, .. } = *self;
         let i = line.instr;
-        let supported = || -> Result<(), Reason> {
-            let values: Vec<_> = i.reads().into_iter().chain(i.outs().map(|o| &o.name)).filter_map(|v| around.values.get(v)).collect();
-            values.iter().try_for_each(|v| self.reachable(v))?;
-            if !sized && values.iter().flat_map(|v| &v.ty.axes).any(|a| a.size.bound().is_some()) {
-                return Ok(i.outs().try_for_each(|v| Format::on(backend, &v.ty).map(drop))?);
-            }
-            i.outs().try_for_each(|v| self.storable(v))?;
-            i.outs().try_for_each(|v| self.fits(v, around.machine))?;
-            match i.op.kind() {
-                Kind::Load { .. } => {
-                    whole_shape(&i.out.ty)?;
-                    around.machine.local_shape(&i.out.ty)?;
-                }
-                Kind::Send { .. } | Kind::Move { .. } => drop(line.group(self, around.values)?),
-                Kind::Loop { .. } => i.outs().try_for_each(|v| around.machine.local_shape(&v.ty).map(drop))?,
-                Kind::Collective(_) => {
-                    backend.exchange(&i.op)?.supports(&i.op)?;
-                    line.group(self, around.values)?;
-                }
-                Kind::Compute => {
-                    let c = Compute::line(around.machine, line.id.clone(), i, program.local(device)?, |v| around.values.get(v))?;
-                    if backend.backend().is_some() { backend.supports(&c)? } else { Stored::supports(backend, &c)? }
-                }
-            }
-            Ok(())
-        };
-        if let Err(reason) = supported() {
+        if let Err(reason) = self.supported(&line, around, sized) {
             return vec![Unsupported { line: line.id, instruction: i.op.mnemonic().to_string(), reason }];
         }
         let (Kind::Loop { rounds, .. }, Some(body)) = (i.op.kind(), i.bodies.first()) else { return vec![] };
         let (carried, machine) = (i.carried(), around.machine.in_round(&rounds.name, rounds.count, 0));
         let values = around.values.inside(i, &carried);
         let around = Around { machine: &machine, values: &values, ..around };
-        body.lines.iter().flat_map(|p| self.refused_line(Line::inside(program, p), around, sized)).collect()
+        body.lines.iter().flat_map(|p| self.refused_line(Line::inside(self.program, p), around, sized)).collect()
+    }
+
+    fn supported(&self, line: &Line, around: Around, sized: bool) -> Result<(), Reason> {
+        let Ready { program, device, backend, .. } = *self;
+        let i = line.instr;
+        let values: Vec<_> = i.reads().into_iter().chain(i.outs().map(|o| &o.name)).filter_map(|v| around.values.get(v)).collect();
+        values.iter().try_for_each(|v| self.reachable(v))?;
+        if !sized && values.iter().flat_map(|v| &v.ty.axes).any(|a| a.size.bound().is_some()) {
+            return Ok(i.outs().try_for_each(|v| Format::on(backend, &v.ty).map(drop))?);
+        }
+        i.outs().try_for_each(|v| self.storable(v))?;
+        i.outs().try_for_each(|v| self.fits(v, around.machine))?;
+        match i.op.kind() {
+            Kind::Load { .. } => {
+                whole_shape(&i.out.ty)?;
+                around.machine.local_shape(&i.out.ty)?;
+            }
+            Kind::Send { .. } | Kind::Move { .. } => drop(line.group(self, around.values)?),
+            Kind::Loop { .. } => i.outs().try_for_each(|v| around.machine.local_shape(&v.ty).map(drop))?,
+            Kind::Collective(_) => {
+                backend.exchange(&i.op)?.supports(&i.op)?;
+                line.group(self, around.values)?;
+            }
+            Kind::Compute => {
+                let c = Compute::line(around.machine, line.id.clone(), i, program.local(device)?, |v| around.values.get(v))?;
+                if backend.backend().is_some() { backend.supports(&c)? } else { Stored::supports(backend, &c)? }
+            }
+        }
+        Ok(())
     }
 
     /// Whether the device has the memory that a value is in, or imitates it.
