@@ -30,7 +30,7 @@ The axis can also be [that of the tokens](tokens.md).
 | `f(x : {h}, w : {layer:4, h})` | `w.npy`, with all layers |
 | `f(x : {h}, p : W over layer)`, and `W` has `w : {h}` | `p_w@0.npy` to `p_w@3.npy`, one for each layer |
 
-A device reads only its own layers from `w.npy`. The file always has all of them, also if the model repeats only `layer[0..2]`.
+A device reads only its own layers from `w.npy`. The file always has all of them, also if the model repeats only `layer[0..2]`. The second row then needs only `p_w@0.npy` to `p_w@2.npy`. With layers in layers, the outer layer is the number after `@`: `p_w_l1@0.npy` is layer 1 inside of layer 0.
 
 ## In the output
 

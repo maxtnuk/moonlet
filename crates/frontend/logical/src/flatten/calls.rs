@@ -250,7 +250,7 @@ impl<'a> Checker<'a> {
         self.make_all(w, "", pos, made, reads, call).map(Some)
     }
 
-    /// Written out, each entry of a weight is an input with a file of its own, `p_w_l0`, and a loop must not ask for other files.
+    /// Written out, each entry of a weight is an input with a file of its own, `p_w@0`, and a loop must not ask for other files.
     fn own_entries(&mut self, input: &str, function: &Ident, pos: Pos) {
         self.warn(pos, format!("the layers of {function} are written one by one and not as a loop: {input} is an input of which single entries are read"));
     }

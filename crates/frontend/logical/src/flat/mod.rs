@@ -102,7 +102,7 @@ pub struct FlatInput {
     pub path: String,
     /// If it is only one entry of the weights at that path: which one.
     pub entry: Option<(String, usize)>,
-    /// The whole input that it is one entry of, if the function gets that directly and not in a group of weights. It has one file for all entries.
+    /// The whole input that it is one entry of. One that the function gets by itself has one file, `w`, and a weight in a group one for each entry, `p_w@1`.
     pub whole: Option<Value>,
     /// Of the input of the function that it is, or is a part of.
     pub site: Site,

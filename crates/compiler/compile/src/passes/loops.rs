@@ -80,6 +80,9 @@ impl Divided {
         if self.repeats().any(|other| other.makes != r.makes && other.entries().any(|v| r.has_entry(v))) {
             return Some("another repeat reads the same stack of inputs");
         }
+        if self.in_stacks().values().any(|(stack, _)| r.has_entry(*stack)) {
+            return Some("single entries of a weight are read outside of it too");
+        }
         let elsewhere = |v: ValueId| (0..r.layers).any(|l| self.loaded_by(v, Some(l)) != self.group(r, l));
         r.entries().any(elsewhere).then_some("an input that has an entry for every layer is on other devices than the layers")
     }
@@ -119,11 +122,13 @@ mod tests {
     }
 
     const TWICE: &str = "f(x : {t:8}, w : {layer:2, t}):\n  y = repeat g over layer (x ; w)\n  z = repeat g over layer (y ; w)\n  return z\n";
+    const SOME: &str = "dim layer:2\nparams P:\n  w : {t}\nf(x : {t:8}, p : P over layer):\n  y = repeat g over layer (x ; p.w)\n  return repeat g over layer[0..0] (y ; p.w)\n";
     const ONCE: &str = "f(x : {t:8}, w : {layer:2, t}):\n  return repeat g over layer (x ; w)\n";
 
     #[test_case("x * w", ONCE, &[None]; "a loop")]
     #[test_case("x", ONCE, &[Some("a layer gives back")]; "nothing is computed")]
     #[test_case("x * w", TWICE, &[Some("another repeat"), Some("another repeat")]; "a stack that two repeats read")]
+    #[test_case("x * w", SOME, &[Some("single entries of a weight")]; "a weight of which a layer is read outside of the repeat too")]
     #[test_case("x", TWICE, &[Some("a layer gives back"), Some("a layer gives back")]; "the first of two reasons")]
     fn why_not(body: &str, f: &str, want: &[Option<&str>]) {
         let cx = Context { loops: true, ..context(1, 2, "") };

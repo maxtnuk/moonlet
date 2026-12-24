@@ -47,6 +47,8 @@ pub(super) struct Linker<'a> {
     /// How the repeated functions are called.
     calls: HashMap<FunctionId, &'a Repeat>,
     loads: HashMap<ValueId, Loaded>,
+    /// See [`Divided::in_stacks`].
+    in_stacks: HashMap<ValueId, (ValueId, usize)>,
     known: &'a Instructions,
     /// How many instructions of a series come before those of this function: in other repeated functions, or for the inputs.
     before: HashMap<(FunctionId, Series), usize>,
@@ -63,7 +65,7 @@ impl<'a> Linker<'a> {
         let calls = ir.repeats().map(|r| (r.function, r)).collect();
         let (loads, padded) = Loaded::all(ir);
         let before = Linker::before(&templates, padded);
-        let mut l = Linker { ir, templates, leaf, known, calls, loads, before, sent: HashMap::new(), results: vec![], round: ir.plan.round() };
+        let mut l = Linker { ir, templates, leaf, known, calls, loads, in_stacks: ir.in_stacks(), before, sent: HashMap::new(), results: vec![], round: ir.plan.round() };
         l.results = l.templates[TOP].returned.iter().map(|s| l.origin(*s)).collect();
         l.find_sent();
         l

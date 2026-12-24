@@ -15,6 +15,7 @@ use crate::plan::shape::{Extent, Shape};
 use crate::plan::table::{AxisId, DigitId, FunctionId, Id, LevelId, Table, ValueId};
 use moonlet::{Name, Op, Type, ValueName};
 use moonlet_logical::flat::{self, Flat, FlatFunction};
+use std::collections::HashMap;
 
 /// The function that is placed. Only it has layers, and values of its own devices.
 pub(crate) const TOP: FunctionId = FunctionId::FIRST;
@@ -318,6 +319,13 @@ impl Divided {
     pub(crate) fn loaded_by(&self, v: ValueId, layer: Option<usize>) -> Option<usize> {
         let divided = self.stack(v).is_some_and(|axis| self.plan.divides_layers(axis));
         layer.filter(|_| divided).map_or(self.bodies[TOP].values[v].place.group, |l| self.plan.group(l))
+    }
+
+    /// The inputs that are an entry of another one, of which each layer of a repeat reads its own: the other one, and the layer. Both have the same file.
+    pub(crate) fn in_stacks(&self) -> HashMap<ValueId, (ValueId, usize)> {
+        let values = &self.plan.functions[TOP].values;
+        let stacks: HashMap<&str, ValueId> = self.repeats().flat_map(|r| r.entries()).map(|v| (values[v].name.as_str(), v)).collect();
+        values.ids().filter_map(|v| values[v].own_file.as_ref().and_then(|(name, layer)| Some((v, (*stacks.get(name.as_str())?, *layer))))).collect()
     }
 
     /// The axis of the layers, if each reads an entry of its own of this input.

@@ -160,7 +160,7 @@ impl<'a> Checker<'a> {
         for w in &b.inputs {
             for part in w.parts() {
                 let id = part.map_or(w.id, |(_, n)| w.entries[&n]);
-                inputs.push(FlatInput { value: value(id), path: w.path.clone(), entry: part.map(|(a, n)| (a.clone(), n)), whole: part.filter(|_| w.is_direct()).map(|_| value(w.id)), site: Site { pos: b.values[w.id].pos, ..Site::default() } });
+                inputs.push(FlatInput { value: value(id), path: w.path.clone(), entry: part.map(|(a, n)| (a.clone(), n)), whole: part.map(|_| value(w.id)), site: Site { pos: b.values[w.id].pos, ..Site::default() } });
             }
         }
         let pick = |ids: &[usize]| -> Vec<String> { ids.iter().map(|i| names[*i].clone()).collect() };

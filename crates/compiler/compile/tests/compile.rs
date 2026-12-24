@@ -810,10 +810,19 @@ fn cells_that_share_a_scale_stay_together(model: &str, lines: &str, want: &str) 
     assert!(e.contains(want), "{e}");
 }
 
+/// A line of the placement names the weight, and not one of its layers, which have no names of their own in the plan.
+#[test]
+fn a_layer_of_a_weight_has_no_name() {
+    let model = "dim layer:4, h:4\n\nparams W:\n  w : {h}\n\none(x, p : W):\n  return x * p.w\n\nf(x : {h}, p : W over layer):\n  return repeat one over layer[0..2] (x, p)\n";
+    let e = refused(four_chips(model, "  chip: p_w_l1.h\n"));
+    assert!(e.contains("f has no input p_w_l1"), "{e}");
+    assert!(system(four_chips(model, "  chip: p.w.h\n")).to_string().contains("load p_w@1 ← ext → p_w@1 : {h:4/chip}"));
+}
+
 /// Weights in a group have a file for each layer, as a program in PyTorch has a tensor for each. Only what the function gets by itself is one file.
 #[test_case("params W:\n  w : {h}\n\n", "p : W over layer", "layer (x, p)", "load p_w@1 ← ext → p_w@1 "; "a group for each layer")]
 #[test_case("params W:\n  w : {layer, h}\n\n", "p : W", "layer (x, p.w)", "load p_w@1 ← ext → p_w@1 "; "a weight with the axis of the layers")]
-#[test_case("params W:\n  w : {layer, h}\n\n", "p : W", "layer[0..2] (x, p.w)", "load p_w_l1 ← ext → p_w_l1 "; "a weight whose layers are written out")]
+#[test_case("params W:\n  w : {layer, h}\n\n", "p : W", "layer[0..2] (x, p.w)", "load p_w@1 ← ext → p_w@1 "; "a weight whose layers are written out")]
 #[test_case("", "w : {h, layer}", "layer (x, w)", "load w[h, layer:4=1] ← ext → w@1 "; "an input whose last axis is that of the layers")]
 fn files_of_layers(group: &str, input: &str, repeat: &str, line: &str) {
     let own = if input.contains("over") { "p.w" } else { "p" };
