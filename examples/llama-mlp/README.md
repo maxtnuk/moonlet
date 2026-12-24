@@ -1,6 +1,6 @@
 # From a PyTorch module to two chips
 
-The MLP of a Llama layer, `down(silu(gate x) * up x)`, small and with random weights. [Checking your PyTorch code](../../docs/pytorch.md) goes through this example step by step: the model, the two chips, the log of a run, and two mistakes. This page says what the files are and how to make them again.
+The MLP of a Llama layer, `down(silu(gate x) * up x)`, small and with random weights. The documentation goes through this example [step by step](../../docs/pytorch.md): the model, the two chips, the log of a run, and two mistakes. This page says what the files are and how to make them again.
 
 | File | What it is |
 |---|---|

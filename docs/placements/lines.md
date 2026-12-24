@@ -1,4 +1,4 @@
-# All kinds of lines
+# All lines of a placement
 
 After `use` and `place mlp on G:`, each line divides something:
 

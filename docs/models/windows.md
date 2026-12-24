@@ -1,4 +1,4 @@
-# Convolution and pooling
+# Write a convolution or a pooling
 
 Both are made of a `window`, and of what is done with it. This is a convolution of 3 × 3:
 

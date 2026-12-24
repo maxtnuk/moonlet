@@ -1,4 +1,4 @@
-# The plan
+# Read a plan
 
 A plan is what `moonlet compile` writes: one text file, `.system.moonlet`, that says for every device what it computes, which piece of each value it has, and where the devices communicate. The usage of the commands and the name of the file call it the system, and the specification calls the language the IR. You can write or change one by hand too. The exact rules are in the [specification](../SPEC.md).
 
@@ -47,9 +47,9 @@ binary    id     instruction                           name    type: sizes, and 
 
 | You want to know | Read |
 |---|---|
-| what `+chip`, `^` or `@node:0` means | [The state of a value](plan/states.md) |
-| what one device does, step by step | [What each device does](plan/devices.md) |
-| why there is an `all_reduce` | [Why a line communicates](plan/why.md) |
-| whether it fits into the memory | [Memory](plan/memory.md) |
+| what `+chip`, `^` or `@node:0` means | [States of a value](plan/states.md) |
+| what one device does, step by step | [See what each device does](plan/devices.md) |
+| why there is an `all_reduce` | [Find out why a line communicates](plan/why.md) |
+| whether it fits into the memory | [Memories in a plan](plan/memory.md) |
 | how a value is computed in several rounds | [Loops over pieces](plan/loops.md) |
 | whether the file is right | [`moonlet check`](commands/check.md) |

@@ -1,4 +1,4 @@
-# Moonlet
+# Overview
 
 Moonlet is a language for saying **how a model is divided over many devices**, with tools that check it.
 
@@ -37,18 +37,19 @@ The program forgot an `all_reduce`. PyTorch gave no error: the shapes are right,
 
 | You want to | Read |
 |---|---|
-| know if your PyTorch code for several devices is right | [Checking your PyTorch code](pytorch.md) |
-| write a PyTorch module as a model, or let an agent do it | [The skill `pytorch-to-moonlet`](../skills/pytorch-to-moonlet/SKILL.md) |
-| write down what a model computes | [Writing a model](models.md), or [in Python](python.md) |
-| copy something that is like your task | [Examples](examples.md) |
-| divide a new model, and see what that costs | [Getting started](getting-started.md), then [Writing a placement](placements.md) |
-| understand a plan, or a mark in it | [The plan](plan.md) |
-| run a plan on this computer | [Running a plan](running.md) |
-| know if a plan that you changed still computes the same | [Is it still the same?](comparing.md) |
+| know if your PyTorch code for several devices is right | [Check a PyTorch layer, step by step](pytorch.md) |
+| divide a new model, and see what that costs | [Getting started](getting-started.md), then [Write a placement](placements.md) |
+| write down what a model computes | [Write a model](models.md), or [in Python](python.md) |
+| write a PyTorch module as a model, or let an agent do it | The skill [`pytorch-to-moonlet`](../skills/pytorch-to-moonlet/SKILL.md) |
+| say which devices you have | [Describe the devices](topologies.md) |
+| understand a plan, or a mark in it | [Read a plan](plan.md) |
+| run a plan on this computer | [Run a plan](running.md) |
+| know if a plan that you changed still computes the same | [Check that a plan still computes the same](comparing.md) |
 | know what takes the time | [Measure the times](running/times.md), or [estimate it](cost.md) for other hardware |
-| add an instruction, a kind of device or a compiler pass | [Extending](extending.md) |
+| copy something that is like your task | [All examples](examples.md) |
+| add an instruction, a kind of device or a compiler pass | [What you can add](extending.md) |
 
-To look something up: models [as text](models/operations.md) or [in Python](python/operations.md), [cost](cost.md), the [commands](commands.md), and the [specification](../SPEC.md).
+To look something up: the operations of a model [as text](models/operations.md) or [in Python](python/operations.md), the [commands](commands.md), what does [not work yet](status.md), and the [specification](../SPEC.md).
 
 ## What it is made of
 

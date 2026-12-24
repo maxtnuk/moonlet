@@ -1,4 +1,4 @@
-# The pieces of the weights
+# Check the pieces of the weights
 
 In this run, both ranks took the *first* half of each weight. All shapes are right, and so is the communication:
 
@@ -39,3 +39,5 @@ The folder needs one file for each input of the plan: `inputs/gate.npy` for `loa
 - **The log needs the cells too:** `Log(folder, cells=True)`. An input whose cells were not written makes the answer `unclear`.
 - It is the same folder as for [`moonlet run`](../running.md).
 - The weights can be small and random. This is about the program that cuts them, and not about trained weights.
+
+Next: [Check every change in CI](ci.md).

@@ -1,4 +1,4 @@
-# Mistakes, and type checkers
+# Mistakes and type checkers in Python
 
 They are shown at the Python code, all that can be found at once. This is [`examples/mistakes.py`](../../crates/frontend/python/examples/mistakes.py):
 

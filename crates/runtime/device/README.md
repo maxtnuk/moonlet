@@ -47,5 +47,5 @@ let kc = all.read("kc")?;
 
 - From a text to its result: [`from-text.rs`](../../../examples/reduce-scatter/examples/from-text.rs).
 - With an instruction added: [`sort-top-k`](../../../examples/sort-top-k/src/main.rs).
-- When to use it: [Different kinds of devices](../../../docs/running/kinds.md).
-- The options: [`moonlet run`](../../../docs/commands/run.md). What happens if a device fails: [Devices that run together](../../../docs/running/devices.md).
+- When to use it: [Use different kinds of devices](../../../docs/running/kinds.md).
+- The options: [`moonlet run`](../../../docs/commands/run.md). What happens if a device fails: [Start the devices one by one](../../../docs/running/devices.md).

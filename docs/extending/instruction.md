@@ -1,4 +1,4 @@
-# An instruction
+# Add an instruction
 
 `sort` is not a standard instruction. To add one that every device computes alone, you write a definition of one line and a function in Rust. The example is the crate [`sort-top-k`](../../examples/sort-top-k). The tools need no change: they know an instruction only by its definition.
 

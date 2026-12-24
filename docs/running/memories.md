@@ -6,7 +6,7 @@ A value can be in [another memory](../plan/memory.md) than the default one, as `
 note: ordinary memory stands for scratch: the values are right, but sizes are not enforced and times are not real
 ```
 
-A [device program of your own](../extending/device.md) can really have several memories.
+To run with memories that are real, [write a device with several memories](../extending/memories.md). How a plan names them, and how to see whether they are large enough, is in [Memories in a plan](../plan/memory.md).
 
 ## Loops over pieces and tokens
 

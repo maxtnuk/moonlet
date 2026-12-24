@@ -1,4 +1,4 @@
-# Dividing attention
+# Divide attention as PyTorch does
 
 Attention is usually divided by heads. Which lines the placement needs depends on the axes of the weights.
 
@@ -21,3 +21,5 @@ chip: vs
 **In the log,** a weight like this has one dimension where a model with `head` and `hd` has two. Say so with [`names`](names.md): `"q_proj.weight": "q[head·hd, hidden]"`.
 
 All lines that a placement can have are on [one page](../placements/lines.md). An example with several ways to divide it, from the model to the cost, is [`examples/linear-attention`](../../examples/linear-attention/README.md).
+
+Next: [Record a run](record.md).

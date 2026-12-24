@@ -4,7 +4,7 @@ Says whether a run in PyTorch did what a system IR says. Every rank writes a log
 
 | What you want | Where |
 |---|---|
-| check your own program | [Checking your PyTorch code](../../../docs/pytorch.md) |
+| check your own program | [Check a PyTorch layer, step by step](../../../docs/pytorch.md) |
 | the options, the names of inputs, the format of the log | [`moonlet follow`](../../../docs/commands/follow.md) |
 | see whether an operation is known, and in which forms | [What is understood](#what-is-understood) |
 | know what an answer proves | [The answers](#the-answers) |
@@ -26,7 +26,7 @@ What a rank can do with the padding: [Pieces of several sizes](../../../docs/pyt
 
 ## What is understood
 
-[Operations that are known](../../../docs/pytorch/known.md) has all of them, and in which forms. [`formulas.rs`](src/compute/formulas.rs) has the table of the formulas.
+[PyTorch operations that are known](../../../docs/pytorch/known.md) has all of them, and in which forms. [`formulas.rs`](src/compute/formulas.rs) has the table of the formulas.
 
 ## The answers
 
@@ -63,7 +63,7 @@ If the result is still unknown after all this, it is computed cell by cell, over
 
 ### When it stays unclear
 
-[Why an answer is unclear](../../../docs/pytorch/unclear.md) has the list.
+[Reasons for an unclear answer](../../../docs/pytorch/unclear.md) has the list.
 
 ## In Rust
 

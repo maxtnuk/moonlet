@@ -1,4 +1,4 @@
-# Operations that are known
+# PyTorch operations that are known
 
 [`moonlet follow`](../commands/follow.md) follows a run operation by operation. If the plan has the line on the left, the run can do it as on the right, and the answer can still be `matches`. An operation that is not here is computed with small random inputs, if that is possible. The answer is then `looks equal` or `different`, and otherwise [`unclear`](answers.md#after-looks-equal-or-unclear).
 

@@ -42,7 +42,7 @@ different
   rank 0 1: never does nvswitch:ar1: all_reduce of mlp.p
 ```
 
-It names the line of the Python file, and the line of the plan that nobody did. [`moonlet show`](docs/plan/why.md) with the name of a line says why the plan has that line. [Checking your PyTorch code](docs/pytorch.md) goes through all of this step by step, up to a check in CI.
+It names the line of the Python file, and the line of the plan that nobody did. [`moonlet show`](docs/plan/why.md) with the name of a line says why the plan has that line. The pages about [your PyTorch code](docs/pytorch.md) go through all of this, up to a check in CI.
 
 ## Install
 
@@ -52,15 +52,17 @@ You need [Rust](https://rustup.rs) 1.100 or newer; `rustup` gets the right versi
 cargo install --locked --path crates/tools   # puts moonlet on your PATH
 ```
 
-[Installing](docs/install.md) says how to do without that, and what the Python package needs.
+[Install Moonlet](docs/install.md) says how to do without that, and what the Python package needs.
 
 ## Documentation
 
 **[The documentation](docs/README.md)** begins with an overview, and says what to read for what you want to do. The first pages for most people:
 
-- [Checking your PyTorch code](docs/pytorch.md), if you have a program for several devices
+- [Check a PyTorch layer, step by step](docs/pytorch.md), if you have a program for several devices
 - [Getting started](docs/getting-started.md), if you want to divide a new model
-- [The skill `pytorch-to-moonlet`](skills/pytorch-to-moonlet/SKILL.md), to write a PyTorch module as a model, or let an agent do it
+- [Read a plan](docs/plan.md), if you were given one
+- [All examples](docs/examples.md), to copy something that is like your task
+- the skill [`pytorch-to-moonlet`](skills/pytorch-to-moonlet/SKILL.md), to write a PyTorch module as a model, or let an agent do it
 
 It reads well on GitHub. `mdbook build` makes a book of it, with a table of contents and a search. The rules of the format are in the [specification](SPEC.md).
 

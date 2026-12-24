@@ -1,4 +1,4 @@
-# A communication instruction
+# Add a communication instruction
 
 `reduce_scatter` gives every device only its own piece of a sum:
 

@@ -21,5 +21,5 @@ let report = system.verify().unwrap();
 assert!(report.violations[0].to_string().contains("the output must be {tok:8/chip} f64"));
 ```
 
-- What the notation means: [The plan](../../docs/plan.md). The rules: [SPEC](../../SPEC.md).
-- A larger example: [Using the library](../../docs/extending/library.md). New instructions: [Extending](../../docs/extending/instruction.md).
+- What the notation means: [Read a plan](../../docs/plan.md). The rules: [SPEC](../../SPEC.md).
+- A larger example: [Use Moonlet as a library](../../docs/extending/library.md). New instructions: [Add an instruction](../../docs/extending/instruction.md).

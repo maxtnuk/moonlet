@@ -1,4 +1,4 @@
-# A backend with memory of its own
+# Write a backend with memory of its own
 
 A [`Backend`](backend.md) gets its inputs from the memory of the host and returns its results there. If the values are to stay in the memory of the device, as on a GPU, implement [`moonlet_runtime::Device`](../../crates/runtime/runtime/src/store/device.rs) instead. Its `open` gives a `Store`, the memory for one run:
 

@@ -42,7 +42,7 @@ mlp
   down : {hidden:4, ffn:16/chip} f32
 ```
 
-[What each device does](../plan/devices.md) and [Why a line communicates](../plan/why.md) explain the first two.
+Two pages explain the first two: [See what each device does](../plan/devices.md) and [Find out why a line communicates](../plan/why.md).
 
 ## Options
 

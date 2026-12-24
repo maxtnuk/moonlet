@@ -1,4 +1,4 @@
-# Writing a model in Python
+# Write a model in Python
 
 Write a model as Python functions over named axes, and get a [logical program](models.md): one text file with the whole model, before anyone thinks about devices. **Your functions are never run.** The package reads their source and evaluates it. Nothing is traced, so functions, names and loops over layers are still there in the text.
 
@@ -6,7 +6,7 @@ Write a model as Python functions over named axes, and get a [logical program](m
 pip install ./crates/frontend/python   # in the folder of the repository
 ```
 
-[Installing](install.md) says what it needs. The commands of these pages start in `crates/frontend/python`. This is [`examples/mlp.py`](../crates/frontend/python/examples/mlp.py):
+[Install Moonlet](install.md) says what it needs. The commands of these pages start in `crates/frontend/python`. This is [`examples/mlp.py`](../crates/frontend/python/examples/mlp.py):
 
 ```python
 from moonlet.model import build
@@ -57,12 +57,12 @@ A size that [differs from run to run](models/open-sizes.md) gets an upper bound:
 | You want to | Read |
 |---|---|
 | find how an operation is written | [All operations in Python](python/operations.md) |
-| repeat a layer, or choose with a setting | [Repeat a layer, and use settings](python/layers.md) |
+| repeat a layer, or choose with a setting | [Repeat a layer in Python, and use settings](python/layers.md) |
 | begin with a Transformer that is ready | [Layers that are ready](python/layers.md#layers-that-are-ready) |
-| choose element types | [Choose element types](python/types.md) |
-| use an operation that is not here | [Define an operation](python/own-operations.md) |
-| divide the model over devices | [Compile for several devices](python/compile.md) |
-| run it, one token after the other | [Run it for every token](python/run.md) |
-| understand a message, or use a type checker | [Mistakes, and type checkers](python/mistakes.md) |
-| know what is refused, and why | [What a model function cannot do](python/limits.md) |
-| check a program for `torch.distributed` | [Checking your PyTorch code](pytorch.md) |
+| choose element types | [Choose element types in Python](python/types.md) |
+| use an operation that is not here | [Define an operation in Python](python/own-operations.md) |
+| divide the model over devices | [Compile for several devices from Python](python/compile.md) |
+| run it, one token after the other | [Run a model for every token](python/run.md) |
+| understand a message, or use a type checker | [Mistakes and type checkers in Python](python/mistakes.md) |
+| know what is refused, and why | [Limits of a model in Python](python/limits.md) |
+| check a program for `torch.distributed` | [Check a PyTorch layer, step by step](pytorch.md) |

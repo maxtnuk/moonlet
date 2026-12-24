@@ -1,4 +1,4 @@
-# A compiler pass
+# Write a compiler pass
 
 The compiler is a list of passes, and a program of your own can put more between them. [`drop-unread`](../../examples/drop-unread) is a crate with a pass that removes instructions whose results nobody reads:
 

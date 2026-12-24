@@ -35,6 +35,6 @@ $ diff right.system.moonlet wrong.system.moonlet
 >   nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {tok:4, c:3} f64 ^  after(chip:a1)
 ```
 
-- [The state of a value](../plan/states.md) has all marks such as `+chip` and `^`.
+- [States of a value](../plan/states.md) has all marks such as `+chip` and `^`.
 - `moonlet compile` puts the `all_reduce` first by itself. The check is for plans that are written or changed by hand, or by another program.
 - The wrong plan was written by hand after the report, and is not code of that library. The [other reported mistakes](../../examples/reported-bugs/README.md) include two that this check does not find.

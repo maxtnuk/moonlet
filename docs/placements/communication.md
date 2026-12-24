@@ -1,4 +1,4 @@
-# How communication is chosen
+# Rules for the communication
 
 The placement divides the inputs, and [single values](again.md) if a line names them. What a device has of any other value follows from the rules of the instruction that makes it. `--stop-after divide` prints these rules in its last lines.
 

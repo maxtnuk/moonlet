@@ -1,4 +1,6 @@
-# A device with several memories
+# Write a device with several memories
+
+This is for a device program of your own. The CPU backend [only imitates memories](../running/memories.md).
 
 A topology can give a device more than one memory ([SPEC 3.10](../../SPEC.md#310-memory-provisional)). `Device::memories` of [your backend](device.md) says the names of those besides the default one, and a program with a value in another is refused before it starts. The names are chosen by whoever writes the topology, so a device should get them when it is made: `Single::with("scratch", 512 << 10)`. Then:
 

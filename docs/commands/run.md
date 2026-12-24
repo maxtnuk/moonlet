@@ -12,7 +12,7 @@ y.device1.npy
 y.npy
 ```
 
-[Running a plan](../running.md) explains it.
+[Run a plan](../running.md) explains it.
 
 ## Options
 
@@ -51,7 +51,7 @@ The first form starts one process per device, with the third form or as [executa
 - **Results.** Device k writes its piece to `<value>.device<k>.npy`, and the first form also `<value>.npy`, the whole value with its padding. `bf16` is written as `<f4`. Copies of the same piece must have the same bits.
 - **Upper bounds** (`tok:..4096`, [SPEC 1.6](../../SPEC.md#16-sizes-that-are-known-when-the-program-starts)). Every device reads the size from the heads of the input files. An empty input, one above the bound, and two that differ are errors. Devices that found different sizes do not start together.
 
-[Devices that run together](../running/devices.md) says how the devices meet, what happens if one fails, and what a recording has.
+[Start the devices one by one](../running/devices.md) says how the devices meet, what happens if one fails, and what a recording has.
 
 ## Details
 

@@ -1,4 +1,4 @@
-# The formulas for estimates
+# Formulas for estimates
 
 | | communication | compute |
 |---|---|---|

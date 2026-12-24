@@ -1,4 +1,4 @@
-# What a model cannot do
+# Limits of a model
 
 - **A number divided by a value**, as in `1 / x`, the logarithm of a number, and tables of numbers. A table that no formula makes has to be an input. Cosines of positions are `cos(outer(…))`.
 - **Training.** There are no gradients, losses or optimizers.

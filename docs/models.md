@@ -1,4 +1,4 @@
-# Writing a model
+# Write a model
 
 A model says what is computed, before anyone thinks about devices: functions of tensors whose axes have names. A [placement](placements.md) divides it over devices later.
 
@@ -44,14 +44,14 @@ The names of the values come from the text around them, so they stay when you ad
 | write an attention layer | [Write an attention layer](models/attention.md) |
 | repeat a layer | [Repeat a layer](models/layers.md) |
 | keep a state from one token to the next | [Keep a state from token to token](models/tokens.md) |
-| write a convolution, or pooling | [Convolution and pooling](models/windows.md) |
+| write a convolution, or pooling | [Write a convolution or a pooling](models/windows.md) |
 | multiply by a number, or by the size of an axis | [Use numbers in a formula](models/numbers.md) |
 | write `bf16`, or a mix of types | [Choose element types](models/types.md) |
 | leave the number of tokens open | [Leave a size open](models/open-sizes.md) |
 | have the axes of the result in a certain order | [Choose the order of the axes of a result](models/result-order.md) |
 | use an operation that is not here | [Use an operation of your own](models/own-operations.md) |
 | find a mistake | [Check a model](models/mistakes.md) |
-| know what is not possible | [What a model cannot do](models/limits.md) |
+| know what is not possible | [Limits of a model](models/limits.md) |
 | write the text from a program | [Write a model from a program](models/generated.md), or the package for [Python](python.md) |
 | translate a PyTorch module | [the skill `pytorch-to-moonlet`](../skills/pytorch-to-moonlet/SKILL.md) |
 

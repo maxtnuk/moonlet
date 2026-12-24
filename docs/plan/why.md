@@ -1,4 +1,4 @@
-# Why a line communicates
+# Find out why a line communicates
 
 With the name of a line, `moonlet show` answers three questions about one line of communication: what the value is like before it, what made it so, and who needs it to be different. [`rack.place.moonlet`](../../examples/small-mlp/rack.place.moonlet) splits a small model in two ways, over boards and over the cores of a board:
 

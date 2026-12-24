@@ -1,8 +1,8 @@
-# Why an answer is unclear
+# Reasons for an unclear answer
 
 `moonlet follow` met something that it does not know, and could not compute the result either. That is no mistake of your program for sure. The line below the answer names the first such place.
 
-First try what is in [The answers](answers.md#after-looks-equal-or-unclear): write the step in [a form that is known](known.md), or [name the inputs](names.md).
+First try what is in [Read the answer of moonlet follow](answers.md#after-looks-equal-or-unclear): write the step in [a form that is known](known.md), or [name the inputs](names.md).
 
 ## When the result cannot be computed
 

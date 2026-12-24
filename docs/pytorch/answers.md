@@ -1,4 +1,4 @@
-# The answers of moonlet follow
+# Read the answer of moonlet follow
 
 `moonlet follow` compares the logs of a run with a plan, here in the example `llama-mlp`:
 
@@ -45,11 +45,13 @@ The line that is named need not be wrong. It is where the comparison stopped.
 - **Write the model as your code computes it.** If the code has `x @ (a + b)` and the model `x *[hidden] a + x *[hidden] b`, the answer is `looks equal`, and names the `all_reduce` after it. With `x *[hidden] (a + b)` in the model, it is `matches`. Then make the plan again.
 - **Write the step in your code in a form that is known.** Here is [the list](known.md).
 - **Take a function for one instruction** if it computes the same in [quite another form](function.md).
-- **Name the inputs and their axes,** if the answer asks for that: [Names of inputs and weights](names.md).
+- **Name the inputs and their axes,** if the answer [asks for that](names.md).
 - **Call an exchange on `y.contiguous()`,** if the answer says that a tensor is not contiguous. [Without it](exchanges.md#tensors-that-are-not-contiguous), the numbers can be wrong.
 
-More reasons are in [Why an answer is unclear](unclear.md).
+There are [more reasons for an unclear answer](unclear.md).
 
 `looks equal` does not see a very small eps. Large tensors are not computed, nor a run that reads a number of an input with `.item()`. A log does not show `.tolist()`, so a program that decides something with it can be judged wrongly.
 
 How the answers are found is in the [README of moonlet-follow](../../crates/compiler/follow/README.md#the-answers).
+
+Next: [Check the pieces of the weights](weights.md).

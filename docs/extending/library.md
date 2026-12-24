@@ -1,4 +1,4 @@
-# Moonlet as a library
+# Use Moonlet as a library
 
 ```toml
 [dependencies]

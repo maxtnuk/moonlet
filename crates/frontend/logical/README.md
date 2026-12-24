@@ -4,7 +4,7 @@ The model, before anyone thinks about devices: functions of tensors whose axes h
 
 | You want to | Read |
 |---|---|
-| write a model | [Writing a model](../../../docs/models.md), with a page for each kind of task |
+| write a model | [Write a model](../../../docs/models.md), with a page for each kind of task |
 | find how an operation is written | [All operations](../../../docs/models/operations.md) |
 | write the text from a program | [Write a model from a program](../../../docs/models/generated.md) |
 

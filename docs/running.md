@@ -1,4 +1,4 @@
-# Running a plan
+# Run a plan
 
 `moonlet run` runs a plan on this computer. It starts one process per device. Each one reads its own pieces of the inputs, executes its own program, and exchanges values with the others over TCP:
 
@@ -23,16 +23,16 @@ This is for finding out whether a plan is right. It is not a fast way to run a m
 - **An axis can have an upper bound**, `dim tok: ..4096` in the model. Then the same program runs with inputs of any size from 1 to 4096. Every device reads the size from the heads of the input files, so it needs those files. All inputs with the axis must agree, and devices that found different sizes do not start together.
 - **Mistakes are found before anything starts** if possible: files that do not belong together, a missing or wrongly shaped input, an instruction that the backend cannot execute. If a device fails later, the others stop with an error that names it, and no process is left behind.
 
-No process directs the others: they wait for each other only where the program communicates. [Devices that run together](running/devices.md) says how they meet.
+No process directs the others: they wait for each other only where the program communicates. [Start the devices one by one](running/devices.md) says how they meet.
 
 ## Go on
 
 | You want to | Read |
 |---|---|
-| see what one device has to do | [One program for each device](running/split.md) |
+| see what one device has to do | [Make one program for each device](running/split.md) |
 | look at one device without the others | [Run one device alone](running/alone.md) |
 | have a program that you can read, and start by itself | [Build executables](running/executables.md) |
 | know what takes the time | [Measure the times](running/times.md) |
-| use another program for some of the devices | [Different kinds of devices](running/kinds.md) |
+| use another program for some of the devices | [Use different kinds of devices](running/kinds.md) |
 | run a plan with several memories, or a loop over pieces | [Memories and loops on the CPU](running/memories.md) |
 | know every option | [`moonlet run`](commands/run.md) |
