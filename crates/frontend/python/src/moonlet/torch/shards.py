@@ -71,7 +71,8 @@ def said(name: str, piece: Sequence[int], start: Sequence[int] | None, whole: Se
         raise ValueError(f"{name}: the tensor has {len(piece)} dimensions, {given}")
     for k, (a, n, all_) in enumerate(zip(start, piece, whole, strict=True)):
         if a < 0 or a + n > all_:
-            raise ValueError(f"{name}: in dimension {k}, {n} cells from {a} on are not in a whole of {all_}")
+            help_ = "" if a < 0 else ". Leave whole= out if the piece has padding"
+            raise ValueError(f"{name}: in dimension {k}, {n} cells from {a} on are not in a whole of {all_}{help_}")
     return Place(list(start), list(whole))
 
 

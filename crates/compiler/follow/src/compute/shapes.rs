@@ -3,7 +3,7 @@
 use moonlet_same::Expr;
 use crate::cells::Cells;
 use crate::compute::{Computer, Known, Lost, Proof};
-use crate::log::{Arg, Tensor};
+use crate::log::{Arg, Call, Tensor};
 use crate::piece::Piece;
 use crate::piece::digit::Digit;
 use crate::system::Program;
@@ -15,28 +15,75 @@ pub(crate) fn only_shapes(op: &str) -> bool {
 }
 
 /// The cells `from .. from + n` along a dimension, for each result.
-pub(super) struct Ranges {
-    pub(super) dim: usize,
-    pub(super) each: Vec<(usize, usize)>,
+pub(crate) struct Ranges {
+    pub(crate) dim: usize,
+    pub(crate) each: Vec<(usize, usize)>,
+}
+
+/// What the arguments of a call say about cells, whatever the values are.
+impl Call {
+    /// The operand of `t`, `transpose`, `permute` or of an operation that only gives it another shape, as the result has it.
+    pub(crate) fn view_of(&self, p: &Piece, out: &Tensor) -> Option<Piece> {
+        let (mut p, n) = (p.clone(), p.dims.len());
+        let dim = |a: &str| self.arg(a).whole().map(|d| d.rem_euclid(n.max(1) as i64) as usize);
+        match self.plain() {
+            "t" => p.dims.reverse(),
+            "transpose" => p.dims.swap(dim("dim0")?, dim("dim1")?),
+            "permute" => {
+                let Arg::List(order) = self.arg("dims") else { return None };
+                p.dims = order.iter().map(|d| Some(p.dims[d.whole()?.rem_euclid(n as i64) as usize].clone())).collect::<Option<_>>()?;
+            }
+            _ => p = p.viewed(&out.shape)?,
+        }
+        Some(p)
+    }
+
+    /// The tensor that is taken apart, along which dimension, and where a number begins there, which can count from the end.
+    fn sliced(&self) -> Option<(&Tensor, usize, impl Fn(i64) -> usize)> {
+        let x = self.arg("self").tensor()?;
+        let dim = self.arg("dim").whole()?.rem_euclid(x.shape.len().max(1) as i64) as usize;
+        let cells = x.shape[dim] as i64;
+        Some((&**x, dim, move |k: i64| (if k < 0 { k + cells } else { k }).clamp(0, cells) as usize))
+    }
+
+    /// Which cells each result has, for one after the other. The error is the end of a sentence that begins with the operation.
+    pub(crate) fn ranges(&self, op: &str, outs: &[&Tensor]) -> Result<Ranges, &'static str> {
+        let whole = |a: &str| self.arg(a).whole();
+        let (_, dim, at) = self.sliced().ok_or("")?;
+        let mut next = match op {
+            "slice" if whole("step") != Some(1) => return Err(" with this step"),
+            "slice" => at(whole("start").unwrap_or(0)),
+            "narrow" => at(whole("start").ok_or("")?),
+            "select" => at(whole("index").ok_or("")?),
+            _ => 0,
+        };
+        let each = outs.iter().map(|o| {
+            let n = if matches!(op, "select" | "unbind") { 1 } else { o.shape[dim] };
+            next += n;
+            (next - n, n)
+        });
+        Ok(Ranges { dim, each: each.collect() })
+    }
+
+    /// The same cells several times: `expand` has a dimension of one cell, or a new one in front, that is now longer, and `repeat` begins
+    /// each dimension again as often as it says.
+    pub(crate) fn repeats_of(&self, p: &Piece, out: &Tensor) -> Option<Piece> {
+        let new = out.shape.len().checked_sub(p.dims.len())?;
+        let shape = [vec![1; new], p.shape()].concat();
+        let times: Option<Vec<usize>> = match self.arg("repeats") {
+            Arg::List(n) if self.plain() == "repeat" => n.iter().map(|n| n.whole().and_then(|n| usize::try_from(n).ok())).collect(),
+            _ => shape.iter().zip(&out.shape).map(|(a, b)| if a == b { Some(1) } else { (*a == 1).then_some(*b) }).collect(),
+        };
+        let times = times.filter(|t| t.len() == shape.len())?;
+        let mut p = p.clone();
+        p.dims.splice(0..0, vec![vec![]; new]);
+        Some(times.iter().enumerate().fold(p, |p, (k, n)| p.repeated(k, *n)))
+    }
 }
 
 impl Computer<'_> {
     pub(super) fn viewed(&self, x: Vec<Piece>, out: &Tensor) -> Known {
-        let dim = |a: &str, n: usize| self.call.arg(a).whole().map(|d| d.rem_euclid(n.max(1) as i64) as usize);
-        let view = |p: &Piece| {
-            let (mut p, n) = (p.clone(), p.dims.len());
-            match self.op() {
-                "t" => p.dims.reverse(),
-                "transpose" => p.dims.swap(dim("dim0", n)?, dim("dim1", n)?),
-                "permute" => {
-                    let Arg::List(order) = self.call.arg("dims") else { return None };
-                    p.dims = order.iter().map(|d| Some(p.dims[d.whole()?.rem_euclid(n as i64) as usize].clone())).collect::<Option<_>>()?;
-                }
-                _ => p = p.viewed(&out.shape)?,
-            }
-            Some(p)
-        };
-        let all: Vec<Piece> = x.iter().filter_map(view).collect();
+        let all: Vec<Piece> = x.iter().filter_map(|p| self.call.view_of(p, out)).collect();
         if all.is_empty() { Err(self.unknown(&format!(" of {} to {:?}, which cuts an axis", self.program.name(&x[0]), out.shape))) } else { Ok(all) }
     }
 
@@ -73,36 +120,14 @@ impl Computer<'_> {
 
     /// `x[start::step]`: only all of them, and not up to an end.
     fn every(&self, all: &[Piece], out: &Tensor) -> Known {
-        let (x, dim, at) = self.sliced()?;
+        let (x, dim, at) = self.call.sliced().ok_or_else(|| self.unknown(""))?;
         let (start, step) = (at(self.call.arg("start").whole().unwrap_or(0)), self.call.arg("step").whole().and_then(|s| usize::try_from(s).ok()).unwrap_or(0));
         let part: Vec<Piece> = if start < step && x.shape[dim] == step * out.shape[dim] { all.iter().filter_map(|p| p.every(dim, start, step)).collect() } else { vec![] };
         if part.is_empty() { Err(self.unknown(" with this step")) } else { Ok(part) }
     }
 
-    /// The tensor that is taken apart, along which dimension, and where a number begins there, which can count from the end.
-    fn sliced(&self) -> Result<(&Tensor, usize, impl Fn(i64) -> usize), Lost> {
-        let x = self.call.arg("self").tensor().ok_or_else(|| self.unknown(""))?;
-        let dim = self.call.arg("dim").whole().ok_or_else(|| self.unknown(""))?.rem_euclid(x.shape.len().max(1) as i64) as usize;
-        let cells = x.shape[dim] as i64;
-        Ok((&**x, dim, move |k: i64| (if k < 0 { k + cells } else { k }).clamp(0, cells) as usize))
-    }
-
     pub(super) fn ranges(&self, op: &str, outs: &[&Tensor]) -> Result<Ranges, Lost> {
-        let whole = |a: &str| self.call.arg(a).whole();
-        let (_, dim, at) = self.sliced()?;
-        let mut next = match op {
-            "slice" if whole("step") != Some(1) => return Err(self.unknown(" with this step")),
-            "slice" => at(whole("start").unwrap_or(0)),
-            "narrow" => at(whole("start").ok_or_else(|| self.unknown(""))?),
-            "select" => at(whole("index").ok_or_else(|| self.unknown(""))?),
-            _ => 0,
-        };
-        let each = outs.iter().map(|o| {
-            let n = if matches!(op, "select" | "unbind") { 1 } else { o.shape[dim] };
-            next += n;
-            (next - n, n)
-        });
-        Ok(Ranges { dim, each: each.collect() })
+        self.call.ranges(op, outs).map_err(|why| self.unknown(why))
     }
 
     fn cut(&self, p: &Piece, dim: usize, first: usize, n: usize, keep: bool) -> Vec<Piece> {
@@ -173,21 +198,8 @@ impl Computer<'_> {
         self.program.joined(&parts, |p| Some(p.clone()), dim).map_err(|why| turned.and_then(|t| t.err()).unwrap_or_else(|| self.lost(why.0, why.1)))
     }
 
-    /// The same cells several times: `expand` has a dimension of one cell, or a new one in front, that is now longer, and `repeat` begins
-    /// each dimension again as often as it says.
-    pub(super) fn repeated(&self, op: &str, out: &Tensor) -> Known {
-        let all = self.read("self")?;
-        let new = out.shape.len().checked_sub(all[0].dims.len()).ok_or_else(|| self.unknown(""))?;
-        let shape = [vec![1; new], all[0].shape()].concat();
-        let times: Option<Vec<usize>> = match self.call.arg("repeats") {
-            Arg::List(n) if op == "repeat" => n.iter().map(|n| n.whole().and_then(|n| usize::try_from(n).ok())).collect(),
-            _ => shape.iter().zip(&out.shape).map(|(a, b)| if a == b { Some(1) } else { (*a == 1).then_some(*b) }).collect(),
-        };
-        let times = times.filter(|t| t.len() == shape.len()).ok_or_else(|| self.unknown(""))?;
-        Ok(all.into_iter().map(|mut p| {
-            p.dims.splice(0..0, vec![vec![]; new]);
-            times.iter().enumerate().fold(p, |p, (k, n)| p.repeated(k, *n))
-        }).collect())
+    pub(super) fn repeated(&self, out: &Tensor) -> Known {
+        self.read("self")?.iter().map(|p| self.call.repeats_of(p, out)).collect::<Option<_>>().ok_or_else(|| self.unknown(""))
     }
 }
 

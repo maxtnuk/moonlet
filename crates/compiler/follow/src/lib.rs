@@ -7,6 +7,8 @@
 //! An answer that something matches rests on the log: that it has all operations, and that the inputs have the cells that the program says.
 //! If the program does not say which piece of an input a rank has, it is taken for the piece that the system gives this device, and
 //! [`Input::said`] is `false`. Then the ranks could also have other pieces, which only their cells show.
+//!
+//! [`seen`] reads the same logs without a system.
 
 mod cells;
 mod compute;
@@ -16,6 +18,7 @@ mod log;
 mod piece;
 mod replay;
 mod run;
+pub mod seen;
 mod system;
 
 pub use error::{Error, LogReason};

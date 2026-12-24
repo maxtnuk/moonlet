@@ -53,7 +53,7 @@ def test_where_a_piece_is(shape, mesh, at, placements, piece, start):
         (None, [16, 4], "gate: whole=[16, 4] also needs start="),
         ([8], [16, 4], "gate: the tensor has 2 dimensions, start=[8] has 1, and whole=[16, 4] has 2"),
         ([8, 0], [16], "gate: the tensor has 2 dimensions, start=[8, 0] has 2, and whole=[16] has 1"),
-        ([9, 0], [16, 4], "gate: in dimension 0, 8 cells from 9 on are not in a whole of 16"),
+        ([9, 0], [16, 4], "gate: in dimension 0, 8 cells from 9 on are not in a whole of 16. Leave whole= out"),
         ([8, -1], [16, 4], "gate: in dimension 1, 4 cells from -1 on are not in a whole of 4"),
     ],
 )
