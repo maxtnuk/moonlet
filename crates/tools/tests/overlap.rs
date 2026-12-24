@@ -49,6 +49,8 @@ fn same(want: &Pieces, got: &Pieces, what: &str) {
     }
 }
 
+const WHOLE: &str = "{a:4, b:8} f32 ^";
+
 /// For 2 × 2 devices with two kinds of links. All values have the axes a and b or only b, and every device has the whole ones.
 struct Plan {
     random: Random,
@@ -76,7 +78,7 @@ impl Plan {
     }
 
     fn grow(&mut self) {
-        let (n, w) = (self.lines.len(), "{a:4, b:8} f32 ^");
+        let (n, w) = (self.lines.len(), WHOLE);
         let (x, at) = self.any(0);
         let (binary, level, other) = if self.pick(2) == 0 { ("nvswitch", "chip", "node") } else { ("ib", "node", "chip") };
         let made = match self.pick(self.kinds) {
@@ -106,30 +108,33 @@ impl Plan {
                 let k = self.add("ib", &format!("all_reduce r{n} group=node op=sum order=[0 1] → s{n} : {{b:8}} f32 ^"), &[r]);
                 return self.whole[1].push((format!("s{n}"), k));
             }
-            // rounds that overlap: one line needs what is communicated, one loop carries a value, and one result is a sum
-            6 | 7 => {
-                let (ahead, carried) = (1 + self.pick(3), self.pick(2) == 0);
-                let (r, e, g) = (format!("a:4/i{n}"), format!("chip:e{n}"), format!("{binary}:g{n}"));
-                let (carry, state, made) = if carried { (format!(" carry c{n}={x}"), format!("c{n}"), format!("n{n}")) } else { (String::new(), x.clone(), x.clone()) };
-                let results = if carried { format!("t{n} : {w}, v{n} : {w}, s{n} : {{b:8}} f32 ^") } else { format!("v{n} : {w}, s{n} : {{b:8}} f32 ^") };
-                let step = if carried { format!("\n    chip:c{n}: silu {state}[a, b] → {made} : {w}") } else { String::new() };
-                let body = format!("    {e}: silu {x}[a/i{n}, b/{level}] → p{n} : {{{r}, b:8/{level}}} f32 ^{other}
+            6 | 7 => self.rounds((x, at), (binary, level, other)),
+            // communication in every round of a loop
+            _ => self.add("chip", &format!("loop i{n}:2 → v{n} : {w}  AFTER\n    chip:e{n}: silu {x}[a/i{n}, b/{level}] → p{n} : {{a:4/i{n}, b:8/{level}}} f32 ^{other}\n    {binary}:g{n}: all_gather p{n} group={level} axis=b order=[0 1] → g{n} : {{a:4/i{n}, b:8}} f32 ^node ^chip  after(chip:e{n})\n    yield g{n}"), &[at]),
+        };
+        self.whole[0].push((format!("v{n}"), made));
+    }
+
+    /// Rounds that overlap: one line needs what is communicated, one loop carries a value, and one result is a sum.
+    fn rounds(&mut self, (x, at): (String, usize), (binary, level, other): (&str, &str, &str)) -> usize {
+        let (n, w) = (self.lines.len(), WHOLE);
+        let (ahead, carried) = (1 + self.pick(3), self.pick(2) == 0);
+        let (r, e, g) = (format!("a:4/i{n}"), format!("chip:e{n}"), format!("{binary}:g{n}"));
+        let (carry, state, made) = if carried { (format!(" carry c{n}={x}"), format!("c{n}"), format!("n{n}")) } else { (String::new(), x.clone(), x.clone()) };
+        let results = if carried { format!("t{n} : {w}, v{n} : {w}, s{n} : {{b:8}} f32 ^") } else { format!("v{n} : {w}, s{n} : {{b:8}} f32 ^") };
+        let step = if carried { format!("\n    chip:c{n}: silu {state}[a, b] → {made} : {w}") } else { String::new() };
+        let body = format!("    {e}: silu {x}[a/i{n}, b/{level}] → p{n} : {{{r}, b:8/{level}}} f32 ^{other}
     {g}: all_gather p{n} group={level} axis=b order=[0 1] → g{n} : {{{r}, b:8}} f32 ^node ^chip  after({e}){step}
     chip:f{n}: silu g{n}[a/i{n}, b] → f{n} : {{{r}, b:8}} f32 ^node ^chip  after({g})
     chip:h{n}: sumsq f{n}[a/i{n}, b] over=a → h{n} : {{b:8}} f32 +i{n} ^node ^chip  after(chip:f{n})
     {binary}:k{n}: all_gather p{n} group={level} axis=b order=[0 1] → k{n} : {{{r}, b:8}} f32 ^node ^chip  after(chip:h{n})
     yield {}k{n}, h{n}", if carried { format!("{made}, ") } else { String::new() });
-                let k = self.add("chip", &format!("loop i{n}:4 ahead={ahead}{carry} → {results}  AFTER\n{body}"), &[at]);
-                self.whole[1].push((format!("s{n}"), k));
-                if carried {
-                    self.whole[0].push((format!("t{n}"), k));
-                }
-                k
-            }
-            // communication in every round of a loop
-            _ => self.add("chip", &format!("loop i{n}:2 → v{n} : {w}  AFTER\n    chip:e{n}: silu {x}[a/i{n}, b/{level}] → p{n} : {{a:4/i{n}, b:8/{level}}} f32 ^{other}\n    {binary}:g{n}: all_gather p{n} group={level} axis=b order=[0 1] → g{n} : {{a:4/i{n}, b:8}} f32 ^node ^chip  after(chip:e{n})\n    yield g{n}"), &[at]),
-        };
-        self.whole[0].push((format!("v{n}"), made));
+        let k = self.add("chip", &format!("loop i{n}:4 ahead={ahead}{carry} → {results}  AFTER\n{body}"), &[at]);
+        self.whole[1].push((format!("s{n}"), k));
+        if carried {
+            self.whole[0].push((format!("t{n}"), k));
+        }
+        k
     }
 
     /// The lines of each binary are in a random order that `after` allows.

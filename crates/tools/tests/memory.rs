@@ -97,171 +97,204 @@ impl Store for Memory<'_> {
         // what a device could ask before the run
         let shapes = |all: &[View]| all.iter().map(View::shape).collect::<Vec<_>>();
         assert_eq!(c.shapes()?, [shapes(x), shapes(y)], "{}", c.op);
-        let (y, second) = (&y[0], y.get(1));
-        let mut numbers = vec![];
         // a cell of another type has another size
-        assert_eq!(self.2[y.buffer.0 as usize].0, c.out.elem, "{}", c.op);
+        assert_eq!(self.2[y[0].buffer.0 as usize].0, c.out.elem, "{}", c.op);
         // every value is really in the memory that its type says
         let types = c.inputs.iter().map(|v| &v.ty).chain([c.out]);
-        types.zip(x.iter().chain([y])).for_each(|(ty, v)| assert_eq!(self.2[v.buffer.0 as usize].1, ty.memory, "{}", c.op));
-        // the cells of operand k for loops over some axes
-        let over = |k: usize, axes: &[Along]| -> Result<Vec<f64>, Reason> { Ok(self.cells(&x[k].over(axes)?)) };
-        let zip = |f: fn(f64, f64) -> f64| -> Result<Vec<f64>, Reason> { Ok(over(0, &y.axes)?.iter().zip(over(1, &y.axes)?).map(|(a, b)| f(*a, b)).collect()) };
-        // the axes of the result, and then those of `last`, which are taken from the first operand
-        let with = |last: &[moonlet::Name]| -> Vec<Along> {
-            let first = y.axes.iter().filter(|a| !last.contains(&a.name)).cloned();
-            first.chain(last.iter().map(|n| x[0].axes.iter().find(|a| a.name == *n).unwrap().clone())).collect()
-        };
-        let line = |f: &dyn Fn(&[f64]) -> Vec<f64>, axis: &str| -> Result<Tensor, Reason> {
-            let axes = with(std::slice::from_ref(c.op.axis(axis)?));
-            let n = axes.last().unwrap().size;
-            let cells = over(0, &axes)?.chunks(n).flat_map(f).collect();
-            // back to the order of the result
-            let from = View::whole(Buffer(0), axes.iter().map(|a| (a.name.clone(), a.size))).over(&y.axes)?;
-            let cells: Vec<f64> = cells;
-            Ok(Tensor::new(y.shape(), from.places().into_iter().map(|p| cells[p]).collect()))
-        };
+        types.zip(x.iter().chain(&y[..1])).for_each(|(ty, v)| assert_eq!(self.2[v.buffer.0 as usize].1, ty.memory, "{}", c.op));
+        let (made, numbers) = Line { memory: self, c, x, y: &y[0] }.compute()?;
+        let made = Format::new(c.out, standard_codec(&*c.out.elem.dtype)?).round(Tensor::new(y[0].shape(), made))?;
+        self.write(&y[0], &made)?;
+        y.get(1).map_or(Ok(()), |y| self.write(y, &Tensor::new(y.shape(), numbers)))
+    }
+}
+
+struct Line<'l> {
+    memory: &'l Memory<'l>,
+    c: &'l Compute<'l>,
+    x: &'l [View],
+    y: &'l View,
+}
+
+type Cells = Result<Vec<f64>, Reason>;
+
+impl Line<'_> {
+    /// The cells of the result, and those of the second one if there are two.
+    fn compute(&self) -> Result<(Vec<f64>, Vec<f64>), Reason> {
+        let c = self.c;
         let made = match c.op.mnemonic() {
+            "topk" => return self.topk(),
             "matmul" => {
-                let axes = with(c.op.axes("contract")?);
-                let n: usize = axes[y.axes.len()..].iter().map(|a| a.size).product();
-                let products: Vec<f64> = over(0, &axes)?.iter().zip(over(1, &axes)?).map(|(a, b)| a * b).collect();
-                (0..y.cells()).map(|k| products[k * n..(k + 1) * n].iter().fold(0.0, |s, x| s + x)).collect()
+                let axes = self.with(c.op.axes("contract")?);
+                let n: usize = axes[self.y.axes.len()..].iter().map(|a| a.size).product();
+                let products: Vec<f64> = self.over(0, &axes)?.iter().zip(self.over(1, &axes)?).map(|(a, b)| a * b).collect();
+                (0..self.y.cells()).map(|k| products[k * n..(k + 1) * n].iter().fold(0.0, |s, x| s + x)).collect()
             }
-            "amax" => {
-                let axes = with(std::slice::from_ref(c.op.axis("over")?));
-                over(0, &axes)?.chunks(axes.last().unwrap().size).map(|x| x.iter().copied().fold(f64::NEG_INFINITY, f64::max)).collect()
-            }
-            "topk" => {
-                let (axes, (new, k)) = (with(std::slice::from_ref(c.op.axis("over")?)), c.op.new_axis("k")?);
-                // with(over) also has the new axis, which the operand does not have
-                let axes: Vec<Along> = axes.into_iter().filter(|a| a.name != *new).collect();
-                let last = y.axes.iter().filter(|a| a.name == *new);
-                let made: Vec<_> = y.axes.iter().filter(|a| a.name != *new).chain(last).map(|a| (a.name.clone(), a.size)).collect();
-                let lines: Vec<Vec<(usize, f64)>> = over(0, &axes)?.chunks(axes.last().unwrap().size).map(|x| {
-                    let mut x: Vec<_> = x.iter().copied().enumerate().collect();
-                    x.sort_by(|a, b| b.1.total_cmp(&a.1));
-                    x.truncate(k);
-                    x
-                }).collect();
-                let cells: Vec<(usize, f64)> = lines.concat();
-                // back to the order of the result
-                let places = View::whole(Buffer(0), made).over(&y.axes)?.places();
-                numbers = places.iter().map(|p| cells[*p].0 as f64).collect();
-                places.iter().map(|p| cells[*p].1).collect()
-            }
-            "sum" => {
-                let axes = with(std::slice::from_ref(c.op.axis("over")?));
-                over(0, &axes)?.chunks(axes.last().unwrap().size).map(|x| x.iter().fold(0.0, |s, x| s + x)).collect()
-            }
-            "sumsq" => {
-                let axes = with(std::slice::from_ref(c.op.axis("over")?));
-                let (n, x) = (axes.last().unwrap().size, over(0, &axes)?);
-                (0..y.cells()).map(|k| x[k * n..(k + 1) * n].iter().fold(0.0, |s, x| s + x * x)).collect()
-            }
-            "position" => c.block(c.out)?[0].clone().take(y.cells()).map(|k| k as f64).collect(),
-            "causal_inf" | "causal_zero" => {
-                let outside = if c.op.mnemonic() == "causal_inf" { f64::NEG_INFINITY } else { 0.0 };
-                let cells = over(0, &y.axes)?.into_iter().zip(over(1, &y.axes)?).zip(over(2, &y.axes)?);
-                cells.map(|((s, pos), t)| if t <= pos { s } else { outside }).collect()
-            }
-            "mul" => zip(|a, b| a * b)?,
-            "add" => zip(|a, b| a + b)?,
-            "sub" => zip(|a, b| a - b)?,
-            "div" => zip(|a, b| a / b)?,
+            "amax" => self.of_lines(|x| x.iter().copied().fold(f64::NEG_INFINITY, f64::max))?,
+            "sum" => self.of_lines(|x| x.iter().fold(0.0, |s, x| s + x))?,
+            "sumsq" => self.of_lines(|x| x.iter().fold(0.0, |s, x| s + x * x))?,
+            "position" => c.block(c.out)?[0].clone().take(self.y.cells()).map(|k| k as f64).collect(),
+            "causal_inf" => self.causal(f64::NEG_INFINITY)?,
+            "causal_zero" => self.causal(0.0)?,
+            "mul" => self.zip(|a, b| a * b)?,
+            "add" => self.zip(|a, b| a + b)?,
+            "sub" => self.zip(|a, b| a - b)?,
+            "div" => self.zip(|a, b| a / b)?,
             // here no cell is NaN
-            "maximum" => zip(f64::max)?,
-            "minimum" => zip(f64::min)?,
-            "clamp_min" | "clamp_max" => {
-                let by = c.op.decimal("by")?;
-                over(0, &y.axes)?.iter().map(|x| if c.op.mnemonic() == "clamp_min" { x.max(by) } else { x.min(by) }).collect()
-            }
-            "sqrt" => over(0, &y.axes)?.iter().map(|x| x.sqrt()).collect(),
-            "scale" => {
-                let by = c.op.decimal("by")?;
-                over(0, &y.axes)?.iter().map(|x| x * by).collect()
-            }
-            "offset" => {
-                let by = c.op.decimal("by")?;
-                over(0, &y.axes)?.iter().map(|x| x + by).collect()
-            }
-            "silu" => over(0, &y.axes)?.iter().map(|x| x / (1.0 + (-x).exp())).collect(),
-            "exp" => over(0, &y.axes)?.iter().map(|x| x.exp()).collect(),
-            "log" => over(0, &y.axes)?.iter().map(|x| x.ln()).collect(),
-            "cos" => over(0, &y.axes)?.iter().map(|x| x.cos()).collect(),
-            "sin" => over(0, &y.axes)?.iter().map(|x| x.sin()).collect(),
-            "convert" => over(0, &y.axes)?,
+            "maximum" => self.zip(f64::max)?,
+            "minimum" => self.zip(f64::min)?,
+            "clamp_min" => self.each_by(f64::max)?,
+            "clamp_max" => self.each_by(f64::min)?,
+            "scale" => self.each_by(|x, by| x * by)?,
+            "offset" => self.each_by(|x, by| x + by)?,
+            "sqrt" => self.each(f64::sqrt)?,
+            "silu" => self.each(|x| x / (1.0 + (-x).exp()))?,
+            "exp" => self.each(f64::exp)?,
+            "log" => self.each(f64::ln)?,
+            "cos" => self.each(f64::cos)?,
+            "sin" => self.each(f64::sin)?,
+            "convert" => self.each(|x| x)?,
             "rmsnorm_apply" => {
                 let (n, eps) = (c.inputs[0].ty.axes.iter().find(|a| Ok(&a.name) == c.op.axis("over")).and_then(|a| a.size.actual()).unwrap() as f64, c.op.decimal("eps")?);
-                over(0, &y.axes)?.iter().zip(over(1, &y.axes)?).map(|(x, s)| x / (s / n + eps).sqrt()).collect()
+                self.over(0, &self.y.axes)?.iter().zip(self.over(1, &self.y.axes)?).map(|(x, s)| x / (s / n + eps).sqrt()).collect()
             }
-            "softmax" => {
-                let f = |x: &[f64]| {
-                    let largest = x.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-                    let sum = x.iter().fold(0.0, |s, v| s + (v - largest).exp());
-                    x.iter().map(|v| (v - largest).exp() / sum).collect()
-                };
-                line(&f, "over")?.data().to_vec()
-            }
+            "softmax" => self.line("over", |x| {
+                let largest = x.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                let sum = x.iter().fold(0.0, |s, v| s + (v - largest).exp());
+                x.iter().map(|v| (v - largest).exp() / sum).collect()
+            })?,
             "rmsnorm" => {
                 let eps = c.op.decimal("eps")?;
-                let f = |x: &[f64]| {
+                self.line("over", |x| {
                     let size = (x.iter().fold(0.0, |s, v| s + v * v) / x.len() as f64 + eps).sqrt();
                     x.iter().map(|v| v / size).collect()
-                };
-                line(&f, "over")?.data().to_vec()
+                })?
             }
-            "rotate_half" => line(&|x: &[f64]| x[x.len() / 2..].iter().map(|v| -v).chain(x[..x.len() / 2].iter().copied()).collect(), "axis")?.data().to_vec(),
-            "lookup" => {
-                let axis = c.op.axis("axis")?;
-                let at = x[0].axes.iter().position(|a| a.name == *axis).unwrap();
-                // the number of the first row that is here
-                let first = c.block(&c.inputs[0].ty)?[at].start + c.reads(&c.op.operands()[0])?[at].start;
-                let row = x[0].axes[at].clone();
-                let mut table = x[0].clone();
-                table.axes.remove(at);
-                let (table, ids) = (table.over(&y.axes)?.places(), over(1, &y.axes)?);
-                let all = self.1[x[0].buffer.0 as usize].as_ref().unwrap();
-                table.iter().zip(ids).map(|(p, id)| (id as usize).checked_sub(first).filter(|r| *r < row.size).map_or(0.0, |r| all[p + r * row.step])).collect()
-            }
-            "update" => {
-                let axis = c.op.axis("axis")?;
-                let mut made = over(0, &y.axes)?;
-                let at = y.axes.iter().position(|a| a.name == *axis).unwrap();
-                let (first, held) = (c.block(c.out)?[at].start, y.axes[at].size);
-                // for each number, the cells that take its place, in the order of those of a row
-                let rest = || y.axes.iter().filter(|a| a.name != *axis).cloned();
-                let new = over(2, &x[1].axes.iter().cloned().chain(rest()).collect::<Vec<_>>())?;
-                let row_first: Vec<Along> = [y.axes[at].clone()].into_iter().chain(rest()).collect();
-                let places = View::whole(Buffer(0), y.axes.iter().map(|a| (a.name.clone(), a.size))).over(&row_first)?.places();
-                let n = places.len() / held;
-                for (id, cells) in self.cells(&x[1]).into_iter().zip(new.chunks(n)) {
-                    if let Some(r) = (id as usize).checked_sub(first).filter(|r| *r < held) {
-                        places[r * n..].iter().zip(cells).for_each(|(p, x)| made[*p] = *x);
-                    }
-                }
-                made
-            }
-            "join" => {
-                let Attr::Join { from, to } = c.op.attr("")? else { unreachable!("the attribute of a join") };
-                let rest = || y.axes.iter().filter(|a| a.name != *to).cloned();
-                let at = y.axes.iter().find(|a| a.name == *to).unwrap().clone();
-                let mut cells = vec![];
-                for (k, axis) in from.iter().enumerate() {
-                    let own = x[k].axes.iter().find(|a| a.name == *axis).unwrap().clone();
-                    cells.extend(over(k, &[own].into_iter().chain(rest()).collect::<Vec<_>>())?);
-                }
-                let first: Vec<Along> = [at].into_iter().chain(rest()).collect();
-                let places = View::whole(Buffer(0), y.axes.iter().map(|a| (a.name.clone(), a.size))).over(&first)?.places();
-                let mut made = vec![0.0; y.cells()];
-                places.into_iter().zip(cells).for_each(|(p, x)| made[p] = x);
-                made
-            }
+            "rotate_half" => self.line("axis", |x| x[x.len() / 2..].iter().map(|v| -v).chain(x[..x.len() / 2].iter().copied()).collect())?,
+            "lookup" => self.lookup()?,
+            "update" => self.update()?,
+            "join" => self.join()?,
             other => unreachable!("{other}"),
         };
-        let made = Format::new(c.out, standard_codec(&*c.out.elem.dtype)?).round(Tensor::new(y.shape(), made))?;
-        self.write(y, &made)?;
-        second.map_or(Ok(()), |y| self.write(y, &Tensor::new(y.shape(), numbers)))
+        Ok((made, vec![]))
+    }
+
+    /// The cells of operand k for loops over some axes.
+    fn over(&self, k: usize, axes: &[Along]) -> Cells {
+        Ok(self.memory.cells(&self.x[k].over(axes)?))
+    }
+
+    /// The axes of the result, and then those of `last`, which are taken from the first operand.
+    fn with(&self, last: &[Name]) -> Vec<Along> {
+        let first = self.y.axes.iter().filter(|a| !last.contains(&a.name)).cloned();
+        first.chain(last.iter().map(|n| self.x[0].axes.iter().find(|a| a.name == *n).unwrap().clone())).collect()
+    }
+
+    /// Where the cells of the result are in a value whose axes are in the order of `axes`.
+    fn places(&self, axes: impl IntoIterator<Item = Along>) -> Result<Vec<usize>, Reason> {
+        Ok(View::whole(Buffer(0), axes.into_iter().map(|a| (a.name, a.size))).over(&self.y.axes)?.places())
+    }
+
+    fn each(&self, f: impl Fn(f64) -> f64) -> Cells {
+        Ok(self.over(0, &self.y.axes)?.into_iter().map(f).collect())
+    }
+
+    fn each_by(&self, f: impl Fn(f64, f64) -> f64) -> Cells {
+        let by = self.c.op.decimal("by")?;
+        self.each(|x| f(x, by))
+    }
+
+    fn zip(&self, f: impl Fn(f64, f64) -> f64) -> Cells {
+        Ok(self.over(0, &self.y.axes)?.into_iter().zip(self.over(1, &self.y.axes)?).map(|(a, b)| f(a, b)).collect())
+    }
+
+    /// One cell of each line along `over`.
+    fn of_lines(&self, f: impl Fn(&[f64]) -> f64) -> Cells {
+        let axes = self.with(std::slice::from_ref(self.c.op.axis("over")?));
+        let (n, x) = (axes.last().unwrap().size, self.over(0, &axes)?);
+        // no `chunks`: a device that has only padding there has lines of 0 cells
+        Ok((0..self.y.cells()).map(|k| f(&x[k * n..(k + 1) * n])).collect())
+    }
+
+    /// A line of each line along the axis in this attribute.
+    fn line(&self, axis: &str, f: impl Fn(&[f64]) -> Vec<f64>) -> Cells {
+        let axes = self.with(std::slice::from_ref(self.c.op.axis(axis)?));
+        let cells: Vec<f64> = self.over(0, &axes)?.chunks(axes.last().unwrap().size).flat_map(f).collect();
+        Ok(self.places(axes)?.into_iter().map(|p| cells[p]).collect())
+    }
+
+    fn causal(&self, outside: f64) -> Cells {
+        let axes = &self.y.axes;
+        let cells = self.over(0, axes)?.into_iter().zip(self.over(1, axes)?).zip(self.over(2, axes)?);
+        Ok(cells.map(|((s, pos), t)| if t <= pos { s } else { outside }).collect())
+    }
+
+    fn topk(&self) -> Result<(Vec<f64>, Vec<f64>), Reason> {
+        let (new, k) = self.c.op.new_axis("k")?;
+        // `with` also gives the new axis, which the operand does not have
+        let axes: Vec<Along> = self.with(std::slice::from_ref(self.c.op.axis("over")?)).into_iter().filter(|a| a.name != *new).collect();
+        let largest = |x: &[f64]| {
+            let mut x: Vec<(usize, f64)> = x.iter().copied().enumerate().collect();
+            x.sort_by(|a, b| b.1.total_cmp(&a.1));
+            x.truncate(k);
+            x
+        };
+        let cells: Vec<(usize, f64)> = self.over(0, &axes)?.chunks(axes.last().unwrap().size).flat_map(largest).collect();
+        let (last, first): (Vec<Along>, Vec<Along>) = self.y.axes.iter().cloned().partition(|a| a.name == *new);
+        let places = self.places(first.into_iter().chain(last))?;
+        Ok((places.iter().map(|p| cells[*p].1).collect(), places.iter().map(|p| cells[*p].0 as f64).collect()))
+    }
+
+    fn lookup(&self) -> Cells {
+        let (c, x) = (self.c, self.x);
+        let axis = c.op.axis("axis")?;
+        let at = x[0].axes.iter().position(|a| a.name == *axis).unwrap();
+        // the number of the first row that is here
+        let first = c.block(&c.inputs[0].ty)?[at].start + c.reads(&c.op.operands()[0])?[at].start;
+        let row = x[0].axes[at].clone();
+        let mut table = x[0].clone();
+        table.axes.remove(at);
+        let (table, ids) = (table.over(&self.y.axes)?.places(), self.over(1, &self.y.axes)?);
+        let all = self.memory.1[x[0].buffer.0 as usize].as_ref().unwrap();
+        Ok(table.iter().zip(ids).map(|(p, id)| (id as usize).checked_sub(first).filter(|r| *r < row.size).map_or(0.0, |r| all[p + r * row.step])).collect())
+    }
+
+    fn update(&self) -> Cells {
+        let (c, y) = (self.c, self.y);
+        let axis = c.op.axis("axis")?;
+        let mut made = self.over(0, &y.axes)?;
+        let at = y.axes.iter().position(|a| a.name == *axis).unwrap();
+        let (first, held) = (c.block(c.out)?[at].start, y.axes[at].size);
+        // for each number, the cells that take its place, in the order of those of a row
+        let rest = || y.axes.iter().filter(|a| a.name != *axis).cloned();
+        let new = self.over(2, &self.x[1].axes.iter().cloned().chain(rest()).collect::<Vec<_>>())?;
+        let places = self.in_rows(axis)?;
+        let n = places.len() / held;
+        for (id, cells) in self.memory.cells(&self.x[1]).into_iter().zip(new.chunks(n)) {
+            if let Some(r) = (id as usize).checked_sub(first).filter(|r| *r < held) {
+                places[r * n..].iter().zip(cells).for_each(|(p, x)| made[*p] = *x);
+            }
+        }
+        Ok(made)
+    }
+
+    fn join(&self) -> Cells {
+        let Attr::Join { from, to } = self.c.op.attr("")? else { unreachable!("the attribute of a join") };
+        let mut cells = vec![];
+        for (k, axis) in from.iter().enumerate() {
+            let own = self.x[k].axes.iter().find(|a| a.name == *axis).unwrap().clone();
+            let rest = self.y.axes.iter().filter(|a| a.name != *to).cloned();
+            cells.extend(self.over(k, &[own].into_iter().chain(rest).collect::<Vec<_>>())?);
+        }
+        let mut made = vec![0.0; self.y.cells()];
+        self.in_rows(to)?.into_iter().zip(cells).for_each(|(p, x)| made[p] = x);
+        Ok(made)
+    }
+
+    /// The places of the cells of the result, one entry of `axis` after the other.
+    fn in_rows(&self, axis: &Name) -> Result<Vec<usize>, Reason> {
+        let (rows, rest): (Vec<Along>, Vec<Along>) = self.y.axes.iter().cloned().partition(|a| a.name == *axis);
+        Ok(View::whole(Buffer(0), self.y.axes.iter().map(|a| (a.name.clone(), a.size))).over(&[rows, rest].concat())?.places())
     }
 }
 

@@ -154,23 +154,26 @@ impl Store for Memory<'_> {
             }
             "softmax" => {
                 let name = c.op.axis("over")?;
-                let at = y.axes.iter().position(|a| a.name == *name).ok_or("the result has no such axis")?;
-                let lines = AxisLines::new(&y.shape(), at);
-                let mut cells = over(0, &y.axes)?;
-                for start in lines.starts() {
-                    let line = || lines.cells(start);
-                    let largest = line().map(|i| cells[i]).fold(f32::NEG_INFINITY, f32::max);
-                    line().for_each(|i| cells[i] = (cells[i] - largest).exp());
-                    let sum: f32 = line().map(|i| cells[i]).sum();
-                    line().for_each(|i| cells[i] /= sum);
-                }
-                cells
+                let along = y.axes.iter().position(|a| a.name == *name).ok_or("the result has no such axis")?;
+                softmax(over(0, &y.axes)?, &y.shape(), along)
             }
             other => return Err(format!("this device has no '{other}'").into()),
         };
         self.put(y, made);
         Ok(())
     }
+}
+
+fn softmax(mut cells: Vec<f32>, shape: &[usize], along: usize) -> Vec<f32> {
+    let lines = AxisLines::new(shape, along);
+    for start in lines.starts() {
+        let line = || lines.cells(start);
+        let largest = line().map(|i| cells[i]).fold(f32::NEG_INFINITY, f32::max);
+        line().for_each(|i| cells[i] = (cells[i] - largest).exp());
+        let sum: f32 = line().map(|i| cells[i]).sum();
+        line().for_each(|i| cells[i] /= sum);
+    }
+    cells
 }
 
 impl Memory<'_> {

@@ -82,16 +82,8 @@ impl Shape {
         named.or_else(|| self.loops.iter().find(|(_, (a, _))| matches!(a, Axes::In(these) if *these == have))).map(|(at, _)| *at)
     }
 
-    /// Over all cells of the results `y`, and over what is behind them in the operands.
-    ///
-    /// ```text
-    /// matmul x0{a:2, k:3, b:4}, x1{k:3, c:5} → y{a:2, b:4, c:5}      steps in x0, x1, y
-    /// k   k, which both operands have                                3 cells   4, 5, 0
-    /// n   c                                                          5 cells   0, 1, 1
-    /// m   b: a is no loop with it, because k is between them in x0   4 cells   1, 0, 5
-    /// +   a: the kernel starts once for each of its cells            2 cells  12, 0, 20
-    /// ```
-    pub fn loops(&self, x: &[View], y: &[View]) -> Result<Loops, NoLoops> {
+    /// For each loop its axes, as few loops as their cells allow. `None` has the axes of the rest.
+    fn parts(&self, x: &[View], y: &[View]) -> Result<BTreeMap<Option<At>, Vec<Loop>>, NoLoops> {
         let mut parts: BTreeMap<Option<At>, Vec<Loop>> = BTreeMap::new();
         let mut seen: Vec<&Name> = vec![];
         for a in y.iter().chain(x).flat_map(|v| &v.axes) {
@@ -112,6 +104,20 @@ impl Shape {
                 None => all.push(new),
             }
         }
+        Ok(parts)
+    }
+
+    /// Over all cells of the results `y`, and over what is behind them in the operands.
+    ///
+    /// ```text
+    /// matmul x0{a:2, k:3, b:4}, x1{k:3, c:5} → y{a:2, b:4, c:5}      steps in x0, x1, y
+    /// k   k, which both operands have                                3 cells   4, 5, 0
+    /// n   c                                                          5 cells   0, 1, 1
+    /// m   b: a is no loop with it, because k is between them in x0   4 cells   1, 0, 5
+    /// +   a: the kernel starts once for each of its cells            2 cells  12, 0, 20
+    /// ```
+    pub fn loops(&self, x: &[View], y: &[View]) -> Result<Loops, NoLoops> {
+        let mut parts = self.parts(x, y)?;
         let mut rest = parts.remove(&None).unwrap_or_default();
         let mut loops = Loops::default();
         for (at, (axes, line)) in &self.loops {
