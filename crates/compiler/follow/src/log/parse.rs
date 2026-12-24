@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use crate::{Error, LogReason};
 use crate::log::ops::Stand;
+use crate::log::shapes::misfit;
 use crate::log::{Arg, Call, Event, Group, Joined, Log, Tensor};
 
 const TITLE: &str = "moonlet log 1";
@@ -27,8 +28,18 @@ impl Log {
             } else if let Some(rest) = line.strip_prefix("op ") {
                 log.stands.push(Stand::parse(rest).ok_or_else(|| error(k, LogReason::Line))?);
             } else if !line.starts_with("torch ") {
-                let event = Reader { rest: line, tensors: &mut tensors }.event().filter(|_| log.ranks > 0);
-                log.events.push(event.ok_or_else(|| error(k, LogReason::Line))?);
+                let event = Reader { rest: line, tensors: &mut tensors }.event().filter(|_| log.ranks > 0).ok_or_else(|| error(k, LogReason::Line))?;
+                if let Event::Op { call, out } = &event
+                    && let Some((line, reason)) = misfit(call, out)
+                {
+                    return Err(Error::Shapes { file: file.into(), at: k, line, reason });
+                }
+                if let Event::Begin { group, .. } = &event
+                    && group.ranks.iter().enumerate().any(|(k, r)| *r >= log.ranks || group.ranks[..k].contains(r))
+                {
+                    return Err(error(k, LogReason::Group));
+                }
+                log.events.push(event);
             }
         }
         if log.ranks == 0 { Err(error(2, LogReason::NoRank)) } else { Ok(log) }
@@ -185,6 +196,8 @@ impl<'a> Reader<'a, '_> {
         if self.eat(":").is_some() {
             let dtype = self.until(|c| c == '[').to_string();
             let shape = self.numbers()?;
+            // no computer has more, and then the number of cells is always a number here
+            shape.iter().try_fold(1, |a: i64, n| a.checked_mul(i64::try_from(*n).ok()?.max(1)))?;
             self.eat("&")?;
             let memory = self.number()?;
             self.tensors.insert(id, Rc::new(Tensor { id, dtype, shape, memory }));
@@ -267,6 +280,20 @@ mod tests {
     fn a_softmax_that_only_weighs(after: &str) -> bool {
         let lines = format!("aten::softmax(self=%0:float32[2,2]&0, dim=1) -> %1:float32[2,2]&1 @ f.py:1\n{after}finished\n");
         Log::parse("r", &format!("moonlet log 1\ntorch 2.16.0\nrank 1 of 2\n{lines}")).unwrap().only_weighs(0)
+    }
+
+    #[test_case("[0,1]" => true; "both")]
+    #[test_case("[1]" => true; "one")]
+    #[test_case("[0,2]" => false; "one that the run does not have")]
+    #[test_case("[1,1]" => false; "one twice")]
+    fn ranks_of_a_group(ranks: &str) -> bool {
+        match read(&format!("begin 0 c10d::barrier() group 0 {ranks} @ f.py:1\n")) {
+            Ok(_) => true,
+            Err(e) => {
+                assert_eq!(e, "r:4: a group has a rank twice, or one that the run does not have");
+                false
+            }
+        }
     }
 
     #[test_case("indices=[%1:bool[4]&1], values=%2:int64[]&2, accumulate=false" => "aten::masked_fill_ self mask value"; "one number for a mask")]

@@ -588,14 +588,23 @@ program
         assert!(said.starts_with("looks equal") && said.contains("gets another piece of a than in the plan"), "{said}");
     }
 
+    /// PyTorch raises an error after the line is written.
+    #[test]
+    fn a_gather_with_too_many_places() {
+        let run = |k: usize| format!("begin 0 c10d::allgather_(output_tensors=[[%1:float32[4]&1, %2:float32[4]&2]], input_tensors=[%0]) group {k} [{k}] @ f.py:1\nstopped ValueError\n");
+        let said = said([run(0), run(1)]);
+        assert!(said.contains("f.py:1: all_gather over 1 ranks, with 2 tensors for the pieces"), "{said}");
+    }
+
     /// Rank 0 has 3 cells, and rank 1 has 2.
     #[test_case("[3]", "[2]" => "unclear"; "a place for each size")]
     #[test_case("[3]", "[3]" => "different"; "places of one size")]
     fn a_gather_of_several_sizes(a: &str, b: &str) -> String {
         let system = SYSTEM.replace("tok:8/chip", "tok:5▹6/chip").replace("tok:8}", "tok:5▹6}").replace("load x ← ext → x : {tok:5▹6/chip} f32", "load x ← ext → x : {tok:5} f32 ^\n  chip:pd1: pad x axis=tok 5→6 → x.s : {tok:5▹6/chip} f32  after(chip:ld1)").replace("all_gather x ", "all_gather x.s ").replace("^  after(chip:ld1)", "^  after(chip:pd1)");
+        let all = if a == b { 6 } else { 5 };
         let log = |k: usize| {
             let (start, end, n) = (3 * k, if k == 0 { 3 } else { 5 }, 3 - k);
-            (format!("{k}"), format!("moonlet log 1\nrank {k} of 2\ninput x %0:float32[5]&0 at [0]\naten::slice(self=%0, dim=0, start={start}, end={end}, step=1) -> %1:float32[{n}]&0 @ f.py:1\nbegin 0 c10d::allgather_(output_tensors=[[%2:float32{a}&2, %3:float32{b}&3]], input_tensors=[%1]) group 0 [0,1] @ f.py:2\nwaited 0\naten::cat(tensors=[%2, %3], dim=0) -> %4:float32[5]&4 @ f.py:3\nresult %4 @ f.py:4\nfinished\n"))
+            (format!("{k}"), format!("moonlet log 1\nrank {k} of 2\ninput x %0:float32[5]&0 at [0]\naten::slice(self=%0, dim=0, start={start}, end={end}, step=1) -> %1:float32[{n}]&0 @ f.py:1\nbegin 0 c10d::allgather_(output_tensors=[[%2:float32{a}&2, %3:float32{b}&3]], input_tensors=[%1]) group 0 [0,1] @ f.py:2\nwaited 0\naten::cat(tensors=[%2, %3], dim=0) -> %4:float32[{all}]&4 @ f.py:3\naten::slice(self=%4, dim=0, start=0, end=5, step=1) -> %5:float32[5]&4 @ f.py:3\nresult %5 @ f.py:4\nfinished\n"))
         };
         told(&system, &[log(0), log(1)]).split(':').next().unwrap().to_string()
     }

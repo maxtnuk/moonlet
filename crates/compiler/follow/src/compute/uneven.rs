@@ -690,13 +690,13 @@ mod tests {
 
     /// A bias of `addmm` has the same cells for every row, or it is some rows of something itself.
     #[test_case("[4]" => "matches"; "the same for every row")]
-    #[test_case("[3,4]" => "unclear"; "a row for each")]
+    #[test_case("[n,4]" => "unclear"; "a row for each")]
     fn a_product_with_a_bias(shape: &str) -> String {
         let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:5, h:4} f32 ^\n  chip:pd1: pad x axis=t 5→6 → x.s : {t:5▹6/chip, h:4} f32  after(chip:ld1)\n  chip:ld2: load v ← ext → v : {h:4, k:4} f32 ^\n  chip:ld3: load w ← ext → w : {k:4} f32 ^\n  \
             chip:m1: matmul x.s[t/chip, h], v[h, k] contract=h → a : {t:5▹6/chip, k:4} f32  after(chip:pd1, chip:ld2)\n  chip:e1: add a[t/chip, k], w[k] → y : {t:5▹6/chip, k:4} f32  after(chip:m1, chip:ld3)\n  return y\n";
-        let bias = if shape == "[4]" { "%1".to_string() } else { format!("%7:float32{shape}&7") };
+        let bias = |n: usize| if shape == "[4]" { "%1".to_string() } else { format!("%7:float32{}&7", shape.replace('n', &n.to_string())) };
         let log = |r: usize| (format!("rank{r}.log"), format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[5,4]&0 at [0,0]\ninput w %1:float32[4]&1 at [0]\ninput v %2:float32[4,4]&2 at [0,0]\naten::slice(self=%0, dim=0, start={}, end={}, step=1) -> %3:float32[{n},4]&0 @ f.py:1\n\
-            aten::addmm(self={bias}, mat1=%3, mat2=%2, beta=1, alpha=1) -> %9:float32[{n},4]&9 @ f.py:2\nresult %9 @ f.py:3\nfinished\n", 3 * r, 3 + 2 * r, n = 3 - r));
+            aten::addmm(self={bias}, mat1=%3, mat2=%2, beta=1, alpha=1) -> %9:float32[{n},4]&9 @ f.py:2\nresult %9 @ f.py:3\nfinished\n", 3 * r, 3 + 2 * r, n = 3 - r, bias = bias(3 - r)));
         match follow(&moonlet::System::parse("s", system).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap() {
             Answer::Matches(_) | Answer::MatchesIf(..) => "matches".into(),
             Answer::Different(f) => format!("different: {}", f[0]),

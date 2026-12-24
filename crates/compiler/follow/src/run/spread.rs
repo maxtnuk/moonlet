@@ -310,13 +310,14 @@ program
     #[test_case("float32[2,4]", "none", "none" => "unclear"; "another shape with as many cells")]
     #[test_case("float64[4,2]", "none", "none" => "unclear"; "another type")]
     fn an_all_to_all(own: &str, output: &str, input: &str) -> String {
+        let (y, view) = if own.ends_with("[4,2]") { ("%5", "") } else { ("%10", "aten::view(self=%5, size=[4, 2]) -> %10:float32[4,2]&3 @ f.py:5\n") };
         let log = |k: usize| {
             let text = format!("moonlet log 1\nrank {k} of 2\ninput x %0:float32[2,4]&0 at [{0},0]
 aten::silu(self=%0) -> %1:float32[2,4]&1 @ f.py:1
 aten::split(self=%1, split_size=2, dim=1) -> [%2:float32[2,2]&1, %3:float32[2,2]&1] @ f.py:2
 aten::cat(tensors=[%2, %3], dim=0) -> %4:float32[4,2]&2 @ f.py:3
 begin 0 c10d::alltoall_base_(output=%5:{own}&3, input=%4, output_split_sizes={output}, input_split_sizes={input}, config=none) group 0 [0,1] @ f.py:4\nwaited 0
-aten::_softmax(self=%5, dim=0, half_to_float=false) -> %6:float32[4,2]&4 @ f.py:5
+{view}aten::_softmax(self={y}, dim=0, half_to_float=false) -> %6:float32[4,2]&4 @ f.py:5
 begin 1 c10d::allgather_(output_tensors=[[%7:float32[4,2]&5, %8:float32[4,2]&6]], input_tensors=[%6]) group 0 [0,1] @ f.py:6\nwaited 1
 aten::cat(tensors=[%7, %8], dim=1) -> %9:float32[4,4]&7 @ f.py:7\nresult %9\nfinished\n", 2 * k);
             (k.to_string(), text)

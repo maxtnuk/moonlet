@@ -14,9 +14,10 @@ fn nobody(_: &str, _: usize, _: usize) -> Option<bool> {
     None
 }
 
-/// Both ranks do the same. Where FROM stands, rank 1 has the second half of what has 4 cells.
+/// Both ranks do the same. Where FROM stands, rank 1 has the second half of what has 4 cells, which ends at `FROM+2`.
 fn both(text: &str) -> Vec<String> {
-    (0..2).map(|r| text.replace("FROM", &(2 * r).to_string()).replace("OTHER", &(2 - 2 * r).to_string()).replace("PEER", &(1 - r).to_string()).replace("RANK", &r.to_string())).collect()
+    let of = |r: usize| [("FROM", 2 * r), ("OTHER", 2 - 2 * r), ("PEER", 1 - r), ("RANK", r)];
+    (0..2).map(|r| of(r).iter().fold(text.to_string(), |t, (name, n)| t.replace(&format!("{name}+2"), &(n + 2).to_string()).replace(name, &n.to_string()))).collect()
 }
 
 fn found(s: &Seen) -> Vec<String> {
@@ -130,14 +131,13 @@ fn cells(lines: &str) -> Vec<String> {
 #[test_case("aten::t(self=%0) -> %2:float32[4,2]&0 @ f.py:1\naten::mm(self=%0, mat2=%2) -> %9:float32[2,2]&9 @ f.py:1\n" => with |c: Vec<String>| assert_eq!(c[2], "one value", "{c:?}"); "rows by rows")]
 #[test_case("aten::softmax(self=%0, dim=-1, dtype=none) -> %9:float32[2,4]&9 @ f.py:1\n" => ["0/4 0/4", "2/4 0/4", "one value"]; "a softmax of whole rows")]
 #[test_case("aten::sum(self=%0, dim=[0], keepdim=false, dtype=none) -> %9:float32[4]&9 @ f.py:1\n" => ["0/4 part", "0/4 part", "one value"]; "a sum over what is divided")]
-#[test_case("aten::slice(self=%1, dim=0, start=FROM, end=4, step=1) -> %9:float32[2,4]&1 @ f.py:1\n" => ["0/4 0/4", "2/4 0/4", "one value"]; "its piece of a whole")]
-#[test_case("aten::slice(self=%1, dim=0, start=RANK, end=3, step=1) -> %9:float32[2,4]&1 @ f.py:1\n" => ["0/4 0/4", "0/2 0/4", "two values"]; "rows that are no piece")]
-#[test_case("aten::add(self=%0, other=%1, alpha=1) -> %9:float32[2,4]&9 @ f.py:1\n" => with |c: Vec<String>| assert_ne!(c[2], "one value", "{c:?}"); "shapes that do not fit")]
+#[test_case("aten::slice(self=%1, dim=0, start=FROM, end=FROM+2, step=1) -> %9:float32[2,4]&1 @ f.py:1\n" => ["0/4 0/4", "2/4 0/4", "one value"]; "its piece of a whole")]
+#[test_case("aten::slice(self=%1, dim=0, start=RANK, end=RANK+2, step=1) -> %9:float32[2,4]&1 @ f.py:1\n" => ["0/4 0/4", "0/2 0/4", "two values"]; "rows that are no piece")]
 #[test_case("aten::rand(size=[4]) -> %9:float32[4]&9 @ f.py:1\n" => ["aten::rand is not known here", "aten::rand is not known here", "two values"]; "random numbers")]
 #[test_case("aten::dropout(input=%0, p=0.5, train=true) -> %9:float32[2,4]&9 @ f.py:1\n" => with |c: Vec<String>| assert_eq!(c[2], "two values"); "dropout")]
 #[test_case("aten::select(self=%0, dim=0, index=0) -> %9:float32[4]&0 @ f.py:1\n" => ["0/4 at 0/4", "0/4 at 2/4", "one value"]; "one row, which is another one on each rank")]
-#[test_case("aten::slice(self=%1, dim=0, start=FROM, end=4, step=1) -> %2:float32[2,4]&1 @ f.py:1\naten::add(self=%0, other=%2, alpha=1) -> %9:float32[2,4]&9 @ f.py:1\n" => ["0/4 0/4", "2/4 0/4", "one value"]; "rows with the same rows")]
-#[test_case("aten::slice(self=%1, dim=0, start=OTHER, end=4, step=1) -> %2:float32[2,4]&1 @ f.py:1\naten::add(self=%0, other=%2, alpha=1) -> %9:float32[2,4]&9 @ f.py:1\n" => ["?", "?", "two values"]; "rows with other rows")]
+#[test_case("aten::slice(self=%1, dim=0, start=FROM, end=FROM+2, step=1) -> %2:float32[2,4]&1 @ f.py:1\naten::add(self=%0, other=%2, alpha=1) -> %9:float32[2,4]&9 @ f.py:1\n" => ["0/4 0/4", "2/4 0/4", "one value"]; "rows with the same rows")]
+#[test_case("aten::slice(self=%1, dim=0, start=OTHER, end=OTHER+2, step=1) -> %2:float32[2,4]&1 @ f.py:1\naten::add(self=%0, other=%2, alpha=1) -> %9:float32[2,4]&9 @ f.py:1\n" => ["?", "?", "two values"]; "rows with other rows")]
 #[test_case("input z %5:float32[2,4]&5\naten::add(self=%0, other=%5, alpha=1) -> %9:float32[2,4]&9 @ f.py:1\n" => ["?", "?", "two values"]; "with rows of which nothing says where they are")]
 #[test_case("aten::t(self=%0) -> %2:float32[4,2]&0 @ f.py:1\naten::mm(self=%2, mat2=%0) -> %3:float32[4,4]&3 @ f.py:1\naten::neg(self=%3) -> %9:float32[4,4]&9 @ f.py:1\n" => ["0/4 0/4 part", "0/4 0/4 part", "one value"]; "the negative of a part of a sum")]
 #[test_case("aten::t(self=%0) -> %2:float32[4,2]&0 @ f.py:1\naten::mm(self=%2, mat2=%0) -> %3:float32[4,4]&3 @ f.py:1\naten::silu(self=%3) -> %9:float32[4,4]&9 @ f.py:1\n" => ["?", "?", "two values"]; "a silu of a part of a sum")]

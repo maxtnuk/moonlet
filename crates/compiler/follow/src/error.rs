@@ -10,6 +10,9 @@ use thiserror::Error;
 pub enum Error {
     #[error("{file}:{line}: {reason}")]
     Log { file: String, line: usize, reason: LogReason },
+    /// `line` is `view gives [4, 3] from [4, 4]`, which PyTorch would not write.
+    #[error("{file}:{at}: {line}: {reason}")]
+    Shapes { file: String, at: usize, line: String, reason: ShapeReason },
     #[error("the plan has {devices} devices, and there are logs of {logs} ranks")]
     Devices { devices: usize, logs: usize },
     #[error("there must be one log for each of the ranks 0 … {last}, all from one run")]
@@ -53,4 +56,29 @@ pub enum LogReason {
     NoRank,
     #[error("this line is not in a form that is known")]
     Line,
+    #[error("a group has a rank twice, or one that the run does not have")]
+    Group,
+}
+
+/// Why an operation does not make tensors of these shapes.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[non_exhaustive]
+pub enum ShapeReason {
+    #[error("{made} entries are not {read}")]
+    Entries { made: usize, read: usize },
+    #[error("it would be {0}")]
+    Other(String),
+    #[error("it would be {0} tensors")]
+    Tensors(usize),
+    #[error("{0} and {1} are not the same size")]
+    Sizes(usize, usize),
+    #[error("{0} dimensions are not {1}")]
+    Dimensions(usize, usize),
+    /// Of the argument with this name.
+    #[error("{0} cannot be this number")]
+    Argument(String),
+    #[error("there is no dimension {0}")]
+    Dimension(i64),
+    #[error("there is no entry {0} among {1}")]
+    Entry(i64, usize),
 }
