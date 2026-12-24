@@ -1,7 +1,8 @@
 //! What one rank wrote down while it ran. `moonlet.torch` writes it, and its documentation describes the lines.
 //!
-//! [`parse`] reads the text, and [`views`] keeps which tensors share their memory.
+//! [`parse`] reads the text, [`complex`] writes complex numbers as pairs of real ones, and [`views`] keeps which tensors share their memory.
 
+mod complex;
 pub(crate) mod parse;
 pub(crate) mod views;
 
@@ -19,7 +20,7 @@ pub(crate) struct Log {
 impl Log {
     /// The logs in the order of the ranks, of which there must be one for each device. Each is a name for errors and a text.
     pub(crate) fn all(logs: &[(String, String)], devices: usize) -> Result<Vec<Log>, Error> {
-        let mut logs = logs.iter().map(|(file, text)| Log::parse(file, text)).collect::<Result<Vec<_>, _>>()?;
+        let mut logs = logs.iter().map(|(file, text)| Log::parse(file, text).map(Log::real)).collect::<Result<Vec<_>, _>>()?;
         if logs.len() != devices {
             return Err(Error::Devices { devices, logs: logs.len() });
         }
