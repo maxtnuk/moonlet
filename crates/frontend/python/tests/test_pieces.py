@@ -35,6 +35,13 @@ def test_pieces_that_cannot_be_compared():
     assert ["was not compared" in p.message for p in plan.warnings] == [True]
 
 
+def test_pieces_that_overlap():
+    # compile writes the pieces out here, and only the rounds of a loop need ahead
+    plan = compile(PLACED | {"time": "tok:2 ahead=1"})
+    assert plan.text == compile(PLACED | {"time": "tok:2"}).text
+    assert [p.message for p in plan.warnings] == ["ahead=1 changes nothing, because the pieces are written out"]
+
+
 def test_too_many_pieces():
     with pytest.raises(ModelError, match="tok has 8 entries, so there are no 9 pieces of it"):
         compile(PLACED | {"time": "tok:9"})

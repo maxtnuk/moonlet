@@ -1,6 +1,6 @@
 //! Reading a placement. Spacing is free, and each line is read by itself, so that one mistake does not hide the next.
 
-use crate::placement::{InputAxis, LevelRef, Line, LineKind, Part, Placement, Target, ValueRef, What, TIME};
+use crate::placement::{InTurn, InputAxis, LevelRef, Line, LineKind, Part, Placement, Target, ValueRef, What, AHEAD, TIME};
 use moonlet::Name;
 use moonlet_logical::reading::{arrow, blank, letters, need, not, read, separated, separated_by, space, t, yes, Fail, In, Res, Why};
 use moonlet_logical::syntax::Comments;
@@ -88,9 +88,24 @@ fn line(i: &mut In) -> Res<LineKind> {
     if levels.len() == 1 && levels[0].name.as_str() == TIME && peek(opt((space, letters, space, literal(":")))).parse_next(i)?.is_some() {
         let axis = name("an axis").parse_next(i)?;
         need(":").parse_next(i)?;
-        return Ok(LineKind::Time { axis, pieces: size(i)? });
+        return Ok(LineKind::Time(InTurn { axis, pieces: size(i)?, ahead: ahead(i)? }));
     }
     Ok(LineKind::Divide { levels, what: what(i)? })
+}
+
+/// `ahead=2`, if it is there
+fn ahead(i: &mut In) -> Res<Option<usize>> {
+    if peek(opt(letters.verify(|w: &str| w == AHEAD))).parse_next(i)?.is_none() {
+        return Ok(None);
+    }
+    letters(i)?;
+    need("=").parse_next(i)?;
+    let at = i.current_token_start();
+    match cut_err(letters).context(Why::Want("a number")).parse_next(i)?.parse() {
+        Ok(0) => not(at, "ahead has to be at least 1", "leave it out if a piece begins when the one before it is over"),
+        Ok(n) => Ok(Some(n)),
+        Err(_) => Err(ErrMode::Cut(Fail { at, why: Why::Want("a number") })),
+    }
 }
 
 /// `k, attention.v → whole`
@@ -254,6 +269,7 @@ mod tests {
     #[test_case("chip: (kv * g:2)", "chip: (kv · g:2)"; "parts")]
     #[test_case("node: n (12*10 * 10)", "node: n (12·10·10)"; "blocks")]
     #[test_case("time:tok : 8", "time: tok:8"; "pieces of time")]
+    #[test_case("time:tok:8   ahead = 2", "time: tok:8 ahead=2"; "pieces that overlap")]
     #[test_case("time: tok", "time: tok"; "a level with the name time")]
     #[test_case("k -> node,chip:whole", "k → node,chip: whole"; "whole over some levels")]
     #[test_case("use -> whole", "use → whole"; "a value with the name of a word")]

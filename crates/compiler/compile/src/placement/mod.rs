@@ -13,6 +13,8 @@ use std::fmt::{self, Display, Formatter};
 
 /// The word before the `:` of a [`LineKind::Time`]. A level can have this name too, because a line about a level has no number after its axis.
 pub(crate) const TIME: &str = "time";
+/// The word for [`InTurn::ahead`], as in a loop of a plan.
+pub(crate) const AHEAD: &str = "ahead";
 
 /// A whole file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,7 +44,16 @@ pub enum LineKind {
     /// `k, attention.v → whole` or `a → chip: h`: how these values are divided after they are made. Whoever reads them reads the changed one.
     Change { values: Vec<ValueRef>, to: Target },
     /// `time: tok:8`: every device computes what has this axis in so many pieces, one after the other.
-    Time { axis: Ident, pieces: usize },
+    Time(InTurn),
+}
+
+/// `tok:32 ahead=2`: the pieces that every device computes one after the other.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InTurn {
+    pub axis: Ident,
+    pub pieces: usize,
+    /// How many pieces can begin before one is over, if they are rounds of a loop. `None` if the line does not say it, and then the rounds do not overlap.
+    pub ahead: Option<usize>,
 }
 
 /// A value of the model: an input of the function that is placed, or what one of its lines makes. In a function that is called, the
@@ -99,8 +110,8 @@ impl Placement {
     ///
     /// Without this, a plan has the lines of the model, so one that cannot be proven to compute the model is a mistake of the compiler. Pieces are
     /// other lines than those of the model, and that they cannot be proven to be the same says nothing.
-    pub fn time(&self) -> Option<(&Ident, usize)> {
-        self.lines.iter().find_map(|l| if let LineKind::Time { axis, pieces } = &l.kind { Some((axis, *pieces)) } else { None })
+    pub fn time(&self) -> Option<&InTurn> {
+        self.lines.iter().find_map(|l| if let LineKind::Time(t) = &l.kind { Some(t) } else { None })
     }
 }
 
@@ -131,8 +142,15 @@ impl Display for LineKind {
             LineKind::Divide { levels, what } => write!(f, "{}: {what}", join(levels, ",")),
             LineKind::Order { axis, levels } => write!(f, "{axis} → ({})", join(levels, "·")),
             LineKind::Change { values, to } => write!(f, "{} → {to}", join(values, ", ")),
-            LineKind::Time { axis, pieces } => write!(f, "{TIME}: {axis}:{pieces}"),
+            LineKind::Time(t) => t.fmt(f),
         }
+    }
+}
+
+impl Display for InTurn {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        write!(f, "{TIME}: {}:{}", self.axis, self.pieces)?;
+        self.ahead.map_or(Ok(()), |n| write!(f, " {AHEAD}={n}"))
     }
 }
 

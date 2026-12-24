@@ -42,13 +42,16 @@
 //! - With loops: which of these lines are one loop (`rounds`).
 //! - Without: the order of the lines (`order`). It is that of the text, so it is what each device does.
 //!
+//! - That somebody hears of it if the rounds of a loop do not overlap (`ahead`).
+//!
 //! # What is not decided here
 //!
-//! - Whether pieces are worth it, and how many: the placement says it.
+//! - Whether pieces are worth it, how many, and whether they overlap: the placement says it.
 //! - What the devices send to each other: `divide`. A piece sends its part of that.
 //!
 //! It comes after `lower` because both forms need only what a plan says, and because layers that are written out are one long program there.
 
+mod ahead;
 mod copies;
 mod forms;
 mod names;
@@ -58,37 +61,54 @@ mod rounds;
 use crate::error::Mistake;
 use crate::pass::memory::{too_much, HELP};
 use crate::pass::{Context, Outcome};
-use crate::placement::TIME;
+use crate::placement::{InTurn, TIME};
 use forms::{Given, Time};
-use moonlet::System;
+use moonlet::{Name, System};
 use moonlet_logical::{Pos, Problem};
 use names::Names;
 
 /// Changes nothing without a line `time: …`.
 pub(crate) fn run(cx: &Context, ir: System) -> Outcome<System> {
-    let Some((axis, pieces)) = cx.placement.time().filter(|(_, n)| *n > 1) else { return Ok((ir, vec![])) };
-    let here = |p: Problem| Problem { pos: axis.pos, ..p };
+    let Some(asked) = cx.placement.time().filter(|t| t.pieces > 1) else { return Ok((ir, vec![])) };
+    let here = |p: Problem| Problem { pos: asked.axis.pos, ..p };
     let wrong = |e: String| vec![Mistake::from(here(Problem::error(Pos::NONE, e)))];
+    let Some(made) = written(cx, &ir, asked, asked.ahead.unwrap_or(0))? else {
+        let message = format!("no instruction can be computed in pieces of {}, so the line {TIME} changes nothing", asked.axis);
+        return Ok((ir, vec![here(Problem { warning: true, ..Problem::error(Pos::NONE, message) })]));
+    };
+    if let Some(why) = made.system.program.every().iter().find_map(|p| cx.elsewhere(p.instr.op.mnemonic())) {
+        return Err(wrong(why).into_iter().map(|m| m.help(HELP)).collect());
+    }
+    if let Some(m) = too_much(&made.system).map_err(|e| wrong(e.to_string()))? {
+        return Err(vec![m]);
+    }
+    let said = ahead::said(cx.loops, asked, &made, |n| written(cx, &ir, asked, n))?;
+    Ok((made.system, said.map(|p| here(Problem { warning: true, ..p })).into_iter().collect()))
+}
+
+/// A plan with pieces.
+struct Made {
+    system: System,
+    /// The name of the loops over them.
+    round: Name,
+}
+
+/// The plan with the pieces, of which `ahead` can begin before one is over. `None` if no line can be computed in pieces.
+fn written(cx: &Context, ir: &System, asked: &InTurn, ahead: usize) -> Result<Option<Made>, Vec<Mistake>> {
+    let mistake = |p: Problem| vec![Mistake::from(Problem { pos: asked.axis.pos, ..p })];
+    let wrong = |e: String| mistake(Problem::error(Pos::NONE, e));
     let levels = ir.levels().map_err(|e| wrong(e.to_string()))?;
-    let mut names = Names::of(&ir);
-    let time = Time::new(&ir, &levels, axis.as_str(), pieces, cx.loops, &mut names).map_err(|p| vec![Mistake::from(here(p))])?;
+    let mut names = Names::of(ir);
+    let mut time = Time::new(ir, &levels, asked.axis.as_str(), asked.pieces, cx.loops, &mut names).map_err(mistake)?;
+    time.ahead = ahead;
     let returns: Vec<_> = ir.returns.iter().collect();
     let mut made = 0;
     let write = if cx.loops { rounds::write } else { copies::write };
-    let instrs = write(&time, &mut names, &ir.program.instrs, &returns, &Given::default(), None, &mut made);
-    let instrs = instrs.map_err(|e| wrong(e.to_string()))?;
+    let instrs = write(&time, &mut names, &ir.program.instrs, &returns, &Given::default(), None, &mut made).map_err(|e| wrong(e.to_string()))?;
     if made == 0 {
-        let message = format!("no instruction can be computed in pieces of {axis}, so the line {TIME} changes nothing");
-        return Ok((ir, vec![here(Problem { warning: true, ..Problem::error(Pos::NONE, message) })]));
+        return Ok(None);
     }
-    let mut system = System::new(ir.topology, moonlet::Program { splits: ir.program.splits, instrs }, ir.returns);
-    system.ops = ir.ops;
-    if let Some(why) = system.program.every().iter().find_map(|p| cx.elsewhere(p.instr.op.mnemonic())) {
-        return Err(wrong(why).into_iter().map(|m| m.help(HELP)).collect());
-    }
-    match too_much(&system).map_err(|e| wrong(e.to_string()))? {
-        Some(m) => Err(vec![m]),
-        None => Ok((system, vec![])),
-    }
+    let mut system = System::new(ir.topology.clone(), moonlet::Program { splits: ir.program.splits.clone(), instrs }, ir.returns.clone());
+    system.ops = ir.ops.clone();
+    Ok(Some(Made { system, round: time.round.clone() }))
 }
-
