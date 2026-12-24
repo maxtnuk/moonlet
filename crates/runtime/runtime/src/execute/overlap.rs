@@ -7,10 +7,12 @@ use super::rounds::Around;
 use super::talk::Talk;
 use super::{Ready, Watch};
 use crate::exchange::Net;
-use crate::store::{fits, Held};
+use crate::store::{fits, Held, Share};
 use crate::{Error, Lanes, Reason, Tensor, Transport};
 use moonlet::ops::Kind;
-use moonlet::ValueName;
+use moonlet::verify::{busiest, Queued};
+use moonlet::{Digit, ValueName};
+use moonlet_split::MachineError;
 use std::collections::BTreeSet;
 use std::sync::{Mutex, PoisonError};
 
@@ -18,20 +20,41 @@ impl<'a> Ready<'a> {
     /// Asks the transport for a [lane](Lanes) for every binary over which this program communicates, for [`Ready::overlapped`].
     /// All devices of a run have to do that at the same place, before their first line.
     ///
-    /// An error if this device cannot overlap anything: if its values are in a memory of its own, or if the topology says how large its memories
-    /// are. Values stay longer if lines overlap, and nobody has counted (ME4) whether they fit then. If it fails, it tells the others.
+    /// An error if this device cannot overlap anything: if its values are in a memory of its own, or if they do not fit into its part of a memory of the
+    /// topology. Values stay longer if lines overlap, so a program that keeps the rule ME4 can need too much here. If it fails, it tells the others.
     pub fn lanes(&self, transport: &mut dyn Transport) -> Result<Lanes, Error> {
         let mut find = || {
             if self.backend.backend().is_none() {
                 return Err(Error::OverlapStore { backend: self.backend.name().to_string() });
             }
-            if let Some(m) = self.program.memories.first() {
-                return Err(Error::OverlapMemory { memory: m.name.clone() });
-            }
+            self.has_room()?;
             let names: BTreeSet<_> = self.program.steps.iter().flat_map(|s| s.placed.communicates()).cloned().collect();
             transport.lanes(&names.into_iter().collect::<Vec<_>>()).map_err(Error::Lanes)
         };
         find().inspect_err(|why| transport.stop(&why.to_string()))
+    }
+
+    /// Whether all values have room if lines overlap. The devices that share a memory do not wait for each other, so each has only its part.
+    fn has_room(&self) -> Result<(), Error> {
+        let (p, m) = (self.program, &self.program.machine);
+        if p.memories.is_empty() {
+            return Ok(());
+        }
+        let (queues, local) = (Queues::of(p), p.local(self.device)?);
+        let lines = p.steps.iter().zip(&queues.before).map(|(s, before)| {
+            let makes = s.section == p.section && m.holds(&s.placed.instr.out.ty.owner, local)?;
+            Ok(Queued { line: &s.placed, before, makes })
+        }).collect::<Result<Vec<_>, MachineError>>()?;
+        let count = |d: &Digit| m.pieces(std::slice::from_ref(d)).ok();
+        let shares = Share::all(p);
+        for b in busiest(&p.memories, &count, &lines, &p.returns)? {
+            let share = shares.iter().find(|s| s.memory.name == b.memory.name).expect("it is one of them");
+            if b.bytes > share.bytes() {
+                let values = b.values.iter().map(|v| v.to_string()).collect();
+                return Err(Error::OverlapRoom { memory: b.memory.name.clone(), line: Box::new(b.at), needs: b.bytes, has: share.bytes(), values });
+            }
+        }
+        Ok(())
     }
 
     /// Like [`Ready::watched`], but the device computes while it communicates. The results are the same, to the bit.

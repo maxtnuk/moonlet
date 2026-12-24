@@ -9,10 +9,10 @@ use crate::memory::Piece;
 use crate::ops::Kind;
 use crate::program::lines::Lines;
 use crate::system::Placed;
-use crate::topology::{MemoryLine, Topology};
-use crate::program::turns::{Turn, Turns};
+use crate::topology::MemoryLine;
+use crate::program::turns::Turns;
 use crate::types::{Axis, BinaryName, Body, Carry, Coord, Digit, Rounds, Type, Value, ValueName};
-use crate::verify::{Levels, Rule, SystemFinding};
+use crate::verify::{Rule, SystemFinding};
 use std::collections::HashMap;
 
 /// A value, or a part of one, from the line that makes it to the last one that needs it. If lines overlap, it can have more than one.
@@ -81,8 +81,9 @@ const MOST: usize = 1_000_000;
 
 /// Goes through the lines as they are done, and keeps what is there from when to when.
 pub(super) struct Walk<'a, 'l> {
-    topology: &'a Topology,
-    levels: &'l Levels,
+    memories: &'a [MemoryLine],
+    /// How many numbers a digit has that is not one of a loop.
+    count: &'l dyn Fn(&Digit) -> Option<usize>,
     /// The line of the first instruction.
     start: usize,
     /// The loops around the lines.
@@ -95,8 +96,8 @@ pub(super) struct Walk<'a, 'l> {
 }
 
 impl<'a, 'l> Walk<'a, 'l> {
-    pub(super) fn new(topology: &'a Topology, levels: &'l Levels, start: usize) -> Walk<'a, 'l> {
-        Walk { topology, levels, start, loops: vec![], steps: vec![], owners: vec![], spans: vec![], made: HashMap::new() }
+    pub(super) fn new(memories: &'a [MemoryLine], count: &'l dyn Fn(&Digit) -> Option<usize>, start: usize) -> Walk<'a, 'l> {
+        Walk { memories, count, start, loops: vec![], steps: vec![], owners: vec![], spans: vec![], made: HashMap::new() }
     }
 
     /// The end of the program, which returns these values.
@@ -116,12 +117,12 @@ impl<'a, 'l> Walk<'a, 'l> {
     fn room(&self, s: Step, v: &ValueName, ty: &Type, axes: &[(&Axis, &[Digit])]) -> Result<(usize, u64), Box<SystemFinding>> {
         let count = |d: &Digit| match self.loops.iter().find(|r| r.name == d.level) {
             Some(r) => Some(r.count),
-            None => self.levels.count(d),
+            None => (self.count)(d),
         };
-        let memory = self.topology.memories.iter().position(|m| ty.memory.as_ref().map_or(m.from.is_none(), |n| *n == m.name));
+        let memory = self.memories.iter().position(|m| ty.memory.as_ref().map_or(m.from.is_none(), |n| *n == m.name));
         let fits = match memory {
-            None if !self.topology.memories.is_empty() => Err("there is no such memory".to_string()),
-            m => ty.room(m.map(|m| &self.topology.memories[m]), axes, &count).map(|each| (m.unwrap_or(0), each)),
+            None if !self.memories.is_empty() => Err("there is no such memory".to_string()),
+            m => ty.room(m.map(|m| &self.memories[m]), axes, &count).map(|each| (m.unwrap_or(0), each)),
         };
         fits.map_err(|why| self.bad(s, format!("the bytes of {v} : {ty} cannot be counted: {why}")))
     }
@@ -229,10 +230,8 @@ impl<'a, 'l> Walk<'a, 'l> {
             (Some(r), v) => each[r].get(v).copied(),
             (None, v) => around.get(v).copied(),
         };
-        let mut times = Times::default();
-        // the turns that need each value, first the one that makes it
-        let mut needs: Vec<Vec<usize>> = vec![];
-        for (at, t) in turns.all.iter().enumerate() {
+        let mut beside = Beside { begin, times: Times::default(), needs: vec![] };
+        for t in &turns.all {
             let step = self.steps.len();
             let yielded: Vec<Known> = match t.line {
                 Some(k) => {
@@ -246,28 +245,84 @@ impl<'a, 'l> Walk<'a, 'l> {
                 }
                 None => body.yields.iter().filter_map(|v| find(&each, v, t.round)).collect(),
             };
-            let lanes: Vec<Lane> = t.line.map_or_else(|| vec![Lane::End], |k| body.lines[k].lanes().into_iter().map(|l| l.map_or(Lane::Compute, Lane::Binary)).collect());
-            times.add(lanes, t, t.line.map(|_| (step, self.steps.len() - 1)));
-            needs.resize(self.spans.len() - begin, vec![at]);
-            for (k, s) in self.spans[begin..].iter_mut().enumerate() {
-                let read = yielded.iter().any(|y| y.0 == begin + k);
-                if read {
-                    // at the end of the round, after its last line
-                    s.to = s.to.max(step - 1);
-                }
-                if (read || t.line.is_some() && s.to >= step) && needs[k] != [at] {
-                    needs[k].push(at);
-                }
-            }
+            let yielded: Vec<usize> = yielded.into_iter().map(|y| y.0).collect();
+            beside.turn(self, step, t.line.map(|k| &body.lines[k]), &t.before, &yielded);
         }
-        let default = self.topology.memories.iter().position(|m| m.from.is_none()).unwrap_or(0);
-        for (k, users) in needs.into_iter().enumerate() {
-            let s = self.spans[begin + k];
-            if s.memory == default {
-                self.spans.extend(times.beside(&users, rounds.ahead).into_iter().map(|(from, to)| Span { from, to, ..s }));
-            }
-        }
+        beside.end(self);
         Ok(body.yields.iter().filter_map(|v| find(&each, v, rounds.count - 1)).collect())
+    }
+}
+
+impl<'a> Walk<'a, '_> {
+    /// All lines of a device that computes while it communicates, and the end of its program.
+    pub(super) fn queues(&mut self, lines: &[Queued<'a>], returns: &[ValueName]) -> Result<(), Box<SystemFinding>> {
+        let mut beside = Beside { begin: 0, times: Times::default(), needs: vec![] };
+        for (line, q) in lines.iter().enumerate() {
+            let (step, s) = (self.steps.len(), Step { line, text: q.line, round: q.line });
+            if q.makes {
+                self.line(s)?;
+            } else {
+                self.steps.push(s);
+                let read: Vec<usize> = q.line.instr.reads().into_iter().filter_map(|v| self.made.get(v)).map(|(k, _)| *k).collect();
+                self.keep(read);
+            }
+            beside.turn(self, step, Some(q.line), q.before, &[]);
+        }
+        let returned: Vec<usize> = returns.iter().filter_map(|v| self.made.get(v)).map(|(k, _)| *k).collect();
+        let all: Vec<usize> = (0..lines.len()).collect();
+        beside.turn(self, self.steps.len(), None, &all, &returned);
+        beside.end(self);
+        Ok(())
+    }
+}
+
+/// A line of a device program whose lines overlap.
+#[derive(Debug, Clone, Copy)]
+pub struct Queued<'a> {
+    pub line: &'a Placed,
+    /// The lines that have to end before it begins, by their numbers, which are smaller than its own. They include the line before it in every queue that it is in.
+    pub before: &'a [usize],
+    /// Whether the device has the results. The one that sends a message has not.
+    pub makes: bool,
+}
+
+/// Finds during which other lines a value can be there, if the lines overlap.
+struct Beside<'a> {
+    /// The first value that is meant, as a place in [`Walk::spans`].
+    begin: usize,
+    times: Times<'a>,
+    /// The turns that need each value, first the one that makes it.
+    needs: Vec<Vec<usize>>,
+}
+
+impl<'a> Beside<'a> {
+    /// The next turn, whose first step was `step`: a line, or the end of a round or of the program, which needs the values `yielded`.
+    fn turn(&mut self, walk: &mut Walk<'a, '_>, step: usize, line: Option<&'a Placed>, before: &[usize], yielded: &[usize]) {
+        let at = self.times.turns.len();
+        let lanes = line.map_or_else(|| vec![Lane::End], |l| l.lanes().into_iter().map(|b| b.map_or(Lane::Compute, Lane::Binary)).collect());
+        self.times.add(lanes, before, line.map(|_| (step, walk.steps.len() - 1)));
+        self.needs.resize(walk.spans.len() - self.begin, vec![at]);
+        for (k, s) in walk.spans[self.begin..].iter_mut().enumerate() {
+            let read = yielded.contains(&(self.begin + k));
+            if read {
+                // at the end of the round, after its last line
+                s.to = s.to.max(step.saturating_sub(1));
+            }
+            if (read || line.is_some() && s.to >= step) && self.needs[k] != [at] {
+                self.needs[k].push(at);
+            }
+        }
+    }
+
+    /// After the last turn: adds the times at which values can be there beside those that the walk has found.
+    fn end(self, walk: &mut Walk<'a, '_>) {
+        let default = walk.memories.iter().position(|m| m.from.is_none()).unwrap_or(0);
+        for (k, users) in self.needs.into_iter().enumerate() {
+            let s = walk.spans[self.begin + k];
+            if s.memory == default {
+                walk.spans.extend(self.times.beside(&users).into_iter().map(|(from, to)| Span { from, to, ..s }));
+            }
+        }
     }
 }
 
@@ -280,22 +335,19 @@ enum Lane<'a> {
     /// What computes. It does one line at a time.
     Compute,
     Binary(&'a BinaryName),
-    /// What puts the results together at the end of a round.
+    /// The end of a round, where the results are put together, or that of the program.
     End,
 }
 
-/// Which turns of a loop can be done at the same time. A turn is given by its place in the order.
+/// Which turns can be done at the same time: lines of a program, or of a loop in one of its rounds. A turn is given by its place in the order.
 #[derive(Default)]
 struct Times<'a> {
     turns: Vec<Time<'a>>,
-    /// The places of the ends of rounds.
-    ends: Vec<usize>,
     /// Those where the device computes.
     computes: Vec<usize>,
 }
 
 struct Time<'a> {
-    round: usize,
     lanes: Vec<Lane<'a>>,
     /// The last turn of every lane that is over when this one begins. So are those before it in its lane.
     over: HashMap<Lane<'a>, usize>,
@@ -304,21 +356,19 @@ struct Time<'a> {
 }
 
 impl<'a> Times<'a> {
-    fn add(&mut self, lanes: Vec<Lane<'a>>, t: &Turn, steps: Option<(usize, usize)>) {
+    fn add(&mut self, lanes: Vec<Lane<'a>>, before: &[usize], steps: Option<(usize, usize)>) {
         let at = self.turns.len();
         let mut over: HashMap<_, usize> = HashMap::new();
-        for b in &t.before {
+        for b in before {
             let earlier = &self.turns[*b];
             for (l, k) in earlier.over.iter().map(|(l, k)| (*l, *k)).chain(earlier.lanes.iter().map(|l| (*l, *b))) {
                 over.entry(l).and_modify(|m| *m = k.max(*m)).or_insert(k);
             }
         }
-        match lanes[..] {
-            [Lane::End] => self.ends.push(at),
-            _ if lanes.contains(&Lane::Compute) => self.computes.push(at),
-            _ => {}
+        if lanes.contains(&Lane::Compute) {
+            self.computes.push(at);
         }
-        self.turns.push(Time { round: t.round, lanes, over, steps });
+        self.turns.push(Time { lanes, over, steps });
     }
 
     /// Whether `b` is over when `a` begins.
@@ -339,12 +389,13 @@ impl<'a> Times<'a> {
     }
 
     /// The steps before the first and after the last of its `users` during which a value can be there.
-    fn beside(&self, users: &[usize], ahead: usize) -> Vec<(usize, usize)> {
+    fn beside(&self, users: &[usize]) -> Vec<(usize, usize)> {
         let (made, last) = (users[0], users[users.len() - 1]);
-        // a round waits for the end of the one that is too far back
-        let far = (self.turns[last].round + ahead).min(self.ends.len() - 1);
-        let from = self.turns[made].round.checked_sub(ahead + 1).map_or(0, |r| self.ends[r]);
-        let there = (from..made).chain(last + 1..self.ends[far]).filter(|k| self.there(users, *k));
+        // what the device computes is one after the other, so before the last of it that is over when the value is made, nothing is there. Nor is
+        // there anything after the first of it that begins when all users are over
+        let before = self.computes[..self.computes.partition_point(|c| *c < made)].iter().rev().find(|c| self.is_over(**c, made));
+        let after = self.computes[self.computes.partition_point(|c| *c <= last)..].iter().find(|c| users.iter().all(|u| self.is_over(*u, **c)));
+        let there = (before.map_or(0, |c| c + 1)..made).chain(last + 1..after.map_or(self.turns.len(), |c| *c)).filter(|k| self.there(users, *k));
         there.filter_map(|k| self.turns[k].steps).collect()
     }
 }

@@ -3,11 +3,14 @@
 //! The lines are followed as they are done: loops over layers are written out before ([`crate::unroll`]), and the rounds of every other
 //! loop are gone through one after the other. SPEC 3.10 says what is counted.
 //!
-//! [`Filled`] is the same count for whoever wants to see every line, and not only the fullest one.
+//! [`Filled`] is the same count for whoever wants to see every line, and not only the fullest one. [`busiest`] counts what a device needs if its lines overlap,
+//! which ME4 does not ask.
 
+mod busy;
 mod filled;
 mod walk;
 
+pub use busy::{busiest, Busiest};
 pub use filled::{Filled, FilledLine, FilledLoop, Use};
 
 use super::{Levels, Rule, SystemFinding};
@@ -15,9 +18,10 @@ use crate::memory::FilledBy;
 use crate::program::lines::Lines;
 use crate::program::parts::Part;
 use crate::topology::Topology;
-use crate::types::{Coord, InstrRef, Name, ValueName};
+use crate::types::{Coord, Digit, InstrRef, Name, ValueName};
 use crate::unroll::{Flat, Origin};
 use std::fmt;
+pub use walk::Queued;
 use walk::{Step, Walk};
 
 /// The first moment at which most of a memory is used.
@@ -69,8 +73,8 @@ impl fmt::Display for Held {
     }
 }
 
-/// Exact, and in KiB where that needs no fraction.
-fn bytes(n: u64) -> String {
+/// So many bytes, as messages name them: exact, and in KiB where that needs no fraction.
+pub fn bytes(n: u64) -> String {
     if n > 0 && n.is_multiple_of(1024) { format!("{} KiB", n / 1024) } else { format!("{n} bytes") }
 }
 
@@ -145,7 +149,8 @@ impl Part<'_> {
             Flat { lines: lines.collect(), returns: self.returns.to_vec() }
         });
         let start = first + self.program.splits.len();
-        let mut w = Walk::new(t, levels, start);
+        let count = |d: &Digit| levels.count(d);
+        let mut w = Walk::new(&t.memories, &count, start);
         flat.lines.iter().try_for_each(|(at, p)| w.line(Step { line: at.line, text: at.of, round: p }))?;
         let (steps, spans) = w.end(&flat.returns);
 

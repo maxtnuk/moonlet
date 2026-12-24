@@ -2,8 +2,9 @@
 //! [`source`](std::error::Error::source), so a chain of errors never says anything twice.
 
 use crate::{CodecError, NumPy};
-use moonlet::error::OpError;
+use moonlet::error::{FilledError, OpError};
 use moonlet::topology::MemoryLine;
+use moonlet::verify::bytes;
 use moonlet::{BinaryName, InstrRef, Name, SizesError, Type, ValueName};
 use moonlet_split::{Fingerprint, MachineError};
 use std::io;
@@ -35,8 +36,12 @@ pub enum Error {
     NoLanes,
     #[error("there is no lane for {name}")]
     NoLane { name: BinaryName },
-    #[error("the topology says how large the memory {memory} is, and a run that computes while it communicates does not check whether the values fit then. Run the lines one after the other")]
-    OverlapMemory { memory: Name },
+    /// The values have no room, because they stay longer if the device computes while it communicates.
+    #[error("to compute while it communicates, this device needs {} of {memory} at {line}, and it has {}: {}. Run the lines one after the other", bytes(*.needs), bytes(*.has), first(.values))]
+    OverlapRoom { memory: Name, line: Box<InstrRef>, needs: u64, has: u64, values: Vec<String> },
+    /// It is not known whether the values have room then.
+    #[error(transparent)]
+    OverlapCount(#[from] FilledError),
     #[error("the backend '{backend}' has memory of its own, and only values in the memory of the host can be used while others are sent. Run the lines one after the other")]
     OverlapStore { backend: String },
     #[error("a loop without lines")]
@@ -184,6 +189,12 @@ pub struct Unsupported {
 
 fn listed<T: ToString>(all: &[T]) -> String {
     all.iter().map(|x| x.to_string()).collect::<Vec<_>>().join("\n  ")
+}
+
+/// The first four, and how many more there are.
+fn first(all: &[String]) -> String {
+    let more = all.len().saturating_sub(4);
+    all.iter().take(4).cloned().chain((more > 0).then(|| format!("and {more} more"))).collect::<Vec<_>>().join(", ")
 }
 
 /// Why it is not clear which cells of a value a device has.

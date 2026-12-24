@@ -25,7 +25,7 @@
 //!   another type gives other last digits.
 //! - **Values are in the memory of the host** ([`Tensor`]). A device with memory of its own would have to copy every
 //!   value in and out, until the traits can speak about values that stay on the device.
-//! - [`Ready::overlapped`] computes while it communicates, but only with values in the memory of the host, without sizes of memories, and for one run: [`Steps`]
+//! - [`Ready::overlapped`] computes while it communicates, but only with values in the memory of the host, and for one run: [`Steps`]
 //!   does one instruction after the other.
 
 mod compute;
