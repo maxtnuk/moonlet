@@ -1,6 +1,6 @@
 //! A flat function in the making, and where in the file we are meanwhile.
 
-use super::value::Val;
+use super::value::{Tensor, Val};
 use super::Res;
 use crate::flat::{Compute, LineName, Site};
 use crate::syntax::{Expr, Function, Ident, Layers, Named, Pos};
@@ -83,6 +83,8 @@ pub(super) struct Body {
     pub(super) input_of: HashMap<usize, usize>,
     pub(super) steps: Vec<Draft>,
     pub(super) prefixes: HashMap<String, usize>,
+    /// The tensors that were made of the values of all layers, by the numbers of these values.
+    pub(super) stacks: HashMap<Vec<usize>, Tensor>,
     /// Is this a function that is repeated?
     pub(super) repeated: bool,
 }

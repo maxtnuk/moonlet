@@ -17,6 +17,7 @@ mod operations;
 mod parts;
 mod regroup;
 mod report;
+mod stack;
 mod value;
 mod values;
 

@@ -87,13 +87,13 @@ impl<'a> Checker<'a> {
         let results = self.body(g, &mut b, sc.clone(), None)?;
         let mut returned = vec![];
         for v in results {
-            match v {
+            match self.solid(v, &mut b, &sc, g.name.pos)? {
                 Val::Tensor(t) => {
                     self.whole(&sc, &mut b, &t, g.name.pos)?;
                     returned.push(t);
                 }
                 Val::Unknown => return Err(Reported),
-                _ => return Err(self.fail(&sc, g.name.pos, format!("{} returns weights or stacked values. Only tensors can be returned here", g.name))),
+                _ => return Err(self.fail(&sc, g.name.pos, format!("{} returns weights. Only tensors can be returned here", g.name))),
             }
         }
         let mut name = g.name.to_string();
@@ -184,9 +184,11 @@ impl<'a> Checker<'a> {
                     if !g.returns.is_empty() && g.returns.len() != all.len() {
                         return Err(self.fail(&sc, g.name.pos, format!("{} says that it returns {} values, but returns {}", g.name, g.returns.len(), all.len())));
                     }
-                    for (n, (t, v)) in g.returns.iter().zip(&all).enumerate() {
+                    for (n, (t, v)) in g.returns.iter().zip(&mut all).enumerate() {
                         let w = self.val(t, &sc, 0)?;
-                        self.fits(&w, v, values.get(n).or(values.first()).map_or(Pos::NONE, |e| e.pos), &format!("the result of {}", g.name), &sc)?;
+                        let pos = values.get(n).or(values.first()).map_or(Pos::NONE, |e| e.pos);
+                        *v = self.solid(v.clone(), b, &sc, pos)?;
+                        self.fits(&w, v, pos, &format!("the result of {}", g.name), &sc)?;
                     }
                     return Ok(all);
                 }
@@ -205,12 +207,13 @@ impl<'a> Checker<'a> {
                     sc.line = format!("{first}_");
                     let w = Wish { name: format!("{}{first}", sc.prefix), claim };
                     let before = b.values.len();
-                    let r = self.eval(value, b, &sc, (names.len() == 1).then_some(w)).and_then(|all| {
+                    let r = self.eval(value, b, &sc, (names.len() == 1).then_some(w)).and_then(|mut all| {
                         if all.len() != names.len() {
                             return Err(self.fail(&sc, first.pos, format!("the number of values on the right is {}, but the number of names on the left is {}", all.len(), names.len())));
                         }
-                        if let (Some(t), Some(v)) = (ty, all.first()) {
+                        if let (Some(t), Some(v)) = (ty, all.first_mut()) {
                             let w = self.val(t, &sc, 0)?;
+                            *v = self.solid(v.clone(), b, &sc, first.pos)?;
                             self.fits(&w, v, first.pos, first.as_str(), &sc)?;
                         }
                         Ok(all)
@@ -219,11 +222,15 @@ impl<'a> Checker<'a> {
                         wrong = true;
                         vec![Val::Unknown; names.len()]
                     });
-                    for (n, v) in names.iter().zip(all) {
+                    for (n, mut v) in names.iter().zip(all) {
+                        let line = || LineName { function: g.name.to_string(), name: n.to_string(), pos: n.pos };
+                        if let Val::Stacked(s) = &mut v && s.named.is_none() {
+                            s.named = Some((Wish { name: format!("{}{n}", sc.prefix), claim }, line()));
+                        }
                         // a value made in this line, not one that only gets a second name
                         if let Val::Tensor(t) = &v {
                             let s = &mut b.values[t.id];
-                            s.written.push(LineName { function: g.name.to_string(), name: n.to_string(), pos: n.pos });
+                            s.written.push(line());
                             if t.id >= before && s.wish.claim != Claim::Input {
                                 (s.wish, s.pos, s.named) = (Wish { name: format!("{}{n}", sc.prefix), claim }, n.pos, true);
                             }

@@ -152,8 +152,21 @@ net(x : {tok, hidden}, p : Net):
 `Mlp over layer` is one `Mlp` for each `layer`. `repeat` calls `mlp` once per layer: the first argument is what goes from layer to layer, and the others give each layer its part. More forms:
 
 - `repeat f over layer[0..2] (x, p)`: only layers 0, 1 and 2. **The last number is included.**
-- `x, y = repeat f over layer (x, y ; p)`: two values go from layer to layer. Whatever `f` returns beyond that can be read with `[layer=…]`.
+- `x, y = repeat f over layer (x, y ; p)`: two values go from layer to layer.
+- `x, all = repeat f over layer (x ; p)`: `f` returns one value more than goes to the next layer. `all` has these of all layers, with the axis `layer` in front. `all[layer=2]` is that of one layer.
 - `mlp(x, p, ffn=wide)`: in this call, the axis `ffn` of `mlp` is `wide`. For its weights write `Mlp(ffn=wide)`.
+
+The axis can also be that of the tokens, for a model that keeps a state. Each call gets the entry of its token, also of a value that is computed:
+
+```text
+step(S, k, v):
+  S = S * 0.5 + k * v
+  return S, silu(S)
+
+f(k : {tok:8, h:4}, v : {tok, h}, S : {h}):
+  last, all = repeat step over tok (S ; k * 2, v)
+  return all * v
+```
 
 If the layers are all of an axis and one value goes through, they stay a function in the output. Otherwise they are written out one by one, and each line ends with its layer: `# layer=3`. A `repeat` in a function that is itself repeated is always written out.
 
@@ -194,7 +207,7 @@ The exit code is 0, or 1 if there are mistakes. `moonlet logical --format <file>
 - **Reshaping in general.** `unflatten` and `flatten` always say which axis goes where. `cut` and `join` need the sizes when the model is compiled: an axis with only an upper bound cannot be cut or joined.
 - **Other files.** A model is one file. Reuse is meant to happen in the program that writes it.
 - Operations not in the table above. The list is [`src/syntax/ops.rs`](src/syntax/ops.rs), and will later come from the IR.
-- A computed value with the layer axis cannot be divided among the layers of a `repeat`; only inputs can. If layers are written out, an input can be divided along one axis, so not for each layer of three `repeat`s in each other.
+- If layers are written out, an input can be divided along one axis, so not for each layer of three `repeat`s in each other.
 
 ## Files written by a program
 
