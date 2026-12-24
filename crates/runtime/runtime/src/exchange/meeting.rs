@@ -46,7 +46,6 @@ impl<'a> Meeting<'a> {
         Ok(Meeting { op: &i.op, call, inputs: Meeting::inputs(values, i)?, out: &i.out.ty, program, machine })
     }
 
-    /// The types of the values that a line reads.
     pub(crate) fn inputs(values: &Values<'a>, i: &Instr) -> Result<Vec<&'a Type>, Error> {
         let made = |v: &ValueName| values.get(v).map(|v| &v.ty).ok_or_else(|| moonlet_split::Error::NotMade { value: v.clone() });
         Ok(i.op.inputs().into_iter().map(made).collect::<Result<_, _>>()?)

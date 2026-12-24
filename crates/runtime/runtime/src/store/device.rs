@@ -26,9 +26,9 @@ pub trait Device {
         &[]
     }
 
-    /// What the device has for one run, or for all runs of [`Steps`](crate::Steps): all its memories, which are empty. `shares` are those of the topology, with what this device may use of
-    /// each, and nothing if the topology does not say. The device keeps to them: [`Share::check_fits`] says whether a value has room, and is the
-    /// error if not. It also keeps to what it really has, if that is less.
+    /// What the device has for one run, or for all runs of [`Steps`](crate::Steps): all its memories, which are empty. `shares` are those of the
+    /// topology, with what this device may use of each, and nothing if the topology does not say. The device keeps to them:
+    /// [`Share::check_fits`] says whether a value has room, and is the error if not. It also keeps to what it really has, if that is less.
     fn open<'a>(&'a self, shares: &[Share<'a>]) -> Result<Box<dyn Store + 'a>, Reason>;
 
     /// Like [`Backend::exchange`]. The values go through the memory of the host.
@@ -78,9 +78,9 @@ impl<B: Backend> Device for B {
 /// Work can be left to the device: only [`Store::read`] has to wait for it. What is given back with [`Store::free`] can still be in use by
 /// work that has not ended.
 pub trait Store {
-    /// Finds a place for so many cells of a value with the type `ty`, in the memory that this names: one of [`Device::memories`], or the default one if
-    /// [`Type::memory`] is `None`. What is in it does not matter. If there is none, the run stops with this
-    /// error. The verifier has counted only the values (ME4), so this can happen in a program without violations.
+    /// Finds a place for so many cells of a value with the type `ty`, in the memory that this names: one of [`Device::memories`], or the
+    /// default one if [`Type::memory`] is `None`. What is in it does not matter. If there is none, the run stops with this error. The verifier
+    /// has counted only the values (ME4), so this can happen in a program without violations.
     fn allocate(&mut self, cells: usize, ty: &Type) -> Result<Buffer, Reason>;
 
     /// Nobody needs this place any more.

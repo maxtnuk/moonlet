@@ -145,13 +145,13 @@ impl<'a> Stored<'a> {
         Ok(())
     }
 
-    /// A new place for as many cells as `x` has.
+    /// The cells of `x` will be neighbours there.
     fn near(&mut self, x: &View, ty: &Type) -> Result<View, Reason> {
         let buffer = self.store.allocate(x.cells(), ty)?;
         Ok(View::whole(buffer, x.axes.iter().map(|a| (a.name.clone(), a.size))))
     }
 
-    /// Writes into the padded cells of a result 0.
+    /// Writes 0 into the padded cells.
     fn pad(&mut self, c: &Compute, ty: &Type, y: &View) -> Result<(), Reason> {
         let mut block: Vec<_> = y.axes.iter().map(|a| 0..a.size).collect();
         for (k, r) in c.actual(ty)?.into_iter().enumerate() {

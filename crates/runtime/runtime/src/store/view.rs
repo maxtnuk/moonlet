@@ -42,7 +42,6 @@ impl View {
         self.axes.iter().map(|a| a.size).collect()
     }
 
-    /// The number of cells.
     pub fn cells(&self) -> usize {
         self.axes.iter().map(|a| a.size).product()
     }

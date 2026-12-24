@@ -14,19 +14,17 @@ pub(crate) struct Around<'a> {
     pub rounds: &'a [Round<'a>],
 }
 
-/// One round of a loop.
 #[derive(Clone)]
 pub(crate) struct Round<'a> {
-    /// The name of the line.
     pub line: &'a InstrId,
-    /// The name of the loop: the `i` of `loop i:4`.
+    /// The `i` of `loop i:4`.
     pub name: &'a Name,
-    /// The number that `@i` stands for.
+    /// What `@i` stands for.
     pub number: usize,
 }
 
 impl Round<'_> {
-    /// The number that the round of the loop `name` has.
+    /// `None` if no loop around the line has this name.
     pub fn number(rounds: &[Round], name: &Name) -> Option<usize> {
         rounds.iter().find(|r| r.name == name).map(|r| r.number)
     }
@@ -54,13 +52,12 @@ impl Around<'_> {
     }
 }
 
-/// Along which axes the pieces that the rounds of the loop `name` make of a value are put together. None if they are parts of a sum.
+/// All `false` if they are parts of a sum.
 fn joined(ty: &Type, name: &Name) -> Vec<bool> {
     ty.axes.iter().map(|a| a.split.contains(&Digit { level: name.clone(), part: None })).collect()
 }
 
-/// Which cells of the result of the loop `name` the piece of round `n` has on a device, and whether it is added to them instead: the first part of a sum
-/// is written where the sum will be.
+/// Where the piece of round `n` goes in the result of the loop `name`, and whether it is added to what is there. The first part of a sum is not.
 pub(crate) fn cells(ty: &Type, name: &Name, n: usize, machine: &Machine) -> Result<(Block, bool), moonlet_split::Error> {
     let along = joined(ty, name);
     let cells = along.iter().zip(machine.local_shape(ty)?).map(|(cut, size)| if *cut { n * size..(n + 1) * size } else { 0..size }).collect();

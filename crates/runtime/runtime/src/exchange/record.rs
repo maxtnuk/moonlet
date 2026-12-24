@@ -81,7 +81,7 @@ impl<T: Transport> Transport for Record<T> {
 /// The recording belongs to the inputs of the recorded run. It does not contain them, so other inputs are not noticed.
 #[derive(Clone)]
 pub struct Replay {
-    /// That of the device in the recording.
+    /// The `device1` in the recording.
     folder: PathBuf,
     head: String,
     last: Option<InstrRef>,
@@ -106,7 +106,7 @@ impl Replay {
         Ok(replay)
     }
 
-    /// The file of the next value that an instruction receives.
+    /// Of the next value: `nvswitch.ar1.npy`, then `nvswitch.ar1#2.npy`.
     fn file(&mut self, call: &Call) -> PathBuf {
         self.count = if self.last.as_ref() == Some(call.id) { self.count + 1 } else { 1 };
         self.last = Some(call.id.clone());

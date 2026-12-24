@@ -17,7 +17,7 @@ pub enum Inputs<'a> {
 }
 
 impl Inputs<'_> {
-    /// The file of an input.
+    /// `<value>.npy` in the folder.
     pub fn file(folder: &Path, value: &str) -> PathBuf {
         folder.join(format!("{value}.npy"))
     }
