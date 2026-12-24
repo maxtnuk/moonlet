@@ -6,6 +6,7 @@
 //! [`Filled`] is the same count for whoever wants to see every line, and not only the fullest one. [`busiest`] counts what a device needs if its lines overlap,
 //! which ME4 does not ask.
 
+mod beside;
 mod busy;
 mod filled;
 mod moments;
@@ -18,12 +19,12 @@ use super::{Levels, Rule, SystemFinding};
 use crate::memory::FilledBy;
 use crate::program::lines::Lines;
 use crate::program::parts::Part;
-use crate::topology::Topology;
+use crate::topology::{MemoryLine, Topology};
 use crate::types::{Coord, Digit, InstrRef, Name, ValueName};
 use crate::unroll::{Flat, Origin};
 use std::fmt;
 pub use walk::Queued;
-use walk::{Step, Walk};
+use walk::{Spans, Step, Walk};
 
 /// The first moment at which most of a memory is used.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -145,8 +146,32 @@ impl Part<'_> {
     /// that is more than an equal part. The program has no other violations, and its first line is `first`.
     pub(in crate::verify) fn peaks(&self, t: &Topology, levels: &Levels, first: usize) -> Result<(Vec<Peak>, Vec<SystemFinding>), Box<SystemFinding>> {
         let leaf = levels.leaf.as_str();
-        // loops over layers that cannot be written out are gone through as they are
-        let flat = self.program.flat(leaf, self.returns).unwrap_or_else(|_| {
+        let flat = self.written_out(leaf);
+        let start = first + self.program.splits.len();
+        let count = |d: &Digit| levels.count(d);
+        let mut w = Walk::new(&t.memories, &count, start);
+        flat.lines.iter().try_for_each(|(at, p)| w.line(Step { line: at.line, text: at.of, round: p }))?;
+        let (steps, spans) = w.end(&flat.returns);
+        let walked = Walked { levels, start, steps, spans };
+
+        let (mut all, mut uneven) = (vec![], vec![]);
+        if walked.steps.is_empty() {
+            return Ok((all, uneven));
+        }
+        for (m, memory) in t.memories.iter().enumerate().filter(|(_, m)| m.kind.filled_by() == FilledBy::Program) {
+            let Some((peak, _)) = walked.fullest(m, memory, &memory.of, memory.bytes()) else { continue };
+            let share = levels.share(&memory.of);
+            if peak.bytes <= peak.size && let Some((one, device)) = walked.fullest(m, memory, &t.device, memory.bytes() / share as u64) {
+                uneven.extend(one.more_than_its_part(device, share));
+            }
+            all.push(peak);
+        }
+        Ok((all, uneven))
+    }
+
+    /// Loops over layers that cannot be written out stay as they are.
+    fn written_out(&self, leaf: &str) -> Flat<'_> {
+        self.program.flat(leaf, self.returns).unwrap_or_else(|_| {
             let all = &self.program.instrs;
             let mut line = 0;
             let lines = Lines::in_block(leaf, all).into_iter().map(|k| {
@@ -155,49 +180,43 @@ impl Part<'_> {
                 (at, all[k].clone())
             });
             Flat { lines: lines.collect(), returns: self.returns.to_vec() }
-        });
-        let start = first + self.program.splits.len();
-        let count = |d: &Digit| levels.count(d);
-        let mut w = Walk::new(&t.memories, &count, start);
-        flat.lines.iter().try_for_each(|(at, p)| w.line(Step { line: at.line, text: at.of, round: p }))?;
-        let (steps, spans) = w.end(&flat.returns);
+        })
+    }
+}
 
-        let (mut all, mut uneven) = (vec![], vec![]);
-        if steps.is_empty() {
-            return Ok((all, uneven));
-        }
-        for (m, memory) in t.memories.iter().enumerate().filter(|(_, m)| m.kind.filled_by() == FilledBy::Program) {
-            // of those that share a memory `of` a level, or of single devices
-            let fullest = |of: &Name, size: u64| {
-                let sharing = levels.sharing(of, &spans.owners);
-                let alike = sharing.len() == 1;
-                // the first of those that need most, at the first line
-                let mut most: Option<(u64, usize, Vec<usize>, usize)> = None;
-                for (devices, k) in sharing {
-                    let (i, bytes) = highest(&spans.during(m, &devices));
-                    if most.as_ref().is_none_or(|(b, _, _, o)| (bytes, *o) > (*b, k)) {
-                        most = Some((bytes, i, devices, k));
-                    }
-                }
-                let (bytes, i, devices, k) = most?;
-                let of = if alike { vec![] } else { levels.coords(of, k) };
-                let peak = Peak { memory: memory.name.clone(), size, bytes, line: start + steps[i].line, at: steps[i].text.at(), round: steps[i].round.at(), of, values: spans.at(m, &devices, i) };
-                Some((peak, k))
-            };
-            let Some((peak, _)) = fullest(&memory.of, memory.bytes()) else { continue };
-            let share = levels.share(&memory.of);
-            if peak.bytes <= peak.size && let Some((one, device)) = fullest(&t.device, memory.bytes() / share as u64) {
-                uneven.extend(one.more_than_its_part(device, share));
+/// All lines of a program, and what is there during them.
+struct Walked<'a> {
+    levels: &'a Levels,
+    /// The line of the first instruction.
+    start: usize,
+    steps: Vec<Step<'a>>,
+    spans: Spans<'a>,
+}
+
+impl Walked<'_> {
+    /// The peak among the groups of devices that share a memory `of` a level, or among single devices, and which of them has it. `m` is the place of the memory
+    /// among the lines of the topology.
+    fn fullest(&self, m: usize, memory: &MemoryLine, of: &Name, size: u64) -> Option<(Peak, usize)> {
+        let sharing = self.levels.sharing(of, &self.spans.owners);
+        let alike = sharing.len() == 1;
+        // the first of those that need most, at the first line
+        let mut most: Option<(u64, usize, Vec<usize>, usize)> = None;
+        for (devices, k) in sharing {
+            let (i, bytes) = highest(&self.spans.during(m, &devices));
+            if most.as_ref().is_none_or(|(b, _, _, o)| (bytes, *o) > (*b, k)) {
+                most = Some((bytes, i, devices, k));
             }
-            all.push(peak);
         }
-        Ok((all, uneven))
+        let (bytes, i, devices, k) = most?;
+        let of = if alike { vec![] } else { self.levels.coords(of, k) };
+        let peak = Peak { memory: memory.name.clone(), size, bytes, line: self.start + self.steps[i].line, at: self.steps[i].text.at(), round: self.steps[i].round.at(), of, values: self.spans.at(m, &devices, i) };
+        Some((peak, k))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::walk::{Span, Spans};
+    use super::walk::Span;
     use super::*;
     use crate::verify::SystemReport;
     use crate::SystemFile;

@@ -8,7 +8,8 @@
 //! nvswitch  | ar1 ar2
 //! ```
 
-use super::walk::{Overlap, Queued, Span};
+use super::beside::Overlap;
+use super::walk::{Queued, Span};
 use std::cmp::Reverse;
 use std::collections::HashMap;
 
@@ -42,6 +43,66 @@ struct Turn {
     reads: Vec<usize>,
 }
 
+/// The lines of each queue, and the places of every line.
+fn in_queues(lines: &[Queued]) -> (Vec<Vec<usize>>, Vec<Vec<Over>>) {
+    let mut names = HashMap::from([(None, 0)]);
+    let mut queues: Vec<Vec<usize>> = vec![vec![]];
+    let places = lines.iter().enumerate().map(|(k, q)| q.line.lanes().into_iter().map(|l| {
+        let n = *names.entry(l).or_insert_with(|| {
+            queues.push(vec![]);
+            queues.len() - 1
+        });
+        queues[n].push(k);
+        (n, queues[n].len() - 1)
+    }).collect()).collect();
+    (queues, places)
+}
+
+/// What is over when `all` these lines are: the furthest of them in each queue.
+fn furthest(places: &[Vec<Over>], all: &[usize]) -> Vec<Over> {
+    let mut far: Vec<Over> = vec![];
+    for (q, n) in all.iter().flat_map(|k| &places[*k]) {
+        match far.iter_mut().find(|f| f.0 == *q) {
+            Some(f) => f.1 = f.1.max(n + 1),
+            None => far.push((*q, n + 1)),
+        }
+    }
+    far
+}
+
+fn turns(lines: &[Queued], overlap: &Overlap, spans: &[Span], memory: usize, places: &[Vec<Over>]) -> Vec<Turn> {
+    let mut turns: Vec<Turn> = lines.iter().enumerate().map(|(k, q)| Turn { places: places[k].clone(), needs: furthest(places, q.before), makes: 0, step: overlap.steps[k].0, keeps: 0, reads: vec![] }).collect();
+    let mut comes: Vec<Vec<(usize, i128)>> = vec![vec![]; lines.len()];
+    for (v, users) in overlap.needs.iter().enumerate().filter(|(v, _)| spans[*v].memory == memory) {
+        let (s, by) = (&spans[v], users[0]);
+        comes[by].extend([(s.from, s.each as i128), (s.to + 1, -(s.each as i128))]);
+        for u in users.iter().skip(1).filter(|u| **u < lines.len()) {
+            turns[*u].reads.push(v);
+        }
+        if users.len() > 1 {
+            turns[by].keeps += s.each as u128;
+        }
+    }
+    for (t, comes) in turns.iter_mut().zip(comes) {
+        t.add_most(comes);
+    }
+    turns
+}
+
+impl Turn {
+    /// `comes` says at which steps bytes come, and with a minus, go.
+    fn add_most(&mut self, mut comes: Vec<(usize, i128)>) {
+        comes.sort_unstable();
+        let mut now = 0;
+        for (step, n) in comes {
+            now += n;
+            if now as u128 > self.makes {
+                (self.makes, self.step) = (now as u128, step);
+            }
+        }
+    }
+}
+
 /// The queues of a program. How many lines are over in each of them is written as one number, the state, in which every queue has a digit of its own.
 pub(super) struct Queues<'a> {
     spans: &'a [Span<'a>],
@@ -60,56 +121,15 @@ impl<'a> Queues<'a> {
     /// `memory` is the default one, as a place among the lines of the topology: the only one whose values can be there while other lines compute. `None` if the
     /// states are too large for a number.
     pub(super) fn new(lines: &[Queued], overlap: &'a Overlap, spans: &'a [Span<'a>], memory: usize) -> Option<Queues<'a>> {
-        let mut names = HashMap::from([(None, 0)]);
-        let mut queues: Vec<Vec<usize>> = vec![vec![]];
-        let places: Vec<Vec<Over>> = lines.iter().enumerate().map(|(k, q)| q.line.lanes().into_iter().map(|l| {
-            let n = *names.entry(l).or_insert_with(|| {
-                queues.push(vec![]);
-                queues.len() - 1
-            });
-            queues[n].push(k);
-            (n, queues[n].len() - 1)
-        }).collect()).collect();
+        let (queues, places) = in_queues(lines);
         let mut one = 1u128;
         let ones = queues.iter().map(|q| {
             let this = one;
             one = one.checked_mul(q.len() as u128 + 1)?;
             Some(this)
         }).collect::<Option<Vec<_>>>()?;
-        // the furthest line of each queue
-        let over = |all: &[usize]| {
-            let mut far: Vec<Over> = vec![];
-            for (q, n) in all.iter().flat_map(|k| &places[*k]) {
-                match far.iter_mut().find(|f| f.0 == *q) {
-                    Some(f) => f.1 = f.1.max(n + 1),
-                    None => far.push((*q, n + 1)),
-                }
-            }
-            far
-        };
-        let gone = overlap.needs.iter().map(|users| (*users.last().expect("one makes it") < lines.len()).then(|| over(users))).collect();
-        let mut turns: Vec<Turn> = lines.iter().enumerate().map(|(k, q)| Turn { places: places[k].clone(), needs: over(q.before), makes: 0, step: overlap.steps[k].0, keeps: 0, reads: vec![] }).collect();
-        let mut comes: Vec<Vec<(usize, i128)>> = vec![vec![]; lines.len()];
-        for (v, users) in overlap.needs.iter().enumerate().filter(|(v, _)| spans[*v].memory == memory) {
-            let (s, by) = (&spans[v], users[0]);
-            comes[by].extend([(s.from, s.each as i128), (s.to + 1, -(s.each as i128))]);
-            for u in users.iter().skip(1).filter(|u| **u < lines.len()) {
-                turns[*u].reads.push(v);
-            }
-            if users.len() > 1 {
-                turns[by].keeps += s.each as u128;
-            }
-        }
-        for (t, mut comes) in turns.iter_mut().zip(comes) {
-            comes.sort_unstable();
-            let mut now = 0;
-            for (step, n) in comes {
-                now += n;
-                if now as u128 > t.makes {
-                    (t.makes, t.step) = (now as u128, step);
-                }
-            }
-        }
+        let gone = overlap.needs.iter().map(|users| (*users.last().expect("one makes it") < lines.len()).then(|| furthest(&places, users))).collect();
+        let turns = turns(lines, overlap, spans, memory, &places);
         Some(Queues { spans, overlap, memory, turns, queues, ones, gone })
     }
 
