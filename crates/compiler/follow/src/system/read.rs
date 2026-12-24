@@ -42,6 +42,7 @@ impl Program {
         let mut p = Program {
             devices: programs.len(),
             loads: BTreeMap::new(),
+            padded: HashMap::new(),
             exchanges: vec![],
             returns: vec![],
             understood: whole.all().iter().all(|e| UNDERSTOOD.contains(&e.op.as_str())) && !infinite,
@@ -77,6 +78,11 @@ impl Program {
                 }
                 let id = p.whole.value(&o.name).expect("every value of a system is an expression");
                 p.names.entry(id).or_default().push((o.name.clone(), o.ty.clone()));
+            }
+            if i.op.mnemonic() == "pad" {
+                // the same expression as what it reads, so that this is an input only if that is one
+                let id = p.whole.value(&i.out.name).expect("every value of a system is an expression");
+                p.padded.entry(id).or_default().push(i.out.ty.clone());
             }
             let moves = match (i.op.kind(), i.op.mnemonic()) {
                 (Kind::Load { source, .. }, _) => {

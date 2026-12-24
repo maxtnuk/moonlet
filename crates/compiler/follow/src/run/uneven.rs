@@ -5,6 +5,7 @@ use crate::compute::uneven::{Span, Uneven};
 use crate::log::Tensor;
 use crate::piece::Piece;
 use crate::piece::digit::{Digit, merged_fixed};
+use crate::replay::Node;
 use crate::run::{Run, State};
 use crate::system::{Exchange, Moves, Program};
 use moonlet::Type;
@@ -19,6 +20,15 @@ pub(super) struct Alike {
     pub(super) wholes: Vec<Vec<Piece>>,
     /// As the system divides the rows.
     pub(super) pieces: Vec<Vec<Piece>>,
+}
+
+impl Run<'_> {
+    /// How the rows of an input can be computed.
+    pub(super) fn rows_known(&mut self, u: &Uneven) -> Option<usize> {
+        let whole = u.whole.as_ref().ok()?.first()?.clone();
+        let of = self.node(Node::Known(whole));
+        Some(self.node(Node::Rows { of, dim: u.dim, span: u.span }))
+    }
 }
 
 impl Alike {
