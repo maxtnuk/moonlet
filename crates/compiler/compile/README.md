@@ -271,7 +271,19 @@ The order and the stages come from the topology, and `--stop-after divide` gives
 
 ### Loops
 
-With `--loops`, layers that a `repeat` puts on the same devices are written once, as a loop ([SPEC 1.7](../../../SPEC.md#17-loops-provisional)). A placement that divides the layers over nodes gives one loop per node, with a `send` between them:
+With `--loops`, a `repeat` is written once, as a loop ([SPEC 1.7](../../../SPEC.md#17-loops-provisional)), and the file is shorter. There are three kinds, and a file can have all of them:
+
+| `repeat` over | The line in the file | The tools |
+|---|---|---|
+| layers | `loop l:4 carry x@l=x → …` | accept it everywhere, and write it out again where they need to |
+| tokens, if only the last value is used | the same with a counter, `S@l.count=…` | the same |
+| tokens, with a value for each of them | the same with a counter, and results in pieces, `{tok:5/l, …}` | `moonlet build` and `moonlet-cost` refuse it, as *a loop over pieces*. All other commands accept it |
+
+So for executables or estimated times of a model that returns something for each token, compile it without `--loops`. No option writes only the layers as a loop. Two files from the same model can be [compared](../../../docs/comparing.md#are-the-values-the-same).
+
+#### Over layers
+
+The layers have to be on the same devices. A placement that divides them over nodes gives one loop per node, with a `send` between them:
 
 ```text
 chip:lp2: loop l:1..2 carry x@l=residual2@0.to1 → residual2@2 : {tok:4, hidden:16} f32 ^ @node:1  after(ib:sd1@0, chip:ld3, chip:ld4)
@@ -279,7 +291,9 @@ chip:lp2: loop l:1..2 carry x@l=residual2@0.to1 → residual2@2 : {tok:4, hidden
 
 Each round loads its own weights. Written out again, which `moonlet split` does first, these are the same lines as without the option. Layers are written one by one, with a warning that says why, if a layer gives back what it gets, or if two `repeat`s read the same stack of weights. Layers that the logical file writes out one by one stay as they are.
 
-A `repeat` over tokens gives a value for each of them, and reads its entries of values that are computed. For that, the loop counts its rounds:
+#### Over tokens
+
+A `repeat` over tokens reads its entries of values that are computed, and can give a value for each of them. For that, the loop counts its rounds:
 
 ```text
 chip:lp1: loop l:5 carry s@l=s, s@l.count=last.start → last : {h:2} f32 ^, last.end : {} i32 ^, all : {tok:5, h:2} f32 ^  after(…)
@@ -289,7 +303,10 @@ chip:lp1: loop l:5 carry s@l=s, s@l.count=last.start → last : {h:2} f32 ^, las
   yield s_2@l, s@l.next, step_2@l.all1
 ```
 
-`last.ones1` is 1 everywhere, and the product with it only adds the axis `tok`. The other axes can be divided. There is no such loop if `tok` is divided. If every layer reads its own entry of an input, the layers are written one by one, and a warning says so. Such a loop is not written out again: `moonlet split` leaves it in the program of every device. It is compared with the layers written out, so with very many rounds (more than 100000 lines) a warning says that it was not compared.
+`last.ones1` is 1 everywhere, and the product with it only adds the axis `tok`. The other axes can be divided.
+
+- **No such loop** is written if `tok` is divided. If the `repeat` reads an input of the model directly, as in `repeat step over tok (S ; x)`, the tokens are written one by one, and a warning says so.
+- **A loop with a value for each token is not written out again:** `moonlet split` leaves it in the program of every device. The compiler compares it with the rounds written out, so with very many rounds (more than 100000 lines) a warning says that it was not compared.
 
 ### The names of the results
 

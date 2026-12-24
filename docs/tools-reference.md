@@ -65,7 +65,7 @@ moonlet why <system file> <instruction> [--place <placement>] [--width <columns>
 
 | File | Content |
 |---|---|
-| `system.moonlet` | a copy of the system IR, byte for byte |
+| `system.moonlet` | a copy of the system IR, byte for byte. If it has [loops over layers](../crates/compiler/compile/README.md#loops), they are written out |
 | `<name>.prog` | a device program. Devices that do the same share one file |
 | `run.plan` | which device runs which program |
 
@@ -131,7 +131,7 @@ moonlet build <folder> -o <new folder> [--moonlet <folder>]
 
 An executable is a [device](#running-device-programs): inputs, results, failures and recordings are the same, and so are the bits. Built and interpreted devices can take part in one run. [Running](running.md#executables) has an example.
 
-- **What is written.** An executable for every `<name>.prog`, and `rust-source`, a cargo package with one source file per program. Instructions that cannot be built, such as a loop over pieces or tokens, are listed, and then nothing is written. If cargo fails, `rust-source` stays, to be looked at.
+- **What is written.** An executable for every `<name>.prog`, and `rust-source`, a cargo package with one source file per program. Instructions that cannot be built, such as a [loop over pieces or with a value for each token](running.md#loops-over-pieces-and-tokens), are listed, and then nothing is written. If cargo fails, `rust-source` stays, to be looked at.
 - **The source.** Each instruction is preceded by its line, and computation is written as loops. What depends on the device is a `match` over the devices that run the program.
 - **Named programs** (1.4). The programs of all kinds of devices are built, also of a kind that gets a `--device-program` later.
 - **Upper bounds** (1.6). The size is found when the executable starts, as in `moonlet run`. An instruction that somebody else adds with `moonlet_codegen::Emitters` cannot have such an axis.
