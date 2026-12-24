@@ -1,4 +1,4 @@
-# See a run in a browser, without a plan
+# See a run without a plan
 
 `moonlet show --html` draws the logs of a run. It needs no model, no placement and no plan, only the folder that [`Log`](record.md) wrote:
 
@@ -63,7 +63,7 @@ Collectives and what stands out are never folded.
 
 ## Limits
 
-- The logs have the order and no times, so every operation is as wide as another, and so is a folded module.
+- The logs have the order and no times, so every operation is as wide as another, and so is a folded module. [Another run with `torch.profiler`](times.md) has the times.
 - After an operation that is not known here, such as one with random numbers, and after messages, `all_to_all` and `reduce_scatter`, values have a `?`. So do pieces of several sizes.
 - Operations at the same line of the program are drawn as one line. If the ranks have cells of different values there, each value stands by itself.
 - One page is for one run, with at most 10000 lines.
