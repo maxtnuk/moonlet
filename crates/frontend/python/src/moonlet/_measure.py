@@ -1,0 +1,105 @@
+"""The speeds of a device, from the times of a few operations on it. What runs them is given, so this needs no PyTorch."""
+
+from collections.abc import Iterator
+from dataclasses import dataclass
+from statistics import median
+from typing import Protocol
+
+__all__ = ["Runs", "Speeds", "speeds"]
+
+MIB = 1 << 20
+OWN = ("softmax", "silu", "rmsnorm", "div", "sqrt", "exp", "log", "cos", "sin")
+"""Without a number of multiplications (`Muls::Unknown` in Rust), so each has a speed of its own."""
+SHORT = ("add", "mul", "copy", "join", "silu", "softmax", "matmul")
+SLOW = 0.05
+"""Seconds. A product that takes longer is measured with smaller matrices, as `f64` on a GPU for games."""
+
+
+class Runs(Protocol):
+    """A device that computes in one element type."""
+
+    name: str
+    program: str
+    """What gives it the operations: `PyTorch 2.16.0`."""
+    cell: int
+    """Bytes."""
+
+    def free(self) -> int:
+        """Bytes of its memory that nobody uses."""
+        ...
+
+    def warm(self, n: int) -> None:
+        """Computes for a while, because a device that had nothing to do is slow at first. `n` is as for `matmul`."""
+        ...
+
+    def seconds(self, kind: str, *shape: int) -> float:
+        """Of one operation: a `matmul` of two square matrices, or another one on values of this shape."""
+        ...
+
+    def short(self, kind: str, n: int) -> float:
+        """Seconds of the operation on a few cells, when the next one already waits for the device: they are given to it while it still
+        does a `matmul` with `n`."""
+        ...
+
+
+@dataclass(frozen=True)
+class Speeds:
+    muls_per_s: float
+    memory_bytes_per_s: float
+    bytes_per_s: dict[str, float]
+    start: float
+    about: str
+
+
+def speeds(device: Runs, dtype: str, day: str) -> Speeds:
+    free = device.free()
+    n, rows = _sizes(free, device.cell)
+    if not rows:
+        least = 6 * LEAST // MIB
+        raise RuntimeError(
+            f"{device.name} has {free // MIB} MiB of free memory, and measuring needs {least} MiB, so that the values are larger than its caches: "
+            "close other programs that use it"
+        )
+    device.warm(n)
+    while (product := device.seconds("matmul", n)) > SLOW and n > 512:
+        n //= 2
+    cells = rows * COLUMNS
+
+    def speed(kind: str, values: int) -> float:
+        return _rounded(values * cells * device.cell / device.seconds(kind, rows, COLUMNS))
+
+    return Speeds(
+        muls_per_s=_rounded(n**3 / product),
+        # two are read, and one is written
+        memory_bytes_per_s=speed("add", 3),
+        bytes_per_s={kind: speed(kind, 3 if kind == "div" else 2) for kind in OWN},
+        start=_rounded(median(device.short(kind, n) for kind in SHORT)),
+        about=f"{device.name}, {dtype}, measured with {device.program} on {day}\n"
+        f"matmul of {n} x {n} x {n}, the others of {rows} x {COLUMNS}, start from {', '.join(SHORT)} of a few cells",
+    )
+
+
+COLUMNS = 8192
+LEAST = 64 * MIB
+"""Of one value: more than the caches of most devices."""
+
+
+def _sizes(free: int, cell: int) -> tuple[int, int]:
+    """The rows of a matrix to multiply, and those of the other values, of which up to three are there. All take at most half of the free
+    memory. No rows if there is too little."""
+    for value in _halves(512 * MIB, LEAST):
+        if 6 * value <= free:
+            rows = value // (COLUMNS * cell)
+            return 4096 if value >= 4096 * 4096 * cell else 2048, rows
+    return 0, 0
+
+
+def _halves(n: int, least: int) -> Iterator[int]:
+    while n >= least:
+        yield n
+        n //= 2
+
+
+def _rounded(x: float) -> float:
+    """More digits would only be noise."""
+    return float(f"{x:.2e}")

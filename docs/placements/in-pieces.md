@@ -44,7 +44,7 @@ pieces.html: open it in a browser
 
 - **0.25 ms**: `pcie:ar1_i0@0` adds piece 0, while `chip:m1_i1@0` computes piece 1.
 - **0.95 ms**: without pieces, the chips wait for `pcie:ar1@0`.
-- **1.75 ms**: with four pieces, the chips wait only for the last one, `pcie:ar1_i3@1`.
+- **1.78 ms**: with four pieces, the chips wait only for the last one, `pcie:ar1_i3@1`.
 
 The lines are in the order in which they are done. A piece moves on by one communication in every turn, so about as many are begun at a time as there are communications on the way of one. More pieces are not always better: each of them pays the latency of the link again, and the time to begin its operations. [An example in Python](../python/pieces.md) looks for a good number.
 
@@ -54,9 +54,9 @@ On a real GPU, with copies over PCIe [in place of the second chip](../cost/measu
 
 | | measured | estimated |
 |---|---|---|
-| without the line | 2.30 ms | 2.33 ms |
-| `time: tok:4` | 1.84 ms, 20 % sooner | 1.83 ms |
-| `time: tok:8` | 2.10 ms, 9 % sooner | 1.80 ms |
+| without the line | 2.39 ms | 2.32 ms |
+| `time: tok:4` | 1.97 ms, 18 % sooner | 1.87 ms |
+| `time: tok:8` | 2.23 ms, 7 % sooner | 1.90 ms |
 
 The plan is [compared with the model](../commands/compile.md#the-result-is-compared-with-the-model). If `flatten` puts the axis together with another one, and the pieces are written out, it cannot be told yet whether they are the same: there is a warning, and the plan is written. With `--loops` it can be told. `moonlet same <plan> <plan> --random 1` compares two plans by running them.
 
