@@ -186,34 +186,44 @@ impl Writer<'_, '_> {
         let (from, size) = self.time.piece(each, k);
         let ty = self.piece_type(&whole, &c.axis, new.clone());
         let name = self.names.value(v, &format!("i{k}"), self.layer);
+        let made = Value { name: name.clone(), ty };
         if c.parts == 1 {
             let attrs = vec![Attr::Cut { from: c.axis.clone(), to: new.0, size }, Attr::Number(from as u64)];
-            self.line("cut", vec![read(v, &whole)], attrs, Value { name: name.clone(), ty }, When::Needed)?;
+            self.line("cut", vec![read(v, &whole)], attrs, made, When::Needed)?;
         } else {
-            let part = self.names.axis(&c.axis, "c", c.parts);
-            let own = self.names.axis(&c.axis, "q", each);
-            let few = self.names.axis(&c.axis, "r", size);
-            let split = split_of(&whole, &c.axis);
-            let grid = (v.clone(), c.axis.clone(), c.parts);
-            let (apart, grid_type) = match self.grids.get(&grid) {
-                Some(g) => g.clone(),
-                None => {
-                    let ty = with(&whole, &c.axis, vec![(part.clone(), c.parts, split.clone()), (own.clone(), each, vec![])]);
-                    let made = self.names.value(v, "q", self.layer);
-                    let attrs = vec![Attr::Unflatten { from: c.axis.clone(), to: vec![(part.clone(), c.parts), (own.clone(), each)] }];
-                    self.line("unflatten", vec![read(v, &whole)], attrs, Value { name: made.clone(), ty: ty.clone() }, When::Needed)?;
-                    self.grids.insert(grid, (made.clone(), ty.clone()));
-                    (made, ty)
-                }
-            };
-            let some = Value { name: self.names.value(&name, "r", self.layer), ty: with(&grid_type, &own, vec![(few.clone(), size, vec![])]) };
-            let attrs = vec![Attr::Cut { from: own, to: few.clone(), size }, Attr::Number(from as u64)];
-            self.line("cut", vec![read(&apart, &grid_type)], attrs, some.clone(), When::Needed)?;
-            let attrs = vec![Attr::Flatten { from: vec![part, few], to: new.0 }];
-            self.line("flatten", vec![read(&some.name, &some.ty)], attrs, Value { name: name.clone(), ty }, When::Needed)?;
+            self.some_of_each_part(v, c, (from, size), new.0, made)?;
         }
         self.cut.insert(key, name.clone());
         Ok(name)
+    }
+
+    /// `size` entries of the part of every device, from its entry `from` on: `x[t]` → `x.q[t_c, t_q]` → `x.i0.r[t_c, t_r]` → `x.i0[t_i]`.
+    fn some_of_each_part(&mut self, v: &ValueName, c: &Cut, (from, size): (usize, usize), to: Name, made: Value) -> Result<(), LowerError> {
+        let part = self.names.axis(&c.axis, "c", c.parts);
+        let own = self.names.axis(&c.axis, "q", self.cells(&self.types[v], &c.axis) / c.parts);
+        let few = self.names.axis(&c.axis, "r", size);
+        let (apart, grid_type) = self.grid(v, c, &part, &own)?;
+        let some = Value { name: self.names.value(&made.name, "r", self.layer), ty: with(&grid_type, &own, vec![(few.clone(), size, vec![])]) };
+        let attrs = vec![Attr::Cut { from: own, to: few.clone(), size }, Attr::Number(from as u64)];
+        self.line("cut", vec![read(&apart, &grid_type)], attrs, some.clone(), When::Needed)?;
+        let attrs = vec![Attr::Flatten { from: vec![part, few], to }];
+        self.line("flatten", vec![read(&some.name, &some.ty)], attrs, made, When::Needed)
+    }
+
+    /// Written once for all pieces.
+    fn grid(&mut self, v: &ValueName, c: &Cut, part: &Name, own: &Name) -> Result<(ValueName, Type), LowerError> {
+        let key = (v.clone(), c.axis.clone(), c.parts);
+        if let Some(g) = self.grids.get(&key) {
+            return Ok(g.clone());
+        }
+        let whole = self.types[v].clone();
+        let each = self.cells(&whole, &c.axis) / c.parts;
+        let ty = with(&whole, &c.axis, vec![(part.clone(), c.parts, split_of(&whole, &c.axis)), (own.clone(), each, vec![])]);
+        let made = self.names.value(v, "q", self.layer);
+        let attrs = vec![Attr::Unflatten { from: c.axis.clone(), to: vec![(part.clone(), c.parts), (own.clone(), each)] }];
+        self.line("unflatten", vec![read(v, &whole)], attrs, Value { name: made.clone(), ty: ty.clone() }, When::Needed)?;
+        self.grids.insert(key, (made.clone(), ty.clone()));
+        Ok((made, ty))
     }
 
     fn join(&mut self, o: &Value, axis: &Name) -> Result<(), LowerError> {

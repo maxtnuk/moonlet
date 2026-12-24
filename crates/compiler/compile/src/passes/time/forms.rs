@@ -72,7 +72,7 @@ impl<'a> Time<'a> {
         }
         let time = Time { axis, pieces, loops, ahead: 0, round: names.round(), levels, leaf: levels.leaf.clone(), every };
         for a in types.iter().flat_map(|t| &t.axes).filter(|a| a.name == time.axis) {
-            time.room(a, &a.split).map_err(|e| Problem::error(Pos::NONE, e.to_string()).help(e.help()))?;
+            time.needed_size(a, &a.split).map_err(|e| Problem::error(Pos::NONE, e.to_string()).help(e.help()))?;
         }
         Ok(time)
     }
@@ -88,7 +88,7 @@ impl<'a> Time<'a> {
     }
 
     /// So that a device can take one piece after the other of what `split` leaves it. Only rounds need padding.
-    fn room(&self, a: &Axis, split: &[Digit]) -> Result<Size, NoPieces> {
+    fn needed_size(&self, a: &Axis, split: &[Digit]) -> Result<Size, NoPieces> {
         let (axis, pieces) = (a.name.clone(), self.pieces);
         let Some(parts) = self.parts(split).filter(|n| *n > 0) else { return Err(NoPieces::Unknown { axis }) };
         let few = |n: usize| if n / parts < pieces { Err(NoPieces::Few { axis: axis.clone(), of: n / parts, pieces }) } else { Ok(()) };
@@ -380,7 +380,7 @@ impl Forms {
 fn cut(time: &Time, op: &Op, k: usize, made: &Type, axis: &Name) -> Option<(Read, Type)> {
     let split = &op.written_axes().get(k)?.axes.iter().find(|a| a.name == *axis)?.split;
     let at = made.axes.iter().position(|a| a.name == *axis)?;
-    let size = time.room(&made.axes[at], split).ok()?;
+    let size = time.needed_size(&made.axes[at], split).ok()?;
     if made.elem.along.as_ref() == Some(axis) {
         return None;
     }
@@ -458,7 +458,7 @@ mod tests {
         let levels = s.levels().unwrap();
         let time = Time::new(&s, &levels, "t", 3, loops, &mut Names::of(&s)).unwrap();
         let ty: Type = format!("{{{axis}}} f32").parse().unwrap();
-        match time.room(&ty.axes[0], &ty.axes[0].split) {
+        match time.needed_size(&ty.axes[0], &ty.axes[0].split) {
             Ok(size) => Axis { size, ..ty.axes[0].clone() }.to_string(),
             Err(e) => format!("{e:?}").split_once(' ').unwrap().0.to_string(),
         }
