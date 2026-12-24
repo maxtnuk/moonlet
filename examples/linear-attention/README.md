@@ -147,4 +147,4 @@ S.new: looks equal
   largest difference 0.0 at S.new[head 0, key 0, val 0]: reference 2.586172342300415, changed 2.586172342300415; allowed 0.0001136438844972458, all bits are equal
 ```
 
-The files between the tokens are only for looking at. A program that runs once for every token [leaves `S` on the chips](../../crates/frontend/python/README.md#running-it-for-every-token).
+The files between the tokens are only for looking at. A program that runs once for every token [leaves `S` on the chips](../../docs/python/run.md).

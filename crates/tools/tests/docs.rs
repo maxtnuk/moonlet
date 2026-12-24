@@ -105,13 +105,14 @@ fn commands_print_what_the_documents_show() {
         let text = read(path);
         let mut page = parts(&text);
         let mut shown = commands(&mut page);
-        let skip = |script: &str| !numpy && script.starts_with("python3 ");
+        // those with `python` need the package, and are run by its own tests
+        let skip = |script: &str| !numpy && script.starts_with("python3 ") || script.starts_with("python ");
         let scripts: Vec<&str> = shown.iter().map(|(_, s, _)| if skip(s) { ":\n" } else { s }).collect();
         let printed = run(&format!("docs-{k}"), start, &scripts);
         assert_eq!(printed.len(), scripts.len(), "{}: the shell stopped early", path.display());
         for ((prompt, script, output), now) in shown.iter_mut().zip(printed) {
             if skip(script) {
-                eprintln!("not run, python3 has no numpy: {script}");
+                eprintln!("not run here: {script}");
             } else if steady(script, output) != steady(script, &now) {
                 wrong += &format!("{}\n{prompt}{now}\ninstead of\n{output}\n", path.display());
                 **output = now;
