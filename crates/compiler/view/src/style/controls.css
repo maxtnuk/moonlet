@@ -1,0 +1,12 @@
+/* The name of the page, the lists and the buttons. */
+header { display: flex; align-items: baseline; gap: 4px 16px; flex-wrap: wrap; padding: 14px 20px 6px; }
+h1 { font-size: 17px; margin: 0; overflow-wrap: anywhere; }
+header p { margin: 0; color: var(--soft); flex: 1; }
+nav { position: sticky; top: 0; z-index: 4; background: var(--page); display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 6px 20px 10px; }
+label { color: var(--soft); }
+select, button { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--edge); border-radius: 5px; padding: 3px 9px; }
+select { max-width: 100%; }
+button { cursor: pointer; }
+button:hover, select:hover { border-color: var(--soft); }
+button:disabled { opacity: .4; cursor: default; }
+.buttons { display: inline-flex; gap: 3px; }

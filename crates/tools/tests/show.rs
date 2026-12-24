@@ -4,6 +4,7 @@ mod common;
 
 use common::{folder, moonlet, s, split};
 use moonlet_split::DeviceList;
+use serde_json::Value;
 use std::path::{Path, PathBuf};
 use test_case::test_case;
 
@@ -385,9 +386,14 @@ fn a_page() {
     let (code, out, err) = moonlet(&[&["show", s(&plan), "--html", s(&page), "--constants", s(&speeds), "--times", s(&times), "--from"], &from[..]].concat());
     assert_eq!((code, out), (0, format!("{}: open it in a browser\n", s(&page))), "{err}");
     let page = std::fs::read_to_string(page).unwrap();
-    for part in ["begins at", "rack.place.moonlet:2:", "\"id\": \"estimate\"", "middle_run_us"] {
+    for part in ["begins at", "rack.place.moonlet:2:", "\"id\":\"estimate\"", "middle_run_us"] {
         assert!(page.contains(part), "{part}");
     }
+}
+
+/// What the script of a page gets.
+fn in_page(page: &str) -> Vec<Value> {
+    serde_json::from_str(page.split_once("type=\"application/json\">").unwrap().1.split_once("</script>").unwrap().0).unwrap()
 }
 
 /// A folder is compiled once for each placement or topology, and nothing is left behind but the page.
@@ -401,7 +407,7 @@ fn a_page_of_a_folder(options: &[&str], names: &[&str]) {
     let (code, _, err) = moonlet(&[&["show", &model, "--html", s(&page)], options].concat());
     assert_eq!(code, 0, "{err}");
     let written = std::fs::read_to_string(&page).unwrap();
-    let files: Vec<_> = written.lines().filter_map(|l| l.split_once("{\"file\": \"")).map(|(_, l)| l.trim_end_matches("\",").to_string()).collect();
+    let files: Vec<_> = in_page(&written).iter().map(|p| p["file"].as_str().unwrap().to_string()).collect();
     assert_eq!(files, names.iter().map(|n| format!("{model}/{n}")).collect::<Vec<_>>());
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
 }
@@ -421,8 +427,8 @@ fn a_page_of_two_plans() {
     let (code, _, err) = moonlet(&[&two[..], &from[..]].concat());
     assert_eq!(code, 0, "{err}");
     let written = std::fs::read_to_string(&page).unwrap();
-    let places: Vec<_> = written.lines().filter(|l| l.starts_with("\"placement\"")).map(|l| l.contains("chip: ffn")).collect();
-    assert_eq!(places, [false, true]);
+    let places: Vec<_> = in_page(&written).iter().map(|p| p["own"].to_string()).collect();
+    assert_eq!(places, ["[]", "[\"chip: ffn\"]"]);
     for (more, says) in [(&["--times", &plans[0]][..], "--times is for a page with one plan"), (&from[..6], "2 plans need --place or --topo once for each of them")] {
         let (code, _, err) = moonlet(&[&two[..], more].concat());
         assert!(code == 2 && err.contains(says), "{err}");

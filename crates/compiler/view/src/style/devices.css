@@ -1,0 +1,13 @@
+/* The boxes of the levels, with the devices in them. */
+.box { border: 1px solid var(--edge); border-radius: 7px; padding: 7px 9px 9px; min-width: 0; }
+.box > .title { display: flex; flex-wrap: wrap; gap: 0 10px; font-weight: 600; font-size: 12px; margin-bottom: 6px; }
+.box > .title .link { font-weight: 400; color: var(--soft); }
+.box > .title .busy { font-weight: 600; color: var(--ink); }
+.box.talks { border-color: var(--mark); box-shadow: 0 0 0 1px var(--mark); }
+.inside { display: grid; gap: 8px; }
+.inside.boxes { grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); }
+.inside.chips { grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); }
+.chip { background: var(--page); border-radius: 6px; padding: 7px 8px; min-width: 0; font-size: 12px; }
+.chip b { display: block; }
+.box.team { outline: 2px dashed var(--ink); outline-offset: 2px; }
+.busy svg { display: inline; vertical-align: -2px; }

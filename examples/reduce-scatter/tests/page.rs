@@ -9,5 +9,5 @@ fn the_page_has_the_instruction() {
     assert!(System::parse("chip-4", text).is_err(), "it is not in the default table");
     let system = System::parse_with("chip-4", text, &reduce_scatter::instructions()).unwrap();
     let page = Page::new("chip-4", &system).unwrap().html().unwrap();
-    assert!(page.contains("\"op\": \"reduce_scatter\", \"does\": \"comm\""));
+    assert!(page.contains("\"op\":\"reduce_scatter\",\"does\":\"comm\""));
 }

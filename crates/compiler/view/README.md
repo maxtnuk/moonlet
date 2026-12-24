@@ -11,17 +11,17 @@ let page = moonlet_view::Page::new(file, &system)?.speeds("my.constants", &model
 
 | File | What it does |
 |---|---|
-| `src/data.rs` | counts everything that the page shows, and writes it as JSON |
+| `src/data.rs` | counts everything that the page shows |
+| `src/json.rs` | the types of it, as the script gets them |
 | `src/windows.rs` | follows `cut`, to know which cells of an axis a piece has |
-| `src/shapes.js` | draws a value in the proportions of its axes, and the signs of the communication |
-| `src/shared.js` | what all plans on the page share: the time, the zoom and the colours |
-| `src/page.js` | draws the times, and the details of a value |
-| `src/waits.js` | finds the gaps in which a device computes nothing, and what it waits for |
-| `src/now.js` | draws what every device has at one moment |
-| `src/start.js` | the table that compares the plans, the controls, and the first moment |
+| `src/html.rs` | the document, with one function for each part, and the order of the files below |
+| `src/style/` | the rules, with one file for each part |
+| `src/script/` | what draws, and what the reader can do |
+
+A part of the page has the same name everywhere: `times` is a function, `times.css` and `times.js`. In the script, the files from `plan.js` to `figures.js` run once for every plan. The others are there once: `shared.js` has the moment, the zoom and the colours of all plans, and `views.js` begins to draw.
 
 The end of the address can say which moment and which colours the page has: `plan.html#at=3.2 µs&theme=dark`, or `#at=step 2` without times. A link can so point at a moment, also of a page in a frame.
 
-All text of a plan is in the JSON, and the script puts it on the page as text and never as HTML.
+All text of a plan is escaped by [`maud`](https://maud.lambda.xyz) or is in the JSON, and the script puts it on the page as text and never as HTML.
 
 The tests are about the JSON and the page around it. What the script draws has to be looked at in a browser.

@@ -1,0 +1,12 @@
+/* What the devices wait for. */
+svg .gap { stroke: var(--wait); stroke-width: .7; cursor: pointer; }
+svg .gap.of { stroke: var(--mark); stroke-width: 2; }
+svg .keeps { pointer-events: none; }
+svg .keeps.frame { fill: none; stroke: var(--ink); stroke-width: 1.8; }
+.waits p { margin: 6px 0; }
+.waits i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; margin-right: 6px; }
+.waits button { padding: 0 7px; font-size: 13px; }
+.waits button[aria-pressed="true"] { background: var(--wash); border-color: var(--c0); }
+.waits .why { background: var(--wash); border-radius: 6px; padding: 7px 10px; line-height: 1.8; }
+.waits .why button { font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; }
+.waits { color: var(--ink); }
