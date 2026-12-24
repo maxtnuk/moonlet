@@ -1,4 +1,4 @@
-# What a model function cannot do
+# Limits of a model in Python
 
 - **Stop inside of a model.** The devices run the compiled program, not your functions, so there are no breakpoints and no `print` in them. Look at the text instead.
 - **Conditions on tensors.** `if x > 0` is an error, and so is a loop whose length depends on a tensor.

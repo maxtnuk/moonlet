@@ -31,4 +31,6 @@ first value of the same name that differs: y, made by chip:m3 in the reference a
 - **What looks equal but proves nothing is not a success:** results that are all 0 or all the same, NaN in both, or no result because the two files have other inputs, axes or sizes. The answer is then `nothing proven` or `not compared`, with the reason, and the exit code is 1.
 - **It is a test and not a proof.** It says something about these inputs only.
 
+What two placements send, and how much memory they need, is another question: [Compare what two placements send](../placements/compare.md).
+
 [`moonlet same`](../commands/same.md) defines the tolerance and the JSON.

@@ -1,4 +1,4 @@
-# One rank reads the inputs
+# Inputs that one rank reads
 
 Many programs read a batch on rank 0 and hand it to the others:
 

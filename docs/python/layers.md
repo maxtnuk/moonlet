@@ -1,4 +1,4 @@
-# Repeat a layer, and use settings
+# Repeat a layer in Python, and use settings
 
 Functions call each other as usual, also from other files. A function can be called with other axes than it was written with: the axes of the weights and shapes decide, and if they leave a choice, equal names do.
 

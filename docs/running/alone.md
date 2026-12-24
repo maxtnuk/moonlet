@@ -12,4 +12,4 @@ $ cmp out/y.device1.npy alone/y.device1.npy && echo same
 same
 ```
 
-[Devices that run together](devices.md#a-recording) says what is in a recording.
+[Start the devices one by one](devices.md#a-recording) says what is in a recording.

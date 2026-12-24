@@ -1,4 +1,4 @@
-# A model of your layer
+# Write a model of your layer
 
 `moonlet follow` measures your code by a model of it. So first see that the model computes what the layer does on one device:
 
@@ -54,4 +54,4 @@ mlp(x : {tok:6, hidden:4}, gate : {ffn:16, hidden}, up : {ffn, hidden}, down : {
 
 **A mistake in the model** makes a right program `different`. If the program has the same mistake, it `matches`. That is why the comparison above comes first.
 
-Next: [Recording a run](record.md).
+Next: divide it. For one axis, the topology and the placement are as in [the example](../pytorch.md#what-you-write); for attention, see [Divide attention as PyTorch does](attention.md). Then [record a run](record.md).

@@ -4,15 +4,15 @@ Write a model as Python functions over named axes, and get a [logical program](.
 
 | You want to | Read |
 |---|---|
-| write a model | [Writing a model in Python](../../../docs/python.md), with a page for each task |
-| check a program for `torch.distributed` | [Checking your PyTorch code](../../../docs/pytorch.md); its log is written by [`moonlet.torch`](#logs-of-a-pytorch-program) |
+| write a model | [Write a model in Python](../../../docs/python.md), with a page for each task |
+| check a program for `torch.distributed` | [Check a PyTorch layer, step by step](../../../docs/pytorch.md); its log is written by [`moonlet.torch`](#logs-of-a-pytorch-program) |
 | change the package | [Inside of the package](#inside-of-the-package) |
 
 Install it from this folder with `pip install .`. It needs Python 3.14 or newer. The checker inside is written in Rust, so installing from source also needs [Rust](https://rustup.rs) 1.100 or newer.
 
 ## Logs of a PyTorch program
 
-`moonlet.torch` writes down what a program for `torch.distributed` does, for `moonlet follow`: [Recording a run](../../../docs/pytorch/record.md). It needs PyTorch 2.14 to 2.16. The rest of the package needs no PyTorch, and `import moonlet` does not import this module.
+`moonlet.torch` writes down what a program for `torch.distributed` does, for `moonlet follow`: [Record a run](../../../docs/pytorch/record.md). It needs PyTorch 2.14 to 2.16. The rest of the package needs no PyTorch, and `import moonlet` does not import this module.
 
 ## Inside of the package
 

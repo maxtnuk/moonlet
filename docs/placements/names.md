@@ -1,4 +1,4 @@
-# What the results are called
+# Names of the results
 
 A single value that is returned has the name of the function, here `mlp`, whatever the model calls it and however it is divided. So results of two placements can be compared, and `moonlet run` writes a file of the same name.
 

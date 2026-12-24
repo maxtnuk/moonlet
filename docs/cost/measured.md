@@ -1,4 +1,4 @@
-# How far off an estimate is
+# Errors of an estimate
 
 `Basic` against `moonlet run --times`: single instructions and products of two matrices on one desktop CPU and its loopback network, with constants fitted to that computer. Other programs were running, so the smallest of many times counts. This says nothing about a GPU or a real network.
 

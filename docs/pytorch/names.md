@@ -1,4 +1,4 @@
-# Names of inputs and weights
+# Name the inputs and weights
 
 [`moonlet follow`](../commands/follow.md) has to know which tensor of your program is which input of the plan. If a weight is called `gate_proj.weight` in PyTorch and `gate` in the plan, the `Log` gets both names:
 
@@ -30,4 +30,6 @@ $ moonlet compile examples/llama-mlp/two-chips.place.moonlet | grep " load "
 - **One log is one call.** A second one is an error.
 - **Single tensors.** `log.input("W", w, start=[2, 0])` says that `w` is the piece of the input `W` that begins at that cell. `start` and `axes=[…]` can be left out. `log.result(y)` says that `y` is the result. [`matmul.py`](../../examples/followed/matmul.py) is written like this.
 
-Whether each rank has the right cells of an input is another question: [The pieces of the weights](weights.md).
+Whether each rank has the right cells of an input is another question: [Check the pieces of the weights](weights.md).
+
+Next: [Read the answer of moonlet follow](answers.md).

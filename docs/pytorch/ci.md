@@ -1,4 +1,4 @@
-# In CI
+# Check every change in CI
 
 Keep the model, the topology, the placement and [the whole inputs](weights.md) next to the code. Then run this on every change:
 
@@ -10,7 +10,7 @@ torchrun --nproc-per-node 2 distributed.py logs/ci
 moonlet follow plan.system.moonlet logs/ci --inputs inputs
 ```
 
-The files are those of [`examples/llama-mlp`](../../examples/llama-mlp/README.md), and [Checking your PyTorch code](../pytorch.md) explains them.
+The files are those of [`examples/llama-mlp`](../../examples/llama-mlp/README.md), and [Check a PyTorch layer, step by step](../pytorch.md) explains them.
 
 - **Always give `--inputs`.** Without it, the check fails also for a right run, because nobody has looked at the pieces of the weights.
 - **Only `matches` passes.** `looks equal` and `unclear` fail too, although the program can be right. So a harmless change can fail the check: read [the answer](answers.md), and not only the exit code.
@@ -26,4 +26,4 @@ The files are those of [`examples/llama-mlp`](../../examples/llama-mlp/README.md
 - **Backward passes.** Only inference has been tried, and not with NCCL.
 - **A mistake in the model.** Then a right program is `different`, or a program with the same mistake `matches`. [Compare the model with the layer](model.md) first.
 
-More limits are in [Status](../status.md#following-a-pytorch-program).
+More limits are in [Status and limits](../status.md#following-a-pytorch-program).

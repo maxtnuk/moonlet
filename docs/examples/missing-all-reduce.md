@@ -43,4 +43,4 @@ nvswitch:ar1  all_reduce mlp.p → mlp  among chip, over nvswitch
 
 `ffn` is divided, and the last product sums over it. So each chip has only a part of the sum.
 
-The way from your own code to this answer is in [Checking your PyTorch code](../pytorch.md).
+The way from your own code to this answer is in [Check a PyTorch layer, step by step](../pytorch.md).

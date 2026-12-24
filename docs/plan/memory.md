@@ -1,4 +1,4 @@
-# Memory
+# Memories in a plan
 
 A topology can say which memories a device has. A value is then in one of them: `in scratch` at the end of its type, or nothing for the default memory. In [`matmul-4-cores.system.moonlet`](../../examples/matmul-4-cores.system.moonlet), four cores share a `dram`, each has a small `scratch`, and they multiply only what is there:
 

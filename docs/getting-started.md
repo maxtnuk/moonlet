@@ -1,6 +1,6 @@
 # Getting started
 
-You have a model, and want to decide how to divide it over several devices. This page writes a small model, divides it over two chips, looks at what they send, and runs it. No PyTorch is needed. If you already have a program in PyTorch, read [Checking your PyTorch code](pytorch.md) instead.
+You have a model, and want to decide how to divide it over several devices. This page writes a small model, divides it over two chips, looks at what they send, and runs it. No PyTorch is needed. If you already have a program in PyTorch, read [Check a PyTorch layer, step by step](pytorch.md) instead.
 
 You need `moonlet` ([install](install.md)), and Python with NumPy to look at the results. Start in the folder of the repository:
 
@@ -43,7 +43,7 @@ level node = chip × 2  nvswitch bw=900
 
 The things that compute are called `chip`. A `node` is two chips, joined by `nvswitch` links of 900 GB/s in each direction.
 
-[Describing the devices](topologies.md) has other machines, with more levels.
+[Describe the devices](topologies.md) has other machines, with more levels.
 
 ## 3. The placement
 
@@ -83,7 +83,7 @@ Each line says who does it, what it does, and after the last `→` the value tha
 - `+chip`: a *partial sum*. `m2` sums over `ffn`, but each chip has only half of it.
 - So the compiler adds the `all_reduce`, which adds the two halves.
 
-The result has the name of the function, `mlp`, for every placement. [The plan](plan.md) explains the rest.
+The result has the name of the function, `mlp`, for every placement. [Read a plan](plan.md) explains the rest.
 
 ## 5. What each device does
 
@@ -122,7 +122,7 @@ $ python3 -c "
 
 ## Next
 
-- [Compare two placements](placements/compare.md) places this model on four cores.
-- [Writing a placement](placements.md) says what else a line can do, and [what the compiler says](placements/mistakes.md) if something is wrong.
-- [Running a plan](running.md) has more about step 6. [`moonlet same`](comparing.md) says whether a plan that you changed by hand still computes the model.
+- [Compare what two placements send](placements/compare.md) places this model on four cores.
+- [Write a placement](placements.md) says what else a line can do, and [what the compiler says](placements/mistakes.md) if something is wrong.
+- [Run a plan](running.md) has more about step 6. [`moonlet same`](comparing.md) says whether a plan that you changed by hand still computes the model.
 - [A mixture of experts](../examples/moe/README.md) is a larger example of the same steps.

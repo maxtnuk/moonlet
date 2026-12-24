@@ -11,7 +11,7 @@ $ tail -n 4 plan.system.moonlet
   return mlp
 ```
 
-The model and the topology are not named in the command, because the placement names them. What a placement can say, and what the compiler makes of it, is in [Writing a placement](../placements.md).
+The model and the topology are not named in the command, because the placement names them. What a placement can say, and what the compiler makes of it, is in [Write a placement](../placements.md).
 
 ## Options
 

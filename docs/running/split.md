@@ -1,6 +1,6 @@
-# One program for each device
+# Make one program for each device
 
-`moonlet split` writes what each device has to do. Both chips of the example, the product of [The plan](../plan.md), do the same, so there is one program. In a pipeline there are several. `run.plan` says which device runs which.
+`moonlet split` writes what each device has to do. Both chips of the example, the product of [Read a plan](../plan.md), do the same, so there is one program. In a pipeline there are several. `run.plan` says which device runs which.
 
 ```console
 $ moonlet split examples/matmul-2-chips.system.moonlet -o parts

@@ -9,7 +9,7 @@ $ moonlet same examples/matmul-2-chips.system.moonlet examples/matmul-2-chips-ff
 seed 1: looks equal
 ```
 
-[Is it still the same?](../comparing.md) says which of the two to use.
+[Check that a plan still computes the same](../comparing.md) says which of the two to use.
 
 ## Options
 

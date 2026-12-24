@@ -1,4 +1,4 @@
-# What a definition says
+# Definition of an instruction
 
 An `op` line says what happens to the axes of an instruction, and not what is computed. So `moonlet check` can check an instruction that nothing here can compute. (A model that only needs a convolution can use [`window`](../models/windows.md).) This is a convolution of images `x` with filters `f` ([`conv-2-chips.system.moonlet`](../../examples/conv-2-chips.system.moonlet)):
 

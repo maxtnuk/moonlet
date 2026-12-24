@@ -1,4 +1,4 @@
-# Estimating the cost
+# Estimate the cost
 
 How long would each instruction of a plan take on your hardware? `moonlet-cost` reads plans and computes **facts** about every instruction, such as its bytes and the links that it crosses. **A model turns the facts into times.** [Two models](cost/models.md) are here, and you can [write your own](../crates/compiler/cost/README.md#writing-a-model).
 

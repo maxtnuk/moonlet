@@ -1,4 +1,4 @@
-# Is it still the same?
+# Check that a plan still computes the same
 
 You changed a plan, by hand or with a program, to make it faster. Does it still compute the same? `moonlet same` says so in two ways:
 

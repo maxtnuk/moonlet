@@ -125,7 +125,7 @@ fn commands_print_what_the_documents_show() {
     assert!(wrong.is_empty() || std::env::var_os("BLESS").is_some(), "{wrong}");
 }
 
-/// Every page is in the table of contents of the book once, and there is nothing else.
+/// Every page is in the table of contents of the book once, with its own title, and there is nothing else.
 #[test]
 fn the_book_has_all_pages() {
     let docs = root().join("docs");
@@ -135,6 +135,10 @@ fn the_book_has_all_pages() {
     listed.sort();
     there.sort();
     assert_eq!(listed, there);
+    let title = |l: &str| l.trim_start().strip_prefix("- [").map(|l| l.trim_end_matches(')').split_once("](").unwrap()).map(|(t, p)| (t.to_string(), p.to_string()));
+    for (title, page) in summary.lines().filter_map(title) {
+        assert_eq!(read(&docs.join(&page)).lines().next(), Some(format!("# {title}").as_str()), "{page}");
+    }
 }
 
 /// Each command has a page that shows its `--help`, which is run like all commands of the documents.

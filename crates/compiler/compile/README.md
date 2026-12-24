@@ -4,9 +4,9 @@ From a model and a **placement**, which says how the model is divided over the d
 
 | You want to | Read |
 |---|---|
-| write a placement | [Writing a placement](../../../docs/placements.md), with a page for each kind of line |
+| write a placement | [Write a placement](../../../docs/placements.md), with a page for each kind of line |
 | know the options and the passes | [`moonlet compile`](../../../docs/commands/compile.md) |
-| add a pass | [A compiler pass](../../../docs/extending/pass.md) |
+| add a pass | [Write a compiler pass](../../../docs/extending/pass.md) |
 
 ## In Rust
 

@@ -1,4 +1,4 @@
-# Devices that run together
+# Start the devices one by one
 
 `moonlet run` starts one process for each device. They find each other at one address, and send values over the loopback network:
 

@@ -1,4 +1,4 @@
-# Describing the devices
+# Describe the devices
 
 A topology says which devices there are, and what joins them. It is a file of its own, `.topo.moonlet`:
 

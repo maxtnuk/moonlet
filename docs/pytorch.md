@@ -1,4 +1,4 @@
-# Checking your PyTorch code
+# Check a PyTorch layer, step by step
 
 A layer runs on two processes with `torch.distributed`, and each has half of the weights. It runs, but is it right? `moonlet follow` says so, and names the line if not:
 
@@ -88,14 +88,27 @@ matches
 
 ## With your own layer
 
-| Step | Page |
-|---|---|
-| write the model, and see that it computes what the layer does | [A model of your layer](pytorch/model.md) |
-| divide attention, or other axes | [Dividing attention](pytorch/attention.md) |
-| write a log of a function or an `nn.Module` | [Recording a run](pytorch/record.md) |
-| understand what `moonlet follow` says | [The answers](pytorch/answers.md) |
-| see whether each rank has the right piece of the weights | [The pieces of the weights](pytorch/weights.md) |
-| compare around a function whose inside the model computes in another way | [A function in another form](pytorch/function.md) |
-| run it on every change | [In CI](pytorch/ci.md) |
+In this order:
 
-What it cannot see, such as a wrong kernel or a backward pass, is in [In CI](pytorch/ci.md#what-the-check-does-not-see).
+| | Step | Page |
+|---|---|---|
+| 1 | write the model, and see that it computes what the layer does | [Write a model of your layer](pytorch/model.md) |
+| 2 | write the topology and the placement as above. For attention, or two axes in one | [Divide attention as PyTorch does](pytorch/attention.md) |
+| 3 | write a log of a function or an `nn.Module` | [Record a run](pytorch/record.md) |
+| 4 | say which tensor is which input, if the names differ | [Name the inputs and weights](pytorch/names.md) |
+| 5 | run `moonlet follow`, and understand what it says | [Read the answer of moonlet follow](pytorch/answers.md) |
+| 6 | see whether each rank has the right piece of the weights | [Check the pieces of the weights](pytorch/weights.md) |
+| 7 | run it on every change | [Check every change in CI](pytorch/ci.md) |
+
+Only if an answer sends you there:
+
+| You want to know | Page |
+|---|---|
+| which operations are known | [PyTorch operations that are known](pytorch/known.md) |
+| what may be sent, and in which order | [Exchanges and their order](pytorch/exchanges.md), and [Inputs that one rank reads](pytorch/broadcast.md) |
+| what a rank may do with padding | [Pieces of several sizes](pytorch/padding.md) |
+| why an answer is `unclear` | [Reasons for an unclear answer](pytorch/unclear.md) |
+| how to compare around a function that the model computes in another way | [Functions in another form](pytorch/function.md) |
+| what is in a log | [Format of a PyTorch log](pytorch/log.md) |
+
+What the check cannot see, such as a wrong kernel or a backward pass, is [on the page about CI](pytorch/ci.md#what-the-check-does-not-see).

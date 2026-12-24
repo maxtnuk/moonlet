@@ -47,4 +47,4 @@ $ moonlet same out.system.moonlet in.system.moonlet --random 3 | head -1
 seed 3: looks equal
 ```
 
-To divide the image itself, by `row`, a chip needs only the edge rows of its neighbour. Moonlet cannot do that yet: every chip would get all windows. [Convolution and pooling](../models/windows.md) has strides, padding and pooling.
+To divide the image itself, by `row`, a chip needs only the edge rows of its neighbour. Moonlet cannot do that yet: every chip would get all windows. The page about [windows](../models/windows.md) has strides, padding and pooling.

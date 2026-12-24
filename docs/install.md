@@ -1,4 +1,4 @@
-# Installing
+# Install Moonlet
 
 Moonlet is not on crates.io, so it is installed from a copy of the repository. You need [Rust](https://rustup.rs) 1.100 or newer; `rustup` gets the right version by itself.
 

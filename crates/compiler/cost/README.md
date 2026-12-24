@@ -4,9 +4,9 @@ How long would each instruction of a plan take on your hardware? This crate and 
 
 | You want to | Read |
 |---|---|
-| know which of two placements is faster, by an estimate | [Estimating the cost](../../../docs/cost.md) |
-| know the formulas | [The formulas for estimates](../../../docs/cost/models.md) |
-| know how far off they are | [How far off an estimate is](../../../docs/cost/measured.md) |
+| know which of two placements is faster, by an estimate | [Estimate the cost](../../../docs/cost.md) |
+| know the formulas | [Formulas for estimates](../../../docs/cost/models.md) |
+| know how far off they are | [Errors of an estimate](../../../docs/cost/measured.md) |
 | only count bytes and multiplications | [Facts about every instruction](../../../docs/cost/facts.md) |
 
 ## Writing a model

@@ -1,4 +1,4 @@
-# The state of a value
+# States of a value
 
 On several devices, "the value `y`" can mean four things. Each type in a plan says which one it is:
 

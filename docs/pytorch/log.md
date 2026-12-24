@@ -1,4 +1,4 @@
-# The log of a PyTorch program
+# Format of a PyTorch log
 
 One rank of a program that adds up a matrix product wrote this:
 

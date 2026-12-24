@@ -41,4 +41,4 @@ not in it: 2987.5 µs to start the processes, to check the programs, and to conn
 - **The last line is JSON**: `warning`, `runs`, `whole_us`, `whole_without_clocks_us`, `clock_reading_us`, `start_us`, `longest`, `devices` and `instructions`. All times are in microseconds. If it fails, there is no JSON and the exit code is 1.
 - **Not done:** [executables](../commands/build.md) and other device programs are not timed.
 
-To estimate times for other hardware from the bytes and multiplications of each instruction, see [Estimating the cost](../cost.md).
+To estimate times for other hardware from the bytes and multiplications of each instruction, see [Estimate the cost](../cost.md).

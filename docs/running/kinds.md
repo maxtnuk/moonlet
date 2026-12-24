@@ -1,4 +1,4 @@
-# Different kinds of devices
+# Use different kinds of devices
 
 **This is provisional: the syntax is a first step and may change.** A file can hold several programs, each for its own group of devices. In [`prep-2-chips.system.moonlet`](../../examples/prep-2-chips.system.moonlet) a CPU computes `x = raw · P`, and the two chips use it:
 
