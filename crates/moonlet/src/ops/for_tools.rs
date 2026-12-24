@@ -18,12 +18,15 @@ pub struct ForTools {
     /// This is about origin: `--random` finds out with it which inputs are numbers of rows. As for `exact`, `load`, `send`, `move`
     /// and `loop` are not asked.
     pub cells_of: Option<usize>,
+    /// The operand (counted from 0) of which one cell is read for every cell of the result, and another operand says which, as the
+    /// table of a `lookup`. `None` if all of it is read, or if `cells_of` says it already. For estimates of time, as `muls`.
+    pub picked_from: Option<usize>,
     /// How `moonlet compile` can do the same if the axis that must be whole is split. `None` if that is not possible, or not known.
     pub parts: Option<InParts>,
 }
 
 /// The cells of the only operand, as they are.
-pub(super) const MOVED: ForTools = ForTools { muls: Muls::None, exact: true, cells_of: Some(0), parts: None };
+pub(super) const MOVED: ForTools = ForTools { muls: Muls::None, exact: true, cells_of: Some(0), picked_from: None, parts: None };
 
 /// Two instructions that take the place of one whose axis is split: every device sums up something of its own piece, the partial
 /// sums are reduced, and with the sum every device computes its piece of the result.

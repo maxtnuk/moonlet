@@ -156,8 +156,8 @@ fn padded_size() {
             "return y.t",
         ],
     );
-    assert_eq!(compute(&t, "chip:pd1"), ComputeFacts { kind: "pad", bytes_read: 32 * 8, bytes_written: 12 * 8, muls: Some(0) });
-    assert_eq!(compute(&t, "chip:tr1"), ComputeFacts { kind: "trim", bytes_read: 36 * 8, bytes_written: 32 * 8, muls: Some(0) });
+    assert_eq!(compute(&t, "chip:pd1"), ComputeFacts { kind: "pad", bytes_read: 12 * 8, bytes_written: 12 * 8, muls: Some(0) });
+    assert_eq!(compute(&t, "chip:tr1"), ComputeFacts { kind: "trim", bytes_read: 32 * 8, bytes_written: 32 * 8, muls: Some(0) });
     let f = comm(&t, "nvswitch:ag1");
     assert_eq!((f.bytes_in, f.bytes_out, f.group_size, f.groups), (12 * 8, 36 * 8, 3, 1));
 }
@@ -352,7 +352,7 @@ fn bytes_of_each_element_type() {
     assert_eq!(of("chip:ld1"), (0, 4 * 8));
     assert_eq!(of("chip:e2"), (32 * 2, 32 * 4));
     assert_eq!(of("chip:e3"), (32 * 4, 8 * 4 + 8 * 4));
-    assert_eq!(of("chip:e1"), (48 * 2 + 4 * 8, 32 * 2));
+    assert_eq!(of("chip:e1"), (32 * 2 + 4 * 8, 32 * 2));
 }
 
 /// 16 cells of 4 bits share a scale of one byte. Another crate can add such a type, and its bytes are counted without a change here.
@@ -401,6 +401,28 @@ fn unflatten_and_flatten_compute_nothing() {
         let moonlet_cost::Work::Compute(c) = &f.work else { panic!("{f:?}") };
         assert_eq!((c.kind, c.muls, c.bytes_read, c.bytes_written), (kind, Some(0), 16, 16));
     }
+}
+
+/// (Bytes read, bytes written) of a line that reads `x`, 96 cells on each of two chips, and maybe 3 ids.
+#[test_case("cut x[t, h] t→u:2 from=1", "{u:2, h:8} f64 ^" => (16 * 8, 16 * 8); "cut: its own cells, not all")]
+#[test_case("select x[t, h] axis=t index=3", "{h:8} f64 ^" => (8 * 8, 8 * 8); "select: one entry")]
+#[test_case("pad x axis=t 12→14", "{t:12▹14, h:8} f64 ^" => (96 * 8, 112 * 8); "pad: no more than there is")]
+#[test_case("lookup x[t, h], i[n] axis=t", "{n:3, h:8} f64 ^" => (24 * 8 + 3 * 4, 24 * 8); "lookup: the rows of the ids")]
+#[test_case("lookup x[t/chip, h], i[n] axis=t", "{n:3, h:8} f64 +chip" => (24 * 8 + 3 * 4, 24 * 8); "lookup: a device can have all of them")]
+#[test_case("update x[t, h], i[n], v[n, h] axis=t", "{t:12, h:8} f64 ^" => (96 * 8 + 3 * 4 + 24 * 8, 96 * 8); "update: the whole table")]
+#[test_case("rotate_half x[t, h] axis=h", "{t:12, h:8} f64 ^" => (96 * 8, 96 * 8); "all of it")]
+#[test_case("amax x[t, h] over=t", "{h:8} f64 ^" => (96 * 8, 8 * 8); "all of it for a small result")]
+fn a_part_is_read(op: &str, ty: &str) -> (u64, u64) {
+    let made = format!("chip:e1: {op} → y : {ty}  after(chip:ld1, chip:ld2, chip:ld3)");
+    let t = system(&["level chip device", "level node = chip × 2  nvswitch bw=900"], &[
+        "chip:ld1: load x ← ext → x : {t:12, h:8} f64 ^",
+        "chip:ld2: load i ← ext → i : {n:3} i32 ^",
+        "chip:ld3: load v ← ext → v : {n:3, h:8} f64 ^",
+        &made,
+        "return v",
+    ]);
+    let c = compute(&t, "chip:e1");
+    (c.bytes_read, c.bytes_written)
 }
 
 /// Memory is reserved for the upper bound, padded: ..10▹×4 is 12 cells, so 3 on each chip.

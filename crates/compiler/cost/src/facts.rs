@@ -82,14 +82,20 @@ impl Ctx<'_> {
             Kind::Compute => {
                 // a line can read values of different element types
                 let each = i.op.operands().iter().map(|o| Ok((cells(o)?, self.made[&o.value]))).collect::<Result<Vec<_>, Error>>()?;
-                let muls = match i.op.def().for_tools().muls {
+                let tools = i.op.def().for_tools();
+                let made = i.outs().map(|o| self.elements(&o.ty)).sum::<Result<u64, _>>()?;
+                let muls = match tools.muls {
                     Muls::Unknown => None,
                     Muls::None => Some(0),
                     Muls::PerCellRead => Some(each.iter().map(|(n, _)| n).sum()),
-                    Muls::PerCellWritten => Some(i.outs().map(|o| self.elements(&o.ty)).sum::<Result<_, _>>()?),
+                    Muls::PerCellWritten => Some(made),
                     Muls::PerCombination => Some(self.combinations(i.op.operands())?),
                 };
-                (each.iter().map(|(n, t)| t.elem.dtype.bytes(*n)).sum(), muls)
+                let bytes = |(k, (n, t)): (usize, &(u64, &Type))| {
+                    let n = if tools.picked_from == Some(k) { made } else if tools.cells_of == Some(k) { made.min(*n) } else { *n };
+                    t.elem.dtype.bytes(n)
+                };
+                (each.iter().enumerate().map(bytes).sum(), muls)
             }
         };
         let bytes_written = i.outs().map(|o| self.bytes(&o.ty)).sum::<Result<_, _>>()?;
