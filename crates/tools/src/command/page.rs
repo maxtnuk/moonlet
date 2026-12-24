@@ -1,6 +1,6 @@
 use super::args::Args;
 use super::kind::Kind;
-use super::logs::{has_logs, of_ranks, same_cells};
+use super::logs::{has_logs, of_ranks, same_cells, traces};
 use super::show::{system_text, CONSTANTS, HTML, TIMES};
 use crate::bundle::{Call, Folder, FROM, PLACEMENT, TOPOLOGY};
 use crate::error::Error;
@@ -10,6 +10,7 @@ use moonlet::System;
 use moonlet_cost::models::Basic;
 use moonlet_cost::Loaded;
 use moonlet_follow::seen::seen;
+use moonlet_follow::trace::times;
 use moonlet_view::{side_by_side, Page, WHY_WIDTH};
 use std::path::Path;
 
@@ -91,11 +92,16 @@ fn is_run(a: &Args, given: &[String], kinds: &[Kind]) -> Result<bool, Error> {
     Ok(false)
 }
 
-/// A page from the logs alone.
+/// A page from the logs alone, and with times if there are traces next to them.
 fn run(folder: &str, out: &str) -> Result<bool, Error> {
     let at = Path::new(folder);
-    let seen = seen(&of_ranks(at)?, &|input, a, b| same_cells(at, input, a, b)).map_err(Error::file(folder));
-    finish(out, seen.and_then(|s| moonlet_view::run(&name(at), &s).map_err(Error::file(folder))))
+    let logs = of_ranks(at)?;
+    let page = |traces: Option<Vec<_>>| {
+        let seen = seen(&logs, &|input, a, b| same_cells(at, input, a, b)).map_err(Error::file(folder))?;
+        let times = traces.map(|t| times(&logs, &seen, &t)).transpose().map_err(Error::from)?;
+        moonlet_view::run(&name(at), &seen, times.as_ref()).map_err(Error::file(folder))
+    };
+    finish(out, traces(at, logs.len()).and_then(page))
 }
 
 /// Of a folder, without where it is: a page is shown to others.

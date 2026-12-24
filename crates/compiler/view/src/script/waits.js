@@ -76,6 +76,7 @@ function waitAt(w) {
 function waited(c) {
   const box = $('waits'), all = waits(c);
   box.replaceChildren();
+  if (c.id === 'trace') return measuredWaits(c, box);
   if (c.id !== 'estimate' || !c.overlap) return box.append(NO_WAITS[c.id] ?? '');
   if (!all.length) return box.append(`No ${DEVICE} waits for anything.`);
   const sum = w => (w.b - w.a) * c.rows[w.n].devices.length, whole = all.reduce((n, w) => n + sum(w), 0), who = w => called(c.rows[w.n].devices).replace(', the same', '');

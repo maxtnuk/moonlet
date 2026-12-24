@@ -48,11 +48,12 @@ function fold(open) {
     for (const [k, v] of withMemory(made, b.makes)) { number.set(k, values.length); values.push(v); }
   }
 
-  // a time stays if a bar begins or ends there, and these are one step apart
-  const all = WHOLE.clocks[0].spans, spans = bars.map(b => b.of.length === 1 ? all[b.of[0]] : joined(b.of.flatMap(i => all[i])));
-  const cuts = [...new Set([0, ...spans.flat().filter(([a, b]) => b > a).flatMap(([a, b]) => [a, b])])].sort((a, b) => a - b);
-  const at = t => { const k = Math.max(0, cuts.findLastIndex(c => c <= t)); return k + (k < cuts.length - 1 ? (t - cuts[k]) / (cuts[k + 1] - cuts[k]) : 0); };
-  const back = t => { const k = Math.min(cuts.length - 1, Math.floor(t)); return cuts[k] + (k < cuts.length - 1 ? (t - k) * (cuts[k + 1] - cuts[k]) : 0); };
+  const spansOf = c => bars.map(b => b.of.length === 1 ? c.spans[b.of[0]] : joined(b.of.flatMap(i => c.spans[i])));
+  // of the order, a time stays if a bar begins or ends there, and these are one step apart
+  const spans = spansOf(WHOLE.clocks[0]), cuts = [...new Set([0, ...spans.flat().filter(([a, b]) => b > a).flatMap(([a, b]) => [a, b])])].sort((a, b) => a - b);
+  const steps = t => { const k = Math.max(0, cuts.findLastIndex(c => c <= t)); return k + (k < cuts.length - 1 ? (t - cuts[k]) / (cuts[k + 1] - cuts[k]) : 0); };
+  const ofSteps = t => { const k = Math.min(cuts.length - 1, Math.floor(t)); return cuts[k] + (k < cuts.length - 1 ? (t - k) * (cuts[k + 1] - cuts[k]) : 0); };
+  const at = t => T?.clock ? t : steps(t), back = t => T?.clock ? t : ofSteps(t);
 
   const times = new Map(), lines = bars.map(b => {
     const first = WHOLE.lines[b.of[0]], around = AROUND[b.of[0]], inside = b.of.map(i => WHOLE.lines[i]);
@@ -70,7 +71,7 @@ function fold(open) {
     return { ...l, at: nth > 1 ? `${name} (${nth})` : name, op: name, bytes: most, opens: name, count: b.of.length, parts: isLayer(b.key) && parts.length ? parts : [inLayer(name)], text: [...text.slice(0, more > 0 ? 60 : undefined), ...(more > 0 ? [`and ${more} more`] : [])].join('\n') };
   });
   // the clock knows the lines by their numbers here
-  const data = { ...WHOLE, values, lines, returns: WHOLE.returns.map(k => number.get(k)), clocks: [{ ...WHOLE.clocks[0], spans: spans.map(s => s.map(([a, b, devices]) => [at(a), at(b), devices])) }] };
+  const data = { ...WHOLE, values, lines, returns: WHOLE.returns.map(k => number.get(k)), clocks: WHOLE.clocks.map((c, k) => ({ ...c, spans: k ? spansOf(c) : spans.map(s => s.map(([a, b, devices]) => [steps(a), steps(b), devices])) })) };
   data.run = { ...WHOLE.run, found: WHOLE.run.found.map(f => ({ ...f, lines: [...new Set(f.lines.map(i => to[i]))] })) };
   return { data, open, to, number, at, back };
 }

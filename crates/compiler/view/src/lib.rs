@@ -26,6 +26,7 @@ mod json;
 mod modules;
 mod paths;
 mod rounds;
+mod ran;
 mod run;
 mod windows;
 

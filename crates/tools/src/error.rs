@@ -71,6 +71,9 @@ pub enum Error {
     #[error("no file in {} ends in .log. A program writes one for each rank with moonlet.torch", .folder.display())]
     NoLogs { folder: PathBuf },
 
+    #[error("there is {}, and no {}. For times, every rank needs a trace; without times, remove those that are there", .there.display(), .missing.display())]
+    NoTrace { there: PathBuf, missing: PathBuf },
+
     /// Found by comparing the result with the model.
     #[error("the result does not compute what the model says, which is a mistake of the compiler and not of the input. It is not written; --no-same writes it\n{shown}")]
     Miscompiled { shown: String },

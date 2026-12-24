@@ -44,7 +44,7 @@ function loops(spans) {
 for (const c of clocks) {
   c.spans = loops([...c.spans]);
   c.total = Math.max(1e-12, ...c.spans.flat().map(s => s[1]));
-  const said = { order: 'order only', measured: 'measured' }[c.id] ?? (c.overlap ? 'estimate' : 'estimate, one line at a time');
+  const said = { order: 'order only', measured: 'measured', trace: 'measured' }[c.id] ?? (c.overlap ? 'estimate' : 'estimate, one line at a time');
   c.name = said;
   const like = Array.from({ length: COUNT }, () => []);
   c.spans.forEach((all, i) => all.forEach((s, g) => s[2].forEach(d => like[d].push(i, g))));

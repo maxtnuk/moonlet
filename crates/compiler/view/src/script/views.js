@@ -13,5 +13,5 @@ function clocked() {
   CLOCKS.forEach((_, k) => { const whole = Math.max(...views.map(v => v.clocks[k].total)); views.forEach(v => { v.clocks[k].whole = whole; }); });
 }
 clocked();
-T.clock = Math.max(0, CLOCKS.findIndex(c => c.id === 'estimate'));
+T.clock = Math.max(0, CLOCKS.findIndex(c => c.id === 'estimate' || c.id === 'trace'));
 const whole = () => CLOCKS[T.clock].whole;
