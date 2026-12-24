@@ -82,7 +82,12 @@ impl OpDef {
         let mut summed = vec![];
         for (at, (d, _)) in self.syntax.attrs.iter().zip(&c.attrs).enumerate().filter(|(_, (d, _))| matches!(d.kind, AttrKind::Axis | AttrKind::Axes)) {
             let having: Vec<bool> = self.operands.iter().map(|o| o.pattern.has(d.key)).collect();
-            for n in c.axes(d.key).expect("the kind is that of axes") {
+            let names = c.axes(d.key).expect("the kind is that of axes");
+            for (k, n) in names.iter().enumerate() {
+                if names[..k].contains(n) {
+                    t.bad(rule, format!("{} names {n} twice: {c}", d.key));
+                    return None;
+                }
                 if self.syntax.attrs[..at].iter().any(|e| c.axes(e.key).is_ok_and(|ns| ns.contains(n))) {
                     t.bad(rule, format!("two attributes name the axis {n}: {c}"));
                     return None;
@@ -207,6 +212,22 @@ mod tests {
     fn partial_operands(types: [&str; 3]) -> Option<String> {
         let inputs = types.map(|t| State::of(&t.parse().unwrap()));
         still_partial(&[vec![0, 2], vec![1]], &inputs).map(|all| all.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(" "))
+    }
+
+    /// Whatever the rule of the axes is. One name in two attributes is another mistake.
+    #[test_case("matmul a[t, h, u], b[t, h, u] contract=h" => ""; "once")]
+    #[test_case("matmul a[t, h, u], b[t, h, u] contract=h,h" => "OP1 contract names h twice: matmul a[t, h, u], b[t, h, u] contract=h,h"; "summed")]
+    #[test_case("best x[t, h, u] over=h,u,h" => "OP1 over names h twice: best x[t, h, u] over=h,u,h"; "not next to each other")]
+    #[test_case("order x[t, h, u] by=h,h then=t" => "OP1 by names h twice: order x[t, h, u] by=h,h then=t"; "kept")]
+    #[test_case("order x[t, h, u] by=h then=t,h" => "OP1 two attributes name the axis h: order x[t, h, u] by=h then=t,h"; "in two attributes")]
+    fn an_axis_twice(line: &str) -> String {
+        for def in ["best x{*, over...} → {*} whole over", "order x{*, by..., then...} → {*, by..., then...} keep by, keep then"] {
+            crate::ops::register(def.parse::<OpDef>().unwrap()).unwrap();
+        }
+        let op: Op = line.parse().unwrap();
+        let types = ["{t:4, h:6, u:2} f64"; 2].map(|t| t.parse::<Type>().unwrap());
+        let made: Vec<&Type> = types.iter().take(op.operands().len()).collect();
+        op.infer_result(&made).broken.iter().map(|b| format!("{} {}", b.rule, b.detail)).collect::<Vec<_>>().join(", ")
     }
 
     /// Each mistake is told, also after one that leaves no result.

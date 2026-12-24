@@ -52,11 +52,8 @@ def rust(folder, programs):
 def known(program, at, first):
     """The name of a difference that proofs/README.md explains. `first` is who refuses line `at` alone."""
     line = program.lines[at]
-    twice = lambda names: len(set(names)) < len(names)
     if first == "lean":
-        if line.define and any(twice(names) for names in line.names.values()):
-            return "Lean refuses an axis twice in one attribute (contract=k,k)"
-        if any(twice([a for a, _ in axes]) for _, axes, _ in line.outs):
+        if any(len({a for a, _ in axes}) < len(axes) for _, axes, _ in line.outs):
             return "Lean refuses an axis twice in one type"
     elif line.define:
         for over, k in line.define.new.items():

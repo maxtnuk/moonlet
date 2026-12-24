@@ -423,7 +423,7 @@ They are checked like the ones that a file defines, and with the same rules. A v
 
 | Rule | Content | Class |
 |---|---|---|
-| OP1 | The axes that the attributes name are in the inputs that the definition gives them. A `whole` axis is neither split nor padded. Axes in several inputs have the same size and split. A new axis has a name that no input has, and is not longer than the one it replaces | T |
+| OP1 | The axes that the attributes name are in the inputs that the definition gives them. A list names each axis only once: `contract=h,h` is refused. A `whole` axis is neither split nor padded. Axes in several inputs have the same size and split. A new axis has a name that no input has, and is not longer than the one it replaces | T |
 | OP2 | Every result has the axes of the first input, then the new ones of the next, without those that the definition leaves out. Splits and partial sums are those that `keep` and `sum` give. All results have the same owners (O4) | T |
 | PM3 | The axis of `rotate_half` has an even size | T |
 | SL1 | The `index` of `select`, counted from 0, is smaller than the size of the axis | T |

@@ -6,6 +6,7 @@ use test_case::test_case;
 #[test_case("hidden-chip", "LD1", &[change("chip:ld1", "load x ←", "load W ←")]; "load reads an input with another name")]
 #[test_case("hidden-chip", "LD2", &[change("chip:ld1", "hidden:4/chip} f64", "hidden:4} f64 +chip")]; "load gives a partial sum")]
 #[test_case("hidden-chip", "OP1", &[change("chip:m1", "contract=hidden", "contract=tok")]; "matmul contracts an axis that one input does not have")]
+#[test_case("hidden-chip", "OP1", &[change("chip:m1", "contract=hidden", "contract=hidden,hidden")]; "matmul contracts an axis twice")]
 #[test_case("hidden-ffn-rack3", "OP1", &[
     delete("chip:pd1"),
     change("chip:m1", "x.pd[", "x["),
