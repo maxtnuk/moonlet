@@ -87,7 +87,7 @@ impl<'a> Format<'a> {
         self.dtype.name()
     }
 
-    pub(crate) fn whole_scale(&self) -> bool {
+    pub(crate) fn has_single_scale(&self) -> bool {
         self.dtype.has_single_scale()
     }
 

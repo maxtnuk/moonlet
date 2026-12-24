@@ -65,7 +65,7 @@ pub fn read_block(path: &Path, shape: &[usize], block: &[Range<usize>], format: 
         })?;
         Ok(x)
     };
-    let read = || match format.whole_scale() {
+    let read = || match format.has_single_scale() {
         true => cells(&all(shape)).map(|x| x.block(block)),
         false => cells(block),
     };
