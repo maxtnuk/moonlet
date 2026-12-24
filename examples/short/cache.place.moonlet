@@ -1,0 +1,6 @@
+use cache.logical.moonlet
+use two-chips.topo.moonlet
+
+place decode on G:
+  chip: head
+  chip: kc.new.head, vc.new.head

@@ -1,0 +1,50 @@
+# A convolution
+
+A convolution of 3 × 3, with 4 channels in and 4 out. `window` copies the neighbours of each cell, and the product sums over them:
+
+```console
+$ cp -r examples/short short && cd short
+$ cat convolution.logical.moonlet
+conv(x : {n:2, in:4, row:8, col:8}, w : {out:4, in, a:3, b:3}):
+  rows = window(x, row -> row, a:3, before=1, after=1)
+  both = window(rows, col -> col, b:3, before=1, after=1)
+  return both *[in, a, b] w
+```
+
+It can be divided by the channels that come out. Each chip has half of the filters, all of `x`, and computes half of the result:
+
+```console
+$ tail -n 2 convolution-out.place.moonlet
+place conv on G:
+  chip: out
+$ moonlet compile convolution-out.place.moonlet -o out.system.moonlet
+$ moonlet show out.system.moonlet | grep all_ -A 2
+ag1      all_gather conv
+         n:2 row:8 col:8 out:4, gives 1024, gets 2048
+         among 0 1
+```
+
+Or by the channels that go in. Then each chip has only half of `x`, and a part of the sum:
+
+```console
+$ tail -n 2 convolution-in.place.moonlet
+place conv on G:
+  chip: in
+$ moonlet compile convolution-in.place.moonlet -o in.system.moonlet
+$ moonlet show in.system.moonlet | grep all_
+ar1      all_reduce conv  n:2 row:8 col:8 out:4, 2048  among 0 1
+```
+
+| Divided | A chip loads | A chip sends |
+|---|---|---|
+| `out` | 2336 bytes | 1024 bytes |
+| `in` | 1312 bytes | 2048 bytes |
+
+The results are the same:
+
+```console
+$ moonlet same out.system.moonlet in.system.moonlet --random 3 | head -1
+seed 3: looks equal
+```
+
+To divide the image itself, by `row`, a chip needs only the edge rows of its neighbour. Moonlet cannot do that yet: every chip would get all windows. [Convolution and pooling](../models/windows.md) has strides, padding and pooling.

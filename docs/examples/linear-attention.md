@@ -1,0 +1,47 @@
+# Linear attention
+
+This layer keeps one matrix `S` for each head instead of all keys and values, and every token changes it a little. There are two natural ways to divide it over two chips. One sends almost three times as much as the other.
+
+**By heads.** Each chip has half of the heads, and its half of `S`:
+
+```console
+$ tail -n 3 examples/linear-attention/heads.place.moonlet
+place attention on G:
+  chip: head
+  chip: S.new.head
+$ moonlet compile examples/linear-attention/heads.place.moonlet -o heads.system.moonlet
+$ moonlet show heads.system.moonlet | grep -E 'all_|in all'
+ar1      all_reduce y  hidden:8, 32  among 0 1
+in all   nvswitch ×1, gives 32, gets 32
+```
+
+**Layer by layer.** Only the products with the weights are divided, and each gives back a whole value. This is what comes out if every linear layer is divided by itself:
+
+```console
+$ tail -n 3 examples/linear-attention/gathered.place.moonlet
+place attention on G:
+  chip: p.q.head, p.k.head, p.v.head, p.fade.head, p.out.hidden
+  q, k, v, fade → whole
+$ moonlet compile examples/linear-attention/gathered.place.moonlet -o gathered.system.moonlet
+$ moonlet show gathered.system.moonlet | grep -E 'all_|in all'
+ag1      all_gather q.whole1  head:4 key:3, gives 24, gets 48  among 0 1
+ag2      all_gather k.whole1  head:4 key:3, gives 24, gets 48  among 0 1
+ag3      all_gather v.whole1  head:4 val:2, gives 16, gets 32  among 0 1
+ag4      all_gather fade.whole1  head:4, gives 8, gets 16  among 0 1
+ag5      all_gather y  hidden:8, gives 16, gets 32  among 0 1
+in all   nvswitch ×5, gives 88, gets 176
+```
+
+Both give the same values:
+
+```console
+$ moonlet same heads.system.moonlet gathered.system.moonlet --random 1 | grep ^seed
+seed 1: y: looks equal
+seed 1: S.new: looks equal
+```
+
+- **Why:** a head needs nothing from another head until the last product, which sums over them. So dividing by heads leaves one communication.
+- **It depends on the sizes.** With few or small heads and a large `hidden`, gathering can be less.
+- **The compiler does not choose.** It does what the placement says, and `moonlet show` says what that costs.
+
+The [README of the example](../../examples/linear-attention/README.md) has the whole model, runs it for two tokens, and compares with NumPy.
