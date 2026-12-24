@@ -239,6 +239,26 @@ impl Plan {
         Some(f.values.iter().map(|v| (v.base(), self.type_of(v))).collect())
     }
 
+    /// The inputs of the function that is placed, each once and by the name that a placement has for it, such as `p.up`, and what a device has of
+    /// each axis. [`Plan::inputs`] has them by their names in the IR. If layers were written out one by one, or are divided, it is what a device has
+    /// of one layer.
+    ///
+    /// ```text
+    /// node: layer        p.up : {layer:4, hidden:6, ffn:16}  →  hidden:6, ffn:16/chip
+    /// chip: ffn
+    /// ```
+    pub fn pieces_of_inputs(&self) -> Vec<(&str, Vec<Axis>)> {
+        let mut all: Vec<(&str, Vec<Axis>)> = vec![];
+        for v in self.functions[FunctionId::FIRST].values.iter() {
+            if all.iter().any(|(path, _)| *path == v.path) {
+                continue;
+            }
+            let own = v.axes.iter().filter(|a| self.layers.as_ref().is_none_or(|l| l.axis != **a));
+            all.push((&v.path, own.map(|a| self.axis(&self.axes[*a], self.division(v, *a))).collect()));
+        }
+        all
+    }
+
     /// How an axis is divided in a value.
     pub(crate) fn division<'a>(&'a self, v: &'a ValueInfo, axis: AxisId) -> Option<&'a Division> {
         v.own.iter().find(|(a, _)| *a == axis).map(|(_, d)| d).or(self.axes[axis].division.as_ref())
@@ -417,6 +437,18 @@ mod tests {
         assert_eq!(all, ["x {h:8} f32 ^", "p_w {h:8/chip} f32", "p_w {h:8/chip} f32", "v_l1 {h:8} f32 ^", "v_l2 {h:8} f32 ^"]);
         let line = |input: &str| p.divided_by(input, &Name::new("h").unwrap()).map(|(_, at)| at.line(text).unwrap().1);
         assert_eq!((line("p_w"), line("v_l1")), (Some("chip: p.w.h".to_string()), None));
+    }
+
+    /// The layers of a group are one input, and blocks of layers are not an axis of what a device has.
+    #[test_case("chip: h" => "x {t:8, h:8/chip}|p.w {h:8/chip}|v {layer:4, h:8/chip}"; "layers that are written out")]
+    #[test_case("chip: p.w.h" => "x {t:8, h:8}|p.w {h:8/chip}|v {layer:4, h:8}"; "one input")]
+    #[test_case("chip: layer" => "x {t:8, h:8}|p.w {h:8}|v {h:8}"; "the layers are divided")]
+    fn what_a_device_has_of_the_inputs(line: &str) -> String {
+        let model = "dim t:8, h:8, layer:4\nparams P:\n  w : {h}\ng(x, w):\n  return x * w\nf(x : {t, h}, p : P over layer, v : {layer, h}):\n  y = repeat g over layer[0..1] (x ; p.w)\n  return repeat g over layer (y ; v)\n";
+        let topology = moonlet::Topology::parse("t", "level chip device\nlevel node = chip × 4  sw bw=9\n").unwrap();
+        let p = crate::passes::testing::plan(&crate::Context::new(format!("place f on G:\n  {line}\n").parse().unwrap(), topology), model);
+        let axes = |all: Vec<Axis>| all.iter().map(Axis::to_string).collect::<Vec<_>>().join(", ");
+        p.pieces_of_inputs().into_iter().map(|(n, all)| format!("{n} {{{}}}", axes(all))).collect::<Vec<_>>().join("|")
     }
 
     #[test_case("kc.p" => "kc"; "a partial sum of the input")]
