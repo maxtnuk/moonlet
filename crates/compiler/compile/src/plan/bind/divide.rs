@@ -29,46 +29,52 @@ impl Binder<'_> {
         let shares = match what {
             What::Axis(a) => vec![self.share(a, None)],
             What::Axes(parts) => parts.iter().map(|p| self.share(&p.axis, p.pieces)).collect(),
-            What::Blocks(a, sizes) => {
-                let (share, (over, devices)) = (self.share(a, None)?, over?);
-                if !self.layer_axes.contains(&share.axis) {
-                    return self.fail(a.pos, format!("{a} is not an axis of layers, so its pieces have to be equal"), &format!("write {}: {a}", join(levels, ",")));
-                }
-                let sum = sizes.iter().try_fold(0usize, |n, s| n.checked_add(*s));
-                if sizes.len() != devices {
-                    self.fail(a.pos, format!("there are {} sizes, but {devices} times {} to give layers to", sizes.len(), join(levels, ",")), "").or(Ok(()))?;
-                }
-                if sum != Some(share.size) {
-                    let sum = sum.map_or("too many".to_string(), |n| n.to_string());
-                    self.fail(a.pos, format!("these are {sum} layers, but {a} has {}", share.size), "").or(Ok(()))?;
-                }
-                if sizes.len() != devices || sum != Some(share.size) {
-                    return Err(Reported);
-                }
-                return self.add(Pieces { axis: share.axis, input: None, levels: over, step: 1, pieces: devices, padded: None, blocks: Some(sizes.clone()), pos: a.pos, line: levels[0].pos }, levels);
-            }
-            What::Inputs(all) => {
-                let (inputs, results): (Vec<&InputAxis>, Vec<&InputAxis>) = all.iter().partition(|x| self.result(x).is_none());
-                let all: Vec<Res<(Share, Vec<ValueId>)>> = inputs.into_iter().map(|x| self.input_share(x)).collect();
-                let (over, devices) = over?;
-                for x in results {
-                    let _ = self.keep(x, &over);
-                }
-                for (share, inputs) in all.into_iter().flatten() {
-                    let Ok(made) = self.give(vec![share], &over, devices, levels) else { continue };
-                    for d in made {
-                        for v in &inputs {
-                            let _ = self.add(Pieces { input: Some(*v), ..d.clone() }, levels);
-                        }
-                    }
-                }
-                return Ok(());
-            }
+            What::Blocks(a, sizes) => return self.blocks(levels, over, a, sizes),
+            What::Inputs(all) => return self.inputs(levels, over, all),
         };
         let shares: Vec<Share> = shares.into_iter().collect::<Res<_>>()?;
         let (over, devices) = over?;
         for d in self.give(shares, &over, devices, levels)? {
             let _ = self.add(d, levels);
+        }
+        Ok(())
+    }
+
+    /// `over`: the levels found, and how many devices they have. What is wrong with the axis is said before what is wrong with them.
+    fn blocks(&mut self, levels: &[LevelRef], over: Res<(Vec<LevelId>, usize)>, a: &Ident, sizes: &[usize]) -> Res<()> {
+        let (share, (over, devices)) = (self.share(a, None)?, over?);
+        if !self.layer_axes.contains(&share.axis) {
+            return self.fail(a.pos, format!("{a} is not an axis of layers, so its pieces have to be equal"), &format!("write {}: {a}", join(levels, ",")));
+        }
+        let sum = sizes.iter().try_fold(0usize, |n, s| n.checked_add(*s));
+        if sizes.len() != devices {
+            self.fail(a.pos, format!("there are {} sizes, but {devices} times {} to give layers to", sizes.len(), join(levels, ",")), "").or(Ok(()))?;
+        }
+        if sum != Some(share.size) {
+            let sum = sum.map_or("too many".to_string(), |n| n.to_string());
+            self.fail(a.pos, format!("these are {sum} layers, but {a} has {}", share.size), "").or(Ok(()))?;
+        }
+        if sizes.len() != devices || sum != Some(share.size) {
+            return Err(Reported);
+        }
+        self.add(Pieces { axis: share.axis, input: None, levels: over, step: 1, pieces: devices, padded: None, blocks: Some(sizes.to_vec()), pos: a.pos, line: levels[0].pos }, levels)
+    }
+
+    /// A mistake in one input does not hide those in the others.
+    fn inputs(&mut self, levels: &[LevelRef], over: Res<(Vec<LevelId>, usize)>, all: &[InputAxis]) -> Res<()> {
+        let (inputs, results): (Vec<&InputAxis>, Vec<&InputAxis>) = all.iter().partition(|x| self.result(x).is_none());
+        let all: Vec<Res<(Share, Vec<ValueId>)>> = inputs.into_iter().map(|x| self.input_share(x)).collect();
+        let (over, devices) = over?;
+        for x in results {
+            let _ = self.keep(x, &over);
+        }
+        for (share, inputs) in all.into_iter().flatten() {
+            let Ok(made) = self.give(vec![share], &over, devices, levels) else { continue };
+            for d in made {
+                for v in &inputs {
+                    let _ = self.add(Pieces { input: Some(*v), ..d.clone() }, levels);
+                }
+            }
         }
         Ok(())
     }
