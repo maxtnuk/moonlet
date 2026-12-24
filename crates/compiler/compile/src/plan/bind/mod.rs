@@ -13,7 +13,7 @@ use crate::placement::Placement;
 use crate::plan::table::{AxisId, LevelId, Table, ValueId};
 use crate::plan::{AxisInfo, FunctionInfo, LevelInfo, Plan, ValueInfo};
 use moonlet::{Name, Topology};
-use moonlet_logical::flat::{Compute, FlatFunction};
+use moonlet_logical::flat::FlatFunction;
 use moonlet_logical::{near, Flat, Pos, Problem, MAX_PROBLEMS};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -114,7 +114,7 @@ impl<'a> Binder<'a> {
         while let Some(f) = reached.get(at).copied() {
             at += 1;
             for s in &f.steps {
-                let Compute::Repeat { function, .. } = &s.compute else { continue };
+                let Some((function, _)) = s.compute.repeats() else { continue };
                 let g = find(function).ok_or_else(|| Problem::error(Pos::NONE, format!("{} repeats {function}, which does not exist", f.name)))?;
                 if reached.iter().all(|r| r.name != g.name) {
                     reached.push(g);
@@ -147,7 +147,7 @@ impl<'a> Binder<'a> {
                 let _: ValueId = values.add(ValueInfo { name: i.value.name.clone(), path: i.path.clone(), entry, axes, elem, own: vec![] });
             }
             for s in &f.steps {
-                let repeated = if let Compute::Repeat { axis, .. } = &s.compute { Some(axis) } else { None };
+                let repeated = s.compute.repeats().map(|(_, axis)| axis);
                 for a in repeated.into_iter().chain(s.layers.iter().map(|(a, _)| a)) {
                     let a = self.axis(a, sizes.get(a.as_str()).copied())?;
                     self.layer_axes.insert(a);

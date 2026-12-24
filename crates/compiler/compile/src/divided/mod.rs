@@ -39,7 +39,7 @@ pub(crate) struct Body {
     pub(crate) steps: Vec<Step>,
     /// The step of the model that each step comes from, by its number in the function. See [`Divided::origin`].
     pub(crate) origins: Vec<usize>,
-    /// In the order of the model. A repeated function has one.
+    /// In the order of the model. Those that a repeated function gives to the next layer are the first.
     pub(crate) returned: Vec<Returned>,
     /// What one group of devices gives to another one. Only in the function that is placed.
     pub(crate) sends: Vec<Send>,
@@ -123,11 +123,6 @@ pub(crate) struct Value {
 }
 
 impl Body {
-    /// What a repeated function gives to the next layer.
-    pub(crate) fn passed_on(&self) -> ValueId {
-        self.returned[0].value
-    }
-
     /// How a value becomes whole at the end, if it is returned and is not whole before that.
     pub(crate) fn made_whole(&self, v: ValueId) -> Option<&Gathering> {
         self.returned.iter().find(|r| r.value == v).map(|r| &r.how).filter(|how| !how.is_empty())
@@ -170,22 +165,43 @@ pub(crate) enum Step {
     Repeat(Repeat),
 }
 
-/// Every layer of `axis` calls the function with the result of the one before.
+/// Every layer of `axis` calls the function with the results of the one before.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Repeat {
     pub(crate) function: FunctionId,
     pub(crate) axis: AxisId,
     pub(crate) layers: usize,
-    pub(crate) first: ValueId,
+    /// What the first layer gets.
+    pub(crate) first: Vec<ValueId>,
     pub(crate) others: Vec<Argument>,
     /// The inputs that a layer reads, by their number, in this order.
     pub(crate) uses: Vec<usize>,
-    pub(crate) makes: ValueId,
+    /// What the last layer gives, as many as `first`.
+    pub(crate) makes: Vec<ValueId>,
+    /// The other results of the function that something reads, by their number among all that it returns: a tensor with those of all layers.
+    pub(crate) joined: Vec<(usize, ValueId)>,
+    /// The model asks for a loop: [`Compute::Loop`](moonlet_logical::flat::Compute::Loop). It cannot be written one by one.
+    pub(crate) always: bool,
     /// The loops that all layers are written as. Empty: one by one.
     pub(crate) loops: Vec<Run>,
 }
 
 impl Repeat {
+    /// All results.
+    pub(crate) fn results(&self) -> impl Iterator<Item = ValueId> {
+        self.makes.iter().copied().chain(self.joined.iter().map(|(_, v)| *v))
+    }
+
+    /// What the function gets as its input number `k`: a value that goes from layer to layer, by its number, or another one.
+    pub(crate) fn given(&self, k: usize) -> Result<usize, Argument> {
+        k.checked_sub(self.first.len()).map_or(Ok(k), |k| Err(self.others[k]))
+    }
+
+    /// Whether a layer has to know its number: to read its entry of a value, or to say which part of a result it makes.
+    pub(crate) fn counts(&self) -> bool {
+        !self.joined.is_empty() || self.others.iter().any(|a| matches!(a, Argument::Lookup(_)))
+    }
+
     /// The inputs of which every layer reads an entry of its own.
     pub(crate) fn entries(&self) -> impl Iterator<Item = ValueId> {
         self.others.iter().filter_map(|a| if let Argument::Entry(v) = a { Some(*v) } else { None })
@@ -212,14 +228,16 @@ pub(crate) struct Run {
 pub(crate) enum Argument {
     /// All of them the same.
     Shared(ValueId),
-    /// Each its own entry of an input.
+    /// Each its own entry of an input, which is loaded alone.
     Entry(ValueId),
+    /// Each its own entry of a value that is computed, which is looked up.
+    Lookup(ValueId),
 }
 
 impl Argument {
     pub(crate) fn value(self) -> ValueId {
         match self {
-            Argument::Shared(v) | Argument::Entry(v) => v,
+            Argument::Shared(v) | Argument::Entry(v) | Argument::Lookup(v) => v,
         }
     }
 }
@@ -236,7 +254,8 @@ impl Step {
     /// The results, which are made together and by the same devices.
     pub(crate) fn makes(&self) -> Vec<ValueId> {
         match self {
-            Step::Pad { makes, .. } | Step::Gather { makes, .. } | Step::Repeat(Repeat { makes, .. }) => vec![*makes],
+            Step::Pad { makes, .. } | Step::Gather { makes, .. } => vec![*makes],
+            Step::Repeat(r) => r.results().collect(),
             Step::Compute { makes, .. } => makes.iter().map(|(v, _)| *v).collect(),
         }
     }
@@ -287,7 +306,7 @@ impl Divided {
 
     /// The group of devices that computes a layer of a repeat in the function that is placed.
     pub(crate) fn group(&self, r: &Repeat, layer: usize) -> Option<usize> {
-        if self.plan.divides_layers(r.axis) { self.plan.group(layer) } else { self.bodies[TOP].values[r.makes].place.group }
+        if self.plan.divides_layers(r.axis) { self.plan.group(layer) } else { self.bodies[TOP].values[r.makes[0]].place.group }
     }
 
     /// The repeats in the function that is placed. No other one has any.

@@ -13,7 +13,7 @@ pub fn run() -> Result<bool, Error> {
     let Some(sources) = Sources::read(placement)? else { return Ok(false) };
     let text = read(file)?;
     // of the placement, only the model and its function are used: the system can be divided in another way
-    let (flat, system) = (or_print(sources.flat()), or_print(System::parse(file, &text).map_err(Error::from)));
+    let (flat, system) = (or_print(sources.flat(false)), or_print(System::parse(file, &text).map_err(Error::from)));
     let (Some((flat, _)), Some(system)) = (flat, system) else { return Ok(false) };
     if !sound(file, &system)? {
         return Ok(false);

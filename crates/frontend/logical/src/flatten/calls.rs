@@ -1,6 +1,7 @@
 //! Calls and repeats.
 
-use super::body::{led, Callee, Claim, Repeat, Scope, Wish, Work};
+use super::body::{led, Callee, Claim, Part, Repeat, Scope, Wish, Work};
+use super::functions::Layer;
 use super::stack::Stack;
 use super::value::{Tensor, Val};
 use super::{Checker, Reported, Res, MAX_CALLS};
@@ -137,6 +138,17 @@ impl<'a> Checker<'a> {
         if keep {
             return self.keep(r, &callee, to, &cur[0], &others, w);
         }
+        // one layer needs no loop
+        let whole = others.iter().all(|v| matches!(v, Val::Tensor(_) | Val::Group(_)));
+        if self.options.loops && !w.body.repeated && full && to > from && whole && !r.stacked {
+            let mut inputs = vec![];
+            others.iter().for_each(|v| v.leaves("", &mut |_, t| inputs.extend(t.axes.contains(&axis).then_some(t.id))));
+            if let Some(id) = inputs.into_iter().find(|id| w.body.input_of.contains_key(id)) {
+                self.own_entries(&w.body.values[id].wish.name, function, pos);
+            } else if let Some(all) = self.keep_loop(r, &callee, &cur, &others, w)? {
+                return Ok(all);
+            }
+        }
         let mut weights = 1;
         others.iter().for_each(|v| v.leaves("", &mut |_, _| weights += 1));
         let (mut results, mut extra): (Vec<Val>, Vec<Vec<Val>>) = (vec![], vec![]);
@@ -184,30 +196,10 @@ impl<'a> Checker<'a> {
         let wish = w.wish.take().unwrap_or_else(|| Wish { name: format!("{}{}", sc.prefix, g.name), claim: Claim::Called });
         let Val::Tensor(first) = first else { return Err(Reported) };
         self.whole(sc, w.body, first, pos)?;
-        let mut given = vec![];
-        others.iter().for_each(|v| v.leaves("", &mut |_, t| given.push(t.clone())));
-        let one_layer = |v: &Val| v.map("", &mut |_, t| Ok(Tensor { axes: t.axes.iter().filter(|a| **a != axis).cloned().collect(), ..t.clone() }));
-        let mut args = vec![Val::Tensor(first.clone())];
-        for v in others {
-            args.push(one_layer(v)?);
-        }
-        // checks the types of the inputs
-        let mut inner = self.inside(callee, args.clone(), String::new(), sc)?;
-        (inner.called, inner.vars) = (false, HashMap::new());
-        let (name, results, parts) = self.function(g, args, inner, true)?;
-        // a repeat in `g` gives its layers single entries. These are inputs of their own, so they are given one by one
+        let (args, inner) = self.one_layer(callee, &axis, &[Val::Tensor(first.clone())], others, sc)?;
+        let (name, results, parts) = self.function(g, args, inner, 1)?;
         let mut reads = vec![first.id];
-        for (t, parts) in given.iter().zip(&parts[1..]) {
-            for part in parts {
-                reads.push(match part {
-                    None => {
-                        self.whole(sc, w.body, t, pos)?;
-                        t.id
-                    }
-                    Some((axis, n)) => self.entry(sc, w.body, t, axis, *n, pos)?.id,
-                });
-            }
-        }
+        reads.extend(self.given(others, &parts[1..], pos, w)?);
         let result = Val::Tensor(results.into_iter().next().ok_or(Reported)?);
         self.fits(&Val::Tensor(first.clone()), &result, pos, &format!("what {} returns for the next layer", g.name), sc)?;
         let all_axes: Vec<String> = std::iter::once(axis.clone()).chain(first.axes.iter().cloned()).collect();
@@ -218,6 +210,76 @@ impl<'a> Checker<'a> {
         self.whole(sc, w.body, t, pos)?;
         w.wish = Some(wish);
         Ok(vec![self.make(w, "", pos, (first.axes.clone(), first.stored().clone()), vec![t.id], move |_, r| Compute::Entry { input: r[0].clone(), axis: axis.clone(), index: last })?])
+    }
+
+    /// The same for [`Options::loops`](super::Options::loops). `None` if the results of all layers are no tensor: then single layers can still be read, but
+    /// only if they are written out.
+    fn keep_loop(&mut self, r: &Repeat, callee: &Callee<'a>, cur: &[Val], others: &[Val], w: &mut Work) -> Res<Option<Vec<Val>>> {
+        let (pos, sc, g, carried) = (r.pos, w.scope, callee.function, cur.len());
+        let axis = sc.axis(&r.layers.axis);
+        let (args, inner) = self.one_layer(callee, &axis, cur, others, sc)?;
+        let mut given = vec![];
+        cur.iter().chain(others).for_each(|v| v.leaves("", &mut |_, t| given.push(t.id)));
+        // the inputs of which a repeat in `g` reads single entries
+        let split = |(_, _, parts): &Layer| given.iter().zip(parts).find(|(id, p)| w.body.input_of.contains_key(id) && p.iter().any(|p| p.is_some())).map(|(id, _)| *id);
+        let joins = |all: &[Tensor]| all.iter().skip(carried).all(|t| !t.axes.contains(&axis) && t.stored().dtype.adds());
+        let before = self.before();
+        let made = self.function(g, args, inner, carried)?;
+        let split = split(&made);
+        if let Some(id) = split {
+            self.own_entries(&w.body.values[id].wish.name, r.function, pos);
+        }
+        if split.is_some() || !joins(&made.1) {
+            self.back_to(before);
+            return Ok(None);
+        }
+        let (name, results, parts) = made;
+        if results.len() < carried {
+            return Err(self.fail(sc, pos, format!("{} returns {}, but {carried} go from layer to layer", g.name, results.len())));
+        }
+        for (want, t) in cur.iter().zip(&results) {
+            self.fits(want, &Val::Tensor(t.clone()), pos, &format!("what {} returns for the next layer", g.name), sc)?;
+        }
+        let mut reads = self.given(cur, &vec![vec![None]; carried], pos, w)?;
+        reads.extend(self.given(others, &parts[carried..], pos, w)?);
+        let mut made = vec![];
+        cur.iter().for_each(|v| v.leaves("", &mut |_, t| made.push((t.axes.clone(), t.stored().clone()))));
+        made.extend(results[carried..].iter().map(|t| (std::iter::once(axis.clone()).chain(t.axes.iter().cloned()).collect(), t.stored().clone())));
+        w.wish = w.wish.take().or_else(|| Some(Wish { name: format!("{}{}", sc.prefix, g.name), claim: Claim::Called }));
+        let call = move |_: &[String], r: &[String]| Compute::Loop { function: name.clone(), axis: axis.clone(), first: r[..carried].to_vec(), args: r[carried..].to_vec() };
+        self.make_all(w, "", pos, made, reads, call).map(Some)
+    }
+
+    /// Written out, each entry of an input is an input of its own, `w_l0`, and a loop must not ask for other files.
+    fn own_entries(&mut self, input: &str, function: &Ident, pos: Pos) {
+        self.warn(pos, format!("the layers of {function} are written one by one and not as a loop: {input} is an input of which single entries are read"));
+    }
+
+    /// What every layer gets, and the scope of the function for it. Checks the types of the inputs.
+    fn one_layer(&mut self, callee: &Callee, axis: &String, cur: &[Val], others: &[Val], sc: &Scope) -> Res<(Vec<Val>, Scope)> {
+        let one = |v: &Val| v.map("", &mut |_, t| Ok(Tensor { axes: t.axes.iter().filter(|a| *a != axis).cloned().collect(), ..t.clone() }));
+        let args = cur.iter().cloned().map(Ok).chain(others.iter().map(one)).collect::<Res<Vec<Val>>>()?;
+        let mut inner = self.inside(callee, args.clone(), String::new(), sc)?;
+        (inner.called, inner.vars) = (false, HashMap::new());
+        Ok((args, inner))
+    }
+
+    /// The values that a repeated function gets, by their numbers. `parts`: the inputs that each tensor became. A repeat in the function gives
+    /// its layers single entries. These are inputs of their own, so they are given one by one.
+    fn given(&mut self, all: &[Val], parts: &[Vec<Part>], pos: Pos, w: &mut Work) -> Res<Vec<usize>> {
+        let mut given = vec![];
+        all.iter().for_each(|v| v.leaves("", &mut |_, t| given.push(t.clone())));
+        let mut reads = vec![];
+        for (t, part) in given.iter().zip(parts).flat_map(|(t, parts)| parts.iter().map(move |p| (t, p))) {
+            reads.push(match part {
+                None => {
+                    self.whole(w.scope, w.body, t, pos)?;
+                    t.id
+                }
+                Some((axis, n)) => self.entry(w.scope, w.body, t, axis, *n, pos)?.id,
+            });
+        }
+        Ok(reads)
     }
 }
 

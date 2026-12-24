@@ -101,6 +101,11 @@ impl Display for Step {
                 args.iter().try_for_each(|a| write!(f, ", {a}"))?;
                 write!(f, ")")?;
             }
+            Compute::Loop { function, axis, first, args } => {
+                // without a `;` only the first value goes from layer to layer
+                let args = if !args.is_empty() { format!(" ; {}", args.join(", ")) } else if first.len() > 1 { " ;".to_string() } else { String::new() };
+                write!(f, "repeat {function} over {axis} ({}{args})", first.join(", "))?;
+            }
         }
         let layers: Vec<_> = self.layers.iter().map(|(a, n)| format!("{a}={n}")).collect();
         if layers.is_empty() { Ok(()) } else { write!(f, "  # {}", layers.join(" ")) }

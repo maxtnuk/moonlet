@@ -1,6 +1,6 @@
 //! A divided program as a text for people.
 
-use super::{Body, Divided, Gathering, Repeat, Returned, Run, Step, Why};
+use super::{Argument, Body, Divided, Gathering, Repeat, Returned, Run, Step, Why};
 use crate::plan::links::Stage;
 use crate::plan::shape::Extent;
 use crate::plan::table::{AxisId, DigitId, FunctionId, LevelId, ValueId};
@@ -139,7 +139,7 @@ impl Part<'_> {
             }
             Step::Repeat(r) => {
                 self.repeat(r, f)?;
-                r.makes
+                r.makes[0]
             }
             Step::Compute { op, reads, makes, part_of } => {
                 self.compute(op, reads, makes, part_of.as_ref(), told, f)?;
@@ -179,14 +179,22 @@ impl Part<'_> {
     fn repeat(&self, r: &Repeat, f: &mut Formatter) -> fmt::Result {
         let Repeat { function, axis, layers, first, makes, loops, .. } = r;
         let plan = &self.ir.plan;
-        writeln!(f, "  {} : {}\n      {}, {layers} times over {}, from {}; every layer gives what it gets", self.name(*makes), self.ty(*makes), plan.functions[*function].name, self.axis(*axis), self.name(*first))?;
+        let all: Vec<String> = r.results().map(|v| format!("{} : {}", self.name(v), self.ty(v))).collect();
+        let from: Vec<String> = first.iter().map(|v| self.name(*v)).collect();
+        writeln!(f, "  {}\n      {}, {layers} times over {}, from {}; every layer gives what it gets", all.join(", "), plan.functions[*function].name, self.axis(*axis), from.join(", "))?;
+        r.joined.iter().try_for_each(|(_, v)| writeln!(f, "      {} has what every layer gives beyond that", self.name(*v)))?;
+        for a in &r.others {
+            if let Argument::Lookup(v) = a {
+                writeln!(f, "      every layer looks up its entry of {}", self.name(*v))?;
+            }
+        }
         if plan.divides_layers(*axis) {
             let mut start = 0;
             for (k, n) in plan.layers.iter().flat_map(|l| l.blocks.iter().enumerate()).filter(|(_, n)| **n > 0) {
                 writeln!(f, "      {}: on {}", layers_from(start, *n), plan.group_name(k))?;
                 start += n;
             }
-            for s in (0..layers - 1).flat_map(|l| self.b.sends.iter().filter(move |s| (s.value, s.layer) == (*makes, Some(l)))) {
+            for s in (0..layers - 1).flat_map(|l| self.b.sends.iter().filter(move |s| (s.value, s.layer) == (makes[0], Some(l)))) {
                 let l = s.layer.unwrap_or_default();
                 writeln!(f, "      layer {} reads the result of layer {l}: send from {} to {}", l + 1, plan.group_name(s.from), plan.group_name(s.to))?;
             }

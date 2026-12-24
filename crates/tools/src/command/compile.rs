@@ -5,6 +5,7 @@ use crate::or_print;
 use crate::model::{show_all, Sources};
 use moonlet::System;
 use moonlet_compile::{Context, Failure, Ir, Pipeline};
+use moonlet_logical::flat::Compute;
 use moonlet_logical::Flat;
 use moonlet_same::Answer;
 use std::path::Path;
@@ -71,7 +72,7 @@ pub fn run() -> Result<bool, Error> {
 
     // mistakes in both files are shown, before the placement is compared with them
     let start = std::time::Instant::now();
-    let flat = sources.flat();
+    let flat = sources.flat(asked.loops);
     let flattened = start.elapsed();
     let Sources { placement, file, logical, .. } = &sources;
     let (Some((flat, warnings)), Some(topology)) = (or_print(flat), or_print(sources.topology())) else { return Ok(false) };
@@ -92,18 +93,39 @@ pub fn run() -> Result<bool, Error> {
     }
 
     // the result goes to standard output, everything on the way to standard error
-    let print = |name: &str, ir: &dyn std::fmt::Display| {
+    let print = |shown: &mut Vec<String>, name: &str, ir: &dyn std::fmt::Display| {
         if prints(name) {
-            eprintln!("# after {name}\n{}\n", ir.to_string().trim_end());
+            shown.push(format!("# after {name}\n{}\n", ir.to_string().trim_end()));
         }
     };
-    print(FLATTEN, &flat);
     let mut times = vec![(FLATTEN.to_string(), flattened)];
     let ir = if asked.stop_after.as_deref() == Some(FLATTEN) {
+        let mut shown = vec![];
+        print(&mut shown, FLATTEN, &flat);
+        shown.iter().for_each(|text| eprintln!("{text}"));
         Ir::Logical(flat)
     } else {
         let cx = Context { threads: asked.threads.unwrap_or(1), loops: asked.loops, ..Context::new(placement.clone(), topology) };
-        let done = pipeline.watch(&cx, flat.clone(), asked.stop_after.as_deref(), &mut |name, ir| print(name, ir));
+        let compile = |flat: &Flat| {
+            let mut shown = vec![];
+            print(&mut shown, FLATTEN, flat);
+            let done = pipeline.watch(&cx, flat.clone(), asked.stop_after.as_deref(), &mut |name, ir| print(&mut shown, name, ir));
+            (done, shown)
+        };
+        let (mut done, mut shown) = compile(&flat);
+        let mut model = Ok(flat);
+        if model.as_ref().is_ok_and(has_loops) {
+            // the model as every other command reads it: with these layers written out
+            model = sources.flat(false).map(|(flat, _)| flat);
+            if let (Err(Failure::Problems { problems, .. }), Ok(written_out)) = (&done, &model) {
+                let why = problems.first().map_or(String::new(), |m| m.problem.message.clone());
+                (done, shown) = compile(written_out);
+                if done.is_ok() {
+                    eprintln!("{}: warning: layers are written one by one and not as a loop: {why}", file.name);
+                }
+            }
+        }
+        shown.iter().for_each(|text| eprintln!("{text}"));
         let done = done.map_err(|e| match e {
             Failure::Problems { problems, .. } => sources.mistakes(&problems),
             other => Error::file(&file.name)(other),
@@ -118,7 +140,10 @@ pub fn run() -> Result<bool, Error> {
         times.extend(done.times);
         if let (Ir::System(system), false) = (&done.ir, asked.no_same) {
             let start = std::time::Instant::now();
-            let fits = or_print(sources.fits(&flat, system));
+            let fits = match &model {
+                Ok(model) => or_print(sources.fits(model, system)),
+                Err(e) => Some(Some(format!("the result was not compared with the model, which cannot be written out: {e}"))),
+            };
             times.push(("same".to_string(), start.elapsed()));
             match fits {
                 Some(None) => {}
@@ -137,6 +162,11 @@ pub fn run() -> Result<bool, Error> {
         None => print!("{ir}"),
     }
     Ok(true)
+}
+
+/// Whether layers are written as a loop because the model was read with [`moonlet_logical::Options::loops`].
+fn has_loops(flat: &Flat) -> bool {
+    flat.functions.iter().flat_map(|f| &f.steps).any(|s| matches!(s.compute, Compute::Loop { .. }))
 }
 
 impl Sources {
@@ -164,7 +194,7 @@ mod tests {
         let at = |file: &str| format!("{}/../../examples/{file}", env!("CARGO_MANIFEST_DIR"));
         let sources = Sources::read(&at("two-products.place.moonlet")).unwrap().unwrap();
         let system = System::parse(name, &std::fs::read_to_string(at(&format!("{name}.system.moonlet"))).unwrap()).unwrap();
-        match sources.fits(&sources.flat().unwrap().0, &system) {
+        match sources.fits(&sources.flat(false).unwrap().0, &system) {
             Ok(why) => why.map_or(String::new(), |w| format!("Ok: {w}")),
             Err(e) => format!("Err: {}", e.to_string().lines().next().unwrap()),
         }

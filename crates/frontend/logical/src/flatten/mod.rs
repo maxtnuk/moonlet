@@ -48,6 +48,9 @@ const MAX_WORK: usize = 500_000;
 pub struct Options {
     /// Write out all layers one by one. Without this it is done only where a layer cannot stay a function.
     pub unroll: bool,
+    /// Keep a layer a function also if it gives several values, or reads entries of a value that is computed. A compiler can only write
+    /// such layers as one loop ([`Compute::Loop`](crate::flat::Compute::Loop)). Without this they are written out.
+    pub loops: bool,
 }
 
 /// Checks a file and flattens it. The result has the functions that nothing in the file calls, those that are

@@ -75,17 +75,18 @@ impl<'a> Linker<'a> {
             s = match s {
                 Source::Input(_) => return None,
                 Source::Line(l, k) => return Some((l, k, TOP, Which::Top)),
+                Source::Result(..) | Source::Count | Source::Ones(_) => return None,
                 Source::Last(f) => {
                     let call = &self.calls[&f];
                     // a layer can give back what it gets
                     let v = match self.templates[f].passed_on() {
                         Source::Line(l, k) => return Some((l, k, f, Which::Layer(call.layers - 1))),
-                        Source::Input(v) if v.index() == 0 => call.first,
+                        Source::Input(v) if v.index() == 0 => call.first[0],
                         Source::Input(v) => match call.others[v.index() - 1] {
                             Argument::Shared(v) => v,
-                            Argument::Entry(_) => return None,
+                            Argument::Entry(_) | Argument::Lookup(_) => return None,
                         },
-                        Source::Last(_) => unreachable!("there are no layers inside of layers"),
+                        _ => unreachable!("there are no layers inside of layers"),
                     };
                     self.templates[TOP].from[&v]
                 }
@@ -151,12 +152,12 @@ impl<'a> Linker<'a> {
         let mut after: Vec<InstrRef> = vec![];
         for (x, s) in op.operands_mut().iter_mut().zip(&l.reads) {
             // a loop waits for what comes from outside of it
-            let (made, waits) = match (copy, s) {
-                (Which::Top, _) => (self.outer(*s), true),
-                (Which::Round, Source::Input(v)) if v.index() == 0 => {
-                    x.value = self.carried(f);
-                    continue;
-                }
+            if copy == Which::Round && let Some(name) = self.in_carry(*s, f) {
+                x.value = name;
+                continue;
+            }
+            let (made, waits) = match copy {
+                Which::Top => (self.outer(*s), true),
                 _ => (self.inner(*s, f, copy), copy != Which::Round || self.shared(*s, f).is_none()),
             };
             let (name, at) = self.read(made, group);
@@ -191,6 +192,8 @@ impl<'a> Linker<'a> {
             Source::Input(v) => self.input(v, Which::Top),
             Source::Line(l, k) => self.made(l, k, TOP, Which::Top),
             Source::Last(f) => self.passed(f, self.calls[&f].layers),
+            Source::Result(f, k) => (self.templates[TOP].rounds[&f].outs[k].0.clone(), self.loop_id(&self.calls[&f].loops[0])),
+            Source::Count | Source::Ones(_) => unreachable!("only the lines of a loop read these"),
         }
     }
 
@@ -198,15 +201,23 @@ impl<'a> Linker<'a> {
     fn inner(&self, s: Source, f: FunctionId, copy: Which) -> Made {
         match s {
             Source::Line(l, k) => self.made(l, k, f, copy),
-            Source::Input(v) if v.index() == 0 => match copy {
-                Which::Layer(layer) => self.passed(f, layer),
-                _ => unreachable!("a loop carries it"),
+            Source::Input(v) => match self.calls[&f].given(v.index()) {
+                Ok(_) => match copy {
+                    Which::Layer(layer) => self.passed(f, layer),
+                    _ => unreachable!("a loop carries it"),
+                },
+                Err(a) => self.other(a, copy),
             },
-            Source::Input(v) => match self.calls[&f].others[v.index() - 1] {
-                Argument::Shared(v) => self.outer(self.templates[TOP].from[&v]),
-                Argument::Entry(v) => self.input(v, copy),
-            },
-            Source::Last(_) => unreachable!("there are no layers inside of layers"),
+            Source::Ones(k) => self.outer(self.templates[TOP].rounds[&f].ones[k]),
+            Source::Count => unreachable!("a loop carries it"),
+            Source::Last(_) | Source::Result(..) => unreachable!("there are no layers inside of layers"),
+        }
+    }
+
+    fn other(&self, a: Argument, copy: Which) -> Made {
+        match a {
+            Argument::Shared(v) | Argument::Lookup(v) => self.outer(self.templates[TOP].from[&v]),
+            Argument::Entry(v) => self.input(v, copy),
         }
     }
 
@@ -214,8 +225,8 @@ impl<'a> Linker<'a> {
     fn passed(&self, f: FunctionId, layers: usize) -> Made {
         match self.templates[f].passed_on() {
             // a function can also give back what it got
-            Source::Input(v) if v.index() == 0 => self.outer(self.templates[TOP].from[&self.calls[&f].first]),
-            _ if layers == 0 => self.outer(self.templates[TOP].from[&self.calls[&f].first]),
+            Source::Input(v) if v.index() == 0 => self.outer(self.templates[TOP].from[&self.calls[&f].first[0]]),
+            _ if layers == 0 => self.outer(self.templates[TOP].from[&self.calls[&f].first[0]]),
             s => self.inner(s, f, Which::Layer(layers - 1)),
         }
     }
@@ -237,7 +248,7 @@ impl<'a> Linker<'a> {
 
 impl Plan {
     /// What stands for the layer in the names inside of a loop: `l`, unless a level has this name.
-    fn round(&self) -> Name {
+    pub(super) fn round(&self) -> Name {
         let free = |n: &String| self.levels.iter().all(|l| l.name.as_str() != n);
         let name = (1..).map(|k| if k == 1 { "l".to_string() } else { format!("l_{k}") }).find(free);
         Name::new(&name.expect("there are more names than levels")).expect("letters and digits")
@@ -257,7 +268,7 @@ mod tests {
     }
 
     fn template(lines: Vec<Line>, calls: Vec<(usize, FunctionId)>) -> Template {
-        Template { lines, calls, returned: vec![Source::Input(ValueId::FIRST)], groups: vec![], from: HashMap::new() }
+        Template { lines, calls, rounds: HashMap::new(), returned: vec![Source::Input(ValueId::FIRST)], groups: vec![], from: HashMap::new() }
     }
 
     /// The second repeated function counts on from the first, each series by itself.

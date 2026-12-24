@@ -38,7 +38,7 @@ impl<'a> Origin<'a> {
         let [Section { head: None, program, returns }] = &system.sections[..] else { return Err(Error::WhyPrograms) };
         let lines = Written::all(system);
         let system = System { topology: system.topology.clone(), ops: system.ops.clone(), program: program.clone(), returns: returns.clone() };
-        let (flat, _) = sources.flat()?;
+        let (flat, _) = sources.flat(false)?;
         let topology = sources.topology()?;
         let (plan, _) = sources.plan(&flat, &topology)?;
         let (here, there) = (levels(&system.topology)?, levels(&topology)?);
@@ -213,7 +213,7 @@ mod tests {
     fn compiled(lines: &str, loops: bool) -> SystemFile {
         let s = sources(lines);
         let cx = Context { loops, ..Context::new(s.placement.clone(), s.topology().unwrap()) };
-        match Pipeline::standard().run(&cx, s.flat().unwrap().0, None).unwrap().ir {
+        match Pipeline::standard().run(&cx, s.flat(false).unwrap().0, None).unwrap().ir {
             Ir::System(system) => system.into(),
             other => panic!("{other}"),
         }

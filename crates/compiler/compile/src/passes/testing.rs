@@ -7,7 +7,7 @@ use crate::plan::Plan;
 use crate::plan::shape::{Extent, Shape};
 use crate::plan::table::{DigitId, FunctionId, Id, ValueId};
 use moonlet::Topology;
-use moonlet_logical::{flatten, File, Flat};
+use moonlet_logical::{flatten, File, Flat, Options};
 
 /// Nodes of some chips each. `lines` are those of the placement of `f`.
 pub(crate) fn context(nodes: usize, chips: usize, lines: &str) -> Context {
@@ -17,6 +17,11 @@ pub(crate) fn context(nodes: usize, chips: usize, lines: &str) -> Context {
 
 pub(crate) fn flat(model: &str) -> Flat {
     flatten(&File::parse(model).unwrap(), Default::default()).unwrap().0
+}
+
+/// With loops where layers have to be one.
+pub(crate) fn flat_with_loops(model: &str) -> Flat {
+    flatten(&File::parse(model).unwrap(), Options { loops: true, ..Options::default() }).unwrap().0
 }
 
 pub(crate) fn plan(cx: &Context, model: &str) -> Plan {

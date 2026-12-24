@@ -329,7 +329,7 @@ impl Compute {
             Compute::Flatten { from, .. } => Along::Other(from.iter().map(|a| a.as_str()).collect()),
             Compute::Entry { axis, .. } | Compute::Lookup { axis, .. } => Along::Other(vec![axis]),
             // a rename and a window are looked at before. The values of a join can leave out other cells
-            Compute::Join { .. } | Compute::Rename { .. } | Compute::Window { .. } | Compute::Update { .. } | Compute::Repeat { .. } => Along::Unknown,
+            Compute::Join { .. } | Compute::Rename { .. } | Compute::Window { .. } | Compute::Update { .. } | Compute::Repeat { .. } | Compute::Loop { .. } => Along::Unknown,
         }
     }
 

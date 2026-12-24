@@ -169,6 +169,18 @@ fn only_in_another_memory(line: &str, compute: &str, said: &str) {
     assert!(all.starts_with(said) && all.contains("\n  help: a placement cannot bring values into another memory yet. "), "{all}");
 }
 
+/// The same for the lines that a loop needs to count its rounds.
+#[test]
+fn a_loop_only_in_another_memory() {
+    let model = "g(s, x):\n  s = s + x\n  return s, silu(s)\nf(x : {tok:3, t:8}, s : {t}):\n  z = exp(x)\n  y, all = repeat g over tok (s ; z)\n  return y, all\n";
+    let looped = moonlet_logical::Options { loops: true, ..Default::default() };
+    let flat = moonlet_logical::flatten(&model.parse().unwrap(), looped).unwrap().0;
+    let mut cx = context("  chip: t").0;
+    cx.topology = topology(&with_memory("lookup"));
+    let all: String = mistakes(&cx, flat).iter().map(|m| m.show(("p", ""), ("m", model))).collect();
+    assert!(all.starts_with("p: lookup is not possible with values in dram, "), "{all}");
+}
+
 /// It is the placement that needs too much, and not the compiler that is wrong.
 #[test]
 fn more_than_the_memory_has() {

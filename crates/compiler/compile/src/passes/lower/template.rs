@@ -1,7 +1,8 @@
 //! One function as instructions, with names that are good for one layer.
 
 use super::names::{named, Series};
-use crate::divided::{Body, Divided, Gathering, Step};
+use super::rounds::Rounds;
+use crate::divided::{Body, Divided, Gathering, Repeat, Step};
 use crate::error::{LowerError, Mistake};
 use crate::pass::Context;
 use crate::plan::Plan;
@@ -21,6 +22,11 @@ pub(super) enum Source {
     Line(usize, usize),
     /// The last layer of a repeated function.
     Last(FunctionId),
+    /// A result of a function that is always a loop, by its place in [`Rounds::outs`].
+    Result(FunctionId, usize),
+    /// In such a function: the number of the round, and one of [`Rounds::ones`].
+    Count,
+    Ones(usize),
 }
 
 /// An instruction with names that are good for one layer.
@@ -40,7 +46,9 @@ pub(super) struct Template {
     pub(super) lines: Vec<Line>,
     /// Repeated functions, and the number of lines before each.
     pub(super) calls: Vec<(usize, FunctionId)>,
-    /// In the order of the model.
+    /// Of those that are always a loop, what is around it.
+    pub(super) rounds: HashMap<FunctionId, Rounds>,
+    /// In the order of the model. Of a function that is always a loop: what a round yields.
     pub(super) returned: Vec<Source>,
     /// The group of devices for each line. Only of the function that is placed.
     pub(super) groups: Vec<Option<usize>>,
@@ -51,31 +59,36 @@ pub(super) struct Template {
 impl Template {
     pub(super) fn of(cx: &Context, ir: &Divided, levels: &Levels, f: FunctionId) -> Result<Template, Box<Mistake>> {
         let from = ir.plan.functions[f].values.ids().map(|v| (v, Source::Input(v))).collect();
-        let mut d = Draft { cx, ir, levels, plan: &ir.plan, body: &ir.bodies[f], lines: vec![], calls: vec![], groups: vec![], from, counts: HashMap::new() };
+        let mut d = Draft { cx, ir, levels, plan: &ir.plan, body: &ir.bodies[f], call: ir.repeats().find(|r| r.function == f && r.always), lines: vec![], calls: vec![], rounds: HashMap::new(), groups: vec![], from, counts: HashMap::new() };
+        let of_function = |e: LowerError| Box::new(Mistake::at(&ir.function(f).site, e.to_string()));
+        d.call.map_or(Ok(()), |r| d.look_up(r)).map_err(of_function)?;
         for (k, s) in d.body.steps.iter().enumerate() {
             d.step(s).map_err(|e| Box::new(Mistake::at(&ir.origin(f, k).site, e.to_string())))?;
         }
-        d.whole().map_err(|e| Box::new(Mistake::at(&ir.function(f).site, e.to_string())))
+        d.whole().map_err(of_function)
     }
 
-    /// What a repeated function gives to the next layer.
+    /// What a function that is not always a loop gives to the next layer.
     pub(super) fn passed_on(&self) -> Source {
         self.returned[0]
     }
 }
 
 /// A template while its lines are written.
-struct Draft<'a> {
-    cx: &'a Context,
-    ir: &'a Divided,
-    levels: &'a Levels,
-    plan: &'a Plan,
-    body: &'a Body,
-    lines: Vec<Line>,
+pub(super) struct Draft<'a> {
+    pub(super) cx: &'a Context,
+    pub(super) ir: &'a Divided,
+    pub(super) levels: &'a Levels,
+    pub(super) plan: &'a Plan,
+    pub(super) body: &'a Body,
+    /// The repeat that calls the function, if that is always a loop.
+    call: Option<&'a Repeat>,
+    pub(super) lines: Vec<Line>,
     calls: Vec<(usize, FunctionId)>,
+    pub(super) rounds: HashMap<FunctionId, Rounds>,
     groups: Vec<Option<usize>>,
     /// The line that has the newest form of each value: first the partial sum, then the whole one.
-    from: HashMap<ValueId, Source>,
+    pub(super) from: HashMap<ValueId, Source>,
     counts: HashMap<Series, usize>,
 }
 
@@ -93,7 +106,7 @@ struct Reduction<'a> {
 
 impl Draft<'_> {
     /// The next name of a series.
-    fn count(&mut self, s: Series) -> (Series, usize) {
+    pub(super) fn count(&mut self, s: Series) -> (Series, usize) {
         let n = self.counts.entry(s).or_default();
         *n += 1;
         (s, *n)
@@ -117,9 +130,13 @@ impl Draft<'_> {
                 *makes
             }
             Step::Repeat(r) => {
+                if r.always {
+                    self.before_rounds(r)?;
+                } else {
+                    self.from.insert(r.makes[0], Source::Last(r.function));
+                }
                 self.calls.push((self.lines.len(), r.function));
-                self.from.insert(r.makes, Source::Last(r.function));
-                r.makes
+                r.makes[0]
             }
         };
         self.groups.resize(self.lines.len(), self.body.values[made].place.group);
@@ -158,7 +175,7 @@ impl Draft<'_> {
     }
 
     /// Whether a value is gathered or trimmed later, so that its name is still needed.
-    fn gathered(&self, v: ValueId) -> bool {
+    pub(super) fn gathered(&self, v: ValueId) -> bool {
         self.body.made_whole(v).is_some()
     }
 
@@ -203,8 +220,11 @@ impl Draft<'_> {
             self.gather(r.value, value.shape.clone(), &r.how, r.name.clone(), &|k| format!("t{k}"))?;
             self.groups.resize(self.lines.len(), value.place.group);
         }
-        let returned = b.returned.iter().map(|r| self.from[&r.value]).collect();
-        Ok(Template { lines: self.lines, calls: self.calls, returned, groups: self.groups, from })
+        let mut returned: Vec<Source> = b.returned.iter().map(|r| self.from[&r.value]).collect();
+        if let Some(r) = self.call {
+            returned = self.yields(r, &returned)?;
+        }
+        Ok(Template { lines: self.lines, calls: self.calls, rounds: self.rounds, returned, groups: self.groups, from })
     }
 
     /// Joins the pieces of `v`, of which a device has `shape`, and removes its padding. The last line makes `result`; those before it have

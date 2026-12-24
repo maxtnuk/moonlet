@@ -8,6 +8,17 @@ use crate::flat::{Compute, FlatFunction, FlatInput, LineName, Site, Step, Value,
 use crate::syntax::{Function, ItemKind, Layers, Pos, StatementKind, RESERVED};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+/// The name of a function in the flat program, its results, and for each tensor that it gets the inputs that it became.
+pub(super) type Layer = (String, Vec<Tensor>, Vec<Vec<Part>>);
+
+/// What the program had before a function that may have to be taken out again.
+pub(super) struct Before {
+    functions: usize,
+    names: HashSet<String>,
+    repeated_names: HashSet<String>,
+    done: HashSet<String>,
+}
+
 impl<'a> Checker<'a> {
     pub(super) fn all(&mut self) {
         let file = self.file;
@@ -32,14 +43,13 @@ impl<'a> Checker<'a> {
             let args = args.iter().map(|v| v.map("", &mut |_, t| Ok(Tensor { elem: t.elem.clone().or(Some(usual())), ..t.clone() }))).collect::<Res<_>>();
             let Ok(args) = args else { continue };
             if n < alone || !open {
-                let _ = self.function(g, args, sc, false);
+                let _ = self.function(g, args, sc, 0);
                 continue;
             }
-            let before = (self.flat.functions.len(), self.names.clone(), self.repeated_names.clone(), self.done.clone());
+            let before = self.before();
             self.assumed = true;
-            if self.function(g, args, sc, false).is_err() {
-                self.flat.functions.truncate(before.0);
-                (self.names, self.repeated_names, self.done) = (before.1, before.2, before.3);
+            if self.function(g, args, sc, 0).is_err() {
+                self.back_to(before);
             }
             self.assumed = false;
         }
@@ -57,9 +67,20 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Adds `g` to the flat functions, for inputs `args`. Gives its name there, the results, and for each tensor in `args`
+    pub(super) fn before(&self) -> Before {
+        Before { functions: self.flat.functions.len(), names: self.names.clone(), repeated_names: self.repeated_names.clone(), done: self.done.clone() }
+    }
+
+    /// Takes out the functions that came after that.
+    pub(super) fn back_to(&mut self, b: Before) {
+        self.flat.functions.truncate(b.functions);
+        (self.names, self.repeated_names, self.done) = (b.names, b.repeated_names, b.done);
+    }
+
+    /// Adds `g` to the flat functions, for inputs `args`. If it is repeated, the first `carried` of these go from layer to layer; otherwise that is 0. Gives its name there, the results, and for each tensor in `args`
     /// the inputs that it became.
-    pub(super) fn function(&mut self, g: &'a Function, args: Vec<Val>, mut sc: Scope, repeated: bool) -> Res<(String, Vec<Tensor>, Vec<Vec<Part>>)> {
+    pub(super) fn function(&mut self, g: &'a Function, args: Vec<Val>, mut sc: Scope, carried: usize) -> Res<Layer> {
+        let repeated = carried > 0;
         let mut key = format!("{} {:?}", g.name, sc.axes.iter().collect::<BTreeMap<_, _>>());
         args.iter().for_each(|a| a.leaves("", &mut |n, t| key += &format!("{n}{:?}{:?}", t.axes, t.parts)));
         if !repeated && self.done.contains(&key) {
@@ -76,7 +97,7 @@ impl<'a> Checker<'a> {
                 let wish = Wish { name: path.replace('.', "_"), claim: Claim::Input };
                 b.values.push(Slot { wish, pos: x.name.pos, axes: t.axes.clone(), elem: t.stored().clone(), used: false, named: true, written: vec![] });
                 // what goes from layer to layer is an input only in the first layer
-                if !repeated || id > 0 {
+                if id >= carried {
                     b.input_of.insert(id, b.inputs.len());
                 }
                 b.inputs.push(Weight { id, path: path.to_string(), entries: BTreeMap::new(), axis: None, whole: false });
@@ -145,9 +166,9 @@ impl<'a> Checker<'a> {
             Step { outputs: d.outputs.iter().map(|i| value(*i)).collect(), compute: (d.make)(&outputs, &reads), layers: d.layers.clone(), site: d.site.clone(), written: d.outputs.iter().map(|i| Written(b.values[*i].written.clone())).collect() }
         });
         let f = FlatFunction { name, inputs, steps: steps.collect(), returns: returned.iter().map(|t| names[t.id].clone()).collect(), site };
-        // a cut has to name all parts, also if only some are needed
+        // a cut has to name all parts, and a loop all results, also if only some are needed
         let read = |ids: &[usize]| ids.iter().any(|i| b.values[*i].used);
-        let cut: HashSet<usize> = b.steps.iter().zip(&f.steps).filter(|(d, s)| matches!(s.compute, Compute::Cut { .. }) && read(&d.outputs)).flat_map(|(d, _)| d.outputs.clone()).collect();
+        let cut: HashSet<usize> = b.steps.iter().zip(&f.steps).filter(|(d, s)| matches!(s.compute, Compute::Cut { .. } | Compute::Loop { .. }) && read(&d.outputs)).flat_map(|(d, _)| d.outputs.clone()).collect();
         for (i, (s, n)) in b.values.iter().zip(&names).enumerate() {
             if s.named && !s.used && !cut.contains(&i) {
                 self.warn(s.pos, format!("nothing reads {n}"));
@@ -300,7 +321,7 @@ mod tests {
         for k in [0, 1, 0] {
             let sc = c.scope("f");
             let v = ok(c.val(c.functions["g"].inputs[k].ty.as_ref().unwrap(), &sc, 0));
-            ok(c.function(c.functions["f"], vec![v], sc, false));
+            ok(c.function(c.functions["f"], vec![v], sc, 0));
         }
         assert_eq!(c.flat.functions.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["f", "f_2"]);
     }

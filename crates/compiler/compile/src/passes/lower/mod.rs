@@ -47,6 +47,7 @@
 mod linker;
 mod names;
 mod padding;
+mod rounds;
 mod template;
 
 use crate::divided::{Divided, TOP};
@@ -84,8 +85,9 @@ pub(crate) fn run(cx: &Context, ir: Divided) -> Outcome<System> {
     }
     let l = Linker::new(&ir, templates, &levels.leaf, &cx.instructions);
     let instrs = in_order(cx.threads, l.jobs(), |j| l.copy(j)).concat();
-    // `divide` has looked at all others, but these are added here
-    if let Some(why) = ["pad", "trim"].iter().filter(|name| instrs.iter().any(|p| p.instr.op.computes(name).is_some())).find_map(|name| cx.elsewhere(name)) {
+    // `divide` has looked at all others, but these are added here, also in a loop
+    let lines: Vec<_> = instrs.iter().flat_map(|p| std::iter::once(p).chain(p.instr.bodies.iter().flat_map(|b| &b.lines))).collect();
+    if let Some(why) = ["pad", "trim"].iter().chain(rounds::ADDED).filter(|name| lines.iter().any(|p| p.instr.op.computes(name).is_some())).find_map(|name| cx.elsewhere(name)) {
         return Err(vec![Mistake::from(Problem::error(Pos::NONE, why)).help(HELP)]);
     }
     let returns = l.templates[TOP].returned.iter().map(|s| l.outer(*s).0).collect();

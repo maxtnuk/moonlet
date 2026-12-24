@@ -17,7 +17,7 @@ fn blocks(file: &str) -> Vec<(String, String)> {
 /// What a program is after `pass`.
 fn after(program: &str, pass: &str) -> String {
     let part = |what: &str| blocks(OVERVIEW).into_iter().find(|(h, _)| *h == format!("{program}: {what}")).unwrap_or_else(|| panic!("no {what} of {program}")).1;
-    let flat = crate::passes::testing::flat(&part("model"));
+    let flat = crate::passes::testing::flat_with_loops(&part("model"));
     if pass == "flatten" {
         return flat.to_string();
     }
@@ -44,6 +44,7 @@ fn shows(text: &str, block: &str) -> bool {
 #[test_case(include_str!("locate.rs"), &["divide", "locate"]; "locate")]
 #[test_case(include_str!("loops.rs"), &["locate", "loops"]; "loops")]
 #[test_case(include_str!("lower/mod.rs"), &["divide", "lower", "lower"]; "lower")]
+#[test_case(include_str!("lower/rounds.rs"), &["flatten", "divide", "lower"]; "rounds")]
 fn examples(file: &str, passes: &[&str]) {
     let mut seen = vec![];
     for (head, block) in blocks(file) {

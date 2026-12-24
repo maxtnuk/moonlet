@@ -10,7 +10,7 @@ fn read(text: &str) -> File {
     File::parse(text).unwrap_or_else(|p| panic!("{}", p.iter().map(|p| p.show("x", text)).collect::<String>()))
 }
 fn flat(text: &str, unroll: bool) -> Flat {
-    flatten(&read(text), Options { unroll }).unwrap_or_else(|p| panic!("{}", p.iter().map(|p| p.show("x", text)).collect::<String>())).0
+    flatten(&read(text), Options { unroll, ..Options::default() }).unwrap_or_else(|p| panic!("{}", p.iter().map(|p| p.show("x", text)).collect::<String>())).0
 }
 fn example(name: &str) -> String {
     std::fs::read_to_string(format!("{}/examples/{name}.logical.moonlet", env!("CARGO_MANIFEST_DIR"))).unwrap()
@@ -479,4 +479,74 @@ fn all_layers_as_a_tensor(model: &str) -> Vec<String> {
     let f = f.functions.last().unwrap();
     let all: Vec<_> = f.inputs.iter().map(|i| &i.value).chain(f.steps.iter().flat_map(|s| &s.outputs)).collect();
     f.returns.iter().map(|r| all.iter().find(|v| v.name == *r).unwrap().to_string()).collect()
+}
+
+/// With the option `loops`, a function that gives several values, or reads entries of what is computed, stays one. Its text can be read again.
+#[test_case("two(x, w):\n  x = x * w\n  return x, silu(x)\nf(x : {h}, w : {l, h}):\n  y, all = repeat two over l (x ; w * 2)\n  return y, all\n", "  y, all = repeat two over l (x ; y_mul)\n"; "several results")]
+#[test_case("two(x, z):\n  return z, x\nf(x : {h}, z : {h}):\n  y, u = repeat two over l (x, z ;)\n  return y, u\n", "  y, u = repeat two over l (x, z ;)\n"; "several values go from layer to layer, and nothing else")]
+#[test_case("g(x, w):\n  return x * w\nf(x : {h}, w : {l, h}):\n  return repeat g over l (x ; w * 2)\n", "  f = repeat g over l (x ; mul)\n"; "entries of a value that is computed")]
+fn layers_as_a_loop(model: &str, line: &str) {
+    let text = format!("dim l:3, h:4\n{model}");
+    let looped = |text: &str| flatten(&read(text), Options { loops: true, ..Options::default() }).unwrap().0;
+    let made = looped(&text);
+    assert!(made.functions.len() == 2 && made.to_string().contains(line), "{made}");
+    assert_eq!(looped(&made.to_string()), made);
+    // without it they are written out
+    let written_out = flat(&text, false);
+    assert!(written_out.functions.len() == 1 && !written_out.to_string().contains("repeat"), "{written_out}");
+    assert_eq!(flat(&made.to_string(), false).functions[0].returns.len(), written_out.functions[0].returns.len());
+}
+
+/// Layers that are written out all the same leave no trace of a function that was looked at.
+#[test_case("both(x, w):\n  return x * w, outer(x, position(l) * 1)\nf(x : {h} i32, w : {l, h} i32):\n  y, all = repeat both over l (x ; w * 2)\n  return y, all[l=1]\n"; "results that are no tensor")]
+#[test_case("both(x, w):\n  return x * w, silu(x)\nf(x : {h}, w : {l, h}):\n  y, all = repeat both over l (x ; w)\n  return y, all\n"; "entries of an input")]
+#[test_case("in(x, w):\n  return x * w\nboth(x, w):\n  x = repeat in over h (x ; w)\n  return x, silu(x)\nf(x : {n:2}, w : {h, n}):\n  y, all = repeat both over l (x ; w)\n  return y, all\n"; "entries of an input in a layer")]
+#[test_case("both(x, w):\n  return x * w, silu(x)\nf(x : {n:2}, w : {h:4, n}):\n  y, all = repeat both over h[1..3] (x ; w * 1)\n  return y, all[h=2]\n"; "some of the layers")]
+#[test_case("both(x, w):\n  return x * w, silu(x)\nf(x : {n:2}, w : {n, one:1}):\n  y, all = repeat both over one (x ; w * 1)\n  return y, all\n"; "one layer")]
+#[test_case("g(x, w):\n  return x * w\nf(x : {h}, w : {l, h}):\n  v = w * 2\n  all = g(shift(all, l, +1, fill=x), v)\n  return all\n"; "the older form, whose result is that of all layers")]
+#[test_case("g(x, w):\n  return x * w, silu(x)\nf(x : {h}, w : {l, h}):\n  y, all = repeat g over l (x ; w)\n  z, more = repeat g over l (y ; all)\n  return z, more\n"; "values of layers that are written out")]
+fn layers_that_are_no_loop(model: &str) {
+    let text = format!("dim l:3, h:4\n{model}");
+    let looped = flatten(&read(&text), Options { loops: true, ..Options::default() }).unwrap().0;
+    assert_eq!(looped.to_string(), flat(&text, false).to_string());
+}
+
+/// The same mistakes as if the layers were written out.
+#[test_case("g(x, w):\n  return x\nf(x : {h}, w : {l, h}):\n  y, z = repeat g over l (x, x ; w * 1)\n  return y, z\n", "g takes 2 (x, w), but gets 3"; "too many values")]
+#[test_case("g(x, z, w):\n  return x * w\nf(x : {h}, w : {l, h}):\n  y, z = repeat g over l (x, x ; w * 1)\n  return y, z\n", "g returns 1, but 2 go from layer to layer"; "too few results")]
+#[test_case("g(x, w):\n  return sum(x, over=h), w\nf(x : {h}, w : {l, h}):\n  y, z = repeat g over l (x ; w * 1)\n  return y, z\n", "what g returns for the next layer should be {h}, but is {}"; "another shape")]
+fn mistakes_in_a_loop(model: &str, why: &str) {
+    let text = format!("dim l:3, h:4\n{model}");
+    for loops in [false, true] {
+        let all = flatten(&read(&text), Options { loops, ..Options::default() }).unwrap_err();
+        assert!(all.iter().any(|p| p.message == why), "{loops}: {all:?}");
+    }
+}
+
+/// The second of the values that go from layer to layer is no input of the function, so a repeat in it can read single entries.
+#[test]
+fn entries_of_what_goes_from_layer_to_layer() {
+    let text = "dim l:3, h:4, d:2\nk(x, v):\n  return x * v\ng(x, v, w):\n  x = repeat k over d (x ; v)\n  return x * w, v + 1\nf(x : {h}, v : {d, h}, w : {l, h}):\n  z = v * 2\n  y, u = repeat g over l (x, z ; w * 1)\n  return y, u\n";
+    let (made, warnings) = flatten(&read(text), Options { loops: true, ..Options::default() }).unwrap();
+    assert!(made.to_string().contains("  y, u = repeat g over l (x, z ; ") && warnings.is_empty(), "{warnings:?} {made}");
+    let gets: Vec<(&str, usize)> = made.functions[0].inputs.iter().map(|i| (i.value.name.as_str(), i.value.axes.len())).collect();
+    assert_eq!(gets, [("x", 1), ("v", 2), ("w", 1)], "{made}");
+}
+
+/// A loop has to name all results. That is no value that nobody reads.
+#[test]
+fn a_result_of_a_loop_that_nobody_reads() {
+    let text = "dim l:3, h:4\ng(x, w):\n  x = x * w\n  return x, exp(x), silu(x)\nf(x : {h}, w : {l, h}):\n  y, _a, b = repeat g over l (x ; w * 1)\n  return y, b\n";
+    let (made, warnings) = flatten(&read(text), Options { loops: true, ..Options::default() }).unwrap();
+    assert!(made.to_string().contains(" = repeat g over l (") && warnings.is_empty(), "{warnings:?} {made}");
+}
+
+/// The values of all layers are added up, which such a type cannot.
+#[test_case("grouped4(f)" => false; "a type that cannot be added")]
+#[test_case("bf16" => true; "one that can")]
+fn the_type_of_what_all_layers_give(to: &str) -> bool {
+    let mut dtypes = moonlet::dtype::DTypes::standard();
+    dtypes.add(Grouped).unwrap();
+    let text = format!("dim l:3\n{PART}g(x, w):\n  x = x * w\n  return x, convert(x, to={to})\nf(x : {{h, f}}, w : {{l, h, f}}):\n  y, all = repeat g over l (x ; w * 1)\n  return y, all[l=1]\n");
+    flatten_with(&read(&text), Options { loops: true, ..Options::default() }, &dtypes).unwrap().0.to_string().contains("repeat")
 }

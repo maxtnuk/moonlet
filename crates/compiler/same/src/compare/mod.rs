@@ -242,7 +242,7 @@ impl<'a> Comparison<'a> {
         // the sum of an instruction in parts is not in the model, and its last part says whether it is right. A loop counts its rounds with
         // numbers that are not there either, and what it reads with them says that
         let counts = |p: &Placed| p.instr.op.mnemonic() == "position" || self.exprs.number(self.lines.values[&p.instr.out.name]).is_some();
-        let line = lines.clone().find(|p| !sums.contains(p.instr.op.mnemonic()) && !counts(p));
+        let line = lines.clone().find(|p| !sums.contains(p.instr.op.mnemonic()) && !counts(p) && !self.only_entries(p));
         // a right value in the wrong place, although it was counted in another way
         let line = line.or_else(|| lines.next().filter(|_| !self.model.origins.contains_key(&returned.id)));
         Ok(match line {

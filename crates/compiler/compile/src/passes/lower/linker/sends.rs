@@ -36,6 +36,8 @@ impl<'a> Linker<'a> {
         let mut ty = match self.templates[TOP].from[&s.value] {
             Source::Input(v) => plan.shape_type(&self.ir.bodies[TOP].values[v].shape),
             Source::Line(l, k) => self.templates[TOP].lines[l].makes[k].1.clone(),
+            Source::Result(f, k) => self.templates[TOP].rounds[&f].outs[k].1.clone(),
+            Source::Count | Source::Ones(_) => unreachable!("only the lines of a loop read these"),
             Source::Last(f) => {
                 let Source::Line(l, k) = self.templates[f].passed_on() else { unreachable!("divide stops at layers that compute nothing") };
                 self.templates[f].lines[l].makes[k].1.clone()

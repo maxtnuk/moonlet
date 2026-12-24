@@ -29,6 +29,12 @@ impl Shape {
         self.axes.iter().find(|x| x.axis == a)
     }
 
+    /// The values of all entries of an axis as one, with this axis in front.
+    pub(crate) fn along(mut self, axis: AxisId) -> Shape {
+        self.axes.insert(0, Extent { axis, digits: vec![], padded: None });
+        self
+    }
+
     /// The axes that a device has only a piece of.
     pub(crate) fn divided(&self) -> impl Iterator<Item = &Extent> {
         self.axes.iter().filter(|x| !x.digits.is_empty())

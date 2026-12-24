@@ -152,6 +152,10 @@ pub enum Compute {
     /// Calls `function` once per entry of `axis`. The first argument is `first` in entry 0 and then the result of the
     /// entry before. Of an input with this axis, each call gets its own entry. The output has all results.
     Repeat { function: String, axis: String, first: String, args: Vec<String> },
+    /// Calls `function` once per entry of `axis`, as [`Compute::Repeat`] does, for a function that passes on one value or more: those of
+    /// `first` in entry 0. The outputs are what the last call passes on, and then every other result, with those of all calls along `axis`,
+    /// which is in front.
+    Loop { function: String, axis: String, first: Vec<String>, args: Vec<String> },
 }
 
 /// `new axis <= axis` or `new axis <= value[axis]`
@@ -177,6 +181,15 @@ impl Compute {
             Compute::Lookup { table, ids, .. } => vec![table, ids],
             Compute::Update { table, ids, value, .. } => vec![table, ids, value],
             Compute::Repeat { first, args, .. } => [first].into_iter().chain(args).map(|s| s.as_str()).collect(),
+            Compute::Loop { first, args, .. } => first.iter().chain(args).map(|s| s.as_str()).collect(),
+        }
+    }
+
+    /// The function that it calls for every layer, and the axis of these.
+    pub fn repeats(&self) -> Option<(&String, &String)> {
+        match self {
+            Compute::Repeat { function, axis, .. } | Compute::Loop { function, axis, .. } => Some((function, axis)),
+            _ => None,
         }
     }
 }
@@ -200,7 +213,7 @@ impl Flat {
             let named = match &s.compute {
                 Compute::Rename { until: Some(Until::Axis(a)), same, .. } => [Some(a), same.as_ref()],
                 Compute::Rename { same, .. } => [None, same.as_ref()],
-                Compute::Repeat { axis, .. } | Compute::Position { axis } => [Some(axis), None],
+                Compute::Repeat { axis, .. } | Compute::Loop { axis, .. } | Compute::Position { axis } => [Some(axis), None],
                 _ => [None, None],
             };
             found.extend(named.into_iter().flatten().map(|a| a.as_str()).filter(|a| !seen.contains(a)).filter_map(|a| Some((a, *sizes.get(a)?))));
