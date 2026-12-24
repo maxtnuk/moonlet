@@ -50,7 +50,7 @@ Inside of `src/moonlet`, each part only imports those above it:
 | Part | What it does |
 |---|---|
 | `errors.py` | what a user is told about a mistake, with the place in the Python file |
-| `running.py` | the devices that `System.start` starts, and the values that go there and back |
+| `running.py` | the devices that `Plan.start` starts, and the values that go there and back |
 | `topology.py`, `_given.py` | the devices as a value; where a part of a text was written |
 | `weights.py`, `ops.py`, `layers.py` | what models are written with; nothing in them runs |
 | `_source/` | finds and reads the source: files, imports, grammar, the types in heads |

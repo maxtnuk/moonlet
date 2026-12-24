@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 from . import _native
 from ._hardware import Hardware, given
-from ._text import System
+from ._text import Plan
 
 __all__ = ["Estimate", "Exposed", "Hardware", "Span", "Timed", "estimate"]
 
@@ -72,12 +72,12 @@ class Estimate:
 
     @property
     def seconds(self) -> float:
-        """Until the last device is done, if each does one line after the other. This is what `System.start` does."""
+        """Until the last device is done, if each does one line after the other. This is what `Plan.start` does."""
         return self._all().seconds
 
     @property
     def overlapped(self) -> float:
-        """Until the last device is done, if each computes and communicates at the same time, which those of `System.start` do not. The order
+        """Until the last device is done, if each computes and communicates at the same time, which those of `Plan.start` do not. The order
         of the lines stays, and each kind of link does one thing at a time."""
         return self._all().overlapped
 
@@ -122,14 +122,14 @@ class Estimate:
         return f"{self.seconds:.3e} s, overlapped {self.overlapped:.3e} s{hidden}"
 
 
-def estimate(plan: System, hardware: Hardware | os.PathLike[str], *, loaded: bool = False) -> Estimate:
+def estimate(plan: Plan, hardware: Hardware | os.PathLike[str], *, loaded: bool = False) -> Estimate:
     """Estimates how long a plan takes, with the model `basic` of `moonlet-cost`. A `Path` is a file with the constants.
 
     With `loaded`, the inputs are on the devices already, and `load` takes no time: this is every run but the first, if they stay there.
 
     Nothing is measured, and how far off the times are is known only for one GPU and one CPU. An axis that is `UpTo` counts with the most that it
     can be. A plan that cannot be counted raises `ValueError`."""
-    if not isinstance(plan, System):
+    if not isinstance(plan, Plan):
         raise TypeError(f"estimate needs a plan, which compile(placement) makes, not {plan!r}")
     timed, lanes = _native.estimate(plan.text, given(hardware).constants(), loaded)
     instructions = tuple(Timed(at, kind, seconds, why, tuple(rounds)) for at, rounds, kind, seconds, why in timed)

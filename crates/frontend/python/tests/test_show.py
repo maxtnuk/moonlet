@@ -1,4 +1,4 @@
-"""The page that `System.show` writes. What is on it is tested by `moonlet-view`."""
+"""The page that `Plan.show` writes. What is on it is tested by `moonlet-view`."""
 
 import json
 import re
@@ -12,7 +12,7 @@ from models import mlp
 
 from moonlet._measure import Speeds
 from moonlet.cost import Hardware, estimate
-from moonlet.model import System, build
+from moonlet.model import Plan, build
 from moonlet.placement import Placement, compile
 from moonlet.topology import Topology
 
@@ -56,7 +56,7 @@ WITHOUT_TIMES = ("two-memories", "prep-train")
 @pytest.mark.parametrize("name", PLANS)
 def test_the_same_page_as_the_command(name, moonlet, tmp_path):
     file = PLANS[name]
-    plan = System(file.read_text(encoding="utf-8"), (), (), file.name)
+    plan = Plan(file.read_text(encoding="utf-8"), (), (), file.name)
     links = re.findall(r"(\w+) bw=", plan.text)
     gpu = Hardware(1e14, 2e12, latency=dict.fromkeys(links, 1e-6), bytes_per_s={"silu": 5e11}, start=1e-6)
     gpu.save(tmp_path / "my.constants")
@@ -100,7 +100,7 @@ MEASURED = Hardware(1e14, 2e12, {}, {"silu": 5e11}, 1e-6, SPEEDS)
 LINK = {"latency": {"link": 1e-6}}
 
 
-def shown(tmp_path, bw: float | None = 900, **options) -> tuple[dict, System]:
+def shown(tmp_path, bw: float | None = 900, **options) -> tuple[dict, Plan]:
     """What the page gets, and the plan."""
     plan = compile(
         Placement(build(mlp, {"tok": 8, "hidden": 4, "ffn": 16}), Topology("chip").group("node", 2, "link", bw=bw), {"chip": "ffn"})
@@ -145,14 +145,14 @@ def test_a_line_without_a_time(bw, hardware, says, tmp_path):
 @pytest.mark.parametrize("name", ["a", "a.htm", "a.html.txt", ".html"])
 def test_a_page_ends_in_html(name, tmp_path):
     with pytest.raises(ValueError, match=re.escape(f"has to end in .html, or a browser shows its text: '{tmp_path / name}'")):
-        System(LONG).show(tmp_path / name)
+        Plan(LONG).show(tmp_path / name)
     assert not [*tmp_path.iterdir()]
 
 
 def test_a_folder_that_is_not_there(tmp_path):
     text = (SYSTEMS / "product-ffn.system.moonlet").read_text(encoding="utf-8")
     with pytest.raises(FileNotFoundError, match="no/a.html"):
-        System(text).show(tmp_path / "no" / "a.html")
+        Plan(text).show(tmp_path / "no" / "a.html")
 
 
 BROKEN = ROOT / "examples/matmul-2-chips-broken.system.moonlet"
@@ -169,5 +169,5 @@ BROKEN = ROOT / "examples/matmul-2-chips-broken.system.moonlet"
 )
 def test_no_page(text, says, tmp_path):
     with pytest.raises(ValueError, match=says):
-        System(text).show(tmp_path / "a.html")
+        Plan(text).show(tmp_path / "a.html")
     assert not [*tmp_path.iterdir()]

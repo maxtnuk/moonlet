@@ -8,7 +8,7 @@
 - `moonlet.topology`: `Topology`, the devices
 - `moonlet.placement`: `Placement`, which divides a model over them, and `compile`
 - `moonlet.cost`: `estimate`, how long a plan would take
-- `moonlet.running`: devices that stay, which `System.start` makes
+- `moonlet.running`: devices that stay, which `Plan.start` makes
 - `moonlet.errors`: what `build` says about mistakes
 
 The functions of a model are never run. `build` reads their source and evaluates it, so functions, names and loops over

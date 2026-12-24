@@ -53,7 +53,7 @@ pub(crate) fn page(py: Python, name: &str, text: &str, speeds: Option<(String, C
     work(py, || drawn(name, text, speeds).map_err(|e| e.to_string()))?.map_err(PyValueError::new_err)
 }
 
-/// The argument of `System.show`.
+/// The argument of `Plan.show`.
 const SPEEDS_BY: &str = "hardware=";
 
 fn drawn(name: &str, text: &str, speeds: Option<(String, Constants)>) -> Result<String, Box<dyn Error>> {

@@ -49,7 +49,7 @@ class Gathered:
 
 
 @dataclass(frozen=True)
-class System:
+class Plan:
     """A program for all devices: a plan."""
 
     text: str = field(repr=False)
@@ -91,7 +91,7 @@ class System:
     ) -> Running:
         """Starts a process on this computer for each device, which computes on the CPU if `device_programs` does not say otherwise. They wait for `Running.run`.
 
-            with system.start(weights, kc=zeros, vc=zeros) as p:
+            with plan.start(weights, kc=zeros, vc=zeros) as p:
                 for t, x in enumerate(tokens):
                     y = p.run(x=x, slot=[t])
 
