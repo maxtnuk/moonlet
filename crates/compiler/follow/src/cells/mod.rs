@@ -12,7 +12,7 @@ use crate::cells::number::is_whole;
 use crate::system::points::NEAR;
 
 /// Larger tensors are not computed: 4096 tokens with 64 cells each, or a mask of 512 × 512.
-const CELLS: usize = 1 << 18;
+pub(crate) const CELLS: usize = 1 << 18;
 
 /// A number as it is without rounding, and how far the run can be from it.
 pub(crate) type Cell = (f64, f64);
@@ -82,6 +82,22 @@ impl Cells {
 
     pub(crate) fn reshaped(&self, shape: &[usize]) -> Option<Cells> {
         (shape.iter().product::<usize>() == self.cells.len()).then(|| Cells { shape: shape.to_vec(), cells: self.cells.clone() })
+    }
+
+    /// The cells that are there twice along `dim`: one half after the other if `first`, and otherwise each cell next to itself.
+    pub(crate) fn half(&self, dim: usize, first: bool) -> Option<Cells> {
+        let n = *self.shape.get(dim)?;
+        if n < 2 || !n.is_multiple_of(2) {
+            return None;
+        }
+        let mut shape = self.shape.clone();
+        shape[dim] = n / 2;
+        let of = |i: &[usize], k: usize| {
+            let mut i = i.to_vec();
+            i[dim] = if first { i[dim] + k * n / 2 } else { 2 * i[dim] + k };
+            self.at(&i)
+        };
+        indices(&shape).all(|i| of(&i, 0) == of(&i, 1)).then(|| Cells::new(&shape, |i| of(&i, 0)))?
     }
 
     /// The number, if it is only one.

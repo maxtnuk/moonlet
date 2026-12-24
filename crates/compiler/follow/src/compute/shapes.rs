@@ -1,5 +1,7 @@
 //! Operations that move cells and compute nothing: views, `split`, `cat`, `expand` and `x[i]`.
 
+use moonlet_same::Expr;
+use crate::cells::Cells;
 use crate::compute::{Computer, Known, Lost};
 use crate::log::{Arg, Tensor};
 use crate::piece::Piece;
@@ -48,8 +50,25 @@ impl Computer<'_> {
         Ok(each.into_iter().map(|(from, n)| {
             // an equal part of an axis is known as a `cut` by its digits
             let part: Vec<Piece> = all.iter().flat_map(|p| p.taken(dim, from, n, keep).map_or_else(|| self.cut(p, dim, from, n, keep), |p| vec![p])).collect();
+            let part = if part.is_empty() && keep { self.rows_of(&all, dim, from, n) } else { part };
             if part.is_empty() { Err(self.lost(false, format!("cells {from} to {} of {}, which are no equal part of an axis", from + n, self.program.name(&all[0])))) } else { Ok(part) }
         }).collect())
+    }
+
+    /// `x[from : from + n]`, which a system can have as a lookup of the numbers that these cells have: `cos[pos=position(tok)]`.
+    fn rows_of(&self, all: &[Piece], dim: usize, from: usize, n: usize) -> Vec<Piece> {
+        // a single number does not say of which axis it is
+        let Some(numbers) = Cells::new(&[n], |i| ((from + i[0]) as f64, 0.0)).filter(|_| n > 1) else { return vec![] };
+        let numbers = self.program.alike(self.program.tables.find(self.program, &numbers, "i64"));
+        all.iter().flat_map(|x| numbers.iter().filter_map(move |k| {
+            let axis = self.axis(x, dim as i64)?;
+            let reads = vec![x.of, k.of];
+            let e = Expr { op: "lookup".into(), attrs: vec![axis], elem: self.program.whole.all()[x.of].elem.clone(), reads, result: 0 };
+            let mut dims = x.dims.clone();
+            dims[dim] = k.dims[0].clone();
+            let fixed = x.fixed.iter().chain(&k.fixed).map(|(d, k)| (d.clone(), *k)).collect();
+            Some(Piece { of: self.program.whole.find(e)?, dims, fixed, sums: x.sums.clone() })
+        })).collect()
     }
 
     /// `x[start::step]`: only all of them, and not up to an end.

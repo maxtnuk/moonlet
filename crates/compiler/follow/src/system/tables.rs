@@ -95,9 +95,23 @@ impl Tables {
         Some(t.cells.at(&last).0)
     }
 
-    /// Every value that has these cells, and every half of a table for an axis that is rotated.
+    /// Every value that has these cells, and every half of a table for an axis that is rotated. If there is none, those whose cells these are several
+    /// times: `torch.cat((angle, angle), -1)`, and `angle.repeat_interleave(2, -1)`.
     pub(crate) fn find(&self, program: &Program, cells: &Cells, elem: &str) -> Vec<Piece> {
-        self.like(program, &cells.shape, elem, None, &|own| cells.is(own, elem))
+        let found = self.like(program, &cells.shape, elem, None, &|own| cells.is(own, elem));
+        if !found.is_empty() {
+            return found;
+        }
+        let two = |(dim, first): (usize, bool)| {
+            let half = cells.half(dim, first)?;
+            // a single number does not say of which axis it is
+            let mut all = if half.cells.len() > 1 { self.find(program, &half, elem) } else { vec![] };
+            for d in all.iter_mut().map(|p| &mut p.dims[dim]) {
+                d.insert(if first { 0 } else { d.len() }, Digit::copies(2));
+            }
+            Some(all).filter(|all| !all.is_empty())
+        };
+        (0..cells.shape.len()).flat_map(|dim| [(dim, true), (dim, false)]).find_map(two).unwrap_or_default()
     }
 
     /// The same for the piece that this device has of a divided axis: a program can make the numbers of its own tokens only.
