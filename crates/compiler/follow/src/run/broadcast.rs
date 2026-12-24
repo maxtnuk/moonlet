@@ -24,9 +24,9 @@ use crate::system::Program;
 
 /// Who has the value that all get, by its number in the group, and the tensor in which it is.
 #[derive(Debug, Clone)]
-pub(super) struct Root {
-    number: usize,
-    pub(super) sent: Rc<Tensor>,
+pub(crate) struct Root {
+    pub(crate) number: usize,
+    pub(crate) sent: Rc<Tensor>,
 }
 
 /// What the ranks of a group have in the system of a value that one of them hands to the others.
@@ -54,7 +54,7 @@ pub(super) struct Handed {
 }
 
 impl Call {
-    pub(super) fn root(&self) -> Option<Root> {
+    pub(crate) fn root(&self) -> Option<Root> {
         let (root, sent) = match self.op.as_str() {
             "c10d::broadcast_" if *self.arg("config") == Arg::None && *self.arg("root_tensor") == Arg::Number(0.0) => ("root_rank", "tensors"),
             "_c10d_functional::broadcast" => ("src", "input"),

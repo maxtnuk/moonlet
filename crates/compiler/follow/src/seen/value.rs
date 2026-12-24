@@ -1,0 +1,313 @@
+//! The values of a run, numbered by how they were computed, because no plan has numbers for them.
+//!
+//! ```text
+//! rank 0: mm(x, w[0..8])   → value 5, its cells 0..8
+//! rank 1: mm(x, w[8..16])  → value 5, its cells 8..16
+//! rank 1: mm(x, w[0..8])   → value 5, its cells 0..8 once more
+//! ```
+//!
+//! One number has to mean one value, so whatever can change the cells is a part of the key: the settings, the type, and which axes of the
+//! operands go together. What cannot be said for the whole value is a value of its own, of just the cells that a rank has.
+
+use std::collections::{BTreeSet, HashMap};
+use moonlet_same::Id;
+use crate::piece::Piece;
+use crate::piece::digit::{cut, merged, merged_fixed, Digit, Dim, Fixed};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Axis {
+    pub(super) name: String,
+    /// As the program calls it.
+    pub(super) shown: String,
+    pub(super) size: usize,
+}
+
+/// Why cells of two ranks are taken for the same ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Basis {
+    /// The log says where the pieces begin.
+    Said,
+    /// The saved cells are the same.
+    Saved,
+    /// All got them from this collective.
+    Met,
+}
+
+#[derive(Debug)]
+pub(super) struct Value {
+    pub(super) axes: Vec<Axis>,
+    /// Whether it is known which cells of the inputs it was computed from.
+    pub(super) placed: bool,
+    pub(super) basis: BTreeSet<(Basis, String)>,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct Values {
+    all: Vec<Value>,
+    ids: HashMap<(String, Vec<Id>), Id>,
+}
+
+/// Cells `lo_b · k` of an axis of the second operand that go with the cells `lo_a · k` of one of the first, for `k` below `count`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct Match {
+    a: String,
+    b: String,
+    lo_a: usize,
+    lo_b: usize,
+    count: usize,
+}
+
+impl Values {
+    pub(super) fn get(&self, id: Id) -> &Value {
+        &self.all[id]
+    }
+
+    fn add(&mut self, key: (String, Vec<Id>), value: impl FnOnce(&Values, Id) -> Value) -> Id {
+        if let Some(id) = self.ids.get(&key) {
+            return *id;
+        }
+        let id = self.all.len();
+        let value = value(self, id);
+        self.all.push(value);
+        self.ids.insert(key, id);
+        id
+    }
+
+    fn basis(&self, reads: &[Id]) -> BTreeSet<(Basis, String)> {
+        reads.iter().flat_map(|r| self.all[*r].basis.iter().cloned()).collect()
+    }
+
+    /// An input of this shape. `key` says what makes it another one than others of its name.
+    pub(super) fn input(&mut self, key: String, shape: &[usize], shown: impl Fn(usize) -> String, placed: bool, basis: Option<(Basis, String)>) -> Piece {
+        let id = self.add((format!("input {key}"), vec![]), |_, id| Value { axes: fresh(id, shape, shown), placed, basis: basis.into_iter().collect() });
+        self.whole(id, shape)
+    }
+
+    fn whole(&self, id: Id, shape: &[usize]) -> Piece {
+        Piece { of: id, dims: self.all[id].axes.iter().zip(shape).map(|(a, n)| Digit::all(&a.name, *n)).collect(), fixed: Fixed::new(), sums: vec![] }
+    }
+
+    /// What is only known as this result of these very cells.
+    pub(super) fn alone(&mut self, how: &str, reads: &[Piece], shape: &[usize]) -> Piece {
+        let ids: Vec<Id> = reads.iter().map(|p| p.of).collect();
+        let id = self.add((format!("alone {how} {reads:?} {shape:?}"), ids.clone()), |all, id| Value {
+            axes: fresh(id, shape, |k| format!("dim {k}")),
+            placed: reads.iter().all(|p| p.fixed.is_empty() && p.sums.is_empty() && all.all[p.of].placed),
+            basis: all.basis(&ids),
+        });
+        self.whole(id, shape)
+    }
+
+    /// The same, given to all ranks by a collective, whatever each of them had.
+    pub(super) fn met(&mut self, how: &str, at: &str, reads: &[Piece], shape: &[usize]) -> Piece {
+        let p = self.alone(how, reads, shape);
+        self.all[p.of].basis = [(Basis::Met, at.to_string())].into();
+        p
+    }
+
+    /// The same is done to each cell, or along the digits that `how` has.
+    pub(super) fn each(&mut self, how: &str, x: &Piece) -> Piece {
+        let of = self.add((format!("each {how}"), vec![x.of]), |all, _| Value { axes: all.all[x.of].axes.clone(), placed: all.all[x.of].placed, basis: all.basis(&[x.of]) });
+        Piece { of, ..x.clone() }
+    }
+
+    /// Dimensions become one cell each. `adds`: they are added up, so that ranks which divide them have parts of a sum.
+    pub(super) fn along(&mut self, how: &str, x: &Piece, dims: &[usize], keep: bool, adds: bool) -> Option<Piece> {
+        let gone: Dim = dims.iter().flat_map(|k| x.dims[*k].clone()).collect();
+        if gone.iter().any(Digit::is_copy) || !adds && !x.sums.is_empty() {
+            return None;
+        }
+        let kept: Vec<Dim> = x.dims.iter().enumerate().filter(|(k, _)| keep || !dims.contains(k)).map(|(k, d)| if dims.contains(&k) { vec![] } else { d.clone() }).collect();
+        let (terms, fixed) = if adds { terms(&kept, &gone, x.fixed.clone())? } else { (Fixed::new(), x.fixed.clone()) };
+        let how = format!("along {how} {:?}", canonical(&gone, &terms));
+        let made = Piece { of: 0, dims: kept, fixed, sums: with_terms(x.sums.clone(), &terms)? };
+        let axes = self.axes_of(&made, |name| self.axis(x.of, name))?;
+        let of = self.add((how, vec![x.of]), |all, _| Value { axes, placed: all.all[x.of].placed, basis: all.basis(&[x.of]) });
+        Some(Piece { of, ..made })
+    }
+
+    fn axis(&self, of: Id, name: &str) -> Option<Axis> {
+        self.all[of].axes.iter().find(|a| a.name == name).cloned()
+    }
+
+    fn axes_of(&self, p: &Piece, axis: impl Fn(&str) -> Option<Axis>) -> Option<Vec<Axis>> {
+        names(p).into_iter().map(|n| axis(&n)).collect()
+    }
+
+    /// An operation of two operands. `letters`: which dimensions of both and of the result belong together. One that the result does not have is
+    /// summed. `None` if this cannot be said for whole values, such as for cells 0..4 of one operand with cells 4..8 of the other.
+    pub(super) fn pair(&mut self, op: &str, how: &str, a: &Piece, b: &Piece, [la, lb, lo]: [&str; 3]) -> Option<Piece> {
+        let parts = [a, b].map(|p| !p.sums.is_empty());
+        if !(parts == [false; 2] || matches!(op, "mul" | "matmul") && parts != [true; 2] || op == "div" && parts == [true, false]) {
+            return None;
+        }
+        // x @ x.t() has the rows of x twice, and these are two axes
+        let mut used: BTreeSet<String> = self.all[a.of].axes.iter().map(|x| x.name.clone()).chain(names(a)).collect();
+        let mut own = vec![];
+        for n in self.all[b.of].axes.iter().map(|x| x.name.clone()).chain(names(b)).collect::<BTreeSet<_>>() {
+            let mut new = n.clone();
+            while used.contains(&new) {
+                new.push('\'');
+            }
+            used.insert(new.clone());
+            own.push((n, new));
+        }
+        let renamed = |d: &Digit| Digit { axis: own.iter().find(|(n, _)| *n == d.axis).map_or_else(String::new, |x| x.1.clone()), ..*d };
+        let fixed = |f: &Fixed| f.iter().map(|(d, n)| (renamed(d), *n)).collect::<Fixed>();
+        let b_of = b.of;
+        let b = Piece { of: b.of, dims: b.dims.iter().map(|d| d.iter().map(renamed).collect()).collect(), fixed: fixed(&b.fixed), sums: b.sums.iter().map(fixed).collect() };
+        let axis = |name: &str| {
+            self.axis(a.of, name).or_else(|| own.iter().find(|x| x.1 == name).and_then(|x| {
+                let own = self.axis(b_of, &x.0)?;
+                Some(Axis { name: name.into(), shown: own.shown + &"'".repeat(x.1.len() - x.0.len()), size: own.size })
+            }))
+        };
+
+        let dim = |p: &Piece, letters: &str, l: char| letters.find(l).map_or(vec![], |k| p.dims[k].clone());
+        let (mut pairs, mut gone, mut kept) = (vec![], vec![], vec![vec![]; lo.len()]);
+        for l in la.chars().chain(lb.chars().filter(|l| !la.contains(*l))) {
+            let (x, y) = (dim(a, la, l), dim(&b, lb, l));
+            let (cells, matched) = matched(x, y)?;
+            match lo.find(l) {
+                Some(k) => kept[k] = merged(cells),
+                // a cell that is repeated is added up several times
+                None if matched.len() != cells.len() => return None,
+                None => gone.extend(cells),
+            }
+            pairs.extend(matched);
+        }
+        let mut matches = pairs.iter().map(|(x, y)| Match::of(x, y, axis(&x.axis)?.size, axis(&y.axis)?.size)).collect::<Option<Vec<_>>>()?;
+        matches.sort();
+        matches.dedup();
+        let cross = |(lo, n): (usize, usize), (other, m): (usize, usize)| lo < other * m && other < lo * n;
+        let twice = |x: &Match, y: &Match| x.a == y.a && cross((x.lo_a, x.count), (y.lo_a, y.count)) || x.b == y.b && cross((x.lo_b, x.count), (y.lo_b, y.count));
+        if matches.iter().enumerate().any(|(k, x)| matches[..k].iter().any(|y| twice(x, y))) {
+            return None;
+        }
+        let mut rest = b.fixed.clone();
+        for m in &matches {
+            let of_a = within(&a.fixed, &m.a, m.lo_a, m.count)?.0;
+            let (of_b, others) = within(&rest, &m.b, m.lo_b, m.count)?;
+            let moved = of_b.into_iter().map(|(d, n)| (Digit::new(&m.a, d.inner / m.lo_b * m.lo_a, d.count), n));
+            if merged_fixed(moved) != merged_fixed(of_a) || cells_within(a, &m.a, m.lo_a, m.count)? != cells_within(&b, &m.b, m.lo_b, m.count)? {
+                return None;
+            }
+            rest = others;
+        }
+        let (terms, fixed) = terms(&kept, &gone, merged_fixed(a.fixed.clone().into_iter().chain(rest)))?;
+        let all: Vec<&Digit> = kept.iter().flatten().chain(&gone).chain(fixed.keys()).chain(terms.keys()).filter(|d| !d.is_copy()).collect();
+        if all.iter().enumerate().any(|(k, x)| all[..k].iter().any(|y| x.axis == y.axis && cross((x.inner, x.count), (y.inner, y.count)))) {
+            return None;
+        }
+        let sums = if a.sums.is_empty() { b.sums } else { a.sums.clone() };
+        let made = Piece { of: 0, dims: kept, fixed, sums: with_terms(sums, &terms)? };
+        let axes = self.axes_of(&made, axis)?;
+        let key = (format!("pair {op} {how} {own:?} {matches:?} {:?}", canonical(&gone, &terms)), vec![a.of, b_of]);
+        let of = self.add(key, |all, _| Value { axes, placed: [a.of, b_of].iter().all(|x| all.all[*x].placed), basis: all.basis(&[a.of, b_of]) });
+        Some(Piece { of, ..made })
+    }
+}
+
+impl Match {
+    /// Also of the digits around: two halves that go together are halves of wholes that do, if both are the same half.
+    fn of(a: &Digit, b: &Digit, size_a: usize, size_b: usize) -> Option<Match> {
+        let low = a.inner.min(b.inner);
+        if !a.inner.is_multiple_of(low) || !b.inner.is_multiple_of(low) {
+            return None;
+        }
+        let (lo_a, lo_b) = (a.inner / low, b.inner / low);
+        Some(Match { a: a.axis.clone(), b: b.axis.clone(), lo_a, lo_b, count: (size_a / lo_a).min(size_b / lo_b) })
+    }
+}
+
+fn fresh(id: Id, shape: &[usize], shown: impl Fn(usize) -> String) -> Vec<Axis> {
+    shape.iter().enumerate().map(|(k, n)| Axis { name: format!("{id}.{k}"), shown: shown(k), size: *n }).collect()
+}
+
+fn names(p: &Piece) -> BTreeSet<String> {
+    p.dims.iter().flatten().chain(p.fixed.keys()).chain(p.sums.iter().flat_map(|s| s.keys())).filter(|d| !d.is_copy()).map(|d| d.axis.clone()).collect()
+}
+
+/// A dimension of the result, and which digits of the two operands go together in it.
+fn matched(mut x: Dim, mut y: Dim) -> Option<(Dim, Vec<(Digit, Digit)>)> {
+    if x.is_empty() || y.is_empty() {
+        return Some((if x.is_empty() { y } else { x }, vec![]));
+    }
+    let (mut out, mut pairs) = (vec![], vec![]);
+    while let (Some(a), Some(b)) = (x.last(), y.last()) {
+        let n = a.count.min(b.count);
+        let ((outer_x, inner_x), (outer_y, inner_y)) = (cut(&x, n)?, cut(&y, n)?);
+        let ([a], [b]) = (&inner_x[..], &inner_y[..]) else { return None };
+        if !a.is_copy() && !b.is_copy() {
+            pairs.push((a.clone(), b.clone()));
+        }
+        out.insert(0, if a.is_copy() { b.clone() } else { a.clone() });
+        (x, y) = (outer_x, outer_y);
+    }
+    (x.is_empty() && y.is_empty()).then_some((out, pairs))
+}
+
+/// The digit in the parts below `lo`, up to `lo · n`, and above. `None` if it cannot be cut there.
+fn parts(d: &Digit, lo: usize, n: usize) -> Option<[Digit; 3]> {
+    let end = d.inner * d.count;
+    let cuts = [d.inner, lo.clamp(d.inner, end), (lo * n).clamp(d.inner, end), end];
+    let part = |k: usize| cuts[k + 1].is_multiple_of(cuts[k]).then(|| Digit::new(&d.axis, cuts[k], cuts[k + 1] / cuts[k]));
+    Some([part(0)?, part(1)?, part(2)?])
+}
+
+/// What is fixed among the cells `lo · k` of an axis, `k` below `n`, and what else is.
+fn within(fixed: &Fixed, axis: &str, lo: usize, n: usize) -> Option<(Fixed, Fixed)> {
+    let (mut own, mut others) = (Fixed::new(), Fixed::new());
+    for (d, k) in fixed {
+        if d.axis != axis {
+            others.insert(d.clone(), *k);
+            continue;
+        }
+        let mut k = *k;
+        for (j, p) in parts(d, lo, n)?.into_iter().enumerate().filter(|(_, p)| p.count > 1) {
+            let number = k % p.count;
+            k /= p.count;
+            if j == 1 { &mut own } else { &mut others }.insert(p, number);
+        }
+    }
+    Some((own, others))
+}
+
+fn cells_within(p: &Piece, axis: &str, lo: usize, n: usize) -> Option<usize> {
+    p.dims.iter().flatten().filter(|d| d.axis == axis).map(|d| Some(parts(d, lo, n)?[1].count)).product()
+}
+
+/// Which of the fixed digits belong to the axes that are summed. `None` if a digit could belong to either side.
+fn terms(kept: &[Dim], gone: &[Digit], fixed: Fixed) -> Option<(Fixed, Fixed)> {
+    let touches = |d: &Digit, x: &Digit| x.axis == d.axis && (x.inner * x.count == d.inner || d.inner * d.count == x.inner);
+    let (mut terms, mut rest) = (Fixed::new(), Fixed::new());
+    for (d, n) in fixed {
+        let (stays, goes) = (kept.iter().flatten().any(|x| touches(&d, x)), gone.iter().any(|x| touches(&d, x)));
+        match (stays, goes) {
+            (true, true) => return None,
+            (false, true) => terms.insert(d, n),
+            (false, false) if gone.iter().any(|x| x.axis == d.axis) => return None,
+            _ => rest.insert(d, n),
+        };
+    }
+    Some((terms, rest))
+}
+
+fn with_terms(mut sums: Vec<Fixed>, terms: &Fixed) -> Option<Vec<Fixed>> {
+    if terms.is_empty() {
+        return Some(sums);
+    }
+    if sums.is_empty() {
+        sums.push(Fixed::new());
+    }
+    if sums.iter().flat_map(|s| s.keys()).any(|d| terms.keys().any(|t| t.axis == d.axis)) {
+        return None;
+    }
+    sums.iter_mut().for_each(|s| s.extend(terms.clone()));
+    Some(sums)
+}
+
+/// All cells that are summed, no matter which of them a rank has.
+fn canonical(gone: &[Digit], terms: &Fixed) -> Vec<Digit> {
+    merged_fixed(gone.iter().chain(terms.keys()).map(|d| (d.clone(), 0))).into_keys().collect()
+}

@@ -13,12 +13,12 @@ use crate::system::{Exchange, Moves, Program};
 use crate::system::chains::Reader;
 
 impl Call {
-    pub(super) fn tensors(&self, arg: &str) -> Vec<Rc<Tensor>> {
+    pub(crate) fn tensors(&self, arg: &str) -> Vec<Rc<Tensor>> {
         self.arg(arg).tensors().into_iter().map(|(t, _)| t.clone()).collect()
     }
 
     /// What a collective is, what it sends, and the tensors that it writes to, if they are among its arguments.
-    fn collective(&self) -> Option<(Moves, Rc<Tensor>, Vec<Rc<Tensor>>)> {
+    pub(crate) fn collective(&self) -> Option<(Moves, Rc<Tensor>, Vec<Rc<Tensor>>)> {
         // an option that is not known could change what it does
         if *self.arg("config") != Arg::None {
             return None;
