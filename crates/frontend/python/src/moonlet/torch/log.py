@@ -6,7 +6,7 @@ import threading
 import warnings
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
-from types import FrameType, TracebackType
+from types import FrameType, MappingProxyType, TracebackType
 from typing import Any, Self, TextIO
 
 import torch
@@ -68,6 +68,7 @@ class Log(TorchDispatchMode):
         self._ops = Ops(ops or {})
         self._tensors = Tensors()
         self._hooks: list[Any] = []
+        self._with_kwargs: int | None = None
         self._depth = 0
         self._called = False
         self._path = Path(folder)
@@ -188,22 +189,7 @@ class Log(TorchDispatchMode):
         Log._open = self
         self._patch()
         if self._model is not None:
-
-            def before(model: torch.nn.Module, args: Any, kwargs: dict[str, Any]) -> None:
-                self._begin(model.forward, args, kwargs)
-
-            def after(_model: Any, _args: Any, _kwargs: Any, out: Any) -> None:
-                # it is also called if `before` refused the call
-                last, self._depth = self._depth == 1, max(0, self._depth - 1)
-                if last:
-                    self._results(out)
-
-            # they come last, so they see what the other hooks made
-            self._hooks = [
-                self._model.register_forward_pre_hook(before, with_kwargs=True),
-                self._model.register_forward_hook(after, with_kwargs=True, always_call=True),
-                *self._say_modules(self._model),
-            ]
+            self._hooks = [*self._watch_model(self._model), *self._say_modules(self._model)]
         return super().__enter__()
 
     def __exit__(self, kind: type[BaseException] | None, error: BaseException | None, trace: TracebackType | None) -> None:
@@ -212,6 +198,8 @@ class Log(TorchDispatchMode):
         for hook in self._hooks:
             hook.remove()
         self._hooks.clear()
+        if self._model is not None:
+            self._model._forward_pre_hooks_with_kwargs.pop(self._with_kwargs, None)
         self._inputs.clear()
         for of, name, own in self._patched:
             if own is None:
@@ -226,6 +214,34 @@ class Log(TorchDispatchMode):
         self._file.close()
         self._file = None
 
+    def _watch_model(self, model: torch.nn.Module) -> list[Any]:
+        """Write its inputs and results."""
+
+        def before(module: torch.nn.Module, args: Any, kwargs: Mapping[str, Any] = MappingProxyType({})) -> None:
+            if module is model:
+                self._begin(model.forward, args, kwargs)
+
+        # without `kwargs` if the model raised and this is a hook for all modules
+        def after(module: torch.nn.Module, *given: Any) -> None:
+            if module is model:
+                # it is also called if `before` refused the call
+                last, self._depth = self._depth == 1, max(0, self._depth - 1)
+                if last:
+                    self._results(given[-1])
+
+        if model._forward_hooks or model._forward_pre_hooks:
+            # they come last, so they see what the other hooks made
+            return [
+                model.register_forward_pre_hook(before, with_kwargs=True),
+                model.register_forward_hook(after, with_kwargs=True, always_call=True),
+            ]
+        # `TransformerEncoderLayer` computes in another way if it has hooks of its own
+        first = register_module_forward_pre_hook(before)
+        # a hook for all modules cannot ask for `kwargs`, but PyTorch looks here for each
+        model._forward_pre_hooks_with_kwargs[first.id] = True
+        self._with_kwargs = first.id
+        return [first, register_module_forward_hook(after, with_kwargs=True, always_call=True)]
+
     def _say_modules(self, model: torch.nn.Module) -> list[Any]:
         """Write where each module within `model` begins and ends."""
         names = {id(m): name.replace("\n", " ") for name, m in model.named_modules() if name}
@@ -238,7 +254,7 @@ class Log(TorchDispatchMode):
 
             return say
 
-        # `TransformerEncoderLayer` computes in another way if a module has hooks of its own
+        # for all modules, as in `_watch_model`
         return [register_module_forward_pre_hook(says("in")), register_module_forward_hook(says("out"), always_call=True)]
 
     def _write(self, line: str) -> None:
