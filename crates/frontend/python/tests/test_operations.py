@@ -11,6 +11,7 @@ from models import Mlp, mlp
 
 from moonlet import _native, ops
 from moonlet.dtypes import f32, i32
+from moonlet.model import build
 from moonlet.ops import (
     amax,
     convert,
@@ -37,13 +38,14 @@ from moonlet.ops import (
     take,
     topk,
     unflatten,
+    window,
 )
 from moonlet.weights import Stack
 
 # ---------------- which there are ----------------
 
 # The functions in `ops` are for editors. The list that counts is the one in Rust.
-GRAMMAR = {"convert", "cut", "join", "dot", "outer", "position", "flatten", "unflatten", "rename", "take", "put"}
+GRAMMAR = {"convert", "cut", "join", "dot", "outer", "position", "flatten", "unflatten", "rename", "take", "put", "window"}
 
 
 def test_same_names():
@@ -130,6 +132,31 @@ def test_cut_and_join(sizes, written):
     assert f"a, b, c = cut(x, mix -> {written})" in t
     assert "join(silu(b), c, post, rest -> at)" in t
     assert "{post, rest → at}" in _native.flatten(t)[0]
+
+
+def causal[tok, hidden, k](x: {tok, hidden}, w: {hidden, k}, *, dilation: int = 1) -> {tok, hidden}:
+    return ops.sum(window(x, tok, to=(tok, k), dilation=dilation, before=dilation * 3) * w, over=k)
+
+
+@pytest.mark.parametrize("dilation, written", [(1, "before=3"), (2, "dilation=2, before=6")])
+def test_a_causal_convolution(dilation, written):
+    t = text_of(causal, {"tok": 9, "hidden": 4, "k": 4}, dilation=dilation)
+    assert f"return sum(window(x, tok -> tok, k, {written}) * w, over=k)" in t
+    assert f"window x {{tok → tok, k:4, {written}}}" in _native.flatten(t)[0]
+
+
+def pooled[row, col, ch, down, right, a, b](x: {row, col, ch}, size: int, stride: int) -> {down, right, ch}:
+    y = window(x, row, to=(down, a), size=size, stride=stride, before=1, after=1)
+    return amax(amax(window(y, col, to=(right, b), size=size, stride=stride, before=1, after=1), over=a), over=b)
+
+
+@pytest.mark.parametrize("stride, down, right", [(1, 8, 9), (2, 4, 5), (3, 3, 3)])
+def test_pooling(stride, down, right):
+    m = build(pooled, {"row": 8, "col": 9, "ch": 2}, size=3, stride=stride)
+    more = "" if stride == 1 else f"stride={stride}, "
+    assert f"y = window(x, row -> down, a:3, {more}before=1, after=1)" in m.text
+    last = m.compile("level chip device\nlevel node = chip × 1  nvswitch bw=900\n").text.split(" → ")[-1]
+    assert {f"right:{right}", f"down:{down}", "ch:2"} == {*last.split("{")[1].split("}")[0].split(", ")}
 
 
 def one_value[tok, mix, at](x: {tok, mix}):
@@ -350,6 +377,14 @@ def own_softmax[tok, hidden](x: {tok, hidden}):
     return softmax(parts.softmax(x), over=hidden)
 
 
+def own_window[tok, hidden](x: {tok, hidden}):
+    return parts.window(x)
+
+
+def test_a_function_with_the_name_of_a_word():
+    assert "return window_(x)" in text_of(own_window)
+
+
 def test_an_operation_keeps_its_name():
     t = text_of(own_softmax)
     assert "softmax_(x):\n  return softmax(x, over=hidden)" in t
@@ -426,8 +461,40 @@ def apart[tok, hidden](x: {tok}, w: {hidden}):
 #          help: to multiply each cell of one with each of the other, write outer(x, w). A matrix product, dot(…, over=<axis>), needs an axis that both have
 
 
+def windows[tok, hidden, out, k, j](x: {tok, hidden}, w: {hidden, k}):
+    a = window(x, tok, to=out, size=4)
+#                         ^^^ window makes two axes: that of the windows, and that of the entries of each
+#                         help: write to=(tok, k)
+    a = window(x, tok, to=(tok, k))
+#                          ^^^ there are 6 windows on tok, which has 9 entries
+#                          help: for as many windows as entries, without a stride, before and after have to be 3 together. Or give the windows an axis of their own
+    a = window(x, tok, to=(out, k), size=3)
+#                               ^ k has the size 4, but here it would have 3
+    a = window(x, tok, to=(out, j))
+#                               ^ window has to know how many entries j has
+#                               help: write size=<number>
+    a = window(x, tok, to=(out, j), size=0)
+#                                        ^ size has to be a number from 1, not 0
+    a = window(x, tok, to=(out, j), size=2, stride=1.5)
+#                                                  ^^^ stride has to be a number from 1, not 1.5
+    a = window(x, tok, to=(out, k), dilation=3)
+#                 ^^^ no window of 10 entries fits on tok, which has 9 and 0 around them
+    a = window(x, tok, to=(out, hidden))
+#                               ^^^^^^ the value has an axis hidden already: {tok, hidden}
+    a = window(x, tok, to=(hidden, k))
+#                          ^^^^^^ the value has an axis hidden already: {tok, hidden}
+    a = window(x, tok, to=(k, k))
+#                             ^ the entries of a window need an axis of their own, and k is that of the windows
+    a = window(x, k, to=(out, k))
+#                 ^ there is no axis k in the value {tok, hidden}
+    a = window(x, tok, to=(tok, k), stride=2)
+#                          ^^^ there are 3 windows on tok, which has 9 entries
+#                          help: for as many windows as entries, without a stride, before and after have to be 3 together. Or give the windows an axis of their own
+    return x
+
+
 # fmt: on
 
 
 def test_mistakes(mistakes):
-    mistakes({arguments: {}, formulas: {}, apart: {}})
+    mistakes({arguments: {}, formulas: {}, apart: {}, windows: {"sizes": {"tok": 9, "hidden": 5, "k": 4}}})

@@ -7,7 +7,7 @@ from models import Mlp, Net, mlp, step
 from moonlet.dtypes import bf16, f32
 from moonlet.errors import ModelError
 from moonlet.model import UpTo, build
-from moonlet.ops import convert, dot, flatten, rename, rotate_half, silu, softmax, take, unflatten
+from moonlet.ops import amax, convert, dot, flatten, rename, rotate_half, silu, softmax, take, unflatten, window
 from moonlet.weights import Stack
 
 SIZES = {"tok": UpTo(10), "hidden": 4, "ffn": 16, "layer": 3}
@@ -53,6 +53,15 @@ def test_with_element_types():
     assert "{tok:..10▹×4/chip, ffn:16} f32" in text
 
 
+def behind[tok, hidden, k](x: {tok, hidden}) -> {tok, hidden}:
+    return amax(window(x, tok, to=(tok, k), size=3, dilation=2, before=4), over=k)
+
+
+def test_windows_that_end_at_each_entry():
+    assert "window(x, tok -> tok, k:3, dilation=2, before=4)" in text_of(behind, sizes_of(behind))
+    assert "{tok:..10, hidden:4}" in build(behind, sizes_of(behind)).compile(CHIPS).text
+
+
 def layers[tok, hidden, ffn, layer](x: {tok, hidden}, p: Net[hidden, ffn, layer]):
     for q in p.layers:
         x = step(x, q)
@@ -88,6 +97,12 @@ def together[tok, hidden, all](x: {tok, hidden}):
     return flatten(x, (tok, hidden), to=all)
 #                      ^^^ tok cannot be put together with others: its size is known only when the program starts
 #                      help: use another axis, or give build a number for tok
+
+
+def ahead[tok, hidden, k](x: {tok, hidden}):
+    return window(x, tok, to=(tok, k), size=3, before=1, after=1)
+#                    ^^^ the size of tok is known only when the program starts, so only windows that end at each entry are possible
+#                    help: write to=(tok, k), before=2, or give build a number for tok
 
 
 def weights[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[tok, ffn]):
@@ -142,6 +157,7 @@ def test_mistakes(mistakes):
             apart: {"sizes": sizes_of(apart)},
             together: {"sizes": sizes_of(together)},
             end: {"sizes": sizes_of(end)},
+            ahead: {"sizes": sizes_of(ahead)},
             loop: layer,
             count: layer,
             last: layer,

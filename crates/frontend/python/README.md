@@ -81,6 +81,7 @@ A size that [differs from run to run](../logical/README.md#sizes-that-differ-fro
 | `flatten(h, (head, hd), to=hidden)` | The other way round: several axes become one. |
 | `a, b = cut(m, mix, to=(pre, rest), sizes=(4, ...))` | Neighbouring parts of an axis, each a tensor. Together they are all of `mix`. `...` is what is left. |
 | `join((near, far), (win, pick), to=at)` | One after the other along an axis, with the axis of each. Their other axes are the same. |
+| `window(x, tok, to=(tok, k), size=4, before=3)` | For each `tok`, itself and the 3 before it, along the new axis `k`: what a convolution, pooling or a sliding attention reads. Also with `stride`, `dilation` and `after`. [Where there is nothing](../logical/README.md#windows), a sum counts 0, and `amax` and `softmax` skip it. |
 | `take(table, ids, over=vocab)` | For each number in `ids`, that entry of `vocab`. `ids` has whole numbers: `ids: {tok} @ i32`. |
 | `take(y, 0, over=r)` | One entry of `r`, counted from 0; `-1` is the last one, also in the text of the model. After `y = unflatten(x, tok, to=(j, r), sizes=(..., 2))` it is every second entry of `tok`. |
 | `put(cache, slot, k, over=ctx)` | `cache` with the entries `slot` replaced by `k`. |

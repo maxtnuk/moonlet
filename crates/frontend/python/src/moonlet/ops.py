@@ -42,6 +42,7 @@ __all__ = [
     "take",
     "topk",
     "unflatten",
+    "window",
 ]
 
 type Axis = Any
@@ -216,6 +217,21 @@ def join(values: Any, axes: Any, *, to: Any) -> Tensor:
     not_run("join")
 
 
+def window(
+    x: Tensor, axis: Any, *, to: Any, size: int | None = None, stride: int = 1, dilation: int = 1, before: int = 0, after: int = 0
+) -> Tensor:
+    """For each entry of an axis its neighbours, as an axis of their own: `window(x, tok, to=(tok, k), size=4, before=3)`.
+
+    Entry `a` of window `out` is entry `out * stride + a * dilation - before` of the axis. With `before` and `after`, windows begin
+    and end outside of `x`, where there is nothing: such entries count 0 in a sum, and never in `amax` and `softmax`. The number of
+    windows follows from these numbers. They are settings, and `size` can be left out if the second axis has a size, as that of a weight.
+
+        sum(window(x, tok, to=(tok, k), before=3) * w, over=k)     # a causal convolution with w: {hidden, k}, and k is 4
+        amax(window(x, row, to=(out, a), size=2, stride=2), over=a)  # max pooling
+    """
+    not_run("window")
+
+
 @overload
 def take[group](x: Stack[Any, group], index: Any, *, over: Any) -> group: ...
 @overload
@@ -259,6 +275,7 @@ ALL: dict[Callable[..., Any], str] = {
         join,
         take,
         put,
+        window,
     )
 }
 """Every operation, by function."""
