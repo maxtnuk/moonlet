@@ -158,6 +158,26 @@ mod tests {
         })
     }
 
+    /// Device 2 of three gets a list where device 1 is right and the line after it is `broken`.
+    #[test_case("2"; "no address")]
+    #[test_case("two 127.0.0.1:9"; "no number")]
+    #[test_case("2 127.0.0.1"; "no port")]
+    fn a_broken_list_is_refused_before_anybody_is_connected(broken: &str) {
+        let limit = Duration::from_secs(60);
+        let run = Run { source: "fnv1a64:00000000000000ff".parse().unwrap(), devices: 3 };
+        let [zero, one] = [(); 2].map(|()| Host::bind("127.0.0.1:0".parse().unwrap()).unwrap());
+        let at = zero.address().unwrap();
+        let said = std::thread::scope(|s| {
+            let two = s.spawn(move || Tcp::join(at, run, 2, limit).map(drop));
+            let (stream, _) = Hello::next(&zero, Instant::now() + limit).unwrap().unwrap();
+            stream.say(Kind::Table, &format!("meeting 00000000000000a5\n1 {}\n{broken}\n", one.address().unwrap()), Instant::now() + limit).unwrap();
+            two.join().unwrap().unwrap_err()
+        });
+        assert!(matches!(&said, TcpError::WrongLine { line } if line == broken), "{said}");
+        // if device 2 had connected, its hello would be waiting here
+        assert!(Hello::next(&one, Instant::now() + Duration::from_millis(100)).unwrap().is_none());
+    }
+
     /// Device 0 of four devices, where device 2 is there already.
     #[test_case(0xff, 4, 1 => ""; "one that is missing")]
     #[test_case(0xff, 4, 2 => "Twice { device: 2 }"; "one that is there")]
