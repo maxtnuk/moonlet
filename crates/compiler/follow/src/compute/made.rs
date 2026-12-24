@@ -141,7 +141,7 @@ impl Computer<'_> {
                     "bitwise_not" if elem == "bool" => Cells::new(shape, |i| (1.0 - x.at(&i).0, 0.0)),
                     "masked_fill" => {
                         let (mask, value) = (operand("mask")?, self.number("value")?);
-                        Cells::new(shape, |i| if mask.at(&i).0 != 0.0 { (value, digit * value.abs()) } else { x.at(&i) })
+                        Cells::new(shape, |i| if mask.at(&i).0 != 0.0 { (value, rounded(value, digit)) } else { x.at(&i) })
                     }
                     _ => None,
                 }
@@ -451,7 +451,7 @@ program
     #[test_case(&[&OWN[..], &[GT, NOT, "masked_fill(self=%1, mask=%7, value=-inf) -> %9:float32[«N»,5]&9"]] => ["different"; 2]; "the other cells")]
     #[test_case(&[&OWN[..], &["ge(self=%5, other=%4) -> %6:bool[«N»,5]&6", "masked_fill(self=%1, mask=%6, value=-inf) -> %9:float32[«N»,5]&9"]] => ["different"; 2]; "the token itself is hidden")]
     #[test_case(&[&OWN[..], &["unsqueeze(self=%2, dim=1) -> %7:int64[«N»,1]&2", "gt(self=%5, other=%7) -> %6:bool[«N»,5]&6", "masked_fill(self=%1, mask=%6, value=-inf) -> %9:float32[«N»,5]&9"]] => ["different"; 2]; "each rank from the first row on")]
-    #[test_case(&[&OWN[..], &[GT, "masked_fill(self=%1, mask=%6, value=-1e9) -> %9:float32[«N»,5]&9"]] => ["unclear"; 2]; "a large number")]
+    #[test_case(&[&OWN[..], &[GT, "masked_fill(self=%1, mask=%6, value=-1e9) -> %9:float32[«N»,5]&9"]] => ["looks equal", "unclear"]; "a large number, which is the same behind a softmax")]
     fn a_mask_for_some_rows(run: &[&[&str]]) -> [&'static str; 2] {
         rows("causal_inf x.s[tok/chip, k], p[tok/chip], q[k]", false, &run.concat())
     }

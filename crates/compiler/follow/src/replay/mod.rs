@@ -341,6 +341,8 @@ mod tests {
     #[test_case(&["sigmoid(self=%0) -> %3:T[6]&3", "relu(self=%0) -> %4:T[6]&4", "add(self=%3, other=%4, alpha=1) -> %6:T[6]&6", "add(self=%6, other=1000000000.0, alpha=1) -> %7:T[6]&7", "sub(self=%7, other=1000000000.0, alpha=1) -> %5:T[6]&5"], "-1000000000.0" => "unclear"; "another function that lost its digits")]
     #[test_case(&["neg(self=%0) -> %3:T[6]&3", "relu(self=%3) -> %4:T[6]&4", "add(self=%0, other=%4, alpha=1) -> %5:T[6]&5"], "-10.0" => "looks equal"; "the same beside a small number")]
     #[test_case(&["abs(self=%0) -> %5:T[6]&5"], "-10.0" => "different"; "another function beside a small number")]
+    #[test_case(&["neg(self=%0) -> %3:T[6]&3", "relu(self=%3) -> %4:T[6]&4", "add(self=%0, other=%4, alpha=1) -> %5:T[6]&5"], "-3.4028234663852886e38" => "looks equal"; "the same beside the smallest number")]
+    #[test_case(&["sigmoid(self=%0) -> %5:T[6]&5"], "-3.4028234663852886e38" => "unclear"; "another function beside the smallest number")]
     fn beside_a_mask(run: &[&str], hides: &str) -> String {
         let system = format!("  chip:ld1: load x ← ext → x : {{t:6}} ELEM
   chip:e1: clamp_min x[t] by=0 → a : {{t:6}} ELEM  after(chip:ld1)
