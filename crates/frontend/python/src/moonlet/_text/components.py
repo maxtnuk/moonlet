@@ -146,8 +146,6 @@ type Block = Text | Hanging | Rows | Section | Document
 
 @dataclass(frozen=True)
 class End:
-    """The end of a mark."""
-
     mark: Mark
 
 

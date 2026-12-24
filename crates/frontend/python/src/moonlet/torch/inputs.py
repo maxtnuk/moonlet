@@ -80,7 +80,6 @@ class Inputs:
             self._add(t, list(said) or [Name(plain(own[0]))])
 
     def arguments(self, f: Any, args: Sequence[Any], kwargs: Mapping[str, Any]) -> None:
-        """Those of a call."""
         given = list(self._arguments_of(f, args, kwargs))
         self._check([name for name, _ in given], inspect.signature(f).parameters)
         for name, t in given:

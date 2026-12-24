@@ -156,7 +156,7 @@ class Expressions(Part):
         return NOTHING
 
     def layers(self, f: Frame, node: ast.AST, a: Axis) -> int:
-        """How many layers there are."""
+        """How many there are, which has to be known now."""
         if isinstance(a.size, UpTo):
             self.wrong(
                 f,
@@ -268,7 +268,7 @@ class Expressions(Part):
         return Expr(v, concat(a.inside("*"), f" {sign} ", b.inside()), "*")
 
     def with_number(self, f: Frame, node: ast.BinOp, sign: str, a: Expr, b: Expr) -> Expr:
-        """A tensor and a setting on both sides of a sign. The setting is written as the number that it is."""
+        """`x * eps`, where `eps` is a setting: it is written as the number that it is."""
         first = isinstance(a.value, Setting)
         n, x = (node.left, node.right) if first else (node.right, node.left)
         v, e = self.tensor(f, x)

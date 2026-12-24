@@ -22,8 +22,10 @@ Then `moonlet follow system.moonlet logs` says whether every rank did what the p
 
 The cells of inputs and weights are not written, only names, shapes, element types and which tensor is which. Numbers in the program are:
 the 0.5 of `x * 0.5` and of `torch.tensor(0.5)`, and also a number that the program reads from a tensor, with `item()` or in
-`torch.tensor([t])`. `Log("logs", cells=True)` also writes the inputs as NumPy files, and `moonlet follow … --inputs <folder>` compares them with the files of the whole inputs. A line is written at once, so a rank that hangs has a
-log too. What is not seen: other threads, what a compiled function does inside, and other libraries that write to the memory of a tensor. After
+`torch.tensor([t])`. `Log("logs", cells=True)` also writes the inputs as NumPy files, and `moonlet follow … --inputs <folder>` compares
+them with the files of the whole inputs. A line is written at once, so a rank that hangs has a log too.
+
+What is not seen: other threads, what a compiled function does inside, and other libraries that write to the memory of a tensor. After
 `numpy()` nothing is assumed about its cells any more, but only if that was called on it while the log was open.
 
 This module needs PyTorch, which the rest of the package does not. A log has one line for each thing that happens:

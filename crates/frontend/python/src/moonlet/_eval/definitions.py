@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from .builder import Builder
 
 TYPES = {"axis": "Axis", "new axis": "NewAxis", "number": "int", "decimal": "float"}
-"""What stands in the head for each kind of argument."""
+"""In the head of the function."""
 
 LARGEST = 1 << 53
 """From here on, not every whole number is one in the text."""
@@ -27,7 +27,7 @@ class Definitions(Part):
     def __init__(self, b: Builder) -> None:
         super().__init__(b)
         self.known: dict[Operation, tuple[_native.Definition, list[Param]] | None] = {}
-        """Those that were called, and `None` for one with a mistake."""
+        """`None` for one with a mistake."""
 
     def call(self, f: Frame, node: ast.Call, op: Operation, called: str) -> Expr:
         if op not in self.known:
@@ -95,7 +95,7 @@ class Definitions(Part):
         return tuple(Tensor(tuple(axes[n] for n in r)) for r in found)
 
     def read(self, op: Operation) -> tuple[_native.Definition, list[Param]] | None:
-        """Reads the decorator and the head, which have to say the same. `None` if there is a mistake."""
+        """The decorator and the head have to say the same. `None` if there is a mistake."""
         file, node = self.b.reader.sources.function(op.head)
         name = node.name
         match node.decorator_list:
@@ -144,7 +144,6 @@ class Definitions(Part):
 
 
 def defaults(a: ast.arguments) -> list[ast.arg]:
-    """The inputs that have one."""
     flat = [*a.posonlyargs, *a.args]
     return flat[len(flat) - len(a.defaults) :] + [p for p, v in zip(a.kwonlyargs, a.kw_defaults, strict=True) if v]
 

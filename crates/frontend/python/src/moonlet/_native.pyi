@@ -52,8 +52,6 @@ class Gathered:
 
 @final
 class Definition:
-    """A definition of an operation."""
-
     @property
     def line(self) -> str:
         """The `op` line."""
@@ -105,7 +103,7 @@ def canonical(text: str) -> tuple[str | None, list[Problem]]:
     """The same program in canonical form, or `None` if it cannot be read; and all mistakes."""
 
 def wrong_topology(text: str) -> Problem | None:
-    """What is wrong with a topology."""
+    """What is wrong with it, or `None`."""
 
 def fit(model: str, topology: str, placement: str) -> tuple[list[tuple[str, str]] | None, list[Problem], list[Problem]]:
     """Compares a placement with its model and its topology, and compiles nothing. Gives what a device has of every input, as in
@@ -125,18 +123,21 @@ type Constants = tuple[float, float, dict[str, float], dict[str, float]]
 """Multiplications and bytes of memory in a second, the latency of links, and the speeds of single instructions."""
 
 def constants(text: str) -> Constants:
-    """Those of a file. What is wrong raises `ValueError`."""
+    """Of a file. What is wrong raises `ValueError`."""
 
 def wrong_constants(constants: Constants) -> str | None:
-    """What is wrong with them."""
+    """What is wrong with them, or `None`."""
 
 type Spans = list[tuple[int, list[int], float, float]]
 """The number of an instruction, the devices that run it together, and from when to when."""
 
 type Lanes = tuple[float, float, float | None, list[tuple[int, float, str]], Spans, Spans]
-"""One line after the other, overlapped, and the part of the communication that is hidden; what is not: the number of the
-instruction, for how long, and why; and
-when every line runs, one after the other and overlapped."""
+"""In this order:
+
+- the seconds of one line after the other, and overlapped
+- the part of the communication that is hidden
+- what is not hidden: the number of the instruction, for how long, and why
+- when every line runs, one after the other, and overlapped"""
 
 def estimate(
     plan: str, constants: Constants, loaded: bool
@@ -161,7 +162,7 @@ def results(
     and the axes that the call names, each with its size if that is known."""
 
 def decimal(n: float) -> str | None:
-    """How a number is written, or `None` if it is negative or not finite."""
+    """`0.00001` → `1e-5`, `3.0` → `3`. `None` for NaN."""
 
 def dtypes() -> tuple[list[str], str]:
     """The names of the element types, and the one of an input that says none."""

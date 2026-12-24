@@ -84,7 +84,7 @@ def op[**P](definition: str) -> Callable[[Callable[P, object]], Callable[P, Any]
 
 
 def dot(a: Tensor, b: Tensor, *, over: Any) -> Tensor:
-    """Multiplies and sums over an axis, or over several: `over=(kv, hd)`. This is the matrix product."""
+    """Multiplies and sums over an axis, or over several: `over=(kv, hd)`. `dot(x, w, over=hidden)` is a matrix product."""
     not_run("dot")
 
 
@@ -162,7 +162,7 @@ def rmsnorm(x: Tensor, *, over: Any, eps: float = 1e-5) -> Tensor:
 
 
 def rotate_half(x: Tensor, *, axis: Any) -> Tensor:
-    """The two halves of `axis` swapped, the new first one with its sign changed."""
+    """The two halves of `axis` swapped, the new first one with its sign changed: `[1, 2, 3, 4]` → `[-3, -4, 1, 2]`."""
     not_run("rotate_half")
 
 
@@ -172,7 +172,10 @@ def sort(x: Tensor, *, over: Any) -> Tensor:
 
 
 def topk(x: Tensor, *, over: Any, k: int, to: Any) -> tuple[Tensor, Tensor]:
-    """The `k` largest along `over`, and where they were. The axis `to` with `k` entries takes the place of `over`."""
+    """The `k` largest along `over`, the largest first, and where they were: `[2, 9, 5]` → `[9, 5]` and `[1, 2]` for `k=2`.
+
+    The axis `to` with `k` entries takes the place of `over`.
+    """
     not_run("topk")
 
 
@@ -237,12 +240,17 @@ def take[group](x: Stack[Any, group], index: Any, *, over: Any) -> group: ...
 @overload
 def take(x: Tensor, index: Any, *, over: Any) -> Tensor: ...
 def take(x: Any, index: Any, *, over: Any) -> Any:
-    """The entry `index` of the axis `over`: a number known now, or a tensor of numbers. Also of a `Stack`."""
+    """The entry `index` of the axis `over`: a number known now, or a tensor of numbers. Also of a `Stack`.
+
+    `take(x, -1, over=tok)` is the last token, and `take(p.embed, ids, over=vocab)` has the row of each of `ids`.
+    """
     not_run("take")
 
 
 def put(x: Tensor, index: Tensor, value: Tensor, *, over: Any) -> Tensor:
-    """`x` with the entries `index` of the axis `over` replaced by `value`. `x` itself does not change."""
+    """`x` with the entries `index` of the axis `over` replaced by `value`: `cache = put(cache, slot, new, over=ctx)`.
+
+    `x` itself does not change."""
     not_run("put")
 
 

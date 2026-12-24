@@ -54,7 +54,7 @@ class Timed:
     """Its name: `matmul`."""
     seconds: float | None
     why: str | None = None
-    """Why it has no time."""
+    """Why it has no time. `None` if it has one."""
     rounds: tuple[int, ...] = ()
     """In a loop over pieces, the number of the round, that of the outermost loop first. Every round is an instruction of its own here."""
 
@@ -88,8 +88,6 @@ class Span:
 
 @dataclass(frozen=True)
 class _Lanes:
-    """When the instructions run on every device."""
-
     seconds: float
     overlapped: float
     hidden: float | None
@@ -113,8 +111,8 @@ class Estimate:
 
     @property
     def overlapped(self) -> float:
-        """The same for devices that compute and communicate at the same time, which those of `System.start` do not. The order of the lines
-        stays, and each kind of link does one thing at a time."""
+        """Until the last device is done, if each computes and communicates at the same time, which those of `System.start` do not. The order
+        of the lines stays, and each kind of link does one thing at a time."""
         return self._all().overlapped
 
     @property
@@ -140,7 +138,7 @@ class Estimate:
 
     @property
     def unknown(self) -> tuple[Timed, ...]:
-        """The instructions that have none."""
+        """The instructions that have no time. `Timed.why` says the reason."""
         return tuple(t for t in self.instructions if t.seconds is None)
 
     def _all(self) -> _Lanes:

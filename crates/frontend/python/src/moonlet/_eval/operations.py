@@ -319,7 +319,7 @@ class Operations(Part):
         )
 
     def whole(self, f: Frame, args: dict[str, ast.expr], name: str, least: int, usual: Any) -> Any:
-        """A whole number that can be left out."""
+        """A number from `least` on, or `usual` if it is left out."""
         if name not in args:
             return usual
         n = self.b.expressions.setting(f, args[name], name)

@@ -13,10 +13,9 @@ type Argument = Option<&'static str>;
 /// See `operations`.
 type Operation = (&'static str, Argument, Argument, usize, Argument);
 
-/// A definition of an operation.
 #[pyclass(frozen, get_all, module = "moonlet._native")]
 pub(crate) struct Definition {
-    /// The `op` line.
+    /// The `op` line, as the text of a program has it.
     line: String,
     operands: Vec<String>,
     /// What a call says by name: `axis`, `new axis`, `number` or `decimal`, in the order of the line, and the operands that
@@ -105,7 +104,7 @@ pub(crate) fn results(line: &str, operands: Vec<Vec<(String, Option<usize>)>>, n
     })
 }
 
-/// How a number is written, or `None` for NaN.
+/// `0.00001` → `1e-5`, `3.0` → `3`. `None` for NaN.
 #[pyfunction]
 pub(crate) fn decimal(n: f64) -> Option<String> {
     Decimal::new(n).map(|d| d.to_string())

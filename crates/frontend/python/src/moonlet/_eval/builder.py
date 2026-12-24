@@ -27,14 +27,14 @@ OPERATIONS = frozenset(name for name, *_ in _native.operations()) | {"outer", "p
 
 
 class Builder:
-    """One build. It is used once."""
+    """For one build only."""
 
     def __init__(self) -> None:
         self.problems: list[Problem] = []
         self.stack: tuple[tuple[str, Place | None], ...] = ()
         """The calls that led to what is evaluated now, innermost first."""
         self.name = ""
-        """The first function of the text."""
+        """Of the first function of the text."""
         self.taken: set[str] = set()
         self.op_lines: dict[str, str] = {}
         """The `op` lines that the text needs, by name, because not every program can call what the model does."""
@@ -70,7 +70,6 @@ class Builder:
         return name
 
     def need(self, f: Frame, node: ast.AST, name: str, line: str) -> None:
-        """The text calls the operation of this `op` line."""
         if (before := self.op_lines.get(name)) == line:
             return
         if before:
@@ -92,8 +91,10 @@ class Builder:
 def build(model: Any, sizes: Mapping[str, int | UpTo], /, **settings: Any) -> Model:
     """Reads `model` and the functions it calls, and writes them as a logical program.
 
-    `sizes` has the size of each axis of `model`, or `UpTo(4096)` for one that differs from run to run, and `settings` its inputs that are not tensors or weights. The result
-    is text. It does not change when the settings or the files change later.
+        build(mlp, {"tok": 8, "hidden": 4}, eps=1e-5)
+
+    `sizes` has the size of each axis of `model`, or `UpTo(4096)` for one that differs from run to run, and `settings` its inputs that are
+    not tensors or weights. The result is text. It does not change when the settings or the files change later.
     """
     try:
         return Builder().program.model(model, sizes, settings)

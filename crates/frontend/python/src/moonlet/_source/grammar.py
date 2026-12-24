@@ -59,7 +59,7 @@ WORDS: dict[type[ast.AST], tuple[str, ...]] = {
 
 
 def names_of(target: ast.expr) -> list[ast.Name] | None:
-    """The names in `x = …` or `x, y = …`."""
+    """Of `x = …` or `x, y = …`. `None` for anything else, such as `x[0] = …`."""
     all = target.elts if isinstance(target, ast.Tuple) else [target]
     return [n for n in all if isinstance(n, ast.Name)] if all and all_names(all) else None
 

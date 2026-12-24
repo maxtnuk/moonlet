@@ -12,7 +12,7 @@ from .values import UNKNOWN, Expr, Frame, Setting, Stacked, axes_of
 
 class Loops(Part):
     def layers(self, f: Frame, s: ast.For, stack: Stacked, names: list[ast.Name]) -> None:
-        """`for q in p.layers: x = block(x, q, …)` stays a loop in the text."""
+        """`for q in p.layers: x = block(x, q, …)`"""
         shape_of_it = "x = block(x, p, …), with what goes from layer to layer first"
         match s.body, names:
             case [ast.Assign(targets=[target], value=ast.Call() as call)], [var] if not isinstance(s.target, ast.Tuple):

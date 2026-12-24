@@ -29,7 +29,7 @@ class Level:
         return f"Level({self.count!r}, {self.link!r}{''.join(more)})"
 
     def __str__(self) -> str:
-        """The line of a topology, from the count on."""
+        """`2  nvswitch bw=900`, as in the line of a topology."""
         return f"{self.count}  {self.link}{'' if self.bw is None else f' bw={plain(self.bw)}'}{f'  {self.shape}' if self.shape else ''}"
 
 
@@ -89,6 +89,6 @@ class Topology:
 
 
 def plain(n: float) -> str:
-    """A number without an exponent, and without a point if it is whole."""
+    """`900.0` → `900`, `1e-7` → `0.0000001`: a topology has no exponents."""
     text = f"{Decimal(repr(n)):f}"
     return text.rstrip("0").rstrip(".") if "." in text else text

@@ -70,8 +70,6 @@ class Weight:
 
 @dataclass(eq=False)
 class Class:
-    """A class of weights."""
-
     name: str
     file: File
     node: ast.ClassDef
@@ -92,8 +90,6 @@ class Param:
 
 @dataclass(eq=False)
 class Def:
-    """A function of the model."""
-
     fn: FunctionType
     file: File
     node: ast.FunctionDef
@@ -105,7 +101,7 @@ class Def:
     good: bool
 
     def find(self, name: str) -> Any:
-        """What a name in the head stands for."""
+        """In the head, a name of a function around it comes first, as in Python."""
         return self.names.get(name, self.fn.__globals__.get(name))
 
     @property

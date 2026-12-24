@@ -19,14 +19,14 @@ fn wrong(e: impl Display) -> PyErr {
     PyValueError::new_err(e.to_string())
 }
 
-/// The constants of a file.
+/// Of a file. What is wrong raises `ValueError`.
 #[pyfunction]
 pub(crate) fn constants(text: &str) -> PyResult<Constants> {
     let Basic { muls_per_s, memory_bytes_per_s, latency, bytes_per_s } = Basic::parse(text).map_err(wrong)?;
     Ok((muls_per_s, memory_bytes_per_s, latency, bytes_per_s))
 }
 
-/// What is wrong with constants, or `None`.
+/// What is wrong with them, or `None`.
 #[pyfunction]
 pub(crate) fn wrong_constants(constants: Constants) -> Option<String> {
     basic(constants).check().err().map(|e| e.to_string())
@@ -38,8 +38,12 @@ type Timed = (String, Vec<usize>, &'static str, Option<Seconds>, Option<String>)
 /// The number of an instruction, the devices that run it together, and from when to when.
 type Spans = Vec<(usize, Vec<usize>, Seconds, Seconds)>;
 
-/// One line after the other, overlapped, and the part of the communication that is hidden; what is not: the number of the instruction, for how long, and why; and
-/// when every line runs, one after the other and overlapped.
+/// In this order:
+///
+/// - the seconds of one line after the other, and overlapped
+/// - the part of the communication that is hidden
+/// - what is not hidden: the number of the instruction, for how long, and why
+/// - when every line runs, one after the other, and overlapped
 type Lanes = (Seconds, Seconds, Option<f64>, Vec<(usize, Seconds, String)>, Spans, Spans);
 
 fn spans(all: &[Fact], known: &[Seconds], overlap: bool) -> Spans {

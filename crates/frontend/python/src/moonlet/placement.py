@@ -129,7 +129,6 @@ def rows(lines: Lines) -> dict[str, tuple[str, ...]]:
 
 
 def written(function: str, lines: dict[str, tuple[str, ...]]) -> Given:
-    """The text, and the entry behind every line."""
     text, entries = [f"place {function} on G:"], [None]
     for key, all in lines.items():
         before = f"  {one_line(key)}{' ' if key.endswith('->') else ': '}"

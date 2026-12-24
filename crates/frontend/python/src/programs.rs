@@ -39,7 +39,7 @@ pub(crate) fn canonical(py: Python, text: &str) -> PyResult<(Option<String>, Vec
     })
 }
 
-/// What is wrong with a topology, or `None`.
+/// What is wrong with it, or `None`.
 #[pyfunction]
 pub(crate) fn wrong_topology(py: Python, text: &str) -> PyResult<Option<Problem>> {
     work(py, || Topology::parse("", text).err().map(|e| Problem::in_topology(e, text)))
