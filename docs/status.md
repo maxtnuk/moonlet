@@ -24,7 +24,7 @@ This is an early version. What does not work is listed here, by part.
 - The [Llama 3 8B example](../crates/frontend/logical/examples/llama3-8b.logical.moonlet), which has small sizes, with `ffn` divided over two chips, compiles to 1367 instructions without violations, or to 66 with `--loops`. No test runs it.
 - **An axis with an upper bound** (`dim tok: ..4096`, [SPEC 1.6](../SPEC.md#16-sizes-that-are-known-when-the-program-starts)) works in `moonlet run` and `build`, but not yet in `compare` and `time`. It cannot be an axis of weights or layers, or be taken apart, put together with others, cut into halves or read at one entry.
 - **Layers are written one by one** unless `--loops` is given, and the tools write loops over layers out again before they split or count ([more](../crates/compiler/compile/README.md#loops)).
-- **A `repeat` over tokens** becomes a loop with `--loops` too, but [not every one](../crates/compiler/compile/README.md#loops). The tools do not write this loop out, and `moonlet build` and `moonlet-cost` refuse it so far. Without `--loops` they accept the program.
+- **A `repeat` over tokens** becomes a loop with `--loops` too, but [not every one](../crates/compiler/compile/README.md#loops). If it gives a value for each token, `moonlet build` and `moonlet-cost` refuse it so far. Without `--loops` they accept the program.
 - **It writes no loops that go through a large value piece by piece,** to save memory. They can be written by hand, checked, run and compared, but `moonlet build` and `moonlet-cost` refuse them so far ([more](reading-the-ir.md#piece-by-piece)).
 - **It leaves every value in the default memory** and writes no `copy`. If the topology says that an instruction is computed only in another one, it stops.
 
@@ -36,7 +36,7 @@ This is an early version. What does not work is listed here, by part.
 
 [`moonlet follow`](pytorch.md) compares the logs of a run with an IR file.
 
-- **It does not know every operation** ([what it knows](../crates/compiler/follow/README.md)). If it meets another one, it computes small tensors with random inputs, and says `different` or `looks equal`. Otherwise the answer is `unclear`.
+- **It does not know every operation** ([what it knows](../crates/compiler/follow/README.md)). If it meets another one, it tries to compute small tensors with random inputs, and says `different` or `looks equal`. It cannot compute every operation of PyTorch: with the others the answer is `unclear`, also for a right program.
 - **It refuses systems** with sizes that are known only later, with several programs, or with other communication than `all_reduce`, `switch_reduce`, `all_gather` and `send` of whole values.
 - **It does not understand `reduce_scatter` and `all_to_all`** in a run. The answer is then `unclear`, also if the numbers are right. One change is understood: an `all_gather` and a sum for an `all_reduce`, or [the other way round](../crates/compiler/follow/README.md#an-exchange-of-another-kind).
 - **It sees no wrong kernel,** because the log does not have the values that were computed.
