@@ -120,6 +120,14 @@ fn group<T: PartialEq>(all: &mut Answers<T>, d: &Digit, answer: T) {
     }
 }
 
+/// Only what is different after the communication, which the pieces of a round never are.
+struct Changes {
+    /// Empty for a sum.
+    states: Answers<String>,
+    made: Answers<Made>,
+    needed: Answers<Needed>,
+}
+
 fn digits(ds: &[Digit], before: &str) -> String {
     ds.iter().map(|d| format!("{before}{d}")).collect::<Vec<_>>().join(" ")
 }
@@ -166,7 +174,7 @@ impl<'a> Question<'a> {
     /// Devices that do something together.
     fn together(&self) -> Vec<String> {
         let p = self.placed();
-        let (op, out) = (&p.instr.op, &p.instr.out);
+        let op = &p.instr.op;
         let sets = op.stage().map(|(_, sets)| sets.iter().map(|s| format!("{{{}}}", s.iter().map(usize::to_string).collect::<Vec<_>>().join(" "))).collect::<Vec<_>>());
         let groups = sets.map_or(String::new(), |s| format!(" in the groups {}", s.join(" ")));
         let who = op.level().map_or(String::new(), |l| format!("among {l}{groups}, "));
@@ -175,28 +183,8 @@ impl<'a> Question<'a> {
         let every = if loops.is_empty() { String::new() } else { format!(", in every round of {}", loops.join(" and ")) };
         let mut lines = self.head(format!("{who}over {}{every}", p.binary));
 
-        // only what is different afterwards, which the pieces of a round never are; a stage leaves the mark until the last one is done
         let inputs = self.inputs();
-        // digits with the same answer are named together
-        let (mut made, mut needed): (Answers<Made>, Answers<Needed>) = (vec![], vec![]);
-        let mut states: Answers<String> = vec![];
-        for (x, ty) in &inputs {
-            let s = State::of(ty);
-            for d in s.partial.iter().chain(s.split()) {
-                let before = held(ty, d);
-                let stage = before == Some(Held::Part) && op.stage().is_some_and(|(l, _)| *l == d.level);
-                if held(&out.ty, d) == before && !stage {
-                    continue;
-                }
-                let state = match &before {
-                    Some(Held::Piece(a)) => self.piece(ty, a),
-                    _ => String::new(),
-                };
-                group(&mut states, d, state);
-                group(&mut made, d, self.lines.back(*x, d));
-                group(&mut needed, d, self.lines.on(self.lines.made_by(self.at), undone(&out.ty, ty, d), d));
-            }
-        }
+        let Changes { states, made, needed } = self.changes(&inputs);
         if made.is_empty() {
             lines.extend(self.part("state", vec!["the same before and after: it changes neither a sum nor the pieces that a device has".to_string()]));
             lines.extend(self.part("made by", inputs.iter().take(1).map(|(x, _)| self.line(x.line)).collect()));
@@ -217,6 +205,30 @@ impl<'a> Question<'a> {
             lines.extend(self.part("begins at", self.each(&begins, |_, _, texts| texts.clone())));
         }
         lines
+    }
+
+    fn changes(&self, inputs: &[(At, &Type)]) -> Changes {
+        let (op, out) = (&self.placed().instr.op, &self.placed().instr.out);
+        let mut all = Changes { states: vec![], made: vec![], needed: vec![] };
+        for (x, ty) in inputs {
+            let s = State::of(ty);
+            for d in s.partial.iter().chain(s.split()) {
+                let before = held(ty, d);
+                // a stage leaves the mark until the last one is done
+                let stage = before == Some(Held::Part) && op.stage().is_some_and(|(l, _)| *l == d.level);
+                if held(&out.ty, d) == before && !stage {
+                    continue;
+                }
+                let state = match &before {
+                    Some(Held::Piece(a)) => self.piece(ty, a),
+                    _ => String::new(),
+                };
+                group(&mut all.states, d, state);
+                group(&mut all.made, d, self.lines.back(*x, d));
+                group(&mut all.needed, d, self.lines.on(self.lines.made_by(self.at), undone(&out.ty, ty, d), d));
+            }
+        }
+        all
     }
 
     /// `None` if there are too few devices for more than one order.

@@ -59,7 +59,8 @@ The last line is JSON. The exit code is 1 if a rule is broken or a text cannot b
         files.iter().zip(&kinds).filter(|(_, k)| matches!(k, Kind::Model | Kind::Topology | Kind::Placement)).for_each(|(f, _)| loose.add(f));
         let mut count = 0;
         for (file, kind) in files.iter().zip(&kinds) {
-            count += 1;
+            let call = Call { command: self.name(), args: a, paths: vec![file] };
+            count += if *kind == Kind::Bundle { c.folder(&call)? } else { 1 };
             match kind {
                 Kind::System => c.system(file, &read(file)?)?,
                 Kind::Topology => c.topology(file, &read(file)?)?,
@@ -68,25 +69,9 @@ The last line is JSON. The exit code is 1 if a rule is broken or a text cannot b
                     Some(other) => println!("{file}: not checked, because of the mistakes in {other}"),
                     None => c.placement(file, &loose)?,
                 },
-                Kind::Placement => {
-                    let mut f = Found::default();
-                    match f.take(TextFile::read(file.clone()).and_then(|t| t.placement()))? {
-                        Some(_) => c.open(file, &Call { command: self.name(), args: a, paths: vec![file] }.sources().err().expect("it is alone")),
-                        None => c.say(file, &f, ""),
-                    }
-                }
-                Kind::Bundle => count = count - 1 + c.folder(&Call { command: self.name(), args: a, paths: vec![file] })?,
-                Kind::Folder => {
-                    let programs = read_folder(file)?;
-                    let mut text = None;
-                    c.found(file, |f| {
-                        text = f.take(moonlet_split::join(&programs).map_err(Error::file(file)))?;
-                        Ok(())
-                    })?;
-                    if let Some(text) = text {
-                        c.system(&Path::new(file).join(SYSTEM).display().to_string(), &text)?;
-                    }
-                }
+                Kind::Placement => c.placement_alone(file, &call)?,
+                Kind::Folder => c.programs(file)?,
+                Kind::Bundle => {}
             }
         }
         println!("{}", c.json(count));
@@ -193,6 +178,29 @@ impl Checked {
     /// The next files are checked all the same.
     fn open(&mut self, file: &str, why: &Error) {
         self.say(file, &Found { mistakes: 1, shown: vec![why.to_string()], ..Found::default() }, "");
+    }
+
+    fn placement_alone(&mut self, file: &str, call: &Call) -> Result<(), Error> {
+        let mut f = Found::default();
+        match f.take(TextFile::read(file.to_string()).and_then(|t| t.placement()))? {
+            Some(_) => self.open(file, &call.sources().err().expect("it is alone")),
+            None => self.say(file, &f, ""),
+        }
+        Ok(())
+    }
+
+    /// A folder of `split`.
+    fn programs(&mut self, folder: &str) -> Result<(), Error> {
+        let programs = read_folder(folder)?;
+        let mut text = None;
+        self.found(folder, |f| {
+            text = f.take(moonlet_split::join(&programs).map_err(Error::file(folder)))?;
+            Ok(())
+        })?;
+        match text {
+            Some(text) => self.system(&Path::new(folder).join(SYSTEM).display().to_string(), &text),
+            None => Ok(()),
+        }
     }
 
     /// One topology that it fits is enough.

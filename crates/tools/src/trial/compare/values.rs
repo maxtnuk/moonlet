@@ -2,7 +2,7 @@
 
 use crate::error::Error;
 use crate::trial::format;
-use super::cells::{Comparison, Verdict};
+use super::cells::{Cell, Comparison, Verdict};
 use super::Sides;
 use moonlet::verify::State;
 use moonlet::{InstrRef, Name, Placement, Size, SystemFile, Type, ValueName};
@@ -44,6 +44,12 @@ pub struct Suspect {
     pub by: [String; 2],
     pub comparison: Comparison,
     pub ty: Type,
+}
+
+impl Suspect {
+    pub fn worst(&self) -> &Cell {
+        self.comparison.worst.as_ref().expect("a different value has a cell that differs")
+    }
 }
 
 impl Sides<'_> {

@@ -69,28 +69,35 @@ impl Rounding {
         // a small cell can be the sum of large ones, and is then off by the rounding of those
         let noise = ROUNDINGS * unit * median(a);
         let hidden = (0..a.len()).filter(|k| !blind(k) && off(k) <= allowed && off(k) > (tolerance * a[*k].abs().max(b[*k].abs())).max(noise)).count();
-        let first = (0..a.len()).find(blind);
-        let why = if worst.is_some_and(|w| w.1 > allowed) {
+        let different = worst.is_some_and(|w| w.1 > allowed);
+        let why = if different {
             None
-        } else if let Some(k) = first {
+        } else if let Some(k) = (0..a.len()).find(blind) {
             Some(format!("both results have {} at the same place, {:?}, so what was computed there is lost", a[k], cell(k).at))
-        } else if a.is_empty() {
-            Some("the result has no cells".to_string())
-        } else if largest == 0.0 {
-            Some("every cell of the result is 0, which many wrong programs give too".to_string())
-        } else if a.len() > 1 && a.iter().all(|x| *x == a[0]) {
-            Some(format!("every cell of the result is {}, so cells in the wrong place would not show", a[0]))
-        } else if hidden * HIDDEN > a.len() {
-            Some(format!("{hidden} of {} cells are only within the tolerance because the largest cell is so much larger ({largest:?})", a.len()))
         } else {
-            None
+            proves_nothing(a, largest, hidden)
         };
         let verdict = match &why {
             Some(_) => Verdict::NothingProven,
-            None if worst.is_some_and(|w| w.1 > allowed) => Verdict::Different,
+            None if different => Verdict::Different,
             None => Verdict::LooksEqual,
         };
         Comparison { verdict, why, worst: worst.map(|w| cell(w.0)), allowed, same_bits: reference.same_bits(changed), hidden }
+    }
+}
+
+/// Why a wrong program could give the cells of `a` too. `hidden` is that of a [`Comparison`].
+fn proves_nothing(a: &[f64], largest: f64, hidden: usize) -> Option<String> {
+    if a.is_empty() {
+        Some("the result has no cells".to_string())
+    } else if largest == 0.0 {
+        Some("every cell of the result is 0, which many wrong programs give too".to_string())
+    } else if a.len() > 1 && a.iter().all(|x| *x == a[0]) {
+        Some(format!("every cell of the result is {}, so cells in the wrong place would not show", a[0]))
+    } else if hidden * HIDDEN > a.len() {
+        Some(format!("{hidden} of {} cells are only within the tolerance because the largest cell is so much larger ({largest:?})", a.len()))
+    } else {
+        None
     }
 }
 

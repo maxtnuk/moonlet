@@ -39,43 +39,45 @@ struct Found {
 impl Found {
     /// `true` if the results look equal.
     fn report(&self, head: &str) -> bool {
-        for Pair { seed, result, comparison: c, .. } in &self.each {
-            let of = &self.returns[*result];
-            let seed = seed.map_or(String::new(), |s| format!("seed {s}: "));
-            let name = if self.returns.len() > 1 { format!("{}: ", of.name) } else { String::new() };
-            println!("{seed}{name}{}", c.verdict.name());
-            if let Some(why) = &c.why {
-                println!("  {why}");
-            }
-            if let Some(w) = &c.worst {
-                let bits = if c.same_bits { ", all bits are equal" } else { "" };
-                println!("  largest difference {:?} at {}: reference {}, changed {}; allowed {:?}{bits}", w.difference(), w.name(&of.name, &of.ty), w.reference, w.changed, c.allowed);
-            }
-            if c.hidden > 0 && c.verdict == Verdict::LooksEqual {
-                println!("  {} cells are off by more than the tolerance of their own size, and only within that of the largest cell", c.hidden);
-            }
-        }
+        self.each.iter().for_each(|p| self.print_pair(p));
         // the worst verdict, and of those the one that is furthest off
         let part = |c: &Comparison| c.worst.as_ref().map_or(0.0, |w| if w.difference() == 0.0 { 0.0 } else { w.difference() / c.allowed });
         let last = self.each.iter().max_by(|a, b| a.comparison.verdict.cmp(&b.comparison.verdict).then(part(&a.comparison).total_cmp(&part(&b.comparison))));
-        let Pair { seed, result, comparison: c, .. } = last.expect("there is at least one set of inputs");
-        let of = &self.returns[*result];
-        let first = match &self.suspect {
-            None => "null".to_string(),
-            Some(s) => {
-                let w = s.comparison.worst.as_ref().expect("a different value has a cell that differs");
-                println!("first value of the same name that differs: {}, made by {} in the reference and {} in the changed file", s.name, s.by[0], s.by[1]);
-                println!("  largest difference {:?} at {}; allowed {:?}", w.difference(), w.name(&s.name, &s.ty), s.comparison.allowed);
-                format!("{{\"value\": {}, \"reference_by\": {}, \"changed_by\": {}, {}}}", text(&s.name), text(&s.by[0]), text(&s.by[1]), w.json(&s.ty))
-            }
-        };
-        if c.verdict == Verdict::Different {
+        let last = last.expect("there is at least one set of inputs");
+        self.suspect.iter().for_each(print_suspect);
+        if last.comparison.verdict == Verdict::Different {
             let besides = if self.returns.len() > 1 { "results" } else { "result" };
             println!("  compared by name: {} values besides the {besides}; the same name is taken to mean the same value", self.shared);
         }
         self.notes.iter().for_each(|n| println!("note: {n}"));
+        println!("{}", self.json(last, head));
+        last.comparison.verdict == Verdict::LooksEqual
+    }
+
+    fn print_pair(&self, Pair { seed, result, comparison: c, .. }: &Pair) {
+        let of = &self.returns[*result];
+        let seed = seed.map_or(String::new(), |s| format!("seed {s}: "));
+        let name = if self.returns.len() > 1 { format!("{}: ", of.name) } else { String::new() };
+        println!("{seed}{name}{}", c.verdict.name());
+        if let Some(why) = &c.why {
+            println!("  {why}");
+        }
+        if let Some(w) = &c.worst {
+            let bits = if c.same_bits { ", all bits are equal" } else { "" };
+            println!("  largest difference {:?} at {}: reference {}, changed {}; allowed {:?}{bits}", w.difference(), w.name(&of.name, &of.ty), w.reference, w.changed, c.allowed);
+        }
+        if c.hidden > 0 && c.verdict == Verdict::LooksEqual {
+            println!("  {} cells are off by more than the tolerance of their own size, and only within that of the largest cell", c.hidden);
+        }
+    }
+
+    fn json(&self, Pair { seed, result, comparison: c, .. }: &Pair, head: &str) -> String {
+        let of = &self.returns[*result];
         let at = or_null(c.worst.as_ref().map(|w| format!("{{\"seed\": {}, {}}}", or_null(*seed), w.json(&of.ty))));
-        println!(
+        let first = or_null(self.suspect.as_ref().map(|s| {
+            format!("{{\"value\": {}, \"reference_by\": {}, \"changed_by\": {}, {}}}", text(&s.name), text(&s.by[0]), text(&s.by[1]), s.worst().json(&s.ty))
+        }));
+        format!(
             "{{\"result\": \"{}\", \"why\": {}, \"value\": {}, \"largest_difference\": {}, \"at\": {at}, \"allowed\": {}, \"same_bits\": {}, \"hidden_cells\": {}, \"first_different\": {first}, \"notes\": {}, {head}}}",
             c.verdict.name(),
             or_null(c.why.as_ref().map(|w| text(w))),
@@ -85,9 +87,13 @@ impl Found {
             self.each.iter().all(|e| e.comparison.same_bits),
             self.each.iter().map(|e| e.comparison.hidden).sum::<usize>(),
             list(self.notes.iter().map(|n| text(n))),
-        );
-        c.verdict == Verdict::LooksEqual
+        )
     }
+}
+
+fn print_suspect(s: &Suspect) {
+    println!("first value of the same name that differs: {}, made by {} in the reference and {} in the changed file", s.name, s.by[0], s.by[1]);
+    println!("  largest difference {:?} at {}; allowed {:?}", s.worst().difference(), s.worst().name(&s.name, &s.ty), s.comparison.allowed);
 }
 
 /// The last line is JSON. `true` if the results look equal. An error is a file that cannot be read.

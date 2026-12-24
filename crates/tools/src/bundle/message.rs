@@ -107,33 +107,39 @@ fn misnamed(all: &[(String, Option<String>)]) -> Option<String> {
 }
 
 pub fn folder(call: &Call, folder: &Folder, wanted: Wanted, lacks: &[Lack]) -> String {
-    let mut parts = vec![lacks.iter().map(|l| format!("{}: {l}", folder.path)).collect::<Vec<_>>().join("\n")];
+    let what = lacks.iter().map(|l| format!("{}: {l}", folder.path)).collect::<Vec<_>>().join("\n");
     let missing = folder.pool.missing();
-    if !missing.is_empty() {
-        parts.push(needed(call.command, Some(&folder.pool)));
-        parts.extend(misnamed(&folder.misnamed));
-        let below = folder.below();
-        let mut all = folder.pool.clone();
-        let files: Vec<String> = below.iter().flat_map(|f| Part::ALL.into_iter().flat_map(|p| f.pool.of(p))).map(|e| e.path.clone()).collect();
-        files.iter().for_each(|f| all.add(f));
-        if !files.is_empty() {
-            let lines: Vec<String> = some(files, NAMED).iter().map(|f| format!("  {f}")).collect();
-            parts.push(format!("Not read, because they are in folders below:\n{}", lines.join("\n")));
-            let own = below.iter().map(|f| f.pool.fits()).find(|f| !f.is_empty());
-            parts.extend(first(&format!("Move them into {}, or take them from there, for example:", folder.path), call, &own.unwrap_or_else(|| all.fits())));
-        }
-        // somebody gave the folder with the plans
-        let from = above(folder.path.trim_end_matches('/'));
-        if all.is_empty() && Path::new(&folder.path).file_name().is_some_and(|n| n == OUTPUT) && let Ok(from) = Folder::read(&from) && !from.pool.is_empty() {
-            parts.extend(first(&format!("Here are the plans that are compiled from {}, and that is the folder to give:", if from.path == "." { "the folder above" } else { &from.path }), call, &from.pool.fits()));
-            return parts.join("\n\n");
-        }
-        // no example of what is there under another name or in another folder
-        let there = |p: Part| !all.of(p).is_empty() || folder.misnamed.iter().any(|(_, right)| right.as_ref().is_none_or(|r| r.ends_with(p.end())));
-        parts.extend(examples(&missing.into_iter().filter(|p| !there(*p)).collect::<Vec<_>>()));
-        return parts.join("\n\n");
+    let rest = if missing.is_empty() { ways_to_choose(call, folder, wanted, lacks) } else { ways_to_what_is_missing(call, folder, missing) };
+    [vec![what], rest].concat().join("\n\n")
+}
+
+fn ways_to_what_is_missing(call: &Call, folder: &Folder, missing: Vec<Part>) -> Vec<String> {
+    let mut parts = vec![needed(call.command, Some(&folder.pool))];
+    parts.extend(misnamed(&folder.misnamed));
+    let below = folder.below();
+    let mut all = folder.pool.clone();
+    let files: Vec<String> = below.iter().flat_map(|f| Part::ALL.into_iter().flat_map(|p| f.pool.of(p))).map(|e| e.path.clone()).collect();
+    files.iter().for_each(|f| all.add(f));
+    if !files.is_empty() {
+        let lines: Vec<String> = some(files, NAMED).iter().map(|f| format!("  {f}")).collect();
+        parts.push(format!("Not read, because they are in folders below:\n{}", lines.join("\n")));
+        let own = below.iter().map(|f| f.pool.fits()).find(|f| !f.is_empty());
+        parts.extend(first(&format!("Move them into {}, or take them from there, for example:", folder.path), call, &own.unwrap_or_else(|| all.fits())));
     }
-    parts.push(table(&folder.pool));
+    // somebody gave the folder with the plans
+    let from = above(folder.path.trim_end_matches('/'));
+    if all.is_empty() && Path::new(&folder.path).file_name().is_some_and(|n| n == OUTPUT) && let Ok(from) = Folder::read(&from) && !from.pool.is_empty() {
+        parts.extend(first(&format!("Here are the plans that are compiled from {}, and that is the folder to give:", if from.path == "." { "the folder above" } else { &from.path }), call, &from.pool.fits()));
+        return parts;
+    }
+    // no example of what is there under another name or in another folder
+    let there = |p: Part| !all.of(p).is_empty() || folder.misnamed.iter().any(|(_, right)| right.as_ref().is_none_or(|r| r.ends_with(p.end())));
+    parts.extend(examples(&missing.into_iter().filter(|p| !there(*p)).collect::<Vec<_>>()));
+    parts
+}
+
+fn ways_to_choose(call: &Call, folder: &Folder, wanted: Wanted, lacks: &[Lack]) -> Vec<String> {
+    let mut parts = vec![table(&folder.pool)];
     parts.extend(misnamed(&folder.misnamed));
     // with the names that were probably meant
     let like = |part: Part| lacks.iter().find_map(|l| match l {
@@ -149,13 +155,7 @@ pub fn folder(call: &Call, folder: &Folder, wanted: Wanted, lacks: &[Lack]) -> S
     }
     let models = lacks.iter().any(|l| matches!(l, Lack::Models(_)));
     if models {
-        // all but the one of the command below
-        let kept = likely(&fits).map(|f| &f[0]).or(folder.pool.of(Part::Model).first());
-        let moved: Vec<String> = folder.pool.of(Part::Model).iter().filter(|m| Some(*m) != kept).map(|m| {
-            let to = quoted(&inside(&folder.path, &m.name));
-            format!("  mkdir -p {to} && mv {} {to}/", quoted(&m.path))
-        }).collect();
-        parts.push(format!("Give every other model a folder of its own. Folders below are not read. For example:\n{}", some(moved, NAMED).join("\n")));
+        parts.push(a_folder_for_every_model(folder, &fits));
     }
     let printed = call.command == "compile" && !call.args.given("-o");
     let before = if models && printed { "Or give the three files, and -o <file>, or the plan is only printed. For example:" } else if models { "Or give the three files, for example:" } else { "Choose, for example:" };
@@ -165,7 +165,18 @@ pub fn folder(call: &Call, folder: &Folder, wanted: Wanted, lacks: &[Lack]) -> S
         let what = if named.is_empty() { "No placement fits a topology here" } else { "What is asked for does not fit together" };
         format!("{what}. This says why:\n  moonlet check {}{named}", quoted(&folder.path))
     }));
-    parts.join("\n\n")
+    parts
+}
+
+/// All but the model that the command below it takes.
+fn a_folder_for_every_model(folder: &Folder, fits: &[Picked]) -> String {
+    let models = folder.pool.of(Part::Model);
+    let kept = likely(fits).map(|f| &f[0]).or(models.first());
+    let moved: Vec<String> = models.iter().filter(|m| Some(*m) != kept).map(|m| {
+        let to = quoted(&inside(&folder.path, &m.name));
+        format!("  mkdir -p {to} && mv {} {to}/", quoted(&m.path))
+    }).collect();
+    format!("Give every other model a folder of its own. Folders below are not read. For example:\n{}", some(moved, NAMED).join("\n"))
 }
 
 /// A command that needs a plan, and got the folder that it can be compiled from.
