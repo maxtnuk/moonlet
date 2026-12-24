@@ -130,28 +130,17 @@ net(x : {tok, hidden}, p : Net):
 #                    ^ this weight has only layer 0 to 1
 #                    help: use it in repeat … over layer[0..1]
 
---- layers in layers in layers, with weights for each
-inner(x, w):
-  return x * w
-middle(x, w):
-  return repeat inner over ffn (x ; w)
-#        ^ w is divided along two different axes, tok and ffn
-#        in middle, called in: return repeat middle over tok (x ; w)
-#        in outer, called in: return repeat outer over layer (x ; w)
-outer(x, w):
-  return repeat middle over tok (x ; w)
-net(x : {hidden}, w : {layer, tok, ffn, hidden}):
-  return repeat outer over layer (x ; w)
-
---- one weight with entries for the layers of two repeats
+--- one weight of a group with entries for the layers of two repeats
+params W:
+  w : {tok, ffn, hidden}
 one(x, w, u):
   return x * (w *[ffn] u)
 other(x, w, u):
   return x * (w *[tok] u)
-outer(x, w, u, v):
-  y = repeat one over tok (x ; w, u)
-  return repeat other over ffn (y ; w, v)
-#        ^ w is divided along two different axes, tok and ffn
-#        in outer, called in: return repeat outer over layer (x ; w, u, v)
-net(x : {hidden}, w : {tok, ffn, hidden}, u : {ffn}, v : {tok}):
-  return repeat outer over layer (x ; w, u, v)
+outer(x, p, u, v):
+  y = repeat one over tok (x ; p.w, u)
+  return repeat other over ffn (y ; p.w, v)
+#        ^ p.w is divided along two different axes, tok and ffn
+#        in outer, called in: return repeat outer over layer (x ; p, u, v)
+net(x : {hidden}, p : W, u : {ffn}, v : {tok}):
+  return repeat outer over layer (x ; p, u, v)

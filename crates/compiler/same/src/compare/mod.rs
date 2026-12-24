@@ -209,21 +209,22 @@ impl<'a> Comparison<'a> {
         let Loaded { source, ty, entry } = &i.loaded().expect("it is a load");
         let name = source.base.as_str();
         let inputs = &self.model.function.inputs;
+        let own = if let Some(Layer::Number(l)) = source.layer { self.model.files.get(&(name.to_string(), l)) } else { None };
         let whole = inputs.iter().map(|i| (i, i.whole.as_ref().unwrap_or(&i.value))).find(|(_, v)| v.name == name);
         // the layers around another one read an entry each of the weight `p_w_l1`
-        let Some((input, v)) = whole.or_else(|| inputs.iter().map(|i| (i, &i.value)).find(|(i, v)| !i.is_direct() && v.name == name)) else {
+        let Some((input, v)) = own.map(|i| (*i, &i.value)).or(whole).or_else(|| inputs.iter().map(|i| (i, &i.value)).find(|(i, v)| !i.is_direct() && v.name == name)) else {
             return Err(Problem::error(self.model.function.site.pos, format!("the plan loads {source}, but the model has no input {name}")));
         };
         let size = |axis: &str, n: Option<usize>| n.or_else(|| self.model.flat.bounds.iter().find(|(a, _)| a == axis).map(|x| x.1));
         let mut want: Vec<(String, Option<usize>)> = v.axes.iter().map(|(a, n)| (a.clone(), size(a, *n))).collect();
         let have: Vec<(String, Option<usize>)> = ty.axes.iter().map(|a| (a.name.to_string(), a.size.actual().or(a.size.bound()))).collect();
-        let mut id = self.model.named[name];
-        if let Some(Layer::Number(l)) = source.layer {
+        let mut id = self.model.named[&v.name];
+        if let (Some(Layer::Number(l)), None) = (&source.layer, own) {
             let layer = want.iter().position(|(a, _)| !have.iter().any(|(b, _)| a == b));
-            let Some(layer) = layer.map(|k| want.remove(k)).filter(|(_, n)| n.is_none_or(|n| l < n)) else {
+            let Some(layer) = layer.map(|k| want.remove(k)).filter(|(_, n)| n.is_none_or(|n| *l < n)) else {
                 return Err(Problem::error(input.site.pos, format!("the plan loads {source}, but the model has no entry {l} of {v}")));
             };
-            id = self.exprs.add(Expr::select(id, &layer.0, l, v.elem.to_string()));
+            id = self.exprs.add(Expr::select(id, &layer.0, *l, v.elem.to_string()));
         }
         for (axis, at) in entry {
             // the loops were written out

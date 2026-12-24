@@ -508,6 +508,22 @@ fn files_of_a_group(lines: &str, files: usize) {
     }
 }
 
+/// Layers in layers that are written out, and read an input along both axes. The weights in a group have the files that they have in [`files_of_layers_in_layers`].
+#[test_case("layer, sub", "over layer (x ; w, u, p)", "  node: layer\n  chip: h\n", &["load u[layer:3=2, sub:2=1, h] ← ext → u_l2_l1 : {h:4/chip} f32 ^node @node:1", "load p_b_l1@2 "]; "all layers")]
+#[test_case("sub, layer", "over layer[1..2] (x ; w, u, p)", "  node: layer\n  chip: t\n", &["load u[sub:2=0, layer:3=2, h] ← ext → u_l2_l0 : {h:4} f32 ^ @node:1", "load p_b_l0@1 "]; "some layers")]
+#[test_case("layer, sub", "over layer (x ; w, u, p)", "  chip: h\n", &["load u[layer:3=0, sub:2=0, h] ", "load p_b_l1@0 "]; "layers on all nodes")]
+fn layers_in_layers_that_are_written_out(axes: &str, repeat: &str, lines: &str, has: &[&str]) {
+    let model = format!("dim layer:3, sub:2\n\nparams P:\n  b : {{sub:2, h}}\n\ninner(x, u, b):\n  return x * u + b\n\nstep(x, w, u, p : P):\n  y = repeat inner over sub (x ; u, p.b)\n  return y, y * w\n\nf(x : {{t:4, h:4}}, w : {{layer, h}}, u : {{{axes}, h}}, p : P over layer):\n  y, all = repeat step {repeat}\n  return y + all[layer=2]\n");
+    check_model(&this_test(), &model, NODES, lines, has);
+    // the number of a file is the outer layer, and a loop over the inner ones cannot have that as its round
+    let place = folder(&format!("compile-{}-loops", this_test())).join("f.place.moonlet");
+    for (file, text) in [("f.logical", &model), ("f.topo", &NODES.to_string()), ("f.place", &format!("use f.logical.moonlet\nuse f.topo.moonlet\nplace f on G:\n{lines}"))] {
+        std::fs::write(place.with_file_name(format!("{file}.moonlet")), text).unwrap();
+    }
+    let (code, system, err) = moonlet(&["compile", s(&place), "--loops"]);
+    assert!(code == 0 && !system.contains("load p_b_l1@l") | system.contains("loop l:3") && !system.contains("load p_b_l2"), "{err}{system}");
+}
+
 /// Layers in layers of a weight in a group: the outer layer is the number after `@`, and the inner one is in the name.
 #[test_case("params P:\n  b : {layer:3, sub:2, h}\n", "p : P", "p.b", "p_b"; "a weight with both axes")]
 #[test_case("params P:\n  b : {sub:2, h}\n", "p : P over layer", "p.b", "p_b"; "a group for each outer layer")]

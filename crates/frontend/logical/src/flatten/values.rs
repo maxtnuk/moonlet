@@ -1,6 +1,6 @@
 //! Expressions that make one value.
 
-use super::body::{Body, Claim, Draft, Repeat, Scope, Slot, Wish, Work};
+use super::body::{Body, Claim, Draft, Entry, Repeat, Scope, Slot, Wish, Work};
 use super::value::{same_axes, Made, Tensor, Val};
 use super::{Checker, Reported, Res, MAX_AXES, MAX_DEPTH};
 use crate::error::{shape, some, Problem};
@@ -38,20 +38,14 @@ impl<'a> Checker<'a> {
             let p = Problem::error(pos, format!("this weight has only {axis} {from} to {to}")).help(format!("use it in repeat … over {axis}[{from}..{to}]"));
             return Err(self.report(p, &sc.calls));
         }
-        b.values[t.id].used = true;
-        if let Some(i) = b.input_of.get(&t.id) {
-            b.inputs[*i].whole = true;
-        }
+        b.read(t.id);
         Ok(())
     }
     /// One entry of an axis. That of an input is an input of its own.
     pub(super) fn entry(&mut self, sc: &Scope, b: &mut Body, t: &Tensor, axis: &str, n: usize, pos: Pos) -> Res<Tensor> {
         self.can_divide(sc, pos, t, axis)?;
-        let Some(&i) = b.input_of.get(&t.id) else {
-            if let Some(w) = b.inputs.iter().find(|w| w.entries.values().any(|id| *id == t.id)) {
-                let message = format!("{} is divided along two different axes, {} and {axis}", w.path, w.axis.as_deref().unwrap_or_default());
-                return Err(self.fail(sc, pos, message));
-            }
+        let input = b.input_of.get(&t.id).map(|i| (*i, vec![]));
+        let Some((i, mut part)) = input.or_else(|| b.entry_of.get(&t.id).cloned()) else {
             // of a value that is computed, each layer selects its entry
             self.whole(sc, b, t, pos)?;
             let wish = Some(Wish { name: format!("{}_l{n}", b.values[t.id].wish.name), claim: Claim::Made });
@@ -61,19 +55,34 @@ impl<'a> Checker<'a> {
             return if let Val::Tensor(e) = v { Ok(Tensor { weight: t.weight.clone(), ..e }) } else { Err(Reported) };
         };
         let w = &mut b.inputs[i];
-        if let Some(a) = w.axis.as_ref().filter(|a| *a != axis) {
-            let message = format!("{} is divided along two different axes, {a} and {axis}", w.path);
-            return Err(self.fail(sc, pos, message));
+        if let Some(e) = w.entries.get_mut(&part) {
+            e.divided = true;
         }
-        w.axis = Some(axis.to_string());
+        part.push((axis.to_string(), n));
+        if w.is_direct() {
+            // the same entry, whichever axis comes first
+            let whole = &b.values[w.id].axes;
+            part.sort_by_key(|(a, _)| whole.iter().position(|x| x == a));
+        } else {
+            // the axis that comes first is the number of the file
+            match w.order.get(part.len() - 1) {
+                Some(a) if a != axis => {
+                    let message = format!("{} is divided along two different axes, {a} and {axis}", w.path);
+                    return Err(self.fail(sc, pos, message));
+                }
+                Some(_) => {}
+                None => w.order.push(axis.to_string()),
+            }
+        }
         let mut e = t.clone();
         e.axes.retain(|a| a != axis);
         e.parts.retain(|p| p.0 != axis);
-        e.id = *w.entries.entry(n).or_insert(b.values.len());
+        e.id = w.entries.entry(part.clone()).or_insert(Entry { id: b.values.len(), read: false, divided: false }).id;
         b.values[t.id].used = true;
         if e.id == b.values.len() {
             let wish = Wish { name: format!("{}_l{n}", b.values[t.id].wish.name), claim: Claim::Input };
             b.values.push(Slot { wish, pos: b.values[t.id].pos, axes: e.axes.clone(), elem: t.stored().clone(), used: false, named: false, written: vec![] });
+            b.entry_of.insert(e.id, (i, part));
         }
         Ok(e)
     }

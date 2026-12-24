@@ -104,9 +104,10 @@ impl Writer<'_> {
     fn expression(&self, id: Id) -> Expr {
         let Some(m) = self.made(id) else {
             // an entry of an axis, such as the weights of one layer
-            let Some((axis, index)) = &self.model.origins[&id].entry else { unreachable!("an input follows from nothing") };
-            let value = Box::new(self.written[&self.exprs.get(id).reads[0]].clone());
-            return Expr::new(ExprKind::Entry { value, axis: ident(axis), index: i64::try_from(*index).expect("an axis has fewer entries") });
+            let e = self.exprs.get(id);
+            let Some((axis, index)) = e.selected() else { unreachable!("an input follows from nothing") };
+            let value = Box::new(self.written[&e.reads[0]].clone());
+            return Expr::new(ExprKind::Entry { value, axis: ident(axis), index });
         };
         let read = |k: usize| self.written[&m.reads[k]].clone();
         let one = || Box::new(read(0));

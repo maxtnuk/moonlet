@@ -221,7 +221,7 @@ impl<'a> Checker<'a> {
         let mut given = vec![];
         cur.iter().chain(others).for_each(|v| v.leaves("", &mut |_, t| given.push(t.id)));
         // the inputs of which a repeat in `g` reads single entries
-        let split = |(_, _, parts): &Layer| given.iter().zip(parts).find(|(id, p)| w.body.has_own_files(**id) && p.iter().any(|p| p.is_some())).map(|(id, _)| *id);
+        let split = |(_, _, parts): &Layer| given.iter().zip(parts).find(|(id, p)| w.body.has_own_files(**id) && p.iter().any(|p| !p.is_empty())).map(|(id, _)| *id);
         let joins = |all: &[Tensor]| all.iter().skip(carried).all(|t| !t.axes.contains(&axis) && t.stored().dtype.adds());
         let before = self.before();
         let made = self.function(g, args, inner, carried)?;
@@ -240,7 +240,7 @@ impl<'a> Checker<'a> {
         for (want, t) in cur.iter().zip(&results) {
             self.fits(want, &Val::Tensor(t.clone()), pos, &format!("what {} returns for the next layer", g.name), sc)?;
         }
-        let mut reads = self.given(cur, &vec![vec![None]; carried], pos, w)?;
+        let mut reads = self.given(cur, &vec![vec![Part::new()]; carried], pos, w)?;
         reads.extend(self.given(others, &parts[carried..], pos, w)?);
         let mut made = vec![];
         cur.iter().for_each(|v| v.leaves("", &mut |_, t| made.push((t.axes.clone(), t.stored().clone()))));
@@ -271,13 +271,12 @@ impl<'a> Checker<'a> {
         all.iter().for_each(|v| v.leaves("", &mut |_, t| given.push(t.clone())));
         let mut reads = vec![];
         for (t, part) in given.iter().zip(parts).flat_map(|(t, parts)| parts.iter().map(move |p| (t, p))) {
-            reads.push(match part {
-                None => {
-                    self.whole(w.scope, w.body, t, pos)?;
-                    t.id
-                }
-                Some((axis, n)) => self.entry(w.scope, w.body, t, axis, *n, pos)?.id,
-            });
+            if part.is_empty() {
+                self.whole(w.scope, w.body, t, pos)?;
+            }
+            let entry = part.iter().try_fold(t.clone(), |t, (axis, n)| self.entry(w.scope, w.body, &t, axis, *n, pos))?;
+            w.body.read(entry.id);
+            reads.push(entry.id);
         }
         Ok(reads)
     }

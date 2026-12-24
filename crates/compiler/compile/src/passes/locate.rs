@@ -96,7 +96,7 @@ impl<'a> Locator<'a> {
     /// Knows the inputs that belong to one layer, because the layers were written out one by one.
     fn new(ir: &'a Divided) -> Locator<'a> {
         let inputs = &ir.plan.functions[TOP].values;
-        let layer = |v: ValueId| inputs[v].entry.filter(|(a, _)| ir.plan.divides_layers(*a)).map(|(_, l)| l);
+        let layer = |v: ValueId| inputs[v].entries.iter().find(|(a, _)| ir.plan.divides_layers(*a)).map(|(_, l)| *l);
         let places = inputs.ids().filter_map(|v| Some((v, Place::of_layer(&ir.plan, layer(v)?)))).collect();
         Locator { ir, places, problems: vec![] }
     }

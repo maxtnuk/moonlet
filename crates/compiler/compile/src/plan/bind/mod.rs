@@ -144,16 +144,11 @@ impl<'a> Binder<'a> {
                 let mut axes = |v: &'a Value| v.axes.iter().map(|(a, n)| self.axis(a, n.or(sizes.get(a.as_str()).copied()))).collect::<Result<_, _>>();
                 let whole = i.whole.as_ref().map(|w| Ok::<_, Problem>((w.name.clone(), axes(w)?))).transpose()?;
                 let axes = axes(&i.value)?;
-                let entry = match &i.entry {
-                    Some((a, n)) => Some((self.axis(a, sizes.get(a.as_str()).copied())?, *n)),
-                    None => None,
-                };
-                let own_file = match (&i.whole, &i.entry) {
-                    (Some(w), Some((_, n))) if !i.is_direct() && !i.value.axes.iter().any(|(a, _)| repeated.contains(&(i.value.name.as_str(), a.as_str()))) => Some((w.name.clone(), *n)),
-                    _ => None,
-                };
+                let entries = i.entries.iter().map(|(a, n)| Ok::<_, Problem>((self.axis(a, sizes.get(a.as_str()).copied())?, *n))).collect::<Result<_, _>>()?;
+                let stack = i.value.axes.iter().any(|(a, _)| repeated.contains(&(i.value.name.as_str(), a.as_str())));
+                let own_file = i.own_file().filter(|_| !stack);
                 let elem = i.value.elem.clone();
-                let _: ValueId = values.add(ValueInfo { name: i.value.name.clone(), path: i.path.clone(), direct: i.is_direct(), entry, own_file, whole, axes, elem, own: vec![] });
+                let _: ValueId = values.add(ValueInfo { name: i.value.name.clone(), path: i.path.clone(), direct: i.is_direct(), entries, own_file, whole, axes, elem, own: vec![] });
             }
             for s in &f.steps {
                 let repeated = s.compute.repeats().map(|(_, axis)| axis);

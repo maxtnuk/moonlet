@@ -62,7 +62,7 @@ impl<'a> Linker<'a> {
         let mut entries = vec![];
         let (name, all) = match &info.whole {
             Some((name, all)) if info.direct => {
-                entries.extend(info.entry.map(|(axis, n)| (axis, Layer::Number(n))));
+                entries.extend(info.entries.iter().map(|(axis, n)| (*axis, Layer::Number(*n))));
                 (Name::new(name).expect("a name of the model"), all)
             }
             None if info.direct && stack.is_some() => (local(&self.ir.bodies[TOP].values[v].name).base, &info.axes),

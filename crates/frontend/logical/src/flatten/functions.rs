@@ -100,7 +100,7 @@ impl<'a> Checker<'a> {
                 if id >= carried {
                     b.input_of.insert(id, b.inputs.len());
                 }
-                b.inputs.push(Weight { id, path: path.to_string(), entries: BTreeMap::new(), axis: None, whole: false });
+                b.inputs.push(Weight { id, path: path.to_string(), entries: BTreeMap::new(), order: vec![], whole: false });
                 Ok(Tensor { id, weight: group.then(|| path.rsplit('.').next().unwrap_or(path).to_string()), ..t.clone() })
             })?;
             sc.vars.insert(x.name.to_string(), v);
@@ -128,7 +128,7 @@ impl<'a> Checker<'a> {
         }
         self.done.insert(key);
         let end = g.body.iter().find_map(|s| if let StatementKind::Return { pos, .. } = s.kind { Some(pos) } else { None });
-        let parts = b.inputs.iter().map(|w| w.parts().map(|p| p.map(|(a, n)| (a.clone(), n))).collect()).collect();
+        let parts = b.inputs.iter().map(|w| w.parts().map(|(p, _)| p.to_vec()).collect()).collect();
         self.finish(name.clone(), b, &returned, sc.site(end.unwrap_or_default()));
         Ok((name, returned, parts))
     }
@@ -158,9 +158,8 @@ impl<'a> Checker<'a> {
         let value = |i: usize| Value { name: names[i].clone(), axes: b.values[i].axes.iter().map(|a| (a.clone(), self.sizes.get(a).copied())).collect(), elem: b.values[i].elem.clone() };
         let mut inputs = vec![];
         for w in &b.inputs {
-            for part in w.parts() {
-                let id = part.map_or(w.id, |(_, n)| w.entries[&n]);
-                inputs.push(FlatInput { value: value(id), path: w.path.clone(), entry: part.map(|(a, n)| (a.clone(), n)), whole: part.map(|_| value(w.id)), site: Site { pos: b.values[w.id].pos, ..Site::default() } });
+            for (part, id) in w.parts() {
+                inputs.push(FlatInput { value: value(id), path: w.path.clone(), entries: part.to_vec(), whole: (!part.is_empty()).then(|| value(w.id)), site: Site { pos: b.values[w.id].pos, ..Site::default() } });
             }
         }
         let pick = |ids: &[usize]| -> Vec<String> { ids.iter().map(|i| names[*i].clone()).collect() };
