@@ -20,12 +20,11 @@ mod rows;
 
 pub use measure::{measure, MEASURE, REPEAT};
 
-/// How many runs are measured if nothing else is asked for.
 pub const RUNS: usize = 10;
 
 const WARNING: &str = "These are times of this computer: its CPU and its loopback network. They are not the times of the hardware in the topology.";
 
-/// Measures a system and prints the times; the last line is JSON. `overlap` is the option for devices that compute while they communicate. The results go to the new folder `results`, if there is one.
+/// The last line is JSON. `overlap` is the option for devices that compute while they communicate. `results` is a new folder.
 pub fn run(programs: &Programs, inputs: &Inputs, repeat: usize, overlap: Option<&str>, results: Option<&Path>) -> Result<(), Error> {
     let work = Work::new("time")?;
     let disk = programs.on_disk()?;
@@ -156,13 +155,13 @@ fn report(given: &Given, times: &[Times], (rows, together): (&[TimeRow], &[[f64;
     Ok(())
 }
 
-/// Bytes for people: `2.0 KiB`.
+/// As in `2.0 KiB`.
 fn size(bytes: u64) -> String {
     let (unit, name) = if bytes < 1 << 20 { (10, "KiB") } else { (20, "MiB") };
     format!("{:.1} {name}", bytes as f64 / (1u64 << unit) as f64)
 }
 
-/// Prints a table. The first `left` columns are aligned to the left, the others to the right, but for the last one.
+/// The first `left` columns are aligned to the left, the others to the right, but for the last one.
 fn print<const N: usize>(table: &[[String; N]], left: usize) {
     let width: Vec<_> = (0..N).map(|c| table.iter().map(|r| r[c].chars().count()).max().unwrap_or(0)).collect();
     for r in table {

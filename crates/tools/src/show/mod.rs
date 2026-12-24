@@ -15,22 +15,17 @@ use moonlet_split::{DeviceProgram, Files, DeviceLine, DeviceList, DEVICES, PROGR
 use std::collections::{BTreeMap, HashMap};
 use crate::text::{at, listed, named, size, spans, wrap};
 
-/// How wide the tables are if nothing else is asked for.
 pub const WIDTH: usize = 80;
-/// So many values are named that are in a memory when it is fullest.
 const NAMED: usize = 5;
 
-/// A system and its device programs.
 struct Shown {
-    /// The file that was given.
     file: String,
     system: SystemFile,
     devices: Vec<DeviceLine>,
     programs: BTreeMap<Name, DeviceProgram>,
 }
 
-/// The tables for a system with its device programs: of one device, or of all together. At most `w` wide, if the names allow it. `file` is
-/// for errors and the title.
+/// For all devices together, or for one. At most `w` wide, if the names allow it. `file` is for errors and the title.
 pub fn run(file: &str, files: &Files, device: Option<usize>, w: usize) -> Result<String, Error> {
     let devices = DeviceList::parse(DEVICES, &files[DEVICES])?.devices;
     let mut programs = BTreeMap::new();
@@ -55,8 +50,7 @@ impl Shown {
     }
 }
 
-/// When the lines of a program are done. The key is the loops that a line is in and the line itself, the outermost first. That of a loop has all
-/// lines in it.
+/// The key is the loops that a line is in and the line itself, the outermost first. That of a loop has all lines in it.
 struct Moments(HashMap<Vec<InstrRef>, Vec<FilledLine>>);
 
 impl Moments {
@@ -71,17 +65,17 @@ impl Moments {
         Moments(all)
     }
 
-    /// The first step of a line, or of the lines in a loop.
+    /// For a loop, that of its lines.
     fn first(&self, path: &[InstrRef]) -> usize {
         self.0[path].iter().map(|l| l.first).min().expect("a loop has lines")
     }
 
-    /// How many steps one round of a loop has.
+    /// In one round of a loop.
     fn steps(&self, path: &[InstrRef]) -> usize {
         self.0[path][0].loops[path.len() - 1].steps
     }
 
-    /// The steps with the bytes that are shown for a line, or for round `round` of a loop. They are in round 0 of the loops around it. If the rounds
+    /// The steps whose bytes are shown for a line, or for round `round` of a loop. They are in round 0 of the loops around it. If the rounds
     /// of one overlap, they are in all of them, because nothing overlaps yet when round 0 begins.
     fn shown(&self, path: &[InstrRef], round: Option<usize>) -> Vec<usize> {
         self.0[path].iter().flat_map(|l| {
@@ -106,13 +100,12 @@ fn moment(filled: &Filled, step: usize) -> Option<String> {
     Some(if rounds.is_empty() { line.id.id.to_string() } else { format!("{} in round {}", line.id.id, rounds.join(" and ")) })
 }
 
-/// `train  chip:1`: the program of the system, if it has a name, and where the device is.
+/// As in `train  chip:1`, if the program has a name.
 fn name(d: &DeviceLine, p: &DeviceProgram) -> String {
     let program = p.section.iter().map(|n| n.to_string());
     program.chain(d.coords.iter().map(|c| c.to_string())).collect::<Vec<_>>().join(" ")
 }
 
-/// When most of a memory is used, and what is there.
 fn fullest(u: &Use, filled: &Filled, w: usize) -> Vec<String> {
     let bytes = size(u.bytes.get(u.most).copied().unwrap_or(0));
     let at = moment(filled, u.most).filter(|_| !u.values.is_empty()).map_or(String::new(), |l| format!(", at {l}"));
@@ -132,7 +125,7 @@ fn fullest(u: &Use, filled: &Filled, w: usize) -> Vec<String> {
     wrap("", head.split(' ').map(String::from).chain(listed(words)), 4, w)
 }
 
-/// The values in a memory, with those that differ only in their layer or their round as one: (name, how many, bytes of each).
+/// Values that differ only in their layer or their round are one: (name, how many, bytes of each).
 fn alike(u: &Use) -> Vec<(String, usize, u64)> {
     type Key = (bool, ValueName, u64);
     // each with how many there are, and their layers

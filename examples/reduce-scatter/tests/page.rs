@@ -1,5 +1,3 @@
-//! A page for a plan with an instruction that `moonlet` does not know.
-
 use moonlet::System;
 use moonlet_view::Page;
 

@@ -6,9 +6,8 @@
 //!   device program for `moonlet run --device-program chip=<file>`.
 //! - [`emitters`] does the same for building executables: it writes the loops as Rust source.
 //!
-//! Names and meaning follow `sort` of StableHLO and `top_k` of its companion dialect CHLO. `sort` is ascending; `top_k` gives the largest values, largest first,
-//! and where they were, and of equal values the one with the lower index first. The definition says that the indices are `i32`, whatever
-//! the operand is.
+//! Names and meaning follow `sort` of StableHLO and `top_k` of CHLO. `sort` is ascending; `top_k` gives the largest values, largest first,
+//! and of equal values the one with the lower index first.
 //!
 //! Moonlet has `topk` by now, which does the same but for NaN and −0. `top_k` stays here to show an instruction with several results and a
 //! new axis.
@@ -34,14 +33,13 @@ pub fn backend() -> Kernels {
     all
 }
 
-/// The position of the axis `over` in the operand.
 fn over(op: &Op) -> Result<usize, Reason> {
     let over = op.axis("over")?;
     op.operands()[0].axes.iter().position(|a| a.name == *over).ok_or_else(|| format!("no axis {over}").into())
 }
 
 
-/// Sorts along an axis, ascending. NaN comes last.
+/// Ascending. NaN comes last.
 pub fn sort(x: &Tensor, axis: usize) -> Tensor {
     let n = x.shape()[axis];
     along(x, axis, n, |line| {
@@ -51,7 +49,7 @@ pub fn sort(x: &Tensor, axis: usize) -> Tensor {
     })
 }
 
-/// The `k` largest values along an axis, and their indices.
+/// Largest first, and their indices.
 pub fn top_k(x: &Tensor, axis: usize, k: usize) -> Vec<Tensor> {
     // the sort is stable, so equal values stay in the order of their indices
     let first = |line: &[f64]| {
@@ -64,7 +62,7 @@ pub fn top_k(x: &Tensor, axis: usize, k: usize) -> Vec<Tensor> {
     vec![values, along(x, axis, k, |line| first(line).into_iter().map(|i| i as f64).collect())]
 }
 
-/// Replaces every line along `axis` by the `n` cells that `f` makes of it.
+/// `f` makes `n` cells of every line.
 fn along(x: &Tensor, axis: usize, n: usize, f: impl Fn(&[f64]) -> Vec<f64>) -> Tensor {
     let mut shape = x.shape().to_vec();
     shape[axis] = n;
@@ -85,7 +83,6 @@ pub fn emitters() -> Emitters {
     all
 }
 
-/// The lines along `over`.
 fn lines(s: &Site) -> Result<AxisLines, Reason> {
     Ok(AxisLines::new(&s.inputs[0], over(s.op)?))
 }

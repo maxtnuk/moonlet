@@ -1,5 +1,4 @@
-//! What stops a command: wrong usage, files, and the errors of the libraries. The text of an error contains that of the error
-//! behind it, so only the text is printed.
+//! What stops a command. The text of an error contains that of the error behind it, so only the text is printed.
 
 use moonlet::error::{FilledError, GroupError, ParseError, TopologyError, UnrollError};
 use moonlet::verify::SystemFinding;
@@ -63,7 +62,7 @@ pub enum Error {
     Together { option: &'static str, other: &'static str },
     #[error("there is no pass {name}. There is {}", .known.join(", "))]
     Pass { name: String, known: Vec<String> },
-    /// Which model, topology and placement are meant. It says what to do too.
+    /// It says what to do too.
     #[error("{shown}")]
     Unclear { shown: String },
     #[error(transparent)]
@@ -75,7 +74,6 @@ pub enum Error {
     File { file: String, error: Box<Error> },
     #[error("device {device}: {error}")]
     Device { device: usize, error: Box<Error> },
-    /// Mistakes in a logical file or a placement, each with the line that has it.
     #[error("{shown}")]
     Mistakes { count: usize, shown: String },
 
@@ -157,7 +155,6 @@ pub enum Error {
     Constants(#[from] moonlet_cost::models::ConstantsError),
 }
 
-/// Errors that are too large to be part of every result.
 macro_rules! boxed {
     ($($variant:ident: $error:ty),*) => {
         $(impl From<$error> for Error {
@@ -171,7 +168,6 @@ macro_rules! boxed {
 boxed!(Parse: ParseError, Split: moonlet_split::Error, Compile: moonlet_compile::Failure, Source: moonlet_codegen::Error);
 
 impl Error {
-    /// An error in what a file says.
     pub fn file<E: Into<Error>>(file: &str) -> impl Fn(E) -> Error {
         move |e| Error::File { file: file.to_string(), error: Box::new(e.into()) }
     }

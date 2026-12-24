@@ -32,7 +32,7 @@ fn compile(model: &str, line: &str) -> Result<System, String> {
     }
 }
 
-/// Runs a system with one process per device and returns the whole result, which is also in the folder `results`.
+/// The whole result is also in the folder `results`.
 fn run(name: &str, text: &str, given: &[(&str, &Tensor)]) -> (Tensor, PathBuf) {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&dir);

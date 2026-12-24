@@ -10,7 +10,6 @@ pub const TOP_SOFTMAX: &str = "top_softmax x{*, over} n=number → {*, over} who
 /// The sum over the experts `over` of share · down (silu(gate x) · up x). With the experts or `wide` divided, each device has a part of the sum.
 pub const EXPERTS: &str = "experts share{*, over}, x{*, hid}, gate{over, wide, hid}, up{over, wide, hid}, down{over, hid, wide} → {*, hid} sum over, sum wide, whole hid";
 
-/// The backend of `sort-top-k` with these two.
 pub fn backend() -> Kernels {
     let mut all = sort_top_k::backend();
     let def = |text: &str| text.parse::<OpDef>().expect("the constant is a definition");
@@ -19,7 +18,7 @@ pub fn backend() -> Kernels {
     all
 }
 
-/// Where operand `k` has the axis that the attribute `key` names.
+/// `key` is the attribute that names the axis.
 fn place(op: &Op, k: usize, key: &str) -> Result<usize, Reason> {
     let name = op.axis(key)?;
     op.operands()[k].axes.iter().position(|a| a.name == *name).ok_or_else(|| format!("operand {k} has no axis {name}").into())
@@ -39,7 +38,7 @@ pub fn top_softmax(x: &Tensor, axis: usize, n: usize) -> Tensor {
     y
 }
 
-/// The weights of the experts of this device, each {expert, …} as the definition lists them.
+/// Only the experts of this device, each {expert, …} as the definition lists them.
 pub struct Weights<'a> {
     pub gate: &'a Tensor,
     pub up: &'a Tensor,

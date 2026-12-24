@@ -16,7 +16,6 @@ pub(super) const SET_SHARED: c_int = 8; // CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_
 /// More dynamic shared memory than this has to be asked for.
 pub(super) const PLAIN_SHARED: u32 = 48 << 10;
 
-/// `CUDA_MEMCPY2D`.
 #[repr(C)]
 pub(super) struct Copy2d {
     pub(super) src_x: usize,

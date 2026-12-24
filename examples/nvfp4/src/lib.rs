@@ -75,24 +75,24 @@ impl DType for Nvfp4 {
     }
 }
 
-/// The number of E4M3 with this code, which is below 127.
+/// `code` is below 127.
 fn e4m3(code: u8) -> f64 {
     let (exponent, digits) = (code as i32 >> 3, (code & 7) as f64);
     if exponent == 0 { digits * 2f64.powi(-9) } else { (8.0 + digits) * 2f64.powi(exponent - 10) }
 }
 
-/// The code of the number that is nearest to `x`, which is not below 0. Of two that are equally near, the even code.
+/// `x` is not below 0. Of two numbers that are equally near, the even code.
 fn nearest(x: f64, codes: std::ops::Range<u8>, number: impl Fn(u8) -> f64) -> u8 {
     let far = |code: u8| (number(code) - x).abs();
     codes.min_by(|a, b| far(*a).total_cmp(&far(*b)).then((a % 2).cmp(&(b % 2)))).expect("there are codes")
 }
 
-/// The scale of a value whose largest cell is this one, without its sign.
+/// The largest cell is without its sign.
 fn scale(largest: f64) -> f32 {
     ((largest / (LARGEST.0 * LARGEST.1)) as f32).max(f32::MIN_POSITIVE)
 }
 
-/// The cells of a block as codes, with this scale for all of them.
+/// `scale` is that of all the cells.
 fn cells(x: &[f64; BLOCK], scale: f64) -> [u8; BLOCK] {
     x.map(|x| {
         let code = if scale == 0.0 { 0 } else { nearest(x.abs() / scale, 0..8, |c| CELLS[c as usize]) };
@@ -105,7 +105,6 @@ fn number(code: u8, scale: f64) -> f64 {
     if code & 8 == 0 { x } else { -x }
 }
 
-/// The code of the scale of a block, and its cells.
 fn block(x: &[f64; BLOCK], whole: f64) -> (u8, [u8; BLOCK]) {
     let with = |code: u8| (code, cells(x, e4m3(code) * whole));
     let exact = |(code, cells): &(u8, [u8; BLOCK])| x.iter().zip(cells).all(|(x, c)| number(*c, e4m3(*code) * whole) == *x);
@@ -119,7 +118,6 @@ fn block(x: &[f64; BLOCK], whole: f64) -> (u8, [u8; BLOCK]) {
     others.into_iter().find(exact).unwrap_or(first)
 }
 
-/// The places of the cells of each block, for blocks along this axis.
 fn blocks(shape: &[usize], along: Option<usize>) -> Result<impl Iterator<Item = [usize; BLOCK]> + use<>, CodecError> {
     let along = along.filter(|a| shape.get(*a).is_some_and(|n| n.is_multiple_of(BLOCK)));
     let along = along.ok_or_else(|| CodecError::Other(format!("nvfp4 needs an axis whose entries make blocks of {BLOCK}, but the shape is {shape:?}")))?;

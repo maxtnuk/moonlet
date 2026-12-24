@@ -23,7 +23,6 @@ fn read(p: &Path) -> String {
     std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
 }
 
-/// The files in a folder, and in those below, whose names end like this.
 fn files(dir: &Path, ends: &[&str]) -> Vec<PathBuf> {
     let mut all = vec![];
     for p in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
@@ -38,7 +37,7 @@ fn files(dir: &Path, ends: &[&str]) -> Vec<PathBuf> {
     all
 }
 
-/// The pages with the folder in which their commands start.
+/// Each with the folder in which its commands start.
 fn pages() -> Vec<(PathBuf, PathBuf)> {
     let root = root();
     let docs = files(&root.join("docs"), &[".md"]);
@@ -85,7 +84,7 @@ fn steady(script: &str, output: &str) -> String {
     output.lines().map(line).collect::<Vec<_>>().join("\n")
 }
 
-/// Runs all commands of a page in one shell, in a new folder that has the same files as `start`.
+/// All in one shell, in a new folder that has the same files as `start`.
 fn run(name: &str, start: &Path, scripts: &[&str]) -> Vec<String> {
     let dir = folder(name);
     let printed = run_in(&dir, start, scripts);
@@ -158,7 +157,6 @@ fn every_command_has_a_page() {
     assert_eq!(there, now);
 }
 
-/// The names that `moonlet --help` lists.
 fn commands_now() -> Vec<String> {
     common::moonlet(&["--help"]).1.lines().filter_map(|l| l.strip_prefix("  ")?.split(' ').next().map(String::from)).collect()
 }
@@ -185,7 +183,7 @@ fn what_counts_as_a_word() {
     assert_eq!(words("# One two\n\nthree [four five](a/b.md#c d) - six\n```text\nno no\n```\n| no | no |\nseven"), 7);
 }
 
-/// The code blocks of a page that quote a file: those in Rust, and those without a language.
+/// Those in Rust, and those without a language.
 fn quotes(text: &str) -> Vec<&str> {
     text.split("```").skip(1).step_by(2).filter_map(|b| b.strip_prefix("rust\n").or(b.strip_prefix('\n'))).collect()
 }
@@ -203,19 +201,19 @@ fn quotes_are_in_the_examples() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// The words of a line, without brackets, commas and backticks.
+/// Without brackets, commas and backticks.
 fn terms(line: &str) -> Vec<&str> {
     line.split(|c: char| c.is_whitespace() || "(){}[],`".contains(c)).map(|w| w.trim_matches(':')).filter(|w| !w.is_empty()).collect()
 }
 
-/// What a picture quotes: its texts in the class `m`, without the tags in them.
+/// The texts in the class `m`, without the tags in them.
 fn quoted(svg: &str) -> Vec<String> {
     let texts = svg.split("<text ").skip(1).map(|t| t.split("</text>").next().unwrap().split_once('>').unwrap());
     let quotes = texts.filter(|(tag, _)| tag.split("class=\"").nth(1).is_some_and(|c| c.split('"').next().unwrap().split(' ').any(|c| c == "m")));
     quotes.map(|(_, t)| t.split('<').map(|p| p.split_once('>').map_or(p, |p| p.1)).collect::<String>().replace("&gt;", ">").replace("&lt;", "<").replace("&amp;", "&")).collect()
 }
 
-/// The texts of a picture that are on no line of its sources, where a line needs to have all words of a text.
+/// A line needs to have all words of a text.
 fn not_there(svg: &str, sources: &str) -> Vec<String> {
     let lines: Vec<Vec<&str>> = sources.lines().map(terms).collect();
     quoted(svg).into_iter().filter(|q| !lines.iter().any(|l| terms(q).iter().all(|w| l.contains(w)))).collect()
@@ -295,7 +293,7 @@ impl Shown {
         }
     }
 
-    /// The lines that run at a moment such as `step 2` or `3.2 µs`.
+    /// A moment such as `step 2` or `3.2 µs`.
     fn at(&self, moment: &str) -> Vec<&str> {
         let t = match (moment.strip_prefix("step "), moment.split_once(' ')) {
             (Some(n), _) if self.steps => n.parse::<f64>().unwrap() - 0.5,
@@ -306,14 +304,14 @@ impl Shown {
     }
 }
 
-/// A text in bold that is a moment, by the same rule as in `pages.py`.
+/// By the same rule as in `pages.py`.
 fn is_moment(bold: &str) -> bool {
     let number = |n: &str| n.split('.').count() <= 2 && n.split('.').all(|d| !d.is_empty() && d.chars().all(|c| c.is_ascii_digit()));
     bold.strip_prefix("step ").is_some_and(|n| !n.contains('.') && number(n)) || bold.split_once(' ').is_some_and(|(n, unit)| ["s", "ms", "µs"].contains(&unit) && number(n))
 }
 
-/// What is wrong in the points of a text about the moments of a page. All that a point has in backticks has to be in a line that runs at one of
-/// its moments, and something runs at each of them that the point names. If a point says that somebody waits, a plan computes nothing then.
+/// All that a point has in backticks has to be in a line that runs at one of its moments, and something runs at each of them that the point
+/// names. If a point says that somebody waits, a plan computes nothing then.
 fn wrong_moments(text: &str, page: &[Shown]) -> Vec<String> {
     let mut wrong = vec![];
     for point in text.split("```").step_by(2).flat_map(str::lines) {
@@ -364,7 +362,6 @@ fn moments_are_those_of_the_pages() {
     assert!(many > 10 && all.len() == many, "each page has a name of its own: {all:?}");
 }
 
-/// The pages in a folder, and not in those below.
 fn files_here(dir: &Path) -> Vec<PathBuf> {
     std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "html")).collect()
 }
@@ -500,7 +497,7 @@ fn called(line: &str, page: bool, now: &[String]) -> Vec<Vec<String>> {
     all
 }
 
-/// Whether the tool says that this is gone. It never does anything else than print, because of `--help`.
+/// `--help`, so that it never does anything else than print.
 fn gone(call: &[String]) -> bool {
     let args: Vec<&str> = call.iter().map(|a| a.as_str()).chain(["--help"]).collect();
     common::moonlet(&args).2.contains(" any more. Use ")

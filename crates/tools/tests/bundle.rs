@@ -13,7 +13,7 @@ const RACK: &str = "level core device\nlevel board = core × 2  bus bw=30\nlevel
 const ON_CHIPS: &str = "place mlp on G:\n  chip: ffn\n";
 const ON_RACK: &str = "place mlp on G:\n  board: tok\n  core: ffn\n";
 
-/// A folder `b` with these files, and the folder that it is in.
+/// The folder is `b`. Returns the one that it is in.
 fn put(files: &[&str]) -> PathBuf {
     let dir = folder(&common::this_test());
     std::fs::create_dir(dir.join("b")).unwrap();
@@ -37,7 +37,6 @@ fn moonlet(dir: &Path, line: &str) -> (i32, String, String) {
     output(tool(&line.split(' ').collect::<Vec<_>>()).current_dir(dir))
 }
 
-/// The commands that a message gives.
 fn commands(message: &str) -> Vec<&str> {
     message.lines().filter_map(|l| l.strip_prefix("  moonlet ")).collect()
 }
@@ -82,7 +81,7 @@ fn the_folder_in_which_one_is() {
     assert_eq!((code, out.as_str(), err.as_str()), (0, "output/rack.system.moonlet\n", ".: model mlp, topology rack, placement rack\n"));
 }
 
-/// What is said, and the command that it gives, which has to work.
+/// The command in the message has to work.
 #[test_case(TWO, "b", &["b: there are 2 topologies and 2 placements\n", "\n  topology    chips, rack\n  placement   ffn    fits chips\n              rack   fits rack\n"], "compile b --topo chips --place ffn"; "several")]
 #[test_case(TWO, "b --place rack", &["b: there are 2 topologies\n"], "compile b --topo rack --place rack"; "the name of the placement does not decide")]
 #[test_case(TWO, "--loops b --topo rack -o x", &["b: there are 2 placements\n"], "compile --loops b --topo rack --place rack -o x"; "other options stay")]
@@ -132,7 +131,7 @@ fn an_empty_folder_can_be_filled() {
     assert!(err.starts_with("b: there is no topology\n") && err.matches(", for example ").count() == 1 && err.contains(names[1]), "{err}");
 }
 
-/// After the names are changed as it says, the folder compiles.
+/// The names are changed as the message says.
 #[test]
 fn wrong_ends_of_names() {
     let dir = put(&["mlp.logical", "chips.topology.moonlet", "ffn.place.moonlet.txt"]);

@@ -32,7 +32,7 @@ fn functions(model: &str) -> Vec<&str> {
     heads.filter(|l| l.contains(" : ")).map(|l| l.split('(').next().unwrap()).collect()
 }
 
-/// Python with PyTorch, if there is one.
+/// `None` without PyTorch.
 fn python(args: &[&str]) -> Option<(bool, String)> {
     if !python_has("torch, numpy") {
         eprintln!("not run, python3 has no PyTorch");
@@ -78,7 +78,7 @@ fn every_pair_is_the_same_in_pytorch() {
     }
 }
 
-/// The list of those that `moonlet follow` does not recognise is in the script.
+/// The script has the list of those that `moonlet follow` does not recognise.
 #[test]
 fn follow_says_of_the_pairs_what_it_said_before() {
     let (follows, page) = (root().join("crates/tools/tests/skill/follows.py"), skill().join("operations.md"));

@@ -5,7 +5,6 @@ use crate::text::and;
 use moonlet::near;
 use thiserror::Error;
 
-/// A file that can be picked.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Entry {
     /// Without the end that says what it is.
@@ -13,11 +12,9 @@ pub struct Entry {
     pub path: String,
 }
 
-/// The files that there are, in the order of their names.
 #[derive(Debug, Clone, Default)]
 pub struct Pool([Vec<Entry>; 3]);
 
-/// The names after `--topo` and `--place`.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Wanted<'a> {
     pub topology: Option<&'a str>,
@@ -41,7 +38,7 @@ pub enum Lack {
 }
 
 impl<'a> Wanted<'a> {
-    /// The name that is asked for. Somebody can also write the whole name of the file.
+    /// Somebody can also write the whole name of the file.
     pub fn of(&self, part: Part) -> Option<&'a str> {
         let name = match part {
             Part::Model => None,
@@ -57,7 +54,7 @@ impl Pool {
         &self.0[part as usize]
     }
 
-    /// Adds a file if the end of its name says that it is one of the three.
+    /// Only if the end of its name says that it is one of the three.
     pub fn add(&mut self, path: &str) {
         let file = path.rsplit('/').next().unwrap_or(path);
         if let Some((part, name)) = Part::of(file) {
@@ -86,7 +83,7 @@ impl Pool {
         open
     }
 
-    /// The only one of each part, or the one that was asked for. Everything that is not clear is told at once.
+    /// Everything that is not clear is told at once.
     pub fn pick(&self, wanted: Wanted) -> Result<Picked, Vec<Lack>> {
         let (mut lacks, mut several) = (vec![], vec![]);
         let missing = self.missing();

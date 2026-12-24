@@ -1,9 +1,5 @@
-//! Lists of things as one text, and sizes.
-
 use std::fmt::Display;
 
-/// All of them, with `by` between two.
-///
 /// ```
 /// assert_eq!(moonlet_utils::text::join([4, 2, 8], " × "), "4 × 2 × 8");
 /// ```

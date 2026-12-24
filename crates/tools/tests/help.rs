@@ -1,11 +1,8 @@
-//! `moonlet --help`, and what it says when it is called in a wrong way.
-
 mod common;
 
 use common::moonlet;
 use test_case::test_case;
 
-/// The commands that `moonlet --help` lists.
 fn commands() -> Vec<String> {
     let (code, out, err) = moonlet(&["--help"]);
     assert!(code == 0 && err.is_empty(), "{err}");

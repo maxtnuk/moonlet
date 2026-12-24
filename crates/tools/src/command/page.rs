@@ -1,5 +1,3 @@
-//! `moonlet show --html`: one page for one plan, or for several plans of the same model.
-
 use super::args::Args;
 use super::kind::Kind;
 use super::show::{system_text, CONSTANTS, HTML, TIMES};
@@ -13,16 +11,14 @@ use moonlet_cost::Loaded;
 use moonlet_view::{side_by_side, Page};
 use std::path::Path;
 
-/// How wide the reasons for a communication are on a page.
+/// So that the reasons for a communication fit into the page.
 const WIDTH: usize = 58;
 
-/// One plan of the page.
 struct Shown {
-    /// What it is called on the page.
     name: String,
     text: String,
     system: System,
-    /// What it was made from, if that is known.
+    /// `None` if nobody said what the plan was made from.
     sources: Option<Sources>,
 }
 
@@ -30,7 +26,7 @@ fn usage<T>(why: String) -> Result<T, Error> {
     Err(Error::Usage { why })
 }
 
-/// Writes the page. `false` if a plan or a model is wrong, which is printed.
+/// `false` if a plan or a model is wrong, which is printed.
 pub fn write(command: &'static str, a: &Args) -> Result<bool, Error> {
     let (out, given) = (a.need(HTML)?, a.some("plan or folder")?);
     if let Some(o) = a.options().find(|o| ![HTML, CONSTANTS, TIMES, FROM, TOPOLOGY, PLACEMENT].contains(o)) {
@@ -72,7 +68,7 @@ pub fn write(command: &'static str, a: &Args) -> Result<bool, Error> {
     Ok(true)
 }
 
-/// How many plans the names in a folder are for. An option that is there once is for all of them.
+/// An option that is there once is for all plans.
 fn several(a: &Args) -> Result<usize, Error> {
     match [TOPOLOGY, PLACEMENT].map(|o| a.all(o).len()) {
         [t, p] if t > 1 && p > 1 && t != p => usage(format!("{TOPOLOGY} is there {t} times and {PLACEMENT} {p} times: give one of them once, or both for every plan")),
@@ -101,7 +97,7 @@ fn plans<'a>(command: &'static str, a: &Args, given: impl ExactSizeIterator<Item
     Ok(Some(all))
 }
 
-/// The plans of a folder, which are compiled and not written.
+/// They are compiled and not written.
 fn compiled(command: &'static str, a: &Args, folder: &str) -> Result<Option<Vec<Shown>>, Error> {
     if a.given(FROM) {
         return usage(format!("{FROM} is for a plan, and {folder} is compiled"));
@@ -112,7 +108,7 @@ fn compiled(command: &'static str, a: &Args, folder: &str) -> Result<Option<Vec<
         let sources = Call { command, args: &args, paths: vec![folder] }.sources()?;
         let Some(system) = or_print(sources.system()) else { return Ok(None) };
         let file = |name: &str| Path::new(name).file_name().map_or(String::new(), |f| f.to_string_lossy().split('.').next().unwrap_or_default().to_string());
-        // what makes this plan another one than those next to it
+        // only what makes this plan another one than those next to it
         let of = [&sources.file.name, &sources.topology.name].into_iter().zip([PLACEMENT, TOPOLOGY]).filter(|(_, o)| *o == PLACEMENT && a.all(TOPOLOGY).len() < 2 || a.all(o).len() > 1);
         let name = format!("{}/{}", folder.trim_end_matches('/'), of.map(|(f, _)| file(f)).collect::<Vec<_>>().join("-"));
         all.push(Shown { name, text: system.to_string(), system, sources: Some(sources) });

@@ -28,13 +28,12 @@ impl Kind {
         ends.into_iter().find(|(end, _)| file.ends_with(end)).map(|(_, k)| k).ok_or_else(|| Error::Kind { file: name.to_string(), right: misnamed(&file[1..]).flatten() })
     }
 
-    /// An error if the kind is none of these. `wanted` is what they are called.
+    /// `wanted` is what these kinds are called.
     pub fn one_of(name: &str, these: &[Kind], wanted: &'static str) -> Result<Kind, Error> {
         let kind = Kind::of(name)?;
         if these.contains(&kind) { Ok(kind) } else { Err(Error::OtherKind { file: name.to_string(), kind: kind.name(), wanted }) }
     }
 
-    /// An error if this is neither a system file nor a folder of `split`.
     pub fn system(name: &str) -> Result<Kind, Error> {
         Kind::one_of(name, &[Kind::System, Kind::Folder], "a plan or a folder of split")
     }

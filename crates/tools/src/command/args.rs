@@ -1,15 +1,12 @@
-//! What a command can be told, and what it was told.
-
 use crate::error::Error;
 use crate::show;
 use crate::trial::Inputs;
 use std::collections::BTreeMap;
 
-/// An option of a command.
 #[derive(Debug, Clone, Copy)]
 pub struct Opt {
     pub name: &'static str,
-    /// What comes after it. `None` if nothing does.
+    /// The name of the value in the usage.
     pub value: Option<&'static str>,
     pub about: &'static str,
     /// It can be given several times.
@@ -33,10 +30,8 @@ impl Opt {
     }
 }
 
-/// The options that were given, and the rest.
 #[derive(Debug, Default, Clone)]
 pub struct Args {
-    /// Options with a value.
     pub named: BTreeMap<String, String>,
     flags: Vec<String>,
     many: BTreeMap<String, Vec<String>>,
@@ -45,7 +40,7 @@ pub struct Args {
     pub words: Vec<Word>,
 }
 
-/// One thing that was given: an option with what comes after it, or something without an option.
+/// An option with what comes after it, or something without an option.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Word {
     pub option: Option<String>,
@@ -86,12 +81,12 @@ impl Args {
         Ok(a)
     }
 
-    /// The value of an option. Of one that can be given several times, only if it was given once.
+    /// `None` too if the option was given several times.
     pub fn get(&self, option: &str) -> Option<&str> {
         self.named.get(option).or(if let [one] = self.all(option) { Some(one) } else { None }).map(|v| v.as_str())
     }
 
-    /// The same, but of these options only what was given for number `k` of several things. What was given once is for all of them.
+    /// For number `k` of several things: of these options only what was given for it. What was given once is for all of them.
     pub fn number(&self, options: &[&str], k: usize) -> Args {
         let mut a = self.clone();
         for o in options.iter().filter(|o| self.all(o).len() > 1) {
@@ -110,12 +105,11 @@ impl Args {
         self.flags.iter().any(|f| f == flag)
     }
 
-    /// The values of an option that can be given several times.
+    /// For an option that can be given several times.
     pub fn all(&self, option: &str) -> &[String] {
         self.many.get(option).map_or(&[], |v| v)
     }
 
-    /// Whether an option was given, of any kind.
     pub fn given(&self, option: &str) -> bool {
         self.named.contains_key(option) || self.many.contains_key(option) || self.has(option)
     }
@@ -136,7 +130,6 @@ impl Args {
         if self.rest.len() > 1 { self.files([file, second]).map(|[f, s]| (f, Some(s))) } else { self.files([file]).map(|[f]| (f, None)) }
     }
 
-    /// The options that were given.
     pub fn options(&self) -> impl Iterator<Item = &str> {
         self.named.keys().chain(self.many.keys()).chain(&self.flags).map(|o| o.as_str())
     }
@@ -151,7 +144,6 @@ impl Args {
         self.get("--width").map_or(Ok(show::WIDTH), |n| n.parse().map_err(|_| Error::Width { given: n.to_string() }))
     }
 
-    /// Either the folder of `--inputs` or the seeds of `--random`.
     pub fn inputs(&self) -> Result<Inputs, Error> {
         match (self.get("--inputs"), self.get("--random")) {
             (Some(folder), None) => Ok(Inputs::Folder(folder.into())),

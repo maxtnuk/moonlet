@@ -65,12 +65,11 @@ program train on chip[0..3]
   return y
 ";
 
-/// Compiles the model once and splits it.
 fn parts(name: &str, model: &str, topology: &str, lines: &str) -> PathBuf {
     parts_of(name, model, "f", topology, lines)
 }
 
-/// The same for one of several functions.
+/// `function` is one of several in the model.
 fn parts_of(name: &str, model: &str, function: &str, topology: &str, lines: &str) -> PathBuf {
     let dir = folder(&format!("bounds-{name}"));
     std::fs::write(dir.join("f.logical.moonlet"), model).unwrap();
@@ -84,13 +83,13 @@ fn parts_of(name: &str, model: &str, function: &str, topology: &str, lines: &str
     dir
 }
 
-/// Builds the executables of `parts`. The compiler must have nothing to say.
+/// The compiler must have nothing to say.
 fn build(dir: &Path) {
     let (code, _, err) = moonlet(&["build", s(&dir.join("parts")), "-o", s(&dir.join("built"))]);
     assert_eq!((code, err.as_str()), (0, ""));
 }
 
-/// Runs the interpreter and the executables. The files that they write must be the same.
+/// The files that the interpreter and the executables write must be the same.
 fn runs(dir: &Path, inputs: &Path, name: &str) -> PathBuf {
     let made = ["out", "built-out"].map(|out| dir.join(format!("{out}{name}")));
     let built = dir.join("built");
@@ -107,7 +106,6 @@ fn runs(dir: &Path, inputs: &Path, name: &str) -> PathBuf {
     made.into_iter().next().unwrap()
 }
 
-/// Numbers that differ from cell to cell.
 fn cells(seed: usize, shape: &[usize]) -> Vec<f64> {
     (0..shape.iter().product()).map(|k: usize| ((k * 7 + seed * 5) % 11) as f64 / 4.0 - 1.0).collect()
 }
@@ -126,7 +124,7 @@ fn product(x: &[f64], w: &[f64], columns: usize) -> Vec<f64> {
     (0..x.len() / inner * columns).map(|n| (0..inner).map(|k| x[n / columns * inner + k] * w[k * columns + n % columns]).sum()).collect()
 }
 
-/// The result, computed here for n entries.
+/// Computed here, for n entries.
 fn expected(model: &str, n: usize) -> (Vec<usize>, Vec<f64>) {
     let (x, w, y) = (cells(0, &[n, 4]), cells(1, &[4, 3]), cells(2, &[n, 2]));
     let a: Vec<f64> = product(&x, &w, 3).into_iter().map(|v| v / (1.0 + (-v).exp())).collect();
@@ -155,7 +153,7 @@ fn a_norm_in_parts(name: &str, topology: &str, lines: &str) {
     }
 }
 
-/// Rows of a table whose number is known when the program starts, as in a cache with room for as many as there are.
+/// The number of rows is known when the program starts, as in a cache with room for as many as there are.
 #[test_case("read", "c[ctx=slot]", ONE, ""; "read")]
 #[test_case("read-parts", "c[ctx=slot]", FOUR, "  chip: ctx\n"; "read in parts")]
 #[test_case("write", "c[ctx=slot <- k]", ONE, ""; "written")]
@@ -500,7 +498,7 @@ fn executables_meet_interpreted_devices() {
     }
 }
 
-/// Commands that need a number say so.
+/// The commands that need a number.
 #[test]
 fn not_yet() {
     let dir = parts("not-yet", KEPT, FOUR, "  chip: tok\n");

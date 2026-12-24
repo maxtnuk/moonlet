@@ -34,7 +34,7 @@ fn from_one_run(json: &str) {
     assert!(!last.is_empty() && first >= 0.0, "{json}");
 }
 
-/// What stands after the first `key` that comes after `start`, up to a comma or bracket.
+/// Up to a comma or bracket: what stands after the first `key` that comes after `start`.
 #[track_caller]
 fn field<'a>(json: &'a str, start: &str, key: &str) -> &'a str {
     let rest = json.split_once(start).unwrap_or_else(|| panic!("{start}: {json}")).1;

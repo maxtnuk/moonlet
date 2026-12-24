@@ -1,5 +1,3 @@
-//! `moonlet follow`.
-
 use crate::bundle::compiled_first;
 use crate::error::Error;
 use crate::trial::format;
@@ -14,7 +12,7 @@ use std::cell::OnceCell;
 use std::collections::BTreeSet;
 use std::path::Path;
 
-/// The end of the names of the logs: `rank0.log`.
+/// As in `rank0.log`.
 const LOG: &str = ".log";
 
 pub struct Follow;
@@ -92,13 +90,12 @@ The logs are written by moonlet.torch of the Python package. The exit code is 0 
 /// The only answer with exit code 0. With a condition, a rank that cut the wrong piece of a weight would pass.
 const MATCHES: &str = "matches";
 
-/// What is said if the log has a place for every piece.
+/// Said if the log has a place for every piece.
 const COMPARE: &str = "the log says which cells each rank should have, and not what is in them. --inputs compares them";
 
-/// So many inputs are named in the note.
 const NAMED: usize = 5;
 
-/// What is said if the log leaves open which cells some of the inputs have.
+/// Said if the log leaves open which cells some of the inputs have.
 fn taken(inputs: &[Input]) -> Option<String> {
     let open: BTreeSet<&str> = inputs.iter().filter(|i| !i.said).map(|i| i.name.as_str()).collect();
     let more = if open.len() > NAMED { format!(" and {} more", open.len() - NAMED) } else { String::new() };
@@ -106,7 +103,6 @@ fn taken(inputs: &[Input]) -> Option<String> {
     (!open.is_empty()).then(|| format!("the run does not say which cells of {names}{more} each rank has, and they are taken for those of the plan. --inputs compares them"))
 }
 
-/// An answer, with what was found about the cells of the inputs.
 fn with(answer: Answer, cells: Vec<Finding>) -> Answer {
     let before = match answer {
         Answer::Matches(_) | Answer::MatchesIf(..) if !cells.is_empty() => vec![],
@@ -121,18 +117,16 @@ fn with(answer: Answer, cells: Vec<Finding>) -> Answer {
     if different { Answer::Different(all) } else { Answer::Unclear(all) }
 }
 
-/// The files of the whole inputs.
 struct Whole<'a> {
     folder: &'a Path,
-    /// The name and the text of the system.
     file: &'a str,
     text: &'a str,
-    /// Its programs, once a file needs them.
+    /// Empty until a file needs them.
     parts: OnceCell<Parts>,
 }
 
 impl Whole<'_> {
-    /// The shape of the file of an input. As for `moonlet run`, it can have the padding that the program gives it, if that is 0.
+    /// As for `moonlet run`, the file can have the padding that the program gives the input, if that is 0.
     fn shape(&self, i: &Input) -> Result<Vec<usize>, Error> {
         // `whole_shape` counts the padding of a piece that has some
         let shape: Vec<usize> = i.whole.axes.iter().map(|a| a.size.actual()).zip(whole_shape(&i.whole)?).map(|(n, all)| n.unwrap_or(all)).collect();
@@ -151,7 +145,7 @@ impl Whole<'_> {
     }
 }
 
-/// Compares the cells that a rank had with those of the file of the whole input. They must be equal, also in the last digit.
+/// The cells that a rank had must be those of the file, also in the last digit.
 fn cells(i: &Input, whole: &Whole, logs: &Path) -> Result<Option<Finding>, Error> {
     let finding = |sure, text| Ok(Some(Finding { sure, ranks: vec![i.rank], place: String::new(), text }));
     let had = logs.join(format!("rank{}.{}.npy", i.rank, i.name));
@@ -187,7 +181,7 @@ fn cells(i: &Input, whole: &Whole, logs: &Path) -> Result<Option<Finding>, Error
     finding(true, text)
 }
 
-/// The cells of a tensor in the order of axes that has these `sizes`; `order` says in which order the tensor has them.
+/// In the order of axes that has these `sizes`; `order` says in which order the tensor has them.
 fn in_order(x: &[f64], order: &[usize], sizes: &[usize]) -> Vec<f64> {
     let mut steps = vec![0; sizes.len()];
     let mut step = 1;
@@ -205,7 +199,6 @@ fn in_order(x: &[f64], order: &[usize], sizes: &[usize]) -> Vec<f64> {
     }).collect()
 }
 
-/// Name and text of every log in a folder.
 fn logs(folder: &Path) -> Result<Vec<(String, String)>, Error> {
     let mut all = vec![];
     for entry in std::fs::read_dir(folder).map_err(Error::io(folder))? {

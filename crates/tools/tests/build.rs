@@ -1,5 +1,3 @@
-//! `moonlet build`: executables made from device programs do the same as the interpreter.
-
 mod common;
 
 use common::*;
@@ -224,7 +222,7 @@ impl Case {
         s(&self.dir.join(f)).to_string()
     }
 
-    /// Builds the executables with the command. The compiler must have nothing to say.
+    /// The compiler must have nothing to say.
     fn build(&self) -> String {
         let built = self.path("built");
         let (code, out, err) = moonlet(&["build", s(&self.parts), "-o", &built]);
@@ -232,7 +230,6 @@ impl Case {
         built
     }
 
-    /// Runs all devices, and gives the files of the results.
     fn run(&self, results: &str, more: &[&str]) -> Result<BTreeMap<String, Vec<u8>>, String> {
         let results = self.path(results);
         let args = [&["run", s(&self.parts), "--inputs", s(&self.inputs), "--results", &results, "--timeout", PATIENCE], more].concat();
@@ -250,7 +247,6 @@ impl Case {
         compare(&y, &self.matrices, factors)
     }
 
-    /// The command for one device: its executable, or the interpreter.
     fn device(&self, device: usize, built: bool, results: &str) -> Command {
         let mut c = if built {
             let plan = std::fs::read_to_string(self.parts.join("devices.txt")).unwrap();
@@ -298,7 +294,7 @@ fn executables_give_the_same_bits_as_the_interpreter() {
 
 const ROWS: [f64; 12] = [4.0, 0.0, 2.0, 2.0, 1.0, 3.0, 4.0, 0.0, 0.0, 3.0, 1.0, 4.0];
 
-/// Writes ids in the place of what a case has.
+/// In the place of the ids that a case has.
 fn put_ids(c: &Case, shape: &[usize], ids: &[f64]) {
     put(c, "ids", shape, ids);
 }
@@ -673,7 +669,6 @@ fn other_memories_are_imitated() {
     assert!(want == bytes(&with_parts, "d", &["--device-program", &format!("core={MOONLET}")], ""));
 }
 
-/// `build` and `run` split a system file themselves, and leave nothing behind.
 #[test]
 fn a_system_file_needs_no_split() {
     let _g = alone();

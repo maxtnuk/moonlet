@@ -1,4 +1,4 @@
-//! The command `moonlet`. What it can do is the table [`command::GROUPS`]; `moonlet --help` prints it.
+//! The command `moonlet`. What it can do is the table [`command::GROUPS`].
 //!
 //! The exit code is 1 if a rule is broken or a text cannot be read, and 2 for wrong usage or file errors. It is the same if the reader of the
 //! output closes it early, as `head -1` does.
@@ -24,7 +24,7 @@ fn read(p: impl AsRef<Path>) -> Result<String, Error> {
     std::fs::read_to_string(&p).map_err(Error::io(p.as_ref()))
 }
 
-/// A mistake in the content is printed and gives exit code 1.
+/// `None` for a mistake in the content, which is printed and gives exit code 1.
 fn or_print<T>(r: Result<T, Error>) -> Option<T> {
     r.map_err(|e| eprintln!("{e}")).ok()
 }

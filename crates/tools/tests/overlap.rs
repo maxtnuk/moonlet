@@ -19,7 +19,7 @@ use wires::{Wire, Wires};
 
 type Pieces = Vec<Result<Vec<Tensor>, Reason>>;
 
-/// Runs every program on a thread, `runs` times with the same lanes, and gives the results of the last run.
+/// `runs` times with the same lanes. Gives the results of the last run.
 fn overlapped(programs: &[DeviceProgram], backend: &(dyn Device + Sync), inputs: &Path, runs: usize) -> Pieces {
     on_threads(programs, |device, connect| over(&programs[device], device, backend, inputs, &mut connect()?, runs))
 }
@@ -33,7 +33,6 @@ fn over(program: &DeviceProgram, device: usize, backend: &dyn Device, inputs: &P
     Ok(ready.overlapped(net, &lanes, &mut ())?)
 }
 
-/// Devices that are joined by [`Wires`].
 fn on_wires(programs: &[DeviceProgram], wires: &Wires, f: impl Fn(usize, &mut Wire) -> Result<Vec<Tensor>, Reason> + Sync) -> Pieces {
     std::thread::scope(|s| {
         let f = &f;
@@ -50,11 +49,11 @@ fn same(want: &Pieces, got: &Pieces, what: &str) {
     }
 }
 
-/// A plan for 2 × 2 devices with two kinds of links. All values have the axes a and b or only b, and every device has the whole ones.
+/// For 2 × 2 devices with two kinds of links. All values have the axes a and b or only b, and every device has the whole ones.
 struct Plan {
     random: Random,
     lines: Vec<(String, String, Vec<usize>)>,
-    /// The names of the whole values, with the line that makes each: those with a and b, and those with b.
+    /// Each with the line that makes it: those with a and b, and those with b.
     whole: [Vec<(String, usize)>; 2],
     /// Of how many kinds the lines are: 9, or 6 without loops.
     kinds: usize,
@@ -133,7 +132,7 @@ impl Plan {
         self.whole[0].push((format!("v{n}"), made));
     }
 
-    /// The text of the plan. The lines of each binary are in a random order that `after` allows.
+    /// The lines of each binary are in a random order that `after` allows.
     fn text(mut self) -> String {
         let name = |k: usize| format!("{}:l{k}", self.lines[k].0);
         let mut order: Vec<usize> = vec![];

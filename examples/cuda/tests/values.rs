@@ -37,7 +37,7 @@ impl Transport for Nobody {
     fn stop(&mut self, _: &str) {}
 }
 
-/// A program for one device: loads `a`, `b`, … of these types, and then these lines. The result is `y`.
+/// Loads `a`, `b`, … of these types, and then these lines. The result is `y`.
 fn program(types: &[&str], lines: &str) -> DeviceProgram {
     let (ops, lines) = lines.rsplit_once("\n\n").map_or((String::new(), lines), |(ops, lines)| (format!("{ops}\n"), lines));
     let loads: String = ["a", "b", "c", "d"].iter().zip(types).map(|(n, t)| format!("  chip:l{n}: load {n} ← ext → {n} : {t} ^\n")).collect();
@@ -50,7 +50,6 @@ fn shape(ty: &str) -> Vec<usize> {
     ty.axes.iter().map(|a| if let moonlet::Size::Exact(n) = a.size { n } else { panic!("no padding") }).collect()
 }
 
-/// The result on the GPU and that on the CPU.
 fn both(device: &Cuda, name: &str, types: &[&str], lines: &str) -> Result<(Tensor, Tensor), Reason> {
     Ok((on(device, name, types, lines)?, on(&moonlet_cpu::kernels(), &format!("{name} cpu"), types, lines)?))
 }
@@ -59,7 +58,7 @@ fn on(device: &dyn Device, name: &str, types: &[&str], lines: &str) -> Result<Te
     with(device, name, types, lines, &[])
 }
 
-/// Like `on`, with values of one's own for some inputs.
+/// `own` has the values for some of the inputs.
 fn with(device: &dyn Device, name: &str, types: &[&str], lines: &str, own: &[(&str, Tensor)]) -> Result<Tensor, Reason> {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name.replace(' ', "-"));
     let _ = std::fs::remove_dir_all(&dir);

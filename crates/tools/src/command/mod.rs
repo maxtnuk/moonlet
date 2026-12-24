@@ -1,4 +1,4 @@
-//! The commands. Each is a [`Command`] in the table [`GROUPS`]; the help, and what `moonlet` can do, is made of that.
+//! The commands. Each is a [`Command`] in the table [`GROUPS`], from which the help is made.
 
 use crate::error::Error;
 pub use args::{Args, Opt, Word};
@@ -18,12 +18,11 @@ mod run;
 mod same;
 mod show;
 
-/// A command of `moonlet`.
 trait Command: Sync {
     fn name(&self) -> &'static str;
-    /// What it does, in one line.
+    /// One line.
     fn about(&self) -> &'static str;
-    /// Every way to call it, without `moonlet` and its name.
+    /// Without `moonlet` and the name.
     fn usage(&self) -> &'static [&'static str];
     fn options(&self) -> &'static [Opt] {
         &[]
@@ -32,11 +31,11 @@ trait Command: Sync {
     fn more(&self) -> &'static str {
         ""
     }
-    /// Does the work and prints the answer. `true` if the exit code is 0; it is 1 otherwise, and 2 for an error.
+    /// `true` if the exit code is 0; it is 1 otherwise, and 2 for an error.
     fn run(&self, args: &Args) -> Result<bool, Error>;
 }
 
-/// The commands, as they are listed: what most people need, and what only another runtime does.
+/// What most people need, and what only another runtime does.
 const GROUPS: [(&str, &[&dyn Command]); 2] = [
     ("", &[&compile::Compile, &check::Check, &show::Show, &same::Same, &follow::Follow, &run::Run]),
     ("to take a plan to another runtime:", &[&folder::Split, &folder::Build]),
@@ -46,7 +45,7 @@ fn all() -> impl Iterator<Item = &'static dyn Command> {
     GROUPS.into_iter().flat_map(|(_, commands)| commands.iter().copied())
 }
 
-/// Commands and options that there were once, and what does the same now.
+/// With what does the same now.
 const GONE: [(&str, Option<&str>, &str); 7] = [
     ("why", None, "moonlet show <plan> <instruction>"),
     ("topo", None, "moonlet show <topology>, or moonlet check"),
@@ -57,7 +56,6 @@ const GONE: [(&str, Option<&str>, &str); 7] = [
     ("compile", Some("--check"), "moonlet show <placement>, or moonlet check"),
 ];
 
-/// Does what these arguments say.
 pub fn main(args: Vec<String>) -> ExitCode {
     let mut args = args.into_iter();
     let wrong = |why: &str| {
@@ -92,7 +90,6 @@ pub fn main(args: Vec<String>) -> ExitCode {
     }
 }
 
-/// All commands, with a line about each.
 fn commands() -> String {
     let wide = all().map(|c| c.name().len()).max().unwrap_or(0);
     let mut s = String::from("usage: moonlet <command> …\n");
@@ -128,7 +125,7 @@ fn table<'a>(s: &mut String, rows: impl Iterator<Item = (String, &'a str)>) {
     });
 }
 
-/// Whether a system keeps the rules. If not, nobody can say what it computes, and that is printed.
+/// If not, nobody can say what it computes, and that is printed.
 fn sound(file: &str, system: &System) -> Result<bool, Error> {
     let broken = system.verify()?.violations;
     if let Some(first) = broken.first() {

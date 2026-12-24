@@ -1,5 +1,3 @@
-//! The files of a folder, and which of them fit together.
-
 use super::call::Way;
 use super::output::OUTPUT;
 use super::part::{misnamed, Part};
@@ -12,7 +10,7 @@ use moonlet_logical::{flatten, File, Options};
 use moonlet_split::{DEVICES, PROGRAM, SYSTEM};
 use std::path::Path;
 
-/// How deep, and in how many folders, is looked for files that somebody put below the folder.
+/// Files that somebody put below the folder are looked for so many levels down, and in so many folders.
 const DEEP: usize = 2;
 const MANY: usize = 100;
 
@@ -20,22 +18,21 @@ const MANY: usize = 100;
 pub struct Folder {
     pub path: String,
     pub pool: Pool,
-    /// Files that look like one of the three, and how they have to be called.
+    /// Files that look like one of the three, and the names that they need.
     pub misnamed: Vec<(String, Option<String>)>,
 }
 
-/// A file in a folder, as a path to print and to open. The folder in which one is needs no name.
+/// A path to print and to open. The folder in which one is needs no name.
 pub fn inside(folder: &str, file: &str) -> String {
     Path::new(if folder == "." { "" } else { folder }).join(file).display().to_string()
 }
 
-/// The folder that a file is in.
 pub fn above(path: &str) -> String {
     let folder = Path::new(path).parent().map_or(String::new(), |p| p.display().to_string());
     if folder.is_empty() { ".".to_string() } else { folder }
 }
 
-/// The names in a folder that are Unicode and not hidden, in order: files, and folders.
+/// Files, and folders: only names that are Unicode and not hidden, in order.
 pub fn names(folder: &str) -> std::io::Result<(Vec<String>, Vec<String>)> {
     let (mut files, mut folders) = (vec![], vec![]);
     for e in std::fs::read_dir(folder)? {
@@ -53,7 +50,7 @@ pub fn names(folder: &str) -> std::io::Result<(Vec<String>, Vec<String>)> {
     Ok((files, folders))
 }
 
-/// Whether `moonlet split` wrote this folder.
+/// Whether it is a folder of `moonlet split`.
 pub fn of_split(folder: &Path) -> bool {
     let program = |name: &str| [SYSTEM, DEVICES, "system.ir"].contains(&name) || name.ends_with(PROGRAM);
     std::fs::read_dir(folder).is_ok_and(|all| all.flatten().any(|e| e.file_name().to_str().is_some_and(program)))
@@ -69,7 +66,7 @@ impl Folder {
         Ok(Folder { path: path.to_string(), misnamed: misnamed.collect(), pool })
     }
 
-    /// The folders below that have files of the three kinds. They are not read for a command.
+    /// Folders below with files of the three kinds. They are not read for a command.
     pub fn below(&self) -> Vec<Folder> {
         let (mut found, mut next, mut seen) = (vec![], vec![(self.path.clone(), 0)], 0);
         while let Some((path, deep)) = next.pop() {
@@ -96,7 +93,7 @@ impl Folder {
 }
 
 impl Pool {
-    /// All that fit together: the placement can be read, and divides this model over this topology.
+    /// The placement can be read, and divides this model over this topology.
     pub fn fits(&self) -> Vec<Picked> {
         let text = |path: &str| TextFile::read(path.to_string()).ok().map(|f| f.text);
         let models: Vec<_> = self.of(Part::Model).iter().filter_map(|e| Some((e, flatten(&File::parse(&text(&e.path)?).ok()?, Options::default()).ok()?.0))).collect();
@@ -113,7 +110,6 @@ impl Pool {
     }
 }
 
-/// How to give these three files: by their folder, if a command can take them from it.
 pub fn way(picked: &Picked) -> Way {
     let path = above(&picked[0].path);
     let files = || Way { paths: picked.iter().map(|e| e.path.clone()).collect(), ..Way::default() };

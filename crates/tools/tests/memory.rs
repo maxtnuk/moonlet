@@ -33,7 +33,6 @@ impl Strict {
     }
 }
 
-/// The places, and what they are for.
 struct Memory<'a>(&'a Strict, Vec<Option<Vec<f64>>>, Vec<(Elem, Option<Name>)>);
 
 impl Device for Strict {
@@ -266,7 +265,7 @@ impl Store for Memory<'_> {
     }
 }
 
-/// Every system that only needs the standard instructions.
+/// Those that only need the standard instructions.
 fn systems() -> Vec<PathBuf> {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let folders = ["tools/tests/cases", "compiler/compile/tests/systems", "moonlet/tests/corpus/valid", "moonlet/tests/corpus/sections"];
@@ -277,7 +276,7 @@ fn systems() -> Vec<PathBuf> {
     all
 }
 
-/// Random inputs. Whole numbers are rows of a table. An axis with an upper bound gets `n` entries, or as many as it can have.
+/// Whole numbers are rows of a table. An axis with an upper bound gets `n` entries, or as many as it can have.
 fn given(dir: &Path, text: &str, n: usize) -> PathBuf {
     let (folder, mut random) = (dir.join("inputs"), Random(1));
     for section in SystemFile::parse("test", text).unwrap().sections {
@@ -306,7 +305,7 @@ fn given(dir: &Path, text: &str, n: usize) -> PathBuf {
     folder
 }
 
-/// What every device made: the line, the number of the result, and the value.
+/// By device, line, and number of the result.
 type Made = std::collections::BTreeMap<(usize, usize, usize), Tensor>;
 
 struct Keep<'a>(usize, &'a Mutex<Made>);
@@ -427,7 +426,7 @@ fn the_place_of_a_table(returned: &str, more: &str, places: usize) {
     assert_eq!(device.made.load(Ordering::Relaxed), places, "{text}");
 }
 
-/// The CPU backend. Counts the results of `update` that are where the table was, or never lets them be there.
+/// Counts the results of `update` that are where the table was, or never lets them be there.
 struct Places {
     over: bool,
     same: AtomicUsize,

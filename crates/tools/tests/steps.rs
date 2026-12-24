@@ -26,7 +26,7 @@ const HD: usize = 4;
 const CTX: usize = 16;
 const TOKENS: usize = 5;
 
-/// The system for up to five tokens in a run.
+/// Up to five tokens in a run.
 fn compiled(dir: &Path, topology: &str, lines: &str) -> String {
     std::fs::write(dir.join("g.topo.moonlet"), topology).unwrap();
     std::fs::write(dir.join("m.logical.moonlet"), DECODE.replace("tok:2", "tok:..5").replace("hd},", "hd} f64,")).unwrap();
@@ -36,13 +36,12 @@ fn compiled(dir: &Path, topology: &str, lines: &str) -> String {
     system
 }
 
-/// The inputs `q`, `k` and `v` of all tokens.
 fn tokens() -> [Tensor; 3] {
     let mut random = Random(7);
     [&[TOKENS, KV, G, HD][..], &[TOKENS, KV, HD], &[TOKENS, KV, HD]].map(|shape| Tensor::new(shape.to_vec(), (0..shape.iter().product()).map(|_| random.number()).collect()))
 }
 
-/// A folder for a run of the tokens `first..first + n`. The caches are only there for the first run.
+/// For the tokens `first..first + n`. The caches are only there for the first run.
 fn folder_of(dir: &Path, first: usize, n: usize) -> PathBuf {
     let folder = dir.join(format!("{first}-{n}"));
     std::fs::create_dir(&folder).unwrap();
@@ -58,7 +57,7 @@ fn folder_of(dir: &Path, first: usize, n: usize) -> PathBuf {
     folder
 }
 
-/// Runs so many tokens at a time. Returns `y` for all of them, and the caches at the end.
+/// So many tokens at a time. Returns `y` for all of them, and the caches at the end.
 fn decode(dir: &Path, programs: &[DeviceProgram], runs: &[usize]) -> Result<[Tensor; 3], String> {
     let dir = dir.join(format!("{runs:?}"));
     std::fs::create_dir(&dir).unwrap();
@@ -134,7 +133,7 @@ fn empty() -> BTreeMap<String, Tensor> {
     tensors([("kc", cache.clone()), ("vc", cache)])
 }
 
-/// The inputs of a run of the tokens `first..first + n`, but for the caches.
+/// For the tokens `first..first + n`, without the caches.
 fn given(first: usize, n: usize) -> BTreeMap<String, Tensor> {
     let part = |x: &Tensor| x.block(&std::iter::once(first..first + n).chain(x.shape()[1..].iter().map(|n| 0..*n)).collect::<Vec<_>>());
     let [q, k, v] = tokens();
@@ -466,7 +465,7 @@ fn padded(dir: &Path, topology: &str, lines: &str) -> String {
     out
 }
 
-/// The row that a run writes.
+/// Row `t` of the cache, as a run writes it.
 fn row(t: usize) -> Tensor {
     Tensor::new(vec![1, 3], (0..3).map(|h| -1.0 - ((t * 5 + h * 7) % 11) as f64 / 8.0).collect())
 }

@@ -84,7 +84,6 @@ fn device_programs_are_for_a_run_of_all_devices() {
     assert!(code == 2 && err.contains("\nusage:\n"), "{err}");
 }
 
-/// The same program as the built-in one, for one kind.
 #[test]
 fn a_device_program_for_one_kind() {
     let c = case("programs", PREP_TRAIN, 1);

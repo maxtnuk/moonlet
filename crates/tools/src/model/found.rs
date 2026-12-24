@@ -1,17 +1,14 @@
-//! A model or a placement with everything that is found in it.
-
 use super::{Sources, TextFile};
 use crate::error::Error;
 use moonlet_compile::Plan;
 use moonlet_logical::{flatten, File, Flat, Options, Problem};
 
-/// The mistakes and warnings, as text.
 #[derive(Debug, Default)]
 pub struct Found {
     pub mistakes: usize,
     pub warnings: usize,
     pub shown: Vec<String>,
-    /// The warnings about the model were told before.
+    /// So that the warnings about the model are not told twice.
     pub model_told: bool,
 }
 
@@ -36,7 +33,7 @@ impl Found {
         }
     }
 
-    /// A model with its functions called, if there is no mistake.
+    /// `None` if there is a mistake.
     pub fn flat(&mut self, name: &str) -> Result<Option<Flat>, Error> {
         let file = TextFile::read(name.to_string())?;
         let flat = File::parse(&file.text).and_then(|f| flatten(&f, Options::default()));
@@ -45,7 +42,7 @@ impl Found {
         Ok(Some(flat))
     }
 
-    /// How a placement divides its model, if there is no mistake in the three files.
+    /// `None` if there is a mistake in one of the three files.
     pub fn plan(&mut self, sources: Result<Sources, Error>) -> Result<Option<Plan>, Error> {
         let Some(sources) = self.take(sources)? else { return Ok(None) };
         // mistakes in both files are shown, before the placement is compared with them

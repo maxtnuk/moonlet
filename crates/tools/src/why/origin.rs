@@ -6,9 +6,8 @@
 //! ```
 //!
 //! A system does not name the placement, and can be changed by hand or made from another one. So a line is given only if the placement
-//! divides that axis of that input over exactly these digits. Which line does that is what the compiler knows of it
-//! ([`Plan::divided_by`]). Everything else is said to have no line, and there is a warning if any input is divided in
-//! another way.
+//! divides that axis of that input over exactly these digits ([`Plan::divided_by`]). Everything else is said to have no line, and there is
+//! a warning if any input is divided in another way.
 
 use super::written::Written;
 use super::Question;
@@ -24,7 +23,7 @@ use moonlet_logical::Pos;
 use moonlet_same::{Answer, Unclear};
 use std::collections::BTreeMap;
 
-/// A placement that fits the system: the model computes the same, and the devices are the same.
+/// It fits the system: the model computes the same, and the devices are the same.
 pub struct Origin<'a> {
     file: &'a TextFile,
     plan: Plan,
@@ -58,7 +57,8 @@ impl<'a> Origin<'a> {
         Ok((origin, differs.into_iter().chain(unclear).collect()))
     }
 
-    /// The first input that is divided in another way, or whose entry for a layer is on other devices. Padding divides an input only after the `load`, so all values with its name are looked at.
+    /// The first input that is divided in another way, or whose entry for a layer is on other devices. Padding divides an input only after the
+    /// `load`, so all values with its name are looked at.
     fn differs(&self, lines: &[Written]) -> Option<String> {
         let function = *self.plan.functions().first()?;
         let levels = self.plan.levels();
@@ -124,7 +124,7 @@ fn at(ds: &[Digit], group: &[usize]) -> Vec<String> {
     ds.iter().zip(group).map(|(d, g)| format!("{d}:{g}")).collect()
 }
 
-/// Adds what is not there yet.
+/// Only if it is not there yet.
 fn add<T: PartialEq>(all: &mut Vec<T>, x: T) {
     if !all.contains(&x) {
         all.push(x);
@@ -132,7 +132,7 @@ fn add<T: PartialEq>(all: &mut Vec<T>, x: T) {
 }
 
 impl Question<'_> {
-    /// The lines that divide what a digit was followed back to, in the order of the placement, and then what has none.
+    /// In the order of the placement, and then what has no line.
     pub(super) fn begins(&self, o: &Origin, made: &Made) -> Vec<String> {
         let (mut lines, mut other) = (BTreeMap::new(), vec![]);
         let mut none: Vec<(Name, Vec<String>)> = vec![];

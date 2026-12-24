@@ -1,5 +1,3 @@
-//! `moonlet compile`.
-
 use crate::bundle::{rules, Call, PLACE, TOPO};
 use crate::error::Error;
 use crate::or_print;
@@ -13,11 +11,10 @@ use moonlet_logical::Flat;
 use moonlet_same::{Answer, Unclear};
 use std::path::Path;
 
-/// Reading the logical file and calling its functions, before any pass. It can be named like a pass.
+/// What comes before any pass. It can be named like one.
 const FLATTEN: &str = "flatten";
 
 struct Asked<'a> {
-    /// A folder or files.
     sources: Vec<&'a str>,
     loops: bool,
     list: bool,
@@ -26,7 +23,7 @@ struct Asked<'a> {
     print_after: &'a [String],
     stop_after: Option<&'a str>,
     threads: Option<usize>,
-    /// Whether the result is compared with the model.
+    /// The result is not compared with the model.
     no_same: bool,
 }
 
@@ -199,7 +196,7 @@ fn has_loops(flat: &Flat) -> bool {
 }
 
 impl Sources {
-    /// The plan, compared with the model, as `moonlet compile` makes it. Warnings go to the standard error.
+    /// As `moonlet compile` makes it: compared with the model. Warnings go to the standard error.
     pub fn system(&self) -> Result<System, Error> {
         let (flat, warnings) = self.flat(false)?;
         self.check_sizes(&flat)?;
@@ -215,7 +212,6 @@ impl Sources {
         Ok(system)
     }
 
-    /// Why there is no plan.
     fn failed(&self, e: Failure) -> Error {
         match e {
             Failure::Problems { problems, .. } => self.mistakes(&problems),
@@ -223,7 +219,7 @@ impl Sources {
         }
     }
 
-    /// Compares what the compiler made with the model. An error if it computes something else, and a text if that cannot be told.
+    /// An error if it computes something else than the model, and a text if that cannot be told.
     fn fits(&self, flat: &Flat, system: &System) -> Result<Option<String>, Error> {
         match self.same(flat, system, &[]) {
             Ok(Answer::Same(_)) => Ok(None),

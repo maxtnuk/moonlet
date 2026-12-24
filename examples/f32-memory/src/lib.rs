@@ -14,17 +14,16 @@ use moonlet::{DType, Name, Type};
 use moonlet_runtime::{standard_codec, Along, AxisLines, Buffer, Codec, CodecError, Compute, Device, Reason, Share, Store, Tensor, View};
 use std::ops::Range;
 
-/// The kind of device.
 #[derive(Default)]
 pub struct Single {
-    /// The name of the second memory. At most one.
+    /// At most one.
     scratch: Vec<Name>,
     /// How many cells the second memory has.
     cells: usize,
 }
 
 impl Single {
-    /// A device with a second memory of so many bytes. Panics if the name cannot be that of a memory.
+    /// `bytes` is the size of the second memory. Panics if the name cannot be that of a memory.
     pub fn with(scratch: &str, bytes: usize) -> Single {
         Single { scratch: vec![Name::new(scratch).expect("a name")], cells: bytes / 4 }
     }
@@ -35,24 +34,19 @@ impl Single {
     }
 }
 
-/// The memories for one run.
 pub struct Memory<'a> {
     device: &'a Single,
     /// What the topology gives this device of the default memory, if it says so.
     share: Option<Share<'a>>,
-    /// The default memory: one `Vec` for every place, empty if nobody needs it any more.
+    /// One `Vec` for every place, empty if nobody needs it any more.
     dram: Vec<Vec<f32>>,
     scratch: Vec<f32>,
-    /// Where every buffer is.
     places: Vec<Place>,
 }
 
-/// The place of a buffer.
 #[derive(Clone)]
 enum Place {
-    /// The number of the `Vec`.
     Dram(usize),
-    /// The cells of the second memory.
     Scratch(Range<usize>),
 }
 
@@ -180,7 +174,7 @@ impl Store for Memory<'_> {
 }
 
 impl Memory<'_> {
-    /// The first free cells of the second memory that are enough.
+    /// The first free cells that are enough.
     fn gap(&self, cells: usize) -> Option<Range<usize>> {
         let mut used: Vec<&Range<usize>> = self.places.iter().filter_map(|p| if let Place::Scratch(r) = p { Some(r) } else { None }).filter(|r| !r.is_empty()).collect();
         used.sort_by_key(|r| r.start);

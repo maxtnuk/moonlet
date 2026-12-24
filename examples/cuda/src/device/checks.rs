@@ -1,5 +1,3 @@
-//! What has to be right about the values before another one leaves the device.
-
 use crate::kernel::{Of, Rows};
 use crate::CudaError;
 use moonlet_runtime::{row, Compute, Reason, RowsOnce, Tensor};
@@ -9,9 +7,8 @@ pub(super) enum Check {
     /// The numbers in an operand are rows of the value that [`Rows`] names. Those of the result are written, so they have to be different.
     Rows {
         value: String,
-        /// The number, in the whole value, of the first cell that is here, along every axis.
+        /// In the whole value: the first cell that is here, along every axis.
         starts: Vec<usize>,
-        /// How many rows there are.
         count: usize,
         /// The axes that the table has too, if the rows are written: along them, other numbers are for other rows.
         once: Option<Vec<usize>>,

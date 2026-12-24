@@ -19,12 +19,11 @@ use moonlet_split::{DeviceProgram, Step};
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
-/// Lines that follow one another, and are repeated if `times` is more than 1.
+/// Repeated if `times` is more than 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Block {
-    /// The first line of the first round.
     pub start: usize,
-    /// The lines of one round.
+    /// In one round.
     pub lines: usize,
     pub times: usize,
 }
@@ -35,7 +34,7 @@ impl Block {
         (k + self.lines, if self.times > 2 { k + 2 * self.lines } else { k })
     }
 
-    /// How the bytes in the memories change from one round to the next, since only those of the first one are shown.
+    /// Since only the bytes of the first round are shown.
     pub fn changes(&self, heads: &[String], held: impl Fn(usize) -> Vec<u64>) -> String {
         let all = |m: usize| (self.start..self.start + self.lines * (self.times - 1)).map(|k| held(k + self.lines)[m].cmp(&held(k)[m])).collect::<Vec<_>>();
         heads.iter().enumerate().filter_map(|(m, head)| {
@@ -52,7 +51,7 @@ impl Block {
     }
 }
 
-/// What a line reads: something that a line of this program made, or something from outside. Without its number.
+/// What a line reads, without its number.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum What<'a> {
     Made(&'a BinaryName, &'a Name, usize),
@@ -62,19 +61,18 @@ enum What<'a> {
 struct Line<'a> {
     step: &'a Step,
     round: Option<usize>,
-    /// The instruction without the names in it.
+    /// Without the names in it.
     rest: Instr,
     reads: Vec<(What<'a>, Option<usize>)>,
 }
 
 impl Line<'_> {
-    /// What it makes, with the distance of the numbers from that of its round.
+    /// With the distance of the numbers from that of the round.
     fn makes(&self) -> Vec<(&Name, &[Name], Option<isize>)> {
         self.step.placed.instr.outs().map(|o| (&o.name.base, &o.name.suffix[..], shift(number(&o.name.layer), self.round))).collect()
     }
 }
 
-/// A program, ready to be folded.
 pub struct Fold<'a> {
     lines: Vec<Line<'a>>,
     makers: HashMap<&'a ValueName, (usize, usize)>,
@@ -103,7 +101,6 @@ impl<'a> Fold<'a> {
         Fold { lines: lines.collect(), makers }
     }
 
-    /// All lines in their order.
     pub fn parts(&self) -> Vec<Block> {
         let at: HashMap<_, usize> = self.lines.iter().enumerate().map(|(k, l)| ((&l.step.section, &l.step.placed.binary, &l.step.placed.instr.id), k)).collect();
         let next = |k: usize| {
@@ -151,12 +148,12 @@ impl<'a> Fold<'a> {
         times
     }
 
-    /// The number of the first round, if it is one of several.
+    /// `None` if the block is not repeated.
     pub fn round(&self, p: &Block) -> Option<usize> {
         self.lines[p.start].round.filter(|_| p.times > 1)
     }
 
-    /// The names of the lines that made what line number `k` reads. Within the rounds of `p`, as all but the first one have them.
+    /// What line number `k` reads was made by these. Within the rounds of `p`, the names are as all but the first round have them.
     pub fn from(&self, p: &Block, k: usize) -> Vec<String> {
         let made = |k: usize| self.lines[k].step.reads().into_iter().filter_map(|v| self.makers.get(v)).map(|(m, _)| &self.lines[*m].step.placed.instr.id).collect::<Vec<_>>();
         self.relative(p, k, made, |id| &id.layer, |id, at| format!("{}{at}", id.name))
@@ -166,7 +163,7 @@ impl<'a> Fold<'a> {
         self.relative(p, k, |k| self.lines[k].step.reads(), |v| &v.layer, named)
     }
 
-    /// Names in line number `k` of the first round, with the distance from the round. One that is the same in several rounds stays as it is.
+    /// For line number `k` of the first round, with the distance from the round. A number that is the same in several rounds stays as it is.
     fn relative<T: PartialEq + 'a>(&self, p: &Block, k: usize, all: impl Fn(usize) -> Vec<&'a T>, layer: impl Fn(&T) -> &Option<Layer>, show: impl Fn(&T, &str) -> String) -> Vec<String> {
         if p.times == 1 {
             return all(k).into_iter().map(|x| show(x, &at(layer(x), None))).collect();
@@ -176,7 +173,7 @@ impl<'a> Fold<'a> {
         all(now).into_iter().zip(all(other)).map(|(x, y)| show(x, &at(layer(x), round.filter(|_| x != y)))).collect()
     }
 
-    /// What the lines of the first round read in the place of what the others do: (line, value in the first round, value in the others).
+    /// What the first round reads in the place of what the others do: (line, value in the first round, value in the others).
     fn first(&self, p: &Block) -> Vec<(usize, String, String)> {
         let line = |k: usize| {
             let (now, other) = p.others(k);
@@ -192,7 +189,7 @@ impl<'a> Fold<'a> {
         if p.times == 1 { vec![] } else { (p.start..p.start + p.lines).flat_map(line).collect() }
     }
 
-    /// The values that the last round makes under another name: (line of the first round, value).
+    /// What the last round makes under another name: (line of the first round, value).
     fn last(&self, p: &Block) -> Vec<(usize, String)> {
         let line = |k: usize| {
             let (a, b) = (&self.lines[k], &self.lines[k + (p.times - 1) * p.lines]);

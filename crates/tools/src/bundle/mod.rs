@@ -3,9 +3,6 @@
 //! ```text
 //! moonlet compile small-mlp --topo rack --place rack
 //! ```
-//!
-//! [`part`] says what a file is by its name, [`pick`] which of the names are meant, [`folder`] reads, [`message`] says what is not clear, and
-//! [`output`] is where the commands write.
 
 mod call;
 mod folder;
@@ -30,7 +27,7 @@ use std::path::Path;
 pub const TOPO: Opt = Opt::value(TOPOLOGY, "name", "the topology, if the folder has several");
 pub const PLACE: Opt = Opt::value(PLACEMENT, "name", "the placement, if the folder has several");
 
-/// An error if a command that needs a plan got a folder that has to be compiled first. `ready`: the command has everything else that it needs.
+/// `ready`: the command has everything else that it needs.
 pub fn compiled_first(command: &'static str, args: &Args, path: &str, ready: bool) -> Result<(), Error> {
     if !Path::new(path).is_dir() || of_split(Path::new(path)) {
         return Ok(());
@@ -60,12 +57,12 @@ pub fn wanted(args: &Args) -> Wanted<'_> {
 }
 
 impl Call<'_> {
-    /// The three files that are meant. If they were picked from a folder, that is told on the standard error.
+    /// If they were picked from a folder, that is told on the standard error.
     pub fn sources(&self) -> Result<Sources, Error> {
         Ok(self.sources_and_target()?.0)
     }
 
-    /// Also where a plan goes that is made from them, if they are from a folder.
+    /// The target is where a plan goes that is made from them, if they are from a folder.
     pub fn sources_and_target(&self) -> Result<(Sources, Option<Target>), Error> {
         let wanted = wanted(self.args);
         if let Some(p) = self.paths.iter().find(|p| !Path::new(p).exists()) {
@@ -111,19 +108,17 @@ impl Call<'_> {
         Ok((Sources::of(&picked)?, None))
     }
 
-    /// Something that is not written, with what to do.
     pub fn not_written(&self, e: OutputError) -> Error {
         said(message::not_written(self, &e))
     }
 
-    /// The message about a folder that does not say what is meant.
+    /// When the folder does not say what is meant.
     pub fn unclear(&self, folder: &Folder, lacks: &[Lack]) -> Error {
         said(message::folder(self, folder, wanted(self.args), lacks))
     }
 }
 
 impl Folder {
-    /// What is in it, and which placement fits which topology.
     pub fn shown(&self, call: &Call) -> String {
         message::shown(self, call)
     }

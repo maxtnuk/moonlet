@@ -1,9 +1,7 @@
-//! The words of `kernels.json`: operands, loops, and where the arguments of a kernel come from.
-
 use moonlet_runtime::View;
 use serde::Deserialize;
 
-/// The name of a loop: a small letter.
+/// A small letter.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct At(pub char);
 
@@ -19,7 +17,6 @@ impl std::fmt::Debug for At {
 pub struct Rows {
     pub operand: usize,
     pub of: Of,
-    /// The attribute that names the axis.
     pub axis: String,
 }
 
@@ -78,7 +75,7 @@ impl<'de> Deserialize<'de> for At {
     }
 }
 
-/// Which axes a loop goes over, before the instruction is known.
+/// Before the instruction is known.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "String")]
 pub enum Over {
@@ -104,7 +101,6 @@ impl TryFrom<String> for Over {
     }
 }
 
-/// Where an argument comes from.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
 #[serde(try_from = "String")]
 pub enum Value {
@@ -113,16 +109,16 @@ pub enum Value {
     Size(At),
     Step(Of, At),
     Attr(String),
-    /// The number, in the whole value, of the first cell of an operand or of the result that is here, along the axis in this attribute.
+    /// The number, in the whole value, of the first cell that is here, along the axis in this attribute.
     First(Of, String),
-    /// How many cells the whole axis in this attribute has in an operand or in the result, on all devices and without padding.
+    /// Of the whole axis in this attribute, on all devices and without padding.
     Count(Of, String),
     /// An `i32` that is 0. The kernel makes it 1 if the type of the result, one of whole numbers, does not have what comes out.
     Wrong,
     Null,
 }
 
-/// An operand, or a result: `y` is the first, and `y1` the one after it.
+/// `y` is the first result, and `y1` the one after it.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
 #[serde(try_from = "String")]
 pub enum Of {
@@ -149,7 +145,7 @@ impl Of {
         text.strip_prefix('x').and_then(|n| n.parse().ok()).map(Of::X).or_else(|| text.strip_prefix('y')?.parse().ok().filter(another).map(Of::Y))
     }
 
-    /// Its place in [`crate::loops::Loop::steps`], where the results come after the operands.
+    /// In [`crate::loops::Loop::steps`], where the results come after the operands.
     pub fn index(self, inputs: usize) -> usize {
         match self {
             Of::X(k) => k,
@@ -157,7 +153,6 @@ impl Of {
         }
     }
 
-    /// Its view.
     pub fn among<'a>(self, x: &'a [View], y: &'a [View]) -> &'a View {
         match self {
             Of::X(k) => &x[k],

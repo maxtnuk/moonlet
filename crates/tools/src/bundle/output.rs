@@ -10,18 +10,16 @@ use thiserror::Error;
 
 /// Nothing in a folder with this name is read as a model, a topology or a placement.
 pub const OUTPUT: &str = "output";
-/// The end of the name of a folder that `split` writes, and of one that `build` writes.
+/// The ends of the names of folders: of `split`, and of `build`.
 pub const PARTS: &str = ".parts";
 pub const BUILT: &str = ".built";
-/// The folder in `output` with a file for each thing in it, so that two commands at the same time do not write to the same one.
+/// A file for each thing in `output`, so that two commands at the same time do not write to the same one.
 const WRITTEN: &str = ".written";
 
-/// What a command writes: a file, or a folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Target {
-    /// The command, as in `was changed after compile`.
+    /// As in `was changed after compile`.
     command: &'static str,
-    /// The folder `output`.
     folder: String,
     name: String,
 }
@@ -39,7 +37,6 @@ pub enum OutputError {
 }
 
 impl OutputError {
-    /// What is in the way.
     pub fn in_the_way(&self) -> Option<&str> {
         match self {
             OutputError::Changed { path, .. } | OutputError::Unknown { path, .. } => Some(path),
@@ -52,12 +49,12 @@ fn io_at(path: &str) -> impl Fn(io::Error) -> OutputError {
     move |error| OutputError::Io { path: path.to_string(), error }
 }
 
-/// The name that something has while it is written, next to `name`. Nothing that looks like a part of it ever has the right name.
+/// Next to `name`, and never the right name of anything.
 fn unfinished(folder: &str, name: &str) -> String {
     inside(folder, &format!(".{name}.{}", std::process::id()))
 }
 
-/// Writes a file so that nobody ever sees a part of it.
+/// Nobody ever sees a part of the file.
 fn replace(folder: &str, file: &str, text: &str) -> Result<(), OutputError> {
     let (new, path) = (unfinished(folder, file), inside(folder, file));
     let done = fs::write(&new, text).and_then(|_| fs::rename(&new, &path));
@@ -67,7 +64,7 @@ fn replace(folder: &str, file: &str, text: &str) -> Result<(), OutputError> {
     })
 }
 
-/// Of the content: of a file its bytes, and of a folder the names and the content of all that is in it.
+/// That of a folder is of the names and the content of all that is in it.
 fn fingerprint(path: &Path) -> io::Result<Fingerprint> {
     if !path.is_dir() {
         return Ok(Fingerprint::of(fs::read(path)?));
@@ -79,13 +76,13 @@ fn fingerprint(path: &Path) -> io::Result<Fingerprint> {
 }
 
 impl Target {
-    /// The plan for a placement of this folder, and with several topologies also for one of them. The same name is not said twice.
+    /// With several topologies, the name has one of them too. The same name is not said twice.
     pub fn plan(folder: &str, placement: &str, topology: Option<&str>) -> Target {
         let on = topology.filter(|t| *t != placement).map_or(String::new(), |t| format!(".{t}"));
         Target { command: "compile", folder: inside(folder, OUTPUT), name: format!("{placement}{on}.system.moonlet") }
     }
 
-    /// The folder that a command makes from a plan, or from a folder of `split`: next to it if that is in `output` already.
+    /// Next to the plan or the folder of `split`, if that is in `output` already.
     pub fn made_from(system: &str, command: &'static str, end: &str) -> Target {
         // the plan in a folder of `split` has the name of the folder
         let of_split = Path::new(system).file_name().is_some_and(|f| f == SYSTEM) && above(system) != ".";
@@ -104,7 +101,7 @@ impl Target {
         inside(&self.folder, WRITTEN)
     }
 
-    /// The fingerprint of what is there, if the command wrote it. An error if somebody else did, unless it is `same`.
+    /// The fingerprint of what is there. An error if it is not what the command wrote, unless it is `same`.
     fn there(&self, same: Option<&str>) -> Result<Option<String>, OutputError> {
         let path = self.path();
         if Path::new(&self.folder).exists() && !Path::new(&self.folder).is_dir() {
@@ -122,13 +119,12 @@ impl Target {
         }
     }
 
-    /// Writes down what this command makes. What is there now stays known, so that whatever stops the command, it can be replaced later.
+    /// What is there now stays known, so that whatever stops the command, it can be replaced later.
     fn record(&self, new: &str, there: Option<&str>) -> Result<(), OutputError> {
         let known: Vec<&str> = [Some(new), there.filter(|t| *t != new)].into_iter().flatten().collect();
         replace(&self.records(), &self.name, &(known.join("\n") + "\n"))
     }
 
-    /// Writes a file.
     pub fn write(&self, text: &str) -> Result<(), OutputError> {
         let new = Fingerprint::of(text).to_string();
         let there = self.there(Some(&new))?;
@@ -137,8 +133,7 @@ impl Target {
         if there.as_ref() == Some(&new) { Ok(()) } else { replace(&self.folder, &self.name, text) }
     }
 
-    /// Puts a folder there that `make` writes, which gets a path at which nothing is. If it fails, what it wrote stays at that path, and what
-    /// was there before stays too.
+    /// `make` gets a path at which nothing is. If it fails, what it wrote stays at that path, and what was there before stays too.
     pub fn fill<T, E: From<OutputError>>(&self, make: impl FnOnce(&Path) -> Result<T, E>) -> Result<T, E> {
         // before the work, which can take minutes
         self.there(None)?;
@@ -176,7 +171,6 @@ mod tests {
         p
     }
 
-    /// All names below a folder.
     fn all(dir: &Path) -> Vec<String> {
         let mut names: Vec<String> = fs::read_dir(dir).unwrap().flat_map(|e| {
             let e = e.unwrap();

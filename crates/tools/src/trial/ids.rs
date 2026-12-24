@@ -5,17 +5,16 @@ use moonlet::ops::Kind;
 use moonlet_split::DeviceProgram;
 use std::collections::BTreeMap;
 
-/// What the numbers in an input can be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Ids {
-    /// The number of rows of the table, without padding.
+    /// Without padding.
     pub rows: usize,
     /// No number is there twice, because `update` writes the rows.
     pub once: bool,
 }
 
 impl Ids {
-    /// A number of a row for every number between −1 and 1. If they must differ but there are more of them than rows, they begin again.
+    /// For every number between −1 and 1. If the rows must differ but there are more numbers than rows, they begin again.
     pub fn numbers(self, drawn: &[f64]) -> Vec<f64> {
         // the largest number below 1 can be rounded up to n
         let below = |x: f64, n: usize| ((x + 1.0) / 2.0 * n as f64).floor().min(n as f64 - 1.0) as usize;
@@ -32,21 +31,20 @@ impl Ids {
         drawn.iter().map(one).collect()
     }
 
-    /// Those that are right for two tables: a smaller number is a row of both.
+    /// For two tables: a smaller number is a row of both.
     pub fn and(self, other: Ids) -> Ids {
         Ids { rows: self.rows.min(other.rows), once: self.once || other.once }
     }
 }
 
-/// A value: its program, the lines of the loops that it is in, and its name. Two loops can use the same names.
+/// The program, the lines of the loops that the value is in, and its name. Two loops can use the same names.
 type Key<'a> = (Option<&'a Name>, Vec<&'a InstrId>, &'a ValueName);
 
-/// Where the cells of values come from.
 #[derive(Default)]
 pub struct Origins<'a> {
     from: BTreeMap<Key<'a>, ComesFrom<'a>>,
     types: BTreeMap<Key<'a>, &'a Type>,
-    /// The table, the numbers, and the axis of every `lookup` and `update`, and whether it is an `update`.
+    /// For every `lookup` and `update`: the table, the numbers, the axis, and whether it is an `update`.
     tables: Vec<(Key<'a>, Key<'a>, &'a Name, bool)>,
 }
 
@@ -66,7 +64,7 @@ impl<'a> Origins<'a> {
         origins
     }
 
-    /// The inputs that are the `ids` of a `lookup` or an `update`, and what they can be for all tables that they are used for.
+    /// For all tables that an input is used for.
     ///
     /// An input can be padded, renamed, converted, gathered and sent on the way
     /// ([`cells_of`](moonlet::ops::ForTools::cells_of)). If anything else is computed from it, the numbers that arrive
@@ -121,14 +119,14 @@ impl<'a> Origins<'a> {
         self.from.insert(here(&i.out.name), source);
     }
 
-    /// The value that a line reads: it can be from outside of the loop that the line is in.
+    /// The value can be from outside of the loop that the line is in.
     fn find(&self, v: &Key<'a>) -> Key<'a> {
         let mut key = v.clone();
         while !self.types.contains_key(&key) && key.1.pop().is_some() {}
         key
     }
 
-    /// The inputs whose cells a value has. None if anything was computed from them.
+    /// None if anything was computed from the inputs.
     fn inputs(&self, v: &Key<'a>) -> &[String] {
         let mut key = self.find(v);
         // a longer way would be a circle

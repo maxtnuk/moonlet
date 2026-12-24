@@ -1,15 +1,11 @@
-//! A table for people.
-
 use super::{cut, width, wrap};
 
-/// A column of a [`Table`].
 pub struct Column {
     pub head: String,
     pub cells: Vec<String>,
     pub right: bool,
 }
 
-/// What stands between the rows of a [`Table`].
 pub enum Between {
     /// Over the whole width, with a text if there is one.
     Rule(String),
@@ -24,7 +20,7 @@ pub struct Table {
 }
 
 impl Table {
-    /// How wide the columns are, and how far apart.
+    /// The second result is how far apart they are.
     fn widths(&self, w: usize, name: usize) -> (Vec<usize>, usize) {
         /// A name is not cut any shorter.
         const NAME: usize = 12;
@@ -42,7 +38,7 @@ impl Table {
         all.iter().sum::<usize>() + gap.min(1) * (all.len() - 1) <= w
     }
 
-    /// Lines that are at most `w` wide. If they would be wider, column number `name` is cut, but not to nothing.
+    /// If the lines would be wider than `w`, column number `name` is cut, but not to nothing.
     pub fn lines(&self, w: usize, name: usize) -> Vec<String> {
         let (widths, gap) = self.widths(w, name);
         let row = |cells: Vec<&String>| {

@@ -26,7 +26,6 @@ fn place(line: &[f64], i: usize) -> usize {
     (0..line.len()).filter(|&j| line[j] < line[i] || line[j] == line[i] && j < i).count()
 }
 
-/// Sorts every row of a matrix.
 fn sorted(x: &Tensor) -> Tensor {
     let n = x.shape()[1];
     let mut y = Tensor::full(x.shape().to_vec(), f64::NAN);
@@ -36,7 +35,6 @@ fn sorted(x: &Tensor) -> Tensor {
     y
 }
 
-/// The k largest values of every row, and their indices.
 fn largest(x: &Tensor, k: usize) -> [Tensor; 2] {
     let (rows, n) = (x.shape()[0], x.shape()[1]);
     let [mut v, mut at] = [(); 2].map(|_| Tensor::full(vec![rows, k], f64::NAN));
@@ -52,8 +50,7 @@ fn largest(x: &Tensor, k: usize) -> [Tensor; 2] {
     [v, at]
 }
 
-/// Runs a system on four processes, split with `moonlet split`, and compares with `want`. With `build`, the devices are the
-/// executables made from generated source.
+/// On four processes, compared with `want`. With `build`, the devices are the executables made from generated source.
 fn run(name: &str, text: &str, x: &Tensor, returns: &str, want: &Tensor, build: bool) -> String {
     run_with(name, text, &[("x", x)], returns, want, build)
 }
@@ -241,7 +238,7 @@ fn other_backends_refuse_before_the_run() {
     assert!(moonlet_runtime::Unsupported::of(&program, 0, &backend()).is_empty());
 }
 
-/// What a command says, its exit code, and the files that it wrote to `out`, which is removed. Without the numbers of the processes.
+/// With its exit code and the files that it wrote to `out`, which is removed. Without the numbers of the processes.
 fn said(command: &mut Command, out: &Path) -> (Option<i32>, String, String, BTreeMap<String, Vec<u8>>) {
     let done = command.output().unwrap();
     let [text, errors] = [done.stdout, done.stderr].map(|x| String::from_utf8(x).unwrap());

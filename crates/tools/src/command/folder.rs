@@ -10,7 +10,7 @@ use crate::model::Programs;
 use moonlet_device::{write_folder, Parts};
 use std::path::Path;
 
-/// Where the folder goes: the new one after `-o`, or one in `output`, which can be there from the last time.
+/// The new folder after `-o`, or one in `output`, which can be there from the last time.
 struct Goes<'a> {
     call: Call<'a>,
     new: Option<&'a str>,
@@ -26,7 +26,7 @@ impl<'a> Goes<'a> {
         Ok(Goes { call: Call { command, args, paths: vec![system] }, new, target: Target::made_from(system, command, end) })
     }
 
-    /// Lets `make` write the folder, and says what is in it.
+    /// `make` gives what is said about the folder.
     fn write(&self, make: impl FnOnce(&Path) -> Result<Vec<String>, Error>) -> Result<(), Error> {
         let names = match self.new {
             Some(path) => make(Path::new(path))?,
@@ -37,7 +37,7 @@ impl<'a> Goes<'a> {
     }
 }
 
-/// What the two commands say about it. `$name`: with the end of the folder.
+/// `$name`: the one in the text, with the end of the folder.
 macro_rules! goes {
     ($name:literal) => {
         concat!("Without -o, the folder is output/<name of the plan>", $name, " next to the plan. It is replaced when it is made again, but not if somebody changed it.")

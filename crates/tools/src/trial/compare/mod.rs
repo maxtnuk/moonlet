@@ -17,7 +17,6 @@ mod values;
 
 pub use values::{Keep, VALUES};
 
-/// One returned value, from one set of inputs.
 struct Pair {
     /// The number of the set, and its seed if it has one.
     set: usize,
@@ -27,19 +26,18 @@ struct Pair {
     comparison: Comparison,
 }
 
-/// What the whole comparison found.
 struct Found {
     each: Vec<Pair>,
     returns: Vec<Value>,
     suspect: Option<Suspect>,
-    /// How many values, apart from the results, have the same name in both files.
+    /// The results do not count.
     shared: usize,
     notes: Vec<String>,
     tolerance: f64,
 }
 
 impl Found {
-    /// Prints everything. `true` if the results look equal.
+    /// `true` if the results look equal.
     fn report(&self, head: &str) -> bool {
         for Pair { seed, result, comparison: c, .. } in &self.each {
             let of = &self.returns[*result];
@@ -92,8 +90,7 @@ impl Found {
     }
 }
 
-/// Compares two system files and prints what it found; the last line is JSON. `true` if the results look equal. An error is a
-/// file that cannot be read.
+/// The last line is JSON. `true` if the results look equal. An error is a file that cannot be read.
 pub fn run(files: [&str; 2], inputs: &Inputs, tolerance: Option<f64>) -> Result<bool, Error> {
     let read = |f: &str| std::fs::read_to_string(f).map_err(Error::io(f));
     let texts = [read(files[0])?, read(files[1])?];
@@ -112,7 +109,7 @@ pub fn run(files: [&str; 2], inputs: &Inputs, tolerance: Option<f64>) -> Result<
     }
 }
 
-/// The two systems next to each other: first the reference, then the changed one.
+/// First the reference, then the changed one.
 struct Sides<'a> {
     files: [&'a str; 2],
     texts: &'a [String; 2],
@@ -133,7 +130,7 @@ impl<'a> Sides<'a> {
         Ok(sides)
     }
 
-    /// An error if the systems do not have the same inputs and the same kind of results.
+    /// An error if the inputs are not the same, or the kinds of the results.
     fn comparable(&self) -> Result<(), Error> {
         let [reference, changed] = &self.given;
         let mut wrong = vec![];
@@ -158,12 +155,12 @@ impl<'a> Sides<'a> {
         if wrong.is_empty() { Ok(()) } else { Err(Error::NotComparable { wrong }) }
     }
 
-    /// The folder for the values of the reference (0) or the changed file (1).
+    /// `side` is 0 for the reference and 1 for the changed file.
     fn values(&self, side: usize) -> PathBuf {
         self.work.path(&format!("values-{side}"))
     }
 
-    /// The folders with inputs, and their seeds if they have one. `notes` gets what to know about inputs that show little.
+    /// `notes` gets what to know about inputs that show little.
     fn sets(&self, inputs: &Inputs, notes: &mut Vec<String>) -> Result<Vec<(Option<u64>, PathBuf)>, Error> {
         let [reference, changed] = &self.given;
         let seeds = match inputs {
@@ -193,7 +190,7 @@ impl<'a> Sides<'a> {
         seeds.iter().map(set).collect()
     }
 
-    /// Runs both with the inputs in a folder, which are those of set number `set`. With `keep`, the devices write all values that they make.
+    /// For set number `set`, whose inputs are in a folder. With `keep`, the devices write all values that they make.
     fn results(&self, set: usize, inputs: &Path, keep: bool) -> Result<[Vec<Tensor>; 2], Error> {
         let names = ["the reference", "the changed file"];
         let one = |k: usize| {
@@ -234,7 +231,7 @@ impl<'a> Sides<'a> {
     }
 }
 
-/// The sums that have the same name in both files and add in another order. That explains last digits.
+/// Orders of one sum that differ between the files explain last digits.
 fn orders(files: [(&str, &str); 2]) -> Result<Vec<String>, Error> {
     let of = |(name, text): (&str, &str)| -> Result<BTreeMap<String, ReduceOrder>, Error> {
         let file = SystemFile::parse(name, text)?;

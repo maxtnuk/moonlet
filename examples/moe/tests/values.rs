@@ -15,7 +15,7 @@ const HIDDEN: usize = 8;
 const FFN: usize = 12;
 const EXPERT: usize = 8;
 
-/// What `moonlet` of the workspace around this example prints, on both streams.
+/// On both streams. The program is that of the workspace around this example.
 fn moonlet(args: &[&str]) -> String {
     let manifest = format!("{HERE}/../../Cargo.toml");
     let out = Command::new(env!("CARGO")).args(["run", "--quiet", "--manifest-path", &manifest, "--bin", "moonlet", "--"]).args(args).env("SHOW_WORK", "1").output().unwrap();
@@ -57,7 +57,7 @@ fn expected() -> Tensor {
     y
 }
 
-/// Compiles a model and runs it on two processes: its system, what the run says, and its result.
+/// On two processes: the system, what the run says, and its result.
 fn run(name: &str) -> (String, String, Tensor) {
     let dir = folder(name);
     let at = |file: &str| dir.join(file).to_str().unwrap().to_string();

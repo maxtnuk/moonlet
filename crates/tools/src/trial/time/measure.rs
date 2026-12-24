@@ -7,13 +7,13 @@ use moonlet_runtime::{Call, Format, Ready, Reason, Transport, Watch};
 use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-/// The folder for the times, for a device that measures.
+/// What comes after it is the folder for the times.
 pub const MEASURE: &str = "--measure";
 /// People give this one too.
 pub const REPEAT: &str = "--repeat";
 const TITLE: &str = "moonlet times (provisional)";
 
-/// Turns the times of this process into nanoseconds since 1970, which mean the same in all processes of a computer.
+/// From the times of this process to nanoseconds since 1970, which mean the same in all processes of a computer.
 pub struct Clock {
     pub wall: u64,
     at: Instant,
@@ -35,7 +35,6 @@ impl Clock {
     }
 }
 
-/// When every line began and ended.
 struct Laps {
     /// For every line, and whether it made a value on this device. Lines need not end in the order in which they began.
     laps: Vec<(Instant, Instant, bool)>,
@@ -53,8 +52,8 @@ impl Watch for Laps {
     }
 }
 
-/// Is one device that runs its program once to warm up, then `repeat` times without and `repeat` times with a clock at every
-/// line, in turns. `lines` is the length of the program, and whether it computes while it communicates. All devices begin every run together. Writes the times to `<times>/device<k>.txt`.
+/// One run to warm up, then `repeat` times without and `repeat` times with a clock at every line, in turns. `lines` is the length of the
+/// program, and whether it computes while it communicates. All devices begin every run together. The times go to `<times>/device<k>.txt`.
 pub fn measure(ready: &Ready, net: &mut dyn Transport, (device, devices): (usize, usize), (lines, overlap): (usize, bool), repeat: usize, times: &Path) -> Result<Vec<Tensor>, Reason> {
     let clock = Clock::new();
     let mut out = format!("{TITLE}\nmet {}\n", clock.read(Instant::now()));
@@ -103,7 +102,7 @@ pub fn file(times: &Path, device: usize) -> PathBuf {
     times.join(format!("device{device}.txt"))
 }
 
-/// Nanoseconds for one reading of the clock, rounded up.
+/// For one reading of the clock, in nanoseconds, rounded up.
 fn read_cost() -> u64 {
     let n = 1000;
     let start = Instant::now();
@@ -113,14 +112,13 @@ fn read_cost() -> u64 {
     (start.elapsed().as_nanos() as u64).div_ceil(n)
 }
 
-/// Memory of this process in bytes, now (`VmRSS:`) or at most until now (`VmHWM:`). `None` where the system does not say so like Linux.
+/// In bytes, now (`VmRSS:`) or at most until now (`VmHWM:`). `None` where the system does not say so like Linux.
 fn memory(field: &str) -> Option<u64> {
     let status = std::fs::read_to_string("/proc/self/status").ok()?;
     let kib: u64 = status.lines().find_map(|l| l.strip_prefix(field))?.trim().strip_suffix(" kB")?.parse().ok()?;
     Some(kib * 1024)
 }
 
-/// One line in one run.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Lap {
     pub began: u64,
@@ -128,7 +126,6 @@ pub struct Lap {
     pub made: bool,
 }
 
-/// What a device wrote.
 #[derive(Debug, Default)]
 pub struct Times {
     pub met: u64,

@@ -1,5 +1,3 @@
-//! The lines of a file by the names that somebody can give them.
-
 use crate::error::Error;
 use crate::text::some;
 use super::NAMED;
@@ -10,17 +8,16 @@ fn talks(p: &Placed) -> bool {
     matches!(p.instr.op.kind(), Kind::Send { .. } | Kind::Move { .. } | Kind::Collective(_))
 }
 
-/// A line of the file.
 pub struct Written<'a> {
     section: usize,
-    /// The loops that it is in, the outermost first.
+    /// The outermost first.
     loops: Vec<&'a InstrId>,
     pub at: InstrRef,
     pub placed: &'a Placed,
 }
 
 impl<'a> Written<'a> {
-    /// All lines, also those inside of loops.
+    /// Also those inside of loops.
     pub fn all(system: &'a SystemFile) -> Vec<Written<'a>> {
         fn add<'a>(section: usize, name: Option<&Name>, p: &'a Placed, loops: &[&'a InstrId], out: &mut Vec<Written<'a>>) {
             out.push(Written { section, loops: loops.to_vec(), at: p.at_in(name), placed: p });
@@ -34,7 +31,7 @@ impl<'a> Written<'a> {
         all
     }
 
-    /// The program and the line. `looped` is the line that is meant if the loops over layers are not written out.
+    /// `looped` is the line that is meant if the loops over layers are not written out.
     pub fn find(system: &'a SystemFile, id: &str, looped: Option<InstrRef>) -> Result<(usize, &'a Placed), Error> {
         let all = Written::all(system);
         let found: Vec<&Written> = all.iter().filter(|l| l.called(id)).collect();
@@ -51,8 +48,7 @@ impl<'a> Written<'a> {
         Err(Error::WhyNoLine { id: id.to_string(), known: some(talk, 2 * NAMED).join(", ") })
     }
 
-    /// Whether somebody means this line. The names of the program and of the loops can be left out: `train/lp1/noc:ar1` is also
-    /// `train/noc:ar1`, `lp1/noc:ar1` and `noc:ar1`.
+    /// The names of the program and of the loops can be left out: `train/lp1/noc:ar1` is also `train/noc:ar1`, `lp1/noc:ar1` and `noc:ar1`.
     pub fn called(&self, id: &str) -> bool {
         let (before, name) = id.rsplit_once('/').map_or((None, id), |(b, n)| (Some(b), n));
         if self.own() != name {
@@ -72,7 +68,6 @@ impl<'a> Written<'a> {
         self.placed.at().to_string()
     }
 
-    /// Its name with the program and the loops.
     fn full(&self) -> String {
         let program = self.at.section.iter().map(Name::to_string);
         program.chain(self.loops.iter().map(|l| l.to_string())).chain([self.own()]).collect::<Vec<_>>().join("/")

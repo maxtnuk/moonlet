@@ -1,5 +1,3 @@
-//! Programs with loops over pieces, against the same computation without a loop.
-
 mod common;
 
 use common::{folder, moonlet};
@@ -142,7 +140,7 @@ const FILES: &str = "  core:ld2: load W ← ext → W : {h:32/core, o:4} f32
   return y
 ";
 
-/// The last line that `moonlet same` prints. It must find no difference that rounding does not explain.
+/// The last line. It must find no difference that rounding does not explain.
 fn compared(name: &str, whole: &str, rounds: &str, inputs: &[&str]) -> String {
     let dir = folder(&format!("pieces-{}", name.replace(' ', "-")));
     let file = |name: &str, lines: &str| {

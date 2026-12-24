@@ -106,7 +106,7 @@ impl Transport for DoesNotAdd {
     }
 }
 
-/// Counts the bytes that a device sends and gets. All collectives are the ones of [`Transport`].
+/// All collectives are the ones of [`Transport`].
 struct Counts<'a>(Tcp, &'a [Mutex<[u64; 2]>]);
 
 impl Counts<'_> {

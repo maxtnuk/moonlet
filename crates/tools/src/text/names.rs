@@ -1,8 +1,6 @@
-//! Names as text, with the layer that they are of.
-
 use moonlet::{Layer, Name, ValueName};
 
-/// What follows a name for its layer. Within the rounds of `round`, the number is written as the distance from it.
+/// Within the rounds of `round`, the number is written as the distance from it.
 pub fn at(layer: &Option<Layer>, round: Option<usize>) -> String {
     match (layer, round) {
         (None, _) => String::new(),
@@ -14,7 +12,7 @@ pub fn at(layer: &Option<Layer>, round: Option<usize>) -> String {
     }
 }
 
-/// A value with something else for its layer.
+/// `at` is written for its layer.
 pub fn named(v: &ValueName, at: &str) -> String {
     let suffix: String = v.suffix.iter().map(|s: &Name| format!(".{s}")).collect();
     format!("{}{at}{suffix}", v.base)
