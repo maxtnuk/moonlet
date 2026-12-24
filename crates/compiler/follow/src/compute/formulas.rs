@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use crate::cells::Cells;
 use crate::cells::number::elem;
-use crate::compute::{Computer, Known, Lost, Made};
+use crate::compute::{Computer, Known, Lost, Made, Step};
 use crate::log::{Arg, Call, Tensor};
 use crate::piece::Piece;
 use crate::system::Program;
@@ -26,7 +26,7 @@ use crate::system::Program;
 struct Formula {
     op: &'static str,
     /// `x` is the first operand, and another name an argument of the call. One with a `?` that is not given is left out with its `*` or `+`.
-    /// `sum`, `mean` and `softmax` go over the dimension of the call. A step can get a name first: `a = x * x; a + a`.
+    /// `sum`, `mean` and `softmax` go over the dimension of the call, which has `n` cells. A step can get a name first: `a = x * x; a + a`.
     is: &'static str,
     /// With which arguments.
     when: fn(&Call) -> bool,
@@ -50,6 +50,12 @@ const FORMULAS: &[Formula] = &[
     Formula { op: "softplus", is: "max(x, 0) + log(exp(min(x, -x)) + 1)", when: |c| [c.arg("beta"), c.arg("threshold")] == [&Arg::Number(1.0), &Arg::Number(20.0)], elems: &["f32"], note: None },
     // the exact one has an error function, which is another function
     Formula { op: "gelu", is: "x * sigmoid((x + x * x * x * 0.044715) * 1.5957691216057308)", when: |c| *c.arg("approximate") == Arg::Text("tanh".into()), elems: LARGE, note: None },
+    // with a slope above 1 the larger one is the other one
+    Formula { op: "leaky_relu", is: "max(x, x * negative_slope)", when: |c| c.arg("negative_slope").number().is_some_and(|n| n <= 1.0), elems: &["f32", "f64", "bf16", "f16"], note: None },
+    // as a mean it can be a part of an rmsnorm
+    Formula { op: "var", is: "c = x - mean(x); mean(c * c)", when: |c| *c.arg("correction") == Arg::Number(0.0), elems: LARGE, note: None },
+    Formula { op: "var", is: "c = x - mean(x); sum(c * c) / (n - correction)", when: ANY, elems: LARGE, note: None },
+    Formula { op: "std", is: "sqrt(var(x))", when: ANY, elems: LARGE, note: None },
     Formula { op: "_log_softmax", is: "log(softmax(x))", when: ANY, elems: LARGE, note: Some("log_softmax is the logarithm of a softmax in the system. That is minus infinity for a cell that is far less than the largest one, by about 100 in f32, and log_softmax gives the number") },
     Formula { op: "linalg_vector_norm", is: "sqrt(sum(x * x))", when: |c| *c.arg("ord") == Arg::Number(2.0), elems: LARGE, note: None },
     Formula { op: "native_layer_norm", is: "c = x - mean(x); c / sqrt(mean(c * c) + eps) * weight? + bias?", when: ANY, elems: LARGE, note: None },
@@ -149,13 +155,17 @@ impl Writer<'_> {
             return self.eat(")").then_some(a);
         }
         let text = self.rest.trim_start();
-        let (word, rest) = text.split_at(text.find(|c: char| !c.is_alphanumeric() && c != '.').unwrap_or(text.len()));
+        let (word, rest) = text.split_at(text.find(|c: char| !c.is_alphanumeric() && !matches!(c, '.' | '_')).unwrap_or(text.len()));
         self.rest = rest;
         if let Ok(n) = word.parse() {
             return Some(Arg::Number(n));
         }
         if !self.eat("(") {
-            let given = if word == "x" { self.x.clone().into() } else { self.names.get(word).unwrap_or(self.call.arg(word)).clone() };
+            let given = match word {
+                "x" => self.x.clone().into(),
+                "n" => Arg::Number(self.x.shape[self.dim(self.x)?] as f64),
+                _ => self.names.get(word).unwrap_or(self.call.arg(word)).clone(),
+            };
             let optional = self.eat("?");
             return (optional || given != Arg::None).then_some(given);
         }
@@ -166,7 +176,7 @@ impl Writer<'_> {
             ("max", Some(b @ Arg::Number(_))) => self.like(vec![("self", a), ("min", b)], "clamp_min"),
             ("max", Some(b)) => self.both("maximum", a, b),
             ("min", Some(b @ Arg::Tensor { .. })) => self.both("minimum", a, b),
-            ("sum" | "mean" | "softmax", None) => self.along(word, a),
+            ("sum" | "mean" | "softmax" | "var", None) => self.along(word, a),
             (_, None) => self.each(word, a),
             _ => None,
         }
@@ -194,27 +204,39 @@ impl Writer<'_> {
             }
             (_, Arg::Tensor { .. }, Arg::Number(_)) => self.like(vec![("self", a), ("other", b), alpha()], op),
             ("div", Arg::Number(1.0), Arg::Tensor { .. }) => self.each("reciprocal", b),
+            // of a single cell there is no variance
+            ("sub", Arg::Number(x), Arg::Number(y)) if x > y => Some(Arg::Number(x - y)),
             _ => None,
         }
     }
 
-    /// Over one dimension, which stays with one cell after a `sum` or a `mean`.
-    fn along(&mut self, op: &str, a: Arg) -> Option<Arg> {
-        let mut shape = a.tensor()?.shape.clone();
+    /// The dimension of the call, if it is only one.
+    fn dim(&self, t: &Tensor) -> Option<usize> {
+        let n = t.shape.len();
         let dim = match (self.call.arg("dim"), self.call.arg("normalized_shape")) {
             (Arg::List(all), _) if let [d] = &all[..] => d.whole()?,
             (Arg::None, Arg::List(all)) if all.len() == 1 => -1,
             // all cells of the only dimension
-            (Arg::None, Arg::None) if shape.len() == 1 => 0,
+            (Arg::None, Arg::None) if n == 1 => 0,
             (d, _) => d.whole()?,
         };
+        Some(dim.rem_euclid(n.max(1) as i64) as usize).filter(|d| *d < n)
+    }
+
+    /// Over the dimension of the call, which stays with one cell but for `softmax`.
+    fn along(&mut self, op: &str, a: Arg) -> Option<Arg> {
+        let mut shape = a.tensor()?.shape.clone();
+        let dim = self.dim(a.tensor()?)?;
         let d = Arg::Number(dim as f64);
         if op == "softmax" {
             return Some(self.step(op, vec![("self", a), ("dim", d)], shape));
         }
-        let n = shape.len() as i64;
-        *shape.get_mut(dim.rem_euclid(n.max(1)) as usize)? = 1;
-        Some(self.step(op, vec![("self", a), ("dim", Arg::List(vec![d])), ("keepdim", Arg::Bool(true))], shape))
+        shape[dim] = 1;
+        let mut args = vec![("self", a), ("dim", Arg::List(vec![d])), ("keepdim", Arg::Bool(true))];
+        if op == "var" {
+            args.push(("correction", self.call.arg("correction").clone()));
+        }
+        Some(self.step(op, args, shape))
     }
 
     fn step(&mut self, op: &str, args: Vec<(&str, Arg)>, shape: Vec<usize>) -> Arg {
@@ -234,8 +256,8 @@ impl Call {
 }
 
 impl Computer<'_> {
-    /// The value of the system that the last step of the formula makes. `None` if there is no formula.
-    pub(super) fn formula(&self, out: &Tensor) -> Option<Known> {
+    /// What the last step of the formula makes. `None` if there is no formula.
+    fn last_step(&self, out: &Tensor) -> Option<Made> {
         let steps = Steps::of(self.call, out)?;
         let mut own: HashMap<usize, Made> = HashMap::new();
         for (call, t) in &steps.calls {
@@ -252,7 +274,21 @@ impl Computer<'_> {
             let made = Computer { program: self.program, call, rank: self.rank, get: &get, step: &step, weighs: false }.results(&[t]).pop()?;
             own.insert(t.id, made);
         }
-        if let Some(Made::Value(Ok(found))) = own.remove(&steps.calls.last()?.1.id) {
+        own.remove(&steps.calls.last()?.1.id)
+    }
+
+    /// The same if it is on the way to a value: `tanh(x) + 1` is `sigmoid(x * 2) * 2`, and the system does not have to have the tanh.
+    pub(super) fn formula_step(&self, out: &Tensor) -> Option<Step> {
+        match self.last_step(out)? {
+            // these say pieces of the system, and no tensor that is only in the formula
+            Made::Step(s @ (Step::Numbers(_) | Step::Norm(_))) => Some(s),
+            _ => None,
+        }
+    }
+
+    /// The value of the system that a formula makes. `None` if there is no formula.
+    pub(super) fn formula(&self, out: &Tensor) -> Option<Known> {
+        if let Made::Value(Ok(found)) = self.last_step(out)? {
             return Some(Ok(found));
         }
         // it says more why the operand is not known
@@ -338,6 +374,13 @@ mod tests {
 
     const TANH: &str = "scale x[t] by=2 → h; scale h[t] by=0 → a; exp a[t] → b; scale h[t] by=-1 → c; exp c[t] → d; offset d[t] by=1 → e; div b[t], e[t] → f; scale f[t] by=2 → g; offset g[t] by=-1 → y";
     const GELU: &str = "mul x[t], x[t] → a; mul a[t], x[t] → b; scale b[t] by=0.044715 → c; add x[t], c[t] → d; scale d[t] by=1.5957691216057308 → e; scale e[t] by=0 → f; exp f[t] → g; scale e[t] by=-1 → h; exp h[t] → i; offset i[t] by=1 → j; div g[t], j[t] → k; mul x[t], k[t] → y";
+    const LEAKY: &str = "scale x[t] by=0.1 → a; maximum x[t], a[t] → y";
+
+    /// `0.5 * x * (tanh((x + x ** 3 * inner) * √(2/π)) + plus)`
+    fn by_hand(inner: &str, plus: &str) -> String {
+        format!("pow(self=%0, exponent=3) -> %1; mul(self=%1, other={inner}) -> %2; add(self=%0, other=%2, alpha=1) -> %3; mul(self=%3, other=0.7978845608028654) -> %4; tanh(self=%4) -> %5; add(self=%5, other={plus}, alpha=1) -> %6; mul(self=%0, other=0.5) -> %7; mul(self=%7, other=%6) -> %9")
+    }
+
     const ROOT: &str = "scale x[t] by=0 → a; exp a[t] → b; sqrt x[t] → c; div b[t], c[t] → y";
 
     /// One device: the lines of the system, and those of the run between the input %0 and the result %9.
@@ -359,6 +402,13 @@ mod tests {
     #[test_case(GELU, "f32", "gelu(self=%0, approximate='tanh') -> %9" => "matches"; "gelu with tanh")]
     #[test_case(GELU, "f32", "gelu(self=%0, approximate='none') -> %9" => "unclear"; "the exact gelu")]
     #[test_case(GELU, "f32", "silu(self=%0) -> %9" => "different"; "silu for gelu")]
+    #[test_case(GELU, "f32", &by_hand("0.044715", "1") => "matches"; "gelu by hand, with the numbers of tanh in another place")]
+    #[test_case(GELU, "f32", &by_hand("0.04", "1") => "different"; "gelu by hand with another number")]
+    #[test_case(GELU, "f32", &by_hand("0.044715", "2") => "different"; "gelu by hand with another number next to the tanh")]
+    #[test_case(LEAKY, "f32", "leaky_relu(self=%0, negative_slope=0.1) -> %9" => "matches"; "leaky_relu")]
+    #[test_case(LEAKY, "bf16", "leaky_relu(self=%0, negative_slope=0.1) -> %9" => "matches"; "leaky_relu in a small type")]
+    #[test_case(LEAKY, "f32", "leaky_relu(self=%0, negative_slope=0.2) -> %9" => "different"; "another slope")]
+    #[test_case("scale x[t] by=2 → a; maximum x[t], a[t] → y", "f32", "leaky_relu(self=%0, negative_slope=2) -> %9" => "unclear"; "a slope above one, where the smaller one is right")]
     #[test_case(ROOT, "f32", "rsqrt(self=%0) -> %9" => "matches"; "one over the root")]
     #[test_case(ROOT, "f32", "sqrt(self=%0) -> %1; reciprocal(self=%1) -> %9" => "matches"; "one over the root in two steps")]
     #[test_case(ROOT, "f32", "sqrt(self=%0) -> %9" => "different"; "the root itself")]
@@ -438,6 +488,24 @@ mod tests {
         several(&["x {t:3, h:4}", "w {h:4}", "b1 {h:4}"], CENTERED, &format!("native_layer_norm(input=%0, normalized_shape={args}) -> [%9:float32[3,4]&9, %10:float32[3,1]&10, %11:float32[3,1]&11]"))
     }
 
+    /// The same with `var`, and an rmsnorm in the system.
+    #[test_case("0", "%0" => "matches"; "as in the system")]
+    #[test_case("1", "%0" => "different"; "divided by one less")]
+    #[test_case("0", "%3" => "different"; "the variance of something else")]
+    fn a_norm_with_a_variance(correction: &str, of: &str) -> &'static str {
+        let lines = CENTERED.split("; mul").next().unwrap().replace("→ n", "→ y");
+        several(&["x {t:3, h:4}"], &lines, &format!("mean(self=%0, dim=[-1], keepdim=true, dtype=none) -> %1:float32[3,1]&1; sub(self=%0, other=%1, alpha=1) -> %2:float32[3,4]&2; exp(self=%0) -> %3:float32[3,4]&3; var(self={of}, dim=[-1], correction={correction}, keepdim=true) -> %4:float32[3,1]&4; add(self=%4, other=1e-05, alpha=1) -> %5:float32[3,1]&5; sqrt(self=%5) -> %6:float32[3,1]&6; div(self=%2, other=%6) -> %9:float32[3,4]&9"))
+    }
+
+    const VARIANCE: &str = "sum x[t, h] over=h → a : {t:3} f32; scale a[t] by=0.25 → b : {t:3} f32; sub x[t, h], b[t] → c : {t:3, h:4} f32; mul c[t, h], c[t, h] → d : {t:3, h:4} f32; sum d[t, h] over=h → e : {t:3} f32; scale e[t] by=0.3333333333333333 → y : {t:3} f32";
+
+    #[test_case("var", "1" => "matches"; "as in the system")]
+    #[test_case("var", "0" => "different"; "divided by the number of cells")]
+    #[test_case("std", "1" => "different"; "the root of it")]
+    fn a_variance(op: &str, correction: &str) -> &'static str {
+        several(&["x {t:3, h:4}"], VARIANCE, &format!("{op}(self=%0, dim=[-1], correction={correction}, keepdim=false) -> %9:float32[3]&9"))
+    }
+
     const LENGTH: &str = "mul x[t, h], x[t, h] → a : {t:3, h:4} f32; sum a[t, h] over=h → b : {t:3} f32; sqrt b[t] → y : {t:3} f32";
 
     #[test_case("ord=2, dim=[-1]" => "matches"; "as in the system")]
@@ -495,6 +563,7 @@ mod tests {
     #[test_case("native_layer_norm(input=%4, normalized_shape=[2, 3], weight=%4, bias=%4, eps=1)", "[2,3]" => ""; "a mean over two dimensions")]
     #[test_case("native_layer_norm(input=%4, normalized_shape=[3], weight=%4, bias=%4)", "[2,3]" => ""; "no eps")]
     #[test_case("gelu(self=%4, approximate='none')", "[2,3]" => ""; "a formula for other arguments")]
+    #[test_case("var(self=%4, dim=[0], correction=2, keepdim=true)", "[1,3]" => ""; "a division by nothing")]
     fn steps(call: &str, shape: &str) -> String {
         let shown = |a: &Arg| {
             let one = |a: &Arg| a.tensor().map_or_else(|| a.number().map_or(String::new(), |n| if *a == Arg::Bool(true) { "true".into() } else { n.to_string() }), |t| format!("%{}", t.id));

@@ -162,7 +162,7 @@ impl Computer<'_> {
         }
         let values = self.values(outs);
         if let ([out], [Err(_)]) = (outs, &values[..])
-            && let Some(step) = self.norm_step(out).map(Step::Norm).or_else(|| self.rows_step(out).map(Step::Rows)).or_else(|| self.constant(out)).or(cells.map(|c| Step::Made(c.0))).or_else(|| self.numbers(out))
+            && let Some(step) = self.norm_step(out).map(Step::Norm).or_else(|| self.rows_step(out).map(Step::Rows)).or_else(|| self.constant(out)).or(cells.map(|c| Step::Made(c.0))).or_else(|| self.numbers(out)).or_else(|| self.formula_step(out))
         {
             return vec![Made::Step(step)];
         }
