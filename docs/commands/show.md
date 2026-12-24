@@ -43,7 +43,7 @@ mlp
   down : {hidden:4, ffn:16/chip} f32
 ```
 
-More: [See what each device does](../plan/devices.md), [Find out why a line communicates](../plan/why.md), [See a plan in a browser](../plan/page.md), [Compare placements](../plan/compare.md).
+More: [See what each device does](../plan/devices.md), [Find out why a line communicates](../plan/why.md), [See a plan in a browser](../plan/page.md), [Compare placements](../plan/compare.md), [See a run](../pytorch/page.md).
 
 ## Options
 
@@ -56,6 +56,7 @@ usage:
   moonlet show <plan or folder of split> <instruction> [--from <folder> [--topo <name>] [--place <name>]] [--width <columns>]
   moonlet show <plan or folder of split> … --html <file> [--constants <file>] [--times <file>] [--from <folder> [--topo <name>] … [--place <name>] …]
   moonlet show <folder> --html <file> [--constants <file>] [--topo <name>] … [--place <name>] …
+  moonlet show <folder with logs> --html <file>
   moonlet show <folder> [--topo <name>] [--place <name>]
   moonlet show <model or topology>
   moonlet show <model> <topology> <placement>
@@ -75,6 +76,7 @@ A plan or a folder of split: what every device does, with shapes, bytes, memory,
 With the name of a line, such as bus:ar1: what the value is like before it, what made it so, and who needs it to be different.
 A folder with a model, topologies and placements: which of them fit together. With --topo or --place: how the placement divides every axis.
 With --html, several plans of one model come below each other, on one time. A folder is compiled for that, once for each --place or --topo.
+A folder with the logs of a run, rank0.log and so on, which moonlet.torch of the Python package writes: what each rank had and did, what stands out, and what the logs do not say. No plan is needed for that; moonlet follow compares with one.
 A model: one computation in each line. A topology: its levels, binaries and text.
 ```
 

@@ -29,7 +29,7 @@ examples/llama-mlp: model mlp, topology two-chips, placement two-chips
 - **A weight with several names** (tied) has the one that is in `names`, or else the first. If the plan loads it as two inputs, the answer is `unclear`.
 - **Results** are the returned tensors, in their order. If the plan returns fewer, compute what it returns in a function, and use `log.call`.
 - **One log is one call.** A second one is an error.
-- **Single tensors.** `log.input("W", w, start=[2, 0])` says that `w` is the piece of the input `W` that begins at that cell. `start` and `axes=[…]` can be left out. `log.result(y)` says that `y` is the result. [`matmul.py`](../../examples/followed/matmul.py) is written like this.
+- **Single tensors.** `log.input("W", w, start=[2, 0])` says that `w` is the piece of the input `W` that begins at that cell. `start`, `whole=[…]` for the shape of all of `W`, and `axes=[…]` can be left out. `log.result(y)` says that `y` is the result. [`matmul.py`](../../examples/followed/matmul.py) is written like this.
 
 Whether each rank has the right cells of an input is another question: [Check the pieces of the weights](weights.md).
 

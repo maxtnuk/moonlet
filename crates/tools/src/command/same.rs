@@ -45,6 +45,9 @@ With two plans: both are run, so equal results are no proof. The answer is looks
     fn run(&self, a: &Args) -> Result<bool, Error> {
         let files = a.some("folder or reference plan")?;
         let kinds = files.iter().map(|f| Kind::of(f)).collect::<Result<Vec<_>, _>>()?;
+        if let Some((file, kind)) = files.iter().zip(&kinds).find(|(_, k)| **k == Kind::Run) {
+            return Err(Error::OtherKind { file: file.clone(), kind: kind.name(), wanted: "a model or a plan. moonlet follow compares it with a plan" });
+        }
         let wrong = |why: String| Err(Error::Usage { why });
         // what the other way takes
         let model = kinds.iter().any(|k| *k != Kind::System);

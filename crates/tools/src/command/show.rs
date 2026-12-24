@@ -30,6 +30,7 @@ impl Command for Show {
             "<plan or folder of split> <instruction> [--from <folder> [--topo <name>] [--place <name>]] [--width <columns>]",
             "<plan or folder of split> … --html <file> [--constants <file>] [--times <file>] [--from <folder> [--topo <name>] … [--place <name>] …]",
             "<folder> --html <file> [--constants <file>] [--topo <name>] … [--place <name>] …",
+            "<folder with logs> --html <file>",
             "<folder> [--topo <name>] [--place <name>]",
             "<model or topology>",
             "<model> <topology> <placement>",
@@ -55,6 +56,7 @@ A plan or a folder of split: what every device does, with shapes, bytes, memory,
 With the name of a line, such as bus:ar1: what the value is like before it, what made it so, and who needs it to be different.
 A folder with a model, topologies and placements: which of them fit together. With --topo or --place: how the placement divides every axis.
 With --html, several plans of one model come below each other, on one time. A folder is compiled for that, once for each --place or --topo.
+A folder with the logs of a run, rank0.log and so on, which moonlet.torch of the Python package writes: what each rank had and did, what stands out, and what the logs do not say. No plan is needed for that; moonlet follow compares with one.
 A model: one computation in each line. A topology: its levels, binaries and text."
     }
     fn run(&self, a: &Args) -> Result<bool, Error> {
@@ -66,6 +68,9 @@ A model: one computation in each line. A topology: its levels, binaries and text
             return Err(Error::Usage { why: format!("{o} is there twice, which only goes with {HTML}") });
         }
         let (file, kind) = (rest[0].as_str(), Kind::of(&rest[0])?);
+        if kind == Kind::Run {
+            return Err(Error::Usage { why: format!("{file} is {}, which is only shown as a page: {HTML} <file>. moonlet follow compares it with a plan", kind.name()) });
+        }
         let system = matches!(kind, Kind::System | Kind::Folder);
         // three files, or a folder with the names of two of them
         let several = !system && rest.len() > 1 && !a.has("--text") && rest[1..].iter().all(|f| Path::new(f).exists() || f.ends_with(".moonlet"));
@@ -81,6 +86,7 @@ A model: one computation in each line. A topology: its levels, binaries and text
             (Kind::Model, _) => found(|f| f.flat(file))?,
             (Kind::Placement, _) => found(|f| f.plan(call(rest)))?,
             (Kind::Bundle, _) => Some(folder(file)?),
+            (Kind::Run, _) => unreachable!("it is refused above"),
             (Kind::Topology, _) => or_print(topology(file, &read(file)?)),
             (Kind::System | Kind::Folder, Some(id)) => {
                 let (w, placement) = (a.width()?, self.placement(a)?);
@@ -179,7 +185,7 @@ fn canonical(kind: Kind, name: &str) -> Result<Result<String, Error>, Error> {
         Kind::Model => File::parse(&file.text).map(|f| f.to_string()).map_err(|all| file.mistakes(&all)),
         Kind::Placement => Placement::parse(&file.text).map(|p| p.to_string()).map_err(|all| file.mistakes(&all)),
         Kind::Topology => Topology::parse(name, &file.text).map(|t| t.to_string()).map_err(Error::from),
-        Kind::System | Kind::Folder | Kind::Bundle => SystemFile::parse(name, &file.text).map(|s| s.to_string()).map_err(Error::from),
+        Kind::System | Kind::Folder | Kind::Bundle | Kind::Run => SystemFile::parse(name, &file.text).map(|s| s.to_string()).map_err(Error::from),
     })
 }
 

@@ -23,7 +23,7 @@ Start the program as always. Each rank writes one file, `rank0.log` and so on:
 torchrun --nproc-per-node 2 distributed.py logs/right
 ```
 
-Then compare the folder with the plan: `moonlet follow plan.system.moonlet logs/right`. [Check a PyTorch layer, step by step](../pytorch.md) shows how the plan is made.
+Then compare the folder with the plan: `moonlet follow plan.system.moonlet logs/right`. [Check a PyTorch layer, step by step](../pytorch.md) shows how the plan is made. Without a plan, `moonlet show logs/right --html run.html` [draws the run](page.md).
 
 ## What you need
 

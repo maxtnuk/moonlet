@@ -108,11 +108,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "moonlet-follow"
+version = "0.1.0"
+dependencies = [
+ "moonlet",
+ "moonlet-same",
+ "moonlet-split",
+ "thiserror",
+]
+
+[[package]]
+name = "moonlet-logical"
+version = "0.1.0"
+dependencies = [
+ "moonlet",
+ "moonlet-utils",
+ "thiserror",
+ "winnow",
+]
+
+[[package]]
 name = "moonlet-runtime"
 version = "0.1.0"
 dependencies = [
  "moonlet",
  "moonlet-split",
+ "thiserror",
+]
+
+[[package]]
+name = "moonlet-same"
+version = "0.1.0"
+dependencies = [
+ "moonlet",
+ "moonlet-logical",
  "thiserror",
 ]
 
@@ -145,6 +174,7 @@ dependencies = [
  "maud",
  "moonlet",
  "moonlet-cost",
+ "moonlet-follow",
  "serde",
  "serde_json",
  "thiserror",

@@ -45,6 +45,9 @@ The last line is JSON. The exit code is 1 if a rule is broken or a text cannot b
     fn run(&self, a: &Args) -> Result<bool, Error> {
         let files = a.some("file or folder")?;
         let kinds = files.iter().map(|f| Kind::of(f)).collect::<Result<Vec<_>, _>>()?;
+        if let Some((file, kind)) = files.iter().zip(&kinds).find(|(_, k)| **k == Kind::Run) {
+            return Err(Error::OtherKind { file: file.clone(), kind: kind.name(), wanted: "something to check. moonlet follow compares it with a plan" });
+        }
         let memory = a.has("--memory");
         if memory && !kinds.iter().any(|k| matches!(k, Kind::System | Kind::Folder)) {
             return Err(Error::Usage { why: "--memory is for a plan or a folder of split".to_string() });
@@ -72,6 +75,7 @@ The last line is JSON. The exit code is 1 if a rule is broken or a text cannot b
                 Kind::Placement => c.placement_alone(file, &call)?,
                 Kind::Folder => c.programs(file)?,
                 Kind::Bundle => {}
+                Kind::Run => unreachable!("it is refused above"),
             }
         }
         println!("{}", c.json(count));

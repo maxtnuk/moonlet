@@ -2,6 +2,7 @@ use crate::bundle::compiled_first;
 use crate::error::Error;
 use crate::trial::format;
 use super::args::{Args, Opt};
+use super::logs::{self, logs};
 use super::{sound, Command};
 use crate::{or_print, read};
 use moonlet::{at_entry, without_entry, System};
@@ -43,7 +44,7 @@ The logs are written by moonlet.torch of the Python package. The exit code is 0 
         if !sound(file, &system)? {
             return Ok(false);
         }
-        let (logs, known) = (logs(Path::new(folder))?, moonlet::ops::known());
+        let (logs, known) = (logs(Path::new(folder), |f| f.ends_with(LOG))?, moonlet::ops::known());
         let mut answer = follow(&system, &logs, &known);
         let whole = a.get("--inputs").map(Path::new);
         let named = if answer.is_ok() { inputs(&system, &logs, &known).expect("they were followed") } else { vec![] };
@@ -147,7 +148,7 @@ impl Whole<'_> {
 /// The cells that a rank had must be those of the file, also in the last digit.
 fn cells(i: &Input, whole: &Whole, logs: &Path) -> Result<Option<Finding>, Error> {
     let finding = |sure, text| Ok(Some(Finding { sure, ranks: vec![i.rank], place: String::new(), text }));
-    let had = logs.join(format!("rank{}.{}.npy", i.rank, i.name));
+    let had = logs::cells(logs, i.rank, &i.name);
     if !had.exists() {
         return finding(false, format!("did not write the cells of {}. Log(folder, cells=True) does that", i.name));
     }
@@ -197,17 +198,6 @@ fn in_order(x: &[f64], order: &[usize], sizes: &[usize]) -> Vec<f64> {
         }
         x[from]
     }).collect()
-}
-
-fn logs(folder: &Path) -> Result<Vec<(String, String)>, Error> {
-    let mut all = vec![];
-    for entry in std::fs::read_dir(folder).map_err(Error::io(folder))? {
-        let path = entry.map_err(Error::io(folder))?.path();
-        if path.to_string_lossy().ends_with(LOG) {
-            all.push((path.display().to_string(), read(&path)?));
-        }
-    }
-    if all.is_empty() { Err(Error::NoLogs { folder: folder.into() }) } else { Ok(all) }
 }
 
 #[cfg(test)]

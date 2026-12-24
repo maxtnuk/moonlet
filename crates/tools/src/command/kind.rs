@@ -1,6 +1,7 @@
 //! What a file is, by the end of its name.
 
-use crate::bundle::{misnamed, of_split};
+use super::logs::has_logs;
+use crate::bundle::{misnamed, of_split, Folder};
 use crate::error::Error;
 use std::path::Path;
 
@@ -14,13 +15,19 @@ pub enum Kind {
     Folder,
     /// Any other folder: one with a model, and with topologies and placements for it.
     Bundle,
+    /// Of `moonlet.torch.Log`: one with `rank0.log`, and with nothing to compile.
+    Run,
 }
 
 impl Kind {
     pub fn of(name: &str) -> Result<Kind, Error> {
         let path = Path::new(name);
         if std::fs::metadata(path).map_err(Error::io(name))?.is_dir() {
-            return Ok(if of_split(path) { Kind::Folder } else { Kind::Bundle });
+            return Ok(match of_split(path) {
+                true => Kind::Folder,
+                false if has_logs(path) && Folder::read(name)?.pool.is_empty() => Kind::Run,
+                false => Kind::Bundle,
+            });
         }
         // `m.system.moonlet`, and `system.moonlet` as in a folder of `split`
         let file = path.file_name().map_or(String::new(), |f| format!(".{}", f.to_string_lossy()));
@@ -46,6 +53,7 @@ impl Kind {
             Kind::System => "a plan",
             Kind::Folder => "a folder of split",
             Kind::Bundle => "a folder to compile",
+            Kind::Run => "a folder with the logs of a run",
         }
     }
 }

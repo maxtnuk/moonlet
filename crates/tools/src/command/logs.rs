@@ -1,0 +1,71 @@
+//! The folder that `moonlet.torch.Log` writes: `rank0.log` with what a rank did, and `rank0.x.npy` with the cells of its input x.
+
+use crate::error::Error;
+use crate::read;
+use moonlet_runtime::{npy, Format};
+use std::path::{Path, PathBuf};
+
+/// Whether this is the name of the log of a rank: `rank0.log`.
+fn is_log(name: &str) -> bool {
+    name.strip_prefix("rank").and_then(|n| n.strip_suffix(".log")).is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+pub fn has_logs(folder: &Path) -> bool {
+    std::fs::read_dir(folder).is_ok_and(|all| all.flatten().any(|e| e.file_name().to_str().is_some_and(is_log)))
+}
+
+/// The name and the text of each file of a folder whose name fits.
+pub fn logs(folder: &Path, fits: impl Fn(&str) -> bool) -> Result<Vec<(String, String)>, Error> {
+    let mut all = vec![];
+    for entry in std::fs::read_dir(folder).map_err(Error::io(folder))? {
+        let path = entry.map_err(Error::io(folder))?.path();
+        if path.file_name().is_some_and(|f| fits(&f.to_string_lossy())) {
+            all.push((path.display().to_string(), read(&path)?));
+        }
+    }
+    if all.is_empty() { Err(Error::NoLogs { folder: folder.into() }) } else { Ok(all) }
+}
+
+/// Those of the ranks, and no other files with this ending.
+pub fn of_ranks(folder: &Path) -> Result<Vec<(String, String)>, Error> {
+    logs(folder, is_log)
+}
+
+/// The file with the cells that a rank had.
+pub fn cells(folder: &Path, rank: usize, input: &str) -> PathBuf {
+    folder.join(format!("rank{rank}.{input}.npy"))
+}
+
+/// Whether two ranks had the same numbers in an input. `None` if they did not both write them, or if it cannot be told.
+pub fn same_cells(folder: &Path, input: &str, a: usize, b: usize) -> Option<bool> {
+    let [a, b] = [a, b].map(|r| cells(folder, r, input));
+    let (x, y) = (std::fs::read(&a).ok()?, std::fs::read(&b).ok()?);
+    if x == y {
+        return Some(true);
+    }
+    // -0 and 0 are the same number, and are written with other bytes
+    let shape = npy::shape(&a).ok()?;
+    if npy::shape(&b).ok()? != shape {
+        return Some(false);
+    }
+    let read = |f| npy::read(f, &shape, &Format::f64()).ok();
+    let (x, y) = (read(&a)?, read(&b)?);
+    Some(x.data().iter().zip(y.data()).all(|(p, q)| p == q || p.is_nan() && q.is_nan()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    #[test_case("rank0.log" => true; "the first rank")]
+    #[test_case("rank12.log" => true; "two digits")]
+    #[test_case("train.log" => false; "another log")]
+    #[test_case("rank.log" => false; "no number")]
+    #[test_case("rank0.x.npy" => false; "cells")]
+    #[test_case("rank0.log.gz" => false; "packed")]
+    #[test_case("rank0.old.log" => false; "a copy")]
+    fn names_of_logs(name: &str) -> bool {
+        is_log(name)
+    }
+}

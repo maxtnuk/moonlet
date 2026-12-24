@@ -1,13 +1,15 @@
 use super::args::Args;
 use super::kind::Kind;
+use super::logs::{has_logs, of_ranks, same_cells};
 use super::show::{system_text, CONSTANTS, HTML, TIMES};
-use crate::bundle::{Call, FROM, PLACEMENT, TOPOLOGY};
+use crate::bundle::{Call, Folder, FROM, PLACEMENT, TOPOLOGY};
 use crate::error::Error;
 use crate::model::Sources;
 use crate::{or_print, read, why};
 use moonlet::System;
 use moonlet_cost::models::Basic;
 use moonlet_cost::Loaded;
+use moonlet_follow::seen::seen;
 use moonlet_view::{side_by_side, Page};
 use std::path::Path;
 
@@ -35,9 +37,12 @@ pub fn write(command: &'static str, a: &Args) -> Result<bool, Error> {
     if let Some(name) = given.iter().skip(1).find(|f| !Path::new(f).exists()) {
         return usage(format!("{HTML} does not go with one line, and there is no file {name}"));
     }
+    let kinds = given.iter().map(|f| Kind::of(f)).collect::<Result<Vec<_>, _>>()?;
+    if is_run(a, given, &kinds)? {
+        return run(&given[0], out);
+    }
     let speeds = a.get(CONSTANTS).map(|f| Ok::<_, Error>((f, Loaded(Basic::parse(&read(f)?).map_err(Error::file(f))?)))).transpose()?;
     let times = a.get(TIMES).map(|f| Ok::<_, Error>((f, read(f)?))).transpose()?;
-    let kinds = given.iter().map(|f| Kind::of(f)).collect::<Result<Vec<_>, _>>()?;
     let made = match &kinds[..] {
         [Kind::Bundle] => compiled(command, a, &given[0]),
         all if all.iter().all(|k| matches!(k, Kind::System | Kind::Folder)) => plans(command, a, given.iter().zip(all)),
@@ -62,7 +67,42 @@ pub fn write(command: &'static str, a: &Args) -> Result<bool, Error> {
     });
     let pages = pages.collect::<Result<Vec<Page>, Error>>();
     let names = all.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(" and ");
-    let Some(page) = or_print(pages.and_then(|p| side_by_side(&p).map_err(Error::file(&names)))) else { return Ok(false) };
+    finish(out, pages.and_then(|p| side_by_side(&p).map_err(Error::file(&names))))
+}
+
+/// Whether this is one folder with logs. An error if nobody can tell what is meant.
+fn is_run(a: &Args, given: &[String], kinds: &[Kind]) -> Result<bool, Error> {
+    for (folder, kind) in given.iter().zip(kinds) {
+        match kind {
+            Kind::Folder | Kind::Bundle if has_logs(Path::new(folder)) => {
+                return usage(format!("{folder} is {}, and has the logs of a run too. Put rank0.log and the other files of the run into a folder of their own", kind.name()));
+            }
+            Kind::Run if given.len() > 1 => return usage(format!("{folder} is a run, and a page shows one run by itself")),
+            Kind::Run => {
+                let other = a.options().find(|o| *o != HTML);
+                return other.map_or(Ok(true), |o| usage(format!("{o} does not go with a run: {folder} has only logs")));
+            }
+            Kind::Bundle if given.len() == 1 => {
+                let f = Folder::read(folder)?;
+                if f.pool.is_empty() && f.below().is_empty() {
+                    return usage(format!("{folder} has no model, topology and placement to compile, and no rank0.log of a run"));
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(false)
+}
+
+/// A page from the logs alone.
+fn run(folder: &str, out: &str) -> Result<bool, Error> {
+    let at = Path::new(folder);
+    let seen = seen(&of_ranks(at)?, &|input, a, b| same_cells(at, input, a, b)).map_err(Error::file(folder));
+    finish(out, seen.and_then(|s| moonlet_view::run(folder, &s).map_err(Error::file(folder))))
+}
+
+fn finish(out: &str, page: Result<String, Error>) -> Result<bool, Error> {
+    let Some(page) = or_print(page) else { return Ok(false) };
     std::fs::write(out, page).map_err(Error::io(out))?;
     println!("{out}: open it in a browser");
     Ok(true)
