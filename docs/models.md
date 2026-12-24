@@ -58,7 +58,7 @@ model = build(attention, {"tok": 8, "hidden": 6, "hd": 4}, scale=4**-0.5)
 - **`rename(…, tok, to=t)`** gives an axis another name, and changes nothing else. Attention needs the tokens twice, once that look (`tok`) and once that are looked at (`t`), and a value cannot have the same axis twice.
 - **`t`** is in the brackets like the others, and gets no size in `build`: it has that of `tok`. If you divide `tok`, the renamed axis is divided too, until something needs all of it.
 
-The [whole file](../crates/frontend/python/examples/self_attention.py) divides this over two chips and compares it with NumPy. With heads, and a mask: [Write an attention layer](models/attention.md).
+The [whole file](../crates/frontend/python/examples/self_attention.py) divides this over two chips and compares it with NumPy. With heads, and a mask: [Attention, divided by heads](examples/attention.md).
 
 ## If something is wrong
 

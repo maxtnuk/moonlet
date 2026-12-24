@@ -26,3 +26,7 @@ level = 0
 "/python/operations.html" = "../models/operations.html"
 "/python/layers.html" = "../models/layers.html"
 "/python/mistakes.html" = "../models/mistakes.html"
+"/python/compile.html" = "../plan/compare.html"
+"/models/attention.html" = "../examples/attention.html"
+"/placements/compare.html" = "../plan/compare.html"
+"/running/alone.html" = "../running/devices.html"

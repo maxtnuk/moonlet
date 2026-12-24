@@ -11,7 +11,7 @@ place mlp on G:
 - **`place mlp`** names the function of the model. `on G` is always the same, and stands for the topology.
 - **`chip: ffn`** is `{"chip": "ffn"}` in Python: what stands before the colon is the key, and the rest the value. A line without a colon is cut after its arrow: `x → whole` is `{"x ->": "whole"}`.
 
-[All lines of a placement](../placements/lines.md) has every line that you can write. `Placement(model, chips, Path("split-ffn.place.moonlet"))` reads a file in Python.
+[All lines of a placement](../placements/lines.md) has every line that you can write. `Placement(model, chips, Path("split-ffn.place.moonlet"))` reads a file in Python, and a `str` in its place is the text itself. The topology can be given like this too.
 
 ## Look at it
 

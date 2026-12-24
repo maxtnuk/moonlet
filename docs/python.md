@@ -52,6 +52,8 @@ mlp(x : {tok, hidden}, p : Mlp) -> {tok, hidden}:
 
 A size that [differs from run to run](models/open-sizes.md) gets an upper bound: `build(mlp, {"tok": UpTo(4096), "hidden": 4, "ffn": 16})`, with `from moonlet.model import UpTo, build`. Weights and the number of layers need a number.
 
+`compile(Placement(…))` gives a `System`, the same plan that `moonlet compile` writes. It has the `text`, `save(path)`, `warnings`, [`gathers`](placements/gathering.md), `show("mlp.html")` for [a page](plan/page.md), and [`start`](python/run.md) to run it. If it computes something else than the model, which is a mistake of the compiler, `compile` raises `RuntimeError`. `compare=False` leaves [this comparison](commands/compile.md#the-result-is-compared-with-the-model) out.
+
 ## Go on
 
 | You want to | Read |
@@ -61,7 +63,8 @@ A size that [differs from run to run](models/open-sizes.md) gets an upper bound:
 | begin with a Transformer that is ready | [Layers that are ready](models/layers.md#layers-that-are-ready) |
 | choose element types | [Choose element types](models/types.md) |
 | use an operation that is not here | [Use an operation of your own](models/own-operations.md) |
-| divide the model over devices | [Compile for several devices from Python](python/compile.md) |
+| divide the model over devices | [Write a placement](placements.md) |
+| try several placements | [Compare placements](plan/compare.md) |
 | find out which placement is faster | [Find a fast placement in Python](python/estimate.md) |
 | let a device compute while it communicates | [Compute in pieces, one after the other](placements/in-pieces.md) |
 | run it, one token after the other | [Run a model for every token](python/run.md) |

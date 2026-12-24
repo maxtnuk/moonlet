@@ -29,6 +29,12 @@ The functions are imported from `moonlet.ops`. The second column is what [the te
 
 `sort` is not a standard instruction, and neither is [an operation of your own](own-operations.md). If a model calls one, `build` also writes its `op` line, and a device program must [compute it](../extending/instruction.md).
 
+## What `until` does
+
+The cells that a `tok` does not see do not exist for it. A `softmax` or an `amax` over `t`, or a sum over it, goes only over the others, whatever was computed for each cell before. `compile` does this for `until=`, in the text `<=`, and needs one operand there that has both axes, as the scores of an attention do. It stops at anything else that puts cells together along `t`, at a result that still has such cells, and at `same=`.
+
+## Rules
+
 A value never changes, so there is no `x += y`. `x = x + y` makes a new value and calls it `x`.
 
 **Order in the text.** Everything goes from left to right, `+` and `-` last. `*[…]` and `*` in one line need parentheses, because it would be easy to read them wrongly.

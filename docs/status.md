@@ -5,7 +5,7 @@ This is an early version. The format of the files may change in any release, and
 | You want to | Now |
 |---|---|
 | train a model | not possible: there are no gradients, losses or optimizers |
-| let Moonlet find the best placement | it does what your placement says, or says why it cannot. To compare two, see [Compare what two placements send](placements/compare.md) |
+| let Moonlet find the best placement | it does what your placement says, or says why it cannot. To compare two, see [Compare placements](plan/compare.md) |
 | run a large model fast | `moonlet run` is for small sizes on one computer, on the CPU. A GPU has been used only in an [example](../examples/cuda/src/lib.rs) |
 | divide an image or a sequence and exchange only its edges | every device gets all windows |
 | compute only the chosen experts of a mixture | needs [an instruction of your own](examples/moe.md) |

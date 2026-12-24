@@ -22,3 +22,17 @@ This is what `moonlet run` does by itself without `--device`, and what a cluster
 ## A recording
 
 `--record` writes `device<k>/<binary>.<id>.npy` for every value that a device received (in a loop with the round, `noc.lp1_0_ar1.npy`), and `device<k>/recording.txt`. `--replay` takes the values from there, and gives the same bits if the inputs are the same. The recording does not contain the inputs, so it does not notice other ones.
+
+## Run one device alone
+
+With a recording, one device can run again without the others and without a network, and gives the same bits:
+
+```console
+$ moonlet run examples/matmul-2-chips.system.moonlet --inputs examples/matmul-2-chips.inputs --results out --record recording
+2 devices, one process each: 1708632 1708634
+y : {tok:8, ffn:16} f64 ^ → out/y.npy
+$ moonlet run examples/matmul-2-chips.system.moonlet --device 1 --replay recording --inputs examples/matmul-2-chips.inputs --results alone
+device 1: y → alone/y.device1.npy
+$ cmp out/y.device1.npy alone/y.device1.npy && echo same
+same
+```

@@ -4,7 +4,7 @@
 
 | You want to | Read |
 |---|---|
-| write an attention layer | [Write an attention layer](../models/attention.md) |
+| write an attention layer | [Attention, divided by heads](../examples/attention.md) |
 | repeat a layer | [Repeat a layer](../models/layers.md) |
 | keep a state from one token to the next | [Keep a state from token to token](../models/tokens.md) |
 | write a convolution, or pooling | [Write a convolution or a pooling](../models/windows.md) |

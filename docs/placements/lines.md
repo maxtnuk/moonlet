@@ -1,6 +1,12 @@
 # All lines of a placement
 
-In Python, each line is an entry of the dictionary: what stands before the colon is the key. `{"node,chip": "ffn"}` is `node,chip: ffn`. A line without a colon is cut after its arrow, `{"k ->": "whole"}`, and several lines for one level are a list, `{"chip": ["head", "ffn"]}`.
+## In Python
+
+Each line is an entry of the dictionary: what stands before the colon is the key. `{"node,chip": "ffn"}` is `node,chip: ffn`. A line without a colon is cut after its arrow, `{"k ->": "whole"}`, and several lines for one level are a list, `{"chip": ["head", "ffn"]}`.
+
+A placement does not change. `p | {"chip": "tok"}` is a new one with another line for that key, and an empty list takes the lines of a key away. `p.on(cluster)` has the same lines on other devices.
+
+## The lines
 
 In a file, the lines stand after `place mlp on G:`:
 
