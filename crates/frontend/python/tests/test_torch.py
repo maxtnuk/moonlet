@@ -3,6 +3,7 @@
 import struct
 import subprocess
 import sys
+import threading
 
 import pytest
 
@@ -288,6 +289,65 @@ def test_a_module_that_fails(tmp_path):
             model(torch.ones(4, 4))
         assert out._depth == 0
     assert not any(line.startswith("result") for line in lines(tmp_path))
+
+
+def modules(tmp_path):
+    return [line for line in lines(tmp_path) if line.startswith(("in ", "out "))]
+
+
+@with_torch
+def test_where_modules_begin_and_end(tmp_path):
+    class Twice(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.two = torch.nn.Sequential(Two())
+            self.last = torch.nn.Identity()
+
+        def forward(self, x):
+            try:
+                self.two(torch.ones(4, 4))
+            except RuntimeError:
+                return self.last(self.last(self.two(x)))
+
+    model = Twice()
+    with log.Log(tmp_path, model):
+        model(torch.ones(4, 3))
+        # these are no parts of the model
+        torch.nn.ReLU()(torch.ones(1))
+    # `tied` is not called, and a module that raises an error ends too
+    two = ["in two", "in two.0", "in two.0.up", "out two.0.up", "out two.0", "out two"]
+    assert modules(tmp_path) == [*two, *two, *["in last", "out last"] * 2]
+    model(torch.ones(4, 3))
+    assert len(modules(tmp_path)) == 16
+
+
+@with_torch
+def test_a_module_in_another_thread(tmp_path):
+    # its operations are not in the log either
+    model = torch.nn.Sequential(torch.nn.Identity())
+    with log.Log(tmp_path, model):
+        other = threading.Thread(target=model[0], args=(torch.ones(1),))
+        other.start()
+        other.join()
+    assert modules(tmp_path) == []
+
+
+@with_torch
+def test_without_a_model_there_are_no_modules(tmp_path):
+    with log.Log(tmp_path) as out:
+        out.call(lambda x: Two()(x), torch.ones(4, 3))
+    assert modules(tmp_path) == []
+
+
+@with_torch
+def test_a_module_that_looks_for_hooks(tmp_path):
+    # PyTorch computes this as one operation, but not if one of the modules in it has a hook
+    model = torch.nn.Sequential(torch.nn.TransformerEncoderLayer(8, 2, 16, batch_first=True)).eval()
+    x = torch.ones(1, 3, 8)
+    with torch.no_grad(), log.Log(tmp_path, model):
+        model(x)
+    assert [line.split("(")[0] for line in lines(tmp_path) if line.startswith("aten::")] == ["aten::_transformer_encoder_layer_fwd"]
+    assert modules(tmp_path) == ["in 0", "out 0"]
 
 
 @with_torch

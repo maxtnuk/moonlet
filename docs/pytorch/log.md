@@ -29,6 +29,7 @@ Each rank writes `rank<k>.log`, a line for each thing that happens, and at once,
 | `began 0 -> …`, `waited 0`, `asked 0 is_completed` | the call came back; `wait()` came back; the program asked in another way |
 | `op rule f model.py:3 [tok, h]` | in the head: the function `f` stands for the instruction `rule`. The axes are there if the program says them |
 | `call 0 op::rule(q=%1, n=64) @ f.py:9`, `called 0 -> [%4]` | the function is called, and what it returned, or `called 0 raised`. The lines in between are its inside |
+| `in layers.0.attn`, `out layers.0.attn` | a module of the model begins, and ends or raises an error. Only `Log(folder, model)` writes this. A module that is called again, or by `checkpoint` in the backward pass, has these lines again |
 | `result %2 @ matmul.py:28` | the result, and the line that says so |
 | `finished`, `stopped <error>` | the end; without it, the process was killed |
 

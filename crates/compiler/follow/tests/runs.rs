@@ -63,6 +63,21 @@ fn an_earlier_version_of_pytorch() {
     assert!(matches!(answer(&self::text("rows"), &logs), Ok(Answer::Matches(_))));
 }
 
+/// `in` and `out` say which module computes something, and that changes no answer.
+#[test]
+fn modules_change_no_answer() {
+    let with_modules = |log: &String| {
+        let begins = |l: &str| l.starts_with("aten::") || l.starts_with("begin ");
+        log.lines().map(|l| if begins(l) { format!("in layers.0\nin layers.0.a b\n{l}\nout layers.0.a b\nout layers.0\n") } else { format!("{l}\n") }).collect::<String>()
+    };
+    for (name, run) in RUNS.iter() {
+        let logs: Vec<_> = run.logs.iter().map(with_modules).collect();
+        assert_ne!(logs, run.logs, "{name}");
+        let [with, without] = [&logs, &run.logs].map(|l| format!("{:?}", answer(&text(&run.system), l)));
+        assert_eq!(with, without, "{name}");
+    }
+}
+
 fn list(found: &[Finding]) -> String {
     found.iter().map(|f| f.to_string()).collect::<Vec<_>>().join("\n")
 }
