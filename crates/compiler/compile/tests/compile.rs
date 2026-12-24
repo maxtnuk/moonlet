@@ -402,6 +402,19 @@ fn what_is_gathered_over_faster_links() {
     assert_eq!(made("  node,chip: t\n", ""), ["pcie:ag1", "ib:ag2"]);
 }
 
+/// Only the chips change what they have, so the ring in each node is enough.
+#[test_case(4, " bw=900" => "nvlink"; "faster")]
+#[test_case(3, " bw=900" => "nvlink"; "a chain")]
+#[test_case(4, "" => "pcie"; "of an unknown bandwidth")]
+fn what_is_divided_again_over_faster_links(edges: usize, bw: &str) -> String {
+    let edges: String = (0..edges).map(|k| format!("edge chip[n, {k}] — chip[n, {}]  nvlink{bw}\n", (k + 1) % 4)).collect();
+    let (cx, model) = four_chips("f(x : {t:8, h:8, b:2}):\n  a = softmax(x, over=h)\n  return softmax(a, over=t)\n", "  node: b\n  chip: t\n  a → chip: h\n");
+    let t = topology(&format!("level chip device\nlevel node = chip × 4  pcie bw=64\nlevel pod = node × 2  ib bw=50\n{edges}"));
+    let s = system((Context { topology: t, ..cx }, model));
+    assert_eq!(s.verify().unwrap().violations, vec![]);
+    s.program.instrs.iter().find(|p| p.instr.op.mnemonic() == "all_to_all").unwrap_or_else(|| panic!("{s}")).binary.to_string()
+}
+
 /// Such a sum has no stages with any links, so nothing is said about these.
 #[test]
 fn a_faster_link_and_a_sum_over_a_part_of_a_level() {

@@ -32,7 +32,7 @@
 //! # What is decided here
 //!
 //! The names of instructions and values, which instruction waits for which, and the link of each communication. That is the link of the level, but
-//! an `all_gather` or a `send` uses faster ones if they join all its devices ([`faster`]).
+//! an `all_gather`, an `all_to_all` or a `send` uses faster ones if they join all its devices ([`faster`]).
 //!
 //! # What is not decided here
 //!
