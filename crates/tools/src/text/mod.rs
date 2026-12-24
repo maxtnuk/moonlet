@@ -67,7 +67,7 @@ pub fn wrap(first: &str, words: impl IntoIterator<Item = String>, indent: usize,
     lines
 }
 
-/// The words of a list: a comma after each but the last.
+/// A comma after each but the last.
 pub fn listed(all: Vec<String>) -> Vec<String> {
     let n = all.len();
     all.into_iter().enumerate().map(|(k, x)| if k + 1 < n { x + "," } else { x }).collect()

@@ -10,7 +10,7 @@ const MODEL: &str = "# a product\ndim tok:8, h:4, o:6\n\nf(x : {tok, h}, w : {h,
 const TOPOLOGY: &str = "level chip device\nlevel node = chip × 2  nvswitch bw=900\n";
 const PLACEMENT: &str = "place f on G:\n  chip: tok\n";
 
-/// A folder with these files, a system made of them, and its programs in `parts`.
+/// The folder also has a system made of them, and its programs in `parts`.
 fn files(name: &str) -> PathBuf {
     let dir = folder(name);
     let put = |file: &str, text: &str| std::fs::write(dir.join(file), text).unwrap();
@@ -44,7 +44,7 @@ fn all_kinds_are_checked_at_once() {
     assert!(one.ends_with("\"notes\": {\"n\": 0, \"rules\": {}}}\n"), "{one}");
 }
 
-/// One file is changed, and a file is checked that has the mistake or needs the one that has it.
+/// The file that is checked has the mistake, or needs the one that has it.
 #[test_case("f.logical.moonlet", "*[h]", "*[z]", "f.logical.moonlet", "there is no axis z", "\"mistakes\": 1"; "a model")]
 #[test_case("f.logical.moonlet", "*[h]", "*[z]", "f.place.moonlet", "there is no axis z", "\"mistakes\": 1"; "the model of a placement")]
 #[test_case("two.topo.moonlet", "× 2", "* 2", "two.topo.moonlet", "violation F1", "\"parse_errors\": 1"; "a topology")]

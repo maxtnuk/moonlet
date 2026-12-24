@@ -1,5 +1,3 @@
-//! `moonlet show`: a file or a folder of `split` as text for people, or as its canonical text.
-
 use super::args::{Args, Opt};
 use super::kind::Kind;
 use super::{page, Command};
@@ -119,7 +117,6 @@ A model: one computation in each line. A topology: its levels, binaries and text
     }
 }
 
-/// What a folder has, and what fits together.
 fn folder(path: &str) -> Result<String, Error> {
     let folder = Folder::read(path)?;
     let args = Args::default();
@@ -127,7 +124,7 @@ fn folder(path: &str) -> Result<String, Error> {
     Ok(folder.shown(&call))
 }
 
-/// What `make` gives as text. What it finds goes to the standard error.
+/// What `make` finds goes to the standard error.
 fn found<T: ToString>(make: impl FnOnce(&mut Found) -> Result<Option<T>, Error>) -> Result<Option<String>, Error> {
     let mut f = Found::default();
     let made = make(&mut f)?;
@@ -135,13 +132,12 @@ fn found<T: ToString>(make: impl FnOnce(&mut Found) -> Result<Option<T>, Error>)
     Ok(made.map(|x| x.to_string()))
 }
 
-/// The text of a system. The programs of a folder are checked against each other and against the system file, and put together. The outer
-/// error is a file that cannot be opened.
+/// The programs of a folder are checked against each other and against the system file. The outer error is a file that cannot be opened.
 pub(super) fn system_text(kind: Kind, file: &str) -> Result<Result<String, Error>, Error> {
     Ok(if kind == Kind::Folder { moonlet_split::join(&read_folder(file)?).map_err(Error::file(file)) } else { Ok(read(file)?) })
 }
 
-/// The text as Moonlet prints it. The errors are as in [`system_text`].
+/// The errors are as in [`system_text`].
 fn canonical(kind: Kind, name: &str) -> Result<Result<String, Error>, Error> {
     if kind == Kind::Folder {
         return system_text(kind, name);
@@ -155,7 +151,6 @@ fn canonical(kind: Kind, name: &str) -> Result<Result<String, Error>, Error> {
     })
 }
 
-/// A line about the levels and binaries, and the text.
 fn topology(file: &str, text: &str) -> Result<String, Error> {
     let t = Topology::parse(file, text)?;
     let g = t.graph()?;

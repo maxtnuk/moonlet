@@ -8,12 +8,10 @@ use std::collections::{BTreeMap, HashMap};
 /// How far the clocks of two devices may be apart, in nanoseconds, before the times are refused.
 const SKEW: u64 = 20_000;
 
-/// What a device does in a line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Does {
     ReadsFile,
     Computes,
-    /// Takes part in a collective.
     Combines,
     Sends,
     Receives,
@@ -31,7 +29,7 @@ impl Does {
     }
 }
 
-/// One line of one device: what does not change from run to run.
+/// What does not change from run to run.
 pub struct Timed {
     pub id: String,
     pub op: &'static str,
@@ -41,7 +39,7 @@ pub struct Timed {
 }
 
 impl Lap {
-    /// How long a device waited in a line of communication, and for whom it waited last.
+    /// How long, and for whom it waited last.
     ///
     /// `began` are the times at which the devices that it needs came to the same instruction, by device. Until the last of them is
     /// there, the device waits; what is left of its time counts as moving data. A sender does not need the receiver if the message
@@ -61,19 +59,18 @@ impl Lap {
     }
 }
 
-/// What a device did at the same time in one run.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub struct Together {
-    /// How long it communicated, over one link or several, waiting included.
+    /// Over one link or several, waiting included.
     pub talks: u64,
-    /// How much of that time it also computed or read files.
+    /// Of [`Self::talks`], how long it also computed or read files.
     pub hidden: u64,
     /// By how much the times of all lines together are more than the time in which any line ran.
     pub twice: u64,
 }
 
 impl Together {
-    /// `lines` and `laps` are those of one device.
+    /// Both are those of one device.
     pub fn of(lines: &[Timed], laps: &[Lap]) -> Together {
         let covered = |which: &dyn Fn(&Timed) -> bool| {
             let mut all: Vec<_> = lines.iter().zip(laps).filter(|(l, _)| which(l)).map(|(_, lap)| (lap.began, lap.ended)).collect();
@@ -90,7 +87,7 @@ impl Together {
     }
 }
 
-/// Median, quartiles and extremes of some times in nanoseconds.
+/// In nanoseconds.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Spread {
     pub median: f64,
@@ -119,12 +116,10 @@ impl Spread {
     }
 }
 
-/// Nanoseconds as a number of microseconds.
 pub fn micros(ns: f64, digits: usize) -> String {
     format!("{:.digits$}", ns / 1000.0)
 }
 
-/// The times of one line over all runs.
 pub struct TimeRow<'a> {
     pub device: usize,
     pub line: &'a Timed,
@@ -137,7 +132,7 @@ pub struct TimeRow<'a> {
 }
 
 impl Times {
-    /// The lines of the program `p` on the device that wrote this.
+    /// On the device that wrote `self`.
     pub fn lines(&self, p: &DeviceProgram, device: usize) -> Result<Vec<Timed>, Error> {
         let files: Vec<_> = p.loads().into_iter().map(|r| r.step).collect();
         let values = p.values();
@@ -158,7 +153,7 @@ impl Times {
 }
 
 impl<'a> TimeRow<'a> {
-    /// `lines` and `times` per device.
+    /// Both per device.
     pub fn all(lines: &'a [Vec<Timed>], times: &[Times]) -> Result<Vec<TimeRow<'a>>, Error> {
         let place: Vec<HashMap<&str, usize>> = lines.iter().map(|l| l.iter().enumerate().map(|(k, l)| (l.id.as_str(), k)).collect()).collect();
         let mut rows = vec![];

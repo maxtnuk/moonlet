@@ -1,5 +1,3 @@
-//! How many bytes the values of a program need at once.
-
 use crate::error::Error;
 use moonlet::{Instr, Value};
 use moonlet::ops::Kind;
@@ -7,8 +5,7 @@ use moonlet_runtime::last_uses_inside;
 use moonlet_split::{DeviceProgram, Machine};
 use std::collections::HashMap;
 
-/// The most bytes of values that a device holds at once, and the line at which it does. Counted from the shapes: buffers for
-/// messages and copies inside an instruction are not in it.
+/// The second result is the line at which it is so. Counted from the shapes: buffers for messages and copies inside an instruction are not in it.
 pub fn held(p: &DeviceProgram, device: usize) -> Result<(usize, String), Error> {
     let last = p.last_uses();
     let mut now = HashMap::new();
@@ -33,7 +30,7 @@ pub fn held(p: &DeviceProgram, device: usize) -> Result<(usize, String), Error> 
     Ok(most)
 }
 
-/// The most bytes that the values of one round of a loop have at once, and the line inside of it at which they do. They are the same in every round.
+/// As [`held`], for the lines inside of a loop. It is the same in every round.
 fn held_inside(i: &Instr, machine: &Machine) -> Result<(usize, String), Error> {
     let mut most = (0, String::new());
     let (Kind::Loop { rounds, .. }, Some(body)) = (i.op.kind(), i.bodies.first()) else { return Ok(most) };

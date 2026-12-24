@@ -66,7 +66,7 @@ program
   return y
 ";
 
-/// What is printed for a system, without the first line for all devices, which has the name of the file.
+/// Without the first line for all devices, which has the name of the file.
 fn shown(name: &str, text: &str, options: &[&str]) -> String {
     let file = folder(&format!("show-{name}")).join("x.system.moonlet");
     std::fs::write(&file, text).unwrap();
@@ -391,7 +391,6 @@ fn a_page() {
     }
 }
 
-/// What the script of a page gets.
 fn in_page(page: &str) -> Vec<Value> {
     serde_json::from_str(page.split_once("type=\"application/json\">").unwrap().1.split_once("</script>").unwrap().0).unwrap()
 }

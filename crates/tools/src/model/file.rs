@@ -8,7 +8,6 @@ use moonlet_logical::Problem;
 /// More mistakes than this are only counted.
 const SHOWN: usize = 20;
 
-/// A file as it was read.
 pub struct TextFile {
     pub name: String,
     pub text: String,
@@ -19,17 +18,14 @@ impl TextFile {
         Ok(TextFile { text: read(&name)?, name })
     }
 
-    /// What it says, if it is a placement.
     pub fn placement(&self) -> Result<Placement, Error> {
         Placement::parse(&self.text).map_err(|all| self.mistakes(&all))
     }
 
-    /// All mistakes in it as one error.
     pub fn mistakes(&self, all: &[Problem]) -> Error {
         Error::Mistakes { count: all.len(), shown: self.show(all) }
     }
 
-    /// What to print for them.
     pub fn show(&self, all: &[Problem]) -> String {
         show_all(all, |p| p.show(&self.name, &self.text))
     }

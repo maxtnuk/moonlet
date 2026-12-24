@@ -20,12 +20,12 @@ pub fn number(x: f64) -> String {
     if x.is_finite() { format!("{x:?}") } else { format!("\"{x}\"") }
 }
 
-/// A JSON array of what is already JSON.
+/// Of what is already JSON.
 pub fn list(items: impl IntoIterator<Item = String>) -> String {
     format!("[{}]", items.into_iter().collect::<Vec<_>>().join(", "))
 }
 
-/// What is already JSON, or `null`.
+/// `x` is already JSON.
 pub fn or_null(x: Option<impl Display>) -> String {
     x.map_or("null".to_string(), |x| x.to_string())
 }

@@ -7,14 +7,12 @@ use moonlet::ops::Kind;
 use moonlet_device::Tensor;
 use moonlet_utils::json::{number, text};
 
-/// How far a cell may be off, as a part of the largest absolute value of the reference, if nothing else is asked for and all
-/// results are `f64`. For other element types see [`Rounding::of`].
+/// For `f64`, if nothing else is asked for. For other element types see [`Rounding::of`].
 ///
 /// Rounding in another order changes a sum of n products by about √n·ε of its size, at most n·ε, with ε = 1.1e-16. A mistake
 /// changes random inputs' results by about their own size. This is far from both.
 const TOLERANCE: f64 = 1e-10;
 
-/// What rounding explains.
 #[derive(Debug, Clone, Copy)]
 pub struct Rounding {
     /// How far a cell may be off, as a part of the largest one.
@@ -29,10 +27,9 @@ pub struct Rounding {
 const ROUNDINGS: f64 = 8.0;
 
 impl Rounding {
-    /// The element type with the fewest digits decides, of all that is computed in the two systems. If nothing else is asked for,
-    /// the tolerance leaves the same part of its digits as [`TOLERANCE`] does of the 53 of `f64`: 3e-5 for `f32`, 0.8 % for `f16`, 3 %
-    /// for `bf16`. Whole numbers have to be equal. An instruction that rounds nothing ([`exact`](moonlet::ops::ForTools::exact))
-    /// does not count, whatever type it moves.
+    /// The element type with the fewest digits decides, of all that is computed in the two systems. The tolerance leaves the same part of its
+    /// digits as [`TOLERANCE`] does of the 53 of `f64`: 3e-5 for `f32`, 0.8 % for `f16`, 3 % for `bf16`. An instruction that rounds nothing
+    /// ([`exact`](moonlet::ops::ForTools::exact)) does not count, whatever type it moves.
     pub fn of(sides: [&Given; 2], asked: Option<f64>) -> Rounding {
         let lines = sides.iter().flat_map(|g| &g.parts.devices).flat_map(|d| d.program.instrs());
         let computed = lines.filter(|i| matches!(i.op.kind(), Kind::Compute) && !i.op.def().for_tools().exact);
@@ -46,13 +43,13 @@ impl Rounding {
         Rounding { tolerance: asked.unwrap_or(tolerance), unit: 0.5f64.powi(digits as i32), asked: asked.is_some() }
     }
 
-    /// The same for one of several results: whole numbers have to be equal, whatever type the others have.
+    /// For one of several results: whole numbers have to be equal, whatever type the others have.
     pub fn within(self, ty: &Type) -> Rounding {
         let whole = !self.asked && ty.elem.dtype.precision() == Precision::Integer;
         Rounding { tolerance: if whole { 0.0 } else { self.tolerance }, ..self }
     }
 
-    /// Compares two values of the same shape, cell by cell.
+    /// The two have the same shape.
     pub fn compare(self, reference: &Tensor, changed: &Tensor) -> Comparison {
         let Rounding { tolerance, unit, .. } = self;
         let (a, b) = (reference.data(), changed.data());
@@ -103,7 +100,6 @@ const DOUBLE: u32 = 53;
 /// If more than one cell in this many is only equal because others are much larger, the comparison proves nothing.
 const HIDDEN: usize = 100;
 
-/// The answer, from the weakest to the strongest: with several seeds or results, the largest counts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Verdict {
     LooksEqual,
@@ -121,7 +117,6 @@ impl Verdict {
     }
 }
 
-/// One cell of both results.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cell {
     at: Vec<usize>,
@@ -152,13 +147,12 @@ fn difference(a: f64, b: f64) -> f64 {
     if d.is_nan() { f64::INFINITY } else { d }
 }
 
-/// Two results next to each other.
 #[derive(Debug)]
 pub struct Comparison {
     pub verdict: Verdict,
-    /// Why the comparison proves nothing.
+    /// `None` unless the comparison proves nothing.
     pub why: Option<String>,
-    /// The cell that is furthest off. `None` if there are no cells to compare.
+    /// `None` if there are no cells to compare.
     pub worst: Option<Cell>,
     pub allowed: f64,
     pub same_bits: bool,
@@ -167,7 +161,7 @@ pub struct Comparison {
     pub hidden: usize,
 }
 
-/// The absolute value that half of the finite cells do not reach; the lower one of two.
+/// Only finite cells count. Of two in the middle, the lower one.
 fn median(cells: &[f64]) -> f64 {
     let mut sizes: Vec<f64> = cells.iter().filter(|x| x.is_finite()).map(|x| x.abs()).collect();
     if sizes.is_empty() {

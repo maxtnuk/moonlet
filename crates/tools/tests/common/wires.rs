@@ -11,7 +11,6 @@ use std::time::Duration;
 type Way = (Option<BinaryName>, usize, usize);
 type Late = Box<dyn Fn(&Call, usize) -> Duration + Send + Sync>;
 
-/// All messages that nobody has taken yet.
 struct Post {
     ways: Mutex<HashMap<Way, VecDeque<(String, Tensor)>>>,
     changed: Condvar,
@@ -27,7 +26,6 @@ impl Wires {
         Wires(Arc::new(Post { ways: Mutex::default(), changed: Condvar::new(), stopped: Mutex::default(), late: Box::new(late) }))
     }
 
-    /// The transport of a device.
     pub fn end(&self, device: usize) -> Wire {
         Wire { post: self.0.clone(), device, lane: None, halted: Arc::default() }
     }
@@ -41,7 +39,7 @@ pub struct Wire {
     halted: Arc<AtomicBool>,
 }
 
-/// The same without delay, for the messages that make up one collective.
+/// Without delay, for the messages that make up one collective.
 struct Bare<'w>(&'w mut Wire);
 
 impl Wire {

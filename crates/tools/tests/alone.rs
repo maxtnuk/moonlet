@@ -5,7 +5,6 @@ mod common;
 use common::*;
 use std::path::Path;
 
-/// Exit code, and everything that was written.
 fn said(args: &[&str]) -> (i32, String) {
     let (code, out, err) = moonlet(args);
     (code, out + &err)

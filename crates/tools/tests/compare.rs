@@ -85,7 +85,7 @@ program train on chip[0]
     compare("ids-reference", &lookup, &product, &["--random", "1,2"]).is(1, "different");
 }
 
-/// Compares two texts. Nothing may be left in the folder for temporary files.
+/// Nothing may be left in the folder for temporary files.
 fn compare(name: &str, reference: &str, changed: &str, more: &[&str]) -> Answer {
     let dir = folder(&format!("compare-{name}"));
     let (a, b, tmp) = (dir.join("a.system.moonlet"), dir.join("b.system.moonlet"), dir.join("tmp"));
@@ -198,7 +198,7 @@ fn another_way_to_split_is_the_same() {
     compare("right", TWO, &two(&SPLIT_OTHERWISE), &["--random", "1,2"]).is(0, "looks equal");
 }
 
-/// Puts the instruction lines in the order that the reader asks for.
+/// The instruction lines in the order that the reader asks for.
 fn canonical(text: &str) -> String {
     let (topology, program) = text.split_once("\nprogram\n").unwrap();
     let topology = moonlet::Topology::parse("test", &topology.lines().skip(1).map(|l| format!("{}\n", l.trim())).collect::<String>()).unwrap();
@@ -220,7 +220,6 @@ fn a_wrong_move_between_programs_is_different() {
     assert!(a.json().contains("\"first_different\": {\"value\": \"train/x\", \"reference_by\": \"train/pcie:mv1\""), "{}", a.out);
 }
 
-/// `hidden-chip` with these changes.
 fn hidden_chip(changes: &[(&str, &str)]) -> String {
     changes.iter().fold(system("hidden-chip"), |t, (a, b)| (assert!(t.contains(a), "{a}"), t.replace(a, b)).1)
 }
@@ -240,7 +239,7 @@ fn systems_that_cannot_be_compared_are_not_run(changed: &str, why: &str) {
     assert!(a.json().contains(why), "{}", a.out);
 }
 
-/// Inputs in a folder, every cell from `x` or `w`.
+/// Every cell is from `x` or `w`.
 fn given(name: &str, x: impl Fn(usize) -> f64, w: impl Fn(usize) -> f64) -> PathBuf {
     let dir = folder(&format!("compare-inputs-{name}"));
     npy::write(&dir.join("x.npy"), &Tensor::new(vec![8, 4], (0..32).map(x).collect()), &Format::f64()).unwrap();
@@ -248,7 +247,7 @@ fn given(name: &str, x: impl Fn(usize) -> f64, w: impl Fn(usize) -> f64) -> Path
     dir
 }
 
-/// Two ways to split the same product, with these inputs.
+/// Two ways to split the same product.
 fn run(name: &str, dir: &Path) -> Answer {
     compare(name, &system("hidden-chip"), &system("ffn-chip"), &["--inputs", s(dir)])
 }

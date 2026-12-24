@@ -7,11 +7,10 @@ pub const PLACEMENT: &str = "--place";
 /// Before the files, in a command that takes something else first.
 pub const FROM: &str = "--from";
 
-/// How a command was called that needs a model, a topology and a placement.
 pub struct Call<'a> {
     pub command: &'static str,
     pub args: &'a Args,
-    /// The folder or the files that were given for them.
+    /// One folder, or the files.
     pub paths: Vec<&'a str>,
 }
 
@@ -24,7 +23,7 @@ pub struct Way {
 }
 
 impl Call<'_> {
-    /// The same command with another file for the plan that it writes.
+    /// `file` is the plan that it writes instead.
     pub fn into(&self, file: &str) -> String {
         let mut words = vec!["moonlet", self.command];
         for w in self.args.words.iter().filter(|w| w.option.as_deref() != Some("-o")) {
@@ -34,19 +33,16 @@ impl Call<'_> {
         words.into_iter().map(quoted).collect::<Vec<_>>().join(" ")
     }
 
-    /// The same command.
     pub fn again(&self) -> String {
         let words = self.args.words.iter().flat_map(|w| w.option.iter().chain(&w.value).map(|x| x.as_str()));
         ["moonlet", self.command].into_iter().chain(words).map(quoted).collect::<Vec<_>>().join(" ")
     }
 
-    /// What makes a plan from the same three files.
     pub fn compile(&self, file: &str) -> String {
         let names = [TOPOLOGY, PLACEMENT].into_iter().filter_map(|option| Some([option, self.args.get(option)?])).flatten();
         ["moonlet", "compile"].into_iter().chain(self.paths.iter().copied()).chain(names).chain(["-o", file]).map(quoted).collect::<Vec<_>>().join(" ")
     }
 
-    /// The same command with these files instead of those that were given.
     pub fn with(&self, way: &Way) -> String {
         let from = self.args.given(FROM);
         let mut own: Vec<&str> = vec![];
@@ -71,7 +67,7 @@ impl Call<'_> {
     }
 }
 
-/// A word as a shell needs it.
+/// As a shell needs it.
 pub fn quoted(word: &str) -> String {
     let plain = |c: char| c.is_alphanumeric() || "-_./:=,@%+".contains(c);
     if !word.is_empty() && word.chars().all(plain) { word.to_string() } else { format!("'{}'", word.replace('\'', "'\\''")) }

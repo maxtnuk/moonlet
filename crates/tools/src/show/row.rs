@@ -1,5 +1,3 @@
-//! What one line of a device program is on one device: its real shapes, bytes and partners.
-
 use crate::error::Error;
 use crate::text::{listed, ranges, size};
 use std::collections::BTreeSet;
@@ -8,17 +6,16 @@ use moonlet::{Axis, BinaryName, Body, Digit, Instr, Name, Placed, Rounds, Size, 
 use moonlet::ops::Kind;
 use moonlet_split::{DeviceProgram, Machine, DeviceLine, Step, Values};
 
-/// The rounds and the lines of a loop, or `None` for another line.
+/// `None` if the line is no loop.
 pub fn rounds(p: &Placed) -> Option<(&Rounds, &Body)> {
     if let Kind::Loop { rounds, .. } = p.instr.op.kind() { Some((rounds, p.instr.bodies.first()?)) } else { None }
 }
 
-/// How many rounds can be begun and not over, if that is more than one.
+/// `None` if it is only one.
 pub fn at_once(rounds: &Rounds) -> Option<String> {
     (rounds.ahead > 0).then(|| format!("up to {} rounds at once", rounds.ahead + 1))
 }
 
-/// A device of the run and its program.
 pub struct Device<'a> {
     pub line: &'a DeviceLine,
     pub program: &'a DeviceProgram,
@@ -27,7 +24,7 @@ pub struct Device<'a> {
     values: Values<'a>,
 }
 
-/// The lines of one round of a loop, on a device.
+/// One round, on one device.
 pub struct Inside<'r, 'a> {
     /// In the first round.
     pub machine: &'r Machine,
@@ -35,7 +32,7 @@ pub struct Inside<'r, 'a> {
 }
 
 impl<'a> Inside<'_, 'a> {
-    /// How values go into the rounds of a loop, from one to the next, and out of them.
+    /// Values that go into the rounds, from one to the next, and out of them.
     pub fn passes(&self, i: &Instr) -> Vec<String> {
         let (Kind::Loop { rounds, carry }, Some(body)) = (i.op.kind(), i.bodies.first()) else { return vec![] };
         let mut out: Vec<String> = carry.iter().zip(&body.yields).map(|(c, y)| format!("{} is {} in the first round, then the {y} of the round before", c.name, c.first)).collect();
@@ -51,7 +48,7 @@ impl<'a> Inside<'_, 'a> {
         out
     }
 
-    /// `makes` says whether the device makes the results, and `group` with whom it communicates.
+    /// `makes`: whether the device makes the results. `group`: with whom it communicates.
     fn row(&self, p: &'a Placed, reads: &[&ValueName], makes: bool, group: Option<Vec<usize>>) -> Result<Row<'a>, Error> {
         let i = &p.instr;
         let reads: Vec<&'a Value> = reads.iter().filter_map(|v| self.values.get(v)).collect();
@@ -73,7 +70,7 @@ impl<'a> Inside<'_, 'a> {
         Ok(Row { placed: p, op: i.op.mnemonic(), values, makes, gives, holds, group, cuts })
     }
 
-    /// The cells of one device along an axis that is split like this. Of an upper bound, the most that there can be.
+    /// For an upper bound, the most that there can be.
     fn cells(&self, ty: &Type, a: &Axis, split: &[Digit]) -> Result<u64, Error> {
         let most = a.size.most().ok_or_else(|| Error::NoSize { ty: ty.clone().into() })?;
         Ok(most.div_ceil(self.machine.pieces(split)?) as u64)
@@ -93,7 +90,6 @@ impl<'a> Inside<'_, 'a> {
     }
 }
 
-/// A line on one device.
 pub struct Row<'a> {
     pub placed: &'a Placed,
     /// The instruction, or `recv` for the receiving side of a `send`.
@@ -105,10 +101,9 @@ pub struct Row<'a> {
     /// The bytes that this device puts into a communication, and those that it has afterwards.
     pub gives: u64,
     pub holds: u64,
-    /// All devices that take part in a communication. For a message, first the one that sends.
+    /// All devices that take part. For a message, first the one that sends.
     pub group: Option<Vec<usize>>,
-    /// Pieces of a value that are read instead of all that the device has: `h:16(64) of x`, or `tok:64(256) of x, another piece in every
-    /// round of i`.
+    /// `h:16(64) of x`, or `tok:64(256) of x, another piece in every round of i`: read instead of all that the device has.
     pub cuts: Vec<String>,
 }
 
@@ -121,18 +116,18 @@ pub struct Has<'a> {
 }
 
 impl Row<'_> {
-    /// Whether one of the devices sends to the others, and nobody else.
+    /// One device sends to the others, and nobody else.
     pub fn message(&self) -> bool {
         matches!(self.placed.instr.op.kind(), Kind::Send { .. } | Kind::Move { .. })
     }
 
-    /// The `order=` of a sum, if it is not the usual one from left to right and there are enough devices for another one.
+    /// `None` for the usual order, from left to right, and if there are too few devices for another one.
     pub fn order(&self) -> Option<String> {
         let order = self.placed.instr.op.reduce_order()?;
         (self.group.as_ref()?.len() > 2 && !order.is_up()).then(|| format!("order={order}"))
     }
 
-    /// With whom a line communicates, and what it reads only a piece of.
+    /// With whom the line communicates, and what it reads only a piece of.
     pub fn under(&self, device: usize) -> Vec<String> {
         let mut out: Vec<String> = self.cuts.iter().map(|c| format!("reads only {c}")).collect();
         let Some(group) = &self.group else { return out };
@@ -168,7 +163,7 @@ impl<'a> Device<'a> {
         Ok(Row { op: if step.receives && !matches!(i.op.kind(), Kind::Move { .. }) { "recv" } else { row.op }, ..row })
     }
 
-    /// Does something with the lines of one round of the loop `p`, if it is one. `around` is what is around it: `None` for the program.
+    /// `None` if `p` is no loop. `around` is `None` for the program.
     pub fn round<T>(&self, p: &Placed, around: Option<&Inside>, then: impl FnOnce(&Inside) -> T) -> Option<T> {
         let (rounds, _) = rounds(p)?;
         let (machine, values) = around.map_or((&self.program.machine, &self.values), |a| (a.machine, a.values));
@@ -176,13 +171,13 @@ impl<'a> Device<'a> {
         Some(then(&Inside { machine: &machine, values: &values.inside(&p.instr, &carried) }))
     }
 
-    /// A line of a round. All devices of the loop do it (LP5).
+    /// All devices of the loop do it (LP5).
     pub fn inner<'b>(&self, p: &'b Placed, round: &Inside<'_, 'b>) -> Result<Row<'b>, Error> {
         let group = self.program.group_with(&p.instr, self.line.device, round.values)?;
         round.row(p, &p.instr.reads(), true, group)
     }
 
-    /// Every line that the device does, also those of rounds, and how often.
+    /// Also the lines of rounds. `then` gets how often the device does the line.
     pub fn every(&self, mut then: impl FnMut(&Row, usize)) -> Result<(), Error> {
         for s in &self.program.steps {
             then(&self.row(s)?, 1);
@@ -202,7 +197,7 @@ impl<'a> Device<'a> {
         }).unwrap_or(Ok(()))
     }
 
-    /// Which cells the device has along the axes that are split: `ffn 4..7 of 16`. Not those of a round, which are other ones in the next.
+    /// As in `ffn 4..7 of 16`. Not the cells of a round, which are other ones in the next.
     pub fn cells(&self) -> Result<Vec<String>, Error> {
         let m = &self.program.machine;
         let mut all: Vec<Axis> = vec![];
@@ -254,7 +249,7 @@ fn axis(a: &Axis, here: u64) -> String {
     if here == whole { format!("{}:{here}", a.name) } else { format!("{}:{here}({whole})", a.name) }
 }
 
-/// The size as the IR writes it.
+/// As the IR writes it.
 fn whole(s: Size) -> String {
     match s {
         Size::Unknown => "?".to_string(),

@@ -17,7 +17,6 @@ pub mod time;
 
 pub use given::Given;
 
-/// Where the inputs come from.
 pub enum Inputs {
     Folder(PathBuf),
     Seeds(Vec<u64>),
@@ -34,10 +33,9 @@ impl Inputs {
     }
 }
 
-/// How long the devices may take to meet.
+/// For the devices to meet.
 const LIMIT: Duration = Duration::from_secs(30);
 
-/// How the values of a type are stored.
 pub fn format(ty: &Type) -> Result<Format<'_>, Error> {
     Ok(Format::new(ty, standard_codec(&*ty.elem.dtype)?))
 }
@@ -53,7 +51,7 @@ pub fn shape(ty: &Type) -> Result<String, Error> {
     Ok(format!("{{{}}}", axes.join(", ")))
 }
 
-/// A new folder in that of the system for temporary files (`TMPDIR`). It is removed when this is dropped.
+/// In the folder of the system for temporary files (`TMPDIR`). It is removed when this is dropped.
 pub struct Work(PathBuf);
 
 impl Work {
@@ -67,7 +65,7 @@ impl Work {
         self.0.join(name)
     }
 
-    /// For a run with these inputs, whose results go to the new folder `results` in this one.
+    /// `results` is a new folder in this one.
     fn folders(&self, inputs: &Path, results: &str) -> Folders {
         Folders { inputs: inputs.to_path_buf(), results: self.path(results), record: None, limit: LIMIT }
     }

@@ -1,5 +1,3 @@
-//! Why the device cannot do something.
-
 use crate::driver::DriverError;
 use crate::kernel::KernelError;
 use moonlet::Name;

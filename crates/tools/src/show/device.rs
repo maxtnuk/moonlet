@@ -1,5 +1,3 @@
-//! One device: a line for every step.
-
 use super::fold::Fold;
 use super::row::{at_once, rounds, Device, Inside, Row};
 use crate::text::{at, listed, ranges, size, sizes, some, value, wrap, Between, Column, Table};
@@ -10,7 +8,7 @@ use moonlet::verify::Use;
 use moonlet::{InstrRef, Placed, ValueName};
 use std::collections::HashMap;
 
-/// A row of the table, which is one result of a line.
+/// One result of a line.
 struct Cells {
     id: String,
     op: String,
@@ -23,7 +21,7 @@ struct Cells {
 }
 
 impl Cells {
-    /// The rows of a line, one for each value. The number of a layer is written as the distance from `round`.
+    /// One for each value. The number of a layer is written as the distance from `round`.
     fn of(row: &Row, id: String, from: String, round: Option<usize>, held: Option<Vec<u64>>) -> Vec<Cells> {
         let once = |n: usize, text: &str| if n == 0 { text.to_string() } else { String::new() };
         row.values.iter().enumerate().map(|(n, v)| Cells {
@@ -38,7 +36,6 @@ impl Cells {
     }
 }
 
-/// The rows of the lines inside of loops.
 struct Loops<'a> {
     device: &'a Device<'a>,
     uses: &'a [Use<'a>],
@@ -53,8 +50,8 @@ impl Loops<'_> {
         self.between.push((self.rows.len(), b));
     }
 
-    /// The lines of the loop `p`, if it is one. `path` leads to it, `around` is what is around it (`None` for the program), and `makers`
-    /// are the names of the lines that make the values there.
+    /// Nothing if `p` is no loop. `path` leads to it, `around` is `None` for the program, and `makers` are the names of the lines that make the
+    /// values there.
     fn body(&mut self, p: &Placed, around: Option<&Inside>, path: &[InstrRef], makers: &HashMap<&ValueName, String>) -> Result<(), Error> {
         let Some((rounds, body)) = rounds(p) else { return Ok(()) };
         let device = self.device;
@@ -126,7 +123,7 @@ fn is_loop(p: &Placed) -> bool {
 }
 
 impl Shown {
-    /// One device, step by step. At most `w` wide, if the names allow it.
+    /// At most `w` wide, if the names allow it.
     pub fn device(&self, device: usize, w: usize) -> Result<Vec<String>, Error> {
         let line = self.devices.get(device).ok_or(Error::NoDevice { devices: self.devices.len() })?;
         let d = Device::new(line, &self.programs[&line.program])?;

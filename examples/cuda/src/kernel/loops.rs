@@ -13,10 +13,9 @@ use moonlet_runtime::{Buffer, View};
 use std::collections::BTreeMap;
 use thiserror::Error;
 
-/// Which axes a loop goes over.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Axes {
-    /// These, which the instruction names in an attribute.
+    /// The instruction names them in an attribute.
     Named(Vec<Name>),
     /// Those that exactly these have: operands by number, and after them the results.
     In(Vec<usize>),
@@ -24,40 +23,37 @@ pub enum Axes {
     Rest,
 }
 
-/// The loops of a kernel for one instruction.
 #[derive(Debug)]
 pub struct Shape {
     /// Whether the cells of the first result along the loop have to follow each other.
     pub loops: BTreeMap<At, (Axes, bool)>,
 }
 
-/// How many cells, and how far apart they are in each operand and then in each result. 0 if one of them does not have the axis.
+/// 0 if an operand or a result does not have the axis. The operands come first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Loop {
     pub size: usize,
     pub steps: Vec<usize>,
 }
 
-/// All loops of an instruction. One that is not here has one cell.
+/// One that is not here has one cell.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Loops {
     pub of: BTreeMap<At, Loop>,
-    /// Those that do not fit into the kernel, which has to start once for every cell of them.
+    /// The kernel has to start once for every cell of these.
     pub more: Vec<Loop>,
 }
 
 impl Loops {
-    /// How many cells a loop has.
     pub fn size(&self, at: At) -> usize {
         self.of.get(&at).map_or(1, |l| l.size)
     }
 
-    /// How far apart its cells are in the operand or result with this number.
     pub fn step(&self, at: At, k: usize) -> usize {
         self.of.get(&at).map_or(0, |l| l.steps[k])
     }
 
-    /// The same in pieces of at most `cells` along one loop, each with the number of its first cell there.
+    /// At most `cells` along one loop, each with the number of its first cell there.
     pub fn pieces(&self, at: At, cells: usize) -> Vec<(usize, Loops)> {
         let Some(l) = self.of.get(&at) else { return vec![] };
         let piece = |first: usize| {
@@ -69,7 +65,6 @@ impl Loops {
     }
 }
 
-/// Why the axes of an instruction are not the loops of a kernel.
 #[derive(Debug, PartialEq, Eq, Error)]
 pub enum NoLoops {
     /// Copies of the operands can help.
@@ -80,14 +75,14 @@ pub enum NoLoops {
 }
 
 impl Shape {
-    /// The loop of an axis, or none if it is one of the rest.
+    /// None if it is one of the rest.
     fn at(&self, axis: &Name, x: &[View], y: &[View]) -> Option<At> {
         let named = self.loops.iter().find(|(_, (a, _))| matches!(a, Axes::Named(names) if names.contains(axis)));
         let have: Vec<usize> = x.iter().chain(y).enumerate().filter(|(_, v)| v.axes.iter().any(|a| a.name == *axis)).map(|(k, _)| k).collect();
         named.or_else(|| self.loops.iter().find(|(_, (a, _))| matches!(a, Axes::In(these) if *these == have))).map(|(at, _)| *at)
     }
 
-    /// The loops over all cells of the results `y`, and over what is behind them in the operands.
+    /// Over all cells of the results `y`, and over what is behind them in the operands.
     pub fn loops(&self, x: &[View], y: &[View]) -> Result<Loops, NoLoops> {
         let mut parts: BTreeMap<Option<At>, Vec<Loop>> = BTreeMap::new();
         let mut seen: Vec<&Name> = vec![];
@@ -135,8 +130,8 @@ impl Shape {
         Ok(loops)
     }
 
-    /// A place for a copy of operand `k`, or of a result if there are not so many operands, in which the axes of every loop follow each other
-    /// and those of `inner` are the last. The lines along them start at multiples of `multiple` cells. Also returns how many cells it takes.
+    /// For a copy of operand `k`, or of a result if there are not so many operands. The axes of every loop follow each other, and those of `inner`
+    /// are the last. The lines along them start at multiples of `multiple` cells. Also returns how many cells it takes.
     pub fn near(&self, x: &[View], y: &[View], k: usize, inner: Option<At>, multiple: usize) -> (View, usize) {
         let v = x.get(k).unwrap_or_else(|| &y[k - x.len()]);
         let is_inner = |name: &Name| inner.is_some() && self.at(name, x, y) == inner;
@@ -173,7 +168,7 @@ mod tests {
         Name::new(n).unwrap()
     }
 
-    /// `heads:16 d:64` with all cells next to each other.
+    /// With all cells next to each other, as in `heads:16 d:64`.
     fn view(axes: &str) -> View {
         View::whole(Buffer(0), axes.split(' ').map(|a| a.split_once(':').unwrap()).map(|(n, s)| (name(n), s.parse().unwrap())))
     }

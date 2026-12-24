@@ -230,7 +230,6 @@ fn a_sum_over_padding_after_an_instruction_of_the_file() {
     }
 }
 
-/// Every other instruction for cells and lines, with an axis per level and padding.
 #[test]
 fn cells_and_lines() {
     let model = "f(x : {t:7, h:5}, w : {h, k:6}, b : {k}):
@@ -261,7 +260,7 @@ f(x : {t:8, h:4}, wq : {n:3, h, d:4}, wk : {n, h, d}, wv : {n, h, o:4}, wo : {n,
   return repeat layer over n (x ; wq, wk, wv, wo)
 ";
 
-/// An instruction that cannot read the pieces of a value: the compiler gathers it.
+/// The compiler gathers a value whose pieces an instruction cannot read.
 #[test_case(HEADS, "  chip: t\n", &["all_gather attention_a_src group=chip axis=src", "matmul attention_q[t/chip, d], attention_a_src.whole1[src, d]"]; "attention")]
 #[test_case(PADDED_HEADS, "  node,chip: t\n", &["group=chip axis=src", "group=node axis=src", "trim"]; "attention over both levels with padding")]
 #[test_case(HEADS, "  node: t\n  chip: h\n", &["group=node axis=src"]; "attention with an axis for each level")]
@@ -506,7 +505,8 @@ fn files_of_a_group(lines: &str, files: usize) {
     }
 }
 
-/// Layers in layers that are written out, and read an input along both axes. The weights in a group have the files that they have in [`files_of_layers_in_layers`].
+/// Layers that are written out read an input along both axes. The weights in a group have the files that they have in
+/// [`files_of_layers_in_layers`].
 #[test_case("layer, sub", "over layer (x ; w, u, p)", "  node: layer\n  chip: h\n", &["load u[layer:3=2, sub:2=1, h] ← ext → u_l2_l1 : {h:4/chip} f32 ^node @node:1", "load p_b_l1@2 "]; "all layers")]
 #[test_case("sub, layer", "over layer[1..2] (x ; w, u, p)", "  node: layer\n  chip: t\n", &["load u[sub:2=0, layer:3=2, h] ← ext → u_l2_l0 : {h:4} f32 ^ @node:1", "load p_b_l0@1 "]; "some layers")]
 #[test_case("layer, sub", "over layer (x ; w, u, p)", "  chip: h\n", &["load u[layer:3=0, sub:2=0, h] ", "load p_b_l1@0 "]; "layers on all nodes")]

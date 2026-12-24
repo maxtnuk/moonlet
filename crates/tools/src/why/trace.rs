@@ -18,20 +18,19 @@ use moonlet::verify::{Expected, Levels, State};
 use moonlet::{Carry, Digit, Mark, MarkKind, Name, Op, Operand, OperandAxis, Placed, Placement, Rounds, Type, ValueName};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-/// The lines of one program that has no loops over layers.
+/// The program has no loops over layers.
 pub struct Lines<'a> {
     pub all: Vec<Line<'a>>,
     returns: &'a [ValueName],
     levels: &'a Levels,
-    /// What a name means in a loop, or outside of all of them. Two loops can use the same names.
+    /// `None` is outside of all loops. Two loops can use the same names.
     names: HashMap<(Option<usize>, &'a ValueName), At>,
-    /// The lines that read a value, in their order.
     readers: HashMap<At, Vec<usize>>,
 }
 
 pub struct Line<'a> {
     pub placed: &'a Placed,
-    /// The loop that it is in, as a place in [`Lines::all`].
+    /// The loop around it, as a place in [`Lines::all`].
     pub inside: Option<usize>,
 }
 
@@ -49,7 +48,6 @@ enum Of {
     Result(usize),
 }
 
-/// Where a digit is in a type.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Held {
     /// `+core`
@@ -61,7 +59,7 @@ pub enum Held {
 /// Lines that do not change what is missing. All numbers are places in [`Lines::all`].
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Way {
-    /// Computation that keeps an axis split, with the names of the axis before and after.
+    /// With the names of the axis before and after.
     pub keep: Vec<(usize, Name, Name)>,
     /// Communication over other links, computation with partial sums, and loops out of which the value comes.
     pub pass: Vec<usize>,
@@ -89,7 +87,6 @@ pub enum Start {
     Unknown,
 }
 
-/// What becomes of the value after the communication.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Needed {
     pub ends: Vec<End>,
@@ -132,7 +129,7 @@ pub fn held(ty: &Type, d: &Digit) -> Option<Held> {
     ty.axes.iter().find(|a| a.split.contains(d)).map(|a| Held::Piece(a.name.clone()))
 }
 
-/// The type `ty`, but with the digit `d` where `like` has it. The digits of an axis keep the order that they have there.
+/// `ty` with the digit `d` where `like` has it. The digits of an axis keep the order that they have there.
 pub fn undone(ty: &Type, like: &Type, d: &Digit) -> Type {
     let mut out = ty.clone();
     out.axes.iter_mut().for_each(|a| a.split.retain(|e| e != d));
@@ -161,7 +158,7 @@ fn marks(partial: Vec<Digit>) -> Placement {
     Placement::Marks(partial.into_iter().map(|digit| Mark { kind: MarkKind::Partial, digit }).collect())
 }
 
-/// What the line gets of an operand: a device can read a piece of what it has.
+/// A device can read a piece of what it has.
 fn read(x: &Operand, ty: &Type) -> Type {
     let mut ty = ty.clone();
     for r in &x.axes {
@@ -191,7 +188,7 @@ impl<'a> Lines<'a> {
         p.instr.bodies.iter().flat_map(|b| &b.lines).for_each(|l| self.add(l, Some(line)));
     }
 
-    /// What a name means to the lines in this loop.
+    /// What the name means to the lines in the loop `inside`.
     fn named(&self, v: &ValueName, inside: Option<usize>) -> Option<At> {
         self.names.get(&(inside, v)).copied().or_else(|| self.named(v, self.all[inside?].inside))
     }
@@ -220,33 +217,31 @@ impl<'a> Lines<'a> {
         }
     }
 
-    /// The loops around a line, the innermost first.
+    /// The innermost first.
     pub fn around(&self, k: usize) -> impl Iterator<Item = (usize, &'a Rounds)> {
         let loops = std::iter::successors(self.all[k].inside, |l| self.all[*l].inside);
         loops.filter_map(|l| if let Kind::Loop { rounds, .. } = self.all[l].placed.instr.op.kind() { Some((l, rounds)) } else { None })
     }
 
-    /// The rounds of the digit, if it is that of a loop around line number `k` and not one of a device.
+    /// `None` if the digit is not that of a loop around line number `k`.
     pub fn rounds(&self, k: usize, d: &Digit) -> Option<&'a Rounds> {
         self.around(k).map(|(_, r)| r).find(|r| d.part.is_none() && r.name == d.level)
     }
 
-    /// How many pieces a digit makes for line number `k`.
     pub fn count(&self, k: usize, d: &Digit) -> Option<usize> {
         self.rounds(k, d).map_or_else(|| self.levels.count(d), |r| Some(r.count))
     }
 
-    /// What the rounds of a loop yield for its result number `n`.
     fn yielded(&self, k: usize, n: usize) -> Option<At> {
         self.named(self.all[k].placed.instr.bodies.first()?.yields.get(n)?, Some(k))
     }
 
-    /// The lines that read a value, and the loops that begin with it.
+    /// Also the loops that begin with it.
     pub fn readers(&self, v: At) -> impl Iterator<Item = usize> {
         self.readers.get(&v).into_iter().flatten().copied()
     }
 
-    /// The loop whose rounds yield a value.
+    /// The loop whose rounds yield it.
     pub fn yielder(&self, v: At) -> Option<usize> {
         let k = self.all[v.line].inside.filter(|_| matches!(v.of, Of::Result(_)))?;
         self.all[k].placed.instr.bodies.iter().flat_map(|b| &b.yields).any(|y| self.named(y, Some(k)) == Some(v)).then_some(k)
@@ -314,7 +309,7 @@ impl<'a> Lines<'a> {
         out
     }
 
-    /// What needs the value `y` as it is, and not as `before`, which is its type with the digit `d` where it was before the communication.
+    /// What needs `y` as it is, and not as `before`, which is its type with the digit `d` where it was before the communication.
     pub fn on(&self, y: At, before: Type, d: &Digit) -> Needed {
         // the values that would be another ones, with the types that they would have
         let mut other = BTreeMap::from([(y, before)]);
@@ -329,7 +324,7 @@ impl<'a> Lines<'a> {
         self.once(y, &other, d).1
     }
 
-    /// Goes through all lines once with these other values: which ones there are then, and what is known about the lines.
+    /// One time through all lines with these other values: which ones there are then, and what is known about the lines.
     fn once(&self, y: At, other: &BTreeMap<At, Type>, d: &Digit) -> (BTreeMap<At, Type>, Needed) {
         let (mut all, mut out) = (other.clone(), Needed::default());
         // the line in question would not be there
@@ -385,7 +380,7 @@ impl<'a> Lines<'a> {
         (all, out)
     }
 
-    /// The same for the line of a loop: what it carries, and its results.
+    /// As [`Self::once`], for the line of a loop: what it carries, and its results.
     fn through(&self, k: usize, rounds: &Rounds, carry: &[Carry], all: &mut BTreeMap<At, Type>, out: &mut Needed, d: &Digit) {
         for (n, o) in self.all[k].placed.instr.outs().enumerate() {
             let next = self.yielded(k, n);
@@ -413,7 +408,7 @@ impl<'a> Lines<'a> {
         }
     }
 
-    /// The types that the results of line `k` would have if it read these values with other types, or why it cannot.
+    /// The types of the results of line `k`, if it read these values with other types, or why it cannot.
     fn instead(&self, k: usize, other: &BTreeMap<At, Type>, d: &Digit) -> Result<Vec<Type>, End> {
         let i = &self.all[k].placed.instr;
         let round = |d: &&Digit| self.rounds(k, d).is_some();

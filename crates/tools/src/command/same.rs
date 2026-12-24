@@ -70,10 +70,9 @@ With two plans: both are run, so equal results are no proof. The answer is looks
     }
 }
 
-/// The plan that a person makes from the model to run it next to the other one.
+/// A person makes this plan from the model, to run it next to the other one.
 const MADE: &str = "of-the-model.system.moonlet";
 
-/// Whether a system computes what a model says.
 fn with_model(call: &Call, file: &str, assumed: &[String]) -> Result<bool, Error> {
     let sources = call.sources()?;
     let text = read(file)?;

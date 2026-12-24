@@ -1,5 +1,3 @@
-//! `moonlet run`: all devices of a system on this computer, or one of them.
-
 use crate::or_print;
 use crate::bundle::compiled_first;
 use crate::error::Error;
@@ -104,7 +102,6 @@ Without --device it starts all devices, and puts the results together."
 const TIMES: &str = "--times";
 const OVERLAP: &str = "--overlap";
 
-/// Runs a system several times, and says how long each line took.
 fn times(system: &str, a: &Args) -> Result<bool, Error> {
     if let Some(o) = a.options().find(|o| ![TIMES, OVERLAP, "--inputs", "--random", time::REPEAT, "--results"].contains(o)) {
         return Err(Error::Usage { why: format!("{o} does not go with {TIMES}") });
@@ -123,7 +120,7 @@ fn times(system: &str, a: &Args) -> Result<bool, Error> {
     Ok(or_print(done).is_some())
 }
 
-/// Is one device. `moonlet same` and `moonlet run --times` start it with an option of their own, which says what else to write.
+/// `moonlet same` and `moonlet run --times` start it with an option of their own, which says what else to write.
 fn device_run(p: &Parts, device: usize, from: &Others, folders: &Folders, a: &Args) -> Result<(), Error> {
     let (named, overlap) = (&a.named, a.has(OVERLAP));
     let program = || p.devices.get(device).map(|d| &d.program).ok_or(Error::NoDevice { devices: p.devices.len() });
@@ -145,11 +142,10 @@ fn device_run(p: &Parts, device: usize, from: &Others, folders: &Folders, a: &Ar
     Ok(p.run(device, from, folders, &Cpu)?)
 }
 
-/// The file to start for a device, by kind of device.
 pub type DevicePrograms = BTreeMap<Name, PathBuf>;
 
-/// Every device is the program for its kind in `others`, or else the executable of its program in the folder `built`, or else this
-/// program, which computes while it communicates if `overlap` says so.
+/// The program for its kind in `others`, or else the executable in the folder `built`, or else this program, which computes while it
+/// communicates if `overlap` says so.
 pub fn all(dir: &str, parts: &Parts, folders: &Folders, built: Option<&Path>, others: &DevicePrograms, overlap: bool) -> Result<(), Error> {
     parts.has_kinds(others.keys().map(Name::as_str))?;
     let start = |d: &Planned| match (others.get(&d.kind), built) {

@@ -15,7 +15,6 @@ use std::path::{Path, PathBuf};
 /// The option of a device that keeps its values. Only this module gives it.
 pub const VALUES: &str = "--values";
 
-/// Keeps every value that a device makes.
 pub struct Keep<'a> {
     pub program: &'a DeviceProgram,
     folder: PathBuf,
@@ -41,15 +40,14 @@ impl Watch for Keep<'_> {
 /// A value that both files have under the same name, and that is not the same.
 pub struct Suspect {
     pub name: String,
-    /// The instructions that make it, in the reference and in the changed file.
+    /// First in the reference, then in the changed file.
     pub by: [String; 2],
     pub comparison: Comparison,
     pub ty: Type,
 }
 
 impl Sides<'_> {
-    /// The first value of the reference, in the order of its file, that has another value under the same name in the changed file.
-    /// Also says how many values have the same name and could be compared, the results not counted.
+    /// In the order of the reference. Also how many values have the same name and could be compared, the results not counted.
     pub fn suspect(&self) -> Result<(Option<Suspect>, usize), Error> {
         let system = SystemFile::parse("reference", &self.texts[0])?.unroll_layers()?;
         let names = |ty: &Type| ty.axes.iter().map(|a| a.name.clone()).collect::<Vec<_>>();
@@ -74,8 +72,8 @@ impl Sides<'_> {
     }
 }
 
-/// A whole value without its padding, put together from the pieces of all devices, with its type and the line that makes it. `None` if no
-/// device has the value, or if its type does not say what the whole value is.
+/// Without its padding, from the pieces of all devices, with its type and the line that makes it. `None` if no device has the value, or if its
+/// type does not say what the whole value is.
 fn value(parts: &Parts, section: Option<&Name>, name: &ValueName, values: &Path) -> Result<Option<(Tensor, Type, InstrRef)>, Error> {
     let mut found = None;
     // the numbers along the digits of a partial sum → the pieces of that summand

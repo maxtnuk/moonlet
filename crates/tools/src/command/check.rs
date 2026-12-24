@@ -94,7 +94,7 @@ The last line is JSON. The exit code is 1 if a rule is broken or a text cannot b
     }
 }
 
-/// A model or topology with mistakes of its own, which would be said again for every placement.
+/// Its mistakes would be said again for every placement.
 fn unreadable(pool: &Pool) -> Result<Option<&str>, Error> {
     for m in pool.of(Part::Model) {
         if Found::default().flat(&m.path)?.is_none() {
@@ -109,7 +109,6 @@ fn unreadable(pool: &Pool) -> Result<Option<&str>, Error> {
     Ok(None)
 }
 
-/// What was found in all files.
 #[derive(Default)]
 struct Checked {
     memory: bool,
@@ -119,7 +118,7 @@ struct Checked {
     errors: usize,
     bad: BTreeMap<Rule, usize>,
     notes: BTreeMap<Rule, usize>,
-    /// Mistakes and warnings of models, placements and folders, if there was such a file. They have no rules of SPEC.md.
+    /// Mistakes and warnings, if there was a file without rules in SPEC.md: a model, a placement or a folder.
     others: Option<(usize, usize)>,
 }
 
@@ -157,7 +156,7 @@ impl Checked {
         self.others = Some((m + mistakes, w + warnings));
     }
 
-    /// All files of a folder. The number of them.
+    /// The number of its files.
     fn folder(&mut self, call: &Call) -> Result<usize, Error> {
         let folder = Folder::read(call.paths[0])?;
         let wanted = wanted(call.args);
@@ -191,12 +190,12 @@ impl Checked {
         Ok(Part::ALL.iter().map(|p| open.of(*p).len()).sum())
     }
 
-    /// It is not clear which files belong together. The next files are checked all the same.
+    /// The next files are checked all the same.
     fn open(&mut self, file: &str, why: &Error) {
         self.say(file, &Found { mistakes: 1, shown: vec![why.to_string()], ..Found::default() }, "");
     }
 
-    /// A placement with the model and the topologies that are there. It has to fit one of them.
+    /// One topology that it fits is enough.
     fn placement(&mut self, file: &str, pool: &Pool) -> Result<(), Error> {
         let place = pool.of(Part::Placement).iter().find(|e| e.path == file).expect("it is one of them");
         let mut all = vec![];

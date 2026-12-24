@@ -1,8 +1,7 @@
 //! `moonlet show` for one line of communication, what the value is like before it, what made it so, and who needs it to be different.
 //!
 //! All of it is from the types, the axis rules of the instructions and which line reads which value ([`trace`]). It says no more than
-//! that: not whether another program would be faster, and also if nobody needs what the line does. With the placement, also which line
-//! of it the split goes back to ([`origin`]).
+//! that: not whether another program would be faster, and also if nobody needs what the line does.
 
 use crate::error::Error;
 use crate::model::Sources;
@@ -18,17 +17,15 @@ mod origin;
 mod trace;
 mod written;
 
-/// So many lines are named in one place.
 const NAMED: usize = 5;
 
 /// The sum of more devices is not written out.
 const SHOWN: usize = 4;
 
-/// What stands before the text of an answer.
+/// The width of what stands before the text of an answer.
 const LABEL: usize = 13;
 
-/// The answer about the line `id` of a system, as `bus:ar1`, in lines that are at most `w` wide if the names allow it. `placement` is the one that
-/// the system was made from.
+/// For a line such as `bus:ar1`, at most `w` wide if the names allow it. `placement` is the one that the system was made from.
 pub fn run(file: &str, text: &str, id: &str, w: usize, placement: Option<&Sources>) -> Result<String, Error> {
     let system = SystemFile::parse(file, text)?;
     sound(&system).map_err(Error::file(file))?;
@@ -52,13 +49,13 @@ fn answer(system: SystemFile, id: &str, w: usize, origin: Option<Origin>) -> Res
     about(&system, section, &in_order(&system, section, &levels), line, w, origin.as_ref())
 }
 
-/// The lines of program number `section`, in the order in which the file is read.
+/// Of program number `section`, in the order in which the file is read.
 fn in_order<'a>(system: &'a SystemFile, section: usize, levels: &'a Levels) -> Lines<'a> {
     let s = &system.sections[section];
     Lines::new(system.order().into_iter().filter(|(k, _)| *k == section).map(|(_, i)| &s.program.instrs[i]), &s.returns, levels)
 }
 
-/// The answers about all lines of a system that communicate, each with the name of its line. Those that have no answer are left out.
+/// All lines that communicate, each with its name. Those that have no answer are left out.
 pub fn every(file: &str, text: &str, w: usize, placement: Option<&Sources>) -> Result<Vec<(String, String)>, Error> {
     let system = SystemFile::parse(file, text)?;
     sound(&system)?;
@@ -79,7 +76,7 @@ pub fn every(file: &str, text: &str, w: usize, placement: Option<&Sources>) -> R
     Ok(all)
 }
 
-/// The answer about a line of program number `section`. The loops over layers are written out.
+/// The line is of program number `section`. The loops over layers are written out.
 fn about(system: &SystemFile, section: usize, lines: &Lines, line: &Placed, w: usize, origin: Option<&Origin>) -> Result<Vec<String>, Error> {
     let s = &system.sections[section];
     let at = lines.all.iter().position(|l| std::ptr::eq(l.placed, line)).expect("it is one of them");
@@ -97,14 +94,12 @@ fn alone(p: &Placed) -> Error {
     Error::WhyAlone { line: format!("{}: {}", p.at(), p.instr.op) }
 }
 
-/// A line of communication and its program.
 struct Question<'a> {
-    /// The name of the program, if it has one.
+    /// `None` for a program without a name.
     section: Option<&'a Name>,
     lines: &'a Lines<'a>,
     at: usize,
     w: usize,
-    /// The placement, if it was given.
     origin: Option<&'a Origin<'a>>,
 }
 
@@ -117,7 +112,7 @@ fn several(names: Vec<String>, one: &str, more: &str) -> String {
 /// Digits, and what is true for all of them.
 type Answers<T> = Vec<(Vec<Digit>, T)>;
 
-/// Adds a digit to those with the same answer.
+/// Digits with the same answer are together.
 fn group<T: PartialEq>(all: &mut Answers<T>, d: &Digit, answer: T) {
     match all.iter_mut().find(|a| a.1 == answer) {
         Some(a) => a.0.push(d.clone()),
@@ -142,7 +137,6 @@ impl<'a> Question<'a> {
         self.lines.all[self.at].placed
     }
 
-    /// What the line reads.
     fn inputs(&self) -> Vec<(At, &'a Type)> {
         let all = self.placed().instr.op.operands().iter().filter_map(|o| self.lines.read_by(self.at, &o.value));
         all.map(|v| (v, self.lines.ty(v))).collect()
@@ -225,7 +219,7 @@ impl<'a> Question<'a> {
         lines
     }
 
-    /// In which order the line adds, if there are enough devices for more than one.
+    /// `None` if there are too few devices for more than one order.
     fn adds(&self) -> Option<String> {
         let op = &self.placed().instr.op;
         let order = op.reduce_order()?;
@@ -248,7 +242,7 @@ impl<'a> Question<'a> {
         })
     }
 
-    /// The texts about every group of digits. They start with the digits if there are several groups.
+    /// They start with the digits if there are several groups.
     fn each<T>(&self, all: &[(Vec<Digit>, T)], texts: impl Fn(&Self, &[Digit], &T) -> Vec<String>) -> Vec<String> {
         let mut out = vec![];
         for (ds, x) in all {
@@ -281,7 +275,7 @@ impl<'a> Question<'a> {
         format!("{a}: {}", texts.join(", and "))
     }
 
-    /// What a round has only a part of, unless one of the texts so far says so. The communication does not change it.
+    /// Not what one of the texts so far says. The communication does not change it.
     fn of_rounds(&self, ty: &Type, so_far: &[String]) -> Vec<String> {
         let round = |d: &Digit| self.lines.rounds(self.at, d).is_some();
         let cut = ty.axes.iter().filter(|a: &&Axis| a.split.iter().any(round)).map(|a| self.piece(ty, &a.name)).filter(|t| !so_far.contains(t));

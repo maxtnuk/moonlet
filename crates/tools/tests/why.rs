@@ -231,7 +231,7 @@ const TWO: &str = "f(x : {tok:8, hidden:6}, W : {hidden, ffn:12}, V : {ffn, hidd
 const LAYERS: &str = "g(x : {tok, h}, W : {h, ffn}, V : {ffn, h}):\n  return x + silu(x *[h] W) *[ffn] V\n\nf(x : {tok:8, h:8}, W : {layer:4, h, ffn:12}, V : {layer, ffn, h}):\n  return repeat g over layer (x ; W, V)\n";
 const PODS: &str = "level chip device\nlevel node = chip × 4  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n";
 
-/// Writes `<name>.place.moonlet` with these lines, and its model and topology.
+/// Writes `<name>.place.moonlet`, and its model and topology.
 fn placement(folder: &Path, name: &str, model: &str, lines: &str) -> PathBuf {
     std::fs::write(folder.join(format!("{name}.logical.moonlet")), model).unwrap();
     std::fs::write(folder.join("pods.topo.moonlet"), PODS).unwrap();
@@ -247,7 +247,7 @@ fn compiled(folder: &Path, placement: &Path, options: &[&str]) -> PathBuf {
     file
 }
 
-/// Shows a line with the files that the plan was made from.
+/// `placement` and the files next to it are those that the plan was made from.
 fn from(system: &Path, id: &str, placement: &Path, options: &[&str]) -> (i32, String, String) {
     output(tool(&["show", s(system), id]).args(three(placement).iter().flat_map(|f| ["--from", f])).args(options))
 }

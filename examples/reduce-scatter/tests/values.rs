@@ -25,8 +25,7 @@ fn product(x: &Tensor, w: &Tensor) -> Tensor {
     Tensor::new(vec![rows, cols], (0..rows * cols).map(cell).collect())
 }
 
-/// Runs a system with one process per device and returns the whole result. `start` says what a device is; it gets the files of the
-/// split system and a folder.
+/// `start` says what a device is; it gets the files of the split system and a folder.
 fn run(name: &str, text: &str, [x, w]: [&Tensor; 2], start: impl Fn(&Files, &Path) -> Start) -> Tensor {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&dir);
@@ -48,7 +47,7 @@ fn interpreted(_: &Files, _: &Path) -> Start {
     Start::Program(env!("CARGO_BIN_EXE_reduce-scatter").into())
 }
 
-/// The same system with `all_reduce`, so that every device has the whole result.
+/// With it, every device has the whole result.
 fn all_reduce(text: &str) -> String {
     let (mut out, order) = (String::new(), if text.contains("chip × 4") { "[0 1 2 3]" } else { "[0 1]" });
     for l in text.lines() {

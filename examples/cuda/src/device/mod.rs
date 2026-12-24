@@ -27,29 +27,28 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// The kind of device.
 pub struct Cuda {
     gpu: Gpu,
     folder: PathBuf,
     kernels: Vec<Kernel>,
-    /// Those that were needed so far, by their place in `kernels`.
+    /// By their place in `kernels`.
     loaded: RefCell<BTreeMap<usize, Function>>,
     limit: usize,
 }
 
 impl Cuda {
-    /// The first GPU, with the kernels of a folder. It never uses more than `limit` bytes for values.
+    /// The first GPU. It never uses more than `limit` bytes for values.
     pub fn new(folder: &Path, limit: usize) -> Result<Cuda, CudaError> {
         let kernels = Kernel::read(folder)?;
         Ok(Cuda { gpu: Gpu::new()?, folder: folder.to_path_buf(), kernels, loaded: RefCell::default(), limit })
     }
 
-    /// How many bytes of the GPU hold values, or are kept for the next ones.
+    /// For values, or kept for the next ones.
     pub fn allocated(&self) -> usize {
         self.gpu.allocated()
     }
 
-    /// The places of the kernels for an instruction.
+    /// Places in `kernels`.
     fn fitting(&self, c: &Compute) -> Vec<usize> {
         let inputs: Vec<&str> = c.inputs.iter().map(|v| v.ty.elem.dtype.name()).collect();
         let results: Vec<&str> = made(c).map(|ty| ty.elem.dtype.name()).collect();
@@ -81,7 +80,7 @@ impl Drop for Cuda {
     }
 }
 
-/// Views of the sizes that an instruction gets, as if every value was in a place of its own. The steps are not those of the run.
+/// As if every value was in a place of its own. The steps are not those of the run.
 fn views(c: &Compute) -> Result<(Vec<View>, Vec<View>), Reason> {
     let [inputs, results] = c.shapes()?;
     let own = |ty: &moonlet::Type, sizes: &[usize]| View::whole(Buffer(u32::MAX), ty.axes.iter().map(|a| a.name.clone()).zip(sizes.iter().copied()));

@@ -1,4 +1,4 @@
-//! Whether the description of a kernel says all that it has to.
+//! A description of a kernel that does not say all that it has to is refused.
 
 use super::{Kernel, KernelError, Of, Over, Type, Value};
 

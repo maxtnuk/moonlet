@@ -1,5 +1,3 @@
-//! The three kinds of files that a plan is made from, by the ends of their names.
-
 use moonlet::near;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -25,19 +23,17 @@ impl Part {
         ["models", "topologies", "placements"][self as usize]
     }
 
-    /// How the names of its files end.
     pub fn end(self) -> &'static str {
         [".logical.moonlet", ".topo.moonlet", ".place.moonlet"][self as usize]
     }
 
-    /// The part that a file is, and its name without the end.
+    /// `mlp.place.moonlet` → the placement, `mlp`.
     pub fn of(file: &str) -> Option<(Part, &str)> {
         Part::ALL.into_iter().find_map(|p| Some((p, file.strip_suffix(p.end())?))).filter(|(_, name)| !name.is_empty())
     }
 }
 
-/// How a file has to be called that looks like one of the three and is not read as one: `mlp.topology.moonlet`. The inner `None` means that its
-/// name does not say which of them it is.
+/// For a file like `mlp.topology.moonlet`: the name that it needs. The inner `None` means that its name does not say which of the three it is.
 pub fn misnamed(file: &str) -> Option<Option<String>> {
     let all: Vec<&str> = file.split('.').collect();
     let small: Vec<String> = all.iter().map(|w| w.to_lowercase()).collect();

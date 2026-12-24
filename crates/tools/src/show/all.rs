@@ -8,15 +8,14 @@ use crate::error::Error;
 use moonlet::ops::Kind;
 use moonlet::{InstrRef, Name, Placed};
 
-/// A column is not made narrower than this; more columns go below.
+/// More columns go below.
 const COLUMN: usize = 30;
-/// So many groups or pairs of devices are named.
 const GROUPS: usize = 4;
 
-/// What a row of the table is about. Two programs share a row if it is the same.
+/// Two programs share a row if this is the same.
 #[derive(PartialEq, Clone)]
 enum About {
-    /// The first of the lines, and the label, because one program can repeat what another one does once.
+    /// With the label, because one program can repeat what another one does once.
     Lines(InstrRef, String),
     /// The first loads, the second ones and so on. They have nothing to do with each other.
     Loads(usize),
@@ -35,7 +34,7 @@ struct Entry {
 }
 
 impl Entry {
-    /// Its texts in a column that is `w` wide.
+    /// At most `w` wide.
     fn lines(&self, w: usize) -> Vec<String> {
         let one = self.texts.iter().map(|t| t.join(" ")).collect::<Vec<_>>().join("  ");
         if width(&one) <= w { vec![one] } else { self.texts.iter().flat_map(|t| wrap("", t.iter().cloned(), 2, w)).collect() }
@@ -43,7 +42,7 @@ impl Entry {
 }
 
 impl Shown {
-    /// A column for every program that differs. At most `w` wide, if the names allow it.
+    /// At most `w` wide, if the names allow it.
     pub fn all(&self, w: usize) -> Result<Vec<String>, Error> {
         let n = self.devices.len();
         let same = match (n, self.programs.len()) {
@@ -62,7 +61,7 @@ impl Shown {
         Ok(out)
     }
 
-    /// The column of the devices with this program.
+    /// For the devices with this program.
     fn column(&self, program: &str) -> Result<DeviceColumn<'_>, Error> {
         let p = &self.programs.iter().find(|(n, _)| n.as_str() == program).expect("one of them").1;
         let devices = self.devices.iter().filter(|d| d.program.as_str() == program).map(|d| Device::new(d, p)).collect::<Result<Vec<_>, _>>()?;
@@ -120,7 +119,6 @@ impl Shown {
     }
 }
 
-/// The columns side by side, in the order that all devices share. `w` is the width of one.
 fn table(cols: &[DeviceColumn], label: usize, w: usize) -> Vec<String> {
     let line = |label_: &str, cells: Vec<&str>| {
         let cells: Vec<_> = cells.into_iter().map(|c| format!("{c:<w$}")).collect();
@@ -153,7 +151,7 @@ fn table(cols: &[DeviceColumn], label: usize, w: usize) -> Vec<String> {
     out
 }
 
-/// The column whose next row can be written: no other one has the same row further below. If all wait for each other, the first.
+/// The column whose next row no other one has further below. If all wait for each other, the first.
 fn next(left: &[&[Entry]]) -> Option<usize> {
     let alone = |r: &Entry| matches!(r.about, About::Loads(_) | About::Returns);
     let waits = |r: &Entry| !alone(r) && left.iter().any(|rest| rest.iter().skip(1).any(|o| o.about == r.about) && rest[0].about != r.about);
@@ -174,16 +172,14 @@ struct Alone {
     bytes: Vec<u64>,
 }
 
-/// A column with its rows so far, and the lines after them that communicate with nobody.
 #[derive(Default)]
 struct DeviceColumn<'a> {
     head: String,
     rows: Vec<Entry>,
     run: Vec<Alone>,
-    /// How many rows with loads there are.
     loads: usize,
     indent: String,
-    /// The loops that the lines are in. Lines of two loops can have the same name.
+    /// Lines of two loops can have the same name.
     path: String,
     section: Option<&'a Name>,
 }
@@ -193,12 +189,12 @@ impl DeviceColumn<'_> {
         self.rows.push(Entry { about, label: format!("{}{label}", self.indent), texts, apart: false });
     }
 
-    /// A row about lines of which this is the first.
+    /// `first` is the first of the lines.
     fn lines(&mut self, first: InstrRef, label: String, texts: Vec<Vec<String>>) {
         self.row(About::Lines(first, format!("{}{label}", self.path)), label, texts);
     }
 
-    /// The line of a device. `groups` are those of all devices in the column.
+    /// `groups` are those of all devices in the column.
     fn row_of(&mut self, id: InstrRef, row: &Row, groups: Vec<Vec<usize>>, round: Option<usize>) {
         if rounds(row.placed).is_some() {
             return; // its lines have rows
@@ -220,7 +216,7 @@ impl DeviceColumn<'_> {
         self.lines(id, name, vec![vec![row.op.to_string(), values], listed(shapes.chain(bytes).collect()), [partners(&different, row.message()), row.order().into_iter().collect()].concat()]);
     }
 
-    /// The lines of the loop `p`, if it is one. `around` is what is around it: `None` for the program.
+    /// Nothing if `p` is no loop. `around` is `None` for the program.
     fn body(&mut self, devices: &[Device], p: &Placed, around: Option<&Inside>) -> Result<(), Error> {
         let Some((rounds, body)) = rounds(p) else { return Ok(()) };
         let name = |p: &Placed| p.at_in(self.section);
@@ -253,7 +249,7 @@ impl DeviceColumn<'_> {
         self.run.push(Alone { id, op: row.op.to_string(), loads, bytes: row.values.iter().map(|v| v.bytes).collect() });
     }
 
-    /// Writes the lines that communicate with nobody as one row.
+    /// Lines that communicate with nobody are one row.
     fn flush(&mut self) {
         let run = std::mem::take(&mut self.run);
         let Some(first) = run.first() else { return };
@@ -292,7 +288,6 @@ mod tests {
     use moonlet::{BinaryName, InstrId, Name};
     use test_case::test_case;
 
-    /// Columns of rows: `load`, or the name of a line.
     fn order(cols: &[&str]) -> Vec<String> {
         let entry = |s: &str| {
             let about = if s == "load" { About::Loads(0) } else { About::Lines(InstrRef { section: None, binary: BinaryName::new("chip").unwrap(), id: InstrId { name: Name::new(s).unwrap(), layer: None } }, s.to_string()) };

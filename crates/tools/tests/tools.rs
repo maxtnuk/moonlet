@@ -17,7 +17,7 @@ fn text(p: &Path) -> String {
     std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
 }
 
-/// Exit code, and standard output followed by standard error.
+/// Standard output is followed by standard error.
 fn run(args: &[&str]) -> (i32, String) {
     let o = Command::new(env!("CARGO_BIN_EXE_moonlet")).args(args).env("TMPDIR", tmp()).output().unwrap();
     (o.status.code().unwrap(), String::from_utf8(o.stdout).unwrap() + &String::from_utf8(o.stderr).unwrap())
@@ -157,13 +157,13 @@ fn logical_files() {
     assert_eq!((run(&["show"]).0, run(&["show", "--form", mlp]).0, run(&["show", "missing.logical.moonlet"]).0), (2, 2, 2));
 }
 
-/// A placement of `mlp` in the examples, printed.
+/// A placement of `mlp` in the examples. The plan is printed.
 fn placed(name: &str) -> [&str; 7] {
     let topology = if name == "mistakes" { "two-nodes" } else { name };
     ["examples/mlp", "--topo", topology, "--place", name, "-o", "-"]
 }
 
-/// `moonlet compile`, in the folder of its crate.
+/// Runs in the folder of the crate `moonlet-compile`.
 fn compile(args: &[&str]) -> (i32, String) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../compiler/compile");
     let o = Command::new(env!("CARGO_BIN_EXE_moonlet")).current_dir(&root).arg("compile").args(args).output().unwrap();

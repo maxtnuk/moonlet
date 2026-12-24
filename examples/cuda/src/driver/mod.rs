@@ -11,7 +11,6 @@ use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_void, CStr, CString};
 use thiserror::Error;
 
-/// Why the GPU cannot be used, or did not do what it was asked to.
 #[derive(Debug, Error)]
 pub enum DriverError {
     #[error("no NVIDIA driver: {0}")]
@@ -42,22 +41,18 @@ pub struct Gpu {
     _library: Library,
 }
 
-/// Memory of the GPU.
 pub struct Block {
     at: Pointer,
     size: usize,
 }
 
-/// A compiled function.
 pub struct Function {
     module: Handle,
     function: Handle,
     shared: u32,
-    /// How many arguments it has.
     args: usize,
 }
 
-/// An argument of a kernel.
 #[derive(Debug, Clone, Copy)]
 pub enum Arg<'a> {
     /// The address of a byte of a block.
@@ -79,7 +74,6 @@ impl Block {
         self.size
     }
 
-    /// The address of some bytes.
     fn bytes(&self, at: usize, len: usize) -> Result<Pointer, DriverError> {
         if at.checked_add(len).is_none_or(|end| end > self.size) {
             return Err(DriverError::Outside { at, len, size: self.size });
@@ -142,12 +136,11 @@ impl Gpu {
         self.check("cuCtxSetCurrent", unsafe { (self.f.set_current)(self.context) })
     }
 
-    /// How many bytes are allocated now.
     pub fn allocated(&self) -> usize {
         self.allocated.get()
     }
 
-    /// New memory. It has to go back with [`Gpu::free`].
+    /// It has to go back with [`Gpu::free`].
     pub fn alloc(&self, size: usize) -> Result<Block, DriverError> {
         self.bind()?;
         let mut at = 0;
@@ -161,7 +154,7 @@ impl Gpu {
         Ok(Block { at, size })
     }
 
-    /// Gives memory back, after everything that could use it.
+    /// After everything that could use it.
     pub fn free(&self, block: Block) -> Result<(), DriverError> {
         self.wait()?;
         // SAFETY: the block is from `alloc`, is given away here, and the stream is done with it
@@ -170,7 +163,7 @@ impl Gpu {
         Ok(())
     }
 
-    /// Waits until all is done. An error of a kernel that ran before is found here.
+    /// An error of a kernel that ran before is found here.
     pub fn wait(&self) -> Result<(), DriverError> {
         self.bind()?;
         // SAFETY: the stream is alive as long as `self`
@@ -179,7 +172,6 @@ impl Gpu {
         Ok(())
     }
 
-    /// Copies from the host.
     pub fn write(&self, to: &Block, at: usize, bytes: Vec<u8>) -> Result<(), DriverError> {
         let y = to.bytes(at, bytes.len())?;
         self.bind()?;
@@ -193,7 +185,7 @@ impl Gpu {
         Ok(())
     }
 
-    /// Copies to the host, and waits for that.
+    /// Waits until the bytes are here.
     pub fn read(&self, from: &Block, at: usize, len: usize) -> Result<Vec<u8>, DriverError> {
         let x = from.bytes(at, len)?;
         self.bind()?;
@@ -204,7 +196,7 @@ impl Gpu {
         done.and(waited).map(|()| bytes)
     }
 
-    /// Makes rows of `width` bytes 0; the next one starts `pitch` bytes further.
+    /// Rows of `width` bytes become 0; the next one starts `pitch` bytes further.
     pub fn clear(&self, to: &Block, at: usize, pitch: usize, width: usize, rows: usize) -> Result<(), DriverError> {
         if width == 0 || rows == 0 {
             return Ok(());
@@ -224,7 +216,7 @@ impl Gpu {
         self.check("cuMemsetD2D8Async", unsafe { (self.f.fill_2d)(dst, pitch, 0, width, rows, self.stream) })
     }
 
-    /// Copies rows of `width` bytes; the next one starts so many bytes further.
+    /// Rows of `width` bytes; the next one starts so many bytes further.
     pub fn copy(&self, (from, x, x_pitch): (&Block, usize, usize), (to, y, y_pitch): (&Block, usize, usize), width: usize, rows: usize) -> Result<(), DriverError> {
         if width == 0 || rows == 0 {
             return Ok(());
@@ -265,7 +257,7 @@ impl Gpu {
         self.check("cuMemcpy2DAsync", done)
     }
 
-    /// Loads a function from a cubin or PTX. `sizes` are those of its arguments in bytes, which have to be right.
+    /// From a cubin or PTX. `sizes` are those of the arguments in bytes, which have to be right.
     pub fn load(&self, image: &[u8], name: &str, shared: u32, sizes: &[usize]) -> Result<Function, DriverError> {
         let entry = CString::new(name).map_err(|_| DriverError::Name(name.to_string()))?;
         // PTX is a text that has to end with a 0
@@ -309,8 +301,8 @@ impl Gpu {
         let _ = self.wait().map(|()| unsafe { (self.f.unload)(kernel.module) });
     }
 
-    /// Starts a kernel and does not wait. What it reads and writes is up to the kernel and its arguments: the driver checks neither, so the
-    /// files with kernels have to be as trustworthy as this program.
+    /// Does not wait. What a kernel reads and writes is up to it and its arguments: the driver checks neither, so the files with kernels have to
+    /// be as trustworthy as this program.
     pub fn launch(&self, kernel: &Function, grid: [u32; 3], block: [u32; 3], args: &[Arg]) -> Result<(), DriverError> {
         if args.len() != kernel.args {
             return Err(DriverError::Failed { function: "cuLaunchKernel", text: format!("{} arguments for a kernel with {}", args.len(), kernel.args) });

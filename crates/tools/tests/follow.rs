@@ -44,7 +44,7 @@ fn a_result_that_is_not_understood(name: &str, last: &str, said: bool, first: &s
     assert!(code == 1 && out.starts_with(first) && out.contains(note) && said != out.contains("note: "), "{code} {out} {err}");
 }
 
-/// The logs of the right run, with the cells of every rank from the whole inputs, of which one is changed.
+/// The cells of every rank are from the whole inputs, of which one is changed.
 fn with_cells(name: &str, change: Option<(&str, usize)>) -> String {
     with_logs(name, change, |log| log)
 }

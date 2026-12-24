@@ -1,7 +1,4 @@
-//! What `kernels.json` says. The README in `kernels` describes it.
-//!
-//! `words` has the words of a description, `check` refuses one that does not say enough, and `loops` turns the axes of an instruction into
-//! the loops of a kernel. Nothing here needs a GPU.
+//! What `kernels.json` says. The README in `kernels` describes it. Nothing here needs a GPU.
 
 mod check;
 mod loops;
@@ -30,7 +27,6 @@ pub enum KernelError {
     Kernel { kernel: String, text: String },
 }
 
-/// One compiled function and how it is called.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Kernel {
@@ -41,7 +37,6 @@ pub struct Kernel {
     pub instruction: String,
     /// The element types of `x0`, `x1`, …, of `y`, and of `y1`, … if there are more results.
     pub types: BTreeMap<String, String>,
-    /// The loops, and the axes that they go over.
     pub loops: BTreeMap<At, Over>,
     /// A loop behind whose cells zeros can follow without another result.
     pub zeros: Option<At>,
@@ -53,7 +48,7 @@ pub struct Kernel {
     pub warps: u32,
     #[serde(default)]
     pub shared: u32,
-    /// The operands whose place the result can take.
+    /// The result can take the place of these operands.
     #[serde(default)]
     pub over: Vec<usize>,
     /// The operand whose cells the result has before the kernel starts. The kernel does not get it.
@@ -62,7 +57,6 @@ pub struct Kernel {
 }
 
 impl Kernel {
-    /// Reads `kernels.json` of a folder.
     pub fn read(folder: &Path) -> Result<Vec<Kernel>, KernelError> {
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
@@ -85,7 +79,7 @@ impl Kernel {
         Ok(all.kernels)
     }
 
-    /// Whether it computes this instruction with operands and results of these element types.
+    /// `inputs` and `results` are element types.
     pub fn computes(&self, instruction: &str, inputs: &[&str], results: &[&str]) -> bool {
         let of = (0..inputs.len()).map(Of::X).chain((0..results.len()).map(Of::Y));
         self.instruction == instruction
@@ -93,7 +87,6 @@ impl Kernel {
             && of.zip(inputs.iter().chain(results)).all(|(of, t)| self.types.get(&format!("{of:?}")).is_some_and(|u| u == t))
     }
 
-    /// How many operands it has.
     fn inputs(&self) -> usize {
         self.types.keys().filter(|k| k.starts_with('x')).count()
     }
@@ -107,13 +100,11 @@ impl Kernel {
         if self.is_kept(of) { Of::Y(0) } else { of }
     }
 
-    /// The operands and the results.
     pub fn all(&self) -> impl Iterator<Item = Of> + use<> {
         let inputs = self.inputs();
         (0..inputs).map(Of::X).chain((0..self.types.len() - inputs).map(Of::Y))
     }
 
-    /// The loops for an instruction.
     pub fn shape(&self, op: &Op) -> Result<Shape, OpError> {
         let axes = |over: &Over| {
             Ok(match over {
@@ -131,7 +122,7 @@ impl Kernel {
             && self.needs.iter().all(|(v, n)| if let Value::Size(at) = v { loops.size(*at) as i64 == *n } else { true })
     }
 
-    /// The loops with zeros behind the cells, if the kernel allows that.
+    /// `None` if the kernel does not allow zeros behind the cells.
     pub fn with_zeros(&self, mut loops: Loops) -> Option<Loops> {
         let at = self.zeros?;
         let Some(Over::In(these)) = self.loops.get(&at) else { return None };
@@ -142,12 +133,12 @@ impl Kernel {
         Some(loops)
     }
 
-    /// A place for a copy of an operand or of a result, in an order that the kernel can use, and how many cells it takes.
+    /// For a copy, in an order that the kernel can use, and how many cells it takes.
     pub fn near(&self, shape: &Shape, x: &[View], y: &[View], of: Of) -> (View, usize) {
         shape.near(x, y, of.index(x.len()), self.inner(of), self.multiple(of))
     }
 
-    /// Whether it takes an instruction of these sizes when all cells are copied to where it needs them, and whether with zeros.
+    /// For these sizes, when all cells are copied to where the kernel needs them. `true` with zeros.
     pub fn takes(&self, shape: &Shape, x: &[View], y: &[View]) -> Option<bool> {
         let copies: Vec<View> = self.all().map(|of| self.near(shape, x, y, of).0).collect();
         let loops = || shape.loops(&copies[..x.len()], &copies[x.len()..]).ok();
@@ -157,7 +148,7 @@ impl Kernel {
         self.with_zeros(loops()?).filter(|l| self.sizes_fit(l)).map(|_| true)
     }
 
-    /// Whether the cells of an operand, or of the result, are where the kernel can use them. `byte` is where the first one is.
+    /// `byte` is where the first cell is.
     pub fn place_fits(&self, of: Of, loops: &Loops, inputs: usize, byte: impl Fn(&[usize]) -> usize) -> bool {
         let index = of.index(inputs);
         // a loop with one cell has no next one
@@ -169,14 +160,14 @@ impl Kernel {
         needs && start && self.args.iter().all(|a| if let Value::Step(o, at) = a.value { o != of || loops.step(at, index).is_multiple_of(a.multiple) } else { true })
     }
 
-    /// The loop whose cells have to follow each other in an operand, if there is one.
+    /// The loop whose cells have to follow each other in an operand.
     pub fn inner(&self, of: Of) -> Option<At> {
         let of = self.place_of(of);
         let one = |(v, n): (&Value, &i64)| if let Value::Step(o, at) = v { (*o == of && *n == 1).then_some(*at) } else { None };
         self.needs.iter().find_map(one)
     }
 
-    /// At how many cells the lines of a copy of an operand have to start, so that all steps fit and zeros have room behind the lines.
+    /// In cells, for the lines of a copy: all steps fit, and zeros have room behind the lines.
     pub fn multiple(&self, of: Of) -> usize {
         let of = self.place_of(of);
         let zeros = |at: At| self.zeros == Some(at) && self.inner(of) == Some(at);

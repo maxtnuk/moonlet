@@ -11,26 +11,25 @@ use moonlet_split::{split, Files};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-/// A system, split into a folder of its own.
+/// Split into a folder of its own.
 pub struct Given {
     pub parts: Parts,
     /// The folder of the device programs.
     pub dir: String,
-    /// The inputs that it reads, by name.
     pub inputs: BTreeMap<String, Type>,
     /// See [`Origins::ids`].
     pub ids: BTreeMap<String, Ids>,
 }
 
 impl Given {
-    /// Splits the text of a system file into the new folder `dir`. `name` is for errors.
+    /// `dir` is new. `name` is for errors.
     pub fn split(name: &str, text: &str, dir: &Path) -> Result<Given, Error> {
         let files = split(text).map_err(Error::file(name))?;
         write_folder(dir, &files)?;
         Given::read(name, &files, dir)
     }
 
-    /// The same from files that are already in the folder `dir`.
+    /// The files are already in the folder `dir`.
     pub fn read(name: &str, files: &Files, dir: &Path) -> Result<Given, Error> {
         let parts = Parts::read(name, files)?;
         let mut inputs: BTreeMap<String, Type> = BTreeMap::new();
@@ -44,9 +43,9 @@ impl Given {
         Ok(Given { ids, parts, dir: dir.to_str().ok_or(Error::FolderName)?.to_string(), inputs })
     }
 
-    /// Writes random inputs to the new folder `to`: equally distributed between −1 and 1 and then rounded to the element type, whole
-    /// numbers from −128 to 127 for a type that has no others, or numbers of rows for the inputs in `ids`, normally those of this system. The same seed gives the same inputs to every system that reads the same ones, and
-    /// what is in `ids` changes no other input.
+    /// Equally distributed between −1 and 1 and then rounded to the element type, whole numbers from −128 to 127 for a type that has no others, or
+    /// numbers of rows for the inputs in `ids`, normally those of this system. The same seed gives the same inputs to every system that reads the
+    /// same ones, and what is in `ids` changes no other input.
     pub fn random(&self, seed: u64, ids: &BTreeMap<String, Ids>, to: &Path) -> Result<(), Error> {
         let mut state = seed;
         for (name, ty) in &self.inputs {

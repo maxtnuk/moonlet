@@ -1,5 +1,4 @@
-//! `unflatten`, `flatten` and `window` in compiled programs, which run with one process per device: against values that are computed here, and as
-//! executables.
+//! `unflatten`, `flatten` and `window` in compiled programs: against values that are computed here, and as executables.
 
 mod common;
 

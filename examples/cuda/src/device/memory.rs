@@ -9,25 +9,23 @@ use crate::CudaError;
 use moonlet::Elem;
 use moonlet_runtime::{Buffer, Codec, Compute, Device, Reason, Share, Store, Tensor, View};
 
-/// The memory for one run.
 pub(super) struct Memory<'a> {
     pub(super) cuda: &'a Cuda,
     /// What the topology gives this device, if it says so.
     share: Option<Share<'a>>,
-    /// Where every buffer is; `None` if nobody needs it any more.
+    /// `None` if nobody needs the buffer any more.
     places: Vec<Option<Place>>,
     /// Memory that nobody needs now. Everything goes through one stream, so the next owner cannot come too early.
     free: Vec<Block>,
     /// Values that nobody has looked at yet: copies of numbers of rows, and what kernels say about their results.
     pub(super) unchecked: Vec<(Check, View)>,
-    /// Where the kernel that runs now says that the type of the result does not have it.
+    /// The kernel that runs now writes here that the type of the result does not have it.
     pub(super) wrong: Option<Buffer>,
 }
 
 pub(super) struct Place {
     pub(super) block: Block,
     pub(super) elem: Elem,
-    /// Bytes per cell.
     pub(super) cell: usize,
 }
 
@@ -45,7 +43,7 @@ impl<'a> Memory<'a> {
         Ok(self.places.get(buffer.0 as usize).and_then(Option::as_ref).ok_or_else(|| format!("nothing is in the buffer {}", buffer.0))?)
     }
 
-    /// What it takes of the GPU, free places included, is never more than the limit and what the topology says.
+    /// Free places included, never more of the GPU than the limit and what the topology says.
     fn block(&mut self, bytes: usize) -> Result<Block, Reason> {
         let size = rounded(bytes);
         // the smallest that is large enough, but not one that would be wasted

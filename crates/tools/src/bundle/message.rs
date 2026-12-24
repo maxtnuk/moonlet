@@ -1,5 +1,4 @@
-//! What is said if it is not clear which model, topology and placement are meant. Each message says at once what has to be there, what is
-//! there and what is not, and what to do next. A command that it gives works as it is.
+//! What is said if it is not clear which model, topology and placement are meant. A command that a message gives works as it is.
 
 use super::call::{quoted, Call, Way, PLACEMENT, TOPOLOGY};
 use super::folder::{above, inside, names, way, Folder};
@@ -11,10 +10,9 @@ use crate::text::{and, some, width};
 use moonlet::near;
 use std::path::Path;
 
-/// So many files are named that were not read.
 const NAMED: usize = 10;
 
-/// A file of each part. Together they can be compiled.
+/// Together they can be compiled.
 pub const EXAMPLES: [(&str, &str, &str); 3] = [
     ("A model says what is computed", "mlp.logical.moonlet", "mlp(x : {tok:8, hidden:16}, up : {hidden, ffn:32}, down : {ffn, hidden}):\n  h = silu(x *[hidden] up)\n  return h *[ffn] down\n"),
     ("A topology says which devices there are", "two-chips.topo.moonlet", "level chip device\nlevel node = chip × 2  nvswitch bw=900\n"),
@@ -37,7 +35,6 @@ fn indented(text: &str) -> String {
     text.lines().map(|l| format!("    {l}")).collect::<Vec<_>>().join("\n")
 }
 
-/// What has to be there, next to what is there if a folder or files were given.
 fn needed(command: &str, pool: Option<&Pool>) -> String {
     let there = |part: Part| pool.map(|p| if p.of(part).is_empty() { "missing".to_string() } else { listed(p, part) });
     let row = |part: Part| [part.word().to_string(), format!("<name>{}", part.end())].into_iter().chain(there(part)).collect();
@@ -48,7 +45,7 @@ fn listed(pool: &Pool, part: Part) -> String {
     pool.of(part).iter().map(|e| e.name.as_str()).collect::<Vec<_>>().join(", ")
 }
 
-/// A folder for somebody who only wants to know what is in it.
+/// For somebody who only wants to know what is in it.
 pub fn shown(folder: &Folder, call: &Call) -> String {
     let missing = folder.pool.missing();
     let mut parts = if missing.is_empty() { vec![format!("{}:\n{}", folder.path, table(&folder.pool))] } else {
@@ -60,7 +57,7 @@ pub fn shown(folder: &Folder, call: &Call) -> String {
     parts.join("\n\n") + "\n"
 }
 
-/// The files of a folder, and which placement fits which topology.
+/// Also which placement fits which topology.
 fn table(pool: &Pool) -> String {
     let fits = pool.fits();
     let mut rows: Vec<Vec<String>> = [Part::Model, Part::Topology].map(|p| vec![p.word().to_string(), listed(pool, p)]).into_iter().filter(|r| !r[1].is_empty()).collect();
@@ -89,13 +86,12 @@ fn command(before: &str, call: &Call, way: &Way) -> String {
     format!("{before}\n  {}", call.with(way))
 }
 
-/// The one to show as an example: the first placement. If it fits a topology with its own name, that one is most likely meant.
+/// The first placement. If it fits a topology with its own name, that one is most likely meant.
 fn likely(fits: &[Picked]) -> Option<&Picked> {
     let first = fits.first()?;
     fits.iter().find(|f| f[2] == first[2] && f[1].name == f[2].name).or(Some(first))
 }
 
-/// One of those that fit together, as a command.
 fn first(before: &str, call: &Call, fits: &[Picked]) -> Option<String> {
     likely(fits).map(|f| command(before, call, &way(f)))
 }
@@ -104,14 +100,12 @@ fn examples(parts: &[Part]) -> impl Iterator<Item = String> {
     parts.iter().map(|p| EXAMPLES[*p as usize]).map(|(says, name, text)| format!("{says}, for example {name}:\n{}", indented(text)))
 }
 
-/// Files whose names say almost what they are.
 fn misnamed(all: &[(String, Option<String>)]) -> Option<String> {
     let right = |r: &Option<String>| r.as_ref().map_or_else(|| format!("has to end in {}", Part::ALL.map(|p| format!("{} if it is a {}", p.end(), p.word())).join(", ")), |r| format!("has to be {r}"));
     let rows: Vec<Vec<String>> = all.iter().take(NAMED).map(|(file, r)| vec![file.clone(), right(r)]).collect();
     (!rows.is_empty()).then(|| format!("Not read, because of the end of the name:\n{}", columns(&rows)))
 }
 
-/// A folder in which something is missing, or of which more has to be said.
 pub fn folder(call: &Call, folder: &Folder, wanted: Wanted, lacks: &[Lack]) -> String {
     let mut parts = vec![lacks.iter().map(|l| format!("{}: {l}", folder.path)).collect::<Vec<_>>().join("\n")];
     let missing = folder.pool.missing();
@@ -203,7 +197,7 @@ pub fn not_compiled(call: &Call, folder: &Folder, ready: bool) -> String {
     }
 }
 
-/// What is not written into `output`.
+/// What is not written into `output`, and why.
 pub fn not_written(call: &Call, e: &OutputError) -> String {
     const PLAN: &str = ".system.moonlet";
     // the name with a number, before the end that says what it is

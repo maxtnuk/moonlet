@@ -12,7 +12,7 @@ use std::time::Duration;
 
 pub const MOONLET: &str = env!("CARGO_BIN_EXE_moonlet");
 
-/// Where cargo works for all tests, so that it compiles Moonlet for the executables only once.
+/// One place for all tests, so that cargo compiles Moonlet for the executables only once.
 pub fn work() -> PathBuf {
     Path::new(env!("CARGO_TARGET_TMPDIR")).join("programs")
 }
@@ -28,12 +28,11 @@ pub fn tool(args: &[&str]) -> Command {
     c
 }
 
-/// Runs the tool until it ends: exit code, standard output, standard error.
 pub fn moonlet(args: &[&str]) -> (i32, String, String) {
     output(&mut tool(args))
 }
 
-/// The files to compile with this placement: the model and the topology next to it, with its name if there are several.
+/// The model and the topology next to the placement, with its name if there are several.
 pub fn three(place: &Path) -> [String; 3] {
     let folder = place.parent().unwrap();
     let name = place.file_name().unwrap().to_str().unwrap().strip_suffix(".place.moonlet").unwrap();
@@ -46,7 +45,7 @@ pub fn three(place: &Path) -> [String; 3] {
     [near(".logical.moonlet"), near(".topo.moonlet"), s(place).to_string()]
 }
 
-/// Compiles a placement with the [`three`] files that belong together.
+/// Takes the [`three`] files that belong together.
 pub fn compiles(place: &Path, options: &[&str]) -> (i32, String, String) {
     output(tool(&["compile"]).args(three(place)).args(options))
 }
@@ -59,7 +58,7 @@ pub fn python_has(modules: &str) -> bool {
     has
 }
 
-/// What Linux says about a process, from its state on.
+/// The fields from the state on.
 #[cfg(target_os = "linux")]
 fn stat(pid: &str) -> Option<Vec<String>> {
     // the state comes after the name in parentheses
@@ -73,7 +72,7 @@ pub fn runs_now(pid: &str) -> bool {
     stat(pid).is_some_and(|s| s[0] != "Z")
 }
 
-/// How long a process has computed, in hundredths of a second.
+/// In hundredths of a second.
 #[cfg(target_os = "linux")]
 pub fn computed(pid: &str) -> u64 {
     stat(pid).map_or(0, |s| s[11..13].iter().map(|n| n.parse::<u64>().unwrap()).sum())
@@ -84,7 +83,6 @@ pub fn output(c: &mut Command) -> (i32, String, String) {
     (status.code().unwrap(), String::from_utf8(stdout).unwrap(), String::from_utf8(stderr).unwrap())
 }
 
-/// A system that is split, with random inputs.
 pub struct Case {
     pub dir: PathBuf,
     pub parts: PathBuf,
@@ -93,7 +91,7 @@ pub struct Case {
 }
 
 impl Case {
-    /// In a new folder with this name.
+    /// `name` is that of a new folder.
     pub fn new(name: &str, text: &str, seed: u64) -> Case {
         let dir = folder(name);
         let (inputs, matrices) = inputs(&dir, text, seed);
@@ -101,12 +99,12 @@ impl Case {
     }
 }
 
-/// Cases that compute y = x · W, from 2 to 18 devices.
+/// y = x · W, from 2 to 18 devices.
 pub const PRODUCTS: [&str; 15] = [
     "ffn-chip", "ffn-chip-3", "ffn-chip-node", "ffn-chip4-3lv", "ffn-chip4-node", "ffn-digits", "ffn-node-chip", "ffn-node2-chip3", "hidden-chip", "hidden-chip-3",
     "hidden-ffn-rack3", "hidden-node2-chip3", "split-result", "stage-2", "x-hidden-chip",
 ];
-/// Cases that compute z = x · V · W on two devices with different programs.
+/// z = x · V · W on two devices with different programs.
 pub const PIPELINES: [&str; 2] = ["pipeline", "there-and-back"];
 
 pub fn system(case: &str) -> String {
@@ -128,7 +126,6 @@ pub fn unknown_at_the_end() -> String {
     text
 }
 
-/// A new empty folder.
 pub fn folder(name: &str) -> PathBuf {
     let p = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&p);
@@ -145,7 +142,7 @@ pub fn s(p: &Path) -> &str {
     p.to_str().unwrap()
 }
 
-/// Writes the files of `moonlet split` to `<dir>/parts` and returns that folder.
+/// To `<dir>/parts`, which is returned.
 pub fn split(dir: &Path, text: &str) -> PathBuf {
     let parts = dir.join("parts");
     std::fs::create_dir(&parts).unwrap();
@@ -153,7 +150,6 @@ pub fn split(dir: &Path, text: &str) -> PathBuf {
     parts
 }
 
-/// Pseudo-random numbers (splitmix64).
 pub struct Random(pub u64);
 
 impl Random {
@@ -204,8 +200,6 @@ program b on chip[0]
   chip:m2: matmul u[tok, b], v[b, c] contract=b → w : {tok:8, c:6} f64 ^  after(pcie:mv1, chip:m1)
 ";
 
-/// Writes random inputs for every `load` of a system, rounded to its element type, to `<dir>/inputs` and returns that folder and the inputs. Those of a named
-/// program are in a folder with its name.
 pub fn inputs(dir: &Path, text: &str, seed: u64) -> (PathBuf, Vec<(String, Tensor)>) {
     let folder = dir.join("inputs");
     std::fs::create_dir(&folder).unwrap();
@@ -242,7 +236,7 @@ pub fn compare(y: &Tensor, inputs: &[(String, Tensor)], factors: &[&str]) -> Res
     compare_in(f64::EPSILON, y, inputs, factors)
 }
 
-/// The same for values that were rounded to a type with another ε.
+/// For values that were rounded to a type with another ε.
 pub fn compare_in(epsilon: f64, y: &Tensor, inputs: &[(String, Tensor)], factors: &[&str]) -> Result<(), String> {
     let matrix = |name: &str| &inputs.iter().find(|(n, _)| n == name).unwrap().1;
     let first = matrix(factors[0]);
@@ -273,19 +267,18 @@ pub fn compare_in(epsilon: f64, y: &Tensor, inputs: &[(String, Tensor)], factors
     Ok(())
 }
 
-/// The program of every device.
 pub fn programs(text: &str) -> Vec<DeviceProgram> {
     let files = moonlet_split::split(text).unwrap();
     let plan = DeviceList::parse("devices.txt", &files["devices.txt"]).unwrap();
     plan.devices.iter().map(|d| DeviceProgram::parse("test", &files[&format!("{}.prog", d.program)]).unwrap()).collect()
 }
 
-/// Runs every program on a thread. `wrap` can change the transport of a device.
+/// `wrap` can change the transport of a device.
 pub fn run_threads<T: Transport>(programs: &[DeviceProgram], backend: &(dyn Device + Sync), inputs: &Path, wrap: impl Fn(usize, Tcp) -> T + Sync) -> Vec<Result<Vec<Tensor>, Reason>> {
     run_watched(programs, backend, inputs, wrap, |_| ())
 }
 
-/// The same, and `watch` gives what looks at the lines of a device.
+/// `watch` gives what looks at the lines of a device.
 pub fn run_watched<T: Transport, W: Watch>(programs: &[DeviceProgram], backend: &(dyn Device + Sync), inputs: &Path, wrap: impl Fn(usize, Tcp) -> T + Sync, watch: impl Fn(usize) -> W + Sync) -> Vec<Result<Vec<Tensor>, Reason>> {
     on_threads(programs, |device, connect| {
         let ready = Ready::new(&programs[device], device, backend, inputs)?;
@@ -293,7 +286,7 @@ pub fn run_watched<T: Transport, W: Watch>(programs: &[DeviceProgram], backend: 
     })
 }
 
-/// Calls `f` for every device on a thread of its own, with a function that connects it to the others.
+/// `f` gets a function that connects its device to the others.
 pub fn on_threads<R: Send>(programs: &[DeviceProgram], f: impl Fn(usize, &mut dyn FnMut() -> Result<Tcp, Reason>) -> R + Sync) -> Vec<R> {
     let (run, limit) = (Run { source: programs[0].source, devices: programs.len() }, Duration::from_secs(60));
     let host = Host::bind("127.0.0.1:0".parse().unwrap()).unwrap();
@@ -316,7 +309,7 @@ pub fn on_threads<R: Send>(programs: &[DeviceProgram], f: impl Fn(usize, &mut dy
     })
 }
 
-/// The whole result of a program that returns one value.
+/// The program returns one value.
 pub fn result(programs: &[DeviceProgram], pieces: Vec<Result<Vec<Tensor>, Reason>>) -> Tensor {
     let held: Vec<_> = pieces.into_iter().map(|r| r.unwrap()).enumerate().filter_map(|(d, x)| Some((d, x.into_iter().next()?))).collect();
     let p = &programs[held[0].0];

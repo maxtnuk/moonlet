@@ -13,7 +13,7 @@ use test_case::test_case;
 
 const TOP: &str = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n";
 
-/// Four layers `x = silu(x · w)`, two on each node, of which layer `l` reads `loads[l]`.
+/// `x = silu(x · w)`, two on each node, of which layer `l` reads `loads[l]`.
 fn layers(loads: [&str; 4]) -> String {
     let mut text = format!("{TOP}  chip:ld9: load x ← ext → x : {{h:8/chip}} f64 @node:0\n");
     let (mut x, mut by) = ("x".to_string(), "chip:ld9".to_string());
@@ -33,7 +33,7 @@ const ROWS: [&str; 4] = ["w[layer:4=0, h]", "w[layer:4=1, h]", "w[layer:4=2, h]"
 /// Entries of the last axis, of two axes, and of an input that no other line reads.
 const OTHERS: [&str; 4] = ["v[h, part:3=2]", "u[side:2=1, h, part:3=0]", "v[h, part:3=0]", "w[layer:4=3, h]"];
 
-/// The numbers of an input, which are others for each.
+/// Other numbers for each input.
 fn numbers(name: &str, shape: &[usize]) -> Tensor {
     let mut random = Random(name.bytes().map(u64::from).sum());
     Tensor::new(shape.to_vec(), (0..shape.iter().product()).map(|_| random.number()).collect())
@@ -51,7 +51,7 @@ fn shape(input: &str) -> Vec<usize> {
 /// The input of a layer, and which of its cells is multiplied with cell `h`.
 type Reads = fn(usize) -> (&'static str, Vec<usize>);
 
-/// The result of the layers, each with the 8 cells that `of` finds in its input.
+/// `of` finds the 8 cells of a layer in its input.
 fn expected(of: &[Reads]) -> Vec<f64> {
     let mut x = numbers("x", &[8]).data().to_vec();
     for layer in of {
@@ -64,7 +64,7 @@ fn expected(of: &[Reads]) -> Vec<f64> {
     x
 }
 
-/// A folder with these inputs; that named `other` has another shape.
+/// The input `other` has another shape.
 fn given(dir: &Path, names: &[&str], other: Option<(&str, &[usize])>) -> PathBuf {
     let to = dir.join(other.map_or("in".to_string(), |(_, shape)| format!("in-{shape:?}")));
     std::fs::create_dir(&to).unwrap();
@@ -79,7 +79,6 @@ fn near(x: &[f64], y: &[f64]) -> bool {
     x.len() == y.len() && x.iter().zip(y).all(|(a, b)| (a - b).abs() < 1e-14)
 }
 
-/// The interpreter and the executables, against the numbers of the whole inputs.
 #[test_case(ROWS, [|h| ("w", vec![0, h]), |h| ("w", vec![1, h]), |h| ("w", vec![2, h]), |h| ("w", vec![3, h])]; "a layer each")]
 #[test_case(OTHERS, [|h| ("v", vec![h, 2]), |h| ("u", vec![1, h, 0]), |h| ("v", vec![h, 0]), |h| ("w", vec![3, h])]; "other axes")]
 fn every_line_reads_its_entry(loads: [&str; 4], of: [Reads; 4]) {

@@ -23,12 +23,11 @@ fn case(name: &str, text: &str, seed: u64) -> Case {
 }
 
 impl Case {
-    /// Arguments for all devices.
     fn args<'a>(&'a self, results: &'a Path) -> Vec<&'a str> {
         vec!["run", s(&self.parts), "--inputs", s(&self.inputs), "--results", s(results), "--timeout", PATIENCE]
     }
 
-    /// Starts one device by itself, as a cluster manager would.
+    /// As a cluster manager would start it.
     fn device(&self, device: &str, at: &str, timeout: &str) -> Child {
         let out = self.dir.join("devices");
         let mut args = self.args(&out);
@@ -41,7 +40,7 @@ impl Case {
 /// A process that has to end is given so long. It never takes that long: a computer that is busy with other programs does.
 const SOON: Duration = Duration::from_secs(30);
 
-/// The address that device 0 prints. Leaves its output open.
+/// As device 0 prints it. Leaves its output open.
 fn address(host: &mut Child) -> (String, impl Read + use<>) {
     let mut out = BufReader::new(host.stdout.take().unwrap());
     let mut line = String::new();
@@ -49,7 +48,7 @@ fn address(host: &mut Child) -> (String, impl Read + use<>) {
     (line.trim().strip_prefix("device 0 listens at ").unwrap_or_else(|| panic!("{line}")).to_string(), out)
 }
 
-/// Waits for a process that must fail, and returns its errors.
+/// The process must fail. Returns its errors.
 #[track_caller]
 fn fails(mut c: Child) -> String {
     let start = Instant::now();

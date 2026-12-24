@@ -57,7 +57,6 @@ impl Runs {
         self.0.join(file).to_str().unwrap().to_string()
     }
 
-    /// Compiles and splits the model, and writes its inputs.
     fn new(name: &str, model: &str, line: &str) -> Runs {
         let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
         let _ = std::fs::remove_dir_all(&dir);
@@ -165,7 +164,6 @@ program
   return r
 ";
 
-/// Splits a system, and writes its inputs.
 fn system(name: &str, program: &str, inputs: &[(&str, &[usize])]) -> Runs {
     system_on(TOPOLOGY, name, program, inputs)
 }
@@ -369,7 +367,7 @@ program
   return y, z
 ";
 
-/// Starts the program of this example for all devices of a system.
+/// The devices are the program of this example.
 fn started<'a>(text: &str, device: &'a Single) -> Result<Running<'a>, moonlet_device::Error> {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(std::thread::current().name().unwrap().replace("::", "-"));
     let _ = std::fs::remove_dir_all(&dir);

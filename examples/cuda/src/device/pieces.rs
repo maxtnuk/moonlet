@@ -1,9 +1,6 @@
-//! How the driver goes over the cells of views.
-
 use moonlet_runtime::{Along, View};
 
-/// How the driver goes over the cells of two views of the same shape: rows of `width` neighbours, `rows` of them at once, and that from
-/// every one of `starts`.
+/// For two views of the same shape: rows of `width` neighbours, `rows` of them at once, and that from every one of `starts`.
 pub(super) struct Pieces {
     pub(super) width: usize,
     /// How many, and the steps in both.
@@ -22,7 +19,7 @@ impl Pieces {
         Pieces { width, rows, starts }
     }
 
-    /// Loops over the cells of two views of the same shape, the longest rows inside: how many cells, and the steps in both.
+    /// Over two views of the same shape, the longest rows inside: how many cells, and the steps in both.
     fn loops(from: &View, to: &View) -> Vec<(usize, usize, usize)> {
         let mut all: Vec<(usize, usize, usize)> = vec![];
         let mut axes: Vec<(&Along, &Along)> = from.axes.iter().zip(&to.axes).filter(|(a, _)| a.size != 1).collect();

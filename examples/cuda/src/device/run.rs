@@ -13,14 +13,13 @@ use moonlet_runtime::{Buffer, Compute, Reason, Store, View};
 const GRID: usize = 65520;
 
 impl Kernel {
-    /// A number for the kernel, which takes it in 32 bits.
+    /// The kernel takes it in 32 bits.
     fn small(&self, what: &dyn std::fmt::Debug, value: usize) -> Result<i32, CudaError> {
         i32::try_from(value).map_err(|_| CudaError::Large { kernel: self.name.clone(), what: format!("{what:?}"), value })
     }
 }
 
 impl Memory<'_> {
-    /// Starts a kernel whose loops these are.
     fn launch(&self, c: &Compute, k: usize, x: &[View], y: &[View], loops: &Loops) -> Result<(), Reason> {
         let kernel = &self.cuda.kernels[k];
         let long = kernel.grid.iter().skip(1).find(|g| loops.size(g.at).div_ceil(g.by) > GRID);
@@ -64,7 +63,7 @@ impl Memory<'_> {
         Ok(())
     }
 
-    /// The value of one argument, where the kernel starts at the first cells of the operands and results.
+    /// The kernel starts at the first cells of the operands and results.
     fn arg(&self, c: &Compute, kernel: &Kernel, a: &kernel::Arg, (x, y): (&[View], &[View]), loops: &Loops) -> Result<Arg<'_>, Reason> {
         Ok(match (&a.value, a.ty) {
             (Value::Null, Type::Ptr) => Arg::Null,
@@ -92,14 +91,13 @@ impl Memory<'_> {
         })
     }
 
-    /// Whether the cells of an operand, or of a result, are where the kernel can use them.
     fn fits(&self, kernel: &Kernel, of: Of, x: &[View], y: &[View], loops: &Loops) -> Result<bool, Reason> {
         let v = of.among(x, y);
         let place = self.place(v.buffer)?;
         Ok(kernel.place_fits(of, loops, x.len(), |more| (v.start + more.iter().sum::<usize>()) * place.cell))
     }
 
-    /// Room for the cells of an operand or of a result, in an order that the kernel can use.
+    /// In an order that the kernel can use.
     fn moved(&mut self, kernel: &Kernel, shape: &Shape, x: &[View], y: &[View], of: Of) -> Result<View, Reason> {
         let from = of.among(x, y);
         let (near, cells) = kernel.near(shape, x, y, of);
