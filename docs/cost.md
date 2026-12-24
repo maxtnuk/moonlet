@@ -26,6 +26,18 @@ This prints one table for each file, and then compares them. The two files here 
 
 In (2) the pieces cross the slow `ib` first, while they are small. So by the formula of `ring`, which has no latency, its time on `ib` is half. At this tiny size latency is nearly everything, so the totals of `basic` are almost equal. `—` is an instruction without a time, and the lines under each table say why it has none.
 
+The same two plans as [a page](plan/page.md), with the times of `basic`:
+
+```console
+$ moonlet show crates/compiler/cost/tests/ir/ffn-node-chip.system.moonlet crates/compiler/cost/tests/ir/ffn-chip-node.system.moonlet --constants crates/compiler/cost/example.constants --html digits.html
+digits.html: open it in a browser
+```
+
+<!-- page: digits.html at 5.5 µs -->
+
+- **0.5 µs**: each chip gives a quarter of the result, in the first plan over `nvswitch:ag1`, and in the second one over `ib:ag1`.
+- **5.5 µs**: now it gives a half, in the first plan over the slow `ib:ag2`, and in the second one over `nvswitch:ag2`.
+
 ## The constants
 
 The file of `--constants` is for the model `basic`. It has a name and a number in each line, and `#` starts a comment:

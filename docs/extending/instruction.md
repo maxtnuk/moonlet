@@ -14,6 +14,16 @@ program
   return y
 ```
 
+```console
+$ moonlet show examples/sort-top-k/systems/sort-split-hidden.system.moonlet --html sorted.html
+sorted.html: open it in a browser
+```
+
+<!-- page: sorted.html at step 2 -->
+
+- **step 1**: `nvswitch:ag1` gives every chip the whole axis.
+- **step 2**: `chip:s1` sorts, on all four chips the same. The page knows `sort` only by its definition.
+
 This syntax is provisional ([SPEC 1.5](../../SPEC.md#15-instructions-that-a-file-defines-provisional)). `moonlet check` can already check the file: a split axis that must be whole is an error. An instruction can also have numbers, `n=number` for whole ones and `eps=decimal` for others: `clip x{*} low=decimal high=decimal → {*}`. A result can say its [element type](../../SPEC.md#38-element-types), `less a{*}, b{*} → {*} i32`; otherwise it has that of the operands.
 
 **2. Write the computation** and add it to a backend by its name ([`src/lib.rs`](../../examples/sort-top-k/src/lib.rs), [`src/main.rs`](../../examples/sort-top-k/src/main.rs)):

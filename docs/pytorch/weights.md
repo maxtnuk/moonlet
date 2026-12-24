@@ -26,6 +26,18 @@ matches
 exit code 0
 ```
 
+Without a plan and without the weights, [a page of the run](page.md) already has a hint, as the ranks wrote the same cells:
+
+```console
+$ moonlet show logs/first-half --html first-half.html
+first-half.html: open it in a browser
+```
+
+<!-- page: first-half.html at step 6 -->
+
+- **step 1**: `distributed.py:18` multiplies with the first weight. Both ranks have the same cells of it.
+- **step 6**: `distributed.py:21` adds two copies of the same cells. The page says so at the top.
+
 ## A rank that reads a whole weight
 
 Many programs read all of a weight on every rank, and then cut it:
