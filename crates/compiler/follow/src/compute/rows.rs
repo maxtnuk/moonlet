@@ -118,7 +118,7 @@ impl Computer<'_> {
             ("masked_fill", Stage::Shifted(start)) => {
                 let (range, value) = (self.outside(&mut of.ids, call.arg("mask").tensor()?, false)?, Arg::Number(self.number("value")?).whole()?);
                 // the row has to be there
-                (range.start == start && (0..range.end - range.start).contains(&value)).then_some(Stage::Local(range))?
+                (range.start == start && value >= 0 && range.end.checked_sub(range.start)? > value).then_some(Stage::Local(range))?
             }
             _ => return None,
         };

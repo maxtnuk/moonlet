@@ -111,7 +111,20 @@ impl Writer {
         // what each part of the result is like
         let part = Tensor { shape: out.shape.split_last()?.1.to_vec(), ..(*out).clone() };
         let parts = match call.op.as_str() {
-            "aten::complex" => [call.arg("real").tensor()?.clone(), call.arg("imag").tensor()?.clone()],
+            "aten::complex" => {
+                [call.arg("real").tensor()?, call.arg("imag").tensor()?].map(|x| {
+                    // `complex(x, zeros(1))`: a stack does not make them equally large
+                    if x.shape == part.shape {
+                        return x.clone();
+                    }
+                    let size = Arg::List(part.shape.iter().map(|n| Arg::Number(*n as f64)).collect());
+                    // a view of x
+                    let own = Rc::new(Tensor { id: self.next, dtype: x.dtype.clone(), shape: part.shape.clone(), memory: x.memory });
+                    self.next += 1;
+                    self.write("expand", &[("self", read(x)), ("size", size)], &own, place);
+                    own
+                })
+            }
             "aten::polar" => {
                 let (r, angle) = (call.arg("abs").tensor()?, call.arg("angle").tensor()?);
                 ["cos", "sin"].map(|op| {
@@ -220,6 +233,8 @@ mod tests {
     #[test_case("permute(self=%0, dims=[-1, 0]) -> %3:complex64[2,3]&0" => "permute dims=[1, 0, 2] float32[2, 3, 2]"; "another order")]
     #[test_case("mul(self=%0, other=2) -> %3:complex64[3,2]&3" => "mul other=2 float32[3, 2, 2]"; "times a number")]
     #[test_case("add(self=%0, other=2, alpha=1) -> %3:complex64[3,2]&3" => "add of complex numbers other=2 alpha=1 float32[3, 2, 2]"; "a number is added to one part only")]
+    #[test_case("complex(real=%2, imag=%2) -> %3:complex64[3,2]&3" => "stack dim=2 float32[3, 2, 2]"; "two parts")]
+    #[test_case("complex(real=%2, imag=%4:float32[1]&4) -> %3:complex64[3,2]&3" => "expand size=[3, 2] float32[3, 2]; stack dim=2 float32[3, 2, 2]"; "one part for all cells")]
     #[test_case("abs(self=%0) -> %3:float32[3,2]&3" => "abs of complex numbers float32[3, 2]"; "the absolute value")]
     #[test_case("cos(self=%0) -> %3:complex64[3,2]&3" => "cos of complex numbers float32[3, 2, 2]"; "a function of a complex number")]
     #[test_case("_conj(self=%0) -> %3:complex64[3,2]&0" => "_conj of complex numbers float32[3, 2, 2]"; "the conjugate")]

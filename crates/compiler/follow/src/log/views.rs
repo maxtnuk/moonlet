@@ -133,7 +133,7 @@ mod tests {
     #[test_case("aten::add_(self=!%1, other=1, alpha=1) -> %1 @ f.py:2\n" => vec!["%1"]; "a write")]
     #[test_case("aten::clone(self=%1, memory_format=none) -> %2:float32[4]&2 @ f.py:2\n" => vec!["%1", "%2"]; "a copy")]
     #[test_case("aten::lift_fresh(self=%1) -> %1 @ f.py:2\n" => vec!["%1"]; "the same tensor once more")]
-    #[test_case("aten::diagonal(self=%1) -> %2:float32[2]&1 @ f.py:2\n" => vec!["%1", "?"]; "another way to the same memory")]
+    #[test_case("aten::unfold(self=%1, dimension=0, size=2, step=3) -> %2:float32[1,2]&1 @ f.py:2\n" => vec!["%1", "?"]; "another way to the same memory")]
     #[test_case("aten::view(self=%1, size=[2, 2]) -> %2:float32[2,2]&1 @ f.py:2\naten::t_(self=!%2) -> %2 @ f.py:3\n" => vec!["?", "?"]; "one that is turned in place")]
     #[test_case("aten::view(self=%1, size=[2, 2]) -> %2:float32[2,2]&1 @ f.py:2\naten::unsqueeze_(self=!%1, dim=0) -> %1:float32[1,4]&1 @ f.py:3\n" => vec!["?", "?"]; "one that gets another shape")]
     #[test_case("aten::view(self=%1, size=[2, 2]) -> %2:float32[2,2]&1 @ f.py:2\naten::set_(self=!%1, source=%2) -> %1:float32[4]&7 @ f.py:3\n" => vec!["?", "?"]; "one that gets other memory")]
