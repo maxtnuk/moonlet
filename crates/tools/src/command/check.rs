@@ -75,7 +75,7 @@ The last line is JSON. The exit code is 1 if a rule is broken or a text cannot b
                         None => c.say(file, &f, ""),
                     }
                 }
-                Kind::Bundle => count += c.folder(&Call { command: self.name(), args: a, paths: vec![file] })? - 1,
+                Kind::Bundle => count = count - 1 + c.folder(&Call { command: self.name(), args: a, paths: vec![file] })?,
                 Kind::Folder => {
                     let programs = read_folder(file)?;
                     let mut text = None;
@@ -210,7 +210,7 @@ impl Checked {
         let fit: Vec<&str> = all.iter().filter(|(_, f)| f.mistakes == 0).map(|(t, _)| t.name.as_str()).collect();
         // what is wrong with one is not wrong with the others
         if all.len() > 1 && fit.is_empty() {
-            let each = all.iter().map(|(t, f)| format!("  with {}: {}", t.path, f.shown.first().map_or("", |s| s)));
+            let each = all.iter().map(|(t, f)| format!("  with {}: {}", t.path, f.shown.first().map_or(String::new(), |s| s.replace('\n', "\n    "))));
             let shown = format!("{file}: 1 mistakes, 0 warnings\nit fits none of the topologies\n{}", each.collect::<Vec<_>>().join("\n"));
             println!("{shown}");
             self.count(1, 0);

@@ -1,7 +1,7 @@
 //! What is said if it is not clear which model, topology and placement are meant. Each message says at once what has to be there, what is
 //! there and what is not, and what to do next. A command that it gives works as it is.
 
-use super::call::{quoted, Call, Way};
+use super::call::{quoted, Call, Way, PLACEMENT, TOPOLOGY};
 use super::folder::{above, inside, names, way, Folder};
 use super::output::{OutputError, Target, BUILT, OUTPUT, PARTS};
 use super::part::Part;
@@ -106,8 +106,8 @@ fn examples(parts: &[Part]) -> impl Iterator<Item = String> {
 
 /// Files whose names say almost what they are.
 fn misnamed(all: &[(String, Option<String>)]) -> Option<String> {
-    let right = |r: &Option<String>| r.clone().unwrap_or_else(|| format!("<name>{} or <name>{}, by what is in it", [Part::Model, Part::Topology].map(Part::end).join(", <name>"), Part::Placement.end()));
-    let rows: Vec<Vec<String>> = all.iter().take(NAMED).map(|(file, r)| vec![file.clone(), format!("has to be {}", right(r))]).collect();
+    let right = |r: &Option<String>| r.as_ref().map_or_else(|| format!("has to end in {}", Part::ALL.map(|p| format!("{} if it is a {}", p.end(), p.word())).join(", ")), |r| format!("has to be {r}"));
+    let rows: Vec<Vec<String>> = all.iter().take(NAMED).map(|(file, r)| vec![file.clone(), right(r)]).collect();
     (!rows.is_empty()).then(|| format!("Not read, because of the end of the name:\n{}", columns(&rows)))
 }
 
@@ -131,7 +131,7 @@ pub fn folder(call: &Call, folder: &Folder, wanted: Wanted, lacks: &[Lack]) -> S
         // somebody gave the folder with the plans
         let from = above(folder.path.trim_end_matches('/'));
         if all.is_empty() && Path::new(&folder.path).file_name().is_some_and(|n| n == OUTPUT) && let Ok(from) = Folder::read(&from) && !from.pool.is_empty() {
-            parts.extend(first(&format!("This is where the plans go that are compiled from {}. To compile, for example:", from.path), call, &from.pool.fits()));
+            parts.extend(first(&format!("Here are the plans that are compiled from {}, and that is the folder to give:", if from.path == "." { "the folder above" } else { &from.path }), call, &from.pool.fits()));
             return parts.join("\n\n");
         }
         // no example of what is there under another name or in another folder
@@ -148,15 +148,29 @@ pub fn folder(call: &Call, folder: &Folder, wanted: Wanted, lacks: &[Lack]) -> S
     });
     let meant = Wanted { topology: like(Part::Topology).or(wanted.topology), placement: like(Part::Placement).or(wanted.placement) };
     let mut fits = folder.pool.open(meant).fits();
-    if fits.is_empty() {
+    // a name that is nowhere is no wish for something that does not fit
+    let known = Part::ALL.iter().all(|p| meant.of(*p).is_none_or(|n| folder.pool.of(*p).iter().any(|e| e.name == n)));
+    if fits.is_empty() && !known {
         fits = folder.pool.fits();
     }
     let models = lacks.iter().any(|l| matches!(l, Lack::Models(_)));
     if models {
-        parts.push("Make a folder for each model, with the topologies and placements for it.".to_string());
+        // all but the one of the command below
+        let kept = likely(&fits).map(|f| &f[0]).or(folder.pool.of(Part::Model).first());
+        let moved: Vec<String> = folder.pool.of(Part::Model).iter().filter(|m| Some(*m) != kept).map(|m| {
+            let to = quoted(&inside(&folder.path, &m.name));
+            format!("  mkdir -p {to} && mv {} {to}/", quoted(&m.path))
+        }).collect();
+        parts.push(format!("Give every other model a folder of its own. Folders below are not read. For example:\n{}", some(moved, NAMED).join("\n")));
     }
-    let before = if models { "Until then, give the three files, for example:" } else { "Choose, for example:" };
-    parts.push(first(before, call, &fits).unwrap_or_else(|| format!("No placement fits a topology here. This says why:\n  moonlet check {}", quoted(&folder.path))));
+    let printed = call.command == "compile" && !call.args.given("-o");
+    let before = if models && printed { "Or give the three files, and -o <file>, or the plan is only printed. For example:" } else if models { "Or give the three files, for example:" } else { "Choose, for example:" };
+    parts.push(first(before, call, &fits).unwrap_or_else(|| {
+        let named = [(TOPOLOGY, meant.topology), (PLACEMENT, meant.placement)].into_iter().filter_map(|(o, n)| Some(format!(" {o} {}", quoted(n?))));
+        let named: String = named.collect();
+        let what = if named.is_empty() { "No placement fits a topology here" } else { "What is asked for does not fit together" };
+        format!("{what}. This says why:\n  moonlet check {}{named}", quoted(&folder.path))
+    }));
     parts.join("\n\n")
 }
 
@@ -169,7 +183,7 @@ pub fn not_compiled(call: &Call, folder: &Folder, ready: bool) -> String {
     let plans = folder.plans();
     if !plans.is_empty() {
         let each: Vec<String> = plans.iter().take(NAMED).map(|p| format!("  {}{more}", then(p))).collect();
-        return format!("{head}\n\nThese plans were compiled from it:\n{}", each.join("\n"));
+        return format!("{head}\n\n{}:\n{}", if above(&plans[0]) == folder.path.trim_end_matches('/') { "The plans in it" } else { "These plans were compiled from it" }, each.join("\n"));
     }
     let args = Args::default();
     let compile = Call { command: "compile", args: &args, paths: vec![] };
@@ -203,7 +217,7 @@ pub fn not_written(call: &Call, e: &OutputError) -> String {
     };
     let (what, rm) = if path.ends_with(PLAN) { ("the new plan to another file", "rm") } else { ("to another folder", "rm -r") };
     let name = path.rsplit('/').next().unwrap_or(path);
-    format!("{e}\n\nTo write {what}:\n  {}\n\nTo lose what is in the old one:\n  {rm} {}\n  {}", call.into(&free(name)), quoted(path), call.again())
+    format!("{e}\n\nTo write {what}:\n  {}\n\nTo throw the old one away:\n  {rm} {}\n  {}", call.into(&free(name)), quoted(path), call.again())
 }
 
 /// Files that are not one of each. `all` has the others that are next to them too.
@@ -223,7 +237,12 @@ pub fn files(call: &Call, given: &Pool, all: &Pool) -> String {
     match first("With files that fit together, for example:", call, &all.fits()) {
         Some(c) => parts.push(c),
         None => {
-            parts.extend(examples(&missing));
+            // they are next to it, so something is wrong with one of them
+            let folder = above(&Part::ALL.into_iter().flat_map(paths).next().unwrap_or_default());
+            if Folder::read(&folder).is_ok_and(|f| f.pool.missing().is_empty()) {
+                return format!("{}\n\nThe others are in the same folder, but they do not fit together. This says why:\n  moonlet check {}", parts.join("\n\n"), quoted(&folder));
+            }
+            parts.extend(examples(&missing.into_iter().filter(|p| all.of(*p).is_empty()).collect::<Vec<_>>()));
             parts.push("Give the folder that has all three, or the three files in any order.".to_string());
         }
     }
