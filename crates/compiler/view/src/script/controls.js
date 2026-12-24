@@ -28,10 +28,11 @@ the('after').onclick = () => { stop(); jump(1); };
 the('speed').onchange = () => { T.speed = +the('speed').value; };
 
 let playing = null;
-function stop() { cancelAnimationFrame(playing); playing = null; the('play').textContent = 'Play'; }
+function stop() { cancelAnimationFrame(playing); playing = null; T.playing = false; the('play').textContent = 'Play'; }
 the('play').onclick = () => {
   if (playing !== null) return stop();
   the('play').textContent = 'Stop';
+  T.playing = true;
   const [a, b] = [T.from * whole(), T.to * whole()], clock = T.clock;
   if (T.now < a || T.now >= b * (1 - 1e-6)) T.now = a;
   const all = pace(a, b), k = Math.max(0, all.findLastIndex(s => s.a <= T.now));

@@ -16,7 +16,7 @@ const SCRIPT: Html = Html::from_already_escaped_const(concat!(
     include_str!("script/shapes.js"), include_str!("script/shared.js"), include_str!("script/fold.js"),
     "\nfunction view(D, at, plan, kept = {}) {\n",
     include_str!("script/plan.js"), include_str!("script/times.js"), include_str!("script/details.js"), include_str!("script/calculation.js"),
-    include_str!("script/waits.js"), include_str!("script/state.js"), include_str!("script/figures.js"),
+    include_str!("script/waits.js"), include_str!("script/places.js"), include_str!("script/state.js"), include_str!("script/figures.js"),
     "}\n",
     include_str!("script/views.js"), include_str!("script/compared.js"), include_str!("script/moments.js"), include_str!("script/controls.js"),
     include_str!("script/start.js")
