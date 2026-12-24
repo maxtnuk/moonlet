@@ -2,7 +2,7 @@ use super::{Argument, Body, Divided, Gathering, Repeat, Returned, Run, Step, Why
 use crate::plan::links::Stage;
 use crate::plan::shape::Extent;
 use crate::plan::table::{AxisId, DigitId, FunctionId, LevelId, ValueId};
-use moonlet::{Name, Op, Operand, Size, Type};
+use moonlet::{counted, Name, Op, Operand, Size, Type};
 use moonlet_utils::text::join;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Display, Formatter};
@@ -234,7 +234,7 @@ impl Part<'_> {
         told.levels.extend(order.iter().map(|(l, _)| *l));
         let step = |(l, stages): &(LevelId, &[Stage])| match stages.len() {
             0 => self.level(*l).to_string(),
-            n => format!("{} in {n} stages", self.level(*l)),
+            n => format!("{} in {}", self.level(*l), counted(n, "stage")),
         };
         let steps: Vec<String> = order.iter().map(step).collect();
         let why = if steps.len() > 1 { " (the inner level first)" } else { "" };
