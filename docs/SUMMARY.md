@@ -9,6 +9,7 @@
     - [Write a model of your layer](pytorch/model.md)
     - [Divide attention as PyTorch does](pytorch/attention.md)
     - [Record a run](pytorch/record.md)
+    - [See a run in a browser, without a plan](pytorch/page.md)
     - [Name the inputs and weights](pytorch/names.md)
     - [Read the answer of moonlet follow](pytorch/answers.md)
     - [Check the pieces of the weights](pytorch/weights.md)

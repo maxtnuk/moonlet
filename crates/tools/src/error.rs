@@ -77,6 +77,10 @@ pub enum Error {
     #[error("{shown}")]
     Mistakes { count: usize, shown: String },
 
+    /// The logs do not fit together, or one of them cannot be read.
+    #[error(transparent)]
+    Logs(#[from] moonlet_follow::Error),
+
     #[error("no file in {} ends in .log. A program writes one for each rank with moonlet.torch", .folder.display())]
     NoLogs { folder: PathBuf },
 

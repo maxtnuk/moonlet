@@ -199,14 +199,15 @@ function moment() {
       else if (making) tags.push(`${talks ? 'arrives' : 'is made'} ${Math.floor(p * 100)} %`);
       if (by.some(i => D.lines[i].does !== 'comm')) tags.push('is read');
       if (by.some(i => D.lines[i].does === 'comm')) tags.push('is sent');
+      if (D.values[x.k].view) tags.unshift(D.values[x.k].view[1]);
       const chosen = S.line !== null && active.includes(S.line) && (by.includes(S.line) || making && maker === S.line);
       const { x: X, y: Y, w, h } = x.slot;
-      const g = shape(card.svg, 'g', { class: `tile${tags.length ? ' busy' : ''}${chosen ? ' of' : ''}${S.open === x.k || T.open && T.open.plan !== plan && T.open.name === base(x.k) ? ' open' : ''}`, 'data-value': x.k, tabindex: 0, role: 'button', 'aria-label': `${D.values[x.k].name}: ${tags.join(', ') || 'waits to be read'}` });
+      const g = shape(card.svg, 'g', { class: `tile${tags.length > (D.values[x.k].view ? 1 : 0) ? ' busy' : ''}${chosen ? ' of' : ''}${S.open === x.k || T.open && T.open.plan !== plan && T.open.name === base(x.k) ? ' open' : ''}`, 'data-value': x.k, tabindex: 0, role: 'button', 'aria-label': `${D.values[x.k].name}: ${tags.join(', ') || 'waits to be read'}` });
       shape(g, 'rect', { x: X + 0.75, y: Y + 0.75, width: w + 6, height: h + 31, rx: 4, class: 'back' });
       const s = drawing(x.k, card.devices, p, loop?.side);
       s.setAttribute('x', X + 4); s.setAttribute('y', Y + 4 + h - +s.getAttribute('height'));
       g.append(s);
-      shape(g, 'text', { x: X + 4, y: Y + h + 15, class: 'name' }, cutName(D.values[x.k].name, Math.floor(w / NAME)));
+      shape(g, 'text', { x: X + 4, y: Y + h + 15, class: 'name' }, cutName(D.values[x.k].view?.[0] ?? D.values[x.k].name, Math.floor(w / NAME)));
       shape(g, 'text', { x: X + 4, y: Y + h + 27, class: 'tag' }, tags.length > 1 ? tags.map(t => t.replace('is ', '')).join(', ') : tags[0] ?? '');
       spots.set(x.k, { x: X + 0.75, y: Y + 0.75, w: w + 6, h: h + 31 });
     }
@@ -220,7 +221,7 @@ function moment() {
     }
     const ready = card.shelf.filter(k => (r.when.get(MADE.get(k)) ?? [0, 0])[1] <= T.now);
     stock = ready.reduce((n, k) => n + shareOf(d, k).bytes, 0);
-    card.holds.textContent = `${size(bytes)} of values${card.devices.length > 1 ? ` on each ${DEVICE}` : ''}`;
+    card.holds.textContent = `${size(bytes)} of values${D.run ? ', without views' : ''}${card.devices.length > 1 ? ` on each ${DEVICE}` : ''}`;
     card.button.textContent = `${S.shelf.has(d) ? '▾' : '▸'} ${ready.length} loaded, ${size(stock)}${read.size ? `, ${read.size} read now` : ''}`;
     if (S.shelf.has(d)) card.stock.replaceChildren(...ready.slice(0, 200).map(k => {
       const g = el('div', { className: `piece${read.has(k) ? ' busy' : ''}`, tabIndex: 0, role: 'button' }, drawing(k, card.devices), el('code', {}, cutName(D.values[k].name, 14)));

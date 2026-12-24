@@ -95,7 +95,7 @@ function picture(v, regions, { most = 96, high = 60, least = 7, fill, made = tru
       // fills along this side while it is made
       const along = side ?? at.down ?? at.across, cells = k => part(k, k === null ? null : k === along && grown < 1 ? [r.cells[k][0], r.cells[k][0] + (r.cells[k][1] - r.cells[k][0]) * grown] : r.cells[k]);
       if (grown < 1) { const own = k => part(k, k === null ? null : r.cells[k]); solid(own(at.across), own(at.down), own(at.deep), s, { fill: 'none', stroke: fill, 'stroke-width': 1.2, 'stroke-dasharray': '3 2' }); }
-      solid(cells(at.across), cells(at.down), cells(at.deep), s, made ? { fill: ink, 'fill-opacity': r.pale ? 0.3 : 0.85, stroke: sheets ? fill : 'var(--surface)', 'stroke-width': 0.8 } : { fill: 'none', stroke: fill, 'stroke-width': 1.5 });
+      solid(cells(at.across), cells(at.down), cells(at.deep), s, made ? { fill: ink, 'fill-opacity': v.unknown || r.pale ? 0.3 : 0.85, stroke: sheets ? fill : 'var(--surface)', 'stroke-width': 0.8 } : { fill: 'none', stroke: fill, 'stroke-width': 1.5 });
       if (r.label) {
         const [a, b] = [cells(at.across), cells(at.down)];
         if ((a[1] - a[0]) * w >= 8 && (b[1] - b[0]) * h >= 9) shape(svg, 'text', { x: x0 + (a[0] + a[1]) / 2 * w, y: y0 + (b[0] + b[1]) / 2 * h + 4, 'text-anchor': 'middle', class: 'mark' }, r.label);
@@ -108,6 +108,10 @@ function picture(v, regions, { most = 96, high = 60, least = 7, fill, made = tru
       const end = [a.actual / a.size, 1];
       face(across ? [[end[0], 0, 0], [1, 0, 0], [1, 1, 0], [end[0], 1, 0]] : [[0, end[0], 0], [1, end[0], 0], [1, 1, 0], [0, 1, 0]], s, { fill: stripes(svg, 'var(--ink)', 1.2, true), stroke: 'none' });
     }
+  }
+  if (v.unknown && !never) {
+    solid(full, full, full, 0, { fill: 'none', stroke: 'var(--ink)', 'stroke-width': 1, 'stroke-dasharray': '3 3' });
+    shape(svg, 'text', { x: x0 + w / 2, y: y0 + h / 2 + 4, 'text-anchor': 'middle', class: 'unknown' }, '?');
   }
   for (const [a, line] of [[across, [[0.68, -0.06], [0.62, 1.06]]], [down, [[-0.06, 0.68], [1.06, 0.62]]]]) {
     if (a && size(a) * scale > cap) shape(svg, 'path', { d: `M${spot(...line[0], 0, 0)}L${spot(...line[1], 0, 0)}`, stroke: 'var(--surface)', 'stroke-width': 5 });

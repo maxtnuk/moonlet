@@ -11,16 +11,21 @@ function readBy(d, [value, axes], rounds) {
   });
 }
 
+/** The names of axes in a run are guesses, but which dimensions these operations sum is certain. */
+function multiplied(l, [a, b], gone) {
+  return ['mm', 'bmm', 'matmul'].includes(l.op) && gone.length === 1 && a.v.axes.at(-1).name === gone[0] && b.v.axes.at(-2)?.name === gone[0];
+}
+
 function calculation(l, d) {
   const fill = colour(l)[0], box = el('div', { className: 'figure' });
   // what it carries comes first, and is not put together
   const pieces = l.loop && l.loop.yields.map(all => all[all.length - l.makes.length]).filter(k => k !== undefined);
-  const reads = (pieces || !l.operands.length ? (pieces ?? l.reads).map(k => [k, []]) : l.operands).map(o => ({ v: D.values[o[0]], cells: readBy(d, o, l.rounds) }));
+  const reads = (pieces || !l.operands.length ? (pieces ?? l.reads.filter(k => !D.run || D.values[k].has.some(h => h.devices.includes(d)))).map(k => [k, []]) : l.operands).map(o => ({ v: D.values[o[0]], cells: readBy(d, o, l.rounds) }));
   const makes = (l.loop ? l.makes.slice(0, 1) : l.makes).map(k => ({ v: D.values[k], cells: D.values[k].has.find(h => h.devices.includes(d))?.cells })).filter(m => m.cells);
   if (!makes.length) return null;
   const made = new Set(makes.flatMap(m => m.v.axes.map(a => a.name)));
   const gone = [...new Set(reads.flatMap(r => r.v.axes.map(a => a.name)))].filter(n => !made.has(n));
-  const product = reads.length === 2 && makes.length === 1 && gone.length && gone.every(n => reads.every(r => r.v.axes.some(a => a.name === n)));
+  const product = reads.length === 2 && makes.length === 1 && gone.length && gone.every(n => reads.every(r => r.v.axes.some(a => a.name === n))) && (!D.run || multiplied(l, reads, gone));
   if (product) box.append(corner(reads, makes[0], gone, fill));
   else {
     const row = el('div', { className: 'row' }), shown = reads.slice(0, 5);
@@ -30,7 +35,8 @@ function calculation(l, d) {
     if (reads.length > 5) row.append(el('span', { className: 'between' }, `and ${reads.length - 5} more`));
     row.append(el('span', { className: 'between' }, reads.length ? `${l.op} →` : `${l.op}:`), ...makes.map(one));
     box.append(row);
-    if (gone.length && l.op !== 'cut' && l.op !== 'join' && l.op !== 'rename') box.append(el('p', { className: 'quiet' }, `${gone.join(', ')}: not in the result`));
+    // the same axis can have another name in the result of a run
+    if (!D.run && gone.length && l.op !== 'cut' && l.op !== 'join' && l.op !== 'rename') box.append(el('p', { className: 'quiet' }, `${gone.join(', ')}: not in the result`));
   }
   const list = el('table', { className: 'shapes' });
   const line = (what, r) => list.append(el('tr', {}, el('td', { className: 'quiet' }, what), el('td', {}, el('code', {}, r.v.name)), el('td', {}, sizes(r.v, r.cells))));
@@ -86,7 +92,10 @@ const label = (r, n) => { const k = r.v.axes.findIndex(x => x.name === n), a = r
 
 function exchange(l, d) {
   const teams = teamsOf(l), at = Math.max(0, teams.findIndex(t => t.includes(d))), team = teams[at], fill = colour(l)[0];
-  const [before, after] = [D.values[l.reads[0]], D.values[l.makes[0]]], own = (v, d) => v.has.find(h => h.devices.includes(d));
+  const all = { before: l.reads, after: l.makes }, before = ofThis(l.reads, d) ?? D.values[l.reads[0]], after = ofThis(l.makes, d) ?? D.values[l.makes[0]];
+  const own = (v, d) => (v.has.find(h => h.devices.includes(d)) ?? ofThis(v === before ? all.before : all.after, d)?.has.find(h => h.devices.includes(d)));
+  // without places or with other values, nothing says whose cells came where
+  const told = !before.unknown && !after.unknown && before.number === after.number;
   const shown = team.length > 8 ? [...team.slice(0, 7), team.at(-1)] : team, n = shown.length;
   const wide = Math.max(78, Math.min(130, 440 / n)), W = wide * n, most = wide - 20;
   // so that a piece is as large before as after
@@ -95,14 +104,14 @@ function exchange(l, d) {
   let exact = true;
   const draw = (v, d, mark) => {
     const h = own(v, d);
-    const p = picture(v, h ? mark(h) : [], { most: Math.min(90, most), high: 46, rooms, fill, never: !h, sheets: h?.part ? { of: h.part[1], own: added(h) } : null });
+    const p = picture(h ? ofThis(v === before ? all.before : all.after, d) : v, h ? mark(h) : [], { most: Math.min(90, most), high: 46, rooms, fill, never: !h, sheets: h?.part ? { of: h.part[1], own: added(h) } : null });
     exact &&= p.exact;
     return p.svg;
   };
   // the devices that had some of these cells
   const meets = (p, q) => p.map(([a, b], k) => [Math.max(a, q[k][0]), Math.min(b, q[k][1])]);
-  const comes = h => team.map((d, k) => ({ k, has: own(before, d) })).filter(x => x.has).map(x => ({ k: x.k, cells: before.axes.length === after.axes.length ? meets(h.cells, x.has.cells) : h.cells })).filter(x => x.cells.every(([a, b]) => b > a));
-  const sum = /\bop=/.test(l.text);
+  const comes = h => !told ? [] : team.map((d, k) => ({ k, has: own(before, d) })).filter(x => x.has).map(x => ({ k: x.k, cells: before.axes.length === after.axes.length ? meets(h.cells, x.has.cells) : h.cells })).filter(x => x.cells.every(([a, b]) => b > a));
+  const sum = D.run ? l.op.startsWith('all_reduce') : /\bop=/.test(l.text);
   const top = shown.map(d => draw(before, d, h => [{ cells: h.cells, label: h.part ? '' : `${team.indexOf(d)}` }]));
   const low = shown.map(d => draw(after, d, h => {
     const from = comes(h);
@@ -136,6 +145,7 @@ function exchange(l, d) {
   const says = [], one = own(before, team.find(d => own(before, d)) ?? team[0]), last = own(after, team.find(d => own(after, d)) ?? team[0]);
   if (one) says.push(`Before, above: ${one.part ? 'every device has a part of the sum, as large as the whole' : `${sizes(before, one.cells)} on ${team.filter(d => own(before, d)).length === 1 ? 'one device' : 'each'}`}, ${size(one.bytes)}.`);
   if (last) says.push(`After, below: ${sizes(after, last.cells)}${last.part ? ', still not the whole sum' : ''}. ${low.some(s => s.querySelector('.mark')) ? 'The numbers say which device of the group had the cells.' : ''}`);
+  if (l.makes.length > 1 && D.run) says.push('Drawn is the first of its results on each.');
   if (l.order) says.push(sum ? (l.order === 'any' ? 'Every device can add in an order of its own.' : `They are added in the order ${l.order}.`) : `order=${l.order}: which device of the group has each piece.`);
   if (!exact) says.push('Some sides are drawn longer than in proportion.');
   const where = called(team).replace(', the same', '');

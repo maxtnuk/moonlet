@@ -98,6 +98,10 @@ function waitsFor(r, i) {
   return last;
 }
 
+/** Of a run: what stands out in a line. */
+const STANDS = new Map();
+for (const f of D.run?.found ?? []) for (const i of f.lines) STANDS.set(D.lines[i], [...(STANDS.get(D.lines[i]) ?? []), `! ${f.text}`]);
+
 // ---- the state of this plan
 
 const S = {

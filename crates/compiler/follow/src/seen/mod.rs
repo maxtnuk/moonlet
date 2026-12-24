@@ -19,14 +19,15 @@ pub use given::Saved;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
-use crate::{Error, Finding};
+use crate::Error;
 use crate::compute::shapes::only_shapes;
 use crate::log::{Arg, Call, Event, Group, Log, Tensor};
 use crate::log::views::{only_views, View, Views};
 use crate::piece::Piece;
-use crate::piece::digit::{size, Digit};
+use crate::piece::digit::{size, Digit, Fixed};
 use crate::seen::apply::{apply, Known};
 use crate::seen::given::Given;
+use crate::run::count::width;
 use crate::seen::value::Values;
 use crate::system::Moves;
 
@@ -35,19 +36,56 @@ use crate::system::Moves;
 pub struct Seen {
     /// For each rank what it did, in its order.
     pub steps: Vec<Vec<Step>>,
-    /// What is hardly ever wanted. Each is so for sure, if what it names in brackets is.
-    pub found: Vec<Finding>,
+    pub found: Vec<Found>,
     /// What the logs leave open.
     pub unsaid: Vec<String>,
+}
+
+/// Something that is hardly ever wanted.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Found {
+    pub ranks: Vec<usize>,
+    /// The line of the source, such as `train.py:12`. Empty if there is none.
+    pub place: String,
+    pub text: String,
+    /// What this depends on, such as `if the pieces of W begin where the log says`. `None` if it is so whatever the inputs are.
+    pub given: Option<String>,
+    /// Where it is in `steps`: the rank, and the number of the step.
+    pub steps: Vec<(usize, usize)>,
+}
+
+impl std::fmt::Display for Found {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let ranks: Vec<String> = self.ranks.iter().map(|r| r.to_string()).collect();
+        let place = if self.place.is_empty() { String::new() } else { format!("{}: ", self.place) };
+        write!(f, "{place}{} (rank {})", self.text, ranks.join(" "))?;
+        self.given.iter().try_for_each(|g| write!(f, ", {g}"))
+    }
 }
 
 /// An operation, an input, a collective or a result.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Step {
-    /// `aten::mm`, `c10d::allreduce_`, `input x` or `result`.
+    /// `aten::mm`, `c10d::allreduce_`, `input x`, `result`, or empty for tensors of which the log does not say where they are from.
     pub what: String,
     pub place: String,
+    /// The step of this rank that made each, and which one of its `makes` it is.
+    pub reads: Vec<(usize, usize)>,
     pub makes: Vec<Held>,
+    pub shared: Option<Shared>,
+}
+
+/// What a rank does with others.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shared {
+    /// `all_reduce sum`
+    pub name: String,
+    /// In the order of the group.
+    pub ranks: Vec<usize>,
+    /// The same number for all that met. `None` if not all came, if their calls do not fit, or for a message.
+    pub meeting: Option<usize>,
+    /// How many steps the rank had begun when it had waited for this one.
+    pub done: Option<usize>,
 }
 
 /// What a tensor has.
@@ -56,6 +94,15 @@ pub struct Held {
     pub dtype: String,
     pub shape: Vec<usize>,
     pub cells: Result<Cells, String>,
+    /// It has no memory of its own.
+    pub is_view: bool,
+}
+
+impl Held {
+    /// `None` for a type of which the size is not known here.
+    pub fn bytes(&self) -> Option<usize> {
+        Some(self.shape.iter().product::<usize>() * width(&self.dtype)?)
+    }
 }
 
 /// Which cells of which value.
@@ -63,12 +110,16 @@ pub struct Held {
 pub struct Cells {
     /// The same number on two ranks is the same value.
     pub value: usize,
-    /// For each dimension. `None` if it is not known where the cells are in the whole.
+    /// Whether it is known where the cells are in the whole. Otherwise `along` and `at` count from the first cell that the rank was given.
+    pub is_placed: bool,
+    /// For each dimension. `None` if the cells are not in one row.
     pub along: Option<Vec<Along>>,
     /// Along the axes that are in no dimension, the one number that it has: row 2 for `x[2]`. Without it two rows look like the same cells.
     pub at: Vec<Along>,
     /// Only a part of the sum that the value is.
     pub is_part: bool,
+    /// Which part, and how many there are. `None` too if the sum is divided in several ways.
+    pub part: Option<(usize, usize)>,
 }
 
 /// The numbers `start .. start + n` of `of` along a dimension, for the `n` of the tensor.
@@ -87,9 +138,14 @@ pub fn seen(logs: &[(String, String)], saved: Saved) -> Result<Seen, Error> {
     let logs = Log::all(logs, logs.len())?;
     let mut values = Values::default();
     let mut given = Given::of(&logs, &mut values, saved);
-    let mut watch = Watch { values: &mut values, found: std::mem::take(&mut given.found), unsaid: std::mem::take(&mut given.unsaid), given, lanes: logs.into_iter().map(Lane::new).collect(), came: HashMap::new() };
+    let mut watch = Watch { values: &mut values, found: vec![], unsaid: std::mem::take(&mut given.unsaid), given, lanes: logs.into_iter().map(Lane::new).collect(), came: HashMap::new(), met: 0 };
     while (0..watch.lanes.len()).try_fold(false, |any, r| Ok::<_, Error>(watch.go(r)? || any))? {}
     watch.end();
+    for (name, mut f) in std::mem::take(&mut watch.given.found) {
+        let first = |r: &usize| Some((*r, watch.lanes[*r].steps.iter().position(|s| s.what == format!("input {name}"))?));
+        f.steps = f.ranks.iter().filter_map(first).collect();
+        watch.found.insert(0, f);
+    }
     Ok(Seen { steps: watch.lanes.into_iter().map(|l| l.steps).collect(), found: watch.found, unsaid: watch.unsaid })
 }
 
@@ -145,11 +201,13 @@ struct Lane {
     named: HashMap<String, usize>,
     results: Vec<Known>,
     steps: Vec<Step>,
+    /// The step that gave each tensor its cells, and which of its `makes` that is. `None` if it is not among them yet.
+    from: HashMap<usize, (usize, Option<usize>)>,
 }
 
 impl Lane {
     fn new(log: Log) -> Lane {
-        Lane { log, at: 0, states: HashMap::new(), memory: HashMap::new(), home: HashMap::new(), views: Views::default(), outside: HashSet::new(), sent: vec![], named: HashMap::new(), results: vec![], steps: vec![] }
+        Lane { log, at: 0, states: HashMap::new(), memory: HashMap::new(), home: HashMap::new(), views: Views::default(), outside: HashSet::new(), sent: vec![], named: HashMap::new(), results: vec![], steps: vec![], from: HashMap::new() }
     }
 
     fn put(&mut self, t: &Tensor, state: State) {
@@ -172,20 +230,23 @@ struct Watch<'a> {
     lanes: Vec<Lane>,
     /// The ranks that came to each collective of a group, and which of their own it is.
     came: HashMap<(Group, usize), Vec<(usize, usize)>>,
-    found: Vec<Finding>,
+    /// How many collectives had all their ranks.
+    met: usize,
+    found: Vec<Found>,
     unsaid: Vec<String>,
 }
 
 impl Watch<'_> {
     /// Ranks that do the same are said together.
-    fn say(&mut self, rank: usize, place: &str, text: String) {
-        match self.found.iter_mut().find(|f| f.place == place && f.text == text) {
-            Some(f) if f.ranks.contains(&rank) => {}
+    fn say(&mut self, at: (usize, usize), place: &str, text: String, given: Option<String>) {
+        match self.found.iter_mut().find(|f| f.place == place && f.text == text && f.given == given) {
+            Some(f) if f.ranks.contains(&at.0) => {}
             Some(f) => {
-                f.ranks.push(rank);
+                f.ranks.push(at.0);
                 f.ranks.sort_unstable();
+                f.steps.push(at);
             }
-            None => self.found.push(Finding { sure: true, ranks: vec![rank], place: place.into(), text }),
+            None => self.found.push(Found { ranks: vec![at.0], place: place.into(), text, given, steps: vec![at] }),
         }
     }
 
@@ -196,12 +257,40 @@ impl Watch<'_> {
     }
 
     fn step_of(&mut self, r: usize, what: &str, place: &str) -> usize {
-        self.lanes[r].steps.push(Step { what: what.into(), place: place.into(), makes: vec![] });
+        self.lanes[r].steps.push(Step { what: what.into(), place: place.into(), reads: vec![], makes: vec![], shared: None });
         self.lanes[r].steps.len() - 1
     }
 
+    /// What a step gave to these tensors. They are the first of its `makes`.
+    fn made(&mut self, r: usize, step: usize, outs: &[&Tensor], known: &[Known], is_view: impl Fn(&Tensor) -> bool) {
+        for (j, (t, k)) in outs.iter().zip(known).enumerate() {
+            let held = self.held(t, k, is_view(t));
+            let lane = &mut self.lanes[r];
+            let makes = &mut lane.steps[step].makes;
+            if j < makes.len() { makes[j] = held } else { makes.push(held) }
+            lane.from.insert(t.id, (step, Some(j)));
+        }
+    }
+
+    /// Says in `step` that it reads `t`.
+    fn reads(&mut self, r: usize, step: usize, t: &Tensor, known: &Known) {
+        let (maker, which) = self.lanes[r].from.get(&t.id).copied().unwrap_or_else(|| (self.step_of(r, "", ""), None));
+        let which = which.unwrap_or_else(|| {
+            // written through another tensor, so the step has not said what this one got
+            let held = self.held(t, known, !self.lanes[r].steps[maker].what.is_empty());
+            let makes = &mut self.lanes[r].steps[maker].makes;
+            makes.push(held);
+            makes.len() - 1
+        });
+        let lane = &mut self.lanes[r];
+        lane.from.insert(t.id, (maker, Some(which)));
+        if !lane.steps[step].reads.contains(&(maker, which)) {
+            lane.steps[step].reads.push((maker, which));
+        }
+    }
+
     /// What a tensor is where `place` reads it.
-    fn read(&mut self, r: usize, t: &Tensor, place: &str) -> Known {
+    fn read(&mut self, r: usize, step: usize, t: &Tensor, place: &str) -> Known {
         let lane = &self.lanes[r];
         if lane.outside.contains(&t.memory) {
             return Err("memory that another library can write to".into());
@@ -216,7 +305,7 @@ impl Watch<'_> {
                 if asked {
                     self.leave_open(format!("whether the {at} was done when it was read: the program did not call wait()"));
                 } else if followed {
-                    self.say(r, place, format!("reads the result of the {at} before it waits for it"));
+                    self.say((r, step), place, format!("reads the result of the {at} before it waits for it"), None);
                 }
                 Err(format!("the result of the {at}, read before wait()"))
             }
@@ -225,7 +314,7 @@ impl Watch<'_> {
     }
 
     /// The cells of `t` change, and so do those of all other tensors with this memory. What they are is only known if `t` has all of it.
-    fn write(&mut self, r: usize, t: &Tensor, state: State) {
+    fn write(&mut self, r: usize, step: usize, t: &Tensor, state: State) {
         let lane = &mut self.lanes[r];
         let own = |v: &View| !matches!(v.call.plain(), "detach" | "alias");
         let first = lane.views.path(t).filter(|p| !p.views.iter().any(own)).map(|p| p.first.id);
@@ -245,8 +334,10 @@ impl Watch<'_> {
                 _ => State::Unknown("memory that was written through another tensor".into()),
             };
             lane.states.insert(id, new);
+            lane.from.insert(id, (step, None));
         }
         lane.put(t, state);
+        lane.from.insert(t.id, (step, None));
     }
 
     /// The next event of a rank. `false` if it has to wait for others, or is at the end.
@@ -259,11 +350,12 @@ impl Watch<'_> {
                 let piece = self.given.pieces.get(&(r, name.clone(), *nth)).cloned();
                 *nth += 1;
                 let alone = lane.memory.get(&tensor.memory).is_none_or(|all| all.iter().all(|id| *id == tensor.id));
+                let is_view = lane.memory.get(&tensor.memory).is_some_and(|all| !all.is_empty());
                 lane.views.begin(&tensor, alone);
                 let known = piece.ok_or_else(|| "an input that is not known".to_string());
                 lane.put(&tensor, State::from(known.clone()));
                 let step = self.step_of(r, &format!("input {name}"), "");
-                self.lanes[r].steps[step].makes = vec![self.held(&tensor, &known)];
+                self.made(r, step, &[&tensor], &[known], |_| is_view);
             }
             event @ Event::Begin { .. } => self.begin(r, event),
             Event::Began { work, out } => {
@@ -273,6 +365,7 @@ impl Watch<'_> {
                         lane.sent[k].targets.push(t.clone());
                         lane.put(t, State::Waiting(k));
                     }
+                    self.promised(r, k);
                 }
             }
             Event::Waited { work } => {
@@ -298,9 +391,10 @@ impl Watch<'_> {
                 self.op(r, &call, &out);
             }
             Event::Result { tensor, place } => {
-                let known = self.read(r, &tensor, &place);
                 let step = self.step_of(r, "result", &place);
-                self.lanes[r].steps[step].makes = vec![self.held(&tensor, &known)];
+                let known = self.read(r, step, &tensor, &place);
+                self.reads(r, step, &tensor, &known);
+                self.lanes[r].steps[step].makes = vec![self.held(&tensor, &known, true)];
                 self.lanes[r].results.push(known);
             }
             // the operations inside of such a function are in the log too
@@ -326,36 +420,46 @@ impl Watch<'_> {
             && only_views(call.plain())
         {
             outs.iter().for_each(|t| lane.put(t, State::Waiting(k)));
+            let known = Err(format!("the result of the {}, before wait()", lane.sent[k].at()));
+            let sent = call.args.first().and_then(|a| a.1.tensor()).cloned();
+            sent.iter().for_each(|t| self.reads(r, step, t, &known));
+            self.made(r, step, &outs.iter().map(|t| &**t).collect::<Vec<_>>(), &vec![known; outs.len()], |_| true);
             return;
         }
         let written: Vec<Rc<Tensor>> = call.written().into_iter().cloned().collect();
         if !only_shapes(call.plain()) {
             let early = |t: &Rc<Tensor>| lane.sent.iter().find(|s| !s.waited && !s.asked && (s.moves.is_some() || s.root.is_some()) && (s.reads.contains(&t.memory) || s.targets.iter().any(|x| x.memory == t.memory)));
             if let Some(at) = written.iter().find_map(early).map(Sent::at) {
-                self.say(r, &call.place, format!("writes to a tensor of the {at} before it waits for it"));
+                self.say((r, step), &call.place, format!("writes to a tensor of the {at} before it waits for it"), None);
             }
         }
         // what is overwritten is not read
         let blind = matches!(call.plain(), "copy_" | "zero_" | "fill_") || call.plain().ends_with("_like");
         let operands = call.args.iter().filter(|(n, _)| !(blind && n == "self")).flat_map(|(_, a)| a.tensors()).map(|(t, _)| t.clone());
-        let known: HashMap<usize, Known> = operands.collect::<Vec<_>>().into_iter().map(|t| (t.id, self.read(r, &t, &call.place))).collect();
+        let mut known: HashMap<usize, Known> = HashMap::new();
+        for t in operands.collect::<Vec<_>>() {
+            let what = self.read(r, step, &t, &call.place);
+            self.reads(r, step, &t, &what);
+            known.insert(t.id, what);
+        }
         let read = |t: &Tensor| known.get(&t.id).cloned().unwrap_or_else(|| Err("a tensor that is not read".into()));
         let results = apply(self.values, call, &outs.iter().map(|t| &**t).collect::<Vec<_>>(), &read);
-        self.lanes[r].steps[step].makes = outs.iter().zip(&results).map(|(t, known)| self.held(t, known)).collect();
-        for (t, known) in outs.iter().zip(results) {
+        for (t, known) in outs.iter().zip(&results) {
             if written.iter().any(|w| w.id == t.id) {
-                self.write(r, t, known.into());
+                self.write(r, step, t, known.clone().into());
             } else {
-                self.lanes[r].put(t, known.into());
+                self.lanes[r].put(t, known.clone().into());
             }
         }
+        let is_view = |t: &Tensor| written.iter().all(|w| w.id != t.id) && call.args.iter().flat_map(|(_, a)| a.tensors()).any(|(x, _)| x.memory == t.memory);
+        self.made(r, step, &outs.iter().map(|t| &**t).collect::<Vec<_>>(), &results, is_view);
         for t in written.iter().filter(|t| outs.iter().all(|o| o.id != t.id)) {
-            self.write(r, t, State::Unknown(format!("{} writes to it", call.op)));
+            self.write(r, step, t, State::Unknown(format!("{} writes to it", call.op)));
         }
     }
 
-    fn held(&self, t: &Tensor, known: &Known) -> Held {
-        Held { dtype: t.dtype.clone(), shape: t.shape.clone(), cells: known.as_ref().map(|p| self.cells(p)).map_err(String::clone) }
+    fn held(&self, t: &Tensor, known: &Known, is_view: bool) -> Held {
+        Held { is_view, dtype: t.dtype.clone(), shape: t.shape.clone(), cells: known.as_ref().map(|p| self.cells(p)).map_err(String::clone) }
     }
 
     fn cells(&self, p: &Piece) -> Cells {
@@ -373,7 +477,10 @@ impl Watch<'_> {
                 _ => None,
             }
         };
-        Cells { value: p.of, along: if value.placed { p.dims.iter().map(along).collect() } else { None }, at, is_part: !p.sums.is_empty() }
+        // the first digit counts most, as in `Along`
+        let part = |term: &Fixed| term.iter().rev().fold((0, 1), |(k, of), (d, n)| (k * d.count + n, of * d.count));
+        let part = if let [term] = &p.sums[..] { Some(part(term)) } else { None };
+        Cells { value: p.of, is_placed: value.placed, along: p.dims.iter().map(along).collect(), at, is_part: !p.sums.is_empty(), part }
     }
 
     fn end(&mut self) {
@@ -383,7 +490,8 @@ impl Watch<'_> {
                 Some(Event::Finished) => {}
                 Some(Event::Stopped { error }) => {
                     let text = format!("stopped: {error}");
-                    self.say(r, "", text);
+                    let last = lane.steps.len().saturating_sub(1);
+                    self.say((r, last), "", text, None);
                 }
                 _ => self.leave_open(format!("what rank {r} did after its last line: it did not finish")),
             }
@@ -393,8 +501,9 @@ impl Watch<'_> {
         for (came, ranks) in open {
             let missing: Vec<String> = ranks.iter().filter(|r| came.iter().all(|c| c.0 != **r)).map(|r| r.to_string()).collect();
             for (r, k) in came {
-                let (at, place) = (self.lanes[r].sent[k].at(), self.lanes[r].sent[k].call.place.clone());
-                self.say(r, &place, format!("is at the {at}, to which rank {} never comes", missing.join(" ")));
+                let s = &self.lanes[r].sent[k];
+                let (text, place, step) = (format!("{} waits for rank {}, which never comes", s.name(), missing.join(" ")), s.call.place.clone(), s.step);
+                self.say((r, step), &place, text, None);
             }
         }
         for n in 0..self.lanes.iter().map(|l| l.results.len()).min().unwrap_or(0) {
@@ -402,9 +511,12 @@ impl Watch<'_> {
             let parts: Vec<&Piece> = all.iter().collect();
             if parts.iter().all(|p| !p.sums.is_empty())
                 && Piece::reduced(&parts).is_ok_and(|p| p.sums.is_empty())
-                && let Some(why) = self.because(&parts)
+                && let Some(given) = self.because(&parts)
             {
-                (0..self.lanes.len()).for_each(|r| self.say(r, "", format!("the results are the parts of one sum, which nothing adds up{why}")));
+                for r in 0..self.lanes.len() {
+                    let step = self.lanes[r].steps.iter().enumerate().filter(|(_, s)| s.what == "result").nth(n).map_or(0, |(k, _)| k);
+                    self.say((r, step), "", "the results are the parts of one sum, and nothing adds them up".into(), Some(given.clone()));
+                }
             }
         }
     }

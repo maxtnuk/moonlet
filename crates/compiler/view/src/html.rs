@@ -1,6 +1,6 @@
 //! What is on the page before the script draws. A part has its rules in the file of `style/` with its name.
 
-use super::json::Plan;
+use super::json::{Found, Plan, Run};
 use moonlet::counted;
 use maud::{html, Html, DOCTYPE};
 
@@ -8,7 +8,7 @@ use maud::{html, Html, DOCTYPE};
 const STYLE: Html = Html::from_already_escaped_const(concat!(
     include_str!("style/colours.css"), include_str!("style/base.css"), include_str!("style/controls.css"), include_str!("style/keys.css"),
     include_str!("style/devices.css"), include_str!("style/details.css"), include_str!("style/compared.css"), include_str!("style/times.css"),
-    include_str!("style/waits.css"), include_str!("style/state.css"), include_str!("style/narrow.css")
+    include_str!("style/waits.css"), include_str!("style/state.css"), include_str!("style/run.css"), include_str!("style/narrow.css")
 ));
 
 /// The files in the middle are inside one function, which runs once for every plan.
@@ -41,6 +41,7 @@ pub fn document(plans: &[Plan], json: &str) -> Html {
                 (title(plans))
                 (controls())
                 main {
+                    @for p in plans { @if let Some(run) = &p.run { (said(run)) } }
                     section #time aria-label="Time" {
                         #compared hidden[plans.len() < 2] {}
                         @for (n, p) in plans.iter().enumerate() { (times(n, p, plans.len() > 1)) }
@@ -73,8 +74,53 @@ fn title(plans: &[Plan]) -> Html {
     }
 }
 
+/// Above the times, since it is what a page about a run is opened for.
+fn said(run: &Run) -> Html {
+    html! {
+        section #run aria-label="What the logs say" {
+            div {
+                h2 { "What stands out" }
+                @if run.found.is_empty() {
+                    p.quiet { "Nothing of what can be told without a plan. That does not say that the run is right: only moonlet follow compares it with a plan." }
+                } @else {
+                    .found { (list(&run.found.iter().map(standing).collect::<Vec<_>>())) }
+                }
+            }
+            div {
+                h2 { "What the logs do not say" }
+                (list(&run.unsaid.iter().map(|u| html! { (u) }).collect::<Vec<_>>()))
+            }
+        }
+    }
+}
+
+/// The first ones, and the others behind a click.
+fn list(all: &[Html]) -> Html {
+    let (first, rest) = all.split_at(all.len().min(SHOWN));
+    html! {
+        ul { @for x in first { li { (x) } } }
+        @if !rest.is_empty() {
+            details { summary { "and " (rest.len()) " more" } ul { @for x in rest { li { (x) } } } }
+        }
+    }
+}
+
+const SHOWN: usize = 8;
+
+/// It leads to the line that it is about.
+fn standing(f: &Found) -> Html {
+    html! {
+        @if let Some(line) = f.line { button type="button" data-line=(line) { "! " (f.text) } } @else { (f.text) }
+        @if let Some(given) = &f.given { .quiet { (given) } }
+    }
+}
+
 /// `4 chips: 2 nodes × 2 chips. 46 lines`
 fn about(p: &Plan) -> String {
+    if p.run.is_some() {
+        let ranks = p.levels.iter().map(|l| l.count).product::<usize>();
+        return format!("a run of {}, from its logs. {}", counted(ranks, "rank"), counted(p.lines.len(), "line"));
+    }
     let (count, device) = (p.levels.iter().map(|l| l.count).product::<usize>(), p.levels.last().map_or("device", |l| l.name));
     let levels: Vec<_> = p.levels.iter().map(|l| counted(l.count, l.name)).collect();
     format!("{}: {}. {}", counted(count, device), levels.join(" × "), counted(p.lines.iter().filter(|l| l.r#loop.is_none()).count(), "line"))

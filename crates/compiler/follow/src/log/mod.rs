@@ -27,7 +27,9 @@ impl Log {
         }
         logs.sort_by_key(|l| l.rank);
         if logs.iter().enumerate().any(|(k, l)| l.rank != k || l.ranks != logs.len()) {
-            return Err(Error::Ranks { last: logs.len() - 1 });
+            // the logs can say that there are more
+            let most = logs.iter().map(|l| l.ranks).fold(logs.len(), usize::max);
+            return Err(Error::Ranks { last: most - 1 });
         }
         Ok(logs)
     }

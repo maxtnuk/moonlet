@@ -23,6 +23,9 @@ for (const D of DATA) {
   // `m1₃` is m1 in round 3, as in SPEC 1.7, and `e2₃,₀` is of a loop inside of that round
   const low = rounds => rounds.map(([at, n]) => [...`${n + D.lines[at].loop.first}`].map(x => '₀₁₂₃₄₅₆₇₈₉'[x]).join('')).join(',');
   for (const v of D.values) {
+    // if nobody knows where the cells are in the whole, what is drawn is what one device has
+    v.unknown = v.has.some(h => h.cells === null);
+    for (const h of v.has) h.cells ??= v.axes.map(a => [0, a.size]);
     v.base = v.name;
     v.name += low(v.rounds);
     for (const a of v.axes) a.pieces = a.over.reduce((n, name) => n * digit(D, name, v.rounds)[1], 1);

@@ -1,0 +1,54 @@
+# See a run in a browser, without a plan
+
+`moonlet show --html` draws the logs of a run. It needs no model, no placement and no plan, only the folder that [`Log`](record.md) wrote:
+
+```console
+$ moonlet show examples/followed/twice --html run.html
+run.html: open it in a browser
+```
+
+The page works like [that of a plan](../plan/page.md): when each rank does what, which piece of every value it has, and the shapes of every product. Two parts are new and stand at the top.
+
+## What stands out
+
+This program adds up its result twice. The page says so, with the line of the Python file:
+
+```text
+! matmul.py:27: all_reduce adds 2 copies of the same cells, so its result is 2 times what one rank gave (ranks 0 1)
+if the pieces of W and x begin where the log says
+```
+
+The second line is what this depends on. A click leads to the step, which has a frame and a `!` in the times. The page opens there. Other things that stand out:
+
+- a collective that gathers the same cells from every rank, or the pieces in the wrong order
+- a collective to which some rank never comes, or where calls meet that do not fit
+- a result that is read before `wait()`
+- results that are parts of one sum, which nothing adds up
+- two ranks that say they have the same cells of an input, and wrote others with `cells=True`
+
+**An empty list does not mean that the run is right.** A wrong scale or a missing `silu` looks like any other program. Only [`moonlet follow`](../commands/follow.md) compares a run with what you wanted.
+
+## Say where the pieces are
+
+Without a plan, only the program can say which cells of a weight a rank has:
+
+```text
+log.input("gate", gate, start=[8 * rank, 0], whole=[16, 4], axes=["ffn", "hidden"])
+```
+
+| You write | The page shows |
+|---|---|
+| nothing | the shape on one rank, with a dashed frame and `?`, and so for all that is computed from it |
+| `start=` | the piece in the whole. How large that is, is taken from the pieces of all ranks |
+| `whole=` | the same, and a piece that no rank has is seen to be missing |
+| `axes=` | the names of the axes, instead of `gate.0` and `gate.1` |
+
+A `DTensor` says all but the names by itself. The other part at the top lists what the logs do not say.
+
+## Limits
+
+- The logs have the order and no times, so every operation is as wide as another.
+- After an operation that is not known here, such as one with random numbers, and after messages, `all_to_all` and `reduce_scatter`, values have a `?`. So do pieces of several sizes.
+- Operations at the same line of the program are drawn as one line. If the ranks have cells of different values there, each value stands by itself.
+- One page is for one run, with at most 10000 lines.
+- A folder with `rank0.log` and with a model or a plan is refused: put the logs into a folder of their own.
