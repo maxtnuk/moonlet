@@ -16,6 +16,15 @@
 //! add s0[h, o], s1[h, o] → s                    every entry once, so s is that product
 //! ```
 //!
+//! If the devices divide the axis too, each of them has some entries of every part. Then the axis is taken apart first, and a part is some
+//! entries of one of the axes that this gives:
+//!
+//! ```text
+//! unflatten x[t, h] t→c:2,q:4 → u               entry c·4 + q of t
+//! cut u[c, q, h] q→r:2 from=0 → u0
+//! flatten u0[c, r, h] c,r→a → x0                x0 is entries 0, 1, 4 and 5 of x
+//! ```
+//!
 //! This holds for an instruction that computes every entry of the axis by itself, or adds them up. That is what its definition says of an axis
 //! that devices may divide, so this relies on nothing that a placement does not rely on, and like there, a sum in another order is rounded in
 //! another way. A softmax over the axis, and numbers that count its entries, end it, and so does anything that is not certain.
@@ -63,6 +72,25 @@ impl Piece {
         let mut here = self.here.clone();
         here[k] = (to.clone(), size);
         Some(Piece { cells: Rc::new(cells), here, ..self.clone() })
+    }
+
+    /// With several axes in the place of `from`, of which the first counts most.
+    fn apart(&self, from: &Name, to: &[(Name, usize)]) -> Option<Piece> {
+        let k = self.along(from)?;
+        let mut here = self.here.clone();
+        // padding would be in none of the new axes
+        (to.iter().map(|a| a.1).product::<usize>() == here[k].1).then(|| here.splice(k..=k, to.iter().cloned()))?;
+        Some(Piece { here, ..self.clone() })
+    }
+
+    /// With one axis in the place of several, which are next to each other and in this order.
+    fn together(&self, from: &[Name], to: &Name) -> Option<Piece> {
+        let k = self.along(from.first()?)?;
+        let axes = self.here.get(k..k + from.len())?;
+        let size = axes.iter().map(|a| a.1).product();
+        let mut here = self.here.clone();
+        axes.iter().map(|a| &a.0).eq(from).then(|| here.splice(k..k + from.len(), [(to.clone(), size)]))?;
+        Some(Piece { here, ..self.clone() })
     }
 
     /// Pieces of one value next to each other: the axis of each, and that of all.
@@ -131,6 +159,11 @@ impl Comparison<'_> {
                 p.here[k].0 = to.clone();
                 Some(p)
             }
+            // the model can take an axis apart itself, and then cut one of those that it gets
+            ("unflatten", [Attr::Unflatten { from, to }]) if !in_model => {
+                self.piece_of(i, 0).filter(|p| p.along(from).is_some()).cloned().or_else(|| self.all_of(i, from)).and_then(|p| p.apart(from, to))
+            }
+            ("flatten", [Attr::Flatten { from, to }]) => self.piece_of(i, 0).and_then(|p| p.together(from, to)),
             _ => self.computed(i),
         };
         // the name of the axis in the value is free

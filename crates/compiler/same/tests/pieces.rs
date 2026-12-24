@@ -240,3 +240,48 @@ program
     let found = same(&flat("return rmsnorm(x, over=h, eps=1)"), "f", &plan, &Instructions::standard(), &[]);
     assert!(matches!(found, Err(Unclear::Unproven(_))), "{found:?}");
 }
+
+/// `BODY` for entries 0 and 2 of `t`, and for 1 and 3: each of two chips, which have 0 and 1, and 2 and 3, does a part of its own entries.
+fn of_every_chip(body: &str) -> String {
+    let cut = |of: &str| format!("{of}q = unflatten({of}, t -> c:2, q:2); {of}r, {of}s = cut({of}q, q -> r:1, s:1); {of}0 = flatten({of}r, c, r -> a); {of}1 = flatten({of}s, c, s -> b); ");
+    let part = |k: &str, t: &str| body.replace("X", &format!("x{k}")).replace("V", &format!("v{k}")).replace("Y", &format!("y{k}")).replace("T", t);
+    format!("{}{}{}; {}; ", cut("x"), cut("v"), part("0", "a"), part("1", "b"))
+}
+
+const TOGETHER: &str = "z = join(unflatten(y0, a -> c:2, r:1), unflatten(y1, b -> c:2, s:1), r, s -> q); return flatten(z, c, q -> t)";
+
+#[test_case("Y = silu(X)", "return silu(x)" => true; "each cell by itself")]
+#[test_case("Y = silu(X *[h] w) *[o] w + V", "return silu(x *[h] w) *[o] w + v" => true; "several lines")]
+#[test_case("Y = softmax(X, over=T)", "return softmax(x, over=t)" => false; "a softmax over the axis")]
+#[test_case("Y = X * convert(position(T), to=f32)", "return x * convert(position(t), to=f32)" => false; "the number of the entry")]
+#[test_case("Y = X * V", "return x * x" => false; "another value")]
+fn chips_that_divide_the_axis_too(body: &str, whole: &str) -> bool {
+    let found = ["", "  chip: t\n"].map(|place| matches!(answer(whole, &(of_every_chip(body) + TOGETHER), place), Ok(Answer::Same(_))));
+    assert_eq!(found[0], found[1]);
+    found[0]
+}
+
+/// Every one of these has the right type, but the entries are in another order.
+#[test_case("z = join(unflatten(y1, b -> c:2, s:1), unflatten(y0, a -> c:2, r:1), s, r -> q); return flatten(z, c, q -> t)"; "the parts exchanged")]
+#[test_case("z = join(unflatten(y0, a -> c:2, r:1), unflatten(y1, b -> c:2, s:1), r, s -> q); return flatten(z, q, c -> t)"; "the axes exchanged")]
+#[test_case("z = join(unflatten(y0, a -> r:1, c:2), unflatten(y1, b -> s:1, c:2), r, s -> q); return flatten(z, q, c -> t)"; "one part after the other")]
+#[test_case("return join(y0, y1, a, b -> t)"; "joined without taking apart")]
+#[test_case("z = join(unflatten(y0, a -> c:2, r:1), unflatten(y0, a -> c:2, r:1), r, r -> q); return flatten(z, c, q -> t)"; "one part twice")]
+fn entries_in_another_order(end: &str) {
+    let found = answer("return silu(x)", &(of_every_chip("Y = silu(X)") + end), "");
+    assert!(!matches!(found, Ok(Answer::Same(_))), "{found:?}");
+}
+
+#[test_case("Y = X *[T] V", "return x *[t] v" => true; "a product")]
+#[test_case("Y = softmax(X, over=T) *[T] V", "return softmax(x, over=t) *[t] v" => false; "of what mixes the entries")]
+fn sums_of_every_chip(body: &str, whole: &str) -> bool {
+    matches!(answer(whole, &(of_every_chip(body) + "return y0 + y1"), "  chip: t\n"), Ok(Answer::Same(_)))
+}
+
+/// A model that takes the axis apart itself, and a plan that cuts one of the axes that it gets.
+#[test]
+fn an_axis_of_the_model_that_was_a_part_of_another() {
+    let pieces = "u = unflatten(x, h -> g:2, k:2); u0, u1 = cut(u, g -> a:1, b:1); return join(silu(u0), silu(u1), a, b -> g)";
+    let found = answer("return silu(unflatten(x, h -> g:2, k:2))", pieces, "");
+    assert!(matches!(found, Ok(Answer::Same(_))), "{found:?}");
+}
