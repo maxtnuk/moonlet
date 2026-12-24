@@ -203,6 +203,8 @@ impl<'a> Rewriter<'a> {
             }
         }
         let mut left = vec![];
+        // the second fill of `x` is `x_causal_2`, and not `x_causal_causal`
+        let mut origin: HashMap<String, String> = HashMap::new();
         for (c, zero) in all {
             let on = |axis: &str| axis == c.axis || axis == c.seer();
             let fill = match s.compute.along() {
@@ -231,8 +233,10 @@ impl<'a> Rewriter<'a> {
                     let why = format!("not supported yet: {} leaves out cells here, but no operand has both {} and {}", c.text(), c.axis, c.seer());
                     return Err(self.stop(s, &why, &format!("compute a value with both axes first, such as the scores of an attention, and then what is done over {}", c.axis)));
                 };
-                let filled = self.fill(s, &c, fill, &value);
+                let of = origin.remove(&value).unwrap_or_else(|| value.clone());
+                let filled = self.fill(s, &c, fill, &value, &format!("{of}_causal"));
                 s.compute.replace(&value, &filled);
+                origin.insert(filled, of);
             }
             // what adds up or takes the largest leaves no axis for the condition to be about
             if matches!(s.compute.along(), Along::Softmax(_)) {
@@ -242,14 +246,14 @@ impl<'a> Rewriter<'a> {
         Ok(left)
     }
 
-    fn fill(&mut self, s: &Step, c: &Limit, fill: Fill, value: &str) -> String {
+    fn fill(&mut self, s: &Step, c: &Limit, fill: Fill, value: &str, wish: &str) -> String {
         let (limit, axis) = match &c.limit {
             Only::Until(Until::Axis(a)) => (self.position(s, a), self.position(s, &c.axis)),
             Only::Until(Until::Entry { value, .. }) => (value.clone(), self.position(s, &c.axis)),
             Only::Window { of, edge } => self.edge(s, of, &c.axis, edge),
         };
         let def = causal()[if fill == Fill::Inf { "causal_inf" } else { "causal_zero" }].clone();
-        let made = Value { name: self.fresh(&format!("{value}_causal")), ..self.values[value].clone() };
+        let made = Value { name: self.fresh(wish), ..self.values[value].clone() };
         self.add(s, made, Compute::Op { def, inputs: vec![value.to_string(), limit, axis], attrs: vec![] })
     }
 
