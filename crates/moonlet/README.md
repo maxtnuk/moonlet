@@ -22,4 +22,4 @@ assert!(report.violations[0].to_string().contains("the output must be {tok:8/chi
 ```
 
 - What the notation means: [The plan](../../docs/plan.md). The rules: [SPEC](../../SPEC.md).
-- A larger example: [Using the library](../../docs/extending.md#using-the-library). New instructions: [Extending](../../docs/extending.md#an-instruction).
+- A larger example: [Using the library](../../docs/extending/library.md). New instructions: [Extending](../../docs/extending/instruction.md).

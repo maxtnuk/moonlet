@@ -17,4 +17,4 @@ examples/matmul-2-chips-broken.system.moonlet: 4 instructions, 2 violations, 0 n
 
 - From a model to a result: [Getting started](../../docs/getting-started.md).
 - All commands, with a page for each: [Commands](../../docs/commands.md).
-- To do the same from Rust, use the other [crates](../../docs/extending.md#the-crates). Nothing should depend on this one.
+- To do the same from Rust, use the other [crates](../../docs/extending/crates.md). Nothing should depend on this one.

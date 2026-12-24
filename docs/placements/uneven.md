@@ -20,7 +20,7 @@ program
   return double
 ```
 
-The plan adds a row of zeros, so that both chips have three rows: `5▹6`. `trim` takes it away at the end.
+The plan adds a row of zeros, so that both chips have three rows: `5▹6`. Chip 0 has the rows 0 to 2, and chip 1 has 3, 4 and the zeros. A weight is divided in the same way. `trim` takes it away at the end.
 
 - `ffn:32` over 3 chips is padded with zeros to 33, so that every piece has the same size: `ffn:32▹33/chip`. If a piece has only padding, there is a warning. Layers are never padded.
 - Every device loads the whole axis, pads it and keeps its piece. A returned value loses its padding at the end, with `trim`.

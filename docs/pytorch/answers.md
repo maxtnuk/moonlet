@@ -34,7 +34,7 @@ A `note` is no mistake: it says, for example, that an exchange was done in [anot
 
 ## After different
 
-Look at the first line that is named, and at those before it: the mistake can be some lines earlier. Evidence is a cell of a result that differs, another shape, an exchange that is missing or that the plan does not have, or a wrong number. That the plan has no such operation is none.
+Look at the first line that is named, and at those before it: the mistake can be some lines earlier. Evidence is a cell of a result that differs, another shape, an exchange that is missing or that the plan does not have, or a wrong number. An operation that the plan does not have is no evidence by itself.
 
 If your code is right and the plan is not what you meant, change the model or the placement. `moonlet show plan.system.moonlet nvswitch:ar1` says [why a line is there](../plan/why.md).
 
@@ -47,6 +47,8 @@ The line that is named need not be wrong. It is where the comparison stopped.
 - **Take a function for one instruction** if it computes the same in [quite another form](function.md).
 - **Name the inputs and their axes,** if the answer asks for that: [Names of inputs and weights](names.md).
 - **Call an exchange on `y.contiguous()`,** if the answer says that a tensor is not contiguous. [Without it](exchanges.md#tensors-that-are-not-contiguous), the numbers can be wrong.
+
+More reasons are in [Why an answer is unclear](unclear.md).
 
 `looks equal` does not see a very small eps. Large tensors are not computed, nor a run that reads a number of an input with `.item()`. A log does not show `.tolist()`, so a program that decides something with it can be judged wrongly.
 

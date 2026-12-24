@@ -26,4 +26,4 @@ least(x : {tok:8, h:4} f32):
 - `whole over` says that a device needs all of the axis. The compiler stops if it is divided.
 - `linear x` says that `x` can be a partial sum. The compiler does not use this: it completes every sum before it is read. It is for plans that are written by hand.
 - The line stands outside of functions, before or after them. Its name cannot be that of a function or of an instruction that there is already.
-- To run the result, a device program must [compute the operation](../extending.md#an-instruction).
+- To run the result, a device program must [compute the operation](../extending/instruction.md).

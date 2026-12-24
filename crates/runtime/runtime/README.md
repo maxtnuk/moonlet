@@ -20,5 +20,5 @@ assert!(tried.iter().all(|t| t.refused.is_none()));
 ```
 
 - The implementations here: [moonlet-cpu](../../backend/cpu/README.md) computes, [moonlet-tcp](../tcp/README.md) communicates.
-- Writing your own: [Extending](../../../docs/extending.md#a-backend).
+- Writing your own: [Extending](../../../docs/extending/backend.md).
 - The process around the program, with options and files: [moonlet-device](../device/README.md).

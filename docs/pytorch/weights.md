@@ -27,7 +27,7 @@ exit code 0
 
 ## Saving the whole weights
 
-The folder needs one file for each input of the plan: `inputs/gate.npy` for `load gate`. Write them from the undivided weights, **and not with the code that cuts them**, or both have the same mistake. [`mlp.py`](../../examples/llama-mlp/mlp.py) does it like this:
+The folder needs one file for each input of the plan: `inputs/gate.npy` for `load gate`. Write them from the undivided weights, **and not with the code that cuts them**, or both have the same mistake. A module that exists only cut for a rank can be made as rank 0 of 1, which cuts nothing. [`mlp.py`](../../examples/llama-mlp/mlp.py) does it like this:
 
 ```python
         for name, weight in mlp.named_parameters():

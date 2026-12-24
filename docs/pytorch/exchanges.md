@@ -38,7 +38,7 @@ all_gather and a sum for nvswitch:ar1, which is an all_reduce in the system. A r
 
 ## More
 
-- **Pieces of several sizes.** The ranks can have them as they are, or pad them to one size. A sum over the padding needs it to be 0.
+- **Pieces of several sizes.** The ranks can have them as they are, or pad them to one size. A sum over the padding needs it to be 0 ([more](padding.md)).
 - **`is_completed()`.** If the program finds out in another way than `wait()` whether a collective is done, the answer is `unclear`.
 - **The number of exchanges** is compared if it is not known what they exchange. If a rank sends fewer cells and fewer bytes than the plan says, the answer is `different`.
 - **Order of sums.** A log does not say in which order a library adds. If the plan promises one, there is a note.

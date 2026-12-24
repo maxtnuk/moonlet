@@ -15,5 +15,5 @@ assert!(tried.iter().all(|t| t.refused.is_none()));
 `Cpu` has all compute instructions, except `rename` with a range condition. `kernels()` has the same in a table to which you can add others.
 
 - What each instruction computes: [SPEC 3.3](../../../SPEC.md#33-compute-instructions-input-state--output-state).
-- Adding one: [An instruction](../../../docs/extending.md#an-instruction).
+- Adding one: [An instruction](../../../docs/extending/instruction.md).
 - The same loops as Rust source: [moonlet-codegen](../codegen/README.md).

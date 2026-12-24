@@ -17,7 +17,9 @@ attention(x : {tok, hidden}, p : Attn):
   v = rename(x *[hidden] p.v, tok -> t where t <= tok)
   seen = softmax((q *[hd] k) / sqrt(size(hd)), over=t)
   return seen *[t] v *[head, hd] p.o
-$ cat attention.place.moonlet
+$ cat two-chips.topo.moonlet attention.place.moonlet
+level chip device
+level node = chip × 2  nvswitch bw=900
 use attention.logical.moonlet
 use two-chips.topo.moonlet
 
@@ -42,7 +44,7 @@ in all   nvswitch ×1, gives 192, gets 192
 held     800, at m1
 ```
 
-A head needs nothing from another head until the last product, `*[head, hd] p.o`, which sums over the heads. So there is one `all_reduce`, of the size of the result:
+A head needs nothing from another head until the last product, `*[head, hd] p.o`, which sums over the heads. So there is one `all_reduce`, of the size of the result: 6 × 8 cells of 4 bytes are the 192 bytes that each chip gives. With more than two chips, how much a chip really sends [depends on the algorithm](../placements/compare.md).
 
 ```console
 $ moonlet show attention.system.moonlet nvswitch:ar1
@@ -65,4 +67,5 @@ seed 3: looks equal
 ```
 
 - [Write an attention layer](../models/attention.md) explains the model line by line.
+- For four heads on four chips, write `head:4` in the model and `chip × 4` in the topology.
 - If the weights have the heads and their cells in one axis, as in `nn.Linear`, the placement needs [three lines](../pytorch/attention.md).

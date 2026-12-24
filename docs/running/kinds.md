@@ -28,7 +28,7 @@ device 2 cpu cpu:0 runs p1
 
 `run` and `build` work as before, with one process per device of either kind. The inputs of a program are in a folder with its name, `inputs/prep/raw.npy`.
 
-To execute one kind with something else than the built-in CPU backend, name a program for it. `./my-device` stands for one that you [write yourself](../extending.md#a-backend):
+To execute one kind with something else than the built-in CPU backend, name a program for it. `./my-device` stands for one that you [write yourself](../extending/backend.md):
 
 ```bash
 moonlet run prep-parts --inputs inputs --results out --device-program cpu=./my-device

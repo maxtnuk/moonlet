@@ -27,3 +27,5 @@
 **Order.** Everything goes from left to right, `+` and `-` last. `*[…]` and `*` in one line need parentheses, because it would be easy to read them wrongly.
 
 **Axes.** An axis has one size in the whole file. If a value needs the same axis twice, rename one of them. In a file without `dim` lines sizes can be left out, for functions that you only want to look at: `moonlet show` then gives a warning. `moonlet compile` needs the size of every axis in the function that it places.
+
+**Not in the list?** Many functions of PyTorch are a short formula of these, such as `gelu`, `layer_norm`, `sigmoid` and `var`: [PyTorch and the same as a model](../../skills/pytorch-to-moonlet/operations.md).

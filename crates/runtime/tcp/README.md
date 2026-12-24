@@ -22,5 +22,5 @@ std::thread::scope(|s| {
 
 Both ends now have a `Tcp`, which implements `Transport` of [moonlet-runtime](../runtime/README.md).
 
-- Another way to communicate: [A transport](../../../docs/extending.md#a-transport).
+- Another way to communicate: [A transport](../../../docs/extending/transport.md).
 - What happens if a device fails: [Devices that run together](../../../docs/running/devices.md).
