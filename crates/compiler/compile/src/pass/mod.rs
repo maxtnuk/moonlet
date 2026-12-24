@@ -1,11 +1,5 @@
-//! Steps from one IR to the next, and the order in which they run.
-//!
 //! There are three kinds of IR, and no more: [`Flat`](crate::Flat) (the model), [`Divided`](crate::Divided) (what every device has of each value) and
-//! [`System`](moonlet::System) (the file). A [`Pass`] says in its type which kind it reads and which it makes, and a [`Pipeline`] accepts only
-//! passes that fit together. After each pass the result is checked, and the time is measured.
-//!
-//! `ir` has the three kinds, and `pipeline` the order of the standard passes. The passes themselves use `jobs`, for independent work on
-//! several threads, and `memory`, for instructions that cannot read what the compiler makes.
+//! [`System`](moonlet::System) (the file). The result of each [`Pass`] is checked, so that a mistake is found where it was made.
 //!
 //! ```
 //! use moonlet_compile::{Context, Flat, Mistake, Pass, Pipeline, Problem};
@@ -45,28 +39,26 @@ use moonlet_logical::Problem;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
-/// What all passes can look at. Nothing changes it.
 #[derive(Debug, Clone)]
 pub struct Context {
     pub placement: Placement,
     pub topology: Topology,
-    /// The instructions that the model can use.
+    /// Those that the model can use.
     pub instructions: Arc<Instructions>,
-    /// How many threads to use. The result does not depend on it.
+    /// The result does not depend on it.
     pub threads: usize,
-    /// Write the layers of a `repeat` as a loop, and not one by one. Those that are a [`Compute::Loop`](moonlet_logical::flat::Compute::Loop), which
-    /// `flatten` makes only if it is asked to, always are one.
+    /// One loop for the layers of a `repeat`. A [`Compute::Loop`](moonlet_logical::flat::Compute::Loop), which `flatten` makes only if it is asked to,
+    /// always is one.
     pub loops: bool,
 }
 
 impl Context {
-    /// With the standard instructions, one thread, and layers one by one.
     pub fn new(placement: Placement, topology: Topology) -> Context {
         Context { placement, topology, instructions: Arc::new(Instructions::standard()), threads: 1, loops: false }
     }
 }
 
-/// One step of the compiler. A crate outside of this one can add some.
+/// A crate outside of this one can add some.
 ///
 /// It must give the same result for the same input, however many threads there are.
 pub trait Pass: Send + Sync {
@@ -76,16 +68,13 @@ pub trait Pass: Send + Sync {
     /// Lower-case words with `-` between them.
     fn name(&self) -> &str;
 
-    /// Makes the next IR. The second part of the result are warnings, with positions in the placement. Errors are mistakes of
-    /// the user, or something that is not supported. If a step of a [`Flat`](crate::Flat) is the reason, use [`Mistake::at`] with its site.
+    /// The second part of the result are warnings, with positions in the placement. Errors are mistakes of the user, or something that is not
+    /// supported. If a step of a [`Flat`](crate::Flat) is the reason, use [`Mistake::at`] with its site.
     fn run(&self, cx: &Context, ir: Self::From) -> Result<(Self::To, Vec<Problem>), Vec<Mistake>>;
 }
 
-/// What [`Pass::run`] gives.
 pub(crate) type Outcome<T> = Result<(T, Vec<Problem>), Vec<Mistake>>;
 
-/// A pass that is only a function, with the name that the pipeline has for it.
-///
 /// ```
 /// use moonlet_compile::{pass::from_fn, Context, Flat, Pipeline};
 ///

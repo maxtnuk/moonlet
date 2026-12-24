@@ -1,6 +1,5 @@
-//! A placement file as types. The parser makes them, and so can a program; [`std::fmt::Display`] writes the canonical form.
-//!
-//! `parse` reads the text, and `sizes` looks for axes without a size. What the names mean is not known here: [`Placement::bind`] says that.
+//! A placement file as types. The parser makes them, and so can a program; [`std::fmt::Display`] writes the canonical form. What the names mean is
+//! not known here: [`Placement::bind`] says that.
 
 mod parse;
 mod sizes;
@@ -11,21 +10,20 @@ use moonlet_logical::{Ident, Pos};
 use moonlet_utils::text::join;
 use std::fmt::{self, Display, Formatter};
 
-/// The word before the `:` of a [`LineKind::Time`]. A level can have this name too, because a line about a level has no number after its axis.
+/// A level can have this name too, because a line about a level has no number after its axis.
 pub(crate) const TIME: &str = "time";
-/// The word for [`InTurn::ahead`], as in a loop of a plan.
+/// As in a loop of a plan.
 pub(crate) const AHEAD: &str = "ahead";
 
-/// A whole file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Placement {
     pub comments: Comments,
-    /// The function that is placed, with all that it calls.
+    /// With all that it calls.
     pub function: Ident,
-    /// A name for the topology. It has no meaning.
+    /// It has no meaning.
     pub on: Ident,
     pub lines: Vec<Line>,
-    /// Comments after the last line.
+    /// After the last line.
     pub end: Vec<String>,
 }
 
@@ -47,22 +45,19 @@ pub enum LineKind {
     Time(InTurn),
 }
 
-/// `tok:32 ahead=2`: the pieces that every device computes one after the other.
+/// `tok:32 ahead=2`
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InTurn {
     pub axis: Ident,
     pub pieces: usize,
-    /// How many pieces can begin before one is over, if they are rounds of a loop. 0 if they are not to
-    /// overlap. `None` if the line does not say it: they do not overlap either, but a warning says so.
+    /// How many pieces can begin before one is over, if they are rounds of a loop. `None` is like 0, but a warning says so.
     pub ahead: Option<usize>,
 }
 
-/// A value of the model: an input of the function that is placed, or what one of its lines makes. In a function that is called, the
-/// name of the function comes before it: `attention.k`, which is this value in every call.
+/// An input of the function that is placed, or what a line makes. `attention.k` is `k` of the function `attention`, in every call.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValueRef(pub Vec<Ident>);
 
-/// What becomes of a value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
     /// Every device has all of it.
@@ -71,14 +66,14 @@ pub enum Target {
     Over { levels: Vec<LevelRef>, axis: Option<Ident> },
 }
 
-/// A level of the topology, by the name of what it consists of.
+/// By the name of what it consists of.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LevelRef {
     pub name: Name,
     pub pos: Pos,
 }
 
-/// What a line divides. Lists are never empty.
+/// Lists are never empty.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum What {
     /// `ffn`: this axis in all values.
@@ -95,7 +90,7 @@ pub enum What {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Part {
     pub axis: Ident,
-    /// The number of pieces. By default as many as there are entries, or devices left.
+    /// By default as many as there are entries, or devices left.
     pub pieces: Option<usize>,
 }
 
@@ -107,10 +102,10 @@ pub struct InputAxis {
 }
 
 impl Placement {
-    /// The axis that is computed in pieces one after the other, and how many. [`Placement::bind`] refuses a second one.
+    /// [`Placement::bind`] refuses a second one.
     ///
-    /// Without this, a plan has the lines of the model, so one that cannot be proven to compute the model is a mistake of the compiler. Pieces are
-    /// other lines than those of the model, and that they cannot be proven to be the same says nothing.
+    /// Without it, a plan that cannot be proven to compute the model is a mistake of the compiler. Pieces are other lines than those of the model, so
+    /// there it says nothing.
     pub fn time(&self) -> Option<&InTurn> {
         self.lines.iter().find_map(|l| if let LineKind::Time(t) = &l.kind { Some(t) } else { None })
     }
@@ -121,7 +116,6 @@ fn above(f: &mut Formatter, comments: &[String], indent: &str) -> fmt::Result {
     comments.iter().flat_map(|c| c.split('\n')).try_for_each(|c| writeln!(f, "{indent}#{}", c.trim_end()))
 }
 
-/// The lines of `text` with the comments around it.
 fn around(f: &mut Formatter, c: &Comments, indent: &str, text: &str) -> fmt::Result {
     above(f, &c.above, indent)?;
     write!(f, "{indent}{text}")?;

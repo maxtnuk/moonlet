@@ -1,5 +1,4 @@
-//! What is said about the rounds of a loop that overlap, or could. Only what a plan tells: how fast the devices are is not known here, and so not how
-//! much time it saves.
+//! How fast the devices are is not known here, and so not how much time it saves that rounds overlap.
 //!
 //! ```text
 //! warning: the rounds of tok do not overlap, so nothing is computed while a round communicates
@@ -16,7 +15,7 @@ use moonlet::{Placed, System};
 use moonlet_logical::{Pos, Problem};
 use moonlet_utils::text::{join, size};
 
-/// The warning, if there is something to say. `with` makes the same plan with another number.
+/// `None` if there is nothing to say. `with` makes the same plan with another number.
 pub(super) fn said(loops: bool, asked: &InTurn, made: &Made, with: impl Fn(usize) -> Result<Option<Made>, Vec<Mistake>>) -> Result<Option<Problem>, Vec<Mistake>> {
     let say = |message: String| Problem::error(Pos::NONE, message);
     let row = in_a_row(made);
@@ -48,19 +47,19 @@ pub(super) fn said(loops: bool, asked: &InTurn, made: &Made, with: impl Fn(usize
     }
 }
 
-/// How many communications of a round wait for each other, in the loop over the pieces where that is most.
+/// In the loop over the pieces where that is most.
 fn in_a_row(made: &Made) -> usize {
     let ours = |p: &&Placed| matches!(p.instr.op.kind(), Kind::Loop { rounds, .. } if rounds.name == made.round);
     made.system.program.every().into_iter().filter(ours).filter_map(|p| Some(p.turns()?.in_a_row)).max().unwrap_or(0)
 }
 
-/// The most that is used of every memory, or `None` if that is more than there is.
+/// `None` if more is used than there is.
 fn peaks(s: &System) -> Option<Vec<Peak>> {
     let r = s.verify().ok()?;
     r.violations.iter().all(|v| v.rule != Rule::ME4).then_some(r.peaks)
 }
 
-/// What is needed of the memories that more is needed of.
+/// Only the memories that more is needed of.
 fn more(now: &[Peak], then: &[Peak]) -> String {
     let changed = now.iter().zip(then).filter(|(a, b)| a.bytes != b.bytes);
     let all: Vec<String> = changed.map(|(a, b)| format!("up to {} of {} are used, and not {}", bytes(b), a.memory, bytes(a))).collect();

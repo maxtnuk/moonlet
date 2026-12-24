@@ -1,12 +1,9 @@
-//! Tables, and the numbers that point into them.
-//!
 //! Everything in the compiler has one owner, a [`Table`], and is pointed to by a number. Each kind of table has a kind of number
 //! of its own, so they cannot be mixed up. Entries are added and never removed, so a number stays valid. Numbers do not leave
 //! this crate: outside, things have names.
 
 use std::marker::PhantomData;
 
-/// The number of an entry of a [`Table`].
 pub(crate) trait Id: Copy {
     fn new(index: usize) -> Self;
     fn index(self) -> usize;

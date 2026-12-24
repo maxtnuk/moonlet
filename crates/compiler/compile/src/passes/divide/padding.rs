@@ -1,4 +1,4 @@
-//! Cells that are added so that pieces are equal: which operand needs them, and how many. They are 0 in every value (SPEC 3.3).
+//! The cells that are added are 0 in every value (SPEC 3.3).
 
 use super::Work;
 use crate::divided::{Place, Step, Value};
@@ -19,7 +19,7 @@ pub(super) fn pad(mut all: Vec<Shape>) -> Vec<Shape> {
 }
 
 impl Plan {
-    /// An axis that would be padded from `now` to `to`, but to more cells than the smallest number that can be divided (L3), and that number.
+    /// More cells than the smallest number that can be divided (L3), and that number.
     /// `flatten` can make such an axis: 4 heads of 2 cells over 3 devices are 6 heads with padding, so 12 cells and not 9.
     pub(super) fn too_long(&self, now: &Shape, to: &Shape) -> Option<(Extent, usize)> {
         now.paddings(to).iter().find_map(|(a, _)| {
@@ -33,7 +33,7 @@ impl Plan {
 }
 
 impl Work<'_> {
-    /// The value with the padding of `to`: itself if it has that already, or a copy, which is made once.
+    /// Itself if it has that padding already. A copy is made once.
     pub(super) fn padded(&mut self, v: ValueId, to: &Shape) -> ValueId {
         if self.body.values[v].shape == *to {
             return v;

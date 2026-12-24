@@ -1,7 +1,4 @@
-//! Fits a placement to a program and a topology.
-//!
-//! `names` finds what the lines name. With that, `divide`, `change` and `time` read the lines of the three kinds. When all are read, `digits` cuts the
-//! levels, and says in which order the pieces are numbered and what clashes.
+//! The digits depend on all lines together, so they are cut and ordered only when every line is read.
 
 mod change;
 mod digits;
@@ -20,10 +17,10 @@ use moonlet_logical::{near, Flat, Pos, Problem, MAX_PROBLEMS};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 impl Placement {
-    /// Checks a placement and says how every axis is divided. The second part of the result are warnings.
+    /// The second part of the result are warnings. Positions are in the text of the placement.
     ///
-    /// Nothing is chosen here: what the placement does not name is not divided, and what does not fit is an error. All mistakes
-    /// that can be found are reported, at most [`MAX_PROBLEMS`]. Positions are in the text of the placement.
+    /// Nothing is chosen here: what the placement does not name is not divided, and what does not fit is an error, of which at most [`MAX_PROBLEMS`]
+    /// are reported.
     pub fn bind(&self, flat: &Flat, topology: &Topology) -> Result<(Plan, Vec<Problem>), Vec<Problem>> {
         let mut b = Binder::new(self, flat, topology).map_err(|p| vec![p])?;
         b.divide_all();
@@ -52,27 +49,24 @@ impl Placement {
     }
 }
 
-/// What a line divides, before the digits are known.
-///
-/// A piece is that of some of the devices of some levels. The levels together number the devices they distinguish from 0, and the inner
-/// level counts least. The piece is `number / step % pieces`.
+/// Before the digits are known. The levels together number the devices they distinguish from 0, and the inner level counts least. A device has
+/// piece `number / step % pieces`.
 #[derive(Clone)]
 struct Pieces {
     axis: AxisId,
-    /// Only in this input of the first function.
+    /// `None`: in all values.
     input: Option<ValueId>,
     levels: Vec<LevelId>,
     step: usize,
     pieces: usize,
     padded: Option<usize>,
-    /// The sizes of the blocks if it is the axis of the layers.
+    /// Only of the axis of the layers.
     blocks: Option<Vec<usize>>,
     pos: Pos,
     /// Where the line begins.
     line: Pos,
 }
 
-/// An axis that gets a part of the devices of a line.
 struct Share {
     axis: AxisId,
     size: usize,
@@ -82,21 +76,21 @@ struct Share {
 
 struct Binder<'a> {
     placement: &'a Placement,
-    /// The function that is placed, and those that it repeats.
+    /// The function that is placed comes first.
     reached: Vec<&'a FlatFunction>,
     topology: &'a Topology,
     plan: Plan,
     axis_ids: HashMap<&'a str, AxisId>,
     /// Of the axes whose size is known only when the program starts.
     bounds: HashMap<&'a str, usize>,
-    /// Axes that a function is repeated over, or was before the layers were written out.
+    /// Also if the layers were written out.
     layer_axes: BTreeSet<AxisId>,
     divided: Vec<Pieces>,
-    /// Where a level is cut: the number of its devices inside of the cut, and the line that says so.
+    /// (level, devices inside of the cut, line that says so)
     cuts: Vec<(LevelId, usize, Pos)>,
     errors: Vec<Problem>,
     warnings: Vec<Problem>,
-    /// The new pieces of each of the plan's changes, before the digits are known.
+    /// For each of the plan's changes.
     changed: Vec<Option<Pieces>>,
 }
 
@@ -135,7 +129,6 @@ impl<'a> Binder<'a> {
         Ok(b)
     }
 
-    /// Fills the tables of axes and functions.
     fn program(&mut self, flat: &'a Flat) -> Result<(), Problem> {
         let sizes: HashMap<&str, usize> = flat.sizes.iter().map(|(a, n)| (a.as_str(), *n)).collect();
         for f in self.reached.clone() {

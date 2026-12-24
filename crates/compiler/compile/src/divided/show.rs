@@ -1,5 +1,3 @@
-//! A divided program as a text for people.
-
 use super::{Argument, Body, Divided, Gathering, Repeat, Returned, Run, Step, Why};
 use crate::plan::links::Stage;
 use crate::plan::shape::Extent;
@@ -13,12 +11,12 @@ fn layers_from(first: usize, count: usize) -> String {
     if count == 1 { format!("layer {first}") } else { format!("layers {first} to {}", first + count - 1) }
 }
 
-/// The axes of a type that are divided, by name, and over what.
+/// Axis → over what.
 fn divisions(ty: &Type) -> BTreeMap<String, String> {
     ty.axes.iter().filter(|a| !a.split.is_empty()).map(|a| (a.name.to_string(), join(&a.split, "·"))).collect()
 }
 
-/// `x[tok, hidden/chip]` says how an operand is read; here is the same as a table.
+/// `x[tok, hidden/chip]` → `{hidden: chip}`
 fn read_as(x: &Operand) -> BTreeMap<String, String> {
     x.axes.iter().filter(|a| !a.split.is_empty()).map(|a| (a.name.to_string(), join(&a.split, "·"))).collect()
 }
@@ -47,16 +45,14 @@ impl Display for Divided {
     }
 }
 
-/// What the lines at the end explain.
 #[derive(Default)]
 struct Told {
-    /// The rules of the instructions, by their names.
+    /// By the names of the instructions.
     rules: BTreeMap<String, String>,
-    /// The levels that something is sent or added up over.
+    /// Those that something is sent or added up over.
     levels: BTreeSet<LevelId>,
 }
 
-/// One function.
 struct Part<'a> {
     ir: &'a Divided,
     b: &'a Body,
@@ -81,7 +77,6 @@ impl Part<'_> {
         &self.ir.plan.levels[l].name
     }
 
-    /// Which devices have a value, and why.
     fn place(&self, v: ValueId, f: &mut Formatter) -> fmt::Result {
         let p = self.b.values[v].place;
         let on = p.group.map_or("on all devices".to_string(), |g| format!("on {}", self.ir.plan.group_name(g)));
@@ -232,7 +227,7 @@ impl Part<'_> {
         Ok(())
     }
 
-    /// How a partial sum is added up. `gone`: the axes that are summed away.
+    /// `gone`: the axes that are summed away.
     fn reduction(&self, gone: &str, partial: &[DigitId], told: &mut Told, f: &mut Formatter) -> fmt::Result {
         let plan = &self.ir.plan;
         let order = self.ir.links.reduction(plan, partial).map_err(|_| fmt::Error)?;
@@ -251,7 +246,6 @@ impl Part<'_> {
         Ok(())
     }
 
-    /// What is sent besides the results of layers, and how the results become whole.
     fn end(&self, told: &mut Told, f: &mut Formatter) -> fmt::Result {
         let (b, plan) = (self.b, &self.ir.plan);
         for s in b.sends.iter().filter(|s| s.layer.is_none()) {
@@ -276,7 +270,7 @@ impl Part<'_> {
     }
 }
 
-/// Why the result has a piece of the axis `a` over `d`. `from` says how the operands are read.
+/// `from` says how the operands are read.
 fn stays(from: &[(String, BTreeMap<String, String>)], a: &str, d: &str) -> String {
     if let Some((n, _)) = from.iter().find(|(_, x)| x.get(a).is_some_and(|y| y == d)) {
         return format!("{a} stays divided over {d}, as in {n}");

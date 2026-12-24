@@ -35,18 +35,12 @@
 //!
 //! # What is decided here
 //!
-//! The placement speaks only of layers. The rest follows from who reads what:
-//!
-//! - what belongs to a layer is where the layer is;
-//! - what is computed from such values is where they are;
-//! - what comes before them is where it is read, or on all devices if several groups read it, and what is gathered of it is there too;
-//! - what a group reads and does not have is sent to it, once.
+//! The placement speaks only of layers. What belongs to a layer, or is computed from that, is where the layer is. What comes before is where it is
+//! read, or on all devices if several groups read it. What a group reads and does not have is sent to it, once.
 //!
 //! # What is not decided here
 //!
-//! - Which layers a group has: the placement says it, and [`crate::Placement::bind`] makes the blocks.
-//! - What a device has of the axes of a value: `divide`.
-//! - The `send` instructions, with their links: `lower`.
+//! - Which layers a group has: the placement. The `send` instructions, with their links: `lower`.
 
 use crate::divided::{Argument, Body, Divided, Place, Repeat, Send, Step, Why, TOP};
 use crate::error::Mistake;
@@ -56,7 +50,6 @@ use crate::plan::table::{LevelId, ValueId};
 use moonlet_logical::MAX_PROBLEMS;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-/// See [`Place`] and [`Send`].
 pub(crate) fn run(_: &Context, mut ir: Divided) -> Outcome<Divided> {
     let Some(layers) = &ir.plan.layers else { return Ok((ir, vec![])) };
     let mut l = Locator::new(&ir);
@@ -78,22 +71,19 @@ pub(crate) fn run(_: &Context, mut ir: Divided) -> Outcome<Divided> {
 }
 
 impl Place {
-    /// Where layer `l` is.
     fn of_layer(plan: &Plan, l: usize) -> Place {
         Place { group: plan.group(l), why: Why::Layer(l) }
     }
 }
 
-/// Finds the places of the values of the function that is placed.
 struct Locator<'a> {
     ir: &'a Divided,
-    /// Those that are known.
     places: BTreeMap<ValueId, Place>,
     problems: Vec<Mistake>,
 }
 
 impl<'a> Locator<'a> {
-    /// Knows the inputs that belong to one layer, because the layers were written out one by one.
+    /// Some inputs belong to one layer already, because the layers were written out one by one.
     fn new(ir: &'a Divided) -> Locator<'a> {
         let inputs = &ir.plan.functions[TOP].values;
         let layer = |v: ValueId| inputs[v].entries.iter().find(|(a, _)| ir.plan.divides_layers(*a)).map(|(_, l)| *l);
@@ -101,7 +91,6 @@ impl<'a> Locator<'a> {
         Locator { ir, places, problems: vec![] }
     }
 
-    /// What is computed in a layer, or from what only some devices have.
     fn forwards(&mut self) {
         let (ir, plan) = (self.ir, &self.ir.plan);
         for (k, s) in ir.bodies[TOP].steps.iter().enumerate() {
@@ -123,7 +112,7 @@ impl<'a> Locator<'a> {
         }
     }
 
-    /// The groups that have what a step reads, and the first such value of each.
+    /// By group, the first value that the step reads from it.
     fn groups_read(&self, step: &Step) -> BTreeMap<usize, ValueId> {
         let mut found = BTreeMap::new();
         for r in self.ir.plan.reads(step, None) {
@@ -134,7 +123,6 @@ impl<'a> Locator<'a> {
         found
     }
 
-    /// Step number `step` needs values of several groups.
     fn several(&self, step: usize, found: &BTreeMap<usize, ValueId>) -> Mistake {
         let ir = self.ir;
         let all: Vec<String> = found.iter().map(|(g, v)| format!("{} is on {}", ir.bodies[TOP].values[*v].name, ir.plan.group_name(*g))).collect();
@@ -143,7 +131,6 @@ impl<'a> Locator<'a> {
         Mistake::at(&s.site, message).help("do it inside of a layer, or do not divide the layers")
     }
 
-    /// The others are where they are read.
     fn backwards(&mut self) {
         let (body, plan) = (&self.ir.bodies[TOP], &self.ir.plan);
         // the groups that read a value. `None`: all devices
@@ -176,7 +163,7 @@ impl<'a> Locator<'a> {
         }
     }
 
-    /// What a group reads and only another one has: once for each group, in the order in which it is read.
+    /// Once for each group, in the order in which it is read.
     fn sends(&mut self) -> Vec<Send> {
         let (ir, plan) = (self.ir, &self.ir.plan);
         let mut all = vec![];
@@ -201,7 +188,7 @@ impl<'a> Locator<'a> {
 }
 
 impl Body {
-    /// Where values have to be that are made together and that no layer says anything about. `readers`: the groups that read each value.
+    /// Of values that are made together and that no layer says anything about. `readers`: the groups that read each value.
     fn needed(&self, readers: &BTreeMap<ValueId, BTreeSet<Option<usize>>>, all: &[ValueId]) -> Place {
         if self.returned.iter().any(|r| all.contains(&r.value)) {
             return Place { group: None, why: Why::Returned };
@@ -215,18 +202,16 @@ impl Body {
     }
 }
 
-/// One value that a step reads.
 struct Read {
     value: ValueId,
     /// The value is a repeat, and this is the result of one of its layers. `None` for the last one.
     layer: Option<usize>,
-    /// The group that reads it. `None`: all devices.
+    /// `None`: all devices.
     by: Option<usize>,
 }
 
 impl Plan {
-    /// All that a step reads, in the order in which its instructions do. `group` computes the step, if it is not a repeat of divided
-    /// layers.
+    /// In the order in which the instructions read. `group` computes the step, if it is not a repeat of divided layers.
     fn reads(&self, step: &Step, group: Option<usize>) -> Vec<Read> {
         let read = |value: ValueId| Read { value, layer: None, by: group };
         match step {

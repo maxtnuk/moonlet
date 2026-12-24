@@ -1,17 +1,15 @@
-//! The order of the lines, and what each of them waits for.
-//!
-//! No times are known here, so the order is a simple one: a piece moves on by one communication in every turn. While the first piece is on its
-//! way for the second time, the second one is on its way for the first time, and the device computes the third one. So a device has something
-//! to do while it waits, and only about as many pieces are begun as there are communications on the way of one.
+//! No times are known here, so the order is a simple one: a piece moves on by one communication in every turn. While piece 0 is on its way for the
+//! second time, piece 1 is for the first time, and the device computes piece 2. So it has something to do while it waits, and only about as many
+//! pieces are begun as there are communications on the way of one.
 
 use moonlet::{InstrRef, Placed, ValueName};
 use std::collections::HashMap;
 
-/// When a line is done, the first number counting most.
+/// The first number counts most.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub(super) struct Key {
     pub(super) level: usize,
-    /// For a line that is done once: whether it comes after the pieces of its level.
+    /// Of a line that is done once: it comes after the pieces of its level.
     pub(super) late: bool,
     /// The number of the piece, and of the communications that it went through.
     pub(super) turn: usize,
@@ -38,7 +36,7 @@ impl Lines {
         self.0.push((when, line));
     }
 
-    /// The lines in their order. Each waits for those that make what it reads. `returns` are the values that are read after them.
+    /// `returns` are the values that are read after the lines.
     pub(super) fn arranged(self, returns: &[&ValueName]) -> Vec<Placed> {
         let (when, mut lines): (Vec<When>, Vec<Placed>) = self.0.into_iter().unzip();
         let makers: HashMap<ValueName, usize> = lines.iter().enumerate().flat_map(|(k, p)| p.instr.outs().map(move |o| (o.name.clone(), k))).collect();
@@ -80,7 +78,7 @@ struct Order<'a> {
 }
 
 impl Order<'_> {
-    /// A line, and first those that it needs. Not with calls, because a chain can be as long as the program.
+    /// After those that it needs. Not with calls, because a chain can be as long as the program.
     fn take(&mut self, k: usize) {
         let mut open = vec![(k, 0)];
         while let Some((k, next)) = open.pop() {

@@ -9,12 +9,11 @@
 //! | `lower` | divided IR | plan | Writes the instructions, with their names, links and order. |
 //! | `time` | plan | plan | Computes an axis in pieces, one after the other, if the placement asks for it. |
 //!
-//! There is no pass for reading the placement: [`crate::Placement::bind`] makes a [`crate::Plan`] of it, which is no program, and `divide` begins
-//! with that. Padding is a part of `divide`, because an instruction can only be asked about pieces that have it already.
+//! [`crate::Placement::bind`] reads the placement, and `divide` begins with what it gives. Padding is a part of `divide`, because an instruction can
+//! only be asked about pieces that have it already. No pass uses another one: what they share is in [`crate::Divided`] and [`crate::Plan`].
+//! `examples` tests the blocks below; `…` stands for lines that are left out.
 //!
 //! # A small program in every step
-//!
-//! The two texts and the topology that a compilation starts with, here two chips that divide the inner axis of an mlp:
 //!
 //! ```text
 //! # mlp: model
@@ -33,8 +32,6 @@
 //!   chip: ffn
 //! ```
 //!
-//! `moonlet_logical::flatten` writes out calls and sizes:
-//!
 //! ```text
 //! # mlp after flatten
 //! mlp(x : {tok:8, hidden:6} f32, up : {hidden:6, ffn:16} f32, down : {ffn:16, hidden:6} f32):
@@ -42,8 +39,6 @@
 //!   mlp = h ·[ffn] down
 //!   return mlp
 //! ```
-//!
-//! `divide` finds that a chip has a piece of `h`, and only a part of the sum `mlp`:
 //!
 //! ```text
 //! # mlp after divide
@@ -54,8 +49,6 @@
 //!       matmul h[tok, ffn/chip], down[ffn/chip, hidden] contract=ffn
 //!       ffn is summed away but divided, so each device has a part of the sum (+chip): all_reduce over chip
 //! ```
-//!
-//! There are no layers, so `locate` and `loops` change nothing. `lower` writes the system:
 //!
 //! ```text
 //! # mlp after lower
@@ -70,8 +63,6 @@
 //! ```
 //!
 //! # A program with layers
-//!
-//! `locate` and `loops` show what they do with this one, whose layers are divided over two nodes. Loops are asked for.
 //!
 //! ```text
 //! # stack: model
@@ -94,8 +85,6 @@
 //! ```
 //!
 //! # A program whose layers have to be a loop
-//!
-//! Each layer looks up an entry of a value that is computed, and gives one value of a result.
 //!
 //! ```text
 //! # tokens: model
@@ -138,8 +127,6 @@
 //!
 //! # A program that is computed in pieces
 //!
-//! It is the first one, with another line in the placement.
-//!
 //! ```text
 //! # turns: model
 //! turns(x : {tok:8, hidden:6}, up : {hidden, ffn:16}, down : {ffn, hidden}):
@@ -157,12 +144,6 @@
 //!   chip: ffn
 //!   time: tok:2
 //! ```
-//!
-//! # How the modules fit together
-//!
-//! Each pass is a module, and none uses another one. What they share is outside: [`crate::Divided`] is the IR between them, and
-//! [`crate::Plan`] says what the placement asks for. `testing` has the small programs of the unit tests. `examples` tests the texts in
-//! these comments: a block that begins with `# <program> after <pass>` is in what the pass gives, and `…` stands for lines that are left out.
 
 pub(crate) mod conditions;
 pub(crate) mod divide;

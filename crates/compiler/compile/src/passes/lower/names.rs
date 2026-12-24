@@ -1,10 +1,8 @@
-//! The names of instructions and values.
-
 use crate::divided::Value;
 use crate::plan::shape::local;
 use moonlet::{Name, ValueName};
 
-/// What an instruction is called: `m1` is the first product.
+/// `m1` is the first product.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Series {
     Load,
@@ -44,7 +42,7 @@ pub(super) fn named(name: &Name, suffix: Option<&str>) -> ValueName {
 }
 
 impl Value {
-    /// A value on its way: `y.p` is a partial sum, `y.s` is gathered later, and `y.ss.p` is a partial sum of what `y` is computed from.
+    /// `y.p` is a partial sum, `y.s` is gathered later, and `y.ss.p` is a partial sum of what `y` is computed from.
     pub(super) fn named(&self, suffix: Option<&str>) -> ValueName {
         let mut name = named(&self.name, suffix);
         name.suffix.splice(0..0, self.suffix.clone());

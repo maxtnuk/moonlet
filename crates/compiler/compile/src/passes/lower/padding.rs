@@ -1,12 +1,9 @@
-//! Padding as instructions: one for each axis.
-
 use super::names::PADDED;
 use crate::plan::Plan;
 use crate::plan::shape::Shape;
 use crate::plan::table::AxisId;
 use moonlet::{Attr, Size, Type};
 
-/// One axis that gets padding.
 pub(super) struct Padding {
     pub(super) attrs: Vec<Attr>,
     /// Of the name of the result.
@@ -15,7 +12,7 @@ pub(super) struct Padding {
 }
 
 impl Plan {
-    /// What leads from a value to its padded copy, which has the name `<value>.<suffix>`: one instruction for each axis.
+    /// One instruction for each axis. The last one makes `<value>.<suffix>`.
     pub(super) fn paddings(&self, from: &Shape, to: &Shape, suffix: &str) -> Vec<Padding> {
         let steps = from.paddings(to);
         let last = steps.len();

@@ -22,19 +22,16 @@
 //!       layer 2: written as loop 2
 //! ```
 //!
-//! If [`Context::loops`] is not set, it changes nothing but what the model itself asks for:
-//! [`Compute::Loop`](moonlet_logical::flat::Compute::Loop).
+//! Without [`Context::loops`] only what the model itself asks for is a loop: [`Compute::Loop`](moonlet_logical::flat::Compute::Loop).
 //!
 //! # What is decided here
 //!
-//! - Which layers are one loop: those that follow each other on the same devices.
-//! - Whether the layers of a repeat can be loops at all. If not, they are written one by one, and a warning says why.
+//! - Which layers are one loop: those that follow each other on the same devices. If they cannot be loops, a warning says why.
 //!
 //! # What is not decided here
 //!
-//! - Which devices compute a layer: `locate`, which has to run before.
-//! - The lines of a loop: `lower`. This pass comes before it because the system IR no longer says which lines are a layer, and because
-//!   400 layers would be written only to be put together again.
+//! - Which devices compute a layer: `locate`. The lines of a loop: `lower`, which comes after this because the system IR no longer says which lines
+//!   are a layer, and 400 layers would be written only to be put together again.
 
 use crate::divided::{Divided, Run, Step, TOP};
 use crate::error::Mistake;
@@ -42,7 +39,6 @@ use crate::pass::{Context, Outcome};
 use crate::plan::table::{Id, ValueId};
 use moonlet_logical::{Pos, Problem};
 
-/// See [`Run`].
 pub(crate) fn run(cx: &Context, mut ir: Divided) -> Outcome<Divided> {
     let (mut warnings, mut problems) = (vec![], vec![]);
     let mut number = 0;
@@ -70,7 +66,6 @@ pub(crate) fn run(cx: &Context, mut ir: Divided) -> Outcome<Divided> {
 }
 
 impl Divided {
-    /// Why the layers of step number `step` cannot be a loop.
     fn one_by_one(&self, step: usize) -> Option<&'static str> {
         let Step::Repeat(r) = &self.bodies[TOP].steps[step] else { return None };
         let inputs = self.plan.functions[r.function].values.ids().count();
@@ -88,7 +83,7 @@ impl Divided {
     }
 }
 
-/// Layers that follow each other in the same group are one loop. `number` counts the loops of the program.
+/// `[0, 0, 1]` → 2 loops. `number` counts the loops of the program.
 fn runs(groups: &[Option<usize>], number: &mut usize) -> Vec<Run> {
     let mut all: Vec<Run> = vec![];
     for (l, group) in groups.iter().enumerate() {

@@ -1,5 +1,3 @@
-//! The order in which passes run.
-
 use super::ir::sealed::Sealed;
 use super::{from_fn, Context, Ir, Kind, Outcome, Pass, Stage};
 use crate::divided::Gathered;
@@ -8,7 +6,6 @@ use crate::passes::{conditions, divide, locate, loops, lower, time};
 use moonlet_logical::Problem;
 use std::time::{Duration, Instant};
 
-/// A [`Pass`] of any type.
 trait AnyPass: Send + Sync {
     fn info(&self) -> PassInfo;
     /// `None` if it is given the wrong kind.
@@ -25,7 +22,6 @@ impl<P: Pass> AnyPass for P {
     }
 }
 
-/// What a pass is called, and what it does to the kind of IR.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PassInfo {
     pub name: String,
@@ -33,25 +29,23 @@ pub struct PassInfo {
     pub to: Kind,
 }
 
-/// Passes in the order in which they run. Each reads what the one before it makes.
+/// Each pass reads what the one before it makes.
 #[derive(Default)]
 pub struct Pipeline {
     passes: Vec<Box<dyn AnyPass>>,
 }
 
-/// What [`Pipeline::run`] gives.
 #[derive(Debug, Clone)]
 pub struct Done {
     pub ir: Ir,
     pub warnings: Vec<Problem>,
     /// What the compiler gathers in the middle of the program, which the placement does not say.
     pub gathers: Vec<Gathered>,
-    /// The time of every pass that ran, without checking its result.
+    /// Without the time for checking the results.
     pub times: Vec<(String, Duration)>,
 }
 
 impl Pipeline {
-    /// No passes yet.
     pub fn new() -> Pipeline {
         Pipeline::default()
     }
@@ -106,17 +100,15 @@ impl Pipeline {
         self.passes.iter().map(|p| p.info()).collect()
     }
 
-    /// Adds a pass at the end. An error if it does not read what the last one makes.
+    /// An error if it does not read what the last one makes.
     pub fn push<P: Pass + 'static>(&mut self, pass: P) -> Result<(), PipelineError> {
         self.insert(self.passes.len(), pass)
     }
 
-    /// Adds a pass directly after another one.
     pub fn insert_after<P: Pass + 'static>(&mut self, name: &str, pass: P) -> Result<(), PipelineError> {
         self.insert(self.position(name)? + 1, pass)
     }
 
-    /// Adds a pass directly before another one.
     pub fn insert_before<P: Pass + 'static>(&mut self, name: &str, pass: P) -> Result<(), PipelineError> {
         self.insert(self.position(name)?, pass)
     }
@@ -141,12 +133,12 @@ impl Pipeline {
         Ok(())
     }
 
-    /// Runs all passes, or those up to `last`.
+    /// All passes, or those up to `last`.
     pub fn run(&self, cx: &Context, ir: impl Stage, last: Option<&str>) -> Result<Done, Failure> {
         self.watch(cx, ir, last, &mut |_, _| ())
     }
 
-    /// Like [`Pipeline::run`]. `see` gets the name of every pass and what it made, also if that is wrong.
+    /// `see` gets the name of every pass and what it made, also if that is wrong.
     pub fn watch(&self, cx: &Context, ir: impl Stage, last: Option<&str>, see: &mut dyn FnMut(&str, &Ir)) -> Result<Done, Failure> {
         let end = last.map_or(Ok(self.passes.len()), |n| self.position(n).map(|k| k + 1))?;
         ir.verify_in(cx).map_err(|what| Failure::Wrong { pass: "the input".to_string(), what })?;

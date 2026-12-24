@@ -1,4 +1,4 @@
-//! Tests the texts in the comments of the passes, so that they stay true: see the end of [`crate::passes`].
+//! So that the texts in the comments of the passes stay true: see the end of [`crate::passes`].
 
 use crate::Context;
 use crate::pass::Pipeline;
@@ -7,14 +7,14 @@ use test_case::test_case;
 
 const OVERVIEW: &str = include_str!("mod.rs");
 
-/// The text blocks of a comment at the top of a file: the first line without its `#`, and the others.
+/// (first line without its `#`, the others) of the text blocks at the top of a file.
 fn blocks(file: &str) -> Vec<(String, String)> {
     let doc: String = file.lines().map_while(|l| l.strip_prefix("//!")).map(|l| format!("{}\n", l.strip_prefix(' ').unwrap_or(l))).collect();
     let all = doc.split("```text\n").skip(1).map(|b| b.split("```").next().unwrap());
     all.map(|b| b.split_once('\n').unwrap()).map(|(head, rest)| (head.strip_prefix("# ").expect("a line that says what it is").to_string(), rest.to_string())).collect()
 }
 
-/// What a program is after `pass`, with loops unless it ends in `, without loops`.
+/// With loops unless `pass` ends in `, without loops`.
 fn after(program: &str, pass: &str) -> String {
     let (pass, loops) = pass.strip_suffix(", without loops").map_or((pass, true), |p| (p, false));
     let part = |what: &str| blocks(OVERVIEW).into_iter().find(|(h, _)| *h == format!("{program}: {what}")).unwrap_or_else(|| panic!("no {what} of {program}")).1;
@@ -27,7 +27,7 @@ fn after(program: &str, pass: &str) -> String {
     Pipeline::standard().run(&cx, flat, Some(pass)).unwrap().ir.to_string()
 }
 
-/// Whether whole lines of `text` are `block`, in this order. `…` stands for any lines.
+/// Only whole lines count. `…` stands for any lines.
 fn shows(text: &str, block: &str) -> bool {
     let text = format!("\n{text}\n");
     let mut rest = &text[..];
@@ -69,7 +69,6 @@ fn tables() {
     }
 }
 
-/// Every pass says the same things in the same order.
 #[test_case(include_str!("conditions.rs"); "conditions")]
 #[test_case(include_str!("divide/mod.rs"); "divide")]
 #[test_case(include_str!("locate.rs"); "locate")]

@@ -1,8 +1,3 @@
-//! The IR between the model and the system: the steps of the model, what every device has of each value, and why.
-//!
-//! The types are here. `check` says whether they fit together, `show` writes them for people, and `gathers` what is gathered without a line
-//! of the placement.
-
 mod check;
 mod gathers;
 mod show;
@@ -26,7 +21,6 @@ pub(crate) const TOP: FunctionId = FunctionId::FIRST;
 /// [`Divided::values`]; to change a program, work on [`crate::Flat`] or [`moonlet::System`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct Divided {
-    /// The program that it was made from.
     pub(crate) model: Flat,
     pub(crate) plan: Plan,
     pub(crate) links: Links,
@@ -38,34 +32,30 @@ pub struct Divided {
 pub(crate) struct Body {
     pub(crate) values: Table<ValueId, Value>,
     pub(crate) steps: Vec<Step>,
-    /// The step of the model that each step comes from, by its number in the function. See [`Divided::origin`].
+    /// By its number in the function of the model. See [`Divided::origin`].
     pub(crate) origins: Vec<usize>,
     /// In the order of the model. Those that a repeated function gives to the next layer are the first.
     pub(crate) returned: Vec<Returned>,
-    /// What one group of devices gives to another one. Only in the function that is placed.
+    /// Only in the function that is placed.
     pub(crate) sends: Vec<Send>,
 }
 
-/// A returned value, and how it becomes whole at the end.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Returned {
     pub(crate) value: ValueId,
     pub(crate) how: Gathering,
-    /// What its last form is called.
     pub(crate) name: ValueName,
 }
 
-/// How every device gets all of an axis that it has a piece of.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Gathering {
     /// The levels over which axes are gathered, in this order.
     pub(crate) levels: Vec<(LevelId, AxisId)>,
-    /// Axes whose padding is removed after that.
+    /// After that.
     pub(crate) trimmed: Vec<AxisId>,
 }
 
 impl Gathering {
-    /// What a device has of a value after that.
     pub(crate) fn after(&self, had: &Shape) -> Shape {
         let gone = |a: &AxisId| self.levels.iter().any(|(_, x)| x == a) || self.trimmed.contains(a);
         let axis = |x: &Extent| if gone(&x.axis) { Extent { axis: x.axis, digits: vec![], padded: None } } else { x.clone() };
@@ -77,7 +67,6 @@ impl Gathering {
     }
 }
 
-/// A value, and two groups of devices that have different layers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Send {
     pub(crate) value: ValueId,
@@ -87,10 +76,10 @@ pub(crate) struct Send {
     pub(crate) to: usize,
 }
 
-/// The devices that have a value, if layers are divided. In a repeated function it says nothing: there they are those of the layer.
+/// Only if layers are divided. In a repeated function it says nothing: there they are those of the layer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct Place {
-    /// Those with these layers. `None`: all devices.
+    /// `None`: all devices.
     pub(crate) group: Option<usize>,
     pub(crate) why: Why,
 }
@@ -124,12 +113,12 @@ pub(crate) struct Value {
 }
 
 impl Body {
-    /// How a value becomes whole at the end, if it is returned and is not whole before that.
+    /// `None` if it is not returned, or is whole before that.
     pub(crate) fn made_whole(&self, v: ValueId) -> Option<&Gathering> {
         self.returned.iter().find(|r| r.value == v).map(|r| &r.how).filter(|how| !how.is_empty())
     }
 
-    /// Which of the first `inputs` values are read, by their number, in the order in which that happens.
+    /// By their number, in the order in which they are read.
     pub(crate) fn uses(&self, inputs: usize) -> Vec<usize> {
         let mut all: Vec<usize> = vec![];
         let read = self.steps.iter().flat_map(|s| match s {
@@ -148,38 +137,35 @@ impl Body {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Step {
-    /// Makes a copy with padding, of which a device takes its piece. It needs no communication.
+    /// A device takes its piece of the copy. It needs no communication.
     Pad { from: ValueId, makes: ValueId },
-    /// Makes a copy with all of some axes that are divided, or a larger piece: because a line of the placement asks for it, which is
-    /// this one of [`Plan::changes`], or because an instruction cannot read the pieces.
+    /// Also of only some levels. `asked`: the one of [`Plan::changes`] that says so. `None`: an instruction cannot read the pieces.
     Gather { from: ValueId, makes: ValueId, how: Gathering, asked: Option<usize> },
     Compute {
-        /// The line of the system IR, with the names that the values have in this function.
+        /// With the names that the values have in this function.
         op: Op,
-        /// The operands.
         reads: Vec<ValueId>,
-        /// The results, and the digits over which each is a partial sum before it is reduced.
+        /// With the digits over which each is a partial sum before it is reduced.
         makes: Vec<(ValueId, Vec<DigitId>)>,
-        /// It is the first part of this instruction, which needs an axis whole that is divided.
+        /// The instruction that this is the first part of, because it needs an axis whole that is divided.
         part_of: Option<Name>,
     },
     Repeat(Repeat),
 }
 
-/// Every layer of `axis` calls the function with the results of the one before.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Repeat {
     pub(crate) function: FunctionId,
     pub(crate) axis: AxisId,
     pub(crate) layers: usize,
-    /// What the first layer gets.
+    /// For the first layer.
     pub(crate) first: Vec<ValueId>,
     pub(crate) others: Vec<Argument>,
-    /// The inputs that a layer reads, by their number, in this order.
+    /// By the number of the input, in this order.
     pub(crate) uses: Vec<usize>,
-    /// What the last layer gives, as many as `first`.
+    /// Of the last layer, as many as `first`.
     pub(crate) makes: Vec<ValueId>,
-    /// The other results of the function that something reads, by their number among all that it returns: a tensor with those of all layers.
+    /// Results with the values of all layers, by their number among all that the function returns.
     pub(crate) joined: Vec<(usize, ValueId)>,
     /// The model asks for a loop: [`Compute::Loop`](moonlet_logical::flat::Compute::Loop). It cannot be written one by one.
     pub(crate) always: bool,
@@ -188,33 +174,29 @@ pub(crate) struct Repeat {
 }
 
 impl Repeat {
-    /// All results.
     pub(crate) fn results(&self) -> impl Iterator<Item = ValueId> {
         self.makes.iter().copied().chain(self.joined.iter().map(|(_, v)| *v))
     }
 
-    /// What the function gets as its input number `k`: a value that goes from layer to layer, by its number, or another one.
+    /// `Ok`: the number of the value that goes from layer to layer.
     pub(crate) fn given(&self, k: usize) -> Result<usize, Argument> {
         k.checked_sub(self.first.len()).map_or(Ok(k), |k| Err(self.others[k]))
     }
 
-    /// Whether a layer has to know its number: to read its entry of a value, or to say which part of a result it makes.
+    /// To read its entry of a value, or to say which part of a result it makes.
     pub(crate) fn counts(&self) -> bool {
         !self.joined.is_empty() || self.others.iter().any(|a| matches!(a, Argument::Lookup(_)))
     }
 
-    /// The inputs of which every layer reads an entry of its own.
     pub(crate) fn entries(&self) -> impl Iterator<Item = ValueId> {
         self.others.iter().filter_map(|a| if let Argument::Entry(v) = a { Some(*v) } else { None })
     }
 
-    /// Whether every layer reads an entry of its own of this input.
     pub(crate) fn has_entry(&self, v: ValueId) -> bool {
         self.others.contains(&Argument::Entry(v))
     }
 }
 
-/// Layers that follow each other on the same devices: one loop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Run {
     pub(crate) first: usize,
@@ -224,7 +206,6 @@ pub(crate) struct Run {
     pub(crate) number: usize,
 }
 
-/// What the layers read beyond the value that they pass on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Argument {
     /// All of them the same.
@@ -244,7 +225,6 @@ impl Argument {
 }
 
 impl Step {
-    /// What `v` is a copy of, if this makes it with padding or gathers it.
     pub(crate) fn copied(&self, v: ValueId) -> Option<ValueId> {
         match self {
             Step::Pad { from, makes } | Step::Gather { from, makes, .. } if *makes == v => Some(*from),
@@ -252,7 +232,6 @@ impl Step {
         }
     }
 
-    /// The results, which are made together and by the same devices.
     pub(crate) fn makes(&self) -> Vec<ValueId> {
         match self {
             Step::Pad { makes, .. } | Step::Gather { makes, .. } => vec![*makes],
@@ -263,7 +242,6 @@ impl Step {
 }
 
 impl Divided {
-    /// The placement that it follows.
     pub fn plan(&self) -> &Plan {
         &self.plan
     }
@@ -280,19 +258,17 @@ impl Divided {
         Type { owner: self.plan.owner(v.place.group), ..self.plan.shape_type(&v.shape) }
     }
 
-    /// The function of the model that a body was made from.
     pub(crate) fn function(&self, f: FunctionId) -> &FlatFunction {
         let name = &self.plan.functions[f].name;
         self.model.functions.iter().find(|m| m.name == *name).expect("the plan has functions of this program")
     }
 
-    /// The computation of the model that a step comes from. Padding and gathering come from the one that needs it.
+    /// Padding and gathering come from the step that needs it.
     pub(crate) fn origin(&self, f: FunctionId, step: usize) -> &flat::Step {
         &self.function(f).steps[self.bodies[f].origins[step]]
     }
 
-    /// The layer that a step belongs to, see [`Plan::layer`]. Copies with padding, or with all of an axis, belong to
-    /// none: steps of other layers can read them too.
+    /// See [`Plan::layer`]. `None` for copies with padding, or with all of an axis: steps of other layers can read them too.
     pub(crate) fn layer(&self, f: FunctionId, step: usize) -> Option<usize> {
         if let Step::Pad { .. } | Step::Gather { .. } = self.bodies[f].steps[step] {
             return None;
@@ -300,35 +276,32 @@ impl Divided {
         self.plan.layer(self.origin(f, step))
     }
 
-    /// The group of devices for each layer of a repeat in the function that is placed.
     pub(crate) fn groups(&self, r: &Repeat) -> Vec<Option<usize>> {
         (0..r.layers).map(|l| self.group(r, l)).collect()
     }
 
-    /// The group of devices that computes a layer of a repeat in the function that is placed.
     pub(crate) fn group(&self, r: &Repeat, layer: usize) -> Option<usize> {
         if self.plan.divides_layers(r.axis) { self.plan.group(layer) } else { self.bodies[TOP].values[r.makes[0]].place.group }
     }
 
-    /// The repeats in the function that is placed. No other one has any.
+    /// No other function has any.
     pub(crate) fn repeats(&self) -> impl Iterator<Item = &Repeat> {
         self.bodies[TOP].steps.iter().filter_map(|s| if let Step::Repeat(r) = s { Some(r) } else { None })
     }
 
-    /// The group that loads an input, or its entry for a layer, which is where the layer is.
+    /// An entry is loaded where its layer is.
     pub(crate) fn loaded_by(&self, v: ValueId, layer: Option<usize>) -> Option<usize> {
         let divided = self.stack(v).is_some_and(|axis| self.plan.divides_layers(axis));
         layer.filter(|_| divided).map_or(self.bodies[TOP].values[v].place.group, |l| self.plan.group(l))
     }
 
-    /// The inputs that are an entry of another one, of which each layer of a repeat reads its own: the other one, and the layer. Both have the same file.
+    /// Entry of an input → (that input, layer), if a repeat reads all of them. Both have the same file.
     pub(crate) fn in_stacks(&self) -> HashMap<ValueId, (ValueId, usize)> {
         let values = &self.plan.functions[TOP].values;
         let stacks: HashMap<&str, ValueId> = self.repeats().flat_map(|r| r.entries()).map(|v| (values[v].name.as_str(), v)).collect();
         values.ids().filter_map(|v| values[v].own_file.as_ref().and_then(|(name, layer)| Some((v, (*stacks.get(name.as_str())?, *layer))))).collect()
     }
 
-    /// The axis of the layers, if each reads an entry of its own of this input.
     pub(crate) fn stack(&self, v: ValueId) -> Option<AxisId> {
         self.repeats().find(|r| r.has_entry(v)).map(|r| r.axis)
     }

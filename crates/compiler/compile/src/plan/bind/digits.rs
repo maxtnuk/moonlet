@@ -1,5 +1,3 @@
-//! The digits that follow from all lines together, their order, and whether they clash.
-
 use super::{Binder, Pieces};
 use crate::error::Res;
 use crate::placement::{LevelRef, LineKind};
@@ -50,7 +48,7 @@ impl Binder<'_> {
         }
     }
 
-    /// The digits that tell the pieces apart, outermost first.
+    /// Outermost first.
     pub(super) fn digits_of(&self, r: &Pieces) -> Vec<DigitId> {
         let mut inside = 1;
         let mut all = vec![];

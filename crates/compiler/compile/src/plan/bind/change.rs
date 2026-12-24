@@ -1,5 +1,3 @@
-//! Lines that divide a value in another way after it is made.
-
 use super::{Binder, Pieces, Share};
 use crate::error::Res;
 use crate::placement::{LineKind, Target, ValueRef};
@@ -70,7 +68,6 @@ impl<'a> Binder<'a> {
         Ok(())
     }
 
-    /// Fills in the digits of the changes.
     pub(super) fn changes_over(&mut self) {
         for (k, d) in std::mem::take(&mut self.changed).into_iter().enumerate() {
             let Some(d) = d else { continue };

@@ -1,5 +1,3 @@
-//! The groups of devices that have their own layers.
-
 use crate::plan::shape::Extent;
 use crate::plan::table::{AxisId, DigitId, LevelId};
 use crate::plan::{Layers, Plan};
@@ -11,13 +9,12 @@ impl Plan {
         self.layers.as_ref().is_some_and(|l| l.axis == axis)
     }
 
-    /// The layer that a step was written out for, if the layers of this axis are divided.
+    /// `None` if the layers of this axis are not divided, or the step belongs to none.
     pub(crate) fn layer(&self, s: &flat::Step) -> Option<usize> {
         let axis = &self.axes[self.layers.as_ref()?.axis].name;
         s.layers.iter().find(|(a, _)| a == axis.as_str()).map(|(_, l)| *l)
     }
 
-    /// The number of the group of devices that computes a layer.
     pub(crate) fn group(&self, layer: usize) -> Option<usize> {
         let mut end = 0;
         self.layers.as_ref()?.blocks.iter().position(|n| {
@@ -26,7 +23,7 @@ impl Plan {
         })
     }
 
-    /// A group as one number for each digit that tells groups apart.
+    /// One for each digit that tells groups apart.
     pub(crate) fn numbers(&self, mut group: usize) -> Vec<(DigitId, usize)> {
         let digits = self.layers.iter().flat_map(|l| l.digits.iter().rev());
         let mut all: Vec<_> = digits.map(|d| {
@@ -39,12 +36,12 @@ impl Plan {
         all
     }
 
-    /// The digits in which two groups differ, and the numbers of both.
+    /// (digit, number of `from`, number of `to`)
     pub(crate) fn hops(&self, from: usize, to: usize) -> Vec<(DigitId, usize, usize)> {
         self.numbers(from).into_iter().zip(self.numbers(to)).filter(|(a, b)| a.1 != b.1).map(|((d, a), (_, b))| (d, a, b)).collect()
     }
 
-    /// The outermost level in which two groups differ. What one sends to the other goes over its link.
+    /// The outermost one. What one group sends to the other goes over its link.
     pub(crate) fn crosses(&self, from: usize, to: usize) -> LevelId {
         self.digits[self.hops(from, to)[0].0].level
     }
@@ -62,7 +59,6 @@ impl Plan {
 }
 
 impl Layers {
-    /// Their axis, as one of a value.
     pub(crate) fn extent(&self) -> Extent {
         Extent { axis: self.axis, digits: self.digits.clone(), padded: None }
     }

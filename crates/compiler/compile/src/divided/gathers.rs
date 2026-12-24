@@ -1,5 +1,3 @@
-//! What is gathered although the placement does not say so, for those who want to know what it costs.
-
 use super::{Divided, Step, TOP};
 use crate::plan::Plan;
 use crate::plan::results::result_names;
@@ -11,38 +9,37 @@ use moonlet_logical::Problem;
 use std::collections::HashMap;
 use std::fmt::{self, Display, Formatter};
 
-/// A value that every device gets all of along some axes, because the next step cannot read its pieces.
+/// In the middle of the program, because the next step cannot read the pieces.
 ///
 /// [`Display`] says it in a sentence, and [`Gathered::show`] also where it is in the logical file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Gathered {
-    /// The function of the flat program that the step is in.
+    /// In the flat program.
     pub function: String,
-    /// The function is repeated, so every layer does this.
+    /// So every layer does this.
     pub repeated: bool,
-    /// The step that needs it: where it is, and its text.
+    /// The one that needs it.
     pub site: Site,
     pub step: String,
-    /// The value, as the flat program calls it.
+    /// As the flat program calls it.
     pub value: String,
     pub axes: Vec<Name>,
     /// Innermost first, if the topology leaves a choice.
     pub levels: Vec<Name>,
-    /// The bytes that one device gets from others.
+    /// By one device, from the others.
     pub received: u64,
-    /// The bytes that it has of the value after that.
+    /// By one device, of the value after that.
     pub held: u64,
     /// The size of an axis is known only when the program starts, so these are the most that it can be.
     pub at_most: bool,
-    /// What a device is called.
     pub device: Name,
     /// The line of the placement that does the same: `k → whole` or `k → chip: whole`. `None` if no line can say it.
     pub line: Option<String>,
 }
 
 impl Divided {
-    /// What is gathered in the middle of the program, in the order of the steps. The function that is placed comes first.
+    /// In the order of the steps. The function that is placed comes first.
     pub fn gathers(&self) -> Vec<Gathered> {
         let of = |f| self.bodies[f].steps.iter().enumerate().filter_map(move |(k, s)| self.gathered(f, k, s));
         self.bodies.ids().flat_map(of).collect()
@@ -69,7 +66,7 @@ impl Divided {
         })
     }
 
-    /// The line that makes this of a value: it can name the levels, but not the axis.
+    /// It can name the levels, but not the axis.
     fn whole(&self, value: &str, had: &Shape, has: &Shape) -> Option<String> {
         let plan = &self.plan;
         if has.divided().next().is_none() {
@@ -81,7 +78,7 @@ impl Divided {
         (to == *has).then(|| plan.over(value, Some(&levels), "whole"))
     }
 
-    /// What a placement calls a value, if that is possible.
+    /// `None` if a placement has no name for it.
     fn written(&self, f: FunctionId, v: ValueId) -> Option<String> {
         let (value, g, placed) = (&self.bodies[f].values[v], self.function(f), &self.plan.functions[TOP].name);
         if value.suffix.is_some() {
@@ -109,7 +106,7 @@ fn once<T: PartialEq>(all: impl Iterator<Item = T>) -> Vec<T> {
 }
 
 impl Plan {
-    /// The bytes that a device gets. The pieces of the others come with their padding, which is removed afterwards.
+    /// The pieces of the others come with their padding, which is removed afterwards.
     fn received(&self, had: &Shape, has: &Shape) -> u64 {
         let joined = |(x, y): (&Extent, &Extent)| Extent { digits: y.digits.clone(), ..x.clone() };
         let all = Shape { axes: had.axes.iter().zip(&has.axes).map(joined).collect(), ..had.clone() };
@@ -118,7 +115,7 @@ impl Plan {
 }
 
 impl Gathered {
-    /// `file` is the name of the logical file to show, and `text` what was read. See [`Problem::show`].
+    /// `file` is the name of the logical file, and `text` what was read. See [`Problem::show`].
     pub fn show(&self, file: &str, text: &str) -> String {
         let help = self.line.iter().map(|l| format!("to write it in the placement: {l}")).collect();
         Problem { calls: self.site.calls.to_vec(), help, ..Problem::error(self.site.pos, format!("note: {self}")) }.show(file, text)

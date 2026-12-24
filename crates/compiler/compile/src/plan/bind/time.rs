@@ -1,5 +1,3 @@
-//! The line that says which axis every device computes in pieces, one after the other.
-
 use super::Binder;
 use crate::error::Res;
 use crate::placement::{InTurn, LineKind, TIME};

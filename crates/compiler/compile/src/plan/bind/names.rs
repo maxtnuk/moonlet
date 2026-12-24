@@ -1,5 +1,3 @@
-//! What the names in a placement mean: axes, sizes, levels and values.
-
 use super::made::instead;
 use super::Binder;
 use crate::error::Res;
@@ -59,7 +57,7 @@ impl<'a> Binder<'a> {
         Ok(id)
     }
 
-    /// The levels of a line, and the number of devices that they distinguish.
+    /// And how many devices they distinguish.
     pub(super) fn find_levels(&mut self, all: &[LevelRef]) -> Res<(Vec<LevelId>, usize)> {
         let found: Vec<Res<LevelId>> = all.iter().map(|l| self.find_level(l)).collect();
         let found: Vec<LevelId> = found.into_iter().collect::<Res<_>>()?;
@@ -76,7 +74,7 @@ impl<'a> Binder<'a> {
         }
     }
 
-    /// The inputs that a line calls like this. The layers of a weight in a group have no names of their own.
+    /// The layers of a weight in a group have no names of their own.
     pub(super) fn inputs_called(&self, x: &InputAxis) -> (String, Vec<ValueId>) {
         let path = x.input.iter().map(|p| p.as_str()).collect::<Vec<_>>().join(".");
         let f = &self.plan.functions[FunctionId::FIRST];
@@ -84,14 +82,13 @@ impl<'a> Binder<'a> {
         (path, found)
     }
 
-    /// The returned value that a line calls like this, if it is no input.
+    /// `None` if it is an input.
     pub(super) fn result(&self, x: &InputAxis) -> Option<&'a Value> {
         let name = called(self.reached[0], &self.inputs_called(x).0)?;
         self.reached[0].steps.iter().flat_map(|s| &s.outputs).find(|v| v.name == name)
     }
 
-    /// An input, or what a line of the model makes: in each of the calls, and in each layer that was written out. With the function of the flat
-    /// program that has it.
+    /// In each of the calls, and in each layer that was written out. With the function that has it.
     pub(super) fn find_value(&mut self, v: &ValueRef) -> Res<Vec<(FunctionId, &'a Value)>> {
         let (path, pos) = (v.to_string(), v.0[0].pos);
         let placed = self.placement.function.as_str();

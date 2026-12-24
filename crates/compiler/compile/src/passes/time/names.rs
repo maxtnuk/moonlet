@@ -1,27 +1,25 @@
-//! Names that nothing in the program has yet.
-
 use moonlet::ops::Kind;
 use moonlet::{Attr, BinaryName, InstrId, Layer, Name, System, ValueName};
 use std::collections::{HashMap, HashSet};
 
 pub(super) struct Names {
     values: HashSet<ValueName>,
-    /// Those with `None` in the place of the layer: of all values, and of those that every round of a loop over layers makes. A loop makes
-    /// `x@0`, `x@1`, … when it is written out, so `x@l` is not free if there is any `x@…`.
+    /// With `None` for the layer: of all values, and of those of a loop over layers. That makes `x@0`, `x@1`, … when it is written out, so `x@l`
+    /// is not free if there is any `x@…`.
     layers: HashSet<ValueName>,
     rounds: HashSet<ValueName>,
     ids: HashSet<(BinaryName, InstrId)>,
-    /// Those names, without binary and layer.
+    /// Of instructions, without binary and layer.
     series: HashSet<Name>,
-    /// Axes, levels, memories and loops: a new name of one of these is none of the others either, so that nobody confuses them.
+    /// Of axes, levels, memories and loops: a new name of one of these is none of the others either, so that nobody confuses them.
     words: HashSet<Name>,
-    /// Axes of pieces, by the axis that they are pieces of, what they are for, and their size.
+    /// By the axis that they are pieces of, what they are for, and their size.
     axes: HashMap<(Name, &'static str, usize), Name>,
-    /// How many instructions of a series there are.
+    /// Of each series.
     counts: HashMap<&'static str, usize>,
 }
 
-/// The first of `base`, `base_2`, `base_3`, … that is free.
+/// `base`, `base_2`, `base_3`, …
 fn first_free(base: &str, taken: impl Fn(&Name) -> bool) -> Name {
     let name = |k: usize| Name::new(&if k == 1 { base.to_string() } else { format!("{base}_{k}") }).expect("letters, digits and _");
     (1..).map(name).find(|n| !taken(n)).expect("there are more numbers than names")
@@ -66,13 +64,13 @@ impl Names {
         self.values.contains(v) || v.layer.is_some() && same.contains(&any)
     }
 
-    /// The name of a loop. Loops that are not inside of one another can share it.
+    /// Loops that are not inside of one another can share it.
     pub(super) fn round(&self) -> Name {
         let all = ["i", "j", "k"].map(|n| Name::new(n).expect("a letter"));
         all.into_iter().find(|n| !self.words.contains(n)).unwrap_or_else(|| first_free("piece", |n| self.words.contains(n)))
     }
 
-    /// `x.i0` for `x` and `i0`. In a loop over layers, whose `layer` it is, every round makes a value of its own, also of one from outside.
+    /// `x`, `i0` → `x.i0`. In a loop over layers, whose `layer` it is, every round makes a value of its own, also of one from outside.
     pub(super) fn value(&mut self, of: &ValueName, suffix: &str, layer: Option<&Layer>) -> ValueName {
         let layer = layer.or(of.layer.as_ref()).cloned();
         let with = |s: &Name| ValueName { base: of.base.clone(), layer: layer.clone(), suffix: of.suffix.iter().chain([s]).cloned().collect() };
@@ -81,7 +79,7 @@ impl Names {
         new
     }
 
-    /// `m1_i0`, for the piece `i0` of what `m1` does.
+    /// `m1`, `i0` → `m1_i0`.
     pub(super) fn copy(&mut self, binary: &BinaryName, of: &InstrId, piece: &str) -> InstrId {
         let with = |n: &Name| (binary.clone(), InstrId { name: n.clone(), layer: of.layer.clone() });
         let id = with(&first_free(&format!("{}_{piece}", of.name), |n| self.ids.contains(&with(n))));
@@ -90,7 +88,7 @@ impl Names {
         id.1
     }
 
-    /// The next instruction of a series, such as `e5`, whatever layers have one of that name.
+    /// `e5`, whatever layers have one of that name.
     pub(super) fn next(&mut self, binary: &BinaryName, series: &'static str, layer: Option<Layer>) -> InstrId {
         loop {
             let n = self.counts.entry(series).or_default();
@@ -104,7 +102,7 @@ impl Names {
         }
     }
 
-    /// `tok_i`, an axis with the `size` cells of a piece of `tok`. An axis of another size gets another name (N2).
+    /// `tok_i`. An axis of another size gets another name (N2).
     pub(super) fn axis(&mut self, of: &Name, role: &'static str, size: usize) -> Name {
         if let Some(n) = self.axes.get(&(of.clone(), role, size)) {
             return n.clone();

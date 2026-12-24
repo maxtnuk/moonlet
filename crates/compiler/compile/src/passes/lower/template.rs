@@ -1,5 +1,3 @@
-//! One function as instructions, with names that are good for one layer.
-
 use super::names::{named, Series};
 use super::rounds::Rounds;
 use crate::divided::{Body, Divided, Gathering, Repeat, Step};
@@ -14,22 +12,21 @@ use moonlet::verify::Levels;
 use moonlet::{Attr, BinaryName, Name, Op, Operand, ReduceGroup, ReduceOp, ReduceOrder, Type, ValueName};
 use std::collections::HashMap;
 
-/// Where a value of a function comes from.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Source {
     Input(ValueId),
-    /// A line of the template, and which of its results.
+    /// And which of its results.
     Line(usize, usize),
-    /// The last layer of a repeated function.
+    /// Of a repeated function.
     Last(FunctionId),
-    /// A result of a function that is always a loop, by its place in [`Rounds::outs`].
+    /// Of a function that is always a loop, by its place in [`Rounds::outs`].
     Result(FunctionId, usize),
     /// In such a function: the number of the round, and one of [`Rounds::ones`].
     Count,
     Ones(usize),
 }
 
-/// An instruction with names that are good for one layer.
+/// The names are good for one layer.
 #[derive(Debug)]
 pub(super) struct Line {
     pub(super) binary: BinaryName,
@@ -40,19 +37,18 @@ pub(super) struct Line {
     pub(super) makes: Vec<(ValueName, Type)>,
 }
 
-/// A function as instructions.
 #[derive(Debug)]
 pub(super) struct Template {
     pub(super) lines: Vec<Line>,
-    /// Repeated functions, and the number of lines before each.
+    /// (number of lines before it, repeated function)
     pub(super) calls: Vec<(usize, FunctionId)>,
-    /// Of those that are always a loop, what is around it.
+    /// What is around each function that is always a loop.
     pub(super) rounds: HashMap<FunctionId, Rounds>,
     /// In the order of the model. Of a function that is always a loop: what a round yields.
     pub(super) returned: Vec<Source>,
-    /// The group of devices for each line. Only of the function that is placed.
+    /// For each line. Only of the function that is placed.
     pub(super) groups: Vec<Option<usize>>,
-    /// Where every value comes from, for those that call this function.
+    /// For those that call this function.
     pub(super) from: HashMap<ValueId, Source>,
 }
 
@@ -68,44 +64,41 @@ impl Template {
         d.whole().map_err(of_function)
     }
 
-    /// What a function that is not always a loop gives to the next layer.
     pub(super) fn passed_on(&self) -> Source {
         self.returned[0]
     }
 }
 
-/// A template while its lines are written.
 pub(super) struct Draft<'a> {
     pub(super) cx: &'a Context,
     pub(super) ir: &'a Divided,
     pub(super) levels: &'a Levels,
     pub(super) plan: &'a Plan,
     pub(super) body: &'a Body,
-    /// The repeat that calls the function, if that is always a loop.
+    /// Only if that is always a loop.
     call: Option<&'a Repeat>,
     pub(super) lines: Vec<Line>,
     calls: Vec<(usize, FunctionId)>,
     pub(super) rounds: HashMap<FunctionId, Rounds>,
     groups: Vec<Option<usize>>,
-    /// The line that has the newest form of each value: first the partial sum, then the whole one.
+    /// The newest form: first the partial sum, then the whole one.
     pub(super) from: HashMap<ValueId, Source>,
     counts: HashMap<Series, usize>,
 }
 
-/// One `all_reduce` of a sum over several levels, or over a level in stages.
+/// Of a sum over several levels, or over a level in stages.
 struct Reduction<'a> {
     level: LevelId,
     /// Of the stage. Without stages, the instruction has only one link to choose.
     link: Option<&'a Name>,
     group: ReduceGroup,
-    /// It is the first of its level.
+    /// The first of its level.
     starts: bool,
-    /// After it, the sum over its level is there.
+    /// The last of its level.
     ends: bool,
 }
 
 impl Draft<'_> {
-    /// The next name of a series.
     pub(super) fn count(&mut self, s: Series) -> (Series, usize) {
         let n = self.counts.entry(s).or_default();
         *n += 1;
@@ -155,7 +148,6 @@ impl Draft<'_> {
         Ok(())
     }
 
-    /// The instruction, and what adds up its partial sums.
     fn compute(&mut self, op: &Op, reads: &[ValueId], makes: &[(ValueId, Vec<DigitId>)]) -> Result<(), LowerError> {
         let one = |(v, partial): &(ValueId, Vec<DigitId>)| {
             let value = &self.body.values[*v];
@@ -174,12 +166,12 @@ impl Draft<'_> {
         Ok(())
     }
 
-    /// Whether a value is gathered or trimmed later, so that its name is still needed.
+    /// Then its name is still needed.
     pub(super) fn gathered(&self, v: ValueId) -> bool {
         self.body.made_whole(v).is_some()
     }
 
-    /// Adds up a partial sum: `y.p`, then `y.p1` between the stages of a level, then `y.c1` between levels, and at last `y`.
+    /// `y.p`, then `y.p1` between the stages of a level, then `y.c1` between levels, and at last `y`.
     fn reduce(&mut self, v: ValueId, partial: &[DigitId]) -> Result<(), LowerError> {
         let value = &self.body.values[v];
         let mut shape = Shape { partial: partial.to_vec(), ..value.shape.clone() };
@@ -210,7 +202,7 @@ impl Draft<'_> {
         Ok(())
     }
 
-    /// Ends the template. The values that are returned have to be whole: they are gathered, and lose their padding.
+    /// The values that are returned have to be whole: they are gathered, and lose their padding.
     fn whole(mut self) -> Result<Template, LowerError> {
         // whoever reads a returned value too does not wait until it is whole
         let from = self.from.clone();
@@ -227,8 +219,7 @@ impl Draft<'_> {
         Ok(Template { lines: self.lines, calls: self.calls, rounds: self.rounds, returned, groups: self.groups, from })
     }
 
-    /// Joins the pieces of `v`, of which a device has `shape`, and removes its padding. The last line makes `result`; those before it have
-    /// the names `y.g1`, with the number of the instruction, and `trimmed`, with the number of the axis.
+    /// The last line makes `result`; those before it `y.g1`, with the number of the instruction, and `trimmed`, with the number of the axis.
     fn gather(&mut self, v: ValueId, mut shape: Shape, how: &Gathering, result: ValueName, trimmed: &dyn Fn(usize) -> String) -> Result<(), LowerError> {
         let plan = self.plan;
         let name = &self.body.values[v].name;
@@ -251,7 +242,7 @@ impl Draft<'_> {
         Ok(())
     }
 
-    /// What executes an instruction for communication. It says itself which links can; `link` is one of them, if there is a choice.
+    /// The instruction says which links can execute it; `link` is one of them, if there is a choice.
     fn link(&self, op: &Op, link: Option<&Name>) -> Result<BinaryName, LowerError> {
         let binary = match op.kind() {
             Kind::Collective(c) => c.binaries(op, self.levels).into_iter().find(|b| link.is_none_or(|l| l.as_str() == b.as_str())).cloned(),
@@ -260,7 +251,7 @@ impl Draft<'_> {
         binary.ok_or_else(|| LowerError::NoLink { line: op.to_string() })
     }
 
-    /// An instruction that reads the newest form of `v`.
+    /// Reads the newest form of `v`.
     fn op(&self, v: ValueId, name: &str, attrs: Vec<Attr>) -> Result<Op, LowerError> {
         let x = match self.from[&v] {
             Source::Line(l, k) => self.lines[l].makes[k].0.clone(),
@@ -270,7 +261,6 @@ impl Draft<'_> {
         bare(&self.cx.instructions, name, x, attrs)
     }
 
-    /// Adds a line with one operand, which makes a new form of `v`.
     fn push(&mut self, v: ValueId, binary: BinaryName, op: Op, id: (Series, usize), makes: (ValueName, Type)) {
         let reads = vec![self.from[&v]];
         self.from.insert(v, Source::Line(self.lines.len(), 0));
@@ -279,7 +269,7 @@ impl Draft<'_> {
 }
 
 impl<'a> Reduction<'a> {
-    /// The instructions that add up a partial sum: one for each level, or for each stage of a level.
+    /// One for each level, or for each stage of a level.
     fn all(plan: &Plan, order: &[(LevelId, &'a [Stage])]) -> Vec<Reduction<'a>> {
         let mut all = vec![];
         for (l, stages) in order {
@@ -298,7 +288,7 @@ impl<'a> Reduction<'a> {
 }
 
 impl Shape {
-    /// Joins the pieces of an axis that the devices of a level have. Gives the number of pieces.
+    /// Gives the number of pieces.
     fn join(&mut self, plan: &Plan, level: LevelId, axis: AxisId) -> usize {
         let here = |d: &DigitId| plan.digits[*d].level == level;
         let Some(x) = self.axes.iter_mut().find(|x| x.axis == axis) else { return 1 };
@@ -308,7 +298,7 @@ impl Shape {
     }
 }
 
-/// An instruction that names its operand without axes.
+/// Without axes in brackets.
 pub(super) fn bare(known: &Instructions, name: &str, x: ValueName, attrs: Vec<Attr>) -> Result<Op, LowerError> {
     let def = known.find(name).ok_or_else(|| LowerError::NoInstruction { name: name.to_string() })?;
     Ok(Op::of(def, vec![Operand { value: x, axes: vec![] }], attrs)?)

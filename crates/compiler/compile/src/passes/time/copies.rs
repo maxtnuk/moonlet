@@ -1,4 +1,4 @@
-//! The pieces one by one: for each of them a copy of the lines, with a `cut` before and a `join` or a sum after them.
+//! For each piece a copy of the lines, with a `cut` before and a `join` or a sum after them.
 
 use super::forms::{Cut, Form, Forms, Given, Pieced, Read, Time};
 use super::names::Names;
@@ -10,7 +10,7 @@ use moonlet::types::OperandAxis;
 use moonlet::{Attr, Axis, Digit, Instr, Layer, Name, Op, Operand, Placed, Size, Type, Value, ValueName};
 use std::collections::{HashMap, HashSet};
 
-/// The lines with the pieces of all that can be done in pieces. `returns` are the values that are read after them, and `made` counts the lines.
+/// `returns` are the values that are read after the lines, and `made` counts those in pieces.
 pub(super) fn write(time: &Time, names: &mut Names, lines: &[Placed], returns: &[&ValueName], around: &Given, layer: Option<&Layer>, made: &mut usize) -> Result<Vec<Placed>, LowerError> {
     let forms = Forms::of(time, lines, around);
     *made += forms.pieces();
@@ -50,18 +50,17 @@ fn key(line: usize, form: &Form, x: &Pieced, k: usize) -> Key {
     Key { level: form.level, late: false, turn: k + x.hops, hops: x.hops, line, part: 0 }
 }
 
-/// An operand that is read as it is.
 fn read(name: &ValueName, ty: &Type) -> Operand {
     Operand { value: name.clone(), axes: ty.axes.iter().map(|a| OperandAxis { name: a.name.clone(), split: a.split.clone() }).collect() }
 }
 
-/// The type with other axes in the place of `axis`.
+/// `new` in the place of `axis`.
 fn with(ty: &Type, axis: &Name, new: Vec<(Name, usize, Vec<Digit>)>) -> Type {
     let one = |a: &Axis| if a.name == *axis { new.iter().map(|(name, size, split)| Axis { name: name.clone(), size: Size::Exact(*size), split: split.clone() }).collect() } else { vec![a.clone()] };
     Type { axes: ty.axes.iter().flat_map(one).collect(), ..ty.clone() }
 }
 
-/// Axes that have other names and sizes in a piece.
+/// Axis → its name and size in a piece.
 type Renamed = HashMap<Name, (Name, usize)>;
 
 fn renamed(a: &Attr, to: &Renamed) -> Attr {
@@ -80,20 +79,18 @@ fn renamed(a: &Attr, to: &Renamed) -> Attr {
 struct Writer<'a, 'n> {
     time: &'a Time<'a>,
     names: &'n mut Names,
-    /// Of the values as wholes.
+    /// As wholes.
     types: &'a HashMap<ValueName, Type>,
     layer: Option<&'a Layer>,
     out: Lines,
-    /// The pieces cut out of a value: along this axis, of so many parts.
+    /// (value, axis, parts, piece) → its name
     cut: HashMap<(ValueName, Name, usize, usize), ValueName>,
-    /// Values whose axis is taken apart into the parts of the devices and the cells of each.
+    /// (value, axis, parts) → the axis taken apart into the parts of the devices and the cells of each.
     grids: HashMap<(ValueName, Name, usize), (ValueName, Type)>,
-    /// Those that lines have made.
     pieces: HashMap<ValueName, Vec<ValueName>>,
 }
 
 impl Writer<'_, '_> {
-    /// A line for each piece.
     fn copies(&mut self, line: usize, p: &Placed, form: &Form, x: &Pieced) -> Result<(), LowerError> {
         for k in 0..self.time.pieces {
             let mut to = Renamed::new();
@@ -141,7 +138,7 @@ impl Writer<'_, '_> {
         Ok(())
     }
 
-    /// The axis of operand `n`, a piece that a line has made, that has the pieces, and the parts that the devices make of it.
+    /// Of operand `n`, a piece that a line has made: the axis, and the parts that the devices make of it.
     fn made_along(&self, p: &Placed, x: &Pieced, n: usize, ty: &Type) -> Option<(Name, usize)> {
         // instructions without brackets keep the axes of what they read
         let mine = |split: &[Digit]| split.iter().any(|d| d.level == self.time.round);
@@ -154,7 +151,7 @@ impl Writer<'_, '_> {
         Some((axis, self.time.parts(split)?))
     }
 
-    /// The name and the size of an axis in piece `k`.
+    /// (name, size)
     fn piece_axis(&mut self, ty: &Type, axis: &Name, parts: usize, k: usize) -> (Name, usize) {
         let cells = self.cells(ty, axis) / parts;
         let size = self.time.piece(cells, k).1 * parts;
@@ -177,7 +174,7 @@ impl Writer<'_, '_> {
         Ok(())
     }
 
-    /// Piece `k` of a value that is there as one. If the devices have parts of the axis, it has a piece of every part.
+    /// If the devices have parts of the axis, piece `k` has a piece of every part.
     fn piece_of(&mut self, v: &ValueName, c: &Cut, k: usize) -> Result<ValueName, LowerError> {
         let key = (v.clone(), c.axis.clone(), c.parts, k);
         if let Some(name) = self.cut.get(&key) {
@@ -219,7 +216,6 @@ impl Writer<'_, '_> {
         Ok(name)
     }
 
-    /// The pieces of `o` one after the other.
     fn join(&mut self, o: &Value, axis: &Name) -> Result<(), LowerError> {
         let split = split_of(&o.ty, axis);
         let parts = self.time.parts(&split).unwrap_or(1);
@@ -251,7 +247,7 @@ impl Writer<'_, '_> {
         self.line("flatten", vec![read(&all.name, &all.ty)], vec![Attr::Flatten { from: vec![part, own], to: axis.clone() }], o.clone(), When::Needed)
     }
 
-    /// The pieces of the sum `o` added up, in the order in which the rounds of a loop would do it.
+    /// In the order in which the rounds of a loop would add.
     fn sum(&mut self, o: &Value, at: impl Fn(usize) -> Key) -> Result<(), LowerError> {
         let pieces = self.pieces[&o.name].clone();
         let mut so_far = pieces[0].clone();

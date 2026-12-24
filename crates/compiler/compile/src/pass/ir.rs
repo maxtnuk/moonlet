@@ -1,5 +1,3 @@
-//! The three kinds of IR, and whether a program keeps the rules of its kind.
-
 use super::Context;
 use crate::divided::Divided;
 use crate::error::IrError;
@@ -9,7 +7,6 @@ use moonlet_logical::Flat;
 use std::collections::HashSet;
 use std::fmt::{self, Display, Formatter};
 
-/// The kinds of IR.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Logical,
@@ -27,7 +24,7 @@ impl Display for Kind {
     }
 }
 
-/// A program, in one of the three kinds. [`Display`] writes it for people; a system file has this text too.
+/// [`Display`] writes it for people; a system file has this text too.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ir {
     Logical(Flat),
@@ -44,7 +41,7 @@ impl Ir {
         }
     }
 
-    /// What is wrong with it, if a pass has a mistake.
+    /// An error is a mistake of a pass.
     pub(super) fn verify(&self, cx: &Context) -> Result<(), IrError> {
         match self {
             Ir::Logical(x) => x.verify_in(cx),
@@ -73,13 +70,12 @@ pub(super) mod sealed {
         const KIND: Kind;
         fn wrap(self) -> Ir;
         fn unwrap(ir: Ir) -> Option<Self>;
-        /// What is wrong with it, if a pass has a mistake.
+        /// An error is a mistake of a pass.
         fn verify_in(&self, cx: &Context) -> Result<(), IrError>;
     }
 }
 use sealed::Sealed;
 
-/// A kind of IR: [`Flat`], [`Divided`] or [`System`].
 pub trait Stage: Sealed + Send + Sync + 'static {}
 impl Stage for Flat {}
 impl Stage for Divided {}
@@ -148,7 +144,6 @@ impl Sealed for System {
     fn unwrap(ir: Ir) -> Option<System> {
         if let Ir::System(x) = ir { Some(x) } else { None }
     }
-    /// The rules of the IR, and that its text can be read.
     fn verify_in(&self, cx: &Context) -> Result<(), IrError> {
         let report = self.verify()?;
         // the pass `time` makes smaller values, so before it they need not fit, and after it the pass itself has looked

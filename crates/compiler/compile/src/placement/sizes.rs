@@ -1,15 +1,12 @@
-//! Axes that nobody gave a size.
-
 use crate::error::Mistake;
 use crate::placement::Placement;
 use moonlet_logical::flat::{Compute, Flat, FlatFunction, Site, Value};
 use std::collections::{HashMap, HashSet};
 
 impl Placement {
-    /// Whether every axis of the function that is placed, and of those that it repeats, has a size. Other functions of the file can
-    /// leave sizes out, because they are not compiled.
+    /// Of the function that is placed, and of those that it repeats. Others can leave sizes out, because they are not compiled.
     ///
-    /// The mistakes are in the model. If the placement names a function that is not there, nothing is said: [`Placement::bind`] does that.
+    /// The mistakes are in the model. If the placement names a function that is not there, [`Placement::bind`] says that.
     pub fn check_sizes(&self, flat: &Flat) -> Result<(), Vec<Mistake>> {
         let wanted = self.function.as_str();
         let functions = self.reached(flat);
@@ -35,7 +32,7 @@ impl Placement {
         if c.found.is_empty() { Ok(()) } else { Err(c.found) }
     }
 
-    /// The function that is placed first, and then those that it repeats.
+    /// The function that is placed comes first.
     fn reached<'a>(&'a self, flat: &'a Flat) -> Vec<&'a FlatFunction> {
         let mut names = HashSet::from([self.function.as_str()]);
         let mut all = vec![];
@@ -54,7 +51,7 @@ struct Check<'a> {
     wanted: &'a str,
     flat: &'a Flat,
     sizes: HashMap<&'a str, usize>,
-    /// The axes of the weights, which cannot have an upper bound.
+    /// They cannot have an upper bound.
     weights: HashSet<&'a str>,
     /// Those that need no other message.
     missing: HashSet<&'a str>,

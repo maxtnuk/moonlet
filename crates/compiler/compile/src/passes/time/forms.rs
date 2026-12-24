@@ -1,4 +1,4 @@
-//! Which lines are computed once for each piece. The rules are those of the instructions, asked with a digit of its own for the pieces.
+//! The rules are those of the instructions, asked with a digit of its own for the pieces.
 
 use super::names::Names;
 use moonlet::ops::Kind;
@@ -16,7 +16,6 @@ fn entries(n: usize) -> String {
     format!("{n} {}", if n == 1 { "entry" } else { "entries" })
 }
 
-/// Why an axis cannot be cut into the pieces.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub(super) enum NoPieces {
     #[error("the size of {axis} is not known")]
@@ -43,18 +42,16 @@ impl NoPieces {
     }
 }
 
-/// What the placement asks for, and what the lines need to know about the machine.
 pub(super) struct Time<'a> {
     axis: Name,
     pub(super) pieces: usize,
     pub(super) loops: bool,
-    /// How many rounds can begin before one is over. [`Time::new`] leaves it at 0.
+    /// See [`InTurn::ahead`](crate::placement::InTurn::ahead). [`Time::new`] leaves it at 0.
     pub(super) ahead: usize,
-    /// The digit of the pieces, which is the name of the loops.
+    /// The digit of the pieces, and the name of the loops.
     pub(super) round: Name,
     levels: &'a Levels,
     pub(super) leaf: BinaryName,
-    /// All digits of the devices that the program uses, for what is whole on each of them.
     every: Vec<Digit>,
 }
 
@@ -80,18 +77,17 @@ impl<'a> Time<'a> {
         Ok(time)
     }
 
-    /// How many parts the devices make with these digits.
     pub(super) fn parts(&self, split: &[Digit]) -> Option<usize> {
         split.iter().try_fold(1usize, |n, d| n.checked_mul(self.levels.count(d)?))
     }
 
-    /// The first cell of piece `k` of `cells`, and how many it has. If they are not equal, the first ones have one more.
+    /// (first cell, how many). `7` cells in 3 pieces: 3, 2 and 2.
     pub(super) fn piece(&self, cells: usize, k: usize) -> (usize, usize) {
         let (each, more) = (cells / self.pieces, cells % self.pieces);
         (k * each + k.min(more), each + usize::from(k < more))
     }
 
-    /// The size that an axis needs so that a device can take one piece after the other of what `split` leaves it. Only rounds need padding.
+    /// So that a device can take one piece after the other of what `split` leaves it. Only rounds need padding.
     fn room(&self, a: &Axis, split: &[Digit]) -> Result<Size, NoPieces> {
         let (axis, pieces) = (a.name.clone(), self.pieces);
         let Some(parts) = self.parts(split).filter(|n| *n > 0) else { return Err(NoPieces::Unknown { axis }) };
@@ -125,12 +121,11 @@ impl<'a> Time<'a> {
         Digit { level: self.round.clone(), part: None }
     }
 
-    /// The axis that this split has pieces of.
     pub(super) fn cut_axis<'t>(&self, t: &'t Type) -> Option<&'t Axis> {
         t.axes.iter().find(|a| a.split.iter().any(|d| d.level == self.round))
     }
 
-    /// The type of a result in one round, if `made` is what follows from the rules and `whole` is what the line makes now.
+    /// In one round. `made` is what follows from the rules, and `whole` what the line makes now.
     fn result(&self, made: State, whole: &Type) -> Option<Type> {
         let mine = |d: &Digit| d.level == self.round;
         let (mut left, old) = (made.clone(), State::of(whole));
@@ -159,49 +154,45 @@ impl<'a> Time<'a> {
     }
 }
 
-/// The types of the values around the lines.
 #[derive(Clone, Default)]
 pub(super) struct Given(pub(super) HashMap<ValueName, Type>);
 
-/// How a line that is computed in pieces reads an operand.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Read {
-    /// All of it for every piece.
+    /// For every piece.
     Whole,
-    /// The piece that another line has made.
+    /// That another line has made.
     Piece,
-    /// A piece of a value that is there as one.
+    /// Of a value that is there as one.
     Cut(Cut),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Cut {
     pub(super) axis: Name,
-    /// How many parts the devices make of the axis where it is read.
+    /// Where the axis is read.
     pub(super) parts: usize,
-    /// That of the axis, with the padding that rounds need.
+    /// With the padding that rounds need.
     pub(super) size: Size,
 }
 
-/// A line that is done once for each piece.
 pub(super) struct Pieced {
     /// With the digit of the pieces in the brackets of the operands.
     pub(super) op: Op,
     pub(super) reads: Vec<Read>,
-    /// The types of the results, split or partial over the digit of the pieces.
+    /// Split or partial over the digit of the pieces.
     pub(super) outs: Vec<Type>,
-    /// How many communications a piece goes through before this line.
+    /// Communications that a piece goes through before this line.
     pub(super) hops: usize,
 }
 
 pub(super) struct Form {
     /// How often pieces have to be put together before this line.
     pub(super) level: usize,
-    /// `None` for a line that is done once.
+    /// `None`: it is done once.
     pub(super) pieced: Option<Pieced>,
 }
 
-/// What is known of a value.
 struct Seen {
     /// The level from which on all of it is there.
     whole: usize,
@@ -218,7 +209,7 @@ struct Piece {
 /// One for each line.
 pub(super) struct Forms {
     pub(super) all: Vec<Form>,
-    /// Of the values around the lines and those that they make, as wholes.
+    /// Also of the values around the lines. As wholes.
     pub(super) types: HashMap<ValueName, Type>,
 }
 
@@ -243,12 +234,11 @@ impl Forms {
         forms
     }
 
-    /// How many lines are done in pieces.
     pub(super) fn pieces(&self) -> usize {
         self.all.iter().filter(|f| f.pieced.is_some()).count()
     }
 
-    /// Of every level, the first line that is done in pieces.
+    /// Level → the first line that is done in pieces.
     pub(super) fn first(&self) -> HashMap<usize, usize> {
         let mut first = HashMap::new();
         for (k, f) in self.all.iter().enumerate().filter(|(_, f)| f.pieced.is_some()) {
@@ -257,7 +247,7 @@ impl Forms {
         first
     }
 
-    /// The line in pieces, with as many operands in pieces as its rules allow.
+    /// With as many operands in pieces as its rules allow.
     fn pieced(&self, time: &Time, p: &Placed, seen: &HashMap<&ValueName, Seen>) -> Option<Form> {
         let op = &p.instr.op;
         match op.kind() {
@@ -289,7 +279,6 @@ impl Forms {
         })
     }
 
-    /// How operand `k` can be read in pieces.
     fn choice(&self, time: &Time, op: &Op, k: usize, made: &Type, seen: &HashMap<&ValueName, Seen>) -> Option<(Read, Type)> {
         if let Some(piece) = seen.get(op.inputs()[k]).and_then(|s| s.piece.as_ref()) {
             // devices that cut further where they read would take other cells of a piece than of the whole
@@ -301,7 +290,6 @@ impl Forms {
         cut(time, op, k, made, &time.axis)
     }
 
-    /// Asks the rules.
     fn together(&self, time: &Time, p: &Placed, made: &[&Type], reads: Vec<Option<(Read, Type)>>, seen: &HashMap<&ValueName, Seen>) -> Option<Form> {
         let whole = |k: usize| seen.get(p.instr.op.inputs()[k]).map_or(0, |s| s.whole);
         let piece = |k: usize| seen.get(p.instr.op.inputs()[k]).and_then(|s| s.piece.as_ref());
@@ -354,7 +342,7 @@ impl Forms {
         (outs.len() == 1 + p.instr.more.len()).then_some(Form { level, pieced: Some(Pieced { op, reads: how, outs, hops }) })
     }
 
-    /// The state that the rules ask for, where the line decides something the way it does now.
+    /// Where the rules leave something to the line, it decides as it does now.
     fn state(&self, time: &Time, e: Expected, now: &Type) -> Option<State> {
         let cut = |a: &Axis| a.split.iter().any(|d| d.level == time.round);
         match e {
@@ -388,7 +376,7 @@ impl Forms {
     }
 }
 
-/// Operand `k` cut along `axis`, if it is written with its axes and there are pieces.
+/// `None` if it is written without axes, or there are no pieces.
 fn cut(time: &Time, op: &Op, k: usize, made: &Type, axis: &Name) -> Option<(Read, Type)> {
     let split = &op.written_axes().get(k)?.axes.iter().find(|a| a.name == *axis)?.split;
     let at = made.axes.iter().position(|a| a.name == *axis)?;

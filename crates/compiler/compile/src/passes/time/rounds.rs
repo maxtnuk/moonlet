@@ -1,4 +1,4 @@
-//! The pieces as the rounds of loops. All lines between two places where the pieces have to be together are one loop.
+//! All lines between two places where the pieces have to be together are one loop.
 
 use super::forms::{same_owner, Forms, Given, Pieced, Read, Time};
 use super::names::Names;
@@ -9,7 +9,7 @@ use moonlet::types::{Body, Rounds};
 use moonlet::{Attr, Instr, Layer, Name, Op, Operand, Placed, Size, Type, Value, ValueName};
 use std::collections::{HashMap, HashSet};
 
-/// A line that is done once. If it is a loop over layers, the lines of a layer become what `write` makes of them.
+/// The lines of a loop over layers become what `write` makes of them.
 pub(super) fn inside(p: &Placed, types: &HashMap<ValueName, Type>, write: impl FnOnce(&[Placed], &[&ValueName], &Given, &Layer) -> Result<Vec<Placed>, LowerError>) -> Result<Placed, LowerError> {
     let (Kind::Loop { rounds, .. }, [body]) = (p.instr.op.kind(), &p.instr.bodies[..]) else { return Ok(p.clone()) };
     let mut around = Given(types.clone());
@@ -19,7 +19,7 @@ pub(super) fn inside(p: &Placed, types: &HashMap<ValueName, Type>, write: impl F
     Ok(Placed { binary: p.binary.clone(), instr: Instr { bodies, ..p.instr.clone() } })
 }
 
-/// The lines with loops for all that can be done in pieces. `returns` are the values that are read after them, and `made` counts the lines.
+/// `returns` are the values that are read after the lines, and `made` counts those in pieces.
 pub(super) fn write(time: &Time, names: &mut Names, lines: &[Placed], returns: &[&ValueName], around: &Given, layer: Option<&Layer>, made: &mut usize) -> Result<Vec<Placed>, LowerError> {
     let forms = Forms::of(time, lines, around);
     *made += forms.pieces();
@@ -61,7 +61,7 @@ struct Writer<'a, 'n> {
     types: &'a HashMap<ValueName, Type>,
     layer: Option<&'a Layer>,
     out: Lines,
-    /// Values with the padding that the rounds need along an axis.
+    /// By the axis that the rounds need the padding for.
     padded: HashMap<(ValueName, Name), ValueName>,
 }
 
@@ -72,7 +72,7 @@ impl Writer<'_, '_> {
         self.out.add(when, Placed { binary: self.time.leaf.clone(), instr: Instr { id, op, out, more: outs, after: vec![], bodies } });
     }
 
-    /// The value with an axis of this size, which is what the rounds can cut.
+    /// So that the rounds can cut it.
     fn pad(&mut self, v: &ValueName, axis: &Name, size: Size) -> Result<ValueName, LowerError> {
         let key = (v.clone(), axis.clone());
         let mut ty = self.types[v].clone();
@@ -93,7 +93,7 @@ impl Writer<'_, '_> {
         Ok(name)
     }
 
-    /// One loop. `outside` says which values are read after it.
+    /// `outside`: whether a value is read after the loop.
     fn rounds(&mut self, key: Key, all: &[(&Placed, &Pieced)], outside: impl Fn(&ValueName) -> bool) -> Result<(), LowerError> {
         let (mut body, mut results, mut yields) = (Lines::default(), vec![], vec![]);
         // values that have the name of the result of the loop get another one inside of it
@@ -134,7 +134,7 @@ impl Writer<'_, '_> {
         Ok(())
     }
 
-    /// The result of the loop for `o`, whose piece has the type `ty`. If the rounds needed padding, it is taken away after the loop.
+    /// `ty` is that of a piece. If the rounds needed padding, it is taken away after the loop.
     fn result(&mut self, o: &Value, ty: &Type) -> Result<Value, LowerError> {
         let Some(a) = self.time.cut_axis(ty).filter(|a| o.ty.axes.iter().any(|b| b.name == a.name && b.size != a.size)) else { return Ok(o.clone()) };
         let mut padded = Value { name: self.names.value(&o.name, "pad", self.layer), ty: o.ty.clone() };

@@ -37,19 +37,14 @@
 //!
 //! # What is decided here
 //!
-//! - Which lines are done once for each piece, and where the pieces are put together (`forms`). The pieces are like those of devices: the
-//!   same rules are asked, and the only difference is that putting them together is no communication.
-//! - With loops: which of these lines are one loop (`rounds`).
-//! - Without: the order of the lines (`order`). It is that of the text, so it is what each device does.
-//!
-//! - That somebody hears of it if the rounds of a loop do not overlap (`ahead`).
+//! Which lines are done once for each piece, and where the pieces are put together. The same rules are asked as for the pieces of devices, but putting
+//! these together is no communication. Without loops also the order of the lines, which is what each device does.
 //!
 //! # What is not decided here
 //!
 //! - Whether pieces are worth it, how many, and whether they overlap: the placement says it.
-//! - What the devices send to each other: `divide`. A piece sends its part of that.
 //!
-//! It comes after `lower` because both forms need only what a plan says, and because layers that are written out are one long program there.
+//! It comes after `lower` because both forms need only what a plan says, and layers that are written out are one long program there.
 
 mod ahead;
 mod copies;
@@ -67,7 +62,6 @@ use moonlet::{Name, System};
 use moonlet_logical::{Pos, Problem};
 use names::Names;
 
-/// Changes nothing without a line `time: …`.
 pub(crate) fn run(cx: &Context, ir: System) -> Outcome<System> {
     let Some(asked) = cx.placement.time().filter(|t| t.pieces > 1) else { return Ok((ir, vec![])) };
     let here = |p: Problem| Problem { pos: asked.axis.pos, ..p };
@@ -86,14 +80,13 @@ pub(crate) fn run(cx: &Context, ir: System) -> Outcome<System> {
     Ok((made.system, said.map(|p| here(Problem { warning: true, ..p })).into_iter().collect()))
 }
 
-/// A plan with pieces.
 struct Made {
     system: System,
-    /// The name of the loops over them.
+    /// Of the loops over the pieces.
     round: Name,
 }
 
-/// The plan with the pieces, of which `ahead` can begin before one is over. `None` if no line can be computed in pieces.
+/// `None` if no line can be computed in pieces. `ahead`: see [`InTurn::ahead`].
 fn written(cx: &Context, ir: &System, asked: &InTurn, ahead: usize) -> Result<Option<Made>, Vec<Mistake>> {
     let mistake = |p: Problem| vec![Mistake::from(Problem { pos: asked.axis.pos, ..p })];
     let wrong = |e: String| mistake(Problem::error(Pos::NONE, e));

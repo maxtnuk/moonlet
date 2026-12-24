@@ -1,10 +1,7 @@
-//! From a logical program, a topology and a placement to a system IR file.
+//! From a logical program, a topology and a placement to a system IR file. A [`Pipeline`] of passes makes it (see [`pass`]), and
+//! [`Placement::bind`] only checks the placement.
 //!
-//! A [`Pipeline`] of passes makes a [`moonlet::System`] from a [`Flat`] program and a [`Context`]; see [`pass`]. [`Placement::bind`]
-//! only checks a [`Placement`] and gives a [`Plan`], which says for every axis over which parts of the topology it is divided, and
-//! with how much padding, and which devices compute which layers.
-//!
-//! The compiler does what the placement says. It looks for no better one.
+//! It looks for no better placement than the one that it is given.
 //!
 //! ```
 //! use moonlet_compile::Placement;
@@ -25,16 +22,9 @@
 //! assert_eq!(plan.inputs("f").unwrap()[1].1.to_string(), "{hidden:4, ffn:15▹16/chip} f32");
 //! ```
 //!
-//! # Modules
-//!
-//! From the text to the program, and each uses only those before it: [`placement`] is the text as types, `plan` what it means for a program
-//! and a topology, `divided` the IR in the middle, and `passes` the steps. [`pass`] runs them.
-//!
 //! # Rules of this crate
-//! - Things are pointed to by number, and one table owns each kind. Entries are only added. The numbers stay inside of this
-//!   crate; its types have no lifetimes and give names.
+//! - Things are pointed to by number, and one table owns each kind. The numbers stay inside of this crate; its types have no lifetimes.
 //! - Inputs are not changed, there is no global state, and all public types are `Send` and `Sync`.
-//! - Mistakes look like those of `moonlet_logical`, whose [`Problem`] is used here too. A [`Mistake`] says in which file it is.
 
 mod divided;
 mod error;
@@ -50,7 +40,6 @@ pub use pass::{Context, Ir, Pass, Pipeline};
 pub use placement::Placement;
 pub use plan::{Blocks, Plan};
 
-/// Runs the Rust example of the README.
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
 struct Readme;

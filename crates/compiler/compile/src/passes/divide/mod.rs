@@ -27,19 +27,12 @@
 //!
 //! # What is decided here
 //!
-//! - Which instruction a computation of the model is (`step`).
-//! - What a device has of its results (`compute`). Only the rules of the instruction are asked, through [`moonlet::Op::transfer`],
-//!   the method that the verifier uses. No instruction is known here by what it computes.
-//! - Which operands need padding first (`padding`), and which have to be gathered (`gather`).
-//! - What happens where a line of the placement changes a value (`change`).
-//! - What is true of every layer of a repeat (`layers`).
-//! - How the returned values become whole, and their names (`result`).
-//! - The reason that is told if something is not possible (`refuse`), and a line that divides an axis that no input has (`hint`).
+//! What a device has of every result, what is padded or gathered for that, and how the returned values become whole. Only the rules of the
+//! instructions are asked, as the verifier does ([`moonlet::Op::transfer`]), so one from outside is divided like the others.
 //!
 //! # What is not decided here
 //!
-//! - How the inputs are divided, and what is computed from nothing (`position`): the placement says it, and [`crate::Placement::bind`] reads that.
-//!   Only the numbers of cells that are moved follow these (`moved`).
+//! - How the inputs are divided, and what is computed from nothing (`position`): the placement says it. Only numbers for moving cells follow these.
 //! - Which devices have a value of a layer: `locate`.
 //! - The instructions for communication and padding, and the names in the file: `lower`.
 
@@ -67,7 +60,6 @@ use moonlet_logical::flat::{Flat, FlatFunction, Site};
 use moonlet_logical::{Pos, Problem, MAX_PROBLEMS};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-/// See [`Divided`].
 pub(crate) fn run(cx: &Context, ir: Flat) -> Outcome<Divided> {
     cx.placement.check_sizes(&ir)?;
     match cx.placement.bind(&ir, &cx.topology) {
@@ -76,7 +68,6 @@ pub(crate) fn run(cx: &Context, ir: Flat) -> Outcome<Divided> {
     }
 }
 
-/// With what the placement means for this model, and the warnings about that.
 fn divided(cx: &Context, ir: Flat, (mut plan, mut warnings): (Plan, Vec<Problem>)) -> Outcome<Divided> {
     plan.add_computed(&ir)?;
     plan.limits(cx)?;
@@ -98,7 +89,6 @@ fn divided(cx: &Context, ir: Flat, (mut plan, mut warnings): (Plan, Vec<Problem>
     Ok((Divided { model: ir, plan, links, bodies }, warnings))
 }
 
-/// One that no line is the reason of.
 fn problem(message: String) -> Mistake {
     Problem::error(Pos::NONE, message).into()
 }
@@ -111,32 +101,31 @@ struct Divider<'a> {
     /// In the order in which they are done.
     bodies: Vec<(FunctionId, Body)>,
     problems: Vec<Mistake>,
-    /// The changes of the plan that change something.
+    /// By their numbers in [`Plan::changes`].
     done: BTreeSet<usize>,
 }
 
-/// A function while its steps are looked at.
 struct Work<'a> {
     function: &'a FlatFunction,
-    /// Of the step that is looked at, or of the `return`.
+    /// Also of the `return`.
     site: &'a Site,
     body: Body,
-    /// The names of the logical IR. `None` for values with a mistake.
+    /// By the names of the logical IR. `None` for values with a mistake.
     known: HashMap<&'a str, Option<ValueId>>,
-    /// Results of a repeat with all layers.
+    /// Of a repeat, with all layers.
     stacks: HashMap<&'a str, (ValueId, usize)>,
-    /// How inputs are used: with all their entries, and one entry for each layer.
+    /// Inputs that are read with all their entries, and with one for each layer.
     whole: Vec<(ValueId, &'a Site)>,
     entries: Vec<ValueId>,
-    /// Values that have another name in the IR than in the flat program. See [`result_names`].
+    /// See [`result_names`].
     renamed: HashMap<&'a str, Name>,
-    /// Copies with padding that were made already.
+    /// (value, its copy with padding)
     copies: Vec<(ValueId, ValueId)>,
-    /// Values that were gathered already, and what came of them.
+    /// (value, what was gathered of it)
     wholes: Vec<(ValueId, ValueId)>,
-    /// What the placement changes of values of the flat program, see [`Plan::changes`].
+    /// See [`Plan::changes`].
     changes: BTreeMap<String, usize>,
-    /// Values that a device has more of than those who read them are to use, and what these see.
+    /// What those who read a value see of it, if a device has more.
     pieces: HashMap<ValueId, Shape>,
 }
 
@@ -146,12 +135,11 @@ impl<'a> Work<'a> {
         Work { function, site: &function.site, body, known: HashMap::new(), stacks: HashMap::new(), whole: vec![], entries: vec![], renamed, copies: vec![], wholes: vec![], changes: BTreeMap::new(), pieces: HashMap::new() }
     }
 
-    /// The name in the IR of a value of the flat program.
+    /// `None` if the name is not valid in the IR.
     fn name(&self, name: &str) -> Option<Name> {
         self.renamed.get(name).cloned().or_else(|| Name::new(name))
     }
 
-    /// Whether anything reads a value of the flat program.
     fn reads(&self, name: &str) -> bool {
         self.function.returns.iter().any(|r| r == name) || self.function.steps.iter().any(|s| s.compute.reads().contains(&name))
     }
@@ -170,8 +158,7 @@ impl<'a> Divider<'a> {
         Reported
     }
 
-    /// Looks at a function, and gives what a device has of its results. `given` is what it has of the inputs, if the function
-    /// is repeated.
+    /// What a device has of the results. `given`: of the inputs, if the function is repeated.
     fn function(&mut self, id: FunctionId, given: Option<Vec<Shape>>) -> Option<Vec<Shape>> {
         let info = &self.plan.functions[id];
         let f = self.flat.functions.iter().find(|f| f.name == info.name).expect("the plan has functions of this program");
@@ -213,7 +200,7 @@ impl<'a> Divider<'a> {
         Some(shapes)
     }
 
-    /// Cells that share a scale have to stay together on one device. Looks at the values from number `from` on.
+    /// Cells that share a scale have to stay together on one device. `from`: the first value to look at.
     fn whole_groups(&mut self, w: &Work<'a>, from: usize) -> Res<()> {
         for v in w.body.values.iter().skip(from) {
             let Some(along) = &v.shape.elem.along else { continue };
@@ -236,7 +223,6 @@ impl<'a> Divider<'a> {
         Ok(id)
     }
 
-    /// A value that is read as a whole.
     fn read(&mut self, w: &mut Work<'a>, name: &str) -> Res<ValueId> {
         if w.stacks.contains_key(name) {
             return self.fail(w.site, format!("not supported yet: {}: the results of all layers of {name}. Only the last one can be read", w.function.name), "");
@@ -253,7 +239,6 @@ impl<'a> Divider<'a> {
 }
 
 impl Plan {
-    /// Adds the axes that no input has, but a computed value does. A placement cannot name them.
     fn add_computed(&mut self, flat: &Flat) -> Result<(), Vec<Mistake>> {
         let sizes: HashMap<&str, usize> = flat.sizes.iter().map(|(a, n)| (a.as_str(), *n)).collect();
         let mut known: HashSet<Name> = self.axes.iter().map(|a| a.name.clone()).collect();
@@ -269,7 +254,6 @@ impl Plan {
         Ok(())
     }
 
-    /// What the compiler cannot do yet.
     fn limits(&self, cx: &Context) -> Result<(), Vec<Mistake>> {
         let no = |what: String| Err(vec![problem(format!("not supported yet: {what}"))]);
         // the pieces are counted with the same number of devices in every group, also if this level divides nothing
@@ -280,12 +264,11 @@ impl Plan {
         Ok(())
     }
 
-    /// What the placement says about an input.
     fn input(&self, v: &ValueInfo) -> Shape {
         Shape { axes: v.axes.iter().map(|a| Extent::of(*a, self.division(v, *a))).collect(), partial: vec![], elem: v.elem.clone() }
     }
 
-    /// What it says about an axis of a value that is computed from nothing: the same as for the inputs that have no line of their own.
+    /// The same as for the inputs that have no line of their own.
     fn alone(&self, axis: &Name) -> Option<Extent> {
         let a = self.axes.ids().find(|a| self.axes[*a].name == *axis)?;
         Some(Extent::of(a, self.axes[a].division.as_ref()))

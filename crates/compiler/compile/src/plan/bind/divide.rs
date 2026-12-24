@@ -1,5 +1,3 @@
-//! Lines that divide an axis: in all values, in single inputs, or the layers.
-
 use super::{Binder, Pieces, Share};
 use crate::error::{Reported, Res};
 use crate::placement::{InputAxis, LevelRef, LineKind, What};
@@ -80,7 +78,7 @@ impl Binder<'_> {
         Ok(Share { axis, size: self.find_size(axis, a.pos)?, pieces, pos: a.pos })
     }
 
-    /// Notes that an axis of a result stays divided. Whether it is divided like this is known when the function is divided.
+    /// Whether it is divided like this is known when the function is divided.
     pub(super) fn keep(&mut self, x: &InputAxis, over: &[LevelId]) -> Res<()> {
         let value = self.result(x).expect("the caller looked for it");
         let (of, pos) = (self.inputs_called(x).0, x.input[0].pos);
@@ -96,7 +94,7 @@ impl Binder<'_> {
         Ok(())
     }
 
-    /// The axis of single inputs. A weight whose layers were written out is several inputs.
+    /// A weight whose layers were written out is several inputs.
     pub(super) fn input_share(&mut self, x: &InputAxis) -> Res<(Share, Vec<ValueId>)> {
         let (path, found) = self.inputs_called(x);
         let pos = x.input[0].pos;
@@ -124,8 +122,8 @@ impl Binder<'_> {
         Ok((Share { axis, size: self.find_size(axis, x.axis.pos)?, pieces: None, pos }, found))
     }
 
-    /// Divides `devices` among the axes. The first one gets the outer part. Numbers that are written down are kept, and the
-    /// others get as many pieces as they have entries or as there are devices left.
+    /// The first axis gets the outer part. Numbers that are written down are kept, and the others get as many pieces as they have entries or as there
+    /// are devices left.
     pub(super) fn give(&mut self, shares: Vec<Share>, over: &[LevelId], devices: usize, levels: &[LevelRef]) -> Res<Vec<Pieces>> {
         let name = |b: &Self, s: &Share| b.plan.axes[s.axis].name.clone();
         let written: Vec<usize> = shares.iter().filter_map(|s| s.pieces).collect();
@@ -182,7 +180,6 @@ impl Binder<'_> {
         Ok(all)
     }
 
-    /// Adds a division, and cuts the levels where it needs it.
     pub(super) fn add(&mut self, d: Pieces, levels: &[LevelRef]) -> Res<()> {
         let axis = self.plan.axes[d.axis].name.clone();
         if self.divided.iter().any(|o| o.axis == d.axis && o.input == d.input) {
@@ -197,7 +194,6 @@ impl Binder<'_> {
         Ok(())
     }
 
-    /// Cuts the levels where a division needs it.
     pub(super) fn cut(&mut self, d: &Pieces, levels: &[LevelRef]) -> Res<()> {
         let axis = self.plan.axes[d.axis].name.clone();
         let mut inside = 1;
@@ -230,8 +226,7 @@ impl Binder<'_> {
     }
 }
 
-/// `n` layers in blocks that differ by at most one. The last block and the first ones are the small ones, because their
-/// devices also have to do what comes before and after the layers.
+/// 7 layers in 3 blocks: 2, 3, 2. The last block and the first ones are small, because their devices also do what comes before and after the layers.
 fn even_blocks(n: usize, blocks: usize) -> Vec<usize> {
     let more = n % blocks;
     (0..blocks).map(|k| n / blocks + (k + 1 < blocks && k + 1 + more >= blocks) as usize).collect()

@@ -10,7 +10,6 @@ use moonlet_logical::{Ident, Problem};
 /// So many values are tried, and each time the whole model is divided.
 const TRIED: usize = 4;
 
-/// Adds such lines to the problems of [`Placement::bind`](crate::Placement::bind).
 pub(super) fn with_lines(cx: &Context, model: &Flat, mut problems: Vec<Problem>) -> Vec<Problem> {
     for (k, line) in cx.placement.lines.iter().enumerate() {
         let LineKind::Divide { levels, what: What::Axis(axis) } = &line.kind else { continue };
@@ -31,8 +30,7 @@ pub(super) fn with_lines(cx: &Context, model: &Flat, mut problems: Vec<Problem>)
     problems
 }
 
-/// The computed values with this axis that a line of a placement can name, in the order in which they are made: first those of the function
-/// that is placed. None if an input has the axis, because the mistake is another one then.
+/// In the order in which they are made, those of the function that is placed first. None if an input has the axis: then the mistake is another one.
 fn made_with(model: &Flat, placed: &str, axis: &Ident) -> Vec<ValueRef> {
     let has = |v: &moonlet_logical::flat::Value| v.axes.iter().any(|(a, _)| a == axis.as_str());
     let of_placed = |own: bool| model.functions.iter().filter(move |f| (f.name == placed) == own);
