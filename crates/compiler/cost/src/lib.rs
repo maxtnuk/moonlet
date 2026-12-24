@@ -102,7 +102,7 @@ pub struct CommFacts {
     /// Links of equal kind, bandwidth and sharing are one entry.
     pub links: Vec<LinkUse>,
     /// How the devices of a group are joined, if a group is all devices of one level: by its switch, or as its level line says
-    /// (`ring`, `line`, `full`). `None` for a stage, a part of a level, and `send`.
+    /// (`ring`, `line`, `full`). `None` for a stage, a part of a level, `send`, and a line over other links than those of the level.
     pub shape: Option<Shape>,
     /// `None` for an instruction that adds nothing.
     pub order: Option<ReduceOrder>,

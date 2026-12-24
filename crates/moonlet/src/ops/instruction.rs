@@ -79,7 +79,8 @@ pub trait Collective: Send + Sync {
         None
     }
 
-    /// See L5. Without another answer, the link of the level that `group=` names.
+    /// See L5. Without another answer, the link of the level that `group=` names. Where that is allowed, so is any other link that joins the
+    /// devices of each group, which needs no answer here.
     fn allowed_binaries<'a>(&self, op: &Op, levels: &'a Levels) -> Vec<&'a BinaryName> {
         op.level().and_then(|l| levels.level(l)).map(|l| &l.link).into_iter().collect()
     }

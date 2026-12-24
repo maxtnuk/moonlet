@@ -147,7 +147,7 @@ impl<'a> Checker<'a> {
             by_id: HashMap::new(),
             makers: HashMap::new(),
             readers: HashMap::new(),
-            joins: self.joins.clone(),
+            wires: self.wires.clone(),
             report: SystemReport::default(),
         }
         .with(&body.lines, Lines::in_block(self.all[i].binary.as_str(), &body.lines), self.lines[i] + 1);
