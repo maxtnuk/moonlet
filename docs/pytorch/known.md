@@ -55,7 +55,7 @@
 | In the plan | In the run |
 |---|---|
 | `all_reduce` | `all_reduce`; or `reduce_scatter` and `reduce_scatter_tensor`, if each rank goes on with its own piece of the sum, or an `all_gather` follows |
-| `all_gather` | `all_gather` |
+| `all_gather` | `all_gather`; or `all_to_all` and `all_to_all_single` with parts of one size, if each rank goes on with its own piece of what the others have |
 
 With `all_gather` and a sum, `all_reduce` among zeros, and what the notes say: [Exchanges and their order](exchanges.md).
 

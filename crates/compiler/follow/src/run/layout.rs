@@ -7,7 +7,7 @@
 //!
 //! Gloo says nothing then, and the numbers are wrong. It is right if all ranks have their cells in one order, such as `w.t()` on every rank, and
 //! for everything that is a copy: `all_gather`, and the functions of `torch.distributed._functional_collectives`. Of what is not understood here,
-//! `reduce`, `broadcast`, `scatter` and `all_to_all_single` have the same mistake.
+//! `reduce`, `broadcast` and `scatter` have the same mistake.
 
 use crate::log::Tensor;
 use crate::run::{Run, Started};
@@ -60,6 +60,7 @@ impl Run<'_> {
                 let made = all.iter().all(|s| s.targets.iter().all(|t| steps(&t.shape, s.strides_of(t)).is_some()));
                 made && same(all.iter().flat_map(|s| given(s).iter().chain(&s.targets).map(|t| order(&t.shape, s.strides_of(t))).collect::<Vec<_>>()).collect())
             }
+            "c10d::alltoall_base_" => all.iter().all(|s| s.targets.iter().all(|t| steps(&t.shape, s.strides_of(t)) == steps(&t.shape, None))),
             _ => true,
         }
     }

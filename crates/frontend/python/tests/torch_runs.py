@@ -2234,6 +2234,70 @@ for how in ["right", "gathered twice", "in another order"]:
     case(f"scattered and gathered/{how}", "product", scattered_and_gathered, how=how)
 
 
+def rows_to_columns(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    """The system gathers the rows of a in an `all_gather`, and then each device goes on with its columns of it."""
+    x = rand(1, 6, 4)
+    right = unseen(torch.softmax)(unseen(torch.softmax)(x, 1), 0)
+    a, start = piece(x, 0, k, 2)
+    log.input("x", a, start)
+    a = a.softmax(1)
+    parts = list(a.chunk(2, 1))
+    if how != "of columns of a larger tensor":
+        parts = [t.contiguous() for t in parts]
+    if how == "in another order" or how == "one rank gives them in another order" and k == 1:
+        parts = parts[::-1]
+    got = [torch.empty(3, 2) for _ in range(2)]
+    match how:
+        case "tensor" | "async" | "async, used before wait" | "into columns of a larger tensor":
+            out = torch.empty(6, 3)[:, :2] if how == "into columns of a larger tensor" else torch.empty(6, 2)
+            work = dist.all_to_all_single(out, torch.cat(parts), async_op=how.startswith("async"))
+            own = out * 1.0 if how == "async, used before wait" else out
+            if work is not None:
+                work.wait()
+        case "functional":
+            own = fc.all_to_all_single(torch.cat(parts), [3, 3], [3, 3], dist.group.WORLD)
+        case "each alone":
+            alone = [dist.new_group([r]) for r in range(2)]
+            dist.all_to_all(got[:1], parts[k : k + 1], group=alone[k])
+            own = torch.cat([got[0], got[0]])
+        case "one rank skips":
+            if k == 0:
+                dist.all_to_all(got, parts)
+            own = torch.cat(got)
+        case "joined in another order":
+            dist.all_to_all(got, parts)
+            own = torch.cat(got[::-1])
+        case "back and once more":
+            for _ in range(3):
+                dist.all_to_all(got, parts)
+                parts = [t.clone() for t in got]
+            own = torch.cat(got)
+        case _:
+            dist.all_to_all(got, parts)
+            own = torch.cat(got)
+    b = gather(own.softmax(0), 1)
+    log.result(b)
+    return b, right
+
+
+for how in [
+    "list",
+    "tensor",
+    "functional",
+    "async",
+    "async, used before wait",
+    "of columns of a larger tensor",
+    "into columns of a larger tensor",
+    "in another order",
+    "one rank gives them in another order",
+    "joined in another order",
+    "each alone",
+    "one rank skips",
+    "back and once more",
+]:
+    case(f"rows to columns/{how}", "rows-to-columns", rows_to_columns, how=how)
+
+
 def one_rank(rank: int, name: str, folder: str) -> None:
     warnings.simplefilter("ignore")
     torch.set_num_threads(1)

@@ -22,12 +22,13 @@ all_gather and a sum for nvswitch:ar1, which is an all_reduce in the system. A r
 | `all_reduce` | `all_gather` of the parts, and a sum of all of them: `sum(parts)`, `parts[0] + parts[1]`, `torch.stack(parts).sum(0)`, `out.view(n, …).sum(0)`, in any order |
 | `all_reduce` | `reduce_scatter`, if each rank then goes on with its own piece of the sum, or if an `all_gather` puts the pieces together. `reduce_scatter_tensor`, or a list with a tensor for each rank |
 | `all_gather` | `all_reduce` of the pieces, each where it belongs among zeros: `a = torch.zeros(…); a[4:8] = x`, `F.pad`, `torch.cat` with zeros |
+| `all_gather` | `all_to_all`, if each rank then goes on with its own piece of what the others have: `all_to_all_single` with parts of the same size, or a list with a tensor for each rank |
 
 - **The same ranks and pieces, and one call for one line.** With another group, a part that is added twice or left out, a piece in the place of another one, or one rank that does it differently, the answer is what it was: `different`, or not `matches`.
 - **Every rank has to add up the parts.** Until then nothing else is known of them. If they go into an operation or an exchange that is not in this table, such as `parts.roll(1, 0)`, the cells of the result are computed, and the answer is `looks equal`, `different` or `unclear`. If a rank does nothing with them, the gather is one that the plan does not have.
 - **Not for** a gather over more ranks than the line has, messages, pieces of an axis that is padded, and a sum of some parts that is joined with other sums.
 
-`all_to_all`, `broadcast`, `reduce`, `gather` and `scatter` are not known yet, and the answer is mostly `unclear`.
+`broadcast`, `reduce`, `gather` and `scatter` are not known yet, and the answer is mostly `unclear`.
 
 ## Messages
 
@@ -35,7 +36,7 @@ all_gather and a sum for nvswitch:ar1, which is an all_reduce in the system. A r
 
 ## Tensors that are not contiguous
 
-`dist.all_reduce` can give wrong numbers, without an error, for a tensor with gaps in memory, or with its cells in another order than on the other ranks: `y[:, :4]`, or `y.t()` on some of the ranks only. Gloo does this, also in `broadcast`, `reduce`, `scatter` and `reduce_scatter`. Call them on `y.contiguous()`. Without it, the answer is `unclear`.
+`dist.all_reduce` can give wrong numbers, without an error, for a tensor with gaps in memory, or with its cells in another order than on the other ranks: `y[:, :4]`, or `y.t()` on some of the ranks only. Gloo does this, also in `broadcast`, `reduce`, `scatter`, `reduce_scatter` and `all_to_all_single`. Call them on `y.contiguous()`. Without it, the answer is `unclear`.
 
 ## More
 
