@@ -16,34 +16,9 @@ in all   nvswitch ×1, gives 1024, makes 1024
 held     2048, at ar1
 ```
 
-With the name of a line, it says why that line is there:
+With the name of a line, it says [why the line is there](../plan/why.md), and for a placement, [how every axis is divided](../files/placement.md#look-at-it).
 
-```console
-$ moonlet show examples/matmul-2-chips.system.moonlet nvswitch:ar1
-nvswitch:ar1  all_reduce y.p → y  among chip, over nvswitch
-  state      +chip: each chip has only a part of the sum
-  made by    m1 matmul sums over hidden (sum hidden), and hidden is split over
-               chip
-             ld1 load x, ld2 load W read only the device's piece of hidden
-  needed by  the result y must be the complete sum
-```
-
-A placement, in its folder:
-
-```console
-$ moonlet show examples/llama-mlp --topo two-chips --place two-chips
-examples/llama-mlp: model mlp, topology two-chips, placement two-chips
-levels: chip 2
-divided: ffn:16/chip
-
-mlp
-  x : {tok:6, hidden:4} f32 ^
-  gate : {ffn:16/chip, hidden:4} f32
-  up : {ffn:16/chip, hidden:4} f32
-  down : {hidden:4, ffn:16/chip} f32
-```
-
-More: [See what each device does](../plan/devices.md), [Find out why a line communicates](../plan/why.md), [See a plan in a browser](../plan/page.md), [Compare placements](../plan/compare.md), [See a run](../pytorch/page.md).
+More: [See what each device does](../plan/devices.md), [See a plan in a browser](../plan/page.md), [Compare placements](../plan/compare.md), [See a run](../pytorch/page.md).
 
 ## Options
 

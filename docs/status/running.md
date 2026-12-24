@@ -15,7 +15,7 @@ What `moonlet run` and `moonlet build` can do so far, and what has been run.
 - **The CPU backend is not optimised.** The loops are plain, and a collective goes through one device. For two devices that multiply 1024 × 1024 matrices, five runs of each took 227–253 ms interpreted and 220–239 ms built. This is a rough figure, with process start and files included, from a computer that was busy with other work.
 - **Communication and computing overlap only with [`--overlap`](../commands/run.md#details)**, on the CPU backend, without `memory` lines. Rounds of a loop overlap only [if it says so](../placements/loops.md#rounds-that-overlap).
 - **A device that hangs without ending is not noticed.** The others wait for it, as they would for a long computation.
-- **The CPU backend only imitates memories.** It keeps all values in ordinary memory: they are right, but sizes are not enforced and times are not real. A device of your own gets the sizes, and [keeps to them](../extending/device.md). `moonlet-cost` refuses programs with values in other memories than the default one.
+- **The CPU backend only imitates memories.** [What that means](../running/memories.md). A device of your own gets the sizes, and [keeps to them](../extending/device.md). `moonlet-cost` refuses programs with values in other memories than the default one.
 
 ## Times
 

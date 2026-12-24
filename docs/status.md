@@ -15,7 +15,7 @@ All limits, with their reasons: [models and plans](status/format.md), [the compi
 
 ## The verifier
 
-- **It checks consistency, not intent.** It does not notice `mul` where `add` was meant, because the types are the same ([SPEC 4](../SPEC.md#4-what-can-be-judged-and-by-what)). [`moonlet same`](comparing/model.md) can, if there is a model, or if there is a right version to compare with and the backend can run both.
+- **It checks consistency, not intent:** [what it does not find](commands/check.md#what-it-does-not-find).
 
 ## Following a PyTorch program
 

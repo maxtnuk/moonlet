@@ -8,6 +8,6 @@ What a model or a plan cannot say yet, and what may change.
 - **The instruction set** covers what was needed for transformer inference: [compute instructions](../../SPEC.md#33-compute-instructions-input-state--output-state), [communication](../../SPEC.md#34-communication-instructions), `move` between programs, and `loop` for repeated layers, for tokens that change a state one after the other, and for going through a value piece by piece.
 - **A mixture of experts** computes every token in every expert, and `topk` chooses what counts. To compute only the chosen experts takes an instruction of your own.
 - **A KV cache** is an input and a result: `update` writes new entries, and the new cache is returned. It leaves and enters a program as a file, or [stays on the devices](../../crates/runtime/device/README.md#devices-that-stay) of a [Python](../python/run.md) or Rust program that runs it once for every token.
-- **Convolution and pooling** are written with [`window`](../models/windows.md), which copies: one of 3 × 3 is 9 times as large as its value.
+- **Convolution and pooling** are written with [`window`](../models/windows.md), which [copies](../models/limits.md).
 - **No training.** There are no backward passes, gradients, losses or optimizers, in a model or in the IR.
 - **More instructions** [can be added](../extending/instruction.md), also for communication, but the `moonlet` command reads only those that an `op` line can define.

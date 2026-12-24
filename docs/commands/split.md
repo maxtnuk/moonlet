@@ -5,11 +5,6 @@
 ```console
 $ moonlet split examples/matmul-2-chips.system.moonlet -o parts
 parts: devices.txt p0.prog system.moonlet
-$ cat parts/devices.txt
-moonlet devices (provisional)
-source fnv1a64:07bca1330a6790a1
-device 0 chip:0 runs p0
-device 1 chip:1 runs p0
 ```
 
 Both chips do the same, so they share `p0`. [Make one program for each device](../running/split.md) shows what is in it. `moonlet run` splits a plan by itself, so you need this only to look at the programs.

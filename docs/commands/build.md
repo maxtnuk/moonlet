@@ -5,12 +5,9 @@
 ```console
 $ moonlet build examples/matmul-2-chips.system.moonlet -o built
 built: p0
-$ moonlet run examples/matmul-2-chips.system.moonlet --built built --inputs examples/matmul-2-chips.inputs --results out
-2 devices, one process each: 3178276 3178325
-y : {tok:8, ffn:16} f64 ^ → out/y.npy
 ```
 
-[Build executables](../running/executables.md) shows the source.
+[Build executables](../running/executables.md) shows the source, and runs them.
 
 ## Options
 
