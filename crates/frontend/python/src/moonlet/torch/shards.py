@@ -39,7 +39,7 @@ def mine(t: torch.Tensor) -> torch.Tensor:
 
 
 def place(t: DTensor) -> Place | str:
-    """Where the piece of this rank is, or why it is no piece that a first cell can describe."""
+    """Where the piece of this rank is, or why it is no piece that a first cell can describe. An empty piece begins behind the last cell."""
     if any(p.is_partial() for p in t.placements):
         return "it is a part of a sum (Partial)"
     at = t.device_mesh.get_coordinate()
@@ -51,7 +51,7 @@ def place(t: DTensor) -> Place | str:
             continue
         if not hasattr(p, "dim"):
             return f"moonlet does not know {p}"
-        # a _StridedShard is divided in groups first, and has a part of each
+        # 8 rows, split_factor=2, 2 ranks: the groups 0 1 2 3 and 4 5 6 7, of which rank 0 has 0 1 and 4 5
         groups = _chunks(cells[p.dim], int(getattr(p, "split_factor", 1)))
         parts = [_chunks(g, n)[k] for g in groups]
         cells[p.dim] = parts[0] if len(parts) == 1 else [i for part in parts for i in part]
