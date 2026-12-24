@@ -141,4 +141,25 @@ mod tests {
             }
         }
     }
+
+    fn class(axes: &[&str], max: usize, parts: &[usize]) -> Class {
+        Class { axes: axes.iter().map(|a| Name::new(a).unwrap()).collect(), max, parts: parts.iter().copied().collect(), name: String::new() }
+    }
+
+    /// `{a b} {c d}` and then `{b c}`: all are one, with the smallest bound, because the size of `a` is that of `d`.
+    #[test]
+    fn axes_with_one_size() {
+        let mut all = vec![];
+        [class(&["a", "b"], 9, &[2]), class(&["c", "d"], 7, &[4]), class(&["e"], 5, &[]), class(&["b", "c"], 8, &[])].into_iter().for_each(|c| c.join(&mut all));
+        let found: Vec<_> = all.iter().map(|c| (c.axes.iter().map(|a| a.as_str()).collect::<String>(), c.max, c.parts.iter().copied().collect::<Vec<_>>())).collect();
+        assert_eq!(found, [("e".into(), 5, vec![]), ("abcd".into(), 7, vec![2, 4])]);
+    }
+
+    /// While one size is tried the other one is its bound. Of 4 pieces: 3, 4, 5, 9 and 16 are around where ⌈n/4⌉ changes.
+    #[test]
+    fn sizes_that_are_tried() {
+        let all = Class::versions(&[class(&["a"], 19, &[4]), class(&["b"], 3, &[])]);
+        let of_a = [1, 2, 3, 4, 5, 7, 9, 16, 18].map(|n| vec![n, 3]);
+        assert_eq!(all, [vec![vec![1, 1]], of_a.to_vec(), vec![vec![19, 1], vec![19, 2]], vec![vec![19, 3]]].concat());
+    }
 }

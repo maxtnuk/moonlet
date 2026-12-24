@@ -333,3 +333,26 @@ impl Running<'_> {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use moonlet_runtime::Kernels;
+    use test_case::test_case;
+
+    /// An input `{t:3} bf16`, which the program pads to 4 cells.
+    #[test_case(&[1.0, 2.0, 3.0] => "[1.0, 2.0, 3.0]"; "as the type says")]
+    #[test_case(&[1.0, f64::NAN, 3.0, -0.0] => "[1.0, NaN, 3.0]"; "with the padding, which goes away")]
+    #[test_case(&[1.0, 2.0, 3.0, 4.0] => "Padding"; "a number in the padding")]
+    #[test_case(&[1.0, 2.0] => "Shape"; "too short")]
+    #[test_case(&[1.0, 2.0, 257.0] => "Value"; "a number that bf16 does not have")]
+    fn a_value_for_an_input(cells: &[f64]) -> String {
+        let [ty, padded]: [Type; 2] = ["{t:3} bf16", "{t:3▹4} bf16"].map(|t| t.parse().unwrap());
+        let mut x = Tensor::new(vec![cells.len()], cells.to_vec());
+        match fits("x", (&ty, Some(&padded)), &mut x, &Kernels::new("none")) {
+            Ok(()) => format!("{:?}", x.data()),
+            Err(Error::Steps(e)) => format!("{e:?}").split(' ').next().unwrap().to_string(),
+            Err(e) => panic!("{e}"),
+        }
+    }
+}
