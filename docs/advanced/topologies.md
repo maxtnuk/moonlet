@@ -11,7 +11,7 @@ four = Topology("chip").group("node", 4, "pcie", bw=64)
 pairs = four.edge("chip[0]", "chip[1]", "nvlink", bw=900).edge("chip[2]", "chip[3]", "nvlink", bw=900)
 ```
 
-[The whole file](../../crates/frontend/python/examples/pairs.py) divides `ffn` over the chips of both:
+[The whole file](../../crates/frontend/python/examples/pairs.py) divides `ffn` over the chips of both, and `tok` in the last two lines:
 
 ```console
 $ cp crates/frontend/python/examples/small_mlp.py crates/frontend/python/examples/pairs.py .
@@ -21,6 +21,8 @@ pairs: nvlink:ar1 0.14 ns
 pairs: pcie:ar2 2.00 ns
 racks: nvlink:ar1 0.14 ns
 racks: pcie:ar2 2.00 ns
+pairs, by token: pcie:ag1 1.50 ns
+ring, by token: nvlink:ag1 0.11 ns
 ```
 
 <!-- page: pairs.html at step 4 -->
@@ -29,6 +31,16 @@ racks: pcie:ar2 2.00 ns
 - **step 5**: `pcie:ar2` adds the results of the pairs, so less has to cross the slow link.
 
 Without the edges, all four parts are added in one `all_reduce` over `pcie`. The times are [estimates](../python/estimate.md) from the bandwidths alone. **Give every link a `bw`**: the compiler uses it to see which links are faster.
+
+Only a sum can use links that join some of its chips. An `all_gather` over four chips is in `nvlink` if this joins all four, as in this ring, and in `pcie` otherwise:
+
+```python
+ring = four
+for c in range(4):
+    ring = ring.edge(f"chip[{c}]", f"chip[{(c + 1) % 4}]", "nvlink", bw=900)
+```
+
+For a `send`, only two chips count. If each chip of `pairs` has [its own layers](../placements/pipeline.md), chip 0 sends to chip 1 over `nvlink`, and chip 1 to chip 2 over `pcie`.
 
 ## How a device is named
 
@@ -54,7 +66,7 @@ racks = (
 
 `.element("nic[n, 0..1]", "nic")` adds two network cards to each node, and `.edge("chip[n, c]", "nic[n, c/2]", "pcie")` joins them with the chips: `c` is the number of a chip in its node, and `c/2` is rounded down.
 
-The compiler computes nothing on them, but it uses links that go through one: chips that share an `nvlink` switch add their parts first, as with an edge between them. `replace="node"` in an edge takes away the links of that level. If those in their place have another name, a plan that has to communicate over the level is refused.
+The compiler computes nothing on them, but it uses links that go through one: chips that share an `nvlink` switch add their parts first, and send to each other over it, as with an edge between them. `replace="node"` in an edge takes away the links of that level. If those in their place have another name, a plan that has to communicate over the level is refused.
 
 ## Lines that only a text has
 
