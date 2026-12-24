@@ -1,83 +1,69 @@
 # Attention, divided by heads
 
-Two heads on two chips. The model is ordinary attention, in which each token sees itself and those before it:
+Two heads on two chips. The model is ordinary attention, in which each token sees itself and those before it, written by hand:
 
 ```console
-$ cp -r examples/short/attention my-attention && cd my-attention
-$ cat attention.logical.moonlet
-dim tok:6, hidden:8, head:2, hd:4
-
-params Attn:
-  q, k, v : {hidden, head, hd}
-  o       : {head, hd, hidden}
-
-attention(x : {tok, hidden}, p : Attn):
-  q = x *[hidden] p.q
-  k = rename(x *[hidden] p.k, tok -> t where t <= tok)
-  v = rename(x *[hidden] p.v, tok -> t where t <= tok)
-  seen = softmax((q *[hd] k) / sqrt(size(hd)), over=t)
-  return seen *[t] v *[head, hd] p.o
-$ cat two-chips.topo.moonlet two-chips.place.moonlet
-level chip device
-level node = chip × 2  nvswitch bw=900
-place attention on G:
-  chip: head
+$ cp crates/frontend/python/examples/attention.py .
+$ python attention.py
+(6, 8) True
 ```
 
-One line, `chip: head`, divides all four weights:
+The result has 6 tokens with 8 numbers each, and `True` says that it is the same as with NumPy on one device. This is the model, with the devices and the placement:
 
-```console
-$ moonlet compile . --topo two-chips --place two-chips -o attention.system.moonlet
-.: model attention, topology two-chips, placement two-chips
-$ moonlet show attention.system.moonlet
-attention.system.moonlet: 2 devices, all do the same
+```python
+class Attn[hidden, head, hd](Params):
+    q: {hidden, head, hd}
+    k: {hidden, head, hd}
+    v: {hidden, head, hd}
+    o: {head, hd, hidden}
 
-         devices 0 1
-load     5 values, 704
-compute  13: matmul ×6, rename ×2, scale, position ×2, causal_inf, softmax
-ar1      all_reduce attention  tok:6 hidden:8, 192  among 0 1
-return   attention
 
-in all   nvswitch ×1, gives 192, makes 192
-held     800, at m1
+def attention[tok, hidden, head, hd, t](
+    x: {tok, hidden},
+    p: Attn[hidden, head, hd],
+    scale: float,
+) -> {tok, hidden}:
+    q = dot(x, p.q, over=hidden)
+    # the tokens that are looked at: the same ones, under another name
+    k = rename(dot(x, p.k, over=hidden), tok, to=t, until=tok)
+    v = rename(dot(x, p.v, over=hidden), tok, to=t, until=tok)
+    seen = softmax(dot(q, k, over=hd) * scale, over=t)
+    return dot(dot(seen, v, over=t), p.o, over=(head, hd))
+
+
+# four numbers for each head, so the scores are divided by the square root of 4
+sizes = {"tok": 6, "hidden": 8, "head": 2, "hd": 4}
+model = build(attention, sizes, scale=sizes["hd"] ** -0.5)
+chips = Topology("chip", node=Level(2, "nvswitch"))
+# each chip gets one head
+placement = Placement(model, chips, {"chip": "head"})
 ```
 
+`Attn` is a group with the four weights. The [whole file](../../crates/frontend/python/examples/attention.py) also has the formula in NumPy, and runs both.
+
+## The model
+
+- **Why `rename`?** Every token looks at the others, so the scores need the tokens twice: once those that look, `tok`, and once those that are looked at. No value can have the same axis twice, so `k` and `v` call it `t`. `t` stands in the brackets of the function, and gets no size in `build`: it has that of `tok`.
+- **`until=tok`** hides the later tokens. Without it, every token sees all.
+- **Dividing by the square root.** The name of an axis is not a number that you can compute with. So the factor is a *setting*, `scale`, and `build` gets its value: `4 ** -0.5`, which is one divided by the square root of 4.
+- **Back to the axes of `x`.** After the product with `v`, a token has the axes `head` and `hd`. The product with `p.o` sums over both and gives `hidden`, so that the result can be added to `x`. If your attention has one head and no such weight, and `hd` is as large as `hidden`, `rename(y, hd, to=hidden)` does it.
+
+## The placement
+
+One line, `{"chip": "head"}`, divides all four weights: each chip has those of one head. `x` has no heads, so both chips have all of it.
+
+<!-- page: attention.html at step 6 -->
 ![Each chip reads all of x and computes the scores of one head. The last product gives each chip a part of the sum over the heads, and one all_reduce adds the two.](../images/heads.svg)
 
-```console
-$ moonlet show attention.system.moonlet --html attention.html
-attention.html: open it in a browser
-```
+- **step 6**: a `matmul` makes the scores, `seen_dot`. Each chip has the square of `tok` and `t` for its own head.
+- **step 11**: `softmax` makes `seen` from them, along `t`.
+- **step 14**: an `all_reduce` adds the parts of the two heads.
 
-<!-- page: attention.html -->
+A head needs nothing from another head until the last product, which sums over the heads. So there is one `all_reduce`, of the size of the result: 6 × 8 numbers of 4 bytes are 192 bytes from each chip. With more than two chips, how much a chip really sends [depends on the algorithm](../placements/compare.md).
 
-- **step 6**: `chip:m4` makes the scores, `seen_dot`. Each chip has the square of `tok` and `t` for one head, `head:2/chip`.
-- **step 10**: `chip:e6` hides the later tokens, with `causal_inf`.
-- **step 14**: `nvswitch:ar1` adds the parts of the two heads.
+## Next
 
-A head needs nothing from another head until the last product, `*[head, hd] p.o`, which sums over the heads. So there is one `all_reduce`, of the size of the result: 6 × 8 cells of 4 bytes are the 192 bytes that each chip gives. With more than two chips, how much a chip really sends [depends on the algorithm](../placements/compare.md).
-
-```console
-$ moonlet show attention.system.moonlet nvswitch:ar1
-nvswitch:ar1  all_reduce attention.p → attention  among chip, over nvswitch
-  state      +chip: each chip has only a part of the sum
-  made by    m6 matmul sums over head (sum head), and head is split over chip
-             m1 matmul, m2 matmul, e1 rename, m3 matmul, e2 rename, and 5 more
-               keep head
-             ld2 load p_q, ld3 load p_k, ld4 load p_v, ld5 load p_o read only
-               the device's piece of head
-  needed by  the result attention must be the complete sum
-```
-
-Is it the same as on one chip? Both plans are run with the same random numbers:
-
-```console
-$ moonlet compile . --topo one-chip --place one-chip -o one-chip.system.moonlet
-.: model attention, topology one-chip, placement one-chip
-$ moonlet same one-chip.system.moonlet attention.system.moonlet --random 3 | head -1
-seed 3: looks equal
-```
-
-- [Write an attention layer](../models/attention.md) explains the model line by line.
-- For four heads on four chips, write `head:4` in the model and `chip × 4` in the topology.
-- If the weights have the heads and their cells in one axis, as in `nn.Linear`, the placement needs [three lines](../pytorch/attention.md).
+- For four heads on four chips, write `"head": 4` in the sizes and `Level(4, "nvswitch")` in the topology, and give `q`, `k`, `v` and `o` four heads.
+- If the weights have the heads and their numbers in one axis, as in `nn.Linear`, the placement needs [three lines](../pytorch/attention.md).
+- `moonlet.layers` has [an attention that is ready](../python/layers.md#layers-that-are-ready).
+- [A cache of keys and values](cache.md) computes one token after the other.

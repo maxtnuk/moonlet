@@ -161,7 +161,6 @@ const WITH_FILES: &[&str] = &[
     "pytorch.md",
     "pytorch/model.md",
     "pytorch/names.md",
-    "examples/attention.md",
     "examples/cache.md",
     "examples/convolution.md",
     "examples/moe.md",
