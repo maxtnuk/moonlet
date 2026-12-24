@@ -268,7 +268,7 @@ impl<'a> Comparison<'a> {
             let id = &self.lines.values[&o.name];
             let in_model = |id: &Id| self.model.origins.contains_key(id);
             // the name of a piece says nothing, because the model has only the whole value
-            !self.pieces.get(&o.name).is_some_and(|p| in_model(&p.of)) && (!in_model(id) || other(o, id))
+            !self.pieces.get(&o.name).is_some_and(|p| p.is_in_order() && in_model(&p.of)) && (!in_model(id) || other(o, id))
         });
         let mut lines = self.system.program.instrs.iter().filter(|p| !MOVES.contains(&p.instr.op.mnemonic())).filter(new);
         // the sum of an instruction in parts is not in the model, and its last part says whether it is right. A loop counts its rounds with

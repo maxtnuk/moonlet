@@ -52,7 +52,7 @@ fn every_entry_by_itself(body: &str, whole: &str) {
 #[test_case("Y = softmax(X, over=T)", "return softmax(x, over=t)"; "a softmax over the axis")]
 #[test_case("Y = rmsnorm(X, over=T, eps=1)", "return rmsnorm(x, over=t, eps=1)"; "a norm over the axis")]
 #[test_case("Y = X * amax(X, over=T)", "return x * amax(x, over=t)"; "the largest entry")]
-#[test_case("Y = X * (X *[T] V)", "return x * (x *[t] v)"; "a sum over the axis")]
+#[test_case("Y = X * (X *[T] V)", "return x * (x *[t] v)"; "a sum over the entries of the half")]
 #[test_case("Y = X * convert(position(T), to=f32)", "return x * convert(position(t), to=f32)"; "the number of the entry")]
 #[test_case("S = rename(V, T -> s); Y = softmax(X *[h] S, over=s) *[s] S", "s = rename(v, t -> s); return softmax(x *[h] s, over=s) *[s] s"; "attention to the entries of the half")]
 fn other_entries(body: &str, whole: &str) {
@@ -101,6 +101,72 @@ fn two_operands(first: &str, second: &str) -> bool {
     matches!(answer("return x + v", &pieces, ""), Ok(Answer::Same(_)))
 }
 
+/// `Y` for each half of `t`, added up. The whole sum is rounded in another order, as it is if devices add it.
+#[test_case("Y = X *[T] V", "return x *[t] v" => true; "a product")]
+#[test_case("Y = silu(X * V) *[T] V", "return silu(x * v) *[t] v" => true; "of what is computed in halves")]
+#[test_case("Y = sum(X, over=T)", "return sum(x, over=t)" => true; "a sum")]
+#[test_case("Y = X *[T, h] V", "return x *[t, h] v" => true; "over another axis too")]
+#[test_case("Y = amax(X, over=T)", "return amax(x, over=t)" => false; "the largest entry")]
+#[test_case("Y = silu(X *[T] V)", "return silu(x *[t] v)" => false; "something after the sum of a half")]
+#[test_case("Y = (X *[T] V) * 2", "return (x *[t] v) * 2" => false; "twice the sum of a half")]
+#[test_case("Y = softmax(X, over=T) *[T] V", "return softmax(x, over=t) *[t] v" => false; "a softmax over the half")]
+#[test_case("Y = X *[h] w", "return x *[h] w" => false; "a value that is no sum over the axis")]
+fn halves_that_are_added(body: &str, whole: &str) -> bool {
+    let pieces = halves(body).replace("join(y0, y1, a, b -> t)", "y0 + y1");
+    let pieces = if body.contains("*[h] w") { pieces.replace("a:2, b:2", "a:2, a_:2").replace("x1 *", "rename(x1, a_ -> a) *") } else { pieces };
+    matches!(answer(whole, &pieces, "  chip: h\n"), Ok(Answer::Same(_)))
+}
+
+const THIRDS: &str = "x0, x1, x2 = cut(x, t -> a:1, b:2, d:1); v0, v1, v2 = cut(v, t -> a:1, b:2, d:1); y0 = x0 *[a] v0; y1 = x1 *[b] v1; y2 = x2 *[d] v2; ";
+
+#[test_case("return y0 + y1 + y2" => true; "one after the other")]
+#[test_case("return y0 + (y1 + y2)" => true; "the last ones first")]
+#[test_case("return y2 + y0 + y1" => true; "in another order")]
+#[test_case("return y0 + y1" => false; "one is missing")]
+#[test_case("return y0 + y1 + y2 + y2" => false; "one twice")]
+#[test_case("return y0 + y0 + y1 + y2" => false; "the first one twice")]
+#[test_case("return y0 + y2 + y2" => false; "one in the place of another")]
+#[test_case("return y0 + y1 - y2" => false; "one is taken away")]
+#[test_case("y2 = rename(x0, a -> d) *[d] v2; return y0 + y1 + y2" => false; "entries that do not belong together")]
+#[test_case("y1 = x1 *[b] x1; return y0 + y1 + y2" => false; "the share of another sum")]
+fn shares(sum: &str) -> bool {
+    matches!(answer("return x *[t] v", &format!("{THIRDS}{sum}"), ""), Ok(Answer::Same(_)))
+}
+
+/// A norm needs the sum over all of the axis. Its second part divides by the number of entries, and a piece says that it has fewer.
+#[test_case("rmsnorm_apply x[t, h], s[t] over=h eps=1 → y : {t:4, h:4} f32 ^  after(chip:ld1, chip:s3)" => true; "of the whole axis")]
+#[test_case("rmsnorm_apply x[t, h], s0[t] over=h eps=1 → y : {t:4, h:4} f32 ^  after(chip:ld1, chip:s1)" => false; "with the sum of a half")]
+#[test_case("rmsnorm_apply x0[t, a], s[t] over=a eps=1 → y0 : {t:4, a:2} f32 ^  after(chip:c1, chip:s3)
+  chip:a2: rmsnorm_apply x1[t, b], s[t] over=b eps=1 → y1 : {t:4, b:2} f32 ^  after(chip:c2, chip:s3)
+  chip:j1: join y0[t, a], y1[t, b] a,b→h → y : {t:4, h:4} f32 ^  after(chip:a1, chip:a2)" => false; "of each half")]
+fn a_norm_in_two_parts(last: &str) -> bool {
+    let plan = format!("topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {{t:4, h:4}} f32 ^
+  chip:c1: cut x[t, h] h→a:2 from=0 → x0 : {{t:4, a:2}} f32 ^  after(chip:ld1)
+  chip:c2: cut x[t, h] h→b:2 from=2 → x1 : {{t:4, b:2}} f32 ^  after(chip:ld1)
+  chip:s1: sumsq x0[t, a] over=a → s0 : {{t:4}} f32 ^  after(chip:c1)
+  chip:s2: sumsq x1[t, b] over=b → s1 : {{t:4}} f32 ^  after(chip:c2)
+  chip:s3: add s0[t], s1[t] → s : {{t:4}} f32 ^  after(chip:s1, chip:s2)
+  chip:a1: {last}
+  return y
+");
+    let plan = moonlet::System::parse("s", &plan).unwrap();
+    assert!(plan.verify().unwrap().violations.is_empty());
+    matches!(same(&flat("return rmsnorm(x, over=h, eps=1)"), "f", &plan, &Instructions::standard(), &[]), Ok(Answer::Same(_)))
+}
+
+/// An `update` counts the rows of its table, and those of a piece have other numbers.
+#[test]
+fn numbers_of_rows() {
+    let cut = "v0, v1 = cut(v, t -> l:2, l2:2); ";
+    let pieces = format!("{cut}x0, x1 = cut(x, t -> a:2, b:2); return join(x0[a=position(l) <- v0], x1[b=position(l) <- v0], a, b -> t)");
+    assert!(!matches!(answer(&format!("{cut}return x[t=position(l) <- v0]"), &pieces, ""), Ok(Answer::Same(_))));
+}
+
 /// The line that is named is the first that makes no piece of a value of the model. `y` is a name in both.
 #[test_case("return exp(silu(x))", &halves("Y = exp(cos(X))"), ": cos x0"; "in a piece")]
 #[test_case("y = silu(x); return exp(y)", "x0, x1 = cut(x, t -> a:2, b:2); y = silu(x0); return exp(join(silu(x1), y, b, a -> t))", ": join "; "the pieces in another order")]
@@ -109,11 +175,11 @@ fn the_first_other_line(whole: &str, pieces: &str, line: &str) {
     assert!(d.problem.message.contains(line), "{}", d.problem.message);
 }
 
-/// If the axis `h` of a value has the name that the cut one had, `t`, the whole value would have two of them.
+/// The halves are along `a` and `b`, so another axis can be `t`. The product of the whole `x` and `u` would be cell by cell.
 #[test]
 fn a_name_that_is_taken() {
-    let pieces = "x0, x1 = cut(x, t -> a:2, b:2); u = rename(c, h -> t); y0 = outer(amax(x0, over=h), u); y1 = outer(amax(x1, over=h), u); return rename(join(rename(y0, t -> h), rename(y1, t -> h), a, b -> t), h -> h2)";
-    let found = answer("u = rename(c, h -> t2); return outer(amax(x, over=h), rename(u, t2 -> h2))", pieces, "");
+    let pieces = "x0, x1 = cut(amax(x, over=h), t -> a:2, b:2); u = rename(c, h -> t); return join(outer(x0, u), outer(x1, u), a, b -> z)";
+    let found = answer("return rename(amax(x, over=h) * rename(c, h -> t), t -> z)", pieces, "");
     assert!(matches!(found, Err(Unclear::Unproven(_))), "{found:?}");
 }
 
