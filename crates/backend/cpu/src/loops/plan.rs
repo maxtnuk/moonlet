@@ -198,6 +198,25 @@ mod tests {
         piece.place(at)
     }
 
+    /// `x[a, k] · w[k, b] → y`, as each loop with its steps in `x`, `w` and `y`. The summed axis is not the last one, because `b` is only in `w`.
+    #[test_case(&["k"], &[("a", 2, 2), ("b", 4, 4)] => "a [3, 0, 4], k [1, 4, 0], b [0, 1, 1]"; "a product")]
+    #[test_case(&["k"], &[("b", 4, 4), ("a", 2, 2)] => "a [3, 0, 1], k [1, 4, 0], b [0, 1, 2]"; "another order of the result changes only its steps")]
+    #[test_case(&["k"], &[("a", 2, 2)] => "the axis b must be in the result"; "one is missing in the result")]
+    #[test_case(&[], &[("a", 2, 2), ("b", 4, 4)] => "the axis k must be in the result"; "nothing is summed")]
+    #[test_case(&["k"], &[("a", 2, 1), ("b", 4, 4)] => "the pieces do not fit together: the cells 0..2 and 0..2 of a"; "padding in only one of them")]
+    fn loops_of_a_product(summed: &[&str], y: &[(&str, usize, usize)]) -> String {
+        let summed: Vec<Name> = summed.iter().map(|n| Name::new(n).unwrap()).collect();
+        let made = Plan::new([array(&[("a", 2, 2), ("k", 3, 3)]), array(&[("k", 3, 3), ("b", 4, 4)]), array(y)], &summed);
+        made.map_or_else(|e| e.to_string(), |p| p.0.iter().map(|l| format!("{} {:?}", l.name, l.step)).collect::<Vec<_>>().join(", "))
+    }
+
+    /// `x[a] · w[b, k] → y[a, b]`: `k` is before `b`, although no array has them so.
+    #[test]
+    fn summed_axes_are_before_those_of_the_second_array() {
+        let made = Plan::new([array(&[("a", 2, 2)]), array(&[("b", 4, 4), ("k", 3, 3)]), array(&[("a", 2, 2), ("b", 4, 4)])], &[Name::new("k").unwrap()]).unwrap();
+        assert_eq!(made.0.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(), ["a", "k", "b"]);
+    }
+
     /// The new axis is shorter, so the steps differ.
     #[test]
     fn an_axis_in_the_place_of_another() {
