@@ -15,6 +15,8 @@ pub struct Net {
     near: Vec<Vec<(usize, usize)>>,
     /// (kind, bandwidth), per link.
     pub edges: Vec<(String, Option<Bandwidth>)>,
+    /// The names of the two elements without their numbers, and whether it comes from a level and not from an `edge` line.
+    from: Vec<([BinaryName; 2], bool)>,
     /// Those that occur, fastest first.
     speeds: Vec<Bandwidth>,
 }
@@ -37,14 +39,29 @@ impl Net {
             names: g.elements.iter().map(|(e, _)| e.to_string()).collect(),
             near,
             edges: g.edges.iter().map(|e| (e.link.kind.to_string(), e.link.bw)).collect(),
+            from: g.edges.iter().map(|e| ([e.a.base.clone(), e.b.base.clone()], e.level.is_some())).collect(),
             speeds: speeds.into_iter().rev().collect(),
         }
     }
 
     pub fn path(&self, from: usize, to: usize) -> Result<Vec<Hop>, TopologyError> {
-        let fast = self.speeds.iter().find_map(|s| self.shortest(from, to, |bw| bw >= Some(*s)));
-        fast.or_else(|| self.shortest(from, to, |_| true))
-            .ok_or_else(|| TopologyError::NoPath { from: self.names[from].clone(), to: self.names[to].clone() })
+        self.widest(from, to, |_| true).ok_or_else(|| TopologyError::NoPath { from: self.names[from].clone(), to: self.names[to].clone() })
+    }
+
+    /// The path of what a line of `binary`, a kind of link or a switch, sends. A faster link beside it is not taken, because the line does
+    /// not say so: with `pcie` for all chips and `nvlink` between two of them, a `pcie` line crosses only `pcie`.
+    ///
+    /// Only links of the binary; if they do not join the two, also those of the levels (chip → node → `ib` → node → chip); if they
+    /// do not either, all (chip → network card → `ib` → …). If none of these crosses a link of the binary, or there is no `edge` line,
+    /// it is [`Net::path`].
+    pub fn path_over(&self, binary: &BinaryName, from: usize, to: usize) -> Result<Vec<Hop>, TopologyError> {
+        if self.from.iter().all(|(_, level)| *level) {
+            return self.path(from, to);
+        }
+        let own = |k: usize| self.edges[k].0 == binary.as_str() || self.from[k].0.contains(binary);
+        let usable: [&dyn Fn(usize) -> bool; 3] = [&own, &|k| own(k) || self.from[k].1, &|_| true];
+        let path = usable.iter().find_map(|u| self.widest(from, to, u).filter(|p| p.iter().any(|(k, _)| own(*k))));
+        path.map_or_else(|| self.path(from, to), Ok)
     }
 
     /// Whether links of `kind` join these devices, through other elements but through no other one of the first `devices` elements.
@@ -61,8 +78,14 @@ impl Net {
         set.iter().all(|d| seen.contains(d))
     }
 
-    fn shortest(&self, from: usize, to: usize, usable: impl Fn(Option<Bandwidth>) -> bool) -> Option<Vec<Hop>> {
-        let next = |x: usize| self.near[x].iter().copied().filter(|&(_, k)| usable(self.edges[k].1));
+    fn widest(&self, from: usize, to: usize, usable: impl Fn(usize) -> bool) -> Option<Vec<Hop>> {
+        let fast = self.speeds.iter().find_map(|s| self.shortest(from, to, |k| usable(k) && self.edges[k].1 >= Some(*s)));
+        fast.or_else(|| self.shortest(from, to, usable))
+    }
+
+    /// `usable` is asked about the number of a link.
+    fn shortest(&self, from: usize, to: usize, usable: impl Fn(usize) -> bool) -> Option<Vec<Hop>> {
+        let next = |x: usize| self.near[x].iter().copied().filter(|&(_, k)| usable(k));
         let mut left = vec![usize::MAX; self.names.len()];
         left[to] = 0;
         let mut queue = vec![to];
@@ -105,5 +128,31 @@ mod tests {
         let lines = format!("edge chip[0] — chip[1]  a bw={straight}  replace node\nelement box[0] box\nedge chip[c] — box[0]  b bw={round}\n");
         let net = super::Net::new(&Topology::parse("t", &format!("level chip device\nlevel node = chip × 2  sw bw=1\n{lines}")).unwrap().graph().unwrap());
         net.path(0, 1).unwrap().iter().map(|(k, _)| net.edges[*k].0.as_str()).collect::<Vec<_>>().join(" ")
+    }
+
+    const PAIR: &str = "edge chip[0, 0] — chip[0, 1]  nvlink bw=900\nedge chip[0, 0] — chip[1, 0]  nvlink bw=900\n";
+    const CARDS: &str = "element nic[0..1] nic\nedge chip[n, 0] — nic[n]  cable bw=100\nedge nic[0] — nic[1]  ib bw=50  replace pod\n";
+
+    /// `wire` has no bandwidth, and the switch of the pod joins the chips too.
+    #[test_case("" => "ib ib"; "without edge lines")]
+    #[test_case("edge chip[0, 0] — chip[0, 1]  nvlink bw=900\n" => "wire"; "with one")]
+    fn over_a_link_without_a_bandwidth(more: &str) -> String {
+        let text = format!("level chip device\nlevel node = chip × 3  wire  ring\nlevel pod = node × 2  ib bw=50\n{more}");
+        let net = super::Net::new(&Topology::parse("t", &text).unwrap().graph().unwrap());
+        net.path_over(&crate::BinaryName::new("wire").unwrap(), 0, 1).unwrap().iter().map(|(k, _)| net.edges[*k].0.as_str()).collect::<Vec<_>>().join(" ")
+    }
+
+    /// From chip 0 to another of two nodes with two chips.
+    #[test_case(PAIR, "pcie", 1 => "pcie pcie"; "not over the faster link beside it")]
+    #[test_case(PAIR, "nvlink", 1 => "nvlink"; "over the faster link")]
+    #[test_case(PAIR, "ib", 2 => "pcie ib ib pcie"; "the links of the levels lead there")]
+    #[test_case(PAIR, "sw.node", 1 => "pcie pcie"; "over a switch")]
+    #[test_case(PAIR, "nvlink", 3 => "nvlink pcie pcie"; "the levels alone would join them, but without a link of the line")]
+    #[test_case(PAIR, "fiber", 1 => "nvlink"; "a kind that is not there")]
+    #[test_case(CARDS, "ib", 2 => "cable ib cable"; "edge lines lead there")]
+    fn over(more: &str, binary: &str, to: usize) -> String {
+        let text = format!("level chip device\nlevel node = chip × 2  pcie bw=64\nlevel pod = node × 2  ib bw=50\n{more}");
+        let net = super::Net::new(&Topology::parse("t", &text).unwrap().graph().unwrap());
+        net.path_over(&crate::BinaryName::new(binary).unwrap(), 0, to).unwrap().iter().map(|(k, _)| net.edges[*k].0.as_str()).collect::<Vec<_>>().join(" ")
     }
 }
