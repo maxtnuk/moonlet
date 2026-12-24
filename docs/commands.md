@@ -24,7 +24,7 @@ What these pages say is what the tools do today, and may change.
 |---|---|---|
 | `.system.moonlet` | the rules of the specification, and that the text prints back unchanged | [what each device does](commands/show.md#what-the-tables-say), or [why a line is there](commands/show.md#why-a-line-is-there) |
 | a folder of `moonlet split` | that the programs fit together and make its system file; and that file | the same |
-| [`.logical.moonlet`](../crates/frontend/logical/README.md) | names, axes and sizes | one computation in each line |
+| [`.logical.moonlet`](models.md) | names, axes and sizes | one computation in each line |
 | [`.topo.moonlet`](topologies.md) | whether its lines fit together | its levels and binaries, and the text |
 | [`.place.moonlet`](placements.md) | the three files together, but without compiling | how every axis is divided |
 

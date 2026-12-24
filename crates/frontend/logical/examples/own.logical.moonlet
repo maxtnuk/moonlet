@@ -1,0 +1,6 @@
+op gelu x{*} -> {*}
+op bottom_k x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over
+
+least(x : {tok:8, h:4}):
+  v, i = bottom_k(gelu(x), over=h, k=low:2)
+  return v, i

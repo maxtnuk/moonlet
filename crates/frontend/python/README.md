@@ -1,6 +1,6 @@
 # moonlet for Python
 
-Write a model as Python functions over named axes, and get a [logical program](../logical/README.md): one text file with the whole model, before anyone thinks about devices. **Your functions are never run.** The package reads their source and evaluates it. Nothing is traced, so functions, names and loops over layers are still there in the text.
+Write a model as Python functions over named axes, and get a [logical program](../../../docs/models.md): one text file with the whole model, before anyone thinks about devices. **Your functions are never run.** The package reads their source and evaluates it. Nothing is traced, so functions, names and loops over layers are still there in the text.
 
 | What you want | Where |
 |---|---|
@@ -40,7 +40,7 @@ if __name__ == "__main__":
 ```
 
 - **Axes** are type parameters, in the brackets after a name. They have no sizes here.
-- **Shapes** are sets of axes: `{tok, hidden}`. `{hidden, ...}` takes any other axes as well. The order means something in one place: a result of the function that `build` gets [has its axes in that order](../logical/README.md#the-order-of-a-result), if no `...` stands there.
+- **Shapes** are sets of axes: `{tok, hidden}`. `{hidden, ...}` takes any other axes as well. The order means something in one place: a result of the function that `build` gets [has its axes in that order](../../../docs/models/result-order.md), if no `...` stands there.
 - **Weights** are a class based on `Params`.
 - **`build`** gets the function, the size of each of its axes, and its settings.
 
@@ -60,7 +60,7 @@ mlp(x : {tok, hidden}, p : Mlp) -> {tok, hidden}:
 
 `build(…)` gives a `Model`. It has the `text`, `save(path)`, and `check()`, which looks for mistakes that only show in the whole text and gives the warnings. `flat()` gives the program with one computation in each line.
 
-A size that [differs from run to run](../logical/README.md#sizes-that-differ-from-run-to-run) gets an upper bound: `build(mlp, {"tok": UpTo(4096), "hidden": 4, "ffn": 16})`, with `from moonlet.model import UpTo, build`. Weights and the number of layers need a number.
+A size that [differs from run to run](../../../docs/models/open-sizes.md) gets an upper bound: `build(mlp, {"tok": UpTo(4096), "hidden": 4, "ffn": 16})`, with `from moonlet.model import UpTo, build`. Weights and the number of layers need a number.
 
 ### Computations
 
@@ -81,13 +81,13 @@ A size that [differs from run to run](../logical/README.md#sizes-that-differ-fro
 | `flatten(h, (head, hd), to=hidden)` | The other way round: several axes become one. |
 | `a, b = cut(m, mix, to=(pre, rest), sizes=(4, ...))` | Neighbouring parts of an axis, each a tensor. Together they are all of `mix`. `...` is what is left. |
 | `join((near, far), (win, pick), to=at)` | One after the other along an axis, with the axis of each. Their other axes are the same. |
-| `window(x, tok, to=(tok, k), size=4, before=3)` | For each `tok`, itself and the 3 before it, along the new axis `k`: what a convolution, pooling or a sliding attention reads. Also with `stride`, `dilation` and `after`. [Where there is nothing](../logical/README.md#windows), a sum counts 0, and `amax` and `softmax` skip it. |
+| `window(x, tok, to=(tok, k), size=4, before=3)` | For each `tok`, itself and the 3 before it, along the new axis `k`: what a convolution, pooling or a sliding attention reads. Also with `stride`, `dilation` and `after`. [Where there is nothing](../../../docs/models/windows.md), a sum counts 0, and `amax` and `softmax` skip it. |
 | `take(table, ids, over=vocab)` | For each number in `ids`, that entry of `vocab`. `ids` has whole numbers: `ids: {tok} @ i32`. |
 | `take(y, 0, over=r)` | One entry of `r`, counted from 0; `-1` is the last one, also in the text of the model. After `y = unflatten(x, tok, to=(j, r), sizes=(..., 2))` it is every second entry of `tok`. |
 | `put(cache, slot, k, over=ctx)` | `cache` with the entries `slot` replaced by `k`. |
 | `convert(x, to=bf16)` | The same values, with another [element type](#element-types). |
 
-`sort` is not standard in the IR, and neither is [an operation of your own](#operations-of-your-own). If a model calls one, `build` also writes [its `op` line](../logical/README.md#operations-of-your-own), and a device program must [compute it](../../../docs/extending.md#an-instruction).
+`sort` is not standard in the IR, and neither is [an operation of your own](#operations-of-your-own). If a model calls one, `build` also writes [its `op` line](../../../docs/models/own-operations.md), and a device program must [compute it](../../../docs/extending.md#an-instruction).
 
 A new axis such as `t` is also a type parameter of the function: `def attention[tok, hidden, t](…)`. It gets no size in `build`.
 
@@ -153,7 +153,7 @@ strongest(x : {tok, expert}, weight : {expert}) -> {tok, best}:
   return v * weight[expert=i]
 ```
 
-- `{*, over}` is a shape with the axis `over` and any others. `whole over` says that a device needs all of that axis. `{*, k} i32` has whole numbers. [The logical program](../logical/README.md#operations-of-your-own) has the same line.
+- `{*, over}` is a shape with the axis `over` and any others. `whole over` says that a device needs all of that axis. `{*, k} i32` has whole numbers. [The logical program](../../../docs/models/own-operations.md) has the same line.
 - The head repeats the definition for your editor: values first, and after the `*` what a call says by name. If the two differ, `build` shows the head that fits.
 - A new axis gets its size in the call: `k=(best, 2)`. For `n=number` and `eps=decimal`, the head has `n: int` and `eps: float`, which can have a default.
 - There is nothing to run, so the body is `...` or a text about the operation.

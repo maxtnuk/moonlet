@@ -1,0 +1,7 @@
+step(S, k, v):
+  S = S * 0.5 + k * v
+  return S, silu(S)
+
+f(k : {tok:8, h:4}, v : {tok, h}, S : {h}):
+  last, all = repeat step over tok (S ; k * 2, v)
+  return all * v
