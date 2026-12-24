@@ -58,6 +58,9 @@ use crate::verify::Levels;
 /// assert_eq!((e1.id.to_string(), e1.loops[0].rounds.count), ("chip:e1".to_string(), 2));
 /// assert_eq!((e1.step(&[0]), e1.step(&[1])), (1, 2));
 /// ```
+///
+/// The steps of rounds that overlap are in the order of their [turns](crate::Turns). A step then has everything that can be there while its line is done, and
+/// a device that does the rounds one by one has less.
 pub struct Filled<'a> {
     topology: &'a Topology,
     levels: Levels,
@@ -82,23 +85,26 @@ pub struct FilledLoop {
     pub rounds: Rounds,
     /// How many steps one round has.
     pub steps: usize,
+    /// How many steps after round 0 the line, or the loop with it, begins in each round. With `ahead`, steps of other rounds are between those of one.
+    pub later: Vec<usize>,
 }
 
 impl FilledLine {
     /// The step at which it is done in these rounds of [`FilledLine::loops`], each counted from 0.
     pub fn step(&self, rounds: &[usize]) -> usize {
-        self.first + self.loops.iter().zip(rounds).map(|(l, k)| l.steps * k).sum::<usize>()
+        self.first + self.loops.iter().zip(rounds).map(|(l, k)| l.later[*k]).sum::<usize>()
     }
 
     /// The rounds in which it is done at a step, or `None` if another line is.
     fn rounds(&self, step: usize) -> Option<Vec<usize>> {
         let mut left = step.checked_sub(self.first)?;
         let rounds = self.loops.iter().map(|l| {
-            let k = left / l.steps;
-            left -= k * l.steps;
+            // the last round that has begun
+            let k = l.later.partition_point(|n| *n <= left) - 1;
+            left -= l.later[k];
             k
         }).collect::<Vec<_>>();
-        (left == 0 && self.loops.iter().zip(&rounds).all(|(l, k)| *k < l.rounds.count)).then_some(rounds)
+        (left == 0).then_some(rounds)
     }
 }
 
@@ -125,11 +131,41 @@ impl Placed {
             return first + 1;
         };
         let (start, depth) = (out.len(), loops.len());
-        loops.push(FilledLoop { id: full(self), rounds: rounds.clone(), steps: 0 });
-        let end = Lines::in_block(self.binary.as_str(), &body.lines).into_iter().fold(first, |at, k| body.lines[k].lay(at, loops, full, out));
+        loops.push(FilledLoop { id: full(self), rounds: rounds.clone(), steps: 0, later: vec![] });
+        // each line at its place in a round, and which part of `out` it is
+        let mut end = first;
+        let lines: Vec<_> = Lines::in_block(self.binary.as_str(), &body.lines).into_iter().map(|k| {
+            let (at, from) = (end, out.len());
+            end = body.lines[k].lay(at, loops, full, out);
+            (k, at, end - at, from..out.len())
+        }).collect();
         loops.pop();
-        out[start..].iter_mut().for_each(|l| l.loops[depth].steps = end - first);
-        first + (end - first) * rounds.count
+        let steps = end - first;
+        out[start..].iter_mut().for_each(|l| l.loops[depth].steps = steps);
+        let begins = self.begins(first, rounds, &lines.iter().map(|(k, at, steps, _)| (*k, at - first, *steps)).collect::<Vec<_>>());
+        for ((_, at, _, part), begins) in lines.into_iter().zip(begins) {
+            for l in &mut out[part] {
+                l.first = l.first - at + begins[0];
+                l.loops[depth].later = begins.iter().map(|b| b - begins[0]).collect();
+            }
+        }
+        first + steps * rounds.count
+    }
+
+    /// The step at which each of the `lines` of this loop begins in every round. A line is given by its number in the body, its place in a round and how
+    /// many steps it has.
+    fn begins(&self, first: usize, rounds: &Rounds, lines: &[(usize, usize, usize)]) -> Vec<Vec<usize>> {
+        let steps: usize = lines.iter().map(|l| l.2).sum();
+        let Some(turns) = self.turns().filter(|_| rounds.ahead > 0) else {
+            return lines.iter().map(|(_, at, _)| (0..rounds.count).map(|k| first + k * steps + at).collect()).collect();
+        };
+        let (mut at, mut all) = (first, vec![vec![]; lines.len()]);
+        for n in turns.all.iter().filter_map(|t| t.line).filter_map(|k| lines.iter().position(|l| l.0 == k)) {
+            // the rounds of a line come one after the other
+            all[n].push(at);
+            at += lines[n].2;
+        }
+        all
     }
 }
 
@@ -142,11 +178,6 @@ impl SystemFile {
         let order = self.order().into_iter().map(|(k, i)| (k, &self.sections[k].program.instrs[i]));
         let here: Vec<(usize, &Placed)> = order.filter(|(k, p)| *k == section || reads(p)).collect();
         let full = |k: usize, at: InstrRef| InstrRef { section: self.sections[k].name().cloned(), ..at };
-        for (k, p) in &here {
-            if let Some(l) = p.every().into_iter().find(|l| matches!(l.instr.op.kind(), Kind::Loop { rounds, .. } if rounds.ahead > 0)) {
-                return Err(FilledError::Ahead { at: Box::new(full(*k, l.at())) });
-            }
-        }
         let mut w = Walk::new(&self.topology, &levels, 0);
         for (line, (k, p)) in here.iter().copied().enumerate() {
             let s = Step { line, text: p, round: p };

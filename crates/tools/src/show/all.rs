@@ -1,7 +1,7 @@
 //! All devices: a column for every program that differs, with every communication and what is computed between two of them.
 
 use super::fold::Fold;
-use super::row::{rounds, Device, Inside, Row};
+use super::row::{at_once, rounds, Device, Inside, Row};
 use crate::text::{at, listed, ranges, size, value, width, wrap};
 use super::{moment, name, Shown};
 use crate::error::Error;
@@ -228,7 +228,7 @@ impl DeviceColumn<'_> {
         let id = name(p);
         self.flush();
         let makes = p.instr.outs().map(|o| value(&o.name, None)).collect::<Vec<_>>().join(", ");
-        self.lines(id, format!("{} = 0..{}", rounds.name, rounds.count - 1), vec![vec![format!("{} times,", rounds.count), format!("for {makes}:")]]);
+        self.lines(id, format!("{} = 0..{}", rounds.name, rounds.count - 1), vec![[vec![format!("{} times,", rounds.count)], at_once(rounds).map(|n| n + ",").into_iter().collect(), vec![format!("for {makes}:")]].concat()]);
         let (indent, path) = (self.indent.clone(), self.path.clone());
         self.indent += "  ";
         self.path += &format!("{}/", p.instr.id);

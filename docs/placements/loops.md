@@ -59,7 +59,7 @@ mlp: model mlp, topology one-node, placement rounds
 - **None?** Write `ahead=0`. The plan is the same as without it, and there is no warning.
 - [`moonlet run --overlap`](../commands/run.md) computes one round while another one communicates. Without `--overlap`, the plan gives the same values, round by round.
 - **How much is hidden?** [`moonlet-cost`](../cost/overlap.md) says it for the speeds of your devices.
-- `moonlet check --memory` counts what is in the memories then. `moonlet show` does not accept such a loop yet.
+- `moonlet check --memory` counts what is in the memories then, and [`moonlet show`](../commands/show.md#what-the-tables-say) names it: `q 2×64` is the `q` of two rounds.
 - Without `--loops`, and in Python, the pieces are written out. They can overlap whatever `ahead` says, and a warning says that it changes nothing.
 
 The plan says it too, as `loop i:4 ahead=1`. The exact order is in [SPEC 1.7](../../SPEC.md#17-loops-provisional).

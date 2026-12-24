@@ -599,6 +599,40 @@ program
         (filled.of(0)[0].bytes.len(), step, at)
     }
 
+    /// Every step belongs to one line in one round, in the order of the turns, and the most is what the check of the memories finds. The loop `lp2` has
+    /// two steps in each of its two rounds.
+    #[test_case("" => "e1₀ ag1₀ e2₀₀ e3₀₀ e2₀₁ e3₀₁ e1₁ ag1₁ e2₁₀ e3₁₀ e2₁₁ e3₁₁ e1₂ ag1₂ e2₂₀ e3₂₀ e2₂₁ e3₂₁"; "one after the other")]
+    #[test_case(" ahead=1" => "e1₀ ag1₀ e1₁ ag1₁ e2₀₀ e3₀₀ e2₀₁ e3₀₁ e1₂ ag1₂ e2₁₀ e3₁₀ e2₁₁ e3₁₁ e2₂₀ e3₂₀ e2₂₁ e3₂₁"; "overlapped")]
+    fn the_steps_of_rounds(ahead: &str) -> String {
+        let program = format!("  core:ld1: load x ← ext → x : {{t:12, h:64}} f32 ^
+  core:lp1: loop i:3{ahead} → y : {{t:12, h:64}} f32 ^  after(core:ld1)
+    core:e1: silu x[t/i, h/core] → a : {{t:12/i, h:64/core}} f32 ^chip
+    noc:ag1: all_gather a group=core axis=h order=[0 1] → b : {{t:12/i, h:64}} f32 ^core ^chip  after(core:e1)
+    core:lp2: loop j:2 → c : {{t:12/i, h:64}} f32 ^core ^chip  after(noc:ag1)
+      core:e2: silu b[t/i, h/j] → d : {{t:12/i, h:64/j}} f32 ^core ^chip
+      core:e3: silu d[t/i, h/j] → e : {{t:12/i, h:64/j}} f32 ^core ^chip  after(core:e2)
+      yield e
+    yield c
+  core:e4: silu y[t, h] → z : {{t:12, h:64}} f32 ^  after(core:lp1)
+  return z
+");
+        let text = format!("{}{program}", TOP.replace("8KiB", "80KiB").replace("2KiB", "16KiB"));
+        let file = SystemFile::parse("x", &text).unwrap_or_else(|e| panic!("{e}\n{text}"));
+        let peaks = file.verify().unwrap_or_else(|e| panic!("{e}\n{text}")).peaks;
+        let filled = file.filled(0).unwrap();
+        for p in &peaks {
+            let u = filled.of(0).into_iter().find(|u| u.memory.unwrap().name == p.memory).unwrap();
+            assert_eq!((u.bytes[u.most], &u.values), (p.bytes, &p.values));
+        }
+        let steps = filled.of(0)[0].bytes.len();
+        let done: Vec<_> = (0..steps).map(|k| filled.at(k).unwrap()).collect();
+        assert!(done.iter().enumerate().all(|(k, (l, rounds))| l.step(rounds) == k) && filled.at(steps).is_none());
+        let name = |(l, rounds): &(&FilledLine, Vec<usize>)| l.id.id.to_string() + &rounds.iter().map(|r| ["₀", "₁", "₂"][*r]).collect::<String>();
+        let names: Vec<String> = done.iter().map(name).collect();
+        assert_eq!((&names[0][..], &names[steps - 1][..]), ("ld1", "e4"));
+        names[1..steps - 1].join(" ")
+    }
+
     /// What goes from round to round is there twice, but not in the first one, whose value somebody else reads too.
     #[test]
     fn rounds_that_differ() {

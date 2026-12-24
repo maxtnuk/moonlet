@@ -53,6 +53,18 @@ fn corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../moonlet/tests/corpus")
 }
 
+/// The rounds of a loop overlap: one begins while the sum of the one before is on its way.
+const OVERLAPPED: &str = "
+program
+  chip:ld1: load x ← ext → x : {a:8, h:4} f64 ^
+  chip:lp1: loop i:4 ahead=1 → y : {a:8, h:4} f64 ^  after(chip:ld1)
+    chip:e1: silu x[a/i, h/chip] → p : {a:8/i, h:4/chip} f64
+    nvswitch:ag1: all_gather p group=chip axis=h order=[0 1 2 3] → q : {a:8/i, h:4} f64 ^chip  after(chip:e1)
+    chip:e2: silu q[a/i, h] → y.i : {a:8/i, h:4} f64 ^chip  after(nvswitch:ag1)
+    yield y.i
+  return y
+";
+
 /// What is printed for a system, without the first line for all devices, which has the name of the file.
 fn shown(name: &str, text: &str, options: &[&str]) -> String {
     let file = folder(&format!("show-{name}")).join("x.system.moonlet");
@@ -145,7 +157,7 @@ lp1    loop        ld2 ld1  s4     h:4                   32
 --------------------------------------------------------------------------------
 e3     mul         lp1 ld2  z      a:8 h:4              256   544
 returns z
-most held: 704, at e2 in round 1 of i: x 256, y 256, y.i 64, s0 32, s.n 32,
+most held: 704, at e2 in round 1 of i: x 256, y 256, y.i 64, s.n 2×32, s0 32,
     and 1 more
 "; "a loop over pieces")]
 #[test_case("loops", include_str!("../../moonlet/tests/corpus/pieces/nested.system.moonlet"), "1", "\
@@ -179,6 +191,26 @@ returns y
 most held: 1478 KiB, at m1 in round 0 of i and 0 of j: W 1 MiB, x 128 KiB,
     product 128 KiB, the part read of W 128 KiB, product.i 32 KiB, and 3 more
 "; "loops in a loop")]
+#[test_case("overlap", &format!("{CHIPS}{OVERLAPPED}"), "2", "\
+device 2  chip:2      13 steps, the same on devices 0-3
+its cells: h 2..2 of 4
+step               from  makes  shape here(whole)  bytes  held
+ld1    load              x      a:8 h:4              256   256
+lp1    loop        ld1   y      a:8 h:4              256
+       └ y is the y.i of all rounds, one after the other along a
+       └ up to 2 rounds at once: a round can begin before the ones before it are
+         over
+       └ most held: 720 in rounds 0-2, 704 in round 3
+-- i = 0..3: these 3 steps 4 times, with the most bytes of all rounds ----------
+  e1   silu        ld1   p      a:2(8) h:1(4)         16   624
+       └ reads only a:2(8) h:1(4) of x, another piece in every round of i
+  ag1  all_gather  e1    q      a:2(8) h:4            64   672
+       └ with 0 1 3, over nvswitch, gives 16 and holds 64
+  e2   silu        ag1   y.i    a:2(8) h:4            64   720
+--------------------------------------------------------------------------------
+returns y
+most held: 720, at e2 in round 0 of i: x 256, y 256, q 2×64, y.i 64, p 16
+"; "rounds that overlap")]
 fn one_device(name: &str, text: &str, device: &str, want: &str) {
     assert_eq!(shown(name, text, &["--device", device]), want);
 }
@@ -258,6 +290,19 @@ dram         512 KiB of 16 GiB, at ar1, for 4 devices
 l2           88 KiB of 512 KiB, at cp4 in round 0 of i and 0 of j, for 4 devices
 l1           6656 of 16 KiB, at m1 in round 0 of i and 0 of j
 "; "loops in a loop")]
+#[test_case("overlap", &format!("{CHIPS}{OVERLAPPED}"), "80", ": 4 devices, all do the same
+
+           devices 0-3
+load       1 value, 256
+i = 0..3   4 times, up to 2 rounds at once, for y:
+  compute  1: silu
+  ag1      all_gather q  a:2(8) h:4, gives 16, holds 64  among 0-3
+  compute  1: silu
+return     y
+
+in all     nvswitch ×4, gives 64, makes 256
+held       720, at e2 in round 0 of i
+"; "rounds that overlap")]
 fn all_devices(name: &str, text: &str, width: &str, want: &str) {
     let out = shown(&format!("all-{name}"), text, &["--width", width]);
     assert_eq!(out.split_once(".system.moonlet").unwrap().1, want);
