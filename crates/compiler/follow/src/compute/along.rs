@@ -3,7 +3,7 @@
 use moonlet::Decimal;
 use moonlet_same::Expr;
 use crate::cells::number::{Compared, elem, is_integer, kinds, number_of};
-use crate::compute::{Computer, Known, Lost};
+use crate::compute::{Computer, Known, Lost, Proof};
 use crate::compute::products::Unnamed;
 use crate::log::{Arg, Tensor};
 use crate::piece::Piece;
@@ -14,9 +14,9 @@ impl Computer<'_> {
     pub(super) fn unary(&self, name: &str, out: &Tensor, over: Option<i64>) -> Known {
         if let Some(step) = self.call.arg("self").tensor().and_then(|t| (self.step)(t)) {
             let lost = step.lost(self.program, Reader::Line(name), &self.call.place);
-            return Err(Lost { sure: lost.sure && (name != "softmax" || self.weighs), ..lost });
+            return Err(Lost { proof: lost.proof.only_if(name != "softmax" || self.weighs), ..lost });
         }
-        let x = self.read("self").map_err(|e| Lost { sure: e.sure && e.back != Some(name), ..e })?;
+        let x = self.read("self").map_err(|e| Lost { proof: e.proof.only_if(e.back != Some(name)), ..e })?;
         self.unary_of(name, &x, out, over)
     }
 
@@ -182,7 +182,7 @@ impl Computer<'_> {
                 // integers can be shifted after it as well as before
                 let sure = self.program.understood && !is_integer(elem) && by.is_finite() && !made.iter().any(|p| self.program.blind[p.of]);
                 // a factor can come after the bound: max(x · 2, 1) is max(x, 0.5) · 2
-                return Err(Lost { way: true, ..self.lost(sure, format!("{name} of {} by={}, {but}", self.program.name(&made[0]), shown(*by))) });
+                return Err(Lost { way: true, ..self.lost(Proof::Missing.only_if(sure), format!("{name} of {} by={}, {but}", self.program.name(&made[0]), shown(*by))) });
             }
             made = self.program.alike(found);
         }
@@ -202,7 +202,7 @@ impl Computer<'_> {
             "log" => Some("exp"),
             _ => None,
         };
-        Err(Lost { back, ..self.lost(true, format!("{name} of {}, before the ranks added up their parts", self.program.name(&x[0]))) })
+        Err(Lost { back, ..self.lost(Proof::Off, format!("{name} of {}, before the ranks added up their parts", self.program.name(&x[0]))) })
     }
 
     /// The axis that this dimension is all of.

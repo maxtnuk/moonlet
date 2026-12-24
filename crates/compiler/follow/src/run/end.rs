@@ -62,7 +62,7 @@ impl<'a> Run<'a> {
     /// The calls of the ranks of which it is not known which lines they are, by their number. This is said first.
     pub(super) fn count(&mut self) {
         // what is known to be wrong already says more than a number
-        if self.found.iter().any(|f| f.sure) {
+        if self.has_facts() {
             return;
         }
         let mut all = vec![];

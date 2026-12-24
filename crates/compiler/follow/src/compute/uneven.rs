@@ -18,7 +18,7 @@
 //! Of the rows after the end it is only known whether all their cells are 0. A sum needs that; a gather does not, if they are cut off later. If a mask
 //! hides them, see [`super::hidden`].
 
-use crate::compute::{Computer, Known, Lost, Made, Step};
+use crate::compute::{Computer, Known, Lost, Made, Proof, Step};
 use crate::log::{Arg, Call, Tensor};
 use crate::piece::Piece;
 use crate::piece::digit::{Digit, Fixed};
@@ -404,7 +404,7 @@ impl Computer<'_> {
                 Made::Value(Ok(all)) => Ok(all),
                 Made::Step(Step::Uneven(u)) if !u.span.is_all() => return Made::Value(Err(first.why.clone())),
                 Made::Step(s) => Err(Box::new(s)),
-                Made::Value(Err(e)) => return Made::Value(Err(Lost { sure: false, ..e })),
+                Made::Value(Err(e)) => return Made::Value(Err(Lost { proof: Proof::Open, ..e })),
             };
             Uneven { whole, dim: at, span: Span { zero, low, ..first.span }, why: first.why.clone() }.plain()
         });

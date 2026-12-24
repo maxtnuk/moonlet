@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::rc::Rc;
 use crate::cells::number::elem;
-use crate::compute::{Known, Lost, Step};
+use crate::compute::{Known, Lost, Proof, Step};
 use crate::log::{Arg, Call, Tensor};
 use crate::piece::{Piece, Unreduced};
 use crate::replay::Node;
@@ -107,7 +107,7 @@ impl<'a> Run<'a> {
             let sent: Vec<Rc<Tensor>> = calls.iter().filter_map(|c| of(c).sent.clone()).collect();
             let uneven = calls.iter().all(|c| of(c).moves == Some(Moves::Gather) && shapes(&of(c).targets) == shapes(&sent));
             ranks.iter().for_each(|r| self.say(!uneven, *r, "", text.clone()));
-            return self.finish(calls, |place, _| Err(Lost { sure: !uneven, ..told(place) }));
+            return self.finish(calls, |place, _| Err(Lost { proof: (!uneven).into(), ..told(place) }));
         }
         let Some(moves) = first.moves else {
             // it moves nothing, and every rank waits for all others in the same place
@@ -115,7 +115,7 @@ impl<'a> Run<'a> {
                 let text = format!("{} is not understood here", first.name());
                 calls.iter().zip(&places).for_each(|(c, place)| self.say(false, c.0, place, text.clone()));
             }
-            return self.finish(calls, |place, _| Err(Lost { sure: false, ..told(place) }));
+            return self.finish(calls, |place, _| Err(Lost { proof: Proof::Open, ..told(place) }));
         };
         if self.scrambled(calls) {
             let text = format!("{} of a tensor that is not contiguous. Gloo gives wrong numbers for it, without an error. Call it on `y.contiguous()`", moves.name());
@@ -134,11 +134,11 @@ impl<'a> Run<'a> {
         let of = |(r, k): &(usize, usize)| &self.ranks[*r].started[*k];
         if calls.iter().any(|c| of(c).given.is_err()) {
             let all: Vec<_> = calls.iter().filter_map(|c| Some((c.0, of(c).call.place.clone(), of(c).given.clone().err()?))).collect();
-            let sure = all.iter().all(|x| x.2.sure);
+            let proof = all.iter().map(|x| x.2.proof).min().expect("one of them is an error");
             for (r, place, e) in all.into_iter().filter(|x| !x.2.told) {
-                self.say_of_value(e.sure, r, &place, format!("{} of something else than the system has: {}", moves.name(), e.because(&place)));
+                self.say_of_value(e.proof, r, &place, format!("{} of something else than the system has: {}", moves.name(), e.because(&place)));
             }
-            return self.finish(calls, |place, _| Err(Lost { sure, ..told(place) }));
+            return self.finish(calls, |place, _| Err(Lost { proof, ..told(place) }));
         }
         let pieces: Vec<Vec<Piece>> = calls.iter().map(|c| of(c).given.clone().expect("no error")).collect();
         if moves == Moves::Gather && rows.is_none() && self.gather_terms(calls, &places, &pieces) {
@@ -171,7 +171,7 @@ impl<'a> Run<'a> {
                 let padded = given.iter().flatten().flat_map(|p| p.sums.iter().flat_map(|s| s.keys())).any(|d| self.program.uneven.iter().any(|(u, _)| u.axis == d.axis));
                 let sure = !padded && (one || !given.iter().flatten().any(|g| self.program.parted[g.of]));
                 ranks.iter().zip(&places).for_each(|(r, place)| self.say_of_value(sure, *r, if one { place } else { "" }, text.clone()));
-                return self.finish(calls, |place, _| Err(Lost { sure, ..told(place) }));
+                return self.finish(calls, |place, _| Err(Lost { proof: sure.into(), ..told(place) }));
             }
         };
         self.compare(calls, &places, moves, &all, &pieces);
@@ -185,7 +185,7 @@ impl<'a> Run<'a> {
                     // with the rows that are not here
                     let shape = rows.as_ref().map_or(Some(t.shape.clone()), |r| r.whole_shape(&t.shape)).ok_or_else(other)?;
                     let row = |p: &Piece| if p.dims.is_empty() { p.viewed(&[1]) } else { Some(p.clone()) };
-                    let whole = program.joined(&given, row, 0).map_err(|(sure, why)| Lost::new(sure, why, place))?;
+                    let whole = program.joined(&given, row, 0).map_err(|(proof, why)| Lost::new(proof, why, place))?;
                     let whole: Vec<Piece> = whole.iter().filter_map(|p| p.viewed(&shape)).collect();
                     if whole.is_empty() { Err(other()) } else { Ok(whole) }
                 };

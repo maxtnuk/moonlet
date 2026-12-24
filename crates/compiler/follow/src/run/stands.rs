@@ -12,7 +12,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::rc::Rc;
-use crate::compute::Lost;
+use crate::compute::{Lost, Proof};
 use crate::compute::stands::Given;
 use crate::log::{Arg, Call, Event, Tensor};
 use crate::replay::Node;
@@ -186,7 +186,7 @@ impl<'a> Run<'a> {
             if self.found.is_empty() {
                 self.notes.insert(text);
             } else {
-                self.found.push(Finding { sure: false, ranks: (0..self.ranks.len()).collect(), place: String::new(), text });
+                self.found.push((Proof::Open, Finding { sure: false, ranks: (0..self.ranks.len()).collect(), place: String::new(), text }));
             }
         }
     }

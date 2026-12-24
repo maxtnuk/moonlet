@@ -15,7 +15,7 @@
 
 use moonlet_same::Id;
 use crate::cells::number::{Compared, elem, is_whole};
-use crate::compute::{Computer, Known, Lost, Step};
+use crate::compute::{Computer, Known, Lost, Proof, Step};
 use crate::log::{Arg, Tensor};
 use crate::log::views::VIEWS;
 use crate::piece::Piece;
@@ -66,7 +66,7 @@ impl Numbers {
             (l, None) if l.by == 1.0 => format!("offset by={:?} of {name}, which the system does not compute", l.plus),
             (l, None) => format!("{}, which the system does not compute", l.of(&name)),
         };
-        Lost::new(sure, why, &self.place)
+        Lost::new(Proof::Off.only_if(sure), why, &self.place)
     }
 }
 

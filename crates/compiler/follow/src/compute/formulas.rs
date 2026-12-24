@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use crate::cells::Cells;
 use crate::cells::number::elem;
-use crate::compute::{Computer, Known, Lost, Made, Step};
+use crate::compute::{Computer, Known, Lost, Made, Proof, Step};
 use crate::log::{Arg, Call, Tensor};
 use crate::piece::Piece;
 use crate::system::Program;
@@ -295,7 +295,7 @@ impl Computer<'_> {
         let x = self.call.args.first()?.1.tensor()?;
         Some(Err(match (self.known(x), (self.step)(x)) {
             (Ok(all), _) => self.lost(false, format!("{} of {}, of which the system does not have the formula that is known here", self.op(), self.program.name(&all[0]))),
-            (Err(e), None) if !e.told => Lost { sure: false, ..e },
+            (Err(e), None) if !e.told => Lost { proof: Proof::Open, ..e },
             _ => self.unknown(""),
         }))
     }

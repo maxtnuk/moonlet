@@ -164,7 +164,7 @@ different
 | `matches` | Each rank computed what the plan says, and communicated as it says. If it did an `all_gather` and a sum for an `all_reduce`, or the other way round, a note says so. | 0 |
 | `matches, if …` | The same, but on a condition. If it is about the inputs, go on with step 6. If it is about a function, [compare that alone](pytorch/function.md). | 1 |
 | `different` | A rank does something else. The lines below say which ranks, and where in your file. The mistake can be some lines before the place that is named first. | 1 |
-| `looks equal` | It met something that it does not know. With a few random inputs the results are the same, which is no proof. | 1 |
+| `looks equal` | It met something that it does not know, or that the plan does not do in this way. With a few random inputs the results are the same, which is no proof. | 1 |
 | `unclear` | It cannot say, and names the reason. Your program can still be right. | 1 |
 
 **After `looks equal` or `unclear`, the line that is named need not be wrong.** It is where the comparison stopped. What you can do:

@@ -2,7 +2,7 @@
 
 use moonlet_same::Expr;
 use crate::cells::Cells;
-use crate::compute::{Computer, Known, Lost};
+use crate::compute::{Computer, Known, Lost, Proof};
 use crate::log::{Arg, Tensor};
 use crate::piece::Piece;
 use crate::piece::digit::Digit;
@@ -196,7 +196,7 @@ impl Computer<'_> {
 
 impl Program {
     /// Joins pieces that are each known in several ways. The error says whether the run does something else, and what.
-    pub(crate) fn joined(&self, parts: &[Vec<Piece>], shape: impl Fn(&Piece) -> Option<Piece>, dim: usize) -> Result<Vec<Piece>, (bool, String)> {
+    pub(crate) fn joined(&self, parts: &[Vec<Piece>], shape: impl Fn(&Piece) -> Option<Piece>, dim: usize) -> Result<Vec<Piece>, (Proof, String)> {
         use crate::piece::Unjoined;
         let (mut found, mut why) = (vec![], None);
         for first in &parts[0] {
@@ -215,10 +215,10 @@ impl Program {
         let open = self.parted.contains(&true) || parts.iter().any(|x| x.iter().enumerate().any(|(k, p)| x[..k].iter().any(|q| q.of == p.of && q.dims == p.dims)));
         let names: Vec<String> = parts.iter().map(|p| self.name(&p[0])).collect();
         Err(match why {
-            Some((p, Unjoined::Order(order))) => (!open, format!("the pieces of {} are joined in the order {order:?}", self.name(p))),
-            Some((p, Unjoined::Same)) => (!open, format!("the same piece of {} is joined several times", self.name(p))),
-            Some((p, Unjoined::Numbers(n))) => (false, format!("the pieces {n:?} of {} are joined, which are no equal part of it", self.name(p))),
-            _ => (!open && names.windows(2).any(|n| n[0] != n[1]), format!("pieces of {} are joined", names.join(" and "))),
+            Some((p, Unjoined::Order(order))) => (Proof::Off.only_if(!open), format!("the pieces of {} are joined in the order {order:?}", self.name(p))),
+            Some((p, Unjoined::Same)) => (Proof::Off.only_if(!open), format!("the same piece of {} is joined several times", self.name(p))),
+            Some((p, Unjoined::Numbers(n))) => (Proof::Open, format!("the pieces {n:?} of {} are joined, which are no equal part of it", self.name(p))),
+            _ => (Proof::Missing.only_if(!open && names.windows(2).any(|n| n[0] != n[1])), format!("pieces of {} are joined", names.join(" and "))),
         })
     }
 }
@@ -238,8 +238,8 @@ mod tests {
         let half = |k: usize| Piece { of: 0, dims: vec![vec![Digit::new("h", 1, 2)]], fixed: [(Digit::new("h", 2, 2), k)].into(), sums: vec![] };
         let sure = |parts: &[Vec<Piece>]| program.joined(parts, |p| Some(p.clone()), 0).map_err(|e| e.0);
         let either = vec![half(0), half(1)];
-        assert_eq!(sure(&[vec![half(0)], vec![half(0)]]), Err(true));
-        assert_eq!(sure(&[either.clone(), either]), Err(false));
+        assert_eq!(sure(&[vec![half(0)], vec![half(0)]]), Err(Proof::Off));
+        assert_eq!(sure(&[either.clone(), either]), Err(Proof::Open));
     }
 
     /// The system takes x apart into 2 and 4 rows, and puts them together the other way round after a `silu` of the second.
