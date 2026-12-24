@@ -88,7 +88,7 @@ chip: ks
 chip: vs
 ```
 
-The number of heads has to be a multiple of the number of chips; if not, the compiler stops and says so. If the weights are `{d, head, hd}`, it is one line, `chip: head`. The [compiler's README](../crates/compiler/compile/README.md#lines) has all lines that a placement can have.
+The number of heads has to be a multiple of the number of chips; if not, the compiler stops and says so. If the weights are `{d, head, hd}`, it is one line, `chip: head`. The [compiler's README](placements/lines.md) has all lines that a placement can have.
 
 ## 3. Make the plan
 

@@ -39,7 +39,7 @@ let kc = all.read("kc")?;
 # }
 ```
 
-- The first values of the caches are given at the start, with the weights. A cache has to be divided like its input: [keep the result divided](../../compiler/compile/README.md#results-that-stay-divided).
+- The first values of the caches are given at the start, with the weights. A cache has to be divided like its input: [keep the result divided](../../../docs/placements/divided-results.md).
 - A wrong input is an error, and the devices go on. If a device fails, all are stopped, and the caches are lost.
 - No device outlives the program that started it, however that ends. A device shows a random key, so no other program can take its place.
 - Executables of `moonlet build` cannot stay yet.

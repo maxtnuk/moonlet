@@ -32,4 +32,32 @@ $ tail -n 4 plan.system.moonlet
   return mlp
 ```
 
-The model and the topology are not named in the command, because the placement names them. What a placement can say, and what the compiler makes of it, is in [placements](../../crates/compiler/compile/README.md).
+The model and the topology are not named in the command, because the placement names them. What a placement can say, and what the compiler makes of it, is in [Writing a placement](../placements.md).
+
+## The result is compared with the model
+
+`moonlet compile` writes a system only if it computes what the model says. It finds this out [without running anything](../comparing.md#does-it-compute-what-the-model-says), with code that is not a part of the compiler ([`moonlet-same`](../../crates/compiler/same/README.md)).
+
+- If the system computes something else, that is a mistake of the compiler. The message has the first line that is wrong, nothing is written, and the exit code is 1.
+- If it cannot be told, there is a warning and the system is written.
+- `--no-same` leaves the comparison out.
+
+## Passes
+
+```console
+$ moonlet compile --list-passes
+flatten: logical file → logical IR
+conditions: logical IR → logical IR
+divide: logical IR → divided IR
+locate: divided IR → divided IR
+loops: divided IR → divided IR
+lower: divided IR → system IR
+```
+
+- `conditions` writes the `where` of a `rename` as instructions.
+- `divide` says what every device has of each value.
+- `locate` says which devices have it if the layers are divided, and what they send.
+- `loops` says which layers become a loop.
+- `lower` writes the instructions.
+
+`--print-after` and `--stop-after` show the program on the way, and `--threads` never changes the result, not a byte. The comment at the top of each [pass](../../crates/compiler/compile/src/passes) has an example of the program before and after it.

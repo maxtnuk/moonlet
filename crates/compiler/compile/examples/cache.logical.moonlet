@@ -1,0 +1,4 @@
+step(q : {kv:4, h:8}, kc : {kv, h}):
+  kc = kc + q
+  y = silu(kc)
+  return y, kc

@@ -127,7 +127,7 @@ A [device program of your own](extending.md#a-backend-with-memory-of-its-own) ca
 
 ## Loops over pieces and tokens
 
-A loop that [goes through a value piece by piece](plan/loops.md), or that `moonlet compile --loops` makes from a [`repeat` with a value for each token](../crates/compiler/compile/README.md#over-tokens), is one line of a device program, with its lines below it. The device does them once for every round:
+A loop that [goes through a value piece by piece](plan/loops.md), or that `moonlet compile --loops` makes from a [`repeat` with a value for each token](placements/loops.md#over-tokens), is one line of a device program, with its lines below it. The device does them once for every round:
 
 - **A piece** that a line reads, `x[tok/i]`, is not copied, unless it goes into another memory. What the rounds put together has one place from the start, and the line that makes a piece writes it there if it can.
 - **A sum** `+i` is rounded after every round, so its last digits can differ from those of the same sum without a loop.

@@ -177,7 +177,7 @@ fn wrong_use_of_compile_is_an_error(args: &[&str]) {
     assert_eq!(compile(args).0, 2);
 }
 
-/// `moonlet compile`: the exit codes and the options. What it prints is in the README of the crate, see `docs.rs`.
+/// `moonlet compile`: the exit codes and the options. What it prints is in the documents, see `docs.rs`.
 #[test]
 fn placement_files() {
     let (one, place) = (ONE_NODE, "examples/two-nodes.place.moonlet");

@@ -25,8 +25,8 @@ What these pages say is what the tools do today, and may change.
 | `.system.moonlet` | the rules of the specification, and that the text prints back unchanged | [what each device does](commands/show.md#what-the-tables-say), or [why a line is there](commands/show.md#why-a-line-is-there) |
 | a folder of `moonlet split` | that the programs fit together and make its system file; and that file | the same |
 | [`.logical.moonlet`](../crates/frontend/logical/README.md) | names, axes and sizes | one computation in each line |
-| [`.topo.moonlet`](../SPEC.md#12-the-system-file) | whether its lines fit together | its levels and binaries, and the text |
-| [`.place.moonlet`](../crates/compiler/compile/README.md) | the three files together, but without compiling | how every axis is divided |
+| [`.topo.moonlet`](topologies.md) | whether its lines fit together | its levels and binaries, and the text |
+| [`.place.moonlet`](placements.md) | the three files together, but without compiling | how every axis is divided |
 
 - **`moonlet show --text`** prints only the text in canonical form. For a folder, that is the system file which its programs make.
 - **The last line of `moonlet check` is JSON**: `files`, `instrs`, `parse_errors`, `differ` (files that print back in another way), `violations` and `notes`. If there is a model, a placement or a folder, `mistakes` and `warnings` are there too.

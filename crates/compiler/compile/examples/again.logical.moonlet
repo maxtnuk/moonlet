@@ -1,0 +1,4 @@
+f(x : {tok:8, h:4}, w : {h, o:4}):
+  a = softmax(x, over=h)
+  b = softmax(a, over=tok)
+  return b *[h] w

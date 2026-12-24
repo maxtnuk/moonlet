@@ -20,7 +20,7 @@ Devices that do the same share one program.
 
 | File | Content |
 |---|---|
-| `system.moonlet` | a copy of the system IR, byte for byte. If it has [loops over layers](../../crates/compiler/compile/README.md#loops), they are written out |
+| `system.moonlet` | a copy of the system IR, byte for byte. If it has [loops over layers](../placements/loops.md), they are written out |
 | `<name>.prog` | a device program. Devices that do the same share one file |
 | `run.plan` | which device runs which program |
 

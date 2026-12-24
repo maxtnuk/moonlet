@@ -763,7 +763,7 @@ moonlet same <placement> <system file>        # does it compute what the model s
 moonlet same <system file> <changed system file> --random <seed>   # do the results of both look equal?
 ```
 
-The pages of the [commands](docs/commands.md) have the details. For models and `compile`, see the pages of [moonlet-logical](crates/frontend/logical/README.md) and [moonlet-compile](crates/compiler/compile/README.md).
+The pages of the [commands](docs/commands.md) have the details. For models and `compile`, see [moonlet-logical](crates/frontend/logical/README.md) and [placements](docs/placements.md).
 
 ## 8. Device programs
 

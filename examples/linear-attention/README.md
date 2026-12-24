@@ -35,7 +35,7 @@ attention(x : {hidden}, S : {head, key, val}, p : Weights):
 
 ## Two placements
 
-The first divides everything by heads, also the memory. `chip: S.new.head` says that each chip keeps its half of the new `S` ([more](../../crates/compiler/compile/README.md#results-that-stay-divided)):
+The first divides everything by heads, also the memory. `chip: S.new.head` says that each chip keeps its half of the new `S` ([more](../../docs/placements/divided-results.md)):
 
 ```console
 $ tail -n 4 examples/linear-attention/heads.place.moonlet

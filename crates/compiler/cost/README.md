@@ -4,7 +4,7 @@ How long would each instruction of a plan take on your hardware? This reads syst
 
 - **Every time is an estimate.** [How far off it can be](#compared-with-measured-times) was measured only on one CPU.
 - **Only single instructions are timed.** Totals add them up, and do not know what overlaps, so they are not the running time.
-- **A plan with a loop over pieces** is refused, also one that gives a value for each token. For such a model, [compile it without `--loops`](../compile/README.md#loops).
+- **A plan with a loop over pieces** is refused, also one that gives a value for each token. For such a model, [compile it without `--loops`](../../../docs/placements/loops.md).
 
 | What you want | Where |
 |---|---|

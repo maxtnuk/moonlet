@@ -1,0 +1,68 @@
+# Writing a placement
+
+A placement says how a model is divided over the devices: which axis goes over which level of the topology. The compiler makes a [plan](plan.md) from it. It does what the placement says, and looks for no better one. If something cannot be compiled yet, it says what, and stops.
+
+The files are in [`crates/compiler/compile/examples`](../crates/compiler/compile/examples):
+
+```console
+$ cp -r crates/compiler/compile/examples placements && cd placements
+```
+
+A placement names the two files that it belongs to, and the function to place:
+
+```console
+$ cat one-node.place.moonlet
+use mlp.logical.moonlet
+use one-node.topo.moonlet
+
+place mlp on G:
+  chip: ffn
+```
+
+The [model](../crates/compiler/compile/examples/mlp.logical.moonlet) is written [for one device](../crates/frontend/logical/README.md), and the [topology](../crates/compiler/compile/examples/one-node.topo.moonlet) says which devices there are. The line reads: *divide this axis over these devices*. The rest follows from it:
+
+```console
+$ moonlet compile one-node.place.moonlet
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:8, hidden:6} f32 ^
+  chip:ld2: load p_up ← ext → p_up : {hidden:6, ffn:16/chip} f32
+  chip:ld3: load p_down ← ext → p_down : {ffn:16/chip, hidden:6} f32
+  chip:m1: matmul x[tok, hidden], p_up[hidden, ffn/chip] contract=hidden → up : {tok:8, ffn:16/chip} f32  after(chip:ld1, chip:ld2)
+  chip:e1: silu up[tok, ffn/chip] → silu : {tok:8, ffn:16/chip} f32  after(chip:m1)
+  chip:m2: matmul silu[tok, ffn/chip], p_down[ffn/chip, hidden] contract=ffn → down.p : {tok:8, hidden:6} f32 +chip  after(chip:e1, chip:ld3)
+  nvswitch:ar1: all_reduce down.p group=chip op=sum order=[0 1] → down : {tok:8, hidden:6} f32 ^  after(chip:m2)
+  chip:e2: add x[tok, hidden], down[tok, hidden] → mlp : {tok:8, hidden:6} f32 ^  after(chip:ld1, nvswitch:ar1)
+  return mlp
+```
+
+`-o <file>` writes it to a new file. `--stop-after divide` shows the program one step earlier: for every value, what a device has of it, and which rule says so. This is why there is an `all_reduce`:
+
+```console
+$ moonlet compile --stop-after divide one-node.place.moonlet | grep -A 2 '^  down'
+  down : {tok:8, hidden:6} f32 ^
+      matmul silu[tok, ffn/chip], p_down[ffn/chip, hidden] contract=ffn
+      ffn is summed away but divided, so each device has a part of the sum (+chip): all_reduce over chip
+```
+
+The system is written only if it [computes what the model says](commands/compile.md#the-result-is-compared-with-the-model).
+
+## What a line can do
+
+| You want to | Write | More |
+|---|---|---|
+| divide an axis over the chips of a node | `chip: ffn` | this page |
+| divide two axes that are in different weights, as `head` and `ffn` | two lines, `chip: head` and `chip: ffn` | [Lines](placements/lines.md) |
+| divide two axes of the same weight | `chip: (hidden:2 · ffn)` | [Lines](placements/lines.md) |
+| divide over nodes and chips | `node,chip: ffn`, or a line for each level | [Divide over nodes and chips](placements/levels.md) |
+| put each block of layers on another node | `node: layer` | [Put layers on different nodes](placements/pipeline.md) |
+| say what becomes of a value in the middle | `a → chip: h`, `k → whole` | [Divide a value again](placements/again.md) |
+| keep the pieces of a result, as for a cache | `chip: k.kv` | [Keep a result divided](placements/divided-results.md) |
+| know why the result communicates | `--stop-after divide` | [How communication is chosen](placements/communication.md) |
+| know why there are two sums, one after the other | | [Divide over nodes and chips](placements/levels.md) |
+| divide 32 entries over 3 chips | `chip: ffn` | [Divide a size that does not come out even](placements/uneven.md) |
+| have a shorter file for many layers | `--loops` | [Write layers as a loop](placements/loops.md) |
+| choose between two placements | | [Compare two placements](placements/compare.md) |

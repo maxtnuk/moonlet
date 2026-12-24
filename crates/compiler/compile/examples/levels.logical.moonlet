@@ -1,0 +1,2 @@
+product(x : {tok:8, h:16}, w : {h, o:4}):
+  return x *[h] w

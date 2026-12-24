@@ -1,6 +1,6 @@
 # Getting started
 
-You have a model, and want to decide how to divide it over several devices. This page writes a small model, divides it in two ways, looks at what each way sends, and runs it. No PyTorch is needed. If you already have a program in PyTorch, read [Checking your PyTorch code](pytorch.md) instead.
+You have a model, and want to decide how to divide it over several devices. This page writes a small model, divides it over two chips, looks at what they send, and runs it. No PyTorch is needed. If you already have a program in PyTorch, read [Checking your PyTorch code](pytorch.md) instead.
 
 You need `moonlet` ([install](install.md)), and Python with NumPy to look at the results. Start in the folder of the repository:
 
@@ -43,18 +43,7 @@ level node = chip × 2  nvswitch bw=900
 
 The things that compute are called `chip`. A `node` is two chips, joined by `nvswitch` links of 900 GB/s in each direction.
 
-### The names are yours
-
-Moonlet knows no kind of device or link: `chip`, `node` and `nvswitch` are only names that this file gives. Another machine has others, and more levels. These are four cores on two boards, and the link between the boards is slow:
-
-```console
-$ cat rack.topo.moonlet
-level core device
-level board = core × 2  bus bw=100
-level rack = board × 2  cable bw=10
-```
-
-A level like these goes through a switch, so each member can reach each other one directly. With `ring`, `line` or `full` at the end of the line, the members are joined [without a switch](../SPEC.md#12-the-system-file), as in [`grid.topo.moonlet`](../examples/small-mlp/grid.topo.moonlet).
+[Describing the devices](topologies.md) has other machines, with more levels.
 
 ## 3. The placement
 
@@ -69,7 +58,7 @@ place mlp on G:
   chip: ffn
 ```
 
-`chip: ffn` means: each chip gets a piece of `ffn`, in every input that has this axis. To divide two axes, write a line for each: attention needs `chip: head` and `chip: ffn`. `G` stands for the topology. [Placements](../crates/compiler/compile/README.md#lines) has all kinds of lines.
+`chip: ffn` means: each chip gets a piece of `ffn`, in every input that has this axis. To divide two axes, write a line for each: attention needs `chip: head` and `chip: ffn`. `G` stands for the topology. [Placements](placements/lines.md) has all kinds of lines.
 
 ## 4. The plan
 
@@ -114,54 +103,13 @@ held     640, at m1
 
 Each chip loads 384 bytes and has at most 640 at once, and one exchange gives 128 bytes to the link. All numbers are for one device.
 
-## 6. Another placement
+## 6. Run it
 
-This one is for the four cores. Each board takes half of `tok`, and each of its cores half of `ffn`:
-
-```console
-$ tail -n 3 rack.place.moonlet
-place mlp on G:
-  board: tok
-  core: ffn
-$ moonlet compile rack.place.moonlet -o rack.system.moonlet
-$ moonlet show rack.system.moonlet
-rack.system.moonlet: 4 devices, all do the same
-
-         devices 0-3
-load     3 values, 320
-compute  3: matmul ×2, silu
-ar1      all_reduce mlp.s  tok:4(8) hidden:4, 64  among 0 1, 2 3
-ag1      all_gather mlp  tok:8 hidden:4, gives 64, gets 128  among 0 2, 1 3
-return   mlp
-
-in all   bus ×1, gives 64, gets 64  cable ×1, gives 64, gets 128
-held     448, at m1
-```
-
-Now there are two exchanges. The `all_reduce` stays on a board. Only the `all_gather` uses the slow `cable`, because each board has half of the result: a core gives its 64 bytes and has 128 after it, its own 64 included. So for the four cores together, 4 × 64 = 256 bytes go into the cables. The two cores of a board share its cable: `bw` is the speed of one cable in one direction, and not that of each core.
-
-In an `all_reduce` between two devices, each sends its whole value once, the bytes that it `gives`. With more devices it depends on the algorithm, and [`moonlet-cost`](../crates/compiler/cost/README.md) has the formulas.
-
-If the next step can work with the halves, the last exchange is not needed. A line in the placement [keeps the result divided](../crates/compiler/compile/README.md#results-that-stay-divided).
-
-- [`moonlet show`](plan/why.md) with the name of a line says why a line communicates, and which line of the placement asked for it.
-- [`moonlet-cost`](../crates/compiler/cost/README.md) estimates times from the bytes, with numbers for your hardware that you supply.
-- Moonlet does not say which placement is better. You decide that.
-
-## 7. Is it still the same model?
-
-`moonlet compile` has already checked that: it compares every plan with the model, without running anything. If they differ, it stops, and if it cannot tell, it warns. `moonlet same` does it for a plan that you have [changed by hand](comparing.md#does-it-compute-what-the-model-says):
+This starts one process for each device on this computer. The inputs are NumPy files with the whole values:
 
 ```console
-$ moonlet same rack.place.moonlet rack.system.moonlet
-same
-```
-
-You can also run it on this computer, with one process for each device. The inputs are NumPy files with the whole values:
-
-```console
-$ moonlet run rack.system.moonlet --inputs inputs --results out
-4 devices, one process each: 1956473 1956475 1956476 1956477
+$ moonlet run split-ffn.system.moonlet --inputs inputs --results out
+2 devices, one process each: 1956473 1956475
 mlp : {tok:8, hidden:4} f32 ^ → out/mlp.npy
 $ python3 -c "
 > import numpy as np
@@ -172,32 +120,9 @@ $ python3 -c "
 (8, 4) True
 ```
 
-[Running](running.md) has more about this, and [`moonlet same`](comparing.md) with two plans runs both with the same inputs and compares the results.
+## Next
 
-## 8. What the compiler tells you
-
-A name that does not exist:
-
-```console
-$ sed 's/chip: ffn/chip: fnn/' split-ffn.place.moonlet > typo.place.moonlet
-$ moonlet compile typo.place.moonlet
-typo.place.moonlet:5:9: there is no axis fnn in mlp
-  | chip: fnn
-  |       ^
-  help: did you mean ffn?
-```
-
-The next one is no mistake, but it costs something. `softmax` over `ffn` needs all of `ffn`, and each chip has only a piece. So the compiler gathers it, and says how many bytes that is:
-
-```console
-$ sed 's/silu(x \*\[hidden\] up)/softmax(x *[hidden] up, over=ffn)/' mlp.logical.moonlet > softmax.logical.moonlet
-$ sed 's/mlp.logical/softmax.logical/' split-ffn.place.moonlet > softmax.place.moonlet
-$ moonlet compile softmax.place.moonlet -o softmax.system.moonlet
-softmax.logical.moonlet:2:10: note: mlp: 'wide = softmax over ffn (wide_dot)' cannot read the pieces of wide_dot, so ffn is gathered over chip. Each chip receives 256 bytes and holds 512
-  | wide = softmax(x *[hidden] up, over=ffn)
-  |        ^
-```
-
-If that is too much, divide another axis, or [divide the value again](../crates/compiler/compile/README.md#dividing-a-value-again).
-
-[Commands](commands.md) lists them all. [A mixture of experts](../examples/moe/README.md) is a larger example of the same steps.
+- [Compare two placements](placements/compare.md) places this model on four cores.
+- [Writing a placement](placements.md) says what else a line can do, and [what the compiler says](placements/mistakes.md) if something is wrong.
+- [Running](running.md) has more about step 6. [`moonlet same`](comparing.md) says whether a plan that you changed by hand still computes the model.
+- [A mixture of experts](../examples/moe/README.md) is a larger example of the same steps.
