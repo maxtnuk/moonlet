@@ -20,7 +20,7 @@ class Names(Part):
     def __init__(self, b: Builder) -> None:
         super().__init__(b)
         self.made: dict[str, Axis] = {}
-        """Axes that came from rename and topk."""
+        """Axes that came from rename, topk and the like."""
         self.given: dict[str, Axis] = {}
         """Axes of the inputs of the model."""
 
@@ -76,7 +76,7 @@ class Names(Part):
                 f,
                 node,
                 f"the axis {node.id} is in no input of {f.d.node.name}, and nothing has made it yet",
-                "rename, unflatten, flatten, cut, join and topk make axes: to=…",
+                "rename, unflatten, flatten, cut, join, window and topk make axes: to=…",
             )
             raise Reported
         return a

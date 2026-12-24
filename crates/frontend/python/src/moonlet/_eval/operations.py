@@ -271,6 +271,63 @@ class Operations(Part):
             raise Reported
         return a
 
+    def op_window(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
+        t, x = self.b.expressions.tensor(f, args["x"])
+        old = self.b.expressions.has(f, args["axis"], t, "the value")
+        to = self.b.expressions.choose(f, args["to"])
+        if not isinstance(to, (ast.Tuple, ast.List)) or len(to.elts) != 2:
+            return self.wrong(f, to, "window makes two axes: that of the windows, and that of the entries of each", "write to=(tok, k)")
+        first, second = to.elts
+        k = self.whole(f, args, "size", 1, None)
+        reach = {n: self.whole(f, args, n, least, least) for n, least in (("stride", 1), ("dilation", 1), ("before", 0), ("after", 0))}
+        inner = self.made(f, second, k, t.axes)
+        if not isinstance(inner.size, int):
+            return self.wrong(f, second, f"window has to know how many entries {inner.name} has", "write size=<number>")
+        if isinstance(first, ast.Name) and f.axes.get(first.id) is inner:
+            return self.wrong(f, second, f"the entries of a window need an axis of their own, and {inner.name} is that of the windows")
+        stride, dilation, before, after = reach.values()
+        span = dilation * (inner.size - 1) + 1
+        if isinstance(old.size, UpTo):
+            out = self.b.names.new_axis(f, first, old.size)
+            if out is not old or (stride, before, after) != (1, span - 1, 0):
+                message = (
+                    f"the size of {old.name} is known only when the program starts, so only windows that end at each entry are possible"
+                )
+                same = ast.unparse(args["axis"])
+                help = f"write to=({same}, {ast.unparse(second)}), before={span - 1}, or give build a number for {old.name}"
+                return self.wrong(f, args["axis"], message, help)
+        else:
+            count = None
+            if old.size is not None:
+                room = old.size + before + after - span
+                if room < 0:
+                    message = f"no window of {span} entries fits on {old.name}, which has {old.size} and {before + after} around them"
+                    return self.wrong(f, args["axis"], message)
+                count = room // stride + 1
+            out = self.b.names.new_axis(f, first, count)
+            if out is old and count != old.size:
+                message = f"there are {count} windows on {old.name}, which has {old.size} entries"
+                help = f"for as many windows as entries, without a stride, before and after have to be {span - 1} together. Or give the windows an axis of their own"
+                return self.wrong(f, first, message, help)
+            if out is not old:
+                self.made(f, first, count, t.axes)
+        size = "" if k is None else f":{k}"
+        more = "".join(f", {n}={v}" for (n, v), usual in zip(reach.items(), (1, 1, 0, 0)) if v != usual)
+        axes = concat(old, " -> ", Mark(f.d.file, first, out), ", ", Mark(f.d.file, second, concat(inner, size)), more)
+        return Expr(Tensor((out, inner, *(a for a in t.axes if a is not old))), concat("window(", x.text, ", ", axes, ")"))
+
+    def whole(self, f: Frame, args: dict[str, ast.expr], name: str, least: int, usual: Any) -> Any:
+        """A whole number that can be left out."""
+        if name not in args:
+            return usual
+        n = self.b.expressions.setting(f, args[name], name)
+        if n is None and usual is None:
+            return None
+        if not isinstance(n, int) or isinstance(n, bool) or n < least:
+            self.wrong(f, args[name], f"{name} has to be a number from {least}, not {n!r}")
+            raise Reported
+        return n
+
     def op_take(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
         x, i, over = self.b.expressions.eval(f, args["x"]), self.b.expressions.eval(f, args["index"]), self.b.names.axis(f, args["over"])
         if UNKNOWN in (x.value, i.value):

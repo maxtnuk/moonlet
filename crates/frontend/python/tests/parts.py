@@ -50,3 +50,7 @@ def scaled(rounds, label="a"):
 
 def softmax[tok, hidden](x: {tok, hidden}):
     return ops.softmax(x, over=hidden)
+
+
+def window[tok, hidden](x: {tok, hidden}):
+    return silu(x)
