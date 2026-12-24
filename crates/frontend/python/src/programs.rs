@@ -2,7 +2,7 @@
 
 use crate::STACK;
 use crate::problems::{Gathered, Problem};
-use moonlet::Topology;
+use moonlet::{Axis, ParseError, Topology};
 use moonlet_compile::{Context, Failure, Ir, Pipeline, Placement, Within};
 use moonlet_logical::{File, Options};
 use moonlet_same::{Answer, same};
@@ -37,6 +37,45 @@ pub(crate) fn canonical(py: Python, text: &str) -> PyResult<(Option<String>, Vec
         Ok(file) => (Some(file.to_string()), vec![]),
         Err(errors) => (None, Problem::all(errors, text)),
     })
+}
+
+/// What is wrong with a topology, or `None`.
+#[pyfunction]
+pub(crate) fn wrong_topology(py: Python, text: &str) -> PyResult<Option<Problem>> {
+    work(py, || Topology::parse("", text).err().map(|e| Problem::in_topology(e, text)))
+}
+
+/// Compares a placement with its model and its topology, and compiles nothing. Gives what a device has of every input of the
+/// function that is placed, or `None` if there are mistakes; and the mistakes in the model and in the placement. The topology has none.
+///
+/// Whether every step of the model can read its pieces is only known after compiling.
+#[pyfunction]
+#[allow(clippy::type_complexity)]
+pub(crate) fn fit(py: Python, model: &str, topology: &str, placement: &str) -> PyResult<(Option<Vec<(String, String)>>, Vec<Problem>, Vec<Problem>)> {
+    let done = work(py, || {
+        let devices = Topology::parse("", topology)?;
+        // both are read before the first mistake stops anything
+        let flat = File::parse(model).and_then(|f| moonlet_logical::flatten(&f, Options::default()));
+        let placed = Placement::parse(placement);
+        let (flat, placed) = match (flat, placed) {
+            (Ok((flat, _)), Ok(placed)) => (flat, placed),
+            (flat, placed) => {
+                let wrong = |all: Option<Vec<_>>, text| all.map_or(vec![], |all| Problem::all(all, text));
+                return Ok((None, wrong(flat.err(), model), wrong(placed.err(), placement)));
+            }
+        };
+        if let Err(all) = placed.check_sizes(&flat) {
+            return Ok((None, all.into_iter().map(|m| Problem::in_model(m, model, placement)).collect(), vec![]));
+        }
+        Ok::<_, ParseError>(match placed.bind(&flat, &devices) {
+            Ok((plan, _)) => {
+                let axes = |all: &[Axis]| all.iter().map(Axis::to_string).collect::<Vec<_>>().join(", ");
+                (Some(plan.pieces_of_inputs().iter().map(|(name, all)| (name.to_string(), format!("{{{}}}", axes(all)))).collect()), vec![], vec![])
+            }
+            Err(all) => (None, vec![], Problem::all(all, placement)),
+        })
+    })?;
+    done.map_err(|e| PyRuntimeError::new_err(e.to_string()))
 }
 
 /// Makes the text of a system from the texts of a logical program, a topology and a placement, or `None` if there are

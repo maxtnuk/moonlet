@@ -8,18 +8,13 @@
 from moonlet.dtypes import i32
 from moonlet.model import UpTo, build
 from moonlet.ops import dot, outer, put, rename, softmax
+from moonlet.placement import Placement, compile
+from moonlet.topology import Level, Topology
 
-TOPOLOGY = """\
-level chip device
-level node = chip × 2  nvswitch bw=900
-"""
+CLUSTER = Topology("chip", node=Level(2, "nvswitch", bw=900))
 
 # each chip has half of the heads, also of the new cache
-PLACEMENT = """\
-place decode on G:
-  chip: head
-  chip: cache.new.head
-"""
+LINES = {"chip": ["head", "cache.new.head"]}
 
 
 def decode[tok, head, h, ctx, t](
@@ -35,7 +30,8 @@ def decode[tok, head, h, ctx, t](
 
 
 if __name__ == "__main__":
-    system = build(decode, {"tok": UpTo(3), "head": 2, "h": 2, "ctx": 4}).compile(TOPOLOGY, PLACEMENT)
+    model = build(decode, {"tok": UpTo(3), "head": 2, "h": 2, "ctx": 4})
+    system = compile(Placement(model, CLUSTER, LINES))
     empty = [[[0.0] * 2] * 2] * 4
     with system.start(w=[[1, 2], [3, 4]], cache=empty) as p:
         for slot, x in enumerate([[1, 0], [0, 1], [1, 1]]):
@@ -53,7 +49,7 @@ $ python examples/decode.py
 ```
 
 - **What `start` gets stays** on the devices, and `run` gets the other inputs. Names such as `p.gate` go in a dictionary: `system.start({"p.gate": gate}, cache=empty)`.
-- **A cache:** the result `cache.new` is the `cache` of the next run, and is not returned. For other names, `carry` has all pairs: `carry={"k": "kc"}` for the result `k` and the input `kc`. Such a result must be divided like its input, which the last line of the placement above does. If the devices cannot divide the axis equally, both have padding, and it is in no result.
+- **A cache:** the result `cache.new` is the `cache` of the next run, and is not returned. For other names, `carry` has all pairs: `carry={"k": "kc"}` for the result `k` and the input `kc`. Such a result must be divided like its input, which `cache.new.head` above does. If the devices cannot divide the axis equally, both have padding, and it is in no result.
 - **Values** are arrays of NumPy, or anything else that a `memoryview` can be made of, or numbers in lists. For a tensor of PyTorch, write `x.numpy()`. Nothing is rounded: a number that the element type does not have is refused, such as 0.1 for `f32`. Write `x.astype("float32")`.
 - **Results** are `memoryview`s: `numpy.asarray(y)` makes an array without a copy. `bf16` comes back as `f32`.
 - **A wrong input** raises `ValueError` or `TypeError`, and you can go on.

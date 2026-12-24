@@ -104,6 +104,14 @@ def flatten(text: str) -> tuple[str | None, list[Problem]]:
 def canonical(text: str) -> tuple[str | None, list[Problem]]:
     """The same program in canonical form, or `None` if it cannot be read; and all mistakes."""
 
+def wrong_topology(text: str) -> Problem | None:
+    """What is wrong with a topology."""
+
+def fit(model: str, topology: str, placement: str) -> tuple[list[tuple[str, str]] | None, list[Problem], list[Problem]]:
+    """Compares a placement with its model and its topology, and compiles nothing. Gives what a device has of every input, as in
+    `("p.up", "{hidden:4, ffn:16/chip}")`, or `None` if there are mistakes; and the mistakes in the model and in the placement.
+    The topology has none."""
+
 def compile(
     model: str, topology: str, placement: str, compare: bool
 ) -> tuple[str | None, list[Problem], list[Problem], list[Problem], list[Gathered]]:

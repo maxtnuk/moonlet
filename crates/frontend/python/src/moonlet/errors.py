@@ -15,6 +15,7 @@ class Place:
 
     file: str
     line: int
+    """From 1, or 0 if it is not in a file: then `text` is an argument of `Topology` or an entry of the dictionary of a `Placement`."""
     column: int
     """From 1, in characters."""
     end: int
@@ -33,7 +34,11 @@ class Place:
         return Place(file, first, column + 1, max(end, column + 1) + 1, text)
 
     def __str__(self) -> str:
-        return f"{shown(self.file)}:{self.line}:{self.column}"
+        return f"{self.where()}:{self.column}" if self.line else self.where()
+
+    def where(self) -> str:
+        """The file and the line."""
+        return f"{shown(self.file)}:{self.line}" if self.line else self.file
 
     def mark(self) -> str:
         text = self.text.replace("\t", " ")
@@ -70,8 +75,8 @@ class Problem:
         s += self.place.mark() if self.place else ""
         s += "".join(f"  help: {h}\n" for h in self.help)
         for name, at in self.calls:
-            s += f"  in {name}" + (f", called in {shown(at.file)}:{at.line}: {at.text.strip()}" if at else "") + "\n"
-        s += "".join(f"  divided in {shown(at.file)}:{at.line}: {at.text.strip()}\n" for at in self.divided)
+            s += f"  in {name}" + (f", called in {at.where()}: {at.text.strip()}" if at else "") + "\n"
+        s += "".join(f"  divided in {at.where()}: {at.text.strip()}\n" for at in self.divided)
         return s.rstrip("\n")
 
 

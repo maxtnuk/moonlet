@@ -6,6 +6,7 @@ from helpers import fails, text_of
 from moonlet import ops
 from moonlet.model import build
 from moonlet.ops import Axis, NewAxis, op, silu, sort
+from moonlet.placement import Placement, compile
 from moonlet.weights import Tensor
 
 SIZES = {"tok": 8, "hidden": 4}
@@ -55,9 +56,9 @@ def test_for_two_chips():
     """The same line is in the system, and says that `hidden` has to be whole, so it is gathered."""
     m = build(best_of, SIZES, k=2)
     topology = "level chip device\nlevel node = chip × 2  nvswitch bw=900\n"
-    system = m.compile(topology, "place best_of on G:\n  chip: tok\n").text
+    system = compile(Placement(m, topology, "place best_of on G:\n  chip: tok\n")).text
     assert "op top_k x{*, over} → {*, k}, {*, k} i32 whole over, k ≤ over" in system
-    (g,) = m.compile(topology, "place best_of on G:\n  chip: hidden\n").gathers
+    (g,) = compile(Placement(m, topology, "place best_of on G:\n  chip: hidden\n")).gathers
     assert g.axes == ("hidden",)
 
 

@@ -8,7 +8,6 @@ import threading
 from pathlib import Path
 
 import pytest
-import two_chips
 from helpers import SIZES
 from models import Mlp, Net, mlp, step
 
@@ -16,6 +15,7 @@ from moonlet import _native
 from moonlet.errors import ModelError
 from moonlet.model import Model, System, build
 from moonlet.ops import dot, flatten, silu, softmax, take, unflatten
+from moonlet.placement import Placement, compile
 
 ROOT = Path(__file__).parents[1]
 CRATE = ROOT.parents[1] / "compiler" / "compile"
@@ -62,7 +62,7 @@ def test_the_systems_of_the_compiler(name):
 @pytest.mark.parametrize("compare", [True, False])
 def test_the_result_is_compared_with_the_model(compare):
     place = SYSTEMS / "product-ffn.place.moonlet"
-    system = model_of(product).compile(used(place, "topo"), place, compare=compare)
+    system = compile(Placement(model_of(product), used(place, "topo"), place), compare=compare)
     assert system.text == (SYSTEMS / "product-ffn.system.moonlet").read_text(encoding="utf-8")
     assert not system.warnings
 
@@ -72,20 +72,20 @@ def test_the_result_is_compared_with_the_model(compare):
 def test_the_same_from_python(name, tmp_path):
     place = SYSTEMS / f"{name}.place.moonlet"
     topology = used(place, "topo")
-    system = model_of(product).compile(topology, place)
+    system = compile(Placement(model_of(product), topology, place))
     system.save(tmp_path / "a.system.moonlet")
     assert (tmp_path / "a.system.moonlet").read_bytes() == (SYSTEMS / f"{name}.system.moonlet").read_bytes()
-    texts = model_of(product).compile(topology.read_text(encoding="utf-8"), place.read_text(encoding="utf-8"))
+    texts = compile(Placement(model_of(product), topology.read_text(encoding="utf-8"), place.read_text(encoding="utf-8")))
     assert texts.text == system.text
     assert pickle.loads(pickle.dumps(system)) == system
 
 
 def test_without_a_placement_nothing_is_divided():
-    whole = model_of(net).compile(CHIPS)
-    assert whole == model_of(net).compile(CHIPS, "place net on G:\n")
+    whole = compile(Placement(model_of(net), CHIPS))
+    assert whole == compile(Placement(model_of(net), CHIPS, "place net on G:\n"))
     assert "/chip" not in whole.text
     assert "all_reduce" not in whole.text
-    assert "all_reduce" in model_of(net).compile(CHIPS, "place net on G:\n  chip: ffn\n").text
+    assert "all_reduce" in compile(Placement(model_of(net), CHIPS, "place net on G:\n  chip: ffn\n")).text
 
 
 def every_second[tok, hidden, j, r, cell](x: {tok, hidden}):
@@ -96,7 +96,7 @@ def every_second[tok, hidden, j, r, cell](x: {tok, hidden}):
 
 def test_axes_that_are_made_on_the_way():
     model = build(every_second, {"tok": 8, "hidden": 4})
-    text = model.compile(CHIPS, "place every_second on G:\n  chip: tok\n").text
+    text = compile(Placement(model, CHIPS, "place every_second on G:\n  chip: tok\n")).text
     for line in (
         "unflatten x[tok/chip, hidden] tok→j:4,r:2 → y : {j:4/chip, r:2, hidden:4}",
         "select y[j/chip, r, hidden] axis=r index=0 → z : {j:4/chip, hidden:4}",
@@ -107,7 +107,7 @@ def test_axes_that_are_made_on_the_way():
 
 def test_the_example():
     r = subprocess.run([sys.executable, "examples/two_chips.py"], cwd=ROOT, capture_output=True, encoding="utf-8", check=True)
-    assert r.stdout == model_of(mlp).compile(two_chips.TOPOLOGY, two_chips.PLACEMENT).text
+    assert r.stdout == compile(Placement(model_of(mlp), CHIPS, "place mlp on G:\n  chip: ffn\n")).text
 
 
 # ---------------- mistakes ----------------
@@ -115,7 +115,7 @@ def test_the_example():
 
 def said(f, topology, placement=None) -> str:
     with pytest.raises(ModelError) as e:
-        model_of(f).compile(topology, placement)
+        compile(Placement(model_of(f), topology, placement))
     return str(e.value).strip()
 
 
@@ -139,13 +139,16 @@ IN_TOPOLOGY = """\
   |                  ^"""
 
 
-def test_a_mistake_in_each_text():
-    text = said(wrong, TOPOLOGY, "place wrong G:\n")
-    model, rest = text.split("\n<topology>", 1)
-    first, *lines = model.split("\n")
+def test_mistakes_in_the_model_and_the_placement():
+    first, *lines = said(wrong, CHIPS, "place wrong G:\n").split("\n")
     assert re.fullmatch(r".*test_compile\.py:\d+:12: the result of wrong should be \{tok, hidden\}, but is \{tok, ffn\}", first)
     assert lines[:2] == ["  | return silu(dot(x, w, over=hidden))", "  |        " + "^" * 28]
-    assert "<topology>" + rest == IN_TOPOLOGY + "\n<placement>:1:13: expected 'on', found 'G:'\n  | place wrong G:\n  |             ^"
+    assert lines[-3:] == ["<placement>:1:13: expected 'on', found 'G:'", "  | place wrong G:", "  |             ^"]
+
+
+def test_a_mistake_in_a_topology():
+    # it is found before the others, because it is a value of its own
+    assert said(wrong, TOPOLOGY, "place wrong G:\n") == IN_TOPOLOGY
 
 
 def test_a_mistake_in_a_file(tmp_path, monkeypatch):
@@ -205,7 +208,7 @@ def test_a_computation_that_cannot_be_divided(tmp_path, monkeypatch):
 
 
 def test_what_is_gathered():
-    system = model_of(gathers).compile(CHIPS, "place gathers on G:\n  chip: hidden\n")
+    system = compile(Placement(model_of(gathers), CHIPS, "place gathers on G:\n  chip: hidden\n"))
     (g,) = system.gathers
     cells = SIZES["tok"] * SIZES["hidden"]
     assert (g.axes, g.levels, g.at_most, g.repeated) == (("hidden",), ("chip",), False, False)
@@ -218,12 +221,12 @@ def test_what_is_gathered():
     assert re.fullmatch(r"  in soft, called in .*test_compile\.py:\d+: return x \+ soft\(silu\(x\)\)", lines[2])
     # it is no warning, and not a part of the text
     assert not system.warnings and "note" not in system.text
-    assert not model_of(gathers).compile(CHIPS, "place gathers on G:\n  chip: tok\n").gathers
+    assert not compile(Placement(model_of(gathers), CHIPS, "place gathers on G:\n  chip: tok\n")).gathers
 
 
 def test_a_computation_in_layers():
     with pytest.raises(ModelError) as e:
-        model_of(layered).compile(CHIPS, "place layered on G:\n  chip: hidden\n")
+        compile(Placement(model_of(layered), CHIPS, "place layered on G:\n  chip: hidden\n"))
     (p,) = e.value.problems
     assert p.place.text.strip() == "return flatten(y, (inner, outer), to=hidden)"
     assert [(name, at.text.strip()) for name, at in p.calls] == [
@@ -234,7 +237,7 @@ def test_a_computation_in_layers():
     assert [(at.file, at.line) for at in p.divided] == [("<placement>", 2)]
     # the text alone goes to another process, and the places too
     with pytest.raises(ModelError) as again:
-        pickle.loads(pickle.dumps(model_of(layered))).compile(CHIPS, "place layered on G:\n  chip: hidden\n")
+        compile(Placement(pickle.loads(pickle.dumps(model_of(layered))), CHIPS, "place layered on G:\n  chip: hidden\n"))
     assert str(again.value) == str(e.value)
 
 
@@ -251,7 +254,7 @@ def test_a_bandwidth_need_not_be_whole():
         return silu(x)
 
     topology = "level chip device\nlevel node = chip × 2  eth bw={}\n"
-    system = model_of(f).compile(topology.format("0.1250"), "place f on G:\n  chip: tok\n")
+    system = compile(Placement(model_of(f), topology.format("0.1250"), "place f on G:\n  chip: tok\n"))
     assert "  level node = chip × 2  eth bw=0.125\n" in system.text
 
 
@@ -259,7 +262,9 @@ def test_warnings():
     def f[tok, hidden](x: {tok, hidden}, y: {tok}):
         return silu(x)
 
-    system = model_of(f).compile("level chip device\nlevel node = chip × 6  nvswitch bw=900\n", "place f on G:\n  chip: hidden\n")
+    system = compile(
+        Placement(model_of(f), "level chip device\nlevel node = chip × 6  nvswitch bw=900\n", "place f on G:\n  chip: hidden\n")
+    )
     assert isinstance(system, System)
     in_model, in_placement = system.warnings
     assert (in_model.place.file, in_model.message) == (__file__, "nothing reads y")
@@ -271,9 +276,9 @@ def test_warnings():
 def test_a_file_name_is_no_text():
     for given in [("a.topo.moonlet",), (CHIPS, "b/a.place.moonlet")]:
         with pytest.raises(TypeError, match=r"write Path\('.*a\.\w+\.moonlet'\)"):
-            model_of(mlp).compile(*given)
+            compile(Placement(model_of(mlp), *given))
     with pytest.raises(FileNotFoundError):
-        model_of(mlp).compile(Path("a.topo.moonlet"))
+        compile(Placement(model_of(mlp), Path("a.topo.moonlet")))
 
 
 def test_deep_text_in_a_thread_with_a_small_stack():
@@ -282,7 +287,9 @@ def test_deep_text_in_a_thread_with_a_small_stack():
     out = []
     before = threading.stack_size(256 * 1024)
     try:
-        t = threading.Thread(target=lambda: out.append(_native.compile(text, two_chips.TOPOLOGY, "place f on G:\n  chip: t\n", True)))
+        t = threading.Thread(
+            target=lambda: out.append(_native.compile(text, CHIPS.read_text(encoding="utf-8"), "place f on G:\n  chip: t\n", True))
+        )
         t.start()
     finally:
         threading.stack_size(before)
@@ -298,7 +305,7 @@ RING = "level core device\nlevel board = core × 4  wire bw=100  ring\n"
 
 @pytest.mark.parametrize("shape", ["ring", "line", "full"])
 def test_links_without_a_switch(shape):
-    system = model_of(product).compile(RING.replace("ring", shape), "place product on G:\n  core: hidden\n")
+    system = compile(Placement(model_of(product), RING.replace("ring", shape), "place product on G:\n  core: hidden\n"))
     assert f"  level board = core × 4  wire bw=100  {shape}\n" in system.text
     assert "  wire:ar1: all_reduce product.p group=core op=sum order=[0 1 2 3]" in system.text
 

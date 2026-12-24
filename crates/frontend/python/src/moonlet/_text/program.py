@@ -1,8 +1,8 @@
-"""A finished model: its text, checking it, and compiling it."""
+"""A finished model: its text, and checking it."""
 
 import os
 import re
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
 
@@ -11,7 +11,6 @@ from ..errors import ModelError, Place, Problem
 from .components import Document
 from .page import Page
 from .render import render
-from .system import Gathered, Given, System
 
 
 @dataclass(frozen=True, eq=False)
@@ -55,29 +54,9 @@ class Model:
         """The program with one computation in each line."""
         return self._flatten()[0]
 
-    def compile(self, topology: str | os.PathLike[str], placement: str | os.PathLike[str] | None = None, *, compare: bool = True) -> System:
-        """Makes a program for all devices of the topology, divided as the placement says.
-
-        A `Path` is a file, a `str` is the text itself. Without a placement, nothing is divided: every device computes
-        everything.
-        Mistakes raise `ModelError`: what cannot be computed like this at the Python code, with the lines of the placement
-        that divide it, and mistakes in the topology and the placement at their own lines.
-
-        The result is compared with the model, without running it. If it computes something else, that is a mistake of the
-        compiler and raises `RuntimeError`; if that cannot be told, there is a warning. `compare=False` leaves this out."""
-        devices = Given.of(topology, "topology")
-        placed = Given(None, f"place {self.name} on G:\n") if placement is None else Given.of(placement, "placement")
-        text, *found, gathers = _native.compile(self.text, devices.text, placed.text, compare)
-        in_model, on_devices, in_placement = found
-        at_code = [replace(self._problem(p), divided=tuple(filter(None, map(placed.place, p.divided)))) for p in in_model]
-        problems = (*at_code, *map(devices.problem, on_devices), *map(placed.problem, in_placement))
-        if text is None:
-            raise ModelError(p for p in problems if not p.warning)
-        return System(text, problems, tuple(Gathered.of(g, self._note(g)) for g in gathers))
-
     def _flatten(self) -> tuple[str, tuple[Problem, ...]]:
         flat, found = _native.flatten(self.text)
-        problems = tuple(map(self._problem, found))
+        problems = tuple(map(self.problem, found))
         if flat is None:
             raise ModelError(problems)
         return flat, problems
@@ -88,11 +67,11 @@ class Model:
     def _calls(self, all: list[tuple[str, _native.Place | None]]) -> tuple[tuple[str, Place | None], ...]:
         return tuple((name, self._place(at)) for name, at in all)
 
-    def _note(self, g: _native.Gathered) -> Problem:
+    def note(self, g: _native.Gathered) -> Problem:
         help = (f"to write it in the placement: {g.line}",) if g.line else ()
         return Problem(f"note: {g.message}", self._place(g.place), help, self._calls(g.calls))
 
-    def _problem(self, p: _native.Problem) -> Problem:
+    def problem(self, p: _native.Problem) -> Problem:
         """With places in the Python code, and help in its words."""
 
         def words(help: str) -> str:
