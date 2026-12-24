@@ -7,7 +7,7 @@ use crate::one::STOP_ON_EOF;
 use crate::{Error, Parts, Planned, Start};
 use moonlet::{at_entry, Sizes, Type, Value};
 use moonlet_runtime::{block, whole_shape, Carry, CodecError, Device, Format, Needed, Steps, Tensor, Unsupported};
-use moonlet_tcp::{Talk, TcpError};
+use moonlet_tcp::{Message, Talk, TcpError};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -117,25 +117,44 @@ impl Parts {
             return Err(Error::StartedAsDevice);
         }
         let (inputs, padded) = (self.inputs(), self.padded());
-        for name in first.keys() {
-            known(name, &inputs)?;
-        }
-        for c in &carry {
-            known(&c.input, &inputs)?;
-            if self.returns.iter().all(|v| v.name.to_string() != c.result) {
-                return Err(StepsError::NoResult { name: c.result.clone(), results: self.returns.iter().map(|v| v.name.to_string()).collect() }.into());
-            }
-            if !first.contains_key(&c.input) {
-                return Err(StepsError::NoFirst { input: c.input.clone(), result: c.result.clone() }.into());
-            }
-        }
+        self.can_carry(&carry, &first, &inputs)?;
         let stay: Vec<String> = first.keys().filter(|name| carry.iter().all(|c| c.input != **name)).cloned().collect();
         let starts: Vec<_> = self.devices.iter().map(start).collect();
+        self.can_stay(&starts, backend, &inputs, (&carry, &stay))?;
+        // none of these has an axis with an upper bound, which was checked for every device
+        first.iter_mut().try_for_each(|(name, x)| fits(name, (&inputs[name], padded.get(name)), x, backend))?;
+        let processes = self.devices.iter().zip(starts).map(|(d, start)| d.process(start, dir, self.source)).collect::<Result<Vec<_>, _>>()?;
+        let (start, kept) = (kept(&carry, &stay), first.keys().cloned().collect());
+        let (talks, started, stopped) = (vec![], Started(vec![]), Arc::default());
+        let mut all = Running { parts: self, backend, carry, inputs, padded, first: Some(first), kept, talks, started, processes: vec![], stopped, over: None };
+        all.meet(&processes, limit, &start)?;
+        Ok(all)
+    }
+
+    /// Whether the values that stay are inputs and results of the program, and those that change have a first value.
+    fn can_carry(&self, carry: &[Carry], first: &BTreeMap<String, Tensor>, inputs: &BTreeMap<String, Type>) -> Result<(), StepsError> {
+        for name in first.keys() {
+            known(name, inputs)?;
+        }
+        for c in carry {
+            known(&c.input, inputs)?;
+            if self.returns.iter().all(|v| v.name.to_string() != c.result) {
+                return Err(StepsError::NoResult { name: c.result.clone(), results: self.returns.iter().map(|v| v.name.to_string()).collect() });
+            }
+            if !first.contains_key(&c.input) {
+                return Err(StepsError::NoFirst { input: c.input.clone(), result: c.result.clone() });
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether every device can run its program again and again, with these inputs that change and that `stay`.
+    fn can_stay(&self, starts: &[Start], backend: &(dyn Device + Sync), inputs: &BTreeMap<String, Type>, (carry, stay): (&[Carry], &[String])) -> Result<(), Error> {
         // whether a backend can do something does not depend on the size, but it has to have one
         let largest = self.with_sizes(&self.sizes_of(|name| Ok(inputs[name].axes.iter().map(|a| a.size.bound().or(a.size.cells()).unwrap_or(0)).collect()))?)?;
-        for (device, (d, start)) in self.devices.iter().zip(&starts).enumerate() {
+        for (device, (d, start)) in self.devices.iter().zip(starts).enumerate() {
             let failed = |error: Error| Error::Device { device, error: Box::new(error) };
-            Steps::check(&d.program, &carry, &stay).map_err(|e| failed(e.into()))?;
+            Steps::check(&d.program, carry, stay).map_err(|e| failed(e.into()))?;
             match start {
                 Start::Built(_) => return Err(failed(StepsError::Built.into())),
                 Start::Program(_) => {}
@@ -147,14 +166,7 @@ impl Parts {
                 }
             }
         }
-        // none of these has an axis with an upper bound, which was checked for every device
-        first.iter_mut().try_for_each(|(name, x)| fits(name, (&inputs[name], padded.get(name)), x, backend))?;
-        let processes = self.devices.iter().zip(starts).map(|(d, start)| d.process(start, dir, self.source)).collect::<Result<Vec<_>, _>>()?;
-        let (start, kept) = (kept(&carry, &stay), first.keys().cloned().collect());
-        let (talks, started, stopped) = (vec![], Started(vec![]), Arc::default());
-        let mut all = Running { parts: self, backend, carry, inputs, padded, first: Some(first), kept, talks, started, processes: vec![], stopped, over: None };
-        all.meet(&processes, limit, &start)?;
-        Ok(all)
+        Ok(())
     }
 }
 
@@ -221,19 +233,7 @@ impl Running<'_> {
         }
         let bounded = inputs.iter().filter(|(name, _)| self.inputs[*name].axes.iter().any(|a| a.size.bound().is_some()));
         let run = say(RUN, shapes(bounded.map(|(name, x)| (name, x.shape()))));
-        // the first run also gets what stays
-        let none = BTreeMap::new();
-        let first = self.first.as_ref().unwrap_or(&none);
-        let mut messages = vec![];
-        for (device, d) in self.parts.devices.iter().enumerate() {
-            let mut all = vec![];
-            for n in Needed::of(&d.program, device, &sizes)? {
-                if let Some(x) = inputs.get(&n.input).or_else(|| first.get(&n.input)) {
-                    all.push(encoded(&n.input, &n.ty, &x.part(&n.block), self.backend)?);
-                }
-            }
-            messages.push(all);
-        }
+        let messages = self.messages(&inputs, &sizes)?;
         for (talk, all) in self.talks.iter_mut().zip(&messages) {
             // a device that does not take this has failed, and its answer says why
             let _ = std::iter::once(&run).chain(all).try_for_each(|m| talk.tell(m));
@@ -242,6 +242,22 @@ impl Running<'_> {
         self.first = None;
         let results = self.results(&sizes);
         self.noted(results)
+    }
+
+    /// The inputs for each device, as the pieces that it needs. The first run also gets what stays.
+    fn messages(&self, inputs: &BTreeMap<String, Tensor>, sizes: &Sizes) -> Result<Vec<Vec<Message>>, Error> {
+        let first = |name: &String| self.first.as_ref().and_then(|all| all.get(name));
+        let mut messages = vec![];
+        for (device, d) in self.parts.devices.iter().enumerate() {
+            let mut all = vec![];
+            for n in Needed::of(&d.program, device, sizes)? {
+                if let Some(x) = inputs.get(&n.input).or_else(|| first(&n.input)) {
+                    all.push(encoded(&n.input, &n.ty, &x.part(&n.block), self.backend)?);
+                }
+            }
+            messages.push(all);
+        }
+        Ok(messages)
     }
 
     fn results(&mut self, sizes: &Sizes) -> Result<Vec<Tensor>, Error> {

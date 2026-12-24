@@ -66,9 +66,24 @@ impl Parts {
         }
         let parts = self.with_sizes(&self.sizes(&folders.inputs)?)?;
         let starts: Vec<_> = parts.devices.iter().map(start).collect();
-        // mistakes that every device would find by itself are reported once, before anything starts
+        parts.ready(&starts, backend, folders)?;
+        // an executable finds the sizes itself, so it is told the fingerprint without them
+        let processes = parts.devices.iter().zip(starts).map(|(d, start)| d.process(start, dir, self.source)).collect::<Result<Vec<_>, _>>()?;
+        let new: Vec<_> = [Some(&folders.results), folders.record.as_ref()].into_iter().flatten().collect();
+        if let Some(p) = new.iter().find(|p| p.exists()) {
+            return Err(Error::NotWritten { path: p.to_path_buf() });
+        }
+        let done = Started::run(&processes, folders, started).and_then(|()| parts.returns.iter().map(|v| parts.written(v, folders, backend)).collect());
+        done.inspect_err(|_| {
+            // both were made by this run, and half of a result or recording is of no use
+            new.iter().for_each(|p| drop(std::fs::remove_dir_all(p)));
+        })
+    }
+
+    /// Mistakes that every device would find by itself are reported once, before anything starts.
+    fn ready(&self, starts: &[Start], backend: &dyn Device, folders: &Folders) -> Result<(), Error> {
         let built = Built(backend);
-        for (device, (d, start)) in parts.devices.iter().zip(&starts).enumerate() {
+        for (device, (d, start)) in self.devices.iter().zip(starts).enumerate() {
             let backend: &dyn Device = match start {
                 Start::Myself(_) | Start::Through { .. } => backend,
                 Start::Program(_) => continue,
@@ -76,30 +91,20 @@ impl Parts {
             };
             Ready::new(&d.program, device, backend, &folders.inputs).map_err(|e| Error::Device { device, error: Box::new(e.into()) })?;
         }
-        // an executable finds the sizes itself, so it is told the fingerprint without them
-        let processes = parts.devices.iter().zip(starts).map(|(d, start)| d.process(start, dir, self.source)).collect::<Result<Vec<_>, _>>()?;
-        let new: Vec<_> = [Some(&folders.results), folders.record.as_ref()].into_iter().flatten().collect();
-        if let Some(p) = new.iter().find(|p| p.exists()) {
-            return Err(Error::NotWritten { path: p.to_path_buf() });
+        Ok(())
+    }
+
+    /// The whole result, which is then also in a file.
+    fn written(&self, v: &Value, folders: &Folders, backend: &dyn Device) -> Result<Tensor, Error> {
+        let format = Format::on(backend, &v.ty)?;
+        let whole = self.whole(v, folders, &format)?;
+        // the pieces of y are in y.device0.npy, …, and another value can have that name
+        let file = folders.whole(&v.name);
+        if file.exists() {
+            return Err(Error::Exists { file });
         }
-        let done = Started::run(&processes, folders, started).and_then(|_| {
-            let whole = |v: &Value| {
-                let format = Format::on(backend, &v.ty)?;
-                let whole = parts.whole(v, folders, &format)?;
-                // the pieces of y are in y.device0.npy, …, and another value can have that name
-                let file = folders.whole(&v.name);
-                if file.exists() {
-                    return Err(Error::Exists { file });
-                }
-                npy::write(&file, &whole, &format)?;
-                Ok(whole)
-            };
-            parts.returns.iter().map(whole).collect::<Result<_, Error>>()
-        });
-        done.inspect_err(|_| {
-            // both were made by this run, and half of a result or recording is of no use
-            new.iter().for_each(|p| drop(std::fs::remove_dir_all(p)));
-        })
+        npy::write(&file, &whole, &format)?;
+        Ok(whole)
     }
 
     fn whole(&self, v: &Value, folders: &Folders, format: &Format) -> Result<Tensor, Error> {
