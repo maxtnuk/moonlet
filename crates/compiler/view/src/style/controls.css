@@ -1,4 +1,4 @@
-/* The name of the page, the lists and the buttons. */
+/* Also the name of the page. */
 header { display: flex; align-items: baseline; gap: 4px 16px; flex-wrap: wrap; padding: 14px 20px 6px; }
 h1 { font-size: 17px; margin: 0; overflow-wrap: anywhere; }
 header p { margin: 0; color: var(--soft); flex: 1; }

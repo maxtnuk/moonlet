@@ -1,26 +1,25 @@
-// What every device has at one moment, and what it does with it. A value stays in one place for as long as it is there.
+// What every device has at one moment. A value stays in one place for as long as it is there.
 
-/** Which piece of every value a device has: a place in `has`, or -1. */
+/** For every value and device a place in `has`, or -1. */
 let shares = null;
 function shareOf(d, k) {
   shares ??= D.values.map(v => { const all = new Int32Array(COUNT).fill(-1); v.has.forEach((h, n) => h.devices.forEach(d => { all[d] = n; })); return all; });
   return D.values[k].has[shares[k][d]];
 }
 
-/** The line that makes each value, those that read it, and what the program returns. */
 const MADE = new Map(D.lines.flatMap((l, i) => l.makes.map(k => [k, i])));
 const READ = D.values.map(() => []);
 D.lines.forEach((l, i) => new Set(l.reads).forEach(k => READ[k].push(i)));
 const RETURNED = new Set(D.returns);
 /** What a loop loads is gone after the round, like all that is made there. */
 const loaded = k => D.lines[MADE.get(k)]?.does === 'load' && !D.values[k].rounds.length;
-/** The rounds that yield a value. */
+/** Each with its loop: `[[line, round], …]`. */
 const YIELDED = D.values.map(() => []);
 D.lines.forEach((l, i) => l.loop?.yields.forEach((all, n) => all.forEach(k => YIELDED[k].push([i, n]))));
 
 /**
- * From when to when the values of a device are there. `made`: when it is ready. A value that was loaded stays, and comes out of the shelf
- * while a line reads it. What a loop puts together has its place from the first round on, and what a round yields is there until the round is over.
+ * `made`: when a value is ready. One that was loaded stays, and comes out of the shelf
+ * while a line reads it. What a loop puts together has its place from the first round on, and what a round yields stays until the round is over (SPEC 3.10).
  */
 function lives(c, r, d) {
   const out = [], drawn = new Set(r.lanes.flatMap(l => l.spans.map(s => s.i)));
@@ -35,7 +34,7 @@ function lives(c, r, d) {
       }
       return;
     }
-    // of a loop that was measured as one line, only what is needed after it can be shown
+    // the lines of a loop that was measured as one have no times: only what is needed later can be shown
     const maker = MADE.get(k), whole = D.lines[maker].rounds.map(([at]) => r.when.get(at)).find(x => x);
     if (!r.when.has(maker) && whole && !times.length && !RETURNED.has(k)) return;
     const [from, made] = r.when.get(maker) ?? whole ?? [0, 0];
@@ -45,7 +44,7 @@ function lives(c, r, d) {
   return out.sort((x, y) => x.from - y.from || x.k - y.k);
 }
 
-/** One scale for all values. A few that are much longer than the others do not make those small: they are cut off, with a sign. */
+/** A few values that are much longer than the others do not make those small: they are cut off, with a sign. */
 const LONG = 62, NAME = 6.7;
 let scaled = null;
 function scale() {
@@ -54,7 +53,7 @@ function scale() {
   return scaled = LONG / all[Math.floor(all.length * 0.05)];
 }
 
-/** A value on some devices that do the same. The piece of the first one is strong, those of the others are pale. */
+/** The piece of the first device is strong, those of the others are pale. */
 function drawing(k, devices, grown = 1, side = null) {
   const has = [...new Set(devices.map(d => shareOf(d, k)).filter(Boolean))], parts = has.filter(h => h.part);
   const seen = new Set(), regions = has.filter(h => !seen.has(String(h.cells)) && seen.add(String(h.cells))).map((h, n) => ({ cells: h.cells, pale: n > 0 }));
@@ -66,7 +65,7 @@ function drawing(k, devices, grown = 1, side = null) {
 
 const cutName = (name, n) => name.length <= n ? name : `${name.slice(0, Math.ceil(n * 0.6) - 1)}…${name.slice(name.length - Math.floor(n * 0.4))}`;
 
-/** How large the drawing of a value is. Values of the same shape are drawn once for it. */
+/** Asked for often, so values of the same shape are drawn once for it. */
 const extents = new Map();
 function extent(k, devices) {
   const key = JSON.stringify([D.values[k].axes, devices.map(d => { const h = shareOf(d, k); return h && [h.cells, h.part]; })]);
@@ -74,7 +73,7 @@ function extent(k, devices) {
   return extents.get(key);
 }
 
-/** Gives every value of a card a place for as long as it lives. The card has the same size all the time. */
+/** A value keeps its place for as long as it lives, and the card its size, so that nothing jumps. */
 function arranged(c, card, width) {
   const slots = [], before = new Map();
   for (const x of card.lives) {
@@ -144,20 +143,18 @@ function build() {
   }
 }
 
-/** Builds the cards again, and draws the moment. */
 function layout() { build(); moment(); }
 
-/** How many rounds of a loop are over, and the axis of its result that they fill: null for a sum over the rounds. */
+/** `side`: the axis that the rounds fill, or null for a sum over them. */
 function filled(r, k) {
   const l = D.lines[MADE.get(k)], carries = l.loop.yields[0].length - l.makes.length, part = D.values[l.loop.yields[0][carries + l.makes.indexOf(k)]];
   const side = part.axes.findIndex(a => a.over.includes(l.loop.name));
   return { over: c => r.ends.get(MADE.get(k)).filter(b => b > 0 && b <= c).length, count: l.loop.count, side: side < 0 ? null : side };
 }
 
-/** How far a line is, from 0 to 1. */
+/** From 0 to 1. */
 const far = ([a, b]) => b > a ? Math.min(1, Math.max(0, (T.now - a) / (b - a))) : 1;
 
-/** The lines that a row of devices is doing now. */
 function current(r) {
   const out = [];
   for (const l of r.lanes) for (const s of l.shown) if (s.a <= T.now && T.now < s.b) out.push(s.i);
@@ -235,7 +232,6 @@ function moment() {
   if (focus !== undefined) scene.box.querySelector(`[data-value="${focus}"]`)?.focus({ preventScroll: true });
 }
 
-/** From the edge of one box to that of another. */
 function wire(parent, a, b) {
   const [ax, ay, bx, by] = [a.x + a.w / 2, a.y + a.h / 2, b.x + b.w / 2, b.y + b.h / 2], [dx, dy] = [bx - ax, by - ay];
   const out = r => 1 / Math.max(Math.abs(dx) / (r.w / 2), Math.abs(dy) / (r.h / 2), 1e-9);
@@ -245,14 +241,14 @@ function wire(parent, a, b) {
   shape(parent, 'path', { d: `M${x} ${y}L${X} ${Y}M${X - 5 * u - 4 * v} ${Y - 5 * v + 4 * u}L${X} ${Y}L${X - 5 * u + 4 * v} ${Y - 5 * v - 4 * u}`, class: 'wire' });
 }
 
-/** The colour of a device that sends: one that no value on the page has. With too many colours in use, the numbers alone tell them apart. */
+/** A colour that no value on the page has. With too many colours in use, the numbers alone tell the senders apart. */
 function sender(d) {
   const keys = [...COLOURS[T.colour][1]], used = T.colour === 'kind' ? [0, 1] : Math.max(...keys) > 7 ? [0] : keys;
   const free = [0, 1, 2, 3, 4, 5, 6, 7].filter(k => !used.includes(k));
   return free.length < 2 ? 'var(--ink)' : `var(--c${free[d % free.length]})`;
 }
 
-/** Communication: from the values that are sent to a sign at the level whose links it uses, and on to those that arrive. */
+/** From the values that are sent, through a sign at the level whose links are used, to those that arrive. */
 function links(moving) {
   const zero = scene.box.getBoundingClientRect(), W = scene.box.scrollWidth, H = scene.box.scrollHeight;
   for (const o of [scene.over, scene.dots]) { o.setAttribute('width', W); o.setAttribute('height', H); o.replaceChildren(); }
@@ -268,20 +264,20 @@ function links(moving) {
       const pill = el('span', { className: `pill${S.line === i ? ' of' : ''}` }, sig, `${l.op} ${D.values[l.makes[0]]?.name ?? ''} ${Math.floor(p * 100)} %`);
       b.pills.append(pill);
       const at = pill.getBoundingClientRect(), hub = [at.left + at.width / 2 - zero.left, at.bottom - zero.top];
-      // who sends to a device: one of its group, or several whose values become one on the way
+      // one of the group, or null if several values become one on the way
       const teams = teamsOf(l), gives = d => l.reads.some(k => shareOf(d, k));
       const from = d => { const all = teams.find(t => t.includes(d))?.filter(gives) ?? []; return all.length === 1 ? all[0] : null; };
       const all = [...new Set(mine.map(e => e.card.devices[0]).filter(gives))].sort((x, y) => x - y), apart = Math.min(20, (at.width - 24) / Math.max(1, all.length - 1));
       const differ = D.levels.map((_, k) => k).filter(k => new Set(all.map(d => place(d, k))).size > 1);
       const number = d => (differ.length ? differ : [D.levels.length - 1]).map(k => place(d, k)).join('.');
-      // each sender has its own way through the sign
+      // so that the ways of two senders can be told apart
       const way = d => d === null || !all.includes(d) ? { hub, fill: 'var(--ink)', number: '' } : { hub: [hub[0] + (all.indexOf(d) - (all.length - 1) / 2) * apart, hub[1]], fill: sender(d), number: number(d) };
       for (const { card, spots } of mine) {
         const s = card.svg.getBoundingClientRect(), end = k => {
           const q = spots.get(k);
           if (!q) return null;
           const [x, y] = [s.left - zero.left + q.x, s.top - zero.top + q.y];
-          // at the top, or at the side if another value stands above it
+          // from the side if another value stands above it
           if (![...spots.values()].some(o => o !== q && o.y < q.y && o.x < q.x + q.w / 2 && q.x + q.w / 2 < o.x + o.w)) return { x: x + q.w / 2, y, side: 0 };
           const side = hub[0] > x + q.w / 2 ? 1 : -1;
           return { x: x + (side > 0 ? q.w : 0), y: y + q.h / 2, side };
@@ -293,14 +289,14 @@ function links(moving) {
   }
 }
 
-/** The way between a value and the sign. `p`: how far it is gone, from the value if it is sent, and to it if it arrives. */
+/** `p`: the part of the way that is gone, in the direction of the data. */
 function flow({ x, y, side }, { hub: [X, Y], fill, number }, p, arrives) {
   const a = x + side * 8, m = (y + Y) / 2;
   const head = !arrives ? '' : side ? `M${x + side * 6} ${y - 4}L${x} ${y}L${x + side * 6} ${y + 4}` : `M${x - 4} ${y - 6}L${x} ${y}L${x + 4} ${y - 6}`;
   shape(scene.over, 'path', { d: `M${x} ${y}H${a}C${a} ${m} ${X} ${m} ${X} ${Y}`, class: 'link', style: `stroke:${fill}` });
   if (head) shape(scene.over, 'path', { d: head, class: 'link head', style: `stroke:${fill}` });
   if (p <= 0 || p >= 1) return;
-  // the same curve, at p
+  // a point of the same curve
   const t = arrives ? 1 - p : p, q = 1 - t, at = (a, b, c, d) => q ** 3 * a + 3 * q * q * t * b + 3 * q * t * t * c + t ** 3 * d;
   const [cx, cy] = [at(a, a, X, X), at(y, m, m, Y)];
   if (!number) return void shape(scene.dots, 'circle', { cx, cy, r: 4, class: 'dot' });

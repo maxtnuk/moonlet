@@ -1,4 +1,4 @@
-//! The document: what is on the page before the script draws. A function for each part, whose rules are in the file of `style/` with its name.
+//! What is on the page before the script draws. A part has its rules in the file of `style/` with its name.
 
 use super::json::Plan;
 use maud::{html, Html, DOCTYPE};
@@ -106,7 +106,6 @@ fn controls() -> Html {
     }
 }
 
-/// When the devices of one plan do what.
 fn times(n: usize, p: &Plan, many: bool) -> Html {
     html! {
         .times data-plan=(n) {
@@ -118,7 +117,6 @@ fn times(n: usize, p: &Plan, many: bool) -> Html {
     }
 }
 
-/// What the devices of one plan have at the moment, and beside it the details of a value.
 fn state(n: usize, p: &Plan, many: bool) -> Html {
     let what = if many { format!("What every device has in {}", p.name) } else { "What every device has".to_string() };
     html! {

@@ -1,4 +1,4 @@
-/* The boxes of the levels, with the devices in them. */
+/* The boxes of the levels, in the state and in the details. */
 .box { border: 1px solid var(--edge); border-radius: 7px; padding: 7px 9px 9px; min-width: 0; }
 .box > .title { display: flex; flex-wrap: wrap; gap: 0 10px; font-weight: 600; font-size: 12px; margin-bottom: 6px; }
 .box > .title .link { font-weight: 400; color: var(--soft); }

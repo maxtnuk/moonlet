@@ -1,5 +1,3 @@
-// The times of one plan: a row of bars for everything that a device does, the moment, and all lines as a table.
-
 const LANE = 19, BAR = 15, TOP = 26;
 const gutter = width => width < 640 ? 74 : 124;
 
@@ -51,7 +49,7 @@ function plot(c, main) {
   });
   if (spots.has(`${S.row} ${S.line}`) || !main) marks(svg, c, spots, main);
   if (main && sooner(c) && c.total / c.whole <= T.to && c.total / c.whole >= T.from) {
-    // on a narrow page there is only room for the first word: the table above has the rest
+    // the table above has the rest
     const e = x(c.total), all = `done, ${sooner(c)}`, words = e + all.length * 6.6 > W ? 'done' : all, left = e + words.length * 6.6 > W;
     shape(svg, 'line', { x1: e, x2: e, y1: TOP, y2: H, class: 'end' });
     shape(svg, 'text', { x: e + (left ? -6 : 6), y: TOP + 13, class: 'end', 'text-anchor': left ? 'end' : 'start' }, words);
@@ -86,7 +84,6 @@ function short(c, t, each) {
   return `${(t * by).toFixed(Math.max(0, Math.ceil(-Math.log10(each * by) - 1e-9)))}${t === 0 ? ` ${name}` : ''}`;
 }
 
-/** The gaps in which a device computes nothing, each with the line that it waits for. */
 function waiting(svg, c, r, lane, { x, y, cut, id }) {
   let end = 0;
   for (const s of lane.shown) {
@@ -107,7 +104,7 @@ function waiting(svg, c, r, lane, { x, y, cut, id }) {
   }
 }
 
-/** The part of a communication that something waited for has a frame, and the same stripes as the gap below it. */
+/** What was waited for has the stripes of the gap below it. */
 function keeping(svg, c, n, lane, { x, y, cut, id }) {
   let last = -Infinity;
   for (const s of lane.shown) {
@@ -121,7 +118,7 @@ function keeping(svg, c, n, lane, { x, y, cut, id }) {
   }
 }
 
-/** Lines that are too narrow are drawn together with their neighbours of the same colour. The result is how many that are. */
+/** Bars that are too narrow are one with their neighbours of the same colour. Gives how many are narrower than a dot. */
 function bars(svg, c, r, n, lane, { x, y, cut, spots }) {
   let thin = 0, group = null;
   const flush = (free = Infinity) => {
@@ -137,7 +134,6 @@ function bars(svg, c, r, n, lane, { x, y, cut, spots }) {
       const talks = l.does === 'comm', full = [number, l.op].filter(Boolean).join(' '), first = talks ? 15 : 0;
       const word = w > full.length * 6.4 + 8 + first ? full : w > number.length * 6.5 + 6 + first ? number : '';
       if (word) shape(svg, 'text', { x: g.a + 5 + first, y: y + 11.5, class: 'in', style: `fill:${g.ink}` }, word);
-      // the sign stands in the bar, or behind it if the bar is short and there is room
       if (talks && w >= 14) signed(svg, l.op, g.a + (word ? 4 : (w - 11) / 2), y + 2.2, g.ink, 0.9);
       else if (talks && free > g.b + 14) signed(svg, l.op, g.a + w + 2, y + 3, 'var(--soft)', 0.75);
     } else {
@@ -161,7 +157,6 @@ function bars(svg, c, r, n, lane, { x, y, cut, spots }) {
   return thin;
 }
 
-/** Why a communication is not hidden behind computing, as moonlet-cost says it. */
 function shown(l) {
   const e = clocks.find(c => c.exposed)?.exposed.find(e => D.lines[e.line] === l);
   return e ? `not hidden for ${took(clocks.find(c => c.exposed), e.seconds)}: ${e.why}` : null;
@@ -175,7 +170,6 @@ function about(l) {
   return out;
 }
 
-/** The chosen line, and what it waits for. */
 function marks(plot, c, spots, main) {
   if (S.line === null) return;
   const svg = shape(plot, 'g', main ? { class: 'marks' } : {});
@@ -234,7 +228,7 @@ function cursor(svg, c, { x, H, L, R, W, t0, t1 }) {
   }, { passive: false });
 }
 let put = () => {};
-/** The frame around a line that was clicked goes away when the time is another one. */
+/** The frame is about the moment that is shown. */
 function unmarked() {
   if (S.line === null) return;
   const at = clock().rows[S.row]?.when.get(S.line);
@@ -259,7 +253,6 @@ function draw() {
   if (scene?.c === c) moment(); else layout();
 }
 
-/** All lines, as a table. */
 function table() {
   const c = clock(), t = el('table'), head = el('tr');
   for (const h of ['line', 'instruction', 'layer', 'piece', 'devices', 'begins', 'takes', 'waits for']) head.append(el('th', {}, h));

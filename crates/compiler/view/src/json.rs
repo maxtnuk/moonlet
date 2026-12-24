@@ -4,17 +4,17 @@ use super::rounds::Around;
 use serde::Serialize;
 use std::collections::BTreeMap;
 
-/// Everything that is drawn of one plan. The script counts devices from 0, and it names values and lines by their places here.
+/// Devices are counted from 0. Values and lines are named by their places here.
 #[derive(Serialize)]
 pub struct Plan<'a> {
     pub file: &'a str,
-    /// What it is called on the page.
+    /// Shorter than `file` if there are several plans.
     pub name: String,
-    /// The lines of its placement that not all plans of the page have. `None` if the placement of one of them is not known.
+    /// Those that not all plans of the page have. `None` if the placement of one of them is not known.
     pub own: Option<Vec<String>>,
     /// The outermost one first.
     pub levels: Vec<Level<'a>>,
-    /// The outermost level, which has no link of its own.
+    /// It has no link of its own.
     pub top: Option<&'a str>,
     /// How far apart two devices are that differ by one in a digit, and how many there are of it.
     pub digits: BTreeMap<String, (usize, usize)>,
@@ -43,14 +43,14 @@ pub struct Value {
     pub name: String,
     /// Every round of a loop has values of its own.
     pub rounds: Around,
-    /// What it is called after the loop, if the loop carries it.
+    /// Its name after the loop, if the loop carries it.
     pub later: Option<String>,
     #[serde(rename = "type")]
     pub ty: String,
-    /// Of all of it, if its size is known.
+    /// Of all of it. `None` if a size is not known.
     pub bytes: Option<u64>,
     pub axes: Vec<Axis>,
-    /// The digits over which it is a partial sum.
+    /// Of a partial sum.
     pub over: Vec<String>,
     /// Devices that have the same are together.
     pub has: Vec<Has>,
@@ -70,42 +70,40 @@ pub struct Axis {
     pub window: Option<(String, usize, usize)>,
 }
 
-/// What some devices have of a value.
 #[derive(Serialize)]
 pub struct Has {
     pub devices: Vec<usize>,
     /// From where to where, on every axis.
     pub cells: Vec<(usize, usize)>,
-    /// Of a part of a sum, its number and how many there are.
+    /// Of a partial sum: the number of the part, and how many there are.
     pub part: Option<(usize, usize)>,
     pub bytes: u64,
 }
 
-/// An axis, and the digits that divide it.
 pub type Divided<'a> = (&'a str, Vec<String>);
 
 #[derive(Serialize)]
 pub struct Line<'a> {
     /// `nvswitch:ar1`
     pub at: String,
-    /// The loops that it is in, the outermost first: the line of each and the round, counted from 0. Every round is a line here.
+    /// The outermost loop first: its line, and the round, counted from 0. Every round is a line here.
     pub rounds: Around,
-    /// The first half of `at`: a device or a link.
+    /// The first half of `at`.
     pub lane: String,
     pub text: String,
     pub op: &'a str,
     pub does: Does,
-    /// The level over which it communicates.
+    /// Of communication.
     pub level: Option<&'a str>,
     pub order: Option<String>,
-    /// For the values whose axes the line writes, by which digits each axis is divided there.
+    /// How the line cuts the values whose axes it writes.
     pub operands: Vec<(usize, Vec<Divided<'a>>)>,
     pub layer: Option<usize>,
     pub piece: Option<usize>,
     /// Lines.
     pub after: Vec<usize>,
     pub devices: Vec<usize>,
-    /// How many of the devices do it together.
+    /// How many devices do it together.
     pub group: usize,
     pub bytes: u64,
     pub muls: Option<u64>,
@@ -120,11 +118,11 @@ pub struct Line<'a> {
 #[derive(Serialize)]
 pub struct Loop<'a> {
     pub name: &'a str,
-    /// The number of its first round in the plan.
+    /// As in the plan: 16 for `l:16..31`.
     pub first: usize,
     pub count: usize,
     pub ahead: usize,
-    /// For every round, the values that it yields: first those that the loop carries, then a part of each value that the loop makes.
+    /// For every round. Those that the loop carries come first, then a part of each value that it makes.
     pub yields: Vec<Vec<usize>>,
 }
 
@@ -137,18 +135,17 @@ pub enum Does {
     Loop,
 }
 
-/// When the lines run, and where that is from.
 #[derive(Serialize)]
 pub struct Clock<'a> {
     pub id: &'static str,
-    /// The file with the speeds. `None` if only the order is known.
+    /// `None` if only the order is known.
     pub speeds: Option<&'a str>,
     pub overlap: bool,
-    /// The part of the communication that is hidden behind computing.
+    /// Of the communication, from 0 to 1.
     pub hidden: Option<f64>,
-    /// The communication that is not hidden, for the estimate with overlap.
+    /// Only for the estimate with overlap.
     pub exposed: Option<Vec<Exposed>>,
-    /// For every line that is no loop, when it begins and ends on which devices.
+    /// For every line that is no loop: begin, end, and the devices with these times.
     pub spans: Vec<Vec<(f64, f64, Vec<usize>)>>,
 }
 
@@ -160,7 +157,7 @@ pub struct Exposed {
     pub why: String,
 }
 
-/// The JSON of `moonlet run --times`, which the script reads, and its file.
+/// `json` is what `moonlet run --times` printed into `file`.
 #[derive(Clone, Copy, Serialize)]
 pub struct Measured<'a> {
     pub file: &'a str,

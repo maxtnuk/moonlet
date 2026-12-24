@@ -1,5 +1,3 @@
-//! Why there is no page.
-
 use moonlet::error::{TopologyError, UnrollError};
 use thiserror::Error;
 

@@ -1,4 +1,4 @@
-//! What is counted for the page, and what is put around it. What the script draws of it is not tested here.
+//! What the script draws is not tested here.
 
 use moonlet::System;
 use moonlet_cost::models::Basic;
@@ -21,17 +21,14 @@ fn system(lines: &str) -> System {
     System::parse("plan", &text).unwrap_or_else(|e| panic!("{e}\n{text}"))
 }
 
-/// The JSON of a page.
 fn json(page: &str) -> &str {
     page.split_once("<script id=\"data\" type=\"application/json\">").unwrap().1.split_once("</script>").unwrap().0
 }
 
-/// What the script gets of the first plan.
 fn data(page: &str) -> Value {
     serde_json::from_str::<Value>(json(page)).unwrap()[0].take()
 }
 
-/// The value, line or clock for which this field is this text.
 fn find(data: &Value, all: &str, field: &str, is: &str) -> Value {
     data[all].as_array().unwrap().iter().find(|x| x[field] == is).unwrap_or_else(|| panic!("no {is} in {data}")).clone()
 }
@@ -45,7 +42,7 @@ fn who_has_what(value: &str, has: &str) {
     assert_eq!(find(&data(&page), "values", "name", value)["has"], serde_json::from_str::<Value>(has).unwrap());
 }
 
-/// Every communication says over which level it is, and which devices are in a group: the first two, then the next two.
+/// The devices of a group stand together: the first two, then the next two.
 #[test_case("ib:sd1", json!(["node", null, [0, 2, 1, 3], 2]); "a send")]
 #[test_case("nvswitch:ar1", json!(["chip", "[0 1]", [0, 1], 2]); "a sum")]
 fn groups(line: &str, is: Value) {
@@ -54,7 +51,7 @@ fn groups(line: &str, is: Value) {
     assert_eq!(json!([line["level"], line["order"], line["devices"], line["group"]]), is);
 }
 
-/// By these the script knows how long a value is there. The values are x, W, y.p, y.s and y.
+/// The values are x, W, y.p, y.s and y.
 #[test]
 fn what_is_read() {
     let page = Page::new("plan", &system(PLAN)).unwrap().html().unwrap();
@@ -62,7 +59,6 @@ fn what_is_read() {
     assert_eq!(json!([line["reads"], line["makes"], data["returns"]]), json!([[0, 1], [2], [4]]));
 }
 
-/// Where a piece is in the axis that was cut.
 #[test]
 fn pieces() {
     let system = system("  chip:ld1: load x ← ext → x : {tok:8, h:4} f32 ^
@@ -93,7 +89,6 @@ fn times() {
     let speeds = Basic::parse("muls_per_s 1e14\nmemory_bytes_per_s 1e-320\nbytes_per_s.load 1e11\nlatency.nvswitch 1e-6\nlatency.ib 1e-6").unwrap();
     let endless = Page::new("plan", &system).unwrap().speeds("my.constants", &speeds).html().unwrap_err();
     assert_eq!(endless.to_string(), "chip:m1 has no time: with the speeds in my.constants, it never ends");
-    // without speeds, there is only the order
     let page = Page::new("plan", &system).unwrap().html().unwrap();
     assert_eq!(clocks(&page), [json!(["order", null, true])]);
 }
@@ -107,7 +102,7 @@ fn measured() {
     assert_eq!(page("a table\n").unwrap_err(), Error::NoTimes { file: "my.times".to_string() });
 }
 
-/// Why a line is not hidden is what `moonlet-cost` says, and only the estimate with overlap knows it.
+/// Only the estimate with overlap knows it.
 #[test]
 fn not_hidden() {
     let speeds = Basic::parse("muls_per_s 1e14\nmemory_bytes_per_s 2e12\nbytes_per_s.load 1e11\nlatency.nvswitch 1e-6\nlatency.ib 1e-6").unwrap();
@@ -119,7 +114,7 @@ fn not_hidden() {
     assert!(clocks[0]["exposed"].is_null() && clocks[2]["exposed"].is_null());
 }
 
-/// Every plan has its own data, in the order in which they were given. What only its placement has is known if all placements are.
+/// What only one placement has is known if all placements are.
 #[test_case(Some("place net on G:\n  # small\n  chip: h\n"), json!([["chip: h"], []]); "both placements")]
 #[test_case(None, json!([null, null]); "one is not known")]
 fn several_plans(placement: Option<&str>, own: Value) {
@@ -154,19 +149,16 @@ fn text_stays_text() {
     assert!(!page.contains("<img") && !page.contains("&\""));
     assert_eq!((page.matches("</script>").count(), page.matches("<script").count()), (2, 2));
     assert!(json(&page).contains("\\u003cimg") && !json(&page).contains(['<', '>', '&']));
-    // and the script gets it as it was
     assert_eq!(find(&data(&page), "lines", "at", "nvswitch:ar1")["why"], bad);
     assert!(page.contains("<title>&lt;/script&gt;&lt;img"));
 }
 
-/// The name and the size of a plan are there before the script runs.
 #[test]
 fn what_the_page_is_called() {
     let page = Page::new("my.system.moonlet", &system(PLAN)).unwrap().html().unwrap();
     assert!(page.contains("<h1>my.system.moonlet</h1><p>4 chips: 2 nodes × 2 chips. 5 lines</p>"), "{}", &page[page.find("<header>").unwrap()..][..300]);
 }
 
-/// The page may ask for nothing from outside.
 #[test]
 fn a_file_by_itself() {
     let page = Page::new("plan", &system(PLAN)).unwrap().html().unwrap();
@@ -185,7 +177,7 @@ fn repeated(rounds: usize) -> String {
 ")
 }
 
-/// The load and one line for each round.
+/// One more than the rounds: the load.
 #[test_case(3 => Ok(4); "written out")]
 #[test_case(9999 => Ok(10000); "as many as there can be")]
 #[test_case(10000 => Err("the plan has 10001 lines if the rounds of its loops are written out, and a page can show at most 10000. For a page, compile the model with fewer layers".to_string()); "too many")]
@@ -205,7 +197,6 @@ const IN_ROUNDS: &str = "  chip:ld1: load x ← ext → x : {tok:8, h:4} f32 ^
   return y, z
 ";
 
-/// A value that a round makes is the piece of that round.
 #[test_case("a", 1, json!([[4, 6], null, [6, 8], null]); "divided over rounds, then chips")]
 #[test_case("c", 1, json!([[0, 4], [2, 4], [0, 4], [3, 4]]); "a part of a sum over rounds and chips")]
 #[test_case("y", 0, json!([[0, 8], null]); "what the loop puts together")]
@@ -218,7 +209,6 @@ fn pieces_of_rounds(value: &str, round: usize, is: Value) {
     assert_eq!(data["along"], "tok");
 }
 
-/// The rounds of a line are lines with one name, and the loop comes after all of them.
 #[test]
 fn lines_of_rounds() {
     let page = Page::new("plan", &system(IN_ROUNDS)).unwrap().html().unwrap();

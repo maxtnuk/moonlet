@@ -18,15 +18,15 @@ pub struct Window {
     pub whole: usize,
 }
 
-/// The windows of all values, by the name of the axis that the value has.
+/// By the name of the axis that the value has now: `tok_i`, not `tok`.
 pub struct Windows<'a> {
     values: HashMap<&'a ValueName, BTreeMap<Name, Window>>,
-    /// The axis that most lines compute in pieces, and where its pieces begin.
+    /// The axis of which most lines have a piece, and where its pieces begin.
     pub along: Option<(Name, Vec<usize>)>,
 }
 
 impl<'a> Windows<'a> {
-    /// `lines` are in their order.
+    /// `lines` are in the order of the plan.
     pub fn new(lines: impl Iterator<Item = &'a Instr>) -> Windows<'a> {
         let mut all = Windows { values: HashMap::new(), along: None };
         let (mut begins, mut lines_of): (BTreeMap<Name, BTreeSet<usize>>, BTreeMap<Name, usize>) = Default::default();
@@ -70,7 +70,7 @@ impl<'a> Windows<'a> {
         all
     }
 
-    /// What is known of the axes that a line reads. Of one that two values have differently, nothing.
+    /// Nothing is known of an axis that two values have differently.
     fn read(&self, i: &Instr) -> BTreeMap<Name, Window> {
         let mut all: BTreeMap<Name, Option<Window>> = BTreeMap::new();
         for (axis, w) in i.reads().into_iter().filter_map(|v| self.values.get(v)).flatten() {
@@ -83,7 +83,7 @@ impl<'a> Windows<'a> {
         self.values.get(v)?.get(axis)
     }
 
-    /// The number of the piece of [`Windows::along`] that a line is about: that of its result, or else of all that it reads.
+    /// The piece of its result, or else of all that it reads. A `join` of several pieces has none.
     pub fn piece(&self, i: &Instr) -> Option<usize> {
         let (along, begins) = self.along.as_ref()?;
         let one = |all: BTreeSet<usize>| if all.len() == 1 { all.first().copied() } else { None };

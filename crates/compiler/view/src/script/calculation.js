@@ -1,6 +1,4 @@
-// What a line does with the shapes: what it reads and makes, or who gives what to whom.
-
-/** Which piece of an axis that is divided over these digits a device has. */
+/** `chip 1` has piece 1 of 2 of an axis with `/chip`: `[1, 2]`. */
 function piece(d, over, rounds) {
   return over.reduce(([k, of], name) => { const [n, count] = digit(D, name, rounds, d); return [k * count + n, of * count]; }, [0, 1]);
 }
@@ -13,10 +11,9 @@ function readBy(d, [value, axes], rounds) {
   });
 }
 
-/** The shapes that a line reads and makes on one device. */
 function calculation(l, d) {
   const fill = colour(l)[0], box = el('div', { className: 'figure' });
-  // a loop puts together what its rounds yield, after what it carries
+  // what it carries comes first, and is not put together
   const pieces = l.loop && l.loop.yields.map(all => all[all.length - l.makes.length]).filter(k => k !== undefined);
   const reads = (pieces || !l.operands.length ? (pieces ?? l.reads).map(k => [k, []]) : l.operands).map(o => ({ v: D.values[o[0]], cells: readBy(d, o, l.rounds) }));
   const makes = (l.loop ? l.makes.slice(0, 1) : l.makes).map(k => ({ v: D.values[k], cells: D.values[k].has.find(h => h.devices.includes(d))?.cells })).filter(m => m.cells);
@@ -43,7 +40,7 @@ function calculation(l, d) {
   return box;
 }
 
-/** A product: the first value at the left of the result, the second above it, so that equal axes stand along each other and the axis that disappears meets at the corner. */
+/** Equal axes stand along each other: the first value at the left of the result, the second above it. The axis that is summed meets at the corner. */
 function corner([a, b], c, gone, fill) {
   const find = (r, n) => r.v.axes.findIndex(x => x.name === n), has = (r, n) => find(r, n) >= 0;
   const sized = (r, n) => wholeOf(r.v.axes[find(r, n)]);
@@ -71,7 +68,7 @@ function corner([a, b], c, gone, fill) {
   block(left, y1, I, D0, a, down, inner, 'A');
   block(x1, top, A, I, b, inner, across, 'B');
   block(x1, y1, A, D0, c, down, across, 'C');
-  // the same line for the same axis: solid down, dots across, and dashes for the one that disappears
+  // the same dash for the same axis, so that it is not told by colour alone
   const edge = (x, y, X, Y, dash) => shape(svg, 'line', { x1: x, y1: y, x2: X, y2: Y, stroke: 'var(--ink)', 'stroke-width': 2.5, 'stroke-dasharray': dash });
   if (down) { edge(left - 3, y1, left - 3, y1 + D0, 'none'); edge(x1 - 4, y1, x1 - 4, y1 + D0, 'none'); shape(svg, 'text', { x: left - 7, y: y1 + D0 / 2 + 4, 'text-anchor': 'end' }, label(a, down)); }
   if (across) { edge(x1, top - 4 - back, x1 + A, top - 4 - back, '1.5 3'); edge(x1, y1 - 4, x1 + A, y1 - 4, '1.5 3'); shape(svg, 'text', { x: x1 + A / 2, y: 9, 'text-anchor': 'middle' }, label(b, across)); }
@@ -87,13 +84,12 @@ function corner([a, b], c, gone, fill) {
 }
 const label = (r, n) => { const k = r.v.axes.findIndex(x => x.name === n), a = r.v.axes[k]; return `${nameOf(a)} ${wholeOf(a)}`; };
 
-/** What every device of one group has before a communication and after it, and who gives what to whom. */
 function exchange(l, d) {
   const teams = teamsOf(l), at = Math.max(0, teams.findIndex(t => t.includes(d))), team = teams[at], fill = colour(l)[0];
   const [before, after] = [D.values[l.reads[0]], D.values[l.makes[0]]], own = (v, d) => v.has.find(h => h.devices.includes(d));
   const shown = team.length > 8 ? [...team.slice(0, 7), team.at(-1)] : team, n = shown.length;
   const wide = Math.max(78, Math.min(130, 440 / n)), W = wide * n, most = wide - 20;
-  // an axis that is in pieces before or after has room for them in both
+  // so that a piece is as large before as after
   const rooms = {};
   for (const a of [...before.axes, ...after.axes]) rooms[nameOf(a)] = Math.max(rooms[nameOf(a)] ?? 0, room(a, 11));
   let exact = true;
@@ -103,14 +99,14 @@ function exchange(l, d) {
     exact &&= p.exact;
     return p.svg;
   };
-  // where the cells of a device come from: those who had some of them
+  // the devices that had some of these cells
   const meets = (p, q) => p.map(([a, b], k) => [Math.max(a, q[k][0]), Math.min(b, q[k][1])]);
   const comes = h => team.map((d, k) => ({ k, has: own(before, d) })).filter(x => x.has).map(x => ({ k: x.k, cells: before.axes.length === after.axes.length ? meets(h.cells, x.has.cells) : h.cells })).filter(x => x.cells.every(([a, b]) => b > a));
   const sum = /\bop=/.test(l.text);
   const top = shown.map(d => draw(before, d, h => [{ cells: h.cells, label: h.part ? '' : `${team.indexOf(d)}` }]));
   const low = shown.map(d => draw(after, d, h => {
     const from = comes(h);
-    // pieces that lie next to each other have the number of the device that had them
+    // if pieces overlap, no device is the only one that had a cell
     const apart = new Set(from.map(f => String(f.cells))).size === from.length;
     return !sum && apart && from.length ? from.map(f => ({ cells: f.cells, label: `${f.k}` })) : [{ cells: h.cells, label: sum ? '' : `${from[0]?.k ?? ''}` }];
   }));

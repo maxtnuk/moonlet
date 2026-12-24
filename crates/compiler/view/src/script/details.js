@@ -1,10 +1,6 @@
-// The details of a value: who has which piece, and the line that they are about.
-
-/** Which devices have which piece of a value. */
 function holders(k) {
   const c = clock(), v = D.values[k], maker = MADE.get(k), l = D.lines[S.about], teams = teamsOf(l);
   const own = d => shareOf(d, k);
-  /** What some devices have together, drawn in the whole value. */
   const share = (devices, most, high, labels) => {
     const all = [...new Set(devices.map(own).filter(Boolean))], parts = all.filter(h => h.part);
     return picture(v, all.filter((h, k) => all.findIndex(x => String(x.cells) === String(h.cells)) === k), {
@@ -32,9 +28,9 @@ function holders(k) {
   return group(0, 0, D.top ?? 'all');
 }
 
-/** Which parts of a sum are in what a device has. */
+/** A device can have several parts of a sum, added: `[0, 1]`. */
 const added = h => h.sum ?? [h.part[0]];
-// a sum that is made in several stages: after the first one, a device has the parts of its whole group
+// after the first stage of a sum, a device has the parts of its whole group
 for (const l of D.lines) {
   const own = (k, d) => D.values[k].has.find(h => h.devices.includes(d));
   for (const h of l.makes.flatMap(k => D.values[k].has)) {
@@ -45,10 +41,10 @@ for (const l of D.lines) {
   }
 }
 
-/** The number of a device, by the levels at which the devices of a group differ: `chip 2`. */
+/** Only the levels at which the group differs: `chip 2`. */
 const within = (team, d) => D.levels.map((x, k) => [x, k]).filter(([, k]) => new Set(team.map(d => place(d, k))).size > 1).map(([x, k]) => `${x.name} ${place(d, k)}`).join(' ') || `${DEVICE} ${place(d, D.levels.length - 1)}`;
 
-/** Who gives how much to whom. */
+/** `512 KiB from each chip, 4 chips together` */
 function moved(l) {
   const teams = teamsOf(l), team = teams[0], own = (k, d) => D.values[k].has.find(h => h.devices.includes(d));
   const give = team.filter(d => own(l.reads[0], d)), get = team.filter(d => own(l.makes[0], d));
@@ -58,12 +54,12 @@ function moved(l) {
   return `${from}${one === size(l.bytes) ? '' : `, ${one}`} to ${to}${teams.length > 1 ? `, in each of ${teams.length} groups` : ''}`;
 }
 
-/** The groups of devices that do a line together. */
+/** Empty for a line that does not communicate. */
 function teamsOf(l) {
   return l.does === 'comm' ? Array.from({ length: l.devices.length / l.group }, (_, k) => l.devices.slice(k * l.group, (k + 1) * l.group)) : [];
 }
 
-/** `ffn 4096 of 8192`, for every axis; of a cut axis the whole one is named. */
+/** `ffn 4096 of 8192`. A piece names the axis that it was cut from. */
 function sizes(v, cells) {
   return v.axes.map((a, k) => {
     const n = cells[k][1] - cells[k][0], whole = wholeOf(a);
@@ -72,7 +68,7 @@ function sizes(v, cells) {
   }).join(' × ') || 'one number';
 }
 
-/** What a level has of a value, in words. `whole` is for the outermost one. */
+/** `whole` is for the outermost level. */
 function together(v, has, whole, p) {
   if (whole) {
     const what = v.axes.map(a => `${nameOf(a)} ${a.bound ? '≤ ' : ''}${a.window ? `${a.size} of ${a.window[2]}` : a.size ?? '?'}${a.actual !== null && a.actual < a.size ? ` (${a.actual} and padding)` : ''}`).join(' × ') || 'one number';
@@ -89,9 +85,9 @@ function together(v, has, whole, p) {
   return [el('div', {}, all ? (v.axes.some(a => a.window) ? 'has all of this piece' : 'has all of it') : `has ${sizes(v, cells)}`), el('div', {}, [pieces > 1 && `in ${pieces} pieces`, parts.size && `as ${parts.size} of ${of} parts of a sum`, `${size(has[0].bytes)} on each ${DEVICE}`].filter(Boolean).join(', '))];
 }
 
-/** Devices next to each other that have the same and always do the same are one card. */
+/** Each list is one card: devices next to each other, with the same work and the same cells. */
 function alike(c, first, count, v, teams) {
-  // groups that are not next to each other have a number on their devices
+  // two groups that do the same are still two
   const team = d => teams.length > 1 ? teams.findIndex(t => t.includes(d)) : 0;
   const key = d => `${c.rows.findIndex(r => r.devices.includes(d))} ${v ? v.has.findIndex(h => h.devices.includes(d)) : ''} ${team(d)}`, out = new Map();
   for (let d = first; d < first + count; d++) out.has(key(d)) ? out.get(key(d)).push(d) : out.set(key(d), [d]);
@@ -108,7 +104,6 @@ function holder(devices, v, has, drawing, teams) {
   return card;
 }
 
-/** What one device has. */
 function words(v, has) {
   if (!has) return ['never has it'];
   const pieces = v.axes.map((a, k) => a.over.length ? `${a.name} ${has.cells[k][0]}–${has.cells[k][1] - 1}` : '').filter(Boolean);

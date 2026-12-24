@@ -1,4 +1,4 @@
-//! The lines of a plan with every round of its loops, and which value each of them means.
+//! Every round of a loop as lines and values of its own.
 //!
 //! ```text
 //! chip:lp1: loop i:2 carry s=h0 → s2, y      lines   e1₀  e2₀  e1₁  e2₁  lp1
@@ -14,15 +14,15 @@ use moonlet::{Placed, Rounds as Numbers, Turns, Value, ValueName};
 use moonlet_cost::Fact;
 use std::collections::{BTreeSet, HashMap};
 
-/// The loops around a line, the outermost first: the line of each, and its round, counted from 0.
+/// The outermost loop first: its line, and the round, counted from 0.
 pub type Around = Vec<(usize, usize)>;
 
 pub struct Line<'a> {
     pub placed: &'a Placed,
     pub around: Around,
-    /// Values. For a loop, those from outside that its rounds read by their name.
+    /// Of a loop: what its rounds read from outside.
     pub reads: Vec<usize>,
-    /// Values. For a loop, those that it puts together out of its rounds.
+    /// Of a loop: what it puts together out of its rounds.
     pub makes: Vec<usize>,
     pub rounds: Option<Loop<'a>>,
 }
@@ -44,7 +44,7 @@ pub struct Made<'a> {
 
 enum Named {
     Value(usize),
-    /// What a loop yields last: the line of the loop, and which of its results.
+    /// The line of the loop, and which of its results: what its last round yields.
     Carried(usize, usize),
 }
 
@@ -113,7 +113,7 @@ impl<'a> Rounds<'a> {
         }
         for k in 0..self.lines.len() {
             let l = &self.lines[k];
-            // the first values of what a loop carries come first, and are not read by the loop but in its first round
+            // the loop begins with the first ones, and only its first round reads them
             let skipped = l.rounds.as_ref().map_or(0, |r| r.carries);
             let mut reads: Vec<usize> = l.placed.instr.reads().into_iter().skip(skipped).filter_map(|v| self.find(&l.around, v)).collect();
             if l.rounds.is_some() {
@@ -151,7 +151,7 @@ impl<'a> Rounds<'a> {
         }
     }
 
-    /// What a line waits for. A loop waits for what its lines wait for outside of it.
+    /// A loop waits for what its lines wait for outside of it.
     pub fn after(&self, k: usize, facts: &[Fact]) -> Vec<usize> {
         let Some(l) = &self.lines[k].rounds else { return facts[k].after.clone() };
         let inside: BTreeSet<usize> = l.inside.iter().copied().collect();
@@ -163,7 +163,6 @@ impl<'a> Rounds<'a> {
         l.inside.iter().flat_map(|i| &facts[*i].devices).copied().collect::<BTreeSet<_>>().into_iter().collect()
     }
 
-    /// The axis that the rounds divide.
     pub fn along(&self) -> Option<String> {
         let numbers = self.lines.iter().find_map(|l| Some(l.rounds.as_ref()?.numbers))?;
         let axes = self.values.iter().filter(|v| !v.around.is_empty()).flat_map(|v| &v.value.ty.axes);
@@ -177,7 +176,7 @@ mod tests {
     use moonlet::System;
     use test_case::test_case;
 
-    /// The inner loop begins with what the outer one carries, and the outer one carries on what the inner one gives.
+    /// Each loop begins with what the other one gives.
     const PLAN: &str = "topology
   level chip device
   level node = chip × 2  nvswitch bw=900
@@ -218,7 +217,6 @@ program
         all.iter().find_map(|l| l.strip_prefix(&format!("{line}:"))).unwrap_or_else(|| panic!("{all:#?}")).to_string()
     }
 
-    /// With `ahead` the lines of the rounds are mixed, and each still has the values of its own round.
     #[test]
     fn mixed_rounds() {
         let plan = "topology
