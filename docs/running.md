@@ -129,9 +129,8 @@ A [device program of your own](extending.md#a-backend-with-memory-of-its-own) ca
 A loop that [goes through a value piece by piece](reading-the-ir.md#piece-by-piece) is one line of a device program, with its lines below it. The device does them once for every round:
 
 - **A piece** that a line reads, `x[tok/i]`, is not copied, unless it goes into another memory. What the rounds put together has one place from the start, and the line that makes a piece writes it there if it can.
-- **A sum** `+i` is rounded after every round. So its last digits can differ from those of the same sum without a loop.
-- **What a round makes for itself** is freed when nobody in the round reads it any more. So a small memory is free again for the next round. The device [`f32-scratch`](extending.md#a-backend-with-memory-of-its-own) has 512 KiB that are really separate. It runs `matmul-4-cores-rounds.system.moonlet`, whose product needs 896 KiB without the loop.
-- **Communication** in a loop has the round in its name. In a recording, the sums of `noc:ar1` in the loop `core:lp1` are `noc.lp1_0_ar1.npy`, `noc.lp1_1_ar1.npy`, and so on.
+- **A sum** `+i` is rounded after every round, so its last digits can differ from those of the same sum without a loop.
+- **What a round makes for itself** is freed when nobody in the round reads it any more, so a small memory is free again for the next round.
 
 `moonlet time` measures a loop as one line. `moonlet build` refuses it so far.
 

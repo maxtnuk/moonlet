@@ -118,7 +118,7 @@ The first form starts one process per device, with the second form or as [execut
 - **Sums.** The first device of the group makes the sum in the order that the line says, and `order=any` is `((x₀ + x₁) + x₂) + …`. So all devices get the same bits. The last digits can differ from the undivided computation.
 - **Failures.** A device that fails tells the others why. If a process dies, whoever waits for it stops with an error that names it. A device that hangs without ending is not noticed.
 - **No process stays behind.** Devices that do not stop by themselves are ended after two seconds. If the first form is killed, its devices end too: it sets `MOONLET_STOP_ON_EOF`, and with this variable a device ends when its standard input does.
-- **Recording.** `--record` writes `device<k>/<binary>.<id>.npy` for every value that a device received, and `device<k>/recording.txt`. `--replay` takes the values from there, and gives the same bits if the inputs are the same. The recording does not contain the inputs, so it does not notice other ones.
+- **Recording.** `--record` writes `device<k>/<binary>.<id>.npy` for every value that a device received (in a loop with the round, `noc.lp1_0_ar1.npy`), and `device<k>/recording.txt`. `--replay` takes the values from there, and gives the same bits if the inputs are the same. The recording does not contain the inputs, so it does not notice other ones.
 - **Memories** (3.10). The CPU backend puts all values into ordinary memory, and a line on the standard error says so.
 
 ## Executables
