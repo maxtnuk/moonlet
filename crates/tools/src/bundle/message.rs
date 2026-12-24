@@ -1,12 +1,15 @@
 //! What is said if it is not clear which model, topology and placement are meant. Each message says at once what has to be there, what is
 //! there and what is not, and what to do next. A command that it gives works as it is.
 
-use super::call::{Call, Way};
+use super::call::{quoted, Call, Way};
 use super::folder::{above, inside, names, way, Folder};
+use super::output::{OutputError, Target, OUTPUT};
 use super::part::Part;
 use super::pick::{Lack, Picked, Pool, Wanted};
+use crate::command::Args;
 use crate::text::{and, some, width};
 use moonlet::near;
+use std::path::Path;
 
 /// So many files are named that were not read.
 const NAMED: usize = 10;
@@ -119,6 +122,12 @@ pub fn folder(call: &Call, folder: &Folder, wanted: Wanted, lacks: &[Lack]) -> S
             let own = below.iter().map(|f| f.pool.fits()).find(|f| !f.is_empty());
             parts.extend(first(&format!("Move them into {}, or take them from there, for example:", folder.path), call, &own.unwrap_or_else(|| all.fits())));
         }
+        // somebody gave the folder with the plans
+        let from = above(folder.path.trim_end_matches('/'));
+        if all.is_empty() && Path::new(&folder.path).file_name().is_some_and(|n| n == OUTPUT) && let Ok(from) = Folder::read(&from) && !from.pool.is_empty() {
+            parts.extend(first(&format!("This is where the plans go that are compiled from {}. To compile, for example:", from.path), call, &from.pool.fits()));
+            return parts.join("\n\n");
+        }
         // no example of what is there under another name or in another folder
         let there = |p: Part| !all.of(p).is_empty() || folder.misnamed.iter().any(|(_, right)| right.as_ref().is_none_or(|r| r.ends_with(p.end())));
         parts.extend(examples(&missing.into_iter().filter(|p| !there(*p)).collect::<Vec<_>>()));
@@ -141,8 +150,50 @@ pub fn folder(call: &Call, folder: &Folder, wanted: Wanted, lacks: &[Lack]) -> S
         parts.push("Make a folder for each model, with the topologies and placements for it.".to_string());
     }
     let before = if models { "Until then, give the three files, for example:" } else { "Choose, for example:" };
-    parts.push(first(before, call, &fits).unwrap_or_else(|| format!("No placement fits a topology here. This says why:\n  moonlet check {}", super::call::quoted(&folder.path))));
+    parts.push(first(before, call, &fits).unwrap_or_else(|| format!("No placement fits a topology here. This says why:\n  moonlet check {}", quoted(&folder.path))));
     parts.join("\n\n")
+}
+
+/// A command that needs a plan, and got the folder that it can be compiled from.
+pub fn not_compiled(call: &Call, folder: &Folder, ready: bool) -> String {
+    let head = format!("{} needs a plan, and {} is no plan and no folder of split", call.command, folder.path);
+    let then = |plan: &str| if ready { call.with(&Way { paths: vec![plan.to_string()], ..Way::default() }) } else { format!("moonlet {} {}", call.command, quoted(plan)) };
+    // the options that are missing are for its usage to say
+    let more = if ready { "" } else { " …" };
+    let plans = folder.plans();
+    if !plans.is_empty() {
+        let each: Vec<String> = plans.iter().take(NAMED).map(|p| format!("  {}{more}", then(p))).collect();
+        return format!("{head}\n\nThese plans were compiled from it:\n{}", each.join("\n"));
+    }
+    let args = Args::default();
+    let compile = Call { command: "compile", args: &args, paths: vec![] };
+    match folder.pool.fits().first() {
+        Some(f) => {
+            let way = way(f);
+            let example = if way == (Way { paths: way.paths.clone(), ..Way::default() }) { "" } else { ", for example" };
+            // with several models there is no command for the folder
+            let [path] = &way.paths[..] else { return format!("{head}\n\nIt cannot be compiled yet. This says why:\n  moonlet check {}", quoted(&folder.path)) };
+            let plan = Target::new(path, &f[2].name, way.topology.as_deref()).path();
+            format!("{head}\n\nCompile it first{example}:\n  {}\n  {}{more}", compile.with(&way), then(&plan))
+        }
+        None => match folder.pool.pick(Wanted::default()) {
+            Err(lacks) if !folder.pool.missing().is_empty() => format!("{head}\n\n{}", self::folder(&compile, folder, Wanted::default(), &lacks)),
+            _ => format!("{head}\n\nIt cannot be compiled yet. This says why:\n  moonlet check {}", quoted(&folder.path)),
+        },
+    }
+}
+
+/// A plan that is not written into `output`.
+pub fn not_written(call: &Call, e: &OutputError) -> String {
+    let stem = |path: &str| path.rsplit('/').next().and_then(|f| f.strip_suffix(".system.moonlet")).unwrap_or("plan").to_string();
+    let free = |stem: String| (1..).map(|k| if k == 1 { format!("{stem}.system.moonlet") } else { format!("{stem}-{k}.system.moonlet") }).find(|f| !Path::new(f).exists()).expect("a number is free");
+    match e.in_the_way() {
+        Some(path) => format!(
+            "{e}\n\nTo write the new plan to another file:\n  {}\n\nTo lose what is in the old one:\n  rm {}\n  {}",
+            call.into(&free(stem(path))), quoted(path), call.again()
+        ),
+        None => format!("{e}\n\nTo write the plan to another place:\n  {}", call.into(&free("plan".to_string()))),
+    }
 }
 
 /// Files that are not one of each. `all` has the others that are next to them too.
@@ -201,6 +252,6 @@ pub fn absent(call: &Call, path: &str, wanted: Wanted) -> String {
 
 /// A folder of `split`.
 pub fn compiled(call: &Call, path: &str) -> String {
-    let shown = super::call::quoted(path);
+    let shown = quoted(path);
     format!("{path} is a folder of split, with the programs of a plan that is compiled already\n\n{}\n\nWhat the programs do:\n  moonlet show {shown}", needed(call.command, None))
 }

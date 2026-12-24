@@ -1,5 +1,6 @@
 //! `moonlet follow`.
 
+use crate::bundle::compiled_first;
 use crate::error::Error;
 use crate::trial::format;
 use super::args::{Args, Opt};
@@ -38,6 +39,7 @@ The logs are written by moonlet.torch of the Python package. The exit code is 0 
     }
     fn run(&self, a: &Args) -> Result<bool, Error> {
         let [file, folder] = a.files(["plan", "folder with logs"])?;
+        compiled_first(self.name(), a, file, true)?;
         let text = read(file)?;
         let Some(system) = or_print(System::parse(file, &text).map_err(Error::from)) else { return Ok(false) };
         if !sound(file, &system)? {

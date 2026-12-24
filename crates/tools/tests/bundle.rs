@@ -45,16 +45,24 @@ fn commands(message: &str) -> Vec<&str> {
 const ONE: &[&str] = &["mlp.logical.moonlet", "chips.topo.moonlet", "ffn.place.moonlet"];
 const TWO: &[&str] = &["mlp.logical.moonlet", "chips.topo.moonlet", "rack.topo.moonlet", "ffn.place.moonlet", "rack.place.moonlet"];
 
-#[test_case(ONE, "b", "b: model mlp, topology chips, placement ffn\n"; "one of each")]
-#[test_case(ONE, "./b/", "./b/: model mlp, topology chips, placement ffn\n"; "another path")]
-#[test_case(TWO, "b --topo chips --place ffn", "b: model mlp, topology chips, placement ffn\n"; "names")]
-#[test_case(TWO, "--place ffn.place.moonlet b --topo chips", "b: model mlp, topology chips, placement ffn\n"; "the name of the file")]
-#[test_case(TWO, "b/ffn.place.moonlet b/mlp.logical.moonlet b/chips.topo.moonlet", ""; "three files")]
-fn compiled(files: &[&str], args: &str, says: &str) {
+/// `to` is the file that is written, which is named. Without one, the plan is printed.
+#[test_case(ONE, "b", "b: model mlp, topology chips, placement ffn\n", "b/output/ffn.system.moonlet"; "one of each")]
+#[test_case(ONE, "./b/", "./b/: model mlp, topology chips, placement ffn\n", "./b/output/ffn.system.moonlet"; "another path")]
+#[test_case(TWO, "b --topo chips --place ffn", "b: model mlp, topology chips, placement ffn\n", "b/output/ffn.chips.system.moonlet"; "names")]
+#[test_case(TWO, "--place ffn.place.moonlet b --topo chips", "b: model mlp, topology chips, placement ffn\n", "b/output/ffn.chips.system.moonlet"; "the name of the file")]
+#[test_case(TWO, "b --topo rack --place rack", "b: model mlp, topology rack, placement rack\n", "b/output/rack.system.moonlet"; "a placement with the name of its topology")]
+#[test_case(ONE, "b -o -", "b: model mlp, topology chips, placement ffn\n", ""; "printed")]
+#[test_case(TWO, "b/ffn.place.moonlet b/mlp.logical.moonlet b/chips.topo.moonlet", "", ""; "three files")]
+fn compiled(files: &[&str], args: &str, says: &str, to: &str) {
     let dir = put(files);
-    let (code, out, err) = moonlet(&dir, &format!("compile {args}"));
-    assert_eq!((code, err.as_str()), (0, says));
-    assert!(out.starts_with("topology\n  level chip device\n") && out.contains("all_reduce mlp.p group=chip"), "{out}");
+    let (code, mut out, err) = moonlet(&dir, &format!("compile {args}"));
+    assert_eq!((code, err.as_str(), dir.join("b/output").exists()), (0, says, !to.is_empty()));
+    if !to.is_empty() {
+        assert_eq!(out, format!("{to}\n"));
+        out = std::fs::read_to_string(dir.join(to)).unwrap();
+    }
+    let (starts, has) = if says.contains("placement rack") { ("core", "all_gather mlp.s group=board") } else { ("chip", "all_reduce mlp.p group=chip") };
+    assert!(out.starts_with(&format!("topology\n  level {starts} device\n")) && out.contains(has), "{out}");
 }
 
 #[test]
@@ -146,6 +154,92 @@ fn a_folder_of_split_is_another_thing() {
     assert_eq!(moonlet(&dir, "show parts").0, 0);
     let (code, _, err) = moonlet(&dir, "compile p.system.moonlet");
     assert!(code == 2 && err.starts_with("p.system.moonlet is a plan already. "), "{err}");
+}
+
+const FIRST: &str = "compile b --topo chips --place ffn";
+const PLAN: &str = "b/output/ffn.chips.system.moonlet";
+
+/// A plan that somebody changed stays as it is, and both ways out that are given work.
+#[test]
+fn a_changed_plan_is_not_replaced() {
+    let dir = put(TWO);
+    let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap();
+    assert_eq!(moonlet(&dir, FIRST).0, 0);
+    let plan = read(PLAN);
+    // the placement is changed and compiled again, which is what people do
+    std::fs::write(dir.join("b/ffn.place.moonlet"), ON_CHIPS.replace("ffn", "hidden")).unwrap();
+    assert_eq!(moonlet(&dir, FIRST).0, 0);
+    let second = read(PLAN);
+    assert_ne!(second, plan);
+    std::fs::write(dir.join(PLAN), second.clone() + "# mine\n").unwrap();
+    std::fs::write(dir.join("b/ffn.place.moonlet"), ON_CHIPS).unwrap();
+    let (code, out, err) = moonlet(&dir, FIRST);
+    assert!(code == 2 && out.is_empty() && err.contains(&format!("{PLAN} was changed after compile and is not replaced\n")), "{err}");
+    assert_eq!(read(PLAN), second + "# mine\n");
+    let [other, again] = commands(&err)[..] else { panic!("{err}") };
+    assert_eq!(moonlet(&dir, other).0, 0);
+    assert_eq!(read("ffn.chips.system.moonlet"), plan);
+    assert!(err.contains(&format!("\n  rm {PLAN}\n")), "{err}");
+    std::fs::remove_file(dir.join(PLAN)).unwrap();
+    assert_eq!(moonlet(&dir, again).0, 0);
+    assert_eq!(read(PLAN), plan);
+}
+
+#[test]
+fn output_that_is_a_file() {
+    let dir = put(ONE);
+    std::fs::write(dir.join("b/output"), "mine").unwrap();
+    let (code, _, err) = moonlet(&dir, "compile b");
+    assert!(code == 2 && err.contains("b/output is a file") && commands(&err) == ["compile b -o plan.system.moonlet"], "{err}");
+    assert_eq!(moonlet(&dir, commands(&err)[0]).0, 0);
+    assert_eq!(std::fs::read_to_string(dir.join("b/output")).unwrap(), "mine");
+}
+
+/// The plans are nothing to compile, and whoever gives their folder is told which one it is.
+#[test]
+fn the_folder_with_the_plans() {
+    let dir = put(ONE);
+    assert_eq!(moonlet(&dir, "compile b").0, 0);
+    // what somebody puts there is not looked at either, also if something is missing
+    std::fs::write(dir.join("b/output/old.place.moonlet"), ON_RACK).unwrap();
+    assert_eq!(moonlet(&dir, "compile b").0, 0);
+    std::fs::rename(dir.join("b/chips.topo.moonlet"), dir.join("away")).unwrap();
+    let (_, _, err) = moonlet(&dir, "compile b");
+    assert!(err.starts_with("b: there is no topology\n") && !err.contains("below"), "{err}");
+    std::fs::rename(dir.join("away"), dir.join("b/chips.topo.moonlet")).unwrap();
+    std::fs::remove_file(dir.join("b/output/old.place.moonlet")).unwrap();
+    let (code, _, err) = moonlet(&dir, "compile b/output");
+    assert!(code == 2 && err.contains("This is where the plans go that are compiled from b.") && commands(&err) == ["compile b"], "{err}");
+}
+
+/// A pass before the last one gives no plan.
+#[test]
+fn what_is_no_plan_is_printed() {
+    let dir = put(ONE);
+    let (code, out, _) = moonlet(&dir, "compile b --stop-after flatten");
+    assert!(code == 0 && out.starts_with("mlp(x : ") && !dir.join("b/output").exists(), "{out}");
+}
+
+/// Commands that need a plan give the one that compiles it, and then themselves with the plan.
+#[test_case("split b -o parts", "split b/output/ffn.chips.system.moonlet -o parts"; "split")]
+#[test_case("run --times b --random 1 --repeat 1", "run --times b/output/ffn.chips.system.moonlet --random 1 --repeat 1"; "run")]
+#[test_case("run b", "run b/output/ffn.chips.system.moonlet …"; "run without its options")]
+#[test_case("build b -o built", "build b/output/ffn.chips.system.moonlet -o built"; "build")]
+#[test_case("follow b logs", "follow b/output/ffn.chips.system.moonlet logs"; "follow")]
+fn a_plan_is_needed(line: &str, then: &str) {
+    let dir = put(TWO);
+    let (code, out, err) = moonlet(&dir, line);
+    assert!(code == 2 && out.is_empty() && err.contains("Compile it first, for example:\n"), "{err}");
+    assert_eq!(commands(&err), [FIRST, then]);
+    assert_eq!(moonlet(&dir, FIRST).0, 0);
+    // executables take a minute, and there are no logs here
+    if ["split", "run --times"].iter().any(|c| line.starts_with(c)) {
+        let (code, _, err) = moonlet(&dir, then);
+        assert_eq!(code, 0, "{err}");
+    }
+    // now that there is a plan, it is named
+    let (_, _, err) = moonlet(&dir, line);
+    assert!(err.contains("These plans were compiled from it:\n") && commands(&err) == [then], "{err}");
 }
 
 /// The other commands take the same, and give themselves back in their messages.

@@ -1,6 +1,7 @@
 //! `moonlet split` and `moonlet build`: folders of device programs.
 
 use crate::{or_print, read};
+use crate::bundle::compiled_first;
 use crate::error::Error;
 use super::args::{Args, Opt};
 use super::Command;
@@ -29,7 +30,9 @@ impl Command for Split {
 Devices that do the same share one program."
     }
     fn run(&self, a: &Args) -> Result<bool, Error> {
-        let ([file], out) = (a.files(["plan"])?, Path::new(a.need("-o")?));
+        let [file] = a.files(["plan"])?;
+        compiled_first(self.name(), a, file, a.given("-o"))?;
+        let out = Path::new(a.need("-o")?);
         if out.exists() {
             return Err(moonlet_device::Error::NotWritten { path: out.into() }.into());
         }
@@ -64,7 +67,9 @@ impl Command for Build {
 It needs cargo and the source of Moonlet. moonlet run --built starts the executables."
     }
     fn run(&self, a: &Args) -> Result<bool, Error> {
-        let ([system], out) = (a.files(["plan or folder"])?, Path::new(a.need("-o")?));
+        let [system] = a.files(["plan or folder"])?;
+        compiled_first(self.name(), a, system, a.given("-o"))?;
+        let out = Path::new(a.need("-o")?);
         if out.exists() {
             return Err(moonlet_device::Error::NotWritten { path: out.into() }.into());
         }

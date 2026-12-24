@@ -1,6 +1,7 @@
 //! `moonlet run`: all devices of a system on this computer, or one of them.
 
 use crate::or_print;
+use crate::bundle::compiled_first;
 use crate::error::Error;
 use crate::model::Programs;
 use crate::trial::{compare, time, Inputs};
@@ -55,6 +56,8 @@ Without --device it starts all devices, and puts the results together."
     }
     fn run(&self, a: &Args) -> Result<bool, Error> {
         let [system] = a.files(["plan or folder"])?;
+        let ready = if a.has(TIMES) { a.given("--inputs") || a.given("--random") } else { a.given("--inputs") && a.given("--results") };
+        compiled_first(self.name(), a, system, ready)?;
         if a.has(TIMES) {
             return times(system, a);
         }

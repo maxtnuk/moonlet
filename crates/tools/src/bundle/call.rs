@@ -24,6 +24,22 @@ pub struct Way {
 }
 
 impl Call<'_> {
+    /// The same command with another file for the plan that it writes.
+    pub fn into(&self, file: &str) -> String {
+        let mut words = vec!["moonlet", self.command];
+        for w in self.args.words.iter().filter(|w| w.option.as_deref() != Some("-o")) {
+            words.extend(w.option.iter().chain(&w.value).map(|x| x.as_str()));
+        }
+        words.extend(["-o", file]);
+        words.into_iter().map(quoted).collect::<Vec<_>>().join(" ")
+    }
+
+    /// The same command.
+    pub fn again(&self) -> String {
+        let words = self.args.words.iter().flat_map(|w| w.option.iter().chain(&w.value).map(|x| x.as_str()));
+        ["moonlet", self.command].into_iter().chain(words).map(quoted).collect::<Vec<_>>().join(" ")
+    }
+
     /// The same command with these files instead of those that were given.
     pub fn with(&self, way: &Way) -> String {
         let from = self.args.given(FROM);

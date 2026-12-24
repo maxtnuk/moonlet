@@ -4,16 +4,19 @@
 //! moonlet compile small-mlp --topo rack --place rack
 //! ```
 //!
-//! [`part`] says what a file is by its name, [`pick`] which of the names are meant, [`folder`] reads, and [`message`] says what is not clear.
+//! [`part`] says what a file is by its name, [`pick`] which of the names are meant, [`folder`] reads, [`message`] says what is not clear, and
+//! [`output`] is where the plans go.
 
 mod call;
 mod folder;
 mod message;
+mod output;
 mod part;
 mod pick;
 
 pub use call::{Call, FROM, PLACEMENT, TOPOLOGY};
 pub use folder::{of_split, Folder};
+pub use output::{OutputError, Target};
 pub use part::{misnamed, Part};
 pub use pick::{Lack, Picked, Pool, Wanted};
 
@@ -26,6 +29,14 @@ use std::path::Path;
 /// The options that name a file of a folder.
 pub const TOPO: Opt = Opt::value(TOPOLOGY, "name", "the topology, if the folder has several");
 pub const PLACE: Opt = Opt::value(PLACEMENT, "name", "the placement, if the folder has several");
+
+/// An error if a command that needs a plan got a folder that has to be compiled first. `ready`: the command has everything else that it needs.
+pub fn compiled_first(command: &'static str, args: &Args, path: &str, ready: bool) -> Result<(), Error> {
+    if !Path::new(path).is_dir() || of_split(Path::new(path)) {
+        return Ok(());
+    }
+    Err(said(message::not_compiled(&Call { command, args, paths: vec![path] }, &Folder::read(path)?, ready)))
+}
 
 /// What a folder has to have, for the help of a command.
 macro_rules! rules {
@@ -51,6 +62,11 @@ pub fn wanted(args: &Args) -> Wanted<'_> {
 impl Call<'_> {
     /// The three files that are meant. If they were picked from a folder, that is told on the standard error.
     pub fn sources(&self) -> Result<Sources, Error> {
+        Ok(self.sources_and_target()?.0)
+    }
+
+    /// Also where a plan goes that is made from them, if they are from a folder.
+    pub fn sources_and_target(&self) -> Result<(Sources, Option<Target>), Error> {
         let wanted = wanted(self.args);
         if let Some(p) = self.paths.iter().find(|p| !Path::new(p).exists()) {
             return Err(said(message::absent(self, p, wanted)));
@@ -64,7 +80,9 @@ impl Call<'_> {
             let picked = folder.pool.pick(wanted).map_err(|lacks| self.unclear(&folder, &lacks))?;
             let each: Vec<String> = Part::ALL.iter().zip(&picked).map(|(p, e)| format!("{} {}", p.word(), e.name)).collect();
             eprintln!("{}: {}", folder.path, each.join(", "));
-            return Sources::of(&picked);
+            let topology = (folder.pool.of(Part::Topology).len() > 1).then_some(picked[Part::Topology as usize].name.as_str());
+            let target = Target::new(&folder.path, &picked[Part::Placement as usize].name, topology);
+            return Ok((Sources::of(&picked)?, Some(target)));
         }
         let mut given = Pool::default();
         for f in &files {
@@ -90,10 +108,15 @@ impl Call<'_> {
             return Err(said(message::mixed(self, &format!("{option} is for a file of a folder, and files were given"), &all.open(wanted))));
         }
         if let [file] = files[..] && given.of(Part::Placement).len() == 1 && let Some(sources) = Sources::used(file)? {
-            return Ok(sources);
+            return Ok((sources, None));
         }
         let picked = given.pick(Wanted::default()).map_err(|_| said(message::files(self, &given, &all)))?;
-        Sources::of(&picked)
+        Ok((Sources::of(&picked)?, None))
+    }
+
+    /// A plan that is not written, with what to do.
+    pub fn not_written(&self, e: OutputError) -> Error {
+        said(message::not_written(self, &e))
     }
 
     /// The message about a folder that does not say what is meant.
