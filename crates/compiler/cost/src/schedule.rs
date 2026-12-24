@@ -62,16 +62,61 @@ impl<M: CostModel> CostModel for Loaded<M> {
     }
 }
 
-/// When a line begins and ends on every device. Devices that do not take part have no numbers (NaN).
-struct Times {
-    start: Vec<Vec<Seconds>>,
-    end: Vec<Vec<Seconds>>,
+/// When every line begins and ends: by the number of the line, then by that of the device. A device that does not take part has NaN.
+#[derive(Debug, Clone)]
+pub struct Times {
+    pub start: Vec<Vec<Seconds>>,
+    pub end: Vec<Vec<Seconds>>,
 }
 
 impl Times {
-    fn last(&self) -> Seconds {
+    /// When the lines run, from the seconds that each takes: one after the other, or with a lane for computing and one for each kind of link.
+    pub fn new(facts: &[Fact], seconds: &[Seconds], overlap: bool) -> Times {
+        let lane = if overlap { lanes(facts) } else { vec![0; facts.len()] };
+        run(facts, seconds, count(facts), |i| lane[i])
+    }
+
+    /// When the line with this number runs, and on which devices. If layers are on different devices, there can be several times.
+    pub fn spans(&self, line: usize) -> Vec<Span> {
+        let mut all: Vec<Span> = vec![];
+        for (device, (&start, &end)) in self.start[line].iter().zip(&self.end[line]).enumerate().filter(|(_, (_, end))| !end.is_nan()) {
+            match all.iter_mut().find(|s| (s.start, s.end) == (start, end)) {
+                Some(s) => s.devices.push(device),
+                None => all.push(Span { devices: vec![device], start, end }),
+            }
+        }
+        all
+    }
+
+    /// When the last device is done.
+    pub fn last(&self) -> Seconds {
         self.end.iter().flatten().copied().fold(0.0, f64::max)
     }
+}
+
+/// The devices that begin a line together and end it together.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Span {
+    pub devices: Vec<usize>,
+    pub start: Seconds,
+    pub end: Seconds,
+}
+
+/// The number of devices that do anything.
+fn count(facts: &[Fact]) -> usize {
+    facts.iter().flat_map(|f| &f.devices).max().map_or(0, |d| d + 1)
+}
+
+/// The number of the lane of every line. 0 is for computing.
+fn lanes(facts: &[Fact]) -> Vec<usize> {
+    let mut links: Vec<&str> = vec![];
+    facts.iter().map(|f| {
+        let Work::Comm(_) = f.work else { return 0 };
+        1 + links.iter().position(|l| *l == f.binary).unwrap_or_else(|| {
+            links.push(&f.binary);
+            links.len() - 1
+        })
+    }).collect()
 }
 
 /// Gives every line to its lane. `lane` is the number of the lane on each of its devices.
@@ -100,16 +145,8 @@ fn run(facts: &[Fact], seconds: &[Seconds], devices: usize, lane: impl Fn(usize)
 /// The devices of a group begin a communication together, and each device only waits for what it does itself. What two lanes do to each
 /// other is not covered: sharing the memory, or a link that two kinds of communication cross.
 pub fn schedule(facts: &[Fact], seconds: &[Seconds]) -> Schedule {
-    let devices = facts.iter().flat_map(|f| &f.devices).max().map_or(0, |d| d + 1);
-    let one_by_one = run(facts, seconds, devices, |_| 0).last();
-    let mut lanes: Vec<&str> = vec![];
-    let lane: Vec<usize> = facts.iter().map(|f| {
-        let Work::Comm(_) = f.work else { return 0 };
-        1 + lanes.iter().position(|l| *l == f.binary).unwrap_or_else(|| {
-            lanes.push(&f.binary);
-            lanes.len() - 1
-        })
-    }).collect();
+    let (devices, lane) = (count(facts), lanes(facts));
+    let one_by_one = Times::new(facts, seconds, false).last();
     let t = run(facts, seconds, devices, |i| lane[i]);
     // what each device computes, in this order
     let computed: Vec<Vec<usize>> = (0..devices).map(|d| (0..facts.len()).filter(|i| lane[*i] == 0 && !t.end[*i][d].is_nan()).collect()).collect();
@@ -181,10 +218,15 @@ mod tests {
 
     /// Each line takes the seconds after the `|`.
     fn planned(levels: &str, lines: &str, result: &str) -> Schedule {
+        let (all, seconds) = counted(levels, lines, result);
+        schedule(&all, &seconds)
+    }
+
+    fn counted(levels: &str, lines: &str, result: &str) -> (Vec<Fact>, Vec<Seconds>) {
         let (text, seconds): (Vec<&str>, Vec<Seconds>) = lines.lines().map(|l| l.rsplit_once(" | ").unwrap()).map(|(l, s)| (l, s.parse::<f64>().unwrap())).unzip();
         let text = format!("topology\n  level chip device\n{levels}\nprogram\n{}\n  return {result}\n", text.join("\n"));
         let all = facts(&System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}"))).unwrap_or_else(|e| panic!("{e}\n{text}"));
-        schedule(&all, &seconds)
+        (all, seconds)
     }
 
     fn said(s: &Schedule) -> String {
@@ -240,6 +282,21 @@ mod tests {
         assert_eq!(said(&planned(levels, &lines(5.0), "d")), "13 8 Some(0.25)|ib:sd1 4: nothing is left to compute");
         // now it is the longer one
         assert_eq!(planned(levels, &lines(9.0), "d").overlapped, 10.0);
+    }
+
+    /// Chip 0 of each node has something to compute before the last line, and chip 1 has not.
+    #[test_case(true => "[0, 1, 2, 3] 0-0|[0, 1, 2, 3] 0-4|[0, 2] 0-3|[0, 2] 3-5 [1, 3] 0-2"; "overlapped")]
+    #[test_case(false => "[0, 1, 2, 3] 0-0|[0, 1, 2, 3] 0-4|[0, 2] 4-7|[0, 2] 7-9 [1, 3] 4-6"; "one line after the other")]
+    fn devices_that_run_a_line_at_other_times(overlap: bool) -> String {
+        let levels = "  level node = chip × 2  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n";
+        let lines = "  chip:ld1: load x ← ext → x : {t:4/node, h:4} f64 ^chip | 0
+  ib:ag1: all_gather x group=node axis=t order=[0 1] → b : {t:4, h:4} f64 ^  after(chip:ld1) | 4
+  chip:e1: silu x[t/node, h] → a : {t:4/node, h:4} f64 @chip:0  after(chip:ld1) | 3
+  chip:e2: silu x[t/node, h] → c : {t:4/node, h:4} f64 ^chip  after(chip:ld1) | 2";
+        let (all, seconds) = counted(levels, lines, "c");
+        let times = Times::new(&all, &seconds, overlap);
+        let line = |k| times.spans(k).iter().map(|s| format!("{:?} {}-{}", s.devices, s.start, s.end)).collect::<Vec<_>>().join(" ");
+        (0..all.len()).map(line).collect::<Vec<_>>().join("|")
     }
 
     /// Both kinds of links are busy at the same time, and one is hidden behind nothing.
