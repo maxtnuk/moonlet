@@ -17,7 +17,7 @@ The lines below the answer say which ranks, and where in your file. The messages
 
 | Answer | What it means | Exit code |
 |---|---|---|
-| `matches` | Each rank computed what the plan says, with the same communication and no other | 0 |
+| `matches` | Each rank computed what the plan says, with the communication of the plan | 0 |
 | `matches, if …` | The same, but on a condition: the numbers of the inputs, or a function that nobody has compared | 1 |
 | `different` | There is evidence that a rank does something else | 1 |
 | `looks equal` | Something is not known, or not done as in the plan. With a few random inputs the results are the same, which is no proof | 1 |
@@ -30,7 +30,7 @@ The exit code is 2 for wrong usage, or a file that cannot be opened.
 - **`if the inputs have the cells that …`:** a log alone does not show whether a rank has the right piece of a weight. [`--inputs`](weights.md) compares them.
 - **`if f is what g computes`:** the program said with [`ops=`](function.md) that its function `g` stands for `f`. Compare that function alone. `--inputs` does not change this condition.
 
-A `note` is no mistake: it says, for example, that an exchange was done in [another way](exchanges.md#an-exchange-of-another-kind), or that a log does not show in which order a library adds.
+A `note` is no mistake: it says, for example, that an exchange was done in [another way](exchanges.md#an-exchange-of-another-kind), that there was a [`broadcast`](broadcast.md) more, or that a log does not show in which order a library adds.
 
 ## After different
 

@@ -75,7 +75,7 @@ const NOT_SEEN: [&str; 2] = ["module/same piece", "scales/wrong"];
 fn nothing_wrong_matches() {
     let matching = |right: bool| RUNS.iter().filter(move |(n, r)| r.right == right && said(n, None).starts_with("matches")).map(|(n, _)| n.as_str());
     assert_eq!(matching(false).collect::<Vec<_>>(), NOT_SEEN);
-    assert_eq!((RUNS.len(), matching(true).count()), (442, 162));
+    assert_eq!((RUNS.len(), matching(true).count()), (460, 171));
 }
 
 /// The system is the one of the run, or the one given.
@@ -99,6 +99,11 @@ fn nothing_wrong_matches() {
 #[test_case("scattered and gathered/right", None => "matches\nreduce_scatter and an all_gather for nvswitch:ar1, which is an all_reduce in the system. A rank gives 288 bytes and gets 288, and in the system it gives 192 and gets 192"; "a reduce_scatter and an all_gather")]
 #[test_case("rows to columns/list", None => "matches\nall_to_all for nvswitch:ag1, which is an all_gather in the system. A rank gives 48 bytes and gets 48, and in the system it gives 48 and gets 96"; "an all_to_all of lists")]
 #[test_case("rows to columns/tensor", None => "matches\nall_to_all for nvswitch:ag1, which is an all_gather in the system. A rank gives 48 bytes and gets 48, and in the system it gives 48 and gets 96"; "an all_to_all of one tensor")]
+#[test_case("handed out/from rank 0", None => "matches\nbroadcast of x, which every device loads in the system"; "one rank reads an input")]
+#[test_case("handed out/another rank changes it before", None => "matches\nbroadcast of x, which every device loads in the system"; "what a rank had before a broadcast is gone")]
+#[test_case("handed out/the result once more", None => "matches\nbroadcast of y, which every device has in the system"; "a broadcast of the result")]
+#[test_case("handed out to three/to one pair, and then to the others", None => "matches\nbroadcast of x, which every device that takes part loads in the system"; "two steps of broadcasts")]
+#[test_case("handed out to three/the result, of one part", None => "matches\nbroadcast of y, which every device that takes part has in the system"; "a broadcast among some ranks")]
 #[test_case("mean of windows/pool", None => "matches"; "the mean of windows")]
 #[test_case("not contiguous/turned", None => "matches"; "turned round in memory on every rank")]
 #[test_case("not contiguous/columns", None => "unclear: rank 0 1, torch_runs.py:2091: all_reduce of a tensor that is not contiguous. Gloo gives wrong numbers for it, without an error. Call it on `y.contiguous()`"; "columns, which have gaps in memory")]
@@ -260,6 +265,15 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("rows to columns/async, used before wait", "is used before it is waited for"; "an all_to_all that is used too early")]
 #[test_case("rows to columns/into columns of a larger tensor", "unclear: rank 0 1, torch_runs.py:"; "an all_to_all into a tensor with gaps")]
 #[test_case("rows to columns/back and once more", "unclear: rank 0 1, torch_runs.py:"; "more all_to_all than the system has all_gather")]
+#[test_case("handed out/async, used before wait", "the result of the broadcast at torch_runs.py:"; "a broadcast that is used too early")]
+#[test_case("handed out/from another rank", "unclear: rank 1, torch_runs.py:"; "a broadcast from a rank that does not have it")]
+#[test_case("handed out/rank 0 changes it before", "different: "; "the root changes what it hands out")]
+#[test_case("handed out/another rank changes it after", "different: "; "one rank changes what it got")]
+#[test_case("handed out/another rank goes on with what it had", "different: "; "one rank goes on with what it had before the broadcast")]
+#[test_case("handed out/one rank skips", "different: rank 0 1: calls that do not fit met"; "a rank without the broadcast")]
+#[test_case("handed out/turned on one rank", "broadcast of a tensor that is not contiguous"; "a broadcast into a tensor that one rank has turned")]
+#[test_case("handed out/each piece of the result", "unclear: rank 0: never does nvswitch:ag1"; "a broadcast from each rank for an all_gather")]
+#[test_case("handed out to three/in pairs", "unclear: rank 2, torch_runs.py:"; "a broadcast in groups that do not have it")]
 #[test_case("windows/cut off at the other end", "different: rank 0 1, torch_runs.py:1977: cell"; "a convolution that sees later tokens")]
 #[test_case("windows/turned round", "different: rank 0 1, torch_runs.py:1977: cell"; "a weight that is turned round")]
 #[test_case("two windows/rows for columns", "over windows of x that were not found in the system"; "a weight with rows for columns")]
@@ -433,6 +447,14 @@ fn a_mistake_in_a_log(part: usize) {
         };
         let after = log.iter().rposition(|l| l.starts_with("input ")).unwrap();
         for (k, line) in log.iter().enumerate().filter(|(k, l)| *k > after || l.starts_with("input ")) {
+            // a rank need not name what another one hands to it, and what it had there before is gone
+            let gone = log[k..].iter().filter_map(|l| l.split_once("broadcast_(tensors=[").or_else(|| l.split_once("::broadcast(input="))).any(|(_, l)| {
+                let id = &l[..l.find([']', ',']).unwrap()];
+                line.starts_with("input ") && line.split([' ', ':']).any(|w| w == id) || line.contains(&format!("_(self=!{id},"))
+            });
+            if gone && log.iter().all(|l| !l.contains("broadcast") || l.contains("root_rank=0") || l.contains("src=0")) {
+                continue;
+            }
             // a tensor that holds nothing yet is the same without the line that makes it. What c10d writes to is already in the line that begins
             let nothing = line.starts_with("aten::empty") || line.starts_with("began ") && log[k - 1].contains(" c10d::");
             // nothing reads what it makes

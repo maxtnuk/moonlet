@@ -3,6 +3,7 @@
 //! This file reads the events, and [`rank`] keeps what is known of the tensors. [`collectives`] and [`messages`] are the calls that need others.
 //! [`uneven`] has collectives of pieces that have several sizes, and [`instead`] those of another kind than in the system. [`result`] compares a result, [`stands`] has the functions whose inside is not compared, and [`end`] looks for what was never done, with [`count`] where only the number of calls is known.
 
+pub(crate) mod broadcast;
 pub(crate) mod collectives;
 pub(crate) mod count;
 pub(crate) mod end;
@@ -79,6 +80,8 @@ struct Started {
     sent: Option<Rc<Tensor>>,
     /// What it gives if that is something else for each rank.
     spread: Option<spread::Spread>,
+    /// Who has the value of a `broadcast`.
+    root: Option<broadcast::Root>,
     given: Known,
     /// The same, if that is no value of the system.
     step: Option<Step>,
@@ -111,6 +114,10 @@ struct Rank {
     inside: Option<stands::Inside>,
     /// The inputs that the log names, and which tensor each is.
     given: BTreeMap<String, usize>,
+    /// The inputs that it got from another rank.
+    received: BTreeSet<String>,
+    /// Whether it took part in a `broadcast` of a value that it does not load, which can be there for an exchange of the system.
+    handed: bool,
     results: usize,
     done: HashSet<usize>,
     /// The exchanges by the numbers of the calls that did them.
@@ -140,14 +147,15 @@ pub(crate) struct Run<'a> {
     /// The lines that ranks did in another way.
     instead: Vec<instead::Instead>,
     scattered: Vec<spread::Scattered>,
+    handed: Vec<broadcast::Handed>,
     /// The functions that stood for an instruction.
     calls: stands::Calls,
 }
 
 impl<'a> Run<'a> {
     pub(crate) fn new(program: &'a Program, logs: Vec<Log>) -> Run<'a> {
-        let rank = |log| Rank { log, at: 0, states: HashMap::new(), nodes: HashMap::new(), memory: HashMap::new(), views: Views::default(), shared: HashMap::new(), started: vec![], inside: None, given: BTreeMap::new(), results: 0, done: HashSet::new(), did: BTreeMap::new() };
-        Run { program, ranks: logs.into_iter().map(rank).collect(), came: HashMap::new(), found: vec![], nodes: vec![], open: vec![], unclear: false, read_numbers: false, guessed: false, notes: BTreeSet::new(), pending: vec![], instead: vec![], scattered: vec![], calls: stands::Calls::default() }
+        let rank = |log| Rank { log, at: 0, states: HashMap::new(), nodes: HashMap::new(), memory: HashMap::new(), views: Views::default(), shared: HashMap::new(), started: vec![], inside: None, given: BTreeMap::new(), received: BTreeSet::new(), handed: false, results: 0, done: HashSet::new(), did: BTreeMap::new() };
+        Run { program, ranks: logs.into_iter().map(rank).collect(), came: HashMap::new(), found: vec![], nodes: vec![], open: vec![], unclear: false, read_numbers: false, guessed: false, notes: BTreeSet::new(), pending: vec![], instead: vec![], scattered: vec![], handed: vec![], calls: stands::Calls::default() }
     }
 
     pub(crate) fn answer(mut self) -> Result<Answer, Error> {
@@ -173,6 +181,7 @@ impl<'a> Run<'a> {
         let mut notes = self.orders();
         notes.extend(self.sums());
         notes.extend(self.other_kinds());
+        notes.extend(self.broadcasts());
         notes.extend(std::mem::take(&mut self.notes));
         let (conditions, inside) = self.conditions();
         notes.extend(inside);
@@ -221,7 +230,7 @@ impl<'a> Run<'a> {
     /// Computes the results of which nothing is known for sure, and says which cells are others than in the system. Whether all are equal.
     fn compute(&mut self) -> bool {
         // an input that is missing can be a number in the text of the program
-        let given = self.ranks.iter().enumerate().all(|(k, r)| self.program.names_of(k, |n| r.given.contains_key(n)).all(|n| r.given.contains_key(n)));
+        let given = self.ranks.iter().enumerate().all(|(k, r)| self.program.names_of(k, |n| r.given.contains_key(n) || r.received.contains(n)).all(|n| r.given.contains_key(n) || r.received.contains(n)));
         if self.read_numbers || !given || self.has_facts() {
             return false;
         }
@@ -446,7 +455,7 @@ impl<'a> Run<'a> {
         let written: Vec<Rc<Tensor>> = call.written().into_iter().cloned().collect();
         for t in written.iter().filter(|_| !only_shapes(call.op.strip_prefix("aten::").unwrap_or(&call.op))) {
             for s in self.ranks[r].started.iter().filter(|s| !s.waited && s.asked.is_none()) {
-                if (s.moves.is_some() || s.spread.is_some()) && s.sent().chain(&s.targets).any(|x| x.memory == t.memory) {
+                if (s.moves.is_some() || s.spread.is_some() || s.root.is_some()) && s.sent().chain(&s.targets).any(|x| x.memory == t.memory) {
                     let text = format!("writes to a tensor of the {} at {}, for which it has not waited", s.name(), s.call.place);
                     // an older log has what gloo does at the end of a `reduce_scatter_tensor`
                     let sure = s.spread.is_none() || s.call.place != call.place;

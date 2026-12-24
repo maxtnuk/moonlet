@@ -14,6 +14,7 @@ The files are those of [`examples/llama-mlp`](../../examples/llama-mlp/README.md
 
 - **Always give `--inputs`.** Without it, the check fails also for a right run, because nobody has looked at the pieces of the weights.
 - **Only `matches` passes.** `looks equal` and `unclear` fail too, although the program can be right. So a harmless change can fail the check: read [the answer](answers.md), and not only the exit code.
+- **A [`broadcast`](broadcast.md) more than in the plan is only told in a note,** if every rank has the value anyway. The check passes, so read the notes if you want to find such calls.
 - **With [`ops=`](function.md)** the exit code stays 1. Look at the first line instead: `moonlet follow … --inputs inputs | head -1` has to be exactly `matches, if decayed_sum is what decayed computes`.
 - **Remove the old plan first,** as above: `moonlet compile -o` does not write over a file.
 - **No GPU is needed:** `gloo` on a CPU does. The inputs can be small and random.

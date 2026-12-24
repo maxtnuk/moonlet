@@ -1,0 +1,257 @@
+//! A `broadcast`, which no system has: one rank hands its value to the others.
+//!
+//! ```text
+//! x = load() if rank == 0 else torch.empty(8, 4)
+//! dist.broadcast(x, 0)                             afterwards every rank has the x of rank 0
+//! ```
+//!
+//! What the other ranks had there is gone. If the system gives all of them this value anyway, the broadcast changes nothing, and it is only told
+//! in a note. But a program can also do an exchange of the system in this way, so what is missing after one is no mistake for sure.
+
+use std::collections::BTreeSet;
+use std::rc::Rc;
+use moonlet::Type;
+use crate::log::{Arg, Call, Tensor};
+use crate::piece::Piece;
+use crate::run::{Run, State};
+use crate::run::end::NAMED;
+use crate::run::spread::within;
+use crate::system::Program;
+
+/// Who has the value that all get, by its number in the group, and the tensor in which it is.
+#[derive(Debug, Clone)]
+pub(super) struct Root {
+    number: usize,
+    pub(super) sent: Rc<Tensor>,
+}
+
+/// What the ranks of a group have in the system of a value that one of them hands to the others.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Has {
+    Loaded,
+    Somewhere,
+}
+
+/// A value that the ranks have in the system without the broadcast.
+pub(super) struct Handed {
+    has: Has,
+    /// Whether all ranks of the run were there.
+    all: bool,
+    name: String,
+}
+
+impl Call {
+    pub(super) fn root(&self) -> Option<Root> {
+        let (root, sent) = match self.op.as_str() {
+            "c10d::broadcast_" if *self.arg("config") == Arg::None && *self.arg("root_tensor") == Arg::Number(0.0) => ("root_rank", "tensors"),
+            "_c10d_functional::broadcast" => ("src", "input"),
+            _ => return None,
+        };
+        let (Arg::Number(number), [sent]) = (self.arg(root), &self.tensors(sent)[..]) else { return None };
+        (*number >= 0.0).then(|| Root { number: *number as usize, sent: sent.clone() })
+    }
+}
+
+impl Program {
+    /// Whether device `r` has all cells of this piece in the system.
+    fn there(&self, p: &Piece, r: usize) -> Option<Has> {
+        if !p.sums.is_empty() {
+            return None;
+        }
+        let loaded = self.loads.values().flatten().filter(|(id, _)| *id == p.of).map(|(_, ty)| (Has::Loaded, ty));
+        let fits = |ty: &Type| !ty.is_partial() && self.holds(ty, r) && self.fixed(ty, r).is_ok_and(|own| within(&p.fixed, &own));
+        loaded.chain(self.named(p.of).iter().map(|(_, ty)| (Has::Somewhere, ty))).find(|(_, ty)| fits(ty)).map(|x| x.0)
+    }
+}
+
+impl Run<'_> {
+    /// All ranks came to a `broadcast`. `false` if their tensors do not fit each other.
+    pub(super) fn meet_broadcast(&mut self, calls: &[(usize, usize)], places: &[String]) -> bool {
+        let of = |(r, k): &(usize, usize)| &self.ranks[*r].started[*k];
+        let Some(roots) = calls.iter().map(|c| of(c).root.clone()).collect::<Option<Vec<Root>>>() else { return false };
+        let (number, sent) = (roots[0].number, &roots[0].sent);
+        if number >= calls.len() || roots.iter().any(|x| x.number != number || x.sent.shape != sent.shape || x.sent.dtype != sent.dtype) {
+            return false;
+        }
+        let from = of(&calls[number]);
+        let (known, node) = (from.given.clone(), from.node);
+        if calls.len() > 1 {
+            match &known {
+                Ok(all) => self.handed(calls, places, all),
+                Err(e) if e.told => {}
+                Err(e) => {
+                    let text = format!("broadcast of something else than the system has: {}", e.because(&places[number]));
+                    self.say_of_value(false, calls[number].0, &places[number], text);
+                }
+            }
+        }
+        for (r, k) in calls {
+            let s = &mut self.ranks[*r].started[*k];
+            (s.given, s.made, s.nodes) = (known.clone(), Some(vec![State::from(known.clone())]), vec![node]);
+        }
+        true
+    }
+
+    /// The ranks have the value `all` now, which is a piece of each of these.
+    fn handed(&mut self, calls: &[(usize, usize)], places: &[String], all: &[Piece]) {
+        let program = self.program;
+        let mut best: Option<(Has, &Piece)> = None;
+        for p in all {
+            let each = calls.iter().map(|c| program.there(p, c.0)).collect::<Option<Vec<Has>>>();
+            if let Some(has) = each.and_then(|x| x.into_iter().max()) && best.is_none_or(|b| has < b.0) {
+                best = Some((has, p));
+            }
+        }
+        if let Some((has, p)) = best {
+            // a piece and the whole of it have two names
+            let same = |ty: &Type| !ty.is_partial() && program.fixed(ty, calls[0].0).is_ok_and(|own| own == p.fixed);
+            let name = program.named(p.of).iter().find(|(_, ty)| same(ty)).map_or_else(|| program.name(p), |x| x.0.to_string());
+            self.handed.push(Handed { has, all: calls.len() == self.ranks.len(), name });
+        } else {
+            let text = format!("broadcast of {}, which not all of these ranks have in the system", program.name(&all[0]));
+            calls.iter().zip(places).for_each(|(c, place)| self.say_of_value(false, c.0, place, text.clone()));
+        }
+        for (r, _) in calls {
+            // an input that this rank did not have to read
+            for (name, loads) in &program.loads {
+                let own = |id: usize, ty: &Type| program.holds(ty, *r) && all.iter().any(|p| p.of == id && program.fixed(ty, *r).is_ok_and(|own| p.fixed == own));
+                if loads.iter().any(|(id, ty)| own(*id, ty)) {
+                    self.ranks[*r].received.insert(name.clone());
+                }
+            }
+            self.ranks[*r].handed |= best.is_none_or(|b| b.0 != Has::Loaded);
+        }
+    }
+
+    /// One line for each kind, since a model has as many inputs as weights.
+    pub(super) fn broadcasts(&self) -> Vec<String> {
+        let kinds: BTreeSet<(Has, bool)> = self.handed.iter().map(|x| (x.has, x.all)).collect();
+        kinds.into_iter().map(|(has, all)| {
+            let mut names: Vec<&str> = vec![];
+            for x in self.handed.iter().filter(|x| (x.has, x.all) == (has, all)) {
+                if !names.contains(&x.name.as_str()) {
+                    names.push(&x.name);
+                }
+            }
+            let more = if names.len() > NAMED { format!(" and {} more", names.len() - NAMED) } else { String::new() };
+            let who = if all { "every device" } else { "every device that takes part" };
+            let has = if has == Has::Loaded { "loads" } else { "has" };
+            format!("broadcast of {}{more}, which {who} {has} in the system", names[..names.len().min(NAMED)].join(", "))
+        }).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::run::tests::told;
+    use test_case::test_case;
+
+    const SYSTEM: &str = "\
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:4, h:2} f32 ^
+  chip:ld2: load w ← ext → w : {tok:4/chip, h:2} f32
+  chip:e1: mul x[tok/chip, h], w[tok/chip, h] → y.s : {tok:4/chip, h:2} f32  after(chip:ld1, chip:ld2)
+  nvswitch:ag1: all_gather y.s group=chip axis=tok order=[0 1] → y : {tok:4, h:2} f32 ^  after(chip:e1)
+  return y
+";
+
+    /// Rank 0 has x and rank 1 has zeros. `more` stands before the wait.
+    fn run(calls: [&str; 2], shapes: [&str; 2], more: &str) -> String {
+        let log = |k: usize| {
+            let x = if k == 0 { format!("input x %0:{}&0 at [0,0]", shapes[0]) } else { format!("aten::zeros(size=[4, 2], dtype=none) -> %0:{}&0 @ f.py:1", shapes[1]) };
+            let own = format!("aten::slice(self=%0, dim=0, start={}, end={}, step=1) -> %2:float32[2,2]&0 @ f.py:3", 2 * k, 2 * k + 2);
+            let text = format!("moonlet log 1\nrank {k} of 2\n{x}\ninput w %1:float32[2,2]&1 at [{},0]
+begin 0 {} group 0 [0,1] @ f.py:2\n{more}waited 0\n{own}
+aten::mul(self=%2, other=%1) -> %3:float32[2,2]&2 @ f.py:4
+begin 1 c10d::_allgather_base_(output_tensor=%4:float32[4,2]&3, input_tensor=%3) group 0 [0,1] @ f.py:5\nwaited 1\nresult %4\nfinished\n", 2 * k, calls[k]);
+            (k.to_string(), text)
+        };
+        told(SYSTEM, &[log(0), log(1)])
+    }
+
+    const RIGHT: &str = "c10d::broadcast_(tensors=[%0], root_rank=0, root_tensor=0, config=none)";
+    const SHAPE: &str = "float32[4,2]";
+
+    #[test_case([RIGHT; 2] => "matches"; "right")]
+    #[test_case(["c10d::broadcast_(tensors=[%0], root_rank=1, root_tensor=0, config=none)"; 2] => "unclear"; "from the other rank")]
+    #[test_case([RIGHT, "c10d::broadcast_(tensors=[%0], root_rank=1, root_tensor=0, config=none)"] => "unclear"; "each from another rank")]
+    #[test_case(["c10d::broadcast_(tensors=[%0], root_rank=2, root_tensor=0, config=none)"; 2] => "unclear"; "a rank that is not there")]
+    #[test_case(["c10d::broadcast_(tensors=[%0], root_rank=0, root_tensor=1, config=none)"; 2] => "unclear"; "another tensor of a list")]
+    #[test_case(["c10d::broadcast_(tensors=[%0], root_rank=0, root_tensor=0, config=?Options)"; 2] => "unclear"; "an option that is not known")]
+    fn who_has_it(calls: [&str; 2]) -> String {
+        let said = run(calls, [SHAPE; 2], "");
+        if said == "matchesbroadcast of x, which every device loads in the system" { "matches".into() } else { said.split(':').next().unwrap().into() }
+    }
+
+    #[test_case([SHAPE, "float32[2,4]"], "" => "unclear"; "another shape on one rank")]
+    #[test_case([SHAPE, "float64[4,2]"], "" => "unclear"; "another type on one rank")]
+    #[test_case([SHAPE; 2], "aten::zero_(self=!%0) -> %0 @ g.py:1\n" => "different"; "written before the wait")]
+    fn what_does_not_fit(shapes: [&str; 2], more: &str) -> String {
+        run([RIGHT; 2], shapes, more).split(':').next().unwrap().to_string()
+    }
+
+    const SUM: &str = "\
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:4, hidden:4/chip} f32
+  chip:ld2: load w ← ext → w : {hidden:4/chip, out:3} f32
+  chip:m1: matmul x[tok, hidden/chip], w[hidden/chip, out] contract=hidden → y.p : {tok:4, out:3} f32 +chip  after(chip:ld1, chip:ld2)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {tok:4, out:3} f32 ^  after(chip:m1)
+  return y
+";
+
+    /// Rank 0 hands out a copy of a tensor, and nothing reads what the others get.
+    #[test_case("%1:float32[2,3]", true => false; "a piece that the other rank does not have")]
+    #[test_case("%2:float32[4,3]", true => false; "a part of a sum")]
+    #[test_case("%4:float32[4,3]", true => true; "the sum")]
+    #[test_case("%4:float32[4,3]", false => false; "the sum, and an input without a name")]
+    #[test_case("%1:float32[2,3]", false => false; "another piece of an input without a name")]
+    fn what_all_have(tensor: &str, named: bool) -> bool {
+        let (id, shape) = tensor.split_once(':').unwrap();
+        let log = |k: usize| {
+            let w = if named || k == 0 { format!("input w %1:float32[2,3]&1 at [{},0]", 2 * k) } else { "aten::zeros(size=[2, 3], dtype=none) -> %1:float32[2,3]&1 @ f.py:1".into() };
+            let text = format!("moonlet log 1\nrank {k} of 2\ninput x %0:float32[4,2]&0 at [0,{}]\n{w}
+aten::mm(self=%0, mat2=%1) -> %2:float32[4,3]&2 @ f.py:1
+aten::clone(self=%2, memory_format=none) -> %4:float32[4,3]&4 @ f.py:2
+begin 0 c10d::allreduce_(tensors=[%4], config=none) group 0 [0,1] reduce sum @ f.py:2\nwaited 0
+aten::clone(self={id}, memory_format=none) -> %5:{shape}&5 @ f.py:3
+begin 1 c10d::broadcast_(tensors=[%5], root_rank=0, root_tensor=0, config=none) group 0 [0,1] @ f.py:3\nwaited 1\nresult %4\nfinished\n", 2 * k);
+            (k.to_string(), text)
+        };
+        told(SUM, &[log(0), log(1)]).starts_with("matches")
+    }
+
+    /// An input that a rank does not name has to come whole.
+    #[test_case("[4,2]", 0 => true; "all of it")]
+    #[test_case("[2,2]", 2 => false; "only its rows")]
+    fn an_input_from_another_rank(shape: &str, start: usize) -> bool {
+        let log = |k: usize| {
+            let x = if k == 0 { "input x %0:float32[4,2]&0 at [0,0]\n".into() } else { String::new() };
+            let given = match (k, start) {
+                (0, 0) => "aten::clone(self=%0, memory_format=none) -> %5:float32[4,2]&5 @ f.py:1".into(),
+                (0, _) => "aten::slice(self=%0, dim=0, start=2, end=4, step=1) -> %6:float32[2,2]&0 @ f.py:1\naten::clone(self=%6, memory_format=none) -> %5:float32[2,2]&5 @ f.py:1".into(),
+                _ => format!("aten::zeros(size={}, dtype=none) -> %5:float32{shape}&5 @ f.py:1", shape.replace(',', ", ")),
+            };
+            let own = match (k, start) {
+                (0, _) => "aten::slice(self=%0, dim=0, start=0, end=2, step=1) -> %2:float32[2,2]&0 @ f.py:3",
+                (_, 0) => "aten::slice(self=%5, dim=0, start=2, end=4, step=1) -> %2:float32[2,2]&5 @ f.py:3",
+                _ => "aten::view(self=%5, size=[2, 2]) -> %2:float32[2,2]&5 @ f.py:3",
+            };
+            let text = format!("moonlet log 1\nrank {k} of 2\n{x}input w %1:float32[2,2]&1 at [{},0]\n{given}
+begin 0 {RIGHT_COPY} group 0 [0,1] @ f.py:2\nwaited 0\n{own}
+aten::mul(self=%2, other=%1) -> %3:float32[2,2]&2 @ f.py:4
+begin 1 c10d::_allgather_base_(output_tensor=%4:float32[4,2]&3, input_tensor=%3) group 0 [0,1] @ f.py:5\nwaited 1\nresult %4\nfinished\n", 2 * k);
+            (k.to_string(), text)
+        };
+        told(SYSTEM, &[log(0), log(1)]).starts_with("matches")
+    }
+
+    const RIGHT_COPY: &str = "c10d::broadcast_(tensors=[%5], root_rank=0, root_tensor=0, config=none)";
+}

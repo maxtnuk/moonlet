@@ -34,9 +34,9 @@ impl<'a> Run<'a> {
             let missing: Vec<(bool, String)> = (0..self.program.exchanges.len()).filter(|k| !rank.done.contains(k) && self.program.exchanges[*k].groups[r].len() > 1).map(|k| {
                 let x = &self.program.exchanges[k];
                 // a program can do the same with messages that the system does not have
-                (!wrong && !self.guessed && !rank.has_other_messages(), format!("never does {}: {} of {}", x.line, x.moves.name(), x.reads))
+                (!wrong && !self.guessed && !rank.has_other_messages() && !rank.handed, format!("never does {}: {} of {}", x.line, x.moves.name(), x.reads))
             }).collect();
-            let (results, unpaired) = (rank.results, unpaired(self.program.names_of(r, |n| rank.given.contains_key(n)), rank.given.keys().filter(|n| !self.program.loads.contains_key(*n) || !self.program.loaded(n, r).is_empty())));
+            let (results, unpaired) = (rank.results, unpaired(self.program.names_of(r, |n| rank.given.contains_key(n) || rank.received.contains(n)), rank.given.keys().chain(rank.received.iter().filter(|n| !rank.given.contains_key(*n))).filter(|n| !self.program.loads.contains_key(*n) || !self.program.loaded(n, r).is_empty())));
             // it says why the rest is not understood
             if let Some(text) = unpaired {
                 self.say(false, r, "", text);
