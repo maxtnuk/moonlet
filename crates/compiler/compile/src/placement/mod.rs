@@ -52,7 +52,8 @@ pub enum LineKind {
 pub struct InTurn {
     pub axis: Ident,
     pub pieces: usize,
-    /// How many pieces can begin before one is over, if they are rounds of a loop. `None` if the line does not say it, and then the rounds do not overlap.
+    /// How many pieces can begin before one is over, if they are rounds of a loop. 0 if they are not to
+    /// overlap. `None` if the line does not say it: they do not overlap either, but a warning says so.
     pub ahead: Option<usize>,
 }
 

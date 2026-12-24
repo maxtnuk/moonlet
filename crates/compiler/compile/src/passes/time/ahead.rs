@@ -4,6 +4,7 @@
 //! ```text
 //! warning: the rounds of tok do not overlap, so nothing is computed while a round communicates
 //!   help: write time: tok:32 ahead=2, because a round communicates 2 times in a row. Then up to 152 MiB of hbm are used, and not 136 MiB
+//!   help: if they are not to overlap, write time: tok:32 ahead=0, and nothing is said
 //! ```
 
 use super::Made;
@@ -19,9 +20,13 @@ use moonlet_utils::text::{join, size};
 pub(super) fn said(loops: bool, asked: &InTurn, made: &Made, with: impl Fn(usize) -> Result<Option<Made>, Vec<Mistake>>) -> Result<Option<Problem>, Vec<Mistake>> {
     let say = |message: String| Problem::error(Pos::NONE, message);
     let row = in_a_row(made);
+    let written = |n: usize| InTurn { ahead: Some(n), ..asked.clone() };
+    let not = format!("if they are not to overlap, write {}, and nothing is said", written(0));
     match asked.ahead {
         None if !loops || row == 0 => Ok(None),
         Some(n) if !loops => Ok(Some(say(format!("ahead={n} changes nothing, because the pieces are written out")).help("only the rounds of a loop need it: moonlet compile --loops"))),
+        // that is so without communication too
+        Some(0) => Ok(None),
         Some(n) if row == 0 => Ok(Some(say(format!("ahead={n} changes nothing, because no round communicates")))),
         Some(_) => Ok(None),
         None => {
@@ -30,16 +35,15 @@ pub(super) fn said(loops: bool, asked: &InTurn, made: &Made, with: impl Fn(usize
             let now = peaks(&made.system).unwrap_or_default();
             for n in (1..=most).rev() {
                 let Some(then) = with(n)?.and_then(|m| peaks(&m.system)) else { continue };
-                let line = InTurn { ahead: Some(n), ..asked.clone() };
                 let times = if row == 1 { "once".to_string() } else { format!("{row} times in a row") };
                 let but = match n {
                     n if n == row => "",
                     n if n == most => ", and there are no more pieces",
                     _ => ", and more does not fit into the memory",
                 };
-                return Ok(Some(say(message).help(format!("write {line}, because a round communicates {times}{but}{}", more(&now, &then)))));
+                return Ok(Some(say(message).help(format!("write {}, because a round communicates {times}{but}{}", written(n), more(&now, &then))).help(not)));
             }
-            Ok(Some(say(message).help("there is not enough memory for rounds that overlap. With more pieces, each of them needs less")))
+            Ok(Some(say(message).help("there is not enough memory for rounds that overlap. With more pieces, each of them needs less").help(not)))
         }
     }
 }

@@ -21,13 +21,7 @@ place model on G:
 --- as many at a time as there are
 place model on G:
   time: tok:4 ahead=4
-#       ^ ahead=4 is not possible: of 4 pieces, 1 to 3 can begin before another one is over
-
---- none ahead
-place model on G:
-  time: tok:4 ahead=0
-#                   ^ ahead has to be at least 1
-#                   help: leave it out if a piece begins when the one before it is over
+#       ^ ahead=4 is not possible: of 4 pieces, at most 3 can begin before another one is over
 
 --- not how many ahead
 place model on G:

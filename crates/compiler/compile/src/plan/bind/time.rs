@@ -31,8 +31,8 @@ impl Binder<'_> {
         }
         if pieces == 1 {
             self.warn(axis.pos, format!("one piece is all of {axis}, so this changes nothing"));
-        } else if let Some(n) = ahead.filter(|n| !(1..pieces).contains(n)) {
-            return self.fail(axis.pos, format!("ahead={n} is not possible: of {pieces} pieces, 1 to {} can begin before another one is over", pieces - 1), "");
+        } else if let Some(n) = ahead.filter(|n| *n >= pieces) {
+            return self.fail(axis.pos, format!("ahead={n} is not possible: of {pieces} pieces, at most {} can begin before another one is over", pieces - 1), "");
         }
         Ok(())
     }
