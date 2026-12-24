@@ -296,6 +296,14 @@ fn graph_joins_members_without_a_switch() {
     assert_eq!(boards.elements.len(), 6 + 3);
 }
 
+/// One line for a star: that chip 2 is also joined with itself changes nothing.
+#[test]
+fn a_star_of_edges() {
+    let g = Topology::parse("x", "level chip device\nlevel node = chip × 4  pcie bw=64\nedge chip[c] — chip[2]  nvlink bw=900\n").unwrap().graph().unwrap();
+    let fast: Vec<_> = g.edges.iter().filter(|e| e.level.is_none()).map(|e| format!("{}-{}", e.a, e.b)).collect();
+    assert_eq!(fast, ["chip[0]-chip[2]", "chip[1]-chip[2]", "chip[2]-chip[2]", "chip[3]-chip[2]"]);
+}
+
 #[test_case("insert h = chip × 2 in x\n", "x is joined without a switch (ring), and a level cannot be inserted into it yet"; "insert")]
 #[test_case("level x[1] = chip × 4  l bw=1\n", "x is joined without a switch, and a group of it cannot be different yet"; "override")]
 #[test_case("edge chip[0, 0] — chip[0, 1]  m bw=1  replace y\n", "joins devices with m, the links of level y that are replaced"; "edge of the same kind")]
@@ -318,6 +326,9 @@ fn shapes_that_are_refused(more: &str, why: &str) {
 #[test_case(&after_two("level pod = node × 2  ib\nedge chip[1] — chip[0]  nvlink"), 0, "chip needs 2 numbers, the outermost first, and chip[1] has 1: the last one is chip[1,3]"; "an edge with too few numbers")]
 #[test_case(&after_two("edge chip[n, 0] — chip[n, 1]  nvlink"), 0, "chip needs 1 number, the outermost first, and chip[n, 0] has 2: the last"; "an edge with too many numbers")]
 #[test_case(&after_two("edge chip[c] — chip[9/2]  nvlink"), 0, "there is no chip[9/2]: the last one is chip[3]"; "an edge to a number that is not there")]
+#[test_case(&after_two("edge chip[0] — chip[0]  nvlink"), 0, "it only joins chip[0] with itself: edge chip[0] — chip[0]  nvlink"; "an edge from a device to itself")]
+#[test_case(&after_two("edge chip[c] — chip[c]  nvlink"), 0, "it only joins chip[0] with itself: edge chip[c] — chip[c]  nvlink"; "an edge from every device to itself")]
+#[test_case(&after_two("element nic[0..1] nic\nedge nic[1] — nic[1]  ib"), 0, "it only joins nic[1] with itself"; "an edge from an element to itself")]
 #[test_case(&after_two("element nic[0..1] nic\nedge chip[0] — nic[1]  pcie\nedge nic[0/0] — chip[0]  pcie"), 5, "division by 0"; "a division by 0")]
 #[test_case(&after_two("element nic[c] nic\nedge chip[c] — nic[c] pcie replace pod"), 0, "no level pod"; "replace of an unknown level")]
 #[test_case(&after_two("element nic[c] nic\nelement nic[0..1] nic"), 0, "element nic[0] appears twice"; "an element twice")]

@@ -337,6 +337,10 @@ impl Topology {
             if new.len() == before {
                 return Err(TopologyError::line("connects no elements", l));
             }
+            // `chip[c] — chip[2]` is a star around chip 2, and only one of its links leads back
+            if new[before..].iter().all(|e| e.a == e.b) {
+                return Err(TopologyError::line(format!("it only joins {} with itself", new[before].a), l));
+            }
             if let Some(r) = &l.replace {
                 if !tree.levels.iter().any(|x| x.name == *r) {
                     return Err(TopologyError::NoLevel { level: r.clone(), line: l.to_string() });
