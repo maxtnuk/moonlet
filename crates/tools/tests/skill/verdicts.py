@@ -1,0 +1,112 @@
+"""What check.py says of right and wrong models: python verdicts.py <check.py> <moonlet>. It ends with 1 if it says something else."""
+
+import argparse
+import contextlib
+import io
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(sys.argv[1]).resolve().parent))
+
+import torch
+from check import check
+
+HEAD = "import math\nimport torch\nfrom torch import nn\n"
+
+# what it is about, example.py, the model, the exit code, and what is said
+CASES = [
+    (
+        "an eps that is wrong shows only in small numbers",
+        "def example(): return nn.LayerNorm(64, eps=1e-6, elementwise_affine=False), torch.randn(4, 64)\nnames = {'input': 'x'}",
+        "f(x : {t:4, h:64}):\n  return rmsnorm(x - sum(x, over=h) / size(h), over=h, eps=1e-5)\n",
+        1,
+        "Only small numbers show it",
+    ),
+    (
+        "one huge cell is no measure for the others",
+        "def f(x, m): return (x * 2).masked_fill(m.bool(), -1e9)\ndef example(): return f, (torch.randn(4, 6), torch.eye(4, 6).int())",
+        "f(x : {t:4, h:6}, m : {t, h} i32):\n  on = convert(m, to=f32)\n  return x * 3 * (1 - on) - on * 1e9\n",
+        1,
+        "DIFFERENT",
+    ),
+    (
+        "the same numbers twice prove nothing",
+        "def f(k, v): return k.exp() * v\ndef example():\n    x = torch.randn(4, 6)\n    return f, (x, x.clone())",
+        "f(k : {t:4, h:6}, v : {t, h}):\n  return exp(v) * k\n",
+        0,
+        "open: k and v have the same numbers",
+    ),
+    (
+        "random numbers, though these do not matter",
+        "def f(x): return x if torch.rand(()) > 2 else x * 2\ndef example(): return f, torch.randn(4, 6)",
+        "f(x : {t:4, h:6}):\n  return x * 2\n",
+        2,
+        "the module draws random numbers",
+    ),
+    (
+        "a rougher element type",
+        "def example(): return (lambda x: x * 2), torch.randn(4, 6)",
+        "f(x : {t:4, h:6}):\n  return convert(x * 2.02, to=bf16)\n",
+        2,
+        "cannot be compared as exactly",
+    ),
+    (
+        "a cache that the model does not return",
+        "def f(x, kc): kc[1] = x[0]; return x * 2\ndef example(): return f, (torch.randn(4, 6), torch.randn(3, 6))",
+        "f(x : {t:4, h:6}):\n  return x * 2\n",
+        0,
+        "open: not compared: kc, which the module changes in place",
+    ),
+    (
+        "another order of the axes",
+        "def f(x, w): return x @ w\ndef example(): return f, (torch.randn(4, 6), torch.randn(6, 3))",
+        "f(x : {t:4, h:6}, w : {h, o:3}):\n  return w *[h] x\n",
+        0,
+        "open: f has the axes in the order o, t, and the module returns t, o",
+    ),
+    (
+        "a tensor that is read entry by entry, and a number of Python",
+        "def f(x, start): return x.cumsum(1) + start\ndef example(): return f, (torch.randn(4, 4), 3)\nnames = {'x': 'x[h, t]'}\nresults = ['h, t']",
+        "add(s, x):\n  return s + x, s + x\n\nf(x : {t:4, h:4}, start : {} i32):\n"
+        "  s, all = repeat add over t (x[t=0] * 0 ; x)\n  return all + convert(start, to=f32)\n",
+        0,
+        "x_l0 and x_l1 exchanged: noticed",
+    ),
+    (
+        "equal cells at the edge of a topk",
+        "def f(x): return x.round().topk(2, -1).indices\ndef example(): return f, torch.randn(9, 9)",
+        "f(x : {t:9, h:9}):\n  v, i = topk(x, over=h, k=b:2)\n  return i\n",
+        1,
+        "Look at this first: a topk of the module had equal cells",
+    ),
+]
+
+
+def main():
+    torch.set_num_threads(1)
+    wrong = 0
+    for about, example, model, code, says in CASES:
+        with tempfile.TemporaryDirectory(prefix="moonlet-verdicts-") as folder:
+            d = Path(folder)
+            (d / "example.py").write_text(HEAD + example + "\n")
+            (d / "m.logical.moonlet").write_text(model)
+            (d / "work").mkdir()
+            a = argparse.Namespace(example_file=str(d / "example.py"), model=str(d / "m.logical.moonlet"), function="f", example="example")
+            a.seeds, a.moonlet, a.device_program = [0, 1], sys.argv[2], []
+            printed = io.StringIO()
+            with contextlib.redirect_stdout(printed):
+                try:
+                    got = check(a, d / "work")
+                except Exception as e:  # check.py prints it and ends with 2
+                    got = 2
+                    print(e)
+            if got != code or says not in printed.getvalue():
+                wrong += 1
+                print(f"---- {about}: {got}, and not {code} with {says!r}\n{printed.getvalue()}")
+    print(f"{len(CASES) - wrong} of {len(CASES)} are right")
+    return 1 if wrong else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

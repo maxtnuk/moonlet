@@ -44,7 +44,7 @@ mlp(x : {tok:6, hidden:4}, gate : {ffn:16, hidden}, up : {ffn, hidden}, down : {
 - `nn.Linear` keeps its weight as {out, in}, so `gate` is `{ffn, hidden}`.
 - Copy the numbers of your code, such as the `eps` of a norm: `rmsnorm(x, over=hidden, eps=1e-6) * w`, where `w` is its weight. Without `eps`, it is 1e-5.
 
-[Models](../crates/frontend/logical/README.md) has all operations.
+[Models](../crates/frontend/logical/README.md) has all operations. For a longer module, there is [a skill](../skills/pytorch-to-moonlet/SKILL.md), for an agent or for you: PyTorch and the same as a model in pairs, and a script that compares both on random numbers.
 
 The model is what your code is measured by, so compare it with the layer on one device first. [`mlp.py`](../examples/llama-mlp/mlp.py) has written the weights and an input of the undivided layer to `inputs/`, and its result to `expected.npy`. Moonlet can run the model with the same inputs, on a topology with one chip:
 

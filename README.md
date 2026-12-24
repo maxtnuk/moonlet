@@ -59,6 +59,7 @@ Without installing, write `cargo run -q --bin moonlet --` in place of `moonlet`.
 | You want to | Read |
 |---|---|
 | know if your PyTorch code for several devices is right | [Checking your PyTorch code](docs/pytorch.md) |
+| write a PyTorch module as a model, or let an agent do it | [The skill `pytorch-to-moonlet`](skills/pytorch-to-moonlet/SKILL.md) |
 | decide how to divide a new model, and see what that costs | [Getting started](docs/getting-started.md) |
 | understand a plan, and the messages of `check`, `show` and `why` | [Reading the IR](docs/reading-the-ir.md) |
 | run a plan on this computer, with one process for each device | [Running](docs/running.md) |
