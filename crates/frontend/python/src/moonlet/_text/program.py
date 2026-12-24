@@ -7,7 +7,7 @@ from functools import cached_property
 from pathlib import Path
 
 from .. import _native
-from ..errors import ModelError, Place, Problem
+from ..errors import ModelError, Place, Problem, help_text
 from .components import Document
 from .page import Page
 from .render import render
@@ -67,8 +67,9 @@ class Model:
     def _calls(self, all: list[tuple[str, _native.Place | None]]) -> tuple[tuple[str, Place | None], ...]:
         return tuple((name, self._place(at)) for name, at in all)
 
-    def note(self, g: _native.Gathered) -> Problem:
-        help = (f"to write it in the placement: {g.line}",) if g.line else ()
+    def note(self, g: _native.Gathered, line: str | None) -> Problem:
+        """`line` is that of the placement which does the same."""
+        help = (f"to write it in the placement: {line}",) if line else ()
         return Problem(f"note: {g.message}", self._place(g.place), help, self._calls(g.calls))
 
     def problem(self, p: _native.Problem) -> Problem:
@@ -79,5 +80,5 @@ class Model:
             help = re.sub(r"(\w+) : (\{.*?\}) (\w+)", r"\1: \2 @ \3", help)
             return re.sub(r"write a number in the dim line of (\w+)", r"give build a number for \1", help)
 
-        help = tuple(map(words, p.help))
+        help = tuple(help_text(h, words=words) for h in p.help)
         return Problem(p.message, self._place(p.place), help, self._calls(p.calls), warning=p.warning)

@@ -12,7 +12,7 @@ use crate::placement::InTurn;
 use moonlet::ops::Kind;
 use moonlet::verify::{Peak, Rule};
 use moonlet::{Placed, System};
-use moonlet_logical::{Pos, Problem};
+use moonlet_logical::{Help, Pos, Problem};
 use moonlet_utils::text::{join, size};
 
 /// `None` if there is nothing to say. `with` makes the same plan with another number.
@@ -20,7 +20,7 @@ pub(super) fn said(loops: bool, asked: &InTurn, made: &Made, with: impl Fn(usize
     let say = |message: String| Problem::error(Pos::NONE, message);
     let row = in_a_row(made);
     let written = |n: usize| InTurn { ahead: Some(n), ..asked.clone() };
-    let not = format!("if they are not to overlap, write {}, and nothing is said", written(0));
+    let not = Help::from("if they are not to overlap, write ").with(&written(0)).with(", and nothing is said");
     match asked.ahead {
         None if !loops || row == 0 => Ok(None),
         Some(n) if !loops => Ok(Some(say(format!("ahead={n} changes nothing, because the pieces are written out")).help("only the rounds of a loop need it: moonlet compile --loops"))),
@@ -40,7 +40,7 @@ pub(super) fn said(loops: bool, asked: &InTurn, made: &Made, with: impl Fn(usize
                     n if n == most => ", and there are no more pieces",
                     _ => ", and more does not fit into the memory",
                 };
-                return Ok(Some(say(message).help(format!("write {}, because a round communicates {times}{but}{}", written(n), more(&now, &then))).help(not)));
+                return Ok(Some(say(message).help(Help::from("write ").with(&written(n)).with(format!(", because a round communicates {times}{but}{}", more(&now, &then)))).help(not)));
             }
             Ok(Some(say(message).help("there is not enough memory for rounds that overlap. With more pieces, each of them needs less").help(not)))
         }

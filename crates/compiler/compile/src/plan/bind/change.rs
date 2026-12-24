@@ -41,7 +41,7 @@ impl<'a> Binder<'a> {
                     let name = &found[0].1.axes.iter().find(|(a, _)| a == axis.as_str()).expect("it was looked for above").0;
                     let id = self.axis(name, size).or_else(|p| self.fail(axis.pos, p.message, ""))?;
                     if self.layer_axes.contains(&id) {
-                        return self.fail(axis.pos, "layers cannot be divided for one value only", &format!("write a line that divides {axis} everywhere"));
+                        return self.fail(axis.pos, "layers cannot be divided for one value only", format!("write a line that divides {axis} everywhere"));
                     }
                     let share = Share { axis: id, size: self.find_size(id, axis.pos)?, pieces: None, pos: axis.pos };
                     let d = self.give(vec![share], over, *devices, levels)?.remove(0);

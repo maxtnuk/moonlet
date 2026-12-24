@@ -3,7 +3,7 @@
 import ast
 import difflib
 import os
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
 __all__ = ["ModelError", "Place", "Problem"]
@@ -44,6 +44,16 @@ class Place:
         text = self.text.replace("\t", " ")
         indent = len(text) - len(text.lstrip())
         return f"  | {text[indent:]}\n  | {' ' * (self.column - 1 - indent)}{'^' * max(1, self.end - self.column)}\n"
+
+
+def in_file(before: str, after: str) -> str:
+    """A line of a placement: `("k →", "whole")` → `k → whole`, `("node,chip", "ffn")` → `node,chip: ffn`"""
+    return f"{before}{'' if before.endswith('→') else ':'} {after}"
+
+
+def help_text(help: Iterable[str | tuple[str, str]], line: Callable[[str, str], str] = in_file, words: Callable[[str], str] = str) -> str:
+    """The parts of a help. The pairs in it are lines of a placement."""
+    return "".join(words(part) if isinstance(part, str) else line(*part) for part in help)
 
 
 def shown(file: str) -> str:

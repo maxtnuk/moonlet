@@ -111,7 +111,8 @@ def compile(placement: Placement, *, compare: bool = True) -> System:
     problems = (*at_code, *map(devices.problem, on_devices), *map(placed.problem, in_placement))
     if text is None:
         raise ModelError(p for p in problems if not p.warning)
-    return System(text, problems, tuple(Gathered.of(g, model.note(g)) for g in gathers), model.name, tuple(names))
+    noted = [(g, placed.line(*g.line) if g.line else None) for g in gathers]
+    return System(text, problems, tuple(Gathered.of(g, line, model.note(g, line)) for g, line in noted), model.name, tuple(names))
 
 
 def rows(lines: Lines) -> dict[str, tuple[str, ...]]:

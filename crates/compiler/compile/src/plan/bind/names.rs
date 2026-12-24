@@ -1,11 +1,12 @@
 use super::made::instead;
 use super::Binder;
 use crate::error::Res;
-use crate::placement::{InputAxis, LevelRef, ValueRef, TIME};
+use crate::placement::{InputAxis, LevelRef, LineKind, ValueRef, What, TIME};
 use crate::plan::results::called;
 use crate::plan::table::{AxisId, FunctionId, LevelId, ValueId};
 use moonlet_logical::flat::{LineName, Value};
-use moonlet_logical::{near, Ident, Pos};
+use moonlet_logical::{near, Help, Ident, Pos, Words};
+use moonlet_utils::text::join;
 use std::collections::BTreeSet;
 
 impl<'a> Binder<'a> {
@@ -17,10 +18,10 @@ impl<'a> Binder<'a> {
         let made = self.reached.iter().flat_map(|f| &f.steps).flat_map(|s| &s.outputs).any(|v| v.axes.iter().any(|(x, _)| x == a.as_str()));
         if made {
             let help = instead(&self.reached, function, a.as_str(), |x| self.axis_ids.contains_key(x)).unwrap_or("computed values are divided like the inputs they are made of".to_string());
-            return self.fail(a.pos, format!("no input of {function} has the axis {a}"), &help);
+            return self.fail(a.pos, format!("no input of {function} has the axis {a}"), help);
         }
         let help = near(a.as_str(), self.axis_ids.keys().copied()).map_or(String::new(), |n| format!("did you mean {n}?"));
-        self.fail(a.pos, format!("there is no axis {a} in {function}"), &help)
+        self.fail(a.pos, format!("there is no axis {a} in {function}"), help)
     }
 
     pub(super) fn find_size(&mut self, a: AxisId, pos: Pos) -> Res<usize> {
@@ -32,7 +33,7 @@ impl<'a> Binder<'a> {
             Some(n) => Ok(n),
             None => {
                 let name = self.plan.axes[a].name.clone();
-                self.fail(pos, format!("the size of {name} is not known, so it cannot be divided"), &format!("write dim {name}:<number> in the logical file"))
+                self.fail(pos, format!("the size of {name} is not known, so it cannot be divided"), format!("write dim {name}:<number> in the logical file"))
             }
         }
     }
@@ -42,12 +43,12 @@ impl<'a> Binder<'a> {
             let all: Vec<_> = self.plan.levels.iter().map(|l| format!("{} ({})", l.name, l.count)).collect();
             let whole = self.topology.levels.last().is_some_and(|x| x.name == l.name);
             let help = match near(l.name.as_str(), self.plan.levels.iter().map(|l| l.name.as_str())) {
-                _ if whole => format!("there is only one {}: it is all of the devices", l.name),
-                Some(n) => format!("did you mean {n}?"),
-                None if l.name.as_str() == TIME => format!("to compute an axis in pieces, one after the other, say how many: {TIME}: tok:8"),
-                None => String::new(),
+                _ if whole => format!("there is only one {}: it is all of the devices", l.name).into(),
+                Some(n) => format!("did you mean {n}?").into(),
+                None if l.name.as_str() == TIME => Help::from("to compute an axis in pieces, one after the other, say how many: ").with(Words::line(TIME, format!("{}:8", self.divides(l).map_or("tok", |a| a.as_str())))),
+                None => Help::default(),
             };
-            return self.fail(l.pos, format!("the topology has no level {} to divide something over. It has {}", l.name, all.join(", ")), &help);
+            return self.fail(l.pos, format!("the topology has no level {} to divide something over. It has {}", l.name, all.join(", ")), help);
         };
         // `level node[1] = chip × 4` changes how many chips there are
         if let Some(o) = self.topology.overrides.iter().find(|o| o.sub == l.name && o.count != self.plan.levels[id].count) {
@@ -55,6 +56,14 @@ impl<'a> Binder<'a> {
             return self.fail(l.pos, format!("not every {name} has the same number of {}: {name}[{index}] is different", l.name), "nothing can be divided over such a level yet");
         }
         Ok(id)
+    }
+
+    /// The only axis that the line with this level divides.
+    fn divides(&self, l: &LevelRef) -> Option<&'a Ident> {
+        self.placement.lines.iter().find_map(|line| match &line.kind {
+            LineKind::Divide { levels, what: What::Axis(a) } if levels.iter().any(|o| std::ptr::eq(o, l)) => Some(a),
+            _ => None,
+        })
     }
 
     /// And how many devices they distinguish.
@@ -66,7 +75,9 @@ impl<'a> Binder<'a> {
             if a == b || found[..k].contains(&found[k]) {
                 return self.fail(all[k].pos, format!("the level {b} is there twice"), "");
             }
-            return self.fail(all[k].pos, format!("{b} is outside of {a}, so it has to come first"), "to number the pieces in another order, add a line such as kv → (chip·node)");
+            let order = |axis| Words::line(format!("{axis} →"), format!("({})", join(all, "·")));
+            let help = self.divides(&all[k]).map_or(Help::default(), |a| Help::from("to number the pieces in another order, add a line such as ").with(order(a)));
+            return self.fail(all[k].pos, format!("{b} is outside of {a}, so it has to come first"), help);
         }
         match found.iter().try_fold(1usize, |n, l| n.checked_mul(self.plan.levels[*l].count)) {
             Some(n) => Ok((found, n)),
@@ -120,7 +131,11 @@ impl<'a> Binder<'a> {
             return Ok(found);
         }
         if self.axis_ids.contains_key(path.as_str()) {
-            return self.fail(pos, format!("{path} is an axis, and → whole or → <level>: <axis> is about a value"), &format!("a line such as chip: {path} divides an axis in all values, and {path} → (chip·node) says how its pieces are numbered"));
+            let names: Vec<&str> = self.plan.levels.iter().map(|l| l.name.as_str()).collect();
+            let inner = names[names.len() - 1];
+            let help = Help::from("a line such as ").with(Words::line(inner, path.as_str())).with(" divides an axis in all values");
+            let help = if let [.., outer, inner] = names[..] { help.with(", and ").with(Words::line(format!("{path} →"), format!("({inner}·{outer})"))).with(" says how its pieces are numbered") } else { help };
+            return self.fail(pos, format!("{path} is an axis, and → whole or → <level>: <axis> is about a value"), help);
         }
         let last = v.0.last().map_or("", |n| n.as_str());
         let same: Vec<&str> = others.iter().map(|o| o.as_str()).filter(|o| o.rsplit('.').next() == Some(last)).collect();
@@ -129,7 +144,7 @@ impl<'a> Binder<'a> {
             Some(n) => format!("did you mean {n}?"),
             None => format!("a line can name an input of {placed}, or what a line of the model makes: k, or attention.k in a function that is called"),
         };
-        self.fail(pos, format!("{placed} has no value {path}"), &help)
+        self.fail(pos, format!("{placed} has no value {path}"), help)
     }
 
     /// A name that means different values cannot say which of them is changed.

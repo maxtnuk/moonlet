@@ -31,13 +31,14 @@ class Gathered:
     repeated: bool
     """Every layer of a `repeat` does this."""
     line: str | None
-    """What to write in the placement to say the same. `None` if no line can say it."""
+    """What to write in the placement to say the same: `"x ->": "whole"` for a dictionary, and `x → whole` for a text. `None` if no line
+    can say it."""
     note: Problem = field(repr=False)
     """The same in words, at the step that needs it."""
 
     @staticmethod
-    def of(g: _native.Gathered, note: Problem) -> Gathered:
-        return Gathered(g.value, tuple(g.axes), tuple(g.levels), g.received, g.held, g.at_most, g.repeated, g.line, note)
+    def of(g: _native.Gathered, line: str | None, note: Problem) -> Gathered:
+        return Gathered(g.value, tuple(g.axes), tuple(g.levels), g.received, g.held, g.at_most, g.repeated, line, note)
 
     def __str__(self) -> str:
         return str(self.note)

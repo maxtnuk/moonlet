@@ -6,7 +6,7 @@ use crate::plan::shape::{local, Shape};
 use crate::plan::table::{AxisId, Id, LevelId, ValueId};
 use crate::plan::{Kept, Plan};
 use moonlet::{Name, ValueName};
-use moonlet_logical::Problem;
+use moonlet_logical::{Help, Problem, Words};
 use std::collections::HashMap;
 
 impl<'a> Divider<'a> {
@@ -103,9 +103,9 @@ impl Plan {
         let axis = &self.axes[k.axis].name;
         let list = |all: &[LevelId]| all.iter().map(|l| self.levels[*l].name.as_str()).collect::<Vec<_>>().join(",");
         let (problem, help) = if levels.is_empty() {
-            (format!("{axis} of {} is not divided, so there is nothing to keep", k.of), format!("divide {axis} in the inputs that {} is made from, or leave this out", k.of))
+            (format!("{axis} of {} is not divided, so there is nothing to keep", k.of), format!("divide {axis} in the inputs that {} is made from, or leave this out", k.of).into())
         } else {
-            (format!("{axis} of {} is divided over {}, and not over {}", k.of, list(&levels), list(&k.levels)), format!("write {}: {}.{axis}", list(&levels), k.of))
+            (format!("{axis} of {} is divided over {}, and not over {}", k.of, list(&levels), list(&k.levels)), Help::from("write ").with(Words::line(list(&levels), format!("{}.{axis}", k.of))))
         };
         Err(Problem::error(k.pos, problem).help(help))
     }

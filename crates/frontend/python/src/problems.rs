@@ -10,12 +10,28 @@ fn place(p: Pos, text: &str) -> Option<Place> {
     p.place(text).map(|p| (p.line, p.column, p.length))
 }
 
+/// A part of a help: a `str`, or a pair for a line of the placement, which Python writes as an entry of a dictionary.
+#[derive(Clone, IntoPyObject)]
+pub(crate) enum Words {
+    Text(String),
+    Line(String, String),
+}
+
+impl Words {
+    fn of(w: moonlet_logical::Words) -> Words {
+        match w {
+            moonlet_logical::Words::Text(s) => Words::Text(s),
+            moonlet_logical::Words::Line { before, after } => Words::Line(before, after),
+        }
+    }
+}
+
 #[pyclass(frozen, get_all, module = "moonlet._native")]
 pub(crate) struct Problem {
     warning: bool,
     message: String,
     place: Option<Place>,
-    help: Vec<String>,
+    help: Vec<Vec<Words>>,
     /// The calls that led here, innermost first: the function called, and where.
     calls: Vec<(String, Option<Place>)>,
     /// If the mistake is in the model: the lines of the placement that divide what is computed there.
@@ -37,7 +53,7 @@ pub(crate) struct Gathered {
     held: u64,
     at_most: bool,
     repeated: bool,
-    line: Option<String>,
+    line: Option<Words>,
 }
 
 impl Problem {
@@ -52,7 +68,7 @@ impl Problem {
             warning: p.warning,
             message: p.message,
             place: place(p.pos, text),
-            help: p.help,
+            help: p.help.into_iter().map(|h| h.0.into_iter().map(Words::of).collect()).collect(),
             calls: p.calls.into_iter().map(|(function, at)| (function, place(at, text))).collect(),
             divided: vec![],
         }
@@ -99,7 +115,7 @@ impl Gathered {
             held: g.held,
             at_most: g.at_most,
             repeated: g.repeated,
-            line: g.line,
+            line: g.line.as_ref().map(|l| Words::of(l.into())),
         }
     }
 }

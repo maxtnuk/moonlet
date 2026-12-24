@@ -55,7 +55,7 @@ fn what_a_device_has(model: &str, lines: &str, name: &str) -> String {
 fn axes_that_only_results_have(model: &str, axis: &str) -> String {
     let cx = Context::new(format!("place f on G:\n  chip: {axis}\n").parse().unwrap(), topology(TOPOLOGY));
     let Err(Failure::Problems { problems, .. }) = Pipeline::standard().run(&cx, flat(model), None) else { panic!("it is compiled") };
-    problems.iter().map(|p| format!("{}; {}", p.problem.message, p.problem.help.join(", "))).collect()
+    problems.iter().map(|p| format!("{}; {}", p.problem.message, p.problem.help.iter().map(|h| h.to_string()).collect::<Vec<_>>().join(", "))).collect()
 }
 
 /// The IR has a line for each part, and none for one that nothing reads.

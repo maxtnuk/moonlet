@@ -3,7 +3,7 @@ use crate::error::Res;
 use crate::placement::{LevelRef, LineKind};
 use crate::plan::table::{AxisId, DigitId, FunctionId, LevelId, ValueId};
 use crate::plan::{DigitInfo, Division, Layers, Plan};
-use moonlet_logical::{Ident, Pos};
+use moonlet_logical::{Help, Ident, Pos, Words};
 use moonlet_utils::text::join;
 use std::collections::BTreeSet;
 
@@ -90,10 +90,10 @@ impl Binder<'_> {
         let of = |plan: &Plan, digits: &[DigitId]| digits.iter().map(|d| level(plan, *d)).collect::<BTreeSet<LevelId>>();
         let fits = |plan: &Plan, digits: &[DigitId]| of(plan, digits) == want.iter().copied().collect();
         if have.is_empty() {
-            return self.fail(axis.pos, format!("no line divides {axis}"), &{
+            return self.fail(axis.pos, format!("no line divides {axis}"), {
                 let mut outer_first: Vec<_> = want.iter().zip(levels).collect();
                 outer_first.sort_by_key(|(id, _)| **id);
-                format!("add a line such as {}: {axis}", outer_first.iter().map(|(_, l)| l.name.as_str()).collect::<Vec<_>>().join(","))
+                Help::from("add a line such as ").with(Words::line(join(outer_first.iter().map(|(_, l)| *l), ","), axis.as_str()))
             });
         }
         if !have.iter().any(|d| fits(&self.plan, d)) {
@@ -118,7 +118,7 @@ impl Binder<'_> {
 
     /// Two axes of one value cannot be divided over the same devices, and nothing can be divided over what tells layers apart.
     pub(super) fn clashes(&mut self) {
-        let mut found: Vec<(Pos, String, String)> = vec![];
+        let mut found: Vec<(Pos, String, Help)> = vec![];
         let mut seen: BTreeSet<(AxisId, AxisId)> = BTreeSet::new();
         let shared = |a: &[DigitId], b: &[DigitId]| a.iter().any(|d| b.contains(d));
         let at = |axis: AxisId, input: Option<ValueId>| {
@@ -126,11 +126,15 @@ impl Binder<'_> {
             of(input).filter(|_| input.is_some()).or(of(None)).unwrap_or_default()
         };
         let name = |a: AxisId| self.plan.axes[a].name.as_str();
+        let levels = |a: AxisId, b: AxisId| {
+            let all: BTreeSet<LevelId> = self.divided.iter().filter(|d| d.axis == a || d.axis == b).flat_map(|d| d.levels.iter().copied()).collect();
+            join(self.plan.level_refs(&all.into_iter().collect::<Vec<_>>()), ",")
+        };
         if let Some(l) = &self.plan.layers {
             for d in self.divided.iter().filter(|d| d.axis != l.axis && shared(&self.digits_of(d), &l.digits)) {
                 let pos = if d.pos.byte() > at(l.axis, None).byte() { d.pos } else { at(l.axis, None) };
                 let message = format!("{} is divided over the same devices as the layers of {}", name(d.axis), name(l.axis));
-                found.push((pos, message, "every layer is only on some of these devices, so they cannot hold pieces of the same value".to_string()));
+                found.push((pos, message, "every layer is only on some of these devices, so they cannot hold pieces of the same value".into()));
             }
         }
         let first = FunctionId::FIRST;
@@ -146,13 +150,13 @@ impl Binder<'_> {
                         let input = (f == first).then_some(id);
                         let (earlier, later) = if at(a, input).byte() > at(b, input).byte() { (b, a) } else { (a, b) };
                         let message = format!("{} has the axes {} and {}, and both are divided over the same devices", v.path, name(earlier), name(later));
-                        found.push((at(later, input), message, format!("divide the devices among them, as in chip: ({} · {})", name(earlier), name(later))));
+                        found.push((at(later, input), message, Help::from("divide the devices among them, as in ").with(Words::line(levels(earlier, later), format!("({} · {})", name(earlier), name(later))))));
                     }
                 }
             }
         }
         for (pos, message, help) in found {
-            let _: Res<()> = self.fail(pos, message, &help);
+            let _: Res<()> = self.fail(pos, message, help);
         }
     }
 }

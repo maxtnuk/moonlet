@@ -6,7 +6,7 @@ mod sizes;
 
 use moonlet::Name;
 use moonlet_logical::syntax::Comments;
-use moonlet_logical::{Ident, Pos};
+use moonlet_logical::{Ident, Pos, Words};
 use moonlet_utils::text::join;
 use std::fmt::{self, Display, Formatter};
 
@@ -131,21 +131,35 @@ impl Display for Placement {
     }
 }
 
+impl From<&LineKind> for Words {
+    fn from(line: &LineKind) -> Words {
+        match line {
+            LineKind::Divide { levels, what } => Words::line(join(levels, ","), what.to_string()),
+            LineKind::Order { axis, levels } => Words::line(format!("{axis} →"), format!("({})", join(levels, "·"))),
+            LineKind::Change { values, to: Target::Whole } => Words::line(format!("{} →", join(values, ", ")), "whole"),
+            LineKind::Change { values, to: Target::Over { levels, axis } } => {
+                Words::line(format!("{} → {}", join(values, ", "), join(levels, ",")), axis.as_ref().map_or("whole", |a| a.as_str()))
+            }
+            LineKind::Time(t) => t.into(),
+        }
+    }
+}
+
+impl From<&InTurn> for Words {
+    fn from(t: &InTurn) -> Words {
+        Words::line(TIME, format!("{}:{}{}", t.axis, t.pieces, t.ahead.map_or(String::new(), |n| format!(" {AHEAD}={n}"))))
+    }
+}
+
 impl Display for LineKind {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
-        match self {
-            LineKind::Divide { levels, what } => write!(f, "{}: {what}", join(levels, ",")),
-            LineKind::Order { axis, levels } => write!(f, "{axis} → ({})", join(levels, "·")),
-            LineKind::Change { values, to } => write!(f, "{} → {to}", join(values, ", ")),
-            LineKind::Time(t) => t.fmt(f),
-        }
+        Words::from(self).fmt(f)
     }
 }
 
 impl Display for InTurn {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
-        write!(f, "{TIME}: {}:{}", self.axis, self.pieces)?;
-        self.ahead.map_or(Ok(()), |n| write!(f, " {AHEAD}={n}"))
+        Words::from(self).fmt(f)
     }
 }
 

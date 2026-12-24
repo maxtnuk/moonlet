@@ -7,7 +7,7 @@ use moonlet::topology::Bandwidth;
 use moonlet::verify::SystemFinding;
 use moonlet::Name;
 use moonlet_logical::flat::Site;
-use moonlet_logical::{Pos, Problem};
+use moonlet_logical::{Help, Pos, Problem};
 use std::fmt::Write;
 use thiserror::Error;
 
@@ -41,7 +41,7 @@ impl Mistake {
         let problem = Problem { calls: site.calls.to_vec(), ..Problem::error(site.pos, message) };
         Mistake { within: if site.pos.byte().is_some() { Within::Model } else { Within::Placement }, ..problem.into() }
     }
-    pub fn help(self, help: impl Into<String>) -> Mistake {
+    pub fn help(self, help: impl Into<Help>) -> Mistake {
         Mistake { problem: self.problem.help(help), ..self }
     }
     /// One for each line in `divided`, in the order of the text.

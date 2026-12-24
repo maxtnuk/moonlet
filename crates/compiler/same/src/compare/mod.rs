@@ -299,7 +299,7 @@ impl<'a> Comparison<'a> {
         let proof = Proof { exprs: self.exprs, known: &self.known, sizes: &self.model.flat.sizes, axes: &axes };
         match proof.differ(returned.id, returned.want).or_else(other_elem) {
             Some(why) => {
-                d.problem.help.push(why);
+                d.problem.help.push(why.into());
                 Ok(d)
             }
             None => Err(Unclear::Unproven(Box::new(d))),
