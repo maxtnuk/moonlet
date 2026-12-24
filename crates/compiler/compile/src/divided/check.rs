@@ -1,5 +1,3 @@
-//! Whether the parts of a divided program fit together.
-
 use super::{Body, Divided, Gathering, Repeat, Returned, Step, TOP};
 use crate::error::IrError;
 use crate::plan::shape::{Extent, Shape};
@@ -13,7 +11,6 @@ fn good(ok: bool, what: impl FnOnce() -> String) -> Result<(), IrError> {
 }
 
 impl Divided {
-    /// Whether every number points to an entry, and all steps follow the rules.
     pub(crate) fn check(&self) -> Result<(), IrError> {
         self.plan.check()?;
         good(self.bodies.ids().eq(self.plan.functions.ids()), || "the functions differ from those of the plan".to_string())?;
@@ -70,7 +67,6 @@ impl Divided {
         good(b.sends.iter().all(fits), || format!("{name}: what is sent"))
     }
 
-    /// Asks the rules of the instruction again.
     fn check_rules(&self, b: &Body, name: &str, op: &Op, reads: &[ValueId]) -> Result<(), IrError> {
         let types: Vec<Type> = reads.iter().map(|v| self.plan.shape_type(&b.values[*v].shape)).collect();
         let done = op.transfer(&types.iter().collect::<Vec<_>>());
@@ -98,15 +94,13 @@ impl Divided {
 }
 
 impl Gathering {
-    /// Whether the value has the axes.
     fn fits(&self, shape: &Shape) -> bool {
         self.levels.iter().map(|(_, a)| a).chain(&self.trimmed).all(|a| shape.axis(*a).is_some())
     }
 }
 
 impl Body {
-    /// The axes that are gathered are whole after it and without padding, or divided by the first of their digits with the same padding.
-    /// The others stay as they are.
+    /// `{tok:8/(node·chip)}` → `{tok:8/node}`: what stays are the first digits, with the same padding.
     fn check_gathering(&self, name: &str, from: ValueId, makes: ValueId, how: &Gathering) -> Result<(), IrError> {
         good(self.values.has(from) && self.values.has(makes), || format!("{name}: a value that is gathered"))?;
         let (x, y) = (&self.values[from].shape, &self.values[makes].shape);

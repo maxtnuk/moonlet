@@ -1,22 +1,15 @@
-//! System IR → device programs.
-
 use crate::devices::Layout;
 use crate::{DeviceProgram, Error, Files, Fingerprint, Machine, DeviceLine, DeviceList, Step, DEVICES, PROGRAM, SYSTEM};
 use moonlet::{ops, Name, Placed, SystemFile};
 use moonlet::ops::{Instructions, Kind};
 use moonlet::verify::Rule;
 
-/// Splits the text of a system IR into the files of a run folder.
-///
-/// Loops over layers are written out first ([`SystemFile::unroll_layers`]). A loop that goes through the pieces of an axis is one instruction with
-/// lines inside of it, in `system.moonlet` and in the device programs.
-///
-/// An error if the text cannot be read, breaks a rule of the specification, or uses something that cannot be split yet.
+/// Splits the text of a system IR into the files of a run folder. Loops over layers are written out first ([`SystemFile::unroll_layers`]).
 pub fn split(text: &str) -> Result<Files, Error> {
     split_with(text, &ops::known())
 }
 
-/// Like [`split`], with another table of instructions than the default one.
+/// With another table of instructions than the default one.
 pub fn split_with(text: &str, known: &Instructions) -> Result<Files, Error> {
     let system = SystemFile::parse_with(SYSTEM, text, known)?;
     right(&system)?;
@@ -45,7 +38,6 @@ pub fn split_with(text: &str, known: &Instructions) -> Result<Files, Error> {
 }
 
 impl Layout {
-    /// Reads and verifies a system. An error if it cannot be split.
     pub(super) fn read(text: &str, known: &Instructions) -> Result<Layout, Error> {
         let system = SystemFile::parse_with(SYSTEM, text, known)?;
         right(&system)?;
@@ -55,7 +47,7 @@ impl Layout {
         Layout::of(system)
     }
 
-    /// What a device of the run does. `order` is that of the system.
+    /// `order` is that of the system.
     fn program(&self, device: usize, source: Fingerprint, order: &[(usize, usize)]) -> Result<DeviceProgram, Error> {
         let (own, local) = self.home[device];
         let (section, machine) = (&self.system.sections[own], &self.machines[own]);
@@ -79,7 +71,7 @@ impl Layout {
 }
 
 impl Machine {
-    /// Whether `device` has a line of its own program, and then whether it gets the value from another device.
+    /// `None` if `device` does not have this line. `true`: it gets the value from another device.
     fn does(&self, placed: &Placed, device: usize) -> Result<Option<bool>, Error> {
         let owner = &placed.instr.out.ty.owner;
         let has = self.holds(owner, device)?;
@@ -95,7 +87,6 @@ impl Machine {
     }
 }
 
-/// An error if a system breaks a rule, or if it is not defined what it means.
 fn right(system: &SystemFile) -> Result<(), Error> {
     let report = system.verify()?;
     if let Some(v) = report.violations.first() {
@@ -107,8 +98,7 @@ fn right(system: &SystemFile) -> Result<(), Error> {
     Ok(())
 }
 
-/// Whether an instruction of another program is a `move` that gets its value from the program `own`. A program that values are
-/// moved from has one device (MV1), so that is the one that sends.
+/// A program that values are moved from has one device (MV1), so that is the one that sends.
 pub(super) fn sends(own: Option<&Name>, placed: &Placed) -> bool {
     matches!(placed.instr.op.kind(), Kind::Move { from, .. } if Some(from) == own)
 }

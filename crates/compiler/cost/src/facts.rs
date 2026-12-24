@@ -1,5 +1,3 @@
-//! System IR → the facts of every instruction.
-
 use crate::lines::Lines;
 use crate::{CommFacts, ComputeFacts, Error, Fact, LinkUse, Work};
 use moonlet::{Digit, Instr, Name, Operand, Size, System, SystemFile, Type, ValueName};
@@ -12,8 +10,6 @@ use moonlet::ops::{Kind, Muls, Party};
 /// with `ahead` the rounds are mixed. What a loop waits for, and what waits for it, is as `moonlet run --overlap` does it.
 ///
 /// Bytes are those of the element type that each value has in the text ([`DType::bytes`](moonlet::DType::bytes)).
-///
-/// `Err` if the verifier finds a violation, an axis has no size, groups of the topology differ in size, or a value is in another memory than the default one.
 pub fn facts(s: &System) -> Result<Vec<Fact>, Error> {
     if let Some(f) = s.verify()?.violations.first() {
         return Err(Error::Violation(f.clone().into()));
@@ -41,14 +37,13 @@ pub fn facts(s: &System) -> Result<Vec<Fact>, Error> {
     Lines::new(c).all(&s.program.instrs)
 }
 
-/// One group: its devices, and the pairs (sending device, receiving device) between which data moves.
 struct Group {
     devices: Vec<usize>,
+    /// (sending device, receiving device)
     pairs: Vec<(usize, usize)>,
 }
 
 impl Group {
-    /// Data moves between all of these devices.
     fn of(g: &[usize]) -> Group {
         let pairs = g.iter().flat_map(|a| g.iter().filter(move |b| *b != a).map(move |b| (*a, *b))).collect();
         Group { devices: g.to_vec(), pairs }
@@ -61,14 +56,13 @@ pub(crate) struct Ctx {
     levels: Levels,
     net: Net,
     made: HashMap<ValueName, Type>,
-    /// The loops around the line, and how many rounds each has.
+    /// How many rounds each has, the outermost first.
     pub(crate) loops: Vec<(Name, usize)>,
     /// Per level, as the IR names it (the inner name of a level line): how its devices are joined.
     shapes: HashMap<Name, moonlet::topology::Shape>,
 }
 
 impl Ctx {
-    /// What an instruction does, and the devices that do it.
     pub(crate) fn work(&self, i: &Instr) -> Result<(Work, Vec<usize>), Error> {
         let read = |o: &Operand| self.read(o);
         let cells = |o: &Operand| if o.axes.is_empty() { self.elements(&self.made[&o.value]) } else { read(o) };
@@ -106,7 +100,6 @@ impl Ctx {
         Ok((Work::Compute(ComputeFacts { kind: i.op.mnemonic(), bytes_read, bytes_written, muls }), self.owners(&i.out.ty, None)?))
     }
 
-    /// The shape of the level whose devices are a group, if a group is all of one level.
     fn shape(&self, party: &Party) -> Option<moonlet::topology::Shape> {
         let (Party::Digits(digits) | Party::Pieces(digits)) = party else { return None };
         let level = &digits.first()?.level;
@@ -148,9 +141,9 @@ impl Ctx {
         Ok((work, groups.into_iter().flat_map(|g| g.devices).collect()))
     }
 
-    /// Number of cells one device holds along an axis.
+    /// On one device.
     fn local(&self, size: Size, split: &[Digit]) -> Result<u64, Error> {
-        // of a bound, the most that it can be
+        // memory is reserved for the most that a bound can be
         let n = size.most().ok_or(if size == Size::Unknown { Error::NoSize } else { Error::TooLarge })?;
         let parts = split.iter().try_fold(1, |a, d| Ok::<_, Error>(a * self.count(d)?))?;
         if n % parts != 0 {
@@ -159,7 +152,6 @@ impl Ctx {
         Ok((n / parts) as u64)
     }
 
-    /// How many pieces a digit makes, also that of a loop.
     fn count(&self, d: &Digit) -> Result<usize, Error> {
         let of_loop = self.loops.iter().find(|(name, _)| *name == d.level);
         of_loop.map_or_else(|| Ok(self.place(d)?.1), |(_, count)| Ok(*count))
@@ -169,12 +161,12 @@ impl Ctx {
         t.axes.iter().try_fold(1, |a, x| Ok(a * self.local(x.size, &x.split)?))
     }
 
-    /// What one device holds of a value. The verifier has seen that these are whole groups of the cells that share a scale (DT3).
+    /// The verifier has seen that one device holds whole groups of the cells that share a scale (DT3).
     fn bytes(&self, t: &Type) -> Result<u64, Error> {
         Ok(t.elem.dtype.bytes(self.elements(t)?))
     }
 
-    /// For each axis of an operand: (name, number of cells this device reads).
+    /// On one device, along each axis.
     fn operand<'o>(&self, o: &'o Operand) -> Result<Vec<(&'o Name, u64)>, Error> {
         let made = &self.made[&o.value];
         let each = o.axes.iter().map(|x| {
@@ -188,18 +180,18 @@ impl Ctx {
         Ok(self.operand(o)?.iter().map(|(_, n)| n).product())
     }
 
-    /// The number of cells of an array with the axes of all operands.
+    /// Of `x[t, h]` and `W[h, f]`, t · h · f.
     fn combinations(&self, all: &[Operand]) -> Result<u64, Error> {
         let axes = all.iter().map(|o| self.operand(o)).collect::<Result<Vec<_>, _>>()?;
         Ok(axes.into_iter().flatten().collect::<BTreeMap<_, _>>().values().product())
     }
 
-    /// (Stride within the device number, count) of a digit.
+    /// (stride within the device number, count)
     fn place(&self, d: &Digit) -> Result<(usize, usize), Error> {
         self.levels.place(d).ok_or_else(|| Error::NoDigit { digit: d.clone() })
     }
 
-    /// The devices that hold a value. Owners on `level` are ignored.
+    /// Owners on `level` are ignored.
     fn owners(&self, t: &Type, level: Option<&Name>) -> Result<Vec<usize>, Error> {
         let mut all: Vec<usize> = (0..self.devices).collect();
         for c in t.owner.iter().filter(|c| Some(&c.digit.level) != level) {
@@ -209,7 +201,7 @@ impl Ctx {
         Ok(all)
     }
 
-    /// The groups that do a line. With `root`, data only leaves the device with that number.
+    /// With `root`, data only leaves the device with that number.
     fn groups(&self, x: &Type, party: Party, named: Option<&Name>, root: Option<usize>) -> Result<Vec<Group>, Error> {
         let digits = match party {
             Party::Digits(digits) | Party::Pieces(digits) => digits,
@@ -255,7 +247,6 @@ mod tests {
     use moonlet::topology::Shape;
     use test_case::test_case;
 
-    /// The facts of the last line of a program.
     fn last(levels: &str, lines: &str) -> CommFacts {
         let result = lines.rsplit_once(" → ").unwrap().1.split_once(" : ").unwrap().0;
         let text = format!("topology\n  level chip device\n{levels}\nprogram\n{lines}\n  return {result}\n");

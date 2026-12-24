@@ -1,34 +1,31 @@
 //! Numbers that say where cells go, and compute nothing.
 //!
-//! If the head of the model says another order for the axes of a result, its cells are looked up in an axis with one entry. The numbers for
-//! that are divided as these cells are, and not as the placement divides other values. Here `chip: h` divides `x`, but `y` is whole:
+//! If the head of the model says another order for the axes of a result, its cells are looked up in an axis with one entry. The numbers for that are
+//! divided as these cells are, and not as the placement says. Here `chip: h` divides `x`, but `y` is whole:
 //!
 //! ```text
 //! y_position : {h:4} i32 ^
 //!     position axis=h
 //! ```
 //!
-//! With a piece of the numbers a device would look up a piece of `y`, and the others would have to be gathered once more. For the same reason
-//! all that a device has of a value is moved, also if a line of the placement says that others read only a piece ([`Work::pieces`]). What is
-//! returned as it is does not lose cells either.
+//! Else a device would look up a piece of `y`, and it would have to be gathered once more. For the same reason all that a device has of a value is
+//! moved, also if others are to read only a piece ([`Work::pieces`]).
 
 use super::Work;
 use crate::plan::table::ValueId;
 use moonlet_logical::flat::{Compute, FlatFunction, Step};
 
 impl Work<'_> {
-    /// The cells that are moved, if this step makes numbers for that and nothing else.
+    /// `None` if this step makes no numbers, or something else needs them too.
     pub(super) fn moved(&self, s: &Step) -> Option<ValueId> {
         self.known.get(table(self.function, s)?).copied().flatten()
     }
-    /// Is what this step makes only there to be moved?
     pub(super) fn moves(&self, s: &Step) -> bool {
         let made = &s.outputs[0].name;
         matches!(s.compute, Compute::Outer(..)) && only_reader(self.function, made).and_then(|r| of_one(self.function, r)) == Some(made)
     }
 }
 
-/// The table with one entry in which the numbers of this step are looked up.
 fn table<'a>(f: &'a FlatFunction, s: &'a Step) -> Option<&'a str> {
     if !matches!(s.compute, Compute::Position { .. }) {
         return None;
@@ -50,7 +47,7 @@ fn only_reader<'a>(f: &'a FlatFunction, value: &str) -> Option<&'a Step> {
     readers.next().filter(|_| readers.next().is_none())
 }
 
-/// The table of a lookup in an axis with one entry.
+/// Of a `lookup` in an axis with one entry.
 fn of_one<'a>(f: &'a FlatFunction, s: &'a Step) -> Option<&'a str> {
     let Compute::Lookup { table, axis, .. } = &s.compute else { return None };
     let mut values = f.inputs.iter().map(|i| &i.value).chain(f.steps.iter().flat_map(|s| &s.outputs));

@@ -1,6 +1,4 @@
-//! The text of device programs. **Provisional.** Reading is strict, as in `moonlet`: text that is not in
-//! canonical form is an error, so text that is read prints back byte for byte.
-//! Only a [`Decimal`](moonlet::Decimal) can be written in several ways; `split` writes the canonical one.
+//! The text of device programs. **Provisional.** Only a [`Decimal`](moonlet::Decimal) can be written in several ways; `split` writes the canonical one.
 
 use super::lines::{form, levels, misfit, Cursor};
 use super::{DeviceProgram, Step};
@@ -14,12 +12,12 @@ use std::sync::Arc;
 const PROGRAM_TITLE: &str = "moonlet device program (provisional)";
 
 impl DeviceProgram {
-    /// Reads the text of a `.prog` file. `file` is the name to use in errors.
+    /// `file` is the name to use in errors.
     pub fn parse(file: &str, text: &str) -> Result<DeviceProgram, ParseError> {
         DeviceProgram::parse_with(file, text, &ops::known())
     }
 
-    /// Like [`DeviceProgram::parse`], with another table of instructions than the default one.
+    /// With another table of instructions than the default one.
     pub fn parse_with(file: &str, text: &str, known: &Instructions) -> Result<DeviceProgram, ParseError> {
         Cursor::read(file, text, |c| {
             c.exact(PROGRAM_TITLE)?;
@@ -117,13 +115,12 @@ impl Display for Step {
 
 impl std::str::FromStr for Step {
     type Err = ParseReason;
-    /// Reads a line of a program without a name.
     fn from_str(line: &str) -> Result<Step, ParseReason> {
         Step::read(line, &[], &ops::known())
     }
 }
 
-/// Whether a line is the definition of an instruction, which is then added to `ops`.
+/// Then it is added to `ops`.
 fn defines(line: &str, ops: &mut Vec<Arc<OpDef>>, known: &Instructions) -> Result<bool, ParseReason> {
     let Some(def) = line.strip_prefix("op ") else { return Ok(false) };
     known.declare(ops, OpDef::read_with(def, known)?)?;
@@ -131,14 +128,13 @@ fn defines(line: &str, ops: &mut Vec<Arc<OpDef>>, known: &Instructions) -> Resul
 }
 
 impl Step {
-    /// Reads a line of a program without a name.
     fn read(line: &str, ops: &[Arc<OpDef>], known: &Instructions) -> Result<Step, ParseReason> {
         let receives = line.split_once(": ").is_some_and(|(_, op)| op.starts_with("recv "));
         let placed = if receives { Placed::read_with(&line.replacen(": recv ", ": send ", 1), ops, known) } else { Placed::read_with(line, ops, known) }?;
         Ok(Step { section: None, placed, receives })
     }
 
-    /// A line of the program `own`. `train/pcie:mv1: …` is a line of another one.
+    /// `train/pcie:mv1: …` is a line of another program than `own`.
     fn read_in(line: &str, own: Option<&Name>, ops: &[Arc<OpDef>], known: &Instructions) -> Result<Step, ParseReason> {
         let other = line.split_once(':').and_then(|(binary, _)| binary.split_once('/')).filter(|_| own.is_some());
         let Some((name, _)) = other else {
@@ -162,7 +158,6 @@ impl Display for Crew {
 }
 
 impl Crew {
-    /// Reads what it is written as.
     fn read(line: &str) -> Result<Crew, ParseReason> {
         let wrong = || form(format!("expected 'devices <program> on <kind> <number> …  levels …', found '{line}'"));
         let (left, all) = line.split_once("  levels ").map_or((line, None), |(l, r)| (l, Some(r)));
@@ -178,7 +173,6 @@ impl Crew {
 }
 
 impl Machine {
-    /// Whether it is clear which memory a value is in, and who shares it.
     fn fits(&self, memories: &[MemoryLine]) -> Result<(), ParseReason> {
         let default = memories.iter().filter(|m| m.from.is_none()).count();
         if default != 1 && !memories.is_empty() {

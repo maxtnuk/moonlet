@@ -1,5 +1,3 @@
-//! Puts templates together: copies them for every layer, or once for a loop over the layers, and gives instructions and values the names that they have in the file.
-
 mod inputs;
 mod loops;
 mod sends;
@@ -14,49 +12,46 @@ use moonlet::ops::Instructions;
 use moonlet::{BinaryName, Instr, InstrId, InstrRef, Layer, Name, Placed, Type, Value, ValueName};
 use std::collections::HashMap;
 
-/// Something to write: a value and the instruction that makes it.
+/// A value and the instruction that makes it.
 type Made = (ValueName, InstrRef);
 
-/// Which copy of a function a line belongs to.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Which {
-    /// The function that is placed has only one.
     Top,
     Layer(usize),
-    /// The lines inside of a loop, which stand for several layers.
+    /// Inside of a loop: it stands for several layers.
     Round,
 }
 
-/// Lines that can be written without waiting for others.
+/// They wait for no other lines.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Job {
     Loads,
     Sends,
-    /// Lines of the function that is placed.
+    /// Of the function that is placed.
     Lines(usize, usize),
     Layer(FunctionId, usize),
-    /// The loop with this place among those of the function.
+    /// By its place among those of the function.
     Loop(FunctionId, usize),
 }
 
-/// Puts templates together.
+/// Templates and copies are independent jobs.
 pub(super) struct Linker<'a> {
     ir: &'a Divided,
     pub(super) templates: Table<FunctionId, Template>,
     leaf: &'a BinaryName,
-    /// How the repeated functions are called.
     calls: HashMap<FunctionId, &'a Repeat>,
     loads: HashMap<ValueId, Loaded>,
     /// See [`Divided::in_stacks`].
     in_stacks: HashMap<ValueId, (ValueId, usize)>,
     known: &'a Instructions,
-    /// How many instructions of a series come before those of this function: in other repeated functions, or for the inputs.
+    /// In other repeated functions, or for the inputs.
     before: HashMap<(FunctionId, Series), usize>,
     /// What a group reads in place of a value that it does not have.
     sent: HashMap<(ValueName, usize), Made>,
-    /// What makes each returned value: the line, which of its results, the function and the layer. `None` if it is an input.
+    /// (line, which of its results, function, layer) for each returned value. `None` if it is an input.
     results: Vec<Option<(usize, usize, FunctionId, Which)>>,
-    /// What stands for the layer in the names inside of a loop.
+    /// In the names inside of a loop, in place of a layer.
     round: Name,
 }
 
@@ -71,7 +66,6 @@ impl<'a> Linker<'a> {
         l
     }
 
-    /// The line that makes a value of the function that is placed.
     fn origin(&self, mut s: Source) -> Option<(usize, usize, FunctionId, Which)> {
         loop {
             s = match s {
@@ -96,7 +90,7 @@ impl<'a> Linker<'a> {
         }
     }
 
-    /// The name of what a line makes. A result of the program has one that does not say which layer made it.
+    /// A result of the program has a name that does not say which layer made it.
     fn name(&self, line: usize, result: usize, f: FunctionId, copy: Which) -> ValueName {
         if let Some(k) = self.results.iter().position(|r| *r == Some((line, result, f, copy))) {
             return self.ir.bodies[TOP].returned[k].name.clone();
@@ -104,7 +98,7 @@ impl<'a> Linker<'a> {
         ValueName { layer: self.layer(copy), ..self.templates[f].lines[line].makes[result].0.clone() }
     }
 
-    /// All that is to be written, in the order of the text.
+    /// In the order of the text.
     pub(super) fn jobs(&self) -> Vec<Job> {
         let mut all = vec![Job::Loads, Job::Sends];
         let mut at = 0;
@@ -133,7 +127,7 @@ impl<'a> Linker<'a> {
         }
     }
 
-    /// What a group reads: the value, or what it was sent.
+    /// Or what the group was sent.
     fn read(&self, made: Made, group: Option<usize>) -> Made {
         let Some(g) = group.filter(|_| !self.sent.is_empty()) else { return made };
         let key = (made.0, g);
@@ -188,7 +182,6 @@ impl<'a> Linker<'a> {
         (self.name(line, result, f, copy), InstrRef { section: None, binary: l.binary.clone(), id: self.id(l, f, copy) })
     }
 
-    /// A value of the function that is placed.
     pub(super) fn outer(&self, s: Source) -> Made {
         match s {
             Source::Input(v) => self.input(v, Which::Top),
@@ -199,7 +192,6 @@ impl<'a> Linker<'a> {
         }
     }
 
-    /// A value that a layer of `f` reads.
     fn inner(&self, s: Source, f: FunctionId, copy: Which) -> Made {
         match s {
             Source::Line(l, k) => self.made(l, k, f, copy),
@@ -223,7 +215,6 @@ impl<'a> Linker<'a> {
         }
     }
 
-    /// What the first `layers` layers pass on to the next one.
     fn passed(&self, f: FunctionId, layers: usize) -> Made {
         match self.templates[f].passed_on() {
             // a function can also give back what it got
@@ -233,8 +224,8 @@ impl<'a> Linker<'a> {
         }
     }
 
-    /// How many instructions of each series come before those of a function: names are counted through the program, but by themselves for
-    /// those with and without a layer. `padded` is the number of `pad` instructions for inputs without and with a layer.
+    /// Names are counted through the program, but by themselves for those with and without a layer. `padded`: the `pad` instructions for inputs without
+    /// and with a layer.
     fn before(templates: &Table<FunctionId, Template>, padded: [usize; 2]) -> HashMap<(FunctionId, Series), usize> {
         let mut before = HashMap::from([((TOP, Series::Pad), padded[0])]);
         let mut sum = HashMap::from([(Series::Pad, padded[1])]);
@@ -249,7 +240,7 @@ impl<'a> Linker<'a> {
 }
 
 impl Plan {
-    /// What stands for the layer in the names inside of a loop: `l`, unless a level has this name.
+    /// `l`, unless a level has this name.
     pub(super) fn round(&self) -> Name {
         let free = |n: &String| self.levels.iter().all(|l| l.name.as_str() != n);
         let name = (1..).map(|k| if k == 1 { "l".to_string() } else { format!("l_{k}") }).find(free);

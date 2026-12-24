@@ -1,4 +1,4 @@
-//! Two example models. The README says how `Basic` compares with measured times.
+//! Two example models. `docs/cost/measured.md` says how [`Basic`] compares with measured times.
 
 use crate::{CommFacts, ComputeFacts, CostModel, NoTime, Seconds, Shape};
 use moonlet::ops;
@@ -11,21 +11,17 @@ use thiserror::Error;
 ///   each link once. Latency is counted once per instruction, the largest among the link kinds crossed.
 /// - Compute: bytes ÷ the speed of this instruction, if the constants give one. Otherwise the longer of multiplication time and memory
 ///   time; an instruction without a multiplication count then uses memory time only, which is too short if it computes much.
-///
-/// The constants are those of the hardware. Their file has one `<name> <number>` per line; `#` starts a comment (see `example.constants`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Basic {
-    /// Multiplications per second of one device.
     pub muls_per_s: f64,
-    /// Bytes per second one device reads and writes in its own memory.
+    /// What one device reads and writes in its own memory, together.
     pub memory_bytes_per_s: f64,
-    /// Latency of each link kind, in seconds.
+    /// By the kind of link.
     pub latency: BTreeMap<String, Seconds>,
-    /// Bytes per second, read and written together, of the compute instructions that have a speed of their own, and of `load`.
+    /// Read and written together, of the compute instructions that have a speed of their own, and of `load`.
     pub bytes_per_s: BTreeMap<String, f64>,
 }
 
-/// What is wrong with the constants.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum ConstantsError {
@@ -46,7 +42,6 @@ pub enum ConstantsError {
     Latency { name: String },
 }
 
-/// Why the models of this module have no time for an instruction.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum ModelError {
@@ -56,7 +51,6 @@ pub enum ModelError {
     NoLatency { link: String },
     #[error("bytes_per_s.{instruction} is not used: the time of communication follows from its links")]
     Speed { instruction: &'static str },
-    /// The topology does not say it.
     #[error("bandwidth of {link} is unknown")]
     NoBandwidth { link: String },
     #[error("the ring model does not cover compute")]
@@ -66,7 +60,7 @@ pub enum ModelError {
 }
 
 impl Basic {
-    /// Reads the text of a constants file.
+    /// One `<name> <number>` per line; `#` starts a comment (see `example.constants`).
     pub fn parse(text: &str) -> Result<Basic, ConstantsError> {
         let mut all = BTreeMap::new();
         for (n, line) in text.lines().enumerate() {
@@ -100,7 +94,7 @@ impl Basic {
         Ok(all)
     }
 
-    /// Whether the numbers can be used. [`Basic::parse`] does this too; it is for constants that do not come from a file.
+    /// [`Basic::parse`] does this too; it is for constants that do not come from a file.
     pub fn check(&self) -> Result<(), ConstantsError> {
         let speed = |x: f64| x.is_finite() && x > 0.0;
         for (name, x) in [("muls_per_s", self.muls_per_s), ("memory_bytes_per_s", self.memory_bytes_per_s)] {
@@ -155,7 +149,7 @@ impl CostModel for Basic {
 }
 
 /// Bandwidth only: no latency, and only all_reduce and all_gather. Both are done as a ring, but an all_reduce of three or more devices
-/// that promises its order is made by the first device of the group. Does not cover compute.
+/// that promises its order is made by the first device of the group.
 pub struct Ring;
 
 impl CostModel for Ring {
@@ -169,7 +163,7 @@ impl CostModel for Ring {
 }
 
 impl CommFacts {
-    /// Bytes that one direction of the busiest link carries. `None` for an instruction without a formula.
+    /// Of one direction of the busiest link. `None` for an instruction without a formula.
     fn link_bytes(&self) -> Option<f64> {
         // of two devices, both formulas say the same
         let promised = self.order.as_ref().is_some_and(|o| o.list().is_some());
@@ -187,7 +181,7 @@ impl CommFacts {
         values as f64 * self.bytes_in as f64
     }
 
-    /// Bytes that one direction of a link carries in a ring. `None` for other instructions.
+    /// Of one direction of a link. `None` for an instruction without a formula.
     ///
     /// Through a switch, and on a `line`, the data goes round one ring; on a line, the way back from the last device to the first
     /// takes the other direction of the same links. On a `ring` of three or more, two rings go round in opposite directions with
@@ -206,7 +200,7 @@ impl CommFacts {
         }
     }
 
-    /// Time of the link that finishes last if each link carries `bytes`. `Err` if the bandwidth of a link is unknown.
+    /// `Err` if the bandwidth of a link is unknown.
     pub fn slowest(&self, bytes: f64) -> Result<Seconds, ModelError> {
         self.links.iter().try_fold(0.0, |t: f64, l| {
             let bw = l.bw.ok_or_else(|| ModelError::NoBandwidth { link: l.kind.clone() })?;

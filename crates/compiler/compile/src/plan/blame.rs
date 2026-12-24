@@ -1,5 +1,3 @@
-//! Which lines of the placement are the reason of a mistake.
-
 use crate::plan::shape::{Extent, Shape};
 use crate::plan::table::{AxisId, DigitId, FunctionId};
 use crate::plan::{Division, Plan};
@@ -8,7 +6,6 @@ use moonlet_logical::Pos;
 use std::collections::HashSet;
 
 impl Plan {
-    /// The lines of the placement that divide these axes.
     pub(crate) fn lines(&self, axes: &[Extent]) -> Vec<Pos> {
         let everywhere = self.axes.ids().filter_map(|a| Some((a, self.axes[a].division.as_ref()?)));
         let single = self.functions[FunctionId::FIRST].values.iter().flat_map(|v| v.own.iter().map(|(a, d)| (*a, d)));
@@ -35,7 +32,7 @@ impl Plan {
         found
     }
 
-    /// The divided axes that are taken apart or put together.
+    /// Those that are taken apart or put together.
     pub(crate) fn regrouped(&self, attrs: &[Attr], made: &[Shape]) -> Vec<Extent> {
         // a renamed axis is still one
         let Some(r) = (if let [attr] = attrs { attr.regroup() } else { None }).filter(|r| r.from.len() + r.to.len() > 2) else { return vec![] };

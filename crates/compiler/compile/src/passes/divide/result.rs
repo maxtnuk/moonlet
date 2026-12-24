@@ -1,5 +1,3 @@
-//! The values that are returned: their names, and how they become whole.
-
 use super::{Divider, Work};
 use crate::error::{Reported, Res};
 use crate::divided::{Gathering, Returned, Step};
@@ -12,8 +10,7 @@ use moonlet_logical::Problem;
 use std::collections::HashMap;
 
 impl<'a> Divider<'a> {
-    /// Notes what makes each result whole. `repeated`: it is that of a layer, which the next one reads as it is. Gives what a device
-    /// has of them.
+    /// `repeated`: they are those of a layer, which the next one reads as they are. Gives what a device has of them.
     pub(super) fn returned(&mut self, w: &mut Work<'a>, repeated: bool) -> Res<Vec<Shape>> {
         let f = w.function;
         if f.returns.is_empty() {
@@ -47,8 +44,7 @@ impl<'a> Divider<'a> {
         Ok(w.body.returned.iter().map(|r| w.body.values[r.value].shape.clone()).collect())
     }
 
-    /// How a returned value becomes whole, but for the axes that a line of the placement keeps divided. It is `source`, perhaps changed
-    /// by a line.
+    /// Not the axes that a line of the placement keeps divided. `source`: `id` before a line changed it.
     fn made_whole(&mut self, w: &Work<'a>, name: &str, id: ValueId, source: ValueId) -> Res<Gathering> {
         let (f, value) = (w.function, &w.body.values[id]);
         if (value.shape.divided().next().is_some() || value.suffix.is_some()) && source.index() < f.inputs.len() {
@@ -69,7 +65,7 @@ impl<'a> Divider<'a> {
         }
     }
 
-    /// The value that this one is: layers can give back what they get, and a line of the placement can change a value.
+    /// Layers can give back what they get, and a line of the placement can change a value.
     fn source(&self, w: &Work<'a>, mut v: ValueId) -> ValueId {
         while let Some(from) = w.body.steps.iter().find_map(|s| s.copied(v)) {
             v = from;
@@ -96,7 +92,7 @@ impl<'a> Divider<'a> {
 }
 
 impl Plan {
-    /// Whether the axis is divided over the levels that the line names, and over no other.
+    /// Over the levels that the line names, and over no other.
     fn keeps(&self, shape: &Shape, k: &Kept) -> Result<(), Problem> {
         let mut levels: Vec<LevelId> = shape.axis(k.axis).iter().flat_map(|x| &x.digits).map(|d| self.digits[*d].level).collect();
         levels.sort();

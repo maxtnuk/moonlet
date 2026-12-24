@@ -13,7 +13,6 @@
 use super::{Expr, Exprs};
 
 impl Exprs {
-    /// The number that all cells of `e` are. What it reads is there already.
     pub(super) fn count(&self, e: &Expr) -> Option<i64> {
         // an axis with one entry has only the number 0
         if e.op == "position" {

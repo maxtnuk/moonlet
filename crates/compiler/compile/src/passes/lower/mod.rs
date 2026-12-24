@@ -19,7 +19,7 @@
 //!   nvswitch:ar1: all_reduce mlp.p group=chip op=sum order=[0 1] → mlp : {tok:8, hidden:6} f32 ^  after(chip:m2)
 //! ```
 //!
-//! And the two loops of the program `stack`, with what is sent between them:
+//! The two loops of `stack`, with what is sent between them:
 //!
 //! ```text
 //! # stack after lower
@@ -31,8 +31,7 @@
 //!
 //! # What is decided here
 //!
-//! - The names of instructions and values, and which instruction waits for which.
-//! - The link of each communication: the one that the topology has for its level or stage.
+//! The names of instructions and values, which instruction waits for which, and the link of each communication.
 //!
 //! # What is not decided here
 //!
@@ -40,9 +39,8 @@
 //!
 //! # How it works
 //!
-//! Every function is translated by itself and once, into a [`template::Template`]. The layers of a repeated function are
-//! copies of its template with their own names, or one loop, which a [`Linker`] makes. Templates and copies are independent jobs; what
-//! they give is put together in the order of the text, so the result does not depend on the number of threads.
+//! Every function becomes one [`template::Template`], and a [`Linker`] copies it for each layer or writes it as a loop. These are independent jobs, put
+//! together in the order of the text, so the result does not depend on the number of threads.
 
 mod linker;
 mod names;
@@ -64,7 +62,6 @@ use moonlet_logical::{Pos, Problem};
 use std::sync::Arc;
 use template::Template;
 
-/// See [`System`].
 pub(crate) fn run(cx: &Context, ir: Divided) -> Outcome<System> {
     let wrong = |e: LowerError| vec![Problem::error(Pos::NONE, e.to_string()).into()];
     let levels = cx.topology.levels().map_err(|e| wrong(e.into()))?;
@@ -99,7 +96,7 @@ pub(crate) fn run(cx: &Context, ir: Divided) -> Outcome<System> {
     Ok((system, vec![]))
 }
 
-/// Those that a file has to bring, because not every program knows them.
+/// Not every program knows these.
 fn definitions(s: &System, known: &Instructions) -> Result<Vec<Arc<OpDef>>, DefinitionError> {
     let standard = Instructions::standard();
     let mut all: Vec<Arc<OpDef>> = vec![];

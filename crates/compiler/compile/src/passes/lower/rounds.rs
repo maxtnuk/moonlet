@@ -1,5 +1,3 @@
-//! The lines that a loop needs beyond those of its layers, if a layer has to know its number.
-//!
 //! In the program `tokens` (see [`crate::passes`]) a layer reads one entry of `last_mul`, and gives one of `all`:
 //!
 //! ```text
@@ -41,25 +39,24 @@ use crate::plan::table::{AxisId, Id, ValueId};
 use moonlet::dtype::{i32 as whole_numbers, Elem};
 use moonlet::{Attr, Decimal, Digit, Mark, MarkKind, Op, Operand, Placement, Type, ValueName};
 
-/// The instructions of these lines, which the pass `divide` does not see.
+/// The pass `divide` does not see these.
 pub(super) const ADDED: &[&str] = &["position", "select", "scale", "offset", "convert", "lookup", "mul"];
 
-/// The number of the round, among the values of the body.
+/// Among the values of the body.
 pub(super) const COUNT: &str = "count";
 
-/// What a loop reads and makes that is always one, see [`Repeat::always`].
+/// See [`Repeat::always`].
 #[derive(Debug, Default)]
 pub(super) struct Rounds {
-    /// The number of the first round, if the layers need it.
+    /// `None` if the layers need no number.
     pub(super) start: Option<Source>,
-    /// A tensor of ones along the axis of the layers, for each element type of [`Divided::joined`].
+    /// Along the axis of the layers, for each element type of [`Divided::joined`].
     pub(super) ones: Vec<Source>,
-    /// All results of the loop, in its order.
     pub(super) outs: Vec<(ValueName, Type)>,
 }
 
 impl Divided {
-    /// The element types of the results that have those of all layers, once each.
+    /// Once each.
     fn joined(&self, r: &Repeat) -> Vec<&Elem> {
         let mut all = vec![];
         for (_, v) in &r.joined {
@@ -82,7 +79,7 @@ fn by(n: f64) -> Vec<Attr> {
 }
 
 impl Draft<'_> {
-    /// Adds a line. The operands have the names that they have in the function; the linker gives them others.
+    /// The operands have the names that they have in the function; the linker gives them others.
     fn add(&mut self, name: &str, reads: Vec<(Source, Operand)>, attrs: Vec<Attr>, makes: (ValueName, Type)) -> Result<Source, LowerError> {
         let def = self.cx.instructions.find(name).ok_or_else(|| LowerError::NoInstruction { name: name.to_string() })?;
         let (reads, operands) = reads.into_iter().unzip();
@@ -92,7 +89,6 @@ impl Draft<'_> {
         Ok(Source::Line(self.lines.len() - 1, 0))
     }
 
-    /// The lines before a loop.
     pub(super) fn before_rounds(&mut self, r: &Repeat) -> Result<(), LowerError> {
         let plan = self.plan;
         let base = &self.body.values[r.makes[0]].name;
@@ -128,18 +124,18 @@ impl Draft<'_> {
         Ok(())
     }
 
-    /// The number after the last round, which nobody reads.
+    /// After the last round. Nobody reads it.
     fn end(&self, r: &Repeat) -> (ValueName, Type) {
         (named(&self.body.values[r.makes[0]].name, Some("end")), self.plan.shape_type(&numbers(&[])))
     }
 
-    /// What a value is called that no line of its own makes.
+    /// Also if no line of its own makes it.
     fn result(&self, v: ValueId) -> ValueName {
         let returned = self.body.returned.iter().find(|r| r.value == v && r.how.is_empty());
         returned.map_or_else(|| self.body.values[v].named(self.gathered(v).then_some("s")), |r| r.name.clone())
     }
 
-    /// The first lines of a round: they look up the entries of this layer.
+    /// At the beginning of a round.
     pub(super) fn look_up(&mut self, r: &Repeat) -> Result<(), LowerError> {
         let plan = self.plan;
         for k in r.uses.iter().copied() {
@@ -153,7 +149,7 @@ impl Draft<'_> {
         Ok(())
     }
 
-    /// The last lines of a round, and what it yields. `returned` is what the function returns.
+    /// At the end of a round. `returned` is what the function returns.
     pub(super) fn yields(&mut self, r: &Repeat, returned: &[Source]) -> Result<Vec<Source>, LowerError> {
         let plan = self.plan;
         let mut all = returned[..r.first.len()].to_vec();

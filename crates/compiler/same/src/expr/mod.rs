@@ -1,6 +1,3 @@
-//! Expressions over the inputs of a program, equal ones once. `model` writes a model as such expressions, and `lines` the lines of a system, for
-//! the comparison and for `whole`, which others use.
-
 mod lines;
 mod model;
 mod moved;
@@ -15,16 +12,15 @@ pub use whole::Whole;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-/// The number of an expression.
+/// The number of an expression: a larger one than that of all that it reads.
 pub type Id = usize;
 
-/// One computation. Two are equal if they do the same with the same.
+/// Two are equal if they do the same with the same.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Expr {
     /// The name of the instruction, or `input`.
     pub op: String,
-    /// In a form that does not depend on how either side writes them: `over=h`, but only the axes of a `matmul`, a `rename`, an
-    /// `unflatten` (`f`, `a:2`, `b:4`) and a `flatten`.
+    /// The same however either side writes them: `over=h`, but only the axes of a `matmul`, a `rename`, an `unflatten` (`f`, `a:2`, `b:4`) and a `flatten`.
     pub attrs: Vec<String>,
     pub reads: Vec<Id>,
     /// Which one, of an instruction with several results.
@@ -33,25 +29,23 @@ pub struct Expr {
 }
 
 impl Expr {
-    /// The instruction of an expression that is an input.
     const INPUT: &str = "input";
 
     pub(crate) fn input(name: &str, elem: String) -> Expr {
         Expr { op: Expr::INPUT.into(), attrs: vec![name.into()], reads: vec![], result: 0, elem }
     }
 
-    /// One entry of an axis. The entry of a layer is this too, whoever takes it.
+    /// The entry of a layer is this too, whoever takes it.
     pub(crate) fn select(of: Id, axis: &str, index: usize, elem: String) -> Expr {
         Expr { op: "select".into(), attrs: vec![format!("axis={axis}"), format!("index={index}")], reads: vec![of], result: 0, elem }
     }
 
-    /// Which entry of which axis, if it is one.
+    /// (axis, entry)
     pub(crate) fn selected(&self) -> Option<(&str, i64)> {
         let ("select", [axis, index]) = (self.op.as_str(), &self.attrs[..]) else { return None };
         Some((axis.strip_prefix("axis=")?, index.strip_prefix("index=")?.parse().ok()?))
     }
 
-    /// The name of the input that it is, if it is one.
     pub(crate) fn input_name(&self) -> Option<&str> {
         (self.op == Expr::INPUT).then(|| self.attrs[0].as_str())
     }
@@ -73,7 +67,7 @@ impl Expr {
 #[derive(Debug, Default)]
 pub(crate) struct Exprs {
     all: Vec<Expr>,
-    /// Of each: the number that all of its cells are, if that is known.
+    /// What all of its cells are, if that is known.
     numbers: Vec<Option<i64>>,
     ids: HashMap<Expr, Id>,
 }
@@ -93,12 +87,11 @@ impl Exprs {
         self.all.len() - 1
     }
 
-    /// The number that all cells of an expression are, if that is known.
+    /// What all of its cells are, if that is known.
     pub(crate) fn number(&self, id: Id) -> Option<i64> {
         self.numbers[id]
     }
 
-    /// The number of an expression that is there.
     pub(crate) fn find(&self, e: Expr) -> Option<Id> {
         if let Some((first, then)) = self.swapped(&e) {
             return self.find(Expr { reads: vec![self.find(first)?], ..then });
@@ -121,7 +114,7 @@ impl Exprs {
         &self.all
     }
 
-    /// What is computed for `made`, without what is only needed for `given`. In the order of the computation.
+    /// Without what is only needed for `given`. In the order of the computation.
     pub(crate) fn between(&self, given: &HashSet<Id>, made: &[Id]) -> BTreeSet<Id> {
         let (mut all, mut next) = (BTreeSet::new(), made.to_vec());
         while let Some(id) = next.pop() {
@@ -132,7 +125,7 @@ impl Exprs {
         all
     }
 
-    /// If `made` does not follow from what is given: the value nearest to that which is missing, or `made` itself if nothing is there.
+    /// `None` if `made` follows from what is given. Else the value nearest to it that is missing, or `made` itself if nothing is there.
     pub(crate) fn missing(&self, given: &HashSet<Id>, made: Id, between: &BTreeSet<Id>) -> Option<Id> {
         let mut follows = given.clone();
         for id in between {

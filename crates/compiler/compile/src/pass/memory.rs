@@ -1,5 +1,4 @@
-//! What the memories of the devices do not allow: instructions that are computed only in another memory than the default one, where the compiler
-//! leaves all values, and values that do not fit.
+//! The compiler leaves all values in the default memory, so an instruction that is computed only in another one cannot be used.
 
 use super::Context;
 use crate::error::Mistake;
@@ -9,7 +8,7 @@ use moonlet::System;
 use moonlet_logical::{Pos, Problem};
 
 impl Context {
-    /// Why the compiler cannot use this instruction, if so.
+    /// `None` if the compiler can use it.
     pub(crate) fn elsewhere(&self, op: &str) -> Option<String> {
         let (line, all) = (self.topology.compute_line(op)?, self.topology.default_memory()?);
         if line.memories.contains(&all.name) {

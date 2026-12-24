@@ -33,11 +33,9 @@ const MOST: usize = 1_000_000;
 
 pub(super) struct Proof<'a> {
     pub(super) exprs: &'a Exprs,
-    /// Instructions of which it is known what they compute.
     pub(super) known: &'a HashSet<String>,
-    /// The sizes of the axes.
     pub(super) sizes: &'a [(String, usize)],
-    /// How many axes a value has, if that is known.
+    /// If that is known.
     pub(super) axes: &'a HashMap<Id, usize>,
 }
 
@@ -53,12 +51,11 @@ struct Way {
 }
 
 impl<'a> Proof<'a> {
-    /// Why `here`, of the plan, is not `want`, of the model. `None` if that is not certain.
+    /// `here` is of the plan and `want` of the model. `None` if it is not certain that they differ.
     pub(super) fn differ(&self, here: Id, want: Id) -> Option<String> {
         self.other_inputs(here, want).or_else(|| self.other_step(here, want))
     }
 
-    /// An input that one of them needs and the other never reads.
     fn other_inputs(&self, here: Id, want: Id) -> Option<String> {
         let only = |a: Id, b: Id| {
             let read: Vec<_> = self.behind(b, |_, _, _| Some(Way::default())).into_iter().filter_map(|id| self.leaf(id)).collect();
@@ -70,8 +67,7 @@ impl<'a> Proof<'a> {
         model.or_else(|| only(here, want).map(|x| format!("the result depends on {}, and in the model it does not", shown(&x))))
     }
 
-    /// The only place in which they differ, if that is another input or another attribute of the same instruction. The value there can be read
-    /// several times, as in a residual.
+    /// `None` unless they differ in one place, which can be read several times, as in a residual.
     fn other_step(&self, here: Id, want: Id) -> Option<String> {
         let (x, y) = self.only_other(here, want)?;
         let needed = |of: Id, id: Id| self.behind(of, |e, k, way| self.needs(e, k, way)).contains(&id) && self.probe(of).moves(&|other| other == id);
@@ -82,7 +78,7 @@ impl<'a> Proof<'a> {
         Probe::new(self.exprs, of, self.sizes, self.axes)
     }
 
-    /// The two values that are certainly different and that all other differences come from.
+    /// All other differences come from these two.
     fn only_other(&self, here: Id, want: Id) -> Option<(Id, Id)> {
         let mut found: HashMap<(Id, Id), Option<(Id, Id)>> = HashMap::new();
         let mut next = vec![(here, want)];
@@ -118,7 +114,6 @@ impl<'a> Proof<'a> {
         found[&(here, want)]
     }
 
-    /// Another input, or the same instruction with the same operands and another attribute.
     fn other_value(&self, here: Id, want: Id) -> Option<String> {
         if let (Some(x), Some(y)) = (self.leaf(here), self.leaf(want)) {
             return apart(&x, &y).then(|| format!("{} is read here and {} in the model", shown(&x), shown(&y)));
@@ -132,7 +127,7 @@ impl<'a> Proof<'a> {
         certain.then(|| format!("{} has {} here and {} in the model", a.op, a.attrs.join(", "), b.attrs.join(", ")))
     }
 
-    /// Whether an attribute has another value in `a` than in `b`, so that the results are not the same.
+    /// So that the results are not the same.
     fn other_attrs(&self, a: &Expr, b: &Expr) -> bool {
         // `outer(x, x)` is the same along both of its axes, but an input that has all axes is not
         let full = |id: &Id| self.leaf_ids(*id).iter().any(|l| self.axes.contains_key(l) && self.axes.get(l) == self.axes.get(id));
@@ -149,7 +144,7 @@ impl<'a> Proof<'a> {
         a.attrs.len() == b.attrs.len() && a.attrs.iter().zip(&b.attrs).any(|p| other(p) == Some(true))
     }
 
-    /// The inputs on which the value depends, unless they cancel out.
+    /// Unless they cancel out.
     fn sure(&self, id: Id) -> BTreeSet<Leaf<'a>> {
         self.leaf_ids(id).into_iter().filter_map(|id| self.leaf(id)).collect()
     }
@@ -158,8 +153,7 @@ impl<'a> Proof<'a> {
         self.behind(id, |e, k, way| self.needs(e, k, way)).into_iter().filter(|id| self.leaf(*id).is_some()).collect()
     }
 
-    /// The value and those that it is computed from, down to the inputs. `through`: `None` if it does not go on to an operand, and else the way
-    /// to that.
+    /// Down to the inputs. `through`: `None` if it does not go on to an operand, and else the way to that.
     fn behind(&self, id: Id, through: impl Fn(&Expr, usize, Way) -> Option<Way>) -> HashSet<Id> {
         let (mut seen, mut next) = (HashSet::new(), vec![(id, Way::default())]);
         while let Some((id, way)) = next.pop() {
@@ -171,7 +165,7 @@ impl<'a> Proof<'a> {
         seen.into_iter().map(|(id, _)| id).collect()
     }
 
-    /// The input that `id` is, or an entry of one.
+    /// Also an entry of one.
     fn leaf(&self, mut id: Id) -> Option<Leaf<'a>> {
         let mut entries = vec![];
         loop {
@@ -195,8 +189,7 @@ impl<'a> Proof<'a> {
         false
     }
 
-    /// Whether some or all cells can be 0 whatever the inputs are, such as those of the first entry times its number. What is multiplied by them
-    /// has no effect.
+    /// Some or all cells are 0 whatever the inputs are, so what is multiplied by them has no effect.
     fn can_vanish(&self, id: Id) -> bool {
         const FACTORS: [&str; 11] = ["mul", "matmul", "scale", "convert", "rename", "flatten", "unflatten", "cut", "select", "lookup", "join"];
         let factors = self.behind(id, |e, _, _| FACTORS.contains(&e.op.as_str()).then_some(Way::default()));
@@ -207,8 +200,7 @@ impl<'a> Proof<'a> {
         })
     }
 
-    /// Whether `e` needs its operand `k`: `None` if it could give the same with another one. `way`: from `e` to the result. The answer
-    /// is that from the operand.
+    /// `None` if it could give the same with another one. `way`: from `e` to the result. The answer is that from the operand.
     fn needs(&self, e: &Expr, k: usize, way: Way) -> Option<Way> {
         let op = e.op.as_str();
         // the entries of a softmax are 1 in sum, and the squares of a norm are the size
@@ -248,7 +240,7 @@ impl<'a> Proof<'a> {
     }
 }
 
-/// The operands that differ, in pairs, in every way in which they can belong together.
+/// Every way in which they can belong together.
 fn ways(a: &Expr, b: &Expr) -> Vec<Vec<(Id, Id)>> {
     let both = || a.reads.iter().copied().zip(b.reads.iter().copied());
     let in_order: Vec<_> = both().filter(|(x, y)| x != y).collect();
@@ -261,7 +253,6 @@ fn ways(a: &Expr, b: &Expr) -> Vec<Vec<(Id, Id)>> {
     all
 }
 
-/// Whether two inputs have no cell in common.
 fn apart(a: &Leaf, b: &Leaf) -> bool {
     a.0 != b.0 || a.1.iter().any(|(axis, n)| b.1.iter().any(|(other, m)| axis == other && n != m))
 }

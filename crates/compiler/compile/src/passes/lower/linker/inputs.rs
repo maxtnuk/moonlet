@@ -1,5 +1,3 @@
-//! The instructions that load the inputs and pad them.
-
 use super::{Linker, Made, Which};
 use crate::divided::Divided;
 use crate::passes::lower::TOP;
@@ -29,7 +27,6 @@ impl<'a> Linker<'a> {
         all
     }
 
-    /// Loads an input and pads it.
     pub(super) fn load_one(&self, v: ValueId, copy: Which, group: Option<usize>, all: &mut Vec<Placed>) {
         let mut shape = self.ir.bodies[TOP].values[v].shape.clone();
         let stack = self.ir.stack(v);
@@ -53,8 +50,8 @@ impl<'a> Linker<'a> {
         }
     }
 
-    /// What the file of an input is called, and the axes that it has if only one entry of it is read. An input that the function gets directly has one file
-    /// for all layers, and a weight in a group has one for each, `p_w@1`. `stack`: the axis of the layers, if each reads its own entry.
+    /// Also the axes that it has, if only one entry of it is read. An input that the function gets directly has one file for all layers, and a weight in a
+    /// group has one for each, `p_w@1`. `stack`: the axis of the layers, if each reads its own entry.
     fn file(&self, v: ValueId, stack: Option<AxisId>, copy: Which) -> (ValueName, Vec<FileAxis>) {
         let plan = &self.ir.plan;
         let info = &plan.functions[TOP].values[v];
@@ -77,13 +74,12 @@ impl<'a> Linker<'a> {
         (ValueName { layer: None, ..local(&name) }, all.iter().map(of).collect())
     }
 
-    /// The inputs of which every layer of `f` reads an entry of its own, once each and in the order of the inputs.
+    /// Of which every layer reads an entry of its own. Once each, in the order of the inputs.
     pub(super) fn entries(&self, f: FunctionId) -> Vec<ValueId> {
         let has = |v: &ValueId| self.calls[&f].has_entry(*v);
         self.ir.plan.functions[TOP].values.ids().filter(has).collect()
     }
 
-    /// An input of the function that is placed, as the model reads it.
     pub(super) fn input(&self, v: ValueId, copy: Which) -> Made {
         if let Some((stack, layer)) = self.in_stacks.get(&v) {
             return self.input(*stack, Which::Layer(*layer));
@@ -97,7 +93,6 @@ impl<'a> Linker<'a> {
         (ValueName { suffix, ..name }, InstrRef { id: InstrId { name: Series::Pad.id(first_pad + pads - 1), layer: self.layer(copy) }, ..at })
     }
 
-    /// What `load` gives.
     fn loaded(&self, v: ValueId, copy: Which) -> Made {
         let id = InstrId { name: Series::Load.id(self.loads[&v].number), layer: self.layer(copy) };
         let name = match &self.ir.plan.functions[TOP].values[v].own_file {
@@ -109,20 +104,18 @@ impl<'a> Linker<'a> {
     }
 }
 
-/// How the instructions for an input are counted.
 pub(super) struct Loaded {
     /// Of the `load`.
     number: usize,
-    /// How many layers have an entry of their own.
+    /// That have an entry of their own.
     layers: Option<usize>,
-    /// The number of the first `pad`, and how many there are.
+    /// And how many there are.
     first_pad: usize,
     pads: usize,
 }
 
 impl Loaded {
-    /// Counts the instructions for the inputs that are loaded by themselves, those without a layer and those with one by themselves. The last result is the number of
-    /// `pad` instructions of both.
+    /// Inputs without a layer and with one are counted by themselves. The last result is the number of `pad` instructions of both.
     pub(super) fn all(ir: &Divided) -> (HashMap<ValueId, Loaded>, [usize; 2]) {
         let (mut all, in_stacks) = (HashMap::new(), ir.in_stacks());
         let (mut loaded, mut padded) = ([0, 0], [0, 0]);

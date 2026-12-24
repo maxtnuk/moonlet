@@ -236,14 +236,12 @@ fn names(files: &Files) -> Vec<&str> {
     files.keys().map(|k| k.as_str()).collect()
 }
 
-/// Replaces text that must be there exactly once.
 fn edit(files: &mut Files, file: &str, from: &str, to: &str) {
     let text = files.get_mut(file).unwrap();
     assert_eq!(text.matches(from).count(), 1, "{from}");
     *text = text.replace(from, to);
 }
 
-/// Removes the one line that contains `part`, and returns it.
 fn remove(files: &mut Files, file: &str, part: &str) -> String {
     let line = files[file].split_inclusive('\n').find(|l| l.contains(part)).unwrap().to_string();
     edit(files, file, &line, "");

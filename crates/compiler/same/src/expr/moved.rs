@@ -12,7 +12,7 @@ use super::{Exprs, Id};
 use moonlet::{Instr, Name, OperandAxis, Size};
 use std::collections::{BTreeSet, HashMap};
 
-/// The products with 1 that give a value an axis of one cell, with that axis and that value.
+/// By the product: the axis of one cell, and the other factor.
 #[derive(Default)]
 pub(super) struct Longer(HashMap<Id, (Name, Id)>);
 
@@ -21,7 +21,7 @@ fn names(axes: &[OperandAxis]) -> BTreeSet<&Name> {
 }
 
 impl Longer {
-    /// Notes what `i` makes, the expression `made` of `reads`, if it is such a product.
+    /// Only a product with 1 that gives a new axis of one cell.
     pub(super) fn note(&mut self, exprs: &Exprs, i: &Instr, reads: &[Id], made: Id) {
         let ("mul", [a, b], [x, y]) = (i.op.mnemonic(), i.op.operands(), reads) else { return };
         for (one, id, of, value) in [(a, x, b, y), (b, y, a, x)] {
@@ -33,7 +33,7 @@ impl Longer {
         }
     }
 
-    /// The value whose cells `i` gives in another order, if it does only that.
+    /// `None` if it does something else.
     pub(super) fn moved(&self, exprs: &Exprs, i: &Instr, reads: &[Id]) -> Option<Id> {
         let ("lookup", [table, _], [from, ids]) = (i.op.mnemonic(), i.op.operands(), reads) else { return None };
         let (axis, of) = self.0.get(from)?;

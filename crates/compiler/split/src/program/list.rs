@@ -1,4 +1,4 @@
-//! The text of `devices.txt`, which says which device runs which program. **Provisional**, and read as strictly as that of a device program.
+//! The text of `devices.txt`. **Provisional.**
 
 use super::lines::{form, Cursor};
 use crate::Fingerprint;
@@ -7,7 +7,6 @@ use std::fmt::{self, Display};
 
 const TITLE: &str = "moonlet devices (provisional)";
 
-/// Which device runs which program.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceList {
     pub source: Fingerprint,
@@ -18,7 +17,7 @@ pub struct DeviceList {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceLine {
     pub device: usize,
-    /// The kind of device. `None` if the programs of the system have no names, because then there is only one kind.
+    /// `None` if the programs of the system have no names, because then there is only one kind.
     pub kind: Option<Name>,
     /// Outermost level first.
     pub coords: Vec<Coord>,
@@ -27,7 +26,7 @@ pub struct DeviceLine {
 }
 
 impl DeviceList {
-    /// Reads the text of `devices.txt`. `file` is the name to use in errors.
+    /// `file` is the name to use in errors.
     pub fn parse(file: &str, text: &str) -> Result<DeviceList, ParseError> {
         Cursor::read(file, text, |c| {
             c.exact(TITLE)?;
@@ -58,7 +57,6 @@ impl Display for DeviceLine {
 }
 
 impl DeviceLine {
-    /// Reads what it is written as. `None` if it is not such a line.
     fn read(line: &str) -> Option<DeviceLine> {
         let (left, program) = line.strip_prefix("device ")?.split_once(" runs ")?;
         let mut left = left.split(' ').peekable();

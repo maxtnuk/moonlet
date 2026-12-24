@@ -1,25 +1,22 @@
-//! What a program reads, and until when it needs its values.
-
 use super::DeviceProgram;
 use moonlet::ops::Kind;
 use moonlet::{Instr, Name, Type, Value, ValueName};
 use std::collections::HashMap;
 
-/// An input that a program reads, or an entry of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reads {
-    /// The place of the `load` in the steps of the program, or that of the loop around it.
+    /// That of the loop around the `load`, if there is one.
     pub step: usize,
-    /// The name of the input (see [`DeviceProgram::input_name`]).
+    /// As [`DeviceProgram::input_name`] says it.
     pub input: String,
-    /// The type of the whole input. It is divided as the value is that the line makes.
+    /// Of the whole input. It is divided as the value is that the line makes.
     pub ty: Type,
-    /// The axes of which only one entry is read, by their numbers, and the number of that entry. See [`moonlet::at_entry`].
+    /// (number of an axis, the only entry that is read of it). See [`moonlet::at_entry`].
     pub entry: Vec<(usize, usize)>,
 }
 
 impl DeviceProgram {
-    /// The inputs that it reads. A `load` in a loop is there once for every input, or entry of one, that its rounds read.
+    /// A `load` in a loop is there once for every input, or entry of one, that its rounds read.
     pub fn loads(&self) -> Vec<Reads> {
         type Found = Vec<(ValueName, Type, Vec<(usize, usize)>)>;
         fn add(i: &Instr, rounds: &[(&Name, usize)], found: &mut Found) {
@@ -53,8 +50,8 @@ impl DeviceProgram {
         all
     }
 
-    /// What the `pad` lines after the `load` in step `load` make of the input, one after the other. Empty if anything else reads the input, or has its
-    /// size only when the program runs: then the last of these values cannot stand for it.
+    /// One after the other. Empty if anything but `pad` reads the input, or has its size only when the program runs: then the last of these values
+    /// cannot stand for it.
     pub fn padded(&self, load: usize) -> Vec<&Value> {
         let mut all = vec![];
         let mut v = &self.steps[load].placed.instr.out;
@@ -69,20 +66,18 @@ impl DeviceProgram {
         if all.last().is_some_and(|v| v.ty.axes.iter().any(|a| a.size.bound().is_some())) { vec![] } else { all }
     }
 
-    /// The type that the whole input of the `load` in step `load` has with all the padding that [`padded`](DeviceProgram::padded) says. `None` without padding.
+    /// `None` without padding.
     pub fn padded_input(&self, load: usize) -> Option<Type> {
         let last = self.padded(load).pop()?;
         Some(self.steps[load].placed.instr.loaded_as(&last.ty)?.ty)
     }
 
-    /// The name of an input as a file without its ending: `W`, or `train/W` in a program with the name `train`. So the inputs of a
-    /// named program are in a folder of their own.
+    /// `W`, or `train/W` in a program with the name `train`, so the inputs of a named program are in a folder of their own.
     pub fn input_name(&self, source: &ValueName) -> String {
         self.section.as_ref().map_or(source.to_string(), |name| format!("{name}/{source}"))
     }
 
-    /// For every value, the number of the last line that uses it on this device: the line that makes it if nothing reads it, and
-    /// a line after the end for the returned values.
+    /// Of what nothing reads, the line that makes it; of a returned value, a line after the end.
     pub fn last_uses(&self) -> HashMap<&ValueName, usize> {
         let mut last = HashMap::new();
         for (k, s) in self.steps.iter().enumerate() {

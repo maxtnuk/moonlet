@@ -1,4 +1,4 @@
-//! What an instruction makes of divided operands. Only its rules are asked.
+//! Only the rules of an instruction are asked: no instruction is known here by what it computes.
 
 use super::padding::pad;
 use super::refuse::Refusal;
@@ -14,29 +14,26 @@ use moonlet::verify::{Expected, State, Transfer};
 use moonlet::{Attr, Name, Op, Operand, Type};
 use moonlet_logical::flat;
 
-/// An instruction that a computation of the model needs.
 pub(super) struct Call<'a> {
     pub(super) step: &'a flat::Step,
     pub(super) name: &'a str,
     pub(super) reads: Vec<ValueId>,
-    /// What it sees of each: all that a device has, or a piece of it.
+    /// All that a device has, or a piece of it.
     pub(super) had: Vec<Shape>,
     pub(super) attrs: Vec<Attr>,
-    /// It gives only this result of the step.
+    /// Only this result of the step.
     pub(super) part: Option<usize>,
-    /// It does not give the result of the step but a sum that this is computed from, because the step is this instruction, and it is done
-    /// in parts.
+    /// This gives a sum that the result of the step is computed from: the step is this instruction, done in parts.
     pub(super) part_of: Option<(&'a str, InParts)>,
 }
 
 impl<'a> Call<'a> {
-    /// What it gives, as the model says it.
     fn outputs(&self) -> &'a [flat::Value] {
         let all = &self.step.outputs;
         self.part.map_or(all, |k| &all[k..=k])
     }
 
-    /// The divided axis over which the instruction can be done in parts, if it says how. Its parts have no parts.
+    /// `None` if the instruction does not say how, or is itself a part.
     fn over_parts(&self, asked: &Asked) -> Option<(Name, InParts)> {
         let (Some(parts), Some(Attr::Axis(a)), None) = (asked.parts, self.attrs.first(), self.part_of) else { return None };
         let divided = asked.types.iter().flat_map(|t| &t.axes).any(|x| x.name == *a && !x.split.is_empty());
@@ -44,20 +41,17 @@ impl<'a> Call<'a> {
     }
 }
 
-/// What the rules of the instruction say about a call.
 pub(super) struct Asked {
     pub(super) op: Op,
-    /// What a device has of each operand, with the padding that it needs here.
     pub(super) made: Vec<Shape>,
     pub(super) types: Vec<Type>,
     pub(super) done: Transfer,
-    /// How the instruction is done if its axis is divided.
+    /// If its axis is divided.
     parts: Option<InParts>,
 }
 
 impl Asked {
-    /// What a device has of each result. `None` for one that the plan has no numbers for. `alone`: what it has of an axis that comes from
-    /// nothing.
+    /// `None` for a result that the plan has no numbers for. `alone`: what a device has of an axis that comes from nothing.
     fn results(&self, plan: &Plan, call: &Call, alone: impl Fn(&Name) -> Option<Extent>) -> Result<Vec<Option<Shape>>, Refusal> {
         let name = call.name;
         let first: State = match &self.done.expected {
@@ -84,14 +78,13 @@ impl Asked {
 
 #[cfg(test)]
 impl Asked {
-    /// Of an instruction that cannot be done in parts.
     pub(super) fn new(op: Op, made: Vec<Shape>, types: Vec<Type>, done: Transfer) -> Asked {
         Asked { op, made, types, done, parts: None }
     }
 }
 
 impl<'a> Divider<'a> {
-    /// Adds the step of a call, and those before it that gather and pad its operands. Gives the first result.
+    /// The first result.
     pub(super) fn compute(&mut self, w: &mut Work<'a>, mut call: Call<'a>) -> Res<ValueId> {
         if let Some(why) = self.cx.elsewhere(call.name) {
             return Err(self.refuse(w, &call, Refusal::new(why).help(HELP)));
@@ -130,13 +123,12 @@ impl<'a> Divider<'a> {
         Ok(first)
     }
 
-    /// The axes to gather so that the instruction is possible, and that no operand needs padding that the IR cannot add.
+    /// So that no operand needs padding that the IR cannot add either.
     fn least(&self, w: &Work<'a>, call: &Call<'a>) -> Option<Vec<Vec<AxisId>>> {
         let fits = |s: &[Shape]| self.ask(w, call, s.to_vec()).is_ok_and(|a| a.done.broken.is_empty() && self.padding_fits(w, call, s, &a.made).is_ok());
         self.plan.least(&call.had, fits)
     }
 
-    /// Lets the call read all of these axes of each operand.
     fn gather(&mut self, w: &mut Work<'a>, call: &mut Call<'a>, axes: &[Vec<AxisId>]) -> Res<()> {
         let mut how = vec![];
         for (v, axes) in call.reads.iter().zip(axes) {
@@ -155,7 +147,7 @@ impl<'a> Divider<'a> {
         Ok(())
     }
 
-    /// Builds the instruction with all that a device has of its operands, and asks its rules. `had` is that without padding.
+    /// `had`: without padding.
     fn ask(&self, w: &Work<'a>, call: &Call<'a>, had: Vec<Shape>) -> Result<Asked, Refusal> {
         let def = self.definition(call)?;
         let parts = def.for_tools().parts;
@@ -191,7 +183,6 @@ impl<'a> Divider<'a> {
         x
     }
 
-    /// Whether the IR can pad the operands like this. `had` is what the devices have of them without that.
     fn padding_fits(&self, w: &Work<'a>, call: &Call<'a>, had: &[Shape], made: &[Shape]) -> Result<(), Refusal> {
         let name = call.name;
         for ((v, now), to) in call.reads.iter().zip(had).zip(made) {
@@ -205,7 +196,6 @@ impl<'a> Divider<'a> {
         Ok(())
     }
 
-    /// Adds the values of the step.
     fn outputs(&mut self, w: &mut Work<'a>, call: &Call<'a>, results: Vec<Option<Shape>>) -> Res<Vec<(ValueId, Vec<DigitId>)>> {
         let mut makes = vec![];
         for (o, shape) in call.outputs().iter().zip(results) {
@@ -218,12 +208,11 @@ impl<'a> Divider<'a> {
         Ok(makes)
     }
 
-    /// Whether this is what the model says of a value.
     fn is(&self, s: &Shape, said: &flat::Value) -> bool {
         s.axes.iter().map(|x| self.plan.axes[x.axis].name.as_str()).eq(said.axes.iter().map(|(a, _)| a.as_str())) && s.elem == said.elem
     }
 
-    /// Adds the sum that the result of the step is computed from. The model has no name for it.
+    /// The model has no name for it.
     fn sum(&mut self, w: &mut Work<'a>, call: &Call<'a>, results: Vec<Option<Shape>>, parts: InParts) -> Res<(ValueId, Vec<DigitId>)> {
         let (Some(Some(mut shape)), Some(name)) = (results.into_iter().next(), w.name(&call.outputs()[0].name)) else {
             return Err(self.refuse(w, call, Refusal::new(format!("{} does not give a sum that can be used", call.name))));
@@ -232,15 +221,14 @@ impl<'a> Divider<'a> {
         Ok((w.body.values.add(Value { name, suffix: Name::new(parts.suffix), shape, place: Place::default() }), partial))
     }
 
-    /// A partial sum is added up where it is made. Gives the digits over which it was one.
+    /// Where it is made. Gives the digits over which it was one.
     fn added_up(&self, shape: &mut Shape) -> Result<Vec<DigitId>, Refusal> {
         let partial = std::mem::take(&mut shape.partial);
         self.links.reduction(self.plan, &partial).map_err(|why| Refusal::new(why.to_string()))?;
         Ok(partial)
     }
 
-    /// An instruction that needs all of `axis`, of which each device has a piece. The instruction says itself how that is done: a sum
-    /// over the piece of each device, and what follows from the whole sum.
+    /// The instruction says itself how that is done: a sum over the piece of each device, and what follows from the whole sum.
     fn in_parts(&mut self, w: &mut Work<'a>, call: Call<'a>, axis: Name, parts: InParts) -> Res<ValueId> {
         let (name, s) = (call.name, call.step);
         let sum = Call { step: s, name: parts.sum, reads: call.reads.clone(), had: call.had.clone(), attrs: vec![Attr::Axis(axis)], part: None, part_of: Some((name, parts)) };
@@ -251,7 +239,7 @@ impl<'a> Divider<'a> {
     }
 }
 
-/// If one operand has a piece of an axis and another one all of it, only the same piece of the other one is read.
+/// `x[h/chip]`, `w[h]` → `x[h/chip]`, `w[h/chip]`: only the same piece of `w` is read.
 fn cut(mut all: Vec<Shape>) -> Vec<Shape> {
     let divided: Vec<Extent> = all.iter().flat_map(|s| s.divided()).cloned().collect();
     for x in all.iter_mut().flat_map(|s| &mut s.axes).filter(|x| x.digits.is_empty()) {

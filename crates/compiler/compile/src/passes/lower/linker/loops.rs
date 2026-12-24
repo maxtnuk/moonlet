@@ -1,5 +1,3 @@
-//! The lines of a loop over layers.
-
 use super::{Linker, Made, Which};
 use crate::divided::{Argument, Run};
 use crate::passes::lower::TOP;
@@ -16,7 +14,7 @@ impl<'a> Linker<'a> {
         InstrRef { section: None, binary: self.leaf.clone(), id: InstrId { name: Series::Loop.id(r.number), layer: None } }
     }
 
-    /// What a loop calls the value number `k` that goes from layer to layer: like the function does, unless something else in it has that name.
+    /// Like the function calls value number `k`, unless something else in it has that name.
     pub(super) fn carried(&self, f: FunctionId, k: usize) -> ValueName {
         let made = |n: &Name| self.templates[f].lines.iter().flat_map(|l| &l.makes).any(|(m, _)| m.base == *n && m.suffix.is_empty());
         let loaded = |n: &Name| self.entries(f).into_iter().any(|v| self.ir.bodies[TOP].values[v].name == *n);
@@ -27,7 +25,7 @@ impl<'a> Linker<'a> {
         ValueName { layer: self.layer(Which::Round), ..local(&name) }
     }
 
-    /// The name of what a loop carries, if `s` is that.
+    /// `None` if a loop does not carry it.
     pub(super) fn in_carry(&self, s: Source, f: FunctionId) -> Option<ValueName> {
         match s {
             Source::Input(v) => self.calls[&f].given(v.index()).ok().map(|k| self.carried(f, k)),
@@ -36,7 +34,7 @@ impl<'a> Linker<'a> {
         }
     }
 
-    /// Layers as one loop. If they could also be written one by one, its result has the name that the result of its last layer has then.
+    /// If the layers could also be written one by one, the result has the name that the result of the last one has then.
     pub(super) fn looped(&self, f: FunctionId, run: Run) -> Placed {
         let (t, call) = (&self.templates[f], self.calls[&f]);
         let mut lines = vec![];
@@ -71,14 +69,13 @@ impl<'a> Linker<'a> {
         Placed { binary, instr: Instr { id, op, out, more: outs.collect(), after, bodies: vec![Body { lines, yields }] } }
     }
 
-    /// What makes the values that all layers of a loop read.
     fn waits(&self, f: FunctionId, run: Run) -> impl Iterator<Item = InstrRef> {
         let t = &self.templates[f];
         let read = t.lines.iter().flat_map(|l| &l.reads).chain(&t.returned);
         read.filter_map(move |s| Some(self.read(self.shared(*s, f)?, run.group).1))
     }
 
-    /// What all layers of `f` read alike, if `s` is such a value.
+    /// `None` for what differs from layer to layer.
     pub(super) fn shared(&self, s: Source, f: FunctionId) -> Option<Made> {
         match s {
             Source::Ones(k) => Some(self.outer(self.templates[TOP].rounds[&f].ones[k])),

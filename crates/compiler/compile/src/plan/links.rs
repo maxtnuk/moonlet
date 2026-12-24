@@ -1,6 +1,3 @@
-//! What joins the devices of a level, and what follows for communication: in which order levels take their turn, and in how
-//! many stages a sum over one level is made.
-//!
 //! All of it is read from the topology. Nothing is weighed against anything else, and no time is estimated.
 
 use crate::error::LinkError;
@@ -12,22 +9,20 @@ use moonlet::topology::{Bandwidth, Graph, Link};
 use moonlet::{Name, Topology};
 use std::collections::BTreeSet;
 
-/// The links of every level.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Links(Table<LevelId, Joint>);
 
-/// How the devices of one level are joined.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Joint {
-    /// The link that the `level` line gives.
+    /// Of the `level` line.
     pub(crate) link: Link,
-    /// Why that link cannot do the communication of the whole level in one step.
+    /// For the communication of the whole level in one step.
     unusable: Option<String>,
-    /// The stages of a sum. Fewer than two if one step is enough, or if links without a bandwidth cannot be compared.
+    /// Fewer than two if one step is enough. An error if links without a bandwidth cannot be compared.
     stages: Result<Vec<Stage>, LinkError>,
 }
 
-/// One stage of a sum within a level: these devices add up what they have, over this link.
+/// These devices add up what they have, over this link.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Stage {
     pub(crate) link: Name,
@@ -64,7 +59,7 @@ impl Links {
         &self.0[l]
     }
 
-    /// The levels over which a partial sum is added up, in this order, and the stages of each. No stages: in one step.
+    /// In this order. No stages: in one step.
     ///
     /// Inner levels come first (rule L8). A sum over only a part of a level is made in one step, because the IR has stages only
     /// for all devices of a level.
@@ -81,8 +76,6 @@ impl Links {
         levels.into_iter().rev().map(one).collect()
     }
 
-    /// The order in which the pieces of a value are gathered: a level and an axis each time.
-    ///
     /// Within an axis, the digits that count least come first, so that every step joins neighbouring pieces (rule AG3). If
     /// that leaves a choice, the inner level comes first, and then the axis whose name does.
     pub(crate) fn gathering(&self, plan: &Plan, axes: &[(AxisId, Vec<DigitId>)]) -> Result<Vec<(LevelId, AxisId)>, LinkError> {
@@ -97,7 +90,6 @@ impl Links {
         }
     }
 
-    /// Whether devices of a level can send to each other over its link.
     pub(crate) fn usable(&self, plan: &Plan, l: LevelId) -> Result<(), LinkError> {
         self.0[l].unusable.as_ref().map_or(Ok(()), |why| Err(plan.unusable(l, why.clone())))
     }
@@ -129,11 +121,11 @@ impl Joint {
     }
 }
 
-/// Which devices are joined, if only links from some bandwidth on are used.
+/// If only links from some bandwidth on are used.
 struct Speeds {
-    /// Fastest first. For every device a number that is the same for those that are joined.
+    /// Fastest first. Devices with the same number are joined.
     by: Vec<(Bandwidth, Vec<usize>)>,
-    /// With all links, also those without a bandwidth.
+    /// Also those without a bandwidth.
     all: Vec<usize>,
     net: Net,
 }
@@ -159,7 +151,7 @@ impl Speeds {
         group.iter().all(|d| self.all[*d] == self.all[group[0]])
     }
 
-    /// The same for every group, or an error.
+    /// An error if two groups differ.
     fn stages(&self, groups: &[Vec<usize>]) -> Result<Vec<Stage>, LinkError> {
         let mut found: Option<Vec<Stage>> = None;
         for g in groups {
@@ -173,8 +165,7 @@ impl Speeds {
         Ok(found.unwrap_or_default())
     }
 
-    /// Devices that the fastest links join make their sums first. With slower links, these sums are added up: the first
-    /// device of every part with the first of the others, the second with the second, and so on.
+    /// Fastest links first. `{0 1}{2 3}`, then `{0 2}{1 3}` over slower ones: the first of every part, and the second of every part.
     fn group(&self, members: &[usize]) -> Result<Vec<Stage>, LinkError> {
         let mut parts: Vec<Vec<usize>> = (0..members.len()).map(|k| vec![k]).collect();
         let mut stages = vec![];
@@ -214,7 +205,7 @@ impl Speeds {
         Ok(if stages.len() < 2 { vec![] } else { stages })
     }
 
-    /// The kind of the slowest link on the way between two devices.
+    /// Of the links on the way.
     fn slowest(&self, a: usize, b: usize) -> Result<String, TopologyError> {
         let path = self.net.path(a, b)?;
         let slow = path.iter().map(|(k, _)| &self.net.edges[*k]).min_by_key(|(_, bw)| *bw).expect("the two devices are different");

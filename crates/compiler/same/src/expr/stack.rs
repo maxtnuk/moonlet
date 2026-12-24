@@ -1,5 +1,3 @@
-//! One value for each entry of an axis, put together: the results of all rounds of a loop.
-//!
 //! The IR has no instruction that makes a new axis, so the model multiplies each value by a 1 that has an axis with one entry, and
 //! joins these:
 //!
@@ -17,10 +15,9 @@ use super::{Exprs, Id};
 use moonlet_logical::flat::Flat;
 use std::collections::HashMap;
 
-/// An axis, and the value of each of its entries.
+/// The value of each entry of the axis.
 pub(crate) type Stack = (String, Vec<Id>);
 
-/// What says that a value of the model is a stack.
 pub(super) struct Stacks<'b, 'a> {
     pub(super) exprs: &'b Exprs,
     pub(super) flat: &'a Flat,
@@ -28,12 +25,11 @@ pub(super) struct Stacks<'b, 'a> {
 }
 
 impl Stacks<'_, '_> {
-    /// All stacks of the model. `exprs` has nothing but the model yet.
+    /// `exprs` has nothing but the model yet.
     pub(super) fn all(&self) -> HashMap<Stack, Id> {
         (0..self.exprs.all().len()).filter_map(|id| Some((self.of(id)?, id))).collect()
     }
 
-    /// If `id` is a stack.
     pub(super) fn of(&self, id: Id) -> Option<Stack> {
         let e = self.exprs.get(id);
         let (to, from) = e.attrs.split_last().filter(|_| e.op == "join")?;
@@ -41,7 +37,7 @@ impl Stacks<'_, '_> {
         Some((to.clone(), all))
     }
 
-    /// The value that `part` is with a new axis `axis` of one entry.
+    /// `outer(one, y)` → `y`, if `one` is 1 and has only `axis`.
     fn entry_of(&self, part: Id, axis: &str) -> Option<Id> {
         let (exprs, e) = (self.exprs, self.exprs.get(part));
         let [a, b] = e.reads[..] else { return None };
@@ -70,7 +66,6 @@ mod tests {
         format!("f(x : {{h:4}}, y : {{h}}, o : {{a:{size}}}):\n  one = convert(position(a) {one}, to=f32)\n  return join(outer(one, x), outer(one, y), a, a -> t)\n")
     }
 
-    /// The axis, and the names of the values in it.
     #[test_case(LAYERS => vec!["t: g_l0_2 g_l1_2 g_l2_2"]; "all layers of a repeat")]
     #[test_case(&by_hand(1, "+ 1") => vec!["t: x y"]; "written by hand")]
     #[test_case(&by_hand(1, "+ 2") => Vec::<String>::new(); "times 2")]

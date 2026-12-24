@@ -1,4 +1,4 @@
-//! Device programs → system IR. Assumes nothing about who wrote the files.
+//! Assumes nothing about who wrote the files.
 
 use super::split::sends;
 use crate::devices::Layout;
@@ -9,16 +9,12 @@ use std::collections::{HashMap, HashSet};
 
 /// Checks the files of a run folder and returns the system text, if the device programs together give it.
 ///
-/// Checked are: fingerprints and levels; that `devices.txt` has every device once; that every line is a line of `system.moonlet`, in
-/// the same order on every device; that every value is on exactly the devices that its type says, and is there before it is
-/// read; that all devices of a group, and both ends of a `send`, have the instruction; and that the lines put together say the same as `system.moonlet`.
-///
 /// The topology comes from `system.moonlet`, and so does the order of two instructions that no device has both of: the parts do not contain them.
 pub fn join(files: &Files) -> Result<String, Error> {
     join_with(files, &ops::known())
 }
 
-/// Like [`join`], with another table of instructions than the default one.
+/// With another table of instructions than the default one.
 pub fn join_with(files: &Files, known: &Instructions) -> Result<String, Error> {
     let text = files.get(SYSTEM).ok_or(Error::Missing { file: SYSTEM })?;
     Layout::read(text, known)?.joins(files, text, known)?;
@@ -26,7 +22,6 @@ pub fn join_with(files: &Files, known: &Instructions) -> Result<String, Error> {
 }
 
 impl Layout {
-    /// The checks of [`join_with`]. The system has been read from `text`.
     pub(super) fn joins(self, files: &Files, text: &str, known: &Instructions) -> Result<(), Error> {
         let source = Fingerprint::of(text);
         // not always the text itself, because a number such as 1e-5 can be written in several ways
@@ -127,7 +122,6 @@ impl Layout {
         Ok(())
     }
 
-    /// The device ends up with exactly the values it should have, and has every value before reading it.
     fn values(&self, p: &DeviceProgram, device: usize, wrong: impl Fn(String) -> Error) -> Result<(), Error> {
         if self.name(device) != p.section.as_ref() {
             return Err(wrong("this is a program for other devices".to_string()));
@@ -165,8 +159,7 @@ impl Layout {
     }
 }
 
-/// Whoever takes part in communication finds the others there, with the same idea of the group. That each end of a `send`
-/// is the right one follows from [`Layout::values`].
+/// That each end of a `send` is the right one follows from [`Layout::values`].
 fn groups(on: &[&DeviceProgram]) -> Result<(), Error> {
     let mut all: Vec<HashMap<Vec<InstrRef>, Vec<usize>>> = vec![];
     for (device, p) in on.iter().enumerate() {
@@ -193,8 +186,7 @@ fn groups(on: &[&DeviceProgram]) -> Result<(), Error> {
 }
 
 impl DeviceProgram {
-    /// Adds the groups of the lines inside of a loop. They have the names of the loops that they are in before their own, because two loops can
-    /// use the same names.
+    /// By the names of the loops around it and its own, because two loops can use the same names.
     fn rounds(&self, of: &Placed, around: &Values, device: usize, path: &mut Vec<InstrRef>, found: &mut HashMap<Vec<InstrRef>, Vec<usize>>) -> Result<(), Error> {
         let carried = of.instr.carried();
         let values = around.inside(&of.instr, &carried);
@@ -215,7 +207,6 @@ impl DeviceProgram {
 mod tests {
     use super::*;
 
-    /// A reduction in a loop that is in a loop. It is found under the names of both.
     #[test]
     fn groups_in_loops_of_loops() {
         let text = "topology

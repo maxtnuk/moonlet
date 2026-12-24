@@ -14,9 +14,8 @@
 //!     matmul q[tok/chip, d], k.whole1[src, d] contract=d
 //! ```
 //!
-//! The rule: gather one operand if that is enough, and as little as makes the instruction possible, counted in the bytes that a
-//! device has of it after that. So an axis that has to be whole is gathered, and of two operands that do not fit each other it
-//! is the smaller one. If they have the same size, it is the right one. It is always all of an axis. Nothing is divided again.
+//! The rule: one operand if that is enough, and as few bytes as make the instruction possible. Of two that do not fit each other it is the smaller
+//! one, and of the same size the right one. It is always all of an axis. Nothing is divided again.
 
 use super::Work;
 use crate::divided::{Gathering, Place, Step, Value};
@@ -29,7 +28,7 @@ use moonlet::Name;
 use std::cmp::Reverse;
 
 impl Plan {
-    /// The axes of each operand to gather, so that `fits` is true of what the devices have then. `None` if nothing helps.
+    /// `None` if nothing helps.
     ///
     /// This looks at every set of divided axes. There are few: a digit divides only one axis of an operand.
     pub(super) fn least(&self, operands: &[Shape], fits: impl Fn(&[Shape]) -> bool) -> Option<Vec<Vec<AxisId>>> {
@@ -50,7 +49,7 @@ impl Plan {
         sets.into_iter().map(axes).find(|a| fits(&after(a)))
     }
 
-    /// How a device that has `had` gets all of some axes, or a larger piece: of the digits that divide an axis, the first ones stay.
+    /// Of the digits that divide an axis, the first ones can stay.
     pub(super) fn gathering(&self, links: &Links, had: &Shape, to: &Shape) -> Result<Gathering, LinkError> {
         let of = || had.axes.iter().zip(&to.axes);
         let pieces: Vec<(AxisId, Vec<DigitId>)> = of().filter(|(x, y)| x.digits.len() > y.digits.len()).map(|(x, y)| (x.axis, x.digits[y.digits.len()..].to_vec())).collect();
@@ -62,7 +61,7 @@ impl Plan {
 }
 
 impl Shape {
-    /// The same with all of these axes, without padding.
+    /// Without padding.
     pub(super) fn whole(&self, axes: &[AxisId]) -> Shape {
         let axis = |x: &Extent| if axes.contains(&x.axis) { Extent { axis: x.axis, digits: vec![], padded: None } } else { x.clone() };
         Shape { axes: self.axes.iter().map(axis).collect(), partial: self.partial.clone(), elem: self.elem.clone() }
@@ -70,7 +69,7 @@ impl Shape {
 }
 
 impl Work<'_> {
-    /// The value with more of some axes. It is gathered once, however many steps read it. `asked`: the change of the plan that says so.
+    /// Once, however many steps read it. `asked`: the change of the plan that says so.
     pub(super) fn gathered(&mut self, v: ValueId, shape: Shape, how: Gathering, asked: Option<usize>) -> ValueId {
         let copies: Vec<ValueId> = self.wholes.iter().filter(|(x, _)| *x == v).map(|(_, y)| *y).collect();
         if let Some(y) = copies.iter().find(|y| self.body.values[**y].shape == shape) {
@@ -84,7 +83,7 @@ impl Work<'_> {
         makes
     }
 
-    /// Whether only the devices with some of the layers have a value, because it is a part of a layer or is computed from one.
+    /// Because it is a part of a layer or is computed from one.
     pub(super) fn comes_from_layers(&self, plan: &Plan, v: ValueId) -> bool {
         // all devices load an input that all layers read
         let Some(k) = self.body.steps.iter().position(|s| s.makes().contains(&v)) else { return false };

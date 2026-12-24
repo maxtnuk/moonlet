@@ -1,4 +1,4 @@
-//! The model as expressions: layers are written out, and every expression remembers the line of the model that it comes from.
+//! Layers are written out, and every expression remembers the line of the model that it comes from.
 
 use super::stack::Stacks;
 use super::{text, Expr, Exprs, Id, Stack};
@@ -7,7 +7,7 @@ use moonlet_logical::flat::{Compute, Flat, FlatFunction, FlatInput, Site, Step, 
 use std::collections::HashMap;
 use std::rc::Rc;
 
-/// A line of the model with the expressions that it reads, in the order of the line, and those that it makes.
+/// `reads` are in the order of the line.
 #[derive(Debug)]
 pub(crate) struct Made<'a> {
     pub(crate) step: &'a Step,
@@ -15,12 +15,11 @@ pub(crate) struct Made<'a> {
     pub(crate) ids: Vec<Id>,
 }
 
-/// Where an expression is in the model.
 #[derive(Debug, Clone)]
 pub(crate) struct Origin<'a> {
     /// `q_proj@2` in layer 2.
     pub(crate) name: String,
-    /// With the name that the line gives it, and its axes.
+    /// As the line names it, with its axes.
     pub(crate) value: Value,
     pub(crate) site: Site,
     /// `None` for an input and an entry.
@@ -30,18 +29,17 @@ pub(crate) struct Origin<'a> {
 pub(crate) struct Model<'a> {
     pub(crate) flat: &'a Flat,
     pub(crate) function: &'a FlatFunction,
-    /// The first line that computes each expression.
+    /// By the first line that computes it.
     pub(crate) origins: HashMap<Id, Origin<'a>>,
     pub(crate) named: HashMap<String, Id>,
     /// The entries of weights that have a file of their own, see [`FlatInput::own_file`].
     pub(crate) files: HashMap<(String, usize), &'a FlatInput>,
-    /// What is returned, in the order of the model, and the values for their axes.
+    /// In the order of the model, with the values for their axes.
     pub(crate) returned: Vec<(Id, Value)>,
-    /// The tensors that are one value for each entry of an axis.
+    /// See [`super::stack`].
     pub(crate) stacks: HashMap<Stack, Id>,
 }
 
-/// A value while the model is read: a tensor, or the results of all layers.
 #[derive(Clone)]
 enum Held {
     One(Id),
@@ -56,7 +54,6 @@ struct Reader<'a, 'b> {
 }
 
 impl<'a> Model<'a> {
-    /// The function `function` of a model, with everything that it calls.
     pub(crate) fn read(exprs: &mut Exprs, flat: &'a Flat, function: &str) -> Result<Model<'a>, Unclear> {
         let f = flat.functions.iter().find(|f| f.name == function).ok_or_else(|| Unclear::NoFunction { name: function.into() })?;
         let mut r = Reader { exprs, flat, origins: HashMap::new(), named: HashMap::new() };
@@ -96,7 +93,6 @@ impl<'a> Reader<'a, '_> {
         self.origins.entry(id).or_insert_with(|| Origin { name, value, site: site.clone(), made });
     }
 
-    /// What it returns.
     fn function(&mut self, f: &'a FlatFunction, given: Vec<Held>, layer: &str) -> Result<Vec<Held>, Unclear> {
         let mut held: HashMap<&str, Held> = f.inputs.iter().map(|i| i.value.name.as_str()).zip(given).collect();
         let mut types: HashMap<&str, &Value> = f.inputs.iter().map(|i| (i.value.name.as_str(), &i.value)).collect();
@@ -175,7 +171,6 @@ impl<'a> Reader<'a, '_> {
         Ok(self.made(s, Made { step: s, reads, ids }, layer))
     }
 
-    /// Notes the results of a step.
     fn made(&mut self, s: &Step, made: Made<'a>, layer: &str) -> Vec<Held> {
         let made = Rc::new(made);
         s.outputs.iter().zip(&made.ids).for_each(|(o, id)| self.origin(*id, layer, o.clone(), &s.site, Some(made.clone())));

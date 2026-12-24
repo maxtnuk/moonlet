@@ -1,10 +1,8 @@
-//! Why nothing can be said.
-
 use crate::Difference;
 use moonlet::error::UnrollError;
 use thiserror::Error;
 
-/// Why nothing can be said. This is not a difference.
+/// This is not a difference.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum Unclear {
@@ -30,7 +28,7 @@ pub enum Unclear {
     /// `moonlet check` finds this too.
     #[error("{at} reads {value}, which is not there")]
     Unread { at: String, value: String },
-    /// The plan has a line that the model does not have. The result can be the same, computed in another way.
+    /// The plan can compute the same in another way.
     #[error("{}. The result can still be the same", .0.problem.message)]
     Unproven(Box<Difference>),
     #[error(transparent)]
@@ -38,13 +36,11 @@ pub enum Unclear {
 }
 
 impl Unclear {
-    /// `at` does something that this comparison does not know.
     pub(crate) fn unknown(at: impl ToString, what: impl Into<String>) -> Unclear {
         Unclear::Unknown { at: at.to_string().trim_end().to_string(), what: what.into() }
     }
 
-    /// Whether the system is at fault and not the comparison: it reads what is not there, or its loops cannot be written out, so that no
-    /// tool can run it.
+    /// It reads what is not there, or its loops cannot be written out, so no tool can run it.
     pub fn is_broken(&self) -> bool {
         match self {
             Unclear::Unread { .. } => true,

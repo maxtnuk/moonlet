@@ -1,4 +1,4 @@
-//! Reading a placement. Spacing is free, and each line is read by itself, so that one mistake does not hide the next.
+//! Spacing is free, and each line is read by itself, so that one mistake does not hide the next.
 
 use crate::placement::{InTurn, InputAxis, LevelRef, Line, LineKind, Part, Placement, Target, ValueRef, What, AHEAD, TIME};
 use moonlet::Name;
@@ -11,14 +11,10 @@ use winnow::prelude::*;
 use winnow::stream::Location;
 use winnow::token::literal;
 
-/// What a value becomes that nothing divides.
 const WHOLE: &str = "whole";
-/// What to do about a line of an older file.
+/// Older files have such lines.
 const USE: &str = "delete this line. The model and the topology are those of the folder, or those that are given with the placement";
 
-// ---------------- words ----------------
-
-/// The name of something in the logical file.
 fn name<'a>(what: &'static str) -> impl Parser<In<'a>, Ident, ErrMode<Fail>> {
     cut_err(|i: &mut In| {
         let at = i.current_token_start();
@@ -56,8 +52,6 @@ fn size(i: &mut In) -> Res<usize> {
 fn dot(i: &mut In) -> Res<()> {
     alt((t("·"), t("*"))).parse_next(i)
 }
-
-// ---------------- lines ----------------
 
 /// `place model on G:`
 fn head(i: &mut In) -> Res<(Ident, Ident)> {
@@ -166,7 +160,7 @@ fn what(i: &mut In) -> Res<What> {
     Ok(What::Inputs(all))
 }
 
-/// What someone probably wanted who wrote `rest` where it cannot be read.
+/// `rest` is what cannot be read.
 fn guess(rest: &str) -> &'static str {
     match rest {
         r if r.starts_with('×') || r.starts_with('⋅') => "the sign between the parts is ·, or * if that is easier to type",
@@ -176,7 +170,7 @@ fn guess(rest: &str) -> &'static str {
     }
 }
 
-/// The rest of a line that starts with `word`. A level or axis can have this name too: `use: hidden`.
+/// A level or axis can have the name `word` too: `use: hidden`.
 fn after<'a>(body: &'a str, word: &str) -> Option<&'a str> {
     let rest = body.strip_prefix(word)?;
     let next = rest.trim_start_matches(blank);
@@ -185,8 +179,7 @@ fn after<'a>(body: &'a str, word: &str) -> Option<&'a str> {
 }
 
 impl Placement {
-    /// Reads a file. All lines with mistakes are reported, at most [`MAX_PROBLEMS`]. Whether the axes and levels exist is
-    /// checked by [`Placement::bind`].
+    /// All lines with mistakes are reported, at most [`MAX_PROBLEMS`]. [`Placement::bind`] checks whether the axes and levels exist.
     pub fn parse(text: &str) -> Result<Placement, Vec<Problem>> {
         let mut problems: Vec<Problem> = vec![];
         // the names are missing if the line has a mistake

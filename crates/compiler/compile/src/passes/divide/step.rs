@@ -1,5 +1,3 @@
-//! The instruction that a computation of the model is.
-
 use super::compute::Call;
 use super::{Divider, Work};
 use crate::error::Res;
@@ -9,7 +7,6 @@ use moonlet::{Attr, Name};
 use moonlet_logical::flat::{self, Compute};
 use thiserror::Error;
 
-/// A computation that no instruction does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 enum NoInstruction {
     #[error("a rename with a condition, which the pass conditions writes as instructions")]
@@ -25,7 +22,7 @@ enum NoInstruction {
 }
 
 impl<'a> Divider<'a> {
-    /// Adds what a computation makes to the body. `repeated`: the function is that of a layer.
+    /// `repeated`: the function is that of a layer.
     pub(super) fn step(&mut self, w: &mut Work<'a>, s: &'a flat::Step, repeated: bool) -> Res<()> {
         if repeated && self.plan.layer(s).is_some() {
             return self.unsupported(w, s, "divided layers inside of other layers");
@@ -83,8 +80,7 @@ impl<'a> Divider<'a> {
     }
 }
 
-/// The one table of what the symbols and functions of the logical file are in the IR: the name of an instruction, the values that it reads,
-/// and its attributes.
+/// The one table of what the symbols and functions of the logical file are in the IR: name, operands, attributes.
 fn instruction(c: &Compute) -> Result<(&str, Vec<&str>, Vec<Attr>), NoInstruction> {
     let axis_of = |a: &str| Attr::Axis(Name::new(a).expect("axes of the plan have good names"));
     let name = |a: &str| Name::new(a).ok_or(NoInstruction::Name);

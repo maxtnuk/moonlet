@@ -1,5 +1,3 @@
-//! Functions that are repeated over layers.
-
 use super::{Divider, Work};
 use crate::divided::{Argument, Gathering, Repeat, Step};
 use crate::error::{Reported, Res};
@@ -8,7 +6,7 @@ use crate::plan::table::{AxisId, FunctionId, Id, ValueId};
 use moonlet_logical::flat::{self, Compute};
 
 impl<'a> Divider<'a> {
-    /// One entry of the results of layers: only the last one.
+    /// Only the last entry is supported.
     pub(super) fn entry(&mut self, w: &mut Work<'a>, s: &'a flat::Step, input: &str, axis: &str, index: usize) -> Res<()> {
         match w.stacks.get(input) {
             Some((v, layers)) if index + 1 == *layers => {
@@ -26,7 +24,7 @@ impl<'a> Divider<'a> {
         }
     }
 
-    /// Looks at the function once for all layers, and adds one step for them. `calls`: the function, and the axis of the layers.
+    /// One step for all layers. `calls`: the function, and the axis of the layers.
     pub(super) fn repeat(&mut self, w: &mut Work<'a>, s: &'a flat::Step, calls: (&str, &str), first: &[String], args: &[String]) -> Res<()> {
         let (function, axis) = calls;
         let always = matches!(s.compute, Compute::Loop { .. });
@@ -79,9 +77,8 @@ impl<'a> Divider<'a> {
         Ok(())
     }
 
-    /// What the layers of `f` gather of a value that all of them read, if other devices compute other layers: which of `others` it is, and the value. All
-    /// devices have it, so they gather it together, once and before the layers. A layer alone could not: `all_gather` gives its result to all that have
-    /// what it reads.
+    /// What all layers read and gather, if other devices compute other layers: which of `others` it is, and the value. All devices have it, so they gather
+    /// it once before the layers. A layer alone could not: `all_gather` gives its result to all that have what it reads.
     fn gathers_before(&self, w: &Work<'a>, f: FunctionId, layer: AxisId, first: usize, others: &[Argument]) -> Option<(usize, ValueId, Gathering, Option<usize>)> {
         let body = &self.bodies.iter().find(|(g, _)| *g == f && self.plan.divides_layers(layer))?.1;
         body.steps.iter().find_map(|s| {
@@ -92,8 +89,7 @@ impl<'a> Divider<'a> {
         })
     }
 
-    /// What every layer gets as one of its inputs: the same value, or its own entry if the value has the axis of the layers. A loop can look
-    /// that up (`lookup`).
+    /// Its own entry if the value has the axis of the layers. `lookup`: a loop can look that up.
     fn argument(&mut self, w: &mut Work<'a>, s: &'a flat::Step, layer: AxisId, name: &str, lookup: bool) -> Res<(Argument, Shape)> {
         let known = w.known.get(name).copied().flatten().ok_or(Reported)?;
         let mut shape = w.body.values[known].shape.clone();

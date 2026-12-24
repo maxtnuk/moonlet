@@ -23,11 +23,10 @@ const MOST: usize = 100_000;
 pub(crate) struct Lines<'a> {
     of: Ctx,
     all: Vec<Fact>,
-    /// What each line of the text does. It is the same in every round.
+    /// By the line of the text, because it does the same in every round.
     known: HashMap<*const Placed, (Work, Vec<usize>)>,
-    /// Those that the line is in now.
     rounds: Vec<Round>,
-    /// The last lines that used each lane, and the end of the last loop that did.
+    /// What used each lane last: the last lines, and the end of the last loop.
     lanes: HashMap<Option<&'a BinaryName>, (Vec<usize>, Vec<usize>)>,
 }
 
@@ -36,7 +35,6 @@ impl<'a> Lines<'a> {
         Lines { of, all: vec![], known: HashMap::new(), rounds: vec![], lanes: HashMap::new() }
     }
 
-    /// The facts of a program whose loops over layers are written out.
     pub(crate) fn all(mut self, program: &'a [Placed]) -> Result<Vec<Fact>, Error> {
         let mut ends: HashMap<_, Vec<usize>> = HashMap::new();
         for p in program {
@@ -60,7 +58,7 @@ impl<'a> Lines<'a> {
         Ok(self.all)
     }
 
-    /// Adds a line, or all rounds of a loop, that begins after `before`. Gives the lines that are over when it is.
+    /// `before` → the lines that are over when `p` is.
     fn line(&mut self, p: &'a Placed, before: Vec<usize>) -> Result<Vec<usize>, Error> {
         let (Kind::Loop { rounds, .. }, [body]) = (p.instr.op.kind(), &p.instr.bodies[..]) else { return Ok(vec![self.one(p, before)?]) };
         if rounds.count.saturating_mul(body.lines.len()) > MOST {
@@ -128,7 +126,6 @@ mod tests {
     use moonlet::System;
     use test_case::test_case;
 
-    /// What every line waits for. In a round, e2 does not need the message. Before the loop, each chip has a line of its own, and the loop waits for both.
     #[test_case("" => "ld1:; ld2:; e5: 1; e6: 1; e1₀: 1 2 3; ag1₀: 4; e2₀: 4 5; e1₁: 5 6; ag1₁: 5 7; e2₁: 7 8; e4: 8 9"; "one line after the other")]
     #[test_case(" ahead=1" => "ld1:; ld2:; e5: 1; e6: 1; e1₀: 1 2 3; ag1₀: 4; e2₀: 4; e1₁: 6; ag1₁: 5 7; e2₁: 7; e4: 8 9"; "computing goes on")]
     fn what_a_line_waits_for(ahead: &str) -> String {

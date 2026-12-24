@@ -14,8 +14,7 @@
 //!     softmax a.whole1[tok, h/chip] over=tok
 //! ```
 //!
-//! What stands in the way is gathered. For the pieces there is no step: a device has all of the axis, and every instruction reads
-//! only its own piece ([`Work::pieces`]).
+//! For the pieces there is no step: a device has all of the axis, and every instruction reads only its own piece ([`Work::pieces`]).
 
 use super::{Divider, Work};
 use crate::error::Res;
@@ -25,7 +24,6 @@ use moonlet::Name;
 use moonlet_logical::Problem;
 
 impl<'a> Divider<'a> {
-    /// Applies the line about a value of the model, if there is one.
     pub(super) fn change(&mut self, w: &mut Work<'a>, name: &'a str) -> Res<()> {
         let Some(&k) = w.changes.get(name) else { return Ok(()) };
         let Some(v) = w.known.get(name).copied().flatten() else { return Ok(()) };
@@ -55,7 +53,7 @@ impl<'a> Divider<'a> {
         Ok(())
     }
 
-    /// Warns of lines that say what is so without them.
+    /// Because they say what is so without them.
     pub(super) fn useless(&self) -> Vec<Problem> {
         let open = self.plan.changes.iter().enumerate().filter(|(k, _)| !self.done.contains(k));
         open.map(|(_, c)| {
@@ -74,7 +72,7 @@ impl<'a> Divider<'a> {
 }
 
 impl Work<'_> {
-    /// What those who read a value have of it.
+    /// As those see it who read the value.
     pub(super) fn has(&self, v: ValueId) -> &Shape {
         self.pieces.get(&v).unwrap_or(&self.body.values[v].shape)
     }

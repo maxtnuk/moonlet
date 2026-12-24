@@ -1,4 +1,4 @@
-//! Whether the result of an expression changes when one value in it does, with a number in the place of every tensor.
+//! Whether a result changes when one value behind it does, seen by computing with a number in the place of every tensor.
 //!
 //! Two ways from an input to a result can cancel out, as those of `v` in `(w + v) - v`, `w · v - v · w` and `cos(v) - cos(-v)`. For inputs of
 //! which all cells are the same number, most instructions do on that number what they do on a cell, and a `matmul` multiplies by the size of its
@@ -12,13 +12,13 @@ use std::collections::{HashMap, HashSet};
 
 pub(super) struct Probe<'a> {
     exprs: &'a Exprs,
-    /// The expressions behind the result, each after those that it reads.
+    /// Each after those that it reads.
     lines: Vec<Id>,
-    /// The sizes of the axes in relation to the largest one. `None`: several axes have the name.
+    /// In relation to the largest one. `None`: several axes have the name.
     sizes: HashMap<&'a str, Option<f64>>,
     /// Sums and products of what a `rotate_half` makes. A second one makes `-x` of `x`, which one number for all cells cannot show.
     turned: HashSet<Id>,
-    /// How many axes a value has, if that is known.
+    /// `None`: not known.
     pub(super) axes: &'a HashMap<Id, usize>,
 }
 
@@ -43,7 +43,6 @@ impl<'a> Probe<'a> {
         Probe { exprs, lines, sizes: found.into_iter().map(|(a, n)| (a, n.map(|n| n as f64 / largest))).collect(), turned, axes }
     }
 
-    /// Whether the result is another one if the values `of` are.
     pub(super) fn moves(&self, of: &dyn Fn(Id) -> bool) -> bool {
         let parts = |e: &Expr| match e.op.as_str() {
             "update" => 2,
@@ -61,7 +60,7 @@ impl<'a> Probe<'a> {
         if takes_part { (0..several).all(other) } else { (0..several).any(other) }
     }
 
-    /// And how large a number on the way to it is at most, with all that it can be multiplied by later.
+    /// With the largest number on the way to it, and all that this can be multiplied by later.
     fn result(&self, part: usize, given: &dyn Fn(Id) -> Option<f64>) -> (f64, f64) {
         let (mut largest, mut factors) = (1.0f64, 1.0f64);
         let mut all: HashMap<Id, f64> = HashMap::with_capacity(self.lines.len());

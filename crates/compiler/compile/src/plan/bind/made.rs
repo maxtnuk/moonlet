@@ -1,16 +1,15 @@
-//! Where an axis comes from that only computed values have: `t` of `k = rename(x, tok -> t)` is `tok` of `x`.
+//! `t` of `k = rename(x, tok -> t)` is `tok` of `x`.
 
 use moonlet_logical::flat::{Compute, FlatFunction};
 use std::collections::BTreeSet;
 
-/// An axis that another one is made from.
 struct Source<'a> {
     axis: &'a str,
     /// For a `rename`, the value that it is an axis of, if a line of the model gives it a name.
     renamed: Option<Option<String>>,
 }
 
-/// What a value is called in the model: `x`, `p.w`, or `block.k` in a function that is called.
+/// `x`, `p.w`, or `block.k` in a function that is called.
 fn called(f: &FlatFunction, placed: &str, value: &str) -> Option<String> {
     if let Some(i) = f.inputs.iter().find(|i| i.value.name == value) {
         return Some(i.path.clone());
@@ -19,7 +18,7 @@ fn called(f: &FlatFunction, placed: &str, value: &str) -> Option<String> {
     written.0.last().map(|n| if n.function == placed { n.name.clone() } else { format!("{}.{}", n.function, n.name) })
 }
 
-/// The axes that `axis` is made from in one step, each once.
+/// In one step, each once.
 fn sources<'a>(functions: &[&'a FlatFunction], placed: &str, axis: &str) -> Vec<Source<'a>> {
     let mut all: Vec<Source> = vec![];
     for f in functions {
@@ -40,7 +39,7 @@ fn sources<'a>(functions: &[&'a FlatFunction], placed: &str, axis: &str) -> Vec<
     all
 }
 
-/// What to divide instead of an axis that no input has, and why. `None` if that cannot be told, as for an axis of `position`.
+/// And why. `None` if that cannot be told, as for an axis of `position`.
 pub(super) fn instead(functions: &[&FlatFunction], placed: &str, axis: &str, of_input: impl Fn(&str) -> bool) -> Option<String> {
     let direct = sources(functions, placed, axis);
     // back to the inputs, over other axes that are made on the way

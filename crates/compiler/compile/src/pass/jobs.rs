@@ -1,8 +1,6 @@
-//! Work that is done in parts, on one thread or several.
-
 use rayon::prelude::*;
 
-/// Does all jobs, and gives the results in the order of the jobs, whichever ends first.
+/// The results are in the order of the jobs, whichever ends first, so that they do not depend on the number of threads.
 pub(crate) fn in_order<T: Send, R: Send>(threads: usize, jobs: Vec<T>, work: impl Fn(T) -> R + Sync) -> Vec<R> {
     if threads > 1 && jobs.len() > 1 {
         // without threads, the work is done all the same

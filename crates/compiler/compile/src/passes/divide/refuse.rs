@@ -1,5 +1,3 @@
-//! Why a computation cannot be done with what the devices have: which reason is told, and what would help.
-
 use super::compute::{Asked, Call};
 use super::{Divider, Work};
 use crate::error::{LinkError, Reported};
@@ -10,7 +8,7 @@ use moonlet::verify::{Remark, Transfer};
 use moonlet::{Attr, Name, Op, Placement, Size, Type};
 use thiserror::Error;
 
-/// A reason, without the function and the step: [`Divider::refuse`] adds them.
+/// Without the function and the step: [`Divider::refuse`] adds them.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[error("{message}")]
 pub(super) struct Refusal {
@@ -26,7 +24,6 @@ impl Refusal {
         Refusal { message: message.into(), help: String::new(), axes: vec![] }
     }
 
-    /// These axes have to be gathered, but the devices are not joined.
     pub(super) fn no_link(why: &LinkError, had: &Shape, axes: &[AxisId]) -> Refusal {
         Refusal::new(why.to_string()).divided(had.divided().filter(|x| axes.contains(&x.axis)).cloned().collect())
     }
@@ -41,7 +38,6 @@ impl Refusal {
 }
 
 impl<'a> Divider<'a> {
-    /// Notes why the step of a call is not possible.
     pub(super) fn refuse(&mut self, w: &Work<'a>, call: &Call<'a>, r: Refusal) -> Reported {
         let message = format!("{}: {}, in '{}'", w.function.name, r.message, call.step);
         self.mistake(w.site, message, &r.help, &r.axes)
@@ -49,7 +45,7 @@ impl<'a> Divider<'a> {
 }
 
 impl Asked {
-    /// Which reason to tell if rules of the instruction are broken, and gathering does not help:
+    /// If gathering does not help either:
     /// 1. It is not possible on one device either, so the placement is not the reason.
     /// 2. A divided axis is taken apart, or several are put together. Another division of them needs no communication, so that is asked for.
     pub(super) fn broken(&self, plan: &Plan, call: &Call) -> Refusal {
@@ -63,7 +59,6 @@ impl Asked {
         r.help(other_parts(self.op.attrs())).divided(self.taken_apart(plan))
     }
 
-    /// The divided axes that the instruction takes apart or puts together.
     pub(super) fn taken_apart(&self, plan: &Plan) -> Vec<Extent> {
         plan.regrouped(self.op.attrs(), &self.made)
     }
@@ -73,7 +68,6 @@ fn says(all: &[Remark]) -> String {
     all.iter().map(|r| r.detail.as_str()).collect::<Vec<_>>().join("; ")
 }
 
-/// How to divide an axis that is taken apart or put together.
 fn other_parts(attrs: &[Attr]) -> String {
     match attrs {
         [Attr::Unflatten { to, .. }] => {
@@ -86,7 +80,6 @@ fn other_parts(attrs: &[Attr]) -> String {
 }
 
 impl Plan {
-    /// How to divide without padding this axis.
     pub(super) fn without_padding(&self, axis: &Name) -> String {
         if self.axes.iter().any(|a| a.name == *axis && a.bounded) {
             return format!("divide another axis, or write a number in the dim line of {axis}: with an upper bound, a divided axis is always padded");
@@ -95,7 +88,6 @@ impl Plan {
     }
 }
 
-/// What the rules say if one device has all of every operand.
 fn undivided(op: &Op, types: &[Type]) -> Transfer {
     let (mut op, mut types) = (op.clone(), types.to_vec());
     op.operands_mut().iter_mut().flat_map(|x| &mut x.axes).for_each(|a| a.split.clear());
@@ -120,7 +112,6 @@ mod tests {
     use moonlet::ops::Instructions;
     use test_case::test_case;
 
-    /// What is said if `f` of the model is not possible with `h` over 4 chips.
     fn reason(model: &str, name: &str, attrs: Vec<Attr>, digits: &[usize], part_of: bool) -> (Refusal, Plan) {
         let model_text = format!("f(x : {{t:8, h:8}}, w : {{h}}):\n  y = {model}\n  return y\n");
         let p = plan(&context(1, 4, "  chip: h"), &model_text);

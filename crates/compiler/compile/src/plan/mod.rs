@@ -1,9 +1,3 @@
-//! How a program is divided over a topology: what [`crate::Placement::bind`] gives, and all that the steps after it look at.
-//!
-//! Everything here is about the plan, and nothing about the steps of a program. `table` has the numbers that point to its parts, and all
-//! others use it. `bind` makes a plan; `shape` says what a device has of a value, `groups` which devices compute a layer, `links` what joins
-//! the devices, `results` what the returned values are called, and `blame` which lines of the placement are the reason of a mistake.
-
 mod bind;
 pub(crate) mod blame;
 mod groups;
@@ -34,18 +28,18 @@ pub struct Plan {
     /// The function that is placed comes first, and then those that it repeats.
     pub(crate) functions: Table<FunctionId, FunctionInfo>,
     pub(crate) layers: Option<Layers>,
-    /// What lines of the placement say of single values after they are made. See [`FunctionInfo::changes`].
+    /// See [`FunctionInfo::changes`].
     pub(crate) changes: Vec<Change>,
-    /// Axes of results that are not gathered at the end.
+    /// Of results, which are not gathered at the end.
     pub(crate) kept: Vec<Kept>,
 }
 
-/// `chip: k.kv` for a value that is returned: it stays divided like this.
+/// `chip: k.kv` for a value that is returned.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Kept {
-    /// The value as the placement calls it.
+    /// As the placement calls it.
     pub(crate) of: String,
-    /// Its name in the flat program.
+    /// In the flat program.
     pub(crate) value: String,
     pub(crate) axis: AxisId,
     /// Outermost first.
@@ -56,14 +50,14 @@ pub(crate) struct Kept {
 /// `k → whole`, `k → chip: whole` or `a → chip: h`, of one of the values that the line names.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Change {
-    /// The value as the placement calls it: `attention.k`.
+    /// As the placement calls it: `attention.k`.
     pub(crate) of: String,
     pub(crate) pos: Pos,
     /// Where the line begins.
     pub(crate) line: Pos,
-    /// What the IR calls the values: one for each call.
+    /// In the IR: one for each call.
     pub(crate) names: Vec<String>,
-    /// Over these levels nothing stays divided. `None`: over no level.
+    /// `None`: over no level anything stays divided.
     pub(crate) levels: Option<Vec<LevelId>>,
     /// The axis that is divided over them instead, and the digits that tell its pieces apart.
     pub(crate) to: Option<(AxisId, Vec<DigitId>)>,
@@ -75,14 +69,13 @@ pub(crate) struct LevelInfo {
     pub(crate) count: usize,
 }
 
-/// A level, or a part of one if the placement divides it among several axes.
+/// Only a part of a level if the placement divides it among several axes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DigitInfo {
     pub(crate) level: LevelId,
-    /// Whether it is only a part of the level.
     pub(crate) part: bool,
     pub(crate) count: usize,
-    /// The number of devices of this level from one value of the digit to the next.
+    /// From one value of the digit to the next, in devices of this level.
     pub(crate) step: usize,
 }
 
@@ -101,74 +94,70 @@ pub(crate) struct Division {
     /// The one that counts most comes first.
     pub(crate) digits: Vec<DigitId>,
     pub(crate) pieces: usize,
-    /// Where the line of the placement begins that says it.
     pub(crate) line: Pos,
-    /// The size with padding, if the pieces would not be equal without it. If the axis is bounded: the number that the padded size is a
-    /// multiple of.
+    /// Only if the pieces would not be equal without it. If the axis is bounded: the number that the padded size is a multiple of.
     pub(crate) padded: Option<usize>,
 }
 
-/// Layers are not padded. Each group of devices gets a block of them.
+/// They are not padded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Layers {
     pub(crate) axis: AxisId,
     /// The one that counts most comes first.
     pub(crate) digits: Vec<DigitId>,
     pub(crate) blocks: Vec<usize>,
-    /// As in [`Division`].
     pub(crate) line: Pos,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FunctionInfo {
     pub(crate) name: String,
-    /// At first the inputs. The computed values are added after them.
+    /// The inputs, and after them the computed values.
     pub(crate) values: Table<ValueId, ValueInfo>,
-    /// The values of the flat program that a line changes, by their names, and which of [`Plan::changes`] it is.
+    /// Value of the flat program → which of [`Plan::changes`] it is.
     pub(crate) changes: BTreeMap<String, usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ValueInfo {
     pub(crate) name: String,
-    /// Where it comes from in the logical file.
+    /// In the logical file.
     pub(crate) path: String,
-    /// The layers that it belongs to, if layers were written out one by one.
+    /// Only if layers were written out one by one.
     pub(crate) entries: Vec<(AxisId, usize)>,
-    /// Whether it is an input that the function gets by itself, and not in a group of weights.
+    /// Not in a group of weights.
     pub(crate) direct: bool,
-    /// `p_w` and 1 for `p_w@1`, if it is entry 1 of a weight in a group: that has a file for each layer. Not if a repeat reads this value too, along another
-    /// axis: then these layers are the number, `p_w_l1@0`.
+    /// `(p_w, 1)` for `p_w@1`: a weight in a group has a file for each layer. Not if a repeat reads this value too, along another axis: then these
+    /// layers are the number, `p_w_l1@0`.
     pub(crate) own_file: Option<(String, usize)>,
-    /// The input that it is this entry of, with all axes.
+    /// With all axes, if this is an entry of another input.
     pub(crate) whole: Option<(String, Vec<AxisId>)>,
     pub(crate) axes: Vec<AxisId>,
     pub(crate) elem: Elem,
-    /// Axes that are divided differently here than in other values.
+    /// Only if other values are divided differently.
     pub(crate) own: Vec<(AxisId, Division)>,
 }
 
 impl ValueInfo {
-    /// What the system calls it, without the number of a layer.
+    /// Without the number of a layer.
     fn base(&self) -> &str {
         self.own_file.as_ref().map_or(&self.name, |(name, _)| name)
     }
 }
 
-/// The layers that every group of devices computes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Blocks {
     pub axis: Name,
-    /// What tells the groups apart. The digit that counts most comes first.
+    /// The digit that counts most comes first.
     pub over: Vec<Digit>,
-    /// The number of layers of every group. The first one has the first layers.
+    /// The number of layers of every group, the first layers first.
     pub sizes: Vec<usize>,
-    /// Where the line of the placement begins that divides them.
+    /// The line that divides them.
     pub line: Pos,
 }
 
 impl AxisInfo {
-    /// Its size in a type. `padded` is as in [`Division`].
+    /// `padded` is as in [`Division`].
     pub(crate) fn size_with(&self, padded: Option<usize>) -> Size {
         match (self.size, padded) {
             (None, _) => Size::Unknown,
@@ -181,12 +170,11 @@ impl AxisInfo {
 }
 
 impl Plan {
-    /// How many pieces these digits tell apart.
     pub(crate) fn pieces<'d>(&self, digits: impl IntoIterator<Item = &'d DigitId>) -> usize {
         digits.into_iter().map(|d| self.digits[*d].count).product()
     }
 
-    /// The bytes that a device has of a value, with padding. An axis that has only an upper bound is counted with that.
+    /// With padding. An axis that has only an upper bound is counted with that.
     pub(crate) fn bytes(&self, s: &Shape) -> u64 {
         let cells = |x: &Extent| {
             let a = &self.axes[x.axis];
@@ -198,50 +186,46 @@ impl Plan {
         s.elem.dtype.bytes(s.axes.iter().fold(1, |n, x| n.saturating_mul(cells(x))))
     }
 
-    /// The names of the functions: first the one that is placed, and then those that it repeats.
+    /// The one that is placed comes first.
     pub fn functions(&self) -> Vec<&str> {
         self.functions.iter().map(|f| f.name.as_str()).collect()
     }
 
-    /// The levels and their counts, outermost first.
+    /// Outermost first, with their counts.
     pub fn levels(&self) -> Vec<(&Name, usize)> {
         self.levels.iter().map(|l| (&l.name, l.count)).collect()
     }
 
-    /// The levels that are used in parts, as the IR writes it.
+    /// Only the levels that are used in parts.
     pub fn splits(&self) -> Vec<Split> {
         let parts = |l: LevelId| -> Vec<usize> { self.digits.iter().filter(|d| d.level == l && d.part).map(|d| d.count).collect() };
         self.levels.ids().map(|l| Split { level: self.levels[l].name.clone(), parts: parts(l) }).filter(|s| !s.parts.is_empty()).collect()
     }
 
-    /// The axes that are divided, with their padding. Inputs can differ from it, see [`Plan::inputs`]; layers are in [`Plan::blocks`].
+    /// With their padding. Inputs can differ from it, see [`Plan::inputs`]; layers are in [`Plan::blocks`].
     pub fn axes(&self) -> Vec<Axis> {
         self.axes.iter().filter_map(|a| Some(self.axis(a, Some(a.division.as_ref()?)))).collect()
     }
 
-    /// The layers, if they are divided.
     pub fn blocks(&self) -> Option<Blocks> {
         let l = self.layers.as_ref()?;
         Some(Blocks { axis: self.axes[l.axis].name.clone(), over: self.names(&l.digits), sizes: l.blocks.clone(), line: l.line })
     }
 
-    /// The group of devices that computes a layer, as one number for each digit of [`Blocks::over`]. `None` if layers are not divided or
-    /// there is no such layer.
+    /// One number for each digit of [`Blocks::over`]. `None` if layers are not divided or there is no such layer.
     pub fn group_of_layer(&self, layer: usize) -> Option<Vec<usize>> {
         Some(self.numbers(self.group(layer)?).into_iter().map(|(_, k)| k).collect())
     }
 
-    /// The inputs of a function and what every device needs of them. The layers are not in the types: an input with an entry for each
-    /// layer has that axis whole, and which devices need an input at all is not said. A weight in a group is there once for each layer that was
-    /// written out, with the same name.
+    /// What every device needs of them. An input with an entry for each layer has that axis whole, and which devices need an input is not said. A weight
+    /// in a group is there once for each layer that was written out, with the same name.
     pub fn inputs(&self, function: &str) -> Option<Vec<(&str, Type)>> {
         let f = self.functions.iter().find(|f| f.name == function)?;
         Some(f.values.iter().map(|v| (v.base(), self.type_of(v))).collect())
     }
 
-    /// The inputs of the function that is placed, each once and by the name that a placement has for it, such as `p.up`, and what a device has of
-    /// each axis. [`Plan::inputs`] has them by their names in the IR. If layers were written out one by one, or are divided, it is what a device has
-    /// of one layer.
+    /// By the names that a placement has for them, such as `p.up`, each once; [`Plan::inputs`] has those of the IR. If layers were written out one by
+    /// one, or are divided, it is what a device has of one layer.
     ///
     /// ```text
     /// node: layer        p.up : {layer:4, hidden:6, ffn:16}  →  hidden:6, ffn:16/chip
@@ -259,13 +243,11 @@ impl Plan {
         all
     }
 
-    /// How an axis is divided in a value.
     pub(crate) fn division<'a>(&'a self, v: &'a ValueInfo, axis: AxisId) -> Option<&'a Division> {
         v.own.iter().find(|(a, _)| *a == axis).map(|(_, d)| d).or(self.axes[axis].division.as_ref())
     }
 
-    /// Over which digits an axis is divided, and where the line of the placement begins that says it. `None` if no line does. `input` is one
-    /// of the function that is placed; for any other value, it is what the axis has everywhere. The layers are in [`Plan::blocks`].
+    /// And where the line begins that says it. `None` if no line does. For a value that is no input it is what the axis has everywhere.
     ///
     /// ```text
     /// node: ffn        W.ffn, y.ffn: over node, by the first line
@@ -278,8 +260,7 @@ impl Plan {
         Some((self.names(&d.digits), d.line))
     }
 
-    /// The name of a value in the IR without layer and suffix. A result that is called like an input keeps the `new` that tells the two
-    /// apart: `kc.new` for `kc.new.p`.
+    /// Without layer and suffix: `y` for `y.p@2`, but `kc.new` for `kc.new.p`, the result next to an input `kc`.
     pub fn base(name: &ValueName) -> String {
         match name.suffix.first() {
             Some(s) if s.as_str() == NEW => format!("{}.{NEW}", name.base),
@@ -287,8 +268,7 @@ impl Plan {
         }
     }
 
-    /// Where the line begins that divides this axis of a value over these digits after it is made, such as `a → chip: h`. `value` is its name in
-    /// the IR, as [`Plan::base`] gives it. `None` if no line does.
+    /// Where the line begins, such as `a → chip: h`. `value` is named as by [`Plan::base`].
     pub fn changed_by(&self, value: &str, axis: &Name, over: &[Digit]) -> Option<Pos> {
         let by = |c: &&Change| c.names.iter().any(|n| n == value) && c.to.as_ref().is_some_and(|(a, d)| self.axes[*a].name == *axis && self.names(d).iter().all(|d| over.contains(d)));
         self.changes.iter().find(by).map(|c| c.line)
@@ -310,7 +290,7 @@ impl Plan {
         Axis { name: a.name.clone(), size: a.size_with(d.and_then(|d| d.padded)), split: d.map_or(vec![], |d| self.names(&d.digits)) }
     }
 
-    /// How many devices a digit tells apart.
+    /// Devices that it tells apart.
     pub(crate) fn count(&self, d: &Digit) -> Option<usize> {
         self.digits.ids().find(|i| self.names(&[*i])[0] == *d).map(|i| self.digits[i].count)
     }
@@ -320,7 +300,7 @@ impl Plan {
         all.iter().map(|d| one(&self.digits[*d])).collect()
     }
 
-    /// Whether every number points to an entry, and the counts fit together. A mistake here is a mistake of this crate.
+    /// A mistake here is a mistake of this crate.
     pub(crate) fn check(&self) -> Result<(), IrError> {
         let good = |ok: bool, what: &str| if ok { Ok(()) } else { Err(IrError::Unfit(what.to_string())) };
         for d in self.digits.iter() {
@@ -375,7 +355,6 @@ impl Plan {
         format!("{value} → {}{to}", levels.unwrap_or_default())
     }
 
-    /// The levels, and what is divided over them.
     pub(crate) fn head(&self, f: &mut Formatter) -> fmt::Result {
         let levels: Vec<_> = self.levels.iter().map(|l| format!("{} {}", l.name, l.count)).collect();
         writeln!(f, "levels: {}", levels.join(", "))?;
@@ -390,7 +369,6 @@ impl Plan {
     }
 }
 
-/// For people. The IR has the same names for digits and types.
 impl Display for Plan {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
         self.head(f)?;

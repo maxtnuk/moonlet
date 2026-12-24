@@ -1,5 +1,3 @@
-//! Loops as lines, also those that give the values of all rounds as one tensor.
-//!
 //! `moonlet::unroll` writes a loop out if its rounds make no pieces. In a loop such as this one every round makes one entry of `all`:
 //!
 //! ```text
@@ -9,7 +7,7 @@
 //!   yield y, y.l
 //! ```
 //!
-//! If `one` is 1 everywhere, the entry is `y`. So the line `e2` is written as one that only moves `y`, and after the loop there is a line for `all`:
+//! If `one` is 1 everywhere, the entry is `y`. So `e2` is written as a copy of `y`, and a line after the loop makes `all`:
 //!
 //! ```text
 //! chip:e1@0: silu x[h] → y@0
@@ -18,8 +16,8 @@
 //! chip:lp1: join y@0.l[], y@1.l[], y@2.l[] tok,tok,tok→tok → all : {tok:3, h:4} f32 ^
 //! ```
 //!
-//! That line is not right as it stands, because no `y@0.l` has the axis `tok`. Only the comparison reads it, together with [`Written::ones`].
-//! [`at_once`] takes loops that carry nothing. Any other loop that makes pieces stays as it is, and `moonlet::unroll` says that it cannot be written out.
+//! That line breaks the rules, because no `y@0.l` has the axis `tok`: only the comparison reads it, together with [`Written::ones`]. Loops that
+//! carry nothing are for [`at_once`], and any other that makes pieces stays as it is.
 
 mod at_once;
 
@@ -30,12 +28,12 @@ use std::collections::HashMap;
 
 pub(crate) struct Written {
     pub(crate) system: System,
-    /// The values that all rounds of a loop make together, and what each is only right with if it is 1 everywhere.
+    /// The values that all rounds make together, and what has to be 1 everywhere for that.
     pub(crate) ones: HashMap<ValueName, ValueName>,
 }
 
 impl Written {
-    /// The system, which must have no violations.
+    /// The system must have no violations.
     pub(crate) fn of(system: &System) -> Result<Written, Unclear> {
         let mut system = system.clone();
         let mut names = Names::of(&system.program.instrs);
@@ -61,7 +59,7 @@ impl Written {
     }
 }
 
-/// How often a name is used in the whole program, whatever the layer.
+/// Whatever the layer.
 struct Names {
     values: HashMap<ValueName, usize>,
     ids: HashMap<Name, usize>,
@@ -89,7 +87,7 @@ impl Names {
         }
     }
 
-    /// A name for `v` with the round of the loop `l` in it, which nothing else has in any round.
+    /// Free in every round of the loop `l`.
     fn value(&mut self, v: &ValueName, l: &Name) -> ValueName {
         let mut new = bare(v);
         if self.values.get(&new).is_some_and(|n| *n > 1) {
@@ -109,20 +107,18 @@ impl Names {
     }
 }
 
-/// `y_2`, or the next one that is free.
 fn numbered(name: &Name, taken: impl Fn(&Name) -> bool) -> Name {
     (2..).filter_map(|n| Name::new(&format!("{name}_{n}"))).find(|n| !taken(n)).expect("there are more numbers than names")
 }
 
-/// The values of all rounds, as a line after the loop.
+/// `chip:lp1: join y@0.l[], y@1.l[], … → all`, a line after the loop.
 struct Stacked {
     line: Placed,
-    /// The value of the last round.
     last: ValueName,
     one: ValueName,
 }
 
-/// A line of a body that gives its round's entry of a new axis: `mul one[tok/l], y[h] → y.l : {tok:3/l, h:4}`.
+/// `mul one[tok/l], y[h] → y.l : {tok:3/l, h:4}`
 struct Entry<'a> {
     one: &'a ValueName,
     of: &'a Operand,
@@ -140,7 +136,7 @@ impl<'a> Entry<'a> {
     }
 }
 
-/// The loop with values in the place of their pieces, and what puts these together. `None` if it makes no pieces, or others.
+/// `None` if it makes no pieces, or others.
 fn without_pieces(p: &Placed, names: &mut Names) -> Option<(Placed, Vec<Stacked>)> {
     let Kind::Loop { rounds, .. } = p.instr.op.kind() else { return None };
     let [body] = &p.instr.bodies[..] else { return None };

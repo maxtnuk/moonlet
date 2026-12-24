@@ -6,19 +6,18 @@
 //!   yield y.i                                               yield y@i.i
 //! ```
 //!
-//! For the types, the rounds of a loop are what the devices of a level are: `/i` says which piece a round has and `+i` which part of a sum.
-//! So the rules that make the pieces of all devices one value make those of all rounds one too: the size divides by the number of rounds (L2),
-//! the rounds begin at 0 and the results are all pieces in their order or the sum of all parts (LP3), and what is cut is the same value in every round (LP7).
+//! For the types, the rounds of a loop are what the devices of a level are. So the rules that make the pieces of all devices one value do that for
+//! all rounds: the size divides by their number (L2), they begin at 0 and the results are all pieces in order or the sum of all parts (LP3),
+//! and what is cut is the same value in every round (LP7).
 //!
-//! That holds only if the rounds do not differ in anything else. A loop that carries a value, or that reads another input or entry in every
-//! round, stays as it is.
+//! A loop that carries a value, or that reads another input or entry in every round, stays as it is.
 
 use super::Names;
 use moonlet::ops::Kind;
 use moonlet::{Attr, Digit, FileAxis, Instr, InstrId, Layer, Name, Op, Placed, Placement, Value, ValueName};
 use std::collections::HashMap;
 
-/// Changes the loops in these lines. `around`: the loop around them whose rounds stay, if there is one.
+/// `around`: the loop around the lines, whose rounds stay.
 pub(super) fn at_once(lines: &mut [Placed], around: Option<&Name>, names: &mut Names) {
     for p in lines {
         let Kind::Loop { rounds, carry } = p.instr.op.kind() else { continue };
@@ -40,14 +39,13 @@ pub(super) fn at_once(lines: &mut [Placed], around: Option<&Name>, names: &mut N
     }
 }
 
-/// The same line with other attributes.
 fn with(op: &Op, change: impl Fn(&mut Attr)) -> Op {
     let mut attrs = op.attrs().to_vec();
     attrs.iter_mut().for_each(change);
     Op::of(op.def().clone(), op.operands().to_vec(), attrs).expect("attributes of the same kinds fit")
 }
 
-/// Whether an input or an entry that the line reads, or one inside of it, is that of the round.
+/// Also of a line inside of it.
 fn reads_number(i: &Instr, name: &Name) -> bool {
     let round = |l: &Layer| matches!(l, Layer::Loop(l) if l == name);
     let load = match i.op.kind() {
@@ -57,7 +55,6 @@ fn reads_number(i: &Instr, name: &Name) -> bool {
     load || i.bodies.iter().flat_map(|b| &b.lines).any(|p| reads_number(&p.instr, name))
 }
 
-/// What becomes of the lines of a body.
 struct New<'a> {
     /// The loop whose pieces are no longer there.
     name: &'a Name,

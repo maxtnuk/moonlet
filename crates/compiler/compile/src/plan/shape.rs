@@ -1,24 +1,20 @@
-//! What a device has of a value, and the same as a type of the IR.
-
 use crate::plan::{Division, Plan};
 use crate::plan::table::{AxisId, DigitId, LevelId};
 use moonlet::verify::{State, Stored};
 use moonlet::{dtype::Elem, Axis, Mark, MarkKind, Name, Operand, OperandAxis, Placement as Tail, Size, Type, ValueName};
 
-/// What a device has of a value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Shape {
     pub(crate) axes: Vec<Extent>,
-    /// Digits over which it is a partial sum.
+    /// Over these digits.
     pub(crate) partial: Vec<DigitId>,
     pub(crate) elem: Elem,
 }
 
-/// An axis of a value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Extent {
     pub(crate) axis: AxisId,
-    /// The digits that divide it, the one that counts most first.
+    /// The one that counts most first.
     pub(crate) digits: Vec<DigitId>,
     /// As in [`Division::padded`](crate::plan::Division::padded).
     pub(crate) padded: Option<usize>,
@@ -29,25 +25,23 @@ impl Shape {
         self.axes.iter().find(|x| x.axis == a)
     }
 
-    /// The values of all entries of an axis as one, with this axis in front.
+    /// `{h}` → `{layer, h}`
     pub(crate) fn along(mut self, axis: AxisId) -> Shape {
         self.axes.insert(0, Extent { axis, digits: vec![], padded: None });
         self
     }
 
-    /// The axes that a device has only a piece of.
     pub(crate) fn divided(&self) -> impl Iterator<Item = &Extent> {
         self.axes.iter().filter(|x| !x.digits.is_empty())
     }
 
-    /// The same without padding. Axes that had some are whole.
+    /// Axes that had some are whole.
     pub(crate) fn unpadded(&self) -> Shape {
         let axis = |x: &Extent| if x.padded.is_some() { Extent { axis: x.axis, digits: vec![], padded: None } } else { x.clone() };
         Shape { axes: self.axes.iter().map(axis).collect(), partial: self.partial.clone(), elem: self.elem.clone() }
     }
 
-    /// The axes to pad, one after the other, to get from this to `to`; and what a device has after each. Only the last
-    /// step takes the pieces.
+    /// One axis after the other, and what a device has after each. Only the last step takes the pieces.
     pub(crate) fn paddings(&self, to: &Shape) -> Vec<(AxisId, Shape)> {
         let mut now = self.clone();
         let mut all = vec![];
@@ -62,7 +56,6 @@ impl Shape {
 }
 
 impl Plan {
-    /// The type of the system IR.
     pub(crate) fn shape_type(&self, s: &Shape) -> Type {
         let axis = |x: &Extent| {
             let a = &self.axes[x.axis];
@@ -79,7 +72,7 @@ impl Plan {
         Type { axes: s.axes.iter().map(axis).collect(), elem: s.elem.clone(), placement, owner: vec![], memory: None }
     }
 
-    /// The other way round. `None` if it has an axis, a digit or a size that the plan does not know. `said` is the element type in the model, for instructions that take it from there.
+    /// `None` if it has an axis, a digit or a size that the plan does not know. `said` is the element type in the model, for instructions that take it from there.
     pub(crate) fn shape_of(&self, s: &State, said: &Elem) -> Option<Shape> {
         let digit = |d: &moonlet::Digit| self.digits.ids().find(|i| self.names(&[*i])[0] == *d);
         let digits = |all: &[moonlet::Digit]| all.iter().map(digit).collect::<Option<Vec<_>>>();
@@ -100,7 +93,6 @@ impl Plan {
         s.owner.is_empty().then_some(Shape { axes: s.axes.iter().map(axis).collect::<Option<_>>()?, partial, elem })
     }
 
-    /// An operand that is read as `s` says.
     pub(crate) fn operand(&self, name: &Name, s: &Shape) -> Operand {
         let axes = s.axes.iter().map(|x| OperandAxis { name: self.axes[x.axis].name.clone(), split: self.names(&x.digits) });
         Operand { value: local(name), axes: axes.collect() }
@@ -108,20 +100,19 @@ impl Plan {
 }
 
 impl Extent {
-    /// An axis that is divided like this, or not at all.
+    /// `None`: not at all.
     pub(crate) fn of(axis: AxisId, how: Option<&Division>) -> Extent {
         how.map_or(Extent { axis, digits: vec![], padded: None }, |d| Extent { axis, digits: d.digits.clone(), padded: d.padded })
     }
 }
 
-/// The name of a value that belongs to no layer.
 pub(crate) fn local(name: &Name) -> ValueName {
     ValueName { base: name.clone(), layer: None, suffix: vec![] }
 }
 
 impl Plan {
-    /// What a line of the placement makes of this: nothing stays divided over `levels`, or over any level, but for the new pieces. If only
-    /// the parts that count least go away, the padding is as before, so that nobody else has to be asked.
+    /// After a line of the placement, which leaves nothing divided over `levels`, or over any level, but the new pieces. If only the parts that count
+    /// least go away, the padding is as before, so that nobody else has to be asked.
     pub(crate) fn changed(&self, had: &Shape, levels: Option<&[LevelId]>, to: Option<&(AxisId, Vec<DigitId>)>) -> Shape {
         let stays = |d: &DigitId| levels.is_some_and(|l| !l.contains(&self.digits[*d].level));
         let axis = |x: &Extent| {
@@ -140,7 +131,7 @@ impl Plan {
         Shape { axes: had.axes.iter().map(axis).collect(), ..had.clone() }
     }
 
-    /// As in [`Extent::padded`], for these pieces.
+    /// As in [`Extent::padded`].
     fn padding(&self, x: &Extent, digits: &[DigitId]) -> Option<usize> {
         let (a, pieces) = (&self.axes[x.axis], self.pieces(digits));
         if a.bounded {
@@ -149,8 +140,8 @@ impl Plan {
         a.size.filter(|n| !n.is_multiple_of(pieces)).map(|n| n.next_multiple_of(pieces))
     }
 
-    /// What a device has after gathering and before it takes its new pieces. If only the parts that count least go away, the others can
-    /// stay; an axis that changes in another way is gathered as a whole.
+    /// After gathering, before it takes its new pieces. If only the parts that count least go away, the others can stay; an axis that changes in another
+    /// way is gathered as a whole.
     pub(crate) fn joined(&self, had: &Shape, to: &Shape) -> Shape {
         let axis = |(x, y): (&Extent, &Extent)| match () {
             _ if x == y => x.clone(),
@@ -162,7 +153,7 @@ impl Plan {
 }
 
 impl Shape {
-    /// This, but an axis that needs no padding is as in `had`: a device that has all of it reads its piece.
+    /// An axis that needs no padding is as in `had`: a device that has all of it reads its piece.
     pub(crate) fn without_cuts(&self, had: &Shape) -> Shape {
         let axis = |(y, x): (&Extent, &Extent)| if y.padded.is_none() { x.clone() } else { y.clone() };
         Shape { axes: self.axes.iter().zip(&had.axes).map(axis).collect(), ..self.clone() }

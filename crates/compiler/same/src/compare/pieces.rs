@@ -8,7 +8,7 @@
 //! join y0[a, o], y1[b, o] a,b→t → y             all entries, so y is the product of x and w
 //! ```
 //!
-//! or, if the lines add up the axis:
+//! Or, if the lines add up the axis:
 //!
 //! ```text
 //! matmul x0[a, h], v0[a, o] contract=a → s0     the share of entries 0 and 1 in the product of x and v over t
@@ -16,8 +16,7 @@
 //! add s0[h, o], s1[h, o] → s                    every entry once, so s is that product
 //! ```
 //!
-//! If the devices divide the axis too, each of them has some entries of every part. Then the axis is taken apart first, and a part is some
-//! entries of one of the axes that this gives:
+//! If the devices divide the axis too, it is taken apart first, and a part is some entries of one of the axes that this gives:
 //!
 //! ```text
 //! unflatten x[t, h] t→c:2,q:4 → u               entry c·4 + q of t
@@ -25,9 +24,8 @@
 //! flatten u0[c, r, h] c,r→a → x0                x0 is entries 0, 1, 4 and 5 of x
 //! ```
 //!
-//! This holds for an instruction that computes every entry of the axis by itself, or adds them up. That is what its definition says of an axis
-//! that devices may divide, so this relies on nothing that a placement does not rely on, and like there, a sum in another order is rounded in
-//! another way. A softmax over the axis, and numbers that count its entries, end it, and so does anything that is not certain.
+//! This holds if every entry of the axis is computed by itself, or all are added up: what the definition of an instruction says of an axis that
+//! devices may divide. So it relies on nothing that a placement does not rely on. Whatever is not certain ends it, such as a softmax over the axis.
 
 use super::Comparison;
 use crate::expr::{attrs, Expr, Id, MOVES};
@@ -35,13 +33,12 @@ use moonlet::ops::AxisRule;
 use moonlet::{Attr, Instr, Name, Type, ValueName};
 use std::rc::Rc;
 
-/// Some entries of an axis of a value, or what they add to a sum over the axis.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Piece {
-    /// The value, or the sum of all entries.
+    /// Or the sum of all entries.
     pub(super) of: Id,
     axis: Name,
-    /// How many entries it has there.
+    /// Of the axis of the whole value.
     entries: usize,
     /// Which of them these are, in their order here. There can be others: the padding of the axis.
     cells: Rc<Vec<usize>>,
@@ -58,13 +55,12 @@ impl Piece {
         self.here.iter().position(|(a, _)| a == axis)
     }
 
-    /// How many cells there are for each step before the axis `k`, and for each step of it.
+    /// (cells for each step before the axis `k`, cells for each step of it)
     fn steps(&self, k: usize) -> (usize, usize) {
         let size = |axes: &[(Name, usize)]| axes.iter().map(|a| a.1).product::<usize>();
         (size(&self.here[k..]), size(&self.here[k + 1..]))
     }
 
-    /// `size` entries of the axis `from` here, with a new name.
     fn cut(&self, from: &Name, to: &Name, size: usize, first: usize) -> Option<Piece> {
         let k = self.along(from)?;
         let (all, one) = self.steps(k);
@@ -74,7 +70,7 @@ impl Piece {
         Some(Piece { cells: Rc::new(cells), here, ..self.clone() })
     }
 
-    /// With several axes in the place of `from`, of which the first counts most.
+    /// The first of `to` counts most.
     fn apart(&self, from: &Name, to: &[(Name, usize)]) -> Option<Piece> {
         let k = self.along(from)?;
         let mut here = self.here.clone();
@@ -83,7 +79,7 @@ impl Piece {
         Some(Piece { here, ..self.clone() })
     }
 
-    /// With one axis in the place of several, which are next to each other and in this order.
+    /// Only if they are next to each other and in this order.
     fn together(&self, from: &[Name], to: &Name) -> Option<Piece> {
         let k = self.along(from.first()?)?;
         let axes = self.here.get(k..k + from.len())?;
@@ -93,7 +89,7 @@ impl Piece {
         Some(Piece { here, ..self.clone() })
     }
 
-    /// Pieces of one value next to each other: the axis of each, and that of all.
+    /// `[(x0, a), (x1, b)]` → `x`, if `x1` goes on where `x0` ends.
     fn joined(all: &[(&Piece, &Name)], to: &Name) -> Option<Piece> {
         let (first, k) = (all[0].0, all[0].0.along(all[0].1)?);
         let mut here = first.here.clone();
@@ -111,7 +107,7 @@ impl Piece {
         Some(Piece { cells: Rc::new((0..rows).flat_map(row).copied().collect()), here, ..first.clone() })
     }
 
-    /// The sum of two shares in one sum.
+    /// `s0 + s1`
     fn added(&self, other: &Piece) -> Option<Piece> {
         self.same_value(other).then(|| Piece { cells: Rc::new([&self.cells[..], &other.cells].concat()), ..self.clone() })
     }
@@ -120,8 +116,7 @@ impl Piece {
         (self.of, &self.axis, self.entries) == (other.of, &other.axis, other.entries)
     }
 
-    /// Whether the entries are in the order of the axis, or none is twice in a sum. A line that makes something else is not one that a person
-    /// wants to write.
+    /// Or none is twice, if they are added up. A line that makes something else is not one that a person wants to write.
     pub(super) fn is_in_order(&self) -> bool {
         let mut cells = self.cells.to_vec();
         if self.here.is_empty() {
@@ -130,7 +125,6 @@ impl Piece {
         cells.is_sorted_by(|a, b| a < b)
     }
 
-    /// Whether it is all of the value: every entry in its place, or each once in a sum.
     fn is_all(&self) -> bool {
         // so many different ones, of which none is padding
         self.cells.len() == self.entries && self.here.len() <= 1 && self.is_in_order() && self.cells.iter().all(|c| *c < self.entries)
@@ -138,7 +132,7 @@ impl Piece {
 }
 
 impl Comparison<'_> {
-    /// Notes of which value the results of a line are pieces. One with all entries is that value, unless the model has what the line says.
+    /// One with all entries is the value itself, unless the model has what the line says.
     pub(super) fn piece(&mut self, i: &Instr) {
         let ([out], op) = (&i.outs().collect::<Vec<_>>()[..], &i.op) else { return };
         let name = out.name.clone();
@@ -191,7 +185,6 @@ impl Comparison<'_> {
         Some((p, p.along(axis)?))
     }
 
-    /// All entries of an axis of the value that the line reads.
     fn all_of(&self, i: &Instr, axis: &Name) -> Option<Piece> {
         let read = &i.op.operands()[0].value;
         let size = self.types.get(read)?.axes.iter().find(|a| a.name == *axis)?.size;
@@ -199,7 +192,7 @@ impl Comparison<'_> {
         Some(Piece { of: *self.lines.values.get(read)?, axis: axis.clone(), entries, cells: Rc::new((0..cells).collect()), here: vec![(axis.clone(), cells)] })
     }
 
-    /// What the line makes of a piece, if it computes every entry of its axis by itself, or adds them up.
+    /// `None` if the line does more than compute every entry of the axis by itself, or add them up.
     fn computed(&mut self, i: &Instr) -> Option<Piece> {
         let operands = i.op.operands();
         // one that has all entries is a value like any other, such as a table that is read with some of the numbers
@@ -221,7 +214,6 @@ impl Comparison<'_> {
         found
     }
 
-    /// The same, if the axis of the whole value has the name that it has in `p`.
     fn computed_along(&mut self, i: &Instr, p: &Piece) -> Option<Piece> {
         let mut reads = vec![];
         for o in i.op.operands() {
@@ -243,7 +235,7 @@ impl Comparison<'_> {
         Some(Piece { of, here: if rule == AxisRule::Sum { vec![] } else { p.here.clone() }, ..p.clone() })
     }
 
-    /// The value that `p` is a part of, with this name for its axis. `None` if nothing makes that.
+    /// `None` if nothing makes that.
     fn called(&self, p: &Piece, axis: &Name) -> Option<Id> {
         if p.axis == *axis {
             return Some(p.of);
@@ -256,7 +248,7 @@ impl Comparison<'_> {
         self.lines.values.get(v).copied()
     }
 
-    /// The attributes of the line with the axis of the value in the place of those that its entries are along here.
+    /// With the axis of the value in the place of those that its entries are along here.
     /// `None` if the line says something of these axes that it would not say of the whole one: the rows of an `update` have other
     /// numbers, and `rmsnorm_apply` divides by the size of the axis.
     fn with_whole_axis(i: &Instr, p: &Piece) -> Option<Vec<String>> {
