@@ -26,6 +26,19 @@ fn errors_of_split_and_join() {
     assert!(matches!(e.reason, ParseReason::Op(OpError::Unknown { name }) if name == "nothing"));
 }
 
+/// Both programs have a line that the system has not. Several times, because the order of a hash map differs from one to the next.
+#[test]
+fn of_two_mistakes_always_the_same_one() {
+    let mut files = split(&SYSTEM.replace("  chip:ld1: load x ← ext → x : {tok:8/chip} f64\n", "  chip:ld1: load x ← ext → x : {tok:8} f64 @chip:0\n  chip:ld2: load y ← ext → y : {tok:8} f64 @chip:1\n")).unwrap();
+    for (file, line) in [("p0.prog", "chip:ld1"), ("p1.prog", "chip:ld2")] {
+        let text = files.get_mut(file).unwrap();
+        *text = text.replace(line, "chip:other");
+    }
+    for _ in 0..20 {
+        assert!(matches!(join(&files), Err(Error::Program { file, .. }) if file == "p0.prog"));
+    }
+}
+
 #[test]
 fn errors_of_machines() {
     let level = |n| vec![("chip".parse::<moonlet::ValueName>().unwrap().base, n)];
