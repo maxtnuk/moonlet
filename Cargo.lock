@@ -290,6 +290,7 @@ dependencies = [
  "maud",
  "moonlet",
  "moonlet-cost",
+ "moonlet-follow",
  "serde",
  "serde_json",
  "test-case",

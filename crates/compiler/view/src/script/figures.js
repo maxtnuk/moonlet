@@ -22,7 +22,7 @@ function busy(t) {
 }
 
 return {
-  plan, clocks, waits: waitingPart, count: COUNT, draw, details, table, moment, figures, busy, shut,
+  plan, clocks, choose, waits: waitingPart, count: COUNT, draw, details, table, moment, figures, busy, shut,
   move() { put(); unmarked(); moment(); },
   unmark() { S.line = null; },
   /** For another clock: a line or a gap of the old one can be missing there. */

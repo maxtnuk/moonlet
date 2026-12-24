@@ -44,12 +44,17 @@ for (const l of D.lines) {
 /** Only the levels at which the group differs: `chip 2`. */
 const within = (team, d) => D.levels.map((x, k) => [x, k]).filter(([, k]) => new Set(team.map(d => place(d, k))).size > 1).map(([x, k]) => `${x.name} ${place(d, k)}`).join(' ') || `${DEVICE} ${place(d, D.levels.length - 1)}`;
 
+/** The first of these values that a device has. Of a run, ranks can have different ones, if they are not known to be the same. */
+const ofThis = (all, d) => D.values[all.find(k => D.values[k].has.some(h => h.devices.includes(d)))];
+
 /** `512 KiB from each chip, 4 chips together` */
 function moved(l) {
-  const teams = teamsOf(l), team = teams[0], own = (k, d) => D.values[k].has.find(h => h.devices.includes(d));
-  const give = team.filter(d => own(l.reads[0], d)), get = team.filter(d => own(l.makes[0], d));
+  // a call of which the logs do not say with whom it met
+  if (D.run && (l.group === 1 || !l.reads.length || !l.makes.length)) return `gives ${size(l.bytes)} on each ${DEVICE}`;
+  const teams = teamsOf(l), team = teams[0], own = (all, d) => ofThis(all, d)?.has.find(h => h.devices.includes(d));
+  const give = team.filter(d => own(l.reads, d)), get = team.filter(d => own(l.makes, d));
   if (give.length === team.length) return `${size(l.bytes)} from each ${DEVICE}, ${l.group} ${DEVICE}s together`;
-  const to = get.length === 1 ? within(team, get[0]) : `each of ${get.length} ${DEVICE}s`, one = size(own(l.makes[0], get[0])?.bytes ?? 0);
+  const to = get.length === 1 ? within(team, get[0]) : `each of ${get.length} ${DEVICE}s`, one = size(own(l.makes, get[0])?.bytes ?? 0);
   const from = `${size(l.bytes)} from ${give.map(d => within(team, d)).join(', ')}`;
   return `${from}${one === size(l.bytes) ? '' : `, ${one}`} to ${to}${teams.length > 1 ? `, in each of ${teams.length} groups` : ''}`;
 }
@@ -63,6 +68,7 @@ function teamsOf(l) {
 function sizes(v, cells) {
   return v.axes.map((a, k) => {
     const n = cells[k][1] - cells[k][0], whole = wholeOf(a);
+    if (v.unknown) return `${nameOf(a)} ${n}`;
     const most = `${a.bound ? '≤ ' : ''}${whole}`;
     return `${nameOf(a)} ${n === whole ? most : `${n} of ${most}`}`;
   }).join(' × ') || 'one number';
@@ -76,9 +82,11 @@ function together(v, has, whole, p) {
     if (p.rest.length) notes.push(`not drawn: ${p.rest.map(a => `× ${a.name} ${a.size}`).join(' ')}`);
     if (p.deep) notes.push(`into the page: ${nameOf(p.deep)} ${wholeOf(p.deep)}`);
     if (!p.exact) notes.push('some sides are drawn longer than in proportion');
-    return [el('b', {}, 'the value'), el('div', {}, `${what}${v.bytes === null ? '' : `, ${size(v.bytes)}`}`), ...notes.map(n => el('div', { className: 'quiet' }, n))];
+    if (v.unknown) notes.push('it is not known how large the whole is, and which cells of it these are');
+    return [el('b', {}, v.unknown ? `what one ${DEVICE} has` : 'the value'), el('div', {}, `${what}${v.bytes === null ? '' : `, ${size(v.bytes)}`}`), ...notes.map(n => el('div', { className: 'quiet' }, n))];
   }
   if (!has.length) return ['never has it'];
+  if (v.unknown) return ['which cells of the whole is not known'];
   const cells = v.axes.map((_, k) => [Math.min(...has.map(h => h.cells[k][0])), Math.max(...has.map(h => h.cells[k][1]))]);
   const parts = new Set(has.filter(h => h.part).flatMap(added)), of = has[0].part?.[1], pieces = new Set(has.map(h => String(h.cells))).size;
   const all = cells.every(([a, b], k) => b - a === v.axes[k].size);
@@ -106,11 +114,12 @@ function holder(devices, v, has, drawing, teams) {
 
 function words(v, has) {
   if (!has) return ['never has it'];
-  const pieces = v.axes.map((a, k) => a.over.length ? `${a.name} ${has.cells[k][0]}–${has.cells[k][1] - 1}` : '').filter(Boolean);
+  const pieces = v.axes.map((a, k) => a.over.length || D.run && !v.unknown && has.cells[k][1] - has.cells[k][0] < a.size ? `${a.name} ${has.cells[k][0]}–${has.cells[k][1] - 1}` : '').filter(Boolean);
   const out = [sizes(v, has.cells)];
+  if (has.unknown) out.push(`? ${has.unknown}`);
   if (pieces.length) out.push(`the cells ${pieces.join(', ')}`);
   if (has.part) out.push(added(has).length > 1 ? `parts ${ranges(added(has).map(k => k + 1))} of ${has.part[1]} of a sum, added` : `part ${has.part[0] + 1} of ${has.part[1]} of a sum`);
-  out.push(size(has.bytes));
+  out.push(D.run && !has.bytes ? 'a view, without memory of its own' : size(has.bytes));
   return out;
 }
 
@@ -143,10 +152,11 @@ function details() {
   add('waits for', ...few(l.after, go));
   add('needed by', ...few(D.lines.map((x, i) => x.after.includes(S.about) ? i : -1).filter(i => i >= 0), go));
   const device = clock().rows[S.row]?.devices.find(d => l.devices.includes(d)) ?? l.devices[0];
-  const figure = l.does === 'comm' ? exchange(l, device) : calculation(l, device);
+  const figure = l.does !== 'comm' ? calculation(l, device) : l.reads.length && l.makes.length && !(D.run && l.group === 1) ? exchange(l, device) : null;
   box.replaceChildren(
     el('div', { className: 'top' }, el('h2', {}, v.name), el('button', { type: 'button', onclick: shut }, 'Close')), el('p', { className: 'type' }, `${v.base} : ${v.type}`, v.rounds.length ? `, ${where(v.rounds)}` : '', v.later ? `. After the loop it is ${v.later}` : ''),
     of, holders(k),
     el('h2', { className: 'next' }, `${l.at}${[l.layer !== null && `, layer ${l.layer}`, l.piece !== null && `, piece ${l.piece}`].filter(Boolean).join('')}`), figure ?? '', el('pre', {}, l.text), dl);
+  if (STANDS.has(l)) box.append(el('h2', { className: 'next' }, 'What stands out here'), ...STANDS.get(l).map(t => el('p', {}, t)));
   if (l.why) box.append(el('h2', { className: 'next' }, 'Why it communicates'), el('pre', { className: 'why' }, l.why));
 }

@@ -99,6 +99,7 @@ impl<'a> Data<'a> {
             lines: (0..all.lines.len()).map(|k| self.line(k, &all, &windows)).collect(),
             clocks: &self.clocks,
             measured: self.measured,
+            run: None,
         }
     }
 
@@ -163,6 +164,8 @@ impl<'a> Data<'a> {
             axes: axes.collect(),
             over: names(&partial(ty)),
             has: self.has(made, all),
+            number: None,
+            view: None,
         }
     }
 
@@ -181,7 +184,7 @@ impl<'a> Data<'a> {
         }
         let has = has.into_iter().map(|((cells, part), devices)| {
             let bytes = ty.elem.dtype.bytes(cells.iter().map(|(a, b)| (b - a) as u64).product());
-            Has { devices, cells, part, bytes }
+            Has { devices, cells: Some(cells), part, bytes, unknown: None }
         });
         has.collect()
     }

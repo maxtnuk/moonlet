@@ -17,6 +17,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 moonlet.workspace = true
 moonlet-cost.workspace = true
+moonlet-follow.workspace = true
 
 [dev-dependencies]
 test-case.workspace = true

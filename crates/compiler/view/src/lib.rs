@@ -24,9 +24,11 @@ mod error;
 mod html;
 mod json;
 mod rounds;
+mod run;
 mod windows;
 
 pub use error::Error;
+pub use run::run;
 
 use data::Data;
 use moonlet::System;

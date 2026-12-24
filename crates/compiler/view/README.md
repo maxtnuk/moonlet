@@ -7,11 +7,12 @@ let system = moonlet::System::parse_with(file, text, &known)?; // `known` can ha
 let page = moonlet_view::Page::new(file, &system)?.speeds("my.constants", &model).html()?;
 ```
 
-`model` is any `moonlet_cost::CostModel`. Without `speeds`, the page only has the order of the lines. `side_by_side` writes [several plans of one model](../../../docs/plan/compare.md) on one page.
+`model` is any `moonlet_cost::CostModel`. Without `speeds`, the page only has the order of the lines. `side_by_side` writes [several plans of one model](../../../docs/plan/compare.md) on one page. `run` writes a page from [the logs of a run](../../../docs/pytorch/page.md), without a plan.
 
 | File | What it does |
 |---|---|
-| `src/data.rs` | counts everything that the page shows |
+| `src/data.rs` | counts everything that the page shows of a plan |
+| `src/run.rs` | the same for the logs of a run, from `moonlet_follow::seen` |
 | `src/json.rs` | the types of it, as the script gets them |
 | `src/rounds.rs` | gives every round of a loop lines and values of its own |
 | `src/windows.rs` | follows `cut`, to know which cells of an axis a piece has |

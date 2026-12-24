@@ -35,4 +35,8 @@ new ResizeObserver(() => { const now = document.body.clientWidth; if (now !== wi
 T.now = lively();
 compared();
 redraw();
+// a run opens at the first thing that stands out
+const standsAt = document.querySelectorAll('#run [data-line]');
+standsAt.forEach(b => { b.onclick = () => { stop(); views[0].choose(+b.dataset.line); }; });
+standsAt[0]?.click();
 asked();

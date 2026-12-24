@@ -33,9 +33,9 @@ function legend() {
     signed(svg, op, 0.5, 0.5, 'var(--ink)');
     box.append(el('span', { className: 'sign' }, svg, `${op}${SAYS[op] ? `: ${SAYS[op]}` : ''}`));
   }
-  if (c.overlap) box.append(item('waits', 'computes nothing: waits'));
+  if (c.overlap && (!DATA[0].run || document.querySelector('#time .gap'))) box.append(item('waits', 'computes nothing: waits'));
   if (c.overlap && c.id === 'estimate') { const i = el('i', { className: 'keeps' }); box.append(el('span', {}, i, 'communication that somebody waits for')); }
-  box.append(el('span', {}, 'right: how much of the whole time the lane is busy'));
+  if (!DATA[0].run) box.append(el('span', {}, 'right: how much of the whole time the lane is busy'));
 }
 
 function table() {

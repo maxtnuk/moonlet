@@ -26,6 +26,26 @@ pub struct Plan<'a> {
     pub lines: Vec<Line<'a>>,
     pub clocks: &'a [Clock<'a>],
     pub measured: Option<Measured<'a>>,
+    /// If this is no plan, but what the logs of a run say.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub run: Option<Run>,
+}
+
+#[derive(Serialize)]
+pub struct Run {
+    pub found: Vec<Found>,
+    pub unsaid: Vec<String>,
+}
+
+/// Something that is hardly ever wanted.
+#[derive(Serialize)]
+pub struct Found {
+    pub text: String,
+    /// What it depends on.
+    pub given: Option<String>,
+    /// The first line where it is.
+    pub line: Option<usize>,
+    pub lines: Vec<usize>,
 }
 
 #[derive(Serialize)]
@@ -54,9 +74,15 @@ pub struct Value {
     pub over: Vec<String>,
     /// Devices that have the same are together.
     pub has: Vec<Has>,
+    /// Of a run: values with the same number have the same cells at the same places. `None` if that is not known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub number: Option<usize>,
+    /// Of a run, if it has no memory of its own: the name of the value that has, and what was done to it, such as `t`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub view: Option<(String, String)>,
 }
 
-#[derive(Serialize)]
+#[derive(PartialEq, Serialize)]
 pub struct Axis {
     pub name: String,
     pub size: Option<usize>,
@@ -73,11 +99,13 @@ pub struct Axis {
 #[derive(Serialize)]
 pub struct Has {
     pub devices: Vec<usize>,
-    /// From where to where, on every axis.
-    pub cells: Vec<(usize, usize)>,
+    /// From where to where, on every axis. `None` if it is not known, and then `unknown` says why.
+    pub cells: Option<Vec<(usize, usize)>>,
     /// Of a partial sum: the number of the part, and how many there are.
     pub part: Option<(usize, usize)>,
     pub bytes: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unknown: Option<String>,
 }
 
 pub type Divided<'a> = (&'a str, Vec<String>);

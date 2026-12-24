@@ -39,7 +39,8 @@ function plot(c, main) {
     for (const lane of r.lanes) {
       shape(svg, 'line', { x1: L, x2: W - R, y1: y + BAR + 1.5, y2: y + BAR + 1.5, class: 'grid' });
       shape(svg, 'text', { x: 12, y: y + 11.5 }, lane.name);
-      shape(svg, 'text', { x: W, y: y + 11.5, 'text-anchor': 'end' }, percent(lane.busy / c.total));
+      // of a run, a part of the steps would look like a part of the time
+      if (!D.run) shape(svg, 'text', { x: W, y: y + 11.5, 'text-anchor': 'end' }, percent(lane.busy / c.total));
       if (lane.name === DEVICE && c.overlap) waiting(svg, c, r, lane, { x, y, cut, id });
       thin += bars(svg, c, r, n, lane, { x, y, cut, spots });
       if (lane.name !== DEVICE) keeping(svg, c, n, lane, { x, y, cut, id });
@@ -61,7 +62,7 @@ function plot(c, main) {
 function said(c) {
   const p = el('p', { className: 'said' });
   const from = {
-    order: `Only the order is known. Every line takes one step, so the width of a bar is not a time. With the speeds of the devices (--constants) there are times.`,
+    order: `Only the order is known. Every line takes one step, so the width of a bar is not a time.${D.run ? '' : ' With the speeds of the devices (--constants) there are times.'}`,
     measured: `Measured: one run of ${c.runs}, on the CPU and the loopback network of one computer. Not the times of the hardware in the topology.`,
   }[c.id] ?? `Estimate, counted from the speeds in ${c.speeds}. Nobody measured it. Loading takes no time.` + (c.hidden === null ? '' : ` ${percent(c.hidden)} of the communication is hidden behind computing.`) + (c.overlap ? '' : ' Every device does one line after the other.');
   if (MANY && plan) return p.append(el('b', {}, c.id === 'order' ? `${c.total} steps` : time(c, c.total)), el('span', { className: 'from' }, c.hidden === null ? '' : `${percent(c.hidden)} of the communication is hidden behind computing.`)), p;
@@ -128,7 +129,7 @@ function bars(svg, c, r, n, lane, { x, y, cut, spots }) {
     const e = shape(svg, 'rect', { x: g.a, y, width: w, height: BAR, rx: Math.min(3, w / 3), fill: g.fill, class: 'bar' });
     if (g.all.length === 1) {
       const { i, a, b } = g.all[0], l = D.lines[i];
-      hover(e, () => [`${l.op}  ${took(c, b - a)}`, `${l.at}, ${c.id === 'order' ? time(c, a) : `${time(c, a)} to ${time(c, b)}`}`, ...about(l), ...(c.id === 'estimate' && c.overlap && shown(l) ? [shown(l)] : [])]);
+      hover(e, () => [`${l.op}  ${took(c, b - a)}`, `${l.at}, ${c.id === 'order' ? time(c, a) : `${time(c, a)} to ${time(c, b)}`}`, ...(STANDS.get(l) ?? []), ...about(l), ...(c.id === 'estimate' && c.overlap && shown(l) ? [shown(l)] : [])]);
       e.addEventListener('click', ev => { if (c === clock()) choose(i, n); else choose(i); ev.stopPropagation(); });
       const number = T.colour === 'kind' || l[T.colour] === null ? '' : `${l[T.colour]}`;
       const talks = l.does === 'comm', full = [number, l.op].filter(Boolean).join(' '), first = talks ? 15 : 0;
@@ -154,7 +155,17 @@ function bars(svg, c, r, n, lane, { x, y, cut, spots }) {
     group = { a, b: small ? b : b - 1.2, fill, ink, small, all: [s] };
   }
   flush();
+  for (const s of lane.shown) if (STANDS.has(D.lines[s.i])) standing(svg, cut(x(s.a)), cut(x(s.b)) - 1.2, y);
   return thin;
+}
+
+/** By a frame and a sign, and not by the colour. */
+function standing(svg, a, b, y) {
+  if (b < a) return;
+  shape(svg, 'rect', { x: a + 1, y: y + 1, width: Math.max(1, b - a - 2), height: BAR - 2, rx: 2, class: 'stands' });
+  const at = b - a > 24 ? b - 9 : (a + b) / 2;
+  shape(svg, 'circle', { cx: at, cy: y + BAR / 2, r: 6.5, class: 'stands sign' });
+  shape(svg, 'text', { x: at, y: y + BAR / 2 + 4, 'text-anchor': 'middle', class: 'stands' }, '!');
 }
 
 function shown(l) {
@@ -166,7 +177,7 @@ function about(l) {
   const out = [];
   if (l.layer !== null || l.piece !== null) out.push([l.layer !== null && `layer ${l.layer}`, l.piece !== null && `piece ${l.piece}`].filter(Boolean).join(', '));
   if (l.loop) out.push(`${l.loop.count} rounds${l.loop.ahead ? `, and up to ${l.loop.ahead + 1} at once` : ''}`);
-  out.push(l.does === 'comm' ? moved(l) : `makes ${size(l.bytes)} on each ${DEVICE}`);
+  out.push(l.does === 'comm' ? moved(l) : l.does === 'compute' && D.run && !l.bytes ? 'makes a view, or nothing' : `makes ${D.run && new Set(l.makes.flatMap(k => D.values[k].has.map(h => h.bytes))).size > 1 ? 'up to ' : ''}${size(l.bytes)} on each ${DEVICE}`);
   return out;
 }
 
@@ -248,7 +259,7 @@ function draw() {
     thin && `${thin === 1 ? '1 bar is' : `${thin} bars are`} shorter than one dot of the screen at this zoom, and drawn wider.`,
     c.id === 'measured' && D.lines.some(l => l.loop) && 'A loop is measured as one line, so nothing inside of it is drawn.',
     c.id === 'estimate' && D.lines.some(l => l.loop && l.makes.length) && 'What the rounds of a loop yield is put together in no time here. Written out, that is a line with a time of its own.',
-    loads && `${loads === 1 ? '1 load is' : `${loads} loads are`} not drawn in “${c.name}”: loading takes no time there.`,
+    loads && (D.run ? `${loads === 1 ? '1 input is' : `${loads} inputs are`} not drawn: they are there from the beginning.` : `${loads === 1 ? '1 load is' : `${loads} loads are`} not drawn in “${c.name}”: loading takes no time there.`),
   ].filter(Boolean).join(' ');
   if (scene?.c === c) moment(); else layout();
 }
