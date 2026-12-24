@@ -4,23 +4,18 @@ use super::names::Names;
 use moonlet::ops::Kind;
 use moonlet::types::OperandAxis;
 use moonlet::verify::{Expected, Levels, State};
-use moonlet::{Attr, Axis, BinaryName, Coord, Digit, Mark, MarkKind, Name, Op, Placed, Placement, Size, System, Type, ValueName};
+use moonlet::{counted, Attr, Axis, BinaryName, Coord, Digit, Mark, MarkKind, Name, Op, Placed, Placement, Size, System, Type, ValueName};
 use moonlet_logical::{Pos, Problem};
 use std::collections::HashMap;
 
 /// Of this many operands, every choice is tried. Of more, only all together and each one alone.
 const FEW: usize = 6;
 
-/// `1 entry`, or `5 entries`.
-fn entries(n: usize) -> String {
-    format!("{n} {}", if n == 1 { "entry" } else { "entries" })
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub(super) enum NoPieces {
     #[error("the size of {axis} is not known")]
     Unknown { axis: Name },
-    #[error("{axis} has {} on a device, so there are no {pieces} pieces of {}", entries(*of), if *of == 1 { "it" } else { "them" })]
+    #[error("{axis} has {} on a device, so there are no {pieces} pieces of {}", counted(*of, "entry"), if *of == 1 { "it" } else { "them" })]
     Few { axis: Name, of: usize, pieces: usize },
     #[error("the size of {axis} is known only when the program starts, so its pieces cannot be written one by one")]
     Late { axis: Name },

@@ -5,7 +5,7 @@ use super::{fullest, name, Moments, Shown, NAMED};
 use crate::error::Error;
 use moonlet::ops::Kind;
 use moonlet::verify::Use;
-use moonlet::{InstrRef, Placed, ValueName};
+use moonlet::{counted, InstrRef, Placed, ValueName};
 use std::collections::HashMap;
 
 /// One result of a line.
@@ -75,7 +75,7 @@ impl Rows<'_> {
             self.most_of_rounds(&held);
             let title = format!("{} = 0..{}", rounds.name, rounds.count - 1);
             let steps = if steps == 1 { "this step".to_string() } else { format!("these {steps} steps") };
-            self.between(Between::Rule(format!("{title}: {steps} {} times, {bytes}", rounds.count)));
+            self.between(Between::Rule(format!("{title}: {steps} {}, {bytes}", counted(rounds.count, "time"))));
 
             let mut makers = makers.clone();
             if let Kind::Loop { carry, .. } = p.instr.op.kind() {
@@ -221,7 +221,7 @@ impl Shown {
         // every round counts
         let mut count = 0;
         d.every(|row, times| count += if is_loop(row.placed) { 0 } else { times })?;
-        let mut out = vec![format!("device {device}  {}      {count} steps, {same}", name(line, d.program))];
+        let mut out = vec![format!("device {device}  {}      {}, {same}", name(line, d.program), counted(count, "step"))];
         let pieces = d.cells()?;
         if !pieces.is_empty() {
             out.extend(wrap("its cells:", listed(pieces), 4, w));

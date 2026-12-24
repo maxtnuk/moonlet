@@ -6,6 +6,7 @@
 
 use crate::ops::{Attr, Kind};
 use crate::types::{Axis, Instr, Name, Size, Type, Value};
+use crate::text::counted::counted;
 use std::collections::BTreeMap;
 
 /// Of every axis that has a bound.
@@ -19,7 +20,7 @@ pub enum SizesError {
     TooLarge { axis: Name, size: usize, max: usize, from: String },
     #[error("the axis {axis} has no entries in {from}. It needs at least 1")]
     Empty { axis: Name, from: String },
-    #[error("the axis {axis} has {} entries in {} and {} in {}. In one run it has one size", .first.0, .first.1, .second.0, .second.1)]
+    #[error("the axis {axis} has {} in {} and {} in {}. In one run it has one size", counted(.first.0, "entry"), .first.1, .second.0, .second.1)]
     Differs { axis: Name, first: (usize, String), second: (usize, String) },
     #[error("nothing says how many entries the axis {axis} has: no input has it")]
     Missing { axis: Name },

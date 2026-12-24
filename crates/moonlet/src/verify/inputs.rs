@@ -2,6 +2,7 @@ use super::{join, Checker, Rule, State};
 use crate::ops::Kind;
 use crate::program::inputs::Loaded;
 use crate::types::{Axis, FileAxis, Layer, Name, Size, ValueName};
+use crate::text::counted::counted;
 use std::collections::HashMap;
 
 impl<'a> Checker<'a> {
@@ -37,7 +38,7 @@ impl<'a> Checker<'a> {
                 Layer::Loop(l) => (self.round(l).and_then(|r| (r.first + r.count).checked_sub(1)), format!("the loop {l} has a round for more entries")),
             };
             if last.is_some_and(|last| last >= *size) {
-                self.bad(i, Rule::LD4, format!("{name} has {size} entries, counted from 0, so {what}: {a}"));
+                self.bad(i, Rule::LD4, format!("{name} has {}, counted from 0, so {what}: {a}", counted(*size, "entry")));
             }
             if got.axis(name).is_some() {
                 self.bad(i, Rule::LD4, format!("of {name} one entry is read, so the output does not have this axis, found {}", self.all[i].instr.out.ty));

@@ -11,6 +11,7 @@ use crate::rule::Rule;
 use crate::system::Placed;
 use crate::topology::{ElementId, LevelLine};
 use crate::types::{InstrRef, Name, ValueName};
+use crate::text::counted::counted;
 use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -210,7 +211,7 @@ pub enum GroupError {
     Memories { line: String },
     #[error("{kind} is not a kind of device; the topology says so with 'element {kind}[…] device'")]
     NotDevices { kind: Name },
-    #[error("a {kind} has {numbers} numbers, at most {most} are supported, found {found}: {group}")]
+    #[error("a {kind} has {}, at most {most} are supported, found {found}: {group}", counted(*.numbers, "number"))]
     Numbers { kind: Name, numbers: usize, most: usize, found: usize, group: String },
     #[error("the kind {kind} has the name of a level")]
     NameOfLevel { kind: Name },

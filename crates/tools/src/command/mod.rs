@@ -3,7 +3,7 @@
 use crate::error::Error;
 pub use args::{Args, Opt, Word};
 pub use kind::Kind;
-use moonlet::System;
+use moonlet::{counted, System};
 use std::fmt::Write;
 use std::process::ExitCode;
 
@@ -129,7 +129,7 @@ fn table<'a>(s: &mut String, rows: impl Iterator<Item = (String, &'a str)>) {
 fn sound(file: &str, system: &System) -> Result<bool, Error> {
     let broken = system.verify()?.violations;
     if let Some(first) = broken.first() {
-        println!("unclear\n{file}: {} violations, so its types say nothing. The first is {first}", broken.len());
+        println!("unclear\n{file}: {}, so its types say nothing. The first is {first}", counted(broken.len(), "violation"));
     }
     Ok(broken.is_empty())
 }

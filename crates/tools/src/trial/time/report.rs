@@ -5,6 +5,7 @@ use super::measure::Times;
 use super::rows::{micros, Does, Spread, TimeRow};
 use crate::error::Error;
 use crate::trial::Given;
+use moonlet::counted;
 use moonlet_utils::json::{list, or_null, text};
 
 const WARNING: &str = "These are times of this computer: its CPU and its loopback network. They are not the times of the hardware in the topology.";
@@ -42,7 +43,7 @@ struct Sums {
 impl Report<'_> {
     pub fn print(&self) -> Result<(), Error> {
         println!("{WARNING}");
-        println!("{} devices, {} runs after one to warm up; all times in µs; middle half: the runs without the fastest and the slowest quarter", self.times.len(), self.repeat);
+        println!("{}, {} after one to warm up; all times in µs; middle half: the runs without the fastest and the slowest quarter", counted(self.times.len(), "device"), counted(self.repeat, "run"));
         println!();
         print(&self.lines(), 3);
         println!();

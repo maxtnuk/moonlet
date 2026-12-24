@@ -11,6 +11,7 @@ use crate::types::{Axis, BinaryName, Body, Carry, Coord, Digit, FileAxis, Instr,
 use crate::program::lines::Lines;
 use crate::program::parts::Part;
 use crate::system::Placed;
+use crate::text::counted::counted;
 use std::collections::{HashMap, HashSet};
 
 pub(super) struct Inside<'a> {
@@ -175,7 +176,7 @@ impl<'a> Checker<'a> {
             } else if self.all[i].communicates().is_empty() {
                 Some("nothing in this loop communicates, so there is nothing to hide".to_string())
             } else if rounds.ahead >= rounds.count {
-                Some(format!("only {} rounds come after the first one", rounds.count.saturating_sub(1)))
+                Some(format!("after the first one, the loop has only {}", counted(rounds.count.saturating_sub(1), "round")))
             } else {
                 None
             };
@@ -191,7 +192,7 @@ impl<'a> Checker<'a> {
         let ins = &self.all[i].instr;
         if carry.len() > ins.outs().count() || ins.outs().count() != body.yields.len() {
             let (carries, yields, results) = (carry.len(), body.yields.len(), ins.outs().count());
-            self.bad(i, Rule::LP4, format!("a loop must yield one value for each result, and have a result for each value that it carries: it carries {carries}, yields {yields} and has {results} results"));
+            self.bad(i, Rule::LP4, format!("a loop must yield one value for each result, and have a result for each value that it carries: it carries {carries}, yields {yields} and has {}", counted(results, "result")));
         }
         for (c, o) in carry.iter().zip(ins.outs()) {
             let ty = &o.ty;

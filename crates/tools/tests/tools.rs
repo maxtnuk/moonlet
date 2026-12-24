@@ -151,7 +151,7 @@ fn logical_files() {
     let (code, out) = run(&["show", unused.to_str().unwrap()]);
     assert!(code == 0 && out.contains("warning: nothing reads y"), "{out}");
     let (code, out) = run(&["check", unused.to_str().unwrap()]);
-    assert!(code == 0 && out.contains(": 0 mistakes, 1 warnings\n") && out.contains("warning: nothing reads y") && out.ends_with(", \"mistakes\": 0, \"warnings\": 1}\n"), "{out}");
+    assert!(code == 0 && out.contains(": 0 mistakes, 1 warning\n") && out.contains("warning: nothing reads y") && out.ends_with(", \"mistakes\": 0, \"warnings\": 1}\n"), "{out}");
     let (code, out) = run(&["check", "examples/mistakes.logical.moonlet", mlp]);
     assert!(code == 1 && out.contains("mlp.logical.moonlet: 0 mistakes, 0 warnings\n") && out.contains("there is no axis hiden") && !out.contains("topology"), "{out}");
     assert_eq!((run(&["show"]).0, run(&["show", "--form", mlp]).0, run(&["show", "missing.logical.moonlet"]).0), (2, 2, 2));

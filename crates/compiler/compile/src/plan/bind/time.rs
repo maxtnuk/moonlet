@@ -1,6 +1,7 @@
 use super::Binder;
 use crate::error::Res;
 use crate::placement::{InTurn, LineKind, TIME};
+use moonlet::counted;
 use moonlet_logical::{Pos, MAX_PROBLEMS};
 
 impl Binder<'_> {
@@ -25,7 +26,7 @@ impl Binder<'_> {
         }
         let size = self.find_size(id, axis.pos)?;
         if pieces > size {
-            return self.fail(axis.pos, format!("{axis} has {size} {}, so there are no {pieces} pieces of it", if size == 1 { "entry" } else { "entries" }), "");
+            return self.fail(axis.pos, format!("{axis} has {}, so there are no {pieces} pieces of it", counted(size, "entry")), "");
         }
         if pieces == 1 {
             self.warn(axis.pos, format!("one piece is all of {axis}, so this changes nothing"));

@@ -19,7 +19,7 @@ The shapes are right, and PyTorch would run it. `moonlet check` does not accept 
 
 ```console
 $ moonlet check wrong.system.moonlet | head -2
-wrong.system.moonlet: 6 instructions, 1 violations, 0 notes
+wrong.system.moonlet: 6 instructions, 1 violation, 0 notes
   violation O3   chip:a1 (line 10): a partial sum must be reduced before it is read: {tok:4, c:3} f64 +chip, {c:3} f64
 ```
 

@@ -5,7 +5,7 @@ use crate::{CodecError, NumPy};
 use moonlet::error::{FilledError, OpError};
 use moonlet::topology::MemoryLine;
 use moonlet::verify::bytes;
-use moonlet::{BinaryName, InstrRef, Name, SizesError, Type, ValueName};
+use moonlet::{counted, BinaryName, InstrRef, Name, SizesError, Type, ValueName};
 use moonlet_split::{Fingerprint, MachineError};
 use std::io;
 use std::path::PathBuf;
@@ -21,10 +21,10 @@ pub type Reason = Box<dyn std::error::Error + Send + Sync>;
 #[non_exhaustive]
 pub enum Error {
     /// All instructions of a program that a device cannot execute.
-    #[error("{} instructions cannot run on the backend '{backend}':\n  {}", .lines.len(), listed(.lines))]
+    #[error("{} cannot run on the backend '{backend}':\n  {}", counted(.lines.len(), "instruction"), listed(.lines))]
     Unsupported { backend: String, lines: Vec<Unsupported> },
     /// All inputs that are missing or wrong.
-    #[error("{} inputs cannot be used:\n  {}", .wrong.len(), listed(.wrong))]
+    #[error("{} cannot be used:\n  {}", counted(.wrong.len(), "input"), listed(.wrong))]
     Inputs { wrong: Vec<NpyError> },
     /// An instruction failed during a run. The reason is what the backend or the transport gave, or an error of this crate.
     #[error("{line}: {reason}")]

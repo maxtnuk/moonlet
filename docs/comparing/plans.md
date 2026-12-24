@@ -15,7 +15,7 @@ The last line has the same as JSON. The answer is `looks equal` and not `same`, 
 
 ```console
 $ moonlet check examples/two-products-wrong.system.moonlet | sed '$d'
-examples/two-products-wrong.system.moonlet: 9 instructions, 0 violations, 1 notes
+examples/two-products-wrong.system.moonlet: 9 instructions, 0 violations, 1 note
   note RT1  nvswitch:ar1 (line 11): u is neither read nor returned (SPEC 6.2)
 $ moonlet same examples/two-products.system.moonlet examples/two-products-wrong.system.moonlet --random 1 | sed '$d'
 seed 1: different

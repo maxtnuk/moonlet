@@ -7,6 +7,7 @@ use crate::topology::route::Net;
 use crate::topology::Topology;
 use crate::types::{Axis, BinaryName, Digit, Instr, MarkKind, Name, OperandAxis, ReduceGroup, Size};
 use crate::dtype::Elem;
+use crate::text::counted::counted;
 
 /// The digits in the places where only devices can stand.
 fn devices_named(ins: &Instr) -> Vec<Digit> {
@@ -119,7 +120,7 @@ impl<'a> Checker<'a> {
             Some(c) if c > 0 && n % c == 0 => {
                 if a.split.iter().any(|d| self.round(&d.level).is_some()) {
                     if let Some((name, room)) = least.and_then(|k| self.idle(a, k, n)) {
-                        self.bad(i, Rule::L3, format!("{name} has more rounds than {a} needs: one fewer would still have room for {room} cells; use fewer rounds, or pad less"));
+                        self.bad(i, Rule::L3, format!("{name} has more rounds than {a} needs: one fewer would still have room for {}; use fewer rounds, or pad less", counted(room, "cell")));
                     }
                 } else if let Some(want) = least.map(|k| k.div_ceil(c).saturating_mul(c)).filter(|w| *w != n) {
                     self.bad(i, Rule::L3, format!("the padded size of {a} must be {want}, the smallest multiple of {c} that fits"));

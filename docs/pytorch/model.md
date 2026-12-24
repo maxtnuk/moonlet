@@ -11,7 +11,7 @@ place mlp on G:
 $ moonlet compile . --topo one-chip --place one-chip -o one-chip.system.moonlet
 .: model mlp, topology one-chip, placement one-chip
 $ moonlet run one-chip.system.moonlet --inputs inputs --results out
-1 devices, one process each: 2104806
+1 device, one process each: 2104806
 mlp : {tok:6, hidden:4} f32 ^ → out/mlp.npy
 $ python3 -c "
 > import numpy as np

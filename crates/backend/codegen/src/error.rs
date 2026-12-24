@@ -2,7 +2,7 @@
 //! [`source`](std::error::Error::source), so a chain of errors never says anything twice.
 
 use moonlet::error::{OpError, ParseError};
-use moonlet::{InstrRef, SizesError, ValueName};
+use moonlet::{counted, InstrRef, SizesError, ValueName};
 use moonlet_cpu::PlanError;
 use moonlet_runtime::{Block, EntryError, PlaceError, Reason, Unsupported};
 use moonlet_split::{MachineError, PROGRAM};
@@ -15,7 +15,7 @@ use thiserror::Error;
 #[non_exhaustive]
 pub enum Error {
     /// All of them, of all programs.
-    #[error("{} instructions cannot be built:{}", .lines.len(), .lines.iter().map(|l| format!("\n  {l}")).collect::<String>())]
+    #[error("{} cannot be built:{}", counted(.lines.len(), "instruction"), .lines.iter().map(|l| format!("\n  {l}")).collect::<String>())]
     Unsupported { lines: Vec<Refused> },
     #[error(transparent)]
     Files(#[from] moonlet_split::Error),

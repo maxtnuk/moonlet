@@ -6,7 +6,7 @@ use crate::text::{at, listed, ranges, size, value, width, wrap};
 use super::{moment, name, Shown};
 use crate::error::Error;
 use moonlet::ops::Kind;
-use moonlet::{InstrRef, Name, Placed};
+use moonlet::{counted, InstrRef, Name, Placed};
 use moonlet_split::DeviceProgram;
 
 /// More columns go below.
@@ -238,7 +238,7 @@ impl DeviceColumn<'_> {
         let id = name(p);
         self.flush();
         let makes = p.instr.outs().map(|o| value(&o.name, None)).collect::<Vec<_>>().join(", ");
-        self.lines(id, format!("{} = 0..{}", rounds.name, rounds.count - 1), vec![[vec![format!("{} times,", rounds.count)], at_once(rounds).map(|n| n + ",").into_iter().collect(), vec![format!("for {makes}:")]].concat()]);
+        self.lines(id, format!("{} = 0..{}", rounds.name, rounds.count - 1), vec![[vec![counted(rounds.count, "time") + ","], at_once(rounds).map(|n| n + ",").into_iter().collect(), vec![format!("for {makes}:")]].concat()]);
         let (indent, path) = (self.indent.clone(), self.path.clone());
         self.indent += "  ";
         self.path += &format!("{}/", p.instr.id);

@@ -4,6 +4,7 @@ use super::{usual, Checker, Reported, Res};
 use crate::error::{shape, some, Problem};
 use crate::flat::{Compute, FlatFunction, FlatInput, LineName, Site, Step, Value, Written};
 use crate::syntax::{Expr, Function, Ident, ItemKind, Layers, Pos, StatementKind, RESERVED};
+use moonlet::counted;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// The name in the flat program, the results, and for each tensor that it gets the inputs that it became.
@@ -260,7 +261,7 @@ impl<'a> Checker<'a> {
     /// The results `all`, if they have the types that the head of the function says.
     fn as_the_head_says(&mut self, g: &Function, b: &mut Body, sc: &Scope, values: &[Expr], mut all: Vec<Val>) -> Res<Vec<Val>> {
         if !g.returns.is_empty() && g.returns.len() != all.len() {
-            return Err(self.fail(sc, g.name.pos, format!("{} says that it returns {} values, but returns {}", g.name, g.returns.len(), all.len())));
+            return Err(self.fail(sc, g.name.pos, format!("{} says that it returns {}, but returns {}", g.name, counted(g.returns.len(), "value"), all.len())));
         }
         for (n, (t, v)) in g.returns.iter().zip(&mut all).enumerate() {
             let w = self.val(t, sc, 0)?;

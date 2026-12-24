@@ -142,7 +142,7 @@ impl Line<'_> {
             places.sort_unstable();
             if let Some(s) = sets.iter().find(|s| !places.iter().copied().eq(0..s.len())) {
                 let other = if sets.iter().any(|o| o.len() != s.len()) { "; groups of different sizes need lines of their own, or order=any" } else { "" };
-                t.bad(Rule::AR6, format!("order must have each of the {} devices of a group once, {}, found {order}{other}", s.len(), if s.len() == 1 { "[0]".to_string() } else { format!("0 … {}", s.len() - 1) }));
+                t.bad(Rule::AR6, format!("order must have {}, found {order}{other}", if s.len() == 1 { "the only device of a group once, [0]".to_string() } else { format!("each of the {} devices of a group once, 0 … {}", s.len(), s.len() - 1) }));
             }
         } else if sets.iter().any(|s| s.len() > 2) && !x.elem.is_whole_numbers() {
             let Placement::Marks(marks) = &x.placement else { return };

@@ -8,6 +8,7 @@
 //!
 //! An instruction names axes, and a function counts dimensions. So the answer also says which axes the tensors had.
 
+use moonlet::counted;
 use moonlet::ops::AxisRule;
 use crate::cells::number::elem;
 use crate::compute::{Known, Lost};
@@ -98,10 +99,10 @@ impl Program {
         let (digits, fixed) = self.held_by(line, &pieces).map_err(|(sure, why)| lost(sure, format!("{} of {why}", stand.op)))?;
         // others can come after them, such as the weights of an attention, and are not known
         if outs.len() < line.results.len() {
-            return Err(lost(false, format!("{} gives {} tensors, and {} has {}", stand.function, outs.len(), stand.op, line.results.len())));
+            return Err(lost(false, format!("{} gives {}, and {} has {}", stand.function, counted(outs.len(), "tensor"), stand.op, line.results.len())));
         }
         if stand.axes.len() > outs.len() {
-            return Err(lost(false, format!("ops= has the axes of {} results of {}, which gives {}", stand.axes.len(), stand.function, outs.len())));
+            return Err(lost(false, format!("ops= has the axes of {} of {}, which gives {}", counted(stand.axes.len(), "result"), stand.function, outs.len())));
         }
         let mut results = vec![];
         for (k, (id, out)) in line.results.iter().zip(outs).enumerate() {

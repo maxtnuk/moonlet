@@ -4,7 +4,7 @@
 use crate::{Fingerprint, DEVICES, PROGRAM, SYSTEM};
 use moonlet::error::{GroupError, ParseError, TopologyError, UnrollError};
 use moonlet::verify::SystemFinding;
-use moonlet::{Digit, InstrRef, Name, Split, ValueName};
+use moonlet::{counted, Digit, InstrRef, Name, Split, ValueName};
 use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -12,7 +12,7 @@ use thiserror::Error;
 pub enum Error {
     #[error(transparent)]
     Parse(#[from] ParseError),
-    #[error("{SYSTEM} has {count} violations; the first is {first}")]
+    #[error("{SYSTEM} has {}; the first is {first}", counted(*.count, "violation"))]
     Violations { count: usize, first: Box<SystemFinding> },
     #[error("{SYSTEM} cannot be split yet, because SPEC does not define all of it: {note}")]
     Undefined { note: Box<SystemFinding> },

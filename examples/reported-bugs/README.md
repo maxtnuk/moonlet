@@ -21,18 +21,18 @@ examples/reported-bugs/gathers-without-order/right.system.moonlet: 5 instruction
 examples/reported-bugs/mean-of-means/right.system.moonlet: 7 instructions, 0 violations, 0 notes
 examples/reported-bugs/pieces-in-another-layout/right.system.moonlet: 6 instructions, 0 violations, 0 notes
 examples/reported-bugs/scalar-added-too-often/right.system.moonlet: 6 instructions, 0 violations, 0 notes
-examples/reported-bugs/token-from-a-piece/right.system.moonlet: 5 instructions, 0 violations, 1 notes
+examples/reported-bugs/token-from-a-piece/right.system.moonlet: 5 instructions, 0 violations, 1 note
 ```
 
 In three of the wrong ones, `check` names the line:
 
 ```console
-$ moonlet check examples/reported-bugs/{scalar-added-too-often,token-from-a-piece,mean-of-means}/wrong.system.moonlet | grep -E 'violations,|  violation '
-examples/reported-bugs/scalar-added-too-often/wrong.system.moonlet: 6 instructions, 1 violations, 0 notes
+$ moonlet check examples/reported-bugs/{scalar-added-too-often,token-from-a-piece,mean-of-means}/wrong.system.moonlet | grep -E 'violations?,|  violation '
+examples/reported-bugs/scalar-added-too-often/wrong.system.moonlet: 6 instructions, 1 violation, 0 notes
   violation O3   chip:a1 (line 10): a partial sum must be reduced before it is read: {tok:4, c:3} f64 +chip, {c:3} f64
-examples/reported-bugs/token-from-a-piece/wrong.system.moonlet: 4 instructions, 1 violations, 1 notes
+examples/reported-bugs/token-from-a-piece/wrong.system.moonlet: 4 instructions, 1 violation, 1 note
   violation OP1  chip:t1 (line 11): top_k: axis vocab must exist and be neither split nor padded: {tok:4, vocab:6/chip} f64
-examples/reported-bugs/mean-of-means/wrong.system.moonlet: 6 instructions, 1 violations, 0 notes
+examples/reported-bugs/mean-of-means/wrong.system.moonlet: 6 instructions, 1 violation, 0 notes
   violation O3   chip:d1 (line 10): a partial sum must be reduced before it is read: {} f64 +chip, {} f64 +chip
 ```
 
@@ -42,7 +42,7 @@ A device sends its piece as `[f, two]`, and the receiver reads the same memory a
 
 ```console
 $ cd examples/reported-bugs/pieces-in-another-layout
-$ moonlet check wrong.system.moonlet | grep -E 'violations,|  violation '
+$ moonlet check wrong.system.moonlet | grep -E 'violations?,|  violation '
 wrong.system.moonlet: 8 instructions, 0 violations, 0 notes
 $ moonlet same right.system.moonlet wrong.system.moonlet --random 1 | sed '$d'
 seed 1: different
@@ -64,7 +64,7 @@ $ diff right.system.moonlet wrong.system.moonlet
 <   nvswitch:ag2: all_gather b group=chip axis=tok order=[0 1] → b.g : {tok:4, d:3} f64 ^  after(chip:ld2, nvswitch:ag1)
 ---
 >   nvswitch:ag2: all_gather b group=chip axis=tok order=[0 1] → b.g : {tok:4, d:3} f64 ^  after(chip:ld2)
-$ moonlet check wrong.system.moonlet | grep -E 'violations,|  violation '
+$ moonlet check wrong.system.moonlet | grep -E 'violations?,|  violation '
 wrong.system.moonlet: 5 instructions, 0 violations, 0 notes
 $ moonlet same right.system.moonlet wrong.system.moonlet --random 1 | head -1
 seed 1: looks equal
