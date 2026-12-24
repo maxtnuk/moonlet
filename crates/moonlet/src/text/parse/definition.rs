@@ -85,7 +85,7 @@ fn stored(known: &DTypes, signs: Signs, i: &mut &str) -> Res<Option<Elem>> {
         let alone = next.is_empty() || next.starts_with(", {");
         return if alone && !RULES.contains(&word) { refuse(rest, Rule::DT1, known.unknown(word)) } else { Ok(None) };
     };
-    if !dtype.adds() {
+    if !dtype.supports_addition() {
         return not(rest, Rule::DT5, format!("what is computed must have an element type whose values can be added, but this result is {word}; write another one, and convert the result"));
     }
     *i = next;

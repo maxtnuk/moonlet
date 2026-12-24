@@ -27,7 +27,7 @@ pub trait Transport {
 
     /// Gives `x` to every device of `to`, in this order, as if each had been a [`send`](Transport::send) from this device: they get it with
     /// [`recv`](Transport::recv). A transport that turns a value into bytes can do that once here instead of once per device.
-    fn send_all(&mut self, call: &Call, to: &[usize], x: &Tensor) -> Result<(), Reason> {
+    fn send_to_each(&mut self, call: &Call, to: &[usize], x: &Tensor) -> Result<(), Reason> {
         to.iter().try_for_each(|d| self.send(&call.between(&[call.device, *d]), x))
     }
 
@@ -58,9 +58,9 @@ pub trait Transport {
 
     /// Combines the values of all devices of the group, in any order. Every device gets the same bits.
     ///
-    /// Without another implementation: [`all_reduce_in`](Transport::all_reduce_in) with the order of the group.
+    /// Without another implementation: [`all_reduce_ordered`](Transport::all_reduce_ordered) with the order of the group.
     fn all_reduce(&mut self, call: &Call, op: ReduceOp, x: &Tensor) -> Result<Tensor, Reason> {
-        self.all_reduce_in(call, &ReduceOrder::up(call.group.len()), op, x)
+        self.all_reduce_ordered(call, &ReduceOrder::up(call.group.len()), op, x)
     }
 
     /// Combines the values of all devices of the group in this order. Every device gets the same bits. With `any` it is
@@ -69,7 +69,7 @@ pub trait Transport {
     /// The sum is made in `f64`, and the whole sum is rounded once to the element type of the call. A transport whose library does not
     /// promise that order and that rounding overrides only `all_reduce`. Then lines with `order=any` use the library, and all others
     /// this implementation. It keeps as few values in memory as the order allows, only the sum if it goes from left to right.
-    fn all_reduce_in(&mut self, call: &Call, order: &ReduceOrder, op: ReduceOp, x: &Tensor) -> Result<Tensor, Reason> {
+    fn all_reduce_ordered(&mut self, call: &Call, order: &ReduceOrder, op: ReduceOp, x: &Tensor) -> Result<Tensor, Reason> {
         if order.list().is_none() {
             return self.all_reduce(call, op, x);
         }
@@ -100,7 +100,7 @@ pub trait Transport {
         };
         let sum = order.fold(&mut value, &mut add).flatten();
         let sum = call.format.round(sum.ok_or_else(|| failed.unwrap_or_else(|| Error::EmptyGroup.into()))?.into_owned())?;
-        self.send_all(call, rest, &sum)?;
+        self.send_to_each(call, rest, &sum)?;
         Ok(sum)
     }
 
@@ -125,7 +125,7 @@ pub trait Transport {
         for (k, d) in rest.iter().enumerate() {
             place(k + 1, &self.recv(&call.between(&[*d, *first]), x.shape())?)?;
         }
-        self.send_all(call, rest, &whole)?;
+        self.send_to_each(call, rest, &whole)?;
         Ok(whole)
     }
 
@@ -153,8 +153,8 @@ impl<T: Transport + ?Sized> Transport for Box<T> {
         (**self).recv(call, shape)
     }
 
-    fn send_all(&mut self, call: &Call, to: &[usize], x: &Tensor) -> Result<(), Reason> {
-        (**self).send_all(call, to, x)
+    fn send_to_each(&mut self, call: &Call, to: &[usize], x: &Tensor) -> Result<(), Reason> {
+        (**self).send_to_each(call, to, x)
     }
 
     fn gather(&mut self, call: &Call, x: &Tensor) -> Result<Vec<Tensor>, Reason> {
@@ -169,8 +169,8 @@ impl<T: Transport + ?Sized> Transport for Box<T> {
         (**self).all_reduce(call, op, x)
     }
 
-    fn all_reduce_in(&mut self, call: &Call, order: &ReduceOrder, op: ReduceOp, x: &Tensor) -> Result<Tensor, Reason> {
-        (**self).all_reduce_in(call, order, op, x)
+    fn all_reduce_ordered(&mut self, call: &Call, order: &ReduceOrder, op: ReduceOp, x: &Tensor) -> Result<Tensor, Reason> {
+        (**self).all_reduce_ordered(call, order, op, x)
     }
 
     fn all_gather(&mut self, call: &Call, axis: usize, order: &[usize], x: &Tensor) -> Result<Tensor, Reason> {
@@ -272,7 +272,7 @@ mod tests {
         let line: moonlet::Instr = format!("ar1: all_reduce y.p group=chip op=sum order={order} → y : {{t:1}} f64 ^").parse().unwrap();
         let (id, mut net) = (id(), Given(vec![]));
         let call = Call { id: &id, group: &[2, 3, 5, 8], device: 2, format: Format::f64() };
-        let sum = net.all_reduce_in(&call, line.op.reduce_order().unwrap(), ReduceOp::Sum, &Tensor::full(vec![1], 1.0)).unwrap();
+        let sum = net.all_reduce_ordered(&call, line.op.reduce_order().unwrap(), ReduceOp::Sum, &Tensor::full(vec![1], 1.0)).unwrap();
         (sum.data()[0], net.0)
     }
 
@@ -281,7 +281,7 @@ mod tests {
     fn a_sum_that_fails(group: &[usize], n: usize) -> (String, Vec<usize>) {
         let (id, mut net) = (id(), Given(vec![]));
         let call = Call { id: &id, group, device: 2, format: Format::f64() };
-        let e = net.all_reduce_in(&call, &ReduceOrder::up(n), ReduceOp::Sum, &Tensor::full(vec![1], 1.0)).unwrap_err();
+        let e = net.all_reduce_ordered(&call, &ReduceOrder::up(n), ReduceOp::Sum, &Tensor::full(vec![1], 1.0)).unwrap_err();
         (e.to_string(), net.0)
     }
 
@@ -291,7 +291,7 @@ mod tests {
         let id = id();
         let call = Call { id: &id, group: &[2, 4, 7, 5], device: 2, format: Format::f64() };
         let mut net = Plain::default();
-        assert_eq!(net.send_all(&call, &[4, 7, 5], &Tensor::full(vec![1], 1.0)).unwrap_err().to_string(), "nobody is there");
+        assert_eq!(net.send_to_each(&call, &[4, 7, 5], &Tensor::full(vec![1], 1.0)).unwrap_err().to_string(), "nobody is there");
         assert_eq!(net.0, [(vec![2, 4], vec![1.0])]);
     }
 }

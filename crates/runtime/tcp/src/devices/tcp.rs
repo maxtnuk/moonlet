@@ -93,7 +93,7 @@ impl Transport for Tcp {
         Ok(self.give(&call.group[1..2], call.id, x, &call.format)?)
     }
 
-    fn send_all(&mut self, call: &Call, to: &[usize], x: &Tensor) -> Result<(), Reason> {
+    fn send_to_each(&mut self, call: &Call, to: &[usize], x: &Tensor) -> Result<(), Reason> {
         Ok(self.give(to, call.id, x, &call.format)?)
     }
 

@@ -583,10 +583,10 @@ impl DType for Four {
     fn bytes(&self, cells: u64) -> u64 {
         cells / 2 + cells / 4
     }
-    fn block(&self) -> usize {
+    fn block_size(&self) -> usize {
         4
     }
-    fn adds(&self) -> bool {
+    fn supports_addition(&self) -> bool {
         false
     }
     fn precision(&self) -> Precision {

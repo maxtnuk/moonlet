@@ -43,8 +43,8 @@ impl<T: Transport> Transport for Record<T> {
         self.keep(call, y)
     }
 
-    fn all_reduce_in(&mut self, call: &Call, order: &ReduceOrder, op: ReduceOp, x: &Tensor) -> Result<Tensor, Reason> {
-        let y = self.inner.all_reduce_in(call, order, op, x)?;
+    fn all_reduce_ordered(&mut self, call: &Call, order: &ReduceOrder, op: ReduceOp, x: &Tensor) -> Result<Tensor, Reason> {
+        let y = self.inner.all_reduce_ordered(call, order, op, x)?;
         self.keep(call, y)
     }
 
@@ -57,8 +57,8 @@ impl<T: Transport> Transport for Record<T> {
         self.inner.send(call, x)
     }
 
-    fn send_all(&mut self, call: &Call, to: &[usize], x: &Tensor) -> Result<(), Reason> {
-        self.inner.send_all(call, to, x)
+    fn send_to_each(&mut self, call: &Call, to: &[usize], x: &Tensor) -> Result<(), Reason> {
+        self.inner.send_to_each(call, to, x)
     }
 
     fn recv(&mut self, call: &Call, shape: &[usize]) -> Result<Tensor, Reason> {
@@ -125,7 +125,7 @@ impl Transport for Replay {
         Ok(self.next(call, x.shape())?)
     }
 
-    fn all_reduce_in(&mut self, call: &Call, _: &ReduceOrder, _: ReduceOp, x: &Tensor) -> Result<Tensor, Reason> {
+    fn all_reduce_ordered(&mut self, call: &Call, _: &ReduceOrder, _: ReduceOp, x: &Tensor) -> Result<Tensor, Reason> {
         Ok(self.next(call, x.shape())?)
     }
 
@@ -163,7 +163,7 @@ mod tests {
         fn send(&mut self, _: &Call, _: &Tensor) -> Result<(), Reason> {
             unreachable!()
         }
-        fn send_all(&mut self, _: &Call, to: &[usize], _: &Tensor) -> Result<(), Reason> {
+        fn send_to_each(&mut self, _: &Call, to: &[usize], _: &Tensor) -> Result<(), Reason> {
             self.0.extend(to);
             Ok(())
         }
@@ -179,7 +179,7 @@ mod tests {
         let id = InstrRef { section: None, binary: BinaryName::new("pcie").unwrap(), id: InstrId { name: Name::new("mv1").unwrap(), layer: None } };
         let call = Call { id: &id, group: &[0, 1, 2], device: 0, format: Format::f64() };
         let mut net = Record { inner: Several(vec![]), received: Replay::new(Path::new(""), Fingerprint::of(""), 0) };
-        net.send_all(&call, &[1, 2], &Tensor::full(vec![1], 0.0)).unwrap();
+        net.send_to_each(&call, &[1, 2], &Tensor::full(vec![1], 0.0)).unwrap();
         assert_eq!(net.inner.0, [1, 2]);
     }
 }

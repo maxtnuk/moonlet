@@ -50,12 +50,12 @@ pub trait Kernel: Send + Sync {
         Ok(())
     }
 
-    /// Like [`Backend::run_all`]: the local pieces of all results. Their padded cells must be the 0 that the types say; see
+    /// Like [`Backend::run_multi_output`]: the local pieces of all results. Their padded cells must be the 0 that the types say; see
     /// [`Backend`].
     fn run(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, Reason>;
 
-    /// Like [`Backend::run_over`]: the same results, and one can take the place of an input.
-    fn run_over(&self, c: &Compute, inputs: Vec<Tensor>) -> Result<Vec<Tensor>, Reason> {
+    /// Like [`Backend::run_reusing_inputs`]: the same results, and one can take the place of an input.
+    fn run_reusing_inputs(&self, c: &Compute, inputs: Vec<Tensor>) -> Result<Vec<Tensor>, Reason> {
         self.run(c, &inputs.iter().collect::<Vec<_>>())
     }
 }
@@ -125,16 +125,16 @@ impl Backend for Kernels {
     }
 
     fn run(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Tensor, Reason> {
-        let [one] = <[Tensor; 1]>::try_from(self.run_all(c, inputs)?).map_err(|all| Error::NotOne { found: all.len() })?;
+        let [one] = <[Tensor; 1]>::try_from(self.run_multi_output(c, inputs)?).map_err(|all| Error::NotOne { found: all.len() })?;
         Ok(one)
     }
 
-    fn run_all(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
+    fn run_multi_output(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
         self.table.get(c.op)?.run(c, inputs)
     }
 
-    fn run_over(&self, c: &Compute, inputs: Vec<Tensor>) -> Result<Vec<Tensor>, Reason> {
-        self.table.get(c.op)?.run_over(c, inputs)
+    fn run_reusing_inputs(&self, c: &Compute, inputs: Vec<Tensor>) -> Result<Vec<Tensor>, Reason> {
+        self.table.get(c.op)?.run_reusing_inputs(c, inputs)
     }
 
     fn exchange(&self, op: &Op) -> Result<&dyn Exchange, Reason> {

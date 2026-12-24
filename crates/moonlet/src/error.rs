@@ -94,11 +94,11 @@ pub enum DTypeError {
     Unknown { name: String, known: String },
     #[error("'{name}' cannot be the name of an element type")]
     Name { name: String },
-    /// Its [`block`](crate::DType::block) is 0.
+    /// Its [`block_size`](crate::DType::block_size) is 0.
     #[error("the groups of {name} have no cells")]
     Empty { name: String },
     #[error("cells of {name} share a scale, so two values cannot be added cell by cell")]
-    Adds { name: String },
+    AdditionWithSharedScale { name: String },
     #[error("there is already another element type {name}")]
     Other { name: String },
 }

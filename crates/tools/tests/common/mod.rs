@@ -224,7 +224,7 @@ pub fn inputs(dir: &Path, text: &str, seed: u64) -> (PathBuf, Vec<(String, Tenso
             let size = |s: &Size| if let Size::Exact(n) = s { *n } else { panic!("no size") };
             let shape: Vec<_> = ty.axes.iter().map(|a| size(&a.size)).collect();
             let format = Format::standard(ty.elem.dtype.name());
-            let whole = ty.elem.dtype.precision() == Precision::Whole;
+            let whole = ty.elem.dtype.precision() == Precision::Integer;
             let mut cell = || if whole { (random.number() * 128.0).floor() } else { random.number() };
             let x = format.round(Tensor::new(shape.clone(), (0..shape.iter().product()).map(|_| cell()).collect())).unwrap();
             npy::write(&file, &x, &format).unwrap();

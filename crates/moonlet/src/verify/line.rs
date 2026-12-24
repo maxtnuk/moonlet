@@ -1,6 +1,6 @@
 //! For instructions with conditions of their own.
 
-use super::{join, Checker, Levels, Rule, State, Transfer};
+use super::{join, Checker, InferredResult, Levels, Rule, State};
 use crate::types::{BinaryName, Instr, Name, Type, ValueName};
 
 pub struct Line<'a> {
@@ -42,7 +42,7 @@ impl<'a> Line<'a> {
     }
 
     /// L8, for whatever reduces over `level`: partial sums over the levels inside it are reduced first.
-    pub fn inner_first(&self, level: &Name, t: &mut Transfer) {
+    pub fn inner_first(&self, level: &Name, t: &mut InferredResult) {
         let Some(x) = self.input(0) else { return };
         let mut other = State::of(x).partial;
         other.retain(|d| self.levels().inside(&d.level, level));

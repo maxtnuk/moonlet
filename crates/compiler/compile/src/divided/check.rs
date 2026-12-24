@@ -69,7 +69,7 @@ impl Divided {
 
     fn check_rules(&self, b: &Body, name: &str, op: &Op, reads: &[ValueId]) -> Result<(), IrError> {
         let types: Vec<Type> = reads.iter().map(|v| self.plan.shape_type(&b.values[*v].shape)).collect();
-        let done = op.transfer(&types.iter().collect::<Vec<_>>());
+        let done = op.infer_result(&types.iter().collect::<Vec<_>>());
         if let Some(r) = done.broken.first() {
             return Err(IrError::Unfit(format!("{name}: {op}: {}", r.detail)));
         }

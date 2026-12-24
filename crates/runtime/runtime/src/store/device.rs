@@ -27,7 +27,7 @@ pub trait Device {
     }
 
     /// What the device has for one run, or for all runs of [`Steps`](crate::Steps): all its memories, which are empty. `shares` are those of the topology, with what this device may use of
-    /// each, and nothing if the topology does not say. The device keeps to them: [`Share::room`] says whether a value has room, and is the
+    /// each, and nothing if the topology does not say. The device keeps to them: [`Share::check_fits`] says whether a value has room, and is the
     /// error if not. It also keeps to what it really has, if that is less.
     fn open<'a>(&'a self, shares: &[Share<'a>]) -> Result<Box<dyn Store + 'a>, Reason>;
 
@@ -81,7 +81,7 @@ pub trait Store {
     /// Finds a place for so many cells of a value with the type `ty`, in the memory that this names: one of [`Device::memories`], or the default one if
     /// [`Type::memory`] is `None`. What is in it does not matter. If there is none, the run stops with this
     /// error. The verifier has counted only the values (ME4), so this can happen in a program without violations.
-    fn make(&mut self, cells: usize, ty: &Type) -> Result<Buffer, Reason>;
+    fn allocate(&mut self, cells: usize, ty: &Type) -> Result<Buffer, Reason>;
 
     /// Nobody needs this place any more.
     fn free(&mut self, buffer: Buffer);
@@ -114,7 +114,7 @@ pub trait Store {
 
     /// Adds the cells of `from` to those of `to`, which has the same shape, and rounds every sum to the element type `format`. A loop adds the parts of
     /// a sum with this, one round after the other. Without an implementation they go through the host.
-    fn add(&mut self, from: &View, to: &View, format: &Format) -> Result<(), Reason> {
+    fn add_into(&mut self, from: &View, to: &View, format: &Format) -> Result<(), Reason> {
         let sum = format.sum(self.read(to)?, &self.read(from)?)?;
         self.write(to, &sum)
     }
@@ -123,12 +123,12 @@ pub trait Store {
     /// that operand is, because it does not read that one again. So `add` can say `[0, 1]`, and `matmul` none.
     ///
     /// The executor takes the first that nobody reads later, under any name, and that has the same type and shape and is in the same memory.
-    fn over(&self, _: &Compute) -> Vec<usize> {
+    fn reusable_inputs(&self, _: &Compute) -> Vec<usize> {
         vec![]
     }
 
     /// Whether [`Store::run`] can use views for this instruction whose cells are not neighbours. If not, the executor copies them first.
-    fn strided(&self, _: &Compute) -> bool {
+    fn supports_strided(&self, _: &Compute) -> bool {
         false
     }
 }
@@ -147,7 +147,7 @@ mod tests {
     struct Least(Vec<f64>);
 
     impl Store for Least {
-        fn make(&mut self, _: usize, _: &Type) -> Result<Buffer, Reason> {
+        fn allocate(&mut self, _: usize, _: &Type) -> Result<Buffer, Reason> {
             unreachable!()
         }
         fn free(&mut self, _: Buffer) {}

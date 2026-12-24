@@ -140,7 +140,7 @@ impl<'a> Time<'a> {
         let partial = left.partial.len() == old.partial.len() && left.partial.iter().all(|d| old.partial.contains(d));
         let elem = &whole.elem;
         let along = made.axes.iter().any(|a| Some(&a.name) == elem.along.as_ref() && a.split.iter().any(mine));
-        if found != 1 || !axes || !partial || along || elem.dtype.whole_scale() {
+        if found != 1 || !axes || !partial || along || elem.dtype.has_single_scale() {
             return None;
         }
         let mut marks = match &whole.placement {
@@ -328,7 +328,7 @@ impl Forms {
             types.push(ty);
             how.push(read);
         }
-        let t = op.transfer(&types.iter().collect::<Vec<_>>());
+        let t = op.infer_result(&types.iter().collect::<Vec<_>>());
         if !t.broken.is_empty() {
             return None;
         }

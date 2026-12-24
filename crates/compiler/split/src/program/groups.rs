@@ -1,6 +1,6 @@
 use super::{DeviceProgram, Step, Values};
 use crate::Error;
-use moonlet::ops::{Kind, Party};
+use moonlet::ops::{Kind, Participants};
 use moonlet::{Instr, Op, Type, ValueName};
 
 type TypeOf<'a, 'f> = &'f dyn Fn(&ValueName) -> Option<&'a Type>;
@@ -67,9 +67,9 @@ impl DeviceProgram {
         };
         let input = |x: &ValueName| type_of(x).ok_or_else(|| Error::NotMade { value: x.clone() });
         let inputs = op.inputs().into_iter().map(input).collect::<Result<Vec<_>, _>>()?;
-        let group = match c.party(op, &inputs, &i.out.ty) {
-            Party::Digits(digits) => m.group(&digits, device)?,
-            Party::Pieces(digits) => {
+        let group = match c.participants(op, &inputs, &i.out.ty) {
+            Participants::Digits(digits) => m.group(&digits, device)?,
+            Participants::Pieces(digits) => {
                 let group = m.group(&digits, device)?;
                 // without order=, nothing on the line says which device has piece k, so it must be the k-th
                 for (k, d) in group.iter().enumerate().filter(|_| op.order().is_none()) {
@@ -79,7 +79,7 @@ impl DeviceProgram {
                 }
                 group
             }
-            Party::Stage { level, sets, partial } => {
+            Participants::Stage { level, sets, partial } => {
                 if !m.covers(&partial, level) {
                     return Err(unsupported(format!("a stage over a part of {level} is not supported yet"), op));
                 }
@@ -99,7 +99,7 @@ mod tests {
     use super::*;
     use crate::program::tests::train;
     use moonlet::ops::{AttrKind, Collective, Instruction, Instructions, Syntax};
-    use moonlet::verify::{Expected, Transfer};
+    use moonlet::verify::{Expected, InferredResult};
     use test_case::test_case;
 
     #[test]
@@ -119,14 +119,14 @@ mod tests {
         fn kind<'a>(&'a self, _: &'a Op) -> Kind<'a> {
             Kind::Collective(self)
         }
-        fn transfer(&self, _: &Op, _: &[&Type], _: &mut Transfer) -> Option<Expected> {
+        fn expected_result(&self, _: &Op, _: &[&Type], _: &mut InferredResult) -> Option<Expected> {
             None
         }
     }
 
     impl Collective for Join {
-        fn party<'a>(&self, _: &'a Op, inputs: &[&Type], _: &Type) -> Party<'a> {
-            Party::Pieces(inputs[0].axes[0].split.clone())
+        fn participants<'a>(&self, _: &'a Op, inputs: &[&Type], _: &Type) -> Participants<'a> {
+            Participants::Pieces(inputs[0].axes[0].split.clone())
         }
     }
 

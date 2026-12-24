@@ -24,8 +24,8 @@ pub type NoTime = Box<dyn std::error::Error + Send + Sync>;
 
 /// `Err` if the time cannot be determined, as over a link of unknown bandwidth: a 0 would silently shrink the totals.
 pub trait CostModel {
-    fn compute(&self, f: &ComputeFacts) -> Result<Seconds, NoTime>;
-    fn comm(&self, f: &CommFacts) -> Result<Seconds, NoTime>;
+    fn compute_time(&self, f: &ComputeFacts) -> Result<Seconds, NoTime>;
+    fn communication_time(&self, f: &CommFacts) -> Result<Seconds, NoTime>;
 }
 
 #[derive(Debug, Clone, PartialEq)]

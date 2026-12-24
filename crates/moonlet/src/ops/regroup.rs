@@ -9,7 +9,7 @@ use super::{Attr, Op};
 use crate::types::{Axis, Digit, Name, Size, Type};
 use crate::dtype::Elem;
 use crate::rule::Rule;
-use crate::verify::{Expected, State, Stored, Transfer};
+use crate::verify::{Expected, InferredResult, State, Stored};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
@@ -131,7 +131,7 @@ impl Attr {
 }
 
 impl Op {
-    pub(super) fn regroup_axes(&self, made: &[&Type], rule: Rule, t: &mut Transfer) -> Option<Expected> {
+    pub(super) fn regroup_axes(&self, made: &[&Type], rule: Rule, t: &mut InferredResult) -> Option<Expected> {
         let attr = &self.attrs[0];
         if matches!(attr, Attr::Renaming { range: Some(_), .. }) {
             return Some(Expected::Outside("the range condition of rename"));
@@ -164,7 +164,7 @@ impl Op {
     }
 
     /// The first one has all digits.
-    fn regrouped(&self, s: &State, read: &[Axis], to: &[(&Name, Option<usize>)], rule: Rule, t: &mut Transfer) -> Option<Vec<Axis>> {
+    fn regrouped(&self, s: &State, read: &[Axis], to: &[(&Name, Option<usize>)], rule: Rule, t: &mut InferredResult) -> Option<Vec<Axis>> {
         let old = &read[0];
         if let Some(a) = read.iter().find(|a| a.size.bound().is_some()) {
             t.bad(rule, match to.len() {
@@ -205,9 +205,9 @@ impl Op {
     }
 
     /// Cells that share a scale must still be neighbours along one axis.
-    pub(super) fn elem_of_regroup(&self, made: &Type, t: &mut Transfer) -> Stored {
+    pub(super) fn elem_of_regroup(&self, made: &Type, t: &mut InferredResult) -> Stored {
         let old: &Elem = &made.elem;
-        let block = old.dtype.block();
+        let block = old.dtype.block_size();
         let (Some(along), Some(Regroup { from, to })) = (&old.along, self.attrs[0].regroup()) else { return Stored::As(old.clone()) };
         if !from.contains(&along) {
             return Stored::As(old.clone());

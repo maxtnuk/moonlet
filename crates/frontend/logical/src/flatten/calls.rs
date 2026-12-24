@@ -216,7 +216,7 @@ impl<'a> Checker<'a> {
         cur.iter().chain(others).for_each(|v| v.leaves("", &mut |_, t| given.push(t.id)));
         // the inputs of which a repeat in `g` reads single entries
         let split = |(_, _, parts): &Layer| given.iter().zip(parts).find(|(id, p)| w.body.has_own_files(**id) && p.iter().any(|p| !p.is_empty())).map(|(id, _)| *id);
-        let joins = |all: &[Tensor]| all.iter().skip(carried).all(|t| !t.axes.contains(&axis) && t.stored().dtype.adds());
+        let joins = |all: &[Tensor]| all.iter().skip(carried).all(|t| !t.axes.contains(&axis) && t.stored().dtype.supports_addition());
         let before = self.before();
         let made = self.function(g, args, inner, carried)?;
         let split = split(&made);

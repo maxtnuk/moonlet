@@ -233,7 +233,7 @@ impl<'a> Checker<'a> {
         }
         let axes = x.all_axes(&y);
         let elem = self.computed(sc, e.pos, &[&x, &y])?;
-        if sign == '/' && elem.dtype.precision() == Precision::Whole {
+        if sign == '/' && elem.dtype.precision() == Precision::Integer {
             return Err(self.fail(sc, e.pos, format!("the quotient of two values of {elem} need not be a whole number")));
         }
         self.make(w, label, e.pos, (axes, elem), vec![x.id, y.id], move |_, r| match sign {

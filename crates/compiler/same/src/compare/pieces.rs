@@ -162,7 +162,7 @@ impl Comparison<'_> {
         };
         // the name of the axis in the value is free
         let fits = |p: &Piece| p.here.iter().all(|a| has(&out.ty, &a.0)) && (p.along(&p.axis).is_some() || !has(&out.ty, &p.axis));
-        let Some(p) = made.filter(|p| fits(p) && out.ty.elem.dtype.adds()) else { return };
+        let Some(p) = made.filter(|p| fits(p) && out.ty.elem.dtype.supports_addition()) else { return };
         if p.is_all() && !in_model {
             let elem = out.ty.elem.to_string();
             let renamed = |here: &Name| Expr { op: "rename".into(), attrs: vec![p.axis.to_string(), here.to_string()], reads: vec![p.of], result: 0, elem };

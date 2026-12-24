@@ -28,7 +28,7 @@
 //! # What is decided here
 //!
 //! What a device has of every result, what is padded or gathered for that, and how the returned values become whole. Only the rules of the
-//! instructions are asked, as the verifier does ([`moonlet::Op::transfer`]), so one from outside is divided like the others.
+//! instructions are asked, as the verifier does ([`moonlet::Op::infer_result`]), so one from outside is divided like the others.
 //!
 //! # What is not decided here
 //!
@@ -206,7 +206,7 @@ impl<'a> Divider<'a> {
             let Some(along) = &v.shape.elem.along else { continue };
             let Some(x) = v.shape.axes.iter().find(|x| self.plan.axes[x.axis].name == *along) else { continue };
             let pieces: usize = self.plan.pieces(&x.digits);
-            let (block, name) = (v.shape.elem.dtype.block(), v.shape.elem.dtype.name());
+            let (block, name) = (v.shape.elem.dtype.block_size(), v.shape.elem.dtype.name());
             let Some(size) = x.padded.or(self.plan.axes[x.axis].size) else { continue };
             if !(size / pieces).is_multiple_of(block) {
                 let message = format!("{}: {block} neighbouring cells of {name} share a scale, but {pieces} pieces of {along} in {} have {} each", w.function.name, v.name, size / pieces);

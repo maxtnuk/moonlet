@@ -11,8 +11,8 @@
 //!   With the table of [`instructions`], the parser, the verifier, `moonlet_split` and `moonlet-cost` know it.
 //! - **What the devices send** is [`Exchange`], for [`backend`]. [`emitters`] has the same as Rust source, for executables.
 
-use moonlet::ops::{AttrKind, Collective, Instruction, Instructions, Kind, Party, Syntax};
-use moonlet::verify::{Expected, Line, Rule, State, Transfer};
+use moonlet::ops::{AttrKind, Collective, Instruction, Instructions, Kind, Participants, Syntax};
+use moonlet::verify::{Expected, InferredResult, Line, Rule, State};
 use moonlet::{Op, Type};
 use moonlet_codegen::{Emitters, Site};
 use moonlet_runtime::{Exchange, Kernels, Meeting, Reason, Tensor, Transport};
@@ -29,7 +29,7 @@ impl Instruction for ReduceScatter {
     }
 
     /// The partial sum over the level is gone, and the axis is split over the same digits.
-    fn transfer(&self, op: &Op, inputs: &[&Type], t: &mut Transfer) -> Option<Expected> {
+    fn expected_result(&self, op: &Op, inputs: &[&Type], t: &mut InferredResult) -> Option<Expected> {
         let (level, axis) = (op.level()?, op.axis("axis").ok()?);
         let x = State::of(inputs[0]);
         let digits = x.partial_over(level);
@@ -44,11 +44,11 @@ impl Instruction for ReduceScatter {
 }
 
 impl Collective for ReduceScatter {
-    fn party<'a>(&self, op: &'a Op, inputs: &[&Type], _: &Type) -> Party<'a> {
-        Party::Pieces(op.level().map_or(vec![], |l| State::of(inputs[0]).partial_over(l)))
+    fn participants<'a>(&self, op: &'a Op, inputs: &[&Type], _: &Type) -> Participants<'a> {
+        Participants::Pieces(op.level().map_or(vec![], |l| State::of(inputs[0]).partial_over(l)))
     }
 
-    fn check_topology(&self, line: &Line, t: &mut Transfer) {
+    fn check_topology(&self, line: &Line, t: &mut InferredResult) {
         line.instr().op.level().into_iter().for_each(|l| line.inner_first(l, t));
     }
 }

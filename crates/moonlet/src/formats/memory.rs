@@ -14,7 +14,7 @@
 //!     fn name(&self) -> &str { "rows" }
 //!     fn filled_by(&self) -> FilledBy { FilledBy::Program }
 //!     fn keys(&self) -> &[&str] { &["line"] }
-//!     fn room(&self, memory: &MemoryLine, piece: &Piece) -> Result<u64, Unfit> {
+//!     fn bytes_needed(&self, memory: &MemoryLine, piece: &Piece) -> Result<u64, Unfit> {
 //!         let (last, outer) = piece.axes.split_last().ok_or(Unfit("a value without axes has no rows".to_string()))?;
 //!         let row = Piece { axes: vec![*last], elem: piece.elem }.bytes();
 //!         let lines = row.div_ceil(memory.key("line").unwrap_or(64));
@@ -55,8 +55,8 @@ pub trait MemoryKind: Send + Sync {
         &[]
     }
 
-    /// The bytes that a piece takes there, or why it cannot be there. Never less than it really takes.
-    fn room(&self, memory: &MemoryLine, piece: &Piece) -> Result<u64, Unfit>;
+    /// Or why the piece cannot be there. Never less than it really takes.
+    fn bytes_needed(&self, memory: &MemoryLine, piece: &Piece) -> Result<u64, Unfit>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -144,7 +144,7 @@ impl MemoryKind for Plain {
         self.keys
     }
 
-    fn room(&self, memory: &MemoryLine, piece: &Piece) -> Result<u64, Unfit> {
+    fn bytes_needed(&self, memory: &MemoryLine, piece: &Piece) -> Result<u64, Unfit> {
         Ok(piece.bytes().checked_next_multiple_of(memory.key("align").unwrap_or(1)).unwrap_or(u64::MAX))
     }
 }
@@ -218,7 +218,7 @@ mod tests {
     fn room_of_a_piece(more: &str, cells: &[u64], bytes: u64) {
         let (name, elem, m) = (Name::new("a").unwrap(), dtype::f32(), line(more));
         let piece = Piece { axes: cells.iter().map(|n| (&name, *n)).collect(), elem: &elem };
-        assert_eq!(m.kind.room(&m, &piece), Ok(bytes));
+        assert_eq!(m.kind.bytes_needed(&m, &piece), Ok(bytes));
     }
 
     #[test]

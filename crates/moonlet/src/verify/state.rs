@@ -1,6 +1,6 @@
 //! State rules (SPEC 3.2 – 3.4): the input states of one instruction → its output state.
 //!
-//! [`Op::transfer`] covers every instruction. The verifier compares its result with the written output; a generator can use the same method to derive outputs.
+//! [`Op::infer_result`] covers every instruction. The verifier compares its result with the written output; a generator can use the same method to derive outputs.
 
 use crate::dtype::Elem;
 use crate::ops::Op;
@@ -25,7 +25,7 @@ pub struct State {
 pub enum Stored {
     As(Elem),
     /// The line says it. It must be one whose values can be added, because the value is computed.
-    Adds,
+    AnyAddable,
     /// The line says it, and it can be any, as for `convert`.
     Any,
 }
@@ -59,7 +59,7 @@ pub enum Expected {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Transfer {
+pub struct InferredResult {
     /// `None` if the inputs are so inconsistent that no output can be stated.
     pub expected: Option<Expected>,
     /// The states of the results after the first, exactly as for [`Expected::Exact`].
@@ -150,16 +150,16 @@ impl Op {
     ///
     /// # Panics
     /// If the length of `made` differs from that of `self.inputs()`.
-    pub fn transfer(&self, made: &[&Type]) -> Transfer {
+    pub fn infer_result(&self, made: &[&Type]) -> InferredResult {
         assert_eq!(made.len(), self.inputs().len(), "number of inputs of {}", self.mnemonic());
-        let mut t = Transfer::default();
-        t.expected = self.def().transfer(self, made, &mut t);
+        let mut t = InferredResult::default();
+        t.expected = self.def().expected_result(self, made, &mut t);
         t
     }
 }
 
-/// The public ones are for new instructions ([`crate::ops::Instruction::transfer`]).
-impl Transfer {
+/// The public ones are for new instructions ([`crate::ops::Instruction::expected_result`]).
+impl InferredResult {
     /// For instructions without rules of their own, `rule` is [`Rule::OP1`].
     pub fn bad(&mut self, rule: Rule, detail: String) {
         self.broken.push(Remark { rule, detail });
@@ -263,7 +263,7 @@ mod tests {
         State::of(&ty.parse().unwrap())
     }
 
-    fn reasons(t: Transfer) -> String {
+    fn reasons(t: InferredResult) -> String {
         join(t.broken.into_iter().map(|r| format!("{} {}", r.rule, r.detail)))
     }
 
@@ -278,7 +278,7 @@ mod tests {
     #[test_case("{a:4/chip, b:4} f64", "{b:4, c:4/node} f64" => ""; "another digit")]
     #[test_case("{a:4/chip, b:4} f64", "{b:4, c:4/chip} f64" => "OP1 digit chip splits a in one input and c in the other"; "another axis")]
     fn a_digit_in_two_inputs_splits(a: &str, b: &str) -> String {
-        let mut t = Transfer::default();
+        let mut t = InferredResult::default();
         t.no_clash(&state(a), &state(b), Rule::OP1);
         reasons(t)
     }
@@ -287,7 +287,7 @@ mod tests {
     #[test_case("{} f64 @node:0", "{} f64 @node:0" => ("@node:0".to_string(), String::new()); "the same")]
     #[test_case("{} f64 @node:0", "{} f64 @node:1" => ("@node:0".to_string(), "O4 the inputs are owned by @node:0 and @node:1, so no device can read both".to_string()); "none, if they differ")]
     fn owners(a: &str, b: &str) -> (String, String) {
-        let mut t = Transfer::default();
+        let mut t = InferredResult::default();
         let all = t.owners(&state(a), &state(b));
         (join(all.iter().map(|c| format!("@{c}"))), reasons(t))
     }

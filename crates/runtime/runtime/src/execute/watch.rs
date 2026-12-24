@@ -11,7 +11,7 @@ pub trait Watch {
 
     /// Whether [`after`](Watch::after) looks at the values of this line. If not, a device with memory of its own need not copy them to the
     /// host, and `made` can be empty.
-    fn wants(&self, _: usize) -> bool {
+    fn wants_values(&self, _: usize) -> bool {
         true
     }
 
@@ -24,7 +24,7 @@ pub trait Watch {
 impl Watch for () {
     fn before(&mut self, _: usize) {}
 
-    fn wants(&self, _: usize) -> bool {
+    fn wants_values(&self, _: usize) -> bool {
         false
     }
 

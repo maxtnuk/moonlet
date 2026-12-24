@@ -407,7 +407,7 @@ fn topk(ty: &str, out: &str, over: &str, cells: &[f64]) -> [Vec<f64>; 2] {
     let p = DeviceProgram::parse("p0.prog", &program(1, &lines)).unwrap();
     let c = Compute::new(&p, &p.steps[1], 0).unwrap();
     let shape = p.machine.local_shape(&c.inputs[0].ty).unwrap();
-    let made: [Tensor; 2] = Cpu.run_all(&c, &[&Tensor::new(shape, cells.to_vec())]).unwrap().try_into().unwrap();
+    let made: [Tensor; 2] = Cpu.run_multi_output(&c, &[&Tensor::new(shape, cells.to_vec())]).unwrap().try_into().unwrap();
     made.map(|x| {
         assert_eq!(x.shape(), p.machine.local_shape(c.out).unwrap());
         x.data().to_vec()

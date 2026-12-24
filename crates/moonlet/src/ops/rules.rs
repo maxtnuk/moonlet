@@ -1,10 +1,10 @@
 use super::{AttrKind, AxisRule, Elems, Op, OpDef, REST};
 use crate::rule::Rule;
 use crate::types::{Axis, Digit, Operand, Size, Type};
-use crate::verify::{Expected, State, Stored, Transfer};
+use crate::verify::{Expected, InferredResult, State, Stored};
 
 impl Elems {
-    pub(super) fn stored(self, op: &Op, made: &[&Type], t: &mut Transfer) -> Stored {
+    pub(super) fn stored(self, op: &Op, made: &[&Type], t: &mut InferredResult) -> Stored {
         let numbers = match self {
             Elems::Written => return Stored::Any,
             Elems::Kept => return Stored::As(made[0].elem.clone()),
@@ -15,8 +15,8 @@ impl Elems {
             Elems::AllBut(numbers) => numbers,
         };
         let computes = op.operands().iter().zip(made).enumerate().filter(|(k, _)| !numbers.contains(k)).map(|(_, x)| x);
-        let mut adds = computes.filter(|(_, m)| m.elem.dtype.adds());
-        let Some((x, first)) = adds.next() else { return Stored::Adds };
+        let mut adds = computes.filter(|(_, m)| m.elem.dtype.supports_addition());
+        let Some((x, first)) = adds.next() else { return Stored::AnyAddable };
         if let Some((y, other)) = adds.find(|(_, m)| m.elem != first.elem) {
             t.bad(Rule::DT5, format!("the operands must have one element type, but {} is {} and {} is {}; convert one of them before", x.value, first.elem, y.value, other.elem));
             return Stored::Any;
@@ -26,17 +26,17 @@ impl Elems {
 }
 
 impl OpDef {
-    pub(super) fn infer(&self, c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
+    pub(super) fn infer(&self, c: &Op, made: &[&Type], t: &mut InferredResult) -> Option<Expected> {
         let mut all = self.by_rules(c, made, t)?.into_iter();
         let first = all.next()?;
         t.more = all.collect();
         Some(Expected::Exact(first))
     }
 
-    fn by_rules(&self, c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Vec<State>> {
+    fn by_rules(&self, c: &Op, made: &[&Type], t: &mut InferredResult) -> Option<Vec<State>> {
         let rule = self.broken.0;
         let linear: Vec<Vec<usize>> = self.linear().collect();
-        let read = |t: &mut Transfer, (x, m): (&Operand, &&Type)| if linear.is_empty() { t.whole(x, m) } else { t.read(x, m) };
+        let read = |t: &mut InferredResult, (x, m): (&Operand, &&Type)| if linear.is_empty() { t.whole(x, m) } else { t.read(x, m) };
         // all operands are looked at, also if the first one is wrong
         let inputs: Vec<Option<State>> = c.operands.iter().zip(made).map(|x| read(t, x)).collect();
         let inputs: Vec<State> = inputs.into_iter().collect::<Option<_>>()?;

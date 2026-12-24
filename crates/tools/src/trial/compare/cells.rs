@@ -38,17 +38,17 @@ impl Rounding {
         let computed = lines.filter(|i| matches!(i.op.kind(), Kind::Compute) && !i.op.def().for_tools().exact);
         let digits = computed.flat_map(|i| i.outs()).filter_map(|o| match o.ty.elem.dtype.precision() {
             Precision::Digits(n) => Some(n.min(DOUBLE)),
-            Precision::Whole => None,
+            Precision::Integer => None,
         });
         let digits = digits.min().unwrap_or(DOUBLE);
-        let whole = sides.iter().any(|g| g.parts.returns.iter().all(|v| v.ty.elem.dtype.precision() == Precision::Whole));
+        let whole = sides.iter().any(|g| g.parts.returns.iter().all(|v| v.ty.elem.dtype.precision() == Precision::Integer));
         let tolerance = if whole { 0.0 } else { TOLERANCE.powf(digits as f64 / DOUBLE as f64) };
         Rounding { tolerance: asked.unwrap_or(tolerance), unit: 0.5f64.powi(digits as i32), asked: asked.is_some() }
     }
 
     /// The same for one of several results: whole numbers have to be equal, whatever type the others have.
     pub fn within(self, ty: &Type) -> Rounding {
-        let whole = !self.asked && ty.elem.dtype.precision() == Precision::Whole;
+        let whole = !self.asked && ty.elem.dtype.precision() == Precision::Integer;
         Rounding { tolerance: if whole { 0.0 } else { self.tolerance }, ..self }
     }
 

@@ -12,8 +12,8 @@
 //! impl DType for Grouped {
 //!     fn name(&self) -> &str { "grouped4" }
 //!     fn bytes(&self, cells: u64) -> u64 { cells / 16 * 9 }
-//!     fn block(&self) -> usize { 16 }
-//!     fn adds(&self) -> bool { false }
+//!     fn block_size(&self) -> usize { 16 }
+//!     fn supports_addition(&self) -> bool { false }
 //!     fn precision(&self) -> Precision { Precision::Digits(2) }
 //! }
 //!
@@ -42,21 +42,21 @@ pub trait DType: Send + Sync {
     /// The name in the text: letters, digits and `_`, but not `keep`, `sum` or `whole`, which are rules of `op` lines.
     fn name(&self) -> &str;
 
-    /// The bytes of so many cells, with all scales. `cells` is a multiple of [`block`](DType::block).
+    /// The bytes of so many cells, with all scales. `cells` is a multiple of [`block_size`](DType::block_size).
     fn bytes(&self, cells: u64) -> u64;
 
     /// How many neighbouring cells along one axis share something, such as a scale. The type names that axis: `nvfp4(hidden)`.
     /// Devices can hold only whole groups (DT3). 1 if every cell is stored by itself.
-    fn block(&self) -> usize {
+    fn block_size(&self) -> usize {
         1
     }
 
     /// Cell by cell, with a result of the same type. Only then can a value be a partial sum (DT4), and be what an instruction computes (DT5).
-    fn adds(&self) -> bool;
+    fn supports_addition(&self) -> bool;
 
     /// `true` if all cells share something, such as a scale. Devices that each convert a piece would choose different ones, so only an undivided
     /// value can be converted to it (DT6).
-    fn whole_scale(&self) -> bool {
+    fn has_single_scale(&self) -> bool {
         false
     }
 
@@ -90,7 +90,7 @@ impl PartialEq for DTypeRef {
 /// Of the stored number to the one that was computed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Precision {
-    Whole,
+    Integer,
     /// So many binary digits, with the leading one that is not stored: 53 for `f64`. If cells share a scale, those of the largest cell.
     Digits(u32),
 }
@@ -106,7 +106,7 @@ pub struct Elem {
 impl dyn DType + '_ {
     /// To compare two of the same name.
     fn answers(&self) -> (&str, u64, usize, bool, bool, Precision) {
-        (self.name(), self.bytes(self.block() as u64), self.block(), self.adds(), self.whole_scale(), self.precision())
+        (self.name(), self.bytes(self.block_size() as u64), self.block_size(), self.supports_addition(), self.has_single_scale(), self.precision())
     }
 
     fn refused(&self) -> Option<DTypeError> {
@@ -114,11 +114,11 @@ impl dyn DType + '_ {
         if Name::new(&name).is_none() || RULES.contains(&&name[..]) {
             return Some(DTypeError::Name { name });
         }
-        if self.block() == 0 {
+        if self.block_size() == 0 {
             return Some(DTypeError::Empty { name });
         }
-        let shares = self.block() > 1 || self.whole_scale();
-        (self.adds() && shares).then_some(DTypeError::Adds { name })
+        let shares = self.block_size() > 1 || self.has_single_scale();
+        (self.supports_addition() && shares).then_some(DTypeError::AdditionWithSharedScale { name })
     }
 }
 
@@ -137,7 +137,7 @@ impl fmt::Debug for dyn DType + '_ {
 impl Elem {
     /// For these, every order gives the same sum.
     pub(crate) fn is_whole_numbers(&self) -> bool {
-        self.dtype.precision() == Precision::Whole
+        self.dtype.precision() == Precision::Integer
     }
 }
 
@@ -177,7 +177,7 @@ impl DType for Number {
         cells * self.bytes
     }
 
-    fn adds(&self) -> bool {
+    fn supports_addition(&self) -> bool {
         true
     }
 
@@ -190,7 +190,7 @@ static F64: LazyLock<DTypeRef> = LazyLock::new(|| Number { name: "f64", bytes: 8
 
 static F32: LazyLock<DTypeRef> = LazyLock::new(|| Number { name: "f32", bytes: 4, precision: Precision::Digits(24) }.into());
 
-static I32: LazyLock<DTypeRef> = LazyLock::new(|| Number { name: "i32", bytes: 4, precision: Precision::Whole }.into());
+static I32: LazyLock<DTypeRef> = LazyLock::new(|| Number { name: "i32", bytes: 4, precision: Precision::Integer }.into());
 
 pub fn f64() -> Elem {
     Elem { dtype: F64.clone(), along: None }
@@ -222,7 +222,7 @@ impl DTypes {
             number("bf16", 2, Precision::Digits(8)),
             number("f16", 2, Precision::Digits(11)),
             F32.clone(),
-            number("i64", 8, Precision::Whole),
+            number("i64", 8, Precision::Integer),
         ];
         let mut all = Table::new();
         for d in others.into_iter().chain([F64.clone(), I32.clone()]) {

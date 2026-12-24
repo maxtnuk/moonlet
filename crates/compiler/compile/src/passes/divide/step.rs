@@ -72,7 +72,7 @@ impl<'a> Divider<'a> {
     fn shared_scale(&mut self, w: &Work<'a>, s: &flat::Step, reads: &[ValueId]) -> Res<()> {
         let Compute::Convert { to, .. } = &s.compute else { return Ok(()) };
         let axes: Vec<Extent> = w.has(reads[0]).divided().cloned().collect();
-        if !to.dtype.whole_scale() || axes.is_empty() {
+        if !to.dtype.has_single_scale() || axes.is_empty() {
             return Ok(());
         }
         let message = format!("{}: all cells of {to} share a scale, but every device has only a piece of the value and would choose its own, in '{s}'", w.function.name);

@@ -766,13 +766,13 @@ impl moonlet::DType for Scaled {
     fn bytes(&self, cells: u64) -> u64 {
         cells
     }
-    fn block(&self) -> usize {
+    fn block_size(&self) -> usize {
         self.block
     }
-    fn adds(&self) -> bool {
+    fn supports_addition(&self) -> bool {
         false
     }
-    fn whole_scale(&self) -> bool {
+    fn has_single_scale(&self) -> bool {
         self.whole
     }
     fn precision(&self) -> moonlet::dtype::Precision {

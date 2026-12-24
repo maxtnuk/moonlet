@@ -23,15 +23,15 @@ impl DType for Shared {
         cells / 2 + cells / self.block as u64 + if self.whole { 4 } else { 0 }
     }
 
-    fn block(&self) -> usize {
+    fn block_size(&self) -> usize {
         self.block
     }
 
-    fn adds(&self) -> bool {
+    fn supports_addition(&self) -> bool {
         false
     }
 
-    fn whole_scale(&self) -> bool {
+    fn has_single_scale(&self) -> bool {
         self.whole
     }
 
@@ -300,14 +300,14 @@ fn tables() {
         fn bytes(&self, cells: u64) -> u64 {
             cells
         }
-        fn block(&self) -> usize {
+        fn block_size(&self) -> usize {
             2
         }
-        fn adds(&self) -> bool {
+        fn supports_addition(&self) -> bool {
             true
         }
         fn precision(&self) -> Precision {
-            Precision::Whole
+            Precision::Integer
         }
     }
     assert_eq!(all.add(Adds).unwrap_err().to_string(), "cells of adds share a scale, so two values cannot be added cell by cell");

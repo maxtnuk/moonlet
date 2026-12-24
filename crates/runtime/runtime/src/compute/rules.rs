@@ -122,7 +122,7 @@ fn machine(devices: usize) -> Result<Machine, MachineError> {
 
 /// The types of the results, if every digit has `devices` numbers. The inner error says which condition of the rules is broken.
 fn results(op: &Op, inputs: &[(Type, Tensor)], devices: usize, backend: &dyn Device) -> Result<Result<Vec<Type>, String>, RuleError> {
-    let t = op.transfer(&inputs.iter().map(|i| &i.0).collect::<Vec<_>>());
+    let t = op.infer_result(&inputs.iter().map(|i| &i.0).collect::<Vec<_>>());
     // what a backend computes a sum in
     let sums = || inputs.first().filter(|_| backend.backend().is_none()).map_or_else(dtype::f64, |i| i.0.elem.clone());
     if let Some(b) = t.broken.into_iter().next() {
@@ -139,7 +139,7 @@ fn results(op: &Op, inputs: &[(Type, Tensor)], devices: usize, backend: &dyn Dev
     let ty = |s: State| {
         let elem = match s.elem {
             verify::Stored::As(e) => e,
-            verify::Stored::Adds => sums(),
+            verify::Stored::AnyAddable => sums(),
             verify::Stored::Any => return Err(RuleError::NoElement { op: op.to_string() }),
         };
         let marks = s.partial.into_iter().map(|digit| moonlet::Mark { kind: moonlet::MarkKind::Partial, digit }).collect();
@@ -160,7 +160,7 @@ fn compute(op: &Op, inputs: &[(Type, Tensor)], outs: &[Type], machine: &Machine,
     };
     host.supports(&c).map_err(RuleError::Backend)?;
     let pieces = pieces()?;
-    let made = host.run_all(&c, &pieces.iter().collect::<Vec<_>>()).map_err(RuleError::Backend)?;
+    let made = host.run_multi_output(&c, &pieces.iter().collect::<Vec<_>>()).map_err(RuleError::Backend)?;
     if made.len() != outs.len() {
         return Err(Error::Results { found: made.len(), expected: outs.len() }.into());
     }
@@ -207,7 +207,7 @@ fn taken_apart(inputs: &[(Type, Tensor)], together: &[usize], digit: &Digit) -> 
         let cells: Vec<_> = ty.axes.iter().zip(x.shape()).map(|(a, n)| 0..a.size.actual().unwrap_or(*n)).collect();
         let mut rest = x.block(&cells);
         let mut first = Tensor::random(rest.shape(), 1000 + k as u64);
-        if ty.elem.dtype.precision() == Precision::Whole {
+        if ty.elem.dtype.precision() == Precision::Integer {
             first.data_mut().iter_mut().for_each(|v| *v = (*v * 8.0).round());
         }
         rest.data_mut().iter_mut().zip(first.data()).for_each(|(a, b)| *a -= b);
@@ -237,7 +237,7 @@ const SAME: f64 = 1e-9;
 fn allowed(ty: &Type) -> f64 {
     match ty.elem.dtype.precision() {
         Precision::Digits(n) => SAME.powf(f64::from(n.min(53)) / 53.0),
-        Precision::Whole => 0.0,
+        Precision::Integer => 0.0,
     }
 }
 

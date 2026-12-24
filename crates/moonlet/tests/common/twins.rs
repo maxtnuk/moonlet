@@ -86,9 +86,9 @@ fn reason(op: &Op, made: &[&Type], out: &Type, said: &[(bool, Rule, String)]) ->
     match op.mnemonic() {
         "rotate_half" if has(Rule::PM3) => Some(Differs::OddSize),
         "select" if has(Rule::SL1) => Some(Differs::NoSuchEntry),
-        "convert" if made[0].elem != out.elem || !out.elem.dtype.adds() => Some(Differs::Converts),
-        "sqrt" if made[0].elem.dtype.precision() == Precision::Whole => Some(Differs::WholeNumbers),
-        "select" if !made[0].elem.dtype.adds() => Some(Differs::CannotBeAdded),
+        "convert" if made[0].elem != out.elem || !out.elem.dtype.supports_addition() => Some(Differs::Converts),
+        "sqrt" if made[0].elem.dtype.precision() == Precision::Integer => Some(Differs::WholeNumbers),
+        "select" if !made[0].elem.dtype.supports_addition() => Some(Differs::CannotBeAdded),
         _ => None,
     }
 }

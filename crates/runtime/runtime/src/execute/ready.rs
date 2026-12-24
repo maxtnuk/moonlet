@@ -106,7 +106,7 @@ impl<'a> Ready<'a> {
                 }
                 None => {
                     // to copy them to the host takes time
-                    let seen = s.placed.instr.outs().filter(|_| watch.wants(k)).map(|o| held.get(&o.name)).collect::<Result<Vec<_>, _>>().map_err(failed)?;
+                    let seen = s.placed.instr.outs().filter(|_| watch.wants_values(k)).map(|o| held.get(&o.name)).collect::<Result<Vec<_>, _>>().map_err(failed)?;
                     watch.after(k, &seen).map_err(Error::Watch)?;
                 }
             }
@@ -147,7 +147,7 @@ impl<'a> Ready<'a> {
                 // the backend may write over the cells of a value that nobody has any more
                 all.retain(|v, _| !(done(v) && c.inputs.iter().any(|x| x.name == **v)));
                 let formats = i.outs().map(|o| Format::on(self.backend, &o.ty)).collect::<Result<Vec<_>, _>>()?;
-                round(backend.run_over(&c, inputs)?, &formats).map(Some)
+                round(backend.run_reusing_inputs(&c, inputs)?, &formats).map(Some)
             }
             Kind::Loop { .. } => self.rounds(i, around, done, held, net).map(|()| None),
             _ => {
@@ -292,7 +292,7 @@ program
         fn send(&mut self, _: &Call, _: &Tensor) -> Result<(), Reason> {
             unreachable!()
         }
-        fn send_all(&mut self, _: &Call, to: &[usize], x: &Tensor) -> Result<(), Reason> {
+        fn send_to_each(&mut self, _: &Call, to: &[usize], x: &Tensor) -> Result<(), Reason> {
             self.0.push((to.to_vec(), x.data().to_vec()));
             Ok(())
         }

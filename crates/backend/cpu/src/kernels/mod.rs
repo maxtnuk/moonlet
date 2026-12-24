@@ -63,7 +63,7 @@ pub fn kernels() -> Kernels {
 /// The second function gets the cells that every operand reads, and those of the result, which are 0.
 struct Loops<P, R>(fn(&Compute) -> Result<P, PlanError>, fn(&P, &[&[f64]], &mut [f64]) -> R);
 
-impl<P, R: Finished> Kernel for Loops<P, R> {
+impl<P, R: RowOutcome> Kernel for Loops<P, R> {
     fn supports(&self, c: &Compute) -> Result<(), Reason> {
         self.0(c)?;
         Ok(())
@@ -73,7 +73,7 @@ impl<P, R: Finished> Kernel for Loops<P, R> {
         let plan = self.0(c)?;
         let read = (0..c.op.operands().len()).map(|k| c.read(k, inputs)).collect::<Result<Vec<_>, Reason>>()?;
         let mut y = Tensor::full(blocks::shape(c)?, 0.0);
-        self.1(&plan, &read.iter().map(|x| x.data()).collect::<Vec<_>>(), y.data_mut()).result()?;
+        self.1(&plan, &read.iter().map(|x| x.data()).collect::<Vec<_>>(), y.data_mut()).into_result()?;
         Ok(vec![y])
     }
 }
@@ -128,10 +128,10 @@ impl Kernel for Rows {
     }
 
     fn run(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
-        self.run_over(c, inputs.iter().map(|x| (*x).clone()).collect())
+        self.run_reusing_inputs(c, inputs.iter().map(|x| (*x).clone()).collect())
     }
 
-    fn run_over(&self, c: &Compute, inputs: Vec<Tensor>) -> Result<Vec<Tensor>, Reason> {
+    fn run_reusing_inputs(&self, c: &Compute, inputs: Vec<Tensor>) -> Result<Vec<Tensor>, Reason> {
         let plan = Update::of(c)?;
         let refs: Vec<&Tensor> = inputs.iter().collect();
         let shape = blocks::shape(c)?;
@@ -146,18 +146,18 @@ impl Kernel for Rows {
 }
 
 /// What a computation returns: nothing, or an error if it depends on the values whether it is possible.
-trait Finished {
-    fn result(self) -> Result<(), RowError>;
+trait RowOutcome {
+    fn into_result(self) -> Result<(), RowError>;
 }
 
-impl Finished for () {
-    fn result(self) -> Result<(), RowError> {
+impl RowOutcome for () {
+    fn into_result(self) -> Result<(), RowError> {
         Ok(())
     }
 }
 
-impl Finished for Result<(), RowError> {
-    fn result(self) -> Result<(), RowError> {
+impl RowOutcome for Result<(), RowError> {
+    fn into_result(self) -> Result<(), RowError> {
         self
     }
 }

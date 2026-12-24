@@ -36,9 +36,9 @@ impl<B: Backend> Backend for Slow<B> {
 }
 
 impl<T: Transport> Transport for Slow<T> {
-    fn all_reduce_in(&mut self, call: &Call, order: &ReduceOrder, op: ReduceOp, x: &Tensor) -> Result<Tensor, Reason> {
+    fn all_reduce_ordered(&mut self, call: &Call, order: &ReduceOrder, op: ReduceOp, x: &Tensor) -> Result<Tensor, Reason> {
         self.pause();
-        self.0.all_reduce_in(call, order, op, x)
+        self.0.all_reduce_ordered(call, order, op, x)
     }
     fn all_gather(&mut self, call: &Call, axis: usize, order: &[usize], x: &Tensor) -> Result<Tensor, Reason> {
         self.pause();
@@ -89,8 +89,8 @@ fn large_messages_and_random_delays_do_not_deadlock() {
 struct DoesNotAdd(Tcp);
 
 impl Transport for DoesNotAdd {
-    fn all_reduce_in(&mut self, call: &Call, order: &ReduceOrder, op: ReduceOp, x: &Tensor) -> Result<Tensor, Reason> {
-        self.0.all_reduce_in(call, order, op, x).map(|_| x.clone())
+    fn all_reduce_ordered(&mut self, call: &Call, order: &ReduceOrder, op: ReduceOp, x: &Tensor) -> Result<Tensor, Reason> {
+        self.0.all_reduce_ordered(call, order, op, x).map(|_| x.clone())
     }
     fn all_gather(&mut self, call: &Call, axis: usize, order: &[usize], x: &Tensor) -> Result<Tensor, Reason> {
         self.0.all_gather(call, axis, order, x)
@@ -140,7 +140,7 @@ fn the_bytes_of_a_sum(order: &str) -> (f64, [u64; 2]) {
     let text = format!("topology\n  level chip device\n  level node = chip × 4  nvswitch bw=1\n\nprogram\n  chip:ld1: load x ← ext → x : {{tok:8, hidden:16/chip}} f64\n  chip:ld2: load W ← ext → W : {{hidden:16/chip, ffn:16}} f64\n  chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {{tok:8, ffn:16}} f64 +chip  after(chip:ld1, chip:ld2)\n  nvswitch:ar1: all_reduce y.p group=chip op=sum order={order} → y : {{tok:8, ffn:16}} f64 ^  after(chip:m1)\n  return y\n");
     let last = moonlet_cost::facts(&moonlet::System::parse("t", &text).unwrap()).unwrap().pop().unwrap();
     let moonlet_cost::Work::Comm(facts) = last.work else { panic!("{last:?}") };
-    let estimate = moonlet_cost::CostModel::comm(&moonlet_cost::models::Ring, &facts).unwrap() * 1e9; // over 1 GB/s
+    let estimate = moonlet_cost::CostModel::communication_time(&moonlet_cost::models::Ring, &facts).unwrap() * 1e9; // over 1 GB/s
 
     let dir = folder(&this_test());
     let (inputs, _) = inputs(&dir, &text, 1);

@@ -168,10 +168,10 @@ mod tests {
         fn bytes(&self, cells: u64) -> u64 {
             cells / 16 * 9
         }
-        fn block(&self) -> usize {
+        fn block_size(&self) -> usize {
             16
         }
-        fn adds(&self) -> bool {
+        fn supports_addition(&self) -> bool {
             false
         }
         fn precision(&self) -> dtype::Precision {

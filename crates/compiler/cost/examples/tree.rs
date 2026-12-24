@@ -15,11 +15,11 @@ struct Tree {
 }
 
 impl CostModel for Tree {
-    fn compute(&self, _: &ComputeFacts) -> Result<Seconds, NoTime> {
+    fn compute_time(&self, _: &ComputeFacts) -> Result<Seconds, NoTime> {
         Err("this model covers communication only".into())
     }
 
-    fn comm(&self, f: &CommFacts) -> Result<Seconds, NoTime> {
+    fn communication_time(&self, f: &CommFacts) -> Result<Seconds, NoTime> {
         let depth = (f.group_size as f64).log2().ceil();
         let step = |bytes: u64| Ok::<_, NoTime>(self.latency + f.slowest(bytes as f64)?);
         match f.kind {

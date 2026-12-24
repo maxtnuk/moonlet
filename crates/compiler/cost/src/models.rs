@@ -119,7 +119,7 @@ impl Basic {
 }
 
 impl CostModel for Basic {
-    fn compute(&self, f: &ComputeFacts) -> Result<Seconds, NoTime> {
+    fn compute_time(&self, f: &ComputeFacts) -> Result<Seconds, NoTime> {
         let bytes = (f.bytes_read + f.bytes_written) as f64;
         if let Some(speed) = self.bytes_per_s.get(f.kind) {
             return Ok(bytes / speed);
@@ -131,7 +131,7 @@ impl CostModel for Basic {
         Ok(memory.max(f.muls.unwrap_or(0) as f64 / self.muls_per_s))
     }
 
-    fn comm(&self, f: &CommFacts) -> Result<Seconds, NoTime> {
+    fn communication_time(&self, f: &CommFacts) -> Result<Seconds, NoTime> {
         if self.bytes_per_s.contains_key(f.kind) {
             return Err(ModelError::Speed { instruction: f.kind }.into());
         }
@@ -153,11 +153,11 @@ impl CostModel for Basic {
 pub struct Ring;
 
 impl CostModel for Ring {
-    fn compute(&self, _: &ComputeFacts) -> Result<Seconds, NoTime> {
+    fn compute_time(&self, _: &ComputeFacts) -> Result<Seconds, NoTime> {
         Err(ModelError::Compute.into())
     }
 
-    fn comm(&self, f: &CommFacts) -> Result<Seconds, NoTime> {
+    fn communication_time(&self, f: &CommFacts) -> Result<Seconds, NoTime> {
         Ok(f.slowest(f.link_bytes().ok_or(ModelError::NoFormula { instruction: f.kind })?)?)
     }
 }

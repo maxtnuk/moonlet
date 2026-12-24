@@ -1,8 +1,8 @@
 //! Instructions are found by name, so the compiler does not notice one that lacks an answer. These tests ask every instruction
 //! that is there for all of them.
 
-use moonlet::ops::{find, known, register, Instructions, AttrKind, Collective, ForTools, Instruction, Kind, Party, Syntax};
-use moonlet::verify::{Expected, Levels, Rule, Transfer};
+use moonlet::ops::{find, known, register, Instructions, AttrKind, Collective, ForTools, Instruction, Kind, Participants, Syntax};
+use moonlet::verify::{Expected, InferredResult, Levels, Rule};
 use moonlet::{verify, Digit, Op, OpDef, Placed, System, Type};
 
 /// For every instruction a correct line and the types of what it reads, on `node × 2, chip × 2` with a stage within a node.
@@ -81,7 +81,7 @@ fn every_instruction_has_all_its_answers() {
         // what it says about the result is what the line says
         let inputs: Vec<Type> = inputs.iter().map(|t| ty(t)).collect();
         let types: Vec<&Type> = inputs.iter().collect();
-        let t = op.transfer(&types);
+        let t = op.infer_result(&types);
         assert_eq!(t.broken, [], "{line}");
         let state = match t.expected.unwrap_or_else(|| panic!("{line}: no result")) {
             Expected::Regrouped { state, read, made } => Some(state.regrouped(&read, &made, &|d| levels.count(d)).unwrap()),
@@ -95,15 +95,15 @@ fn every_instruction_has_all_its_answers() {
         if let Some(s) = state {
             assert_eq!((&s.axes, &s.owner), (&out.axes, &out.owner), "{line}");
         }
-        assert_eq!(op.def().output_rule() == Rule::Outside, ["scatter", "broadcast"].contains(&name), "{line}");
+        assert_eq!(op.def().result_rule() == Rule::Outside, ["scatter", "broadcast"].contains(&name), "{line}");
         match op.kind() {
             Kind::Compute => assert_eq!(p.binary, levels.leaf, "{line}"),
             Kind::Collective(c) => {
-                let (Party::Digits(d) | Party::Pieces(d) | Party::Stage { partial: d, .. }) = c.party(op, &types, out);
+                let (Participants::Digits(d) | Participants::Pieces(d) | Participants::Stage { partial: d, .. }) = c.participants(op, &types, out);
                 assert_eq!(d.len(), 1, "{line}: nobody takes part");
                 assert_eq!(c.root(op).is_some(), op.number("root").is_ok());
                 if name != "switch_reduce" {
-                    assert_eq!(c.binaries(op, &levels), [&p.binary], "{line}");
+                    assert_eq!(c.allowed_binaries(op, &levels), [&p.binary], "{line}");
                 }
             }
             Kind::Load { .. } | Kind::Send { .. } | Kind::Move { .. } => {}
@@ -201,14 +201,14 @@ impl Instruction for Product {
     fn kind<'a>(&'a self, _: &'a Op) -> Kind<'a> {
         Kind::Collective(self)
     }
-    fn transfer(&self, op: &Op, inputs: &[&Type], t: &mut Transfer) -> Option<Expected> {
+    fn expected_result(&self, op: &Op, inputs: &[&Type], t: &mut InferredResult) -> Option<Expected> {
         t.reduced(verify::State::of(inputs[0]), op.level()?).map(Expected::Exact)
     }
 }
 
 impl Collective for Product {
-    fn party<'a>(&self, op: &'a Op, _: &[&Type], _: &Type) -> Party<'a> {
-        Party::Digits(op.level().map(|l| Digit { level: l.clone(), part: None }).into_iter().collect())
+    fn participants<'a>(&self, op: &'a Op, _: &[&Type], _: &Type) -> Participants<'a> {
+        Participants::Digits(op.level().map(|l| Digit { level: l.clone(), part: None }).into_iter().collect())
     }
 }
 
@@ -241,7 +241,7 @@ impl Instruction for Reverse {
     fn kind<'a>(&'a self, _: &'a Op) -> Kind<'a> {
         Kind::Compute
     }
-    fn transfer(&self, op: &Op, inputs: &[&Type], t: &mut Transfer) -> Option<Expected> {
+    fn expected_result(&self, op: &Op, inputs: &[&Type], t: &mut InferredResult) -> Option<Expected> {
         t.whole(&op.operands()[0], inputs[0]).map(Expected::Exact)
     }
 }

@@ -19,10 +19,10 @@ use moonlet_cost::*;
 
 struct Mine;
 impl CostModel for Mine {
-    fn compute(&self, f: &ComputeFacts) -> Result<Seconds, NoTime> {
+    fn compute_time(&self, f: &ComputeFacts) -> Result<Seconds, NoTime> {
         Ok(f.muls.ok_or("no multiplication count")? as f64 / 1e14)
     }
-    fn comm(&self, f: &CommFacts) -> Result<Seconds, NoTime> {
+    fn communication_time(&self, f: &CommFacts) -> Result<Seconds, NoTime> {
         Ok(f.slowest(f.bytes_in as f64)?) // the link that finishes last: bytes × sharing ÷ bandwidth
     }
 }

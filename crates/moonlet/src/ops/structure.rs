@@ -4,7 +4,7 @@ use super::{Attr, AttrKind, Def, ForTools, Instruction, Kind, Muls, Op, Syntax};
 use crate::dtype;
 use crate::types::Type;
 use crate::rule::Rule;
-use crate::verify::{Expected, State, Transfer};
+use crate::verify::{Expected, InferredResult, State};
 
 struct Load(Syntax);
 struct Send(Syntax);
@@ -32,14 +32,14 @@ impl Instruction for Load {
         Kind::Load { source: &op.operands[0].value, file, at }
     }
 
-    fn transfer(&self, op: &Op, _: &[&Type], _: &mut Transfer) -> Option<Expected> {
+    fn expected_result(&self, op: &Op, _: &[&Type], _: &mut InferredResult) -> Option<Expected> {
         match self.kind(op) {
             Kind::Load { at: [], .. } => Some(Expected::Load),
             _ => Some(Expected::Outside("the at= of load")),
         }
     }
 
-    fn output_rule(&self) -> Rule {
+    fn result_rule(&self) -> Rule {
         Rule::LD2
     }
 }
@@ -54,7 +54,7 @@ impl Instruction for Send {
         Kind::Send { x: &op.operands[0].value, hops }
     }
 
-    fn transfer(&self, op: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
+    fn expected_result(&self, op: &Op, made: &[&Type], t: &mut InferredResult) -> Option<Expected> {
         let Kind::Send { hops, .. } = self.kind(op) else { return None };
         let mut s = State::of(made[0]);
         if hops.iter().all(|h| h.from == h.to) {
@@ -73,7 +73,7 @@ impl Instruction for Send {
         Some(Expected::Exact(s))
     }
 
-    fn output_rule(&self) -> Rule {
+    fn result_rule(&self) -> Rule {
         Rule::SD2
     }
 }
@@ -88,12 +88,12 @@ impl Instruction for Move {
         Kind::Move { x: &op.operands[0].value, from }
     }
 
-    fn transfer(&self, _: &Op, _: &[&Type], _: &mut Transfer) -> Option<Expected> {
+    fn expected_result(&self, _: &Op, _: &[&Type], _: &mut InferredResult) -> Option<Expected> {
         // the input is in another program; the verifier compares the two (SPEC 3.7)
         Some(Expected::Outside("move, whose input is in another program"))
     }
 
-    fn output_rule(&self) -> Rule {
+    fn result_rule(&self) -> Rule {
         Rule::MV2
     }
 }
@@ -109,11 +109,11 @@ impl Instruction for Loop {
     }
 
     /// Nothing follows from the operands alone; the verifier compares what goes in, around and out.
-    fn transfer(&self, _: &Op, _: &[&Type], _: &mut Transfer) -> Option<Expected> {
+    fn expected_result(&self, _: &Op, _: &[&Type], _: &mut InferredResult) -> Option<Expected> {
         None
     }
 
-    fn output_rule(&self) -> Rule {
+    fn result_rule(&self) -> Rule {
         Rule::LP4
     }
 }
@@ -129,11 +129,11 @@ impl Instruction for Position {
         Kind::Compute
     }
 
-    fn transfer(&self, op: &Op, _: &[&Type], _: &mut Transfer) -> Option<Expected> {
+    fn expected_result(&self, op: &Op, _: &[&Type], _: &mut InferredResult) -> Option<Expected> {
         Some(Expected::Stated { axes: vec![op.axis("axis").ok()?.clone()], elem: dtype::i32() })
     }
 
-    fn output_rule(&self) -> Rule {
+    fn result_rule(&self) -> Rule {
         Rule::PO1
     }
 

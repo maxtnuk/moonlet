@@ -18,10 +18,10 @@ impl DType for Pairs {
     fn bytes(&self, cells: u64) -> u64 {
         cells / 2 * 3
     }
-    fn block(&self) -> usize {
+    fn block_size(&self) -> usize {
         2
     }
-    fn adds(&self) -> bool {
+    fn supports_addition(&self) -> bool {
         false
     }
     fn precision(&self) -> Precision {
@@ -112,7 +112,7 @@ impl DType for Powers {
     fn bytes(&self, cells: u64) -> u64 {
         cells
     }
-    fn adds(&self) -> bool {
+    fn supports_addition(&self) -> bool {
         false
     }
     fn precision(&self) -> Precision {

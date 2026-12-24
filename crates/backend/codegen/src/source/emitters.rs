@@ -48,18 +48,18 @@ impl<F: Fn(&Site) -> Result<String, Reason> + Send + Sync> Emitter for F {
 
 pub(crate) enum Writer {
     /// Writes to the source itself, and knows about the devices.
-    Own(Box<dyn Own>),
+    BuiltIn(Box<dyn BuiltInEmitter>),
     Given(Box<dyn Emitter>),
 }
 
 /// How an instruction with the loops of `moonlet-cpu` is written.
-pub(crate) trait Own: Send + Sync {
+pub(crate) trait BuiltInEmitter: Send + Sync {
     fn supports(&self, c: &Compute) -> Result<(), PlanError>;
     fn write(&self, e: &mut Emit, s: &Step) -> Result<(), Error>;
 }
 
 /// What finds the loops, or why there are none, and what writes them.
-impl<P, W: Fn(&mut Emit, &Step, Find<P>) -> Result<(), Error> + Send + Sync> Own for (Find<P>, W) {
+impl<P, W: Fn(&mut Emit, &Step, Find<P>) -> Result<(), Error> + Send + Sync> BuiltInEmitter for (Find<P>, W) {
     fn supports(&self, c: &Compute) -> Result<(), PlanError> {
         self.0(c).map(drop)
     }
@@ -71,7 +71,7 @@ impl<P, W: Fn(&mut Emit, &Step, Find<P>) -> Result<(), Error> + Send + Sync> Own
 
 impl Writer {
     fn own<P: 'static>(plan: Find<P>, write: impl Fn(&mut Emit, &Step, Find<P>) -> Result<(), Error> + Send + Sync + 'static) -> Writer {
-        Writer::Own(Box::new((plan, write)))
+        Writer::BuiltIn(Box::new((plan, write)))
     }
 
     /// Needs no loops of `moonlet-cpu`.
@@ -199,7 +199,7 @@ impl Backend for Emitters {
 
     fn supports(&self, c: &Compute) -> Result<(), Reason> {
         match self.computed.get(c.op)? {
-            Writer::Own(o) => Ok(o.supports(c)?),
+            Writer::BuiltIn(o) => Ok(o.supports(c)?),
             Writer::Given(e) => e.supports(c),
         }
     }

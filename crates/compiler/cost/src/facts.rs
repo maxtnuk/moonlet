@@ -4,7 +4,7 @@ use moonlet::{Digit, Instr, Name, Operand, Size, System, SystemFile, Type, Value
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use moonlet::topology::route::{Hop, Net};
 use moonlet::verify::Levels;
-use moonlet::ops::{Kind, Muls, Party};
+use moonlet::ops::{Kind, Muls, Participants};
 
 /// Loops over layers are written out first ([`moonlet::unroll`]). Of a loop over pieces, every round has facts, in the order of its [turns](moonlet::Turns), so
 /// with `ahead` the rounds are mixed. What a loop waits for, and what waits for it, is as `moonlet run --overlap` does it.
@@ -69,9 +69,9 @@ impl Ctx {
         let (bytes_read, muls) = match i.op.kind() {
             Kind::Collective(c) => {
                 let inputs: Vec<&Type> = i.op.inputs().iter().map(|v| &self.made[*v]).collect();
-                let party = c.party(&i.op, &inputs, &i.out.ty);
-                let shape = self.shape(&party);
-                return self.comm(i, &inputs, self.groups(inputs[0], party, i.op.level(), c.root(&i.op)), shape);
+                let participants = c.participants(&i.op, &inputs, &i.out.ty);
+                let shape = self.shape(&participants);
+                return self.comm(i, &inputs, self.groups(inputs[0], participants, i.op.level(), c.root(&i.op)), shape);
             }
             Kind::Send { x, hops } => return self.comm(i, &[&self.made[x]], self.sends(&self.made[x], hops), None),
             Kind::Move { .. } => return Err(Error::NamedPrograms),
@@ -100,8 +100,8 @@ impl Ctx {
         Ok((Work::Compute(ComputeFacts { kind: i.op.mnemonic(), bytes_read, bytes_written, muls }), self.owners(&i.out.ty, None)?))
     }
 
-    fn shape(&self, party: &Party) -> Option<moonlet::topology::Shape> {
-        let (Party::Digits(digits) | Party::Pieces(digits)) = party else { return None };
+    fn shape(&self, participants: &Participants) -> Option<moonlet::topology::Shape> {
+        let (Participants::Digits(digits) | Participants::Pieces(digits)) = participants else { return None };
         let level = &digits.first()?.level;
         let parts = &self.levels.level(level)?.parts;
         let whole = digits.iter().all(|d| d.level == *level) && (digits.iter().any(|d| d.part.is_none()) || parts.iter().all(|n| digits.iter().any(|d| d.part == Some(*n))));
@@ -202,10 +202,10 @@ impl Ctx {
     }
 
     /// With `root`, data only leaves the device with that number.
-    fn groups(&self, x: &Type, party: Party, named: Option<&Name>, root: Option<usize>) -> Result<Vec<Group>, Error> {
-        let digits = match party {
-            Party::Digits(digits) | Party::Pieces(digits) => digits,
-            Party::Stage { level, sets, .. } => {
+    fn groups(&self, x: &Type, participants: Participants, named: Option<&Name>, root: Option<usize>) -> Result<Vec<Group>, Error> {
+        let digits = match participants {
+            Participants::Digits(digits) | Participants::Pieces(digits) => digits,
+            Participants::Stage { level, sets, .. } => {
                 let (stride, count) = self.place(&Digit { level: level.clone(), part: None })?;
                 let firsts = self.owners(x, Some(level))?.into_iter().filter(|d| d / stride % count == 0);
                 let each = firsts.flat_map(|f| sets.iter().map(move |s| s.iter().map(|n| f + n * stride).collect::<Vec<_>>()));

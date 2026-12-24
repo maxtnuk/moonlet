@@ -4,14 +4,14 @@ A [`Backend`](backend.md) gets its inputs from the memory of the host and return
 
 | Function | What it does |
 |---|---|
-| `make`, `free` | finds a place for a value, in the memory that is asked for; the value is not needed any more |
+| `allocate`, `free` | finds a place for a value, in the memory that is asked for; the value is not needed any more |
 | `write`, `read` | copies from the host, and to it |
 | `run` | executes one instruction from places to places |
 | `copy` | copies within the device, also between its memories. Without it, copies go through the host |
 | `clear` | writes 0 into cells of a place. Without it, the zeros come from the host |
-| `strided` | whether `run` can use cells that are not neighbours. Without it, the executor copies them first |
-| `add` | adds one place to another and rounds, for the sums of a [loop](../running/memories.md#loops-over-pieces-and-tokens). Without it, they go through the host |
-| `over` | the operands whose place the result can take. Without it, every result gets a new place |
+| `supports_strided` | whether `run` can use cells that are not neighbours. Without it, the executor copies them first |
+| `add_into` | adds one place to another and rounds, for the sums of a [loop](../running/memories.md#loops-over-pieces-and-tokens). Without it, they go through the host |
+| `reusable_inputs` | the operands whose place the result can take. Without it, every result gets a new place |
 
 The executor decides what is where. A place is a [`View`](../../crates/runtime/runtime/src/store/device.rs): a buffer, the first cell, and for each axis its size and how far apart neighbours are. The device never sees:
 
@@ -36,7 +36,7 @@ fn run(&mut self, c: &Compute, x: &[View], y: &[View]) -> Result<(), Reason> {
 }
 ```
 
-For `add`, `over` says `[0, 1]`: a cell of the result can be written where that cell of an operand is. The executor uses the first of these operands that nobody reads later, under any name, and that has the same type and shape and is in the same memory.
+For `add`, `reusable_inputs` says `[0, 1]`: a cell of the result can be written where that cell of an operand is. The executor uses the first of these operands that nobody reads later, under any name, and that has the same type and shape and is in the same memory.
 
 Such a device computes in the types of its memory, so its last digits differ from those of the CPU backend. `codec` says which element types it has.
 
