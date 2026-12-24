@@ -22,6 +22,7 @@ least(x : {tok:8, h:4} f32):
 ```
 
 - It is the line of a plan ([SPEC 1.5](../../SPEC.md#15-instructions-that-a-file-defines-provisional)), and `moonlet compile` writes it there too. In a model, `->` and `<=` can stand for `→` and `≤`. The blanks have to be as shown.
+- The line does not say which cells come first. That is up to the program that computes it: [`sort` of the example](../../examples/sort-top-k) has the smallest first, `[2, 9, 5]` → `[2, 5, 9]`.
 - The call follows from the line: the values in order, then axes and numbers by name, `k=low:2` for a new axis, and a name on the left for each result.
 - `whole over` says that a device needs all of the axis. The compiler stops if it is divided.
 - `linear x` says that `x` can be a partial sum. The compiler does not use this: it completes every sum before it is read. It is for plans that are written by hand.

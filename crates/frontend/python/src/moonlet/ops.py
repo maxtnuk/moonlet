@@ -167,7 +167,7 @@ def rotate_half(x: Tensor, *, axis: Any) -> Tensor:
 
 
 def sort(x: Tensor, *, over: Any) -> Tensor:
-    """In order along the axis `over`."""
+    """The cells along the axis `over`, the smallest first: `[2, 9, 5]` → `[2, 5, 9]`."""
     not_run("sort")
 
 

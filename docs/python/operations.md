@@ -12,7 +12,8 @@
 | `maximum(a, b)`, `minimum(a, b)` | The larger and the smaller one, for each cell. One side has to have all axes of the other, or be a number: `maximum(x, 0)`, also `-math.inf`. |
 | `sum(x, over=t)` | The cells along `t` added up. Import it: Python has another `sum`. |
 | `amax(x, over=t)` | The largest cell along `t`. |
-| `silu(x)`, `exp(x)`, `log(x)`, `sqrt(x)`, `cos(x)`, `sin(x)`, `softmax(x, over=t)`, `rmsnorm(x, over=hidden)`, `rotate_half(x, axis=hd)`, `sort(x, over=t)` | As their names say. `rmsnorm` can also have `eps=1e-6`, a number or a setting; without it, `eps` is 1e-5. |
+| `silu(x)`, `exp(x)`, `log(x)`, `sqrt(x)`, `cos(x)`, `sin(x)`, `softmax(x, over=t)`, `rmsnorm(x, over=hidden)`, `rotate_half(x, axis=hd)` | As their names say. `rmsnorm` can also have `eps=1e-6`, a number or a setting; without it, `eps` is 1e-5. |
+| `sort(x, over=t)` | The cells along `t`, the smallest first: `[2, 9, 5]` → `[2, 5, 9]`. For the largest first, write `-sort(-x, over=t)`. |
 | `v, i = topk(x, over=expert, k=2, to=best)` | The two largest, and where they were, as whole numbers. Of equal cells, the first one comes first. `best` is a new axis. |
 | `rename(k, tok, to=t)` | The same values, with another name for an axis. With `until=tok`, each `tok` sees only the `t` up to itself. Also `until=slot[tok]` and `same=doc`. |
 | `unflatten(x, hidden, to=(head, hd), sizes=(4, ...))` | One axis becomes several, the first of which counts most. `...` is the size that follows from the others. |

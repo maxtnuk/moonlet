@@ -1,6 +1,6 @@
 # Add an instruction
 
-`sort` is not a standard instruction. To add one that every device computes alone, you write a definition of one line and a function in Rust. The example is the crate [`sort-top-k`](../../examples/sort-top-k). The tools need no change: they know an instruction only by its definition.
+`sort` puts the cells along an axis in order, the smallest first: `[2, 9, 5]` → `[2, 5, 9]`. It is not a standard instruction. To add one that every device computes alone, you write a definition of one line and a function in Rust. The example is the crate [`sort-top-k`](../../examples/sort-top-k). The tools need no change: they know an instruction only by its definition.
 
 **1. Write the definition into the file.** `whole over` says that the sorted axis must be in one piece; all others, `*`, can be split. Here `hidden` is split, so an `all_gather` comes first ([`sort-split-hidden.system.moonlet`](../../examples/sort-top-k/systems/sort-split-hidden.system.moonlet)):
 
