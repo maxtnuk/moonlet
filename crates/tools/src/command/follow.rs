@@ -5,8 +5,10 @@ use crate::trial::format;
 use super::{sound, Args};
 use crate::{or_print, read};
 use moonlet::System;
+use moonlet_device::Parts;
 use moonlet_follow::{follow, inputs, Answer, Finding, Input};
 use moonlet_runtime::{npy, whole_shape, Inputs};
+use std::cell::OnceCell;
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -16,7 +18,8 @@ const LOG: &str = ".log";
 pub fn run() -> Result<bool, Error> {
     let a = Args::read(&["--inputs"])?;
     let [file, folder] = &a.rest[..] else { return Err(Error::Usage) };
-    let Some(system) = or_print(System::parse(file, &read(file)?).map_err(Error::from)) else { return Ok(false) };
+    let text = read(file)?;
+    let Some(system) = or_print(System::parse(file, &text).map_err(Error::from)) else { return Ok(false) };
     if !sound(file, &system)? {
         return Ok(false);
     }
@@ -25,7 +28,8 @@ pub fn run() -> Result<bool, Error> {
     let whole = a.named.get("--inputs").map(Path::new);
     let named = if answer.is_ok() { inputs(&system, &logs, &known).expect("they were followed") } else { vec![] };
     if let (Some(whole), Ok(before)) = (whole, &mut answer) {
-        let wrong = named.iter().map(|i| cells(i, whole, Path::new(folder))).filter_map(Result::transpose).collect::<Result<Vec<_>, _>>()?;
+        let whole = Whole { folder: whole, file, text: &text, parts: OnceCell::new() };
+        let wrong = named.iter().map(|i| cells(i, &whole, Path::new(folder))).filter_map(Result::transpose).collect::<Result<Vec<_>, _>>()?;
         *before = with(std::mem::replace(before, Answer::Matches(vec![])), wrong);
     }
     let all = |found: Vec<Finding>| found.iter().map(|f| f.to_string()).collect::<Vec<_>>();
@@ -79,8 +83,37 @@ fn with(answer: Answer, cells: Vec<Finding>) -> Answer {
     if different { Answer::Different(all) } else { Answer::Unclear(all) }
 }
 
+/// The files of the whole inputs.
+struct Whole<'a> {
+    folder: &'a Path,
+    /// The name and the text of the system.
+    file: &'a str,
+    text: &'a str,
+    /// Its programs, once a file needs them.
+    parts: OnceCell<Parts>,
+}
+
+impl Whole<'_> {
+    /// The shape of the file of an input. As for `moonlet run`, it can have the padding that the program gives it, if that is 0.
+    fn shape(&self, i: &Input) -> Result<Vec<usize>, Error> {
+        let shape = whole_shape(&i.ty)?;
+        if npy::shape(&Inputs::file(self.folder, &i.name))? == shape {
+            return Ok(shape);
+        }
+        let parts = match self.parts.get() {
+            Some(parts) => parts,
+            None => {
+                let files = moonlet_split::split(self.text).map_err(Error::file(self.file))?;
+                let read = Parts::read(self.file, &files)?;
+                self.parts.get_or_init(|| read)
+            }
+        };
+        Ok(Inputs::shape(self.folder, &i.name, &shape, parts.padded().get(&i.name).map(whole_shape).transpose()?.as_deref(), &format(&i.ty)?)?)
+    }
+}
+
 /// Compares the cells that a rank had with those of the file of the whole input. They must be equal, also in the last digit.
-fn cells(i: &Input, whole: &Path, logs: &Path) -> Result<Option<Finding>, Error> {
+fn cells(i: &Input, whole: &Whole, logs: &Path) -> Result<Option<Finding>, Error> {
     let finding = |sure, text| Ok(Some(Finding { sure, ranks: vec![i.rank], place: String::new(), text }));
     let had = logs.join(format!("rank{}.{}.npy", i.rank, i.name));
     if !had.exists() {
@@ -90,8 +123,8 @@ fn cells(i: &Input, whole: &Path, logs: &Path) -> Result<Option<Finding>, Error>
     let sizes: Vec<usize> = i.block.iter().map(|r| r.len()).collect();
     let shape: Vec<usize> = i.order.iter().map(|axes| axes.iter().map(|k| sizes[*k]).product()).collect();
     let had = npy::read(&had, &shape, &format)?;
-    let file = Inputs::file(whole, &i.name);
-    let want = npy::read_block(&file, &whole_shape(&i.ty)?, &i.block, &format)?;
+    let file = Inputs::file(whole.folder, &i.name);
+    let want = npy::read_block(&file, &whole.shape(i)?, &i.block, &format)?;
     let had = in_order(had.data(), &i.order.concat(), &sizes);
     let differ: Vec<usize> = (0..had.len()).filter(|k| had[*k] != want.data()[*k] && !(had[*k].is_nan() && want.data()[*k].is_nan())).collect();
     let Some(first) = differ.first() else { return Ok(None) };

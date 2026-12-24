@@ -84,7 +84,8 @@ impl Parts {
         self.devices.iter().flat_map(|d| d.program.loads()).map(|(_, name, ty)| (name, ty.clone())).collect()
     }
 
-    fn padded(&self) -> BTreeMap<String, Type> {
+    /// The inputs that a program pads as soon as it has loaded them, with the type that they then have. Their files can have this padding already.
+    pub fn padded(&self) -> BTreeMap<String, Type> {
         let programs = self.devices.iter().map(|d| &d.program);
         programs.flat_map(|p| p.loads().into_iter().filter_map(|(k, name, _)| Some((name, p.padded(k).last()?.ty.clone())))).collect()
     }
