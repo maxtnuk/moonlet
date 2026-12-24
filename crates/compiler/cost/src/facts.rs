@@ -1,6 +1,6 @@
 use crate::lines::Lines;
 use crate::{CommFacts, ComputeFacts, Error, Fact, LinkUse, Work};
-use moonlet::{Digit, Instr, Name, Operand, Section, Size, System, SystemFile, Type, ValueName};
+use moonlet::{BinaryName, Digit, Instr, Name, Operand, Placed, Section, Size, System, SystemFile, Type, ValueName};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use moonlet::topology::route::{Hop, Net};
 use moonlet::verify::Levels;
@@ -95,7 +95,8 @@ impl Ctx {
         })
     }
 
-    pub(crate) fn work(&self, i: &Instr) -> Result<(Work, Vec<usize>), Error> {
+    pub(crate) fn work(&self, p: &Placed) -> Result<(Work, Vec<usize>), Error> {
+        let (i, binary) = (&p.instr, Some(&p.binary));
         let read = |o: &Operand| self.read(o);
         let cells = |o: &Operand| if o.axes.is_empty() { self.elements(&self.made[&o.value]) } else { read(o) };
         let (bytes_read, muls) = match i.op.kind() {
@@ -103,9 +104,9 @@ impl Ctx {
                 let inputs: Vec<&Type> = i.op.inputs().iter().map(|v| &self.made[*v]).collect();
                 let participants = c.participants(&i.op, &inputs, &i.out.ty);
                 let shape = self.shape(&participants);
-                return self.comm(i, &inputs, self.groups(inputs[0], participants, i.op.level(), c.root(&i.op)), shape);
+                return self.comm(i, binary, &inputs, self.groups(inputs[0], participants, i.op.level(), c.root(&i.op)), shape);
             }
-            Kind::Send { x, hops } => return self.comm(i, &[&self.made[x]], self.sends(&self.made[x], hops), None),
+            Kind::Send { x, hops } => return self.comm(i, binary, &[&self.made[x]], self.sends(&self.made[x], hops), None),
             Kind::Move { from, .. } => {
                 let sender = self.devices + self.programs.iter().position(|p| p.as_ref() == Some(from)).ok_or(Error::NamedPrograms)?;
                 // the sender has all of it, with the same sizes (MV2)
@@ -113,7 +114,8 @@ impl Ctx {
                 whole.axes.iter_mut().for_each(|a| a.split.clear());
                 let to = self.owners(&i.out.ty, None)?;
                 let pairs = to.iter().map(|d| (sender, *d)).collect();
-                return self.comm(i, &[&whole], Ok(vec![Group { devices: [&[sender], &to[..]].concat(), pairs }]), None);
+                // its binary follows from the widest path (MV4), and not the path from the binary
+                return self.comm(i, None, &[&whole], Ok(vec![Group { devices: [&[sender], &to[..]].concat(), pairs }]), None);
             }
             Kind::Loop { .. } => return Err(Error::Loop),
             Kind::Load { .. } => (0, Some(0)),
@@ -148,7 +150,8 @@ impl Ctx {
         whole.then(|| self.shapes.get(level).copied()).flatten()
     }
 
-    fn comm(&self, i: &Instr, inputs: &[&Type], groups: Result<Vec<Group>, Error>, shape: Option<moonlet::topology::Shape>) -> Result<(Work, Vec<usize>), Error> {
+    /// `over`: the binary that says which links are used.
+    fn comm(&self, i: &Instr, over: Option<&BinaryName>, inputs: &[&Type], groups: Result<Vec<Group>, Error>, shape: Option<moonlet::topology::Shape>) -> Result<(Work, Vec<usize>), Error> {
         let groups = groups?;
         let size = groups.first().ok_or(Error::NoDevice)?.devices.len();
         if groups.iter().any(|g| g.devices.len() != size) {
@@ -159,7 +162,8 @@ impl Ctx {
         for g in &groups {
             let mut used = BTreeSet::new();
             for &(a, b) in &g.pairs {
-                used.extend(self.net.path(self.elements[a], self.elements[b])?);
+                let (a, b) = (self.elements[a], self.elements[b]);
+                used.extend(over.map_or_else(|| self.net.path(a, b), |o| self.net.path_over(o, a, b))?);
             }
             used.into_iter().for_each(|h| *sharing.entry(h).or_default() += 1);
         }
@@ -332,6 +336,21 @@ mod tests {
     fn a_broadcast_only_leaves_its_root() {
         let c = last(NODES, "  chip:ld1: load x ← ext → x : {t:4} f64 @chip:1\n  nvswitch:b1: broadcast x group=chip root=1 → y : {t:4} f64 ^  after(chip:ld1)");
         assert_eq!((c.groups, c.group_size, links(&c)), (2, 3, vec![("nvswitch", 1, 6)]));
+    }
+
+    /// A line says which links it uses, so its time is not that of the faster ones around. The sums are the same.
+    #[test_case("pcie", "chip" => (64, 8); "the link of the level")]
+    #[test_case("nvlink", "chip[{0 1 2 3}]" => (900, 8); "the faster links")]
+    fn only_the_links_of_the_line(link: &str, group: &str) -> (u64, usize) {
+        let cycle: String = (0..4).map(|k| format!("  edge chip[{k}] — chip[{}]  nvlink bw=900\n", (k + 1) % 4)).collect();
+        let c = last(
+            &format!("  level node = chip × 4  pcie bw=64\n{cycle}"),
+            &format!("  chip:ld1: load x ← ext → x : {{t:4/chip}} f64
+  chip:e1: sumsq x[t/chip] over=t → s.p : {{}} f64 +chip  after(chip:ld1)
+  {link}:ar1: all_reduce s.p group={group} op=sum order=[0 1 2 3] → s : {{}} f64 ^  after(chip:e1)"),
+        );
+        let [l] = &c.links[..] else { panic!("{c:?}") };
+        (l.bw.unwrap().to_string().parse().unwrap(), l.count)
     }
 
     /// Every chip of node 1 sends to the one with the same number in node 0. They share the links between the switches.

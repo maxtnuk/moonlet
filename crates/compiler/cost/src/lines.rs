@@ -109,7 +109,7 @@ impl<'a> Lines<'a> {
         let (work, devices) = match self.known.get(&std::ptr::from_ref(p)) {
             Some(known) => known.clone(),
             None => {
-                let new = self.of.work(&p.instr).map_err(|e| Error::Instruction { at: at.clone(), reason: e.into() })?;
+                let new = self.of.work(p).map_err(|e| Error::Instruction { at: at.clone(), reason: e.into() })?;
                 self.known.insert(std::ptr::from_ref(p), new.clone());
                 new
             }
