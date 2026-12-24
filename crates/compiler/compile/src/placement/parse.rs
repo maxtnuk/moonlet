@@ -102,7 +102,6 @@ fn ahead(i: &mut In) -> Res<Option<usize>> {
     need("=").parse_next(i)?;
     let at = i.current_token_start();
     match cut_err(letters).context(Why::Want("a number")).parse_next(i)?.parse() {
-        Ok(0) => not(at, "ahead has to be at least 1", "leave it out if a piece begins when the one before it is over"),
         Ok(n) => Ok(Some(n)),
         Err(_) => Err(ErrMode::Cut(Fail { at, why: Why::Want("a number") })),
     }
@@ -270,6 +269,7 @@ mod tests {
     #[test_case("node: n (12*10 * 10)", "node: n (12·10·10)"; "blocks")]
     #[test_case("time:tok : 8", "time: tok:8"; "pieces of time")]
     #[test_case("time:tok:8   ahead = 2", "time: tok:8 ahead=2"; "pieces that overlap")]
+    #[test_case("time:tok:8 ahead=0", "time: tok:8 ahead=0"; "pieces that are not to overlap")]
     #[test_case("time: tok", "time: tok"; "a level with the name time")]
     #[test_case("k -> node,chip:whole", "k → node,chip: whole"; "whole over some levels")]
     #[test_case("use -> whole", "use → whole"; "a value with the name of a word")]

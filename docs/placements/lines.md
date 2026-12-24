@@ -15,7 +15,7 @@ After `place mlp on G:`, each line says how something is divided:
 | `k, attention.v → whole` | These values are gathered after they are made, so every chip has all of them. |
 | `k → chip: whole` | The same over the chips only. What the nodes divide stays. |
 | `time: tok:8` | Every device computes `tok` in 8 pieces, [one after the other](in-pieces.md). |
-| `time: tok:32 ahead=2` | The same, and with `--loops` two more pieces can begin [before one is over](loops.md#rounds-that-overlap). |
+| `time: tok:32 ahead=2` | The same, and with `--loops` two more pieces can begin [before one is over](loops.md#rounds-that-overlap). `ahead=0` says that none are to, and there is no warning about it. |
 | `a → chip: h` | After `a` is made, it is divided along `h` over the chips, and not along what the chips divided before. |
 
 - What no line names is not divided. If a level is in no line, all its devices compute the same. `#` starts a comment. You can type `->` for `→`, and `*` for `·`.

@@ -857,6 +857,9 @@ const HBM: &str = "memory hbm of chip  dram size=";
 #[test_case("  chip: w\n  time: t:4\n", "", "", ""; "written out without ahead")]
 #[test_case("  chip: w, k\n  time: t:4 ahead=2\n", "", "loop i:4 ahead=2", ""; "it is there")]
 #[test_case("  chip: w, k\n  time: t:4 ahead=1\n", "", "loop i:4 ahead=1", ""; "a smaller one is wanted")]
+#[test_case("  chip: w, k\n  time: t:4 ahead=0\n", "", "loop i:4", ""; "they are not to overlap")]
+#[test_case("  time: t:4 ahead=0\n", "", "loop i:4", ""; "they are not to overlap, and do not communicate")]
+#[test_case("  chip: w\n  time: t:4 ahead=0\n", "", "", "ahead=0 changes nothing, because the pieces are written out\nhelp: only the rounds of a loop need it: moonlet compile --loops"; "not to overlap, but written out")]
 #[test_case("  time: t:4\n", "", "loop i:4", ""; "no communication")]
 #[test_case("  time: t:4 ahead=1\n", "", "loop i:4", "ahead=1 changes nothing, because no round communicates"; "ahead without communication")]
 fn rounds_that_overlap(lines: &str, memory: &str, head: &str, want: &str) {
@@ -867,7 +870,7 @@ fn rounds_that_overlap(lines: &str, memory: &str, head: &str, want: &str) {
     let model = flat("f(x : {t:128, h:4}, u : {h, w:8}, d : {w, h}, e : {h, k:8}, g : {k, h}):\n  a = silu(x *[h] u) *[w] d\n  return silu(a *[h] e) *[k] g\n");
     let done = Pipeline::standard().run(&cx, model, None).unwrap();
     let said: Vec<String> = done.warnings.iter().map(|p| [&p.message].into_iter().cloned().chain(p.help.iter().map(|h| format!("help: {h}"))).collect::<Vec<_>>().join("\n")).collect();
-    let want = if want.starts_with("write") || want.starts_with("there") { format!("{ALONE}{want}") } else { want.to_string() };
+    let want = if want.starts_with("write") || want.starts_with("there") { format!("{ALONE}{want}\nhelp: if they are not to overlap, write time: t:{} ahead=0, and nothing is said", &head[7..]) } else { want.to_string() };
     assert_eq!(said.join("\n"), want);
     let text = done.ir.to_string();
     assert!(if head.is_empty() { !text.contains(": loop ") } else { text.contains(&format!(": {head} → ")) }, "{text}");

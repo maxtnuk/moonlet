@@ -47,6 +47,7 @@ $ printf 'place mlp on G:\n  chip: ffn\n  time: tok:4\n' > mlp/rounds.place.moon
 $ moonlet compile mlp --topo one-node --place rounds --loops -o - 2>&1 | grep -E 'loop|help|warning'
 mlp/rounds.place.moonlet:3:9: warning: the rounds of tok do not overlap, so nothing is computed while a round communicates
   help: write time: tok:4 ahead=1, because a round communicates once
+  help: if they are not to overlap, write time: tok:4 ahead=0, and nothing is said
   chip:lp1: loop i:4 → mlp : {tok:8, hidden:6} f32 ^  after(chip:ld1, chip:ld2, chip:ld3)
 $ sed -i 's/tok:4/tok:4 ahead=1/' mlp/rounds.place.moonlet
 $ moonlet compile mlp --topo one-node --place rounds --loops -o - | grep loop
@@ -55,8 +56,9 @@ mlp: model mlp, topology one-node, placement rounds
 ```
 
 - **How many?** As many as there are communications in a row in a round: here one, and for two layers of an MLP two. The compiler says it if the placement does not. It never chooses by itself, because more rounds need more memory.
+- **None?** Write `ahead=0`. The plan is the same as without it, and there is no warning.
 - [`moonlet run --overlap`](../commands/run.md) computes one round while another one communicates. Without `--overlap`, the plan gives the same values, round by round.
 - `moonlet check --memory` counts what is in the memories then. `moonlet show` does not accept such a loop yet.
-- Without `--loops`, and in Python, the pieces are written out. They can overlap without `ahead`, and a warning says that it changes nothing.
+- Without `--loops`, and in Python, the pieces are written out. They can overlap whatever `ahead` says, and a warning says that it changes nothing.
 
 The plan says it too, as `loop i:4 ahead=1`. The exact order is in [SPEC 1.7](../../SPEC.md#17-loops-provisional).
