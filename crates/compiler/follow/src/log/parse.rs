@@ -75,7 +75,7 @@ impl<'a> Reader<'a, '_> {
                 let tensor = self.tensor()?;
                 let start = if self.eat(" at ").is_some() { Some(self.numbers()?) } else { None };
                 let whole = if self.eat(" of ").is_some() { Some(self.numbers()?) } else { None };
-                let axes = if self.eat(" axes ").is_some() { Some(std::mem::take(&mut self.rest).split(',').map(|a| a.trim().to_string()).collect()) } else { None };
+                let axes = if self.eat(" axes ").is_some() { Some(std::mem::take(&mut self.rest).split(',').map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).collect()) } else { None };
                 Event::Input { name, tensor, start, whole, axes }
             }
             "begin" => {
@@ -273,6 +273,14 @@ mod tests {
     #[test_case("aten::silu(self=1.5) -> none @ a.py:1 \nfinished now\n" => false; "more on a line")]
     fn lines(text: &str) -> bool {
         read(text).is_ok()
+    }
+
+    /// A tensor without dimensions has no names of axes, which is not one name without letters.
+    #[test_case(" axes " => 0; "none")]
+    #[test_case(" axes a, b" => 2; "two")]
+    fn names_of_axes(text: &str) -> usize {
+        let Event::Input { axes: Some(axes), .. } = &read(&format!("input w %0:float32[]&0{text}\n")).unwrap()[0] else { panic!() };
+        axes.len()
     }
 
     #[test_case("moonlet log 2\n", "a.log:1: this is not a log of this version"; "another version")]

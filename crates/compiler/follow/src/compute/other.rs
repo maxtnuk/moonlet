@@ -188,8 +188,8 @@ impl Computer<'_> {
                 let x = get("self")?;
                 ("mul", Operand { at: x.at.map(|v| v.max(low).min(high)), ..x }, Operand::number(1.0))
             }
-            // which cells it hides is not compared here
-            "masked_fill" if self.number("value") == Some(f64::NEG_INFINITY) => ("mul", get("self")?, Operand::number(1.0)),
+            // which cells it hides is not compared here. If an input says it, the system can do the same with a sum, `x + log(m)`
+            "masked_fill" if self.number("value") == Some(f64::NEG_INFINITY) && arg("mask").tensor().is_some_and(|m| self.cells(m).is_some()) => ("mul", get("self")?, Operand::number(1.0)),
             "square" => ("mul", get("self")?, get("self")?),
             "pow" if *arg("exponent") == Arg::Number(2.0) => ("mul", get("self")?, get("self")?),
             "pow" if *arg("exponent") == Arg::Number(0.5) => ("sqrt", get("self")?, Operand::number(1.0)),
@@ -391,6 +391,22 @@ program
     #[test_case("clamp_min x[t] by=1 → a : {t:6} f32\nscale a[t] by=2 → b : {t:6} f32\nlog b[t] → c : {t:6} f32\nmul c[t], u[t] → y : {t:6} f32", &["clamp_min(self=%0, min=1) -> %3:float32[6]&3", "log(self=%3) -> %4:float32[6]&4", "mul(self=%4, other=%2) -> %9:float32[6]&9"] => "different"; "a factor left out of a logarithm")]
     fn mistakes(made: &str, run: &[&str]) -> &'static str {
         rewritten(made, run)
+    }
+
+    /// An input says which cells are hidden: those where `n` is 0. The system adds the logarithm of 1 or 0, and the run fills them in.
+    #[test_case("eq", "" => "unclear"; "the same cells")]
+    #[test_case("eq", "aten::softmax(self=%5, dim=-1) -> %9:float32[4]&9 @ f.py:3\n" => "looks equal"; "the same cells, before a softmax")]
+    #[test_case("ne", "" => "different"; "the other cells")]
+    #[test_case("ne", "aten::softmax(self=%5, dim=-1) -> %9:float32[4]&9 @ f.py:3\n" => "different"; "the other cells, before a softmax")]
+    fn cells_that_an_input_hides(hidden: &str, then: &str) -> &'static str {
+        let mut system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:4} f32\n  chip:ld2: load n ← ext → n : {t:4} i32
+  chip:e1: clamp_max n[t] by=1 → a : {t:4} i32  after(chip:ld2)\n  chip:e2: clamp_min a[t] by=0 → b : {t:4} i32  after(chip:e1)\n  chip:e3: convert b[t] → c : {t:4} f32  after(chip:e2)
+  chip:e4: log c[t] → d : {t:4} f32  after(chip:e3)\n  chip:e5: add x[t], d[t] → y : {t:4} f32  after(chip:ld1, chip:e4)\n".to_string();
+        system += if then.is_empty() { "  return y\n" } else { "  chip:e6: softmax y[t] over=t → z : {t:4} f32  after(chip:e5)\n  return z\n" };
+        // that n is 1 or 0 is not known here, so the run does the same with it
+        let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[4]&0\ninput n %1:int64[4]&1\naten::clamp(self=%1, min=0, max=1) -> %2:int64[4]&2 @ f.py:1
+aten::{hidden}(self=%2, other=0) -> %3:bool[4]&3 @ f.py:1\naten::masked_fill(self=%0, mask=%3, value=-inf) -> %5:float32[4]&5 @ f.py:2\n{then}result %{} @ f.py:4\nfinished\n", if then.is_empty() { 5 } else { 9 });
+        answer(&system, log)
     }
 
     /// The system adds up each half by itself, and the run all at once.
