@@ -1,6 +1,6 @@
 //! Operations of PyTorch that are a formula of several others, which a system has as several lines.
 //!
-//! [`FORMULAS`] says what each is. An operation of a run is taken apart, and what follows is done as if the run had done these steps itself:
+//! An operation of a run is taken apart, and what follows is done as if the run had done these steps itself:
 //!
 //! ```text
 //! aten::sigmoid(self=%5) -> %6        1 / (exp(-x) + 1)
@@ -28,7 +28,6 @@ struct Formula {
     /// `x` is the first operand, and another name an argument of the call. One with a `?` that is not given is left out with its `*` or `+`.
     /// `sum`, `mean` and `softmax` go over the dimension of the call, which has `n` cells. A step can get a name first: `a = x * x; a + a`.
     is: &'static str,
-    /// With which arguments.
     when: fn(&Call) -> bool,
     /// In a smaller type PyTorch rounds once, and a system after each step.
     elems: &'static [&'static str],
@@ -61,7 +60,7 @@ const FORMULAS: &[Formula] = &[
     Formula { op: "native_layer_norm", is: "c = x - mean(x); c / sqrt(mean(c * c) + eps) * weight? + bias?", when: ANY, elems: LARGE, note: None },
 ];
 
-/// The steps of a formula. The last one makes the result.
+/// The last one makes the result.
 struct Steps {
     calls: Vec<(Call, Tensor)>,
     note: Option<&'static str>,
@@ -97,8 +96,8 @@ impl From<Rc<Tensor>> for Arg {
     }
 }
 
-/// Reads a formula, and writes each step down as a call of PyTorch. `None` is always that this cannot be done, such as a sum over two dimensions,
-/// and then nothing is known of the call. An operand that is not given is `Arg::None`.
+/// `None` is always that this cannot be done, such as a sum over two dimensions, and then nothing is known of the call. An operand that is not
+/// given is `Arg::None`.
 struct Writer<'a> {
     call: &'a Call,
     x: &'a Rc<Tensor>,
@@ -109,7 +108,7 @@ struct Writer<'a> {
 }
 
 impl Writer<'_> {
-    /// Steps with a name, and then the result.
+    /// `a = x * x; a + a`
     fn program(&mut self) -> Option<Arg> {
         while let Some((name, rest)) = self.rest.split_once(" = ") {
             self.rest = rest;
@@ -249,14 +248,13 @@ impl Writer<'_> {
 }
 
 impl Call {
-    /// What is good to know if a value of the system was found for this.
     pub(crate) fn note(&self, out: &Tensor) -> Option<&'static str> {
         Steps::of(self, out)?.note
     }
 }
 
 impl Computer<'_> {
-    /// What the last step of the formula makes. `None` if there is no formula.
+    /// `None` if there is no formula.
     fn last_step(&self, out: &Tensor) -> Option<Made> {
         let steps = Steps::of(self.call, out)?;
         let mut own: HashMap<usize, Made> = HashMap::new();
@@ -286,7 +284,7 @@ impl Computer<'_> {
         }
     }
 
-    /// The value of the system that a formula makes. `None` if there is no formula.
+    /// `None` if there is no formula.
     pub(super) fn formula(&self, out: &Tensor) -> Option<Known> {
         if let Made::Value(Ok(found)) = self.last_step(out)? {
             return Some(Ok(found));
@@ -300,7 +298,7 @@ impl Computer<'_> {
         }))
     }
 
-    /// The same with cells. `one` does a step, with the cells that are there by then.
+    /// `one` does a step, with the cells that are there by then.
     pub(crate) fn formula_cells(&self, out: &Tensor, one: impl Fn(&Call, &Rc<Tensor>, &HashMap<usize, Cells>) -> Option<Cells>) -> Option<Cells> {
         let mut own = HashMap::new();
         let mut last = None;

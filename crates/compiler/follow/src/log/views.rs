@@ -22,7 +22,6 @@ pub(crate) struct View {
 }
 
 impl View {
-    /// The tensor that it takes the cells from.
     pub(crate) fn of(&self) -> Option<&Rc<Tensor>> {
         self.call.args.first()?.1.tensor()
     }

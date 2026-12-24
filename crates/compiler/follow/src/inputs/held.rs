@@ -18,7 +18,6 @@ use crate::piece::Piece;
 use crate::piece::digit::Digit;
 use crate::system::Program;
 
-/// What a tensor is, and with which axes in which order.
 pub(crate) struct Held {
     pub(crate) ty: Type,
     pub(crate) order: Order,
@@ -57,7 +56,6 @@ impl Program {
         Ok(self.whole_order(said, ty)?.map(|order| Ok(Piece { of: id, dims: order?.iter().map(dim).collect(), fixed: Default::default(), sums: vec![] })))
     }
 
-    /// Which axes the dimensions of such a tensor are.
     pub(crate) fn whole_order(&self, said: Said, ty: &Type) -> Result<Option<Result<Order, Misfit>>, Error> {
         let all: Option<Vec<usize>> = ty.axes.iter().map(|a| a.size.actual()).collect();
         let Some(all) = all.filter(|_| !ty.is_padded() && said.whole.is_none() && said.start.is_none_or(|s| s.iter().all(|k| *k == 0))) else { return Ok(None) };

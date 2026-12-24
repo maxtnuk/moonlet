@@ -19,7 +19,6 @@ use crate::replay::Node;
 use crate::run::{Finding, Run, State};
 use crate::system::chains::Reader;
 
-/// A call that is going on.
 pub(super) struct Inside {
     given: Given,
     /// The tensors that it may read: its arguments, and what it made.

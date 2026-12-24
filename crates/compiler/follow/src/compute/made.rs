@@ -20,7 +20,7 @@ use crate::log::{Arg, Tensor};
 use crate::piece::Piece;
 
 impl Computer<'_> {
-    /// The cells of a tensor that no input is in.
+    /// `None` if an input is in it.
     pub(crate) fn cells(&self, t: &Tensor) -> Option<Cells> {
         match (self.step)(t) {
             Some(Step::Made(c)) => Some(c),
@@ -35,7 +35,6 @@ impl Computer<'_> {
         }
     }
 
-    /// What this operation makes, if no input is in it.
     pub(crate) fn made(&self, out: &Tensor) -> Option<Cells> {
         let number = |a: &str| self.call.arg(a).number();
         let whole = |a: &str| self.call.arg(a).whole();
@@ -162,7 +161,7 @@ impl Computer<'_> {
         made.filter(|c| c.shape == out.shape)?.put(elem)
     }
 
-    /// Whether a number that something is compared with is one of its type. `x > 300` compares with 44 if x is `uint8`.
+    /// `x > 300` compares with 44 if x is `uint8`.
     pub(crate) fn compares_as_written(&self) -> bool {
         let (x, n) = (self.call.arg("self").tensor(), self.call.arg("other").number());
         x.zip(n).is_none_or(|(x, n)| !is_small(elem(&x.dtype)) || put(elem(&x.dtype), n) == Some(n))
@@ -281,7 +280,6 @@ impl Computer<'_> {
 }
 
 impl Cells {
-    /// The first `n` cells along `dim`.
     pub(super) fn first(&self, dim: usize, n: usize) -> Option<Cells> {
         let mut shape = self.shape.clone();
         *shape.get_mut(dim)? = n;

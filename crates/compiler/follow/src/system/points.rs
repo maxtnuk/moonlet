@@ -74,7 +74,6 @@ pub(crate) fn computed(op: &str, attrs: &[String], x: Point, y: Option<Point>, o
 }
 
 impl Program {
-    /// The numbers of every value of the system.
     pub(crate) fn all_points(&self) -> Vec<Option<Point>> {
         let mut all: Vec<Option<Point>> = vec![];
         for (id, e) in self.whole.all().iter().enumerate() {

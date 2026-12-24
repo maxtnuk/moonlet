@@ -138,7 +138,6 @@ impl Computer<'_> {
         if found.is_empty() { Err(self.not_there(name, &[a, b], out, 0)) } else { Ok(found) }
     }
 
-    /// The axes that both have.
     fn shared(&self, a: &Piece, b: &Piece) -> Vec<String> {
         let other = self.program.axes(b.of);
         self.program.axes(a.of).iter().filter(|x| other.contains(x)).map(|x| x.0.to_string()).collect()

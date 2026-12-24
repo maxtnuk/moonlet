@@ -1,6 +1,4 @@
-//! Pieces that are no equal part of an axis: 5 tokens on two ranks are 3 and 2, or 3 and 3 with a row of zeros.
-//!
-//! Such a tensor is written down as some rows of another one, which has the whole axis:
+//! Rows of a whole tensor, for pieces that are no equal part of an axis: 5 tokens on two ranks are 3 and 2, or 3 and 3 with a row of zeros.
 //!
 //! ```text
 //! a = x[3:5]                rows 3 .. 5 of x
@@ -10,13 +8,10 @@
 //! w[3:5].T @ a              the second part of w.T @ x, which is a sum over the rows
 //! ```
 //!
-//! An operation that does the same to every row can come before the cut or after it. So what it makes is asked for the whole tensor, as for any
-//! other, and the rows stay. An operation that is not known to be of this kind makes nothing known.
+//! What an operation makes is asked for the whole tensor, because one that does the same to every row can come before the cut or after it. One
+//! that is not known to be of this kind makes nothing known.
 //!
-//! Sums and products that go over the rows are in [`super::added`]. Numbers that a run makes for some rows only are looked up in [`super::made`].
-//!
-//! Of the rows after the end it is only known whether all their cells are 0. A sum needs that; a gather does not, if they are cut off later. If a mask
-//! hides them, see [`super::hidden`].
+//! Of the padding only "all zero" is kept, or "all −∞" for a softmax: a sum needs zeros there, and a gather whose padding is cut off later does not.
 
 use crate::compute::{Computer, Known, Lost, Made, Proof, Step};
 use crate::log::{Arg, Call, Tensor};
@@ -75,17 +70,15 @@ impl Span {
     }
 }
 
-/// A tensor of the run with what is known of its rows.
 pub(super) type Rows<'t> = (&'t Rc<Tensor>, Uneven);
 
-/// Some rows of a tensor. `dim` is the dimension of the rows.
+/// `dim` is the dimension of the rows.
 #[derive(Debug, Clone)]
 pub(crate) struct Uneven {
     /// The tensor with all rows and no padding.
     pub(crate) whole: Result<Vec<Piece>, Box<Step>>,
     pub(crate) dim: usize,
     pub(crate) span: Span,
-    /// What is said if something reads it that makes nothing known.
     pub(crate) why: Lost,
 }
 
@@ -136,7 +129,7 @@ impl Uneven {
         Made::Step(Step::Uneven(Box::new(self)))
     }
 
-    /// Whether the tensor with all rows is a value of the system. It can have padding along another axis.
+    /// It can have padding along another axis.
     fn is_value(&self) -> bool {
         self.whole.as_ref().map_or_else(|s| matches!(&**s, Step::Uneven(u) if u.is_value()), |_| true)
     }
@@ -161,7 +154,6 @@ impl Uneven {
         Some(self)
     }
 
-    /// One after the other along the dimension of the rows.
     pub(crate) fn joined(parts: Vec<Uneven>) -> Option<Uneven> {
         let mut parts = parts.into_iter();
         let mut all = parts.next()?;
@@ -185,7 +177,6 @@ impl Uneven {
         })
     }
 
-    /// The rows `from .. from + n` of these.
     fn part(mut self, from: usize, n: usize) -> Uneven {
         let Span { start, size, zero, .. } = self.span;
         self.span = Span::new(start + from, n, size, zero);
@@ -229,7 +220,6 @@ impl Computer<'_> {
         if let Some(Step::Uneven(u)) = (self.step)(t) { Some(*u) } else { None }
     }
 
-    /// What a tensor is, if that is known.
     pub(super) fn same(&self, t: &Tensor) -> Option<Made> {
         (self.step)(t).map(Made::Step).or_else(|| Some(Made::Value(Ok(self.known(t).ok()?))))
     }
@@ -238,7 +228,7 @@ impl Computer<'_> {
         self.call.arg(name).whole().map(|d| d.rem_euclid(n.max(1) as i64) as usize)
     }
 
-    /// What an operation makes that reads uneven pieces, or makes them. `None` if nothing is known of it.
+    /// `None` if nothing is known of it.
     pub(super) fn uneven(&self, outs: &[&Tensor]) -> Option<Vec<Made>> {
         let op = self.op().strip_suffix('_').unwrap_or(self.op());
         match op {
@@ -368,7 +358,6 @@ impl Computer<'_> {
         Computer { call: &call, get: &get, step: &step, ..*self }.results(&outs.iter().collect::<Vec<_>>())
     }
 
-    /// An operation that does the same to every row.
     fn each_row(&self, op: &str, outs: &[&Tensor]) -> Option<Vec<Made>> {
         let tensors: Vec<&Rc<Tensor>> = self.call.args.iter().flat_map(|(_, a)| a.tensors()).map(|t| t.0).collect();
         let mut uneven: Vec<Rows> = tensors.iter().filter_map(|t| Some((*t, self.uneven_of(t)?))).collect();

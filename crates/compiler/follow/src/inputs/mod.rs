@@ -1,6 +1,4 @@
 //! Which cells of the whole inputs the tensors of a run are said to be, for whoever compares these cells.
-//!
-//! [`fit`] says which axis is which, [`held`] whether it has padding, and [`names`] what has no partner.
 
 pub(crate) mod fit;
 pub(crate) mod held;

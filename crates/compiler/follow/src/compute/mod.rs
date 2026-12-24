@@ -3,14 +3,6 @@
 //! PyTorch counts dimensions and the system names axes. The names of the operands say which axes are multiplied, summed and kept, so there is
 //! at most one expression to ask for, and nothing is guessed from shapes.
 //!
-//! This file asks each way in turn. [`shapes`] has the operations that only move cells, [`products`] those of two tensors, and [`along`] those
-//! along an axis. What several operations of a run do for one of the system is put together first: numbers in [`numbers`] and [`through`],
-//! `rmsnorm` in [`norm`], `rotate_half` in [`rotate`], and a lookup in a divided table in [`rows`]. Pieces that are no equal part of an axis are in
-//! [`uneven`], sums over their rows in [`added`], and padding that is hidden in [`hidden`]. An operation that is a formula of several
-//! lines in the system is in [`formulas`]. What a run has of a value that it exchanges in another way is in [`apart`]. Convolutions are in [`windows`].
-//! A function that stands for one instruction is in [`stands`].
-//! [`made`] is for tensors without an input, and [`other`] says whether a tensor that is not found can still be a value of the system.
-//!
 //! [`Whole::find`]: moonlet_same::Whole::find
 
 pub(crate) mod added;
@@ -68,14 +60,11 @@ impl Proof {
     }
 }
 
-/// A tensor that is no value of the system.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Lost {
     pub(crate) why: String,
-    /// Where in the source.
     pub(crate) place: String,
     pub(crate) proof: Proof,
-    /// Whether this was already said.
     pub(crate) told: bool,
     /// Whether the operation is none of the system. Then it can still be on another way to a value of the system.
     pub(crate) way: bool,
@@ -122,7 +111,6 @@ pub(crate) enum Step {
 }
 
 impl Step {
-    /// What it is, if something reads it that makes no value of it.
     pub(crate) fn lost(&self, program: &Program, reader: Reader, place: &str) -> Lost {
         let why = match self {
             Step::Norm(_) => "a part of an rmsnorm that is used for something else".into(),
@@ -145,15 +133,12 @@ pub(crate) struct Computer<'a> {
     pub(crate) program: &'a Program,
     pub(crate) call: &'a Call,
     pub(crate) rank: usize,
-    /// What is known of a tensor.
     pub(crate) get: &'a dyn Fn(&Tensor) -> Known,
-    /// What a tensor is that is only a step on the way to a value.
     pub(crate) step: &'a dyn Fn(&Tensor) -> Option<Step>,
     /// Whether what this makes only weighs other tensors, see `Log::only_weighs`.
     pub(crate) weighs: bool,
 }
 
-/// What an operation made.
 pub(crate) enum Made {
     Value(Known),
     Step(Step),
@@ -184,7 +169,6 @@ impl Computer<'_> {
         (self.get)(t)
     }
 
-    /// The results, of which `outs` are the tensors.
     pub(crate) fn results(&self, outs: &[&Tensor]) -> Vec<Made> {
         // these only wait, and give what they get
         if matches!(self.op(), "wait_tensor" | "_wrap_tensor_autograd")

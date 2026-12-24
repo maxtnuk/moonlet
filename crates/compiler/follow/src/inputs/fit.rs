@@ -1,14 +1,13 @@
 //! How a tensor of a run lies in an input of the system: which of its axes is which, from what the log says and from the sizes.
 //!
 //! A program that says nothing about a weight `W : {hidden:4/chip, ffn:16}` has a tensor of 2 × 16 cells or, as `nn.Linear` keeps it, of
-//! 16 × 2. Both are clear. If the piece has 16 × 16 cells, both ways fit, and nothing is assumed. If PyTorch divided the weight, the log also has
-//! the shape of all of it: a piece of 4 × 4 cells is clear if it is one of 8 × 4.
+//! 16 × 2. Both are clear. If the piece has 16 × 16 cells, both ways fit, and nothing is assumed. If the log also has the shape of the whole
+//! weight, a piece of 4 × 4 cells is clear if it is one of 8 × 4.
 
 use moonlet::Type;
 use thiserror::Error;
 use crate::log::Joined;
 
-/// Why a tensor does not fit.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub(crate) enum Misfit {
     #[error("has the axes {} in the plan, and {} in the run", .system.join(", "), .run.join(", "))]
@@ -18,7 +17,6 @@ pub(crate) enum Misfit {
     /// The log says where a piece begins, so its cells are neighbours in the tensor.
     #[error("has {joined} as one dimension, and there the cells of this device in the plan are not next to one another")]
     Apart { joined: String, sure: bool },
-    /// It could be this axis or that one.
     #[error("has two axes of {size} cells, {} and {}, and the log does not say which is which. If they are in the order of the plan, axes={named:?} says it, or [{}] after the name in the names= of Log", .axes[0], .axes[1], .named.join(", "))]
     Open { size: usize, axes: [String; 2], named: Vec<String> },
 }
@@ -35,12 +33,11 @@ impl Misfit {
     }
 }
 
-/// What a log says of an input.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Said<'a> {
     pub(crate) shape: &'a [usize],
     pub(crate) start: Option<&'a [usize]>,
-    /// The shape of the tensor of which this is a piece, if PyTorch divided it.
+    /// The shape of the tensor of which this is a piece, if the log has it.
     pub(crate) whole: Option<&'a [usize]>,
     pub(crate) axes: Option<&'a [Joined]>,
 }
@@ -51,8 +48,8 @@ pub(crate) type Order = Vec<Vec<usize>>;
 impl Said<'_> {
     /// Which axes of the type the dimensions of the tensor are. `sizes` are those of the piece, in the order of the type.
     ///
-    /// Several axes in one dimension are never guessed: the log has to say them, as `heads·hd`. Dimensions and axes of one cell can be left out on both sides, since every cell stays where
-    /// it is: a batch of one text has the shape 1 × 9 × 16, and is {tok:9, hidden:16}.
+    /// Several axes in one dimension are never guessed: the log has to say them, as `heads·hd`. Dimensions and axes of one cell can be left out on
+    /// both sides, since every cell stays where it is: a batch of one text has the shape 1 × 9 × 16, and is {tok:9, hidden:16}.
     pub(crate) fn order(self, ty: &Type, sizes: &[usize]) -> Result<Order, Misfit> {
         // without the shape of the whole tensor, that of the piece says nothing new
         let all: Vec<usize> = match self.whole {
@@ -63,7 +60,8 @@ impl Said<'_> {
         let shape = |order: &Order, of: &[usize]| order.iter().map(|axes| axes.iter().map(|k| of[*k]).product()).collect::<Vec<usize>>();
         let order = match (self.axes, self.start) {
             (Some(names), _) => spread(named(ty, names, &all)?, run),
-            // whoever says where a piece begins knows its axes, but PyTorch does not know those of the system
+            // a program that says where its piece begins has the axes of the system in their order. With the whole shape PyTorch can have said it, which
+            // does not know these axes
             (None, Some(_)) if self.whole.is_none() => in_a_row(&all, run),
             _ => self.by_size(ty, &all, sizes)?.or_else(|| in_a_row(&all, run)),
         };

@@ -29,7 +29,6 @@ impl Error {
 }
 
 impl Program {
-    /// Notes what a run can name for this `load`.
     fn load(&mut self, i: &Instr, sources: &HashSet<String>) {
         let id = self.whole.value(&i.out.name).expect("a load is an expression");
         let Loaded { source, mut ty, .. } = i.loaded().expect("it is a load");

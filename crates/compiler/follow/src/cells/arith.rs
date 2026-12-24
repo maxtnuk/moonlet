@@ -65,7 +65,6 @@ impl Cells {
         })
     }
 
-    /// The same, if the budget has that many steps.
     pub(crate) fn both_within(&self, op: &str, digit: f64, shape: &[usize], y: &Cells, budget: &Budget) -> Option<Cells> {
         budget.take(shape.iter().product())?;
         self.both(op, digit, shape, y)
@@ -175,7 +174,6 @@ pub(crate) fn best(line: &[Cell], k: usize) -> Option<Vec<Cell>> {
     Some((0..k).map(|a| (order[a] as f64, if close(a) || a > 0 && close(a - 1) { line.len() as f64 } else { 0.0 })).collect())
 }
 
-/// What a single operation does to a cell, or to two.
 pub(crate) fn cell(op: &str, digit: f64, x: Cell, y: Cell) -> Option<Cell> {
     let ((a, ea), (b, eb)) = (x, y);
     let (v, e) = match op {

@@ -26,7 +26,6 @@ use crate::system::Program;
 /// What a tensor is on the way from token numbers to their rows.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Rows {
-    /// Each piece that the token numbers are.
     ids: Vec<Piece>,
     stage: Stage,
 }
@@ -69,7 +68,6 @@ impl Rows {
 }
 
 impl Computer<'_> {
-    /// The step that this operation makes, if it is one.
     pub(crate) fn rows_step(&self, out: &Tensor) -> Option<Rows> {
         let call = self.call;
         let op = self.op().trim_end_matches('_');
@@ -160,7 +158,7 @@ impl Computer<'_> {
         (!tables.is_empty()).then_some(Rows { ids, stage: Stage::Looked { range, tables } })
     }
 
-    /// The last operation, if it is one: rows that are 0 for all tokens whose rows are on another rank.
+    /// Rows that are 0 for all tokens whose rows are on another rank.
     pub(crate) fn rows_end(&self, out: &Tensor) -> Option<Known> {
         // torch.where(no, 0, rows) is rows.masked_fill(no, 0)
         // before PyTorch 2.16, rows[no] = 0 is index_put_, and its mask has no axis for the columns
@@ -177,7 +175,7 @@ impl Computer<'_> {
         self.rows_kept(out, self.call.arg(rows).tensor()?, self.call.arg(mask).tensor()?, true)
     }
 
-    /// `rows` with 0 where `mask` says so. `row`: whether the mask has an axis for the columns.
+    /// `row`: whether the mask has an axis for the columns.
     fn rows_kept(&self, out: &Tensor, rows: &Tensor, mask: &Tensor, row: bool) -> Option<Known> {
         let Some(Step::Rows(Rows { mut ids, stage: Stage::Looked { range, tables } })) = (self.step)(rows) else { return None };
         // a zero of a larger type or shape would change that of the result

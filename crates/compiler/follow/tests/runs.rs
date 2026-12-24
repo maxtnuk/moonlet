@@ -295,7 +295,6 @@ fn what_is_said(run: &str, want: &str) {
     assert!(said.contains(want), "{said}");
 }
 
-/// A finding about the result says at which line of the program that is.
 #[test]
 fn the_line_of_the_result() {
     let line = RUNS["product/no reduce"].logs[0].lines().find(|l| l.starts_with("result ")).unwrap();
@@ -457,7 +456,6 @@ fn a_mistake_in_a_log(part: usize) {
             }
             // a tensor that holds nothing yet is the same without the line that makes it. What c10d writes to is already in the line that begins
             let nothing = line.starts_with("aten::empty") || line.starts_with("began ") && log[k - 1].contains(" c10d::");
-            // nothing reads what it makes
             let unused = line.split_once(") -> %").and_then(|(_, made)| made.split_once(':')).is_some_and(|(id, _)| {
                 !line.contains(") -> [") && log.iter().enumerate().all(|(n, l)| n == k || !l.split(|c: char| c != '%' && !c.is_ascii_digit()).any(|w| w.strip_prefix('%') == Some(id)))
             });

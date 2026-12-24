@@ -42,7 +42,7 @@ impl Computer<'_> {
         }
     }
 
-    /// Along one dimension. Of a rank that has only a piece of the axis, the result is a part of the sum.
+    /// Of a rank that has only a piece of the axis, this is a part of the sum.
     pub(super) fn sum(&self, out: &Tensor) -> Known {
         if let Some(found) = self.sums(out) {
             return Ok(found);
@@ -87,7 +87,6 @@ impl Computer<'_> {
         (!found.is_empty()).then_some(found)
     }
 
-    /// The largest cell along one dimension.
     pub(super) fn largest(&self, out: &Tensor) -> Known {
         let (dim, keep) = self.removed(out)?;
         let all = self.read("self")?;
@@ -123,7 +122,6 @@ impl Computer<'_> {
         Ok((dim, *self.call.arg("keepdim") == Arg::Bool(true)))
     }
 
-    /// The sums of the system over the cells of one dimension.
     pub(crate) fn summed(&self, all: &[Piece], dim: usize, keep: bool, out: &Tensor) -> Vec<Piece> {
         let mut found = vec![];
         for p in all {
@@ -162,7 +160,6 @@ impl Computer<'_> {
         }
     }
 
-    /// One `clamp_min` or `clamp_max` after the other.
     pub(super) fn clamped(&self, x: &[Piece], bounds: &[(&str, f64)], out: &Tensor) -> Known {
         let mut made = x.to_vec();
         let elem = elem(&out.dtype);
@@ -175,7 +172,7 @@ impl Computer<'_> {
             }
             if found.is_empty() {
                 let near = self.program.whole.all().iter().find(|e| e.op == *name && made.iter().any(|p| e.reads == [p.of])).and_then(|e| number_of(&e.attrs, "by"));
-                // as on a line
+                // as a line of the system writes it
                 let shown = |n: f64| Decimal::new(n).map_or(n.to_string(), |d| d.to_string());
                 let but = near.map_or("which the plan does not compute".to_string(), |n| format!("and the plan has by={}", shown(n)));
                 // an infinite bound does nothing, or makes all cells the same
@@ -205,7 +202,7 @@ impl Computer<'_> {
         Err(Lost { back, ..self.lost(Proof::Off, format!("{name} of {}, before the ranks added up their parts", self.program.name(&x[0]))) })
     }
 
-    /// The axis that this dimension is all of.
+    /// `None` if the dimension has only a part of an axis, or several.
     pub(crate) fn axis(&self, p: &Piece, dim: i64) -> Option<String> {
         let d = &p.dims[dim.rem_euclid(p.dims.len().max(1) as i64) as usize];
         let axes = self.program.axes(p.of);
@@ -367,7 +364,7 @@ aten::index(self=%0, indices=[{at}]) -> %11:float32[6]&11 @ f.py:3\naten::_to_co
 
     #[test]
     fn a_dimension_with_other_axes_is_not_summed() {
-        // the sizes are the same
+        // the sizes are the same, so only the names can tell
         assert!(over(&piece(&[&["t"], &["h"]], &[]), &piece(&[&["f"], &["h"]], &[]), &["h"]).is_empty());
     }
 }

@@ -11,8 +11,6 @@
 //!
 //! If a cell differs by more than rounding explains, no other way to write the formula makes the run right. If none does, the results look equal, and
 //! that proves nothing: an eps can be too small for these inputs, or a bound too large.
-//!
-//! [`computed`] does one operation.
 
 pub(crate) mod computed;
 
@@ -31,7 +29,6 @@ use crate::system::filled::{Filled, Size, needed};
 /// So many products and cells are computed for an answer. The layers of a real model are far more, and stay `unclear`.
 const STEPS: usize = 1 << 24;
 
-/// A tensor of a rank, at one time.
 #[derive(Debug)]
 pub(crate) enum Node {
     /// This piece of a value of the system.
@@ -125,7 +122,6 @@ impl Program {
     }
 }
 
-/// What the cells of a result say.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Verdict {
     /// Which cell, and what both have there.
@@ -146,7 +142,6 @@ const SEEN: f64 = 0.1;
 const ROUNDS: usize = 8;
 
 impl Replay<'_> {
-    /// The cells of each result, next to those of the system.
     pub(crate) fn compared(program: &Program, nodes: &[Node], open: &[Open]) -> Vec<Verdict> {
         let budget = Budget::new(STEPS);
         let replay = |set, number| Replay { program, nodes, budget: &budget, filled: Filled::new(program, set, number, &budget), cells: HashMap::new() };

@@ -22,11 +22,9 @@ use crate::system::lines::Line;
 #[derive(Debug, Clone)]
 pub(crate) struct Given {
     pub(crate) call: Call,
-    /// For each argument that is a tensor its name, and what it is.
     pub(crate) tensors: Vec<(String, Known)>,
 }
 
-/// What the results are, and the axes that everything had.
 #[derive(Debug)]
 pub(crate) struct Stood {
     /// The line, by its number in the program.
@@ -77,7 +75,6 @@ fn ways(shape: &[usize], digits: &[Digit]) -> Vec<Vec<Dim>> {
 }
 
 impl Program {
-    /// What the call gives, of which `outs` are the tensors.
     pub(crate) fn stood(&self, stand: &Stand, given: &Given, outs: &[&Tensor]) -> Result<Stood, Lost> {
         let place = &given.call.place;
         let lost = |sure: bool, why: String| Lost::new(sure, why, place);

@@ -21,7 +21,6 @@ use crate::piece::Piece;
 use crate::system::chains::{Linear, moves};
 
 impl Computer<'_> {
-    /// The result, if it is a value of the system with other numbers.
     pub(crate) fn through(&self, out: &Tensor) -> Option<Vec<(Piece, Linear)>> {
         let arg = |a: &str| self.call.arg(a);
         let elem = elem(&out.dtype);
@@ -85,7 +84,6 @@ impl Computer<'_> {
         self.formulas(&x, elem).into_iter().filter(|(p, f)| p.sums.is_empty() && f.plus == 0.0 && f.by > 0.0).filter_map(root).collect()
     }
 
-    /// One bound after the other.
     fn bounded(&self, x: Vec<(Piece, Linear)>, bounds: &[(&str, f64)], elem: &str) -> Vec<(Piece, Linear)> {
         let all = self.program.whole.all();
         let mut made = x;

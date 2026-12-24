@@ -32,7 +32,7 @@ pub(crate) fn number_of(attrs: &[String], key: &str) -> Option<f64> {
     attrs.iter().find_map(|a| a.strip_prefix(key)?.strip_prefix('=')).and_then(|n| n.parse().ok())
 }
 
-/// The name that the system has for an element type of PyTorch.
+/// `int64` is `i64`.
 pub(crate) fn elem(dtype: &str) -> &str {
     match dtype {
         "float64" => "f64",

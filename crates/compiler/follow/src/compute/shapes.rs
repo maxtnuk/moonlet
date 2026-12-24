@@ -87,7 +87,6 @@ impl Computer<'_> {
         Ok((&**x, dim, move |k: i64| (if k < 0 { k + cells } else { k }).clamp(0, cells) as usize))
     }
 
-    /// Which cells each result has, for one after the other.
     pub(super) fn ranges(&self, op: &str, outs: &[&Tensor]) -> Result<Ranges, Lost> {
         let whole = |a: &str| self.call.arg(a).whole();
         let (_, dim, at) = self.sliced()?;
@@ -106,7 +105,6 @@ impl Computer<'_> {
         Ok(Ranges { dim, each: each.collect() })
     }
 
-    /// What a `cut` of the system makes of these cells along a dimension.
     fn cut(&self, p: &Piece, dim: usize, first: usize, n: usize, keep: bool) -> Vec<Piece> {
         let Some(axis) = self.axis(p, dim as i64).filter(|_| p.sums.is_empty()) else { return vec![] };
         let all = self.program.whole.all().iter().filter(|e| e.op == "cut" && e.reads == [p.of] && e.attrs[0] == axis && e.attrs[2] == format!("from={first}"));
@@ -118,7 +116,6 @@ impl Computer<'_> {
         }).collect()
     }
 
-    /// What a `join` of the system makes of these tensors one after the other along a dimension.
     fn join(&self, parts: &[Vec<Piece>], dim: usize) -> Vec<Piece> {
         let size = |p: &Piece, axis: &str| self.program.axes(p.of).into_iter().find(|(a, _)| *a == axis).map(|a| a.1);
         let all = self.program.whole.all().iter().filter(|e| e.op == "join" && e.reads.len() == parts.len());

@@ -9,7 +9,6 @@
 use crate::cells::arith::{Budget, largest};
 use crate::cells::{Cell, Cells, indices, is_loose};
 
-/// Which part of a matrix `solve_triangular` reads.
 #[derive(Clone, Copy)]
 pub(crate) struct Triangle {
     pub(crate) upper: bool,
@@ -17,7 +16,6 @@ pub(crate) struct Triangle {
     pub(crate) unit: bool,
 }
 
-/// How a window goes over the input, for each dimension that it goes along.
 pub(crate) struct Window {
     pub(crate) stride: Vec<usize>,
     pub(crate) padding: Vec<usize>,

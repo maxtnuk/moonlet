@@ -15,7 +15,6 @@ use crate::run::{Run, State};
 use crate::run::broadcast::Has;
 use crate::system::chains::Reader;
 
-/// What a rank brings to a `scatter`.
 pub(super) struct Scatter {
     /// Who has the pieces, by its number in the group.
     number: usize,
@@ -52,7 +51,7 @@ impl Run<'_> {
         Scatter { number, parts: sent.into_iter().map(part).collect() }
     }
 
-    /// All ranks came to a `scatter`. `false` if it does not hand out pieces of an input.
+    /// `false` if this hands out something else than pieces of an input.
     pub(super) fn meet_scatter(&mut self, calls: &[(usize, usize)], places: &[String]) -> bool {
         let of = |(r, k): &(usize, usize)| &self.ranks[*r].started[*k];
         let Some(all) = calls.iter().map(|c| of(c).scatter.as_ref()).collect::<Option<Vec<&Scatter>>>() else { return false };
