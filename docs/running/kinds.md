@@ -26,6 +26,17 @@ device 1 chip chip:1 runs p0
 device 2 cpu cpu:0 runs p1
 ```
 
+[The page of the plan](../plan/page.md) shows both programs and what moves between them:
+
+```console
+$ moonlet show examples/prep-2-chips.system.moonlet --html kinds.html
+kinds.html: open it in a browser
+```
+
+<!-- page: kinds.html at step 2 -->
+
+The chips wait until `pcie:mv1` has brought `x` at **step 2**, and multiply at **step 3**: `chip:m1`.
+
 `run` and `build` work as before, with one process per device of either kind. The inputs of a program are in a folder with its name, `inputs/prep/raw.npy`.
 
 To execute one kind with something else than the built-in CPU backend, name a program for it. `./my-device` stands for one that you [write yourself](../extending/backend.md):

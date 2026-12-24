@@ -26,6 +26,24 @@ All values together can fit although one device has more than its part, which is
 note ME4  core:cp3 (line 14): this line needs 2080 bytes of dram on device 1 (chip:0 core:1), but each of the 4 devices that share it has a part of 2 KiB: x 1040 bytes, y 1040 bytes; all values together fit
 ```
 
+## What is where
+
+[The page of a plan](page.md) draws each memory by itself:
+
+```console
+$ moonlet show examples/matmul-4-cores.system.moonlet --html memories.html
+memories.html: open it in a browser
+```
+
+<!-- page: memories.html at step 3 -->
+
+- **dram** stands once above the cores, because they share it. Each **scratch** is in the card of its core.
+- **step 3**: `core:cp1` copies `x` to every scratch. A solid line with a box is a copy from one memory to another. A dotted line is communication.
+- **step 5**: `core:m1` reads and makes only what is in the scratch, and this is when most is there: 416 of 512 KiB. The red mark is that most, and the small picture below has every step.
+- **step 7**: `noc:ar1` adds the four parts, in the dram.
+
+The bytes are those of `check --memory`. The small picture says how much is there, and not at which address.
+
 ## Lines that overlap
 
 ME4 is about lines that are done one after the other. With [`moonlet run --overlap`](../commands/run.md), values stay longer: what a slow message reads is still there while the lines after it are computed. So every device counts once more before it starts, and stops if it needs more than its part of a memory:

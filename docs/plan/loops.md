@@ -25,6 +25,16 @@ examples/matmul-4-cores-rounds.system.moonlet: 8 instructions, 0 violations, 0 n
 {"files": 1, "instrs": 8, "parse_errors": 0, "differ": 0, "violations": {"n": 0, "rules": {}}, "notes": {"n": 0, "rules": {}}}
 ```
 
-`moonlet show` has the lines of one round between two rules. `tok:64(256)` is the piece of a round, and `h:128(512)` that of a core.
+`moonlet show` has the lines of one round between two rules. `tok:64(256)` is the piece of a round, and `h:128(512)` that of a core. On [the page of the plan](page.md), every round is there, with the colour of its piece:
+
+```console
+$ moonlet show examples/matmul-4-cores-rounds.system.moonlet --html scratch-rounds.html
+scratch-rounds.html: open it in a browser
+```
+
+<!-- page: scratch-rounds.html at step 5 -->
+
+- **step 5** and **step 8** are `core:m1` in the first two rounds. Both have the same amount in the scratch: a round uses the room of the one before, and only `W.s` stays.
+- **step 9**: `core:cp3` copies the piece of the second round to the dram, where the result grows with every round.
 
 Such a file can be written by hand and checked. `moonlet run` and `same` do the rounds one after the other ([more](../running/memories.md#loops-over-pieces-and-tokens)). `moonlet compile` does not write one like this yet, but for the tools a loop with [a value for each token](../placements/loops.md#over-tokens) is of the same kind. The rules are in [SPEC 1.7](../../SPEC.md#17-loops-provisional).
