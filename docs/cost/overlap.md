@@ -53,7 +53,6 @@ Lanes take their lines in the order of the file. So a line that has to wait stop
 ## What is not in it
 
 - **Putting together the results of the rounds** takes no time here. Written out, `cut` and `join` do.
-
 - **The devices are never late.** The times of the single lines are [estimates](measured.md), and the overlap is counted from them. One plan of 8 parts, in two orders, was run on 4 devices with messages that took a fixed time, and counted from the measured times of its lines. If computing took a fixed time too, 41 % and 93 % was hidden, and 44 % and 94 % counted. If the CPU computed, only 25 % and 64 %, and 44 % and 93 % counted: devices that share a computer drift apart, and wait for the slowest.
 - **Computing and communicating slow each other down** if they use the same memory. Here they do not.
 - **A communication that crosses two kinds of links** is only in the lane of its own kind.

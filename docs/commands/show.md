@@ -88,18 +88,18 @@ The tables are for people, and their layout may change.
 - **Bytes.** `gives` and `holds` are what one device has before and after the line, not the traffic of an algorithm, which [`moonlet-cost`](../cost.md) estimates. `in all` adds up both.
 - **All devices.** Devices with the same program share a column. Two rows without a common communication between them say nothing about which comes first.
 - **Layers.** Lines that differ only in the number of the layer are shown once, with the bytes of the first round. A line below says if later rounds differ.
-- **Loops over pieces** ([SPEC 1.7](../../SPEC.md#17-loops-provisional)) are shown once, between two rules, with the bytes of round 0. *Another piece in every round of i* marks what `/i` cuts. The number of steps and `in all` count every round. If such a loop is repeated for every layer, each one is shown by itself.
+- **Loops over pieces** ([SPEC 1.7](../../SPEC.md#17-loops-provisional)) are shown once, between two rules, with the bytes of round 0, or the most of all if [rounds overlap](../placements/loops.md#rounds-that-overlap). *Another piece in every round of i* marks what `/i` cuts. The number of steps and `in all` count every round. If such a loop is repeated for every layer, each one is shown by itself.
 - **Width.** Long names are cut to fit, and shapes never.
 
 ## Why a line is there
 
-The instruction is written as in the file, `bus:ar1`. If that is not enough, more comes with it: the program, `train/nvswitch:ar1`; the round of a loop over layers, `nvswitch:ar1@3`; or the loop over pieces, `lp2/nvswitch:ar1`.
+The instruction is written as in the file, `bus:ar1`. If that is not enough, add the program, `train/nvswitch:ar1`; the round of a loop over layers, `nvswitch:ar1@3`; or the loop over pieces, `lp2/nvswitch:ar1`.
 
 - **Where the answer is from.** Only the types, the rules of the instructions, and which line reads which value. No instruction is known by its name.
 - **state.** `+core`: each core has a part of a sum. `tok:8/board`: each board has a piece of the axis. For `send`: which devices have the value.
 - **made by.** The lines that sum over a split axis, those that keep it, and those where it was split.
 - **needed by.** The lines that need the complete sum or the whole axis, and the result. A reader that needs less is named too. That a returned value is whole is a fact about the file and not a rule.
 - **Loops over pieces** ([SPEC 1.7](../../SPEC.md#17-loops-provisional)). *state* names the pieces of a device and those of a round, and only the first can be a reason to communicate.
-- **begins at,** only with `--from`: the line of the placement that asked for the split. If the placement does not divide that input like this, the answer is `no line`. If the placement divides any input in another way than the file, or if it cannot be told whether the models agree, there is a warning. Another model or other devices are refused.
-- **For `send` and `move`,** only the lines next to them are named. The line `ffn → (chip·node)`, which only numbers the pieces, is not mentioned.
+- **begins at,** only with `--from`: the line of the placement that asked for the split. If the placement does not divide that input like this, the answer is `no line`. There is a warning if it divides any input in another way than the file, or if the models may differ. Another model or other devices are refused.
+- **For `send` and `move`,** only the lines next to them are named. `ffn → (chip·node)`, which only numbers the pieces, is not.
 - **Refused,** with the reason and exit code 1: a file with violations, `broadcast`, `scatter`, and lines that do not communicate.

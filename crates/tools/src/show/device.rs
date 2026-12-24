@@ -1,7 +1,7 @@
 //! One device: a line for every step.
 
 use super::fold::Fold;
-use super::row::{rounds, Device, Inside, Row};
+use super::row::{at_once, rounds, Device, Inside, Row};
 use crate::text::{at, listed, ranges, size, sizes, some, value, wrap, Between, Column, Table};
 use super::{fullest, name, Moments, Shown, NAMED};
 use crate::error::Error;
@@ -59,17 +59,26 @@ impl Loops<'_> {
         let Some((rounds, body)) = rounds(p) else { return Ok(()) };
         let device = self.device;
         device.round(p, around, |inside| {
-            for text in inside.passes(&p.instr) {
+            let overlap = at_once(rounds).map(|n| format!("{n}: a round can begin before the ones before it are over"));
+            for text in inside.passes(&p.instr).into_iter().chain(overlap) {
                 self.between(Between::Under(text));
             }
-            let (first, steps) = self.moments.of(path);
-            let held = |m: usize, k: usize| &self.uses[m].bytes[first + k * steps..first + (k + 1) * steps];
-            let alike = (0..self.uses.len()).all(|m| (1..rounds.count).all(|k| held(m, k) == held(m, 0)));
-            let bytes = if alike { "the same bytes each time" } else { "with the bytes of round 0" };
+            let steps = self.moments.steps(path);
+            // for every round, what is in each memory at its steps
+            let held: Vec<Vec<Vec<u64>>> = (0..rounds.count).map(|k| {
+                let steps = self.moments.shown(path, Some(k));
+                self.uses.iter().map(|u| steps.iter().map(|s| u.bytes[*s]).collect()).collect()
+            }).collect();
+            let alike = held.iter().all(|h| *h == held[0]);
+            let bytes = match rounds.ahead {
+                _ if alike => "the same bytes each time",
+                0 => "with the bytes of round 0",
+                _ => "with the most bytes of all rounds",
+            };
             for (m, head) in self.heads.iter().enumerate() {
                 let mut all: Vec<(u64, Vec<usize>)> = vec![];
-                for k in 0..rounds.count {
-                    let most = held(m, k).iter().copied().max().unwrap_or(0);
+                for (k, held) in held.iter().enumerate() {
+                    let most = held[m].iter().copied().max().unwrap_or(0);
                     match all.iter_mut().find(|a| a.0 == most) {
                         Some((_, rounds)) => rounds.push(k),
                         None => all.push((most, vec![k])),
@@ -82,7 +91,8 @@ impl Loops<'_> {
                 }
             }
             let title = format!("{} = 0..{}", rounds.name, rounds.count - 1);
-            self.between(Between::Rule(format!("{title}: {} {} times, {bytes}", if steps == 1 { "this step".to_string() } else { format!("these {steps} steps") }, rounds.count)));
+            let steps = if steps == 1 { "this step".to_string() } else { format!("these {steps} steps") };
+            self.between(Between::Rule(format!("{title}: {steps} {} times, {bytes}", rounds.count)));
 
             let mut makers = makers.clone();
             if let Kind::Loop { carry, .. } = p.instr.op.kind() {
@@ -92,7 +102,10 @@ impl Loops<'_> {
             for (n, l) in body.lines.iter().enumerate() {
                 let path = [path, &[l.at_in(path[0].section.as_ref())]].concat();
                 let row = device.inner(l, inside)?;
-                let held = (!is_loop(l)).then(|| self.uses.iter().map(|u| u.bytes[self.moments.of(&path).0]).collect());
+                let held = (!is_loop(l)).then(|| {
+                    let steps = self.moments.shown(&path, None);
+                    self.uses.iter().map(|u| steps.iter().map(|s| u.bytes[*s]).max().unwrap_or(0)).collect()
+                });
                 let from = l.instr.reads().into_iter().filter_map(|v| makers.get(v).cloned()).collect::<Vec<_>>().join(" ");
                 self.rows.extend(Cells::of(&row, format!("{}{}", "  ".repeat(path.len() - 1), l.instr.id), from, None, held));
                 for text in row.under(device.line.device) {
@@ -132,7 +145,7 @@ impl Shown {
         let filled = self.filled(d.program)?;
         let uses = filled.of(d.local);
         let moments = Moments::new(&filled);
-        let held = |k: usize| uses.iter().map(|u| u.bytes[moments.of(&[steps[k].id()]).0]).collect::<Vec<_>>();
+        let held = |k: usize| uses.iter().map(|u| u.bytes[moments.first(&[steps[k].id()])]).collect::<Vec<_>>();
         let heads: Vec<String> = uses.iter().map(|u| match (u.memory, u.devices) {
             (None, _) => "held".to_string(),
             (Some(m), 1) => m.name.to_string(),

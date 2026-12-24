@@ -13,6 +13,11 @@ pub fn rounds(p: &Placed) -> Option<(&Rounds, &Body)> {
     if let Kind::Loop { rounds, .. } = p.instr.op.kind() { Some((rounds, p.instr.bodies.first()?)) } else { None }
 }
 
+/// How many rounds can be begun and not over, if that is more than one.
+pub fn at_once(rounds: &Rounds) -> Option<String> {
+    (rounds.ahead > 0).then(|| format!("up to {} rounds at once", rounds.ahead + 1))
+}
+
 /// A device of the run and its program.
 pub struct Device<'a> {
     pub line: &'a DeviceLine,

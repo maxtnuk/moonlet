@@ -269,9 +269,6 @@ pub enum FilledError {
     Group(#[from] GroupError),
     #[error("{at}: {reason}")]
     Line { at: Box<InstrRef>, reason: String },
-    /// The rounds overlap, so no step has only one line.
-    #[error("{at}: the rounds of this loop overlap, and what is there during every line can only be told if they do not. Leave out ahead=")]
-    Ahead { at: Box<InstrRef> },
 }
 
 impl AttrKind {
