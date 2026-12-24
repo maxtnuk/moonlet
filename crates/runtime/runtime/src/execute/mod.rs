@@ -2,6 +2,7 @@
 //!
 //! - `checks`: what can be known before
 //! - `ready`: [`Ready`], one run, line by line. `line`, `rounds` and `uses` say what a line is, what it sees in a loop, and which values it is the last to read
+//! - `talk`: what one line sends and receives
 //! - `steps`: [`Steps`], one run after the other
 //! - `watch`: [`Watch`], which is told about every line
 
@@ -10,6 +11,7 @@ mod line;
 mod ready;
 mod rounds;
 mod steps;
+mod talk;
 mod uses;
 mod watch;
 

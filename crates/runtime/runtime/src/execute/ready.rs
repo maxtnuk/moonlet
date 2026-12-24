@@ -1,14 +1,15 @@
 //! Executes a device program, one line after the other.
 
-use super::line::{moved, Line};
+use super::line::Line;
 use super::rounds::{joined, Around, Round};
 use super::steps::carried as stays_here;
+use super::talk::{round, Talk};
 use super::uses::last_uses_inside;
 use super::Watch;
 use crate::store::{Held, Memories};
-use crate::{block, whole_shape, Block, Call, Compute, Device, Error, Format, Inputs, Meeting, PlaceError, Reason, Share, Tensor, Transport};
+use crate::{block, whole_shape, Block, Compute, Device, Error, Format, Inputs, PlaceError, Reason, Share, Tensor, Transport};
 use moonlet::ops::Kind;
-use moonlet::{at_entry, without_entry, Instr, Type, Value, ValueName};
+use moonlet::{at_entry, without_entry, Instr, Value, ValueName};
 use moonlet_split::{DeviceProgram, Values};
 use std::path::Path;
 
@@ -119,20 +120,8 @@ impl<'a> Ready<'a> {
     /// The values that a line makes on this device: an empty list for the sending side of a `send`, and `None` if they are among the `held` ones
     /// already. `done` says whether nobody needs a value after this line.
     fn line(&self, line: &Line<'a>, around: Around, done: &dyn Fn(&ValueName) -> bool, held: &mut Held<'a>, transport: &mut dyn Transport) -> Result<Option<Vec<Tensor>>, Reason> {
-        let i = line.instr;
-        let (op, out, machine) = (&i.op, &i.out, around.machine);
-        let form = |ty: &'a Type| -> Result<Format<'a>, Error> { Ok(Format::on(self.backend, ty)?) };
-        let results = |made: Vec<Tensor>| -> Result<Option<Vec<Tensor>>, Reason> {
-            if made.len() != op.results() {
-                return Err(Error::Results { found: made.len(), expected: op.results() }.into());
-            }
-            // the only place where computed numbers are rounded, besides the sums of a loop
-            i.outs().zip(made).map(|(o, x)| Ok(form(&o.ty)?.round(x)?)).collect::<Result<Vec<_>, Reason>>().map(Some)
-        };
-        let group = line.group(self, around.values)?.unwrap_or_default();
-        let id = around.name(&line.id);
-        let call = Call { id: &id, group: &group, device: self.device, format: form(&out.ty)? };
-        match op.kind() {
+        let (i, machine) = (line.instr, around.machine);
+        match i.op.kind() {
             Kind::Load { source, .. } => {
                 let read = i.loaded().expect("it is a load").in_rounds(|name| Round::number(around.rounds, name));
                 let entry = read.numbers().ok_or(Error::NoRounds)?;
@@ -140,9 +129,10 @@ impl<'a> Ready<'a> {
                 let source = Round::source(source, around.rounds);
                 // in a loop there is no step
                 let padded = self.program.steps.iter().position(|s| std::ptr::eq(&s.placed.instr, i)).map(|k| self.padded(k)).transpose()?.flatten();
-                let x = self.inputs.read(&self.program.input_name(&source), (&whole_shape(&read.ty)?, padded.as_deref()), &block, &call.format)?;
+                let format = Format::on(self.backend, &i.out.ty)?;
+                let x = self.inputs.read(&self.program.input_name(&source), (&whole_shape(&read.ty)?, padded.as_deref()), &block, &format)?;
                 let shape = without_entry(x.shape(), &entry);
-                Ok(x.reshaped(shape))
+                Ok(Some(vec![x.reshaped(shape)]))
             }
             Kind::Compute => {
                 let c = Compute::line(machine, line.id.clone(), i, self.program.local(self.device)?, |v| around.values.get(v))?;
@@ -154,32 +144,12 @@ impl<'a> Ready<'a> {
                 let inputs = c.inputs.iter().map(|v| value(&v.name)).collect::<Result<Vec<_>, _>>()?;
                 // the backend may write over the cells of a value that nobody has any more
                 all.retain(|v, _| !(done(v) && c.inputs.iter().any(|x| x.name == **v)));
-                return results(backend.run_over(&c, inputs)?);
+                let formats = i.outs().map(|o| Format::on(self.backend, &o.ty)).collect::<Result<Vec<_>, _>>()?;
+                round(backend.run_over(&c, inputs)?, &formats).map(Some)
             }
-            Kind::Collective(_) => {
-                let m = Meeting::new(self.program, machine, around.values, i, (&id, &group, self.device), self.backend)?;
-                let inputs = op.inputs().into_iter().map(|v| held.get(v)).collect::<Result<Vec<_>, _>>()?;
-                return results(self.backend.exchange(op)?.run(&m, &inputs.iter().collect::<Vec<_>>(), transport)?);
-            }
-            Kind::Loop { .. } => return self.rounds(i, around, done, held, transport).map(|()| None),
-            Kind::Send { .. } if line.receives() => transport.recv(&call, &machine.local_shape(&out.ty)?),
-            Kind::Send { x, .. } => return transport.send(&call, &held.get(x)?).map(|_| Some(vec![])),
-            Kind::Move { .. } if line.receives() => {
-                let call = Call { group: &[group[0], self.device], ..call };
-                transport.recv(&call, &machine.local_shape(&out.ty)?)
-            }
-            Kind::Move { x, .. } => {
-                let x = held.get(x)?;
-                let step = line.step.ok_or(Error::NotCommunication)?;
-                // neighbours that get the same block get the same message
-                for same in moved(self.program, step, self.device)?.chunk_by(|a, b| a.1 == b.1) {
-                    let to: Vec<_> = same.iter().map(|(d, _)| *d).collect();
-                    transport.send_all(&call, &to, &x.part(&same[0].1))?;
-                }
-                return Ok(Some(vec![]));
-            }
+            Kind::Loop { .. } => self.rounds(i, around, done, held, transport).map(|()| None),
+            _ => Talk::new(self, line, around)?.run(&mut |v| held.get(v), transport).map(Some),
         }
-        .map(|x| Some(vec![x]))
     }
 
     /// Does the lines of a loop once for every round.
@@ -236,8 +206,7 @@ impl<'a> Ready<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Unsupported;
-    use crate::Kernels;
+    use crate::{Call, Kernels, Unsupported};
     use moonlet::Name;
     use test_case::test_case;
 
