@@ -141,6 +141,8 @@ function build() {
     const w = card.box.clientWidth - 18, h = arranged(c, card, w);
     card.svg.setAttribute('width', w); card.svg.setAttribute('height', h); card.svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
   }
+  const columns = new Set(scene.cards.map(card => card.box.getBoundingClientRect().left));
+  box.classList.toggle('stacked', scene.cards.length > 1 && columns.size === 1);
 }
 
 function layout() { build(); moment(); }

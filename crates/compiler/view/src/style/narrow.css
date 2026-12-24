@@ -5,8 +5,10 @@
   section { padding: 10px; }
   #below, #below.many, .plan { grid-template-columns: minmax(0, 1fr); }
   .details { position: static; max-height: none; }
-  /* the devices stand below each other here, and arrows would run through all of them */
-  .cards .over { display: none; }
   nav { position: static; }
+  /* all devices stand below each other, as on a phone, and the arrows would run through all of them */
+  .cards.stacked .over { display: none; }
+  /* two nodes next to each other in a document, so that what runs between them can be seen */
+  .cards .inside.boxes { grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); }
 }
 @media (forced-colors: active) { svg .bar { stroke: CanvasText; } }
