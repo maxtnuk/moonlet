@@ -9,42 +9,59 @@ This is a module, from [`mlp.py`](../../examples/llama-mlp/mlp.py):
 
 and the same as a model:
 
-```console
-$ cat examples/llama-mlp/mlp.logical.moonlet
-mlp(x : {tok:6, hidden:4}, gate : {ffn:16, hidden}, up : {ffn, hidden}, down : {hidden, ffn}):
-  wide = silu(x *[hidden] gate) * (x *[hidden] up)
-  y = wide *[ffn] down
-  return y
+```python
+# nn.Linear keeps its weight as {out, in}, so gate is {ffn, hidden}
+def mlp[tok, hidden, ffn](
+    x: {tok, hidden},
+    gate: {ffn, hidden},
+    up: {ffn, hidden},
+    down: {hidden, ffn},
+) -> {tok, hidden}:
+    wide = silu(dot(x, gate, over=hidden)) * dot(x, up, over=hidden)
+    return dot(wide, down, over=ffn)
 ```
 
-Is it really the same? A file says which weight is which input, [`translated.py`](../../examples/llama-mlp/translated.py):
+- **Weights are inputs,** like `x`. The model has no layers with weights inside, such as `self.gate_proj`.
+- **`dot(x, gate, over=hidden)`** is what `nn.Linear` computes without a bias.
+
+## Is it really the same?
+
+`mlp.py` made a module with random weights and an input, ran it, and saved the weights, the input and the result as files of NumPy. The model gets the same numbers:
+
+```console
+$ cp crates/frontend/python/examples/pytorch_module.py .
+$ python pytorch_module.py
+the same as the module: True
+with gate and up exchanged: False
+```
+
+This is the part that compares, and [this the whole file](../../crates/frontend/python/examples/pytorch_module.py):
 
 ```python
-def example():
-    return Mlp(), torch.randn(TOK, HIDDEN)
+    # examples/llama-mlp/mlp.py wrote these with PyTorch
+    saved = Path("examples/llama-mlp")
+    names = ("x", "gate", "up", "down")
+    x, gate, up, down = (np.load(saved / f"inputs/{n}.npy") for n in names)
+    expected = np.load(saved / "expected.npy")
 
+    with compile(placement).start(down=down) as devices:
+        y = np.asarray(devices.run(x=x, gate=gate, up=up))
+        print("the same as the module:", np.allclose(y, expected, atol=1e-6))
 
-names = {"gate_proj.weight": "gate", "up_proj.weight": "up", "down_proj.weight": "down"}
+        # a mistake that no shape shows: gate and up exchanged
+        y = np.asarray(devices.run(x=x, gate=up, up=gate))
+        print("with gate and up exchanged:", np.allclose(y, expected, atol=1e-6))
 ```
 
-and a script runs both with the same random numbers:
+The second run gives `gate` and `up` the wrong way round. They have the same shape, so nothing fails, but the result is another one. So the comparison would notice such a mistake in the model.
 
-```bash
-cd examples/llama-mlp
-python ../../skills/pytorch-to-moonlet/scripts/check.py translated.py mlp.logical.moonlet
-```
+The model is already divided over two chips here, with `{"chip": "ffn"}`. The result is that of the whole module.
 
-```text
-seed 0: mlp = result: the same, largest difference 3.0e-08, largest cell 0.438
-  gate and up exchanged: noticed
-seed 0, small numbers: mlp = result: the same, largest difference 7.1e-14, largest cell 2.89e-07
-seed 1: mlp = result: the same, largest difference 8.9e-08, largest cell 0.237
-seed 2: mlp = result: the same, largest difference 3.0e-08, largest cell 0.28
-the same as the module, for 3 seeds
-```
+## With your own module
 
-It exchanges `gate` and `up`, which have the same shape, to see that such a mistake would be noticed. The small numbers show a wrong `eps`.
+- **Build it small, with random weights.** No checkpoint is needed. This also works for a module of a library, such as a layer of a Hugging Face model.
+- **Give the tensors to `start` and `run`** as arrays of NumPy: `gate=module.gate_proj.weight.detach().numpy()`.
+- **Compare several inputs, also small numbers.** A wrong `eps` shows only there. A [script](../../skills/pytorch-to-moonlet/SKILL.md) does this for you, and exchanges all inputs of the same shape. It needs PyTorch, and reads the model from the file that `model.save` writes.
+- The [list of operations](../../skills/pytorch-to-moonlet/operations.md) has PyTorch and the same as the text of a model, in pairs. [All operations in Python](../python/operations.md) has their names in Python.
 
-- You need `moonlet`, PyTorch and NumPy. A module of a library, such as a layer of a Hugging Face model, works in the same way: build it small, with random weights. No checkpoint is needed.
-- The [list of operations](../../skills/pytorch-to-moonlet/operations.md) has PyTorch and the same as a model, in pairs. The [skill](../../skills/pytorch-to-moonlet/SKILL.md) around it is for an agent that does the translation.
-- Next: [divide the model, and check your program for two devices](../pytorch.md).
+Next: [find a sum that a PyTorch program forgot](missing-all-reduce.md), or [check your own program for two devices](../pytorch.md).
