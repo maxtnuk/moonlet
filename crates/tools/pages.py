@@ -80,11 +80,18 @@ SCRIPT = """<script>
 
 def commands(text):
     """What the document types into its shell, up to its last page: what comes after it can take long, as `cargo build` does."""
-    lines = [line for block in CONSOLE.findall(text) for line in block.splitlines()]
-    # a command, with the lines after it that belong to it
-    typed = "\n".join(line for line in lines if line.startswith(("$ ", "> "))).removeprefix("$ ").split("\n$ ")
+    typed, output = [], False
+    for line in (line for block in CONSOLE.findall(text) for line in block.splitlines()):
+        if line.startswith("$ "):
+            typed.append(line[2:])
+            output = False
+        elif line.startswith("> ") and not output:
+            typed[-1] += "\n" + line[2:]
+        else:
+            # after it, `> ` is what a command such as `diff` prints
+            output = True
     last = max((n for n, command in enumerate(typed) if " --html " in command), default=-1)
-    return "\n".join(typed[: last + 1]).replace("\n> ", "\n")
+    return "\n".join(typed[: last + 1])
 
 
 def made(text, names, moonlet):

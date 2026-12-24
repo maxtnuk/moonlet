@@ -39,6 +39,19 @@ nvswitch:ar1  all_reduce mlp.p → mlp  among chip, over nvswitch
   needed by  the result mlp must be the complete sum
 ```
 
-`ffn` is divided, and the last product sums over it. So each chip has only a part of the sum.
+`ffn` is divided, and the last product sums over it. So each chip has only a part of the sum:
+
+```console
+$ moonlet show plan.system.moonlet --html missing.html --from . --topo two-chips --place two-chips
+.: model mlp, topology two-chips, placement two-chips
+missing.html: open it in a browser
+```
+
+<!-- page: missing.html at step 5 -->
+
+- **step 5**: `chip:m3` makes `mlp.p`. This is what the program returned.
+- **step 6**: `nvswitch:ar1` is the step that no rank did. A click on `mlp` says why it is there.
+
+The logs [as a page](../pytorch.md#what-happens) end after step 5.
 
 The way from your own code to this answer is in [Check a PyTorch layer, step by step](../pytorch.md).

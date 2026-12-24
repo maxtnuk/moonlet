@@ -36,6 +36,19 @@ ag5      all_gather y  hidden:8, gives 16, holds 32  among 0 1
 in all   nvswitch ×5, gives 88, makes 176
 ```
 
+Both on one page:
+
+```console
+$ moonlet show heads.system.moonlet gathered.system.moonlet --html linear.html
+linear.html: open it in a browser
+```
+
+<!-- page: linear.html at step 5 -->
+
+- **step 5**: `chip:e1` reads `k`, half of the heads, in the first plan. In the second one, each chip has `k.whole1`, all four heads, and computes the same as the other one.
+- **step 17**: `chip:e12` makes `S.new`. Each chip keeps half of it in the first plan, and all in the second one.
+- **step 20**: the last sum, `nvswitch:ar1`, is all that the first plan sends.
+
 Both give the same values:
 
 ```console

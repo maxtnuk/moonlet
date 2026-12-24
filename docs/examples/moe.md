@@ -29,6 +29,17 @@ ar1      all_reduce all  tok:6 hidden:8, 192  among 0 1
 ar1      all_reduce chosen  tok:6 hidden:8, 192  among 0 1
 ```
 
+```console
+$ moonlet show all.system.moonlet --html moe.html
+moe.html: open it in a browser
+```
+
+<!-- page: moe.html at step 8 -->
+
+- **step 4**: `chip:e2` ends `wide`, for all 6 tokens and the 4 experts of the chip.
+- **step 8**: `chip:e5` multiplies it by the `shares`. Most of them are 0, and that work was for nothing.
+- **step 10**: `nvswitch:ar1` adds what the experts of the two chips gave.
+
 What differs is the work. `all` computes 6 × 4 = 24 pairs of a token and an expert on each chip. This is what `chosen` computes:
 
 ```console
