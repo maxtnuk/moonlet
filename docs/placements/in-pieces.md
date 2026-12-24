@@ -47,7 +47,7 @@ The plan is [compared with the model](../commands/compile.md#the-result-is-compa
 
 ## To need less memory
 
-With `--loops`, the pieces are the rounds of a [loop](loops.md), and only one of them is in memory. What is put together after the loop is there as a whole. The communication of a round is over before the next round begins, unless [the rounds overlap](loops.md#rounds-that-overlap).
+With `--loops`, the pieces are the rounds of a [loop](loops.md), and only one of them is in memory. What is put together after the loop is there as a whole. A round is over before the next one begins, unless [they overlap](loops.md#rounds-that-overlap): `time: tok:2 ahead=1`.
 
 ```console
 $ moonlet compile mlp --topo one-node --place in-pieces --loops -o - 2> /dev/null | sed -n '/lp1/,$p'

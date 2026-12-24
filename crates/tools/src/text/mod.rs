@@ -3,6 +3,9 @@
 mod names;
 mod table;
 
+use moonlet_utils::text::SMALL;
+
+pub use moonlet_utils::text::size;
 pub use names::{at, named, value};
 pub use table::{Between, Column, Table};
 
@@ -25,15 +28,6 @@ pub fn spans(all: &[usize]) -> Vec<(usize, usize)> {
         }
     }
     out
-}
-
-/// Numbers below this are easier to read as they are.
-const SMALL: u64 = 10 << 10;
-
-/// Exact: in a larger unit only if that needs no fraction.
-pub fn size(bytes: u64) -> String {
-    let unit = [("GiB", 30), ("MiB", 20), ("KiB", 10)].into_iter().find(|(_, k)| bytes >= SMALL && bytes.is_multiple_of(1 << k));
-    unit.map_or(bytes.to_string(), |(unit, k)| format!("{} {unit}", bytes >> k))
 }
 
 /// The numbers of a column, all in KiB or none.
@@ -109,15 +103,6 @@ mod tests {
     #[test_case(&[0, 1, 4, 5, 6, 9] => "0 1 4-6 9"; "two are not a range")]
     fn numbers(all: &[usize]) -> String {
         ranges(all)
-    }
-
-    #[test_case(2048 => "2048"; "small")]
-    #[test_case(10 << 10 => "10 KiB"; "large enough")]
-    #[test_case((10 << 10) + 1 => "10241"; "never rounded")]
-    #[test_case(1152 << 10 => "1152 KiB"; "not a whole MiB")]
-    #[test_case(16 << 30 => "16 GiB"; "the largest unit")]
-    fn bytes(n: u64) -> String {
-        size(n)
     }
 
     #[test_case(&[0, 2048, 32768] => vec!["0", "2 KiB", "32 KiB"]; "all are whole")]

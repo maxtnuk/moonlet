@@ -2,21 +2,22 @@
 
 use super::Binder;
 use crate::error::Res;
-use crate::placement::{LineKind, TIME};
-use moonlet_logical::{Ident, Pos, MAX_PROBLEMS};
+use crate::placement::{InTurn, LineKind, TIME};
+use moonlet_logical::{Pos, MAX_PROBLEMS};
 
 impl Binder<'_> {
     /// Only checks: the pass `time` reads the line again, because it changes the instructions and not what a device has.
     pub(super) fn time_all(&mut self) {
-        let lines = self.placement.lines.iter().filter_map(|l| if let LineKind::Time { axis, pieces } = &l.kind { Some((axis, *pieces)) } else { None });
-        for (k, (axis, pieces)) in lines.enumerate() {
+        let lines = self.placement.lines.iter().filter_map(|l| if let LineKind::Time(t) = &l.kind { Some(t) } else { None });
+        for (k, t) in lines.enumerate() {
             if self.errors.len() < MAX_PROBLEMS {
-                let _ = if k == 0 { self.time(axis, pieces) } else { self.fail(axis.pos, format!("not supported yet: a second line {TIME}"), "compute only one axis in pieces, one after the other") };
+                let _ = if k == 0 { self.time(t) } else { self.fail(t.axis.pos, format!("not supported yet: a second line {TIME}"), "compute only one axis in pieces, one after the other") };
             }
         }
     }
 
-    fn time(&mut self, axis: &Ident, pieces: usize) -> Res<()> {
+    fn time(&mut self, InTurn { axis, pieces, ahead }: &InTurn) -> Res<()> {
+        let pieces = *pieces;
         if pieces == 0 {
             return self.fail(Pos::NONE, format!("a line was built with 0 pieces: {TIME}: {axis}:0"), "");
         }
@@ -30,6 +31,8 @@ impl Binder<'_> {
         }
         if pieces == 1 {
             self.warn(axis.pos, format!("one piece is all of {axis}, so this changes nothing"));
+        } else if let Some(n) = ahead.filter(|n| !(1..pieces).contains(n)) {
+            return self.fail(axis.pos, format!("ahead={n} is not possible: of {pieces} pieces, 1 to {} can begin before another one is over", pieces - 1), "");
         }
         Ok(())
     }

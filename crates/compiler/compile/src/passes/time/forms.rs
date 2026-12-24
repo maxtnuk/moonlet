@@ -48,6 +48,8 @@ pub(super) struct Time<'a> {
     axis: Name,
     pub(super) pieces: usize,
     pub(super) loops: bool,
+    /// How many rounds can begin before one is over. [`Time::new`] leaves it at 0.
+    pub(super) ahead: usize,
     /// The digit of the pieces, which is the name of the loops.
     pub(super) round: Name,
     levels: &'a Levels,
@@ -71,7 +73,7 @@ impl<'a> Time<'a> {
                 }
             }
         }
-        let time = Time { axis, pieces, loops, round: names.round(), levels, leaf: levels.leaf.clone(), every };
+        let time = Time { axis, pieces, loops, ahead: 0, round: names.round(), levels, leaf: levels.leaf.clone(), every };
         for a in types.iter().flat_map(|t| &t.axes).filter(|a| a.name == time.axis) {
             time.room(a, &a.split).map_err(|e| Problem::error(Pos::NONE, e.to_string()).help(e.help()))?;
         }

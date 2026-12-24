@@ -69,6 +69,7 @@ fn the_same_values(model: &str, topology: &str, lines: &str, pieces: &str, sums:
     write("g.topo.moonlet", topology);
     write("once.place.moonlet", &format!("place net on G:\n{lines}\n"));
     write("pieces.place.moonlet", &format!("place net on G:\n{lines}\n  time: {pieces}\n"));
+    write("ahead.place.moonlet", &format!("place net on G:\n{lines}\n  time: {pieces} ahead=1\n"));
     let compile = |place: &str, plan: &str, loops: &[&str]| {
         let plan = dir.join(format!("{plan}.system.moonlet"));
         // a plan of which moonlet same says that it computes something else is not written
@@ -76,15 +77,16 @@ fn the_same_values(model: &str, topology: &str, lines: &str, pieces: &str, sums:
         assert_eq!(code, 0, "{said}");
         // an axis that is put together with another one is not followed in pieces that are written out; on chips that divide it, it is not cut before
         assert_eq!(said.contains("was not compared"), place == "pieces" && loops.is_empty() && model == RESHAPED && !lines.contains("chip: tok"), "{said}");
-        plan
+        (plan, said)
     };
-    let once = compile("once", "once", &[]);
-    for (name, loops) in [("copies", &[][..]), ("rounds", &["--loops"])] {
+    let (once, _) = compile("once", "once", &[]);
+    for (name, place, loops) in [("copies", "pieces", &[][..]), ("rounds", "pieces", &["--loops"]), ("overlapping", "ahead", &["--loops"])] {
         if !loops.is_empty() && lines.contains("chip: tok") && model == RESHAPED {
             continue; // rounds have equal sizes, so this is refused
         }
-        let plan = compile("pieces", name, loops);
+        let (plan, said) = compile(place, name, loops);
         let text = std::fs::read_to_string(&plan).unwrap();
+        assert_eq!(text.contains(" ahead=1"), place == "ahead" && !said.contains("because no round communicates"), "{said}{text}");
         assert!(text.contains(if loops.is_empty() { "_i2" } else { ": loop i:" }) || pieces.ends_with(":2") && text.contains("_i1"), "{text}");
         let (code, said, wrong) = moonlet(&["check", s(&plan)]);
         assert!(code == 0 && said.contains(" 0 violations, 0 notes"), "{said}{wrong}");

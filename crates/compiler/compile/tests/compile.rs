@@ -843,6 +843,36 @@ fn the_order_of_pieces(lines: &str, want: &str) {
     assert!(s.verify().unwrap().violations.is_empty(), "{s}");
 }
 
+const ALONE: &str = "the rounds of t do not overlap, so nothing is computed while a round communicates\nhelp: ";
+const HBM: &str = "memory hbm of chip  dram size=";
+
+/// What is said about the rounds of a loop, and the head of the loop. Without a head, no loops are asked for.
+#[test_case("  chip: w\n  time: t:4\n", "", "loop i:4", "write time: t:4 ahead=1, because a round communicates once"; "one communication")]
+#[test_case("  chip: w, k\n  time: t:4\n", "", "loop i:4", "write time: t:4 ahead=2, because a round communicates 2 times in a row"; "two")]
+#[test_case("  chip: w, k\n  time: t:2\n", "", "loop i:2", "write time: t:2 ahead=1, because a round communicates 2 times in a row, and there are no more pieces"; "fewer pieces than that")]
+#[test_case("  chip: w, k\n  time: t:4\n", "1MiB", "loop i:4", "write time: t:4 ahead=2, because a round communicates 2 times in a row. Then up to 7296 bytes of hbm are used, and not 5248 bytes"; "what it needs")]
+#[test_case("  chip: w, k\n  time: t:4\n", "7KiB", "loop i:4", "write time: t:4 ahead=1, because a round communicates 2 times in a row, and more does not fit into the memory. Then up to 6272 bytes of hbm are used, and not 5248 bytes"; "not enough memory for all")]
+#[test_case("  chip: w, k\n  time: t:4\n", "6KiB", "loop i:4", "there is not enough memory for rounds that overlap. With more pieces, each of them needs less"; "not enough memory")]
+#[test_case("  chip: w\n  time: t:4 ahead=2\n", "", "", "ahead=2 changes nothing, because the pieces are written out\nhelp: only the rounds of a loop need it: moonlet compile --loops"; "written out")]
+#[test_case("  chip: w\n  time: t:4\n", "", "", ""; "written out without ahead")]
+#[test_case("  chip: w, k\n  time: t:4 ahead=2\n", "", "loop i:4 ahead=2", ""; "it is there")]
+#[test_case("  chip: w, k\n  time: t:4 ahead=1\n", "", "loop i:4 ahead=1", ""; "a smaller one is wanted")]
+#[test_case("  time: t:4\n", "", "loop i:4", ""; "no communication")]
+#[test_case("  time: t:4 ahead=1\n", "", "loop i:4", "ahead=1 changes nothing, because no round communicates"; "ahead without communication")]
+fn rounds_that_overlap(lines: &str, memory: &str, head: &str, want: &str) {
+    let memory = if memory.is_empty() { String::new() } else { format!("{HBM}{memory}\n") };
+    let t = topology(&format!("level chip device\nlevel node = chip × 4  nvswitch bw=900\n{memory}"));
+    let lines = lines.replace("chip: w, k", "chip: u.w, d.w, e.k, g.k");
+    let cx = Context { loops: !head.is_empty(), ..Context::new(format!("place f on G:\n{lines}").parse().unwrap(), t) };
+    let model = flat("f(x : {t:128, h:4}, u : {h, w:8}, d : {w, h}, e : {h, k:8}, g : {k, h}):\n  a = silu(x *[h] u) *[w] d\n  return silu(a *[h] e) *[k] g\n");
+    let done = Pipeline::standard().run(&cx, model, None).unwrap();
+    let said: Vec<String> = done.warnings.iter().map(|p| [&p.message].into_iter().cloned().chain(p.help.iter().map(|h| format!("help: {h}"))).collect::<Vec<_>>().join("\n")).collect();
+    let want = if want.starts_with("write") || want.starts_with("there") { format!("{ALONE}{want}") } else { want.to_string() };
+    assert_eq!(said.join("\n"), want);
+    let text = done.ir.to_string();
+    assert!(if head.is_empty() { !text.contains(": loop ") } else { text.contains(&format!(": {head} → ")) }, "{text}");
+}
+
 /// Every reason why there are no pieces, and what to do.
 #[test_case(false, "t:7", "  chip: t\n  time: t:2\n", "the devices pad t, so its pieces cannot be written one by one"; "padding")]
 #[test_case(true, "t:20", "  chip: t\n  time: t:2\n", "a device has 5 of the entries of t, padding included, and rounds of equal size cannot be 2 pieces of them"; "uneven rounds")]

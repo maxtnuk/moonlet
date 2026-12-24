@@ -30,6 +30,8 @@ pub struct Turn {
 /// All rounds of a loop, in one order. Every binary does its lines in this order.
 pub struct Turns<'a> {
     pub all: Vec<Turn>,
+    /// The most communications of one round that wait for each other. With `ahead` as large as this, all of them can be on their way while others compute.
+    pub in_a_row: usize,
     carry: &'a [Carry],
     body: &'a Body,
     made: HashMap<&'a ValueName, usize>,
@@ -54,9 +56,11 @@ impl Placed {
     pub fn turns(&self) -> Option<Turns<'_>> {
         let (Kind::Loop { rounds, carry }, [body]) = (self.instr.op.kind(), &self.instr.bodies[..]) else { return None };
         let made = body.lines.iter().enumerate().flat_map(|(k, p)| p.instr.outs().map(move |o| (&o.name, k))).collect();
-        let mut turns = Turns { all: vec![], carry, body, made };
+        let mut turns = Turns { all: vec![], in_a_row: 0, carry, body, made };
         let order = Lines::in_block(self.binary.as_str(), &body.lines);
-        turns.all = turns.arranged(&order, rounds.count, rounds.ahead);
+        let stage = turns.stages(&order);
+        turns.in_a_row = body.lines.iter().zip(&stage).map(|(p, s)| s + usize::from(!p.communicates().is_empty())).max().unwrap_or(0);
+        turns.all = turns.arranged(&order, &stage, rounds.count, rounds.ahead);
         Some(turns)
     }
 }
@@ -113,9 +117,8 @@ impl<'a> Turns<'a> {
         waits.chain([stages.div_ceil(ahead + 1), 1]).max().unwrap_or(1)
     }
 
-    fn arranged(&self, order: &[usize], rounds: usize, ahead: usize) -> Vec<Turn> {
-        let stage = self.stages(order);
-        let pace = self.pace(&stage, ahead);
+    fn arranged(&self, order: &[usize], stage: &[usize], rounds: usize, ahead: usize) -> Vec<Turn> {
+        let pace = self.pace(stage, ahead);
         let mut keyed: Vec<_> = (0..rounds).flat_map(|r| order.iter().enumerate().map(move |(at, k)| (r, at, *k))).collect();
         if ahead > 0 {
             // in one turn the youngest round first, so that what the others wait for has the most time
@@ -196,6 +199,14 @@ mod tests {
         let mut before: Vec<_> = t.before.iter().map(|b| (all[*b].round, all[*b].line, name(&p, &all[*b]))).collect();
         before.sort_by_key(|(r, k, _)| (*r, k.is_none() && of.starts_with("m1"), *k));
         before.into_iter().map(|b| b.2).collect::<Vec<_>>().join(" ")
+    }
+
+    #[test_case(TWO => 2; "one needs the other")]
+    #[test_case("m1=x ar1=m1 m2=ar1 ar2=m2 m3=ar2" => 2; "a line after them")]
+    #[test_case("m1=x ar1=m1 ar2=m1" => 1; "both need the same line")]
+    #[test_case("m1=x m2=m1" => 0; "none")]
+    fn communications_in_a_row(lines: &str) -> usize {
+        read("i:2", lines, lines.rsplit(' ').next().unwrap().split('=').next().unwrap()).turns().unwrap().in_a_row
     }
 
     #[test_case("s", 0 => "x outside"; "the first value")]
