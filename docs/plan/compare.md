@@ -12,15 +12,19 @@ from mlp import mlp
 from moonlet.model import build
 from moonlet.placement import Placement, compile
 from moonlet.topology import Topology
+from moonlet.view import show
 
 if __name__ == "__main__":
     model = build(mlp, {"tok": 8, "hidden": 4, "ffn": 16})
     cluster = Topology("chip").group("node", 2, "nvswitch", bw=900).group("rack", 2, "ib", bw=50)
     p = Placement(model, cluster, {"node": "tok"})
+    plans = {}
     for axis in ("ffn", "hidden"):
         q = p | {"chip": axis}
-        sent = re.findall(r"(\w+:\w+: all_\w+ \S+)", compile(q).text)
+        plans[axis] = compile(q)
+        sent = re.findall(r"(\w+:\w+: all_\w+ \S+)", plans[axis].text)
         print(f"chip: {axis}", q.shape("p.up"), *sent, sep="\n  ")
+    show(plans, "both.html")
 ```
 
 ```console
@@ -41,31 +45,24 @@ chip: hidden
 
 ## On one page
 
-`moonlet show --html` compiles a folder once for each `--place`:
-
-```console
-$ moonlet show examples/llama-mlp --topo two-chips --place one-chip --place two-chips --html both.html
-examples/llama-mlp: model mlp, topology two-chips, placement one-chip
-examples/llama-mlp: model mlp, topology two-chips, placement two-chips
-both.html: open it in a browser
-```
+`show` of `moonlet.view` gets the plans, each with a name of yours. The last line of the example wrote this page:
 
 <!-- page: both.html at step 6 -->
 
-- **step 1**: `chip:m1` reads all of `gate` in the first plan, where both chips do all of the work. In the second one, each chip reads its half.
-- **step 6**: `nvswitch:ar1` is what the second plan has to do for that.
+- **step 2**: with *hidden*, `nvswitch:ar1` already adds up the parts of `h_gate`.
+- **step 6**: with *ffn*, `nvswitch:ar1` is the first communication, and adds up `mlp.p`.
 
-With `--constants <file>`, it also has [estimated times](times.md). Plans that are written already work too:
+With the speeds of your devices, it also has [estimated times](times.md), and plans that are written already work too:
 
-```bash
-moonlet show a.system.moonlet b.system.moonlet --html both.html --constants my.constants
+```text
+show({"a": Plan.of(Path("a.system.moonlet")), "b": b}, "both.html", hardware=gpu)
 ```
 
 - **A table** has the lines that only one placement has, how long each plan takes, how much of the time its devices compute and wait, what they send, and the most that one of them holds.
 - **The times** have the same 0 and the same scale. A dotted line says how much sooner a plan is done.
 - **What every device has** is shown at the same moment. `Play`, `Step` and the keys move all plans, and a click on a value marks those of the same name in the others.
 
-Several `--topo` compare topologies. With as many `--place`, the first goes with the first.
+The plans can be for several topologies. [`moonlet show --html`](../commands/show.md) makes such a page from files.
 
 ## What the devices wait for
 
@@ -128,6 +125,6 @@ If the next step can work with the halves, [keep the result divided](../placemen
 
 ## Limits
 
-- All plans of a page must read the same tensors and return the same, with the same sizes. Whether they compute the same, [`moonlet same`](../commands/same.md) tells.
+- All plans of a page must read the same tensors and return the same, with the same sizes. Whether they compute the same, [`Plan.same`](../comparing.md) tells.
 - Values are matched by their names, and nothing else.
-- `--times` is for a page with one plan.
+- Measured times are for a page with one plan.

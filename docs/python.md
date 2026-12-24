@@ -54,6 +54,18 @@ A size that [differs from run to run](models/open-sizes.md) gets an upper bound:
 
 `compile(Placement(…))` gives a `Plan`, the same plan that `moonlet compile` writes. It has the `text`, `save(path)`, `warnings`, [`gathers`](placements/gathering.md), `show("mlp.html")` for [a page](plan/page.md), and [`start`](python/run.md) to run it. If it computes something else than the model, which is a mistake of the compiler, `compile` raises `RuntimeError`. `compare=False` leaves [this comparison](commands/compile.md#the-result-is-compared-with-the-model) out.
 
+## What a plan can say
+
+| You want to know | Write | Read |
+|---|---|---|
+| whether a plan that was changed keeps the rules | `plan = Plan.of(Path("changed.system.moonlet"))` | [Check that a plan still computes the same](comparing.md) |
+| whether it still computes what the model says | `plan.same(model)` | [Compare a plan with its model](comparing/model.md) |
+| whether a run in PyTorch did what it says | `plan.follow("logs", inputs="inputs")` | [Check a PyTorch layer, step by step](pytorch.md) |
+| how several plans differ | `show({"a": a, "b": b}, "both.html")` | [Compare placements](plan/compare.md#on-one-page) |
+| what a run did, without a plan | `show("logs", "run.html")` | [See a run without a plan](pytorch/page.md) |
+
+`same` and `follow` give an `Answer`. `print` shows it, and it is true only if it is a proof: `assert plan.same(model)`. `Plan` and `Answer` are in `moonlet.model`, and `show` is in `moonlet.view`.
+
 ## Go on
 
 | You want to | Read |

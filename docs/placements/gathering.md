@@ -1,27 +1,29 @@
 # Values that the compiler gathers
 
-`softmax` needs all of the axis that it goes along. If it is divided, [the compiler](../../crates/compiler/compile/examples/scores/scores.place.moonlet) gathers it, and says so with the bytes. In Python, [`plan.gathers`](../placements.md#if-the-compiler-gathers-something) has these notes, and nothing is printed. `moonlet compile` writes them on standard error:
+`softmax` needs all of the axis that it goes along. If it is divided, the compiler gathers it. [`plan.gathers`](../placements.md#if-the-compiler-gathers-something) says so, with the bytes:
 
-```console,wrap
-$ cp -r crates/compiler/compile/examples placements && cd placements
-$ moonlet compile scores -o scores.system.moonlet
-scores: model scores, topology one-node, placement scores
-scores/scores.logical.moonlet:4:10: note: scores: 'norm = softmax over hidden (x)' cannot read the pieces of x, so hidden is gathered over chip. Each chip receives 96 bytes and holds 192
-  | return softmax(x, over=hidden)
-  |        ^
-  help: to write it in the placement: x → whole
-  in norm, called in line 7: return x + norm(x)
+```python
+def scores[tok, hidden](x: {tok, hidden}) -> {tok, hidden}:
+    return x + softmax(x, over=hidden)
 ```
 
-```console
-$ moonlet show scores.system.moonlet --html gathered.html
-gathered.html: open it in a browser
+```console,wrap
+$ cp crates/frontend/python/examples/{small_mlp,scores}.py .
+$ python -c '
+> from scores import Placement, chips, compile, model
+> plan = compile(Placement(model, chips, {"chip": "hidden"}))
+> print(*plan.gathers)
+> plan.show("gathered.html")'
+scores.py:11:16: note: scores: 'softmax = softmax over hidden (x)' cannot read the pieces of x, so hidden is gathered over chip. Each chip receives 96 bytes and holds 192
+  | return x + softmax(x, over=hidden)
+  |            ^^^^^^^^^^^^^^^^^^^^^^^
+  help: to write it in the placement: "x ->": "whole"
 ```
 
 <!-- page: gathered.html at step 1 -->
 
 - **step 1**: `nvswitch:ag1` gathers `x`. Each chip keeps its own piece of it too.
-- **step 3**: `chip:e2` adds, and reads only a piece of `norm`, because the other operand `x` is divided.
+- **step 3**: `chip:e2` adds, and reads only a piece of `softmax`, because the other operand `x` is divided.
 
 If all that read the value take the same piece of it already, there is a second line that [sends less](../plan/communication/all-to-all.md), and nothing else in the plan changes. For `x + y` with `chip: x.tok, y.h`:
 
@@ -45,18 +47,7 @@ A value is gathered once for all steps that read it in this way, and without its
 
 ## When the compiler stops
 
-If a computation of the model is the reason, the error is in the logical file, with the calls that lead there. The lines of the placement that divide what it reads come after that:
-
-```console,wrap
-$ moonlet compile heads -o -
-heads: model heads, topology one-node, placement heads
-heads/heads.logical.moonlet:4:10: heads: the placement does not fit flatten: hd is split, but head counts more and is not split into single cells, so a device would have several separate runs of cells, in 'joined = flatten x {head, hd → hidden}'
-  | return flatten(x, head, hd -> hidden)
-  |        ^
-  help: divide head instead of hd
-  in joined, called in line 7: return silu(joined(x))
-  divided in heads/heads.place.moonlet:2: chip: hd
-```
+Then the error names the step in your Python file, and the line of the placement that divides what it reads. [Check a placement](mistakes.md) has an example, with two axes that `flatten` puts together.
 
 It stops instead of gathering
 

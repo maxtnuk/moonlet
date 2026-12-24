@@ -32,13 +32,19 @@ In which order something is added up or gathered, and in which stages, comes fro
 
 `rmsnorm` over a divided axis, in its parts:
 
+```python
+def f[tok, h](x: {tok, h}) -> {tok, h}:
+    return rmsnorm(x, over=h)
+
+
+if __name__ == "__main__":
+    model = build(f, {"tok": 8, "h": 4})
+    compile(Placement(model, chips, {"chip": "h"})).show("norm.html")
+```
+
 ```console
-$ mkdir norm && cp examples/small-mlp/two-chips.topo.moonlet norm
-$ printf 'f(x : {tok:8, h:4}):\n  return rmsnorm(x, over=h)\n' > norm/norm.logical.moonlet
-$ printf 'place f on G:\n  chip: h\n' > norm/norm.place.moonlet
-$ moonlet show norm --html norm.html
-norm: model norm, topology two-chips, placement norm
-norm.html: open it in a browser
+$ cp crates/frontend/python/examples/{small_mlp,norm}.py .
+$ python norm.py
 ```
 
 <!-- page: norm.html at step 1 -->

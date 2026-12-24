@@ -11,6 +11,8 @@ matches
 
 If the run does something else, the answer names the rank and the line of its source: [an example](../pytorch.md).
 
+In Python, this is [`plan.follow`](../pytorch/answers.md).
+
 It reads all files in the folder that end in `.log`, one from each rank of one run. Rank k is device k of the plan.
 
 ## Options

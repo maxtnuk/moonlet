@@ -9,8 +9,10 @@ program
   nvswitch:sc1: scatter x.w group=chip root=0 axis=tok order=[0 1 2 3] → x : {tok:8/chip, hidden:8} f32  after(chip:ld1)
   chip:e1: silu x[tok/chip, hidden] → y : {tok:8/chip, hidden:8} f32  after(nvswitch:sc1)
   return y
-$ moonlet show examples/scatter-4-chips.system.moonlet --html scatter.html
-scatter.html: open it in a browser
+$ python -c '
+> from pathlib import Path
+> from moonlet.model import Plan
+> Plan.of(Path("examples/scatter-4-chips.system.moonlet")).show("scatter.html")'
 ```
 
 <!-- page: scatter.html -->

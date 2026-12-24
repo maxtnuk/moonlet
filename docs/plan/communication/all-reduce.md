@@ -2,15 +2,15 @@
 
 Every chip has a part of a sum. After it, every chip has the whole sum:
 
+```python
+placement = Placement(model, chips, {"chip": "ffn"})
+```
+
 ```console
-$ cat examples/small-mlp/split-ffn.place.moonlet
-place mlp on G:
-  chip: ffn
-$ moonlet compile examples/small-mlp --topo two-chips --place split-ffn -o all-reduce.system.moonlet
-examples/small-mlp: model mlp, topology two-chips, placement split-ffn
-$ moonlet show all-reduce.system.moonlet --html all-reduce.html --from examples/small-mlp --topo two-chips --place split-ffn
-examples/small-mlp: model mlp, topology two-chips, placement split-ffn
-all-reduce.html: open it in a browser
+$ cp crates/frontend/python/examples/small_mlp.py .
+$ python -c '
+> from small_mlp import compile, placement
+> compile(placement).show("all-reduce.html")'
 ```
 
 <!-- page: all-reduce.html -->
@@ -18,6 +18,6 @@ all-reduce.html: open it in a browser
 - **step 3**, before: `chip:m2` multiplies and sums over the axis `ffn/chip`, of which each chip has only half. So its `mlp.p` is a part of the sum. That is what the striped sheets mean.
 - **step 4**: `nvswitch:ar1` adds the two parts, and `mlp` arrives on both chips. Both parts have the full shape, so a chip sends as much as if it had all of `mlp.p`.
 
-The reason is the line `chip: ffn` of the placement. Click on `mlp`: its details show the parts, the sum and this line.
+The reason is `{"chip": "ffn"}` in the placement. Click on `mlp`: its details show the parts and the sum, and why the line is there.
 
 What a sum over several levels does is in [Rules for the communication](../../placements/communication.md#in-which-order).

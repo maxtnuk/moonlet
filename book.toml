@@ -33,3 +33,4 @@ level = 0
 "/running/alone.html" = "../running/devices.html"
 "/extending/memory-kind.html" = "element-type.html"
 "/extending/backend.html" = "device.html"
+"/comparing/plans.html" = "../commands/same-plans.html"

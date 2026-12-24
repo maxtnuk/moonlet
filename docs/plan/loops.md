@@ -28,8 +28,10 @@ examples/matmul-4-cores-rounds.system.moonlet: 8 instructions, 0 violations, 0 n
 `moonlet show` has the lines of one round between two rules. `tok:64(256)` is the piece of a round, and `h:128(512)` that of a core. On [the page of the plan](page.md), every round is there, with the colour of its piece:
 
 ```console
-$ moonlet show examples/matmul-4-cores-rounds.system.moonlet --html scratch-rounds.html
-scratch-rounds.html: open it in a browser
+$ python -c '
+> from pathlib import Path
+> from moonlet.model import Plan
+> Plan.of(Path("examples/matmul-4-cores-rounds.system.moonlet")).show("scratch-rounds.html")'
 ```
 
 <!-- page: scratch-rounds.html at step 5 -->
