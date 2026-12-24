@@ -371,6 +371,9 @@ impl<'a> Run<'a> {
         let all: Rc<Vec<Rc<Tensor>>> = Rc::new(outs.iter().map(|o| o.0.clone()).collect());
         for (which, ((t, _), known)) in outs.iter().zip(results).enumerate() {
             let state: State = known.into();
+            if let (0, State::Is(_), Some(note)) = (which, &state, call.note(t)) {
+                self.notes.insert(note.into());
+            }
             let node = match &state {
                 State::Is(all) if let Some(p) = all.iter().find(|p| p.sums.is_empty() && p.shape() == t.shape) => Node::Known(p.clone()),
                 _ => Node::Op { rank: r, call: call_.clone(), outs: all.clone(), which, reads: reads.clone() },

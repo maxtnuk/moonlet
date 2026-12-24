@@ -279,7 +279,7 @@ impl Computer<'_> {
             "pow" if *self.call.arg("exponent") == Arg::Number(2.0) => vec![self.elementwise("mul", self.read("self")?, self.read("self")?, outs[0])],
             "pow" if *self.call.arg("exponent") == Arg::Number(0.5) => vec![self.unary("sqrt", outs[0], None)],
             "silu" | "sqrt" | "exp" | "log" | "cos" | "sin" => vec![self.unary(plain, outs[0], None)],
-            "sigmoid" | "softplus" => vec![self.formula(plain, outs[0])],
+            "reciprocal" => vec![self.inverse(outs[0])],
             "softmax" | "_softmax" | "_safe_softmax" => vec![self.unary("softmax", outs[0], Some(whole("dim").ok_or_else(|| self.unknown(""))?))],
             "topk" if *self.call.arg("largest") == Arg::Bool(true) && *self.call.arg("sorted") == Arg::Bool(true) => return self.topk(outs),
             "embedding" => vec![self.lookup("weight", self.call.arg("indices"), 0, outs[0])],
@@ -293,6 +293,11 @@ impl Computer<'_> {
             _ if plain.starts_with("_scaled_dot_product_") && !plain.ends_with("backward") => {
                 let mut all = vec![Err(self.unknown(", of which this is not the first result")); outs.len()];
                 all[0] = self.attention(outs[0]);
+                all
+            }
+            _ if let Some(first) = outs.first().and_then(|o| self.formula(o)) => {
+                let mut all = vec![Err(self.unknown(", of which this is not the first result")); outs.len()];
+                all[0] = first;
                 all
             }
             _ => {

@@ -44,10 +44,47 @@ impl Computer<'_> {
 
     /// Along one dimension. Of a rank that has only a piece of the axis, the result is a part of the sum.
     pub(super) fn sum(&self, out: &Tensor) -> Known {
+        if let Some(found) = self.sums(out) {
+            return Ok(found);
+        }
         let (dim, keep) = self.removed(out)?;
         let all = self.read("self")?;
         let found = self.summed(&all, dim, keep, out);
         if found.is_empty() { Err(self.not_there("sum", &[&all[0]], out, 0)) } else { Ok(found) }
+    }
+
+    /// Along several dimensions: one after the other, in the order that the system has. In a small type PyTorch rounds once.
+    fn sums(&self, out: &Tensor) -> Option<Vec<Piece>> {
+        let x = self.call.arg("self").tensor()?;
+        let n = x.shape.len();
+        // without any it is all of them
+        let mut left: Vec<usize> = match self.call.arg("dim") {
+            Arg::List(dims) => dims.iter().map(|d| Some(d.whole()?.rem_euclid(n as i64) as usize)).collect::<Option<_>>()?,
+            Arg::None => vec![],
+            _ => return None,
+        };
+        if left.is_empty() {
+            left = (0..n).collect();
+        }
+        if left.len() < 2 || x.dtype != out.dtype || !matches!(elem(&out.dtype), "f32" | "f64") {
+            return None;
+        }
+        let mut found = self.known(x).ok()?.into_iter().map(|p| (p, left.clone())).collect::<Vec<_>>();
+        for _ in 0..left.len() {
+            let step = |(p, left): &(Piece, Vec<usize>)| left.iter().flat_map(|d| {
+                let rest: Vec<usize> = left.iter().copied().filter(|k| k != d).collect();
+                self.summed(std::slice::from_ref(p), *d, true, out).into_iter().map(move |p| (p, rest.clone()))
+            }).collect::<Vec<_>>();
+            found = found.iter().flat_map(step).collect();
+        }
+        let keep = *self.call.arg("keepdim") == Arg::Bool(true);
+        let whole = |(mut p, _): (Piece, Vec<usize>)| {
+            let mut k = 0;
+            p.dims.retain(|_| (keep || !left.contains(&k), k += 1).0);
+            p
+        };
+        let found: Vec<Piece> = found.into_iter().map(whole).collect();
+        (!found.is_empty()).then_some(found)
     }
 
     /// The largest cell along one dimension.

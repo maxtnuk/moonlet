@@ -134,6 +134,13 @@ impl Computer<'_> {
                 return Ok(found);
             }
         }
+        if let (true, Ok(parts)) = (new, all.iter().map(|t| self.known(t)).collect::<Result<Vec<_>, _>>()) {
+            let parts: Vec<Vec<Piece>> = parts.iter().map(|x| self.with_one_cell(x, dim)).collect();
+            let found = self.join(&parts, dim);
+            if !found.is_empty() {
+                return Ok(found);
+            }
+        }
         let turned = self.halves_joined(&all, dim, new, out);
         if let Some(Ok(all)) = &turned {
             let known: Vec<Piece> = all.iter().filter(|(_, l)| *l == Linear::X).map(|(p, _)| p.clone()).collect();

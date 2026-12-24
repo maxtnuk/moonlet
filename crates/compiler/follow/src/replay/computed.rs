@@ -1,5 +1,6 @@
 //! What one operation of PyTorch makes, cell by cell.
 
+use std::collections::HashMap;
 use std::rc::Rc;
 use crate::cells::{Cell, Cells, rounded, rounding};
 use crate::cells::arith::{Budget, best, differ, highest, largest, most, softmax, summed};
@@ -20,6 +21,9 @@ impl Replay<'_> {
         let made = computer.computed(outs, which, self.budget).or_else(|| computer.made(out)).or_else(|| {
             let Some(Step::Constant(n)) = computer.constant(out) else { return None };
             Cells::new(&out.shape, |_| (n, rounded(n, rounding(elem(&out.dtype)).unwrap_or(0.0))))
+        }).or_else(|| {
+            let one = |call: &Call, t: &Rc<Tensor>, own: &HashMap<usize, Cells>| self.op(rank, call, std::slice::from_ref(t), 0, &|t| own.get(&t.id).cloned().or_else(|| read(t)));
+            (which == 0).then(|| computer.formula_cells(out, one)).flatten()
         })?;
         (made.shape == out.shape && made.is_known(is_whole(elem(&out.dtype)))).then_some(made)
     }

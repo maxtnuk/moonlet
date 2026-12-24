@@ -324,7 +324,7 @@ mod tests {
     }
 
     /// Norms, of which the system has the formula, and mistakes in them. The last line of the system makes y.
-    #[test_case("sum a[t] over=t → b : {}", "sqrt b[] → y : {}", "linalg_vector_norm(self=%0, ord=2.0, dim=none, keepdim=false, dtype=none)" => "looks equal"; "of all cells")]
+    #[test_case("sum a[t] over=t → b : {}", "sqrt b[] → y : {}", "linalg_vector_norm(self=%0, ord=2.0, dim=none, keepdim=false, dtype=none)" => "matches"; "of all cells")]
     #[test_case("sum a[t] over=t → b : {}", "sqrt b[] → y : {}", "norm(self=%0, p=2, dim=[0], keepdim=false)" => "looks equal"; "by the older name")]
     #[test_case("sum a[t] over=t → b : {}", "sqrt b[] → y : {}", "linalg_vector_norm(self=%0, ord=1, dim=none, keepdim=false, dtype=none)" => "different"; "another order")]
     #[test_case("sum a[t] over=t → b : {}", "sqrt b[] → y : {}", "linalg_vector_norm(self=%0, ord=3, dim=none, keepdim=false, dtype=none)" => "unclear"; "an order that is not known")]

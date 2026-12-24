@@ -20,8 +20,8 @@ from pairs import Model, numbers, pairs, whole
 
 # All others are `matches`.
 KNOWN = {
-    "looks equal": "stack zeros abs_ square one_over rsqrt two_axes normalize at_least equal choose lower recurrence cumsum cummax",
-    "unclear": "copies tanh leaky gelu_tanh largest variance layer_norm soft logsumexp masked gather write"
+    "looks equal": "zeros at_least equal choose lower cumsum cummax",
+    "unclear": "copies leaky largest variance logsumexp gather write"
     " one_hot scatter_add scatter experts flip conv conv_all pool fill",
     "different": "",  # would be a mistake of follow: the values are the same
 }

@@ -78,6 +78,11 @@ impl Tables {
         if p.sums.is_empty() { self.values.get(&p.of)?.piece(p, &p.shape()) } else { None }
     }
 
+    /// Whether it is a table of ones.
+    pub(crate) fn is_one(&self, id: Id) -> bool {
+        self.values.get(&id).is_some_and(|t| t.cells.cells.iter().all(|c| *c == (1.0, 0.0)))
+    }
+
     /// The last cell of a value. It stays the last one in every view.
     pub(crate) fn last(&self, id: Id) -> Option<f64> {
         self.values.get(&id)?.cells.last()
