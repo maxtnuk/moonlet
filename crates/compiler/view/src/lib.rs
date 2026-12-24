@@ -34,7 +34,7 @@ const PAGE: &str = include_str!("page.html");
 const STYLE: &str = include_str!("page.css");
 const SCRIPT: &str = concat!(
     include_str!("shapes.js"), include_str!("shared.js"),
-    "\nfunction view(D, at, plan) {\n", include_str!("page.js"), include_str!("now.js"), "}\n",
+    "\nfunction view(D, at, plan) {\n", include_str!("page.js"), include_str!("waits.js"), include_str!("now.js"), "}\n",
     include_str!("start.js")
 );
 

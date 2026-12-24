@@ -17,13 +17,24 @@ moonlet show a.system.moonlet b.system.moonlet --html both.html --constants my.c
 
 ## What the page shows
 
-- **A table**: the lines that only one placement has, how long each plan takes, how much of the time its devices compute, what they send, and the most that one of them holds.
+- **A table**: the lines that only one placement has, how long each plan takes, how much of the time its devices compute and wait, what they send, and the most that one of them holds.
 - **The times** below each other, from the same 0 and on the same scale. A dotted line says how much sooner a plan is done.
 - **What every device has** in each plan, at the same moment. `Play`, `Step` and the keys move all of them.
 
 A click on a value also marks the values of the same name in the other plans.
 
 Several `--topo` compare topologies. With as many `--place`, the first goes with the first.
+
+## What the devices wait for
+
+This is on the page of a single plan too. It needs the estimate with overlap: in a measured run, the start of a line also has the time of the program itself in it.
+
+| Looks like | Means |
+|---|---|
+| a gap with stripes | the device computes nothing, although it still has something to compute |
+| a frame around a communication, with stripes under a part of it | a device waited for that part; the rest was [hidden behind computing](../cost/overlap.md) |
+
+Below the times is how long the devices wait, with the longest gaps. A click on one of them, or on a gap, says why: which line comes next, what it waits for, and what happened until then. That can be communication, or another device that computes first.
 
 ## Limits
 

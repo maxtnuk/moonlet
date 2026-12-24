@@ -1,7 +1,7 @@
 // All plans together: what is said about all of them, the controls, and the first moment.
 
 DATA.forEach((D, n) => {
-  const at = Object.fromEntries(['title', 'plots', 'notes', 'when', 'cards', 'state', 'details'].map(k => [k, el({ title: 'h2', notes: 'p', when: 'h2', state: 'section', details: 'section' }[k] ?? 'div', { className: k })]));
+  const at = Object.fromEntries(['title', 'plots', 'waits', 'notes', 'when', 'cards', 'state', 'details'].map(k => [k, el({ title: 'h2', notes: 'p', when: 'h2', state: 'section', details: 'section' }[k] ?? 'div', { className: k })]));
   at.each = el('input', { type: 'checkbox' });
   at.title.textContent = NAMES[n];
   at.title.hidden = !MANY;
@@ -10,7 +10,7 @@ DATA.forEach((D, n) => {
   at.details.hidden = true;
   at.state.append(el('div', { className: 'top' }, at.when, el('label', {}, at.each, ' every device by itself')), at.cards);
   at.plan = el('div', { className: 'plan wide' }, at.state, at.details);
-  the('time').append(el('div', { className: 'times' }, at.title, at.plots, at.notes));
+  the('time').append(el('div', { className: 'times' }, at.title, at.plots, at.waits, at.notes));
   the('below').append(at.plan);
   views.push(view(D, at, n));
 });
@@ -35,15 +35,15 @@ function compared() {
   const box = the('compared');
   box.hidden = !MANY;
   if (!MANY) return;
-  const lines = own(), t = el('table'), head = el('tr'), k = T.clock, order = CLOCKS[k].id === 'order', hidden = views.some(v => v.clocks[k].hidden !== null);
-  const all = ['plan', ...(lines ? ['only in its placement'] : []), 'devices', ...(order ? ['steps'] : ['takes', '', 'computing']), ...(hidden ? ['communication hidden'] : []), 'sent by a device', 'most in the memory of one'];
+  const lines = own(), t = el('table'), head = el('tr'), k = T.clock, waits = views[0].waits() !== null, order = CLOCKS[k].id === 'order', hidden = views.some(v => v.clocks[k].hidden !== null);
+  const all = ['plan', ...(lines ? ['only in its placement'] : []), 'devices', ...(order ? ['steps'] : ['takes', '', 'computing']), ...(waits ? ['waiting'] : []), ...(hidden ? ['communication hidden'] : []), 'sent by a device', 'most in the memory of one'];
   head.append(...all.map(h => el('th', {}, h)));
   t.append(head);
   views.forEach((v, n) => {
     const c = v.clocks[k], row = el('tr'), number = x => el('td', { className: 'number' }, x), f = v.figures();
     row.append(el('th', {}, NAMES[n]));
     if (lines) row.append(el('td', {}, ...(lines[n].length ? lines[n].map(l => el('code', {}, l)) : ['nothing'])));
-    row.append(number(`${v.count}`), ...(order ? [number(`${c.total}`)] : [number(time(c, c.total)), el('td', {}, sooner(c)), number(percent(f.busy))]));
+    row.append(number(`${v.count}`), ...(order ? [number(`${c.total}`)] : [number(time(c, c.total)), el('td', {}, sooner(c)), number(percent(f.busy))]), ...(waits ? [number(percent(v.waits()))] : []));
     if (hidden) row.append(number(c.hidden === null ? '' : percent(c.hidden)));
     row.append(number(size(f.sent)), number(size(f.most)));
     t.append(row);
@@ -67,6 +67,7 @@ function legend() {
     box.append(el('span', { className: 'sign' }, svg, `${op}${SAYS[op] ? `: ${SAYS[op]}` : ''}`));
   }
   if (c.overlap) box.append(item('waits', 'computes nothing: waits'));
+  if (c.overlap && c.id === 'estimate') { const i = el('i', { className: 'keeps' }); box.append(el('span', {}, i, 'communication that somebody waits for')); }
   box.append(el('span', {}, 'right: how much of the whole time the lane is busy'));
 }
 

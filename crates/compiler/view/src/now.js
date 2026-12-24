@@ -334,14 +334,20 @@ $('cards').addEventListener('pointermove', ev => {
 });
 $('cards').addEventListener('pointerleave', () => { the('tip').hidden = true; });
 
+/** The part of the time in which the devices wait, or null if this clock does not say it. */
+function waitingPart() {
+  const c = clock();
+  return c.id === 'estimate' && c.overlap ? waits(c).reduce((n, w) => n + (w.b - w.a) * c.rows[w.n].devices.length, 0) / COUNT / c.total : null;
+}
+
 return {
-  plan, clocks, count: COUNT, draw, details, table, moment, figures, busy, shut,
+  plan, clocks, waits: waitingPart, count: COUNT, draw, details, table, moment, figures, busy, shut,
   about: `${COUNT} ${DEVICE}s: ${D.levels.map(l => `${l.count} ${l.name}s`).join(' × ')}. ${D.lines.length} lines`,
   move() { put(); unmarked(); moment(); },
   /** No line is chosen any more. */
   unmark() { S.line = null; },
   /** The times are another clock's. */
-  again() { S.line = null; details(); },
+  again() { S.line = null; S.wait = null; details(); },
   /** The cards have to be made anew. */
   reset() { scene = null; },
 };
