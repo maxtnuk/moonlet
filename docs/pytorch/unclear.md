@@ -1,8 +1,8 @@
 # Reasons for an unclear answer
 
-`moonlet follow` met something that it does not know, and could not compute the result either. That is no mistake of your program for sure. The line below the answer names the first such place.
+`plan.follow` met something that it does not know, and could not compute the result either. That is no mistake of your program for sure. The line below the answer names the first such place.
 
-First try what is in [Read the answer of moonlet follow](answers.md#after-looks-equal-or-unclear).
+First try what is in [Read the answer of a comparison](answers.md#after-looks-equal-or-unclear).
 
 ## When the result cannot be computed
 

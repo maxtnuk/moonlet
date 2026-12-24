@@ -4,7 +4,7 @@ Moonlet is a language for saying **how a model is divided over many devices**, w
 
 You write what the model computes, and which axis goes over which devices, in Python. Moonlet makes a *plan* from this: which piece of each value a device has, and where the devices communicate. A plan can be checked before anything runs, and a program in PyTorch can be checked against it.
 
-![You write three things: the model, the placement and the topology. compile makes one plan from them, for all devices. show draws the plan, start runs it on this computer, and moonlet follow compares a PyTorch program with it.](images/overview.svg)
+![You write three things: the model, the placement and the topology. compile makes one plan from them, for all devices. show draws the plan, start runs it on this computer, and follow compares a PyTorch program with it.](images/overview.svg)
 
 ## In a few lines
 
@@ -26,12 +26,12 @@ chips = Topology("chip").group("node", 2, "nvswitch")
 placement = Placement(model, chips, {"chip": "ffn"})
 ```
 
-`compile(placement)` makes the plan. Here it is compared with what a run in PyTorch did, from the log of two processes:
+`compile(placement)` makes the plan. `plan.follow` compares it with what a run in PyTorch did, from the log of two processes:
 
 ```console
-$ cp examples/llama-mlp/plan.py .
+$ cp -r examples/llama-mlp my-layer && cd my-layer
 $ python plan.py
-$ moonlet follow plan.system.moonlet examples/llama-mlp/logs/no-reduce
+$ python check_run.py logs/no-reduce
 different
   rank 0 1, distributed.py:34: the result is mlp.p, before the ranks added up their parts
   rank 0 1: never does nvswitch:ar1: all_reduce of mlp.p

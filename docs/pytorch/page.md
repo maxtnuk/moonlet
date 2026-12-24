@@ -1,10 +1,11 @@
 # See a run without a plan
 
-`moonlet show --html` draws the logs of a run. It needs no model, no placement and no plan, only the folder that [`Log`](record.md) wrote:
+`show` draws the logs of a run. It needs no model, no placement and no plan, only the folder that [`Log`](record.md) wrote:
 
 ```console
-$ moonlet show examples/followed/twice --html run.html
-run.html: open it in a browser
+$ python -c '
+> from moonlet.view import show
+> show("examples/followed/twice", "run.html")'
 ```
 
 <!-- page: run.html at step 3 -->
@@ -30,7 +31,7 @@ The second line is what this depends on. A click leads to the step, which has a 
 - results that are parts of one sum, which nothing adds up
 - two ranks that say they have the same cells of an input, and wrote others with `cells=True`
 
-**An empty list does not mean that the run is right.** A wrong scale or a missing `silu` looks like any other program. Only [`moonlet follow`](../commands/follow.md) compares a run with what you wanted.
+**An empty list does not mean that the run is right.** A wrong scale or a missing `silu` looks like any other program. Only [`plan.follow`](answers.md) compares a run with what you wanted.
 
 ## Say where the pieces are
 

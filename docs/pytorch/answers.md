@@ -1,29 +1,40 @@
-# Read the answer of moonlet follow
+# Read the answer of a comparison
 
-`moonlet follow` compares the logs of a run with a plan. Its first line is the answer. The lines below it say which ranks, and where in your file, as [in this example](../pytorch.md).
+```text
+answer = plan.follow("logs", inputs="inputs")
+print(answer)
+assert answer
+```
 
-| Answer | What it means | Exit code |
+`plan.follow` compares the logs of a run with a plan. `print` shows the answer in the first line, and below it which ranks, and where in your file, as [in this example](../pytorch.md). `assert` lets only the first of these pass:
+
+| `answer.kind` | What it means | `assert` |
 |---|---|---|
-| `matches` | Each rank computed what the plan says, with the communication of the plan | 0 |
-| `matches, if …` | The same, but on a condition: the numbers of the inputs, or a function that nobody has compared | 1 |
-| `different` | There is evidence that a rank does something else | 1 |
-| `looks equal` | Something is not known, or not done as in the plan. With a few random inputs the results are the same, which is no proof | 1 |
-| `unclear` | It cannot say, and names the reason. Your program can still be right | 1 |
+| `matches` | Each rank computed what the plan says, with the communication of the plan | passes |
+| `matches if` | The same, but on a condition: the numbers of the inputs, or a function that nobody has compared | fails |
+| `different` | There is evidence that a rank does something else | fails |
+| `looks equal` | Something is not known, or not done as in the plan. With a few random inputs the results are the same, which is no proof | fails |
+| `unclear` | It cannot say, and names the reason. Your program can still be right | fails |
 
-The exit code is 2 for wrong usage, or a file that cannot be opened.
+A program can read the same from the `Answer`:
+
+- **`answer.problems`** has what differs or is not known. Each has a `message`, the `ranks`, and as `place` the `file` and `line` of your program, or `None`.
+- **`answer.conditions`** and **`answer.notes`** are tuples of texts.
+
+A folder without logs, or an input that is missing, raises an error instead. The command [`moonlet follow`](../commands/follow.md) gives the same answers in a terminal.
 
 ## After matches with a condition
 
-- **`if the inputs have the cells that …`:** a log alone does not show whether a rank has the right piece of a weight. [`--inputs`](weights.md) compares them.
-- **`if f is what g computes`:** the program said with [`ops=`](function.md) that its function `g` stands for `f`. Compare that function alone. `--inputs` does not change this condition.
+- **`if the inputs have the cells that …`:** a log alone does not show whether a rank has the right piece of a weight. [`inputs=`](weights.md) compares them.
+- **`if f is what g computes`:** the program said with [`ops=`](function.md) that its function `g` stands for `f`. Compare that function alone. `inputs=` does not change this condition.
 
 A `note` is no mistake: it says, for example, that an exchange was done in [another way](exchanges.md#an-exchange-of-another-kind), that there was a [`broadcast`](broadcast.md) more, or that a log does not show in which order a library adds.
 
 ## After different
 
-Look at the first line that is named, and at those before it: the mistake can be some lines earlier. Evidence is a cell of a result that differs, another shape, an exchange that is missing or that the plan does not have, or a wrong number. An operation that the plan does not have is no evidence by itself.
+Look at the first line that is named, and at those before it: the mistake can be some lines earlier. Evidence is a cell of a result that differs, another shape, an exchange that is missing or that the plan does not have, or a wrong number. For a wrong cell of the result, the line is that of the call, and not that of the mistake. An operation that the plan does not have is no evidence by itself.
 
-If your code is right and the plan is not what you meant, change the model or the placement. `moonlet show plan.system.moonlet nvswitch:ar1` says [why a line is there](../plan/why.md).
+If your code is right and the plan is not what you meant, change the model or the placement. On [the page of the plan](../plan/page.md), a click on a value says why a line is there.
 
 ## After looks equal or unclear
 

@@ -1,8 +1,11 @@
 """A matrix product and a bias on two chips, and the mistake of adding the bias on each."""
 
+from pathlib import Path
+
 import numpy as np
 
-from moonlet.model import build
+from moonlet.errors import ModelError
+from moonlet.model import Plan, build
 from moonlet.ops import dot
 from moonlet.placement import Placement, compile
 from moonlet.topology import Topology
@@ -34,3 +37,9 @@ if __name__ == "__main__":
     wrong = sum(parts)
     print("the mistake:", np.allclose(wrong, x @ W + b, atol=1e-5))
     print("too much:", np.round((wrong - y)[0], 3), "the bias:", np.round(b, 3))
+
+    # a plan with the same mistake, which somebody wrote by hand
+    try:
+        Plan.of(Path("examples/reported-bugs/scalar-added-too-often/wrong.system.moonlet"))
+    except ModelError as e:
+        print("refused:", e.problems[0].message.split(": {")[0])

@@ -1,11 +1,10 @@
 # Check a PyTorch layer, step by step
 
-A layer runs on two processes with `torch.distributed`, and each has half of the weights. It runs, but is it right? `moonlet follow` says so, and names the line if not:
+A layer runs on two processes with `torch.distributed`, and each has half of the weights. It runs, but is it right? `plan.follow` says so, and names the line if not:
 
 ```console
 $ cp -r examples/llama-mlp my-layer && cd my-layer
-$ python plan.py
-$ moonlet follow plan.system.moonlet logs/no-reduce
+$ python check_run.py logs/no-reduce
 different
   rank 0 1, distributed.py:34: the result is mlp.p, before the ranks added up their parts
   rank 0 1: never does nvswitch:ar1: all_reduce of mlp.p
@@ -13,7 +12,14 @@ different
 
 It finds, for example, a sum over the ranks that is missing or done twice, pieces that are joined in the wrong order, and a result that is used before `wait()`. PyTorch gives no error for any of these.
 
-`plan.py` says how the layer is meant to be divided, and is shown below. You need the package for Python and the command `moonlet` ([install](install.md)). The logs of this example are in the repository, so you can try it without PyTorch.
+This is all of [`check_run.py`](../examples/llama-mlp/check_run.py) that matters. The plan says how the layer is meant to be divided, and is shown below:
+
+```python
+    plan = compile(placement)
+    print(plan.follow(logs, inputs="inputs"))
+```
+
+You only need the package for Python ([install](install.md)). The logs of this example are in the repository, so you can try it without PyTorch.
 
 ## What you write
 
@@ -31,6 +37,12 @@ def mlp(x, gate, up, down, reduce):
 **1. The model** says what the layer computes on one device, with a name for each axis. `dot(x, gate, over=hidden)` is what `F.linear(x, gate)` computes. This is from [`plan.py`](../examples/llama-mlp/plan.py):
 
 ```python
+from moonlet.model import build
+from moonlet.ops import dot, silu
+from moonlet.placement import Placement, compile
+from moonlet.topology import Topology
+
+
 def mlp[tok, hidden, ffn](
     x: {tok, hidden},
     gate: {ffn, hidden},
@@ -49,14 +61,7 @@ chips = Topology("chip").group("node", 2, "nvswitch")
 placement = Placement(model, chips, {"chip": "ffn"})
 ```
 
-`compile(placement)` makes the plan, and `save` writes the file that `moonlet follow` reads:
-
-```python
-if __name__ == "__main__":
-    plan = compile(placement)
-    plan.save("plan.system.moonlet")
-    plan.show("plan.html")
-```
+`compile(placement)` makes the plan, and `plan.show("plan.html")` draws it.
 
 **3. The log.** Your program runs once, with a `Log` around one call of the layer:
 
@@ -67,31 +72,38 @@ with torch.no_grad(), Log(folder, cells=True) as log:
 
 The numbers in a tensor are called its *cells* on these pages. `cells=True` also saves those of the inputs.
 
+**4. The comparison.** `plan.follow` gets the folder with the logs, and the whole weights: a folder with a file for each, or a dictionary of arrays. It needs no PyTorch. In a test, one line does:
+
+```text
+assert plan.follow("logs/right", inputs="inputs")
+```
+
+Only `matches` passes. `looks equal`, and `matches` with a condition, are no proof and fail. [A test for every change](pytorch/ci.md) has the lines around it.
+
 ## What happens
 
-A [plan](plan.md) says which piece of each value a device has, and where the devices communicate. Here that is one `all_reduce` at the end, called `nvswitch:ar1`: each chip has only a part of the last sum. `plan.html` draws it.
+A [plan](plan.md) says which piece of each value a device has, and where the devices communicate. Here that is one `all_reduce` at the end, called `nvswitch:ar1`: each chip has only a part of the last sum.
 
-`moonlet follow` then compares each operation of each rank with the plan. This is the run without the `all_reduce`:
+`plan.follow` then compares each operation of each rank with the plan. This is the run without the `all_reduce`:
 
 ![Each torch call in the log has its line in the plan, up to the last one: nothing in the log does the all_reduce. The answer is "different", and names the line of the program.](images/follow.svg)
 
-The run by itself, [without the plan](pytorch/page.md):
+The run by itself, [without the plan](pytorch/page.md), is a page too. `check_run.py` writes it:
 
-```console
-$ moonlet show logs/no-reduce --html no-reduce.html
-no-reduce.html: open it in a browser
+```python
+    show(logs, "logs.html")
 ```
 
-<!-- page: no-reduce.html at step 5 -->
+<!-- page: logs.html at step 5 -->
 
 At **step 5** each rank makes its result with `aten::mm`, and nothing follows: no rank sends anything.
 
 The page finds nothing wrong, and the question marks say why: these logs do not say which cells of the weights a rank has. The plan does.
 
-With the `all_reduce`, and with the whole weights in `inputs/` to compare the pieces, the answer is
+With the `all_reduce`, the answer is
 
 ```console
-$ moonlet follow plan.system.moonlet logs/right --inputs inputs
+$ python check_run.py logs/right
 matches
 ```
 
@@ -103,9 +115,9 @@ In this order:
 |---|---|---|
 | 1 | write the model, and see that it computes what the layer does | [Write a model of your layer](pytorch/model.md) |
 | 2 | write the devices and the placement as above. For attention, or two axes in one | [Divide attention as PyTorch does](pytorch/attention.md) |
-| 3 | write a log of a function or an `nn.Module` | [Record a run](pytorch/record.md) |
+| 3 | write a log of a function or an `nn.Module`, with the names of step 4 | [Record a run](pytorch/record.md) |
 | 4 | say which tensor is which input, if the names differ | [Name the inputs and weights](pytorch/names.md) |
-| 5 | run `moonlet follow`, and understand what it says | [Read the answer of moonlet follow](pytorch/answers.md) |
+| 5 | compare the run with the plan, and understand what the answer says | [Read the answer of a comparison](pytorch/answers.md) |
 | 6 | see whether each rank has the right piece of the weights | [Check the pieces of the weights](pytorch/weights.md) |
 | 7 | run it on every change | [Check every change in CI](pytorch/ci.md) |
 

@@ -479,38 +479,35 @@ fn links_lead_somewhere() {
 /// The commands of the Llama example that need PyTorch, which are in ```` ```bash ````: those that make its files again, and those for CI.
 #[test]
 fn pytorch_runs_the_llama_example() {
-    if !python_has("torch, numpy") {
-        eprintln!("not run, python3 has no PyTorch");
+    if !has_package() || !python_has("torch, numpy, pytest") {
+        eprintln!("not run, python has no PyTorch, no pytest or no moonlet");
         return;
     }
     let root = root();
     let example = root.join("examples/llama-mlp");
     let bash = |p: &str| read(&root.join(p)).split("```bash\n").skip(1).map(|b| b.split("```").next().unwrap().to_string()).collect::<Vec<_>>();
     let (again, page, function) = (bash("examples/llama-mlp/README.md"), [bash("docs/pytorch/record.md"), bash("docs/pytorch/ci.md")].concat(), bash("docs/pytorch/function.md"));
-    assert_eq!((again.len(), page.len(), function.len()), (1, 2, 1));
+    assert_eq!((again.len(), page.len(), function.len()), (1, 3, 1));
 
     let dir = folder("docs-pytorch");
     for f in ["examples", "skills"] {
         std::os::unix::fs::symlink(root.join(f), dir.join(f)).unwrap();
     }
-    // moonlet.torch of the repository, without the compiled part that `import moonlet` needs
-    std::fs::create_dir_all(dir.join("python/moonlet")).unwrap();
-    std::fs::write(dir.join("python/moonlet/__init__.py"), format!("__path__ = [{:?}]\n", root.join("crates/frontend/python/src/moonlet"))).unwrap();
     // each command has to succeed, which a page need not say
-    let script = format!("set -e\n{}\n{}\necho follow:\n{}\n{}", function[0], again[0], page[0], page[1]);
+    let script = format!("set -e\n{}\n{}\necho pages:\n{}", function[0], again[0], page.join("\n"));
     let path = format!("{}:{}", Path::new(MOONLET).parent().unwrap().display(), std::env::var("PATH").unwrap());
     let mut shell = Command::new("bash");
-    shell.args(["-c", &script]).current_dir(&dir).env("PATH", path).env("PYTHONPATH", dir.join("python"));
+    shell.args(["-c", &script]).current_dir(&dir).env("PATH", path);
     shell.env("PYTHONDONTWRITEBYTECODE", "1").env("CUDA_VISIBLE_DEVICES", "").env("TMPDIR", env!("CARGO_TARGET_TMPDIR"));
     let (code, said, error) = common::output(&mut shell);
     assert_eq!(code, 0, "{said}{error}");
 
-    // what the page says of the three runs, and of the last command
-    let (first, last) = said.split_once("follow:\n").unwrap();
+    // what the pages say of the three runs, of the program that compares itself, and of the test
+    let (first, last) = said.split_once("pages:\n").unwrap();
     let results: Vec<&str> = first.lines().filter(|l| l.starts_with("as the whole module:")).collect();
     let shown: Vec<&str> = again[0].lines().filter_map(|l| l.split_once("# ")).map(|(_, says)| says).collect();
     assert_eq!(results, shown);
-    assert!(first.contains("the same as the module, for 3 seeds\n") && last.ends_with("\nmatches\n"), "{said}");
+    assert!(first.contains("the same as the module, for 3 seeds\n") && last.contains("\nmatches\n") && last.contains("1 passed"), "{said}");
     // the logs in the repository are those of today's program, besides the version of PyTorch in the second line
     let steady = |p: PathBuf| read(&p).lines().enumerate().filter(|(k, _)| *k != 1).map(|(_, l)| l.to_string() + "\n").collect::<String>();
     for log in files(&example.join("logs"), &[".log"]) {

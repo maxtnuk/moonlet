@@ -1,38 +1,38 @@
 # Functions in another form
 
-Your code computes a state for all tokens at once with a matrix, and the model computes it token by token. [`moonlet follow`](../commands/follow.md) cannot compare such steps. But mistakes with several devices are mostly *around* such a function: a missing sum, or a divided axis that has to be whole. So give the function a name in the model, and say with `ops=` which one it is:
+Your code computes a state for all tokens at once with a matrix, and the model computes it token by token. `plan.follow` cannot compare such steps. But mistakes with several devices are mostly *around* such a function: a missing sum, or a divided axis that has to be whole. So give the function a name in the model, and say with `ops=` which one it is:
 
 ```python
 with Log(folder, cells=True, ops={"decayed_sum": decayed}) as log:
 ```
 
-In the model, `op` says which axes the function needs whole. Those of `*` can be divided. The operands have the names of the arguments:
+In the model, `@op` says which axes the function needs whole. Those of `*` can be divided. The operands have the names of the arguments:
+
+```python
+@op("x{*, tok}, rate{*} -> {*, tok}")
+def decayed_sum(x: Tensor, rate: Tensor, *, tok: Axis): ...
+
+
+def layer[tok, hidden, h](x: {tok, hidden}, up: {h, hidden}, rate: {h}, down: {hidden, h}) -> {tok, hidden}:
+    y = decayed_sum(dot(x, up, over=hidden), rate, tok=tok)
+    return dot(y, down, over=h)
+```
+
+[`check_layer.py`](../../examples/decayed-sum/check_layer.py) divides `h` over two chips, and compares a run. The first run here has no `all_reduce` after the function, and the second one is right:
 
 ```console,wrap
-$ head -5 examples/decayed-sum/layer/layer.logical.moonlet
-op decayed_sum x{*, tok}, rate{*} -> {*, tok}
-
-layer(x : {tok:8, hidden:4}, up : {h:6, hidden}, rate : {h}, down : {hidden, h}):
-  y = decayed_sum(x *[hidden] up, rate, tok=tok)
-  return y *[h] down
-$ moonlet compile examples/decayed-sum/layer -o one-op.system.moonlet
-examples/decayed-sum/layer: model layer, topology two-chips, placement two-chips
-$ moonlet follow one-op.system.moonlet examples/decayed-sum/logs/right
-matches, if the inputs have the cells that the plan says, and decayed_sum is what decayed computes
-  note: the run does not say which cells of down, rate, up each rank has, and they are taken for those of the plan. --inputs compares them
-  note: the inside of decayed (decayed.py:6) was not compared. It was called with x[tok, h], rate[h], and gave [tok, h]
-$ moonlet follow one-op.system.moonlet examples/decayed-sum/logs/no-reduce
+$ cp -r examples/decayed-sum my-sum && cd my-sum
+$ python check_layer.py logs/no-reduce
 different
   rank 0 1, layer.py:30: the result is layer.p, before the ranks added up their parts
   rank 0 1: never does nvswitch:ar1: all_reduce of layer.p
+$ python check_layer.py logs/right
+matches, if the inputs have the cells that the plan says, and decayed_sum is what decayed computes
+  note: the run does not say which cells of down, rate, up each rank has, and they are taken for those of the plan. inputs= compares them
+  note: the inside of decayed (decayed.py:6) was not compared. It was called with x[tok, h], rate[h], and gave [tok, h]
 ```
 
-The run without the mistake, as [a page](page.md):
-
-```console
-$ moonlet show examples/decayed-sum/logs/right --html decayed.html
-decayed.html: open it in a browser
-```
+It also writes [a page](page.md) of the run:
 
 <!-- page: decayed.html at step 7 -->
 
@@ -41,7 +41,7 @@ decayed.html: open it in a browser
 
 ## Compare the function alone
 
-**A mistake inside the function is not found.** So the condition stays, also with `--inputs`, and the exit code is 1. The note says with which axes and settings the function was called.
+**A mistake inside the function is not found.** So the condition stays, also with `inputs=`, and the answer is not true. The note says with which axes and settings the function was called.
 
 Compare it alone, on one device and with random numbers. Write what it should compute as a model, and in a Python file what to call:
 

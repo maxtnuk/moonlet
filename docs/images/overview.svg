@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 716" width="400" height="716" role="img" aria-labelledby="title text">
   <!-- The words in class "m" are those of: docs/getting-started.md docs/commands.md docs/README.md examples/small-mlp/two-chips.topo.moonlet examples/small-mlp/split-ffn.place.moonlet -->
   <title id="title">From a model to a plan, and what a plan is good for</title>
-  <desc id="text">You write a model, a placement and a topology. compile makes one plan from them. show draws the plan, moonlet check looks at its rules, start runs it on this computer, and moonlet follow compares a PyTorch program with it.</desc>
+  <desc id="text">You write a model, a placement and a topology. compile makes one plan from them. show draws the plan, moonlet check looks at its rules, start runs it on this computer, and plan.follow compares a PyTorch program with it.</desc>
   <style>
     text { font: 13px system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', Helvetica, Arial, sans-serif; fill: #1f2937 }
     .m { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, 'Roboto Mono', 'DejaVu Sans Mono', monospace }
@@ -170,7 +170,7 @@
     <path d="M-18 34 L-4 34" fill="none" stroke="#566171" stroke-width="1.6" stroke-linejoin="round"/>
     <path d="M0 34 l-7 -4.5 l0 9 z" fill="#566171"/>
     <rect x="0" y="0" width="336" height="68" rx="8" fill="#f3f5f8" stroke="#c3cad3"/>
-    <text x="12" y="21" class="m b">moonlet follow</text>
+    <text x="12" y="21" class="m b">plan.follow</text>
     <text x="12" y="40" class="d">Does your PyTorch program do the</text>
     <text x="12" y="56" class="d">same? Reads a log of its run</text>
     <path d="M286 34 L274 34" fill="none" stroke="#566171" stroke-width="1.6" stroke-linejoin="round"/>

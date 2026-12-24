@@ -7,6 +7,9 @@ The MLP of a Llama layer, `down(silu(gate x) * up x)`, small and with random wei
 | [`mlp.py`](mlp.py) | the module, with nothing of Moonlet. Writes `inputs/` and `expected.npy` |
 | [`mlp.logical.moonlet`](mlp.logical.moonlet) | the same model as text, for the commands below |
 | [`plan.py`](plan.py) | the model, the two chips and the placement in Python. Writes the plan, and a page of it |
+| [`check_run.py`](check_run.py) | compares a run with the plan, and draws the run |
+| [`compare_itself.py`](compare_itself.py) | runs on two chips and compares itself with the plan |
+| [`test_two_ranks.py`](test_two_ranks.py) | a test of `distributed.py` for every change |
 | [`translated.py`](translated.py) | which weight of the module is which input of the model |
 | `one-chip.*`, `two-chips.*` | topologies, and placements of the model on them. `moonlet compile . --topo two-chips --place two-chips` takes the two |
 | [`distributed.py`](distributed.py) | the program for two chips by hand, with `torch.distributed` |
@@ -56,4 +59,4 @@ nvswitch:ar1  all_reduce mlp.p → mlp  among chip, over nvswitch
 |---|---|---|
 | module → model | the values: `check.py`, for three sets of random numbers | other settings of the module |
 | model → plan | `moonlet compile`, which compares the two as expressions | |
-| plan → program by hand | `moonlet follow`, from the logs | the parts of the program that did not run |
+| plan → program by hand | `Plan.follow`, from the logs | the parts of the program that did not run |

@@ -1,4 +1,4 @@
-"""The MLP on two ranks, each with half of ffn, as `two-chips.place.moonlet` says, with a log for `moonlet follow`.
+"""The MLP on two ranks, each with half of ffn, as `two-chips.place.moonlet` says, with a log for `Plan.follow`.
 
     torchrun --nproc-per-node 2 distributed.py logs/right
     torchrun --nproc-per-node 2 distributed.py logs/no-reduce     # or logs/first-half: two mistakes
