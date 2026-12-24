@@ -442,3 +442,139 @@ fn if_the_caller_is_killed_no_device_is_left(what: &str) {
         std::thread::sleep(Duration::from_millis(5));
     }
 }
+
+/// A cache of 5 rows and 3 columns, which no number of devices here divides. All its numbers are negative, so a padded 0 that takes part in a
+/// computation changes every result: it is the largest, and it has a share in `softmax`.
+const PADDED: &str = "\
+dim ctx:5, h:3, one:1
+
+step(x : {one, h} f64, kc : {ctx, h} f64, slot : {one} i32):
+  kc = kc[ctx=slot <- x]
+  rows = softmax(kc, over=ctx)
+  columns = softmax(kc, over=h)
+  top = amax(kc, over=ctx)
+  low = amax(kc * -1, over=h)
+  return rows, columns, top, low, kc
+";
+
+fn padded(dir: &Path, topology: &str, lines: &str) -> String {
+    std::fs::write(dir.join("g.topo.moonlet"), topology).unwrap();
+    std::fs::write(dir.join("m.logical.moonlet"), PADDED).unwrap();
+    std::fs::write(dir.join("p.place.moonlet"), format!("use m.logical.moonlet\nuse g.topo.moonlet\n\nplace step on G:\n{lines}")).unwrap();
+    let (code, out, err) = moonlet(&["compile", s(&dir.join("p.place.moonlet"))]);
+    assert_eq!(code, 0, "{err}");
+    out
+}
+
+/// The row that a run writes.
+fn row(t: usize) -> Tensor {
+    Tensor::new(vec![1, 3], (0..3).map(|h| -1.0 - ((t * 5 + h * 7) % 11) as f64 / 8.0).collect())
+}
+
+/// The cache after so many runs, and the results of the last one, without any code of the compiler.
+fn after(runs: usize) -> [Tensor; 5] {
+    let mut kc = Tensor::full(vec![5, 3], -4.0);
+    (0..runs).for_each(|t| kc.put(&[t, 0], &row(t)));
+    let at = |t: usize, h: usize| kc.data()[t * 3 + h];
+    let share = |x: f64, all: &[f64]| x.exp() / all.iter().map(|x| x.exp()).sum::<f64>();
+    let (rows, columns) = (|t| (0..3).map(|h| at(t, h)).collect::<Vec<_>>(), |h| (0..5).map(|t| at(t, h)).collect::<Vec<_>>());
+    let cells = |f: &dyn Fn(usize, usize) -> f64| Tensor::new(vec![5, 3], (0..15).map(|n| f(n / 3, n % 3)).collect());
+    let most = |all: Vec<f64>| all.into_iter().fold(f64::MIN, f64::max);
+    let top = Tensor::new(vec![3], (0..3).map(|h| most(columns(h))).collect());
+    let low = Tensor::new(vec![5], (0..5).map(|t| most(rows(t).iter().map(|x| -x).collect())).collect());
+    [cells(&|t, h| share(at(t, h), &columns(h))), cells(&|t, h| share(at(t, h), &rows(t))), top, low, kc.clone()]
+}
+
+#[track_caller]
+fn near(found: &[Tensor], want: &[Tensor]) {
+    for (a, b) in found.iter().zip(want) {
+        assert!(a.shape() == b.shape() && a.data().iter().zip(b.data()).all(|(a, b)| (a - b).abs() < 1e-14), "{a:?}\n{b:?}");
+    }
+}
+
+const ROWS: &str = "  node: ctx\n  node: kc.new.ctx\n";
+const COLUMNS: &str = "  chip: h\n  chip: kc.new.h\n";
+const BOTH: &str = "  node: ctx\n  chip: h\n  node: kc.new.ctx\n  chip: kc.new.h\n";
+const OVER_FOUR: &str = "  node,chip: ctx\n  node,chip: kc.new.ctx\n";
+
+/// The padded result stays where it is, and is the next input. Its padding is in no result, however often it goes round.
+#[test_case(ROWS; "rows")]
+#[test_case(COLUMNS; "columns")]
+#[test_case(BOTH; "both axes")]
+#[test_case(OVER_FOUR; "a device that has only padding")]
+fn a_cache_with_padding_stays(lines: &str) {
+    let dir = folder(&this_test());
+    let (folder, parts) = parts(&dir, &padded(&dir, NODES, lines));
+    let carry = parts.carried();
+    let mut all = parts.start(&folder, &Cpu, |_| Start::Program(MOONLET.into()), tensors([("kc", Tensor::full(vec![5, 3], -4.0))]), carry, LIMIT).unwrap();
+    for t in 0..5 {
+        let found = all.run(&tensors([("x", row(t)), ("slot", Tensor::new(vec![1], vec![t as f64]))])).unwrap();
+        let want = after(t + 1);
+        near(&found, &want[..4]);
+        assert!(all.read("kc").unwrap().same_bits(&want[4]), "after run {t}");
+    }
+}
+
+/// The same through files: `kc.new.npy` has the padding, and is the next `kc.npy`.
+#[test_case(ROWS, &[6, 3]; "rows")]
+#[test_case(COLUMNS, &[5, 4]; "columns")]
+#[test_case(BOTH, &[6, 4]; "both axes")]
+#[test_case(OVER_FOUR, &[8, 3]; "a device that has only padding")]
+fn a_file_with_padding_is_the_next_input(lines: &str, shape: &[usize]) {
+    let dir = folder(&this_test());
+    let parts = split(&dir, &padded(&dir, NODES, lines));
+    let (inputs, f64s) = (dir.join("in"), Format::f64());
+    std::fs::create_dir(&inputs).unwrap();
+    let give = |name: &str, x: &Tensor, format: &Format| {
+        let _ = std::fs::remove_file(inputs.join(format!("{name}.npy")));
+        npy::write(&inputs.join(format!("{name}.npy")), x, format).unwrap();
+    };
+    give("kc", &Tensor::full(vec![5, 3], -4.0), &f64s);
+    for t in 0..5 {
+        give("x", &row(t), &f64s);
+        give("slot", &Tensor::new(vec![1], vec![t as f64]), &Format::standard("i32"));
+        let out = dir.join(format!("out{t}"));
+        let (code, _, err) = moonlet(&["run", s(&parts), "--inputs", s(&inputs), "--results", s(&out)]);
+        assert_eq!(code, 0, "{err}");
+        let want = after(t + 1);
+        let read = |name: &str, shape: &[usize]| npy::read(&out.join(format!("{name}.npy")), shape, &f64s).unwrap();
+        near(&["rows", "columns", "top", "low"].iter().zip(&want).map(|(n, w)| read(n, w.shape())).collect::<Vec<_>>(), &want[..4]);
+        let mut padded = Tensor::full(shape.to_vec(), 0.0);
+        padded.put(&[0, 0], &want[4]);
+        let cache = read("kc.new", shape);
+        assert_eq!(cache, padded, "after run {t}");
+        give("kc", &cache, &f64s);
+    }
+}
+
+/// Only a padding of 0, and only as much as the program itself adds.
+#[test_case(&[6, 4], Some([5, 0]) => "axis 0 has 6 cells, and those after the first 5 are padding, which must be 0, but one is 2"; "a row")]
+#[test_case(&[6, 4], Some([0, 3]) => "axis 1 has 4 cells, and those after the first 3 are padding, which must be 0, but one is 2"; "a column")]
+#[test_case(&[6, 4], Some([5, 3]) => "axis 0 has 6 cells, and those after the first 5 are padding, which must be 0, but one is 2"; "the corner")]
+#[test_case(&[6, 4], None => ""; "nothing but 0")]
+#[test_case(&[6, 3], None => "the shape is [6, 3], the program needs [5, 3]"; "one axis only")]
+#[test_case(&[8, 4], None => "the shape is [8, 4], the program needs [5, 3]"; "more than the program adds")]
+fn padding_that_is_not_the_programs(shape: &[usize], cell: Option<[usize; 2]>) -> String {
+    let dir = folder(&this_test());
+    let parts = split(&dir, &padded(&dir, NODES, BOTH));
+    let inputs = dir.join("in");
+    std::fs::create_dir(&inputs).unwrap();
+    let mut kc = Tensor::full(shape.to_vec(), 0.0);
+    cell.iter().for_each(|at| kc.put(at, &Tensor::full(vec![1, 1], 2.0)));
+    for (name, x, format) in [("kc", &kc, "f64"), ("x", &row(0), "f64"), ("slot", &Tensor::full(vec![1], 0.0), "i32")] {
+        npy::write(&inputs.join(format!("{name}.npy")), x, &Format::standard(format)).unwrap();
+    }
+    let (code, _, err) = moonlet(&["run", s(&parts), "--inputs", s(&inputs), "--results", s(&dir.join("out"))]);
+    let said = err.lines().find_map(|l| l.split_once("kc.npy: ")).map_or("", |(_, why)| why).to_string();
+    assert_eq!(code == 0, said.is_empty(), "{err}");
+    // the same for a value that is given when the devices start
+    let (folder, parts) = { let text = std::fs::read_to_string(parts.join("system.moonlet")).unwrap(); let at = dir.join("again"); std::fs::create_dir(&at).unwrap(); self::parts(&at, &text) };
+    let carry = parts.carried();
+    let started = parts.start(&folder, &Cpu, |_| Start::Program(MOONLET.into()), tensors([("kc", kc)]), carry, LIMIT);
+    match started {
+        Ok(mut all) => assert!(said.is_empty() && all.read("kc").unwrap().shape() == [5, 3]),
+        Err(e) if cell.is_some() => assert_eq!(e.to_string(), "the cells that padding adds to kc must be 0: {ctx:5▹6/node, h:3▹4/chip} f64"),
+        Err(e) => assert!(!said.is_empty() && e.to_string() == format!("kc has the shape {shape:?}, the program needs [5, 3]"), "{e}"),
+    }
+    said
+}

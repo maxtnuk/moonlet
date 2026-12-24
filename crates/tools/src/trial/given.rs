@@ -44,6 +44,13 @@ impl Given {
         Ok(Given { ids, parts, dir: dir.to_str().ok_or(Error::FolderName)?.to_string(), inputs })
     }
 
+    /// The shape of an input with the padding that the system gives it, if it does.
+    pub fn padded(&self, input: &str) -> Result<Option<Vec<usize>>, Error> {
+        let programs = self.parts.devices.iter().map(|d| &d.program);
+        let mut all = programs.flat_map(|p| p.loads().into_iter().filter(|(_, name, _)| name == input).filter_map(|(k, ..)| p.padded(k).last().map(|v| &v.ty)));
+        Ok(all.next().map(whole_shape).transpose()?)
+    }
+
     /// Writes random inputs to the new folder `to`: equally distributed between −1 and 1 and then rounded to the element type, whole
     /// numbers from −128 to 127 for a type that has no others, or numbers of rows for the inputs in `ids`, normally those of this system. The same seed gives the same inputs to every system that reads the same ones, and
     /// what is in `ids` changes no other input.

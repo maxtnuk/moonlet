@@ -542,6 +542,38 @@ fn executables_of_another_system_or_device_are_refused() {
     assert!(code == 2 && e.starts_with("usage:"), "{e}");
 }
 
+/// An executable takes an input with the padding of a result before, as the interpreter does, and no other padding.
+#[test]
+fn an_input_with_padding() {
+    let _g = alone();
+    let dir = folder("build-padded");
+    let top = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n";
+    let text = format!("{top}  chip:ld1: load c ← ext → c : {{a:3, b:2}} f64 ^\n  chip:pd1: pad c axis=a 3→4 → c.pd : {{a:3▹4/chip, b:2}} f64  after(chip:ld1)\n  chip:e1: add c.pd[a/chip, b], c.pd[a/chip, b] → c.new : {{a:3▹4/chip, b:2}} f64  after(chip:pd1)\n  return c.new\n");
+    let (parts, built) = (split(&dir, &text), s(&dir.join("built")).to_string());
+    let (code, _, err) = moonlet(&["build", s(&parts), "-o", &built]);
+    assert_eq!((code, err.as_str()), (0, ""));
+    let f64s = Format::f64();
+    let run = |name: &str, shape: &[usize], cells: &[f64]| {
+        let inputs = dir.join(name);
+        std::fs::create_dir(&inputs).unwrap();
+        npy::write(&inputs.join("c.npy"), &Tensor::new(shape.to_vec(), cells.to_vec()), &f64s).unwrap();
+        let out = dir.join(format!("{name}-out"));
+        let (code, _, err) = moonlet(&["run", s(&parts), "--inputs", s(&inputs), "--results", s(&out), "--built", &built, "--timeout", PATIENCE]);
+        if code == 0 { Ok(npy::read(&out.join("c.new.npy"), &[4, 2], &f64s).unwrap()) } else { Err(err) }
+    };
+    let first = run("first", &[3, 2], &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();
+    assert_eq!(first.data(), [2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 0.0, 0.0]);
+    let again = run("again", &[4, 2], first.data()).unwrap();
+    assert_eq!(again.data(), [4.0, 8.0, 12.0, 16.0, 20.0, 24.0, 0.0, 0.0]);
+    let wrong = run("wrong", &[4, 2], &[1.0; 8]).unwrap_err();
+    assert!(wrong.contains("c.npy: axis 0 has 4 cells, and those after the first 3 are padding, which must be 0, but one is 1"), "{wrong}");
+    // `compare` reads the same folder
+    let system = dir.join("s.system.moonlet");
+    std::fs::write(&system, &text).unwrap();
+    let (code, out, err) = moonlet(&["compare", s(&system), s(&system), "--inputs", s(&dir.join("again"))]);
+    assert!(code == 0 && out.lines().last().unwrap().contains("\"same\""), "{out}{err}");
+}
+
 #[test]
 fn what_cannot_be_built_is_refused_before_cargo_starts() {
     let _g = alone();

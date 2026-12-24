@@ -4,7 +4,7 @@ use super::ready::Ready;
 use crate::store::Memories;
 use crate::{CarryError, Device, Error, Inputs, Reason, Share, Tensor, Transport};
 use moonlet::ops::Kind;
-use moonlet::{Sizes, Type, ValueName};
+use moonlet::{Sizes, Type, Value, ValueName};
 use moonlet_split::DeviceProgram;
 
 /// A result that is an input of the next run, such as the cache `kc.new` and `kc`.
@@ -16,8 +16,13 @@ pub struct Carry {
 }
 
 impl Carry {
-    /// The value that the input is loaded as, and the result.
-    fn pair<'a>(&self, program: &'a DeviceProgram) -> Result<Option<(&'a ValueName, &'a ValueName)>, Box<CarryError>> {
+    /// The value that the result takes the place of, if this device has it: the input as it is loaded, or with its padding.
+    pub fn place<'a>(&self, program: &'a DeviceProgram) -> Result<Option<&'a Type>, Box<CarryError>> {
+        let kept = self.kept(program)?;
+        Ok(kept.and_then(|k| program.values().get(k.value).map(|v| &v.ty)))
+    }
+
+    fn kept<'a>(&self, program: &'a DeviceProgram) -> Result<Option<Kept<'a>>, Box<CarryError>> {
         let (input, result) = (self.input.clone(), self.result.clone());
         let returned = program.returns.iter().find(|r| r.to_string() == result);
         let made = returned.and_then(|r| Some((r, program.values().get(r)?.ty.clone())));
@@ -25,19 +30,28 @@ impl Carry {
             (None, None) => Ok(None),
             (None, Some(_)) => Err(CarryError::NotLoaded { input, result }.into()),
             (Some(_), None) => Err(CarryError::NotReturned { input, result }.into()),
-            (Some((v, ty)), Some((r, made))) if Carry::alike(&made, ty) => Ok(Some((v, r))),
-            (Some((_, ty)), Some((_, made))) => Err(CarryError::Types { input, result, found: Box::new(made), expected: Box::new(ty.clone()) }.into()),
+            (Some((at, loaded)), Some((next, made))) => {
+                // a result with padding is what `pad` makes of the input. Then nobody needs the input without it
+                let padded = program.padded(at);
+                let as_it_is = Carry::alike(&made, &loaded.ty);
+                let v = if as_it_is { loaded } else { padded.last().copied().unwrap_or(loaded) };
+                if !Carry::alike(&made, &v.ty) {
+                    return Err(CarryError::Types { input, result, found: Box::new(made), expected: Box::new(v.ty.clone()) }.into());
+                }
+                let skip = std::iter::once(&loaded.name).chain(padded.iter().filter(|_| !as_it_is).map(|v| &v.name)).collect();
+                Ok(Some(Kept { input, value: &v.name, next, skip }))
+            }
         }
     }
 
-    /// The value that an input is loaded as, and its type. `None` if this device does not load it.
-    fn loaded<'a>(program: &'a DeviceProgram, input: &str) -> Result<Option<(&'a ValueName, &'a Type)>, Box<CarryError>> {
+    /// The step that loads an input, and the value that it makes. `None` if this device does not load it.
+    fn loaded<'a>(program: &'a DeviceProgram, input: &str) -> Result<Option<(usize, &'a Value)>, Box<CarryError>> {
         let found: Vec<_> = program.loads().into_iter().filter(|(_, name, _)| name == input).collect();
         let input = input.to_string();
         match found[..] {
             [] => Ok(None),
             [(_, _, ty)] if ty.axes.iter().any(|a| a.size.bound().is_some()) => Err(CarryError::Bound { input, ty: Box::new(ty.clone()) }.into()),
-            [(step, _, ty)] if matches!(program.steps[step].placed.instr.op.kind(), Kind::Load { .. }) => Ok(Some((&program.steps[step].placed.instr.out.name, ty))),
+            [(step, ..)] if matches!(program.steps[step].placed.instr.op.kind(), Kind::Load { .. }) => Ok(Some((step, &program.steps[step].placed.instr.out))),
             _ => Err(CarryError::Lines { input, lines: found.len() }.into()),
         }
     }
@@ -48,6 +62,16 @@ impl Carry {
     }
 }
 
+/// An input that stays on a device.
+struct Kept<'a> {
+    input: String,
+    /// What stands for it in the memory, and what takes its place after a run: the same value for an input that stays as it is.
+    value: &'a ValueName,
+    next: &'a ValueName,
+    /// The values whose lines are left out after the first run.
+    skip: Vec<&'a ValueName>,
+}
+
 /// One device that runs its program many times. What [`Carry`] names stays in the memory of the device from run to run, and is not copied:
 /// after a run, the name of the input means what the result was. Other inputs, such as weights, can stay as they are.
 ///
@@ -56,8 +80,9 @@ pub struct Steps<'a> {
     program: &'a DeviceProgram,
     device: usize,
     backend: &'a dyn Device,
-    /// What the `load` of an input makes, and the result that takes its place: the same value for an input that stays as it is.
+    /// The `value` and the `next` one of each [`Kept`].
     carry: Vec<(&'a ValueName, &'a ValueName)>,
+    skip: Vec<&'a ValueName>,
     inputs: Vec<String>,
     memory: Memories<'a>,
     /// A run failed, and nobody knows what is in the memory.
@@ -68,9 +93,11 @@ impl<'a> Steps<'a> {
     /// Finds what is carried and the inputs that `stay` as they are, and opens the memory of the device. A pair of which this device has neither
     /// value is left out, and so is an input that it does not have: other devices can have them.
     pub fn new(program: &'a DeviceProgram, device: usize, backend: &'a dyn Device, carry: &[Carry], stay: &[String]) -> Result<Steps<'a>, Error> {
-        let (inputs, carry) = Steps::kept(program, carry, stay)?.into_iter().map(|(input, v, next)| (input, (v, next))).unzip();
+        let kept = Steps::kept(program, carry, stay)?;
+        let skip = kept.iter().flat_map(|k| k.skip.clone()).collect();
+        let (inputs, carry) = kept.into_iter().map(|k| (k.input, (k.value, k.next))).unzip();
         let memory = Memories::open(backend, &Share::all(program)).map_err(Error::Store)?;
-        Ok(Steps { program, device, backend, carry, inputs, memory, lost: false })
+        Ok(Steps { program, device, backend, carry, skip, inputs, memory, lost: false })
     }
 
     /// Whether [`Steps::new`] can keep these values, without a device.
@@ -78,18 +105,17 @@ impl<'a> Steps<'a> {
         Steps::kept(program, carry, stay).map(drop)
     }
 
-    /// The inputs that are kept, and what stands for them.
-    fn kept(program: &'a DeviceProgram, carry: &[Carry], stay: &[String]) -> Result<Vec<(String, &'a ValueName, &'a ValueName)>, Error> {
+    fn kept(program: &'a DeviceProgram, carry: &[Carry], stay: &[String]) -> Result<Vec<Kept<'a>>, Error> {
         let names: Vec<&String> = carry.iter().map(|c| &c.input).chain(stay).collect();
         if let Some(k) = (0..names.len()).find(|k| names[..*k].contains(&names[*k])) {
             return Err(Box::new(CarryError::Twice { input: names[k].clone() }).into());
         }
         let mut found = vec![];
         for c in carry {
-            found.extend(c.pair(program)?.map(|(v, next)| (c.input.clone(), v, next)));
+            found.extend(c.kept(program)?);
         }
         for input in stay {
-            found.extend(Carry::loaded(program, input)?.map(|(v, _)| (input.clone(), v, v)));
+            found.extend(Carry::loaded(program, input)?.map(|(_, v)| Kept { input: input.clone(), value: &v.name, next: &v.name, skip: vec![&v.name] }));
         }
         Ok(found)
     }
@@ -103,12 +129,12 @@ impl<'a> Steps<'a> {
             return Err(Error::Lost);
         }
         // the first run loads everything
-        let there: Vec<&ValueName> = if self.memory.is_empty() { vec![] } else { self.carry.iter().map(|c| c.0).collect() };
+        let (there, skip): (Vec<&ValueName>, &[&ValueName]) = if self.memory.is_empty() { (vec![], &[]) } else { (self.carry.iter().map(|c| c.0).collect(), &self.skip) };
         self.lost = true;
         let sized = if sizes.is_empty() { Ok(None) } else { self.program.with_sizes(sizes).map(Some) };
         let done = sized.map_err(Error::from).and_then(|sized| {
-            let ready = Ready::unchecked(sized.as_ref().unwrap_or(self.program), self.device, self.backend, inputs).checked(&there)?;
-            ready.lines(&mut self.memory, &there, &self.carry, transport, &mut ())
+            let ready = Ready::unchecked(sized.as_ref().unwrap_or(self.program), self.device, self.backend, inputs).checked(skip)?;
+            ready.lines(&mut self.memory, (&there, skip), &self.carry, transport, &mut ())
         });
         let results = done.inspect_err(|why| transport.stop(&why.to_string()))?;
         self.lost = false;
@@ -304,6 +330,24 @@ mod tests {
         std::fs::remove_dir_all(&folder).unwrap();
         // c is copied from the host once, and q in every run
         assert_eq!(counts, [2, 3, 4, 5].map(|written| Counts { places: 1, most: 3, written }));
+    }
+
+    /// The result has padding, so it takes the place of what `pad` makes. After the first run nothing is loaded or padded, and nothing but it is kept.
+    #[test]
+    fn a_value_with_padding_goes_from_run_to_run() {
+        let padded = "  chip:ld1: load c ← ext → c : {a:3} f64 ^\n  chip:pd1: pad c axis=a 3→4 → c.pd : {a:3▹4/chip} f64  after(chip:ld1)\n  chip:e1: add c.pd[a/chip], c.pd[a/chip] → c.new : {a:3▹4/chip} f64  after(chip:pd1)\n  return c.new";
+        let p = DeviceProgram::parse("t", &format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 2\n\nprogram\n{padded}\n")).unwrap();
+        let (device, pair) = (Adder::default(), carry("c", "c.new"));
+        assert_eq!(pair.place(&p).unwrap().unwrap().to_string(), "{a:3▹4/chip} f64");
+        let mut steps = Steps::new(&p, 0, &device, std::slice::from_ref(&pair), &[]).unwrap();
+        let (first, later) = (inputs("padded-1", &[("c", &[1.0, 2.0, 3.0])]), inputs("padded-2", &[]));
+        let found: Vec<Vec<f64>> = [&first, &later, &later].map(|folder| {
+            assert!(steps.run(&Sizes::default(), Inputs::Folder(folder), &mut Alone::default()).unwrap().is_empty());
+            steps.read("c").unwrap().unwrap().data().to_vec()
+        }).into();
+        [first, later].iter().for_each(|f| std::fs::remove_dir_all(f).unwrap());
+        assert_eq!(found, [[2.0, 4.0], [4.0, 8.0], [8.0, 16.0]]);
+        assert_eq!((device.0.borrow().places, device.0.borrow().written), (1, 1));
     }
 
     /// `c` is new in every run, and `q` stays. The device could write the sum over it.

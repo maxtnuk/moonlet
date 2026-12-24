@@ -2,7 +2,7 @@
 
 use super::DeviceProgram;
 use moonlet::ops::Kind;
-use moonlet::{Instr, Name, Type, ValueName};
+use moonlet::{Instr, Name, Type, Value, ValueName};
 use std::collections::HashMap;
 
 impl DeviceProgram {
@@ -35,6 +35,22 @@ impl DeviceProgram {
             all.extend(found.into_iter().map(|(v, ty)| (k, self.input_name(&v), ty)));
         }
         all
+    }
+
+    /// What the `pad` lines after the `load` in step `load` make of the input, one after the other. Empty if anything else reads the input, or has its
+    /// size only when the program runs: then the last of these values cannot stand for it.
+    pub fn padded(&self, load: usize) -> Vec<&Value> {
+        let mut all = vec![];
+        let mut v = &self.steps[load].placed.instr.out;
+        loop {
+            let mut readers = self.steps.iter().filter(|s| s.reads().contains(&&v.name));
+            match (readers.next(), readers.next()) {
+                (Some(s), None) if s.placed.instr.op.mnemonic() == "pad" && !self.returns.contains(&v.name) => v = &s.placed.instr.out,
+                _ => break,
+            }
+            all.push(v);
+        }
+        if all.last().is_some_and(|v| v.ty.axes.iter().any(|a| a.size.bound().is_some())) { vec![] } else { all }
     }
 
     /// The name of an input as a file without its ending: `W`, or `train/W` in a program with the name `train`. So the inputs of a
@@ -90,5 +106,24 @@ mod tests {
         let mut p = DeviceProgram::parse("t", &text).unwrap();
         p.section = name.map(|n| Name::new(n).unwrap());
         p.loads().into_iter().map(|(k, input, _)| format!("{k} {input}")).collect()
+    }
+
+    /// The values that `pad` makes of `x`.
+    #[test_case("", "x.g" => vec!["x.p", "x.g"]; "two axes")]
+    #[test_case("  chip:e1: silu x.p[a/chip, b] → z : {a:3▹4/chip, b:5} f32  after(chip:pd1)\n", "x.g, z" => vec!["x.p"]; "something else reads the first")]
+    #[test_case("  chip:e1: silu x[a, b] → z : {a:3, b:5} f32 ^  after(chip:ld1)\n", "x.g, z" => Vec::<&str>::new(); "something else reads the input")]
+    #[test_case("", "x.g, x.p" => vec!["x.p"]; "the first is returned")]
+    #[test_case("", "x.g, x" => Vec::<&str>::new(); "the input is returned")]
+    fn what_padding_makes_of_an_input(line: &str, returned: &str) -> Vec<String> {
+        let text = format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 2\n\nprogram\n  chip:ld1: load x ← ext → x : {{a:3, b:5}} f32 ^\n  chip:pd1: pad x axis=a 3→4 → x.p : {{a:3▹4/chip, b:5}} f32  after(chip:ld1)\n{line}  chip:pd2: pad x.p axis=b 5→6 → x.g : {{a:3▹4/chip, b:5▹6}} f32  after(chip:pd1)\n  return {returned}\n");
+        let p = DeviceProgram::parse("t", &text).unwrap();
+        p.padded(0).iter().map(|v| v.name.to_string()).collect()
+    }
+
+    /// Its padding depends on the size that a run has.
+    #[test]
+    fn padding_of_an_axis_with_a_bound() {
+        let text = "moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 2\n\nprogram\n  chip:ld1: load x ← ext → x : {a:..3} f32 ^\n  chip:pd1: pad x axis=a ..3→×2 → x.p : {a:..3▹×2/chip} f32  after(chip:ld1)\n  return x.p\n";
+        assert!(DeviceProgram::parse("t", text).unwrap().padded(0).is_empty());
     }
 }

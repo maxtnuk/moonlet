@@ -6,5 +6,5 @@
 mod program;
 mod slot;
 
-pub use program::{at, id, main, main_sized, round, Device, Program};
+pub use program::{at, id, main, main_sized, round, Device, Load, Program};
 pub use slot::Slot;

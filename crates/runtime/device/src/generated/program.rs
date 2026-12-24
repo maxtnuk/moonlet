@@ -18,11 +18,21 @@ pub struct Program {
     pub devices: usize,
     /// The devices that run this program.
     pub runs: &'static [usize],
-    /// The inputs that it reads, with their whole shapes. Those of a named program have its name in front: `train/W`. An
-    /// axis with an upper bound counts with that; its size is found with [`Bounds`].
-    pub loads: &'static [(&'static str, &'static [usize])],
+    /// The inputs that it reads.
+    pub loads: &'static [Load],
     /// The values that it returns, with their element types, in the order in which `lines` gives them.
     pub returns: &'static [(&'static str, &'static str)],
+}
+
+/// An input of a generated executable.
+pub struct Load {
+    /// Its name. In a named program it has that name in front: `train/W`.
+    pub value: &'static str,
+    /// The whole shape. An axis with an upper bound counts with that; its size is found with [`Bounds`].
+    pub shape: &'static [usize],
+    /// See [`Inputs::shape`].
+    pub padded: Option<&'static [usize]>,
+    pub dtype: &'static str,
 }
 
 impl Program {
@@ -42,13 +52,13 @@ impl Program {
             }
             let sizes = bounds.sizes(&o.folders.inputs)?;
             let inputs = bounds.types().iter().map(|(v, ty)| Ok((*v, sizes.ty(ty)?))).collect::<Result<Vec<_>, Error>>()?;
-            let shape = |(v, shape): &(&'static str, &[usize])| Ok((*v, inputs.iter().find(|k| k.0 == *v).map_or(Ok(shape.to_vec()), |(_, ty): &(_, Type)| whole_shape(ty))?));
+            let shape = |l: &Load| Ok((l.value, inputs.iter().find(|k| k.0 == l.value).map_or(Ok(l.shape.to_vec()), |(_, ty): &(_, Type)| whole_shape(ty))?));
             let loads = self.loads.iter().map(shape).collect::<Result<Vec<_>, PlaceError>>().map_err(moonlet_runtime::Error::from)?;
-            Inputs::check(&o.folders.inputs, loads.iter().map(|(v, shape)| (*v, &shape[..])))?;
+            Inputs::check(loads.iter().zip(self.loads).map(|((v, shape), l)| Inputs::shape(&o.folders.inputs, v, shape, l.padded, &Format::standard(l.dtype))))?;
             let returns = self.returns.iter().map(|(value, dtype)| (value.to_string(), Format::standard(dtype))).collect();
             let part = Part { source: sized(source, &sizes), devices: self.devices, device, returns };
             part.run(&from, &o.folders, |net| {
-                let mut d = Device { number: device, net, inputs: &o.folders.inputs, sizes };
+                let mut d = Device { number: device, net, inputs: &o.folders.inputs, loads: self.loads, sizes };
                 Ok(lines(&mut d).inspect_err(|why| d.net.stop(&why.to_string()))?)
             })
         };
@@ -61,6 +71,7 @@ pub struct Device<'a> {
     pub number: usize,
     pub net: &'a mut dyn Transport,
     inputs: &'a Path,
+    loads: &'static [Load],
     sizes: Sizes,
 }
 
@@ -72,7 +83,9 @@ impl Device<'_> {
 
     /// Reads one block of an input that has the given shape and element type.
     pub fn load(&self, value: &str, shape: &[usize], block: &[Range<usize>], dtype: &str) -> Result<Tensor, NpyError> {
-        npy::read_block(&Inputs::file(self.inputs, value), shape, block, &Format::standard(dtype))
+        let format = Format::standard(dtype);
+        let padded = self.loads.iter().find(|l| l.value == value).and_then(|l| l.padded);
+        npy::read_block(&Inputs::file(self.inputs, value), &Inputs::shape(self.inputs, value, shape, padded, &format)?, block, &format)
     }
 }
 

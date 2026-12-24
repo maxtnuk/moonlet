@@ -76,7 +76,8 @@ linux = pytest.mark.skipif(sys.platform != "linux", reason="looks into /proc")
 # ---------------- values ----------------
 
 
-@pytest.mark.parametrize("devices", [1, 2, 4])
+# 3 devices cannot divide the 4 heads equally, so the cache has padding
+@pytest.mark.parametrize("devices", [1, 2, 3, 4])
 @pytest.mark.parametrize("runs", [[1, 1, 1, 1, 1], [3, 1, 1], [5]])
 def test_token_by_token_is_the_same_as_all_at_once(devices, runs):
     found, first = [], 0

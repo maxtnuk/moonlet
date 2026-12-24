@@ -169,7 +169,9 @@ impl<'a> Sides<'a> {
         let seeds = match inputs {
             Inputs::Folder(f) => {
                 for (name, ty) in &reference.inputs {
-                    let x = npy::read(&moonlet_runtime::Inputs::file(f, name), &moonlet_runtime::whole_shape(ty)?, &format(ty)?)?;
+                    let (whole, format, padded) = (moonlet_runtime::whole_shape(ty)?, format(ty)?, reference.padded(name)?);
+                    let shape = moonlet_runtime::Inputs::shape(f, name, &whole, padded.as_deref(), &format)?;
+                    let x = npy::read(&moonlet_runtime::Inputs::file(f, name), &shape, &format)?.block(&whole.iter().map(|n| 0..*n).collect::<Vec<_>>());
                     if x.data().len() > 1 && x.data().iter().all(|c| c.to_bits() == x.data()[0].to_bits()) {
                         notes.push(format!("every cell of the input {name} is {}, so cells taken from the wrong place would not show", x.data()[0]));
                     }

@@ -23,6 +23,8 @@ pub struct Running<'a> {
     carry: Vec<Carry>,
     /// The types of all inputs, by name.
     inputs: BTreeMap<String, Type>,
+    /// What the program makes with `pad` of those that it pads.
+    padded: BTreeMap<String, Type>,
     /// The inputs that only the first run needs, until then.
     first: Option<BTreeMap<String, Tensor>>,
     kept: Vec<String>,
@@ -52,6 +54,8 @@ pub enum StepsError {
     NotKept { input: String },
     #[error("{input} has the shape {found:?}, the program needs {expected:?}")]
     Shape { input: String, found: Vec<usize>, expected: Vec<usize> },
+    #[error("the cells that padding adds to {input} must be 0: {ty}")]
+    Padding { input: String, ty: Box<Type> },
     #[error("{input}: {error}")]
     Value { input: String, error: CodecError },
     #[error("an executable of moonlet build runs its program only once")]
@@ -80,6 +84,11 @@ impl Parts {
         self.devices.iter().flat_map(|d| d.program.loads()).map(|(_, name, ty)| (name, ty.clone())).collect()
     }
 
+    fn padded(&self) -> BTreeMap<String, Type> {
+        let programs = self.devices.iter().map(|d| &d.program);
+        programs.flat_map(|p| p.loads().into_iter().filter_map(|(k, name, _)| Some((name, p.padded(k).last()?.ty.clone())))).collect()
+    }
+
     /// Starts all devices on this computer, as [`Parts::run_all_with`] does, and returns when they have met. They wait for [`Running::run`].
     ///
     /// The inputs in `first` stay on the devices: they are given once, and every run has them. The results that `carry` names stay there too,
@@ -92,14 +101,14 @@ impl Parts {
         dir: &str,
         backend: &'a (dyn Device + Sync),
         start: impl Fn(&Planned) -> Start,
-        first: BTreeMap<String, Tensor>,
+        mut first: BTreeMap<String, Tensor>,
         carry: Vec<Carry>,
         limit: Duration,
     ) -> Result<Running<'a>, Error> {
         if std::env::var_os(STOP_ON_EOF).is_some() {
             return Err(Error::StartedAsDevice);
         }
-        let inputs = self.inputs();
+        let (inputs, padded) = (self.inputs(), self.padded());
         for name in first.keys() {
             known(name, &inputs)?;
         }
@@ -131,11 +140,11 @@ impl Parts {
             }
         }
         // none of these has an axis with an upper bound, which was checked for every device
-        first.iter().try_for_each(|(name, x)| fits(name, &inputs[name], x, backend))?;
+        first.iter_mut().try_for_each(|(name, x)| fits(name, (&inputs[name], padded.get(name)), x, backend))?;
         let processes = self.devices.iter().zip(starts).map(|(d, start)| d.process(start, dir, self.source)).collect::<Result<Vec<_>, _>>()?;
         let (start, kept) = (kept(&carry, &stay), first.keys().cloned().collect());
         let (talks, started, stopped) = (vec![], Started(vec![]), Arc::default());
-        let mut all = Running { parts: self, backend, carry, inputs, first: Some(first), kept, talks, started, processes: vec![], stopped, over: None };
+        let mut all = Running { parts: self, backend, carry, inputs, padded, first: Some(first), kept, talks, started, processes: vec![], stopped, over: None };
         all.meet(&processes, limit, &start)?;
         Ok(all)
     }
@@ -145,9 +154,20 @@ fn known(name: &str, inputs: &BTreeMap<String, Type>) -> Result<(), StepsError> 
     if inputs.contains_key(name) { Ok(()) } else { Err(StepsError::NoInput { name: name.to_string(), inputs: inputs.keys().cloned().collect() }) }
 }
 
-/// Whether a value has the shape of its type, and only numbers that its element type has.
-fn fits(name: &str, ty: &Type, x: &Tensor, backend: &(dyn Device + Sync)) -> Result<(), Error> {
+/// Whether a value has the shape of its type, and only numbers that its element type has. It can also have the shape of the type `padded`, with 0 in
+/// the added cells, as a result can. Then these are taken away.
+fn fits(name: &str, (ty, padded): (&Type, Option<&Type>), x: &mut Tensor, backend: &(dyn Device + Sync)) -> Result<(), Error> {
     let expected = whole_shape(ty).map_err(moonlet_runtime::Error::from)?;
+    if let Some(p) = padded.filter(|p| whole_shape(p).is_ok_and(|p| p == x.shape())) {
+        let cells = x.block(&expected.iter().map(|n| 0..*n).collect::<Vec<_>>());
+        let mut again = Tensor::full(x.shape().to_vec(), 0.0);
+        again.put(&vec![0; expected.len()], &cells);
+        // two zeros are equal, whatever their signs are, and no number but NaN differs from itself
+        if again.data().iter().zip(x.data()).any(|(a, b)| a != b && !(a.is_nan() && b.is_nan())) {
+            return Err(StepsError::Padding { input: name.to_string(), ty: Box::new(p.clone()) }.into());
+        }
+        *x = cells;
+    }
     if x.shape() != expected {
         return Err(StepsError::Shape { input: name.to_string(), found: x.shape().to_vec(), expected }.into());
     }
@@ -187,8 +207,9 @@ impl Running<'_> {
             return Err(StepsError::Missing { inputs: missing }.into());
         }
         let sizes = self.parts.sizes_of(|name| Ok(inputs.get(name).map(|x| x.shape().to_vec()).ok_or_else(|| StepsError::Missing { inputs: vec![name.to_string()] })?))?;
-        for (name, x) in inputs {
-            fits(name, &sizes.ty(&self.inputs[name])?, x, self.backend)?;
+        let mut inputs = inputs.clone();
+        for (name, x) in &mut inputs {
+            fits(name, (&sizes.ty(&self.inputs[name])?, self.padded.get(name)), x, self.backend)?;
         }
         let bounded = inputs.iter().filter(|(name, _)| self.inputs[*name].axes.iter().any(|a| a.size.bound().is_some()));
         let run = say(RUN, shapes(bounded.map(|(name, x)| (name, x.shape()))));
@@ -259,7 +280,11 @@ impl Running<'_> {
         for device in 0..self.parts.devices.len() {
             found.extend(self.value(device, input)?.map(|bytes| (device, bytes)));
         }
-        self.whole(&self.inputs[input], found)
+        // a result that took the place of the input can have padding
+        let place = self.carry.iter().filter(|c| c.input == input).flat_map(|c| self.parts.devices.iter().map(move |d| c.place(&d.program)));
+        let place = place.filter_map(|ty| ty.ok().flatten()).next().unwrap_or(&self.inputs[input]);
+        let x = self.whole(place, found)?;
+        Ok(x.part(&whole_shape(&self.inputs[input]).map_err(moonlet_runtime::Error::from)?.into_iter().map(|n| 0..n).collect::<Vec<_>>()).into_owned())
     }
 
     fn alive(&self) -> Result<(), StepsError> {

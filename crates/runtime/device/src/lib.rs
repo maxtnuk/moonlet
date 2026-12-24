@@ -28,7 +28,7 @@ mod parts;
 mod stay;
 
 pub use error::{Error, OptionsError};
-pub use generated::{at, id, main, main_sized, round, Device, Program, Slot};
+pub use generated::{at, id, main, main_sized, round, Device, Load, Program, Slot};
 pub use launch::Start;
 pub use moonlet::{Addend, ReduceOp, ReduceOrder};
 pub use moonlet_runtime::{largest, maximum, minimum, row, Call, Format, Reason, RowsOnce, Carry, Tensor, Transport};

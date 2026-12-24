@@ -253,6 +253,9 @@ pub enum NpyReason {
     Fortran,
     #[error("the shape is {found:?}, the program needs {expected:?}")]
     Shape { found: Vec<usize>, expected: Vec<usize> },
+    /// The array has the shape of a value that is padded.
+    #[error("axis {axis} has {padded} cells, and those after the first {size} are padding, which must be 0, but one is {cell}")]
+    Padding { cell: f64, axis: usize, size: usize, padded: usize },
     #[error("too large")]
     TooLarge,
     #[error("the file has {found} bytes, its shape needs {expected}")]
