@@ -1,12 +1,22 @@
 # moonlet-logical
 
-The model, before anyone thinks about devices: functions of tensors whose axes have names. This crate reads such a file, checks names and axes, and writes it out with one computation per line, for a compiler that places the computations on devices.
+The model, before anyone thinks about devices: functions of tensors whose axes have names. This crate reads such a file, checks names and axes, and writes it out with one computation per line. [moonlet-compile](../../compiler/compile/README.md) divides it over devices, and [`moonlet run`](../../../docs/running.md) runs the result.
 
-It places nothing on devices and executes nothing. [moonlet-compile](../../compiler/compile/README.md) does the first, and [`moonlet run`](../../../docs/running.md) the second.
+| What you want | Where |
+|---|---|
+| write a first model | [Five minutes](#five-minutes) |
+| copy an attention layer | [Attention](#attention) |
+| find how an operation is written | [Computations](#computations) |
+| write `bf16`, or a mix of types | [Element types](#element-types) |
+| repeat a layer | [Functions and layers](#functions-and-layers) |
+| use an operation that is not here | [Operations of your own](#operations-of-your-own) |
+| leave the number of tokens open | [Sizes that differ from run to run](#sizes-that-differ-from-run-to-run) |
+| know what is not possible | [What it cannot do](#what-it-cannot-do) |
+| write the text from a program | [Files written by a program](#files-written-by-a-program), or the package for [Python](../python/README.md) |
 
 ## Five minutes
 
-A file has sizes (`dim`), groups of weights (`params`) and functions, and can [define operations](#operations-of-your-own) (`op`). This is all of [`examples/mlp.logical.moonlet`](examples/mlp.logical.moonlet):
+A file has sizes (`dim`), groups of weights (`params`) and functions:
 
 ```console
 $ cat examples/mlp.logical.moonlet
@@ -37,7 +47,32 @@ mlp(x : {tok:8, hidden:4} f32,
   return mlp
 ```
 
-The names of the values come from the text around them, so they stay when you add a line elsewhere. The symbols `·[…]`, `⊙` and `→` are an older way to write `*[…]`, `*` and `->`. They can be read as well.
+The names of the values come from the text around them, so they stay when you add a line elsewhere. `·[…]`, `⊙` and `→` are an older way to write `*[…]`, `*` and `->`, and can be read as well.
+
+### Attention
+
+```console
+$ cat examples/attention.logical.moonlet
+# Attention with several heads, in which each token sees itself and those before it.
+dim tok:8, hidden:16, head:4, hd:4
+
+params Attn:
+  q, k, v : {hidden, head, hd}
+  o       : {head, hd, hidden}
+
+attention(x : {tok, hidden}, p : Attn):
+  q = x *[hidden] p.q
+  k = rename(x *[hidden] p.k, tok -> t where t <= tok)
+  v = rename(x *[hidden] p.v, tok -> t where t <= tok)
+  scores = (q *[hd] k) / sqrt(size(hd))
+  return softmax(scores, over=t) *[t] v *[head, hd] p.o
+```
+
+- `*[hidden]` multiplies and sums over `hidden`. With two axes, `*[head, hd]`, it sums over both.
+- The scores need the tokens twice, so `rename` calls those of `k` and `v` `t`. `where t <= tok` hides later tokens; without it, every token sees all.
+- `softmax` goes along the renamed axis, `over=t`.
+
+More examples: [Llama 3](examples/llama3-8b.logical.moonlet), with positions, layers and an MLP; [two kinds of layers](examples/mixed-layers.logical.moonlet); [the same function with another axis](examples/mlp-twice.logical.moonlet); [mixture of experts](examples/moe.logical.moonlet); [a cache](examples/decode.logical.moonlet).
 
 ### Computations
 
@@ -66,9 +101,9 @@ The names of the values come from the text around them, so they stay when you ad
 
 **What a condition does.** The cells that a `tok` does not see do not exist for it. A `softmax` or an `amax` over `t`, or a sum `*[t]`, goes only over the others, whatever was computed for each cell before. `moonlet compile` does this for `<=`, and needs one operand there that has both axes, as the scores of an attention do. It stops at anything else that puts cells together along `t`, at a result that still has such cells, and at `same`.
 
-`*[…]` and `*` in one line need parentheses, because it would be easy to read them wrongly. Everything else goes from left to right, `+` and `-` last.
+**Order.** Everything goes from left to right, `+` and `-` last. `*[…]` and `*` in one line need parentheses, because it would be easy to read them wrongly.
 
-An axis has one size in the whole file. It can be left out, in a file without `dim` lines, for functions that you only want to look at: `moonlet logical` then gives a warning. `moonlet compile` needs the size of every axis in the function that it places, and stops without it. If a value needs the same axis twice, as in attention, rename one of them.
+**Axes.** An axis has one size in the whole file. If a value needs the same axis twice, rename one of them. In a file without `dim` lines sizes can be left out, for functions that you only want to look at: `moonlet logical` then gives a warning. `moonlet compile` needs the size of every axis in the function that it places.
 
 ### Numbers
 
@@ -115,7 +150,7 @@ least(x : {tok:8, h:4}):
   return v
 ```
 
-- It is the line of a system file ([SPEC 1.5](../../../SPEC.md#15-instructions-that-a-file-defines-provisional)), which `moonlet compile` writes there too. In a model, `->` and `<=` can stand for `→` and `≤`. The blanks have to be as shown.
+- It is the line of a system file ([SPEC 1.5](../../../SPEC.md#15-instructions-that-a-file-defines-provisional)), and `moonlet compile` writes it there too. In a model, `->` and `<=` can stand for `→` and `≤`. The blanks have to be as shown.
 - The call follows from the line: the values in order, then axes and numbers by name, `k=low:2` for a new axis, and a name on the left for each result.
 - `whole over` says that a device needs all of the axis. The compiler stops if it is divided.
 - `linear x` says that `x` can be a partial sum. The compiler does not use this: it completes every sum before it is read. It is for system files that are written by hand.
@@ -124,7 +159,7 @@ least(x : {tok:8, h:4}):
 
 ### Sizes that differ from run to run
 
-`dim tok: ..4096` gives only an upper bound. The size is that of the inputs, and is found when the program starts. So the model is compiled once for all sizes up to 4096. `moonlet run` uses only the memory that the size at hand needs; the bound says how much that can be, and larger inputs are refused.
+`dim tok: ..4096` gives only an upper bound, and the model is compiled once for all sizes up to it. The size is found in the inputs when the program starts. `moonlet run` uses only the memory that this size needs, and refuses larger inputs.
 
 ```text
 dim tok: ..4096, hidden:64, vocab:1000
@@ -169,9 +204,6 @@ f(k : {tok:8, h:4}, v : {tok, h}, S : {h}):
 ```
 
 If the layers are all of an axis and one value goes through, they stay a function in the output. Otherwise they are written out one by one, and each line ends with its layer: `# layer=3`. A `repeat` in a function that is itself repeated is always written out.
-
-Complete examples: [Llama 3](examples/llama3-8b.logical.moonlet), [two kinds of layers](examples/mixed-layers.logical.moonlet), [the same function with another axis](examples/mlp-twice.logical.moonlet), [mixture of experts](examples/moe.logical.moonlet), [a cache](examples/decode.logical.moonlet).
-
 ### Mistakes
 
 All mistakes are reported at once, with the calls that led to them:
@@ -196,7 +228,7 @@ examples/mistakes.logical.moonlet:15:18: there is no value w
   |                ^
 ```
 
-The exit code is 0, or 1 if there are mistakes. `moonlet logical --format <file>` prints the file in canonical form instead; comments stay.
+The exit code is 0, or 1 if there are mistakes. `moonlet logical --format <file>` prints the file in canonical form instead, with its comments.
 
 ## What it cannot do
 
@@ -206,19 +238,19 @@ The exit code is 0, or 1 if there are mistakes. `moonlet logical --format <file>
 - **Shapes from data**, conditions, loops other than `repeat`, and random numbers.
 - **Reshaping in general.** `unflatten` and `flatten` always say which axis goes where. `cut` and `join` need the sizes when the model is compiled: an axis with only an upper bound cannot be cut or joined.
 - **Other files.** A model is one file. Reuse is meant to happen in the program that writes it.
-- Operations not in the table above. The list is [`src/syntax/ops.rs`](src/syntax/ops.rs), and will later come from the IR.
+- Operations not in the table above. The list is [`src/syntax/ops.rs`](src/syntax/ops.rs).
 - If layers are written out, an input can be divided along one axis, so not for each layer of three `repeat`s in each other.
 
 ## Files written by a program
 
-A program can write text, or, in Rust, build a `File` and call `flatten`; all types are public. The text is easy to write, one line for each step, with these things to know:
+A program can write text, one line for each step, or, in Rust, build a `File` and call `flatten`; all types are public.
 
 - **Names** have only letters, digits and `_`, do not start with a digit, and are at most 128 characters. `layers.0.attn` is not possible. These words are taken: `and`, `convert`, `cut`, `dim`, `flatten`, `join`, `over`, `params`, `rename`, `repeat`, `return`, `same`, `shift`, `unflatten`, `where`.
 - **Long formulas:** a line can have at most 96 operators and 32 brackets in brackets. Give the parts names. Expressions and calls together can be at most 250 deep, and calls 48.
 - **Layers:** a loop in the program gives one call per layer. For one function for all layers, the program has to notice that they are equal, stack their weights (`Mlp over layer`) and write `repeat`.
 - **Axes** need names. A program that knows only positions and sizes has to invent them, and has to see when an axis occurs twice in a value.
 - **Weights** have to be declared, in `params` or as inputs of a function. A formula cannot create one. The order of the things in a file does not matter.
-- Problems have a line and column in the generated text. The program has to know which of its own lines wrote it.
+- **Problems** have a line and column in the generated text, so the program has to know which of its own lines wrote it.
 
 ## In Rust
 
