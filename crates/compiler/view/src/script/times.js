@@ -163,13 +163,14 @@ function bars(svg, c, r, n, lane, { x, y, cut, spots }) {
 
 /** Why a communication is not hidden behind computing, as moonlet-cost says it. */
 function shown(l) {
-  const e = clocks.find(c => c.exposed)?.exposed.find(e => e.at === l.at);
+  const e = clocks.find(c => c.exposed)?.exposed.find(e => D.lines[e.line] === l);
   return e ? `not hidden for ${took(clocks.find(c => c.exposed), e.seconds)}: ${e.why}` : null;
 }
 
 function about(l) {
   const out = [];
   if (l.layer !== null || l.piece !== null) out.push([l.layer !== null && `layer ${l.layer}`, l.piece !== null && `piece ${l.piece}`].filter(Boolean).join(', '));
+  if (l.loop) out.push(`${l.loop.count} rounds${l.loop.ahead ? `, and up to ${l.loop.ahead + 1} at once` : ''}`);
   out.push(l.does === 'comm' ? moved(l) : `makes ${size(l.bytes)} on each ${DEVICE}`);
   return out;
 }
@@ -251,6 +252,8 @@ function draw() {
   const loads = c.id === 'measured' ? 0 : D.lines.filter(l => l.does === 'load').length;
   $('notes').textContent = [
     thin && `${thin === 1 ? '1 bar is' : `${thin} bars are`} shorter than one dot of the screen at this zoom, and drawn wider.`,
+    c.id === 'measured' && D.lines.some(l => l.loop) && 'A loop is measured as one line, so nothing inside of it is drawn.',
+    c.id === 'estimate' && D.lines.some(l => l.loop && l.makes.length) && 'What the rounds of a loop yield is put together in no time here. Written out, that is a line with a time of its own.',
     loads && `${loads === 1 ? '1 load is' : `${loads} loads are`} not drawn in “${c.name}”: loading takes no time there.`,
   ].filter(Boolean).join(' ');
   if (scene?.c === c) moment(); else layout();

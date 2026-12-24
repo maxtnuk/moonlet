@@ -112,8 +112,9 @@ fn measured() {
 fn not_hidden() {
     let speeds = Basic::parse("muls_per_s 1e14\nmemory_bytes_per_s 2e12\nbytes_per_s.load 1e11\nlatency.nvswitch 1e-6\nlatency.ib 1e-6").unwrap();
     let page = Page::new("plan", &system(PLAN)).unwrap().speeds("my.constants", &speeds).html().unwrap();
-    let clocks = &data(&page)["clocks"];
-    let at: Vec<_> = clocks[1]["exposed"].as_array().unwrap().iter().map(|e| (&e["at"], e["seconds"].as_f64().unwrap() > 0.0)).collect();
+    let data = data(&page);
+    let clocks = &data["clocks"];
+    let at: Vec<_> = clocks[1]["exposed"].as_array().unwrap().iter().map(|e| (&data["lines"][e["line"].as_u64().unwrap() as usize]["at"], e["seconds"].as_f64().unwrap() > 0.0)).collect();
     assert_eq!(at, [(&json!("nvswitch:ar1"), true), (&json!("ib:sd1"), true)]);
     assert!(clocks[0]["exposed"].is_null() && clocks[2]["exposed"].is_null());
 }
@@ -194,15 +195,38 @@ fn rounds(n: usize) -> Result<usize, String> {
     Ok(data(&page)["lines"].as_array().unwrap().len())
 }
 
-/// `moonlet-cost` has facts for every round of a loop over pieces, but the page would put them next to the wrong lines.
+const IN_ROUNDS: &str = "  chip:ld1: load x ← ext → x : {tok:8, h:4} f32 ^
+  chip:lp1: loop i:2 ahead=1 → y : {tok:8, h:4} f32 ^, z.p : {h:4} f32 +chip  after(chip:ld1)
+    chip:e1: silu x[tok/(i·chip), h] → a : {tok:8/(i·chip), h:4} f32 ^node
+    nvswitch:ag1: all_gather a group=chip axis=tok order=[0 1] → b : {tok:8/i, h:4} f32 ^chip ^node  after(chip:e1)
+    chip:r1: sum a[tok/(i·chip), h] over=tok → c : {h:4} f32 +i +chip ^node  after(chip:e1)
+    yield b, c
+  nvswitch:ar1: all_reduce z.p group=chip op=sum order=[0 1] → z : {h:4} f32 ^  after(chip:lp1)
+  return y, z
+";
+
+/// A value that a round makes is the piece of that round.
+#[test_case("a", 1, json!([[4, 6], null, [6, 8], null]); "divided over rounds, then chips")]
+#[test_case("c", 1, json!([[0, 4], [2, 4], [0, 4], [3, 4]]); "a part of a sum over rounds and chips")]
+#[test_case("y", 0, json!([[0, 8], null]); "what the loop puts together")]
+fn pieces_of_rounds(value: &str, round: usize, is: Value) {
+    let page = Page::new("plan", &system(IN_ROUNDS)).unwrap().html().unwrap();
+    let data = data(&page);
+    let v = data["values"].as_array().unwrap().iter().filter(|v| v["name"] == value).nth(round).unwrap();
+    let has: Vec<Value> = v["has"].as_array().unwrap().iter().flat_map(|h| [h["cells"][0].clone(), h["part"].clone()]).collect();
+    assert_eq!(json!(has), is, "{v}");
+    assert_eq!(data["along"], "tok");
+}
+
+/// The rounds of a line are lines with one name, and the loop comes after all of them.
 #[test]
-fn no_loop_over_pieces() {
-    let system = system("  chip:ld1: load x ← ext → x : {tok:8, h:4} f32 ^
-  chip:lp1: loop i:2 → y : {tok:8, h:4} f32 ^  after(chip:ld1)
-    chip:e1: silu x[tok/i, h] → y.i : {tok:8/i, h:4} f32
-    yield y.i
-  return y
-");
-    let refused = Page::new("plan", &system).and_then(|p| p.html()).unwrap_err();
-    assert!(refused.to_string().contains("the rounds of chip:lp1 make pieces of a value"), "{refused}");
+fn lines_of_rounds() {
+    let page = Page::new("plan", &system(IN_ROUNDS)).unwrap().html().unwrap();
+    assert!(page.contains("8 lines"), "without the loop");
+    let data = data(&page);
+    let lines = data["lines"].as_array().unwrap();
+    let e1: Vec<_> = lines.iter().filter(|l| l["at"] == "chip:e1").map(|l| (&l["piece"], &l["rounds"])).collect();
+    assert_eq!(e1, [(&json!(0), &json!([[8, 0]])), (&json!(1), &json!([[8, 1]]))]);
+    let of = &lines[8];
+    assert_eq!((&of["does"], &of["loop"]["count"], &of["loop"]["ahead"], &of["after"], &of["bytes"]), (&json!("loop"), &json!(2), &json!(1), &json!([0]), &json!(144)));
 }

@@ -23,6 +23,7 @@ mod data;
 mod error;
 mod html;
 mod json;
+mod rounds;
 mod windows;
 
 pub use error::Error;
@@ -40,7 +41,7 @@ const MOST: usize = 10_000;
 pub struct Page<'a> {
     file: &'a str,
     system: &'a System,
-    /// Of the lines without loops.
+    /// With every round of the loops.
     facts: Vec<Fact>,
     speeds: Option<(&'a str, &'a dyn CostModel)>,
     measured: Option<(&'a str, &'a str)>,

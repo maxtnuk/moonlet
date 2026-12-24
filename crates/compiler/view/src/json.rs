@@ -1,5 +1,6 @@
 //! What the script gets of a plan. A field has the same name there.
 
+use super::rounds::Around;
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -40,6 +41,10 @@ pub struct Level<'a> {
 #[derive(Serialize)]
 pub struct Value {
     pub name: String,
+    /// Every round of a loop has values of its own.
+    pub rounds: Around,
+    /// What it is called after the loop, if the loop carries it.
+    pub later: Option<String>,
     #[serde(rename = "type")]
     pub ty: String,
     /// Of all of it, if its size is known.
@@ -82,9 +87,11 @@ pub type Divided<'a> = (&'a str, Vec<String>);
 #[derive(Serialize)]
 pub struct Line<'a> {
     /// `nvswitch:ar1`
-    pub at: &'a str,
-    /// The first half of that: a device or a link.
-    pub lane: &'a str,
+    pub at: String,
+    /// The loops that it is in, the outermost first: the line of each and the round, counted from 0. Every round is a line here.
+    pub rounds: Around,
+    /// The first half of `at`: a device or a link.
+    pub lane: String,
     pub text: String,
     pub op: &'a str,
     pub does: Does,
@@ -96,8 +103,8 @@ pub struct Line<'a> {
     pub layer: Option<usize>,
     pub piece: Option<usize>,
     /// Lines.
-    pub after: &'a [usize],
-    pub devices: &'a [usize],
+    pub after: Vec<usize>,
+    pub devices: Vec<usize>,
     /// How many of the devices do it together.
     pub group: usize,
     pub bytes: u64,
@@ -106,6 +113,19 @@ pub struct Line<'a> {
     pub reads: Vec<usize>,
     pub makes: Vec<usize>,
     pub why: Option<&'a str>,
+    pub r#loop: Option<Loop<'a>>,
+}
+
+/// A loop stands after the lines of all its rounds.
+#[derive(Serialize)]
+pub struct Loop<'a> {
+    pub name: &'a str,
+    /// The number of its first round in the plan.
+    pub first: usize,
+    pub count: usize,
+    pub ahead: usize,
+    /// For every round, the values that it yields: first those that the loop carries, then a part of each value that the loop makes.
+    pub yields: Vec<Vec<usize>>,
 }
 
 #[derive(Serialize)]
@@ -114,6 +134,7 @@ pub enum Does {
     Load,
     Compute,
     Comm,
+    Loop,
 }
 
 /// When the lines run, and where that is from.
@@ -127,13 +148,14 @@ pub struct Clock<'a> {
     pub hidden: Option<f64>,
     /// The communication that is not hidden, for the estimate with overlap.
     pub exposed: Option<Vec<Exposed>>,
-    /// For every line, when it begins and ends on which devices.
+    /// For every line that is no loop, when it begins and ends on which devices.
     pub spans: Vec<Vec<(f64, f64, Vec<usize>)>>,
 }
 
 #[derive(Serialize)]
 pub struct Exposed {
-    pub at: String,
+    /// A line.
+    pub line: usize,
     pub seconds: f64,
     pub why: String,
 }

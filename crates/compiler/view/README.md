@@ -13,6 +13,7 @@ let page = moonlet_view::Page::new(file, &system)?.speeds("my.constants", &model
 |---|---|
 | `src/data.rs` | counts everything that the page shows |
 | `src/json.rs` | the types of it, as the script gets them |
+| `src/rounds.rs` | gives every round of a loop lines and values of its own |
 | `src/windows.rs` | follows `cut`, to know which cells of an axis a piece has |
 | `src/html.rs` | the document, with one function for each part, and the order of the files below |
 | `src/style/` | the rules, with one file for each part |

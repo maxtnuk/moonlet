@@ -1,11 +1,12 @@
 //! Counts what the page draws.
 
-use super::json::{Axis, Clock, Does, Exposed, Has, Level, Line, Measured, Plan, Value as Shown};
+use super::json::{Axis, Clock, Does, Exposed, Has, Level, Line, Loop, Measured, Plan, Value as Shown};
+use super::rounds::{Around, Made, Rounds};
 use super::windows::{Window, Windows};
 use super::{Error, Page};
 use moonlet::ops::Kind;
 use moonlet::verify::Levels;
-use moonlet::{Digit, Instr, Layer, MarkKind, Name, Placement, System, Type, Value, ValueName};
+use moonlet::{Digit, Instr, Layer, MarkKind, Name, Placement, System, SystemFile, Type, Value, ValueName};
 use moonlet_cost::{schedule, Fact, Seconds, Times, Work};
 use std::collections::{BTreeMap, HashMap};
 
@@ -14,7 +15,7 @@ type Share = (Vec<(usize, usize)>, Option<(usize, usize)>);
 
 pub struct Data<'a> {
     file: &'a str,
-    /// Without loops.
+    /// Without loops over layers.
     system: System,
     levels: Levels,
     facts: &'a [Fact],
@@ -28,7 +29,9 @@ pub struct Data<'a> {
 impl<'a> Data<'a> {
     pub fn new(page: &'a Page) -> Result<Data<'a>, Error> {
         let facts = &page.facts[..];
-        let system = page.system.clone().unroll()?;
+        let flat = SystemFile::from(page.system.clone()).unroll_layers()?;
+        let Some(only) = flat.sections.into_iter().next() else { return Err(moonlet_cost::Error::NamedPrograms.into()) };
+        let system = System::new(flat.topology, only.program, only.returns);
         let step = |f: &Fact| if f.work.kind() == "load" { 0.0 } else { 1.0 };
         let mut clocks = vec![clock("order", None, facts, &facts.iter().map(step).collect::<Vec<_>>(), true)];
         if let Some((name, model)) = page.speeds {
@@ -65,7 +68,7 @@ impl<'a> Data<'a> {
     /// The names of the tensors that the plan loads.
     fn read(&self) -> Vec<String> {
         let source = |i: &Instr| if let Kind::Load { source, .. } = i.op.kind() { Some(source.to_string()) } else { None };
-        self.system.program.instrs.iter().filter_map(|p| source(&p.instr)).collect()
+        self.system.program.every().iter().filter_map(|p| source(&p.instr)).collect()
     }
 
     /// What the plan returns, with its whole sizes.
@@ -83,9 +86,8 @@ impl<'a> Data<'a> {
     /// What the script gets, with the name of the plan and the lines that only its placement has.
     pub fn plan(&self, name: String, own: Option<Vec<String>>) -> Plan<'_> {
         let program = &self.system.program.instrs;
-        let made: Vec<&Value> = program.iter().flat_map(|p| p.instr.outs()).collect();
+        let all = Rounds::new(program, self.facts);
         let windows = Windows::new(program.iter().map(|p| &p.instr));
-        let numbers: HashMap<&ValueName, usize> = made.iter().enumerate().map(|(k, v)| (&v.name, k)).collect();
         let links = self.system.topology.graph().map(|g| g.levels).unwrap_or_default();
         Plan {
             file: self.file,
@@ -94,74 +96,98 @@ impl<'a> Data<'a> {
             levels: self.levels.levels.iter().zip(links).map(|(l, g)| Level { name: l.name.as_str(), count: l.count, link: l.link.as_str(), bw: g.link.bw.map(|b| b.to_string()), shape: g.shape.word().unwrap_or("switch") }).collect(),
             top: self.system.topology.levels.last().map(|l| l.name.as_str()),
             digits: self.digits(),
-            along: windows.along.as_ref().map(|(axis, _)| axis.to_string()),
-            returns: self.system.returns.iter().filter_map(|v| numbers.get(v).copied()).collect(),
-            values: made.iter().map(|v| self.value(v, &windows)).collect(),
-            lines: program.iter().zip(self.facts).map(|(p, f)| self.line(p.to_string(), &p.instr, f, (&numbers, &windows))).collect(),
+            along: all.along().or_else(|| Some(windows.along.as_ref()?.0.to_string())),
+            returns: self.system.returns.iter().filter_map(|v| all.find(&[], v)).collect(),
+            values: all.values.iter().map(|v| self.value(v, &all, &windows)).collect(),
+            lines: (0..all.lines.len()).map(|k| self.line(k, &all, &windows)).collect(),
             clocks: &self.clocks,
             measured: self.measured,
         }
     }
 
-    fn line<'b>(&'b self, text: String, i: &'b Instr, f: &'b Fact, (numbers, windows): (&HashMap<&ValueName, usize>, &Windows)) -> Line<'b> {
-        let (does, group, bytes) = match (&f.work, i.op.kind()) {
-            (Work::Comm(c), _) => (Does::Comm, c.group_size, c.bytes_in),
-            (Work::Compute(c), Kind::Load { .. }) => (Does::Load, 1, c.bytes_written),
-            (Work::Compute(c), _) => (Does::Compute, 1, c.bytes_written),
+    fn line<'b>(&'b self, k: usize, all: &Rounds<'b>, windows: &Windows) -> Line<'b> {
+        let l = &all.lines[k];
+        let (i, fact) = (&l.placed.instr, self.facts.get(k));
+        let own = |v: &usize| self.has(&all.values[*v], all).first().map_or(0, |h| h.bytes);
+        let (does, group, bytes) = match (fact.map(|f| &f.work), i.op.kind()) {
+            (Some(Work::Comm(c)), _) => (Does::Comm, c.group_size, c.bytes_in),
+            (Some(Work::Compute(c)), Kind::Load { .. }) => (Does::Load, 1, c.bytes_written),
+            (Some(Work::Compute(c)), _) => (Does::Compute, 1, c.bytes_written),
+            (None, _) => (Does::Loop, 1, l.makes.iter().map(own).sum()),
         };
-        let ids = |all: Vec<&ValueName>| all.into_iter().filter_map(|v| numbers.get(v).copied()).collect();
         // which cells each operand reads, by the split that the line writes
-        let operands = i.op.written_axes().iter().filter_map(|o| Some((*numbers.get(&o.value)?, o.axes.iter().map(|a| (a.name.as_str(), names(&a.split))).collect())));
+        let operands = i.op.written_axes().iter().filter_map(|o| Some((all.find(&l.around, &o.value)?, o.axes.iter().map(|a| (a.name.as_str(), names(&a.split))).collect())));
         let level = i.op.level().or_else(|| if let Kind::Send { hops, .. } = i.op.kind() { hops.first().map(|h| &h.digit.level) } else { None });
+        let at = l.placed.at().to_string();
         Line {
-            at: &f.at,
-            lane: &f.binary,
-            text,
+            lane: l.placed.binary.to_string(),
+            text: l.placed.to_string(),
             op: i.op.mnemonic(),
             does,
             level: level.map(|l| l.as_str()),
             order: i.op.named_attrs().find(|(key, _)| *key == "order").map(|(_, a)| a.to_string()),
             operands: operands.collect(),
             layer: if let Some(Layer::Number(n)) = &i.id.layer { Some(*n) } else { None },
-            piece: windows.piece(i),
-            after: &f.after,
-            devices: &f.devices,
+            piece: l.around.first().map(|(_, round)| *round).or_else(|| windows.piece(i)),
+            after: all.after(k, self.facts),
+            devices: all.devices(k, self.facts),
             group,
             bytes,
-            muls: if let Work::Compute(c) = &f.work { c.muls } else { None },
-            reads: ids(i.reads()),
-            makes: ids(i.outs().map(|o| &o.name).collect()),
-            why: self.why.get(&f.at).map(|w| w.as_str()),
+            muls: if let Some(Work::Compute(c)) = fact.map(|f| &f.work) { c.muls } else { None },
+            reads: l.reads.clone(),
+            makes: l.makes.clone(),
+            why: self.why.get(&at).map(|w| w.as_str()),
+            rounds: l.around.clone(),
+            r#loop: l.rounds.as_ref().map(|r| Loop { name: r.numbers.name.as_str(), first: r.numbers.first, count: r.numbers.count, ahead: r.numbers.ahead, yields: r.yields.clone() }),
+            at,
         }
     }
 
-    /// The value, and which cells each device has.
-    fn value(&self, v: &Value, windows: &Windows) -> Shown {
+    fn value(&self, made: &Made, all: &Rounds, windows: &Windows) -> Shown {
+        let Made { value: v, around, later } = made;
         let ty = &v.ty;
+        // a value of a loop can have the name of one of another loop
+        let window = |a: &Name| if around.is_empty() { windows.of(&v.name, a) } else { None };
         let axes = ty.axes.iter().map(|a| Axis {
             name: a.name.to_string(),
             size: a.size.most(),
             actual: a.size.actual().or(a.size.bound()),
             bound: a.size.bound().is_some(),
             over: names(&a.split),
-            window: windows.of(&v.name, &a.name).map(|Window { of, from, whole }| (of.to_string(), *from, *whole)),
+            window: window(&a.name).map(|Window { of, from, whole }| (of.to_string(), *from, *whole)),
         });
+        let whole = ty.axes.iter().try_fold(1u64, |n, a| n.checked_mul(a.size.most()? as u64)).map(|n| ty.elem.dtype.bytes(n));
+        Shown {
+            name: v.name.to_string(),
+            rounds: around.clone(),
+            later: later.map(|n| n.to_string()),
+            ty: ty.to_string(),
+            bytes: whole,
+            axes: axes.collect(),
+            over: names(&partial(ty)),
+            has: self.has(made, all),
+        }
+    }
+
+    /// Which cells of a value each device has.
+    fn has(&self, made: &Made, all: &Rounds) -> Vec<Has> {
+        let ty = &made.value.ty;
+        let at = |d: usize, digits: &[Digit]| self.at(d, digits, &made.around, all);
         let mut has: BTreeMap<Share, Vec<usize>> = BTreeMap::new();
         let (devices, parts) = (self.levels.levels.iter().map(|l| l.count).product::<usize>(), partial(ty));
-        for d in (0..devices).filter(|d| ty.owner.iter().all(|c| self.at(*d, std::slice::from_ref(&c.digit)).0 == c.index)) {
+        for d in (0..devices).filter(|d| ty.owner.iter().all(|c| at(*d, std::slice::from_ref(&c.digit)).0 == c.index)) {
             let cells = ty.axes.iter().map(|a| {
-                let (k, of) = self.at(d, &a.split);
+                let (k, of) = at(d, &a.split);
                 let each = a.size.most().unwrap_or(0) / of;
                 (k * each, (k + 1) * each)
             });
-            has.entry((cells.collect(), (!parts.is_empty()).then(|| self.at(d, &parts)))).or_default().push(d);
+            has.entry((cells.collect(), (!parts.is_empty()).then(|| at(d, &parts)))).or_default().push(d);
         }
         let has = has.into_iter().map(|((cells, part), devices)| {
             let bytes = ty.elem.dtype.bytes(cells.iter().map(|(a, b)| (b - a) as u64).product());
             Has { devices, cells, part, bytes }
         });
-        let whole = ty.axes.iter().try_fold(1u64, |n, a| n.checked_mul(a.size.most()? as u64)).map(|n| ty.elem.dtype.bytes(n));
-        Shown { name: v.name.to_string(), ty: ty.to_string(), bytes: whole, axes: axes.collect(), over: names(&parts), has: has.collect() }
+        has.collect()
     }
 
     /// Where the number of a device has each digit: how far apart two devices are that differ by one in it, and its count.
@@ -171,9 +197,13 @@ impl<'a> Data<'a> {
         all.filter_map(|d| Some((d.to_string(), self.levels.place(&d)?))).collect()
     }
 
-    /// Which piece a device has of what is divided over these digits, the most significant first, and how many pieces there are.
-    fn at(&self, device: usize, digits: &[Digit]) -> (usize, usize) {
-        digits.iter().filter_map(|d| self.levels.place(d)).fold((0, 1), |(k, of), (stride, count)| (k * count + device / stride % count, of * count))
+    /// Which piece a device has, in these rounds, of what is divided over these digits, the most significant first, and how many pieces there are.
+    fn at(&self, device: usize, digits: &[Digit], around: &Around, all: &Rounds) -> (usize, usize) {
+        let one = |d: &Digit| {
+            let round = || around.iter().find_map(|(at, round)| all.lines[*at].rounds.as_ref().filter(|r| r.numbers.name == d.level).map(|r| (*round, r.numbers.count)));
+            self.levels.place(d).map(|(stride, count)| (device / stride % count, count)).or_else(round)
+        };
+        digits.iter().filter_map(one).fold((0, 1), |(k, of), (n, count)| (k * count + n, of * count))
     }
 }
 
@@ -195,7 +225,7 @@ fn clock<'a>(id: &'static str, speeds: Option<&'a str>, facts: &[Fact], seconds:
         speeds,
         overlap,
         hidden: found.as_ref().and_then(|s| s.hidden),
-        exposed: found.map(|s| s.exposed.iter().map(|e| Exposed { at: e.at.clone(), seconds: e.seconds, why: e.to_string() }).collect()),
+        exposed: found.map(|s| s.exposed.iter().map(|e| Exposed { line: e.line, seconds: e.seconds, why: e.to_string() }).collect()),
         spans: (0..facts.len()).map(|i| times.spans(i).into_iter().map(|s| (s.start, s.end, s.devices)).collect()).collect(),
     }
 }

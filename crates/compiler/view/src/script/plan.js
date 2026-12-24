@@ -31,7 +31,18 @@ if (D.measured) {
   }
   clocks.push({ id: 'measured', overlap: true, hidden: null, spans, runs: m.runs, warning: m.warning });
 }
+/** A loop lasts from its first line to its last one, on every device. */
+function loops(spans) {
+  D.lines.forEach((l, i) => {
+    if (!l.loop || spans[i]?.length) return;
+    const all = new Map();
+    D.lines.forEach((x, k) => { if (!x.loop && x.rounds.some(([at]) => at === i)) for (const [a, b, devices] of spans[k]) for (const d of devices) all.set(d, [Math.min(a, all.get(d)?.[0] ?? a), Math.max(b, all.get(d)?.[1] ?? b)]); });
+    spans[i] = [...Map.groupBy(all, ([, s]) => String(s)).values()].map(same => [...same[0][1], same.map(([d]) => d)]);
+  });
+  return spans;
+}
 for (const c of clocks) {
+  c.spans = loops([...c.spans]);
   c.total = Math.max(1e-12, ...c.spans.flat().map(s => s[1]));
   const said = { order: 'order only', measured: 'measured' }[c.id] ?? (c.overlap ? 'estimate' : 'estimate, one line at a time');
   c.name = said;
@@ -50,6 +61,8 @@ function row(c, devices) {
     const s = all.find(s => s[2].includes(devices[0]));
     if (!s) return;
     when.set(i, [s[0], s[1]]);
+    // only in a measured run is a loop one bar: there its lines have no times
+    if (D.lines[i].loop && c.id !== 'measured') return;
     const lane = D.lines[i].lane;
     if (!lanes.has(lane)) lanes.set(lane, []);
     lanes.get(lane).push({ i, a: s[0], b: s[1] });
@@ -62,7 +75,11 @@ function row(c, devices) {
     for (const s of spans) { busy += Math.max(0, s.b - Math.max(s.a, end)); end = Math.max(end, s.b); }
     return { name, spans, busy, shown: spans.filter(s => s.b > s.a) };
   }).filter(l => l.shown.length || l.name === DEVICE);
-  const r = { devices, lanes: all, when, layers: [], strip: [] };
+  // when each round of a loop is over: not before those that began earlier
+  const ends = new Map(D.lines.flatMap((l, i) => l.loop ? [[i, Array(l.loop.count).fill(0)]] : []));
+  for (const [i, [, b]] of when) for (const [at, n] of D.lines[i].rounds) ends.get(at)[n] = Math.max(ends.get(at)[n], b);
+  for (const all of ends.values()) all.forEach((b, n) => { all[n] = Math.max(b, all[n - 1] ?? 0); });
+  const r = { devices, lanes: all, when, ends, layers: [], strip: [] };
   const layers = new Map();
   for (const [i, [a, b]] of when) {
     const l = D.lines[i];
@@ -127,4 +144,4 @@ function shut() { S.open = null; T.open = null; details(); layout(); others(); }
 /** The same value stands out in the other plans. */
 const others = () => views.forEach(v => v.plan !== plan && v.moment());
 /** The name of a value without the number of its piece: `x` for `x.i2`. */
-const base = k => D.lines[MADE.get(k)].piece === null ? D.values[k].name : D.values[k].name.replace(/\.i\d+$/, '');
+const base = k => D.values[k].rounds.length || D.lines[MADE.get(k)].piece === null ? D.values[k].base : D.values[k].name.replace(/\.i\d+$/, '');
