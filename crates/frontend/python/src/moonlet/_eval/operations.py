@@ -314,7 +314,9 @@ class Operations(Part):
         size = "" if k is None else f":{k}"
         more = "".join(f", {n}={v}" for (n, v), usual in zip(reach.items(), (1, 1, 0, 0)) if v != usual)
         axes = concat(old, " -> ", Mark(f.d.file, first, out), ", ", Mark(f.d.file, second, concat(inner, size)), more)
-        return Expr(Tensor((out, inner, *(a for a in t.axes if a is not old))), concat("window(", x.text, ", ", axes, ")"))
+        return Expr(
+            Tensor(tuple(b for a in t.axes for b in ((out, inner) if a is old else (a,)))), concat("window(", x.text, ", ", axes, ")")
+        )
 
     def whole(self, f: Frame, args: dict[str, ast.expr], name: str, least: int, usual: Any) -> Any:
         """A whole number that can be left out."""

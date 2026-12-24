@@ -102,7 +102,7 @@ More examples: [Llama 3](examples/llama3-8b.logical.moonlet), with positions, la
 
 #### Windows
 
-`window(x, row -> out, a:3, stride=2, dilation=1, before=1, after=1)` gives a value with the axes `out` and `a`, which come first, and all others but `row`: entry `a` of window `out` is entry `out * 2 + a * 1 - 1` of `row`. The last four can be left out, and are then 1, 1, 0 and 0. What is done with a window is not a part of it:
+`window(x, row -> out, a:3, stride=2, dilation=1, before=1, after=1)` gives a value with the axes `out` and `a` where `row` stood: entry `a` of window `out` is entry `out * 2 + a * 1 - 1` of `row`. The last four can be left out, and are then 1, 1, 0 and 0. What is done with a window is not a part of it:
 
 ```text
 y = window(x, tok -> out, k:4) *[k, in] w  # convolution

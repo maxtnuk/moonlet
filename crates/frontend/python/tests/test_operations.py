@@ -145,6 +145,18 @@ def test_a_causal_convolution(dilation, written):
     assert f"window x {{tok → tok, k:4, {written}}}" in _native.flatten(t)[0]
 
 
+def in_channels[batch, hidden, tok, k](x: {batch, hidden, tok}, w: {hidden, k}):
+    return ops.sum(window(x, tok, to=(tok, k), before=3) * w, over=k)
+
+
+def test_the_new_axes_stand_where_the_old_one_was():
+    m = build(in_channels, {"batch": 2, "hidden": 4, "tok": 9, "k": 4})
+    assert "in_channels : {batch:2, hidden:4, tok:9} f32" in m.compile(ONE).text
+
+
+ONE = "level chip device\nlevel node = chip × 1  nvswitch bw=900\n"
+
+
 def pooled[row, col, ch, down, right, a, b](x: {row, col, ch}, size: int, stride: int) -> {down, right, ch}:
     y = window(x, row, to=(down, a), size=size, stride=stride, before=1, after=1)
     return amax(amax(window(y, col, to=(right, b), size=size, stride=stride, before=1, after=1), over=a), over=b)
@@ -155,8 +167,8 @@ def test_pooling(stride, down, right):
     m = build(pooled, {"row": 8, "col": 9, "ch": 2}, size=3, stride=stride)
     more = "" if stride == 1 else f"stride={stride}, "
     assert f"y = window(x, row -> down, a:3, {more}before=1, after=1)" in m.text
-    last = m.compile("level chip device\nlevel node = chip × 1  nvswitch bw=900\n").text.split(" → ")[-1]
-    assert {f"right:{right}", f"down:{down}", "ch:2"} == {*last.split("{")[1].split("}")[0].split(", ")}
+    last = m.compile(ONE).text.split(" → ")[-1]
+    assert f"{{down:{down}, right:{right}, ch:2}}" in last
 
 
 def one_value[tok, mix, at](x: {tok, mix}):

@@ -80,6 +80,13 @@ impl Rewriter<'_> {
         // the numbers can have the axis `from` too, so that of the table needs another name
         let table = self.new_axis(from);
         let old = self.value(input);
+        // a lookup gives the axes of the numbers first, so those before `from` are in the numbers too
+        for (a, size) in old.axes.iter().take_while(|(a, _)| a != from).collect::<Vec<_>>().into_iter().rev() {
+            let position = self.position(s, a);
+            let none = self.with(s, "scale", "none", position, 0);
+            let axes = [vec![(a.clone(), *size)], self.value(&at).axes].concat();
+            at = self.numbers(s, &format!("{a}_{at}"), axes, Compute::Add(none, at));
+        }
         let axes = old.axes.iter().map(|(a, n)| (if a == from { table.clone() } else { a.clone() }, *n)).collect();
         let moved = Value { name: self.fresh(&format!("{}_from", s.outputs[0].name)), axes, elem: old.elem };
         let moved = self.add(s, moved, Compute::Rename { input: input.clone(), from: from.clone(), to: table.clone(), until: None, same: None });

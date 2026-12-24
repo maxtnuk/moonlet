@@ -384,6 +384,7 @@ mod tests {
     #[test_case("  return sum(window(a, tok -> tok, k:2, before=1), over=k)\n", &["causal_zero(window, tok_position, k_scale_offset)"]; "windows with entries before the first one")]
     #[test_case("  return amax(window(a, tok -> tok, k:3, before=1, after=1) + 1, over=k)\n", &["causal_inf(add, tok_position, k_scale_offset)", "causal_inf(add_causal, tok_scale_offset, k_position)"]; "windows with entries at both ends")]
     #[test_case("  return window(a, tok -> w, k:3)\n", &[]; "windows of entries that are all there")]
+    #[test_case("  return sum(window(q, hd -> hd, k:2, before=1), over=k)\n", &["causal_zero(window, hd_position, k_scale_offset)"]; "windows on an axis behind another one")]
     #[test_case("  return softmax(amax(s, over=t), over=tok)\n", &["causal_inf(s, tok_position, t_position)"]; "after the largest nothing is left out")]
     #[test_case("  return amax(softmax(s, over=t), over=t)\n", &["causal_inf(s, tok_position, t_position)", "causal_inf(softmax, tok_position, t_position)"]; "a 0 is not left out of the largest")]
     #[test_case("  p = softmax(outer(s, convert(position(h), to=f32)), over=t)\n  return sum(amax(p, over=h), over=t)\n", &["causal_inf(p_outer, tok_position, t_position)"]; "the largest of several 0 is a 0 for a sum")]

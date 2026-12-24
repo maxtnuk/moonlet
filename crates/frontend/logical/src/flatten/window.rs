@@ -8,7 +8,7 @@ use crate::flat::Compute;
 use crate::syntax::{AxisSize, Expr, Ident, Reach};
 
 impl<'a> Checker<'a> {
-    /// `window(x, row -> out, a:3, stride=2, before=1, after=1)`. The axes of the windows come first, as those of the numbers in a lookup.
+    /// `window(x, row -> out, a:3, stride=2, before=1, after=1)`. The two new axes are where the old one was.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn window(&mut self, e: &Expr, value: &Expr, axis: &Ident, to: &Ident, by: &AxisSize, reach: Reach, w: &mut Work) -> Res<Val> {
         let sc = w.scope;
@@ -61,7 +61,7 @@ impl<'a> Checker<'a> {
             }
         }
         let elem = self.computed(sc, e.pos, &[&t])?;
-        let axes = [out.clone(), inner.clone()].into_iter().chain(t.axes.iter().filter(|a| **a != old).cloned()).collect();
+        let axes = t.axes.iter().flat_map(|a| if *a == old { vec![out.clone(), inner.clone()] } else { vec![a.clone()] }).collect();
         self.make(w, "window", e.pos, (axes, elem), vec![t.id], move |_, r| Compute::Window { input: r[0].clone(), from: old.clone(), to: out.clone(), by: (inner.clone(), n), reach })
     }
 }
