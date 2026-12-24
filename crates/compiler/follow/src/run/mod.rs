@@ -1,7 +1,7 @@
 //! All ranks of a run together. Each is followed until it waits for others; then the calls that met are compared with the system.
 //!
 //! This file reads the events, and [`rank`] keeps what is known of the tensors. [`collectives`] and [`messages`] are the calls that need others.
-//! [`uneven`] has collectives of pieces that have several sizes, and [`instead`] those of another kind than in the system. [`result`] compares a result, and [`end`] looks for what was never done, with [`count`] where only the number of calls is known.
+//! [`uneven`] has collectives of pieces that have several sizes, and [`instead`] those of another kind than in the system. [`result`] compares a result, [`stands`] has the functions whose inside is not compared, and [`end`] looks for what was never done, with [`count`] where only the number of calls is known.
 
 pub(crate) mod collectives;
 pub(crate) mod count;
@@ -11,6 +11,7 @@ pub(crate) mod layout;
 pub(crate) mod messages;
 pub(crate) mod rank;
 pub(crate) mod result;
+pub(crate) mod stands;
 pub(crate) mod uneven;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -103,6 +104,8 @@ struct Rank {
     /// Memory that other libraries can write to, and how they got it.
     shared: HashMap<usize, Lost>,
     started: Vec<Started>,
+    /// The call of a function that stands for one instruction, if it is in one.
+    inside: Option<stands::Inside>,
     /// The inputs that the log names, and which tensor each is.
     given: BTreeMap<String, usize>,
     results: usize,
@@ -133,12 +136,14 @@ pub(crate) struct Run<'a> {
     pending: Vec<instead::Pending>,
     /// The lines that ranks did in another way.
     instead: Vec<instead::Instead>,
+    /// The functions that stood for an instruction.
+    calls: stands::Calls,
 }
 
 impl<'a> Run<'a> {
     pub(crate) fn new(program: &'a Program, logs: Vec<Log>) -> Run<'a> {
-        let rank = |log| Rank { log, at: 0, states: HashMap::new(), nodes: HashMap::new(), memory: HashMap::new(), views: Views::default(), shared: HashMap::new(), started: vec![], given: BTreeMap::new(), results: 0, done: HashSet::new(), did: BTreeMap::new() };
-        Run { program, ranks: logs.into_iter().map(rank).collect(), came: HashMap::new(), found: vec![], nodes: vec![], open: vec![], unclear: false, read_numbers: false, guessed: false, notes: BTreeSet::new(), pending: vec![], instead: vec![] }
+        let rank = |log| Rank { log, at: 0, states: HashMap::new(), nodes: HashMap::new(), memory: HashMap::new(), views: Views::default(), shared: HashMap::new(), started: vec![], inside: None, given: BTreeMap::new(), results: 0, done: HashSet::new(), did: BTreeMap::new() };
+        Run { program, ranks: logs.into_iter().map(rank).collect(), came: HashMap::new(), found: vec![], nodes: vec![], open: vec![], unclear: false, read_numbers: false, guessed: false, notes: BTreeSet::new(), pending: vec![], instead: vec![], calls: stands::Calls::default() }
     }
 
     pub(crate) fn answer(mut self) -> Result<Answer, Error> {
@@ -155,18 +160,29 @@ impl<'a> Run<'a> {
         }
         self.end();
         self.count();
+        if self.called_again() {
+            self.unclear |= !self.found.is_empty();
+            self.found.iter_mut().for_each(|f| f.sure = false);
+        }
         let equal = self.compute();
+        self.compared_too();
         let mut notes = self.orders();
         notes.extend(self.sums());
         notes.extend(self.other_kinds());
         notes.extend(std::mem::take(&mut self.notes));
+        let (conditions, inside) = self.conditions();
+        notes.extend(inside);
         self.found.iter_mut().for_each(|f| f.ranks.sort_unstable());
         // what is sure comes first
         self.found.sort_by_key(|f| !f.sure);
         Ok(match self.found.first() {
+            None if !conditions.is_empty() => Answer::MatchesIf(conditions, notes),
             None => Answer::Matches(notes),
             Some(f) if f.sure => Answer::Different(self.found),
-            Some(_) if equal => Answer::LooksEqual(self.found),
+            Some(_) if equal => {
+                self.found.extend(conditions.into_iter().map(|c| Finding { sure: false, ranks: (0..self.ranks.len()).collect(), place: String::new(), text: format!("{c}, which was not compared") }));
+                Answer::LooksEqual(self.found)
+            }
             Some(_) => Answer::Unclear(self.found),
         })
     }
@@ -213,6 +229,8 @@ impl<'a> Run<'a> {
     fn step(&mut self, r: usize) -> Result<bool, Error> {
         let rank = &mut self.ranks[r];
         let Some(event) = rank.log.events.get(rank.at).cloned() else { return Ok(false) };
+        self.look_inside(r, &event);
+        let rank = &mut self.ranks[r];
         match event {
             Event::Input { name, tensor, start, whole, axes } => self.input(r, &name, &tensor, Said { shape: &tensor.shape, start: start.as_deref(), whole: whole.as_deref(), axes: axes.as_deref() })?,
             Event::Begin { work, call, group, reduce, strides } => self.begin(r, Begun { work, call, group, reduce, strides }),
@@ -244,6 +262,8 @@ impl<'a> Run<'a> {
                 }
                 self.op(r, &call, &out);
             }
+            Event::Call { call } => self.call(r, &call),
+            Event::Called { out } => self.called(r, out.as_ref()),
             Event::Result { tensor, place } => self.result(r, &tensor, &place)?,
             Event::Stopped { .. } | Event::Finished => {}
         }
@@ -440,7 +460,7 @@ impl<'a> Run<'a> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use crate::{follow, Answer};
     use test_case::test_case;
 
@@ -473,6 +493,7 @@ program
     pub(super) fn told(system: &str, logs: &[(String, String)]) -> String {
         match follow(&moonlet::System::parse("f", system).unwrap(), logs, &moonlet::ops::known()) {
             Ok(Answer::Matches(notes)) => format!("matches{}", notes.join(" ")),
+            Ok(Answer::MatchesIf(all, notes)) => format!("matches, if {}; {}", all.join(" and "), notes.join("; ")),
             Ok(Answer::Different(f)) => format!("different: {}", f.iter().map(|f| f.to_string()).collect::<Vec<_>>().join("; ")),
             Ok(Answer::LooksEqual(f)) => format!("looks equal: {}", f.iter().map(|f| f.to_string()).collect::<Vec<_>>().join("; ")),
             Ok(Answer::Unclear(f)) => format!("unclear: {}", f.iter().map(|f| f.to_string()).collect::<Vec<_>>().join("; ")),

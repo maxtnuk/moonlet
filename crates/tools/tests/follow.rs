@@ -100,6 +100,25 @@ fn a_piece_that_is_not_said() {
     assert!(code == 1 && out.starts_with("different\n  rank 1: 1 of 32 cells of W are not those of "), "{out}");
 }
 
+/// A function stands for an instruction. That is a condition of the answer, also if the cells of the inputs are compared.
+#[test]
+fn a_function_that_is_not_compared() {
+    let dir = folder(&this_test());
+    let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nop rule q{*, tok} → {*, tok}\n\nprogram\n  chip:ld1: load x ← ext → x : {tok:4} f32\n  chip:e1: rule x[tok] tok=tok → y : {tok:4} f32  after(chip:ld1)\n  return y\n";
+    let log = "moonlet log 1\nrank 0 of 1\nop rule f g.py:1\ninput x %0:float32[4]&0 at [0]\ncall 0 op::rule(q=%0, n=3) @ f.py:1\naten::exp(self=%0) -> %1:float32[4]&1 @ g.py:1\ncalled 0 -> %1\nresult %1\nfinished\n";
+    let (f32s, logs, inputs) = (Format::standard("f32"), dir.join("logs"), dir.join("in"));
+    [&logs, &inputs].iter().for_each(|f| std::fs::create_dir(f).unwrap());
+    std::fs::write(dir.join("s.system.moonlet"), system).unwrap();
+    std::fs::write(logs.join("rank0.log"), log).unwrap();
+    let x = Tensor::new(vec![4], vec![1.0, 2.0, 3.0, 4.0]);
+    [logs.join("rank0.x.npy"), inputs.join("x.npy")].iter().for_each(|f| npy::write(f, &x, &f32s).unwrap());
+    let (code, out, _) = moonlet(&["follow", s(&dir.join("s.system.moonlet")), s(&logs)]);
+    assert!(code == 1 && out.starts_with("matches, if the inputs have the cells that the run says, and rule is what f computes\n"), "{out}");
+    let (code, out, _) = moonlet(&["follow", s(&dir.join("s.system.moonlet")), s(&logs), "--inputs", s(&inputs)]);
+    let note = "  note: the inside of f (g.py:1) was not compared. It was called with q[tok], n=3, and gave [tok]\n";
+    assert_eq!((code, out), (1, format!("matches, if rule is what f computes\n{note}")));
+}
+
 /// The ranks have 3 rows of 5, and the second one a row of padding after them.
 #[test_case(5, None => (0, "matches\n".into()); "a file without padding")]
 #[test_case(6, None => (0, "matches\n".into()); "a file with padding")]

@@ -205,7 +205,7 @@ program
         let log = |(k, run)| (format!("{k}"), format!("moonlet log 1\nrank {k} of 3\n{run}finished\n"));
         let logs: Vec<_> = runs.into_iter().enumerate().map(log).collect();
         let (name, found) = match follow(&moonlet::System::parse("f", system).unwrap(), &logs, &moonlet::ops::known()) {
-            Ok(Answer::Matches(_)) => return "matches".into(),
+            Ok(Answer::Matches(_) | Answer::MatchesIf(..)) => return "matches".into(),
             Ok(Answer::Different(f)) => ("different", f),
             Ok(Answer::LooksEqual(f)) => ("looks equal", f),
             Ok(Answer::Unclear(f)) => ("unclear", f),

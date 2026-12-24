@@ -47,7 +47,7 @@ fn answer(system: &str, logs: &[String]) -> Result<Answer, String> {
 fn said(run: &str, system: Option<&str>) -> String {
     let r = &RUNS[run];
     match answer(&text(system.unwrap_or(&r.system)), &r.logs).unwrap() {
-        Answer::Matches(notes) => [vec!["matches".into()], notes].concat().join("\n"),
+        Answer::Matches(notes) | Answer::MatchesIf(_, notes) => [vec!["matches".into()], notes].concat().join("\n"),
         Answer::Different(f) => format!("different: {}", list(&f)),
         Answer::LooksEqual(f) => format!("looks equal: {}", list(&f)),
         Answer::Unclear(f) => format!("unclear: {}", list(&f)),

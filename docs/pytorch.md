@@ -162,7 +162,7 @@ different
 | Answer | What it means | Exit code |
 |---|---|---|
 | `matches` | Each rank computed what the plan says, and communicated as it says. If it did an `all_gather` and a sum for an `all_reduce`, or the other way round, a note says so. | 0 |
-| `matches, if …` | The same, but nobody has looked at the numbers of the inputs. Go on with step 6. | 1 |
+| `matches, if …` | The same, but on a condition. If it is about the inputs, go on with step 6. If it is about a function, [compare that alone](pytorch/function.md). | 1 |
 | `different` | A rank does something else. The lines below say which ranks, and where in your file. The mistake can be some lines before the place that is named first. | 1 |
 | `looks equal` | It met something that it does not know. With a few random inputs the results are the same, which is no proof. | 1 |
 | `unclear` | It cannot say, and names the reason. Your program can still be right. | 1 |
@@ -171,6 +171,7 @@ different
 
 - **Write the model as your code computes it.** If the code has `x @ (a + b)` and the model `x *[hidden] a + x *[hidden] b`, the answer is `looks equal`, and names the `all_reduce` after it. With `x *[hidden] (a + b)` in the model, it is `matches`. Then make the plan again.
 - **Write the step in your code in a form that is known.** Here is [the list](../crates/compiler/follow/README.md#what-is-understood). `reduce_scatter` and `all_to_all` are not known yet.
+- **Take a function for one instruction** if it computes the same in [quite another form](pytorch/function.md).
 - **For a convolution or a pooling,** use `F.pad` and `F.conv1d` in your code, and [`window`](../skills/pytorch-to-moonlet/operations.md#neighbours-along-an-axis) in the model. These two are known as the same. If either side has the windows in another way, the answer is mostly `unclear`.
 
 **A tensor that is not contiguous** can come out of `dist.all_reduce` with wrong numbers and without an error: `y[:, :4]`, or `y.t()` on some of the ranks only. Gloo does this, also in `broadcast`, `reduce`, `scatter` and `reduce_scatter`. Call them on `y.contiguous()`. Without it, `moonlet follow` says `unclear`.
@@ -223,6 +224,7 @@ moonlet follow plan.system.moonlet logs/ci --inputs inputs
 
 - **Always give `--inputs`.** Without it, the check fails also for a right run, because nobody has looked at the pieces of the weights.
 - **Only `matches` passes.** `looks equal` and `unclear` fail too, although the program can be right. So a harmless change can fail the check: read the answer, and not only the exit code.
+- **With [`ops=`](pytorch/function.md)** the exit code stays 1. Look at the first line instead: `moonlet follow … --inputs inputs | head -1` has to be exactly `matches, if decayed_sum is what decayed computes`.
 - **Remove the old plan first,** as above: `moonlet compile -o` does not write over a file.
 - No GPU is needed: `gloo` on a CPU does.
 

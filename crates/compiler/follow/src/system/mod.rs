@@ -1,10 +1,12 @@
 //! What the system says that every device does, in the form in which a run is compared with it.
 //!
 //! [`read`] makes a [`Program`]. The other files say when two of its values are the same: [`views`] by their cells, [`chains`] but for a number,
-//! [`tables`] by all cells of what needs no input, [`points`] by a few random numbers, and [`filled`] by all cells for random inputs.
+//! [`tables`] by all cells of what needs no input, [`points`] by a few random numbers, and [`filled`] by all cells for random inputs. [`lines`] has the
+//! lines for which a function of the run can stand.
 
 pub(crate) mod chains;
 pub(crate) mod filled;
+pub(crate) mod lines;
 pub(crate) mod points;
 pub(crate) mod read;
 pub(crate) mod tables;
@@ -20,6 +22,7 @@ use crate::cells::number::kinds;
 use crate::piece::Piece;
 use crate::piece::digit::{Digit, Fixed, merged_fixed};
 use crate::system::chains::Chains;
+use crate::system::lines::Line;
 use crate::system::points::Point;
 use crate::system::tables::Tables;
 use crate::system::views::View;
@@ -73,11 +76,16 @@ pub(crate) struct Program {
     pub(crate) exchanges: Vec<Exchange>,
     /// In the order of the text.
     pub(crate) returns: Vec<(Id, ValueName, Type)>,
-    /// Whether everything that it computes is known by the name that PyTorch has for it, and no line has an infinite number.
+    /// The lines that a function can stand for.
+    pub(crate) lines: Vec<Line>,
+    /// Whether everything that it computes is known by the name that PyTorch has for it, or by a function that stands for it, and no line has an
+    /// infinite number.
     pub(crate) understood: bool,
     /// Whether a line has `by=inf` or `by=-inf`. Such a bound does nothing, and x − ∞ is the same for every x, so two values of the system can be
     /// equal, and a program can write them in ways that are not looked for.
     pub(crate) infinite: bool,
+    /// The instructions for which functions of the run stand, every time that the system has them.
+    pub(crate) functions: BTreeSet<String>,
     /// Whether it loads a value without axes, which can be a number that a program writes in its text.
     pub(crate) has_numbers: bool,
     pub(crate) chains: Chains,

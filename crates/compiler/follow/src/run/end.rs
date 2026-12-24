@@ -29,6 +29,8 @@ impl<'a> Run<'a> {
                 continue; // it waits for others, which is said already
             }
             let wrong = rank.went_wrong();
+            self.never_called(r);
+            let rank = &self.ranks[r];
             let missing: Vec<(bool, String)> = (0..self.program.exchanges.len()).filter(|k| !rank.done.contains(k) && self.program.exchanges[*k].groups[r].len() > 1).map(|k| {
                 let x = &self.program.exchanges[k];
                 // a program can do the same with messages that the system does not have

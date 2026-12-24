@@ -8,6 +8,7 @@
 //! `rmsnorm` in [`norm`], `rotate_half` in [`rotate`], and a lookup in a divided table in [`rows`]. Pieces that are no equal part of an axis are in
 //! [`uneven`], sums over their rows in [`added`], and padding that is hidden in [`hidden`]. An operation that is a formula of several
 //! lines in the system is in [`formulas`]. What a run has of a value that it exchanges in another way is in [`apart`]. Convolutions are in [`windows`].
+//! A function that stands for one instruction is in [`stands`].
 //! [`made`] is for tensors without an input, and [`other`] says whether a tensor that is not found can still be a value of the system.
 //!
 //! [`Whole::find`]: moonlet_same::Whole::find
@@ -25,6 +26,7 @@ pub(crate) mod products;
 pub(crate) mod rotate;
 pub(crate) mod rows;
 pub(crate) mod shapes;
+pub(crate) mod stands;
 pub(crate) mod through;
 pub(crate) mod uneven;
 pub(crate) mod windows;
@@ -433,7 +435,7 @@ aten::mv(self=%0, vec=%1) -> %2:float32[6]&2 @ f.py:1\n{run}finished\n", 2 * r);
 
     pub(in crate::compute) fn said(system: &str, logs: &[(String, String)]) -> String {
         match crate::follow(&moonlet::System::parse("s", system).unwrap(), logs, &moonlet::ops::known()).unwrap() {
-            crate::Answer::Matches(_) => "matches".into(),
+            crate::Answer::Matches(_) | crate::Answer::MatchesIf(..) => "matches".into(),
             crate::Answer::Different(f) => format!("different: {}", f[0].text),
             crate::Answer::LooksEqual(f) => format!("looks equal: {}", f[0].text),
             crate::Answer::Unclear(f) => format!("unclear: {}", f[0].text),
@@ -513,7 +515,7 @@ aten::embedding(weight=%1, indices=%2) -> %3:float32[3,4]&3 @ f.py:2\nresult %3 
   chip:e2: select id[t, best] axis=best index=0 → a : {t:2} i32  after(chip:e1)\n  chip:e3: convert a[t] → y : {t:2} i64  after(chip:e2)\n  return y\n";
         let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[2,2]&0 at [0,0]\naten::view(self=%0, size=[2, 2]) -> %1:float32[2,2]&0 @ f.py:1\naten::{line} @ f.py:2\nresult %9 @ f.py:3\nfinished\n");
         match crate::follow(&moonlet::System::parse("s", system).unwrap(), &[("r".into(), log)], &moonlet::ops::known()).unwrap() {
-            crate::Answer::Matches(_) => "matches",
+            crate::Answer::Matches(_) | crate::Answer::MatchesIf(..) => "matches",
             crate::Answer::Different(_) => "different",
             crate::Answer::LooksEqual(_) => "looks equal",
             crate::Answer::Unclear(_) => "unclear",

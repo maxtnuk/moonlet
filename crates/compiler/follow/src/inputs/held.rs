@@ -87,7 +87,7 @@ mod tests {
     fn said(system: &System, input: &str, run: &str) -> String {
         let log = |r: usize| (String::new(), format!("moonlet log 1\nrank {r} of 2\ninput x {}\naten::{run} @ f.py:1\nresult %9 @ f.py:2\nfinished\n", input.replace("START", &(3 * r).to_string())));
         match follow(system, &[0, 1].map(log), &moonlet::ops::known()).unwrap() {
-            Answer::Matches(_) => "matches".into(),
+            Answer::Matches(_) | Answer::MatchesIf(..) => "matches".into(),
             Answer::LooksEqual(_) => "looks equal".into(),
             Answer::Different(found) => format!("different: {}", found[0].text),
             Answer::Unclear(found) => format!("unclear: {}", found[0].text),

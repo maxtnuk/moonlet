@@ -142,7 +142,7 @@ mod tests {
         let of = if made.contains("-> %9:T[]") { "" } else { "6" };
         let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:T[6]&0\ninput w %1:T[6]&1\n{made}result %9:T[{of}]&9 @ f.py:2\nfinished\n").replace(":T[", &format!(":{dtype}["));
         match follow(&moonlet::System::parse("f", &system).unwrap(), &[("0".into(), log)], &moonlet::ops::known()).unwrap() {
-            Answer::Matches(_) => "matches",
+            Answer::Matches(_) | Answer::MatchesIf(..) => "matches",
             Answer::Different(_) => "different",
             Answer::LooksEqual(_) => "looks equal",
             Answer::Unclear(_) => "unclear",
@@ -234,7 +234,7 @@ mod tests {
         let system = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n{system}");
         let log = |r: usize| (format!("rank{r}.log"), format!("moonlet log 1\ntorch 2.16.0\nrank {r} of 2\n{run}finished\n").replace("START", &(2 * r).to_string()));
         match follow(&moonlet::System::parse("f", &system).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap() {
-            Answer::Matches(_) => "matches",
+            Answer::Matches(_) | Answer::MatchesIf(..) => "matches",
             Answer::Different(_) => "different",
             Answer::LooksEqual(_) => "looks equal",
             Answer::Unclear(_) => "unclear",

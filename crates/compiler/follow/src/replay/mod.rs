@@ -294,7 +294,7 @@ mod tests {
         let log = |r: usize| (format!("rank{r}.log"), format!("moonlet log 1\ntorch 2.16.0\nrank {r} of {chips}\n{lines}{end}").replace("START", &(3 * r).to_string()).replace(":T[", &format!(":{float}[")));
         let all = |found: Vec<Finding>| found.iter().map(|f| f.text.as_str()).collect::<Vec<_>>().join("; ");
         match follow(&moonlet::System::parse("f", &system).unwrap(), &(0..chips).map(log).collect::<Vec<_>>(), &moonlet::ops::known()).unwrap() {
-            Answer::Matches(_) => "matches".into(),
+            Answer::Matches(_) | Answer::MatchesIf(..) => "matches".into(),
             Answer::Different(found) => format!("different: {}", all(found)),
             Answer::LooksEqual(found) => format!("looks equal: {}", all(found)),
             Answer::Unclear(found) => format!("unclear: {}", all(found)),

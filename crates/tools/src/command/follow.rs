@@ -55,24 +55,31 @@ The logs are written by moonlet.torch of the Python package. The exit code is 0 
         let all = |found: Vec<Finding>| found.iter().map(|f| f.to_string()).collect::<Vec<_>>();
         let note = |n: &String| format!("note: {n}");
         let taken = if whole.is_none() { taken(&named) } else { None };
-        let (first, says) = match answer {
-            Ok(Answer::Matches(notes)) => {
-                let (first, how) = match (whole, &taken) {
-                    (Some(_), _) => (MATCHES, None),
-                    // nothing to compare
-                    _ if named.is_empty() => (MATCHES, None),
-                    (None, None) => ("matches, if the inputs have the cells that the run says", Some(COMPARE.to_string())),
-                    (None, Some(_)) => ("matches, if the inputs have the cells that the system says", taken.clone()),
+        let (first, says): (String, Vec<String>) = match answer {
+            Ok(answer @ (Answer::Matches(_) | Answer::MatchesIf(..))) => {
+                let (functions, notes) = match answer {
+                    Answer::MatchesIf(functions, notes) => (functions, notes),
+                    Answer::Matches(notes) => (vec![], notes),
+                    _ => unreachable!("it is one of these"),
                 };
+                let (inputs, how) = match (whole, &taken) {
+                    (Some(_), _) => (None, None),
+                    // nothing to compare
+                    _ if named.is_empty() => (None, None),
+                    (None, None) => (Some("the inputs have the cells that the run says"), Some(COMPARE.to_string())),
+                    (None, Some(_)) => (Some("the inputs have the cells that the system says"), taken.clone()),
+                };
+                let conditions: Vec<String> = inputs.map(String::from).into_iter().chain(functions).collect();
+                let first = if conditions.is_empty() { MATCHES.into() } else { format!("{MATCHES}, if {}", conditions.join(", and ")) };
                 (first, how.iter().chain(&notes).map(note).collect())
             }
-            Ok(Answer::Different(found)) => ("different", all(found)),
+            Ok(Answer::Different(found)) => ("different".into(), all(found)),
             Ok(Answer::LooksEqual(found)) => {
                 let first = "looks equal, for a few random inputs, which is no proof: a very small eps would not show";
-                (first, all(found).into_iter().chain(taken.iter().map(note)).collect())
+                (first.into(), all(found).into_iter().chain(taken.iter().map(note)).collect())
             }
-            Ok(Answer::Unclear(found)) => ("unclear", all(found)),
-            Err(e) => ("unclear", vec![e.to_string()]),
+            Ok(Answer::Unclear(found)) => ("unclear".into(), all(found)),
+            Err(e) => ("unclear".into(), vec![e.to_string()]),
         };
         println!("{first}");
         says.iter().for_each(|s| println!("  {s}"));
@@ -100,7 +107,7 @@ fn taken(inputs: &[Input]) -> Option<String> {
 /// An answer, with what was found about the cells of the inputs.
 fn with(answer: Answer, cells: Vec<Finding>) -> Answer {
     let before = match answer {
-        Answer::Matches(_) if !cells.is_empty() => vec![],
+        Answer::Matches(_) | Answer::MatchesIf(..) if !cells.is_empty() => vec![],
         Answer::LooksEqual(found) if !cells.is_empty() => found,
         Answer::Different(found) | Answer::Unclear(found) => found,
         matches => return matches,

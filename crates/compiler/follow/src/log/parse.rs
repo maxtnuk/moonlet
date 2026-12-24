@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 use crate::{Error, LogReason};
+use crate::log::ops::Stand;
 use crate::log::{Arg, Call, Event, Group, Joined, Log, Tensor};
 
 const TITLE: &str = "moonlet log 1";
@@ -17,12 +18,14 @@ impl Log {
         if lines.next().map(|l| l.1) != Some(TITLE) {
             return Err(error(1, LogReason::Title));
         }
-        let mut log = Log { rank: 0, ranks: 0, events: vec![] };
+        let mut log = Log { rank: 0, ranks: 0, stands: vec![], events: vec![] };
         let mut tensors = HashMap::new();
         for (k, line) in lines {
             if let Some(rest) = line.strip_prefix("rank ") {
                 let (rank, ranks) = rest.split_once(" of ").and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))).ok_or_else(|| error(k, LogReason::Line))?;
                 (log.rank, log.ranks) = (rank, ranks);
+            } else if let Some(rest) = line.strip_prefix("op ") {
+                log.stands.push(Stand::parse(rest).ok_or_else(|| error(k, LogReason::Line))?);
             } else if !line.starts_with("torch ") {
                 let event = Reader { rest: line, tensors: &mut tensors }.event().filter(|_| log.ranks > 0);
                 log.events.push(event.ok_or_else(|| error(k, LogReason::Line))?);
@@ -118,6 +121,18 @@ impl<'a> Reader<'a, '_> {
                 let work = self.number()?;
                 self.eat(" ")?;
                 Event::Asked { work, how: std::mem::take(&mut self.rest).into() }
+            }
+            "call" => {
+                self.eat("call ")?;
+                self.number()?;
+                self.eat(" ")?;
+                let (op, args) = self.call()?;
+                Event::Call { call: Call { op, args, place: self.place()? } }
+            }
+            "called" => {
+                self.eat("called ")?;
+                self.number()?;
+                Event::Called { out: if self.eat(" raised").is_some() { None } else { self.eat(" -> ")?; Some(self.value()?) } }
             }
             "result" => {
                 self.eat("result ")?;

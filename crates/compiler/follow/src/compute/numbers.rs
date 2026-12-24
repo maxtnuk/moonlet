@@ -435,7 +435,7 @@ aten::softmax(self=%5, dim=0) -> %6:float32[6]&6 @ f.py:1\naten::mul(self=%4, ot
             (format!("r{r}"), format!("moonlet log 1\ntorch 2.16.0\nrank {r} of {n}\n{inputs}{run}result %3 @ f.py:2\nfinished\n").replace("float32", dtype))
         }).collect();
         match crate::follow(&moonlet::System::parse("s", system).unwrap(), &logs, &moonlet::ops::known()).unwrap() {
-            crate::Answer::Matches(_) => "matches",
+            crate::Answer::Matches(_) | crate::Answer::MatchesIf(..) => "matches",
             crate::Answer::Different(_) => "different",
             crate::Answer::LooksEqual(_) => "looks equal",
             crate::Answer::Unclear(_) => "unclear",
