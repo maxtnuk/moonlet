@@ -98,13 +98,14 @@ impl Program {
         let there = |k: usize| self.holds(ty, k) || moves == Moves::Send && self.holds(&i.out.ty, k);
         let group = |(k, d): (usize, &DeviceProgram)| if there(k) { Ok(d.group(i, k)?.unwrap_or_default()) } else { Ok(vec![]) };
         let groups = programs.iter().enumerate().map(group).collect::<Result<Vec<_>, Error>>()?;
-        let pieces = (0..self.devices).map(|k| self.fixed(ty, k)).collect::<Result<_, _>>()?;
+        let of_each = |ty| (0..self.devices).map(|k| self.fixed(ty, k)).collect::<Result<Vec<_>, _>>();
+        let (pieces, after) = (of_each(ty)?, of_each(&i.out.ty)?);
         let cells: usize = self.machine.local_shape(ty)?.iter().product();
         let bytes = ty.elem.dtype.bytes(cells as u64) as usize;
         let whole = i.out.ty.elem.dtype.precision() == Precision::Integer;
         let ordered = !whole && groups.iter().any(|g| g.len() > 2) && i.op.reduce_order().is_some_and(|o| o.list().is_some());
         let padded = ty.is_padded();
-        Ok(groups.iter().any(|g| g.len() > 1).then_some(Exchange { line, moves, of, reads, groups, pieces, ordered, cells, bytes, padded }))
+        Ok(groups.iter().any(|g| g.len() > 1).then_some(Exchange { line, moves, of, reads, groups, pieces, after, ordered, cells, bytes, padded }))
     }
 
     pub(crate) fn of(system: &System, known: &Instructions) -> Result<Program, Error> {
@@ -168,6 +169,7 @@ impl Program {
                 (Kind::Compute, _) | (_, "copy") => continue,
                 (Kind::Collective(_), "all_reduce" | "switch_reduce") => Moves::Reduce,
                 (Kind::Collective(_), "all_gather") => Moves::Gather,
+                (Kind::Collective(_), "all_to_all") => Moves::Swap,
                 (Kind::Send { .. }, _) => Moves::Send,
                 _ => return Err(Error::unsupported(&line, i.op.mnemonic())),
             };

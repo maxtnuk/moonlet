@@ -38,7 +38,7 @@ impl Numbers {
         let there: Vec<Id> = match reader {
             Reader::Other => vec![],
             Reader::Line(op) => program.whole.all().iter().filter(|e| e.op == op).map(|e| e.reads[0]).collect(),
-            Reader::Exchange(moves) => program.exchanges.iter().filter(|x| x.moves == moves).map(|x| x.of).filter(|of| chains.from(*of).0 != *of).collect(),
+            Reader::Exchange(moves) => program.exchanges.iter().filter(|x| x.moves.alike(moves)).map(|x| x.of).filter(|of| chains.from(*of).0 != *of).collect(),
             Reader::Result(id) => vec![id],
         };
         let pairs: Vec<(Linear, Linear)> = self.all.iter().flat_map(|(p, l)| there.iter().map(|of| chains.from(*of)).filter(|(from, _)| *from == p.of).map(|(_, own)| (*l, own))).collect();

@@ -2405,6 +2405,112 @@ for how in ["from rank 0", "in pairs", "to one pair, and then to the others", "t
     case(f"handed out to three/{how}", "handed-out-4", handed_out, 4, how=how, devices=4)
 
 
+for how in [n.partition("/")[2] for n in CASES if n.startswith("rows to columns/")]:
+    # the same programs, for a system that has the all_to_all
+    case(f"exchanged/{how}", "exchanged", rows_to_columns, how=how)
+
+
+def without_all_to_all(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    """The system has an `all_to_all`, and the run gets the columns in another way, or other columns."""
+    x = rand(1, 6, 4)
+    right = unseen(torch.softmax)(unseen(torch.softmax)(x, 1), 0)
+    a, start = piece(x, 0, k, 2)
+    log.input("x", a, start)
+    a = a.softmax(1)
+    match how:
+        case "among zeros":
+            whole = torch.zeros(6, 4)
+            whole[3 * k : 3 * k + 3] = a
+            dist.all_reduce(whole)
+            own = whole.chunk(2, 1)[k]
+        case "columns of the other rank, joined in another order":
+            got = [torch.empty(3, 2) for _ in range(2)]
+            dist.all_to_all(got, [t.contiguous() for t in a.chunk(2, 1)][::-1])
+            own = torch.cat(got)
+        case "gathered, and the columns of the other rank":
+            own = gather(a, 0).chunk(2, 1)[1 - k]
+        case _:
+            own = gather(a, 0).chunk(2, 1)[k]
+    parts = [torch.empty(6, 2) for _ in range(2)]
+    dist.all_gather(parts, own.softmax(0))
+    b = torch.cat(parts[::-1] if how == "columns of the other rank, joined in another order" else parts, 1)
+    log.result(b)
+    return b, right
+
+
+for how in ["gathered", "gathered, and the columns of the other rank", "among zeros", "columns of the other rank, joined in another order"]:
+    case(f"exchanged/{how}", "exchanged", without_all_to_all, how=how)
+
+
+def padded_columns(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    """Three columns cannot be divided over two devices, so the system adds one with zeros."""
+    x = rand(1, 6, 3)
+    right = unseen(torch.softmax)(unseen(torch.softmax)(x, 1), 0)
+    a, start = piece(x, 0, k, 2)
+    log.input("x", a, start)
+    a = F.pad(a.softmax(1), (1, 0) if how == "zeros in front" else (0, 1))
+    got = [torch.empty(3, 2) for _ in range(2)]
+    dist.all_to_all(got, [t.contiguous() for t in a.chunk(2, 1)])
+    b = gather(torch.cat(got).softmax(0), 1)[:, :3]
+    log.result(b)
+    return b, right
+
+
+for how in ["right", "zeros in front"]:
+    case(f"exchanged with padding/{how}", "exchanged-pad", padded_columns, how=how)
+
+
+def there_and_back(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    """Two nodes divide b, and the two chips of each exchange pieces of tok for pieces of h, and later back."""
+    x = rand(1, 4, 6, 4)
+    right = functools.reduce(lambda a, dim: unseen(torch.softmax)(a, dim), [2, 1, 2], x)
+    node, chip = divmod(k, 2)
+    chips = [dist.new_group([0, 1]), dist.new_group([2, 3])][node]
+    nodes = [dist.new_group([0, 2]), dist.new_group([1, 3])][chip]
+    a, start = piece(x, 0, node, 2)
+    a, more = piece(a, 1, chip, 2)
+    log.input("x", a, [start[0], more[1], 0])
+
+    def swap(a: torch.Tensor, frm: int, to: int, group: dist.ProcessGroup) -> torch.Tensor:
+        parts = [t.contiguous() for t in a.chunk(2, to)]
+        got = [torch.empty_like(parts[0]) for _ in parts]
+        dist.all_to_all(got, parts, group=group)
+        return torch.cat(got, frm)
+
+    a = a.softmax(2)
+    if how == "over the nodes":
+        b = swap(a, 1, 2, nodes)
+    else:
+        b = swap(a, 1, 2, chips)
+    b = b.softmax(1)
+    if how == "with a gather back":
+        parts = [torch.empty_like(b) for _ in range(2)]
+        dist.all_gather(parts, b, group=chips)
+        c = torch.cat(parts, 2)[:, 3 * chip : 3 * chip + 3]
+    else:
+        c = swap(b, 2, 1, chips)
+    if how == "back in another order":
+        c = c.flip(1)
+    c = gather(gather(c.softmax(2), 1, chips), 0, nodes)
+    log.result(c)
+    return c, right
+
+
+for how in ["right", "with a gather back", "over the nodes", "back in another order"]:
+    case(f"exchanged on two levels/{how}", "exchanged-4", there_and_back, 4, how=how)
+
+
+HAD_BY_ALL = {
+    "all have it",
+    "functional",
+    "another rank changes it before",
+    "rank 0 changes it before",
+    "the result once more",
+    "the result, of one part",
+    "each piece of the result",
+}
+
+
 def one_rank(rank: int, name: str, folder: str) -> None:
     warnings.simplefilter("ignore")
     torch.set_num_threads(1)

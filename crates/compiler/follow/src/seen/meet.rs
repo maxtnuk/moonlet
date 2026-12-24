@@ -167,7 +167,7 @@ impl Watch<'_> {
                 let long = [&[shape[0] * calls.len()], &shape[1..]].concat();
                 Ok(vec![self.values.met("all_gather", &at, &pieces, &long)])
             }
-            Moves::Send => Err("a message".into()),
+            Moves::Swap | Moves::Send => Err("other pieces for each rank".into()),
         }
     }
 

@@ -27,15 +27,23 @@ use crate::system::views::View;
 pub(crate) enum Moves {
     Reduce,
     Gather,
+    /// `all_to_all`.
+    Swap,
     /// From one device to another.
     Send,
 }
 
 impl Moves {
+    /// Whether a run can do one of them for the other: after both, each device has cells of the others, and goes on with those of one piece.
+    pub(crate) fn alike(self, other: Moves) -> bool {
+        self == other || matches!((self, other), (Moves::Gather, Moves::Swap) | (Moves::Swap, Moves::Gather))
+    }
+
     pub(crate) fn name(self) -> &'static str {
         match self {
             Moves::Reduce => "all_reduce",
             Moves::Gather => "all_gather",
+            Moves::Swap => "all_to_all",
             Moves::Send => "send",
         }
     }
@@ -50,6 +58,8 @@ pub(crate) struct Exchange {
     /// the receiver.
     pub(crate) groups: Vec<Vec<usize>>,
     pub(crate) pieces: Vec<Fixed>,
+    /// By device: the piece that it has afterwards.
+    pub(crate) after: Vec<Fixed>,
     /// The line says in which order it adds, and another one could give other digits.
     pub(crate) ordered: bool,
     /// What each device gives.

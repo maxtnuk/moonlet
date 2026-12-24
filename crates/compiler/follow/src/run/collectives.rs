@@ -160,7 +160,7 @@ impl<'a> Run<'a> {
         let given = rows.as_ref().map_or_else(|| pieces.clone(), |x| x.wholes.clone());
         let result = match moves {
             Moves::Reduce => self.reduce(self.ranks[calls[0].0].started[calls[0].1].reduce.as_deref(), &given),
-            Moves::Gather | Moves::Send => Ok(given[0].iter().filter(|p| given.iter().all(|g| p.like(g, false).is_some())).cloned().collect::<Vec<Piece>>()),
+            Moves::Gather | Moves::Swap | Moves::Send => Ok(given[0].iter().filter(|p| given.iter().all(|g| p.like(g, false).is_some())).cloned().collect::<Vec<Piece>>()),
         };
         let all = match result {
             Ok(all) if !all.is_empty() => all,
@@ -170,7 +170,7 @@ impl<'a> Run<'a> {
         let known = |all: Vec<Piece>| rows.as_ref().map_or_else(|| Ok(all.clone()).into(), |r| r.of(all.clone()));
         match moves {
             Moves::Reduce => self.finish_as(calls, |_, _| known(all.clone())),
-            Moves::Gather | Moves::Send => {
+            Moves::Gather | Moves::Swap | Moves::Send => {
                 let program = self.program;
                 self.finish_as(calls, |place, (k, t, n)| {
                     // one tensor for each rank, or one for all
@@ -268,6 +268,9 @@ impl<'a> Run<'a> {
         let pieces = |x: &Exchange| ranks.iter().zip(given).all(|(r, g)| g.iter().any(|a| a.of == x.of && a.fixed == x.pieces[*r]));
         let line = open.iter().find(|(_, x)| group(x) && pieces(x)).or_else(|| open.iter().find(|(_, x)| group(x))).or(open.first());
         if line.is_none() && moves == Moves::Gather && self.gathers_scattered(calls, all) {
+            return;
+        }
+        if moves == Moves::Gather && !line.is_some_and(|(_, x)| group(x) && pieces(x)) && self.gather_for_swap(calls, given) {
             return;
         }
         // the numbers can come after the exchange, and what comes then is compared. Two formulas can also be the same
