@@ -3,10 +3,13 @@
 
 mod lines;
 mod model;
+mod number;
+mod stack;
 mod whole;
 
 pub(crate) use lines::{Lines, MOVES};
 pub(crate) use model::{Made, Model, Origin};
+pub(crate) use stack::Stack;
 pub use whole::Whole;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -54,15 +57,26 @@ impl Expr {
 #[derive(Debug, Default)]
 pub(crate) struct Exprs {
     all: Vec<Expr>,
+    /// Of each: the number that all of its cells are, if that is known.
+    numbers: Vec<Option<i64>>,
     ids: HashMap<Expr, Id>,
 }
 
 impl Exprs {
     pub(crate) fn add(&mut self, e: Expr) -> Id {
-        *self.ids.entry(e.ordered()).or_insert_with_key(|e| {
-            self.all.push(e.clone());
-            self.all.len() - 1
-        })
+        let e = e.ordered();
+        if let Some(id) = self.ids.get(&e) {
+            return *id;
+        }
+        self.numbers.push(self.count(&e));
+        self.all.push(e.clone());
+        self.ids.insert(e, self.all.len() - 1);
+        self.all.len() - 1
+    }
+
+    /// The number that all cells of an expression are, if that is known.
+    pub(crate) fn number(&self, id: Id) -> Option<i64> {
+        self.numbers[id]
     }
 
     /// The number of an expression that is there.

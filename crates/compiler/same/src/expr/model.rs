@@ -1,6 +1,6 @@
 //! The model as expressions: layers are written out, and every expression remembers the line of the model that it comes from.
 
-use super::{text, Expr, Exprs, Id};
+use super::{text, Expr, Exprs, Id, Stack};
 use crate::Unclear;
 use moonlet_logical::flat::{Compute, Flat, FlatFunction, Site, Step, Value};
 use std::collections::HashMap;
@@ -36,6 +36,8 @@ pub(crate) struct Model<'a> {
     pub(crate) named: HashMap<String, Id>,
     /// What is returned, in the order of the model, and the values for their axes.
     pub(crate) returned: Vec<(Id, Value)>,
+    /// The tensors that are one value for each entry of an axis.
+    pub(crate) stacks: HashMap<Stack, Id>,
 }
 
 /// A value while the model is read: a tensor, or the results of all layers.
@@ -69,7 +71,9 @@ impl<'a> Model<'a> {
             let mut values = f.inputs.iter().map(|i| &i.value).chain(f.steps.iter().flat_map(|s| &s.outputs));
             returned.push((id, values.find(|v| v.name == *name).expect("a flat program returns its values").clone()));
         }
-        Ok(Model { flat, function: f, origins: r.origins, named: r.named, returned })
+        let mut model = Model { flat, function: f, origins: r.origins, named: r.named, returned, stacks: HashMap::new() };
+        model.stacks = model.find_stacks(exprs);
+        Ok(model)
     }
 }
 

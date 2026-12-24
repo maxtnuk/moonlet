@@ -25,6 +25,8 @@ let system = moonlet::System::parse("f", system).unwrap();
 assert_eq!(same(&flat, "f", &system, &moonlet::ops::known(), &[]).unwrap(), Answer::Same(moonlet_same::Same::default()));
 ```
 
+Loops are written out first. A loop can also count its rounds, read entry `n` of a table in each (`lookup x[tok, h], n[] axis=tok`), and give the values of all rounds as one tensor: `mul one[tok/l], y[h] → y.l : {tok:8/l, h:4}`, where `one` is 1 everywhere. This is what a `repeat` over tokens computes. The numbers are followed from the lines that make them, so a loop that begins at 1, counts by 2 or has a round less is different. For a loop that makes other pieces, the answer is an error.
+
 If somebody puts the work of several instructions into one, such as `attention`, its definition says only what becomes of the axes. The answer is then an error, "nothing says what attention computes". With its name in the last argument, its result is taken for the value of the model that has the same name, the rest is compared, and `Answer::Same` has what the instruction must compute for that:
 
 ```text

@@ -11,6 +11,7 @@
 mod compare;
 mod error;
 mod expr;
+mod rounds;
 
 pub use error::Unclear;
 pub use expr::{Expr, Id, Whole};
@@ -20,6 +21,7 @@ use expr::{Exprs, Model};
 use moonlet::ops::Instructions;
 use moonlet::{InstrRef, System, Type, ValueName};
 use moonlet_logical::{Flat, Problem};
+use rounds::Written;
 
 /// What [`same`] finds.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,7 +69,7 @@ pub fn same(model: &Flat, function: &str, system: &System, known: &Instructions,
     // the compiler writes conditions with the same function
     let model = model.without_conditions().map_err(|all| Unclear::Condition { what: all.first().map_or(String::new(), |p| p.message.clone()) })?;
     let model = Model::read(&mut exprs, &model, function)?;
-    Comparison::new(&mut exprs, &model, &system.clone().unroll()?, known, trust)?.answer()
+    Comparison::new(&mut exprs, &model, &Written::of(system)?, known, trust)?.answer()
 }
 
 /// Runs the Rust example of the README.
