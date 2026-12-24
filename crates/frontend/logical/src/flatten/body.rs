@@ -35,7 +35,6 @@ pub(super) struct Slot {
     pub(super) used: bool,
     /// Someone gave it a name, so it is worth a warning if nothing reads it.
     pub(super) named: bool,
-    /// See [`Written`].
     pub(super) written: Vec<LineName>,
 }
 
@@ -74,7 +73,6 @@ pub(super) struct Entry {
 }
 
 impl Weight {
-    /// Whether the function gets it by itself, and not in a group of weights such as `p.w`.
     pub(super) fn is_direct(&self) -> bool {
         is_direct(&self.path)
     }
@@ -109,7 +107,6 @@ impl Body {
 /// All of an input, or the entry of it that has these numbers along these axes.
 pub(super) type Part = Vec<(String, usize)>;
 
-/// A flat function in the making.
 #[derive(Default)]
 pub(super) struct Body {
     pub(super) values: Vec<Slot>,
@@ -122,7 +119,6 @@ pub(super) struct Body {
     pub(super) prefixes: HashMap<String, usize>,
     /// The tensors that were made of the values of all layers, by the numbers of these values.
     pub(super) stacks: HashMap<Vec<usize>, Tensor>,
-    /// Is this a function that is repeated?
     pub(super) repeated: bool,
 }
 
@@ -163,14 +159,12 @@ impl Scope {
 pub(super) struct Work<'w> {
     /// The values of the expressions in it that have not been used yet, in the order of the text.
     pub(super) parts: IntoIter<Res<Vec<Val>>>,
-    /// The function that its computations go to.
     pub(super) body: &'w mut Body,
     pub(super) scope: &'w Scope,
     /// The name for its value. The next value that is made takes it.
     pub(super) wish: Option<Wish>,
 }
 
-/// A function that is called.
 pub(super) struct Callee<'a> {
     pub(super) function: &'a Function,
     /// Where it is called.
@@ -179,7 +173,6 @@ pub(super) struct Callee<'a> {
     pub(super) axes: Rc<HashMap<String, String>>,
 }
 
-/// A `repeat` as it is written.
 pub(super) struct Repeat<'r> {
     pub(super) pos: Pos,
     pub(super) function: &'r Ident,

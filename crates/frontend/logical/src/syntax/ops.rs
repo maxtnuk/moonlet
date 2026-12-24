@@ -29,12 +29,10 @@ fn definitions<const N: usize>(names: [&'static str; N]) -> BTreeMap<&'static st
     names.into_iter().map(|name| (name, Arc::new(def(name)))).collect()
 }
 
-/// The definitions of the standard instructions that a file does not write with their name.
 pub(crate) fn signs() -> &'static BTreeMap<&'static str, Arc<OpDef>> {
     &SIGNS
 }
 
-/// The definitions of the standard instructions that fill the cells which a condition leaves out, by name.
 pub(crate) fn causal() -> &'static BTreeMap<&'static str, Arc<OpDef>> {
     &CAUSAL
 }

@@ -1,5 +1,3 @@
-//! Expressions.
-
 use super::elem;
 use super::words::{axes, constant, decimal, digit_first, entry, ident, layers, list, name, need_arrow, number, raw, size, word};
 use crate::reading::{need, not, space, t, yes, Fail, In, Res, Why};

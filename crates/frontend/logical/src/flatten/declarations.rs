@@ -126,7 +126,6 @@ impl<'a> Checker<'a> {
             _ => {}
         }
     }
-    /// Notes the size of an axis.
     pub(super) fn size(&mut self, at: &Ident, axis: &str, n: usize) -> Res<()> {
         match self.sizes.get(axis) {
             _ if n == 0 => Err(self.report(Problem::error(at.pos, "a size has to be at least 1"), &[])),

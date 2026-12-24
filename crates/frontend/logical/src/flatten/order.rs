@@ -75,7 +75,6 @@ impl Checker<'_> {
         .collect()
     }
 
-    /// `t` with its axes in this order, under this name.
     fn moved(&mut self, b: &mut Body, sc: &Scope, pos: Pos, t: &Tensor, to: Vec<String>, (wish, written): (Wish, Vec<LineName>)) -> Res<Tensor> {
         let line = Scope { line: format!("{}_", wish.name), prefix: String::new(), ..sc.clone() };
         let mut w = Work { parts: vec![].into_iter(), body: b, scope: &line, wish: None };

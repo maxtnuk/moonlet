@@ -55,7 +55,6 @@ fn decimal(n: i64) -> Decimal {
 }
 
 impl Rewriter<'_> {
-    /// Looks up the entries of the windows.
     pub(super) fn window(&mut self, s: &Step) -> Result<(), Box<Problem>> {
         let Compute::Window { input, from, to, by: (by, _), reach } = &s.compute else { unreachable!("only windows are given") };
         let mut all = self.of(input).to_vec();
@@ -116,7 +115,7 @@ impl Rewriter<'_> {
         self.with(s, "scale", "scale", at, if negative { -(by as i64) } else { by as i64 })
     }
 
-    /// Whole numbers and another one. Nothing is added if that changes nothing.
+    /// Adds no line if the number changes nothing.
     fn with(&mut self, s: &Step, op: &str, label: &str, x: String, by: i64) -> String {
         if (op, by) == ("scale", 1) || (op, by) == ("offset", 0) {
             return x;

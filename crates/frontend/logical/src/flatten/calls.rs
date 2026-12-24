@@ -1,5 +1,3 @@
-//! Calls and repeats.
-
 use super::body::{led, Callee, Claim, Part, Repeat, Scope, Wish, Work};
 use super::functions::Layer;
 use super::stack::Stack;
@@ -59,7 +57,6 @@ impl<'a> Checker<'a> {
         Ok(())
     }
 
-    /// The scope inside of a call.
     fn inside(&mut self, callee: &Callee, args: Vec<Val>, prefix: String, sc: &Scope) -> Res<Scope> {
         let (g, pos, axes) = (callee.function, callee.pos, callee.axes.clone());
         let mut calls = sc.calls.clone();
@@ -76,7 +73,6 @@ impl<'a> Checker<'a> {
         Ok(inner)
     }
 
-    /// Calls a function for every layer.
     pub(super) fn repeat(&mut self, r: &Repeat, w: &mut Work) -> Res<Vec<Val>> {
         let Repeat { pos, function, layers, carried, rest, .. } = *r;
         let sc = w.scope;

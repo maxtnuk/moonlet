@@ -1,5 +1,3 @@
-//! Errors and warnings, and how they are shown.
-
 use crate::syntax::Pos;
 use moonlet::Name;
 use std::fmt::Write;
@@ -14,7 +12,6 @@ pub struct Problem {
     pub warning: bool,
     pub pos: Pos,
     pub message: String,
-    /// How to repair it.
     pub help: Vec<String>,
     /// The calls that led here, innermost first: the function called, and where.
     pub calls: Vec<(String, Pos)>,
@@ -79,13 +76,11 @@ impl Problem {
     pub fn error(pos: Pos, message: impl Into<String>) -> Problem {
         Problem { warning: false, pos, message: message.into(), help: vec![], calls: vec![] }
     }
-    /// Adds a line that says how to repair it.
     pub fn help(mut self, help: impl Into<String>) -> Problem {
         self.help.push(help.into());
         self
     }
-    /// Several lines: the place and the message, the line of the source, help, and the calls that led there.
-    /// `file` is the name to show, and `text` what was read.
+    /// `file` is only a name to show, and `text` is what was read.
     pub fn show(&self, file: &str, text: &str) -> String {
         let mut s = String::from(file);
         let at = self.pos.byte().map(|b| place(text, b));

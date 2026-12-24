@@ -1,5 +1,3 @@
-//! Values: tensors, and groups of them.
-
 use super::stack::Stack;
 use super::Res;
 use crate::error::{shape, Problem};
@@ -38,7 +36,6 @@ impl Tensor {
     }
 }
 
-/// The axes and the element type of a value.
 pub(super) type Made = (Vec<String>, Stored);
 
 #[derive(Debug, Clone)]
@@ -66,7 +63,6 @@ impl Val {
         }
     }
 
-    /// The same value with other tensors.
     pub(super) fn map(&self, path: &str, f: &mut dyn FnMut(&str, &Tensor) -> Res<Tensor>) -> Res<Val> {
         Ok(match self {
             Val::Tensor(t) => Val::Tensor(f(path, t)?),

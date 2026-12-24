@@ -9,11 +9,10 @@ use moonlet::dtype::{self, Elem as Stored};
 use moonlet::Name;
 
 impl<'a> Checker<'a> {
-    /// Element types that do not fit each other.
+    /// No mistake if the element types are only assumed: the function can be meant for others.
     pub(super) fn unfit(&mut self, sc: &Scope, pos: Pos, message: String, help: &str) -> Reported {
         if self.assumed { Reported } else { self.report(Problem::error(pos, message).help(help), &sc.calls) }
     }
-    /// Looks one up.
     pub(super) fn elem(&mut self, e: &Elem, sc: &Scope) -> Res<Stored> {
         let name = e.dtype.as_str();
         let Some(dtype) = self.dtypes.find(name) else {
@@ -29,7 +28,6 @@ impl<'a> Checker<'a> {
         let along = e.along.as_ref().map(|a| Name::new(&sc.axis(a)).expect("the names of axes are names in the IR too"));
         Ok(Stored { dtype, along })
     }
-    /// Whether a value with these axes can be stored like this.
     pub(super) fn can_store(&mut self, e: &Stored, axes: &[String], what: &str, pos: Pos, sc: &Scope) -> Res<()> {
         let Some(a) = e.along.as_ref().map(|a| a.as_str()) else { return Ok(()) };
         if !axes.iter().any(|x| x == a) {

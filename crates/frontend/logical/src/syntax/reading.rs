@@ -94,7 +94,7 @@ pub fn letters<'a>(i: &mut In<'a>) -> Res<&'a str> {
     terminated(take_while(1.., Name::allows), space).parse_next(i)
 }
 
-/// Items with `by` between them, at least one.
+/// At least one item.
 pub fn separated<'a, T>(i: &mut In<'a>, by: &'static str, item: impl FnMut(&mut In<'a>) -> Res<T>) -> Res<Vec<T>> {
     separated_by(i, t(by), item)
 }
@@ -108,7 +108,6 @@ pub fn separated_by<'a, T>(i: &mut In<'a>, mut by: impl Parser<In<'a>, (), ErrMo
     Ok(all)
 }
 
-/// The beginning of a text, for a message.
 pub fn short(text: &str) -> String {
     let s: String = text.chars().take_while(|c| *c != '\n').take(24).collect();
     if s.len() < text.len() { s + "…" } else { s }

@@ -25,7 +25,6 @@ fn comment(f: &mut Formatter, indent: &str, text: &str) -> fmt::Result {
 }
 
 impl Comments {
-    /// The lines of `text` with the comments around it.
     fn around(&self, f: &mut Formatter, indent: &str, text: &str) -> fmt::Result {
         self.above.iter().try_for_each(|c| comment(f, indent, c))?;
         write!(f, "{indent}{text}")?;
@@ -187,7 +186,7 @@ impl Expr {
         }
     }
 
-    /// As a part of something, in parentheses if it is weaker than `least`.
+    /// In parentheses if it is weaker than `least`.
     fn within(&self, least: u8) -> impl Display {
         fmt::from_fn(move |f| if self.strength() < least { write!(f, "({self})") } else { write!(f, "{self}") })
     }

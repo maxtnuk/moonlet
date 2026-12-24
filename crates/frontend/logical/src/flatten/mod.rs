@@ -44,7 +44,6 @@ const MAX_DEPTH: usize = 250;
 /// more work than any computer can do; this ends it.
 const MAX_WORK: usize = 500_000;
 
-/// How to flatten.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Options {
     /// Write out all layers one by one. Without this it is done only where a layer cannot stay a function.
@@ -71,7 +70,6 @@ pub fn usual() -> Stored {
     dtype::f32()
 }
 
-/// [`flatten`] with these element types.
 pub fn flatten_with(file: &File, options: Options, dtypes: &DTypes) -> Result<(Flat, Vec<Problem>), Vec<Problem>> {
     let mut c = Checker::new(file, options, dtypes);
     c.declarations();
@@ -99,7 +97,6 @@ struct Checker<'a> {
     assumed: bool,
     options: Options,
     functions: HashMap<&'a str, &'a Function>,
-    /// What can be called besides them.
     operations: BTreeMap<&'a str, Arc<OpDef>>,
     groups: HashMap<&'a str, &'a Params>,
     sizes: BTreeMap<String, usize>,

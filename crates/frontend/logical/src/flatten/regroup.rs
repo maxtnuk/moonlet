@@ -25,7 +25,7 @@ impl<'a> Checker<'a> {
         Ok(())
     }
 
-    /// The element type after one axis became several, or several became one. Cells that share a scale must still be neighbours along one axis.
+    /// Cells that share a scale must still be neighbours along one axis.
     fn still_together(&mut self, sc: &Scope, pos: Pos, t: &Tensor, old: &[String], new: &[String]) -> Res<Stored> {
         let mut elem = t.stored().clone();
         let Some(along) = elem.along.as_ref().map(|a| a.to_string()).filter(|a| old.contains(a)) else { return Ok(elem) };

@@ -19,7 +19,6 @@ use moonlet::{Attr, Decimal};
 pub(super) const INFINITY: &str = "inf";
 
 impl ExprKind {
-    /// Whether it is one of the four signs.
     fn arithmetic(&self) -> bool {
         matches!(self, ExprKind::Mul(..) | ExprKind::Div(..) | ExprKind::Add(..) | ExprKind::Sub(..))
     }

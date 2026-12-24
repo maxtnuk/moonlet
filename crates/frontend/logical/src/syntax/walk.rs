@@ -1,9 +1,7 @@
-//! What is in a statement and in an expression.
-
 use crate::syntax::{Expr, ExprKind, Function, StatementKind};
 
 impl StatementKind {
-    /// The expressions in a statement, outermost first.
+    /// Outermost first.
     fn expressions(&self) -> Vec<&Expr> {
         match self {
             StatementKind::Let { value, .. } => vec![value],
@@ -14,7 +12,7 @@ impl StatementKind {
 }
 
 impl Expr {
-    /// The expressions directly in an expression.
+    /// Not those inside of its parts.
     pub(crate) fn parts(&self) -> Vec<&Expr> {
         match &self.kind {
             ExprKind::Path(_) | ExprKind::Number(_) => vec![],
@@ -26,7 +24,7 @@ impl Expr {
         }
     }
 
-    /// Shows `f` an expression and all expressions in it.
+    /// Begins with the expression itself.
     fn walk<'a>(&'a self, f: &mut dyn FnMut(&'a Expr)) {
         let mut todo = vec![self];
         while let Some(e) = todo.pop() {
@@ -37,12 +35,10 @@ impl Expr {
 }
 
 impl Function {
-    /// Shows `f` all expressions in its body.
     pub(crate) fn walk<'a>(&'a self, f: &mut dyn FnMut(&'a Expr)) {
         self.body.iter().flat_map(|s| s.kind.expressions()).for_each(|e| e.walk(f));
     }
 
-    /// The functions that a function calls.
     pub(crate) fn calls(&self) -> Vec<&str> {
         let mut all = vec![];
         for s in &self.body {

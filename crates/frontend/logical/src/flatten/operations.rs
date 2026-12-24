@@ -16,7 +16,6 @@ use std::sync::Arc;
 /// The largest whole number below which a decimal has all others too.
 const WHOLE: f64 = 9007199254740992.0;
 
-/// The name of an axis in the IR.
 fn axis(a: &str) -> Name {
     Name::new(a).expect("the names of axes are names in the IR too")
 }
@@ -28,7 +27,6 @@ fn values(all: &[Tensor]) -> String {
 }
 
 impl<'a> Checker<'a> {
-    /// There is neither a function nor an operation with this name.
     pub(super) fn no_operation(&mut self, name: &Ident, sc: &Scope) -> Reported {
         let message = format!("there is no function or operation {name}");
         if let Some(line) = ops::line(name.as_str()) {
@@ -140,7 +138,6 @@ impl<'a> Checker<'a> {
         })
     }
 
-    /// The number of an attribute, if the operation can have it.
     fn decimal(&mut self, sc: &Scope, def: &OpDef, named: &Named, n: Decimal) -> Res<Decimal> {
         if def.takes(n) { Ok(n) } else { Err(self.fail(sc, named.name.pos, format!("{} has to be finite, because the op line of {} says linear", named.name, def.name()))) }
     }

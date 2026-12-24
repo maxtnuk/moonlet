@@ -63,7 +63,6 @@ pub struct Written(pub Vec<LineName>);
 /// A name to the left of a `=`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LineName {
-    /// The function that the line is in.
     pub function: String,
     pub name: String,
     /// Of the name. A function can use one name in several lines, for different values.
@@ -86,7 +85,6 @@ impl PartialEq for Written {
 
 impl Eq for Written {}
 
-/// A tensor.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Value {
     pub name: String,

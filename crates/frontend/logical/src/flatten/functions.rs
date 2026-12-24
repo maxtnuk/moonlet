@@ -1,5 +1,3 @@
-//! Writing out functions, and their results.
-
 use super::body::{Body, Claim, Part, Repeat, Scope, Slot, Weight, Wish, Work};
 use super::value::{same_axes, Tensor, Val};
 use super::{usual, Checker, Reported, Res};
@@ -77,8 +75,7 @@ impl<'a> Checker<'a> {
         (self.names, self.repeated_names, self.done) = (b.names, b.repeated_names, b.done);
     }
 
-    /// Adds `g` to the flat functions, for inputs `args`. If it is repeated, the first `carried` of these go from layer to layer; otherwise that is 0. Gives its name there, the results, and for each tensor in `args`
-    /// the inputs that it became.
+    /// The first `carried` of `args` go from layer to layer; 0 if `g` is not repeated.
     pub(super) fn function(&mut self, g: &'a Function, args: Vec<Val>, mut sc: Scope, carried: usize) -> Res<Layer> {
         let repeated = carried > 0;
         let mut key = format!("{} {:?}", g.name, sc.axes.iter().collect::<BTreeMap<_, _>>());
@@ -179,7 +176,7 @@ impl<'a> Checker<'a> {
         self.flat.functions.push(f);
     }
 
-    /// Follows the lines of a function. `wish` is the name for its result.
+    /// `wish` is the name for its result.
     pub(super) fn body(&mut self, g: &'a Function, b: &mut Body, mut sc: Scope, wish: Option<Wish>) -> Res<Vec<Val>> {
         self.visited.insert(g.name.as_str());
         let claim = if sc.called { Claim::Called } else { Claim::Own };

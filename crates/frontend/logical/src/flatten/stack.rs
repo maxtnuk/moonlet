@@ -21,7 +21,7 @@ pub(super) struct Stack {
 }
 
 impl Stack {
-    /// The number of the last layer. There is at least one.
+    /// There is at least one layer.
     pub(super) fn last(&self) -> usize {
         self.first + self.all.len() - 1
     }
@@ -106,7 +106,6 @@ impl Checker<'_> {
         if let Val::Stacked(s) = &v { self.stacked(s, b, sc, pos).map(Val::Tensor) } else { Ok(v) }
     }
 
-    /// Makes one tensor, which is read afterwards.
     pub(super) fn tensor(&mut self, w: &mut Work, label: &str, pos: Pos, made: super::value::Made, reads: Vec<usize>, make: impl Fn(&[String], &[String]) -> Compute + 'static) -> Res<Tensor> {
         let Val::Tensor(t) = self.make(w, label, pos, made, reads, make)? else { return Err(Reported) };
         self.whole(w.scope, w.body, &t, pos)?;

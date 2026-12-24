@@ -75,14 +75,12 @@ enum Fill {
     Inf,
 }
 
-/// What a computation does with the cells of its operands.
+/// What a computation does with the cells of its operands, and along which axes.
 enum Along<'a> {
-    /// It adds them up along these axes.
     Sum(Vec<&'a str>),
     Softmax(Vec<&'a str>),
-    /// It takes the largest along these axes.
     Amax(Vec<&'a str>),
-    /// Along these axes it does something that no number leaves unchanged.
+    /// Something that no number leaves unchanged.
     Other(Vec<&'a str>),
     /// Along all axes.
     Unknown,
@@ -202,7 +200,6 @@ impl<'a> Rewriter<'a> {
 
     /// Fills the cells that `s` must not see, and gives the conditions of its results.
     fn meet(&mut self, s: &mut Step) -> Result<Vec<(Limit, bool)>, Box<Problem>> {
-        // those of all operands, each once
         let mut all: Vec<(Limit, bool)> = vec![];
         let reads: Vec<String> = s.compute.reads().into_iter().map(|r| r.to_string()).collect();
         for (c, zero) in reads.iter().flat_map(|r| self.of(r)) {
@@ -268,7 +265,7 @@ impl<'a> Rewriter<'a> {
         self.numbers(s, &format!("{axis}_position"), vec![(axis.to_string(), size)], Compute::Position { axis: axis.to_string() })
     }
 
-    /// Whole numbers about positions. Those that were made already are used again.
+    /// Whole numbers about positions. Each is made once for a layer.
     pub(super) fn numbers(&mut self, s: &Step, wish: &str, axes: Vec<(String, Option<usize>)>, compute: Compute) -> String {
         let shown = Step { outputs: vec![], compute: compute.clone(), layers: vec![], site: Default::default(), written: vec![] };
         let key = (shown.to_string(), s.layers.clone());
@@ -305,7 +302,6 @@ impl<'a> Rewriter<'a> {
 }
 
 impl Compute {
-    /// What it does with the cells of its operands.
     fn along(&self) -> Along<'_> {
         match self {
             Compute::Contract { over, .. } => Along::Sum(over.iter().map(|a| a.as_str()).collect()),
@@ -365,7 +361,6 @@ mod tests {
         flat.without_conditions().map(|f| f.to_string()).map_err(|e| e[0].message.clone())
     }
 
-    /// The lines that fill cells.
     #[test_case("  return softmax(s, over=t)\n", &["causal_inf(s, tok_position, t_position)"]; "before a softmax")]
     #[test_case("  return (exp(s) + 1) *[t] k\n", &["causal_zero(add, tok_position, t_position)"]; "before a sum, after all that is done to the cells")]
     #[test_case("  return sum(s, over=t)\n", &["causal_zero(s, tok_position, t_position)"]; "before a sum of one value")]

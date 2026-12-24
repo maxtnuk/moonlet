@@ -171,7 +171,6 @@ fn op(text: &str, at: usize, known: &Instructions) -> Result<ItemKind, Problem> 
 }
 
 impl Line {
-    /// Reads all of it with `item`.
     fn read<'a, T>(&self, text: &'a str, item: impl FnMut(&mut In<'a>) -> Res<T>) -> Result<T, Problem> {
         let whole = &text[self.start..self.end];
         read(text, self.start, self.end, item, |rest| guess(rest, whole)).map_err(|p| match import(whole) {
@@ -283,7 +282,6 @@ mod tests {
     use crate::syntax::{ExprKind, MAX_NAME};
     use test_case::test_case;
 
-    /// Reads all of `text`, or gives the message.
     fn all<T>(text: &str, mut item: impl FnMut(&mut In) -> Res<T>) -> Result<T, String> {
         read(text, 0, text.len(), |i| item(i), |_| "").map_err(|p| p.message)
     }

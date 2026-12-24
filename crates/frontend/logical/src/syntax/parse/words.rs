@@ -1,5 +1,3 @@
-//! Names, numbers and lists.
-
 use crate::reading::{arrow, letters, need, not, short, space, t, yes, Fail, In, Res, Why};
 use crate::syntax::{Ident, Layers, MAX_NAME, RESERVED};
 use moonlet::error::DecimalError;
@@ -97,7 +95,7 @@ pub(super) fn need_arrow(i: &mut In) -> Res<()> {
     cut_err(arrow).context(Why::Want("->")).parse_next(i)
 }
 
-/// Items with commas between them, up to `close`. A comma after the last one is allowed.
+/// A comma after the last item is allowed.
 pub(super) fn list<'a, T>(i: &mut In<'a>, close: &'static str, mut item: impl FnMut(&mut In<'a>) -> Res<T>) -> Res<Vec<T>> {
     let mut all = vec![];
     while !yes(i, close)? {
