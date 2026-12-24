@@ -1,56 +1,74 @@
 # A cache of keys and values
 
-One new token is written into a cache with 8 places, and attends to all tokens so far. `kc[ctx=slot <- k]` is the cache with `k` at the place `slot`:
+One new token is written into a cache with 8 places, and attends to all tokens so far. The cache stays on two chips:
 
 ```console
-$ cp -r examples/short/cache my-cache && cd my-cache
-$ cat cache.logical.moonlet
-dim tok:1, ctx:8, head:2, hd:4
-
-decode(q : {tok, head, hd}, k : {tok, head, hd}, v : {tok, head, hd},
-       kc : {ctx, head, hd}, vc : {ctx, head, hd}, slot : {tok} i32):
-  kc = kc[ctx=slot <- k]
-  vc = vc[ctx=slot <- v]
-  scores = q *[hd] rename(kc, ctx -> t where t <= slot[tok])
-  y = softmax(scores, over=t) *[t] rename(vc, ctx -> t where t <= slot[tok])
-  return y, kc, vc
+$ cp crates/frontend/python/examples/cache.py .
+$ python cache.py
+0 (1, 2, 4) True
+1 (1, 2, 4) True
+2 (1, 2, 4) True
+3 (1, 2, 4) True
+4 (1, 2, 4) True
+True True
 ```
 
-The new caches are results. Without the last line, the compiler would gather them, and the next step would cut them again. With it, each chip keeps its heads:
+Five tokens went through, one after the other. Each result is the same as with NumPy, which looks at all tokens so far without a cache. The last line says that the cache has the five keys, and zeros in the places that are not used yet. This is the model, with the placement:
 
-```console
-$ cat two-chips.place.moonlet
-place decode on G:
-  chip: head
-  chip: kc.new.head, vc.new.head
-$ moonlet compile . -o cache.system.moonlet
-.: model cache, topology two-chips, placement two-chips
-$ moonlet show cache.system.moonlet
-cache.system.moonlet: 2 devices, all do the same
+```python
+def decode[tok, ctx, head, hd, t](
+    q: {tok, head, hd},
+    k: {tok, head, hd},
+    v: {tok, head, hd},
+    kc: {ctx, head, hd},
+    vc: {ctx, head, hd},
+    slot: {tok} @ i32,
+):
+    kc = put(kc, slot, k, over=ctx)
+    vc = put(vc, slot, v, over=ctx)
+    keys = rename(kc, ctx, to=t, until=slot[tok])
+    values = rename(vc, ctx, to=t, until=slot[tok])
+    seen = softmax(dot(q, keys, over=hd), over=t)
+    y = dot(seen, values, over=t)
+    return y, kc, vc
 
-         devices 0 1
-load     6 values, 308
-compute  9: update ×2, rename ×2, matmul ×2, position, causal_inf, softmax
-ag1      all_gather y  tok:1 head:2 hd:4, gives 16, holds 32  among 0 1
-return   y, kc.new, vc.new
 
-in all   nvswitch ×1, gives 16, makes 32
-held     436, at e1
+model = build(decode, {"tok": 1, "ctx": 8, "head": 2, "hd": 4})
+chips = Topology("chip", node=Level(2, "nvswitch"))
+
+# each chip has one head, also of the new caches
+placement = Placement(model, chips, {"chip": ["head", "kc.new.head, vc.new.head"]})
 ```
 
-```console
-$ moonlet show cache.system.moonlet --html cache.html
-cache.html: open it in a browser
+- **`put(kc, slot, k, over=ctx)`** is the cache with `k` at the place `slot`. A value never changes, so this is a new one, which is called `kc` again.
+- **`until=slot[tok]`** hides the places after `slot`, which are not used yet. `ctx` has a fixed size, and `slot` says how much of it is used.
+- **The new caches are results.** A result with the name of an input gets `.new`, so they are `kc.new` and `vc.new` [in the placement](../placements/names.md).
+- **`"kc.new.head, vc.new.head"`** says that each chip keeps its head of them. Without it, the compiler would gather the new caches, and `start` would refuse the plan, because a cache has to be divided in the same way before and after a run.
+
+## What the chips do for a token
+
+<!-- page: cache.html at step 1 -->
+
+- **step 1**: an `update` puts the new `k` into `kc`. Each chip has the places of one head.
+- **step 5**: a `matmul` compares `q` with all 8 places. **Step 7** hides those that are not used yet.
+- **step 10**: an `all_gather` joins the heads of `y`. The caches stay where they are.
+
+Only `y` is communicated: each chip sends its head, 4 numbers.
+
+## Token by token
+
+`start` gets the empty caches, and `run` gets what is new. This is from the end of [the file](../../crates/frontend/python/examples/cache.py):
+
+```python
+    with plan.start(kc=empty, vc=empty) as devices:
+        for n in range(5):
+            y = np.asarray(devices.run(q=q[n], k=k[n], v=v[n], slot=[n]))
+            expected = in_numpy(q[: n + 1, 0], k[: n + 1, 0], v[: n + 1, 0])
+            print(n, y.shape, np.allclose(y[0], expected, atol=1e-5))
+        cache = np.asarray(devices.read("kc"))
+        print(np.array_equal(cache[:5], k[:, 0]), not cache[5:].any())
 ```
 
-<!-- page: cache.html -->
+The new cache of one run is the cache of the next, and never leaves the chips. `devices.read` gives you a copy. [Run a model for every token](../python/run.md) has more about this.
 
-- **step 1**: `chip:e1` puts the new `k` into `kc`. Each chip has the places of one head, `head:2/chip`.
-- **step 4**: `chip:m1` compares `q` with all 8 places, and `chip:e5` in **step 6** hides those that are not used yet.
-- **step 10**: `nvswitch:ag1` joins the heads of `y`. The caches stay where they are.
-
-Only `y` is communicated. `kc.new` is the new value of `kc`: a result with the name of an input [gets `.new`](../placements/names.md).
-
-- **To run it token by token,** with the cache in the memory of the chips: [Run a model for every token](../python/run.md).
-- `ctx` has a fixed size here. `slot` says how much of it is used, and `where t <= slot[tok]` hides the rest.
-- To divide `ctx` or `tok` instead is possible, but then the chips have to exchange keys and values.
+To divide `ctx` or `tok` instead is possible, but then the chips have to exchange keys and values.
