@@ -3,7 +3,7 @@
 
 use super::call::{quoted, Call, Way};
 use super::folder::{above, inside, names, way, Folder};
-use super::output::{OutputError, Target, OUTPUT};
+use super::output::{OutputError, Target, BUILT, OUTPUT, PARTS};
 use super::part::Part;
 use super::pick::{Lack, Picked, Pool, Wanted};
 use crate::command::Args;
@@ -179,7 +179,7 @@ pub fn not_compiled(call: &Call, folder: &Folder, ready: bool) -> String {
             let example = if way == (Way { paths: way.paths.clone(), ..Way::default() }) { "" } else { ", for example" };
             // with several models there is no command for the folder
             let [path] = &way.paths[..] else { return format!("{head}\n\nIt cannot be compiled yet. This says why:\n  moonlet check {}", quoted(&folder.path)) };
-            let plan = Target::new(path, &f[2].name, way.topology.as_deref()).path();
+            let plan = Target::plan(path, &f[2].name, way.topology.as_deref()).path();
             format!("{head}\n\nCompile it first{example}:\n  {}\n  {}{more}", compile.with(&way), then(&plan))
         }
         None => match folder.pool.pick(Wanted::default()) {
@@ -189,17 +189,21 @@ pub fn not_compiled(call: &Call, folder: &Folder, ready: bool) -> String {
     }
 }
 
-/// A plan that is not written into `output`.
+/// What is not written into `output`.
 pub fn not_written(call: &Call, e: &OutputError) -> String {
-    let stem = |path: &str| path.rsplit('/').next().and_then(|f| f.strip_suffix(".system.moonlet")).unwrap_or("plan").to_string();
-    let free = |stem: String| (1..).map(|k| if k == 1 { format!("{stem}.system.moonlet") } else { format!("{stem}-{k}.system.moonlet") }).find(|f| !Path::new(f).exists()).expect("a number is free");
-    match e.in_the_way() {
-        Some(path) => format!(
-            "{e}\n\nTo write the new plan to another file:\n  {}\n\nTo lose what is in the old one:\n  rm {}\n  {}",
-            call.into(&free(stem(path))), quoted(path), call.again()
-        ),
-        None => format!("{e}\n\nTo write the plan to another place:\n  {}", call.into(&free("plan".to_string()))),
-    }
+    const PLAN: &str = ".system.moonlet";
+    // the name with a number, before the end that says what it is
+    let free = |name: &str| {
+        let (stem, end) = [PLAN, PARTS, BUILT].iter().find_map(|e| Some((name.strip_suffix(e)?, *e))).unwrap_or((name, ""));
+        (1..).map(|k| if k == 1 { format!("{stem}{end}") } else { format!("{stem}-{k}{end}") }).find(|f| !Path::new(f).exists()).expect("a number is free")
+    };
+    let Some(path) = e.in_the_way() else {
+        let name = match call.command { "split" => "parts", "build" => "built", _ => "plan.system.moonlet" };
+        return format!("{e}\n\nTo write to another place:\n  {}", call.into(&free(name)));
+    };
+    let (what, rm) = if path.ends_with(PLAN) { ("the new plan to another file", "rm") } else { ("to another folder", "rm -r") };
+    let name = path.rsplit('/').next().unwrap_or(path);
+    format!("{e}\n\nTo write {what}:\n  {}\n\nTo lose what is in the old one:\n  {rm} {}\n  {}", call.into(&free(name)), quoted(path), call.again())
 }
 
 /// Files that are not one of each. `all` has the others that are next to them too.

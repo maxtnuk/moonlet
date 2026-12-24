@@ -1,4 +1,4 @@
-//! The command `moonlet`. What it can do is the table [`command::ALL`]; `moonlet --help` prints it.
+//! The command `moonlet`. What it can do is the table [`command::GROUPS`]; `moonlet --help` prints it.
 //!
 //! The exit code is 1 if a rule is broken or a text cannot be read, and 2 for wrong usage or file errors. It is the same if the reader of the
 //! output closes it early, as `head -1` does.

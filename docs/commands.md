@@ -7,10 +7,17 @@
 | [`moonlet show`](commands/show.md) | print [what each device does](plan/devices.md), [why a line communicates](plan/why.md), or what a model, topology or placement says |
 | [`moonlet same`](commands/same.md) | [check without running anything](comparing/model.md) that a plan computes what its model says; or [run two plans](comparing/plans.md) with the same inputs, and compare the results |
 | [`moonlet follow`](commands/follow.md) | [compare the logs of a PyTorch program](pytorch.md) with a plan |
-| [`moonlet split`](commands/split.md) | write [one program per device](running/split.md) |
 | [`moonlet run`](commands/run.md) | [run a plan](running.md), one process per device, or one device alone; [`--times`](running/times.md) measures how long each instruction takes, on this computer |
-| [`moonlet build`](commands/build.md) | make [an executable](running/executables.md) for each device |
 | [`moonlet-cost`](cost.md) | print facts about each instruction (`--facts`), or estimated times (`--constants <file>`) |
+
+To take a plan to another runtime:
+
+| Command | Purpose |
+|---|---|
+| [`moonlet split`](commands/split.md) | write [one program per device](running/split.md) |
+| [`moonlet build`](commands/build.md) | make [an executable](running/executables.md) for each device |
+
+They write next to the plan, into the folder `output`. `moonlet run` needs neither.
 
 `moonlet` lists its commands, and `moonlet <command> --help` prints the options of one. `moonlet-cost` is a program of its own: `cargo install --locked --path crates/compiler/cost`.
 

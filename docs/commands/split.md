@@ -1,6 +1,6 @@
 # moonlet split
 
-`moonlet split` writes one program for each device:
+`moonlet split` writes one program for each device, to take a plan to another runtime:
 
 ```console
 $ moonlet split examples/matmul-2-chips.system.moonlet -o parts
@@ -21,11 +21,12 @@ $ moonlet split --help
 moonlet split: one program for each device
 
 usage:
-  moonlet split <plan> -o <new folder>
+  moonlet split <plan> [-o <new folder>]
 
   -o <new folder>  where the programs go, with a copy of the plan, and run.plan, which says who runs what
 
 Devices that do the same share one program.
+Without -o, the folder is output/<name of the plan>.parts next to the plan. It is replaced when it is made again, but not if somebody changed it.
 ```
 
 ## The folder

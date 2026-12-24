@@ -49,7 +49,7 @@ pub(crate) fn sized(source: Fingerprint, sizes: &Sizes) -> Fingerprint {
         return source;
     }
     let known = sizes.iter().map(|(a, n): (&Name, usize)| format!(" {a}={n}")).collect::<String>();
-    Fingerprint::of(&format!("{source}{known}"))
+    Fingerprint::of(format!("{source}{known}"))
 }
 
 /// What a generated executable knows about the axes with an upper bound. Every program of a system has the same, because all devices

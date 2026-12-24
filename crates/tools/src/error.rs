@@ -66,6 +66,8 @@ pub enum Error {
     /// Which model, topology and placement are meant. It says what to do too.
     #[error("{shown}")]
     Unclear { shown: String },
+    #[error(transparent)]
+    Output(#[from] crate::bundle::OutputError),
 
     #[error("{path}: {error}", path = .path.display())]
     Io { path: PathBuf, error: io::Error },

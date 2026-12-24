@@ -1,4 +1,4 @@
-//! The commands. Each is a [`Command`] in the table [`ALL`]; the help, and what `moonlet` can do, is made of that.
+//! The commands. Each is a [`Command`] in the table [`GROUPS`]; the help, and what `moonlet` can do, is made of that.
 
 use crate::error::Error;
 pub use args::{Args, Opt, Word};
@@ -35,9 +35,15 @@ trait Command: Sync {
     fn run(&self, args: &Args) -> Result<bool, Error>;
 }
 
-const ALL: [&dyn Command; 8] = [
-    &compile::Compile, &check::Check, &show::Show, &same::Same, &follow::Follow, &folder::Split, &folder::Build, &run::Run,
+/// The commands, as they are listed: what most people need, and what only another runtime does.
+const GROUPS: [(&str, &[&dyn Command]); 2] = [
+    ("", &[&compile::Compile, &check::Check, &show::Show, &same::Same, &follow::Follow, &run::Run]),
+    ("to take a plan to another runtime:", &[&folder::Split, &folder::Build]),
 ];
+
+fn all() -> impl Iterator<Item = &'static dyn Command> {
+    GROUPS.into_iter().flat_map(|(_, commands)| commands.iter().copied())
+}
 
 /// Commands and options that there were once, and what does the same now.
 const GONE: [(&str, Option<&str>, &str); 7] = [
@@ -67,9 +73,9 @@ pub fn main(args: Vec<String>) -> ExitCode {
         eprintln!("there is no moonlet {name}{} any more. Use {now}", option.map_or(String::new(), |o| format!(" {o}")));
         return ExitCode::from(2);
     }
-    let Some(c) = ALL.iter().find(|c| c.name() == name) else { return wrong(&format!("there is no command {name}\n\n")) };
+    let Some(c) = all().find(|c| c.name() == name) else { return wrong(&format!("there is no command {name}\n\n")) };
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        println!("{}", help(*c));
+        println!("{}", help(c));
         return ExitCode::SUCCESS;
     }
     match Args::read(args, c.options()).and_then(|a| c.run(&a)) {
@@ -77,7 +83,7 @@ pub fn main(args: Vec<String>) -> ExitCode {
         Err(e) => {
             eprintln!("{e}");
             if matches!(e, Error::Usage { .. }) {
-                eprintln!("\n{}", usage(*c));
+                eprintln!("\n{}", usage(c));
             }
             // mistakes are in what a file says, all other errors in how the command was called or in the files themselves
             ExitCode::from(if matches!(e, Error::Mistakes { .. }) { 1 } else { 2 })
@@ -87,8 +93,12 @@ pub fn main(args: Vec<String>) -> ExitCode {
 
 /// All commands, with a line about each.
 fn commands() -> String {
-    let mut s = String::from("usage: moonlet <command> …\n\n");
-    table(&mut s, ALL.iter().map(|c| (c.name().to_string(), c.about())));
+    let wide = all().map(|c| c.name().len()).max().unwrap_or(0);
+    let mut s = String::from("usage: moonlet <command> …\n");
+    for (title, commands) in GROUPS {
+        s += &if title.is_empty() { "\n".to_string() } else { format!("\n{title}\n") };
+        table(&mut s, commands.iter().map(|c| (format!("{:<wide$}", c.name()), c.about())));
+    }
     s + "\nmoonlet <command> --help says how to call it. A plan is a file `.system.moonlet`.\nThe exit code is 1 if a rule is broken or a text cannot be read, and 2 for wrong usage or file errors."
 }
 
@@ -135,7 +145,7 @@ mod tests {
     /// What the usage says and what is read are written apart, so they are compared. An option in the usage stands with its value.
     #[test]
     fn the_usage_has_all_options() {
-        for c in ALL {
+        for c in all() {
             let text = c.usage().join(" ; ").replace(['[', '('], " ").replace([']', ')', '|'], " ; ");
             let words: Vec<&str> = text.split_whitespace().collect();
             let in_usage: BTreeSet<&str> = words.iter().copied().filter(|w| w.starts_with('-')).collect();
@@ -150,7 +160,7 @@ mod tests {
 
     #[test]
     fn every_command_has_a_name_of_its_own() {
-        assert_eq!(ALL.iter().map(|c| c.name()).collect::<BTreeSet<_>>().len(), ALL.len());
+        assert_eq!(all().map(|c| c.name()).collect::<BTreeSet<_>>().len(), all().count());
     }
 
     #[test_case("a:4" => true; "the types fit")]

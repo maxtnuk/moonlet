@@ -1,6 +1,6 @@
 # moonlet build
 
-`moonlet build` makes an executable for each device. Devices that do the same share one:
+`moonlet build` makes an executable for each device, to take a plan to another runtime. Devices that do the same share one:
 
 ```console
 $ moonlet build examples/matmul-2-chips.system.moonlet -o built
@@ -19,12 +19,13 @@ $ moonlet build --help
 moonlet build: an executable for each device; those that do the same share one
 
 usage:
-  moonlet build <plan or folder> -o <new folder> [--moonlet <folder>]
+  moonlet build <plan or folder of split> [-o <new folder>] [--moonlet <folder>]
 
   -o <new folder>     where the executables go, with their source
   --moonlet <folder>  the source of Moonlet, if it is not where this program was built from
 
 It needs cargo and the source of Moonlet. moonlet run --built starts the executables.
+Without -o, the folder is output/<name of the plan>.built next to the plan. It is replaced when it is made again, but not if somebody changed it.
 ```
 
 ## Details
