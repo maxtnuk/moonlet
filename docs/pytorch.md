@@ -82,6 +82,16 @@ place mlp on G:
 
 `chip` and `nvswitch` are only names, and `bw` is the speed of the link in GB/s. `chip: ffn` gives each chip a piece of `ffn`, in every input that has this axis. The first chip is rank 0.
 
+**Attention** is usually divided by heads. Name the axes as the weights have them. If `wq`, `wk` and `wv` are `{qs, d}`, `{ks, d}` and `{vs, d}`, and the model takes `qs` apart into `head` and `hd`, no input has the axis `head`, and these lines divide the heads:
+
+```text
+chip: qs
+chip: ks
+chip: vs
+```
+
+The number of heads has to be a multiple of the number of chips; if not, the compiler stops and says so. If the weights are `{d, head, hd}`, it is one line, `chip: head`. The [compiler's README](../crates/compiler/compile/README.md#lines) has all lines that a placement can have.
+
 ## 3. Make the plan
 
 ```console
@@ -157,7 +167,10 @@ different
 | `looks equal` | It met something that it does not know. With a few random inputs the results are the same, which is no proof. | 1 |
 | `unclear` | It cannot say, and names the reason. | 1 |
 
-For the last two, see [what it knows](../crates/compiler/follow/README.md), and write that step in one of these ways. `reduce_scatter` and `all_to_all` are not known yet.
+**After `looks equal` or `unclear`, the line that is named need not be wrong.** It is where the comparison stopped. There are two ways to go on:
+
+- **Write the model as your code computes it.** If the code has `x @ (a + b)` and the model `x *[hidden] a + x *[hidden] b`, the answer is `looks equal`, and names the `all_reduce` after it. With `x *[hidden] (a + b)` in the model, it is `matches`. Then make the plan again.
+- **Write the step in your code in a form that is known.** Here is [the list](../crates/compiler/follow/README.md). `reduce_scatter` and `all_to_all` are not known yet.
 
 **`different` is about the plan.** If your code is right and the plan is not what you meant, change the model or the placement.
 
