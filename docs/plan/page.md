@@ -7,7 +7,7 @@ $ moonlet show examples/matmul-2-chips.system.moonlet --html two-chips.html
 two-chips.html: open it in a browser
 ```
 
-The page is one file with everything in it, to send to someone. It asks for nothing from outside.
+The page is one file with everything in it, to send to someone.
 
 <!-- page: two-chips.html -->
 ![The page: when the lines run, and at the chosen moment the values that each chip has, with the two that it reads and the one that it makes](../images/page.svg)
@@ -20,22 +20,32 @@ The page is one file with everything in it, to send to someone. It asks for noth
 
 ## When
 
-Devices that do the same share their rows. Without speeds, only the order is known, and every line is as wide as another. With a [file of speeds](../cost.md#the-constants), the page has estimated times, and with the output of `moonlet run --times`, measured ones:
+Devices that do the same share their rows. How long a bar is depends on `Times`:
+
+| Times | A bar is as long as |
+|---|---|
+| order only | every other one: nothing is known but the order |
+| estimate | multiplications ÷ speed, or bytes ÷ speed of the memory, if that is longer. For communication, latency + bytes ÷ bandwidth |
+| measured | the line took in a run |
+
+The estimate needs [the speeds of your devices](../cost.md#the-constants), and the measured times the output of `moonlet run --times`:
 
 ```bash
 moonlet run plan.system.moonlet --random 1 --times > plan.times
 moonlet show plan.system.moonlet --html plan.html --constants my.constants --times plan.times
 ```
 
-The estimate is that of [`moonlet-cost`](../cost/overlap.md), with and without overlap. The measured times are one run, on the computer that ran it. Both can stand one above the other. What the devices wait for, and several placements on one page: [Compare placements](compare.md).
+The estimate is that of [`moonlet-cost`](../cost/overlap.md), with and without overlap, and [this far off](../cost/measured.md). The measured times are one run. Both can stand one above the other, and so can [several placements](compare.md).
 
 A sign tells the [kinds of communication](communication.md) apart. A kind that Moonlet does not know has a general sign and its own name.
 
 ## What every device has
 
-Below the times are the devices, in the levels of the topology, with every value in their memory at that moment. A value appears when a line begins to make it, fills while it is made or arrives, and goes after its last use. All values have the same scale.
+Below the times are the devices, in the levels of the topology, with every value in their memory at that moment. A value fills while it is made or arrives, and goes after its last use. All values have the same scale.
 
-What was loaded stays, so it is one line, such as `76 loaded`, that opens. A loaded value stands with the others while it is read. Of more than four devices, those that do the same are drawn as one.
+**What a line reads stands on the left, and what it makes on the right,** with one arrow between them. Below stands what is kept for a later line. In a narrow window, what a line makes stands below what it reads.
+
+What was loaded stays, so it is one line, such as `76 loaded`, that opens. Of more than four devices, those that do the same are drawn as one.
 
 | Looks like | Means |
 |---|---|

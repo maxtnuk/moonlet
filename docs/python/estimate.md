@@ -76,7 +76,7 @@ A placement that cannot be compiled raises `ModelError`, which the example notes
 - **`spans(overlap=True)`** has when each line runs, as `at`, `devices`, `start` and `end`. With `overlap=False`, it is one line after the other. If layers are on different devices, or devices wait for different things, a line can have several spans.
 - **An instruction without a time** makes all of the first ones raise `ValueError`, which says what is missing. Otherwise the plan would look too fast. `known` is the sum of the others, and `unknown` has those without a time.
 
-**Nothing is measured.** The times were compared with real ones [only on one CPU](../cost/measured.md), never on a GPU or a real network, and there the order of two plans was wrong for 11 of 83 pairs. The overlap was compared with nothing.
+**Nothing is measured.** The times were [compared with real ones](../cost/measured.md) on one GPU and one CPU, never on several real devices. With a few large pieces they were close, also if computing and communicating overlap. With many small ones they were up to 28 % too short.
 
 ## The hardware
 

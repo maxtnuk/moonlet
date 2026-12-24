@@ -1,0 +1,7 @@
+# NVIDIA RTX 4060 Ti with 8 GB, f32, measured with the operations of PyTorch 2.16. Medians of 9, from one large operation each.
+muls_per_s          5.91e12  # matmul of 4096 × 4096 and 4096 × 4096
+memory_bytes_per_s  2.50e11  # add of 16384 × 8192
+bytes_per_s.silu    2.41e11
+bytes_per_s.softmax 2.39e11
+bytes_per_s.rmsnorm 2.08e11
+latency.pcie        2.5e-6   # a copy of 4 bytes from the memory of the computer

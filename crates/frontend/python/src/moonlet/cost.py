@@ -161,7 +161,7 @@ def estimate(plan: System, hardware: Hardware | os.PathLike[str], *, loaded: boo
 
     With `loaded`, the inputs are on the devices already, and `load` takes no time: this is every run but the first, if they stay there.
 
-    Nothing is measured, and how far off the times are is known only for one CPU. An axis that is `UpTo` counts with the most that it
+    Nothing is measured, and how far off the times are is known only for one GPU and one CPU. An axis that is `UpTo` counts with the most that it
     can be. A plan that cannot be counted raises `ValueError`."""
     if not isinstance(plan, System):
         raise TypeError(f"estimate needs a plan, which compile(placement) makes, not {plan!r}")
