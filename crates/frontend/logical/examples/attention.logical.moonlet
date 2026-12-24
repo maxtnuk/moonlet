@@ -1,0 +1,13 @@
+# Attention with several heads, in which each token sees itself and those before it.
+dim tok:8, hidden:16, head:4, hd:4
+
+params Attn:
+  q, k, v : {hidden, head, hd}
+  o       : {head, hd, hidden}
+
+attention(x : {tok, hidden}, p : Attn):
+  q = x *[hidden] p.q
+  k = rename(x *[hidden] p.k, tok -> t where t <= tok)
+  v = rename(x *[hidden] p.v, tok -> t where t <= tok)
+  scores = (q *[hd] k) / sqrt(size(hd))
+  return softmax(scores, over=t) *[t] v *[head, hd] p.o
