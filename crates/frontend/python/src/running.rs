@@ -4,7 +4,7 @@ use crate::STACK;
 use moonlet::Type;
 use moonlet_cpu::Cpu;
 use moonlet_device::{Carry, Error, Format, Parts, Start, StepsError, Stopper, Tensor};
-use pyo3::exceptions::{PyRuntimeError, PyValueError};
+use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::pybacked::PyBackedBytes;
 use pyo3::types::PyByteArray;
@@ -51,14 +51,72 @@ fn waiting<T: Send>(py: Python, f: impl FnOnce() -> T + Send, stop: impl Fn()) -
     })
 }
 
-/// What the caller can do better is a `ValueError`. After a `RuntimeError`, the devices are gone.
+/// What the model calls its inputs, and what the plan does, which has no dots in its names: `p.gate` and `p_gate`.
+struct Names {
+    plan: BTreeMap<String, String>,
+    model: BTreeMap<String, String>,
+}
+
+impl Names {
+    fn new(all: Vec<(String, String)>) -> Names {
+        Names { model: all.iter().map(|(model, plan)| (plan.clone(), model.clone())).collect(), plan: all.into_iter().collect() }
+    }
+
+    /// A name that the model does not have can be one of the plan, and stays. Where they disagree, the model counts: next to `p.k`, its own
+    /// input `p_k` is `p_k_2` in the plan.
+    fn in_plan(&self, name: &str) -> String {
+        other(&self.plan, name)
+    }
+
+    fn in_model(&self, name: &str) -> String {
+        other(&self.model, name)
+    }
+
+    /// The same mistake, in the words of the model.
+    fn of_model(&self, mut e: StepsError) -> StepsError {
+        use StepsError::{Kept, Missing, NoFirst, NoInput, NotKept, Padding, Shape, Value};
+        match &mut e {
+            NoInput { inputs, .. } | Missing { inputs } => {
+                inputs.iter_mut().for_each(|i| *i = self.in_model(i));
+                inputs.sort();
+            }
+            NoFirst { input, .. } | Kept { input } | NotKept { input } | Shape { input, .. } | Padding { input, .. } | Value { input, .. } => *input = self.in_model(input),
+            _ => {}
+        }
+        e
+    }
+
+    /// What the caller can do better is a `ValueError`. After a `RuntimeError`, the devices are gone.
+    fn error(&self, e: Error) -> PyErr {
+        error(if let Error::Steps(e) = e { Error::Steps(self.of_model(e)) } else { e })
+    }
+
+    fn given(&self, all: Vec<(String, Given)>) -> PyResult<BTreeMap<String, Given>> {
+        let (mut found, mut called) = (BTreeMap::new(), BTreeMap::new());
+        for (name, x) in all {
+            let plan = self.in_plan(&name);
+            if let Some(before) = called.insert(plan.clone(), name.clone()) {
+                return Err(PyTypeError::new_err(format!("given twice: {before} and {name} are the same input")));
+            }
+            found.insert(plan, x);
+        }
+        Ok(found)
+    }
+}
+
+/// `p_layers_k@1` is entry 1 of `p.layers.k`.
+fn other(names: &BTreeMap<String, String>, name: &str) -> String {
+    let (whole, entry) = name.split_at(name.find('@').unwrap_or(name.len()));
+    names.get(whole).map_or_else(|| name.to_string(), |n| format!("{n}{entry}"))
+}
+
 fn error(e: Error) -> PyErr {
     let gone = |e: &Error| matches!(e, Error::Steps(StepsError::Failed { .. } | StepsError::Over { .. } | StepsError::Stopped) | Error::Tcp(_) | Error::Start { .. });
     if gone(&e) { PyRuntimeError::new_err(e.to_string()) } else { PyValueError::new_err(e.to_string()) }
 }
 
-fn tensors(all: &[(String, Given)]) -> Result<BTreeMap<String, Tensor>, Error> {
-    let tensor = |(name, (format, shape, bytes)): &(String, Given)| {
+fn tensors(all: &BTreeMap<String, Given>) -> Result<BTreeMap<String, Tensor>, Error> {
+    let tensor = |(name, (format, shape, bytes)): (&String, &Given)| {
         let dtype = match format {
             'e' => "f16",
             'f' => "f32",
@@ -89,6 +147,8 @@ fn back(ty: &Type, x: &Tensor) -> Result<(char, Vec<usize>, Vec<u8>), Error> {
 pub struct Running {
     all: Mutex<Option<moonlet_device::Running<'static>>>,
     stopper: Stopper,
+    names: Names,
+    /// As the model calls them.
     #[pyo3(get)]
     inputs: Vec<String>,
     #[pyo3(get)]
@@ -100,7 +160,7 @@ pub struct Running {
 impl Running {
     fn with<T: Send>(&self, py: Python, f: impl FnOnce(&mut moonlet_device::Running<'static>) -> Result<T, Error> + Send) -> PyResult<T> {
         let work = || self.all.lock().unwrap_or_else(PoisonError::into_inner).as_mut().map(f);
-        waiting(py, work, || self.stopper.stop())?.ok_or_else(|| PyRuntimeError::new_err("the devices have ended, because close was called"))?.map_err(error)
+        waiting(py, work, || self.stopper.stop())?.ok_or_else(|| PyRuntimeError::new_err("the devices have ended, because close was called"))?.map_err(|e| self.names.error(e))
     }
 }
 
@@ -108,16 +168,18 @@ impl Running {
 impl Running {
     /// Starts the devices of a system. `folder` does not exist yet, and is needed only until this returns. `program` is what starts Python,
     /// and `before` are its arguments up to those for `device`. `others` has another program for some kinds of devices. Without `carry`, the
-    /// names say which results stay.
+    /// names say which results stay. `names` has the inputs that the model and the plan call differently, as pairs in this order.
     #[new]
     #[allow(clippy::too_many_arguments)]
-    fn new(py: Python, system: &str, folder: &str, program: &str, before: Vec<String>, others: BTreeMap<String, PathBuf>, first: Vec<(String, Given)>, carry: Option<Vec<(String, String)>>, limit: f64) -> PyResult<Running> {
+    fn new(py: Python, system: &str, folder: &str, program: &str, before: Vec<String>, others: BTreeMap<String, PathBuf>, first: Vec<(String, Given)>, carry: Option<Vec<(String, String)>>, limit: f64, names: Vec<(String, String)>) -> PyResult<Running> {
+        let names = Names::new(names);
+        let first = names.given(first)?;
         let limit = Duration::try_from_secs_f64(limit).map_err(|e| PyValueError::new_err(format!("limit: {e}")))?;
         let files = moonlet_split::split(system).map_err(|e| PyValueError::new_err(e.to_string()))?;
         let start = || {
             moonlet_device::write_folder(folder, &files)?;
             let parts = Parts::read(folder, &files)?;
-            let carry = carry.map(|c| c.into_iter().map(|(result, input)| Carry { input, result }).collect()).unwrap_or_else(|| parts.carried());
+            let carry = carry.map(|c| c.into_iter().map(|(result, input)| Carry { input: names.in_plan(&input), result }).collect()).unwrap_or_else(|| parts.carried());
             parts.has_kinds(others.keys().map(String::as_str))?;
             let how = |d: &moonlet_device::Planned| match others.get(d.kind.as_str()) {
                 Some(file) => Start::Program(file.clone()),
@@ -125,17 +187,19 @@ impl Running {
             };
             parts.start(folder, &Cpu, how, tensors(&first)?, carry, limit)
         };
-        let all = waiting(py, start, || ())?.map_err(error)?;
+        let all = waiting(py, start, || ())?.map_err(|e| names.error(e))?;
         Ok(Running {
             stopper: all.stopper().map_err(error)?,
-            inputs: all.inputs().keys().cloned().collect(),
+            inputs: { let mut inputs: Vec<String> = all.inputs().keys().map(|i| names.in_model(i)).collect(); inputs.sort(); inputs },
             returns: all.returns().map(|v| v.name.to_string()).collect(),
             processes: all.processes().to_vec(),
             all: Mutex::new(Some(all)),
+            names,
         })
     }
 
     fn run<'py>(&self, py: Python<'py>, inputs: Vec<(String, Given)>) -> PyResult<Vec<Back<'py>>> {
+        let inputs = self.names.given(inputs)?;
         let done = self.with(py, |all| {
             let results = all.run(&tensors(&inputs)?)?;
             all.returns().zip(&results).map(|(v, x)| back(&v.ty, x)).collect::<Result<Vec<_>, _>>()
@@ -144,9 +208,10 @@ impl Running {
     }
 
     fn read<'py>(&self, py: Python<'py>, input: &str) -> PyResult<Back<'py>> {
+        let input = self.names.in_plan(input);
         let (format, shape, bytes) = self.with(py, |all| {
-            let x = all.read(input)?;
-            back(&all.inputs()[input], &x)
+            let x = all.read(&input)?;
+            back(&all.inputs()[&input], &x)
         })?;
         Ok((format, shape, PyByteArray::new(py, &bytes)))
     }

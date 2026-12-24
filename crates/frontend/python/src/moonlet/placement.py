@@ -106,12 +106,12 @@ def compile(placement: Placement, *, compare: bool = True) -> System:
     if not isinstance(placement, Placement):
         raise TypeError(f"compile needs a Placement(model, topology, lines), not {placement!r}")
     model, devices, placed = placement.model, placement.topology._given, placement._given
-    text, in_model, on_devices, in_placement, gathers = _native.compile(model.text, devices.text, placed.text, compare)
+    text, in_model, on_devices, in_placement, gathers, names = _native.compile(model.text, devices.text, placed.text, compare)
     at_code = [replace(model.problem(p), divided=tuple(filter(None, map(placed.place, p.divided)))) for p in in_model]
     problems = (*at_code, *map(devices.problem, on_devices), *map(placed.problem, in_placement))
     if text is None:
         raise ModelError(p for p in problems if not p.warning)
-    return System(text, problems, tuple(Gathered.of(g, model.note(g)) for g in gathers), model.name)
+    return System(text, problems, tuple(Gathered.of(g, model.note(g)) for g in gathers), model.name, tuple(names))
 
 
 def rows(lines: Lines) -> dict[str, tuple[str, ...]]:

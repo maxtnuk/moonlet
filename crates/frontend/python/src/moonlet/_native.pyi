@@ -77,10 +77,11 @@ class Running:
         first: list[tuple[str, Array]],
         carry: list[tuple[str, str]] | None,
         limit: float,
+        names: list[tuple[str, str]],
     ) -> Running:
         """Starts the devices of a plan. `folder` does not exist yet, and is needed only until this returns. `program` is what
         starts Python, and `before` are its arguments up to those for `device`. `others` has another program for some kinds of
-        devices. Without `carry`, the names say which results stay."""
+        devices. Without `carry`, the names say which results stay. `names` is what `compile` gives last."""
     @property
     def inputs(self) -> list[str]: ...
     @property
@@ -115,11 +116,12 @@ def fit(model: str, topology: str, placement: str) -> tuple[list[tuple[str, str]
 
 def compile(
     model: str, topology: str, placement: str, compare: bool
-) -> tuple[str | None, list[Problem], list[Problem], list[Problem], list[Gathered]]:
+) -> tuple[str | None, list[Problem], list[Problem], list[Problem], list[Gathered], list[tuple[str, str]]]:
     """Makes the text of a plan from the texts of a logical program, a topology and a placement, or `None` if there are
     mistakes. Then come the mistakes or warnings in each of the three. Those without a place that are about two of them
     stand with the placement; what the model computes and the placement does not fit stands with the model.
-    Last comes what is gathered in the middle of the program, which the placement does not say.
+    Then comes what is gathered in the middle of the program, which the placement does not say, and last the inputs that the plan
+    calls differently than the model, as in `("p.gate", "p_gate")`.
     With `compare`, the plan is compared with the model, and `RuntimeError` is raised if it computes something else."""
 
 type Constants = tuple[float, float, dict[str, float], dict[str, float], float]
