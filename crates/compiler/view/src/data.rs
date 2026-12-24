@@ -5,7 +5,7 @@ use super::{Error, Page};
 use moonlet::ops::Kind;
 use moonlet::verify::Levels;
 use moonlet::{Digit, Instr, Layer, MarkKind, Name, Placement, System, Type, Value, ValueName};
-use moonlet_cost::{schedule, Fact, Seconds, Times, Work};
+use moonlet_cost::{schedule, Exposed, Fact, Seconds, Times, Work};
 use moonlet_utils::json::{list, number, or_null, text};
 use std::collections::{BTreeMap, HashMap};
 
@@ -33,6 +33,8 @@ struct Clock<'a> {
     speeds: Option<&'a str>,
     overlap: bool,
     hidden: Option<f64>,
+    /// The communication that is not hidden, for the estimate with overlap.
+    exposed: Option<Vec<Exposed>>,
     times: Times,
 }
 
@@ -198,17 +200,19 @@ fn partial(ty: &Type) -> Vec<Digit> {
 
 impl<'a> Clock<'a> {
     fn new(id: &'static str, speeds: Option<&'a str>, facts: &[Fact], seconds: &[Seconds], overlap: bool) -> Clock<'a> {
-        let hidden = schedule(facts, seconds).hidden.filter(|_| overlap && speeds.is_some());
-        Clock { id, speeds, overlap, hidden, times: Times::new(facts, seconds, overlap) }
+        let found = (overlap && speeds.is_some()).then(|| schedule(facts, seconds));
+        let hidden = found.as_ref().and_then(|s| s.hidden);
+        Clock { id, speeds, overlap, hidden, exposed: found.map(|s| s.exposed), times: Times::new(facts, seconds, overlap) }
     }
 
     /// For every line, when it begins and ends on which devices.
     fn json(&self, facts: &[Fact]) -> String {
         let numbers = |all: &[usize]| list(all.iter().map(|d| d.to_string()));
+        let exposed = self.exposed.as_ref().map(|all| list(all.iter().map(|e| format!("{{\"at\": {}, \"seconds\": {}, \"why\": {}}}", text(&e.at), number(e.seconds), text(&e.to_string())))));
         let spans = (0..facts.len()).map(|i| list(self.times.spans(i).iter().map(|s| format!("[{}, {}, {}]", number(s.start), number(s.end), numbers(&s.devices)))));
         format!(
-            "{{\"id\": \"{}\", \"speeds\": {}, \"overlap\": {}, \"hidden\": {}, \"spans\": {}}}",
-            self.id, or_null(self.speeds.map(text)), self.overlap, or_null(self.hidden), list(spans)
+            "{{\"id\": \"{}\", \"speeds\": {}, \"overlap\": {}, \"hidden\": {}, \"exposed\": {}, \"spans\": {}}}",
+            self.id, or_null(self.speeds.map(text)), self.overlap, or_null(self.hidden), or_null(exposed), list(spans)
         )
     }
 }

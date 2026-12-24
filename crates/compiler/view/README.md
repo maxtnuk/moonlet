@@ -16,6 +16,7 @@ let page = moonlet_view::Page::new(file, &system)?.speeds("my.constants", &model
 | `src/shapes.js` | draws a value in the proportions of its axes, and the signs of the communication |
 | `src/shared.js` | what all plans on the page share: the time, the zoom and the colours |
 | `src/page.js` | draws the times, and the details of a value |
+| `src/waits.js` | finds the gaps in which a device computes nothing, and what it waits for |
 | `src/now.js` | draws what every device has at one moment |
 | `src/start.js` | the table that compares the plans, the controls, and the first moment |
 

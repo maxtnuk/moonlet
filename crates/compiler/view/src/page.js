@@ -88,6 +88,8 @@ function waitsFor(r, i) {
 const S = {
   // the line that was clicked in the timeline, and its row
   line: null, row: 0,
+  // the gap that was clicked, out of `waits`
+  wait: null,
   // the value whose details are open, and the line that they are about
   open: null, about: null,
   // whether every device has a card, and the cards of which what was loaded is shown
@@ -98,6 +100,7 @@ const clock = () => clocks[T.clock];
 /** Goes to a line: to the middle of its time. */
 function choose(i, r) {
   S.line = i;
+  S.wait = null;
   const c = clock();
   if (r === undefined && !c.rows[S.row]?.when.has(i) || r !== undefined) S.row = r ?? Math.max(0, c.rows.findIndex(x => x.when.has(i)));
   const [a, b] = c.rows[S.row]?.when.get(i) ?? [0, 0];
@@ -142,6 +145,9 @@ function plot(c, main) {
   const id = main ? 'wait' : 'wait2';
   const pattern = shape(shape(svg, 'defs'), 'pattern', { id, width: 5, height: 5, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' });
   shape(pattern, 'line', { x1: 0, y1: 0, x2: 0, y2: 5, stroke: 'var(--wait)', 'stroke-width': 1.4 });
+  const strong = shape(svg.querySelector('defs'), 'pattern', { id: `${id}-strong`, width: 5, height: 5, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' });
+  shape(strong, 'rect', { width: 5, height: 5, fill: 'var(--surface)' });
+  shape(strong, 'line', { x1: 0, y1: 0, x2: 0, y2: 5, stroke: 'var(--ink)', 'stroke-width': 3.4 });
   const t0 = T.from * c.whole, t1 = T.to * c.whole, scale = (W - L - R) / (t1 - t0);
   const x = t => L + (t - t0) * scale, cut = v => Math.min(W - R, Math.max(L, v));
   ticks(svg, c, t0, t1, x, H);
@@ -169,6 +175,7 @@ function plot(c, main) {
       shape(svg, 'text', { x: W, y: y + 11.5, 'text-anchor': 'end' }, percent(lane.busy / c.total));
       if (lane.name === DEVICE && c.overlap) waiting(svg, c, r, lane, { x, y, cut, id });
       thin += bars(svg, c, r, n, lane, { x, y, cut, spots });
+      if (lane.name !== DEVICE) keeping(svg, c, n, lane, { x, y, cut, id });
       y += LANE;
     }
     y += 8;
@@ -216,17 +223,32 @@ function waiting(svg, c, r, lane, { x, y, cut, id }) {
   for (const s of lane.shown) {
     const [a, b] = [cut(x(end)), cut(x(s.a))];
     if (s.a > end && b - a > 3) {
-      const on = waitsFor(r, s.i);
-      const e = shape(svg, 'rect', { x: a + 1, y: y + 2, width: b - a - 2, height: BAR - 4, fill: `url(#${id})`, stroke: 'var(--wait)', 'stroke-width': 0.7 });
+      const on = waitsFor(r, s.i), w = waits(c).find(w => w.n === c.rows.indexOf(r) && w.next === s.i);
+      const e = shape(svg, 'rect', { x: a + 1, y: y + 2, width: b - a - 2, height: BAR - 4, fill: `url(#${id})`, class: `gap${w && S.wait === w ? ' of' : ''}` });
       const words = on === null ? 'waits' : `waits for ${D.lines[on].at}`;
-      hover(e, () => [words, `${took(c, s.a - end)} until ${D.lines[s.i].at} can begin`]);
-      if (on !== null) e.addEventListener('click', () => choose(on, c === clock() ? c.rows.indexOf(r) : undefined));
+      hover(e, () => [words, `${took(c, s.a - end)} until ${D.lines[s.i].at} can begin`, ...(w ? reasons(c, w).map(r => r.words) : [])]);
+      if (w && c === clock()) e.addEventListener('click', () => waitAt(w));
+      else if (on !== null) e.addEventListener('click', () => choose(on, c === clock() ? c.rows.indexOf(r) : undefined));
       if (on !== null && b - a > words.length * 6.3 + 14) {
         shape(svg, 'rect', { x: (a + b) / 2 - words.length * 3.1 - 3, y: y + 1, width: words.length * 6.2 + 6, height: BAR - 2, fill: 'var(--surface)', 'pointer-events': 'none' });
         shape(svg, 'text', { x: (a + b) / 2, y: y + 11.5, 'text-anchor': 'middle', class: 'in' }, words);
       }
     }
     end = Math.max(end, s.b);
+  }
+}
+
+/** The part of a communication that something waited for has a frame, and the same stripes as the gap below it. */
+function keeping(svg, c, n, lane, { x, y, cut, id }) {
+  let last = -Infinity;
+  for (const s of lane.shown) {
+    const part = blocking(c).get(`${n} ${s.i}`);
+    if (!part) continue;
+    const [a, b] = [cut(x(part[0])), cut(x(part[1])) - 1.2], w = Math.max(2.4, b - a);
+    if (x(part[1]) < cut(x(part[1])) || x(part[0]) > cut(x(part[0])) || a < last) continue;
+    last = a + w;
+    shape(svg, 'rect', { x: a, y: y + BAR - 1.5, width: w, height: 4, fill: `url(#${id}-strong)`, class: 'keeps' });
+    if (w > 5) shape(svg, 'rect', { x: a + 0.8, y: y - 0.2, width: w - 1.6, height: BAR + 2.6, rx: 2.5, class: 'keeps frame' });
   }
 }
 
@@ -240,7 +262,7 @@ function bars(svg, c, r, n, lane, { x, y, cut, spots }) {
     const e = shape(svg, 'rect', { x: g.a, y, width: w, height: BAR, rx: Math.min(3, w / 3), fill: g.fill, class: 'bar' });
     if (g.all.length === 1) {
       const { i, a, b } = g.all[0], l = D.lines[i];
-      hover(e, () => [`${l.op}  ${took(c, b - a)}`, `${l.at}, ${c.id === 'order' ? time(c, a) : `${time(c, a)} to ${time(c, b)}`}`, ...about(l)]);
+      hover(e, () => [`${l.op}  ${took(c, b - a)}`, `${l.at}, ${c.id === 'order' ? time(c, a) : `${time(c, a)} to ${time(c, b)}`}`, ...about(l), ...(c.id === 'estimate' && c.overlap && shown(l) ? [shown(l)] : [])]);
       e.addEventListener('click', ev => { if (c === clock()) choose(i, n); else choose(i); ev.stopPropagation(); });
       const number = T.colour === 'kind' || l[T.colour] === null ? '' : `${l[T.colour]}`;
       const talks = l.does === 'comm', full = [number, l.op].filter(Boolean).join(' '), first = talks ? 15 : 0;
@@ -268,6 +290,12 @@ function bars(svg, c, r, n, lane, { x, y, cut, spots }) {
   }
   flush();
   return thin;
+}
+
+/** Why a communication is not hidden behind computing, as moonlet-cost says it. */
+function shown(l) {
+  const e = clocks.find(c => c.exposed)?.exposed.find(e => e.at === l.at);
+  return e ? `not hidden for ${took(clocks.find(c => c.exposed), e.seconds)}: ${e.why}` : null;
 }
 
 function about(l) {
@@ -633,6 +661,7 @@ function details() {
     if (mine) add(c.name, mine[1] > mine[0] ? `${c.id === 'order' ? time(c, mine[0]) : `${time(c, mine[0])} to ${time(c, mine[1])}, ${took(c, mine[1] - mine[0])}`}${c.id === 'measured' ? ` on device ${mine[2][0]}` : ''}` : 'takes no time here');
   }
   add('work', about(l).at(-1) + (l.muls ? `, ${l.muls.toLocaleString('en')} multiplications` : ''));
+  if (shown(l)) add('waiting', shown(l));
   add('reads', ...few(l.reads, value));
   add('makes', ...few(l.makes, value));
   add('waits for', ...few(l.after, go));
@@ -652,6 +681,7 @@ function draw() {
   $('plots').replaceChildren();
   unmarked();
   const c = clock(), thin = plot(c, true);
+  waited(c);
   if (T.other >= 0 && T.other !== T.clock) plot(clocks[T.other], false);
   const loads = c.id === 'measured' ? 0 : D.lines.filter(l => l.does === 'load').length;
   $('notes').textContent = [

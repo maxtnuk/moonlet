@@ -98,6 +98,19 @@ fn measured() {
     assert_eq!(page("a table\n").unwrap_err(), Error::NoTimes { file: "my.times".to_string() });
 }
 
+/// Why a line is not hidden is what `moonlet-cost` says, and only the estimate with overlap knows it.
+#[test]
+fn not_hidden() {
+    let speeds = Basic::parse("muls_per_s 1e14\nmemory_bytes_per_s 2e12\nbytes_per_s.load 1e11\nlatency.nvswitch 1e-6\nlatency.ib 1e-6").unwrap();
+    let page = Page::new("plan", &system(PLAN)).unwrap().speeds("my.constants", &speeds).html().unwrap();
+    let clock = |what: &str| row(&page, what).to_string();
+    let found = clock("\"id\": \"estimate\", \"speeds\": \"my.constants\", \"overlap\": true");
+    assert!(found.contains("\"exposed\": [{\"at\": \"nvswitch:ar1\", \"seconds\": ") && found.contains("{\"at\": \"ib:sd1\""), "{found}");
+    for other in ["\"overlap\": false", "\"id\": \"order\""] {
+        assert!(clock(other).contains("\"exposed\": null"), "{other}");
+    }
+}
+
 /// Every plan has its own data, in the order in which they were given, with the placement that it was made from.
 #[test]
 fn several_plans() {
