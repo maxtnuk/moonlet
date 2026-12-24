@@ -166,7 +166,7 @@ moonlet follow <system file> <folder with logs> [--inputs <folder>]
 
 ### The answer
 
-- **Exit code.** 0 for `matches`, also with a condition, 1 for `different`, `looks equal` and `unclear`, and 2 for wrong usage or a file that cannot be opened.
+- **Exit code.** 0 for `matches`, 1 for `matches` with a condition, `different`, `looks equal` and `unclear`, and 2 for wrong usage or a file that cannot be opened.
 - **`matches`** means that every rank computed its result as the system says, and that the ranks did the communication of the system and no other. Collectives in groups of one rank do not count. A `note` is no mistake.
 - **The condition,** `if the inputs have the cells that …`, is there until the cells are compared: the log alone does not show whether a piece is the right one. If the run does not say which piece a rank has, it is taken for that of the system, and a note names these inputs. Two ranks that both have the first piece are seen only with `--inputs`.
 - **`different`** is only said if it is known.

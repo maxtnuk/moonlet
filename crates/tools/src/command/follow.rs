@@ -37,12 +37,14 @@ pub fn run() -> Result<bool, Error> {
     let taken = if whole.is_none() { taken(&named) } else { None };
     let (first, says) = match answer {
         Ok(Answer::Matches(notes)) => {
-            let first = match (whole, &taken) {
-                (Some(_), _) => "matches",
-                (None, None) => "matches, if the inputs have the cells that the run says",
-                (None, Some(_)) => "matches, if the inputs have the cells that the system says",
+            let (first, how) = match (whole, &taken) {
+                (Some(_), _) => (MATCHES, None),
+                // nothing to compare
+                _ if named.is_empty() => (MATCHES, None),
+                (None, None) => ("matches, if the inputs have the cells that the run says", Some(COMPARE.to_string())),
+                (None, Some(_)) => ("matches, if the inputs have the cells that the system says", taken.clone()),
             };
-            (first, taken.iter().chain(&notes).map(note).collect())
+            (first, how.iter().chain(&notes).map(note).collect())
         }
         Ok(Answer::Different(found)) => ("different", all(found)),
         Ok(Answer::LooksEqual(found)) => {
@@ -54,8 +56,14 @@ pub fn run() -> Result<bool, Error> {
     };
     println!("{first}");
     says.iter().for_each(|s| println!("  {s}"));
-    Ok(first.starts_with("matches"))
+    Ok(first == MATCHES)
 }
+
+/// The only answer with exit code 0. With a condition, a rank that cut the wrong piece of a weight would pass.
+const MATCHES: &str = "matches";
+
+/// What is said if the log has a place for every piece.
+const COMPARE: &str = "the log says which cells each rank should have, and not what is in them. --inputs compares them";
 
 /// So many inputs are named in the note.
 const NAMED: usize = 5;

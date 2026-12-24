@@ -163,7 +163,7 @@ different
 | Answer | What it means | Exit code |
 |---|---|---|
 | `matches` | Each rank computed what the plan says, and communicated as it says. | 0 |
-| `matches, if …` | The same, but nobody has looked at the numbers of the inputs. Go on with step 6. | 0 |
+| `matches, if …` | The same, but nobody has looked at the numbers of the inputs. Go on with step 6. | 1 |
 | `different` | A rank does something else. The lines below say which ranks, and where in your file. The mistake can be some lines before the place that is named first. | 1 |
 | `looks equal` | It met something that it does not know. With a few random inputs the results are the same, which is no proof. | 1 |
 | `unclear` | It cannot say, and names the reason. | 1 |
@@ -183,10 +183,10 @@ In this run, both ranks took the *first* half of each weight. All shapes are rig
 $ moonlet follow two-chips.system.moonlet logs/first-half; echo "exit code $?"
 matches, if the inputs have the cells that the system says
   note: the run does not say which cells of down, gate, up each rank has, and they are taken for those of the system. --inputs compares them
-exit code 0
+exit code 1
 ```
 
-The answer has a condition, and **the exit code is 0**. To check the condition, save the whole inputs, one file for each input of the plan: `inputs/gate.npy` for `load gate`. Write them from the undivided weights, and not with the code that cuts them. [`mlp.py`](../examples/llama-mlp/mlp.py) does it like this:
+The answer has a condition, so **the exit code is 1**. To check the condition, save the whole inputs, one file for each input of the plan: `inputs/gate.npy` for `load gate`. Write them from the undivided weights, and not with the code that cuts them. [`mlp.py`](../examples/llama-mlp/mlp.py) does it like this:
 
 ```python
         for name, weight in mlp.named_parameters():
@@ -217,7 +217,7 @@ torchrun --nproc-per-node 2 distributed.py logs/ci
 moonlet follow plan.system.moonlet logs/ci --inputs inputs
 ```
 
-- **Always give `--inputs`.** Without it, a rank that cuts the wrong piece passes.
+- **Always give `--inputs`.** Without it, the check fails also for a right run, because nobody has looked at the pieces of the weights.
 - `looks equal` and `unclear` fail too, so a change that cannot be followed is noticed.
 - No GPU is needed: `gloo` on a CPU does.
 

@@ -34,7 +34,7 @@
 //! `unclear`, with the reason. Exit code 0 only if it is the same. `--assume` takes the result of an instruction that the model does not
 //! have for the value of the model with the same name, and prints what the instruction must compute for that.
 //! follow: says whether a run in PyTorch did what a system file says: `matches`, `different` or `unclear`, and which rank does something
-//! else at which line of its source. The logs are written by `moonlet.torch` of the Python package. Exit code 0 only if it matches.
+//! else at which line of its source. The logs are written by `moonlet.torch` of the Python package. Exit code 0 only if it matches without a condition, which needs `--inputs`.
 //! --inputs: also compares the cells of the inputs with the files of the whole inputs.
 //! split: writes one program per device, equal ones once, with a copy of the system file and a plan of who runs what.
 //! join: checks such a folder and prints the system text put together from the programs.
