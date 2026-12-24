@@ -1,5 +1,4 @@
-"""Compiles the kernels to files and describes them in `kernels.json`. It needs Triton 3.9, which stops if it finds no GPU,
-but not the CUDA toolkit.
+"""Compiles the kernels to files and describes them in `kernels.json`. It needs Triton 3.9, but neither a GPU nor the CUDA toolkit.
 
 python build.py <folder> [--arch 89]
 """
@@ -8,11 +7,13 @@ import argparse
 import json
 import pathlib
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 from typing import Any
 
 import triton
 from triton.backends.compiler import GPUTarget
 from triton.language import PropagateNan
+from triton.runtime import driver
 
 from ops import cells, lines, products, rows, topk
 
@@ -315,6 +316,8 @@ def main() -> None:
     parser.add_argument("--arch", type=int, default=89)
     given = parser.parse_args()
     given.folder.mkdir(parents=True, exist_ok=True)
+    # Triton asks its driver which GPU there is, and stops if there is none. Nothing is started here, so it only has to know the target
+    driver.set_active(SimpleNamespace(get_current_target=lambda: GPUTarget("cuda", given.arch, 32)))
     build = Build(given.folder, given.arch)
     build.all()
     build.write()
