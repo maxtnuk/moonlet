@@ -7,7 +7,7 @@ use super::{Checker, Reported, Res};
 use crate::error::Problem;
 use crate::flat::{Compute, LineName};
 use crate::syntax::Pos;
-use moonlet::dtype::i32 as whole_numbers;
+use moonlet::dtype::{i32 as whole_numbers, Elem};
 use std::rc::Rc;
 
 #[derive(Debug, Clone)]
@@ -55,21 +55,9 @@ impl Checker<'_> {
         if first.axes.contains(&s.axis) {
             return Err(self.fail(sc, pos, format!("the value of each layer has the axis {} already, so all of them are no tensor", s.axis)));
         }
-        // a name that is free, or that such an axis has already
-        let free = |a: &String| !first.axes.contains(a) && *a != s.axis && (!self.known(a) || self.sizes.get(a) == Some(&1));
-        let one = (1..).map(|n| format!("{}_{n}", s.axis)).find(free).expect("there are more numbers than axes");
-        self.sizes.insert(one.clone(), 1);
         let elem = self.computed(sc, pos, &[&first])?;
         let mut w = Work { parts: vec![].into_iter(), body: b, scope: sc, wish: None };
-        let of = one.clone();
-        let mut unit = self.tensor(&mut w, "position", pos, (vec![one.clone()], whole_numbers()), vec![], move |_, _| Compute::Position { axis: of.clone() })?;
-        let Val::Tensor(next) = self.by(&mut w, "offset", "one", pos, &unit, 1.0)? else { return Err(Reported) };
-        self.whole(sc, w.body, &next, pos)?;
-        unit = next;
-        if elem != *unit.stored() {
-            let to = elem.clone();
-            unit = self.tensor(&mut w, "one", pos, (vec![one.clone()], elem.clone()), vec![unit.id], move |_, r| Compute::Convert { input: r[0].clone(), to: to.clone() })?;
-        }
+        let (one, unit) = self.unit(&mut w, &s.axis, &first, pos, &elem)?;
         let front = |a: &str| std::iter::once(a.to_string()).chain(first.axes.iter().cloned()).collect::<Vec<_>>();
         let mut parts = vec![];
         for t in &each {
@@ -95,13 +83,31 @@ impl Checker<'_> {
         Ok(made)
     }
 
+    /// A 1 of this type that has an axis with one entry, called after `like`, and that axis. `t` does not have it, so the product of both is
+    /// `t` with one axis more.
+    pub(super) fn unit(&mut self, w: &mut Work, like: &str, t: &Tensor, pos: Pos, elem: &Elem) -> Res<(String, Tensor)> {
+        // a name that is free, or that such an axis has already
+        let free = |a: &String| !t.axes.contains(a) && a != like && (!self.known(a) || self.sizes.get(a) == Some(&1));
+        let one = (1..).map(|n| format!("{like}_{n}")).find(free).expect("there are more numbers than axes");
+        self.sizes.insert(one.clone(), 1);
+        let of = one.clone();
+        let position = self.tensor(w, "position", pos, (vec![one.clone()], whole_numbers()), vec![], move |_, _| Compute::Position { axis: of.clone() })?;
+        let Val::Tensor(mut unit) = self.by(w, "offset", "one", pos, &position, 1.0)? else { return Err(Reported) };
+        self.whole(w.scope, w.body, &unit, pos)?;
+        if elem != unit.stored() {
+            let to = elem.clone();
+            unit = self.tensor(w, "one", pos, (vec![one.clone()], elem.clone()), vec![unit.id], move |_, r| Compute::Convert { input: r[0].clone(), to: to.clone() })?;
+        }
+        Ok((one, unit))
+    }
+
     /// A value that something reads as it is: the layers of a stack become one tensor.
     pub(super) fn solid(&mut self, v: Val, b: &mut Body, sc: &Scope, pos: Pos) -> Res<Val> {
         if let Val::Stacked(s) = &v { self.stacked(s, b, sc, pos).map(Val::Tensor) } else { Ok(v) }
     }
 
     /// Makes one tensor, which is read afterwards.
-    fn tensor(&mut self, w: &mut Work, label: &str, pos: Pos, made: super::value::Made, reads: Vec<usize>, make: impl Fn(&[String], &[String]) -> Compute + 'static) -> Res<Tensor> {
+    pub(super) fn tensor(&mut self, w: &mut Work, label: &str, pos: Pos, made: super::value::Made, reads: Vec<usize>, make: impl Fn(&[String], &[String]) -> Compute + 'static) -> Res<Tensor> {
         let Val::Tensor(t) = self.make(w, label, pos, made, reads, make)? else { return Err(Reported) };
         self.whole(w.scope, w.body, &t, pos)?;
         Ok(t)

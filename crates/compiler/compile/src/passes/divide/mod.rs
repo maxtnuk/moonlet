@@ -39,6 +39,7 @@
 //! # What is not decided here
 //!
 //! - How the inputs are divided, and what is computed from nothing (`position`): the placement says it, and [`crate::Placement::bind`] reads that.
+//!   Only the numbers of cells that are moved follow these (`moved`).
 //! - Which devices have a value of a layer: `locate`.
 //! - The instructions for communication and padding, and the names in the file: `lower`.
 
@@ -46,6 +47,7 @@ mod change;
 mod compute;
 mod gather;
 mod layers;
+mod moved;
 mod padding;
 mod refuse;
 mod result;

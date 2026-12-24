@@ -40,7 +40,7 @@ if __name__ == "__main__":
 ```
 
 - **Axes** are type parameters, in the brackets after a name. They have no sizes here.
-- **Shapes** are sets of axes: `{tok, hidden}`. The order has no meaning. `{hidden, ...}` takes any other axes as well.
+- **Shapes** are sets of axes: `{tok, hidden}`. `{hidden, ...}` takes any other axes as well. The order means something in one place: a result of the function that `build` gets [has its axes in that order](../logical/README.md#the-order-of-a-result), if no `...` stands there.
 - **Weights** are a class based on `Params`.
 - **`build`** gets the function, the size of each of its axes, and its settings.
 

@@ -468,7 +468,7 @@ fn entries_of_computed_values(model: &str) -> usize {
 /// The values of all layers are a tensor wherever one can be. It has the name that the line gives it. What is returned:
 #[test_case("f(x : {h}):\n  y, each = repeat g over l (x)\n  return y, each\n" => ["y : {h:4} f32", "each : {l:3, h:4} f32"]; "returned")]
 #[test_case("f(x : {h}):\n  y, all = repeat g over one (x)\n  return y, all\n" => ["y : {h:4} f32", "all : {one:1, h:4} f32"]; "one layer")]
-#[test_case("f(x : {h}) -> {h}, {h, l}:\n  y, all = repeat g over l (x)\n  return y, all\n" => ["y : {h:4} f32", "all : {l:3, h:4} f32"]; "the function says its result")]
+#[test_case("f(x : {h}) -> {h}, {h, l}:\n  y, all = repeat g over l (x)\n  return y, all\n" => ["y : {h:4} f32", "all : {h:4, l:3} f32"]; "the function says its result")]
 #[test_case("last(x):\n  y, all = repeat g over l (x)\n  return all\nf(x : {h}):\n  z : {l, h} = last(x)\n  return x, z\n" => ["x : {h:4} f32", "z : {l:3, h:4} f32"]; "the line says its shape")]
 #[test_case("add(x, w):\n  return x + w\nf(x : {h}):\n  y, all = repeat g over l (x)\n  return y, repeat add over n (all, all)\n" => ["y : {h:4} f32", "f_2 : {l:3, h:4} f32"]; "read whole by another repeat")]
 #[test_case("add(x, w):\n  return x + sum(w, over=l)\nf(x : {h}):\n  y, all = repeat both over l (x)\n  return y, repeat add over n (x, all)\nboth(x):\n  return x * x, outer(convert(position(n), to=f32), x)\n" => ["y : {h:4} f32", "add_l1 : {h:4} f32"]; "divided by another repeat")]

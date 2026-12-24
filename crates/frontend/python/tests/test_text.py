@@ -16,6 +16,7 @@ from moonlet import _native
 from moonlet._text import Axis, Call, Document, Function, Hanging, Rows, Section, concat, join
 from moonlet._text.render import render
 from moonlet.model import build
+from moonlet.ops import silu
 
 HERE = Path(__file__).parent
 EXAMPLES = Path(llama.__file__).parent
@@ -42,6 +43,21 @@ def test_all_of_it():
         "  h = silu(x *[hidden] p.gate) * (x *[hidden] p.up)\n"
         "  return h *[ffn] p.down\n"
     )
+
+
+def turned[tok, hidden](x: {tok, hidden}) -> {hidden, tok}:
+    return silu(x)
+
+
+def one_open[tok, hidden](x: {tok, hidden}) -> ({hidden, tok}, {tok, ...}):
+    y = silu(x)
+    return y, x
+
+
+def test_order_of_a_result():
+    assert "turned(x : {tok, hidden}) -> {hidden, tok}:" in text_of(turned)
+    flat = [i for i in text_of(one_open).splitlines() if "one_open" in i]
+    assert flat == ["one_open(x : {tok, hidden}) -> {hidden, tok}, {tok, hidden}:"]
 
 
 def test_always_the_same():

@@ -159,8 +159,9 @@ class Functions(Part):
                 self.b.names.axis(g, n)
             out.append(Mark(d.file, t.node, self.b.groups.write_type(t, g.axes)))
         closed = out and not any(t.open for t in d.returns or [])
-        if any(t.stored for t in d.returns or []) and len(g.results or ()) == len(out):
-            # an element type says something, also where the shape is open
+        # an element type says something, also where the shape is open, and so does the order of another result of the model
+        ordered = first and any(not t.open for t in d.returns or [])
+        if (ordered or any(t.stored for t in d.returns or [])) and len(g.results or ()) == len(out):
             closed = True
             both = zip(d.returns or [], out, g.results or (), strict=True)
             out = [

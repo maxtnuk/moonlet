@@ -117,6 +117,9 @@ impl<'a> Checker<'a> {
                 _ => return Err(self.fail(&sc, g.name.pos, format!("{} returns weights. Only tensors can be returned here", g.name))),
             }
         }
+        if !repeated {
+            returned = self.in_order(g, &mut b, &sc, returned)?;
+        }
         let mut name = g.name.to_string();
         let mut n = 2;
         while !self.names.insert(name.clone()) {

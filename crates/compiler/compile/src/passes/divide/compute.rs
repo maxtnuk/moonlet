@@ -56,12 +56,13 @@ pub(super) struct Asked {
 }
 
 impl Asked {
-    /// What a device has of each result. `None` for one that the plan has no numbers for.
-    fn results(&self, plan: &Plan, call: &Call) -> Result<Vec<Option<Shape>>, Refusal> {
+    /// What a device has of each result. `None` for one that the plan has no numbers for. `alone`: what it has of an axis that comes from
+    /// nothing.
+    fn results(&self, plan: &Plan, call: &Call, alone: impl Fn(&Name) -> Option<Extent>) -> Result<Vec<Option<Shape>>, Refusal> {
         let name = call.name;
         let first: State = match &self.done.expected {
             Some(Expected::Stated { axes, elem }) => {
-                let axes = axes.iter().map(|a| plan.alone(a)).collect::<Option<_>>();
+                let axes = axes.iter().map(alone).collect::<Option<_>>();
                 return Ok(vec![axes.map(|axes| Shape { axes, partial: vec![], elem: elem.clone() })]);
             }
             Some(Expected::Exact(first)) => first.clone(),
@@ -112,7 +113,9 @@ impl<'a> Divider<'a> {
             self.gather(w, &mut call, &axes)?;
             return self.compute(w, call);
         }
-        let results = asked.results(self.plan, &call).map_err(|r| self.refuse(w, &call, r))?;
+        let moved = w.moved(call.step);
+        let alone = |a: &Name| self.plan.alone(a).map(|x| moved.and_then(|v| w.has(v).axis(x.axis)).cloned().unwrap_or(x));
+        let results = asked.results(self.plan, &call, alone).map_err(|r| self.refuse(w, &call, r))?;
         for (v, to) in call.reads.iter_mut().zip(&asked.made) {
             let to = to.without_cuts(&w.body.values[*v].shape);
             *v = w.padded(*v, &to);
