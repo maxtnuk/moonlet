@@ -443,6 +443,27 @@ mod tests {
         assert_eq!(forms(&lines, "z", false), want);
     }
 
+    /// 3 pieces on 2 chips. Rounds have equal sizes, so there the axis gets padding if no device divides it.
+    #[test_case("t:6", true => "t:6"; "even")]
+    #[test_case("t:7", true => "t:7▹9"; "3 entries, 3, and 1 with 2 of padding")]
+    #[test_case("t:7", false => "t:7"; "pieces of other sizes")]
+    #[test_case("t:4", true => "Idle"; "2 entries, 2, and none")]
+    #[test_case("t:2", true => "Few"; "fewer entries than pieces")]
+    #[test_case("t:12/chip", true => "t:12/chip"; "even on every chip")]
+    #[test_case("t:8/chip", true => "Uneven"; "4 entries on every chip")]
+    #[test_case("t:11▹12/chip", true => "t:11▹12/chip"; "the padding of the devices is enough")]
+    #[test_case("t:11▹12/chip", false => "Padded"; "the pieces would have padding")]
+    fn sizes_that_can_be_cut(axis: &str, loops: bool) -> String {
+        let s = System::parse("x", &format!("{TOP}{X}  return x\n")).unwrap();
+        let levels = s.levels().unwrap();
+        let time = Time::new(&s, &levels, "t", 3, loops, &mut Names::of(&s)).unwrap();
+        let ty: Type = format!("{{{axis}}} f32").parse().unwrap();
+        match time.room(&ty.axes[0], &ty.axes[0].split) {
+            Ok(size) => Axis { size, ..ty.axes[0].clone() }.to_string(),
+            Err(e) => format!("{e:?}").split_once(' ').unwrap().0.to_string(),
+        }
+    }
+
     #[test_case(7, &[(0, 3), (3, 2), (5, 2)]; "the first ones have more")]
     #[test_case(6, &[(0, 2), (2, 2), (4, 2)]; "even")]
     fn cells(n: usize, want: &[(usize, usize)]) {
