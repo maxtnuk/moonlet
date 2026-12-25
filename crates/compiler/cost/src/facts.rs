@@ -47,10 +47,19 @@ pub(crate) struct Ctx {
     levels: Levels,
     net: Net,
     made: HashMap<ValueName, Type>,
+    /// [`ComputeFacts::bytes_permuted`] counts these.
+    permuted: BTreeSet<ValueName>,
     /// How many rounds each has, the outermost first.
     pub(crate) loops: Vec<(Name, usize)>,
     /// Per level, as the IR names it (the inner name of a level line): how its devices are joined.
     shapes: HashMap<Name, Shape>,
+}
+
+/// `matmul a[tok, head, hd], b[t, head, hd] → y : {tok, head, t}`, where `head` is behind `tok`.
+fn batches_behind(i: &Instr) -> bool {
+    let [a, b] = i.op.operands() else { return false };
+    let shared = |x: &Name| [a, b].iter().all(|o| o.axes.iter().any(|y| y.name == *x));
+    i.op.mnemonic() == "matmul" && i.out.ty.axes.iter().skip_while(|x| shared(&x.name)).any(|x| shared(&x.name))
 }
 
 /// How the links that a line crosses join the devices of a group.
@@ -87,6 +96,7 @@ impl Ctx {
             levels,
             net: Net::new(&graph),
             made: all.iter().flat_map(|p| p.instr.outs().cloned().chain(p.instr.carried())).map(|o| (o.name, o.ty)).collect(),
+            permuted: all.iter().filter(|p| batches_behind(&p.instr)).map(|p| p.instr.out.name.clone()).collect(),
             loops: vec![],
             shapes: graph.levels.iter().map(|l| (l.sub.clone(), l.shape)).collect(),
         })
@@ -96,7 +106,7 @@ impl Ctx {
         let (i, binary) = (&p.instr, Some(&p.binary));
         let read = |o: &Operand| self.read(o);
         let cells = |o: &Operand| if o.axes.is_empty() { self.elements(&self.made[&o.value]) } else { read(o) };
-        let (bytes_read, muls, steps) = match i.op.kind() {
+        let (bytes_read, muls, steps, bytes_permuted) = match i.op.kind() {
             Kind::Collective(c) => {
                 let inputs: Vec<&Type> = i.op.inputs().iter().map(|v| &self.made[*v]).collect();
                 let joined = self.joined(&p.binary, &c.participants(&i.op, &inputs, &i.out.ty));
@@ -117,7 +127,7 @@ impl Ctx {
                 return self.comm(i, None, &[&whole], vec![Peers { devices: [&[sender], &to[..]].concat(), pairs }], Joined::As(None));
             }
             Kind::Loop { .. } => return Err(Error::Loop),
-            Kind::Load { .. } => (0, Some(0), 0),
+            Kind::Load { .. } => (0, Some(0), 0, 0),
             Kind::Compute => {
                 // a line can read values of different element types
                 let each = i.op.operands().iter().map(|o| Ok((cells(o)?, &self.made[&o.value]))).collect::<Result<Vec<_>, Error>>()?;
@@ -134,11 +144,13 @@ impl Ctx {
                     let n = if tools.picked_from == Some(k) { made } else if tools.cells_of == Some(k) { made.min(*n) } else { *n };
                     t.elem.dtype.bytes(n)
                 };
-                (each.iter().enumerate().map(bytes).sum(), muls, self.steps(i)?)
+                let all: Vec<u64> = each.iter().enumerate().map(bytes).collect();
+                let permuted = i.op.operands().iter().zip(&all).filter(|(o, _)| self.permuted.contains(&o.value)).map(|(_, n)| n).sum();
+                (all.iter().sum(), muls, self.steps(i)?, permuted)
             }
         };
         let bytes_written = i.outs().map(|o| self.bytes(&o.ty)).sum::<Result<_, _>>()?;
-        Ok((Work::Compute(ComputeFacts { kind: i.op.mnemonic(), bytes_read, bytes_written, muls, steps }), self.levels.owners(&i.out.ty, None)?))
+        Ok((Work::Compute(ComputeFacts { kind: i.op.mnemonic(), bytes_read, bytes_written, muls, steps, bytes_permuted }), self.levels.owners(&i.out.ty, None)?))
     }
 
     fn joined(&self, binary: &BinaryName, participants: &Participants) -> Joined {
@@ -298,6 +310,16 @@ mod tests {
 
     fn links(c: &CommFacts) -> Vec<(&str, usize, usize)> {
         c.links.iter().map(|l| (l.kind.as_str(), l.sharing, l.count)).collect()
+    }
+
+    /// `matmul a, b` has the axes of `a` first.
+    #[test_case("t, h", "t:6, h:4" => 6 * 4 * 5 * 8; "the shared axis behind")]
+    #[test_case("h, t", "h:4, t:6" => 0; "in front")]
+    fn a_product_in_another_order(axes: &str, sizes: &str) -> u64 {
+        let y = format!("{{{sizes}, u:5}} f64");
+        let text = format!("  chip:ld1: load a ← ext → a : {{{sizes}, z:2}} f64\n  chip:ld2: load b ← ext → b : {{u:5, h:4, z:2}} f64\n  chip:m1: matmul a[{axes}, z], b[u, h, z] contract=z → y : {y}  after(chip:ld1, chip:ld2)\n  chip:e1: silu y[{axes}, u] → s : {y}  after(chip:m1)");
+        let Work::Compute(c) = last_work("  level node = chip × 1  pcie bw=64\n", &text) else { panic!("{text}") };
+        c.bytes_permuted
     }
 
     #[test_case("softmax x[t/chip, h, z] over=h", 1 => 4; "in the middle")]
