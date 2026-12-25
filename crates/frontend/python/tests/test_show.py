@@ -84,8 +84,8 @@ def test_the_page_is_called_as_the_model(tmp_path):
     assert re.findall("<title>(.*?)</title>", page) == ["mlp"]
 
 
-SPEEDS = Speeds(1e14, 2e12, {"silu": 5e11}, 1e-6, "Made 1, f32, measured with nothing on 2026-12-25\nmatmul of 4 x 4")
-MEASURED = Hardware(1e14, 2e12, {}, {"silu": 5e11}, 1e-6, SPEEDS)
+SPEEDS = Speeds(1e14, 2e12, {"silu": 5e11}, 1e-6, {}, "Made 1, f32, measured with nothing on 2026-12-25\nmatmul of 4 x 4")
+MEASURED = Hardware(1e14, 2e12, {}, {"silu": 5e11}, 1e-6, {}, SPEEDS)
 LINK = {"latency": {"link": 1e-6}}
 
 

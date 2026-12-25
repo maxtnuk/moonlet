@@ -30,12 +30,16 @@ class Hardware:
     without it, and `softmax`, `silu` and others that are more than multiplications have one that is too short."""
     start: float = 0
     """Seconds that every compute instruction takes besides, however small it is. Links have `latency` instead, and `load` has nothing."""
+    step: Mapping[str, float] = field(default_factory=dict, hash=False)
+    """Seconds for each cell along the axis of an instruction, if that is not the last axis of its input: `{"softmax": 4e-7}`. On a GPU,
+    PyTorch takes such a `softmax` line by line, so 4096 x 4096 cells take 20 times as long as along the last axis."""
     _measured: Speeds | None = field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         # copies, so that nobody changes them afterwards
         object.__setattr__(self, "latency", dict(self.latency))
         object.__setattr__(self, "bytes_per_s", dict(self.bytes_per_s))
+        object.__setattr__(self, "step", dict(self.step))
         if wrong := _native.wrong_constants(self.constants()):
             raise ValueError(wrong)
 
@@ -58,7 +62,7 @@ class Hardware:
 
         name = dtype.name if isinstance(dtype, DType) else dtype
         s = measured(device, name, date.today().isoformat())
-        return Hardware(s.muls_per_s, s.memory_bytes_per_s, {}, s.bytes_per_s, s.start, s)
+        return Hardware(s.muls_per_s, s.memory_bytes_per_s, {}, s.bytes_per_s, s.start, s.step, s)
 
     @property
     def about(self) -> str:
@@ -66,12 +70,14 @@ class Hardware:
         s = self._measured
         if not s or (s.muls_per_s, s.memory_bytes_per_s, s.start) != (self.muls_per_s, self.memory_bytes_per_s, self.start):
             return ""
-        return s.about if s.bytes_per_s.items() <= self.bytes_per_s.items() else ""
+        same = s.bytes_per_s.items() <= self.bytes_per_s.items() and s.step.items() <= self.step.items()
+        return s.about if same else ""
 
     def save(self, path: str | os.PathLike[str]) -> None:
         """Writes a file for `Hardware.of` and `moonlet-cost --constants`, with `about` as a comment. One that is there already is replaced."""
         names = {"muls_per_s": self.muls_per_s, "memory_bytes_per_s": self.memory_bytes_per_s, "start": self.start}
         names |= {f"bytes_per_s.{k}": x for k, x in self.bytes_per_s.items()} | {f"latency.{k}": x for k, x in self.latency.items()}
+        names |= {f"step.{k}": x for k, x in self.step.items()}
         width = max(map(len, names))
         text = "".join(f"# {line}\n" for line in self.about.splitlines()) + "".join(f"{k:{width}} {_short(x)}\n" for k, x in names.items())
         # a link can have a name here that a file cannot have, such as one with a space
@@ -80,7 +86,7 @@ class Hardware:
         Path(path).write_text(text, encoding="utf-8")
 
     def constants(self) -> _native.Constants:
-        return self.muls_per_s, self.memory_bytes_per_s, dict(self.latency), dict(self.bytes_per_s), self.start
+        return self.muls_per_s, self.memory_bytes_per_s, dict(self.latency), dict(self.bytes_per_s), self.start, dict(self.step)
 
 
 def _short(x: float) -> str:

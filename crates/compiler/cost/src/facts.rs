@@ -96,7 +96,7 @@ impl Ctx {
         let (i, binary) = (&p.instr, Some(&p.binary));
         let read = |o: &Operand| self.read(o);
         let cells = |o: &Operand| if o.axes.is_empty() { self.elements(&self.made[&o.value]) } else { read(o) };
-        let (bytes_read, muls) = match i.op.kind() {
+        let (bytes_read, muls, steps) = match i.op.kind() {
             Kind::Collective(c) => {
                 let inputs: Vec<&Type> = i.op.inputs().iter().map(|v| &self.made[*v]).collect();
                 let joined = self.joined(&p.binary, &c.participants(&i.op, &inputs, &i.out.ty));
@@ -117,7 +117,7 @@ impl Ctx {
                 return self.comm(i, None, &[&whole], vec![Peers { devices: [&[sender], &to[..]].concat(), pairs }], Joined::As(None));
             }
             Kind::Loop { .. } => return Err(Error::Loop),
-            Kind::Load { .. } => (0, Some(0)),
+            Kind::Load { .. } => (0, Some(0), 0),
             Kind::Compute => {
                 // a line can read values of different element types
                 let each = i.op.operands().iter().map(|o| Ok((cells(o)?, &self.made[&o.value]))).collect::<Result<Vec<_>, Error>>()?;
@@ -134,11 +134,11 @@ impl Ctx {
                     let n = if tools.picked_from == Some(k) { made } else if tools.cells_of == Some(k) { made.min(*n) } else { *n };
                     t.elem.dtype.bytes(n)
                 };
-                (each.iter().enumerate().map(bytes).sum(), muls)
+                (each.iter().enumerate().map(bytes).sum(), muls, self.steps(i)?)
             }
         };
         let bytes_written = i.outs().map(|o| self.bytes(&o.ty)).sum::<Result<_, _>>()?;
-        Ok((Work::Compute(ComputeFacts { kind: i.op.mnemonic(), bytes_read, bytes_written, muls }), self.levels.owners(&i.out.ty, None)?))
+        Ok((Work::Compute(ComputeFacts { kind: i.op.mnemonic(), bytes_read, bytes_written, muls, steps }), self.levels.owners(&i.out.ty, None)?))
     }
 
     fn joined(&self, binary: &BinaryName, participants: &Participants) -> Joined {
@@ -257,6 +257,16 @@ impl Ctx {
         Ok(self.operand(o)?.iter().map(|(_, n)| n).product())
     }
 
+    /// [`ComputeFacts::steps`]
+    fn steps(&self, i: &Instr) -> Result<u64, Error> {
+        let (Ok(over), Some(x)) = (i.op.axis("over"), i.op.operands().first()) else { return Ok(0) };
+        let axes = self.operand(x)?;
+        let Some(k) = axes.iter().position(|(a, _)| *a == over) else { return Ok(0) };
+        // an axis of one cell does not move the others apart
+        let together = axes[k + 1..].iter().all(|(_, n)| *n == 1);
+        Ok(if together { 0 } else { axes[k].1 })
+    }
+
     /// Of `x[t, h]` and `W[h, f]`, t · h · f.
     fn combinations(&self, all: &[Operand]) -> Result<u64, Error> {
         let axes = all.iter().map(|o| self.operand(o)).collect::<Result<Vec<_>, _>>()?;
@@ -274,16 +284,32 @@ mod tests {
     use super::*;
     use test_case::test_case;
 
-    fn last(levels: &str, lines: &str) -> CommFacts {
+    fn last_work(levels: &str, lines: &str) -> Work {
         let result = lines.rsplit_once(" → ").unwrap().1.split_once(" : ").unwrap().0;
         let text = format!("topology\n  level chip device\n{levels}\nprogram\n{lines}\n  return {result}\n");
         let all = facts(&System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}"))).unwrap();
-        let Work::Comm(c) = all.last().unwrap().work.clone() else { panic!("{all:?}") };
+        all.last().unwrap().work.clone()
+    }
+
+    fn last(levels: &str, lines: &str) -> CommFacts {
+        let Work::Comm(c) = last_work(levels, lines) else { panic!("{lines}") };
         c
     }
 
     fn links(c: &CommFacts) -> Vec<(&str, usize, usize)> {
         c.links.iter().map(|l| (l.kind.as_str(), l.sharing, l.count)).collect()
+    }
+
+    #[test_case("softmax x[t/chip, h, z] over=h", 1 => 4; "in the middle")]
+    #[test_case("softmax x[t/chip, h, z] over=z", 2 => 0; "the last axis")]
+    #[test_case("softmax x[t/chip, h, z] over=h", 0 => 0; "only one cell comes after it")]
+    #[test_case("sumsq x[t/chip, h, z] over=h", 1 => 4; "a sum")]
+    #[test_case("silu x[t/chip, h, z]", 1 => 0; "along no axis")]
+    fn steps_of_a_line(line: &str, more: usize) -> u64 {
+        let out = if line.starts_with("sumsq") { format!("{{t:6/chip, z:{}}} f64", more + 1) } else { format!("{{t:6/chip, h:4, z:{}}} f64", more + 1) };
+        let text = format!("  chip:ld1: load x ← ext → x : {{t:6/chip, h:4, z:{}}} f64\n  chip:e1: {line} → y : {out}  after(chip:ld1)", more + 1);
+        let Work::Compute(c) = last_work("  level node = chip × 2  pcie bw=64\n", &text) else { panic!("{text}") };
+        c.steps
     }
 
     /// A sum over 6 chips in a ring, 3 × 2 of them. Only what goes around all of it takes the time of a ring. There are 12 links, 6 in

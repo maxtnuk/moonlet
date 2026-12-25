@@ -33,6 +33,7 @@ ON_ONE: dict[str, Callable[[torch.Tensor], torch.Tensor]] = {
     "sin": torch.sin,
     "copy": torch.clone,
 }
+ACROSS: dict[str, Callable[[torch.Tensor], torch.Tensor]] = {"softmax": lambda x: torch.softmax(x, 0)}
 ON_TWO: dict[str, Callable[[torch.Tensor, torch.Tensor], torch.Tensor]] = {
     "matmul": torch.mm,
     "add": torch.add,
@@ -88,6 +89,11 @@ class Gpu:
         run = self._operation(kind, shape if len(shape) > 1 else shape * 2)
         self._took(run, 1)
         return median(self._took(run, 1)[0] for _ in range(ROUNDS))
+
+    def across(self, kind: str, *shape: int) -> float:
+        a, run = self._random(*shape), ACROSS[kind]
+        self._took(lambda: run(a), 1)
+        return median(self._took(lambda: run(a), 1)[0] for _ in range(ROUNDS))
 
     def short(self, kind: str, n: int) -> float:
         """Python needs longer to give the GPU such an operation than the GPU to do it. So the GPU has to be busy meanwhile, or this would be

@@ -12,6 +12,9 @@ __all__ = ["Runs", "Speeds", "speeds"]
 MIB = 1 << 20
 OWN = ("softmax", "silu", "rmsnorm", "div", "sqrt", "exp", "log", "cos", "sin")
 """Without a number of multiplications (`Muls::Unknown` in Rust), so each has a speed of its own."""
+STEPS = ("softmax",)
+"""What PyTorch does line by line on a GPU if the axis is not the last one. A sum and a maximum along it take no longer."""
+APART = 4096, 1024
 SHORT = ("add", "mul", "copy", "join", "silu", "softmax", "matmul")
 SLOW = 0.05
 """Seconds. A product that takes longer is measured with smaller matrices, as `f64` on a GPU for games."""
@@ -38,6 +41,10 @@ class Runs(Protocol):
         """Of one operation: a `matmul` of two square matrices, or another one on values of this shape."""
         ...
 
+    def across(self, kind: str, *shape: int) -> float:
+        """As `seconds`, but along the first axis of two."""
+        ...
+
     def short(self, kind: str, n: int) -> float:
         """Seconds of the operation on a few cells, when the next one already waits for the device: they are given to it while it still
         does a `matmul` with `n`."""
@@ -50,6 +57,7 @@ class Speeds:
     memory_bytes_per_s: float
     bytes_per_s: dict[str, float]
     start: float
+    step: dict[str, float]
     about: str
 
 
@@ -76,8 +84,10 @@ def speeds(device: Runs, dtype: str, day: str) -> Speeds:
         memory_bytes_per_s=speed("add", 3),
         bytes_per_s={kind: speed(kind, 3 if kind == "div" else 2) for kind in OWN},
         start=_rounded(median(device.short(kind, n) for kind in SHORT)),
+        step={kind: _rounded(max(0.0, device.across(kind, *APART) - device.seconds(kind, *APART)) / APART[0]) for kind in STEPS},
         about=f"{device.name}, {dtype}, measured with {device.program} on {day}\n"
-        f"matmul of {n} x {n} x {n}, the others of {rows} x {COLUMNS}, start from {', '.join(SHORT)} of a few cells",
+        f"matmul of {n} x {n} x {n}, the others of {rows} x {COLUMNS}, start from {', '.join(SHORT)} of a few cells, "
+        f"step from {APART[0]} x {APART[1]}",
     )
 
 

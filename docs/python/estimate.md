@@ -139,6 +139,6 @@ gpu.save("my.constants")
 This takes about ten seconds and needs PyTorch, which nothing else here does. It computes only with random numbers. `estimate(plan, gpu)` takes the result, and `Hardware.of("my.constants")` reads it again. The file says at its top which GPU it was, with which PyTorch, and when.
 
 - **`dtype`** is `f32`, `bf16`, `f16` or `f64`. A GPU can multiply in `bf16` four times as fast as in `f32`, but `Hardware` has one speed. For a plan with both, the products of the other type are wrong by that factor, so take the type in which most is multiplied.
-- **What is measured:** a large `matmul`, a large `add`, each operation that is more than multiplications, such as `softmax`, and for `start` the shortest operations. Each number is the median of several.
+- **What is measured:** a large `matmul`, a large `add`, each operation that is more than multiplications, such as `softmax`, for `step` a `softmax` that is not along the last axis, and for `start` the shortest operations. Each number is the median of several.
 - **What is not:** `latency`, bandwidths, which are in the topology, and `load`, so use `loaded=True`. A plan that needs one of them says which.
 - **Too little free memory** makes the values smaller. If they would fit into the caches of the GPU, it stops and says so.
