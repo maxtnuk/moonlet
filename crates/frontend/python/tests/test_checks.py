@@ -150,6 +150,29 @@ def test_how_an_answer_is_written():
     assert repr(Answer("same")) == "<same>"
 
 
+PROGRAMS = {
+    "llama-mlp/check_run.py": ["right"],
+    "decayed-sum/check_layer.py": [],
+    **{f"pytorch-bugs/{bug}/plan.py": ["fixed"] for bug in ("bias", "group", "mean", "order")},
+    # right too, but it is not proved
+    "pytorch-bugs/litgpt/plan.py": [],
+    "pytorch-bugs/litgpt/gemma/plan.py": [],
+}
+
+
+@pytest.mark.parametrize("program", PROGRAMS)
+def test_the_examples_fail_unless_it_matches(program, tmp_path):
+    """Who copies one of them into a script would not notice a mistake that is only printed."""
+    folder = shutil.copytree((EXAMPLES / program).parent, tmp_path / "copy")
+    runs = sorted((folder / "logs").iterdir())
+    done = {
+        r.name: subprocess.run([sys.executable, Path(program).name, r], cwd=folder, capture_output=True, encoding="utf-8", check=False)
+        for r in runs
+    }
+    assert [name for name, d in done.items() if d.returncode == 0] == PROGRAMS[program]
+    assert all(d.returncode in (0, 1) and not d.stderr for d in done.values()), done
+
+
 def test_what_pytest_shows(tmp_path):
     """The rank and the line of the source, without more than an `assert`."""
     (tmp_path / "test_it.py").write_text(

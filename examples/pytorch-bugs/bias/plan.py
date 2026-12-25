@@ -18,4 +18,6 @@ plan = compile(Placement(model, chips, {"chip": "h"}))
 
 if __name__ == "__main__":
     plan.show("bias.html")
-    print(plan.follow(sys.argv[1], inputs="inputs"))
+    answer = plan.follow(sys.argv[1], inputs="inputs")
+    print(answer)
+    sys.exit(not answer)
