@@ -419,6 +419,7 @@ def arguments[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]) -> {tok, 
 #            ^^ there is no xx
     d = relu(x)
 #       ^^^^ there is no relu
+#       help: an operation of your own needs only a definition: from moonlet.ops import op, and @op("x{*} -> {*}") above def relu(x: Tensor): ...
     e = softmax(x, axis=hidden)
 #                  ^^^^^^^^^^^ softmax does not take axis
 #                  help: it is called as softmax(x, over=…)

@@ -9,6 +9,8 @@ import sys
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
+from . import _native
+
 __all__ = ["ModelError", "Place", "PlanWarning", "Problem"]
 
 
@@ -119,6 +121,17 @@ def near(word: str, all: Iterable[str]) -> tuple[str, ...]:
     """`near("hiden", ["tok", "hidden"])` → `("did you mean hidden?",)`"""
     found = difflib.get_close_matches(word, sorted(set(all)), 1, 0.7)
     return (f"did you mean {found[0]}?",) if found else ()
+
+
+def own_operation(name: str) -> str:
+    """For somebody who calls an operation that moonlet does not have."""
+    return f'an operation of your own needs only a definition: from moonlet.ops import op, and @op("x{{*}} -> {{*}}") above def {name}(x: Tensor): ...'
+
+
+def no_operation(name: str, all: Iterable[str]) -> tuple[str, ...]:
+    """Help for a name that is not among `all`. For `gelu`, a name like it would be another computation."""
+    like = () if _native.is_another(name) else near(name, all)
+    return (*like, own_operation(name))
 
 
 def needs_new_python() -> str:

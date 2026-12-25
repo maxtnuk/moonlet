@@ -42,6 +42,12 @@ pub(crate) fn op_line(name: &str) -> Option<String> {
     ops::line(name).map(|l| format!("op {l}"))
 }
 
+/// Whether the name is that of a function of other libraries, and no misspelling of an operation.
+#[pyfunction]
+pub(crate) fn is_another(name: &str) -> bool {
+    ops::is_another(name)
+}
+
 /// Reads an `op` line. `None` if it cannot be read; and all mistakes.
 #[pyfunction]
 pub(crate) fn definition(line: &str) -> (Option<Definition>, Vec<Problem>) {

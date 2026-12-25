@@ -99,6 +99,8 @@ class Def:
     names: dict[str, Any]
     """What the function uses from the functions around it."""
     good: bool
+    empty: bool = False
+    """The function has no body, as if it were an operation."""
 
     def find(self, name: str) -> Any:
         """In the head, a name of a function around it comes first, as in Python."""

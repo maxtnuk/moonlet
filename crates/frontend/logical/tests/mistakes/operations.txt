@@ -30,7 +30,21 @@ net(x : {tok, hidden}):
 net(x : {tok, hidden}):
   return gelu(x)
 #        ^ there is no function or operation gelu
-#        help: did you mean silu? An op line defines another one, such as op gelu x{*} -> {*}
+#        help: an op line defines it, such as op gelu x{*} -> {*}
+
+--- a function of another library, with an axis
+net(x : {tok, hidden}):
+  return log_softmax(x, over=hidden)
+#        ^ there is no function or operation log_softmax
+#        help: an op line defines it, such as op log_softmax x{*, over} -> {*, over} whole over
+
+--- a misspelled operation
+net(x : {tok, hidden}):
+  return slu(sofmax(x, over=hidden))
+#        ^ there is no function or operation slu
+#        help: did you mean silu? An op line defines another one, such as op slu x{*} -> {*}
+#            ^ there is no function or operation sofmax
+#            help: did you mean softmax? An op line defines another one
 
 --- an instruction that only a plan has
 net(x : {tok, hidden}):

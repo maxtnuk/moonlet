@@ -201,6 +201,9 @@ def operations() -> list[tuple[str, str | None, str | None, int, str | None]]:
 def op_line(name: str) -> str | None:
     """The `op` line of an operation, or `None` if every program can call it without one."""
 
+def is_another(name: str) -> bool:
+    """Whether the name is that of a function of other libraries, and no misspelling of an operation."""
+
 def definition(line: str) -> tuple[Definition | None, list[Problem]]:
     """Reads an `op` line. `None` if it cannot be read; and all mistakes."""
 

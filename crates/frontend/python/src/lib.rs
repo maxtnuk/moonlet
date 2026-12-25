@@ -29,7 +29,7 @@ mod _native {
     #[pymodule_export]
     use crate::costs::{constants, estimate, wrong_constants};
     #[pymodule_export]
-    use crate::operations::{Definition, decimal, definition, dtypes, names, op_line, operations, results};
+    use crate::operations::{Definition, decimal, definition, dtypes, is_another, names, op_line, operations, results};
     #[pymodule_export]
     use crate::pages::{page, run_page};
     #[pymodule_export]

@@ -40,6 +40,18 @@ pub(crate) fn causal() -> &'static BTreeMap<&'static str, Arc<OpDef>> {
 /// Often needed, but not standard, for help: a file that calls one has to have its line.
 pub const LINES: [&str; 1] = ["sort x{*, over} -> {*, over} whole over"];
 
+/// Functions of other libraries whose names are like that of an operation that computes something else. With `silu` for `gelu`, every check
+/// would pass.
+const OTHERS: [&str; 40] = [
+    "abs", "acos", "amin", "argmax", "argmin", "asin", "atan", "cbrt", "celu", "cosh", "elu", "erf", "exp2", "expm1", "gelu", "glu", "group_norm", "layer_norm", "log10", "log1p", "log2",
+    "log_softmax", "logit", "min", "mish", "neg", "norm", "pow", "relu", "rsqrt", "selu", "sigmoid", "sign", "sinh", "softmin", "softplus", "std", "tan", "tanh", "xlogy",
+];
+
+/// Whether `name` is no misspelling, so that nothing like it is to be suggested.
+pub fn is_another(name: &str) -> bool {
+    OTHERS.contains(&name)
+}
+
 pub fn standard() -> &'static BTreeMap<&'static str, Arc<OpDef>> {
     &STANDARD
 }
@@ -113,6 +125,19 @@ mod tests {
     #[test_case("where3 c{*}, a{*}, b{*} -> {*}" => "where3(c, a, b)"; "several values")]
     fn how_to_call_it(text: &str) -> String {
         usage(&def(text))
+    }
+
+    #[test_case("gelu" => true; "like silu")]
+    #[test_case("slu" => false; "a misspelling")]
+    #[test_case("silu" => false; "an operation")]
+    fn functions_of_other_libraries(name: &str) -> bool {
+        is_another(name)
+    }
+
+    #[test]
+    fn no_instruction_is_another_function() {
+        let all = Instructions::standard();
+        assert_eq!(OTHERS.into_iter().filter(|n| all.find(n).is_some()).collect::<Vec<_>>(), [""; 0]);
     }
 
     /// What the help says to write can be read.

@@ -6,9 +6,10 @@ import operator
 from types import ModuleType
 from typing import Any
 
+from .. import ops
 from .._source import Reported
 from .._text import Axis, Mark, UpTo, concat
-from ..errors import near
+from ..errors import near, no_operation
 from .part import Part
 from .settings import BINARY, COMPARE, UNARY, huge
 from .values import NOTHING, UNKNOWN, Expr, Frame, Setting, Several, Stacked, Tensor, Unknown, Weights, shape, what
@@ -148,6 +149,8 @@ class Expressions(Part):
                 return self.wrong(f, node, f"{what(t)} has no {name}", "operations are functions: softmax(x, over=…)")
             case Several() as s:
                 return self.wrong(f, node, f"this is {what(s)}", "give each a name first: a, b = …")
+            case Setting(value=v) if v is ops and not hasattr(ops, name):
+                return self.wrong(f, node, f"moonlet.ops has no {name}", *no_operation(name, ops.__all__))
             case Setting(value=v):
                 r = self.compute(f, node, getattr, v, name)
                 if isinstance(v, ModuleType) and isinstance(r.value, Setting):
