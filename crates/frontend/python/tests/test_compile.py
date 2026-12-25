@@ -12,6 +12,7 @@ from helpers import SIZES
 from models import Mlp, Net, mlp, step
 
 from moonlet import _native
+from moonlet.dtypes import bf16, f32
 from moonlet.errors import ModelError
 from moonlet.model import Model, Plan, build
 from moonlet.ops import dot, flatten, silu, softmax, take, unflatten
@@ -119,8 +120,9 @@ def said(f, topology, placement=None) -> str:
     return str(e.value).strip()
 
 
-def wrong[tok, hidden, ffn](x: {tok, hidden}, w: {hidden, ffn}) -> {tok, hidden}:
-    return silu(dot(x, w, over=hidden))
+def wrong[tok, hidden](x: {tok, hidden} @ bf16) -> {tok, hidden} @ f32:
+    # `build` says nothing about it, because only the checker of the text knows the element types
+    return silu(x)
 
 
 def soft[tok, hidden](x: {tok, hidden}):
@@ -141,8 +143,8 @@ IN_TOPOLOGY = """\
 
 def test_mistakes_in_the_model_and_the_placement():
     first, *lines = said(wrong, CHIPS, "place wrong G:\n").split("\n")
-    assert re.fullmatch(r".*test_compile\.py:\d+:12: the result of wrong should be \{tok, hidden\}, but is \{tok, ffn\}", first)
-    assert lines[:2] == ["  | return silu(dot(x, w, over=hidden))", "  |        " + "^" * 28]
+    assert re.fullmatch(r".*test_compile\.py:\d+:12: the result of wrong should be f32, but is bf16", first)
+    assert lines[:2] == ["  | return silu(x)", "  |        ^^^^^^^"]
     assert lines[-3:] == ["<placement>:1:13: expected 'on', found 'G:'", "  | place wrong G:", "  |             ^"]
 
 

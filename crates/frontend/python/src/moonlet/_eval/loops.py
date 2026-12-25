@@ -7,7 +7,7 @@ from .. import ops
 from .._source import Reported, names_of
 from .._text import Mark, Renamed, concat, join
 from .part import Part
-from .values import UNKNOWN, Expr, Frame, Setting, Stacked, axes_of
+from .values import UNKNOWN, Expr, Frame, Setting, Stacked, Tensor, axes_of
 
 
 class Loops(Part):
@@ -112,6 +112,10 @@ class Loops(Part):
                 f, call, f"{d.node.name} returns {len(results)} value{'s' * (len(results) != 1)}, but {len(carried)} go from layer to layer"
             )
             raise Reported
+        for p, v in zip(inputs, results):
+            want, said = given[p.name][0].value, f"what {d.node.name} returns for the next layer"
+            if isinstance(want, Tensor) and not self.b.expressions.fits(f, s.body[0], want, v, said):
+                raise Reported
         texts = [given[p.name][0].text for p in inputs]
         start, rest = texts[: len(carried)], texts[len(carried) :]
         values = join(", " if len(carried) == 1 else " ; ", [join(", ", t) for t in (start, rest) if t])

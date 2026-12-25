@@ -4,11 +4,14 @@ import re
 import types
 
 import llama
-from helpers import SIZES, body, text_of
+import pytest
+from helpers import SIZES, body, sizes_of, text_of
 from models import Mlp, Net, mlp, step
 
 from moonlet import layers, ops
+from moonlet.errors import ModelError
 from moonlet.layers import Block
+from moonlet.model import build
 from moonlet.ops import dot
 from moonlet.weights import Stack
 
@@ -122,6 +125,11 @@ def one_name[tok, hidden, ffn, layer](x: {tok, hidden}, p: Net[hidden, ffn, laye
 
 
 # fmt: on
+
+
+def test_build_alone_compares_the_layers():
+    with pytest.raises(ModelError, match="what half returns for the next layer should be"):
+        build(other_shape, sizes_of(other_shape))
 
 
 def test_mistakes(mistakes):
