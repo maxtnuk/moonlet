@@ -7,7 +7,7 @@ use moonlet::error::TopologyError;
 use moonlet::topology::route::Net;
 use moonlet::topology::{Bandwidth, Graph, Link};
 use moonlet::{counted, BinaryName, Name, Topology};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Links(Table<LevelId, Joint>);
@@ -136,6 +136,8 @@ impl Joint {
 struct Speeds {
     /// Fastest first. Devices with the same number are joined.
     by: Vec<(Bandwidth, Vec<usize>)>,
+    /// The kinds of links with each bandwidth.
+    kinds: BTreeMap<Bandwidth, BTreeSet<String>>,
     /// Also those without a bandwidth.
     all: Vec<usize>,
     net: Net,
@@ -156,7 +158,13 @@ impl Speeds {
             (0..devices).map(|d| root(&mut above, d)).collect()
         };
         let by = bws.into_iter().rev().map(|bw| (bw, add(Some(bw)))).collect();
-        Speeds { by, all: add(None), net, devices }
+        let mut kinds: BTreeMap<Bandwidth, BTreeSet<String>> = BTreeMap::new();
+        for link in graph.edges.iter().map(|e| &e.link) {
+            if let Some(bw) = link.bw {
+                kinds.entry(bw).or_default().insert(link.kind.to_string());
+            }
+        }
+        Speeds { by, kinds, all: add(None), net, devices }
     }
 
     fn joined(&self, group: &[usize]) -> bool {
@@ -205,7 +213,7 @@ impl Speeds {
                 groups.extend((0..inner[0].len()).map(|j| inner.iter().map(|p| p[j]).collect::<Vec<_>>()));
             }
             if !groups.is_empty() {
-                let links: BTreeSet<String> = groups.iter().map(|g| self.slowest(members[g[0]], members[g[1]])).collect::<Result<_, _>>()?;
+                let links: BTreeSet<String> = groups.iter().map(|g| self.slowest(*bw, members[g[0]], members[g[1]])).collect::<Result<_, _>>()?;
                 let mut links = links.into_iter();
                 let (Some(link), None) = (links.next(), links.next()) else {
                     return Err(LinkError::Kinds { bw: *bw });
@@ -228,8 +236,12 @@ impl Speeds {
         Ok(stages)
     }
 
-    /// Of the links on the way.
-    fn slowest(&self, a: usize, b: usize) -> Result<String, TopologyError> {
+    /// Of the links on the way between two devices that links from `bw` on join, and faster ones do not. So the slowest has `bw`, and a path
+    /// is only needed if several kinds do: to look for one in each group takes long with 100,000 devices.
+    fn slowest(&self, bw: Bandwidth, a: usize, b: usize) -> Result<String, TopologyError> {
+        if let Some(only) = self.kinds.get(&bw).filter(|k| k.len() == 1).and_then(BTreeSet::first) {
+            return Ok(only.clone());
+        }
         let path = self.net.path(a, b)?;
         let slow = path.iter().map(|(k, _)| &self.net.edges[*k]).min_by_key(|(_, bw)| *bw).expect("the two devices are different");
         Ok(slow.0.clone())
