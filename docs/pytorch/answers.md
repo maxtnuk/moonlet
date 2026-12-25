@@ -22,14 +22,16 @@ A program can read the same from the `Answer`:
 - **`answer.help`** says how to repair it, with what to do first, if that can be said for sure.
 - **`answer.conditions`** and **`answer.notes`** are tuples of texts.
 
-A folder without logs, or an input that is missing, raises an error instead. The command [`moonlet follow`](../commands/follow.md) gives the same answers in a terminal.
+Without logs, or without an input, it raises an error. The command [`moonlet follow`](../commands/follow.md) gives the same answers in a terminal.
 
 ## After matches with a condition
 
 - **`if the inputs have the cells that …`:** a log alone does not show whether a rank has the right piece of a weight. [`inputs=`](weights.md) compares them.
 - **`if f is what g computes`:** the program said with [`ops=`](function.md) that its function `g` stands for `f`. Compare that function alone. `inputs=` does not change this condition.
 
-A `note` is no mistake: it says, for example, that an exchange was done in [another way](exchanges.md#an-exchange-of-another-kind), that there was a [`broadcast`](broadcast.md) more, or that a log does not show in which order a library adds.
+A `note` is no mistake: it says, for example, that an exchange was done in [another way](exchanges.md#an-exchange-of-another-kind), or that there was a [`broadcast`](broadcast.md) more.
+
+**`the order= of … is not checked`:** the plan fixes the order in which the parts of the ranks are added, and a log does not show it. Only the last digits can depend on it.
 
 ## After different
 

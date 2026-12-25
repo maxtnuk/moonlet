@@ -9,15 +9,16 @@
 
 - **`start`** gets the inputs that stay the same, such as weights. Each device keeps its piece of them.
 - **`run`** gets the others, and gives the whole result. It can be called as often as you like, each time with another `x`.
+- **A weight `up` in [a group](python.md) `p`** is `p_up=up`, or `{"p.up": up}` in a dictionary before the others. Both work in `start` and in `run`.
 - **At the end of `with`** the processes end.
 
-This is for finding out whether a plan is right. It is on the CPU, and not a fast way to run a model.
+This is for finding out whether a plan is right. It is on the CPU, and not fast.
 
 ## Inputs of your own
 
 An input is always the whole value: each device takes its piece from it. Its axes are in the order of the model, so `x: {tok, hidden}` with 8 tokens is an array of shape (8, 4).
 
-An input is `float32` if the model does not say anything else, and nothing is rounded. NumPy makes `float64` by itself, and a number that does not fit into `float32` is refused. So write `.astype("float32")`. A missing input or a wrong shape raises `ValueError`, which says what is wrong. You can go on after it.
+An input is `float32` if the model does not say anything else, and nothing is rounded. NumPy makes `float64` by itself, and a number that does not fit into `float32` is refused. So write `.astype("float32")`. A missing input or a wrong shape raises `ValueError`, which says what is wrong.
 
 If a model has more than one result, `run` gives them all: `y, z = devices.run(x=x)`.
 

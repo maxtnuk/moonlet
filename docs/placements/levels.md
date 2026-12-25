@@ -21,7 +21,7 @@ if __name__ == "__main__":
     compile(placement).show("four-cores.html")
 ```
 
-Each board takes half of `tok`, and each core of a board half of `ffn`.
+Each board takes half of `tok`, and each core of a board half of `ffn`. An entry divides over the groups with its name, and not inside of one: with chips in nodes in a rack, `"node": "tok"` is over the nodes of the rack.
 
 ```console
 $ cp crates/frontend/python/examples/small_mlp.py .
@@ -35,7 +35,7 @@ $ python four_cores.py
 - **step 4**: an `all_reduce` adds the two parts on each board, over the fast bus.
 - **step 5**: an `all_gather` joins the halves of the boards. Only this uses the slow cable.
 
-What crosses a link follows from the axis on its level. A level that you do not name divides nothing, and all of its members compute the same.
+A level that you do not name divides nothing, and all of its members compute the same.
 
 `{"board,core": "ffn"}` divides one axis over both levels: each of the four cores has a quarter.
 
