@@ -30,7 +30,7 @@
 | In the plan | In the run |
 |---|---|
 | `rmsnorm` | `F.rms_norm`, `nn.RMSNorm`, or `x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + eps)`, also with `x * x`, `sqrt` and a division. The mean must be over one whole axis, the eps the same and under the root, and every step in `f32` or `f64` |
-| `matmul`, `scale`, `softmax`, `matmul`, also with `causal_inf`, or an `add` of an input before the `softmax` | `F.scaled_dot_product_attention` in `f32` or `f64`, without dropout. An `attn_mask` of numbers can be an input. Seen on a CPU only |
+| `matmul`, `scale`, `softmax`, `matmul`, also with `causal_inf`, or an `add` of an input before the `softmax` | `F.scaled_dot_product_attention` in `f32` or `f64`, without dropout. An `attn_mask` of numbers can be an input. Seen on a CPU and on a GPU |
 | `rotate_half` | `a, b = x.chunk(2, -1)` and `torch.cat([-b, a], -1)`, or `x[..., 0::2]`, `x[..., 1::2]` and `torch.stack([-b, a], -1).flatten(-2)` for an axis of 2. Also `x * cos - torch.cat([b, -a], -1) * sin`, and each half by itself: `torch.cat([a * cos - b * sin, b * cos + a * sin], -1)`. The axis can be a part of what the run cuts: `axis=r` after `unflatten hd→r:2,j`. A product of complex numbers turns neighbours: `torch.view_as_real(torch.view_as_complex(x) * torch.polar(ones, angle))` |
 | `window(…)` of a model with a product and `sum` over its entries, or with `amax`, or a mean | `F.conv1d`, `F.conv2d`, `F.conv3d`, `F.max_pool1d` to `3d` and `F.avg_pool1d` to `3d`, also with `groups`, `stride`, `dilation`, `bias`, `padding` or an `F.pad` before it, and `[..., :-3]` after it. The axis that the windows go along must be whole. A `max_pool` with padding needs −∞ outside, as in the plan |
 

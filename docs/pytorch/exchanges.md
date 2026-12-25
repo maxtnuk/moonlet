@@ -1,13 +1,13 @@
 # Exchanges and their order
 
-[`plan.follow`](answers.md) looks at what the ranks send to each other, and in which order. These are `different`, although PyTorch gives no error and the run went well:
+[`plan.follow`](answers.md) looks at what the ranks send to each other, and in which order. These are `different`, although PyTorch gives no error:
 
 - **Two exchanges in different orders on two ranks.** With some libraries they wait for each other for ever.
-- **A result that is used before `wait()`,** and a tensor that is written before it.
+- **A result that is used before `wait()`,** also if its numbers are right, and a tensor that is written before it.
 - **An exchange that the plan has and the run leaves out,** or a collective that the plan does not have. Only [handing out an input](broadcast.md), a `broadcast` of what all have anyway, or a collective in a group of one rank is no mistake.
 - **A message without a receiver,** and a `recv` of another size.
 
-If all ranks have the same order and the plan has another one, that is a note. Collectives in groups of one rank do not count, neither in the plan nor in the run. If the plan has one over several ranks instead, that is `different`.
+If all ranks have the same order and the plan has another one, that is a note. Collectives in groups of one rank do not count in either. If the plan has one over several ranks instead, that is `different`.
 
 ## An exchange of another kind
 
@@ -37,11 +37,11 @@ all_gather and a sum for nvswitch:ar1, which is an all_reduce in the plan. A ran
 
 ## Tensors that are not contiguous
 
-`dist.all_reduce` can give wrong numbers, without an error, for a tensor with gaps in memory, or with its cells in another order than on the other ranks: `y[:, :4]`, or `y.t()` on some of the ranks only. Gloo does this, also in `broadcast`, `reduce`, `scatter`, `reduce_scatter` and `all_to_all_single`. Call them on `y.contiguous()`. Without it, the answer is `unclear`.
+`dist.all_reduce` can give wrong numbers, without an error, for a tensor with gaps in memory, or with its cells in another order than on the other ranks: `y[:, :4]`, or `y.t()` on some of the ranks only. Gloo does this, also in `broadcast`, `reduce`, `scatter`, `reduce_scatter` and `all_to_all_single`. NCCL stops with `Tensors must be contiguous`. Call them on `y.contiguous()`, or the answer is `unclear`.
 
 ## More
 
 - **Pieces of several sizes.** The ranks can have them as they are, or pad them to one size. A sum over the padding needs it to be 0 ([more](padding.md)).
-- **`is_completed()`.** If the program finds out in another way than `wait()` whether a collective is done, the answer is `unclear`.
-- **The number of exchanges** is compared if it is not known what they exchange. If a rank sends fewer cells and fewer bytes than the plan says, the answer is `different`.
+- **`is_completed()`.** If the program finds out in another way than `wait()` whether a collective is done, the answer is `unclear`. With NCCL, `torch.cuda.synchronize()` counts as a wait.
+- **The number of exchanges** is compared if what they exchange is not known. If a rank sends fewer cells and fewer bytes than the plan says, the answer is `different`.
 - **Order of sums.** A log does not say in which order a library adds. If the plan promises one, there is a note.
