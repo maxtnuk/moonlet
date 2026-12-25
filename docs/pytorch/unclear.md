@@ -6,7 +6,7 @@ First try what is in [Read the answer of a comparison](answers.md#after-looks-eq
 
 ## When the result cannot be computed
 
-If a step is not known, small tensors with random inputs are computed on both sides, cell by cell. The answer still stays `unclear`
+If a step is not known, small tensors with random inputs are computed on both sides, [cell by cell](cells.md). The answer still stays `unclear`
 
 - if no cell differs, but some of the random inputs give no number, such as the root of a negative one. Only the set in which all inputs are negative may do that;
 - if rounding could hide more than a thousandth of the largest cell, as in `bf16`;

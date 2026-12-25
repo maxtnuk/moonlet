@@ -9,4 +9,4 @@ An input can be such a piece too, if the plan pads it right after the `load`. Su
 - **Angles and masks.** A rank can make the angles and the causal mask of its own tokens only, and these are found by their numbers.
 - **Keys and values** can be gathered and keep their padding, if the mask hides it from every query and it is 0 in the values.
 - **A result** can have the padding or not; if it does, the padded cells must be 0.
-- **Anything else,** such as rows that are written into a larger tensor and added up, is computed [cell by cell](../../crates/compiler/follow/README.md#cell-by-cell), and is at best `looks equal`.
+- **Anything else,** such as rows that are written into a larger tensor and added up, is computed [cell by cell](cells.md), and is at best `looks equal`.

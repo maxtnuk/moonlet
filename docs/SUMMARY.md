@@ -99,6 +99,8 @@
     - [Inputs that one rank reads](pytorch/broadcast.md)
     - [Pieces of several sizes](pytorch/padding.md)
     - [Functions in another form](pytorch/function.md)
+    - [What an answer proves](pytorch/proof.md)
+    - [Results that are computed cell by cell](pytorch/cells.md)
     - [Reasons for an unclear answer](pytorch/unclear.md)
 - [More ways to run](advanced/running.md)
     - [Make one program for each device](running/split.md)

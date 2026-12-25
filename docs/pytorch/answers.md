@@ -50,6 +50,6 @@ There are [more reasons for an unclear answer](unclear.md).
 
 `looks equal` does not see a very small eps. A log does not show `.tolist()`, so a program that decides something with it can be judged wrongly.
 
-How the answers are found is in the [README of moonlet-follow](../../crates/compiler/follow/README.md#the-answers).
+How much each answer proves: [What an answer proves](proof.md).
 
 Next: [Check the pieces of the weights](weights.md).

@@ -12,6 +12,9 @@
 //! If the numbers are equal, that proves nothing. If they are not, the run computes something else, as long as the tensor has all cells of its
 //! axes: `a₁ @ b₁ + a₂ @ b₂` of two halves is `a @ b`, and here twice as much. So nothing is computed for a part that the program took, for a
 //! sum of which a rank has only a part, and for a sum over an axis that no `matmul` of the system is over.
+//!
+//! These numbers do not show which cells a mask hides, the order of cells, and angles that only differ in where they are used. Where the system has
+//! a `sum`, an `amax` or a `topk`, or takes the root of a number that is negative here, they say nothing for sure of what is computed with it.
 
 use moonlet_same::{Expr, Id};
 use std::collections::BTreeSet;

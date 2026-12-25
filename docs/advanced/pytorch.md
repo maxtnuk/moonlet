@@ -10,6 +10,8 @@
 | what is right if one rank reads and hands out | [Inputs that one rank reads](../pytorch/broadcast.md) |
 | what a rank may do with padding | [Pieces of several sizes](../pytorch/padding.md) |
 | how to compare around a function that the model computes in another way | [Functions in another form](../pytorch/function.md) |
+| how much you can rely on an answer | [What an answer proves](../pytorch/proof.md) |
+| what is done with a step that is not known | [Results that are computed cell by cell](../pytorch/cells.md) |
 | why an answer is `unclear` | [Reasons for an unclear answer](../pytorch/unclear.md) |
 | which operations are known | [PyTorch operations that are known](../pytorch/known.md) |
 | what is in a log | [Format of a PyTorch log](../pytorch/log.md) |
