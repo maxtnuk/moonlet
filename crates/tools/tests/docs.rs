@@ -43,7 +43,7 @@ fn pages() -> Vec<(PathBuf, PathBuf)> {
     let root = root();
     let docs = files(&root.join("docs"), &[".md"]);
     let mut all: Vec<_> = [root.join("README.md")].into_iter().chain(docs).map(|p| (p, root.clone())).collect();
-    all.extend(["crates/tools", "examples/reported-bugs", "examples/linear-attention", "examples/llama-mlp", "examples/moe", "examples/decayed-sum"].map(|c| (root.join(c).join("README.md"), root.clone())));
+    all.extend(["crates/tools", "crates/compiler/follow", "examples/reported-bugs", "examples/linear-attention", "examples/llama-mlp", "examples/moe", "examples/decayed-sum"].map(|c| (root.join(c).join("README.md"), root.clone())));
     all
 }
 

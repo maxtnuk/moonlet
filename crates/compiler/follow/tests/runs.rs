@@ -1,5 +1,11 @@
 //! Runs of small programs in PyTorch, whose logs are in `runs.txt`. `crates/frontend/python/tests/torch_runs.py` has the programs and writes
 //! that file, and says there whether the values of each run were right. That is not given to `follow`, so it shows whether an answer is wrong.
+//!
+//! So these tests need no PyTorch. After a change of that file, or of what is logged:
+//!
+//! ```bash
+//! python crates/frontend/python/tests/torch_runs.py crates/compiler/follow/tests/runs.txt
+//! ```
 
 use moonlet::ops::Instructions;
 use moonlet::System;

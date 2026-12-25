@@ -8,6 +8,8 @@
 //! Gloo says nothing then, and the numbers are wrong. It is right if all ranks have their cells in one order, such as `w.t()` on every rank, and
 //! for everything that is a copy: `all_gather`, and the functions of `torch.distributed._functional_collectives`. Of what is not understood here,
 //! `reduce` has the same mistake.
+//!
+//! A log from before the line had `strides` does not say that a tensor has gaps, and is taken to have none.
 
 use crate::log::Tensor;
 use crate::run::{Run, Started};

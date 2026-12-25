@@ -9,6 +9,43 @@
 //! [`Input::said`] is `false`. Then the ranks could also have other pieces, which only their cells show.
 //!
 //! [`folder`] does this with the files of a run. [`seen`] reads the same logs without a system, and [`trace`] says when each operation of a log ran.
+//!
+//! ```
+//! use moonlet_follow::{follow, Answer};
+//!
+//! let system = "\
+//! topology
+//!   level chip device
+//!   level node = chip × 2  nvswitch bw=900
+//!
+//! program
+//!   chip:ld1: load x ← ext → x : {tok:8/chip} f32
+//!   nvswitch:ag1: all_gather x group=chip axis=tok order=[0 1] → y : {tok:8} f32 ^  after(chip:ld1)
+//!   return y
+//! ";
+//! let system = moonlet::System::parse("f", system).unwrap();
+//! let log = |rank: usize, order: &str| {
+//!     let text = format!("\
+//! moonlet log 1
+//! rank {rank} of 2
+//! input x %0:float32[4]&0 at [{}]
+//! begin 0 c10d::allgather_(output_tensors=[[%1:float32[4]&1, %2:float32[4]&2]], input_tensors=[%0]) group 0 [0,1] @ f.py:3
+//! waited 0
+//! aten::cat(tensors=[{order}], dim=0) -> %3:float32[8]&3 @ f.py:4
+//! result %3 @ f.py:5
+//! finished
+//! ", 4 * rank);
+//!     (format!("rank{rank}.log"), text)
+//! };
+//! let known = moonlet::ops::known();
+//!
+//! let right = [log(0, "%1, %2"), log(1, "%1, %2")];
+//! assert_eq!(follow(&system, &right, &known).unwrap(), Answer::Matches(vec![]));
+//!
+//! let wrong = [log(0, "%1, %2"), log(1, "%2, %1")];
+//! let Answer::Different(found) = follow(&system, &wrong, &known).unwrap() else { panic!() };
+//! assert_eq!(found[0].to_string(), "rank 1, f.py:5: the result is not y: the pieces of x are joined in the order [1, 0] (f.py:4)");
+//! ```
 
 mod cells;
 mod compute;
@@ -77,8 +114,3 @@ pub fn follow(system: &System, logs: &[(String, String)], known: &Instructions) 
     let program = program.with_truths(&logs).with_functions(&logs);
     run::Run::new(&program, logs).answer()
 }
-
-/// Runs the Rust example of the README.
-#[cfg(doctest)]
-#[doc = include_str!("../README.md")]
-struct Readme;
