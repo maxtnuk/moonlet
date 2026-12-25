@@ -305,6 +305,17 @@ fn padding_on_the_way_to_another_memory() {
     assert_eq!(pad.elsewhere, [("sram".to_string(), 480)].into());
 }
 
+/// 400 bytes go over 2 GB/s in 200 ns, and 880 are read and written.
+#[test_case("" => 200; "no speed of its own")]
+#[test_case("bytes_per_s.pad 8.8e9" => 200; "its own speed is faster than the way between the memories")]
+#[test_case("bytes_per_s.pad 1e9" => 880; "its own speed is slower")]
+#[test_case("bytes_per_s.pad 1e9\nstart 1e-7" => 980; "and it begins like all that a device computes")]
+fn padding_with_a_speed_of_its_own(more: &str) -> u64 {
+    let pad = compute(&in_memories("  chip:pd1: pad w axis=o 5→6 → w.s : {h:20, o:5▹6} f32 ^ in sram  after(chip:ld2)", "x, w"), "chip:pd1");
+    let basic = Basic::parse(&format!("muls_per_s 1\nmemory_bytes_per_s 1\n{more}")).unwrap();
+    (basic.compute_time(&pad).unwrap() * 1e9).round() as u64
+}
+
 /// 1600 bytes for the softmax, and as many to put the 800 in order before it, all in sram.
 #[test]
 fn softmax_in_another_memory() {
