@@ -1,0 +1,122 @@
+moonlet log 1
+torch 2.16.0+cpu
+rank 1 of 2
+op act gelu record.py:30
+input ids %0:int32[1,5]&0 at [0,0] of [1,5] axes b,tok
+input embed %1:float32[10,6]&1 at [0,0] of [10,6] axes vocab,hidden
+input cos %2:float32[5,4]&2 at [0,0] of [5,4] axes tok,hd
+input sin %3:float32[5,4]&3 at [0,0] of [5,4] axes tok,hd
+input norm1 %4:float32[6]&4 at [0] of [6] axes hidden
+input q %5:float32[4,6]&5 at [4,0] of [8,6] axes head·hd,hidden
+input k %6:float32[4,6]&6 at [4,0] of [8,6] axes head·hd,hidden
+input v %7:float32[4,6]&7 at [4,0] of [8,6] axes head·hd,hidden
+input out %8:float32[6,4]&8 at [0,4] of [6,8] axes hidden,head·hd
+input norm2 %9:float32[6]&9 at [0] of [6] axes hidden
+input gate %10:float32[6,6]&10 at [6,0] of [12,6] axes ffn,hidden
+input up %11:float32[6,6]&11 at [6,0] of [12,6] axes ffn,hidden
+input down %12:float32[6,6]&12 at [0,6] of [6,12] axes hidden,ffn
+input norm3 %13:float32[6]&13 at [0] of [6] axes hidden
+input unembed %14:float32[10,6]&14 at [0,0] of [10,6] axes vocab,hidden
+aten::cat(tensors=[%5, %6, %7], dim=0) -> %15:float32[12,6]&15 @ record.py:116
+aten::slice(self=%2, dim=0, start=0, end=5, step=1) -> %16:float32[5,4]&2 @ model.py:149
+aten::unsqueeze(self=%16, dim=0) -> %17:float32[1,5,4]&2 @ model.py:149
+aten::slice(self=%3, dim=0, start=0, end=5, step=1) -> %18:float32[5,4]&3 @ model.py:150
+aten::unsqueeze(self=%18, dim=0) -> %19:float32[1,5,4]&3 @ model.py:150
+aten::embedding(weight=%1, indices=%0, padding_idx=-1, scale_grad_by_freq=false, sparse=false) -> %20:float32[1,5,6]&16 @ model.py:155
+aten::lift_fresh(self=%21:float32[]&17, value=1.7320507764816284) -> %21 @ model.py:157
+aten::mul(self=%20, other=%21) -> %22:float32[1,5,6]&18 @ model.py:157
+aten::mul(self=%22, other=%22) -> %23:float32[1,5,6]&19 @ model.py:1319
+aten::mean(self=%23, dim=[-1], keepdim=true, dtype=none) -> %24:float32[1,5,1]&20 @ model.py:1319
+aten::add(self=%24, other=1e-05, alpha=1) -> %25:float32[1,5,1]&21 @ model.py:1320
+aten::rsqrt(self=%25) -> %26:float32[1,5,1]&22 @ model.py:1320
+aten::mul(self=%22, other=%26) -> %27:float32[1,5,6]&23 @ model.py:1320
+aten::add(self=%4, other=1, alpha=1) -> %28:float32[6]&24 @ model.py:1321
+aten::mul(self=%27, other=%28) -> %29:float32[1,5,6]&25 @ model.py:1322
+aten::t(self=%15) -> %30:float32[6,12]&15 @ model.py:472
+aten::view(self=%29, size=[5, 6]) -> %31:float32[5,6]&25 @ model.py:472
+aten::mm(self=%31, mat2=%30) -> %32:float32[5,12]&26 @ model.py:472
+aten::_unsafe_view(self=%32, size=[1, 5, 12]) -> %33:float32[1,5,12]&26 @ model.py:472
+aten::split_with_sizes(self=%33, split_sizes=[4, 4, 4], dim=-1) -> [%34:float32[1,5,4]&26, %35:float32[1,5,4]&26, %36:float32[1,5,4]&26] @ model.py:479
+aten::view(self=%34, size=[1, 5, 1, 4]) -> %37:float32[1,5,1,4]&26 @ model.py:490
+aten::view(self=%35, size=[1, 5, 1, 4]) -> %38:float32[1,5,1,4]&26 @ model.py:491
+aten::view(self=%36, size=[1, 5, 1, 4]) -> %39:float32[1,5,1,4]&26 @ model.py:492
+aten::transpose(self=%37, dim0=1, dim1=2) -> %40:float32[1,1,5,4]&26 @ model.py:497
+aten::transpose(self=%38, dim0=1, dim1=2) -> %41:float32[1,1,5,4]&26 @ model.py:498
+aten::transpose(self=%39, dim0=1, dim1=2) -> %42:float32[1,1,5,4]&26 @ model.py:499
+aten::alias(self=%40) -> %43:float32[1,1,5,4]&26 @ model.py:510
+aten::slice(self=%43, dim=3, start=0, end=2, step=1) -> %44:float32[1,1,5,2]&26 @ model.py:1162
+aten::slice(self=%43, dim=3, start=2, end=9223372036854775807, step=1) -> %45:float32[1,1,5,2]&26 @ model.py:1163
+aten::neg(self=%45) -> %46:float32[1,1,5,2]&27 @ model.py:1164
+aten::cat(tensors=[%46, %44], dim=-1) -> %47:float32[1,1,5,4]&28 @ model.py:1164
+aten::view(self=%17, size=[1, 1, 5, 4]) -> %48:float32[1,1,5,4]&2 @ model.py:1169
+aten::view(self=%19, size=[1, 1, 5, 4]) -> %49:float32[1,1,5,4]&3 @ model.py:1170
+aten::mul(self=%43, other=%48) -> %50:float32[1,1,5,4]&29 @ model.py:1172
+aten::mul(self=%47, other=%49) -> %51:float32[1,1,5,4]&30 @ model.py:1172
+aten::add(self=%50, other=%51, alpha=1) -> %52:float32[1,1,5,4]&31 @ model.py:1172
+aten::alias(self=%41) -> %53:float32[1,1,5,4]&26 @ model.py:511
+aten::slice(self=%53, dim=3, start=0, end=2, step=1) -> %54:float32[1,1,5,2]&26 @ model.py:1162
+aten::slice(self=%53, dim=3, start=2, end=9223372036854775807, step=1) -> %55:float32[1,1,5,2]&26 @ model.py:1163
+aten::neg(self=%55) -> %56:float32[1,1,5,2]&32 @ model.py:1164
+aten::cat(tensors=[%56, %54], dim=-1) -> %57:float32[1,1,5,4]&33 @ model.py:1164
+aten::view(self=%17, size=[1, 1, 5, 4]) -> %58:float32[1,1,5,4]&2 @ model.py:1169
+aten::view(self=%19, size=[1, 1, 5, 4]) -> %59:float32[1,1,5,4]&3 @ model.py:1170
+aten::mul(self=%53, other=%58) -> %60:float32[1,1,5,4]&34 @ model.py:1172
+aten::mul(self=%57, other=%59) -> %61:float32[1,1,5,4]&35 @ model.py:1172
+aten::add(self=%60, other=%61, alpha=1) -> %62:float32[1,1,5,4]&36 @ model.py:1172
+aten::slice(self=%40, dim=3, start=4, end=9223372036854775807, step=1) -> %63:float32[1,1,5,0]&26 @ model.py:512
+aten::cat(tensors=[%52, %63], dim=-1) -> %64:float32[1,1,5,4]&37 @ model.py:512
+aten::slice(self=%41, dim=3, start=4, end=9223372036854775807, step=1) -> %65:float32[1,1,5,0]&26 @ model.py:513
+aten::cat(tensors=[%62, %65], dim=-1) -> %66:float32[1,1,5,4]&38 @ model.py:513
+aten::_scaled_dot_product_flash_attention_for_cpu(query=%64, key=%66, value=%42, dropout_p=0.0, is_causal=true, attn_mask=none, scale=0.5) -> [%67:float32[1,1,5,4]&39, %68:float32[1,1,5]&40] @ model.py:593
+aten::transpose(self=%67, dim0=1, dim1=2) -> %69:float32[1,5,1,4]&39 @ model.py:596
+aten::view(self=%69, size=[1, 5, 4]) -> %70:float32[1,5,4]&39 @ model.py:571
+aten::t(self=%8) -> %71:float32[4,6]&8 @ model.py:574
+aten::view(self=%70, size=[5, 4]) -> %72:float32[5,4]&39 @ model.py:574
+aten::mm(self=%72, mat2=%71) -> %73:float32[5,6]&41 @ model.py:574
+aten::_unsafe_view(self=%73, size=[1, 5, 6]) -> %74:float32[1,5,6]&41 @ model.py:574
+begin 0 _c10d_functional::all_reduce(input=%74, reduce_op='sum', group_name='0', config=none) group 0 [0,1] reduce sum @ tp.py:81
+began 0 -> %75:float32[1,5,6]&42
+_c10d_functional::_wrap_tensor_autograd(input=%75) -> %75 @ tp.py:81
+_c10d_functional::wait_tensor(tensor=%75) -> %75 @ model.py:384
+aten::add(self=%75, other=%22, alpha=1) -> %76:float32[1,5,6]&43 @ model.py:384
+aten::mul(self=%76, other=%76) -> %77:float32[1,5,6]&44 @ model.py:1319
+aten::mean(self=%77, dim=[-1], keepdim=true, dtype=none) -> %78:float32[1,5,1]&45 @ model.py:1319
+aten::add(self=%78, other=1e-05, alpha=1) -> %79:float32[1,5,1]&46 @ model.py:1320
+aten::rsqrt(self=%79) -> %80:float32[1,5,1]&47 @ model.py:1320
+aten::mul(self=%76, other=%80) -> %81:float32[1,5,6]&48 @ model.py:1320
+aten::add(self=%9, other=1, alpha=1) -> %82:float32[6]&49 @ model.py:1321
+aten::mul(self=%81, other=%82) -> %83:float32[1,5,6]&50 @ model.py:1322
+aten::t(self=%10) -> %84:float32[6,6]&10 @ model.py:836
+aten::view(self=%83, size=[5, 6]) -> %85:float32[5,6]&50 @ model.py:836
+aten::mm(self=%85, mat2=%84) -> %86:float32[5,6]&51 @ model.py:836
+aten::_unsafe_view(self=%86, size=[1, 5, 6]) -> %87:float32[1,5,6]&51 @ model.py:836
+aten::t(self=%11) -> %88:float32[6,6]&11 @ model.py:837
+aten::view(self=%83, size=[5, 6]) -> %89:float32[5,6]&50 @ model.py:837
+aten::mm(self=%89, mat2=%88) -> %90:float32[5,6]&52 @ model.py:837
+aten::_unsafe_view(self=%90, size=[1, 5, 6]) -> %91:float32[1,5,6]&52 @ model.py:837
+call 0 op::act(x=%87, approximate='tanh') @ model.py:838
+aten::gelu(self=%87, approximate='tanh') -> %92:float32[1,5,6]&53 @ record.py:31
+called 0 -> [%92]
+aten::mul(self=%92, other=%91) -> %93:float32[1,5,6]&54 @ model.py:838
+aten::t(self=%12) -> %94:float32[6,6]&12 @ model.py:839
+aten::view(self=%93, size=[5, 6]) -> %95:float32[5,6]&54 @ model.py:839
+aten::mm(self=%95, mat2=%94) -> %96:float32[5,6]&55 @ model.py:839
+aten::_unsafe_view(self=%96, size=[1, 5, 6]) -> %97:float32[1,5,6]&55 @ model.py:839
+begin 1 _c10d_functional::all_reduce(input=%97, reduce_op='sum', group_name='0', config=none) group 0 [0,1] reduce sum @ tp.py:81
+began 1 -> %98:float32[1,5,6]&56
+_c10d_functional::_wrap_tensor_autograd(input=%98) -> %98 @ tp.py:81
+_c10d_functional::wait_tensor(tensor=%98) -> %98 @ model.py:387
+aten::add(self=%98, other=%76, alpha=1) -> %99:float32[1,5,6]&57 @ model.py:387
+aten::mul(self=%99, other=%99) -> %100:float32[1,5,6]&58 @ model.py:1319
+aten::mean(self=%100, dim=[-1], keepdim=true, dtype=none) -> %101:float32[1,5,1]&59 @ model.py:1319
+aten::add(self=%101, other=1e-05, alpha=1) -> %102:float32[1,5,1]&60 @ model.py:1320
+aten::rsqrt(self=%102) -> %103:float32[1,5,1]&61 @ model.py:1320
+aten::mul(self=%99, other=%103) -> %104:float32[1,5,6]&62 @ model.py:1320
+aten::add(self=%13, other=1, alpha=1) -> %105:float32[6]&63 @ model.py:1321
+aten::mul(self=%104, other=%105) -> %106:float32[1,5,6]&64 @ model.py:1322
+aten::t(self=%14) -> %107:float32[6,10]&14 @ model.py:181
+aten::view(self=%106, size=[5, 6]) -> %108:float32[5,6]&64 @ model.py:181
+aten::mm(self=%108, mat2=%107) -> %109:float32[5,10]&65 @ model.py:181
+aten::_unsafe_view(self=%109, size=[1, 5, 10]) -> %110:float32[1,5,10]&65 @ model.py:181
+result %110 @ record.py:117
+finished
