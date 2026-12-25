@@ -61,7 +61,7 @@ def test_the_same_answer_as_the_command(logs, inputs, plan, moonlet, tmp_path):
 
 @pytest.mark.parametrize(
     ("logs", "given", "kind", "ranks"),
-    [("right", True, "matches", []), ("right", False, "matches if", []), ("first-half", True, "different", [(1,)] * 3)],
+    [("right", True, "matches", []), ("right", False, "matches if", []), ("first-half", True, "different", [(1,)])],
 )
 def test_whole_inputs_in_memory(logs, given, kind, ranks, plan, whole):
     answer = plan.follow(LLAMA / "logs" / logs, inputs=whole if given else None)

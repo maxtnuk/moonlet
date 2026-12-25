@@ -128,6 +128,21 @@ impl<'a> Whole<'a> {
         }
     }
 
+    /// The cells that this rank should have, in the order of the axes of the type. What is after the end of the whole input is padding.
+    pub(super) fn piece(&self, i: &Input) -> Result<Tensor, Error> {
+        let sizes: Vec<usize> = i.block.iter().map(|r| r.len()).collect();
+        let all = self.shape(i)?;
+        let mut own = i.block.iter().cloned();
+        let block = (0..i.whole.axes.len()).map(|k| if i.entry.iter().any(|e| e.0 == k) { 0..1 } else { own.next().expect("the others are those of the value") }).collect();
+        // an axis of an entry has one cell, which changes nothing in the order of the others
+        let there: Vec<_> = at_entry(block, &i.entry).iter().zip(&all).map(|(r, n)| r.start.min(*n)..r.end.min(*n)).collect();
+        let mut want = Tensor::full(sizes.clone(), 0.0);
+        if there.iter().all(|r| !r.is_empty()) {
+            want.put(&vec![0; sizes.len()], &self.block(i, &all, &there)?.reshaped(without_entry(&there.iter().map(|r| r.len()).collect::<Vec<_>>(), &i.entry)));
+        }
+        Ok(want)
+    }
+
     fn name(&self, i: &Input) -> String {
         match self.given {
             Given::Folder(folder) => Inputs::file(folder, &i.source).display().to_string(),
@@ -154,39 +169,49 @@ fn renamed(want: &[(String, Vec<usize>)], files: &[(String, Vec<usize>)]) -> (Ve
     (known, open)
 }
 
+/// An input of which a rank had other cells.
+pub(super) struct Differs<'a> {
+    pub(super) input: &'a Input,
+    pub(super) finding: Finding,
+    /// In the order of the axes of the type.
+    pub(super) had: Vec<f64>,
+    /// The first cell that differs, what it is and what it should be.
+    pub(super) at: String,
+    pub(super) is: f64,
+    pub(super) should: f64,
+}
+
+pub(super) enum Cells<'a> {
+    Same,
+    Unknown(Finding),
+    Differ(Differs<'a>),
+}
+
 /// The cells that a rank had must be those of the file, also in the last digit.
-pub(super) fn cells(i: &Input, whole: &Whole, logs: &Path) -> Result<Option<Finding>, Error> {
-    let finding = |sure, text| Ok(Some(Finding { sure, ranks: vec![i.rank], place: String::new(), text, help: None }));
+pub(super) fn cells<'a>(i: &'a Input, whole: &Whole, logs: &Path) -> Result<Cells<'a>, Error> {
+    let finding = |sure, text| Finding { sure, ranks: vec![i.rank], place: String::new(), text, help: None };
     let had = files::cells(logs, i.rank, &i.name);
     if !had.exists() {
-        return finding(false, format!("did not write the cells of {}. Log(folder, cells=True) does that", i.name));
+        return Ok(Cells::Unknown(finding(false, format!("did not write the cells of {}. Log(folder, cells=True) does that", i.name))));
     }
     let format = format(&i.ty)?;
     let sizes: Vec<usize> = i.block.iter().map(|r| r.len()).collect();
     let shape: Vec<usize> = i.order.iter().map(|axes| axes.iter().map(|k| sizes[*k]).product()).collect();
     let had = npy::read(&had, &shape, &format)?;
-    // what is after the end of the whole input is padding
-    let all = whole.shape(i)?;
-    let mut own = i.block.iter().cloned();
-    let block = (0..i.whole.axes.len()).map(|k| if i.entry.iter().any(|e| e.0 == k) { 0..1 } else { own.next().expect("the others are those of the value") }).collect();
-    // an axis of an entry has one cell, which changes nothing in the order of the others
-    let there: Vec<_> = at_entry(block, &i.entry).iter().zip(&all).map(|(r, n)| r.start.min(*n)..r.end.min(*n)).collect();
-    let mut want = Tensor::full(sizes.clone(), 0.0);
-    if there.iter().all(|r| !r.is_empty()) {
-        want.put(&vec![0; sizes.len()], &whole.block(i, &all, &there)?.reshaped(without_entry(&there.iter().map(|r| r.len()).collect::<Vec<_>>(), &i.entry)));
-    }
+    let want = whole.piece(i)?;
     let had = in_order(had.data(), &i.order.concat(), &sizes);
     let differ: Vec<usize> = (0..had.len()).filter(|k| had[*k] != want.data()[*k] && !(had[*k].is_nan() && want.data()[*k].is_nan())).collect();
-    let Some(first) = differ.first() else { return Ok(None) };
-    let mut rest = *first;
+    let Some(first) = differ.first().copied() else { return Ok(Cells::Same) };
+    let mut rest = first;
     let mut at: Vec<String> = i.block.iter().zip(&i.ty.axes).rev().map(|(r, a)| {
         let k = rest % r.len();
         rest /= r.len();
         format!("{} {}", a.name, r.start + k)
     }).collect();
     at.reverse();
-    let text = format!("{} of {} cells of {} are not those of {}: at [{}] {} and not {}", differ.len(), had.len(), i.name, whole.name(i), at.join(", "), had[*first], want.data()[*first]);
-    finding(true, text)
+    let (at, is, should) = (format!("[{}]", at.join(", ")), had[first], want.data()[first]);
+    let text = format!("{} of {} cells of {} are not those of {}: at {at} {is} and not {should}", differ.len(), had.len(), i.name, whole.name(i));
+    Ok(Cells::Differ(Differs { input: i, finding: finding(true, text), had, at, is, should }))
 }
 
 /// In the order of axes that has these `sizes`; `order` says in which order the tensor has them.

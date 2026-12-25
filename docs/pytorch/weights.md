@@ -16,9 +16,8 @@ The answer has a condition, so it **is not true**, and an `assert` fails. With t
 ```console,wrap
 $ python check_run.py logs/first-half
 different
-  rank 1: 32 of 32 cells of gate are not those of inputs/gate.npy: at [ffn 8, hidden 0] 0.2576315999031067 and not 0.3300299048423767
-  rank 1: 32 of 32 cells of up are not those of inputs/up.npy: at [ffn 8, hidden 0] -0.28027981519699097 and not 0.17048782110214233
-  rank 1: 32 of 32 cells of down are not those of inputs/down.npy: at [hidden 0, ffn 8] 0.1440427303314209 and not 0.15812909603118896
+  rank 1: has the piece of rank 0, and not its own, in all 3 inputs that are divided: rank 1 has 0.2576315999031067 at [ffn 8, hidden 0] of gate, and not 0.3300299048423767
+  help: let each rank take its own piece. For rank 1 that is ffn 8:16 of gate
 $ python check_run.py logs/right
 matches
 ```

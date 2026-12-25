@@ -4,6 +4,7 @@ mod cells;
 mod compared;
 mod error;
 mod files;
+mod pieces;
 
 pub use cells::Given;
 pub use compared::{Compared, Kind};
@@ -13,7 +14,7 @@ pub use files::has_logs;
 use crate::seen::{seen, Seen};
 use crate::trace::{times, Times};
 use crate::{follow, inputs};
-use cells::{cells, Whole};
+use cells::{cells, Cells, Whole};
 use moonlet::System;
 use std::path::Path;
 
@@ -30,8 +31,16 @@ pub fn compare(system: &System, folder: &Path, whole: Option<Given>, by: &str) -
     let whole = Whole::new(whole, system);
     whole.check()?;
     whole.all_there(&named, by)?;
-    let wrong = named.iter().map(|i| cells(i, &whole, folder)).filter_map(Result::transpose).collect::<Result<Vec<_>, _>>()?;
-    Ok(Compared::with_cells(answer, wrong))
+    let (mut unknown, mut wrong) = (vec![], vec![]);
+    for i in &named {
+        match cells(i, &whole, folder)? {
+            Cells::Same => {}
+            Cells::Unknown(finding) => unknown.push(finding),
+            Cells::Differ(d) => wrong.push(d),
+        }
+    }
+    let wrong = pieces::together(wrong, &named, &whole)?;
+    Ok(Compared::with_cells(answer, [wrong, unknown].concat()))
 }
 
 /// The logs of a run without a plan.
