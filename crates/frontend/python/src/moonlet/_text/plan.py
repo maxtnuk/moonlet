@@ -65,6 +65,9 @@ class Plan:
     _names: tuple[tuple[str, str], ...] = field(default=(), repr=False, compare=False)
     """The inputs that the model and the plan call differently: `("p.gate", "p_gate")`."""
 
+    _placement: str | None = field(default=None, repr=False, compare=False)
+    """The text of the placement, if the plan was compiled here."""
+
     @staticmethod
     def of(what: str | os.PathLike[str]) -> Plan:
         """One that is written as a text, such as a file that somebody changed by hand. A `Path` is a file, a `str` is the text itself.
@@ -117,17 +120,14 @@ class Plan:
         return Answer(kind, tuple(conditions), problems, tuple(notes), first)
 
     def show(self, path: str | os.PathLike[str], *, hardware: Hardware | os.PathLike[str] | None = None) -> None:
-        """Writes a page that shows what every device has, and when it does what. A browser opens it.
+        """Writes a page that shows what every device has, and when it does what. A browser opens it. `moonlet.view.show` puts several plans on
+        one page.
 
         With `hardware`, a bar is as long as the time that `moonlet.cost.estimate` gives for its line, and else only the order is known. A
         `Path` is a file with the constants. The inputs are on the devices already.
 
         If the plan cannot be drawn, because it is too long for example, or a line has no time, this raises `ValueError`."""
-        path = Path(path)
-        if path.suffix != ".html":
-            raise ValueError(f"the name of a page has to end in .html, or a browser shows its text: {str(path)!r}")
-        speeds = None if hardware is None else (origin(hardware), given(hardware).constants())
-        path.write_text(_native.page(self._name, self.text, speeds), encoding="utf-8", newline="\n")
+        draw({self._name: self}, path, hardware)
 
     def save(self, path: str | os.PathLike[str]) -> None:
         # the same bytes on every system
@@ -166,3 +166,19 @@ def _source(place: str) -> Place | None:
     """`train.py:12`"""
     file, _, line = place.rpartition(":")
     return Place(file, int(line), 0, 0, "") if file and line.isdecimal() else None
+
+
+def page_file(path: str | os.PathLike[str]) -> Path:
+    path = Path(path)
+    if path.suffix != ".html":
+        raise ValueError(f"the name of a page has to end in .html, or a browser shows its text: {str(path)!r}")
+    return path
+
+
+def draw(plans: Mapping[str, Plan], path: str | os.PathLike[str], hardware: Hardware | os.PathLike[str] | None) -> None:
+    """One page for all of them, by their names."""
+    path = page_file(path)
+    speeds = None if hardware is None else (origin(hardware), given(hardware).constants())
+    # next to others, the page shows the lines that only this placement has
+    texts = [(name, plan.text, plan._placement if len(plans) > 1 else None) for name, plan in plans.items()]
+    path.write_text(_native.page(texts, speeds), encoding="utf-8", newline="\n")

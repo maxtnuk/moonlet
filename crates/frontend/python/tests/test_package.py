@@ -56,6 +56,7 @@ PARTS = [
     "_text",
     "placement",
     "cost",
+    "view",
     "_eval",
     "model",
     "__init__",

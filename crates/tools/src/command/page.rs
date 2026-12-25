@@ -66,7 +66,7 @@ pub fn write(command: &'static str, a: &Args) -> Result<bool, Error> {
     });
     let pages = pages.collect::<Result<Vec<Page>, Error>>();
     let names = all.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(" and ");
-    finish(out, pages.and_then(|p| side_by_side(&p).map_err(Error::file(&names))))
+    finish(out, pages.and_then(|p| side_by_side(&p).map_err(|e| if e.names_plans() { e.into() } else { Error::file(&names)(e) })))
 }
 
 /// If the file has named programs. A mistake in it is told where plans are read.

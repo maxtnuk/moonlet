@@ -131,8 +131,12 @@ def follow(
     """Compares the logs in a folder with a plan. Gives the kind of the answer, its first line, the conditions, and what was found: the ranks,
     the line of their source such as `train.py:12`, and the text; and the notes. `names` is as for `Running`."""
 
-def page(name: str, text: str, speeds: tuple[str, Constants] | None) -> str:
-    """What `moonlet show --html` writes for a plan that is called `name`. `speeds` are those for times on the page, and where they are from. A `ValueError` says why there is no page."""
+def page(plans: list[tuple[str, str, str | None]], speeds: tuple[str, Constants] | None) -> str:
+    """What `moonlet show --html` writes for plans of one model: what the page calls each, its text, and that of its placement if there are
+    several. `speeds` are those for times on the page, and where they are from. A `ValueError` says why there is no page."""
+
+def run_page(folder: str) -> str:
+    """The page of the logs of a run."""
 
 def topology(text: str) -> tuple[list[str], bool, Problem | None]:
     """The device and the levels, from the inside out, and whether it has `element` or `edge` lines; and what is wrong with it. If

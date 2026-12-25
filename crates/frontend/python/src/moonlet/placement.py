@@ -112,7 +112,7 @@ def compile(placement: Placement, *, compare: bool = True) -> Plan:
     if text is None:
         raise ModelError(p for p in problems if not p.warning)
     noted = tuple(Gathered.of(g, placed.line, model.note(g, placed.line)) for g in gathers)
-    return Plan(text, problems, noted, model.name, tuple(names))
+    return Plan(text, problems, noted, model.name, tuple(names), placed.text)
 
 
 def rows(lines: Lines) -> dict[str, tuple[str, ...]]:
