@@ -161,6 +161,10 @@ impl Call {
         if let Some((_, op)) = bits.iter().find(|(own, _)| self.op.strip_prefix("aten::") == Some(own)) {
             self.op = format!("aten::{op}");
         }
+        // the operations for a GPU have another name for the mask
+        if self.plain().starts_with("_scaled_dot_product_") {
+            self.args.iter_mut().filter(|(name, _)| name == "attn_bias").for_each(|(name, _)| *name = "attn_mask".into());
+        }
         let (Arg::List(at), Some(value), Some(x)) = (self.arg("indices"), self.arg("values").tensor(), self.arg("self").tensor()) else { return self };
         let [Arg::Tensor { tensor: mask, .. }] = &at[..] else { return self };
         let fills = self.op == "aten::index_put_" && *self.arg("accumulate") == Arg::Bool(false);

@@ -239,7 +239,7 @@ impl Computer<'_> {
     }
 
     /// `F.pad(x, (1, 2), value=3)`.
-    fn padded_with(&self, shape: &[usize], digit: f64) -> Option<Cells> {
+    pub(crate) fn padded_with(&self, shape: &[usize], digit: f64) -> Option<Cells> {
         let (x, Arg::List(pads), Arg::Number(value)) = (self.cells_of("self")?, self.call.arg("pad"), self.call.arg("value")) else { return None };
         // before and after, the last dimension first
         let mut before = vec![0; shape.len()];
