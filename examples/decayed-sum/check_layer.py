@@ -25,5 +25,7 @@ placement = Placement(model, chips, {"chip": "h"})
 
 if __name__ == "__main__":
     logs = sys.argv[1]
-    print(compile(placement).follow(logs))
+    answer = compile(placement).follow(logs)
+    print(answer)
     show(logs, "decayed.html")
+    sys.exit(not answer)

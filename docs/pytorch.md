@@ -16,7 +16,10 @@ This is all of [`check_run.py`](../examples/llama-mlp/check_run.py) that matters
 
 ```python
     plan = compile(placement)
-    print(plan.follow(logs, inputs="inputs"))
+    answer = plan.follow(logs, inputs="inputs")
+    print(answer)
+    show(logs, "logs.html")
+    sys.exit(not answer)  # 0 only if it matches
 ```
 
 You only need the package for Python ([install](install.md)). The logs of this example are in the repository, so you can try it without PyTorch.
@@ -88,11 +91,7 @@ A [plan](plan.md) says which piece of each value a device has, and where the dev
 
 ![Each torch call in the log has its line in the plan, up to the last one: nothing in the log does the all_reduce. The answer is "different", and names the line of the program.](images/follow.svg)
 
-The run by itself, [without the plan](pytorch/page.md), is a page too. `check_run.py` writes it:
-
-```python
-    show(logs, "logs.html")
-```
+The run by itself, [without the plan](pytorch/page.md), is a page too. `show` writes it:
 
 <!-- page: logs.html at step 5 -->
 
@@ -103,8 +102,9 @@ The page finds nothing wrong, and the question marks say why: these logs do not 
 With the `all_reduce`, the answer is
 
 ```console
-$ python check_run.py logs/right
+$ python check_run.py logs/right && echo passed
 matches
+passed
 ```
 
 ## With your own layer

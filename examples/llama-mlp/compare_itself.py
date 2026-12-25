@@ -28,5 +28,7 @@ with Log("logs/itself", cells=True) as log:
 dist.barrier()  # until all ranks have closed their logs
 if rank == 0:
     whole = {"x": x.numpy(), "gate": gate.numpy(), "up": up.numpy(), "down": down.numpy()}
-    print(compile(placement).follow(log, inputs=whole))
+    answer = compile(placement).follow(log, inputs=whole)
+    print(answer)
+    assert answer
 dist.destroy_process_group()

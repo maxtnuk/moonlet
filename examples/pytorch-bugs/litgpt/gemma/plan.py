@@ -38,4 +38,6 @@ chips = Topology("chip").group("node", 2, "nvlink")
 plan = compile(Placement(model, chips, {"chip": ["head", "ffn"]}))
 
 if __name__ == "__main__":
-    print(plan.follow(sys.argv[1], inputs="inputs"))
+    answer = plan.follow(sys.argv[1], inputs="inputs")
+    print(answer)
+    sys.exit(not answer)

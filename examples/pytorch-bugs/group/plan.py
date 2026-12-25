@@ -18,4 +18,6 @@ plan = compile(Placement(model, chips, {"row": "h"}))
 
 if __name__ == "__main__":
     plan.show("group.html")
-    print(plan.follow(sys.argv[1], inputs="inputs"))
+    answer = plan.follow(sys.argv[1], inputs="inputs")
+    print(answer)
+    sys.exit(not answer)

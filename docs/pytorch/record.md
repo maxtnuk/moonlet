@@ -33,7 +33,9 @@ The program can also ask by itself. All ranks close their logs first, and then o
 dist.barrier()  # until all ranks have closed their logs
 if rank == 0:
     whole = {"x": x.numpy(), "gate": gate.numpy(), "up": up.numpy(), "down": down.numpy()}
-    print(compile(placement).follow(log, inputs=whole))
+    answer = compile(placement).follow(log, inputs=whole)
+    print(answer)
+    assert answer
 ```
 
 `log` is the `Log` of the `with` above it, and `whole` has the [undivided weights](weights.md). [The whole program](../../examples/llama-mlp/compare_itself.py) runs like the other one:
