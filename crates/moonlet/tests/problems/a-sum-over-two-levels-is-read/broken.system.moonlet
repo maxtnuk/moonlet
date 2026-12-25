@@ -1,0 +1,11 @@
+topology
+  level chip device
+  level node = chip × 2  nvswitch
+  level pod = node × 2  ib
+
+program
+  chip:ld1: load x ← ext → x : {tok:4, hidden:6} f32 ^
+  chip:ld2: load w ← ext → w : {tok:4, hidden:6, ffn:8/(node·chip)} f32
+  chip:e1: sum w[tok, hidden, ffn/(node·chip)] over=ffn → mlp.p : {tok:4, hidden:6} f32 +node +chip  after(chip:ld2)
+  chip:e2: add x[tok, hidden], mlp.p[tok, hidden] → y : {tok:4, hidden:6} f32 ^  after(chip:ld1, chip:e1)
+  return y

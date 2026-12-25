@@ -1,2 +1,2 @@
 O3   chip:e2 (line 8): power.p is a partial sum and must be reduced before it is read: {town:4} f64 +chip
-    help: instead, read the result of all_reduce power.p group=chip op=sum order=[0 1 2]
+    help: nothing adds up power.p, so add the line «nvswitch:ar1: all_reduce power.p group=chip op=sum order=[0 1 2] → power : {town:4} f64 ^  after(chip:e1)» before it. Then read power in place of power.p here, and write after(nvswitch:ar1)
