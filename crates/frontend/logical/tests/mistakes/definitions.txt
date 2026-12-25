@@ -6,7 +6,7 @@ dim tok:8, hidden:4, ffn:16
 net(x : {tok, hidden}):
   a, b = top_k(x, over=tok, k=best:2)
 #        ^ there is no function or operation top_k
-#        help: did you mean topk?
+#        help: did you mean topk? An op line defines another one
   return a
 
 --- an operation without its line
@@ -14,6 +14,13 @@ net(x : {tok, hidden}):
   return sort(x, over=tok)
 #        ^ there is no function or operation sort
 #        help: add the line: op sort x{*, over} -> {*, over} whole over
+
+--- one rule for two axes
+op norm x{*, a, b} -> {*, a, b} whole a, b
+#                                        ^ a rule is for one axis, and b has none; write whole b
+#                                        help: an op line is written like op sort x{*, over} -> {*, over} whole over
+net(x : {tok, hidden}):
+  return norm(x, a=tok, b=hidden)
 
 --- two lines with the same name
 op gelu x{*} -> {*}

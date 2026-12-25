@@ -112,7 +112,7 @@ pub fn short(text: &str) -> String {
 
 /// Reads all of `text[start..end]` with `item`. If a mistake has no help of its own, `guess` gives it from the text where
 /// reading stopped.
-pub fn read<'a, T>(text: &'a str, start: usize, end: usize, mut item: impl FnMut(&mut In<'a>) -> Res<T>, guess: impl Fn(&str) -> &'static str) -> Result<T, Problem> {
+pub fn read<'a, T, H: Into<Help>>(text: &'a str, start: usize, end: usize, mut item: impl FnMut(&mut In<'a>) -> Res<T>, guess: impl Fn(&str) -> H) -> Result<T, Problem> {
     let mut i = LocatingSlice::new(&text[..end]);
     i.next_slice(start);
     let done = item(&mut i).and_then(|x| cut_err(eof).context(Why::Want("the end of the line")).parse_next(&mut i).map(|_| x));

@@ -97,7 +97,7 @@ impl Binder<'_> {
         };
         let axis = self.axis(name, *size).or_else(|p| self.fail(x.axis.pos, p.message, ""))?;
         if let Some(k) = self.plan.kept.iter().find(|k| k.value == value.name && k.axis == axis) {
-            let help = self.in_one_line("if several levels divide it, write them in one line: ", [&k.levels, over], format!("{of}.{}", x.axis));
+            let help = self.in_one_line("if several levels divide it, write them in one line: ", &[&k.levels, over], format!("{of}.{}", x.axis));
             return self.fail(pos, format!("{of}.{} is there twice", x.axis), help);
         }
         self.plan.kept.push(Kept { of, value: value.name.clone(), axis, levels: over.to_vec(), pos });
@@ -249,7 +249,11 @@ impl Binder<'_> {
     pub(super) fn add(&mut self, d: Pieces, levels: &[LevelRef]) -> Res<()> {
         let axis = self.plan.axes[d.axis].name.clone();
         if let Some(o) = self.divided.iter().find(|o| o.axis == d.axis && o.input == d.input) {
-            let one_line = || self.in_one_line("to divide it over several levels, write them in one line: ", [&o.levels, &d.levels], axis.to_string());
+            // with all lines that divide it, or the help for the next one would be another line again
+            let one_line = || {
+                let others = self.whole_lines(axis.as_str());
+                self.in_one_line("to divide it over several levels, write them in one line: ", &[&o.levels, &d.levels, &others], axis.to_string())
+            };
             let help = if d.input.is_none() { one_line() } else { Help::default() };
             return self.fail(d.pos, format!("{axis} is divided twice"), help);
         }
@@ -261,8 +265,18 @@ impl Binder<'_> {
         Ok(())
     }
 
-    /// Nothing if both lines name the same level.
-    fn in_one_line(&self, say: &str, lines: [&[LevelId]; 2], what: String) -> Help {
+    /// The levels of all lines that are only about this axis.
+    fn whole_lines(&self, axis: &str) -> Vec<LevelId> {
+        let lines = self.placement.lines.iter().filter_map(|l| match &l.kind {
+            LineKind::Divide { levels, what: What::Axis(a) } if a.as_str() == axis => Some(levels),
+            _ => None,
+        });
+        let id = |r: &LevelRef| self.plan.levels.ids().find(|l| self.plan.levels[*l].name.as_str() == r.name.as_str());
+        lines.flatten().filter_map(id).collect()
+    }
+
+    /// Nothing if all lines name the same level.
+    fn in_one_line(&self, say: &str, lines: &[&[LevelId]], what: String) -> Help {
         let all: BTreeSet<LevelId> = lines.concat().into_iter().collect();
         let all: Vec<LevelId> = all.into_iter().collect();
         if all.len() < 2 { Help::default() } else { Help::from(say).with(Words::line(join(self.plan.level_refs(&all), ","), what)) }

@@ -6,13 +6,58 @@ dim tok:8, hidden:4, ffn:16, layer:4
 net(x : {tok, hidden}):
   return sofmax(x, over=tok)
 #        ^ there is no function or operation sofmax
-#        help: did you mean softmax?
+#        help: did you mean softmax? An op line defines another one
 
 --- an operation that is like none of them
 net(x : {tok, hidden}):
   return fourier(x)
 #        ^ there is no function or operation fourier
-#        help: the operations are amax, cos, exp, log, maximum, minimum, outer, position, rmsnorm, rotate_half, silu, sin, softmax, sqrt, sum, topk. An op line defines another one
+#        help: the operations are amax, cos, exp, log, maximum, minimum, outer, position, rmsnorm, rotate_half, silu, sin, softmax, sqrt, sum, topk. An op line defines another one, such as op fourier x{*} -> {*}
+
+--- a sum of products as in Python
+net(x : {tok, hidden}, w : {hidden, ffn}):
+  return dot(x, w, over=hidden)
+#        ^ there is no function or operation dot
+#        help: write x *[hidden] w
+
+--- two axes in a sum
+net(x : {tok, hidden}):
+  return sum(x, over=(tok, hidden))
+#                    ^ over takes one axis, not 2
+#                    help: name one axis in a call. A sum over several is sum(sum(x, over=tok), over=hidden)
+
+--- a function of another library, with a name like that of an operation
+net(x : {tok, hidden}):
+  return gelu(x)
+#        ^ there is no function or operation gelu
+#        help: did you mean silu? An op line defines another one, such as op gelu x{*} -> {*}
+
+--- an instruction that only a plan has
+net(x : {tok, hidden}):
+  return pad(x)
+#        ^ there is no function or operation pad
+#        help: the operations are amax, cos, exp, log, maximum, minimum, outer, position, rmsnorm, rotate_half, silu, sin, softmax, sqrt, sum, topk.
+
+--- an entry as in Python
+net(x : {tok, hidden}):
+  return take(x, 0, over=tok)
+#        ^ there is no function or operation take
+#        help: write x[tok=0]
+#                ^ a value is needed here, but 0 is a number
+#                help: a number can stand next to a value and *, /, + or -, and in maximum and minimum
+
+--- a sum of products as in a plan
+net(x : {tok, hidden}, w : {hidden, ffn}):
+  y = dot x[tok, hidden], w[hidden, ffn] over=hidden
+#         ^ expected the end of the line, found 'x[tok, hidden], w[hidden…'
+#         help: write x *[hidden] w
+  return y
+
+--- an operation as in a plan
+net(x : {tok, hidden}):
+  return softmax x[tok, hidden] over=tok
+#                ^ expected the end of the line, found 'x[tok, hidden] over=tok'
+#                help: write softmax(x, over=tok)
 
 --- an operation without its axis
 net(x : {tok, hidden}, w : {hidden, ffn}):

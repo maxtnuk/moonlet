@@ -51,6 +51,16 @@ place model on G:
 # help: nothing can be divided over such a level yet
   node: layer
 
+--- one axis on a line for each level
+place model on G:
+  chip: ffn
+  pod: ffn
+#      ^ ffn is divided twice
+#      help: to divide it over several levels, write them in one line: pod,node,chip: ffn
+  node: ffn
+#       ^ ffn is divided twice
+#       help: to divide it over several levels, write them in one line: pod,node,chip: ffn
+
 --- the help names the levels of the line
 place model on G:
   node,pod: kv

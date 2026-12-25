@@ -7,8 +7,9 @@ use super::{Checker, Reported, Res};
 use crate::error::{shape, some, Problem};
 use crate::flat::Compute;
 use crate::ops;
+use crate::syntax::signs::signed;
 use crate::syntax::{Expr, ExprKind, Ident, Named, NamedValue, Pos};
-use moonlet::ops::AttrKind;
+use moonlet::ops::{AttrKind, Instructions};
 use moonlet::verify::{Rule, Stored};
 use moonlet::{near, Attr, Axis, Decimal, Name, OpDef, Placement, Size, Type};
 use std::sync::Arc;
@@ -27,19 +28,31 @@ fn values(all: &[Tensor]) -> String {
 }
 
 impl<'a> Checker<'a> {
-    pub(super) fn no_operation(&mut self, name: &Ident, sc: &Scope) -> Reported {
+    pub(super) fn no_operation(&mut self, name: &Ident, args: &[Expr], named: &[Named], sc: &Scope) -> Reported {
         let message = format!("there is no function or operation {name}");
+        // before a name like it, which would be another computation: cos for dot
+        if let Some(help) = signed(name.as_str(), args, named) {
+            return self.report(Problem::error(name.pos, message).help(help), &sc.calls);
+        }
         if let Some(line) = ops::line(name.as_str()) {
             return self.report(Problem::error(name.pos, message).help(format!("add the line: op {line}")), &sc.calls);
         }
         let mut operations: Vec<&str> = self.operations.keys().copied().chain(["outer", "position"]).collect();
         operations.sort_unstable();
         let all: Vec<&str> = self.functions.keys().copied().chain(operations.iter().copied()).collect();
-        if near(name.as_str(), all.iter().copied()).is_none() {
-            let help = format!("the operations are {}. An op line defines another one", some(operations.into_iter()));
-            return self.report(Problem::error(name.pos, message).help(help), &sc.calls);
-        }
-        self.unknown(&sc.calls, name.pos, message, name.as_str(), all.into_iter())
+        let problem = Problem::error(name.pos, message);
+        // no op line can define what a plan has already
+        let define = match (args, named) {
+            _ if Instructions::standard().find(name.as_str()).is_some() => String::new(),
+            ([_], []) => format!("An op line defines another one, such as op {name} x{{*}} -> {{*}}"),
+            _ => "An op line defines another one".to_string(),
+        };
+        let problem = match near(name.as_str(), all.into_iter()) {
+            Some(like) if define.is_empty() => problem.help(format!("did you mean {like}?")),
+            Some(like) => problem.help(format!("did you mean {like}? {define}")),
+            None => problem.help(format!("the operations are {}. {define}", some(operations.into_iter())).trim_end().to_string()),
+        };
+        self.report(problem, &sc.calls)
     }
 
     pub(super) fn operation(&mut self, name: &Ident, def: Arc<OpDef>, args: &[Expr], named: &[Named], w: &mut Work) -> Res<Vec<Val>> {

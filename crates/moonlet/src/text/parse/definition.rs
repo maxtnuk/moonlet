@@ -57,7 +57,12 @@ fn definition(known: &DTypes, signs: Signs, i: &mut &str) -> Res<OpDef> {
     }
     signs.arrow(i)?;
     let results = list(", ", |i: &mut _| Ok((pattern(i)?, stored(known, signs, i)?))).parse_next(i)?;
-    let clauses = after(" ", list(", ", |i: &mut _| clause(signs, i))).parse_next(i)?.unwrap_or_default();
+    let mut before = None;
+    let clauses = after(" ", list(", ", |i: &mut _| {
+        let made = clause(signs, before, i)?;
+        before = if let Clause::Rule(rule, _) = &made { Some(*rule) } else { None };
+        Ok(made)
+    })).parse_next(i)?.unwrap_or_default();
     OpDef::build(op, operands, numbers, results, clauses).or_else(|e| refuse(at, Rule::F2, e))
 }
 
@@ -95,8 +100,8 @@ fn stored(known: &DTypes, signs: Signs, i: &mut &str) -> Res<Option<Elem>> {
 /// The words that start a rule of a definition, so no element type can have such a name.
 pub(crate) const RULES: [&str; 4] = ["keep", "sum", "whole", "linear"];
 
-/// `whole over`, `sum *`, `k ≤ over`, `linear a` or `linear (a, b)`.
-fn clause(signs: Signs, i: &mut &str) -> Res<Clause> {
+/// `whole over`, `sum *`, `k ≤ over`, `linear a` or `linear (a, b)`. `before`: the word of the rule just before it.
+fn clause(signs: Signs, before: Option<AxisRule>, i: &mut &str) -> Res<Clause> {
     let at = *i;
     let word = name("a rule").parse_next(i)?;
     let old = match after(" ≤ ", name("the name of an axis")).parse_next(i)? {
@@ -113,6 +118,9 @@ fn clause(signs: Signs, i: &mut &str) -> Res<Clause> {
         "keep" => AxisRule::Keep,
         "sum" => AxisRule::Sum,
         "whole" => AxisRule::Whole,
+        x if let Some(rule) = before && (i.is_empty() || i.starts_with(',')) => {
+            return not(at, Rule::F1, format!("a rule is for one axis, and {x} has none; write {rule} {x}"));
+        }
         x => return not(at, Rule::F1, format!("expected keep, sum or whole and an axis, '<new axis> {} <axis>', linear and an operand, or the element type of the result, found '{x}'", signs.at_most())),
     };
     text(" ").parse_next(i)?;
