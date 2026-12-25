@@ -110,6 +110,7 @@
     - [Memories and loops on the CPU](running/memories.md)
 - [Write a model in Python](python.md)
     - [Find a fast placement in Python](python/estimate.md)
+    - [Measure a link](python/link.md)
     - [Run a model for every token](python/run.md)
 - [What you can add](extending.md)
     - [Add an instruction](extending/instruction.md)

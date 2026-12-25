@@ -53,6 +53,8 @@ PARTS = [
     "_source",
     "_measure",
     "_measure_torch",
+    "_link_torch",
+    "_link",
     "_hardware",
     "_text",
     "placement",

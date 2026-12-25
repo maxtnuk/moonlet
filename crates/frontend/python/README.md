@@ -12,7 +12,7 @@ Install it from this folder with `pip install .`. It needs Python 3.14 or newer;
 
 ## Logs of a PyTorch program
 
-`moonlet.torch` writes down what a program for `torch.distributed` does, for `Plan.follow`: [Record a run](../../../docs/pytorch/record.md). It needs PyTorch 2.14 to 2.16. `Hardware.measure` of `moonlet.cost` needs any PyTorch with a GPU. The rest of the package needs none, and `import moonlet` does not import this module.
+`moonlet.torch` writes down what a program for `torch.distributed` does, for `Plan.follow`: [Record a run](../../../docs/pytorch/record.md). It needs PyTorch 2.14 to 2.16. `Hardware.measure` of `moonlet.cost` needs any PyTorch with a GPU, and `Link.measure` any PyTorch. The rest of the package needs none, and `import moonlet` does not import this module.
 
 Programs run with the Python that they have, so `moonlet.torch`, `Plan.of`, `Plan.follow` and `moonlet.view.show` work from Python 3.12 on. Everything for models says that it needs 3.14. The modules for both are listed in `pyproject.toml`, under `per-file-target-version`; they begin with `from __future__ import annotations`, import nothing else of the package, and have no newer syntax. `tests/test_old_python.py` looks at that. Before 3.14, `pytest` runs only the tests of these modules.
 
@@ -72,6 +72,7 @@ Inside of `src/moonlet`, each part only imports those above it:
 | `weights.py`, `ops.py`, `layers.py` | what models are written with; nothing in them runs |
 | `_source/` | finds and reads the source: files, imports, grammar, the types in heads |
 | `_measure.py`, `_measure_torch.py` | the speeds of a GPU: what is computed from the times, and what takes them with PyTorch |
+| `_link_torch.py`, `_link.py` | the same for a link between devices, and what users see of it |
 | `_hardware.py` | how fast devices are, for estimates and pages |
 | `_text/` | text as components, writing it at the end, which Python code wrote each part, and checking it |
 | `placement.py` | how a model is divided over the devices, and compiling it |

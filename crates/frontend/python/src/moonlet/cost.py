@@ -1,13 +1,14 @@
-"""How long a plan would take, by an estimate. The plan is not run; `Hardware.measure` runs single operations on random numbers."""
+"""How long a plan would take, by an estimate. The plan is not run; `Hardware.measure` and `Link.measure` run single operations."""
 
 import os
 from dataclasses import dataclass, field
 
 from . import _native, _new_python  # noqa: F401
 from ._hardware import Hardware, given
+from ._link import Link
 from ._text import Plan
 
-__all__ = ["Estimate", "Exposed", "Hardware", "Span", "Timed", "estimate"]
+__all__ = ["Estimate", "Exposed", "Hardware", "Link", "Span", "Timed", "estimate"]
 
 
 @dataclass(frozen=True)
