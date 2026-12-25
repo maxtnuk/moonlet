@@ -4,6 +4,7 @@ use std::cell::LazyCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use crate::inputs::names::unpaired;
 use crate::run::help::partners;
+use crate::run::parts::Unsummed;
 use crate::log::Event;
 use crate::run::{Moved, Run};
 use crate::run::count::Sent;
@@ -23,6 +24,7 @@ impl<'a> Run<'a> {
         for r in 0..self.ranks.len() {
             self.alone(r);
         }
+        let mut first = 0;
         for r in 0..self.ranks.len() {
             let rank = &self.ranks[r];
             let (finished, stopped) = match rank.log.events.last() {
@@ -40,13 +42,17 @@ impl<'a> Run<'a> {
             let wrong = rank.went_wrong();
             self.never_called(r);
             let rank = &self.ranks[r];
-            let missing: Vec<(bool, Option<String>, String)> = (0..self.program.exchanges.len()).filter(|k| !rank.done.contains(k) && self.program.exchanges[*k].groups[r].len() > 1).map(|k| {
+            let missing: Vec<(bool, Option<String>, String, Option<String>)> = (0..self.program.exchanges.len()).filter(|k| !rank.done.contains(k) && self.program.exchanges[*k].groups[r].len() > 1).map(|k| {
                 let x = &self.program.exchanges[k];
                 // a program can do the same with messages that the system does not have
                 let sure = !wrong && !self.guessed && !rank.has_other_messages() && !rank.handed;
-                let never = || (None, format!("never does {}: {} of {}", x.line, x.moves.name(), x.reads));
-                let (place, text) = self.in_a_group_of_one(r, x).map_or_else(never, |(place, text)| (Some(place), text));
-                (sure, place, text)
+                if let Some((place, text)) = self.in_a_group_of_one(r, x) {
+                    return (sure, Some(place), text, None);
+                }
+                if let Some(Unsummed { place, text, help }) = self.unsummed(r, x).filter(|_| sure) {
+                    return (sure, Some(place), text, Some(help));
+                }
+                (sure, None, format!("never does {}: {} of {}", x.line, x.moves.name(), x.reads), None)
             }).collect();
             let more = |n: &&String| !self.program.loads.contains_key(*n) || !self.program.loaded(n, r).is_empty();
             let names_more = rank.given.keys().any(|n| !self.program.loads.contains_key(n));
@@ -58,7 +64,7 @@ impl<'a> Run<'a> {
                 self.ask_names(r, &text);
                 self.say_of_value(false, r, "", text);
             }
-            for (sure, place, text) in missing {
+            for (sure, place, text, help) in missing {
                 let Some(place) = place else {
                     if sure || self.found.is_empty() {
                         self.say(sure, r, "", text);
@@ -67,10 +73,15 @@ impl<'a> Run<'a> {
                 };
                 self.unclear |= self.found.is_empty();
                 let before = self.found.len();
-                self.say_of_value(sure, r, &place, text);
-                // it is the reason for what is wrong after it
+                self.say_of_value(sure, r, &place, text.clone());
+                // it is the reason for what is wrong after it, and the first one for that of the others
                 if sure && self.found.len() > before {
-                    self.found.rotate_right(1);
+                    self.found[first..].rotate_right(1);
+                    first += 1;
+                }
+                if let Some(help) = help {
+                    self.repair(&text, &help);
+                    self.only_unsummed(r, &place);
                 }
             }
             match &self.program.returned(r)[..] {

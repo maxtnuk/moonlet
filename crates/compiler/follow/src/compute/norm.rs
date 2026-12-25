@@ -206,7 +206,7 @@ aten::rsqrt(self=%3) -> %4:float32[6,1]&4 @ f.py:4
     #[test]
     fn squares_in_a_way_that_is_not_known() {
         let log = format!("{INPUT}aten::mm(self=%0, mat2=%0) -> %5:float32[6,6]&5 @ f.py:1\nresult %5 @ f.py:6\n");
-        assert!(said(NORM, &log).starts_with("different: rank 0, f.py:6: cell ["));
+        assert!(said(NORM, &log).starts_with("different: rank 0, f.py:1: matmul of "));
         assert!(said(&NORM.replace("rmsnorm x[tok, hidden] over=hidden eps=0.1", "silu x[tok, hidden]"), &log).starts_with("different: "));
     }
 

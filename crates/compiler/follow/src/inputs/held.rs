@@ -180,7 +180,7 @@ mod tests {
     /// Every rank has all four rows, and the system gives it two of them.
     #[test_case("%0:float32[4,3]&0", "2 * RANK", "0.5" => "matches"; "its own rows")]
     #[test_case("%0:float32[4,3]&0 at [0,0]", "2 * RANK", "0.5" => "matches"; "its own rows, and the log says where the whole begins")]
-    #[test_case("%0:float32[4,3]&0", "0", "0.5" => "different: the result is another piece of y than in the plan"; "both ranks the first rows")]
+    #[test_case("%0:float32[4,3]&0", "0", "0.5" => "different: the result at f.py:2 is another piece of y than in the plan"; "both ranks the first rows")]
     #[test_case("%0:float32[4,3]&0", "2 * RANK", "0.25" => with |s: String| assert!(s.starts_with("different: "), "{s}"); "another number")]
     #[test_case("%0:float32[4,3]&0 at [2,0]", "2 * RANK", "0.5" => "different: the input x has the shape [4, 3], and [2, 3] in the plan"; "a tensor that begins elsewhere")]
     #[test_case("%0:float32[5,3]&0", "2 * RANK", "0.5" => "different: the input x has the shape [5, 3], and [2, 3] in the plan"; "neither the whole nor a piece")]

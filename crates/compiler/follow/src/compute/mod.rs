@@ -113,8 +113,26 @@ impl Lost {
         if self.early && !self.place.is_empty() && self.place != place {
             return (self.place.clone(), format!("{}, so the {name} in {place} {}", self.why, twice.unwrap_or("gets something else than in the plan")));
         }
-        (place.into(), format!("{name} of something else than the plan has: {}", self.because(place)))
+        self.seen_at(place, &format!("{name} of something else than the plan has"), &format!("The {name} at {place} gets what comes from this"))
     }
+
+    /// The same for the result `name` of a rank, which is said at `place`.
+    pub(crate) fn made_into(&self, name: &str, place: &str) -> (String, String) {
+        self.seen_at(place, &format!("the result is not {name}"), &format!("The result {name}{} comes from this", at(place)))
+    }
+
+    /// The line that did this comes first, if it is known: at `place` it only shows, and that line can be right.
+    fn seen_at(&self, place: &str, here: &str, there: &str) -> (String, String) {
+        if self.place.is_empty() || self.place == place {
+            return (place.into(), format!("{here}: {}", self.why));
+        }
+        (self.place.clone(), format!("{}. {there}", self.why))
+    }
+}
+
+/// ` at f.py:3`, or nothing for a log that does not say it.
+pub(crate) fn at(place: &str) -> String {
+    if place.is_empty() { String::new() } else { format!(" at {place}") }
 }
 
 /// What a tensor is: a piece of each of these, which are the same up to the names of the axes.
@@ -530,21 +548,21 @@ aten::mv(self=%0, vec=%1) -> %2:float32[6]&2 @ f.py:1\n{run}finished\n", 2 * r);
     }
 
     /// A run can count the rows of a table from the end, and has the same rows.
-    #[test_case("", "add(self=%0, other=-8, alpha=1)" => "unclear: the result is not y: offset by=-8.0 of ids, which the plan does not compute (f.py:1)"; "a number")]
+    #[test_case("", "add(self=%0, other=-8, alpha=1)" => "unclear: offset by=-8.0 of ids, which the plan does not compute. The result y at f.py:3 comes from this"; "a number")]
     #[test_case("", "add(self=%0, other=%0, alpha=1)" => "other rows"; "numbers of the run")]
     #[test_case("  chip:e2: offset ids[tok] by=1 → next : {tok:3} i64 ^  after(chip:ld1)\n", "add(self=%0, other=-7, alpha=1)"
-        => "unclear: the result is not y: offset of ids by=-7.0, and by=1.0 in the plan (f.py:1)"; "another number than in the system")]
+        => "unclear: offset of ids by=-7.0, and by=1.0 in the plan. The result y at f.py:3 comes from this"; "another number than in the system")]
     fn numbers_of_rows(line: &str, op: &str) -> String {
         let said = rows_and("i64", line, &format!("input ids %0:int64[3]&0\ninput t %1:float32[8,4]&1\naten::{op} -> %2:int64[3]&2 @ f.py:1\n\
 aten::embedding(weight=%1, indices=%2) -> %3:float32[3,4]&3 @ f.py:2\nresult %3 @ f.py:3\n"));
         // which cell it is depends on the inputs
-        if said.starts_with("different: cell [") { "other rows".into() } else { said }
+        if said.starts_with("different: ") && !said.contains(" in the plan. ") { "other rows".into() } else { said }
     }
 
     #[test_case(true, "f.py:2" => ("f.py:2".into(), "add of s.p, so the all_reduce in f.py:3 gets something else than in the plan".into()); "too early")]
     #[test_case(true, "f.py:3" => ("f.py:3".into(), "all_reduce of something else than the plan has: add of s.p".into()); "in the same line")]
     #[test_case(true, "" => ("f.py:3".into(), "all_reduce of something else than the plan has: add of s.p".into()); "nobody knows where")]
-    #[test_case(false, "f.py:2" => ("f.py:3".into(), "all_reduce of something else than the plan has: add of s.p (f.py:2)".into()); "another reason")]
+    #[test_case(false, "f.py:2" => ("f.py:2".into(), "add of s.p. The all_reduce at f.py:3 gets what comes from this".into()); "another reason")]
     fn the_line_to_look_at(early: bool, place: &str) -> (String, String) {
         Lost { early, ..Lost::new(false, "add of s.p", place) }.given_to("all_reduce", "f.py:3", None)
     }
@@ -560,7 +578,7 @@ begin 0 c10d::allreduce_(tensors=[%3]) group 0 [0,1] reduce sum @ f.py:3\nwaited
     /// `exp` and `log` take each other back, also on a part of a sum. With the factor of the system the run is right.
     #[test_case("exp", "log", 0.5 => "unclear: exp of c.p, before the ranks added up their parts, so the all_reduce in f.py:3 gets something else than in the plan"; "log after exp")]
     #[test_case("log", "exp", 0.5 => "unclear: log of c.p, before the ranks added up their parts, so the all_reduce in f.py:3 gets something else than in the plan"; "exp after log")]
-    #[test_case("exp", "log", 1.0 => "different: cell [3] of d is 8.7964, and 4.3982 in the plan, for random inputs"; "log after exp, and no factor")]
+    #[test_case("exp", "log", 1.0 => "different: exp of c.p, before the ranks added up their parts, so the all_reduce in f.py:3 gets something else than in the plan"; "log after exp, and no factor")]
     #[test_case("exp", "exp", 0.5 => "different: exp of c.p, before the ranks added up their parts, so the all_reduce in f.py:3 gets something else than in the plan"; "exp twice")]
     #[test_case("sqrt", "log", 0.5 => "different: sqrt of c.p, before the ranks added up their parts, so the all_reduce in f.py:3 gets something else than in the plan"; "log after something else")]
     fn a_function_and_its_inverse_on_a_part_of_a_sum(first: &str, then: &str, by: f64) -> String {
@@ -592,7 +610,7 @@ begin 0 c10d::allreduce_(tensors=[%4]) group 0 [0,1] reduce sum @ f.py:4\naten::
 
     #[test_case("i32", "int64", "int32" => "matches"; "long numbers for short ones")]
     #[test_case("i64", "int32", "int64" => "matches"; "short numbers for long ones")]
-    #[test_case("i64", "int64", "int32" => "looks equal: the result is not y: _to_copy to smaller numbers, which is not understood here (f.py:1)"; "numbers that may not fit")]
+    #[test_case("i64", "int64", "int32" => "looks equal: _to_copy to smaller numbers, which is not understood here. The result y at f.py:3 comes from this"; "numbers that may not fit")]
     #[test_case("i32", "float32", "int64" => "different: the input ids is f32, and i32 in the plan"; "numbers that are not whole")]
     fn sizes_of_whole_numbers(system: &str, from: &str, to: &str) -> String {
         rows(system, &format!("input ids %0:{from}[3]&0\ninput t %1:float32[8,4]&1\naten::_to_copy(self=%0) -> %2:{to}[3]&2 @ f.py:1\n\

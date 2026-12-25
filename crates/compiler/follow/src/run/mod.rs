@@ -8,6 +8,7 @@ mod help;
 pub(crate) mod instead;
 pub(crate) mod layout;
 pub(crate) mod messages;
+mod parts;
 pub(crate) mod rank;
 pub(crate) mod result;
 pub(crate) mod scatter;
@@ -133,6 +134,9 @@ struct Rank {
     received: BTreeSet<String>,
     /// Whether it took part in a `broadcast` of a value that it does not load, which can be there for an exchange of the system.
     handed: bool,
+    /// Where each tensor was last made, for a result that is said at another line.
+    makers: HashMap<usize, String>,
+    parts: HashMap<moonlet_same::Id, parts::Part>,
     results: usize,
     done: HashSet<usize>,
     /// The exchanges by the numbers of the calls that did them.
@@ -158,6 +162,10 @@ pub(crate) struct Run<'a> {
     /// Right if the results are.
     moved: Vec<Moved>,
     names: help::Names,
+    /// The places and texts of what is said of a line that made something else, and not only of where that shows.
+    causes: BTreeSet<(String, String)>,
+    /// Whether nothing was known to be wrong before the cells of the results were computed.
+    only_cells: bool,
     /// The results that rounding could hide a difference in. It is only said if that is why the answer is unclear.
     hidden: Vec<Finding>,
     /// What is no mistake, but good to know of the results.
@@ -172,8 +180,8 @@ pub(crate) struct Run<'a> {
 
 impl<'a> Run<'a> {
     pub(crate) fn new(program: &'a Program, logs: Vec<Log>) -> Run<'a> {
-        let rank = |log| Rank { log, at: 0, states: HashMap::new(), nodes: HashMap::new(), memory: HashMap::new(), views: Views::default(), shared: HashMap::new(), started: vec![], works: HashMap::new(), met: HashMap::new(), inside: None, given: BTreeMap::new(), whole: BTreeMap::new(), received: BTreeSet::new(), handed: false, results: 0, done: HashSet::new(), did: BTreeMap::new() };
-        Run { program, ranks: logs.into_iter().map(rank).collect(), came: HashMap::new(), found: vec![], nodes: vec![], open: vec![], unclear: false, read_numbers: false, guessed: false, moved: vec![], names: help::Names::default(), hidden: vec![], notes: BTreeSet::new(), pending: vec![], instead: vec![], handed: vec![], calls: stands::Calls::default(), steps: steps::Steps::default() }
+        let rank = |log| Rank { log, at: 0, states: HashMap::new(), nodes: HashMap::new(), memory: HashMap::new(), views: Views::default(), shared: HashMap::new(), started: vec![], works: HashMap::new(), met: HashMap::new(), inside: None, given: BTreeMap::new(), whole: BTreeMap::new(), received: BTreeSet::new(), handed: false, makers: HashMap::new(), parts: HashMap::new(), results: 0, done: HashSet::new(), did: BTreeMap::new() };
+        Run { program, ranks: logs.into_iter().map(rank).collect(), came: HashMap::new(), found: vec![], nodes: vec![], open: vec![], unclear: false, read_numbers: false, guessed: false, moved: vec![], names: help::Names::default(), causes: BTreeSet::new(), only_cells: false, hidden: vec![], notes: BTreeSet::new(), pending: vec![], instead: vec![], handed: vec![], calls: stands::Calls::default(), steps: steps::Steps::default() }
     }
 
     pub(crate) fn answer(mut self) -> Result<Answer, Error> {
@@ -208,8 +216,7 @@ impl<'a> Run<'a> {
         notes.extend(inside);
         // equal cells make up for all but a fact, and without them it is not enough that the system has no such operation
         let least = if equal { Proof::Fact } else { Proof::Off };
-        // what is sure comes first
-        self.found.sort_by_key(|f| f.0 < least);
+        self.put_causes_first(least);
         let found = std::mem::take(&mut self.found).into_iter().map(|(proof, mut f)| {
             f.ranks.sort_unstable();
             f.sure = proof >= least;
@@ -219,7 +226,7 @@ impl<'a> Run<'a> {
         Ok(match found.first() {
             None if !conditions.is_empty() => Answer::MatchesIf(conditions, notes),
             None => Answer::Matches(notes),
-            Some(f) if f.sure => Answer::Different(found),
+            Some(_) if found.iter().any(|f| f.sure) => Answer::Different(found),
             Some(_) if equal => {
                 found.extend(conditions.into_iter().map(|c| Finding { sure: false, ranks: (0..self.ranks.len()).collect(), place: String::new(), text: format!("{c}, which was not compared"), help: None }));
                 Answer::LooksEqual(found)
@@ -247,6 +254,18 @@ impl<'a> Run<'a> {
         }
     }
 
+    /// `at` and `text` are what [`Lost::given_to`] or [`Lost::made_into`] make of `e`. What else comes of the same line of this rank is not said again.
+    fn say_cause(&mut self, proof: Proof, rank: usize, (at, text): (&str, &str), e: &Lost) {
+        let again = |(p, f): &(Proof, Finding)| *p == proof && f.place == at && f.ranks.contains(&rank) && f.text.strip_prefix(&e.why).is_some_and(|rest| rest.starts_with(". The "));
+        if at == e.place && self.found.iter().any(again) {
+            return;
+        }
+        if !at.is_empty() && at == e.place {
+            self.causes.insert((at.into(), text.into()));
+        }
+        self.say_of_value(proof, rank, at, text);
+    }
+
     /// Inputs of the system that this rank does not name.
     fn missing(&self, r: usize) -> impl Iterator<Item = &String> {
         let has = move |n: &str| self.ranks[r].given.contains_key(n) || self.ranks[r].received.contains(n);
@@ -271,8 +290,9 @@ impl<'a> Run<'a> {
             return false;
         }
         let open = std::mem::take(&mut self.open);
+        self.only_cells = self.found.iter().all(|f| f.0 < Proof::Off);
         let cells = Replay::compared(self.program, &self.nodes, &open);
-        let shown = if self.found.iter().any(|f| f.0 >= Proof::Off) { "it shows in the result: " } else { "" };
+        let shown = if self.only_cells { "" } else { "it shows in the result: " };
         for (o, c) in open.iter().zip(&cells) {
             if let Verdict::Different(text) = c {
                 self.say(true, o.rank, &o.place, format!("{shown}{text}"));
@@ -542,6 +562,7 @@ impl<'a> Run<'a> {
             self.written_before_waited(r, call, &written);
         }
         self.uses(r, &operands, &results);
+        operands.iter().for_each(|t| self.ranks[r].reads_part(call, t));
         let (call_, reads) = (Rc::new(call.clone()), Rc::new(reads));
         let all: Rc<Vec<Rc<Tensor>>> = Rc::new(outs.iter().map(|o| o.0.clone()).collect());
         for (which, ((t, _), known)) in outs.iter().zip(results).enumerate() {
@@ -566,6 +587,9 @@ impl<'a> Run<'a> {
                 rank.put(t, state);
                 node.and_then(|n| rank.nodes.insert(t.id, n));
             }
+            let rank = &mut self.ranks[r];
+            rank.makes_part(t, &call.place);
+            rank.makers.insert(t.id, call.place.clone());
         }
         let rank = &mut self.ranks[r];
         for t in written.iter().filter(|t| outs.iter().all(|(o, _)| o.id != t.id)) {

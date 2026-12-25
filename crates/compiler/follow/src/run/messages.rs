@@ -13,7 +13,7 @@
 
 use std::collections::HashMap;
 use crate::cells::number::elem;
-use crate::compute::{Known, Lost};
+use crate::compute::{Known, Lost, Proof};
 use crate::log::{Event, Tensor};
 use crate::piece::Piece;
 use crate::replay::Node;
@@ -111,7 +111,8 @@ impl Run<'_> {
             Err(e) => {
                 // a program can pack its values in another way for the way between the ranks
                 if !e.told {
-                    self.say_of_value(false, from.0, &place, format!("send of something else than the plan has: {}", e.because(&place)));
+                    let (at, text) = e.given_to("send", &place, None);
+                    self.say_cause(Proof::Open, from.0, (&at, &text), &e);
                 }
                 return Err(told(false));
             }

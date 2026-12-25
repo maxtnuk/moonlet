@@ -37,14 +37,14 @@ $ cp crates/frontend/python/examples/pytorch_module.py .
 $ cp crates/frontend/python/examples/missing_sum.py .
 $ python missing_sum.py
 different
-  rank 0 1, distributed.py:34: the result is mlp.p, before the ranks added up their parts
-  rank 0 1: never does nvswitch:ar1: all_reduce of mlp.p
+  rank 0 1, distributed.py:19: mlp.p is only this rank's part of a sum, and distributed.py:34 uses it before an all_reduce adds up the parts. The run never does that one, nvswitch:ar1 in the plan
+  help: add up what distributed.py:19 makes with an all_reduce over the ranks [0, 1], before distributed.py:34 uses it
 matches
 ```
 
 - **`rank 0 1`** are the two processes. Both have the mistake.
-- **`distributed.py:34`** is the line of the program that calls `mlp`, whose result this is.
-- **`mlp.p`** is a part of the sum `mlp`.
+- **`distributed.py:19`** makes `mlp.p`, a part of the sum `mlp`. The `all_reduce` belongs after this line, as the `help` says.
+- **`distributed.py:34`** calls `mlp`, and takes this part for the whole result.
 - **`nvswitch:ar1`** is a step of the plan: the first `all_reduce` over the link `nvswitch`. No rank did it.
 
 ## Why the plan has it

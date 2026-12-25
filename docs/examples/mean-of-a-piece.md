@@ -27,7 +27,7 @@ plan = compile(Placement(model, chips, {"chip": "vocab"}))
 $ cp -r examples/pytorch-bugs/mean my-mean && cd my-mean
 $ python plan.py logs/wrong
 different
-  rank 0 1, record.py:25: the result is not mean: scale of sum.p by=0.3333333333333333, and by=0.16666666666666666 in the plan (layer.py:7)
+  rank 0 1, layer.py:7: scale of sum.p by=0.3333333333333333, and by=0.16666666666666666 in the plan. The result mean at record.py:25 comes from this
   rank 0 1: never does nvlink:ar1: all_reduce of sum.p
 ```
 

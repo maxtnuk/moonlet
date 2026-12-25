@@ -42,6 +42,7 @@ impl Call {
 impl<'a> Run<'a> {
     pub(super) fn begin(&mut self, r: usize, Begun { work, call, group, reduce, strides }: Begun) {
         let rank = &mut self.ranks[r];
+        call.args.iter().flat_map(|(_, a)| a.tensors()).for_each(|(t, _)| rank.sends_part(t));
         let k = rank.started.len();
         let number = rank.met.get(&group).copied().unwrap_or(0);
         let mut s = Started { work, group: group.clone(), number, reduce, strides, moves: None, sent: None, spread: None, root: None, scatter: None, given: Err(Lost::new(false, "", &call.place)), step: None, node: None, targets: vec![], made: None, nodes: vec![], waited: false, single: false, asked: None, call };
@@ -225,7 +226,7 @@ impl<'a> Run<'a> {
         let twice = added.as_ref().map(|a| format!("adds {} {} times", a.name, calls.len()));
         for (r, place, e) in all.into_iter().filter(|x| !x.2.told) {
             let (at, text) = e.given_to(moves.name(), &place, twice.as_deref());
-            self.say_of_value(if by_one && e.adds.is_some() { Proof::Missing } else { e.proof }, r, &at, text.clone());
+            self.say_cause(if by_one && e.adds.is_some() { Proof::Missing } else { e.proof }, r, (&at, &text), &e);
             if let Some(a) = added.as_ref().filter(|a| a.later && !place.is_empty()) {
                 self.repair(&text, &format!("add {} after the {} in {place}", a.name, moves.name()));
             }

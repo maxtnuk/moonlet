@@ -70,10 +70,13 @@ def test_whole_inputs_in_memory(logs, given, kind, ranks, plan, whole):
 
 
 def test_where_a_run_is_different(plan):
-    first, second = plan.follow(str(LLAMA / "logs/no-reduce")).problems
-    assert (first.ranks, first.place) == ((0, 1), Place("distributed.py", 34, 0, 0, ""))
-    assert (second.ranks, second.place) == ((0, 1), None)
-    assert str(first) == "rank 0 1, distributed.py:34: the result is mlp.p, before the ranks added up their parts"
+    answer = plan.follow(str(LLAMA / "logs/no-reduce"))
+    (missing,) = answer.problems
+    assert (missing.ranks, missing.place) == ((0, 1), Place("distributed.py", 19, 0, 0, ""))
+    assert str(missing).startswith("rank 0 1, distributed.py:19: mlp.p is only this rank's part of a sum, and distributed.py:34 uses it")
+    assert answer.help == (
+        "add up what distributed.py:19 makes with an all_reduce over the ranks [0, 1], before distributed.py:34 uses it",
+    )
 
 
 def test_the_names_of_the_model(tmp_path):

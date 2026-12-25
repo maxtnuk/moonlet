@@ -44,7 +44,7 @@
 //!
 //! let wrong = [log(0, "%1, %2"), log(1, "%2, %1")];
 //! let Answer::Different(found) = follow(&system, &wrong, &known).unwrap() else { panic!() };
-//! assert_eq!(found[0].to_string(), "rank 1, f.py:5: the result is not y: the pieces of x are joined in the order [1, 0] (f.py:4)");
+//! assert_eq!(found[0].to_string(), "rank 1, f.py:4: the pieces of x are joined in the order [1, 0]. The result y at f.py:5 comes from this");
 //! ```
 
 mod cells;

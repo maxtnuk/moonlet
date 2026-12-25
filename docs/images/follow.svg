@@ -78,8 +78,8 @@
   <!-- the answer -->
   <rect x="8" y="442" width="384" height="110" rx="8" fill="#ffffff" stroke="#b4560a" stroke-width="1.8"/>
   <text x="20" y="464" class="m b" style="fill: #b4560a">different</text>
-  <text x="20" y="484" class="m">distributed.py:34: the result is mlp.p,</text>
-  <text x="20" y="500" class="m">before the ranks added up their parts</text>
-  <text x="20" y="522" class="m">rank 0 1: never does nvswitch:ar1:</text>
-  <text x="20" y="538" class="m">all_reduce of mlp.p</text>
+  <text x="20" y="484" class="m">distributed.py:19: mlp.p is only this</text>
+  <text x="20" y="500" class="m">rank's part of a sum</text>
+  <text x="20" y="522" class="m">The run never does that one,</text>
+  <text x="20" y="538" class="m">nvswitch:ar1 in the plan</text>
 </svg>

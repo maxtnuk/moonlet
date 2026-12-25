@@ -38,12 +38,12 @@ plan = compile(Placement(model, chips, {"chip": "f", "w ->": "whole"}))
 $ cp -r examples/pytorch-bugs/order my-order && cd my-order
 $ python plan.py logs/wrong
 different
-  rank 0 1, record.py:25: the result is layer with its cells in another order
+  rank 0 1, layer.py:19: the result at record.py:25 is layer with its cells in another order
 $ python plan.py logs/fixed
 matches
 ```
 
-**The reason is right, and the line is not that of the mistake.** Each operation is one that the plan could have, and only the result shows that the cells stand elsewhere. So `record.py:25`, where the layer is called, is named, and not the `movedim`. To find it, look at what is done around the exchange.
+**The reason is right, and the line is not that of the mistake.** Each operation is one that the plan could have, and only the result shows that the cells stand elsewhere. So `layer.py:19` is named, the last line that made the result, and not the `movedim` before it. To find it, look at what is done around the exchange.
 
 ## What the plan does
 
