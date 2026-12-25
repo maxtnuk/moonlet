@@ -1,0 +1,65 @@
+name: An unclear answer
+description: "`unclear` or `looks equal`, and you expected `matches` or `different`"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The reason is below the answer, and is often a step that Moonlet does not know yet. `docs/pytorch/unclear.md` has the usual ones, with what to do.
+  - type: markdown
+    attributes:
+      value: |
+        **An issue is public. Look at the files before you attach them.** They are text, besides the `.npy` files.
+
+        | File | What is in it |
+        |---|---|
+        | `rank0.log`, … | names of your Python files, functions, modules and weights, line numbers, shapes, single numbers such as a scale, and the text of an error, which can have folders in it |
+        | `rank0.<input>.npy`, … | **the numbers of your weights and inputs.** `Log(…, cells=True)` writes them |
+        | the plan | names and sizes of your model, and how it is divided |
+        | the answer | the same names, and sometimes single numbers of a weight |
+
+        So leave out all `.npy` files, or record again with small random weights. Best is a small layer that does the same and that you may show.
+  - type: textarea
+    id: answer
+    attributes:
+      label: The answer
+      description: All that `print(plan.follow(…))` or `moonlet follow` wrote.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: step
+    attributes:
+      label: The step that is not known
+      description: The lines of your program at the place that the answer names, and what they compute.
+      render: python
+    validations:
+      required: true
+  - type: textarea
+    id: plan
+    attributes:
+      label: The model and the plan
+      description: The Python file with the model, the devices and the placement. Or attach the file that `plan.save("plan.system.moonlet")` writes.
+      render: python
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: The logs
+      description: Put the `.log` files of all ranks into a zip file and drop it here. No `.npy` files, unless their numbers may be public.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Of Moonlet (or the commit), Python and PyTorch, and the backend, such as gloo or nccl.
+    validations:
+      required: true
+  - type: checkboxes
+    id: looked
+    attributes:
+      label: Before you send it
+      options:
+        - label: I looked at what I attach, and all of it may be public.
+          required: true
