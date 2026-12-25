@@ -39,6 +39,7 @@
     - [A mean of only one piece](examples/mean-of-a-piece.md)
     - [A sum over the wrong group](examples/wrong-group.md)
     - [Pieces in another order](examples/pieces-in-another-order.md)
+    - [A bias added twice in LitGPT](examples/bias-in-litgpt.md)
 
 # Advanced
 - [The files behind a plan](files.md)
