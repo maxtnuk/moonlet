@@ -121,7 +121,7 @@ impl<'a, 'l> Walk<'a, 'l> {
     }
 
     fn bad(&self, s: Step, detail: String) -> Box<SystemFinding> {
-        Box::new(SystemFinding { rule: Rule::ME4, line: self.start + s.line, at: Some(s.text.at()), detail })
+        Box::new(SystemFinding { rule: Rule::ME4, line: self.start + s.line, at: Some(s.text.at()), detail, help: None })
     }
 
     /// With these splits of its axes. If the topology has no `memory` lines, all values are in

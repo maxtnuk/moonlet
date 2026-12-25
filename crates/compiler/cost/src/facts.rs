@@ -364,7 +364,8 @@ mod tests {
                 "  split chip = chip.a:3 × chip.b:2
   chip:ld1: load x ← ext → x : {{t:12{split}}} f64{rest}
   chip:e1: sumsq x[t{split}] over=t → s.p : {{}} f64 {sum}  after(chip:ld1)
-  nvlink:ar1: all_reduce s.p group=chip op=sum order={} → s : {{}} f64 {out}  after(chip:e1)",
+  nvlink:ar1: all_reduce s.p group={} op=sum order={} → s : {{}} f64 {out}  after(chip:e1)",
+                if sum.contains('^') { &sum[1..7] } else { "chip" },
                 moonlet::ReduceOrder::up(devices)
             ),
         );

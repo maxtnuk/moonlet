@@ -356,10 +356,32 @@ pub struct OperandAxis {
 /// The group that `group=` names.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReduceGroup {
-    /// `chip`: the whole level.
-    Level(Name),
+    /// `chip`, or `chip.a·chip.c` if the devices of a group differ only in these digits of it, the outermost first. Without `parts`, it is
+    /// the whole level.
+    Level { level: Name, parts: Vec<Part> },
     /// `chip[{0 1}{2 3}]`: one stage within a level, as groups of device numbers of that level.
     Stage { level: Name, sets: Vec<Vec<usize>> },
+}
+
+impl ReduceGroup {
+    /// For devices that differ in `digits`, all of one level. `count` is how many digits the `split` line gives this level, and 0 without one.
+    pub fn over(level: &Name, digits: &[Digit], count: usize) -> ReduceGroup {
+        let mut parts: Vec<Part> = digits.iter().filter_map(|d| d.part).collect();
+        parts.sort_unstable();
+        parts.dedup();
+        if parts.len() == count || parts.len() < digits.len() {
+            parts.clear();
+        }
+        ReduceGroup::Level { level: level.clone(), parts }
+    }
+
+    /// Those that the text names. A stage names the level.
+    pub fn digits(&self) -> Vec<Digit> {
+        match self {
+            ReduceGroup::Level { level, parts } if !parts.is_empty() => parts.iter().map(|p| Digit { level: level.clone(), part: Some(*p) }).collect(),
+            ReduceGroup::Level { level, .. } | ReduceGroup::Stage { level, .. } => vec![Digit::whole(level)],
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -488,6 +510,20 @@ mod tests {
         let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:lp1: {head}\n    chip:e1: position axis=h → y : {{h:4}} i32 ^\n    yield y\n  return p\n");
         let s = crate::System::parse("t", &text).unwrap();
         s.program.instrs[0].instr.carried().iter().map(|v| format!("{} : {}", v.name, v.ty)).collect()
+    }
+
+    /// Of a level with `count` digits; 0 is one without a `split` line.
+    #[test_case("chip", 0 => "chip"; "a level that is not divided")]
+    #[test_case("chip", 2 => "chip"; "all of a level")]
+    #[test_case("chip.b", 2 => "chip.b"; "one of two")]
+    #[test_case("chip.b·chip.a", 2 => "chip"; "both of two")]
+    #[test_case("chip.c·chip.a", 3 => "chip.a·chip.c"; "in the order of the level")]
+    fn how_a_group_is_named(digits: &str, count: usize) -> String {
+        let digits: Vec<Digit> = digits.split('·').map(|d| match d.split_once('.') {
+            Some((level, part)) => Digit { level: Name::new(level).unwrap(), part: Part::new(usize::from(part.as_bytes()[0] - b'a')) },
+            None => Digit::whole(&Name::new(d).unwrap()),
+        }).collect();
+        ReduceGroup::over(&Name::new("chip").unwrap(), &digits, count).to_string()
     }
 
     /// With padding, and without.

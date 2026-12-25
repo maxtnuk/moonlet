@@ -231,6 +231,24 @@ def test_a_broken_rule(change, line, marked, says, plan):
         assert first.place.text[first.place.column - 1 : first.place.end - 1] == marked
 
 
+def test_a_broken_rule_says_what_to_write():
+    text = """topology
+  level chip device
+  level node = chip × 4  nvswitch
+
+program
+  split chip = chip.a:2 × chip.b:2
+  chip:ld1: load x ← ext → x : {t:8/chip.a} f64 ^chip.b
+  nvswitch:ag1: all_gather x group=chip axis=t order=[0 1] → y : {t:8} f64 ^  after(chip:ld1)
+  return y
+"""
+    with pytest.raises(ModelError) as e:
+        Plan.of(text)
+    (problem,) = e.value.problems
+    assert problem.message.startswith("L12: ") and problem.help == ("write group=chip.a",)
+    assert Plan.of(text.replace("group=chip ", "group=chip.a ")).text
+
+
 # the same as a model
 
 

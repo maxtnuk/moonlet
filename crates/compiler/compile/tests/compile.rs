@@ -421,7 +421,7 @@ fn a_faster_link_and_a_sum_over_a_part_of_a_level() {
     let (mut cx, model) = four_chips(PRODUCT, "  chip: (h:2 · t)\n");
     cx.topology = topology("level chip device\nlevel node = chip × 8  pcie bw=64\nedge chip[0] — chip[1]  nvlink bw=900\n");
     let done = Pipeline::standard().run(&cx, model, None).unwrap_or_else(|e| panic!("{e}"));
-    assert!(done.ir.to_string().contains("all_reduce f.p group=chip op=sum") && done.warnings.is_empty(), "{:?} {}", done.warnings, done.ir);
+    assert!(done.ir.to_string().contains("all_reduce f.p group=chip.a op=sum") && done.warnings.is_empty(), "{:?} {}", done.warnings, done.ir);
 }
 
 /// And here because of what the model does with a divided axis.

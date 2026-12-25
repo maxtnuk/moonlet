@@ -7,7 +7,7 @@ use crate::ops::{Attr, AttrDef, AttrKind, Def, Instructions, Kind, Op, OpDef, FR
 use crate::ir::order::{Addend, ReduceOrder};
 use crate::rule::Rule;
 use crate::system::Placed;
-use crate::types::{Bound, Carry, Cond, FileAxis, Hop, Instr, Layer, Name, Operand, Range, ReduceGroup, ReduceOp, Rounds, Value};
+use crate::types::{Bound, Carry, Cond, FileAxis, Hop, Instr, Layer, Name, Operand, Part, Range, ReduceGroup, ReduceOp, Rounds, Value};
 use std::sync::Arc;
 use winnow::seq;
 use winnow::combinator::{alt, cut_err, delimited, opt, preceded, repeat, terminated};
@@ -127,7 +127,7 @@ fn attr(a: &AttrDef, i: &mut &str) -> Res<Attr> {
         AttrKind::Flatten => (list(",", axis_name), text("→"), axis_name).map(|(from, _, to)| Attr::Flatten { from, to }).parse_next(i),
         AttrKind::Cut => (axis_name, text("→"), axis_name, text(":"), num).map(|(from, _, to, _, size)| Attr::Cut { from, to, size }).parse_next(i),
         AttrKind::Join => (list(",", axis_name), text("→"), axis_name).map(|(from, _, to)| Attr::Join { from, to }).parse_next(i),
-        AttrKind::Level => name(a.key).map(|l| Attr::Group(ReduceGroup::Level(l))).parse_next(i),
+        AttrKind::Level => level_group(a.key, i).map(Attr::Group),
         AttrKind::LevelOrStage => level_or_stage(a.key, i).map(Attr::Group),
         AttrKind::Order => delimited(text("["), list(" ", num), text("]")).map(Attr::Order).parse_next(i),
         AttrKind::ReduceOp => reduce_op(i).map(Attr::ReduceOp),
@@ -192,13 +192,32 @@ fn reduce_order(i: &mut &str) -> Res<ReduceOrder> {
     ReduceOrder::of(all).map_or_else(|| not(at, Rule::F1, "an empty list".to_string()), Ok)
 }
 
+/// `chip`, `chip.a` or `chip.a·chip.c`.
+fn level_group(key: &'static str, i: &mut &str) -> Res<ReduceGroup> {
+    let at = *i;
+    name(key).parse_next(&mut &**i)?;
+    let digits = list("·", digit).parse_next(i)?;
+    let level = &digits[0].level;
+    let parts: Vec<Part> = digits.iter().filter_map(|d| d.part).collect();
+    let fits = digits.iter().all(|d| d.level == *level) && (digits.len() == 1 || parts.len() == digits.len());
+    if !fits || parts.windows(2).any(|p| p[0] >= p[1]) {
+        return not(at, Rule::F1, format!("{key} must name one level, or digits of one level, the outermost first, each once"));
+    }
+    Ok(ReduceGroup::Level { level: level.clone(), parts })
+}
+
 fn level_or_stage(key: &'static str, i: &mut &str) -> Res<ReduceGroup> {
-    let level = name(key).parse_next(i)?;
+    let group = level_group(key, i)?;
+    let ReduceGroup::Level { level, parts } = &group else { return Ok(group) };
+    if !parts.is_empty() {
+        return Ok(group);
+    }
+    let level = level.clone();
     let at = *i;
     let set = delimited("{", cut_err(list(" ", num)), cut_err(text("}")));
     let sets: Option<Vec<_>> = after("[", repeat(0.., set)).parse_next(i)?;
     match sets {
-        None => Ok(ReduceGroup::Level(level)),
+        None => Ok(group),
         Some(sets) if sets.is_empty() => not(at, Rule::F1, format!("{key}={level}[…] has no groups")),
         Some(sets) => text("]").value(ReduceGroup::Stage { level, sets }).parse_next(i),
     }

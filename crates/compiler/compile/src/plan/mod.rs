@@ -11,7 +11,7 @@ use crate::placement::LevelRef;
 use crate::plan::results::NEW;
 use crate::plan::shape::{Extent, Shape};
 use crate::plan::table::{AxisId, DigitId, FunctionId, LevelId, Table, ValueId};
-use moonlet::{dtype::Elem, Axis, Digit, Mark, MarkKind, Name, Part, Placement as Tail, Size, Split, Type, ValueName};
+use moonlet::{dtype::Elem, Axis, Digit, Mark, MarkKind, Name, Part, Placement as Tail, ReduceGroup, Size, Split, Type, ValueName};
 use moonlet_logical::Pos;
 use std::collections::BTreeMap;
 use std::fmt::{self, Display, Formatter};
@@ -299,6 +299,13 @@ impl Plan {
     pub(crate) fn names(&self, all: &[DigitId]) -> Vec<Digit> {
         let one = |d: &DigitInfo| Digit { level: self.levels[d.level].name.clone(), part: d.part };
         all.iter().map(|d| one(&self.digits[*d])).collect()
+    }
+
+    /// How a line names the devices of a level that differ in those of the `digits` that are of this level.
+    pub(crate) fn reduce_group(&self, level: LevelId, digits: &[DigitId]) -> ReduceGroup {
+        let here: Vec<DigitId> = digits.iter().copied().filter(|d| self.digits[*d].level == level).collect();
+        let count = self.digits.iter().filter(|d| d.level == level && d.part.is_some()).count();
+        ReduceGroup::over(&self.levels[level].name, &self.names(&here), count)
     }
 
     /// A mistake here is a mistake of this crate.

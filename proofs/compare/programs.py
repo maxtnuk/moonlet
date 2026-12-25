@@ -401,16 +401,23 @@ class Program:
         split = lambda ds: "/" + (ds[0] if len(ds) == 1 else "(" + "·".join(ds) + ")") if ds else ""
         return ", ".join(a + f":{self.size[a]}" * sizes + split(ds) for a, ds in axes)
 
+    def named(self, level, digits):
+        """What `group=` says of devices that differ in these digits (L12)."""
+        names = [d for d, _ in self.levels[level] if d in digits]
+        return "·".join(names) if 0 < len(names) < len(self.levels[level]) else level
+
     def instruction(self, l, types):
         """The part of a line before the arrow."""
         if l.op == "load":
             return f"load {l.outs[0][0]} ← ext"
         order = lambda ns: "[" + " ".join(map(str, ns)) + "]"
         if l.op == "all_reduce":
-            n = self.prod(self.of(types[l.args[0][0]][1], l.group))
-            return f"all_reduce {l.args[0][0]} group={l.group} op=sum order={order(range(n)) if n > 1 else 'any'}"
+            here = self.of(types[l.args[0][0]][1], l.group)
+            n = self.prod(here)
+            return f"all_reduce {l.args[0][0]} group={self.named(l.group, here)} op=sum order={order(range(n)) if n > 1 else 'any'}"
         if l.op == "all_gather":
-            return f"all_gather {l.args[0][0]} group={l.group} axis={l.axis} order={order(l.order)}"
+            here = self.of(dict(types[l.args[0][0]][0]).get(l.axis, []), l.group)
+            return f"all_gather {l.args[0][0]} group={self.named(l.group, here)} axis={l.axis} order={order(l.order)}"
         d = l.define
         old = [k for k in l.names if k not in d.new.values()]
         attrs = [f"{k}={','.join(l.names[k])}" for k in old] + [f"{k}={a}:{self.size[a]}" for k in d.new.values() for a in l.names[k]]
