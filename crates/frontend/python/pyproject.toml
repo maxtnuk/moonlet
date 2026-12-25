@@ -6,13 +6,15 @@ build-backend = "maturin"
 name = "moonlet"
 description = "Write a model as Python functions over named axes, and get a logical program for Moonlet"
 readme = "README.md"
-requires-python = ">=3.14"
+requires-python = ">=3.12"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 dependencies = []
 # from Cargo.toml
 dynamic = ["version"]
 classifiers = [
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: 3.14",
   "Programming Language :: Python :: 3.15",
   "Programming Language :: Rust",
@@ -41,6 +43,27 @@ pythonpath = ["examples"]
 
 [tool.ruff]
 line-length = 140
+# requires-python is older, for the modules below
+target-version = "py314"
+
+# PyTorch programs run with older versions of Python, and these modules write their logs and compare them. All others are for models, and
+# need 3.14. tests/test_old_python.py reads this list
+[tool.ruff.per-file-target-version]
+"src/moonlet/errors.py" = "py312"
+"src/moonlet/_given.py" = "py312"
+"src/moonlet/_log_names.py" = "py312"
+"src/moonlet/running.py" = "py312"
+"src/moonlet/dtypes.py" = "py312"
+"src/moonlet/_measure.py" = "py312"
+"src/moonlet/_measure_torch.py" = "py312"
+"src/moonlet/_hardware.py" = "py312"
+"src/moonlet/view.py" = "py312"
+"src/moonlet/model.py" = "py312"
+"src/moonlet/__init__.py" = "py312"
+"src/moonlet/_new_python.py" = "py312"
+"src/moonlet/_text/*.py" = "py312"
+"src/moonlet/torch/*.py" = "py312"
+"tests/conftest.py" = "py312"
 
 [tool.ruff.lint]
 # imports are statements at the top of a file, so that everyone can see what a module needs
@@ -55,6 +78,9 @@ extend-select = ["PLC0415", "TID251"]
 # models with mistakes, and other strange ones
 "tests/test_*.py" = ["B", "E702", "F811", "F821", "F823", "F841", "PLR1704", "RUF059", "S102"]
 "examples/mistakes.py" = ["F821", "F841"]
+
+[tool.ty.environment]
+python-version = "3.14"
 
 [tool.ty.rules]
 # a shape such as {tok, hidden} is a set, which is no type

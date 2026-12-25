@@ -1,5 +1,7 @@
 """Finished text, and where it came from."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 
 from ..errors import Place

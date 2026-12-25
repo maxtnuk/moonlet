@@ -1,6 +1,6 @@
 # Install Moonlet
 
-Moonlet is not on PyPI or crates.io, so it is installed from a copy of the repository. You need Python 3.14 or newer and [Rust](https://rustup.rs) 1.100 or newer; `rustup` gets the right version by itself.
+Moonlet is not on PyPI or crates.io, so it is installed from a copy of the repository. You need Python 3.14 or newer, or 3.12 [only for logs of PyTorch programs](pytorch/record.md#what-you-need), and [Rust](https://rustup.rs) 1.100 or newer; `rustup` gets the right version by itself.
 
 In the folder of the repository:
 
@@ -32,7 +32,7 @@ Without installing, write `cargo run -q --bin moonlet --` in place of `moonlet`.
 
 | You want to | Install | It also needs |
 |---|---|---|
-| [record a PyTorch program](pytorch.md) | PyTorch 2.14 to 2.16 | the package from above |
+| [record a PyTorch program](pytorch.md) | PyTorch 2.14 to 2.16 | the package from above, with Python 3.12 or newer |
 | [estimate times](cost.md) for other hardware | `cargo install --locked --path crates/compiler/cost` | |
 | read these pages as a book, with plans that one can play | `cargo install mdbook`, then `mdbook build --open` | Python 3.14, NumPy and the Python package; it compiles `moonlet` first |
 

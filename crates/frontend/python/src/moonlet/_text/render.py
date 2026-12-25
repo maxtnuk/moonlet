@@ -1,5 +1,7 @@
 """From components to lines: the only place that knows about indents, widths and empty lines."""
 
+from __future__ import annotations
+
 from collections.abc import Iterator
 
 from .components import Axis, Block, Call, Document, End, Hanging, Mark, Renamed, Rows, Section, Text, concat, join, pieces

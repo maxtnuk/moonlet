@@ -3,7 +3,7 @@
 import os
 from dataclasses import dataclass, field
 
-from . import _native
+from . import _native, _new_python  # noqa: F401
 from ._hardware import Hardware, given
 from ._text import Plan
 

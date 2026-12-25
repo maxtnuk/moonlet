@@ -14,8 +14,22 @@
 
 The functions of a model are never run. `build` reads their source and evaluates it, so functions, names and loops over
 layers are still there in the text that comes out.
+
+Models need Python 3.14. `moonlet.torch`, `Plan.of`, `Plan.follow` and `moonlet.view.show` also work with 3.12 and 3.13, where PyTorch may run.
 """
 
-from . import cost, dtypes, errors, layers, model, ops, placement, running, topology, view, weights
+import sys as _sys
+
+from . import dtypes, errors, model, running, view
+
+if _sys.version_info >= (3, 14):
+    from . import cost, layers, ops, placement, topology, weights
+else:
+
+    def __getattr__(name):
+        if name in __all__:
+            raise AttributeError(f"moonlet.{name}: {errors.needs_new_python()}")
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 __all__ = ["cost", "dtypes", "errors", "layers", "model", "ops", "placement", "running", "topology", "view", "weights"]

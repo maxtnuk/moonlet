@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from types import FunctionType
 from typing import Any, overload
 
+from . import _new_python  # noqa: F401
 from .dtypes import DType
 from .weights import Stack, Tensor, not_run
 

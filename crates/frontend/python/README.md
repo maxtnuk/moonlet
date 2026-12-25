@@ -8,11 +8,13 @@ Write a model as Python functions over named axes, and get a [logical program](.
 | check a program for `torch.distributed` | [Check a PyTorch layer, step by step](../../../docs/pytorch.md); its log is written by [`moonlet.torch`](#logs-of-a-pytorch-program) |
 | change the package | [Inside of the package](#inside-of-the-package) |
 
-Install it from this folder with `pip install .`. It needs Python 3.14 or newer. The checker inside is written in Rust, so installing from source also needs [Rust](https://rustup.rs) 1.100 or newer.
+Install it from this folder with `pip install .`. It needs Python 3.14 or newer; [the logs](#logs-of-a-pytorch-program) also work with 3.12 and 3.13. The checker inside is written in Rust, so installing from source also needs [Rust](https://rustup.rs) 1.100 or newer.
 
 ## Logs of a PyTorch program
 
 `moonlet.torch` writes down what a program for `torch.distributed` does, for `Plan.follow`: [Record a run](../../../docs/pytorch/record.md). It needs PyTorch 2.14 to 2.16. `Hardware.measure` of `moonlet.cost` needs any PyTorch with a GPU. The rest of the package needs none, and `import moonlet` does not import this module.
+
+Programs run with the Python that they have, so `moonlet.torch`, `Plan.of`, `Plan.follow` and `moonlet.view.show` work from Python 3.12 on. Everything for models says that it needs 3.14. The modules for both are listed in `pyproject.toml`, under `per-file-target-version`; they begin with `from __future__ import annotations`, import nothing else of the package, and have no newer syntax. `tests/test_old_python.py` looks at that. Before 3.14, `pytest` runs only the tests of these modules.
 
 ## Inside of the package
 
@@ -64,6 +66,7 @@ Inside of `src/moonlet`, each part only imports those above it:
 | Part | What it does |
 |---|---|
 | `errors.py` | what a user is told about a mistake, with the place in the Python file |
+| `_new_python.py` | says that Python is too old, for each module that needs 3.14 |
 | `running.py` | the devices that `Plan.start` starts, and the values that go there and back |
 | `topology.py`, `_given.py` | the devices as a value; where a part of a text was written |
 | `weights.py`, `ops.py`, `layers.py` | what models are written with; nothing in them runs |

@@ -30,7 +30,7 @@ KNOWN = {
 # moonlet.torch of the repository, without the compiled part that `import moonlet` needs
 sys.modules["moonlet"] = package = types.ModuleType("moonlet")
 package.__path__ = [str(Path(__file__).resolve().parents[4] / "crates/frontend/python/src/moonlet")]
-if sys.version_info >= (3, 14):  # as the package needs
+if sys.version_info >= (3, 14):  # as the scripts of the skill need
     from moonlet.torch import Log
 
 
@@ -56,7 +56,7 @@ def follow(f, name, text, folder):
 
 def main():
     if sys.version_info < (3, 14):
-        print("not run, moonlet.torch needs Python 3.14")
+        print("not run, the scripts of the skill need Python 3.14")
         return 1 if "CI" in os.environ else 0
     known = {name: answer for answer, names in KNOWN.items() for name in names.split()}
     changed, count = 0, 0

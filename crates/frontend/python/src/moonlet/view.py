@@ -1,5 +1,7 @@
 """Pages for a browser: several plans next to each other, or a run of a PyTorch program. A single plan has `Plan.show`."""
 
+from __future__ import annotations
+
 import os
 from collections.abc import Mapping
 

@@ -1,5 +1,7 @@
 """The text of a topology or a placement, and where a part of it was written: in a file, or in the arguments of a call."""
 
+from __future__ import annotations
+
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -47,7 +49,8 @@ class Given:
         """A `Path` is a file, a `str` is the text itself."""
         if not isinstance(what, str):
             # line ends stay as they are, as in the command
-            return Given(Path(what).read_text(encoding="utf-8", newline=""), os.fspath(what))
+            with open(what, encoding="utf-8", newline="") as f:
+                return Given(f.read(), os.fspath(what))
         if "\n" not in what and what.endswith(".moonlet"):
             raise TypeError(f"the {name} is the name of a file, but a str has to be the text itself. For the file, write Path({what!r})")
         return Given(what, f"<{name}>")

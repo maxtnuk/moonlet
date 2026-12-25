@@ -1,5 +1,7 @@
 """Which PyTorch this works with."""
 
+from __future__ import annotations
+
 try:
     import torch
 except ModuleNotFoundError as e:

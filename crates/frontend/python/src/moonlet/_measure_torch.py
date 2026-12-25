@@ -1,5 +1,7 @@
 """Runs single operations on a GPU with PyTorch and takes the time, for `Hardware.measure`. Only random numbers are computed with."""
 
+from __future__ import annotations
+
 import time
 from collections.abc import Callable
 from statistics import median

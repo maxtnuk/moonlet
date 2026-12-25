@@ -1,5 +1,7 @@
 """What a comparison says of a plan."""
 
+from __future__ import annotations
+
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Literal

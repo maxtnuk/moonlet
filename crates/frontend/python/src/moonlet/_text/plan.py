@@ -1,5 +1,7 @@
 """A compiled model, and the texts besides the model that it is made from."""
 
+from __future__ import annotations
+
 import os
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field, replace

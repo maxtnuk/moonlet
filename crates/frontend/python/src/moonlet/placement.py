@@ -5,7 +5,7 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
-from . import _native
+from . import _native, _new_python  # noqa: F401
 from ._given import Entry, Given, one_line
 from ._text import Gathered, Model, Plan
 from .errors import ModelError, near

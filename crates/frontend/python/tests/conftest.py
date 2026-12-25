@@ -11,6 +11,11 @@ from helpers import with_comments
 
 ROOT = Path(__file__).parents[4]
 
+# all others have models
+OLD_PYTHON = ("test_log_names.py", "test_old_python.py", "test_shards.py", "test_torch.py", "test_torch_ops.py")
+if sys.version_info < (3, 14):
+    collect_ignore = [p.name for p in Path(__file__).parent.glob("test_*.py") if p.name not in OLD_PYTHON]
+
 
 def pytest_addoption(parser):
     parser.addoption("--write", action="store_true", help="write the comments under the mistakes again; read them before a commit")

@@ -5,6 +5,8 @@
 says that `layers.7.mlp.up_proj.weight` is `layers_mlp_up@7`: a plan has an `@` before the number of a layer. This module needs no PyTorch.
 """
 
+from __future__ import annotations
+
 import re
 from collections.abc import Iterable, Mapping
 from typing import NamedTuple
