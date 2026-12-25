@@ -197,6 +197,11 @@ impl<'a> Filled<'a> {
             k += 1;
             self.random(id, k)
         };
+        if self.program.truths.contains(&id) {
+            // mostly 1 or mostly 0: a mask that hides all of a row gives no number
+            let many = self.round.is_multiple_of(2);
+            return Cells::new(shape, |_| (f64::from(next().is_multiple_of(4) != many), 0.0));
+        }
         if is_whole(&e.elem) {
             return Some(Cells::of(shape.to_vec(), self.whole(id, shape.iter().product()).into_iter().map(|n| (n as f64, 0.0)).collect()));
         }

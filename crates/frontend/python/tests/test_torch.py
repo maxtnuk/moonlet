@@ -189,8 +189,18 @@ def test_cells(tmp_path, dtype, kind, code):
 
 @with_torch
 def test_cells_that_cannot_be_written(tmp_path):
-    with log.Log(tmp_path, cells=True) as out, pytest.raises(TypeError, match=r"type torch\.bool cannot be written"):
-        out.input("a", torch.ones(2, dtype=torch.bool))
+    with log.Log(tmp_path, cells=True) as out, pytest.raises(TypeError, match=r"type torch\.int8 cannot be written"):
+        out.input("a", torch.ones(2, dtype=torch.int8))
+
+
+@with_torch
+def test_cells_of_a_mask(tmp_path):
+    with log.Log(tmp_path, cells=True) as out:
+        out.input("a", torch.tensor([True, False, True]))
+    file = (tmp_path / "rank0.a.npy").read_bytes()
+    start = 10 + int.from_bytes(file[8:10], "little")
+    assert eval(file[10:start])["descr"] == "<i4"
+    assert struct.unpack("<3i", file[start:]) == (1, 0, 1)
 
 
 if torch is not None:
@@ -417,7 +427,7 @@ def test_cells_are_those_that_are_read(tmp_path):
     model = Two()
     with torch.no_grad(), log.Log(tmp_path, model, cells=True):
         model.scale.data = torch.full((2,), 7.0)
-        model(torch.ones(4, 3), torch.ones(4, 2, dtype=torch.bool))
+        model(torch.ones(4, 3), torch.ones(4, 2, dtype=torch.int8))
     assert struct.unpack("<2f", (tmp_path / "rank0.scale.npy").read_bytes()[-8:]) == (7, 7)
     # no such type in NumPy files here, and the run goes on
     assert "more.0" in str(inputs(tmp_path)) and not (tmp_path / "rank0.more.0.npy").exists()

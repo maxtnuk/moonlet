@@ -67,6 +67,8 @@ pub(crate) fn put(elem: &str, v: f64) -> Option<f64> {
         "int16" => (-32768.0, 65536.0),
         "int8" => (-128.0, 256.0),
         "uint8" => (0.0, 256.0),
+        // `mask + mask` is no 2
+        "bool" => return Some(f64::from(v != 0.0)),
         _ => return Some(v),
     };
     // of larger ones an f64 does not have the last digit
@@ -107,6 +109,7 @@ mod tests {
     #[test_case("int8", -128.0, -129.0 => Some(127.0); "a small one with a sign")]
     #[test_case("int16", 32767.0, 32768.0 => Some(-32768.0); "a short one")]
     #[test_case("i32", 2147483647.0, 2147483648.0 => None; "a usual one")]
+    #[test_case("bool", 1.0, 2.0 => Some(1.0); "true and true")]
     #[test_case("f32", 0.5, 1e20 => Some(1e20); "no integers")]
     fn the_ends_of_a_type(elem: &str, last: f64, next: f64) -> Option<f64> {
         assert_eq!(put(elem, last), Some(last));

@@ -116,6 +116,8 @@ pub(crate) struct Program {
     pub(crate) functions: BTreeSet<String>,
     /// Whether it loads a value without axes, which can be a number that a program writes in its text.
     pub(crate) has_numbers: bool,
+    /// The inputs that are `bool` in the run: only 0 and 1 are tried for them.
+    pub(crate) truths: BTreeSet<Id>,
     pub(crate) chains: Chains,
     pub(crate) tables: Tables,
     /// The values that are made of windows.
@@ -146,6 +148,14 @@ impl Program {
 
     pub(crate) fn loaded(&self, name: &str, device: usize) -> Vec<&(Id, Type)> {
         self.loads.get(name).into_iter().flatten().filter(|(_, ty)| self.holds(ty, device)).collect()
+    }
+
+    /// Of a loaded value: itself, or the whole input that it is an entry of.
+    pub(crate) fn input_of(&self, mut loaded: Id) -> Id {
+        while let [of] = self.whole.all()[loaded].reads[..] {
+            loaded = of;
+        }
+        loaded
     }
 
     /// The values that the system computes in this way, if `e` has the type of a run: also those with integers of another length.

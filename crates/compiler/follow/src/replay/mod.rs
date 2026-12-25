@@ -232,7 +232,7 @@ impl Replay<'_> {
             Node::Op { rank, call, outs, which, reads } => self.op(*rank, call, outs, *which, &|t| read(reads.get(&t.id)?)),
             Node::Reduced { how, parts, out } => {
                 // how a small type goes round there is not known
-                if is_small(elem(&out.dtype)) {
+                if is_small(elem(&out.dtype)) || out.dtype == "bool" {
                     return None;
                 }
                 let (digit, all) = (rounding(elem(&out.dtype))?, parts.iter().map(read).collect::<Option<Vec<_>>>()?);
@@ -298,6 +298,63 @@ mod tests {
 
     fn word(said: &str) -> &str {
         said.split(':').next().unwrap()
+    }
+
+    /// `x ⊙ m` for a mask that has the whole numbers 0 and 1 in the system, and is `bool` in the run.
+    #[test_case("mul c[t], x[t] → y : {t:6} ELEM", "bool", &["_to_copy(self=%1, dtype=?dtype) -> %3:T[6]&3", "mul(self=%0, other=%3) -> %9:T[6]&9"] => "matches"; "as numbers")]
+    #[test_case("mul c[t], x[t] → y : {t:6} ELEM", "bool", &["mul(self=%0, other=%1) -> %9:T[6]&9"] => "looks equal"; "as it is")]
+    #[test_case("mul c[t], x[t] → y : {t:6} ELEM", "bool", &["bitwise_not(self=%1) -> %3:bool[6]&3", "masked_fill(self=%0, mask=%3, value=0) -> %9:T[6]&9"] => "looks equal"; "what is false is hidden")]
+    #[test_case("mul c[t], x[t] → y : {t:6} ELEM", "bool", &["masked_fill(self=%0, mask=%1, value=0) -> %9:T[6]&9"] => "different"; "what is true is hidden")]
+    #[test_case("mul c[t], x[t] → y : {t:6} ELEM", "bool", &["eq(self=%1, other=0) -> %3:bool[6]&3", "masked_fill(self=%0, mask=%3, value=0) -> %9:T[6]&9"] => "looks equal"; "compared with 0")]
+    #[test_case("mul c[t], x[t] → y : {t:6} ELEM", "bool", &["add(self=%1, other=%1, alpha=1) -> %3:bool[6]&3", "_to_copy(self=%3, dtype=?dtype) -> %4:T[6]&4", "mul(self=%0, other=%4) -> %9:T[6]&9"] => "looks equal"; "true and true is true")]
+    #[test_case("mul c[t], x[t] → y : {t:6} ELEM", "bool", &["_to_copy(self=%1, dtype=?dtype) -> %2:int64[6]&2", "add(self=%2, other=%2, alpha=1) -> %3:int64[6]&3", "_to_copy(self=%3, dtype=?dtype) -> %4:T[6]&4", "mul(self=%0, other=%4) -> %9:T[6]&9"] => "different"; "1 and 1 is 2")]
+    #[test_case("mul c[t], x[t] → y : {t:6} ELEM", "bool", &["add(self=%1, other=%1, alpha=1) -> %3:bool[6]&3", "_to_copy(self=%3, dtype=?dtype) -> %4:int32[6]&4", "bitwise_xor(self=%1, other=%1) -> %5:bool[6]&5", "_to_copy(self=%5, dtype=?dtype) -> %6:int32[6]&6", "add(self=%4, other=%6, alpha=1) -> %7:int32[6]&7", "mul(self=%7, other=%0) -> %9:T[6]&9"] => "unclear"; "true and true, and a 0 that is not known")]
+    #[test_case("scale c[t] by=2 → y : {t:6} ELEM", "bool", &["add(self=%1, other=%1, alpha=1) -> %3:bool[6]&3", "_to_copy(self=%3, dtype=?dtype) -> %9:T[6]&9"] => "different"; "true and true is no 2")]
+    #[test_case("mul c[t], x[t] → y : {t:6} ELEM", "bool", &["bitwise_xor(self=%1, other=%1) -> %3:bool[6]&3", "masked_fill(self=%0, mask=%3, value=0) -> %9:T[6]&9"] => "unclear"; "an operation that is not known")]
+    #[test_case("mul c[t], x[t] → y : {t:6} ELEM", "float64", &["_to_copy(self=%1, dtype=?dtype) -> %3:T[6]&3", "mul(self=%0, other=%3) -> %9:T[6]&9"] => "different"; "another type")]
+    #[test_case("mul c[t], x[t] → y : {t:6} ELEM", "bool", &["_to_copy(self=%1, dtype=?dtype) -> %3:T[6]&3", "mul(self=%3, other=%3) -> %4:T[6]&4", "mul(self=%0, other=%4) -> %9:T[6]&9"] => "looks equal"; "the square of 0 and 1")]
+    #[test_case("softmax b[t] over=t → y : {t:6} ELEM", "bool", &["bitwise_not(self=%1) -> %3:bool[6]&3", "masked_fill(self=%0, mask=%3, value=-inf) -> %4:T[6]&4", "softmax(self=%4, dim=0, dtype=none) -> %9:T[6]&9"] => "looks equal"; "hidden in a softmax")]
+    #[test_case("softmax b[t] over=t → y : {t:6} ELEM", "bool", &["_to_copy(self=%1, dtype=?dtype) -> %3:T[6]&3", "add(self=%0, other=%3, alpha=1) -> %4:T[6]&4", "softmax(self=%4, dim=0, dtype=none) -> %9:T[6]&9"] => "different"; "added as 0 and 1")]
+    fn truths(last: &str, dtype: &str, run: &[&str]) -> String {
+        let after = if last.contains("b[t]") { "chip:e3" } else { "chip:e1" };
+        let system = format!("  chip:ld1: load x ← ext → x : {{t:6}} ELEM\n  chip:ld2: load m ← ext → m : {{t:6}} i32\n  chip:e1: convert m[t] → c : {{t:6}} ELEM  after(chip:ld2)
+  chip:e2: log c[t] → l : {{t:6}} ELEM  after(chip:e1)\n  chip:e3: add x[t], l[t] → b : {{t:6}} ELEM  after(chip:ld1, chip:e2)\n  chip:e4: {last}  after({after}, chip:ld1)\n  return y\n");
+        let mask = format!("input m %1:{dtype}[6]&1 at [0]");
+        word(&said("f32", 1, &system, &[&[X, &mask], run, &[END]].concat())).into()
+    }
+
+    const COPY: &str = "_to_copy(self=%1, dtype=?dtype) -> %9:T[6]&9";
+
+    /// `c` and its square are two values of the system, and one if the mask is 0 and 1.
+    #[test_case("bool", "" => "looks equal"; "a mask")]
+    #[test_case("int64", "" => "different"; "numbers")]
+    #[test_case("bool", "layer:2=0, " => "looks equal"; "an entry of a mask")]
+    #[test_case("int64", "layer:2=0, " => "different"; "an entry of numbers")]
+    fn a_value_instead_of_its_square(dtype: &str, entry: &str) -> String {
+        let name = if entry.is_empty() { "m" } else { "m@0" };
+        let load = if entry.is_empty() { "load m".into() } else { format!("load m[{entry}t]") };
+        let system = format!("  chip:ld1: {load} ← ext → {name} : {{t:6}} i32\n  chip:e1: convert {name}[t] → c : {{t:6}} f32  after(chip:ld1)\n  chip:e2: mul c[t], c[t] → y : {{t:6}} f32  after(chip:e1)\n  return y\n");
+        word(&said("f32", 1, &system, &[&format!("input {name} %1:{dtype}[6]&1 at [0]"), COPY, END])).into()
+    }
+
+    /// The sum of `bool` over the ranks is whether one of them has it, and not how many.
+    #[test_case("gt(self=%1, other=0) -> %3:bool[1]&3" => "unclear"; "whether")]
+    #[test_case("_to_copy(self=%1, dtype=?dtype) -> %3:int64[1]&3" => "looks equal"; "how many")]
+    fn a_sum_over_the_ranks(made: &str) -> String {
+        let system = "  chip:ld1: load m ← ext → m : {t:2/chip} i32\n  chip:e1: convert m[t/chip] → c : {t:2/chip} f32  after(chip:ld1)\n  chip:e2: sum c[t/chip] over=t → l : {} f32 +chip  after(chip:e1)
+  nvswitch:ar1: all_reduce l group=chip op=sum order=[0 1] → y : {} f32 ^  after(chip:e2)\n  return y\n";
+        let dtype = if made.contains("bool") { "bool" } else { "int64" };
+        let run = ["input m %1:bool[1]&1", made, &format!("view(self=%3, size=[]) -> %2:{dtype}[]&3"), "begin 0 c10d::allreduce_(tensors=[%2]) group 0 [0,1] reduce sum @ f.py:2", "waited 0", "_to_copy(self=%2, dtype=?dtype) -> %9:T[]&9", END];
+        word(&said("f32", 2, system, &run)).into()
+    }
+
+    /// The mask is `bool` on rank 0, and numbers on rank 1.
+    #[test]
+    fn a_mask_of_two_types() {
+        let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load m ← ext → m : {t:6} i32\n  chip:e1: convert m[t] → y : {t:6} f32  after(chip:ld1)\n  return y\n";
+        let log = |r: usize, dtype: &str| (format!("rank{r}.log"), format!("moonlet log 1\ntorch 2.16.0\nrank {r} of 2\ninput m %1:{dtype}[6]&1 at [0]\naten::_to_copy(self=%1, dtype=?dtype) -> %9:float32[6]&9 @ f.py:1\n{END}\nfinished\n"));
+        let said = follow(&moonlet::System::parse("f", system).unwrap(), &[log(0, "bool"), log(1, "int64")], &moonlet::ops::known()).unwrap();
+        assert!(matches!(said, Answer::Unclear(_)), "{said:?}");
     }
 
     /// The log just ends.

@@ -7,8 +7,8 @@ use moonlet_same::Whole;
 use moonlet_split::{DeviceProgram, DeviceList};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use crate::Error;
-use crate::cells::number::number_of;
-use crate::log::Log;
+use crate::cells::number::{is_whole, number_of};
+use crate::log::{Event, Log};
 use crate::piece::digit::{Digit, Fixed};
 use crate::system::{EntryOf, Exchange, Moves, Program};
 use crate::system::chains::Chains;
@@ -149,6 +149,7 @@ impl Program {
             functions: BTreeSet::new(),
             infinite,
             has_numbers: false,
+            truths: BTreeSet::new(),
             chains: Chains::of(whole.all()),
             tables: Tables::none(),
             windows: vec![],
@@ -226,6 +227,21 @@ impl Program {
         self
     }
 
+    /// With the integer inputs that are `bool` on every rank that names them. The formula of a plan can be right for 0 and 1 alone: `log(mask)`, which
+    /// is −∞ and 0.
+    pub(crate) fn with_truths(mut self, logs: &[Log]) -> Program {
+        let (mut truths, mut others) = (BTreeSet::new(), BTreeSet::new());
+        for event in logs.iter().flat_map(|l| &l.events) {
+            let Event::Input { name, tensor, .. } = event else { continue };
+            for (id, _) in self.loads.get(name).into_iter().flatten() {
+                (if tensor.dtype == "bool" { &mut truths } else { &mut others }).insert(self.input_of(*id));
+            }
+        }
+        self.truths = truths.into_iter().filter(|id| !others.contains(id) && is_whole(&self.whole.all()[*id].elem)).collect();
+        self.set_points();
+        self
+    }
+
     fn set_points(&mut self) {
         self.points = match self.all_halves() {
             Some(halves) => {
@@ -234,6 +250,6 @@ impl Program {
             }
             None => vec![None; self.whole.all().len()],
         };
-        self.blind = blind(self.whole.all(), &self.points);
+        self.blind = blind(self.whole.all(), &self.points, &self.truths);
     }
 }

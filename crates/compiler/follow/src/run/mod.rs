@@ -349,8 +349,11 @@ impl<'a> Run<'a> {
             };
             let (ty, mut piece) = (&held.ty, p.piece(*id, &held.ty, r)?);
             piece.dims = held.order.iter().map(|axes| axes.iter().flat_map(|k| piece.dims[*k].clone()).collect()).collect();
-            if elem(&t.dtype) != ty.elem.to_string() && !(is_whole(elem(&t.dtype)) && is_whole(&ty.elem.to_string())) {
-                self.say(true, r, "", format!("the input {name} is {}, and {} in the plan", elem(&t.dtype), ty.elem));
+            let alike = is_whole(elem(&t.dtype)) && is_whole(&ty.elem.to_string()) || p.truths.contains(&p.input_of(*id));
+            if elem(&t.dtype) != ty.elem.to_string() && !alike {
+                // another rank has numbers here, which can be others than 0 and 1
+                let sure = t.dtype != "bool" || !is_whole(&ty.elem.to_string());
+                self.say(sure, r, "", format!("the input {name} is {}, and {} in the plan", elem(&t.dtype), ty.elem));
             } else if let Some(start) = said.start.filter(|s| *s != held.start) {
                 self.say(true, r, "", format!("its piece of {name} begins at {start:?}, and at {:?} in the plan", held.start));
             } else if let Some(own) = held.rows(p, &piece, name) {
