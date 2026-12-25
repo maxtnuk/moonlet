@@ -5,7 +5,7 @@
 | Times | A bar is as long as |
 |---|---|
 | order only | every other one: nothing is known but the order |
-| estimate | multiplications ÷ speed, or bytes ÷ speed of the memory, if that is longer. For communication, latency + bytes ÷ bandwidth |
+| estimate | multiplications ÷ speed, or bytes ÷ speed of the memory, if that is longer. For communication, latency + bytes ÷ bandwidth. For a [copy to another memory](memory-times.md), bytes ÷ bandwidth |
 | measured | the line took in a run |
 
 An address that ends in `#at=3.2 µs` opens the page at that moment.
@@ -29,4 +29,4 @@ The measured times are one run, and [those of this computer](../running/times.md
 
 Both kinds can stand one above the other, and so can [several placements](compare.md), but only with estimates.
 
-[Several memories](memory.md#what-is-where) and [named programs](../running/kinds.md) have only the order, no times.
+A plan with [several memories](memory-times.md) can have estimated times, but no measured ones: `moonlet run` only imitates its memories. [Named programs](../running/kinds.md) have only the order.

@@ -38,12 +38,14 @@ impl<'a> Data<'a> {
         let flat = SystemFile::from(page.system.clone()).unroll_layers()?;
         let Some(only) = flat.sections.first().cloned() else { return Err(moonlet_cost::Error::NamedPrograms.into()) };
         let system = System::new(flat.topology.clone(), only.program, only.returns);
-        let memories = Memories::new(&flat, &Rounds::new(&system.program.instrs, facts))?;
-        if page.speeds.is_some() || page.measured.is_some() {
-            moonlet_cost::in_one_memory(&system)?;
+        let rounds = Rounds::new(&system.program.instrs, facts);
+        let memories = Memories::new(&flat, &rounds)?;
+        if let (Some((file, _)), Some(_)) = (page.measured, &memories) {
+            return Err(Error::Imitated { file: file.to_string() });
         }
-        let order = memories.as_ref().map(|m| one_by_one(facts, &m.steps));
-        let mut clocks = vec![order.unwrap_or_else(|| clock("order", None, facts, &steps(facts), true))];
+        let filled = memories.as_ref().map(|m| (m, &rounds));
+        let order = memories.as_ref().map(|m| one_by_one(facts, m));
+        let mut clocks = vec![order.unwrap_or_else(|| clock("order", None, facts, &steps(facts), true, None))];
         if let Some((from, model)) = page.speeds {
             let time = |f: &Fact| f.work.time(model).map_err(|why| Error::NoTime { line: f.at.clone(), why: why.to_string() });
             let seconds = facts.iter().map(time).collect::<Result<Vec<_>, _>>()?;
@@ -51,14 +53,13 @@ impl<'a> Data<'a> {
             if let Some((f, _)) = facts.iter().zip(&seconds).find(|(_, s)| !s.is_finite()) {
                 return Err(Error::NoTime { line: f.at.clone(), why: format!("with the speeds {from}, it never ends") });
             }
-            clocks.extend([true, false].map(|overlap| clock("estimate", Some(from), facts, &seconds, overlap)));
+            clocks.extend([true, false].map(|overlap| clock("estimate", Some(from), facts, &seconds, overlap, filled)));
         }
         let measured = page.measured.map(|(file, printed)| {
             let last = printed.lines().last().filter(|l| l.starts_with("{\"warning\""));
             last.map(|json| Measured { file, json }).ok_or(Error::NoTimes { file: file.to_string() })
         });
-        let speeds_by = memories.is_none().then_some(page.speeds_by);
-        Ok(Data { file: page.file, levels: system.levels()?, system, facts, clocks, why: &page.why, measured: measured.transpose()?, placement: page.placement, memories, part: None, speeds_by })
+        Ok(Data { file: page.file, levels: system.levels()?, system, facts, clocks, why: &page.why, measured: measured.transpose()?, placement: page.placement, memories, part: None, speeds_by: Some(page.speeds_by) })
     }
 
     /// `file` has no loops over layers, and `clock` has the times of the lines that send too.
@@ -127,7 +128,7 @@ impl<'a> Data<'a> {
             measured: self.measured,
             speeds_by: self.speeds_by,
             run: None,
-            memories: self.memories.as_ref(),
+            memories: self.memories.as_ref().map(|m| &m.all[..]),
         }
     }
 
@@ -314,16 +315,16 @@ fn partial(ty: &Type) -> Vec<Digit> {
 }
 
 /// What is in the memories is only known for this order, so a load takes a step here too: it can be the line with the most.
-fn one_by_one<'a>(facts: &[Fact], steps: &[usize]) -> Clock<'a> {
-    let spans = facts.iter().zip(steps).map(|(f, s)| {
+fn one_by_one<'a>(facts: &[Fact], memories: &Memories) -> Clock<'a> {
+    let spans = facts.iter().zip(&memories.steps).map(|(f, s)| {
         let mut devices = f.devices.clone();
         devices.sort_unstable();
         vec![(*s as f64, *s as f64 + 1.0, devices)]
     });
-    Clock { id: "order", speeds: None, overlap: false, hidden: None, exposed: None, spans: spans.collect() }
+    Clock { id: "order", speeds: None, overlap: false, hidden: None, exposed: None, spans: spans.collect(), filled: Some(memories.by_steps()) }
 }
 
-fn clock<'a>(id: &'static str, speeds: Option<&'a str>, facts: &[Fact], seconds: &[Seconds], overlap: bool) -> Clock<'a> {
+fn clock<'a>(id: &'static str, speeds: Option<&'a str>, facts: &[Fact], seconds: &[Seconds], overlap: bool, memories: Option<(&Memories, &Rounds)>) -> Clock<'a> {
     let found = (overlap && speeds.is_some()).then(|| schedule(facts, seconds));
     let times = Times::new(facts, seconds, overlap);
     Clock {
@@ -333,5 +334,6 @@ fn clock<'a>(id: &'static str, speeds: Option<&'a str>, facts: &[Fact], seconds:
         hidden: found.as_ref().and_then(|s| s.hidden),
         exposed: found.map(|s| s.exposed.iter().map(|e| Exposed { line: e.line, seconds: e.seconds, why: e.to_string() }).collect()),
         spans: (0..facts.len()).map(|i| times.spans(i).into_iter().map(|s| (s.start, s.end, s.devices)).collect()).collect(),
+        filled: memories.map(|(m, rounds)| m.by_times(&times, rounds)),
     }
 }

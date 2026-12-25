@@ -39,7 +39,7 @@ PLANS = {
         CORPUS / "sections/prep-train",
     )
 }
-WITHOUT_TIMES = ("two-memories", "prep-train")
+WITHOUT_TIMES = ("prep-train",)
 
 
 @pytest.mark.parametrize("name", PLANS)
@@ -47,7 +47,9 @@ def test_the_same_page_as_the_command(name, moonlet, tmp_path):
     file = PLANS[name]
     plan = Plan(file.read_text(encoding="utf-8"), (), (), file.name)
     links = re.findall(r"(\w+) bw=", plan.text)
-    gpu = Hardware(1e14, 2e12, latency=dict.fromkeys(links, 1e-6), bytes_per_s={"silu": 5e11}, start=1e-6)
+    gpu = Hardware(
+        1e14, 2e12, latency=dict.fromkeys(links, 1e-6), bytes_per_s={"silu": 5e11}, start=1e-6, memories={"l1": 5e13, "l2": 1e13}
+    )
     gpu.save(tmp_path / "my.constants")
 
     def command(*speeds) -> str:
@@ -85,7 +87,7 @@ def test_the_page_is_called_as_the_model(tmp_path):
 
 
 SPEEDS = Speeds(1e14, 2e12, {"silu": 5e11}, 1e-6, {}, "Made 1, f32, measured with nothing on 2026-12-25\nmatmul of 4 x 4")
-MEASURED = Hardware(1e14, 2e12, {}, {"silu": 5e11}, 1e-6, {}, SPEEDS)
+MEASURED = Hardware(1e14, 2e12, {}, {"silu": 5e11}, 1e-6, {}, _measured=SPEEDS)
 LINK = {"latency": {"link": 1e-6}}
 
 
@@ -103,10 +105,14 @@ def shown(tmp_path, bw: float | None = 900, **options) -> tuple[dict, Plan]:
     ("hardware", "says"),
     [
         (replace(MEASURED, **LINK), "of Made 1, f32, measured with nothing on 2026-12-25, except for those of the links"),
+        (
+            replace(MEASURED, memories={"sram": 1e13}, **LINK),
+            "of Made 1, f32, measured with nothing on 2026-12-25, except for those of the links and the other memories",
+        ),
         (replace(MEASURED, muls_per_s=1.0, **LINK), "given in Python"),
         (Hardware(1, 1, **LINK), "given in Python"),
     ],
-    ids=["measured", "changed", "made up"],
+    ids=["measured", "with another memory", "changed", "made up"],
 )
 def test_where_the_speeds_are_from(hardware, says, tmp_path):
     page, plan = shown(tmp_path, hardware=hardware)

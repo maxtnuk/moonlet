@@ -1,11 +1,11 @@
 //! See SPEC 3.10.
 
 use super::{join, Checker, Rule, SystemFinding};
-use crate::memory::FilledBy;
+use crate::memory::{FilledBy, ACROSS};
 use crate::near;
 use crate::ops::{Instructions, Kind};
 use crate::program::parts::Parts;
-use crate::topology::{MemoryLine, Topology};
+use crate::topology::{From, MemoryLine, Topology};
 use crate::types::{Name, Operand, OperandAxis, Type, Value, ValueName};
 
 impl Topology {
@@ -17,6 +17,12 @@ impl Topology {
     /// `None` for the default memory.
     pub(crate) fn elsewhere<'a>(&self, ty: &'a Type) -> Option<&'a Name> {
         ty.memory.as_ref().filter(|m| self.default_memory().is_none_or(|d| d.name != **m))
+    }
+
+    /// The `memory` line whose `from` joins the memories that two types are in, one way or the other. `None` also if both are in one memory.
+    pub fn joins(&self, a: &Type, b: &Type) -> Option<(&MemoryLine, &From)> {
+        let (a, b) = (self.holds(a)?, self.holds(b)?);
+        [(a, b), (b, a)].into_iter().find_map(|(m, o)| Some((m, m.fed_by(o)?)))
     }
 
     fn not_there(&self, name: &Name) -> Option<String> {
@@ -39,10 +45,13 @@ impl Topology {
 }
 
 impl MemoryLine {
+    fn fed_by(&self, o: &MemoryLine) -> Option<&From> {
+        self.from.as_ref().filter(|f| f.memory == o.name)
+    }
+
     /// `from`, in one direction or the other.
     fn joined(&self, o: &MemoryLine) -> bool {
-        let from = |m: &MemoryLine, of: &Name| m.from.as_ref().is_some_and(|f| f.memory == *of);
-        from(self, &o.name) || from(o, &self.name)
+        self.fed_by(o).is_some() || o.fed_by(self).is_some()
     }
 }
 
@@ -100,7 +109,7 @@ impl<'a> Checker<'a> {
                 self.bad_with(i, Rule::ME3, format!("{name} writes {} to {}, but the topology says: {line}", o.name, m.name), "write it there, and copy it after that".to_string());
             }
         }
-        let crosses = ["copy", "pad", "trim"].contains(&name);
+        let crosses = ACROSS.contains(&name);
         for (v, _, a) in from {
             for (o, b) in to {
                 if name == "copy" && a.name == b.name {
@@ -140,5 +149,23 @@ impl Parts<'_> {
             SystemFinding { rule: Rule::ME3, line, at: None, detail: format!("no instruction {op} is known here, so this line says nothing about it{meant}"), help: None }
         };
         names.filter(|(_, op)| !known.contains(op)).map(note).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::sections::SystemFile;
+    use test_case::test_case;
+
+    /// `x` is in the default memory.
+    #[test_case("x", "a" => Some(("l2".to_string(), Some("32".to_string()))); "from the default memory")]
+    #[test_case("b", "a" => Some(("l1".to_string(), None)); "the other way round, and without a speed")]
+    #[test_case("x", "b" => None; "not directly")]
+    #[test_case("a", "a" => None; "one memory")]
+    fn joins(one: &str, other: &str) -> Option<(String, Option<String>)> {
+        let text = "topology\n  level chip device\n  level node = chip × 2  bus bw=1\n  memory hbm of chip  dram size=1GiB\n  memory l2 of chip  scratchpad size=1MiB  from hbm bw=32\n  memory l1 of chip  scratchpad size=1KiB  from l2\n\nprogram\n  chip:ld1: load x ← ext → x : {t:8} f32\n  chip:cp1: copy x[t] → a : {t:8} f32 in l2\n  chip:cp2: copy a[t] → b : {t:8} f32 in l1\n  return x\n";
+        let file = SystemFile::parse("x", text).unwrap();
+        let ty = |name: &str| &file.sections[0].program.instrs.iter().flat_map(|i| i.instr.outs()).find(|o| o.name.to_string() == name).unwrap().ty;
+        file.topology.joins(ty(one), ty(other)).map(|(m, f)| (m.name.to_string(), f.bw.as_ref().map(|b| b.to_string())))
     }
 }

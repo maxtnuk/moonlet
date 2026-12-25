@@ -168,8 +168,9 @@ def compile(
     calls differently than the model, as in `("p.gate", "p_gate")`.
     With `compare`, the plan is compared with the model, and `RuntimeError` is raised if it computes something else."""
 
-type Constants = tuple[float, float, dict[str, float], dict[str, float], float, dict[str, float]]
-"""Multiplications and bytes of memory in a second, the latency of links, the speeds of single instructions, the start of one, and their steps."""
+type Constants = tuple[float, float, dict[str, float], dict[str, float], float, dict[str, float], dict[str, float]]
+"""Multiplications and bytes of memory in a second, the latency of links, the speeds of single instructions, the start of one, their steps, and
+the bytes of the other memories in a second."""
 
 def constants(text: str) -> Constants:
     """Of a file. What is wrong raises `ValueError`."""

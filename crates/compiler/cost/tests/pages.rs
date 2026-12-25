@@ -57,7 +57,7 @@ fn what_is_hidden() {
 #[test]
 fn the_names_of_the_facts() {
     let page = page("crates/compiler/cost/facts.md");
-    let json = printed("moonlet-cost --facts tests/ir/ffn-node-chip.system.moonlet");
+    let json = printed("moonlet-cost --facts tests/ir/ffn-node-chip.system.moonlet ../../../examples/matmul-4-cores.system.moonlet");
     let first = page.lines().filter_map(|l| l.strip_prefix("| `")?.split(" |").next());
     let names: Vec<&str> = first.flat_map(|c| c.split('`').step_by(2)).collect();
     assert!(names.len() > 8, "{names:?}");

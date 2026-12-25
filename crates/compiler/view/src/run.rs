@@ -35,7 +35,7 @@ pub fn run(file: &str, seen: &Seen, times: Option<&Times>) -> Result<String, Err
         return Err(Error::LongRun { lines: lines.len(), most: MOST });
     }
     let ranks = seen.steps.len();
-    let clock = |id, spans| Clock { id, speeds: None, overlap: true, hidden: None, exposed: None, spans };
+    let clock = |id, spans| Clock { id, speeds: None, overlap: true, hidden: None, exposed: None, spans, filled: None };
     let ran = times.map(|t| ran::Drawn::of(t, &seen.steps));
     let mut clocks = vec![clock("order", spans(&lines, &seen.steps))];
     clocks.extend(ran.iter().map(|ran| clock("trace", lines.iter().map(|l| ran.line(&l.steps)).collect())));

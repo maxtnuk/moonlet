@@ -14,10 +14,13 @@
 .meter i { display: block; height: 100%; background: var(--ink); opacity: .55; }
 .meter em { position: absolute; top: -3px; bottom: -3px; border-left: 2px solid var(--c7); }
 .history { border-bottom: 1px solid var(--edge); }
-.history .full { stroke: var(--c7); stroke-dasharray: 3 3; }
+svg .bar.copies { fill-opacity: .25; }
+svg .fills { fill: transparent; }
+svg .full { stroke: var(--c7); stroke-dasharray: 3 3; }
 .history .hand { stroke: var(--ink); stroke-width: 1.6; }
 svg .copy { fill: none; stroke: var(--ink); stroke-width: 1.8; }
 svg .copy.head { fill: var(--ink); stroke: none; }
 svg .crate { fill: var(--surface); stroke: var(--ink); stroke-width: 2; }
 /* the devices beside each other below what they share, also in a document */
 .cards.memories .inside.chips { grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr)); }
+#legend i.copies { background: color-mix(in srgb, var(--c0) 25%, transparent); outline: 1px solid var(--c0); outline-offset: -1px; }

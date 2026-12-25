@@ -89,7 +89,7 @@ def test_a_slow_product_gets_smaller():
 
 
 def hardware(s):
-    return Hardware(s.muls_per_s, s.memory_bytes_per_s, {}, s.bytes_per_s, s.start, s.step, s)
+    return Hardware(s.muls_per_s, s.memory_bytes_per_s, {}, s.bytes_per_s, s.start, s.step, _measured=s)
 
 
 def test_only_measured_numbers_are_said_to_be_measured():

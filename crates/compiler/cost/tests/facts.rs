@@ -1,7 +1,7 @@
 //! Facts and times of small examples equal those counted by hand. The arithmetic is written next to the expected values.
 
 use moonlet_cost::models::{Basic, ModelError, Ring};
-use moonlet_cost::{facts, facts_in_memories, json, table, CommFacts, ComputeFacts, CostModel, Error, Fact, LinkUse, NoTime, Seconds, Shape, Work};
+use moonlet_cost::{facts, json, schedule, table, Across, CommFacts, ComputeFacts, CostModel, Error, Fact, LinkUse, Loaded, NoTime, Seconds, Shape, Work};
 use moonlet::{dtype::Precision, ops::Instructions, DType, System};
 use test_case::test_case;
 
@@ -94,9 +94,9 @@ fn near(a: Result<Seconds, NoTime>, b: f64) {
 #[test]
 fn compute_by_hand() {
     // piece of x 8·4 = 32, piece of W 4·(16/4) = 16 → reads 48 cells. Output 8·4 = 32 cells. Multiplications: tok 8 · hidden 4 · ffn 4 = 128
-    let want = ComputeFacts { kind: "matmul", bytes_read: 48 * 2, bytes_written: 32 * 2, muls: Some(128), steps: 0, bytes_permuted: 0 };
+    let want = ComputeFacts { kind: "matmul", bytes_read: 48 * 2, bytes_written: 32 * 2, muls: Some(128), steps: 0, bytes_permuted: 0, ..Default::default() };
     assert_eq!(compute(NODE_CHIP, "chip:m1"), want);
-    let want = ComputeFacts { kind: "load", bytes_read: 0, bytes_written: 16 * 4, muls: Some(0), steps: 0, bytes_permuted: 0 };
+    let want = ComputeFacts { kind: "load", bytes_read: 0, bytes_written: 16 * 4, muls: Some(0), steps: 0, bytes_permuted: 0, ..Default::default() };
     assert_eq!(compute(&NODE_CHIP.replace("bf16", "f32"), "chip:ld2"), want);
 }
 
@@ -185,8 +185,8 @@ fn padded_size() {
             "return y.t",
         ],
     );
-    assert_eq!(compute(&t, "chip:pd1"), ComputeFacts { kind: "pad", bytes_read: 12 * 8, bytes_written: 12 * 8, muls: Some(0), steps: 0, bytes_permuted: 0 });
-    assert_eq!(compute(&t, "chip:tr1"), ComputeFacts { kind: "trim", bytes_read: 32 * 8, bytes_written: 32 * 8, muls: Some(0), steps: 0, bytes_permuted: 0 });
+    assert_eq!(compute(&t, "chip:pd1"), ComputeFacts { kind: "pad", bytes_read: 12 * 8, bytes_written: 12 * 8, muls: Some(0), steps: 0, bytes_permuted: 0, ..Default::default() });
+    assert_eq!(compute(&t, "chip:tr1"), ComputeFacts { kind: "trim", bytes_read: 32 * 8, bytes_written: 32 * 8, muls: Some(0), steps: 0, bytes_permuted: 0, ..Default::default() });
     let f = comm(&t, "nvswitch:ag1");
     assert_eq!((f.bytes_in, f.bytes_out, f.group_size, f.groups), (12 * 8, 36 * 8, 3, 1));
 }
@@ -245,13 +245,101 @@ fn stops_with_a_reason() {
     assert!(try_facts(&wrong).unwrap_err().to_string().contains("violation"));
 }
 
-/// To bring a value into another memory takes time that no model knows yet.
+/// Two chips with three memories. A cell has 4 bytes.
+fn in_memories(lines: &str, result: &str) -> String {
+    format!("topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+  memory hbm of chip  dram size=1GiB
+  memory sram of chip  scratchpad size=1MiB  from hbm bw=2
+  memory regs of chip  scratchpad size=1MiB  from sram bw=8
+  compute matmul in sram, regs
+
+program
+  chip:ld1: load x ← ext → x : {{t:10, h:20}} f32 ^
+  chip:ld2: load w ← ext → w : {{h:20, o:5}} f32 ^
+{lines}
+  return {result}
+")
+}
+
+const PRODUCT: &str = "  chip:cp1: copy x[t, h] → x.s : {t:10, h:20} f32 ^ in sram  after(chip:ld1)
+  chip:cp2: copy w[h, o] → w.s : {h:20, o:5} f32 ^ in sram  after(chip:ld2)
+  chip:cp3: copy w.s[h, o] → w.r : {h:20, o:5} f32 ^ in regs  after(chip:cp2)
+  chip:m1: matmul x.s[t, h], w.r[h, o] contract=h → y.s : {t:10, o:5} f32 ^ in sram  after(chip:cp1, chip:cp3)
+  chip:cp4: copy y.s[t, o] → y : {t:10, o:5} f32 ^  after(chip:m1)
+  chip:e1: silu y[t, o] → z : {t:10, o:5} f32 ^  after(chip:cp4)";
+
+/// x has 800 bytes, w 400 and y 200. A GB/s is a byte in a ns.
+#[test_case("chip:cp1", "" => 400; "into sram")]
+#[test_case("chip:cp3", "" => 50; "from sram on, by the bandwidth between those two")]
+#[test_case("chip:cp4", "" => 100; "back")]
+#[test_case("chip:cp4", "start 1e-7" => 200; "a copy begins like all that a device computes")]
+#[test_case("chip:m1", "" => 100; "the 1000 bytes in sram take longer than the 400 in regs and the 1000 multiplications")]
+#[test_case("chip:m1", "muls_per_s 5e9" => 200; "the multiplications take longer")]
+#[test_case("chip:m1", "memory_bytes_per_s.regs 2e9" => 200; "the other memory is slower")]
+#[test_case("chip:m1", "bytes_per_s.matmul 2e9" => 700; "a speed of its own for all 1400 bytes")]
+#[test_case("chip:e1", "" => 400; "in the default memory")]
+fn time_in_several_memories(at: &str, other: &str) -> u64 {
+    let all = "muls_per_s 1e12\nmemory_bytes_per_s 1e9\nmemory_bytes_per_s.sram 1e10\nmemory_bytes_per_s.regs 1e11";
+    let name = other.split(' ').next().unwrap();
+    let constants: String = all.lines().filter(|l| l.split(' ').next() != Some(name)).chain([other]).map(|l| format!("{l}\n")).collect();
+    let time = Basic::parse(&constants).unwrap().compute_time(&compute(&in_memories(PRODUCT, "z"), at)).unwrap();
+    (time * 1e9).round() as u64
+}
+
+#[test_case("chip:m1", "", "" => "the constants have no memory_bytes_per_s.regs, how much a device reads and writes there in a second: add the line `memory_bytes_per_s.regs <bytes per second>`"; "no speed of a memory")]
+#[test_case("chip:cp4", "", " bw=2" => "the topology does not say how fast values get from hbm to sram and back: write `from hbm bw=<GB/s>` at the end of the line of `memory sram`"; "no bandwidth")]
+#[test_case("chip:cp1", "bytes_per_s.copy 1", "" => "bytes_per_s.copy is not used: the time of a copy follows from the bw= between the two memories, which the topology has"; "a speed of copy")]
+fn no_time_in_several_memories(at: &str, more: &str, left_out: &str) -> String {
+    let text = in_memories(PRODUCT, "z");
+    let text = if left_out.is_empty() { text } else { text.replacen(left_out, "", 1) };
+    Basic::parse(&format!("muls_per_s 1\nmemory_bytes_per_s 1\nmemory_bytes_per_s.sram 1\n{more}")).unwrap().compute_time(&compute(&text, at)).unwrap_err().to_string()
+}
+
+/// The last of the 6 cells is padding, which comes from nowhere.
 #[test]
-fn another_memory_is_refused() {
-    let text = include_str!("../../../moonlet/tests/corpus/memory/product.system.moonlet");
-    assert_eq!(try_facts(text).unwrap_err().to_string(), "x.s is in scratch, and only values in the default memory are supported");
-    let all = facts_in_memories(&System::parse("x", text).unwrap()).unwrap();
-    assert_eq!(all.iter().filter(|f| f.work.kind() == "copy").count(), 3);
+fn padding_on_the_way_to_another_memory() {
+    let pad = compute(&in_memories("  chip:pd1: pad w axis=o 5→6 → w.s : {h:20, o:5▹6} f32 ^ in sram  after(chip:ld2)", "x, w"), "chip:pd1");
+    assert_eq!(pad.across, Some(Across { memory: "sram".to_string(), from: "hbm".to_string(), bw: Some("2".parse().unwrap()), bytes: 20 * 5 * 4 }));
+    assert_eq!(pad.elsewhere, [("sram".to_string(), 480)].into());
+}
+
+/// 1600 bytes for the softmax, and as many to put the 800 in order before it, all in sram.
+#[test]
+fn softmax_in_another_memory() {
+    let f = ComputeFacts { kind: "softmax", bytes_read: 800, bytes_written: 800, bytes_permuted: 800, elsewhere: [("sram".to_string(), 1600)].into(), ..Default::default() };
+    let basic = Basic::parse("muls_per_s 1e12\nmemory_bytes_per_s 1\nmemory_bytes_per_s.sram 1e10").unwrap();
+    near(Ok(basic.compute_time(&f).unwrap()), 320e-9);
+}
+
+/// Every round copies its own piece: 2 of the 10 rows, 160 bytes.
+#[test]
+fn copies_in_a_loop() {
+    let text = in_memories("  chip:lp1: loop i:5 → y : {t:10, h:20} f32 ^  after(chip:ld1)
+    chip:cp1: copy x[t/i, h] → p.s : {t:10/i, h:20} f32 ^ in sram
+    chip:e1: silu p.s[t/i, h] → q.s : {t:10/i, h:20} f32 ^ in sram  after(chip:cp1)
+    chip:cp2: copy q.s[t/i, h] → q : {t:10/i, h:20} f32 ^  after(chip:e1)
+    yield q", "y, w");
+    let all = try_facts(&text).unwrap();
+    let basic = Loaded(Basic::parse("muls_per_s 1e12\nmemory_bytes_per_s 1\nmemory_bytes_per_s.sram 1e10").unwrap());
+    let seconds: Vec<_> = all.iter().map(|f| f.work.time(&basic).unwrap()).collect();
+    // a round takes 80 + 32 + 80 ns, and a copy is computed: nothing of it is beside anything else
+    let s = schedule(&all, &seconds);
+    near(Ok(s.one_by_one), 5.0 * 192e-9);
+    near(Ok(s.overlapped), 5.0 * 192e-9);
+}
+
+#[test]
+fn memories_in_json() {
+    let out = json::facts(&[("a".to_string(), try_facts(&in_memories(PRODUCT, "z")).unwrap())]);
+    for part in [
+        r#""bytes_permuted": 0, "elsewhere": {"regs": 400, "sram": 1000}, "across": null}"#,
+        r#""bytes_permuted": 0, "elsewhere": {"sram": 800}, "across": {"memory": "sram", "from": "hbm", "bw": 2, "bytes": 800}}"#,
+        r#""kind": "silu", "bytes_read": 200, "bytes_written": 200, "muls": null, "steps": 0, "bytes_permuted": 0}"#,
+    ] {
+        assert!(out.contains(part), "{part}\n{out}");
+    }
 }
 
 /// The same topology and expression, only the digit order of ffn differs. Crossing the slow ib with small pieces gathers faster.
@@ -273,6 +361,7 @@ fn constants_file() {
 
 #[test_case("muls_per_s 1"; "a constant is missing")]
 #[test_case("muls_per_s 1\nmemory_bytes_per_s 0"; "zero")]
+#[test_case("muls_per_s 1\nmemory_bytes_per_s 1\nmemory_bytes_per_s.sram 0"; "another memory of zero")]
 #[test_case("muls_per_s 1\nmemory_bytes_per_s 1\nlatncy.ib 1"; "an unknown name")]
 #[test_case("muls_per_s 1\nmemory_bytes_per_s 1\nbytes_per_s.sofmax 1"; "a speed of no instruction")]
 #[test_case("muls_per_s 1\nmemory_bytes_per_s 1\nbytes_per_s.softmax 0"; "a speed of zero")]
@@ -466,7 +555,7 @@ fn an_upper_bound_counts_as_the_size() {
         "chip:e1: silu x.pd[t/chip, h] → y : {t:..10▹×4/chip, h:4} f64  after(chip:pd1)",
         "return y",
     ]);
-    let want = ComputeFacts { kind: "silu", bytes_read: 3 * 4 * 8, bytes_written: 3 * 4 * 8, muls: None, steps: 0, bytes_permuted: 0 };
+    let want = ComputeFacts { kind: "silu", bytes_read: 3 * 4 * 8, bytes_written: 3 * 4 * 8, muls: None, steps: 0, bytes_permuted: 0, ..Default::default() };
     assert_eq!(compute(&bound, "chip:e1"), want);
     let number = bound.replace("..10→×4", "10→12").replace("..10▹×4", "10▹12").replace("..10", "10");
     assert_eq!(try_facts(&bound).unwrap().iter().map(|f| f.work.clone()).collect::<Vec<_>>(), try_facts(&number).unwrap().into_iter().map(|f| f.work).collect::<Vec<_>>());

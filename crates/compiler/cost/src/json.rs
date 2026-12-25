@@ -1,7 +1,8 @@
 //! The names of the fields are those of the Rust types.
 
-use crate::{Fact, LinkUse, Work};
+use crate::{ComputeFacts, Fact, LinkUse, Work};
 use moonlet_utils::json::{or_null, text};
+use moonlet_utils::text::join;
 
 /// An instruction in a loop over pieces is there once for every round, with `"rounds": [3]` after its name, the outermost loop first.
 ///
@@ -17,17 +18,30 @@ pub fn facts(files: &[(String, Vec<Fact>)]) -> String {
     format!("{{\"files\": [\n{}\n]}}\n", files.join(",\n"))
 }
 
+impl ComputeFacts {
+    /// Empty if all is in the default memory.
+    fn memories(&self) -> String {
+        if self.elsewhere.is_empty() {
+            return String::new();
+        }
+        let elsewhere = join(self.elsewhere.iter().map(|(name, n)| format!("{}: {n}", text(name))), ", ");
+        let across = self.across.as_ref().map(|a| format!("{{\"memory\": {}, \"from\": {}, \"bw\": {}, \"bytes\": {}}}", text(&a.memory), text(&a.from), or_null(a.bw), a.bytes));
+        format!(", \"elsewhere\": {{{elsewhere}}}, \"across\": {}", or_null(across))
+    }
+}
+
 impl Fact {
     fn json(&self) -> String {
         let work = match &self.work {
             Work::Compute(c) => format!(
-                "\"compute\": {{\"kind\": \"{}\", \"bytes_read\": {}, \"bytes_written\": {}, \"muls\": {}, \"steps\": {}, \"bytes_permuted\": {}}}",
+                "\"compute\": {{\"kind\": \"{}\", \"bytes_read\": {}, \"bytes_written\": {}, \"muls\": {}, \"steps\": {}, \"bytes_permuted\": {}{}}}",
                 c.kind,
                 c.bytes_read,
                 c.bytes_written,
                 or_null(c.muls),
                 c.steps,
-                c.bytes_permuted
+                c.bytes_permuted,
+                c.memories()
             ),
             Work::Comm(c) => {
                 let link = |l: &LinkUse| format!("{{\"kind\": {}, \"bw\": {}, \"sharing\": {}, \"count\": {}}}", text(&l.kind), or_null(l.bw), l.sharing, l.count);

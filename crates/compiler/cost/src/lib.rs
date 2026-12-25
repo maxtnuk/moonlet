@@ -14,12 +14,14 @@ mod schedule;
 pub mod table;
 
 pub use error::Error;
-pub use facts::{facts, facts_in_memories, in_one_memory};
+pub use facts::facts;
 pub use other::OtherLinks;
 pub use programs::{programs, Program, Programs};
 pub use schedule::{schedule, Exposed, Loaded, Schedule, Span, Times};
 pub use moonlet::topology::{Bandwidth, Shape};
 pub use moonlet::ReduceOrder;
+
+use std::collections::BTreeMap;
 
 pub type Seconds = f64;
 
@@ -79,7 +81,7 @@ pub enum Work {
 }
 
 /// All sizes are for one device and include padding.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct ComputeFacts {
     /// `matmul`, `load`, `rotate_half`, …
     pub kind: &'static str,
@@ -95,6 +97,22 @@ pub struct ComputeFacts {
     /// Those of `bytes_read` that a `matmul` made with an axis of both inputs behind another one, as `head` in `y[tok, head, t]`. Programs
     /// multiply with such axes in front, as the batches, so in memory the cells can have another order than `y` says.
     pub bytes_permuted: u64,
+    /// Of the bytes read and written, those in other memories than the default one, by the name of the memory.
+    pub elsewhere: BTreeMap<String, u64>,
+    /// If it brings a value from one memory into another, as `copy` does.
+    pub across: Option<Across>,
+}
+
+/// `memory sram of chip  scratchpad size=1MiB  from hbm bw=100`: what goes one way or the other between `sram` and `hbm`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Across {
+    /// The one whose line has the `from`.
+    pub memory: String,
+    pub from: String,
+    /// GB/s (10⁹ bytes). `None` if the topology does not say.
+    pub bw: Option<Bandwidth>,
+    /// On one device. That others can use the same memory at the same time is not known here.
+    pub bytes: u64,
 }
 
 #[derive(Debug, Clone, PartialEq)]

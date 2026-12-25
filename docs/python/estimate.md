@@ -83,6 +83,7 @@ A placement that cannot be compiled raises `ModelError`, which the example notes
 `Hardware` has the numbers of a [file with constants](../cost.md#the-constants), and `Hardware.of(Path("my.constants"))` reads one. `estimate` also takes the `Path`. Measure them on your hardware: [for a GPU](#measure-a-gpu), a function does it.
 
 - **`latency`** needs each kind of link that the plan uses, by its name in the topology. Bandwidths are in the topology.
+- **`memories`** needs each [other memory](../plan/memory-times.md) of the plan: `{"sram": 2e13}`.
 - **`bytes_per_s`** needs `load`, if you leave out `loaded=True`. Give the speeds of `softmax`, `silu` and others that are more than multiplications too: without them only their memory counts, which is far too short.
 
 ## The times on a page
@@ -136,7 +137,7 @@ gpu = replace(gpu, latency={"pcie": 2.6e-5})  # one GPU says nothing about links
 gpu.save("my.constants")
 ```
 
-This takes about ten seconds and needs PyTorch, which nothing else on this page does. It computes only with random numbers. `estimate(plan, gpu)` takes the result, and `Hardware.of("my.constants")` reads it again. The file says at its top which GPU it was, with which PyTorch, and when.
+This takes about ten seconds and needs PyTorch. It computes only with random numbers. `estimate(plan, gpu)` takes the result, and `Hardware.of("my.constants")` reads it again. The file says at its top which GPU it was, with which PyTorch, and when.
 
 - **`dtype`** is `f32`, `bf16`, `f16` or `f64`. A GPU can multiply in `bf16` four times as fast as in `f32`, but `Hardware` has one speed. For a plan with both, the products of the other type are wrong by that factor, so take the type in which most is multiplied.
 - **What is measured:** a large `matmul`, a large `add`, each operation that is more than multiplications, such as `softmax`, for `step` a `softmax` that is not along the last axis, and for `start` the shortest operations. Each number is the median of several.

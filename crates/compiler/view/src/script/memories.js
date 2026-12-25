@@ -1,11 +1,36 @@
 // The memories of a plan that has several. Each one is a box with its own values: beside the devices if they share it, and in the card of the
 // device if not. A `copy` goes from box to box. All bytes are counted already.
 
-const MEMORIES = D.memories?.all ?? [], STEPS = MEMORIES[0]?.each[0].bytes.length ?? 0;
+const MEMORIES = D.memories ?? [];
 /** Also other lines can have values in two memories. The logs of a run have a `copy` too, which is none of these. */
 const copied = i => D.memories !== undefined && D.lines[i].op === 'copy';
-/** After the end, the last step goes on. */
-const stepAt = t => Math.min(STEPS - 1, Math.max(0, Math.floor(t + 1e-9)));
+/** What is in the memory with number `m` that device `d` uses, by this clock. */
+const fillingOf = (c, m, d) => c.filled.each[c.filled.of[m][Math.floor(d / MEMORIES[m].devices)]];
+/** The place in `at`. After the end, the last one goes on. */
+const partAt = (f, t) => Math.max(0, f.at.findLastIndex(a => a <= t + 1e-9 * (f.at.at(-1) - f.at[0])));
+const mostOf = f => f.bytes.reduce((a, b) => Math.max(a, b), 0);
+
+/** One value on the other, over the time. Two values at the same height do not have the same address. `x` and `y` give places for times and bytes. */
+function stacked(svg, c, f, x, y) {
+  const bar = (a, b, low, high, given) => {
+    const [p, q] = [x(a), x(b)];
+    if (q > p) shape(svg, 'rect', { x: p + 0.3, y: y(high), width: Math.max(0.3, q - p - 0.6), height: Math.max(0.5, y(low) - y(high) - 0.6), ...given });
+  };
+  const ends = n => f.at[n] ?? c.total;
+  // so many would be thinner than a line
+  if (f.stays.length > 400) return f.bytes.forEach((b, n) => bar(f.at[n], ends(n + 1), 0, b, { fill: 'var(--none)' }));
+  const place = new Map(f.at.map((t, n) => [t, n])), under = Array(f.at.length).fill(0);
+  for (const s of [...f.stays].sort((a, b) => (b.to - b.from) - (a.to - a.from) || a.from - b.from)) {
+    const fill = colour(D.lines[MADE.get(s.value)])[0], given = s.cut ? { fill: 'none', stroke: fill } : { fill, 'fill-opacity': 0.75 };
+    const [from, to] = [place.get(s.from), place.get(s.to) ?? f.at.length];
+    let first = from;
+    for (let n = first; n < to; n++) if (n === to - 1 || under[n + 1] !== under[n]) { bar(f.at[first], ends(n + 1), under[n], under[n] + s.bytes, given); first = n + 1; }
+    for (let n = from; n < to; n++) under[n] += s.bytes;
+  }
+}
+
+/** The highest that has to be seen: the size of the memory, if what is there comes near it. */
+const topOf = (memory, most) => memory.size < most * 4 ? Math.max(memory.size, most) : most;
 
 /** Beside what a line reads and makes, if there is room: a copy to the devices below must not run through what waits. */
 class SharedPlaces extends Places {
@@ -28,13 +53,15 @@ class SharedPlaces extends Places {
 class Pane {
   constructor(c, memory, devices) {
     Object.assign(this, { c, memory, devices, shared: memory.devices > 1 });
-    this.filling = memory.each[Math.floor(devices[0] / memory.devices)];
-    this.most = this.filling.bytes.reduce((a, b) => Math.max(a, b), 0);
+    this.filling = fillingOf(c, MEMORIES.indexOf(memory), devices[0]);
+    this.most = mostOf(this.filling);
     this.r = this.row();
-    this.lives = this.filling.stays.filter(s => !s.cut).map(s => {
-      const maker = MADE.get(s.value), when = this.r.when.get(maker);
-      return { k: s.value, from: s.steps[0], made: when ? when[1] : s.steps[0], end: s.steps[1] === STEPS - 1 ? Infinity : s.steps[1] + 1 };
-    }).sort((x, y) => x.from - y.from || x.k - y.k);
+    const lives = this.filling.stays.filter(s => !s.cut).map(s => {
+      const when = this.r.when.get(MADE.get(s.value));
+      return { k: s.value, from: s.from, made: when ? when[1] : s.from, end: s.to >= c.total ? Infinity : s.to };
+    });
+    // if lines overlap, or devices that share it do them at different times, a value can be there several times
+    this.lives = (c.id === 'order' ? lives : [...Map.groupBy(lives, x => x.k).values()].map(all => ({ ...all[0], from: Math.min(...all.map(x => x.from)), end: Math.max(...all.map(x => x.end)) }))).sort((x, y) => x.from - y.from || x.k - y.k);
     this.svg = document.createElementNS(SVG, 'svg');
     this.bytes = el('div', { className: 'bytes' });
     this.history = document.createElementNS(SVG, 'svg');
@@ -45,14 +72,16 @@ class Pane {
     this.box = el('div', { className: `memory${this.shared ? ' shared' : ''}` }, el('div', { className: 'head' }, el('b', {}, name), ' ', el('span', { className: 'link' }, about)), this.bytes, el('div', { className: 'body' }, this.svg, el('div', { className: 'past' }, this.history, this.said)));
   }
 
-  /** What all of its devices do. Every line has one time here. */
+  /** What all of its devices do. A line that they do at different times goes on from the first of them to the last. */
   row() {
     const rows = this.c.rows.filter(r => r.devices.some(d => this.devices.includes(d)));
     if (rows.length === 1) return rows[0];
     const lanes = new Map();
-    for (const l of rows.flatMap(r => r.lanes)) lanes.set(l.name, [...new Map([...(lanes.get(l.name) ?? []), ...l.shown].map(s => [s.i, s])).values()]);
+    const when = new Map();
+    for (const [i, [a, b]] of rows.flatMap(r => [...r.when])) { const x = when.get(i) ?? [a, b]; when.set(i, [Math.min(a, x[0]), Math.max(b, x[1])]); }
+    for (const l of rows.flatMap(r => r.lanes)) lanes.set(l.name, [...new Map([...(lanes.get(l.name) ?? []), ...l.shown.map(({ i }) => ({ i, a: when.get(i)[0], b: when.get(i)[1] }))].map(s => [s.i, s])).values()]);
     const ends = new Map([...rows[0].ends].map(([at, all]) => [at, all.map((_, n) => Math.max(...rows.map(r => r.ends.get(at)[n])))]));
-    return { devices: this.devices, lanes: [...lanes].map(([name, shown]) => ({ name, shown })), when: new Map(rows.flatMap(r => [...r.when])), ends };
+    return { devices: this.devices, lanes: [...lanes].map(([name, shown]) => ({ name, shown })), when, ends };
   }
 
   arrange() {
@@ -62,35 +91,25 @@ class Pane {
     this.past();
   }
 
-  /** The bytes of all steps, one value on the other. Two values at the same height do not have the same address. */
+  /** The whole time, however much of it is drawn above. */
   past() {
-    const [W, H, svg] = [this.said.parentElement.clientWidth, 48, this.history], { stays, bytes } = this.filling, near = this.memory.size < this.most * 4, top = near ? this.memory.size : this.most;
-    this.x = t => t / STEPS * W;
+    const [W, H, svg, c] = [this.said.parentElement.clientWidth, 48, this.history, this.c], top = topOf(this.memory, this.most);
+    this.x = t => t / c.total * W;
     const y = b => H - 1 - b / Math.max(1, top) * (H - 6);
     svg.setAttribute('width', W); svg.setAttribute('height', H);
     svg.replaceChildren();
-    const under = Array(STEPS).fill(0), bar = (a, b, low, high, given) => shape(svg, 'rect', { x: this.x(a) + 0.3, y: y(high), width: Math.max(0.3, this.x(b) - this.x(a) - 0.6), height: Math.max(0.5, y(low) - y(high) - 0.6), ...given });
-    // so many would be thinner than a line
-    if (stays.length > 400) bytes.forEach((b, t) => bar(t, t + 1, 0, b, { fill: 'var(--none)' }));
-    else for (const s of [...stays].sort((a, b) => (b.steps[1] - b.steps[0]) - (a.steps[1] - a.steps[0]) || a.steps[0] - b.steps[0])) {
-      const fill = colour(D.lines[MADE.get(s.value)])[0], given = s.cut ? { fill: 'none', stroke: fill } : { fill, 'fill-opacity': 0.75 };
-      let first = s.steps[0];
-      for (let t = first; t <= s.steps[1]; t++) {
-        if (t === s.steps[1] || under[t + 1] !== under[t]) { bar(first, t + 1, under[t], under[t] + s.bytes, given); first = t + 1; }
-      }
-      for (let t = s.steps[0]; t <= s.steps[1]; t++) under[t] += s.bytes;
-    }
-    if (near) shape(svg, 'path', { d: `M0 ${y(top)}H${W}`, class: 'full' });
+    stacked(svg, c, this.filling, this.x, y);
+    if (this.memory.size <= top) shape(svg, 'path', { d: `M0 ${y(this.memory.size)}H${W}`, class: 'full' });
     this.hand = shape(svg, 'path', { class: 'hand' });
-    this.said.textContent = `at most ${size(this.most)}, at step ${bytes.indexOf(this.most) + 1}`;
+    this.said.textContent = `at most ${size(this.most)}, at ${time(c, this.filling.at[this.filling.bytes.indexOf(this.most)] ?? 0)}${this.most > this.memory.size ? '. That is more than it has' : ''}`;
   }
 
   fill() {
-    const t = stepAt(T.now), now = this.filling.bytes[t], cut = this.filling.stays.filter(s => s.cut && s.steps[0] <= t && t <= s.steps[1]), part = b => `${Math.min(100, b / this.memory.size * 100)}%`;
+    const f = this.filling, now = f.bytes[partAt(f, T.now)] ?? 0, cut = f.stays.filter(s => s.cut && s.from <= T.now && T.now < s.to), part = b => `${Math.min(100, b / this.memory.size * 100)}%`;
     const meter = el('div', { className: 'meter' }, el('i', { style: `width:${part(now)}` }), el('em', { style: `left:${part(this.most)}` }));
     const read = cut.length ? `, with ${size(cut.reduce((n, s) => n + s.bytes, 0))} for the part of ${[...new Set(cut.map(s => D.values[s.value].name))].join(', ')} that is read` : '';
     this.bytes.replaceChildren(meter, el('b', {}, size(now)), ` of ${size(this.memory.size)}`, el('span', { className: 'link' }, read));
-    this.hand.setAttribute('d', `M${this.x(Math.min(T.now, STEPS))} 0V48`);
+    this.hand.setAttribute('d', `M${this.x(Math.min(T.now, this.c.total))} 0V48`);
   }
 }
 
@@ -121,7 +140,7 @@ function copies() {
     const cards = scene.cards.map(c => c.box.getBoundingClientRect()), own = cards[n], inner = down ? q : p, turn = inner === q ? Y - 14 : y - 14;
     const under = !(down ? to : from).shared && own.top > Math.min(...scene.cards.flatMap((c, k) => upper.devices.includes(c.devices[0]) ? [cards[k].top] : [])) + 5, side = own.left - zero.left - 4;
     const way = !under ? [[p.x, lane], [q.x, lane]] : down ? [[p.x, lane], [side, lane], [side, turn], [q.x, turn]] : [[p.x, turn], [side, turn], [side, lane], [q.x, lane]];
-    carry([[p.x, y], ...way, [q.x, Y]], u, far(scene.c.rows[0].when.get(i) ?? from.r.when.get(i)));
+    carry([[p.x, y], ...way, [q.x, Y]], u, far(scene.cards[n].r.when.get(i)));
   }
 }
 

@@ -72,6 +72,7 @@
     - [Kinds of communication](plan/communication.md)
     - [broadcast and scatter: only in plans that you write](plan/by-hand.md)
     - [Devices with several memories](plan/memory.md)
+        - [What is slow with several memories](plan/memory-times.md)
     - [Loops over pieces](plan/loops.md)
 - [Compare and make faster](advanced/faster.md)
     - [Show times in the picture of a plan](plan/times.md)

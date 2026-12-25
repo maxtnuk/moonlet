@@ -19,8 +19,6 @@ pub enum Error {
     Instruction { at: String, reason: Box<Error> },
     #[error("files with named programs are not supported")]
     NamedPrograms,
-    #[error("{value} is in {memory}, and only values in the default memory are supported")]
-    Memory { value: Box<ValueName>, memory: Name },
     #[error(transparent)]
     Unroll(#[from] UnrollError),
     #[error("with all rounds of its loops, the plan has more than {most} lines")]
