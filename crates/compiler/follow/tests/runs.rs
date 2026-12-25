@@ -123,7 +123,7 @@ const NOT_SEEN: [&str; 2] = ["module/same piece", "scales/wrong"];
 fn nothing_wrong_matches() {
     let matching = |right: bool| RUNS.iter().filter(move |(n, r)| r.right == right && said(n, None).starts_with("matches")).map(|(n, _)| n.as_str());
     assert_eq!(matching(false).collect::<Vec<_>>(), NOT_SEEN);
-    assert_eq!((RUNS.len(), matching(true).count()), (494, 189));
+    assert_eq!((RUNS.len(), matching(true).count()), (494, 191));
 }
 
 /// The system is the one of the run, or the one given.

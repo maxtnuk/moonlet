@@ -54,7 +54,13 @@
 
 ## Exchanges
 
-An exchange of the plan can be the same one in the run, or [one of another kind](exchanges.md#an-exchange-of-another-kind) that gives every rank the same value. These are in no plan, and are understood too:
+An exchange of the plan can be the same one in the run, or [one of another kind](exchanges.md#an-exchange-of-another-kind) that gives every rank the same value.
+
+| In the plan | In the run |
+|---|---|
+| `all_gather` of `y + b` | `all_gather(y) + b`, and the other way round. Also a factor, a bound, a `silu`, or another step that computes each gathered piece for itself, but not a `matmul`. A `softmax` can be one too, if it is not over the gathered axis. If the type changes in between, a note says how many bytes a rank gives. The rank has to have the same piece of each input as in the plan |
+
+These are in no plan, and are understood too:
 
 - a [`broadcast`](broadcast.md) of what every rank that takes part has in the plan anyway
 - a [`broadcast` or `scatter`](broadcast.md#each-rank-cuts-its-piece) of an input, of which each rank loads a piece in the plan

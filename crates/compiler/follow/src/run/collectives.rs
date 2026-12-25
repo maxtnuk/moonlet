@@ -289,13 +289,15 @@ impl<'a> Run<'a> {
         if moves == Moves::Gather && !line.is_some_and(|(_, x)| group(x) && pieces(x)) && self.gather_for_swap(calls, given) {
             return;
         }
+        let moved = if lines().next().is_none() { self.gather_of_same_cells(calls, moves, given) } else { None };
+        let line = line.copied().or(moved);
         // the numbers can come after the exchange, and what comes then is compared. Two formulas can also be the same
         let later = |x: &Exchange| x.moves == moves && all.iter().any(|a| p.chains.alike(a.of, x.of) || p.look_equal(a.of, x.of) == Some(true)) && ranks.iter().zip(given).all(|(r, g)| g[0].fixed == x.pieces[*r]) && group(x);
         let later = if line.is_none() && lines().next().is_none() { p.exchanges.iter().enumerate().find(|(k, x)| later(x) && !self.ranks[ranks[0]].done.contains(k)) } else { None };
         // a value that is cut or joined can be this one in another form
         let parted = |x: &Exchange| all.iter().any(|a| (p.parted[a.of] || p.parted[x.of]) && p.look_equal(a.of, x.of) != Some(false));
         let guess = || p.exchanges.iter().enumerate().find(|(k, x)| x.moves == moves && group(x) && parted(x) && !self.ranks[ranks[0]].done.contains(k));
-        if later.is_none() && !line.is_some_and(|(_, x)| group(x) && pieces(x)) && let Some((k, x)) = guess() {
+        if later.is_none() && moved.is_none() && !line.is_some_and(|(_, x)| group(x) && pieces(x)) && let Some((k, x)) = guess() {
             let text = format!("{} of {}, which can be {} of the plan: {} is made with cut or join", moves.name(), p.name(&given[0][0]), x.line, x.reads);
             self.guessed = true;
             for (r, place) in ranks.iter().zip(places) {
@@ -304,30 +306,49 @@ impl<'a> Run<'a> {
             }
             return;
         }
-        let line = line.or(later.as_ref());
+        let line = line.or(later);
         let text = match line {
             Some((_, x)) if later.is_some() => Some(format!("{} of {}, and of {} in the plan, which is not the same formula", moves.name(), p.name(&given[0][0]), x.reads)),
             None if lines().next().is_some() => Some(format!("{} of {} once more than in the plan", moves.name(), p.name(&given[0][0]))),
             None => Some(format!("{} of {}, which the plan does not do", moves.name(), p.name(&given[0][0]))),
+            _ if moved.is_some() => None,
             Some((_, x)) if !group(x) => Some(format!("{} is over the ranks {ranks:?}, and over {:?} in the plan", x.line, x.groups[ranks[0]])),
             Some((_, x)) if !pieces(x) => Some(format!("{} gets another piece of {} than in the plan", x.line, x.reads)),
             Some(_) => None,
         };
+        if let Some((_, x)) = moved {
+            let text = format!("{} of {}, and of {} in the plan", moves.name(), p.name(&given[0][0]), x.reads);
+            // such as before a conversion
+            if let Some(n) = self.ranks[calls[0].0].started[calls[0].1].bytes().filter(|n| *n != x.bytes) {
+                self.notes.insert(format!("{text}. A rank gives {n} bytes, and in the plan it gives {}", x.bytes));
+            }
+            self.moved.extend(ranks.iter().zip(places).map(|(r, place)| (*r, place.clone(), text.clone())));
+        }
         // pieces of an axis that is padded are cut in another way if the run does not pad it
         let padded = line.is_some_and(|(_, x)| x.padded);
         let sure = later.is_none() && !padded && !self.guessed;
-        let taken = line.map(|(k, _)| *k);
+        let taken = line.map(|(k, _)| k);
         let does = if moves == Moves::Reduce { Does::Reduce(all.to_vec()) } else { Does::Gather };
         self.steps.met.push(Met { calls: calls.to_vec(), places: places.to_vec(), given: given.to_vec(), does, taken, said: text.clone().map(|t| (sure.into(), t)) });
         if let Some((k, _)) = line {
             for (r, call) in calls {
-                self.ranks[*r].done.insert(*k);
-                self.ranks[*r].did.insert(*call, *k);
+                self.ranks[*r].done.insert(k);
+                self.ranks[*r].did.insert(*call, k);
             }
         }
         if let Some(text) = text {
             ranks.iter().zip(places).for_each(|(r, place)| self.say_of_value(sure, *r, place, text.clone()));
         }
+    }
+
+    /// The gather of the system for a gather of what it computes that one from, or the other way round: `gather(x) + b` for `gather(x + b)`.
+    fn gather_of_same_cells(&self, calls: &[(usize, usize)], moves: Moves, given: &[Vec<Piece>]) -> Option<(usize, &'a Exchange)> {
+        let p = self.program;
+        let fits = |x: &Exchange| calls.iter().zip(given).all(|((r, _), g)| {
+            g.iter().any(|a| a.sums.is_empty() && a.fixed == x.pieces[*r] && p.one_of_the_other(a.of, x.of))
+        });
+        let k = if moves == Moves::Gather { self.line(calls, |x| x.moves == moves && fits(x))? } else { return None };
+        Some((k, &p.exchanges[k]))
     }
 
     /// `made` gets the place of the call, and the number of the target, the target and how many there are.
@@ -530,5 +551,105 @@ aten::mm(self=%0, mat2=%1) -> %3:float32[2,H]&3 @ f.py:1\n{early}begin 0 c10d::a
             (format!("rank{r}.log"), format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[2]&0 at [{}]\n{by} -> %2:float32[2]&2 @ f.py:1\nresult %2 @ f.py:2\nfinished\n", 2 * r))
         };
         assert!(matches!(follow(&moonlet::System::parse("s", system).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap(), Answer::Unclear(_)));
+    }
+
+    /// Each of two ranks has 2 of the 4 rows of `x`. `plan`: what the system computes, where `G` stands for the all_gather. `run`: the same for the run,
+    /// whose rank `r` gathers its rows of `x` or what it made of them.
+    fn gathered_at(plan: &[&str], run: &dyn Fn(usize) -> Vec<&'static str>) -> String {
+        let (mut lines, mut value, mut own, mut after) = (String::new(), "x".to_string(), true, "chip:l1, chip:l2".to_string());
+        let mut elem = "f32";
+        for (k, step) in plan.iter().enumerate() {
+            let piece = if own { ("t/chip", "t:4/chip", "") } else { ("t", "t:4", " ^") };
+            lines += &if *step == "G" {
+                own = false;
+                format!("  nvswitch:g{k}: all_gather {value} group=chip axis=t order=[0 1] → v{k} : {{t:4, h:4}} {elem} ^  after({after})\n")
+            } else {
+                elem = if *step == "convert X" { "f64" } else { elem };
+                format!("  chip:g{k}: {} → v{k} : {{{}, h:4}} {elem}{}  after({after})\n", step.replace('X', &format!("{value}[{}, h]", piece.0)), piece.1, piece.2)
+            };
+            (value, after) = (format!("v{k}"), format!("{}:g{k}, chip:l2", if *step == "G" { "nvswitch" } else { "chip" }));
+        }
+        let system = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:l1: load x ← ext → x : {{t:4/chip, h:4}} f32\n  chip:l2: load b ← ext → b : {{h:4}} f32 ^\n{lines}  return {value}\n");
+        let log = |r: usize| {
+            let (mut lines, mut n, mut at, mut elem) = (String::new(), 2, 0, "float32");
+            for step in run(r) {
+                let rows = if at < 4 && !lines.contains("begin") { 2 } else { 4 };
+                lines += &if step == "G" {
+                    format!("begin 0 c10d::_allgather_base_(output_tensor=%{n}:{elem}[4,4]&{n}, input_tensor=%{at}) group 0 [0,1] @ f.py:1\nwaited 0\n")
+                } else {
+                    elem = if step.starts_with("_to_copy") { "float64" } else { elem };
+                    format!("aten::{} -> %{n}:{elem}[{rows},4]&{n} @ f.py:{n}\n", step.replace('X', &format!("%{at}")))
+                };
+                (at, n) = (n, n + 1);
+            }
+            (format!("rank{r}.log"), format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[2,4]&0 at [{},0]\ninput b %1:float32[4]&1 at [0]\n{lines}result %{at}\nfinished\n", 2 * r))
+        };
+        crate::run::tests::told(&system, &[log(0), log(1)])
+    }
+
+    const PLUS: &str = "add X, b[h]";
+    const ADD: &str = "add(self=X, other=%1, alpha=1)";
+    const SILU: &str = "silu(self=X)";
+    const SOFTMAX: &str = "_softmax(self=X, dim=0, half_to_float=false)";
+
+    #[test_case(&[PLUS, "G"], |_| vec!["G", ADD] => "matches"; "a bias after it")]
+    #[test_case(&["G", PLUS], |_| vec![ADD, "G"] => "matches"; "a bias before it")]
+    #[test_case(&[PLUS, "silu X", "G"], |_| vec!["G", ADD, SILU] => "matches"; "two steps after it")]
+    #[test_case(&[PLUS, "silu X", "G"], |_| vec![ADD, "G", SILU] => "matches"; "one of two steps after it")]
+    #[test_case(&["scale X by=0.5", "G"], |_| vec!["G", "mul(self=X, other=0.5)"] => "matches"; "a number after it")]
+    #[test_case(&["clamp_min X by=0.5", "G"], |_| vec!["G", "clamp(self=X, min=0.5, max=none)"] => "matches"; "a bound after it")]
+    #[test_case(&["softmax X over=h", "G"], |_| vec!["G", "_softmax(self=X, dim=1, half_to_float=false)"] => "matches"; "a softmax of each row after it")]
+    #[test_case(&["G", "softmax X over=h"], |_| vec!["_softmax(self=X, dim=1, half_to_float=false)", "G"] => "matches"; "a softmax of each row before it")]
+    #[test_case(&["convert X", "G"], |_| vec!["G", "_to_copy(self=X, dtype=?dtype)"] => "matches"; "a conversion after it")]
+    #[test_case(&[PLUS, "G"], |_| vec!["G"] => "different"; "no bias")]
+    #[test_case(&[PLUS, "G"], |_| vec!["G", ADD, ADD] => "different"; "the bias twice")]
+    #[test_case(&[PLUS, "G"], |_| vec![ADD, "G", ADD] => "different"; "the bias before and after it")]
+    #[test_case(&[PLUS, "silu X", "G"], |_| vec!["G", SILU, ADD] => "different"; "the steps in another order")]
+    #[test_case(&[PLUS, "G"], |r| if r == 0 { vec!["G", ADD] } else { vec!["G", SILU] } => "different"; "another step on one rank")]
+    #[test_case(&["softmax X over=h", "G"], |_| vec!["G", SOFTMAX] => "different"; "a softmax over what is gathered")]
+    #[test_case(&["G", "softmax X over=t"], |_| vec![SOFTMAX, "G"] => "different"; "a softmax of each piece")]
+    fn a_step_on_the_other_side_of_a_gather(plan: &[&str], run: fn(usize) -> Vec<&'static str>) -> String {
+        let said = gathered_at(plan, &run);
+        if said.starts_with("matches") { "matches".into() } else { said.split(':').next().unwrap().into() }
+    }
+
+    #[test]
+    fn a_gather_of_fewer_bytes_is_told() {
+        let said = gathered_at(&["convert X", "G"], &|_| vec!["G", "_to_copy(self=X, dtype=?dtype)"]);
+        assert_eq!(said, "matchesall_gather of x, and of v0 in the plan. A rank gives 32 bytes, and in the plan it gives 64");
+    }
+
+    /// The system divides rows and gathers what `made` says, and each rank gathers its columns of `x`, of which it has everything.
+    #[test_case("silu x[t/chip, h]", "aten::silu(self=%5) -> %6:float32[4,4]&6 @ f.py:3\n" => "different"; "other pieces, and a step after it")]
+    #[test_case("scale x[t/chip, h] by=1", "aten::clone(self=%5, memory_format=none) -> %6:float32[4,4]&6 @ f.py:3\n" => "different"; "other pieces")]
+    fn columns_for_rows(made: &str, then: &str) -> String {
+        let system = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:l1: load x ← ext → x : {{t:4/chip, h:4}} f32\n  chip:e1: {made} → y.s : {{t:4/chip, h:4}} f32  after(chip:l1)
+  nvswitch:g1: all_gather y.s group=chip axis=t order=[0 1] → y : {{t:4, h:4}} f32 ^  after(chip:e1)\n  return y\n");
+        let log = |r: usize| (format!("rank{r}.log"), format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[4,4]&0 at [0,0]\naten::slice(self=%0, dim=1, start={}, end={}, step=1) -> %1:float32[4,2]&0 @ f.py:1
+aten::clone(self=%1, memory_format=?memory_format) -> %2:float32[4,2]&2 @ f.py:1\nbegin 0 c10d::allgather_(output_tensors=[[%3:float32[4,2]&3, %4:float32[4,2]&4]], input_tensors=[%2]) group 0 [0,1] @ f.py:2\nwaited 0
+aten::cat(tensors=[%3, %4], dim=1) -> %5:float32[4,4]&5 @ f.py:2\n{then}result %6\nfinished\n", 2 * r, 2 * r + 2));
+        crate::run::tests::told(&system, &[log(0), log(1)]).split(':').next().unwrap().into()
+    }
+
+    /// The ranks gather the parts of a sum that they have to add up first, and what they do then is not known.
+    #[test]
+    fn parts_are_gathered_too_early() {
+        let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level rack = node × 2  ib bw=50\n\nprogram\n  chip:l1: load x ← ext → x : {t:4/node, k:4/chip} f32\n  chip:e1: sum x[t/node, k/chip] over=k → s.p : {t:4/node} f32 +chip  after(chip:l1)
+  nvswitch:r1: all_reduce s.p group=chip op=sum order=[0 1] → s : {t:4/node} f32 ^chip  after(chip:e1)\n  chip:e2: silu s[t/node] → y.s : {t:4/node} f32 ^chip  after(nvswitch:r1)\n  ib:g1: all_gather y.s group=node axis=t order=[0 1] → y : {t:4} f32 ^  after(chip:e2)\n  return y\n";
+        let log = |r: usize| (format!("rank{r}.log"), format!("moonlet log 1\nrank {r} of 4\ninput x %0:float32[2,2]&0 at [{},{}]\naten::sum(self=%0, dim=[1], keepdim=false, dtype=none) -> %1:float32[2]&1 @ f.py:1
+begin 0 c10d::_allgather_base_(output_tensor=%2:float32[4]&2, input_tensor=%1) group {} [{},{}] @ f.py:2\nwaited 0\naten::unheard_of(self=%2) -> %3:float32[4]&3 @ f.py:3\nresult %3\nfinished\n", r / 2 * 2, r % 2 * 2, r % 2, r % 2, r % 2 + 2));
+        let said = crate::run::tests::told(system, &[0, 1, 2, 3].map(log));
+        assert!(said.starts_with("different: rank 0 1 2 3, f.py:2: all_gather of s.p, which the plan does not do"), "{said}");
+    }
+
+    /// The system gathers what it cut off, after a `silu`.
+    #[test]
+    fn a_cut_value_is_gathered_first() {
+        let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:l1: load x ← ext → x : {t:4/chip, h:6} f32\n  chip:e1: cut x[t/chip, h] h→a:2 from=0 → u : {t:4/chip, a:2} f32  after(chip:l1)
+  chip:e2: silu u[t/chip, a] → y.s : {t:4/chip, a:2} f32  after(chip:e1)\n  nvswitch:g1: all_gather y.s group=chip axis=t order=[0 1] → y : {t:4, a:2} f32 ^  after(chip:e2)\n  return y\n";
+        let log = |r: usize| (format!("rank{r}.log"), format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[2,6]&0 at [{},0]\naten::slice(self=%0, dim=1, start=0, end=2, step=1) -> %1:float32[2,2]&0 @ f.py:1
+aten::clone(self=%1, memory_format=?memory_format) -> %2:float32[2,2]&2 @ f.py:1\nbegin 0 c10d::_allgather_base_(output_tensor=%3:float32[4,2]&3, input_tensor=%2) group 0 [0,1] @ f.py:2\nwaited 0
+aten::silu(self=%3) -> %4:float32[4,2]&4 @ f.py:3\nresult %4\nfinished\n", 2 * r));
+        assert_eq!(crate::run::tests::told(system, &[log(0), log(1)]), "matches");
     }
 }

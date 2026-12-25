@@ -13,6 +13,12 @@ impl<'a> Run<'a> {
         self.settle();
         self.in_other_steps();
         self.only_scattered();
+        // the step on the other side of the gather can be what is missing
+        if !self.found.is_empty() || !self.open.is_empty() {
+            for (r, place, text) in std::mem::take(&mut self.moved) {
+                self.say_of_value(false, r, &place, text);
+            }
+        }
         for r in 0..self.ranks.len() {
             self.alone(r);
         }

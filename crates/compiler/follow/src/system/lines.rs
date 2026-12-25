@@ -9,6 +9,7 @@ use moonlet::ops::{AttrKind, AxisRule};
 use moonlet::{Attr, Instr};
 use moonlet_same::Id;
 use crate::system::Program;
+use std::collections::HashSet;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LineAxis {
@@ -91,6 +92,27 @@ impl Program {
                 self.lines.push(line);
             }
         }
+    }
+
+    /// Whether one of them is made of the other: `silu(x + b)` of `x`. If the system gathers one of the two, no step between them needs the gathered
+    /// axis whole, and so a run can put the pieces together before or after these steps.
+    pub(crate) fn one_of_the_other(&self, a: Id, b: Id) -> bool {
+        self.made_of(a, b) || self.made_of(b, a)
+    }
+
+    fn made_of(&self, made: Id, of: Id) -> bool {
+        let (mut next, mut seen) = (vec![made], HashSet::from([made]));
+        while let Some(id) = next.pop() {
+            for read in self.lines.iter().filter(|l| l.results.contains(&id)).flat_map(|l| l.reads.iter().copied()) {
+                if read == of {
+                    return true;
+                }
+                if seen.insert(read) {
+                    next.push(read);
+                }
+            }
+        }
+        false
     }
 
     pub(crate) fn has(&self, op: &str) -> bool {
