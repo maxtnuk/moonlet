@@ -29,7 +29,7 @@ model = build(mlp, {"tok": 8, "hidden": 4, "ffn": 16})
 | `silu(x)`, `exp(x)`, `sqrt(x)` | a function of each number |
 | `softmax(x, over=tok)`, `sum(x, over=tok)` | along an axis |
 
-Functions such as `dot` and `softmax` are imported from `moonlet.ops`. [All operations](models/operations.md) has the others.
+`dot`, `softmax` and [all others](models/operations.md) are imported from `moonlet.ops`.
 
 ## Attention, by hand
 
@@ -80,4 +80,4 @@ If there are several mistakes, it shows all of them at once.
 
 [Describe the devices](topologies.md).
 
-Many weights in one group, layers that repeat, and settings are in [Write a model in Python](python.md). Attention, a cache and other larger things are under [Larger models](advanced/models.md).
+To see that a model computes the same as a module of PyTorch: [A PyTorch module](examples/pytorch-module.md#is-it-really-the-same). Many weights in one group, layers that repeat, and settings are in [Write a model in Python](python.md). Larger things are under [Larger models](advanced/models.md).

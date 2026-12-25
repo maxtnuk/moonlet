@@ -1,4 +1,4 @@
-"""A small model, divided over two chips."""
+"""A small model, divided over the chips of a node."""
 
 import numpy as np
 
@@ -20,7 +20,7 @@ def mlp[tok, hidden, ffn](
 
 model = build(mlp, {"tok": 8, "hidden": 4, "ffn": 16})
 
-# the devices: two chips, joined by a link
+# the devices: a node of 2 chips, joined by a link
 chips = Topology("chip").group("node", 2, "nvswitch")
 
 # the placement: each chip gets a piece of ffn

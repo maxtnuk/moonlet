@@ -1,6 +1,6 @@
 # Check a PyTorch layer, step by step
 
-A layer runs on two processes with `torch.distributed`, and each has half of the weights. It runs, but is it right? `plan.follow` says so, and names the line if not:
+A layer runs on two processes with `torch.distributed`, and each has half of the weights. `plan.follow` says whether this is right, and names the line if not:
 
 ```console
 $ cp -r examples/llama-mlp my-layer && cd my-layer
@@ -10,7 +10,7 @@ different
   rank 0 1: never does nvswitch:ar1: all_reduce of mlp.p
 ```
 
-It finds, for example, a sum over the ranks that is missing or done twice, pieces that are joined in the wrong order, and a result that is used before `wait()`. PyTorch gives no error for any of these.
+`mlp.p` is a rank's part of the sum `mlp`. `plan.follow` finds, for example, a sum over the ranks that is missing or done twice, pieces that are joined in the wrong order, and a result that is used before `wait()`. PyTorch gives no error for any of these.
 
 This is all of [`check_run.py`](../examples/llama-mlp/check_run.py) that matters. The plan says how the layer is meant to be divided, and is shown below:
 
