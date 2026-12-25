@@ -13,6 +13,6 @@
 | know why the result communicates, and in which order | `moonlet compile --stop-after divide` | [Rules for the communication](../placements/communication.md) |
 | know why a value is gathered in the middle | | [When a step needs the whole axis](../placements/gathering.md) |
 | say that links form a ring, or that a core has a small memory | | [Links and memories of a topology](topologies.md) |
-| know what a result is called | | [Names of the results](../placements/names.md) |
+| know what a result is called | | [Names of the results](../placements/lines.md#names-of-the-results) |
 
 Which of two placements is better is on the pages under [Compare and make faster](faster.md).

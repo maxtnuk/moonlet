@@ -17,6 +17,6 @@ assert_eq!(files.keys().collect::<Vec<_>>(), ["devices.txt", "p0.prog", "system.
 assert_eq!(moonlet_split::join(&files).unwrap(), system);
 ```
 
-- How to use the command: [One program per device](../../../docs/running/split.md).
+- How to use the command: [One program per device](../../../docs/commands/split.md).
 - The format of the files, which is provisional: [`moonlet split`](../../../docs/commands/split.md#the-folder).
 - Running such programs: [moonlet-runtime](../../runtime/runtime/README.md).

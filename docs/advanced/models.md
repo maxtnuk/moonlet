@@ -10,10 +10,10 @@
 | write a convolution, or pooling | [Write a convolution or a pooling](../models/windows.md) |
 | multiply by a number, or by the size of an axis | [Use numbers in a formula](../models/numbers.md) |
 | write `bf16`, or a mix of types | [Choose element types](../models/types.md) |
-| leave the number of tokens open | [Leave a size open](../models/open-sizes.md) |
-| have the axes of the result in a certain order | [Choose the order of the axes of a result](../models/result-order.md) |
+| leave the number of tokens open | [Leave a size open](../python.md#a-size-that-is-left-open) |
+| have the axes of the result in a certain order | [Choose the order of the axes of a result](../python.md#the-order-of-the-axes-of-a-result) |
 | use an operation that is not here | [Use an operation of your own](../models/own-operations.md) |
-| write the text from a program | [Write a model from a program](../models/generated.md), or the package for [Python](../python.md) |
+| write the text from a program | [Write a model from a program](../files/model.md#write-it-from-a-program), or the package for [Python](../python.md) |
 | find a mistake | [Mistakes in a model](../models/mistakes.md) |
 | know what is not possible | [Limits of a model](../models/limits.md) |
 

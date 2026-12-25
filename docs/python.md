@@ -30,7 +30,7 @@ if __name__ == "__main__":
 ```
 
 - **Axes** are type parameters, in the brackets after a name. They have no sizes here.
-- **Shapes** are sets of axes: `{tok, hidden}`. `{hidden, ...}` takes any other axes as well, and `{...}` [any at all](models/layers.md#helper-functions). The order means something in one place: a result of the function that `build` gets [has its axes in that order](models/result-order.md), if no `...` stands there.
+- **Shapes** are sets of axes: `{tok, hidden}`. `{hidden, ...}` takes any other axes as well, and `{...}` [any at all](models/layers.md#helper-functions). The order means something in one place: a result of the function that `build` gets [has its axes in that order](#the-order-of-the-axes-of-a-result), if no `...` stands there.
 - **Weights** are a class based on `Params`.
 - **`build`** gets the function, the size of each of its axes, and its settings.
 
@@ -50,9 +50,35 @@ mlp(x : {tok, hidden}, p : Mlp) -> {tok, hidden}:
 
 `build(…)` gives a `Model`. It has the `text`, `save(path)`, and `check()`, which looks for mistakes that only show in the whole text and gives the warnings. `flat()` gives the program with one computation in each line.
 
-A size that [differs from run to run](models/open-sizes.md) gets an upper bound: `build(mlp, {"tok": UpTo(4096), "hidden": 4, "ffn": 16})`, with `from moonlet.model import UpTo, build`. Weights and the number of layers need a number.
-
 `compile(Placement(…))` gives a `Plan`, the same plan that `moonlet compile` writes. `print` shows [what each device has and does](plan.md#without-a-browser). It has the `text`, `save(path)`, `warnings`, [`gathers`](placements/gathering.md), `show("mlp.html")` for [a page](plan/page.md), and [`start`](python/run.md) to run it. If it computes something else than the model, which is a mistake of the compiler, `compile` raises `RuntimeError`. `compare=False` leaves [this comparison](commands/compile.md#the-result-is-compared-with-the-model) out.
+
+## A size that is left open
+
+`UpTo(4096)` gives only an upper bound, and the model is compiled once for all sizes up to it: `build(logits, {"tok": UpTo(4096), "hidden": 64, "vocab": 1000})`, with `from moonlet.model import UpTo, build`.
+
+The size is found in the inputs when the program starts. A run uses only the memory that this size needs, and refuses larger inputs. In the text, the bound is `..4096`. This is [`open_size.py`](../crates/frontend/python/examples/open_size.py):
+
+```console
+$ python crates/frontend/python/examples/open_size.py
+dim tok:..4096, hidden:64, vocab:1000
+
+logits(x : {tok, hidden}, w : {hidden, vocab}) -> {tok, vocab}:
+  return softmax(x *[hidden] w, over=vocab)
+```
+
+Weights in a group cannot have such an axis, because they are the same in every run. Neither can it be the axis of repeated layers, be taken apart or put together with others, or be read at one entry.
+
+## The order of the axes of a result
+
+The shape after `->` says what the function returns, and in which order the axes of the result are. In Python, `def conv[…](x: {n, into, row, col}, …) -> {n, row, col, out}:` gives this line of the text:
+
+```text
+conv(x : {n, into, row, col}, w : {out, into, a, b}) -> {n, row, col, out}:
+```
+
+- **Only the function that is placed gives its result this order.** For one that is called or repeated, it says only which axes there are. Without `->`, the order follows from the last operation.
+- If the order is another one, the cells are moved at the end, in a copy. This needs no communication, whatever is divided.
+- The cells of a type that cannot be added, such as `nvfp4`, cannot be moved: write `convert` first.
 
 ## What a plan can say
 

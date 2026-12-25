@@ -30,5 +30,5 @@ A plan that `compile` has made is [compared with the model](commands/compile.md#
 | the model in Python | [Compare a plan with its model](comparing/model.md) |
 | two plans, and the model | the same, for each of them: if both compute what the model says, they compute the same |
 | only the plan before the change | [Compare two plans by running them](commands/same-plans.md), with a command. That is no proof |
-| a plan with instructions of your own | [Compare a plan with instructions of your own](comparing/own.md) |
+| a plan with instructions of your own | [Compare a plan with instructions of your own](comparing/model.md#instructions-of-your-own) |
 | a program in PyTorch | [Check a PyTorch layer, step by step](pytorch.md) |

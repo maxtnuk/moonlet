@@ -43,7 +43,7 @@ placement = Placement(model, chips, {"chip": ["head", "kc.new.head, vc.new.head"
 - **`put(kc, slot, k, over=ctx)`** is the cache with `k` at the place `slot`. A value never changes, so this is a new one, which is called `kc` again.
 - **`@ i32`** says that `slot` has [whole numbers](../models/types.md).
 - **`until=slot[tok]`** hides the places after `slot`, which are not used yet. `ctx` has a fixed size, and `slot` says how much of it is used.
-- **The new caches are results.** A result with the name of an input gets `.new`, so they are `kc.new` and `vc.new` [in the placement](../placements/names.md).
+- **The new caches are results.** A result with the name of an input gets `.new`, so they are `kc.new` and `vc.new` [in the placement](../placements/lines.md#names-of-the-results).
 - **`"kc.new.head, vc.new.head"`** says that each chip keeps its head of them. Without it, the compiler would gather the new caches, and `start` would refuse the plan, because a cache has to be divided in the same way before and after a run.
 
 ## What the chips do for a token

@@ -37,4 +37,4 @@ Loops are written out first.
 
 An input counts as needed only if the result was seen to change with it, in a small computation with one number for each tensor. It can cancel out, as `x` does in `(x + y) - x`.
 
-Everything else is `unclear`, with the first line that the model does not have. For an instruction that does the work of several, such as `attention`, there is [`--assume`](own.md).
+Everything else is `unclear`, with the first line that the model does not have. For an instruction that does the work of several, such as `attention`, there is [`--assume`](model.md#instructions-of-your-own).

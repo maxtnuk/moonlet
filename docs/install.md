@@ -38,4 +38,4 @@ Without installing, write `cargo run -q --bin moonlet --` in place of `moonlet`.
 
 In the book, links to files outside of `docs/`, such as the specification, lead nowhere; on GitHub they work.
 
-Some pages look at results with Python and NumPy. [`moonlet build`](running/executables.md) makes executables with `cargo`, and needs the copy of the repository also after installing.
+Some pages look at results with Python and NumPy. [`moonlet build`](commands/build.md#what-is-in-one) makes executables with `cargo`, and needs the copy of the repository also after installing.

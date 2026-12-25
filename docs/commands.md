@@ -14,8 +14,8 @@ To take a plan to another runtime:
 
 | Command | Purpose |
 |---|---|
-| [`moonlet split`](commands/split.md) | write [one program per device](running/split.md) |
-| [`moonlet build`](commands/build.md) | make [an executable](running/executables.md) for each device |
+| [`moonlet split`](commands/split.md) | write one program per device |
+| [`moonlet build`](commands/build.md) | make [an executable](commands/build.md#what-is-in-one) for each device |
 
 They write next to the plan, into the folder `output`. `moonlet run` needs neither.
 
