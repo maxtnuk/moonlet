@@ -1,6 +1,7 @@
 //! What is said of a run, put into an order: what is known for sure and what comes first in the logs, each once, with how to repair it.
 
 use crate::Finding;
+use crate::replay::Open;
 use crate::run::Run;
 use crate::run::end::NAMED;
 use std::collections::{BTreeMap, BTreeSet};
@@ -79,6 +80,16 @@ impl Run<'_> {
     /// How to repair what this says.
     pub(super) fn repair(&mut self, text: &str, help: &str) {
         self.found.iter_mut().filter(|(_, f)| f.text == text).for_each(|(_, f)| f.help = Some(help.into()));
+    }
+
+    /// Rounding could hide a difference in this result.
+    pub(super) fn hide(&mut self, o: &Open) {
+        let text = format!("the cells of {} were computed, and rounding could hide a difference", o.name);
+        if let Some(f) = self.hidden.iter_mut().find(|f| f.place == o.place && f.text == text) {
+            f.ranks.push(o.rank);
+            return;
+        }
+        self.hidden.push(Finding { sure: false, ranks: vec![o.rank], place: o.place.clone(), text, help: Some("compare it again in f64, or with smaller sizes: rounding hides less there".into()) });
     }
 
     pub(super) fn in_order(&mut self, found: Vec<Finding>) -> Vec<Finding> {

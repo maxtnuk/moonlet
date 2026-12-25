@@ -9,7 +9,7 @@ First try what is in [Read the answer of a comparison](answers.md#after-looks-eq
 If a step is not known, small tensors with random inputs are computed on both sides, [cell by cell](cells.md). The answer still stays `unclear`
 
 - if no cell differs, but some of the random inputs give no number, such as the root of a negative one. Only the set in which all inputs are negative may do that;
-- if rounding could hide more than a thousandth of the largest cell, as in `bf16`;
+- if rounding could hide more than a thousandth of the largest cell, as in `bf16`, or in `f32` after several norms and a `softmax`. Then the answer says so: compare the same code in `f64`, or with smaller sizes such as 8 for `hidden`;
 - after more than 16,777,216 cells and products in all, or for a tensor of more than 262,144 cells;
 - if the program reads a number that comes from an input, such as with `x.max().item()`. With other inputs it would have been another one;
 - if an input that is not whole numbers is compared with something, since it may be a mask, or if no rank names an input of the plan;
