@@ -109,6 +109,10 @@ struct Rank {
     /// Memory that other libraries can write to, and how they got it.
     shared: HashMap<usize, Lost>,
     started: Vec<Started>,
+    /// The number in `started` of each work. The first one, if a log has it twice.
+    works: HashMap<usize, usize>,
+    /// How many collectives it started in each group.
+    met: HashMap<Group, usize>,
     /// The call of a function that stands for one instruction, if it is in one.
     inside: Option<stands::Inside>,
     /// The inputs that the log names, and which tensor each is.
@@ -153,7 +157,7 @@ pub(crate) struct Run<'a> {
 
 impl<'a> Run<'a> {
     pub(crate) fn new(program: &'a Program, logs: Vec<Log>) -> Run<'a> {
-        let rank = |log| Rank { log, at: 0, states: HashMap::new(), nodes: HashMap::new(), memory: HashMap::new(), views: Views::default(), shared: HashMap::new(), started: vec![], inside: None, given: BTreeMap::new(), whole: BTreeMap::new(), received: BTreeSet::new(), handed: false, results: 0, done: HashSet::new(), did: BTreeMap::new() };
+        let rank = |log| Rank { log, at: 0, states: HashMap::new(), nodes: HashMap::new(), memory: HashMap::new(), views: Views::default(), shared: HashMap::new(), started: vec![], works: HashMap::new(), met: HashMap::new(), inside: None, given: BTreeMap::new(), whole: BTreeMap::new(), received: BTreeSet::new(), handed: false, results: 0, done: HashSet::new(), did: BTreeMap::new() };
         Run { program, ranks: logs.into_iter().map(rank).collect(), came: HashMap::new(), found: vec![], nodes: vec![], open: vec![], unclear: false, read_numbers: false, guessed: false, notes: BTreeSet::new(), pending: vec![], instead: vec![], scattered: vec![], handed: vec![], calls: stands::Calls::default(), wide: vec![] }
     }
 
@@ -263,7 +267,7 @@ impl<'a> Run<'a> {
             Event::Input { name, tensor, start, whole, axes } => self.input(r, &name, &tensor, Said { shape: &tensor.shape, start: start.as_deref(), whole: whole.as_deref(), axes: axes.as_deref() })?,
             Event::Begin { work, call, group, reduce, strides } => self.begin(r, Begun { work, call, group, reduce, strides }),
             Event::Began { work, out } => {
-                let Some(k) = rank.started.iter().position(|s| s.work == work) else { return Err(Error::Work { rank: r, work }) };
+                let Some(k) = rank.works.get(&work).copied() else { return Err(Error::Work { rank: r, work }) };
                 if rank.started[k].targets.is_empty() {
                     for (t, _) in out.tensors() {
                         rank.started[k].targets.push(t.clone());
@@ -272,7 +276,7 @@ impl<'a> Run<'a> {
                 }
             }
             Event::Waited { work } => {
-                let Some(k) = rank.started.iter().position(|s| s.work == work) else { return Err(Error::Work { rank: r, work }) };
+                let Some(k) = rank.works.get(&work).copied() else { return Err(Error::Work { rank: r, work }) };
                 if !rank.waited(k) {
                     return Ok(false);
                 }

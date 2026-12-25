@@ -4,7 +4,7 @@ use moonlet::{Instr, InstrRef, Loaded, System, Type, ValueName};
 use moonlet::dtype::Precision;
 use moonlet::ops::{Instructions, Kind};
 use moonlet_same::Whole;
-use moonlet_split::{DeviceProgram, DeviceList};
+use moonlet_split::{DeviceList, DeviceProgram, Values};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use crate::Error;
 use crate::cells::number::{is_whole, number_of};
@@ -103,7 +103,7 @@ impl Program {
     }
 
     /// `None` if every group has a single device, which has nothing to do.
-    fn exchange(&self, i: &Instr, line: InstrRef, moves: Moves, programs: &[DeviceProgram]) -> Result<Option<Exchange>, Error> {
+    fn exchange(&self, i: &Instr, line: InstrRef, moves: Moves, programs: &[(&DeviceProgram, Values)]) -> Result<Option<Exchange>, Error> {
         let reads = i.op.operands()[0].value.clone();
         let of = self.whole.value(&reads).expect("it was made");
         let ty = &self.names[&of].iter().find(|(v, _)| *v == reads).expect("a value is made before it is read").1;
@@ -112,7 +112,7 @@ impl Program {
         }
         // the others have nothing to do, and their programs do not have the line
         let there = |k: usize| self.holds(ty, k) || moves == Moves::Send && self.holds(&i.out.ty, k);
-        let group = |(k, d): (usize, &DeviceProgram)| if there(k) { Ok(d.group(i, k)?.unwrap_or_default()) } else { Ok(vec![]) };
+        let group = |(k, (d, values)): (usize, &(&DeviceProgram, Values))| if there(k) { Ok(d.group_with(i, k, values)?.unwrap_or_default()) } else { Ok(vec![]) };
         let groups = programs.iter().enumerate().map(group).collect::<Result<Vec<_>, Error>>()?;
         let of_each = |ty| (0..self.devices).map(|k| self.fixed(ty, k)).collect::<Result<Vec<_>, _>>();
         let (pieces, after) = (of_each(ty)?, of_each(&i.out.ty)?);
@@ -145,6 +145,7 @@ impl Program {
             exchanges: vec![],
             returns: vec![],
             lines: vec![],
+            line_of: HashMap::new(),
             understood: !infinite,
             functions: BTreeSet::new(),
             infinite,
@@ -160,18 +161,17 @@ impl Program {
             own: vec![Fixed::new(); programs.len()],
             uneven: BTreeSet::new(),
             names: HashMap::new(),
-            before: HashMap::new(),
+            after: HashMap::new(),
             views: HashMap::new(),
             whole,
             machine,
         };
+        let programs: Vec<_> = programs.iter().map(|d| (d, d.values())).collect();
         let sources: HashSet<String> = system.program.instrs.iter().filter_map(|l| Some(l.instr.loaded()?.source.to_string())).collect();
         for placed in &system.program.instrs {
             let i = &placed.instr;
             let line = InstrRef { section: None, binary: placed.binary.clone(), id: i.id.clone() };
-            let mut before: HashSet<InstrRef> = i.after.iter().cloned().collect();
-            i.after.iter().filter_map(|a| p.before.get(a)).for_each(|b| before.extend(b.iter().cloned()));
-            p.before.insert(line.clone(), before);
+            p.after.insert(line.clone(), i.after.clone());
             p.note_names(i, &line)?;
             if i.op.mnemonic() == "pad" {
                 p.note_pad(i);

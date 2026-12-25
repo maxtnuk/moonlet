@@ -106,6 +106,8 @@ pub(crate) struct Program {
     pub(crate) returns: Vec<(Id, ValueName, Type)>,
     /// The lines that a function can stand for.
     pub(crate) lines: Vec<Line>,
+    /// Where each of them is, by its results.
+    line_of: HashMap<Vec<Id>, usize>,
     /// Whether everything that it computes is known by the name that PyTorch has for it, or by a function that stands for it, and no line has an
     /// infinite number.
     pub(crate) understood: bool,
@@ -135,8 +137,8 @@ pub(crate) struct Program {
     /// How it divides axes that are padded, with their number of cells without the padding.
     pub(crate) uneven: BTreeSet<(Digit, usize)>,
     pub(crate) names: HashMap<Id, Vec<(ValueName, Type)>>,
-    /// The lines before each line, also by way of others.
-    before: HashMap<InstrRef, HashSet<InstrRef>>,
+    /// The lines that each line waits for itself. With those before them too it would take the square of the number of lines.
+    after: HashMap<InstrRef, Vec<InstrRef>>,
     /// What an expression is with its axes renamed, taken apart or joined, and back.
     views: HashMap<Id, Vec<View>>,
 }
@@ -227,8 +229,15 @@ impl Program {
         if p.sums.is_empty() || all.iter().any(|(_, t)| t.is_partial()) { name.to_string() } else { format!("a part of the sum {name}") }
     }
 
-    pub(crate) fn is_before(&self, a: &InstrRef, b: &InstrRef) -> bool {
-        self.before.get(b).is_some_and(|all| all.contains(a))
+    /// The lines that this one waits for, also by way of others.
+    pub(crate) fn before(&self, line: &InstrRef) -> HashSet<&InstrRef> {
+        let (mut all, mut next) = (HashSet::new(), self.after.get(line).into_iter().flatten().collect::<Vec<_>>());
+        while let Some(l) = next.pop() {
+            if all.insert(l) {
+                next.extend(self.after.get(l).into_iter().flatten());
+            }
+        }
+        all
     }
 }
 
@@ -279,6 +288,35 @@ mod tests {
         assert_eq!(p.names_of(0, |_| false).cloned().collect::<Vec<_>>(), ["a", "b", "w"]);
         assert_eq!(p.loaded("v", 0).iter().map(|l| l.1.to_string()).collect::<Vec<_>>(), ["{layer:2, h:4} f32 ^"]);
         assert_eq!(p.loads["w"].len(), 1, "two lines read the same input");
+    }
+
+    /// Lines `e1` to `e<n>`, each of which waits for the one before.
+    fn chain(n: usize) -> Program {
+        let line = |k: usize| format!("  chip:e{k}: scale x{}[t] by=2 → x{k} : {{t:4}} f32 ^  after(chip:{})\n", k - 1, if k == 1 { "ld".to_string() } else { format!("e{}", k - 1) });
+        program(&format!("  chip:ld: load x0 ← ext → x0 : {{t:4}} f32 ^\n{}  return x{n}\n", (1..=n).map(line).collect::<String>())).unwrap()
+    }
+
+    #[test]
+    fn lines_by_way_of_others() {
+        let p = chain(3);
+        let line = |id: &str| p.after.keys().find(|l| l.to_string() == id).unwrap();
+        let before = |id: &str| p.before(line(id)).into_iter().map(|l| l.to_string()).collect::<BTreeSet<_>>();
+        assert_eq!(before("chip:e3"), ["chip:e1", "chip:e2", "chip:ld"].map(String::from).into());
+        assert_eq!((before("chip:e1"), before("chip:ld")), (["chip:ld".to_string()].into(), BTreeSet::new()));
+    }
+
+    /// Two devices have the line of `y` by itself, and one has that of `z`. The names do not count.
+    #[test]
+    fn one_value_on_several_lines() {
+        let p = program("  chip:ld: load x ← ext → x : {t:4} f32 ^\n  chip:e1: silu x[t] → y : {t:4} f32 @chip:0  after(chip:ld)\n  chip:e2: silu x[t] → w : {t:4} f32 @chip:1  after(chip:ld)\n  chip:e3: silu y[t] → z : {t:4} f32 @chip:0  after(chip:e1)\n  return z\n").unwrap();
+        assert_eq!(p.lines.iter().map(|l| l.on.clone()).collect::<Vec<_>>(), [[1, 1, 0, 0], [1, 0, 0, 0]]);
+    }
+
+    /// Twice as many lines take twice the memory. A loop of 3300 rounds once took more than 4 GB.
+    #[test]
+    fn what_is_kept_grows_with_the_lines() {
+        let kept = |n| chain(n).after.values().map(Vec::len).sum::<usize>();
+        assert_eq!([10, 20, 40].map(kept), [10, 20, 40]);
     }
 
     #[test]
