@@ -13,7 +13,8 @@ use thiserror::Error;
 ///   time, which with several memories is that of the slowest; an instruction without a multiplication count then uses memory time only,
 ///   which is too short if it computes much.
 ///   A `softmax` first copies [what a product made in another order](ComputeFacts::bytes_permuted), as in PyTorch.
-///   A value that is brought [into another memory](ComputeFacts::across) takes its bytes ÷ the bandwidth between the two.
+///   A value that is brought [into another memory](ComputeFacts::across) takes its bytes ÷ the bandwidth between the two,
+///   or the time by the speed of its own that a `pad` or `trim` has, if that is longer.
 ///   [`Basic::step`] is added for each of the [steps](ComputeFacts::steps), and [`Basic::start`] is added to each of these, but not to a `load`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Basic {
@@ -185,7 +186,7 @@ impl CostModel for Basic {
                 return Err(ModelError::CopySpeed.into());
             }
             let bw = a.bw.ok_or_else(|| ModelError::NoMemoryBandwidth { memory: a.memory.clone(), from: a.from.clone() })?;
-            return Ok(self.start + a.bytes as f64 / bw.bytes_per_s());
+            return Ok(self.start + own.unwrap_or(0.0).max(a.bytes as f64 / bw.bytes_per_s()));
         }
         let all = own.map_or_else(|| Ok(self.memory_time(f)?.max(f.muls.unwrap_or(0) as f64 / self.muls_per_s)), Ok::<_, ModelError>)?;
         // read and written

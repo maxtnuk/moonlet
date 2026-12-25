@@ -18,7 +18,7 @@ $ python -c '
 
 ## How the times are counted
 
-- **A copy** takes its bytes ÷ the `bw=` between the two memories in the topology, here 32 GB/s. Without a `bw=` there are no times, and the error says where to write it.
+- **A copy** takes its bytes ÷ the `bw=` between the two memories in the topology, here 32 GB/s. Without a `bw=` there are no times, and the error says where to write it. A `pad` or `trim` into another memory is timed the same way, or by its `bytes_per_s.pad` or `bytes_per_s.trim` if that takes longer.
 - **Every other line** takes as long as the slowest memory that it reads or writes, or its multiplications if they take longer. Each memory but the default one needs a speed of its own: `memories=` in Python, and `memory_bytes_per_s.scratch` in a [file with constants](../cost.md#the-constants).
 - **A device copies or computes,** one at a time, as with [`moonlet run --overlap`](../commands/run.md). Only communication is beside both.
 - **A memory that several devices share is not slower for that.** Here four cores copy out of one `dram` at the same time, and each copy counts as if it were alone. If the `dram` cannot do that, the copies take longer than the page says.
