@@ -26,8 +26,14 @@ python-source = "src"
 locked = true
 strip = true
 
+[tool.maturin.sbom]
+# it has the paths of the computer that built it, and a random number
+rust = false
+
 [dependency-groups]
 dev = ["numpy>=2", "pytest>=9", "ruff==0.17.*", "ty==1.5.*"]
+# exact, because other versions make other bytes
+wheels = ["maturin==1.17.0", "ziglang==0.17.1"]
 
 [tool.pytest]
 testpaths = ["tests"]

@@ -1,0 +1,53 @@
+name: Wheels
+
+# Builds what can be installed, and publishes nothing. By hand from the Actions page, and for each tag of a version.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: crates/frontend/python
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: rustup toolchain install --no-self-update
+      - run: pip install --group wheels
+      - run: ./build_wheels.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wheels
+          path: crates/frontend/python/dist/
+          if-no-files-found: error
+
+  install:
+    needs: build
+    strategy:
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - uses: actions/download-artifact@v8
+        with:
+          name: wheels
+          path: crates/frontend/python/dist
+      - run: pip install numpy
+      # only the wheel, never the source archive
+      - run: "pip install --no-index --only-binary :all: --find-links dist moonlet"
+      - run: test "$(python examples/one_chip.py)" = True
