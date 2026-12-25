@@ -1,4 +1,4 @@
-# moonlet run
+# moonlet run: run a plan
 
 `moonlet run` runs a plan on this computer, with one process for each device:
 

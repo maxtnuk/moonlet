@@ -9,5 +9,5 @@ plan.html: open it in a browser
 
 - What is on the page: [See a plan in a browser](../../../docs/plan/page.md).
 - Several plans on one page: [Compare placements](../../../docs/plan/compare.md).
-- A run without a plan: [See a run without a plan](../../../docs/pytorch/page.md).
+- A run without a plan: [Draw what your PyTorch code did](../../../docs/pytorch/page.md).
 - To call it from Rust, or to change the page: [`lib.rs`](src/lib.rs), or `cargo doc -p moonlet-view --open`.

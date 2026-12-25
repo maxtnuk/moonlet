@@ -1,4 +1,4 @@
-# moonlet compile
+# moonlet compile: make a plan
 
 `moonlet compile` makes a plan from a folder with a model, and with topologies and placements for it:
 

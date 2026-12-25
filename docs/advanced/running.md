@@ -12,4 +12,4 @@
 | run a plan with several memories, or a loop over pieces | [Memories and loops on the CPU](../running/memories.md) |
 | know every option | [`moonlet run`](../commands/run.md) |
 
-What takes the time is on [Measure the times](../running/times.md).
+What takes the time is on [Measure a plan on this computer](../running/times.md).

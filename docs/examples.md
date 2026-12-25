@@ -25,7 +25,7 @@ Small PyTorch programs, written after public reports. Each page has the wrong pr
 | What went wrong | Page |
 |---|---|
 | a number is added on every rank, before the sum | [A bias that is added twice](examples/bias-twice.md) |
-| a sum is missing, and each rank takes the mean of its own piece | [A mean of only one piece](examples/mean-of-a-piece.md) |
+| a sum is missing, and each rank takes the mean of its own piece | [A mean without the other ranks](examples/mean-of-a-piece.md) |
 | a sum goes over the wrong ranks | [A sum over the wrong group](examples/wrong-group.md) |
 | pieces are sent with their axes in one order and read in another | [Pieces in another order](examples/pieces-in-another-order.md) |
 

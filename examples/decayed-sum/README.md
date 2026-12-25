@@ -1,6 +1,6 @@
 # A function in another form than the model
 
-The function in [`decayed.py`](decayed.py) computes a sum in which older tokens count less, for all tokens at once with a matrix. A model computes it token by token. `Plan.follow` cannot say that these are the same, so the function stands for one instruction, and is compared alone. [Functions in another form](../../docs/pytorch/function.md) says how.
+The function in [`decayed.py`](decayed.py) computes a sum in which older tokens count less, for all tokens at once with a matrix. A model computes it token by token. `Plan.follow` cannot say that these are the same, so the function stands for one instruction, and is compared alone. [Compare around a function: `ops=`](../../docs/pytorch/function.md) says how.
 
 | File | What it is |
 |---|---|

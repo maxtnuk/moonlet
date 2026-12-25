@@ -1,4 +1,4 @@
-# Times on the page of a plan
+# Show times in the picture of a plan
 
 [The page of a plan](page.md) only has the order of the lines, until you give it times. They come from an estimate or from a run, and `Times` on the page chooses:
 

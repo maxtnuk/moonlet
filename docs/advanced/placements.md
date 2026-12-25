@@ -5,13 +5,13 @@
 | You want to | Write | Read |
 |---|---|---|
 | put each block of layers on another node | `{"node": "layer"}` | [Put layers on different nodes](../placements/pipeline.md) |
-| say what becomes of a value in the middle | `{"a -> chip": "h"}`, `{"k ->": "whole"}` | [Divide a value again in the middle](../placements/again.md) |
+| say what becomes of a value in the middle | `{"a -> chip": "h"}`, `{"k ->": "whole"}` | [Divide along another axis from here on](../placements/again.md) |
 | keep the pieces of a result, as for a cache | `{"chip": ["kv", "k.kv"]}` | [Keep a result divided](../placements/divided-results.md) |
 | divide 32 entries over 3 chips | `{"chip": "ffn"}` | [Divide a size that does not come out even](../placements/uneven.md) |
 | compute an axis in pieces, one after the other | `{"chip": "ffn", "time": "tok:8"}` | [Compute in pieces](../placements/in-pieces.md) |
 | have a shorter file for many layers | `moonlet compile --loops` | [Write layers as a loop](../placements/loops.md) |
 | know why the result communicates, and in which order | `moonlet compile --stop-after divide` | [Rules for the communication](../placements/communication.md) |
-| know why a value is gathered in the middle | | [Values that the compiler gathers](../placements/gathering.md) |
+| know why a value is gathered in the middle | | [When a step needs the whole axis](../placements/gathering.md) |
 | say that links form a ring, or that a core has a small memory | | [Links and memories of a topology](topologies.md) |
 | know what a result is called | | [Names of the results](../placements/names.md) |
 

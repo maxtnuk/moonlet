@@ -1,4 +1,4 @@
-# moonlet show
+# moonlet show: what a file means
 
 `moonlet show` prints what a file means. For a plan, that is what every device does:
 
@@ -20,7 +20,7 @@ With the name of a line, it says [why the line is there](../plan/why.md), and fo
 
 In Python, [`plan.show`](../plan/page.md) writes a page, `moonlet.view.show` one of [several plans](../plan/compare.md#on-one-page) or [a run](../pytorch/page.md).
 
-More: [What each device does](../plan/devices.md).
+[What each device does](../plan/devices.md).
 
 ## Options
 
@@ -72,7 +72,7 @@ The tables are for people, and their layout may change.
 
 ## Why a line is there
 
-The instruction is written as in the file, `bus:ar1`. If that is not enough, add the program, `train/nvswitch:ar1`; the round of a loop over layers, `nvswitch:ar1@3`; or the loop over pieces, `lp2/nvswitch:ar1`.
+The instruction is written as in the file, `bus:ar1`. If needed, add the program, `train/nvswitch:ar1`; the round of a loop over layers, `nvswitch:ar1@3`; or the loop over pieces, `lp2/nvswitch:ar1`.
 
 - **Where the answer is from.** Only the types, the rules of the instructions, and which line reads which value. No instruction is known by its name.
 - **state.** `+core`: each core has a part of a sum. `tok:8/board`: each board has a piece of the axis. For `send`: which devices have the value.

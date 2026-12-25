@@ -54,6 +54,6 @@ The bytes are the size of the value, and not what goes over a link. `×30` after
 
 ## Next
 
-[States of a value](plan/states.md) is about pieces and parts of a sum. [See a plan in a browser](plan/page.md) explains the picture.
+What a device can have of a value: [a piece, a part of a sum, or the whole](plan/states.md). [See a plan in a browser](plan/page.md) explains the picture.
 
 `print(plan.text)` shows all lines. This is a text that people and programs can read and change: [The files behind a plan](files.md).

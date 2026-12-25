@@ -113,8 +113,8 @@ In this order:
 
 | | Step | Page |
 |---|---|---|
-| 1 | write the model, and see that it computes what the layer does | [Write a model of your layer](pytorch/model.md) |
-| 2 | write the devices and the placement as above. For attention, or two axes in one | [Divide attention as PyTorch does](pytorch/attention.md) |
+| 1 | write the model, and see that it computes what the layer does | [Write your PyTorch layer as a model](pytorch/model.md) |
+| 2 | write the devices and the placement as above. For attention, or two axes in one | [Tensor parallel attention, as PyTorch divides it](pytorch/attention.md) |
 | 3 | write a log of a function or an `nn.Module`, with the names of step 4 | [Record a run](pytorch/record.md) |
 | 4 | say which tensor is which input, if the names differ | [Name the inputs and weights](pytorch/names.md) |
 | 5 | compare the run with the plan, and understand what the answer says | [Read the answer of a comparison](pytorch/answers.md) |

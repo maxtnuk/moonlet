@@ -1,4 +1,4 @@
-# Divide a value again in the middle
+# Divide along another axis from here on
 
 The first `softmax` needs all of `h`, and the second one all of `tok`. No axis suits both:
 

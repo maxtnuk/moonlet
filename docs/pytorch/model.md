@@ -1,4 +1,4 @@
-# Write a model of your layer
+# Write your PyTorch layer as a model
 
 `plan.follow` measures your code by a model of it. So first see that the model computes what the layer does on one device. [A PyTorch module](../examples/pytorch-module.md) shows how: it runs the model on the weights and an input of the undivided layer, and compares the result with that of the module.
 
@@ -38,4 +38,4 @@ def mlp[tok, hidden, ffn](
 
 **A mistake in the model** makes a right program `different`. If the program has the same mistake, it `matches`. That is why [the comparison](../examples/pytorch-module.md#is-it-really-the-same) comes first.
 
-Next: divide it. For one axis, the devices and the placement are as in [the example](../pytorch.md#what-you-write); for attention, see [Divide attention as PyTorch does](attention.md). Then [record a run](record.md).
+Next: divide it. For one axis, the devices and the placement are as in [the example](../pytorch.md#what-you-write); for attention, see [Tensor parallel attention, as PyTorch divides it](attention.md). Then [record a run](record.md).

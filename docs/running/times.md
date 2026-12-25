@@ -1,4 +1,4 @@
-# Measure the times
+# Measure a plan on this computer
 
 `moonlet run --times` runs a plan 10 times and says how long every instruction takes on every device. The last line is JSON with the same numbers and more; it is left out here:
 
