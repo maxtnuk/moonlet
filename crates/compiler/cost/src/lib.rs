@@ -89,6 +89,9 @@ pub struct ComputeFacts {
     /// `None` if the definition does not say it ([`moonlet::ops::Muls`]), as of `div`, `softmax` and `exp`: a count of multiplications does not describe
     /// divisions, roots and exponentials.
     pub muls: Option<u64>,
+    /// Cells along the axis of `over=`, if the cells of a line along it are apart in memory: 512 for `softmax x[t, h] over=t` with 512 tokens.
+    /// 0 if it is the last axis, or if there is no `over=`.
+    pub steps: u64,
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -11,7 +11,7 @@ from models import mlp
 
 from moonlet.cost import Hardware, estimate
 from moonlet.model import Plan, UpTo, build
-from moonlet.ops import cut, dot, join
+from moonlet.ops import cut, dot, join, softmax
 from moonlet.placement import Placement, compile
 from moonlet.topology import Topology
 
@@ -145,12 +145,30 @@ def test_the_hardware(tmp_path):
         (lambda: Hardware(0, 1), "the constants must give muls_per_s, greater than 0"),
         (lambda: Hardware(1, 1, latency={"ib": -1}), "latency.ib has to be a number of seconds"),
         (lambda: Hardware(1, 1, bytes_per_s={"softmx": 1}), "no instruction has this name"),
+        (lambda: Hardware(1, 1, step={"softmax": -1}), "step.softmax has to be a number of seconds, 0 or more"),
         (lambda: Hardware(1, 1, start=-1), "start has to be a number of seconds, 0 or more"),
     ],
 )
 def test_wrong_hardware(make, says):
     with pytest.raises(ValueError, match=says):
         make()
+
+
+def softmax_over_tok[tok, hidden](x: {tok, hidden}) -> {tok, hidden}:
+    return softmax(x, over=tok)
+
+
+def softmax_over_hidden[tok, hidden](x: {tok, hidden}) -> {tok, hidden}:
+    return softmax(x, over=hidden)
+
+
+@pytest.mark.parametrize("model, cells", [(softmax_over_tok, 6), (softmax_over_hidden, 0)])
+def test_a_step_for_each_cell_along_another_axis_than_the_last(model, cells, tmp_path):
+    plan = compile(Placement(build(model, {"tok": 6, "hidden": 4}), Topology("chip").group("node", 1, "pcie", bw=1), {}))
+    slow = replace(ALL, step={"softmax": 1.0})
+    slow.save(tmp_path / "a.constants")
+    assert Hardware.of(tmp_path / "a.constants") == slow
+    assert estimate(plan, slow).known - estimate(plan, ALL).known == pytest.approx(cells)
 
 
 def test_every_compute_line_starts_once(tmp_path):

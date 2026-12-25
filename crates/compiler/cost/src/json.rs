@@ -21,11 +21,12 @@ impl Fact {
     fn json(&self) -> String {
         let work = match &self.work {
             Work::Compute(c) => format!(
-                "\"compute\": {{\"kind\": \"{}\", \"bytes_read\": {}, \"bytes_written\": {}, \"muls\": {}}}",
+                "\"compute\": {{\"kind\": \"{}\", \"bytes_read\": {}, \"bytes_written\": {}, \"muls\": {}, \"steps\": {}}}",
                 c.kind,
                 c.bytes_read,
                 c.bytes_written,
-                or_null(c.muls)
+                or_null(c.muls),
+                c.steps
             ),
             Work::Comm(c) => {
                 let link = |l: &LinkUse| format!("{{\"kind\": {}, \"bw\": {}, \"sharing\": {}, \"count\": {}}}", text(&l.kind), or_null(l.bw), l.sharing, l.count);

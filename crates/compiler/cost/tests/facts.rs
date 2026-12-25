@@ -94,9 +94,9 @@ fn near(a: Result<Seconds, NoTime>, b: f64) {
 #[test]
 fn compute_by_hand() {
     // piece of x 8·4 = 32, piece of W 4·(16/4) = 16 → reads 48 cells. Output 8·4 = 32 cells. Multiplications: tok 8 · hidden 4 · ffn 4 = 128
-    let want = ComputeFacts { kind: "matmul", bytes_read: 48 * 2, bytes_written: 32 * 2, muls: Some(128) };
+    let want = ComputeFacts { kind: "matmul", bytes_read: 48 * 2, bytes_written: 32 * 2, muls: Some(128), steps: 0 };
     assert_eq!(compute(NODE_CHIP, "chip:m1"), want);
-    let want = ComputeFacts { kind: "load", bytes_read: 0, bytes_written: 16 * 4, muls: Some(0) };
+    let want = ComputeFacts { kind: "load", bytes_read: 0, bytes_written: 16 * 4, muls: Some(0), steps: 0 };
     assert_eq!(compute(&NODE_CHIP.replace("bf16", "f32"), "chip:ld2"), want);
 }
 
@@ -185,8 +185,8 @@ fn padded_size() {
             "return y.t",
         ],
     );
-    assert_eq!(compute(&t, "chip:pd1"), ComputeFacts { kind: "pad", bytes_read: 12 * 8, bytes_written: 12 * 8, muls: Some(0) });
-    assert_eq!(compute(&t, "chip:tr1"), ComputeFacts { kind: "trim", bytes_read: 32 * 8, bytes_written: 32 * 8, muls: Some(0) });
+    assert_eq!(compute(&t, "chip:pd1"), ComputeFacts { kind: "pad", bytes_read: 12 * 8, bytes_written: 12 * 8, muls: Some(0), steps: 0 });
+    assert_eq!(compute(&t, "chip:tr1"), ComputeFacts { kind: "trim", bytes_read: 32 * 8, bytes_written: 32 * 8, muls: Some(0), steps: 0 });
     let f = comm(&t, "nvswitch:ag1");
     assert_eq!((f.bytes_in, f.bytes_out, f.group_size, f.groups), (12 * 8, 36 * 8, 3, 1));
 }
@@ -466,7 +466,7 @@ fn an_upper_bound_counts_as_the_size() {
         "chip:e1: silu x.pd[t/chip, h] → y : {t:..10▹×4/chip, h:4} f64  after(chip:pd1)",
         "return y",
     ]);
-    let want = ComputeFacts { kind: "silu", bytes_read: 3 * 4 * 8, bytes_written: 3 * 4 * 8, muls: None };
+    let want = ComputeFacts { kind: "silu", bytes_read: 3 * 4 * 8, bytes_written: 3 * 4 * 8, muls: None, steps: 0 };
     assert_eq!(compute(&bound, "chip:e1"), want);
     let number = bound.replace("..10→×4", "10→12").replace("..10▹×4", "10▹12").replace("..10", "10");
     assert_eq!(try_facts(&bound).unwrap().iter().map(|f| f.work.clone()).collect::<Vec<_>>(), try_facts(&number).unwrap().into_iter().map(|f| f.work).collect::<Vec<_>>());

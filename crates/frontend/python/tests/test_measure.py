@@ -35,6 +35,10 @@ class Made:
         cells = shape[0] * shape[1]
         return cells * self.cell * {"add": 3 / 3e11, "div": 3 / 2e11}.get(kind, 2 / 1e11)
 
+    def across(self, kind, *shape):
+        self.asked.append((f"across {kind}", *shape))
+        return self.seconds(kind, *shape) + shape[0] * 4e-7
+
     def short(self, kind, n):
         self.asked.append((f"short {kind}", n))
         return 1e-6 * (1 + SHORT.index(kind))
@@ -45,6 +49,7 @@ def test_the_speeds():
     s = speeds(device, "f32", "2026-12-25")
     assert (s.muls_per_s, s.memory_bytes_per_s, s.start) == (5e12, 3e11, 4e-6)
     assert s.bytes_per_s == {k: 2e11 if k == "div" else 1e11 for k in OWN}
+    assert s.step == {"softmax": 4e-7} and ("across softmax", 4096, 1024) in device.asked
     assert device.asked[:3] == [("warm", 4096), ("matmul", 4096), ("add", 16384, 8192)]
     assert "Made 1, f32, measured with nothing on 2026-12-25\n" in s.about and "4096 x 4096 x 4096, the others of 16384 x 8192" in s.about
 
@@ -80,11 +85,11 @@ def test_a_slow_product_gets_smaller():
     device = Made(muls=2e11)
     assert speeds(device, "f64", "").muls_per_s == 2e11
     assert [a for a in device.asked if a[0] == "matmul"] == [("matmul", 4096), ("matmul", 2048)]
-    assert device.asked[-1] == ("short matmul", 2048)
+    assert ("short matmul", 2048) in device.asked
 
 
 def hardware(s):
-    return Hardware(s.muls_per_s, s.memory_bytes_per_s, {}, s.bytes_per_s, s.start, s)
+    return Hardware(s.muls_per_s, s.memory_bytes_per_s, {}, s.bytes_per_s, s.start, s.step, s)
 
 
 def test_only_measured_numbers_are_said_to_be_measured():
@@ -93,13 +98,14 @@ def test_only_measured_numbers_are_said_to_be_measured():
     own = gpu.bytes_per_s
     assert gpu.about == s.about and Hardware(1, 1).about == ""
     # nothing that was measured is another number
-    for more in ({"latency": {"pcie": 1e-6}}, {"bytes_per_s": {**own, "load": 1e9}}):
+    for more in ({"step": {**gpu.step, "rmsnorm": 1e-9}}, {"latency": {"pcie": 1e-6}}, {"bytes_per_s": {**own, "load": 1e9}}):
         assert replace(gpu, **more).about == s.about
     without = {k: x for k, x in own.items() if k != "silu"}
     for other in (
         {"muls_per_s": 1.0},
         {"memory_bytes_per_s": 1.0},
         {"start": 0},
+        {"step": {}},
         {"bytes_per_s": {**own, "silu": 1.0}},
         {"bytes_per_s": without},
     ):
