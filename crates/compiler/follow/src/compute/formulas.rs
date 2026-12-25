@@ -58,6 +58,10 @@ const FORMULAS: &[Formula] = &[
     Formula { op: "_log_softmax", is: "log(softmax(x))", when: ANY, elems: LARGE, note: Some("log_softmax is the logarithm of a softmax in the plan. That is minus infinity for a cell that is far less than the largest one, by about 100 in f32, and log_softmax gives the number") },
     Formula { op: "linalg_vector_norm", is: "sqrt(sum(x * x))", when: |c| *c.arg("ord") == Arg::Number(2.0), elems: LARGE, note: None },
     Formula { op: "native_layer_norm", is: "c = x - mean(x); c / sqrt(mean(c * c) + eps) * weight? + bias?", when: ANY, elems: LARGE, note: None },
+    // `rms_norm` on a GPU. Without an eps it takes that of the type
+    Formula { op: "_fused_rms_norm", is: "x / sqrt(mean(x * x) + eps) * weight?", when: |c| *c.arg("eps") != Arg::None, elems: LARGE, note: None },
+    Formula { op: "_fused_rms_norm", is: "x / sqrt(mean(x * x) + 0.00000011920928955078125) * weight?", when: ANY, elems: &["f32"], note: None },
+    Formula { op: "_fused_rms_norm", is: "x / sqrt(mean(x * x) + 0.0000000000000002220446049250313) * weight?", when: ANY, elems: &["f64"], note: None },
 ];
 
 /// The last one makes the result.
@@ -446,6 +450,10 @@ mod tests {
 
     /// One device. The inputs are `name {axes}`, numbered from %0, and every tensor of the run has its type and shape in the text.
     fn several(inputs: &[&str], lines: &str, run: &str) -> &'static str {
+        several_in("f32", inputs, lines, run)
+    }
+
+    fn several_in(elem: &str, inputs: &[&str], lines: &str, run: &str) -> &'static str {
         let mut text = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n".to_string();
         let mut log = "moonlet log 1\ntorch 2.16.0\nrank 0 of 1\n".to_string();
         for (k, input) in inputs.iter().enumerate() {
@@ -461,8 +469,9 @@ mod tests {
             text += &format!("  chip:e{k}: {l}  after({after})\n");
         }
         let steps: String = run.split("; ").map(|l| format!("aten::{l} @ f.py:1\n")).collect();
-        let system = moonlet::System::parse("f", &(text + "  return y\n")).unwrap();
-        word(&follow(&system, &[("rank0.log".into(), format!("{log}{steps}result %9 @ f.py:2\nfinished\n"))], &moonlet::ops::known()).unwrap())
+        let system = moonlet::System::parse("f", &(text + "  return y\n").replace("f32", elem)).unwrap();
+        let log = format!("{log}{steps}result %9 @ f.py:2\nfinished\n").replace("float32", &elem.replace('f', "float"));
+        word(&follow(&system, &[("rank0.log".into(), log)], &moonlet::ops::known()).unwrap())
     }
 
     fn word(a: &Answer) -> &'static str {
@@ -484,6 +493,18 @@ mod tests {
     #[test_case("[3, 4], weight=%1, bias=%2, eps=1e-05" => "unclear"; "over two dimensions, which the formula does not have")]
     fn a_layer_norm(args: &str) -> &'static str {
         several(&["x {t:3, h:4}", "w {h:4}", "b1 {h:4}"], CENTERED, &format!("native_layer_norm(input=%0, normalized_shape={args}) -> [%9:float32[3,4]&9, %10:float32[3,1]&10, %11:float32[3,1]&11]"))
+    }
+
+    #[test_case("1e-5", "f32", "[4], weight=%1, eps=1e-05" => "matches"; "as in the system")]
+    #[test_case("1e-5", "f32", "[4], weight=%1, eps=1e-06" => "different"; "another eps")]
+    #[test_case("1e-5", "f32", "[4], weight=none, eps=1e-05" => "different"; "without the weight")]
+    #[test_case("1.1920928955078125e-7", "f32", "[4], weight=%1, eps=none" => "matches"; "the eps of f32")]
+    #[test_case("2.220446049250313e-16", "f64", "[4], weight=%1, eps=none" => "matches"; "the eps of f64")]
+    #[test_case("1e-5", "f32", "[4], weight=%1, eps=none" => "different"; "no eps, and one in the system")]
+    #[test_case("1e-5", "f32", "[3, 4], weight=%1, eps=1e-05" => "unclear"; "over two dimensions, which the formula does not have")]
+    fn an_rms_norm_on_a_gpu(eps: &str, elem: &str, args: &str) -> &'static str {
+        let lines = format!("rmsnorm x[t, h] over=h eps={eps} → n : {{t:3, h:4}} f32; mul n[t, h], w[h] → y : {{t:3, h:4}} f32");
+        several_in(elem, &["x {t:3, h:4}", "w {h:4}"], &lines, &format!("_fused_rms_norm(input=%0, normalized_shape={args}) -> [%9:float32[3,4]&9, %10:float32[3,1]&10]"))
     }
 
     /// The same with `var`, and an rmsnorm in the system.
