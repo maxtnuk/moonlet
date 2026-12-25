@@ -13,8 +13,8 @@ def layer[tok, h, c](x: {tok, h}, W: {h, c}, b: {c}) -> {tok, c}:
 
 
 model = build(layer, {"tok": 5, "h": 8, "c": 3})
-gpus = Topology("gpu").group("node", 2, "nvlink")
-plan = compile(Placement(model, gpus, {"gpu": "h"}))
+chips = Topology("chip").group("node", 2, "nvlink")
+plan = compile(Placement(model, chips, {"chip": "h"}))
 
 if __name__ == "__main__":
     plan.show("bias.html")

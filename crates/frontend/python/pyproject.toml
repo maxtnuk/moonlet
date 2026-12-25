@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "moonlet"
-description = "Write a model as Python functions over named axes, and get a logical program for Moonlet"
+description = "Plan how a model is divided over devices, see it, and check that PyTorch code does the same"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "Apache-2.0"
