@@ -132,7 +132,7 @@ pub(crate) struct Program {
     pub(crate) own: Vec<Fixed>,
     /// How it divides axes that are padded, with their number of cells without the padding.
     pub(crate) uneven: BTreeSet<(Digit, usize)>,
-    names: HashMap<Id, Vec<(ValueName, Type)>>,
+    pub(crate) names: HashMap<Id, Vec<(ValueName, Type)>>,
     /// The lines before each line, also by way of others.
     before: HashMap<InstrRef, HashSet<InstrRef>>,
     /// What an expression is with its axes renamed, taken apart or joined, and back.
