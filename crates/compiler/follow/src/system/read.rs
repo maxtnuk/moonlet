@@ -1,6 +1,6 @@
 //! How a [`Program`] is made from the text of a system.
 
-use moonlet::{Instr, InstrRef, Loaded, System, ValueName};
+use moonlet::{Instr, InstrRef, Loaded, System, Type, ValueName};
 use moonlet::dtype::Precision;
 use moonlet::ops::{Instructions, Kind};
 use moonlet_same::Whole;
@@ -84,6 +84,22 @@ impl Program {
         if let Some((whole, input)) = of.and_then(|(_, e)| Some((e.whole_of(&i.out.ty), self.loads.get(&e.source)?.last()?.0))) {
             self.padded.entry(input).or_default().push(whole);
         }
+    }
+
+    /// `f = w[one=0]` and `y = f[k=1]` are kept as `w[k=1]` and then `[one=0]`, in the order of the axes, and no line makes `w[k=1]`.
+    fn name_entries(&mut self) -> Result<(), Error> {
+        for id in (0..self.whole.all().len()).filter(|id| !self.names.contains_key(id)).collect::<Vec<_>>() {
+            let e = &self.whole.all()[id];
+            let axis = if e.op == "select" { e.attrs[0].strip_prefix("axis=") } else { None };
+            let without = |ty: &Type, axis: &str| ty.axes.iter().any(|a| a.name.as_str() == axis && a.split.is_empty()).then(|| Type { axes: ty.axes.iter().filter(|a| a.name.as_str() != axis).cloned().collect(), ..ty.clone() });
+            let of = axis.and_then(|axis| Some((axis, self.names.get(&e.reads[0])?)));
+            let names: Vec<_> = of.into_iter().flat_map(|(axis, all)| all.iter().filter_map(move |(name, ty)| Some((name.clone(), without(ty, axis)?)))).collect();
+            if names.is_empty() {
+                return Err(Error::unsupported("the plan", format!("a step {} {} that no line makes", e.op, e.attrs.join(" "))));
+            }
+            self.names.insert(id, names);
+        }
+        Ok(())
     }
 
     /// `None` if every group has a single device, which has nothing to do.
@@ -177,6 +193,7 @@ impl Program {
         }
         let made = |v: &ValueName| system.program.instrs.iter().flat_map(|p| p.instr.outs()).find(|o| o.name == *v).expect("a returned value is made");
         p.returns = system.returns.iter().map(|v| (p.whole.value(v).expect("it was made"), v.clone(), made(v).ty.clone())).collect();
+        p.name_entries()?;
         p.views = p.all_views();
         p.tables = Tables::of(&p);
         p.windows = windows::all(&p);
