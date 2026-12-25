@@ -19,6 +19,7 @@ mod communication;
 mod compute;
 mod coverage;
 mod grammar;
+mod helps;
 mod loops;
 mod marks;
 mod memory;

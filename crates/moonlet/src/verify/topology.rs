@@ -9,6 +9,7 @@ use crate::topology::Topology;
 use crate::types::{Axis, BinaryName, Digit, Instr, MarkKind, Name, OperandAxis, ReduceGroup, Size};
 use crate::dtype::Elem;
 use crate::text::counted::counted;
+use crate::text::near::near;
 
 /// The digits in the places where only devices can stand.
 fn devices_named(ins: &Instr) -> Vec<Digit> {
@@ -110,7 +111,12 @@ impl<'a> Checker<'a> {
                 Some(h) if have.is_empty() => format!("must be a number that {} gives as a range, and there is none", h.on),
                 Some(h) => format!("must be a number that {} gives as a range, which is {have}", h.on),
             };
-            self.bad(i, Rule::L1, format!("{} {detail}", join(&used)));
+            let like = |d: &Digit| near(d.level.as_str(), l.levels.iter().map(|l| l.name.as_str())).map(|n| format!("did you mean {n}?"));
+            let detail = format!("{} {detail}", join(&used));
+            match &used[..] {
+                [d] if like(d).is_some() => self.bad_with(i, Rule::L1, detail, like(d).unwrap_or_default()),
+                _ => self.bad(i, Rule::L1, detail),
+            }
         }
         used.is_empty()
     }
@@ -141,10 +147,17 @@ impl<'a> Checker<'a> {
             Some(c) if c > 0 && n % c == 0 => {
                 if a.split.iter().any(|d| self.round(&d.level).is_some()) {
                     if let Some((name, room)) = least.and_then(|k| self.idle(a, k, n)) {
-                        self.bad(i, Rule::L3, format!("{name} has more rounds than {a} needs: one fewer would still have room for {}; use fewer rounds, or pad less", counted(room, "cell")));
+                        self.bad_with(i, Rule::L3, format!("{name} has more rounds than {a} needs: one fewer would still have room for {}", counted(room, "cell")), "use fewer rounds, or pad less".to_string());
                     }
                 } else if let Some(want) = least.map(|k| k.div_ceil(c).saturating_mul(c)).filter(|w| *w != n) {
-                    self.bad(i, Rule::L3, format!("the padded size of {a} must be {want}, the smallest multiple of {c} that fits"));
+                    let detail = format!("the padded size of {a} must be {want}, the smallest multiple of {c} that fits");
+                    match least {
+                        Some(from) if from < want => {
+                            let right = Axis { size: Size::Padded { actual: from, to: want }, ..a.clone() };
+                            self.bad_with(i, Rule::L3, detail, format!("write {from}→{want}, and {right} in the result"));
+                        }
+                        _ => self.bad(i, Rule::L3, detail),
+                    }
                 }
             }
             c => {
@@ -193,8 +206,8 @@ impl<'a> Checker<'a> {
         let Some(n) = a.size.cells() else { return };
         let Some(piece) = self.product(&a.split).filter(|c| *c > 0 && n % c == 0).map(|c| n / c) else { return };
         if piece % block != 0 {
-            let detail = format!("{block} cells of {} along {} share a scale, so every device must hold a multiple of {block}, but {a} gives it {piece}; use fewer parts, or pad the axis before the value is converted", e.dtype.name(), a.name);
-            self.bad(i, Rule::DT3, detail);
+            let detail = format!("{block} cells of {} along {} share a scale, so every device must hold a multiple of {block}, but {a} gives it {piece}", e.dtype.name(), a.name);
+            self.bad_with(i, Rule::DT3, detail, "use fewer parts, or pad the axis before the value is converted".to_string());
         }
     }
 
@@ -238,12 +251,22 @@ impl<'a> Checker<'a> {
         if apart == Some(None) {
             return;
         }
-        let mut why = if want.is_empty() { "has no binary in the topology to execute it, but".to_string() } else { format!("must be in {}, but", join(want)) };
+        let mut why = if want.is_empty() { "has no binary in the topology to execute it, but".to_string() } else { format!("must be in {}, but", join(&want)) };
         why += &format!(" is in {bin}");
         if let Some(Some((_, devices))) = apart {
             why += &format!(", whose links do not join the devices {} among themselves", join(devices));
         }
-        self.bad(i, rule, format!("{} {why}", op.mnemonic()));
+        let detail = format!("{} {why}", op.mnemonic());
+        let wrong = self.at(i);
+        // that name can be taken (F3)
+        match &want[..] {
+            [right] if !self.by_id.contains_key(&(*right, &wrong.id)) => {
+                let waits = self.all.iter().any(|p| p.instr.after.iter().any(|r| r.section.is_none() && r.binary == *bin && r.id == wrong.id));
+                let also = if waits { ", also in each after that names it" } else { "" };
+                self.bad_with(i, rule, detail, format!("write {right}:{} in place of {bin}:{}{also}", wrong.id, wrong.id));
+            }
+            _ => self.bad(i, rule, detail),
+        }
     }
 
     /// L5 · L10: the first group of devices of a line that the links of its binary do not join among themselves, with its number.

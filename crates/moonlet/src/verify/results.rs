@@ -1,6 +1,7 @@
 use super::{join, same_set, Checker, Expected, InferredResult, Line, Rule, State, Stored};
-use crate::ops::{runs, Kind};
-use crate::types::{Axis, Digit, Mark, MarkKind, Name, Placement, Type, Value};
+use crate::ir::order::ReduceOrder;
+use crate::ops::{runs, Kind, Participants};
+use crate::types::{Axis, Digit, Mark, MarkKind, Name, Placement, Type, Value, ValueName};
 
 impl<'a> Checker<'a> {
     /// DT2 · DT4.
@@ -169,10 +170,14 @@ impl<'a> Checker<'a> {
 
     fn report(&mut self, i: usize, t: InferredResult) {
         for r in t.broken {
-            let Some(help) = r.help else {
+            let Some(help) = r.help.or_else(|| self.known_help(i, r.rule, r.about.as_ref())) else {
                 self.bad(i, r.rule, r.detail);
                 continue;
             };
+            if r.rule == Rule::O3 {
+                self.bad_with(i, r.rule, r.detail, help);
+                continue;
+            }
             let at = r.about.and_then(|v| self.makers.get(&v)).map(|m| m[0]);
             let (by, or) = match at {
                 None => (String::new(), String::new()),
@@ -196,6 +201,37 @@ impl<'a> Checker<'a> {
     fn shape(&mut self, i: usize, rule: Rule, want: &State, got: &State) {
         if !want.same_shape(got) {
             self.gives(i, rule, &self.all[i].instr.out, &want.to_string(), Some(want));
+        }
+    }
+
+    /// Help that needs the levels, or the other lines.
+    fn known_help(&self, i: usize, rule: Rule, about: Option<&ValueName>) -> Option<String> {
+        let op = &self.all[i].instr.op;
+        match rule {
+            Rule::O3 => {
+                let v = about?;
+                let partial = State::of(self.made(v)?).partial;
+                let sums = self.readers.get(v)?.iter().map(|r| &self.all[*r].instr).filter(|s| s.op.reduce_order().is_some() && State::of(&s.out.ty).partial.is_empty());
+                match sums.collect::<Vec<_>>()[..] {
+                    [sum] => Some(format!("read {}, the whole sum, in place of {v}", sum.out.name)),
+                    // the rounds of a loop are no devices
+                    [] if partial.iter().all(|d| self.round(&d.level).is_none()) => Some(format!("read the result of {} instead", self.added_up(v, &partial))),
+                    _ => None,
+                }
+            }
+            Rule::L6 | Rule::AG4 | Rule::AG5 | Rule::AA4 | Rule::AA5 | Rule::AR6 if op.stage().is_none() => {
+                let Kind::Collective(c) = op.kind() else { return None };
+                let inputs = op.inputs().into_iter().map(|x| self.made(x)).collect::<Option<Vec<_>>>()?;
+                match c.participants(op, &inputs, &self.all[i].instr.out.ty) {
+                    Participants::Pieces(digits) => {
+                        let want: Vec<usize> = if digits.len() == 1 { (0..self.levels.product(&digits)?).collect() } else { self.levels.holders(op.level()?, &digits)? };
+                        Some(format!("write order=[{}]", want.iter().map(|k: &usize| k.to_string()).collect::<Vec<_>>().join(" ")))
+                    }
+                    Participants::Digits(digits) if !digits.is_empty() => Some(format!("write order={}, or the same numbers in the order in which the parts are to be added", ReduceOrder::up(self.levels.product(&digits)?))),
+                    _ => None,
+                }
+            }
+            _ => None,
         }
     }
 
@@ -244,7 +280,7 @@ impl<'a> Checker<'a> {
 
 /// `ty` with the axes, the sums and the element type of `want`. What `want` does not say stays: the memory, the owner and the marks ^, except
 /// where the value is now divided or a sum.
-fn repaired(want: &State, ty: &Type) -> Type {
+pub(super) fn repaired(want: &State, ty: &Type) -> Type {
     let used: Vec<&Digit> = want.split().chain(&want.partial).collect();
     let mut marks: Vec<Mark> = want.partial.iter().map(|d| Mark { kind: MarkKind::Partial, digit: d.clone() }).collect();
     marks.extend(ty.placement.marks().iter().filter(|m| m.kind == MarkKind::Replicated && !used.iter().any(|d| d.overlaps(&m.digit))).cloned());

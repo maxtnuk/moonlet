@@ -145,7 +145,7 @@ fn the_format_of_a_computed_value() {
         format!("  chip:ld1: load x ← ext → x : {{t:4, h:8}} {x} ^\n  chip:ld2: load w ← ext → w : {{h:8, k:4}} {w} ^\n  chip:m1: matmul x[t, h], w[h, k] contract=h → y : {{t:4, k:4}} {y} ^  after(chip:ld1, chip:ld2)\n")
     };
     let same = product("bf16", "bf16", "bf16");
-    rule(&same, &product("bf16", "f32", "f32"), "DT5", "x is bf16 and w is f32; convert one of them before");
+    rule(&same, &product("bf16", "f32", "f32"), "DT5", "x is bf16 and w is f32\n    help: convert one of them, and read what that makes");
     rule(&same, &product("bf16", "bf16", "f32"), "DT5", "gives bf16, but the line says f32 for y; only convert changes the element type");
     // one operand cannot be added: the other one says it
     rule(&product("bf16", "four(h)", "bf16"), &product("bf16", "four(h)", "f32"), "DT5", "gives bf16, but the line says f32 for ");
@@ -251,7 +251,7 @@ fn definitions_of_a_file() {
     // operands of two formats: only if every result says its own
     let two = |z: &str| format!("  chip:ld1: load x ← ext → x : {{t:4}} f32 ^\n  chip:ld2: load y ← ext → y : {{t:4}} bf16 ^\n  chip:e1: less x[t], y[t] → z : {{t:4}} {z} ^  after(chip:ld1, chip:ld2)\n");
     assert_eq!(broken("op less a{*}, b{*} → {*} i32\n\n", &two("i32")), [""; 0]);
-    assert!(broken("op less a{*}, b{*} → {*}\n\n", &two("f32"))[0].contains("convert one of them before"));
+    assert!(broken("op less a{*}, b{*} → {*}\n\n", &two("f32"))[0].contains("help: convert one of them"));
 }
 
 /// The format of a result in an `op` line is one of the table, and one that can be added.
