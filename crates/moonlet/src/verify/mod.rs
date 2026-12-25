@@ -462,7 +462,7 @@ impl<'a> Checker<'a> {
             let partial = State::of(ty).partial;
             if !partial.is_empty() {
                 // after another mistake, such as a whole value in every summand, adding up would give a wrong value
-                let help = self.report.violations.is_empty().then(|| format!("return the result of {} instead", self.added_up(r, &partial)));
+                let help = self.report.violations.is_empty().then(|| format!("instead, return the result of {}", self.added_up(r, &partial)));
                 let detail = format!("the returned value {r} is still a partial sum over {} where {} makes it: {ty}", join(&partial), self.at(*i));
                 self.report.violations.push(SystemFinding { rule: Rule::RT4, line, at: None, detail, help });
             }
@@ -571,9 +571,9 @@ mod tests {
     }
 
     /// `y.p` sums `h` away, which is split as `split` says, and is returned.
-    #[test_case("chip" => "chip where chip:m1 makes it: {} f64 ^node +chip\nreturn the result of all_reduce y.p group=chip op=sum order=[0 1 2 3] instead"; "over one level")]
-    #[test_case("(node·chip)" => "node · chip where chip:m1 makes it: {} f64 +node +chip\nreturn the result of all_reduce y.p group=chip op=sum order=[0 1 2 3], then one with group=node and order=[0 1] instead"; "over two levels, the inner one first")]
-    #[test_case("(chip.a·chip.b)" => "chip.a · chip.b where chip:m1 makes it: {} f64 ^node +chip.a +chip.b\nreturn the result of all_reduce y.p group=chip op=sum order=[0 1 2 3] instead"; "over two digits of one level")]
+    #[test_case("chip" => "chip where chip:m1 makes it: {} f64 ^node +chip\ninstead, return the result of all_reduce y.p group=chip op=sum order=[0 1 2 3]"; "over one level")]
+    #[test_case("(node·chip)" => "node · chip where chip:m1 makes it: {} f64 +node +chip\ninstead, return the result of all_reduce y.p group=chip op=sum order=[0 1 2 3], then one with group=node and order=[0 1]"; "over two levels, the inner one first")]
+    #[test_case("(chip.a·chip.b)" => "chip.a · chip.b where chip:m1 makes it: {} f64 ^node +chip.a +chip.b\ninstead, return the result of all_reduce y.p group=chip op=sum order=[0 1 2 3]"; "over two digits of one level")]
     fn a_returned_partial_sum(split: &str) -> String {
         let same = if split.contains("node") { "" } else { " ^node" };
         let marks: String = split.trim_matches(['(', ')']).split('·').map(|d| format!(" +{d}")).collect();
@@ -595,7 +595,7 @@ mod tests {
             load("w", "} f64 ^")
         ));
         let found: Vec<_> = r.violations.iter().map(|f| (f.rule, f.help.as_deref())).collect();
-        assert_eq!(found, [(Rule::O3, None), (Rule::RT4, None)]);
+        assert_eq!(found, [(Rule::O3, Some("instead, read the result of all_reduce s.p group=chip op=sum order=[0 1 2 3]")), (Rule::RT4, None)]);
     }
 
     /// Only partial sums are a mistake. Pieces are as good as the whole value, and padded cells are noted.

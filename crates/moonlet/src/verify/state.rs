@@ -202,6 +202,12 @@ impl InferredResult {
         self.broken.push(Remark { rule: Rule::O3, detail, help: None, about: Some(x.value.clone()) });
     }
 
+    /// `x` or `other` must be summed, and either makes the line right.
+    pub(crate) fn one_unsummed(&mut self, other: &ValueName, x: &Operand, s: &State) {
+        let detail = format!("{other} and {} are partial sums, and one of them must be reduced before it is read: {s}", x.value);
+        self.broken.push(Remark { rule: Rule::O3, detail, help: None, about: Some(x.value.clone()) });
+    }
+
     /// About how this line reads a value. `right` is how it reads what the other line makes.
     fn misread(&mut self, rule: Rule, detail: String, right: &Operand) {
         self.broken.push(Remark { rule, detail, help: Some(format!("write {right}")), about: Some(right.value.clone()) });

@@ -219,7 +219,7 @@ impl<'a> Checker<'a> {
                 match sums.collect::<Vec<_>>()[..] {
                     [sum] => Some(format!("read {}, the whole sum, in place of {v}", sum.out.name)),
                     // the rounds of a loop are no devices
-                    [] if partial.iter().all(|d| self.round(&d.level).is_none()) => Some(format!("read the result of {} instead", self.added_up(v, &partial))),
+                    [] if partial.iter().all(|d| self.round(&d.level).is_none()) => Some(format!("instead, read the result of {}", self.added_up(v, &partial))),
                     _ => None,
                 }
             }

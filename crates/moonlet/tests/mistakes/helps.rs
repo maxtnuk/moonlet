@@ -33,7 +33,7 @@ use test_case::test_case;
 #[test_case("loops/entries", "LP4", &[("carry s=b.in", "carry s=z"), ("  chip:lp1:", "  chip:ld5: load z ← ext → z : {h:8/chip} f32 @node:1\n  chip:lp1:"), ("after(ib:sd1)", "after(chip:ld5)")] => ""; "what a loop begins with is of another type than its rounds")]
 #[test_case("memory/product", "ME5", &[("x : {tok:64, h:512/core} f32", "x : {tok:64, h:512/core} f32 in scratch")] => "write the result to the default memory, and copy it after that"; "a load into another memory")]
 #[test_case("memory/product", "ME5", &[("all_reduce product.p", "all_reduce product.s")] => "copy product.s to the default memory before, and read that"; "communication reads another memory")]
-#[test_case("valid/hidden-ffn-rack3", "O3", &[("  return y", "  chip:e1: sqrt y.p[tok, ffn/pod] → r : {tok:8, ffn:16▹18/pod} f64 ^node ^chip  after(chip:m1)\n  return r")] => "read the result of all_reduce y.p group=chip op=sum order=[0 1 2], then one with group=node and order=[0 1] instead"; "only a part of the sum is there")]
+#[test_case("valid/hidden-ffn-rack3", "O3", &[("  return y", "  chip:e1: sqrt y.p[tok, ffn/pod] → r : {tok:8, ffn:16▹18/pod} f64 ^node ^chip  after(chip:m1)\n  return r")] => "instead, read the result of all_reduce y.p group=chip op=sum order=[0 1 2], then one with group=node and order=[0 1]"; "only a part of the sum is there")]
 #[test_case("valid/hidden-ffn-rack3", "AR1", &[("y.p group=chip", "y.p group=pod")] => ""; "parts on two other levels")]
 fn is_written(file: &str, rule: &str, edits: &[(&str, &str)]) -> String {
     let found = found(file, rule, edits);
