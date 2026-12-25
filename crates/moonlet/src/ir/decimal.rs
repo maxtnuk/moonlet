@@ -18,6 +18,8 @@ use std::str::FromStr;
 pub struct Decimal(f64);
 
 impl Decimal {
+    pub const ONE: Decimal = Decimal(1.0);
+
     /// `None` for NaN.
     pub const fn new(n: f64) -> Option<Decimal> {
         // −0 becomes 0

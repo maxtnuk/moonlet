@@ -232,6 +232,31 @@ def test_erf_and_the_exact_gelu(devices):
     assert np.abs(gelu - torch.nn.functional.gelu(torch.from_numpy(y)).numpy()).max() < 2e-6
 
 
+def over_values[t, h](x: {t, h}, y: {t, h} @ f64):
+    one = 1 / x
+    two = 2 / x
+    zero = 0 / x
+    minus = -0.3 / y
+    return one, two, zero, minus
+
+
+@pytest.mark.parametrize("devices", [1, 2])
+def test_a_number_over_a_value(devices):
+    """The bits of PyTorch, which multiplies by the reciprocal: 49 times 1 / 49 is not 1."""
+    np, torch = pytest.importorskip("numpy"), pytest.importorskip("torch")
+    edges = [0.0, 1e-45, 1e-39, 1.0, 3.0, 49.0, 1.7e38, 3.4e38, math.inf, math.nan]
+    y = np.concatenate([edges, np.negative(edges), np.random.default_rng(0).normal(size=4076) * 9]).reshape(16, 256)
+    x = y.astype("f4")
+    topology = Topology("chip").group("node", devices, "nvswitch", bw=900)
+    with compile(Placement(build(over_values, {"t": 16, "h": 256}), topology, {"chip": "h"} if devices > 1 else {})).start() as p:
+        ours = [np.asarray(a) for a in p.run(x=x, y=y)]
+    a, b = torch.from_numpy(x), torch.from_numpy(y)
+    for mine, theirs in zip(ours, [1 / a, 2 / a, 0 / a, -0.3 / b], strict=True):
+        theirs = theirs.numpy()
+        real = ~np.isnan(theirs)
+        assert (np.isnan(mine) == ~real).all() and mine[real].tobytes() == theirs[real].tobytes()
+
+
 # ---------------- the names of the model ----------------
 
 ROWS = [[1, 2], [3, 4]]

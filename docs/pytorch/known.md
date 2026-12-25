@@ -13,7 +13,7 @@
 | `amax` | `amax` and `max` along one dimension that the rank has whole |
 | `mul x, x`, `sqrt` | also `x ** 2`, `x.pow(2)`, `x.square()` and `x ** 0.5` |
 | `scale`, `offset` | `x * 0.5`, `x / 2`, `x + 1`, `1 - x`. Two numbers are the same if they are so in the type of the cells: `1 / 3**0.5` and `3**-0.5` in `f32`. Steps in a row count as one: `-(x * 0.25)`, `x / 2 / -2` and `x * 0.75 - x` are `scale x by=-0.25`. The number can be in a tensor that is made while the log is open: `x * torch.tensor(0.5)`. It can be anywhere in a product: `(q / 2) @ k`, and `q / 2**0.5` with `k / 2**0.5`, are `(q @ k) / 2`. In a sum both terms have it. Not in `f16`, where a product can be too large without it |
-| `exp x·0 / x`, or other ones over x | `1 / x`, `x.reciprocal()`, `torch.rsqrt(x)` |
+| `reciprocal`, and `exp x·0 / x` or other ones over x | `1 / x`, `x.reciprocal()`, `torch.rsqrt(x)` |
 | the lines of a formula, such as `1 / (exp(-x) + 1)` | `sigmoid`, `tanh`, `softplus` in `f32`, `F.gelu(x)`, `F.gelu(x, approximate="tanh")`, `abs`, `x ** 3`, `F.leaky_relu` with a slope of at most 1, `F.layer_norm` over one dimension, `var` and `std`, `F.normalize`, and `F.log_softmax`. How they are written: [functions](../../skills/pytorch-to-moonlet/operations.md#functions-of-each-cell) and [norms](../../skills/pytorch-to-moonlet/operations.md#sums-norms-softmax). [`formulas.rs`](../../crates/compiler/follow/src/compute/formulas.rs) has the table. All but `abs` and `leaky_relu` in `f32` or `f64` only, since PyTorch rounds once to a smaller type. The two `gelu` are different functions |
 
 ## Shapes

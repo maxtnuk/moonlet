@@ -152,6 +152,9 @@ impl Cells {
 
 /// What both sides compute cell by cell. Another number of operands than the operation has gives `None`.
 pub(crate) fn cell(op: &str, digit: f64, x: Cell, y: Cell) -> Option<Cell> {
+    if op == "reciprocal" {
+        return cell("div", digit, (1.0, 0.0), x);
+    }
     let ((a, ea), (b, eb)) = (x, y);
     if matches!(op, "add" | "sub") && (swallows(x, y, digit) || swallows(y, x, digit)) {
         return Some((if swallows(x, y, digit) { a } else if op == "add" { b } else { -b }, 0.0));
@@ -268,6 +271,7 @@ pub(crate) mod tests {
     #[test_case("add", (1e8, 10.0), (-1e8, 0.0) => (0.0, 10.0); "digits that are gone")]
     #[test_case("mul", (3.0, 0.5), (4.0, 0.25) => (12.0, 2.75); "a product")]
     #[test_case("div", (8.0, 1.0), (4.0, 1.0) => (2.0, 0.75); "a quotient")]
+    #[test_case("reciprocal", (4.0, 1.0), (0.0, 0.0) => (0.25, 0.0625); "one over a value")]
     #[test_case("exp", (0.0, 0.5), (0.0, 0.0) => (1.0, 0.5); "exp")]
     #[test_case("exp", (f64::NEG_INFINITY, 0.0), (0.0, 0.0) => (0.0, 0.0); "exp of minus infinity")]
     #[test_case("log", (1.0, 0.5), (0.0, 0.0) => (0.0, 0.5); "log")]

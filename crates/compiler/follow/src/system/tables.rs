@@ -54,7 +54,7 @@ impl Tables {
             ("position", 0) => Cells::new(&shape, |i| (i[0] as f64, 0.0)),
             ("scale", 1) => read(0)?.mapped("mul", digit, by()?),
             ("offset", 1) => read(0)?.mapped("add", digit, by()?),
-            ("convert" | "exp" | "log" | "erf" | "cos" | "sin", 1) => read(0)?.mapped(&e.op, digit, 0.0),
+            ("convert" | "exp" | "log" | "erf" | "reciprocal" | "cos" | "sin", 1) => read(0)?.mapped(&e.op, digit, 0.0),
             ("clamp_min", 1) => read(0)?.mapped("maximum", digit, by()?),
             ("clamp_max", 1) => read(0)?.mapped("minimum", digit, by()?),
             ("add" | "sub" | "mul" | "div" | "maximum" | "minimum", 2) => read(0)?.both(&e.op, digit, &shape, &read(1)?),

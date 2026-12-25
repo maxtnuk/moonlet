@@ -35,7 +35,7 @@ net(x : {tok, hidden}):
   return gelu(x)
 #        ^ there is no function or operation gelu
 #        help: write a function gelu(x): with the line return x * (erf(x * 0.7071067811865476) + 1) * 0.5
-#        help: this is the exact one, which PyTorch computes if nothing is said. The one with approximate="tanh" has other values: x * (exp(x * 0) / (exp((x + x * x * x * 0.044715) * -1.5957691216057308) + 1))
+#        help: this is the exact one, which PyTorch computes if nothing is said. The one with approximate="tanh" has other values: x * (1 / (exp((x + x * x * x * 0.044715) * -1.5957691216057308) + 1))
 
 --- a function of another library, with an axis
 net(x : {tok, hidden}):

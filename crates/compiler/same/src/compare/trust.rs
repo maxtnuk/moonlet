@@ -144,6 +144,7 @@ fn unnamed(name: &str, attrs: &[Attr], one: impl Fn() -> Box<Expr>, two: impl Fn
         "clamp_max" => call("minimum")?,
         "sub" => ExprKind::Sub(one(), two()),
         "div" => ExprKind::Div(one(), two()),
+        "reciprocal" => ExprKind::Div(Box::new(Expr::new(ExprKind::Number(Decimal::ONE))), one()),
         "scale" => ExprKind::Mul(one(), number()?),
         "offset" => ExprKind::Add(one(), number()?),
         _ => return None,

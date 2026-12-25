@@ -96,6 +96,7 @@ impl Emitters {
         own("add", Writer::own(Plan::two, |e, s, p| e.cells(s, p, "{y} = {a} + {b};")));
         own("sub", Writer::own(Plan::two, |e, s, p| e.cells(s, p, "{y} = {a} - {b};")));
         own("div", Writer::own(Plan::two, |e, s, p| e.cells(s, p, "{y} = {a} / {b};")));
+        own("reciprocal", Writer::own(Plan::one, |e, s, p| e.cells(s, p, "{y} = {a}.recip();")));
         own("scale", Writer::own(Plan::one, |e, s, p| e.with_number(s, p, |x, by| format!("{x} * {by}"))));
         own("offset", Writer::own(Plan::one, |e, s, p| e.with_number(s, p, |x, by| format!("{x} + {by}"))));
         own("maximum", Writer::own(Plan::two, |e, s, p| e.cells(s, p, "{y} = maximum({a}, {b});")));

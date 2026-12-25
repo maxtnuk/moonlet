@@ -17,6 +17,7 @@ pub fn kernels() -> Kernels {
         all.add(def("add"), Loops(Plan::two, |p, x, y| p.zip(x, y, |a, b| a + b))),
         all.add(def("sub"), Loops(Plan::two, |p, x, y| p.zip(x, y, |a, b| a - b))),
         all.add(def("div"), Loops(Plan::two, |p, x, y| p.zip(x, y, |a, b| a / b))),
+        all.add(def("reciprocal"), Loops(Plan::one, |p, x, y| p.map(x, y, f64::recip))),
         all.add(def("scale"), Loops(Plan::by, |(p, by), x, y| p.map(x, y, |v| v * by))),
         all.add(def("offset"), Loops(Plan::by, |(p, by), x, y| p.map(x, y, |v| v + by))),
         all.add(def("maximum"), Loops(Plan::two, |p, x, y| p.zip(x, y, maximum))),

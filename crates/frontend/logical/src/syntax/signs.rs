@@ -1,6 +1,7 @@
 //! What has a sign in a model, and a name in Python or in the IR: `x *[h] w` is `dot(x, w, over=h)` there.
 
 use super::{Expr, ExprKind, Named, NamedValue, Pos};
+use moonlet::Decimal;
 
 /// What to write instead of a call of `name`. `None` if it has no sign.
 pub(crate) fn signed(name: &str, args: &[Expr], named: &[Named]) -> Option<String> {
@@ -12,6 +13,7 @@ pub(crate) fn signed(name: &str, args: &[Expr], named: &[Named]) -> Option<Strin
         "sub" => "a difference is written a - b",
         "mul" => "a product of matching entries is written a * b",
         "div" => "a quotient is written a / b",
+        "reciprocal" => "one over a value is written 1 / x",
         _ => return None,
     };
     Some(call(name, args, named).map_or(usual.to_string(), |kind| format!("write {}", Expr { pos: Pos::NONE, kind })))
@@ -33,6 +35,7 @@ fn call(name: &str, args: &[Expr], named: &[Named]) -> Option<ExprKind> {
         ("sub", [a, b], []) => ExprKind::Sub(of(a), of(b)),
         ("mul", [a, b], []) => ExprKind::Mul(of(a), of(b)),
         ("div", [a, b], []) => ExprKind::Div(of(a), of(b)),
+        ("reciprocal", [x], []) => ExprKind::Div(Box::new(Expr { pos: x.pos, kind: ExprKind::Number(Decimal::ONE) }), of(x)),
         _ => return None,
     })
 }
@@ -53,6 +56,7 @@ mod tests {
     #[test_case("put(x, i, y, over=v)" => Some("write x[v=i <- y]".to_string()); "other entries")]
     #[test_case("sub(x, y - z)" => Some("write x - (y - z)".to_string()); "a difference")]
     #[test_case("div(x, y)" => Some("write x / y".to_string()); "a quotient")]
+    #[test_case("reciprocal(x + y)" => Some("write 1 / (x + y)".to_string()); "one over a value")]
     #[test_case("silu(x)" => None; "an operation of the model")]
     fn calls(text: &str) -> Option<String> {
         let file = File::parse(&format!("f(x):\n  y = {text}\n")).unwrap();

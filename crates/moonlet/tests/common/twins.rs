@@ -24,7 +24,7 @@ pub enum Differs {
     NoSuchEntry,
     /// `convert` changes the element type.
     Converts,
-    /// `sqrt` refuses whole numbers (DT5).
+    /// `sqrt` and `reciprocal` refuse whole numbers (DT5).
     WholeNumbers,
     /// `select` keeps an element type whose values cannot be added.
     CannotBeAdded,
@@ -87,7 +87,7 @@ fn reason(op: &Op, made: &[&Type], out: &Type, said: &[(bool, Rule, String)]) ->
         "rotate_half" if has(Rule::PM3) => Some(Differs::OddSize),
         "select" if has(Rule::SL1) => Some(Differs::NoSuchEntry),
         "convert" if made[0].elem != out.elem || !out.elem.dtype.supports_addition() => Some(Differs::Converts),
-        "sqrt" if made[0].elem.dtype.precision() == Precision::Integer => Some(Differs::WholeNumbers),
+        "sqrt" | "reciprocal" if made[0].elem.dtype.precision() == Precision::Integer => Some(Differs::WholeNumbers),
         "select" if !made[0].elem.dtype.supports_addition() => Some(Differs::CannotBeAdded),
         _ => None,
     }

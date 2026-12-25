@@ -314,7 +314,7 @@ impl Computer<'_> {
         last
     }
 
-    /// `1 / x`. A system divides two tensors, so it has ones in the shape of x: `exp(x · 0) / x`.
+    /// `1 / x`. A system can also divide ones in the shape of x: `exp(x · 0) / x`.
     pub(super) fn inverse(&self, out: &Tensor) -> Known {
         let x = self.read("self")?;
         self.whole_sums("reciprocal", &x)?;
@@ -329,7 +329,10 @@ impl Computer<'_> {
                 };
                 sorted(id) == sorted(p.of)
             };
-            let divides = all.iter().enumerate().filter(|(id, e)| e.op == "div" && e.reads[1] == p.of && e.elem == elem(&out.dtype) && self.program.is_one(e.reads[0]) && same_axes(*id));
+            let divides = all.iter().enumerate().filter(|(id, e)| {
+                let ones = || e.op == "div" && e.reads[1] == p.of && self.program.is_one(e.reads[0]) && same_axes(*id);
+                e.elem == elem(&out.dtype) && (e.op == "reciprocal" && e.reads[0] == p.of || ones())
+            });
             found.extend(divides.map(|(of, _)| Piece { of, ..p.clone() }));
         }
         if found.is_empty() { Err(self.lost(false, format!("1 / {}, which the plan does not compute", self.program.name(&x[0])))) } else { Ok(found) }
@@ -424,6 +427,13 @@ mod tests {
     #[test_case(ROOT, "f32", "sqrt(self=%0) -> %1; reciprocal(self=%1) -> %9" => "matches"; "one over the root in two steps")]
     #[test_case(ROOT, "f32", "sqrt(self=%0) -> %9" => "different"; "the root itself")]
     #[test_case(ROOT, "f32", "reciprocal(self=%0) -> %9" => "different"; "without the root")]
+    #[test_case("reciprocal x[t] → y", "f32", "reciprocal(self=%0) -> %9" => "matches"; "one over x")]
+    #[test_case("reciprocal x[t] → a; scale a[t] by=2 → y", "f32", "reciprocal(self=%0) -> %1; mul(self=%1, other=2) -> %9" => "matches"; "two over x")]
+    #[test_case("reciprocal x[t] → a; scale a[t] by=2 → y", "f32", "reciprocal(self=%0) -> %1; mul(self=%1, other=3) -> %9" => "different"; "three over x")]
+    #[test_case("reciprocal x[t] → y", "f32", "neg(self=%0) -> %9" => "different"; "minus x for one over x")]
+    #[test_case("sqrt x[t] → a; reciprocal a[t] → y", "f32", "rsqrt(self=%0) -> %9" => "matches"; "one over the root in one step, and two lines")]
+    #[test_case("sqrt x[t] → a; reciprocal a[t] → y", "f32", "reciprocal(self=%0) -> %9" => "different"; "without the root, and two lines")]
+    #[test_case("scale x[t] by=-1 → a; exp a[t] → b; offset b[t] by=1 → c; reciprocal c[t] → y", "f32", "sigmoid(self=%0) -> %9" => "matches"; "sigmoid with one over")]
     #[test_case("scale x[t] by=0 → a; offset a[t] by=1 → b; div b[t], x[t] → y", "f32", "reciprocal(self=%0) -> %9" => "matches"; "ones that are no exponential")]
     #[test_case("scale x[t] by=0 → a; offset a[t] by=2 → b; div b[t], x[t] → y", "f32", "reciprocal(self=%0) -> %9" => "different"; "a number over x that is not one")]
     #[test_case("scale x[t] by=0.5 → a; exp a[t] → b; div b[t], x[t] → y", "f32", "reciprocal(self=%0) -> %9" => "different"; "an exponential that is not one")]

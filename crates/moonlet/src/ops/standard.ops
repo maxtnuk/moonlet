@@ -3,6 +3,7 @@ op mul a{*}, b{*} → {*} linear a, linear b
 op add a{*}, b{*} → {*} linear (a, b)
 op sub a{*}, b{*} → {*} linear (a, b)
 op div a{*}, b{*} → {*} linear a
+op reciprocal x{*} → {*}
 op scale x{*} by=decimal → {*} linear x
 op offset x{*} by=decimal → {*}
 op maximum a{*}, b{*} → {*}

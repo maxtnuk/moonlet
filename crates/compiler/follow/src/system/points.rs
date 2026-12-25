@@ -49,6 +49,7 @@ pub(crate) fn computed(op: &str, attrs: &[String], x: Point, y: Option<Point>, o
         "exp" => each(f64::exp),
         "log" => each(f64::ln),
         "erf" => each(erf),
+        "reciprocal" => each(f64::recip),
         "cos" => each(f64::cos),
         "sin" => each(f64::sin),
         "sqrt" => each(f64::sqrt),
@@ -186,6 +187,7 @@ mod tests {
         let rope = |x: Point, a: f64| value("add", x.map(|v| v * a.cos()), turned(x).map(|v| v * a.sin()), false);
         assert!(near(&value("matmul", rope(x, 0.7), rope(w, 0.7), true), &value("matmul", x, w, true)));
         assert!(!near(&value("matmul", rope(x, 0.7), rope(w, 0.8), true), &value("matmul", x, w, true)));
+        assert!(near(&value("reciprocal", x, x, false), &value("div", [1.0; CELLS], x, false)));
         // softmax(x + 1) is softmax(x), and that of 2 · x is not
         let read = |x| read("softmax", x);
         assert!(near(&read(x.map(|v| v + 1.0)), &read(x)) && !near(&read(x.map(|v| v * 2.0)), &read(x)));
