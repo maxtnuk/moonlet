@@ -4,10 +4,10 @@ divided: ffn:32/chip
 layers: layer over node, 1·2 each
 
 model
-  ids : {tok:4} i32 ^ @node:0
+  ids : {tok:4} i32 ^chip @node:0
       input: the placement divides none of its axes
       on node:0: only these read it
-  E : {vocab:32/chip, hidden:16} f32 ^node @node:0
+  E : {vocab:32/chip, hidden:16} f32 @node:0
       input: the placement divides vocab over chip
       on node:0: only these read it
   w1 : {layer:3, hidden:16} f32 ^
@@ -43,31 +43,31 @@ model
   sin : {tok:4, hd:4} f32 ^
       input: the placement divides none of its axes
       on all devices: it is read in several places
-  wn : {hidden:16} f32 ^ @node:1
+  wn : {hidden:16} f32 ^chip @node:1
       input: the placement divides none of its axes
       on node:1: only these read it
-  W_lm : {hidden:16, vocab:32/chip} f32 ^node @node:1
+  W_lm : {hidden:16, vocab:32/chip} f32 @node:1
       input: the placement divides vocab over chip
       on node:1: only these read it
-  embed : {tok:4, hidden:16} f32 ^ @node:0
+  embed : {tok:4, hidden:16} f32 ^chip @node:0
       lookup E[vocab/chip, hidden], ids[tok] axis=vocab
       vocab is summed away but divided, so each device has a part of the sum (+chip): all_reduce over chip
       on node:0: only these read it
-  last : {tok:4, hidden:16} f32 ^ @node:1
+  last : {tok:4, hidden:16} f32 ^chip @node:1
       block, 3 times over layer, from embed; every layer gives what it gets
       layer 0: on node:0
       layers 1 to 2: on node:1
       layer 1 reads the result of layer 0: send from node:0 to node:1
       on node:1: where layer 2 is
-  xn : {tok:4, hidden:16} f32 ^ @node:1
+  xn : {tok:4, hidden:16} f32 ^chip @node:1
       rmsnorm last[tok, hidden] over=hidden eps=1e-5
       nothing that it reads is divided
       on node:1: where last is
-  norm : {tok:4, hidden:16} f32 ^ @node:1
+  norm : {tok:4, hidden:16} f32 ^chip @node:1
       mul xn[tok, hidden], wn[hidden]
       nothing that it reads is divided
       on node:1: where xn is
-  model : {tok:4, vocab:32/chip} f32 ^node @node:1
+  model : {tok:4, vocab:32/chip} f32 @node:1
       matmul norm[tok, hidden], W_lm[hidden, vocab/chip] contract=hidden
       vocab stays divided over chip, as in W_lm
       on node:1: where norm is

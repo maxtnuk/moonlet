@@ -17,7 +17,7 @@ fn cannot_be_read(base: &str, rule: &str, edits: &[Edit]) {
 #[test_case("ffn-chip-3", "AG1", &[change("nvswitch:ag1", "axis=ffn", "axis=tok")]; "all_gather of an axis that is not split")]
 #[test_case("ffn-chip-node", "AG2", &[change("nvswitch:ag2", "ffn:16} f64 ^", "ffn:16/chip} f64")]; "the axis is still split after all_gather")]
 #[test_case("ffn-chip-node", "AG3", &[
-    line("nvswitch:ag2: all_gather y.s group=chip axis=ffn order=[0 1] → y.c1 : {tok:8, ffn:16/node} f64  after(chip:m1)"),
+    line("nvswitch:ag2: all_gather y.s group=chip axis=ffn order=[0 1] → y.c1 : {tok:8, ffn:16/node} f64 ^chip  after(chip:m1)"),
     line("ib:ag1: all_gather y.c1 group=node axis=ffn order=[0 1] → y : {tok:8, ffn:16} f64 ^  after(nvswitch:ag2)"),
 ]; "all_gather of the most significant digit first")]
 #[test_case("ffn-chip-3", "AG4", &[change("nvswitch:ag1", "[0 1 2]", "[0 1 1]")]; "order has a device twice")]
@@ -29,7 +29,7 @@ fn cannot_be_read(base: &str, rule: &str, edits: &[Edit]) {
     line("ib:ag1: all_to_all y.s group=node from=tok to=ffn order=[0 1] → y.c1 : {tok:8/node, ffn:16/chip} f64  after(chip:m1)"),
 ]; "all_to_all from an axis that is not split")]
 #[test_case("ffn-chip-node", "AA2", &[
-    line("ib:ag1: all_to_all y.s group=node from=ffn to=tok order=[0 1] → y.c1 : {tok:8, ffn:16/chip} f64  after(chip:m1)"),
+    line("ib:ag1: all_to_all y.s group=node from=ffn to=tok order=[0 1] → y.c1 : {tok:8, ffn:16/chip} f64 ^node  after(chip:m1)"),
 ]; "after all_to_all the other axis is not split")]
 #[test_case("ffn-chip-node", "AA3", &[
     line("nvswitch:ag2: all_to_all y.s group=chip from=ffn to=tok order=[0 1] → y : {tok:8/chip, ffn:16/node} f64  after(chip:m1)"),

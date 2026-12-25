@@ -9,7 +9,7 @@ use crate::plan::Plan;
 use crate::plan::table::{FunctionId, Id, Table, ValueId};
 use inputs::Loaded;
 use moonlet::ops::Instructions;
-use moonlet::{BinaryName, Instr, InstrId, InstrRef, Layer, Name, Placed, Type, Value, ValueName};
+use moonlet::{BinaryName, Instr, InstrId, InstrRef, Layer, Name, Placed, Value, ValueName};
 use std::collections::HashMap;
 
 /// A value and the instruction that makes it.
@@ -163,7 +163,7 @@ impl<'a> Linker<'a> {
             }
         }
         let owner = self.ir.plan.owner(group);
-        let mut outs = l.makes.iter().enumerate().map(|(k, (_, ty))| Value { name: self.name(line, k, f, copy), ty: Type { owner: owner.clone(), ..ty.clone() } });
+        let mut outs = l.makes.iter().enumerate().map(|(k, (_, ty))| Value { name: self.name(line, k, f, copy), ty: self.ir.plan.on(ty.clone(), owner.clone()) });
         let out = outs.next().expect("every instruction has a result");
         Placed { binary: l.binary.clone(), instr: Instr { id: self.id(l, f, copy), op, out, more: outs.collect(), after, bodies: vec![] } }
     }

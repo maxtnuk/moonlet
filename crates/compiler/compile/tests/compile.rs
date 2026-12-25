@@ -149,9 +149,9 @@ fn a_loop_for_every_node() {
     let s = system((cx, model)).to_string();
     let mut at = 0;
     for part in [
-        "chip:lp1: loop l:1 carry x@l=embed → residual2@0 : {tok:4, hidden:16} f32 ^ @node:0  after(nvswitch:ar1, chip:ld3, chip:ld4)",
+        "chip:lp1: loop l:1 carry x@l=embed → residual2@0 : {tok:4, hidden:16} f32 ^chip @node:0  after(nvswitch:ar1, chip:ld3, chip:ld4)",
         "yield residual2@l\n  ib:sd1@0: send residual2@0 group=node",
-        "chip:lp2: loop l:1..2 carry x@l=residual2@0.to1 → residual2@2 : {tok:4, hidden:16} f32 ^ @node:1  after(ib:sd1@0, chip:ld3, chip:ld4)",
+        "chip:lp2: loop l:1..2 carry x@l=residual2@0.to1 → residual2@2 : {tok:4, hidden:16} f32 ^chip @node:1  after(ib:sd1@0, chip:ld3, chip:ld4)",
     ] {
         at += s[at..].find(part).unwrap_or_else(|| panic!("no {part}\n{s}"));
     }
@@ -332,12 +332,24 @@ fn rmsnorm_over_a_divided_axis() {
     cx.topology = topology("level chip device\nlevel node = chip × 2  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n");
     let s = system((cx, model)).to_string();
     for line in [
-        "sumsq x[t, h/chip] over=h → a@0.ss.p : {t:8} f32 ^node +chip @node:0",
-        "all_reduce a@0.ss.p group=chip op=sum order=[0 1] → a@0.ss : {t:8} f32 ^ @node:0",
-        "over=h → a@1.ss.p : {t:8} f32 ^node +chip @node:1",
+        "sumsq x[t, h/chip] over=h → a@0.ss.p : {t:8} f32 +chip @node:0",
+        "all_reduce a@0.ss.p group=chip op=sum order=[0 1] → a@0.ss : {t:8} f32 ^chip @node:0",
+        "over=h → a@1.ss.p : {t:8} f32 +chip @node:1",
     ] {
         assert!(s.contains(line), "{line}\n{s}");
     }
+}
+
+/// The plan divides nothing over a level of one device, and its types name it all the same (N1).
+#[test_case("  node: t\n", 1, 2, "x : {t:8/node} f32 ^chip"; "the inner one, beside pieces")]
+#[test_case("  node: layer\n", 1, 2, "x : {t:8} f32 ^chip @node:0"; "the inner one, beside an owner")]
+#[test_case("  chip: t\n", 2, 1, "x : {t:8/chip} f32 ^node"; "the outer one")]
+#[test_case("", 1, 2, "x : {t:8} f32 ^\n"; "nothing is divided")]
+fn a_level_of_one_device(lines: &str, chips: usize, nodes: usize, want: &str) {
+    let (mut cx, model) = four_chips(TWO_LAYERS, lines);
+    cx.topology = topology(&format!("level chip device\nlevel node = chip × {chips}  nvswitch bw=900\nlevel pod = node × {nodes}  ib bw=50\n"));
+    let s = system((cx, model)).to_string();
+    assert!(s.contains(want), "{want}\n{s}");
 }
 
 const PRODUCT: &str = "f(x : {t:8, h:4}, w : {h, o:16}):\n  y = x *[h] w\n  return y\n";
@@ -537,23 +549,23 @@ fn divided_layers() {
         system((cx, model)).to_string().split("program\n").nth(1).unwrap().to_string()
     };
     let two = "level node = chip × 2  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n";
-    let want = "  chip:ld1: load x ← ext → x : {t:8/chip, h:4} f32 ^node @node:0
-  chip:ld1@0: load w[n:3=0, h] ← ext → w@0 : {h:4} f32 ^ @node:0
-  chip:ld1@1: load w[n:3=1, h] ← ext → w@1 : {h:4} f32 ^ @node:1
-  chip:ld1@2: load w[n:3=2, h] ← ext → w@2 : {h:4} f32 ^ @node:1
+    let want = "  chip:ld1: load x ← ext → x : {t:8/chip, h:4} f32 @node:0
+  chip:ld1@0: load w[n:3=0, h] ← ext → w@0 : {h:4} f32 ^chip @node:0
+  chip:ld1@1: load w[n:3=1, h] ← ext → w@1 : {h:4} f32 ^chip @node:1
+  chip:ld1@2: load w[n:3=2, h] ← ext → w@2 : {h:4} f32 ^chip @node:1
   chip:ld2: load c ← ext → c : {h:4} f32 ^
-  chip:ld3: load o ← ext → o : {h:4} f32 ^ @node:1
+  chip:ld3: load o ← ext → o : {h:4} f32 ^chip @node:1
 ";
     let s = program(model, two, "  node: n (1·2)\n  chip: t\n");
     assert!(s.starts_with(want), "{s}");
     let lines = |s: &str, what: &str| s.lines().filter(|l| l.contains(what)).map(|l| l.trim().to_string()).collect::<Vec<_>>();
     // all layers read s, so every device computes it
     assert_eq!(lines(&s, ": silu c"), ["chip:e2: silu c[h] → s : {h:4} f32 ^  after(chip:ld2)"]);
-    assert_eq!(lines(&s, ": send"), ["ib:sd1@0: send layer@0 group=node from=0 to=1 → layer@0.to1 : {t:8/chip, h:4} f32 ^node @node:1  after(chip:e2@0)"]);
-    assert_eq!(lines(&s, "mul layer@0"), ["chip:e1@1: mul layer@0.to1[t/chip, h], w@1[h] → a@1 : {t:8/chip, h:4} f32 ^node @node:1  after(ib:sd1@0, chip:ld1@1)"]);
+    assert_eq!(lines(&s, ": send"), ["ib:sd1@0: send layer@0 group=node from=0 to=1 → layer@0.to1 : {t:8/chip, h:4} f32 @node:1  after(chip:e2@0)"]);
+    assert_eq!(lines(&s, "mul layer@0"), ["chip:e1@1: mul layer@0.to1[t/chip, h], w@1[h] → a@1 : {t:8/chip, h:4} f32 @node:1  after(ib:sd1@0, chip:ld1@1)"]);
     // only the last devices return something
     assert_eq!(lines(&s, "all_gather").len(), 1);
-    assert!(lines(&s, "all_gather")[0].contains("^ @node:1"), "{s}");
+    assert!(lines(&s, "all_gather")[0].contains("^chip @node:1"), "{s}");
 
     // over two levels: the link is that of the outermost level that changes
     let s = program(&model.replace("n:3", "n:5"), two, "  node,chip: n (2·1·1·1)\n");
@@ -562,7 +574,7 @@ fn divided_layers() {
 
     // the devices of one level divided among layers and an axis
     let s = program(&model.replace("n:3", "n:2"), "level node = chip × 6  nvswitch bw=900\n", "  chip: (n:2 · t:3)\n");
-    assert!(s.contains("send layer@0 group=chip.a from=0 to=1 → layer@0.to1 : {t:8▹9/chip.b, h:4} f32 ^chip.a @chip.a:1"), "{s}");
+    assert!(s.contains("send layer@0 group=chip.a from=0 to=1 → layer@0.to1 : {t:8▹9/chip.b, h:4} f32 @chip.a:1"), "{s}");
 }
 
 /// Two values go from layer to layer, so the layers are written out one by one. They are divided all the same.
@@ -692,17 +704,17 @@ fn results(lines: &str, body: &str) -> Vec<String> {
     s.returns.iter().map(made).map(|p| format!("{}: {}", p.instr.id, p.instr.out)).collect()
 }
 
-const WHOLE: &str = "{t:8, h:4} f32 ^";
+const WHOLE: &str = "{t:8, h:4} f32";
 
 /// Each result is made whole, at the devices that have it, and has its name of the model.
-#[test_case("  chip: h\n  k → whole\n", "  y = silu(x)\n  k = exp(y)\n  return y, k\n", &["ag2: y", "ag1: k"], ["", ""]; "a line changes the second")]
-#[test_case("  chip: h\n", "  k = exp(x)\n  y = softmax(k, over=h)\n  return y, k\n", &["e2: y", "ag1: k"], ["", ""]; "the first reads all of the second, which is gathered once")]
-#[test_case("  node: n\n  chip: h\n", "  k = silu(x)\n  y = repeat step over n (x ; v)\n  z = y * k\n  return z, k\n", &["ag1: z", "ag2: k"], [" @node:1", ""]; "all devices have the second")]
-#[test_case("  node: n\n  chip: h\n", "  k = exp(x)\n  y = repeat step over n (x ; v)\n  return k, y\n", &["ag1: k", "ag2: y"], ["", " @node:1"]; "the last node has the second")]
-#[test_case("  chip: t\n", "  k = repeat step over n (x ; v)\n  y = exp(k)\n  return y, k\n", &["ag1: y", "ag2: k"], ["", ""]; "the last layer makes the second")]
-#[test_case("", "  k = repeat step over n (x ; v)\n  y = exp(k)\n  return y, k\n", &["e1: y", "e2@3: k"], ["", ""]; "the last layer makes it whole")]
-fn several_results(lines: &str, body: &str, made: &[&str], owners: [&str; 2]) {
-    let want: Vec<String> = made.iter().zip(owners).map(|(m, o)| format!("{m} : {WHOLE}{o}")).collect();
+#[test_case("  chip: h\n  k → whole\n", "  y = silu(x)\n  k = exp(y)\n  return y, k\n", &["ag2: y", "ag1: k"], [" ^", " ^"]; "a line changes the second")]
+#[test_case("  chip: h\n", "  k = exp(x)\n  y = softmax(k, over=h)\n  return y, k\n", &["e2: y", "ag1: k"], [" ^", " ^"]; "the first reads all of the second, which is gathered once")]
+#[test_case("  node: n\n  chip: h\n", "  k = silu(x)\n  y = repeat step over n (x ; v)\n  z = y * k\n  return z, k\n", &["ag1: z", "ag2: k"], [" ^chip @node:1", " ^"]; "all devices have the second")]
+#[test_case("  node: n\n  chip: h\n", "  k = exp(x)\n  y = repeat step over n (x ; v)\n  return k, y\n", &["ag1: k", "ag2: y"], [" ^", " ^chip @node:1"]; "the last node has the second")]
+#[test_case("  chip: t\n", "  k = repeat step over n (x ; v)\n  y = exp(k)\n  return y, k\n", &["ag1: y", "ag2: k"], [" ^", " ^"]; "the last layer makes the second")]
+#[test_case("", "  k = repeat step over n (x ; v)\n  y = exp(k)\n  return y, k\n", &["e1: y", "e2@3: k"], [" ^", " ^"]; "the last layer makes it whole")]
+fn several_results(lines: &str, body: &str, made: &[&str], tails: [&str; 2]) {
+    let want: Vec<String> = made.iter().zip(tails).map(|(m, o)| format!("{m} : {WHOLE}{o}")).collect();
     assert_eq!(results(lines, body), want);
 }
 

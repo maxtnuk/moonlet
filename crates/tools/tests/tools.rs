@@ -71,9 +71,9 @@ program
 ").unwrap();
     let note = "  note ME4  core:e1 (line 8): this line needs 40000 bytes of dram on device 0 (core:0), but each of the 2 devices that share it has a part of 32 KiB: x 20000 bytes, y 20000 bytes; all values together fit\n";
     let (code, out) = run(&["check", "--memory", file.to_str().unwrap()]);
-    assert!(code == 0 && out.contains(note) && out.contains("0 violations, 3 notes\n") && out.contains("\"ME4\": 1"), "{out}");
+    assert!(code == 0 && out.contains(note) && out.contains("0 violations, 1 note\n") && out.contains("\"ME4\": 1"), "{out}");
     let (code, out) = run(&["check", file.to_str().unwrap()]);
-    assert!(code == 0 && !out.contains("ME4") && out.contains("0 violations, 2 notes\n"), "{out}");
+    assert!(code == 0 && !out.contains("ME4") && out.contains("0 violations, 0 notes\n"), "{out}");
 }
 
 /// The programs of the devices say in which memory a value is, and the CPU runs them, also the rounds of a loop.

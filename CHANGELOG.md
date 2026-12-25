@@ -22,5 +22,6 @@ Experiments, which may change most or go away: estimated times (`moonlet.cost`),
 |---|---|
 | `split chip = chip⟨4⟩ × chip⟨2⟩` and `+chip⟨4⟩` | `split chip = chip.a:4 × chip.b:2` and `+chip.a` |
 | `all_reduce y.p group=chip`, if `y.p` is only `+chip.a` | `all_reduce y.p group=chip.a` |
+| `f32 ^ @node:0`, `f32 ^node @node:0` and, for all levels, `f32 ^node ^chip` | `f32 ^chip @node:0`, `f32 @node:0` and `f32 ^`: every level is written once |
 
 What does not work yet is in [Status and limits](docs/status.md).

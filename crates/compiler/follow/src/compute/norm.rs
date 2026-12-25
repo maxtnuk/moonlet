@@ -160,9 +160,9 @@ mod tests {
     use moonlet::System;
     use test_case::test_case;
 
-    const NORM: &str = "load x ← ext → x : {tok:6, hidden:6} f32\n  chip:e1: rmsnorm x[tok, hidden] over=hidden eps=0.1 → y : {tok:6, hidden:6} f32  after(chip:ld1)";
+    const NORM: &str = "load x ← ext → x : {tok:6, hidden:6} f32 ^\n  chip:e1: rmsnorm x[tok, hidden] over=hidden eps=0.1 → y : {tok:6, hidden:6} f32 ^  after(chip:ld1)";
 
-    const TIMES: &str = "load x ← ext → x : {tok:6} f32\n  chip:ld2: load s ← ext → s : {} f32\n  chip:e1: mul x[tok], s[] → y : {tok:6} f32  after(chip:ld1, chip:ld2)";
+    const TIMES: &str = "load x ← ext → x : {tok:6} f32 ^\n  chip:ld2: load s ← ext → s : {} f32 ^\n  chip:e1: mul x[tok], s[] → y : {tok:6} f32 ^  after(chip:ld1, chip:ld2)";
 
     const INPUT: &str = "input x %0:float32[6,6]&0 at [0,0]\n";
 

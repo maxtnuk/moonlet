@@ -155,7 +155,7 @@ mod tests {
 
     /// What `y` is, computed from `x : {t:2, h:4}`.
     fn of_line<T>(line: &str, f: impl Fn(&Program, &Expr, Id) -> T) -> T {
-        let text = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:2, h:4}} f32\n  chip:e1: {line} f32  after(chip:ld1)\n  return y\n");
+        let text = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:2, h:4}} f32 ^\n  chip:e1: {line} f32 ^  after(chip:ld1)\n  return y\n");
         let program = Program::of(&moonlet::System::parse("s", &text).unwrap(), &moonlet::ops::known()).ok().unwrap();
         let e = &program.whole.all()[program.returns[0].0];
         f(&program, e, e.reads[0])
@@ -181,7 +181,7 @@ mod tests {
     #[test_case(&[(2, 1), (1, 0)] => "matches"; "the other one first")]
     #[test_case(&[(1, 0), (1, 2)] => "different"; "another entry")]
     fn an_entry_of_an_entry(taken: &[(usize, usize)]) -> &'static str {
-        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load w ← ext → w : {ch:6, one:2, k:4} f32\n  chip:e1: select w[ch, one, k] axis=one index=0 → f : {ch:6, k:4} f32  after(chip:ld1)\n  chip:e2: select f[ch, k] axis=k index=1 → y : {ch:6} f32  after(chip:e1)\n  return y\n";
+        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load w ← ext → w : {ch:6, one:2, k:4} f32 ^\n  chip:e1: select w[ch, one, k] axis=one index=0 → f : {ch:6, k:4} f32 ^  after(chip:ld1)\n  chip:e2: select f[ch, k] axis=k index=1 → y : {ch:6} f32 ^  after(chip:e1)\n  return y\n";
         let mut shape = vec![6, 2, 4];
         let mut log = "moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput w %0:float32[6,2,4]&0 at [0,0,0]\n".to_string();
         for (n, (dim, index)) in taken.iter().enumerate() {

@@ -425,9 +425,9 @@ mod tests {
     #[test_case("softmax x[t] over=t → a; log a[t] → y", "f32", "_log_softmax(self=%0, dim=-1, half_to_float=false) -> %9" => "matches"; "log_softmax")]
     #[test_case("softmax x[t] over=t → a; log a[t] → y", "f32", "_softmax(self=%0, dim=-1, half_to_float=false) -> %9" => "different"; "without the logarithm")]
     fn one_operation(lines: &str, elem: &str, run: &str) -> &'static str {
-        let mut text = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:6}} {elem}\n");
+        let mut text = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:6}} {elem} ^\n");
         for (k, l) in lines.split("; ").enumerate() {
-            text += &format!("  chip:e{}: {l} : {{t:6}} {elem}  after({})\n", k + 1, if k == 0 { "chip:ld1".into() } else { format!("chip:e{k}") });
+            text += &format!("  chip:e{}: {l} : {{t:6}} {elem} ^  after({})\n", k + 1, if k == 0 { "chip:ld1".into() } else { format!("chip:e{k}") });
         }
         let system = moonlet::System::parse("f", &(text + "  return y\n")).unwrap();
         let float = match elem {
@@ -460,7 +460,7 @@ mod tests {
             let (name, axes) = input.split_once(' ').unwrap();
             let each: Vec<(&str, &str)> = axes.trim_matches(['{', '}']).split(", ").map(|a| a.split_once(':').unwrap()).collect();
             let list = |f: fn(&(&str, &str)) -> String| each.iter().map(f).collect::<Vec<_>>().join(",");
-            text += &format!("  chip:ld{k}: load {name} ← ext → {name} : {axes} f32\n");
+            text += &format!("  chip:ld{k}: load {name} ← ext → {name} : {axes} f32 ^\n");
             log += &format!("input {name} %{k}:float32[{}]&{k} axes {}\n", list(|a| a.1.into()), list(|a| a.0.into()));
         }
         let before: Vec<String> = (0..inputs.len()).map(|k| format!("chip:ld{k}")).collect();
@@ -483,7 +483,7 @@ mod tests {
         }
     }
 
-    const CENTERED: &str = "sum x[t, h] over=h → a : {t:3} f32; scale a[t] by=0.25 → b : {t:3} f32; sub x[t, h], b[t] → c : {t:3, h:4} f32; rmsnorm c[t, h] over=h eps=1e-5 → n : {t:3, h:4} f32; mul n[t, h], w[h] → o : {t:3, h:4} f32; add o[t, h], b1[h] → y : {t:3, h:4} f32";
+    const CENTERED: &str = "sum x[t, h] over=h → a : {t:3} f32 ^; scale a[t] by=0.25 → b : {t:3} f32 ^; sub x[t, h], b[t] → c : {t:3, h:4} f32 ^; rmsnorm c[t, h] over=h eps=1e-5 → n : {t:3, h:4} f32 ^; mul n[t, h], w[h] → o : {t:3, h:4} f32 ^; add o[t, h], b1[h] → y : {t:3, h:4} f32 ^";
 
     #[test_case("[4], weight=%1, bias=%2, eps=1e-05" => "matches"; "as in the system")]
     #[test_case("[4], weight=%1, bias=%2, eps=1e-06" => "different"; "another eps")]
@@ -503,7 +503,7 @@ mod tests {
     #[test_case("1e-5", "f32", "[4], weight=%1, eps=none" => "different"; "no eps, and one in the system")]
     #[test_case("1e-5", "f32", "[3, 4], weight=%1, eps=1e-05" => "unclear"; "over two dimensions, which the formula does not have")]
     fn an_rms_norm_on_a_gpu(eps: &str, elem: &str, args: &str) -> &'static str {
-        let lines = format!("rmsnorm x[t, h] over=h eps={eps} → n : {{t:3, h:4}} f32; mul n[t, h], w[h] → y : {{t:3, h:4}} f32");
+        let lines = format!("rmsnorm x[t, h] over=h eps={eps} → n : {{t:3, h:4}} f32 ^; mul n[t, h], w[h] → y : {{t:3, h:4}} f32 ^");
         several_in(elem, &["x {t:3, h:4}", "w {h:4}"], &lines, &format!("_fused_rms_norm(input=%0, normalized_shape={args}) -> [%9:float32[3,4]&9, %10:float32[3,1]&10]"))
     }
 
@@ -516,7 +516,7 @@ mod tests {
         several(&["x {t:3, h:4}"], &lines, &format!("mean(self=%0, dim=[-1], keepdim=true, dtype=none) -> %1:float32[3,1]&1; sub(self=%0, other=%1, alpha=1) -> %2:float32[3,4]&2; exp(self=%0) -> %3:float32[3,4]&3; var(self={of}, dim=[-1], correction={correction}, keepdim=true) -> %4:float32[3,1]&4; add(self=%4, other=1e-05, alpha=1) -> %5:float32[3,1]&5; sqrt(self=%5) -> %6:float32[3,1]&6; div(self=%2, other=%6) -> %9:float32[3,4]&9"))
     }
 
-    const VARIANCE: &str = "sum x[t, h] over=h → a : {t:3} f32; scale a[t] by=0.25 → b : {t:3} f32; sub x[t, h], b[t] → c : {t:3, h:4} f32; mul c[t, h], c[t, h] → d : {t:3, h:4} f32; sum d[t, h] over=h → e : {t:3} f32; scale e[t] by=0.3333333333333333 → y : {t:3} f32";
+    const VARIANCE: &str = "sum x[t, h] over=h → a : {t:3} f32 ^; scale a[t] by=0.25 → b : {t:3} f32 ^; sub x[t, h], b[t] → c : {t:3, h:4} f32 ^; mul c[t, h], c[t, h] → d : {t:3, h:4} f32 ^; sum d[t, h] over=h → e : {t:3} f32 ^; scale e[t] by=0.3333333333333333 → y : {t:3} f32 ^";
 
     #[test_case("var", "1" => "matches"; "as in the system")]
     #[test_case("var", "0" => "different"; "divided by the number of cells")]
@@ -525,7 +525,7 @@ mod tests {
         several(&["x {t:3, h:4}"], VARIANCE, &format!("{op}(self=%0, dim=[-1], correction={correction}, keepdim=false) -> %9:float32[3]&9"))
     }
 
-    const LENGTH: &str = "mul x[t, h], x[t, h] → a : {t:3, h:4} f32; sum a[t, h] over=h → b : {t:3} f32; sqrt b[t] → y : {t:3} f32";
+    const LENGTH: &str = "mul x[t, h], x[t, h] → a : {t:3, h:4} f32 ^; sum a[t, h] over=h → b : {t:3} f32 ^; sqrt b[t] → y : {t:3} f32 ^";
 
     #[test_case("ord=2, dim=[-1]" => "matches"; "as in the system")]
     #[test_case("ord=1, dim=[-1]" => "different"; "the sum of the sizes")]
@@ -546,10 +546,10 @@ mod tests {
     #[test_case("[0, 2]", "[2]" => "different"; "another dimension")]
     #[test_case("[0]", "[2,2]" => "unclear"; "only one")]
     fn a_sum_along_two_dimensions(dims: &str, shape: &str) -> &'static str {
-        several(&["x {t:2, h:2, k:2}"], "sum x[t, h, k] over=t → a : {h:2, k:2} f32; sum a[h, k] over=h → y : {k:2} f32", &format!("sum(self=%0, dim={dims}, keepdim=false, dtype=none) -> %9:float32{shape}&9"))
+        several(&["x {t:2, h:2, k:2}"], "sum x[t, h, k] over=t → a : {h:2, k:2} f32 ^; sum a[h, k] over=h → y : {k:2} f32 ^", &format!("sum(self=%0, dim={dims}, keepdim=false, dtype=none) -> %9:float32{shape}&9"))
     }
 
-    const STACK: &str = "position axis=one → p : {one:1} i32; scale p[one] by=0 → q : {one:1} i32; offset q[one] by=ONE → r : {one:1} i32; convert r[one] → s : {one:1} f32; mul s[one], x[t] → a : {one:1, t:3} f32; mul s[one], w[t] → b : {one:1, t:3} f32; join a[one, t], b[one, t] one,one→two → y : {two:2, t:3} f32";
+    const STACK: &str = "position axis=one → p : {one:1} i32 ^; scale p[one] by=0 → q : {one:1} i32 ^; offset q[one] by=ONE → r : {one:1} i32 ^; convert r[one] → s : {one:1} f32 ^; mul s[one], x[t] → a : {one:1, t:3} f32 ^; mul s[one], w[t] → b : {one:1, t:3} f32 ^; join a[one, t], b[one, t] one,one→two → y : {two:2, t:3} f32 ^";
 
     #[test_case("1", "stack(tensors=[%0, %1], dim=0) -> %9:float32[2,3]&9" => "matches"; "as in the system")]
     #[test_case("1", "stack(tensors=[%1, %0], dim=0) -> %9:float32[2,3]&9" => "different"; "in the other order")]
@@ -560,7 +560,7 @@ mod tests {
         several(&["x {t:3}", "w {t:3}"], &STACK.replace("ONE", one), run)
     }
 
-    const MASKED: &str = "matmul q[t, h], k[z, h] contract=h → a : {t:4, z:4} f32; scale a[t, z] by=0.5 → b : {t:4, z:4} f32; add b[t, z], m[t, z] → c : {t:4, z:4} f32; softmax c[t, z] over=z → d : {t:4, z:4} f32; matmul d[t, z], v[z, h] contract=z → y : {t:4, h:4} f32";
+    const MASKED: &str = "matmul q[t, h], k[z, h] contract=h → a : {t:4, z:4} f32 ^; scale a[t, z] by=0.5 → b : {t:4, z:4} f32 ^; add b[t, z], m[t, z] → c : {t:4, z:4} f32 ^; softmax c[t, z] over=z → d : {t:4, z:4} f32 ^; matmul d[t, z], v[z, h] contract=z → y : {t:4, h:4} f32 ^";
 
     /// `%7` is the mask with a dimension for the batch.
     #[test_case("view(self=%3, size=[1, 4, 4]) -> %7:float32[1,4,4]&3", "is_causal=false, attn_mask=%7, scale=none" => "matches"; "as in the system")]

@@ -301,12 +301,12 @@ topology
   level node = chip × 1  nvswitch bw=900
 
 program
-  chip:ld1: load x ← ext → x : {t:6} f32
-  chip:ld2: load w ← ext → w : {t:6} f32
-  chip:e1: scale x[t] by=0.5 → a : {t:6} f32  after(chip:ld1)
-  chip:e2: mul a[t], w[t] → b : {t:6} f32  after(chip:e1, chip:ld2)
-  chip:e3: mul x[t], w[t] → c : {t:6} f32  after(chip:ld1, chip:ld2)
-  chip:e4: scale c[t] by=0.5 → d : {t:6} f32  after(chip:e3)
+  chip:ld1: load x ← ext → x : {t:6} f32 ^
+  chip:ld2: load w ← ext → w : {t:6} f32 ^
+  chip:e1: scale x[t] by=0.5 → a : {t:6} f32 ^  after(chip:ld1)
+  chip:e2: mul a[t], w[t] → b : {t:6} f32 ^  after(chip:e1, chip:ld2)
+  chip:e3: mul x[t], w[t] → c : {t:6} f32 ^  after(chip:ld1, chip:ld2)
+  chip:e4: scale c[t] by=0.5 → d : {t:6} f32 ^  after(chip:e3)
   return b
 ";
 
@@ -349,7 +349,7 @@ program
     #[test_case("aten::mul(self=%0, other=-1) -> %2:float32[6]&2 @ f.py:1\naten::sub(self=%2, other=0.25, alpha=1) -> %3:float32[6]&3 @ f.py:1" => "unclear"; "another sign")]
     fn numbers_before_a_root(before: &str) -> &'static str {
         let (head, _) = SYSTEM.split_once("  chip:e1").unwrap();
-        let system = format!("{head}  chip:e1: offset x[t] by=0.25 → a : {{t:6}} f32  after(chip:ld1)\n  chip:e2: sqrt a[t] → b : {{t:6}} f32  after(chip:e1)\n  chip:e3: mul b[t], w[t] → c : {{t:6}} f32  after(chip:e2, chip:ld2)\n  return c\n");
+        let system = format!("{head}  chip:e1: offset x[t] by=0.25 → a : {{t:6}} f32 ^  after(chip:ld1)\n  chip:e2: sqrt a[t] → b : {{t:6}} f32 ^  after(chip:e1)\n  chip:e3: mul b[t], w[t] → c : {{t:6}} f32 ^  after(chip:e2, chip:ld2)\n  return c\n");
         let after = "aten::sqrt(self=%3) -> %4:float32[6]&4 @ f.py:2\naten::mul(self=%4, other=%1) -> %5:float32[6]&5 @ f.py:2\naten::div(self=%5, other=2) -> %3:float32[6]&6 @ f.py:2\n";
         said(&system, &["0"], &format!("{before}\n{after}"))
     }
@@ -376,8 +376,8 @@ begin 0 c10d::allreduce_(tensors=[%3]) group 0 [0,1] reduce sum @ f.py:1\nwaited
     #[test_case("2", "2", "add(self=%0, other=%1, alpha=1)", "3" => "different"; "another factor")]
     fn sums(a: &str, b: &str, sum: &str, by: &str) -> &'static str {
         let (head, _) = SYSTEM.split_once("  chip:e1").unwrap();
-        let system = format!("{head}  chip:e1: scale x[t] by={a} → a : {{t:6}} f32  after(chip:ld1)\n  chip:e2: scale w[t] by={b} → b : {{t:6}} f32  after(chip:ld2)
-  chip:e3: add a[t], b[t] → c : {{t:6}} f32  after(chip:e1, chip:e2)\n  return c\n");
+        let system = format!("{head}  chip:e1: scale x[t] by={a} → a : {{t:6}} f32 ^  after(chip:ld1)\n  chip:e2: scale w[t] by={b} → b : {{t:6}} f32 ^  after(chip:ld2)
+  chip:e3: add a[t], b[t] → c : {{t:6}} f32 ^  after(chip:e1, chip:e2)\n  return c\n");
         said(&system, &["0"], &format!("aten::{sum} -> %2:float32[6]&2 @ f.py:1\naten::mul(self=%2, other={by}) -> %3:float32[6]&3 @ f.py:1\n"))
     }
 
@@ -404,9 +404,9 @@ begin 0 c10d::allreduce_(tensors=[%3]) group 0 [0,1] reduce sum @ f.py:1\nwaited
     #[test]
     fn a_sum_with_a_factor_that_another_line_has() {
         let (head, _) = SYSTEM.split_once("  chip:e1").unwrap();
-        let system = format!("{head}  chip:e1: add x[t], w[t] → a : {{t:6}} f32  after(chip:ld1, chip:ld2)\n  chip:e2: softmax a[t] over=t → b : {{t:6}} f32  after(chip:e1)
-  chip:e3: scale x[t] by=0.5 → c : {{t:6}} f32  after(chip:ld1)\n  chip:e4: scale w[t] by=0.5 → d : {{t:6}} f32  after(chip:ld2)\n  chip:e5: add c[t], d[t] → e : {{t:6}} f32  after(chip:e3, chip:e4)
-  chip:e6: softmax e[t] over=t → f : {{t:6}} f32  after(chip:e5)\n  chip:e7: mul b[t], f[t] → g : {{t:6}} f32  after(chip:e2, chip:e6)\n  return g\n");
+        let system = format!("{head}  chip:e1: add x[t], w[t] → a : {{t:6}} f32 ^  after(chip:ld1, chip:ld2)\n  chip:e2: softmax a[t] over=t → b : {{t:6}} f32 ^  after(chip:e1)
+  chip:e3: scale x[t] by=0.5 → c : {{t:6}} f32 ^  after(chip:ld1)\n  chip:e4: scale w[t] by=0.5 → d : {{t:6}} f32 ^  after(chip:ld2)\n  chip:e5: add c[t], d[t] → e : {{t:6}} f32 ^  after(chip:e3, chip:e4)
+  chip:e6: softmax e[t] over=t → f : {{t:6}} f32 ^  after(chip:e5)\n  chip:e7: mul b[t], f[t] → g : {{t:6}} f32 ^  after(chip:e2, chip:e6)\n  return g\n");
         let run = "aten::add(self=%0, other=%1, alpha=1) -> %2:float32[6]&2 @ f.py:1\naten::softmax(self=%2, dim=0) -> %4:float32[6]&4 @ f.py:1\naten::mul(self=%2, other=0.5) -> %5:float32[6]&5 @ f.py:1
 aten::softmax(self=%5, dim=0) -> %6:float32[6]&6 @ f.py:1\naten::mul(self=%4, other=%6) -> %3:float32[6]&3 @ f.py:1\n";
         assert_eq!(said(&system, &["0"], run), "looks equal");
@@ -417,7 +417,7 @@ aten::softmax(self=%5, dim=0) -> %6:float32[6]&6 @ f.py:1\naten::mul(self=%4, ot
     #[test_case("scale x[t] by=2" => "different"; "a factor")]
     fn what_a_softmax_does_not_see(line: &str) -> &'static str {
         let (head, _) = SYSTEM.split_once("  chip:e1").unwrap();
-        let system = format!("{head}  chip:e1: {line} → a : {{t:6}} f32  after(chip:ld1)\n  chip:e2: softmax a[t] over=t → b : {{t:6}} f32  after(chip:e1)\n  return b\n");
+        let system = format!("{head}  chip:e1: {line} → a : {{t:6}} f32 ^  after(chip:ld1)\n  chip:e2: softmax a[t] over=t → b : {{t:6}} f32 ^  after(chip:e1)\n  return b\n");
         said(&system, &["0"], "aten::softmax(self=%0, dim=0) -> %3:float32[6]&3 @ f.py:1\n")
     }
 
@@ -430,7 +430,7 @@ aten::softmax(self=%5, dim=0) -> %6:float32[6]&6 @ f.py:1\naten::mul(self=%4, ot
     #[test_case("softmax x[t] over=t", "softmax(self=%2, dim=0) -> %4:float32[6]&4", &["mul(self=%4, other=%4)"] => "different"; "the squares without their sum")]
     fn a_number_that_comes_back(line: &str, f: &str, after: &[&str]) -> &'static str {
         let (head, _) = SYSTEM.split_once("  chip:e1").unwrap();
-        let system = format!("{head}  chip:e1: {line} → y : {{t:6}} f32  after(chip:ld1)\n  return y\n");
+        let system = format!("{head}  chip:e1: {line} → y : {{t:6}} f32 ^  after(chip:ld1)\n  return y\n");
         let run = format!("mul(self=%0, other=0.5) -> %2:float32[6]&2\n{f}\n{} -> %3:float32[6]&3", after.join("\n"));
         said(&system, &["0"], &run.lines().map(|l| format!("aten::{l} @ f.py:1\n")).collect::<String>())
     }

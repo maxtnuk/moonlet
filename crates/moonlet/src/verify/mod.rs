@@ -31,9 +31,9 @@ use crate::ops::Kind;
 use crate::ir::order::ReduceOrder;
 use crate::sections::{Devices, SystemFile};
 use crate::program::parts::{Part, Parts};
-use crate::system::{Placed, Program, System};
+use crate::system::{Placed, System};
 use crate::topology::Topology;
-use crate::types::{Axis, BinaryName, Digit, Instr, InstrId, InstrRef, MarkKind, Name, Placement, ReduceGroup, Size, Type, ValueName};
+use crate::types::{Axis, BinaryName, Digit, Instr, InstrId, InstrRef, Name, Placement, ReduceGroup, Size, Type, ValueName};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::rc::Rc;
@@ -120,7 +120,7 @@ impl Parts<'_> {
         }
         let counted = (parts[0], all[0].levels);
         for c in &mut all {
-            let mut marks = Marks::of(c.part.program, c.levels);
+            let mut marks = Marks::default();
             c.check(&mut marks);
             c.report.violations.extend(marks.sizes.differ());
             c.splits();
@@ -163,9 +163,8 @@ impl Parts<'_> {
 }
 
 /// Between all values of a program.
+#[derive(Default)]
 struct Marks<'a> {
-    /// Those that some type names.
-    every: Vec<&'a Digit>,
     sizes: Sizes<'a>,
     /// As the first `load` of each has them.
     inputs: HashMap<&'a ValueName, (String, String)>,
@@ -246,7 +245,8 @@ impl<'a> Checker<'a> {
         self.order();
         self.marks(marks);
         for i in 0..self.all.len() {
-            self.op(i);
+            let known = self.op(i);
+            self.placed(i, &known);
             self.topology(i);
             self.memory(i);
         }
@@ -318,15 +318,12 @@ impl<'a> Checker<'a> {
         Place { line: self.lines[i], section: self.part.name(), binary: &self.all[i].binary, id: &self.all[i].instr.id }
     }
 
-    /// Marks on each value: N1 – N5.
-    fn marks(&mut self, Marks { every, sizes, inputs }: &mut Marks<'a>) {
+    /// N2 · N3, of each value.
+    fn marks(&mut self, Marks { sizes, inputs }: &mut Marks<'a>) {
         self.inputs(sizes, inputs);
         for (i, out) in self.all.clone().into_iter().enumerate().flat_map(|(i, p)| p.instr.outs().map(move |o| (i, o))) {
             let s = State::of(&out.ty);
             self.stored(i, &out.ty, &s);
-            if let Some(d) = s.doubled() {
-                self.bad(i, Rule::N1, format!("digit {d} must appear in only one of /, + and @, and only once: {}", out.ty));
-            }
             for (k, a) in out.ty.axes.iter().enumerate() {
                 if out.ty.axes[..k].iter().any(|b| b.name == a.name) {
                     self.note(i, Rule::Outside, format!("axis {} appears twice in one type; SPEC has no rule for this", a.name));
@@ -334,7 +331,6 @@ impl<'a> Checker<'a> {
                 let Some(n) = self.unpadded(i, a) else { continue };
                 sizes.say(&a.name, n, a.size.is_padded(), self.says(i));
             }
-            self.tail(i, &out.ty, &s, every);
         }
     }
 
@@ -362,27 +358,61 @@ impl<'a> Checker<'a> {
         })
     }
 
-    /// N4 · N5: which digits stand after the axes.
-    fn tail(&mut self, i: usize, ty: &Type, s: &State, every: &[&Digit]) {
-        let used: Vec<_> = s.split().chain(&s.partial).collect();
-        let copied: Vec<_> = match &ty.placement {
-            Placement::Full => used.clone(),
-            Placement::Marks(_) => ty.placement.marked(MarkKind::Replicated).collect(),
-        };
-        let wrong: Vec<_> = copied.iter().filter(|d| used.iter().any(|u| u.overlaps(d))).collect();
-        if !wrong.is_empty() {
-            self.bad(i, Rule::N4, format!("{} is split or partial here, so it must not be marked ^: {}", join(wrong), ty));
-            return;
+    /// N1. `known` says for each result whether it is what the rules of the instruction ask for, if they say that.
+    fn placed(&mut self, i: usize, known: &[Option<bool>]) {
+        let all = self.levels.digits();
+        for (k, out) in self.all[i].instr.outs().enumerate() {
+            let (ty, s, known) = (&out.ty, State::of(&out.ty), known.get(k).copied().flatten());
+            let owned: Vec<Digit> = s.owner.iter().map(|c| c.digit.clone()).collect();
+            let elsewhere: Vec<Digit> = s.split().chain(&owned).cloned().collect();
+            if elsewhere.iter().chain(&s.partial).chain(ty.placement.copied()).any(|d| self.count(d).is_none()) {
+                continue; // L1 and LP2 say so
+            }
+            if let Some(d) = s.doubled() {
+                self.bad(i, Rule::N1, format!("digit {d} must appear in only one of /, + and @, and only once: {ty}"));
+                continue;
+            }
+            let right = Type { placement: Placement::of(&all, &elsewhere, &s.partial), ..ty.clone() };
+            let write = || format!("write {right}");
+            // where the type has this digit, if not in `^`
+            let place = |d: &Digit| match () {
+                _ if s.split().any(|e| e.overlaps(d)) => Some("/"),
+                _ if s.partial.iter().any(|e| e.overlaps(d)) => Some("+"),
+                _ if owned.iter().any(|e| e.overlaps(d)) => Some("@"),
+                _ => None,
+            };
+            let copied: Vec<&Digit> = ty.placement.copied().filter(|d| self.levels.level(&d.level).is_some()).collect();
+            let missing: Vec<&Digit> = all.iter().filter(|d| place(d).is_none() && !copied.iter().any(|c| c.overlaps(d))).collect();
+            if let Placement::Full(_) = ty.placement {
+                let other: Vec<_> = all.iter().filter_map(|d| Some((d, place(d)?))).collect();
+                if let Some((d, at)) = other.first() {
+                    // the levels in `@` are named, so `^` can only mean the rest
+                    let sure = known == Some(true) || other.iter().all(|(_, at)| *at == "@");
+                    self.n1(i, format!("^ alone says that every level is the same, but {d} is in {at}: {ty}"), sure.then(write));
+                }
+            } else if let Some((d, at)) = copied.iter().find_map(|d| Some((d, place(d)?))) {
+                let sure = known == Some(true) || missing.is_empty() && copied.iter().all(|d| place(d).is_none_or(|at| at == "@"));
+                self.n1(i, format!("{d} is in both ^ and {at}: {ty}"), sure.then(write));
+            } else if let Some((_, d)) = copied.iter().enumerate().find(|(k, d)| copied[..*k].iter().any(|e| e.overlaps(d))) {
+                self.n1(i, format!("{d} is in ^ twice: {ty}"), missing.is_empty().then(write));
+            } else if let [d, ..] = missing[..] {
+                let each = join(&missing);
+                let help = match known {
+                    Some(true) => write(),
+                    // the rule of the result has said what it must be
+                    Some(false) => continue,
+                    None => format!("say what each {} has: ^{d} if it is the same on all, {d} in / or + if each has a part, or @{d}:0 if only the first has it", d.level),
+                };
+                self.n1(i, format!("nothing says how the value is placed over {each}: {ty}"), Some(help));
+            } else if let Placement::Full(_) = right.placement {
+                self.n1(i, format!("a value that is the same on every level is written with one ^: {ty}"), Some(write()));
+            }
         }
-        let rest: Vec<_> = every.iter().copied().filter(|d| !used.contains(d)).collect();
-        let as_wide = match &ty.placement {
-            Placement::Full => true,
-            Placement::Marks(_) => !used.is_empty() && same_set(&rest, &copied),
-        };
-        if !as_wide {
-            let want = if used.is_empty() { "^".to_string() } else { join(rest.iter().map(|d| format!("^{d}"))) };
-            self.note(i, Rule::N5, format!("if every replicated digit were marked, the tail would be {want}, found {} (SPEC 6.1)", ty));
-        }
+    }
+
+    fn n1(&mut self, i: usize, detail: String, help: Option<String>) {
+        let f = SystemFinding { help, ..self.finding(i, Rule::N1, detail) };
+        self.report.violations.push(f);
     }
 
     /// SP1.
@@ -461,23 +491,6 @@ impl<'a> Checker<'a> {
     }
 }
 
-impl<'a> Marks<'a> {
-    fn of(p: &'a Program, levels: &Levels) -> Marks<'a> {
-        // that a value is the same in every round of a loop is not marked
-        let loops: HashSet<&Name> = p.every().into_iter().filter_map(|p| if let Kind::Loop { rounds, .. } = p.instr.op.kind() { Some(&rounds.name) } else { None }).collect();
-        let mut every: Vec<&Digit> = vec![];
-        for t in p.every().into_iter().flat_map(|p| p.instr.outs()).map(|o| &o.ty) {
-            let ds = t.axes.iter().flat_map(|a| &a.split).chain(t.placement.marks().iter().map(|m| &m.digit)).chain(t.owner.iter().map(|c| &c.digit));
-            for d in ds {
-                if !every.contains(&d) && (levels.level(&d.level).is_some() || !loops.contains(&d.level)) {
-                    every.push(d);
-                }
-            }
-        }
-        Marks { every, sizes: Sizes::default(), inputs: HashMap::new() }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -504,14 +517,68 @@ mod tests {
         report(&format!("{splits}  chip:ld1: load x ← ext → x : {{tok:8}} f64 ^\n{end}\n"))
     }
 
+    /// The first violation of a program on 2 nodes of 6 chips, with its help. A `load` leaves open what each device has.
+    #[test_case("", "{t:6}" => "N1 nothing says how the value is placed over node · chip: {t:6} f64 | say what each node has: ^node if it is the same on all, node in / or + if each has a part, or @node:0 if only the first has it"; "nothing")]
+    #[test_case("", "{t:6/chip}" => "N1 nothing says how the value is placed over node: {t:6/chip} f64 | say what each node has: ^node if it is the same on all, node in / or + if each has a part, or @node:0 if only the first has it"; "a level is missing")]
+    #[test_case(SPLIT, "{t:6/chip.b} ^node" => "N1 nothing says how the value is placed over chip.a: {t:6/chip.b} f64 ^node | say what each chip has: ^chip.a if it is the same on all, chip.a in / or + if each has a part, or @chip.a:0 if only the first has it"; "a digit is missing")]
+    #[test_case("", "{t:6} ^ @node:1" => "N1 ^ alone says that every level is the same, but node is in @: {t:6} f64 ^ @node:1 | write {t:6} f64 ^chip @node:1"; "all levels, but not all have it")]
+    #[test_case("", "{t:6/chip} ^" => "N1 ^ alone says that every level is the same, but chip is in /: {t:6/chip} f64 ^ | "; "all levels, but one has pieces")]
+    #[test_case("", "{t:6} ^node ^chip @node:1" => "N1 node is in both ^ and @: {t:6} f64 ^node ^chip @node:1 | write {t:6} f64 ^chip @node:1"; "an owner and the same")]
+    #[test_case("", "{t:6/chip} ^node ^chip" => "N1 chip is in both ^ and /: {t:6/chip} f64 ^node ^chip | "; "pieces and the same")]
+    #[test_case("", "{t:6/chip} ^node ^node" => "N1 node is in ^ twice: {t:6/chip} f64 ^node ^node | write {t:6/chip} f64 ^node"; "twice")]
+    #[test_case("", "{t:6} ^node ^node" => "N1 node is in ^ twice: {t:6} f64 ^node ^node | "; "twice, and nothing says what each chip has")]
+    #[test_case("", "{t:6} ^node ^chip" => "N1 a value that is the same on every level is written with one ^: {t:6} f64 ^node ^chip | write {t:6} f64 ^"; "one by one")]
+    #[test_case(SPLIT, "{t:6} ^node ^chip.a ^chip.b" => "N1 a value that is the same on every level is written with one ^: {t:6} f64 ^node ^chip.a ^chip.b | write {t:6} f64 ^"; "one by one, with digits")]
+    #[test_case("", "{t:6} ^" => ""; "the same on every level")]
+    #[test_case("", "{t:6/chip} ^node" => ""; "pieces")]
+    #[test_case("", "{t:6} @node:1 @chip:0" => ""; "on one device")]
+    #[test_case(SPLIT, "{t:6/chip.b} ^node ^chip.a" => ""; "pieces over a digit")]
+    fn marks_of_a_load(split: &str, ty: &str) -> String {
+        first(&format!("{split}  chip:ld1: load x ← ext → x : {}\n  return x\n", ty.replacen('}', "} f64", 1)))
+    }
+
+    /// The rule of the result says what each device has, so the help is the type.
+    #[test_case("{t:6/chip}" => "N1 nothing says how the value is placed over node: {t:6/chip} f64 | write {t:6/chip} f64 ^node"; "a level is missing")]
+    #[test_case("{t:6/chip} ^" => "N1 ^ alone says that every level is the same, but chip is in /: {t:6/chip} f64 ^ | write {t:6/chip} f64 ^node"; "all levels, but one has pieces")]
+    #[test_case("{t:6/chip} ^node" => ""; "right")]
+    fn marks_of_a_computed_value(ty: &str) -> String {
+        first(&format!("  chip:ld1: load x ← ext → x : {{t:6/chip}} f64 ^node\n  chip:e1: silu x[t/chip] → y : {}  after(chip:ld1)\n  return y\n", ty.replacen('}', "} f64", 1)))
+    }
+
+    /// The help of OP2 already has the marks, so a missing one is not a second mistake.
+    #[test]
+    fn a_wrong_type_without_a_mark_is_one_mistake() {
+        assert_eq!(report("  chip:ld1: load x ← ext → x : {t:8/chip} f64 ^node\n  chip:e1: silu x[t/chip] → y : {t:8/node} f64  after(chip:ld1)\n  return y\n"), "OP2 8");
+    }
+
+    /// The loop `i` is not a level: `^` alone stands next to `/i` and `+i`.
+    #[test_case("^ +i" => ""; "the same on every device, and a part of the sum over the rounds")]
+    #[test_case("^node ^chip +i" => "N1 a value that is the same on every level is written with one ^: {h:4} f64 ^node ^chip +i | write {h:4} f64 ^ +i"; "one by one")]
+    #[test_case("+i" => "N1 nothing says how the value is placed over node · chip: {h:4} f64 +i | write {h:4} f64 ^ +i"; "only the loop")]
+    #[test_case("^" => "OP2 matmul of these inputs gives {h:4} f64 ^ +i, but the line says {h:4} f64 ^ | write p : {h:4} f64 ^ +i"; "the same is not added up")]
+    fn marks_in_a_loop(marks: &str) -> String {
+        let loads = "  chip:ld1: load x ← ext → x : {t:6, h:4} f64 ^\n  chip:ld2: load w ← ext → w : {t:6} f64 ^\n";
+        let body = format!("    chip:m1: matmul x[t/i, h], w[t/i] contract=t → p : {{h:4}} f64 {marks}\n    yield p\n");
+        first(&format!("{loads}  chip:lp1: loop i:2 → y : {{h:4}} f64 ^  after(chip:ld1, chip:ld2)\n{body}  return y\n"))
+    }
+
+    const SPLIT: &str = "  split chip = chip.a:2 × chip.b:3\n";
+
+    fn first(lines: &str) -> String {
+        let text = format!("topology\n  level chip device\n  level node = chip × 6  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n{lines}");
+        let r = System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}")).verify().unwrap();
+        r.violations.first().map(|f| format!("{} {} | {}", f.rule, f.detail, f.help.as_deref().unwrap_or_default())).unwrap_or_default()
+    }
+
     /// `y.p` sums `h` away, which is split as `split` says, and is returned.
-    #[test_case("chip" => "chip where chip:m1 makes it: {} f64 +chip\nreturn the result of all_reduce y.p group=chip op=sum order=[0 1 2 3] instead"; "over one level")]
+    #[test_case("chip" => "chip where chip:m1 makes it: {} f64 ^node +chip\nreturn the result of all_reduce y.p group=chip op=sum order=[0 1 2 3] instead"; "over one level")]
     #[test_case("(node·chip)" => "node · chip where chip:m1 makes it: {} f64 +node +chip\nreturn the result of all_reduce y.p group=chip op=sum order=[0 1 2 3], then one with group=node and order=[0 1] instead"; "over two levels, the inner one first")]
-    #[test_case("(chip.a·chip.b)" => "chip.a · chip.b where chip:m1 makes it: {} f64 +chip.a +chip.b\nreturn the result of all_reduce y.p group=chip op=sum order=[0 1 2 3] instead"; "over two digits of one level")]
+    #[test_case("(chip.a·chip.b)" => "chip.a · chip.b where chip:m1 makes it: {} f64 ^node +chip.a +chip.b\nreturn the result of all_reduce y.p group=chip op=sum order=[0 1 2 3] instead"; "over two digits of one level")]
     fn a_returned_partial_sum(split: &str) -> String {
+        let same = if split.contains("node") { "" } else { " ^node" };
         let marks: String = split.trim_matches(['(', ')']).split('·').map(|d| format!(" +{d}")).collect();
-        let (load, digits) = (|v: &str| format!("  chip:l{v}: load {v} ← ext → {v} : {{h:8/{split}}} f64\n"), if split.contains('.') { "  split chip = chip.a:4 × chip.b:1\n" } else { "" });
-        let sum = format!("  chip:m1: matmul a[h/{split}], b[h/{split}] contract=h → y.p : {{}} f64{marks}  after(chip:la, chip:lb)\n");
+        let (load, digits) = (|v: &str| format!("  chip:l{v}: load {v} ← ext → {v} : {{h:8/{split}}} f64{same}\n"), if split.contains('.') { "  split chip = chip.a:4 × chip.b:1\n" } else { "" });
+        let sum = format!("  chip:m1: matmul a[h/{split}], b[h/{split}] contract=h → y.p : {{}} f64{same}{marks}  after(chip:la, chip:lb)\n");
         let r = verified(&format!("{digits}{}{}{sum}  return y.p\n", load("a"), load("b")));
         let [f] = &r.violations.into_iter().filter(|f| f.rule == Rule::RT4).collect::<Vec<_>>()[..] else { panic!("one is expected") };
         assert!(r.notes.iter().all(|n| n.rule != Rule::RT2), "said twice");

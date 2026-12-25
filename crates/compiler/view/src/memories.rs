@@ -1,9 +1,9 @@
 //! What is in the memories of the devices during every line. It is only passed on: [`moonlet::verify::Filled`] counts it, as for `moonlet check --memory`.
 //!
 //! ```text
-//! core:cp1: copy x[t/i] → x.s : {t:8/i} f32 in scratch      step  3     4     5     6     7     8
-//! core:e1: silu x.s[t/i] → y.s : {t:8/i} f32 in scratch     line  cp1₀  e1₀   cp2₀  cp1₁  e1₁   cp2₁
-//! core:cp2: copy y.s[t/i] → y.i : {t:8/i} f32               x.s₀  from 3 to 4, and x.s₁ from 6 to 7
+//! core:cp1: copy x[t/i] → x.s : {t:8/i} f32 ^ in scratch      step  3     4     5     6     7     8
+//! core:e1: silu x.s[t/i] → y.s : {t:8/i} f32 ^ in scratch     line  cp1₀  e1₀   cp2₀  cp1₁  e1₁   cp2₁
+//! core:cp2: copy y.s[t/i] → y.i : {t:8/i} f32 ^               x.s₀  from 3 to 4, and x.s₁ from 6 to 7
 //! ```
 
 use super::rounds::Rounds;
@@ -118,8 +118,8 @@ program
     fn each_round_has_values_of_its_own() {
         let (all, names) = memories("  core:ld1: load x ← ext → x : {t:6, h:16} f32 ^
   core:lp1: loop i:3 → y : {t:6, h:16} f32 ^  after(core:ld1)
-    core:cp1: copy x[t/i, h] → x.s : {t:6/i, h:16} f32 ^core in scratch
-    core:cp2: copy x.s[t/i, h] → x.i : {t:6/i, h:16} f32 ^core  after(core:cp1)
+    core:cp1: copy x[t/i, h] → x.s : {t:6/i, h:16} f32 ^ in scratch
+    core:cp2: copy x.s[t/i, h] → x.i : {t:6/i, h:16} f32 ^  after(core:cp1)
     yield x.i
   return y
 ");
@@ -139,9 +139,9 @@ program
   core:lp1: loop i:3 ahead=2 → y : {t:6, h:16} f32 ^  after(core:ld1)
     core:cp1: copy x[t/i, h/core] → x.s : {t:6/i, h:16/core} f32 in scratch
     core:cp2: copy x.s[t/i, h/core] → p : {t:6/i, h:16/core} f32  after(core:cp1)
-    noc:g1: all_gather p group=core axis=h order=[0 1] → q : {t:6/i, h:16} f32 ^core  after(core:cp2)
-    noc:b1: broadcast q group=core root=0 → r : {t:6/i, h:16} f32 ^core  after(noc:g1)
-    core:e1: silu r[t/i, h] → s : {t:6/i, h:16} f32 ^core  after(noc:b1)
+    noc:g1: all_gather p group=core axis=h order=[0 1] → q : {t:6/i, h:16} f32 ^  after(core:cp2)
+    noc:b1: broadcast q group=core root=0 → r : {t:6/i, h:16} f32 ^  after(noc:g1)
+    core:e1: silu r[t/i, h] → s : {t:6/i, h:16} f32 ^  after(noc:b1)
     yield s
   return y
 ");

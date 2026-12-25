@@ -268,11 +268,11 @@ topology
   level node = chip × 1  nvswitch bw=900
 
 program
-  chip:ld1: load x ← ext → x : {t:3, k:4} f32
-  chip:ld2: load w ← ext → w : {h:4, k:4} f32
-  chip:e1: matmul x[t, k], w[h, k] contract=k → a : {t:3, h:4} f32  after(chip:ld1, chip:ld2)
-  chip:e2: scale a[t, h] by=0.5 → b : {t:3, h:4} f32  after(chip:e1)
-  chip:e3: softmax b[t, h] over=h → c : {t:3, h:4} f32  after(chip:e2)
+  chip:ld1: load x ← ext → x : {t:3, k:4} f32 ^
+  chip:ld2: load w ← ext → w : {h:4, k:4} f32 ^
+  chip:e1: matmul x[t, k], w[h, k] contract=k → a : {t:3, h:4} f32 ^  after(chip:ld1, chip:ld2)
+  chip:e2: scale a[t, h] by=0.5 → b : {t:3, h:4} f32 ^  after(chip:e1)
+  chip:e3: softmax b[t, h] over=h → c : {t:3, h:4} f32 ^  after(chip:e2)
   return c
 ";
 
@@ -323,69 +323,69 @@ program
     /// `x`, `w` and `u` are `{t:6}`, and `n` is `{}`, which is only there if it is read. `made` is what the system does, up to `y`.
     fn rewritten(made: &str, run: &[&str]) -> &'static str {
         // a loaded number can be one in the text of the run, so that less is sure
-        let (number, after) = if made.contains("n[]") { ("  chip:ld4: load n ← ext → n : {} f32\n", ", chip:ld4") } else { ("", "") };
+        let (number, after) = if made.contains("n[]") { ("  chip:ld4: load n ← ext → n : {} f32 ^\n", ", chip:ld4") } else { ("", "") };
         let made: String = made.lines().enumerate().map(|(k, l)| format!("  chip:e{k}: {}  after(chip:ld1, chip:ld2, chip:ld3{after}{})\n", l.trim(), if k > 0 { format!(", chip:e{}", k - 1) } else { String::new() })).collect();
         let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram
-  chip:ld1: load x ← ext → x : {{t:6}} f32\n  chip:ld2: load w ← ext → w : {{t:6}} f32\n  chip:ld3: load u ← ext → u : {{t:6}} f32\n{number}{made}  return y\n");
+  chip:ld1: load x ← ext → x : {{t:6}} f32 ^\n  chip:ld2: load w ← ext → w : {{t:6}} f32 ^\n  chip:ld3: load u ← ext → u : {{t:6}} f32 ^\n{number}{made}  return y\n");
         let ops: String = run.iter().map(|l| format!("aten::{l} @ f.py:2\n")).collect();
         answer(&system, format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[6]&0\ninput w %1:float32[6]&1\ninput u %2:float32[6]&2\n{}{ops}result %9 @ f.py:3\nfinished\n", if number.is_empty() { "" } else { "input n %8:float32[]&8\n" }))
     }
 
     /// Each is the same formula written in another way, which is no mistake.
-    #[test_case("maximum x[t], w[t] → a : {t:6} f32\nscale a[t] by=0.5 → y : {t:6} f32", &["mul(self=%0, other=0.5) -> %3:float32[6]&3", "mul(self=%1, other=0.5) -> %4:float32[6]&4", "maximum(self=%3, other=%4) -> %9:float32[6]&9"] => "matches"; "a factor in a maximum")]
-    #[test_case("maximum x[t], w[t] → a : {t:6} f32\nadd a[t], u[t] → y : {t:6} f32", &["add(self=%0, other=%2, alpha=1) -> %3:float32[6]&3", "add(self=%1, other=%2, alpha=1) -> %4:float32[6]&4", "maximum(self=%3, other=%4) -> %9:float32[6]&9"] => "looks equal"; "a sum in a maximum")]
-    #[test_case("maximum x[t], w[t] → a : {t:6} f32\nminimum a[t], u[t] → y : {t:6} f32", &["minimum(self=%0, other=%2) -> %3:float32[6]&3", "minimum(self=%1, other=%2) -> %4:float32[6]&4", "maximum(self=%3, other=%4) -> %9:float32[6]&9"] => "looks equal"; "a minimum in a maximum")]
-    #[test_case("scale x[t] by=2 → a : {t:6} f32\nclamp_min a[t] by=1 → y : {t:6} f32", &["clamp_min(self=%0, min=0.5) -> %3:float32[6]&3", "mul(self=%3, other=2) -> %9:float32[6]&9"] => "matches"; "a bound before the factor")]
-    #[test_case("clamp_min x[t] by=0 → a : {t:6} f32\nclamp_max a[t] by=1 → y : {t:6} f32", &["clamp_max(self=%0, max=1) -> %3:float32[6]&3", "clamp_min(self=%3, min=0) -> %9:float32[6]&9"] => "looks equal"; "two bounds in another order")]
-    #[test_case("mul x[t], w[t] → a : {t:6} f32\nsqrt a[t] → y : {t:6} f32", &["sqrt(self=%0) -> %3:float32[6]&3", "sqrt(self=%1) -> %4:float32[6]&4", "mul(self=%3, other=%4) -> %9:float32[6]&9"] => "unclear"; "a root of each factor")]
-    #[test_case("mul x[t], w[t] → a : {t:6} f32\nsqrt a[t] → b : {t:6} f32\nadd b[t], u[t] → y : {t:6} f32", &["mul(self=%0, other=%2) -> %3:float32[6]&3", "mul(self=%3, other=%1) -> %4:float32[6]&4", "div(self=%4, other=%2) -> %5:float32[6]&5", "sqrt(self=%5) -> %6:float32[6]&6", "add(self=%6, other=%2, alpha=1) -> %9:float32[6]&9"] => "unclear"; "another way to the operand of a root")]
-    #[test_case("sqrt x[t] → a : {t:6} f32\nmul a[t], w[t] → b : {t:6} f32\nmul b[t], u[t] → y : {t:6} f32", &["mul(self=%1, other=%2) -> %3:float32[6]&3", "sqrt(self=%0) -> %4:float32[6]&4", "mul(self=%3, other=%4) -> %9:float32[6]&9"] => "unclear"; "factors of a root in another order")]
-    #[test_case("sqrt x[t] → a : {t:6} f32\nmul a[t], w[t] → b : {t:6} f32\nmul b[t], u[t] → y : {t:6} f32", &["sqrt(self=%0) -> %4:float32[6]&4", "mul(self=%4, other=%2) -> %3:float32[6]&3", "mul(self=%3, other=%1) -> %9:float32[6]&9"] => "unclear"; "a root times the last factor")]
-    #[test_case("mul x[t], n[] → a : {t:6} f32\nsum a[t] over=t → y : {} f32", &["sum(self=%0, dim=[0], keepdim=false, dtype=none) -> %3:float32[]&3", "mul(self=%3, other=%8) -> %9:float32[]&9"] => "looks equal"; "a factor after a sum")]
-    #[test_case("sum x[t] over=t → a : {} f32\nmul a[], n[] → y : {} f32", &["mul(self=%0, other=%8) -> %3:float32[6]&3", "sum(self=%3, dim=[0], keepdim=false, dtype=none) -> %9:float32[]&9"] => "looks equal"; "a factor before a sum")]
-    #[test_case("scale x[t] by=2 → a : {t:6} f32\namax a[t] over=t → y : {} f32", &["amax(self=%0, dim=[0], keepdim=false) -> %3:float32[]&3", "mul(self=%3, other=2) -> %9:float32[]&9"] => "looks equal"; "a factor after the largest")]
-    #[test_case("amax x[t] over=t → a : {} f32\nmul a[], n[] → y : {} f32", &["mul(self=%0, other=%8) -> %3:float32[6]&3", "amax(self=%3, dim=[0], keepdim=false) -> %9:float32[]&9"] => "looks equal"; "a factor before the largest")]
-    #[test_case("amax x[t] over=t → y : {} f32", &["topk(self=%0, k=1, dim=0, largest=true, sorted=true) -> [%3:float32[1]&3, %4:int64[1]&4]", "select(self=%3, dim=0, index=0) -> %9:float32[]&3"] => "looks equal"; "the first of the largest")]
-    #[test_case("topk x[t] over=t k=q:1 → a : {q:1} f32, i : {q:1} i32\nselect a[q] axis=q index=0 → y : {} f32", &["amax(self=%0, dim=[0], keepdim=false) -> %9:float32[]&9"] => "looks equal"; "the largest for the first of them")]
-    #[test_case("scale x[t] by=2 → a : {t:6} f32\ntopk a[t] over=t k=q:2 → y : {q:2} f32, i : {q:2} i32", &["topk(self=%0, k=2, dim=0, largest=true, sorted=true) -> [%3:float32[2]&3, %4:int64[2]&4]", "mul(self=%3, other=2) -> %9:float32[2]&9"] => "looks equal"; "a factor after the two largest")]
-    #[test_case("topk x[t] over=t k=q:3 → a : {q:3} f32, i : {q:3} i32\nmul a[q], n[] → y : {q:3} f32", &["mul(self=%0, other=%8) -> %3:float32[6]&3", "topk(self=%3, k=3, dim=0, largest=true, sorted=true) -> [%9:float32[3]&9, %4:int64[3]&4]"] => "looks equal"; "a factor before the three largest")]
-    #[test_case("clamp_min x[t] by=-inf → a : {t:6} f32\nmul a[t], w[t] → y : {t:6} f32", &["mul(self=%0, other=%1) -> %9:float32[6]&9"] => "looks equal"; "without a lower bound that is minus infinity")]
-    #[test_case("clamp_max x[t] by=inf → a : {t:6} f32\nsoftmax a[t] over=t → y : {t:6} f32", &["_softmax(self=%0, dim=0, half_to_float=false) -> %9:float32[6]&9"] => "looks equal"; "without an upper bound that is infinite")]
-    #[test_case("clamp_max x[t] by=inf → a : {t:6} f32\nclamp_min a[t] by=0 → y : {t:6} f32", &["relu(self=%0) -> %9:float32[6]&9"] => "looks equal"; "one bound for two")]
-    #[test_case("clamp_min x[t] by=0 → y : {t:6} f32", &["clamp(self=%0, min=0, max=inf) -> %9:float32[6]&9"] => "looks equal"; "an upper bound that is infinite")]
-    #[test_case("softmax x[t] over=t → y : {t:6} f32", &["clamp_min(self=%0, min=-inf) -> %3:float32[6]&3", "_softmax(self=%3, dim=0, half_to_float=false) -> %9:float32[6]&9"] => "looks equal"; "a lower bound that does nothing")]
-    #[test_case("offset x[t] by=30 → a : {t:6} f32\nexp a[t] → y : {t:6} f32", &["add(self=%0, other=30, alpha=1) -> %3:float32[6]&3", "exp(self=%3) -> %4:float32[6]&4", "clamp_max(self=%4, max=inf) -> %9:float32[6]&9"] => "unclear"; "a bound that does nothing to large numbers")]
-    #[test_case("offset x[t] by=-inf → a : {t:6} f32\nadd a[t], w[t] → y : {t:6} f32", &["add(self=%1, other=-inf, alpha=1) -> %3:float32[6]&3", "add(self=%3, other=%0, alpha=1) -> %9:float32[6]&9"] => "unclear"; "infinity for the other operand")]
-    #[test_case("clamp_max x[t] by=-inf → y : {t:6} f32", &["add(self=%0, other=-inf, alpha=1) -> %9:float32[6]&9"] => "unclear"; "infinity as a bound and added")]
-    #[test_case("offset x[t] by=-inf → a : {t:6} f32\nexp a[t] → y : {t:6} f32", &["mul(self=%0, other=0) -> %9:float32[6]&9"] => "unclear"; "0 as a power")]
-    #[test_case("offset x[t] by=-inf → a : {t:6} f32\nmaximum a[t], w[t] → y : {t:6} f32", &["add(self=%1, other=0, alpha=1) -> %9:float32[6]&9"] => "looks equal"; "what is never the larger one")]
-    #[test_case("mul x[t], w[t] → a : {t:6} f32\nlog a[t] → y : {t:6} f32", &["log(self=%0) -> %3:float32[6]&3", "log(self=%1) -> %4:float32[6]&4", "add(self=%3, other=%4, alpha=1) -> %9:float32[6]&9"] => "unclear"; "a logarithm of each factor")]
-    #[test_case("log x[t] → a : {t:6} f32\nlog w[t] → b : {t:6} f32\nadd a[t], b[t] → y : {t:6} f32", &["mul(self=%0, other=%1) -> %3:float32[6]&3", "log(self=%3) -> %9:float32[6]&9"] => "unclear"; "a logarithm of the product")]
-    #[test_case("log x[t] → a : {t:6} f32\nscale a[t] by=2 → y : {t:6} f32", &["mul(self=%0, other=%0) -> %3:float32[6]&3", "log(self=%3) -> %9:float32[6]&9"] => "unclear"; "a logarithm of the square")]
-    #[test_case("log x[t] → a : {t:6} f32\nmul a[t], w[t] → y : {t:6} f32", &["mul(self=%0, other=2) -> %3:float32[6]&3", "log(self=%3) -> %4:float32[6]&4", "sub(self=%4, other=0.6931471805599453, alpha=1) -> %5:float32[6]&5", "mul(self=%5, other=%1) -> %9:float32[6]&9"] => "unclear"; "a factor in a logarithm, taken off later")]
-    #[test_case("log x[t] → a : {t:6} f32\nmul a[t], w[t] → b : {t:6} f32\nexp b[t] → y : {t:6} f32", &["pow(self=%0, exponent=%1) -> %9:float32[6]&9"] => "unclear"; "a power")]
-    #[test_case("mul x[t], w[t] → a : {t:6} f32\nsum a[t] over=t → y : {} f32", &["dot(self=%0, tensor=%1) -> %9:float32[]&9"] => "looks equal"; "a product and a sum at once")]
-    #[test_case("matmul x[t], w[t] contract=t → y : {} f32", &["mul(self=%0, other=%1) -> %3:float32[6]&3", "sum(self=%3, dim=[0], keepdim=false, dtype=none) -> %9:float32[]&9"] => "looks equal"; "a product and then a sum")]
-    #[test_case("offset x[t] by=1 → a : {t:6} f32\nsum a[t] over=t → y : {} f32", &["sum(self=%0, dim=[0], keepdim=false, dtype=none) -> %3:float32[]&3", "add(self=%3, other=6, alpha=1) -> %9:float32[]&9"] => "looks equal"; "a number once for each cell")]
-    #[test_case("scale x[t] by=1000000000000 → a : {t:6} f32\nscale a[t] by=2 → b : {t:6} f32\nscale w[t] by=2 → c : {t:6} f32\nmaximum b[t], c[t] → y : {t:6} f32", &["mul(self=%0, other=1000000000000) -> %3:float32[6]&3", "maximum(self=%3, other=%1) -> %4:float32[6]&4", "mul(self=%4, other=2) -> %9:float32[6]&9"] => "looks equal"; "a maximum of numbers that are too large here")]
+    #[test_case("maximum x[t], w[t] → a : {t:6} f32 ^\nscale a[t] by=0.5 → y : {t:6} f32 ^", &["mul(self=%0, other=0.5) -> %3:float32[6]&3", "mul(self=%1, other=0.5) -> %4:float32[6]&4", "maximum(self=%3, other=%4) -> %9:float32[6]&9"] => "matches"; "a factor in a maximum")]
+    #[test_case("maximum x[t], w[t] → a : {t:6} f32 ^\nadd a[t], u[t] → y : {t:6} f32 ^", &["add(self=%0, other=%2, alpha=1) -> %3:float32[6]&3", "add(self=%1, other=%2, alpha=1) -> %4:float32[6]&4", "maximum(self=%3, other=%4) -> %9:float32[6]&9"] => "looks equal"; "a sum in a maximum")]
+    #[test_case("maximum x[t], w[t] → a : {t:6} f32 ^\nminimum a[t], u[t] → y : {t:6} f32 ^", &["minimum(self=%0, other=%2) -> %3:float32[6]&3", "minimum(self=%1, other=%2) -> %4:float32[6]&4", "maximum(self=%3, other=%4) -> %9:float32[6]&9"] => "looks equal"; "a minimum in a maximum")]
+    #[test_case("scale x[t] by=2 → a : {t:6} f32 ^\nclamp_min a[t] by=1 → y : {t:6} f32 ^", &["clamp_min(self=%0, min=0.5) -> %3:float32[6]&3", "mul(self=%3, other=2) -> %9:float32[6]&9"] => "matches"; "a bound before the factor")]
+    #[test_case("clamp_min x[t] by=0 → a : {t:6} f32 ^\nclamp_max a[t] by=1 → y : {t:6} f32 ^", &["clamp_max(self=%0, max=1) -> %3:float32[6]&3", "clamp_min(self=%3, min=0) -> %9:float32[6]&9"] => "looks equal"; "two bounds in another order")]
+    #[test_case("mul x[t], w[t] → a : {t:6} f32 ^\nsqrt a[t] → y : {t:6} f32 ^", &["sqrt(self=%0) -> %3:float32[6]&3", "sqrt(self=%1) -> %4:float32[6]&4", "mul(self=%3, other=%4) -> %9:float32[6]&9"] => "unclear"; "a root of each factor")]
+    #[test_case("mul x[t], w[t] → a : {t:6} f32 ^\nsqrt a[t] → b : {t:6} f32 ^\nadd b[t], u[t] → y : {t:6} f32 ^", &["mul(self=%0, other=%2) -> %3:float32[6]&3", "mul(self=%3, other=%1) -> %4:float32[6]&4", "div(self=%4, other=%2) -> %5:float32[6]&5", "sqrt(self=%5) -> %6:float32[6]&6", "add(self=%6, other=%2, alpha=1) -> %9:float32[6]&9"] => "unclear"; "another way to the operand of a root")]
+    #[test_case("sqrt x[t] → a : {t:6} f32 ^\nmul a[t], w[t] → b : {t:6} f32 ^\nmul b[t], u[t] → y : {t:6} f32 ^", &["mul(self=%1, other=%2) -> %3:float32[6]&3", "sqrt(self=%0) -> %4:float32[6]&4", "mul(self=%3, other=%4) -> %9:float32[6]&9"] => "unclear"; "factors of a root in another order")]
+    #[test_case("sqrt x[t] → a : {t:6} f32 ^\nmul a[t], w[t] → b : {t:6} f32 ^\nmul b[t], u[t] → y : {t:6} f32 ^", &["sqrt(self=%0) -> %4:float32[6]&4", "mul(self=%4, other=%2) -> %3:float32[6]&3", "mul(self=%3, other=%1) -> %9:float32[6]&9"] => "unclear"; "a root times the last factor")]
+    #[test_case("mul x[t], n[] → a : {t:6} f32 ^\nsum a[t] over=t → y : {} f32 ^", &["sum(self=%0, dim=[0], keepdim=false, dtype=none) -> %3:float32[]&3", "mul(self=%3, other=%8) -> %9:float32[]&9"] => "looks equal"; "a factor after a sum")]
+    #[test_case("sum x[t] over=t → a : {} f32 ^\nmul a[], n[] → y : {} f32 ^", &["mul(self=%0, other=%8) -> %3:float32[6]&3", "sum(self=%3, dim=[0], keepdim=false, dtype=none) -> %9:float32[]&9"] => "looks equal"; "a factor before a sum")]
+    #[test_case("scale x[t] by=2 → a : {t:6} f32 ^\namax a[t] over=t → y : {} f32 ^", &["amax(self=%0, dim=[0], keepdim=false) -> %3:float32[]&3", "mul(self=%3, other=2) -> %9:float32[]&9"] => "looks equal"; "a factor after the largest")]
+    #[test_case("amax x[t] over=t → a : {} f32 ^\nmul a[], n[] → y : {} f32 ^", &["mul(self=%0, other=%8) -> %3:float32[6]&3", "amax(self=%3, dim=[0], keepdim=false) -> %9:float32[]&9"] => "looks equal"; "a factor before the largest")]
+    #[test_case("amax x[t] over=t → y : {} f32 ^", &["topk(self=%0, k=1, dim=0, largest=true, sorted=true) -> [%3:float32[1]&3, %4:int64[1]&4]", "select(self=%3, dim=0, index=0) -> %9:float32[]&3"] => "looks equal"; "the first of the largest")]
+    #[test_case("topk x[t] over=t k=q:1 → a : {q:1} f32 ^, i : {q:1} i32 ^\nselect a[q] axis=q index=0 → y : {} f32 ^", &["amax(self=%0, dim=[0], keepdim=false) -> %9:float32[]&9"] => "looks equal"; "the largest for the first of them")]
+    #[test_case("scale x[t] by=2 → a : {t:6} f32 ^\ntopk a[t] over=t k=q:2 → y : {q:2} f32 ^, i : {q:2} i32 ^", &["topk(self=%0, k=2, dim=0, largest=true, sorted=true) -> [%3:float32[2]&3, %4:int64[2]&4]", "mul(self=%3, other=2) -> %9:float32[2]&9"] => "looks equal"; "a factor after the two largest")]
+    #[test_case("topk x[t] over=t k=q:3 → a : {q:3} f32 ^, i : {q:3} i32 ^\nmul a[q], n[] → y : {q:3} f32 ^", &["mul(self=%0, other=%8) -> %3:float32[6]&3", "topk(self=%3, k=3, dim=0, largest=true, sorted=true) -> [%9:float32[3]&9, %4:int64[3]&4]"] => "looks equal"; "a factor before the three largest")]
+    #[test_case("clamp_min x[t] by=-inf → a : {t:6} f32 ^\nmul a[t], w[t] → y : {t:6} f32 ^", &["mul(self=%0, other=%1) -> %9:float32[6]&9"] => "looks equal"; "without a lower bound that is minus infinity")]
+    #[test_case("clamp_max x[t] by=inf → a : {t:6} f32 ^\nsoftmax a[t] over=t → y : {t:6} f32 ^", &["_softmax(self=%0, dim=0, half_to_float=false) -> %9:float32[6]&9"] => "looks equal"; "without an upper bound that is infinite")]
+    #[test_case("clamp_max x[t] by=inf → a : {t:6} f32 ^\nclamp_min a[t] by=0 → y : {t:6} f32 ^", &["relu(self=%0) -> %9:float32[6]&9"] => "looks equal"; "one bound for two")]
+    #[test_case("clamp_min x[t] by=0 → y : {t:6} f32 ^", &["clamp(self=%0, min=0, max=inf) -> %9:float32[6]&9"] => "looks equal"; "an upper bound that is infinite")]
+    #[test_case("softmax x[t] over=t → y : {t:6} f32 ^", &["clamp_min(self=%0, min=-inf) -> %3:float32[6]&3", "_softmax(self=%3, dim=0, half_to_float=false) -> %9:float32[6]&9"] => "looks equal"; "a lower bound that does nothing")]
+    #[test_case("offset x[t] by=30 → a : {t:6} f32 ^\nexp a[t] → y : {t:6} f32 ^", &["add(self=%0, other=30, alpha=1) -> %3:float32[6]&3", "exp(self=%3) -> %4:float32[6]&4", "clamp_max(self=%4, max=inf) -> %9:float32[6]&9"] => "unclear"; "a bound that does nothing to large numbers")]
+    #[test_case("offset x[t] by=-inf → a : {t:6} f32 ^\nadd a[t], w[t] → y : {t:6} f32 ^", &["add(self=%1, other=-inf, alpha=1) -> %3:float32[6]&3", "add(self=%3, other=%0, alpha=1) -> %9:float32[6]&9"] => "unclear"; "infinity for the other operand")]
+    #[test_case("clamp_max x[t] by=-inf → y : {t:6} f32 ^", &["add(self=%0, other=-inf, alpha=1) -> %9:float32[6]&9"] => "unclear"; "infinity as a bound and added")]
+    #[test_case("offset x[t] by=-inf → a : {t:6} f32 ^\nexp a[t] → y : {t:6} f32 ^", &["mul(self=%0, other=0) -> %9:float32[6]&9"] => "unclear"; "0 as a power")]
+    #[test_case("offset x[t] by=-inf → a : {t:6} f32 ^\nmaximum a[t], w[t] → y : {t:6} f32 ^", &["add(self=%1, other=0, alpha=1) -> %9:float32[6]&9"] => "looks equal"; "what is never the larger one")]
+    #[test_case("mul x[t], w[t] → a : {t:6} f32 ^\nlog a[t] → y : {t:6} f32 ^", &["log(self=%0) -> %3:float32[6]&3", "log(self=%1) -> %4:float32[6]&4", "add(self=%3, other=%4, alpha=1) -> %9:float32[6]&9"] => "unclear"; "a logarithm of each factor")]
+    #[test_case("log x[t] → a : {t:6} f32 ^\nlog w[t] → b : {t:6} f32 ^\nadd a[t], b[t] → y : {t:6} f32 ^", &["mul(self=%0, other=%1) -> %3:float32[6]&3", "log(self=%3) -> %9:float32[6]&9"] => "unclear"; "a logarithm of the product")]
+    #[test_case("log x[t] → a : {t:6} f32 ^\nscale a[t] by=2 → y : {t:6} f32 ^", &["mul(self=%0, other=%0) -> %3:float32[6]&3", "log(self=%3) -> %9:float32[6]&9"] => "unclear"; "a logarithm of the square")]
+    #[test_case("log x[t] → a : {t:6} f32 ^\nmul a[t], w[t] → y : {t:6} f32 ^", &["mul(self=%0, other=2) -> %3:float32[6]&3", "log(self=%3) -> %4:float32[6]&4", "sub(self=%4, other=0.6931471805599453, alpha=1) -> %5:float32[6]&5", "mul(self=%5, other=%1) -> %9:float32[6]&9"] => "unclear"; "a factor in a logarithm, taken off later")]
+    #[test_case("log x[t] → a : {t:6} f32 ^\nmul a[t], w[t] → b : {t:6} f32 ^\nexp b[t] → y : {t:6} f32 ^", &["pow(self=%0, exponent=%1) -> %9:float32[6]&9"] => "unclear"; "a power")]
+    #[test_case("mul x[t], w[t] → a : {t:6} f32 ^\nsum a[t] over=t → y : {} f32 ^", &["dot(self=%0, tensor=%1) -> %9:float32[]&9"] => "looks equal"; "a product and a sum at once")]
+    #[test_case("matmul x[t], w[t] contract=t → y : {} f32 ^", &["mul(self=%0, other=%1) -> %3:float32[6]&3", "sum(self=%3, dim=[0], keepdim=false, dtype=none) -> %9:float32[]&9"] => "looks equal"; "a product and then a sum")]
+    #[test_case("offset x[t] by=1 → a : {t:6} f32 ^\nsum a[t] over=t → y : {} f32 ^", &["sum(self=%0, dim=[0], keepdim=false, dtype=none) -> %3:float32[]&3", "add(self=%3, other=6, alpha=1) -> %9:float32[]&9"] => "looks equal"; "a number once for each cell")]
+    #[test_case("scale x[t] by=1000000000000 → a : {t:6} f32 ^\nscale a[t] by=2 → b : {t:6} f32 ^\nscale w[t] by=2 → c : {t:6} f32 ^\nmaximum b[t], c[t] → y : {t:6} f32 ^", &["mul(self=%0, other=1000000000000) -> %3:float32[6]&3", "maximum(self=%3, other=%1) -> %4:float32[6]&4", "mul(self=%4, other=2) -> %9:float32[6]&9"] => "looks equal"; "a maximum of numbers that are too large here")]
     fn other_ways(made: &str, run: &[&str]) -> &'static str {
         rewritten(made, run)
     }
 
-    #[test_case("clamp_min x[t] by=-inf → y : {t:6} f32", &["clamp_min(self=%0, min=-inf) -> %9:float32[6]&9"] => "matches"; "the same bound")]
-    #[test_case("offset x[t] by=-inf → y : {t:6} f32", &["sub(self=%0, other=inf, alpha=1) -> %9:float32[6]&9"] => "unclear"; "infinity subtracted")]
-    #[test_case("offset x[t] by=-inf → y : {t:6} f32", &["add(self=%0, other=inf, alpha=1) -> %9:float32[6]&9"] => "different"; "the other infinity")]
-    #[test_case("offset x[t] by=-inf → a : {t:6} f32\noffset a[t] by=inf → y : {t:6} f32", &["add(self=%0, other=-inf, alpha=1) -> %9:float32[6]&9"] => "unclear"; "one infinity of two")]
-    #[test_case("clamp_max x[t] by=inf → y : {t:6} f32", &["clamp_max(self=%0, max=-inf) -> %9:float32[6]&9"] => "different"; "the other bound")]
+    #[test_case("clamp_min x[t] by=-inf → y : {t:6} f32 ^", &["clamp_min(self=%0, min=-inf) -> %9:float32[6]&9"] => "matches"; "the same bound")]
+    #[test_case("offset x[t] by=-inf → y : {t:6} f32 ^", &["sub(self=%0, other=inf, alpha=1) -> %9:float32[6]&9"] => "unclear"; "infinity subtracted")]
+    #[test_case("offset x[t] by=-inf → y : {t:6} f32 ^", &["add(self=%0, other=inf, alpha=1) -> %9:float32[6]&9"] => "different"; "the other infinity")]
+    #[test_case("offset x[t] by=-inf → a : {t:6} f32 ^\noffset a[t] by=inf → y : {t:6} f32 ^", &["add(self=%0, other=-inf, alpha=1) -> %9:float32[6]&9"] => "unclear"; "one infinity of two")]
+    #[test_case("clamp_max x[t] by=inf → y : {t:6} f32 ^", &["clamp_max(self=%0, max=-inf) -> %9:float32[6]&9"] => "different"; "the other bound")]
     fn infinite(made: &str, run: &[&str]) -> &'static str {
         rewritten(made, run)
     }
 
     /// What no way to write the formula makes right.
-    #[test_case("maximum x[t], w[t] → a : {t:6} f32\nscale a[t] by=0.5 → y : {t:6} f32", &["mul(self=%0, other=0.5) -> %3:float32[6]&3", "maximum(self=%3, other=%1) -> %9:float32[6]&9"] => "different"; "a factor for one operand")]
-    #[test_case("maximum x[t], w[t] → a : {t:6} f32\nmul a[t], u[t] → y : {t:6} f32", &["minimum(self=%0, other=%1) -> %3:float32[6]&3", "mul(self=%3, other=%2) -> %9:float32[6]&9"] => "different"; "the smaller one")]
-    #[test_case("clamp_min x[t] by=1 → a : {t:6} f32\nmul a[t], u[t] → y : {t:6} f32", &["relu(self=%0) -> %3:float32[6]&3", "mul(self=%3, other=%2) -> %9:float32[6]&9"] => "different"; "another bound")]
-    #[test_case("clamp_min x[t] by=1 → a : {t:6} f32\nscale a[t] by=2 → b : {t:6} f32\nlog b[t] → c : {t:6} f32\nmul c[t], u[t] → y : {t:6} f32", &["clamp_min(self=%0, min=1) -> %3:float32[6]&3", "log(self=%3) -> %4:float32[6]&4", "mul(self=%4, other=%2) -> %9:float32[6]&9"] => "different"; "a factor left out of a logarithm")]
+    #[test_case("maximum x[t], w[t] → a : {t:6} f32 ^\nscale a[t] by=0.5 → y : {t:6} f32 ^", &["mul(self=%0, other=0.5) -> %3:float32[6]&3", "maximum(self=%3, other=%1) -> %9:float32[6]&9"] => "different"; "a factor for one operand")]
+    #[test_case("maximum x[t], w[t] → a : {t:6} f32 ^\nmul a[t], u[t] → y : {t:6} f32 ^", &["minimum(self=%0, other=%1) -> %3:float32[6]&3", "mul(self=%3, other=%2) -> %9:float32[6]&9"] => "different"; "the smaller one")]
+    #[test_case("clamp_min x[t] by=1 → a : {t:6} f32 ^\nmul a[t], u[t] → y : {t:6} f32 ^", &["relu(self=%0) -> %3:float32[6]&3", "mul(self=%3, other=%2) -> %9:float32[6]&9"] => "different"; "another bound")]
+    #[test_case("clamp_min x[t] by=1 → a : {t:6} f32 ^\nscale a[t] by=2 → b : {t:6} f32 ^\nlog b[t] → c : {t:6} f32 ^\nmul c[t], u[t] → y : {t:6} f32 ^", &["clamp_min(self=%0, min=1) -> %3:float32[6]&3", "log(self=%3) -> %4:float32[6]&4", "mul(self=%4, other=%2) -> %9:float32[6]&9"] => "different"; "a factor left out of a logarithm")]
     fn mistakes(made: &str, run: &[&str]) -> &'static str {
         rewritten(made, run)
     }
@@ -396,10 +396,10 @@ program
     #[test_case("ne", "" => "different"; "the other cells")]
     #[test_case("ne", "aten::softmax(self=%5, dim=-1) -> %9:float32[4]&9 @ f.py:3\n" => "different"; "the other cells, before a softmax")]
     fn cells_that_an_input_hides(hidden: &str, then: &str) -> &'static str {
-        let mut system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:4} f32\n  chip:ld2: load n ← ext → n : {t:4} i32
-  chip:e1: clamp_max n[t] by=1 → a : {t:4} i32  after(chip:ld2)\n  chip:e2: clamp_min a[t] by=0 → b : {t:4} i32  after(chip:e1)\n  chip:e3: convert b[t] → c : {t:4} f32  after(chip:e2)
-  chip:e4: log c[t] → d : {t:4} f32  after(chip:e3)\n  chip:e5: add x[t], d[t] → y : {t:4} f32  after(chip:ld1, chip:e4)\n".to_string();
-        system += if then.is_empty() { "  return y\n" } else { "  chip:e6: softmax y[t] over=t → z : {t:4} f32  after(chip:e5)\n  return z\n" };
+        let mut system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:4} f32 ^\n  chip:ld2: load n ← ext → n : {t:4} i32 ^
+  chip:e1: clamp_max n[t] by=1 → a : {t:4} i32 ^  after(chip:ld2)\n  chip:e2: clamp_min a[t] by=0 → b : {t:4} i32 ^  after(chip:e1)\n  chip:e3: convert b[t] → c : {t:4} f32 ^  after(chip:e2)
+  chip:e4: log c[t] → d : {t:4} f32 ^  after(chip:e3)\n  chip:e5: add x[t], d[t] → y : {t:4} f32 ^  after(chip:ld1, chip:e4)\n".to_string();
+        system += if then.is_empty() { "  return y\n" } else { "  chip:e6: softmax y[t] over=t → z : {t:4} f32 ^  after(chip:e5)\n  return z\n" };
         // that n is 1 or 0 is not known here, so the run does the same with it
         let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[4]&0\ninput n %1:int64[4]&1\naten::clamp(self=%1, min=0, max=1) -> %2:int64[4]&2 @ f.py:1
 aten::{hidden}(self=%2, other=0) -> %3:bool[4]&3 @ f.py:1\naten::masked_fill(self=%0, mask=%3, value=-inf) -> %5:float32[4]&5 @ f.py:2\n{then}result %{} @ f.py:4\nfinished\n", if then.is_empty() { 5 } else { 9 });
@@ -409,13 +409,13 @@ aten::{hidden}(self=%2, other=0) -> %3:bool[4]&3 @ f.py:1\naten::masked_fill(sel
     /// The system adds up each half by itself, and the run all at once.
     #[test]
     fn a_sum_that_the_system_takes_apart() {
-        let half = |r: usize, n: usize| format!("  chip:e{n}: select p[t, r, j] axis=r index={r} → p{r} : {{t:3, j:2}} f32  after(chip:e1)
-  chip:e{}: select q[h, r, j] axis=r index={r} → q{r} : {{h:4, j:2}} f32  after(chip:e2)
-  chip:m{r}: matmul p{r}[t, j], q{r}[h, j] contract=j → a{r} : {{t:3, h:4}} f32  after(chip:e{n}, chip:e{})\n", n + 1, n + 1);
+        let half = |r: usize, n: usize| format!("  chip:e{n}: select p[t, r, j] axis=r index={r} → p{r} : {{t:3, j:2}} f32 ^  after(chip:e1)
+  chip:e{}: select q[h, r, j] axis=r index={r} → q{r} : {{h:4, j:2}} f32 ^  after(chip:e2)
+  chip:m{r}: matmul p{r}[t, j], q{r}[h, j] contract=j → a{r} : {{t:3, h:4}} f32 ^  after(chip:e{n}, chip:e{})\n", n + 1, n + 1);
         let (head, _) = SYSTEM.split_once("  chip:e1").unwrap();
-        let system = format!("{head}  chip:e1: unflatten x[t, k] k→r:2,j:2 → p : {{t:3, r:2, j:2}} f32  after(chip:ld1)
-  chip:e2: unflatten w[h, k] k→r:2,j:2 → q : {{h:4, r:2, j:2}} f32  after(chip:ld2)\n{}{}  chip:e7: add a0[t, h], a1[t, h] → b : {{t:3, h:4}} f32  after(chip:m0, chip:m1)
-  chip:e8: softmax b[t, h] over=h → c : {{t:3, h:4}} f32  after(chip:e7)\n  return c\n", half(0, 3), half(1, 5));
+        let system = format!("{head}  chip:e1: unflatten x[t, k] k→r:2,j:2 → p : {{t:3, r:2, j:2}} f32 ^  after(chip:ld1)
+  chip:e2: unflatten w[h, k] k→r:2,j:2 → q : {{h:4, r:2, j:2}} f32 ^  after(chip:ld2)\n{}{}  chip:e7: add a0[t, h], a1[t, h] → b : {{t:3, h:4}} f32 ^  after(chip:m0, chip:m1)
+  chip:e8: softmax b[t, h] over=h → c : {{t:3, h:4}} f32 ^  after(chip:e7)\n  return c\n", half(0, 3), half(1, 5));
         let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[3,4]&0\ninput w %1:float32[4,4]&1 at [0,0]\n{T}\
 aten::mul(self=%0, other=0.5) -> %3:float32[3,4]&3 @ f.py:1\naten::mm(self=%3, mat2=%2) -> %4:float32[3,4]&4 @ f.py:1\naten::mul(self=%4, other=2) -> %9:float32[3,4]&9 @ f.py:1\n\
 {SOFTMAX}result %10 @ f.py:10\nfinished\n");
@@ -425,7 +425,7 @@ aten::mul(self=%0, other=0.5) -> %3:float32[3,4]&3 @ f.py:1\naten::mm(self=%3, m
     /// The system loads a number, and the run has it in its text.
     #[test]
     fn a_number_that_is_loaded() {
-        let system = SYSTEM.replace("  chip:e1", "  chip:ld3: load n ← ext → n : {} f32\n  chip:e1").replace("scale a[t, h] by=0.5", "mul a[t, h], n[]").replace("after(chip:e1)", "after(chip:e1, chip:ld3)");
+        let system = SYSTEM.replace("  chip:e1", "  chip:ld3: load n ← ext → n : {} f32 ^\n  chip:e1").replace("scale a[t, h] by=0.5", "mul a[t, h], n[]").replace("after(chip:e1)", "after(chip:e1, chip:ld3)");
         let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[3,4]&0\ninput w %1:float32[4,4]&1 at [0,0]\ninput n %20:float32[]&20\n{T}\
 aten::mul(self=%0, other=0.5) -> %3:float32[3,4]&3 @ f.py:1\naten::mm(self=%3, mat2=%2) -> %9:float32[3,4]&9 @ f.py:1\n{SOFTMAX}result %10 @ f.py:10\nfinished\n");
         assert_eq!(answer(&system, log), "unclear");
@@ -434,8 +434,8 @@ aten::mul(self=%0, other=0.5) -> %3:float32[3,4]&3 @ f.py:1\naten::mm(self=%3, m
     /// The numbers of an axis that is rotated are others in its two halves, and those of `t` are not.
     #[test]
     fn tables_of_a_rotated_axis() {
-        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:3, hd:4} f32
-  chip:e1: rotate_half x[t, hd] axis=hd → r : {t:3, hd:4} f32  after(chip:ld1)\n  chip:e2: position axis=hd → p : {hd:4} i32 ^\n  chip:e3: position axis=t → q : {t:3} i32 ^\n  return r\n";
+        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:3, hd:4} f32 ^
+  chip:e1: rotate_half x[t, hd] axis=hd → r : {t:3, hd:4} f32 ^  after(chip:ld1)\n  chip:e2: position axis=hd → p : {hd:4} i32 ^\n  chip:e3: position axis=t → q : {t:3} i32 ^\n  return r\n";
         let program = Program::of(&moonlet::System::parse("s", system).unwrap(), &moonlet::ops::known()).unwrap();
         let of = |op: &str| program.whole.all().iter().position(|e| e.op == "position" && e.attrs.contains(&format!("axis={op}"))).unwrap();
         assert_eq!((program.points[of("hd")], program.points[of("t")]), (None, Some([2.0; CELLS])));

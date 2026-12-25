@@ -9,17 +9,17 @@ const LINES: &[&str] = &[
     "ld1@7: load Wq@7 ← ext → Wq@7 : {hidden:16, kv:8/(node·chip.a), g:4/chip.b, hd:4} f64",
     "m6: matmul attn[tok, kv/(node·chip.a), g/chip.b, hd], Wo[kv/(node·chip.a), g/chip.b, hd, hidden] contract=kv,g,hd → o_proj.p : {tok:4, hidden:16} f64 +node +chip.a +chip.b  after(chip:m5, chip:ld7)",
     "e2: mul xn[tok, hidden], w1[hidden] → input_layernorm : {tok:4, hidden:16} f64 ^  after(chip:e1, chip:ld2)",
-    "e19@15: add residual1@15[tok, hidden], down_proj@15[tok, hidden] → residual2@15 : {tok:4, hidden:16} f64 ^ @node:0  after(chip:e14@15, nvswitch:ar2@15)",
+    "e19@15: add residual1@15[tok, hidden], down_proj@15[tok, hidden] → residual2@15 : {tok:4, hidden:16} f64 ^chip @node:0  after(chip:e14@15, nvswitch:ar2@15)",
     "e16: silu gate_proj[tok, ffn/pod] → act : {tok:4, ffn:16▹18/pod} f64 ^node ^chip  after(chip:m7)",
-    "e13: softmax scores[tok, kv/chip, g, t] over=t → probs : {tok:4, kv:8/chip, g:4, t:4} f64 ^pod ^node @pod:0 @node:1  after(chip:m4)",
-    "e1@16: rmsnorm residual2@15.to1[tok, hidden] over=hidden eps=1e-5 → xn@16 : {tok:4, hidden:16} f64 ^ @node:1  after(ib:sd1@15)",
+    "e13: softmax scores[tok, kv/chip, g, t] over=t → probs : {tok:4, kv:8/chip, g:4, t:4} f64 ^node @pod:0 @node:1  after(chip:m4)",
+    "e1@16: rmsnorm residual2@15.to1[tok, hidden] over=hidden eps=1e-5 → xn@16 : {tok:4, hidden:16} f64 ^chip @node:1  after(ib:sd1@15)",
     "e1: sumsq x.pd[tok, hidden/(node·chip)] over=hidden → xn.ss.p : {tok:4} f64 +node +chip  after(chip:pd1)",
     "e2: rmsnorm_apply x.pd[tok, hidden/(node·chip)], xn.ss[tok] over=hidden eps=1e-5 → xn : {tok:4, hidden:16▹18/(node·chip)} f64  after(chip:pd1, ib:ar2)",
     "e11: rename k_rope[tok, kv, hd] tok→t → k : {t:4, kv:8, hd:4} f64 ^  after(chip:e10)",
     "e11: rename k_rope[tok, kv/chip, hd] {tok → t:tok ≤ tok} → k : {t, kv:8▹10/chip, hd:128} f64  after(chip:e10)",
     "e11: rename k_rope[tok, kv/chip, hd] {tok → t:tok | same req(tok, t) ∧ t ≤ tok} → k : {t, kv:8▹9/chip, hd:128} f64  after(chip:e10)",
     "e3: rotate_half q_proj[tok, kv, g, hd] axis=hd → q_rot : {tok:4, kv:8, g:4, hd:4} f64 ^  after(chip:m1)",
-    "e1: lookup E[vocab/chip, hidden], ids[tok] axis=vocab → embed.p : {tok:4, hidden:16} f64 ^node +chip @node:0  after(chip:ld1, chip:ld2)",
+    "e1: lookup E[vocab/chip, hidden], ids[tok] axis=vocab → embed.p : {tok:4, hidden:16} f64 +chip @node:0  after(chip:ld1, chip:ld2)",
     "pd1: pad W axis=ffn 16→18 → W.pd : {hidden:4, ffn:16▹18/chip} f64  after(chip:ld2)",
     "tr1: trim y.g axis=ffn → y : {tok:8, ffn:16} f64 ^  after(nvswitch:ag1)",
     "ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {tok:8, ffn:16} f64 ^  after(chip:m1)",
@@ -27,10 +27,11 @@ const LINES: &[&str] = &[
     "ag1: all_gather y.s group=chip axis=ffn order=[0 1 2] → y.g : {tok:8, ffn:16▹18} f64 ^  after(chip:m1)",
     "sc1: scatter x.w group=chip root=0 axis=hidden order=[0 1] → x : {tok:8, hidden:4/chip} f64  after(chip:ld1)",
     "bc1: broadcast x.w group=node root=0 → x.b1 : {tok:8, hidden:4} f64 @chip:0  after(chip:ld1)",
-    "sd2@15: send residual2@15 group=pod·node from=0·1 to=1·0 → residual2@15.to2 : {tok:4, hidden:16} f64 ^ @pod:1 @node:0  after(chip:e19@15)",
+    "sd2@15: send residual2@15 group=pod·node from=0·1 to=1·0 → residual2@15.to2 : {tok:4, hidden:16} f64 ^chip @pod:1 @node:0  after(chip:e19@15)",
     "nr1: switch_reduce o_proj.p group=chip op=sum order=[0 1 2 3 4 5 6 7] → o_proj.c1 : {tok:4, hidden:16} f64 +node ^chip.a ^chip.b  after(chip:m6)",
     "ar1: all_reduce y.p group=chip op=sum order=[[0 1] [2 3]] → y : {tok:8, ffn:16} f64 ^  after(chip:m1)",
     "nr1: switch_reduce y.p group=chip op=sum order=any → y : {tok:8, ffn:16} f64 ^  after(chip:m1)",
+    "m2: matmul x[tok/i, h], W[tok/i] contract=tok → y.i : {h:4} f64 ^ +i",
     // corner cases: a table bound, and values without axes
     "e11: rename Kc2[ctx, kv, hd] {ctx → t:ctx ≤ slot[tok]} → k : {t:8, kv:8, hd:4} f64 ^  after(chip:e10)",
     "e2: rmsnorm_apply w[hidden/chip], n.ss[] over=hidden eps=1e-5 → n : {hidden:4/chip} f64  after(chip:ld1, nvswitch:ar1)",
@@ -82,7 +83,8 @@ fn fields_land_where_they_should() {
     assert_eq!((x.base.as_str(), x.layer.clone()), ("residual2", Some(Layer::Number(15))));
     assert_eq!(hops.iter().map(|h| (h.digit.level.as_str(), h.from, h.to)).collect::<Vec<_>>(), [("pod", 0, 1), ("node", 1, 0)]);
     assert_eq!(i.out.name.suffix[0].as_str(), "to2");
-    assert_eq!(i.out.ty.placement, Placement::Full);
+    let Placement::Marks(m) = &i.out.ty.placement else { panic!() };
+    assert_eq!(m.iter().map(|m| (m.digit.level.as_str(), m.kind)).collect::<Vec<_>>(), [("chip", MarkKind::Replicated)]);
     assert_eq!(i.out.ty.owner.iter().map(|c| (c.digit.level.as_str(), c.index)).collect::<Vec<_>>(), [("pod", 1), ("node", 0)]);
 
     let i: Instr = LINES[24].parse().unwrap();

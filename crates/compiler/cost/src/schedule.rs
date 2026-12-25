@@ -285,12 +285,12 @@ mod tests {
     #[test]
     fn nodes_that_do_different_things() {
         let levels = "  level node = chip × 1  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n";
-        let lines = |own: f64| format!("  chip:ld1: load x ← ext → x : {{h:4}} f64 @node:0 | 0
-  chip:ld2: load z ← ext → z : {{h:4}} f64 @node:1 | 0
-  chip:e1: silu x[h] → a : {{h:4}} f64 @node:0  after(chip:ld1) | 3
-  ib:sd1: send a group=node from=0 to=1 → b : {{h:4}} f64 @node:1  after(chip:e1) | 4
-  chip:e2: silu z[h] → c : {{h:4}} f64 @node:1  after(chip:ld2) | {own}
-  chip:e3: add b[h], c[h] → d : {{h:4}} f64 @node:1  after(ib:sd1, chip:e2) | 1");
+        let lines = |own: f64| format!("  chip:ld1: load x ← ext → x : {{h:4}} f64 ^chip @node:0 | 0
+  chip:ld2: load z ← ext → z : {{h:4}} f64 ^chip @node:1 | 0
+  chip:e1: silu x[h] → a : {{h:4}} f64 ^chip @node:0  after(chip:ld1) | 3
+  ib:sd1: send a group=node from=0 to=1 → b : {{h:4}} f64 ^chip @node:1  after(chip:e1) | 4
+  chip:e2: silu z[h] → c : {{h:4}} f64 ^chip @node:1  after(chip:ld2) | {own}
+  chip:e3: add b[h], c[h] → d : {{h:4}} f64 ^chip @node:1  after(ib:sd1, chip:e2) | 1");
         // Node 1 computes e2 from 0 to 5, and e3 from 7. Node 0 has nothing to do while it sends, and node 1 for 2 of the 4 seconds
         assert_eq!(said(&planned(levels, &lines(5.0), "d")), "13 8 Some(0.25)|ib:sd1 4: nothing is left to compute");
         // now it is the longer one
@@ -335,8 +335,8 @@ program
   nvswitch:ag1: all_gather x group=chip axis=h order=[0 1] → a : {{t:6, h:4}} f64 ^  after(chip:ld1)
   chip:lp1: loop i:3{ahead} → y : {{t:6, h:4}} f64 ^  after(chip:ld1)
     chip:e1: silu x[t/i, h/chip] → p : {{t:6/i, h:4/chip}} f64
-    nvswitch:ag2: all_gather p group=chip axis=h order=[0 1] → q : {{t:6/i, h:4}} f64 ^chip  after(chip:e1)
-    chip:e2: silu q[t/i, h] → r : {{t:6/i, h:4}} f64 ^chip  after(nvswitch:ag2)
+    nvswitch:ag2: all_gather p group=chip axis=h order=[0 1] → q : {{t:6/i, h:4}} f64 ^  after(chip:e1)
+    chip:e2: silu q[t/i, h] → r : {{t:6/i, h:4}} f64 ^  after(nvswitch:ag2)
     yield r
   chip:e3: silu x[t, h/chip] → c : {{t:6, h:4/chip}} f64  after(chip:ld1)
   nvswitch:ag3: all_gather c group=chip axis=h order=[0 1] → b : {{t:6, h:4}} f64 ^  after(chip:e3)

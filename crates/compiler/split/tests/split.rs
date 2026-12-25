@@ -109,7 +109,7 @@ program
   chip:ld1: load x ← ext → x : {a:4} f64 ^
   chip:lp1: loop l:2 carry h=x → y : {a:4} f64 ^  after(chip:ld1)
     chip:lp2@l: loop i:2 → b@l : {a:4} f64 ^
-      chip:e1: silu h[a/i] → p : {a:4/i} f64 ^chip
+      chip:e1: silu h[a/i] → p : {a:4/i} f64 ^
       yield p
     yield b@l
   return y
@@ -145,7 +145,7 @@ fn a_loop_over_pieces_stays(text: &str, programs: usize) {
 fn the_layers_around_a_loop_over_pieces_are_written_out() {
     let files = split(LAYERS).unwrap();
     let program = &files["p0.prog"];
-    assert!(program.contains("  chip:lp2@1: loop i:2 → y : {a:4} f64 ^  after(chip:lp2@0)\n    chip:e1: silu b@0[a/i] → p : {a:4/i} f64 ^chip\n    yield p\n  return y\n"), "{program}");
+    assert!(program.contains("  chip:lp2@1: loop i:2 → y : {a:4} f64 ^  after(chip:lp2@0)\n    chip:e1: silu b@0[a/i] → p : {a:4/i} f64 ^\n    yield p\n  return y\n"), "{program}");
     assert_eq!(join(&files).unwrap(), files["system.moonlet"]);
     let mut other = files.clone();
     other.insert("system.moonlet".to_string(), LAYERS.to_string());

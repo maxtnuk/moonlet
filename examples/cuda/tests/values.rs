@@ -316,8 +316,8 @@ fn the_largest_cells_and_their_numbers(ty: &str, x: &str, y: &str) {
 fn results_that_lie_apart() {
     let Some(device) = device() else { return };
     let line = "  chip:lp: loop i:2 → y : {k:3, t:6} f32 ^, w : {k:3, t:6} i32 ^  after(chip:la)
-    chip:e1: topk a[n, t/i] over=n k=k:3 → p : {k:3, t:6/i} f32 ^chip, n : {k:3, t:6/i} i32 ^chip
-    chip:e2: clamp_max n[k, t/i] by=1e3 → q : {k:3, t:6/i} i32 ^chip  after(chip:e1)
+    chip:e1: topk a[n, t/i] over=n k=k:3 → p : {k:3, t:6/i} f32 ^, n : {k:3, t:6/i} i32 ^
+    chip:e2: clamp_max n[k, t/i] by=1e3 → q : {k:3, t:6/i} i32 ^  after(chip:e1)
     yield p, q\n";
     for lines in [line.to_string(), line.replace("→ y :", "→ v :").replace(", w :", ", y :")] {
         let (gpu, cpu) = both(&device, "topk apart", &["{n:40, t:6} f32"], &lines).unwrap();

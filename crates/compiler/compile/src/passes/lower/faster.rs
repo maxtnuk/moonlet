@@ -201,17 +201,17 @@ mod tests {
     #[test_case("200" => "nvlink"; "less time")]
     fn groups_that_share_a_link(between: &str) -> String {
         let boxes = format!("level pair = chip × 2  bus bw=900\nlevel node = pair × 2  pcie bw=64  line\nelement box[0..1] box\nedge chip[n, c] — box[n]  nvlink bw=900\nedge box[0] — box[1]  nvlink bw={between}");
-        link(&chosen(&boxes, "{t:8/pair} f64", "$X\n  pcie:ag1: all_gather x group=pair axis=t order=[0 1] → y : {t:8} f64 ^  after(chip:ld1)"), "ag1")
+        link(&chosen(&boxes, "{t:8/pair} f64 ^chip", "$X\n  pcie:ag1: all_gather x group=pair axis=t order=[0 1] → y : {t:8} f64 ^  after(chip:ld1)"), "ag1")
     }
 
     /// Only node 1 has a ring.
-    #[test_case(" @node:1" => "nvlink"; "the node with the links has it")]
-    #[test_case(" @node:0" => "pcie"; "the other one")]
-    #[test_case("" => "pcie"; "both")]
-    fn only_devices_with_the_value_count(owner: &str) -> String {
+    #[test_case(" @node:1", " ^chip @node:1" => "nvlink"; "the node with the links has it")]
+    #[test_case(" @node:0", " ^chip @node:0" => "pcie"; "the other one")]
+    #[test_case(" ^node", " ^" => "pcie"; "both")]
+    fn only_devices_with_the_value_count(before: &str, after: &str) -> String {
         let ring: String = RING.iter().map(|(a, b)| format!("\nedge chip[1, {a}] — chip[1, {b}]  nvlink bw=900")).collect();
-        let lines = format!("$X\n  pcie:ag1: all_gather x group=chip axis=t order=[0 1 2 3] → y : {{t:8}} f64 ^{owner}  after(chip:ld1)");
-        link(&chosen(&format!("{TWO}{ring}"), &format!("{{t:8/chip}} f64{owner}"), &lines), "ag1")
+        let lines = format!("$X\n  pcie:ag1: all_gather x group=chip axis=t order=[0 1 2 3] → y : {{t:8}} f64{after}  after(chip:ld1)");
+        link(&chosen(&format!("{TWO}{ring}"), &format!("{{t:8/chip}} f64{before}"), &lines), "ag1")
     }
 
     /// The four chips of a node share `ib bw=50` to the other node, and each has a link of its own.
@@ -220,7 +220,7 @@ mod tests {
     #[test_case("60" => "fiber"; "a faster link")]
     fn links_that_are_not_shared(bw: &str) -> String {
         let across = format!("{TWO}\nedge chip[0, c] — chip[1, c]  fiber bw={bw}");
-        link(&chosen(&across, "{t:8} f64 @node:0", "$X\n  ib:sd1: send x group=node from=0 to=1 → y : {t:8} f64 @node:1  after(chip:ld1)"), "sd1")
+        link(&chosen(&across, "{t:8} f64 ^chip @node:0", "$X\n  ib:sd1: send x group=node from=0 to=1 → y : {t:8} f64 ^chip @node:1  after(chip:ld1)"), "sd1")
     }
 
     /// Chip 0 of both nodes sends to chip 2. In node 1 the faster links lead there only through chip 1.
@@ -229,7 +229,7 @@ mod tests {
     fn every_group_has_to_be_joined(to: &str) -> String {
         let from = to.replace('2', "0");
         let edges = format!("{TWO}\nedge chip{from} — chip{to}  nvlink bw=900\nedge chip[1, 0] — chip[1, 1]  nvlink bw=900\nedge chip[1, 1] — chip[1, 2]  nvlink bw=900");
-        link(&chosen(&edges, "{t:8} f64 @chip:0", "$X\n  pcie:sd1: send x group=chip from=0 to=2 → y : {t:8} f64 @chip:2  after(chip:ld1)"), "sd1")
+        link(&chosen(&edges, "{t:8} f64 ^node @chip:0", "$X\n  pcie:sd1: send x group=chip from=0 to=2 → y : {t:8} f64 ^node @chip:2  after(chip:ld1)"), "sd1")
     }
 
     /// Of lines that could be next, the smallest name of a binary comes first.
@@ -258,13 +258,13 @@ mod tests {
         let program = chosen(&format!("{FOUR}{}", edges("alink", " bw=900", RING)), "{t:8, h:4/chip} f64", "$X
   chip:lp1: loop i:2 → y : {t:8, h:4} f64 ^  after(chip:ld1)
     chip:e1: silu x[t/i, h/chip] → p : {t:8/i, h:4/chip} f64
-    pcie:ag1: all_gather p group=chip axis=h order=[0 1 2 3] → q : {t:8/i, h:4} f64 ^chip  after(chip:e1)
-    chip:e2: silu q[t/i, h] → r : {t:8/i, h:4} f64 ^chip  after(pcie:ag1)
+    pcie:ag1: all_gather p group=chip axis=h order=[0 1 2 3] → q : {t:8/i, h:4} f64 ^  after(chip:e1)
+    chip:e2: silu q[t/i, h] → r : {t:8/i, h:4} f64 ^  after(pcie:ag1)
     yield r
   chip:e3: sumsq y[t, h/chip] over=h → s.p : {t:8} f64 +chip  after(chip:lp1)
   pcie:ar1: all_reduce s.p group=chip op=sum order=[0 1 2 3] → s : {t:8} f64 ^  after(chip:e3)");
         assert_eq!((link(&program, "ag1"), link(&program, "ar1")), ("alink".to_string(), "pcie".to_string()));
-        assert!(program.contains("chip:e2: silu q[t/i, h] → r : {t:8/i, h:4} f64 ^chip  after(alink:ag1)"), "{program}");
+        assert!(program.contains("chip:e2: silu q[t/i, h] → r : {t:8/i, h:4} f64 ^  after(alink:ag1)"), "{program}");
     }
 
     /// Only one node has three chips, so lines have no groups of one size.

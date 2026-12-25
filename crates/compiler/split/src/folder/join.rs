@@ -230,9 +230,9 @@ mod tests {
 program
   chip:ld1: load x ← ext → x : {t:4, h:4/chip} f64
   chip:lp1: loop i:2 → y : {t:4} f64 ^  after(chip:ld1)
-    chip:lp2: loop j:2 → r : {t:4/i} f64 ^chip
+    chip:lp2: loop j:2 → r : {t:4/i} f64 ^
       chip:s1: sumsq x[t/(i·j), h/chip] over=h → p : {t:4/(i·j)} f64 +chip
-      nvswitch:ar1: all_reduce p group=chip op=sum order=[0 1] → q : {t:4/(i·j)} f64 ^chip  after(chip:s1)
+      nvswitch:ar1: all_reduce p group=chip op=sum order=[0 1] → q : {t:4/(i·j)} f64 ^  after(chip:s1)
       yield q
     yield r
   return y

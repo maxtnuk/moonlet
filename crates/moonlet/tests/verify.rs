@@ -34,7 +34,7 @@ fn chip(text: &str) -> SystemReport {
 /// The first inputs come from loads; the last line is the one to look at. That its value is returned as it is does not matter here.
 fn hits(text: &str) -> (Vec<String>, Vec<String>) {
     let r = chip(text);
-    let code = |f: &[SystemFinding]| f.iter().filter(|f| !matches!(f.rule, Rule::RT1 | Rule::RT2 | Rule::RT4 | Rule::N5 | Rule::LD2)).map(|f| f.rule.to_string()).collect();
+    let code = |f: &[SystemFinding]| f.iter().filter(|f| !matches!(f.rule, Rule::RT1 | Rule::RT2 | Rule::RT4 | Rule::LD2)).map(|f| f.rule.to_string()).collect();
     (code(&r.violations), code(&r.notes))
 }
 
@@ -227,7 +227,7 @@ fn stages_with_an_owner() {
     let own = " @chip.b:0";
     let end = |groups: &str| {
         let t = "topology\n  level chip device\n  level node = chip × 8  pcie bw=64\n\nprogram\n  split chip = chip.a:4 × chip.b:2\n";
-        let text = format!("{t}  chip:ld1: load x ← ext → x : {{t:3, h:8/chip.a}} f64{own}\n  chip:m1: matmul x[t, h/chip.a], x[t, h/chip.a] contract=h → y.p : {{t:3}} f64 +chip.a{own}  after(chip:ld1)\n  pcie:ar1: all_reduce y.p group=chip[{groups}] op=sum order=[0 1 2 3] → y : {{t:3}} f64 ^{own}  after(chip:m1)\n  return y\n");
+        let text = format!("{t}  chip:ld1: load x ← ext → x : {{t:3, h:8/chip.a}} f64{own}\n  chip:m1: matmul x[t, h/chip.a], x[t, h/chip.a] contract=h → y.p : {{t:3}} f64 +chip.a{own}  after(chip:ld1)\n  pcie:ar1: all_reduce y.p group=chip[{groups}] op=sum order=[0 1 2 3] → y : {{t:3}} f64 ^chip.a{own}  after(chip:m1)\n  return y\n");
         rules(&System::parse("owner", &text).unwrap().verify().unwrap().violations)
     };
     assert_eq!(end("{0 2 4 6}{1 3 5 7}"), BTreeSet::new());
@@ -284,19 +284,22 @@ fn gathers_are_right_if_the_cells_are() {
             _ => format!("/({})", ds.iter().map(|d| d.0).collect::<Vec<_>>().join("·")),
         };
         let written = if to == size { size.to_string() } else { format!("{size}▹{to}") };
-        let marks = if rest.is_empty() { " ^" } else { "" };
+        let marks = |ds: &[(&str, usize, usize)]| match ds {
+            [] => " ^".to_string(),
+            _ => ["node", "chip.a", "chip.b"].iter().filter(|d| ds.iter().all(|x| x.0 != **d)).map(|d| format!(" ^{d}")).collect(),
+        };
         let named = if hit.len() == 1 { hit[0].0 } else { &group };
         let link = if group == "chip" { "pcie" } else { "ib" };
         let mut text = "topology\n  level chip device\n  level node = chip × 12  pcie bw=64\n  level pod = node × 2  ib bw=9\n\nprogram\n  split chip = chip.a:3 × chip.b:4\n".to_string();
         let last = if to == size {
-            text += &format!("  chip:ld1: load x ← ext → x : {{h:{size}{}}} f64\n", name(&split));
+            text += &format!("  chip:ld1: load x ← ext → x : {{h:{size}{}}} f64{}\n", name(&split), marks(&split));
             ("x", "chip:ld1")
         } else {
-            text += &format!("  chip:ld1: load x ← ext → x : {{h:{size}}} f64 ^\n  chip:pd1: pad x axis=h {size}→{to} → x.pd : {{h:{written}{}}} f64  after(chip:ld1)\n", name(&split));
+            text += &format!("  chip:ld1: load x ← ext → x : {{h:{size}}} f64 ^\n  chip:pd1: pad x axis=h {size}→{to} → x.pd : {{h:{written}{}}} f64{}  after(chip:ld1)\n", name(&split), marks(&split));
             ("x.pd", "chip:pd1")
         };
         let order = order.iter().map(|k| k.to_string()).collect::<Vec<_>>().join(" ");
-        text += &format!("  {link}:ag1: all_gather {} group={named} axis=h order=[{order}] → y : {{h:{written}{}}} f64{marks}  after({})\n  return y\n", last.0, name(&rest), last.1);
+        text += &format!("  {link}:ag1: all_gather {} group={named} axis=h order=[{order}] → y : {{h:{written}{}}} f64{}  after({})\n  return y\n", last.0, name(&rest), marks(&rest), last.1);
         let s = System::parse("gather", &text).unwrap_or_else(|e| panic!("{e}\n{text}"));
         let found = rules(&s.verify().unwrap().violations);
         assert_eq!(found, if right { BTreeSet::new() } else { BTreeSet::from(["AG5".to_string()]) }, "{text}");
@@ -313,7 +316,7 @@ fn transfer_derives_the_output() {
     let i: Instr = "m1: matmul x[tok, h/chip], W[h/chip, f] contract=h → y : {} f64".parse().unwrap();
     let ty = |s: &str| format!("ld1: load x ← ext → x : {s}").parse::<Instr>().unwrap().out.ty;
     // x is whole but is read cut
-    let t = i.op.infer_result(&[&ty("{tok:8, h:4} f64 ^ @node:0"), &ty("{h:4/chip, f:16} f64")]);
+    let t = i.op.infer_result(&[&ty("{tok:8, h:4} f64 ^chip @node:0"), &ty("{h:4/chip, f:16} f64")]);
     assert_eq!((t.broken, t.open), (vec![], vec![]));
     let Some(Expected::Exact(s)) = t.expected else { panic!() };
     assert_eq!(s.to_string(), "{tok:8, f:16} f64 +chip @node:0");

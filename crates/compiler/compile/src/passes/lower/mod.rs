@@ -23,10 +23,10 @@
 //!
 //! ```text
 //! # stack after lower
-//!   node:lp1: loop l:2 carry x@l=x → block@1 : {tok:8} f32 ^ @node:0  after(node:ld1)
+//!   node:lp1: loop l:2 carry x@l=x → block@1 : {tok:8} f32 @node:0  after(node:ld1)
 //! …
-//!   ib:sd1@1: send block@1 group=node from=0 to=1 → block@1.to1 : {tok:8} f32 ^ @node:1  after(node:lp1)
-//!   node:lp2: loop l:2..2 carry x@l=block@1.to1 → stack : {tok:8} f32 ^ @node:1  after(ib:sd1@1)
+//!   ib:sd1@1: send block@1 group=node from=0 to=1 → block@1.to1 : {tok:8} f32 @node:1  after(node:lp1)
+//!   node:lp2: loop l:2..2 carry x@l=block@1.to1 → stack : {tok:8} f32 @node:1  after(ib:sd1@1)
 //! ```
 //!
 //! # What is decided here

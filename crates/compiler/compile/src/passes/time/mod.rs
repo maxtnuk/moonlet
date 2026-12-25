@@ -18,7 +18,7 @@
 //!   chip:lp1: loop i:2 → turns : {tok:8, hidden:6} f32 ^  after(chip:ld1, chip:ld2, chip:ld3)
 //!     chip:m1: matmul x[tok/i, hidden], up[hidden, ffn/chip] contract=hidden → h : {tok:8/i, ffn:16/chip} f32
 //!     chip:m2: matmul h[tok/i, ffn/chip], down[ffn/chip, hidden] contract=ffn → turns.p : {tok:8/i, hidden:6} f32 +chip  after(chip:m1)
-//!     nvswitch:ar1: all_reduce turns.p group=chip op=sum order=[0 1] → turns.i : {tok:8/i, hidden:6} f32 ^chip  after(chip:m2)
+//!     nvswitch:ar1: all_reduce turns.p group=chip op=sum order=[0 1] → turns.i : {tok:8/i, hidden:6} f32 ^  after(chip:m2)
 //!     yield turns.i
 //! ```
 //!

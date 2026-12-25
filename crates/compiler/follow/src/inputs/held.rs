@@ -138,7 +138,7 @@ mod tests {
     use test_case::test_case;
 
     fn system(load: &str, lines: &[&str]) -> System {
-        let lines: String = lines.iter().enumerate().map(|(k, l)| format!("  chip:e{k}: {l} f32  after(chip:ld1{})\n", if k > 0 { format!(", chip:e{}", k - 1) } else { String::new() })).collect();
+        let lines: String = lines.iter().enumerate().map(|(k, l)| format!("  chip:e{k}: {l} f32{}  after(chip:ld1{})\n", if l.ends_with("/chip, h:4}") || l.ends_with("/chip, h:3}") { "" } else { " ^" }, if k > 0 { format!(", chip:e{}", k - 1) } else { String::new() })).collect();
         System::parse("f", &format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {load} f32 ^\n{lines}  return y\n")).unwrap()
     }
 

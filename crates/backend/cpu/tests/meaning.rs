@@ -7,7 +7,7 @@
 use moonlet::dtype::Precision;
 use moonlet::ops::Kind;
 use moonlet::verify::{Expected, State, Stored};
-use moonlet::{Axis, Coord, Digit, Instr, Op, System, Type};
+use moonlet::{Axis, Coord, Digit, Instr, Op, Placement, System, Type};
 use moonlet_cpu::Cpu;
 use moonlet_runtime::{block, whole_shape, Backend, Compute, Tensor};
 use moonlet_split::{DeviceProgram, Machine};
@@ -366,10 +366,19 @@ fn undivided(op: &Op, types: &[&Type]) -> (Op, Vec<Type>) {
     (op, types.iter().map(whole).collect())
 }
 
+/// With the marks that N1 asks for.
+fn marked(place: &Place, ty: &str) -> String {
+    let ty: Type = ty.parse().unwrap();
+    let levels: Vec<Digit> = if place.split.is_empty() { ["node", "chip"] } else { ["chip.a", "chip.b"] }.map(digit).to_vec();
+    let elsewhere: Vec<Digit> = ty.axes.iter().flat_map(|a| a.split.clone()).chain(ty.owner.iter().map(|c| c.digit.clone())).collect();
+    let partial: Vec<Digit> = ty.placement.partial().cloned().collect();
+    Type { placement: Placement::of(&levels, &elsewhere, &partial), ..ty }.to_string()
+}
+
 fn program(place: &Place, op: &str, binary: &str, inputs: &[String], out: &str) -> String {
-    let loads: String = VALUES.iter().zip(inputs).enumerate().map(|(k, (v, ty))| format!("  chip:ld{}: load {v} ← ext → {v} : {ty}\n", k + 1)).collect();
+    let loads: String = VALUES.iter().zip(inputs).enumerate().map(|(k, (v, ty))| format!("  chip:ld{}: load {v} ← ext → {v} : {}\n", k + 1, marked(place, ty))).collect();
     let after = (1..=inputs.len()).map(|k| format!("chip:ld{k}")).collect::<Vec<_>>().join(", ");
-    format!("\nprogram\n{}{loads}  {binary}:e1: {op} → r : {out}  after({after})\n", place.split)
+    format!("\nprogram\n{}{loads}  {binary}:e1: {op} → r : {}  after({after})\n", place.split, marked(place, out))
 }
 
 /// As every device gets it, also if a rule does not allow its loads.
@@ -501,7 +510,7 @@ fn judge(d: &mut Draw, place: &Place, name: &str) -> Option<(String, Found)> {
     let op: Op = line.op.parse().unwrap_or_else(|e| panic!("{e}: {}", line.op));
     let types: Vec<Type> = line.inputs.iter().map(|t| t.parse().unwrap_or_else(|e| panic!("{e}: {t}"))).collect();
     let types: Vec<&Type> = types.iter().collect();
-    let empty = system(&format!("{}\nprogram\n{}  chip:ld1: load x ← ext → x : {{}} f64\n  return x\n", place.topology, place.split));
+    let empty = system(&format!("{}\nprogram\n{}  chip:ld1: load x ← ext → x : {{}} f64 ^\n  return x\n", place.topology, place.split));
     let machine = Machine::of(&empty).unwrap();
     let out = result(d, place, &op, &types, &machine)?;
     let binary = match (name, &op.to_string()) {

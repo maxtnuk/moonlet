@@ -45,6 +45,11 @@ impl Levels {
         self.levels.iter().find(|l| l.name == *name)
     }
 
+    /// Of all levels, the outermost first: the digits of one that is split, and the others as they are.
+    pub fn digits(&self) -> Vec<Digit> {
+        self.levels.iter().flat_map(|l| if l.parts.is_empty() { vec![Digit::whole(&l.name)] } else { l.digits().collect() }).collect()
+    }
+
     /// `None` if the topology does not have the digit.
     pub fn count(&self, d: &Digit) -> Option<usize> {
         let l = self.level(&d.level)?;

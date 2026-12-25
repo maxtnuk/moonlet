@@ -21,14 +21,14 @@ const X: &str = "{t:..9, h:4} f64 ^";
 
 #[test_case(X, "silu x[t, h]", X => ""; "nothing is split")]
 #[test_case(X, "softmax x[t, h] over=t", X => ""; "all entries of it")]
-#[test_case(X, "pad x axis=t ..9→×4", "{t:..9▹×4/chip, h:4} f64" => ""; "padded for the pieces")]
+#[test_case(X, "pad x axis=t ..9→×4", "{t:..9▹×4/chip, h:4} f64 ^node" => ""; "padded for the pieces")]
 #[test_case(X, "pad x axis=t ..9→×8", "{t:..9▹×8/(node·chip), h:4} f64" => ""; "two levels")]
-#[test_case(X, "pad x axis=t ..9→×8", "{t:..9▹×8/chip, h:4} f64" => "L3"; "more padding than needed")]
-#[test_case(X, "pad x axis=t ..9→×3", "{t:..9▹×3/chip, h:4} f64" => "L2"; "pieces that are not equal")]
+#[test_case(X, "pad x axis=t ..9→×8", "{t:..9▹×8/chip, h:4} f64 ^node" => "L3"; "more padding than needed")]
+#[test_case(X, "pad x axis=t ..9→×3", "{t:..9▹×3/chip, h:4} f64 ^node" => "L2"; "pieces that are not equal")]
 #[test_case(X, "pad x axis=t ..9→×1", "{t:..9▹×1, h:4} f64 ^" => "N3"; "padding that adds nothing")]
-#[test_case(X, "pad x axis=t ..8→×4", "{t:..8▹×4/chip, h:4} f64" => "PD1 N2"; "another bound")]
-#[test_case(X, "pad x axis=t 9→12", "{t:9▹12/chip, h:4} f64" => "PD1 N2"; "a size in the place of a bound")]
-#[test_case("{t:..8/chip, h:4} f64", "silu x[t/chip, h]", "{t:..8/chip, h:4} f64" => "L2 L2"; "split without padding")]
+#[test_case(X, "pad x axis=t ..8→×4", "{t:..8▹×4/chip, h:4} f64 ^node" => "PD1 N2"; "another bound")]
+#[test_case(X, "pad x axis=t 9→12", "{t:9▹12/chip, h:4} f64 ^node" => "PD1 N2"; "a size in the place of a bound")]
+#[test_case("{t:..8/chip, h:4} f64 ^node", "silu x[t/chip, h]", "{t:..8/chip, h:4} f64 ^node" => "L2 L2"; "split without padding")]
 #[test_case(X, "rotate_half x[t, h] axis=t", X => "PM3"; "halves")]
 #[test_case(X, "select x[t, h] axis=t index=0", "{h:4} f64 ^" => "SL1"; "one entry")]
 #[test_case(X, "unflatten x[t, h] t→a:3,b:3", "{a:3, b:3, h:4} f64 ^" => "UF1"; "taken apart")]
@@ -42,7 +42,7 @@ fn rules(x: &str, op: &str, y: &str) -> String {
 /// The formula is that of a size that is known: the smallest multiple.
 #[test]
 fn every_size_up_to_the_bound() {
-    let s = read("  chip:ld1: load x ← ext → x : {t:..9, h:4} f64 ^\n  chip:pd1: pad x axis=t ..9→×4 → x.pd : {t:..9▹×4/chip, h:4} f64  after(chip:ld1)\n  chip:e1: rename x.pd[t/chip, h] t→s → y : {s:..9▹×4/chip, h:4} f64  after(chip:pd1)\n");
+    let s = read("  chip:ld1: load x ← ext → x : {t:..9, h:4} f64 ^\n  chip:pd1: pad x axis=t ..9→×4 → x.pd : {t:..9▹×4/chip, h:4} f64 ^node  after(chip:ld1)\n  chip:e1: rename x.pd[t/chip, h] t→s → y : {s:..9▹×4/chip, h:4} f64  after(chip:pd1)\n");
     let lines: Vec<&Instr> = s.program.instrs.iter().map(|p| &p.instr).collect();
     for n in 1..=9usize {
         let given = Given { name: "x".to_string(), ty: &lines[0].out.ty, shape: vec![n, 4] };
@@ -68,13 +68,13 @@ fn sizes_that_cannot_be(given: &[(&str, usize)], want: &str) {
 }
 
 /// Layers in a loop, with an axis that has a bound. The body is checked with it once for all rounds and sizes.
-#[test_case("{t:..8▹×4/chip, h:4} f64", "{t:..8▹×4/chip, h:4} f64" => ""; "the same bound")]
-#[test_case("{t:..9▹×4/chip, h:4} f64", "{t:..8▹×4/chip, h:4} f64" => "N2 OP2 LP4"; "another bound inside")]
-#[test_case("{t:8/chip, h:4} f64", "{t:..8▹×4/chip, h:4} f64" => "N2 OP2 LP4"; "a size inside")]
-#[test_case("{t:..8/chip, h:4} f64", "{t:..8▹×4/chip, h:4} f64" => "OP2 L2 LP4"; "no padding inside")]
+#[test_case("{t:..8▹×4/chip, h:4} f64 ^node", "{t:..8▹×4/chip, h:4} f64 ^node" => ""; "the same bound")]
+#[test_case("{t:..9▹×4/chip, h:4} f64 ^node", "{t:..8▹×4/chip, h:4} f64 ^node" => "N2 OP2 LP4"; "another bound inside")]
+#[test_case("{t:8/chip, h:4} f64 ^node", "{t:..8▹×4/chip, h:4} f64 ^node" => "N2 OP2 LP4"; "a size inside")]
+#[test_case("{t:..8/chip, h:4} f64 ^node", "{t:..8▹×4/chip, h:4} f64 ^node" => "OP2 L2 LP4"; "no padding inside")]
 fn in_a_loop(inside: &str, result: &str) -> String {
     let s = read(&format!(
-        "  chip:ld1: load x ← ext → x : {{t:..8, h:4}} f64 ^\n  chip:pd1: pad x axis=t ..8→×4 → x.pd : {{t:..8▹×4/chip, h:4}} f64  after(chip:ld1)\n  \
+        "  chip:ld1: load x ← ext → x : {{t:..8, h:4}} f64 ^\n  chip:pd1: pad x axis=t ..8→×4 → x.pd : {{t:..8▹×4/chip, h:4}} f64 ^node  after(chip:ld1)\n  \
          chip:lp1: loop l:3 carry a=x.pd → y : {result}  after(chip:pd1)\n    chip:e1@l: silu a[t/chip, h] → b@l : {inside}\n    yield b@l\n"
     ));
     s.verify().unwrap().violations.iter().map(|v| v.rule.to_string()).collect::<Vec<_>>().join(" ")

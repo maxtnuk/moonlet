@@ -190,7 +190,7 @@ fn compare(machine: &Machine, k: usize, ty: &Type, made: &[Vec<Tensor>], want: &
         Some((cell, found, expected)) => Err(RuleError::Different { result: k, ty: ty.clone().into(), device, cell, found, expected }),
         None => Ok(()),
     };
-    let partial = matches!(&ty.placement, Placement::Marks(m) if !m.is_empty());
+    let partial = ty.is_partial();
     if partial {
         let mut sum = pieces[0].clone();
         for p in &pieces[1..] {

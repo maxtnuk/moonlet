@@ -98,7 +98,7 @@ def test_the_rounds_of_a_loop():
     lines = """  chip:ld1: load x ← ext → x : {t:4, h:4/chip} f64
   chip:lp1: loop i:2 ahead=1 → y : {t:4, h:4} f64 ^  after(chip:ld1)
     chip:e1: silu x[t/i, h/chip] → p : {t:4/i, h:4/chip} f64
-    nvswitch:ag1: all_gather p group=chip axis=h order=[0 1] → y.i : {t:4/i, h:4} f64 ^chip  after(chip:e1)
+    nvswitch:ag1: all_gather p group=chip axis=h order=[0 1] → y.i : {t:4/i, h:4} f64 ^  after(chip:e1)
     yield y.i
   return y
 """

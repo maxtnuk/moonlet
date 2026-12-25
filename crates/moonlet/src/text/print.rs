@@ -100,7 +100,10 @@ impl Display for Type {
         list(f, &self.axes, ", ")?;
         write!(f, "}} {}", self.elem)?;
         match &self.placement {
-            Placement::Full => f.write_str(" ^")?,
+            Placement::Full(rounds) => {
+                f.write_str(" ^")?;
+                rounds.iter().try_for_each(|d| write!(f, " +{d}"))?;
+            }
             Placement::Marks(ms) => ms.iter().try_for_each(|m| write!(f, " {m}"))?,
         }
         self.owner.iter().try_for_each(|c| write!(f, " @{c}"))?;

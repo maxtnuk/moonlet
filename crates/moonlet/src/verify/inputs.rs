@@ -89,7 +89,7 @@ mod tests {
     }
 
     #[test_case("w[layer:4=0, h] ← ext → w@0 : {h:4/chip} f32 ^node" => ""; "the first entry")]
-    #[test_case("w[layer:4=3, h] ← ext → last : {h:4} f32 ^ @node:1" => ""; "the last entry, with another name, on some devices")]
+    #[test_case("w[layer:4=3, h] ← ext → last : {h:4} f32 ^chip @node:1" => ""; "the last entry, with another name, on some devices")]
     #[test_case("w[h, layer:4=0] ← ext → w : {h:4} f32 ^" => ""; "the last axis")]
     #[test_case("w[layer:4=0, h, head:2=1, d] ← ext → w@0 : {h:4, d:3} f32 ^" => ""; "two entries")]
     #[test_case("w[layer:4=0] ← ext → w@0 : {} f32 ^" => ""; "nothing else")]
@@ -137,7 +137,7 @@ mod tests {
     /// LP7: each round reads another entry, so its piece is not one of the pieces of one value.
     #[test]
     fn pieces_of_an_entry() {
-        let found = wrong("  chip:lp1: loop l:2 → y : {h:4} f32 ^\n    chip:ld1@l: load w[layer:2=l, h] ← ext → w@l : {h:4/l} f32 ^chip\n    yield w@l", "y");
+        let found = wrong("  chip:lp1: loop l:2 → y : {h:4} f32 ^\n    chip:ld1@l: load w[layer:2=l, h] ← ext → w@l : {h:4/l} f32 ^\n    yield w@l", "y");
         assert!(found.starts_with("LP7 every round of l takes another piece of w, but w is another value in every one of them"), "{found}");
     }
 }

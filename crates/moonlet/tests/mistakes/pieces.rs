@@ -49,27 +49,27 @@ const AFTER: &str = "product : {tok:256, o:512} f32 ^";
 #[test_case("joined", "LP7", &[("loop i:4 →", "loop i:4 carry a=x → x4 : {tok:256, h:512/core} f32,"), ("matmul x[", "matmul a["),
     ("    yield product.i", "    core:e1: silu a[tok, h/core] → b : {tok:256, h:512/core} f32\n    yield b, product.i")], "another piece of a, but a is another value"; "a piece of what the loop carries")]
 #[test_case("joined", "LP7", &[("    core:m1: matmul x[tok/i, h/core]", "    core:ld3@i: load w@i ← ext → w@i : {tok:256, h:512/core} f32\n    core:m1: matmul w@i[tok/i, h/core]"), ("o:512} f32 +core\n    yield", "o:512} f32 +core  after(core:ld3@i)\n    yield")], "another piece of w@i, but w@i is another value"; "a piece of another input in every round")]
-#[test_case("scan", "LP7", &[("s[h] → y.i : {t:8/i, h:4} f32 ^chip", "s.p[h/i] → y.i : {t:8, h:3▹4/i} f32 ^chip  after(chip:pd1)"), ("mul x[t/i, h]", "mul x[t, h/i]"), ("    chip:e1:", "    chip:pd1: pad s axis=h 3→4 → s.p : {h:3▹4/i} f32 ^chip\n    chip:e1:"), ("loop i:8", "loop i:4")], "another piece of s, but"; "padding cuts a carried value")]
-#[test_case("scan", "LP7", &[("silu s[h] → s.n : {h:4} f32 ^", "silu s[h] → s.n : {h:4} f32 ^\n    chip:e5: matmul s.n[h/i], s.n[h/i] contract=h → n : {} f32 ^chip +i  after(chip:e2)"), ("f32 ^, y :", "f32 ^, m : {} f32 ^, y :"), ("yield s.n, y.i", "yield s.n, n, y.i"), ("loop i:8", "loop i:4")], "another piece of s.n"; "a sum of pieces of what is made from a carried value")]
-#[test_case("scan", "LP7", &[("    chip:e1: mul x[t/i, h]", "    chip:ld3: load x@i ← ext → x@i : {t:8/i, h:4} f32 ^chip\n    chip:e1: mul x@i[t/i, h]"), ("y.i : {t:8/i, h:4} f32 ^chip", "y.i : {t:8/i, h:4} f32 ^chip  after(chip:ld3)")], "another piece of x@i"; "only a piece of another input is loaded in every round")]
-#[test_case("scan", "LP7", &[("mul x[t/i, h], s[h]", "silu x[t/i, h]"), ("y.i : {t:8/i, h:4} f32 ^chip\n", "z.i : {t:8/i, h:4} f32 ^chip\n    nvlink:sc1: scatter z.i group=chip root=0 axis=h order=[0 1] → c : {t:8, h:4/chip} f32  after(chip:e1)\n    chip:e5: silu c[t/i, h/chip] → y.i : {t:8/i, h:4/chip} f32  after(nvlink:sc1)\n"), ("y : {t:8, h:4} f32 ^", "y : {t:8, h:4/chip} f32")], "another piece of c"; "a value whose type hides that it is a piece")]
+#[test_case("scan", "LP7", &[("s[h] → y.i : {t:8/i, h:4} f32 ^", "s.p[h/i] → y.i : {t:8, h:3▹4/i} f32 ^  after(chip:pd1)"), ("mul x[t/i, h]", "mul x[t, h/i]"), ("    chip:e1:", "    chip:pd1: pad s axis=h 3→4 → s.p : {h:3▹4/i} f32 ^\n    chip:e1:"), ("loop i:8", "loop i:4")], "another piece of s, but"; "padding cuts a carried value")]
+#[test_case("scan", "LP7", &[("silu s[h] → s.n : {h:4} f32 ^", "silu s[h] → s.n : {h:4} f32 ^\n    chip:e5: matmul s.n[h/i], s.n[h/i] contract=h → n : {} f32 ^ +i  after(chip:e2)"), ("f32 ^, y :", "f32 ^, m : {} f32 ^, y :"), ("yield s.n, y.i", "yield s.n, n, y.i"), ("loop i:8", "loop i:4")], "another piece of s.n"; "a sum of pieces of what is made from a carried value")]
+#[test_case("scan", "LP7", &[("    chip:e1: mul x[t/i, h]", "    chip:ld3: load x@i ← ext → x@i : {t:8/i, h:4} f32 ^\n    chip:e1: mul x@i[t/i, h]"), ("y.i : {t:8/i, h:4} f32 ^", "y.i : {t:8/i, h:4} f32 ^  after(chip:ld3)")], "another piece of x@i"; "only a piece of another input is loaded in every round")]
+#[test_case("scan", "LP7", &[("mul x[t/i, h], s[h]", "silu x[t/i, h]"), ("y.i : {t:8/i, h:4} f32 ^\n", "z.i : {t:8/i, h:4} f32 ^\n    nvlink:sc1: scatter z.i group=chip root=0 axis=h order=[0 1] → c : {t:8, h:4/chip} f32  after(chip:e1)\n    chip:e5: silu c[t/i, h/chip] → y.i : {t:8/i, h:4/chip} f32  after(nvlink:sc1)\n"), ("y : {t:8, h:4} f32 ^", "y : {t:8, h:4/chip} f32")], "another piece of c"; "a value whose type hides that it is a piece")]
 // ---------------- the other rules see the digit ----------------
 #[test_case("summed", "OP2", &[("+core +i", "+i")], "f32 +core +i, but the line says"; "a product that is a sum over both")]
 #[test_case("summed", "O3", &[("+core +i\n    yield product.i", "+core +i\n    core:e1: silu product.i[tok, o] → q : {tok:256, o:512} f32 +core +i  after(core:m1)\n    yield q")], "must be reduced before it is read"; "a function of a part of a sum")]
 #[test_case("joined", "OP1", &[("+core\n    yield product.i", "+core\n    core:e1: softmax product.i[tok/i, o] over=tok → q : {tok:256/i, o:512} f32 +core  after(core:m1)\n    yield q")], "neither split nor padded"; "softmax along the pieces")]
-#[test_case("nested", "AG3", &[("    yield twice.i", "    noc:ag2: all_gather twice.i group=core axis=tok order=[0 1 2 3] → g : {tok:256/i, o:512} f32 ^core  after(core:lp3)\n    yield g")], ""; "devices join pieces that are not next to each other")]
+#[test_case("nested", "AG3", &[("    yield twice.i", "    noc:ag2: all_gather twice.i group=core axis=tok order=[0 1 2 3] → g : {tok:256/i, o:512} f32 ^  after(core:lp3)\n    yield g")], ""; "devices join pieces that are not next to each other")]
 #[test_case("nested", "O2", &[("matmul x[tok/(core·i)", "matmul x[tok/i")], ""; "a round cuts a value as if it were not split")]
-#[test_case("summed", "O2", &[("noc bw=64\n", "noc bw=64\n  level board = chip × 2  pcie bw=32\n"), ("matmul x[tok, h/(core·i)], W[h/(core·i), o]", "matmul x[tok, h/(core·chip·i)], W[h/(core·chip·i), o]")], ""; "a level cuts what is split, together with a loop")]
-#[test_case("joined", "N4", &[(PIECE, "product.i : {tok:256/i, o:512} f32 ^")], "i is split or partial here"; "a piece is marked as the whole")]
+#[test_case("summed", "O2", &[("noc bw=64\n", "noc bw=64\n  level board = chip × 2  pcie bw=32\n"), ("matmul x[tok, h/(core·i)], W[h/(core·i), o]", "matmul x[tok, h/(core·chip·i)], W[h/(core·chip·i), o]"), ("h:512/core} f32\n", "h:512/core} f32 ^chip\n"), ("o:512} f32\n", "o:512} f32 ^chip\n"), ("o:512} f32 +core  after", "o:512} f32 ^chip +core  after")], ""; "a level cuts what is split, together with a loop")]
+#[test_case("joined", "OP2", &[(PIECE, "product.i : {tok:256/i, o:512} f32 ^")], "gives {tok:256/i, o:512} f32 +core"; "a part of a sum is marked as the whole")]
 fn breaks_a_rule(base: &str, rule: &str, edits: &[(&str, &str)], why: &str) {
     let found = found(&format!("pieces/{base}"), rule, edits);
     assert!(found.iter().any(|f| f.rule.to_string() == rule && f.detail.contains(why)), "{}", shown(&found));
 }
 
 /// What changes from round to round is read whole, or cut by another loop.
-#[test_case("scan", &[("s[h] → s.n : {h:4} f32 ^", "s[h] → s.n : {h:4} f32 ^\n    chip:lp2: loop j:2 → s.d : {h:4} f32 ^\n      chip:e5: mul s[h/j], s[h/j] → s.j : {h:4/j} f32 ^chip\n      yield s.j"), ("yield s.n,", "yield s.d,"), ("    chip:e2: silu s[h] → s.n : {h:4} f32 ^\n", "")]; "an inner loop cuts it")]
-#[test_case("scan", &[("y : {t:8, h:4} f32 ^", "y : {h:4} f32 ^"), ("    chip:e1: mul x[t/i, h], s[h] → y.i : {t:8/i, h:4} f32 ^chip", "    chip:e0: matmul x[t/i, h], x[t/i, h] contract=t → q : {h:4} f32 ^chip +i\n    chip:e1: mul q[h], s[h] → y.i : {h:4} f32 ^chip +i  after(chip:e0)"), ("mul y[t, h], s8[h] → z : {t:8, h:4}", "mul y[h], s8[h] → z : {h:4}")]; "it is multiplied with a part of a sum")]
-#[test_case("scan", &[("y.i : {t:8/i, h:4} f32 ^chip", "z.i : {t:8/i, h:4} f32 ^chip"), ("    chip:e2: silu s[h]", "    chip:e4: silu z.i[t/i, h] → y.i : {t:8/i, h:4} f32 ^chip  after(chip:e1)\n    chip:e2: silu s[h]")]; "a piece made with it is read")]
+#[test_case("scan", &[("s[h] → s.n : {h:4} f32 ^", "s[h] → s.n : {h:4} f32 ^\n    chip:lp2: loop j:2 → s.d : {h:4} f32 ^\n      chip:e5: mul s[h/j], s[h/j] → s.j : {h:4/j} f32 ^\n      yield s.j"), ("yield s.n,", "yield s.d,"), ("    chip:e2: silu s[h] → s.n : {h:4} f32 ^\n", "")]; "an inner loop cuts it")]
+#[test_case("scan", &[("y : {t:8, h:4} f32 ^", "y : {h:4} f32 ^"), ("    chip:e1: mul x[t/i, h], s[h] → y.i : {t:8/i, h:4} f32 ^", "    chip:e0: matmul x[t/i, h], x[t/i, h] contract=t → q : {h:4} f32 ^ +i\n    chip:e1: mul q[h], s[h] → y.i : {h:4} f32 ^ +i  after(chip:e0)"), ("mul y[t, h], s8[h] → z : {t:8, h:4}", "mul y[h], s8[h] → z : {h:4}")]; "it is multiplied with a part of a sum")]
+#[test_case("scan", &[("y.i : {t:8/i, h:4} f32 ^", "z.i : {t:8/i, h:4} f32 ^"), ("    chip:e2: silu s[h]", "    chip:e4: silu z.i[t/i, h] → y.i : {t:8/i, h:4} f32 ^  after(chip:e1)\n    chip:e2: silu s[h]")]; "a piece made with it is read")]
 #[test_case("joined", &[("  core:ld1: load x ← ext → x : {tok:256, h:512/core} f32\n", ""), ("after(core:ld1, core:ld2)", "after(core:ld2)"), ("    core:m1:", "    core:ld1: load x ← ext → x : {tok:256/i, h:512/core} f32\n    core:m1:"),
     ("o:512} f32 +core\n    yield", "o:512} f32 +core  after(core:ld1)\n    yield")]; "every round loads its piece of one input")]
 fn values_of_one_round(base: &str, edits: &[(&str, &str)]) {
@@ -88,7 +88,7 @@ fn values_of_one_round(base: &str, edits: &[(&str, &str)]) {
 #[test_case(100, 128, "/(i·j)", 2, 8, None; "the last outer round leaves inner rounds empty")]
 #[test_case(10, 64, "/(i·j)", 1, 8, Some("j has more rounds than tok:10▹64/(i·j) needs: one fewer would still have room for 56 cells"); "inner rounds that are always empty")]
 fn padding_for_rounds(actual: usize, to: usize, split: &str, i: usize, j: usize, why: Option<&str>) {
-    let ty = format!("{{tok:{actual}▹{to}{split}, h:4}} f32{}", if split.contains("core") { "" } else { " ^core" });
+    let ty = format!("{{tok:{actual}▹{to}{split}, h:4}} f32{}", if split.contains("core") { "" } else { " ^" });
     let text = format!(
         "topology\n  level core device\n  level chip = core × 4  noc bw=64\n\nprogram\n  core:ld1: load x ← ext → x : {{tok:{actual}, h:4}} f32 ^\n  \
          core:lp1: loop i:{i} carry a=x → y : {{tok:{actual}, h:4}} f32 ^  after(core:ld1)\n    core:lp2: loop j:{j} carry b=x → z : {{tok:{actual}, h:4}} f32 ^\n      \
@@ -118,7 +118,7 @@ fn padding_of_another_axis(axis: &str, sizes: &str, ty: &str, why: Option<&str>)
 fn communication_in_every_round() {
     let text = changed("pieces/joined", &[
         (WHOLE, "product : {tok:256, o:512} f32 ^"),
-        ("    yield product.i", "    noc:ar1: all_reduce product.i group=core op=sum order=[0 1 2 3] → q : {tok:256/i, o:512} f32 ^core  after(core:m1)\n    yield q"),
+        ("    yield product.i", "    noc:ar1: all_reduce product.i group=core op=sum order=[0 1 2 3] → q : {tok:256/i, o:512} f32 ^  after(core:m1)\n    yield q"),
         ("  noc:ar1: all_reduce product.p group=core op=sum order=[0 1 2 3] → product : {tok:256, o:512} f32 ^  after(core:lp1)\n", ""),
     ]);
     let r = System::parse("x", &text).unwrap_or_else(|e| panic!("{e}")).verify().unwrap();

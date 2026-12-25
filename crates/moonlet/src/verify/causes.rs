@@ -53,22 +53,22 @@ impl Parts<'_> {
 fn from_another(f: &SystemFinding, l: &Line, all: &[SystemFinding], lines: &Lines, makers: &HashMap<(usize, &ValueName), usize>) -> bool {
     let here = |rules: &[Rule]| all.iter().any(|c| c.line == f.line && rules.contains(&c.rule));
     // the violations on other lines of this program
-    let others = || all.iter().filter_map(|c| Some((c.rule, lines.get(&c.line)?))).filter(|(_, m)| m.program == l.program);
+    let others = || all.iter().filter_map(|c| Some((c, lines.get(&c.line)?))).filter(|(_, m)| m.program == l.program);
     match f.rule {
         Rule::F4 => here(&[Rule::F3]),
         // the name in after is right, and the line that it means has the wrong binary
-        Rule::F5 => others().filter(|(rule, _)| *rule == Rule::L5).filter_map(|(_, m)| m.placed).any(|m| {
+        Rule::F5 => others().filter(|(c, _)| c.rule == Rule::L5).filter_map(|(_, m)| m.placed).any(|m| {
             let after = l.placed.iter().flat_map(|p| &p.instr.after);
             after.into_iter().any(|r| r.id == m.instr.id && r.binary != m.binary)
         }),
         Rule::F8 => here(&[Rule::F5]),
         // the input has the name that is read
-        Rule::F7 | Rule::RT3 => others().filter(|(rule, _)| *rule == Rule::LD1).filter_map(|(_, m)| m.placed).any(|m| {
+        Rule::F7 | Rule::RT3 => others().filter(|(c, _)| c.rule == Rule::LD1).filter_map(|(_, m)| m.placed).any(|m| {
             matches!(m.instr.op.kind(), Kind::Load { source, .. } if l.reads.contains(&source) && !makers.contains_key(&(l.program, source)))
         }),
         rule if !of_inputs(rule) => false,
         rule if !read_wrongly(rule) && here(&[Rule::F7, Rule::O1, Rule::O2, Rule::O3, Rule::N2]) => true,
-        _ => l.reads.iter().filter_map(|v| makers.get(&(l.program, *v))).any(|m| *m < f.line && others().any(|(rule, c)| c.of == *m && of_result(rule))),
+        _ => l.reads.iter().filter_map(|v| makers.get(&(l.program, *v))).any(|m| *m < f.line && others().any(|(c, l)| l.of == *m && (of_result(c.rule) || c.rule == Rule::N1 && !only_marks(c)))),
     }
 }
 
@@ -96,10 +96,15 @@ fn read_wrongly(rule: Rule) -> bool {
 fn of_inputs(rule: Rule) -> bool {
     use Rule::{
         DT1, DT2, DT3, F1, F2, F3, F4, F5, F6, F7, F8, GR1, GR2, GR3, GR4, GR5, GR6, L1, L10, L4, L5, L6, L7, L9, LD1, LD2, LD3, LD4, LD5, LP1, LP2, LP5, LP6, LP8, ME4, N1, N2, N3,
-        N4, N5, Outside, RT1, RT2, RT3, SP1,
+        Outside, RT1, RT2, RT3, SP1,
     };
-    !matches!(rule, F1 | F2 | F3 | F4 | F5 | F6 | F7 | F8 | N1 | N2 | N3 | N4 | N5 | LD1 | LD2 | LD3 | LD4 | LD5 | L1 | L4 | L5 | L6 | L7 | L9 | L10)
+    !matches!(rule, F1 | F2 | F3 | F4 | F5 | F6 | F7 | F8 | N1 | N2 | N3 | LD1 | LD2 | LD3 | LD4 | LD5 | L1 | L4 | L5 | L6 | L7 | L9 | L10)
         && !matches!(rule, DT1 | DT2 | DT3 | GR1 | GR2 | GR3 | GR4 | GR5 | GR6 | RT1 | RT2 | RT3 | SP1 | LP1 | LP2 | LP5 | LP6 | LP8 | ME4 | Outside)
+}
+
+/// An N1 that gives the type is about how `^` is written, and other lines do not read that. Without it, `/` can be wrong or missing.
+fn only_marks(f: &SystemFinding) -> bool {
+    f.help.as_deref().is_some_and(|h| h.starts_with("write "))
 }
 
 /// Can mean that the type of a result is wrong.
@@ -126,6 +131,9 @@ mod tests {
     #[test_case(&[&LOADS.replace("t:8", "t:9"), &product("{t:8, o:6} f32 +chip"), "  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {t:8, o:6} f32 ^  after(chip:m1)\n  chip:e1: silu y[t, o] → z : {t:8, o:6} f32 ^  after(nvswitch:ar1)\n  return z\n"] => "N2 | OP2"; "one size")]
     #[test_case(&[LOADS, "  chip:lp1: loop i:2 → y.p : {t:8, o:6} f32 ^  after(chip:ld1, chip:ld2)\n    chip:m1: matmul x[t/i, h/chip], w[h/chip, o] contract=h → y.i : {t:8/i, o:6} f32 +chip\n    yield y.i\n  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {t:8, o:6} f32 ^  after(chip:lp1)\n  return y\n"] => "LP3 | AR1"; "what a loop yields is its result")]
     #[test_case(&["  chip:e1: silu b[t] → a : {t:8, o:2} f32 ^  after(chip:e2)\n  chip:e2: silu a[t, o] → b : {t:8} f32 ^  after(chip:e1)\n  return b\n"] => "F6 OP2 | OP2"; "two that read each other")]
+    #[test_case(&[&LOADS.replace("o:6} f32", "o:6} f32 ^"), &product("{t:8, o:6} f32 +chip"), "  return y.p\n"] => "N1 RT4 |"; "a mark too many, which the sum does not come from")]
+    #[test_case(&["  chip:ld1: load x ← ext → x : {t:8/chip} f32 ^\n  chip:e1: silu x[t/chip] → y : {t:8} f32 ^  after(chip:ld1)\n  return y\n"] => "N1 | OP2"; "a load with pieces that are the same")]
+    #[test_case(&["  chip:ld1: load x ← ext → x : {t:8} f32 ^chip\n  chip:e1: silu x[t] → y : {t:8/chip} f32  after(chip:ld1)\n  return y\n"] => "N1 OP2 |"; "only ^ is written in another way")]
     fn order(lines: &[&str]) -> String {
         let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n{}", lines.concat());
         let r = System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}")).verify().unwrap();

@@ -109,9 +109,9 @@ mod tests {
     use test_case::test_case;
 
     /// 2 nodes of 2 chips. Device 1 is chip 1 of node 0, and device 3 the one of node 1.
-    #[test_case("ib:s1: send x group=node from=0 to=1 → y : {t:4} f64 @node:1", "@node:0" => [Some(false), Some(false), Some(true), Some(true)]; "every chip sends to the one with its number")]
+    #[test_case("ib:s1: send x group=node from=0 to=1 → y : {t:4} f64 ^chip @node:1", "^chip @node:0" => [Some(false), Some(false), Some(true), Some(true)]; "every chip sends to the one with its number")]
     #[test_case("ib:s1: send x group=node from=0 to=1 → y : {t:4} f64 @node:1 @chip:1", "@node:0 @chip:1" => [None, Some(false), None, Some(true)]; "only one of them does")]
-    #[test_case("chip:e1: silu x[t] → y : {t:4} f64 @node:1", "@node:1" => [None, None, Some(false), Some(false)]; "nobody receives what is computed")]
+    #[test_case("chip:e1: silu x[t] → y : {t:4} f64 ^chip @node:1", "^chip @node:1" => [None, None, Some(false), Some(false)]; "nobody receives what is computed")]
     fn what_devices_do(line: &str, at: &str) -> [Option<bool>; 4] {
         let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:4}} f64 {at}\n  {line}  after(chip:ld1)\n  return y\n");
         let layout = Layout::read(&text, &ops::known()).unwrap();

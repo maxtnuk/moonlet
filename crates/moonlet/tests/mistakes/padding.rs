@@ -15,7 +15,7 @@ use test_case::test_case;
     change("chip:m1", "x[tok, hidden]", "x[tok, hidden/chip]"),
 ]; "pad splits an axis that it does not pad")]
 #[test_case("ffn-chip-3", "TR1", &[
-    line("chip:tr1: trim y.s axis=ffn → y.g : {tok:8, ffn:16/chip} f64  after(chip:m1)"),
+    line("chip:tr1: trim y.s axis=ffn → y.g : {tok:8, ffn:16/chip} f64 ^node  after(chip:m1)"),
     line("nvswitch:ag1: all_gather y.g group=chip axis=ffn order=[0 1 2] → y : {tok:8, ffn:16} f64 ^  after(chip:tr1)"),
 ]; "trim before the pieces are gathered")]
 #[test_case("ffn-chip-3", "TR2", &[change("chip:tr1", "ffn:16}", "ffn:16▹18}")]; "the type is still padded after trim")]

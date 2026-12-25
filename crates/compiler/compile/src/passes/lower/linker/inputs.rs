@@ -6,7 +6,7 @@ use crate::passes::lower::template::bare;
 use crate::plan::shape::local;
 use crate::plan::AxisInfo;
 use crate::plan::table::{AxisId, FunctionId, ValueId};
-use moonlet::{FileAxis, Instr, InstrId, InstrRef, Layer, Name, Op, Placed, Type, Value, ValueName};
+use moonlet::{FileAxis, Instr, InstrId, InstrRef, Layer, Name, Op, Placed, Value, ValueName};
 use std::collections::HashMap;
 
 impl<'a> Linker<'a> {
@@ -39,14 +39,14 @@ impl<'a> Linker<'a> {
         let owner = self.ir.plan.owner(group);
         let (name, mut at) = self.loaded(v, copy);
         let op = Op::load(source, file).expect("load is always there");
-        all.push(Placed { binary: self.leaf.clone(), instr: Instr { id: at.id.clone(), op, out: Value { name: name.clone(), ty: Type { owner: owner.clone(), ..ty } }, more: vec![], after: vec![], bodies: vec![] } });
+        all.push(Placed { binary: self.leaf.clone(), instr: Instr { id: at.id.clone(), op, out: Value { name: name.clone(), ty: self.ir.plan.on(ty, owner.clone()) }, more: vec![], after: vec![], bodies: vec![] } });
         let mut x = name.clone();
         for (k, p) in self.ir.plan.paddings(&whole, &shape, PADDED).into_iter().enumerate() {
             let id = InstrId { name: Series::Pad.id(self.loads[&v].first_pad + k), layer: self.layer(copy) };
             let op = bare(self.known, "pad", x, p.attrs).expect("pad is always there");
             x = ValueName { suffix: named(&self.ir.bodies[TOP].values[v].name, Some(&p.suffix)).suffix, ..name.clone() };
             let after = vec![std::mem::replace(&mut at, InstrRef { section: None, binary: self.leaf.clone(), id: id.clone() })];
-            all.push(Placed { binary: self.leaf.clone(), instr: Instr { id, op, out: Value { name: x.clone(), ty: Type { owner: owner.clone(), ..p.ty } }, more: vec![], after, bodies: vec![] } });
+            all.push(Placed { binary: self.leaf.clone(), instr: Instr { id, op, out: Value { name: x.clone(), ty: self.ir.plan.on(p.ty, owner.clone()) }, more: vec![], after, bodies: vec![] } });
         }
     }
 

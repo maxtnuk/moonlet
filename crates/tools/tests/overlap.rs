@@ -110,7 +110,7 @@ impl Plan {
             }
             6 | 7 => self.rounds((x, at), (binary, level, other)),
             // communication in every round of a loop
-            _ => self.add("chip", &format!("loop i{n}:2 → v{n} : {w}  AFTER\n    chip:e{n}: silu {x}[a/i{n}, b/{level}] → p{n} : {{a:4/i{n}, b:8/{level}}} f32 ^{other}\n    {binary}:g{n}: all_gather p{n} group={level} axis=b order=[0 1] → g{n} : {{a:4/i{n}, b:8}} f32 ^node ^chip  after(chip:e{n})\n    yield g{n}"), &[at]),
+            _ => self.add("chip", &format!("loop i{n}:2 → v{n} : {w}  AFTER\n    chip:e{n}: silu {x}[a/i{n}, b/{level}] → p{n} : {{a:4/i{n}, b:8/{level}}} f32 ^{other}\n    {binary}:g{n}: all_gather p{n} group={level} axis=b order=[0 1] → g{n} : {{a:4/i{n}, b:8}} f32 ^  after(chip:e{n})\n    yield g{n}"), &[at]),
         };
         self.whole[0].push((format!("v{n}"), made));
     }
@@ -124,10 +124,10 @@ impl Plan {
         let results = if carried { format!("t{n} : {w}, v{n} : {w}, s{n} : {{b:8}} f32 ^") } else { format!("v{n} : {w}, s{n} : {{b:8}} f32 ^") };
         let step = if carried { format!("\n    chip:c{n}: silu {state}[a, b] → {made} : {w}") } else { String::new() };
         let body = format!("    {e}: silu {x}[a/i{n}, b/{level}] → p{n} : {{{r}, b:8/{level}}} f32 ^{other}
-    {g}: all_gather p{n} group={level} axis=b order=[0 1] → g{n} : {{{r}, b:8}} f32 ^node ^chip  after({e}){step}
-    chip:f{n}: silu g{n}[a/i{n}, b] → f{n} : {{{r}, b:8}} f32 ^node ^chip  after({g})
-    chip:h{n}: sumsq f{n}[a/i{n}, b] over=a → h{n} : {{b:8}} f32 +i{n} ^node ^chip  after(chip:f{n})
-    {binary}:k{n}: all_gather p{n} group={level} axis=b order=[0 1] → k{n} : {{{r}, b:8}} f32 ^node ^chip  after(chip:h{n})
+    {g}: all_gather p{n} group={level} axis=b order=[0 1] → g{n} : {{{r}, b:8}} f32 ^  after({e}){step}
+    chip:f{n}: silu g{n}[a/i{n}, b] → f{n} : {{{r}, b:8}} f32 ^  after({g})
+    chip:h{n}: sumsq f{n}[a/i{n}, b] over=a → h{n} : {{b:8}} f32 ^ +i{n}  after(chip:f{n})
+    {binary}:k{n}: all_gather p{n} group={level} axis=b order=[0 1] → k{n} : {{{r}, b:8}} f32 ^  after(chip:h{n})
     yield {}k{n}, h{n}", if carried { format!("{made}, ") } else { String::new() });
         let k = self.add("chip", &format!("loop i{n}:4 ahead={ahead}{carry} → {results}  AFTER\n{body}"), &[at]);
         self.whole[1].push((format!("s{n}"), k));
@@ -223,9 +223,9 @@ topology
 op hop x{*} → {*}
 
 program
-  chip:ld1: load x ← ext → x : {a:4/chip} f64
+  chip:ld1: load x ← ext → x : {a:4/chip} f64 ^node
   nvswitch:ar1: all_gather x group=chip axis=a order=[0 1] → y : {a:4} f64 ^  after(chip:ld1)
-  chip:h1: hop x[a/chip] → z : {a:4/chip} f64  after(chip:ld1)
+  chip:h1: hop x[a/chip] → z : {a:4/chip} f64 ^node  after(chip:ld1)
   return y, z
 ";
 
@@ -296,7 +296,7 @@ fn a_device_that_fails_does_not_wait_for_its_own_lanes() {
     });
     let text = HOP
         .replace("  nvswitch:ar1: all_gather x group=chip axis=a order=[0 1] → y : {a:4} f64 ^  after(chip:ld1)\n", "")
-        .replace("  return y, z", "  nvswitch:ar1: all_gather z group=chip axis=a order=[0 1] → y : {a:4} f64 ^  after(chip:h1)\n  chip:h2: hop z[a/chip] → w : {a:4/chip} f64  after(chip:h1)\n  return y, w");
+        .replace("  return y, z", "  nvswitch:ar1: all_gather z group=chip axis=a order=[0 1] → y : {a:4} f64 ^  after(chip:h1)\n  chip:h2: hop z[a/chip] → w : {a:4/chip} f64 ^node  after(chip:h1)\n  return y, w");
     let (dir, programs) = (folder("overlap-own-lane"), programs(&text));
     let (inputs, _) = inputs(&dir, &text, 1);
     let all = on_threads(&programs, |d, connect| {
@@ -325,8 +325,8 @@ program
   chip:lp1: loop i:3 ahead=1 → y : {a:4, t:3} f64 ^  after(chip:ld1)
     chip:e1: silu x[a/chip, t/i] → p : {a:4/chip, t:3/i} f64
     chip:h1: hop p[a/chip, t/i] → z : {a:4/chip, t:3/i} f64  after(chip:e1)
-    nvswitch:ar1: all_gather z group=chip axis=a order=[0 1] → g : {a:4, t:3/i} f64 ^chip  after(chip:h1)
-    chip:h2: silu g[a, t/i] → w : {a:4, t:3/i} f64 ^chip  after(nvswitch:ar1)
+    nvswitch:ar1: all_gather z group=chip axis=a order=[0 1] → g : {a:4, t:3/i} f64 ^  after(chip:h1)
+    chip:h2: silu g[a, t/i] → w : {a:4, t:3/i} f64 ^  after(nvswitch:ar1)
     yield w
   return y
 ";
@@ -355,9 +355,9 @@ fn a_round_begins_while_the_one_before_it_waits() {
 /// A loop inside of the rounds communicates. It is done where the device computes, as one line.
 #[test]
 fn a_loop_inside_of_rounds_that_overlap() {
-    let text = ROUNDS.replace("    yield w\n", "    chip:lp2: loop j:2 → q : {a:4, t:3/i} f64 ^chip  after(chip:h1, chip:h2)
-      nvswitch:ar2: all_gather z group=chip axis=a order=[0 1] → r : {a:4, t:3/i} f64 ^chip
-      chip:e2: silu r[a/j, t/i] → s : {a:4/j, t:3/i} f64 ^chip  after(nvswitch:ar2)
+    let text = ROUNDS.replace("    yield w\n", "    chip:lp2: loop j:2 → q : {a:4, t:3/i} f64 ^  after(chip:h1, chip:h2)
+      nvswitch:ar2: all_gather z group=chip axis=a order=[0 1] → r : {a:4, t:3/i} f64 ^
+      chip:e2: silu r[a/j, t/i] → s : {a:4/j, t:3/i} f64 ^  after(nvswitch:ar2)
       yield s
     yield q
 ");
@@ -420,7 +420,7 @@ fn a_round_that_fails_ends_all() {
 #[test_case("node", 20 => None; "enough for two")]
 #[test_case("node", 19 => Some("to compute while it communicates, this device needs 10 KiB of ram at chip:h2, and it has 9728 bytes: y 4 KiB, x 2 KiB, z 2 KiB, w 2 KiB. Run the lines one after the other".to_string()); "too little for two")]
 fn room_for_lines_that_overlap(of: &str, size: usize) -> Option<String> {
-    let text = HOP.replace("bw=50\n", &format!("bw=50\n  memory ram of {of}  dram size={size}KiB\n")).replace("  return y, z", "  chip:h2: hop z[a/chip] → w : {a:4/chip} f64  after(chip:h1)\n  return y, z, w").replace("a:4", "a:512");
+    let text = HOP.replace("bw=50\n", &format!("bw=50\n  memory ram of {of}  dram size={size}KiB\n")).replace("  return y, z", "  chip:h2: hop z[a/chip] → w : {a:4/chip} f64 ^node  after(chip:h1)\n  return y, z, w").replace("a:4", "a:512");
     // it keeps ME4
     assert_eq!(moonlet::SystemFile::parse("x", &text).unwrap().verify().unwrap().violations, []);
     let (dir, backend) = (folder(&format!("overlap-room-{of}-{size}")), with_hop(|_| Ok(())));

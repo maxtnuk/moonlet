@@ -39,7 +39,7 @@ impl<'a> Linker<'a> {
                 self.templates[f].lines[l].makes[k].1.clone()
             }
         };
-        ty.owner = plan.owner(Some(s.to));
+        ty = plan.on(ty, plan.owner(Some(s.to)));
         let hops = plan.hops(s.from, s.to).into_iter().map(|(d, from, to)| Hop { digit: plan.names(&[d]).remove(0), from, to }).collect();
         let op = Op::new("send", vec![Operand { value: x.clone(), axes: vec![] }], vec![Attr::Hops(hops)]).expect("send is always there");
         let (name, this) = self.sent[&(x, s.to)].clone();

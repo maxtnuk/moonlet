@@ -23,18 +23,18 @@ fn right(base: &str) {
 #[test_case("layers", "LP2", &[("yield r@l", "yield r@k")]; "a yielded value has the round of another loop")]
 #[test_case("nested", "LP2", &[("add t[", "add s[")]; "a value is read outside of the loop that makes it")]
 #[test_case("nested", "LP2", &[("chip:e4: add p[", "chip:e4: add b[")]; "a carried value is read outside of its loop")]
-#[test_case("layers", "LP4", &[("carry h@l=x → r@1 : {tok:8, hidden:4}", "carry h@l=x → r@1 : {tok:8, hidden:4/chip}"), ("^ @node:0  after(chip:ld1, chip:ld2)", "^node @node:0  after(chip:ld1, chip:ld2)")]; "the first value is whole and the result is split")]
+#[test_case("layers", "LP4", &[("carry h@l=x → r@1 : {tok:8, hidden:4}", "carry h@l=x → r@1 : {tok:8, hidden:4/chip}"), ("^chip @node:0  after(chip:ld1, chip:ld2)", "@node:0  after(chip:ld1, chip:ld2)")]; "the first value is whole and the result is split")]
 #[test_case("nested", "LP4", &[("yield b, u", "yield b, x"), ("load x ← ext → x : {tok:4, hidden:4}", "load x ← ext → x : {hidden:4, tok:4}")]; "the axes have another order")]
 #[test_case("nested", "LP4", &[("yield b, u", "yield u")]; "fewer values are yielded than carried")]
 #[test_case("nested", "LP4", &[("yield s2", "yield s2, c")]; "more values are yielded than carried")]
 #[test_case("nested", "LP4", &[("load x ← ext → x : {tok:4, hidden:4} f64", "load x ← ext → x : {tok:4, hidden:4} f32")]; "the first value has another element type")]
 #[test_case("nested", "LP3", &[("loop j:2 carry c=a", "loop j:2"), ("mul c[", "mul a[")]; "nothing is carried, and the rounds make no pieces")]
-#[test_case("layers", "LP5", &[("d@l : {tok:8, hidden:4} f64 ^ @node:0", "d@l : {tok:8, hidden:4} f64 ^")]; "a value is on more devices than the loop")]
-#[test_case("layers", "LP5", &[("load c ← ext → c : {hidden:4} f64 ^", "load c ← ext → c : {hidden:4} f64 ^ @node:0"),
-    ("    chip:e2@l: add h@l[tok, hidden], d@l[tok, hidden] → r@l : {tok:8, hidden:4} f64 ^ @node:0  after(nvswitch:ar1@l)\n    yield r@l",
-     "    ib:sd2@l: send d@l group=node from=0 to=1 → r@l : {tok:8, hidden:4} f64 ^ @node:1  after(nvswitch:ar1@l)\n    yield r@l")]; "a send inside of a loop")]
+#[test_case("layers", "LP5", &[("d@l : {tok:8, hidden:4} f64 ^chip @node:0", "d@l : {tok:8, hidden:4} f64 ^")]; "a value is on more devices than the loop")]
+#[test_case("layers", "LP5", &[("load c ← ext → c : {hidden:4} f64 ^", "load c ← ext → c : {hidden:4} f64 ^chip @node:0"),
+    ("    chip:e2@l: add h@l[tok, hidden], d@l[tok, hidden] → r@l : {tok:8, hidden:4} f64 ^chip @node:0  after(nvswitch:ar1@l)\n    yield r@l",
+     "    ib:sd2@l: send d@l group=node from=0 to=1 → r@l : {tok:8, hidden:4} f64 ^chip @node:1  after(nvswitch:ar1@l)\n    yield r@l")]; "a send inside of a loop")]
 #[test_case("entries", "LD4", &[("loop l:2..3", "loop l:2..4")]; "the last round is after the last entry")]
-#[test_case("entries", "LD5", &[("load w[layer:4=l, h] ← ext → w@l : {h:8/chip} f64 ^node @node:1", "load w[layer:4=l, h] ← ext → w@l : {h:8/chip} f32 ^node @node:1")]; "two lines disagree about an input")]
+#[test_case("entries", "LD5", &[("load w[layer:4=l, h] ← ext → w@l : {h:8/chip} f64 @node:1", "load w[layer:4=l, h] ← ext → w@l : {h:8/chip} f32 @node:1")]; "two lines disagree about an input")]
 #[test_case("entries", "LP2", &[("load w[layer:4=0, h]", "load w[layer:4=l, h]")]; "an entry has the round of a loop that is not there")]
 #[test_case("nested", "LP6", &[("after(chip:e1)", "after(chip:e1, chip:ld2)")]; "a line inside waits for one outside")]
 #[test_case("nested", "LP6", &[("after(chip:lp2)", "after(chip:lp2, chip:e1)")]; "a line outside waits for one inside")]
@@ -58,7 +58,7 @@ fn breaks_a_rule_of_loops(base: &str, rule: &str, edits: &[(&str, &str)]) {
 #[test_case("nested", "F8", &[("f64 ^  after(chip:lp1)", "f64 ^")]; "what reads a result does not wait for the loop")]
 #[test_case("nested", "F8", &[("yield b, u", "yield b, q")]; "a loop yields its own result")]
 #[test_case("nested", "N2", &[("load w ← ext → w : {hidden:4}", "load w ← ext → w : {hidden:5}")]; "an axis has another size inside than outside")]
-#[test_case("layers", "OP2", &[("d@l.p : {tok:8, hidden:4} f64 ^node +chip", "d@l.p : {tok:8, hidden:4} f64 ^")]; "a rule of an instruction inside")]
+#[test_case("layers", "OP2", &[("d@l.p : {tok:8, hidden:4} f64 +chip", "d@l.p : {tok:8, hidden:4} f64 ^chip")]; "a rule of an instruction inside")]
 #[test_case("layers", "L5", &[("nvswitch:ar1@l", "ib:ar1@l"), ("nvswitch:ar1@l", "ib:ar1@l")]; "a rule about the topology inside")]
 #[test_case("layers", "L5", &[("chip:lp1", "ib:lp1"), ("chip:lp1", "ib:lp1")]; "a link does a loop")]
 fn breaks_another_rule(base: &str, rule: &str, edits: &[(&str, &str)]) {
@@ -86,8 +86,8 @@ fn a_loop_does_not_carry_a_value_between_stages() {
 #[test_case(&[("    yield r@l\n", "")], 17, "or 'yield <value>' inside of chip:lp1"; "nothing is yielded")]
 #[test_case(&[("  ib:sd1@1", "    ib:sd1@1")], 18, "expected a binary name"; "a line after the loop is indented like one inside")]
 #[test_case(&[("  return y", "  yield y")], 28, "expected ':'"; "yield in the place of return")]
-#[test_case(&[("chip:e1@l: mul", "chip:e0@l: mul"), ("    chip:ld2@l: load V@l ← ext → V@l : {ffn:6/chip, hidden:4} f64 ^node @node:0\n", ""),
-    ("    yield r@l", "    chip:ld2@l: load V@l ← ext → V@l : {ffn:6/chip, hidden:4} f64 ^node @node:0\n    yield r@l")], 13, "chip:ld2@l (line 16) has to stand here in the canonical order"; "a line inside comes before one that it waits for")]
+#[test_case(&[("chip:e1@l: mul", "chip:e0@l: mul"), ("    chip:ld2@l: load V@l ← ext → V@l : {ffn:6/chip, hidden:4} f64 @node:0\n", ""),
+    ("    yield r@l", "    chip:ld2@l: load V@l ← ext → V@l : {ffn:6/chip, hidden:4} f64 @node:0\n    yield r@l")], 13, "chip:ld2@l (line 16) has to stand here in the canonical order"; "a line inside comes before one that it waits for")]
 #[test_case(&[("  chip:ld2: load c ← ext → c : {hidden:4} f64 ^\n", ""), ("  return y", "  chip:ld2: load c ← ext → c : {hidden:4} f64 ^\n  return y")], 8, "chip:ld2 (line 27) has to stand here in the canonical order"; "a loop comes before a line that it waits for")]
 #[test_case(&[("W@l ← ext", "W@01 ← ext")], 10, "expected a number"; "a layer with a zero before it")]
 fn cannot_be_read(edits: &[(&str, &str)], line: usize, why: &str) {

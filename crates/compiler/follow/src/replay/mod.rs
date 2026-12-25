@@ -301,24 +301,24 @@ mod tests {
     }
 
     /// `x ⊙ m` for a mask that has the whole numbers 0 and 1 in the system, and is `bool` in the run.
-    #[test_case("mul c[t], x[t] → y : {t:6} ELEM", "bool", &["_to_copy(self=%1, dtype=?dtype) -> %3:T[6]&3", "mul(self=%0, other=%3) -> %9:T[6]&9"] => "matches"; "as numbers")]
-    #[test_case("mul c[t], x[t] → y : {t:6} ELEM", "bool", &["mul(self=%0, other=%1) -> %9:T[6]&9"] => "looks equal"; "as it is")]
-    #[test_case("mul c[t], x[t] → y : {t:6} ELEM", "bool", &["bitwise_not(self=%1) -> %3:bool[6]&3", "masked_fill(self=%0, mask=%3, value=0) -> %9:T[6]&9"] => "looks equal"; "what is false is hidden")]
-    #[test_case("mul c[t], x[t] → y : {t:6} ELEM", "bool", &["masked_fill(self=%0, mask=%1, value=0) -> %9:T[6]&9"] => "different"; "what is true is hidden")]
-    #[test_case("mul c[t], x[t] → y : {t:6} ELEM", "bool", &["eq(self=%1, other=0) -> %3:bool[6]&3", "masked_fill(self=%0, mask=%3, value=0) -> %9:T[6]&9"] => "looks equal"; "compared with 0")]
-    #[test_case("mul c[t], x[t] → y : {t:6} ELEM", "bool", &["add(self=%1, other=%1, alpha=1) -> %3:bool[6]&3", "_to_copy(self=%3, dtype=?dtype) -> %4:T[6]&4", "mul(self=%0, other=%4) -> %9:T[6]&9"] => "looks equal"; "true and true is true")]
-    #[test_case("mul c[t], x[t] → y : {t:6} ELEM", "bool", &["_to_copy(self=%1, dtype=?dtype) -> %2:int64[6]&2", "add(self=%2, other=%2, alpha=1) -> %3:int64[6]&3", "_to_copy(self=%3, dtype=?dtype) -> %4:T[6]&4", "mul(self=%0, other=%4) -> %9:T[6]&9"] => "different"; "1 and 1 is 2")]
-    #[test_case("mul c[t], x[t] → y : {t:6} ELEM", "bool", &["add(self=%1, other=%1, alpha=1) -> %3:bool[6]&3", "_to_copy(self=%3, dtype=?dtype) -> %4:int32[6]&4", "bitwise_xor(self=%1, other=%1) -> %5:bool[6]&5", "_to_copy(self=%5, dtype=?dtype) -> %6:int32[6]&6", "add(self=%4, other=%6, alpha=1) -> %7:int32[6]&7", "mul(self=%7, other=%0) -> %9:T[6]&9"] => "unclear"; "true and true, and a 0 that is not known")]
-    #[test_case("scale c[t] by=2 → y : {t:6} ELEM", "bool", &["add(self=%1, other=%1, alpha=1) -> %3:bool[6]&3", "_to_copy(self=%3, dtype=?dtype) -> %9:T[6]&9"] => "different"; "true and true is no 2")]
-    #[test_case("mul c[t], x[t] → y : {t:6} ELEM", "bool", &["bitwise_xor(self=%1, other=%1) -> %3:bool[6]&3", "masked_fill(self=%0, mask=%3, value=0) -> %9:T[6]&9"] => "unclear"; "an operation that is not known")]
-    #[test_case("mul c[t], x[t] → y : {t:6} ELEM", "float64", &["_to_copy(self=%1, dtype=?dtype) -> %3:T[6]&3", "mul(self=%0, other=%3) -> %9:T[6]&9"] => "different"; "another type")]
-    #[test_case("mul c[t], x[t] → y : {t:6} ELEM", "bool", &["_to_copy(self=%1, dtype=?dtype) -> %3:T[6]&3", "mul(self=%3, other=%3) -> %4:T[6]&4", "mul(self=%0, other=%4) -> %9:T[6]&9"] => "looks equal"; "the square of 0 and 1")]
-    #[test_case("softmax b[t] over=t → y : {t:6} ELEM", "bool", &["bitwise_not(self=%1) -> %3:bool[6]&3", "masked_fill(self=%0, mask=%3, value=-inf) -> %4:T[6]&4", "softmax(self=%4, dim=0, dtype=none) -> %9:T[6]&9"] => "looks equal"; "hidden in a softmax")]
-    #[test_case("softmax b[t] over=t → y : {t:6} ELEM", "bool", &["_to_copy(self=%1, dtype=?dtype) -> %3:T[6]&3", "add(self=%0, other=%3, alpha=1) -> %4:T[6]&4", "softmax(self=%4, dim=0, dtype=none) -> %9:T[6]&9"] => "different"; "added as 0 and 1")]
+    #[test_case("mul c[t], x[t] → y : {t:6} ELEM ^", "bool", &["_to_copy(self=%1, dtype=?dtype) -> %3:T[6]&3", "mul(self=%0, other=%3) -> %9:T[6]&9"] => "matches"; "as numbers")]
+    #[test_case("mul c[t], x[t] → y : {t:6} ELEM ^", "bool", &["mul(self=%0, other=%1) -> %9:T[6]&9"] => "looks equal"; "as it is")]
+    #[test_case("mul c[t], x[t] → y : {t:6} ELEM ^", "bool", &["bitwise_not(self=%1) -> %3:bool[6]&3", "masked_fill(self=%0, mask=%3, value=0) -> %9:T[6]&9"] => "looks equal"; "what is false is hidden")]
+    #[test_case("mul c[t], x[t] → y : {t:6} ELEM ^", "bool", &["masked_fill(self=%0, mask=%1, value=0) -> %9:T[6]&9"] => "different"; "what is true is hidden")]
+    #[test_case("mul c[t], x[t] → y : {t:6} ELEM ^", "bool", &["eq(self=%1, other=0) -> %3:bool[6]&3", "masked_fill(self=%0, mask=%3, value=0) -> %9:T[6]&9"] => "looks equal"; "compared with 0")]
+    #[test_case("mul c[t], x[t] → y : {t:6} ELEM ^", "bool", &["add(self=%1, other=%1, alpha=1) -> %3:bool[6]&3", "_to_copy(self=%3, dtype=?dtype) -> %4:T[6]&4", "mul(self=%0, other=%4) -> %9:T[6]&9"] => "looks equal"; "true and true is true")]
+    #[test_case("mul c[t], x[t] → y : {t:6} ELEM ^", "bool", &["_to_copy(self=%1, dtype=?dtype) -> %2:int64[6]&2", "add(self=%2, other=%2, alpha=1) -> %3:int64[6]&3", "_to_copy(self=%3, dtype=?dtype) -> %4:T[6]&4", "mul(self=%0, other=%4) -> %9:T[6]&9"] => "different"; "1 and 1 is 2")]
+    #[test_case("mul c[t], x[t] → y : {t:6} ELEM ^", "bool", &["add(self=%1, other=%1, alpha=1) -> %3:bool[6]&3", "_to_copy(self=%3, dtype=?dtype) -> %4:int32[6]&4", "bitwise_xor(self=%1, other=%1) -> %5:bool[6]&5", "_to_copy(self=%5, dtype=?dtype) -> %6:int32[6]&6", "add(self=%4, other=%6, alpha=1) -> %7:int32[6]&7", "mul(self=%7, other=%0) -> %9:T[6]&9"] => "unclear"; "true and true, and a 0 that is not known")]
+    #[test_case("scale c[t] by=2 → y : {t:6} ELEM ^", "bool", &["add(self=%1, other=%1, alpha=1) -> %3:bool[6]&3", "_to_copy(self=%3, dtype=?dtype) -> %9:T[6]&9"] => "different"; "true and true is no 2")]
+    #[test_case("mul c[t], x[t] → y : {t:6} ELEM ^", "bool", &["bitwise_xor(self=%1, other=%1) -> %3:bool[6]&3", "masked_fill(self=%0, mask=%3, value=0) -> %9:T[6]&9"] => "unclear"; "an operation that is not known")]
+    #[test_case("mul c[t], x[t] → y : {t:6} ELEM ^", "float64", &["_to_copy(self=%1, dtype=?dtype) -> %3:T[6]&3", "mul(self=%0, other=%3) -> %9:T[6]&9"] => "different"; "another type")]
+    #[test_case("mul c[t], x[t] → y : {t:6} ELEM ^", "bool", &["_to_copy(self=%1, dtype=?dtype) -> %3:T[6]&3", "mul(self=%3, other=%3) -> %4:T[6]&4", "mul(self=%0, other=%4) -> %9:T[6]&9"] => "looks equal"; "the square of 0 and 1")]
+    #[test_case("softmax b[t] over=t → y : {t:6} ELEM ^", "bool", &["bitwise_not(self=%1) -> %3:bool[6]&3", "masked_fill(self=%0, mask=%3, value=-inf) -> %4:T[6]&4", "softmax(self=%4, dim=0, dtype=none) -> %9:T[6]&9"] => "looks equal"; "hidden in a softmax")]
+    #[test_case("softmax b[t] over=t → y : {t:6} ELEM ^", "bool", &["_to_copy(self=%1, dtype=?dtype) -> %3:T[6]&3", "add(self=%0, other=%3, alpha=1) -> %4:T[6]&4", "softmax(self=%4, dim=0, dtype=none) -> %9:T[6]&9"] => "different"; "added as 0 and 1")]
     fn truths(last: &str, dtype: &str, run: &[&str]) -> String {
         let after = if last.contains("b[t]") { "chip:e3" } else { "chip:e1" };
-        let system = format!("  chip:ld1: load x ← ext → x : {{t:6}} ELEM\n  chip:ld2: load m ← ext → m : {{t:6}} i32\n  chip:e1: convert m[t] → c : {{t:6}} ELEM  after(chip:ld2)
-  chip:e2: log c[t] → l : {{t:6}} ELEM  after(chip:e1)\n  chip:e3: add x[t], l[t] → b : {{t:6}} ELEM  after(chip:ld1, chip:e2)\n  chip:e4: {last}  after({after}, chip:ld1)\n  return y\n");
+        let system = format!("  chip:ld1: load x ← ext → x : {{t:6}} ELEM ^\n  chip:ld2: load m ← ext → m : {{t:6}} i32 ^\n  chip:e1: convert m[t] → c : {{t:6}} ELEM ^  after(chip:ld2)
+  chip:e2: log c[t] → l : {{t:6}} ELEM ^  after(chip:e1)\n  chip:e3: add x[t], l[t] → b : {{t:6}} ELEM ^  after(chip:ld1, chip:e2)\n  chip:e4: {last}  after({after}, chip:ld1)\n  return y\n");
         let mask = format!("input m %1:{dtype}[6]&1 at [0]");
         word(&said("f32", 1, &system, &[&[X, &mask], run, &[END]].concat())).into()
     }
@@ -333,7 +333,7 @@ mod tests {
     fn a_value_instead_of_its_square(dtype: &str, entry: &str) -> String {
         let name = if entry.is_empty() { "m" } else { "m@0" };
         let load = if entry.is_empty() { "load m".into() } else { format!("load m[{entry}t]") };
-        let system = format!("  chip:ld1: {load} ← ext → {name} : {{t:6}} i32\n  chip:e1: convert {name}[t] → c : {{t:6}} f32  after(chip:ld1)\n  chip:e2: mul c[t], c[t] → y : {{t:6}} f32  after(chip:e1)\n  return y\n");
+        let system = format!("  chip:ld1: {load} ← ext → {name} : {{t:6}} i32 ^\n  chip:e1: convert {name}[t] → c : {{t:6}} f32 ^  after(chip:ld1)\n  chip:e2: mul c[t], c[t] → y : {{t:6}} f32 ^  after(chip:e1)\n  return y\n");
         word(&said("f32", 1, &system, &[&format!("input {name} %1:{dtype}[6]&1 at [0]"), COPY, END])).into()
     }
 
@@ -351,7 +351,7 @@ mod tests {
     /// The mask is `bool` on rank 0, and numbers on rank 1.
     #[test]
     fn a_mask_of_two_types() {
-        let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load m ← ext → m : {t:6} i32\n  chip:e1: convert m[t] → y : {t:6} f32  after(chip:ld1)\n  return y\n";
+        let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load m ← ext → m : {t:6} i32 ^\n  chip:e1: convert m[t] → y : {t:6} f32 ^  after(chip:ld1)\n  return y\n";
         let log = |r: usize, dtype: &str| (format!("rank{r}.log"), format!("moonlet log 1\ntorch 2.16.0\nrank {r} of 2\ninput m %1:{dtype}[6]&1 at [0]\naten::_to_copy(self=%1, dtype=?dtype) -> %9:float32[6]&9 @ f.py:1\n{END}\nfinished\n"));
         let said = follow(&moonlet::System::parse("f", system).unwrap(), &[log(0, "bool"), log(1, "int64")], &moonlet::ops::known()).unwrap();
         assert!(matches!(said, Answer::Unclear(_)), "{said:?}");
@@ -366,9 +366,9 @@ mod tests {
 
     /// One device that computes `y` from `x`, and the lines of the run between the input and the result.
     fn alone(elem: &str, lines: &[&str], run: &[&str]) -> String {
-        let mut text = "  chip:ld1: load x ← ext → x : {t:6} ELEM\n".to_string();
+        let mut text = "  chip:ld1: load x ← ext → x : {t:6} ELEM ^\n".to_string();
         for (k, l) in lines.iter().enumerate() {
-            text += &format!("  chip:e{}: {l} ELEM  after({})\n", k + 1, if k == 0 { "chip:ld1".into() } else { format!("chip:e{k}") });
+            text += &format!("  chip:e{}: {l} ELEM ^  after({})\n", k + 1, if k == 0 { "chip:ld1".into() } else { format!("chip:e{k}") });
         }
         said(elem, 1, &(text + "  return y\n"), &[&[X], run, &[END]].concat())
     }
@@ -406,14 +406,14 @@ mod tests {
     #[test_case(&["neg(self=%0) -> %3:T[6]&3", "relu(self=%3) -> %4:T[6]&4", "add(self=%0, other=%4, alpha=1) -> %5:T[6]&5"], "-3.4028234663852886e38" => "looks equal"; "the same beside the smallest number")]
     #[test_case(&["sigmoid(self=%0) -> %5:T[6]&5"], "-3.4028234663852886e38" => "unclear"; "another function beside the smallest number")]
     fn beside_a_mask(run: &[&str], hides: &str) -> String {
-        let system = format!("  chip:ld1: load x ← ext → x : {{t:6}} ELEM
-  chip:e1: clamp_min x[t] by=0 → a : {{t:6}} ELEM  after(chip:ld1)
-  chip:e2: position axis=t → p : {{t:6}} i32
-  chip:e3: clamp_max p[t] by=1 → q : {{t:6}} i32  after(chip:e2)
-  chip:e4: convert q[t] → r : {{t:6}} ELEM  after(chip:e3)
-  chip:e5: offset r[t] by=-1 → s : {{t:6}} ELEM  after(chip:e4)
-  chip:e6: scale s[t] by={} → u : {{t:6}} ELEM  after(chip:e5)
-  chip:e7: add a[t], u[t] → y : {{t:6}} ELEM  after(chip:e1, chip:e6)
+        let system = format!("  chip:ld1: load x ← ext → x : {{t:6}} ELEM ^
+  chip:e1: clamp_min x[t] by=0 → a : {{t:6}} ELEM ^  after(chip:ld1)
+  chip:e2: position axis=t → p : {{t:6}} i32 ^
+  chip:e3: clamp_max p[t] by=1 → q : {{t:6}} i32 ^  after(chip:e2)
+  chip:e4: convert q[t] → r : {{t:6}} ELEM ^  after(chip:e3)
+  chip:e5: offset r[t] by=-1 → s : {{t:6}} ELEM ^  after(chip:e4)
+  chip:e6: scale s[t] by={} → u : {{t:6}} ELEM ^  after(chip:e5)
+  chip:e7: add a[t], u[t] → y : {{t:6}} ELEM ^  after(chip:e1, chip:e6)
   return y
 ", hides.trim_start_matches('-'));
         let fill = format!("masked_fill(self=%12, mask=%11, value={hides}) -> %13:T[6]&13");
@@ -445,8 +445,8 @@ mod tests {
     #[test_case("dim=-2, index=-1" => "looks equal"; "counted from the end")]
     #[test_case("dim=0, index=0" => "different"; "the first one")]
     fn the_gradient_of_a_row(at: &str) -> String {
-        let system = "  chip:ld1: load g ← ext → g : {h:3} ELEM\n  chip:ld2: load w ← ext → w : {r:2, h:3} ELEM\n  chip:e1: select w[r, h] axis=r index=1 → a : {h:3} ELEM  after(chip:ld2)
-  chip:e2: matmul g[h], a[h] contract=h → y : {} ELEM  after(chip:ld1, chip:e1)\n  return y\n";
+        let system = "  chip:ld1: load g ← ext → g : {h:3} ELEM ^\n  chip:ld2: load w ← ext → w : {r:2, h:3} ELEM ^\n  chip:e1: select w[r, h] axis=r index=1 → a : {h:3} ELEM ^  after(chip:ld2)
+  chip:e2: matmul g[h], a[h] contract=h → y : {} ELEM ^  after(chip:ld1, chip:e1)\n  return y\n";
         let back = format!("select_backward(grad_output=%0, input_sizes=[2, 3], {at}) -> %3:T[2,3]&3");
         word(&said("f32", 1, system, &["input g %0:T[3]&0 at [0]", "input w %1:T[2,3]&1 at [0,0]", &back, "mul(self=%3, other=%1) -> %4:T[2,3]&4", "sum(self=%4, dtype=none) -> %9:T[]&9", END])).into()
     }
@@ -457,8 +457,8 @@ mod tests {
     #[test_case("argmin(self=%4, dim=1, keepdim=false) -> %9:int64[2]&9" => "different"; "the smallest")]
     #[test_case("argmax(self=%0, dim=1, keepdim=false) -> %9:int64[2]&9" => "different"; "without the size")]
     fn where_the_largest_is(last: &str) -> String {
-        let system = "  chip:ld1: load x ← ext → x : {t:2, h:4} ELEM\n  chip:e1: mul x[t, h], x[t, h] → a : {t:2, h:4} ELEM  after(chip:ld1)\n  chip:e2: sqrt a[t, h] → b : {t:2, h:4} ELEM  after(chip:e1)
-  chip:e3: topk b[t, h] over=h k=best:1 → v : {t:2, best:1} ELEM, id : {t:2, best:1} i32  after(chip:e2)\n  chip:e4: select id[t, best] axis=best index=0 → y : {t:2} i32  after(chip:e3)\n  return y\n";
+        let system = "  chip:ld1: load x ← ext → x : {t:2, h:4} ELEM ^\n  chip:e1: mul x[t, h], x[t, h] → a : {t:2, h:4} ELEM ^  after(chip:ld1)\n  chip:e2: sqrt a[t, h] → b : {t:2, h:4} ELEM ^  after(chip:e1)
+  chip:e3: topk b[t, h] over=h k=best:1 → v : {t:2, best:1} ELEM ^, id : {t:2, best:1} i32 ^  after(chip:e2)\n  chip:e4: select id[t, best] axis=best index=0 → y : {t:2} i32 ^  after(chip:e3)\n  return y\n";
         word(&said("f32", 1, system, &["input x %0:T[2,4]&0 at [0,0]", "abs(self=%0) -> %4:T[2,4]&4", "neg(self=%4) -> %3:T[2,4]&3", last, END])).into()
     }
 
@@ -466,7 +466,7 @@ mod tests {
     #[test_case("abs(self=%3) -> %4:T[]&4", "mul(self=%3, other=%4) -> %9:T[]&9" => "different"; "x · |x| for x · x")]
     #[test_case("abs(self=%3) -> %4:T[]&4", "mul(self=%4, other=%4) -> %9:T[]&9" => "looks equal"; "|x| · |x|")]
     fn the_square_of_the_largest(abs: &str, last: &str) -> String {
-        let system = "  chip:ld1: load x ← ext → x : {t:64} ELEM\n  chip:e1: amax x[t] over=t → a : {} ELEM  after(chip:ld1)\n  chip:e2: mul a[], a[] → y : {} ELEM  after(chip:e1)\n  return y\n";
+        let system = "  chip:ld1: load x ← ext → x : {t:64} ELEM ^\n  chip:e1: amax x[t] over=t → a : {} ELEM ^  after(chip:ld1)\n  chip:e2: mul a[], a[] → y : {} ELEM ^  after(chip:e1)\n  return y\n";
         word(&said("f32", 1, system, &["input x %0:T[64]&0 at [0]", "amax(self=%0, dim=[0], keepdim=false) -> %3:T[]&3", abs, last, END])).into()
     }
 
@@ -514,7 +514,7 @@ mod tests {
     #[test_case(&[END, KILLED] => "unclear"; "how the run ended")]
     #[test_case(&[] => "unclear"; "no result")]
     fn what_else_is_not_known(end: &[&str]) -> String {
-        let system = "  chip:ld1: load x ← ext → x : {t:6} ELEM\n  chip:e1: silu x[t] → y : {t:6} ELEM  after(chip:ld1)\n  return y\n";
+        let system = "  chip:ld1: load x ← ext → x : {t:6} ELEM ^\n  chip:e1: silu x[t] → y : {t:6} ELEM ^  after(chip:ld1)\n  return y\n";
         word(&said("f32", 1, system, &[&[X, "silu(self=%0) -> %6:T[6]&6"][..], &AGAIN, end].concat())).into()
     }
 
@@ -539,14 +539,14 @@ mod tests {
     #[test_case(&[X, "input w %1:T[6]&1 at [0]", ABS, END] => "different"; "both inputs")]
     #[test_case(&[X, ABS, END] => "unclear"; "only one")]
     fn inputs(run: &[&str]) -> String {
-        word(&said("f32", 1, "  chip:ld1: load x ← ext → x : {t:6} ELEM\n  chip:ld2: load w ← ext → w : {t:6} ELEM\n  chip:e1: maximum x[t], w[t] → y : {t:6} ELEM  after(chip:ld1, chip:ld2)\n  return y\n", run)).into()
+        word(&said("f32", 1, "  chip:ld1: load x ← ext → x : {t:6} ELEM ^\n  chip:ld2: load w ← ext → w : {t:6} ELEM ^\n  chip:e1: maximum x[t], w[t] → y : {t:6} ELEM ^  after(chip:ld1, chip:ld2)\n  return y\n", run)).into()
     }
 
     /// A product of n × n × n steps.
     #[test_case(8 => "different"; "small")]
     #[test_case(300 => "unclear"; "more than what is computed")]
     fn the_limit(n: usize) -> String {
-        let system = format!("  chip:ld1: load x ← ext → x : {{a:{n}, b:{n}}} ELEM\n  chip:ld2: load w ← ext → w : {{b:{n}, c:{n}}} ELEM\n  chip:e1: matmul x[a, b], w[b, c] contract=b → y : {{a:{n}, c:{n}}} ELEM  after(chip:ld1, chip:ld2)\n  return y\n");
+        let system = format!("  chip:ld1: load x ← ext → x : {{a:{n}, b:{n}}} ELEM ^\n  chip:ld2: load w ← ext → w : {{b:{n}, c:{n}}} ELEM ^\n  chip:e1: matmul x[a, b], w[b, c] contract=b → y : {{a:{n}, c:{n}}} ELEM ^  after(chip:ld1, chip:ld2)\n  return y\n");
         let run = ["input x %0:T[N,N]&0 at [0,0]", "input w %1:T[N,N]&1 at [0,0]", "abs(self=%0) -> %3:T[N,N]&3", "mm(self=%3, mat2=%1) -> %9:T[N,N]&9", END].map(|l| l.replace('N', &n.to_string()));
         word(&said("f32", 1, &system, &run.each_ref().map(|l| l.as_str()))).into()
     }
@@ -555,7 +555,7 @@ mod tests {
     #[test_case(8 => "different"; "other cells")]
     #[test_case(300 => "unclear"; "more than what is computed")]
     fn another_product(n: usize) -> String {
-        let system = format!("  chip:ld1: load x ← ext → x : {{a:{n}, b:{n}}} ELEM\n  chip:ld2: load w ← ext → w : {{b:{n}, c:{n}}} ELEM\n  chip:e1: matmul x[a, b], w[b, c] contract=b → y : {{a:{n}, c:{n}}} ELEM  after(chip:ld1, chip:ld2)\n  return y\n");
+        let system = format!("  chip:ld1: load x ← ext → x : {{a:{n}, b:{n}}} ELEM ^\n  chip:ld2: load w ← ext → w : {{b:{n}, c:{n}}} ELEM ^\n  chip:e1: matmul x[a, b], w[b, c] contract=b → y : {{a:{n}, c:{n}}} ELEM ^  after(chip:ld1, chip:ld2)\n  return y\n");
         let run = ["input x %0:T[N,N]&0 at [0,0]", "input w %1:T[N,N]&1 at [0,0]", "mm(self=%1, mat2=%0) -> %9:T[N,N]&9", END].map(|l| l.replace('N', &n.to_string()));
         word(&said("f32", 1, &system, &run.each_ref().map(|l| l.as_str()))).into()
     }
@@ -564,7 +564,7 @@ mod tests {
     #[test_case("%3", "%4" => "looks equal"; "the same")]
     #[test_case("%4", "%3" => "different"; "each with the weight of the other")]
     fn a_product_by_hand(first: &str, second: &str) -> String {
-        let system = "  chip:ld1: load x ← ext → x : {a:3, b:2} ELEM\n  chip:ld2: load w ← ext → w : {b:2} ELEM\n  chip:e1: matmul x[a, b], w[b] contract=b → y : {a:3} ELEM  after(chip:ld1, chip:ld2)\n  return y\n";
+        let system = "  chip:ld1: load x ← ext → x : {a:3, b:2} ELEM ^\n  chip:ld2: load w ← ext → w : {b:2} ELEM ^\n  chip:e1: matmul x[a, b], w[b] contract=b → y : {a:3} ELEM ^  after(chip:ld1, chip:ld2)\n  return y\n";
         let run = [
             "input x %0:T[3,2]&0 at [0,0]", "input w %1:T[2]&1 at [0]", "select(self=%0, dim=1, index=0) -> %3:T[3]&0", "select(self=%0, dim=1, index=1) -> %4:T[3]&0",
             "select(self=%1, dim=0, index=0) -> %5:T[]&1", "select(self=%1, dim=0, index=1) -> %6:T[]&1", &format!("mul(self={first}, other=%5) -> %7:T[3]&7"),
@@ -576,8 +576,8 @@ mod tests {
     /// With inputs of one size, `x² + 16` is larger than w · 0.5 in every cell.
     #[test]
     fn inputs_of_other_sizes() {
-        let system = "  chip:ld1: load x ← ext → x : {t:6} ELEM\n  chip:ld2: load w ← ext → w : {t:6} ELEM\n  chip:e1: mul x[t], x[t] → a : {t:6} ELEM  after(chip:ld1)\n  chip:e2: offset a[t] by=16 → b : {t:6} ELEM  after(chip:e1)
-  chip:e3: maximum b[t], w[t] → y : {t:6} ELEM  after(chip:e2, chip:ld2)\n  return y\n";
+        let system = "  chip:ld1: load x ← ext → x : {t:6} ELEM ^\n  chip:ld2: load w ← ext → w : {t:6} ELEM ^\n  chip:e1: mul x[t], x[t] → a : {t:6} ELEM ^  after(chip:ld1)\n  chip:e2: offset a[t] by=16 → b : {t:6} ELEM ^  after(chip:e1)
+  chip:e3: maximum b[t], w[t] → y : {t:6} ELEM ^  after(chip:e2, chip:ld2)\n  return y\n";
         let said = said("f32", 1, system, &[X, "input w %1:T[6]&1 at [0]", "mul(self=%0, other=%0) -> %3:T[6]&3", "add(self=%3, other=16, alpha=1) -> %4:T[6]&4", "abs(self=%4) -> %9:T[6]&9", END]);
         assert!(said.starts_with("different: cell [") && said.contains("some are large and others small"), "{said}");
     }
@@ -602,9 +602,9 @@ mod tests {
     #[test_case(&["slice(self=%3, dim=0, start=0, end=2, step=1) -> %4:T[2]&3", "fill_(self=!%4, value=0.5) -> %4"] => "different"; "a number")]
     #[test_case(&["unfold(self=%3, dimension=0, size=2, step=5) -> %4:T[1,2]&3", "mul_(self=!%4, other=2) -> %4"] => "unclear"; "cells that are not known")]
     fn a_part_that_is_written(run: &[&str]) -> String {
-        let system = "  chip:ld1: load x ← ext → x : {t:6} ELEM\n  chip:p1: position axis=t → p : {t:6} i32\n  chip:e1: clamp_max p[t] by=2 → q : {t:6} i32  after(chip:p1)\n  chip:e2: scale q[t] by=-1 → m : {t:6} i32  after(chip:e1)
-  chip:e3: offset m[t] by=2 → k : {t:6} i32  after(chip:e2)\n  chip:e4: clamp_max k[t] by=1 → o : {t:6} i32  after(chip:e3)\n  chip:e5: offset o[t] by=1 → f : {t:6} i32  after(chip:e4)\n  chip:e6: convert f[t] → g : {t:6} ELEM  after(chip:e5)
-  chip:e7: mul x[t], g[t] → y : {t:6} ELEM  after(chip:ld1, chip:e6)\n  return y\n";
+        let system = "  chip:ld1: load x ← ext → x : {t:6} ELEM ^\n  chip:p1: position axis=t → p : {t:6} i32 ^\n  chip:e1: clamp_max p[t] by=2 → q : {t:6} i32 ^  after(chip:p1)\n  chip:e2: scale q[t] by=-1 → m : {t:6} i32 ^  after(chip:e1)
+  chip:e3: offset m[t] by=2 → k : {t:6} i32 ^  after(chip:e2)\n  chip:e4: clamp_max k[t] by=1 → o : {t:6} i32 ^  after(chip:e3)\n  chip:e5: offset o[t] by=1 → f : {t:6} i32 ^  after(chip:e4)\n  chip:e6: convert f[t] → g : {t:6} ELEM ^  after(chip:e5)
+  chip:e7: mul x[t], g[t] → y : {t:6} ELEM ^  after(chip:ld1, chip:e6)\n  return y\n";
         word(&said("f32", 1, system, &[&[X, "clone(self=%0, memory_format=none) -> %3:T[6]&3"][..], run, &["clone(self=%3, memory_format=none) -> %9:T[6]&9", END]].concat())).into()
     }
 

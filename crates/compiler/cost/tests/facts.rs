@@ -62,10 +62,10 @@ fn rounds_of_a_loop_over_pieces() {
     let text = system(&["level chip device", "level node = chip × 2  nvswitch bw=900"], &[
         "chip:ld1: load x ← ext → x : {t:4, h:6} f64 ^",
         "chip:lp1: loop i:2 → y : {t:4, h:6} f64 ^  after(chip:ld1)",
-        "  chip:lp2: loop j:3 → z : {t:4/i, h:6} f64 ^chip",
-        "    chip:e1: silu x[t/i, h/j] → a : {t:4/i, h:6/j} f64 ^chip",
+        "  chip:lp2: loop j:3 → z : {t:4/i, h:6} f64 ^",
+        "    chip:e1: silu x[t/i, h/j] → a : {t:4/i, h:6/j} f64 ^",
         "    yield a",
-        "  chip:e2: silu z[t/i, h] → b : {t:4/i, h:6} f64 ^chip  after(chip:lp2)",
+        "  chip:e2: silu z[t/i, h] → b : {t:4/i, h:6} f64 ^  after(chip:lp2)",
         "  yield b",
         "chip:e3: silu y[t, h] → c : {t:4, h:6} f64 ^  after(chip:lp1)",
         "return c",
@@ -197,11 +197,11 @@ fn owner_and_send() {
     let t = system(
         &BIG,
         &[
-            "chip:ld1: load x ← ext → x : {tok:4, hidden:8/chip} f64 ^node @node:0",
-            "chip:ld2: load W ← ext → W : {hidden:8/chip, ffn:4} f64 ^node @node:0",
-            "chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:4, ffn:4} f64 ^node +chip @node:0  after(chip:ld1, chip:ld2)",
-            "nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1 2 3 4 5 6 7] → y : {tok:4, ffn:4} f64 ^ @node:0  after(chip:m1)",
-            "ib:sd1: send y group=node from=0 to=1 → y.to1 : {tok:4, ffn:4} f64 ^ @node:1  after(nvswitch:ar1)",
+            "chip:ld1: load x ← ext → x : {tok:4, hidden:8/chip} f64 @node:0",
+            "chip:ld2: load W ← ext → W : {hidden:8/chip, ffn:4} f64 @node:0",
+            "chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:4, ffn:4} f64 +chip @node:0  after(chip:ld1, chip:ld2)",
+            "nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1 2 3 4 5 6 7] → y : {tok:4, ffn:4} f64 ^chip @node:0  after(chip:m1)",
+            "ib:sd1: send y group=node from=0 to=1 → y.to1 : {tok:4, ffn:4} f64 ^chip @node:1  after(nvswitch:ar1)",
             "return y.to1",
         ],
     );
@@ -241,7 +241,7 @@ fn missing_bw_stays_missing() {
 fn stops_with_a_reason() {
     let uneven = NODE_CHIP.replace("  level pod = node × 2  ib bw=50\n", "  level pod = node × 2  ib bw=50\n  level node[1] = chip × 4  nvswitch bw=900\n");
     assert!(try_facts(&uneven).unwrap_err().to_string().contains("groups differ in size"));
-    let wrong = NODE_CHIP.replace("y : {tok:8, ffn:16} bf16 ^", "y : {tok:8, ffn:16/node} bf16");
+    let wrong = NODE_CHIP.replace("y : {tok:8, ffn:16} bf16 ^", "y : {tok:8, ffn:16/node} bf16 ^chip");
     assert!(try_facts(&wrong).unwrap_err().to_string().contains("violation"));
 }
 
@@ -289,7 +289,7 @@ fn rings_of_a_grid() {
         &[
             "core:ld1: load x ← ext → x : {tok:4, h:8/core} f64 ^row",
             "core:ld2: load W ← ext → W : {h:8/core, o:4} f64 ^row",
-            "core:m1: matmul x[tok, h/core], W[h/core, o] contract=h → y.p : {tok:4, o:4} f64 +core ^row  after(core:ld1, core:ld2)",
+            "core:m1: matmul x[tok, h/core], W[h/core, o] contract=h → y.p : {tok:4, o:4} f64 ^row +core  after(core:ld1, core:ld2)",
             "wire:ar1: all_reduce y.p group=core op=sum order=[0 1 2 3] → y : {tok:4, o:4} f64 ^  after(core:m1)",
             "return y",
         ],

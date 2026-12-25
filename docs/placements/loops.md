@@ -15,7 +15,7 @@ So for executables of a model that returns something for each token, compile it 
 The layers have to be on the same devices. A placement that divides them over nodes gives one loop per node, with a `send` between them:
 
 ```text
-chip:lp2: loop l:1..2 carry x@l=residual2@0.to1 → residual2@2 : {tok:4, hidden:16} f32 ^ @node:1  after(ib:sd1@0, chip:ld3, chip:ld4)
+chip:lp2: loop l:1..2 carry x@l=residual2@0.to1 → residual2@2 : {tok:4, hidden:16} f32 ^chip @node:1  after(ib:sd1@0, chip:ld3, chip:ld4)
 ```
 
 Each round loads its own weights: `load w[layer:4=l, h]` reads layer `l` of the file `w.npy`. The files are the same with and without `--loops`. Written out again, which `moonlet split` does first, these are the same lines as without the option. Layers are written one by one, with a warning that says why, if a layer gives back what it gets, or if two `repeat`s read the same stack of weights.

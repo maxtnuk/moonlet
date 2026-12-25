@@ -246,7 +246,7 @@ mod tests {
     /// If a piece can be either half of a table, two of them can be the whole table.
     #[test]
     fn halves_with_the_same_cells() {
-        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {h:4} f32\n  return x\n";
+        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {h:4} f32 ^\n  return x\n";
         let program = Program::of(&moonlet::System::parse("s", system).unwrap(), &moonlet::ops::known()).unwrap();
         let half = |k: usize| Piece { of: 0, dims: vec![vec![Digit::new("h", 1, 2)]], fixed: [(Digit::new("h", 2, 2), k)].into(), sums: vec![] };
         let sure = |parts: &[Vec<Piece>]| program.joined(parts, |p| Some(p.clone()), 0).map_err(|e| e.0);
@@ -263,8 +263,8 @@ mod tests {
     #[test_case("split_with_sizes(self=%0, split_sizes=[4, 2], dim=0) -> [%3:float32[4,3]&0, %2:float32[2,3]&0]", "cat(tensors=[%4, %2], dim=0)" => "different"; "other rows")]
     #[test_case("slice(self=%0, dim=0, start=1, end=6, step=1) -> %5:float32[5,3]&0 @ f.py:1\naten::slice(self=%5, dim=0, start=1, end=5, step=1) -> %3:float32[4,3]&0 @ f.py:1\naten::slice(self=%0, dim=0, start=0, end=2, step=1) -> %2:float32[2,3]&0", "cat(tensors=[%4, %2], dim=0)" => "looks equal"; "rows that are taken in two steps")]
     fn rows_that_are_cut_and_joined(cut: &str, join: &str) -> &'static str {
-        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:6, h:3} f32\n  chip:e1: cut x[t, h] t→a:2 from=0 → u : {a:2, h:3} f32  after(chip:ld1)
-  chip:e2: cut x[t, h] t→b:4 from=2 → v : {b:4, h:3} f32  after(chip:ld1)\n  chip:e3: silu v[b, h] → s : {b:4, h:3} f32  after(chip:e2)\n  chip:e4: join s[b, h], u[a, h] b,a→r → y : {r:6, h:3} f32  after(chip:e1, chip:e3)\n  return y\n";
+        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:6, h:3} f32 ^\n  chip:e1: cut x[t, h] t→a:2 from=0 → u : {a:2, h:3} f32 ^  after(chip:ld1)
+  chip:e2: cut x[t, h] t→b:4 from=2 → v : {b:4, h:3} f32 ^  after(chip:ld1)\n  chip:e3: silu v[b, h] → s : {b:4, h:3} f32 ^  after(chip:e2)\n  chip:e4: join s[b, h], u[a, h] b,a→r → y : {r:6, h:3} f32 ^  after(chip:e1, chip:e3)\n  return y\n";
         let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[6,3]&0 at [0,0]\naten::{cut} @ f.py:1\naten::silu(self=%3) -> %4:float32[4,3]&4 @ f.py:2\naten::{join} -> %9:float32[6,3]&9 @ f.py:3\nresult %9 @ f.py:4\nfinished\n");
         ["matches", "different", "looks equal", "unclear"].into_iter().find(|w| said(system, &[("r".into(), log.clone())]).starts_with(w)).expect("an answer")
     }

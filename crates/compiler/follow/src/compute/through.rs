@@ -132,9 +132,9 @@ mod tests {
 
     /// What is said of a run on one device. `%0` is x, `%1` is w, and `%9` the result.
     fn said(elem: &str, lines: &[&str], run: &[&str]) -> &'static str {
-        let lines: String = lines.iter().enumerate().map(|(k, l)| format!("  chip:e{k}: {l} {elem}  after(chip:{})\n", if k == 0 { "ld1, chip:ld2".into() } else { format!("e{}", k - 1) })).collect();
+        let lines: String = lines.iter().enumerate().map(|(k, l)| format!("  chip:e{k}: {l} {elem} ^  after(chip:{})\n", if k == 0 { "ld1, chip:ld2".into() } else { format!("e{}", k - 1) })).collect();
         let head = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n";
-        let system = format!("{head}  chip:ld1: load x ← ext → x : {{t:6}} {elem}\n  chip:ld2: load w ← ext → w : {{t:6}} {elem}\n{lines}  return y\n");
+        let system = format!("{head}  chip:ld1: load x ← ext → x : {{t:6}} {elem} ^\n  chip:ld2: load w ← ext → w : {{t:6}} {elem} ^\n{lines}  return y\n");
         let dtype = if elem == "bf16" { "bfloat16" } else { "float32" };
         let made: String = run.iter().map(|l| format!("aten::{l} @ f.py:1\n")).collect();
         let of = if made.contains("-> %9:T[]") { "" } else { "6" };

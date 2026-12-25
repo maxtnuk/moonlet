@@ -149,7 +149,7 @@ program
   chip:e6: silu o[h] → b : {{h:4}} f64 @chip:1  after(chip:ld2)
   chip:lp1: loop i:2{ahead} → y : {{t:4, h:4}} f64 ^, z : {{t:4, h:4/chip}} f64  after(chip:ld1)
     chip:e1: silu x[t/i, h/chip] → p : {{t:4/i, h:4/chip}} f64
-    nvswitch:ag1: all_gather p group=chip axis=h order=[0 1] → q : {{t:4/i, h:4}} f64 ^chip  after(chip:e1)
+    nvswitch:ag1: all_gather p group=chip axis=h order=[0 1] → q : {{t:4/i, h:4}} f64 ^  after(chip:e1)
     chip:e2: silu p[t/i, h/chip] → r : {{t:4/i, h:4/chip}} f64  after(chip:e1)
     yield q, r
   chip:e4: silu y[t, h] → w : {{t:4, h:4}} f64 ^  after(chip:lp1)

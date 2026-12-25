@@ -40,7 +40,7 @@ fn unknown_instructions(line: &str, why: &str) {
 #[test_case("e2: rmsnorm_apply x[tok, hidden/chip], s[tok] over=hidden → xn : {tok:4, hidden:16/chip} f64", "missing field eps= (before ' → xn : {"; "no eps after the axis")]
 #[test_case("e2: rmsnorm_apply x[tok, hidden/chip], s[tok] over=hidden n=16 eps=1e-5 → xn : {tok:4, hidden:16/chip} f64", "rmsnorm_apply has no n=; remove n=16"; "the n= of older texts")]
 #[test_case("e2: rmsnorm_apply x[tok, hidden/chip], s[tok] over=hidden n=16 → xn : {tok:4, hidden:16/chip} f64", "missing field eps= (before ' n=16"; "another field in the place of eps")]
-#[test_case("sd1: send x group=pod·node from=0 to=1·0 → x.to2 : {tok:4} f64 ^ @pod:1 @node:0", "different lengths (2, 1, 2)"; "coordinates of different lengths")]
+#[test_case("sd1: send x group=pod·node from=0 to=1·0 → x.to2 : {tok:4} f64 ^chip @pod:1 @node:0", "different lengths (2, 1, 2)"; "coordinates of different lengths")]
 #[test_case("ld1: load x → x : {tok:8} f64 ^", "expected ' ← ext'"; "load without ext")]
 fn fields(line: &str, why: &str) {
     unreadable(line, why);
@@ -95,7 +95,8 @@ fn range_conditions(line: &str, why: &str) {
 #[test_case("ld1: load x ← ext → x : {tok:8/chip⟨4⟩} f64", "chip⟨4⟩ is not a name for a digit of chip\n    help: write chip.a for the outermost digit"; "a digit with its count")]
 #[test_case("ld1: load x ← ext → x : {tok:08} f64", "expected a number"; "a size with a zero in front")]
 #[test_case("ld1: load x ← ext → x : {tok:99999999999999999999999} f64", "too large"; "a size that is too large")]
-#[test_case("ld1: load x ← ext → x : {tok:8} f64 ^ +chip", "expected end of line"; "whole and partial")]
+#[test_case("ld1: load x ← ext → x : {tok:8} f64 ^ ^chip", "expected end of line"; "all levels and one of them")]
+#[test_case("ld1: load x ← ext → x : {tok:8} f64 ^chip ^", "expected level name"; "one level and all of them")]
 #[test_case("ld1: load x ← ext → x : {tok:8} f64 +", "expected level name"; "plus without a level")]
 #[test_case("ld1: load x ← ext → x : {tok:8} f64 *chip", "expected end of line"; "an unknown mark")]
 #[test_case("ld1: load x ← ext → x : {tok:8} f64 @node", "expected ':'"; "an owner without a number")]

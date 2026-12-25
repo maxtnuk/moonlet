@@ -422,6 +422,7 @@ mod tests {
 
     /// `y = x @ w` over four ranks, whose pieces of `hidden` have the numbers of `split`.
     fn system(split: &str) -> String {
+        let same = if split == "chip" { " ^node" } else { "" };
         format!("\
 topology
   level chip device
@@ -429,8 +430,8 @@ topology
   level rack = node × 2  ib bw=50
 
 program
-  chip:ld1: load x ← ext → x : {{tok:4, hidden:8/{split}}} f32
-  chip:ld2: load w ← ext → w : {{hidden:8/{split}, ffn:3}} f32
+  chip:ld1: load x ← ext → x : {{tok:4, hidden:8/{split}}} f32{same}
+  chip:ld2: load w ← ext → w : {{hidden:8/{split}, ffn:3}} f32{same}
   chip:m1: matmul x[tok, hidden/{split}], w[hidden/{split}, ffn] contract=hidden → y.p : {{tok:4, ffn:3}} f32 +node +chip  after(chip:ld1, chip:ld2)
   nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y.c1 : {{tok:4, ffn:3}} f32 +node ^chip  after(chip:m1)
   ib:ar2: all_reduce y.c1 group=node op=sum order=[0 1] → y : {{tok:4, ffn:3}} f32 ^  after(nvswitch:ar1)
@@ -687,7 +688,7 @@ program
     #[test_case("s:c g:c b:n" => "different".to_string(); "the nodes in another order")]
     #[test_case("s:c g:c g:n r:c" => "different".to_string(); "and added again")]
     fn a_scattered_sum_before_a_gather(run: &str) -> String {
-        let one = system("chip").replace("hidden:8", "hidden:4").replace("tok:4", "tok:8/node").replace("[tok,", "[tok/node,").replace(" +node +chip", " +chip").replace(" +node ^chip", " ^chip").replace("y.c1", "y.s")
+        let one = system("chip").replace("hidden:8", "hidden:4").replace("tok:4", "tok:8/node").replace("[tok,", "[tok/node,").replace(" +node +chip", " +chip").replace(" +node ^chip", " ^chip").replace("y.c1", "y.s").replace("{tok:8/node, hidden:4/chip} f32 ^node", "{tok:8/node, hidden:4/chip} f32")
             .replace("ib:ar2: all_reduce y.s group=node op=sum order=[0 1] → y : {tok:8/node, ffn:3}", "ib:ag2: all_gather y.s group=node axis=tok order=[0 1] → y : {tok:8, ffn:3}");
         let log = |r: usize| first(r, r % 2, "").replacen("at [0,", &format!("at [{},", 4 * (r / 2)), 1) + &steps(r, run, 4);
         let said = answer(&one, log);
@@ -703,7 +704,7 @@ program
 
     /// The same with four chips in a node, and one step.
     fn flat() -> String {
-        let system = system("chip").replace("  level node = chip × 2  nvswitch bw=900\n  level rack = node × 2  ib bw=50\n", "  level node = chip × 4  nvswitch bw=900\n").replace(" +node +chip", " +chip");
+        let system = system("chip").replace("  level node = chip × 2  nvswitch bw=900\n  level rack = node × 2  ib bw=50\n", "  level node = chip × 4  nvswitch bw=900\n").replace(" +node +chip", " +chip").replace(" ^node", "");
         let start = system.split_once("  nvswitch:ar1").unwrap().0;
         format!("{start}  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1 2 3] → y : {{tok:4, ffn:3}} f32 ^  after(chip:m1)\n  return y\n")
     }

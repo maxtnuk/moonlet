@@ -54,7 +54,7 @@ impl V {
             "h" => format!("h:64{}", self.digits(0, self.split)),
             _ => format!("o:10{}", self.digits(1, false)),
         }).collect();
-        let same = if self.split { "" } else if self.rounds.iter().all(Vec::is_empty) { " ^" } else { " ^core" };
+        let same = if self.split { "" } else { " ^" };
         format!("{{{}}} f32{same}{}", axes.join(", "), MEMORIES[self.memory])
     }
     fn digits(&self, axis: usize, split: bool) -> String {
@@ -464,16 +464,16 @@ fn dram(program: &str) -> u64 {
 fn what_a_loop_over_pieces_needs() {
     let ld = "  core:ld1: load a ← ext → a : {h:64} f32 ^\n";
     let line = |body: &str| format!("{ld}  core:lp1: loop i:2 → r : {{h:64}} f32 ^  after(core:ld1)\n{body}");
-    let e1 = "    core:e1: silu a[h/i] → p : {h:64/i} f32 ^core\n";
+    let e1 = "    core:e1: silu a[h/i] → p : {h:64/i} f32 ^\n";
     let halves = |text: &str| right(&format!("{TOP}{text}"))["dram"] / 256;
     // a, the place of r, the half of a that is read, and p
     assert_eq!(halves(&line(&format!("{e1}    yield p\n  return r\n"))), 6);
     // p is still there at the end of the round, together with q and s
-    let more = "    core:e2: silu p[h/i] → q : {h:64/i} f32 ^core  after(core:e1)\n    core:e3: silu q[h/i] → s : {h:64/i} f32 ^core  after(core:e2)\n";
+    let more = "    core:e2: silu p[h/i] → q : {h:64/i} f32 ^  after(core:e1)\n    core:e3: silu q[h/i] → s : {h:64/i} f32 ^  after(core:e2)\n";
     assert_eq!(halves(&line(&format!("{e1}{more}    yield p\n  return r\n"))), 7);
     assert_eq!(halves(&line(&format!("{e1}{more}    yield s\n  return r\n"))), 6);
     // a carried value is there until it is read, and the next one until the end of the round
-    let scan = format!("{ld}  core:lp1: loop i:2 carry s=a → t : {{h:64}} f32 ^, r : {{h:64}} f32 ^  after(core:ld1)\n    core:e1: silu s[h] → u : {{h:64}} f32 ^\n    core:e2: silu u[h] → v : {{h:64}} f32 ^  after(core:e1)\n    core:e3: mul a[h/i], a[h/i] → p : {{h:64/i}} f32 ^core\n    yield v, p\n  return r\n");
+    let scan = format!("{ld}  core:lp1: loop i:2 carry s=a → t : {{h:64}} f32 ^, r : {{h:64}} f32 ^  after(core:ld1)\n    core:e1: silu s[h] → u : {{h:64}} f32 ^\n    core:e2: silu u[h] → v : {{h:64}} f32 ^  after(core:e1)\n    core:e3: mul a[h/i], a[h/i] → p : {{h:64/i}} f32 ^\n    yield v, p\n  return r\n");
     // a, r, v, the half of a twice, and p
     assert_eq!(halves(&scan), 9);
 }

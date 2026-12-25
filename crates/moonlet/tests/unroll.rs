@@ -73,11 +73,11 @@ fn layers_on_two_nodes() {
     assert!(!out.contains("@l") && !out.contains("loop") && !out.contains("chip:lp"), "{out}");
     assert_eq!(out.lines().count(), 2 + 1 + 4 * 7 + 1);
     for line in [
-        "chip:e1@0: mul x[tok, hidden], c[hidden] → n@0 : {tok:8, hidden:4} f64 ^ @node:0  after(chip:ld1, chip:ld2)",
-        "chip:e2@1: add r@0[tok, hidden], d@1[tok, hidden] → r@1 : {tok:8, hidden:4} f64 ^ @node:0  after(chip:e2@0, nvswitch:ar1@1)",
-        "ib:sd1@1: send r@1 group=node from=0 to=1 → r@1.to1 : {tok:8, hidden:4} f64 ^ @node:1  after(chip:e2@1)",
-        "chip:e1@2: mul r@1.to1[tok, hidden], c[hidden] → n@2 : {tok:8, hidden:4} f64 ^ @node:1  after(ib:sd1@1, chip:ld2)",
-        "chip:e2@3: add r@2[tok, hidden], d@3[tok, hidden] → y : {tok:8, hidden:4} f64 ^ @node:1  after(chip:e2@2, nvswitch:ar1@3)",
+        "chip:e1@0: mul x[tok, hidden], c[hidden] → n@0 : {tok:8, hidden:4} f64 ^chip @node:0  after(chip:ld1, chip:ld2)",
+        "chip:e2@1: add r@0[tok, hidden], d@1[tok, hidden] → r@1 : {tok:8, hidden:4} f64 ^chip @node:0  after(chip:e2@0, nvswitch:ar1@1)",
+        "ib:sd1@1: send r@1 group=node from=0 to=1 → r@1.to1 : {tok:8, hidden:4} f64 ^chip @node:1  after(chip:e2@1)",
+        "chip:e1@2: mul r@1.to1[tok, hidden], c[hidden] → n@2 : {tok:8, hidden:4} f64 ^chip @node:1  after(ib:sd1@1, chip:ld2)",
+        "chip:e2@3: add r@2[tok, hidden], d@3[tok, hidden] → y : {tok:8, hidden:4} f64 ^chip @node:1  after(chip:e2@2, nvswitch:ar1@3)",
     ] {
         assert!(out.contains(&format!("  {line}\n")), "{line}\n{out}");
     }

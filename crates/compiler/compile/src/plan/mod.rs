@@ -11,7 +11,7 @@ use crate::placement::LevelRef;
 use crate::plan::results::NEW;
 use crate::plan::shape::{Extent, Shape};
 use crate::plan::table::{AxisId, DigitId, FunctionId, LevelId, Table, ValueId};
-use moonlet::{dtype::Elem, Axis, Digit, Mark, MarkKind, Name, Part, Placement as Tail, ReduceGroup, Size, Split, Type, ValueName};
+use moonlet::{dtype::Elem, Axis, Digit, Name, Part, Placement as Tail, ReduceGroup, Size, Split, Type, ValueName};
 use moonlet_logical::Pos;
 use std::collections::BTreeMap;
 use std::fmt::{self, Display, Formatter};
@@ -277,14 +277,7 @@ impl Plan {
 
     fn type_of(&self, v: &ValueInfo) -> Type {
         let of: Vec<_> = v.axes.iter().map(|a| (&self.axes[*a], self.division(v, *a))).collect();
-        let used: Vec<DigitId> = of.iter().filter_map(|(_, d)| *d).flat_map(|d| d.digits.iter().copied()).collect();
-        let free: Vec<DigitId> = self.digits.ids().filter(|d| !used.contains(d)).collect();
-        let placement = if used.is_empty() {
-            Tail::Full
-        } else {
-            Tail::Marks(self.names(&free).into_iter().map(|digit| Mark { kind: MarkKind::Replicated, digit }).collect())
-        };
-        Type { axes: of.into_iter().map(|(a, d)| self.axis(a, d)).collect(), elem: v.elem.clone(), placement, owner: vec![], memory: None }
+        self.on(Type { axes: of.into_iter().map(|(a, d)| self.axis(a, d)).collect(), elem: v.elem.clone(), placement: Tail::Full(vec![]), owner: vec![], memory: None }, vec![])
     }
 
     fn axis(&self, a: &AxisInfo, d: Option<&Division>) -> Axis {

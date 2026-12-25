@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 fn problems() -> Vec<PathBuf> {
     let mut all: Vec<_> = read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/problems")).unwrap().map(|f| f.unwrap().path()).collect();
     all.sort();
-    assert!(all.len() >= 8);
+    assert!(all.len() >= 9);
     all
 }
 

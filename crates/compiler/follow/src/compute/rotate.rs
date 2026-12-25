@@ -101,8 +101,8 @@ topology
   level node = chip × 1  nvswitch bw=900
 
 program
-  chip:ld1: load x ← ext → x : {t:3, hd:4} f32
-  chip:e1: LINE → y : {t:3, hd:4} f32  after(chip:ld1)
+  chip:ld1: load x ← ext → x : {t:3, hd:4} f32 ^
+  chip:e1: LINE → y : {t:3, hd:4} f32 ^  after(chip:ld1)
   return y
 ";
 
@@ -134,8 +134,8 @@ program
     #[test_case(&[CHUNK, TURN, CAT] => "different"; "halves")]
     #[test_case(&[EVERY, TURN, &STACK.replace("%3, %1", "%1, %3")] => "different"; "the other order")]
     fn neighbours(run: &[&str]) -> &'static str {
-        let lines = "unflatten x[t, hd] hd→j:2,r:2 → a : {t:3, j:2, r:2} f32  after(chip:ld1)\n  chip:e2: rotate_half a[t, j, r] axis=r → b : {t:3, j:2, r:2} f32  after(chip:e1)\n  chip:e3: flatten b[t, j, r] j,r→hd";
-        let system = SYSTEM.replace("LINE", lines).replace("{t:3, hd:4} f32  after(chip:ld1)\n  return", "{t:3, hd:4} f32  after(chip:e2)\n  return");
+        let lines = "unflatten x[t, hd] hd→j:2,r:2 → a : {t:3, j:2, r:2} f32 ^  after(chip:ld1)\n  chip:e2: rotate_half a[t, j, r] axis=r → b : {t:3, j:2, r:2} f32 ^  after(chip:e1)\n  chip:e3: flatten b[t, j, r] j,r→hd";
+        let system = SYSTEM.replace("LINE", lines).replace("{t:3, hd:4} f32 ^  after(chip:ld1)\n  return", "{t:3, hd:4} f32 ^  after(chip:e2)\n  return");
         answer(&system, &run.concat())
     }
 
@@ -147,8 +147,8 @@ program
     #[test_case(&[EVERY, TURN, CAT] => "different"; "neighbours that are put into halves of an axis that is cut")]
     #[test_case(&[EVERY, TURN, STACK] => "different"; "neighbours of an axis that is cut into halves")]
     fn halves_of_a_cut_axis(run: &[&str]) -> &'static str {
-        let lines = "unflatten x[t, hd] hd→r:2,j:2 → a : {t:3, r:2, j:2} f32  after(chip:ld1)\n  chip:e2: rotate_half a[t, r, j] axis=r → b : {t:3, r:2, j:2} f32  after(chip:e1)\n  chip:e3: flatten b[t, r, j] r,j→hd";
-        let system = SYSTEM.replace("LINE", lines).replace("{t:3, hd:4} f32  after(chip:ld1)\n  return", "{t:3, hd:4} f32  after(chip:e2)\n  return");
+        let lines = "unflatten x[t, hd] hd→r:2,j:2 → a : {t:3, r:2, j:2} f32 ^  after(chip:ld1)\n  chip:e2: rotate_half a[t, r, j] axis=r → b : {t:3, r:2, j:2} f32 ^  after(chip:e1)\n  chip:e3: flatten b[t, r, j] r,j→hd";
+        let system = SYSTEM.replace("LINE", lines).replace("{t:3, hd:4} f32 ^  after(chip:ld1)\n  return", "{t:3, hd:4} f32 ^  after(chip:e2)\n  return");
         answer(&system, &run.concat())
     }
 
@@ -156,8 +156,8 @@ program
     #[test_case("repeat(self=%2, repeats=[2])" => "matches"; "the same angles for both halves")]
     #[test_case("arange(start=0, end=4, step=1, dtype=none)" => "different"; "other angles for the second half")]
     fn joined_angles(both: &str) -> &'static str {
-        let lines = "position axis=j → p : {j:2} i32\n  chip:e2: convert p[j] → f : {j:2} f32  after(chip:e1)\n  chip:e3: join f[j], f[j] j,j→hd → a : {hd:4} f32  after(chip:e2)
-  chip:e4: cos a[hd] → c : {hd:4} f32  after(chip:e3)\n  chip:e5: mul x[t, hd], c[hd]";
+        let lines = "position axis=j → p : {j:2} i32 ^\n  chip:e2: convert p[j] → f : {j:2} f32 ^  after(chip:e1)\n  chip:e3: join f[j], f[j] j,j→hd → a : {hd:4} f32 ^  after(chip:e2)
+  chip:e4: cos a[hd] → c : {hd:4} f32 ^  after(chip:e3)\n  chip:e5: mul x[t, hd], c[hd]";
         let system = SYSTEM.replace("LINE", lines).replace("after(chip:ld1)\n  return", "after(chip:ld1, chip:e4)\n  return");
         let run = format!("aten::arange(end=2, dtype=none) -> %1:int64[2]&1 @ f.py:1\naten::_to_copy(self=%1, dtype=?dtype) -> %2:float32[2]&2 @ f.py:1\n\
 aten::{both} -> %3:float32[4]&3 @ f.py:1\naten::cos(self=%3) -> %5:float32[4]&5 @ f.py:1\naten::mul(self=%0, other=%5) -> %4:float32[3,4]&4 @ f.py:2\n");
@@ -167,13 +167,13 @@ aten::{both} -> %3:float32[4]&3 @ f.py:1\naten::cos(self=%3) -> %5:float32[4]&5 
     /// The same with neighbours in place of halves, which is another rotation.
     #[test]
     fn a_rotation_of_neighbours_is_not_one_of_halves() {
-        let lines = "rotate_half x[t, hd] axis=hd → r : {t:3, hd:4} f32  after(chip:ld1)\n  chip:e2: silu r[t, hd]";
+        let lines = "rotate_half x[t, hd] axis=hd → r : {t:3, hd:4} f32 ^  after(chip:ld1)\n  chip:e2: silu r[t, hd]";
         let system = SYSTEM.replace("LINE", lines).replace("after(chip:ld1)\n  return", "after(chip:e1)\n  return");
         let run = "aten::silu(self=%3) -> %5:float32[3,2]&5 @ f.py:2\naten::silu(self=%1) -> %6:float32[3,2]&6 @ f.py:2\naten::stack(tensors=[%5, %6], dim=-1) -> %7:float32[3,2,2]&7 @ f.py:2\naten::view(self=%7, size=[3, 4]) -> %4:float32[3,4]&7 @ f.py:2\n";
         assert_ne!(answer(&system, &[EVERY, TURN, run].concat()), "matches");
         // each of them doubled in another way, so that only the factor says that they belong together
         let run = "aten::mul(self=%2, other=%2) -> %5:float32[3,2]&5 @ f.py:2\naten::mul(self=%1, other=%1) -> %6:float32[3,2]&6 @ f.py:2\naten::stack(tensors=[%5, %6], dim=-1) -> %7:float32[3,2,2]&7 @ f.py:2\naten::view(self=%7, size=[3, 4]) -> %4:float32[3,4]&7 @ f.py:2\n";
-        let squares = SYSTEM.replace("LINE", "rotate_half x[t, hd] axis=hd → r : {t:3, hd:4} f32  after(chip:ld1)\n  chip:e2: mul r[t, hd], r[t, hd]").replace("after(chip:ld1)\n  return", "after(chip:e1)\n  return");
+        let squares = SYSTEM.replace("LINE", "rotate_half x[t, hd] axis=hd → r : {t:3, hd:4} f32 ^  after(chip:ld1)\n  chip:e2: mul r[t, hd], r[t, hd]").replace("after(chip:ld1)\n  return", "after(chip:e1)\n  return");
         assert_eq!(answer(&squares, &[EVERY, run].concat()), "different");
         assert_eq!(answer(&squares, &[CHUNK, &run[..run.find("aten::stack").unwrap()], "aten::cat(tensors=[%5, %6], dim=-1) -> %4:float32[3,4]&7 @ f.py:2\n"].concat()), "matches");
     }
@@ -184,7 +184,7 @@ aten::{both} -> %3:float32[4]&3 @ f.py:1\naten::cos(self=%3) -> %5:float32[4]&5 
     #[test_case("sub", "-2", "2" => "different"; "twice as much")]
     #[test_case("sub", "-1", "2" => "different"; "with another factor for each half")]
     fn the_other_sign(op: &str, a: &str, b: &str) -> &'static str {
-        let system = SYSTEM.replace("LINE", "rotate_half x[t, hd] axis=hd → r : {t:3, hd:4} f32  after(chip:ld1)\n  chip:e2: add x[t, hd], r[t, hd]").replace("after(chip:ld1)\n  return", "after(chip:ld1, chip:e1)\n  return");
+        let system = SYSTEM.replace("LINE", "rotate_half x[t, hd] axis=hd → r : {t:3, hd:4} f32 ^  after(chip:ld1)\n  chip:e2: add x[t, hd], r[t, hd]").replace("after(chip:ld1)\n  return", "after(chip:ld1, chip:e1)\n  return");
         let run = format!("aten::mul(self=%1, other={a}) -> %3:float32[3,2]&3 @ f.py:2\naten::mul(self=%2, other={b}) -> %5:float32[3,2]&5 @ f.py:2
 aten::cat(tensors=[%5, %3], dim=-1) -> %6:float32[3,4]&6 @ f.py:2\naten::{op}(self=%0, other=%6, alpha=1) -> %4:float32[3,4]&4 @ f.py:3\n");
         answer(&system, &[CHUNK, &run].concat())
@@ -209,8 +209,8 @@ aten::cat(tensors=[%5, %3], dim=-1) -> %6:float32[3,4]&6 @ f.py:2\naten::{op}(se
     #[test_case(EVERY => "different"; "neighbours")]
     #[test_case(&CHUNK.replace("%1:", "%0:").replace("%2:", "%1:").replace("%0:", "%2:").replace("self=%2", "self=%0") => "different"; "the halves exchanged")]
     fn a_rotation_by_halves(cut: &str) -> &'static str {
-        let lines = "rotate_half x[t, hd] axis=hd → r : {t:3, hd:4} f32  after(chip:ld1)\n  chip:e2: silu x[t, hd] → s : {t:3, hd:4} f32  after(chip:ld1)
-  chip:e3: mul r[t, hd], s[t, hd] → p : {t:3, hd:4} f32  after(chip:e1, chip:e2)\n  chip:e4: add x[t, hd], p[t, hd]";
+        let lines = "rotate_half x[t, hd] axis=hd → r : {t:3, hd:4} f32 ^  after(chip:ld1)\n  chip:e2: silu x[t, hd] → s : {t:3, hd:4} f32 ^  after(chip:ld1)
+  chip:e3: mul r[t, hd], s[t, hd] → p : {t:3, hd:4} f32 ^  after(chip:e1, chip:e2)\n  chip:e4: add x[t, hd], p[t, hd]";
         let system = SYSTEM.replace("LINE", lines).replace("after(chip:ld1)\n  return", "after(chip:ld1, chip:e3)\n  return");
         let run = "aten::silu(self=%0) -> %5:float32[3,4]&5 @ f.py:1\naten::split(self=%5, split_size=2, dim=-1) -> [%6:float32[3,2]&5, %7:float32[3,2]&5] @ f.py:1\n\
 aten::mul(self=%2, other=%6) -> %8:float32[3,2]&8 @ f.py:2\naten::sub(self=%1, other=%8, alpha=1) -> %9:float32[3,2]&9 @ f.py:2\n\

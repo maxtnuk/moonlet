@@ -116,7 +116,7 @@ fn a_piece_that_is_not_said() {
 #[test]
 fn a_function_that_is_not_compared() {
     let dir = folder(&this_test());
-    let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nop rule q{*, tok} → {*, tok}\n\nprogram\n  chip:ld1: load x ← ext → x : {tok:4} f32\n  chip:e1: rule x[tok] tok=tok → y : {tok:4} f32  after(chip:ld1)\n  return y\n";
+    let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nop rule q{*, tok} → {*, tok}\n\nprogram\n  chip:ld1: load x ← ext → x : {tok:4} f32 ^\n  chip:e1: rule x[tok] tok=tok → y : {tok:4} f32 ^  after(chip:ld1)\n  return y\n";
     let log = "moonlet log 1\nrank 0 of 1\nop rule f g.py:1\ninput x %0:float32[4]&0 at [0]\ncall 0 op::rule(q=%0, n=3) @ f.py:1\naten::exp(self=%0) -> %1:float32[4]&1 @ g.py:1\ncalled 0 -> %1\nresult %1\nfinished\n";
     let (f32s, logs, inputs) = (Format::standard("f32"), dir.join("logs"), dir.join("in"));
     [&logs, &inputs].iter().for_each(|f| std::fs::create_dir(f).unwrap());

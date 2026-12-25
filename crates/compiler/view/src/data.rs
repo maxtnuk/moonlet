@@ -7,7 +7,7 @@ use super::{Error, Page};
 use moonlet::ops::Kind;
 use moonlet::topology::ElementId;
 use moonlet::verify::Levels;
-use moonlet::{Digit, Instr, Layer, MarkKind, Name, Placement, Section, System, SystemFile, Type, Value, ValueName};
+use moonlet::{Digit, Instr, Layer, Name, Section, System, SystemFile, Type, Value, ValueName};
 use moonlet_cost::{schedule, Fact, Seconds, Times, Work};
 use std::collections::{BTreeMap, HashMap};
 
@@ -310,8 +310,7 @@ fn names(digits: &[Digit]) -> Vec<String> {
 }
 
 fn partial(ty: &Type) -> Vec<Digit> {
-    let Placement::Marks(all) = &ty.placement else { return vec![] };
-    all.iter().filter(|m| m.kind == MarkKind::Partial).map(|m| m.digit.clone()).collect()
+    ty.placement.partial().cloned().collect()
 }
 
 /// What is in the memories is only known for this order, so a load takes a step here too: it can be the line with the most.

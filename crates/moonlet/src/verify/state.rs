@@ -6,11 +6,11 @@ use crate::dtype::Elem;
 use crate::ops::Op;
 use crate::rule::Rule;
 use crate::text::near::near;
-use crate::types::{Axis, Coord, Digit, MarkKind, Name, Operand, OperandAxis, Type, ValueName};
+use crate::types::{Axis, Coord, Digit, Name, Operand, OperandAxis, Type, ValueName};
 use std::fmt;
 
-/// A [`Type`] without the replication mark `^`. When `^d` must be written is undecided (SPEC 6.1), but the meaning does not depend on it: a
-/// digit that is in no split, partial sum or owner is replicated.
+/// A [`Type`] without the replication mark `^`: a digit that is in no split, partial sum or owner is replicated, so the mark (N1) adds
+/// nothing to compare.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct State {
     pub axes: Vec<Axis>,
@@ -77,7 +77,7 @@ pub struct InferredResult {
 
 impl State {
     pub fn of(t: &Type) -> State {
-        let partial = t.placement.marked(MarkKind::Partial).cloned().collect();
+        let partial = t.placement.partial().cloned().collect();
         State { axes: t.axes.clone(), elem: Stored::As(t.elem.clone()), partial, owner: t.owner.clone() }
     }
 

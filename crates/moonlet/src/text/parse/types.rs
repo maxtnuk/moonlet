@@ -139,7 +139,8 @@ pub(super) fn ty<'a>(known: &DTypes) -> impl Parser<&'a str, Type, ErrMode<Fail>
 
 pub(super) fn tail(i: &mut &str) -> Res<(Placement, Vec<Coord>)> {
     // a single ` ^` or a list of marks; two spaces precede after, and `, ` another result, so they cannot be confused
-    let full = terminated(" ^", peek(alt((eof, " ", ",")))).value(Placement::Full);
+    let alone = terminated(" ^", peek(alt((eof, " ", ","))));
+    let full = preceded(alone, repeat(0.., preceded(" +", cut_err(digit)))).map(Placement::Full);
     let kind = alt((" ^".value(MarkKind::Replicated), " +".value(MarkKind::Partial)));
     let marks = repeat(0.., (kind, cut_err(digit)).map(|(kind, digit)| Mark { kind, digit })).map(Placement::Marks);
     let owner = repeat(0.., preceded(" @", cut_err(coord)));

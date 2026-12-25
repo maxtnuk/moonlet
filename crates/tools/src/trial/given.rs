@@ -155,13 +155,13 @@ mod tests {
   chip:ld2: load B ← ext → B : {line:4, h:4} f64 ^
   chip:ld3: load i ← ext → i : {t:4} i32 ^
   chip:lp1: loop k:2 → a : {t:4, h:4} f64 ^  after(chip:ld1, chip:ld3)
-    chip:e1: convert i[t/k] → n : {t:4/k} i64 ^chip
-    chip:e2: lookup A[row, h], n[t/k] axis=row → p : {t:4/k, h:4} f64 ^chip  after(chip:e1)
+    chip:e1: convert i[t/k] → n : {t:4/k} i64 ^
+    chip:e2: lookup A[row, h], n[t/k] axis=row → p : {t:4/k, h:4} f64 ^  after(chip:e1)
     yield p
   chip:lp2: loop k:2 carry s=a → b : {t:4, h:4} f64 ^, c : {h:4} f64 ^  after(chip:ld2, chip:lp1)
     chip:ld4@k: load j@k ← ext → j@k : {t:4} i32 ^
     chip:e2: lookup B[line, h], j@k[t] axis=line → p : {t:4, h:4} f64 ^  after(chip:ld4@k)
-    chip:e3: sumsq B[line/k, h] over=line → q : {h:4} f64 ^chip +k
+    chip:e3: sumsq B[line/k, h] over=line → q : {h:4} f64 ^ +k
     yield p, q
   chip:e4: mul b[t, h], c[h] → y : {t:4, h:4} f64 ^  after(chip:lp2)
   return y

@@ -185,7 +185,7 @@ program
   chip:ld1: load x ← ext → x : {t:8, h:4} f32 ^
   chip:ld2: load h0 ← ext → h0 : {h:4} f32 ^
   chip:lp1: loop i:2 carry s=h0 → s2 : {h:4} f32 ^, y : {t:8, h:4} f32 ^  after(chip:ld1, chip:ld2)
-    chip:e1: mul x[t/i, h], x[t/i, h] → a : {t:8/i, h:4} f32 ^chip
+    chip:e1: mul x[t/i, h], x[t/i, h] → a : {t:8/i, h:4} f32 ^
     chip:lp2: loop j:2 carry u=s → r : {h:4} f32 ^
       chip:e2: silu u[h] → v : {h:4} f32 ^
       yield v
@@ -227,8 +227,8 @@ program
   chip:ld1: load x ← ext → x : {t:8, h:4} f32 ^
   chip:lp1: loop i:2 ahead=1 → y : {t:8, h:4} f32 ^  after(chip:ld1)
     chip:e1: silu x[t/i, h/chip] → a : {t:8/i, h:4/chip} f32
-    nvswitch:ag1: all_gather a group=chip axis=h order=[0 1] → b : {t:8/i, h:4} f32 ^chip  after(chip:e1)
-    chip:e2: silu b[t/i, h] → c : {t:8/i, h:4} f32 ^chip  after(nvswitch:ag1)
+    nvswitch:ag1: all_gather a group=chip axis=h order=[0 1] → b : {t:8/i, h:4} f32 ^  after(chip:e1)
+    chip:e2: silu b[t/i, h] → c : {t:8/i, h:4} f32 ^  after(nvswitch:ag1)
     yield c
   return y
 ";

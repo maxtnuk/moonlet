@@ -44,7 +44,7 @@ program
   chip:lp1: loop i:4 carry s=s0 → s4 : {h:4} f64 ^, y : {a:8, h:4} f64 ^  after(chip:ld1, chip:ld2)
     chip:ld3: load w@i ← ext → w@i : {h:4} f64 ^
     chip:e1: mul x[a/i, h/chip], s[h/chip] → p : {a:8/i, h:4/chip} f64
-    nvswitch:ag1: all_gather p group=chip axis=h order=[0 1 2 3] → y.i : {a:8/i, h:4} f64 ^chip  after(chip:e1)
+    nvswitch:ag1: all_gather p group=chip axis=h order=[0 1 2 3] → y.i : {a:8/i, h:4} f64 ^  after(chip:e1)
     chip:e2: mul s[h], w@i[h] → s.n : {h:4} f64 ^  after(chip:ld3)
     yield s.n, y.i
   chip:e3: mul y[a, h], s0[h] → z : {a:8, h:4} f64 ^  after(chip:lp1)
@@ -61,8 +61,8 @@ program
   chip:ld1: load x ← ext → x : {a:8, h:4} f64 ^
   chip:lp1: loop i:4 ahead=1 → y : {a:8, h:4} f64 ^  after(chip:ld1)
     chip:e1: silu x[a/i, h/chip] → p : {a:8/i, h:4/chip} f64
-    nvswitch:ag1: all_gather p group=chip axis=h order=[0 1 2 3] → q : {a:8/i, h:4} f64 ^chip  after(chip:e1)
-    chip:e2: silu q[a/i, h] → y.i : {a:8/i, h:4} f64 ^chip  after(nvswitch:ag1)
+    nvswitch:ag1: all_gather p group=chip axis=h order=[0 1 2 3] → q : {a:8/i, h:4} f64 ^  after(chip:e1)
+    chip:e2: silu q[a/i, h] → y.i : {a:8/i, h:4} f64 ^  after(nvswitch:ag1)
     yield y.i
   return y
 ";

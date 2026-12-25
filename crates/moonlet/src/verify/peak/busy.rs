@@ -95,7 +95,7 @@ program
     #[test]
     fn a_message_on_its_way() {
         let program = "  chip:ld1: load x ← ext → x : {h:64} f32 ^
-  chip:e1: silu x[h/chip] → p : {h:64/chip} f32  after(chip:ld1)
+  chip:e1: silu x[h/chip] → p : {h:64/chip} f32 ^node  after(chip:ld1)
   nvswitch:g1: all_gather p group=chip axis=h order=[0 1] → q : {h:64} f32 ^  after(chip:e1)
   chip:e2: silu x[h] → y : {h:64} f32 ^  after(chip:ld1)
   chip:e3: silu y[h] → z : {h:64} f32 ^  after(chip:e2)
@@ -112,7 +112,7 @@ program
     #[test_case("q" => 256 * 3 + 128; "one is")]
     fn values_that_are_returned(returns: &str) -> u64 {
         let program = format!("  chip:ld1: load x ← ext → x : {{h:64}} f32 ^
-  chip:e1: silu x[h/chip] → p : {{h:64/chip}} f32  after(chip:ld1)
+  chip:e1: silu x[h/chip] → p : {{h:64/chip}} f32 ^node  after(chip:ld1)
   nvswitch:g1: all_gather p group=chip axis=h order=[0 1] → q : {{h:64}} f32 ^  after(chip:e1)
   chip:e2: silu x[h] → y : {{h:64}} f32 ^  after(chip:ld1)
   chip:e3: silu y[h] → z : {{h:64}} f32 ^  after(chip:e2)
@@ -138,12 +138,12 @@ program
     /// there with most others. x, y and p have 128 bytes, and a, b and c 256.
     #[test]
     fn messages_that_cannot_be_there_together() {
-        let program = "  chip:ld1: load x ← ext → x : {h:64/chip} f32
-  chip:e1: silu x[h/chip] → p : {h:64/chip} f32  after(chip:ld1)
+        let program = "  chip:ld1: load x ← ext → x : {h:64/chip} f32 ^node
+  chip:e1: silu x[h/chip] → p : {h:64/chip} f32 ^node  after(chip:ld1)
   nvswitch:g1: all_gather p group=chip axis=h order=[0 1] → a : {h:64} f32 ^  after(chip:e1)
   nvswitch:g2: all_gather p group=chip axis=h order=[0 1] → b : {h:64} f32 ^  after(chip:e1)
   nvswitch:g3: all_gather x group=chip axis=h order=[0 1] → c : {h:64} f32 ^  after(chip:ld1)
-  chip:e2: silu x[h/chip] → y : {h:64/chip} f32  after(chip:ld1)
+  chip:e2: silu x[h/chip] → y : {h:64/chip} f32 ^node  after(chip:ld1)
   return c
 ";
         assert_eq!(most(program)[0], (3 * 128 + 256, "chip:e2".to_string()));
