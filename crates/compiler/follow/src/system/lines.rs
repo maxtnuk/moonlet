@@ -40,7 +40,7 @@ impl Line {
         self.axes.iter().find(|a| a.name == name)
     }
 
-    /// `None` if the definition is no text, or has an attribute that is neither an axis nor a number, such as `matmul`, whose axes have their own rules.
+    /// `None` if the definition is no text, or has an attribute that is neither an axis nor a number, such as `rename`.
     fn of(i: &Instr, program: &Program) -> Option<Line> {
         let def = i.op.def().definition()?;
         if !def.attributes().all(|(_, k)| matches!(k, AttrKind::Axis | AttrKind::Axes | AttrKind::NewAxis | AttrKind::Number | AttrKind::Decimal)) {
@@ -94,7 +94,7 @@ impl Program {
         }
     }
 
-    /// Whether one of them is made of the other: `silu(x + b)` of `x`. If the system gathers one of the two, no step between them needs the gathered
+    /// Whether one of them is made of the other in steps that add up no axis: `silu(x + b)` of `x`. If the system gathers one of the two, no step between them needs the gathered
     /// axis whole, and so a run can put the pieces together before or after these steps.
     pub(crate) fn one_of_the_other(&self, a: Id, b: Id) -> bool {
         self.made_of(a, b) || self.made_of(b, a)
@@ -103,7 +103,7 @@ impl Program {
     fn made_of(&self, made: Id, of: Id) -> bool {
         let (mut next, mut seen) = (vec![made], HashSet::from([made]));
         while let Some(id) = next.pop() {
-            for read in self.lines.iter().filter(|l| l.results.contains(&id)).flat_map(|l| l.reads.iter().copied()) {
+            for read in self.steps().filter(|l| l.results.contains(&id)).flat_map(|l| l.reads.iter().copied()) {
                 if read == of {
                     return true;
                 }
@@ -113,6 +113,16 @@ impl Program {
             }
         }
         false
+    }
+
+    /// Without a `matmul`: a rank that does it on the other side of a gather computes what the system divides.
+    fn steps(&self) -> impl Iterator<Item = &Line> {
+        self.lines.iter().filter(|l| l.axes.iter().all(|a| a.rule != AxisRule::Sum))
+    }
+
+    /// Whether such a step computes `made` from the input `of`, on the way to `end`.
+    pub(crate) fn is_step_to(&self, made: Id, of: Id, end: Id) -> bool {
+        self.steps().any(|l| l.results.contains(&made) && l.reads.contains(&of)) && (made == end || self.made_of(end, made))
     }
 
     pub(crate) fn has(&self, op: &str) -> bool {

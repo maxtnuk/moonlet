@@ -55,7 +55,8 @@ matches
 
 - **Name the whole weight in the log,** before it is cut. Then `inputs=` compares all its cells on each rank.
 - **A wrong piece is still a mistake,** also on one rank only.
-- **A rank that computes with the whole weight** does something else than the plan, if it has only a piece there. The answer is then not `matches`, even if the numbers are right.
+- **A rank that computes with the whole weight,** such as with a `matmul`, does something else than the plan, if it has only a piece there. The answer is then not `matches`, even if the numbers are right.
+- **A bias on the other side of an `all_gather` is right.** `all_gather(x @ w) + bias` needs all of `bias`, and a plan that adds it first loads a piece. The answer is `matches`, with a note: `rank 0 1 have all 8 cells of bias, and 4 in the plan`. The same holds the other way round, and for a factor.
 - **Memory is not checked,** only told in the note.
 
 ## Saving the whole weights

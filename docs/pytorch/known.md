@@ -58,7 +58,7 @@ An exchange of the plan can be the same one in the run, or [one of another kind]
 
 | In the plan | In the run |
 |---|---|
-| `all_gather` of `y + b` | `all_gather(y) + b`, and the other way round. Also a factor, a bound, a `silu`, or another step that computes each gathered piece for itself, but not a `matmul`. A `softmax` can be one too, if it is not over the gathered axis. If the type changes in between, a note says how many bytes a rank gives. The rank has to have the same piece of each input as in the plan |
+| `all_gather` of `y + b` | `all_gather(y) + b`, and the other way round. Also a factor, a bound, a `silu`, or another step that computes each gathered piece for itself, but not a `matmul`. A `softmax` can be one too, if it is not over the gathered axis. If the type changes in between, a note says how many bytes a rank gives. So does one if a rank needs [more or less of a bias](weights.md#a-rank-that-reads-a-whole-weight) for that |
 
 These are in no plan, and are understood too:
 

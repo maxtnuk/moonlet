@@ -17,12 +17,21 @@ use crate::inputs::fit::{self, Misfit, Order, Said};
 use crate::piece::Piece;
 use crate::piece::digit::Digit;
 use crate::system::Program;
+use std::ops::Range;
 
 pub(crate) struct Held {
     pub(crate) ty: Type,
     pub(crate) order: Order,
     /// Where the system lets this piece begin.
     pub(crate) start: Vec<usize>,
+}
+
+/// See [`Program::other_share`].
+pub(crate) struct Share {
+    pub(crate) piece: Piece,
+    pub(crate) order: Order,
+    /// Along each axis of the type.
+    pub(crate) block: Vec<Range<usize>>,
 }
 
 impl Program {
@@ -54,6 +63,38 @@ impl Program {
     pub(crate) fn whole_input(&self, said: Said, id: Id, ty: &Type) -> Result<Option<Result<Piece, Misfit>>, Error> {
         let dim = |axes: &Vec<usize>| axes.iter().flat_map(|k| Digit::all(ty.axes[*k].name.as_str(), ty.axes[*k].size.actual().expect("all sizes were looked at"))).collect();
         Ok(self.whole_order(said, ty)?.map(|order| Ok(Piece { of: id, dims: order?.iter().map(dim).collect(), fixed: Default::default(), sums: vec![] })))
+    }
+
+    /// A piece that is larger or smaller than the one of the system, because the program computes with the input before an `all_gather` and the system
+    /// after it, or the other way round: one axis is whole in only one of the two, or the program has everything.
+    pub(crate) fn other_share(&self, said: Said, id: Id, ty: &Type, device: usize) -> Result<Option<Share>, Error> {
+        let all: Option<Vec<usize>> = ty.axes.iter().map(|a| a.size.actual()).collect();
+        let Some(all) = all.filter(|_| !ty.is_padded()) else { return Ok(None) };
+        let own: Vec<(usize, usize)> = self.start(ty, device)?.into_iter().zip(self.machine.local_shape(ty)?).collect();
+        let mut each = vec![];
+        for (k, a) in ty.axes.iter().enumerate() {
+            let with = |block| own.iter().enumerate().map(|(j, x)| if j == k { block } else { *x }).collect::<Vec<_>>();
+            if own[k].1 < all[k] {
+                each.push(with((0, all[k])));
+            } else {
+                let digits = self.own[device].iter().filter(|(d, _)| d.axis == a.name.as_str() && d.count > 1 && d.inner * d.count == all[k]);
+                each.extend(digits.map(|(d, n)| with((n * d.inner, d.inner))));
+            }
+        }
+        each.push(all.iter().map(|n| (0, *n)).collect());
+        for blocks in each.into_iter().filter(|b| *b != own) {
+            let (starts, sizes): (Vec<usize>, Vec<usize>) = blocks.iter().copied().unzip();
+            let Ok(order) = said.order(ty, &sizes) else { continue };
+            if said.start.is_some_and(|s| *s != fit::start(&order, &starts, &all)) {
+                continue;
+            }
+            let digit = |k: usize| Digit::new(ty.axes[k].name.as_str(), 1, sizes[k]);
+            let dims = order.iter().map(|axes| axes.iter().filter(|k| sizes[**k] > 1).map(|k| digit(*k)).collect()).collect();
+            let fixed = (0..all.len()).filter(|k| sizes[*k] < all[*k]).map(|k| (Digit::new(ty.axes[k].name.as_str(), sizes[k], all[k] / sizes[k]), starts[k] / sizes[k])).collect();
+            let block = blocks.iter().map(|(start, n)| *start..start + n).collect();
+            return Ok(Some(Share { piece: Piece { of: id, dims, fixed, sums: vec![] }, order, block }));
+        }
+        Ok(None)
     }
 
     pub(crate) fn whole_order(&self, said: Said, ty: &Type) -> Result<Option<Result<Order, Misfit>>, Error> {
