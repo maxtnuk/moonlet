@@ -135,6 +135,25 @@ def test_the_largest_come_first_if_there_are_many():
     assert said[7] == "             and 2 more"
 
 
+def small_x[tok, hidden, ffn](
+    x: {tok, hidden},
+    a: {hidden, ffn},
+    b: {hidden, ffn},
+    c: {hidden, ffn},
+    d: {hidden, ffn},
+    e: {hidden, ffn},
+    f: {hidden, ffn},
+    g: {hidden, ffn},
+) -> {tok, ffn}:
+    return dot(x, a * b * c * d * e * f * g, over=hidden)
+
+
+def test_the_only_input_that_is_divided_along_an_axis_is_there():
+    said = str(plan(small_x, {"tok": 4, "hidden": 4, "ffn": 64}, chips(2, 2), node="tok", chip="ffn")).splitlines()
+    assert said[1].strip() == "each has   a: hidden 4, ffn 32 of 64"
+    assert said[6:8] == ["             x: tok 2 of 4, hidden 4", "             and 2 more"]
+
+
 def test_a_size_that_is_open():
     p = plan(small, {"tok": UpTo(8), "hidden": 4, "ffn": 16}, chips(2), chip="ffn")
     assert "  each has   x: tok up to 8, hidden 4" in str(p) and "all_reduce of small, at most 128 bytes" in str(p)
