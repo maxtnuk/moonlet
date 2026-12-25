@@ -1,6 +1,6 @@
 # moonlet-cpu
 
-Computes the instructions of the IR on the CPU, as plain loops on one thread. It is written to be read and not to be fast.
+A backend that computes the instructions of the IR on the CPU, as plain loops on one thread. It is written to be read and not to be fast.
 
 ```rust
 use moonlet_cpu::Cpu;

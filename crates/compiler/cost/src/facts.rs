@@ -1,3 +1,15 @@
+//! What is counted for every instruction, and which links it crosses.
+//!
+//! These choices are provisional. They have not been validated and may change:
+//! - With three or more devices there is no single path for a group. Its links are the union of the paths between every two devices in both
+//!   directions, so that no ring order has to be chosen. For `scatter` and `broadcast` only the paths from the root count, for `send` only those from
+//!   sender to receiver.
+//! - A group that crosses the same link several times counts as one flow in `sharing`. On such topologies an estimate can be too short.
+//! - Links without a bandwidth cannot be compared. If links with one connect the two elements, those are used, and otherwise the shortest path over
+//!   all links.
+//! - If several links join the same two elements, only the first by the name of its kind is used.
+//! - The paths of a `switch_reduce` are counted by the same rules, and no model here has a formula of its own for it.
+
 use crate::lines::Lines;
 use crate::{CommFacts, ComputeFacts, Error, Fact, LinkUse, Work};
 use moonlet::error::PeersError;

@@ -54,4 +54,4 @@ $ python norm.py
 - **step 3**: `chip:e2`, the `rmsnorm_apply`, computes the piece of each chip.
 - **step 4**: `nvswitch:ag1` is only there because `f` is returned.
 
-The compiler knows no instruction by what it computes, so [one that you define](../extending/instruction.md) works the same way. Write its `op` line [into the model](../models/own-operations.md), or add it to `Context::instructions` [in Rust](../../crates/compiler/compile/README.md#in-rust). It can have parts like those of `rmsnorm`, with the `parts` of `ForTools`.
+The compiler knows no instruction by what it computes, so [one that you define](../extending/instruction.md) works the same way. Write its `op` line [into the model](../models/own-operations.md), or add it to `Context::instructions` [in Rust](../../crates/compiler/compile/README.md). It can have parts like those of `rmsnorm`, with the `parts` of `ForTools`.

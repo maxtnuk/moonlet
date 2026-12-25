@@ -13,6 +13,8 @@ cd crates/frontend/python
 pip install . --group dev && python -m pytest      # the Python package
 ```
 
+Install the Python package again after every change; with `pip install -e .`, only after changes in Rust. If you change what is said about a mistake in a model, `pytest --write` writes the comments in its tests again.
+
 The tests that record a program are left out without PyTorch 2.14 to 2.16. Run the tests of what you changed; all of them take long.
 
 The commands in the documents are tests too. `BLESS=1 cargo nextest run -p moonlet-tools --test docs` writes what they print now; read the difference before you commit it.

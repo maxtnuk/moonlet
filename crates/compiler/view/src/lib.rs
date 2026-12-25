@@ -18,6 +18,11 @@
 //!
 //! The page is a file by itself: its style and its script are in it, and it asks for nothing from outside. What is counted here goes into it
 //! as JSON, and the script only draws. All text from the plan is in that JSON and is shown as text, never as HTML.
+//!
+//! Without [`Page::speeds`], the page only has the order of the lines. [`side_by_side`] is for several plans of one model, and [`run`](run()) for the logs
+//! of a run.
+//!
+//! The tests are about the JSON and the page around it. What the script draws has to be looked at in a browser.
 
 mod data;
 mod error;

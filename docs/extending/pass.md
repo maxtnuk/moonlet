@@ -33,4 +33,9 @@ impl Pass for DropUnread {
 }
 ```
 
-`From` and `To` are the kinds of IR before and after it. A pass can also be a function: `pass::from_fn("name", function)`. The [README of moonlet-compile](../../crates/compiler/compile/README.md#in-rust) says which kinds of IR there are between the passes, and how to run them.
+`From` and `To` are the kinds of IR before and after it. There are three: `Flat` (the model), `Divided` (what every device has) and `System` (the plan).
+
+- **Before or after another pass:** `insert_before` and `insert_after` take its name. If the kinds do not fit there, this is an error. [`moonlet compile`](../commands/compile.md#passes) lists the passes.
+- **Only a function:** `pass::from_fn("name", function)` is a pass too.
+- **To run them,** give the `Pipeline` a `Context`, which has everything that does not change: placement, topology, instructions and the number of threads. The [README of moonlet-compile](../../crates/compiler/compile/README.md) has the lines.
+- **After every pass the result is checked,** so a mistake is found where it was made. But a `Pipeline` does not compare the result with the model. Call `moonlet_same::same` with what it gives.

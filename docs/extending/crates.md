@@ -20,7 +20,7 @@ crates/
   backend/    computing on one kind of device
     cpu/      a backend: all compute instructions, as plain loops
     codegen/  device programs → Rust source and executables
-  tools/      the command-line tools
+  tools/      the command `moonlet`
   utils/      small helpers that several crates share
 ```
 
@@ -36,7 +36,7 @@ To add a crate:
 
 1. Create `crates/<group>/<name>/` and call the package `moonlet-<name>`. The workspace includes everything in the four groups.
 2. In its `Cargo.toml`, take the shared fields (`version.workspace = true`, and the same for `edition`, `rust-version`, `license` and `publish`) and depend on the core with `moonlet.workspace = true`.
-3. Copy `LICENSE` into it, so that a packaged crate contains it. Give it a short `README.md` of its own.
+3. Copy `LICENSE` into it, so that a packaged crate contains it. Give it a short `README.md`: what it is in one sentence, the shortest example, and where to read more.
 
 The libraries from outside are `winnow` for the parsers, `smol_str` for short names, `rayon` for the threads of the compiler, and `pyo3` for the Python package.
 

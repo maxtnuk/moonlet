@@ -1,3 +1,8 @@
+"""Each file here is about one subject, with models that are right and models that are not.
+
+For the second kind, comments under the lines have what is said, and the test compares them. `pytest --write` writes them again.
+"""
+
 import importlib
 import json
 import os

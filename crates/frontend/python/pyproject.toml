@@ -25,6 +25,7 @@ classifiers = [
 [tool.maturin]
 module-name = "moonlet._native"
 python-source = "src"
+# src/moonlet/py.typed is empty on purpose: without it, type checkers do not use the types of the package
 locked = true
 strip = true
 

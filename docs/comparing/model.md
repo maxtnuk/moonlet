@@ -51,7 +51,7 @@ $ python -c '
 What to know about the answers:
 
 - **The plan can be divided in another way** than you would divide it. A result can stay in pieces: the answer is `same` if they are together the value of the model, and a note says so.
-- **A plan can compute a part of an axis at a time**, such as some tokens, and join the results, or add them if the axis is summed. The answer is `same` if every part is there once and nothing in between mixes the entries of that axis. This also holds if the devices divide the same axis. The parts can be the rounds of a loop, as `--loops` writes them, if the loop carries nothing from one round to the next.
+- **A plan can be written in another way**, such as in parts that are joined, or as a loop: [Which plans count as the same](forms.md).
 - **`different`** comes with the first line that computes something that the model does not, its place in the model, and why the result cannot be the same: another input, or another `eps` or axis in the same instruction. Also a result that has its axes in another order is different.
 - **`unclear`** means that nothing can be said, with the reason. A plan that computes in another way than the model, such as (a + b) + c for a + (b + c), can still give the same: the answer names the first line that the model does not have. Only `same` is true, so an `assert` fails.
 - **It does not see** a mistake in reading the model, a kernel that computes something else than its instruction says, or rounding.

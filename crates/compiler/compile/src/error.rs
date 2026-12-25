@@ -1,5 +1,7 @@
 //! A [`Mistake`] is one of the user, and a [`Failure`] stops a pass. An error whose text already contains that of another one does not give
 //! it as its [`source`](std::error::Error::source), so a chain of errors never says anything twice.
+//!
+//! A [`Flat`](crate::Flat) that was not made from a text has no lines. Then the message alone says which step it is.
 
 use crate::pass::Kind;
 use moonlet::error::{DefinitionError, OpError, ParseError, TopologyError};
