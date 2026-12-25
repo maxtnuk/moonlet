@@ -119,7 +119,11 @@ fn error(e: Error) -> PyErr {
 fn turned(e: &Error) -> String {
     match e {
         Error::Steps(StepsError::Shape { input, found, expected, axes }) if found.len() == 2 && found[0] == expected[1] && found[1] == expected[0] => {
-            format!("\n  help: if your {input} is {{{}, {}}}, give {input}.T", axes[1], axes[0])
+            let (a, b) = (&axes[0], &axes[1]);
+            format!(
+                "\n  help: if your {input} is {{{b}, {a}}}, give {input}.T\n  help: if its numbers are in the order of {{{a}, {b}}} already, give {input}.reshape({}, {}). The wrong one of the two gives other results, and no error",
+                expected[0], expected[1]
+            )
         }
         _ => String::new(),
     }

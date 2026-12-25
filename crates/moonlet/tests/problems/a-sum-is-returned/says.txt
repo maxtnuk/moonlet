@@ -1,2 +1,2 @@
 RT4  (line 9): the returned value toned is still a partial sum over chip where chip:m1 makes it: {spot:12, tone:6} f32 +chip
-    help: instead, return the result of all_reduce toned group=chip op=sum order=[0 1 2 3]
+    help: add the line «nvswitch:ar1: all_reduce toned group=chip op=sum order=[0 1 2 3] → toned.sum : {spot:12, tone:6} f32 ^  after(chip:m1)» before it, and return toned.sum

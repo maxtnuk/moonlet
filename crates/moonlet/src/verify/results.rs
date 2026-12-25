@@ -1,7 +1,8 @@
 use super::{join, same_set, Checker, Expected, InferredResult, Line, Rule, State, Stored};
 use crate::ir::order::ReduceOrder;
 use crate::ops::{runs, Kind, Participants};
-use crate::types::{Axis, Digit, Name, Placement, Type, Value, ValueName};
+use crate::text::print::After;
+use crate::types::{Axis, Digit, InstrRef, Name, Placement, Type, Value, ValueName};
 
 impl<'a> Checker<'a> {
     /// DT2 · DT4.
@@ -215,11 +216,18 @@ impl<'a> Checker<'a> {
             Rule::O3 => {
                 let v = about?;
                 let partial = State::of(self.made(v)?).partial;
-                let sums = self.readers.get(v)?.iter().map(|r| &self.all[*r].instr).filter(|s| s.op.reduce_order().is_some() && State::of(&s.out.ty).partial.is_empty());
-                match sums.collect::<Vec<_>>()[..] {
-                    [sum] => Some(format!("read {}, the whole sum, in place of {v}", sum.out.name)),
+                let whole = |r: &usize| self.all[*r].instr.op.reduce_order().is_some() && State::of(&self.all[*r].instr.out.ty).partial.is_empty();
+                let sums: Vec<usize> = self.readers.get(v)?.iter().copied().filter(whole).collect();
+                match sums[..] {
+                    [sum] => {
+                        let wait = if self.reaches(i, &[sum]) || self.reaches(sum, &[i]) { String::new() } else { format!(", and write {}", self.after_sum(i, v, self.at_home(sum))) };
+                        Some(format!("read {}, the whole sum, in place of {v}{wait}", self.all[sum].instr.out.name))
+                    }
                     // the rounds of a loop are no devices
-                    [] if partial.iter().all(|d| self.round(&d.level).is_none()) => Some(format!("instead, read the result of {}", self.added_up(v, &partial))),
+                    [] if partial.iter().all(|d| self.round(&d.level).is_none()) => Some(match self.adding(v, &partial) {
+                        Some((lines, sum, by)) => format!("nothing adds up {v}, so add {} before it. Then read {sum} in place of {v} here, and write {}", super::added(&lines), self.after_sum(i, v, by)),
+                        None => format!("instead, read the result of {}", self.added_up(v, &partial)),
+                    }),
                     _ => None,
                 }
             }
@@ -237,6 +245,17 @@ impl<'a> Checker<'a> {
             }
             _ => None,
         }
+    }
+
+    /// The `after` of `i` if it reads what `sum` makes in place of `v`.
+    fn after_sum(&self, i: usize, v: &ValueName, sum: InstrRef) -> String {
+        let by = self.makers.get(v).map(|m| self.at_home(m[0]));
+        let mut all = self.all[i].instr.after.clone();
+        match all.iter().position(|r| Some(r) == by.as_ref()) {
+            Some(k) => all[k] = sum,
+            None => all.push(sum),
+        }
+        After(&all).to_string()
     }
 
     /// The inputs say the whole type of the result `o`, and the line says another one.
