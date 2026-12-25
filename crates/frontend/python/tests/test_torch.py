@@ -92,6 +92,19 @@ def test_numbers_in_tensors(tmp_path):
 
 
 @with_torch
+def test_numbers_on_another_device(tmp_path):
+    """The cells of the device `meta` cannot be read at all."""
+    before = torch.tensor
+    with log.Log(tmp_path):
+        for t in [0.1, [[3]], [1.0, 2.0], True]:
+            torch.tensor(t, device="meta")
+        torch.tensor(data=0.1, dtype=torch.bfloat16, device="meta")
+    assert torch.tensor is before
+    values = [line.split("value=")[1].split(")")[0] if "value=" in line else "" for line in lines(tmp_path)[:-1]]
+    assert values == ["0.10000000149011612", "3", "", "", "0.10009765625"]
+
+
+@with_torch
 def test_the_line_of_the_result(tmp_path):
     with log.Log(tmp_path) as out:
         here = sys._getframe().f_lineno + 1
