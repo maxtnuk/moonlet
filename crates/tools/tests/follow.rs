@@ -132,6 +132,37 @@ fn a_function_that_is_not_compared() {
     assert_eq!((code, out), (1, format!("matches, if rule is what f computes\n{note}")));
 }
 
+/// A program that takes row 3 as an int, and also names the input, or not. `ids` is what the input was, in the files `at`.
+#[test_case(true, "both", 3 => "unclear"; "the same row")]
+#[test_case(true, "both", 2 => "different"; "another row")]
+#[test_case(true, "logs", 3 => "unclear"; "the same row in the cells of the log")]
+#[test_case(true, "logs", 2 => "different"; "another row in the cells of the log")]
+#[test_case(true, "", 2 => "unclear"; "no cells")]
+#[test_case(false, "both", 3 => "unclear"; "the same row without the input")]
+#[test_case(false, "both", 2 => "different"; "another row without the input")]
+#[test_case(false, "", 2 => "unclear"; "nothing is known of the input")]
+fn a_row_as_an_int(named: bool, at: &str, row: usize) -> String {
+    let dir = folder(&this_test());
+    let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load ids ← ext → ids : {tok:1} i32 ^\n  chip:ld2: load t ← ext → t : {v:5, h:4} f32 ^\n  chip:e1: lookup t[v, h], ids[tok] axis=v → y : {tok:1, h:4} f32 ^  after(chip:ld1, chip:ld2)\n  return y\n";
+    let ids = if named { "input ids %1:int64[1]&1 at [0]\naten::ge(self=%1, other=0) -> %2:bool[1]&2 @ f.py:1\n" } else { "" };
+    let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput t %0:float32[5,4]&0 at [0,0]\n{ids}aten::slice(self=%0, dim=0, start=3, end=4, step=1) -> %3:float32[1,4]&0 @ f.py:1\nresult %3 @ f.py:2\nfinished\n");
+    let (logs, inputs) = (dir.join("logs"), dir.join("in"));
+    [&logs, &inputs].iter().for_each(|f| std::fs::create_dir(f).unwrap());
+    std::fs::write(dir.join("s.system.moonlet"), system).unwrap();
+    std::fs::write(logs.join("rank0.log"), log).unwrap();
+    let t = Tensor::new(vec![5, 4], (0..20).map(|k| k as f64).collect());
+    let ids = Tensor::new(vec![1], vec![row as f64]);
+    for (to, before) in [(&logs, "rank0."), (&inputs, "")].into_iter().take(if at.is_empty() { 0 } else { 2 }) {
+        npy::write(&to.join(format!("{before}t.npy")), &t, &Format::standard("f32")).unwrap();
+        npy::write(&to.join(format!("{before}ids.npy")), &ids, &Format::standard("i32")).unwrap();
+    }
+    let plan = dir.join("s.system.moonlet");
+    let given = ["follow", s(&plan), s(&logs), "--inputs", s(&inputs)];
+    let (_, out, err) = moonlet(if at == "both" { &given } else { &given[..3] });
+    assert_eq!(err, "");
+    out.lines().next().unwrap().into()
+}
+
 /// The ranks have 3 rows of 5, and the second one a row of padding after them.
 #[test_case(5, None => (0, "matches\n".into()); "a file without padding")]
 #[test_case(6, None => (0, "matches\n".into()); "a file with padding")]

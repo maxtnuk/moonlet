@@ -8,6 +8,7 @@ use moonlet::{System, Type};
 use moonlet::ops::Instructions;
 use std::ops::Range;
 use crate::Error;
+use crate::cells::number::is_whole;
 use crate::inputs::fit::{Order, Said};
 use crate::inputs::held::Held;
 use crate::log::{Event, Log};
@@ -69,6 +70,20 @@ pub fn inputs(system: &System, logs: &[(String, String)], known: &Instructions) 
         }
     }
     Ok(all)
+}
+
+/// All inputs of whole numbers, each as if one rank had all of it.
+pub(crate) fn of_whole_numbers(system: &System, known: &Instructions) -> Result<Vec<Input>, Error> {
+    let program = Program::of(system, known)?;
+    let all = program.loads.iter().filter_map(|(name, loads)| Some((name, &loads.first()?.1))).filter(|(_, ty)| is_whole(&ty.elem.to_string()));
+    Ok(all.map(|(name, ty)| {
+        let (source, whole, entry) = match program.entries.get(name) {
+            Some(e) => (e.source.clone(), e.whole_of(ty), e.entry.clone()),
+            None => (name.clone(), ty.clone(), vec![]),
+        };
+        let block = ty.axes.iter().map(|a| 0..a.size.actual().expect("all sizes were looked at")).collect();
+        Input { rank: 0, name: name.clone(), source, whole, entry, ty: ty.clone(), block, order: (0..ty.axes.len()).map(|k| vec![k]).collect(), said: true }
+    }).collect())
 }
 
 #[cfg(test)]

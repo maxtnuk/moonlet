@@ -307,9 +307,11 @@ impl<'a> Run<'a> {
         let later = if line.is_none() && lines().next().is_none() { p.exchanges.iter().enumerate().find(|(k, x)| later(x) && !self.ranks[ranks[0]].done.contains(k)) } else { None };
         // a value that is cut or joined can be this one in another form
         let parted = |x: &Exchange| all.iter().any(|a| (p.parted[a.of] || p.parted[x.of]) && p.look_equal(a.of, x.of) != Some(false));
-        let guess = || p.exchanges.iter().enumerate().find(|(k, x)| x.moves == moves && group(x) && parted(x) && !self.ranks[ranks[0]].done.contains(k));
+        let row = |x: &Exchange| all.iter().any(|a| p.is_row_of(x.of, a.of));
+        let guess = || p.exchanges.iter().enumerate().find(|(k, x)| x.moves == moves && group(x) && (parted(x) || row(x)) && !self.ranks[ranks[0]].done.contains(k));
         if later.is_none() && moved.is_none() && !line.is_some_and(|(_, x)| group(x) && pieces(x)) && let Some((k, x)) = guess() {
-            let text = format!("{} of {}, which can be {} of the plan: {} is made with cut or join", moves.name(), p.name(&given[0][0]), x.line, x.reads);
+            let why = if parted(x) { "is made with cut or join" } else { "has the rows that an input says" };
+            let text = format!("{} of {}, which can be {} of the plan: {} {why}", moves.name(), p.name(&given[0][0]), x.line, x.reads);
             self.guessed = true;
             for (r, place) in ranks.iter().zip(places) {
                 self.ranks[*r].done.insert(k);

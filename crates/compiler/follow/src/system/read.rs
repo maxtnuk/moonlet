@@ -3,17 +3,19 @@
 use moonlet::{Instr, InstrRef, Loaded, System, Type, ValueName};
 use moonlet::dtype::Precision;
 use moonlet::ops::{Instructions, Kind};
-use moonlet_same::Whole;
+use moonlet_same::{Id, Whole};
 use moonlet_split::{DeviceList, DeviceProgram, Values};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use crate::Error;
+use crate::{Error, Input};
+use crate::cells::Cells;
 use crate::cells::number::{is_whole, number_of};
 use crate::log::{Event, Log};
 use crate::piece::digit::{Digit, Fixed};
 use crate::system::{EntryOf, Exchange, Moves, Program};
 use crate::system::chains::Chains;
+use crate::system::filled::needed;
 use crate::system::points::blind;
-use crate::system::tables::Tables;
+use crate::system::tables::{Table, Tables};
 use crate::system::windows;
 
 /// Instructions of which it is known here what PyTorch calls them. If a system has another one, a run can write it out in a way that
@@ -151,6 +153,7 @@ impl Program {
             infinite,
             has_numbers: false,
             truths: BTreeSet::new(),
+            had: BTreeMap::new(),
             chains: Chains::of(whole.all()),
             tables: Tables::none(),
             windows: vec![],
@@ -241,6 +244,32 @@ impl Program {
         self.truths = truths.into_iter().filter(|id| !others.contains(id) && is_whole(&self.whole.all()[*id].elem)).collect();
         self.set_points();
         self
+    }
+
+    /// With the numbers that the run had, in the order of the axes of each input.
+    pub(crate) fn with_numbers_had(mut self, all: Vec<(Input, Vec<f64>)>) -> Program {
+        for (i, numbers) in all {
+            let axes: Vec<(String, usize)> = i.ty.axes.iter().zip(&i.block).map(|(a, r)| (a.name.to_string(), r.len())).collect();
+            let cells = Cells::of(axes.iter().map(|a| a.1).collect(), numbers.into_iter().map(|n| (n, 0.0)).collect());
+            for (id, _) in &self.loads[&i.name] {
+                self.had.insert(*id, (i.name.clone(), Table { axes: axes.clone(), cells: cells.clone() }));
+            }
+        }
+        self
+    }
+
+    /// The inputs with whole numbers that this value is computed from. Not those that are true or false: no program has a mask as a number.
+    pub(crate) fn numbers_of(&self, id: Id) -> BTreeSet<Id> {
+        let all = self.whole.all();
+        let from = needed(id, |k| if self.had.contains_key(&k) { vec![] } else { all[k].reads.clone() });
+        from.into_iter().filter(|k| is_whole(&all[*k].elem) && (self.had.contains_key(k) || all[*k].op == "input") && !self.truths.contains(&self.input_of(*k))).collect()
+    }
+
+    /// Whether `want` reads a row of `own` at a number of an input. A program that has this number in its text gets the same cells, as `cache[3]`.
+    pub(crate) fn is_row_of(&self, want: Id, own: Id) -> bool {
+        let all = self.whole.all();
+        let rows = needed(want, |k| all[k].reads.clone()).into_iter().filter(|k| *k != own && matches!(all[*k].op.as_str(), "lookup" | "update"));
+        rows.into_iter().any(|k| !self.numbers_of(k).is_empty() && needed(k, |k| all[k].reads.clone()).contains(&own))
     }
 
     fn set_points(&mut self) {

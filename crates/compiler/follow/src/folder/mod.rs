@@ -13,8 +13,9 @@ pub use files::has_logs;
 
 use crate::seen::{seen, Seen};
 use crate::trace::{times, Times};
-use crate::{follow, inputs};
-use cells::{cells, Cells, Whole};
+use crate::inputs::of_whole_numbers;
+use crate::{follow_with, inputs};
+use cells::{cells, numbers_of_ranks, Cells, Whole};
 use moonlet::System;
 use std::path::Path;
 
@@ -22,13 +23,18 @@ use std::path::Path;
 /// `by` is how the reader can give those: `--inputs`.
 pub fn compare(system: &System, folder: &Path, whole: Option<Given>, by: &str) -> Result<Compared, Error> {
     let (logs, known) = (files::logs(folder, |f| f.ends_with(".log"))?, moonlet::ops::known());
-    let answer = match follow(system, &logs, &known) {
+    let whole = whole.map(|w| Whole::new(w, system));
+    // what is wrong with the logs and the files is said below
+    let had = match &whole {
+        Some(w) => of_whole_numbers(system, &known).map(|all| all.into_iter().filter_map(|i| Some((i.clone(), w.piece(&i).ok()?.data().to_vec()))).collect()),
+        None => inputs(system, &logs, &known).map(|all| numbers_of_ranks(&all, folder)),
+    };
+    let answer = match follow_with(system, &logs, &known, had.unwrap_or_default()) {
         Ok(answer) => answer,
         Err(e) => return Ok(Compared::unclear(e.to_string(), e.help().map(String::from))),
     };
     let named = inputs(system, &logs, &known)?;
     let Some(whole) = whole else { return Ok(Compared::without_cells(answer, &named, by)) };
-    let whole = Whole::new(whole, system);
     whole.check()?;
     whole.all_there(&named, by)?;
     let (mut unknown, mut wrong) = (vec![], vec![]);

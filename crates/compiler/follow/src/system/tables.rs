@@ -9,6 +9,7 @@ use crate::piece::Piece;
 use crate::piece::digit::{Digit, Fixed};
 use crate::system::Program;
 
+#[derive(Debug, Clone)]
 pub(crate) struct Table {
     pub(crate) axes: Vec<(String, usize)>,
     pub(crate) cells: Cells,
