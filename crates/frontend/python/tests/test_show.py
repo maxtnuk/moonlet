@@ -2,7 +2,6 @@
 
 import json
 import re
-import shutil
 import subprocess
 from dataclasses import replace
 from pathlib import Path
@@ -27,16 +26,6 @@ LONG = """topology
 program
 """
 LONG += "".join(f"  chip:ld{i}: load x{i} ← ext → x{i} : {{a:2}} f32 ^\n" for i in range(10001)) + "  return x1\n"
-
-
-@pytest.fixture(scope="module")
-def moonlet() -> Path:
-    if not shutil.which("cargo"):
-        pytest.skip("cargo is not installed")
-    build = ["cargo", "build", "--locked", "-p", "moonlet-tools", "--bin", "moonlet", "--message-format", "json"]
-    said = subprocess.run(build, cwd=ROOT, stdout=subprocess.PIPE, encoding="utf-8", check=True).stdout
-    (file,) = [file for line in said.splitlines() if (file := json.loads(line).get("executable"))]
-    return Path(file)
 
 
 # one level; stages; layers on other devices, with sends; several memories; named programs

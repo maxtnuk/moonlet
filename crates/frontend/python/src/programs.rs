@@ -19,7 +19,7 @@ use std::thread::{Builder, scope};
 
 /// Runs `f` in a thread of its own, because the stack of the caller can be too small, and running out of it would
 /// end the whole process. Other Python threads run meanwhile. A panic becomes a `RuntimeError`.
-fn work<T: Send>(py: Python, f: impl FnOnce() -> T + Send) -> PyResult<T> {
+pub(crate) fn work<T: Send>(py: Python, f: impl FnOnce() -> T + Send) -> PyResult<T> {
     let done = py.detach(|| scope(|s| Builder::new().stack_size(STACK).spawn_scoped(s, f).map(|t| t.join())))?;
     done.map_err(|e| {
         let why = e.downcast_ref::<String>().map(|s| s.as_str()).or(e.downcast_ref::<&str>().copied());

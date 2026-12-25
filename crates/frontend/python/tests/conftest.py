@@ -1,9 +1,15 @@
 import importlib
+import json
 import os
+import shutil
+import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 from helpers import with_comments
+
+ROOT = Path(__file__).parents[4]
 
 
 def pytest_addoption(parser):
@@ -53,3 +59,14 @@ def written(tmp_path, monkeypatch):
     yield write
     for name in names:
         del sys.modules[name]
+
+
+@pytest.fixture(scope="session")
+def moonlet() -> Path:
+    """The command."""
+    if not shutil.which("cargo"):
+        pytest.skip("cargo is not installed")
+    build = ["cargo", "build", "--locked", "-p", "moonlet-tools", "--bin", "moonlet", "--message-format", "json"]
+    said = subprocess.run(build, cwd=ROOT, stdout=subprocess.PIPE, encoding="utf-8", check=True).stdout
+    (file,) = [file for line in said.splitlines() if (file := json.loads(line).get("executable"))]
+    return Path(file)

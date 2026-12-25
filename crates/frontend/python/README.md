@@ -67,4 +67,4 @@ Users import from the modules without `_`: `from moonlet.ops import dot`. The pa
 
 `py.typed` is empty on purpose. It tells type checkers to use the types of this package; without it, mypy finds no wrong call.
 
-Written in Rust is only what is in `src/*.rs`: `programs.rs` calls the crates [`moonlet-logical`](../logical) and [`moonlet-compile`](../../compiler/compile), `costs.rs` calls [`moonlet-cost`](../../compiler/cost), `operations.rs` says which operations there are, and `running.rs` calls [`moonlet-device`](../../runtime/device). Install again after changing them, or any of the Python files; with `pip install -e .`, only after changes in Rust.
+Written in Rust is only what is in `src/*.rs`: `checks.rs` calls [`moonlet-same`](../../compiler/same), `programs.rs` calls the crates [`moonlet-logical`](../logical) and [`moonlet-compile`](../../compiler/compile), `costs.rs` calls [`moonlet-cost`](../../compiler/cost), `operations.rs` says which operations there are, and `running.rs` calls [`moonlet-device`](../../runtime/device). Install again after changing them, or any of the Python files; with `pip install -e .`, only after changes in Rust.

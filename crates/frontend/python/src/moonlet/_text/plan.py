@@ -1,14 +1,17 @@
 """A compiled model, and the texts besides the model that it is made from."""
 
 import os
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .. import _native
+from .._given import Given
 from .._hardware import Hardware, given, origin
-from ..errors import Problem
+from ..errors import ModelError, Problem, shown
 from ..running import Running, Value, joined
+from .answer import Answer
+from .program import Model
 
 
 @dataclass(frozen=True)
@@ -61,6 +64,42 @@ class Plan:
     """That of the model."""
     _names: tuple[tuple[str, str], ...] = field(default=(), repr=False, compare=False)
     """The inputs that the model and the plan call differently: `("p.gate", "p_gate")`."""
+
+    @staticmethod
+    def of(what: str | os.PathLike[str]) -> Plan:
+        """One that is written as a text, such as a file that somebody changed by hand. A `Path` is a file, a `str` is the text itself.
+        Only a file has to end with a newline: one without it may have lost its end.
+
+        A line that breaks a rule raises `ModelError`, with the name of the rule. That it keeps the rules does not say that it computes
+        what you want: `same` does. The inputs are called as in the text, `p_gate` and not `p.gate`."""
+        given = Given.of(what, "plan")
+        if isinstance(what, str) and not given.text.endswith("\n"):
+            given = replace(given, text=f"{given.text}\n")
+        if problems := tuple(map(given.problem, _native.check(given.text))):
+            raise ModelError(problems)
+        return Plan(given.text, _name=shown(given.name) if given.name != "<plan>" else "plan")
+
+    def same(self, model: Model) -> Answer:
+        """Whether this plan computes what the model says, for all inputs. Nothing is run, and rounding is not looked at.
+
+            assert Plan.of(Path("changed.system.moonlet")).same(model)
+
+        `compile` has already done this with its result, so it is for a plan that was changed. It can be divided in any way."""
+        if not isinstance(model, Model):
+            advice = ". Two plans compute the same if each is the same as one model" if isinstance(model, Plan) else ""
+            raise TypeError(f"same needs a model that build made, not a {type(model).__name__}{advice}")
+        kind, notes, at, why = _native.same(self.text, model.text, model.name)
+        problems = tuple(map(model.problem, why))
+        if kind is None:
+            raise ModelError(problems)
+        return Answer(kind, problems, (*notes, *self._line(at)))
+
+    def _line(self, at: str | None) -> Iterator[str]:
+        """Where the instruction `chip:m3` is in the text."""
+        for number, line in enumerate(self.text.splitlines(), 1):
+            if at and line.strip().startswith(f"{at}: "):
+                yield f"{at} is in line {number} of {self._name if self._name.endswith('.moonlet') else 'the plan'}"
+                return
 
     def show(self, path: str | os.PathLike[str], *, hardware: Hardware | os.PathLike[str] | None = None) -> None:
         """Writes a page that shows what every device has, and when it does what. A browser opens it.
