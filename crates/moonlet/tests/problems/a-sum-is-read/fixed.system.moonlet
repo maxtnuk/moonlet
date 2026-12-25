@@ -1,0 +1,10 @@
+topology
+  level chip device
+  level node = chip × 3  nvswitch
+
+program
+  chip:ld1: load rain ← ext → rain : {day:6/chip, town:4} f64
+  chip:e1: sumsq rain[day/chip, town] over=day → power.p : {town:4} f64 +chip  after(chip:ld1)
+  nvswitch:ar1: all_reduce power.p group=chip op=sum order=[0 1 2] → power : {town:4} f64 ^  after(chip:e1)
+  chip:e2: sqrt power[town] → size : {town:4} f64 ^  after(nvswitch:ar1)
+  return size

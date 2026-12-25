@@ -53,8 +53,8 @@ fn the_help_can_be_pasted() {
     for p in problems() {
         let (broken, says) = (plan(&p, "broken"), says(&plan(&p, "broken")));
         let help = says.lines().find_map(|l| l.trim_start().strip_prefix("help: ")).unwrap_or_else(|| panic!("no help: {says}"));
-        let text = help.strip_prefix("write ").or(help.strip_prefix("return the result of ")).unwrap();
-        let text = [" in place of ", ", or correct ", " instead"].iter().fold(text, |t, end| t.split(end).next().unwrap());
+        let text = help.strip_prefix("write ").or(help.strip_prefix("return the result of ")).or(help.strip_prefix("read the result of ")).or(help.strip_prefix("did you mean ")).unwrap();
+        let text = [" in place of ", ", or correct ", " instead", "?"].iter().fold(text, |t, end| t.split(end).next().unwrap());
         let new = plan(&p, "fixed").lines().filter(|l| !broken.lines().any(|b| b == *l)).any(|l| l.contains(text));
         assert!(new, "{}: {help}", p.display());
     }

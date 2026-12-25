@@ -16,12 +16,12 @@
 //! | AA4 | `order` contains each of 0 … n−1 once |
 //! | AA5 | The device order\[k\] of the group has piece k of `from` before, and gets piece k of `to` |
 
-use super::PieceRules;
+use super::{last_first, unsplit, PieceRules};
 use crate::ops::for_tools::{ForTools, MOVED};
 use crate::ops::{AttrKind, Collective, Instruction, Kind, Op, Participants, Syntax};
 use crate::rule::Rule;
 use crate::types::{Digit, Name, Type};
-use crate::verify::{join, Expected, InferredResult, Line, State};
+use crate::verify::{Expected, InferredResult, Line, State};
 
 pub(super) struct AllToAll(Syntax);
 
@@ -53,7 +53,7 @@ impl Instruction for AllToAll {
         let ((level, from, to), order) = (axes(op)?, op.order()?);
         let (mut s, moved) = (State::of(made[0]), digits(op, made[0]));
         if moved.is_empty() {
-            t.bad(Rule::AA1, format!("{from} must be split over {level}: {s}"));
+            unsplit(t, Rule::AA1, ("from", from), level, &s);
             return None;
         }
         if from == to || s.axis(to).is_none() {
@@ -63,7 +63,7 @@ impl Instruction for AllToAll {
         for a in &mut s.axes {
             if a.name == *from {
                 if !a.split.ends_with(&moved) {
-                    t.bad(Rule::AA3, format!("the least significant digits go first, but in {a}, {} is not at the end", join(&moved)));
+                    last_first(t, Rule::AA3, "the least significant digits go first", a, &moved);
                 }
                 a.split.retain(|d| !moved.contains(d));
             } else if a.name == *to {

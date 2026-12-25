@@ -4,8 +4,8 @@ mod stages;
 use crate::ops::{AttrKind, Collective, Def, Instruction, Kind, Op, Participants, Syntax};
 use crate::ops::for_tools::{ForTools, MOVED};
 use crate::rule::Rule;
-use crate::types::{BinaryName, Digit, Instr, Name, Type};
-use crate::verify::{Expected, join, InferredResult, Levels, Line, same_set, State};
+use crate::types::{Axis, BinaryName, Digit, Instr, Name, Type};
+use crate::verify::{Expected, join, InferredResult, Levels, Line, one_level, same_set, State};
 use stages::Stages;
 use std::collections::{BTreeMap, HashSet};
 
@@ -47,7 +47,7 @@ impl Levels {
     ///
     /// With `split chip = chip.a:2 × chip.b:3`, chip 4 is 1 in `chip.a` and 1 in `chip.b`. So of an axis split `/(chip.b·chip.a)`, it has
     /// piece 1 · 2 + 1 = 3, and the holders of the pieces are `[0, 3, 1, 4, 2, 5]`.
-    fn holders(&self, level: &Name, digits: &[Digit]) -> Option<Vec<usize>> {
+    pub(crate) fn holders(&self, level: &Name, digits: &[Digit]) -> Option<Vec<usize>> {
         let parts = &self.level(level)?.parts;
         // place in the split line and count
         let digits = digits.iter().map(|d| d.part.and_then(|p| Some((p.place(), *parts.get(p.place())?)))).collect::<Option<Vec<_>>>()?;
@@ -210,12 +210,12 @@ impl Instruction for AllGather {
         let mut s = State::of(made[0]);
         let hit: Vec<Digit> = s.axis(axis).map_or(vec![], |a| a.split.iter().filter(|d| d.level == *level).cloned().collect());
         if hit.is_empty() {
-            t.bad(Rule::AG1, format!("{axis} must be split over {level}: {s}"));
+            unsplit(t, Rule::AG1, ("axis", axis), level, &s);
             return None;
         }
         for a in s.axes.iter_mut().filter(|a| a.name == *axis) {
             if !a.split.ends_with(&hit) {
-                t.bad(Rule::AG3, format!("the least significant digits are gathered first, but in {a}, {} is not at the end", join(&hit)));
+                last_first(t, Rule::AG3, "the least significant digits are gathered first", a, &hit);
             }
             a.split.retain(|d| !hit.contains(d));
         }
@@ -248,6 +248,26 @@ impl Collective for AllGather {
         if let (Some((level, axis)), Some(x)) = (line.instr().op.level_and_axis(), line.input(0)) {
             GATHERED.long_enough(line, &x.split_along(axis, level), t);
         }
+    }
+}
+
+fn last_first(t: &mut InferredResult, rule: Rule, why: &str, a: &Axis, digits: &[Digit]) {
+    let detail = format!("{why}, but in {a}, {} is not at the end", join(digits));
+    match a.split.last() {
+        Some(d) if digits.iter().all(|x| x.level != d.level) => t.bad_with(rule, detail, format!("gather over {} first", d.level)),
+        _ => t.bad(rule, detail),
+    }
+}
+
+/// The pieces of `axis`, which `key=` names, are not on the devices of `level`.
+fn unsplit(t: &mut InferredResult, rule: Rule, (key, axis): (&str, &Name), level: &Name, s: &State) {
+    let detail = format!("{axis} must be split over {level}: {s}");
+    let over = |a: &&Axis| a.split.iter().any(|d| d.level == *level);
+    let Some(a) = s.axis(axis) else { return t.no_axis(rule, detail, (key, axis), s.axes.iter().filter(over).map(|a| &a.name)) };
+    match (one_level(&a.split), &s.axes.iter().filter(over).collect::<Vec<_>>()[..]) {
+        (Some(other), []) => t.bad_with(rule, detail, format!("did you mean group={other}?")),
+        (None, [other]) if a.split.is_empty() => t.bad_with(rule, detail, format!("did you mean {key}={}?", other.name)),
+        _ => t.bad(rule, detail),
     }
 }
 

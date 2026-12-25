@@ -63,7 +63,8 @@ impl<'a> Checker<'a> {
             Kind::Load { .. } | Kind::Collective(_) | Kind::Send { .. } | Kind::Move { .. } => {
                 let all = read.iter().copied().chain(ins.outs().map(|o| (&o.name, &o.ty)));
                 for (v, m) in all.filter_map(|(v, ty)| Some((v, t.elsewhere(ty)?))) {
-                    self.bad(i, Rule::ME5, format!("{} reads and writes only the default memory, but {v} is in {m}; copy it before or after", op.mnemonic()));
+                    let help = if read.iter().any(|(r, _)| *r == v) { format!("copy {v} to the default memory before, and read that") } else { "write the result to the default memory, and copy it after that".to_string() };
+                    self.bad_with(i, Rule::ME5, format!("{} reads and writes only the default memory, but {v} is in {m}", op.mnemonic()), help);
                 }
             }
             // LP4 compares what it carries
@@ -89,11 +90,14 @@ impl<'a> Checker<'a> {
         if let Some(line) = line {
             for (v, ty, m) in from.iter().filter(|(_, _, m)| !line.memories.contains(&m.name)) {
                 let near = line.memories.iter().filter_map(|n| self.topology.memory(n)).find(|n| n.joined(m));
-                let help = near.map(|n| format!("; copy it first: {}", self.topology.copied(v, ty, n))).unwrap_or_default();
-                self.bad(i, Rule::ME3, format!("{name} reads {v}, which is in {}, but the topology says: {line}{help}", m.name));
+                let detail = format!("{name} reads {v}, which is in {}, but the topology says: {line}", m.name);
+                match near {
+                    Some(n) => self.bad_with(i, Rule::ME3, detail, format!("copy it first: {}", self.topology.copied(v, ty, n))),
+                    None => self.bad(i, Rule::ME3, detail),
+                }
             }
             for (o, m) in to.iter().filter(|(_, m)| !line.memories.contains(&m.name)) {
-                self.bad(i, Rule::ME3, format!("{name} writes {} to {}, but the topology says: {line}; write it there, and copy it afterwards", o.name, m.name));
+                self.bad_with(i, Rule::ME3, format!("{name} writes {} to {}, but the topology says: {line}", o.name, m.name), "write it there, and copy it after that".to_string());
             }
         }
         let crosses = ["copy", "pad", "trim"].contains(&name);

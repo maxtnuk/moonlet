@@ -5,6 +5,7 @@
 use crate::dtype::Elem;
 use crate::ops::Op;
 use crate::rule::Rule;
+use crate::text::near::near;
 use crate::types::{Axis, Coord, Digit, MarkKind, Name, Operand, OperandAxis, Type, ValueName};
 use std::fmt;
 
@@ -139,6 +140,12 @@ impl fmt::Display for State {
     }
 }
 
+/// That of all of them.
+pub(crate) fn one_level(all: &[Digit]) -> Option<&Name> {
+    let level = &all.first()?.level;
+    all.iter().all(|d| d.level == *level).then_some(level)
+}
+
 /// The operand as `made` has it. An axis that is whole there can be cut on this line.
 fn as_made(x: &Operand, made: &Type) -> Operand {
     let cut = |a: &Axis| x.axes.iter().find(|r| r.name == a.name).map_or(vec![], |r| r.split.clone());
@@ -174,6 +181,25 @@ impl InferredResult {
     /// For instructions without rules of their own, `rule` is [`Rule::OP1`].
     pub fn bad(&mut self, rule: Rule, detail: String) {
         self.broken.push(Remark { rule, detail, help: None, about: None });
+    }
+
+    /// `help` says what to write instead. Leave it out ([`InferredResult::bad`]) if that is not certain.
+    pub fn bad_with(&mut self, rule: Rule, detail: String, help: String) {
+        self.broken.push(Remark { rule, detail, help: Some(help), about: None });
+    }
+
+    /// `name` stands at `key=` and must be one of `axes`.
+    pub(crate) fn no_axis<'n>(&mut self, rule: Rule, detail: String, (key, name): (&str, &Name), axes: impl Iterator<Item = &'n Name>) {
+        match near(name.as_str(), axes.map(|a| a.as_str())) {
+            Some(meant) if !key.is_empty() => self.bad_with(rule, detail, format!("did you mean {key}={meant}?")),
+            _ => self.bad(rule, detail),
+        }
+    }
+
+    /// `x` is read although it is a part of a sum.
+    pub(crate) fn unsummed(&mut self, x: &Operand, s: &State) {
+        let detail = format!("{} is a partial sum and must be reduced before it is read: {s}", x.value);
+        self.broken.push(Remark { rule: Rule::O3, detail, help: None, about: Some(x.value.clone()) });
     }
 
     /// About how this line reads a value. `right` is how it reads what the other line makes.
@@ -217,7 +243,7 @@ impl InferredResult {
     pub fn whole(&mut self, x: &Operand, made: &Type) -> Option<State> {
         let mut s = self.read(x, made)?;
         if !s.partial.is_empty() {
-            self.bad(Rule::O3, format!("{} is a partial sum and must be reduced before it is read: {s}", x.value));
+            self.unsummed(x, &s);
             s.partial.clear();
         }
         Some(s)
@@ -265,7 +291,11 @@ impl InferredResult {
     /// `None` if `s` is no partial sum over `level` (AR1).
     pub fn reduced(&mut self, mut s: State, level: &Name) -> Option<State> {
         if s.partial.iter().all(|d| d.level != *level) {
-            self.bad(Rule::AR1, format!("the input must have +{level}, the partial sum to reduce: {s}"));
+            let detail = format!("the input must have +{level}, the partial sum to reduce: {s}");
+            match one_level(&s.partial) {
+                Some(other) => self.bad_with(Rule::AR1, detail, format!("did you mean group={other}?")),
+                None => self.bad(Rule::AR1, detail),
+            }
             return None;
         }
         s.partial.retain(|d| d.level != *level);

@@ -18,7 +18,7 @@ impl Elems {
         let mut adds = computes.filter(|(_, m)| m.elem.dtype.supports_addition());
         let Some((x, first)) = adds.next() else { return Stored::AnyAddable };
         if let Some((y, other)) = adds.find(|(_, m)| m.elem != first.elem) {
-            t.bad(Rule::DT5, format!("the operands must have one element type, but {} is {} and {} is {}; convert one of them before", x.value, first.elem, y.value, other.elem));
+            t.bad_with(Rule::DT5, format!("the operands must have one element type, but {} is {} and {} is {}", x.value, first.elem, y.value, other.elem), "convert one of them, and read what that makes".to_string());
             return Stored::Any;
         }
         Stored::As(first.elem.clone())
@@ -99,10 +99,13 @@ impl OpDef {
                 let of: Vec<_> = having.iter().zip(inputs).filter(|(h, _)| **h).map(|(_, s)| s).collect();
                 let whole = self.rule_of(d.key) == AxisRule::Whole;
                 if of.iter().any(|s| s.axis(n).is_none()) {
+                    // of several names, the help would have to say all
+                    let meant = (if names.len() == 1 { d.key } else { "" }, n);
+                    let free: Vec<&Name> = of[0].axes.iter().map(|a| &a.name).filter(|a| of.iter().all(|s| s.axis(a).is_some())).collect();
                     match (&of[..], whole) {
-                        ([s], true) => t.bad(rule, format!("axis {n} must exist and be neither split nor padded: {s}")),
-                        ([s], false) => t.bad(rule, format!("{} axis {n} must be in the input: {s}", d.key)),
-                        (all, _) => t.bad(rule, format!("{} axis {n} must be in {} inputs: {}", d.key, if all.len() == 2 { "both" } else { "all" }, show(inputs))),
+                        ([s], true) => t.no_axis(rule, format!("axis {n} must exist and be neither split nor padded: {s}"), meant, free.iter().copied()),
+                        ([s], false) => t.no_axis(rule, format!("{} axis {n} must be in the input: {s}", d.key), meant, free.iter().copied()),
+                        (all, _) => t.no_axis(rule, format!("{} axis {n} must be in {} inputs: {}", d.key, if all.len() == 2 { "both" } else { "all" }, show(inputs)), meant, free.iter().copied()),
                     }
                     if whole && self.replaced(d.key).is_none() {
                         continue;

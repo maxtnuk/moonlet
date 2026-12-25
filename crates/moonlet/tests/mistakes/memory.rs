@@ -24,7 +24,7 @@ const OUT: &str = "product.p : {tok:64, o:512} f32 +core  after(core:m1)";
 #[test_case("layers", "ME2", &[("/core, h:64} f32 in l2", "/core, h:64} f32")], "copy can bring a value only into a memory that the topology joins with from, but x.l2 is in dram and x.l1 in l1"; "a copy over a memory in between")]
 #[test_case("layers", "ME2", &[("/core, h:64} f32 in l2", "/core, h:64} f32 in l1"), ("copy x.l2[tok/core, h] → x.l1", "silu x.l2[tok/core, h] → x.l1")], "pad can bring a value only"; "padding over a memory in between")]
 #[test_case("layers", "ME2", &[("core:cp1: copy", "core:cp1: silu")], "only copy, pad and trim bring a value into another memory, but what silu reads and writes is in l1 · l2"; "another instruction crosses")]
-#[test_case("product", "ME3", &[("W.s[h/core, o] contract", "W[h/core, o] contract")], "matmul reads W, which is in dram, but the topology says: compute matmul, mul, add in scratch; copy it first: copy W[h/core, o] → W.s : {h:512/core, o:512} f32 in scratch"; "an operand is in the wrong memory")]
+#[test_case("product", "ME3", &[("W.s[h/core, o] contract", "W[h/core, o] contract")], "matmul reads W, which is in dram, but the topology says: compute matmul, mul, add in scratch"; "an operand is in the wrong memory")]
 #[test_case("product", "ME3", &[("f32 +core in scratch", "f32 +core")], "matmul writes product.s to dram"; "a result is in the wrong memory")]
 #[test_case("product", "ME5", &[("x : {tok:64, h:512/core} f32", "x : {tok:64, h:512/core} f32 in scratch")], "load reads and writes only the default memory, but x is in scratch"; "a load")]
 #[test_case("product", "ME5", &[("all_reduce product.p", "all_reduce product.s")], "all_reduce reads and writes only the default memory, but product.s is in scratch"; "communication reads")]
@@ -42,7 +42,7 @@ fn breaks_a_rule(base: &str, rule: &str, edits: &[(&str, &str)], why: &str) {
 #[test]
 fn help_to_copy_into_the_default_memory() {
     let all = found("memory/product", "ME3", &[("mul, add in scratch", "mul, add in dram")]);
-    assert!(all.iter().any(|f| f.detail.ends_with("; copy it first: copy x.s[tok, h/core] → x.s.s : {tok:64, h:512/core} f32")), "{}", shown(&all));
+    assert!(all.iter().any(|f| f.help.as_deref() == Some("copy it first: copy x.s[tok, h/core] → x.s.s : {tok:64, h:512/core} f32")), "{}", shown(&all));
 }
 
 /// The line where most is needed, and the round of the loop.

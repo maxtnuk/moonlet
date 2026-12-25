@@ -23,7 +23,7 @@ pub use levels::{Level, Levels, Switch};
 pub use peak::{busiest, bytes, Busiest, Filled, FilledLine, FilledLoop, Held, Peak, Queued, Stay, Use};
 pub use line::Line;
 pub use peers::Peers;
-pub(crate) use state::{join, same_set};
+pub(crate) use state::{join, one_level, same_set};
 pub use state::{Expected, InferredResult, Remark, State, Stored};
 
 use crate::error::TopologyError;
@@ -276,13 +276,17 @@ impl<'a> Checker<'a> {
 
     /// Also says what to write instead.
     fn bad_with(&mut self, i: usize, rule: Rule, detail: String, help: String) {
-        let f = SystemFinding { help: Some(help), ..self.finding(i, rule, detail) };
-        self.report.violations.push(f);
+        self.bad(i, rule, detail);
+        self.report.violations.last_mut().expect("it was just added").help = Some(help);
     }
 
     /// For a `split` or `return` line.
     fn bad_line(&mut self, line: usize, rule: Rule, detail: String) {
         self.report.violations.push(SystemFinding { rule, line, at: None, detail, help: None });
+    }
+
+    fn help_line(&mut self, line: usize, rule: Rule, detail: String, help: String) {
+        self.report.violations.push(SystemFinding { rule, line, at: None, detail, help: Some(help) });
     }
 
     fn note(&mut self, i: usize, rule: Rule, detail: String) {
@@ -400,7 +404,7 @@ impl<'a> Checker<'a> {
                 }
             }
             if splits[..i].iter().any(|y| y.level == x.level) {
-                self.bad_line(line, Rule::SP1, format!("{} must have only one split line", x.level));
+                self.help_line(line, Rule::SP1, format!("{} must have only one split line", x.level), "leave out one of them".to_string());
             }
         }
     }
@@ -410,7 +414,7 @@ impl<'a> Checker<'a> {
         let line = self.first + self.part.program.splits.len() + self.part.program.height();
         for (k, r) in self.part.returns.iter().enumerate() {
             if self.part.returns[..k].contains(r) {
-                self.bad_line(line, Rule::RT3, format!("{r} is returned twice, and its name says which result it is; name it once"));
+                self.help_line(line, Rule::RT3, format!("{r} is returned twice, and its name says which result it is"), "name it once".to_string());
             } else {
                 self.returns(line, r);
             }
@@ -434,7 +438,7 @@ impl<'a> Checker<'a> {
             }
         }
         if let Some(m) = self.made(r).and_then(|ty| self.topology.elsewhere(ty)) {
-            self.bad_line(line, Rule::ME5, format!("the returned value must be in the default memory, but {r} is in {m}; copy it first"));
+            self.help_line(line, Rule::ME5, format!("the returned value must be in the default memory, but {r} is in {m}"), format!("copy {r} to the default memory, and return that"));
         }
     }
 
@@ -546,7 +550,7 @@ mod tests {
     #[test_case("x.pd, s" => "RT2 x.pd"; "two values, one of them padded")]
     #[test_case("s, x.pd" => "RT2 x.pd"; "in another order")]
     #[test_case("s, z" => "RT3 no instruction makes z, which is returned"; "the second is not there")]
-    #[test_case("s, x.pd, s" => "RT3 s is returned twice, and its name says which result it is; name it once, RT2 x.pd"; "one twice")]
+    #[test_case("s, x.pd, s" => "RT3 s is returned twice, and its name says which result it is, RT2 x.pd"; "one twice")]
     #[test_case("s, s.p" => "RT4 the returned value s.p is still a partial sum over chip where chip:e1 makes it: {} f64 ^node +chip"; "the second is a partial sum")]
     fn several_returned_values(all: &str) -> String {
         let r = verified(&format!("  chip:ld1: load x ← ext → x : {{h:7}} f64 ^\n  chip:pd1: pad x axis=h 7→8 → x.pd : {{h:7▹8/chip}} f64 ^node  after(chip:ld1)\n  chip:e1: sumsq x.pd[h/chip] over=h → s.p : {{}} f64 ^node +chip  after(chip:pd1)\n  nvswitch:ar1: all_reduce s.p group=chip op=sum order=[0 1 2 3] → s : {{}} f64 ^  after(chip:e1)\n  return {all}\n"));

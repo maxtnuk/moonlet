@@ -1,7 +1,7 @@
 use super::for_tools::MOVED;
 use super::rules::append;
 use super::{Attr, AttrKind, Axes, Elems, ForTools, InParts, Muls, Op, OpDef, Syntax};
-use crate::types::{Axis, Size, Type};
+use crate::types::{Axis, Name, Size, Type};
 use crate::dtype::DTypes;
 use crate::parse::Signs;
 use crate::rule::Rule;
@@ -101,7 +101,7 @@ fn even(c: &Op, made: &[&Type], t: &mut InferredResult) {
 fn no_whole_numbers(c: &Op, made: &[&Type], t: &mut InferredResult) {
     let elem = &made[0].elem;
     if elem.is_whole_numbers() {
-        t.bad(Rule::DT5, format!("the root of a whole number need not be one, and {} is {elem}; convert it before", c.operands[0].value));
+        t.bad_with(Rule::DT5, format!("the root of a whole number need not be one, and {} is {elem}", c.operands[0].value), "convert it to a floating-point type, and read what that makes".to_string());
     }
 }
 
@@ -128,7 +128,7 @@ fn rmsnorm_apply(c: &Op, made: &[&Type], t: &mut InferredResult) -> Option<Expec
     let (s, ss) = (t.whole(&c.operands[0], made[0]), t.whole(&c.operands[1], made[1]));
     let (mut s, ss) = (s?, ss?);
     if s.axis(over).is_none() {
-        t.bad(Rule::RA1, format!("over={over} is not an axis of the input: {s}"));
+        t.no_axis(Rule::RA1, format!("over={over} is not an axis of the input: {s}"), ("over", over), s.axes.iter().map(|a| &a.name));
     } else {
         let want = State { axes: s.axes.iter().filter(|a| a.name != *over).cloned().collect(), elem: Stored::Any, partial: vec![], owner: vec![] };
         if !want.same_shape(&ss) {
@@ -145,11 +145,11 @@ fn lookup(c: &Op, made: &[&Type], t: &mut InferredResult) -> Option<Expected> {
     let (table, ids) = (t.whole(&c.operands[0], made[0]), t.whole(&c.operands[1], made[1]));
     let (mut table, ids) = (table?, ids?);
     let Some(i) = table.axes.iter().position(|a| a.name == *axis) else {
-        t.bad(Rule::LK1, format!("axis={axis} must be an axis of the table: {table}"));
+        t.no_axis(Rule::LK1, format!("axis={axis} must be an axis of the table: {table}"), ("axis", axis), table.axes.iter().map(|a| &a.name));
         return None;
     };
     if ids.axis(axis).is_some() {
-        t.bad(Rule::LK1, format!("the ids must not have the axis that is looked up, {axis}, because its name would mean two axes: {ids}; rename it in the ids before"));
+        t.bad_with(Rule::LK1, format!("the ids must not have the axis that is looked up, {axis}, because its name would mean two axes: {ids}"), "rename the axis of the ids before".to_string());
         return None;
     }
     t.no_clash(&table, &ids, Rule::LK1);
@@ -175,11 +175,11 @@ fn update(c: &Op, made: &[&Type], t: &mut InferredResult) -> Option<Expected> {
     let [table, ids, value] = [0, 1, 2].map(|k| t.whole(&c.operands[k], made[k]));
     let (mut table, ids, value) = (table?, ids?, value?);
     if table.axis(axis).is_none() {
-        t.bad(Rule::UD1, format!("axis={axis} must be an axis of the table: {table}"));
+        t.no_axis(Rule::UD1, format!("axis={axis} must be an axis of the table: {table}"), ("axis", axis), table.axes.iter().map(|a| &a.name));
         return None;
     }
     if let Some((what, s)) = [("ids", &ids), ("value", &value)].into_iter().find(|(_, s)| s.axis(axis).is_some()) {
-        t.bad(Rule::UD1, format!("the {what} must not have the axis that is written along, {axis}, because its name would mean two axes: {s}; rename it there before"));
+        t.bad_with(Rule::UD1, format!("the {what} must not have the axis that is written along, {axis}, because its name would mean two axes: {s}"), "rename the axis there before".to_string());
         return None;
     }
     let want = append(ids.axes.clone(), table.axes.iter().filter(|a| a.name != *axis).cloned().collect());
@@ -199,6 +199,12 @@ fn update(c: &Op, made: &[&Type], t: &mut InferredResult) -> Option<Expected> {
     Some(Expected::Exact(table))
 }
 
+/// The axis can be there, and not be as it has to.
+fn misnamed(t: &mut InferredResult, rule: Rule, detail: String, axis: &Name, s: &State, fits: impl Fn(&Axis) -> bool) {
+    let others = s.axes.iter().filter(|a| s.axis(axis).is_none() && fits(a)).map(|a| &a.name);
+    t.no_axis(rule, detail, ("axis", axis), others);
+}
+
 fn pad(c: &Op, made: &[&Type], t: &mut InferredResult) -> Option<Expected> {
     let axis = c.axis("axis").ok()?;
     let (before, after) = match *c.attr("").ok()? {
@@ -209,7 +215,8 @@ fn pad(c: &Op, made: &[&Type], t: &mut InferredResult) -> Option<Expected> {
     let mut s = State::of(made[0]);
     let ok = s.partial.is_empty() && s.axis(axis).is_some_and(|a| a.is_whole());
     if !ok {
-        t.bad(Rule::PD1, format!("the axis to pad, {axis}, must be neither split nor padded, and the value must not be a partial sum: {s}"));
+        let detail = format!("the axis to pad, {axis}, must be neither split nor padded, and the value must not be a partial sum: {s}");
+        misnamed(t, Rule::PD1, detail, axis, &s, |a| a.is_whole());
         return None;
     }
     for a in s.axes.iter_mut().filter(|a| a.name == *axis) {
@@ -227,11 +234,12 @@ fn trim(c: &Op, made: &[&Type], t: &mut InferredResult) -> Option<Expected> {
     let axis = c.axis("axis").ok()?;
     let mut s = State::of(made[0]);
     if !s.partial.is_empty() {
-        t.bad(Rule::O3, format!("a partial sum must be reduced before it is read: {s}"));
+        t.unsummed(&c.operands[0], &s);
         return None;
     }
     if !s.axis(axis).is_some_and(|a| a.is_padded() && a.split.is_empty()) {
-        t.bad(Rule::TR1, format!("the axis to trim, {axis}, must be padded and not split: {s}"));
+        let detail = format!("the axis to trim, {axis}, must be padded and not split: {s}");
+        misnamed(t, Rule::TR1, detail, axis, &s, |a| a.is_padded() && a.split.is_empty());
         return None;
     }
     for a in s.axes.iter_mut().filter(|a| a.name == *axis) {
@@ -260,7 +268,7 @@ mod tests {
     #[test_case("v, b", "{v:8, b:4} f64", "b/chip", "{b:4/chip} i32" => "LK1 axis b must have the same size and split in both inputs, found b:4 and b:4/chip"; "only the ids are split")]
     #[test_case("v, b", "{v:8, b:4} f64", "b", "{b:3} i32" => "LK1 axis b must have the same size and split in both inputs, found b:4 and b:3"; "other sizes")]
     #[test_case("v, b/chip", "{v:8, b:4} f64", "b/chip", "{b:4/chip} i32" => ""; "the table is cut on this line")]
-    #[test_case("v/chip, b", "{v:8/chip, b:4} f64", "v, b", "{v:2, b:4} i32" => "LK1 the ids must not have the axis that is looked up, v, because its name would mean two axes: {v:2, b:4} i32; rename it in the ids before"; "the axis that is looked up")]
+    #[test_case("v/chip, b", "{v:8/chip, b:4} f64", "v, b", "{v:2, b:4} i32" => "LK1 the ids must not have the axis that is looked up, v, because its name would mean two axes: {v:2, b:4} i32 / rename the axis of the ids before"; "the axis that is looked up")]
     fn axes_of_lookup(table: &str, types: &str, ids: &str, numbers: &str) -> String {
         says(&format!("lookup T[{table}], i[{ids}] axis=v"), &[types, numbers])
     }
@@ -269,7 +277,13 @@ mod tests {
     fn says(op: &str, types: &[&str]) -> String {
         let types: Vec<Type> = types.iter().map(|t| t.parse().unwrap()).collect();
         let t = op.parse::<Op>().unwrap().infer_result(&types.iter().collect::<Vec<_>>());
-        t.broken.iter().map(|r| format!("{} {}", r.rule, r.detail)).collect::<Vec<_>>().join(", ")
+        t.broken.iter().map(|r| format!("{} {}{}", r.rule, r.detail, r.help.as_ref().map_or(String::new(), |h| format!(" / {h}")))).collect::<Vec<_>>().join(", ")
+    }
+
+    #[test_case("pad x axis=ad 4→6", "{ab:4/chip, ac:4} f64" => "PD1 the axis to pad, ad, must be neither split nor padded, and the value must not be a partial sum: {ab:4/chip, ac:4} f64 / did you mean axis=ac?"; "a name like that of an axis that can be padded")]
+    #[test_case("pad x axis=ab 4→6", "{ab:4/chip, ac:4} f64" => "PD1 the axis to pad, ab, must be neither split nor padded, and the value must not be a partial sum: {ab:4/chip, ac:4} f64"; "the axis is there and split")]
+    fn axes_of_pad(op: &str, ty: &str) -> String {
+        says(op, &[ty])
     }
 
     /// Entries of `c` over `v` are written. The other axes of the table can be split as they like, if the value is split like them.
@@ -281,7 +295,7 @@ mod tests {
     #[test_case(["v, h", "t", "t"], ["{v:8, h:4} f64", "{t:2} i32", "{t:2} f64"] => "UD1 the value to write must have the axes of the ids and those of the table without v, [t · h]: {t:2} f64"; "an axis is missing")]
     #[test_case(["v, h", "t", "t, h, k"], ["{v:8, h:4} f64", "{t:2} i32", "{t:2, h:4, k:3} f64"] => "UD1 the value to write must have the axes of the ids and those of the table without v, [t · h]: {t:2, h:4, k:3} f64"; "one too many")]
     #[test_case(["u, h", "t", "t, h"], ["{u:8, h:4} f64", "{t:2} i32", "{t:2, h:4} f64"] => "UD1 axis=v must be an axis of the table: {u:8, h:4} f64"; "no such axis")]
-    #[test_case(["v, h", "v", "v, h"], ["{v:8, h:4} f64", "{v:2} i32", "{v:2, h:4} f64"] => "UD1 the ids must not have the axis that is written along, v, because its name would mean two axes: {v:2} i32; rename it there before"; "the axis is in the ids")]
+    #[test_case(["v, h", "v", "v, h"], ["{v:8, h:4} f64", "{v:2} i32", "{v:2, h:4} f64"] => "UD1 the ids must not have the axis that is written along, v, because its name would mean two axes: {v:2} i32 / rename the axis there before"; "the axis is in the ids")]
     #[test_case(["v, h", "t", "t, h"], ["{v:8, h:4} f64", "{t:2} f64", "{t:2, h:4} f64"] => "UD3 ids are row numbers, so their element type must be one of whole numbers, such as i32, but i is f64"; "numbers that are not whole")]
     #[test_case(["v, h", "t", "t, h"], ["{v:8, h:4} f64 +chip", "{t:2} i32", "{t:2, h:4} f64"] => "O3 T is a partial sum and must be reduced before it is read: {v:8, h:4} f64 +chip"; "a partial sum")]
     fn axes_of_update(read: [&str; 3], types: [&str; 3]) -> String {

@@ -12,7 +12,12 @@ impl<'a> Checker<'a> {
             let first = self.by_id[&(&self.all[i].binary, &ins.id)][0];
             if first != i {
                 let line = self.lines[first];
-                self.bad(i, Rule::F3, format!("instruction names must be unique, but line {line} has the same one"));
+                let detail = format!("instruction names must be unique, but line {line} has the same one");
+                if self.all[first] == self.all[i] {
+                    self.bad_with(i, Rule::F3, detail, "leave out this line: it is the same as that one".to_string());
+                } else {
+                    self.bad(i, Rule::F3, detail);
+                }
             } else if self.inside.as_ref().is_some_and(|n| n.ids.contains(&(&self.all[i].binary, &ins.id))) {
                 self.bad(i, Rule::F3, "instruction names must be unique, but an instruction outside of the loop has the same one".to_string());
             }
@@ -29,7 +34,7 @@ impl<'a> Checker<'a> {
             }
             for r in &ins.after {
                 if let Some(why) = self.crosses(r) {
-                    self.bad(i, Rule::LP6, why);
+                    self.bad_with(i, Rule::LP6, why.0, why.1);
                 } else if r.section.is_none() && !self.by_id.contains_key(&(&r.binary, &r.id)) {
                     // with another binary, it can be the line itself that is wrong (L5)
                     let moved = self.unawaited(i).into_iter().find(|m| self.all[*m].instr.id == r.id);
@@ -44,7 +49,7 @@ impl<'a> Checker<'a> {
             for v in ins.op.inputs() {
                 if self.made(v).is_none() && !self.hidden(i, v) {
                     let detail = format!("no instruction makes {v}, which is read here");
-                    match self.unread_like(v) {
+                    match self.read_as(i, v) {
                         Some(help) => self.bad_with(i, Rule::F7, detail, help),
                         None => self.bad(i, Rule::F7, detail),
                     }
@@ -120,14 +125,41 @@ impl<'a> Checker<'a> {
         Some(format!("write {} in place of {r}: it makes {v}, which is read here", self.at_home(m)))
     }
 
+    /// What `i` means with `v`, which does not exist: what a line makes for which it waits and of which it reads nothing, or a name like it.
+    /// If these are two values, either can be meant.
+    fn read_as(&self, i: usize, v: &ValueName) -> Option<String> {
+        match (self.awaited(i), self.like(v)) {
+            (Some((o, _)), Some(like)) if o.to_string() != like => None,
+            (Some((o, m)), _) => Some(format!("write {o} in place of {v}: {} makes it, for which this line waits", self.at_home(m))),
+            (None, _) => self.unread_like(v),
+        }
+    }
+
+    fn awaited(&self, i: usize) -> Option<(&'a ValueName, usize)> {
+        let ins = &self.all[i].instr;
+        let reads = ins.reads();
+        if reads.iter().filter(|r| !self.makers.contains_key(*r) && self.around(r).is_none()).count() != 1 {
+            return None;
+        }
+        let mut idle = self.after(i).filter(|m| !self.all[*m].instr.outs().any(|o| reads.contains(&&o.name)));
+        let (m, None) = (idle.next()?, idle.next()) else { return None };
+        // which of several results is not clear
+        let [o] = self.all[m].instr.outs().collect::<Vec<_>>()[..] else { return None };
+        Some((&o.name, m))
+    }
+
     /// Of the values that nothing reads, the one whose name is like `v`.
     pub(super) fn unread_like(&self, v: &ValueName) -> Option<String> {
+        self.like(v).map(|like| format!("did you mean {like}? Nothing reads it"))
+    }
+
+    fn like(&self, v: &ValueName) -> Option<String> {
         let name = v.to_string();
         let free: Vec<String> = self.all.iter().flat_map(|p| p.instr.outs()).filter(|o| self.unused(&o.name)).map(|o| o.name.to_string()).collect();
         let like = near(&name, free.iter().map(|s| s.as_str()))?;
         // a second one would make it a guess
         let other = near(&name, free.iter().map(|s| s.as_str()).filter(|s| *s != like));
-        other.is_none().then(|| format!("did you mean {like}? Nothing reads it"))
+        other.is_none().then(|| like.to_string())
     }
 
     /// The whole `after` of `i`. `None` if that would make a cycle.
@@ -206,9 +238,13 @@ mod tests {
     #[test_case("add x[t], w[t] → y : {t:8} f32 ^  after(chip:ld8, chip:ld9)", "" => "F5 there is no chip:ld8, which is named in after"; "two wrong names")]
     #[test_case("add x[t], w[t] → y : {t:8} f32 ^  after(chip:ld1, chip:ld8, chip:ld9)", "" => "F5 there is no chip:ld8, which is named in after"; "two wrong names for one line")]
     #[test_case("add x[t], w[t] → y : {t:8} f32 ^  after(chip:ld1, nvswitch:ld2)", "" => "F5 there is no nvswitch:ld2, which is named in after, but there is chip:ld2 (line 7)"; "another binary")]
-    #[test_case("add x[t], v[t] → y : {t:8} f32 ^  after(chip:ld1, chip:ld2)", "" => "F7 no instruction makes v, which is read here"; "nothing like it")]
-    #[test_case("add x[t], wide[t] → y : {t:8} f32 ^  after(chip:ld1, chip:ld2)", "  chip:e2: silu x[t] → wider : {t:8} f32 ^  after(chip:ld1)\n" => "F7 no instruction makes wide, which is read here / did you mean wider? Nothing reads it"; "a value that nothing reads")]
-    #[test_case("add x[t], wide[t] → y : {t:8} f32 ^  after(chip:ld1, chip:ld2)", "  chip:e2: silu x[t] → wider : {t:8} f32 ^  after(chip:ld1)\n  chip:e3: silu x[t] → wide2 : {t:8} f32 ^  after(chip:ld1)\n" => "F7 no instruction makes wide, which is read here"; "two of them")]
+    #[test_case("add x[t], v[t] → y : {t:8} f32 ^  after(chip:ld1, chip:ld2)", "" => "F7 no instruction makes v, which is read here / write w in place of v: chip:ld2 makes it, for which this line waits"; "what it waits for")]
+    #[test_case("add x[t], v[t] → y : {t:8} f32 ^  after(chip:ld1)", "" => "F7 no instruction makes v, which is read here"; "nothing like it")]
+    #[test_case("add u[t], v[t] → y : {t:8} f32 ^  after(chip:ld1)", "" => "F7 no instruction makes u, which is read here"; "two names for one value")]
+    #[test_case("silu v[t] → y : {t:8} f32 ^  after(chip:ld1, chip:ld2)", "" => "F7 no instruction makes v, which is read here"; "it waits for two lines more")]
+    #[test_case("add x[t], wide[t] → y : {t:8} f32 ^  after(chip:ld1, chip:ld2)", "  chip:e2: silu x[t] → wider : {t:8} f32 ^  after(chip:ld1)\n" => "F7 no instruction makes wide, which is read here"; "it waits for one value, and another has a name like it")]
+    #[test_case("add x[t], wide[t] → y : {t:8} f32 ^  after(chip:ld1)", "  chip:e2: silu x[t] → wider : {t:8} f32 ^  after(chip:ld1)\n" => "F7 no instruction makes wide, which is read here / did you mean wider? Nothing reads it"; "a value that nothing reads")]
+    #[test_case("add x[t], wide[t] → y : {t:8} f32 ^  after(chip:ld1)", "  chip:e2: silu x[t] → wider : {t:8} f32 ^  after(chip:ld1)\n  chip:e3: silu x[t] → wide2 : {t:8} f32 ^  after(chip:ld1)\n" => "F7 no instruction makes wide, which is read here"; "two of them")]
     fn first(line: &str, more: &str) -> String {
         let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n{LOADS}  chip:e1: {line}\n{more}  return y\n");
         let r = System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}")).verify().unwrap();

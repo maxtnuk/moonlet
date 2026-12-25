@@ -4,7 +4,8 @@
 //! [`Checker`] of its own for them, which also knows the values around it. For the lines around it, a loop is one instruction that
 //! reads whatever the lines inside read from outside ([`Instr::reads`]).
 
-use super::{join, same_set, Checker, Marks, Rule, State, SystemReport};
+use super::results::repaired;
+use super::{join, same_set, Checker, Marks, Rule, State, SystemFinding, SystemReport};
 use crate::ops::Kind;
 use crate::program::pieces::Changing;
 use crate::types::{Axis, BinaryName, Body, Carry, Coord, Digit, FileAxis, Instr, InstrId, InstrRef, Layer, Name, OperandAxis, Rounds, Type, Value, ValueName};
@@ -47,16 +48,16 @@ impl<'a> Checker<'a> {
     }
 
     /// LP6: why an `after` leaves its block, if it does.
-    pub(super) fn crosses(&self, r: &InstrRef) -> Option<String> {
+    pub(super) fn crosses(&self, r: &InstrRef) -> Option<(String, String)> {
         if r.section.is_none() && self.by_id.contains_key(&(&r.binary, &r.id)) {
             return None;
         }
         if self.inside.as_ref().is_some_and(|n| r.section.is_some() || n.ids.contains(&(&r.binary, &r.id))) {
-            return Some(format!("{r} is outside of the loop; only the loop itself can wait for it"));
+            return Some((format!("{r} is outside of the loop, and only the loop itself can wait for it"), format!("write {r} in the after of the loop, not here")));
         }
         let here = |p: &Placed| r.section.is_none() && p.binary == r.binary && p.instr.id == r.id;
         let of = self.all.iter().find(|p| p.instr.bodies.iter().flat_map(|b| &b.lines).any(here))?;
-        Some(format!("{r} is inside of a loop; wait for the loop, {}:{}", of.binary, of.instr.id))
+        Some((format!("{r} is inside of a loop, and lines outside can only wait for the whole loop"), format!("write {}:{} in place of {r}", of.binary, of.instr.id)))
     }
 
     /// LP2: `true` if `v` is made inside of a loop that instruction `i` is not in. If so, this is reported here.
@@ -69,7 +70,7 @@ impl<'a> Checker<'a> {
             carried || p.instr.bodies.iter().flat_map(|b| &b.lines).any(|p| p.instr.outs().any(|o| o.name == *v))
         };
         let Some(of) = self.all.iter().find(has).map(|p| p.instr.id.clone()) else { return false };
-        self.bad(i, Rule::LP2, format!("{v} is there only inside of the loop {of}; what is read outside must be a result of the loop"));
+        self.bad_with(i, Rule::LP2, format!("{v} is there only inside of the loop {of}"), "make it a result of the loop: yield it, and read the result".to_string());
         true
     }
 
@@ -153,7 +154,7 @@ impl<'a> Checker<'a> {
         .with(&body.lines, Lines::in_block(self.all[i].binary.as_str(), &body.lines), self.lines[i] + 1);
         inner.check(marks);
         inner.rounds();
-        inner.yields_fit(self.lines[i] + ins.height() - 1, name, carry.len(), ins);
+        inner.yields_fit(self.lines[i] + ins.height() - 1, name, carry.len(), ins, &self.with_line(i));
         self.report.violations.extend(inner.report.violations);
         self.report.notes.extend(inner.report.notes);
     }
@@ -194,7 +195,7 @@ impl<'a> Checker<'a> {
             let (carries, yields, results) = (carry.len(), body.yields.len(), ins.outs().count());
             self.bad(i, Rule::LP4, format!("a loop must yield one value for each result, and have a result for each value that it carries: it carries {carries}, yields {yields} and has {}", counted(results, "result")));
         }
-        for (c, o) in carry.iter().zip(ins.outs()) {
+        for (k, (c, o)) in carry.iter().zip(ins.outs()).enumerate() {
             let ty = &o.ty;
             if values.insert(&c.name, Given { ty, maker: None }).is_some() {
                 self.bad(i, Rule::F4, format!("value {} must be made once only, but a loop carries it, and there is another one", c.name));
@@ -202,19 +203,25 @@ impl<'a> Checker<'a> {
             // like the result of an instruction, it can be on fewer devices than what it comes from
             let Some(first) = self.made(&c.first) else { continue };
             if !first.agrees(ty) || !first.owner.iter().all(|x| ty.owner.contains(x)) {
-                self.bad(i, Rule::LP4, format!("what a loop carries must have one type from the first round to the result, but {} : {first} becomes {} : {ty}", c.first, o.name));
+                let detail = format!("what a loop carries must have one type from the first round to the result, but {} : {first} becomes {} : {ty}", c.first, o.name);
+                // the lines inside agree with what comes in, so the result is what is wrong
+                let inside = body.lines.iter().flat_map(|p| p.instr.outs()).find(|v| body.yields.get(k) == Some(&v.name));
+                match inside.filter(|v| v.ty.agrees(first) && v.ty.owner == first.owner) {
+                    Some(_) => self.bad_with(i, Rule::LP4, detail, format!("write {} : {first}", o.name)),
+                    None => self.bad(i, Rule::LP4, detail),
+                }
             }
         }
     }
 
     /// LP2 · LP3 · LP4 · F7: what the lines of `ins` yield, on this line of the text. The first `carried` go to the next round.
-    fn yields_fit(&mut self, line: usize, name: &Name, carried: usize, ins: &Instr) {
+    fn yields_fit(&mut self, line: usize, name: &Name, carried: usize, ins: &Instr, of: &str) {
         let Some(body) = ins.bodies.first() else { return };
         for (k, (v, o)) in body.yields.iter().zip(ins.outs()).enumerate() {
             match self.made(v) {
                 None if self.stray(&v.layer).is_some() => self.bad_line(line, Rule::LP2, format!("{v} belongs to another loop")),
                 None => self.bad_line(line, Rule::F7, format!("no instruction makes {v}, which is yielded here")),
-                Some(ty) if k >= carried => self.joined(line, name, v, ty, o),
+                Some(ty) if k >= carried => self.joined(line, name, v, ty, o, of),
                 Some(ty) if !ty.agrees(&o.ty) || !same_set(&ty.owner, &o.ty.owner) => {
                     self.bad_line(line, Rule::LP4, format!("what a loop yields must have the type of its result, but {v} : {ty} becomes {} : {}", o.name, o.ty));
                 }
@@ -224,20 +231,20 @@ impl<'a> Checker<'a> {
     }
 
     /// LP3: what becomes of a value that every round yields and none carries on.
-    fn joined(&mut self, line: usize, name: &Name, v: &ValueName, ty: &Type, o: &Value) {
+    fn joined(&mut self, line: usize, name: &Name, v: &ValueName, ty: &Type, o: &Value, of: &str) {
         let mut want = State::of(ty);
         let digit = |d: &Digit| d.level == *name;
         let split: Vec<usize> = (0..want.axes.len()).filter(|k| want.axes[*k].split.iter().any(digit)).collect();
         let added = want.partial.iter().any(digit);
         if split.is_empty() && !added {
             let help = "to keep it, carry it from round to round; if it is the same in all of them, make it outside of the loop";
-            return self.bad_line(line, Rule::LP3, format!("the rounds of {name} make neither pieces of {v} (/{name}) nor parts of a sum (+{name}), so only the last one would remain: {ty}; {help}"));
+            return self.help_line(line, Rule::LP3, format!("the rounds of {name} make neither pieces of {v} (/{name}) nor parts of a sum (+{name}), so only the last one would remain: {ty}"), help.to_string());
         }
         for k in split {
             let a = &mut want.axes[k];
             if !a.split.last().is_some_and(digit) {
-                let detail = format!("the rounds of {name} put the pieces of {} together one after the other, so /{name} must be the last digit, found {a}; gather the others before", a.name);
-                return self.bad_line(line, Rule::LP3, detail);
+                let detail = format!("the rounds of {name} put the pieces of {} together one after the other, so /{name} must be the last digit, found {a}", a.name);
+                return self.help_line(line, Rule::LP3, detail, "gather over the others first".to_string());
             }
             a.split.pop();
         }
@@ -245,9 +252,12 @@ impl<'a> Checker<'a> {
         let got = State::of(&o.ty);
         let sizes = want.axes.iter().map(|x| x.size).eq(got.axes.iter().map(|x| x.size));
         if !want.same_shape(&got) || !sizes || ty.elem != o.ty.elem || !same_set(&want.owner, &got.owner) {
-            self.bad_line(line, Rule::LP3, format!("the rounds of {name} make {want} of {v}, but the loop says {} : {}", o.name, o.ty));
+            let detail = format!("the rounds of {name} make {want} of {v}, but the loop says {} : {}", o.name, o.ty);
+            // the owner of a result is not always that of what is yielded
+            let help = same_set(&want.owner, &got.owner).then(|| format!("in {of}, write {} : {}", o.name, repaired(&want, &o.ty)));
+            self.report.violations.push(SystemFinding { rule: Rule::LP3, line, at: None, detail, help });
         } else if ty.memory != o.ty.memory {
-            self.bad_line(line, Rule::LP3, format!("the result {} must be in the memory of {v}, which is yielded, but {v} : {ty} becomes {} : {}; copy it inside of the loop, or after it", o.name, o.name, o.ty));
+            self.help_line(line, Rule::LP3, format!("the result {} must be in the memory of {v}, which is yielded, but {v} : {ty} becomes {} : {}", o.name, o.name, o.ty), "copy it inside of the loop, or after it".to_string());
         }
     }
 
@@ -277,7 +287,7 @@ impl<'a> Checker<'a> {
                     _ => known.has(v, n),
                 };
                 let Some(n) = by.iter().map(|d| &d.level).find(|n| new(n)) else { continue };
-                self.bad(i, Rule::LP7, format!("every round of {n} takes another piece of {v}, but {v} is another value in every one of them, so these would not be the pieces of one value; read {v} whole, or cut a value that stays the same"));
+                self.bad_with(i, Rule::LP7, format!("every round of {n} takes another piece of {v}, but {v} is another value in every one of them, so these would not be the pieces of one value"), format!("read {v} whole, or cut a value that stays the same"));
             }
         }
     }
@@ -314,8 +324,8 @@ mod tests {
     use test_case::test_case;
 
     /// Two loops, and a line that waits for them and for `also`.
-    #[test_case("chip:e1@l" => "chip:e1@l is inside of a loop; wait for the loop, chip:lp1"; "a line of the first loop")]
-    #[test_case("chip:e2@m" => "chip:e2@m is inside of a loop; wait for the loop, chip:lp2"; "a line of the second loop")]
+    #[test_case("chip:e1@l" => "chip:e1@l is inside of a loop, and lines outside can only wait for the whole loop / write chip:lp1 in place of chip:e1@l"; "a line of the first loop")]
+    #[test_case("chip:e2@m" => "chip:e2@m is inside of a loop, and lines outside can only wait for the whole loop / write chip:lp2 in place of chip:e2@m"; "a line of the second loop")]
     #[test_case("nvswitch:e2@m" => "nothing about loops"; "a line of another binary")]
     #[test_case("chip:e9@m" => "nothing about loops"; "a line that is not there")]
     fn waiting_for(also: &str) -> String {
@@ -339,6 +349,7 @@ program
         );
         let r = System::parse("t", &text).unwrap_or_else(|e| panic!("{e}")).verify().unwrap();
         assert!(!r.violations.is_empty());
-        r.violations.into_iter().map(|v| v.detail).find(|d| d.contains("loop")).unwrap_or("nothing about loops".to_string())
+        let about = r.violations.iter().find(|v| v.detail.contains("loop"));
+        about.map_or("nothing about loops".to_string(), |v| format!("{} / {}", v.detail, v.help.as_deref().unwrap_or_default()))
     }
 }

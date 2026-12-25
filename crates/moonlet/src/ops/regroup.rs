@@ -219,7 +219,7 @@ impl Op {
         let last = from.iter().rev().find(|n| size(n) != Some(1));
         let Some(new) = to.iter().rev().find(|(_, n)| *n != Some(1)).or(to.last()) else { return Stored::Any };
         if !holds(new.1) || from.len() > 1 && last.is_none_or(|n| *n != along || !holds(size(n))) {
-            t.bad(Rule::DT3, format!("{block} cells of {} along {along} share a scale, and they must stay together: the axis that counts least must hold a multiple of {block} of them: {self}; convert the value before", old.dtype.name()));
+            t.bad_with(Rule::DT3, format!("{block} cells of {} along {along} share a scale, and they must stay together: the axis that counts least must hold a multiple of {block} of them: {self}", old.dtype.name()), "convert the value to another element type before its axes are changed".to_string());
             return Stored::Any;
         }
         Stored::As(Elem { along: Some(new.0.clone()), ..old.clone() })

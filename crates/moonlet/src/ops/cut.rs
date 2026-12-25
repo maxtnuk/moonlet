@@ -110,7 +110,7 @@ impl Op {
         let Some((from, to, _, first)) = self.cut_of().filter(|(from, ..)| old.along.as_ref() == Some(*from)) else { return Stored::As(old.clone()) };
         let block = old.dtype.block_size();
         if !first.is_multiple_of(block as u64) {
-            t.bad(Rule::DT3, format!("{block} cells of {} along {from} share a scale, and they must stay together, but cell {first} is inside of a group; convert the value before", old.dtype.name()));
+            t.bad_with(Rule::DT3, format!("{block} cells of {} along {from} share a scale, and they must stay together, but cell {first} is inside of a group", old.dtype.name()), "convert the value to another element type before it is cut".to_string());
             return Stored::Any;
         }
         Stored::As(Elem { along: Some(to.clone()), ..old.clone() })
@@ -125,11 +125,11 @@ impl Op {
         };
         let first = after(0);
         if let Some(k) = (1..made.len()).find(|k| after(*k) != first) {
-            t.bad(Rule::DT5, format!("the operands must have one element type, but {} is {} and {} is {}; convert one of them before", self.operands[0].value, made[0].elem, self.operands[k].value, made[k].elem));
+            t.bad_with(Rule::DT5, format!("the operands must have one element type, but {} is {} and {} is {}", self.operands[0].value, made[0].elem, self.operands[k].value, made[k].elem), "convert one of them, and read what that makes".to_string());
             return Stored::Any;
         }
         if first.dtype.has_single_scale() {
-            t.bad(Rule::DT5, format!("all cells of a value of the type {first} share a scale, and the operands can have different ones; convert them before"));
+            t.bad_with(Rule::DT5, format!("all cells of a value of the type {first} share a scale, and the operands can have different ones"), "convert each of them to another element type, and read what that makes".to_string());
             return Stored::Any;
         }
         Stored::As(first)
@@ -145,7 +145,7 @@ mod tests {
     fn says(op: &str, types: &[&str]) -> String {
         let types: Vec<Type> = types.iter().map(|t| t.parse().unwrap()).collect();
         let t = op.parse::<Op>().unwrap().infer_result(&types.iter().collect::<Vec<_>>());
-        t.broken.iter().map(|r| format!("{} {}", r.rule, r.detail)).collect::<Vec<_>>().join(", ")
+        t.broken.iter().map(|r| format!("{} {}{}", r.rule, r.detail, r.help.as_ref().map_or(String::new(), |h| format!(" / {h}")))).collect::<Vec<_>>().join(", ")
     }
 
     #[test_case("a→b:4 from=0" => ""; "the beginning")]
@@ -162,7 +162,7 @@ mod tests {
     #[test_case(["a, h", "a, h"], ["{a:4, h:4} f64", "{a:3, h:4} f64"], "a,a" => ""; "axes of one name")]
     #[test_case(["a, h", "b"], ["{a:4, h:4} f64", "{b:3} f64"], "a,b" => "JN1 the operands must have the same axes besides those that are joined, but x has [h] and y has []"; "an axis that one operand lacks")]
     #[test_case(["a, h", "b, h/chip"], ["{a:4, h:4} f64", "{b:3, h:4/chip} f64"], "a,b" => "JN1 axis h must have the same size and split in both inputs, found h:4 and h:4/chip"; "another split")]
-    #[test_case(["a", "b"], ["{a:4} f64", "{b:3} f32"], "a,b" => "DT5 the operands must have one element type, but x is f64 and y is f32; convert one of them before"; "other element types")]
+    #[test_case(["a", "b"], ["{a:4} f64", "{b:3} f32"], "a,b" => "DT5 the operands must have one element type, but x is f64 and y is f32 / convert one of them, and read what that makes"; "other element types")]
     #[test_case(["a", "b"], ["{a:4} f64", "{b:3} f64"], "a" => "JN1 every operand needs the name of its axis before the arrow: 2 operands, 1 name"; "an operand without an axis")]
     fn operands_of_a_join(read: [&str; 2], types: [&str; 2], from: &str) -> String {
         says(&format!("join x[{}], y[{}] {from}→at", read[0], read[1]), &types)
