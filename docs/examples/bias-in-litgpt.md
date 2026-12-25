@@ -75,15 +75,15 @@ different
   rank 0 1, tp.py:81: all_reduce of something else than the plan has: scale of x_lookup by=1.7320507764816284, and by=2.449489742783178 in the plan (model.py:157)
 ```
 
-- **The cells.** `q`, `k` and `v` are one joined weight, and it is cut as a whole. So rank 0 gets all of `q`, and no `v`. This needs `inputs=`, [the whole weights](../pytorch/weights.md): without them the answer is `unclear`.
+- **The cells.** `q`, `k` and `v` are one joined weight, and it is cut as a whole. So rank 0 gets all of `q`, and no `v`. This needs `inputs=`, [the whole weights](../pytorch/weights.md): without them, the most that the answer can be is `matches, if the inputs have the cells that the run says`.
 - **The factor.** Gemma multiplies the embedding by the root of its width, 6 here. `tp.py` also divides the width in the settings, so it is the root of 3.
 
-With both corrected, the numbers are right, but `plan.follow` cannot say so yet. It does not follow a product with a joined weight:
+With both corrected, each of the three is followed through the product with the joined weight, to the place where they are cut apart again:
 
 ```console,wrap
 $ python plan.py logs/fixed
-unclear
-  rank 0 1, tp.py:81: all_reduce of something else than the plan has: pieces of q and k and v are joined (record.py:116)
+matches, if act is what gelu computes
+  note: the inside of gelu (record.py:30) was not compared. It was called with x[1, tok, ffn], approximate='tanh', and gave [1, tok, ffn]
 ```
 
 ## The report

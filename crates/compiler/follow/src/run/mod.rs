@@ -567,7 +567,7 @@ program
     }
 
     /// The ranks join the pieces in the wrong order, and then once more. That is evidence, unless the cells of the result are equal.
-    #[test_case("%6, %7" => "looks equal"; "turned back")]
+    #[test_case("%6, %7" => "matches"; "turned back")]
     #[test_case("%6, %6" => "different"; "one piece twice")]
     fn made_up_for_later(again: &str) -> String {
         let slice = |of: &str, from: usize, to: &str| format!("aten::slice(self={of}, dim=0, start={from}, end={}, step=1) -> {to} @ f.py:1\n", from + 4);

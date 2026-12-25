@@ -10,6 +10,7 @@ pub(crate) mod along;
 pub(crate) mod apart;
 pub(crate) mod formulas;
 pub(crate) mod hidden;
+pub(crate) mod joined;
 pub(crate) mod made;
 pub(crate) mod norm;
 pub(crate) mod numbers;
@@ -110,6 +111,8 @@ pub(crate) enum Step {
     Made(Cells),
     /// Some rows of a tensor that are no equal part of it.
     Uneven(Box<uneven::Uneven>),
+    /// Several values one after the other.
+    Joined(Box<joined::Joined>),
     /// Parts of a sum that are not added up yet.
     Terms(apart::Terms),
     /// A piece among zeros.
@@ -130,6 +133,7 @@ impl Step {
             Step::Numbers(n) => return n.lost(program, reader),
             Step::Constant(n) => format!("{n:?} in every cell"),
             Step::Uneven(u) => return u.why.clone(),
+            Step::Joined(j) => return j.why.clone(),
             Step::Terms(t) => t.what(program),
             Step::Placed(p) => p.what(program),
             Step::Padded(p) => p.what(program),
@@ -151,6 +155,7 @@ pub(crate) struct Computer<'a> {
     pub(crate) weighs: bool,
 }
 
+#[derive(Debug, Clone)]
 pub(crate) enum Made {
     Value(Known),
     Step(Step),
@@ -237,9 +242,19 @@ impl Computer<'_> {
             return std::iter::once(made).chain(values.into_iter().skip(1).map(Made::Value)).collect();
         }
         if values.iter().any(|v| v.is_err())
+            && let Some(made) = self.of_joined(outs)
+        {
+            return values.into_iter().zip(made).map(|(v, m)| m.filter(|_| v.is_err()).unwrap_or(Made::Value(v))).collect();
+        }
+        if values.iter().any(|v| v.is_err())
             && let Some(made) = self.uneven(outs)
         {
             return values.into_iter().zip(made).map(|(v, m)| if v.is_ok() { Made::Value(v) } else { m }).collect();
+        }
+        if let ("cat", [Err(why)]) = (self.op(), &values[..])
+            && let Some(made) = self.put_together(outs[0], why)
+        {
+            return vec![made];
         }
         if values.iter().any(|v| v.is_err())
             && let Some(step) = self.padded(outs[0])
