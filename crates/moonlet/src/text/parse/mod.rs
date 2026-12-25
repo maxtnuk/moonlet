@@ -66,6 +66,12 @@ pub(crate) struct Broken {
     /// From 1, in characters. 0 if the error is about the whole line.
     pub(crate) column: usize,
     pub(crate) reason: ParseReason,
+    /// Bytes from the place of the error to the end of the line.
+    pub(crate) left: usize,
+    /// The text that has to be there, if it can be only one. Of a field, its key with the `=`.
+    pub(crate) want: Option<&'static str>,
+    /// The text does not say what would be right, only what is expected.
+    pub(crate) expected: bool,
 }
 
 /// The error inside the parsers. Trying an alternative makes one and throws it away, so it holds no formatted text;
@@ -141,6 +147,11 @@ pub(crate) fn read<'a, T>(line: &'a str, item: impl Parser<&'a str, T, ErrMode<F
             Some((i, _)) => format!("'{}…'", rest[..i].escape_debug()),
             None => format!("'{}'", rest.escape_debug()),
         };
+        let want = match why {
+            Why::Text(t) | Why::Field(t) | Why::Decimal(t) | Why::ReduceOrder(t) => Some(t),
+            Why::Arrow(_) => Some(" → "),
+            _ => None,
+        };
         let form = match why {
             Why::Unnamed => format!("unexpected {found}"),
             Why::Text(t) => format!("expected '{t}', found {found}"),
@@ -149,9 +160,9 @@ pub(crate) fn read<'a, T>(line: &'a str, item: impl Parser<&'a str, T, ErrMode<F
             Why::Decimal(key) => format!("missing field {key} (before {found}); add the number, for example {key}1e-5"),
             Why::ReduceOrder(key) => format!("missing field {key} (before {found}); add the order in which the devices of the group are added, for example {key}[0 1] for two, or {key}any if it does not matter"),
             Why::Arrow(op) => format!("after the fields of {op}: expected ' → ', found {found}"),
-            Why::Not(reason) => return Broken { rule, column, reason },
+            Why::Not(reason) => return Broken { rule, column, reason, left, want, expected: false },
         };
-        Broken { rule, column, reason: ParseReason::Form(form) }
+        Broken { rule, column, reason: ParseReason::Form(form), left, want, expected: true }
     })
 }
 
@@ -203,7 +214,7 @@ mod tests {
         let line = "  chip:ld1: load W ← ext → W : {hidden:4/chip.a, ffn:16▹18/chip.}";
         let text = format!("topology\n  level chip device\n  level node = chip × 8  nvswitch\n\nprogram\n{line}\n  return W\n");
         let e = System::parse("x.system.moonlet", &text).unwrap_err();
-        assert_eq!(e.to_string(), "x.system.moonlet:6:65: expected one letter from a to z, which names a digit of the level, found '}'");
+        assert!(e.to_string().starts_with("x.system.moonlet:6:65: expected one letter from a to z, which names a digit of the level, found '}'\n"), "{e}");
         assert_eq!(line.chars().nth(e.column - 1), Some('}'));
     }
 

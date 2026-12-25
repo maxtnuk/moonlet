@@ -1,13 +1,14 @@
 use super::print::After;
-use super::parse::{Fail, head, list, op_def, placed, read, Signs, value_name};
-use crate::error::{ParseError, ParseReason};
+use super::mend::{mended, Mender};
+use super::parse::{Broken, Fail, head, list, op_def, placed, read, Signs, value_name};
+use crate::error::{OpError, ParseError, ParseReason};
 use crate::ops::{Instructions, Kind, OpDef};
 use crate::program::lines::Lines;
 use crate::rule::Rule;
 use crate::sections::{Section, SystemFile};
 use crate::system::{Placed, Program, Split};
 use crate::topology::Topology;
-use crate::types::{Body, InstrRef};
+use crate::types::{Body, InstrRef, ValueName};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use winnow::Parser;
@@ -63,10 +64,20 @@ impl<'a> Reader<'a> {
     }
 
     fn line<T>(&mut self, rest: &'a str, item: impl Parser<&'a str, T, ErrMode<Fail>>) -> Result<T, ParseError> {
+        self.line_or(rest, item, |_, _| None)
+    }
+
+    /// `help` says what to write instead, for an error that does not say it already.
+    fn line_or<T>(&mut self, rest: &'a str, item: impl Parser<&'a str, T, ErrMode<Fail>>, help: impl Fn(&Reader, &Broken) -> Option<String>) -> Result<T, ParseError> {
         let x = read(rest, item).map_err(|e| {
             let line = self.lines[self.at];
             let before = line[..line.len() - rest.len()].chars().count();
-            ParseError { rule: Some(e.rule), ..self.refuse(before + e.column, e.reason) }
+            let help = if matches!(e.reason, ParseReason::Form(_) | ParseReason::Op(OpError::Unknown { .. })) { help(self, &e) } else { None };
+            let reason = match help {
+                Some(help) => ParseReason::Instead { what: e.reason.to_string(), help },
+                None => e.reason,
+            };
+            ParseError { rule: Some(e.rule), ..self.refuse(before + e.column, reason) }
         })?;
         self.at += 1;
         Ok(x)
@@ -194,7 +205,11 @@ impl<'a> Reader<'a> {
     /// With the blank line after them.
     fn definitions(&mut self) -> Result<(), ParseError> {
         while let Some(def) = self.lines.get(self.at).and_then(|l| l.strip_prefix("op ")) {
-            let def = self.line(def, op_def(self.known.dtypes(), Signs::One))?;
+            let dtypes = self.known.dtypes();
+            let def = self.line_or(def, op_def(dtypes, Signs::One), |_, e| match mended(def, |l| read(l, op_def(dtypes, Signs::One)).map(|_| ()), |_, _| vec![]) {
+                Some(right) => Some(format!("write op {right}")),
+                None => e.expected.then(|| "an op line looks like this: op largest x{*, over} → {*} whole over".to_string()),
+            })?;
             if let Err(e) = self.known.declare(&mut self.ops, def) {
                 self.at -= 1; // back to the line of the definition
                 return Err(ParseError { rule: Some(Rule::F2), ..self.refuse(0, e.into()) });
@@ -210,7 +225,7 @@ impl<'a> Reader<'a> {
     /// With the number of its first instruction line.
     fn section(&mut self) -> Result<(usize, Section), ParseError> {
         let head = match self.lines.get(self.at).and_then(|l| l.strip_prefix("program ")) {
-            Some(rest) => Some(self.line(rest, head)?),
+            Some(rest) => Some(self.line_or(rest, head, |_, e| e.expected.then(|| "the first line of a program looks like this: program prep on cpu[0]".to_string()))?),
             None => {
                 self.exact("program")?;
                 None
@@ -226,19 +241,45 @@ impl<'a> Reader<'a> {
                 if head.is_some() && (self.at == self.lines.len() || self.next_program()) {
                     break vec![];
                 }
-                return Err(self.fail(1, "expected an instruction or 'return <value>' indented by two spaces"));
+                let what = "expected an instruction or 'return <value>' indented by two spaces";
+                return Err(self.refuse(1, self.not_indented(what.to_string(), "return ", &ops, 2)));
             };
-            if let Some(v) = l.strip_prefix("return ") {
-                break self.line(v, list(", ", value_name))?;
+            if let Some(v) = block_end(l, "return") {
+                break self.names("return", v)?;
             }
             program.instrs.push(self.instruction(l, &ops, 1)?);
         };
         Ok((first, Section { head, program, returns }))
     }
 
+    /// The values after `word`, which is `return` or `yield`.
+    fn names(&mut self, word: &str, rest: &'a str) -> Result<Vec<ValueName>, ParseError> {
+        let help = |_: &Reader, e: &Broken| match mended(rest, |l| read(l, list(", ", value_name)).map(|_| ()), |_, _| vec![]) {
+            Some(right) => Some(format!("write {word} {right}")),
+            None => e.expected.then(|| format!("the line looks like this: {word} y, z")),
+        };
+        self.line_or(rest, list(", ", value_name), help)
+    }
+
+    /// The reason that the next line is none of the block, of which `last` begins the last line.
+    fn not_indented(&self, what: String, last: &str, ops: &[Arc<OpDef>], spaces: usize) -> ParseReason {
+        let Some(line) = self.lines.get(self.at).map(|l| l.trim_start()) else { return ParseReason::Form(what) };
+        if line.starts_with(last) || read(line, placed(self.known, ops)).is_ok() {
+            return ParseReason::Instead { what, help: format!("begin the line with {spaces} spaces") };
+        }
+        ParseReason::Form(what)
+    }
+
     /// With the lines inside of it. `line` is the next line without its indentation, which is `depth` times two spaces.
     fn instruction(&mut self, line: &'a str, ops: &[Arc<OpDef>], depth: usize) -> Result<Placed, ParseError> {
-        let mut p = self.line(line, placed(self.known, ops))?;
+        let mut p = self.line_or(line, placed(self.known, ops), |r, e| {
+            let mender = Mender { known: r.known, ops, lines: &r.lines };
+            match mender.instruction(line) {
+                Some(right) if right == line.trim_start() => Some(format!("begin the line with {} spaces", 2 * depth)),
+                Some(right) => Some(format!("write {right}")),
+                None => e.expected.then(|| mender.example(line)),
+            }
+        })?;
         if !matches!(p.instr.op.kind(), Kind::Loop { .. }) {
             return Ok(p);
         }
@@ -246,13 +287,14 @@ impl<'a> Reader<'a> {
         let mut lines = vec![];
         loop {
             let Some(l) = self.lines.get(self.at).and_then(|l| l.strip_prefix(&indent[..])) else {
-                return Err(self.fail(1, format!("expected an instruction or 'yield <value>' inside of {}:{}, indented by {} spaces", p.binary, p.instr.id, indent.len())));
+                let what = format!("expected an instruction or 'yield <value>' inside of {}:{}, indented by {} spaces", p.binary, p.instr.id, indent.len());
+                return Err(self.refuse(1, self.not_indented(what, "yield ", ops, indent.len())));
             };
-            if let Some(v) = l.strip_prefix("yield ") {
+            if let Some(v) = block_end(l, "yield") {
                 if lines.is_empty() {
                     return Err(self.fail(0, format!("there must be an instruction inside of {}:{}", p.binary, p.instr.id)));
                 }
-                let yields = self.line(v, list(", ", value_name))?;
+                let yields = self.names("yield", v)?;
                 let end = self.at;
                 self.in_order(first, &lines, &Lines::in_block(p.binary.as_str(), &lines))?;
                 self.at = end;
@@ -293,6 +335,12 @@ impl<'a> Reader<'a> {
         }
         Ok(t)
     }
+}
+
+/// What follows `word` in a line that begins with it. It can be nothing, which is a mistake of that line.
+fn block_end<'a>(line: &'a str, word: &str) -> Option<&'a str> {
+    let rest = line.strip_prefix(word)?;
+    if rest.is_empty() { Some(rest) } else { rest.strip_prefix(' ') }
 }
 
 impl Placed {

@@ -21,7 +21,7 @@ fn reasons_of_a_read_error() {
     assert!(matches!(reason("node = chip", "node = chips"), ParseReason::Topology(TopologyError::Ungrouped { below, .. }) if below.as_str() == "chip"));
     assert!(matches!(reason("× 2  nv", "× 2 nv"), ParseReason::Spelling { want } if want == "level node = chip × 2  nvswitch"));
     assert!(matches!(reason("program\n", "program p on chip[0]\n"), ParseReason::NamedPrograms));
-    assert!(matches!(reason("return x", "return"), ParseReason::Form(_)));
+    assert!(matches!(reason("return x", "return"), ParseReason::Instead { .. }));
 }
 
 #[test]
