@@ -43,6 +43,20 @@ $ ty check
 
 Each file in `tests` is about one subject, with models that are right and models that are not. For the second kind, comments under the lines have what is said, and the test compares them. After a change of the words, `pytest --write` writes them again.
 
+### Wheels
+
+A wheel has the Rust part already compiled, so who installs it needs no Rust. This makes them for Linux, with the source archive, in `dist/`:
+
+```console
+$ pip install --group wheels
+$ ./build_wheels.sh
+$ pip install dist/moonlet-*_x86_64.whl
+```
+
+It needs `rustup`, and an x86_64 computer with Linux makes both wheels, for x86_64 and aarch64. No container is needed: [zig](https://ziglang.org), which comes with the first command, links for an older Linux than the one it runs on. The same commit gives the same files in any folder.
+
+They install where glibc is 2.28 or newer (`manylinux_2_28`): Debian 10, Ubuntu 20.04, RHEL 8 and later. The wheels of PyTorch ask for the same. There is none for Alpine (musl), because PyTorch has none either; the source archive is not tried there. The workflow [`wheels.yml`](../../../.github/workflows/wheels.yml) runs the same script. Nothing publishes them.
+
 ### The parts
 
 Inside of `src/moonlet`, each part only imports those above it:
