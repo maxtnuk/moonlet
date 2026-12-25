@@ -1,6 +1,6 @@
 //! What the script gets of a plan. A field has the same name there.
 
-use super::memories::Memories;
+use super::memories::{Fillings, Memory};
 use super::rounds::Around;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -40,7 +40,7 @@ pub struct Plan<'a> {
     pub run: Option<Run>,
     /// `None` if all values are in the default memory.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub memories: Option<&'a Memories>,
+    pub memories: Option<&'a [Memory]>,
 }
 
 #[derive(Serialize)]
@@ -220,6 +220,9 @@ pub struct Clock<'a> {
     pub exposed: Option<Vec<Exposed>>,
     /// For every line that is no loop: begin, end, and the devices with these times.
     pub spans: Vec<Vec<(f64, f64, Vec<usize>)>>,
+    /// If values are in several memories.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub filled: Option<Fillings>,
 }
 
 #[derive(Serialize)]

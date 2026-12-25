@@ -59,6 +59,9 @@ pub trait MemoryKind: Send + Sync {
     fn bytes_needed(&self, memory: &MemoryLine, piece: &Piece) -> Result<u64, Unfit>;
 }
 
+/// The instructions that bring a value from one memory into another (ME2). `copy` does only that.
+pub const ACROSS: [&str; 3] = ["copy", "pad", "trim"];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FilledBy {
     /// A value can be in it.

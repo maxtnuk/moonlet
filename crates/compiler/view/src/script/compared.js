@@ -38,10 +38,11 @@ function legend() {
     svg.setAttribute('width', 13); svg.setAttribute('height', 13);
     shape(svg, 'rect', { x: 2, y: 2, width: 9, height: 9, class: 'crate' });
     box.append(el('span', { className: 'sign' }, svg, 'copy: from one memory to another'));
+    if (T.colour === 'kind') box.append(el('span', {}, el('i', { className: 'copies' }), 'copies, which the device does like computing'));
   }
   if (c.overlap && (!DATA[0].run || document.querySelector('#time .gap'))) box.append(item('waits', c.id === 'trace' ? 'computes nothing while something is on its way' : 'computes nothing: waits'));
   if (c.overlap && c.id === 'estimate') { const i = el('i', { className: 'keeps' }); box.append(el('span', {}, i, 'communication that somebody waits for')); }
-  if (!DATA[0].run) box.append(el('span', {}, 'right: how much of the whole time the lane is busy'));
+  if (!DATA[0].run) box.append(el('span', {}, `right: how much of the whole time the lane is busy${DATA.some(D => D.memories) ? ', and how full a memory is at most' : ''}`));
 }
 
 function table() {

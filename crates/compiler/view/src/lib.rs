@@ -46,7 +46,7 @@ pub const ONLY_ORDER: &str = "it has named programs, and only their order can be
 
 use data::Data;
 use moonlet::System;
-use moonlet_cost::{facts_in_memories, CostModel, Fact};
+use moonlet_cost::{facts, CostModel, Fact};
 use std::collections::{BTreeSet, HashMap};
 
 /// With more, a browser takes too long to draw.
@@ -71,7 +71,7 @@ pub struct Page<'a> {
 impl<'a> Page<'a> {
     /// `file` is what the page calls the plan. `Err` also if it is too long to draw.
     pub fn new(file: &'a str, system: &'a System) -> Result<Page<'a>, Error> {
-        let facts = facts_in_memories(system)?;
+        let facts = facts(system)?;
         if facts.len() > MOST {
             return Err(Error::TooLong { lines: facts.len(), most: MOST });
         }

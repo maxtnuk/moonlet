@@ -146,12 +146,30 @@ def test_the_hardware(tmp_path):
         (lambda: Hardware(1, 1, latency={"ib": -1}), "latency.ib has to be a number of seconds"),
         (lambda: Hardware(1, 1, bytes_per_s={"softmx": 1}), "no instruction has this name"),
         (lambda: Hardware(1, 1, step={"softmax": -1}), "step.softmax has to be a number of seconds, 0 or more"),
+        (lambda: Hardware(1, 1, memories={"sram": 0}), "the constants must give more than 0 for memory_bytes_per_s.sram"),
         (lambda: Hardware(1, 1, start=-1), "start has to be a number of seconds, 0 or more"),
     ],
 )
 def test_wrong_hardware(make, says):
     with pytest.raises(ValueError, match=says):
         make()
+
+
+def test_several_memories(tmp_path):
+    """A copy takes its bytes by the 32 GB/s of the topology, and the product those that it reads and writes by the speed of `scratch`."""
+    plan = Plan((COST.parents[2] / "examples" / "matmul-4-cores.system.moonlet").read_text(encoding="utf-8"))
+    one = Hardware(1e14, 2e12, latency={"noc": 1e-6})
+    with pytest.raises(ValueError, match=re.escape("the constants have no memory_bytes_per_s.scratch")):
+        print(estimate(plan, one, loaded=True).seconds)
+    two = replace(one, memories={"scratch": 1e12})
+    two.save(tmp_path / "a.constants")
+    assert "memory_bytes_per_s.scratch 1e+12" in (tmp_path / "a.constants").read_text(encoding="utf-8")
+    assert Hardware.of(tmp_path / "a.constants") == two and hash(two) == hash(Hardware.of(tmp_path / "a.constants"))
+    times = {i.at: i.seconds for i in estimate(plan, two, loaded=True).instructions}
+    assert times["core:cp1"] == pytest.approx(32768 / 32e9) and times["core:cp2"] == pytest.approx(262144 / 32e9)
+    assert times["core:m1"] == pytest.approx((32768 + 262144 + 131072) / 1e12)
+    plan.show(tmp_path / "a.html", hardware=two)
+    assert '"id":"estimate"' in (tmp_path / "a.html").read_text(encoding="utf-8")
 
 
 def softmax_over_tok[tok, hidden](x: {tok, hidden}) -> {tok, hidden}:

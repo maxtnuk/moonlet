@@ -1,4 +1,4 @@
-const LANE = 19, BAR = 15, TOP = 26;
+const LANE = 19, BAR = 15, TOP = 26, FILLS = 34;
 const gutter = width => width < 640 ? 74 : 124;
 
 function plot(c, main) {
@@ -6,7 +6,7 @@ function plot(c, main) {
   $('plots').append(box);
   box.append(said(c));
   const W = Math.max(300, box.clientWidth), narrow = W < 640, L = gutter(W), R = 46;
-  const heights = c.rows.map(r => 20 + (r.strip.length > 1 ? 15 : 0) + r.lanes.length * LANE + 8);
+  const heights = c.rows.map(r => 20 + (r.strip.length > 1 ? 15 : 0) + r.lanes.length * LANE + (c.filled ? MEMORIES.length * FILLS : 0) + 8);
   const H = TOP + heights.reduce((a, b) => a + b, 0);
   const svg = shape(box, 'svg', { viewBox: `0 0 ${W} ${H}`, height: H, tabindex: 0, role: 'group', 'aria-label': `Time, ${c.name}. The left and right arrow keys move the time.` });
   const id = main ? 'wait' : 'wait2';
@@ -47,6 +47,7 @@ function plot(c, main) {
       if (lane.name !== DEVICE) keeping(svg, c, n, lane, { x, y, cut, id });
       y += LANE;
     }
+    if (c.filled) for (const m of MEMORIES.keys()) { fills(svg, c, r, m, { x, y, cut, L, R, W }); y += FILLS; }
     y += 8;
   });
   if (spots.has(`${S.row} ${S.line}`) || !main) marks(svg, c, spots, main);
@@ -66,7 +67,7 @@ function said(c) {
     order: `Only the order is known. ${folded ? 'A bar that stands for many operations is as wide as one operation, so its width is not a time.' : 'Every line takes one step, so the width of a bar is not a time.'}${D.speeds_by ? ` With the speeds of the devices (${D.speeds_by}) there are times.` : ''}`,
     trace: D.run?.trace,
     measured: `Measured: one run of ${c.runs}, on the CPU and the loopback network of one computer. Not the times of the hardware in the topology.`,
-  }[c.id] ?? `Estimate, counted from the speeds ${c.speeds}. The plan itself was not measured. Loading takes no time.` + (c.hidden === null ? '' : ` ${percent(c.hidden)} of the communication is hidden behind computing.`) + (c.overlap ? '' : ' Every device does one line after the other.');
+  }[c.id] ?? `Estimate, counted from the speeds ${c.speeds}. The plan itself was not measured. Loading takes no time.` + (c.hidden === null ? '' : ` ${percent(c.hidden)} of the communication is hidden behind computing.`) + (c.overlap ? '' : ' Every device does one line after the other.') + (MEMORIES.some(m => m.devices > 1) ? ` It is not counted that ${DEVICE}s slow each other down in a memory that they share.` : '');
   if (MANY && plan) return p.append(el('b', {}, c.id === 'order' ? `${c.total} steps` : time(c, c.total)), el('span', { className: 'from' }, c.hidden === null ? '' : `${percent(c.hidden)} of the communication is hidden behind computing.`)), p;
   p.append(el('b', {}, c.id === 'order' ? `${c.total} steps` : time(c, c.total)), el('span', { className: 'from' }, from));
   return p;
@@ -121,6 +122,25 @@ function keeping(svg, c, n, lane, { x, y, cut, id }) {
   }
 }
 
+/** How full a memory is, below what the devices do at that time. */
+function fills(svg, c, r, m, { x, y, cut, L, R, W }) {
+  const memory = MEMORIES[m], f = fillingOf(c, m, r.devices[0]), most = mostOf(f), top = topOf(memory, most), high = FILLS - 8, low = y + FILLS - 3, up = b => low - b / Math.max(1, top) * high;
+  shape(svg, 'line', { x1: L, x2: W - R, y1: low + 0.5, y2: low + 0.5, class: 'grid' });
+  shape(svg, 'text', { x: 12, y: low - 8 }, memory.name);
+  shape(svg, 'text', { x: W, y: low - 8, 'text-anchor': 'end' }, percent(most / memory.size));
+  stacked(svg, c, f, t => cut(x(t)), up);
+  if (memory.size <= top) shape(svg, 'path', { d: `M${L} ${up(memory.size)}H${W - R}`, class: 'full' });
+  const area = shape(svg, 'rect', { x: L, y: y + 2, width: W - L - R, height: FILLS - 5, class: 'fills' });
+  const at = ev => { const box = svg.getBoundingClientRect(); return ((ev.clientX - box.left) * W / box.width - x(0)) / (x(c.total) - x(0)) * c.total; };
+  area.addEventListener('pointermove', ev => {
+    const t = at(ev), there = f.stays.filter(s => s.from <= t && t < s.to).sort((a, b) => b.bytes - a.bytes), some = there.slice(0, 6);
+    if (t > c.total) return void (the('tip').hidden = true);
+    tip(ev, [`${memory.name}  ${size(f.bytes[partAt(f, t)] ?? 0)} of ${size(memory.size)}`, `${time(c, t)}${memory.devices > 1 ? `, of ${memory.devices} ${DEVICE}s together` : ''}`, ...some.map(s => `${s.cut ? 'the part read of ' : ''}${D.values[s.value].name}  ${size(s.bytes)}`), ...(there.length > some.length ? [`and ${there.length - some.length} more`] : [])]);
+  });
+  area.addEventListener('pointerleave', () => { the('tip').hidden = true; });
+  area.addEventListener('click', ev => { T.now = Math.min(c.total, Math.max(0, at(ev))); move(); ev.stopPropagation(); });
+}
+
 /** Bars that are too narrow are one with their neighbours of the same colour. Gives how many are narrower than a dot. */
 function bars(svg, c, r, n, lane, { x, y, cut, spots }) {
   let thin = 0, group = null;
@@ -128,7 +148,7 @@ function bars(svg, c, r, n, lane, { x, y, cut, spots }) {
     if (!group) return;
     const g = group; group = null;
     const w = Math.max(1.5, g.b - g.a);
-    const e = shape(svg, 'rect', { x: g.a, y, width: w, height: BAR, rx: Math.min(3, w / 3), fill: g.fill, class: 'bar' });
+    const e = shape(svg, 'rect', { x: g.a, y, width: w, height: BAR, rx: Math.min(3, w / 3), fill: g.fill, class: `bar${g.copy ? ' copies' : ''}`, ...(g.copy ? { stroke: g.fill } : {}) });
     if (g.all.length === 1) {
       const { i, a, b } = g.all[0], l = D.lines[i];
       hover(e, () => [l.opens ? `${l.op}  ${l.count} operations` : `${l.op}  ${took(c, b - a)}`, `${l.at}, ${c.id === 'order' ? time(c, a) : `${time(c, a)} to ${time(c, b)}`}`, ...(STANDS.get(l) ?? []), ...about(l), ...(c.id === 'estimate' && c.overlap && shown(l) ? [shown(l)] : []), ...(l.opens ? ['Click twice to open it.'] : [])]);
@@ -150,12 +170,12 @@ function bars(svg, c, r, n, lane, { x, y, cut, spots }) {
     const [p, q] = [x(s.a), x(s.b)];
     spots.set(`${n} ${s.i}`, { a: p, b: q, y });
     if (cut(q) - cut(p) <= 0 && (q < cut(q) || p > cut(p) || cut(p) !== p)) continue;
-    const [a, b] = [cut(p), cut(q)], [fill, ink] = colour(D.lines[s.i]);
+    const [a, b] = [cut(p), cut(q)], [fill, ink] = colour(D.lines[s.i]), copy = copied(s.i);
     const small = q - p < 3;
     if (q - p < 1) thin++;
-    if (group && small && group.small && group.fill === fill && a - group.b < 1.5) { group.b = Math.max(group.b, b); group.all.push(s); continue; }
+    if (group && small && group.small && group.fill === fill && group.copy === copy && a - group.b < 1.5) { group.b = Math.max(group.b, b); group.all.push(s); continue; }
     flush(a);
-    group = { a, b: small ? b : b - 1.2, fill, ink, small, all: [s] };
+    group = { a, b: small ? b : b - 1.2, fill, ink: copy ? 'var(--ink)' : ink, small, copy, all: [s] };
   }
   flush();
   for (const s of lane.shown) if (STANDS.has(D.lines[s.i])) standing(svg, cut(x(s.a)), cut(x(s.b)) - 1.2, y);
@@ -280,7 +300,7 @@ function draw() {
   const c = clock(), thin = plot(c, true);
   waited(c);
   if (T.other >= 0 && T.other !== T.clock) plot(clocks[T.other], false);
-  const loads = c.id === 'measured' || D.memories ? 0 : D.lines.filter(l => l.does === 'load').length;
+  const loads = c.id === 'measured' || D.memories && c.id === 'order' ? 0 : D.lines.filter(l => l.does === 'load').length;
   $('notes').textContent = [
     thin && `${thin === 1 ? '1 bar is' : `${thin} bars are`} shorter than one dot of the screen at this zoom, and drawn wider.`,
     c.id === 'measured' && D.lines.some(l => l.loop) && 'A loop is measured as one line, so nothing inside of it is drawn.',

@@ -37,7 +37,7 @@ In Python, these numbers are `overlapped`, `hidden` and `exposed` of [an estimat
 
 ## How it is counted
 
-Every device has a lane for computing and one for each kind of link. A line starts when its lane is free and all lines in its `after` are done. The devices of a group start a communication together. If layers are on different nodes, each device has only its own lines.
+Every device has a lane for computing and one for each kind of link. A line starts when its lane is free and all lines in its `after` are done. A `copy` to [another memory](../plan/memory-times.md) is in the lane for computing. The devices of a group start a communication together. If layers are on different nodes, each device has only its own lines.
 
 Lanes take their lines in the order of the file. So a line that has to wait stops those behind it, and the output names one that could be computed meanwhile. Another order of the lines in the model can hide more. No order is searched for.
 
@@ -54,5 +54,5 @@ Lanes take their lines in the order of the file. So a line that has to wait stop
 
 - **Putting together the results of the rounds** takes no time here. Written out, `cut` and `join` do.
 - **The devices are never late.** The times of the single lines are [estimates](../benchmarks/one-device.md), and the overlap is counted from them. One plan of 8 parts, in two orders, was run on 4 devices with messages that took a fixed time, and counted from the measured times of its lines. If computing took a fixed time too, 41 % and 93 % was hidden, and 44 % and 94 % counted. If the CPU computed, only 25 % and 64 %, and 44 % and 93 % counted: devices that share a computer drift apart, and wait for the slowest.
-- **Computing and communicating slow each other down** if they use the same memory. Here they do not.
+- **Computing and communicating slow each other down** if they use the same memory. Here they do not, and neither do devices that share a memory.
 - **A communication that crosses two kinds of links** is only in the lane of its own kind.

@@ -23,6 +23,8 @@ The fields have the names below, and a missing value is `null`. `examples/model.
 | `muls` | multiplications on one device. Missing for `div`, `sqrt`, `rmsnorm`, `rmsnorm_apply`, `softmax`, `silu`, `exp`, `log`, `erf`, `cos` and `sin`, which mix in divisions, roots, exponentials and logarithms |
 | `steps` | cells along the axis of `over=`, if it is not the last axis of the first input: 512 for `softmax x[tok, h] over=tok` with 512 tokens. 0 for all others |
 | `bytes_permuted` | those of `bytes_read` that a `matmul` made with an axis of both inputs behind another one, as `head` in `y[tok, head, t]`. PyTorch multiplies with `head` in front, so in memory the cells have another order than `y` says |
+| `elsewhere` | only if values are in [several memories](../../../docs/plan/memory.md): of the bytes read and written, those that are not in the default memory, `{"sram": 800}` |
+| `across` | also only then, for a `copy`, or a `pad` or `trim` into another memory: `memory` and `from`, as in the `memory` line whose `from` joins the two, its `bw` (missing if unknown), and the `bytes` that go from one to the other, without padding |
 
 | communication | |
 |---|---|

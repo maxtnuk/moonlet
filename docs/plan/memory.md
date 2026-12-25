@@ -41,10 +41,10 @@ $ python -c '
 
 - **dram** stands once above the cores, because they share it. Each **scratch** is in the card of its core.
 - **step 3**: `core:cp1` copies `x` to every scratch. A solid line with a box is a copy from one memory to another. A dotted line is communication.
-- **step 5**: `core:m1` reads and makes only what is in the scratch, and this is when most is there: 416 of 512 KiB. The red mark is that most, and the small picture below has every step.
+- **step 5**: `core:m1` reads and makes only what is in the scratch, and this is when most is there: 416 of 512 KiB. The red mark is that most. The small picture below and the row under the bars have every step.
 - **step 7**: `noc:ar1` adds the four parts, in the dram.
 
-The bytes are those of `check --memory`. The small picture says how much is there, and not at which address.
+The bytes are those of `check --memory`. The small picture says how much is there, and not at which address. With speeds, the page also shows [when it is there, and what is slow](memory-times.md).
 
 ## Lines that overlap
 

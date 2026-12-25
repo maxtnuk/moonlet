@@ -10,14 +10,18 @@ use thiserror::Error;
 /// - Communication: bytes are those of [`Ring`]. For instructions without a formula there, the input is taken to cross
 ///   each link once. Latency is counted once per instruction, the largest among the link kinds crossed.
 /// - Compute: bytes ÷ the speed of this instruction, if the constants give one. Otherwise the longer of multiplication time and memory
-///   time; an instruction without a multiplication count then uses memory time only, which is too short if it computes much.
+///   time, which with several memories is that of the slowest; an instruction without a multiplication count then uses memory time only,
+///   which is too short if it computes much.
 ///   A `softmax` first copies [what a product made in another order](ComputeFacts::bytes_permuted), as in PyTorch.
+///   A value that is brought [into another memory](ComputeFacts::across) takes its bytes ÷ the bandwidth between the two.
 ///   [`Basic::step`] is added for each of the [steps](ComputeFacts::steps), and [`Basic::start`] is added to each of these, but not to a `load`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Basic {
     pub muls_per_s: f64,
-    /// What one device reads and writes in its own memory, together.
+    /// What one device reads and writes in its own memory, together. If it has several, this is the default one.
     pub memory_bytes_per_s: f64,
+    /// The same for the other memories, by their names.
+    pub memories: BTreeMap<String, f64>,
     /// By the kind of link.
     pub latency: BTreeMap<String, Seconds>,
     /// Read and written together, of the compute instructions that have a speed of their own, and of `load`.
@@ -57,6 +61,12 @@ pub enum ModelError {
     NoLatency { link: String },
     #[error("bytes_per_s.{instruction} is not used: the time of communication follows from its links")]
     Speed { instruction: &'static str },
+    #[error("the constants have no memory_bytes_per_s.{memory}, how much a device reads and writes there in a second: add the line `memory_bytes_per_s.{memory} <bytes per second>`")]
+    NoMemory { memory: String },
+    #[error("the topology does not say how fast values get from {from} to {memory} and back: write `from {from} bw=<GB/s>` at the end of the line of `memory {memory}`")]
+    NoMemoryBandwidth { memory: String, from: String },
+    #[error("bytes_per_s.copy is not used: the time of a copy follows from the bw= between the two memories, which the topology has")]
+    CopySpeed,
     #[error("bandwidth of {link} is unknown")]
     NoBandwidth { link: String },
     #[error("the ring model does not cover compute")]
@@ -86,10 +96,12 @@ impl Basic {
         let mut speed = |name| all.remove(name).ok_or(ConstantsError::Missing { name });
         let (muls_per_s, memory_bytes_per_s) = (speed("muls_per_s")?, speed("memory_bytes_per_s")?);
         let start = all.remove("start").unwrap_or(0.0);
-        let (mut latency, mut bytes_per_s, mut step) = (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
+        let (mut memories, mut latency, mut bytes_per_s, mut step) = (BTreeMap::new(), BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
         for (name, x) in all {
             if let Some(link) = name.strip_prefix("latency.") {
                 latency.insert(link.to_string(), x);
+            } else if let Some(memory) = name.strip_prefix("memory_bytes_per_s.") {
+                memories.insert(memory.to_string(), x);
             } else if let Some(instruction) = name.strip_prefix("bytes_per_s.") {
                 bytes_per_s.insert(instruction.to_string(), x);
             } else if let Some(instruction) = name.strip_prefix("step.") {
@@ -98,7 +110,7 @@ impl Basic {
                 return Err(ConstantsError::Unknown { name });
             }
         }
-        let all = Basic { muls_per_s, memory_bytes_per_s, latency, bytes_per_s, start, step };
+        let all = Basic { muls_per_s, memory_bytes_per_s, memories, latency, bytes_per_s, start, step };
         all.check()?;
         Ok(all)
     }
@@ -110,6 +122,9 @@ impl Basic {
             if !speed(x) {
                 return Err(ConstantsError::Missing { name });
             }
+        }
+        if let Some((memory, _)) = self.memories.iter().find(|(_, x)| !speed(**x)) {
+            return Err(ConstantsError::Zero { name: format!("memory_bytes_per_s.{memory}") });
         }
         let time = |x: f64| x.is_finite() && x >= 0.0;
         if !time(self.start) {
@@ -140,6 +155,24 @@ impl Basic {
     }
 }
 
+impl Basic {
+    fn memory(&self, name: &str) -> Result<f64, ModelError> {
+        self.memories.get(name).copied().ok_or_else(|| ModelError::NoMemory { memory: name.to_string() })
+    }
+
+    /// Different memories read and write at the same time.
+    fn memory_time(&self, f: &ComputeFacts) -> Result<Seconds, ModelError> {
+        let default = f.bytes_read + f.bytes_written - f.elsewhere.values().sum::<u64>();
+        f.elsewhere.iter().try_fold(default as f64 / self.memory_bytes_per_s, |most, (name, n)| Ok(most.max(*n as f64 / self.memory(name)?)))
+    }
+
+    /// Of the memories that an instruction uses.
+    fn slowest(&self, f: &ComputeFacts) -> Result<f64, ModelError> {
+        let default = f.bytes_read + f.bytes_written > f.elsewhere.values().sum::<u64>();
+        f.elsewhere.keys().try_fold(if default { self.memory_bytes_per_s } else { f64::INFINITY }, |least, name| Ok(least.min(self.memory(name)?)))
+    }
+}
+
 impl CostModel for Basic {
     fn compute_time(&self, f: &ComputeFacts) -> Result<Seconds, NoTime> {
         let bytes = (f.bytes_read + f.bytes_written) as f64;
@@ -147,9 +180,16 @@ impl CostModel for Basic {
         if f.kind == "load" {
             return own.ok_or_else(|| ModelError::Outside.into());
         }
-        let all = own.unwrap_or_else(|| (bytes / self.memory_bytes_per_s).max(f.muls.unwrap_or(0) as f64 / self.muls_per_s));
+        if let Some(a) = &f.across {
+            if f.kind == "copy" && own.is_some() {
+                return Err(ModelError::CopySpeed.into());
+            }
+            let bw = a.bw.ok_or_else(|| ModelError::NoMemoryBandwidth { memory: a.memory.clone(), from: a.from.clone() })?;
+            return Ok(self.start + a.bytes as f64 / bw.bytes_per_s());
+        }
+        let all = own.map_or_else(|| Ok(self.memory_time(f)?.max(f.muls.unwrap_or(0) as f64 / self.muls_per_s)), Ok::<_, ModelError>)?;
         // read and written
-        let copy = if f.kind == "softmax" { 2.0 * f.bytes_permuted as f64 / self.memory_bytes_per_s } else { 0.0 };
+        let copy = if f.kind == "softmax" && f.bytes_permuted > 0 { 2.0 * f.bytes_permuted as f64 / self.slowest(f)? } else { 0.0 };
         Ok(self.start + all + copy + self.step.get(f.kind).map_or(0.0, |s| s * f.steps as f64))
     }
 
@@ -267,7 +307,7 @@ mod tests {
     #[test_case(1.0, 1.0, 0.0, "softmx", 1.0 => "the constants have bytes_per_s.softmx, but no instruction has this name"; "no such instruction")]
     fn constants_that_are_values(muls_per_s: f64, memory_bytes_per_s: f64, latency: f64, instruction: &str, speed: f64) -> String {
         let one = |name: &str, x| BTreeMap::from([(name.to_string(), x)]);
-        let all = Basic { muls_per_s, memory_bytes_per_s, latency: one("ib", latency), bytes_per_s: one(instruction, speed), start: 0.0, step: BTreeMap::new() };
+        let all = Basic { muls_per_s, memory_bytes_per_s, memories: BTreeMap::new(), latency: one("ib", latency), bytes_per_s: one(instruction, speed), start: 0.0, step: BTreeMap::new() };
         all.check().map_or_else(|e| e.to_string(), |()| String::new())
     }
 
@@ -297,7 +337,7 @@ mod tests {
     #[test_case("load", "bytes_per_s.load 2" => Some((30.0, 30.0)); "a load starts nothing")]
     #[test_case("load", "" => None; "a load without a speed has no time")]
     fn without_a_start_and_with_one(kind: &'static str, more: &str) -> Option<(f64, f64)> {
-        let f = ComputeFacts { kind, bytes_read: 40, bytes_written: 20, muls: (kind == "matmul").then_some(200), steps: 3, bytes_permuted: 40 };
+        let f = ComputeFacts { kind, bytes_read: 40, bytes_written: 20, muls: (kind == "matmul").then_some(200), steps: 3, bytes_permuted: 40, ..Default::default() };
         let of = |start: &str| Basic::parse(&format!("muls_per_s 10\nmemory_bytes_per_s 10\n{more}\n{start}")).unwrap().compute_time(&f).ok();
         of("").zip(of("start 1000"))
     }

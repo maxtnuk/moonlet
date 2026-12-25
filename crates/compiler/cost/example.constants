@@ -1,6 +1,7 @@
 # Illustrative values only: neither measured on any hardware nor taken from product tables. Replace them with those of your hardware.
 muls_per_s          1e14   # multiplications per second of one device
 memory_bytes_per_s  2e12   # bytes per second one device reads and writes in its own memory
+# memory_bytes_per_s.sram 2e13   # the same for another memory of the topology, here `sram`. Needed if a value of the plan is in it
 # bytes_per_s.softmax 5e11   # optional, for any compute instruction and load: bytes per second it reads and writes, instead of the two above
 # start             2e-6   # optional: seconds that every compute instruction takes besides, however small it is
 latency.nvlink      1e-6   # latency of each link kind, in seconds

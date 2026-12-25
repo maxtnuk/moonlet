@@ -54,10 +54,11 @@ step.softmax        4e-7   # optional: seconds for each cell along the axis, if 
 
 - **The first two are needed.** An unknown name is an error.
 - **`latency.<link>`** has the name that the link has in the topology, also one of your own such as `cable`. A communication that crosses a link without this line gets no time.
+- **`memory_bytes_per_s.<memory>`** is needed for each [other memory](plan/memory-times.md) that a value of the plan is `in`.
 - **`bytes_per_s.<instruction>`** is for any compute instruction, and for `load`, which has no time without it. The bytes are those read and written.
-- **`start`** is added once to every compute instruction, in a loop in every round. Without the line it is 0. It is not added to `load`, or to communication, which has its latency. It matters for a plan with many small instructions: the shortest ones on one GPU, sums and copies of a few cells, [took 1.4 to 2.7 µs](benchmarks/one-device.md#one-gpu).
+- **`start`** is added once to every compute instruction, in a loop in every round. Without the line it is 0. It is not added to `load`, or to communication, which has its latency. It matters for many small instructions: the shortest ones on one GPU [took 1.4 to 2.7 µs](benchmarks/one-device.md#one-gpu).
 - **`step.<instruction>`** is for an instruction that is slower along another axis than the last one. On a GPU, PyTorch does `softmax` line by line there: 4096 × 4096 cells took 1.69 ms, not 0.08.
-- **Bandwidths are not here.** They are in the topology, `bw=50`, in GB/s in one direction. They need not be whole: 1 Gb/s Ethernet is `eth bw=0.125`.
+- **Bandwidths are not here.** They are in the topology, `bw=50`, in GB/s in one direction. 1 Gb/s Ethernet is `eth bw=0.125`.
 - **The values in `example.constants` are only illustrative.** They were not measured and do not come from product tables. Replace them with those of your hardware: Python can [measure a GPU](python/estimate.md#measure-a-gpu). [`rtx-4060-ti.constants`](../crates/compiler/cost/rtx-4060-ti.constants) has the speeds of one GPU, [measured](benchmarks/one-device.md#one-gpu).
 
 Bytes follow from the element type that each value has in the file: a cell of `bf16`, as in the two files above, takes 2 bytes. To see what another type would cost, change it in the file.

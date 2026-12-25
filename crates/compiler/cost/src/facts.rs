@@ -11,9 +11,10 @@
 //! - The paths of a `switch_reduce` are counted by the same rules, and no model here has a formula of its own for it.
 
 use crate::lines::Lines;
-use crate::{CommFacts, ComputeFacts, Error, Fact, LinkUse, Work};
+use crate::{Across, CommFacts, ComputeFacts, Error, Fact, LinkUse, Work};
 use moonlet::error::PeersError;
-use moonlet::{BinaryName, Digit, Instr, Name, Operand, Placed, Section, Size, System, SystemFile, Type, ValueName};
+use moonlet::memory::ACROSS;
+use moonlet::{BinaryName, Digit, Instr, Name, Operand, Placed, Section, Size, System, SystemFile, Topology, Type, ValueName};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use moonlet::topology::route::{Hop, Net};
 use moonlet::topology::Shape;
@@ -25,28 +26,11 @@ use moonlet::ops::{Kind, Muls, Participants};
 ///
 /// Bytes are those of the element type that each value has in the text ([`DType::bytes`](moonlet::DType::bytes)).
 pub fn facts(s: &System) -> Result<Vec<Fact>, Error> {
-    counted(s, in_one_memory)
-}
-
-/// [`facts`], also if values are in several memories. They do not say in which, so a [`CostModel`](crate::CostModel) would give wrong times.
-pub fn facts_in_memories(s: &System) -> Result<Vec<Fact>, Error> {
-    counted(s, |_| Ok(()))
-}
-
-/// Whether times can be told: `Err` names a value that is not in the default memory.
-pub fn in_one_memory(s: &System) -> Result<(), Error> {
-    let elsewhere = s.program.every().into_iter().flat_map(|p| p.instr.outs()).find_map(|o| Some((&o.name, o.ty.memory.as_ref()?)));
-    elsewhere.map_or(Ok(()), |(value, memory)| Err(Error::Memory { value: value.clone().into(), memory: memory.clone() }))
-}
-
-/// `allowed` sees the program without loops over layers.
-fn counted(s: &System, allowed: impl Fn(&System) -> Result<(), Error>) -> Result<Vec<Fact>, Error> {
     if let Some(f) = s.verify()?.violations.first() {
         return Err(Error::Violation(f.clone().into()));
     }
     let flat = SystemFile::from(s.clone()).unroll_layers()?;
     let [only] = &flat.sections[..] else { return Err(Error::NamedPrograms) };
-    allowed(&System::new(flat.topology.clone(), only.program.clone(), only.returns.clone()))?;
     Ok(Lines::new(Ctx::new(&flat, 0)?).all(&only.program.instrs)?.facts)
 }
 
@@ -65,6 +49,7 @@ pub(crate) struct Ctx {
     pub(crate) loops: Vec<(Name, usize)>,
     /// Per level, as the IR names it (the inner name of a level line): how its devices are joined.
     shapes: HashMap<Name, Shape>,
+    topology: Topology,
 }
 
 /// `matmul a[tok, head, hd], b[t, head, hd] → y : {tok, head, t}`, where `head` is behind `tok`.
@@ -111,6 +96,7 @@ impl Ctx {
             permuted: all.iter().filter(|p| batches_behind(&p.instr)).map(|p| p.instr.out.name.clone()).collect(),
             loops: vec![],
             shapes: graph.levels.iter().map(|l| (l.sub.clone(), l.shape)).collect(),
+            topology: file.topology.clone(),
         })
     }
 
@@ -118,6 +104,7 @@ impl Ctx {
         let (i, binary) = (&p.instr, Some(&p.binary));
         let read = |o: &Operand| self.read(o);
         let cells = |o: &Operand| if o.axes.is_empty() { self.elements(&self.made[&o.value]) } else { read(o) };
+        let mut elsewhere: BTreeMap<String, u64> = BTreeMap::new();
         let (bytes_read, muls, steps, bytes_permuted) = match i.op.kind() {
             Kind::Collective(c) => {
                 let inputs: Vec<&Type> = i.op.inputs().iter().map(|v| &self.made[*v]).collect();
@@ -157,12 +144,28 @@ impl Ctx {
                     t.elem.dtype.bytes(n)
                 };
                 let all: Vec<u64> = each.iter().enumerate().map(bytes).collect();
+                for (n, (_, t)) in all.iter().zip(&each) {
+                    t.memory.iter().for_each(|m| *elsewhere.entry(m.to_string()).or_default() += n);
+                }
                 let permuted = i.op.operands().iter().zip(&all).filter(|(o, _)| self.permuted.contains(&o.value)).map(|(_, n)| n).sum();
                 (all.iter().sum(), muls, self.steps(i)?, permuted)
             }
         };
-        let bytes_written = i.outs().map(|o| self.bytes(&o.ty)).sum::<Result<_, _>>()?;
-        Ok((Work::Compute(ComputeFacts { kind: i.op.mnemonic(), bytes_read, bytes_written, muls, steps, bytes_permuted }), self.levels.owners(&i.out.ty, None)?))
+        let mut bytes_written = 0;
+        for o in i.outs() {
+            let n = self.bytes(&o.ty)?;
+            bytes_written += n;
+            o.ty.memory.iter().for_each(|m| *elsewhere.entry(m.to_string()).or_default() += n);
+        }
+        // the zeros of a `pad` need not come out of the other memory, and those of a `trim` need not go there
+        let across = self.across(i, bytes_read.min(bytes_written));
+        Ok((Work::Compute(ComputeFacts { kind: i.op.mnemonic(), bytes_read, bytes_written, muls, steps, bytes_permuted, elsewhere, across }), self.levels.owners(&i.out.ty, None)?))
+    }
+
+    fn across(&self, i: &Instr, bytes: u64) -> Option<Across> {
+        let x = i.op.operands().first().filter(|_| ACROSS.contains(&i.op.mnemonic()))?;
+        let (line, from) = self.topology.joins(&self.made[&x.value], &i.out.ty)?;
+        Some(Across { memory: line.name.to_string(), from: from.memory.to_string(), bw: from.bw, bytes })
     }
 
     fn joined(&self, binary: &BinaryName, participants: &Participants) -> Joined {

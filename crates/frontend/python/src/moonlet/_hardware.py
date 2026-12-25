@@ -22,7 +22,7 @@ class Hardware:
     muls_per_s: float
     """Multiplications per second of one device."""
     memory_bytes_per_s: float
-    """Bytes per second that one device reads and writes in its own memory."""
+    """Bytes per second that one device reads and writes in its own memory. If it has several, this is the default one."""
     latency: Mapping[str, float] = field(default_factory=dict, hash=False)
     """Seconds for each kind of link, as the topology calls it: `{"nvswitch": 1e-6}`."""
     bytes_per_s: Mapping[str, float] = field(default_factory=dict, hash=False)
@@ -33,6 +33,9 @@ class Hardware:
     step: Mapping[str, float] = field(default_factory=dict, hash=False)
     """Seconds for each cell along the axis of an instruction, if that is not the last axis of its input: `{"softmax": 4e-7}`. On a GPU,
     PyTorch takes such a `softmax` line by line, so 4096 x 4096 cells take 20 times as long as along the last axis."""
+    memories: Mapping[str, float] = field(default_factory=dict, hash=False)
+    """The same as `memory_bytes_per_s` for each other memory of the topology that a plan uses: `{"sram": 2e13}`. A file has this as
+    `memory_bytes_per_s.sram`."""
     _measured: Speeds | None = field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -40,6 +43,7 @@ class Hardware:
         object.__setattr__(self, "latency", dict(self.latency))
         object.__setattr__(self, "bytes_per_s", dict(self.bytes_per_s))
         object.__setattr__(self, "step", dict(self.step))
+        object.__setattr__(self, "memories", dict(self.memories))
         if wrong := _native.wrong_constants(self.constants()):
             raise ValueError(wrong)
 
@@ -62,7 +66,7 @@ class Hardware:
 
         name = dtype.name if isinstance(dtype, DType) else dtype
         s = measured(device, name, date.today().isoformat())
-        return Hardware(s.muls_per_s, s.memory_bytes_per_s, {}, s.bytes_per_s, s.start, s.step, s)
+        return Hardware(s.muls_per_s, s.memory_bytes_per_s, {}, s.bytes_per_s, s.start, s.step, _measured=s)
 
     @property
     def about(self) -> str:
@@ -76,6 +80,7 @@ class Hardware:
     def save(self, path: str | os.PathLike[str]) -> None:
         """Writes a file for `Hardware.of` and `moonlet-cost --constants`, with `about` as a comment. One that is there already is replaced."""
         names = {"muls_per_s": self.muls_per_s, "memory_bytes_per_s": self.memory_bytes_per_s, "start": self.start}
+        names |= {f"memory_bytes_per_s.{k}": x for k, x in self.memories.items()}
         names |= {f"bytes_per_s.{k}": x for k, x in self.bytes_per_s.items()} | {f"latency.{k}": x for k, x in self.latency.items()}
         names |= {f"step.{k}": x for k, x in self.step.items()}
         width = max(map(len, names))
@@ -86,7 +91,8 @@ class Hardware:
         Path(path).write_text(text, encoding="utf-8")
 
     def constants(self) -> _native.Constants:
-        return self.muls_per_s, self.memory_bytes_per_s, dict(self.latency), dict(self.bytes_per_s), self.start, dict(self.step)
+        latency, bytes_per_s, step, memories = map(dict, (self.latency, self.bytes_per_s, self.step, self.memories))
+        return self.muls_per_s, self.memory_bytes_per_s, latency, bytes_per_s, self.start, step, memories
 
 
 def _short(x: float) -> str:
@@ -105,4 +111,5 @@ def origin(hardware: Hardware | os.PathLike[str]) -> str:
         return f"in {os.fspath(hardware)}"
     if not hardware.about:
         return "given in Python"
-    return f"of {hardware.about.splitlines()[0]}{', except for those of the links' if hardware.latency else ''}"
+    others = [name for name, given in (("the links", hardware.latency), ("the other memories", hardware.memories)) if given]
+    return f"of {hardware.about.splitlines()[0]}{f', except for those of {" and ".join(others)}' if others else ''}"
