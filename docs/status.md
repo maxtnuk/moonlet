@@ -19,7 +19,7 @@ All limits, with their reasons: [models and plans](status/format.md), [the compi
 
 ## Following a PyTorch program
 
-[`moonlet follow`](pytorch.md) compares the logs of a run with a plan.
+[`plan.follow`](pytorch.md) compares the logs of a run with a plan.
 
 - **It does not know every operation** ([what it knows](pytorch/known.md)). If it meets another one, it tries to compute small tensors with random inputs, and says `different` or `looks equal`. It cannot compute every operation of PyTorch: with the others the answer is `unclear`, also for a right program.
 - **It refuses plans** with sizes that are known only later, with several programs, or with other communication than `all_reduce`, `switch_reduce`, `all_gather` and `send` of whole values.

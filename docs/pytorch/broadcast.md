@@ -20,7 +20,7 @@ What counts is the value of the root:
 
 - **What the others had there is gone,** also if it was wrong. If they go on with a copy from before, that is what they have.
 - **If the root has something else than the plan,** so have all of them, and the answer is as if each had computed it.
-- **Name the input before the `broadcast`,** on the rank that has it. A name on another rank says that it has these cells already, and [`--inputs`](weights.md) compares them.
+- **Name the input before the `broadcast`,** on the rank that has it. A name on another rank says that it has these cells already, and [`inputs=`](weights.md) compares them.
 
 ## Each rank cuts its piece
 
@@ -42,7 +42,7 @@ matches
 `dist.scatter`, and `distribute_tensor`, which calls it, hand each rank only its piece. The note then begins with `scatter of w`.
 
 - **A wrong piece is still a mistake.** If a rank cuts the piece of another one or along another axis, or goes on with a buffer from before, the answer is `different` or `unclear`.
-- **All cells that rank 0 read are compared** by [`--inputs`](weights.md), also those that it does not keep. Without `--inputs` the answer has a condition, as always.
+- **All cells that rank 0 read are compared** by [`inputs=`](weights.md), also those that it does not keep. Without it the answer has a condition, as always.
 - **Cut first, then compute.** If a rank computes with all of `w` and cuts the result, it computes cells that it does not have in the plan. The answer is then at best `looks equal`, unless the plan has all of `w` there too, such as after an `all_gather`.
 - **Memory is not checked.** Perhaps the plan divides `w` because it does not fit on one device. Only the note tells you that each rank held all of it.
 

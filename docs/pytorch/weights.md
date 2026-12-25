@@ -4,32 +4,33 @@ In this run, both ranks took the *first* half of each weight. All shapes are rig
 
 ```console,wrap
 $ cp -r examples/llama-mlp my-layer && cd my-layer
-$ python plan.py
-$ moonlet follow plan.system.moonlet logs/first-half; echo "exit code $?"
+$ python -c '
+> from plan import compile, placement
+> print(compile(placement).follow("logs/first-half"))'
 matches, if the inputs have the cells that the plan says
-  note: the run does not say which cells of down, gate, up each rank has, and they are taken for those of the plan. --inputs compares them
-exit code 1
+  note: the run does not say which cells of down, gate, up each rank has, and they are taken for those of the plan. inputs= compares them
 ```
 
-The answer has a condition, so **the exit code is 1**. With the whole weights, `moonlet follow` checks the condition and finds the mistake:
+The answer has a condition, so it **is not true**, and an `assert` fails. With the whole weights, `plan.follow` checks the condition and finds the mistake. [`check_run.py`](../../examples/llama-mlp/check_run.py) gives it `inputs="inputs"`, the folder with their files:
 
 ```console,wrap
-$ moonlet follow plan.system.moonlet logs/first-half --inputs inputs; echo "exit code $?"
+$ python check_run.py logs/first-half
 different
   rank 1: 32 of 32 cells of gate are not those of inputs/gate.npy: at [ffn 8, hidden 0] 0.2576315999031067 and not 0.3300299048423767
   rank 1: 32 of 32 cells of up are not those of inputs/up.npy: at [ffn 8, hidden 0] -0.28027981519699097 and not 0.17048782110214233
   rank 1: 32 of 32 cells of down are not those of inputs/down.npy: at [hidden 0, ffn 8] 0.1440427303314209 and not 0.15812909603118896
-exit code 1
-$ moonlet follow plan.system.moonlet logs/right --inputs inputs; echo "exit code $?"
+$ python check_run.py logs/right
 matches
-exit code 0
 ```
+
+Arrays do as well as files: `inputs={"x": x, "gate": gate, "up": up, "down": down}`.
 
 Without a plan and without the weights, [a page of the run](page.md) already has a hint, as the ranks wrote the same cells:
 
 ```console
-$ moonlet show logs/first-half --html first-half.html
-first-half.html: open it in a browser
+$ python -c '
+> from moonlet.view import show
+> show("logs/first-half", "first-half.html")'
 ```
 
 <!-- page: first-half.html at step 6 -->
@@ -52,14 +53,14 @@ matches
   note: every device reads all of gate, and only its piece in the plan. A rank reads 256 bytes, and in the plan it loads 128
 ```
 
-- **Name the whole weight in the log,** before it is cut. Then `--inputs` compares all its cells on each rank.
+- **Name the whole weight in the log,** before it is cut. Then `inputs=` compares all its cells on each rank.
 - **A wrong piece is still a mistake,** also on one rank only.
 - **A rank that computes with the whole weight** does something else than the plan, if it has only a piece there. The answer is then not `matches`, even if the numbers are right.
 - **Memory is not checked,** only told in the note.
 
 ## Saving the whole weights
 
-The folder needs one file for each input of the model: `inputs/gate.npy` for `gate`. Write them from the undivided weights, **and not with the code that cuts them**, or both have the same mistake. A module that exists only cut for a rank can be made as rank 0 of 1, which cuts nothing. [`mlp.py`](../../examples/llama-mlp/mlp.py) does it like this:
+The folder for `inputs=` needs one file for each input of the model: `inputs/gate.npy` for `gate`. Write them from the undivided weights, **and not with the code that cuts them**, or both have the same mistake. A module that exists only cut for a rank can be made as rank 0 of 1, which cuts nothing. [`mlp.py`](../../examples/llama-mlp/mlp.py) does it like this:
 
 ```python
         for name, weight in mlp.named_parameters():
@@ -69,7 +70,7 @@ The folder needs one file for each input of the model: `inputs/gate.npy` for `ga
 - **The file has the axes of the plan.** For a weight with `q[head·hd, hidden]` in [`names`](names.md), save `weight.unflatten(0, (heads, -1))`.
 - **The cells must be equal,** also in the last digit.
 - **The log needs the cells too:** `Log(folder, cells=True)`. An input whose cells were not written makes the answer `unclear`.
-- It is the same folder as for [`moonlet run`](../files/run.md).
+- For a tensor of PyTorch as an array, write `weight.detach().numpy()`.
 - The weights can be small and random. This is about the program that cuts them, and not about trained weights.
 
 Next: [Check every change in CI](ci.md).

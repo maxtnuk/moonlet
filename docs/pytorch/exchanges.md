@@ -1,13 +1,13 @@
 # Exchanges and their order
 
-[`moonlet follow`](../commands/follow.md) looks at what the ranks send to each other, and in which order. These are `different`, although PyTorch gives no error and the run went well:
+[`plan.follow`](answers.md) looks at what the ranks send to each other, and in which order. These are `different`, although PyTorch gives no error and the run went well:
 
 - **Two exchanges in different orders on two ranks.** With some libraries they wait for each other for ever.
 - **A result that is used before `wait()`,** and a tensor that is written before it.
 - **An exchange that the plan has and the run leaves out,** or a collective that the plan does not have. Only [handing out an input](broadcast.md), or a `broadcast` of what all have anyway, is no mistake.
 - **A message without a receiver,** and a `recv` of another size.
 
-If all ranks have the same order and the plan has another one, that is a note. Collectives in groups of one rank do not count.
+If all ranks have the same order and the plan has another one, that is a note. A collective of the plan in groups of one rank need not be in the run. One of the run is one more than the plan has, also if a rank is alone in it.
 
 ## An exchange of another kind
 

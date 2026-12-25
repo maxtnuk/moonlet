@@ -33,7 +33,7 @@ The logs are written by moonlet.torch of the Python package. The exit code is 0 
 | You want to | Read |
 |---|---|
 | check your own program | [Check a PyTorch layer, step by step](../pytorch.md) |
-| know what an answer means | [Read the answer of moonlet follow](../pytorch/answers.md) |
+| know what an answer means | [Read the answer of a comparison](../pytorch/answers.md) |
 | see whether an operation is known | [PyTorch operations that are known](../pytorch/known.md) |
 | compare the pieces of the weights, with `--inputs` | [Check the pieces of the weights](../pytorch/weights.md) |
 | know in which order messages and collectives may be | [Exchanges and their order](../pytorch/exchanges.md) |

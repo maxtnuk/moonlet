@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 560" width="400" height="560" role="img" aria-labelledby="title text">
   <!-- The words in class "m" are those of: examples/llama-mlp/two-chips.topo.moonlet examples/llama-mlp/two-chips.place.moonlet examples/llama-mlp/logs/no-reduce/rank0.log docs/pytorch.md -->
   <title id="title">How a program in PyTorch is compared with a plan</title>
-  <desc id="text">compile makes a plan from the model, the placement and the topology. The program writes a log for each rank. moonlet follow compares them step by step: each torch call has its line in the plan, but nothing in the log does the all_reduce. The answer names it.</desc>
+  <desc id="text">compile makes a plan from the model, the placement and the topology. The program writes a log for each rank. plan.follow compares them step by step: each torch call has its line in the plan, but nothing in the log does the all_reduce. The answer names it.</desc>
   <style>
     text { font: 13px system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', Helvetica, Arial, sans-serif; fill: #1f2937 }
     .m { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, 'Roboto Mono', 'DejaVu Sans Mono', monospace }
@@ -71,7 +71,7 @@
   <path d="M298 368 L298 386" fill="none" stroke="#566171" stroke-width="1.6" stroke-linejoin="round"/>
   <path d="M298 390 l-4.5 -7 l9 0 z" fill="#566171"/>
   <rect x="20" y="392" width="360" height="28" rx="14.0" fill="#1f2937"/>
-  <text x="200" y="410" class="m b w mid">moonlet follow</text>
+  <text x="200" y="410" class="m b w mid">plan.follow</text>
   <path d="M200 420 L200 436" fill="none" stroke="#566171" stroke-width="1.6" stroke-linejoin="round"/>
   <path d="M200 440 l-4.5 -7 l9 0 z" fill="#566171"/>
 

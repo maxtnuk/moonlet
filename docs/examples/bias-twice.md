@@ -23,6 +23,7 @@ $ python bias.py
 the plan: True
 the mistake: False
 too much: [1.346 0.781 0.264] the bias: [1.346 0.781 0.264]
+refused: O3: a partial sum must be reduced before it is read
 ```
 
 ```python
@@ -49,16 +50,15 @@ You did not write this order. A part of a sum and a whole value cannot be added,
 
 ## If the plan is wrong
 
-A plan can also be written or changed by hand, or by another program. This one adds the bias too early, and `moonlet check` does not accept it:
+A plan can also be written or changed by hand, or by another program. This one adds the bias too early, and `Plan.of` does not accept it:
 
-```console
-$ cp examples/reported-bugs/scalar-added-too-often/wrong.system.moonlet .
-$ moonlet check wrong.system.moonlet | head -1
-wrong.system.moonlet: 6 instructions, 1 violation, 0 notes
-$ moonlet check wrong.system.moonlet | grep -o "a partial sum[^:]*"
-a partial sum must be reduced before it is read
+```python
+    try:
+        Plan.of(Path("examples/reported-bugs/scalar-added-too-often/wrong.system.moonlet"))
+    except ModelError as e:
+        print("refused:", e.problems[0].message.split(": {")[0])
 ```
 
-A partial sum is what one chip has before the `all_reduce`. The rest of the line names the step, and [what each of its values is](../plan/states.md).
+A partial sum is what one chip has before the `all_reduce`, and `O3` is the name of [the rule](../../SPEC.md#3-rules). `print(e)` also shows the line of the plan, and [what each of its values is](../plan/states.md).
 
 The wrong plan was written by hand after the report, and is not code of that library. The [other reported mistakes](../../examples/reported-bugs/README.md) include two that this check does not find.

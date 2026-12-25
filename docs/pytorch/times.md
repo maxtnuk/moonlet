@@ -25,7 +25,7 @@ The folder `my-run` has to be there, with `rank0.trace.json` for rank 0 and so o
 Then draw the page as always:
 
 ```text
-moonlet show my-run --html run.html
+show("my-run", "run.html")
 ```
 
 If there are such files, the page has their times. "Times" above it goes back to the order.
@@ -62,7 +62,7 @@ my-run/rank0.trace.json does not have the times of rank 0: line 6 of the log is 
 - **Wait for all communication** before the profiler ends. Otherwise its end is not in the file.
 - **Every rank needs a file,** and `record_shapes=True`.
 
-`moonlet follow` does not read these files.
+`plan.follow` does not read these files.
 
 ## Limits
 

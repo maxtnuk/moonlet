@@ -1,13 +1,13 @@
 # Name the inputs and weights
 
-[`moonlet follow`](../commands/follow.md) has to know which tensor of your program is which input of the plan. If a weight is called `gate_proj.weight` in PyTorch and `gate` in the plan, the `Log` gets both names:
+`plan.follow` has to know which tensor of your program is which input of the plan. If a weight is called `gate_proj.weight` in PyTorch and `gate` in the plan, the `Log` gets both names:
 
 ```text
 names = {"gate_proj.weight": "gate", "q_proj.weight": "q[head·hd, hidden]"}
 Log("logs/right", layer, names=names, cells=True)
 ```
 
-[Record a run](record.md) has the lines around it. The names of the plan are those of the inputs of your model: `x`, `gate`, `up` and `down` in [`plan.py`](../../examples/llama-mlp/plan.py). A weight `up` in [a group](../python.md) `p` is `p_up`.
+[Record a run](record.md) has the lines around it. The names are written into the log, so to change them, record the run again. The names of the plan are those of the inputs of your model: `x`, `gate`, `up` and `down` in [`plan.py`](../../examples/llama-mlp/plan.py). A weight `up` in [a group](../python.md) `p` is `p_up`.
 
 `Log(folder, model)` takes the weights, the buffers and the arguments of `forward` for the inputs, and what is returned for the results. `log.call(f, …)` does the same for a function. In a list or a dictionary the names are `xs.0` and `batch.ids`, and arguments without a name are `args.0`.
 
@@ -20,4 +20,4 @@ Log("logs/right", layer, names=names, cells=True)
 
 Whether each rank has the right cells of an input is another question: [Check the pieces of the weights](weights.md).
 
-Next: [Read the answer of moonlet follow](answers.md).
+Next: [Read the answer of a comparison](answers.md).

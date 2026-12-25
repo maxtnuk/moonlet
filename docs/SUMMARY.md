@@ -20,7 +20,7 @@
     - [Write a model of your layer](pytorch/model.md)
     - [Record a run](pytorch/record.md)
     - [Name the inputs and weights](pytorch/names.md)
-    - [Read the answer of moonlet follow](pytorch/answers.md)
+    - [Read the answer of a comparison](pytorch/answers.md)
     - [Check the pieces of the weights](pytorch/weights.md)
     - [See a run without a plan](pytorch/page.md)
     - [Measured times](pytorch/times.md)

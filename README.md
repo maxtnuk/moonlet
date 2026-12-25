@@ -4,7 +4,7 @@
 
 A moonlet is a tiny moon; many of them, among countless other pieces, make up Saturn's rings.
 
-You write what a model computes, and which axis is divided over which devices. Moonlet makes a *plan* from this: which piece of each value a device has, and where the devices communicate. You do not need PyTorch for that. If you have a program in PyTorch, `moonlet follow` says whether it does what the plan says.
+You write what a model computes, and which axis is divided over which devices. Moonlet makes a *plan* from this: which piece of each value a device has, and where the devices communicate. You do not need PyTorch for that. If you have a program in PyTorch, `plan.follow` says whether it does what the plan says.
 
 ## An example
 
@@ -37,25 +37,25 @@ chips = Topology("chip").group("node", 2, "nvswitch")
 placement = Placement(model, chips, {"chip": "ffn"})
 ```
 
-`dot(x, gate, over=hidden)` is a matrix product that sums over the axis `hidden`, and `{"chip": "ffn"}` gives each chip a piece of `ffn`. Make the plan, and compare it with the log of a run without the `all_reduce`:
+`dot(x, gate, over=hidden)` is a matrix product that sums over the axis `hidden`, and `{"chip": "ffn"}` gives each chip a piece of `ffn`. `compile(placement)` makes the plan, and `plan.follow` compares it with the log of a run without the `all_reduce`:
 
 ```console
-$ python examples/llama-mlp/plan.py
-$ moonlet follow plan.system.moonlet examples/llama-mlp/logs/no-reduce
+$ cp -r examples/llama-mlp my-layer && cd my-layer
+$ python check_run.py logs/no-reduce
 different
   rank 0 1, distributed.py:34: the result is mlp.p, before the ranks added up their parts
   rank 0 1: never does nvswitch:ar1: all_reduce of mlp.p
 ```
 
-It names the line of the Python file, and the line of the plan that nobody did. [`moonlet show`](docs/plan/why.md) with the name of a line says why the plan has that line. The pages about [your PyTorch code](docs/pytorch.md) go through all of this, up to a check in CI.
+It names the line of the Python file, and the line of the plan that nobody did. [The page of the plan](docs/plan/page.md) says why the plan has that line. The pages about [your PyTorch code](docs/pytorch.md) go through all of this, up to a test in CI.
 
 ## Install
 
 You need Python 3.14 or newer and [Rust](https://rustup.rs) 1.100 or newer; `rustup` gets the right version by itself. Moonlet is not on PyPI or crates.io, so install it from a copy of this repository:
 
 ```bash
-pip install numpy ./crates/frontend/python   # to divide a model and run it
-cargo install --locked --path crates/tools   # the command moonlet, to check PyTorch code
+pip install numpy ./crates/frontend/python   # to divide a model, run it, and check PyTorch code
+cargo install --locked --path crates/tools   # the command moonlet, for the files behind a plan
 ```
 
 [Install Moonlet](docs/install.md) says more.

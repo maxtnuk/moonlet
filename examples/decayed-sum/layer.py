@@ -1,4 +1,4 @@
-"""The layer on two ranks, each with half of h, with a log for `moonlet follow`.
+"""The layer on two ranks, each with half of h, with a log for `Plan.follow`.
 
     torchrun --nproc-per-node 2 layer.py logs/right
     torchrun --nproc-per-node 2 layer.py logs/no-reduce     # a mistake

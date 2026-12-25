@@ -1,8 +1,8 @@
 # Write a model of your layer
 
-`moonlet follow` measures your code by a model of it. So first see that the model computes what the layer does on one device. [A PyTorch module](../examples/pytorch-module.md) shows how: it runs the model on the weights and an input of the undivided layer, and compares the result with that of the module.
+`plan.follow` measures your code by a model of it. So first see that the model computes what the layer does on one device. [A PyTorch module](../examples/pytorch-module.md) shows how: it runs the model on the weights and an input of the undivided layer, and compares the result with that of the module.
 
-If your module exists only cut for a rank, make it as rank 0 of 1, in a group of one process. Then it cuts nothing: save its `named_parameters()`, an input and the result.
+If your module exists only cut for a rank, make it as rank 0 of 1, in a group of one process. Then it cuts nothing: save its `named_parameters()`, an input and the result. If the program makes random numbers, look whether they are the same with another number of ranks.
 
 ## How PyTorch looks as a model
 
@@ -27,10 +27,12 @@ def mlp[tok, hidden, ffn](
 ```
 
 - **Weights are inputs,** like `x`. `nn.Linear` keeps its weight as {out, in}, so `gate` is `{ffn, hidden}`.
+- **A bias** is an input of its own: `dot(x, w, over=hidden) + b`. A program that divides `hidden` has to add it after the `all_reduce`, or [it counts twice](../examples/bias-twice.md).
+- **`F.relu(x)`** is `maximum(x, 0)`.
 - **`dot(x, gate, over=hidden)`** multiplies and sums over `hidden`: a matrix product. `*` works on each number.
 - **The sizes** in `build` are those of the whole layer, not of the piece on one rank.
 - **Copy the numbers of your code,** such as the `eps` of a norm: `rmsnorm(x, over=hidden, eps=1e-6) * w`, where `w: {hidden}` is its weight. Without `eps`, it is 1e-5.
-- **Write it as your code computes it.** For `x @ (a + b)`, write `dot(x, a + b, over=hidden)`, and not two products. Then `moonlet follow` says `matches`, and otherwise at best `looks equal`.
+- **Write it as your code computes it.** For `x @ (a + b)`, write `dot(x, a + b, over=hidden)`, and not two products. Then `plan.follow` says `matches`, and otherwise at best `looks equal`.
 
 [All operations](../models/operations.md) are on one page, and the weights of many layers can be [one group](../python.md). What is not there is written as a formula: `F.gelu` with `approximate="tanh"`, `F.layer_norm` and others [are here](../../skills/pytorch-to-moonlet/operations.md#functions-of-each-cell), as [the text of a model](../files/model.md). For a longer module there is [a skill](../../skills/pytorch-to-moonlet/SKILL.md), for an agent or for you: PyTorch and the same as a model in pairs, and a script that compares both on random numbers.
 

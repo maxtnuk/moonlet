@@ -1,4 +1,4 @@
-"""A product on two chips, as `../matmul-2-chips.system.moonlet` says, with logs for `moonlet follow`.
+"""A product on two chips, as `../matmul-2-chips.system.moonlet` says, with logs for `Plan.follow`.
 
     torchrun --nproc-per-node 2 matmul.py right
     torchrun --nproc-per-node 2 matmul.py twice

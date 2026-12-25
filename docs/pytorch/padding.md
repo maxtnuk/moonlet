@@ -1,6 +1,6 @@
 # Pieces of several sizes
 
-Five tokens on two ranks: one has 3 of them and the other 2. The plan pads them, `tok:5▹6/chip`, and your program can do that or not. [`moonlet follow`](../commands/follow.md) accepts 3 and 2 cells, or 3 and 3 with zeros at the end.
+Five tokens on two ranks: one has 3 of them and the other 2. The plan pads them, `tok:5▹6/chip`, and your program can do that or not. `plan.follow` accepts 3 and 2 cells, or 3 and 3 with zeros at the end.
 
 An input can be such a piece too, if the plan pads it right after the `load`. Such a piece is known as some rows of the whole value, and what is done to every row alike is followed as for any other tensor.
 

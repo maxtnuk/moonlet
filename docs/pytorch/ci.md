@@ -1,22 +1,35 @@
 # Check every change in CI
 
-Keep the model, the topology, the placement and [the whole inputs](weights.md) next to the code. Then run this on every change:
+This is a test for `pytest`. It runs the program on two ranks, and compares its log with the plan:
 
-```bash
-set -e
-rm -rf logs/ci
-moonlet compile . --topo two-chips --place two-chips
-torchrun --nproc-per-node 2 distributed.py logs/ci
-moonlet follow output/two-chips.system.moonlet logs/ci --inputs inputs
+```python
+def test_two_ranks(tmp_path):
+    subprocess.run(["torchrun", "--nproc-per-node", "2", "distributed.py", tmp_path], cwd=HERE, check=True)
+    assert compile(placement).follow(tmp_path, inputs=HERE / "inputs")
 ```
 
-The files are those of [`examples/llama-mlp`](../../examples/llama-mlp/README.md), and [Check a PyTorch layer, step by step](../pytorch.md) explains them.
+```bash
+pytest test_two_ranks.py
+```
 
-- **Always give `--inputs`.** Without it, the check fails also for a right run, because nobody has looked at the pieces of the weights.
-- **Only `matches` passes.** `looks equal` and `unclear` fail too, although the program can be right. So a harmless change can fail the check: read [the answer](answers.md), and not only the exit code.
-- **A [`broadcast`](broadcast.md) more than in the plan is only told in a note,** if every rank has the value anyway, or loads a piece of it. The check passes, so read the notes if you want to find such calls. The same holds for a rank that [reads a whole weight](weights.md#a-rank-that-reads-a-whole-weight) and cuts its piece.
-- **With [`ops=`](function.md)** the exit code stays 1. Look at the first line instead: `moonlet follow … --inputs inputs | head -1` has to be exactly `matches, if decayed_sum is what decayed computes`.
-- **The plan is made anew each time.** `moonlet compile` stops if somebody changed the old one by hand.
+The whole file is [`test_two_ranks.py`](../../examples/llama-mlp/test_two_ranks.py), and [Check a PyTorch layer, step by step](../pytorch.md) explains the rest of its folder. Keep the model, the placement and [the whole inputs](weights.md) next to your code like this.
+
+If the `all_reduce` is missing, `pytest` says where:
+
+```text,wrap
+E  assert <different: rank 0 1, distributed.py:34: the result is mlp.p, before the ranks added up their parts (and 1 more)>
+```
+
+- **Always give `inputs=`.** Without it, the test fails also for a right run, because nobody has looked at the pieces of the weights.
+- **Only `matches` passes.** `looks equal` and `unclear` fail too, although the program can be right. So a harmless change can fail the test: read [the answer](answers.md).
+- **A [`broadcast`](broadcast.md) more than in the plan is only told in a note,** if every rank has the value anyway, or loads a piece of it. The test passes, so print the answer if you want to find such calls. The same holds for a rank that [reads a whole weight](weights.md#a-rank-that-reads-a-whole-weight) and cuts its piece.
+- **With [`ops=`](function.md)** there is always a condition. Say in the test which one you accept:
+
+  ```text
+  assert answer.kind == "matches if"
+  assert answer.conditions == ("decayed_sum is what decayed computes",)
+  ```
+- **The plan is made anew each time,** from the model and the placement.
 - **No GPU is needed:** `gloo` on a CPU does. The inputs can be small and random.
 
 ## What the check does not see
