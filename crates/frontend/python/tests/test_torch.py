@@ -447,6 +447,29 @@ def test_cells_with_a_default_device(tmp_path):
 
 
 @with_torch
+@pytest.mark.parametrize(("gpu", "waited"), [(0, ["waited 0", "waited 1"]), (1, ["waited 0"]), (None, ["waited 0"])])
+def test_waiting_for_the_gpu(tmp_path, monkeypatch, gpu, waited):
+    """`torch.cuda.synchronize` waits for NCCL on this GPU without any work, and neither for another GPU nor for gloo."""
+    dist = torch.distributed
+    monkeypatch.setattr(torch.cuda, "synchronize", lambda device: None)
+    monkeypatch.setattr(torch.cuda, "current_device", lambda: 0)
+    monkeypatch.setattr("moonlet.torch.log._gpu_of", lambda group, values: gpu)
+    dist.init_process_group("gloo", init_method=f"file://{tmp_path}/store", rank=0, world_size=1)
+    try:
+        x = torch.ones(4)
+        with log.Log(tmp_path) as out:
+            dist.all_reduce(x)
+            work = dist.all_reduce(x, async_op=True)
+            for device in (None, "cuda", 0):
+                torch.cuda.synchronize(device)
+            out.result(x)
+        work.wait()
+    finally:
+        dist.destroy_process_group()
+    assert [line for line in lines(tmp_path) if line.startswith("waited")] == waited
+
+
+@with_torch
 def test_where_the_cells_are(tmp_path):
     dist = torch.distributed
     dist.init_process_group("gloo", init_method=f"file://{tmp_path}/store", rank=0, world_size=1)
