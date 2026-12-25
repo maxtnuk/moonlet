@@ -199,7 +199,7 @@ impl Computer<'_> {
             "log" => Some("exp"),
             _ => None,
         };
-        Err(Lost { back, ..self.lost(Proof::Off, format!("{name} of {}, before the ranks added up their parts", self.program.name(&x[0]))) })
+        Err(Lost { back, early: true, ..self.lost(Proof::Off, format!("{name} of {}, before the ranks added up their parts", self.program.name(&x[0]))) })
     }
 
     /// `None` if the dimension has only a part of an axis, or several.

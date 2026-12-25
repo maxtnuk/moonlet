@@ -205,7 +205,8 @@ impl<'a> Run<'a> {
         let of = |(r, k): &(usize, usize)| &self.ranks[*r].started[*k];
         let all: Vec<_> = calls.iter().filter_map(|c| Some((c.0, of(c).call.place.clone(), of(c).given.clone().err()?))).collect();
         for (r, place, e) in all.into_iter().filter(|x| !x.2.told) {
-            self.say_of_value(e.proof, r, &place, format!("{} of something else than the plan has: {}", moves.name(), e.because(&place)));
+            let (at, text) = e.given_to(moves.name(), &place);
+            self.say_of_value(e.proof, r, &at, text);
         }
         self.finish(calls, |place, _| Err(told(place)));
     }

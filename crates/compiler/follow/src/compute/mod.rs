@@ -70,16 +70,26 @@ pub(crate) struct Lost {
     pub(crate) way: bool,
     /// The operation that gives back what was there before: `log` after `exp`, and `exp` after `log`. Then this was no mistake.
     pub(crate) back: Option<&'static str>,
+    /// Whether this was done to a part of a sum, too early. Then the mistake is here, and not where the ranks add up.
+    pub(crate) early: bool,
 }
 
 impl Lost {
     pub(crate) fn new(proof: impl Into<Proof>, why: impl Into<String>, place: &str) -> Lost {
-        Lost { why: why.into(), place: place.into(), proof: proof.into(), told: false, way: false, back: None }
+        Lost { why: why.into(), place: place.into(), proof: proof.into(), told: false, way: false, back: None, early: false }
     }
 
     /// Why, with the place if that is another one than the reader is at.
     pub(crate) fn because(&self, place: &str) -> String {
         if self.place.is_empty() || self.place == place { self.why.clone() } else { format!("{} ({})", self.why, self.place) }
+    }
+
+    /// The line to look at, and what to say of it, if the exchange `name` at `place` gets this.
+    pub(crate) fn given_to(&self, name: &str, place: &str) -> (String, String) {
+        if self.early && !self.place.is_empty() && self.place != place {
+            return (self.place.clone(), format!("{}, so the {name} in {place} gets something else than in the plan", self.why));
+        }
+        (place.into(), format!("{name} of something else than the plan has: {}", self.because(place)))
     }
 }
 
@@ -463,20 +473,28 @@ aten::embedding(weight=%1, indices=%2) -> %3:float32[3,4]&3 @ f.py:2\nresult %3 
         if said.starts_with("different: cell [") { "other rows".into() } else { said }
     }
 
+    #[test_case(true, "f.py:2" => ("f.py:2".into(), "add of s.p, so the all_reduce in f.py:3 gets something else than in the plan".into()); "too early")]
+    #[test_case(true, "f.py:3" => ("f.py:3".into(), "all_reduce of something else than the plan has: add of s.p".into()); "in the same line")]
+    #[test_case(true, "" => ("f.py:3".into(), "all_reduce of something else than the plan has: add of s.p".into()); "nobody knows where")]
+    #[test_case(false, "f.py:2" => ("f.py:3".into(), "all_reduce of something else than the plan has: add of s.p (f.py:2)".into()); "another reason")]
+    fn the_line_to_look_at(early: bool, place: &str) -> (String, String) {
+        Lost { early, ..Lost::new(false, "add of s.p", place) }.given_to("all_reduce", "f.py:3")
+    }
+
     /// Both ranks do something with their part of a sum before it is added up. A factor can be there, and a number would be added twice.
     #[test_case("mul" => "matches"; "a factor")]
-    #[test_case("add" => "different: all_reduce of something else than the plan has: offset of c.p, before the ranks added up their parts (f.py:2)"; "a number that is added")]
+    #[test_case("add" => "different: offset of c.p, before the ranks added up their parts, so the all_reduce in f.py:3 gets something else than in the plan"; "a number that is added")]
     fn a_number_and_a_part_of_a_sum(op: &str) -> String {
         sum(&format!("aten::{op}(self=%2, other=0.5, alpha=1) -> %3:float32[6]&3 @ f.py:2\n\
 begin 0 c10d::allreduce_(tensors=[%3]) group 0 [0,1] reduce sum @ f.py:3\nwaited 0\nresult %3 @ f.py:4\n"))
     }
 
     /// `exp` and `log` take each other back, also on a part of a sum. With the factor of the system the run is right.
-    #[test_case("exp", "log", 0.5 => "unclear: all_reduce of something else than the plan has: exp of c.p, before the ranks added up their parts (f.py:2)"; "log after exp")]
-    #[test_case("log", "exp", 0.5 => "unclear: all_reduce of something else than the plan has: log of c.p, before the ranks added up their parts (f.py:2)"; "exp after log")]
+    #[test_case("exp", "log", 0.5 => "unclear: exp of c.p, before the ranks added up their parts, so the all_reduce in f.py:3 gets something else than in the plan"; "log after exp")]
+    #[test_case("log", "exp", 0.5 => "unclear: log of c.p, before the ranks added up their parts, so the all_reduce in f.py:3 gets something else than in the plan"; "exp after log")]
     #[test_case("exp", "log", 1.0 => "different: cell [3] of d is 8.7964, and 4.3982 in the plan, for random inputs"; "log after exp, and no factor")]
-    #[test_case("exp", "exp", 0.5 => "different: all_reduce of something else than the plan has: exp of c.p, before the ranks added up their parts (f.py:2)"; "exp twice")]
-    #[test_case("sqrt", "log", 0.5 => "different: all_reduce of something else than the plan has: sqrt of c.p, before the ranks added up their parts (f.py:2)"; "log after something else")]
+    #[test_case("exp", "exp", 0.5 => "different: exp of c.p, before the ranks added up their parts, so the all_reduce in f.py:3 gets something else than in the plan"; "exp twice")]
+    #[test_case("sqrt", "log", 0.5 => "different: sqrt of c.p, before the ranks added up their parts, so the all_reduce in f.py:3 gets something else than in the plan"; "log after something else")]
     fn a_function_and_its_inverse_on_a_part_of_a_sum(first: &str, then: &str, by: f64) -> String {
         sum(&format!("aten::{first}(self=%2) -> %3:float32[6]&3 @ f.py:2\naten::{then}(self=%3) -> %4:float32[6]&4 @ f.py:2\n\
 aten::mul(self=%4, other={by}) -> %5:float32[6]&5 @ f.py:2\n\
