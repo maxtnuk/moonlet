@@ -25,5 +25,5 @@ Install it from this folder with `pip install .`. It needs Python 3.14 or newer,
 
 - To begin: [Getting started](../../../docs/getting-started.md), then [Models with groups of weights and layers](../../../docs/python.md).
 - To check a program for `torch.distributed`: [Check a PyTorch layer, step by step](../../../docs/pytorch.md).
-- To install without Rust: [Build wheels of the Python package](../../../docs/extending/wheels.md).
+- To install without Rust: [Build wheels of the Python package](../../../CONTRIBUTING.md#build-wheels-of-the-python-package).
 - To change the package: [Contributing](../../../CONTRIBUTING.md). Each module says at its top what it does, and `PARTS` in [`test_package.py`](tests/test_package.py) which may import which.

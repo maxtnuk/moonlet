@@ -39,6 +39,67 @@ Do not run `cargo fmt`. The Rust code is not in its form, and the change would b
 - **A test that fails without your change.** If the change decides an answer, such as `matches`, add a program that is wrong and one that is right.
 - The checks on GitHub start when a maintainer puts the label `run-ci` on the pull request.
 
+## Crates of Moonlet
+
+```text
+crates/
+  moonlet/    the IR: types, parser, printer, topology, verifier
+  frontend/   writing a model, and reading it
+    logical/  reads, checks and flattens logical files
+    python/   the Python package, which writes logical files
+  compiler/   making the programs of the devices
+    compile/  model, topology and placement → plan
+    same/     does a plan compute what its model says?
+    follow/   did a PyTorch program do what a plan says?
+    split/    plan → one program for each device
+    cost/     facts per instruction, estimated times
+    view/     a plan, or the logs of a run, as a page for a browser
+  runtime/    the process of a device
+    runtime/  runs one device program; interfaces Backend, Device and Transport
+    device/   everything around the program: options, meeting, results
+    tcp/      a transport: TCP on one computer
+  backend/    computing on one kind of device
+    cpu/      a backend: all compute instructions, as plain loops
+    codegen/  device programs → Rust source and executables
+  tools/      the command `moonlet`
+  utils/      small helpers that several crates share
+```
+
+The package in `crates/backend/cpu` is `moonlet-cpu`, and so on.
+
+- `moonlet` knows nothing about the others, and nothing should depend on `moonlet-tools`.
+- `moonlet-same` does not need the compiler, whose mistakes it finds.
+- `moonlet-cpu` and `moonlet-tcp` implement interfaces of `moonlet-runtime`, so another backend or transport can take their place.
+- Generated source, and a program for another kind of device, need only `moonlet-device`.
+- `moonlet-utils` depends on nothing, and does not know what a program is.
+
+To add a crate:
+
+1. Create `crates/<group>/<name>/` and call the package `moonlet-<name>`. The workspace includes everything in the four groups.
+2. In its `Cargo.toml`, take the shared fields (`version.workspace = true`, and the same for `edition`, `rust-version`, `license` and `publish`) and depend on the core with `moonlet.workspace = true`.
+3. Copy `LICENSE` into it, so that a packaged crate contains it. Give it a short `README.md`: what it is in one sentence, the shortest example, and where to read more.
+
+The libraries from outside are `winnow` for the parsers, `smol_str` for short names, `rayon` for the threads of the compiler, and `pyo3` for the Python package.
+
+## Build wheels of the Python package
+
+A wheel has the Rust part already compiled, so who installs it needs no Rust. This makes them for Linux, with the source archive, in `dist/`:
+
+```bash
+cd crates/frontend/python
+pip install --group wheels
+./build_wheels.sh
+pip install dist/moonlet-*_x86_64.whl
+```
+
+- **What it needs:** `rustup`, and an x86_64 computer with Linux. That makes both wheels, for x86_64 and aarch64. No container is needed: [zig](https://ziglang.org), which comes with the second line, links for an older Linux than the one it runs on.
+- **The same commit gives the same files** in any folder.
+- **Where they install:** where glibc is 2.28 or newer (`manylinux_2_28`), such as Debian 10, Ubuntu 20.04, RHEL 8 and later. The wheels of PyTorch ask for the same.
+- **Not for Alpine** (musl), because PyTorch has no wheels for it either. The source archive is not tried there.
+- **The command `moonlet`** is not in a wheel. [Install Moonlet](docs/install.md#the-command-moonlet) says how to get it.
+
+The workflow [`wheels.yml`](.github/workflows/wheels.yml) runs the same script. Nothing publishes the wheels.
+
 ## What can change
 
 Before 1.0, everything: the text format, the Python names, the logs and the answers. The [changelog](CHANGELOG.md) says what did. Nothing is kept only for older versions.

@@ -28,6 +28,6 @@ moonlet-cost --facts tests/ir/ffn-node-chip.system.moonlet | python3 examples/mo
 
 - To estimate which of two placements is faster: [Estimate the cost](../../../docs/cost.md).
 - How far off the estimates are: [Benchmarks](../../../docs/benchmarks.md).
-- The two models that are here: [Formulas for estimates](../../../docs/cost/models.md).
-- What is counted: [Facts about every instruction](../../../docs/cost/facts.md).
+- The two models that are here: [Formulas for estimates](formulas.md).
+- What is counted: [Facts about every instruction](facts.md).
 - A model that prints its table: [`tree.rs`](examples/tree.rs).

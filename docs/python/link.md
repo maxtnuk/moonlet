@@ -33,7 +33,7 @@ Take measured numbers: the data sheet of this link says 63 GB/s, and nothing abo
 
 ## What the numbers are
 
-`all_reduce` and `all_gather` run 16 times in a row, as in the layers of a model, with few and with many bytes. With `bw` and `latency`, [the formula](../cost/models.md) gives the mean of their times.
+`all_reduce` and `all_gather` run 16 times in a row, as in the layers of a model, with few and with many bytes. With `bw` and `latency`, [the formula](../../crates/compiler/cost/formulas.md) gives the mean of their times.
 
 Two numbers cannot fit everything. Between two GPUs over PCIe gen5:
 

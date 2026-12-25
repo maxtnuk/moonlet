@@ -1,6 +1,6 @@
 # Estimate the cost
 
-How long would each instruction of a plan take on your hardware? `moonlet-cost` reads plans and computes **facts** about every instruction, such as its bytes and the links that it crosses. **A model turns the facts into times.** [Two models](cost/models.md) are here, and you can [write your own](../crates/compiler/cost/README.md#writing-a-model).
+How long would each instruction of a plan take on your hardware? `moonlet-cost` reads plans and computes **facts** about every instruction, such as its bytes and the links that it crosses. **A model turns the facts into times.** [Two models](../crates/compiler/cost/formulas.md) are here, and you can [write your own](../crates/compiler/cost/README.md#writing-a-model).
 
 - **Every time is an estimate.** Compared with [two GPUs](benchmarks/estimates.md), and with [one GPU and one CPU](benchmarks/one-device.md).
 - **Only single instructions are timed.** Totals add them up, so they are not the running time. What happens if [computing and communicating overlap](cost/overlap.md) is counted, not measured.
@@ -62,6 +62,6 @@ step.softmax        4e-7   # optional: seconds for each cell along the axis, if 
 
 Bytes follow from the element type that each value has in the file: a cell of `bf16`, as in the two files above, takes 2 bytes. To see what another type would cost, change it in the file.
 
-[Facts](cost/facts.md) are what is counted without any constants: `moonlet-cost --facts <file>`.
+[Facts](../crates/compiler/cost/facts.md) are what is counted without any constants: `moonlet-cost --facts <file>`.
 
 From Python: [Find a fast placement in Python](python/estimate.md).
