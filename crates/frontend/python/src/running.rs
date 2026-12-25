@@ -112,7 +112,17 @@ fn other(names: &BTreeMap<String, String>, name: &str) -> String {
 
 fn error(e: Error) -> PyErr {
     let gone = |e: &Error| matches!(e, Error::Steps(StepsError::Failed { .. } | StepsError::Over { .. } | StepsError::Stopped) | Error::Tcp(_) | Error::Start { .. });
-    if gone(&e) { PyRuntimeError::new_err(e.to_string()) } else { PyValueError::new_err(e.to_string()) }
+    if gone(&e) { PyRuntimeError::new_err(e.to_string()) } else { PyValueError::new_err(format!("{e}{}", turned(&e))) }
+}
+
+/// Only if it says for certain what was given: the numbers can as well be others, which only happen to have the shape that fits when it is turned.
+fn turned(e: &Error) -> String {
+    match e {
+        Error::Steps(StepsError::Shape { input, found, expected, axes }) if found.len() == 2 && found[0] == expected[1] && found[1] == expected[0] => {
+            format!("\n  help: if your {input} is {{{}, {}}}, give {input}.T", axes[1], axes[0])
+        }
+        _ => String::new(),
+    }
 }
 
 pub(crate) fn tensors(all: &BTreeMap<String, Given>) -> Result<BTreeMap<String, Tensor>, Error> {

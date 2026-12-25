@@ -1,12 +1,11 @@
 """How a model is divided over devices, and the plan that follows from it."""
 
 import os
-import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
 from . import _native, _new_python  # noqa: F401
-from ._given import Entry, Given, one_line
+from ._given import Caller, Entry, Given, one_line, spaced
 from ._text import Gathered, Model, Plan
 from .errors import ModelError, near
 from .topology import Topology
@@ -107,7 +106,7 @@ def compile(placement: Placement, *, compare: bool = True) -> Plan:
         raise TypeError(f"compile needs a Placement(model, topology, lines), not {placement!r}")
     model, devices, placed = placement.model, placement.topology._given, placement._given
     text, in_model, on_devices, in_placement, gathers, names = _native.compile(model.text, devices.text, placed.text, compare)
-    at_code = [replace(model.problem(p), divided=tuple(filter(None, map(placed.place, p.divided)))) for p in in_model]
+    at_code = [replace(model.problem(p), divided=tuple(filter(None, map(placed.divides, p.divided)))) for p in in_model]
     problems = (*at_code, *map(devices.problem, on_devices), *map(placed.problem, in_placement))
     if text is None:
         raise ModelError(p for p in problems if not p.warning)
@@ -119,7 +118,7 @@ def rows(lines: Lines) -> dict[str, tuple[str, ...]]:
     """The lines of every key, which is always spaced in the same way so that `|` finds it."""
     all: dict[str, tuple[str, ...]] = {}
     for written, value in lines.items():
-        key = re.sub(r"\s*(->|→)\s*", " -> ", re.sub(r"\s*([,.])\s*", r"\1", written)).strip()
+        key = spaced(written)
         if key in all:
             raise ValueError(f"the key {key!r} is there twice. Write a list: {{{key!r}: [..., ...]}}")
         values = [value] if isinstance(value, str) else value
@@ -136,5 +135,5 @@ def written(function: str, lines: dict[str, tuple[str, ...]]) -> Given:
         for value in all:
             text.append(before + value)
             shown = f'"{key}": "{value}"'
-            entries.append(Entry(shown, ((3, len(key), 2), (len(before) + 1, len(value), len(key) + 6))))
-    return Given("\n".join(text) + "\n", "<placement>", tuple(entries))
+            entries.append(Entry(shown, ((3, len(key), 2), (len(before) + 1, len(value), len(key) + 6)), key, value))
+    return Given("\n".join(text) + "\n", "<placement>", tuple(entries), Caller.here())

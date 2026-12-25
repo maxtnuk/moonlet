@@ -29,7 +29,7 @@ impl Binder<'_> {
             return self.fail(axis.pos, format!("{axis} has {}, so there are no {pieces} pieces of it", counted(size, "entry")), "");
         }
         if pieces == 1 {
-            self.warn(axis.pos, format!("one piece is all of {axis}, so this changes nothing"));
+            self.warn(axis.pos, format!("one piece is all of {axis}, so this changes nothing"), "");
         } else if let Some(n) = ahead.filter(|n| *n >= pieces) {
             return self.fail(axis.pos, format!("ahead={n} is not possible: of {pieces} pieces, at most {} can begin before another one is over", pieces - 1), "");
         }

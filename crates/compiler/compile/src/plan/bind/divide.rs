@@ -1,7 +1,8 @@
+use super::made::regrouped;
 use super::{Binder, Pieces, Share};
 use crate::error::{Reported, Res};
 use crate::placement::{InputAxis, LevelRef, LineKind, What};
-use crate::plan::table::{FunctionId, LevelId, ValueId};
+use crate::plan::table::{AxisId, FunctionId, LevelId, ValueId};
 use crate::plan::{Kept, LevelInfo};
 use moonlet::counted;
 use moonlet_logical::{near, Help, Ident, Pos, Words, MAX_PROBLEMS};
@@ -164,10 +165,10 @@ impl Binder<'_> {
             if s.pieces.is_none() {
                 left /= pieces;
                 if pieces == 1 && n > 1 {
-                    self.warn(s.pos, format!("no devices are left for {axis}, so it is not divided"));
+                    self.warn(s.pos, format!("no devices are left for {axis}, so it is not divided"), "");
                 }
                 if last == Some(k) && left > 1 {
-                    self.warn(s.pos, format!("{axis} has only {} for the devices of {}. {left} devices each get the same ones", counted(n, "entry"), join(levels, ",")));
+                    self.warn_same(&shares, over, devices, left, levels);
                 }
             }
             let piece = n.div_ceil(pieces);
@@ -180,13 +181,69 @@ impl Binder<'_> {
             }
             let empty = pieces - n.div_ceil(piece);
             if !layers && empty > 0 {
-                self.warn(s.pos, format!("{axis} has {n} entries. {empty} of the {pieces} pieces have only padding"));
+                // each piece is on `devices / pieces` devices
+                self.warn_padding(s, if shares.len() == 1 { None } else { Some(pieces) }, over, (devices, empty * (devices / pieces)), levels);
             }
             let blocks = layers.then(|| even_blocks(n, pieces));
             step /= pieces;
             all.push(Pieces { axis: s.axis, input: None, levels: over.to_vec(), step, pieces, padded: padded.flatten(), blocks, pos: s.pos, line: levels[0].pos });
         }
         Ok(all)
+    }
+
+    /// There are more devices than pieces: `same` of them each time have the same one.
+    fn warn_same(&mut self, shares: &[Share], over: &[LevelId], devices: usize, same: usize, levels: &[LevelRef]) {
+        let last = shares.last().expect("a line divides something");
+        let name = |s: &Share| self.plan.axes[s.axis].name.clone();
+        let (all, few) = self.devices(over, devices, same);
+        let has = if shares.len() == 1 { format!("{} has {}", name(last), counted(last.size, "entry")) } else { format!("{} have too few entries", join(shares.iter().map(name), " and ")) };
+        let who = if same == devices { "all".to_string() } else { format!("{few} each") };
+        let what = if self.alone(levels) { "do the same work".to_string() } else { format!("have the same piece of {}", name(last)) };
+        self.warn(last.pos, format!("{has} for {all}, so {who} {what}"), self.others(last.axis, devices, levels));
+    }
+
+    /// `empty` of the devices have no entry of the axis. `pieces`: if the line divides other axes too.
+    fn warn_padding(&mut self, s: &Share, pieces: Option<usize>, over: &[LevelId], (devices, empty): (usize, usize), levels: &[LevelRef]) {
+        let (all, few) = self.devices(over, devices, empty);
+        let (axis, has) = (&self.plan.axes[s.axis].name, if empty == 1 { "has" } else { "have" });
+        // with other axes or lines, or for one input only, there are other values
+        let of = if self.alone(levels) && self.divides(&levels[0]).is_some() { String::new() } else { format!(" of {axis}") };
+        let into = pieces.map_or(all, |n| counted(n, "piece"));
+        let message = format!("{axis} has {} for {into}, so {few} {has} only padding{of}, which is in no result", counted(s.size, "entry"));
+        self.warn(s.pos, message, self.others(s.axis, devices, levels));
+    }
+
+    /// `8 chips` and `1 chip`. Over several levels, the devices are those of the inner one.
+    fn devices(&self, over: &[LevelId], all: usize, some: usize) -> (String, String) {
+        let name = over.last().map_or("device", |l| self.plan.levels[*l].name.as_str());
+        (counted(all, name), counted(some, name))
+    }
+
+    /// Whether no other line divides anything over these levels.
+    fn alone(&self, levels: &[LevelRef]) -> bool {
+        let over = |line: &LineKind| matches!(line, LineKind::Divide { levels: other, .. } if other.iter().any(|o| levels.iter().any(|l| l.name == o.name)));
+        self.placement.lines.iter().filter(|l| over(&l.kind)).count() == 1
+    }
+
+    /// Which axes give each of the devices a piece, those without padding first. Nothing if another line divides over these levels, because
+    /// that one can be in the way.
+    fn others(&self, not: AxisId, devices: usize, levels: &[LevelRef]) -> Help {
+        if !self.alone(levels) || self.divides(&levels[0]).is_none() {
+            return Help::default();
+        }
+        let named = |a: AxisId| self.placement.lines.iter().any(|l| matches!(&l.kind, LineKind::Divide { what, .. } if names(what, self.plan.axes[a].name.as_str())));
+        let size = |a: AxisId| self.plan.axes[a].size.filter(|_| !self.plan.axes[a].bounded).unwrap_or(0);
+        let fits = |n: usize| n > 0 && n.div_ceil(n.div_ceil(devices)) == devices;
+        let name = |a: &AxisId| self.plan.axes[*a].name.as_str();
+        let good = |a: &AxisId| !self.layer_axes.contains(a) && !named(*a) && fits(size(*a)) && !regrouped(&self.reached, name(a));
+        let mut all: Vec<AxisId> = self.plan.axes.ids().filter(|a| *a != not && good(a)).collect();
+        all.sort_by_key(|a| !size(*a).is_multiple_of(devices));
+        all.truncate(3);
+        let Some(first) = all.first() else { return Help::default() };
+        let device = levels.last().map_or("device", |l| l.name.as_str());
+        let (last, rest) = all.split_last().expect("there is a first");
+        let names = if rest.is_empty() { name(last).to_string() } else { format!("{} or {}", join(rest.iter().map(name), ", "), name(last)) };
+        Help::from(format!("every {device} gets a piece of {names}: ")).with(Words::line(join(levels, ","), name(first)))
     }
 
     pub(super) fn add(&mut self, d: Pieces, levels: &[LevelRef]) -> Res<()> {
@@ -240,6 +297,14 @@ impl Binder<'_> {
             }
         }
         Ok(())
+    }
+}
+
+fn names(what: &What, axis: &str) -> bool {
+    match what {
+        What::Axis(a) | What::Blocks(a, _) => a.as_str() == axis,
+        What::Axes(parts) => parts.iter().any(|p| p.axis.as_str() == axis),
+        What::Inputs(all) => all.iter().any(|x| x.axis.as_str() == axis),
     }
 }
 

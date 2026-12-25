@@ -2,6 +2,7 @@
 
 import re
 
+import pytest
 from helpers import fails, text_of
 from models import Lin, Mlp, mlp
 
@@ -145,3 +146,75 @@ def test_names_of_several_bytes():
     (p,) = fails(f=größer, sizes={"é": 2, "숨은": 3, "ffn": 4}).problems
     assert p.message == "ñ should be {é, 숨은}, but is {é, ffn}"
     assert (p.place.text[p.place.column - 1 : p.place.end - 1], p.place.text[: p.place.column - 1][-2:]) == ("ñ", "; ")
+
+
+# ---------------- an axis that a function with `...` cannot find ----------------
+
+
+CALL = """from moonlet.dtypes import f32, i32
+from moonlet.ops import dot, silu, sqrt
+
+
+{head}
+    return {body}
+
+
+def model[{axes}](x: {{{axes}}}, y: {{{axes}}}):
+    return f({args})
+"""
+
+
+@pytest.mark.parametrize(
+    "head, body, axes, args, heads",
+    [
+        ("def f[last](x: {last, ...}) -> {last, ...}:", "x / dot(x, x, over=last)", "tok, hidden", "x", 2),
+        ("def f[last](x: {last, ...} @ f32, n: int = 2):", "x / dot(x, x, over=last)", "tok, hidden", "x", 2),
+        ("def f[last](x: {last, ...}) -> {...}:", "dot(x, x, over=last)", "tok, hidden, ffn", "x", 3),
+        ("def f[tok, last](x: {tok, last, ...}):", "x / dot(x, x, over=last)", "tok, hidden, ffn", "x", 2),
+    ],
+    ids=["one of two", "a type and a setting", "one of three", "one is known"],
+)
+def test_every_head_that_the_help_shows_can_be_pasted(written, head, body, axes, args, heads):
+    texts = set()
+    for k in range(heads + 1):
+        _, module = written(f"pasted_{k}", CALL.format(head=head, body=body, axes=axes, args=args))
+        if k == 0:
+            shown = [h.split("here: ")[1] for p in fails("f cannot tell which axis of x is last", f=module.model).problems for h in p.help]
+            assert len(shown) == heads
+        else:
+            texts.add(text_of(module.model, warnings=["nothing reads y"]))
+        head = f"{shown[min(k, heads - 1)]}:"
+    # each head means another axis
+    assert len(texts) == heads
+
+
+@pytest.mark.parametrize(
+    "head, body, axes, args, says",
+    [
+        (
+            "def f[last](x: {last, ...}, y: {last, ...}):",
+            "x * y",
+            "tok, hidden",
+            "x, y",
+            "name the other axes in f too, as they are called here",
+        ),
+        (
+            "def f[last](x: {last, ...}, tok: int = 1):",
+            "silu(x)",
+            "tok, hidden",
+            "x",
+            "name the other axes in f too, as they are called here",
+        ),
+        (
+            "def f[a, b](x: {a, b, ...}):",
+            "silu(x)",
+            "tok, hidden, ffn",
+            "x",
+            "give all but one of these axes the names that they have here",
+        ),
+    ],
+    ids=["two values", "a name that is taken", "two are missing"],
+)
+def test_no_head_is_shown_that_could_be_wrong(written, head, body, axes, args, says):
+    _, module = written("not_pasted", CALL.format(head=head, body=body, axes=axes, args=args))
+    assert "def f[" not in str(fails(says, f=module.model))

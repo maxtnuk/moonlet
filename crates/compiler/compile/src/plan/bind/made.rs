@@ -39,6 +39,25 @@ fn sources<'a>(functions: &[&'a FlatFunction], placed: &str, axis: &str) -> Vec<
     all
 }
 
+/// Whether other axes are made from it. Then the compiler can refuse to divide it.
+pub(super) fn regrouped(functions: &[&FlatFunction], axis: &str) -> bool {
+    let (mut next, mut seen) = (vec![axis], BTreeSet::new());
+    while let Some(a) = next.pop() {
+        if !seen.insert(a) {
+            continue;
+        }
+        for s in functions.iter().flat_map(|f| &f.steps) {
+            match &s.compute {
+                Compute::Rename { from, to, .. } if from == a => next.push(to),
+                Compute::Unflatten { from, .. } | Compute::Cut { from, .. } if from == a => return true,
+                Compute::Flatten { from, .. } | Compute::Join { from, .. } if from.iter().any(|x| x == a) => return true,
+                _ => {}
+            }
+        }
+    }
+    false
+}
+
 /// And why. `None` if that cannot be told, as for an axis of `position`.
 pub(super) fn instead(functions: &[&FlatFunction], placed: &str, axis: &str, of_input: impl Fn(&str) -> bool) -> Option<String> {
     let direct = sources(functions, placed, axis);
@@ -95,5 +114,16 @@ mod tests {
         let flat = flat(&model);
         let f: Vec<&FlatFunction> = flat.functions.iter().filter(|f| f.name == "f").collect();
         instead(&f, "f", axis, |a| f[0].inputs.iter().any(|i| i.value.axes.iter().any(|(x, _)| x == a))).unwrap_or("nothing".to_string())
+    }
+
+    #[test_case("  return silu(x)", "t" => false; "only computed with")]
+    #[test_case("  return rename(x, t -> s)", "t" => false; "renamed")]
+    #[test_case("  return unflatten(x, t -> a:2, b)", "t" => true; "cut into two")]
+    #[test_case("  return unflatten(x, t -> a:2, b)", "h" => false; "next to one that is")]
+    #[test_case("  return flatten(x, t, h -> s)", "h" => true; "one of two that are joined")]
+    #[test_case("  return unflatten(rename(x, t -> s), s -> a:2, b)", "t" => true; "after another name")]
+    fn axes_that_others_are_made_from(lines: &str, axis: &str) -> bool {
+        let flat = flat(&format!("f(x : {{t:4, h:6}}):\n{lines}\n"));
+        regrouped(&flat.functions.iter().collect::<Vec<_>>(), axis)
     }
 }

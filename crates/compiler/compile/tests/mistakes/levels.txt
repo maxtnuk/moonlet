@@ -14,8 +14,22 @@ place model on G:
 --- the level that is all of the devices
 place model on G:
   all: kv
-# ^ the topology has no level all to divide something over. It has pod (2), node (3), chip (8)
-# help: there is only one all: it is all of the devices
+# ^ all is the group of all 48 chips, so nothing can be divided over it
+# help: to divide over the devices in it, write pod,node,chip: kv
+
+--- the same next to another level, and with a mistake in the axis
+place model on G:
+  all,node: kv
+# ^ all is the group of all 48 chips, so nothing can be divided over it
+# help: to divide over the devices in it, write node: kv
+  all: kw
+# ^ all is the group of all 48 chips, so nothing can be divided over it
+# help: to divide over the devices in it, write pod,node,chip in place of all
+#      ^ there is no axis kw in model
+#      help: did you mean kv?
+  all: (g · ffn)
+# ^ all is the group of all 48 chips, so nothing can be divided over it
+# help: to divide over the devices in it, write pod,node,chip in place of all
 
 --- an inner level before an outer one
 place model on G:

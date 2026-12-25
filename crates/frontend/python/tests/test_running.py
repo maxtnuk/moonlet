@@ -274,7 +274,7 @@ def test_a_weight_of_a_layer(dot):
     "given, kind, says",
     [
         ({"p.kk": [2, 3]}, ValueError, "there is no input p.kk. The inputs are p.k, x"),
-        ({"p.k": [2, 3, 4]}, ValueError, "p.k has the shape [3], the program needs [2]"),
+        ({"p.k": [2, 3, 4]}, ValueError, "p.k has the shape [3], and the plan needs [2], which is {h}"),
         ({"p.k": [0.1, 3]}, ValueError, "p.k: "),
         ({"p.k": [2, 3], "p_k": [2, 3]}, TypeError, "given twice: p.k and p_k are the same input"),
     ],
@@ -292,7 +292,7 @@ def test_a_mistake_has_the_name_of_the_model(given, kind, says):
     [
         ({"w": W, "cahce": EMPTY}, {}, "there is no input cahce. The inputs are cache, slot, w, x"),
         ({"w": W}, {}, "cache.new is the next cache, but the first run needs cache too"),
-        ({"w": W[:3], "cache": EMPTY}, {}, r"w has the shape \[3, 3\], the program needs \[4, 3\]"),
+        ({"w": W[:3], "cache": EMPTY}, {}, r"w has the shape \[3, 3\], and the plan needs \[4, 3\], which is {head, h}$"),
         ({"w": W, "cache": EMPTY}, {"carry": {"cache.old": "cache"}}, "there is no result cache.old. The results are y, cache.new"),
         ({"w": W, "cache": EMPTY}, {"limit": -1}, "limit: "),
         ({"w": W, "cache": EMPTY}, {"device_programs": {"chip": "x", "gpu": "y"}}, "^no device of this run is a gpu$"),

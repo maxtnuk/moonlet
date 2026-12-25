@@ -269,7 +269,7 @@ def test_warnings():
     in_model, in_placement = system.warnings
     assert (in_model.place.file, in_model.message) == (__file__, "nothing reads y")
     assert str(in_placement) == (
-        "<placement>:2:9: warning: hidden has 4 entries. 2 of the 6 pieces have only padding\n  | chip: hidden\n  |       ^^^^^^"
+        "<placement>:2:9: warning: hidden has 4 entries for 6 chips, so 2 chips have only padding, which is in no result\n  | chip: hidden\n  |       ^^^^^^"
     )
 
 

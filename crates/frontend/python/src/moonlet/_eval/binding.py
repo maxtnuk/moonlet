@@ -1,6 +1,8 @@
 """What the axes of a function are in a call."""
 
 import ast
+import re
+from collections.abc import Mapping
 
 from .._source import Def, Group, Layers, Param, Reported, Shape
 from .._text import Axis
@@ -70,11 +72,14 @@ class Binding(Part):
         for p, t, v in shapes:
             if missing := [n for n in t.names if not axes[n]]:
                 free = [a.name for a in v.axes if a not in axes.values()]
-                raise say(
-                    p,
-                    f"which of {', '.join(free)} is {' and which is '.join(missing)} in {name}?",
-                    f"give the axes the same names here and in {name}",
-                )
+                if len(missing) == 1:
+                    message = (
+                        f"{name} cannot tell which axis of {p.name} is {missing[0]}: {p.name} is {shape(v.axes)} here, "
+                        f"and none of them is called {missing[0]}"
+                    )
+                else:
+                    message = f"which of {', '.join(free)} is {' and which is '.join(missing)} in {name}?"
+                raise say(p, message, *heads(f, d, p, v, axes))
         # a function that has two names means two axes: x[a] * y[b] is not x[a] * y[a]
         seen: dict[Axis, str] = {}
         for n, bound in axes.items():
@@ -95,3 +100,48 @@ class Binding(Part):
                         f"write {n} there, or rename the axis before the call",
                     )
         return axes
+
+
+def heads(f: Frame, d: Def, p: Param, v: Tensor, axes: Mapping[str, Axis | None]) -> list[str]:
+    """How to write the head of `d` so that every axis of `v` can be found.
+
+    `def norm[last](x: {last, ...})` cannot say which axis of `{tok, hidden}` is `last`, and only the user knows it. So there is a head for each
+    answer: `def norm[tok, last](x: {tok, last})` if it is `hidden`."""
+    t = p.type
+    assert isinstance(t, Shape)
+    missing = [n for n in t.names if not axes[n]]
+    if len(missing) > 1:
+        return [f"in {d.node.name}, give all but one of these axes the names that they have here, so that only one axis is left"]
+    (n,) = missing
+    say = f"so that only one axis is left for {n}"
+    here = {a: name for name, a in f.axes.items() if a}
+    bound = {a: name for name, a in axes.items() if a}
+    free = [a for a in v.axes if a not in bound]
+    all = []
+    for own in reversed(free):
+        others = [a for a in v.axes if a != own and (a not in bound or bound[a] not in t.names)]
+        new = [here.get(a, "") for a in others if a not in bound]
+        # another `...` could stand for other axes, and a name that is taken already means something else
+        several = sum(isinstance(q.type, Shape) and q.type.open for q in d.params) > 1
+        if several or any(not name or name in d.axes or name in d.locals for name in new):
+            return [f"name the other axes in {d.node.name} too, as they are called here, {say}"]
+        order = [n if a == own else bound.get(a) or here[a] for a in v.axes]
+        rest = [bound.get(a) or here[a] for a in others]
+        params = ast.unparse(d.node.args).replace(written := ast.unparse(t.node), named(written, rest, order), 1)
+        returns = f" -> {named(ast.unparse(d.node.returns), rest, order)}" if d.node.returns else ""
+        kinds = ", ".join([*new, *map(ast.unparse, d.node.type_params)])
+        all.append(f"if {n} is {own.name} here: def {d.node.name}[{kinds}]({params}){returns}")
+    other = "axis" if len(free) == 2 else "axes"
+    first, *rest = all
+    # more than three would hide the question
+    return [f"name the other {other} too, {say}. {first[0].upper() + first[1:]}", *(rest if len(all) < 4 else [])]
+
+
+def named(shape: str, rest: list[str], order: list[str]) -> str:
+    """`{last, ...} @ i32` → `{tok, last} @ i32`, if `rest` is `tok`"""
+
+    def whole(m: re.Match[str]) -> str:
+        names = [n for n in re.split(r",\s*", m[1]) if n != "..."] + rest
+        return f"{{{', '.join(sorted(names, key=lambda n: order.index(n) if n in order else -1))}}}"
+
+    return re.sub(r"\{([^{}]*\.\.\.[^{}]*)\}", whole, shape)

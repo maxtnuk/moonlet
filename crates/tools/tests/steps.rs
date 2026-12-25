@@ -214,7 +214,7 @@ fn a_wrong_input_costs_nothing() {
     assert_eq!(said(with("q", None)), "these inputs are missing: q");
     assert_eq!(said(with("w", Some(Tensor::full(vec![1], 0.0)))), "there is no input w. The inputs are k, kc, q, slot, v, vc");
     assert_eq!(said(with("kc", Some(Tensor::full(vec![1], 0.0)))), "kc was given at the start, and stays on the devices");
-    assert_eq!(said(with("q", Some(Tensor::full(vec![1, KV, G, 3], 0.0)))), "q has the shape [1, 8, 4, 3], the program needs [1, 8, 4, 4]");
+    assert_eq!(said(with("q", Some(Tensor::full(vec![1, KV, G, 3], 0.0)))), "q has the shape [1, 8, 4, 3], and the plan needs [1, 8, 4, 4], which is {tok, kv, g, hd}");
     assert!(said(with("slot", Some(Tensor::full(vec![1], 0.5)))).starts_with("slot: "));
     assert!(said(with("slot", Some(Tensor::full(vec![6], 0.0)))).contains("tok"));
     assert_eq!(all.read("q").unwrap_err().to_string(), "q does not stay on the devices");
@@ -573,7 +573,7 @@ fn padding_that_is_not_the_programs(shape: &[usize], cell: Option<[usize; 2]>) -
     match started {
         Ok(mut all) => assert!(said.is_empty() && all.read("kc").unwrap().shape() == [5, 3]),
         Err(e) if cell.is_some() => assert_eq!(e.to_string(), "the cells that padding adds to kc must be 0: {ctx:5▹6/node, h:3▹4/chip} f64"),
-        Err(e) => assert!(!said.is_empty() && e.to_string() == format!("kc has the shape {shape:?}, the program needs [5, 3]"), "{e}"),
+        Err(e) => assert!(!said.is_empty() && e.to_string() == format!("kc has the shape {shape:?}, and the plan needs [5, 3], which is {{ctx, h}}"), "{e}"),
     }
     said
 }

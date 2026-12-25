@@ -25,6 +25,8 @@ class Place:
     """The column after the last one, in the same line."""
     text: str
     """The line."""
+    entry: bool = False
+    """If the dictionary of a `Placement` is not in the call at `line`: `text` is an entry of it, and `column` and `end` count in it."""
 
     @staticmethod
     def of(file: str, lines: list[str], node: ast.AST) -> Place:
@@ -37,7 +39,7 @@ class Place:
         return Place(file, first, column + 1, max(end, column + 1) + 1, text)
 
     def __str__(self) -> str:
-        return f"{self.where()}:{self.column}" if self.line and self.column else self.where()
+        return f"{self.where()}:{self.column}" if self.line and self.column and not self.entry else self.where()
 
     def where(self) -> str:
         """`model.py:12`"""
