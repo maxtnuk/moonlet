@@ -29,6 +29,22 @@ A plan is a list of lines, and each line is one step of some devices:
 
 A line begins when all that it reads is there. The steps in the picture count from the first line that computes or communicates, because loading takes no time there. In the picture, a hatched bar is a device that waits for others.
 
+## Without a browser
+
+`print(plan)` says in a few lines which piece each device has, what it computes and what it sends. Here for the placement of Getting started, which divides `ffn`:
+
+```console
+$ python -c 'from small_mlp import compile, placement; print(compile(placement))'
+2 chips, all do the same
+  each has   x: tok 8, hidden 4
+             up: hidden 4, ffn 8 of 16
+             down: ffn 8 of 16, hidden 4
+  computes   dot, silu, dot
+  sends      all_reduce of mlp, 128 bytes
+```
+
+The bytes are the size of the value, and not what goes over a link. `×30` after a name means 30 times, such as once in each layer. Devices that do something else have lines of their own.
+
 ## The names
 
 - **Yours stay:** `x`, `up` and `wide` are called as in the model.
@@ -40,4 +56,4 @@ A line begins when all that it reads is there. The steps in the picture count fr
 
 [States of a value](plan/states.md) is about pieces and parts of a sum. [See a plan in a browser](plan/page.md) explains the picture.
 
-Without a browser, `print(plan.text)` shows all lines. This is a text that people and programs can read and change: [The files behind a plan](files.md).
+`print(plan.text)` shows all lines. This is a text that people and programs can read and change: [The files behind a plan](files.md).

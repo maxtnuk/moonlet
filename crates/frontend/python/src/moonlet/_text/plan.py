@@ -53,9 +53,9 @@ class Gathered:
         return str(self.note)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class Plan:
-    """A program for all devices: a plan."""
+    """A program for all devices: a plan. `print` shows what each of them has, computes and sends."""
 
     text: str = field(repr=False)
     warnings: tuple[Problem, ...] = ()
@@ -69,6 +69,15 @@ class Plan:
 
     _placement: str | None = field(default=None, repr=False, compare=False)
     """The text of the placement, if the plan was compiled here."""
+
+    def __str__(self) -> str:
+        # the first line of each: `warnings` and `gathers` have the code with it
+        notes = [str(note).splitlines()[0] for note in (*self.warnings, *self.gathers)]
+        return "\n".join([_native.summary(self.text, list(self._names)), *notes])
+
+    def __repr__(self) -> str:
+        said = _native.steps(self.text)
+        return f"<Plan: {said}>" if said else "<Plan>"
 
     @staticmethod
     def of(what: str | os.PathLike[str]) -> Plan:

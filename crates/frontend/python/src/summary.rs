@@ -1,0 +1,316 @@
+//! What `print` says of a plan: which piece each device has, what it computes and what it sends. Everything is in the plan already.
+
+use crate::programs::work;
+use moonlet::memory::Piece;
+use moonlet::ops::Kind;
+use moonlet::{Coord, Instr, Name, Placed, SystemFile, Type, counted};
+use moonlet_split::{DEVICES, DeviceLine, DeviceList, DeviceProgram, Machine, PROGRAM, Values, split};
+use moonlet_utils::text::{join, ranges, size, some};
+use pyo3::prelude::*;
+use std::error::Error;
+
+type Result<T> = std::result::Result<T, Box<dyn Error>>;
+
+/// The lines for values and for communication in a block, if there are one, two or more blocks.
+const ROWS: [usize; 3] = [6, 4, 2];
+/// Of devices that do the same.
+const BLOCKS: usize = 3;
+const OPERATIONS: usize = 6;
+
+/// `names`: the inputs that the model calls differently, as pairs of its name and that in the plan.
+#[pyfunction]
+pub(crate) fn summary(py: Python, plan: &str, names: Vec<(String, String)>) -> PyResult<String> {
+    // a print never fails, also if nobody has checked the text
+    let missing = |why| format!("{}\n  no summary: {}", head(plan).unwrap_or_else(|_| "a plan".to_string()), reason(why));
+    work(py, || said(plan, &names).unwrap_or_else(missing))
+}
+
+/// Without the names of files that `split` would write.
+fn reason(why: Box<dyn Error>) -> String {
+    match why.downcast_ref() {
+        Some(moonlet_split::Error::Parse(e)) if e.line > 0 => format!("line {}: {}", e.line, e.reason),
+        Some(moonlet_split::Error::Violations { first, .. }) => format!("line {}: {}: {}", first.line, first.rule, first.detail),
+        Some(moonlet_split::Error::Undefined { note }) => format!("line {}: {}", note.line, note.detail),
+        _ => why.to_string(),
+    }
+}
+
+/// `2 chips, 4 steps`, or as much of it as is known.
+#[pyfunction]
+pub(crate) fn steps(py: Python, plan: &str) -> PyResult<String> {
+    let steps = || -> Result<String> {
+        let all = SystemFile::parse("plan", plan)?.unroll_layers()?.sections;
+        Ok(counted(all.iter().flat_map(|s| &s.program.instrs).filter(|p| !loads(&p.instr)).count(), "step"))
+    };
+    work(py, || join(number(plan).into_iter().chain(steps()), ", "))
+}
+
+fn loads(i: &Instr) -> bool {
+    matches!(i.op.kind(), Kind::Load { .. })
+}
+
+/// `2 chips`, or `1 cpu, 2 chips` for programs on several kinds.
+fn number(plan: &str) -> Result<String> {
+    let file = SystemFile::parse("plan", plan)?;
+    let mut kinds: Vec<(&Name, usize)> = vec![];
+    for (k, s) in file.sections.iter().enumerate() {
+        let kind = s.head.as_ref().map_or(&file.topology.device, |h| &h.on.kind);
+        add(&mut kinds, kind, file.levels(k)?.levels.iter().map(|l| l.count).product());
+    }
+    Ok(join(kinds.into_iter().map(|(kind, n)| counted(n, kind.as_str())), ", "))
+}
+
+/// `8 chips: 2 racks of 2 nodes of 2`
+fn head(plan: &str) -> Result<String> {
+    let file = SystemFile::parse("plan", plan)?;
+    let levels = if let [_] = file.sections[..] { file.levels(0)?.levels } else { vec![] };
+    let nested = levels.split_last().filter(|(_, outer)| !outer.is_empty());
+    let nested = nested.map(|(inner, outer)| format!(": {} of {}", join(outer.iter().map(|l| counted(l.count, l.name.as_str())), " of "), inner.count));
+    Ok(number(plan)? + &nested.unwrap_or_default())
+}
+
+fn add<T: PartialEq>(all: &mut Vec<(T, usize)>, one: T, n: usize) {
+    match all.iter_mut().find(|a| a.0 == one) {
+        Some(a) => a.1 += n,
+        None => all.push((one, n)),
+    }
+}
+
+fn said(plan: &str, names: &[(String, String)]) -> Result<String> {
+    let (files, head) = (split(plan)?, head(plan)?);
+    let list = DeviceList::parse(DEVICES, &files[DEVICES])?.devices;
+    let topology = SystemFile::parse("plan", plan)?.topology;
+    let (device, words) = (&topology.device, Words { names, links: topology.levels.len() > 1 });
+    let mut programs: Vec<&Name> = vec![];
+    for d in &list {
+        if !programs.contains(&&d.program) {
+            programs.push(&d.program);
+        }
+    }
+    let mut blocks: Vec<(Does, Vec<&DeviceLine>, usize)> = vec![];
+    for name in programs {
+        let own: Vec<&DeviceLine> = list.iter().filter(|d| d.program == *name).collect();
+        let file = format!("{name}{PROGRAM}");
+        let program = DeviceProgram::parse(&file, &files[&file])?;
+        let does = Does::of(&program, own[0].device, &words)?;
+        match blocks.iter_mut().find(|b| b.0 == does) {
+            Some(b) => {
+                b.1.extend(own);
+                b.2 += 1;
+            }
+            None => blocks.push((does, own, 1)),
+        }
+    }
+    if let [(does, all, 1)] = &blocks[..] {
+        let same = if all.len() > 1 { ", all do the same" } else { "" };
+        return Ok(join([head + same].into_iter().chain(does.lines(all.len(), ROWS[0])), "\n"));
+    }
+    let mut out = vec![format!("{head}, not all do the same")];
+    let rows = ROWS[(blocks.len() - 1).min(ROWS.len() - 1)];
+    let shown = if blocks.len() > BLOCKS { BLOCKS - 1 } else { blocks.len() };
+    for (does, all, groups) in &blocks[..shown] {
+        out.push(who(all, device, *groups));
+        out.extend(does.lines(all.len(), rows));
+    }
+    if let more @ 1.. = blocks[shown..].iter().map(|b| b.1.len()).sum::<usize>() {
+        out.push(format!("and {}, which do something else", counted(more, &format!("more {device}"))));
+    }
+    Ok(out.join("\n"))
+}
+
+/// `chips 0-3 (rack 0)`, with the coordinates that all of them have.
+fn who(all: &[&DeviceLine], device: &Name, groups: usize) -> String {
+    let mut numbers: Vec<usize> = all.iter().map(|d| d.device).collect();
+    numbers.sort_unstable();
+    let kind = all[0].kind.as_ref().unwrap_or(device);
+    let kind = if numbers.len() == 1 { kind.to_string() } else { counted(numbers.len(), kind.as_str()).split_off(numbers.len().to_string().len() + 1) };
+    let shared: Vec<&Coord> = all[0].coords.iter().filter(|c| numbers.len() > 1 && all.iter().all(|d| d.coords.contains(c))).collect();
+    let mut notes: Vec<String> = shared.iter().map(|c| format!("{} {}", c.digit, c.index)).collect();
+    if groups > 1 {
+        notes.push(format!("{groups} groups, each with values of its own"));
+    }
+    format!("{kind} {}{}", ranges(&numbers), if notes.is_empty() { String::new() } else { format!(" ({})", notes.join(", ")) })
+}
+
+/// What one device has and does. The last number of each is how often.
+#[derive(Default, PartialEq)]
+struct Does {
+    /// Name, shape and bytes.
+    has: Vec<((String, String, u64), usize)>,
+    /// With the names of the values.
+    receives: Vec<(Sent, Vec<String>, usize)>,
+    /// In the order of the plan.
+    computes: Vec<String>,
+    sends: Vec<(Sent, Vec<String>, usize)>,
+}
+
+/// Values that are alike and go the same way are one line.
+#[derive(PartialEq)]
+struct Sent {
+    /// `None` for a message from one device to another.
+    how: Option<String>,
+    over: Option<String>,
+    axes: Vec<Name>,
+    bytes: u64,
+    at_most: bool,
+}
+
+/// Where a line stands.
+struct Around<'r, 'a> {
+    /// In the first round of a loop.
+    machine: &'r Machine,
+    values: &'r Values<'a>,
+    /// How often the device does it.
+    times: usize,
+    /// Not on the device that sends a message.
+    makes: bool,
+    /// It is the line of another program, whose levels are not those of `machine`.
+    elsewhere: bool,
+}
+
+/// What the summary calls things.
+struct Words<'a> {
+    names: &'a [(String, String)],
+    /// Whether there are several kinds of links.
+    links: bool,
+}
+
+impl Does {
+    fn of(program: &DeviceProgram, device: usize, words: &Words) -> Result<Does> {
+        let mut does = Does::default();
+        let (local, values) = (program.local(device)?, program.values());
+        for step in &program.steps {
+            let elsewhere = step.section != program.section;
+            let makes = !elsewhere && program.machine.holds(&step.placed.instr.out.ty.owner, local)?;
+            does.line(&step.placed, &Around { machine: &program.machine, values: &values, times: 1, makes, elsewhere }, words)?;
+        }
+        Ok(does)
+    }
+
+    fn line(&mut self, p: &Placed, at: &Around, words: &Words) -> Result<()> {
+        let (i, m) = (&p.instr, at.machine);
+        match i.op.kind() {
+            Kind::Load { .. } => {
+                let own = i.out.name.base.to_string();
+                let name = words.names.iter().find(|n| n.1 == own).map_or(&own, |n| &n.0);
+                let has = (name.clone(), shape(m, &i.out.ty)?, bytes(m, &i.out.ty)?);
+                add(&mut self.has, has, at.times);
+            }
+            Kind::Compute => {
+                let name = match i.op.mnemonic() {
+                    "matmul" if i.op.to_string().contains(" contract=") => "dot",
+                    "matmul" => "outer",
+                    other => other,
+                };
+                self.computes.extend(std::iter::repeat_n(name.to_string(), at.times));
+            }
+            Kind::Loop { rounds, .. } => {
+                let (machine, carried) = (m.in_round(&rounds.name, rounds.count, 0), i.carried());
+                let inside = Around { machine: &machine, values: &at.values.inside(i, &carried), times: at.times * rounds.count, makes: true, elsewhere: at.elsewhere };
+                i.bodies.iter().flat_map(|b| &b.lines).try_for_each(|l| self.line(l, &inside, words))?;
+            }
+            kind => {
+                let message = matches!(kind, Kind::Send { .. } | Kind::Move { .. });
+                let reads = if let Kind::Move { x, .. } = kind { vec![x] } else { i.reads() };
+                let read = reads.into_iter().filter_map(|v| at.values.get(v)).map(|v| bytes(m, &v.ty)).sum::<Result<u64>>()?;
+                let sent = Sent {
+                    how: (!message).then(|| i.op.mnemonic().to_string()),
+                    over: words.links.then(|| p.binary.to_string()),
+                    axes: i.out.ty.axes.iter().map(|a| a.name.clone()).collect(),
+                    // the whole value: what is read for a `reduce_scatter`, and what is made for an `all_gather`
+                    bytes: read.max(if at.elsewhere { 0 } else { bytes(m, &i.out.ty)? }),
+                    at_most: i.out.ty.axes.iter().any(|a| a.size.bound().is_some()),
+                };
+                let (all, name) = (if message && at.makes { &mut self.receives } else { &mut self.sends }, i.out.name.base.to_string());
+                match all.iter_mut().find(|s| s.0 == sent) {
+                    Some((_, names, n)) => {
+                        *n += at.times;
+                        if !names.contains(&name) {
+                            names.push(name);
+                        }
+                    }
+                    None => all.push((sent, vec![name], at.times)),
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn lines(&self, devices: usize, rows: usize) -> Vec<String> {
+        let mut all = vec![];
+        let mut row = |label: &str, texts: Vec<String>| {
+            all.extend(texts.into_iter().enumerate().map(|(k, t)| format!("  {:<11}{t}", if k == 0 { label } else { "" })));
+        };
+        let has: Vec<_> = self.has.iter().map(|((name, shape, bytes), n)| (format!("{name}{}: {shape}", times(*n)), bytes.saturating_mul(*n as u64))).collect();
+        row(if devices > 1 { "each has" } else { "has" }, largest(has, rows));
+        let sent = |all: &[(Sent, Vec<String>, usize)]| largest(all.iter().map(|(s, names, n)| (s.text(names, *n), s.bytes.saturating_mul(*n as u64))).collect(), rows);
+        row("receives", sent(&self.receives));
+        if !self.computes.is_empty() {
+            row("computes", vec![self.operations()]);
+        }
+        row("sends", sent(&self.sends));
+        all
+    }
+
+    /// `dot, silu, dot` in their order if they are few, and else `dot ×12, silu ×6`.
+    fn operations(&self) -> String {
+        if self.computes.len() <= OPERATIONS {
+            return self.computes.join(", ");
+        }
+        let mut all = vec![];
+        self.computes.iter().for_each(|c| add(&mut all, c, 1));
+        all.sort_by_key(|a| std::cmp::Reverse(a.1));
+        some(all.into_iter().map(|(c, n)| format!("{c}{}", times(n))), OPERATIONS).join(", ")
+    }
+}
+
+impl Sent {
+    fn text(&self, names: &[String], n: usize) -> String {
+        let what = if names.len() > 2 { format!("{} values", names.len()) } else { names.join(" and ") };
+        let head = match &self.how {
+            Some(how) => format!("{how}{} of {what}", times(n)),
+            None => format!("{what}{}", times(n)),
+        };
+        let over = self.over.as_ref().map_or(String::new(), |l| format!(" over {l}"));
+        let (most, each) = (if self.at_most { "at most " } else { "" }, if n > 1 { " each" } else { "" });
+        let unit = if size(self.bytes).contains(' ') { "" } else { " bytes" };
+        format!("{head}{over}, {most}{}{unit}{each}", size(self.bytes))
+    }
+}
+
+fn times(n: usize) -> String {
+    if n > 1 { format!(" ×{n}") } else { String::new() }
+}
+
+/// In their order if they are few, and else those with the most bytes first.
+fn largest(mut all: Vec<(String, u64)>, n: usize) -> Vec<String> {
+    if all.len() > n + 1 {
+        all.sort_by_key(|a| std::cmp::Reverse(a.1));
+    }
+    some(all.into_iter().map(|a| a.0), n)
+}
+
+/// `tok 8, ffn 4 of 16`, or `tok up to 8`.
+fn shape(m: &Machine, ty: &Type) -> Result<String> {
+    if ty.axes.is_empty() {
+        return Ok("one number".to_string());
+    }
+    let axes = ty.axes.iter().map(|a| {
+        let pieces = m.pieces(&a.split)?;
+        let whole = a.size.actual().or(a.size.bound());
+        let up_to = if a.size.bound().is_some() { "up to " } else { "" };
+        Ok(match (whole, a.size.most()) {
+            (Some(all), Some(most)) if pieces > 1 => format!("{} {up_to}{} of {all}", a.name, most.div_ceil(pieces)),
+            (Some(all), _) => format!("{} {up_to}{all}", a.name),
+            _ => a.name.to_string(),
+        })
+    });
+    Ok(axes.collect::<Result<Vec<_>>>()?.join(", "))
+}
+
+/// The most, for an upper bound.
+fn bytes(m: &Machine, ty: &Type) -> Result<u64> {
+    let axes = ty.axes.iter().map(|a| Ok((&a.name, a.size.most().unwrap_or(0).div_ceil(m.pieces(&a.split)?) as u64)));
+    Ok(Piece { axes: axes.collect::<Result<_>>()?, elem: &ty.elem }.bytes())
+}
+

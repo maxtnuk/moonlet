@@ -5,30 +5,9 @@ mod table;
 
 use moonlet_utils::text::SMALL;
 
-pub use moonlet_utils::text::{listed, size, some, width, wrap};
+pub use moonlet_utils::text::{listed, ranges, size, some, spans, width, wrap};
 pub use names::{at, named, value};
 pub use table::{Between, Column, Table};
-
-/// `0-3 6 8 9`. The numbers are in order.
-pub fn ranges(all: &[usize]) -> String {
-    spans(all).into_iter().map(|(a, b)| match b - a {
-        0 => a.to_string(),
-        1 => format!("{a} {b}"),
-        _ => format!("{a}-{b}"),
-    }).collect::<Vec<_>>().join(" ")
-}
-
-/// The first and the last of numbers that follow one another.
-pub fn spans(all: &[usize]) -> Vec<(usize, usize)> {
-    let mut out: Vec<(usize, usize)> = vec![];
-    for &x in all {
-        match out.last_mut() {
-            Some((_, last)) if *last + 1 == x => *last = x,
-            _ => out.push((x, x)),
-        }
-    }
-    out
-}
 
 /// The numbers of a column, all in KiB or none.
 pub fn sizes(all: &[u64]) -> Vec<String> {
@@ -60,13 +39,6 @@ pub fn and(all: impl IntoIterator<Item = String>) -> String {
 mod tests {
     use super::*;
     use test_case::test_case;
-
-    #[test_case(&[] => ""; "none")]
-    #[test_case(&[4] => "4"; "one")]
-    #[test_case(&[0, 1, 4, 5, 6, 9] => "0 1 4-6 9"; "two are not a range")]
-    fn numbers(all: &[usize]) -> String {
-        ranges(all)
-    }
 
     #[test_case(&[0, 2048, 32768] => vec!["0", "2 KiB", "32 KiB"]; "all are whole")]
     #[test_case(&[2048, 32769] => vec!["2048", "32769"]; "one is not")]
