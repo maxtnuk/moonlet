@@ -170,7 +170,7 @@ mod tests {
     /// Only a `pad` of the input itself says so, and its axes can be as open as those of a `load`.
     #[test_case("{t:5, h:4}", &["scale x[t, h] by=0.5 → a : {t:5, h:4}", "pad a axis=t 5→6 → y : {t:5▹6/chip, h:4}"], "%0:float32[3,4]&0", HALF => "different: the input x has the shape [3, 4], and [5, 4] in the plan"; "a pad of something else")]
     #[test_case("{t:5, h:3}", &["pad x axis=t 5→6 → p : {t:5▹6/chip, h:3}", "scale p[t/chip, h] by=0.5 → y : {t:5▹6/chip, h:3}"], "%0:float32[3,3]&0", "mul(self=%0, other=0.5) -> %9:float32[3,3]&9"
-        => "unclear: the input x has two axes of 3 cells, t and h, and the log does not say which is which. If they are in the order of the plan, axes=[\"t\", \"h\"] says it, or [t, h] after the name in the names= of Log"; "two axes of 3 cells")]
+        => "unclear: the input x has two axes of 3 cells, t and h, and the log does not say which is which"; "two axes of 3 cells")]
     #[test_case("{t:5, h:4}", &["pad x axis=t 5→6 → p : {t:5▹6/chip, h:4}", "scale p[t/chip, h] by=0.5 → y : {t:5▹6/chip, h:4}"], "%0:float32[12]&0 axes t·h", "mul(self=%0, other=0.5) -> %9:float32[12]&9"
         => "unclear: the result is not y: the input x with padding along an axis that is no dimension of its own"; "two axes in one dimension")]
     fn others(load: &str, lines: &[&str], input: &str, run: &str) -> String {

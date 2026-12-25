@@ -1,8 +1,9 @@
 //! What is left when no rank can go on: what was never done, and in which order the rest was.
 
 use std::cell::LazyCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use crate::inputs::names::unpaired;
+use crate::run::help::partners;
 use crate::log::Event;
 use crate::run::{Moved, Run};
 use crate::run::count::Sent;
@@ -54,6 +55,7 @@ impl<'a> Run<'a> {
             if let Some(text) = unpaired {
                 // of one that is only missing, the cells can still tell: another rank can add the bias for all
                 self.unclear |= names_more;
+                self.ask_names(r, &text);
                 self.say_of_value(false, r, "", text);
             }
             for (sure, place, text) in missing {
@@ -84,7 +86,19 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// The calls of the ranks of which it is not known which lines they are, by their number. This is said first.
+    /// If a rank names inputs that the plan does not have, and the other way round.
+    fn ask_names(&mut self, r: usize, text: &str) {
+        let (rank, p) = (&self.ranks[r], self.program);
+        let run = rank.log.events.iter().filter_map(|e| if let Event::Input { name, tensor, .. } = e { Some((name.clone(), tensor.shape.clone())) } else { None });
+        let run: Vec<_> = run.filter(|(name, _)| !p.loads.contains_key(name)).collect();
+        let missing = p.names_of(r, |n| rank.given.contains_key(n)).filter(|n| !rank.given.contains_key(*n));
+        let plan: Vec<_> = missing.filter_map(|n| Some((n.clone(), p.machine.local_shape(&p.loaded(n, r).first()?.1).ok()?))).collect();
+        if !plan.is_empty() {
+            partners(&run, &plan).into_iter().for_each(|(name, call)| self.names.ask(&name, call, false, text));
+        }
+    }
+
+    /// The calls of the ranks of which it is not known which lines they are, by their number. Those that are a mistake for sure are said first.
     pub(super) fn count(&mut self) {
         // what is known to be wrong already says more than a number
         if self.has_facts() {
@@ -115,13 +129,24 @@ impl<'a> Run<'a> {
                 }
             }
             let complete = rank.shared.is_empty() && rank.log.shows_all();
-            all.extend(self.program.counted(r, &run, complete).into_iter().map(|(sure, text)| (r, sure, text)));
+            all.extend(self.program.counted(r, &run, complete).into_iter().map(|c| (r, c)));
         }
+        let (sure, open): (Vec<_>, Vec<_>) = all.into_iter().partition(|(_, c)| c.sure);
         let before = std::mem::take(&mut self.found);
-        for (r, sure, text) in all {
-            self.say_of_value(sure, r, "", text);
+        for (r, c) in sure {
+            self.say_of_value(true, r, "", c.text());
         }
+        // why the values are not known is said first: the numbers can follow from that
+        let alone = before.is_empty();
         self.found.extend(before);
+        let kinds: BTreeSet<&str> = open.iter().map(|(_, c)| c.what.as_str()).collect();
+        let short = match &open[..] {
+            [(_, c), ..] if !alone && kinds.len() > 1 => Some(format!("{} kinds of exchange are done another number of times than in the plan, such as {}, {} and not {}. This can follow from the lines above", kinds.len(), c.what, c.times[0], c.times[1])),
+            _ => None,
+        };
+        for (r, c) in &open {
+            self.say_of_value(false, *r, "", short.clone().unwrap_or_else(|| c.text()));
+        }
     }
 
     /// A rank that waits for others which do not come.

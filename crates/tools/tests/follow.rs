@@ -13,7 +13,7 @@ fn example(name: &str) -> String {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(name).display().to_string()
 }
 
-#[test_case(SYSTEM, "examples/followed/right", 1, "matches, if the inputs have the cells that the run says\n", "--inputs compares them"; "matches with a condition")]
+#[test_case(SYSTEM, "examples/followed/right", 1, "matches, if the inputs have the cells that the run says\n", "\n  note: the cells of the inputs were not compared. --inputs does that"; "matches with a condition")]
 #[test_case(SYSTEM, "examples/followed/twice", 1, "different\n", "rank 0 1, matmul.py:27: all_reduce of y, which every rank has whole"; "different")]
 #[test_case("examples/matmul-4-cores.system.moonlet", "examples/followed/right", 1, "unclear\n", "4 devices, and there are logs of 2 ranks"; "another number of devices")]
 #[test_case("examples/matmul-2-chips-broken.system.moonlet", "examples/followed/right", 1, "unclear\n", "2 violations, so its types say nothing"; "violations")]
@@ -25,10 +25,10 @@ fn answers(system: &str, logs: &str, code: i32, first: &str, says: &str) {
 }
 
 /// The right run, whose result goes through operations that no rule knows: `relu(y) - relu(-y)` is `y`.
-#[test_case("follow-equal", "sub", true, "looks equal, for a few random inputs, which is no proof: a very small eps would not show\n", ""; "the same numbers")]
-#[test_case("follow-equal-unsaid", "sub", false, "looks equal, for a few random inputs", "  note: the run does not say which cells of W each rank has"; "the same numbers, if it has the cells of the system")]
-#[test_case("follow-other", "add", true, "different\n", ""; "other numbers")]
-fn a_result_that_is_not_understood(name: &str, last: &str, said: bool, first: &str, note: &str) {
+#[test_case("follow-equal", "sub", true, "looks equal, for a few random inputs, which is no proof: a very small eps would not show\n", &["the cells of the inputs were not compared. --inputs does that"]; "the same numbers")]
+#[test_case("follow-equal-unsaid", "sub", false, "looks equal, for a few random inputs", &["the run does not say which cells of W each rank has, and they are taken for those of the plan. --inputs compares them"]; "the same numbers, if it has the cells of the system")]
+#[test_case("follow-other", "add", true, "different\n", &[]; "other numbers")]
+fn a_result_that_is_not_understood(name: &str, last: &str, said: bool, first: &str, notes: &[&str]) {
     let to = folder(name);
     for rank in 0..2 {
         let log = std::fs::read_to_string(example(&format!("examples/followed/right/rank{rank}.log"))).unwrap();
@@ -41,7 +41,8 @@ fn a_result_that_is_not_understood(name: &str, last: &str, said: bool, first: &s
         std::fs::write(to.join(format!("rank{rank}.log")), format!("{before}\n{ops}\nresult %94 {rest}")).unwrap();
     }
     let (code, out, err) = moonlet(&["follow", &example(SYSTEM), &to.display().to_string()]);
-    assert!(code == 1 && out.starts_with(first) && out.contains(note) && said != out.contains("note: "), "{code} {out} {err}");
+    let found: Vec<&str> = out.lines().filter_map(|l| l.strip_prefix("  note: ")).collect();
+    assert!(code == 1 && out.starts_with(first) && found == notes, "{code} {out} {err}");
 }
 
 /// The times of a run are for the page, and say nothing of what it computes.

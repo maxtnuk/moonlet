@@ -126,9 +126,9 @@ class Plan:
 
         PyTorch is not needed here. A folder without logs raises `ValueError`."""
         given = [(name, array(name, x)) for name, x in inputs.items()] if isinstance(inputs, Mapping) else inputs
-        kind, first, conditions, found, notes = _native.follow(self.text, os.fspath(logs), given, list(self._names))
+        kind, first, conditions, found, advice, notes = _native.follow(self.text, os.fspath(logs), given, list(self._names))
         problems = tuple(Problem(text, _source(place), ranks=tuple(ranks)) for ranks, place, text in found)
-        return Answer(kind, tuple(conditions), problems, tuple(notes), first)
+        return Answer(kind, tuple(conditions), problems, tuple(notes), tuple(advice), first)
 
     def show(self, path: str | os.PathLike[str], *, hardware: Hardware | os.PathLike[str] | None = None) -> None:
         """Writes a page that shows what every device has, and when it does what. A browser opens it. `moonlet.view.show` puts several plans on

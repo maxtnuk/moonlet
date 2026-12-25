@@ -25,7 +25,7 @@ def test_what_is_said(problem, capsys, request, monkeypatch):
     try:
         runpy.run_path("broken.py")
         said = capsys.readouterr().out
-    except (ModelError, ValueError, TypeError) as e:
+    except (ModelError, ValueError, TypeError, OSError) as e:
         said = f"{str(e).strip()}\n"
     # what is wrong, and how to repair it
     assert said.strip() and "\n  help: " in said
@@ -38,7 +38,10 @@ def test_what_is_said(problem, capsys, request, monkeypatch):
 @each
 def test_the_repaired_program(problem, monkeypatch):
     monkeypatch.chdir(problem)
-    assert runpy.run_path("fixed.py")["plan"].warnings == ()
+    made = runpy.run_path("fixed.py")
+    assert made["plan"].warnings == ()
+    # of a PyTorch program, whose logs are in the folder
+    assert made.get("answer", True)
 
 
 PASTED = ["devices-with-only-padding", "fewer-entries-than-devices", "helper-axis", "level-of-all-devices"]

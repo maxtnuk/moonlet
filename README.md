@@ -73,13 +73,14 @@ def wrong(x, W, b):
 ```console
 $ python plan.py logs/wrong
 different
-  rank 0 1, layer.py:7: add of dot.p and b, before the ranks added up their parts, so the all_reduce in layer.py:8 gets something else than in the plan
-  rank 0 1, record.py:25: cell [4, 0] of layer is 2.2617, and 6.1211 in the plan, for random inputs
+  rank 0 1, layer.py:7: add of dot.p and b, before the ranks added up their parts, so the all_reduce in layer.py:8 adds b 2 times
+  rank 0 1, record.py:25: it shows in the result: cell [4, 0] of layer is 2.2617, and 6.1211 in the plan, for random inputs
+  help: add b after the all_reduce in layer.py:8
 $ python plan.py logs/fixed
 matches
 ```
 
-The first line names the mistake, on both ranks. The second one is the evidence: a number in the result is wrong.
+The first line names the mistake, on both ranks. The second one is the evidence: a number in the result is wrong. The last one says how to repair it.
 
 The mistake is from a [report](https://github.com/pytorch/pytorch/issues/172485) about a real library. [Three more](docs/examples.md#mistakes-that-people-reported) are a missing sum, a sum over the wrong ranks, and pieces in the wrong order. For your own layer: [Check a PyTorch layer, step by step](docs/pytorch.md).
 

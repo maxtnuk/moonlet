@@ -217,10 +217,18 @@ impl<'a> Run<'a> {
         let of = |(r, k): &(usize, usize)| &self.ranks[*r].started[*k];
         let all: Vec<_> = calls.iter().filter_map(|c| Some((c.0, of(c).call.place.clone(), of(c).given.clone().err()?))).collect();
         // if every rank adds it, it is there several times. If one does, only the cells can tell
-        let by_one = moves == Moves::Reduce && calls.len() > 1 && all.iter().filter(|x| x.2.adds).count() == 1;
+        let by_one = moves == Moves::Reduce && calls.len() > 1 && all.iter().filter(|x| x.2.adds.is_some()).count() == 1;
+        let sum = moves == Moves::Reduce && calls.iter().all(|c| of(c).reduce.as_deref() == Some("sum"));
+        // the sum itself is sent, and this is all of it
+        let direct = |c: &(usize, usize)| of(c).given.as_ref().err().and_then(|e| e.adds.as_ref()).filter(|a| a.made.is_some() && a.made == of(c).sent.as_ref().map(|t| t.id) && a.parts == calls.len());
+        let added = direct(&calls[0]).filter(|a| sum && calls.len() > 1 && calls.iter().all(|c| direct(c).is_some_and(|b| (&b.name, b.later) == (&a.name, a.later)))).cloned();
+        let twice = added.as_ref().map(|a| format!("adds {} {} times", a.name, calls.len()));
         for (r, place, e) in all.into_iter().filter(|x| !x.2.told) {
-            let (at, text) = e.given_to(moves.name(), &place);
-            self.say_of_value(if by_one && e.adds { Proof::Missing } else { e.proof }, r, &at, text);
+            let (at, text) = e.given_to(moves.name(), &place, twice.as_deref());
+            self.say_of_value(if by_one && e.adds.is_some() { Proof::Missing } else { e.proof }, r, &at, text.clone());
+            if let Some(a) = added.as_ref().filter(|a| a.later && !place.is_empty()) {
+                self.repair(&text, &format!("add {} after the {} in {place}", a.name, moves.name()));
+            }
         }
         self.finish(calls, |place, _| Err(told(place)));
     }
@@ -488,25 +496,29 @@ mod tests {
     const LATE: &str = "aten::add(self=%7, other=%4, alpha=1) -> %9:float32[2,H]&9 @ f.py:4\n";
 
     /// `x @ w + b`, where the ranks divide the rows of `w`. `early`: what a rank does before the all_reduce, which makes %5 of its part %3 if it does
-    /// anything. `late`: what all do after it, which makes %9 of %7, the sum.
-    fn a_bias(ranks: usize, h: usize, early: fn(usize) -> String, late: &str) -> String {
+    /// anything. `late`: what all do after it, which makes %9 of %7, the sum. `plan`: what the plan does with the bias.
+    fn bias_run(plan: &str, ranks: usize, h: usize, early: fn(usize) -> String, how: &str, late: &str) -> Answer {
         let all = |by: &str| (0..ranks).map(|r| r.to_string()).collect::<Vec<_>>().join(by);
         let k = 2 * ranks;
         let system = format!("topology\n  level chip device\n  level node = chip × {ranks}  nvswitch bw=900\n\nprogram
   chip:ld1: load x ← ext → x : {{t:2, k:{k}/chip}} f32\n  chip:ld2: load w ← ext → w : {{k:{k}/chip, h:{h}}} f32\n  chip:ld3: load b ← ext → b : {{h:{h}}} f32 ^
   chip:m1: matmul x[t, k/chip], w[k/chip, h] contract=k → y.p : {{t:2, h:{h}}} f32 +chip  after(chip:ld1, chip:ld2)
   nvswitch:ar1: all_reduce y.p group=chip op=sum order=[{}] → y : {{t:2, h:{h}}} f32 ^  after(chip:m1)
-  chip:e1: add y[t, h], b[h] → z : {{t:2, h:{h}}} f32 ^  after(nvswitch:ar1, chip:ld3)\n  return z\n", all(" "));
+  chip:e1: {plan} y[t, h], b[h] → z : {{t:2, h:{h}}} f32 ^  after(nvswitch:ar1, chip:ld3)\n  return z\n", all(" "));
         let log = |r: usize| {
             let early = early(r);
             let sum = if early.contains("-> %5") { "%5" } else { "%3" };
             let end = if late.is_empty() { sum } else { "%9" };
             let text = format!("moonlet log 1\nrank {r} of {ranks}\ninput x %0:float32[2,2]&0 at [0,{0}]\ninput w %1:float32[2,H]&1 at [{0},0]
-aten::mm(self=%0, mat2=%1) -> %3:float32[2,H]&3 @ f.py:1\n{early}begin 0 c10d::allreduce_(tensors=[{sum}]) group 0 [{1}] reduce sum @ f.py:3\nwaited 0
+aten::mm(self=%0, mat2=%1) -> %3:float32[2,H]&3 @ f.py:1\n{early}begin 0 c10d::allreduce_(tensors=[{sum}]) group 0 [{1}] reduce {how} @ f.py:3\nwaited 0
 {2}result {end} @ f.py:5\nfinished\n", 2 * r, all(","), late.replace("%7", sum));
             (format!("rank{r}.log"), text.replace('H', &h.to_string()))
         };
-        match follow(&moonlet::System::parse("s", &system).unwrap(), &(0..ranks).map(log).collect::<Vec<_>>(), &moonlet::ops::known()).unwrap() {
+        follow(&moonlet::System::parse("s", &system).unwrap(), &(0..ranks).map(log).collect::<Vec<_>>(), &moonlet::ops::known()).unwrap()
+    }
+
+    fn a_bias(ranks: usize, h: usize, early: fn(usize) -> String, late: &str) -> String {
+        match bias_run("add", ranks, h, early, "sum", late) {
             Answer::Matches(_) | Answer::MatchesIf(..) => "matches",
             Answer::Different(_) => "different",
             Answer::LooksEqual(_) => "looks equal",
@@ -532,6 +544,20 @@ aten::mm(self=%0, mat2=%1) -> %3:float32[2,H]&3 @ f.py:1\n{early}begin 0 c10d::a
         // with two ranks, all but one of them is one
         let [two, four] = [2, 4].map(|ranks| a_bias(ranks, 3, early, &late.concat()));
         if two == "looks equal" && four == "different" { four } else { assert_eq!(two, four); two }
+    }
+
+    /// It is only said if the sum itself is sent, and to all who have a part of it: what else is wrong has to be repaired in another way.
+    #[test_case("add", 2, "sum", |_| [BIAS, EARLY].concat() => ("adds b 2 times".into(), Some("add b after the all_reduce in f.py:3".into())); "two ranks")]
+    #[test_case("add", 4, "sum", |_| [BIAS, EARLY].concat() => ("adds b 4 times".into(), Some("add b after the all_reduce in f.py:3".into())); "four ranks")]
+    #[test_case("add", 2, "sum", |_| [BIAS, &EARLY.replace("%5", "%6"), "aten::silu(self=%6) -> %5:float32[2,H]&7 @ f.py:2\n"].concat() => ("gets something else than in the plan".into(), None); "and a silu")]
+    #[test_case("add", 2, "sum", |_| [BIAS, &EARLY.replace("%5", "%6"), "aten::view(self=%6, size=[2, H]) -> %7:float32[2,H]&5 @ f.py:2\naten::clone(self=%7, memory_format=none) -> %5:float32[2,H]&7 @ f.py:2\n"].concat() => ("adds b 2 times".into(), Some("add b after the all_reduce in f.py:3".into())); "and a copy")]
+    #[test_case("add", 4, "sum", |r| [BIAS, EARLY, &format!("begin 1 c10d::allreduce_(tensors=[%5]) group 1 [{},{}] reduce sum @ f.py:3\nwaited 1\n", r / 2 * 2, r / 2 * 2 + 1)].concat() => ("gets something else than in the plan".into(), None); "the first of two sums")]
+    #[test_case("add", 2, "max", |_| [BIAS, EARLY].concat() => ("gets something else than in the plan".into(), None); "the largest")]
+    #[test_case("add", 2, "sum", |_| [BIAS, &EARLY.replace("aten::add", "aten::sub")].concat() => ("gets something else than in the plan".into(), None); "taken away")]
+    #[test_case("mul", 2, "sum", |_| [BIAS, EARLY].concat() => ("adds b 2 times".into(), None); "a plan that does not add it")]
+    fn how_to_repair_a_bias(plan: &str, ranks: usize, how: &str, early: fn(usize) -> String) -> (String, Option<String>) {
+        let Answer::Different(found) = bias_run(plan, ranks, 3, early, how, "") else { panic!("it is different") };
+        (found[0].text.split("in f.py:3 ").last().unwrap().into(), found[0].help.clone())
     }
 
     /// If they are too many to compute, one rank can be right, and still not with every operation.

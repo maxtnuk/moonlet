@@ -74,7 +74,7 @@ pub(crate) enum Whole {
 /// The ranks, the line of their source, and the text.
 type Finding = (Vec<usize>, String, String);
 /// The kind of the answer, its first line, the conditions, what was found, and the notes.
-type Said = (&'static str, String, Vec<String>, Vec<Finding>, Vec<String>);
+type Said = (&'static str, String, Vec<String>, Vec<Finding>, Vec<String>, Vec<String>);
 
 /// Compares the logs of a run with a plan. `names` is as for `Running`.
 #[pyfunction]
@@ -90,13 +90,14 @@ pub(crate) fn follow(py: Python, plan: &str, folder: PathBuf, inputs: Option<Who
     let whole = at.as_deref().map(folder::Given::Folder).or(given.as_ref().map(folder::Given::Tensors));
     let said = work(py, || compare(&system, &folder, whole, "inputs="))?.map_err(of_logs)?;
     let (kind, first) = (said.kind.name(), said.first());
-    Ok((kind, first, said.conditions, said.findings.into_iter().map(|f| (f.ranks, f.place, f.text)).collect(), said.notes))
+    Ok((kind, first, said.conditions, said.findings.into_iter().map(|f| (f.ranks, f.place, f.text)).collect(), said.help, said.notes))
 }
 
 /// A file that cannot be opened is an `OSError`, as everywhere in Python.
 pub(crate) fn of_logs(e: folder::Error) -> PyErr {
     let kind = match &e {
         folder::Error::Io { error, .. } => Some(error.kind()),
+        folder::Error::NoFiles { .. } => Some(io::ErrorKind::NotFound),
         folder::Error::Npy(e) => match &e.reason {
             NpyReason::Io(error) => Some(error.kind()),
             _ => None,

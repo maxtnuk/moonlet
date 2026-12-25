@@ -106,7 +106,7 @@ def test_the_names_of_the_model(tmp_path):
         (lambda w: w | {"x": np.pad(w["x"], (0, 1))}, ValueError, "the whole input x has the shape [7, 5], and [6, 4] in the plan"),
         (lambda w: w | {"x": w["x"].astype("f8") + 1e-12}, ValueError, "the whole input x: "),
         (lambda w: w | {"x": "x.npy"}, TypeError, "x is a str, and not an array"),
-        (lambda _: LLAMA / "logs", FileNotFoundError, "logs/gate.npy"),
+        (lambda _: LLAMA / "logs", FileNotFoundError, "logs has no down.npy, gate.npy, up.npy, x.npy for the inputs of the plan"),
     ],
     ids=["too few", "another name", "turned", "padded", "not rounded", "no array", "no files"],
 )
@@ -125,7 +125,7 @@ def test_no_logs(plan, tmp_path):
     ) == ("unclear\n  the plan has 4 devices, and there are logs of 2 ranks")
 
 
-NO_PROOF = Answer("looks equal", (), (Problem("a"),), ("b",), "looks equal, for a few random inputs")
+NO_PROOF = Answer("looks equal", (), (Problem("a"),), ("b",), ("c",), "looks equal, for a few random inputs")
 
 
 @pytest.mark.parametrize(
@@ -145,8 +145,8 @@ def test_only_a_proof_is_true(answer, true):
 
 
 def test_how_an_answer_is_written():
-    assert str(NO_PROOF) == "looks equal, for a few random inputs\n  a\n  note: b"
-    assert repr(NO_PROOF) == "<looks equal, for a few random inputs: a (and 1 more)>"
+    assert str(NO_PROOF) == "looks equal, for a few random inputs\n  a\n  help: c\n  note: b"
+    assert repr(NO_PROOF) == "<looks equal, for a few random inputs: a (and 2 more)>"
     assert repr(Answer("same")) == "<same>"
 
 

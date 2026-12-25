@@ -3,7 +3,7 @@
 use moonlet::Decimal;
 use moonlet_same::Expr;
 use crate::cells::number::{Compared, elem, is_integer, kinds, number_of};
-use crate::compute::{Computer, Known, Lost, Proof};
+use crate::compute::{Added, Computer, Known, Lost, Proof};
 use crate::compute::products::Unnamed;
 use crate::log::{Arg, Tensor};
 use crate::piece::Piece;
@@ -199,7 +199,7 @@ impl Computer<'_> {
             "log" => Some("exp"),
             _ => None,
         };
-        Err(Lost { back, early: true, adds: name == "offset", ..self.lost(Proof::Off, format!("{name} of {}, before the ranks added up their parts", self.program.name(&x[0]))) })
+        Err(Lost { back, early: true, adds: (name == "offset").then(|| Box::new(Added { name: "a number".into(), later: false, made: None, parts: 0 })), ..self.lost(Proof::Off, format!("{name} of {}, before the ranks added up their parts", self.program.name(&x[0]))) })
     }
 
     /// `None` if the dimension has only a part of an axis, or several.

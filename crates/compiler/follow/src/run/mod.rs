@@ -4,6 +4,7 @@ pub(crate) mod broadcast;
 pub(crate) mod collectives;
 pub(crate) mod count;
 pub(crate) mod end;
+mod help;
 pub(crate) mod instead;
 pub(crate) mod layout;
 pub(crate) mod messages;
@@ -25,7 +26,7 @@ use crate::compute::{Computer, Known, Lost, Made, Proof, Step};
 use crate::compute::shapes::only_shapes;
 use crate::inputs::fit::Said;
 use crate::log::{Arg, Call, Event, Group, Log, Tensor};
-use crate::log::views::{Path, Views, only_views};
+use crate::log::views::{Path, Views, only_views, VIEWS};
 use crate::piece::Piece;
 use crate::replay::{Node, Open, Replay, Verdict};
 use crate::system::{Moves, Program};
@@ -156,6 +157,7 @@ pub(crate) struct Run<'a> {
     guessed: bool,
     /// Right if the results are.
     moved: Vec<Moved>,
+    names: help::Names,
     /// What is no mistake, but good to know of the results.
     notes: BTreeSet<String>,
     /// The gathers that are right if the program adds up what it got.
@@ -169,7 +171,7 @@ pub(crate) struct Run<'a> {
 impl<'a> Run<'a> {
     pub(crate) fn new(program: &'a Program, logs: Vec<Log>) -> Run<'a> {
         let rank = |log| Rank { log, at: 0, states: HashMap::new(), nodes: HashMap::new(), memory: HashMap::new(), views: Views::default(), shared: HashMap::new(), started: vec![], works: HashMap::new(), met: HashMap::new(), inside: None, given: BTreeMap::new(), whole: BTreeMap::new(), received: BTreeSet::new(), handed: false, results: 0, done: HashSet::new(), did: BTreeMap::new() };
-        Run { program, ranks: logs.into_iter().map(rank).collect(), came: HashMap::new(), found: vec![], nodes: vec![], open: vec![], unclear: false, read_numbers: false, guessed: false, moved: vec![], notes: BTreeSet::new(), pending: vec![], instead: vec![], handed: vec![], calls: stands::Calls::default(), steps: steps::Steps::default() }
+        Run { program, ranks: logs.into_iter().map(rank).collect(), came: HashMap::new(), found: vec![], nodes: vec![], open: vec![], unclear: false, read_numbers: false, guessed: false, moved: vec![], names: help::Names::default(), notes: BTreeSet::new(), pending: vec![], instead: vec![], handed: vec![], calls: stands::Calls::default(), steps: steps::Steps::default() }
     }
 
     pub(crate) fn answer(mut self) -> Result<Answer, Error> {
@@ -206,17 +208,18 @@ impl<'a> Run<'a> {
         let least = if equal { Proof::Fact } else { Proof::Off };
         // what is sure comes first
         self.found.sort_by_key(|f| f.0 < least);
-        let mut found: Vec<Finding> = self.found.into_iter().map(|(proof, mut f)| {
+        let found = std::mem::take(&mut self.found).into_iter().map(|(proof, mut f)| {
             f.ranks.sort_unstable();
             f.sure = proof >= least;
             f
         }).collect();
+        let mut found = self.in_order(found);
         Ok(match found.first() {
             None if !conditions.is_empty() => Answer::MatchesIf(conditions, notes),
             None => Answer::Matches(notes),
             Some(f) if f.sure => Answer::Different(found),
             Some(_) if equal => {
-                found.extend(conditions.into_iter().map(|c| Finding { sure: false, ranks: (0..self.ranks.len()).collect(), place: String::new(), text: format!("{c}, which was not compared") }));
+                found.extend(conditions.into_iter().map(|c| Finding { sure: false, ranks: (0..self.ranks.len()).collect(), place: String::new(), text: format!("{c}, which was not compared"), help: None }));
                 Answer::LooksEqual(found)
             }
             Some(_) => Answer::Unclear(found),
@@ -235,7 +238,7 @@ impl<'a> Run<'a> {
         match self.found.iter_mut().find(|(p, f)| *p == proof && f.place == place && f.text == text) {
             Some((_, f)) if f.ranks.contains(&rank) => {}
             Some((_, f)) => f.ranks.push(rank),
-            None => self.found.push((proof, Finding { sure: false, ranks: vec![rank], place: place.into(), text })),
+            None => self.found.push((proof, Finding { sure: false, ranks: vec![rank], place: place.into(), text, help: None })),
         }
     }
 
@@ -264,9 +267,10 @@ impl<'a> Run<'a> {
         }
         let open = std::mem::take(&mut self.open);
         let cells = Replay::compared(self.program, &self.nodes, &open);
+        let shown = if self.found.iter().any(|f| f.0 >= Proof::Off) { "it shows in the result: " } else { "" };
         for (o, c) in open.iter().zip(&cells) {
             if let Verdict::Different(text) = c {
-                self.say(true, o.rank, &o.place, text);
+                self.say(true, o.rank, &o.place, format!("{shown}{text}"));
             }
         }
         // a result that is not open is known to be right, but then it has to be clear what everything else was
@@ -376,7 +380,11 @@ impl<'a> Run<'a> {
                         continue;
                     }
                     sure &= wrong;
-                    self.say(wrong, r, "", format!("the input {name} {e}"));
+                    let text = format!("the input {name} {e}");
+                    if let Some((axes, ordered)) = e.axes() {
+                        self.names.ask(name, format!("{name}[{axes}]"), ordered, &text);
+                    }
+                    self.say(wrong, r, "", text);
                     continue;
                 }
             };
@@ -528,7 +536,10 @@ impl<'a> Run<'a> {
         let (call_, reads) = (Rc::new(call.clone()), Rc::new(reads));
         let all: Rc<Vec<Rc<Tensor>>> = Rc::new(outs.iter().map(|o| o.0.clone()).collect());
         for (which, ((t, _), known)) in outs.iter().zip(results).enumerate() {
-            let state: State = known.into();
+            let state: State = match (known.into(), &operands[..]) {
+                (State::Lost(e), [x]) if VIEWS.contains(&call.plain()) => State::Lost(e.moved(x, t)),
+                (state, _) => state,
+            };
             self.follow_parts(r, call, &operands, &state);
             if let (0, State::Is(_), Some(note)) = (which, &state, call.note(t)) {
                 self.notes.insert(note.into());
@@ -663,7 +674,7 @@ program
     }
 
     /// `w` has as many cells along one axis as along the other. What comes after it is not known then, and not wrong.
-    #[test_case("" => "unclear: rank 0: the input w has two axes of 4 cells, h and k, and the log does not say which is which. If they are in the order of the plan, axes=[\"h\", \"k\"] says it, or [h, k] after the name in the names= of Log"; "not said")]
+    #[test_case("" => "unclear: rank 0: the input w has two axes of 4 cells, h and k, and the log does not say which is which"; "not said")]
     #[test_case(" axes h,k" => "matches"; "in the order of the system")]
     #[test_case(" axes k,h" => "different: rank 0, f.py:1: the result is y with its cells in another order"; "the other way round")]
     fn a_square(axes: &str) -> String {
@@ -672,7 +683,7 @@ program
     }
 
     /// `w` is {h:H, d:D, k:3}, and has one dimension for `h` and `d` in the run, which takes them apart. Both orders have the shape H·D × 3.
-    #[test_case([2, 4], "" => "unclear: rank 0: the input w has the shape [8, 3], and [2, 4, 3] in the plan. If neighbouring axes are one dimension there, [h·d, k] after the name in the names= of Log says it"; "not said")]
+    #[test_case([2, 4], "" => "unclear: rank 0: the input w has the shape [8, 3], and [2, 4, 3] in the plan"; "not said")]
     #[test_case([2, 4], " axes h·d,k" => "matches"; "said")]
     #[test_case([2, 4], " axes h*d,k" => "matches"; "said with a star")]
     #[test_case([2, 4], " axes d·h,k" => "different"; "the wrong order")]
@@ -691,8 +702,8 @@ program
     #[test_case("x %0:float32[4]&0", "w %1:float32[4]&1" => "matches"; "two tensors")]
     #[test_case("x %0:float32[4]&0", "x %1:float32[4]&1" => "unclear: rank 0: the log gives the name x to two tensors; rank 0: the log does not say which tensor is the input w, or the run does not read it"; "two tensors with one name")]
     #[test_case("x %1:float32[4]&0", "w %1" => "unclear: rank 0: the log gives two names to one tensor: x and w"; "one tensor with two names")]
-    #[test_case("v %1:float32[4]&0", "w %1:float32[4]&0" => "unclear: rank 0: the log gives two names to one tensor: v and w; rank 0: the run reads v, which the plan does not load, and the plan loads x, which the run does not name. The names= of Log pairs them"; "one of them unknown")]
-    #[test_case("x %0:float32[4]&0", "v %1:float32[4]&1" => "unclear: rank 0: the run reads v, which the plan does not load, and the plan loads w, which the run does not name. The names= of Log pairs them"; "a name that is not there")]
+    #[test_case("v %1:float32[4]&0", "w %1:float32[4]&0" => "unclear: rank 0: the log gives two names to one tensor: v and w; rank 0: the run reads v, which the plan does not load, and the plan loads x, which the run does not name"; "one of them unknown")]
+    #[test_case("x %0:float32[4]&0", "v %1:float32[4]&1" => "unclear: rank 0: the run reads v, which the plan does not load, and the plan loads w, which the run does not name"; "a name that is not there")]
     fn names_and_tensors(a: &str, b: &str) -> String {
         let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {h:4} f32 ^\n  chip:ld2: load w ← ext → w : {h:4} f32 ^\n  chip:e1: silu w[h] → y : {h:4} f32 ^  after(chip:ld2)\n  return y\n";
         told(system, &[("0".into(), format!("moonlet log 1\nrank 0 of 1\ninput {a}\ninput {b}\naten::silu(self=%1) -> %2:float32[4]&2 @ f.py:1\nresult %2 @ f.py:1\nfinished\n"))])

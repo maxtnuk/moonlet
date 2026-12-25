@@ -31,13 +31,15 @@ The logs of both versions are in the repository, so you need no PyTorch to compa
 $ cp -r examples/pytorch-bugs/bias my-bias && cd my-bias
 $ python plan.py logs/wrong
 different
-  rank 0 1, layer.py:7: add of dot.p and b, before the ranks added up their parts, so the all_reduce in layer.py:8 gets something else than in the plan
-  rank 0 1, record.py:25: cell [4, 0] of layer is 2.2617, and 6.1211 in the plan, for random inputs
+  rank 0 1, layer.py:7: add of dot.p and b, before the ranks added up their parts, so the all_reduce in layer.py:8 adds b 2 times
+  rank 0 1, record.py:25: it shows in the result: cell [4, 0] of layer is 2.2617, and 6.1211 in the plan, for random inputs
+  help: add b after the all_reduce in layer.py:8
 ```
 
 - **`layer.py:7`** is the line of the mistake.
 - **`dot.p`** is a part of the sum `dot`, before the `all_reduce`.
-- **The last line** is the evidence: with random numbers on both sides, a cell of the result differs. `record.py:25` is where the layer is called.
+- **`it shows in the result`** is the evidence: with random numbers on both sides, a cell of the result differs. `record.py:25` is where the layer is called.
+- **`help`** says what to change.
 
 ## The right program
 

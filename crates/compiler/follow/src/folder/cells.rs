@@ -51,6 +51,32 @@ impl<'a> Whole<'a> {
         }
     }
 
+    /// An error if the folder has no file for some of the inputs that were logged. `by`: how the inputs were given.
+    pub(super) fn all_there(&self, inputs: &[Input], by: &str) -> Result<(), Error> {
+        let Given::Folder(folder) = self.given else { return Ok(()) };
+        let mut there: Vec<String> = std::fs::read_dir(folder).map_err(Error::io(folder))?.flatten().filter_map(|e| Some(e.file_name().to_str()?.strip_suffix(".npy")?.to_string())).collect();
+        there.sort();
+        let all: BTreeMap<&str, &Input> = inputs.iter().map(|i| (i.source.as_str(), i)).collect();
+        let missing: Vec<String> = all.keys().filter(|n| !Inputs::file(folder, n).exists()).map(|n| n.to_string()).collect();
+        if missing.is_empty() {
+            return Ok(());
+        }
+        let left: Vec<(String, Vec<usize>)> = there.iter().filter(|n| !all.contains_key(n.as_str())).filter_map(|n| Some((n.clone(), npy::shape(&Inputs::file(folder, n)).ok()?))).collect();
+        let want: Vec<(String, Vec<usize>)> = missing.iter().map(|n| (n.clone(), all[n.as_str()].whole.axes.iter().filter_map(|a| a.size.actual()).collect())).collect();
+        let (known, open) = renamed(&want, &left);
+        let open = open.iter().map(|n| format!("{n}.npy")).collect::<Vec<_>>().join(", ");
+        let mut help: Vec<String> = known.iter().map(|(n, f)| format!("rename {f} to {n}.npy")).collect();
+        if !open.is_empty() {
+            help.push(if left.is_empty() { format!("save the whole inputs there, with np.save, as {open}") } else { format!("rename the right files to {open}") });
+        }
+        let mut help = help.join(", ") + ", since a file has the name that the plan has for the input";
+        if by.ends_with('=') && !known.is_empty() {
+            let arrays = known.iter().map(|(n, f)| format!("{n:?}: np.load({:?})", folder.join(f).display().to_string())).collect::<Vec<_>>().join(", ");
+            help += &format!(". Or give arrays for all inputs: {by}{{{arrays}, …}}");
+        }
+        Err(Error::NoFiles { folder: folder.into(), missing, there, help })
+    }
+
     /// As for `moonlet run`, the input can have the padding that the program gives it, if that is 0.
     fn shape(&self, i: &Input) -> Result<Vec<usize>, Error> {
         // `whole_shape` counts the padding of a piece that has some
@@ -114,9 +140,23 @@ fn tensor<'a>(all: &'a BTreeMap<String, Tensor>, i: &Input) -> Result<&'a Tensor
     all.get(&i.source).ok_or_else(|| Error::NotGiven { input: i.source.clone() })
 }
 
+/// The files that are the ones of a missing input for sure, because no other file and no other input has this shape: the input, and the file. And the
+/// inputs of which that is not known.
+fn renamed(want: &[(String, Vec<usize>)], files: &[(String, Vec<usize>)]) -> (Vec<(String, String)>, Vec<String>) {
+    let (mut known, mut open) = (vec![], vec![]);
+    for (name, shape) in want {
+        let own: Vec<&String> = files.iter().filter(|(_, s)| s == shape).map(|f| &f.0).collect();
+        match own[..] {
+            [file] if want.iter().filter(|w| w.1 == *shape).count() == 1 => known.push((name.clone(), format!("{file}.npy"))),
+            _ => open.push(name.clone()),
+        }
+    }
+    (known, open)
+}
+
 /// The cells that a rank had must be those of the file, also in the last digit.
 pub(super) fn cells(i: &Input, whole: &Whole, logs: &Path) -> Result<Option<Finding>, Error> {
-    let finding = |sure, text| Ok(Some(Finding { sure, ranks: vec![i.rank], place: String::new(), text }));
+    let finding = |sure, text| Ok(Some(Finding { sure, ranks: vec![i.rank], place: String::new(), text, help: None }));
     let had = files::cells(logs, i.rank, &i.name);
     if !had.exists() {
         return finding(false, format!("did not write the cells of {}. Log(folder, cells=True) does that", i.name));
@@ -172,6 +212,16 @@ fn in_order(x: &[f64], order: &[usize], sizes: &[usize]) -> Vec<f64> {
 mod tests {
     use super::*;
     use test_case::test_case;
+
+    #[test_case(&[("up", 8), ("down", 6)], &[("a", 8), ("b", 6)] => (vec!["up a.npy".to_string(), "down b.npy".into()], vec![]); "each of its own size")]
+    #[test_case(&[("up", 8), ("down", 8)], &[("a", 8)] => (vec![], vec!["up".to_string(), "down".into()]); "two inputs of one size")]
+    #[test_case(&[("up", 8)], &[("a", 8), ("b", 8)] => (vec![], vec!["up".to_string()]); "two files of one size")]
+    #[test_case(&[("up", 8)], &[("a", 9)] => (vec![], vec!["up".to_string()]); "none of this size")]
+    fn which_file_it_is(want: &[(&str, usize)], files: &[(&str, usize)]) -> (Vec<String>, Vec<String>) {
+        let all = |x: &[(&str, usize)]| x.iter().map(|(n, s)| (n.to_string(), vec![*s])).collect::<Vec<_>>();
+        let (known, open) = renamed(&all(want), &all(files));
+        (known.into_iter().map(|(n, f)| format!("{n} {f}")).collect(), open)
+    }
 
     const SYSTEM: &str = "\
 topology

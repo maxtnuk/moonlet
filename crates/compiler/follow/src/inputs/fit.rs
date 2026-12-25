@@ -12,16 +12,25 @@ use crate::log::Joined;
 pub(crate) enum Misfit {
     #[error("has the axes {} in the plan, and {} in the run", .system.join(", "), .run.join(", "))]
     Axes { system: Vec<String>, run: Vec<String> },
-    #[error("has the shape {run:?}, and {system:?} in the plan{}", .joined.as_ref().map_or(String::new(), |j| format!(". If neighbouring axes are one dimension there, [{j}] after the name in the names= of Log says it")))]
+    #[error("has the shape {run:?}, and {system:?} in the plan")]
     Shape { system: Vec<usize>, run: Vec<usize>, joined: Option<String> },
     /// The log says where a piece begins, so its cells are neighbours in the tensor.
     #[error("has {joined} as one dimension, and there the cells of this device in the plan are not next to one another")]
     Apart { joined: String, sure: bool },
-    #[error("has two axes of {size} cells, {} and {}, and the log does not say which is which. If they are in the order of the plan, axes={named:?} says it, or [{}] after the name in the names= of Log", .axes[0], .axes[1], .named.join(", "))]
+    #[error("has two axes of {size} cells, {} and {}, and the log does not say which is which", .axes[0], .axes[1])]
     Open { size: usize, axes: [String; 2], named: Vec<String> },
 }
 
 impl Misfit {
+    /// The axes that the program can say, and whether they are only right if the tensor has them in this order.
+    pub(crate) fn axes(&self) -> Option<(String, bool)> {
+        match self {
+            Misfit::Open { named, .. } => Some((named.join(", "), true)),
+            Misfit::Shape { joined, .. } => joined.clone().map(|j| (j, false)),
+            _ => None,
+        }
+    }
+
     /// Whether the run is wrong, and not only unclear. A weight of {heads · hd, hidden} has all cells of {heads, hd, hidden}, so it can be right.
     pub(crate) fn sure(&self) -> bool {
         match self {
@@ -185,19 +194,19 @@ mod tests {
     #[test_case([2, 3, 4], &[4, 2, 3], None => Ok(vec![vec![2], vec![0], vec![1]]); "another order, which the sizes show")]
     #[test_case([1, 3, 1], &[1, 1, 3], None => Ok(vec![vec![0], vec![2], vec![1]]); "axes of one cell")]
     #[test_case([2, 3, 4], &[2, 3, 5], None => Err("has the shape [2, 3, 5], and [2, 3, 4] in the plan".into()); "another size")]
-    #[test_case([2, 3, 4], &[2, 12], None => Err("has the shape [2, 12], and [2, 3, 4] in the plan. If neighbouring axes are one dimension there, [a, b·c] after the name in the names= of Log says it".into()); "two axes in one")]
+    #[test_case([2, 3, 4], &[2, 12], None => Err("has the shape [2, 12], and [2, 3, 4] in the plan".into()); "two axes in one")]
     #[test_case([2, 3, 1], &[2, 3], None => Ok(vec![vec![0], vec![1]]); "without an axis of one cell")]
     #[test_case([2, 3, 4], &[1, 2, 3, 4], None => Ok(vec![vec![], vec![0], vec![1], vec![2]]); "with a batch of one")]
     #[test_case([2, 3, 4], &[2, 12], Some("a,b·c") => Ok(vec![vec![0], vec![1, 2]]); "two axes in one, said")]
     #[test_case([2, 3, 4], &[1, 12, 2], Some("c·b,a") => Ok(vec![vec![], vec![2, 1], vec![0]]); "two axes in one in another order, with a batch of one")]
     #[test_case([2, 3, 4], &[2, 12], Some("a·b,c") => Err("has the shape [2, 12], and [6, 4] in the plan".into()); "other axes in one than the sizes say")]
     #[test_case([2, 3, 4], &[2, 12], Some("a,b·b") => Err("has the axes a, b, c in the plan, and a, b·b in the run".into()); "an axis twice in one")]
-    #[test_case([2, 3, 4], &[24], None => Err("has the shape [24], and [2, 3, 4] in the plan. If neighbouring axes are one dimension there, [a·b·c] after the name in the names= of Log says it".into()); "all axes in one")]
+    #[test_case([2, 3, 4], &[24], None => Err("has the shape [24], and [2, 3, 4] in the plan".into()); "all axes in one")]
     #[test_case([2, 3, 4], &[8, 3], None => Err("has the shape [8, 3], and [2, 3, 4] in the plan".into()); "axes in one that are no neighbours")]
     #[test_case([2, 3, 4], &[2, 12], Some("a,b") => Err("has the axes a, b, c in the plan, and a, b in the run".into()); "one of two axes in one is missing")]
     #[test_case([1, 3, 4], &[3, 4], Some("b,c") => Ok(vec![vec![1], vec![2]]); "an axis of one cell is not said")]
-    #[test_case([3, 2, 3], &[3, 3, 2], None => Err("has two axes of 3 cells, a and c, and the log does not say which is which. If they are in the order of the plan, axes=[\"a\", \"b\", \"c\"] says it, or [a, b, c] after the name in the names= of Log".into()); "two ways")]
-    #[test_case([3, 2, 3], &[3, 2, 3], None => Err("has two axes of 3 cells, a and c, and the log does not say which is which. If they are in the order of the plan, axes=[\"a\", \"b\", \"c\"] says it, or [a, b, c] after the name in the names= of Log".into()); "two ways, one of them that of the system")]
+    #[test_case([3, 2, 3], &[3, 3, 2], None => Err("has two axes of 3 cells, a and c, and the log does not say which is which".into()); "two ways")]
+    #[test_case([3, 2, 3], &[3, 2, 3], None => Err("has two axes of 3 cells, a and c, and the log does not say which is which".into()); "two ways, one of them that of the system")]
     #[test_case([3, 2, 3], &[3, 4, 3], None => Err("has the shape [3, 4, 3], and [3, 2, 3] in the plan".into()); "two ways that are both wrong")]
     #[test_case([3, 2, 3], &[3, 3, 2], Some("c,a,b") => Ok(vec![vec![2], vec![0], vec![1]]); "said")]
     #[test_case([2, 3, 4], &[4, 2, 3], Some("a,b,c") => Err("has the shape [4, 2, 3], and [2, 3, 4] in the plan".into()); "said, and the sizes are others")]
@@ -231,7 +240,7 @@ mod tests {
 
     /// Of a square, the sides are known if the system divides one of them.
     #[test_case("{a:8/chip, b:8}", &[4, 8], &[8, 4] => Ok(vec![vec![1], vec![0]]); "one side is divided")]
-    #[test_case("{a:8, b:8}", &[8, 8], &[8, 8] => Err("has two axes of 8 cells, a and b, and the log does not say which is which. If they are in the order of the plan, axes=[\"a\", \"b\"] says it, or [a, b] after the name in the names= of Log".into()); "none is")]
+    #[test_case("{a:8, b:8}", &[8, 8], &[8, 8] => Err("has two axes of 8 cells, a and b, and the log does not say which is which".into()); "none is")]
     fn squares(ty: &str, sizes: &[usize], shape: &[usize]) -> Result<Order, String> {
         in_type(ty, sizes, shape, &[8, 8], None)
     }

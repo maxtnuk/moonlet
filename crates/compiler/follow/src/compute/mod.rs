@@ -74,12 +74,32 @@ pub(crate) struct Lost {
     /// Whether this was done to a part of a sum, too early. Then the mistake is here, and not where the ranks add up.
     pub(crate) early: bool,
     /// Whether something was only added to that part. One rank can do this for all of them: `(a + b) + c` is `(a + c) + b`.
-    pub(crate) adds: bool,
+    pub(crate) adds: Option<Box<Added>>,
+}
+
+/// What was added to a part of a sum.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Added {
+    pub(crate) name: String,
+    /// Whether the system adds it to the sum.
+    pub(crate) later: bool,
+    /// The tensor that has the result, with all of its cells. If another step changed them, adding it later is no repair.
+    pub(crate) made: Option<usize>,
+    /// How many parts the sum has.
+    pub(crate) parts: usize,
 }
 
 impl Lost {
+    /// `t` has all cells of `from`, of which this is said.
+    pub(crate) fn moved(mut self, from: &Tensor, t: &Tensor) -> Lost {
+        if let Some(a) = self.adds.as_mut().filter(|a| a.made == Some(from.id)) {
+            a.made = Some(t.id);
+        }
+        self
+    }
+
     pub(crate) fn new(proof: impl Into<Proof>, why: impl Into<String>, place: &str) -> Lost {
-        Lost { why: why.into(), place: place.into(), proof: proof.into(), told: false, way: false, back: None, early: false, adds: false }
+        Lost { why: why.into(), place: place.into(), proof: proof.into(), told: false, way: false, back: None, early: false, adds: None }
     }
 
     /// Why, with the place if that is another one than the reader is at.
@@ -88,9 +108,10 @@ impl Lost {
     }
 
     /// The line to look at, and what to say of it, if the exchange `name` at `place` gets this.
-    pub(crate) fn given_to(&self, name: &str, place: &str) -> (String, String) {
+    /// `twice`: what such a mistake does here, if that is known.
+    pub(crate) fn given_to(&self, name: &str, place: &str, twice: Option<&str>) -> (String, String) {
         if self.early && !self.place.is_empty() && self.place != place {
-            return (self.place.clone(), format!("{}, so the {name} in {place} gets something else than in the plan", self.why));
+            return (self.place.clone(), format!("{}, so the {name} in {place} {}", self.why, twice.unwrap_or("gets something else than in the plan")));
         }
         (place.into(), format!("{name} of something else than the plan has: {}", self.because(place)))
     }
@@ -525,7 +546,7 @@ aten::embedding(weight=%1, indices=%2) -> %3:float32[3,4]&3 @ f.py:2\nresult %3 
     #[test_case(true, "" => ("f.py:3".into(), "all_reduce of something else than the plan has: add of s.p".into()); "nobody knows where")]
     #[test_case(false, "f.py:2" => ("f.py:3".into(), "all_reduce of something else than the plan has: add of s.p (f.py:2)".into()); "another reason")]
     fn the_line_to_look_at(early: bool, place: &str) -> (String, String) {
-        Lost { early, ..Lost::new(false, "add of s.p", place) }.given_to("all_reduce", "f.py:3")
+        Lost { early, ..Lost::new(false, "add of s.p", place) }.given_to("all_reduce", "f.py:3", None)
     }
 
     /// Both ranks do something with their part of a sum before it is added up. A factor can be there, and a number would be added twice.

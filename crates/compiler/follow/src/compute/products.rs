@@ -2,7 +2,7 @@
 
 use moonlet_same::{Expr, Id};
 use crate::cells::number::{elem, is_whole};
-use crate::compute::{Computer, Known, Lost, Proof};
+use crate::compute::{Added, Computer, Known, Lost, Proof};
 use crate::log::{Arg, Tensor};
 use crate::piece::Piece;
 use crate::piece::digit::{Digit, Dim, Fixed, aligned, merged};
@@ -116,7 +116,11 @@ impl Computer<'_> {
         // the names of the axes do not matter for this
         if !takes_sums(name, !a.sums.is_empty(), !b.sums.is_empty()) {
             let (x, y) = (self.program.name(a), self.program.name(b));
-            return Err(Lost { early: true, adds: name == "add" || name == "sub" && b.sums.is_empty(), ..self.lost(Proof::Off, format!("{name} of {x} and {y}, before the ranks added up their parts")) });
+            let (part, whole) = if a.sums.is_empty() { (all_b, all_a) } else { (all_a, all_b) };
+            let reads = |e: &Expr, p: &Piece, w: &Piece| e.op == "add" && (e.reads == [p.of, w.of] || e.reads == [w.of, p.of]);
+            let later = || part.iter().any(|p| whole.iter().any(|w| self.program.whole.all().iter().any(|e| reads(e, p, w))));
+            let adds = (name == "add" || name == "sub" && b.sums.is_empty()).then(|| Box::new(Added { name: self.program.name(&whole[0]), later: later(), made: (name == "add").then_some(out.id), parts: part[0].sums.iter().flat_map(|s| s.keys()).map(|d| d.count).product() }));
+            return Err(Lost { early: true, adds, ..self.lost(Proof::Off, format!("{name} of {x} and {y}, before the ranks added up their parts")) });
         }
         let mut found: Vec<Piece> = vec![];
         for a in all_a {
