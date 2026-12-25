@@ -363,7 +363,7 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("kinds/sum, one rank forgets", "different: rank 0 1, torch_runs.py:1701: all_gather of y.p, which the plan does not do"; "parts that one rank does not add up")]
 #[test_case("kinds/sum, one rank gathers", "calls that do not fit met, number 0 of group 0"; "one rank with another kind")]
 #[test_case("kinds/sum, and reduced", "all_reduce of y, which every rank has whole, so it is counted 2 times"; "added up in both ways")]
-#[test_case("kinds/sum, not used, and reduced", "all_reduce of y.p once more than in the plan"; "a gather that nobody needs")]
+#[test_case("kinds/sum, not used, and reduced", "different: rank 0 1, torch_runs.py:1701: all_gather of y.p, which the plan does not do"; "a gather that nobody needs")]
 #[test_case("kinds/pieces, other order", "different: rank 0 1, torch_runs.py:1820: cell"; "pieces in the places of others")]
 #[test_case("kinds/pieces, reduced twice", "all_reduce of y.s, which every rank has whole"; "pieces that are added up twice")]
 #[test_case("kinds/groups, sum over the other ranks", "different: "; "parts of other ranks")]

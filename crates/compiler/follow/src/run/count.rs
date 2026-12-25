@@ -50,10 +50,13 @@ impl Program {
     /// `complete`: whether these are all of its calls.
     pub(crate) fn counted(&self, rank: usize, run: &[(Sent, &Tensor)], complete: bool) -> Vec<(bool, String)> {
         let mut system: BTreeMap<Sent, Vec<String>> = BTreeMap::new();
-        let (mut cells, mut bytes) = (0, 0);
-        for x in self.exchanges.iter().filter(|x| x.groups[rank].len() > 1) {
+        let (later, mut cells, mut bytes) = (self.steps_after(rank), 0, 0);
+        for (k, x) in self.exchanges.iter().enumerate().filter(|(_, x)| x.groups[rank].len() > 1) {
             let sent = Sent { moves: x.moves, ranks: x.groups[rank].iter().copied().collect(), cells: x.cells };
-            (cells, bytes) = (cells + x.cells, bytes + x.bytes);
+            // a run can do several steps in one, which sends no more than the first
+            if !later.contains(&k) {
+                (cells, bytes) = (cells + x.cells, bytes + x.bytes);
+            }
             system.entry(sent).or_default().push(x.line.to_string());
         }
         let in_run: usize = run.iter().map(|(s, _)| s.cells).sum();

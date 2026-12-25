@@ -41,13 +41,15 @@ What crosses a link follows from the axis on its level. A level that you do not 
 
 ## A program with one step
 
-With one axis over several levels, the plan adds up and gathers in one step for each level. A PyTorch program that calls `dist.all_reduce(y)` over all ranks does something else, so [`plan.follow`](../pytorch/answers.md) says `different`:
+With one axis over several levels, the plan adds up and gathers in one step for each level. A PyTorch program often calls `dist.all_reduce(y)` over all ranks once. If every rank ends with the same cells and complete sums, [`plan.follow`](../pytorch/answers.md) says `matches`, with a note:
 
 ```text,wrap
-nvswitch:ar1 is over the ranks [0, 1, 2, 3], and over [0, 1] in the plan. The plan does this in 2 steps, and the run in one over 4 ranks. To compare them, write these ranks as one level of the topology
+the run adds over all 4 ranks in one step, the plan in two (nvswitch:ar1, ib:ar2). The last digits can differ
 ```
 
-With `Topology("chip").group("node", 4, "nvswitch")`, the plan has one step too. The last two sentences are only there if one level gives every rank the same pieces, and if the run has no exchange over a part of these ranks.
+The same holds for more steps than in the plan, and for another order. All of them have to be an `all_reduce`, or all an `all_gather`. The answer is `different` if a part is left out or added twice, if pieces are joined in another order, or if the plan reads the value between its steps.
+
+An estimate of the plan is for its own steps, and not for those of the program.
 
 ## As many as you want
 

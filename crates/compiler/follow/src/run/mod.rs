@@ -152,13 +152,13 @@ pub(crate) struct Run<'a> {
     scattered: Vec<spread::Scattered>,
     handed: Vec<broadcast::Handed>,
     calls: stands::Calls,
-    wide: Vec<steps::Wide>,
+    steps: steps::Steps,
 }
 
 impl<'a> Run<'a> {
     pub(crate) fn new(program: &'a Program, logs: Vec<Log>) -> Run<'a> {
         let rank = |log| Rank { log, at: 0, states: HashMap::new(), nodes: HashMap::new(), memory: HashMap::new(), views: Views::default(), shared: HashMap::new(), started: vec![], works: HashMap::new(), met: HashMap::new(), inside: None, given: BTreeMap::new(), whole: BTreeMap::new(), received: BTreeSet::new(), handed: false, results: 0, done: HashSet::new(), did: BTreeMap::new() };
-        Run { program, ranks: logs.into_iter().map(rank).collect(), came: HashMap::new(), found: vec![], nodes: vec![], open: vec![], unclear: false, read_numbers: false, guessed: false, notes: BTreeSet::new(), pending: vec![], instead: vec![], scattered: vec![], handed: vec![], calls: stands::Calls::default(), wide: vec![] }
+        Run { program, ranks: logs.into_iter().map(rank).collect(), came: HashMap::new(), found: vec![], nodes: vec![], open: vec![], unclear: false, read_numbers: false, guessed: false, notes: BTreeSet::new(), pending: vec![], instead: vec![], scattered: vec![], handed: vec![], calls: stands::Calls::default(), steps: steps::Steps::default() }
     }
 
     pub(crate) fn answer(mut self) -> Result<Answer, Error> {
@@ -183,10 +183,10 @@ impl<'a> Run<'a> {
         }
         let equal = self.compute();
         self.compared_too();
-        self.say_one_level();
         let mut notes = self.orders();
         notes.extend(self.sums());
         notes.extend(self.other_kinds());
+        notes.extend(self.other_steps());
         notes.extend(self.broadcasts());
         notes.extend(std::mem::take(&mut self.notes));
         let (conditions, inside) = self.conditions();
