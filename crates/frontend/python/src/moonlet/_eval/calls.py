@@ -7,7 +7,7 @@ from types import FunctionType
 from .. import ops
 from .._source import Def, Param, Reported, importer
 from .._text import Renamed, concat, join
-from ..errors import ModelError, near
+from ..errors import ModelError, near, no_operation, own_operation
 from ..weights import Params
 from .part import Part
 from .settings import BUILTINS
@@ -16,6 +16,8 @@ from .values import NOTHING, UNKNOWN, Expr, Frame, Setting, Several, Stacked, wh
 
 class Calls(Part):
     def call(self, f: Frame, node: ast.Call) -> Expr:
+        if isinstance(node.func, ast.Name) and not self.b.names.known(f, node.func.id):
+            return self.b.names.missing(f, node.func, no_operation)
         c = self.b.expressions.eval(f, node.func).value
         if c is UNKNOWN:
             return NOTHING
@@ -27,7 +29,8 @@ class Calls(Part):
             return self.b.operations.apply(f, node, fn, name)
         if isinstance(fn, ops.Operation):
             return self.b.definitions.call(f, node, fn, name)
-        if isinstance(fn, FunctionType):
+        # its source is no model function, and its mistakes would be shown in a file of PyTorch
+        if isinstance(fn, FunctionType) and fn.__module__.split(".")[0] != "torch":
             return self.call_function(f, node, self.function(f, node, fn))
         if any(fn is b for b in BUILTINS):
             if node.keywords:
@@ -50,7 +53,9 @@ class Calls(Part):
             + ", ".join(b.__name__ for b in BUILTINS)
             + " can be called. Compute other settings before calling build"
         )
-        return self.wrong(f, node.func, f"{name} cannot be called in a model function", help)
+        last = name.split(".")[-1]
+        instead = f"write {last}(…), with {last} from moonlet.ops" if last in ops.ALL.values() else own_operation(last)
+        return self.wrong(f, node.func, f"{name} cannot be called in a model function", help, instead)
 
     def function(self, f: Frame | None, node: ast.AST | None, fn: FunctionType) -> Def:
         try:
@@ -91,6 +96,9 @@ class Calls(Part):
         return out
 
     def call_function(self, f: Frame, node: ast.Call, d: Def) -> Expr:
+        if d.empty:
+            # its keys can be axes, which only an operation takes
+            return NOTHING
         args = self.match(f, node, d.node.name, d.params)
         given = {k: (self.b.expressions.eval(f, n), n) for k, n in args.items()}
         r = self.b.functions.enter(f, node, d, given)

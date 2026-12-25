@@ -2,6 +2,7 @@
 
 import ast
 import builtins
+from collections.abc import Callable, Iterable
 from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
@@ -10,7 +11,7 @@ from .._text import Axis, UpTo
 from ..errors import near
 from .part import Part
 from .settings import fixed
-from .values import Frame, Setting, Value
+from .values import Expr, Frame, Setting, Value
 
 if TYPE_CHECKING:
     from .builder import Builder
@@ -40,8 +41,14 @@ class Names(Part):
                 if place is f.d.fn.__globals__ and not f.d.file.imports.allows(name, place[name]):
                     return self.wrong(f, node, f"{name} comes from an import that a program did", ADVICE).value
                 return self.outside(f, node, name, place[name])
+        return self.missing(f, node).value
+
+    def known(self, f: Frame, name: str) -> bool:
+        return any(name in place for place in (f.d.locals, f.axes, f.d.names, f.d.fn.__globals__, vars(builtins)))
+
+    def missing(self, f: Frame, node: ast.Name, help: Callable[[str, Iterable[str]], tuple[str, ...]] = near) -> Expr:
         all = [*f.values, *f.axes, *f.d.names, *f.d.fn.__globals__]
-        return self.wrong(f, node, f"there is no {name}", *near(name, all)).value
+        return self.wrong(f, node, f"there is no {node.id}", *help(node.id, all))
 
     def outside(self, f: Frame, node: ast.AST, name: str, v: Any) -> Value:
         if isinstance(v, ModuleType) and made(v):
@@ -59,6 +66,12 @@ class Names(Part):
 
     def axis(self, f: Frame, node: ast.expr) -> Axis:
         """An axis that exists."""
+        if isinstance(node, (ast.Tuple, ast.List)) and len(node.elts) > 1 and all(isinstance(n, ast.Name) for n in node.elts):
+            text = "x"
+            for n in node.elts:
+                text = f"sum({text}, over={ast.unparse(n)})"
+            self.wrong(f, node, f"one axis is needed here, not {len(node.elts)}", f"only dot takes several. A sum over them is {text}")
+            raise Reported
         if not isinstance(node, ast.Name):
             self.wrong(f, node, "an axis is needed here", "axes are the names in brackets after the name of the function")
             raise Reported

@@ -28,6 +28,18 @@ class Reported(Exception):
     """The mistake is in the list already. What depends on it is left out."""
 
 
+def definition(node: ast.FunctionDef) -> str:
+    """The decorator that a head without a body needs. What becomes of the axes that a call names is for the user to say."""
+    a = node.args
+    kinds = {"int": "number", "float": "decimal"}
+    said = {p.arg: kinds.get(ast.unparse(p.annotation) if p.annotation else "") for p in a.kwonlyargs}
+    axes = [k for k, kind in said.items() if not kind]
+    shape = "{" + ", ".join(["*", *axes]) + "}"
+    values = ", ".join(p.arg + shape for p in [*a.posonlyargs, *a.args])
+    numbers = "".join(f" {k}={kind}" for k, kind in said.items() if kind)
+    return f'@op("{values}{numbers} -> {shape}{",".join(f" whole {k}" for k in axes)}")'
+
+
 def cells(fn: object) -> dict[str, Any]:
     """What a function uses from the functions around it."""
     out = {}
@@ -288,6 +300,11 @@ class Reader:
             d.params.append(Param(p.arg, p, ty, defaults.get(p.arg), p in a.kwonlyargs, p in a.posonlyargs))
         d.returns = self.returns(file, node, axes, find)
         body = node.body[1:] if is_text(node.body[0]) else node.body
+        if all(isinstance(s, ast.Pass) or ast.unparse(s) == "..." for s in body):
+            help = f"for an operation of your own, write its definition above it, such as {definition(node)}, with op from moonlet.ops"
+            self.report(file, node, f"{node.name} has no body, so it computes nothing", help)
+            d.empty = True
+            body = []
         for node_, (message, *advice) in scan(body):
             self.report(file, node_, message, *advice)
         for n in ast.walk(node):

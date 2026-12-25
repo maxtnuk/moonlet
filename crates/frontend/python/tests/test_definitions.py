@@ -1,5 +1,8 @@
 """Operations that a model defines with `op`."""
 
+import math
+import re
+
 import pytest
 from helpers import fails, text_of
 
@@ -8,6 +11,11 @@ from moonlet.model import build
 from moonlet.ops import Axis, NewAxis, op, silu, sort
 from moonlet.placement import Placement, compile
 from moonlet.weights import Tensor
+
+try:
+    import torch
+except ModuleNotFoundError:
+    torch = None
 
 SIZES = {"tok": 8, "hidden": 4}
 
@@ -232,3 +240,127 @@ def test_one_name_with_a_function():
         return mine(x)
 
     fails("model is also a function or a class of the model", f=model, sizes={"tok": 8})
+
+
+# ---------------- operations that are not there ----------------
+
+
+def no_body(x: Tensor, y: Tensor): ...
+
+
+def no_body_with_keys(x: Tensor, *, over: Axis, n: int, eps: float = 1e-6):
+    """A text is no body."""
+
+
+def added[tok, hidden](x: {tok, hidden}):
+    return no_body(x, x) + no_body(x, x)
+
+
+def picked_of[tok, hidden](x: {tok, hidden}):
+    return no_body_with_keys(x, over=tok, n=2)
+
+
+@pytest.mark.parametrize(
+    ("model", "head", "definition"),
+    [
+        (added, no_body, "x{*}, y{*} -> {*}"),
+        (picked_of, no_body_with_keys, "x{*, over} n=number eps=decimal -> {*, over} whole over"),
+    ],
+)
+def test_the_definition_for_a_head_without_a_body(model, head, definition):
+    e = fails(f"{head.__name__} has no body, so it computes nothing", f=model, sizes=SIZES)
+    assert len(e.problems) == 1, "said once, also if it is called twice"
+    assert re.findall(r'@op\("(.*?)"\)', str(e)) == [definition]
+
+
+@op("x{*}, y{*} -> {*}")
+def two(x: Tensor, y: Tensor): ...
+
+
+@op("x{*, over} n=number eps=decimal -> {*, over} whole over")
+def keys(x: Tensor, *, over: Axis, n: int, eps: float = 1e-6): ...
+
+
+def pasted[tok, hidden](x: {tok, hidden}):
+    return two(x, x) + keys(x, over=tok, n=2)
+
+
+def test_the_definitions_can_be_used():
+    assert "two(x, x) + keys(x, over=tok, n=2, eps=1e-6)" in text_of(pasted, SIZES)
+
+
+OWN = '@op("x{*} -> {*}") above def gelu(x: Tensor): ...'
+
+
+def nowhere[tok](x: {tok}):
+    return gelu_of_nowhere(x)  # ty: ignore[unresolved-reference]
+
+
+def from_ops[tok](x: {tok}):
+    return ops.gelu(x)  # ty: ignore[unresolved-attribute]
+
+
+def from_ops_misspelled[tok](x: {tok}):
+    return ops.softmx(x, over=tok)  # ty: ignore[unresolved-attribute]
+
+
+def of_python[tok](x: {tok}):
+    return math.sqrt(x)  # ty: ignore[invalid-argument-type]
+
+
+def two_axes[tok, hidden](x: {tok, hidden}):
+    return ops.sum(x, over=(tok, hidden))
+
+
+@pytest.mark.parametrize(
+    ("model", "says"),
+    [
+        (nowhere, ["there is no gelu_of_nowhere\n", OWN.replace("gelu", "gelu_of_nowhere")]),
+        (from_ops, ["moonlet.ops has no gelu\n", OWN]),
+        (from_ops_misspelled, ["did you mean softmax?", OWN.replace("gelu", "softmx")]),
+        (of_python, ["math.sqrt cannot be called", "write sqrt(…), with sqrt from moonlet.ops"]),
+        (two_axes, ["one axis is needed here, not 2", "is sum(sum(x, over=tok), over=hidden)"]),
+    ],
+)
+def test_an_operation_that_is_not_there(model, says):
+    fails(*says, f=model, sizes={k: v for k, v in SIZES.items() if k in {p.__name__ for p in model.__type_params__}})
+
+
+def test_a_function_of_another_library_is_no_misspelling():
+    """`silu` for `selu` would pass every check."""
+
+    @op("x{*} -> {*}")
+    def selw(x: Tensor): ...
+
+    def model[tok](x: {tok}):
+        return selw(selu(x)) + selx(x)  # ty: ignore[unresolved-reference]
+
+    e = fails("there is no selu", "there is no selx", f=model, sizes={"tok": 8})
+    assert [["did you mean selw?" in h for h in p.help] for p in e.problems] == [[False], [True, False]]
+
+
+def test_importing_an_operation_that_is_not_there():
+    with pytest.raises(ImportError) as e:
+        exec("from moonlet.ops import softmx")
+    assert str(e.value).startswith("moonlet.ops has no softmx\n  help: did you mean softmax?\n") and "@op(" in str(e.value)
+    # whoever only asks gets the usual answer
+    assert not hasattr(ops, "gelu") and getattr(ops, "gelu", None) is None
+
+
+def of_torch[tok](x: {tok}):
+    return torch.nn.functional.softmax(x, dim=0)
+
+
+def own_of_torch[tok](x: {tok}):
+    return torch.nn.functional.gelu(x)
+
+
+@pytest.mark.skipif(torch is None, reason="PyTorch is not installed")
+@pytest.mark.parametrize(
+    ("model", "help"),
+    [(of_torch, "write softmax(…), with softmax from moonlet.ops"), (own_of_torch, "above def gelu(x: Tensor): ...")],
+)
+def test_functions_of_pytorch_are_no_model_functions(model, help):
+    """The place is in the model, and not in a file of PyTorch."""
+    e = fails("cannot be called in a model function", help, f=model, sizes={"tok": 4})
+    assert [p.place.file for p in e.problems] == [__file__]

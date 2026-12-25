@@ -37,6 +37,14 @@ impl<'a> Checker<'a> {
         if let Some(line) = ops::line(name.as_str()) {
             return self.report(Problem::error(name.pos, message).help(format!("add the line: op {line}")), &sc.calls);
         }
+        if ops::is_another(name.as_str()) {
+            let example = match (args, named) {
+                ([_], []) => format!(", such as op {name} x{{*}} -> {{*}}"),
+                ([_], [n]) if n.name.as_str() == "over" => format!(", such as op {name} x{{*, over}} -> {{*, over}} whole over"),
+                _ => String::new(),
+            };
+            return self.report(Problem::error(name.pos, message).help(format!("an op line defines it{example}")), &sc.calls);
+        }
         let mut operations: Vec<&str> = self.operations.keys().copied().chain(["outer", "position"]).collect();
         operations.sort_unstable();
         let all: Vec<&str> = self.functions.keys().copied().chain(operations.iter().copied()).collect();
