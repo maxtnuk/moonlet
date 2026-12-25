@@ -564,7 +564,7 @@ mod tests {
     #[test_case("chip.a·chip.b", "[0 0 1 2 3 4]" => "AG4"; "a device twice")]
     fn a_wrong_order_is_said_once(split: &str, order: &str) -> String {
         let (rest, out) = if split == "chip.b" { (" ^chip.a", "^") } else { ("", "^") };
-        let lines = format!("  split chip = chip.a:3 × chip.b:2\n  chip:ld1: load x ← ext → x : {{t:12/{}}} f64{rest}\n  nvswitch:ag1: all_gather x group=chip axis=t order={order} → y : {{t:12}} f64 {out}  after(chip:ld1)", if split.contains('·') { format!("({split})") } else { split.to_string() });
+        let lines = format!("  split chip = chip.a:3 × chip.b:2\n  chip:ld1: load x ← ext → x : {{t:12/{}}} f64{rest}\n  nvswitch:ag1: all_gather x group={} axis=t order={order} → y : {{t:12}} f64 {out}  after(chip:ld1)", if split.contains('·') { format!("({split})") } else { split.to_string() }, if split.contains('·') { "chip" } else { split });
         broken("level node = chip × 6  nvswitch", &lines).iter().map(|f| f.split_once(' ').unwrap().0).collect::<Vec<_>>().join(" ")
     }
 

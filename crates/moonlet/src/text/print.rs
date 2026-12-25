@@ -262,7 +262,7 @@ impl Display for Rounds {
 impl Display for ReduceGroup {
     fn fmt(&self, f: &mut Formatter) -> Result {
         match self {
-            ReduceGroup::Level(l) => write!(f, "{l}"),
+            ReduceGroup::Level { .. } => list(f, &self.digits(), "·"),
             ReduceGroup::Stage { level, sets } => {
                 write!(f, "{level}[")?;
                 for s in sets {

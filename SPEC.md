@@ -50,11 +50,13 @@ The core instructions:
 | leaf | `causal_inf S[…], P[…], T[…]`; `causal_zero S[…], P[…], T[…]`: a cell of S where T ≤ P, and −∞ or 0 elsewhere |
 | leaf | `convert A[…]`: the same values in the element type that the result has (3.8) |
 | leaf | `pad X axis=<axis> <actual>→<padded>`, with an upper bound `..<bound>→×<parts>` (1.6); `trim X axis=<axis>` |
-| link | `all_reduce X group=<level> op=sum order=[0 1 …]`, or `order=any`; one stage within a level: `group=<level>[{0 1}{2 3}]` |
-| link | `all_gather X group=<level> axis=<axis> order=[0 1 …]` |
-| link | `all_to_all X group=<level> from=<axis> to=<axis> order=[0 1 …]` |
+| link | `all_reduce X group=<group> op=sum order=[0 1 …]`, or `order=any`; one stage within a level: `group=<level>[{0 1}{2 3}]` |
+| link | `all_gather X group=<group> axis=<axis> order=[0 1 …]` |
+| link | `all_to_all X group=<group> from=<axis> to=<axis> order=[0 1 …]` |
 | link | `send X group=<digit>[·<digit>…] from=<k>[·<k>…] to=<k>[·<k>…]` |
-| switch element | `switch_reduce X group=<level> op=sum order=[0 1 …]`, or `order=any` |
+| switch element | `switch_reduce X group=<group> op=sum order=[0 1 …]`, or `order=any` |
+
+`<group>` says in what the devices differ that work together: `chip` for all of a level, or some of the digits of a divided level (1.3), such as `chip.b` or `chip.a·chip.c`, the outermost first (L12).
 
 Only compute instructions write operands with brackets, and a `load` that reads one entry of an input. Every other `load`, `pad`, `trim` and communication write just the name of the value.
 
@@ -507,12 +509,12 @@ The digits of level L are those named `L` or `L.a`, `L.b` and so on.
 
 | Instruction | Input condition | Output | Rules | Class |
 |---|---|---|---|---|
-| all_reduce, switch_reduce group=L | `+` contains a digit of L; op=sum | **all `+` of L become replicated** (`+chip` → `^chip`), the rest is kept | AR1 AR2 AR3 | T |
+| all_reduce, switch_reduce over L | `+` contains a digit of L; op=sum | **all `+` of L become replicated** (`+chip` → `^chip`), the rest is kept | AR1 AR2 AR3 | T |
 | all_reduce, stage `L[{…}{…}]` | as above | values between stages keep `+`, the last stage resolves it. A value between stages is read by the next stage and by nothing else. A stage lists each device once. After all stages, every device listed has contributed exactly once; all these devices have added in the same order (see below). If only some digits of L are `+`, L9 says this instead | AR4 AR5 | T |
 | all_reduce, switch_reduce order | a list that has every place of the group once, or `any`; the first group of a stage is in number order | — | AR6 | L |
-| all_gather group=L axis=a | a is split over L, and those digits are the **last** (least significant) ones in the parentheses | the digits of L disappear from a, the rest is kept (also `+` of other levels) | AG1 AG2 AG3 | T |
+| all_gather over L, axis=a | a is split over L, and those digits are the **last** (least significant) ones in the parentheses | the digits of L disappear from a, the rest is kept (also `+` of other levels) | AG1 AG2 AG3 | T |
 | all_gather order | contains each of 0 … n−1 once, and the device order[k] of the group is the one that holds piece k (section 2) | — | AG4 AG5 | T |
-| all_to_all group=L from=a to=b | a is split over L, and those digits are the last ones in the parentheses; b is another axis of the value | the digits of L disappear from a and become the last ones of b, in the same order; the rest is kept (also `+` of other levels, and padding) | AA1 AA2 AA3 | T |
+| all_to_all over L, from=a to=b | a is split over L, and those digits are the last ones in the parentheses; b is another axis of the value | the digits of L disappear from a and become the last ones of b, in the same order; the rest is kept (also `+` of other levels, and padding) | AA1 AA2 AA3 | T |
 | all_to_all order | contains each of 0 … n−1 once, and the device order[k] of the group is the one that holds piece k of a before, and gets piece k of b | — | AA4 AA5 | T |
 | send group=d from=i to=j | the owner of the input is `@d:i`; i ≠ j | only the owner changes, to `@d:j`. With several digits, field by field | SD1 SD2 SD3 | T |
 
@@ -560,6 +562,7 @@ A communication instruction waits for its whole group. Therefore F8 only asks th
 | L9 | Stages over a level of which only some digits are `+`: devices that differ only in the other digits hold the same part of the sum. After all stages, every device that holds the value has each part exactly once, and all have added in the same order (3.4) | level counts, `split` line |
 | L10 | **A note, not a violation.** The links of the binary of a stage join the devices of each of its groups without going through another device. If not, what the group sends passes other devices, which must forward it | the links |
 | L11 | In `unflatten` and `flatten`, every device has **one run** of the cells of the single axis: of the several axes, in the order of the line, each one before the last split one is split into single cells | level counts |
+| L12 | `group=` names exactly the digits of the level that are `+` in the input (all_reduce, switch_reduce) or that split the axis (all_gather, all_to_all), and the level itself if these are all of its digits. Not for stages | `split` line |
 
 For L5, another link can take the place of that of the level if links of this one kind join the devices that communicate, each group among itself, without going through another device, as in L10. For a `send` these are the device that sends and the one that receives. Take `level node = chip × 4  pcie bw=64` and `edge chip[0] — chip[1]  nvlink bw=900`. Then `nvlink:sd1: send x group=chip from=0 to=1` is right, and `from=0 to=2` is not. An `all_gather` over `group=chip` can be in `nvlink` only if this joins all four chips, as in a ring 0 — 1 — 2 — 3 — 0. Groups without the value do not count. If groups differ in size (`level node[1] = …`), only the link of the level is right.
 
@@ -567,7 +570,7 @@ For L11, take `hidden:8` and `head:4, hd:2`. `/chip` with 2 or 4 chips splits `h
 
 For L3 with loops, a round can have any length, so 250 cells in 4 rounds can be padded to 256 (rounds of 64 cells) or to 252. Go through the loops in the split, from left to right, and leave out the levels. A round of the first loop has padded size ÷ its count cells, and one of every later loop has the cells of a round of the loop before it ÷ its own count. For each of them, (count − 1) · the cells of its round must be less than the actual size. So `tok:100▹128/(core·i)` is right with 2 rounds, whatever the number of cores: one round has 64 cells. `tok:100▹192/(core·i)` with 3 rounds is not, because 2 rounds have 128 cells. A device can still have a round of only padding, as a device can have only padding without loops. In a nested loop, the last round of the outer loop can leave rounds of the inner one empty.
 
-For L9, take 8 chips as `chip.a:4 × chip.b:2` and a value with `+chip.a ^chip.b`. Chips 0 and 1 hold the same part, so `chip[{0 2 4 6}{1 3 5 7}]` is right and `chip[{0 1 2 3 4 5 6 7}]` gives twice the sum. Without stages, `group=chip` means the first of these.
+For L9, take 8 chips as `chip.a:4 × chip.b:2` and a value with `+chip.a ^chip.b`. Chips 0 and 1 hold the same part, so `chip[{0 2 4 6}{1 3 5 7}]` is right and `chip[{0 1 2 3 4 5 6 7}]` gives twice the sum. Without stages, `group=chip.a` means the first of these.
 
 One limit: for **stages** (`group=chip[{…}]`), L5 only checks that the binary is some link kind of the topology. Which link belongs to which stage depends on bandwidths and is decided by whatever generated the program; the text does not say. If groups differ in size (`level node[1] = …`), the count is the one of the `level` line that is not overridden.
 

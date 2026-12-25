@@ -22,7 +22,7 @@ pub(crate) fn check(py: Python, text: &str) -> PyResult<Vec<Problem>> {
             Err(e) => return Ok(vec![Problem::in_plan(e, text)]),
         };
         let broken = file.verify().map_err(|e| PyValueError::new_err(e.to_string()))?.violations;
-        Ok(broken.into_iter().map(|f| Problem::at_line(format!("{}: {}", f.rule, f.detail), f.line, text)).collect())
+        Ok(broken.into_iter().map(|f| Problem::broken(f, text)).collect())
     })?
 }
 

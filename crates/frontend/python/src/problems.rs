@@ -1,6 +1,7 @@
 //! What is said about a text, with the places in it.
 
 use crate::Place;
+use moonlet::verify::SystemFinding;
 use moonlet::{Name, ParseError};
 use moonlet_compile::Mistake;
 use moonlet_logical::{Help, Pos};
@@ -97,6 +98,12 @@ impl Problem {
         let indent = written.chars().take_while(|c| c.is_whitespace()).count();
         let name = written.trim().split(": ").next().unwrap_or("").chars().count();
         Problem { place: Some((line, indent + 1, name.max(1))), ..Problem::new(false, message) }
+    }
+
+    /// A rule that a plan breaks.
+    pub(crate) fn broken(f: SystemFinding, text: &str) -> Problem {
+        let help = f.help.into_iter().map(|h| vec![Words::Text(h)]).collect();
+        Problem { help, ..Problem::at_line(format!("{}: {}", f.rule, f.detail), f.line, text) }
     }
 
     /// A text that is no plan, and the rule that says so.

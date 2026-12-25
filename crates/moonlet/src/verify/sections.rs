@@ -14,7 +14,7 @@ impl Parts<'_> {
     /// GR1 · GR2 · GR3. If one of these rules is broken, the other rules cannot be checked.
     pub(super) fn heads(&self, titles: &[usize], report: &mut SystemReport) -> Vec<Option<Devices>> {
         let parts = &self.parts;
-        let mut bad = |k: usize, rule: Rule, detail: String| report.violations.push(SystemFinding { rule, line: titles[k], at: None, detail });
+        let mut bad = |k: usize, rule: Rule, detail: String| report.violations.push(SystemFinding { rule, line: titles[k], at: None, detail, help: None });
         let mut out: Vec<Option<Devices>> = vec![];
         for (k, p) in parts.iter().enumerate() {
             let Some(h) = p.head else {

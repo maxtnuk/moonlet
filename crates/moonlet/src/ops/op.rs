@@ -214,7 +214,7 @@ impl Op {
     /// That of `group=`, also if the line does only a stage within it.
     pub fn level(&self) -> Option<&Name> {
         match self.group()? {
-            ReduceGroup::Level(level) | ReduceGroup::Stage { level, .. } => Some(level),
+            ReduceGroup::Level { level, .. } | ReduceGroup::Stage { level, .. } => Some(level),
         }
     }
 
@@ -222,11 +222,12 @@ impl Op {
     pub fn stage(&self) -> Option<(&Name, &[Vec<usize>])> {
         match self.group()? {
             ReduceGroup::Stage { level, sets } => Some((level, sets)),
-            ReduceGroup::Level(_) => None,
+            ReduceGroup::Level { .. } => None,
         }
     }
 
-    fn group(&self) -> Option<&ReduceGroup> {
+    /// `group=chip` or `group=chip.a`, or that of a stage.
+    pub fn group(&self) -> Option<&ReduceGroup> {
         self.attrs.iter().find_map(|a| if let Attr::Group(g) = a { Some(g) } else { None })
     }
 

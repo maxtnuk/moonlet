@@ -2,7 +2,7 @@
 
 use super::{join, Checker, Level, Levels, Line, Rule};
 use crate::sections::Devices;
-use crate::ops::{Attr, Kind};
+use crate::ops::{Attr, Collective, Kind, Participants};
 use crate::system::Placed;
 use crate::topology::route::Net;
 use crate::topology::Topology;
@@ -21,7 +21,7 @@ fn devices_named(ins: &Instr) -> Vec<Digit> {
         match a {
             Attr::Coords(at) => used.extend(at.iter().map(|c| c.digit.clone())),
             Attr::Hops(hops) => used.extend(hops.iter().map(|h| h.digit.clone())),
-            Attr::Group(ReduceGroup::Level(level) | ReduceGroup::Stage { level, .. }) => used.push(Digit::whole(level)),
+            Attr::Group(g) => used.extend(g.digits()),
             _ => {}
         }
     }
@@ -57,9 +57,27 @@ impl<'a> Checker<'a> {
                     self.in_range(i, &h.digit, h.to, "to");
                 }
             }
-            Kind::Collective(c) => self.ask(i, |line, t| c.check_topology(line, t)),
+            Kind::Collective(c) => {
+                self.group_named(i, c);
+                self.ask(i, |line, t| c.check_topology(line, t));
+            }
             Kind::Load { .. } | Kind::Compute | Kind::Move { .. } | Kind::Loop { .. } => {}
         }
+    }
+
+    /// L12.
+    fn group_named(&mut self, i: usize, c: &dyn Collective) {
+        let Instr { op, out, .. } = &self.all[i].instr;
+        let (Some(found @ ReduceGroup::Level { level, .. }), Some(l)) = (op.group(), op.level().and_then(|l| self.levels.level(l))) else { return };
+        let Some(inputs) = op.inputs().into_iter().map(|x| self.made(x)).collect::<Option<Vec<_>>>() else { return };
+        let (Participants::Digits(mut digits) | Participants::Pieces(mut digits)) = c.participants(op, &inputs, &out.ty) else { return };
+        digits.retain(|d| d.level == *level);
+        let want = ReduceGroup::over(level, &digits, l.parts.len());
+        if digits.is_empty() || want == *found {
+            return; // without any, another rule is broken
+        }
+        let read = op.inputs().first().map_or(String::new(), |x| format!(", because {x} is {}", inputs[0]));
+        self.bad_with(i, Rule::L12, format!("the devices that work together differ in {want}{read}, but the line says group={found}"), format!("write group={want}"));
     }
 
     /// L1. `true` if all are in the topology.
@@ -280,6 +298,16 @@ mod tests {
     use crate::ops::Instructions;
     use crate::{DType, System, SystemFile, Topology};
     use test_case::test_case;
+
+    /// Chips with the same `chip.b` add. `said` is what the line calls that.
+    #[test_case("chip.a" => Vec::<String>::new(); "the digit that is partial")]
+    #[test_case("chip" => vec!["L12 nvswitch:ar1 (line 9): the devices that work together differ in chip.a, because s.p is {} f64 +chip.a ^chip.b, but the line says group=chip\n    help: write group=chip.a"]; "the whole level")]
+    #[test_case("chip.b" => vec!["L12 nvswitch:ar1 (line 9): the devices that work together differ in chip.a, because s.p is {} f64 +chip.a ^chip.b, but the line says group=chip.b\n    help: write group=chip.a"]; "the other digit")]
+    fn a_group_names_what_is_partial(said: &str) -> Vec<String> {
+        let text = format!("topology\n  level chip device\n  level node = chip × 4  nvswitch\n\nprogram\n  split chip = chip.a:2 × chip.b:2\n  chip:ld1: load x ← ext → x : {{t:8/chip.a}} f64 ^chip.b\n  chip:e1: sumsq x[t/chip.a] over=t → s.p : {{}} f64 +chip.a ^chip.b  after(chip:ld1)\n  nvswitch:ar1: all_reduce s.p group={said} op=sum order=[0 1] → s : {{}} f64 ^  after(chip:e1)\n  return s\n");
+        let found = crate::System::parse("t", &text).unwrap().verify().unwrap().violations;
+        found.iter().map(|f| f.to_string().split_whitespace().collect::<Vec<_>>().join(" ").replace(" help:", "\n    help:")).collect()
+    }
 
     const TOP: &str = "level chip device\n  level node = chip × 2  nvswitch bw=900\n  level pod = node × 4  ib bw=50  ring";
 

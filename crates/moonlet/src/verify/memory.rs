@@ -133,7 +133,7 @@ impl Parts<'_> {
         let names = t.computes.iter().enumerate().flat_map(|(k, c)| c.ops.iter().map(move |op| (first + k, op.as_str())));
         let note = |(line, op)| {
             let meant = near(op, known.iter().copied()).map_or(String::new(), |n| format!("; did you mean {n}?"));
-            SystemFinding { rule: Rule::ME3, line, at: None, detail: format!("no instruction {op} is known here, so this line says nothing about it{meant}") }
+            SystemFinding { rule: Rule::ME3, line, at: None, detail: format!("no instruction {op} is known here, so this line says nothing about it{meant}"), help: None }
         };
         names.filter(|(_, op)| !known.contains(op)).map(note).collect()
     }

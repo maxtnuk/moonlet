@@ -80,8 +80,8 @@ impl State {
         self.axes.iter().find(|a| a.name == *name)
     }
 
-    /// The digits of `level` over which the value is a partial sum. An instruction with `group=<level>` reduces only these: if a value
-    /// has only `+chip.a` left, `group=chip` works in groups of 4.
+    /// The digits of `level` over which the value is a partial sum. `group=` names these, or the level if
+    /// they are all of its digits (L12).
     ///
     /// ```
     /// use moonlet::{verify::State, Name, Type};

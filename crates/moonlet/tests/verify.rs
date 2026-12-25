@@ -285,6 +285,7 @@ fn gathers_are_right_if_the_cells_are() {
         };
         let written = if to == size { size.to_string() } else { format!("{size}▹{to}") };
         let marks = if rest.is_empty() { " ^" } else { "" };
+        let named = if hit.len() == 1 { hit[0].0 } else { &group };
         let link = if group == "chip" { "pcie" } else { "ib" };
         let mut text = "topology\n  level chip device\n  level node = chip × 12  pcie bw=64\n  level pod = node × 2  ib bw=9\n\nprogram\n  split chip = chip.a:3 × chip.b:4\n".to_string();
         let last = if to == size {
@@ -295,7 +296,7 @@ fn gathers_are_right_if_the_cells_are() {
             ("x.pd", "chip:pd1")
         };
         let order = order.iter().map(|k| k.to_string()).collect::<Vec<_>>().join(" ");
-        text += &format!("  {link}:ag1: all_gather {} group={group} axis=h order=[{order}] → y : {{h:{written}{}}} f64{marks}  after({})\n  return y\n", last.0, name(&rest), last.1);
+        text += &format!("  {link}:ag1: all_gather {} group={named} axis=h order=[{order}] → y : {{h:{written}{}}} f64{marks}  after({})\n  return y\n", last.0, name(&rest), last.1);
         let s = System::parse("gather", &text).unwrap_or_else(|e| panic!("{e}\n{text}"));
         let found = rules(&s.verify().unwrap().violations);
         assert_eq!(found, if right { BTreeSet::new() } else { BTreeSet::from(["AG5".to_string()]) }, "{text}");

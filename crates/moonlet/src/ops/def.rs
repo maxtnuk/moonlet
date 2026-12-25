@@ -118,7 +118,7 @@ impl AttrKind {
             Attr::Flatten { .. } => AttrKind::Flatten,
             Attr::Cut { .. } => AttrKind::Cut,
             Attr::Join { .. } => AttrKind::Join,
-            Attr::Group(ReduceGroup::Level(_)) if self == AttrKind::Level => AttrKind::Level,
+            Attr::Group(ReduceGroup::Level { .. }) if self == AttrKind::Level => AttrKind::Level,
             Attr::Group(_) => AttrKind::LevelOrStage,
             Attr::Order(_) => AttrKind::Order,
             Attr::ReduceOp(_) => AttrKind::ReduceOp,

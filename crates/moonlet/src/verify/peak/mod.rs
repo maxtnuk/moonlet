@@ -118,7 +118,7 @@ impl Peak {
     }
 
     fn finding(&self, detail: String) -> SystemFinding {
-        SystemFinding { rule: Rule::ME4, line: self.line, at: Some(self.at.clone()), detail }
+        SystemFinding { rule: Rule::ME4, line: self.line, at: Some(self.at.clone()), detail, help: None }
     }
 
     /// For messages.

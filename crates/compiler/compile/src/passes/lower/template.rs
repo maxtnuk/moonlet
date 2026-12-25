@@ -175,7 +175,7 @@ impl Draft<'_> {
     fn reduce(&mut self, v: ValueId, partial: &[DigitId]) -> Result<(), LowerError> {
         let value = &self.body.values[v];
         let mut shape = Shape { partial: partial.to_vec(), ..value.shape.clone() };
-        let all = Reduction::all(self.plan, &self.ir.links.reduction(self.plan, partial)?);
+        let all = Reduction::all(self.plan, partial, &self.ir.links.reduction(self.plan, partial)?);
         let last = all.len();
         let (mut stages, mut first) = (0, 0);
         for (k, r) in all.into_iter().enumerate() {
@@ -193,7 +193,7 @@ impl Draft<'_> {
             let makes = (value.named(suffix.as_deref()), self.plan.shape_type(&shape));
             let devices = match &r.group {
                 ReduceGroup::Stage { sets, .. } => sets.iter().map(Vec::len).max().unwrap_or(1),
-                ReduceGroup::Level(_) => self.plan.pieces(partial.iter().filter(|d| self.plan.digits[**d].level == r.level)),
+                ReduceGroup::Level { .. } => self.plan.pieces(partial.iter().filter(|d| self.plan.digits[**d].level == r.level)),
             };
             let attrs = vec![Attr::Group(r.group), Attr::ReduceOp(ReduceOp::Sum), Attr::ReduceOrder(ReduceOrder::up(devices))];
             let op = self.op(v, "all_reduce", attrs)?;
@@ -229,7 +229,7 @@ impl Draft<'_> {
             if let Some(to) = how.again(*level, *a) {
                 shape.axes.iter_mut().filter(|x| x.axis == to).for_each(|x| x.digits.extend(&digits));
             }
-            let (group, axis, order) = (Attr::Group(ReduceGroup::Level(plan.levels[*level].name.clone())), |a: AxisId| Attr::Axis(plan.axes[a].name.clone()), Attr::Order((0..devices).collect()));
+            let (group, axis, order) = (Attr::Group(plan.reduce_group(*level, &digits)), |a: AxisId| Attr::Axis(plan.axes[a].name.clone()), Attr::Order((0..devices).collect()));
             let (series, name_of, between, attrs) = match how.again(*level, *a) {
                 Some(to) => (Series::Exchange, "all_to_all", "x", vec![group, axis(*a), axis(to), order]),
                 None => (Series::Gather, "all_gather", "g", vec![group, axis(*a), order]),
@@ -279,12 +279,12 @@ impl Draft<'_> {
 
 impl<'a> Reduction<'a> {
     /// One for each level, or for each stage of a level.
-    fn all(plan: &Plan, order: &[(LevelId, &'a [Stage])]) -> Vec<Reduction<'a>> {
+    fn all(plan: &Plan, partial: &[DigitId], order: &[(LevelId, &'a [Stage])]) -> Vec<Reduction<'a>> {
         let mut all = vec![];
         for (l, stages) in order {
             let level = plan.levels[*l].name.clone();
             if stages.is_empty() {
-                all.push(Reduction { level: *l, link: None, group: ReduceGroup::Level(level), starts: true, ends: true });
+                all.push(Reduction { level: *l, link: None, group: plan.reduce_group(*l, partial), starts: true, ends: true });
                 continue;
             }
             for (n, s) in stages.iter().enumerate() {
@@ -329,12 +329,13 @@ mod tests {
     fn stages_and_levels() {
         let p = two_levels();
         let stage = |link: &str| Stage { link: Name::new(link).unwrap(), bw: "1".parse().unwrap(), groups: vec![vec![0, 1]] };
+        let digits: Vec<DigitId> = p.digits.ids().collect();
         let stages = [stage("fast"), stage("middle"), stage("slow")];
-        let all = Reduction::all(&p, &[(LevelId::new(1), &stages), (LevelId::new(0), &[])]);
+        let all = Reduction::all(&p, &digits, &[(LevelId::new(1), &stages), (LevelId::new(0), &[])]);
         let of: Vec<_> = all.iter().map(|r| (r.level.index(), r.link.map(|l| l.as_str()), r.starts, r.ends)).collect();
         assert_eq!(of, [(1, Some("fast"), true, false), (1, Some("middle"), false, false), (1, Some("slow"), false, true), (0, None, true, true)]);
-        assert_eq!(all[3].group, ReduceGroup::Level(Name::new("node").unwrap()));
-        assert!(Reduction::all(&p, &[]).is_empty());
+        assert_eq!(all[3].group, ReduceGroup::Level { level: Name::new("node").unwrap(), parts: vec![] });
+        assert!(Reduction::all(&p, &digits, &[]).is_empty());
     }
 
     #[test_case(1, 4, &[0]; "the chips of a node")]

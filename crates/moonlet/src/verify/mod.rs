@@ -31,7 +31,7 @@ use crate::sections::{Devices, SystemFile};
 use crate::program::parts::{Part, Parts};
 use crate::system::{Placed, Program, System};
 use crate::topology::Topology;
-use crate::types::{Axis, BinaryName, Digit, Instr, InstrId, InstrRef, MarkKind, Name, Placement, Size, Type, ValueName};
+use crate::types::{Axis, BinaryName, Digit, Instr, InstrId, InstrRef, MarkKind, Name, Placement, ReduceGroup, Size, Type, ValueName};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::rc::Rc;
@@ -45,8 +45,10 @@ pub struct SystemFinding {
     pub line: usize,
     /// `None` for `compute`, `program`, `split`, `return` and `yield` lines.
     pub at: Option<InstrRef>,
-    /// What should be different, and how.
+    /// What is wrong.
     pub detail: String,
+    /// What to write instead. `None` if that cannot be said for sure.
+    pub help: Option<String>,
 }
 
 impl fmt::Display for SystemFinding {
@@ -55,7 +57,8 @@ impl fmt::Display for SystemFinding {
         if let Some(at) = &self.at {
             write!(f, "{at} ")?;
         }
-        write!(f, "(line {}): {}", self.line, self.detail)
+        write!(f, "(line {}): {}", self.line, self.detail)?;
+        self.help.iter().try_for_each(|h| write!(f, "\n    help: {h}"))
     }
 }
 
@@ -146,7 +149,7 @@ impl Parts<'_> {
             (_, Some((k, _))) => (titles[k + 1] - 2, "return in several programs is not supported yet".to_string()),
             _ => return None,
         };
-        Some(SystemFinding { rule: Rule::RT3, line, at: None, detail })
+        Some(SystemFinding { rule: Rule::RT3, line, at: None, detail, help: None })
     }
 }
 
@@ -250,7 +253,7 @@ impl<'a> Checker<'a> {
     }
 
     fn finding(&self, i: usize, rule: Rule, detail: String) -> SystemFinding {
-        SystemFinding { rule, line: self.lines[i], at: Some(self.at(i)), detail }
+        SystemFinding { rule, line: self.lines[i], at: Some(self.at(i)), detail, help: None }
     }
 
     fn bad(&mut self, i: usize, rule: Rule, detail: String) {
@@ -263,9 +266,15 @@ impl<'a> Checker<'a> {
         self.report.violations.push(f);
     }
 
+    /// Also says what to write instead.
+    fn bad_with(&mut self, i: usize, rule: Rule, detail: String, help: String) {
+        let f = SystemFinding { help: Some(help), ..self.finding(i, rule, detail) };
+        self.report.violations.push(f);
+    }
+
     /// For a `split` or `return` line.
     fn bad_line(&mut self, line: usize, rule: Rule, detail: String) {
-        self.report.violations.push(SystemFinding { rule, line, at: None, detail });
+        self.report.violations.push(SystemFinding { rule, line, at: None, detail, help: None });
     }
 
     fn note(&mut self, i: usize, rule: Rule, detail: String) {
@@ -436,9 +445,13 @@ impl<'a> Checker<'a> {
                 levels.insert(at, &d.level);
             }
         }
+        let group = |l: &Name| {
+            let here: Vec<Digit> = partial.iter().filter(|d| d.level == *l).cloned().collect();
+            ReduceGroup::over(l, &here, self.levels.level(l).map_or(0, |l| l.parts.len()))
+        };
         let order = |l: &Name| self.levels.product(partial.iter().filter(|d| d.level == *l)).map_or_else(ReduceOrder::any, ReduceOrder::up);
-        let more: String = levels[1..].iter().map(|l| format!(", then one with group={l} and order={}", order(l))).collect();
-        format!("all_reduce {v} group={} op=sum order={}{more}", levels[0], order(levels[0]))
+        let more: String = levels[1..].iter().map(|l| format!(", then one with group={} and order={}", group(l), order(l))).collect();
+        format!("all_reduce {v} group={} op=sum order={}{more}", group(levels[0]), order(levels[0]))
     }
 }
 

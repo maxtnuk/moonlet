@@ -35,6 +35,7 @@ const LINES: &[&str] = &[
     "e11: rename Kc2[ctx, kv, hd] {ctx → t:ctx ≤ slot[tok]} → k : {t:8, kv:8, hd:4} f64 ^  after(chip:e10)",
     "e2: rmsnorm_apply w[hidden/chip], n.ss[] over=hidden eps=1e-5 → n : {hidden:4/chip} f64  after(chip:ld1, nvswitch:ar1)",
     "ar1: all_reduce n.ss.p group=chip op=sum order=[0 1] → n.ss : {} f64 ^  after(chip:e1)",
+    "ar1: all_reduce y.p group=chip.a·chip.c op=sum order=[0 1 2 3] → y : {tok:8} f64 +node ^chip.a ^chip.b ^chip.c  after(chip:m1)",
 ];
 
 #[test]

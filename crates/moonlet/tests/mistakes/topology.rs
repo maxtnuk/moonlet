@@ -51,6 +51,8 @@ use test_case::test_case;
     everywhere("head:2/", "head:4/"),
     everywhere("hd:4/", "hd:2/"),
 ]; "a device has cells that are not next to each other")]
+// the same devices work together
+#[test_case("ops-kv-g", "L12", &[change("nvswitch:ar1", "group=chip ", "group=chip.a ")]; "a sum over both digits names one")]
 fn does_not_fit(base: &str, rule: &str, edits: &[Edit]) {
     broken(base, edits).does_not_fit_the_topology(rule);
 }

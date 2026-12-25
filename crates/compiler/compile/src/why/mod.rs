@@ -29,7 +29,7 @@ pub use origin::Origin;
 use moonlet::error::UnrollError;
 use moonlet::ops::Kind;
 use moonlet::verify::{Levels, State};
-use moonlet::{Axis, Digit, Hop, Layer, Name, Placed, SystemFile, Type, ValueName};
+use moonlet::{Axis, Digit, Hop, Layer, Name, Placed, ReduceGroup, SystemFile, Type, ValueName};
 use moonlet_utils::text::{listed, some, wrap};
 use trace::{held, undone, At, End, Held, Lines, Made, Needed, Start, Way};
 use written::Written;
@@ -198,7 +198,8 @@ impl<'a> Question<'a> {
         let op = &p.instr.op;
         let sets = op.stage().map(|(_, sets)| sets.iter().map(|s| format!("{{{}}}", s.iter().map(usize::to_string).collect::<Vec<_>>().join(" "))).collect::<Vec<_>>());
         let groups = sets.map_or(String::new(), |s| format!(" in the groups {}", s.join(" ")));
-        let who = op.level().map_or(String::new(), |l| format!("among {l}{groups}, "));
+        let named = op.group().map(ReduceGroup::digits).unwrap_or_default().iter().map(Digit::to_string).collect::<Vec<_>>().join(" and ");
+        let who = if named.is_empty() { named } else { format!("among {named}{groups}, ") };
         let mut loops: Vec<String> = self.lines.around(self.at).map(|(k, r)| format!("{} ({} = 0..{})", self.lines.all[k].placed.instr.id, r.name, r.count - 1)).collect();
         loops.reverse();
         let every = if loops.is_empty() { String::new() } else { format!(", in every round of {}", loops.join(" and ")) };
