@@ -27,7 +27,9 @@ def save(path: Path, t: torch.Tensor) -> None:
     # the comma makes a tuple of one size
     head = f"{{'descr': '{kind}', 'fortran_order': False, 'shape': ({''.join(f'{n}, ' for n in t.shape)}), }}".encode()
     head += b" " * (63 - (10 + len(head)) % 64) + b"\n"
-    cells = ctypes.string_at(torch._C.TensorBase.data_ptr(t), t.nbytes) if t.numel() else b""
+    # with `torch.set_default_device` this would call the method of `torch.Tensor`, which a log writes down as the program's
+    with torch._C.DisableTorchFunction():
+        cells = ctypes.string_at(torch._C.TensorBase.data_ptr(t), t.nbytes) if t.numel() else b""
     path.write_bytes(b"\x93NUMPY\x01\x00" + len(head).to_bytes(2, "little") + head + cells)
 
 
