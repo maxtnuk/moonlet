@@ -9,6 +9,7 @@ use crate::log::{Arg, Call, Tensor};
 use crate::piece::{Piece, Unreduced};
 use crate::replay::Node;
 use crate::run::{Begun, Run, Started, State};
+use crate::run::steps::Wide;
 use crate::run::uneven::Alike;
 use crate::system::{Exchange, Moves, Program};
 use crate::system::chains::Reader;
@@ -318,6 +319,9 @@ impl<'a> Run<'a> {
             }
         }
         if let Some(text) = text {
+            if let Some((k, _)) = line.filter(|(_, x)| !group(x)) {
+                self.wide.push(Wide { exchange: *k, ranks: sorted(&ranks), text: text.clone() });
+            }
             ranks.iter().zip(places).for_each(|(r, place)| self.say_of_value(later.is_none() && !padded && !self.guessed, *r, place, text.clone()));
         }
     }

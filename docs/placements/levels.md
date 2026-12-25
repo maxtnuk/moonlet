@@ -39,6 +39,16 @@ What crosses a link follows from the axis on its level. A level that you do not 
 
 `{"board,core": "ffn"}` divides one axis over both levels: each of the four cores has a quarter.
 
+## A program with one step
+
+With one axis over several levels, the plan adds up and gathers in one step for each level. A PyTorch program that calls `dist.all_reduce(y)` over all ranks does something else, so [`plan.follow`](../pytorch/answers.md) says `different`:
+
+```text,wrap
+nvswitch:ar1 is over the ranks [0, 1, 2, 3], and over [0, 1] in the plan. The plan does this in 2 steps, and the run in one over 4 ranks. To compare them, write these ranks as one level of the topology
+```
+
+With `Topology("chip").group("node", 4, "nvswitch")`, the plan has one step too. The last two sentences are only there if one level gives every rank the same pieces, and if the run has no exchange over a part of these ranks.
+
 ## As many as you want
 
 Each level of devices can have its entry in the placement. This is a larger model, with a `batch` and two layers, on 2, 4 and 8 chips:
