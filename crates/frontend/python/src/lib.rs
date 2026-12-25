@@ -12,6 +12,7 @@ mod pages;
 mod problems;
 mod programs;
 mod running;
+mod summary;
 
 use pyo3::prelude::*;
 
@@ -37,4 +38,6 @@ mod _native {
     use crate::programs::{canonical, compile, fit, flatten, topology};
     #[pymodule_export]
     use crate::running::{Running, device};
+    #[pymodule_export]
+    use crate::summary::{steps, summary};
 }

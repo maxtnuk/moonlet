@@ -53,6 +53,27 @@ pub fn some(all: impl IntoIterator<Item = String>, n: usize) -> Vec<String> {
     all
 }
 
+/// `0-3 6 8 9`. The numbers are in order.
+pub fn ranges(all: &[usize]) -> String {
+    spans(all).into_iter().map(|(a, b)| match b - a {
+        0 => a.to_string(),
+        1 => format!("{a} {b}"),
+        _ => format!("{a}-{b}"),
+    }).collect::<Vec<_>>().join(" ")
+}
+
+/// The first and the last of numbers that follow one another.
+pub fn spans(all: &[usize]) -> Vec<(usize, usize)> {
+    let mut out: Vec<(usize, usize)> = vec![];
+    for &x in all {
+        match out.last_mut() {
+            Some((_, last)) if *last + 1 == x => *last = x,
+            _ => out.push((x, x)),
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -85,5 +106,12 @@ mod tests {
     #[test_case(16 << 30 => "16 GiB"; "the largest unit")]
     fn bytes(n: u64) -> String {
         size(n)
+    }
+
+    #[test_case(&[] => ""; "none")]
+    #[test_case(&[4] => "4"; "one")]
+    #[test_case(&[0, 1, 4, 5, 6, 9] => "0 1 4-6 9"; "two are not a range")]
+    fn numbers(all: &[usize]) -> String {
+        ranges(all)
     }
 }

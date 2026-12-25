@@ -214,6 +214,7 @@ dependencies = [
  "moonlet-runtime",
  "moonlet-same",
  "moonlet-split",
+ "moonlet-utils",
  "moonlet-view",
  "pyo3",
 ]

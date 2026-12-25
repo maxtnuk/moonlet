@@ -138,6 +138,12 @@ def page(plans: list[tuple[str, str, str | None]], speeds: tuple[str, Constants]
 def run_page(folder: str) -> str:
     """The page of the logs of a run."""
 
+def summary(plan: str, names: list[tuple[str, str]]) -> str:
+    """What `print` says of a plan. `names` is as for `Running`."""
+
+def steps(plan: str) -> str:
+    """`2 chips, 4 steps`, or as much of it as is known."""
+
 def topology(text: str) -> tuple[list[str], bool, Problem | None]:
     """The device and the levels, from the inside out, and whether it has `element` or `edge` lines; and what is wrong with it. If
     it has only a device, the list is empty and nothing is wrong."""
