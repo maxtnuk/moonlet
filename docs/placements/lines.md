@@ -14,7 +14,7 @@ In a file, the lines stand after `place mlp on G:`:
 |---|---|
 | `chip: ffn` | Every chip of a node has a piece of `ffn`, in all values that have this axis. |
 | `node,chip: ffn` | One piece for each chip of all nodes. The outer level comes first, and counts most: node 0 has the first half. |
-| `chip: (kv · g)` | The chips are divided among two axes. `kv` gets the outer part, and as many pieces as it has entries; `g` gets the devices that are left. |
+| `chip: (kv · g)` | The chips are divided among two axes. `kv` gets the outer part, and as many pieces as it has entries; `g` gets the devices that are left. The two parts cannot be equally large, as for 4 = 2 × 2: write [two levels](levels.md) of 2, and a sum over both is then added in two steps. |
 | `chip: (hidden:2 · ffn)` | The same, with a number of pieces. |
 | `chip: layers.up.ffn, head.vocab` | Only these inputs are divided. |
 | `node: layer` | `layer` is an axis of `repeat`: each node computes a block of layers. The blocks differ by at most one layer. |

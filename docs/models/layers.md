@@ -29,7 +29,41 @@ model = build(net, {"tok": 8, "hidden": 4, "ffn": 16, "layer": 3})
 
 `Stack[layer, Mlp[…]]` is one `Mlp` for each `layer`. The body of the loop has to be one call, with what goes from layer to layer first. A name can be used again: `x = …` makes a new value, and the old one is out of reach. `p.layers[:4]` are the first four layers.
 
-Functions call each other as usual, also from other files, and with other axes than they were written with: the axes of the weights and shapes decide, and if they leave a choice, equal names do.
+## Helper functions
+
+Functions call each other as usual, also from other files. These three take values with different axes:
+
+```python
+# for each number, whatever the axes are
+def damped(x: {...}) -> {...}:
+    return x * exp(-x)
+
+
+# along the axis that is called hd in the value too
+def unit[hd](x: {hd, ...}) -> {hd, ...}:
+    return x / sqrt(sum(x * x, over=hd))
+
+
+# along the axis that is left besides tok, whatever its name is
+def share[tok, a](x: {tok, a}) -> {tok, a}:
+    return x / sum(x, over=a)
+```
+
+- **Every value has a shape in the head,** also if the function names no axis: `{...}`. Without one it is taken for a [setting](#settings), and a loop over layers says that the function "has to get it first and return it".
+- **With `...`, an axis is found by its name.** `unit` refuses `{tok, wide}`, and `share` takes it, because only one axis is left. A weight that has the axis decides too: `w: {hd}`.
+- **A function returns no new axes,** only those of its inputs. So make them before the call:
+
+```python
+def layer[tok, wide, head, hd](x: {tok, wide}, y: {tok, head}) -> {tok, head, hd}:
+    # head and hd are new, so they are made here: a function cannot return new axes
+    h = unflatten(share(damped(x)), wide, to=(head, hd), sizes=(2, ...))
+    return unit(h) * share(y)
+```
+
+```console
+$ python crates/frontend/python/examples/helper_functions.py
+(4, 2, 4) True
+```
 
 ## Settings
 
@@ -89,8 +123,8 @@ The axis can also be [that of the tokens](tokens.md).
 | `f(x : {h}, w : {layer:4, h})` | `w.npy`, with all layers |
 | `f(x : {h}, p : W over layer)`, and `W` has `w : {h}` | `p_w@0.npy` to `p_w@3.npy`, one for each layer |
 
-A device reads only its own layers from `w.npy`. The file always has all of them, also if the model repeats only `layer[0..2]`. The second row then needs only `p_w@0.npy` to `p_w@2.npy`. With layers in layers, the outer layer is the number after `@`: `p_w_l1@0.npy` is layer 1 inside of layer 0.
+`w.npy` always has all layers, also if the model repeats only some. With layers in layers, the outer layer is the number after `@`: `p_w_l1@0.npy` is layer 1 inside of layer 0.
 
 ## In a plan
 
-If the layers are all of an axis and one value goes through, they stay a function in the text of a plan. Otherwise they are written out one by one, and each line ends with its layer: `# layer=3`. A `repeat` in a function that is itself repeated is always written out. With `Options::loops`, which `moonlet compile --loops` sets, more layers stay a function: those that give several values, or read entries of an input or of a value that is computed. The plan then has a line like `last, all = repeat step over tok (S ; k_mul, v)`.
+If the layers are all of an axis and one value goes through, they stay a function in the text of a plan. Otherwise, and in a function that is itself repeated, they are written out one by one, and each line ends with its layer: `# layer=3`. With `Options::loops`, which `moonlet compile --loops` sets, more layers stay a function: those that give several values, or read entries of an input or of a value that is computed. The plan then has a line like `last, all = repeat step over tok (S ; k_mul, v)`.
