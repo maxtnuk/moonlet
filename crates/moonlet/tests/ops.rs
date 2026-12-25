@@ -84,7 +84,7 @@ fn a_file_brings_its_own_instructions() {
     );
     assert_eq!(
         broken(&[SORT], "{tok:8/chip, hidden:6} f64", "sort x[tok/chip, hidden] over=hidden → y : {tok:8, hidden:6} f64 ^"),
-        ["OP2  chip:s1 (line 9): sort: the output must be {tok:8/chip, hidden:6} f64, found {tok:8, hidden:6} f64 ^"]
+        ["OP2  chip:s1 (line 9): sort of these inputs gives {tok:8/chip, hidden:6} f64, but the line says {tok:8, hidden:6} f64 ^\n    help: write y : {tok:8/chip, hidden:6} f64"]
     );
 }
 
@@ -131,7 +131,7 @@ fn several_results() {
     // each result is checked
     assert_eq!(
         with("{tok:8/chip, expert:6} f64", "y : {tok:8/chip, best:2} f64, i : {tok:8, best:2} f64 ^"),
-        ["OP2  chip:s1 (line 9): top_k: the result i must be {tok:8/chip, best:2} f64, found {tok:8, best:2} f64 ^"]
+        ["OP2  chip:s1 (line 9): top_k of these inputs gives {tok:8/chip, best:2} f64 for i, but the line says {tok:8, best:2} f64 ^\n    help: write i : {tok:8/chip, best:2} f64"]
     );
     assert!(with("{tok:8, expert:6} f64 ^", "y : {tok:8, best:2} f64 ^, y : {tok:8, best:2} f64 ^")[0].contains("must have different names"));
     assert!(with("{tok:8, expert:1} f64 ^", "y : {tok:8, best:2} f64 ^, i : {tok:8, best:2} f64 ^")[0].contains("best:2 must not be longer than expert:1"));
@@ -144,14 +144,14 @@ fn axes_that_are_summed_away_leave_partial_sums() {
     let total = "op total x{*, over} → {*} sum over";
     assert!(broken(&[total], "{tok:8/chip, hidden:6} f64", "total x[tok/chip, hidden] over=hidden → y : {tok:8/chip} f64").is_empty());
     let e = broken(&[total], "{tok:8, hidden:6/chip} f64", "total x[tok, hidden/chip] over=hidden → y : {tok:8} f64 ^");
-    assert_eq!(e, ["OP2  chip:s1 (line 9): total: the output must be {tok:8} f64 +chip, found {tok:8} f64 ^"]);
+    assert_eq!(e, ["OP2  chip:s1 (line 9): total of these inputs gives {tok:8} f64 +chip, but the line says {tok:8} f64 ^\n    help: write y : {tok:8} f64 +chip"]);
 }
 
 /// A convolution, of which no program knows more than the line in the example. Each case divides another axis.
 #[test_case("batch:4/chip, ch:4, row:8, col:8", "ch:4, kind:6, up:3, left:3", "batch:4/chip, y:6, z:6, kind:6} f64", None; "each device has some of the images")]
 #[test_case("batch:4, ch:4, row:8, col:8", "ch:4, kind:6/chip, up:3, left:3", "batch:4, y:6, z:6, kind:6/chip} f64", None; "each device has some of the filters")]
 #[test_case("batch:4, ch:4/chip, row:8, col:8", "ch:4/chip, kind:6, up:3, left:3", "batch:4, y:6, z:6, kind:6} f64 +chip", None; "each device sums up some of the channels")]
-#[test_case("batch:4, ch:4/chip, row:8, col:8", "ch:4/chip, kind:6, up:3, left:3", "batch:4, y:6, z:6, kind:6} f64 ^", Some("OP2  chip:c1 (line 10): conv: the output must be {batch:4, y:6, z:6, kind:6} f64 +chip, found"); "without a partial sum")]
+#[test_case("batch:4, ch:4/chip, row:8, col:8", "ch:4/chip, kind:6, up:3, left:3", "batch:4, y:6, z:6, kind:6} f64 ^", Some("OP2  chip:c1 (line 10): conv of these inputs gives {batch:4, y:6, z:6, kind:6} f64 +chip, but the line says"); "without a partial sum")]
 #[test_case("batch:4, ch:4, row:8/chip, col:8", "ch:4, kind:6, up:3, left:3", "batch:4, y:6, z:6, kind:6} f64 ^", Some("OP1  chip:c1 (line 10): conv: axis row must exist and be neither split nor padded: {batch:4, ch:4, row:8/chip, col:8} f64"); "cells need their neighbours")]
 fn a_convolution(x: &str, f: &str, out: &str, wrong: Option<&str>) {
     let example = include_str!("../../../examples/conv-2-chips.system.moonlet");

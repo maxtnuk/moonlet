@@ -55,7 +55,7 @@ fn the_order_is_that_of_the_whole_file() {
     let mv = t.lines().find(|l| l.contains("move v")).unwrap();
     let first = t.replace(&format!("{mv}\n"), "").replace("program a on cpu[0]\n", &format!("program a on cpu[0]\n{mv}\n"));
     let e = SystemFile::parse("x", &first).unwrap_err();
-    assert!(e.line == 8 && e.reason.to_string().contains("canonical order has"), "{e}");
+    assert!(e.line == 8 && e.reason.to_string().contains("has to stand here in the canonical order"), "{e}");
 }
 
 /// What the older reader accepts is still the same type, and it refuses the rest.

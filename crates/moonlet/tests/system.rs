@@ -135,7 +135,7 @@ fn reading_wants_the_canonical_order() {
     let mut l: Vec<_> = HIDDEN_CHIP.lines().collect();
     l.swap(7, 8);
     let e = System::parse("x", &(l.join("\n") + "\n")).unwrap_err();
-    assert_eq!((e.line, e.reason.to_string().as_str()), (8, "canonical order has chip:m1 here (SPEC 1.2)"));
+    assert_eq!((e.line, e.reason.to_string().as_str()), (8, "chip:m1 (line 9) has to stand here in the canonical order (SPEC 1.2)\n    help: move line 9 here"));
 }
 
 // ---------------- split · return ----------------
@@ -203,7 +203,7 @@ fn return_must_be_made() {
     let r = run("return z");
     let f = &r.violations[0];
     assert_eq!((r.violations.len(), f.rule, f.line, &f.at), (1, Rule::RT3, 10, &None));
-    assert_eq!(f.to_string(), "RT3  (line 10): some instruction must make the returned value z");
+    assert_eq!(f.to_string(), "RT3  (line 10): no instruction makes z, which is returned");
     // returns the partial sum and drops y
     let r = run("return y.p");
     let f = &r.violations[0];
@@ -216,7 +216,7 @@ fn findings_point_into_the_file() {
     let t = HIDDEN_CHIP.replace("+chip  after", "^  after");
     let r = System::parse("x", &t).unwrap().verify().unwrap();
     let f = r.violations.iter().find(|f| f.rule == Rule::OP2).unwrap();
-    assert_eq!(f.to_string(), "OP2  chip:m1 (line 8): matmul: the output must be {tok:8, ffn:16} f64 +chip, found {tok:8, ffn:16} f64 ^");
+    assert_eq!(f.to_string(), "OP2  chip:m1 (line 8): matmul of these inputs gives {tok:8, ffn:16} f64 +chip, but the line says {tok:8, ffn:16} f64 ^\n    help: write y.p : {tok:8, ffn:16} f64 +chip");
     assert!(t.lines().nth(7).unwrap().starts_with("  chip:m1: "));
 }
 

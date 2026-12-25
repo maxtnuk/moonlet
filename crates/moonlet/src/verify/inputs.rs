@@ -1,3 +1,4 @@
+use super::sizes::Sizes;
 use super::{join, Checker, Rule, State};
 use crate::ops::Kind;
 use crate::program::inputs::Loaded;
@@ -12,7 +13,9 @@ impl<'a> Checker<'a> {
         let Kind::Load { source, file, .. } = ins.op.kind() else { return };
         // several entries of one input are several values
         if file.is_empty() && *source != ins.out.name {
-            self.bad(i, Rule::LD1, format!("the output must have the name of the input, {source}, found {}", ins.out.name));
+            let detail = format!("the output has another name than the input: {}, and not {source}", ins.out.name);
+            let also = if self.readers.contains_key(&ins.out.name) { format!(", and {source} in the lines that read {}", ins.out.name) } else { String::new() };
+            self.bad_with(i, Rule::LD1, detail, format!("write → {source}{also}"));
         }
         self.entries(i, file, got);
         let padded = got.axes.iter().any(|a| a.size.is_padded());
@@ -51,12 +54,12 @@ impl<'a> Checker<'a> {
     }
 
     /// LD5, and N2 for the axes that only a `load` names.
-    pub(super) fn inputs(&mut self, sizes: &mut HashMap<&'a Name, (Size, String)>, inputs: &mut HashMap<&'a ValueName, (String, String)>) {
+    pub(super) fn inputs(&mut self, sizes: &mut Sizes<'a>, inputs: &mut HashMap<&'a ValueName, (String, String)>) {
         for (i, p) in self.all.clone().into_iter().enumerate() {
             let (Kind::Load { source, file, .. }, Some(Loaded { ty, .. })) = (p.instr.op.kind(), p.instr.loaded()) else { continue };
             for a in file {
                 if let FileAxis::One { name, size, .. } = a {
-                    self.size(i, name, Size::Exact(*size), sizes);
+                    sizes.say(name, Size::Exact(*size), false, self.says(i));
                 }
             }
             // the rounds of two loops with one name can read different inputs, and LD1 says it if the name of an input is wrong
@@ -108,11 +111,11 @@ mod tests {
     #[test_case(FIRST, "w[layer:4=1, h] ← ext → w@1 : {h:4/chip} f32 ^node" => ""; "divided in another way")]
     #[test_case(FIRST, "w ← ext → w : {layer:4, h:4} f32 ^" => ""; "one reads it whole")]
     #[test_case(FIRST, "v[layer:4=1, h] ← ext → v@1 : {h:4} f64 ^" => ""; "another input")]
-    #[test_case(FIRST, "w[layer:5=1, h] ← ext → w@1 : {h:4} f32 ^" => "N2 the actual size of axis layer must be as in chip:ld1, 4, found 5; LD5 the whole input w must be as in chip:ld1, {layer:4, h:4} f32, found {layer:5, h:4} f32"; "another size")]
+    #[test_case(FIRST, "w[layer:5=1, h] ← ext → w@1 : {h:4} f32 ^" => "N2 layer has the size 5 here, but 4 in chip:ld1 (line 7); LD5 the whole input w must be as in chip:ld1, {layer:4, h:4} f32, found {layer:5, h:4} f32"; "another size")]
     #[test_case(FIRST, "w ← ext → w : {h:4, layer:4} f32 ^" => "LD5 the whole input w must be as in chip:ld1, {layer:4, h:4} f32, found {h:4, layer:4} f32"; "another order")]
     #[test_case(FIRST, "w[h, layer:4=1] ← ext → w@1 : {h:4} f32 ^" => "LD5 the whole input w must be as in chip:ld1, {layer:4, h:4} f32, found {h:4, layer:4} f32"; "another order of entries")]
     #[test_case(FIRST, "w[layer:4=1, h] ← ext → w@1 : {h:4} f64 ^" => "LD5 the whole input w must be as in chip:ld1, {layer:4, h:4} f32, found {layer:4, h:4} f64"; "another element type")]
-    #[test_case(FIRST, "v ← ext → v : {layer:5} f32 ^" => "N2 the actual size of axis layer must be as in chip:ld1, 4, found 5"; "the size of an axis in another value")]
+    #[test_case(FIRST, "v ← ext → v : {layer:5} f32 ^" => "N2 layer has the size 5 here, but 4 in chip:ld1 (line 7)"; "the size of an axis in another value")]
     fn two_lines(first: &str, second: &str) -> String {
         let made = |load: &str| load.split(" → ").nth(1).unwrap().split(' ').next().unwrap().to_string();
         wrong(&format!("  chip:ld1: load {first}\n  chip:ld2: load {second}"), &format!("{}, {}", made(first), made(second)))

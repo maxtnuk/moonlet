@@ -34,10 +34,10 @@ const AFTER: &str = "product : {tok:256, o:512} f32 ^";
 // ---------------- what becomes of a yielded value ----------------
 #[test_case("joined", "LP3", &[("x[tok/i,", "x[tok,"), (PIECE, "product.i : {tok:256, o:512} f32 +core")], "only the last one would remain"; "every round makes the whole")]
 #[test_case("summed", "LP3", &[("+core +i", "+core")], "only the last one would remain"; "a sum over the rounds is forgotten")]
-#[test_case("joined", "LP3", &[(WHOLE, "product.p : {tok:256, o:512} f32 ^")], "must be {tok:256, o:512} f32 +core, which is what the rounds of i make"; "a loop does not reduce over devices")]
-#[test_case("joined", "LP3", &[(WHOLE, "product.p : {tok:128, o:512} f32 +core")], "which is what the rounds of i make"; "the result is shorter than its pieces")]
-#[test_case("summed", "LP3", &[(WHOLE, "product.p : {tok:256, o:512} f64 +core")], "found {tok:256, o:512} f64 +core"; "the result has another element type")]
-#[test_case("joined", "LP3", &[("o:512} f32\n", "o:510▹512} f32\n"), (PIECE, "product.i : {tok:256/i, o:510▹512} f32 +core"), (WHOLE, "product.p : {tok:256, o:509▹512} f32 +core")], "which is what the rounds of i make"; "the result has other padding")]
+#[test_case("joined", "LP3", &[(WHOLE, "product.p : {tok:256, o:512} f32 ^")], "the rounds of i make {tok:256, o:512} f32 +core"; "a loop does not reduce over devices")]
+#[test_case("joined", "LP3", &[(WHOLE, "product.p : {tok:128, o:512} f32 +core")], "the rounds of i make"; "the result is shorter than its pieces")]
+#[test_case("summed", "LP3", &[(WHOLE, "product.p : {tok:256, o:512} f64 +core")], "but the loop says product.p : {tok:256, o:512} f64 +core"; "the result has another element type")]
+#[test_case("joined", "LP3", &[("o:512} f32\n", "o:510▹512} f32\n"), (PIECE, "product.i : {tok:256/i, o:510▹512} f32 +core"), (WHOLE, "product.p : {tok:256, o:509▹512} f32 +core")], "the rounds of i make"; "the result has other padding")]
 #[test_case("nested", "LP3", &[("matmul x[tok/(core·i)", "matmul x[tok/(i·core)"), ("product.j : {tok:256/(core·i)", "product.j : {tok:256/(i·core)"), ("twice.i : {tok:256/(core·i)", "twice.i : {tok:256/(i·core)")], "/i must be the last digit"; "the pieces of a round are not next to each other")]
 #[test_case("joined", "LP3", &[("noc bw=64\n", "noc bw=64\n  memory dram of chip  dram size=16GiB\n  memory scratch of core  scratchpad size=1MiB  from dram bw=32\n"), (WHOLE, "product.p : {tok:256, o:512} f32 +core in scratch")], "must be in the memory of product.i"; "the result is in another memory")]
 #[test_case("joined", "LP3", &[("loop i:4", "loop i:1..4")], "must begin at 0"; "some of the pieces")]
@@ -54,7 +54,7 @@ const AFTER: &str = "product : {tok:256, o:512} f32 ^";
 #[test_case("scan", "LP7", &[("    chip:e1: mul x[t/i, h]", "    chip:ld3: load x@i ← ext → x@i : {t:8/i, h:4} f32 ^chip\n    chip:e1: mul x@i[t/i, h]"), ("y.i : {t:8/i, h:4} f32 ^chip", "y.i : {t:8/i, h:4} f32 ^chip  after(chip:ld3)")], "another piece of x@i"; "only a piece of another input is loaded in every round")]
 #[test_case("scan", "LP7", &[("mul x[t/i, h], s[h]", "silu x[t/i, h]"), ("y.i : {t:8/i, h:4} f32 ^chip\n", "z.i : {t:8/i, h:4} f32 ^chip\n    nvlink:sc1: scatter z.i group=chip root=0 axis=h order=[0 1] → c : {t:8, h:4/chip} f32  after(chip:e1)\n    chip:e5: silu c[t/i, h/chip] → y.i : {t:8/i, h:4/chip} f32  after(nvlink:sc1)\n"), ("y : {t:8, h:4} f32 ^", "y : {t:8, h:4/chip} f32")], "another piece of c"; "a value whose type hides that it is a piece")]
 // ---------------- the other rules see the digit ----------------
-#[test_case("summed", "OP2", &[("+core +i", "+i")], "f32 +core +i, found"; "a product that is a sum over both")]
+#[test_case("summed", "OP2", &[("+core +i", "+i")], "f32 +core +i, but the line says"; "a product that is a sum over both")]
 #[test_case("summed", "O3", &[("+core +i\n    yield product.i", "+core +i\n    core:e1: silu product.i[tok, o] → q : {tok:256, o:512} f32 +core +i  after(core:m1)\n    yield q")], "must be reduced before it is read"; "a function of a part of a sum")]
 #[test_case("joined", "OP1", &[("+core\n    yield product.i", "+core\n    core:e1: softmax product.i[tok/i, o] over=tok → q : {tok:256/i, o:512} f32 +core  after(core:m1)\n    yield q")], "neither split nor padded"; "softmax along the pieces")]
 #[test_case("nested", "AG3", &[("    yield twice.i", "    noc:ag2: all_gather twice.i group=core axis=tok order=[0 1 2 3] → g : {tok:256/i, o:512} f32 ^core  after(core:lp3)\n    yield g")], ""; "devices join pieces that are not next to each other")]

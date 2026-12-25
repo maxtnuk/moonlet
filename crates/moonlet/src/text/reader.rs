@@ -1,3 +1,4 @@
+use super::print::After;
 use super::parse::{Fail, head, list, op_def, placed, read, Signs, value_name};
 use crate::error::{ParseError, ParseReason};
 use crate::ops::{Instructions, Kind, OpDef};
@@ -6,7 +7,8 @@ use crate::rule::Rule;
 use crate::sections::{Section, SystemFile};
 use crate::system::{Placed, Program, Split};
 use crate::topology::Topology;
-use crate::types::Body;
+use crate::types::{Body, InstrRef};
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use winnow::Parser;
 use winnow::error::ErrMode;
@@ -105,7 +107,9 @@ impl<'a> Reader<'a> {
         let order = file.order();
         for (s, first) in firsts.iter().enumerate() {
             let order: Vec<_> = order.iter().filter(|o| o.0 == s).map(|o| o.1).collect();
-            self.in_order(*first, &file.sections[s].program.instrs, &order)?;
+            if let Err(e) = self.in_order(*first, &file.sections[s].program.instrs, &order) {
+                return Err(self.miswaits(&file, s, *first).unwrap_or(e));
+            }
         }
         Ok(file)
     }
@@ -113,8 +117,78 @@ impl<'a> Reader<'a> {
     /// The first of these is line `first`.
     fn in_order(&mut self, first: usize, lines: &[Placed], order: &[usize]) -> Result<(), ParseError> {
         let Some(k) = order.iter().enumerate().position(|(k, &i)| k != i) else { return Ok(()) };
+        let at = |k: usize| first + lines[..k].iter().map(|p| p.instr.height()).sum::<usize>();
+        self.at = at(k);
+        Err(self.refuse(0, ParseReason::Order { want: lines[order[k]].clone().into(), line: at(order[k]) + 1 }))
+    }
+
+    /// A name that is wrong or left out in an `after` changes the canonical order. Then the lines stand well, and moving one would be wrong.
+    fn miswaits(&mut self, file: &SystemFile, s: usize, first: usize) -> Option<ParseError> {
+        let lines = &file.sections[s].program.instrs;
+        let all: HashSet<_> = file.sections[s].program.every().into_iter().map(|p| (&p.binary, &p.instr.id)).collect();
+        let gone = |r: &InstrRef| r.section.is_none() && !all.contains(&(&r.binary, &r.id));
+        let named = |k: usize| InstrRef { section: None, binary: lines[k].binary.clone(), id: lines[k].instr.id.clone() };
+        let (mut makers, mut by_id): (HashMap<_, usize>, HashMap<_, usize>) = Default::default();
+        for (k, p) in lines.iter().enumerate() {
+            by_id.entry((&p.binary, &p.instr.id)).or_insert(k);
+            for o in p.instr.outs() {
+                makers.entry(&o.name).or_insert(k);
+            }
+        }
+        // with the lines that make them
+        let read = |k: usize| lines[k].instr.reads().into_iter().filter_map(|v| Some((v, *makers.get(v)?))).collect::<Vec<_>>();
+        let after = |k: usize| lines[k].instr.after.iter().filter(|r| r.section.is_none()).filter_map(|r| by_id.get(&(&r.binary, &r.id)).copied());
+        // nearly always it names the line itself
+        let waits = |k: usize, m: usize| {
+            let mut seen: HashSet<usize> = after(k).collect();
+            let mut stack: Vec<usize> = seen.iter().copied().collect();
+            while !seen.contains(&m) {
+                let Some(p) = stack.pop() else { return false };
+                stack.extend(after(p).filter(|q| seen.insert(*q)));
+            }
+            true
+        };
+        let unawaited = |k: usize| read(k).into_iter().filter(|(_, m)| !waits(k, *m)).collect::<Vec<_>>();
+        // only the right names put all lines in their places
+        let fits = |r: &InstrRef, m: usize| {
+            let mut file = file.clone();
+            file.sections[s].program.instrs.iter_mut().flat_map(|p| &mut p.instr.after).filter(|x| *x == r).for_each(|x| *x = named(m));
+            file.order().into_iter().filter(|o| o.0 == s).map(|o| o.1).eq(0..lines.len())
+        };
+        let missing = lines.iter().enumerate().find_map(|(k, p)| Some((k, p.instr.after.iter().find(|r| gone(r))?)));
+        let (k, reason) = match missing {
+            Some((k, r)) => {
+                let makers = unawaited(k);
+                // with another binary, it can be the line itself that is wrong (L5)
+                let moved = makers.iter().find(|(_, m)| lines[*m].instr.id == r.id).map_or(String::new(), |(_, m)| format!(", but there is {}", named(*m)));
+                let what = format!("{} waits for {r}, which is no instruction of this program{moved}", named(k));
+                let mut right = makers.into_iter().filter(|(_, m)| lines[*m].instr.id != r.id && fits(r, *m));
+                match (right.next(), right.next()) {
+                    (Some((_, m)), None) => (k, ParseReason::Instead { what, help: format!("write {} in place of {r}", named(m)) }),
+                    _ => (k, ParseReason::Form(what)),
+                }
+            }
+            None => {
+                let mut all = (0..lines.len()).map(|k| (k, unawaited(k))).filter(|(_, makers)| !makers.is_empty());
+                let (k, makers) = all.next()?;
+                let (v, m) = makers[0];
+                let more = match all.count() {
+                    0 => String::new(),
+                    1 => ". 1 other line does not wait for what it reads either".to_string(),
+                    n => format!(". {n} other lines do not wait for what they read either"),
+                };
+                let what = format!("{} reads {v}, but does not wait for {}, which makes it{more}", named(k), named(m));
+                // that would be a cycle
+                if makers.iter().any(|(_, m)| *m == k || waits(*m, k)) {
+                    (k, ParseReason::Form(what))
+                } else {
+                    let refs = |all: Vec<(_, usize)>| all.into_iter().map(|(_, m)| named(m)).collect::<Vec<_>>();
+                    (k, ParseReason::Instead { what, help: format!("write {}", After(&lines[k].instr.waiting_for(&refs(makers), &refs(read(k))))) })
+                }
+            }
+        };
         self.at = first + lines[..k].iter().map(|p| p.instr.height()).sum::<usize>();
-        Err(self.refuse(0, ParseReason::Order { want: lines[order[k]].clone().into() }))
+        Some(self.refuse(0, reason))
     }
 
     /// With the blank line after them.
@@ -280,5 +354,32 @@ mod tests {
     fn a_definition_that_is_there_already_breaks_f2() {
         let def = "op twice x{*} → {*}\n";
         assert_eq!(refused(&format!("topology\n  level chip device\n  level node = chip × 2  nvswitch\n\n{def}{def}\n")), (6, 0, Some(Rule::F2)));
+    }
+
+    const LINES: [&str; 5] = [
+        "  chip:ld1: load x ← ext → x : {t:8/chip} f32",
+        "  chip:e1: silu x[t/chip] → a : {t:8/chip} f32  after(chip:ld1)",
+        "  nvswitch:ag1: all_gather a group=chip axis=t order=[0 1] → b : {t:8} f32 ^  after(chip:e1)",
+        "  chip:e2: silu b[t] → c : {t:8} f32 ^  after(nvswitch:ag1)",
+        "  return c",
+    ];
+
+    /// The order is right if `after` names what the line waits for.
+    #[test_case([0, 1, 2, 3], "", "" => ""; "as it should be")]
+    #[test_case([0, 2, 1, 3], "", "" => "7: chip:e1 (line 8) has to stand here in the canonical order (SPEC 1.2) / move line 8 here"; "a line in another place")]
+    #[test_case([0, 1, 2, 3], "after(chip:e1)", "after(chip:e9)" => "8: nvswitch:ag1 waits for chip:e9, which is no instruction of this program / write chip:e1 in place of chip:e9"; "a wrong name")]
+    #[test_case([0, 1, 2, 3], "  after(chip:e1)", "" => "8: nvswitch:ag1 reads a, but does not wait for chip:e1, which makes it / write after(chip:e1)"; "no after")]
+    #[test_case([0, 1, 2, 3], "  chip:e1:", "  ib:e1:" => "8: nvswitch:ag1 waits for chip:e1, which is no instruction of this program, but there is ib:e1"; "the other line has another binary")]
+    #[test_case([0, 2, 1, 3], "after(chip:e1)", "after(chip:e9)" => "7: nvswitch:ag1 waits for chip:e9, which is no instruction of this program"; "a wrong name, and a line in another place")]
+    #[test_case([0, 2, 1, 3], "  after(chip:ld1)", "" => "8: chip:e1 reads x, but does not wait for chip:ld1, which makes it / write after(chip:ld1)"; "no after, and a line in another place")]
+    #[test_case([0, 2, 1, 3], "  after(chip:e1)\n  chip:e1: silu x[t/chip] → a : {t:8/chip} f32  after(chip:ld1)", "\n  chip:e1: silu x[t/chip] → a : {t:8/chip} f32" => "7: nvswitch:ag1 reads a, but does not wait for chip:e1, which makes it. 1 other line does not wait for what it reads either / write after(chip:e1)"; "two without after")]
+    #[test_case([0, 2, 1, 3], "after(chip:e1)", "after(chip:e2)" => "7: nvswitch:ag1 reads a, but does not wait for chip:e1, which makes it / write after(chip:e2, chip:e1)"; "it waits for another line")]
+    #[test_case([0, 1, 2, 3], "after(chip:ld1)\n  nvswitch:ag1: all_gather a group=chip axis=t order=[0 1] → b : {t:8} f32 ^  after(chip:e1)", "after(chip:ld1, nvswitch:ag1)\n  nvswitch:ag1: all_gather a group=chip axis=t order=[0 1] → b : {t:8} f32 ^" => "8: nvswitch:ag1 reads a, but does not wait for chip:e1, which makes it"; "it would be a cycle")]
+    #[test_case([0, 2, 1, 3], "silu b[t] → c : {t:8} f32 ^", "silu x[t/chip] → c : {t:8/chip} f32" => "7: chip:e1 (line 8) has to stand here in the canonical order (SPEC 1.2) / move line 8 here"; "it waits through other lines")]
+    #[test_case([0, 2, 1, 3], "nvswitch:ag1)", "nvswitch:ag1, chip:e1)" => "7: chip:e1 (line 8) has to stand here in the canonical order (SPEC 1.2) / move line 8 here"; "an after too many")]
+    fn places(order: [usize; 4], from: &str, to: &str) -> String {
+        let lines: Vec<&str> = order.iter().chain(&[4]).map(|k| LINES[*k]).collect();
+        let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n{}\n", lines.join("\n").replacen(from, to, 1));
+        System::parse("t", &text).map_or_else(|e| format!("{}: {}", e.line, e.reason).replace("\n    help: ", " / "), |_| String::new())
     }
 }

@@ -15,12 +15,15 @@ In [`matmul-2-chips-broken.system.moonlet`](../../examples/matmul-2-chips-broken
 ```console
 $ moonlet check examples/matmul-2-chips-broken.system.moonlet
 examples/matmul-2-chips-broken.system.moonlet: 4 instructions, 2 violations, 0 notes
-  violation OP2  chip:m1 (line 8): matmul: the output must be {tok:8, ffn:16} f64 +chip, found {tok:8, ffn:16} f64 ^
+  violation OP2  chip:m1 (line 8): matmul of these inputs gives {tok:8, ffn:16} f64 +chip, but the line says {tok:8, ffn:16} f64 ^
+    help: write y.p : {tok:8, ffn:16} f64 +chip
   violation AR1  nvswitch:ar1 (line 9): the input must have +chip, the partial sum to reduce: {tok:8, ffn:16} f64
+  1 of these can come from the first
 {"files": 1, "instrs": 4, "parse_errors": 0, "differ": 0, "violations": {"n": 2, "rules": {"OP2": 1, "AR1": 1}}, "notes": {"n": 0, "rules": {}}}
 ```
 
 - `OP2` and `AR1` are names of rules in the [specification](../../SPEC.md#3-rules).
+- Violations that can come from others stand last. Here, the `all_reduce` is right, and has nothing to add up only because of the line before it.
 - *Notes* are points on which the specification is undecided.
 
 [Devices with several memories](../plan/memory.md) has an example of `--memory`. What is checked of models, topologies and placements is in the table of [files](../commands.md#files), and the exit codes are [those of all commands](../commands.md#exit-codes).

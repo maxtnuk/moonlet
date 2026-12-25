@@ -6,7 +6,7 @@ mod common;
 
 use common::twins::{names, same_judgement, Differs, ALL, LINES};
 use moonlet::ops::{known, Instructions};
-use moonlet::verify::SystemFinding;
+use moonlet::verify::{Rule, SystemFinding};
 use moonlet::dtype::Precision;
 use moonlet::{DType, SystemFile};
 use std::collections::BTreeSet;
@@ -139,9 +139,9 @@ fn programs_made_at_random_are_judged_the_same() {
             if r.below(4) != 0 {
                 let file = SystemFile::parse_with("t", &format!("{loads}{}  return y{k}\n", line(&ty)), &known).unwrap_or_else(|e| panic!("{e}"));
                 let found = file.verify().unwrap().violations;
-                let here = |f: &&SystemFinding| f.at.as_ref().is_some_and(|a| a.id.to_string() == format!("e{k}"));
-                if let Some((_, want)) = found.iter().filter(here).find_map(|f| f.detail.split_once("the output must be ")) {
-                    ty = want.split_once(", found").unwrap().0.to_string();
+                let here = |f: &&SystemFinding| f.at.as_ref().is_some_and(|a| a.id.to_string() == format!("e{k}")) && f.rule != Rule::DT5 && !f.detail.contains(&format!(" for n{k},"));
+                if let Some((_, want)) = found.iter().filter(here).find_map(|f| f.detail.split_once(" of these inputs gives ")) {
+                    ty = want.split_once(", but the line says").unwrap().0.split(" for ").next().unwrap().to_string();
                     // without an element type if any will do
                     let end = ty.rfind('}').unwrap() + 1;
                     if ty[end..].is_empty() || ty[end..].starts_with(" +") {

@@ -444,6 +444,14 @@ impl Instr {
         self.op.inputs().into_iter().chain(self.bodies.iter().flat_map(|b| b.reads(carry))).collect()
     }
 
+    /// `after(chip:ld1, chip:ld2)`: what it waits for, and `more`. `read` are the makers of what it reads, in that order, which a line keeps if it
+    /// waits for nothing else.
+    pub(crate) fn waiting_for(&self, more: &[InstrRef], read: &[InstrRef]) -> Vec<InstrRef> {
+        let all = || self.after.iter().chain(more);
+        let from = if self.after.iter().all(|r| read.contains(r)) { read.iter().filter(|r| all().any(|x| x == *r)).collect() } else { all().collect::<Vec<_>>() };
+        from.iter().enumerate().filter(|(k, r)| !from[..*k].contains(r)).map(|(_, r)| (*r).clone()).collect()
+    }
+
     /// The values that a loop carries, under the names that they have inside of it. They have the types of the results (LP4). None for other
     /// instructions.
     pub fn carried(&self) -> Vec<Value> {

@@ -212,7 +212,12 @@ def test_only_a_file_has_to_end_with_a_newline(plan, tmp_path):
 @pytest.mark.parametrize(
     ("change", "line", "marked", "says"),
     [
-        (("wide_dot : {tok:6, ffn:16/chip}", "wide_dot : {tok:6, ffn:16}"), "chip:m1", "chip:m1", "OP2: matmul: the output must be"),
+        (
+            ("wide_dot : {tok:6, ffn:16/chip}", "wide_dot : {tok:6, ffn:16}"),
+            "chip:m1",
+            "chip:m1",
+            "OP2: matmul of these inputs gives {tok:6, ffn:16/chip} f32, but the line says {tok:6, ffn:16} f32",
+        ),
         (("after(chip:ld1, chip:ld3)", "after(chip:ld1)"), "chip:m2", "chip:m2", "F8: "),
         (("matmul x", "matmul  x"), "chip:m1", " ", "F1: "),
         (("matmul x", "matmull x"), "chip:m1", None, ""),
@@ -247,6 +252,16 @@ program
     (problem,) = e.value.problems
     assert problem.message.startswith("L12: ") and problem.help == ("write group=chip.a",)
     assert Plan.of(text.replace("group=chip ", "group=chip.a ")).text
+
+
+def test_a_wrong_name_in_after_says_what_to_write(plan):
+    line = next(x for x in plan.text.splitlines() if ": all_reduce" in x or ": all_gather" in x)
+    name = line.split("after(")[1].rstrip(")")
+    with pytest.raises(ModelError) as e:
+        Plan.of(plan.text.replace(line, line.replace(f"after({name})", f"after({name}0)")))
+    (problem,) = e.value.problems
+    assert problem.message.endswith(f"waits for {name}0, which is no instruction of this program")
+    assert problem.help == (f"write {name} in place of {name}0",)
 
 
 # the same as a model

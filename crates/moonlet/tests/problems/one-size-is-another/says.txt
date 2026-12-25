@@ -1,0 +1,4 @@
+N2   nvswitch:ar1 (line 9): spot has the size 16 here, but 12 in the 3 other lines that have it
+    help: write spot:12
+OP2  chip:e1 (line 10): silu of these inputs gives {spot:16, tone:6} f32, but the line says {spot:12, tone:6} f32 ^
+AR2  nvswitch:ar1 (line 9): all_reduce of these inputs gives {spot:12, tone:6} f32, but the line says {spot:16, tone:6} f32 ^

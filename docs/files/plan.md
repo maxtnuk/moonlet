@@ -50,9 +50,10 @@ The type of a value says which [state](../plan/states.md) it has:
 
 ```console
 $ sed 's/ +chip / ^ /' plan.system.moonlet > wrong.system.moonlet
-$ moonlet check wrong.system.moonlet | head -2
+$ moonlet check wrong.system.moonlet | head -3
 wrong.system.moonlet: 7 instructions, 2 violations, 0 notes
-  violation OP2  chip:m2 (line 11): matmul: the output must be {tok:8, hidden:4} f32 +chip, found {tok:8, hidden:4} f32 ^
+  violation OP2  chip:m2 (line 11): matmul of these inputs gives {tok:8, hidden:4} f32 +chip, but the line says {tok:8, hidden:4} f32 ^
+    help: write mlp.p : {tok:8, hidden:4} f32 +chip
 ```
 
 [More about plans](../advanced/plans.md#all-marks) has all marks that a type can have.

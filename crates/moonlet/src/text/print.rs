@@ -7,6 +7,17 @@ use crate::types::{
 };
 use std::fmt::{Display, Formatter, Result};
 
+/// `after(chip:ld1, chip:ld2)`
+pub(crate) struct After<'a>(pub(crate) &'a [InstrRef]);
+
+impl Display for After<'_> {
+    fn fmt(&self, f: &mut Formatter) -> Result {
+        f.write_str("after(")?;
+        list(f, self.0, ", ")?;
+        f.write_str(")")
+    }
+}
+
 pub(crate) fn list<T: Display>(f: &mut Formatter, items: &[T], sep: &str) -> Result {
     for (i, x) in items.iter().enumerate() {
         if i > 0 {
@@ -49,9 +60,7 @@ impl Display for Instr {
         write!(f, "{}: {} → {}", self.id, self.op, self.out)?;
         self.more.iter().try_for_each(|v| write!(f, ", {v}"))?;
         if !self.after.is_empty() {
-            f.write_str("  after(")?;
-            list(f, &self.after, ", ")?;
-            f.write_str(")")?;
+            write!(f, "  {}", After(&self.after))?;
         }
         Ok(())
     }

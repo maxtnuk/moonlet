@@ -146,10 +146,10 @@ fn the_format_of_a_computed_value() {
     };
     let same = product("bf16", "bf16", "bf16");
     rule(&same, &product("bf16", "f32", "f32"), "DT5", "x is bf16 and w is f32; convert one of them before");
-    rule(&same, &product("bf16", "bf16", "f32"), "DT5", "the element type of y must be bf16, found f32; only convert changes it");
+    rule(&same, &product("bf16", "bf16", "f32"), "DT5", "gives bf16, but the line says f32 for y; only convert changes the element type");
     // one operand cannot be added: the other one says it
-    rule(&product("bf16", "four(h)", "bf16"), &product("bf16", "four(h)", "f32"), "DT5", "must be bf16, found f32");
-    rule(&product("both(h)", "f32", "f32"), &product("both(h)", "f32", "both(t)"), "DT5", "must be f32, found both(t)");
+    rule(&product("bf16", "four(h)", "bf16"), &product("bf16", "four(h)", "f32"), "DT5", "gives bf16, but the line says f32 for ");
+    rule(&product("both(h)", "f32", "f32"), &product("both(h)", "f32", "both(t)"), "DT5", "gives f32, but the line says both(t) for ");
     // no operand can be added: the line says it
     assert_eq!(broken("", &product("four(h)", "both(h)", "f32")), [""; 0]);
     rule(&product("four(h)", "four(h)", "bf16"), &product("four(h)", "four(h)", "four(k)"), "DT5", "what is computed must have an element type whose values can be added, but y is four(k)");
@@ -158,7 +158,7 @@ fn the_format_of_a_computed_value() {
     for op in ["silu x[h]", "rmsnorm x[h] over=h eps=1e-5"] {
         assert_eq!(broken("", &alone(op, "four(h)", "f16")), [""; 0]);
         rule(&alone(op, "four(h)", "bf16"), &alone(op, "four(h)", "four(h)"), "DT5", "can be added, but y is four(h)");
-        rule(&alone(op, "bf16", "bf16"), &alone(op, "bf16", "f64"), "DT5", "must be bf16, found f64");
+        rule(&alone(op, "bf16", "bf16"), &alone(op, "bf16", "f64"), "DT5", "gives bf16, but the line says f64 for ");
         assert!(broken("", &alone(op, "one", "one"))[0].starts_with("DT5"));
     }
 }
@@ -168,22 +168,22 @@ fn the_format_of_a_computed_value() {
 fn values_that_are_only_moved_keep_their_format() {
     let one = |ty: &str, op: &str, out: &str| format!("  chip:ld1: load x ← ext → x : {ty}\n  {op} → y : {out}  after(chip:ld1)\n");
     let rename = |out| one("{t:4, h:8} four(h) ^", "chip:e1: rename x[t, h] h→k", out);
-    rule(&rename("{t:4, k:8} four(k) ^"), &rename("{t:4, k:8} four(t) ^"), "DT5", "must be four(k), found four(t)");
+    rule(&rename("{t:4, k:8} four(k) ^"), &rename("{t:4, k:8} four(t) ^"), "DT5", "gives four(k), but the line says four(t) for ");
     let gather = |out| one("{t:4/chip, h:8} both(h)", "nvswitch:ag1: all_gather x group=chip axis=t order=[0 1]", out);
-    rule(&gather("{t:4, h:8} both(h) ^"), &gather("{t:4, h:8} f32 ^"), "DT5", "must be both(h), found f32");
+    rule(&gather("{t:4, h:8} both(h) ^"), &gather("{t:4, h:8} f32 ^"), "DT5", "gives both(h), but the line says f32 for ");
     let pad = |out| one("{t:3, h:8} four(h) ^", "chip:pd1: pad x axis=t 3→4", out);
-    rule(&pad("{t:3▹4/chip, h:8} four(h)"), &pad("{t:3▹4/chip, h:8} f32"), "DT5", "must be four(h), found f32");
+    rule(&pad("{t:3▹4/chip, h:8} four(h)"), &pad("{t:3▹4/chip, h:8} f32"), "DT5", "gives four(h), but the line says f32 for ");
     let trim = |out: &str| format!("  chip:ld1: load x ← ext → x : {{t:3, h:8}} f32 ^\n  chip:pd1: pad x axis=t 3→4 → p : {{t:3▹4, h:8}} f32 ^  after(chip:ld1)\n  chip:tr1: trim p axis=t → y : {{t:3, h:8}} {out} ^  after(chip:pd1)\n");
-    rule(&trim("f32"), &trim("f16"), "DT5", "must be f32, found f16");
+    rule(&trim("f32"), &trim("f16"), "DT5", "gives f32, but the line says f16 for ");
     let reduce = |out: &str| format!("  chip:ld1: load x ← ext → x : {{h:8/chip}} f16\n  chip:e1: sumsq x[h/chip] over=h → s.p : {{}} f16 +chip  after(chip:ld1)\n  nvswitch:ar1: all_reduce s.p group=chip op=sum order=[0 1] → s : {{}} {out} ^  after(chip:e1)\n");
-    rule(&reduce("f16"), &reduce("f32"), "DT5", "must be f16, found f32");
+    rule(&reduce("f16"), &reduce("f32"), "DT5", "gives f16, but the line says f32 for ");
 }
 
 /// The numbers of rows do not decide the format of the rows.
 #[test]
 fn the_format_of_a_lookup_is_that_of_the_table() {
     let lookup = |table: &str, ids: &str, y: &str| format!("  chip:ld1: load E ← ext → E : {{row:4, h:8}} {table} ^\n  chip:ld2: load i ← ext → i : {{t:3}} {ids} ^\n  chip:e1: lookup E[row, h], i[t] axis=row → y : {{t:3, h:8}} {y} ^  after(chip:ld1, chip:ld2)\n");
-    rule(&lookup("bf16", "i32", "bf16"), &lookup("bf16", "i32", "i32"), "DT5", "must be bf16, found i32");
+    rule(&lookup("bf16", "i32", "bf16"), &lookup("bf16", "i32", "i32"), "DT5", "gives bf16, but the line says i32 for ");
     assert_eq!(broken("", &lookup("four(h)", "i32", "f32")), [""; 0]);
     // LK3: any whole numbers will do
     rule(&lookup("bf16", "i64", "bf16"), &lookup("bf16", "f64", "bf16"), "LK3", "must be one of whole numbers, such as i32, but i is f64");
@@ -206,7 +206,7 @@ fn the_format_of_an_update_is_that_of_the_table_and_of_the_value() {
     let update = |table: &str, ids: &str, x: &str, y: &str| format!("  chip:ld1: load E ← ext → E : {{row:4, h:8}} {table} ^\n  chip:ld2: load i ← ext → i : {{t:3}} {ids} ^\n  chip:ld3: load x ← ext → x : {{t:3, h:8}} {x} ^\n  chip:e1: update E[row, h], i[t], x[t, h] axis=row → y : {{row:4, h:8}} {y} ^  after(chip:ld1, chip:ld2, chip:ld3)\n");
     let right = update("bf16", "i32", "bf16", "bf16");
     rule(&right, &update("bf16", "i32", "f32", "bf16"), "DT5", "the operands must have one element type, but E is bf16 and x is f32");
-    rule(&right, &update("bf16", "i32", "bf16", "f32"), "DT5", "must be bf16, found f32");
+    rule(&right, &update("bf16", "i32", "bf16", "f32"), "DT5", "gives bf16, but the line says f32 for ");
     rule(&right, &update("bf16", "f64", "bf16", "bf16"), "UD3", "must be one of whole numbers, such as i32, but i is f64");
 }
 
@@ -240,13 +240,13 @@ fn definitions_of_a_file() {
     assert_eq!(broken(same, &lines("bf16", "bf16", "bf16")), [""; 0]);
     assert_eq!(broken(same, &lines("four(h)", "f32", "f32")), [""; 0]);
     let found = broken(same, &lines("bf16", "bf16", "i32"));
-    assert!(found.len() == 1 && found[0].starts_with("DT5") && found[0].contains("of i must be bf16"), "{found:#?}");
+    assert!(found.len() == 1 && found[0].starts_with("DT5") && found[0].contains("gives bf16, but the line says i32 for i"), "{found:#?}");
 
     let written = "op top_k x{*, over} → {*, k}, {*, k} i32 whole over, k ≤ over\n\n";
     assert_eq!(broken(written, &lines("bf16", "bf16", "i32")), [""; 0]);
     assert_eq!(broken(written, &lines("four(h)", "f16", "i32")), [""; 0]);
     let found = broken(written, &lines("bf16", "i32", "bf16"));
-    assert!(found.len() == 2 && found[0].contains("of v must be bf16, found i32") && found[1].contains("of i must be i32, found bf16"), "{found:#?}");
+    assert!(found.len() == 2 && found[0].contains("gives bf16, but the line says i32 for v") && found[1].contains("gives i32, but the line says bf16 for i"), "{found:#?}");
 
     // operands of two formats: only if every result says its own
     let two = |z: &str| format!("  chip:ld1: load x ← ext → x : {{t:4}} f32 ^\n  chip:ld2: load y ← ext → y : {{t:4}} bf16 ^\n  chip:e1: less x[t], y[t] → z : {{t:4}} {z} ^  after(chip:ld1, chip:ld2)\n");
@@ -272,7 +272,7 @@ fn a_move_keeps_the_format() {
     let line = text.lines().find(|l| l.contains(": move ")).unwrap();
     let changed = text.replace(line, &line.replace("} f64", "} f32"));
     let found = SystemFile::parse("t", &changed).unwrap().verify().unwrap().violations;
-    assert!(found.iter().any(|v| v.rule.to_string() == "DT5" && v.detail.contains("must be f64, found f32")), "{found:#?}");
+    assert!(found.iter().any(|v| v.rule.to_string() == "DT5" && v.detail.contains("gives f64, but the line says f32")), "{found:#?}");
 }
 
 #[test]

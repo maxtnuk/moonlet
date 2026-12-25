@@ -5,7 +5,7 @@
 use crate::dtype::Elem;
 use crate::ops::Op;
 use crate::rule::Rule;
-use crate::types::{Axis, Coord, Digit, MarkKind, Name, Operand, Type};
+use crate::types::{Axis, Coord, Digit, MarkKind, Name, Operand, OperandAxis, Type, ValueName};
 use std::fmt;
 
 /// A [`Type`] without the replication mark `^`. When `^d` must be written is undecided (SPEC 6.1), but the meaning does not depend on it: a
@@ -35,6 +35,10 @@ pub enum Stored {
 pub struct Remark {
     pub rule: Rule,
     pub detail: String,
+    /// What to write instead, if that is certain.
+    pub help: Option<String>,
+    /// The value whose maker says otherwise.
+    pub(super) about: Option<ValueName>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -135,6 +139,13 @@ impl fmt::Display for State {
     }
 }
 
+/// The operand as `made` has it. An axis that is whole there can be cut on this line.
+fn as_made(x: &Operand, made: &Type) -> Operand {
+    let cut = |a: &Axis| x.axes.iter().find(|r| r.name == a.name).map_or(vec![], |r| r.split.clone());
+    let axes = made.axes.iter().map(|a| OperandAxis { name: a.name.clone(), split: if a.split.is_empty() { cut(a) } else { a.split.clone() } });
+    Operand { value: x.value.clone(), axes: axes.collect() }
+}
+
 pub(crate) fn same_set<T: PartialEq>(a: &[T], b: &[T]) -> bool {
     a.iter().all(|x| b.contains(x)) && b.iter().all(|x| a.contains(x))
 }
@@ -162,11 +173,16 @@ impl Op {
 impl InferredResult {
     /// For instructions without rules of their own, `rule` is [`Rule::OP1`].
     pub fn bad(&mut self, rule: Rule, detail: String) {
-        self.broken.push(Remark { rule, detail });
+        self.broken.push(Remark { rule, detail, help: None, about: None });
+    }
+
+    /// About how this line reads a value. `right` is how it reads what the other line makes.
+    fn misread(&mut self, rule: Rule, detail: String, right: &Operand) {
+        self.broken.push(Remark { rule, detail, help: Some(format!("write {right}")), about: Some(right.value.clone()) });
     }
 
     pub(crate) fn open(&mut self, rule: Rule, detail: String) {
-        self.open.push(Remark { rule, detail });
+        self.open.push(Remark { rule, detail, help: None, about: None });
     }
 
     /// The state of an operand after cutting. `None` if its axes differ from the line that made it (O1), since checking cannot go on.
@@ -174,7 +190,8 @@ impl InferredResult {
         let mut s = State::of(made);
         if !x.axes.iter().map(|a| &a.name).eq(s.axes.iter().map(|a| &a.name)) {
             let (got, want) = (join(x.axes.iter().map(|a| &a.name)), join(s.axes.iter().map(|a| &a.name)));
-            self.bad(Rule::O1, format!("the axes of {} must be [{want}] as on the line that makes it, found [{got}]", x.value));
+            let detail = format!("{} is read with the axes [{got}], but it is made with [{want}]", x.value);
+            self.misread(Rule::O1, detail, &as_made(x, made));
             return None;
         }
         let mut cut = false;
@@ -183,7 +200,9 @@ impl InferredResult {
                 if a.split.is_empty() {
                     cut = true;
                 } else {
-                    self.bad(Rule::O2, format!("{}: axis {} must be read as /({}), as on the line that makes it, found /({})", x.value, a.name, join(&a.split), join(&r.split)));
+                    let read = if r.split.is_empty() { "whole on each device".to_string() } else { format!("divided over {}", join(&r.split)) };
+                    let detail = format!("{} is read with {} {read}, but it is made with {} divided over {}", x.value, a.name, a.name, join(&a.split));
+                    self.misread(Rule::O2, detail, &as_made(x, made));
                 }
                 a.split = r.split.clone();
             }

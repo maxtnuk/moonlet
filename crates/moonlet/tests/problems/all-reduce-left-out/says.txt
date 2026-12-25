@@ -1,0 +1,2 @@
+OP2  chip:m1 (line 8): matmul of these inputs gives {spot:12, tone:6} f32 +chip, but the line says {spot:12, tone:6} f32 ^
+    help: write toned : {spot:12, tone:6} f32 +chip
