@@ -1,0 +1,7 @@
+moonlet log 1
+torch 2.16.0+cpu
+rank 1 of 2
+input log_probs %0:float32[4,3]&0
+aten::mean(self=%0, dim=[-1], keepdim=false, dtype=none) -> %1:float32[4]&1 @ layer.py:7
+result %1 @ record.py:25
+finished

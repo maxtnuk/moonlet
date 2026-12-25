@@ -36,6 +36,9 @@
     - [A PyTorch module](examples/pytorch-module.md)
     - [A missing all_reduce](examples/missing-all-reduce.md)
     - [A bias that is added twice](examples/bias-twice.md)
+    - [A mean of only one piece](examples/mean-of-a-piece.md)
+    - [A sum over the wrong group](examples/wrong-group.md)
+    - [Pieces in another order](examples/pieces-in-another-order.md)
 
 # Advanced
 - [The files behind a plan](files.md)
