@@ -1,6 +1,6 @@
 # A sum over the wrong group
 
-Four GPUs stand in two rows, and `W` is divided over the rows. So the parts of a product have to be added along a column. The function that does this is made once, and kept by its name:
+Four chips stand in two rows, and `W` is divided over the rows. So the parts of a product have to be added along a column. The function that does this is made once, and kept by its name:
 
 ```python
 def adder(name, group):
@@ -20,7 +20,7 @@ The second call gets the function of the first one, which adds along the rows. E
 
 ## Find it
 
-`{"row": "h"}` divides `h` over the rows, and both GPUs of a row have the same piece:
+`{"row": "h"}` divides `h` over the rows, and both chips of a row have the same piece:
 
 ```python
 def product[tok, h, c](a: {tok, h}, W: {h, c}) -> {tok, c}:
@@ -28,8 +28,8 @@ def product[tok, h, c](a: {tok, h}, W: {h, c}) -> {tok, c}:
 
 
 model = build(product, {"tok": 5, "h": 8, "c": 3})
-gpus = Topology("gpu").group("row", 2, "nvlink").group("grid", 2, "network")
-plan = compile(Placement(model, gpus, {"row": "h"}))
+chips = Topology("chip").group("row", 2, "nvlink").group("grid", 2, "network")
+plan = compile(Placement(model, chips, {"row": "h"}))
 ```
 
 ```console
@@ -39,7 +39,7 @@ different
   rank 0 1 2 3, layer.py:10: all_reduce of product.p over ranks that have the same part of the sum, so it is counted several times
 ```
 
-The GPUs of a row have the *same* part of the sum. Adding them counts it twice, and the other part is missing. `layer.py:10` is the line in `adder` that calls PyTorch. Which group it got was decided before, in `wrong`.
+The chips of a row have the *same* part of the sum. Adding them counts it twice, and the other part is missing. `layer.py:10` is the line in `adder` that calls PyTorch. Which group it got was decided before, in `wrong`.
 
 ## The right program
 
@@ -61,7 +61,7 @@ matches
 
 <!-- page: group.html at step 2 -->
 
-- **step 1**: a `matmul` makes `product.p`, the same on both GPUs of a row.
+- **step 1**: a `matmul` makes `product.p`, the same on both chips of a row.
 - **step 2**: `network:ar1` adds the parts of the two rows.
 
 ## The report

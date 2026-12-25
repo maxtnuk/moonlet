@@ -9,7 +9,7 @@ These are two lines of LitGPT, at commit `5eb8e7c8`. The first is the end of the
     return all_reduce(outs, "sum", list(range(world_size)))  # tp.py:81
 ```
 
-Each GPU has a part of the weight of `proj`, but all of its bias. So `proj` adds the bias on each GPU, and then the parts are added up.
+Each chip has a part of the weight of `proj`, but all of its bias. So `proj` adds the bias on each chip, and then the parts are added up.
 
 ## Find it
 
@@ -22,8 +22,8 @@ def mlp[b, tok, hidden, ffn](x: {b, tok, hidden}, up: {ffn, hidden}, up_bias: {f
 
 
 model = build(mlp, {"b": 1, "tok": 5, "hidden": 6, "ffn": 12})
-gpus = Topology("gpu").group("node", 2, "nvlink")
-plan = compile(Placement(model, gpus, {"gpu": "ffn"}))
+chips = Topology("chip").group("node", 2, "nvlink")
+plan = compile(Placement(model, chips, {"chip": "ffn"}))
 ```
 
 The logs are of LitGPT itself, with one small layer and random weights. They are in the repository, so you need neither PyTorch nor LitGPT:
@@ -57,7 +57,7 @@ The condition is there because [the inside of `gelu`](../pytorch/function.md) is
 
 <!-- page: litgpt.html at step 5 -->
 
-- **step 4**: a `matmul` makes `dot.p` on each GPU.
+- **step 4**: a `matmul` makes `dot.p` on each chip.
 - **step 5**: the `all_reduce` adds the two parts.
 - **step 6**: an `add` of `down_bias`, once.
 
