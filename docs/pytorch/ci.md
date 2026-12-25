@@ -36,7 +36,7 @@ E  assert <different: rank 0 1, distributed.py:34: the result is mlp.p, before t
 
 - **A kernel that computes something wrong.** The log has the operations and not their results.
 - **What did not run:** other branches, other sizes, other numbers of ranks.
-- **Backward passes.** Only inference has been tried, and not with NCCL.
+- **Backward passes.** Only inference has been tried.
 - **A mistake in the model.** Then a right program is `different`, or a program with the same mistake `matches`. [Compare the model with the layer](model.md) first.
 
 More limits are in [Status and limits](../status.md#following-a-pytorch-program).
