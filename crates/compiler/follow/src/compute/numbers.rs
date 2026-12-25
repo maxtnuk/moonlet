@@ -15,7 +15,7 @@
 
 use moonlet_same::Id;
 use crate::cells::number::{Compared, elem, is_whole};
-use crate::compute::{Computer, Known, Lost, Proof, Step};
+use crate::compute::{Computer, Known, Lost, Made, Proof, Step};
 use crate::log::{Arg, Tensor};
 use crate::log::views::VIEWS;
 use crate::piece::Piece;
@@ -69,6 +69,45 @@ impl Numbers {
     }
 }
 
+impl Program {
+    fn without_numbers(&self, all: &[Piece]) -> Vec<(Piece, Linear)> {
+        let mut out: Vec<(Piece, Linear)> = vec![];
+        for p in all {
+            let (from, l) = self.chains.from(p.of);
+            // a number cannot be taken from a part of a sum
+            let (from, l) = if p.sums.is_empty() || l.plus == 0.0 { (from, l) } else { (p.of, Linear::X) };
+            for p in self.alike(vec![Piece { of: from, ..p.clone() }]) {
+                if !out.iter().any(|(q, _)| *q == p) {
+                    out.push((p, l));
+                }
+            }
+        }
+        out
+    }
+
+    fn with_numbers(&self, all: &[(Piece, Linear)], elem: &str) -> Vec<Piece> {
+        let mut found = vec![];
+        for (p, l) in all {
+            for (of, own) in self.chains.with(p.of) {
+                let fits = self.whole.all()[of].elem == elem || is_whole(elem);
+                if fits && l.compared(elem, &own) == Compared::Same && (p.sums.is_empty() || own.plus == 0.0) {
+                    found.push(Piece { of, ..p.clone() });
+                }
+            }
+        }
+        found
+    }
+
+    /// These values times a number.
+    pub(crate) fn scaled(&self, all: &[Piece], by: f64, elem: &str, place: &str) -> Made {
+        let all: Vec<_> = self.without_numbers(all).into_iter().map(|(p, l)| (p, l.scaled(by))).collect();
+        match self.with_numbers(&all, elem) {
+            found if found.is_empty() => Made::Step(Step::Numbers(Numbers { all, elem: elem.into(), place: place.into() })),
+            found => Made::Value(Ok(self.alike(found))),
+        }
+    }
+}
+
 impl Computer<'_> {
     pub(crate) fn number(&self, arg: &str) -> Option<f64> {
         match self.call.arg(arg) {
@@ -91,18 +130,7 @@ impl Computer<'_> {
     }
 
     pub(crate) fn chains(&self, all: &[Piece]) -> Vec<(Piece, Linear)> {
-        let mut out: Vec<(Piece, Linear)> = vec![];
-        for p in all {
-            let (from, l) = self.program.chains.from(p.of);
-            // a number cannot be taken from a part of a sum
-            let (from, l) = if p.sums.is_empty() || l.plus == 0.0 { (from, l) } else { (p.of, Linear::X) };
-            for p in self.program.alike(vec![Piece { of: from, ..p.clone() }]) {
-                if !out.iter().any(|(q, _)| *q == p) {
-                    out.push((p, l));
-                }
-            }
-        }
-        out
+        self.program.without_numbers(all)
     }
 
     /// The result, if it is a value of the system with other numbers: `x / 2`, `1 - x`, and also `x - x * 0.5`.
@@ -212,16 +240,7 @@ impl Computer<'_> {
     }
 
     pub(super) fn numbered(&self, all: Vec<(Piece, Linear)>, out: &Tensor) -> Known {
-        let elem = elem(&out.dtype);
-        let mut found = vec![];
-        for (p, l) in &all {
-            for (of, own) in self.program.chains.with(p.of) {
-                let fits = self.program.whole.all()[of].elem == elem || is_whole(elem);
-                if fits && l.compared(elem, &own) == Compared::Same && (p.sums.is_empty() || own.plus == 0.0) {
-                    found.push(Piece { of, ..p.clone() });
-                }
-            }
-        }
+        let found = self.program.with_numbers(&all, elem(&out.dtype));
         if found.is_empty() { Err(self.misread(all, out, Reader::Other)) } else { Ok(found) }
     }
 
