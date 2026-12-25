@@ -14,7 +14,7 @@ use std::sync::{Arc, LazyLock};
 const CALLED: [&str; 15] = ["amax", "cos", "erf", "exp", "log", "maximum", "minimum", "rmsnorm", "rotate_half", "silu", "sin", "softmax", "sqrt", "sum", "topk"];
 
 /// Those that it writes with a sign, or as `maximum(x, 0)` and `minimum(x, 0)`, and that are an [`Op`](crate::flat::Compute::Op) in the flat form.
-const WRITTEN: [&str; 6] = ["sub", "div", "scale", "offset", "clamp_min", "clamp_max"];
+const WRITTEN: [&str; 7] = ["sub", "div", "reciprocal", "scale", "offset", "clamp_min", "clamp_max"];
 
 /// Those that [`Flat::without_conditions`](crate::Flat::without_conditions) writes.
 const FILLS: [&str; 2] = ["causal_inf", "causal_zero"];
@@ -62,8 +62,7 @@ pub struct Formula {
     pub only: Option<&'static str>,
 }
 
-/// They hold for large cells too: `exp(x) / (exp(x) + 1)` would be infinite divided by infinite. `exp(x * 0)` is 1, because a number cannot be
-/// divided by a value.
+/// They hold for large cells too: `exp(x) / (exp(x) + 1)` would be infinite divided by infinite.
 ///
 /// `moonlet follow` recognises most of them where PyTorch calls the function, but not if they are written in another way.
 pub const FORMULAS: [Formula; 11] = [
@@ -72,16 +71,16 @@ pub const FORMULAS: [Formula; 11] = [
     Formula {
         name: "gelu",
         is: "x * (erf(x * 0.7071067811865476) + 1) * 0.5",
-        only: Some("this is the exact one, which PyTorch computes if nothing is said. The one with approximate=\"tanh\" has other values: x * (exp(x * 0) / (exp((x + x * x * x * 0.044715) * -1.5957691216057308) + 1))"),
+        only: Some("this is the exact one, which PyTorch computes if nothing is said. The one with approximate=\"tanh\" has other values: x * (1 / (exp((x + x * x * x * 0.044715) * -1.5957691216057308) + 1))"),
     },
     Formula { name: "leaky_relu", is: "maximum(x, x * 0.01)", only: Some("0.01 is the usual slope") },
     Formula { name: "neg", is: "x * -1", only: None },
     Formula { name: "relu", is: "maximum(x, 0)", only: None },
-    Formula { name: "rsqrt", is: "exp(x * 0) / sqrt(x)", only: None },
-    Formula { name: "sigmoid", is: "exp(x * 0) / (exp(x * -1) + 1)", only: None },
+    Formula { name: "rsqrt", is: "1 / sqrt(x)", only: None },
+    Formula { name: "sigmoid", is: "1 / (exp(x * -1) + 1)", only: None },
     Formula { name: "softplus", is: "maximum(x, 0) + log(exp(minimum(x, x * -1)) + 1)", only: None },
     Formula { name: "square", is: "x * x", only: None },
-    Formula { name: "tanh", is: "exp(x * 0) / (exp(x * -2) + 1) * 2 - 1", only: None },
+    Formula { name: "tanh", is: "2 / (exp(x * -2) + 1) - 1", only: None },
 ];
 
 pub fn formula(name: &str) -> Option<&'static Formula> {
@@ -176,7 +175,7 @@ mod tests {
         assert_eq!(OTHERS.into_iter().filter(|n| all.find(n).is_some()).collect::<Vec<_>>(), [""; 0]);
     }
 
-    #[test_case("sigmoid" => Some("exp(x * 0) / (exp(x * -1) + 1)"); "a formula")]
+    #[test_case("sigmoid" => Some("1 / (exp(x * -1) + 1)"); "a formula")]
     #[test_case("mish" => None; "another function without one")]
     #[test_case("silu" => None; "an operation")]
     fn formulas(name: &str) -> Option<&str> {

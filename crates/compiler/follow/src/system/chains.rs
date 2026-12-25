@@ -246,8 +246,8 @@ impl Reader<'_> {
         match self {
             // softmax(x + 1) is softmax(x). Whether something can undo a factor is for `Log::only_weighs`
             Reader::Line("softmax") => Linear { plus: b.plus, ..*a }.compared(elem, b) != Compared::Different,
-            // exp(x · 0.5)² is exp(x), 2 cos(x · 0.5)² − 1 is cos(x), log(x) + log(1 + 1 / x) is log(x + 1), -erf(x · -1) is erf(x), and √x² + 1 is x + 1, of which there is a root
-            Reader::Line("exp" | "log" | "erf" | "sqrt" | "cos" | "sin") => true,
+            // exp(x · 0.5)² is exp(x), 2 cos(x · 0.5)² − 1 is cos(x), log(x) + log(1 + 1 / x) is log(x + 1), -erf(x · -1) is erf(x), 1 / (x · 0.5) · 0.5 is 1 / x, and √x² + 1 is x + 1, of which there is a root
+            Reader::Line("exp" | "log" | "erf" | "reciprocal" | "sqrt" | "cos" | "sin") => true,
             _ => a.compared(elem, b) != Compared::Different,
         }
     }

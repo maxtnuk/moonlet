@@ -276,15 +276,12 @@ class Expressions(Part):
         n, x = (node.left, node.right) if first else (node.right, node.left)
         v, e = self.tensor(f, x)
         number = a.value.value if isinstance(a.value, Setting) else b.value.value if isinstance(b.value, Setting) else None
-        if sign == "/" and first:
-            ones = "exp(x * 0) is 1 for each cell of x: write exp(x * 0) / x"
-            return self.wrong(f, node, "a number divided by a tensor is not supported yet", ones)
         c = self.written(f, n, number)
-        if sign == "/" and number == 0:
+        if sign == "/" and not first and number == 0:
             return self.wrong(f, n, "this would divide by 0")
-        if sign == "*" and number in (math.inf, -math.inf):
-            help = "infinity can be added to a tensor, and stand in maximum and minimum"
-            return self.wrong(f, n, "a tensor cannot be multiplied by infinity", help)
+        if (sign == "*" or sign == "/" and first) and number in (math.inf, -math.inf):
+            text = "a tensor cannot be multiplied by infinity" if sign == "*" else "infinity cannot be divided by a tensor"
+            return self.wrong(f, n, text, "infinity can be added to a tensor, and stand in maximum and minimum")
         return self.signed(v, c, sign, e) if first else self.signed(v, e, sign, c)
 
     def written(self, f: Frame, node: ast.AST, number: Any) -> Expr:

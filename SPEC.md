@@ -41,7 +41,7 @@ The core instructions:
 |---|---|
 | leaf | `load X ← ext`; `load X[<axis>:<size>=<k>, <axis>, …] ← ext` (below) |
 | leaf | `matmul A[…], B[…] contract=<axis>[,<axis>…]` |
-| leaf | `mul A[…], B[…]`; `add A[…], B[…]`; `sub A[…], B[…]`; `div A[…], B[…]`; `maximum A[…], B[…]`; `minimum A[…], B[…]`; `sqrt A[…]`; `silu A[…]`; `exp A[…]`; `log A[…]`; `erf A[…]`; `cos A[…]`; `sin A[…]` |
+| leaf | `mul A[…], B[…]`; `add A[…], B[…]`; `sub A[…], B[…]`; `div A[…], B[…]`; `maximum A[…], B[…]`; `minimum A[…], B[…]`; `reciprocal A[…]`; `sqrt A[…]`; `silu A[…]`; `exp A[…]`; `log A[…]`; `erf A[…]`; `cos A[…]`; `sin A[…]` |
 | leaf | `scale A[…] by=<decimal>`; `offset A[…] by=<decimal>`; `clamp_min A[…] by=<decimal>`; `clamp_max A[…] by=<decimal>` |
 | leaf | `rmsnorm A[…] over=<axis> eps=<decimal>`; `softmax A[…] over=<axis>`; `rotate_half A[…] axis=<axis>` |
 | leaf | `rename A[…] <old axis>→<new axis>`; `unflatten A[…] <axis>→<axis>:<size>,<axis>:<size>,…`; `flatten A[…] <axis>,<axis>,…→<axis>`; `select A[…] axis=<axis> index=<k>`; `cut A[…] <axis>→<axis>:<size> from=<k>`; `join A[…], B[…], … <axis>,<axis>,…→<axis>`; `lookup E[…], ids[…] axis=<axis>`; `update E[…], ids[…], x[…] axis=<axis>` |
@@ -401,6 +401,7 @@ op mul a{*}, b{*} → {*} linear a, linear b
 op add a{*}, b{*} → {*} linear (a, b)
 op sub a{*}, b{*} → {*} linear (a, b)
 op div a{*}, b{*} → {*} linear a
+op reciprocal x{*} → {*}
 op scale x{*} by=decimal → {*} linear x
 op offset x{*} by=decimal → {*}
 op maximum a{*}, b{*} → {*}
@@ -467,6 +468,7 @@ The rules above do not need to know this. Axes are matched by name. An operand t
 |---|---|
 | matmul | the sum of a · b over the contract axes |
 | mul, add, sub, div | a · b, a + b, a − b, a / b |
+| reciprocal | 1 / x, which is 0 for an infinite x, and infinite for 0, both with the sign of x |
 | scale by=c, offset by=c | x · c, x + c |
 | maximum, minimum | the larger and the smaller one of a and b. NaN if one of them is NaN. −0 is smaller than 0 |
 | clamp_min by=c, clamp_max by=c | the same of x and c: `clamp_min` gives at least c, and `clamp_max` at most c |
@@ -645,7 +647,7 @@ A program in Rust can add others (`moonlet::DType`), without a change in this cr
 | join | that of all operands, which must be the same, also if its values cannot be added. Groups along the axes that are joined are along the new one. A type with a scale for all cells is refused, because the operands can have different scales |
 | lookup, update | as for the others below, but the ids do not count |
 | those of 1.5, for a result with an element type in the definition | that one |
-| sqrt | that of the input, which cannot be one of whole numbers: a root need not be whole |
+| sqrt, reciprocal | that of the input, which cannot be one of whole numbers: the result need not be whole |
 | all others | that of the operands whose values can be added; they must all have the same one. If there is no such operand, what the line says, which must be one whose values can be added |
 
 So a `matmul` of a `bf16` and an `nvfp4` gives `bf16`, and one of two `nvfp4` gives what its line says, for example `bf16`.

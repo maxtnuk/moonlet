@@ -92,6 +92,7 @@ impl<'a> Probe<'a> {
             "add" => read(0) + read(1),
             "sub" => read(0) - read(1),
             "div" => read(0) / read(1),
+            "reciprocal" => 1.0 / read(0),
             "scale" => read(0) * by(),
             "offset" => read(0) + by(),
             "maximum" => read(0).max(read(1)),

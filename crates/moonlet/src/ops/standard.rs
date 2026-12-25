@@ -42,7 +42,7 @@ impl OpDef {
     fn with_the_rest(self) -> OpDef {
         match self.name() {
             "rotate_half" => OpDef { also: Some(even), ..self },
-            "sqrt" => OpDef { also: Some(no_whole_numbers), ..self },
+            "sqrt" | "reciprocal" => OpDef { also: Some(no_whole_numbers), ..self },
             "convert" => OpDef { elems: Elems::Written, ..self },
             "select" => OpDef { also: Some(has_entry), elems: Elems::Kept, ..self },
             _ => self,
@@ -97,11 +97,11 @@ fn even(c: &Op, made: &[&Type], t: &mut InferredResult) {
     }
 }
 
-/// A root need not be whole, and nothing rounds to a whole number.
+/// A root or `1 / x` need not be whole, and nothing rounds to a whole number.
 fn no_whole_numbers(c: &Op, made: &[&Type], t: &mut InferredResult) {
     let elem = &made[0].elem;
     if elem.is_whole_numbers() {
-        t.bad_with(Rule::DT5, format!("the root of a whole number need not be one, and {} is {elem}", c.operands[0].value), "convert it to a floating-point type, and read what that makes".to_string());
+        t.bad_with(Rule::DT5, format!("the {} of a whole number need not be one, and {} is {elem}", if c.mnemonic() == "sqrt" { "root" } else { "reciprocal" }, c.operands[0].value), "convert it to a floating-point type, and read what that makes".to_string());
     }
 }
 

@@ -169,7 +169,7 @@ def gelu_tanh(x):                            # approximate="tanh"
 dim t:5, h:6
 
 sigmoid(x : {t, h}):
-  return exp(x * 0) / (exp(x * -1) + 1)
+  return 1 / (exp(x * -1) + 1)
 
 tanh(x : {t, h}):
   return sigmoid(x * 2) * 2 - 1
@@ -193,10 +193,10 @@ square(x : {t, h}):
   return x * x - x * x * x
 
 one_over(x : {t, h}):
-  return exp(x * 0) / (abs_(x) + 1)
+  return 1 / (abs_(x) + 1)
 
 rsqrt(x : {t, h}):
-  return exp(x * 0) / sqrt(x * x + 1e-6)
+  return 1 / sqrt(x * x + 1e-6)
 
 gelu(x : {t, h}):
   return x * (erf(x * 0.7071067811865476) + 1) * 0.5

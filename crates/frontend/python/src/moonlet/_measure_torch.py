@@ -26,6 +26,7 @@ ON_ONE: dict[str, Callable[[torch.Tensor], torch.Tensor]] = {
     "softmax": lambda x: torch.softmax(x, -1),
     "silu": F.silu,
     "rmsnorm": lambda x: F.rms_norm(x, x.shape[-1:], eps=1e-5),
+    "reciprocal": torch.reciprocal,
     "sqrt": torch.sqrt,
     "exp": torch.exp,
     "log": torch.log,

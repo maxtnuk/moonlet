@@ -1,6 +1,6 @@
 # Limits of a model
 
-- **A number divided by a value**, as in `1 / x`, the logarithm of a number, and tables of numbers. A table that no formula makes has to be an input. Cosines of positions are `cos(outer(…))`.
+- **The logarithm of a number, and tables of numbers.** A table that no formula makes has to be an input. Cosines of positions are `cos(outer(…))`.
 - **Training.** [Nothing of it](../status/format.md) is there.
 - **Convolution without copies.** A `window` of 3 × 3 is 9 times as large as its value, and is written out. If the axis is divided, every device gets all windows, through an `all_reduce` of them.
 - **Shapes from data**, conditions on tensors, loops whose length depends on one, and random numbers. `if x > 0` is an error.

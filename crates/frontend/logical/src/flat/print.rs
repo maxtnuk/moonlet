@@ -61,6 +61,7 @@ impl Display for Step {
             Compute::Op { def, inputs, attrs } => match (&inputs[..], &attrs[..], def.attributes().next()) {
                 ([a, b], [], _) if def.name() == "sub" => write!(f, "{a} - {b}")?,
                 ([a, b], [], _) if def.name() == "div" => write!(f, "{a} / {b}")?,
+                ([x], [], _) if def.name() == "reciprocal" => write!(f, "1 / {x}")?,
                 ([x], [Attr::Decimal(by)], _) if def.name() == "scale" => write!(f, "{x} ⊙ {by}")?,
                 ([x], [Attr::Decimal(by)], _) if def.name() == "offset" => write!(f, "{x} + {by}")?,
                 ([x], [Attr::Axis(a)], _) if def.name() == "rotate_half" => write!(f, "{x}⟨π {a}⟩")?,

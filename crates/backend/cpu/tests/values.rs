@@ -198,6 +198,13 @@ fn log() {
 }
 
 #[test]
+fn reciprocal() {
+    let y = alone("reciprocal x[t]", &[("x", "{t:7} f64", &[3.0, 0.0, -0.0, f64::INFINITY, f64::NEG_INFINITY, -4.0, f64::NAN])], "{t:7} f64").unwrap();
+    assert_eq!(y[..6], [1.0 / 3.0, f64::INFINITY, f64::NEG_INFINITY, 0.0, 0.0, -0.25]);
+    assert!(y[3].is_sign_positive() && y[4].is_sign_negative() && y[6].is_nan(), "{y:?}");
+}
+
+#[test]
 fn erf() {
     let y = alone("erf x[t]", &[("x", "{t:6} f64", &[1.0, -2.0, -0.0, f64::INFINITY, f64::NEG_INFINITY, f64::NAN])], "{t:6} f64").unwrap();
     near(&y[..5], &[0.8427007929497149, -0.9953222650189527, 0.0, 1.0, -1.0]);
@@ -458,6 +465,7 @@ fn sumsq() {
 #[test_case("exp x.pd[t, h/chip]"; "exp")] // would be 1
 #[test_case("log x.pd[t, h/chip]"; "log")] // would be −∞
 #[test_case("erf x.pd[t, h/chip]"; "erf")]
+#[test_case("reciprocal x.pd[t, h/chip]"; "reciprocal")]
 #[test_case("cos x.pd[t, h/chip]"; "cos")]
 #[test_case("sin x.pd[t, h/chip]"; "sin")]
 #[test_case("rmsnorm x.pd[t, h/chip] over=t eps=1e-5"; "rmsnorm")]

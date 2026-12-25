@@ -20,7 +20,7 @@ The fields have the names below, and a missing value is `null`. `examples/model.
 |---|---|
 | `kind` | instruction name |
 | `bytes_read`, `bytes_written` | bytes one device reads and writes, padding included. `load` reads from outside, so it reads 0. An instruction that only takes a part, such as `cut`, `select`, `pad` and `trim`, reads as many cells as it writes, or all if it has fewer. `lookup` reads one cell of the table for every cell that it writes, and all ids. With a split table that is the most that a device can read, because it writes 0 for the rows of others. `update` counts with the whole table, although the executor writes only the new rows if nothing else needs the old table |
-| `muls` | multiplications on one device. Missing for `div`, `sqrt`, `rmsnorm`, `rmsnorm_apply`, `softmax`, `silu`, `exp`, `log`, `erf`, `cos` and `sin`, which mix in divisions, roots, exponentials and logarithms |
+| `muls` | multiplications on one device. Missing for `div`, `reciprocal`, `sqrt`, `rmsnorm`, `rmsnorm_apply`, `softmax`, `silu`, `exp`, `log`, `erf`, `cos` and `sin`, which mix in divisions, roots, exponentials and logarithms |
 | `steps` | cells along the axis of `over=`, if it is not the last axis of the first input: 512 for `softmax x[tok, h] over=tok` with 512 tokens. 0 for all others |
 | `bytes_permuted` | those of `bytes_read` that a `matmul` made with an axis of both inputs behind another one, as `head` in `y[tok, head, t]`. PyTorch multiplies with `head` in front, so in memory the cells have another order than `y` says |
 | `elsewhere` | only if values are in [several memories](../../../docs/plan/memory.md): of the bytes read and written, those that are not in the default memory, `{"sram": 800}` |

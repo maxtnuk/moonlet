@@ -270,7 +270,7 @@ impl<'a> Filled<'a> {
             ("clamp_min", 1) => read(0)?.both_within("maximum", digit, &shape, &one(by("by")?), self.budget),
             ("clamp_max", 1) => read(0)?.both_within("minimum", digit, &shape, &one(by("by")?), self.budget),
             ("convert", 1) if is_whole(&e.elem) && !is_whole(&self.program.whole.all()[e.reads[0]].elem) => None,
-            ("convert" | "silu" | "sqrt" | "exp" | "log" | "erf" | "cos" | "sin", 1) => read(0)?.both_within(&e.op, digit, &shape, &one(0.0), self.budget),
+            ("convert" | "silu" | "sqrt" | "exp" | "log" | "erf" | "reciprocal" | "cos" | "sin", 1) => read(0)?.both_within(&e.op, digit, &shape, &one(0.0), self.budget),
             ("matmul", 2) => self.product(e, axes, [table(0)?, table(1)?], digit),
             ("sum" | "sumsq" | "amax", 1) => {
                 let t = table(0)?;

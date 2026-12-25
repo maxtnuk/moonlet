@@ -450,9 +450,9 @@ def formulas[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]):
 #       help: write dot(x, p.gate, over=<axis>)
     c = x * "2"
 #           ^^^ a tensor or a number is needed here, but this is '2'
-    d = 1 / x
-#       ^^^^^ a number divided by a tensor is not supported yet
-#       help: exp(x * 0) is 1 for each cell of x: write exp(x * 0) / x
+    d = math.inf / x
+#       ^^^^^^^^ infinity cannot be divided by a tensor
+#       help: infinity can be added to a tensor, and stand in maximum and minimum
     d = x / 0
 #           ^ this would divide by 0
     d = x // 2

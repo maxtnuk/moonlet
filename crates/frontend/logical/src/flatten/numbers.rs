@@ -120,7 +120,19 @@ impl<'a> Checker<'a> {
             // one number on the line, so x / 3 is x times the f64 that is nearest to 1/3
             ('/', false) if (1.0 / n).is_infinite() => Err(self.fail(sc, e.pos, "this number is too large")),
             ('/', false) => self.by(w, "scale", label, e.pos, &x, 1.0 / n),
-            ('/', true) => Err(self.report(Problem::error(e.pos, "a number divided by a value is not supported yet").help("exp(x * 0) is 1 for each cell of x: write exp(x * 0) / x"), &sc.calls)),
+            ('/', true) if n.is_infinite() => {
+                let p = Problem::error(number.pos, "infinity cannot be divided by a value");
+                Err(self.report(p.help("infinity can be added to a value, and stand in maximum and minimum"), &sc.calls))
+            }
+            // in this order, as PyTorch does, so that the last digits are the same
+            ('/', true) if n == 1.0 => self.inverse(w, label, e.pos, &x),
+            ('/', true) => {
+                // the name is for the second one
+                let wish = w.wish.take();
+                let Val::Tensor(over) = self.inverse(w, label, e.pos, &x)? else { return Err(Reported) };
+                w.wish = wish;
+                self.by(w, "scale", label, e.pos, &over, n)
+            }
             ('+', _) => self.by(w, "offset", label, e.pos, &x, n),
             (_, false) => self.by(w, "offset", label, e.pos, &x, -n),
             (_, true) => {
@@ -146,6 +158,15 @@ impl<'a> Checker<'a> {
         let (x, n) = (self.one(value, w)?, self.number(number, w.scope)?);
         let instruction = if name.as_str() == "maximum" { "clamp_min" } else { "clamp_max" };
         self.by(w, instruction, name.as_str(), name.pos, &x, n).map(Some)
+    }
+
+    fn inverse(&mut self, w: &mut Work, label: &str, pos: Pos, x: &Tensor) -> Res<Val> {
+        let elem = self.computed(w.scope, pos, &[x])?;
+        if elem.dtype.precision() == Precision::Integer {
+            let p = Problem::error(pos, format!("the value is {elem}, and one over a whole number need not be a whole number"));
+            return Err(self.report(p.help("convert the value first, as in convert(…, to=f32)"), &w.scope.calls));
+        }
+        self.make(w, label, pos, (x.axes.clone(), elem), vec![x.id], |_, r| Compute::Op { def: signs()["reciprocal"].clone(), inputs: r.to_vec(), attrs: vec![] })
     }
 
     pub(super) fn by(&mut self, w: &mut Work, name: &'static str, label: &str, pos: Pos, x: &Tensor, n: f64) -> Res<Val> {
@@ -189,6 +210,10 @@ mod tests {
     #[test_case("x * -1e-3" => "x ⊙ -1e-3"; "an exponent")]
     #[test_case("x - w" => "x - w"; "two values")]
     #[test_case("w / x" => "w / x"; "a quotient")]
+    #[test_case("1 / x" => "1 / x"; "one over a value")]
+    #[test_case("(size(h) - 3) / x" => "1 / x"; "one that is computed")]
+    #[test_case("-2 / x" => "1 / x; div ⊙ -2"; "a number over a value")]
+    #[test_case("0 / x" => "1 / x; div ⊙ 0"; "0 over a value, which is NaN for 0")]
     #[test_case("i * 3 - 1" => "i ⊙ 3; mul + -1"; "whole numbers")]
     #[test_case("maximum(x, 0)" => "clamp_min(x, by=0)"; "at least")]
     #[test_case("maximum(x, -inf)" => "clamp_min(x, by=-inf)"; "minus infinity")]
@@ -225,7 +250,9 @@ mod tests {
     #[test_case("maximum(i, -inf)", "a whole number cannot be -inf"; "whole numbers")]
     #[test_case("inf", "inf is a number"; "nothing but infinity")]
     #[test_case("rmsnorm(x, over=h, eps=inf)", "eps has to be a number that is at least 0"; "an infinite eps")]
-    #[test_case("1 / x", "a number divided by a value"; "one over a value")]
+    #[test_case("inf / x", "infinity cannot be divided"; "infinity over a value")]
+    #[test_case("(1 / 0) / x", "not a finite number"; "a number that is divided by 0, over a value")]
+    #[test_case("1 / i", "need not be a whole number"; "one over whole numbers")]
     #[test_case("i * 0.5", "need not be a whole number"; "half of whole numbers")]
     #[test_case("i / i", "need not be a whole number"; "a quotient of whole numbers")]
     #[test_case("maximum(i, 0.5)", "need not be a whole number"; "whole numbers that are at least a half")]

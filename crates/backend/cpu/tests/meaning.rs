@@ -594,6 +594,7 @@ fn system(text: &str) -> System {
 #[test_case("exp")]
 #[test_case("log")]
 #[test_case("erf")]
+#[test_case("reciprocal")]
 #[test_case("cos")]
 #[test_case("sin")]
 #[test_case("softmax")]
