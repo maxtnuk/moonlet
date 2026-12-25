@@ -148,6 +148,13 @@ fn the_book_has_all_pages() {
     }
 }
 
+/// Where `to` leads from a page, also from a folder that is not there any more: `a/b.html` and `../c.html` → `c.html`.
+fn beside(from: &Path, to: &str) -> PathBuf {
+    let mut path = from.parent().unwrap().to_path_buf();
+    to.split('/').for_each(|part| if part == ".." { path.pop(); } else { path.push(part) });
+    path
+}
+
 /// Others have links to a page that is part of another one now.
 #[test]
 fn old_addresses_lead_to_a_page() {
@@ -157,7 +164,7 @@ fn old_addresses_lead_to_a_page() {
     let docs = root().join("docs");
     let wrong: Vec<_> = all.iter().filter(|(from, to)| {
         let from = docs.join(from.trim_start_matches('/'));
-        page(&from).exists() || !page(&from.with_file_name(to)).exists()
+        page(&from).exists() || !page(&beside(&from, to)).exists()
     }).collect();
     assert!(!all.is_empty() && wrong.is_empty(), "{wrong:?}");
 }

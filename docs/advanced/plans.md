@@ -21,7 +21,7 @@ To run a plan, or to see it in a browser, [Read a plan](../plan.md) is enough. R
 | `hidden:4/chip` | divided over the chips |
 | `hidden:4/(node·chip)` | divided over both levels. The first one counts most: node 0 has the first half |
 | `ffn:16▹18/chip` | 16 entries, [padded](../placements/uneven.md) with zeros to 18, so that 3 chips can divide them |
-| `tok:..4096` | at most 4096. The size is [found in the inputs](../models/open-sizes.md) when the program starts |
+| `tok:..4096` | at most 4096. The size is [found in the inputs](../python.md#a-size-that-is-left-open) when the program starts |
 | `tok:..4096▹×8` | the same, padded with zeros to a multiple of 8 |
 | `+chip` | a part of a sum over the chips |
 | `^` | whole, on every device |

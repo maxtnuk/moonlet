@@ -9,7 +9,7 @@ What was measured, and what came out. Each page also says how, and what was not 
 | Does the estimate choose the right placement? | in 419 of 433 cases, on two GPUs | [Estimates and two real GPUs](benchmarks/estimates.md) |
 | Does it help to compute and communicate at the same time? | up to 37 % sooner | [Communication between two GPUs](benchmarks/communication.md) |
 | Which sizes should a placement avoid? | odd ones: twice as slow in `bf16` | [Shapes that are slow on a GPU](benchmarks/slow-shapes.md) |
-| How much does it cost to record a run? | 2 to 4 ms for each small layer, less for large ones | [What recording a run costs](benchmarks/log.md) |
+| How much does it cost to record a run? | 2 to 4 ms for each small layer, less for large ones | [What recording a run costs](pytorch/record.md#what-it-costs) |
 | How good are the estimates on one device? | 9 of 10 MLP plans within 15 % on a GPU | [Estimates on one GPU and one CPU](benchmarks/one-device.md) |
 
 - **All of it is small.** These are single layers with random numbers, on one or two GPUs of one computer. Whole models and several computers have not been tried.

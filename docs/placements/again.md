@@ -39,7 +39,7 @@ program
 <!-- page: again.html at step 2 -->
 
 - **step 1**: `chip:e1` makes `a`, on each chip for half of the tokens.
-- **step 2**: in `nvswitch:aa1`, every chip gives each other one a different piece. This is an [`all_to_all`](../plan/communication/all-to-all.md). Then each has half of the columns, `h:4/chip`, for all tokens.
+- **step 2**: in `nvswitch:aa1`, every chip gives each other one a different piece. This is an [`all_to_all`](../plan/communication.md#all_to_all-divide-along-another-axis). Then each has half of the columns, `h:4/chip`, for all tokens.
 - **step 3**: `chip:e2` goes along `tok`, on each chip for its half of the columns.
 - **step 5**: `nvswitch:ar1` adds the parts of the result, because the last product sums over the columns.
 

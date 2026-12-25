@@ -25,7 +25,7 @@ scores.py:11:16: note: scores: 'softmax = softmax over hidden (x)' cannot read t
 - **step 1**: `nvswitch:ag1` gathers `x`. Each chip keeps its own piece of it too.
 - **step 3**: `chip:e2` adds, and reads only a piece of `softmax`, because the other operand `x` is divided.
 
-If all that read the value take the same piece of it already, there is a second line that [sends less](../plan/communication/all-to-all.md), and nothing else in the plan changes. For `x + y` with `chip: x.tok, y.h`:
+If all that read the value take the same piece of it already, there is a second line that [sends less](../plan/communication.md#all_to_all-divide-along-another-axis), and nothing else in the plan changes. For `x + y` with `chip: x.tok, y.h`:
 
 ```text
   help: to write it in the placement: y → whole

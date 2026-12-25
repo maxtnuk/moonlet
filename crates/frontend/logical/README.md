@@ -6,7 +6,7 @@ Reads a model, checks its names and axes, and writes it out with one computation
 |---|---|
 | write a model | [Write a model](../../../docs/models.md), with a page for each kind of task |
 | find how an operation is written | [All operations](../../../docs/models/operations.md) |
-| write the text from a program | [Write a model from a program](../../../docs/models/generated.md) |
+| write the text from a program | [Write a model from a program](../../../docs/files/model.md#write-it-from-a-program) |
 
 ## In Rust
 
