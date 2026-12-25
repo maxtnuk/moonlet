@@ -121,7 +121,7 @@ impl Program {
         let whole = i.out.ty.elem.dtype.precision() == Precision::Integer;
         let ordered = !whole && groups.iter().any(|g| g.len() > 2) && i.op.reduce_order().is_some_and(|o| o.list().is_some());
         let padded = ty.is_padded();
-        Ok(groups.iter().any(|g| g.len() > 1).then_some(Exchange { line, moves, of, reads, groups, pieces, after, ordered, cells, bytes, padded }))
+        Ok(groups.iter().any(|g| g.len() > 1).then_some(Exchange { line, moves, of, reads, makes: i.out.name.clone(), next: None, groups, pieces, after, ordered, cells, bytes, padded }))
     }
 
     pub(crate) fn of(system: &System, known: &Instructions) -> Result<Program, Error> {
@@ -194,6 +194,7 @@ impl Program {
         }
         let made = |v: &ValueName| system.program.instrs.iter().flat_map(|p| p.instr.outs()).find(|o| o.name == *v).expect("a returned value is made");
         p.returns = system.returns.iter().map(|v| (p.whole.value(v).expect("it was made"), v.clone(), made(v).ty.clone())).collect();
+        p.link_steps(system.program.instrs.iter().map(|l| &l.instr));
         p.name_entries()?;
         p.views = p.all_views();
         p.tables = Tables::of(&p);

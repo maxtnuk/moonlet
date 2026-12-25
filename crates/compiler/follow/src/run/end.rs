@@ -11,6 +11,7 @@ use crate::system::Moves;
 impl<'a> Run<'a> {
     pub(super) fn end(&mut self) {
         self.settle();
+        self.in_other_steps();
         for r in 0..self.ranks.len() {
             self.alone(r);
         }
@@ -88,7 +89,12 @@ impl<'a> Run<'a> {
                 continue;
             }
             let mut run = vec![];
-            for (k, s) in rank.started.iter().enumerate().filter(|(_, s)| !s.single) {
+            for x in self.steps.other.iter().filter(|x| x.rank == r) {
+                let sent = rank.started[x.calls[0]].sent.as_deref().expect("what it sends is known");
+                run.extend(x.lines.iter().map(|k| &self.program.exchanges[*k]).filter(|x| x.groups[r].len() > 1).map(|x| (Sent { moves: x.moves, ranks: x.groups[r].iter().copied().collect(), cells: x.cells }, sent)));
+            }
+            let other = self.steps.calls_of(r);
+            for (k, s) in rank.started.iter().enumerate().filter(|(k, s)| !s.single && !other.contains(k)) {
                 if let (Some(moves), Some(sent)) = (s.moves, &s.sent) {
                     // a run can leave out the padding of what it is known to send, or do a line in another way
                     let line = rank.did.get(&k).map(|x| &self.program.exchanges[*x]).filter(|x| x.padded || x.moves != moves);
@@ -146,6 +152,7 @@ impl<'a> Run<'a> {
     /// All devices of a system communicate in one order. Ranks that begin two exchanges in different orders can wait for each other for ever,
     /// even if this run did not. If all ranks have the same other order, that is only good to know.
     pub(super) fn orders(&mut self) -> Vec<String> {
+        self.orders_of_other_steps();
         let p = self.program;
         let mut notes = vec![];
         // most runs, and then there is no need to look at every two exchanges

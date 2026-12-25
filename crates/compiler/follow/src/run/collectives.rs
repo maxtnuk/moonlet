@@ -9,7 +9,7 @@ use crate::log::{Arg, Call, Tensor};
 use crate::piece::{Piece, Unreduced};
 use crate::replay::Node;
 use crate::run::{Begun, Run, Started, State};
-use crate::run::steps::Wide;
+use crate::run::steps::Met;
 use crate::run::uneven::Alike;
 use crate::system::{Exchange, Moves, Program};
 use crate::system::chains::Reader;
@@ -316,6 +316,9 @@ impl<'a> Run<'a> {
         };
         // pieces of an axis that is padded are cut in another way if the run does not pad it
         let padded = line.is_some_and(|(_, x)| x.padded);
+        let sure = later.is_none() && !padded && !self.guessed;
+        let taken = line.map(|(k, _)| *k);
+        self.steps.met.push(Met { calls: calls.to_vec(), places: places.to_vec(), moves, given: given.to_vec(), all: all.to_vec(), taken, said: text.clone().map(|t| (sure.into(), t)) });
         if let Some((k, _)) = line {
             for (r, call) in calls {
                 self.ranks[*r].done.insert(*k);
@@ -323,10 +326,7 @@ impl<'a> Run<'a> {
             }
         }
         if let Some(text) = text {
-            if let Some((k, _)) = line.filter(|(_, x)| !group(x)) {
-                self.wide.push(Wide { exchange: *k, ranks: sorted(&ranks), text: text.clone() });
-            }
-            ranks.iter().zip(places).for_each(|(r, place)| self.say_of_value(later.is_none() && !padded && !self.guessed, *r, place, text.clone()));
+            ranks.iter().zip(places).for_each(|(r, place)| self.say_of_value(sure, *r, place, text.clone()));
         }
     }
 

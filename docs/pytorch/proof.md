@@ -4,9 +4,10 @@
 
 ## matches
 
-Every rank computed its result as the plan says, with the communication of the plan. Two things can differ, and a note says so:
+Every rank computed its result as the plan says, with the communication of the plan. Three things can differ, and a note says so:
 
 - an exchange can be [of another kind](exchanges.md#an-exchange-of-another-kind), such as an `all_gather` and a sum for an `all_reduce`;
+- a sum or a gather can be done [in other steps](exchanges.md#other-steps-than-in-the-plan), such as once over all ranks and not level by level. That every rank ends with the same cells, and with each part of a sum once, is proven, and not tried with numbers;
 - there can be a [`broadcast`](broadcast.md) of what every rank has in the plan anyway.
 
 Any other communication more is `different` or `unclear`. Names and shapes are never used to guess: a tensor is a value of the plan only if the plan has the same operation on the same values.

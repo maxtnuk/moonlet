@@ -7,7 +7,7 @@
 - **An exchange that the plan has and the run leaves out,** or a collective that the plan does not have. Only [handing out an input](broadcast.md), a `broadcast` of what all have anyway, or a collective in a group of one rank is no mistake.
 - **A message without a receiver,** and a `recv` of another size.
 
-If all ranks have the same order and the plan has another one, that is a note. Collectives in groups of one rank do not count in either. If the plan has one over several ranks instead, that is `different`.
+If all ranks have the same order and the plan has another one, that is a note. Collectives in groups of one rank do not count, unless the plan has one over several ranks instead: that is `different`.
 
 ## An exchange of another kind
 
@@ -25,11 +25,15 @@ all_gather and a sum for nvswitch:ar1, which is an all_reduce in the plan. A ran
 | `all_gather` | `all_to_all`, if each rank then goes on with its own piece of what the others have: `all_to_all_single` with parts of the same size, or a list with a tensor for each rank |
 | `all_to_all` | `all_gather` or `all_reduce` as above, if each rank then goes on with the piece that it has in the plan |
 
-- **The same ranks and pieces, and one call for one line.** With another group, a part that is added twice or left out, a piece in the place of another one, or one rank that does it differently, the answer is what it was: `different`, or not `matches`.
-- **Every rank has to add up the parts.** Until then nothing else is known of them. If they go into an operation or an exchange that is not in this table, such as `parts.roll(1, 0)`, the cells of the result are computed, and the answer is `looks equal`, `different` or `unclear`. If a rank does nothing with them, the gather is one that the plan does not have.
+- **The same ranks and pieces, and one call for one line.** With another group, a wrong part or piece, or one rank that does it differently, the answer is not `matches`.
+- **Every rank has to add up the parts.** Until then nothing else is known of them. If they go into something that is not in this table, such as `parts.roll(1, 0)`, only the cells of the result are compared.
 - **Not for** a gather over more ranks than the line has, messages, pieces of an axis that is padded, and a sum of some parts that is joined with other sums.
 
 `reduce` and `gather` are not known yet, and the answer is mostly `unclear`. A `scatter` is known if it [hands out an input](broadcast.md#each-rank-cuts-its-piece).
+
+## Other steps than in the plan
+
+A run can add or gather in one step what the plan does [level by level](../placements/levels.md#a-program-with-one-step), or in another order. That is `matches` with a note, if every rank ends with the same cells and each part of a sum once.
 
 ## Messages
 

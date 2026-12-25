@@ -15,7 +15,7 @@
 - **Give `inputs=`.** Without it, 673 wrong programs were `matches` or `looks equal`: they had wrong cells in an input, and said the right place.
 - **Not in the table:** 137 programs in 16 bits, where rounding is as large as the mistake could be.
 
-The rules of `follow` had been corrected with 30,000 others from the same generator, and were not changed after these. None of the 16,050 wrong ones there is called right either. Before the corrections, 711 right ones were `different`.
+The rules of `follow` had been corrected with 30,000 others from the same generator. A later change, for four ranks, changed none of these answers. None of the 16,050 wrong ones there is called right either. Before the corrections, 711 right ones were `different`.
 
 **Unusual programs are harder.** 6,757 of the 20,000 combine a layer, a type, a mistake and ways to communicate as none of the 30,000 did. Of the right ones among them, only 25 % were `matches`:
 
@@ -30,12 +30,12 @@ The rules of `follow` had been corrected with 30,000 others from the same genera
 
 | Numbers | `matches` | `looks equal` | `unclear` | `different` |
 |---|---|---|---|---|
-| wrong: 11,801 | **0** | **0** | 904 | 10,897 |
-| right: 8,180 | 3,226 | 434 | 3,407 | 1,113 |
+| wrong: 11,801 | **0** | **0** | 977 | 10,824 |
+| right: 8,180 | 3,546 | 453 | 3,514 | 667 |
 
-**Here are false alarms:** 908 of the 7,937 programs without a mistake were `different`. Most of them add up or gather over two levels in one step, or in another order than the plan. If your program does one step over all ranks, write them as one level of the topology. That helped in 121 of the 908 cases; for the others we know no way yet.
+**Here are false alarms:** 466 of the 7,937 programs without a mistake were `different`. Most of them do one of the steps over two levels with another kind of exchange, such as a `reduce_scatter`, or messages. There were 908 before `follow` learned [other steps than in the plan](../pytorch/exchanges.md#other-steps-than-in-the-plan). That rule was written after seeing these programs, so new ones can do worse.
 
-Without `inputs=`, 287 wrong ones were `matches` or `looks equal`. 19 programs in 16 bits are not in the table.
+Without `inputs=`, 316 wrong ones were `matches` or `looks equal`. 19 programs in 16 bits are not in the table.
 
 ## Reported bugs
 

@@ -23,7 +23,7 @@ use crate::system::points::Point;
 use crate::system::tables::Tables;
 use crate::system::views::View;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum Moves {
     Reduce,
     Gather,
@@ -54,6 +54,9 @@ pub(crate) struct Exchange {
     pub(crate) moves: Moves,
     pub(crate) of: Id,
     pub(crate) reads: ValueName,
+    pub(crate) makes: ValueName,
+    /// The only line that reads what this one makes, if that is an exchange too and the value is not returned: its number.
+    pub(crate) next: Option<usize>,
     /// By device: who takes part, and the piece that it gives. Nobody, if the device has nothing to do with it; for a `send`, the sender and then
     /// the receiver.
     pub(crate) groups: Vec<Vec<usize>>,
