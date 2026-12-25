@@ -56,6 +56,16 @@ impl From<Known> for State {
     }
 }
 
+/// A gather of what the system computes before or after its own.
+struct Moved {
+    rank: usize,
+    place: String,
+    text: String,
+    /// What the rank gathers, and the number of the exchange of the system.
+    given: Vec<moonlet_same::Id>,
+    exchange: usize,
+}
+
 struct Begun {
     work: usize,
     call: Call,
@@ -144,8 +154,8 @@ pub(crate) struct Run<'a> {
     /// Whether an exchange was taken for one of the system that is made with `cut` or `join`, which may be another one. Then no later exchange is surely
     /// one too many, and none that is missing is surely left out.
     guessed: bool,
-    /// Gathers of what the system computes before or after its own, with the rank and the place. Right if the results are.
-    moved: Vec<(usize, String, String)>,
+    /// Right if the results are.
+    moved: Vec<Moved>,
     /// What is no mistake, but good to know of the results.
     notes: BTreeSet<String>,
     /// The gathers that are right if the program adds up what it got.
@@ -358,6 +368,13 @@ impl<'a> Run<'a> {
                         None => e,
                     };
                     let wrong = e.sure() && !parts;
+                    if wrong && elem(&t.dtype) == ty.elem.to_string() && let Some(share) = p.other_share(said, *id, ty, r)? {
+                        let text = format!("the input {name} {e}");
+                        self.read_share(r, name, *id, &text, &share.piece, (ty, &t.dtype))?;
+                        self.say(true, r, "", text);
+                        pieces.push(share.piece);
+                        continue;
+                    }
                     sure &= wrong;
                     self.say(wrong, r, "", format!("the input {name} {e}"));
                     continue;

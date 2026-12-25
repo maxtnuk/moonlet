@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// `None` if all have one. `system` are the inputs that the system loads, and `run` those that the log of a rank names.
 pub(crate) fn unpaired<'a>(system: impl Iterator<Item = &'a String>, run: impl Iterator<Item = &'a String>) -> Option<String> {
     let (system, run): (BTreeSet<&str>, BTreeSet<&str>) = (system.map(|n| n.as_str()).collect(), run.map(|n| n.as_str()).collect());
-    let (missing, more) = (listed(system.difference(&run)), listed(run.difference(&system)));
+    let (missing, more) = (listed(system.difference(&run).copied()), listed(run.difference(&system).copied()));
     match (missing.is_empty(), more.is_empty()) {
         (true, true) => None,
         (false, true) => Some(format!("the log does not say which tensor is the input {missing}, or the run does not read it")),
@@ -15,11 +15,11 @@ pub(crate) fn unpaired<'a>(system: impl Iterator<Item = &'a String>, run: impl I
 }
 
 /// `layers.0.up` and `layers.1.up` are `layers.{0…1}.up`.
-fn listed<'a>(names: impl Iterator<Item = &'a &'a str>) -> String {
+pub(crate) fn listed<'a>(names: impl Iterator<Item = &'a str>) -> String {
     // the text between the numbers, and the numbers
     let mut all: BTreeMap<Vec<&str>, Vec<Vec<&str>>> = BTreeMap::new();
     for name in names {
-        let (mut texts, mut numbers, mut rest) = (vec![], vec![], *name);
+        let (mut texts, mut numbers, mut rest) = (vec![], vec![], name);
         while let Some(a) = rest.find(|c: char| c.is_ascii_digit()) {
             let n = rest[a..].find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len() - a);
             texts.push(&rest[..a]);
@@ -67,6 +67,6 @@ mod tests {
     #[test_case(&["l.0.e.3", "l.1.e.3"] => "l.{0…1}.e.3"; "a number that all have")]
     #[test_case(&["a", "b1", "b"] => "a, b, b1"; "nothing to join")]
     fn lists(names: &[&str]) -> String {
-        listed(names.iter())
+        listed(names.iter().copied())
     }
 }

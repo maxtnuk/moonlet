@@ -8,11 +8,15 @@
 //! If the rank only cuts it, and goes on with what it loads in the system, this is no mistake, and it is told in a note. If it computes with more
 //! cells than that, it does something else than the system, and what was said about the input stays. What it sends or returns is compared anyway.
 
+use std::collections::BTreeMap;
 use std::rc::Rc;
+use moonlet::Type;
 use moonlet_same::Id;
 use crate::compute::Made;
 use crate::compute::Proof;
 use crate::log::Tensor;
+use crate::Error;
+use crate::inputs::names::listed;
 use crate::piece::Piece;
 use crate::run::{Run, State};
 use crate::run::broadcast::{Bytes, Handed, Has};
@@ -22,12 +26,16 @@ use crate::run::count::width;
 pub(super) struct Whole {
     of: Id,
     /// What was said about it. Nothing if another rank handed it out, which has its own note.
-    said: Vec<String>,
+    said: Vec<(Proof, String)>,
     bytes: Bytes,
     /// Whether another rank handed it out.
     handed: bool,
     /// Whether the rank did more with it than to cut its piece.
     used: bool,
+    /// What came out where it computed with it. `None` if that is not known.
+    uses: Vec<Option<Vec<Id>>>,
+    /// The cells that the rank has, that it loads in the system, and that there are.
+    cells: [usize; 3],
 }
 
 impl Run<'_> {
@@ -35,9 +43,19 @@ impl Run<'_> {
         let program = self.program;
         let own = program.loaded(name, r).iter().filter_map(|(_, ty)| Some(program.machine.local_shape(ty).ok()?.iter().product::<usize>())).max();
         let bytes = own.zip(width(dtype)).map(|(own, width)| [all.shape().iter().product::<usize>() * width, own * width]);
-        let whole = self.ranks[r].whole.entry(name.into()).or_insert(Whole { of, said: vec![], bytes, handed: false, used: false });
+        let whole = self.ranks[r].whole.entry(name.into()).or_insert(Whole { of, said: vec![], bytes, handed: false, used: false, uses: vec![], cells: [all.shape().iter().product(), own.unwrap_or(0), all.shape().iter().product()] });
         whole.used |= whole.of != of;
-        whole.said.push(said.into());
+        whole.said.push((Proof::Missing, said.into()));
+    }
+
+    /// The rank has another piece of this input than in the system.
+    pub(super) fn read_share(&mut self, r: usize, name: &str, of: Id, said: &str, piece: &Piece, (ty, dtype): (&Type, &str)) -> Result<(), Error> {
+        let all = ty.axes.iter().filter_map(|a| a.size.actual()).product();
+        let cells = [piece.shape().iter().product(), self.program.machine.local_shape(ty)?.iter().product(), all];
+        let bytes = width(dtype).map(|w| [cells[0] * w, cells[1] * w]);
+        let whole = self.ranks[r].whole.entry(name.into()).or_insert(Whole { of, said: vec![], bytes, handed: false, used: false, uses: vec![], cells });
+        whole.said.push((true.into(), said.into()));
+        Ok(())
     }
 
     /// Another rank handed out this input. That it has more cells than the system gives it is what the note says.
@@ -47,7 +65,7 @@ impl Run<'_> {
             self.unsay(r, whole);
         }
         let used = before.is_some_and(|w| w.used);
-        self.ranks[r].whole.insert(name.into(), Whole { of, said: vec![], bytes: None, handed: true, used });
+        self.ranks[r].whole.insert(name.into(), Whole { of, said: vec![], bytes: None, handed: true, used, uses: vec![None], cells: [0; 3] });
     }
 
     /// The inputs of which this tensor has cells that the rank has nowhere in the system.
@@ -56,7 +74,7 @@ impl Run<'_> {
         let Some(State::Is(all)) = rank.states.get(&t.id) else { return vec![] };
         // such as after an `all_gather` of the system
         let there = |p: &Piece| self.program.there(p, r).is_some_and(|has| has != Has::Divided);
-        rank.whole.iter().filter(|(_, w)| all.iter().any(|p| p.of == w.of && !there(p))).map(|(name, w)| (name.clone(), w.of)).collect()
+        rank.whole.iter().filter(|(_, w)| all.iter().any(|p| p.of == w.of && (w.cells[0] < w.cells[1] || !there(p)))).map(|(name, w)| (name.clone(), w.of)).collect()
     }
 
     /// An operation reads these tensors. If it only cuts an input or turns it, it makes pieces of the same input.
@@ -67,23 +85,34 @@ impl Run<'_> {
         for (name, of) in operands.iter().flat_map(|t| self.wide(r, t)).collect::<Vec<_>>() {
             let cut = |m: &Made| matches!(m, Made::Value(Ok(all)) if all.iter().any(|p| p.of == of));
             if made.is_empty() || !made.iter().all(cut) {
-                self.ranks[r].whole.get_mut(&name).expect("it is one of these").used = true;
+                let ids = |m: &Made| if let Made::Value(Ok(all)) = m { Some(all.iter().map(|p| p.of).collect::<Vec<_>>()) } else { None };
+                let use_of = if let [one] = made { ids(one) } else { None };
+                let whole = self.ranks[r].whole.get_mut(&name).expect("it is one of these");
+                whole.used = true;
+                whole.uses.push(use_of);
             }
         }
     }
 
     /// Takes back what was said about an input that a rank has whole.
     fn unsay(&mut self, r: usize, whole: &Whole) {
-        self.found.iter_mut().filter(|(proof, f)| *proof == Proof::Missing && whole.said.contains(&f.text)).for_each(|(_, f)| f.ranks.retain(|x| *x != r));
+        self.found.iter_mut().filter(|(proof, f)| whole.said.iter().any(|(p, text)| p == proof && *text == f.text)).for_each(|(_, f)| f.ranks.retain(|x| *x != r));
         self.found.retain(|(_, f)| !f.ranks.is_empty());
     }
 
     /// At the end it is known which of these inputs were only cut. Gives the others that were handed out, with their ranks.
     pub(super) fn cut_wholes(&mut self) -> Vec<(usize, String)> {
-        let (mut cut, mut used) = (vec![], vec![]);
+        let (mut cut, mut used, mut moved) = (vec![], vec![], BTreeMap::<[usize; 3], BTreeMap<String, Vec<usize>>>::new());
         for r in 0..self.ranks.len() {
             for (name, whole) in std::mem::take(&mut self.ranks[r].whole).into_iter() {
+                if self.is_only_moved(r, &whole) {
+                    self.unsay(r, &whole);
+                    moved.entry(whole.cells).or_default().entry(name).or_default().push(r);
+                    continue;
+                }
                 match (whole.used, whole.handed) {
+                    // the note for one that was only cut says that the rank has all of it
+                    (false, false) if whole.cells[0] != whole.cells[2] => {}
                     (true, true) => used.push((r, name)),
                     (false, false) => {
                         self.unsay(r, &whole);
@@ -93,11 +122,32 @@ impl Run<'_> {
                 }
             }
         }
+        for ([has, own, all], names) in moved {
+            // the layers of a model say it once
+            let mut by_ranks: BTreeMap<Vec<usize>, Vec<String>> = BTreeMap::new();
+            names.into_iter().for_each(|(name, ranks)| by_ranks.entry(ranks).or_default().push(name));
+            for (ranks, names) in by_ranks {
+                let ranks = ranks.iter().map(|r| r.to_string()).collect::<Vec<_>>().join(" ");
+                let has = if has == all { format!("all {all}") } else { format!("{has} of the {all}") };
+                let own = if own == all { "all of them".into() } else { own.to_string() };
+                self.notes.insert(format!("rank {ranks} have {has} cells of {}, and {own} in the plan", listed(names.iter().map(|n| n.as_str()))));
+            }
+        }
         for (name, bytes) in &cut {
             let all = cut.iter().filter(|c| c.0 == *name).count() == self.ranks.len();
             self.handed.push(Handed { how: "read", has: Has::Read, all, name: name.clone(), bytes: *bytes });
         }
         used
+    }
+
+    /// Whether the rank has more or less of an input only because it computes with it on the other side of an `all_gather` than the system.
+    fn is_only_moved(&self, r: usize, whole: &Whole) -> bool {
+        let p = self.program;
+        let fits = |made: &Vec<Id>| self.moved.iter().filter(|m| m.rank == r).any(|m| {
+            let ends = || m.given.iter().copied().chain([p.exchanges[m.exchange].of]);
+            made.iter().any(|made| ends().any(|end| p.is_step_to(*made, whole.of, end)))
+        });
+        !whole.handed && !whole.uses.is_empty() && whole.uses.iter().all(|u| u.as_ref().is_some_and(fits))
     }
 
     /// Said after what is missing, which is not always said if there is something else.
@@ -261,5 +311,81 @@ mod tests {
         };
         let said = told(&system, &[log(0), log(1)]);
         if said.starts_with("matches") && said.contains("every device reads all of w, x, and only") { "matches".into() } else { first(&said).into() }
+    }
+
+    /// Two ranks divide the 4 rows of `x`, and gather it before or after the line `step`, which reads `b` or `w`.
+    fn system(first: bool, load: &str, step: &str) -> String {
+        let (own, all) = ("{t:4/chip, h:4} f32", "{t:4, h:4} f32 ^");
+        let lines = if first {
+            format!("  nvswitch:g1: all_gather x group=chip axis=t order=[0 1] → y : {all}  after(chip:l1)\n  chip:l2: load {load}\n  chip:e1: {step} → z : {all}  after(nvswitch:g1, chip:l2)\n")
+        } else {
+            format!("  chip:l2: load {load}\n  chip:e1: {step} → y : {own}  after(chip:l1, chip:l2)\n  nvswitch:g1: all_gather y group=chip axis=t order=[0 1] → z : {all}  after(chip:e1)\n")
+        };
+        format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:l1: load x ← ext → x : {own}\n{lines}  return z\n")
+    }
+
+    /// `more` stands before the result `%3`. `R` is the rank, and `S` its first row.
+    fn run(system: &str, lines: &str, more: &str) -> String {
+        let log = |r: usize| {
+            let text = format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[2,4]&0 at [S,0]\n{lines}{more}result %3\nfinished\n");
+            (format!("rank{r}.log"), text.replace('S', &(2 * r).to_string()).replace('E', &(2 * r + 2).to_string()))
+        };
+        told(system, &[log(0), log(1)])
+    }
+
+    const PIECE: &str = "b ← ext → b : {t:4/chip} f32";
+    const WHOLE: &str = "b ← ext → b : {t:4} f32 ^";
+    const AFTER: &str = "input b %1:float32[4]&1 at [0]\nbegin 0 c10d::_allgather_base_(output_tensor=%2:float32[4,4]&2, input_tensor=%0) group 0 [0,1] @ f.py:1\nwaited 0
+aten::view(self=%1, size=[4, 1]) -> %4:float32[4,1]&1 @ f.py:2\naten::add(self=%2, other=%4, alpha=1) -> %3:float32[4,4]&3 @ f.py:2\n";
+    const BEFORE: &str = "input b %1:float32[2]&1 at [S]\naten::view(self=%1, size=[2, 1]) -> %4:float32[2,1]&1 @ f.py:1\naten::add(self=%0, other=%4, alpha=1) -> %2:float32[2,4]&2 @ f.py:1
+begin 0 c10d::_allgather_base_(output_tensor=%3:float32[4,4]&3, input_tensor=%2) group 0 [0,1] @ f.py:2\nwaited 0\n";
+    const MORE: &str = "rank 0 1 have all 4 cells of b, and 2 in the plan";
+    const LESS: &str = "rank 0 1 have 2 of the 4 cells of b, and all of them in the plan";
+
+    #[test_case(false, AFTER, "" => format!("matches{MORE}"); "all of it, after the gather")]
+    #[test_case(true, BEFORE, "" => format!("matches{LESS}"); "a piece of it, before the gather")]
+    #[test_case(false, AFTER, "aten::exp(self=%1) -> %5:float32[4]&5 @ f.py:3\n" => "unclear"; "and for something else")]
+    #[test_case(false, &AFTER.replace("other=%4, alpha=1", "other=%4, alpha=2"), "" => "different"; "twice as much")]
+    #[test_case(true, &BEFORE.replace("float32[2]&1 at [S]", "float32[2]&1 at [1]"), "" => "different"; "a piece that begins elsewhere")]
+    #[test_case(true, &BEFORE.replace("&1 at [S]", "&1"), "" => format!("matches{LESS}"); "a piece, and the log does not say which")]
+    fn a_bias_on_the_other_side(first: bool, lines: &str, more: &str) -> String {
+        let (load, step) = if first { (WHOLE, "add y[t, h], b[t]") } else { (PIECE, "add x[t/chip, h], b[t/chip]") };
+        let said = run(&system(first, load, step), lines, more);
+        if said.starts_with("matches") { said } else { said.split(':').next().unwrap().into() }
+    }
+
+    /// Two of four ranks gather the rows, and the others have the other columns.
+    #[test_case("input b %1:float32[4,4]&1 at [0,0]\nbegin 0 c10d::_allgather_base_(output_tensor=%2:float32[4,2]&2, input_tensor=%0) group N [N0,N1] @ f.py:1\nwaited 0\naten::slice(self=%1, dim=1, start=C, end=D, step=1) -> %4:float32[4,2]&1 @ f.py:2
+aten::add(self=%2, other=%4, alpha=1) -> %3:float32[4,2]&3 @ f.py:2\n" => "matchesrank 0 1 2 3 have all 16 cells of b, and 4 in the plan"; "all of it")]
+    #[test_case("input b %1:float32[4,4]&1 at [0,0] of [4,4] axes t,h\nbegin 0 c10d::_allgather_base_(output_tensor=%2:float32[4,2]&2, input_tensor=%0) group N [N0,N1] @ f.py:1\nwaited 0\naten::slice(self=%1, dim=1, start=C, end=D, step=1) -> %4:float32[4,2]&1 @ f.py:2
+aten::add(self=%2, other=%4, alpha=1) -> %3:float32[4,2]&3 @ f.py:2\n" => "matchesrank 0 1 2 3 have all 16 cells of b, and 4 in the plan"; "all of it, and the log says of how much")]
+    #[test_case("input b %1:float32[4,2]&1 at [0,C]\nbegin 0 c10d::_allgather_base_(output_tensor=%2:float32[4,2]&2, input_tensor=%0) group N [N0,N1] @ f.py:1\nwaited 0
+aten::add(self=%2, other=%1, alpha=1) -> %3:float32[4,2]&3 @ f.py:2\n" => "matchesrank 0 1 2 3 have 8 of the 16 cells of b, and 4 in the plan"; "all rows of its columns")]
+    #[test_case("input b %1:float32[4,2]&1 at [0,C]\naten::slice(self=%1, dim=0, start=S, end=E, step=1) -> %4:float32[2,2]&1 @ f.py:1\naten::add(self=%0, other=%4, alpha=1) -> %2:float32[2,2]&2 @ f.py:1
+begin 0 c10d::_allgather_base_(output_tensor=%3:float32[4,2]&3, input_tensor=%2) group N [N0,N1] @ f.py:2\nwaited 0\n" => "different"; "all rows of its columns, and only cut")]
+    fn a_bias_in_two_axes(lines: &str) -> String {
+        let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level rack = node × 2  ib bw=50\n\nprogram\n  chip:l1: load x ← ext → x : {t:4/chip, h:4/node} f32\n  chip:l2: load b ← ext → b : {t:4/chip, h:4/node} f32
+  chip:e1: add x[t/chip, h/node], b[t/chip, h/node] → y : {t:4/chip, h:4/node} f32  after(chip:l1, chip:l2)\n  nvswitch:g1: all_gather y group=chip axis=t order=[0 1] → z : {t:4, h:4/node} f32 ^chip  after(chip:e1)\n  return z\n";
+        let log = |r: usize| {
+            let (chip, node) = (r % 2, r / 2);
+            let lines = lines.replace("N0", &(2 * node).to_string()).replace("N1", &(2 * node + 1).to_string()).replace("group N", &format!("group {node}")).replace("start=S, end=E", &format!("start={}, end={}", 2 * chip, 2 * chip + 2));
+            let lines = lines.replace("start=C, end=D", &format!("start={}, end={}", 2 * node, 2 * node + 2)).replace("[0,C]", &format!("[0,{}]", 2 * node));
+            (format!("rank{r}.log"), format!("moonlet log 1\nrank {r} of 4\ninput x %0:float32[2,2]&0 at [{},{}]\n{lines}result %3\nfinished\n", 2 * chip, 2 * node))
+        };
+        let said = told(system, &[0, 1, 2, 3].map(log));
+        if said.starts_with("matches") { said } else { said.split(':').next().unwrap().into() }
+    }
+
+    /// The rows of the product are gathered, and a rank multiplies with all of `w` where the plan divides `h`.
+    #[test]
+    fn a_weight_of_a_product() {
+        let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:l1: load x ← ext → x : {t:4, h:4} f32 ^\n  chip:l2: load w ← ext → w : {h:4, o:4/chip} f32\n  chip:l3: load b ← ext → b : {t:4} f32 ^
+  chip:m1: matmul x[t, h], w[h, o/chip] contract=h → d : {t:4, o:4/chip} f32  after(chip:l1, chip:l2)\n  chip:e1: add d[t, o/chip], b[t] → e : {t:4, o:4/chip} f32  after(chip:m1, chip:l3)
+  nvswitch:g1: all_gather e group=chip axis=o order=[0 1] → z : {t:4, o:4} f32 ^  after(chip:e1)\n  return z\n";
+        let log = |r: usize| (format!("rank{r}.log"), format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[4,4]&0 at [0,0]\ninput w %1:float32[4,4]&1 at [0,0]\ninput b %9:float32[4]&9 at [0]\naten::mm(self=%0, mat2=%1) -> %2:float32[4,4]&2 @ f.py:1
+aten::slice(self=%2, dim=1, start={}, end={}, step=1) -> %4:float32[4,2]&2 @ f.py:2\naten::clone(self=%4, memory_format=none) -> %5:float32[4,2]&5 @ f.py:2\nbegin 0 c10d::allgather_(output_tensors=[[%6:float32[4,2]&6, %7:float32[4,2]&7]], input_tensors=[%5]) group 0 [0,1] @ f.py:3\nwaited 0
+aten::cat(tensors=[%6, %7], dim=1) -> %8:float32[4,4]&8 @ f.py:3\naten::view(self=%9, size=[4, 1]) -> %10:float32[4,1]&9 @ f.py:4\naten::add(self=%8, other=%10, alpha=1) -> %3:float32[4,4]&3 @ f.py:4\nresult %3\nfinished\n", 2 * r, 2 * r + 2));
+        let said = told(system, &[log(0), log(1)]);
+        assert!(!said.starts_with("matches") && said.contains("the input w has the shape [4, 4], and [4, 2] in the plan"), "{said}");
     }
 }

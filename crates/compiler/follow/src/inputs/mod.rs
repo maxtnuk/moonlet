@@ -51,9 +51,13 @@ pub fn inputs(system: &System, logs: &[(String, String)], known: &Instructions) 
                     (ty, order, block, is_whole)
                 }
                 Err(_) => {
-                    let Some(Ok(order)) = program.whole_order(said, ty)? else { continue };
-                    let block = ty.axes.iter().map(|a| 0..a.size.actual().expect("all sizes were looked at")).collect();
-                    (ty.clone(), order, block, true)
+                    if let Some(Ok(order)) = program.whole_order(said, ty)? {
+                        let block = ty.axes.iter().map(|a| 0..a.size.actual().expect("all sizes were looked at")).collect();
+                        (ty.clone(), order, block, true)
+                    } else {
+                        let Some(share) = program.other_share(said, *id, ty, rank)? else { continue };
+                        (ty.clone(), share.order, share.block, share.piece.fixed.is_empty())
+                    }
                 }
             };
             let all_cells = is_whole && (axes.is_some() || order.iter().flatten().is_sorted());

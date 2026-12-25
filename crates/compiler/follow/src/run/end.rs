@@ -4,7 +4,7 @@ use std::cell::LazyCell;
 use std::collections::{HashMap, HashSet};
 use crate::inputs::names::unpaired;
 use crate::log::Event;
-use crate::run::Run;
+use crate::run::{Moved, Run};
 use crate::run::count::Sent;
 use crate::system::Moves;
 
@@ -15,7 +15,7 @@ impl<'a> Run<'a> {
         self.only_scattered();
         // the step on the other side of the gather can be what is missing
         if !self.found.is_empty() || !self.open.is_empty() {
-            for (r, place, text) in std::mem::take(&mut self.moved) {
+            for Moved { rank: r, place, text, .. } in std::mem::take(&mut self.moved) {
                 self.say_of_value(false, r, &place, text);
             }
         }

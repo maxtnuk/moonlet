@@ -8,7 +8,7 @@ use crate::compute::{Known, Lost, Proof, Step};
 use crate::log::{Arg, Call, Tensor};
 use crate::piece::{Piece, Unreduced};
 use crate::replay::Node;
-use crate::run::{Begun, Run, Started, State};
+use crate::run::{Begun, Moved, Run, Started, State};
 use crate::run::steps::{Does, Met};
 use crate::run::uneven::Alike;
 use crate::system::{Exchange, Moves, Program};
@@ -316,13 +316,14 @@ impl<'a> Run<'a> {
             Some((_, x)) if !pieces(x) => Some(format!("{} gets another piece of {} than in the plan", x.line, x.reads)),
             Some(_) => None,
         };
-        if let Some((_, x)) = moved {
+        if let Some((k, x)) = moved {
             let text = format!("{} of {}, and of {} in the plan", moves.name(), p.name(&given[0][0]), x.reads);
             // such as before a conversion
             if let Some(n) = self.ranks[calls[0].0].started[calls[0].1].bytes().filter(|n| *n != x.bytes) {
                 self.notes.insert(format!("{text}. A rank gives {n} bytes, and in the plan it gives {}", x.bytes));
             }
-            self.moved.extend(ranks.iter().zip(places).map(|(r, place)| (*r, place.clone(), text.clone())));
+            let one = |((r, place), g): ((&usize, &String), &Vec<Piece>)| Moved { rank: *r, place: place.clone(), text: text.clone(), given: g.iter().map(|p| p.of).collect(), exchange: k };
+            self.moved.extend(ranks.iter().zip(places).zip(given).map(one));
         }
         // pieces of an axis that is padded are cut in another way if the run does not pad it
         let padded = line.is_some_and(|(_, x)| x.padded);
@@ -640,6 +641,17 @@ aten::cat(tensors=[%3, %4], dim=1) -> %5:float32[4,4]&5 @ f.py:2\n{then}result %
 begin 0 c10d::_allgather_base_(output_tensor=%2:float32[4]&2, input_tensor=%1) group {} [{},{}] @ f.py:2\nwaited 0\naten::unheard_of(self=%2) -> %3:float32[4]&3 @ f.py:3\nresult %3\nfinished\n", r / 2 * 2, r % 2 * 2, r % 2, r % 2, r % 2 + 2));
         let said = crate::run::tests::told(system, &[0, 1, 2, 3].map(log));
         assert!(said.starts_with("different: rank 0 1 2 3, f.py:2: all_gather of s.p, which the plan does not do"), "{said}");
+    }
+
+    /// The system divides the product, and each rank gathers `x` and computes all of it.
+    #[test]
+    fn a_product_after_the_gather() {
+        let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:l1: load x ← ext → x : {t:4/chip, h:4} f32\n  chip:l2: load w ← ext → w : {h:4, o:4} f32 ^
+  chip:m1: matmul x[t/chip, h], w[h, o] contract=h → d : {t:4/chip, o:4} f32  after(chip:l1, chip:l2)\n  nvswitch:g1: all_gather d group=chip axis=t order=[0 1] → z : {t:4, o:4} f32 ^  after(chip:m1)\n  return z\n";
+        let log = |r: usize| (format!("rank{r}.log"), format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[2,4]&0 at [{},0]\ninput w %1:float32[4,4]&1 at [0,0]
+begin 0 c10d::_allgather_base_(output_tensor=%2:float32[4,4]&2, input_tensor=%0) group 0 [0,1] @ f.py:1\nwaited 0\naten::mm(self=%2, mat2=%1) -> %3:float32[4,4]&3 @ f.py:2\nresult %3\nfinished\n", 2 * r));
+        let said = crate::run::tests::told(system, &[log(0), log(1)]);
+        assert!(said.starts_with("different: rank 0 1, f.py:1: all_gather of x, which the plan does not do"), "{said}");
     }
 
     /// The system gathers what it cut off, after a `silu`.
