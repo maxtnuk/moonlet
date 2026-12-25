@@ -1,4 +1,4 @@
-"""The speeds of a device, from the times of a few operations on it. What runs them is given, so this needs no PyTorch."""
+"""The speeds of a device and of a link, from the times of a few operations. What runs them is given, so this needs no PyTorch."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from statistics import median
 from typing import Protocol
 
-__all__ = ["Runs", "Speeds", "speeds"]
+__all__ = ["Runs", "Speeds", "Talks", "link", "speeds"]
 
 MIB = 1 << 20
 OWN = ("softmax", "silu", "rmsnorm", "div", "sqrt", "exp", "log", "cos", "sin")
@@ -115,3 +115,44 @@ def _halves(n: int, least: int) -> Iterator[int]:
 def _rounded(x: float) -> float:
     """More digits would only be noise."""
     return float(f"{x:.2e}")
+
+
+FEW, MANY = 256 << 10, 64 << 20
+"""Bytes of the large communication. Of 16 MiB, two GPUs over PCIe still had 6 % less bandwidth than of 256 MiB."""
+SMALLER = 64
+"""How many times smaller the small communication is. Then `latency` is a good part of its time, on a fast link as on a slow one."""
+LONG = 0.01
+"""Seconds. A communication that would take longer is measured with fewer bytes, as over Ethernet."""
+
+
+class Talks(Protocol):
+    """Devices that communicate."""
+
+    size: int
+    """How many."""
+
+    def seconds(self, kind: str, given: int) -> float:
+        """Of one `all_reduce` or `all_gather` to which each device gives so many bytes. All devices are told the same number."""
+        ...
+
+
+def link(devices: Talks) -> tuple[float, float]:
+    """GB/s and seconds. Solves `latency + bytes ÷ bw`, as `Basic` in Rust counts, for a small and a large communication."""
+
+    def seconds(crossing: int) -> float:
+        k = devices.size
+        # the bytes that cross a link are those of `Ring` in Rust: 2(k−1)/k of what a device gives, and k−1 times as many
+        both = devices.seconds("all_reduce", crossing * k // (2 * (k - 1))), devices.seconds("all_gather", crossing // (k - 1))
+        return sum(both) / 2
+
+    large = FEW
+    while (long := seconds(large)) * 4 < LONG and large < MANY:
+        large *= 4
+    small = large // SMALLER
+    short = seconds(small)
+    if short >= long:
+        raise RuntimeError(f"{small} bytes took as long as {large}: close other programs that use the devices, and measure again")
+    per_byte = (long - short) / (large - small)
+    # noise can make it less than nothing if the bytes take nearly all of the time
+    latency = max(0.0, short - small * per_byte)
+    return float(f"{1e-9 / per_byte:.2e}"), float(f"{latency:.1e}")
