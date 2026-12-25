@@ -8,7 +8,7 @@ import threading
 import warnings
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
-from types import FrameType, MappingProxyType, TracebackType
+from types import FrameType, MappingProxyType, ModuleType, TracebackType
 from typing import Any, Self, TextIO
 
 import torch
@@ -79,10 +79,11 @@ class Log(TorchDispatchMode):
         self._file: TextIO | None = None
         self._works: dict[int, Any] = {}
         self._asked: set[int] = set()
+        self._gpus: dict[int, int] = {}
         self._begun = 0
         self._together: dict[Any, int] = {}
         self._in_library = False
-        self._patched: list[tuple[type, str, Any]] = []
+        self._patched: list[tuple[type | ModuleType, str, Any]] = []
 
     def __fspath__(self) -> str:
         """The folder, so that `Plan.follow` can have the log."""
@@ -274,7 +275,7 @@ class Log(TorchDispatchMode):
 
     # these are methods for which no operation is dispatched
 
-    def _replace(self, of: type, name: str, make: Any) -> None:
+    def _replace(self, of: type | ModuleType, name: str, make: Any) -> None:
         self._patched.append((of, name, vars(of).get(name)))
         setattr(of, name, make(name, getattr(of, name)))
 
@@ -307,6 +308,17 @@ class Log(TorchDispatchMode):
 
             return ask
 
+        def waits_for_gpu(_: str, method: Any) -> Any:
+            def wait(device: Any = None) -> None:
+                method(device)
+                index = device if device is None or isinstance(device, int) else torch.device(device).index
+                index = torch.cuda.current_device() if index is None else index
+                for number in [n for n in self._works if self._gpus.get(n) == index]:
+                    self._write(f"waited {number}")
+                    del self._works[number]
+
+            return wait
+
         def shares(name: str, method: Any) -> Any:
             def share(tensor: torch.Tensor, *args: Any, **kwargs: Any) -> Any:
                 self._write(f"torch::{name}(self=!{self._tensor(tensor)}) -> none @ {self._place()}")
@@ -337,6 +349,7 @@ class Log(TorchDispatchMode):
         self._replace(dist.ProcessGroup, "_end_coalescing", ends)
         for name in _ASKS:
             self._replace(dist.Work, name, asks)
+        self._replace(torch.cuda, "synchronize", waits_for_gpu)
         for name in _SHARES:
             self._replace(torch.Tensor, name, shares)
 
@@ -404,13 +417,17 @@ class Log(TorchDispatchMode):
         return f"{os.path.basename(f.f_code.co_filename)}:{f.f_lineno}" if f else "?"
 
     @staticmethod
-    def _group(args: Sequence[Any]) -> str:
-        """The name that all ranks have for a group, and its ranks in their order."""
+    def _group(args: Sequence[Any]) -> dist.ProcessGroup:
         world = dist.distributed_c10d._world
         groups = [dist.ProcessGroup.unbox(a) for a in args if isinstance(a, torch.ScriptObject) and a._type().name() == "ProcessGroup"]
         named = [g for a in args if isinstance(a, str) for g, name in world.pg_names.items() if name == a]
         # the last one: the text for the reduction comes before the name of the group
-        group = (groups + named)[-1]
+        return (groups + named)[-1]
+
+    @staticmethod
+    def _group_text(group: dist.ProcessGroup) -> str:
+        """The name that all ranks have for a group, and its ranks in their order."""
+        world = dist.distributed_c10d._world
         ranks = world.pg_group_ranks[group]
         return f"group {world.pg_names[group].replace(' ', '_')} [{','.join(map(str, sorted(ranks, key=ranks.get)))}]"
 
@@ -460,11 +477,22 @@ class Log(TorchDispatchMode):
             self._write(f"{text} -> {self._value(out, made=True)} @ {place}")
             return out
         number, self._begun = self._begun, self._begun + 1
+        group = self._group(args)
+        if (gpu := _gpu_of(group, [v for _, v in given])) is not None:
+            self._gpus[number] = gpu
         reduction, strides = self._reduction({a.name: v for a, v in given}), self._strides([v for _, v in given])
-        self._write(f"begin {number} {text} {self._group(args)}{reduction}{strides} @ {place}")
+        self._write(f"begin {number} {text} {self._group_text(group)}{reduction}{strides} @ {place}")
         out = func(*args, **kwargs)
         for work in out if isinstance(out, (list, tuple)) else [out]:
             if isinstance(work, torch.ScriptObject) and work._type().name() == "Work":
                 self._works[number] = dist.Work.unbox(work)
         self._write(f"began {number} -> {self._value(out, made=True)}")
         return out
+
+
+def _gpu_of(group: dist.ProcessGroup, values: Sequence[Any]) -> int | None:
+    """The GPU on which an exchange runs as any other operation does, so that it is done when the GPU is. Gloo uses the CPU for it.
+
+    PyTorch 2.16 says `nccl2`."""
+    gpus = [t.device for _, t in parts(values) if isinstance(t, torch.Tensor) and t.device.type == "cuda"]
+    return gpus[0].index if gpus and group._get_backend(gpus[0]).name().startswith("nccl") else None
