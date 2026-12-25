@@ -1,6 +1,6 @@
 # moonlet-logical
 
-The model, before anyone thinks about devices: functions of tensors whose axes have names. This crate reads such a file, checks names and axes, and writes it out with one computation per line. [moonlet-compile](../../compiler/compile/README.md) divides it over devices, and [`moonlet run`](../../../docs/running.md) runs the result.
+Reads a model, checks its names and axes, and writes it out with one computation per line. A model is functions of tensors whose axes have names, before anyone thinks about devices. [moonlet-compile](../../compiler/compile/README.md) divides it over devices, and [`moonlet run`](../../../docs/running.md) runs the result.
 
 | You want to | Read |
 |---|---|

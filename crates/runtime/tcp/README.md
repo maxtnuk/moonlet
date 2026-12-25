@@ -1,6 +1,6 @@
 # moonlet-tcp
 
-The devices of a run find each other and exchange values over TCP. It uses only the standard library.
+A transport over TCP: the devices of a run find each other and exchange values. It uses only the standard library.
 
 **Only for one computer.** The connections are neither authenticated nor encrypted, so only loopback addresses are accepted.
 

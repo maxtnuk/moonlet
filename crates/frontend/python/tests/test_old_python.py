@@ -1,4 +1,7 @@
-"""What works before Python 3.14: writing logs of PyTorch programs, and comparing them. The rest says that it needs a newer Python."""
+"""What works before Python 3.14: writing logs of PyTorch programs, and comparing them. The rest says that it needs a newer Python.
+
+The modules for both begin with `from __future__ import annotations`, import only each other, and have no newer syntax.
+"""
 
 import ast
 import json

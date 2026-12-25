@@ -36,7 +36,7 @@ The page is one file with everything in it, to send to someone.
 - **What every device has** at that moment. At **step 1** each chip reads its halves of `x` and `w`, and `product.p` fills.
 - **Details.** Click on `product.p`, a value of **step 1**: which chip has what, and the shapes of the product.
 
-`Play` moves the time. So do the left and right arrow keys, while held, and `W` and `S` zoom. `Step` goes to where a line begins or ends. `Keys` lists the rest. A click on a bar frames what the line reads and makes. An address that ends in `#at=step 2` opens the page at that moment.
+`Play` moves the time. So do the left and right arrow keys, while held, and `W` and `S` zoom. `Step` goes to where a line begins or ends. `Keys` lists the rest. A click on a bar frames what the line reads and makes. An address that ends in `#at=step 2` opens the page at that moment, also in a frame. `#at=3.2 µs&theme=dark` is for a page with times, in dark colours.
 
 ## When
 

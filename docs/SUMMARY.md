@@ -91,6 +91,7 @@
     - [Measure the times](running/times.md)
     - [Check that a plan still computes the same](comparing.md)
         - [Compare a plan with its model](comparing/model.md)
+        - [Which plans count as the same](comparing/forms.md)
         - [Compare a plan with instructions of your own](comparing/own.md)
 - [More about PyTorch](advanced/pytorch.md)
     - [Divide attention as PyTorch does](pytorch/attention.md)
@@ -122,6 +123,7 @@
     - [Write a transport](extending/transport.md)
     - [Write a compiler pass](extending/pass.md)
     - [Use Moonlet as a library](extending/library.md)
+    - [Build wheels of the Python package](extending/wheels.md)
     - [Crates of Moonlet](extending/crates.md)
 
 # Benchmarks

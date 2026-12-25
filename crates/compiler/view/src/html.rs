@@ -1,4 +1,4 @@
-//! What is on the page before the script draws. A part has its rules in the file of `style/` with its name.
+//! What is on the page before the script draws. A part has one name everywhere: `times` is a function here, `style/times.css` and `script/times.js`.
 
 use super::json::{Found, Plan, Run};
 use moonlet::counted;
@@ -11,7 +11,8 @@ const STYLE: Html = Html::from_already_escaped_const(concat!(
     include_str!("style/waits.css"), include_str!("style/state.css"), include_str!("style/memories.css"), include_str!("style/programs.css"), include_str!("style/run.css"), include_str!("style/narrow.css")
 ));
 
-/// The files in the middle are inside one function, which runs once for every plan.
+/// The files in the middle are inside one function, which runs once for every plan. The others are there once: `shared.js` has the moment, the zoom
+/// and the colours of all plans, and `views.js` begins to draw.
 const SCRIPT: Html = Html::from_already_escaped_const(concat!(
     include_str!("script/shapes.js"), include_str!("script/shared.js"), include_str!("script/fold.js"),
     "\nfunction view(D, at, plan, kept = {}) {\n",

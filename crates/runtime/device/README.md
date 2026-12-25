@@ -11,41 +11,7 @@ fn main() -> std::process::ExitCode {
 }
 ```
 
-```bash
-moonlet run parts --inputs inputs --results out --device-program chip=./my-device
-```
-
-Without `--device` the program runs all devices of a plan itself, as `moonlet run` does: `./my-device run parts --inputs inputs --results out`. To do that from Rust and get the result, call `Parts::run_all`.
-
-## Devices that stay
-
-`Parts::start` starts the devices once. They wait for `run`, which can be called for every token. Weights and caches stay on the devices:
-
-```rust,no_run
-# fn main() -> Result<(), Box<dyn std::error::Error>> {
-# let (weights, tokens): (std::collections::BTreeMap<String, moonlet_runtime::Tensor>, Vec<std::collections::BTreeMap<String, moonlet_runtime::Tensor>>) = Default::default();
-# let backend = moonlet_runtime::Kernels::new("mine");
-use moonlet_device::{read_folder, Parts, Start};
-use std::time::Duration;
-
-let parts = Parts::read("parts", &read_folder("parts")?)?;
-let carry = parts.carried(); // the result kc.new is the next kc
-let mut all = parts.start("parts", &backend, |_| Start::Myself(vec![]), weights, carry, Duration::from_secs(30))?;
-for inputs in &tokens {
-    let results = all.run(inputs)?;
-}
-let kc = all.read("kc")?;
-# Ok(())
-# }
-```
-
-- The first values of the caches are given at the start, with the weights. A cache has to be divided like its input: [keep the result divided](../../../docs/placements/divided-results.md).
-- A wrong input is an error, and the devices go on. If a device fails, all are stopped, and the caches are lost.
-- No device outlives the program that started it, however that ends. A device shows a random key, so no other program can take its place.
-- Executables of `moonlet build` cannot stay yet.
-- [From Python](../../../docs/python/run.md) it is `system.start(…)`.
-
-- From a text to its result: [`from-text.rs`](../../../examples/reduce-scatter/examples/from-text.rs).
-- With an instruction added: [`sort-top-k`](../../../examples/sort-top-k/src/main.rs).
-- When to use it: [Use different kinds of devices](../../../docs/running/kinds.md).
-- The options: [`moonlet run`](../../../docs/commands/run.md). What happens if a device fails: [Start the devices one by one](../../../docs/running/devices.md).
+- To compute on other hardware: [Write a backend](../../../docs/extending/device.md).
+- To use such a program in a run: [Use different kinds of devices](../../../docs/running/kinds.md).
+- To run all devices from Rust, once or for every token: the example in [`lib.rs`](src/lib.rs), or `cargo doc -p moonlet-device --open`.
+- An example with an instruction added: [`sort-top-k`](../../../examples/sort-top-k/src/main.rs).

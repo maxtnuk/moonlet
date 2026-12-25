@@ -13,6 +13,29 @@
 //!   `moonlet run --device`, so such an executable and an interpreted device can take part in one run.
 //! - [`Options::read`] reads these options for all of them.
 //!
+//! Devices that stay, for a model that is run for every token:
+//!
+//! ```no_run
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! # let (weights, tokens): (std::collections::BTreeMap<String, moonlet_runtime::Tensor>, Vec<std::collections::BTreeMap<String, moonlet_runtime::Tensor>>) = Default::default();
+//! # let backend = moonlet_runtime::Kernels::new("mine");
+//! use moonlet_device::{read_folder, Parts, Start};
+//! use std::time::Duration;
+//!
+//! let parts = Parts::read("parts", &read_folder("parts")?)?;
+//! let carry = parts.carried(); // the result kc.new is the next kc
+//! let mut all = parts.start("parts", &backend, |_| Start::Myself(vec![]), weights, carry, Duration::from_secs(30))?;
+//! for inputs in &tokens {
+//!     let results = all.run(inputs)?;
+//! }
+//! let kc = all.read("kc")?;
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! The first values of the caches are given at the start, with the weights. A cache has to be divided like its input. Executables of
+//! `moonlet build` cannot stay yet.
+//!
 //! The names re-exported here are those that generated source uses. It depends on no other crate.
 
 // first, because the other modules print with its macros

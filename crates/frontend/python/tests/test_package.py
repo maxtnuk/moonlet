@@ -28,6 +28,13 @@ def test_pages():
         assert r.stdout == out
 
 
+def test_the_model_of_the_readme(tmp_path):
+    code, text = re.findall(r"```(?:python|text)\n(.*?)```", (ROOT / "README.md").read_text(encoding="utf-8"), re.DOTALL)
+    (tmp_path / "layer.py").write_text(code, encoding="utf-8")
+    r = subprocess.run([sys.executable, "layer.py"], cwd=tmp_path, capture_output=True, encoding="utf-8", check=True)
+    assert r.stdout == text
+
+
 def test_the_package_shows_only_modules():
     # `moonlet.torch` is there only after somebody imported it
     assert {n for n in vars(moonlet) if n[0] != "_"} - {"torch"} == {*moonlet.__all__}
