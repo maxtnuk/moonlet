@@ -28,7 +28,7 @@
 //!   compiler does not point at places that forget one; a test asks every instruction for all its answers instead.
 //! - **What a tool must distinguish is closed:** the six cases of [`ops::Kind`], such as computing alone and communicating.
 //! - **An [`Op`] always fits its instruction.** Operands and attributes of the wrong number or kind cannot be built.
-//! - **A [`Digit`] is a level or a part of a level (`chip⟨4⟩`).** Splits, tails and owners all refer to digits.
+//! - **A [`Digit`] is a level or a part of a level (`chip.a`).** Splits, tails and owners all refer to digits.
 //!   `group=` of a communication instruction is a whole level, so it is a [`Name`]; only `send` names digits.
 //! - **Splits belong to axes; partial sums and replication belong to the tail, [`Placement`].** The text is divided
 //!   the same way, and only a split says which axis it concerns. `^` ([`Placement::Full`]) means "whole on every

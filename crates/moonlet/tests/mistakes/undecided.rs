@@ -3,9 +3,9 @@
 use super::*;
 use test_case::test_case;
 
-#[test_case("ops-kv-g", "N5", &[change("chip:m2", " ^chip⟨2⟩", "")]; "the mark of a replicated digit is missing")]
+#[test_case("ops-kv-g", "N5", &[change("chip:m2", " ^chip.b", "")]; "the mark of a replicated digit is missing")]
 #[test_case("ops-kv-g", "LD3", &[
-    change("chip:ld3", "kv:8/(node·chip⟨4⟩), g:2/chip⟨2⟩, hd:2} f64", "kv:8, g:2, hd:2} f64 ^"),
+    change("chip:ld3", "kv:8/(node·chip.a), g:2/chip.b, hd:2} f64", "kv:8, g:2, hd:2} f64 ^"),
 ]; "a weight is loaded whole and cut where it is read")]
 #[test_case("ffn-chip-3", "RT2", &[
     change("chip:m1", "y.s :", "y :"),

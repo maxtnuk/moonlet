@@ -4,20 +4,20 @@ topology
   level pod = node × 2  ib bw=50
 
 program
-  split chip = chip⟨4⟩ × chip⟨2⟩
+  split chip = chip.a:4 × chip.b:2
   chip:ld1: load ids ← ext → ids : {tok:4} i32 ^
-  chip:ld2: load E ← ext → E : {vocab:16/(node·chip⟨4⟩·chip⟨2⟩), hidden:4} f64
-  chip:ld3: load W ← ext → W : {hidden:4, kv:8/(node·chip⟨4⟩), g:2/chip⟨2⟩} f64
-  chip:ld4: load O ← ext → O : {kv:8/(node·chip⟨4⟩), g:2/chip⟨2⟩, hidden:4} f64
-  chip:ld5: load L ← ext → L : {hidden:4, vocab:16/(node·chip⟨4⟩·chip⟨2⟩)} f64
-  chip:e1: lookup E[vocab/(node·chip⟨4⟩·chip⟨2⟩), hidden], ids[tok] axis=vocab → e.p : {tok:4, hidden:4} f64 +node +chip⟨4⟩ +chip⟨2⟩  after(chip:ld2, chip:ld1)
-  nvswitch:ar1: all_reduce e.p group=chip op=sum order=[0 1 2 3 4 5 6 7] → e.c1 : {tok:4, hidden:4} f64 +node ^chip⟨4⟩ ^chip⟨2⟩  after(chip:e1)
+  chip:ld2: load E ← ext → E : {vocab:16/(node·chip.a·chip.b), hidden:4} f64
+  chip:ld3: load W ← ext → W : {hidden:4, kv:8/(node·chip.a), g:2/chip.b} f64
+  chip:ld4: load O ← ext → O : {kv:8/(node·chip.a), g:2/chip.b, hidden:4} f64
+  chip:ld5: load L ← ext → L : {hidden:4, vocab:16/(node·chip.a·chip.b)} f64
+  chip:e1: lookup E[vocab/(node·chip.a·chip.b), hidden], ids[tok] axis=vocab → e.p : {tok:4, hidden:4} f64 +node +chip.a +chip.b  after(chip:ld2, chip:ld1)
+  nvswitch:ar1: all_reduce e.p group=chip op=sum order=[0 1 2 3 4 5 6 7] → e.c1 : {tok:4, hidden:4} f64 +node ^chip.a ^chip.b  after(chip:e1)
   ib:ar2: all_reduce e.c1 group=node op=sum order=[0 1] → e : {tok:4, hidden:4} f64 ^  after(nvswitch:ar1)
-  chip:m1: matmul e[tok, hidden], W[hidden, kv/(node·chip⟨4⟩), g/chip⟨2⟩] contract=hidden → u : {tok:4, kv:8/(node·chip⟨4⟩), g:2/chip⟨2⟩} f64  after(ib:ar2, chip:ld3)
-  chip:m2: matmul u[tok, kv/(node·chip⟨4⟩), g/chip⟨2⟩], O[kv/(node·chip⟨4⟩), g/chip⟨2⟩, hidden] contract=kv,g → d.p : {tok:4, hidden:4} f64 +node +chip⟨4⟩ +chip⟨2⟩  after(chip:m1, chip:ld4)
-  nvswitch:ar3: all_reduce d.p group=chip op=sum order=[0 1 2 3 4 5 6 7] → d.c3 : {tok:4, hidden:4} f64 +node ^chip⟨4⟩ ^chip⟨2⟩  after(chip:m2)
+  chip:m1: matmul e[tok, hidden], W[hidden, kv/(node·chip.a), g/chip.b] contract=hidden → u : {tok:4, kv:8/(node·chip.a), g:2/chip.b} f64  after(ib:ar2, chip:ld3)
+  chip:m2: matmul u[tok, kv/(node·chip.a), g/chip.b], O[kv/(node·chip.a), g/chip.b, hidden] contract=kv,g → d.p : {tok:4, hidden:4} f64 +node +chip.a +chip.b  after(chip:m1, chip:ld4)
+  nvswitch:ar3: all_reduce d.p group=chip op=sum order=[0 1 2 3 4 5 6 7] → d.c3 : {tok:4, hidden:4} f64 +node ^chip.a ^chip.b  after(chip:m2)
   ib:ar4: all_reduce d.c3 group=node op=sum order=[0 1] → d : {tok:4, hidden:4} f64 ^  after(nvswitch:ar3)
-  chip:m3: matmul d[tok, hidden], L[hidden, vocab/(node·chip⟨4⟩·chip⟨2⟩)] contract=hidden → y.s : {tok:4, vocab:16/(node·chip⟨4⟩·chip⟨2⟩)} f64  after(ib:ar4, chip:ld5)
-  nvswitch:ag1: all_gather y.s group=chip axis=vocab order=[0 1 2 3 4 5 6 7] → y.g1 : {tok:4, vocab:16/node} f64 ^chip⟨4⟩ ^chip⟨2⟩  after(chip:m3)
+  chip:m3: matmul d[tok, hidden], L[hidden, vocab/(node·chip.a·chip.b)] contract=hidden → y.s : {tok:4, vocab:16/(node·chip.a·chip.b)} f64  after(ib:ar4, chip:ld5)
+  nvswitch:ag1: all_gather y.s group=chip axis=vocab order=[0 1 2 3 4 5 6 7] → y.g1 : {tok:4, vocab:16/node} f64 ^chip.a ^chip.b  after(chip:m3)
   ib:ag2: all_gather y.g1 group=node axis=vocab order=[0 1] → y : {tok:4, vocab:16} f64 ^  after(nvswitch:ag1)
   return y

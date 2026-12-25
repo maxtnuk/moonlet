@@ -562,7 +562,7 @@ fn divided_layers() {
 
     // the devices of one level divided among layers and an axis
     let s = program(&model.replace("n:3", "n:2"), "level node = chip × 6  nvswitch bw=900\n", "  chip: (n:2 · t:3)\n");
-    assert!(s.contains("send layer@0 group=chip⟨2⟩ from=0 to=1 → layer@0.to1 : {t:8▹9/chip⟨3⟩, h:4} f32 ^chip⟨2⟩ @chip⟨2⟩:1"), "{s}");
+    assert!(s.contains("send layer@0 group=chip.a from=0 to=1 → layer@0.to1 : {t:8▹9/chip.b, h:4} f32 ^chip.a @chip.a:1"), "{s}");
 }
 
 /// Two values go from layer to layer, so the layers are written out one by one. They are divided all the same.

@@ -503,7 +503,7 @@ PD3 asks for 0 everywhere because it is the only number that a sum keeps. `all_r
 
 ### 3.4 Communication instructions
 
-The digits of level L are those named `L` or `L⟨n⟩`.
+The digits of level L are those named `L` or `L.a`, `L.b` and so on.
 
 | Instruction | Input condition | Output | Rules | Class |
 |---|---|---|---|---|

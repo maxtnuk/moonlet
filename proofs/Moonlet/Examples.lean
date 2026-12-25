@@ -21,7 +21,7 @@ inductive V | x | up | down | wide | act | part | y | z
 inductive Axis | tok | hidden | ffn | three
   deriving DecidableEq
 
-/-- `c3` and `c2` are the digits of `split chip = chip⟨3⟩ × chip⟨2⟩`; `node` is a level without a `split` line. -/
+/-- `c3` and `c2` are the digits of `split chip = chip.a:3 × chip.b:2`; `node` is a level without a `split` line. -/
 inductive Digit | node | c3 | c2
   deriving DecidableEq
 
@@ -73,7 +73,7 @@ def mlp : Program := [
 example : accepted mlp = true := by decide
 example : differs mlp (1, 1, 0) = false := by decide
 
-/-- The example of SPEC 3.4: gathering `/(chip⟨2⟩·chip⟨3⟩)` with `split chip = chip⟨3⟩ × chip⟨2⟩` needs this order. -/
+/-- The example of SPEC 3.4: gathering `/(chip.b·chip.a)` with `split chip = chip.a:3 × chip.b:2` needs this order. -/
 example : rightOrder w (⟨[(ffn, [node, c2, c3])], []⟩ : Ty Axis Digit) .chip ffn = [0, 2, 4, 1, 3, 5] := by decide
 
 def gather (order : List Nat) : Program := [
@@ -192,7 +192,7 @@ example : accepted reducedTwice = false ∧ differs reducedTwice (0, 0, 0) = tru
 /-- AG5: the pieces in the order of the devices, where the type has the digits in another order. -/
 example : accepted (gather [0, 1, 2, 3, 4, 5]) = false ∧ differs (gather [0, 1, 2, 3, 4, 5]) (0, 0, 1) = true := by decide
 
-/-- AG3: gathering the first digit of `/(node·chip⟨2⟩)`. A node then has cells that are not next to each other. -/
+/-- AG3: gathering the first digit of `/(node·chip.b)`. A node then has cells that are not next to each other. -/
 def gatherFirst : Program := [
   ⟨[(y, ⟨[(ffn, [node, c2])], []⟩)], .load y⟩,
   ⟨[(z, ⟨[(ffn, [c2])], []⟩)], .allGather y .node ffn [0, 1]⟩]
@@ -226,7 +226,7 @@ example : w.cells three [node] = 1 ∧ ∀ n < 2, place w (fun _ => [node]) (fun
 /-! ## What `^` must mean
 
 SPEC 2 says that with `+a ^b`, devices that differ only in `b` hold the same part, and that a right sum over `a` for every `b` is not
-enough. This shows why. Here `s : {} +node ^chip⟨2⟩` and `t : {} ^node +chip⟨2⟩` both stand for 1 in this weaker sense. -/
+enough. This shows why. Here `s : {} +node ^chip.b` and `t : {} ^node +chip.b` both stand for 1 in this weaker sense. -/
 
 def s : Dev Digit → Int := fun δ => if δ node = δ c2 then 1 else 0
 def t : Dev Digit → Int := fun δ => if δ node = δ c2 then 0 else 1

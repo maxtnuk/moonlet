@@ -113,7 +113,7 @@ mod tests {
     #[test_case("{t:8/chip} f64 @node:1", GATHER => Ok(vec![vec![4, 5, 6, 7]]); "of one node")]
     #[test_case("{t:8/node} f64", "all_gather x group=node axis=t order=[0 1]" => Ok(vec![vec![0, 4], vec![1, 5], vec![2, 6], vec![3, 7]]); "the nodes")]
     #[test_case("{t:8/(node·chip)} f64", GATHER => Ok(vec![vec![0, 1, 2, 3], vec![4, 5, 6, 7]]); "only the level of the line")]
-    #[test_case("{t:8/chip⟨0⟩} f64", GATHER => Err("digit chip⟨0⟩ is not in the topology".to_string()); "a digit without devices")]
+    #[test_case("{t:8/chip.a} f64", GATHER => Err("digit chip.a is not in the topology".to_string()); "a digit without devices")]
     #[test_case("{t:8} f64 @chip:1", "broadcast x group=chip root=1" => Ok(vec![vec![0, 1, 2, 3], vec![4, 5, 6, 7]]); "the owner within the level is the root")]
     #[test_case("{t:8} f64 @chip:1", "broadcast x group=chip root=4" => Err("root 4 is outside the group".to_string()); "a root that is not there")]
     #[test_case("{t:8} f64 +chip", "all_reduce x group=chip[{0 1}{2 3}] op=sum order=[0 1]" => Ok(vec![vec![0, 1], vec![2, 3], vec![4, 5], vec![6, 7]]); "the sets of a stage")]
@@ -130,6 +130,6 @@ mod tests {
     /// A line with a mistake can name a level and a digit of it.
     #[test]
     fn a_digit_that_is_there_twice() {
-        assert_eq!(groups("{t:8/(chip·chip⟨2⟩)} f64", GATHER, "{t:8} f64"), Ok(vec![vec![0, 1, 2, 3], vec![4, 5, 6, 7]]));
+        assert_eq!(groups("{t:8/(chip·chip.b)} f64", GATHER, "{t:8} f64"), Ok(vec![vec![0, 1, 2, 3], vec![4, 5, 6, 7]]));
     }
 }

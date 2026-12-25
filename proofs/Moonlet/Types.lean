@@ -16,7 +16,7 @@ set_option linter.unusedSectionVars false
 structure World (A D L : Type) where
   /-- How many cells an axis has. One size for each name: N2. -/
   size : A → Nat
-  /-- 3 for `chip⟨3⟩`. -/
+  /-- 3 for `chip.a` of `split chip = chip.a:3 × chip.b:2`. -/
   count : D → Nat
   /-- The digits of a level, in the order of the `split` line. For a level without one, only the level itself. -/
   digits : L → List D

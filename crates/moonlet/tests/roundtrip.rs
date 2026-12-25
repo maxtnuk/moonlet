@@ -1,13 +1,13 @@
 //! Text that is read and printed again is the same to the character.
 
-use moonlet::{ops, Decimal, Instr, Layer, MarkKind, Placement, Size};
+use moonlet::{ops, Decimal, Instr, Layer, MarkKind, Part, Placement, Size};
 
 /// At least one line for each instruction, and for each kind of type and tail.
 const LINES: &[&str] = &[
     "ld1: load x ← ext → x : {tok:8, hidden:4/chip} f64",
     "ld2: load W ← ext at=node:0,chip:0 → W.w : {hidden:4, ffn:16} f64 @node:0 @chip:0",
-    "ld1@7: load Wq@7 ← ext → Wq@7 : {hidden:16, kv:8/(node·chip⟨4⟩), g:4/chip⟨2⟩, hd:4} f64",
-    "m6: matmul attn[tok, kv/(node·chip⟨4⟩), g/chip⟨2⟩, hd], Wo[kv/(node·chip⟨4⟩), g/chip⟨2⟩, hd, hidden] contract=kv,g,hd → o_proj.p : {tok:4, hidden:16} f64 +node +chip⟨4⟩ +chip⟨2⟩  after(chip:m5, chip:ld7)",
+    "ld1@7: load Wq@7 ← ext → Wq@7 : {hidden:16, kv:8/(node·chip.a), g:4/chip.b, hd:4} f64",
+    "m6: matmul attn[tok, kv/(node·chip.a), g/chip.b, hd], Wo[kv/(node·chip.a), g/chip.b, hd, hidden] contract=kv,g,hd → o_proj.p : {tok:4, hidden:16} f64 +node +chip.a +chip.b  after(chip:m5, chip:ld7)",
     "e2: mul xn[tok, hidden], w1[hidden] → input_layernorm : {tok:4, hidden:16} f64 ^  after(chip:e1, chip:ld2)",
     "e19@15: add residual1@15[tok, hidden], down_proj@15[tok, hidden] → residual2@15 : {tok:4, hidden:16} f64 ^ @node:0  after(chip:e14@15, nvswitch:ar2@15)",
     "e16: silu gate_proj[tok, ffn/pod] → act : {tok:4, ffn:16▹18/pod} f64 ^node ^chip  after(chip:m7)",
@@ -28,7 +28,7 @@ const LINES: &[&str] = &[
     "sc1: scatter x.w group=chip root=0 axis=hidden order=[0 1] → x : {tok:8, hidden:4/chip} f64  after(chip:ld1)",
     "bc1: broadcast x.w group=node root=0 → x.b1 : {tok:8, hidden:4} f64 @chip:0  after(chip:ld1)",
     "sd2@15: send residual2@15 group=pod·node from=0·1 to=1·0 → residual2@15.to2 : {tok:4, hidden:16} f64 ^ @pod:1 @node:0  after(chip:e19@15)",
-    "nr1: switch_reduce o_proj.p group=chip op=sum order=[0 1 2 3 4 5 6 7] → o_proj.c1 : {tok:4, hidden:16} f64 +node ^chip⟨4⟩ ^chip⟨2⟩  after(chip:m6)",
+    "nr1: switch_reduce o_proj.p group=chip op=sum order=[0 1 2 3 4 5 6 7] → o_proj.c1 : {tok:4, hidden:16} f64 +node ^chip.a ^chip.b  after(chip:m6)",
     "ar1: all_reduce y.p group=chip op=sum order=[[0 1] [2 3]] → y : {tok:8, ffn:16} f64 ^  after(chip:m1)",
     "nr1: switch_reduce y.p group=chip op=sum order=any → y : {tok:8, ffn:16} f64 ^  after(chip:m1)",
     // corner cases: a table bound, and values without axes
@@ -86,7 +86,7 @@ fn fields_land_where_they_should() {
 
     let i: Instr = LINES[24].parse().unwrap();
     let Placement::Marks(m) = &i.out.ty.placement else { panic!() };
-    assert_eq!(m.iter().map(|m| (m.kind, m.digit.part)).collect::<Vec<_>>(), [(MarkKind::Partial, None), (MarkKind::Replicated, Some(4)), (MarkKind::Replicated, Some(2))]);
+    assert_eq!(m.iter().map(|m| (m.kind, m.digit.part)).collect::<Vec<_>>(), [(MarkKind::Partial, None), (MarkKind::Replicated, Part::new(0)), (MarkKind::Replicated, Part::new(1))]);
 
     let i: Instr = LINES[16].parse().unwrap();
     let ffn = &i.out.ty.axes[1];

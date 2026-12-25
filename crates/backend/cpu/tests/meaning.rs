@@ -66,8 +66,8 @@ const PLACES: [Place; 2] = [
     Place {
         topology: "topology\n  level chip device\n  level node = chip × 6  nvswitch bw=900\n  memory dram of chip  dram size=1GiB\n  memory l1 of chip  scratchpad size=1MiB  from dram bw=64\n",
         levels: "levels chip × 6\n",
-        split: "  split chip = chip⟨3⟩ × chip⟨2⟩\n",
-        digits: &["chip⟨2⟩", "chip⟨3⟩", "chip"],
+        split: "  split chip = chip.a:3 × chip.b:2\n",
+        digits: &["chip.b", "chip.a", "chip"],
     },
 ];
 
@@ -86,7 +86,7 @@ fn overlap(a: &str, b: &str) -> bool {
 
 fn count(digit: &str, place: &Place) -> usize {
     match digit {
-        "chip⟨3⟩" => 3,
+        "chip.a" => 3,
         "chip" if !place.split.is_empty() => 6,
         _ => 2,
     }
@@ -257,7 +257,7 @@ fn line(d: &mut Draw, place: &Place, name: &str) -> Line {
                 numbers.reverse(); // which the verifier should find
             }
             // by the place in the type, and the devices are numbered by the split line
-            let order = if gathered == ["chip⟨2⟩", "chip⟨3⟩"] { "0 2 4 1 3 5".to_string() } else { numbers.join(" ") };
+            let order = if gathered == ["chip.b", "chip.a"] { "0 2 4 1 3 5".to_string() } else { numbers.join(" ") };
             format!(" group={level} axis={one} order=[{order}]")
         }
         "send" => {

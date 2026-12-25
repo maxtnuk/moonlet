@@ -342,28 +342,28 @@ mod tests {
         }
     }
 
-    /// The rules about how an axis is split over chips ⟨3⟩ and ⟨0⟩ and about the cells that share a scale.
-    #[test_case("{tok:24/chip⟨3⟩} four(tok)" => ""; "whole groups")]
-    #[test_case("{tok:18/chip⟨3⟩} four(tok)" => "DT3"; "parts of groups")]
-    #[test_case("{tok:8/chip⟨3⟩} four(tok)" => "L2"; "pieces that differ, about which only L2 speaks")]
-    #[test_case("{tok:8/chip⟨0⟩} four(tok)" => "L2"; "no pieces")]
+    /// The rules about how an axis is split over 3 · 0 chips and about the cells that share a scale.
+    #[test_case("{tok:24/chip.a} four(tok)" => ""; "whole groups")]
+    #[test_case("{tok:18/chip.a} four(tok)" => "DT3"; "parts of groups")]
+    #[test_case("{tok:8/chip.a} four(tok)" => "L2"; "pieces that differ, about which only L2 speaks")]
+    #[test_case("{tok:8/chip.b} four(tok)" => "L2"; "no pieces")]
     #[test_case("{tok:..8} four(tok)" => "DT3"; "a size that is known later")]
     #[test_case("{tok:..8} f64(tok)" => "DT2"; "every cell by itself")]
     fn cells_that_share_a_scale(ty: &str) -> String {
         let mut known = Instructions::standard();
         known.dtypes_mut().add(Four).unwrap();
-        let text = format!("topology\n  {TOP}\n\nprogram\n  split chip = chip⟨3⟩ × chip⟨0⟩\n{X}{ty}\n  return x\n");
+        let text = format!("topology\n  {TOP}\n\nprogram\n  split chip = chip.a:3 × chip.b:0\n{X}{ty}\n  return x\n");
         let r = System::parse_with("t", &text, &known).unwrap().verify().unwrap();
         // the split itself does not fit, which is not the question here
         r.violations.iter().map(|f| f.rule.to_string()).filter(|r| ["L2", "DT2", "DT3"].contains(&r.as_str())).collect::<Vec<_>>().join(" ")
     }
 
     /// Nothing is divided by the count.
-    #[test_case("{tok:4/chip⟨0⟩} f64"; "of a size")]
-    #[test_case("{tok:4▹6/chip⟨0⟩} f64"; "of a padded size")]
-    #[test_case("{tok:..4▹×2/chip⟨0⟩} f64"; "of a size that is known later")]
+    #[test_case("{tok:4/chip.a} f64"; "of a size")]
+    #[test_case("{tok:4▹6/chip.a} f64"; "of a padded size")]
+    #[test_case("{tok:..4▹×2/chip.a} f64"; "of a size that is known later")]
     fn a_digit_of_which_there_are_none(ty: &str) {
-        let said = said(TOP, &format!("  split chip = chip⟨0⟩ × chip⟨2⟩\n{X}{ty}"));
+        let said = said(TOP, &format!("  split chip = chip.a:0 × chip.b:2\n{X}{ty}"));
         assert!(said.iter().any(|s| s.starts_with("L2 ")), "{said:?}");
     }
 
@@ -452,7 +452,7 @@ mod tests {
         let (devices, split) = match (level, digit) {
             ("node", _) => ("[0 1]", ""),
             (_, "") => ("[0 1 2 3]", ""),
-            _ => ("[0 1]", "  split chip = chip⟨4⟩ × chip⟨2⟩\n"),
+            _ => ("[0 1]", "  split chip = chip.a:4 × chip.b:2\n"),
         };
         let lines = format!("{split}{X}{{tok:8/{level}{digit}}} f64{owner}\n  {link}:ag1: all_gather x group={level} axis=tok order={devices} → y : {{tok:8}} f64 ^{owner}  after(chip:ld1)");
         said(top, &lines).into_iter().filter(|f| f.starts_with("L5") || f.starts_with("L10")).collect::<Vec<_>>().join("; ")
@@ -467,11 +467,11 @@ mod tests {
     }
 
     /// Chips 0 1 | 2 3 | … have a link, so only pieces over the last digit can be gathered.
-    #[test_case("⟨2⟩" => ""; "neighbours")]
-    #[test_case("⟨4⟩" => format!("L6 the length of order must be the number of devices in the group, 4, found 2; L5 all_gather must be in pcie, but is in nvlink, {NOT_JOINED} 0 · 2 · 4 · 6 among themselves"); "not neighbours")]
+    #[test_case(".b" => ""; "neighbours")]
+    #[test_case(".a" => format!("L6 the length of order must be the number of devices in the group, 4, found 2; L5 all_gather must be in pcie, but is in nvlink, {NOT_JOINED} 0 · 2 · 4 · 6 among themselves"); "not neighbours")]
     fn a_digit_of_a_level(digit: &str) -> String {
         let pairs: String = (0..4).map(|k| format!("\n  edge chip[{}] — chip[{}]  nvlink bw=900", 2 * k, 2 * k + 1)).collect();
-        let lines = format!("  split chip = chip⟨4⟩ × chip⟨2⟩\n{X}{{tok:8/chip{digit}}} f64\n  nvlink:ag1: all_gather x group=chip axis=tok order=[0 1] → y : {{tok:8}} f64 ^chip{digit}  after(chip:ld1)");
+        let lines = format!("  split chip = chip.a:4 × chip.b:2\n{X}{{tok:8/chip{digit}}} f64\n  nvlink:ag1: all_gather x group=chip axis=tok order=[0 1] → y : {{tok:8}} f64 ^chip{digit}  after(chip:ld1)");
         let mut all = said(&format!("level chip device\n  level node = chip × 8  pcie bw=64{pairs}"), &lines);
         all.retain(|f| f.starts_with("L5") || f.starts_with("L6"));
         all.sort_by_key(|f| f.starts_with("L5"));

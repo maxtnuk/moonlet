@@ -81,14 +81,14 @@ impl State {
     }
 
     /// The digits of `level` over which the value is a partial sum. An instruction with `group=<level>` reduces only these: if a value
-    /// has only `+chip⟨4⟩` left, `group=chip` works in groups of 4.
+    /// has only `+chip.a` left, `group=chip` works in groups of 4.
     ///
     /// ```
     /// use moonlet::{verify::State, Name, Type};
     ///
-    /// let y: Type = "{tok:8} f32 +chip⟨4⟩ +node".parse()?;
+    /// let y: Type = "{tok:8} f32 +chip.a +node".parse()?;
     /// let digits = State::of(&y).partial_over(&Name::new("chip").unwrap());
-    /// assert_eq!(digits.iter().map(|d| d.to_string()).collect::<Vec<_>>(), ["chip⟨4⟩"]);
+    /// assert_eq!(digits.iter().map(|d| d.to_string()).collect::<Vec<_>>(), ["chip.a"]);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn partial_over(&self, level: &Name) -> Vec<Digit> {
@@ -99,7 +99,7 @@ impl State {
         self.axes.iter().flat_map(|a| &a.split)
     }
 
-    /// Digits that appear in two of split, partial sum and owner (N1). `chip` contains `chip⟨4⟩`, so these two are not different.
+    /// Digits that appear in two of split, partial sum and owner (N1). `chip` contains `chip.a`, so these two are not different.
     pub(crate) fn doubled(&self) -> Option<&Digit> {
         let all: Vec<_> = self.split().chain(&self.partial).chain(self.owner.iter().map(|c| &c.digit)).collect();
         all.iter().enumerate().find(|(i, d)| all[..*i].iter().any(|e| e.overlaps(d))).map(|(_, d)| *d)

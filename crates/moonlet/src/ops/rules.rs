@@ -207,7 +207,7 @@ mod tests {
     #[test_case(["{t:4} f64 +chip", "{t:4} f64", "{t:4} f64"] => None; "one without the other")]
     #[test_case(["{t:4} f64 +chip", "{t:4} f64 +chip", "{t:4} f64 +chip"] => None; "one too many")]
     #[test_case(["{t:4} f64", "{t:4} f64 +chip", "{h:4/chip} f64"] => None; "the digit splits another")]
-    #[test_case(["{t:4} f64", "{t:4} f64 +chip", "{h:4/chip⟨2⟩} f64"] => None; "a part of the digit splits another")]
+    #[test_case(["{t:4} f64", "{t:4} f64 +chip", "{h:4/chip.b} f64"] => None; "a part of the digit splits another")]
     #[test_case(["{t:4} f64", "{t:4} f64 +chip", "{h:4/node} f64"] => Some("chip".to_string()); "another digit splits another")]
     fn partial_operands(types: [&str; 3]) -> Option<String> {
         let inputs = types.map(|t| State::of(&t.parse().unwrap()));

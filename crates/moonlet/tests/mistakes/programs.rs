@@ -16,7 +16,7 @@ use test_case::test_case;
     change("train/pcie:mv1", "prep/cpu:m1", "prep/chip:m1"),
 ]; "a cpu program computes in chip")]
 #[test_case("prep-train", "SP1", &[
-    program("train on chip[0..1]", "train on chip[0..1]\n  split chip = chip⟨2⟩ × chip⟨1⟩"),
+    program("train on chip[0..1]", "train on chip[0..1]\n  split chip = chip.a:2 × chip.b:1"),
 ]; "split lines in a named program")]
 #[test_case("prep-train", "RT3", &[program("\n  return y", "")]; "no program returns a value")]
 #[test_case("ping-pong", "RT3", &[program("b on chip[0]", "b on chip[0]\n  return z")]; "two programs return a value")]
