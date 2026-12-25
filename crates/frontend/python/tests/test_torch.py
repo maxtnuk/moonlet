@@ -474,3 +474,26 @@ def test_what_a_library_does_during_wait(tmp_path):
     one = "c10d::_reduce_scatter_base_"
     assert kinds == [f"begin 0 {one}", "began 0", "waited 0", f"begin 1 {one}", "began 1", "waited 1", "aten::add", "result %2", "finished"]
     assert torch.equal(y, x)
+
+
+@with_torch
+def test_one_work_for_several_messages(tmp_path, monkeypatch):
+    """`batch_isend_irecv` on NCCL: what begins between the two calls has the work that the second one returns. Gloo has neither."""
+    dist = torch.distributed
+    dist.init_process_group("gloo", init_method=f"file://{tmp_path}/store", rank=0, world_size=1)
+    try:
+        x, group = torch.ones(4), dist.group.WORLD
+        together = dist.all_reduce(torch.ones(1), async_op=True)
+        monkeypatch.setattr(dist.ProcessGroup, "_start_coalescing", lambda group, device: None)
+        monkeypatch.setattr(dist.ProcessGroup, "_end_coalescing", lambda group, device: together)
+        with log.Log(tmp_path) as out:
+            before = dist.all_reduce(x, async_op=True)
+            group._start_coalescing(x.device)
+            for _ in range(2):
+                dist.all_reduce(x, async_op=True)
+            group._end_coalescing(x.device).wait()
+            before.wait()
+            out.result(x)
+    finally:
+        dist.destroy_process_group()
+    assert [line for line in lines(tmp_path) if line.startswith("waited")] == ["waited 1", "waited 2", "waited 0"]

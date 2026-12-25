@@ -80,6 +80,7 @@ class Log(TorchDispatchMode):
         self._works: dict[int, Any] = {}
         self._asked: set[int] = set()
         self._begun = 0
+        self._together: dict[Any, int] = {}
         self._in_library = False
         self._patched: list[tuple[type, str, Any]] = []
 
@@ -280,14 +281,14 @@ class Log(TorchDispatchMode):
     def _patch(self) -> None:
         def waits(_: str, method: Any) -> Any:
             def wait(work: Any, *args: Any, **kwargs: Any) -> Any:
-                number = self._number_of(work)
+                numbers = self._numbers_of(work)
                 # gloo ends a `reduce_scatter_tensor` with operations of its own, which are no part of the program
-                before, self._in_library = self._in_library, number is not None
+                before, self._in_library = self._in_library, bool(numbers)
                 try:
                     done = method(work, *args, **kwargs)
                 finally:
                     self._in_library = before
-                if number is not None:
+                for number in numbers:
                     self._write(f"waited {number}")
                     # nothing that comes later is about this work, and it holds the tensors
                     del self._works[number]
@@ -297,11 +298,11 @@ class Log(TorchDispatchMode):
 
         def asks(name: str, method: Any) -> Any:
             def ask(work: Any, *args: Any, **kwargs: Any) -> Any:
-                number = self._number_of(work)
                 # once is enough: a program can ask in a loop
-                if number is not None and number not in self._asked:
-                    self._asked.add(number)
-                    self._write(f"asked {number} {name}")
+                for number in self._numbers_of(work):
+                    if number not in self._asked:
+                        self._asked.add(number)
+                        self._write(f"asked {number} {name}")
                 return method(work, *args, **kwargs)
 
             return ask
@@ -313,14 +314,34 @@ class Log(TorchDispatchMode):
 
             return share
 
+        def starts(_: str, method: Any) -> Any:
+            def start(group: Any, *args: Any, **kwargs: Any) -> Any:
+                self._together[group] = self._begun
+                return method(group, *args, **kwargs)
+
+            return start
+
+        def ends(_: str, method: Any) -> Any:
+            def end(group: Any, *args: Any, **kwargs: Any) -> Any:
+                work = method(group, *args, **kwargs)
+                first = self._together.pop(group, self._begun)
+                if work is not None:
+                    self._works.update({n: work for n in self._works if n >= first})
+                return work
+
+            return end
+
         self._replace(dist.Work, "wait", waits)
+        # NCCL gives one work for all messages of a `batch_isend_irecv`, and that of each message is never waited for
+        self._replace(dist.ProcessGroup, "_start_coalescing", starts)
+        self._replace(dist.ProcessGroup, "_end_coalescing", ends)
         for name in _ASKS:
             self._replace(dist.Work, name, asks)
         for name in _SHARES:
             self._replace(torch.Tensor, name, shares)
 
-    def _number_of(self, work: Any) -> int | None:
-        return next((n for n, w in self._works.items() if w is work), None)
+    def _numbers_of(self, work: Any) -> list[int]:
+        return [n for n, w in self._works.items() if w is work]
 
     # what is written
 
