@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 320" width="560" height="320" role="img" aria-labelledby="title text">
+  <title id="title">Time for each number of pieces</title>
+  <desc id="text">Measured: 10.60 ms in one piece, 7.12 ms in 8 pieces, 11.37 ms in 32. Estimated: 11.67, 7.01 and 7.50 ms.</desc>
+  <style>text { font: 13px system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', Helvetica, Arial, sans-serif; fill: #1f2937 } .b { font-weight: 700 } .d { fill: #566171 } .mid { text-anchor: middle } .end { text-anchor: end }</style>
+  <rect x=".5" y=".5" width="559" height="319" rx="10" fill="#ffffff" stroke="#c3cad3"/>
+  <text x="18" y="26" class="b">Two layers, 8,192 tokens, on two GPUs</text>
+  <text x="18" y="45" class="d">milliseconds, while computing and communicating overlap</text>
+  <path d="M52 268H452" stroke="#e3e7ec"/>
+  <text x="44" y="272" class="d end">0</text>
+  <path d="M52 200H452" stroke="#e3e7ec"/>
+  <text x="44" y="204" class="d end">4</text>
+  <path d="M52 132H452" stroke="#e3e7ec"/>
+  <text x="44" y="136" class="d end">8</text>
+  <path d="M52 64H452" stroke="#e3e7ec"/>
+  <text x="44" y="68" class="d end">12</text>
+  <text x="76" y="287" class="d mid">1</text>
+  <text x="146.4" y="287" class="d mid">2</text>
+  <text x="216.8" y="287" class="d mid">4</text>
+  <text x="287.2" y="287" class="d mid">8</text>
+  <text x="357.6" y="287" class="d mid">16</text>
+  <text x="428" y="287" class="d mid">32</text>
+  <text x="252" y="306" class="d mid">pieces</text>
+  <path d="M76 69.6L146.4 133.0L216.8 143.9L287.2 148.8L357.6 150.5L428 140.5" fill="none" stroke="#d9731a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="76" cy="69.6" r="4.5" fill="#d9731a" stroke="#ffffff" stroke-width="2"/>
+  <circle cx="146.4" cy="133.0" r="4.5" fill="#d9731a" stroke="#ffffff" stroke-width="2"/>
+  <circle cx="216.8" cy="143.9" r="4.5" fill="#d9731a" stroke="#ffffff" stroke-width="2"/>
+  <circle cx="287.2" cy="148.8" r="4.5" fill="#d9731a" stroke="#ffffff" stroke-width="2"/>
+  <circle cx="357.6" cy="150.5" r="4.5" fill="#d9731a" stroke="#ffffff" stroke-width="2"/>
+  <circle cx="428" cy="140.5" r="4.5" fill="#d9731a" stroke="#ffffff" stroke-width="2"/>
+  <path d="M76 87.8L146.4 125.4L216.8 132.7L287.2 147.0L357.6 126.7L428 74.7" fill="none" stroke="#2f6fd0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="76" cy="87.8" r="4.5" fill="#2f6fd0" stroke="#ffffff" stroke-width="2"/>
+  <circle cx="146.4" cy="125.4" r="4.5" fill="#2f6fd0" stroke="#ffffff" stroke-width="2"/>
+  <circle cx="216.8" cy="132.7" r="4.5" fill="#2f6fd0" stroke="#ffffff" stroke-width="2"/>
+  <circle cx="287.2" cy="147.0" r="4.5" fill="#2f6fd0" stroke="#ffffff" stroke-width="2"/>
+  <circle cx="357.6" cy="126.7" r="4.5" fill="#2f6fd0" stroke="#ffffff" stroke-width="2"/>
+  <circle cx="428" cy="74.7" r="4.5" fill="#2f6fd0" stroke="#ffffff" stroke-width="2"/>
+  <text x="440" y="75.71" class="b">measured</text>
+  <text x="440" y="91.71">11.37</text>
+  <text x="440" y="141.5" class="b">estimated</text>
+  <text x="440" y="157.5">7.50</text>
+  <text x="287.2" y="168.96" class="mid">7.12</text>
+  <text x="76" y="109.8" class="mid">10.60</text>
+</svg>

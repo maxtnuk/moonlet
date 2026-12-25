@@ -13,7 +13,7 @@
 [![Python 3.14 or newer](https://img.shields.io/badge/python-3.14+-6b4fa3)](docs/install.md)
 [![Status: early version](https://img.shields.io/badge/status-early_version-d9731a)](docs/status.md)
 
-[Getting started](docs/getting-started.md) · [Documentation](docs/README.md) · [Check PyTorch code](docs/pytorch.md) · [Examples](docs/examples.md) · [Specification](SPEC.md)
+[Getting started](docs/getting-started.md) · [Documentation](docs/README.md) · [Check PyTorch code](docs/pytorch.md) · [Examples](docs/examples.md) · [Benchmarks](docs/benchmarks.md) · [Specification](SPEC.md)
 
 </div>
 

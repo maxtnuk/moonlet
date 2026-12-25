@@ -34,3 +34,5 @@ level = 0
 "/extending/memory-kind.html" = "element-type.html"
 "/extending/backend.html" = "device.html"
 "/comparing/plans.html" = "../commands/same-plans.html"
+"/cost/measured.html" = "../benchmarks/one-device.html"
+"/cost/two-gpus.html" = "../benchmarks/estimates.html"

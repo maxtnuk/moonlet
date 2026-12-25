@@ -76,7 +76,7 @@ A placement that cannot be compiled raises `ModelError`, which the example notes
 - **`spans(overlap=True)`** has when each line runs, as `at`, `devices`, `start` and `end`. With `overlap=False`, it is one line after the other. If layers are on different devices, or devices wait for different things, a line can have several spans.
 - **An instruction without a time** makes all of the first ones raise `ValueError`, which says what is missing. Otherwise the plan would look too fast. `known` is the sum of the others, and `unknown` has those without a time.
 
-**Nothing is measured.** For 2,534 plans of single layers, the times were [compared with those of two real GPUs](../cost/two-gpus.md): 80 % of the plans took between 0.9 and 1.5 times as long. The fastest placement was found more reliably than its time.
+**Nothing is measured.** For 3,140 plans of one or two layers, the times were [compared with those of two real GPUs](../benchmarks/estimates.md): 80 % of the plans took between 0.9 and 1.3 times as long. The fastest placement was found more reliably than its time.
 
 ## The hardware
 
