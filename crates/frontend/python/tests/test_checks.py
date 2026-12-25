@@ -155,6 +155,7 @@ def test_how_an_answer_is_written():
 
 PROGRAMS = {
     "llama-mlp/check_run.py": ["right"],
+    "llama-mlp/attention_plan.py": ["attention"],
     "decayed-sum/check_layer.py": [],
     **{f"pytorch-bugs/{bug}/plan.py": ["fixed"] for bug in ("bias", "group", "mean", "order")},
     # right too, but it is not proved
