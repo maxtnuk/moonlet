@@ -24,6 +24,8 @@ pub enum Error {
     Codec(#[from] CodecError),
     #[error(transparent)]
     Place(#[from] PlaceError),
+    #[error("the plan has no input {input}. It has {}", .inputs.join(", "))]
+    NoInput { input: String, inputs: Vec<String> },
     #[error("the whole input {input} was not given")]
     NotGiven { input: String },
     #[error("the whole input {input} has the shape {found:?}, and {expected:?} in the plan")]

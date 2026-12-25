@@ -1,5 +1,6 @@
 """`moonlet.torch`. What is logged is compared with systems by the crate moonlet-follow. Without PyTorch, only what is said then is tested."""
 
+import os
 import struct
 import subprocess
 import sys
@@ -130,6 +131,14 @@ def test_all_is_put_back(tmp_path):
         raise ValueError("stop\nhere")
     assert (dict(vars(torch.Tensor)), dict(vars(dist.Work))) == before
     assert lines(tmp_path) == ["stopped ValueError: stop here"]
+
+
+@with_torch
+def test_a_log_is_its_folder(tmp_path):
+    """So that `Plan.follow` can have it, but only when nothing more is written."""
+    with log.Log(tmp_path / "a") as out, pytest.raises(RuntimeError, match="the log is still open"):
+        os.fspath(out)
+    assert os.fspath(out) == str(tmp_path / "a")
 
 
 @with_torch

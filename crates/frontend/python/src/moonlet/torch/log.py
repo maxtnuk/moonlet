@@ -81,6 +81,12 @@ class Log(TorchDispatchMode):
         self._in_library = False
         self._patched: list[tuple[type, str, Any]] = []
 
+    def __fspath__(self) -> str:
+        """The folder, so that `Plan.follow` can have the log."""
+        if self._file is not None:
+            raise RuntimeError("the log is still open. Compare it after the `with` statement, when all ranks have closed theirs")
+        return os.fspath(self._path)
+
     def input(
         self,
         name: str,
@@ -98,7 +104,7 @@ class Log(TorchDispatchMode):
         `whole` is the shape of the undivided input, in the order of `tensor`: without it, nobody who has only the log can tell a piece from
         the whole. It needs `start`, and `axes` if two axes have the same size.
 
-        Without `start`, `moonlet follow` takes it for the piece that the plan gives this rank, and says that this is a condition of its
+        Without `start`, `Plan.follow` takes it for the piece that the plan gives this rank, and says that this is a condition of its
         answer. Without `axes` too, it finds the axes by their sizes, and asks for `axes` if two have the same.
 
         Of a `DTensor`, this is about the piece of this rank. The `DTensor` says itself where that begins, and its axes are found by their sizes.
@@ -126,7 +132,7 @@ class Log(TorchDispatchMode):
         self._write(f"input {name} {self._tensors.text(tensor)}{at}{'' if axes is None else ' axes ' + ','.join(axes)}")
 
     def _save_cells(self, name: str, tensor: torch.Tensor) -> bool:
-        """`False` if NumPy has no such type. `moonlet follow` says then that they are not there."""
+        """`False` if NumPy has no such type. `Plan.follow` says then that they are not there."""
         if tensor.dtype not in KINDS:
             return False
         with _disable_current_modes():

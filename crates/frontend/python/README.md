@@ -12,7 +12,7 @@ Install it from this folder with `pip install .`. It needs Python 3.14 or newer.
 
 ## Logs of a PyTorch program
 
-`moonlet.torch` writes down what a program for `torch.distributed` does, for `moonlet follow`: [Record a run](../../../docs/pytorch/record.md). It needs PyTorch 2.14 to 2.16. `Hardware.measure` of `moonlet.cost` needs any PyTorch with a GPU. The rest of the package needs none, and `import moonlet` does not import this module.
+`moonlet.torch` writes down what a program for `torch.distributed` does, for `Plan.follow`: [Record a run](../../../docs/pytorch/record.md). It needs PyTorch 2.14 to 2.16. `Hardware.measure` of `moonlet.cost` needs any PyTorch with a GPU. The rest of the package needs none, and `import moonlet` does not import this module.
 
 ## Inside of the package
 
@@ -67,4 +67,4 @@ Users import from the modules without `_`: `from moonlet.ops import dot`. The pa
 
 `py.typed` is empty on purpose. It tells type checkers to use the types of this package; without it, mypy finds no wrong call.
 
-Written in Rust is only what is in `src/*.rs`: `checks.rs` calls [`moonlet-same`](../../compiler/same), `programs.rs` calls the crates [`moonlet-logical`](../logical) and [`moonlet-compile`](../../compiler/compile), `costs.rs` calls [`moonlet-cost`](../../compiler/cost), `operations.rs` says which operations there are, and `running.rs` calls [`moonlet-device`](../../runtime/device). Install again after changing them, or any of the Python files; with `pip install -e .`, only after changes in Rust.
+Written in Rust is only what is in `src/*.rs`: `checks.rs` calls [`moonlet-same`](../../compiler/same) and [`moonlet-follow`](../../compiler/follow), `programs.rs` calls the crates [`moonlet-logical`](../logical) and [`moonlet-compile`](../../compiler/compile), `costs.rs` calls [`moonlet-cost`](../../compiler/cost), `operations.rs` says which operations there are, and `running.rs` calls [`moonlet-device`](../../runtime/device). Install again after changing them, or any of the Python files; with `pip install -e .`, only after changes in Rust.

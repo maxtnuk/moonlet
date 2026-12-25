@@ -7,7 +7,7 @@ use moonlet::{at_entry, without_entry, System, Type};
 use moonlet_runtime::{npy, standard_codec, whole_shape, Format, Inputs, Tensor};
 use moonlet_split::{split, DeviceList, DeviceProgram, DEVICES, PROGRAM};
 use std::cell::OnceCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use std::path::Path;
 
@@ -27,12 +27,28 @@ pub(super) struct Whole<'a> {
     given: Given<'a>,
     system: &'a System,
     /// Empty until an input needs them.
-    padded: OnceCell<BTreeMap<String, Type>>,
+    loads: OnceCell<Loads>,
+}
+
+struct Loads {
+    names: BTreeSet<String>,
+    /// See [`DeviceProgram::padded_inputs`].
+    padded: BTreeMap<String, Type>,
 }
 
 impl<'a> Whole<'a> {
     pub(super) fn new(given: Given<'a>, system: &'a System) -> Whole<'a> {
-        Whole { given, system, padded: OnceCell::new() }
+        Whole { given, system, loads: OnceCell::new() }
+    }
+
+    /// An error if a tensor is for an input that the plan does not have: its name would hide that the right one is missing.
+    pub(super) fn check(&self) -> Result<(), Error> {
+        let Given::Tensors(all) = self.given else { return Ok(()) };
+        let names = &self.loads()?.names;
+        match all.keys().find(|name| !names.contains(*name)) {
+            Some(input) => Err(Error::NoInput { input: input.clone(), inputs: names.iter().cloned().collect() }),
+            None => Ok(()),
+        }
     }
 
     /// As for `moonlet run`, the input can have the padding that the program gives it, if that is 0.
@@ -46,7 +62,7 @@ impl<'a> Whole<'a> {
         if there == shape {
             return Ok(shape);
         }
-        let padded = self.padded()?.get(&i.source).map(whole_shape).transpose()?;
+        let padded = self.loads()?.padded.get(&i.source).map(whole_shape).transpose()?;
         match self.given {
             Given::Folder(folder) => Ok(Inputs::shape(folder, &i.source, &shape, padded.as_deref(), &format(&i.ty)?)?),
             Given::Tensors(_) if padded.as_ref() != Some(&there) => Err(Error::Shape { input: i.source.clone(), found: there, expected: shape }),
@@ -54,22 +70,24 @@ impl<'a> Whole<'a> {
         }
     }
 
-    fn padded(&self) -> Result<&BTreeMap<String, Type>, Error> {
-        if let Some(padded) = self.padded.get() {
-            return Ok(padded);
+    fn loads(&self) -> Result<&Loads, Error> {
+        if let Some(loads) = self.loads.get() {
+            return Ok(loads);
         }
         let read = || -> Result<_, crate::Error> {
             let files = split(&self.system.to_string())?;
             let list = DeviceList::parse(DEVICES, &files[DEVICES])?;
-            let mut padded = BTreeMap::new();
+            let mut loads = Loads { names: BTreeSet::new(), padded: BTreeMap::new() };
             for device in &list.devices {
                 let name = format!("{}{PROGRAM}", device.program);
-                padded.extend(DeviceProgram::parse_with(&name, &files[&name], &known())?.padded_inputs());
+                let program = DeviceProgram::parse_with(&name, &files[&name], &known())?;
+                loads.names.extend(program.loads().into_iter().map(|r| r.input));
+                loads.padded.extend(program.padded_inputs());
             }
-            Ok(padded)
+            Ok(loads)
         };
-        let padded = read()?;
-        Ok(self.padded.get_or_init(|| padded))
+        let loads = read()?;
+        Ok(self.loads.get_or_init(|| loads))
     }
 
     /// `all` is what [`Whole::shape`] gives.
@@ -170,15 +188,16 @@ program
     #[test_case("x", &[1.0, 2.0, 3.0, 0.0] => "[4]"; "with padding")]
     #[test_case("x", &[1.0, 2.0, 3.0, 4.0] => "the whole input x is larger than [3], and the cells after that are not all 0"; "a number in the padding")]
     #[test_case("x", &[1.0, 2.0] => "the whole input x has the shape [2], and [3] in the plan"; "too few")]
-    #[test_case("y", &[1.0, 2.0, 3.0] => "the whole input x was not given"; "another one")]
+    #[test_case("y", &[1.0, 2.0, 3.0] => "the plan has no input y. It has x"; "another name")]
     #[test_case("x", &[1.0, 2.0, 0.1] => matches s if s.starts_with("the whole input x: ") && s.contains("f32"); "a number that the type does not have")]
     fn whole_inputs_in_memory(name: &str, cells: &[f64]) -> String {
         let system = System::parse("s", SYSTEM).unwrap();
         let all = BTreeMap::from([(name.to_string(), Tensor::new(vec![cells.len()], cells.to_vec()))]);
         let ty = system.program.instrs[0].instr.out.ty.clone();
-        let i = Input { rank: 0, name: "x".into(), source: "x".into(), whole: ty.clone(), entry: vec![], ty, block: vec![0..3], order: vec![vec![0]], said: true };
+        let block: Vec<_> = std::iter::once(0..3).collect();
+        let i = Input { rank: 0, name: "x".into(), source: "x".into(), whole: ty.clone(), entry: vec![], ty, block: block.clone(), order: vec![vec![0]], said: true };
         let whole = Whole::new(Given::Tensors(&all), &system);
-        let read = || whole.shape(&i).and_then(|s| whole.block(&i, &s, &[0..3]).map(|_| s));
+        let read = || whole.check().and_then(|()| whole.shape(&i)).and_then(|s| whole.block(&i, &s, &block).map(|_| s));
         read().map_or_else(|e| e.to_string(), |s| format!("{s:?}"))
     }
 

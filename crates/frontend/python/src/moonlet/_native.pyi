@@ -111,6 +111,8 @@ def flatten(text: str) -> tuple[str | None, list[Problem]]:
 def canonical(text: str) -> tuple[str | None, list[Problem]]:
     """The same program in canonical form, or `None` if it cannot be read; and all mistakes."""
 
+type Inputs = list[tuple[str, Array]] | str | os.PathLike[str] | None
+
 def check(text: str) -> list[Problem]:
     """The rules that the text of a plan breaks, each with its line."""
 
@@ -120,6 +122,14 @@ def same(
     """Compares a plan with a function of a model, and runs nothing: `same`, `different` or `unclear`; the results that stay in pieces; the
     instruction that computes something else; and why, with a place in the model. If the model has mistakes, there is no answer, and they come
     last. A plan that breaks a rule raises `ValueError`."""
+
+def follow(
+    plan: str, folder: str, inputs: Inputs, names: list[tuple[str, str]]
+) -> tuple[
+    Literal["matches", "matches if", "looks equal", "different", "unclear"], str, list[str], list[tuple[list[int], str, str]], list[str]
+]:
+    """Compares the logs in a folder with a plan. Gives the kind of the answer, its first line, the conditions, and what was found: the ranks,
+    the line of their source such as `train.py:12`, and the text; and the notes. `names` is as for `Running`."""
 
 def page(name: str, text: str, speeds: tuple[str, Constants] | None) -> str:
     """What `moonlet show --html` writes for a plan that is called `name`. `speeds` are those for times on the page, and where they are from. A `ValueError` says why there is no page."""

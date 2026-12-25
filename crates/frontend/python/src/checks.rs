@@ -1,12 +1,17 @@
-//! Whether a plan keeps the rules, and whether it computes what a model says.
+//! Whether a plan keeps the rules, whether it computes what a model says, and whether a run did what it says.
 
 use crate::problems::Problem;
 use crate::programs::work;
+use crate::running::{Given, Names, tensors};
 use moonlet::{System, SystemFile, counted};
+use moonlet_follow::folder::{self, compare};
 use moonlet_logical::{File, Options, flatten};
+use moonlet_runtime::NpyReason;
 use moonlet_same::{Answer, Unclear};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use std::io;
+use std::path::PathBuf;
 
 /// The rules that the text of a plan breaks, each with its line: what `moonlet check` finds.
 #[pyfunction]
@@ -57,4 +62,46 @@ pub(crate) fn same(py: Python, plan: &str, model: &str, function: &str) -> PyRes
             Err(e) => (Some("unclear"), vec![], None, vec![Problem::new(false, e.to_string())]),
         })
     })?
+}
+
+/// The folder with the files of the whole inputs, or the inputs themselves.
+#[derive(FromPyObject)]
+pub(crate) enum Whole {
+    Tensors(Vec<(String, Given)>),
+    Folder(PathBuf),
+}
+
+/// The ranks, the line of their source, and the text.
+type Finding = (Vec<usize>, String, String);
+/// The kind of the answer, its first line, the conditions, what was found, and the notes.
+type Said = (&'static str, String, Vec<String>, Vec<Finding>, Vec<String>);
+
+/// Compares the logs of a run with a plan. `names` is as for `Running`.
+#[pyfunction]
+pub(crate) fn follow(py: Python, plan: &str, folder: PathBuf, inputs: Option<Whole>, names: Vec<(String, String)>) -> PyResult<Said> {
+    let names = Names::new(names);
+    let (at, given) = match inputs {
+        None => (None, None),
+        Some(Whole::Folder(folder)) => (Some(folder), None),
+        Some(Whole::Tensors(all)) => (None, Some(names.given(all)?)),
+    };
+    let system = work(py, || sound(plan))??;
+    let given = given.map(|all| tensors(&all)).transpose().map_err(|e| names.error(e))?;
+    let whole = at.as_deref().map(folder::Given::Folder).or(given.as_ref().map(folder::Given::Tensors));
+    let said = work(py, || compare(&system, &folder, whole, "inputs="))?.map_err(of_logs)?;
+    let (kind, first) = (said.kind.name(), said.first());
+    Ok((kind, first, said.conditions, said.findings.into_iter().map(|f| (f.ranks, f.place, f.text)).collect(), said.notes))
+}
+
+/// A file that cannot be opened is an `OSError`, as everywhere in Python.
+pub(crate) fn of_logs(e: folder::Error) -> PyErr {
+    let kind = match &e {
+        folder::Error::Io { error, .. } => Some(error.kind()),
+        folder::Error::Npy(e) => match &e.reason {
+            NpyReason::Io(error) => Some(error.kind()),
+            _ => None,
+        },
+        _ => None,
+    };
+    kind.map_or_else(|| PyValueError::new_err(e.to_string()), |kind| io::Error::new(kind, e.to_string()).into())
 }
