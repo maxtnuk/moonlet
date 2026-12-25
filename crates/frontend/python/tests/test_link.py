@@ -60,9 +60,23 @@ def test_without_other_processes(monkeypatch):
         Link.measure()
 
 
-# a second measurement in the same program, and processes that only wait
+# a second measurement in the same program, and processes that only wait. The times are made up, or a busy computer would give any number: rank 1
+# takes twice as long as rank 0, and rank 2 three times
 PROGRAM = """
+import os
+from moonlet import _link_torch
 from moonlet.cost import Link
+
+class Group(_link_torch.Group):
+    def seconds(self, kind, given):
+        self.given = given
+        return super().seconds(kind, given)
+
+    def _row_cpu(self, run):
+        run()
+        return _link_torch.ROW * (1e-4 + self.given * 1e-9) * (1 + int(os.environ["RANK"]))
+
+_link_torch.Group = Group
 for ranks in ([0], [0, 0], [0, 3]):
     try: Link.measure(ranks)
     except ValueError as e: print(e)
@@ -98,4 +112,5 @@ def test_every_process_gets_the_same_answer():
     one, twice, outside, links = answers.pop().splitlines()
     assert one.startswith("a link is between at least two ranks, not 1")
     assert twice.endswith("from 0 to 2, not [0, 0]") and outside.endswith("not [0, 3]")
-    assert links.count("Link(bw=") == 3 and "bw=0.0" not in links
+    # as the slowest one of each group says it
+    assert links == "Link(bw=0.5, latency=0.0002) Link(bw=0.333, latency=0.0003) Link(bw=0.533, latency=0.0003)"
