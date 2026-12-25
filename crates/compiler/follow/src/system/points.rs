@@ -1,6 +1,7 @@
 //! A few random numbers for each value of a system, as if it had only these cells. Two values with other numbers are not the same.
 
 use moonlet_same::{Expr, Id};
+use std::collections::BTreeSet;
 use crate::cells::number::number_of;
 use crate::system::Program;
 use crate::system::chains::{Linear, Reader};
@@ -94,6 +95,8 @@ impl Program {
                     let first = self.whole.all().iter().position(same).expect("it is one itself");
                     Some(random(first, self.axes(id).iter().any(|a| halves(a.0).is_some())))
                 }
+                // these numbers are neither 0 nor 1
+                (None, []) if self.truths.contains(&id) => None,
                 (None, []) if e.op == "input" => Some(random(id, self.axes(id).iter().any(|a| halves(a.0).is_some()))),
                 (None, [x, more @ ..]) if e.result == 0 => all[*x].and_then(|x| {
                     let over = attrs.clone().any(|a| halves(a).is_some());
@@ -118,11 +121,11 @@ impl Program {
     }
 }
 
-/// Which values of the system have no numbers because of a sum, the largest cells along an axis, a `cut` or a `join`, or a root or logarithm of a negative one. That a tensor of the run is none of these cannot be said.
-pub(crate) fn blind(all: &[Expr], points: &[Option<Point>]) -> Vec<bool> {
+/// Which values of the system have no numbers because of a sum, the largest cells along an axis, a `cut` or a `join`, a root or logarithm of a negative one, or an input of `truths`. That a tensor of the run is none of these cannot be said.
+pub(crate) fn blind(all: &[Expr], points: &[Option<Point>], truths: &BTreeSet<Id>) -> Vec<bool> {
     let mut blind: Vec<bool> = vec![];
-    for (e, p) in all.iter().zip(points) {
-        blind.push(p.is_none() && (matches!(e.op.as_str(), "sqrt" | "log" | "sum" | "amax" | "topk" | "top_k" | "cut" | "join") || e.reads.iter().any(|r| blind[*r])));
+    for (id, (e, p)) in all.iter().zip(points).enumerate() {
+        blind.push(p.is_none() && (truths.contains(&id) || matches!(e.op.as_str(), "sqrt" | "log" | "sum" | "amax" | "topk" | "top_k" | "cut" | "join") || e.reads.iter().any(|r| blind[*r])));
     }
     blind
 }

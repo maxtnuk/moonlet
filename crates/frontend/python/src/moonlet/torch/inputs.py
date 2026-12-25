@@ -16,7 +16,15 @@ from moonlet._log_names import Name, Table, plain
 
 from . import shards
 
-KINDS = {torch.float64: "<f8", torch.float32: "<f4", torch.bfloat16: "<f4", torch.float16: "<f2", torch.int64: "<i8", torch.int32: "<i4"}
+KINDS = {
+    torch.float64: "<f8",
+    torch.float32: "<f4",
+    torch.bfloat16: "<f4",
+    torch.float16: "<f2",
+    torch.int64: "<i8",
+    torch.int32: "<i4",
+    torch.bool: "<i4",
+}
 
 
 def save(path: Path, t: torch.Tensor) -> None:
@@ -24,6 +32,9 @@ def save(path: Path, t: torch.Tensor) -> None:
     kind = KINDS[t.dtype]
     if t.dtype == torch.bfloat16:
         t = t.float()
+    # a plan has no bool, and its masks are the whole numbers 0 and 1
+    if t.dtype == torch.bool:
+        t = t.int()
     # the comma makes a tuple of one size
     head = f"{{'descr': '{kind}', 'fortran_order': False, 'shape': ({''.join(f'{n}, ' for n in t.shape)}), }}".encode()
     head += b" " * (63 - (10 + len(head)) % 64) + b"\n"

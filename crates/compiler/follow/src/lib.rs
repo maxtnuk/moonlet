@@ -74,7 +74,7 @@ impl fmt::Display for Finding {
 pub fn follow(system: &System, logs: &[(String, String)], known: &Instructions) -> Result<Answer, Error> {
     let program = system::Program::of(system, known)?;
     let logs = log::Log::all(logs, program.devices)?;
-    let program = program.with_functions(&logs);
+    let program = program.with_truths(&logs).with_functions(&logs);
     run::Run::new(&program, logs).answer()
 }
 

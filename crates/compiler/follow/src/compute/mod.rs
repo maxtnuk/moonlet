@@ -206,6 +206,10 @@ impl Computer<'_> {
                 return vec![Made::Value(Ok(self.program.alike(found)))];
             }
         }
+        // `mask + mask` is no 2, and what is known of sums is true of numbers
+        if self.op().trim_end_matches('_') == "add" && outs.iter().any(|o| o.dtype == "bool") {
+            return vec![Made::Value(Err(self.unknown(" of bool")))];
+        }
         let values = self.values(outs);
         if values.iter().any(|v| v.is_err())
             && let Some(made) = self.apart(outs)
