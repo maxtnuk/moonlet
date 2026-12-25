@@ -288,7 +288,7 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("sums/all dimensions", "sum along several dimensions, which is not understood here (torch_runs.py:"; "a sum over all cells")]
 #[test_case("softmax/by hand", "unclear: rank 0 1, torch_runs.py:"; "written out by hand")]
 #[test_case("softmax/over the other axis", "softmax of x, but the plan does this along other axes"; "along another axis")]
-#[test_case("scalar-added-too-often/wrong", "add of s.p and b, before the ranks added up their parts"; "a number added on every rank")]
+#[test_case("scalar-added-too-often/wrong", "add of s.p and b, before the ranks added up their parts, so the all_reduce in torch_runs.py:"; "a number added on every rank")]
 #[test_case("token-from-a-piece/wrong", "topk of logits.s, over cells that are not all of an axis"; "the largest of a piece")]
 #[test_case("mean-of-means/wrong", "div of sum.p and n.p, before the ranks added up their parts"; "a mean of means")]
 #[test_case("pieces-in-another-layout/wrong", ": the result is y with its cells in another order"; "axes in another order")]
