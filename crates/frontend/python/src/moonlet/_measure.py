@@ -1,5 +1,7 @@
 """The speeds of a device, from the times of a few operations on it. What runs them is given, so this needs no PyTorch."""
 
+from __future__ import annotations
+
 from collections.abc import Iterator
 from dataclasses import dataclass
 from statistics import median

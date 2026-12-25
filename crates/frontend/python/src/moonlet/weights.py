@@ -3,6 +3,8 @@
 from collections.abc import Iterator
 from typing import Any, NoReturn
 
+from . import _new_python  # noqa: F401
+
 __all__ = ["Params", "Stack", "Tensor"]
 
 

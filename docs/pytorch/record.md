@@ -44,7 +44,14 @@ torchrun --nproc-per-node 2 compare_itself.py
 
 ## What you need
 
-The Python package, `pip install ./crates/frontend/python` in the folder of the repository. It works with Python 3.14 or newer and PyTorch 2.14 to 2.16. No GPU is needed: `gloo` on a CPU does.
+The Python package, `pip install ./crates/frontend/python` in the folder of the repository, and PyTorch 2.14 to 2.16. No GPU is needed: `gloo` on a CPU does.
+
+| You want to | Python |
+|---|---|
+| write logs with `moonlet.torch`, compare them with a plan that is a file, `Plan.of(Path("mlp.system.moonlet")).follow("logs")`, and draw a run with `show` | 3.12 or newer |
+| write a model and divide it: `build`, `Placement`, `compile` | 3.14 or newer |
+
+So a program that runs with Python 3.12 writes its logs there. Make the plan with Python 3.14 and `plan.save("mlp.system.moonlet")`, or take the logs there: they are the same files in all versions.
 
 ## What to look out for
 

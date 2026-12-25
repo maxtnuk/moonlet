@@ -4,11 +4,16 @@
 belongs together, and `render` alone knows how far that is indented.
 """
 
+from __future__ import annotations
+
 import ast
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
-from .._source import File
+# it reads models, which needs a newer Python than a log
+if TYPE_CHECKING:
+    from .._source import File
 
 
 class Inline:

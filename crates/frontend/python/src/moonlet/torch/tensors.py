@@ -1,5 +1,7 @@
 """The numbers that the log has for tensors and for their memory."""
 
+from __future__ import annotations
+
 import torch
 from torch.multiprocessing.reductions import StorageWeakRef
 from torch.utils.weak import WeakIdKeyDictionary

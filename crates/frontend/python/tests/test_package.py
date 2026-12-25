@@ -41,6 +41,7 @@ def test_the_package_shows_only_modules():
 PARTS = [
     "_native",
     "errors",
+    "_new_python",
     "_given",
     "topology",
     "_log_names",

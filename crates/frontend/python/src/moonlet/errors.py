@@ -1,8 +1,11 @@
 """What a user is told about mistakes: the message, the place in the file with a mark under it, and help."""
 
+from __future__ import annotations
+
 import ast
 import difflib
 import os
+import sys
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
@@ -108,3 +111,10 @@ def near(word: str, all: Iterable[str]) -> tuple[str, ...]:
     """`near("hiden", ["tok", "hidden"])` → `("did you mean hidden?",)`"""
     found = difflib.get_close_matches(word, sorted(set(all)), 1, 0.7)
     return (f"did you mean {found[0]}?",) if found else ()
+
+
+def needs_new_python() -> str:
+    return (
+        f"models need Python 3.14 or newer, and this is {'.'.join(map(str, sys.version_info[:3]))}. "
+        "Before 3.14 there are moonlet.torch, Plan.of and Plan.follow of moonlet.model, and moonlet.view.show"
+    )

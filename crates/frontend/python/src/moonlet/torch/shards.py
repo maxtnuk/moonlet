@@ -3,6 +3,8 @@
 A `DTensor` with 5 rows, as `Shard(0)` over 2 ranks, is the rows 0 to 2 on rank 0 and the rows 3 and 4 on rank 1.
 """
 
+from __future__ import annotations
+
 from collections.abc import Sequence
 from typing import NamedTuple
 

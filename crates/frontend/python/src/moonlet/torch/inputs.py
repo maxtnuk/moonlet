@@ -1,5 +1,7 @@
 """What a module or a function says about its inputs by itself: the names of its weights and arguments."""
 
+from __future__ import annotations
+
 import ctypes
 import inspect
 from collections.abc import Iterable, Mapping, Sequence

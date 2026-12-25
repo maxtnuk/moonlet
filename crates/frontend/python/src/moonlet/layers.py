@@ -1,6 +1,7 @@
 # pyright: reportGeneralTypeIssues=false
 """Layers to use as they are, or to copy and change. Give them your own axes; the names here do not matter."""
 
+from . import _new_python  # noqa: F401
 from .ops import dot, rename, rmsnorm, rotate_half, silu, softmax
 from .weights import Params
 

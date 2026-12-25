@@ -41,3 +41,23 @@ jobs:
       # after ty, which takes PyTorch as unknown: its types say less than moonlet.torch needs
       - run: pip install -r ../../../.github/requirements.txt
       - run: pytest
+
+  # moonlet.torch, and comparing and drawing its logs: PyTorch programs run with these versions too
+  old-python:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-ci'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        python: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - run: rustup toolchain install --no-self-update
+      - uses: Swatinem/rust-cache@v2
+      - run: pip install . --group dev
+      - run: pip install -r ../../../.github/requirements.txt
+      # tests/conftest.py leaves out those of models
+      - run: pytest

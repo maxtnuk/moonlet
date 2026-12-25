@@ -1,5 +1,7 @@
 """The log of one rank."""
 
+from __future__ import annotations
+
 import os
 import sys
 import threading

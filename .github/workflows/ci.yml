@@ -52,7 +52,7 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: nextest
-      # the python3 of the runner is older than moonlet.torch needs
+      # the python3 of the runner is older than the models in the documents need
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"

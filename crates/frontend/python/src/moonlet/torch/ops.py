@@ -13,6 +13,8 @@ A function is seen wherever it was imported, since it is its code that is watche
 A module is seen by its hooks. A call within another one of these belongs to the inside of that one.
 """
 
+from __future__ import annotations
+
 import inspect
 import os
 import re

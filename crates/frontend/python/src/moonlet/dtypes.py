@@ -5,6 +5,8 @@
 `Mlp[hidden, ffn] @ bf16` is for all weights in the group that do not say their own.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 from typing import Any
 

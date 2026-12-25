@@ -1,5 +1,7 @@
 """Devices that stay: a program that is started once, and run for every token."""
 
+from __future__ import annotations
+
 import math
 import os
 import sys
