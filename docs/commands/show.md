@@ -18,7 +18,9 @@ held     2048, at ar1
 
 With the name of a line, it says [why the line is there](../plan/why.md), and for a placement, [how every axis is divided](../files/placement.md#look-at-it).
 
-More: [See what each device does](../plan/devices.md), [See a plan in a browser](../plan/page.md), [Compare placements](../plan/compare.md), [See a run](../pytorch/page.md).
+In Python, [`plan.show`](../plan/page.md) writes a page, `moonlet.view.show` one of [several plans](../plan/compare.md#on-one-page) or [a run](../pytorch/page.md).
+
+More: [What each device does](../plan/devices.md).
 
 ## Options
 

@@ -1,20 +1,34 @@
 # Check that a plan still computes the same
 
-You changed a plan, by hand or with a program, to make it faster. Does it still compute the same? `moonlet same` says so in two ways:
+You changed a plan, by hand or with a program, to make it faster. Does it still compute what the model says?
 
-| You have | Write | The answer |
-|---|---|---|
-| the folder with the model and its placement | `moonlet same my-model changed.system.moonlet` | [It follows from the text](comparing/model.md), and nothing is run. It holds for all inputs, and says nothing about rounding |
-| only the plan before the change | `moonlet same before.system.moonlet changed.system.moonlet --random 1` | [Both are run](comparing/plans.md) with the same inputs. It holds for these inputs |
-
-```console
-$ moonlet same examples/two-products examples/two-products.system.moonlet
-examples/two-products: model product, topology two-chips, placement two-chips
-same
-$ moonlet same examples/two-products.system.moonlet examples/two-products-wrong.system.moonlet --random 1 | head -1
-seed 1: different
+```text
+plan = Plan.of(Path("changed.system.moonlet"))
+assert plan.same(model)
 ```
 
-If you have both, the first one says more. A plan that `moonlet compile` has written is [compared with the model](commands/compile.md#the-result-is-compared-with-the-model) already.
+- **`Plan.of`** reads the plan, and looks whether every line keeps the [rules](../SPEC.md#3-rules). If not, it raises `ModelError`, with the line and the name of the rule.
+- **`plan.same(model)`** says whether the plan computes what the model says. Nothing is run: [it follows from the text](comparing/model.md), for all inputs.
 
-A program in PyTorch is compared with a plan by [`moonlet follow`](pytorch.md).
+In this one, `m2` does not wait for the line that loads what it reads:
+
+```console,wrap
+$ python -c '
+> from pathlib import Path
+> from moonlet.model import Plan
+> text = Path("examples/two-products.system.moonlet").read_text()
+> Plan.of(text.replace("after(chip:ld1, chip:ld3)", "after(chip:ld1)"))' 2>&1 | tail -3
+<plan>:12:3: F8: chip:ld3, which makes V2 read here, must be an ancestor through after
+  | chip:m2: matmul x[tok, a/chip], V2[a/chip, b] contract=a → v.p : {tok:8, b:6} f64 +chip  after(chip:ld1)
+  | ^^^^^^^
+```
+
+A plan that `compile` has made is [compared with the model](commands/compile.md#the-result-is-compared-with-the-model) already.
+
+| You have | Read |
+|---|---|
+| the model in Python | [Compare a plan with its model](comparing/model.md) |
+| two plans, and the model | the same, for each of them: if both compute what the model says, they compute the same |
+| only the plan before the change | [Compare two plans by running them](commands/same-plans.md), with a command. That is no proof |
+| a plan with instructions of your own | [Compare a plan with instructions of your own](comparing/own.md) |
+| a program in PyTorch | [Check a PyTorch layer, step by step](pytorch.md) |

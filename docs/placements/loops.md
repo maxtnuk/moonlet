@@ -8,7 +8,7 @@ With `moonlet compile --loops`, a `repeat` is written once, as a loop ([SPEC 1.7
 | tokens, if only the last value is used | the same with a counter, `S@l.count=…` | the same |
 | tokens, with a value for each of them | the same with a counter, and results in pieces, `{tok:5/l, …}` | `moonlet build` refuses it, as *a loop over pieces*. All other commands accept it |
 
-So for executables of a model that returns something for each token, compile it without `--loops`. No option writes only the layers as a loop. Two files from the same model can be [compared](../comparing/plans.md).
+So for executables of a model that returns something for each token, compile it without `--loops`. No option writes only the layers as a loop. Two files from the same model can be [compared](../commands/same-plans.md).
 
 ## Over layers
 

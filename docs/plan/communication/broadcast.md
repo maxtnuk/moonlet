@@ -10,8 +10,10 @@ program
   nvswitch:bc1: broadcast w.r group=chip root=0 → w : {hidden:8} f32 ^  after(chip:ld2)
   chip:e1: mul x[tok/chip, hidden], w[hidden] → y : {tok:8/chip, hidden:8} f32  after(chip:ld1, nvswitch:bc1)
   return y
-$ moonlet show examples/broadcast-4-chips.system.moonlet --html broadcast.html
-broadcast.html: open it in a browser
+$ python -c '
+> from pathlib import Path
+> from moonlet.model import Plan
+> Plan.of(Path("examples/broadcast-4-chips.system.moonlet")).show("broadcast.html")'
 ```
 
 <!-- page: broadcast.html -->

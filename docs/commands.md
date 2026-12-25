@@ -5,7 +5,7 @@
 | [`moonlet compile`](commands/compile.md) | make a plan from a model, a topology and a placement |
 | [`moonlet check`](commands/check.md) | check plans, models, topologies, placements, and folders of `split` |
 | [`moonlet show`](commands/show.md) | print [what each device does](plan/devices.md), [why a line communicates](plan/why.md), or what a model, topology or placement says; or write a page for a browser, of [a plan](plan/page.md) or of [the logs of a run](pytorch/page.md) |
-| [`moonlet same`](commands/same.md) | [check without running anything](comparing/model.md) that a plan computes what its model says; or [run two plans](comparing/plans.md) with the same inputs, and compare the results |
+| [`moonlet same`](commands/same.md) | [check without running anything](comparing/model.md) that a plan computes what its model says; or [run two plans](commands/same-plans.md) with the same inputs, and compare the results |
 | [`moonlet follow`](commands/follow.md) | [compare the logs of a PyTorch program](pytorch.md) with a plan |
 | [`moonlet run`](commands/run.md) | [run a plan](running.md), one process per device, or one device alone; [`--times`](running/times.md) measures how long each instruction takes, on this computer |
 | [`moonlet-cost`](cost.md) | print facts about each instruction (`--facts`), or estimated times (`--constants <file>`) |

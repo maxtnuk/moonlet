@@ -31,8 +31,10 @@ note ME4  core:cp3 (line 14): this line needs 2080 bytes of dram on device 1 (ch
 [The page of a plan](page.md) draws each memory by itself:
 
 ```console
-$ moonlet show examples/matmul-4-cores.system.moonlet --html memories.html
-memories.html: open it in a browser
+$ python -c '
+> from pathlib import Path
+> from moonlet.model import Plan
+> Plan.of(Path("examples/matmul-4-cores.system.moonlet")).show("memories.html")'
 ```
 
 <!-- page: memories.html at step 3 -->
