@@ -41,6 +41,8 @@ wheels = ["maturin==1.17.0", "ziglang==0.17.1"]
 [tool.pytest]
 testpaths = ["tests"]
 pythonpath = ["examples"]
+# the tests look at them where they are about them
+filterwarnings = ["ignore::moonlet.errors.PlanWarning"]
 
 [tool.ruff]
 line-length = 140
