@@ -100,6 +100,8 @@ On a real GPU, with copies over PCIe [in place of the second chip](../cost/measu
 | `time: tok:4` | 1.97 ms, 18 % sooner | 1.87 ms |
 | `time: tok:8` | 2.23 ms, 7 % sooner | 1.90 ms |
 
+On [two real GPUs](../cost/two-gpus.md#in-pieces), larger layers were up to 37 % sooner.
+
 The plan is [compared with the model](../commands/compile.md#the-result-is-compared-with-the-model). If `flatten` puts the axis together with another one, that cannot be told yet, and there is a warning. With `--loops` it can. `moonlet same <plan> <plan> --random 1` compares two plans by running them.
 
 ## To need less memory

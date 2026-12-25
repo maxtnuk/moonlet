@@ -4,7 +4,7 @@ What `moonlet run` and `moonlet build` can do so far, and what has been run.
 
 - **One computer, on the CPU.** There is no supported backend for other hardware, and executables are for the CPU too.
 - **A GPU only as an example.** [`examples/cuda`](../../examples/cuda/src/lib.rs) is a device program for `moonlet run` that computes on an NVIDIA GPU.
-  - It uses one GPU, the first, also for several devices: two have shared it. Several GPUs have not been tried.
+  - It uses one GPU, the first, also for several devices: two have shared it.
   - It starts [kernels that were compiled before](../../examples/cuda/kernels/README.md), for one generation of GPUs. They are not in the repository; a script makes them.
   - There are kernels for all standard instructions, but not for all element types: `convert` goes only from `i32`, `bf16` and `f16` to `f32`, and from `f32` to `bf16` and `f16`. A program with an instruction without a kernel is refused before it starts.
   - The tests on GitHub have no GPU, so they do not check it.
@@ -20,4 +20,4 @@ What `moonlet run` and `moonlet build` can do so far, and what has been run.
 ## Times
 
 - **Measured times are those of one CPU,** with processes instead of chips and loopback instead of links. Executables and other device programs are not timed yet.
-- **Estimated times have been compared with measurements on one GPU and one CPU** ([what came out](../cost/measured.md)), never on several real devices. `moonlet-cost` does not read files with named programs.
+- **Estimated times have been compared with measurements** on [two GPUs of one computer](../cost/two-gpus.md), and on [one GPU and one CPU](../cost/measured.md), never with more devices or over a network. `moonlet-cost` does not read files with named programs.
