@@ -35,4 +35,5 @@ pooled(x : {row, channel}) -> {out, channel}:
 - **`before` and `after`** are entries that do not exist, before the first one and after the last one. As with a condition, a sum goes only over the others, and so do `amax` and `softmax`. So a sum treats them as 0 and `amax` as −∞.
 - **The size of `out`** is computed if it is not known, and checked if it is. `out` can be `row` itself if there are as many windows as entries.
 - **Two axes** need two windows, one in the other.
+- **Patches of an image** are windows with a `stride` as large as their `size`: `window(window(image, high, to=(row, r), size=4, stride=4), wide, to=(col, c), size=4, stride=4)`. Two `unflatten` give the same cells, but `plan.follow` only knows `F.conv2d` as windows.
 - **An axis with only an upper bound** can have windows that end at each entry, such as `k:4` with `before=3`, and no others.

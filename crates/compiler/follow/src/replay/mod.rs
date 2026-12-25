@@ -128,6 +128,8 @@ pub(crate) enum Verdict {
     Different(String),
     /// With all inputs.
     Equal,
+    /// Both sides have numbers, and rounding could hide a difference.
+    Hidden,
     Unknown,
 }
 
@@ -150,6 +152,7 @@ impl Replay<'_> {
         let mut other: Vec<Option<String>> = vec![None; open.len()];
         // with which sizes the cells are equal
         let mut equal: Vec<Vec<Size>> = vec![vec![]; open.len()];
+        let mut hidden = equal.clone();
         for (size, round) in sets() {
             let mut all = replay((size, round), None);
             for (k, o) in open.iter().enumerate().filter(|(k, _)| !masks[*k]) {
@@ -157,19 +160,44 @@ impl Replay<'_> {
                     match all.verdict(o) {
                         Verdict::Different(text) => other[k] = Some(format!("{text}, for {}", size.text())),
                         Verdict::Equal => equal[k].push(size),
+                        Verdict::Hidden => hidden[k].push(size),
                         Verdict::Unknown => {}
                     }
                 }
             }
         }
-        open.iter().zip(other).zip(equal).map(|((o, other), equal)| {
+        open.iter().zip(other).zip(equal.iter().zip(&hidden)).map(|((o, other), (equal, hidden))| {
             let Some(text) = other else {
-                return if Size::ALL.iter().all(|size| !size.needed() || equal.contains(size)) { Verdict::Equal } else { Verdict::Unknown };
+                let mut left = Size::ALL.iter().filter(|size| size.needed() && !equal.contains(size)).peekable();
+                return if left.peek().is_none() {
+                    Verdict::Equal
+                } else if left.any(|size| hidden.contains(size)) {
+                    Verdict::Hidden
+                } else {
+                    Verdict::Unknown
+                };
             };
             let differs = |n: f64| sets().any(|set| matches!(replay(set, Some(n)).verdict(o), Verdict::Different(_)));
             if program.texts(nodes, o.node).is_some_and(|all| all.into_iter().all(differs)) { Verdict::Different(text) } else { Verdict::Unknown }
         }).collect()
     }
+}
+
+/// What it says that no cell is another one. If all are 0, or could be anything, it says nothing. `top`: the largest number.
+fn alike(run: &[Cell], want: &[Cell], top: f64) -> Verdict {
+    let mut verdict = if top > 0.0 { Verdict::Equal } else { Verdict::Unknown };
+    for (a, b) in run.iter().zip(want) {
+        let (hidden, own) = (4.0 * (a.1 + b.1), a.0.abs().max(b.0.abs()).max(top.min(1.0)));
+        if a.0.is_nan() || b.0.is_nan() || !hidden.is_finite() {
+            return Verdict::Unknown;
+        }
+        if hidden > HIDDEN * top || hidden > SEEN * own {
+            verdict = Verdict::Hidden;
+        } else if differ(*a, *b, own) && verdict == Verdict::Equal {
+            verdict = Verdict::Unknown;
+        }
+    }
+    verdict
 }
 
 pub(crate) struct Replay<'a> {
@@ -194,12 +222,7 @@ impl Replay<'_> {
         let top = most(&run.cells).max(most(&want.cells));
         let far = |k: &usize| (run.cells[*k].0 - want.cells[*k].0).abs();
         let Some(k) = (0..run.cells.len()).filter(|k| differ(run.cells[*k], want.cells[*k], top)).max_by(|a, b| far(a).total_cmp(&far(b))) else {
-            // if all cells are 0, or could be anything, that they are equal says nothing
-            let close = run.cells.iter().zip(&*want.cells).all(|(a, b)| {
-                let (hidden, own) = (4.0 * (a.1 + b.1), a.0.abs().max(b.0.abs()).max(top.min(1.0)));
-                hidden <= HIDDEN * top && hidden <= SEEN * own && !differ(*a, *b, own)
-            });
-            return if close && top > 0.0 { Verdict::Equal } else { Verdict::Unknown };
+            return alike(&run.cells, &want.cells, top);
         };
         let (mut rest, mut at) = (k, vec![]);
         for n in run.shape.iter().rev() {
@@ -272,11 +295,12 @@ impl Replay<'_> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use crate::{follow, Answer, Finding};
     use test_case::test_case;
 
     /// Both ranks run the same lines. START is the first cell of the piece, and T the type.
-    fn said(elem: &str, chips: usize, system: &str, run: &[&str]) -> String {
+    fn answer(elem: &str, chips: usize, system: &str, run: &[&str]) -> Answer {
         let system = format!("topology\n  level chip device\n  level node = chip × {chips}  nvswitch bw=900\n\nprogram\n{system}").replace("ELEM", elem);
         let float = match elem {
             "f64" => "float64",
@@ -287,8 +311,12 @@ mod tests {
         let end = if run.contains(&KILLED) { "" } else { "finished\n" };
         let lines: String = run.iter().filter(|l| **l != KILLED).map(|l| if ["input", "begin", "waited", "result", "aten", "read"].iter().any(|w| l.starts_with(w)) { format!("{l}\n") } else { format!("aten::{l} @ f.py:1\n") }).collect();
         let log = |r: usize| (format!("rank{r}.log"), format!("moonlet log 1\ntorch 2.16.0\nrank {r} of {chips}\n{lines}{end}").replace("START", &(3 * r).to_string()).replace(":T[", &format!(":{float}[")));
+        follow(&moonlet::System::parse("f", &system).unwrap(), &(0..chips).map(log).collect::<Vec<_>>(), &moonlet::ops::known()).unwrap()
+    }
+
+    fn said(elem: &str, chips: usize, system: &str, run: &[&str]) -> String {
         let all = |found: Vec<Finding>| found.iter().map(|f| f.text.as_str()).collect::<Vec<_>>().join("; ");
-        match follow(&moonlet::System::parse("f", &system).unwrap(), &(0..chips).map(log).collect::<Vec<_>>(), &moonlet::ops::known()).unwrap() {
+        match answer(elem, chips, system, run) {
             Answer::Matches(_) | Answer::MatchesIf(..) => "matches".into(),
             Answer::Different(found) => format!("different: {}", all(found)),
             Answer::LooksEqual(found) => format!("looks equal: {}", all(found)),
@@ -496,6 +524,32 @@ mod tests {
     #[test_case("f32", &["sqrt x[t] → y : {t:6}"], "sqrt(self=%0)" => "unclear"; "no numbers for some of the inputs")]
     fn equal_cells(elem: &str, lines: &[&str], first: &str) -> String {
         word(&alone(elem, lines, &[&[format!("{first} -> %6:T[6]&6").as_str()][..], &AGAIN].concat())).into()
+    }
+
+    #[test_case(&[(2.0, 1e-7), (3.0, 1e-7)], &[(2.0, 0.0), (3.0, 0.0)] => Verdict::Equal; "equal")]
+    #[test_case(&[(0.0, 0.0)], &[(0.0, 0.0)] => Verdict::Unknown; "only zeros")]
+    #[test_case(&[(2.0, 1e-7), (3.0, 5.0)], &[(2.0, 0.0), (4.0, 0.0)] => Verdict::Hidden; "one that could be anything")]
+    #[test_case(&[(-1e9, 0.0), (3.0, 1.0)], &[(-1e9, 0.0), (3.0, 0.0)] => Verdict::Hidden; "beside a large one")]
+    #[test_case(&[(-1e9, 0.0), (3.0, 0.0)], &[(-1e9, 0.0), (3.1, 0.0)] => Verdict::Unknown; "another one beside a large one, which rounding does not hide")]
+    #[test_case(&[(-1e9, 0.0), (3.0, 1.0), (3.0, 0.0)], &[(-1e9, 0.0), (3.0, 0.0), (3.1, 0.0)] => Verdict::Hidden; "one of each")]
+    #[test_case(&[(3.0, 5.0), (f64::NAN, 0.0)], &[(3.0, 0.0), (1.0, 0.0)] => Verdict::Unknown; "no number in the run")]
+    #[test_case(&[(3.0, 5.0), (1.0, f64::INFINITY)], &[(3.0, 0.0), (1.0, 0.0)] => Verdict::Unknown; "a cell of which nothing is known")]
+    fn no_other_cell(run: &[Cell], want: &[Cell]) -> Verdict {
+        alike(run, want, most(run).max(most(want)))
+    }
+
+    /// What rounding hides is only said if nothing else keeps the answer open.
+    #[test_case("add(self=%0, other=1000000000.0, alpha=1)", "sub(self=%4, other=1000000005.0, alpha=1)" => Some("compare it again in f64, or with smaller sizes: rounding hides less there".to_string()); "a sum that is too large")]
+    #[test_case("mul(self=%0, other=0)", "mul(self=%4, other=0)" => None; "only zeros")]
+    #[test_case("sqrt(self=%0)", "square(self=%4)" => None; "no number for some of the inputs")]
+    #[test_case("erfinv(self=%0)", "abs(self=%4)" => None; "an operation that is not known")]
+    fn what_rounding_hides(first: &str, last: &str) -> Option<String> {
+        let system = "  chip:ld1: load x ← ext → x : {t:6} ELEM ^\n  chip:e1: scale x[t] by=BY → y : {t:6} ELEM ^  after(chip:ld1)\n  return y\n".replace("BY", if first.ends_with("other=0)") { "0" } else { "1" });
+        let run = [X, &format!("{first} -> %3:T[6]&3"), "abs(self=%3) -> %4:T[6]&4", &format!("{last} -> %9:T[6]&9"), END];
+        let Answer::Unclear(found) = answer("f32", 1, &system, &run) else { panic!("it is unclear") };
+        let hidden = found.iter().find(|f| f.text.contains("rounding could hide"));
+        assert!(hidden.is_none_or(|f| f.text == "the cells of y were computed, and rounding could hide a difference" && f != &found[0]), "{found:?}");
+        hidden.and_then(|f| f.help.clone())
     }
 
     /// What these numbers miss, and why equal cells are no proof.

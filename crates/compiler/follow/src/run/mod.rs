@@ -158,6 +158,8 @@ pub(crate) struct Run<'a> {
     /// Right if the results are.
     moved: Vec<Moved>,
     names: help::Names,
+    /// The results that rounding could hide a difference in. It is only said if that is why the answer is unclear.
+    hidden: Vec<Finding>,
     /// What is no mistake, but good to know of the results.
     notes: BTreeSet<String>,
     /// The gathers that are right if the program adds up what it got.
@@ -171,7 +173,7 @@ pub(crate) struct Run<'a> {
 impl<'a> Run<'a> {
     pub(crate) fn new(program: &'a Program, logs: Vec<Log>) -> Run<'a> {
         let rank = |log| Rank { log, at: 0, states: HashMap::new(), nodes: HashMap::new(), memory: HashMap::new(), views: Views::default(), shared: HashMap::new(), started: vec![], works: HashMap::new(), met: HashMap::new(), inside: None, given: BTreeMap::new(), whole: BTreeMap::new(), received: BTreeSet::new(), handed: false, results: 0, done: HashSet::new(), did: BTreeMap::new() };
-        Run { program, ranks: logs.into_iter().map(rank).collect(), came: HashMap::new(), found: vec![], nodes: vec![], open: vec![], unclear: false, read_numbers: false, guessed: false, moved: vec![], names: help::Names::default(), notes: BTreeSet::new(), pending: vec![], instead: vec![], handed: vec![], calls: stands::Calls::default(), steps: steps::Steps::default() }
+        Run { program, ranks: logs.into_iter().map(rank).collect(), came: HashMap::new(), found: vec![], nodes: vec![], open: vec![], unclear: false, read_numbers: false, guessed: false, moved: vec![], names: help::Names::default(), hidden: vec![], notes: BTreeSet::new(), pending: vec![], instead: vec![], handed: vec![], calls: stands::Calls::default(), steps: steps::Steps::default() }
     }
 
     pub(crate) fn answer(mut self) -> Result<Answer, Error> {
@@ -222,7 +224,10 @@ impl<'a> Run<'a> {
                 found.extend(conditions.into_iter().map(|c| Finding { sure: false, ranks: (0..self.ranks.len()).collect(), place: String::new(), text: format!("{c}, which was not compared"), help: None }));
                 Answer::LooksEqual(found)
             }
-            Some(_) => Answer::Unclear(found),
+            Some(_) => {
+                found.append(&mut self.hidden);
+                Answer::Unclear(found)
+            }
         })
     }
 
@@ -275,7 +280,11 @@ impl<'a> Run<'a> {
         }
         // a result that is not open is known to be right, but then it has to be clear what everything else was
         let understood = !open.is_empty() || self.found.iter().all(|f| f.0 > Proof::Open);
-        !self.unclear && understood && cells.iter().all(|c| *c == Verdict::Equal)
+        let computed = !self.unclear && understood;
+        if computed && cells.iter().all(|c| matches!(c, Verdict::Equal | Verdict::Hidden)) {
+            open.iter().zip(&cells).filter(|(_, c)| **c == Verdict::Hidden).for_each(|(o, _)| self.hide(o));
+        }
+        computed && cells.iter().all(|c| *c == Verdict::Equal)
     }
 
     fn node(&mut self, node: Node) -> usize {
