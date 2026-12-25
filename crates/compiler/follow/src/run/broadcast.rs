@@ -232,7 +232,7 @@ begin 1 c10d::_allgather_base_(output_tensor=%4:float32[4,2]&3, input_tensor=%3)
     const SHAPE: &str = "float32[4,2]";
 
     #[test_case([RIGHT; 2] => "matches"; "right")]
-    #[test_case(["c10d::broadcast_(tensors=[%0], root_rank=1, root_tensor=0, config=none)"; 2] => "unclear"; "from the other rank")]
+    #[test_case(["c10d::broadcast_(tensors=[%0], root_rank=1, root_tensor=0, config=none)"; 2] => "different"; "from the other rank")]
     #[test_case([RIGHT, "c10d::broadcast_(tensors=[%0], root_rank=1, root_tensor=0, config=none)"] => "unclear"; "each from another rank")]
     #[test_case(["c10d::broadcast_(tensors=[%0], root_rank=2, root_tensor=0, config=none)"; 2] => "unclear"; "a rank that is not there")]
     #[test_case(["c10d::broadcast_(tensors=[%0], root_rank=0, root_tensor=1, config=none)"; 2] => "unclear"; "another tensor of a list")]
@@ -313,7 +313,7 @@ begin 1 c10d::_allgather_base_(output_tensor=%4:float32[4,2]&3, input_tensor=%3)
     #[test_case("%1", ["0, start=2, end=4", "0, start=0, end=2"], "" => "different"; "the rows of the other")]
     #[test_case("%1", ["0, start=0, end=2", "0, start=0, end=2"], "" => "different"; "one rank the wrong rows")]
     #[test_case("%5", ["0, start=0, end=2", "0, start=2, end=4"], "" => "different"; "a buffer from before")]
-    #[test_case("%1", ["0, start=0, end=2", "0, start=2, end=4"], "aten::mul_(self=!%1, other=2.0) -> %1 @ g.py:1\n" => "unclear"; "a computed value")]
+    #[test_case("%1", ["0, start=0, end=2", "0, start=2, end=4"], "aten::mul_(self=!%1, other=2.0) -> %1 @ g.py:1\n" => "different"; "another value")]
     fn a_whole_input(cut: &str, own: [&str; 2], before: &str) -> String {
         let log = |k: usize| {
             let w = if k == 0 { format!("input w %1:float32[4,2]&1 at [0,0]\n{before}") } else { "aten::zeros(size=[4, 2], dtype=none) -> %1:float32[4,2]&1 @ f.py:1\n".into() };

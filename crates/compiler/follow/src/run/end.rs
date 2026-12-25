@@ -40,10 +40,14 @@ impl<'a> Run<'a> {
                 let (place, text) = self.in_a_group_of_one(r, x).map_or_else(never, |(place, text)| (Some(place), text));
                 (sure, place, text)
             }).collect();
-            let (results, unpaired) = (rank.results, unpaired(self.program.names_of(r, |n| rank.given.contains_key(n) || rank.received.contains(n)), rank.given.keys().chain(rank.received.iter().filter(|n| !rank.given.contains_key(*n))).filter(|n| !self.program.loads.contains_key(*n) || !self.program.loaded(n, r).is_empty())));
+            let more = |n: &&String| !self.program.loads.contains_key(*n) || !self.program.loaded(n, r).is_empty();
+            let names_more = rank.given.keys().any(|n| !self.program.loads.contains_key(n));
+            let (results, unpaired) = (rank.results, unpaired(self.program.names_of(r, |n| rank.given.contains_key(n) || rank.received.contains(n)), rank.given.keys().chain(rank.received.iter().filter(|n| !rank.given.contains_key(*n))).filter(more)));
             // it says why the rest is not understood
             if let Some(text) = unpaired {
-                self.say(false, r, "", text);
+                // of one that is only missing, the cells can still tell: another rank can add the bias for all
+                self.unclear |= names_more;
+                self.say_of_value(false, r, "", text);
             }
             for (sure, place, text) in missing {
                 let Some(place) = place else {

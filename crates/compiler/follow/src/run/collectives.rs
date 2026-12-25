@@ -4,7 +4,7 @@ use moonlet::counted;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 use crate::cells::number::{elem, is_whole};
-use crate::compute::{Known, Lost, Step};
+use crate::compute::{Known, Lost, Proof, Step};
 use crate::log::{Arg, Call, Tensor};
 use crate::piece::{Piece, Unreduced};
 use crate::replay::Node;
@@ -216,9 +216,11 @@ impl<'a> Run<'a> {
     fn give_unknown(&mut self, calls: &[(usize, usize)], moves: Moves) {
         let of = |(r, k): &(usize, usize)| &self.ranks[*r].started[*k];
         let all: Vec<_> = calls.iter().filter_map(|c| Some((c.0, of(c).call.place.clone(), of(c).given.clone().err()?))).collect();
+        // if every rank adds it, it is there several times. If one does, only the cells can tell
+        let by_one = moves == Moves::Reduce && calls.len() > 1 && all.iter().filter(|x| x.2.adds).count() == 1;
         for (r, place, e) in all.into_iter().filter(|x| !x.2.told) {
             let (at, text) = e.given_to(moves.name(), &place);
-            self.say_of_value(e.proof, r, &at, text);
+            self.say_of_value(if by_one && e.adds { Proof::Missing } else { e.proof }, r, &at, text);
         }
         self.finish(calls, |place, _| Err(told(place)));
     }
@@ -459,5 +461,76 @@ mod tests {
             Answer::LooksEqual(_) => "looks equal",
             Answer::Unclear(_) => "unclear",
         }
+    }
+
+    const BIAS: &str = "input b %4:float32[H]&4 at [0]\n";
+    const EARLY: &str = "aten::add(self=%3, other=%4, alpha=1) -> %5:float32[2,H]&5 @ f.py:2\n";
+    const LATE: &str = "aten::add(self=%7, other=%4, alpha=1) -> %9:float32[2,H]&9 @ f.py:4\n";
+
+    /// `x @ w + b`, where the ranks divide the rows of `w`. `early`: what a rank does before the all_reduce, which makes %5 of its part %3 if it does
+    /// anything. `late`: what all do after it, which makes %9 of %7, the sum.
+    fn a_bias(ranks: usize, h: usize, early: fn(usize) -> String, late: &str) -> String {
+        let all = |by: &str| (0..ranks).map(|r| r.to_string()).collect::<Vec<_>>().join(by);
+        let k = 2 * ranks;
+        let system = format!("topology\n  level chip device\n  level node = chip × {ranks}  nvswitch bw=900\n\nprogram
+  chip:ld1: load x ← ext → x : {{t:2, k:{k}/chip}} f32\n  chip:ld2: load w ← ext → w : {{k:{k}/chip, h:{h}}} f32\n  chip:ld3: load b ← ext → b : {{h:{h}}} f32 ^
+  chip:m1: matmul x[t, k/chip], w[k/chip, h] contract=k → y.p : {{t:2, h:{h}}} f32 +chip  after(chip:ld1, chip:ld2)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[{}] → y : {{t:2, h:{h}}} f32 ^  after(chip:m1)
+  chip:e1: add y[t, h], b[h] → z : {{t:2, h:{h}}} f32 ^  after(nvswitch:ar1, chip:ld3)\n  return z\n", all(" "));
+        let log = |r: usize| {
+            let early = early(r);
+            let sum = if early.contains("-> %5") { "%5" } else { "%3" };
+            let end = if late.is_empty() { sum } else { "%9" };
+            let text = format!("moonlet log 1\nrank {r} of {ranks}\ninput x %0:float32[2,2]&0 at [0,{0}]\ninput w %1:float32[2,H]&1 at [{0},0]
+aten::mm(self=%0, mat2=%1) -> %3:float32[2,H]&3 @ f.py:1\n{early}begin 0 c10d::allreduce_(tensors=[{sum}]) group 0 [{1}] reduce sum @ f.py:3\nwaited 0
+{2}result {end} @ f.py:5\nfinished\n", 2 * r, all(","), late.replace("%7", sum));
+            (format!("rank{r}.log"), text.replace('H', &h.to_string()))
+        };
+        match follow(&moonlet::System::parse("s", &system).unwrap(), &(0..ranks).map(log).collect::<Vec<_>>(), &moonlet::ops::known()).unwrap() {
+            Answer::Matches(_) | Answer::MatchesIf(..) => "matches",
+            Answer::Different(_) => "different",
+            Answer::LooksEqual(_) => "looks equal",
+            Answer::Unclear(_) => "unclear",
+        }.into()
+    }
+
+    /// What the first rank does, and the others nothing.
+    fn first(r: usize, lines: &[&str]) -> String {
+        if r == 0 { lines.concat() } else { String::new() }
+    }
+
+    #[test_case(|_| String::new(), &[BIAS, LATE] => "matches"; "after it")]
+    #[test_case(|r| first(r, &[BIAS, EARLY]), &[] => "looks equal"; "on one rank")]
+    #[test_case(|r| first(1 - r.min(1), &[BIAS, EARLY]), &[] => "different"; "on all but one of them")]
+    #[test_case(|_| [BIAS, EARLY].concat(), &[] => "different"; "on every rank")]
+    #[test_case(|_| String::new(), &[] => "different"; "nowhere")]
+    #[test_case(|r| if r == 0 { [BIAS, EARLY].concat() } else { BIAS.into() }, &[LATE] => "different"; "on one rank and after it")]
+    #[test_case(|r| first(r, &[BIAS, &EARLY.replace("alpha=1", "alpha=2")]), &[] => "different"; "twice as much on one rank")]
+    #[test_case(|r| first(r, &[BIAS, "aten::flip(self=%4, dims=[0]) -> %6:float32[H]&6 @ f.py:2\n", &EARLY.replace("%4", "%6")]), &[] => "different"; "other cells of it on one rank")]
+    #[test_case(|r| first(r, &[BIAS, EARLY, "input c %8:float32[H]&8 at [0]\n"]), &[] => "unclear"; "on one rank, which reads something else too")]
+    fn a_bias_before_the_sum(early: fn(usize) -> String, late: &[&str]) -> String {
+        // with two ranks, all but one of them is one
+        let [two, four] = [2, 4].map(|ranks| a_bias(ranks, 3, early, &late.concat()));
+        if two == "looks equal" && four == "different" { four } else { assert_eq!(two, four); two }
+    }
+
+    /// If they are too many to compute, one rank can be right, and still not with every operation.
+    #[test_case(|r| first(r, &[BIAS, EARLY]) => "unclear"; "added on one rank")]
+    #[test_case(|_| [BIAS, EARLY].concat() => "different"; "added on every rank")]
+    #[test_case(|r| first(r, &["aten::add(self=%3, other=2, alpha=1) -> %5:float32[2,H]&5 @ f.py:2\n"]) => "unclear"; "a number that one rank adds")]
+    #[test_case(|r| first(r, &[BIAS, "aten::maximum(self=%3, other=%4) -> %5:float32[2,H]&5 @ f.py:2\n"]) => "different"; "the larger one on one rank")]
+    fn a_bias_of_many_cells(early: fn(usize) -> String) -> String {
+        a_bias(2, 4_000_000, early, "")
+    }
+
+    /// `scale` is a number in the text of the program on the other rank.
+    #[test]
+    fn a_number_that_one_rank_reads() {
+        let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:4/chip} f32\n  chip:ld2: load s ← ext → s : {} f32 ^\n  chip:e1: mul x[t/chip], s[] → y : {t:4/chip} f32  after(chip:ld1, chip:ld2)\n  return y\n";
+        let log = |r: usize| {
+            let by = if r == 0 { "input s %1:float32[]&1 at []\naten::mul(self=%0, other=%1)" } else { "aten::mul(self=%0, other=0.7)" };
+            (format!("rank{r}.log"), format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[2]&0 at [{}]\n{by} -> %2:float32[2]&2 @ f.py:1\nresult %2 @ f.py:2\nfinished\n", 2 * r))
+        };
+        assert!(matches!(follow(&moonlet::System::parse("s", system).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap(), Answer::Unclear(_)));
     }
 }

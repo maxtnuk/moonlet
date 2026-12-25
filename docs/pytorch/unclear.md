@@ -12,7 +12,7 @@ If a step is not known, small tensors with random inputs are computed on both si
 - if rounding could hide more than a thousandth of the largest cell, as in `bf16`;
 - after more than 16,777,216 cells and products in all, or for a tensor of more than 262,144 cells;
 - if the program reads a number that comes from an input, such as with `x.max().item()`. With other inputs it would have been another one;
-- if an input that is not whole numbers is compared with something, since it may be a mask, or if the run does not have an input of the plan;
+- if an input that is not whole numbers is compared with something, since it may be a mask, or if no rank names an input of the plan;
 - if the run did not finish, or its result has another type (`int64` for `i32` is none), or as many cells in a shape that cuts an axis or has them in another order. With another number of cells it is `different`;
 - if two cells that a `topk` or a `max` chooses from are too close, or a number is larger or smaller than its type has.
 

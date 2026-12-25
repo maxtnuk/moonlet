@@ -116,7 +116,7 @@ impl Computer<'_> {
         // the names of the axes do not matter for this
         if !takes_sums(name, !a.sums.is_empty(), !b.sums.is_empty()) {
             let (x, y) = (self.program.name(a), self.program.name(b));
-            return Err(Lost { early: true, ..self.lost(Proof::Off, format!("{name} of {x} and {y}, before the ranks added up their parts")) });
+            return Err(Lost { early: true, adds: name == "add" || name == "sub" && b.sums.is_empty(), ..self.lost(Proof::Off, format!("{name} of {x} and {y}, before the ranks added up their parts")) });
         }
         let mut found: Vec<Piece> = vec![];
         for a in all_a {
