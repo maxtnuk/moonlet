@@ -17,6 +17,8 @@ use crate::piece::Piece;
 use crate::piece::digit::{Digit, Fixed};
 use crate::replay::Node;
 use crate::run::{Run, Started, State};
+use crate::run::count::width;
+use crate::run::steps::{Does, Met};
 use crate::system::{Exchange, Moves};
 use crate::system::chains::Reader;
 
@@ -62,13 +64,6 @@ struct Part {
     known: Known,
     node: Option<usize>,
     shape: Vec<usize>,
-}
-
-/// A `reduce_scatter` that a run did for an exchange of the system. An `all_gather` can follow, and both together are an `all_reduce`.
-pub(super) struct Scattered {
-    exchange: usize,
-    ranks: Vec<usize>,
-    gathered: bool,
 }
 
 impl Spread {
@@ -224,18 +219,21 @@ impl Run<'_> {
             How::Sum => self.line(calls, own),
             How::Swap => self.line(calls, |x| own(x) && lands(x)).or_else(|| self.line(calls, |x| x.moves == Moves::Gather && same(x))),
         };
+        let met = if how == How::Sum {
+            let got = made.iter().map(|m| m[0].0.clone().ok()).collect::<Option<Vec<_>>>();
+            let parts = all.iter().map(|x| x.parts.iter().map(|p| p.known.clone().ok()).collect()).collect::<Option<Vec<Vec<_>>>>();
+            got.zip(parts).map(|(got, parts)| (parts.iter().map(|p| p[0].clone()).collect::<Vec<_>>(), Does::Scatter { parts, got }))
+        } else {
+            None
+        };
         let astray = if how == How::Swap && line.is_none() { self.line(calls, own) } else { None };
         let text = if let Some(e) = made.iter().flatten().find_map(|m| m.0.as_ref().err()) {
             Some(format!("{} of something else than the plan has: {}", how.name(), e.because(&places[0])))
         } else if let Some(k) = line {
             self.take(calls, k);
-            let n = calls.len();
-            if self.program.exchanges[k].moves != Moves::Swap {
-                let more = self.instead(calls, k, how.name(), |bytes| [bytes, if how == How::Sum { bytes / n } else { bytes }]);
+            if how == How::Swap && self.program.exchanges[k].moves != Moves::Swap {
+                let more = self.instead(calls, k, how.name(), |bytes| [bytes, bytes]);
                 self.instead.extend(more);
-            }
-            if how == How::Sum {
-                self.scattered.push(Scattered { exchange: k, ranks: calls.iter().map(|c| c.0).collect(), gathered: false });
             }
             None
         } else if let Some(k) = astray {
@@ -249,6 +247,9 @@ impl Run<'_> {
             let lines = if how == How::Swap { "all_to_all or all_gather" } else { how.moves().name() };
             Some(format!("{} of {name}, for which the plan has no {lines} over these ranks", how.name()))
         };
+        if let Some(met) = met {
+            self.steps.met.push(Met { calls: calls.to_vec(), places: places.to_vec(), given: met.0, does: met.1, taken: line, said: text.clone().map(|t| (false.into(), t)) });
+        }
         if let Some(text) = text {
             calls.iter().zip(places).for_each(|(c, place)| self.say_of_value(false, c.0, place, text.clone()));
         }
@@ -263,24 +264,14 @@ impl Run<'_> {
         }
         true
     }
-
-    /// Whether this `all_gather` puts together what a `reduce_scatter` of the run gave these ranks.
-    pub(super) fn gathers_scattered(&mut self, calls: &[(usize, usize)], all: &[Piece]) -> bool {
-        let mut ranks: Vec<usize> = calls.iter().map(|c| c.0).collect();
-        ranks.sort_unstable();
-        let same = |x: &Scattered| {
-            let mut own = x.ranks.clone();
-            own.sort_unstable();
-            !x.gathered && own == ranks && all.iter().any(|p| p.of == self.program.exchanges[x.exchange].of && p.sums.is_empty())
-        };
-        let Some(at) = self.scattered.iter().position(same) else { return false };
-        self.scattered[at].gathered = true;
-        self.and_a_gather(self.scattered[at].exchange, &ranks);
-        true
-    }
 }
 
 impl Started {
+    /// How many bytes it sends. `None` for a type whose size is not known here.
+    pub(super) fn bytes(&self) -> Option<usize> {
+        self.sent().map(|t| Some(t.shape.iter().product::<usize>() * width(&t.dtype)?)).sum()
+    }
+
     pub(super) fn sent(&self) -> impl Iterator<Item = &Rc<Tensor>> {
         self.sent.iter().chain(self.spread.iter().flat_map(|x| &x.sent)).chain(self.scatter.iter().flat_map(|x| x.sent()))
     }

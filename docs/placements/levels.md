@@ -47,7 +47,7 @@ With one axis over several levels, the plan adds up and gathers in one step for 
 the run adds over all 4 ranks in one step, the plan in two (nvswitch:ar1, ib:ar2). The last digits can differ
 ```
 
-The same holds for more steps than in the plan, and for another order. All of them have to be an `all_reduce`, or all an `all_gather`. The answer is `different` if a part is left out or added twice, if pieces are joined in another order, or if the plan reads the value between its steps.
+The same holds for more steps than in the plan, and for another order. A sum can also have a `reduce_scatter`, and later an `all_gather` of its pieces, among its steps. The answer is `different` if a part is left out or added twice, if pieces are joined in another order, or if the plan reads the value between its steps.
 
 An estimate of the plan is for its own steps, and not for those of the program.
 
