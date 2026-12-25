@@ -6,7 +6,7 @@ The functions are imported from `moonlet.ops`. The second column is what [the te
 |---|---|---|
 | `dot(a, b, over=hidden)` | `a *[hidden] b` | Multiplies and sums over an axis, or over several: `over=(kv, hd)`, `*[kv, hd]`. The matrix product. |
 | `a * b`, `a / b`, `a + b`, `a - b` | the same | For each cell. One side has to have all axes of the other. |
-| `x * 0.5`, `x * cfg.hd**-0.5`, `1 - x`, `-x` | `x * 0.5`, `x / sqrt(size(hd))`, `1 - x` | One side can be a [number](numbers.md) or a setting. `1 / x` is not possible yet, and `x * math.inf` is refused. |
+| `x * 0.5`, `x * cfg.hd**-0.5`, `1 - x`, `-x` | `x * 0.5`, `x / sqrt(size(hd))`, `1 - x` | One side can be a [number](numbers.md) or a setting. `1 / x` is not possible yet: write `exp(x * 0) / x`. `x * math.inf` is refused. |
 | `outer(a, b)` | the same | Each cell of `a` with each of `b`: `{tok}` and `{j}` give `{tok, j}`. Along an axis that both have, only matching cells: `{i, x}` and `{i, y}` give `{i, x, y}`. The axes of `a` come first. |
 | `position(tok)` | the same | The number of each entry of an axis, from 0, as whole numbers: `convert(position(tok), to=f32)`. The axis must exist already. If it is divided, every device gets the numbers of its own entries. |
 | `maximum(a, b)`, `minimum(a, b)` | the same | The larger and the smaller one, for each cell. One side has to have all axes of the other, or be a number: `maximum(x, 0)` is what is often called relu. In Python also `-math.inf`. |
@@ -45,4 +45,24 @@ A value never changes, so there is no `x += y`. `x = x + y` makes a new value an
 
 **An older way to write.** `·[…]`, `⊙` and `→` are `*[…]`, `*` and `->`. `moonlet show` prints them, and both can be read.
 
-**Not in the list?** Many functions of PyTorch are a short formula of these, such as `gelu`, `layer_norm`, `sigmoid` and `var`: [PyTorch and the same as a model](../../skills/pytorch-to-moonlet/operations.md).
+## Not in the list?
+
+Many functions of PyTorch are a short formula of these. Write a function with it, which runs on every device: `def relu(x: {...}) -> {...}: return maximum(x, 0)`, and in the text `relu(x):` with the line `return maximum(x, 0)`.
+
+| PyTorch | Formula, also in the text |
+|---|---|
+| `abs(x)` | `maximum(x, x * -1)` |
+| `elu(x)` | `maximum(x, 0) + exp(minimum(x, 0)) - 1` |
+| `gelu(x)`, only with `approximate="tanh"` | `x * (exp(x * 0) / (exp((x + x * x * x * 0.044715) * -1.5957691216057308) + 1))` |
+| `leaky_relu(x)` | `maximum(x, x * 0.01)` |
+| `neg(x)` | `x * -1` |
+| `relu(x)` | `maximum(x, 0)` |
+| `rsqrt(x)` | `exp(x * 0) / sqrt(x)` |
+| `sigmoid(x)` | `exp(x * 0) / (exp(x * -1) + 1)` |
+| `softplus(x)` | `maximum(x, 0) + log(exp(minimum(x, x * -1)) + 1)` |
+| `square(x)` | `x * x` |
+| `tanh(x)` | `exp(x * 0) / (exp(x * -2) + 1) * 2 - 1` |
+
+`exp(x * 0)` is 1 for each cell. `exp(x) / (exp(x) + 1)` would be infinite divided by infinite for a large `x`. The exact `gelu`, which PyTorch computes if nothing is said, has no formula here: it needs `erf`.
+
+`layer_norm`, `var` and others are in [PyTorch and the same as a model](../../skills/pytorch-to-moonlet/operations.md). For what is no formula there is [an operation of your own](own-operations.md).

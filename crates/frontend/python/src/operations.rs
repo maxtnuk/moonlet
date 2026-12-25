@@ -48,6 +48,13 @@ pub(crate) fn is_another(name: &str) -> bool {
     ops::is_another(name)
 }
 
+/// What to write for functions of other libraries, in terms of the operations of a model and `x`: name, formula, and for which function of this
+/// name it holds.
+#[pyfunction]
+pub(crate) fn formulas() -> Vec<(&'static str, &'static str, Option<&'static str>)> {
+    ops::FORMULAS.iter().map(|f| (f.name, f.is, f.only)).collect()
+}
+
 /// Reads an `op` line. `None` if it cannot be read; and all mistakes.
 #[pyfunction]
 pub(crate) fn definition(line: &str) -> (Option<Definition>, Vec<Problem>) {

@@ -4,6 +4,7 @@ What a definition means is asked of Rust. Here is only what Python adds: the hea
 """
 
 import ast
+import re
 from typing import TYPE_CHECKING, Any
 
 from .. import _native
@@ -138,9 +139,28 @@ class Definitions(Part):
         body = node.body[1:] if is_text(node.body[0]) else node.body
         if any(not isinstance(s, ast.Pass) and ast.unparse(s) != "..." for s in body):
             return self.b.report(
-                file, body[0], f"nothing would run this: what {name} computes is up to the device program", "write ... here"
+                file,
+                body[0],
+                f"nothing would run this: what {name} computes is up to the device program",
+                f"for a formula, remove @op{function(name, d)}",
+                "only if a device program of yours computes it, write ... here",
             )
         return d, params
+
+
+def function(name: str, d: _native.Definition) -> str:
+    """How to write the function that computes what `d` says. `x{*, over}` needs a name for the other axes: `f[rest, over](x: {rest, over})`"""
+    axes = [k for k, kind, _ in d.arguments if kind == "axis"]
+    if any(kind == "new axis" for _, kind, _ in d.arguments):
+        return f" and write the axes of its inputs, as in def {name}[tok, hidden](x: {{tok, hidden}}):"
+    shape = lambda s: "{" + (s.replace("*", "rest") if axes else s.replace("*", "...")) + "}"
+    before, after = d.line.split(" -> ")
+    inputs = [f"{n}: {shape(s)}" for n, s in re.findall(r"(\w+)\{(.*?)\}", before)]
+    numbers = [f"{k}: {TYPES[kind]}" for k, kind, _ in d.arguments if kind != "axis"]
+    results = [shape(s) for s in re.findall(r"\{(.*?)\}", after)]
+    returns = f" -> {results[0]}" if len(results) == 1 else ""
+    head = f"def {name}{'[' + ', '.join(['rest', *axes]) + ']' if axes else ''}({', '.join(inputs + ['*'] * bool(numbers) + numbers)}){returns}:"
+    return (f", leave {' and '.join(k + '=' for k in axes)} out of the calls," if axes else "") + f" and write {head}"
 
 
 def defaults(a: ast.arguments) -> list[ast.arg]:

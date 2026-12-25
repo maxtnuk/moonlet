@@ -1,5 +1,7 @@
 # Use an operation of your own
 
+Is it a formula of the operations that there are, such as `sigmoid`? Then [write a function](operations.md#not-in-the-list), and every device can run it. `op` is only for what [a device program of yours](../extending/instruction.md) computes, such as `floor`, which rounds down.
+
 `op` says which shapes go into an operation and come out, and what happens to each axis. The name and the inputs are those of the function below it. This is [`examples/own_operation.py`](../../crates/frontend/python/examples/own_operation.py):
 
 ```python
@@ -11,7 +13,7 @@ from moonlet.weights import Tensor
 
 
 @op("x{*} -> {*}")
-def gelu(x: Tensor): ...
+def floor(x: Tensor): ...
 
 
 @op("x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over")
@@ -19,7 +21,7 @@ def largest(x: Tensor, *, over: Axis, k: NewAxis): ...
 
 
 def strongest[tok, expert, best](x: {tok, expert}, weight: {expert}) -> {tok, best}:
-    v, i = largest(gelu(x), over=expert, k=(best, 2))
+    v, i = largest(floor(x), over=expert, k=(best, 2))
     return v * take(weight, i, over=expert)
 
 
@@ -31,18 +33,18 @@ if __name__ == "__main__":
 $ python crates/frontend/python/examples/own_operation.py
 dim tok:8, expert:6
 
-op gelu x{*} -> {*}
+op floor x{*} -> {*}
 op largest x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over
 
 strongest(x : {tok, expert}, weight : {expert}) -> {tok, best}:
-  v, i = largest(gelu(x), over=expert, k=best:2)
+  v, i = largest(floor(x), over=expert, k=best:2)
   return v * weight[expert=i]
 ```
 
 - `{*, over}` is a shape with the axis `over` and any others. `whole over` says that a device needs all of that axis. `{*, k} i32` has whole numbers.
 - The head repeats the definition for your editor: values first, and after the `*` what a call says by name. If the two differ, `build` shows the head that fits.
 - A new axis gets its size in the call: `k=(best, 2)`. For `n=number` and `eps=decimal`, the head has `n: int` and `eps: float`, which can have a default.
-- There is nothing to run, so the body is `...` or a text about the operation.
+- The model does not say what is computed, so the body is `...` or a text about the operation. A formula there is refused.
 
 ## In the text of a model
 

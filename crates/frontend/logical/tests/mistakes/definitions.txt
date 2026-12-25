@@ -6,7 +6,9 @@ dim tok:8, hidden:4, ffn:16
 net(x : {tok, hidden}):
   a, b = top_k(x, over=tok, k=best:2)
 #        ^ there is no function or operation top_k
-#        help: did you mean topk? An op line defines another one
+#        help: did you mean topk?
+#        help: write it as a function, with a formula of the operations that there are
+#        help: an op line is only for what a device program of yours computes
   return a
 
 --- an operation without its line

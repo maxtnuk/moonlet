@@ -6,13 +6,17 @@ dim tok:8, hidden:4, ffn:16, layer:4
 net(x : {tok, hidden}):
   return sofmax(x, over=tok)
 #        ^ there is no function or operation sofmax
-#        help: did you mean softmax? An op line defines another one
+#        help: did you mean softmax?
+#        help: write it as a function, with a formula of the operations that there are
+#        help: an op line, such as op sofmax x{*, over} -> {*, over} whole over, is only for what a device program of yours computes
 
 --- an operation that is like none of them
 net(x : {tok, hidden}):
   return fourier(x)
 #        ^ there is no function or operation fourier
-#        help: the operations are amax, cos, exp, log, maximum, minimum, outer, position, rmsnorm, rotate_half, silu, sin, softmax, sqrt, sum, topk. An op line defines another one, such as op fourier x{*} -> {*}
+#        help: the operations are amax, cos, exp, log, maximum, minimum, outer, position, rmsnorm, rotate_half, silu, sin, softmax, sqrt, sum, topk
+#        help: write it as a function, with a formula of the operations that there are
+#        help: an op line, such as op fourier x{*} -> {*}, is only for what a device program of yours computes
 
 --- a sum of products as in Python
 net(x : {tok, hidden}, w : {hidden, ffn}):
@@ -30,27 +34,33 @@ net(x : {tok, hidden}):
 net(x : {tok, hidden}):
   return gelu(x)
 #        ^ there is no function or operation gelu
-#        help: an op line defines it, such as op gelu x{*} -> {*}
+#        help: write a function gelu(x): with the line return x * (exp(x * 0) / (exp((x + x * x * x * 0.044715) * -1.5957691216057308) + 1))
+#        help: this is gelu with approximate="tanh". The exact one, which PyTorch computes if nothing is said, has other values and no formula here, because it needs erf
 
 --- a function of another library, with an axis
 net(x : {tok, hidden}):
   return log_softmax(x, over=hidden)
 #        ^ there is no function or operation log_softmax
-#        help: an op line defines it, such as op log_softmax x{*, over} -> {*, over} whole over
+#        help: write it as a function, with a formula of the operations that there are
+#        help: an op line, such as op log_softmax x{*, over} -> {*, over} whole over, is only for what a device program of yours computes
 
 --- a misspelled operation
 net(x : {tok, hidden}):
   return slu(sofmax(x, over=hidden))
 #        ^ there is no function or operation slu
-#        help: did you mean silu? An op line defines another one, such as op slu x{*} -> {*}
+#        help: did you mean silu?
+#        help: write it as a function, with a formula of the operations that there are
+#        help: an op line, such as op slu x{*} -> {*}, is only for what a device program of yours computes
 #            ^ there is no function or operation sofmax
-#            help: did you mean softmax? An op line defines another one
+#            help: did you mean softmax?
+#            help: write it as a function, with a formula of the operations that there are
+#            help: an op line, such as op sofmax x{*, over} -> {*, over} whole over, is only for what a device program of yours computes
 
 --- an instruction that only a plan has
 net(x : {tok, hidden}):
   return pad(x)
 #        ^ there is no function or operation pad
-#        help: the operations are amax, cos, exp, log, maximum, minimum, outer, position, rmsnorm, rotate_half, silu, sin, softmax, sqrt, sum, topk.
+#        help: the operations are amax, cos, exp, log, maximum, minimum, outer, position, rmsnorm, rotate_half, silu, sin, softmax, sqrt, sum, topk
 
 --- an entry as in Python
 net(x : {tok, hidden}):

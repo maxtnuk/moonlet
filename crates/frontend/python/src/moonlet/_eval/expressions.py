@@ -277,7 +277,8 @@ class Expressions(Part):
         v, e = self.tensor(f, x)
         number = a.value.value if isinstance(a.value, Setting) else b.value.value if isinstance(b.value, Setting) else None
         if sign == "/" and first:
-            return self.wrong(f, node, "a number divided by a tensor is not supported yet")
+            ones = "exp(x * 0) is 1 for each cell of x: write exp(x * 0) / x"
+            return self.wrong(f, node, "a number divided by a tensor is not supported yet", ones)
         c = self.written(f, n, number)
         if sign == "/" and number == 0:
             return self.wrong(f, n, "this would divide by 0")

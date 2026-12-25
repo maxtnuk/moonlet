@@ -204,6 +204,10 @@ def op_line(name: str) -> str | None:
 def is_another(name: str) -> bool:
     """Whether the name is that of a function of other libraries, and no misspelling of an operation."""
 
+def formulas() -> list[tuple[str, str, str | None]]:
+    """What to write for functions of other libraries, in terms of the operations of a model and `x`: name, formula, and for which function of
+    this name it holds."""
+
 def definition(line: str) -> tuple[Definition | None, list[Problem]]:
     """Reads an `op` line. `None` if it cannot be read; and all mistakes."""
 

@@ -54,8 +54,8 @@ class Calls(Part):
             + " can be called. Compute other settings before calling build"
         )
         last = name.split(".")[-1]
-        instead = f"write {last}(…), with {last} from moonlet.ops" if last in ops.ALL.values() else own_operation(last)
-        return self.wrong(f, node.func, f"{name} cannot be called in a model function", help, instead)
+        instead = (f"write {last}(…), with {last} from moonlet.ops",) if last in ops.ALL.values() else own_operation(last)
+        return self.wrong(f, node.func, f"{name} cannot be called in a model function", help, *instead)
 
     def function(self, f: Frame | None, node: ast.AST | None, fn: FunctionType) -> Def:
         try:
