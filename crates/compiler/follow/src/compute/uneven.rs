@@ -401,7 +401,7 @@ impl Computer<'_> {
     }
 
     /// The dimension of the result that has the rows, if the operation does the same to each of them.
-    fn rows_of_the_result(&self, op: &str, tensors: &[&Rc<Tensor>], uneven: &[Rows], out: &Tensor) -> Option<usize> {
+    pub(super) fn rows_of_the_result(&self, op: &str, tensors: &[&Rc<Tensor>], uneven: &[Rows], out: &Tensor) -> Option<usize> {
         let (x, u) = &uneven[0];
         let (n, dim) = (x.shape.len(), u.dim);
         let is = |name: &str| self.call.arg(name).tensor().is_some_and(|t| t.id == x.id);
@@ -445,6 +445,13 @@ impl Computer<'_> {
             "expand" if alone => out.shape.len().checked_sub(after(x, dim) + 1),
             "mm" if alone => (is("self") && dim == 0 || is("mat2") && dim == 1).then_some(dim),
             "addmm" if alone => (is("mat1") && dim == 0 && self.call.arg("self").tensor().is_some_and(|b| b.shape.len() < 2 || b.shape[0] == 1)).then_some(0),
+            // the columns of the product, and as many of what is added
+            "addmm" if is("mat2") || uneven.len() > 1 => {
+                let at = |name: &str| self.call.arg(name).tensor().map(|t| (t, uneven.iter().find(|(o, _)| o.id == t.id).map(|(_, u)| u.dim)));
+                let ((b, own), (_, None), (_, Some(1))) = (at("self")?, at("mat1")?, at("mat2")?) else { return None };
+                let last = b.shape.len().checked_sub(1);
+                (if own.is_some() { own == last } else { last.is_none_or(|k| b.shape[k] == 1) }).then_some(1)
+            }
             "mv" if alone => (is("self") && dim == 0).then_some(0),
             "bmm" if alone => (is("self") && dim == 1 || is("mat2") && dim == 2).then_some(dim),
             "embedding" if alone => is("indices").then_some(dim),
