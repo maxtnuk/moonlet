@@ -4,10 +4,10 @@
 
 - **Two exchanges in different orders on two ranks.** With some libraries they wait for each other for ever.
 - **A result that is used before `wait()`,** and a tensor that is written before it.
-- **An exchange that the plan has and the run leaves out,** or a collective that the plan does not have. Only [handing out an input](broadcast.md), or a `broadcast` of what all have anyway, is no mistake.
+- **An exchange that the plan has and the run leaves out,** or a collective that the plan does not have. Only [handing out an input](broadcast.md), a `broadcast` of what all have anyway, or a collective in a group of one rank is no mistake.
 - **A message without a receiver,** and a `recv` of another size.
 
-If all ranks have the same order and the plan has another one, that is a note. A collective of the plan in groups of one rank need not be in the run. One of the run is one more than the plan has, also if a rank is alone in it.
+If all ranks have the same order and the plan has another one, that is a note. Collectives in groups of one rank do not count, neither in the plan nor in the run. If the plan has one over several ranks instead, that is `different`.
 
 ## An exchange of another kind
 

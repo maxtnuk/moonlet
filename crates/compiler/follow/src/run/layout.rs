@@ -47,7 +47,9 @@ impl Run<'_> {
     /// Whether this exchange can give wrong numbers because of where the cells are. A log that says nothing of it has nothing to look at.
     fn scrambled(&self, calls: &[(usize, usize)]) -> bool {
         let all: Vec<&Started> = calls.iter().map(|(r, k)| &self.ranks[*r].started[*k]).collect();
-        if all.len() < 2 || all.iter().all(|s| s.strides.is_empty()) {
+        // alone, only these two copy the memory as it is
+        let copies = matches!(all[0].call.op.as_str(), "c10d::alltoall_base_" | "c10d::scatter_");
+        if all.len() < 2 && !copies || all.iter().all(|s| s.strides.is_empty()) {
             return false;
         }
         let same = |all: Vec<Option<Vec<usize>>>| all[0].is_some() && all.iter().all(|x| *x == all[0]);

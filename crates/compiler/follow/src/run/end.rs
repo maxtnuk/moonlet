@@ -30,19 +30,32 @@ impl<'a> Run<'a> {
             let wrong = rank.went_wrong();
             self.never_called(r);
             let rank = &self.ranks[r];
-            let missing: Vec<(bool, String)> = (0..self.program.exchanges.len()).filter(|k| !rank.done.contains(k) && self.program.exchanges[*k].groups[r].len() > 1).map(|k| {
+            let missing: Vec<(bool, Option<String>, String)> = (0..self.program.exchanges.len()).filter(|k| !rank.done.contains(k) && self.program.exchanges[*k].groups[r].len() > 1).map(|k| {
                 let x = &self.program.exchanges[k];
                 // a program can do the same with messages that the system does not have
-                (!wrong && !self.guessed && !rank.has_other_messages() && !rank.handed, format!("never does {}: {} of {}", x.line, x.moves.name(), x.reads))
+                let sure = !wrong && !self.guessed && !rank.has_other_messages() && !rank.handed;
+                let never = || (None, format!("never does {}: {} of {}", x.line, x.moves.name(), x.reads));
+                let (place, text) = self.in_a_group_of_one(r, x).map_or_else(never, |(place, text)| (Some(place), text));
+                (sure, place, text)
             }).collect();
             let (results, unpaired) = (rank.results, unpaired(self.program.names_of(r, |n| rank.given.contains_key(n) || rank.received.contains(n)), rank.given.keys().chain(rank.received.iter().filter(|n| !rank.given.contains_key(*n))).filter(|n| !self.program.loads.contains_key(*n) || !self.program.loaded(n, r).is_empty())));
             // it says why the rest is not understood
             if let Some(text) = unpaired {
                 self.say(false, r, "", text);
             }
-            for (sure, text) in missing {
-                if sure || self.found.is_empty() {
-                    self.say(sure, r, "", text);
+            for (sure, place, text) in missing {
+                let Some(place) = place else {
+                    if sure || self.found.is_empty() {
+                        self.say(sure, r, "", text);
+                    }
+                    continue;
+                };
+                self.unclear |= self.found.is_empty();
+                let before = self.found.len();
+                self.say_of_value(sure, r, &place, text);
+                // it is the reason for what is wrong after it
+                if sure && self.found.len() > before {
+                    self.found.rotate_right(1);
                 }
             }
             match &self.program.returned(r)[..] {
@@ -70,11 +83,11 @@ impl<'a> Run<'a> {
                 continue;
             }
             // another one could be several of these at once, and that it is not understood is said already
-            if rank.started.iter().any(|s| s.moves.is_none() && s.call.op != "c10d::barrier") {
+            if rank.started.iter().any(|s| s.moves.is_none() && !s.single && s.call.op != "c10d::barrier") {
                 continue;
             }
             let mut run = vec![];
-            for (k, s) in rank.started.iter().enumerate() {
+            for (k, s) in rank.started.iter().enumerate().filter(|(_, s)| !s.single) {
                 if let (Some(moves), Some(sent)) = (s.moves, &s.sent) {
                     // a run can leave out the padding of what it is known to send, or do a line in another way
                     let line = rank.did.get(&k).map(|x| &self.program.exchanges[*x]).filter(|x| x.padded || x.moves != moves);

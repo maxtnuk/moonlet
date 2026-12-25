@@ -10,6 +10,7 @@ pub(crate) mod messages;
 pub(crate) mod rank;
 pub(crate) mod result;
 pub(crate) mod scatter;
+pub(crate) mod single;
 pub(crate) mod whole;
 pub(crate) mod spread;
 pub(crate) mod stands;
@@ -89,6 +90,8 @@ struct Started {
     /// The same, to be computed.
     nodes: Vec<Option<usize>>,
     waited: bool,
+    /// Whether the rank is alone in the group, so that this changed nothing.
+    single: bool,
     /// Another way than `wait` in which the program asked.
     asked: Option<String>,
 }

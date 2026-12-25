@@ -47,6 +47,7 @@ fn what_stands_out_in_wrong_runs() {
         "kinds/groups, sum over the other ranks",
         "scattered/one rank skips",
         "rows to columns/one rank skips",
+        "alone/instead",
         "handed out/async, used before wait",
         "handed out/one rank skips",
         "exchanged/one rank skips",

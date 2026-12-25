@@ -17,7 +17,7 @@ use crate::system::chains::Reader;
 
 pub(super) struct Scatter {
     /// Who has the pieces, by its number in the group.
-    number: usize,
+    pub(super) number: usize,
     /// They are only there on that rank, one for each of the group.
     parts: Vec<Part>,
 }

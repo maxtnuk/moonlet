@@ -78,6 +78,33 @@ fn modules_change_no_answer() {
     }
 }
 
+/// Each new tensor is added up in a group of one rank before anything reads it.
+#[test]
+fn groups_of_one_rank_change_no_answer() {
+    let alone = |(rank, log): (usize, &String)| {
+        let made = |line: &str| {
+            let (id, rest) = line.strip_prefix("aten::")?.split_once(") -> %")?.1.split_once(":float")?;
+            // a view, or a tensor that others are views of, has the cells of another one too
+            rest.split_once('&')?.1.starts_with(&format!("{id} ")).then(|| id.to_string())
+        };
+        let one = |(n, line): (usize, &str)| match made(line) {
+            Some(id) => format!("{line}\nbegin {0} c10d::allreduce_(tensors=[%{id}]) group own{rank} [{rank}] reduce sum @ own.py:1\nwaited {0}\n", 1000 + n),
+            None => format!("{line}\n"),
+        };
+        log.lines().enumerate().map(one).collect::<String>()
+    };
+    let mut added = 0;
+    for (name, run) in RUNS.iter() {
+        let logs: Vec<_> = run.logs.iter().enumerate().map(alone).collect();
+        added += usize::from(logs != run.logs);
+        let [with, without] = [&logs, &run.logs].map(|l| format!("{:?}", answer(&text(&run.system), l)));
+        // what is said of a run that does not match can name another call
+        let [with, without] = [&with, &without].map(|a| if a.starts_with("Ok(Match") { a } else { a.split('[').next().unwrap() });
+        assert_eq!(with, without, "{name}");
+    }
+    assert!(added > 300, "{added}");
+}
+
 fn list(found: &[Finding]) -> String {
     found.iter().map(|f| f.to_string()).collect::<Vec<_>>().join("\n")
 }
@@ -90,7 +117,7 @@ const NOT_SEEN: [&str; 2] = ["module/same piece", "scales/wrong"];
 fn nothing_wrong_matches() {
     let matching = |right: bool| RUNS.iter().filter(move |(n, r)| r.right == right && said(n, None).starts_with("matches")).map(|(n, _)| n.as_str());
     assert_eq!(matching(false).collect::<Vec<_>>(), NOT_SEEN);
-    assert_eq!((RUNS.len(), matching(true).count()), (483, 180));
+    assert_eq!((RUNS.len(), matching(true).count()), (494, 189));
 }
 
 /// The system is the one of the run, or the one given.
@@ -123,6 +150,15 @@ fn nothing_wrong_matches() {
 #[test_case("exchanged on two levels/with a gather back", None => "matches\nall_gather for nvswitch:aa2, which is an all_to_all in the plan. A rank gives 96 bytes and gets 192, and in the plan it gives 96 and gets 96"; "an all_gather for one of two all_to_all")]
 #[test_case("exchanged/gathered", Some("rows-to-columns") => "matches"; "an all_gather, as in the plan")]
 #[test_case("exchanged/among zeros", None => "matches\nall_reduce of pieces among zeros for nvswitch:aa1, which is an all_to_all in the plan. A rank gives 96 bytes and gets 96, and in the plan it gives 48 and gets 48"; "an all_reduce for an all_to_all")]
+#[test_case("alone/average", None => "matches"; "a mean in a group of one rank")]
+#[test_case("alone/functional", None => "matches"; "functions in a group of one rank")]
+#[test_case("alone/list", None => "matches"; "an all_gather in a group of one rank")]
+#[test_case("alone/broadcast", None => "matches"; "a broadcast in a group of one rank")]
+#[test_case("alone/all_to_all", None => "matches"; "an all_to_all in a group of one rank")]
+#[test_case("alone/reduce_scatter", None => "matches"; "a reduce_scatter in a group of one rank")]
+#[test_case("alone/columns", None => "matches"; "columns in a group of one rank, which gloo leaves as they are")]
+#[test_case("alone/async", None => "matches"; "waited for in a group of one rank")]
+#[test_case("alone/after", None => "matches"; "a sum once more in a group of one rank")]
 #[test_case("handed out/from rank 0", None => "matches\nbroadcast of x, which every device loads in the plan"; "one rank reads an input")]
 #[test_case("handed out/another rank changes it before", None => "matches\nbroadcast of x, which every device loads in the plan"; "what a rank had before a broadcast is gone")]
 #[test_case("handed out/the result once more", None => "matches\nbroadcast of y, which every device has in the plan"; "a broadcast of the result")]
@@ -276,7 +312,9 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("scattered/after the sum", "different: "; "a reduce_scatter of what is a sum already")]
 #[test_case("scattered/async, used before wait", "is used before it is waited for"; "a reduce_scatter that is used too early")]
 #[test_case("scattered/async, written before wait", "for which it has not waited"; "a write to what a reduce_scatter reads")]
-#[test_case("scattered/each alone", "different: "; "a reduce_scatter in groups of one rank")]
+#[test_case("alone/instead", ": all_reduce of y.p in a group of one rank, and nvswitch:ar1 is over the ranks [0, 1] in the plan"; "a sum in groups of one rank")]
+#[test_case("alone/into columns", "all_to_all of a tensor that is not contiguous"; "an all_to_all into columns in a group of one rank")]
+#[test_case("scattered/each alone", "reduce_scatter of s.p in a group of one rank, and nvswitch:ar1 is over the ranks [0, 1] in the plan"; "a reduce_scatter in groups of one rank")]
 #[test_case("scattered/one rank skips", "different: rank 0 1: calls that do not fit met"; "a rank without the reduce_scatter")]
 #[test_case("scattered/into columns of a larger tensor", "unclear: rank 0 1, torch_runs.py:"; "a reduce_scatter into a tensor with gaps")]
 #[test_case("scattered/turned on one rank", "Call it on `y.contiguous()`"; "a reduce_scatter of a tensor that one rank has turned")]
@@ -500,10 +538,14 @@ fn a_mistake_in_a_log(part: usize) {
                 one(format!("without {line}"), without(&log, k, 1));
             }
             if line.starts_with("begin ") {
+                one(format!("killed at {line}"), log[..=k].iter().map(|l| l.to_string()).collect());
+            }
+            // in a group of one rank the cells stay the same without it, and with one more
+            let alone = line.split_once(" group ").and_then(|(_, l)| l.split_once(" [")).is_some_and(|(_, l)| l[..l.find(']').unwrap()].parse::<usize>().is_ok());
+            if line.starts_with("begin ") && !alone {
                 one(format!("without {line} and what follows"), without(&log, k, 3));
                 let again = log[k..k + 3].iter().map(|l| l.replacen(|c: char| c.is_ascii_digit(), "9", 1));
                 one(format!("twice {line}"), log[..k + 3].iter().map(|l| l.to_string()).chain(again).chain(log[k + 3..].iter().map(|l| l.to_string())).collect());
-                one(format!("killed at {line}"), log[..=k].iter().map(|l| l.to_string()).collect());
                 one(format!("max in {line}"), exchanged(&log, k, "reduce sum", "reduce max"));
             }
             // every number and every choice that says what an operation computes. Views and `scale` have theirs also in the shape
