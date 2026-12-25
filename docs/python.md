@@ -30,7 +30,7 @@ if __name__ == "__main__":
 ```
 
 - **Axes** are type parameters, in the brackets after a name. They have no sizes here.
-- **Shapes** are sets of axes: `{tok, hidden}`. `{hidden, ...}` takes any other axes as well. The order means something in one place: a result of the function that `build` gets [has its axes in that order](models/result-order.md), if no `...` stands there.
+- **Shapes** are sets of axes: `{tok, hidden}`. `{hidden, ...}` takes any other axes as well, and `{...}` [any at all](models/layers.md#helper-functions). The order means something in one place: a result of the function that `build` gets [has its axes in that order](models/result-order.md), if no `...` stands there.
 - **Weights** are a class based on `Params`.
 - **`build`** gets the function, the size of each of its axes, and its settings.
 
