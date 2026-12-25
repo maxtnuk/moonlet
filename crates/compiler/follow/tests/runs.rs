@@ -123,7 +123,7 @@ const NOT_SEEN: [&str; 2] = ["module/same piece", "scales/wrong"];
 fn nothing_wrong_matches() {
     let matching = |right: bool| RUNS.iter().filter(move |(n, r)| r.right == right && said(n, None).starts_with("matches")).map(|(n, _)| n.as_str());
     assert_eq!(matching(false).collect::<Vec<_>>(), NOT_SEEN);
-    assert_eq!((RUNS.len(), matching(true).count()), (494, 191));
+    assert_eq!((RUNS.len(), matching(true).count()), (503, 193));
 }
 
 /// The system is the one of the run, or the one given.
@@ -274,6 +274,11 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("extremes/only one bound", "sqrt of b, which the plan does not compute (torch_runs.py:"; "a bound left out")]
 #[test_case("entropy/a factor taken off later", "unclear: rank 0 1, torch_runs.py:"; "a factor in a logarithm that is taken off later")]
 #[test_case("entropy/exp for log", "exp of p, which the plan does not compute (torch_runs.py:"; "exp for log")]
+#[test_case("exact gelu/right", "matches"; "the exact gelu")]
+#[test_case("exact gelu/x.erf", "matches"; "the exact gelu by hand")]
+#[test_case("exact gelu/torch.erf", "unclear: rank 0 1, torch_runs.py:"; "the exact gelu with a half that comes first")]
+#[test_case("exact gelu/with tanh", "different: rank 0 1, torch_runs.py:"; "gelu with tanh for the exact one")]
+#[test_case("exact gelu/before the reduce", "different: rank 0 1, torch_runs.py:"; "a gelu of a part of the sum")]
 #[test_case("entropy/log_softmax", "matches\nlog_softmax is the logarithm of a softmax in the plan."; "a formula that is less exact in the system")]
 #[test_case("extremes/no root", "add of c and e, which the plan does not compute (torch_runs.py:"; "a root left out")]
 #[test_case("extremes/bounds that are tensors", "looks equal: rank 0 1, torch_runs.py:"; "bounds that are not in the text")]
@@ -465,7 +470,7 @@ fn broken(line: &str, all: &[&str]) -> Vec<String> {
     let mut new: Vec<String> = [
         ("order=[0 1]", "order=[1 0]"), (" silu ", " softmax "), (" add ", " mul "), (" mul ", " add "), (" div ", " add "), ("over=k ", "over=tok "), ("k=best:1", "k=best:2"), ("best:1", "best:2"),
         ("f,two→g", "two,f→g"), ("g→f:4,two:2", "g→two:2,f:4"), ("f32", "f64"), ("f64", "f32"), ("group=core", "group=board"), ("group=board", "group=core"),
-        (" maximum ", " minimum "), (" minimum ", " maximum "), (" clamp_min ", " clamp_max "), (" clamp_max ", " clamp_min "), ("by=1", "by=0.5"), (" sqrt ", " silu "), (" log ", " exp "), (" sum ", " sumsq "), (" amax ", " sum "), ("eps=0.1", "eps=0.01"), ("over=hidden", "over=tok"), ("over=t ", "over=g "), (" rmsnorm ", " softmax "), ("contract=hd", "contract=kv"), ("lookup a[", "lookup b["),
+        (" maximum ", " minimum "), (" minimum ", " maximum "), (" clamp_min ", " clamp_max "), (" clamp_max ", " clamp_min "), ("by=1", "by=0.5"), (" sqrt ", " silu "), (" log ", " exp "), (" erf ", " silu "), (" sum ", " sumsq "), (" amax ", " sum "), ("eps=0.1", "eps=0.01"), ("over=hidden", "over=tok"), ("over=t ", "over=g "), (" rmsnorm ", " softmax "), ("contract=hd", "contract=kv"), ("lookup a[", "lookup b["),
     ].iter().filter(|(a, _)| !(a.starts_with("order=") && line.contains("op=sum"))).map(|(a, b)| line.replace(a, b)).collect(); // a + b is b + a
     let made: Vec<&str> = all.iter().filter_map(|l| l.rsplit_once(" → ")?.1.split_once(" : ")).map(|x| x.0).collect();
     let Some((left, rest)) = line.split_once(" → ") else {

@@ -1,5 +1,6 @@
 //! A few random numbers for each value of a system, as if it had only these cells. Two values with other numbers are not the same.
 
+use moonlet_runtime::erf;
 use moonlet_same::{Expr, Id};
 use std::collections::BTreeSet;
 use crate::cells::number::number_of;
@@ -47,6 +48,7 @@ pub(crate) fn computed(op: &str, attrs: &[String], x: Point, y: Option<Point>, o
         "silu" => each(|v| v / (1.0 + (-v).exp())),
         "exp" => each(f64::exp),
         "log" => each(f64::ln),
+        "erf" => each(erf),
         "cos" => each(f64::cos),
         "sin" => each(f64::sin),
         "sqrt" => each(f64::sqrt),

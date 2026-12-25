@@ -2361,6 +2361,55 @@ for how in [
     case(f"alone/{how}", "product", alone, how=how)
 
 
+# the exact gelu of x·W over two devices, which is written with an error function
+
+
+def exact_gelu(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    x, w = rand(1, 4, 6), rand(2, 6, 5)
+    right = unseen(lambda: F.gelu(x @ w))()
+    a, sa = piece(x, 1, k, 2)
+    b, sb = piece(w, 0, k, 2)
+    log.input("x", a, sa)
+    log.input("w", b, sb)
+    y = a @ b
+    if how == "before the reduce":
+        y = F.gelu(y)
+    dist.all_reduce(y)
+    match how:
+        case "torch.erf":
+            y = 0.5 * y * (1 + torch.erf(y / math.sqrt(2)))
+        case "x.erf":
+            y = y * (1 + (y * 0.5**0.5).erf()) / 2
+        case "torch.special.erf":
+            y = y * ((torch.special.erf(y / 2**0.5) + 1) * 0.5)
+        case "erf of the negative":
+            y = y * (1 - torch.erf(-y / math.sqrt(2))) * 0.5
+        case "with tanh":
+            y = F.gelu(y, approximate="tanh")
+        case "without the root":
+            y = y * (1 + torch.erf(y)) * 0.5
+        case "silu":
+            y = F.silu(y)
+        case "right":
+            y = F.gelu(y)
+    log.result(y)
+    return y, right
+
+
+for how in [
+    "right",
+    "torch.erf",
+    "x.erf",
+    "torch.special.erf",
+    "erf of the negative",
+    "with tanh",
+    "without the root",
+    "silu",
+    "before the reduce",
+]:
+    case(f"exact gelu/{how}", "exact-gelu", exact_gelu, how=how)
+
+
 HAD_BY_ALL = {
     "all have it",
     "functional",

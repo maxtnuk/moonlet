@@ -30728,3 +30728,268 @@ waited 3
 aten::cat(tensors=[%22, %23], dim=0) -> %24:float32[4,6,4]&20 @ torch_runs.py:72
 result %24 @ torch_runs.py:2495
 finished
+=== exact gelu/right | exact-gelu | right
+moonlet log 1
+torch 2.16.0+cpu
+rank 0 of 2
+input x %0:float32[4,3]&0 at [0,0]
+input w %1:float32[3,5]&1 at [0,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[4,5]&2 @ torch_runs.py:2374
+begin 0 c10d::allreduce_(tensors=[%2], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2377
+began 0 -> [[%2], ?Work]
+waited 0
+aten::gelu(self=%2, approximate='none') -> %3:float32[4,5]&3 @ torch_runs.py:2394
+result %3 @ torch_runs.py:2395
+finished
+moonlet log 1
+torch 2.16.0+cpu
+rank 1 of 2
+input x %0:float32[4,3]&0 at [0,3]
+input w %1:float32[3,5]&1 at [3,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[4,5]&2 @ torch_runs.py:2374
+begin 0 c10d::allreduce_(tensors=[%2], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2377
+began 0 -> [[%2], ?Work]
+waited 0
+aten::gelu(self=%2, approximate='none') -> %3:float32[4,5]&3 @ torch_runs.py:2394
+result %3 @ torch_runs.py:2395
+finished
+=== exact gelu/torch.erf | exact-gelu | right
+moonlet log 1
+torch 2.16.0+cpu
+rank 0 of 2
+input x %0:float32[4,3]&0 at [0,0]
+input w %1:float32[3,5]&1 at [0,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[4,5]&2 @ torch_runs.py:2374
+begin 0 c10d::allreduce_(tensors=[%2], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2377
+began 0 -> [[%2], ?Work]
+waited 0
+aten::mul(self=%2, other=0.5) -> %3:float32[4,5]&3 @ torch_runs.py:2380
+aten::div(self=%2, other=1.4142135623730951) -> %4:float32[4,5]&4 @ torch_runs.py:2380
+aten::erf(self=%4) -> %5:float32[4,5]&5 @ torch_runs.py:2380
+aten::add(self=%5, other=1, alpha=1) -> %6:float32[4,5]&6 @ torch_runs.py:2380
+aten::mul(self=%3, other=%6) -> %7:float32[4,5]&7 @ torch_runs.py:2380
+result %7 @ torch_runs.py:2395
+finished
+moonlet log 1
+torch 2.16.0+cpu
+rank 1 of 2
+input x %0:float32[4,3]&0 at [0,3]
+input w %1:float32[3,5]&1 at [3,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[4,5]&2 @ torch_runs.py:2374
+begin 0 c10d::allreduce_(tensors=[%2], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2377
+began 0 -> [[%2], ?Work]
+waited 0
+aten::mul(self=%2, other=0.5) -> %3:float32[4,5]&3 @ torch_runs.py:2380
+aten::div(self=%2, other=1.4142135623730951) -> %4:float32[4,5]&4 @ torch_runs.py:2380
+aten::erf(self=%4) -> %5:float32[4,5]&5 @ torch_runs.py:2380
+aten::add(self=%5, other=1, alpha=1) -> %6:float32[4,5]&6 @ torch_runs.py:2380
+aten::mul(self=%3, other=%6) -> %7:float32[4,5]&7 @ torch_runs.py:2380
+result %7 @ torch_runs.py:2395
+finished
+=== exact gelu/x.erf | exact-gelu | right
+moonlet log 1
+torch 2.16.0+cpu
+rank 0 of 2
+input x %0:float32[4,3]&0 at [0,0]
+input w %1:float32[3,5]&1 at [0,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[4,5]&2 @ torch_runs.py:2374
+begin 0 c10d::allreduce_(tensors=[%2], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2377
+began 0 -> [[%2], ?Work]
+waited 0
+aten::mul(self=%2, other=0.7071067811865476) -> %3:float32[4,5]&3 @ torch_runs.py:2382
+aten::erf(self=%3) -> %4:float32[4,5]&4 @ torch_runs.py:2382
+aten::add(self=%4, other=1, alpha=1) -> %5:float32[4,5]&5 @ torch_runs.py:2382
+aten::mul(self=%2, other=%5) -> %6:float32[4,5]&6 @ torch_runs.py:2382
+aten::div(self=%6, other=2) -> %7:float32[4,5]&7 @ torch_runs.py:2382
+result %7 @ torch_runs.py:2395
+finished
+moonlet log 1
+torch 2.16.0+cpu
+rank 1 of 2
+input x %0:float32[4,3]&0 at [0,3]
+input w %1:float32[3,5]&1 at [3,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[4,5]&2 @ torch_runs.py:2374
+begin 0 c10d::allreduce_(tensors=[%2], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2377
+began 0 -> [[%2], ?Work]
+waited 0
+aten::mul(self=%2, other=0.7071067811865476) -> %3:float32[4,5]&3 @ torch_runs.py:2382
+aten::erf(self=%3) -> %4:float32[4,5]&4 @ torch_runs.py:2382
+aten::add(self=%4, other=1, alpha=1) -> %5:float32[4,5]&5 @ torch_runs.py:2382
+aten::mul(self=%2, other=%5) -> %6:float32[4,5]&6 @ torch_runs.py:2382
+aten::div(self=%6, other=2) -> %7:float32[4,5]&7 @ torch_runs.py:2382
+result %7 @ torch_runs.py:2395
+finished
+=== exact gelu/torch.special.erf | exact-gelu | right
+moonlet log 1
+torch 2.16.0+cpu
+rank 0 of 2
+input x %0:float32[4,3]&0 at [0,0]
+input w %1:float32[3,5]&1 at [0,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[4,5]&2 @ torch_runs.py:2374
+begin 0 c10d::allreduce_(tensors=[%2], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2377
+began 0 -> [[%2], ?Work]
+waited 0
+aten::div(self=%2, other=1.4142135623730951) -> %3:float32[4,5]&3 @ torch_runs.py:2384
+aten::erf(self=%3) -> %4:float32[4,5]&4 @ torch_runs.py:2384
+aten::add(self=%4, other=1, alpha=1) -> %5:float32[4,5]&5 @ torch_runs.py:2384
+aten::mul(self=%5, other=0.5) -> %6:float32[4,5]&6 @ torch_runs.py:2384
+aten::mul(self=%2, other=%6) -> %7:float32[4,5]&7 @ torch_runs.py:2384
+result %7 @ torch_runs.py:2395
+finished
+moonlet log 1
+torch 2.16.0+cpu
+rank 1 of 2
+input x %0:float32[4,3]&0 at [0,3]
+input w %1:float32[3,5]&1 at [3,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[4,5]&2 @ torch_runs.py:2374
+begin 0 c10d::allreduce_(tensors=[%2], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2377
+began 0 -> [[%2], ?Work]
+waited 0
+aten::div(self=%2, other=1.4142135623730951) -> %3:float32[4,5]&3 @ torch_runs.py:2384
+aten::erf(self=%3) -> %4:float32[4,5]&4 @ torch_runs.py:2384
+aten::add(self=%4, other=1, alpha=1) -> %5:float32[4,5]&5 @ torch_runs.py:2384
+aten::mul(self=%5, other=0.5) -> %6:float32[4,5]&6 @ torch_runs.py:2384
+aten::mul(self=%2, other=%6) -> %7:float32[4,5]&7 @ torch_runs.py:2384
+result %7 @ torch_runs.py:2395
+finished
+=== exact gelu/erf of the negative | exact-gelu | right
+moonlet log 1
+torch 2.16.0+cpu
+rank 0 of 2
+input x %0:float32[4,3]&0 at [0,0]
+input w %1:float32[3,5]&1 at [0,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[4,5]&2 @ torch_runs.py:2374
+begin 0 c10d::allreduce_(tensors=[%2], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2377
+began 0 -> [[%2], ?Work]
+waited 0
+aten::neg(self=%2) -> %3:float32[4,5]&3 @ torch_runs.py:2386
+aten::div(self=%3, other=1.4142135623730951) -> %4:float32[4,5]&4 @ torch_runs.py:2386
+aten::erf(self=%4) -> %5:float32[4,5]&5 @ torch_runs.py:2386
+aten::rsub(self=%5, other=1, alpha=1) -> %6:float32[4,5]&6 @ torch_runs.py:2386
+aten::mul(self=%2, other=%6) -> %7:float32[4,5]&7 @ torch_runs.py:2386
+aten::mul(self=%7, other=0.5) -> %8:float32[4,5]&8 @ torch_runs.py:2386
+result %8 @ torch_runs.py:2395
+finished
+moonlet log 1
+torch 2.16.0+cpu
+rank 1 of 2
+input x %0:float32[4,3]&0 at [0,3]
+input w %1:float32[3,5]&1 at [3,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[4,5]&2 @ torch_runs.py:2374
+begin 0 c10d::allreduce_(tensors=[%2], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2377
+began 0 -> [[%2], ?Work]
+waited 0
+aten::neg(self=%2) -> %3:float32[4,5]&3 @ torch_runs.py:2386
+aten::div(self=%3, other=1.4142135623730951) -> %4:float32[4,5]&4 @ torch_runs.py:2386
+aten::erf(self=%4) -> %5:float32[4,5]&5 @ torch_runs.py:2386
+aten::rsub(self=%5, other=1, alpha=1) -> %6:float32[4,5]&6 @ torch_runs.py:2386
+aten::mul(self=%2, other=%6) -> %7:float32[4,5]&7 @ torch_runs.py:2386
+aten::mul(self=%7, other=0.5) -> %8:float32[4,5]&8 @ torch_runs.py:2386
+result %8 @ torch_runs.py:2395
+finished
+=== exact gelu/with tanh | exact-gelu | wrong
+moonlet log 1
+torch 2.16.0+cpu
+rank 0 of 2
+input x %0:float32[4,3]&0 at [0,0]
+input w %1:float32[3,5]&1 at [0,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[4,5]&2 @ torch_runs.py:2374
+begin 0 c10d::allreduce_(tensors=[%2], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2377
+began 0 -> [[%2], ?Work]
+waited 0
+aten::gelu(self=%2, approximate='tanh') -> %3:float32[4,5]&3 @ torch_runs.py:2388
+result %3 @ torch_runs.py:2395
+finished
+moonlet log 1
+torch 2.16.0+cpu
+rank 1 of 2
+input x %0:float32[4,3]&0 at [0,3]
+input w %1:float32[3,5]&1 at [3,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[4,5]&2 @ torch_runs.py:2374
+begin 0 c10d::allreduce_(tensors=[%2], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2377
+began 0 -> [[%2], ?Work]
+waited 0
+aten::gelu(self=%2, approximate='tanh') -> %3:float32[4,5]&3 @ torch_runs.py:2388
+result %3 @ torch_runs.py:2395
+finished
+=== exact gelu/without the root | exact-gelu | wrong
+moonlet log 1
+torch 2.16.0+cpu
+rank 0 of 2
+input x %0:float32[4,3]&0 at [0,0]
+input w %1:float32[3,5]&1 at [0,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[4,5]&2 @ torch_runs.py:2374
+begin 0 c10d::allreduce_(tensors=[%2], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2377
+began 0 -> [[%2], ?Work]
+waited 0
+aten::erf(self=%2) -> %3:float32[4,5]&3 @ torch_runs.py:2390
+aten::add(self=%3, other=1, alpha=1) -> %4:float32[4,5]&4 @ torch_runs.py:2390
+aten::mul(self=%2, other=%4) -> %5:float32[4,5]&5 @ torch_runs.py:2390
+aten::mul(self=%5, other=0.5) -> %6:float32[4,5]&6 @ torch_runs.py:2390
+result %6 @ torch_runs.py:2395
+finished
+moonlet log 1
+torch 2.16.0+cpu
+rank 1 of 2
+input x %0:float32[4,3]&0 at [0,3]
+input w %1:float32[3,5]&1 at [3,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[4,5]&2 @ torch_runs.py:2374
+begin 0 c10d::allreduce_(tensors=[%2], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2377
+began 0 -> [[%2], ?Work]
+waited 0
+aten::erf(self=%2) -> %3:float32[4,5]&3 @ torch_runs.py:2390
+aten::add(self=%3, other=1, alpha=1) -> %4:float32[4,5]&4 @ torch_runs.py:2390
+aten::mul(self=%2, other=%4) -> %5:float32[4,5]&5 @ torch_runs.py:2390
+aten::mul(self=%5, other=0.5) -> %6:float32[4,5]&6 @ torch_runs.py:2390
+result %6 @ torch_runs.py:2395
+finished
+=== exact gelu/silu | exact-gelu | wrong
+moonlet log 1
+torch 2.16.0+cpu
+rank 0 of 2
+input x %0:float32[4,3]&0 at [0,0]
+input w %1:float32[3,5]&1 at [0,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[4,5]&2 @ torch_runs.py:2374
+begin 0 c10d::allreduce_(tensors=[%2], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2377
+began 0 -> [[%2], ?Work]
+waited 0
+aten::silu(self=%2) -> %3:float32[4,5]&3 @ torch_runs.py:2392
+result %3 @ torch_runs.py:2395
+finished
+moonlet log 1
+torch 2.16.0+cpu
+rank 1 of 2
+input x %0:float32[4,3]&0 at [0,3]
+input w %1:float32[3,5]&1 at [3,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[4,5]&2 @ torch_runs.py:2374
+begin 0 c10d::allreduce_(tensors=[%2], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2377
+began 0 -> [[%2], ?Work]
+waited 0
+aten::silu(self=%2) -> %3:float32[4,5]&3 @ torch_runs.py:2392
+result %3 @ torch_runs.py:2395
+finished
+=== exact gelu/before the reduce | exact-gelu | wrong
+moonlet log 1
+torch 2.16.0+cpu
+rank 0 of 2
+input x %0:float32[4,3]&0 at [0,0]
+input w %1:float32[3,5]&1 at [0,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[4,5]&2 @ torch_runs.py:2374
+aten::gelu(self=%2, approximate='none') -> %3:float32[4,5]&3 @ torch_runs.py:2376
+begin 0 c10d::allreduce_(tensors=[%3], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2377
+began 0 -> [[%3], ?Work]
+waited 0
+result %3 @ torch_runs.py:2395
+finished
+moonlet log 1
+torch 2.16.0+cpu
+rank 1 of 2
+input x %0:float32[4,3]&0 at [0,3]
+input w %1:float32[3,5]&1 at [3,0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[4,5]&2 @ torch_runs.py:2374
+aten::gelu(self=%2, approximate='none') -> %3:float32[4,5]&3 @ torch_runs.py:2376
+begin 0 c10d::allreduce_(tensors=[%3], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ torch_runs.py:2377
+began 0 -> [[%3], ?Work]
+waited 0
+result %3 @ torch_runs.py:2395
+finished

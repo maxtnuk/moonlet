@@ -389,7 +389,7 @@ impl Computer<'_> {
             "square" => vec![self.elementwise("mul", self.read("self")?, self.read("self")?, outs[0])],
             "pow" if *self.call.arg("exponent") == Arg::Number(2.0) => vec![self.elementwise("mul", self.read("self")?, self.read("self")?, outs[0])],
             "pow" if *self.call.arg("exponent") == Arg::Number(0.5) => vec![self.unary("sqrt", outs[0], None)],
-            "silu" | "sqrt" | "exp" | "log" | "cos" | "sin" => vec![self.unary(plain, outs[0], None)],
+            "silu" | "sqrt" | "exp" | "log" | "erf" | "cos" | "sin" => vec![self.unary(plain, outs[0], None)],
             "reciprocal" => vec![self.inverse(outs[0])],
             "softmax" | "_softmax" | "_safe_softmax" => vec![self.unary("softmax", outs[0], Some(whole("dim").ok_or_else(|| self.unknown(""))?))],
             "topk" if *self.call.arg("largest") == Arg::Bool(true) && *self.call.arg("sorted") == Arg::Bool(true) => return self.topk(outs),
@@ -433,10 +433,10 @@ impl Computer<'_> {
             None => "which the plan does not compute".into(),
         };
         // other numbers of tokens can be the same ones, counted from the end or in a piece of a table
-        // a softmax can be written with exp, a rotation in many ways, √(x ⊙ w) as √x ⊙ √w, log(x ⊙ w) as log x + log w, and the
+        // a softmax can be written with exp, a rotation in many ways, √(x ⊙ w) as √x ⊙ √w, log(x ⊙ w) as log x + log w, erf(-x) as -erf(x), and the
         // sum of x ⊙ w as x @ w, or that of x · 2 as twice that of x. So can the largest, which topk, amax and a sort all give
         let sums = name == "matmul" && self.program.whole.all().iter().any(|e| e.op == "sum");
-        let part = sums || matches!(name, "exp" | "log" | "cos" | "sin" | "sqrt" | "sum" | "amax" | "topk") || self.can_begin_norm(name, reads);
+        let part = sums || matches!(name, "exp" | "log" | "erf" | "cos" | "sin" | "sqrt" | "sum" | "amax" | "topk") || self.can_begin_norm(name, reads);
         // the system can take one entry first, and a program last: x[-1] @ w and (x @ w)[-1]
         let later = |e: &Expr| e.op == "select" && e.attrs[0].strip_prefix("axis=").is_some_and(|a| reads.iter().any(|p| p.dims.iter().flatten().any(|d| d.axis == a)));
         // a number can come later, x ⊙ w · 2 and (x · 2) ⊙ w, but not after softmax, or whatever reads just this value with a number
