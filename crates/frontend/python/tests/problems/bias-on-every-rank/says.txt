@@ -1,4 +1,4 @@
 different
   rank 0 1, layers.py:5: add of dot.p and bias, before the ranks added up their parts, so the all_reduce in layers.py:6 adds bias 2 times
-  rank 0 1, record.py:22: it shows in the result: cell [4, 0] of layer is -11.1179, and -7.2585 in the plan, for random inputs
+  rank 0 1, record.py:22: it shows in the result: cell [4, 0] of layer is -11.1179, and -7.2585 in the plan, for random inputs that follow makes
   help: add bias after the all_reduce in layers.py:6

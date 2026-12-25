@@ -49,12 +49,12 @@ impl Size {
 
     pub(crate) fn text(self) -> &'static str {
         match self {
-            Size::Normal => "random inputs",
-            Size::Positive => "random inputs between 0 and 1",
-            Size::Small => "random inputs near 0.001",
-            Size::Large => "random inputs near 1000",
-            Size::Even | Size::Odd => "random inputs of which some are large and others small",
-            Size::Negative => "negative random inputs",
+            Size::Normal => "random inputs that follow makes",
+            Size::Positive => "random inputs between 0 and 1 that follow makes",
+            Size::Small => "random inputs near 0.001 that follow makes",
+            Size::Large => "random inputs near 1000 that follow makes",
+            Size::Even | Size::Odd => "random inputs that follow makes, of which some are large and others small",
+            Size::Negative => "negative random inputs that follow makes",
         }
     }
 }
