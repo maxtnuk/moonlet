@@ -88,8 +88,6 @@
         - [Does computing hide the communication?](cost/overlap.md)
         - [Formulas for estimates](cost/models.md)
         - [Facts about every instruction](cost/facts.md)
-        - [Estimates and two real GPUs](cost/two-gpus.md)
-        - [Errors of an estimate](cost/measured.md)
     - [Measure the times](running/times.md)
     - [Check that a plan still computes the same](comparing.md)
         - [Compare a plan with its model](comparing/model.md)
@@ -123,6 +121,15 @@
     - [Write a compiler pass](extending/pass.md)
     - [Use Moonlet as a library](extending/library.md)
     - [Crates of Moonlet](extending/crates.md)
+
+# Benchmarks
+- [Benchmarks](benchmarks.md)
+    - [Does it find mistakes?](benchmarks/mistakes.md)
+    - [Estimates and two real GPUs](benchmarks/estimates.md)
+    - [Communication between two GPUs](benchmarks/communication.md)
+    - [Shapes that are slow on a GPU](benchmarks/slow-shapes.md)
+    - [What recording a run costs](benchmarks/log.md)
+    - [Estimates on one GPU and one CPU](benchmarks/one-device.md)
 
 # Look up
 - [Commands](commands.md)

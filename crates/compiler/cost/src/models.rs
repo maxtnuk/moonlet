@@ -1,4 +1,4 @@
-//! Two example models. `docs/cost/measured.md` says how [`Basic`] compares with measured times.
+//! Two example models. `docs/benchmarks/one-device.md` says how [`Basic`] compares with measured times.
 
 use crate::{CommFacts, ComputeFacts, CostModel, NoTime, Seconds, Shape};
 use moonlet::ops;

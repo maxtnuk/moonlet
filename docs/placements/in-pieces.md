@@ -75,7 +75,7 @@ mlp: model mlp, topology one-node, placement in-pieces
   chip:e5: join mlp.i0[tok_i, hidden], mlp.i1[tok_i, hidden] tok_i,tok_i→tok → mlp : {tok:8, hidden:6} f32 ^  after(chip:e2_i0, chip:e2_i1)
 ```
 
-Two larger layers, whole and in four pieces. The times are estimated from the [speeds of a real GPU](../cost/measured.md#one-gpu), whose chips are joined by PCIe:
+Two larger layers, whole and in four pieces. The times are estimated from the [speeds of a real GPU](../benchmarks/one-device.md#one-gpu), whose chips are joined by PCIe:
 
 ```console
 $ moonlet show ../examples/pieces --place whole --place four --html pieces.html --constants ../crates/compiler/cost/rtx-4060-ti.constants
@@ -92,7 +92,7 @@ pieces.html: open it in a browser
 
 The lines are in the order in which they are done. In every turn, a piece moves on by one communication, so about as many are begun at a time as one has communications.
 
-On a real GPU, with copies over PCIe [in place of the second chip](../cost/measured.md#one-gpu):
+On a real GPU, with copies over PCIe [in place of the second chip](../benchmarks/one-device.md#one-gpu):
 
 | | measured | estimated |
 |---|---|---|
@@ -100,7 +100,7 @@ On a real GPU, with copies over PCIe [in place of the second chip](../cost/measu
 | `time: tok:4` | 1.97 ms, 18 % sooner | 1.87 ms |
 | `time: tok:8` | 2.23 ms, 7 % sooner | 1.90 ms |
 
-On [two real GPUs](../cost/two-gpus.md#in-pieces), larger layers were up to 37 % sooner.
+On [two real GPUs](../benchmarks/communication.md#communicate-while-computing), larger layers were up to 37 % sooner.
 
 The plan is [compared with the model](../commands/compile.md#the-result-is-compared-with-the-model). If `flatten` puts the axis together with another one, that cannot be told yet, and there is a warning. With `--loops` it can. `moonlet same <plan> <plan> --random 1` compares two plans by running them.
 

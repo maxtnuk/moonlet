@@ -62,7 +62,7 @@ mlp: model mlp, topology one-node, placement rounds
 - `moonlet check --memory` counts what is in the memories then, and [`moonlet show`](../commands/show.md#what-the-tables-say) names it: `q 2×64` is the `q` of two rounds.
 - Without `--loops`, and in Python, the pieces are written out. They can overlap whatever `ahead` says, and a warning says that it changes nothing.
 
-Two larger layers in a browser: round by round, with `ahead=2`, and written out. The times are estimated from the [speeds of a real GPU](../cost/measured.md#one-gpu):
+Two larger layers in a browser: round by round, with `ahead=2`, and written out. The times are estimated from the [speeds of a real GPU](../benchmarks/one-device.md#one-gpu):
 
 ```console
 $ cp -r ../examples/pieces net

@@ -1,7 +1,7 @@
 //! Computes **facts** about every instruction of a Moonlet system IR ([`facts`]); a [`CostModel`] that you write turns them into time.
 //!
 //! Facts exclude everything that depends on the communication algorithm (ring, tree): how many bytes each link carries is up to the model.
-//! Every time is an estimate; `docs/cost/measured.md` says how far off some were.
+//! Every time is an estimate; `docs/benchmarks.md` says how far off some were.
 
 mod error;
 mod facts;
