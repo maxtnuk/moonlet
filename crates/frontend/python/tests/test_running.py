@@ -60,7 +60,7 @@ def at_once() -> list:
 def alive(process: int) -> bool:
     try:
         return Path(f"/proc/{process}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
-    except FileNotFoundError:
+    except FileNotFoundError, ProcessLookupError:  # the second if it ends between opening and reading
         return False
 
 
