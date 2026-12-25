@@ -40,7 +40,20 @@ chips = Topology("chip").group("node", 2, "nvlink")
 plan = compile(Placement(model, chips, {"chip": "h"}))
 ```
 
-`compile` finds out what the chips have to send. Here each has only a part of the sum, `dot.p`, so an `all_reduce` adds the parts, and `b` comes after it. `plan.show("bias.html")` draws this. A whole layer, with attention and an MLP, takes about 20 lines.
+`compile` finds out what the chips have to send. Here each has only a part of the sum, `dot.p`, so an `all_reduce` adds the parts, and `b` comes after it. `plan.show("bias.html")` draws this, and `print` says it in a few lines:
+
+```console
+$ cp -r examples/pytorch-bugs/bias my-bias && cd my-bias
+$ python -c 'from plan import plan; print(plan)'
+2 chips, all do the same
+  each has   x: tok 5, h 4 of 8
+             W: h 4 of 8, c 3
+             b: c 3
+  computes   dot, add
+  sends      all_reduce of dot, 60 bytes
+```
+
+A whole layer, with attention and an MLP, takes about 20 lines of Python.
 
 Without PyTorch, `plan.start` runs the plan on this computer, with a process for each chip: [Getting started](docs/getting-started.md).
 
@@ -55,10 +68,9 @@ def wrong(x, W, b):
     return y
 ```
 
-[`record.py`](examples/pytorch-bugs/record.py) runs it with `torchrun`, also on CPUs, and [writes a log](docs/pytorch/record.md). [`plan.py`](examples/pytorch-bugs/bias/plan.py) compares the log with the plan, by `plan.follow`. The logs are in this repository, so you can try it without PyTorch:
+[`record.py`](examples/pytorch-bugs/record.py) runs it with `torchrun`, also on CPUs, and [writes a log](docs/pytorch/record.md). [`plan.py`](examples/pytorch-bugs/bias/plan.py) compares the log with the plan, by `plan.follow`. The logs are in this repository, so you can try it without PyTorch, in the same folder `my-bias`:
 
 ```console
-$ cp -r examples/pytorch-bugs/bias my-bias && cd my-bias
 $ python plan.py logs/wrong
 different
   rank 0 1, layer.py:7: add of dot.p and b, before the ranks added up their parts, so the all_reduce in layer.py:8 gets something else than in the plan
