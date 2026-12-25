@@ -19,7 +19,7 @@ True
 
 ## The command `moonlet`
 
-The pages about PyTorch, and those under "Advanced", also use a command:
+The pages about PyTorch, and those under "Advanced", also use a command. It is not in the Python package, nor in a [wheel](../crates/frontend/python/README.md#wheels) of it, so it is installed with `cargo`:
 
 ```bash
 cargo install --locked --path crates/tools   # puts moonlet on your PATH
