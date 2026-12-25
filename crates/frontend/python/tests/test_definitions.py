@@ -320,7 +320,7 @@ def nowhere[tok](x: {tok}):
 
 
 def from_ops[tok](x: {tok}):
-    return ops.erf(x)  # ty: ignore[unresolved-attribute]
+    return ops.erfc(x)  # ty: ignore[unresolved-attribute]
 
 
 def from_ops_misspelled[tok](x: {tok}):
@@ -339,7 +339,7 @@ def two_axes[tok, hidden](x: {tok, hidden}):
     ("model", "says"),
     [
         (nowhere, ["there is no gelu_of_nowhere\n", *(s.replace("foo", "gelu_of_nowhere") for s in (AS_FUNCTION, OWN))]),
-        (from_ops, ["moonlet.ops has no erf\n", *(s.replace("foo", "erf") for s in (AS_FUNCTION, OWN))]),
+        (from_ops, ["moonlet.ops has no erfc\n", *(s.replace("foo", "erfc") for s in (AS_FUNCTION, OWN))]),
         (from_ops_misspelled, ["did you mean softmax?", OWN.replace("foo", "softmx")]),
         (of_python, ["math.sqrt cannot be called", "write sqrt(…), with sqrt from moonlet.ops"]),
         (two_axes, ["one axis is needed here, not 2", "is sum(sum(x, over=tok), over=hidden)"]),
@@ -388,8 +388,7 @@ def test_the_formulas_are_the_functions_of_pytorch(written, name):
     plan = compile(Placement(build(m.f, {"n": len(x)}), Topology("chip").group("node", 1, "nvswitch"), {}))
     with plan.start() as devices:
         y = np.asarray(devices.run(x=x))
-    of = {"gelu": lambda x: torch.nn.functional.gelu(x, approximate="tanh")}
-    theirs = of.get(name) or getattr(torch, name, None) or getattr(torch.nn.functional, name)
+    theirs = getattr(torch, name, None) or getattr(torch.nn.functional, name)
     np.testing.assert_allclose(y, theirs(torch.tensor(x)).numpy(), rtol=1e-5, atol=1e-6)
 
 
@@ -398,13 +397,19 @@ def test_the_page_has_the_formulas():
     assert re.findall(r"^\| `(\w+)\(x\)`.*? \| `(.*?)` \|$", page, re.MULTILINE) == [(n, formula) for n, formula, _ in _native.formulas()]
 
 
+@pytest.mark.skipif(torch is None, reason="PyTorch is not installed")
 def test_gelu_says_which_one_it_is():
     """The two differ by up to 5e-4, which no check would notice."""
 
     def model[tok](x: {tok}):
         return ops.gelu(x)  # ty: ignore[unresolved-attribute]
 
-    fails('this is gelu with approximate="tanh". The exact one, ', "has other values", f=model, sizes={"tok": 8})
+    fails("this is the exact one, ", 'with approximate="tanh" has other values', f=model, sizes={"tok": 8})
+    (only,) = (only for name, _, only in _native.formulas() if name == "gelu")
+    x = torch.linspace(-6, 6, 1000)
+    y = eval(only.split("other values: ")[1], {"exp": torch.exp, "x": x})
+    assert abs(y - torch.nn.functional.gelu(x, approximate="tanh")).max() < 1e-6
+    assert abs(y - torch.nn.functional.gelu(x)).max() > 1e-4
 
 
 def of_torch[tok](x: {tok}):
@@ -420,7 +425,7 @@ def own_of_torch[tok](x: {tok}):
     ("model", "help"),
     [
         (of_torch, "write softmax(…), with softmax from moonlet.ops"),
-        (own_of_torch, "import exp, and def gelu(x: {...}) -> {...}: return x * "),
+        (own_of_torch, "import erf, and def gelu(x: {...}) -> {...}: return x * "),
     ],
 )
 def test_functions_of_pytorch_are_no_model_functions(model, help):

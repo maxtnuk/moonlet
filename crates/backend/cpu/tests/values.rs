@@ -198,6 +198,13 @@ fn log() {
 }
 
 #[test]
+fn erf() {
+    let y = alone("erf x[t]", &[("x", "{t:6} f64", &[1.0, -2.0, -0.0, f64::INFINITY, f64::NEG_INFINITY, f64::NAN])], "{t:6} f64").unwrap();
+    near(&y[..5], &[0.8427007929497149, -0.9953222650189527, 0.0, 1.0, -1.0]);
+    assert!(y[2].is_sign_negative() && y[5].is_nan(), "{y:?}");
+}
+
+#[test]
 fn silu() {
     // 1 / (1 + e⁻¹) = 0.7310585786300049, −2 / (1 + e²) = −0.2384058440442351
     let y = alone("silu x[t]", &[("x", "{t:4} f64", &[0.0, 1.0, -2.0, -1000.0])], "{t:4} f64").unwrap();
@@ -450,6 +457,7 @@ fn sumsq() {
 #[test_case("silu x.pd[t, h/chip]"; "silu")]
 #[test_case("exp x.pd[t, h/chip]"; "exp")] // would be 1
 #[test_case("log x.pd[t, h/chip]"; "log")] // would be −∞
+#[test_case("erf x.pd[t, h/chip]"; "erf")]
 #[test_case("cos x.pd[t, h/chip]"; "cos")]
 #[test_case("sin x.pd[t, h/chip]"; "sin")]
 #[test_case("rmsnorm x.pd[t, h/chip] over=t eps=1e-5"; "rmsnorm")]

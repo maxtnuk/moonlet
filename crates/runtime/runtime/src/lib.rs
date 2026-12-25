@@ -41,7 +41,7 @@ pub use exchange::{standard_exchange, Call, Exchange, Lane, Lanes, Meeting, Reco
 pub use execute::{last_uses_inside, moved, Carry, Ready, Steps, Watch};
 pub use pieces::{assemble, block, row, whole_shape, Block, Inputs, Needed, RowsOnce};
 pub use store::{Along, Buffer, Device, Share, Store, View};
-pub use tensor::{largest, maximum, minimum, npy, standard_codec, AxisLines, Codec, CodecError, Format, NumPy, Tensor};
+pub use tensor::{erf, largest, maximum, minimum, npy, standard_codec, AxisLines, Codec, CodecError, Format, NumPy, Tensor};
 
 /// Runs the Rust example of the README.
 #[cfg(doctest)]

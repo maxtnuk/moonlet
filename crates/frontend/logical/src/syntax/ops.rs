@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock};
 
 /// The other standard instructions are what the compiler writes for the grammar, or makes itself.
-const CALLED: [&str; 14] = ["amax", "cos", "exp", "log", "maximum", "minimum", "rmsnorm", "rotate_half", "silu", "sin", "softmax", "sqrt", "sum", "topk"];
+const CALLED: [&str; 15] = ["amax", "cos", "erf", "exp", "log", "maximum", "minimum", "rmsnorm", "rotate_half", "silu", "sin", "softmax", "sqrt", "sum", "topk"];
 
 /// Those that it writes with a sign, or as `maximum(x, 0)` and `minimum(x, 0)`, and that are an [`Op`](crate::flat::Compute::Op) in the flat form.
 const WRITTEN: [&str; 6] = ["sub", "div", "scale", "offset", "clamp_min", "clamp_max"];
@@ -42,8 +42,8 @@ pub const LINES: [&str; 1] = ["sort x{*, over} -> {*, over} whole over"];
 
 /// Functions of other libraries whose names are like that of an operation that computes something else. With `silu` for `gelu`, every check
 /// would pass.
-const OTHERS: [&str; 31] = [
-    "acos", "amin", "argmax", "argmin", "asin", "atan", "cbrt", "celu", "cosh", "erf", "exp2", "expm1", "glu", "group_norm", "layer_norm", "log10", "log1p", "log2",
+const OTHERS: [&str; 30] = [
+    "acos", "amin", "argmax", "argmin", "asin", "atan", "cbrt", "celu", "cosh", "exp2", "expm1", "glu", "group_norm", "layer_norm", "log10", "log1p", "log2",
     "log_softmax", "logit", "min", "mish", "norm", "pow", "selu", "sign", "sinh", "softmin", "std", "tan", "xlogy",
 ];
 
@@ -71,8 +71,8 @@ pub const FORMULAS: [Formula; 11] = [
     Formula { name: "elu", is: "maximum(x, 0) + exp(minimum(x, 0)) - 1", only: None },
     Formula {
         name: "gelu",
-        is: "x * (exp(x * 0) / (exp((x + x * x * x * 0.044715) * -1.5957691216057308) + 1))",
-        only: Some("this is gelu with approximate=\"tanh\". The exact one, which PyTorch computes if nothing is said, has other values and no formula here, because it needs erf"),
+        is: "x * (erf(x * 0.7071067811865476) + 1) * 0.5",
+        only: Some("this is the exact one, which PyTorch computes if nothing is said. The one with approximate=\"tanh\" has other values: x * (exp(x * 0) / (exp((x + x * x * x * 0.044715) * -1.5957691216057308) + 1))"),
     },
     Formula { name: "leaky_relu", is: "maximum(x, x * 0.01)", only: Some("0.01 is the usual slope") },
     Formula { name: "neg", is: "x * -1", only: None },
@@ -177,7 +177,7 @@ mod tests {
     }
 
     #[test_case("sigmoid" => Some("exp(x * 0) / (exp(x * -1) + 1)"); "a formula")]
-    #[test_case("erf" => None; "another function without one")]
+    #[test_case("mish" => None; "another function without one")]
     #[test_case("silu" => None; "an operation")]
     fn formulas(name: &str) -> Option<&str> {
         formula(name).map(|f| f.is)

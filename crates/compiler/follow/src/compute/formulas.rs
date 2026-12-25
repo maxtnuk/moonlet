@@ -383,6 +383,7 @@ mod tests {
         format!("pow(self=%0, exponent=3) -> %1; mul(self=%1, other={inner}) -> %2; add(self=%0, other=%2, alpha=1) -> %3; mul(self=%3, other=0.7978845608028654) -> %4; tanh(self=%4) -> %5; add(self=%5, other={plus}, alpha=1) -> %6; mul(self=%0, other=0.5) -> %7; mul(self=%7, other=%6) -> %9")
     }
 
+    const EXACT: &str = "scale x[t] by=0.7071067811865476 → a; erf a[t] → b; offset b[t] by=1 → c; mul x[t], c[t] → d; scale d[t] by=0.5 → y";
     const ROOT: &str = "scale x[t] by=0 → a; exp a[t] → b; sqrt x[t] → c; div b[t], c[t] → y";
 
     /// One device: the lines of the system, and those of the run between the input %0 and the result %9.
@@ -407,6 +408,10 @@ mod tests {
     #[test_case(GELU, "f32", &by_hand("0.044715", "1") => "matches"; "gelu by hand, with the numbers of tanh in another place")]
     #[test_case(GELU, "f32", &by_hand("0.04", "1") => "different"; "gelu by hand with another number")]
     #[test_case(GELU, "f32", &by_hand("0.044715", "2") => "different"; "gelu by hand with another number next to the tanh")]
+    #[test_case("erf x[t] → y", "f32", "erf(self=%0) -> %9" => "unclear"; "the error function")]
+    #[test_case("erf x[t] → y", "f32", "tanh(self=%0) -> %9" => "unclear"; "tanh for the error function")]
+    #[test_case(EXACT, "f32", "gelu(self=%0, approximate='none') -> %9" => "unclear"; "the exact gelu in both")]
+    #[test_case(EXACT, "f32", "gelu(self=%0, approximate='tanh') -> %9" => "unclear"; "gelu with tanh for the exact one")]
     #[test_case(LEAKY, "f32", "leaky_relu(self=%0, negative_slope=0.1) -> %9" => "matches"; "leaky_relu")]
     #[test_case(LEAKY, "bf16", "leaky_relu(self=%0, negative_slope=0.1) -> %9" => "matches"; "leaky_relu in a small type")]
     #[test_case(LEAKY, "f32", "leaky_relu(self=%0, negative_slope=0.2) -> %9" => "different"; "another slope")]

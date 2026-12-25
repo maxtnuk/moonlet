@@ -5,7 +5,7 @@ mod blocks;
 use crate::loops::{Applied, Best, Lines, Lookup, Plan, Selected, Update};
 use crate::PlanError;
 use moonlet::ops;
-use moonlet_runtime::{maximum, minimum, Compute, Kernel, Kernels, Reason, RowError, Tensor};
+use moonlet_runtime::{erf, maximum, minimum, Compute, Kernel, Kernels, Reason, RowError, Tensor};
 
 /// One for every instruction. Add more, and the table is a backend that knows them too.
 pub fn kernels() -> Kernels {
@@ -26,6 +26,7 @@ pub fn kernels() -> Kernels {
         all.add(def("sqrt"), Loops(Plan::one, |p, x, y| p.map(x, y, f64::sqrt))),
         all.add(def("exp"), Loops(Plan::one, |p, x, y| p.map(x, y, f64::exp))),
         all.add(def("log"), Loops(Plan::one, |p, x, y| p.map(x, y, f64::ln))),
+        all.add(def("erf"), Loops(Plan::one, |p, x, y| p.map(x, y, erf))),
         all.add(def("cos"), Loops(Plan::one, |p, x, y| p.map(x, y, f64::cos))),
         all.add(def("sin"), Loops(Plan::one, |p, x, y| p.map(x, y, f64::sin))),
         all.add(def("causal_inf"), Loops(Plan::three, |p, x, y| p.causal(x, y, f64::NEG_INFINITY))),

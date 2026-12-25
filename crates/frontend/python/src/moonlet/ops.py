@@ -24,6 +24,7 @@ __all__ = [
     "cos",
     "cut",
     "dot",
+    "erf",
     "exp",
     "flatten",
     "join",
@@ -125,6 +126,12 @@ def exp(x: Tensor) -> Tensor:
 def log(x: Tensor) -> Tensor:
     """The natural logarithm of each cell. For that of a number, write `math.log`."""
     not_run("log")
+
+
+def erf(x: Tensor) -> Tensor:
+    """The error function of each cell, which the exact gelu needs: `x * (erf(x * 0.7071067811865476) + 1) * 0.5`. For that of a number,
+    write `math.erf`."""
+    not_run("erf")
 
 
 def sqrt(x: Tensor) -> Tensor:
@@ -280,6 +287,7 @@ ALL: dict[Callable[..., Any], str] = {
         silu,
         exp,
         log,
+        erf,
         sqrt,
         cos,
         sin,

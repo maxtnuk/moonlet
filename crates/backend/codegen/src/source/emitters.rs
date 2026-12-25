@@ -105,6 +105,7 @@ impl Emitters {
         own("sqrt", Writer::own(Plan::one, |e, s, p| e.cells(s, p, "{y} = {a}.sqrt();")));
         own("exp", Writer::own(Plan::one, |e, s, p| e.cells(s, p, "{y} = {a}.exp();")));
         own("log", Writer::own(Plan::one, |e, s, p| e.cells(s, p, "{y} = {a}.ln();")));
+        own("erf", Writer::own(Plan::one, |e, s, p| e.cells(s, p, "{y} = erf({a});")));
         own("cos", Writer::own(Plan::one, |e, s, p| e.cells(s, p, "{y} = {a}.cos();")));
         own("sin", Writer::own(Plan::one, |e, s, p| e.cells(s, p, "{y} = {a}.sin();")));
         own("causal_inf", Writer::own(Plan::three, |e, s, p| e.cells(s, p, "{y} = if {c} <= {b} { {a} } else { f64::NEG_INFINITY };")));

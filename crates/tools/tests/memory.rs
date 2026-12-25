@@ -40,7 +40,7 @@ impl Device for Strict {
         "strict"
     }
     fn supports(&self, c: &Compute) -> Result<(), Reason> {
-        let known = ["matmul", "mul", "add", "sub", "div", "scale", "offset", "maximum", "minimum", "clamp_min", "clamp_max", "sqrt", "silu", "exp", "log", "cos", "sin", "convert", "softmax", "rmsnorm", "rotate_half", "amax", "join", "topk", "sum", "sumsq", "rmsnorm_apply", "lookup", "update", "position", "causal_inf", "causal_zero"];
+        let known = ["matmul", "mul", "add", "sub", "div", "scale", "offset", "maximum", "minimum", "clamp_min", "clamp_max", "sqrt", "silu", "exp", "log", "erf", "cos", "sin", "convert", "softmax", "rmsnorm", "rotate_half", "amax", "join", "topk", "sum", "sumsq", "rmsnorm_apply", "lookup", "update", "position", "causal_inf", "causal_zero"];
         if known.contains(&c.op.mnemonic()) { Ok(()) } else { Err("unknown".into()) }
     }
     fn memories(&self) -> &[Name] {
@@ -151,6 +151,7 @@ impl Line<'_> {
             "silu" => self.each(|x| x / (1.0 + (-x).exp()))?,
             "exp" => self.each(f64::exp)?,
             "log" => self.each(f64::ln)?,
+            "erf" => self.each(moonlet_runtime::erf)?,
             "cos" => self.each(f64::cos)?,
             "sin" => self.each(f64::sin)?,
             "convert" => self.each(|x| x)?,

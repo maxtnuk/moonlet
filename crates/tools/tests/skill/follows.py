@@ -22,7 +22,7 @@ from pairs import Model, numbers, pairs
 # All others are `matches`.
 KNOWN = {
     "looks equal": "zeros at_least equal choose lower cumsum cummax patches fill copies flip",
-    "unclear": "largest logsumexp gather write one_hot scatter_add scatter experts",
+    "unclear": "gelu largest logsumexp gather write one_hot scatter_add scatter experts",
     "different": "",  # would be a mistake of follow: the values are the same
 }
 

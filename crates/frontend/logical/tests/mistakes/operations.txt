@@ -14,7 +14,7 @@ net(x : {tok, hidden}):
 net(x : {tok, hidden}):
   return fourier(x)
 #        ^ there is no function or operation fourier
-#        help: the operations are amax, cos, exp, log, maximum, minimum, outer, position, rmsnorm, rotate_half, silu, sin, softmax, sqrt, sum, topk
+#        help: the operations are amax, cos, erf, exp, log, maximum, minimum, outer, position, rmsnorm, rotate_half, silu, sin, softmax, sqrt, sum, topk
 #        help: write it as a function, with a formula of the operations that there are
 #        help: an op line, such as op fourier x{*} -> {*}, is only for what a device program of yours computes
 
@@ -34,8 +34,8 @@ net(x : {tok, hidden}):
 net(x : {tok, hidden}):
   return gelu(x)
 #        ^ there is no function or operation gelu
-#        help: write a function gelu(x): with the line return x * (exp(x * 0) / (exp((x + x * x * x * 0.044715) * -1.5957691216057308) + 1))
-#        help: this is gelu with approximate="tanh". The exact one, which PyTorch computes if nothing is said, has other values and no formula here, because it needs erf
+#        help: write a function gelu(x): with the line return x * (erf(x * 0.7071067811865476) + 1) * 0.5
+#        help: this is the exact one, which PyTorch computes if nothing is said. The one with approximate="tanh" has other values: x * (exp(x * 0) / (exp((x + x * x * x * 0.044715) * -1.5957691216057308) + 1))
 
 --- a function of another library, with an axis
 net(x : {tok, hidden}):
@@ -60,7 +60,7 @@ net(x : {tok, hidden}):
 net(x : {tok, hidden}):
   return pad(x)
 #        ^ there is no function or operation pad
-#        help: the operations are amax, cos, exp, log, maximum, minimum, outer, position, rmsnorm, rotate_half, silu, sin, softmax, sqrt, sum, topk
+#        help: the operations are amax, cos, erf, exp, log, maximum, minimum, outer, position, rmsnorm, rotate_half, silu, sin, softmax, sqrt, sum, topk
 
 --- an entry as in Python
 net(x : {tok, hidden}):

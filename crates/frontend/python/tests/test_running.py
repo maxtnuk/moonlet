@@ -19,7 +19,7 @@ import pytest
 
 from moonlet.dtypes import bf16, f16, f64, i32, i64
 from moonlet.model import Plan, UpTo, build
-from moonlet.ops import convert, dot, silu, softmax
+from moonlet.ops import convert, dot, erf, silu, softmax
 from moonlet.placement import Placement, compile
 from moonlet.topology import Topology
 from moonlet.weights import Params, Stack
@@ -207,6 +207,29 @@ def test_arrays_of_numpy():
         y = np.asarray(p.run(x=x, slot=np.arange(5)))
     assert y.dtype == np.float32 and y.flags.writeable
     assert np.abs(y - at_once()).max() < 1e-6
+
+
+def erf_and_gelu[t, h](x: {t, h} @ f64, y: {t, h}):
+    exact = erf(x)
+    gelu = y * (erf(y * 0.7071067811865476) + 1) * 0.5
+    return exact, gelu
+
+
+@pytest.mark.parametrize("devices", [1, 2])
+def test_erf_and_the_exact_gelu(devices):
+    np, torch = pytest.importorskip("numpy"), pytest.importorskip("torch")
+    # 0, tiny numbers, both sides of where `moonlet_runtime::erf` goes on in another way, and where the next number is 1
+    edges = [0.0, 5e-324, 1e-300, 1e-9, 1.4999999999999998, 1.5, 1.5000000000000002, 5.9, 6.0, 7.0, 1e300, math.inf]
+    x = np.concatenate([edges, np.negative(edges), np.random.default_rng(0).uniform(-6, 6, 4072)]).reshape(16, 256)
+    # below -5, the 1 in the formula takes the digits of the result, in the function of PyTorch too
+    y = np.random.default_rng(1).uniform(-5, 12, x.shape).astype("f4")
+    topology = Topology("chip").group("node", devices, "nvswitch", bw=900)
+    with compile(Placement(build(erf_and_gelu, {"t": 16, "h": 256}), topology, {"chip": "h"} if devices > 1 else {})).start() as p:
+        exact, gelu = map(np.asarray, p.run(x=x, y=y))
+    want = np.vectorize(math.erf)(x)
+    assert (np.abs(exact - want) <= 5 * np.spacing(np.abs(want))).all()
+    assert (np.signbit(exact) == np.signbit(x)).all() and np.abs(exact).max() == 1
+    assert np.abs(gelu - torch.nn.functional.gelu(torch.from_numpy(y)).numpy()).max() < 2e-6
 
 
 # ---------------- the names of the model ----------------

@@ -34,7 +34,7 @@ def mlp[tok, hidden, ffn](
 - **Copy the numbers of your code,** such as the `eps` of a norm: `rmsnorm(x, over=hidden, eps=1e-6) * w`, where `w: {hidden}` is its weight. Without `eps`, it is 1e-5.
 - **Write it as your code computes it.** For `x @ (a + b)`, write `dot(x, a + b, over=hidden)`, and not two products. Then `plan.follow` says `matches`, and otherwise at best `looks equal`.
 
-[All operations](../models/operations.md) are on one page, and the weights of many layers can be [one group](../python.md). What is not there is written as a formula: `F.gelu` with `approximate="tanh"`, `F.layer_norm` and others [are here](../../skills/pytorch-to-moonlet/operations.md#functions-of-each-cell), as [the text of a model](../files/model.md). For a longer module there is [a skill](../../skills/pytorch-to-moonlet/SKILL.md), for an agent or for you: PyTorch and the same as a model in pairs, and a script that compares both on random numbers.
+[All operations](../models/operations.md) are on one page, and the weights of many layers can be [one group](../python.md). What is not there is written as a formula: `F.gelu`, `F.layer_norm` and others [are here](../../skills/pytorch-to-moonlet/operations.md#functions-of-each-cell), as [the text of a model](../files/model.md). For a longer module there is [a skill](../../skills/pytorch-to-moonlet/SKILL.md), for an agent or for you: PyTorch and the same as a model in pairs, and a script that compares both on random numbers.
 
 **A mistake in the model** makes a right program `different`. If the program has the same mistake, it `matches`. That is why [the comparison](../examples/pytorch-module.md#is-it-really-the-same) comes first.
 

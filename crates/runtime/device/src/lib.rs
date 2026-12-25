@@ -54,7 +54,7 @@ pub use error::{Error, OptionsError};
 pub use generated::{at, id, main, main_sized, round, Device, Load, Program, Slot};
 pub use launch::Start;
 pub use moonlet::{Addend, ReduceOp, ReduceOrder};
-pub use moonlet_runtime::{largest, maximum, minimum, row, Call, Format, Reason, RowsOnce, Carry, Tensor, Transport};
+pub use moonlet_runtime::{erf, largest, maximum, minimum, row, Call, Format, Reason, RowsOnce, Carry, Tensor, Transport};
 pub use one::{interpret, interpret_args, interpret_with, Folders, Options, Others, Part, CALLER, DEVICE, SOURCE};
 pub use parts::{read_folder, write_folder, Bounds, Parts, Planned};
 pub use stay::{Running, StepsError, Stopper};

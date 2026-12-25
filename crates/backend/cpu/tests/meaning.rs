@@ -593,6 +593,7 @@ fn system(text: &str) -> System {
 #[test_case("silu")]
 #[test_case("exp")]
 #[test_case("log")]
+#[test_case("erf")]
 #[test_case("cos")]
 #[test_case("sin")]
 #[test_case("softmax")]
