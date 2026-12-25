@@ -52,6 +52,23 @@ joined.py:10:17: joined: the placement does not fit flatten: hd is split, but he
 
 Two axes are put together here, and the first one counts more. With `hd` divided, a chip would have a bit of every head, and not one run of the entries. With `head` divided, it has whole heads.
 
+## What works but was probably not meant
+
+`compile` gives a Python warning, `PlanWarning`, at your line. For example, 4 entries over 8 chips are computed twice:
+
+```console,wrap
+$ sed 's/"chip": "ffn"/"chip": "hidden"/; s/"node", 2/"node", 8/' crates/frontend/python/examples/small_mlp.py > twice.py
+$ python twice.py 2>&1 >/dev/null | sed "s|^$PWD/||"
+twice.py:30: PlanWarning: hidden has 4 entries for 8 chips, so 2 chips each do the same work
+  in twice.py:27:47
+  | placement = Placement(model, chips, {"chip": "hidden"})
+  |                                               ^^^^^^
+  help: every chip gets a piece of tok or ffn: "chip": "tok"
+  plan = compile(placement)
+```
+
+The plan is right. If you want it like this, `warnings.filterwarnings("ignore", category=PlanWarning)` hides the warning, with `PlanWarning` from `moonlet.errors`. It stays in `plan.warnings`.
+
 ## What is no mistake
 
 - [Something is gathered](../placements.md#if-the-compiler-gathers-something) that you did not ask for. The plan is right.

@@ -9,7 +9,7 @@ import sys
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
-__all__ = ["ModelError", "Place", "Problem"]
+__all__ = ["ModelError", "Place", "PlanWarning", "Problem"]
 
 
 @dataclass(frozen=True)
@@ -99,6 +99,12 @@ class Problem:
             s += f"  in {name}" + (f", called in {at.where()}: {at.text.strip()}" if at else "") + "\n"
         s += "".join(f"  divided in {at.where()}: {at.text.strip()}\n" for at in self.divided)
         return s.rstrip("\n")
+
+
+class PlanWarning(UserWarning):
+    """`compile` made a plan that is right, but probably not what was meant, such as devices that all do the same work.
+
+    `warnings.filterwarnings("ignore", category=PlanWarning)` hides them. They stay in `plan.warnings`."""
 
 
 class ModelError(Exception):

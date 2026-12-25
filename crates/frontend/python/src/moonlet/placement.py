@@ -3,11 +3,12 @@
 import os
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from warnings import warn
 
 from . import _native, _new_python  # noqa: F401
 from ._given import Caller, Entry, Given, one_line, spaced
 from ._text import Gathered, Model, Plan
-from .errors import ModelError, near
+from .errors import ModelError, PlanWarning, near
 from .topology import Topology
 
 __all__ = ["Placement", "compile"]
@@ -110,6 +111,17 @@ def compile(placement: Placement, *, compare: bool = True) -> Plan:
     problems = (*at_code, *map(devices.problem, on_devices), *map(placed.problem, in_placement))
     if text is None:
         raise ModelError(p for p in problems if not p.warning)
+    here = Caller.here()
+    for p in problems:
+        # Python says the line of the call itself
+        elsewhere = p.place and not (here and (p.place.file, p.place.line) == (here.file, here.at[0]))
+        lines = [
+            p.message,
+            f"  in {p.place}" if elsewhere else "",
+            p.place.mark().rstrip("\n") if p.place else "",
+            *(f"  help: {h}" for h in p.help),
+        ]
+        warn("\n".join(filter(None, lines)), PlanWarning, skip_file_prefixes=(os.path.join(os.path.dirname(__file__), ""),))
     noted = tuple(Gathered.of(g, placed.line, model.note(g, placed.line)) for g in gathers)
     return Plan(text, problems, noted, model.name, tuple(names), placed.text)
 

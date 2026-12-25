@@ -3,6 +3,8 @@
 import builtins
 import pickle
 import re
+import sys
+import warnings
 from pathlib import Path
 
 import pytest
@@ -10,7 +12,7 @@ from helpers import SIZES
 from models import Net, mlp, step
 
 from moonlet import _native
-from moonlet.errors import ModelError, shown
+from moonlet.errors import ModelError, PlanWarning, shown
 from moonlet.model import Model, build
 from moonlet.ops import flatten, silu, softmax, unflatten
 from moonlet.placement import Placement, compile, rows, written
@@ -281,6 +283,34 @@ def test_the_help_of_a_warning_names_no_axis_that_can_be_refused():
     assert w.message.startswith("tok has 2 entries for 3 chips") and w.help == ()
     (w,) = compile(Placement(build(mlp, {"tok": 1, "hidden": 4, "ffn": 16}), Topology("chip").group("node", 4, "ib"), lines)).warnings
     assert w.help == ('every chip gets a piece of hidden or ffn: "chip": "hidden"',)
+
+
+def test_a_plan_warns_where_it_is_compiled():
+    p = Placement(model_of(mlp), Topology("chip").group("node", 6, "ib"), {"chip": "hidden"})
+    with pytest.warns(PlanWarning) as all:
+        plan = compile(p)
+    line = sys._getframe().f_lineno - 1
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert "hidden has 4 entries" in str(plan) and len(plan.warnings) == 1
+    (w,) = all
+    assert (w.filename, w.lineno) == (__file__, line)
+    message, where, *_ = str(w.message).split("\n")
+    assert message == "hidden has 4 entries for 6 chips, so 2 chips have only padding, which is in no result"
+    assert short(where) == f"  in test_placement.py:{line - 2}:85"
+
+
+def test_a_warning_can_be_an_error_and_can_be_hidden():
+    p = Placement(model_of(mlp), Topology("chip").group("node", 3, "ib"), {"chip": "hidden"})
+    for filter in ({"category": PlanWarning}, {"message": "hidden has 4 entries"}):
+        with warnings.catch_warnings():
+            warnings.filterwarnings("error", **filter)
+            with pytest.raises(PlanWarning):
+                compile(p)
+        with warnings.catch_warnings(record=True) as all:
+            warnings.simplefilter("always")
+            warnings.filterwarnings("ignore", **filter)
+            assert compile(p).warnings and not all
 
 
 def advised[tok, hidden](x: {tok, hidden}):
