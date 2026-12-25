@@ -175,6 +175,13 @@ impl Computer<'_> {
         }
     }
 
+    /// PyTorch computes `bf16 + f32` in `f32`, and a system has a line for the conversion. No number changes in a larger type.
+    fn widened(&self, arg: &str, out: &Tensor) -> Known {
+        let all = self.read(arg)?;
+        let wider = |t: &Tensor| matches!((elem(&t.dtype), elem(&out.dtype)), ("bf16" | "f16", "f32" | "f64") | ("f32", "f64"));
+        if self.call.arg(arg).tensor().is_some_and(|t| wider(t)) { Ok(self.program.alike(self.unary_of("convert", &all, out, None)?)) } else { Ok(all) }
+    }
+
     pub(crate) fn known(&self, t: &Tensor) -> Known {
         (self.get)(t)
     }
@@ -313,7 +320,7 @@ impl Computer<'_> {
                 }
                 return Err(self.unknown(" with this number"));
             }
-            "sub" if *self.call.arg("alpha") == one => vec![self.elementwise("sub", self.read("self")?, self.read("other")?, outs[0])],
+            "sub" if *self.call.arg("alpha") == one => vec![self.elementwise("sub", self.widened("self", outs[0])?, self.widened("other", outs[0])?, outs[0])],
             "mm" => vec![self.binary("matmul", ("self", "mat2"), ["ik", "kj", "ij"], outs[0])],
             "bmm" => vec![self.binary("matmul", ("self", "mat2"), ["bik", "bkj", "bij"], outs[0])],
             "mv" => vec![self.binary("matmul", ("self", "vec"), ["ik", "k", "i"], outs[0])],
@@ -322,9 +329,9 @@ impl Computer<'_> {
                 let product = self.binary("matmul", ("mat1", "mat2"), ["ik", "kj", "ij"], outs[0])?;
                 vec![self.elementwise("add", self.read("self")?, self.program.alike(product), outs[0])]
             }
-            "add" if *self.call.arg("alpha") == one => vec![self.elementwise("add", self.read("self")?, self.read("other")?, outs[0])],
-            "mul" => vec![self.elementwise("mul", self.read("self")?, self.read("other")?, outs[0])],
-            "div" if *self.call.arg("rounding_mode") == Arg::None => vec![self.elementwise("div", self.read("self")?, self.read("other")?, outs[0])],
+            "add" if *self.call.arg("alpha") == one => vec![self.elementwise("add", self.widened("self", outs[0])?, self.widened("other", outs[0])?, outs[0])],
+            "mul" => vec![self.elementwise("mul", self.widened("self", outs[0])?, self.widened("other", outs[0])?, outs[0])],
+            "div" if *self.call.arg("rounding_mode") == Arg::None => vec![self.elementwise("div", self.widened("self", outs[0])?, self.widened("other", outs[0])?, outs[0])],
             "maximum" | "minimum" if let Some((x, by)) = [("self", "other"), ("other", "self")].into_iter().find_map(|(x, n)| Some((x, self.number(n)?))) => {
                 let name = if plain == "maximum" { "clamp_min" } else { "clamp_max" };
                 vec![self.clamped(&self.read(x)?, &[(name, by)], outs[0])]
@@ -462,6 +469,22 @@ aten::mv(self=%0, vec=%1) -> %2:float32[6]&2 @ f.py:1\n{run}finished\n", 2 * r);
             crate::Answer::LooksEqual(f) => format!("looks equal: {}", f[0].text),
             crate::Answer::Unclear(f) => format!("unclear: {}", f[0].text),
         }
+    }
+
+    /// The system converts `x` and computes `line`, and the run leaves the conversion to PyTorch.
+    #[test_case("bf16", "f32", "add c[t], w[t]", "add(self=%0, other=%1, alpha=1)" => "matches"; "a sum")]
+    #[test_case("bf16", "f32", "add c[t], w[t]", "add(self=%1, other=%0, alpha=1)" => "matches"; "the smaller type second")]
+    #[test_case("f16", "f32", "sub w[t], c[t]", "sub(self=%1, other=%0, alpha=1)" => "matches"; "a difference")]
+    #[test_case("f16", "f32", "sub w[t], c[t]", "sub(self=%0, other=%1, alpha=1)" => "different"; "a difference the other way")]
+    #[test_case("bf16", "f32", "mul c[t], w[t]", "mul(self=%0, other=%1)" => "matches"; "a product")]
+    #[test_case("f32", "f64", "div c[t], w[t]", "div(self=%0, other=%1, rounding_mode=none)" => "matches"; "a quotient in f64")]
+    #[test_case("f32", "f64", "div c[t], w[t]", "mul(self=%0, other=%1)" => "different"; "another operation")]
+    fn a_type_that_pytorch_makes_larger(small: &str, large: &str, line: &str, run: &str) -> String {
+        let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:6}} {small}\n  chip:ld2: load w ← ext → w : {{t:6}} {large}\n  \
+            chip:e1: convert x[t] → c : {{t:6}} {large}  after(chip:ld1)\n  chip:e2: {line} → y : {{t:6}} {large}  after(chip:e1, chip:ld2)\n  return y\n");
+        let long = |t: &str| t.replace("bf", "bfloat").replacen('f', "float", usize::from(!t.starts_with('b')));
+        let log = format!("moonlet log 1\nrank 0 of 1\ninput x %0:{}[6]&0\ninput w %1:{}[6]&1\naten::{run} -> %2:{}[6]&2 @ f.py:1\nresult %2 @ f.py:2\nfinished\n", long(small), long(large), long(large));
+        said(&system, &[("rank0.log".into(), log)]).split(':').next().unwrap().into()
     }
 
     /// A run can count the rows of a table from the end, and has the same rows.
