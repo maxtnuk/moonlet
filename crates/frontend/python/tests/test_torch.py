@@ -438,6 +438,15 @@ def test_an_argument_that_is_said_by_hand(tmp_path, said, names, is_):
 
 
 @with_torch
+def test_cells_with_a_default_device(tmp_path):
+    x = torch.ones(3)
+    with torch.device("cpu"), log.Log(tmp_path, cells=True) as out:
+        out.input("x", x)
+        out.result(x)
+    assert lines(tmp_path) == ["input x %0:float32[3]&0", "result %0", "finished"]
+
+
+@with_torch
 def test_where_the_cells_are(tmp_path):
     dist = torch.distributed
     dist.init_process_group("gloo", init_method=f"file://{tmp_path}/store", rank=0, world_size=1)
