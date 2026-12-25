@@ -228,6 +228,17 @@ impl<'a> Run<'a> {
         }
     }
 
+    /// Inputs of the system that this rank does not name.
+    fn missing(&self, r: usize) -> impl Iterator<Item = &String> {
+        let has = move |n: &str| self.ranks[r].given.contains_key(n) || self.ranks[r].received.contains(n);
+        self.program.names_of(r, has).filter(move |n| !has(n))
+    }
+
+    /// Whether another rank names this input. Then a rank can be right without it: one rank adds the bias for all.
+    fn is_read_elsewhere(&self, name: &str) -> bool {
+        self.ranks.iter().any(|r| r.given.contains_key(name))
+    }
+
     /// Whether something is known that equal cells do not change.
     fn has_facts(&self) -> bool {
         self.found.iter().any(|f| f.0 == Proof::Fact)
@@ -236,7 +247,7 @@ impl<'a> Run<'a> {
     /// Computes the results of which nothing is known for sure, and says which cells are others than in the system. Whether all are equal.
     fn compute(&mut self) -> bool {
         // an input that is missing can be a number in the text of the program
-        let given = self.ranks.iter().enumerate().all(|(k, r)| self.program.names_of(k, |n| r.given.contains_key(n) || r.received.contains(n)).all(|n| r.given.contains_key(n) || r.received.contains(n)));
+        let given = (0..self.ranks.len()).all(|r| self.missing(r).all(|n| self.is_read_elsewhere(n)));
         if self.read_numbers || !given || self.has_facts() {
             return false;
         }

@@ -72,11 +72,13 @@ pub(crate) struct Lost {
     pub(crate) back: Option<&'static str>,
     /// Whether this was done to a part of a sum, too early. Then the mistake is here, and not where the ranks add up.
     pub(crate) early: bool,
+    /// Whether something was only added to that part. One rank can do this for all of them: `(a + b) + c` is `(a + c) + b`.
+    pub(crate) adds: bool,
 }
 
 impl Lost {
     pub(crate) fn new(proof: impl Into<Proof>, why: impl Into<String>, place: &str) -> Lost {
-        Lost { why: why.into(), place: place.into(), proof: proof.into(), told: false, way: false, back: None, early: false }
+        Lost { why: why.into(), place: place.into(), proof: proof.into(), told: false, way: false, back: None, early: false, adds: false }
     }
 
     /// Why, with the place if that is another one than the reader is at.

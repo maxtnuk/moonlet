@@ -273,6 +273,13 @@ mod tests {
         assert_eq!(p.exchanges[0].groups, [vec![0, 2], vec![], vec![0, 2], vec![]]);
     }
 
+    /// The third line computes the value of the second one again.
+    #[test]
+    fn a_line_that_is_there_twice() {
+        let p = program("  chip:ld1: load x ← ext → x : {t:4} f32 ^\n  chip:e1: scale x[t] by=2.0 → a : {t:4} f32 ^  after(chip:ld1)\n  chip:e2: scale x[t] by=3.0 → b : {t:4} f32 ^  after(chip:ld1)\n  chip:e3: scale x[t] by=3.0 → c : {t:4} f32 ^  after(chip:ld1)\n  return a, b, c\n").unwrap();
+        assert_eq!(p.lines.iter().map(|l| l.on[0]).collect::<Vec<_>>(), [1, 2]);
+    }
+
     /// Chip 0 has entry 0 of `w`, chip 1 has entry 1, and `v` is read whole too.
     #[test_case("" => ["v v@0 w@0", "v w@1"]; "nothing is given")]
     #[test_case("w v" => ["v w", "v w"]; "whole inputs")]
