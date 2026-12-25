@@ -37,7 +37,7 @@ impl<'a> Checker<'a> {
         if named.is_empty() && self.is_extreme(name) && let Some(v) = self.clamped(name, args, w)? {
             return Ok(vec![v]);
         }
-        let Some(def) = self.operations.get(name.as_str()).cloned() else { return Err(self.no_operation(name, sc)) };
+        let Some(def) = self.operations.get(name.as_str()).cloned() else { return Err(self.no_operation(name, args, named, sc)) };
         self.operation(name, def, args, named, w)
     }
 

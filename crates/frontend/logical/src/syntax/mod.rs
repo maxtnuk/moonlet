@@ -5,6 +5,7 @@ pub mod ops;
 mod parse;
 mod print;
 pub mod reading;
+pub(crate) mod signs;
 mod walk;
 
 pub(crate) use print::head;

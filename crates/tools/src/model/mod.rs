@@ -5,7 +5,7 @@ use crate::error::Error;
 use moonlet::ops::known;
 use moonlet::{System, Topology};
 use moonlet_compile::{Mistake, Placement, Plan};
-use moonlet_logical::{flatten, File, Flat, Options, Problem};
+use moonlet_logical::{Flat, Options, Problem};
 use moonlet_same::{same, Answer, Unclear};
 
 mod file;
@@ -32,8 +32,7 @@ impl Sources {
 
     /// The second result are warnings. `loops`: see [`Options::loops`].
     pub fn flat(&self, loops: bool) -> Result<(Flat, Vec<Problem>), Error> {
-        let flat = File::parse(&self.logical.text).and_then(|f| flatten(&f, Options { loops, ..Options::default() }));
-        flat.map_err(|all| self.logical.mistakes(&all))
+        self.logical.model(Options { loops, ..Options::default() })
     }
 
     pub fn topology(&self) -> Result<Topology, Error> {

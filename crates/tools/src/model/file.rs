@@ -3,7 +3,7 @@
 use crate::error::Error;
 use crate::read;
 use moonlet_compile::Placement;
-use moonlet_logical::Problem;
+use moonlet_logical::{flatten, File, Flat, Options, Problem};
 
 /// More mistakes than this are only counted.
 const SHOWN: usize = 20;
@@ -20,6 +20,11 @@ impl TextFile {
 
     pub fn placement(&self) -> Result<Placement, Error> {
         Placement::parse(&self.text).map_err(|all| self.mistakes(&all))
+    }
+
+    /// The second result are warnings.
+    pub fn model(&self, options: Options) -> Result<(Flat, Vec<Problem>), Error> {
+        File::parse(&self.text).and_then(|f| flatten(&f, options)).map_err(|all| self.mistakes(&all))
     }
 
     pub fn mistakes(&self, all: &[Problem]) -> Error {

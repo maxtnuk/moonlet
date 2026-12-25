@@ -6,8 +6,11 @@ use super::output::{OutputError, Target, BUILT, OUTPUT, PARTS};
 use super::part::Part;
 use super::pick::{Lack, Picked, Pool, Wanted};
 use crate::command::Args;
+use crate::error::Error;
+use crate::model::TextFile;
 use crate::text::{and, some, width};
 use moonlet::near;
+use moonlet_logical::Options;
 use std::path::Path;
 
 const NAMED: usize = 10;
@@ -225,6 +228,11 @@ pub fn not_written(call: &Call, e: &OutputError) -> String {
     format!("{e}\n\nTo write {what}:\n  {}\n\nTo throw the old one away:\n  {rm} {}\n  {}", call.into(&free(name)), quoted(path), call.again())
 }
 
+fn mistakes(model: &str) -> Option<Error> {
+    let file = TextFile::read(model.to_string()).ok()?;
+    file.model(Options::default()).err()
+}
+
 /// Files that are not one of each. `all` has the others that are next to them too.
 pub fn files(call: &Call, given: &Pool, all: &Pool) -> String {
     let paths = |part: Part| given.of(part).iter().map(|e| e.path.clone());
@@ -237,6 +245,10 @@ pub fn files(call: &Call, given: &Pool, all: &Pool) -> String {
     }
     for part in Part::ALL.into_iter().filter(|p| given.of(*p).len() > 1) {
         lines.push(format!("{} takes one {}, and there are {}: {}", call.command, part.word(), given.of(part).len(), and(paths(part))));
+    }
+    // nothing fits a model with mistakes, so what else is needed can wait
+    if let [model] = all.of(Part::Model) && let Some(e) = mistakes(&model.path) {
+        return format!("{}\n\n{} has mistakes, so nothing can be compiled with it yet:\n{e}", lines.join("\n"), model.path);
     }
     let mut parts = vec![lines.join("\n"), needed(call.command, Some(given))];
     match first("With files that fit together, for example:", call, &all.fits()) {

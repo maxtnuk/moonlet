@@ -139,6 +139,11 @@ pub(super) fn named(i: &mut In) -> Res<Named> {
     if let Some(n) = number {
         return Ok(Named { name, value: NamedValue::Decimal(n) });
     }
+    let at = i.current_token_start();
+    if let Some(all) = opt(preceded(t("("), |i: &mut _| list(i, ")", ident))).parse_next(i)? {
+        let [a, .., b] = &all[..] else { return not(at, format!("the axis of {name} stands without parentheses"), "") };
+        return not(at, format!("{name} takes one axis, not {}", all.len()), format!("name one axis in a call. A sum over several is sum(sum(x, over={a}), over={b})"));
+    }
     let axis = cut_err(ident).context(Why::Want("an axis")).parse_next(i)?;
     let value = if yes(i, ":")? { NamedValue::NewAxis { axis, size: size(i)? } } else { NamedValue::Axis(axis) };
     Ok(Named { name, value })

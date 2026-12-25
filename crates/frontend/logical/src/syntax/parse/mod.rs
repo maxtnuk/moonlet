@@ -7,18 +7,19 @@ mod expressions;
 mod lines;
 mod words;
 
-use self::expressions::{expr, value};
+use self::expressions::{expr, named, node, value};
 use self::lines::{lines, one_line, Line};
 use self::words::{ident, layers, list, name, number, size, word};
 use crate::error::{Problem, MAX_PROBLEMS};
 use crate::reading::{arrow, need, not, read, separated, space, t, yes, In, Res, Why};
-use crate::syntax::{AxisSize, Comments, Dim, DimSize, Elem, Expr, Field, File, Function, Ident, Input, Item, ItemKind, Params, Pos, Statement, StatementKind, Type};
+use crate::syntax::signs::signed;
+use crate::syntax::{AxisSize, Comments, Dim, DimSize, Elem, Expr, ExprKind, Field, File, Function, Ident, Input, Item, ItemKind, Named, Params, Pos, Statement, StatementKind, Type};
 use moonlet::error::ParseReason;
 use moonlet::ops::{self, Instructions};
 use moonlet::{Name, OpDef};
 use winnow::combinator::{alt, cut_err, eof, opt, peek, preceded, terminated};
 use winnow::prelude::*;
-use winnow::stream::Location;
+use winnow::stream::{Location, LocatingSlice};
 use winnow::token::{any, take_while};
 
 /// `bf16` or `nvfp4(hidden)`
@@ -189,13 +190,45 @@ fn import(line: &str) -> Option<&str> {
     (matches!(word, "use" | "import" | "from" | "include") && !other).then_some(word)
 }
 
-fn guess(rest: &str, line: &str) -> &'static str {
+fn guess(rest: &str, line: &str) -> String {
     let first = line.split_whitespace().next().unwrap_or("");
     match rest.chars().next() {
-        _ if first == "def" => "a function starts with its name: mlp(x, p):",
-        Some('@') => "a matrix product is written a *[axis] b, with the axis to sum over",
-        _ => "",
+        _ if first == "def" => "a function starts with its name: mlp(x, p):".to_string(),
+        Some('@') => "a matrix product is written a *[axis] b, with the axis to sum over".to_string(),
+        _ => as_in_a_plan(line.strip_suffix(rest).unwrap_or_default(), rest).unwrap_or_default(),
     }
+}
+
+/// A computation as a line of the IR has it: `dot x[t, h], w[h, o] over=h`, without parentheses and with the axes of the values.
+fn as_in_a_plan(before: &str, rest: &str) -> Option<String> {
+    let word = before.trim_end().rsplit(|c| !Name::allows(c)).next()?;
+    let def = crate::ops::standard().get(word);
+    // a name after a name can be any mistake, if the first one is no operation
+    let usual = signed(word, &[], &[]).or_else(|| def.map(|d| format!("{word} is called as {}", crate::ops::usage(d))))?;
+    if !rest.starts_with(Name::allows) {
+        return None;
+    }
+    let Ok((args, named)) = operands.parse(LocatingSlice::new(rest)) else { return Some(usual) };
+    let function = Ident::new(word)?;
+    Some(signed(word, &args, &named).unwrap_or_else(|| format!("write {}", Expr { pos: Pos::NONE, kind: ExprKind::Call { function, args, named } })))
+}
+
+fn operands(i: &mut In) -> Res<(Vec<Expr>, Vec<Named>)> {
+    let read = separated(i, ",", |i| {
+        let at = i.current_token_start();
+        let name = ident(i)?;
+        let axes = if yes(i, "[")? { Some(list(i, "]", ident)?) } else { None };
+        Ok((node(at, ExprKind::Path(vec![name])), axes))
+    })?;
+    // x[i] alone can be an entry of x
+    if read.iter().any(|(_, axes)| axes.is_some()) && read.iter().all(|(_, axes)| axes.as_ref().is_none_or(|a| a.len() < 2)) {
+        return not(0, "these can be entries", "");
+    }
+    let mut keys = vec![];
+    while !i.is_empty() {
+        keys.push(named(i)?);
+    }
+    Ok((read.into_iter().map(|(x, _)| x).collect(), keys))
 }
 
 impl File {
@@ -278,7 +311,7 @@ impl std::str::FromStr for File {
 mod tests {
     use super::expressions::conditions;
     use super::*;
-    use crate::syntax::{ExprKind, MAX_NAME};
+    use crate::syntax::MAX_NAME;
     use test_case::test_case;
 
     fn all<T>(text: &str, mut item: impl FnMut(&mut In) -> Res<T>) -> Result<T, String> {
@@ -314,6 +347,18 @@ mod tests {
     #[test_case("use : {t} = x" => None; "a value with a type")]
     fn another_file(line: &str) -> Option<&str> {
         import(line)
+    }
+
+    #[test_case("y = dot ", "x[t, h], w[h, o] over=h" => "write x *[h] w"; "a sum of products")]
+    #[test_case("y = matmul ", "x[t, h], w[h, o] contract=h" => "write x *[h] w"; "its name in the IR")]
+    #[test_case("y = é + dot ", "x, w over=h" => "write x *[h] w"; "no axes, after other letters")]
+    #[test_case("return softmax ", "x[t, h] over=h" => "write softmax(x, over=h)"; "a key")]
+    #[test_case("return softmax ", "x[h] over=h" => "softmax is called as softmax(x, over=<axis>)"; "one axis, or an entry")]
+    #[test_case("return silu ", "x + y" => "silu is called as silu(x)"; "more than operands")]
+    #[test_case("return silu ", "'x'" => ""; "no operand")]
+    #[test_case("from = x ", "x" => ""; "no operation")]
+    fn lines_of_a_plan(before: &str, rest: &str) -> String {
+        as_in_a_plan(before, rest).unwrap_or_default()
     }
 
     #[test_case("op gelu x{*} -> {*}" => Some(3); "a definition")]

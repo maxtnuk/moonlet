@@ -164,6 +164,16 @@ fn what_is_asked_for_does_not_fit(line: &str, why: &str) {
     assert_eq!(moonlet(&dir, why).0, 1);
 }
 
+/// The files that were not given are there, but the model has a mistake.
+#[test_case("compile b/ffn.place.moonlet"; "only the placement")]
+#[test_case("compile b/mlp.logical.moonlet"; "only the model")]
+fn a_mistake_in_the_model_is_said_at_once(line: &str) {
+    let dir = put(ONE);
+    std::fs::write(dir.join("b/mlp.logical.moonlet"), MLP.replace("*[ffn]", "*[fnn]")).unwrap();
+    let (code, _, err) = moonlet(&dir, line);
+    assert!(code == 2 && !err.contains("missing") && err.contains("\nb/mlp.logical.moonlet:3:14: there is no axis fnn") && err.contains("help: did you mean ffn?") && commands(&err).is_empty(), "{err}");
+}
+
 #[test]
 fn a_folder_of_split_is_another_thing() {
     let dir = put(ONE);
