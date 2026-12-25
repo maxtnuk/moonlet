@@ -190,7 +190,7 @@ impl Computer<'_> {
             "square" => ("mul", get("self")?, get("self")?),
             "pow" if *arg("exponent") == Arg::Number(2.0) => ("mul", get("self")?, get("self")?),
             "pow" if *arg("exponent") == Arg::Number(0.5) => ("sqrt", get("self")?, Operand::number(1.0)),
-            "exp" | "log" | "cos" | "sin" | "sqrt" => (op, get("self")?, Operand::number(1.0)),
+            "exp" | "log" | "erf" | "cos" | "sin" | "sqrt" => (op, get("self")?, Operand::number(1.0)),
             "_to_copy" if out.dtype.contains("float") => ("convert", get("self")?, Operand::number(1.0)),
             "expand" | "transpose" | "t" | "permute" | "view" | "_unsafe_view" | "reshape" | "clone" | "unsqueeze" | "squeeze" | "contiguous" | "detach" | "alias" if same("self") => {
                 let x = get("self")?;

@@ -47,7 +47,7 @@ const FORMULAS: &[Formula] = &[
     Formula { op: "tanh", is: "sigmoid(x * 2) * 2 - 1", when: ANY, elems: LARGE, note: None },
     // PyTorch gives x itself above the threshold. That is off by 2e-9 at most, and only f64 has that digit next to 20
     Formula { op: "softplus", is: "max(x, 0) + log(exp(min(x, -x)) + 1)", when: |c| [c.arg("beta"), c.arg("threshold")] == [&Arg::Number(1.0), &Arg::Number(20.0)], elems: &["f32"], note: None },
-    // the exact one has an error function, which is another function
+    Formula { op: "gelu", is: "x * (erf(x * 0.7071067811865476) + 1) * 0.5", when: |c| *c.arg("approximate") == Arg::Text("none".into()), elems: LARGE, note: None },
     Formula { op: "gelu", is: "x * sigmoid((x + x * x * x * 0.044715) * 1.5957691216057308)", when: |c| *c.arg("approximate") == Arg::Text("tanh".into()), elems: LARGE, note: None },
     // with a slope above 1 the larger one is the other one
     Formula { op: "leaky_relu", is: "max(x, x * negative_slope)", when: |c| c.arg("negative_slope").number().is_some_and(|n| n <= 1.0), elems: &["f32", "f64", "bf16", "f16"], note: None },
@@ -403,15 +403,19 @@ mod tests {
     #[test_case(TANH, "bf16", "tanh(self=%0) -> %9" => "unclear"; "tanh in a type in which each step rounds")]
     #[test_case(TANH, "f32", "sigmoid(self=%0) -> %9" => "different"; "sigmoid for tanh")]
     #[test_case(GELU, "f32", "gelu(self=%0, approximate='tanh') -> %9" => "matches"; "gelu with tanh")]
-    #[test_case(GELU, "f32", "gelu(self=%0, approximate='none') -> %9" => "unclear"; "the exact gelu")]
+    #[test_case(GELU, "f32", "gelu(self=%0, approximate='none') -> %9" => "different"; "the exact gelu for that with tanh")]
     #[test_case(GELU, "f32", "silu(self=%0) -> %9" => "different"; "silu for gelu")]
     #[test_case(GELU, "f32", &by_hand("0.044715", "1") => "matches"; "gelu by hand, with the numbers of tanh in another place")]
     #[test_case(GELU, "f32", &by_hand("0.04", "1") => "different"; "gelu by hand with another number")]
     #[test_case(GELU, "f32", &by_hand("0.044715", "2") => "different"; "gelu by hand with another number next to the tanh")]
-    #[test_case("erf x[t] → y", "f32", "erf(self=%0) -> %9" => "unclear"; "the error function")]
-    #[test_case("erf x[t] → y", "f32", "tanh(self=%0) -> %9" => "unclear"; "tanh for the error function")]
-    #[test_case(EXACT, "f32", "gelu(self=%0, approximate='none') -> %9" => "unclear"; "the exact gelu in both")]
-    #[test_case(EXACT, "f32", "gelu(self=%0, approximate='tanh') -> %9" => "unclear"; "gelu with tanh for the exact one")]
+    #[test_case("erf x[t] → y", "f32", "erf(self=%0) -> %9" => "matches"; "the error function")]
+    #[test_case("erf x[t] → y", "f32", "tanh(self=%0) -> %9" => "different"; "tanh for the error function")]
+    #[test_case("erf x[t] → y", "f32", "neg(self=%0) -> %1; erf(self=%1) -> %2; neg(self=%2) -> %9" => "looks equal"; "minus erf of the negative")]
+    #[test_case("erf x[t] → y", "f32", "neg(self=%0) -> %1; erf(self=%1) -> %9" => "different"; "erf of the negative")]
+    #[test_case(EXACT, "f32", "silu(self=%0) -> %9" => "different"; "silu for the exact gelu")]
+    #[test_case(EXACT, "f32", "erf(self=%0) -> %1; add(self=%1, other=1, alpha=1) -> %2; mul(self=%0, other=%2) -> %3; mul(self=%3, other=0.5) -> %9" => "different"; "without the root of a half")]
+    #[test_case(EXACT, "f32", "gelu(self=%0, approximate='none') -> %9" => "matches"; "the exact gelu")]
+    #[test_case(EXACT, "f32", "gelu(self=%0, approximate='tanh') -> %9" => "different"; "gelu with tanh for the exact one")]
     #[test_case(LEAKY, "f32", "leaky_relu(self=%0, negative_slope=0.1) -> %9" => "matches"; "leaky_relu")]
     #[test_case(LEAKY, "bf16", "leaky_relu(self=%0, negative_slope=0.1) -> %9" => "matches"; "leaky_relu in a small type")]
     #[test_case(LEAKY, "f32", "leaky_relu(self=%0, negative_slope=0.2) -> %9" => "different"; "another slope")]
@@ -586,7 +590,7 @@ mod tests {
     #[test_case("linalg_vector_norm(self=%4, ord=2, dim=[0, 1])", "[]" => ""; "two dimensions")]
     #[test_case("native_layer_norm(input=%4, normalized_shape=[2, 3], weight=%4, bias=%4, eps=1)", "[2,3]" => ""; "a mean over two dimensions")]
     #[test_case("native_layer_norm(input=%4, normalized_shape=[3], weight=%4, bias=%4)", "[2,3]" => ""; "no eps")]
-    #[test_case("gelu(self=%4, approximate='none')", "[2,3]" => ""; "a formula for other arguments")]
+    #[test_case("softplus(self=%4, beta=2, threshold=20)", "[2,3]" => ""; "a formula for other arguments")]
     #[test_case("var(self=%4, dim=[0], correction=2, keepdim=true)", "[1,3]" => ""; "a division by nothing")]
     fn steps(call: &str, shape: &str) -> String {
         let shown = |a: &Arg| {

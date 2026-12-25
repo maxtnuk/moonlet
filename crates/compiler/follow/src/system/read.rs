@@ -20,7 +20,7 @@ use crate::system::windows;
 /// is not in the system, and still be right.
 ///
 /// `top_k` is the name that files gave to `topk` before it was a standard instruction.
-const UNDERSTOOD: [&str; 33] = ["input", "matmul", "mul", "add", "sub", "div", "scale", "offset", "maximum", "minimum", "clamp_min", "clamp_max", "sqrt", "sum", "amax", "silu", "exp", "log", "cos", "sin", "softmax", "topk", "top_k", "rmsnorm", "rotate_half", "causal_inf", "position", "lookup", "select", "convert", "rename", "flatten", "unflatten"];
+const UNDERSTOOD: [&str; 34] = ["input", "matmul", "mul", "add", "sub", "div", "scale", "offset", "maximum", "minimum", "clamp_min", "clamp_max", "sqrt", "sum", "amax", "silu", "exp", "log", "erf", "cos", "sin", "softmax", "topk", "top_k", "rmsnorm", "rotate_half", "causal_inf", "position", "lookup", "select", "convert", "rename", "flatten", "unflatten"];
 
 impl Error {
     fn unsupported(at: impl ToString, what: impl ToString) -> Error {

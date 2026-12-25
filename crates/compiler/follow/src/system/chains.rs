@@ -246,8 +246,8 @@ impl Reader<'_> {
         match self {
             // softmax(x + 1) is softmax(x). Whether something can undo a factor is for `Log::only_weighs`
             Reader::Line("softmax") => Linear { plus: b.plus, ..*a }.compared(elem, b) != Compared::Different,
-            // exp(x · 0.5)² is exp(x), 2 cos(x · 0.5)² − 1 is cos(x), log(x) + log(1 + 1 / x) is log(x + 1), and √x² + 1 is x + 1, of which there is a root
-            Reader::Line("exp" | "log" | "sqrt" | "cos" | "sin") => true,
+            // exp(x · 0.5)² is exp(x), 2 cos(x · 0.5)² − 1 is cos(x), log(x) + log(1 + 1 / x) is log(x + 1), -erf(x · -1) is erf(x), and √x² + 1 is x + 1, of which there is a root
+            Reader::Line("exp" | "log" | "erf" | "sqrt" | "cos" | "sin") => true,
             _ => a.compared(elem, b) != Compared::Different,
         }
     }
@@ -339,6 +339,7 @@ mod tests {
     #[test_case("sin", 0.5 => true; "sin of half the angle")]
     #[test_case("log", 0.5 => true; "a logarithm")]
     #[test_case("sqrt", -1.0 => true; "a root")]
+    #[test_case("erf", -1.0 => true; "erf of the negative, which is the negative")]
     #[test_case("silu", 0.5 => false; "what nothing can undo")]
     #[test_case("softmax", 0.5 => false; "a softmax, of which only its readers can say")]
     fn made_up_for(op: &str, by: f64) -> bool {

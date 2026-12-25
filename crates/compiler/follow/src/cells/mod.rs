@@ -7,7 +7,9 @@ pub(crate) mod number;
 pub(crate) mod placed;
 pub(crate) mod solved;
 
+use std::f64::consts::FRAC_2_SQRT_PI;
 use std::rc::Rc;
+use moonlet_runtime::erf;
 use crate::cells::number::{is_whole, put};
 use crate::system::points::NEAR;
 
@@ -162,6 +164,8 @@ pub(crate) fn cell(op: &str, digit: f64, x: Cell, y: Cell) -> Option<Cell> {
         "div" => (a / b, (ea + (a / b).abs() * eb) / b.abs()),
         "exp" => (a.exp(), a.exp() * ea),
         "log" => (a.ln(), if ea == 0.0 { 0.0 } else { ea / a.abs() }),
+        // the slope is 2/√π · exp(−a²), which is largest at the end of the range that is next to 0
+        "erf" => (erf(a), FRAC_2_SQRT_PI * (-(a.abs() - ea).max(0.0).powi(2)).exp() * ea),
         "cos" => (a.cos(), ea),
         "sin" => (a.sin(), ea),
         "pow" => (a.powf(b), a.powf(b).abs() * ((b * ea / a).abs() + if eb == 0.0 { 0.0 } else { a.ln().abs() * eb } + b.abs() * digit)),
@@ -183,7 +187,12 @@ pub(crate) fn cell(op: &str, digit: f64, x: Cell, y: Cell) -> Option<Cell> {
         0.0
     } else {
         // these are not computed exactly, whatever comes out
-        e + if matches!(op, "exp" | "log" | "cos" | "sin" | "pow") { digit * v.abs() } else { rounded(v, digit) }
+        e + match op {
+            "exp" | "log" | "cos" | "sin" | "pow" => digit * v.abs(),
+            // the erf of moonlet is up to 5 units off in f64
+            "erf" => 3.0 * digit * v.abs(),
+            _ => rounded(v, digit),
+        }
     }))
 }
 
@@ -263,9 +272,17 @@ pub(crate) mod tests {
     #[test_case("exp", (f64::NEG_INFINITY, 0.0), (0.0, 0.0) => (0.0, 0.0); "exp of minus infinity")]
     #[test_case("log", (1.0, 0.5), (0.0, 0.0) => (0.0, 0.5); "log")]
     #[test_case("log", (0.0, 0.0), (0.0, 0.0) => (f64::NEG_INFINITY, 0.0); "log of 0")]
+    #[test_case("erf", (0.0, 0.5), (0.0, 0.0) => (0.0, FRAC_2_SQRT_PI / 2.0); "erf where it is steepest")]
+    #[test_case("erf", (f64::NEG_INFINITY, 0.0), (0.0, 0.0) => (-1.0, 0.0); "erf of minus infinity")]
     #[test_case("pow", (2.0, 0.0), (3.0, 0.0) => (8.0, 0.0); "a power")]
     fn errors(op: &str, x: Cell, y: Cell) -> Cell {
         cell(op, 0.0, x, y).unwrap()
+    }
+
+    /// 0.8427007929497148 is between 1/2 and 1, where a unit is 2⁻⁵³.
+    #[test]
+    fn erf_is_off_by_five_units() {
+        assert!(cell("erf", f64::EPSILON, (1.0, 0.0), (0.0, 0.0)).unwrap().1 >= 5.0 * 2f64.powi(-53));
     }
 
     #[test_case(3.0, "f32" => 0.0; "a whole number")]

@@ -373,6 +373,22 @@ program
   chip:e5: scale n[tok/chip] by=-1 → f.s : {tok:4/chip} f32  after(chip:e4)
   nvswitch:ag1: all_gather f.s group=chip axis=tok order=[0 1] → f : {tok:4} f32 ^  after(chip:e5)
   return f
+=== exact-gelu
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:4, hidden:6/chip} f32
+  chip:ld2: load w ← ext → w : {hidden:6/chip, ffn:5} f32
+  chip:e1: matmul x[tok, hidden/chip], w[hidden/chip, ffn] contract=hidden → y.p : {tok:4, ffn:5} f32 +chip  after(chip:ld1, chip:ld2)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {tok:4, ffn:5} f32 ^  after(chip:e1)
+  chip:e2: scale y[tok, ffn] by=0.7071067811865476 → a : {tok:4, ffn:5} f32 ^  after(nvswitch:ar1)
+  chip:e3: erf a[tok, ffn] → b : {tok:4, ffn:5} f32 ^  after(chip:e2)
+  chip:e4: offset b[tok, ffn] by=1 → c : {tok:4, ffn:5} f32 ^  after(chip:e3)
+  chip:e5: mul y[tok, ffn], c[tok, ffn] → d : {tok:4, ffn:5} f32 ^  after(nvswitch:ar1, chip:e4)
+  chip:e6: scale d[tok, ffn] by=0.5 → f : {tok:4, ffn:5} f32 ^  after(chip:e5)
+  return f
 === sums
 topology
   level chip device

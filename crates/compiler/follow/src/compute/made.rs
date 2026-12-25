@@ -109,7 +109,7 @@ impl Computer<'_> {
                     },
                     "neg" => x.mapped("mul", 0.0, -1.0),
                     "reciprocal" => Cells { shape: vec![], cells: Rc::new(vec![(1.0, 0.0)]) }.both("div", digit, shape, &x),
-                    "exp" | "log" | "cos" | "sin" => x.mapped(op, digit, 0.0),
+                    "exp" | "log" | "erf" | "cos" | "sin" => x.mapped(op, digit, 0.0),
                     "add" | "sub" | "rsub" if number("alpha") != Some(1.0) => None,
                     "rsub" => operand("other")?.both("sub", digit, shape, &x),
                     "div" if *self.call.arg("rounding_mode") != Arg::None => None,

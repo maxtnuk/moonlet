@@ -141,7 +141,7 @@ impl Computer<'_> {
             "view" | "_unsafe_view" | "reshape" | "unsqueeze" | "squeeze" | "clone" | "contiguous" | "detach" | "alias" if x.dtype == out.dtype => tables.iter().filter_map(|t| t.viewed(&shape)).collect(),
             "_to_copy" if x.dtype == out.dtype => tables,
             "_to_copy" => self.unary_of("convert", &tables, &whole, None).ok()?,
-            "silu" | "exp" | "log" | "cos" | "sin" => self.unary_of(op, &tables, &whole, None).ok()?,
+            "silu" | "exp" | "log" | "erf" | "cos" | "sin" => self.unary_of(op, &tables, &whole, None).ok()?,
             "mul" | "add" | "sub" => {
                 let Rows { ids: more, stage: Stage::Looked { tables: others, .. } } = other? else { return None };
                 both(&mut ids, &more)?;
