@@ -59,6 +59,8 @@ def written(tmp_path, monkeypatch):
         path = tmp_path / f"{name}.py"
         path.write_text(text, encoding="utf-8")
         names.append(name)
+        # a file that is written right after another import is not found if the clock of the disk is coarse
+        importlib.invalidate_caches()
         return path, importlib.import_module(name)  # noqa: TID251
 
     yield write
