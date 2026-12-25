@@ -43,7 +43,7 @@ impl<'a> Run<'a> {
     pub(super) fn begin(&mut self, r: usize, Begun { work, call, group, reduce, strides }: Begun) {
         let rank = &mut self.ranks[r];
         let k = rank.started.len();
-        let number = rank.started.iter().filter(|s| s.group == group && !s.is_message()).count();
+        let number = rank.met.get(&group).copied().unwrap_or(0);
         let mut s = Started { work, group: group.clone(), number, reduce, strides, moves: None, sent: None, spread: None, root: None, scatter: None, given: Err(Lost::new(false, "", &call.place)), step: None, node: None, targets: vec![], made: None, nodes: vec![], waited: false, single: false, asked: None, call };
         if let Some((moves, sent, targets)) = s.call.collective() {
             s.given = rank.read(&sent, &s.call.place, self.program, Reader::Exchange(moves));
@@ -91,6 +91,10 @@ impl<'a> Run<'a> {
         }
         let (alone, place) = (s.is_message(), s.call.place.clone());
         let (known, text) = (s.moves.is_some(), format!("{} is not understood here", s.name()));
+        rank.works.entry(work).or_insert(k);
+        if !alone {
+            *rank.met.entry(group.clone()).or_default() += 1;
+        }
         rank.started.push(s);
         if let Some(kept) = kept {
             return self.give_back(r, k, kept);

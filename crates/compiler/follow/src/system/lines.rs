@@ -84,9 +84,12 @@ impl Program {
     /// Notes a line that computes, if a function can stand for it. One that is there twice is one value.
     pub(super) fn add_line(&mut self, i: &Instr) {
         let Some(line) = Line::of(i, self) else { return };
-        match self.lines.iter_mut().find(|l| l.results == line.results) {
-            Some(l) => l.on.iter_mut().zip(line.on).for_each(|(a, b)| *a += b),
-            None => self.lines.push(line),
+        match self.line_of.get(&line.results) {
+            Some(k) => self.lines[*k].on.iter_mut().zip(line.on).for_each(|(a, b)| *a += b),
+            None => {
+                self.line_of.insert(line.results.clone(), self.lines.len());
+                self.lines.push(line);
+            }
         }
     }
 

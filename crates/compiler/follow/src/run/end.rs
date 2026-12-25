@@ -1,5 +1,6 @@
 //! What is left when no rank can go on: what was never done, and in which order the rest was.
 
+use std::cell::LazyCell;
 use std::collections::{HashMap, HashSet};
 use crate::inputs::names::unpaired;
 use crate::log::Event;
@@ -147,8 +148,13 @@ impl<'a> Run<'a> {
     pub(super) fn orders(&mut self) -> Vec<String> {
         let p = self.program;
         let mut notes = vec![];
+        // most runs, and then there is no need to look at every two exchanges
+        if self.ranks.iter().all(|r| r.did.values().is_sorted()) {
+            return notes;
+        }
         let at: Vec<HashMap<usize, usize>> = self.ranks.iter().map(|r| r.did.iter().map(|(call, x)| (*x, *call)).collect()).collect();
         for (b, y) in p.exchanges.iter().enumerate() {
+            let before = LazyCell::new(|| p.before(&y.line));
             for (a, x) in p.exchanges[..b].iter().enumerate() {
                 let both = (0..self.ranks.len()).filter_map(|r| Some((r, at[r].get(&a)? < at[r].get(&b)?)));
                 let (first, second): (Vec<_>, Vec<_>) = both.partition(|(_, first)| *first);
@@ -157,7 +163,7 @@ impl<'a> Run<'a> {
                 if meet && (x.moves != Moves::Send && y.moves != Moves::Send || self.waits_for_ever([a, b], &at)) {
                     let text = format!("begins {} before {}, and rank {} begins them in the other order. Libraries such as NCCL can wait for ever then", y.line, x.line, ranks(&first));
                     second.iter().for_each(|(r, _)| self.say(true, *r, "", text.clone()));
-                } else if first.is_empty() && !second.is_empty() && p.is_before(&x.line, &y.line) {
+                } else if first.is_empty() && !second.is_empty() && before.contains(&x.line) {
                     notes.push(format!("every rank does {} before {}, and the plan has them in the other order; no value depends on it", y.line, x.line));
                 }
             }
