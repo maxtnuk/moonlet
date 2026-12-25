@@ -1,7 +1,7 @@
 use super::made::instead;
 use super::Binder;
-use crate::error::Res;
-use crate::placement::{InputAxis, LevelRef, LineKind, ValueRef, What, TIME};
+use crate::error::{Reported, Res};
+use crate::placement::{InputAxis, LevelRef, Line, LineKind, ValueRef, What, TIME};
 use crate::plan::results::called;
 use crate::plan::table::{AxisId, FunctionId, LevelId, ValueId};
 use moonlet::counted;
@@ -42,11 +42,15 @@ impl<'a> Binder<'a> {
     pub(super) fn find_level(&mut self, l: &LevelRef) -> Res<LevelId> {
         let Some(id) = self.plan.levels.ids().find(|i| self.plan.levels[*i].name == l.name) else {
             let all: Vec<_> = self.plan.levels.iter().map(|l| format!("{} ({})", l.name, l.count)).collect();
-            let whole = self.topology.levels.last().is_some_and(|x| x.name == l.name);
-            if whole {
+            if self.is_whole(&l.name) {
+                let divides = |line: &Line| matches!(&line.kind, LineKind::Divide { levels, .. } if levels.iter().any(|o| std::ptr::eq(o, l)));
+                if self.placement.lines.iter().any(divides) {
+                    // `repair` has said it
+                    return Err(Reported);
+                }
                 let (all, device) = (self.plan.levels.iter().map(|l| l.count).product(), &self.topology.device);
                 let message = format!("{} is the group of all {}, so nothing can be divided over it", l.name, counted(all, device.as_str()));
-                return self.fail(l.pos, message, self.without(l));
+                return self.fail(l.pos, message, "");
             }
             let help = match near(l.name.as_str(), self.plan.levels.iter().map(|l| l.name.as_str())) {
                 Some(n) => format!("did you mean {n}?").into(),
@@ -61,22 +65,6 @@ impl<'a> Binder<'a> {
             return self.fail(l.pos, format!("not every {name} has the same number of {}: {name}[{index}] is different", l.name), "nothing can be divided over such a level yet");
         }
         Ok(id)
-    }
-
-    /// The line with this level, over the devices in it instead. An axis that is wrong too is not repeated.
-    fn without(&self, whole: &LevelRef) -> Help {
-        let line = self.placement.lines.iter().find_map(|line| match &line.kind {
-            LineKind::Divide { levels, .. } if levels.iter().any(|l| std::ptr::eq(l, whole)) => Some(levels),
-            _ => None,
-        });
-        let Some(line) = line else { return Help::default() };
-        let others: Vec<&str> = line.iter().filter(|l| l.name != whole.name).map(|l| l.name.as_str()).collect();
-        let inside: Vec<&str> = self.plan.levels.iter().map(|l| l.name.as_str()).collect();
-        let (before, written) = (join(if others.is_empty() { &inside } else { &others }, ","), join(line, ","));
-        match self.divides(whole).filter(|a| self.axis_ids.contains_key(a.as_str())) {
-            Some(a) => Help::from("to divide over the devices in it, write ").with(Words::line(before, a.as_str())),
-            None => format!("to divide over the devices in it, write {before} in place of {written}").into(),
-        }
     }
 
     /// The only axis that the line with this level divides.

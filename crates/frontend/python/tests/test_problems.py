@@ -44,7 +44,14 @@ def test_the_repaired_program(problem, monkeypatch):
     assert made.get("answer", True)
 
 
-PASTED = ["devices-with-only-padding", "fewer-entries-than-devices", "helper-axis", "level-of-all-devices"]
+PASTED = [
+    "devices-with-only-padding",
+    "fewer-entries-than-devices",
+    "helper-axis",
+    "level-and-axis-turned",
+    "level-of-all-devices",
+    "tokens-over-two-machines",
+]
 
 
 @pytest.mark.parametrize("name", PASTED)
@@ -54,5 +61,5 @@ def test_the_help_can_be_pasted(name):
     )
     (new,) = (line for line in fixed if line not in broken)
     # what a help says to write comes last in it
-    shown = [re.split(r"here: |write |hidden: ", line)[-1] for line in says if line.startswith("  help: ")]
+    shown = [re.split(r"here: |write |hidden: | and (?=\")", line)[-1] for line in says if line.startswith("  help: ")]
     assert any(s in new for s in shown)

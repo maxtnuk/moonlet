@@ -5,6 +5,7 @@ mod digits;
 mod divide;
 mod made;
 mod names;
+mod repair;
 mod time;
 
 use crate::error::{Reported, Res};
@@ -76,6 +77,7 @@ struct Share {
 
 struct Binder<'a> {
     placement: &'a Placement,
+    flat: &'a Flat,
     /// The function that is placed comes first.
     reached: Vec<&'a FlatFunction>,
     topology: &'a Topology,
@@ -124,7 +126,7 @@ impl<'a> Binder<'a> {
             let _: LevelId = levels.add(LevelInfo { name: l.sub.clone(), count: l.count });
         }
         let plan = Plan { levels, digits: Table::new(), axes: Table::new(), functions: Table::new(), layers: None, changes: vec![], kept: vec![] };
-        let mut b = Binder { placement, reached, topology, plan, axis_ids: HashMap::new(), bounds: flat.bounds.iter().map(|(a, n)| (a.as_str(), *n)).collect(), layer_axes: BTreeSet::new(), divided: vec![], cuts: vec![], errors: vec![], warnings: vec![], changed: vec![] };
+        let mut b = Binder { placement, flat, reached, topology, plan, axis_ids: HashMap::new(), bounds: flat.bounds.iter().map(|(a, n)| (a.as_str(), *n)).collect(), layer_axes: BTreeSet::new(), divided: vec![], cuts: vec![], errors: vec![], warnings: vec![], changed: vec![] };
         b.program(flat)?;
         Ok(b)
     }

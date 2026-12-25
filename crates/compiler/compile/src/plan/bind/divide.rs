@@ -11,8 +11,11 @@ use std::collections::BTreeSet;
 
 impl Binder<'_> {
     pub(super) fn divide_all(&mut self) {
+        let said = self.repair();
         for line in &self.placement.lines {
-            if let (LineKind::Divide { levels, what }, true) = (&line.kind, self.errors.len() < MAX_PROBLEMS) {
+            if let (LineKind::Divide { levels, what }, true) = (&line.kind, self.errors.len() < MAX_PROBLEMS)
+                && said.iter().all(|l| !std::ptr::eq(*l, line))
+            {
                 let _ = self.divide(levels, what);
             }
         }
