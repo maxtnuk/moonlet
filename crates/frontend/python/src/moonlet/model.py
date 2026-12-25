@@ -1,6 +1,6 @@
 """From a function to the text of a logical program, and from there to a plan."""
 
 from ._eval import build
-from ._text import Model, System, UpTo
+from ._text import Model, Plan, UpTo
 
-__all__ = ["Model", "System", "UpTo", "build"]
+__all__ = ["Model", "Plan", "UpTo", "build"]

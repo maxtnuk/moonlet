@@ -18,7 +18,7 @@ import decode
 import pytest
 
 from moonlet.dtypes import bf16, f16, f64, i32, i64
-from moonlet.model import System, UpTo, build
+from moonlet.model import Plan, UpTo, build
 from moonlet.ops import convert, dot, silu, softmax
 from moonlet.placement import Placement, compile
 from moonlet.topology import Topology
@@ -29,7 +29,7 @@ ONE = "level chip device\nlevel node = chip × 1  nvswitch bw=900\n"
 SIZES = {"tok": UpTo(5), "head": 4, "h": 3, "ctx": 8}
 
 
-def compiled(devices: int) -> System:
+def compiled(devices: int) -> Plan:
     lines = decode.LINES if devices > 1 else {}
     return compile(Placement(build(decode.decode, SIZES), Topology("chip").group("node", devices, "nvswitch", bw=900), lines))
 
@@ -240,7 +240,7 @@ def alike[t, h](x: {t, h}, p: Scale[h], p_k: {h}) -> {t, h}:
     return x * p.k + p_k
 
 
-def plan_of(model, **more: int) -> System:
+def plan_of(model, **more: int) -> Plan:
     return compile(Placement(build(model, {"t": 2, "h": 2} | more), Topology("chip").group("node", 2, "nvswitch"), {"chip": "h"}))
 
 

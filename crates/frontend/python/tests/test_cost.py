@@ -10,7 +10,7 @@ from helpers import SIZES
 from models import mlp
 
 from moonlet.cost import Hardware, estimate
-from moonlet.model import System, UpTo, build
+from moonlet.model import Plan, UpTo, build
 from moonlet.ops import cut, dot, join
 from moonlet.placement import Placement, compile
 from moonlet.topology import Topology
@@ -26,7 +26,7 @@ def test_the_times_of_the_command(name, column):
     """The page about the command shows its table, and a test there runs it."""
     page = (COST.parents[2] / "docs" / "cost.md").read_text(encoding="utf-8")
     total = [c.strip() for c in re.findall(r"^\| total .*", page, re.MULTILINE)[0].split("|")][4 + column]
-    plan = System((COST / "tests" / "ir" / f"{name}.system.moonlet").read_text(encoding="utf-8"))
+    plan = Plan((COST / "tests" / "ir" / f"{name}.system.moonlet").read_text(encoding="utf-8"))
     e = estimate(plan, COST / "example.constants")
     assert re.fullmatch(r"(\S+) \(\+ 2 without a time\)", total)[1] == f"{e.known:.3e}".replace("e-0", "e-")
     assert str(e) == f"{e.known:.3e} s (+ 2 without a time)"
@@ -102,7 +102,7 @@ def test_the_rounds_of_a_loop():
     yield y.i
   return y
 """
-    e = estimate(System(f"{head}program\n{lines}"), ALL, loaded=True)
+    e = estimate(Plan(f"{head}program\n{lines}"), ALL, loaded=True)
     assert [(i.at, i.rounds) for i in e.instructions] == [
         ("chip:ld1", ()),
         ("chip:e1", (0,)),
@@ -169,7 +169,7 @@ def test_what_cannot_be_estimated():
     with pytest.raises(TypeError, match="estimate needs a plan"):
         estimate(P, ALL)
     with pytest.raises(ValueError, match="plan:1"):
-        estimate(System("no plan\n"), ALL)
+        estimate(Plan("no plan\n"), ALL)
 
 
 def test_an_open_size_counts_with_the_most_that_it_can_be():

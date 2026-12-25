@@ -13,7 +13,7 @@ from models import Mlp, Net, mlp, step
 
 from moonlet import _native
 from moonlet.errors import ModelError
-from moonlet.model import Model, System, build
+from moonlet.model import Model, Plan, build
 from moonlet.ops import dot, flatten, silu, softmax, take, unflatten
 from moonlet.placement import Placement, compile
 
@@ -265,7 +265,7 @@ def test_warnings():
     system = compile(
         Placement(model_of(f), "level chip device\nlevel node = chip × 6  nvswitch bw=900\n", "place f on G:\n  chip: hidden\n")
     )
-    assert isinstance(system, System)
+    assert isinstance(system, Plan)
     in_model, in_placement = system.warnings
     assert (in_model.place.file, in_model.message) == (__file__, "nothing reads y")
     assert str(in_placement) == (

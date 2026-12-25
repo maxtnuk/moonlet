@@ -7,7 +7,7 @@ from dataclasses import dataclass, field, replace
 
 from . import _native
 from ._given import Entry, Given, one_line
-from ._text import Gathered, Model, System
+from ._text import Gathered, Model, Plan
 from .errors import ModelError, near
 from .topology import Topology
 
@@ -96,7 +96,7 @@ class Placement:
         return f"Placement({self.model!r}, {self.topology!r}, {lines})"
 
 
-def compile(placement: Placement, *, compare: bool = True) -> System:
+def compile(placement: Placement, *, compare: bool = True) -> Plan:
     """Makes a program for all devices, divided as the placement says.
 
     What cannot be computed like this raises `ModelError`: at the Python code, with the lines of the placement that divide it.
@@ -112,7 +112,7 @@ def compile(placement: Placement, *, compare: bool = True) -> System:
     if text is None:
         raise ModelError(p for p in problems if not p.warning)
     noted = tuple(Gathered.of(g, placed.line, model.note(g, placed.line)) for g in gathers)
-    return System(text, problems, noted, model.name, tuple(names))
+    return Plan(text, problems, noted, model.name, tuple(names))
 
 
 def rows(lines: Lines) -> dict[str, tuple[str, ...]]:
