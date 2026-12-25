@@ -3,7 +3,7 @@
 use moonlet::counted;
 use std::collections::BTreeSet;
 use std::rc::Rc;
-use crate::cells::number::elem;
+use crate::cells::number::{elem, is_whole};
 use crate::compute::{Known, Lost, Step};
 use crate::log::{Arg, Call, Tensor};
 use crate::piece::{Piece, Unreduced};
@@ -162,8 +162,11 @@ impl<'a> Run<'a> {
         }
         // what is done to all rows alike is done to the whole value
         let given = rows.as_ref().map_or_else(|| pieces.clone(), |x| x.wholes.clone());
+        let s = &self.ranks[calls[0].0].started[calls[0].1];
+        // a mean is the sum with a factor, and the program can multiply by the number of ranks later
+        let mean = rows.is_none() && s.reduce.as_deref() == Some("avg") && s.sent.as_ref().is_some_and(|t| !is_whole(elem(&t.dtype)));
         let result = match moves {
-            Moves::Reduce => self.reduce(self.ranks[calls[0].0].started[calls[0].1].reduce.as_deref(), &given),
+            Moves::Reduce => self.reduce(if mean { Some("sum") } else { s.reduce.as_deref() }, &given),
             Moves::Gather | Moves::Swap | Moves::Send => Ok(given[0].iter().filter(|p| given.iter().all(|g| p.like(g, false).is_some())).cloned().collect::<Vec<Piece>>()),
         };
         let all = match result {
@@ -173,6 +176,10 @@ impl<'a> Run<'a> {
         self.compare(calls, &places, moves, &all, &pieces);
         let known = |all: Vec<Piece>| rows.as_ref().map_or_else(|| Ok(all.clone()).into(), |r| r.of(all.clone()));
         match moves {
+            Moves::Reduce if mean => {
+                let (program, by) = (self.program, 1.0 / calls.len() as f64);
+                self.finish_as(calls, |place, (_, t, _)| program.scaled(&all, by, elem(&t.dtype), place).into());
+            }
             Moves::Reduce => self.finish_as(calls, |_, _| known(all.clone())),
             Moves::Gather | Moves::Swap | Moves::Send => {
                 let program = self.program;
@@ -405,5 +412,44 @@ impl Started {
             return "scatter";
         }
         self.moves.map_or(self.call.op.split_once("::").map_or(&self.call.op, |x| x.1), |m| m.name())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Answer, follow};
+    use test_case::test_case;
+
+    const SUM: &str = "return y";
+    const MEAN: &str = "chip:e2: scale y[h] by=0.5 → m : {h:4} f32 ^  after(nvswitch:ar1)\n  return m";
+    const TWICE: &str = "aten::mul(self=%2, other=2) -> %3:float32[4]&3 @ f.py:4\nresult %3 @ f.py:5";
+    const AS_IT_IS: &str = "result %2 @ f.py:5";
+
+    #[test_case("f32", SUM, "avg", TWICE => "matches"; "a mean times the number of ranks")]
+    #[test_case("f32", SUM, "avg", "aten::silu(self=%2) -> %4:float32[4]&4 @ f.py:4\naten::mul(self=%2, other=2) -> %3:float32[4]&3 @ f.py:4\nresult %3 @ f.py:5" => "matches"; "a mean that something else reads too")]
+    #[test_case("f32", SUM, "avg", AS_IT_IS => "different"; "a mean for a sum")]
+    #[test_case("f32", SUM, "avg", "aten::mul(self=%2, other=3) -> %3:float32[4]&3 @ f.py:4\nresult %3 @ f.py:5" => "different"; "another number")]
+    #[test_case("f32", MEAN, "avg", AS_IT_IS => "matches"; "a mean in the system")]
+    #[test_case("f32", MEAN, "sum", AS_IT_IS => "different"; "a sum for a mean")]
+    #[test_case("f32", SUM, "max", TWICE => "different"; "the largest")]
+    #[test_case("bf16", SUM, "avg", TWICE => "matches"; "a mean in a small type")]
+    #[test_case("i64", SUM, "avg", TWICE => "different"; "a mean of whole numbers, which are cut")]
+    fn a_mean_over_the_ranks(elem: &str, end: &str, how: &str, run: &str) -> &'static str {
+        let system = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:6/chip, h:4}} f32\n  chip:e1: sum x[t/chip, h] over=t → y.p : {{h:4}} f32 +chip  after(chip:ld1)\n  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {{h:4}} f32 ^  after(chip:e1)\n  {end}\n");
+        let dtype = match elem {
+            "bf16" => "bfloat16",
+            "i64" => "int64",
+            _ => "float32",
+        };
+        let log = |r: usize| {
+            let text = format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[3,4]&0 at [{},0]\naten::sum(self=%0, dim=[0], keepdim=false, dtype=none) -> %2:float32[4]&2 @ f.py:2\nbegin 0 c10d::allreduce_(tensors=[%2]) group 0 [0,1] reduce {how} @ f.py:3\nwaited 0\n{run}\nfinished\n", 3 * r);
+            (format!("rank{r}.log"), text.replace("float32", dtype))
+        };
+        match follow(&moonlet::System::parse("s", &system.replace("f32", elem)).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap() {
+            Answer::Matches(_) | Answer::MatchesIf(..) => "matches",
+            Answer::Different(_) => "different",
+            Answer::LooksEqual(_) => "looks equal",
+            Answer::Unclear(_) => "unclear",
+        }
     }
 }
