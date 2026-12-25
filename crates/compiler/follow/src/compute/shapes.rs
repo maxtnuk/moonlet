@@ -65,6 +65,13 @@ impl Call {
         Ok(Ranges { dim, each: each.collect() })
     }
 
+    /// `x[start::step]`: only all of them, and not up to an end.
+    pub(crate) fn every_of(&self, p: &Piece, out: &Tensor) -> Option<Piece> {
+        let (x, dim, at) = self.sliced()?;
+        let (start, step) = (at(self.arg("start").whole().unwrap_or(0)), usize::try_from(self.arg("step").whole()?).ok()?);
+        (start < step && x.shape[dim] == step * out.shape[dim]).then(|| p.every(dim, start, step))?
+    }
+
     /// The same cells several times: `expand` has a dimension of one cell, or a new one in front, that is now longer, and `repeat` begins
     /// each dimension again as often as it says.
     pub(crate) fn repeats_of(&self, p: &Piece, out: &Tensor) -> Option<Piece> {
@@ -118,11 +125,8 @@ impl Computer<'_> {
         })).collect()
     }
 
-    /// `x[start::step]`: only all of them, and not up to an end.
     fn every(&self, all: &[Piece], out: &Tensor) -> Known {
-        let (x, dim, at) = self.call.sliced().ok_or_else(|| self.unknown(""))?;
-        let (start, step) = (at(self.call.arg("start").whole().unwrap_or(0)), self.call.arg("step").whole().and_then(|s| usize::try_from(s).ok()).unwrap_or(0));
-        let part: Vec<Piece> = if start < step && x.shape[dim] == step * out.shape[dim] { all.iter().filter_map(|p| p.every(dim, start, step)).collect() } else { vec![] };
+        let part: Vec<Piece> = all.iter().filter_map(|p| self.call.every_of(p, out)).collect();
         if part.is_empty() { Err(self.unknown(" with this step")) } else { Ok(part) }
     }
 

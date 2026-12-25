@@ -66,6 +66,8 @@ Collectives and what stands out are never folded.
 
 - The logs have the order and no times, so every operation is as wide as another, and so is a folded module. [Another run with `torch.profiler`](times.md) has the times.
 - After an operation that is not known here, such as one with random numbers, and after messages, `all_to_all` and `reduce_scatter`, values have a `?`. So do pieces of several sizes.
+- A piece can also lose its place in the whole, such as in `tril` of some rows, or in `silu` of a part of a sum. What is computed from it has a `?` too, and the page names the line where that happened.
+- A `?` can be the only sign of a mistake. If every rank adds the bias before the `all_reduce`, or if the `all_reduce` before a norm is missing, nothing stands out, and the values after it have a `?`.
 - Operations at the same line of the program are drawn as one line. If the ranks have cells of different values there, each value stands by itself.
 - One page is for one run, with at most 10000 lines.
 - What is computed outside of every module, such as a backward pass, is not folded.

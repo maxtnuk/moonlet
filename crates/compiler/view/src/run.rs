@@ -321,7 +321,7 @@ impl Kind {
         let axis = |name: String, size: usize| Axis { name, size: Some(size), actual: Some(size), bound: false, over: vec![], window: None };
         let along = h.cells.as_ref().ok().and_then(|c| c.along.as_ref());
         let named = |a: &Along| format!("{}{}", if a.axes.is_empty() { "one".into() } else { a.axes.join("·") }, if a.step > 1 { format!(" by {}", a.step) } else { String::new() });
-        let placed = h.cells.as_ref().ok().filter(|c| c.is_placed && c.along.is_some()).map(|c| (c.value, c.at.clone()));
+        let placed = h.cells.as_ref().ok().filter(|c| c.unplaced.is_none() && c.along.is_some()).map(|c| (c.value, c.at.clone()));
         let axes = h.shape.iter().enumerate().map(|(k, n)| match along {
             Some(all) => axis(named(&all[k]), if placed.is_some() { all[k].of } else { *n }),
             None => axis(format!("{name}.{k}"), *n),
@@ -446,11 +446,11 @@ impl<'a> Drawn<'a> {
         let bytes = size(h);
         let (cells, part, unknown) = match &h.cells {
             Err(why) => (None, None, Some(why.clone())),
-            Ok(c) => match &c.along {
-                None => (None, None, Some("they are not in one row".into())),
+            Ok(c) => match (&c.unplaced, &c.along) {
                 // that the ranks have parts of the same sum is not known either
-                Some(_) if !c.is_placed => (None, None, Some("no input says it: log.input(…, start=, whole=)".into())),
-                Some(all) => (Some(all.iter().zip(&h.shape).map(|(a, n)| (a.start, a.start + n)).collect()), c.part, (c.is_part && c.part.is_none()).then(|| "a part of a sum, which is divided in several ways".into())),
+                (Some(why), _) => (None, None, Some(why.clone())),
+                (_, None) => (None, None, Some("they are not in one row".into())),
+                (_, Some(all)) => (Some(all.iter().zip(&h.shape).map(|(a, n)| (a.start, a.start + n)).collect()), c.part, (c.is_part && c.part.is_none()).then(|| "a part of a sum, which is divided in several ways".into())),
             },
         };
         Has { devices: vec![rank], cells, part, bytes, unknown }

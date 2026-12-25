@@ -13,6 +13,7 @@ use std::collections::{BTreeSet, HashMap};
 use moonlet_same::Id;
 use crate::piece::Piece;
 use crate::piece::digit::{cut, merged, merged_fixed, Digit, Dim, Fixed};
+use crate::seen::rows::Fact;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Axis {
@@ -20,6 +21,8 @@ pub(super) struct Axis {
     /// As the program calls it.
     pub(super) shown: String,
     pub(super) size: usize,
+    /// How many of its cells in a row an input has on one rank. Cells apart by less than this are apart in the program, and not on two ranks.
+    pub(super) piece: usize,
 }
 
 /// Why cells of two ranks are taken for the same ones.
@@ -33,17 +36,27 @@ pub(super) enum Basis {
     Met,
 }
 
+/// Whether it is known where a rank's cells are in the whole.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Place {
+    Known,
+    /// Not after the operation that makes this value, which nobody has named yet.
+    Lost,
+    /// Why not.
+    Unknown(String),
+}
+
 #[derive(Debug)]
 pub(super) struct Value {
     pub(super) axes: Vec<Axis>,
-    /// Whether it is known which cells of the inputs it was computed from.
-    pub(super) placed: bool,
+    pub(super) place: Place,
     pub(super) basis: BTreeSet<(Basis, String)>,
 }
 
 #[derive(Debug, Default)]
 pub(super) struct Values {
     all: Vec<Value>,
+    facts: HashMap<Id, Fact>,
     ids: HashMap<(String, Vec<Id>), Id>,
 }
 
@@ -62,7 +75,15 @@ impl Values {
         &self.all[id]
     }
 
-    fn add(&mut self, key: (String, Vec<Id>), value: impl FnOnce(&Values, Id) -> Value) -> Id {
+    pub(super) fn fact(&self, id: Id) -> Option<&Fact> {
+        self.facts.get(&id)
+    }
+
+    pub(super) fn know(&mut self, id: Id, fact: Fact) {
+        self.facts.insert(id, fact);
+    }
+
+    pub(super) fn add(&mut self, key: (String, Vec<Id>), value: impl FnOnce(&Values, Id) -> Value) -> Id {
         if let Some(id) = self.ids.get(&key) {
             return *id;
         }
@@ -73,46 +94,121 @@ impl Values {
         id
     }
 
-    fn basis(&self, reads: &[Id]) -> BTreeSet<(Basis, String)> {
+    pub(super) fn basis(&self, reads: &[Id]) -> BTreeSet<(Basis, String)> {
         reads.iter().flat_map(|r| self.all[*r].basis.iter().cloned()).collect()
     }
 
+    /// That of what is computed from these: unknown for the reason of the first one that is.
+    pub(super) fn place(&self, reads: &[Id]) -> Place {
+        reads.iter().map(|r| &self.all[*r].place).find(|p| **p != Place::Known).cloned().unwrap_or(Place::Known)
+    }
+
+    pub(super) fn place_after(&self, reads: &[Id], is_kept: bool) -> Place {
+        match self.place(reads) {
+            Place::Known if !is_kept => Place::Lost,
+            place => place,
+        }
+    }
+
+    /// Names the operation, such as `aten::sort at f.py:3`, if its operands had a place and this result of it has none.
+    pub(super) fn made_by(&mut self, id: Id, what: impl Fn() -> String) {
+        if self.all[id].place == Place::Lost {
+            self.all[id].place = Place::Unknown(format!("its place in the whole is not known after {}", what()));
+        }
+    }
+
     /// An input of this shape. `key` says what makes it another one than others of its name.
-    pub(super) fn input(&mut self, key: String, shape: &[usize], shown: impl Fn(usize) -> String, placed: bool, basis: Option<(Basis, String)>) -> Piece {
-        let id = self.add((format!("input {key}"), vec![]), |_, id| Value { axes: fresh(id, shape, shown), placed, basis: basis.into_iter().collect() });
+    pub(super) fn input(&mut self, key: String, shape: &[usize], shown: impl Fn(usize) -> String, place: Place, basis: Option<(Basis, String)>) -> Piece {
+        let id = self.add((format!("input {key}"), vec![]), |_, id| Value { axes: fresh(id, shape, shown), place, basis: basis.into_iter().collect() });
         self.whole(id, shape)
     }
 
-    fn whole(&self, id: Id, shape: &[usize]) -> Piece {
+    /// Every rank has pieces of this shape of an input.
+    pub(super) fn divided(&mut self, id: Id, shape: &[usize]) {
+        self.all[id].axes.iter_mut().zip(shape).for_each(|(a, n)| a.piece = *n);
+    }
+
+    /// Whether all numbers of this digit are in each piece of the inputs, so that it is the program that chose one and not the rank.
+    pub(super) fn is_within_a_piece(&self, of: Id, d: &Digit) -> bool {
+        self.axis(of, &d.axis).is_some_and(|a| d.inner * d.count <= a.piece)
+    }
+
+    pub(super) fn whole(&self, id: Id, shape: &[usize]) -> Piece {
         Piece { of: id, dims: self.all[id].axes.iter().zip(shape).map(|(a, n)| Digit::all(&a.name, *n)).collect(), fixed: Fixed::new(), sums: vec![] }
+    }
+
+    /// For each id a cell for each of `n` rows, which is 1 for the row that it asks for and 0 for all others.
+    pub(super) fn one_hot(&mut self, ids: &Piece, n: usize) -> Piece {
+        let row = |id: Id| format!("{id}.row");
+        let of = self.add((format!("one_hot {n}"), vec![ids.of]), |all, id| {
+            let of = &all.all[ids.of];
+            let axes = of.axes.iter().cloned().chain([Axis { name: row(id), shown: "row".into(), size: n, piece: n }]).collect();
+            Value { axes, place: of.place.clone(), basis: of.basis.clone() }
+        });
+        let mut p = Piece { of, ..ids.clone() };
+        p.dims.push(Digit::all(&row(of), n));
+        p
     }
 
     /// What is only known as this result of these very cells.
     pub(super) fn alone(&mut self, how: &str, reads: &[Piece], shape: &[usize]) -> Piece {
         let ids: Vec<Id> = reads.iter().map(|p| p.of).collect();
-        let id = self.add((format!("alone {how} {reads:?} {shape:?}"), ids.clone()), |all, id| Value {
-            axes: fresh(id, shape, |k| format!("dim {k}")),
-            placed: reads.iter().all(|p| p.fixed.is_empty() && p.sums.is_empty() && all.all[p.of].placed),
-            basis: all.basis(&ids),
+        let id = self.add((format!("alone {how} {reads:?} {shape:?}"), ids.clone()), |all, id| {
+            let is_whole = reads.iter().all(|p| p.sums.is_empty() && p.fixed.keys().all(|d| all.is_within_a_piece(p.of, d)));
+            Value { axes: fresh(id, shape, |k| format!("dim {k}")), place: all.place_after(&ids, is_whole), basis: all.basis(&ids) }
         });
         self.whole(id, shape)
+    }
+
+    /// The same for an operation that is linear in all `reads` that are parts of a sum: they and the result are the same part, each of its own sum.
+    pub(super) fn alone_in_parts(&mut self, how: &str, reads: &[Piece], shape: &[usize]) -> Option<Piece> {
+        let from = reads.iter().find(|p| !p.sums.is_empty())?;
+        if reads.iter().any(|p| !p.sums.is_empty() && p.sums != from.sums) {
+            return None;
+        }
+        let terms: Vec<&Digit> = from.sums.iter().flat_map(|s| s.keys()).collect();
+        let own = terms.iter().map(|d| self.axis(from.of, &d.axis)).collect::<Option<Vec<_>>>()?;
+        let whole: Vec<Piece> = reads.iter().map(|p| Piece { sums: vec![], ..p.clone() }).collect();
+        let mut made = self.alone(&format!("{how} in parts {terms:?} {:?}", reads.iter().map(|p| p.sums.is_empty()).collect::<Vec<_>>()), &whole, shape);
+        let axes = &mut self.all[made.of].axes;
+        for a in own {
+            if axes.iter().all(|x| x.name != a.name) {
+                axes.push(a);
+            }
+        }
+        made.sums.clone_from(&from.sums);
+        Some(made)
     }
 
     /// The same, given to all ranks by a collective, whatever each of them had.
     pub(super) fn met(&mut self, how: &str, at: &str, reads: &[Piece], shape: &[usize]) -> Piece {
         let p = self.alone(how, reads, shape);
         self.all[p.of].basis = [(Basis::Met, at.to_string())].into();
+        self.made_by(p.of, || at.to_string());
         p
     }
 
     /// The same is done to each cell, or along the digits that `how` has.
     pub(super) fn each(&mut self, how: &str, x: &Piece) -> Piece {
-        let of = self.add((format!("each {how}"), vec![x.of]), |all, _| Value { axes: all.all[x.of].axes.clone(), placed: all.all[x.of].placed, basis: all.basis(&[x.of]) });
+        let of = self.add((format!("each {how}"), vec![x.of]), |all, _| Value { axes: all.all[x.of].axes.clone(), place: all.place(&[x.of]), basis: all.basis(&[x.of]) });
         Piece { of, ..x.clone() }
+    }
+
+    /// `x[:, :4].sum(1)` is a part of the sum of all columns, and if the program chose these columns, also a value like any other. Then it is taken
+    /// for that, and is no part of a sum any more.
+    pub(super) fn settled(&mut self, x: &Piece) -> Piece {
+        let [term] = &x.sums[..] else { return x.clone() };
+        if !term.keys().all(|d| self.is_within_a_piece(x.of, d)) {
+            return x.clone();
+        }
+        let key = (format!("term {:?}", term.keys().collect::<Vec<_>>()), vec![x.of]);
+        let of = self.add(key, |all, _| Value { axes: all.all[x.of].axes.clone(), place: all.place(&[x.of]), basis: all.basis(&[x.of]) });
+        Piece { of, dims: x.dims.clone(), fixed: merged_fixed(x.fixed.clone().into_iter().chain(term.clone())), sums: vec![] }
     }
 
     /// Dimensions become one cell each. `adds`: they are added up, so that ranks which divide them have parts of a sum.
     pub(super) fn along(&mut self, how: &str, x: &Piece, dims: &[usize], keep: bool, adds: bool) -> Option<Piece> {
+        let x = &if adds { x.clone() } else { self.settled(x) };
         let gone: Dim = dims.iter().flat_map(|k| x.dims[*k].clone()).collect();
         if gone.iter().any(Digit::is_copy) || !adds && !x.sums.is_empty() {
             return None;
@@ -122,7 +218,7 @@ impl Values {
         let how = format!("along {how} {:?}", canonical(&gone, &terms));
         let made = Piece { of: 0, dims: kept, fixed, sums: with_terms(x.sums.clone(), &terms)? };
         let axes = self.axes_of(&made, |name| self.axis(x.of, name))?;
-        let of = self.add((how, vec![x.of]), |all, _| Value { axes, placed: all.all[x.of].placed, basis: all.basis(&[x.of]) });
+        let of = self.add((how, vec![x.of]), |all, _| Value { axes, place: all.place(&[x.of]), basis: all.basis(&[x.of]) });
         Some(Piece { of, ..made })
     }
 
@@ -137,8 +233,12 @@ impl Values {
     /// An operation of two operands. `letters`: which dimensions of both and of the result belong together. One that the result does not have is
     /// summed. `None` if this cannot be said for whole values, such as for cells 0..4 of one operand with cells 4..8 of the other.
     pub(super) fn pair(&mut self, op: &str, how: &str, a: &Piece, b: &Piece, [la, lb, lo]: [&str; 3]) -> Option<Piece> {
-        let parts = [a, b].map(|p| !p.sums.is_empty());
-        if !(parts == [false; 2] || matches!(op, "mul" | "matmul") && parts != [true; 2] || op == "div" && parts == [true, false]) {
+        let fits = |a: &Piece, b: &Piece| {
+            let parts = [a, b].map(|p| !p.sums.is_empty());
+            parts == [false; 2] || matches!(op, "mul" | "matmul") && parts != [true; 2] || op == "div" && parts == [true, false]
+        };
+        let (a, b) = &if fits(a, b) { (a.clone(), b.clone()) } else { (self.settled(a), self.settled(b)) };
+        if !fits(a, b) {
             return None;
         }
         // x @ x.t() has the rows of x twice, and these are two axes
@@ -159,7 +259,7 @@ impl Values {
         let axis = |name: &str| {
             self.axis(a.of, name).or_else(|| own.iter().find(|x| x.1 == name).and_then(|x| {
                 let own = self.axis(b_of, &x.0)?;
-                Some(Axis { name: name.into(), shown: own.shown + &"'".repeat(x.1.len() - x.0.len()), size: own.size })
+                Some(Axis { name: name.into(), shown: own.shown.clone() + &"'".repeat(x.1.len() - x.0.len()), ..own })
             }))
         };
 
@@ -175,6 +275,15 @@ impl Values {
                 None => gone.extend(cells),
             }
             pairs.extend(matched);
+        }
+        // row 2 of x and what is computed from row 2 of x have one row in common. As two, they would be 2^n after n layers of x + f(x)
+        for (n, new) in &own {
+            let of = |p: &Piece, n: &str| p.fixed.iter().filter(|(d, _)| d.axis == n).map(|(d, k)| ((d.inner, d.count), *k)).collect::<Vec<_>>();
+            let only_fixed = |p: &Piece, n: &str| p.dims.iter().flatten().chain(p.sums.iter().flat_map(|s| s.keys())).all(|d| d.axis != *n);
+            let (x, y) = (of(a, n), of(&b, new));
+            if let Some(((inner, count), _)) = x.first() && x == y && only_fixed(a, n) && only_fixed(&b, new) {
+                pairs.push((Digit::new(n, *inner, *count), Digit::new(new, *inner, *count)));
+            }
         }
         let mut matches = pairs.iter().map(|(x, y)| Match::of(x, y, axis(&x.axis)?.size, axis(&y.axis)?.size)).collect::<Option<Vec<_>>>()?;
         matches.sort();
@@ -193,16 +302,28 @@ impl Values {
             return None;
         }
         let mut rest = b.fixed.clone();
-        for m in &matches {
-            let of_a = within(&a.fixed, &m.a, m.lo_a, m.count)?.0;
-            let (of_b, others) = within(&rest, &m.b, m.lo_b, m.count)?;
-            let moved = of_b.into_iter().map(|(d, n)| (Digit::new(&m.a, d.inner / m.lo_b * m.lo_a, d.count), n));
-            if merged_fixed(moved) != merged_fixed(of_a) || cells_within(a, &m.a, m.lo_a, m.count)? != cells_within(&b, &m.b, m.lo_b, m.count)? {
-                return None;
-            }
-            rest = others;
+        for m in &mut matches {
+            // the heads of a rank and `cos[:2]` have no digit in common above the 2 cells, so only these go together. A rank that has two halves of
+            // one value chose them too
+            let of_b = own.iter().find(|x| x.1 == m.b).map_or("", |x| &x.0);
+            let chosen = |p: &Piece, axis: &str, own: &str, lo: usize| {
+                let all = p.fixed.keys().filter(|d| d.axis == axis && d.inner > lo && (m.a == of_b || self.is_within_a_piece(p.of, &Digit::new(own, d.inner, d.count))));
+                all.map(|d| d.inner / lo).min()
+            };
+            let less = [chosen(a, &m.a, &m.a, m.lo_a), chosen(&b, &m.b, of_b, m.lo_b)].into_iter().flatten().fold(m.count, usize::min);
+            rest = match apart(a, &b, &rest, m) {
+                Some(rest) => rest,
+                None => {
+                    m.count = less;
+                    apart(a, &b, &rest, m)?
+                }
+            };
         }
-        let (terms, fixed) = terms(&kept, &gone, merged_fixed(a.fixed.clone().into_iter().chain(rest)))?;
+        // of `x[:, :48] @ w` with 48 rows of w, all is summed, and which 48 columns these are is no part of that
+        let beyond = |d: &Digit| matches.iter().any(|m| m.a == d.axis && d.inner >= m.lo_a * m.count && gone.iter().any(|g| g.axis == m.a && g.inner >= m.lo_a));
+        let (free, summed): (Fixed, Fixed) = merged_fixed(a.fixed.clone().into_iter().chain(rest)).into_iter().partition(|(d, _)| beyond(d));
+        let (terms, fixed) = terms(&kept, &gone, summed)?;
+        let fixed: Fixed = fixed.into_iter().chain(free).collect();
         let all: Vec<&Digit> = kept.iter().flatten().chain(&gone).chain(fixed.keys()).chain(terms.keys()).filter(|d| !d.is_copy()).collect();
         if all.iter().enumerate().any(|(k, x)| all[..k].iter().any(|y| x.axis == y.axis && cross((x.inner, x.count), (y.inner, y.count)))) {
             return None;
@@ -211,9 +332,18 @@ impl Values {
         let made = Piece { of: 0, dims: kept, fixed, sums: with_terms(sums, &terms)? };
         let axes = told_apart(self.axes_of(&made, axis)?);
         let key = (format!("pair {op} {how} {own:?} {matches:?} {:?}", canonical(&gone, &terms)), vec![a.of, b_of]);
-        let of = self.add(key, |all, _| Value { axes, placed: [a.of, b_of].iter().all(|x| all.all[*x].placed), basis: all.basis(&[a.of, b_of]) });
+        let of = self.add(key, |all, _| Value { axes, place: all.place(&[a.of, b_of]), basis: all.basis(&[a.of, b_of]) });
         Some(Piece { of, ..made })
     }
+}
+
+/// What of `rest`, which is fixed in `b`, does not go with something in `a`. `None` if these are not the same cells.
+fn apart(a: &Piece, b: &Piece, rest: &Fixed, m: &Match) -> Option<Fixed> {
+    let of_a = within(&a.fixed, &m.a, m.lo_a, m.count)?.0;
+    let (of_b, others) = within(rest, &m.b, m.lo_b, m.count)?;
+    let moved = of_b.into_iter().map(|(d, n)| (Digit::new(&m.a, d.inner / m.lo_b * m.lo_a, d.count), n));
+    let same = merged_fixed(moved) == merged_fixed(of_a) && cells_within(a, &m.a, m.lo_a, m.count)? == cells_within(b, &m.b, m.lo_b, m.count)?;
+    same.then_some(others)
 }
 
 impl Match {
@@ -242,7 +372,7 @@ impl Match {
 }
 
 fn fresh(id: Id, shape: &[usize], shown: impl Fn(usize) -> String) -> Vec<Axis> {
-    shape.iter().enumerate().map(|(k, n)| Axis { name: format!("{id}.{k}"), shown: shown(k), size: *n }).collect()
+    shape.iter().enumerate().map(|(k, n)| Axis { name: format!("{id}.{k}"), shown: shown(k), size: *n, piece: *n }).collect()
 }
 
 /// `u.0, u.0` of two inputs with one name are `u.0, u.0'`.
@@ -396,7 +526,7 @@ mod tests {
 
     #[test]
     fn axes_with_one_name() {
-        let axes = ["u.0", "x", "u.0", "u.0'"].map(|n| Axis { name: String::new(), shown: n.into(), size: 1 });
+        let axes = ["u.0", "x", "u.0", "u.0'"].map(|n| Axis { name: String::new(), shown: n.into(), size: 1, piece: 1 });
         assert_eq!(told_apart(axes.into()).into_iter().map(|a| a.shown).collect::<Vec<_>>(), ["u.0", "x", "u.0'", "u.0''"]);
     }
 }
