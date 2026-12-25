@@ -369,7 +369,7 @@ fn divided_layers() {
     let six = "level chip device\nlevel node = chip × 6  nvswitch bw=900\n";
     check_model("layers", LAYERS, NODES, "  node: layer (1·4)\n  chip: k\n", &["ib:sd1@0: send", "group=chip op=sum"]);
     check_model("layers-digits", LAYERS, NODES, "  node,chip: layer\n", &["ib:sd2@1: send g@1 group=node·chip from=0·1 to=1·0"]);
-    check_model("layers-part", LAYERS, six, "  chip: (layer:2 · h:3)\n", &["group=chip⟨2⟩ from=0 to=1"]);
+    check_model("layers-part", LAYERS, six, "  chip: (layer:2 · h:3)\n", &["group=chip.a from=0 to=1"]);
     // two values go from layer to layer, and change places
     let two = "g(x : {t:4, h:4}, z : {t, h}, w : {h, k:6}, v : {k, h}):\n  a = x *[h] w\n  b = z *[h] w\n  return b *[k] v, a *[k] v\n\nf(x : {t, h}, c : {t, h}, w : {layer:4, h, k}, v : {layer, k, h}, o : {h, n:3}):\n  y, z = repeat g over layer (x, c ; w, v)\n  return z *[h] o\n";
     check_model("layers-written-out", two, NODES, "  node: layer\n  chip: h\n", &["send", "group=node from=0 to=1"]);
@@ -407,6 +407,19 @@ fn the_products_of_the_compiler() {
     for name in ["digits", "digits-back", "padded", "stages", "product-ffn", "product-hidden"] {
         same(&dir, &whole, &std::fs::read_to_string(from.join(format!("systems/{name}.system.moonlet"))).unwrap());
     }
+}
+
+/// Both parts of the chips have two, so only their names tell them apart.
+#[test_case(PAIRS, "  chip: (kv · g)\n", "split chip = chip.a:2 × chip.b:2"; "one level")]
+#[test_case(PAIRS, "  chip: (g · kv)\n", "g:2/chip.a"; "the other axis outside")]
+#[test_case("level chip device\nlevel node = chip × 8  nvswitch bw=900\n", "  chip: (kv · g · t)\n", "t:2/chip.c"; "three parts")]
+fn parts_of_the_same_size(topology: &str, lines: &str, has: &str) {
+    let model = "f(x : {t:2, h:5}, q : {h, kv:2, g:2}, k : {h, kv}, v : {g}, o : {kv, h}):
+  a = (x *[h] q) * (x *[h] k)
+  s = a *[g] v
+  return s *[kv] o
+";
+    check_model(&this_test(), model, topology, lines, &[has, "all_reduce"]);
 }
 
 /// Layers in layers: the same as with the inner ones written out in the model.

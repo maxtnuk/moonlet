@@ -70,8 +70,7 @@ impl Line<'_> {
     /// The digits of `level` over which `x` is not a partial sum, if it is one over others. `None` if the level does not exist.
     pub(super) fn replicated(&self, x: &Type, level: &Name) -> Option<Vec<Digit>> {
         let partial = State::of(x).partial_over(level);
-        let parts = &self.levels().level(level)?.parts;
-        let digits = parts.iter().map(|n| Digit { level: level.clone(), part: Some(*n) });
+        let digits = self.levels().level(level)?.digits();
         Some(if partial.iter().any(|d| d.part.is_none()) { vec![] } else { digits.filter(|d| !partial.contains(d)).collect() })
     }
 
@@ -87,9 +86,9 @@ impl Line<'_> {
         // the index of a device on every digit, most significant first
         let index = |device: usize| {
             let mut step = n;
-            l.parts.iter().map(move |p| {
+            l.digits().zip(&l.parts).map(move |(d, p)| {
                 step /= p;
-                (Digit { level: level.clone(), part: Some(*p) }, device / step % p, *p)
+                (d, device / step % p, *p)
             })
         };
         let part = |device| index(device).filter(|(d, _, _)| partial.contains(d)).fold(0, |k, (_, i, n)| k * n + i);

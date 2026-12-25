@@ -36,12 +36,12 @@ fn divisions() {
     assert_eq!(axes(&plan("model", "  node,chip: ffn\n  ffn → (chip·node)\n")), ["ffn:32▹48/(chip·node)"]);
     // the parts of a level stay together
     let p = plan("model", "  chip: (kv:4 · g)\n  node,chip: ffn\n  ffn → (chip·node)\n");
-    assert_eq!(axes(&p)[2], "ffn:32▹48/(chip⟨4⟩·chip⟨2⟩·node)");
+    assert_eq!(axes(&p)[2], "ffn:32▹48/(chip.a·chip.b·node)");
     // several axes share the devices, and a level is cut where one of them ends
     let p = plan("model", "  chip: (kv:4 · g)\n  chip: ffn\n");
-    assert_eq!(axes(&p), ["kv:8/chip⟨4⟩", "g:4/chip⟨2⟩", "ffn:32/(chip⟨4⟩·chip⟨2⟩)"]);
-    assert_eq!(p.splits().iter().map(|s| s.to_string()).collect::<Vec<_>>(), ["split chip = chip⟨4⟩ × chip⟨2⟩"]);
-    assert_eq!(input(&p, "block", "p_k"), "{hidden:16, kv:8/chip⟨4⟩, hd:4} f32 ^pod ^node ^chip⟨2⟩");
+    assert_eq!(axes(&p), ["kv:8/chip.a", "g:4/chip.b", "ffn:32/(chip.a·chip.b)"]);
+    assert_eq!(p.splits().iter().map(|s| s.to_string()).collect::<Vec<_>>(), ["split chip = chip.a:4 × chip.b:2"]);
+    assert_eq!(input(&p, "block", "p_k"), "{hidden:16, kv:8/chip.a, hd:4} f32 ^pod ^node ^chip.b");
     // one piece is not a division
     assert_eq!(axes(&plan("model", "  chip: (kv:8 · g:1)\n")), ["kv:8/chip", "g:4"]);
 }
@@ -88,8 +88,8 @@ fn digits(levels: &[(String, usize)], parts: &HashMap<String, Vec<usize>>, devic
         let mut here = rest % count;
         rest /= count;
         all.insert(name.clone(), here);
-        for n in parts.get(name).into_iter().flatten().rev() {
-            all.insert(format!("{name}⟨{n}⟩"), here % n);
+        for (letter, n) in ('a'..='z').zip(parts.get(name).into_iter().flatten()).collect::<Vec<_>>().into_iter().rev() {
+            all.insert(format!("{name}.{letter}"), here % n);
             here /= n;
         }
     }
@@ -122,7 +122,7 @@ fn pieces_of_every_device() {
         good += 1;
         let parts: HashMap<String, Vec<usize>> = p.splits().iter().map(|s| (s.level.to_string(), s.parts.clone())).collect();
         cut += !parts.is_empty() as usize;
-        let count = |d: &Digit| d.part.unwrap_or_else(|| levels.iter().find(|l| l.0 == d.level.as_str()).unwrap().1);
+        let count = |d: &Digit| d.part.map_or_else(|| levels.iter().find(|l| l.0 == d.level.as_str()).unwrap().1, |p| parts[d.level.as_str()][p.place()]);
         let mut step: usize = used.iter().map(|l| l.1).product();
         let all: usize = levels.iter().map(|l| l.1).product();
         for (axis, size) in p.axes().iter().zip(&sizes) {

@@ -33,6 +33,9 @@ pub struct ParseError {
 pub enum ParseReason {
     #[error("{0}")]
     Form(String),
+    /// `help` is a line of its own that says what to write instead.
+    #[error("{what}\n    help: {help}")]
+    Instead { what: String, help: String },
     /// Printing the program puts the lines in order.
     #[error("canonical order has {}:{} here (SPEC 1.2)", .want.binary, .want.instr.id)]
     Order { want: Box<Placed> },

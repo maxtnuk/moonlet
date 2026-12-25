@@ -1,8 +1,9 @@
 use super::{after, Fail, list, list0, name, not, num, refuse, Res, text, Why};
 use crate::dtype::{DTypes, Elem};
+use crate::error::ParseReason;
 use crate::rule::Rule;
 use crate::sections::{Group, Head, Span};
-use crate::types::{Axis, BinaryName, Coord, Digit, InstrId, InstrRef, Layer, Mark, MarkKind, Name, Operand, OperandAxis, Placement, Size, Type, ValueName};
+use crate::types::{Axis, BinaryName, Coord, Digit, InstrId, InstrRef, Layer, Mark, MarkKind, Name, Operand, OperandAxis, Part, Placement, Size, Type, ValueName};
 use winnow::seq;
 use winnow::combinator::{alt, cut_err, delimited, eof, opt, peek, preceded, repeat, terminated};
 use winnow::error::ErrMode;
@@ -64,7 +65,28 @@ pub(crate) fn value_name(i: &mut &str) -> Res<ValueName> {
 }
 
 pub(crate) fn digit(i: &mut &str) -> Res<Digit> {
-    seq!(Digit { level: name("level name"), part: after("⟨", terminated(num, text("⟩"))) }).parse_next(i)
+    let level = name("level name").parse_next(i)?;
+    if let Some(old) = counted(i) {
+        let what = format!("{level}{old} is not a name for a digit of {level}");
+        let help = format!("write {level}.a for the outermost digit of the split line and {level}.b for the next one, as in split {level} = {level}.a:4 × {level}.b:2");
+        return refuse(i, Rule::F1, ParseReason::Instead { what, help });
+    }
+    Ok(Digit { level, part: after(".", part).parse_next(i)? })
+}
+
+/// `⟨4⟩`, which was the name of a digit until digits had letters.
+pub(crate) fn counted(i: &str) -> Option<&str> {
+    let old = &i[..i.find('⟩')? + '⟩'.len_utf8()];
+    let count = old.strip_prefix('⟨')?.strip_suffix('⟩')?;
+    count.bytes().all(|b| b.is_ascii_digit()).then_some(old)
+}
+
+fn part(i: &mut &str) -> Res<Part> {
+    let letter = |s: &str| match s.as_bytes() {
+        [b @ b'a'..=b'z'] => Part::new((b - b'a').into()),
+        _ => None,
+    };
+    take_while(1.., Name::allows).verify_map(letter).context(Why::Item("one letter from a to z, which names a digit of the level")).parse_next(i)
 }
 
 pub(super) fn coord(i: &mut &str) -> Res<Coord> {

@@ -11,7 +11,7 @@ use crate::placement::LevelRef;
 use crate::plan::results::NEW;
 use crate::plan::shape::{Extent, Shape};
 use crate::plan::table::{AxisId, DigitId, FunctionId, LevelId, Table, ValueId};
-use moonlet::{dtype::Elem, Axis, Digit, Mark, MarkKind, Name, Placement as Tail, Size, Split, Type, ValueName};
+use moonlet::{dtype::Elem, Axis, Digit, Mark, MarkKind, Name, Part, Placement as Tail, Size, Split, Type, ValueName};
 use moonlet_logical::Pos;
 use std::collections::BTreeMap;
 use std::fmt::{self, Display, Formatter};
@@ -74,7 +74,7 @@ pub(crate) struct LevelInfo {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DigitInfo {
     pub(crate) level: LevelId,
-    pub(crate) part: bool,
+    pub(crate) part: Option<Part>,
     pub(crate) count: usize,
     /// From one value of the digit to the next, in devices of this level.
     pub(crate) step: usize,
@@ -199,7 +199,7 @@ impl Plan {
 
     /// Only the levels that are used in parts.
     pub fn splits(&self) -> Vec<Split> {
-        let parts = |l: LevelId| -> Vec<usize> { self.digits.iter().filter(|d| d.level == l && d.part).map(|d| d.count).collect() };
+        let parts = |l: LevelId| -> Vec<usize> { self.digits.iter().filter(|d| d.level == l && d.part.is_some()).map(|d| d.count).collect() };
         self.levels.ids().map(|l| Split { level: self.levels[l].name.clone(), parts: parts(l) }).filter(|s| !s.parts.is_empty()).collect()
     }
 
@@ -297,7 +297,7 @@ impl Plan {
     }
 
     pub(crate) fn names(&self, all: &[DigitId]) -> Vec<Digit> {
-        let one = |d: &DigitInfo| Digit { level: self.levels[d.level].name.clone(), part: d.part.then_some(d.count) };
+        let one = |d: &DigitInfo| Digit { level: self.levels[d.level].name.clone(), part: d.part };
         all.iter().map(|d| one(&self.digits[*d])).collect()
     }
 
@@ -398,9 +398,9 @@ mod tests {
     }
 
     #[test_case("w", "h" => "node by node: w.h"; "a line for this input")]
-    #[test_case("x", "h" => "chip⟨2⟩ by chip: (t:4 · h:2)"; "an input without one has that of the axis")]
-    #[test_case("computed", "h" => "chip⟨2⟩ by chip: (t:4 · h:2)"; "a value that is not an input too")]
-    #[test_case("x", "t" => "chip⟨4⟩ by chip: (t:4 · h:2)"; "another axis of the line")]
+    #[test_case("x", "h" => "chip.b by chip: (t:4 · h:2)"; "an input without one has that of the axis")]
+    #[test_case("computed", "h" => "chip.b by chip: (t:4 · h:2)"; "a value that is not an input too")]
+    #[test_case("x", "t" => "chip.a by chip: (t:4 · h:2)"; "another axis of the line")]
     #[test_case("x", "layer" => ""; "the layers")]
     #[test_case("x", "q" => ""; "no such axis")]
     fn the_line_that_divides(input: &str, axis: &str) -> String {

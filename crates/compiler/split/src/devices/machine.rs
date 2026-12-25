@@ -1,5 +1,5 @@
 use crate::MachineError;
-use moonlet::{Coord, Digit, Hop, Name, Split, System, Type};
+use moonlet::{Coord, Digit, Hop, Name, Part, Split, System, Type};
 
 /// The levels of a system, all groups of a level being equally large.
 ///
@@ -31,7 +31,7 @@ impl Machine {
         }
         for (i, s) in splits.iter().enumerate() {
             let count = levels.iter().find(|l| l.0 == s.level).map(|l| l.1);
-            let twice = splits[..i].iter().any(|t| t.level == s.level) || s.parts.iter().enumerate().any(|(k, n)| s.parts[..k].contains(n));
+            let twice = splits[..i].iter().any(|t| t.level == s.level);
             if count.is_none() || product(&s.parts) != count || twice {
                 return Err(MachineError::Split { split: s.clone() });
             }
@@ -111,9 +111,9 @@ impl Machine {
         let unknown = || MachineError::NoDigit { digit: d.clone() };
         let at = self.levels.iter().position(|l| l.0 == d.level).ok_or_else(unknown)?;
         let inner: usize = self.levels[at + 1..].iter().map(|l| l.1).product();
-        let Some(n) = d.part else { return Ok((inner, self.levels[at].1)) };
+        let Some(k) = d.part.map(Part::place) else { return Ok((inner, self.levels[at].1)) };
         let parts = &self.splits.iter().find(|s| s.level == d.level).ok_or_else(unknown)?.parts;
-        let k = parts.iter().position(|p| *p == n).ok_or_else(unknown)?;
+        let n = *parts.get(k).ok_or_else(unknown)?;
         Ok((inner * parts[k + 1..].iter().product::<usize>(), n))
     }
 
