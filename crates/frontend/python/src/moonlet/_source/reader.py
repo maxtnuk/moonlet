@@ -176,9 +176,19 @@ class Reader:
         if None in names:
             raise Reported
         if len(names) != len(c.axes):
-            self.report(file, node, f"{c.name} has the axes [{', '.join(c.axes)}], but {len(names)} are given")
+            self.report(
+                file, node, f"{c.name} has the axes [{', '.join(c.axes)}], but {len(names)} are given", *self.full(c, args, axes, of)
+            )
             raise Reported
         return Group(c, tuple(n for n in names if n), node)
+
+    def full(self, c: Class, args: list[ast.expr], axes: Mapping[str, ast.type_param], of: str) -> list[str]:
+        """How to write a class whose axes were left out. Whoever wrote some has other names for them."""
+        if args:
+            return []
+        new = [a for a in c.axes if a not in axes]
+        add = f"and add {', '.join(new)} to the brackets after {of}: {of}[{', '.join([*axes, *new])}]" if new else ""
+        return [f"write {c.name}[{', '.join(c.axes)}]" + (f", {add}" if add else "")]
 
     def read_dtype(self, file: File, node: ast.expr, axis: Callable[[ast.expr], str | None], find: Callable[[str], Any]) -> Stored:
         """`bf16` or `nvfp4(hidden)`, after the @."""
@@ -292,6 +302,8 @@ class Reader:
                 try:
                     ty = self.read_type(file, p.annotation, axes, find, node.name)
                 except Reported:
+                    # it is still an input, which a call gives
+                    d.params.append(Param(p.arg, p, None, defaults.get(p.arg), p in a.kwonlyargs, p in a.posonlyargs))
                     continue
             if ty:
                 self.name(file, p, p.arg)

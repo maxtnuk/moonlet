@@ -63,8 +63,8 @@ class Operations(Part):
         axes: list[Text] = []
         gone = []
         for n in nodes:
-            gone.append(self.b.expressions.has(f, n, x, "the left side"))
-            self.b.expressions.has(f, n, y, "the right side")
+            gone.append(self.b.expressions.has(f, n, x, "the left side", args["a"]))
+            self.b.expressions.has(f, n, y, "the right side", args["b"])
             axes.append(Mark(f.d.file, n, gone[-1]))
         if not axes:
             return self.wrong(f, over, "dot needs at least one axis to sum over", "for a product of matching entries write *")
@@ -154,6 +154,7 @@ class Operations(Part):
             else:
                 limit = self.b.names.axis(f, until)
             only.append(concat(new, " <= ", Mark(f.d.file, until, limit)))
+        self.b.names.renamed.setdefault(new, old)
         v = Tensor(tuple(new if a is old else a for a in t.axes))
         where = concat(" where ", join(" and ", only)) if only else ""
         return Expr(v, concat("rename(", x.text, ", ", old, " -> ", Mark(f.d.file, args["to"], new), where, ")"))
