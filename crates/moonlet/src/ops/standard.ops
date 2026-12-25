@@ -13,6 +13,7 @@ op sqrt x{*} → {*}
 op silu x{*} → {*}
 op exp x{*} → {*}
 op log x{*} → {*}
+op erf x{*} → {*}
 op cos x{*} → {*}
 op sin x{*} → {*}
 op softmax x{*, over} → {*, over} whole over

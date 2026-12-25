@@ -82,6 +82,7 @@ impl Emit<'_> {
             .chain(has("map_err(at(").then_some("at"))
             .chain(has("id: &id(").then_some("id"))
             .chain(has(".set(round(").then_some("round"))
+            .chain(has("= erf(").then_some("erf"))
             .chain((has("= maximum(") || has("| maximum(")).then_some("maximum"))
             .chain(has("= minimum(").then_some("minimum"))
             .chain(has("in largest(").then_some("largest"))

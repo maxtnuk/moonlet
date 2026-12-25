@@ -18,6 +18,7 @@ from moonlet.ops import (
     cos,
     cut,
     dot,
+    erf,
     exp,
     flatten,
     join,
@@ -354,6 +355,16 @@ def test_logarithm():
     text = text_of(softplus)
     assert "log(exp(maximum(x, x * -1) * -1) + 1)" in text
     assert "log = log(add)" in _native.flatten(text)[0]
+
+
+def exact_gelu[tok, hidden](x: {tok, hidden}):
+    return x * (erf(x * 0.7071067811865476) + 1) * 0.5
+
+
+def test_error_function():
+    text = text_of(exact_gelu)
+    assert "return x * (erf(x * 0.7071067811865476) + 1) * 0.5" in text
+    assert "erf = erf(mul)" in _native.flatten(text)[0]
 
 
 def bounded[tok, hidden](x: {tok, hidden}, *, low: float):

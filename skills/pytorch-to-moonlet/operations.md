@@ -125,7 +125,7 @@ zeros(x : {tok, in}):
 
 ## Functions of each cell
 
-There are `silu`, `exp`, `log`, `sqrt`, `cos`, `sin`, `maximum` and `minimum`. The rest are formulas of these. They hold for large cells too: `exp(x) / (exp(x) + 1)` would be infinite divided by infinite. Some call others from the same block: copy those too.
+There are `silu`, `exp`, `log`, `erf`, `sqrt`, `cos`, `sin`, `maximum` and `minimum`. The rest are formulas of these. They hold for large cells too: `exp(x) / (exp(x) + 1)` would be infinite divided by infinite. Some call others from the same block: copy those too.
 
 ```python
 def sigmoid(x):
@@ -158,7 +158,10 @@ def one_over(x):
 def rsqrt(x):
     return torch.rsqrt(x.pow(2) + 1e-6)
 
-def gelu_tanh(x):                            # only approximate="tanh"
+def gelu(x):                                 # the exact one, if nothing else is said
+    return F.gelu(x)
+
+def gelu_tanh(x):                            # approximate="tanh"
     return F.gelu(x, approximate="tanh")
 ```
 
@@ -194,6 +197,9 @@ one_over(x : {t, h}):
 
 rsqrt(x : {t, h}):
   return exp(x * 0) / sqrt(x * x + 1e-6)
+
+gelu(x : {t, h}):
+  return x * (erf(x * 0.7071067811865476) + 1) * 0.5
 
 gelu_tanh(x : {t, h}):
   return x * sigmoid((x + x * x * x * 0.044715) * 2 * sqrt(2 / 3.141592653589793))
@@ -649,19 +655,19 @@ recurrence(state : {h}, x : {tok, h}, g : {tok}):
 | random numbers: `rand_like`, `multinomial`, `bernoulli`, dropout in training | Stop. If the caller can make them, ask whether they may be an input. Dropout in `eval()` is left out |
 | a loop or an `if` that depends on the values of a tensor; shapes from data (`nonzero`, `x[mask]`, `unique`) | Stop, unless the result does not depend on it, as with [`experts`](#tables-caches-choosing) |
 | the values of `torch.sort` | `sort(x, over=h)`, the smallest first, with the `op` line `op sort x{*, over} -> {*, over} whole over`. With `descending=True`: `-1 * sort(-1 * x, over=h)`, which still has NaN last, and PyTorch has it first. The indices need an `op` line of their own, and for all of these see below |
-| `erf`, `gelu` without `approximate="tanh"`, `x > 0` where it matters, `linalg.*`, `fft`, whole numbers divided (`//`, `%`) | An `op` line, below |
+| `round`, `x > 0` where it matters, `linalg.*`, `fft`, whole numbers divided (`//`, `%`) | An `op` line, below |
 | gradients, losses, optimizers | Not part of a model |
 | `scaled_dot_product_attention(…, dropout_p=…)`, `need_weights`, `past_key_values=None`, and other branches | Only the branch that runs. Write down which |
 
 An operation of your own gets a line that says its axes and not what it computes:
 
 ```text
-op erf x{*} -> {*}
+op round x{*} -> {*}
 
-gelu(x : {t:5, h:6}):
-  return x * (erf(x / sqrt(2)) + 1) * 0.5
+steps(x : {t:5, h:6}):
+  return round(x / 0.25) * 0.25
 ```
 
 `moonlet compile` accepts it, and `moonlet run` needs a device program that computes it (`docs/extending.md` in the repository of Moonlet). Without one, `check.py` ends with "not compared". Then the report says that the values of this file are **not checked**: nothing in it says what the operation computes, but its name.
 
-The rest of the file can still be compared. In a copy, put the same stand-in on both sides, such as `gelu_tanh` in the model and `nn.GELU(approximate="tanh")` in the module. Hand in the file with the `op` line, and say that this is how it was compared.
+The rest of the file can still be compared. In a copy, put the same stand-in on both sides, such as `sin` in the model and `torch.sin` in the module. Hand in the file with the `op` line, and say that this is how it was compared.

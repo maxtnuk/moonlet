@@ -29,6 +29,7 @@ ON_ONE: dict[str, Callable[[torch.Tensor], torch.Tensor]] = {
     "sqrt": torch.sqrt,
     "exp": torch.exp,
     "log": torch.log,
+    "erf": torch.erf,
     "cos": torch.cos,
     "sin": torch.sin,
     "copy": torch.clone,

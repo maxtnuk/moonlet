@@ -115,7 +115,7 @@ impl<'a> Probe<'a> {
             "rotate_half" if self.turned.contains(&e.reads[0]) => f64::NAN,
             "rename" | "flatten" | "unflatten" | "cut" | "select" | "lookup" | "convert" | "amax" | "topk" | "rotate_half" | "causal_inf" | "causal_zero" => read(0),
             // the same of `x` and `-x`, but for the sign
-            "rmsnorm" => read(0).asinh(),
+            "rmsnorm" | "erf" => read(0).asinh(),
             // what is the same along the axis makes no difference
             "softmax" => (1.3 * all[&self.without_same(e.reads[0])] + 0.4).asinh(),
             _ => (0..e.reads.len()).map(|k| (k as f64 + 1.3) * read(k)).sum::<f64>().asinh() + e.result as f64 + 0.4,

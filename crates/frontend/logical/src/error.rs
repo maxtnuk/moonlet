@@ -106,8 +106,11 @@ pub(crate) fn shape(axes: &[String]) -> String {
     format!("{{{}}}", some(axes.iter().map(|a| a.as_str())))
 }
 
+/// Enough for all operations that a model can call.
+const SHOWN: usize = 20;
+
 pub(crate) fn some<'a>(all: impl Iterator<Item = &'a str>) -> String {
     let all: Vec<&str> = all.collect();
-    let s = all[..all.len().min(16)].join(", ");
-    if all.len() > 16 { s + ", …" } else { s }
+    let s = all[..all.len().min(SHOWN)].join(", ");
+    if all.len() > SHOWN { s + ", …" } else { s }
 }

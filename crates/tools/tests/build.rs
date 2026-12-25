@@ -152,7 +152,7 @@ const CELLS: &str = "f(x : {t:5, h:4}, w : {h, k:6}, b : {k}):
   d = rotate_half(c * a, axis=k)
   e = rmsnorm(d + b, over=k, eps=1e-6)
   g = maximum(a, b) * minimum(c, 0.1) + sqrt(maximum(b, 0)) - minimum(a, d)
-  return e * b - a / (c + 2) * 0.3 + cos(a) * sin(d) * exp(c) + minimum(maximum(log(exp(c) + 2), -inf), inf) + g
+  return e * b - a / (c + 2) * 0.3 + cos(a) * sin(d) * exp(c) * erf(b) + minimum(maximum(log(exp(c) + 2), -inf), inf) + g
 ";
 
 /// About half of the roots are NaN, and so are the cells made of them.
@@ -358,7 +358,7 @@ fn every_instruction_gives_the_same_bits_as_the_interpreter() {
         assert!(joint == interpreted, "{}", c.name);
         all += &std::fs::read_to_string(c.parts.join("p0.prog")).unwrap();
     }
-    for name in ["matmul", "mul", "add", "sub", "div", "scale", "offset", "maximum", "minimum", "clamp_min", "clamp_max", "sqrt", "silu", "exp", "log", "cos", "sin", "softmax", "rmsnorm", "amax", "topk", "sum", "sumsq", "rmsnorm_apply", "rotate_half", "rename", "unflatten", "flatten", "select", "cut", "join", "lookup", "update", "position", "causal_inf", "causal_zero", "pad", "trim"] {
+    for name in ["matmul", "mul", "add", "sub", "div", "scale", "offset", "maximum", "minimum", "clamp_min", "clamp_max", "sqrt", "silu", "exp", "log", "erf", "cos", "sin", "softmax", "rmsnorm", "amax", "topk", "sum", "sumsq", "rmsnorm_apply", "rotate_half", "rename", "unflatten", "flatten", "select", "cut", "join", "lookup", "update", "position", "causal_inf", "causal_zero", "pad", "trim"] {
         assert!(all.contains(&format!(": {name} ")), "{name} is in no case");
     }
 

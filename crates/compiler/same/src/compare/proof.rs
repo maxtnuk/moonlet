@@ -312,6 +312,7 @@ mod tests {
     #[test_case("x", "x + w * v - v * w", ""; "a product that is taken away")]
     #[test_case("x", "x + (w * (x + v) - w * x - v * w)", ""; "a product of a sum that is taken away")]
     #[test_case("x", "x + (cos(w) - cos(w * -1))", ""; "the same for w and -w")]
+    #[test_case("x", "x + (erf(w) + erf(w * -1))", ""; "the same for w and -w, but for the sign")]
     #[test_case("x", "x * w / w", ""; "a factor that is divided by")]
     #[test_case("x", "x + rmsnorm(w, over=h, eps=1) + rmsnorm(w * -1, over=h, eps=1)", ""; "a norm of w and of -w")]
     #[test_case("x", "a, b = cut(join(w, v, h, h -> all), all -> p:4, q:4); x + (w - rename(a, p -> h))", ""; "a part that is taken away")]

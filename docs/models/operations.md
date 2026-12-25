@@ -12,7 +12,7 @@ The functions are imported from `moonlet.ops`. The second column is what [the te
 | `maximum(a, b)`, `minimum(a, b)` | the same | The larger and the smaller one, for each cell. One side has to have all axes of the other, or be a number: `maximum(x, 0)` is what is often called relu. In Python also `-math.inf`. |
 | `sum(x, over=t)` | the same | The cells along `t` added up. `t` is gone from the result. Import it: Python has another `sum`. |
 | `amax(x, over=t)` | the same | The largest cell along `t`, which is gone from the result. If `t` is divided, its pieces are gathered first. |
-| `silu(x)`, `exp(x)`, `log(x)`, `sqrt(x)`, `cos(x)`, `sin(x)`, `softmax(x, over=t)`, `rmsnorm(x, over=hidden)`, `rotate_half(x, axis=hd)` | the same | As their names say. `rmsnorm` can also have `eps=1e-6`, a number or a setting; without it, `eps` is 1e-5. `rotate_half` makes (−b, a) of the halves (a, b). |
+| `silu(x)`, `exp(x)`, `log(x)`, `erf(x)`, `sqrt(x)`, `cos(x)`, `sin(x)`, `softmax(x, over=t)`, `rmsnorm(x, over=hidden)`, `rotate_half(x, axis=hd)` | the same | As their names say. `rmsnorm` can also have `eps=1e-6`, a number or a setting; without it, `eps` is 1e-5. `rotate_half` makes (−b, a) of the halves (a, b). |
 | `sort(x, over=t)` | the same, with an `op` line | The cells along `t`, the smallest first and NaN last: `[2, 9, 5]` → `[2, 5, 9]`. For the largest first, write `-sort(-x, over=t)`. |
 | `v, i = topk(x, over=t, k=2, to=best)` | `v, i = topk(x, over=t, k=best:2)` | The two largest along `t`, the largest first, and where they were, as `i32`. Both have the new axis `best` in the place of `t`. Of equal cells, the first one comes first. |
 | `rename(k, tok, to=t)` | `rename(k, tok -> t)` | The same values, with another name for an axis. |
@@ -53,7 +53,7 @@ Many functions of PyTorch are a short formula of these. Write a function with it
 |---|---|
 | `abs(x)` | `maximum(x, x * -1)` |
 | `elu(x)` | `maximum(x, 0) + exp(minimum(x, 0)) - 1` |
-| `gelu(x)`, only with `approximate="tanh"` | `x * (exp(x * 0) / (exp((x + x * x * x * 0.044715) * -1.5957691216057308) + 1))` |
+| `gelu(x)` | `x * (erf(x * 0.7071067811865476) + 1) * 0.5` |
 | `leaky_relu(x)` | `maximum(x, x * 0.01)` |
 | `neg(x)` | `x * -1` |
 | `relu(x)` | `maximum(x, 0)` |
@@ -63,6 +63,6 @@ Many functions of PyTorch are a short formula of these. Write a function with it
 | `square(x)` | `x * x` |
 | `tanh(x)` | `exp(x * 0) / (exp(x * -2) + 1) * 2 - 1` |
 
-`exp(x * 0)` is 1 for each cell. `exp(x) / (exp(x) + 1)` would be infinite divided by infinite for a large `x`. The exact `gelu`, which PyTorch computes if nothing is said, has no formula here: it needs `erf`.
+`exp(x * 0)` is 1 for each cell. `exp(x) / (exp(x) + 1)` would be infinite divided by infinite for a large `x`. With `approximate="tanh"`, `gelu` has other values: `x * (exp(x * 0) / (exp((x + x * x * x * 0.044715) * -1.5957691216057308) + 1))`.
 
 `layer_norm`, `var` and others are in [PyTorch and the same as a model](../../skills/pytorch-to-moonlet/operations.md). For what is no formula there is [an operation of your own](own-operations.md).

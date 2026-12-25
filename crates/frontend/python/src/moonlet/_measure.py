@@ -10,7 +10,7 @@ from typing import Protocol
 __all__ = ["Runs", "Speeds", "Talks", "link", "speeds"]
 
 MIB = 1 << 20
-OWN = ("softmax", "silu", "rmsnorm", "div", "sqrt", "exp", "log", "cos", "sin")
+OWN = ("softmax", "silu", "rmsnorm", "div", "sqrt", "exp", "log", "erf", "cos", "sin")
 """Without a number of multiplications (`Muls::Unknown` in Rust), so each has a speed of its own."""
 STEPS = ("softmax",)
 """What PyTorch does line by line on a GPU if the axis is not the last one. A sum and a maximum along it take no longer."""
