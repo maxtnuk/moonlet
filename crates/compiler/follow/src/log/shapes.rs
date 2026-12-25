@@ -243,11 +243,12 @@ impl Call {
                 self.along(x()?, |_| Ok(Some(n)))?
             }
             "gather" => vec![self.shape("index")?.clone()],
+            "index_add" | "log_sigmoid_forward" => vec![x()?.clone()],
             "index" => vec![self.indexed()?],
             "max" | "min" if self.arg("other").tensor().is_some() => vec![together(x()?, self.shape("other")?)?],
             // no dimension at all, and not all of them as in a `sum`
             "all" | "any" if *self.arg("dim") == Arg::List(vec![]) => vec![x()?.clone()],
-            "sum" | "mean" | "prod" | "amax" | "amin" | "max" | "min" | "argmax" | "argmin" | "std" | "var" | "norm" | "linalg_vector_norm" | "logsumexp" | "all" | "any" => {
+            "sum" | "mean" | "prod" | "amax" | "amin" | "max" | "min" | "argmax" | "argmin" | "std" | "var" | "norm" | "linalg_vector_norm" | "logsumexp" | "all" | "any" | "aminmax" => {
                 let (x, dims) = (x()?, self.dims(x()?.len())?);
                 let keep = *self.arg("keepdim") == Arg::Bool(true);
                 vec![(0..x.len()).filter(|d| keep || !dims.contains(d)).map(|d| if dims.contains(&d) { 1 } else { x[d] }).collect()]
@@ -520,7 +521,7 @@ mod tests {
         ("an argument, or an end of a name", &["angle", "backward", "dim", "indices", "ord", "pad", "reduce", "size", "sorted", "stride", "tensor", "threshold", "upper", "values"]),
         ("an instruction of a system. PyTorch takes this one apart before it is written", &["join", "matmul"]),
         ("a collective, or a message", &["broadcast"]),
-        ("how large the result is depends on numbers, or on other memory", &["repeat_interleave", "set"]),
+        ("how large the result is depends on numbers, or on other memory", &["nonzero", "repeat_interleave", "set"]),
     ];
 
     /// The texts of a line of code: `op` of `"op" => …`, and also of `"aten::op"`.
@@ -575,6 +576,8 @@ mod tests {
     #[test_case("arange(start=0, end=1, step=0.3) -> %1:float32[3]&1" => "rank1.log:3: arange gives [3]: it would be [4]"; "a number too few")]
     #[test_case("diagonal(self=%1:float32[3,4]&1, offset=2, dim1=0, dim2=1) -> %2:float32[3]&1" => "rank1.log:3: diagonal gives [3] from [3, 4]: it would be [2]"; "a diagonal that is too long")]
     #[test_case("neg(self=%1:float32[4294967296,4294967296]&1) -> %2:float32[4]&2" => "rank1.log:3: this line is not in a form that is known"; "more cells than there are numbers")]
+    #[test_case("aminmax(self=%1:float32[4,2]&1, dim=1, keepdim=false) -> [%2:float32[2]&2, %3:float32[2]&3]" => "rank1.log:3: aminmax gives [2] and [2] from [4, 2]: it would be [4]"; "the least and the most of each row")]
+    #[test_case("index_add(self=%1:float32[4,2]&1, dim=0, index=%2:int64[3]&2, source=%3:float32[3,2]&3, alpha=1) -> %4:float32[3,2]&4" => "rank1.log:3: index_add gives [3, 2] from [4, 2] and [3] and [3, 2]: it would be [4, 2]"; "as large as what is added")]
     fn shapes_that_do_not_fit(line: &str) -> String {
         read(line)
     }
@@ -593,6 +596,8 @@ mod tests {
     #[test_case("diagonal(self=%1:float32[3,4]&1, offset=-1, dim1=0, dim2=1) -> %2:float32[2]&1"; "a diagonal below")]
     #[test_case("one_hot(self=%1:int64[3]&1, num_classes=-1) -> %2:int64[3,7]&2"; "as many as the numbers need")]
     #[test_case("take(self=%1:float32[4,2]&1, index=?Tensor) -> %2:float32[7]&2"; "an operation that is not known here")]
+    #[test_case("aminmax(self=%1:float32[4,2]&1, dim=none, keepdim=false) -> [%2:float32[]&2, %3:float32[]&3]"; "the least and the most of all")]
+    #[test_case("log_sigmoid_forward(self=%1:float32[4,2]&1) -> [%2:float32[4,2]&2, %3:float32[0]&3]"; "a second result that is empty on a GPU")]
     fn shapes_that_can_be(line: &str) {
         assert_eq!(read(line), "read");
     }

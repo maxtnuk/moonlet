@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, HashMap};
 use crate::log::{Event, Joined, Log, Tensor};
 use crate::piece::Piece;
-use crate::seen::value::{Basis, Values};
+use crate::seen::value::{Basis, Place, Values};
 use crate::seen::Found;
 
 /// Whether two ranks have the same cells in an input that both saved. `None` if they did not save it.
@@ -77,13 +77,15 @@ impl Given {
             // the file has the cells of only one of several tensors with this name
             let once = !all.contains_key(&(*name, 1));
             let saved = |a: usize, b: usize| if once { saved(name, a, b) } else { None };
+            let without_start = lines.iter().any(|l| l.start.is_none());
+            let why = if without_start { format!("no input says it: log.input(\"{name}\", …, start=, whole=)") } else { format!("the log does not make clear which cells of {name} the ranks have") };
             let placed = given.placed(values, name, *nth, lines, &saved, logs.len() == 1);
             for (l, p) in lines.iter().zip(placed) {
                 let piece = p.unwrap_or_else(|| {
                     let twin = lines.iter().map(|x| x.rank).find(|r| *r < l.rank && saved(*r, l.rank) == Some(true));
                     let shared = twin.is_some() || lines.iter().any(|x| x.rank > l.rank && saved(l.rank, x.rank) == Some(true));
                     let key = format!("{name} {nth} of rank {} {} {:?}", twin.unwrap_or(l.rank), l.tensor.dtype, l.tensor.shape);
-                    values.input(key, &l.tensor.shape, shown(name, l), false, shared.then(|| (Basis::Saved, name.to_string())))
+                    values.input(key, &l.tensor.shape, shown(name, l), Place::Unknown(why.clone()), shared.then(|| (Basis::Saved, name.to_string())))
                 });
                 given.pieces.insert((l.rank, name.to_string(), *nth), piece);
             }
@@ -101,7 +103,7 @@ impl Given {
         let nobody = lines.iter().map(|_| None).collect();
         let first = &lines[0];
         if single && first.start.is_none() {
-            return vec![Some(values.input(format!("{name} {nth} {} {:?}", first.tensor.dtype, first.tensor.shape), &first.tensor.shape, shown(name, first), true, None))];
+            return vec![Some(values.input(format!("{name} {nth} {} {:?}", first.tensor.dtype, first.tensor.shape), &first.tensor.shape, shown(name, first), Place::Known, None))];
         }
         let without: Vec<String> = lines.iter().filter(|l| l.start.is_none()).map(|l| l.rank.to_string()).collect();
         if !without.is_empty() {
@@ -126,12 +128,13 @@ impl Given {
             self.unsaid.push(format!("how large {name} is: taken for {whole:?}, which all ranks have together"));
         }
         let basis = (lines.len() > 1).then(|| (Basis::Said, name.to_string()));
-        let all = values.input(format!("{name} {nth} {} {whole:?}", first.tensor.dtype), &whole, shown(name, first), true, basis);
+        let all = values.input(format!("{name} {nth} {} {whole:?}", first.tensor.dtype), &whole, shown(name, first), Place::Known, basis);
         let pieces: Vec<Option<Piece>> = lines.iter().map(|l| cut_out(all.clone(), l)).collect();
         if pieces.iter().any(Option::is_none) {
             self.unsaid.push(format!("which cells of {name} the ranks have: the pieces are not all of one size, which is not followed here yet"));
             return nobody;
         }
+        values.divided(all.of, &first.tensor.shape);
         pieces
     }
 }

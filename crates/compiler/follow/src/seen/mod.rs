@@ -8,13 +8,17 @@
 //! Nothing here compares with what was wanted. What is said is true of the run if the log is, and what is not known is said to be so: a wrong
 //! word about a right run is worse than none.
 //!
-//! `given` says which cells the inputs are, `value` numbers what is computed from them, `apply` does one operation and `meet` a collective.
+//! `given` says which cells the inputs are, `value` numbers what is computed from them, `apply` does one operation, `rows` a lookup in a piece of a
+//! table, and `meet` a collective.
 
+mod anew;
 mod apply;
 mod given;
 mod meet;
 mod modules;
+mod rows;
 mod value;
+mod written;
 
 pub use given::Saved;
 pub use modules::Module;
@@ -24,14 +28,14 @@ use std::rc::Rc;
 use crate::Error;
 use crate::compute::shapes::only_shapes;
 use crate::log::{Arg, Call, Event, Group, Log, Tensor};
-use crate::log::views::{only_views, View, Views};
+use crate::log::views::{only_views, Path, Views};
 use crate::piece::Piece;
 use crate::piece::digit::{size, Digit, Fixed};
 use crate::seen::apply::{apply, Known};
 use crate::seen::given::Given;
 use crate::seen::modules::Modules;
 use crate::run::count::width;
-use crate::seen::value::Values;
+use crate::seen::value::{Place, Values};
 use crate::system::Moves;
 
 /// A run without a plan.
@@ -117,8 +121,8 @@ impl Held {
 pub struct Cells {
     /// The same number on two ranks is the same value.
     pub value: usize,
-    /// Whether it is known where the cells are in the whole. Otherwise `along` and `at` count from the first cell that the rank was given.
-    pub is_placed: bool,
+    /// Why it is not known where the cells are in the whole. Then `along` and `at` count from the first cell that the rank was given.
+    pub unplaced: Option<String>,
     /// For each dimension. `None` if the cells are not in one row.
     pub along: Option<Vec<Along>>,
     /// Along the axes that are in no dimension, the one number that it has: row 2 for `x[2]`. Without it two rows look like the same cells.
@@ -162,6 +166,10 @@ enum State {
     Is(Piece),
     /// The collective with this number makes it.
     Waiting(usize),
+    /// These views of the first tensor of the memory. Few are read after a write, and a loop can make hundreds of them.
+    Through(Piece, Path),
+    /// Memory that was empty, and these cells of it along `dim`, from `start` on, were written. In order, and not all of them yet.
+    Filling { dim: usize, parts: Vec<(usize, Piece)> },
     Unknown(String),
 }
 
@@ -170,6 +178,8 @@ impl From<Known> for State {
         k.map_or_else(State::Unknown, State::Is)
     }
 }
+
+const ELSEWHERE: &str = "memory that was written through another tensor";
 
 /// A collective or a message that a rank began.
 struct Sent {
@@ -301,6 +311,10 @@ impl Watch<'_> {
 
     /// What a tensor is where `place` reads it.
     fn read(&mut self, r: usize, step: usize, t: &Tensor, place: &str) -> Known {
+        if let Some(State::Through(p, path)) = self.lanes[r].states.get(&t.id).cloned() {
+            let now = written::through(self.values, &p, &path.views);
+            self.lanes[r].states.insert(t.id, now.into());
+        }
         let lane = &self.lanes[r];
         if lane.outside.contains(&t.memory) {
             return Err("memory that another library can write to".into());
@@ -309,6 +323,7 @@ impl Watch<'_> {
             Some(State::Is(p)) if p.shape() == t.shape => Ok(p.clone()),
             Some(State::Is(_)) => Err("a tensor whose shape changed in a way that the log does not explain".into()),
             Some(State::Unknown(e)) => Err(e.clone()),
+            Some(State::Filling { .. } | State::Through(..)) => Err("not all of it was written yet".into()),
             Some(State::Waiting(k)) => {
                 let s = &lane.sent[*k];
                 let (at, asked, followed) = (s.at(), s.asked, s.moves.is_some() || s.root.is_some());
@@ -323,25 +338,36 @@ impl Watch<'_> {
         }
     }
 
-    /// The cells of `t` change, and so do those of all other tensors with this memory. What they are is only known if `t` has all of it.
+    /// The cells of `t` change, and so do those of all other tensors with this memory. What they are is only known if it is known where `t` is in it.
     fn write(&mut self, r: usize, step: usize, t: &Tensor, state: State) {
+        let lane = &self.lanes[r];
+        let all = lane.memory.get(&t.memory).cloned().unwrap_or_default();
+        let path = lane.views.path(t).cloned();
+        let first = path.as_ref().map(|p| p.first.id);
+        let whole = match (&state, &path) {
+            (State::Waiting(k), Some(p)) if p.views.iter().all(|v| matches!(v.call.plain(), "detach" | "alias")) => State::Waiting(*k),
+            (State::Is(new), Some(p)) => {
+                let old = lane.states.get(&p.first.id).filter(|_| all.contains(&p.first.id));
+                written::put_back(self.values, &p.first, old, &p.views, new).unwrap_or_else(|| State::Unknown(ELSEWHERE.into()))
+            }
+            (State::Unknown(why), _) => State::Unknown(why.clone()),
+            _ => State::Unknown(ELSEWHERE.into()),
+        };
+        if let State::Is(p) = &whole {
+            let s = &self.lanes[r].steps[step];
+            self.values.made_by(p.of, || format!("{} at {}", s.what, s.place));
+        }
         let lane = &mut self.lanes[r];
-        let own = |v: &View| !matches!(v.call.plain(), "detach" | "alias");
-        let first = lane.views.path(t).filter(|p| !p.views.iter().any(own)).map(|p| p.first.id);
-        for id in lane.memory.get(&t.memory).cloned().unwrap_or_default() {
+        for id in all {
             let other = Tensor { id, dtype: String::new(), shape: vec![], memory: t.memory };
             let path = lane.views.path(&other).filter(|p| Some(p.first.id) == first).cloned();
-            let new = match (&state, path) {
-                (State::Waiting(k), _) => State::Waiting(*k),
-                (State::Is(p), Some(path)) => {
-                    let mut now = Ok(p.clone());
-                    for v in &path.views {
-                        let outs: Vec<&Tensor> = v.outs.iter().map(|o| &**o).collect();
-                        now = apply(self.values, &v.call, &outs, &|_| now.clone()).swap_remove(v.which);
-                    }
-                    State::from(now)
-                }
-                _ => State::Unknown("memory that was written through another tensor".into()),
+            let new = match (&whole, path) {
+                (State::Is(p), Some(path)) if path.views.is_empty() => State::Is(p.clone()),
+                (State::Is(p), Some(path)) => State::Through(p.clone(), path),
+                (State::Filling { .. }, Some(path)) if !path.views.is_empty() => State::Unknown("memory of which not all was written yet".into()),
+                (State::Unknown(why), _) => State::Unknown(why.clone()),
+                (_, None) => State::Unknown(ELSEWHERE.into()),
+                (whole, Some(_)) => whole.clone(),
             };
             lane.states.insert(id, new);
             lane.from.insert(id, (step, None));
@@ -492,7 +518,12 @@ impl Watch<'_> {
         // the first digit counts most, as in `Along`
         let part = |term: &Fixed| term.iter().rev().fold((0, 1), |(k, of), (d, n)| (k * d.count + n, of * d.count));
         let part = if let [term] = &p.sums[..] { Some(part(term)) } else { None };
-        Cells { value: p.of, is_placed: value.placed, along: p.dims.iter().map(along).collect(), at, is_part: !p.sums.is_empty(), part }
+        let unplaced = match &value.place {
+            Place::Known => None,
+            Place::Lost => Some("its place in the whole is not known".into()),
+            Place::Unknown(why) => Some(why.clone()),
+        };
+        Cells { value: p.of, unplaced, along: p.dims.iter().map(along).collect(), at, is_part: !p.sums.is_empty(), part }
     }
 
     fn end(&mut self) {

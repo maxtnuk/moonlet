@@ -4,23 +4,23 @@ use test_case::test_case;
 const HEAD: &str = "c10d::allreduce_(tensors=[%2], sparse_indices=none, async_op=false, config=none) group 0 [0,1]";
 const MM: &str = "aten::mm(self=%0, mat2=%1) -> %2:float32[8,16]&2 @ f.py:3\n";
 
-fn run(texts: Vec<String>, saved: Saved) -> Seen {
+pub(super) fn run(texts: Vec<String>, saved: Saved) -> Seen {
     let n = texts.len();
     let logs: Vec<_> = texts.into_iter().enumerate().map(|(r, t)| (format!("rank{r}"), format!("moonlet log 1\nrank {r} of {n}\n{t}"))).collect();
     seen(&logs, saved).unwrap()
 }
 
-fn nobody(_: &str, _: usize, _: usize) -> Option<bool> {
+pub(super) fn nobody(_: &str, _: usize, _: usize) -> Option<bool> {
     None
 }
 
 /// Both ranks do the same. Where FROM stands, rank 1 has the second half of what has 4 cells, which ends at `FROM+2`.
-fn both(text: &str) -> Vec<String> {
+pub(super) fn both(text: &str) -> Vec<String> {
     let of = |r: usize| [("FROM", 2 * r), ("OTHER", 2 - 2 * r), ("PEER", 1 - r), ("RANK", r)];
     (0..2).map(|r| of(r).iter().fold(text.to_string(), |t, (name, n)| t.replace(&format!("{name}+2"), &(n + 2).to_string()).replace(name, &n.to_string()))).collect()
 }
 
-fn found(s: &Seen) -> Vec<String> {
+pub(super) fn found(s: &Seen) -> Vec<String> {
     s.found.iter().map(|f| f.to_string()).collect()
 }
 
@@ -121,13 +121,13 @@ fn calls_that_do_not_fit() {
 }
 
 /// What `%9` is on both ranks: the same value, and where its cells are.
-fn cells(lines: &str) -> Vec<String> {
+pub(super) fn cells(lines: &str) -> Vec<String> {
     let s = run(both(&format!("input x %0:float32[2,4]&0 at [FROM,0]\ninput y %1:float32[4,4]&1 at [0,0]\n{lines}result %9 @ f.py:9\nfinished\n")), &nobody);
     let all: Vec<Result<Cells, String>> = s.steps.iter().map(|r| r.last().unwrap().makes[0].cells.clone()).collect();
     let same = matches!(&all[..], [Ok(a), Ok(b)] if a.value == b.value);
     let show = |c: &Result<Cells, String>| match c {
         Err(e) => e.clone(),
-        Ok(c) => c.along.as_ref().filter(|_| c.is_placed).map_or("?".into(), |all| all.iter().map(|a| format!("{}/{}", a.start, a.of)).collect::<Vec<_>>().join(" ")) + &c.at.iter().map(|a| format!(" at {}/{}", a.start, a.of)).collect::<String>() + if c.is_part { " part" } else { "" },
+        Ok(c) => c.along.as_ref().filter(|_| c.unplaced.is_none()).map_or("?".into(), |all| all.iter().map(|a| format!("{}/{}", a.start, a.of)).collect::<Vec<_>>().join(" ")) + &c.at.iter().map(|a| format!(" at {}/{}", a.start, a.of)).collect::<String>() + if c.is_part { " part" } else { "" },
     };
     all.iter().map(show).chain([if same { "one value".into() } else { "two values".into() }]).collect()
 }
@@ -144,7 +144,7 @@ fn cells(lines: &str) -> Vec<String> {
 #[test_case("aten::dropout(input=%0, p=0.5, train=true) -> %9:float32[2,4]&9 @ f.py:1\n" => with |c: Vec<String>| assert_eq!(c[2], "two values"); "dropout")]
 #[test_case("aten::select(self=%0, dim=0, index=0) -> %9:float32[4]&0 @ f.py:1\n" => ["0/4 at 0/4", "0/4 at 2/4", "one value"]; "one row, which is another one on each rank")]
 #[test_case("aten::slice(self=%1, dim=0, start=FROM, end=FROM+2, step=1) -> %2:float32[2,4]&1 @ f.py:1\naten::add(self=%0, other=%2, alpha=1) -> %9:float32[2,4]&9 @ f.py:1\n" => ["0/4 0/4", "2/4 0/4", "one value"]; "rows with the same rows")]
-#[test_case("aten::slice(self=%1, dim=0, start=OTHER, end=OTHER+2, step=1) -> %2:float32[2,4]&1 @ f.py:1\naten::add(self=%0, other=%2, alpha=1) -> %9:float32[2,4]&9 @ f.py:1\n" => ["?", "?", "two values"]; "rows with other rows")]
+#[test_case("aten::slice(self=%1, dim=0, start=OTHER, end=OTHER+2, step=1) -> %2:float32[2,4]&1 @ f.py:1\naten::add(self=%0, other=%2, alpha=1) -> %9:float32[2,4]&9 @ f.py:1\n" => ["0/4 0/4 at 1/2", "2/4 0/4 at 0/2", "one value"]; "each half with the other half of y")]
 #[test_case("input z %5:float32[2,4]&5\naten::add(self=%0, other=%5, alpha=1) -> %9:float32[2,4]&9 @ f.py:1\n" => ["?", "?", "two values"]; "with rows of which nothing says where they are")]
 #[test_case("aten::t(self=%0) -> %2:float32[4,2]&0 @ f.py:1\naten::mm(self=%2, mat2=%0) -> %3:float32[4,4]&3 @ f.py:1\naten::neg(self=%3) -> %9:float32[4,4]&9 @ f.py:1\n" => ["0/4 0/4 part", "0/4 0/4 part", "one value"]; "the negative of a part of a sum")]
 #[test_case("aten::t(self=%0) -> %2:float32[4,2]&0 @ f.py:1\naten::mm(self=%2, mat2=%0) -> %3:float32[4,4]&3 @ f.py:1\naten::silu(self=%3) -> %9:float32[4,4]&9 @ f.py:1\n" => ["?", "?", "two values"]; "a silu of a part of a sum")]
@@ -158,6 +158,18 @@ fn cells(lines: &str) -> Vec<String> {
 #[test_case("begin 0 c10d::recv_(tensors=[%1], process_group=?ProcessGroup, src=PEER, tag=0) group 0 [0,1] @ f.py:1\nbegan 0 -> ?Work\nwaited 0\naten::silu(self=%1) -> %9:float32[4,4]&9 @ f.py:1\n"
     => with |c: Vec<String>| assert_eq!(c[2], "two values", "{c:?}"); "received")]
 #[test_case("aten::softmax(self=%0, dim=0, dtype=none) -> %9:float32[2,4]&9 @ f.py:1\n" => ["0/4 0/4", "2/4 0/4", "one value"]; "a softmax of each piece")]
+#[test_case("input b %5:float32[4]&5 at [0]\naten::addmm(self=%5, mat1=%0, mat2=%1, beta=1, alpha=1) -> %9:float32[2,4]&9 @ f.py:1\n" => ["0/4 0/4", "2/4 0/4", "one value"]; "rows of a product with a bias")]
+#[test_case("input w %5:float32[4,2]&5 at [0,FROM]\ninput b %6:float32[2]&6 at [FROM]\naten::addmm(self=%6, mat1=%1, mat2=%5, beta=1, alpha=1) -> %9:float32[4,2]&9 @ f.py:1\n" => ["0/4 0/4", "0/4 2/4", "one value"]; "columns with their own bias")]
+#[test_case("input w %5:float32[4,2]&5 at [0,FROM]\ninput b %6:float32[2]&6 at [OTHER]\naten::addmm(self=%6, mat1=%1, mat2=%5, beta=1, alpha=1) -> %9:float32[4,2]&9 @ f.py:1\n" => with |c: Vec<String>| assert_ne!(c[0], "0/4 0/4", "{c:?}"); "columns with the bias of others")]
+#[test_case("input b %5:float32[4]&5 at [0]\naten::t(self=%0) -> %2:float32[4,2]&0 @ f.py:1\naten::addmm(self=%5, mat1=%2, mat2=%0, beta=1, alpha=1) -> %9:float32[4,4]&9 @ f.py:1\n" => ["?", "?", "two values"]; "a part of a sum with the whole bias")]
+#[test_case("input b %5:float32[4]&5 at [0]\naten::addmm(self=%5, mat1=%0, mat2=%1, beta=RANK, alpha=1) -> %9:float32[2,4]&9 @ f.py:1\n" => with |c: Vec<String>| assert_eq!(c[2], "two values", "{c:?}"); "another scale on each rank")]
+#[test_case("aten::slice(self=%0, dim=1, start=0, end=2, step=1) -> %2:float32[2,2]&0 @ f.py:1\naten::sum(self=%2, dim=[1], keepdim=false, dtype=none) -> %3:float32[2]&3 @ f.py:1\naten::silu(self=%3) -> %9:float32[2]&9 @ f.py:1\n" => ["0/4 at 0/2", "2/4 at 0/2", "one value"]; "a sum over columns that the program chose")]
+#[test_case("aten::zeros_like(self=%1) -> %2:float32[4,4]&2 @ f.py:1\naten::t(self=%0) -> %3:float32[4,2]&0 @ f.py:1\naten::mm(self=%3, mat2=%0) -> %4:float32[4,4]&4 @ f.py:1\ninput i %5:int64[4]&5 at [0]\naten::index_add(self=%2, dim=0, index=%5, source=%4, alpha=1) -> %9:float32[4,4]&9 @ f.py:1\n" => ["0/4 0/4 part", "0/4 0/4 part", "one value"]; "parts added to zeros")]
+#[test_case("aten::ones_like(self=%1) -> %2:float32[4,4]&2 @ f.py:1\naten::t(self=%0) -> %3:float32[4,2]&0 @ f.py:1\naten::mm(self=%3, mat2=%0) -> %4:float32[4,4]&4 @ f.py:1\ninput i %5:int64[4]&5 at [0]\naten::index_add(self=%2, dim=0, index=%5, source=%4, alpha=1) -> %9:float32[4,4]&9 @ f.py:1\n" => ["?", "?", "two values"]; "parts added to ones")]
+#[test_case("aten::t(self=%0) -> %3:float32[4,2]&0 @ f.py:1\naten::mm(self=%3, mat2=%0) -> %4:float32[4,4]&4 @ f.py:1\ninput i %5:int64[4]&5 at [0]\naten::index(self=%4, indices=[%5]) -> %9:float32[4,4]&9 @ f.py:1\n" => ["0/4 0/4 part", "0/4 0/4 part", "one value"]; "rows of a part of a sum")]
+#[test_case(&format!("aten::select(self=%0, dim=1, index=2) -> %2:float32[2]&0 @ f.py:1\n{}result %42 @ f.py:3\naten::silu(self=%42) -> %9:float32[2]&9 @ f.py:4\n", (2..42).map(|k| format!("aten::add(self=%{k}, other=%{k}, alpha=2) -> %{}:float32[2]&{} @ f.py:2\n", k + 1, k + 1)).collect::<String>()) => ["0/4 at 2/4", "2/4 at 2/4", "one value"]; "40 layers of the same column")]
+#[test_case("aten::t(self=%0) -> %3:float32[4,2]&0 @ f.py:1\naten::mm(self=%3, mat2=%0) -> %4:float32[4,4]&4 @ f.py:1\ninput w %6:float32[4,2]&6 at [0,FROM]\naten::t(self=%6) -> %7:float32[2,4]&6 @ f.py:1\naten::mm(self=%6, mat2=%7) -> %8:float32[4,4]&8 @ f.py:1
+input i %5:int64[4]&5 at [0]\naten::index_add(self=%4, dim=0, index=%5, source=%8, alpha=1) -> %9:float32[4,4]&9 @ f.py:1\n" => ["?", "?", "two values"]; "parts of two sums")]
 fn where_the_cells_are(lines: &str) -> Vec<String> {
     cells(lines)
 }
@@ -165,8 +177,8 @@ fn where_the_cells_are(lines: &str) -> Vec<String> {
 /// A write to one tensor, and what another one with the same memory is then.
 #[test_case("aten::t(self=%1) -> %9:float32[4,4]&1 @ f.py:1\naten::mul_(self=!%1, other=2) -> %1 @ f.py:2\n" => (true, true); "the first tensor")]
 #[test_case("aten::detach(self=%1) -> %2:float32[4,4]&1 @ f.py:1\naten::t(self=%1) -> %9:float32[4,4]&1 @ f.py:1\naten::mul_(self=!%2, other=2) -> %2 @ f.py:2\n" => (true, true); "a detached one")]
-#[test_case("aten::slice(self=%1, dim=0, start=0, end=2, step=1) -> %2:float32[2,4]&1 @ f.py:1\naten::t(self=%1) -> %9:float32[4,4]&1 @ f.py:1\naten::mul_(self=!%2, other=2) -> %2 @ f.py:2\n" => (false, true); "some rows")]
-#[test_case("aten::alias(self=%1) -> %9:float32[4,4]&1 @ f.py:1\naten::t(self=%1) -> %2:float32[4,4]&1 @ f.py:1\naten::mul_(self=!%2, other=2) -> %2 @ f.py:2\n" => (false, true); "one of the same shape with its rows as columns")]
+#[test_case("aten::slice(self=%1, dim=0, start=0, end=2, step=1) -> %2:float32[2,4]&1 @ f.py:1\naten::t(self=%1) -> %9:float32[4,4]&1 @ f.py:1\naten::mul_(self=!%2, other=2) -> %2 @ f.py:2\n" => (true, true); "some rows")]
+#[test_case("aten::alias(self=%1) -> %9:float32[4,4]&1 @ f.py:1\naten::t(self=%1) -> %2:float32[4,4]&1 @ f.py:1\naten::mul_(self=!%2, other=2) -> %2 @ f.py:2\n" => (true, true); "one of the same shape with its rows as columns")]
 #[test_case("aten::t(self=%1) -> %9:float32[4,4]&1 @ f.py:1\naten::normal_(self=!%1) -> %1 @ f.py:2\n" => (false, true); "random numbers")]
 fn a_write(lines: &str) -> (bool, bool) {
     let before = "aten::t(self=%1) -> %9:float32[4,4]&1 @ f.py:1\n";
@@ -299,7 +311,7 @@ finished
 fn at_line(s: &Seen, line: usize) -> Vec<String> {
     let step = s.steps[1].iter().find(|s| s.place == format!("f.py:{line}")).unwrap();
     let c = step.makes[0].cells.as_ref().unwrap();
-    assert!(c.is_placed && c.at.is_empty(), "{c:?}");
+    assert!(c.unplaced.is_none() && c.at.is_empty(), "{c:?}");
     c.along.as_ref().unwrap().iter().zip(&step.makes[0].shape).map(|(a, n)| format!("{} by {} {}..{} of {}", a.axes.join("·"), a.step, a.start, a.start + n, a.of)).collect()
 }
 
@@ -350,4 +362,16 @@ fn one_cell_of_each_head() {
     let [a, b] = [0, 1].map(|r| s.steps[r][2].makes[0].cells.clone().unwrap());
     assert_eq!((a.value, a.along, a.at[0].start), (b.value, b.along, 0));
     assert_eq!(b.at.iter().map(|a| (a.start, a.of, a.step)).collect::<Vec<_>>(), [(1, 2, 1)]);
+}
+
+/// Why it is not known where `%9` is in the whole.
+#[test_case("input x %9:float32[2,4]&0\n" => "no input says it: log.input(\"x\", …, start=, whole=)"; "an input without a start")]
+#[test_case("input x %0:float32[2,4]&0\naten::silu(self=%0) -> %9:float32[2,4]&9 @ f.py:1\n" => "no input says it: log.input(\"x\", …, start=, whole=)"; "computed from such an input")]
+#[test_case("input x %9:float32[2,4]&0 at [PEER,0]\n" => "the log does not make clear which cells of x the ranks have"; "a start that is no piece")]
+#[test_case("input x %0:float32[2,4]&0 at [FROM,0]\naten::tril(self=%0, diagonal=0) -> %1:float32[2,4]&1 @ f.py:1\naten::silu(self=%1) -> %9:float32[2,4]&9 @ f.py:2\n" => "its place in the whole is not known after aten::tril at f.py:1"; "an operation that is not followed for pieces")]
+#[test_case("input x %0:float32[2,4]&0 at [FROM,0]\nbegin 0 c10d::allreduce_(tensors=[%0], sparse_indices=none, async_op=false, config=none) group 0 [0,1] reduce sum @ f.py:3\nbegan 0 -> [[%0], ?Work]\nwaited 0\naten::silu(self=%0) -> %9:float32[2,4]&9 @ f.py:4\n" => "its place in the whole is not known after all_reduce at f.py:3"; "pieces that are added up")]
+#[test_case("input x %9:float32[2,4]&0 at [FROM,0]\n" => ""; "known")]
+fn why_the_place_is_not_known(lines: &str) -> String {
+    let s = run(both(&format!("{lines}result %9 @ f.py:9\nfinished\n")), &nobody);
+    s.steps[1].last().unwrap().makes[0].cells.clone().unwrap().unplaced.unwrap_or_default()
 }

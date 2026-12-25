@@ -212,7 +212,7 @@ fn both(a: &mut Vec<Piece>, b: &[Piece]) -> Option<()> {
 
 impl Piece {
     /// The rows that a piece of a table has, if they are some and not all.
-    fn some_rows(&self) -> Option<Range<i64>> {
+    pub(crate) fn some_rows(&self) -> Option<Range<i64>> {
         let [d] = &self.dims.first()?[..] else { return None };
         let which: Vec<(&Digit, &usize)> = self.fixed.iter().filter(|(f, _)| f.axis == d.axis).collect();
         let [(which, k)] = which[..] else { return None };

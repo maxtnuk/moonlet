@@ -6,6 +6,8 @@
 use crate::log::views::VIEWS;
 use crate::log::{Arg, Call, Tensor};
 use crate::piece::Piece;
+use crate::piece::digit::size;
+use crate::seen::rows::Fact;
 use crate::seen::value::Values;
 
 /// Why it is not known what a tensor is.
@@ -16,25 +18,45 @@ const EACH: [&str; 34] = [
     "logical_not", "bitwise_not", "leaky_relu", "elu", "hardtanh", "softplus", "neg", "_to_copy",
 ];
 
-const PAIRS: [&str; 24] = [
-    "add", "sub", "rsub", "mul", "div", "pow", "maximum", "minimum", "clamp", "clamp_min", "clamp_max", "remainder", "fmod", "atan2", "eq", "ne", "lt", "le", "gt", "ge", "logical_and", "logical_or", "bitwise_and", "bitwise_or",
+const PAIRS: [&str; 25] = [
+    "add", "sub", "rsub", "mul", "div", "pow", "maximum", "minimum", "clamp", "clamp_min", "clamp_max", "remainder", "floor_divide", "fmod", "atan2", "eq", "ne", "lt", "le", "gt", "ge", "logical_and", "logical_or", "bitwise_and", "bitwise_or",
 ];
 
 /// Their result has no other name than what they did with which cells.
-const ALONE: [&str; 35] = [
-    "tril", "triu", "index", "index_select", "gather", "scatter", "argmax", "argmin", "max", "min", "topk", "sort", "argsort", "flip", "roll", "outer", "one_hot", "layer_norm", "native_layer_norm", "rms_norm", "_fused_rms_norm",
-    "repeat_interleave", "std", "var", "norm", "linalg_vector_norm", "addmm", "baddbmm", "cumprod", "logical_xor", "bitwise_xor", "constant_pad_nd", "convolution",
-    "max_pool2d_with_indices", "avg_pool2d",
+const ALONE: [&str; 39] = [
+    "tril", "triu", "index_select", "gather", "scatter", "argmax", "argmin", "max", "min", "topk", "sort", "argsort", "flip", "roll", "outer", "one_hot", "layer_norm", "native_layer_norm", "rms_norm", "_fused_rms_norm",
+    "repeat_interleave", "std", "var", "norm", "linalg_vector_norm", "baddbmm", "cumprod", "logical_xor", "bitwise_xor", "constant_pad_nd", "convolution",
+    "max_pool2d_with_indices", "avg_pool2d", "nonzero", "aminmax", "all", "any", "linalg_solve_triangular", "log_sigmoid_forward",
 ];
 
 /// Of a tensor they only look at the shape.
 const CONSTANTS: [&str; 14] = ["arange", "zeros", "ones", "full", "eye", "linspace", "scalar_tensor", "zeros_like", "ones_like", "full_like", "new_zeros", "new_ones", "new_full", "lift_fresh"];
 
+/// Why nothing is known of `torch.empty`.
+pub(super) const UNWRITTEN: &str = "nothing was written to it yet";
+
+/// The parts one after the other along `dim`.
+pub(super) fn cat(values: &mut Values, dtype: &str, parts: &[Piece], dim: usize) -> Option<Piece> {
+    let all = parts.iter().map(|p| p.dims.get(dim).map(|d| size(d))).sum::<Option<usize>>()?;
+    Piece::joined(&parts.iter().collect::<Vec<_>>(), dim).ok().or_else(|| values.anew(&format!("cat {dtype}"), parts, dim, all))
+}
+
+/// `x[start : start + n]` along `dim`.
+pub(super) fn cut(values: &mut Values, x: &Piece, dim: usize, start: usize, n: usize) -> Option<Piece> {
+    x.taken(dim, start, n, true).or_else(|| values.anew(&format!("cut {start}"), std::slice::from_ref(x), dim, n))
+}
+
 /// What each result is. `read` gives what an operand is.
 pub(super) fn apply(values: &mut Values, call: &Call, outs: &[&Tensor], read: &dyn Fn(&Tensor) -> Known) -> Vec<Known> {
     let one = One { call, outs, read, how: settings(call, outs) };
     match one.results(values) {
-        Ok(all) => all.into_iter().map(Ok).collect(),
+        Ok(all) => {
+            all.iter().for_each(|p| values.made_by(p.of, || format!("{} at {}", call.op, call.place)));
+            if let ([out], [made]) = (outs, &all[..]) {
+                values.step_of_rows(call, out, made, &|t| read(t).ok());
+            }
+            all.into_iter().map(Ok).collect()
+        }
         Err(e) => outs.iter().map(|_| Err(e.clone())).collect(),
     }
 }
@@ -77,6 +99,14 @@ impl One<'_> {
         made.map_or_else(|| self.alone(values), |p| Ok(vec![p]))
     }
 
+    /// The rows of a piece of a table, if this makes those of other ranks 0.
+    fn kept(&self, values: &Values, rows: &str, mask: &Arg, more: bool, value: &Arg) -> Option<Piece> {
+        let (rows, out) = (self.call.arg(rows).tensor()?, self.outs.first()?);
+        // a zero of a larger type would change that of the result
+        let kept = values.rows_kept(&(self.read)(rows).ok()?, &(self.read)(mask.tensor()?).ok()?, more, value, &|t| (self.read)(t).ok())?;
+        (out.dtype == rows.dtype && kept.shape() == out.shape).then_some(kept)
+    }
+
     fn constant(&self, values: &mut Values) -> Vec<Piece> {
         self.outs.iter().map(|o| values.alone(&self.how, &[], &o.shape)).collect()
     }
@@ -112,7 +142,7 @@ impl One<'_> {
         let same_type = |a: &str| call.arg(a).tensor().is_some_and(|x| x.dtype == out.dtype);
         let two = |x: &str, y: &str| Ok::<_, String>((self.get(x)?, self.get(y)?));
         match plain {
-            "empty" | "empty_like" | "new_empty" | "empty_strided" | "new_empty_strided" => Err("nothing was written to it yet".into()),
+            "empty" | "empty_like" | "new_empty" | "empty_strided" | "new_empty_strided" => Err(UNWRITTEN.into()),
             "lift_fresh" if *call.arg("value") == Arg::None => self.get("self").map(|p| vec![p]),
             "zero" => Ok(self.constant(values)),
             "fill" if call.arg("value").tensor().is_none() => Ok(self.constant(values)),
@@ -132,7 +162,12 @@ impl One<'_> {
             "slice" | "select" | "split" | "split_with_sizes" | "unbind" | "narrow" => {
                 let x = self.get("self")?;
                 let keep = !matches!(plain, "select" | "unbind");
-                let all = call.ranges(op, self.outs).ok().and_then(|r| r.each.iter().map(|(from, n)| x.taken(r.dim, *from, *n, keep)).collect());
+                if plain == "slice" && call.arg("step").whole() != Some(1) {
+                    return self.or_alone(values, call.every_of(&x, out));
+                }
+                let Ok(ranges) = call.ranges(op, self.outs) else { return self.alone(values) };
+                let part = |(from, n): &(usize, usize)| if keep { cut(values, &x, ranges.dim, *from, *n) } else { x.taken(ranges.dim, *from, *n, false) };
+                let all: Option<Vec<Piece>> = ranges.each.iter().map(part).collect();
                 all.map_or_else(|| self.alone(values), Ok)
             }
             "cat" | "stack" => {
@@ -141,7 +176,7 @@ impl One<'_> {
                 if plain == "stack" {
                     parts.iter_mut().for_each(|p| p.dims.insert(dim, vec![]));
                 }
-                let made = Piece::joined(&parts.iter().collect::<Vec<_>>(), dim).ok().filter(|p| p.shape() == out.shape);
+                let made = cat(values, &out.dtype, &parts, dim).filter(|p| p.shape() == out.shape);
                 self.or_alone(values, made)
             }
             "expand" | "repeat" => {
@@ -153,6 +188,7 @@ impl One<'_> {
                 let x = self.get("self")?;
                 // a sum of negatives is the negative of the sum, and there is no such rule for silu
                 let adds = plain == "neg" || matches!(plain, "mul" | "div") && *call.arg("rounding_mode") == Arg::None && same_type("self");
+                let x = if adds { x } else { values.settled(&x) };
                 let made = (adds || x.sums.is_empty()).then(|| values.each(&self.how, &x));
                 self.or_alone(values, made)
             }
@@ -166,11 +202,29 @@ impl One<'_> {
             "where" | "masked_fill" => {
                 let names = if plain == "where" { ["condition", "self", "other"] } else { ["self", "mask", "value"] };
                 let all = names.iter().filter(|n| call.arg(n).tensor().is_some()).map(|n| self.get(n)).collect::<Result<Vec<_>, _>>()?;
+                let (rows, mask, value) = if plain == "where" { ("other", "condition", "self") } else { ("self", "mask", "value") };
+                if let Some(kept) = self.kept(values, rows, call.arg(mask), true, call.arg(value)) {
+                    return Ok(vec![kept]);
+                }
                 let mut made = all.first().filter(|_| all.iter().all(|p| p.sums.is_empty())).cloned();
                 for p in all.iter().skip(1) {
                     made = made.and_then(|m| self.elementwise(values, plain, &m, p));
                 }
                 self.or_alone(values, made.filter(|p| all.len() > 1 && p.shape() == out.shape))
+            }
+            // x[mask] = 0, where the mask has the first dimensions of x
+            "index_put" if *call.arg("accumulate") == Arg::Bool(false) => {
+                let (Arg::List(at), Some(number)) = (call.arg("indices"), call.arg("values").tensor().filter(|t| t.shape.is_empty())) else { return unknown() };
+                let [mask] = &at[..] else { return unknown() };
+                let Some(given) = mask.tensor().filter(|m| m.dtype == "bool") else { return unknown() };
+                if let Some(kept) = self.kept(values, "self", mask, false, call.arg("values")) {
+                    return Ok(vec![kept]);
+                }
+                let (x, given, number) = (self.get("self")?, (self.read)(given)?, (self.read)(number)?);
+                let all: String = ('a'..='z').take(x.dims.len()).collect();
+                let made = values.pair(plain, &self.how, &x, &given, [&all, &all[..given.dims.len()], &all]);
+                let made = made.and_then(|m| values.pair(plain, &self.how, &m, &number, [&all, "", &all]));
+                self.or_alone(values, made)
             }
             "mm" | "bmm" | "mv" | "dot" => {
                 let (second, letters) = match plain {
@@ -183,19 +237,25 @@ impl One<'_> {
                 let made = values.pair("matmul", &self.how, &a, &b, letters);
                 self.or_alone(values, made)
             }
+            "addmm" => {
+                let ((a, b), c) = (two("mat1", "mat2")?, self.get("self")?);
+                let product = values.pair("matmul", &self.how, &a, &b, ["ik", "kj", "ij"]);
+                let made = product.and_then(|p| self.elementwise(values, "add", &p, &c)).filter(|p| p.shape() == out.shape);
+                self.or_alone(values, made)
+            }
             "embedding" => {
                 let (ids, table) = two("indices", "weight")?;
-                let mut rows = table.clone();
-                let row = rows.dims.remove(0);
+                if let Some(fact) = values.looked_up_here(&self.how, &ids, &table) {
+                    let made = self.alone(values)?;
+                    values.know(made[0].of, fact);
+                    return Ok(made);
+                }
                 // which row a number asks for depends on where the piece of the table begins
-                let whole = ids.sums.is_empty() && table.sums.is_empty() && !table.fixed.keys().any(|d| row.iter().any(|r| r.axis == d.axis)) && !row.is_empty();
-                let all: String = ('a'..='z').take(out.shape.len()).collect();
-                let (la, lb) = all.split_at(ids.dims.len());
-                let made = whole.then(|| values.pair("embedding", &format!("{} {row:?}", self.how), &ids, &rows, [la, lb, &all])).flatten();
+                let made = if table.some_rows().is_none() { values.looked_up(&self.how, &ids, &table) } else { None };
                 self.or_alone(values, made)
             }
             "softmax" | "_softmax" | "log_softmax" | "_log_softmax" | "cumsum" => {
-                let x = self.get("self")?;
+                let x = values.settled(&self.get("self")?);
                 let dim = self.dims(&x).filter(|d| d.len() == 1 && x.sums.is_empty() && !x.dims.is_empty()).map(|d| x.dims[d[0]].clone());
                 // which dimension that was does not matter after this, and which cells it has does
                 let made = dim.map(|d| values.each(&format!("{plain} {} {d:?}", out.dtype), &x));
@@ -205,6 +265,20 @@ impl One<'_> {
                 let x = self.get("self")?;
                 let keep = *call.arg("keepdim") == Arg::Bool(true);
                 let made = self.dims(&x).and_then(|d| values.along(&format!("{plain} {}", out.dtype), &x, &d, keep, plain == "sum" && same_type("self")));
+                self.or_alone(values, made)
+            }
+            "index" | "index_add" => {
+                let (mut pieces, mut fits) = (vec![], true);
+                for (name, t) in call.args.iter().flat_map(|(n, a)| a.tensors().into_iter().map(move |(t, _)| (n, t))) {
+                    let p = (self.read)(t)?;
+                    // nothing plus a part is a part, and any other whole plus a part is none
+                    fits &= match name.as_str() {
+                        "self" | "source" => !p.sums.is_empty() || plain == "index_add" && matches!(values.fact(p.of), Some(Fact::Number(0.0))),
+                        _ => p.sums.is_empty(),
+                    };
+                    pieces.push(p);
+                }
+                let made = if fits { values.alone_in_parts(&self.how, &pieces, &out.shape) } else { None };
                 self.or_alone(values, made)
             }
             _ if ALONE.contains(&plain) => self.alone(values),
