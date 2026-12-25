@@ -1,0 +1,18 @@
+# Changelog
+
+Only what a user notices. The format of the files and the Python package can change in any release before 1.0.
+
+## 0.1.0, not released yet
+
+The first version.
+
+- **Check PyTorch code.** `moonlet.torch.Log` records one call of a layer on several ranks, and `plan.follow` compares it with a plan. The answer is `matches`, `different` with the line, `looks equal` or `unclear`.
+- **Write a model, the devices and a placement in Python.** `compile` makes one plan for all devices from them, or says which line does not fit.
+- **Prove that a plan computes what its model says,** for all inputs and without running it: `plan.same`.
+- **See a plan, or a run, in a browser:** `plan.show` and `show`. A page is one file.
+- **Run a plan** on the CPU of one computer, with a process for each device: `plan.start`.
+- **The command `moonlet`** does the same with text files, whose format is in the [specification](SPEC.md).
+
+Experiments, which may change most or go away: estimated times (`moonlet.cost`), loops in a plan (`--loops`), executables (`moonlet build`) and the example for an NVIDIA GPU.
+
+What does not work yet is in [Status and limits](docs/status.md).

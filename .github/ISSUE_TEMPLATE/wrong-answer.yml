@@ -1,0 +1,68 @@
+name: A wrong answer
+description: "`matches` for a program that is wrong, `different` for one that is right, or a wrong line"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **An issue is public. Look at the files before you attach them.** They are text, besides the `.npy` files.
+
+        | File | What is in it |
+        |---|---|
+        | `rank0.log`, … | names of your Python files, functions, modules and weights, line numbers, shapes, single numbers such as a scale, and the text of an error, which can have folders in it |
+        | `rank0.<input>.npy`, … | **the numbers of your weights and inputs.** `Log(…, cells=True)` writes them |
+        | the plan | names and sizes of your model, and how it is divided |
+        | the answer | the same names, and sometimes single numbers of a weight |
+
+        So leave out all `.npy` files, or record again with small random weights. Best is a small layer that does the same and that you may show.
+  - type: textarea
+    id: answer
+    attributes:
+      label: The answer
+      description: All that `print(plan.follow(…))` or `moonlet follow` wrote.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: right
+    attributes:
+      label: Why it is wrong
+      description: What does the program compute, and how do you know? For example the same call on one device, with other numbers.
+    validations:
+      required: true
+  - type: textarea
+    id: plan
+    attributes:
+      label: The model and the plan
+      description: The Python file with the model, the devices and the placement. Or attach the file that `plan.save("plan.system.moonlet")` writes.
+      render: python
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: The logs
+      description: Put the `.log` files of all ranks into a zip file and drop it here. No `.npy` files, unless their numbers may be public.
+    validations:
+      required: true
+  - type: textarea
+    id: code
+    attributes:
+      label: The lines of your program
+      description: Those that the answer names, and the ones around them.
+      render: python
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Of Moonlet (or the commit), Python and PyTorch, and the backend, such as gloo or nccl.
+    validations:
+      required: true
+  - type: checkboxes
+    id: looked
+    attributes:
+      label: Before you send it
+      options:
+        - label: I looked at what I attach, and all of it may be public.
+          required: true
