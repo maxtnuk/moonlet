@@ -12,15 +12,16 @@
 //! If the parts go into something that is not understood here, such as `parts.roll(1, 0)`, they can still be added up in the end. Then the call is
 //! no mistake for sure, and the cells of the result tell.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::rc::Rc;
+use crate::cells::number::is_whole;
 use crate::compute::{Computer, Lost, Step};
 use crate::compute::apart::{Place, Terms};
 use crate::log::Tensor;
 use crate::log::views::View;
 use crate::piece::Piece;
 use crate::run::{Run, State};
-use crate::run::count::width;
 use crate::run::end::NAMED;
 use crate::system::{Exchange, Moves};
 
@@ -38,12 +39,12 @@ pub(super) struct Pending {
 
 /// What a rank did for a line of the system.
 pub(super) struct Instead {
-    how: &'static str,
-    exchange: usize,
-    rank: usize,
+    pub(super) how: Cow<'static, str>,
+    pub(super) exchanges: Vec<usize>,
+    pub(super) rank: usize,
     /// The bytes that the rank gives, and those that it has afterwards. `None` for a type whose size is not known here.
-    in_run: Option<[usize; 2]>,
-    in_system: [usize; 2],
+    pub(super) in_run: Option<[usize; 2]>,
+    pub(super) in_system: [usize; 2],
 }
 
 impl<'a> Run<'a> {
@@ -65,27 +66,16 @@ impl<'a> Run<'a> {
     pub(super) fn instead(&self, calls: &[(usize, usize)], k: usize, how: &'static str, bytes: impl Fn(usize) -> [usize; 2]) -> Vec<Instead> {
         let x = &self.program.exchanges[k];
         let in_system = [x.bytes, x.bytes * if x.moves == Moves::Gather { calls.len() } else { 1 }];
-        let given = |(r, call): &(usize, usize)| {
-            let sizes = self.ranks[*r].started[*call].sent().map(|t| Some(t.shape.iter().product::<usize>() * width(&t.dtype)?));
-            Some(bytes(sizes.sum::<Option<usize>>()?))
-        };
-        calls.iter().map(|c| Instead { how, exchange: k, rank: c.0, in_run: given(c), in_system }).collect()
-    }
-
-    /// After a `reduce_scatter` for the line `k`, these ranks gathered what they got.
-    pub(super) fn and_a_gather(&mut self, k: usize, ranks: &[usize]) {
-        for x in self.instead.iter_mut().filter(|x| x.exchange == k && ranks.contains(&x.rank)) {
-            x.how = "reduce_scatter and an all_gather";
-            x.in_run = x.in_run.map(|[gives, gets]| [gives + gets, gets + gets * ranks.len()]);
-        }
+        calls.iter().map(|(r, call)| Instead { how: how.into(), exchanges: vec![k], rank: *r, in_run: self.ranks[*r].started[*call].bytes().map(&bytes), in_system }).collect()
     }
 
     /// One line for each kind, since a model has as many of them as layers.
     pub(super) fn other_kinds(&self) -> Vec<String> {
-        let kinds: BTreeSet<&str> = self.instead.iter().map(|x| x.how).collect();
-        kinds.into_iter().map(|how| {
-            let all = || self.instead.iter().filter(|x| x.how == how);
-            let lines: BTreeSet<usize> = all().map(|x| x.exchange).collect();
+        let kind = |x: &Instead| (x.how.clone(), x.exchanges.len() > 1);
+        let kinds: BTreeSet<(Cow<str>, bool)> = self.instead.iter().map(kind).collect();
+        kinds.into_iter().map(|(how, several)| {
+            let all = || self.instead.iter().filter(|x| x.how == how && several == (x.exchanges.len() > 1));
+            let lines: BTreeSet<usize> = all().flat_map(|x| x.exchanges.iter().copied()).collect();
             let named: Vec<String> = lines.iter().take(NAMED).map(|k| self.program.exchanges[*k].line.to_string()).collect();
             let more = if lines.len() > NAMED { format!(" and {} more", lines.len() - NAMED) } else { String::new() };
             let moves = self.program.exchanges[*lines.first().expect("one of them")].moves.name();
@@ -96,7 +86,9 @@ impl<'a> Run<'a> {
             let bytes = each.iter().max_by_key(|n| n.map(|n| n[1])).copied().flatten().filter(|_| !each.contains(&None)).map_or(String::new(), |[gives, gets, own, back]| {
                 format!(". A rank gives {}{gives} bytes and gets {gets}, and in the plan it gives {own} and gets {back}", if each.len() > 1 { "at most " } else { "" })
             });
-            format!("{how} for {}{more}, {what} in the plan{bytes}", named.join(", "))
+            let whole = lines.iter().all(|k| is_whole(&self.program.whole.all()[self.program.exchanges[*k].of].elem));
+            let digits = if several && !whole { ". The last digits can differ" } else { "" };
+            format!("{how} for {}{more}, {what} in the plan{bytes}{digits}", named.join(", "))
         }).collect()
     }
 

@@ -12,6 +12,7 @@ impl<'a> Run<'a> {
     pub(super) fn end(&mut self) {
         self.settle();
         self.in_other_steps();
+        self.only_scattered();
         for r in 0..self.ranks.len() {
             self.alone(r);
         }

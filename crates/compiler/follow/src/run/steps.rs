@@ -2,6 +2,7 @@
 //!
 //! ```text
 //! the system   all_reduce y over the chips of a node, and then over the nodes      the run   all_reduce y over all ranks
+//! the system   all_reduce y                                                        the run   reduce_scatter y, and all_gather of its pieces
 //! ```
 //!
 //! What a tensor holds is followed from call to call, down to each part of a sum, so it is known already that both end with the same cells. Here
@@ -18,6 +19,8 @@ use crate::piece::Piece;
 use crate::piece::digit::Fixed;
 use crate::run::Run;
 use crate::run::end::NAMED;
+use crate::run::instead::Instead;
+use crate::run::spread::How;
 use crate::system::{Moves, Program};
 
 /// A call that was compared with the system.
@@ -25,14 +28,30 @@ pub(super) struct Met {
     /// The ranks, and the number of the call on each.
     pub(super) calls: Vec<(usize, usize)>,
     pub(super) places: Vec<String>,
-    pub(super) moves: Moves,
     pub(super) given: Vec<Vec<Piece>>,
-    /// For a sum, what all ranks have afterwards.
-    pub(super) all: Vec<Piece>,
+    pub(super) does: Does,
     /// The line that it was taken for.
     pub(super) taken: Option<usize>,
     /// What was said of it.
     pub(super) said: Option<(Proof, String)>,
+}
+
+pub(super) enum Does {
+    /// What all ranks have afterwards.
+    Reduce(Vec<Piece>),
+    Gather,
+    /// By rank: what it gives to each of the others, and what it gets.
+    Scatter { parts: Vec<Vec<Vec<Piece>>>, got: Vec<Vec<Piece>> },
+}
+
+impl Does {
+    fn name(&self) -> &'static str {
+        match self {
+            Does::Reduce(_) => Moves::Reduce.name(),
+            Does::Gather => Moves::Gather.name(),
+            Does::Scatter { .. } => How::Sum.name(),
+        }
+    }
 }
 
 /// These calls of a rank do what these lines do.
@@ -42,6 +61,8 @@ pub(super) struct Other {
     pub(super) lines: Vec<usize>,
     /// The ranks that it meets in them.
     ranks: BTreeSet<usize>,
+    /// What the calls are, each kind once, if there is a `reduce_scatter`.
+    how: Option<String>,
 }
 
 #[derive(Default)]
@@ -53,36 +74,38 @@ pub(super) struct Steps {
 /// Which cells, and which terms of their sum.
 type Has = (Fixed, Vec<Fixed>);
 
-/// Steps of one rank, each of which goes on with what the one before made.
-struct Chain {
-    /// By their numbers in [`Steps::met`], and the place of the rank in each.
-    steps: Vec<(usize, usize)>,
-    first: Has,
-    last: Has,
+/// A call of one rank for a value.
+struct Step {
+    /// Its number in [`Steps::met`], and the place of the rank there.
+    met: usize,
+    at: usize,
+    before: Has,
+    after: Has,
 }
 
 impl Met {
     /// What the rank at this place has of a value before and after it.
     fn around(&self, of: Id, at: usize) -> Option<(Has, Has)> {
         let find = |all: &[Piece]| all.iter().find(|p| p.of == of).map(|p| (p.fixed.clone(), p.sums.clone()));
-        let before = find(&self.given[at])?;
-        if self.moves == Moves::Reduce {
-            return Some((before, find(&self.all)?));
-        }
-        let each = self.given.iter().map(|g| find(g)).collect::<Option<Vec<_>>>()?;
-        Some((before, (gathered(&each)?, vec![])))
+        let together = |all: &[Vec<Piece>]| gathered(&all.iter().map(|g| find(g)).collect::<Option<Vec<_>>>()?);
+        Some(match &self.does {
+            Does::Reduce(all) => (find(&self.given[at])?, find(all)?),
+            Does::Gather => (find(&self.given[at])?, together(&self.given)?),
+            Does::Scatter { parts, got } => (together(&parts[at])?, find(&got[at])?),
+        })
     }
 }
 
-/// Which cells several ranks have together, in any order. `None` if two have the same, if they are no piece, or if they are parts of a sum.
-fn gathered(each: &[Has]) -> Option<Fixed> {
-    if each.iter().any(|(_, sums)| !sums.is_empty()) {
+/// Which cells these are together, in any order. `None` if two are the same, if they are no piece, or if they have different terms of a sum.
+fn gathered(each: &[Has]) -> Option<Has> {
+    let sums = &each.first()?.1;
+    if each.iter().any(|(_, own)| own != sums) {
         return None;
     }
     // cells are put together as the terms of a sum are
     let as_terms: Vec<Piece> = each.iter().map(|(fixed, _)| Piece { of: 0, dims: vec![], fixed: Fixed::new(), sums: vec![fixed.clone()] }).collect();
     let all = Piece::reduced(&as_terms.iter().collect::<Vec<_>>()).ok()?;
-    Some(all.sums.into_iter().next().unwrap_or_default())
+    Some((all.sums.into_iter().next().unwrap_or_default(), sums.clone()))
 }
 
 impl Program {
@@ -109,12 +132,12 @@ impl Program {
     }
 
     /// The exchanges of each value, each with those that go on with its result.
-    fn chains_of_values(&self) -> HashMap<(Moves, Id), Vec<Vec<usize>>> {
+    fn chains_of_values(&self) -> HashMap<Id, Vec<Vec<usize>>> {
         let later: HashSet<usize> = self.exchanges.iter().filter_map(|x| x.next).collect();
         let mut all = HashMap::new();
-        for (k, x) in self.exchanges.iter().enumerate().filter(|(k, _)| !later.contains(k)) {
+        for (k, x) in self.exchanges.iter().enumerate().filter(|(k, x)| matches!(x.moves, Moves::Reduce | Moves::Gather) && !later.contains(k)) {
             let chain = std::iter::successors(Some(k), |k| self.exchanges[*k].next).collect();
-            all.entry((x.moves, x.of)).or_insert_with(Vec::new).push(chain);
+            all.entry(x.of).or_insert_with(Vec::new).push(chain);
         }
         all
     }
@@ -128,33 +151,60 @@ impl Run<'_> {
     /// Takes back what was said of calls that end where the system ends, in other steps.
     pub(super) fn in_other_steps(&mut self) {
         let p = self.program;
-        let odd: BTreeSet<(Moves, Id)> = self.steps.met.iter().filter(|m| m.said.is_some()).flat_map(|m| m.given[0].iter().map(|g| (m.moves, g.of))).collect();
+        let odd: BTreeSet<Id> = self.steps.met.iter().filter(|m| m.said.is_some()).flat_map(|m| m.given[0].iter().map(|g| g.of)).collect();
         // by the number of the call in `met`, the ranks for which it is right
         let mut right: HashMap<usize, BTreeSet<usize>> = HashMap::new();
         if odd.is_empty() {
             return;
         }
         let (every, calls) = (p.chains_of_values(), self.steps.of_values());
-        for (moves, of) in odd {
-            let Some(lines) = every.get(&(moves, of)) else { continue };
+        for of in odd {
+            let Some(lines) = every.get(&of) else { continue };
             for r in 0..self.ranks.len() {
-                let mut open: Vec<&Vec<usize>> = lines.iter().filter(|l| l.iter().any(|k| p.exchanges[*k].groups[r].len() > 1)).collect();
-                let (same, other): (Vec<_>, Vec<_>) = self.steps.chains(&calls[&(moves, of)], of, r).into_iter().partition(|c| c.steps.iter().all(|(m, _)| self.steps.met[*m].said.is_none()));
-                for chain in same {
-                    let taken = |l: &&Vec<usize>| chain.steps.iter().any(|(m, _)| self.steps.met[*m].taken.is_some_and(|k| l.contains(&k)));
-                    open.retain(|l| !taken(l));
-                }
-                for chain in other {
-                    let Some(k) = open.iter().position(|l| p.ends_alike(l, r, &chain)) else { continue };
-                    let lines = open.remove(k).clone();
-                    let calls: Vec<usize> = chain.steps.iter().map(|(m, at)| self.steps.met[*m].calls[*at].1).collect();
-                    let ranks = chain.steps.iter().flat_map(|(m, _)| self.steps.met[*m].calls.iter().map(|c| c.0)).collect();
-                    chain.steps.iter().for_each(|(m, _)| _ = right.entry(*m).or_default().insert(r));
-                    self.steps.other.push(Other { rank: r, calls, lines, ranks });
+                let lines = lines.iter().filter(|l| l.iter().any(|k| p.exchanges[*k].groups[r].len() > 1)).collect();
+                for (steps, lines) in self.steps.paired(p, lines, self.steps.chains(&calls[&of], of, r), r) {
+                    let met = || steps.iter().map(|s| &self.steps.met[s.met]);
+                    let calls: Vec<usize> = steps.iter().map(|s| self.steps.met[s.met].calls[s.at].1).collect();
+                    let ranks = met().flat_map(|m| m.calls.iter().map(|c| c.0)).collect();
+                    let mut kinds: Vec<&str> = vec![];
+                    met().map(|m| m.does.name()).for_each(|n| if !kinds.contains(&n) { kinds.push(n) });
+                    let how = met().any(|m| matches!(m.does, Does::Scatter { .. })).then(|| listed(&kinds));
+                    steps.iter().for_each(|s| _ = right.entry(s.met).or_default().insert(r));
+                    self.steps.other.push(Other { rank: r, calls, lines, ranks, how });
                 }
             }
         }
         self.take_back(&right);
+        for x in std::mem::take(&mut self.steps.other) {
+            if let Some(how) = &x.how {
+                let own = self.in_place_of(&x, how.clone());
+                self.instead.push(own);
+            }
+            self.steps.other.push(x);
+        }
+    }
+
+    /// A `reduce_scatter` whose piece the rank goes on with, so that no gather belongs to it.
+    pub(super) fn only_scattered(&mut self) {
+        let others: Vec<HashSet<usize>> = (0..self.ranks.len()).map(|r| self.steps.calls_of(r)).collect();
+        let alone = self.steps.met.iter().filter(|m| matches!(m.does, Does::Scatter { .. }) && m.said.is_none()).flat_map(|m| {
+            let calls: Vec<(usize, usize)> = m.calls.iter().filter(|(r, k)| !others[*r].contains(k)).copied().collect();
+            m.taken.map_or_else(Vec::new, |line| self.instead(&calls, line, How::Sum.name(), |n| [n, n / m.calls.len()]))
+        }).collect::<Vec<_>>();
+        self.instead.extend(alone);
+    }
+
+    /// What a rank gives and gets in these calls, and in the lines.
+    fn in_place_of(&self, x: &Other, how: String) -> Instead {
+        let bytes = |k: &usize| {
+            let s = &self.ranks[x.rank].started[*k];
+            let (gives, n) = (s.bytes()?, s.group.ranks.len());
+            Some([gives, if s.spread.is_some() { gives / n } else if s.moves == Some(Moves::Gather) { gives * n } else { gives }])
+        };
+        let own: Vec<usize> = x.lines.iter().copied().filter(|k| self.program.exchanges[*k].groups[x.rank].len() > 1).collect();
+        let in_system: usize = own.iter().map(|k| self.program.exchanges[*k].bytes).sum();
+        let in_run = x.calls.iter().try_fold([0; 2], |n, k| bytes(k).map(|b| [n[0] + b[0], n[1] + b[1]]));
+        Instead { how: how.into(), rank: x.rank, in_run, in_system: [in_system; 2], exchanges: own }
     }
 
     fn take_back(&mut self, right: &HashMap<usize, BTreeSet<usize>>) {
@@ -243,7 +293,7 @@ impl Run<'_> {
         let mut kinds: BTreeMap<(Moves, usize, usize, usize, bool), BTreeSet<usize>> = BTreeMap::new();
         let mut same: HashMap<&[usize], Vec<&Other>> = HashMap::new();
         self.steps.other.iter().for_each(|x| same.entry(&x.lines).or_default().push(x));
-        for x in &self.steps.other {
+        for x in self.steps.other.iter().filter(|x| x.how.is_none()) {
             let own: Vec<usize> = x.lines.iter().copied().filter(|k| self.program.exchanges[*k].groups[x.rank].len() > 1).collect();
             // the same step, for whose line another call was taken first
             if (own.len(), x.calls.len()) == (1, 1) {
@@ -266,13 +316,23 @@ impl Run<'_> {
     }
 }
 
+/// `reduce_scatter, an all_reduce and an all_gather`
+fn listed(kinds: &[&str]) -> String {
+    let (first, more) = kinds.split_first().expect("one of them");
+    let more: Vec<String> = more.iter().map(|n| format!("{} {n}", if n.starts_with('a') { "an" } else { "a" })).collect();
+    match &more[..] {
+        [] => first.to_string(),
+        [between @ .., last] => format!("{} and {last}", std::iter::once(first.to_string()).chain(between.iter().cloned()).collect::<Vec<_>>().join(", ")),
+    }
+}
+
 impl Steps {
     /// The calls for each value, by their numbers in `met`.
-    fn of_values(&self) -> HashMap<(Moves, Id), Vec<usize>> {
+    fn of_values(&self) -> HashMap<Id, Vec<usize>> {
         let mut all: HashMap<_, Vec<usize>> = HashMap::new();
         for (k, m) in self.met.iter().enumerate() {
             let of: BTreeSet<Id> = m.given[0].iter().map(|g| g.of).collect();
-            of.into_iter().for_each(|of| all.entry((m.moves, of)).or_default().push(k));
+            of.into_iter().for_each(|of| all.entry(of).or_default().push(k));
         }
         all
     }
@@ -283,42 +343,82 @@ impl Steps {
     }
 
     /// What a rank did with a value in these calls, in its order.
-    fn chains(&self, met: &[usize], of: Id, r: usize) -> Vec<Chain> {
+    fn chains(&self, met: &[usize], of: Id, r: usize) -> Vec<Vec<Step>> {
         let mut own: Vec<(usize, usize, usize)> = met.iter().filter_map(|k| {
-            let (k, m) = (*k, &self.met[*k]);
-            let at = m.calls.iter().position(|c| c.0 == r)?;
-            Some((m.calls[at].1, k, at))
+            let at = self.met[*k].calls.iter().position(|c| c.0 == r)?;
+            Some((self.met[*k].calls[at].1, *k, at))
         }).collect();
         own.sort_unstable();
-        let mut all: Vec<Chain> = vec![];
-        for (_, k, at) in own {
-            let Some((before, after)) = self.met[k].around(of, at) else { continue };
-            match all.iter_mut().find(|c| c.last == before) {
-                Some(c) => {
-                    c.steps.push((k, at));
-                    c.last = after;
-                }
-                None => all.push(Chain { steps: vec![(k, at)], first: before, last: after }),
+        let mut all: Vec<Vec<Step>> = vec![];
+        for (_, met, at) in own {
+            let Some((before, after)) = self.met[met].around(of, at) else { continue };
+            let step = Step { met, at, before, after };
+            match all.iter_mut().find(|c| c[c.len() - 1].after == step.before) {
+                Some(c) => c.push(step),
+                None => all.push(vec![step]),
             }
         }
         all
     }
-}
 
-impl Program {
+    /// The steps that do what some of these lines do, and are not said to be right already.
+    fn paired(&self, p: &Program, mut open: Vec<&Vec<usize>>, chains: Vec<Vec<Step>>, r: usize) -> Vec<(Vec<Step>, Vec<usize>)> {
+        let fine = |s: &Step| self.met[s.met].said.is_none();
+        let takes = |s: &Step, l: &[usize]| self.met[s.met].taken.is_some_and(|k| l.contains(&k));
+        let (same, other): (Vec<_>, Vec<_>) = chains.into_iter().partition(|c| c.iter().all(fine));
+        open.retain(|l| !same.iter().flatten().any(|s| takes(s, l)));
+        let mut pairs = vec![];
+        for mut chain in other {
+            while !chain.is_empty() {
+                let found = (1..=chain.len()).find_map(|n| Some((n, open.iter().position(|l| self.ends_alike(p, l, r, &chain[..n]))?)));
+                let (n, lines) = match found {
+                    Some((n, k)) => (n, open.remove(k).clone()),
+                    None => {
+                        let Some((n, line)) = self.one_line(&chain) else {
+                            chain.remove(0);
+                            continue;
+                        };
+                        open.retain(|l| !l.contains(&line));
+                        (n, vec![line])
+                    }
+                };
+                let steps: Vec<Step> = chain.drain(..n).collect();
+                if !steps.iter().all(|s| fine(s) && takes(s, &lines)) {
+                    pairs.push((steps, lines));
+                }
+            }
+        }
+        pairs
+    }
+
+    /// A `reduce_scatter` for one line, and the gathers that give the rank all cells again: how many steps, and the line. The other lines of the
+    /// sum can be done in ways that are no steps here, such as a gather of the parts.
+    fn one_line(&self, chain: &[Step]) -> Option<(usize, usize)> {
+        let first = &self.met[chain[0].met];
+        let line = first.taken.filter(|_| matches!(first.does, Does::Scatter { .. }))?;
+        let gathers = chain[1..].iter().take_while(|s| matches!(self.met[s.met].does, Does::Gather)).count();
+        (2..=gathers + 1).find(|n| chain[n - 1].after.0 == chain[0].before.0).map(|n| (n, line))
+    }
+
     /// Whether a rank has the same cells before and after these lines as before and after the calls. That a sum is complete is the end of both.
-    fn ends_alike(&self, lines: &[usize], r: usize, run: &Chain) -> bool {
-        let (first, last) = (&self.exchanges[lines[0]], &self.exchanges[lines[lines.len() - 1]]);
-        let begins = run.first.0 == first.pieces[r] && self.is_part(first.of, &first.reads) != run.first.1.is_empty();
-        let ends = run.last.0 == last.after[r] && self.is_part(last.of, &last.makes) != run.last.1.is_empty();
-        begins && ends && lines.iter().all(|k| !self.exchanges[*k].padded)
+    fn ends_alike(&self, p: &Program, lines: &[usize], r: usize, run: &[Step]) -> bool {
+        let (first, last) = (&p.exchanges[lines[0]], &p.exchanges[lines[lines.len() - 1]]);
+        let (before, after) = (&run[0].before, &run[run.len() - 1].after);
+        let begins = before.0 == first.pieces[r] && p.is_part(first.of, &first.reads) != before.1.is_empty();
+        let ends = after.0 == last.after[r] && p.is_part(last.of, &last.makes) != after.1.is_empty();
+        // a sum of two terms begins like one of four
+        let terms = |s: &Step| if let Does::Gather = self.met[s.met].does { 1 } else { self.met[s.met].calls.len() };
+        let alike = first.moves == Moves::Gather || lines.iter().map(|k| p.exchanges[*k].groups[r].len().max(1)).product::<usize>() == run.iter().map(terms).product::<usize>();
+        begins && ends && alike && lines.iter().all(|k| !p.exchanges[*k].padded)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use test_case::test_case;
+    use super::*;
+    use crate::piece::digit::Digit;
     use crate::run::tests::told;
+    use test_case::test_case;
 
     /// `y = x @ w` over four ranks, whose pieces of `hidden` have the numbers of `split`.
     fn system(split: &str) -> String {
@@ -422,6 +522,176 @@ program
     #[test_case([0, 2, 1, 3] => "different: rank 0 1 2 3: the result is not y: the pieces of x are joined in the order [0, 2, 1, 3] (f.py:2)"; "in another order")]
     fn one_gather_over_all(order: [usize; 4]) -> String {
         answer(&gathers("  return y\n"), gather(order)).split("; ").next().unwrap().into()
+    }
+
+    /// Steps such as `s:c`, one after the other from `%2` with `rows` rows. `s` is a `reduce_scatter`, `r` an `all_reduce`, `g` an `all_gather`,
+    /// and `b` one whose pieces are joined backwards. Over the chips of a node, the nodes, or the whole world.
+    fn steps(r: usize, steps: &str, mut rows: usize) -> String {
+        let (mut last, mut text) = (2, String::new());
+        for (k, step) in steps.split_whitespace().enumerate() {
+            let (kind, over) = step.split_once(':').unwrap();
+            let (group, n) = match over { "c" => (chips(r), 2), "n" => (nodes(r), 2), _ => (ALL, 4) };
+            let t = |id: usize, rows: usize| format!("%{id}:float32[{rows},3]&{id}");
+            let id = 10 * (k + 1);
+            let (call, then) = match kind {
+                "r" => {
+                    text += &sum(&format!("%{last}"), k, group, 2);
+                    continue;
+                }
+                "s" => {
+                    rows /= n;
+                    (format!("_reduce_scatter_base_(output_tensor={}, input_tensor=%{last}, config=none) group {group} reduce sum", t(id, rows)), String::new())
+                }
+                _ => {
+                    let pieces: Vec<String> = (1..=n).map(|j| t(id + j, rows)).collect();
+                    let mut order: Vec<String> = (1..=n).map(|j| format!("%{}", id + j)).collect();
+                    if kind == "b" {
+                        order.reverse();
+                    }
+                    let call = format!("allgather_(output_tensors=[[{}]], input_tensors=[%{last}]) group {group}", pieces.join(", "));
+                    rows *= n;
+                    (call, format!("aten::cat(tensors=[{}], dim=0) -> {} @ f.py:4\n", order.join(", "), t(id, rows)))
+                }
+            };
+            text += &format!("begin {k} c10d::{call} @ f.py:3\nwaited {k}\n{then}");
+            last = id;
+        }
+        format!("{text}result %{last}\nfinished\n")
+    }
+
+    /// The plan adds up over the chips of a node, and then over the nodes.
+    #[test_case("s:c r:n g:c" => "matches"; "the nodes in between")]
+    #[test_case("s:n r:c g:n" => "matches"; "the chips in between")]
+    #[test_case("s:c g:c r:n" => "matches"; "the first step")]
+    #[test_case("r:c s:n g:n" => "matches"; "the second step")]
+    #[test_case("s:w g:w" => "matches"; "all at once")]
+    #[test_case("s:c s:n g:n g:c" => "matches"; "each step with pieces of the one before")]
+    #[test_case("s:c r:n" => "different"; "no gather")]
+    #[test_case("s:c r:n b:c" => "different"; "the pieces in another order")]
+    #[test_case("s:c g:c" => "different"; "without the nodes")]
+    #[test_case("s:c r:n r:n g:c" => "different"; "the nodes twice")]
+    #[test_case("s:c r:c g:c" => "different"; "the chips twice")]
+    #[test_case("s:c r:n g:n" => "different"; "a gather over other ranks")]
+    #[test_case("s:c r:n g:c r:n" => "different"; "the whole sum added again")]
+    fn a_scattered_sum(run: &str) -> &'static str {
+        let said = answer(&system("(node·chip)"), |r| first(r, r, "") + &steps(r, run, 4));
+        ["matches", "different"].into_iter().find(|k| said.starts_with(k)).unwrap_or("something else")
+    }
+
+    #[test_case(&[(0, 0), (1, 0)] => Some((0, 0)); "all cells of one term")]
+    #[test_case(&[(0, 0), (1, 1)] => None; "of two terms")]
+    #[test_case(&[(0, 0), (0, 0)] => None; "the same cells")]
+    fn cells_together(each: &[(usize, usize)]) -> Option<(usize, usize)> {
+        let fixed = |axis, k| Fixed::from_iter([(Digit::new(axis, 1, 2), k)]);
+        let has: Vec<Has> = each.iter().map(|(cells, term)| (fixed("tok", *cells), vec![fixed("hidden", *term)])).collect();
+        gathered(&has).map(|(cells, terms)| (cells.len(), *terms[0].values().next().unwrap()))
+    }
+
+    /// The sum over two levels is done as in the plan, and only the gather over two others is not. 16 ranks.
+    #[test]
+    fn steps_that_are_as_in_the_plan_are_not_named() {
+        let system = "\
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+  level rack = node × 2  ib bw=50
+  level row = rack × 2  ib bw=50
+  level hall = row × 2  ib bw=50
+
+program
+  chip:ld1: load x ← ext → x : {tok:4/(row·rack), hidden:4/(node·chip)} f32
+  chip:e1: sum x[tok/(row·rack), hidden/(node·chip)] over=hidden → y.p : {tok:4/(row·rack)} f32 +node +chip  after(chip:ld1)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y.c1 : {tok:4/(row·rack)} f32 +node ^chip  after(chip:e1)
+  ib:ar2: all_reduce y.c1 group=node op=sum order=[0 1] → y.s : {tok:4/(row·rack)} f32 ^node ^chip  after(nvswitch:ar1)
+  ib:ag3: all_gather y.s group=rack axis=tok order=[0 1] → y.g3 : {tok:4/row} f32 ^rack ^node ^chip  after(ib:ar2)
+  ib:ag4: all_gather y.g3 group=row axis=tok order=[0 1] → y : {tok:4} f32 ^  after(ib:ag3)
+  return y
+";
+        let log = |r: usize| {
+            let (chip, piece) = (r % 4, r / 4);
+            let pair = |a: usize, b: usize| format!("{} [{},{}]", 100 + 16 * a + b, a, b);
+            let node = pair(r - r % 2, r - r % 2 + 1);
+            let rack = pair(4 * piece + chip % 2, 4 * piece + chip % 2 + 2);
+            let all = [0, 1, 2, 3].map(|k| (4 * k + chip).to_string()).join(",");
+            format!("moonlet log 1\nrank {r} of 16\ninput x %0:float32[1,1]&0 at [{piece},{chip}]\naten::sum(self=%0, dim=[1], keepdim=false, dtype=none) -> %2:float32[1]&2 @ f.py:1\n{}{}begin 2 c10d::_allgather_base_(output_tensor=%3:float32[4]&3, input_tensor=%2) group {} [{all}] @ f.py:3\nwaited 2\nresult %3\nfinished\n", sum("%2", 0, &node, 2), sum("%2", 1, &rack, 2), 900 + chip)
+        };
+        let said = told(system, &(0..16).map(|r| (r.to_string(), log(r))).collect::<Vec<_>>());
+        assert_eq!(said, "matchesthe run gathers over 4 ranks in one step, the plan in two (ib:ag3, ib:ag4)");
+    }
+
+    /// One level is a gather of the parts and their sum, `%5`, and the other one a `reduce_scatter` with or without its gather.
+    #[test_case(chips, "s:n g:n" => "matches"; "the chips first")]
+    #[test_case(nodes, "s:c g:c" => "matches"; "the nodes first")]
+    #[test_case(chips, "s:n" => "different"; "no gather at the end")]
+    #[test_case(chips, "s:n b:n" => "different"; "the pieces in another order")]
+    #[test_case(chips, "s:c g:c" => "different"; "the chips twice")]
+    fn a_scattered_sum_after_a_gathered_one(over: fn(usize) -> &'static str, run: &str) -> &'static str {
+        let said = answer(&system("(node·chip)"), |r| {
+            let parts = format!("begin 9 c10d::allgather_(output_tensors=[[%3:float32[4,3]&3, %4:float32[4,3]&4]], input_tensors=[%2]) group {} @ f.py:2\nwaited 9\naten::add(self=%3, other=%4, alpha=1) -> %5:float32[4,3]&5 @ f.py:2\n", over(r));
+            first(r, r, "") + &parts + &steps(r, run, 4).replace("input_tensor=%2,", "input_tensor=%5,")
+        });
+        ["matches", "different"].into_iter().find(|k| said.starts_with(k)).unwrap_or("something else")
+    }
+
+    /// `s` and `g` as in [`steps`], each of a value whose 4 pieces the ranks 0 to 3 have.
+    #[test_case("s:0123 g:01 g:0123" => Some((3, 7)); "gathered in two steps")]
+    #[test_case("s:0123 g:01" => None; "gathered by some only")]
+    #[test_case("g:01" => None; "no sum")]
+    fn a_sum_for_one_line(run: &str) -> Option<(usize, usize)> {
+        let steps: Vec<(&str, usize)> = run.split_whitespace().map(|s| s.split_once(':').unwrap()).map(|(kind, ranks)| (kind, ranks.len())).collect();
+        let has = |n: usize| (if n == 4 { Fixed::new() } else { Fixed::from_iter([(Digit::new("tok", 1, 4 / n), 0)]) }, vec![]);
+        let does = |kind: &str| if kind == "s" { Does::Scatter { parts: vec![], got: vec![] } } else { Does::Gather };
+        let met = steps.iter().map(|(kind, _)| Met { calls: vec![], places: vec![], given: vec![], does: does(kind), taken: (*kind == "s").then_some(7), said: None }).collect();
+        let chain: Vec<Step> = steps.iter().enumerate().map(|(met, (kind, n))| if *kind == "s" { Step { met, at: 0, before: has(4), after: has(1) } } else { Step { met, at: 0, before: has(1), after: has(*n) } }).collect();
+        Steps { met, other: vec![] }.one_line(&chain)
+    }
+
+    /// The sum is complete already, and then the parts are added up again.
+    #[test_case("" => "matches"; "once")]
+    #[test_case(ALL => "different"; "and again")]
+    fn a_sum_that_is_done_twice(again: &str) -> &'static str {
+        let said = answer(&system("(node·chip)"), |r| {
+            let scattered = steps(r, "s:c g:c", 4);
+            let scattered = scattered.strip_suffix("result %20\nfinished\n").unwrap();
+            let parts = format!("begin 9 c10d::allgather_(output_tensors=[[%3:float32[4,3]&3, %4:float32[4,3]&4]], input_tensors=[%20]) group {} @ f.py:2\nwaited 9\naten::add(self=%3, other=%4, alpha=1) -> %5:float32[4,3]&5 @ f.py:2\n", nodes(r));
+            let again = if again.is_empty() { String::new() } else { sum("%2", 10, again, 5) };
+            first(r, r, "") + scattered + &parts + &again + "result %5\nfinished\n"
+        });
+        ["matches", "different"].into_iter().find(|k| said.starts_with(k)).unwrap_or("something else")
+    }
+
+    #[test]
+    fn what_a_scattered_sum_sends() {
+        let said = answer(&system("(node·chip)"), |r| first(r, r, "") + &steps(r, "s:c r:n g:c", 4));
+        // 12 numbers, 6 and 6, of which it gets 6, 6 and 12
+        assert_eq!(said, "matchesreduce_scatter, an all_reduce and an all_gather for nvswitch:ar1, ib:ar2, which are each an all_reduce in the plan. A rank gives 96 bytes and gets 96, and in the plan it gives 96 and gets 96. The last digits can differ");
+    }
+
+    #[test]
+    fn one_node_does_not_gather() {
+        let said = answer(&system("(node·chip)"), |r| first(r, r, "") + &steps(r, if r < 2 { "s:c r:n g:c" } else { "s:c r:n" }, 4));
+        assert!(said.starts_with("different"), "{said}");
+    }
+
+    #[test]
+    fn a_scattered_sum_and_a_value_between_the_steps() {
+        let system = system("(node·chip)").replace("  return y\n", "  chip:e1: scale y.c1[tok, ffn] by=2 → z : {tok:4, ffn:3} f32 +node ^chip  after(nvswitch:ar1)\n  return y\n");
+        let said = answer(&system, |r| first(r, r, "") + &steps(r, "s:c r:n g:c", 4));
+        assert!(said.starts_with("different") && said.contains("ib:ar2 gets another piece of y.c1 than in the plan"), "{said}");
+    }
+
+    /// The plan adds up over the chips, and gathers the rows over the nodes. The gather that ends the sum is not that one.
+    #[test_case("s:c g:c g:n" => "matches".to_string(); "right")]
+    #[test_case("r:c g:n" => "matches".to_string(); "as in the plan")]
+    #[test_case("s:c g:c" => "different".to_string(); "the rows of one node")]
+    #[test_case("s:c g:c b:n" => "different".to_string(); "the nodes in another order")]
+    #[test_case("s:c g:c g:n r:c" => "different".to_string(); "and added again")]
+    fn a_scattered_sum_before_a_gather(run: &str) -> String {
+        let one = system("chip").replace("hidden:8", "hidden:4").replace("tok:4", "tok:8/node").replace("[tok,", "[tok/node,").replace(" +node +chip", " +chip").replace(" +node ^chip", " ^chip").replace("y.c1", "y.s")
+            .replace("ib:ar2: all_reduce y.s group=node op=sum order=[0 1] → y : {tok:8/node, ffn:3}", "ib:ag2: all_gather y.s group=node axis=tok order=[0 1] → y : {tok:8, ffn:3}");
+        let log = |r: usize| first(r, r % 2, "").replacen("at [0,", &format!("at [{},", 4 * (r / 2)), 1) + &steps(r, run, 4);
+        let said = answer(&one, log);
+        if said.starts_with("matches") { "matches".into() } else { said.split(':').next().unwrap().into() }
     }
 
     /// The plan computes something of what it has between its steps, and the run does not have that.

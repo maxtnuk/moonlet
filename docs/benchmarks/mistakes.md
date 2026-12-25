@@ -30,12 +30,12 @@ The rules of `follow` had been corrected with 30,000 others from the same genera
 
 | Numbers | `matches` | `looks equal` | `unclear` | `different` |
 |---|---|---|---|---|
-| wrong: 11,801 | **0** | **0** | 977 | 10,824 |
-| right: 8,180 | 3,546 | 453 | 3,514 | 667 |
+| wrong: 11,801 | **0** | **0** | 988 | 10,813 |
+| right: 8,180 | 3,728 | 457 | 3,532 | 463 |
 
-**Here are false alarms:** 466 of the 7,937 programs without a mistake were `different`. Most of them do one of the steps over two levels with another kind of exchange, such as a `reduce_scatter`, or messages. There were 908 before `follow` learned [other steps than in the plan](../pytorch/exchanges.md#other-steps-than-in-the-plan). That rule was written after seeing these programs, so new ones can do worse.
+**Here are false alarms:** 262 of the 7,937 programs without a mistake were `different`. Most of them gather in two steps, one of them with messages or a `broadcast`, or add equal copies and divide. There were 908 before `follow` learned [other steps than in the plan](../pytorch/exchanges.md#other-steps-than-in-the-plan). That rule was written after seeing these programs, so new ones can do worse.
 
-Without `inputs=`, 316 wrong ones were `matches` or `looks equal`. 19 programs in 16 bits are not in the table.
+Without `inputs=`, 327 wrong ones were `matches` or `looks equal`. 19 programs in 16 bits are not in the table.
 
 ## Reported bugs
 

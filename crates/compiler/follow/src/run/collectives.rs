@@ -9,7 +9,7 @@ use crate::log::{Arg, Call, Tensor};
 use crate::piece::{Piece, Unreduced};
 use crate::replay::Node;
 use crate::run::{Begun, Run, Started, State};
-use crate::run::steps::Met;
+use crate::run::steps::{Does, Met};
 use crate::run::uneven::Alike;
 use crate::system::{Exchange, Moves, Program};
 use crate::system::chains::Reader;
@@ -286,9 +286,6 @@ impl<'a> Run<'a> {
         let group = |x: &Exchange| ranks.iter().all(|r| sorted(&x.groups[*r]) == sorted(&ranks));
         let pieces = |x: &Exchange| ranks.iter().zip(given).all(|(r, g)| g.iter().any(|a| a.of == x.of && a.fixed == x.pieces[*r]));
         let line = open.iter().find(|(_, x)| group(x) && pieces(x)).or_else(|| open.iter().find(|(_, x)| group(x))).or(open.first());
-        if line.is_none() && moves == Moves::Gather && self.gathers_scattered(calls, all) {
-            return;
-        }
         if moves == Moves::Gather && !line.is_some_and(|(_, x)| group(x) && pieces(x)) && self.gather_for_swap(calls, given) {
             return;
         }
@@ -320,7 +317,8 @@ impl<'a> Run<'a> {
         let padded = line.is_some_and(|(_, x)| x.padded);
         let sure = later.is_none() && !padded && !self.guessed;
         let taken = line.map(|(k, _)| *k);
-        self.steps.met.push(Met { calls: calls.to_vec(), places: places.to_vec(), moves, given: given.to_vec(), all: all.to_vec(), taken, said: text.clone().map(|t| (sure.into(), t)) });
+        let does = if moves == Moves::Reduce { Does::Reduce(all.to_vec()) } else { Does::Gather };
+        self.steps.met.push(Met { calls: calls.to_vec(), places: places.to_vec(), given: given.to_vec(), does, taken, said: text.clone().map(|t| (sure.into(), t)) });
         if let Some((k, _)) = line {
             for (r, call) in calls {
                 self.ranks[*r].done.insert(*k);
