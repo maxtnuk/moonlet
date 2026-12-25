@@ -82,6 +82,7 @@ class Log(TorchDispatchMode):
         self._gpus: dict[int, int] = {}
         self._begun = 0
         self._together: dict[Any, int] = {}
+        self._made_of: Any = None
         self._in_library = False
         self._patched: list[tuple[type | ModuleType, str, Any]] = []
 
@@ -343,6 +344,17 @@ class Log(TorchDispatchMode):
 
             return end
 
+        def makes(_: str, method: Any) -> Any:
+            def make(*args: Any, **kwargs: Any) -> Any:
+                before, self._made_of = self._made_of, args[0] if args else kwargs.get("data")
+                try:
+                    return method(*args, **kwargs)
+                finally:
+                    self._made_of = before
+
+            return make
+
+        self._replace(torch, "tensor", makes)
         self._replace(dist.Work, "wait", waits)
         # NCCL gives one work for all messages of a `batch_isend_irecv`, and that of each message is never waited for
         self._replace(dist.ProcessGroup, "_start_coalescing", starts)
@@ -385,13 +397,20 @@ class Log(TorchDispatchMode):
         name = a._type().name() if isinstance(a, torch.ScriptObject) else type(a).__name__
         return "?" + "".join(c if c.isalnum() else "_" for c in name or "object")
 
-    @staticmethod
-    def _number(t: Any) -> str:
-        """The number of a tensor with one cell that was made of numbers, as one more argument. On another device it would have to wait."""
+    def _number(self, t: Any) -> str:
+        """The number of a tensor with one cell that was made of numbers, as one more argument."""
         kinds = (torch.float64, torch.float32, torch.float16, torch.bfloat16, torch.int64, torch.int32)
-        if type(t) is not torch.Tensor or t.numel() != 1 or t.device.type != "cpu" or t.dtype not in kinds:
+        if type(t) is not torch.Tensor or t.numel() != 1 or t.dtype not in kinds:
             return ""
         with _disable_current_modes():
+            if t.device.type != "cpu":
+                # to read it, the program would have to wait for the device
+                data = self._made_of
+                while isinstance(data, (list, tuple)) and len(data) == 1:
+                    data = data[0]
+                if type(data) not in (int, float):
+                    return ""
+                t = torch.tensor(data, dtype=t.dtype, device="cpu")
             return f", value={t.item()!r}"
 
     @staticmethod
