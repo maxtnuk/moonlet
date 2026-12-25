@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import difflib
 import os
+import re
 import sys
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -123,15 +124,24 @@ def near(word: str, all: Iterable[str]) -> tuple[str, ...]:
     return (f"did you mean {found[0]}?",) if found else ()
 
 
-def own_operation(name: str) -> str:
+def own_operation(name: str) -> tuple[str, ...]:
     """For somebody who calls an operation that moonlet does not have."""
-    return f'an operation of your own needs only a definition: from moonlet.ops import op, and @op("x{{*}} -> {{*}}") above def {name}(x: Tensor): ...'
+    head = f"def {name}(x: {{...}}) -> {{...}}: return"
+    if found := next((f for f in _native.formulas() if f[0] == name), None):
+        _, formula, only = found
+        used = ", ".join(sorted({*re.findall(r"(\w+)\(", formula)}))
+        needs = f"from moonlet.ops import {used}, and " if used else ""
+        return (f"write it as a function: {needs}{head} {formula}", *([only] if only else []))
+    return (
+        f"write it as a function, with a formula of the operations that there are: {head} …",
+        f'only if a device program of yours computes it: from moonlet.ops import op, and @op("x{{*}} -> {{*}}") above def {name}(x: Tensor): ...',
+    )
 
 
 def no_operation(name: str, all: Iterable[str]) -> tuple[str, ...]:
     """Help for a name that is not among `all`. For `gelu`, a name like it would be another computation."""
     like = () if _native.is_another(name) else near(name, all)
-    return (*like, own_operation(name))
+    return (*like, *own_operation(name))
 
 
 def needs_new_python() -> str:

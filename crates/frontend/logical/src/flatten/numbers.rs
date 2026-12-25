@@ -120,7 +120,7 @@ impl<'a> Checker<'a> {
             // one number on the line, so x / 3 is x times the f64 that is nearest to 1/3
             ('/', false) if (1.0 / n).is_infinite() => Err(self.fail(sc, e.pos, "this number is too large")),
             ('/', false) => self.by(w, "scale", label, e.pos, &x, 1.0 / n),
-            ('/', true) => Err(self.fail(sc, e.pos, "a number divided by a value is not supported yet")),
+            ('/', true) => Err(self.report(Problem::error(e.pos, "a number divided by a value is not supported yet").help("exp(x * 0) is 1 for each cell of x: write exp(x * 0) / x"), &sc.calls)),
             ('+', _) => self.by(w, "offset", label, e.pos, &x, n),
             (_, false) => self.by(w, "offset", label, e.pos, &x, -n),
             (_, true) => {

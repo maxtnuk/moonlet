@@ -419,7 +419,7 @@ def arguments[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]) -> {tok, 
 #            ^^ there is no xx
     d = relu(x)
 #       ^^^^ there is no relu
-#       help: an operation of your own needs only a definition: from moonlet.ops import op, and @op("x{*} -> {*}") above def relu(x: Tensor): ...
+#       help: write it as a function: from moonlet.ops import maximum, and def relu(x: {...}) -> {...}: return maximum(x, 0)
     e = softmax(x, axis=hidden)
 #                  ^^^^^^^^^^^ softmax does not take axis
 #                  help: it is called as softmax(x, over=…)
@@ -441,6 +441,7 @@ def formulas[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]):
 #           ^^^ a tensor or a number is needed here, but this is '2'
     d = 1 / x
 #       ^^^^^ a number divided by a tensor is not supported yet
+#       help: exp(x * 0) is 1 for each cell of x: write exp(x * 0) / x
     d = x / 0
 #           ^ this would divide by 0
     d = x // 2

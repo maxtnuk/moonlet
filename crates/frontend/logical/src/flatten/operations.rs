@@ -37,30 +37,30 @@ impl<'a> Checker<'a> {
         if let Some(line) = ops::line(name.as_str()) {
             return self.report(Problem::error(name.pos, message).help(format!("add the line: op {line}")), &sc.calls);
         }
+        if let Some(f) = ops::formula(name.as_str()) {
+            let problem = Problem::error(name.pos, message).help(format!("write a function {name}(x): with the line return {}", f.is));
+            return self.report(f.only.into_iter().fold(problem, Problem::help), &sc.calls);
+        }
+        let example = match (args, named) {
+            ([_], []) => format!(", such as op {name} x{{*}} -> {{*}},"),
+            ([_], [n]) if n.name.as_str() == "over" => format!(", such as op {name} x{{*, over}} -> {{*, over}} whole over,"),
+            _ => String::new(),
+        };
+        let own = ["write it as a function, with a formula of the operations that there are".to_string(), format!("an op line{example} is only for what a device program of yours computes")];
         if ops::is_another(name.as_str()) {
-            let example = match (args, named) {
-                ([_], []) => format!(", such as op {name} x{{*}} -> {{*}}"),
-                ([_], [n]) if n.name.as_str() == "over" => format!(", such as op {name} x{{*, over}} -> {{*, over}} whole over"),
-                _ => String::new(),
-            };
-            return self.report(Problem::error(name.pos, message).help(format!("an op line defines it{example}")), &sc.calls);
+            return self.report(own.into_iter().fold(Problem::error(name.pos, message), Problem::help), &sc.calls);
         }
         let mut operations: Vec<&str> = self.operations.keys().copied().chain(["outer", "position"]).collect();
         operations.sort_unstable();
         let all: Vec<&str> = self.functions.keys().copied().chain(operations.iter().copied()).collect();
         let problem = Problem::error(name.pos, message);
-        // no op line can define what a plan has already
-        let define = match (args, named) {
-            _ if Instructions::standard().find(name.as_str()).is_some() => String::new(),
-            ([_], []) => format!("An op line defines another one, such as op {name} x{{*}} -> {{*}}"),
-            _ => "An op line defines another one".to_string(),
-        };
         let problem = match near(name.as_str(), all.into_iter()) {
-            Some(like) if define.is_empty() => problem.help(format!("did you mean {like}?")),
-            Some(like) => problem.help(format!("did you mean {like}? {define}")),
-            None => problem.help(format!("the operations are {}. {define}", some(operations.into_iter())).trim_end().to_string()),
+            Some(like) => problem.help(format!("did you mean {like}?")),
+            None => problem.help(format!("the operations are {}", some(operations.into_iter()))),
         };
-        self.report(problem, &sc.calls)
+        // no op line can define what a plan has already
+        let own = own.into_iter().filter(|_| Instructions::standard().find(name.as_str()).is_none());
+        self.report(own.fold(problem, Problem::help), &sc.calls)
     }
 
     pub(super) fn operation(&mut self, name: &Ident, def: Arc<OpDef>, args: &[Expr], named: &[Named], w: &mut Work) -> Res<Vec<Val>> {

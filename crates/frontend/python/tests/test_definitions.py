@@ -2,14 +2,17 @@
 
 import math
 import re
+from pathlib import Path
 
+import numpy as np
 import pytest
 from helpers import fails, text_of
 
-from moonlet import ops
+from moonlet import _native, ops
 from moonlet.model import build
 from moonlet.ops import Axis, NewAxis, op, silu, sort
 from moonlet.placement import Placement, compile
+from moonlet.topology import Topology
 from moonlet.weights import Tensor
 
 try:
@@ -154,7 +157,24 @@ def softmax(x: Tensor): ...
 def body(x: Tensor):
     return x
 #   ^^^^^^^^ nothing would run this: what body computes is up to the device program
-#   help: write ... here
+#   help: for a formula, remove @op and write def body(x: {...}) -> {...}:
+#   help: only if a device program of yours computes it, write ... here
+
+
+@op("x{*, over}, at{over} eps=decimal -> {*, over} whole over")
+def along(x: Tensor, at: Tensor, *, over: Axis, eps: float):
+    return x * at + eps
+#   ^^^^^^^^^^^^^^^^^^^ nothing would run this: what along computes is up to the device program
+#   help: for a formula, remove @op, leave over= out of the calls, and write def along[rest, over](x: {rest, over}, at: {over}, *, eps: float) -> {rest, over}:
+#   help: only if a device program of yours computes it, write ... here
+
+
+@op("x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over")
+def with_new(x: Tensor, *, over: Axis, k: NewAxis):
+    return x
+#   ^^^^^^^^ nothing would run this: what with_new computes is up to the device program
+#   help: for a formula, remove @op and write the axes of its inputs, as in def with_new[tok, hidden](x: {tok, hidden}):
+#   help: only if a device program of yours computes it, write ... here
 
 
 @op("x{*, over} -> {*} whole over")
@@ -179,6 +199,8 @@ def definitions[tok, hidden, best](x: {tok, hidden}):
     g = body(x)
     h = usual(x)
     i = elsewhere(x)
+    j = along(x, x, over=hidden, eps=1)
+    l = with_new(x, over=hidden, k=(best, 2))
     return x
 
 
@@ -289,7 +311,8 @@ def test_the_definitions_can_be_used():
     assert "two(x, x) + keys(x, over=tok, n=2, eps=1e-6)" in text_of(pasted, SIZES)
 
 
-OWN = '@op("x{*} -> {*}") above def gelu(x: Tensor): ...'
+OWN = '@op("x{*} -> {*}") above def foo(x: Tensor): ...'
+AS_FUNCTION = "with a formula of the operations that there are: def foo(x: {...}) -> {...}: return …"
 
 
 def nowhere[tok](x: {tok}):
@@ -297,7 +320,7 @@ def nowhere[tok](x: {tok}):
 
 
 def from_ops[tok](x: {tok}):
-    return ops.gelu(x)  # ty: ignore[unresolved-attribute]
+    return ops.erf(x)  # ty: ignore[unresolved-attribute]
 
 
 def from_ops_misspelled[tok](x: {tok}):
@@ -315,9 +338,9 @@ def two_axes[tok, hidden](x: {tok, hidden}):
 @pytest.mark.parametrize(
     ("model", "says"),
     [
-        (nowhere, ["there is no gelu_of_nowhere\n", OWN.replace("gelu", "gelu_of_nowhere")]),
-        (from_ops, ["moonlet.ops has no gelu\n", OWN]),
-        (from_ops_misspelled, ["did you mean softmax?", OWN.replace("gelu", "softmx")]),
+        (nowhere, ["there is no gelu_of_nowhere\n", *(s.replace("foo", "gelu_of_nowhere") for s in (AS_FUNCTION, OWN))]),
+        (from_ops, ["moonlet.ops has no erf\n", *(s.replace("foo", "erf") for s in (AS_FUNCTION, OWN))]),
+        (from_ops_misspelled, ["did you mean softmax?", OWN.replace("foo", "softmx")]),
         (of_python, ["math.sqrt cannot be called", "write sqrt(…), with sqrt from moonlet.ops"]),
         (two_axes, ["one axis is needed here, not 2", "is sum(sum(x, over=tok), over=hidden)"]),
     ],
@@ -336,7 +359,7 @@ def test_a_function_of_another_library_is_no_misspelling():
         return selw(selu(x)) + selx(x)  # ty: ignore[unresolved-reference]
 
     e = fails("there is no selu", "there is no selx", f=model, sizes={"tok": 8})
-    assert [["did you mean selw?" in h for h in p.help] for p in e.problems] == [[False], [True, False]]
+    assert [["did you mean selw?" in h for h in p.help] for p in e.problems] == [[False, False], [True, False, False]]
 
 
 def test_importing_an_operation_that_is_not_there():
@@ -345,6 +368,43 @@ def test_importing_an_operation_that_is_not_there():
     assert str(e.value).startswith("moonlet.ops has no softmx\n  help: did you mean softmax?\n") and "@op(" in str(e.value)
     # whoever only asks gets the usual answer
     assert not hasattr(ops, "gelu") and getattr(ops, "gelu", None) is None
+
+
+CELLS = [0.0, 1e-3, -1e-3, 0.3, -0.3, 1.0, -1.0, 2.5, -2.5, 9.0, -9.0, 30.0, -30.0, 100.0, -100.0, 1e4, -1e4, 1e15, -1e15]
+
+
+@pytest.mark.skipif(torch is None, reason="PyTorch is not installed")
+@pytest.mark.parametrize("name", [n for n, *_ in _native.formulas()])
+def test_the_formulas_are_the_functions_of_pytorch(written, name):
+    """What the help says to write, pasted into a file as it is. A cell that is infinite divided by infinite would not be equal."""
+    with pytest.raises(ImportError) as e:
+        exec(f"from moonlet.ops import {name}")
+    imports, head = re.search(r"write it as a function: (?:(.*?), and )?(def .*)", str(e.value)).groups()
+    call = f"def f[n](x: {{n}}) -> {{n}}:\n    return {name}(x)\n"
+    _, m = written(f"formula_{name}", "\n\n\n".join(filter(None, (imports, head, call))))
+    x = np.concatenate([np.array(CELLS), np.random.default_rng(0).normal(size=200) * 4]).astype("float32")
+    if name == "rsqrt":
+        x = abs(x[1:]) + 1e-6
+    plan = compile(Placement(build(m.f, {"n": len(x)}), Topology("chip").group("node", 1, "nvswitch"), {}))
+    with plan.start() as devices:
+        y = np.asarray(devices.run(x=x))
+    of = {"gelu": lambda x: torch.nn.functional.gelu(x, approximate="tanh")}
+    theirs = of.get(name) or getattr(torch, name, None) or getattr(torch.nn.functional, name)
+    np.testing.assert_allclose(y, theirs(torch.tensor(x)).numpy(), rtol=1e-5, atol=1e-6)
+
+
+def test_the_page_has_the_formulas():
+    page = (Path(__file__).parents[4] / "docs/models/operations.md").read_text(encoding="utf-8")
+    assert re.findall(r"^\| `(\w+)\(x\)`.*? \| `(.*?)` \|$", page, re.MULTILINE) == [(n, formula) for n, formula, _ in _native.formulas()]
+
+
+def test_gelu_says_which_one_it_is():
+    """The two differ by up to 5e-4, which no check would notice."""
+
+    def model[tok](x: {tok}):
+        return ops.gelu(x)  # ty: ignore[unresolved-attribute]
+
+    fails('this is gelu with approximate="tanh". The exact one, ', "has other values", f=model, sizes={"tok": 8})
 
 
 def of_torch[tok](x: {tok}):
@@ -358,7 +418,10 @@ def own_of_torch[tok](x: {tok}):
 @pytest.mark.skipif(torch is None, reason="PyTorch is not installed")
 @pytest.mark.parametrize(
     ("model", "help"),
-    [(of_torch, "write softmax(…), with softmax from moonlet.ops"), (own_of_torch, "above def gelu(x: Tensor): ...")],
+    [
+        (of_torch, "write softmax(…), with softmax from moonlet.ops"),
+        (own_of_torch, "import exp, and def gelu(x: {...}) -> {...}: return x * "),
+    ],
 )
 def test_functions_of_pytorch_are_no_model_functions(model, help):
     """The place is in the model, and not in a file of PyTorch."""

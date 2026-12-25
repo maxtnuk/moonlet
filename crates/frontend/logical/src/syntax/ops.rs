@@ -42,14 +42,50 @@ pub const LINES: [&str; 1] = ["sort x{*, over} -> {*, over} whole over"];
 
 /// Functions of other libraries whose names are like that of an operation that computes something else. With `silu` for `gelu`, every check
 /// would pass.
-const OTHERS: [&str; 40] = [
-    "abs", "acos", "amin", "argmax", "argmin", "asin", "atan", "cbrt", "celu", "cosh", "elu", "erf", "exp2", "expm1", "gelu", "glu", "group_norm", "layer_norm", "log10", "log1p", "log2",
-    "log_softmax", "logit", "min", "mish", "neg", "norm", "pow", "relu", "rsqrt", "selu", "sigmoid", "sign", "sinh", "softmin", "softplus", "std", "tan", "tanh", "xlogy",
+const OTHERS: [&str; 31] = [
+    "acos", "amin", "argmax", "argmin", "asin", "atan", "cbrt", "celu", "cosh", "erf", "exp2", "expm1", "glu", "group_norm", "layer_norm", "log10", "log1p", "log2",
+    "log_softmax", "logit", "min", "mish", "norm", "pow", "selu", "sign", "sinh", "softmin", "std", "tan", "xlogy",
 ];
 
 /// Whether `name` is no misspelling, so that nothing like it is to be suggested.
 pub fn is_another(name: &str) -> bool {
-    OTHERS.contains(&name)
+    OTHERS.contains(&name) || formula(name).is_some()
+}
+
+/// A function of other libraries that the operations here can compute.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Formula {
+    pub name: &'static str,
+    /// Of the value `x`. It can be read in a model file and in Python.
+    pub is: &'static str,
+    /// For which of several functions with this name it holds.
+    pub only: Option<&'static str>,
+}
+
+/// They hold for large cells too: `exp(x) / (exp(x) + 1)` would be infinite divided by infinite. `exp(x * 0)` is 1, because a number cannot be
+/// divided by a value.
+///
+/// `moonlet follow` recognises most of them where PyTorch calls the function, but not if they are written in another way.
+pub const FORMULAS: [Formula; 11] = [
+    Formula { name: "abs", is: "maximum(x, x * -1)", only: None },
+    Formula { name: "elu", is: "maximum(x, 0) + exp(minimum(x, 0)) - 1", only: None },
+    Formula {
+        name: "gelu",
+        is: "x * (exp(x * 0) / (exp((x + x * x * x * 0.044715) * -1.5957691216057308) + 1))",
+        only: Some("this is gelu with approximate=\"tanh\". The exact one, which PyTorch computes if nothing is said, has other values and no formula here, because it needs erf"),
+    },
+    Formula { name: "leaky_relu", is: "maximum(x, x * 0.01)", only: Some("0.01 is the usual slope") },
+    Formula { name: "neg", is: "x * -1", only: None },
+    Formula { name: "relu", is: "maximum(x, 0)", only: None },
+    Formula { name: "rsqrt", is: "exp(x * 0) / sqrt(x)", only: None },
+    Formula { name: "sigmoid", is: "exp(x * 0) / (exp(x * -1) + 1)", only: None },
+    Formula { name: "softplus", is: "maximum(x, 0) + log(exp(minimum(x, x * -1)) + 1)", only: None },
+    Formula { name: "square", is: "x * x", only: None },
+    Formula { name: "tanh", is: "exp(x * 0) / (exp(x * -2) + 1) * 2 - 1", only: None },
+];
+
+pub fn formula(name: &str) -> Option<&'static Formula> {
+    FORMULAS.iter().find(|f| f.name == name)
 }
 
 pub fn standard() -> &'static BTreeMap<&'static str, Arc<OpDef>> {
@@ -138,6 +174,21 @@ mod tests {
     fn no_instruction_is_another_function() {
         let all = Instructions::standard();
         assert_eq!(OTHERS.into_iter().filter(|n| all.find(n).is_some()).collect::<Vec<_>>(), [""; 0]);
+    }
+
+    #[test_case("sigmoid" => Some("exp(x * 0) / (exp(x * -1) + 1)"); "a formula")]
+    #[test_case("erf" => None; "another function without one")]
+    #[test_case("silu" => None; "an operation")]
+    fn formulas(name: &str) -> Option<&str> {
+        formula(name).map(|f| f.is)
+    }
+
+    #[test]
+    fn the_formulas_can_be_pasted() {
+        for Formula { name, is, .. } in FORMULAS {
+            let text = format!("dim t:4\n\n{name}(x):\n  return {is}\n\nf(x : {{t}}):\n  return {name}(x)\n");
+            crate::File::parse(&text).and_then(|f| crate::flatten(&f, Default::default())).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        }
     }
 
     /// What the help says to write can be read.

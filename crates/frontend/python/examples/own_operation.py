@@ -6,7 +6,7 @@ from moonlet.weights import Tensor
 
 
 @op("x{*} -> {*}")
-def gelu(x: Tensor): ...
+def floor(x: Tensor): ...
 
 
 @op("x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over")
@@ -14,7 +14,7 @@ def largest(x: Tensor, *, over: Axis, k: NewAxis): ...
 
 
 def strongest[tok, expert, best](x: {tok, expert}, weight: {expert}) -> {tok, best}:
-    v, i = largest(gelu(x), over=expert, k=(best, 2))
+    v, i = largest(floor(x), over=expert, k=(best, 2))
     return v * take(weight, i, over=expert)
 
 

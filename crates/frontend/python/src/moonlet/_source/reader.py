@@ -301,8 +301,8 @@ class Reader:
         d.returns = self.returns(file, node, axes, find)
         body = node.body[1:] if is_text(node.body[0]) else node.body
         if all(isinstance(s, ast.Pass) or ast.unparse(s) == "..." for s in body):
-            help = f"for an operation of your own, write its definition above it, such as {definition(node)}, with op from moonlet.ops"
-            self.report(file, node, f"{node.name} has no body, so it computes nothing", help)
+            own = f"only if a device program of yours computes it, write its definition above it, such as {definition(node)}, with op from moonlet.ops"
+            self.report(file, node, f"{node.name} has no body, so it computes nothing", "write its formula as the body", own)
             d.empty = True
             body = []
         for node_, (message, *advice) in scan(body):
