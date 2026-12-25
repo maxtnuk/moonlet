@@ -3,6 +3,7 @@
 //! Results come in two kinds ([`SystemReport`]). What SPEC section 6 leaves undecided is never called a violation.
 //! Mistakes that leave the text consistent (a different value or function of the same type) cannot be seen here, only by computing values (SPEC 4).
 
+mod causes;
 mod inputs;
 mod levels;
 mod line;
@@ -13,6 +14,7 @@ mod peak;
 mod peers;
 mod results;
 mod sections;
+mod sizes;
 mod state;
 mod topology;
 
@@ -35,6 +37,7 @@ use crate::types::{Axis, BinaryName, Digit, Instr, InstrId, InstrRef, MarkKind, 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::rc::Rc;
+use sizes::{Place, Sizes};
 use topology::Wires;
 
 /// About one line of a system file.
@@ -64,7 +67,10 @@ impl fmt::Display for SystemFinding {
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SystemReport {
+    /// Those that can come from others stand after them, and have no help: their lines may be right.
     pub violations: Vec<SystemFinding>,
+    /// How many at the end of `violations` can come from those before them.
+    pub following: usize,
     /// Noted only: the rule is undecided, or SPEC defines no rule for the form.
     pub notes: Vec<SystemFinding>,
     /// When most of each memory is used (ME4), in the order of the `memory` lines. Empty without such lines, or if another rule is
@@ -114,7 +120,9 @@ impl Parts<'_> {
         }
         let counted = (parts[0], all[0].levels);
         for c in &mut all {
-            c.check(&mut Marks::of(c.part.program, c.levels));
+            let mut marks = Marks::of(c.part.program, c.levels);
+            c.check(&mut marks);
+            c.report.violations.extend(marks.sizes.differ());
             c.splits();
             c.returned();
         }
@@ -127,6 +135,7 @@ impl Parts<'_> {
         }
         report.notes.extend(self.unknown_names());
         report.violations.extend(self.one_returns(&titles));
+        report.following = self.causes_first(&titles, &mut report.violations);
         // a value of which nothing is wrong has one size, one maker and one place in the text
         if report.violations.is_empty() && !t.memories.is_empty() {
             let (part, levels) = counted;
@@ -157,8 +166,7 @@ impl Parts<'_> {
 struct Marks<'a> {
     /// Those that some type names.
     every: Vec<&'a Digit>,
-    /// With the first instruction that says so.
-    sizes: HashMap<&'a Name, (Size, String)>,
+    sizes: Sizes<'a>,
     /// As the first `load` of each has them.
     inputs: HashMap<&'a ValueName, (String, String)>,
 }
@@ -302,13 +310,8 @@ impl<'a> Checker<'a> {
         self.all[i].instr.after.iter().filter(|r| r.section.is_none()).filter_map(|r| self.by_id.get(&(&r.binary, &r.id))).flatten().copied()
     }
 
-    /// N2.
-    fn size(&mut self, i: usize, axis: &'a Name, n: Size, sizes: &mut HashMap<&'a Name, (Size, String)>) {
-        let (want, at) = sizes.entry(axis).or_insert_with(|| (n, self.at(i).to_string()));
-        if *want != n {
-            let show = |s: Size| if let Some(max) = s.bound() { format!("..{max}") } else { s.most().unwrap_or_default().to_string() };
-            self.bad(i, Rule::N2, format!("the actual size of axis {axis} must be as in {at}, {}, found {}", show(*want), show(n)));
-        }
+    fn says(&self, i: usize) -> Place<'a> {
+        Place { line: self.lines[i], section: self.part.name(), binary: &self.all[i].binary, id: &self.all[i].instr.id }
     }
 
     /// Marks on each value: N1 – N5.
@@ -325,7 +328,7 @@ impl<'a> Checker<'a> {
                     self.note(i, Rule::Outside, format!("axis {} appears twice in one type; SPEC has no rule for this", a.name));
                 }
                 let Some(n) = self.unpadded(i, a) else { continue };
-                self.size(i, &a.name, n, sizes);
+                sizes.say(&a.name, n, a.size.is_padded(), self.says(i));
             }
             self.tail(i, &out.ty, &s, every);
         }
@@ -417,18 +420,17 @@ impl<'a> Checker<'a> {
     /// `line` returns the value `r`.
     fn returns(&mut self, line: usize, r: &'a ValueName) {
         if !self.makers.contains_key(r) {
-            self.bad_line(line, Rule::RT3, format!("some instruction must make the returned value {r}"));
+            let detail = format!("no instruction makes {r}, which is returned");
+            let help = self.unread_like(r);
+            self.report.violations.push(SystemFinding { rule: Rule::RT3, line, at: None, detail, help });
         }
         if let Some((i, ty)) = self.makers.get(r).and_then(|m| m.first()).zip(self.made(r)) {
             let partial = State::of(ty).partial;
             if !partial.is_empty() {
                 // after another mistake, such as a whole value in every summand, adding up would give a wrong value
-                let how = match self.report.violations.is_empty() {
-                    true => format!("return the result of {} instead", self.added_up(r, &partial)),
-                    false => "correct the other violations of this program first".to_string(),
-                };
-                let detail = format!("the returned value {r} is still a partial sum over {} where {} makes it: {ty}; {how}", join(&partial), self.at(*i));
-                self.bad_line(line, Rule::RT4, detail);
+                let help = self.report.violations.is_empty().then(|| format!("return the result of {} instead", self.added_up(r, &partial)));
+                let detail = format!("the returned value {r} is still a partial sum over {} where {} makes it: {ty}", join(&partial), self.at(*i));
+                self.report.violations.push(SystemFinding { rule: Rule::RT4, line, at: None, detail, help });
             }
         }
         if let Some(m) = self.made(r).and_then(|ty| self.topology.elsewhere(ty)) {
@@ -468,7 +470,7 @@ impl<'a> Marks<'a> {
                 }
             }
         }
-        Marks { every, sizes: HashMap::new(), inputs: HashMap::new() }
+        Marks { every, sizes: Sizes::default(), inputs: HashMap::new() }
     }
 }
 
@@ -499,9 +501,9 @@ mod tests {
     }
 
     /// `y.p` sums `h` away, which is split as `split` says, and is returned.
-    #[test_case("chip" => "chip where chip:m1 makes it: {} f64 +chip; return the result of all_reduce y.p group=chip op=sum order=[0 1 2 3] instead"; "over one level")]
-    #[test_case("(node·chip)" => "node · chip where chip:m1 makes it: {} f64 +node +chip; return the result of all_reduce y.p group=chip op=sum order=[0 1 2 3], then one with group=node and order=[0 1] instead"; "over two levels, the inner one first")]
-    #[test_case("(chip.a·chip.b)" => "chip.a · chip.b where chip:m1 makes it: {} f64 +chip.a +chip.b; return the result of all_reduce y.p group=chip op=sum order=[0 1 2 3] instead"; "over two digits of one level")]
+    #[test_case("chip" => "chip where chip:m1 makes it: {} f64 +chip\nreturn the result of all_reduce y.p group=chip op=sum order=[0 1 2 3] instead"; "over one level")]
+    #[test_case("(node·chip)" => "node · chip where chip:m1 makes it: {} f64 +node +chip\nreturn the result of all_reduce y.p group=chip op=sum order=[0 1 2 3], then one with group=node and order=[0 1] instead"; "over two levels, the inner one first")]
+    #[test_case("(chip.a·chip.b)" => "chip.a · chip.b where chip:m1 makes it: {} f64 +chip.a +chip.b\nreturn the result of all_reduce y.p group=chip op=sum order=[0 1 2 3] instead"; "over two digits of one level")]
     fn a_returned_partial_sum(split: &str) -> String {
         let marks: String = split.trim_matches(['(', ')']).split('·').map(|d| format!(" +{d}")).collect();
         let (load, digits) = (|v: &str| format!("  chip:l{v}: load {v} ← ext → {v} : {{h:8/{split}}} f64\n"), if split.contains('.') { "  split chip = chip.a:4 × chip.b:1\n" } else { "" });
@@ -509,7 +511,7 @@ mod tests {
         let r = verified(&format!("{digits}{}{}{sum}  return y.p\n", load("a"), load("b")));
         let [f] = &r.violations.into_iter().filter(|f| f.rule == Rule::RT4).collect::<Vec<_>>()[..] else { panic!("one is expected") };
         assert!(r.notes.iter().all(|n| n.rule != Rule::RT2), "said twice");
-        f.detail.strip_prefix("the returned value y.p is still a partial sum over ").unwrap().to_string()
+        format!("{}\n{}", f.detail.strip_prefix("the returned value y.p is still a partial sum over ").unwrap(), f.help.as_ref().unwrap())
     }
 
     /// `w` would be added once for each chip, so the advice cannot be to add up `y`.
@@ -521,8 +523,8 @@ mod tests {
             load("a", ", h:8/chip} f64 ^node"),
             load("w", "} f64 ^")
         ));
-        let found: Vec<_> = r.violations.iter().map(|f| (f.rule, f.detail.split_once("; ").map(|d| d.1))).collect();
-        assert_eq!(found, [(Rule::O3, None), (Rule::RT4, Some("correct the other violations of this program first"))]);
+        let found: Vec<_> = r.violations.iter().map(|f| (f.rule, f.help.as_deref())).collect();
+        assert_eq!(found, [(Rule::O3, None), (Rule::RT4, None)]);
     }
 
     /// Only partial sums are a mistake. Pieces are as good as the whole value, and padded cells are noted.
@@ -543,7 +545,7 @@ mod tests {
     /// Every value of `return` is looked at by itself.
     #[test_case("x.pd, s" => "RT2 x.pd"; "two values, one of them padded")]
     #[test_case("s, x.pd" => "RT2 x.pd"; "in another order")]
-    #[test_case("s, z" => "RT3 some instruction must make the returned value z"; "the second is not there")]
+    #[test_case("s, z" => "RT3 no instruction makes z, which is returned"; "the second is not there")]
     #[test_case("s, x.pd, s" => "RT3 s is returned twice, and its name says which result it is; name it once, RT2 x.pd"; "one twice")]
     #[test_case("s, s.p" => "RT4 the returned value s.p is still a partial sum over chip where chip:e1 makes it: {} f64 ^node +chip"; "the second is a partial sum")]
     fn several_returned_values(all: &str) -> String {

@@ -17,10 +17,11 @@ $ python -c '
 > from pathlib import Path
 > from moonlet.model import Plan
 > text = Path("examples/two-products.system.moonlet").read_text()
-> Plan.of(text.replace("after(chip:ld1, chip:ld3)", "after(chip:ld1)"))' 2>&1 | tail -3
-<plan>:12:3: F8: chip:ld3, which makes V2 read here, must be an ancestor through after
+> Plan.of(text.replace("after(chip:ld1, chip:ld3)", "after(chip:ld1)"))' 2>&1 | tail -4
+<plan>:12:3: F8: this line reads V2, but does not wait for chip:ld3, which makes it
   | chip:m2: matmul x[tok, a/chip], V2[a/chip, b] contract=a → v.p : {tok:8, b:6} f64 +chip  after(chip:ld1)
   | ^^^^^^^
+  help: write after(chip:ld1, chip:ld3)
 ```
 
 A plan that `compile` has made is [compared with the model](commands/compile.md#the-result-is-compared-with-the-model) already.

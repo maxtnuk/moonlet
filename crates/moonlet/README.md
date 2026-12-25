@@ -18,7 +18,7 @@ program
 let system = System::parse("example.system.moonlet", text).unwrap();
 let report = system.verify().unwrap();
 // each chip has only a piece of y, but the line says that it has all of it
-assert!(report.violations[0].to_string().contains("the output must be {tok:8/chip} f64"));
+assert!(report.violations[0].to_string().contains("silu of these inputs gives {tok:8/chip} f64, but the line says {tok:8} f64 ^"));
 ```
 
 - What the notation means: [Read a plan](../../docs/plan.md). The rules: [SPEC](../../SPEC.md).

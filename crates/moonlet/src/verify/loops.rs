@@ -213,7 +213,7 @@ impl<'a> Checker<'a> {
         for (k, (v, o)) in body.yields.iter().zip(ins.outs()).enumerate() {
             match self.made(v) {
                 None if self.stray(&v.layer).is_some() => self.bad_line(line, Rule::LP2, format!("{v} belongs to another loop")),
-                None => self.bad_line(line, Rule::F7, format!("some instruction must make {v}, which is yielded here")),
+                None => self.bad_line(line, Rule::F7, format!("no instruction makes {v}, which is yielded here")),
                 Some(ty) if k >= carried => self.joined(line, name, v, ty, o),
                 Some(ty) if !ty.agrees(&o.ty) || !same_set(&ty.owner, &o.ty.owner) => {
                     self.bad_line(line, Rule::LP4, format!("what a loop yields must have the type of its result, but {v} : {ty} becomes {} : {}", o.name, o.ty));
@@ -245,7 +245,7 @@ impl<'a> Checker<'a> {
         let got = State::of(&o.ty);
         let sizes = want.axes.iter().map(|x| x.size).eq(got.axes.iter().map(|x| x.size));
         if !want.same_shape(&got) || !sizes || ty.elem != o.ty.elem || !same_set(&want.owner, &got.owner) {
-            self.bad_line(line, Rule::LP3, format!("the result {} must be {want}, which is what the rounds of {name} make of {v}, found {}", o.name, o.ty));
+            self.bad_line(line, Rule::LP3, format!("the rounds of {name} make {want} of {v}, but the loop says {} : {}", o.name, o.ty));
         } else if ty.memory != o.ty.memory {
             self.bad_line(line, Rule::LP3, format!("the result {} must be in the memory of {v}, which is yielded, but {v} : {ty} becomes {} : {}; copy it inside of the loop, or after it", o.name, o.name, o.ty));
         }

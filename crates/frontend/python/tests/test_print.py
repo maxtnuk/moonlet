@@ -183,7 +183,7 @@ def test_every_round_of_a_loop_counts():
 @pytest.mark.parametrize(
     ("file", "says"),
     [
-        ("examples/matmul-2-chips-broken.system.moonlet", ["2 chips", "  no summary: line 8: OP2: matmul: the output must be "]),
+        ("examples/matmul-2-chips-broken.system.moonlet", ["2 chips", "  no summary: line 8: OP2: matmul of these inputs gives "]),
         ("examples/scatter-4-chips.system.moonlet", ["4 chips", "  no summary: line 7: SPEC defines no state rule for scatter"]),
         ("examples/nvfp4/systems/scales-cut.system.moonlet", ["a plan", "  no summary: line 7: unknown element type 'nvfp4'"]),
     ],

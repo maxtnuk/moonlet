@@ -71,7 +71,7 @@ fn said(file: &SystemFile) -> Said {
     let mut add = |bad: bool, f: &SystemFinding| {
         let at = f.at.as_ref().map_or("a line without a name".to_string(), |a| a.to_string());
         // the definitions move the lines after them
-        let detail = f.detail.replace(TWIN, "").split_inclusive("but line ").map(|w| w.trim_start_matches(|c: char| c.is_ascii_digit()).to_string()).collect();
+        let detail = f.detail.replace(TWIN, "").replace("(line ", "but line ").split_inclusive("but line ").map(|w| w.trim_start_matches(|c: char| c.is_ascii_digit()).to_string()).collect();
         all.entry(at).or_default().push((bad, f.rule, detail));
     };
     r.violations.iter().for_each(|f| add(true, f));

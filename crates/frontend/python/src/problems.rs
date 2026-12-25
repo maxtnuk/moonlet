@@ -126,7 +126,9 @@ impl Problem {
             }
             (n, column) => Some((n, column, word(column - 1))),
         };
-        Problem { place, ..Problem::new(false, e.reason.to_string()) }
+        let text = e.reason.to_string();
+        let (what, help) = text.split_once("\n    help: ").map_or((&text[..], None), |(what, help)| (what, Some(vec![Words::Text(help.to_string())])));
+        Problem { place, help: help.into_iter().collect(), ..Problem::new(false, what.to_string()) }
     }
 }
 

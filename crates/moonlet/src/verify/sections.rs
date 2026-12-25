@@ -59,7 +59,7 @@ pub(super) fn across(t: &Topology, devices: &[Option<Devices>], all: &[Checker])
                 if from != Some(s) || c.part.name() == Some(s) {
                     bad(Rule::GR5, format!("only a move may wait for another program, and only for the one it gets its value from: {r}"));
                 } else if named(s).is_some_and(|o| !all[o].by_id.contains_key(&(&r.binary, &r.id))) {
-                    bad(Rule::F5, format!("{r}, named in after, must exist"));
+                    bad(Rule::F5, format!("there is no {r}, which is named in after"));
                 }
             }
             let Kind::Move { x, from } = p.instr.op.kind() else { continue };
@@ -74,7 +74,7 @@ pub(super) fn across(t: &Topology, devices: &[Option<Devices>], all: &[Checker])
             };
             let near = p.instr.after.iter().filter(|r| r.section.as_ref() == Some(from)).filter_map(|r| sender.by_id.get(&(&r.binary, &r.id))).flatten();
             if !near.copied().any(|m| makers.contains(&m) || sender.reaches(m, makers)) {
-                bad(Rule::F8, format!("{}, which makes {x} read here, must be an ancestor through after", sender.at(makers[0])));
+                bad(Rule::F8, format!("this line reads {x}, but does not wait for {}, which makes it", sender.at(makers[0])));
             }
             let Some(made) = sender.made(x) else { continue };
             value_fits(made, &p.instr.out, &mut bad);
@@ -93,7 +93,7 @@ fn value_fits(made: &Type, out: &Value, bad: &mut dyn FnMut(Rule, String)) {
         bad(Rule::MV2, format!("a move changes only how a value is split, so axes, sizes and padding must be those of {made}, found {got}"));
     }
     if made.elem != got.elem {
-        bad(Rule::DT5, format!("the element type of {} must be {}, found {}; only convert changes it", out.name, made.elem, got.elem));
+        bad(Rule::DT5, format!("move of this value gives {}, but the line says {} for {}; only convert changes the element type", made.elem, got.elem, out.name));
     }
     if !State::of(made).partial.is_empty() || !State::of(got).partial.is_empty() {
         bad(Rule::MV3, format!("a partial sum must be reduced before it is moved, and a move does not make one: {made} → {got}"));

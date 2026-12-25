@@ -1,0 +1,11 @@
+topology
+  level chip device
+  level node = chip × 4  nvswitch
+
+program
+  chip:ld1: load photo ← ext → photo : {spot:12, color:8/chip} f32
+  chip:ld2: load mix ← ext → mixes : {color:8/chip, tone:6} f32
+  chip:m1: matmul photo[spot, color/chip], mix[color/chip, tone] contract=color → toned.p : {spot:12, tone:6} f32 +chip  after(chip:ld1, chip:ld2)
+  nvswitch:ar1: all_reduce toned.p group=chip op=sum order=[0 1 2 3] → toned : {spot:12, tone:6} f32 ^  after(chip:m1)
+  chip:e1: silu toned[spot, tone] → print : {spot:12, tone:6} f32 ^  after(nvswitch:ar1)
+  return print

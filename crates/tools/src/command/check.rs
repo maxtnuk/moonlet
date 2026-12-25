@@ -272,6 +272,10 @@ impl Checked {
             println!("  program {h} sends {}", if sent.is_empty() { "nothing".to_string() } else { sent.join(", ") });
         }
         r.violations.iter().for_each(|f| println!("  violation {f}"));
+        if r.following > 0 {
+            let from = if r.violations.len() == r.following + 1 { "the first" } else { "the others" };
+            println!("  {} of these can come from {from}", r.following);
+        }
         r.notes.iter().for_each(|f| println!("  note {f}"));
         r.peaks.iter().filter(|_| self.memory).for_each(|p| println!("  memory {}", used(p)));
         if self.memory && r.peaks.is_empty() {

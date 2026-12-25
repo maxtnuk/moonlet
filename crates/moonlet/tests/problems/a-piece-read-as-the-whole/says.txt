@@ -1,0 +1,3 @@
+O2   chip:m1 (line 8): mix is read with color whole on each device, but it is made with color divided over chip, by chip:ld2 (line 7)
+    help: write mix[color/chip, tone], or correct chip:ld2 if this line is right
+OP1  chip:m1 (line 8): matmul: axis color must have the same size and split in both inputs, found color:8/chip and color:8

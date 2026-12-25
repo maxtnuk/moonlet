@@ -27,6 +27,14 @@ pub struct ParseError {
     pub rule: Option<Rule>,
 }
 
+/// With the lines inside of a loop.
+fn block(line: usize, p: &Placed) -> String {
+    match p.instr.height() {
+        1 => format!("line {line}"),
+        n => format!("lines {line} to {}", line + n - 1),
+    }
+}
+
 /// Without the place.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
@@ -37,8 +45,8 @@ pub enum ParseReason {
     #[error("{what}\n    help: {help}")]
     Instead { what: String, help: String },
     /// Printing the program puts the lines in order.
-    #[error("canonical order has {}:{} here (SPEC 1.2)", .want.binary, .want.instr.id)]
-    Order { want: Box<Placed> },
+    #[error("{}:{} (line {line}) has to stand here in the canonical order (SPEC 1.2)\n    help: move {} here", .want.binary, .want.instr.id, block(*.line, .want))]
+    Order { want: Box<Placed>, line: usize },
     /// It means the same, but there is one way to write it.
     #[error("the canonical form of this line is '{want}'")]
     Spelling { want: String },
