@@ -48,4 +48,4 @@ For `add`, `reusable_inputs` says `[0, 1]`: a cell of the result can be written 
 
 Such a device computes in the types of its memory, so its last digits differ from those of the CPU backend. `codec` says which element types it has.
 
-It can also have [several memories](memories.md).
+It can also have [several memories](../../crates/runtime/runtime/README.md#write-a-device-with-several-memories).

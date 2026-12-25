@@ -87,8 +87,6 @@
     - [Compare placements](plan/compare.md)
     - [Estimate the cost](cost.md)
         - [Does computing hide the communication?](cost/overlap.md)
-        - [Formulas for estimates](cost/models.md)
-        - [Facts about every instruction](cost/facts.md)
     - [Measure a plan on this computer](running/times.md)
     - [Check that a plan still computes the same](comparing.md)
         - [Compare a plan with its model](comparing/model.md)
@@ -120,12 +118,7 @@
     - [Add a communication instruction](extending/communication.md)
     - [Add an element type or a kind of memory](extending/element-type.md)
     - [Write a backend](extending/device.md)
-    - [Write a device with several memories](extending/memories.md)
-    - [Write a transport](extending/transport.md)
     - [Write a compiler pass](extending/pass.md)
-    - [Use Moonlet as a library](extending/library.md)
-    - [Build wheels of the Python package](extending/wheels.md)
-    - [Crates of Moonlet](extending/crates.md)
 
 # Benchmarks
 - [Benchmarks](benchmarks.md)

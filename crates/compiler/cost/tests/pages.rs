@@ -37,7 +37,7 @@ fn the_table_of_two_plans() {
 
 #[test]
 fn the_facts_read_by_a_model_in_python() {
-    let page = page("docs/cost/facts.md");
+    let page = page("crates/compiler/cost/facts.md");
     let [(command, after)] = commands(&page)[..] else { panic!("one command is in the page") };
     let shown = after.split("```text\n").nth(1).and_then(|t| t.split("```").next()).unwrap();
     assert_eq!(shown, printed(command));
@@ -56,7 +56,7 @@ fn what_is_hidden() {
 /// The names in the first column of the tables are those of the JSON.
 #[test]
 fn the_names_of_the_facts() {
-    let page = page("docs/cost/facts.md");
+    let page = page("crates/compiler/cost/facts.md");
     let json = printed("moonlet-cost --facts tests/ir/ffn-node-chip.system.moonlet");
     let first = page.lines().filter_map(|l| l.strip_prefix("| `")?.split(" |").next());
     let names: Vec<&str> = first.flat_map(|c| c.split('`').step_by(2)).collect();
