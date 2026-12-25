@@ -29,11 +29,11 @@ In three of the wrong ones, `check` names the line:
 ```console
 $ moonlet check examples/reported-bugs/{scalar-added-too-often,token-from-a-piece,mean-of-means}/wrong.system.moonlet | grep -E 'violations?,|  violation '
 examples/reported-bugs/scalar-added-too-often/wrong.system.moonlet: 6 instructions, 1 violation, 0 notes
-  violation O3   chip:a1 (line 10): a partial sum must be reduced before it is read: {tok:4, c:3} f64 +chip, {c:3} f64
+  violation O3   chip:a1 (line 10): s.p is a partial sum and must be reduced before it is read: {tok:4, c:3} f64 +chip
 examples/reported-bugs/token-from-a-piece/wrong.system.moonlet: 4 instructions, 1 violation, 1 note
   violation OP1  chip:t1 (line 11): top_k: axis vocab must exist and be neither split nor padded: {tok:4, vocab:6/chip} f64
 examples/reported-bugs/mean-of-means/wrong.system.moonlet: 6 instructions, 1 violation, 0 notes
-  violation O3   chip:d1 (line 10): a partial sum must be reduced before it is read: {} f64 +chip, {} f64 +chip
+  violation O3   chip:d1 (line 10): n.p is a partial sum and must be reduced before it is read: {} f64 +chip
 ```
 
 ## What only the values show

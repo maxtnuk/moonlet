@@ -1,0 +1,13 @@
+topology
+  level chip device
+  level node = chip × 4  nvswitch
+
+program
+  chip:ld1: load x ← ext → x : {tok:4, hidden:6} f32 ^
+  chip:ld2: load up ← ext → up : {hidden:6, ffn:8/chip} f32
+  chip:ld3: load down ← ext → down : {ffn:8/chip, hidden:6} f32
+  chip:m1: matmul x[tok, hidden], up[hidden, ffn/chip] contract=hidden → wide : {tok:4, ffn:8/chip} f32  after(chip:ld1, chip:ld2)
+  chip:m2: matmul wide[tok, ffn/chip], down[ffn/chip, hidden] contract=ffn → mlp.p : {tok:4, hidden:6} f32 +chip  after(chip:ld3, chip:m1)
+  nvswitch:ar1: all_reduce mlp.p group=chip op=sum order=[0 1 2 3] → mlp : {tok:4, hidden:6} f32 ^  after(chip:m2)
+  chip:e1: add x[tok, hidden], mlp[tok, hidden] → y : {tok:4, hidden:6} f32 ^  after(chip:ld1, nvswitch:ar1)
+  return y

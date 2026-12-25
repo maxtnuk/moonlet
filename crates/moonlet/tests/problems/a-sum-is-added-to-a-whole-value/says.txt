@@ -1,0 +1,2 @@
+O3   chip:e1 (line 11): mlp.p is a partial sum and must be reduced before it is read: {tok:4, hidden:6} f32 +chip
+    help: instead, read the result of all_reduce mlp.p group=chip op=sum order=[0 1 2 3]

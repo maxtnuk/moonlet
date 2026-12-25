@@ -1,6 +1,6 @@
 use super::{AttrKind, AxisRule, Elems, Op, OpDef, REST};
 use crate::rule::Rule;
-use crate::types::{Axis, Digit, Name, Operand, Size, Type};
+use crate::types::{Axis, Digit, Name, Operand, Size, Type, ValueName};
 use crate::verify::{Expected, InferredResult, State, Stored};
 
 impl Elems {
@@ -45,7 +45,17 @@ impl OpDef {
         }
         let partial = still_partial(&linear, &inputs);
         if partial.is_none() {
-            t.bad(Rule::O3, format!("a partial sum must be reduced before it is read: {}", show(&inputs)));
+            let (sums, or) = to_reduce(&linear, &inputs);
+            let mut said: Vec<&ValueName> = vec![];
+            for k in sums {
+                let x = &c.operands[k];
+                match or.map(|o| &c.operands[o].value).filter(|o| **o != x.value) {
+                    Some(other) => t.one_unsummed(other, x, &inputs[k]),
+                    None if said.contains(&&x.value) => {}
+                    None => t.unsummed(x, &inputs[k]),
+                }
+                said.push(&x.value);
+            }
         }
         let mut summed = self.named_axes(c, &inputs, t)?;
         summed.extend(self.other_axes(c, &inputs, t));
@@ -187,6 +197,28 @@ fn still_partial(linear: &[Vec<usize>], inputs: &[State]) -> Option<Vec<Digit>> 
     Some(all)
 }
 
+/// If [`still_partial`] is `None`: the fewest operands that must be reduced, and one that could be reduced in place of them.
+///
+/// For `add a, b` with a partial `b`, it is `b`. For `mul a, b` with two partial sums, it is `b`, or `a` in place of it.
+fn to_reduce(linear: &[Vec<usize>], inputs: &[State]) -> (Vec<usize>, Option<usize>) {
+    let partial: Vec<usize> = (0..inputs.len()).filter(|k| !inputs[*k].partial.is_empty()).collect();
+    let mut ways: Vec<Vec<usize>> = vec![];
+    for kept in linear {
+        let sums: Vec<usize> = partial.iter().copied().filter(|k| !kept.contains(k)).collect();
+        let mut then = inputs.to_vec();
+        sums.iter().for_each(|k| then[*k].partial.clear());
+        if !ways.contains(&sums) && still_partial(linear, &then).is_some() {
+            ways.push(sums);
+        }
+    }
+    ways.sort_by_key(|sums| sums.len());
+    let or = match &ways[..] {
+        [a, b, ..] if a.len() == 1 && b.len() == 1 => Some(b[0]),
+        _ => None,
+    };
+    (ways.into_iter().next().unwrap_or(partial), or)
+}
+
 /// The axes of `a`, then those only in `b`.
 pub(super) fn append(mut a: Vec<Axis>, b: Vec<Axis>) -> Vec<Axis> {
     for x in b {
@@ -217,6 +249,17 @@ mod tests {
         still_partial(&[vec![0, 2], vec![1]], &inputs).map(|all| all.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(" "))
     }
 
+    #[test_case(&[&[0, 1]], &["{t:4} f64 +chip", "{t:4} f64"] => (vec![0], None); "a sum and a whole value")]
+    #[test_case(&[&[0, 1]], &["{t:4} f64 +chip", "{t:4} f64 +node"] => (vec![0, 1], None); "sums over other levels")]
+    #[test_case(&[&[0], &[1]], &["{t:4} f64 +chip", "{t:4} f64 +chip"] => (vec![1], Some(0)); "a product of two sums")]
+    #[test_case(&[&[0], &[1]], &["{t:4} f64 +chip", "{h:4/chip} f64"] => (vec![0], None); "a sum times a piece")]
+    #[test_case(&[&[0]], &["{t:4} f64 +chip", "{t:4} f64 +chip"] => (vec![1], None); "only the first can be a sum")]
+    #[test_case(&[&[0], &[1, 2]], &["{t:4} f64 +chip", "{t:4} f64 +chip", "{t:4} f64 +chip"] => (vec![0], None); "one and not two")]
+    fn what_must_be_reduced(linear: &[&[usize]], types: &[&str]) -> (Vec<usize>, Option<usize>) {
+        let linear: Vec<Vec<usize>> = linear.iter().map(|l| l.to_vec()).collect();
+        to_reduce(&linear, &types.iter().map(|t| State::of(&t.parse().unwrap())).collect::<Vec<_>>())
+    }
+
     /// Whatever the rule of the axes is. One name in two attributes is another mistake.
     #[test_case("matmul a[t, h, u], b[t, h, u] contract=h" => ""; "once")]
     #[test_case("matmul a[t, h, u], b[t, h, u] contract=h,h" => "OP1 contract names h twice: matmul a[t, h, u], b[t, h, u] contract=h,h"; "summed")]
@@ -231,6 +274,20 @@ mod tests {
         let types = ["{t:4, h:6, u:2} f64"; 2].map(|t| t.parse::<Type>().unwrap());
         let made: Vec<&Type> = types.iter().take(op.operands().len()).collect();
         op.infer_result(&made).broken.iter().map(|b| format!("{} {}", b.rule, b.detail)).collect::<Vec<_>>().join(", ")
+    }
+
+    #[test_case("mul a[t], b[t]" => ["a and b are partial sums, and one of them must be reduced before it is read: {t:4} f64 +chip"]; "either")]
+    #[test_case("mul a[t], a[t]" => ["a is a partial sum and must be reduced before it is read: {t:4} f64 +chip"]; "one value twice")]
+    #[test_case("add_mul a[t], a[t], a[t]" => ["a is a partial sum and must be reduced before it is read: {t:4} f64 +chip"]; "one value in every place")]
+    #[test_case("scaled a[t], a[t], a[t]" => ["a is a partial sum and must be reduced before it is read: {t:4} f64 +chip"]; "one value in two places that cannot be sums")]
+    #[test_case("div a[t], b[t]" => ["b is a partial sum and must be reduced before it is read: {t:4} f64 +chip"]; "only the divisor")]
+    fn the_sum_is_named(line: &str) -> Vec<String> {
+        for def in ["add_mul x{*}, y{*}, z{*} → {*} linear (x, z), linear (y, z)", "scaled x{*}, y{*}, z{*} → {*} linear x"] {
+            crate::ops::register(def.parse::<OpDef>().unwrap()).unwrap();
+        }
+        let op: Op = line.parse().unwrap();
+        let sum: Type = "{t:4} f64 +chip".parse().unwrap();
+        op.infer_result(&vec![&sum; op.operands().len()]).broken.into_iter().map(|b| b.detail).collect()
     }
 
     /// Each mistake is told, also after one that leaves no result.
