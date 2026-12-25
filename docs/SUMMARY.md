@@ -88,6 +88,7 @@
         - [Does computing hide the communication?](cost/overlap.md)
         - [Formulas for estimates](cost/models.md)
         - [Facts about every instruction](cost/facts.md)
+        - [Estimates and two real GPUs](cost/two-gpus.md)
         - [Errors of an estimate](cost/measured.md)
     - [Measure the times](running/times.md)
     - [Check that a plan still computes the same](comparing.md)
