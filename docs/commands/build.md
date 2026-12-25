@@ -1,4 +1,4 @@
-# moonlet build
+# moonlet build: an executable for each device
 
 `moonlet build` makes an executable for each device, to take a plan to another runtime. Devices that do the same share one:
 

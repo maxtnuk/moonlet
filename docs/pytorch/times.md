@@ -1,4 +1,4 @@
-# Measured times
+# Measure your PyTorch run
 
 A log has the order of the operations and no times, because writing it takes time itself. Run the program once more without the log, with `torch.profiler`, and put its file next to the logs:
 

@@ -1,4 +1,4 @@
-# Write a model in Python
+# Models with groups of weights and layers
 
 Write a model as Python functions over named axes, and get a [logical program](models.md): one text file with the whole model, before anyone thinks about devices. **Your functions are never run.** The package reads their source and evaluates it. Nothing is traced, so functions, names and loops over layers are still there in the text.
 
@@ -62,7 +62,7 @@ A size that [differs from run to run](models/open-sizes.md) gets an upper bound:
 | whether it still computes what the model says | `plan.same(model)` | [Compare a plan with its model](comparing/model.md) |
 | whether a run in PyTorch did what it says | `plan.follow("logs", inputs="inputs")` | [Check a PyTorch layer, step by step](pytorch.md) |
 | how several plans differ | `show({"a": a, "b": b}, "both.html")` | [Compare placements](plan/compare.md#on-one-page) |
-| what a run did, without a plan | `show("logs", "run.html")` | [See a run without a plan](pytorch/page.md) |
+| what a run did, without a plan | `show("logs", "run.html")` | [Draw what your PyTorch code did](pytorch/page.md) |
 
 `same` and `follow` give an `Answer`. `print` shows it, and it is true only if it is a proof: `assert plan.same(model)`. `Plan` and `Answer` are in `moonlet.model`, and `show` is in `moonlet.view`.
 
@@ -80,6 +80,6 @@ A size that [differs from run to run](models/open-sizes.md) gets an upper bound:
 | find out which placement is faster | [Find a fast placement in Python](python/estimate.md) |
 | let a device compute while it communicates | [Compute in pieces, one after the other](placements/in-pieces.md) |
 | run it, one token after the other | [Run a model for every token](python/run.md) |
-| understand a message, or use a type checker | [Check a model](models/mistakes.md) |
+| understand a message, or use a type checker | [Mistakes in a model](models/mistakes.md) |
 | know what is refused, and why | [Limits of a model](models/limits.md) |
 | check a program for `torch.distributed` | [Check a PyTorch layer, step by step](pytorch.md) |

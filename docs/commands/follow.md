@@ -1,4 +1,4 @@
-# moonlet follow
+# moonlet follow: compare a PyTorch run with a plan
 
 `moonlet follow` says whether a run in PyTorch did what a plan says:
 

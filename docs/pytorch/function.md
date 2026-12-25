@@ -1,4 +1,4 @@
-# Functions in another form
+# Compare around a function: `ops=`
 
 Your code computes a state for all tokens at once with a matrix, and the model computes it token by token. `plan.follow` cannot compare such steps. But mistakes with several devices are mostly *around* such a function: a missing sum, or a divided axis that has to be whole. So give the function a name in the model, and say with `ops=` which one it is:
 

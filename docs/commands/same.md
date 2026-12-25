@@ -1,4 +1,4 @@
-# moonlet same
+# moonlet same: compare a plan with its model
 
 `moonlet same` says whether a plan computes what a model says, or what another plan does:
 

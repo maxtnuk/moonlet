@@ -1,4 +1,4 @@
-# Which plans count as the same
+# When `plan.same` says `same`
 
 [`plan.same`](model.md) compares expressions and not numbers. A plan can be written in another way than its model and still be `same`. This page says in which ways.
 

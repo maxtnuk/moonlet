@@ -1,4 +1,4 @@
-# Check a model
+# Mistakes in a model
 
 `build` shows the mistakes at the lines of your Python file, all that can be found at once. This is [`examples/mistakes.py`](../../crates/frontend/python/examples/mistakes.py):
 

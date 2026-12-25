@@ -1,4 +1,4 @@
-# moonlet check
+# moonlet check: find mistakes in a file
 
 `moonlet check` says whether a file keeps the rules. For a plan, these are all rules of the specification, and that the text prints back unchanged:
 
@@ -23,7 +23,7 @@ examples/matmul-2-chips-broken.system.moonlet: 4 instructions, 2 violations, 0 n
 - `OP2` and `AR1` are names of rules in the [specification](../../SPEC.md#3-rules).
 - *Notes* are points on which the specification is undecided.
 
-[Memories in a plan](../plan/memory.md) has an example of `--memory`. What is checked of models, topologies and placements is in the table of [files](../commands.md#files), and the exit codes are [those of all commands](../commands.md#exit-codes).
+[Devices with several memories](../plan/memory.md) has an example of `--memory`. What is checked of models, topologies and placements is in the table of [files](../commands.md#files), and the exit codes are [those of all commands](../commands.md#exit-codes).
 
 ## Options
 

@@ -1,4 +1,4 @@
-# States of a value
+# A piece, a part of a sum, or the whole
 
 On several devices, "the value `mlp`" can mean different things. A chip can have:
 

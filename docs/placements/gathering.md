@@ -1,4 +1,4 @@
-# Values that the compiler gathers
+# When a step needs the whole axis
 
 `softmax` needs all of the axis that it goes along. If it is divided, the compiler gathers it. [`plan.gathers`](../placements.md#if-the-compiler-gathers-something) says so, with the bytes:
 
@@ -47,7 +47,7 @@ A value is gathered once for all steps that read it in this way, and without its
 
 ## When the compiler stops
 
-Then the error names the step in your Python file, and the line of the placement that divides what it reads. [Check a placement](mistakes.md) has an example, with two axes that `flatten` puts together.
+Then the error names the step in your Python file, and the line of the placement that divides what it reads. [Mistakes in a placement](mistakes.md) has an example, with two axes that `flatten` puts together.
 
 It stops instead of gathering
 

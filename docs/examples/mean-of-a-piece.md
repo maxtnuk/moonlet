@@ -1,4 +1,4 @@
-# A mean of only one piece
+# A mean without the other ranks
 
 Label smoothing needs the mean over the whole vocabulary. Each of two chips has half of it, and takes the mean of its own half:
 

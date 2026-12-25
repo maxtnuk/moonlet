@@ -1,4 +1,4 @@
-# See a run without a plan
+# Draw what your PyTorch code did
 
 `show` draws the logs of a run. It needs no model, no placement and no plan, only the folder that [`Log`](record.md) wrote:
 

@@ -1,4 +1,4 @@
-# Check a placement
+# Mistakes in a placement
 
 `Placement` compares itself with the model and the devices at once. It shows all mistakes together, at the entries of the dictionary:
 

@@ -15,6 +15,6 @@ examples/two-products/product.logical.moonlet:6:12: chip:m3: matmul v[tok, b], W
 ```
 
 - To compare a plan that you changed: [Check that a plan still computes the same](../../../docs/comparing.md).
-- Which plans it can follow: [Which plans count as the same](../../../docs/comparing/forms.md).
+- Which plans it can follow: [When `plan.same` says `same`](../../../docs/comparing/forms.md).
 - The options of the command: [`moonlet same`](../../../docs/commands/same.md).
 - To call it from Rust: the example in [`lib.rs`](src/lib.rs), or `cargo doc -p moonlet-same --open`.

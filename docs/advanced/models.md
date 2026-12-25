@@ -14,7 +14,7 @@
 | have the axes of the result in a certain order | [Choose the order of the axes of a result](../models/result-order.md) |
 | use an operation that is not here | [Use an operation of your own](../models/own-operations.md) |
 | write the text from a program | [Write a model from a program](../models/generated.md), or the package for [Python](../python.md) |
-| find a mistake | [Check a model](../models/mistakes.md) |
+| find a mistake | [Mistakes in a model](../models/mistakes.md) |
 | know what is not possible | [Limits of a model](../models/limits.md) |
 
 ## Weights in a group

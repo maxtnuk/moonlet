@@ -1,4 +1,4 @@
-# moonlet split
+# moonlet split: a program for each device
 
 `moonlet split` writes one program for each device, to take a plan to another runtime:
 

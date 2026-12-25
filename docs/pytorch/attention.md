@@ -1,4 +1,4 @@
-# Divide attention as PyTorch does
+# Tensor parallel attention, as PyTorch divides it
 
 Attention is usually divided by heads. Which lines the placement needs depends on the axes of the weights.
 

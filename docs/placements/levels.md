@@ -61,4 +61,4 @@ Each level of devices can have its entry in the placement. This is a larger mode
 
 ## Next
 
-[Check a placement](mistakes.md) shows what you see if something is wrong. [Read a plan](../plan.md) goes on.
+[Mistakes in a placement](mistakes.md) shows what you see if something is wrong. [Read a plan](../plan.md) goes on.
