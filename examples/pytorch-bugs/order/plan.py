@@ -13,8 +13,8 @@ def layer[tok, d, two, f](x: {tok, d}, w: {two, f, d}) -> {two, f, tok}:
 
 
 model = build(layer, {"tok": 5, "d": 3, "two": 2, "f": 8})
-gpus = Topology("gpu").group("node", 2, "nvlink")
-plan = compile(Placement(model, gpus, {"gpu": "f", "w ->": "whole"}))
+chips = Topology("chip").group("node", 2, "nvlink")
+plan = compile(Placement(model, chips, {"chip": "f", "w ->": "whole"}))
 
 if __name__ == "__main__":
     plan.show("order.html")

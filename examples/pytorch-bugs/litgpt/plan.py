@@ -18,8 +18,8 @@ def mlp[b, tok, hidden, ffn](x: {b, tok, hidden}, up: {ffn, hidden}, up_bias: {f
 
 
 model = build(mlp, {"b": 1, "tok": 5, "hidden": 6, "ffn": 12})
-gpus = Topology("gpu").group("node", 2, "nvlink")
-plan = compile(Placement(model, gpus, {"gpu": "ffn"}))
+chips = Topology("chip").group("node", 2, "nvlink")
+plan = compile(Placement(model, chips, {"chip": "ffn"}))
 
 if __name__ == "__main__":
     plan.show("litgpt.html")

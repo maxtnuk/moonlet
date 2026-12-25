@@ -1,6 +1,6 @@
 # Pieces in another order
 
-A weight of two stacked matrices, `[two, f, d]`, is divided over two GPUs along `f`, and gathered before it is used. One side turns its axes before it sends, and the other side does not know this:
+A weight of two stacked matrices, `[two, f, d]`, is divided over two chips along `f`, and gathered before it is used. One side turns its axes before it sends, and the other side does not know this:
 
 ```python
 def wrong(x, w):
@@ -22,7 +22,7 @@ A collective moves numbers and knows no axes. There are as many as expected, so 
 
 ## Find it
 
-`"w ->": "whole"` says that each GPU gathers all of `w` before the product:
+`"w ->": "whole"` says that each chip gathers all of `w` before the product:
 
 ```python
 def layer[tok, d, two, f](x: {tok, d}, w: {two, f, d}) -> {two, f, tok}:
@@ -30,8 +30,8 @@ def layer[tok, d, two, f](x: {tok, d}, w: {two, f, d}) -> {two, f, tok}:
 
 
 model = build(layer, {"tok": 5, "d": 3, "two": 2, "f": 8})
-gpus = Topology("gpu").group("node", 2, "nvlink")
-plan = compile(Placement(model, gpus, {"gpu": "f", "w ->": "whole"}))
+chips = Topology("chip").group("node", 2, "nvlink")
+plan = compile(Placement(model, chips, {"chip": "f", "w ->": "whole"}))
 ```
 
 ```console
@@ -49,7 +49,7 @@ matches
 
 <!-- page: order.html at step 1 -->
 
-- **step 1**: an `all_gather` gives each GPU all of `w`, joined along f.
+- **step 1**: an `all_gather` gives each chip all of `w`, joined along f.
 - **step 2**: a `matmul` with the whole weight.
 
 ## The report

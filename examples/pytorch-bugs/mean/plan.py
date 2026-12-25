@@ -13,8 +13,8 @@ def mean[tok, vocab](log_probs: {tok, vocab}, vocab_size: int) -> {tok}:
 
 
 model = build(mean, {"tok": 4, "vocab": 6}, vocab_size=6)
-gpus = Topology("gpu").group("node", 2, "nvlink")
-plan = compile(Placement(model, gpus, {"gpu": "vocab"}))
+chips = Topology("chip").group("node", 2, "nvlink")
+plan = compile(Placement(model, chips, {"chip": "vocab"}))
 
 if __name__ == "__main__":
     plan.show("mean.html")

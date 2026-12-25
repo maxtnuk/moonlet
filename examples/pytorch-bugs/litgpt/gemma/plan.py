@@ -34,8 +34,8 @@ def gemma[b, tok, t, hidden, head, hd, ffn, vocab](
 
 
 model = build(gemma, {"b": 1, "tok": 5, "hidden": 6, "head": 2, "hd": 4, "ffn": 12, "vocab": 10})
-gpus = Topology("gpu").group("node", 2, "nvlink")
-plan = compile(Placement(model, gpus, {"gpu": ["head", "ffn"]}))
+chips = Topology("chip").group("node", 2, "nvlink")
+plan = compile(Placement(model, chips, {"chip": ["head", "ffn"]}))
 
 if __name__ == "__main__":
     print(plan.follow(sys.argv[1], inputs="inputs"))
