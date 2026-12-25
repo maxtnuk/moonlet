@@ -1,6 +1,21 @@
-# Moonlet
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/logo-dark.svg">
+    <img src="docs/logo/logo.svg" alt="Moonlet" width="420">
+  </picture>
+</h1>
+
+<div align="center">
 
 **Moonlet checks whether your distributed PyTorch code divides its work the way you meant, and names the line if it does not.**
+
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-6b4fa3)](LICENSE)
+[![Python 3.14 or newer](https://img.shields.io/badge/python-3.14+-6b4fa3)](docs/install.md)
+[![Status: early version](https://img.shields.io/badge/status-early_version-d9731a)](docs/status.md)
+
+[Getting started](docs/getting-started.md) · [Documentation](docs/README.md) · [Check PyTorch code](docs/pytorch.md) · [Examples](docs/examples.md) · [Specification](SPEC.md)
+
+</div>
 
 You write down once more, in a few lines of Python, what a layer computes and how it is divided. Moonlet compares this with one call of your code, also on CPUs. A test of the numbers says that something is wrong; this also says where.
 
@@ -53,7 +68,16 @@ Line 7 adds `b` to `dot.p`, a rank's part of the product. The next line is no se
 </picture>
 </p>
 
-We wrote this example after a [report](https://github.com/pytorch/pytorch/issues/172485) of this mistake in a real library. [Three more](docs/examples.md#mistakes-that-people-reported): a missing sum, a sum over the wrong ranks, and pieces in the wrong order.
+We wrote this example after a [report](https://github.com/pytorch/pytorch/issues/172485) of this mistake in a real library. [Three more](docs/examples.md#mistakes-that-people-reported): a missing sum ([a picture of one](docs/pytorch.md#what-happens)), a sum over the wrong ranks, and pieces in the wrong order.
+
+These four do the work. The first three are also for a [new model that you write and divide yourself](docs/getting-started.md), without PyTorch:
+
+| | |
+|---|---|
+| **`compile`** | makes one plan for all devices, with the communication that it needs |
+| **`plan.show`** | draws what each device does and sends |
+| **`plan.start`** | runs the plan on this computer, one process for each device |
+| **`plan.follow`** | says whether your PyTorch program does the same, and which line does not |
 
 ## Limits
 
@@ -72,10 +96,10 @@ You need Python 3.14 or newer and [Rust](https://rustup.rs) 1.100 or newer. Pyth
 pip install numpy ./crates/frontend/python
 ```
 
-## Where to go
+## The name
 
-- **You have PyTorch code:** [Check a PyTorch layer, step by step](docs/pytorch.md)
-- **You write a new model and divide it yourself,** without PyTorch: [Getting started](docs/getting-started.md)
-- **Everything else:** [the documentation](docs/README.md) and the [specification](SPEC.md)
+A moonlet is a tiny moon; many of them, among countless other pieces, make up Saturn's rings.
+
+## Licence
 
 Licensed under the [Apache License, Version 2.0](LICENSE). Copyright The Moonlet Authors.
