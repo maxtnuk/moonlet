@@ -66,6 +66,7 @@ impl Computer<'_> {
             "permute" | "cat" | "stack" => self.rearranged(op, out),
             "mm" => Cells::product((&operand("self")?, &[0, 2]), (&operand("mat2")?, &[2, 1]), &[0, 1], digit, &Budget::new(CELLS)),
             "bmm" => Cells::product((&operand("self")?, &[3, 0, 2]), (&operand("mat2")?, &[3, 2, 1]), &[3, 0, 1], digit, &Budget::new(CELLS)),
+            "constant_pad_nd" => self.padded_with(shape, digit),
             "where" => {
                 let (c, x, y) = (operand("condition")?, operand("self")?, operand("other")?);
                 Cells::new(shape, |i| if c.at(&i).0 != 0.0 { x.at(&i) } else { y.at(&i) })

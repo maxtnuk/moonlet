@@ -176,8 +176,12 @@ impl Tables {
     /// The whole causal masks of which these can be the rows of `span`, written as they are: `True` for what is hidden, or for what is seen, and −∞ for
     /// what is hidden. The rows that a device does not have are those of the system. If there are more columns, all of them are hidden.
     pub(crate) fn whole_masks(&self, rows: &Cells, elem: &str, dim: usize, span: &Span) -> Vec<Cells> {
-        let long: Vec<usize> = (0..rows.shape.len()).filter(|k| *k != dim && rows.shape[*k] > 1).collect();
-        let [other] = long[..] else { return vec![] };
+        // `[heads, rows, columns]` has the same mask for every head
+        let long = (0..rows.shape.len()).filter(|k| *k != dim && rows.shape[*k] > 1);
+        long.flat_map(|columns| self.whole_masks_along(rows, elem, (dim, columns), span)).collect()
+    }
+
+    fn whole_masks_along(&self, rows: &Cells, elem: &str, (dim, other): (usize, usize), span: &Span) -> Vec<Cells> {
         let (mut all, mut few) = (rows.shape.clone(), rows.shape.clone());
         (all[dim], few[dim]) = (span.size, span.end() - span.start);
         let mut masks: Vec<(&Id, &Table)> = self.masks.iter().filter(|(_, t)| matches!(&t.axes[..], [a, b] if a.1 == span.size && b.1 <= rows.shape[other])).collect();
@@ -371,5 +375,13 @@ mod tests {
         let p = program(2, 5);
         let masks = p.tables.whole_masks(&cells(&[3, 2], all), elem, 0, &Span::new(start, 3, 5, false));
         masks.iter().map(|m| m.cells.iter().map(|c| c.0).collect()).collect()
+    }
+    /// One mask for two heads, and one that differs between them.
+    #[test_case(&[0., INF, 0., 0., 0., 0.] => 1; "the same")]
+    #[test_case(&[0., 0., 0., 0., 0., 0.] => 0; "another one")]
+    fn masks_for_each_head(second: &[f64]) -> usize {
+        let p = program(2, 5);
+        let all = [&[0., INF, 0., 0., 0., 0.], second].concat();
+        p.tables.whole_masks(&cells(&[2, 3, 2], &all), "f32", 1, &Span::new(0, 3, 5, false)).len()
     }
 }

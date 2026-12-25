@@ -48,7 +48,7 @@ impl Computer<'_> {
                 "query" | "key" | "value" | "compute_log_sumexp" | "return_debug_mask" | "enable_gqa" => true,
                 "dropout_p" => *value == Arg::Number(0.0),
                 "is_causal" | "attn_mask" => true,
-                "attn_bias" | "dropout_mask" => *value == Arg::None,
+                "dropout_mask" => *value == Arg::None,
                 "scale" => matches!(value, Arg::Number(_) | Arg::None),
                 _ => false,
             };
