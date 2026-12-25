@@ -52,10 +52,10 @@ if __name__ == "__main__":
 ```console
 $ python crates/frontend/python/examples/fastest.py
 one by one  overlapped  hidden
-   26.1 µs     26.1 µs      0%  chip: head
-   27.5 µs     27.5 µs      0%  chip: tok
-   70.9 µs     70.9 µs      0%  chip: all
-   74.6 µs     72.7 µs     10%  chip: hidden
+   28.2 µs     28.2 µs      0%  chip: head
+   29.6 µs     29.6 µs      0%  chip: tok
+   79.3 µs     79.3 µs      0%  chip: all
+   83.0 µs     81.1 µs     10%  chip: hidden
 refused: chip: hd (attention: the placement does not fit flatten: hd is split, but head [...])
 refused: chip: heads (there is no axis heads in attention)
 ```

@@ -11,6 +11,7 @@ use thiserror::Error;
 ///   each link once. Latency is counted once per instruction, the largest among the link kinds crossed.
 /// - Compute: bytes ÷ the speed of this instruction, if the constants give one. Otherwise the longer of multiplication time and memory
 ///   time; an instruction without a multiplication count then uses memory time only, which is too short if it computes much.
+///   A `softmax` first copies [what a product made in another order](ComputeFacts::bytes_permuted), as in PyTorch.
 ///   [`Basic::step`] is added for each of the [steps](ComputeFacts::steps), and [`Basic::start`] is added to each of these, but not to a `load`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Basic {
@@ -147,7 +148,9 @@ impl CostModel for Basic {
             return own.ok_or_else(|| ModelError::Outside.into());
         }
         let all = own.unwrap_or_else(|| (bytes / self.memory_bytes_per_s).max(f.muls.unwrap_or(0) as f64 / self.muls_per_s));
-        Ok(self.start + all + self.step.get(f.kind).map_or(0.0, |s| s * f.steps as f64))
+        // read and written
+        let copy = if f.kind == "softmax" { 2.0 * f.bytes_permuted as f64 / self.memory_bytes_per_s } else { 0.0 };
+        Ok(self.start + all + copy + self.step.get(f.kind).map_or(0.0, |s| s * f.steps as f64))
     }
 
     fn communication_time(&self, f: &CommFacts) -> Result<Seconds, NoTime> {
@@ -287,13 +290,14 @@ mod tests {
     /// 60 bytes, 3 steps and 200 multiplications with a start of 1000 s. Without the line, the times are those of before.
     #[test_case("matmul", "" => Some((20.0, 1020.0)); "the multiplications take longer")]
     #[test_case("cut", "" => Some((6.0, 1006.0)); "only the memory")]
+    #[test_case("softmax", "bytes_per_s.softmax 2" => Some((38.0, 1038.0)); "a copy of 40 bytes before")]
     #[test_case("silu", "bytes_per_s.silu 2" => Some((30.0, 1030.0)); "a speed of its own")]
     #[test_case("silu", "bytes_per_s.silu 2\nstep.silu 4" => Some((42.0, 1042.0)); "steps besides")]
     #[test_case("silu", "bytes_per_s.silu 2\nstep.softmax 4" => Some((30.0, 1030.0)); "steps of another one")]
     #[test_case("load", "bytes_per_s.load 2" => Some((30.0, 30.0)); "a load starts nothing")]
     #[test_case("load", "" => None; "a load without a speed has no time")]
     fn without_a_start_and_with_one(kind: &'static str, more: &str) -> Option<(f64, f64)> {
-        let f = ComputeFacts { kind, bytes_read: 40, bytes_written: 20, muls: (kind == "matmul").then_some(200), steps: 3 };
+        let f = ComputeFacts { kind, bytes_read: 40, bytes_written: 20, muls: (kind == "matmul").then_some(200), steps: 3, bytes_permuted: 40 };
         let of = |start: &str| Basic::parse(&format!("muls_per_s 10\nmemory_bytes_per_s 10\n{more}\n{start}")).unwrap().compute_time(&f).ok();
         of("").zip(of("start 1000"))
     }

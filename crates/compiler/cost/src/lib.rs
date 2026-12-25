@@ -92,6 +92,9 @@ pub struct ComputeFacts {
     /// Cells along the axis of `over=`, if the cells of a line along it are apart in memory: 512 for `softmax x[t, h] over=t` with 512 tokens.
     /// 0 if it is the last axis, or if there is no `over=`.
     pub steps: u64,
+    /// Those of `bytes_read` that a `matmul` made with an axis of both inputs behind another one, as `head` in `y[tok, head, t]`. Programs
+    /// multiply with such axes in front, as the batches, so in memory the cells can have another order than `y` says.
+    pub bytes_permuted: u64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
