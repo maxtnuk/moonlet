@@ -82,7 +82,7 @@ fn said(run: &Run) -> Html {
             div {
                 h2 { "What stands out" }
                 @if run.found.is_empty() {
-                    p.quiet { "Nothing of what can be told without a plan. That does not say that the run is right: only moonlet follow compares it with a plan." }
+                    p.quiet { "Nothing of what can be told without a plan. That does not say that the run is right: only a comparison with a plan can." }
                 } @else {
                     .found { (list(&run.found.iter().map(standing).collect::<Vec<_>>())) }
                 }

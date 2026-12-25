@@ -1,7 +1,6 @@
-//! The folder that `moonlet.torch.Log` writes: `rank0.log` with what a rank did, and `rank0.x.npy` with the cells of its input x.
+//! What is in the folder: `rank0.log` with what a rank did, `rank0.x.npy` with the cells of its input x, and `rank0.trace.json` with times.
 
-use crate::error::Error;
-use crate::read;
+use super::Error;
 use moonlet_runtime::{npy, Format};
 use std::path::{Path, PathBuf};
 
@@ -10,12 +9,17 @@ fn is_log(name: &str) -> bool {
     name.strip_prefix("rank").and_then(|n| n.strip_suffix(".log")).is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
+/// Whether a rank has written its log there.
 pub fn has_logs(folder: &Path) -> bool {
     std::fs::read_dir(folder).is_ok_and(|all| all.flatten().any(|e| e.file_name().to_str().is_some_and(is_log)))
 }
 
+fn read(path: &Path) -> Result<String, Error> {
+    std::fs::read_to_string(path).map_err(Error::io(path))
+}
+
 /// The name and the text of each file of a folder whose name fits.
-pub fn logs(folder: &Path, fits: impl Fn(&str) -> bool) -> Result<Vec<(String, String)>, Error> {
+pub(super) fn logs(folder: &Path, fits: impl Fn(&str) -> bool) -> Result<Vec<(String, String)>, Error> {
     let mut all = vec![];
     for entry in std::fs::read_dir(folder).map_err(Error::io(folder))? {
         let path = entry.map_err(Error::io(folder))?.path();
@@ -27,13 +31,13 @@ pub fn logs(folder: &Path, fits: impl Fn(&str) -> bool) -> Result<Vec<(String, S
 }
 
 /// Those of the ranks, and no other files with this ending.
-pub fn of_ranks(folder: &Path) -> Result<Vec<(String, String)>, Error> {
+pub(super) fn of_ranks(folder: &Path) -> Result<Vec<(String, String)>, Error> {
     logs(folder, is_log)
 }
 
 /// `rank0.trace.json` and so on, which `torch.profiler` writes, in the order of the ranks. `None` if there is none. If only some ranks have one, the
 /// page would look as if the others did nothing.
-pub fn traces(folder: &Path, ranks: usize) -> Result<Option<Vec<(String, String)>>, Error> {
+pub(super) fn traces(folder: &Path, ranks: usize) -> Result<Option<Vec<(String, String)>>, Error> {
     let (there, missing): (Vec<PathBuf>, Vec<PathBuf>) = (0..ranks).map(|r| folder.join(format!("rank{r}.trace.json"))).partition(|p| p.exists());
     match (&there[..], missing.first()) {
         ([], _) => Ok(None),
@@ -43,12 +47,12 @@ pub fn traces(folder: &Path, ranks: usize) -> Result<Option<Vec<(String, String)
 }
 
 /// The file with the cells that a rank had.
-pub fn cells(folder: &Path, rank: usize, input: &str) -> PathBuf {
+pub(super) fn cells(folder: &Path, rank: usize, input: &str) -> PathBuf {
     folder.join(format!("rank{rank}.{input}.npy"))
 }
 
 /// Whether two ranks had the same numbers in an input. `None` if they did not both write them, or if it cannot be told.
-pub fn same_cells(folder: &Path, input: &str, a: usize, b: usize) -> Option<bool> {
+pub(super) fn same_cells(folder: &Path, input: &str, a: usize, b: usize) -> Option<bool> {
     let [a, b] = [a, b].map(|r| cells(folder, r, input));
     let (x, y) = (std::fs::read(&a).ok()?, std::fs::read(&b).ok()?);
     if x == y {

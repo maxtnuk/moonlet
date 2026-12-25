@@ -86,6 +86,16 @@ impl Tensor {
         }
     }
 
+    /// The first cells along each axis, as many as `shape` says. `None` if a cell after them is not 0. Panics if `shape` is larger.
+    pub fn without_padding(&self, shape: &[usize]) -> Option<Tensor> {
+        let cells = self.block(&shape.iter().map(|n| 0..*n).collect::<Vec<_>>());
+        let mut again = Tensor::full(self.shape.clone(), 0.0);
+        again.put(&vec![0; shape.len()], &cells);
+        // two zeros are equal, whatever their signs are, and no number but NaN differs from itself
+        let same = again.data().iter().zip(self.data()).all(|(a, b)| a == b || a.is_nan() && b.is_nan());
+        same.then_some(cells)
+    }
+
     /// Whether both have the same shape and the same bits. Unlike `==`, this tells 0 from −0 and accepts equal NaNs.
     pub fn same_bits(&self, other: &Tensor) -> bool {
         self.shape == other.shape && self.data.iter().zip(other.data()).all(|(a, b)| a.to_bits() == b.to_bits())
@@ -116,6 +126,13 @@ pub(crate) fn runs(shape: &[usize], block: &[Range<usize>]) -> (usize, Vec<usize
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn padding_is_0() {
+        let x = |last| Tensor::new(vec![2, 3], vec![1.0, f64::NAN, -0.0, 3.0, 4.0, last]);
+        assert!(x(0.0).without_padding(&[2, 2]).unwrap().same_bits(&Tensor::new(vec![2, 2], vec![1.0, f64::NAN, 3.0, 4.0])));
+        assert_eq!(x(5.0).without_padding(&[2, 2]), None);
+    }
 
     #[test]
     fn blocks_are_cut_and_put_back() {
