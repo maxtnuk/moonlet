@@ -1,0 +1,4 @@
+broken.py:13:50: warning: head has 2 entries for 3 chips, so 1 chip has only padding, which is in no result
+  | plan = compile(Placement(model, chips, {"chip": "head"}))
+  |                                                  ^^^^
+  help: every chip gets a piece of tok or hidden: "chip": "tok"

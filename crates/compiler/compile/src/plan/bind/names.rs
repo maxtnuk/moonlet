@@ -4,6 +4,7 @@ use crate::error::Res;
 use crate::placement::{InputAxis, LevelRef, LineKind, ValueRef, What, TIME};
 use crate::plan::results::called;
 use crate::plan::table::{AxisId, FunctionId, LevelId, ValueId};
+use moonlet::counted;
 use moonlet_logical::flat::{LineName, Value};
 use moonlet_logical::{near, Help, Ident, Pos, Words};
 use moonlet_utils::text::join;
@@ -42,8 +43,12 @@ impl<'a> Binder<'a> {
         let Some(id) = self.plan.levels.ids().find(|i| self.plan.levels[*i].name == l.name) else {
             let all: Vec<_> = self.plan.levels.iter().map(|l| format!("{} ({})", l.name, l.count)).collect();
             let whole = self.topology.levels.last().is_some_and(|x| x.name == l.name);
+            if whole {
+                let (all, device) = (self.plan.levels.iter().map(|l| l.count).product(), &self.topology.device);
+                let message = format!("{} is the group of all {}, so nothing can be divided over it", l.name, counted(all, device.as_str()));
+                return self.fail(l.pos, message, self.without(l));
+            }
             let help = match near(l.name.as_str(), self.plan.levels.iter().map(|l| l.name.as_str())) {
-                _ if whole => format!("there is only one {}: it is all of the devices", l.name).into(),
                 Some(n) => format!("did you mean {n}?").into(),
                 None if l.name.as_str() == TIME => Help::from("to compute an axis in pieces, one after the other, say how many: ").with(Words::line(TIME, format!("{}:8", self.divides(l).map_or("tok", |a| a.as_str())))),
                 None => Help::default(),
@@ -58,8 +63,24 @@ impl<'a> Binder<'a> {
         Ok(id)
     }
 
+    /// The line with this level, over the devices in it instead. An axis that is wrong too is not repeated.
+    fn without(&self, whole: &LevelRef) -> Help {
+        let line = self.placement.lines.iter().find_map(|line| match &line.kind {
+            LineKind::Divide { levels, .. } if levels.iter().any(|l| std::ptr::eq(l, whole)) => Some(levels),
+            _ => None,
+        });
+        let Some(line) = line else { return Help::default() };
+        let others: Vec<&str> = line.iter().filter(|l| l.name != whole.name).map(|l| l.name.as_str()).collect();
+        let inside: Vec<&str> = self.plan.levels.iter().map(|l| l.name.as_str()).collect();
+        let (before, written) = (join(if others.is_empty() { &inside } else { &others }, ","), join(line, ","));
+        match self.divides(whole).filter(|a| self.axis_ids.contains_key(a.as_str())) {
+            Some(a) => Help::from("to divide over the devices in it, write ").with(Words::line(before, a.as_str())),
+            None => format!("to divide over the devices in it, write {before} in place of {written}").into(),
+        }
+    }
+
     /// The only axis that the line with this level divides.
-    fn divides(&self, l: &LevelRef) -> Option<&'a Ident> {
+    pub(super) fn divides(&self, l: &LevelRef) -> Option<&'a Ident> {
         self.placement.lines.iter().find_map(|line| match &line.kind {
             LineKind::Divide { levels, what: What::Axis(a) } if levels.iter().any(|o| std::ptr::eq(o, l)) => Some(a),
             _ => None,

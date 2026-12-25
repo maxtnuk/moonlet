@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import ast
+import linecache
 import os
-from dataclasses import dataclass, field
+import re
+import sys
+from dataclasses import dataclass, field, replace
+from itertools import islice
 from pathlib import Path
 
 from . import _native
@@ -17,6 +22,9 @@ class Entry:
     text: str
     same: tuple[tuple[int, int, int], ...] = ()
     """The parts that stand in the line too: the first column there, the length, and the first column here."""
+    key: str = ""
+    value: str = ""
+    """If it is one of a dictionary."""
 
     def place(self, name: str, column: int, length: int) -> Place:
         for start, size, here in self.same:
@@ -36,6 +44,77 @@ def one_line(text: str) -> str:
     return text
 
 
+def spaced(key: str) -> str:
+    """The key of a dictionary with the same spaces in every case: `node, chip` → `node,chip`, `x→chip` → `x -> chip`"""
+    return re.sub(r"\s*(->|→)\s*", " -> ", re.sub(r"\s*([,.])\s*", r"\1", key)).strip()
+
+
+@dataclass(frozen=True)
+class Caller:
+    """The call of this package in the user's code. Its file is only read if there is something to say about it."""
+
+    file: str
+    at: tuple[int, int | None, int | None, int | None]
+    """The first and the last line, and the first column and the one after the last, in bytes."""
+
+    @staticmethod
+    def here() -> Caller | None:
+        frame = sys._getframe(1)
+        while frame and frame.f_globals.get("__name__", "").partition(".")[0] == __package__:
+            frame = frame.f_back
+        if not frame:
+            return None
+        first, last, start, stop = next(islice(frame.f_code.co_positions(), frame.f_lasti // 2, None), (None,) * 4)
+        return Caller(frame.f_code.co_filename, (first or frame.f_lineno, last, start, stop))
+
+    def place(self, entry: Entry, place: Place) -> Place:
+        """Where the part `place` of an entry is in the file. If the dictionary is not written in the call itself, only the line of the call is
+        known."""
+        lines, found = self.find(entry)
+        if not lines:
+            return place
+        if not found:
+            return replace(place, file=self.file, line=self.at[0], entry=True)
+        in_value = place.column > len(entry.key) + 2
+        node, written, start = (found[1], entry.value, len(entry.key) + 6) if in_value else (found[0], entry.key, 2)
+        whole = Place.of(self.file, lines, node)
+        # an r before the string, a backslash in it or other spaces move the columns
+        exact = whole.text[whole.column : whole.end - 2] == written
+        if place.end - place.column >= len(place.text) or not exact:
+            return whole
+        first = whole.column + 1 - start
+        return replace(whole, column=first + place.column, end=first + place.end)
+
+    def line(self, entry: Entry, place: Place) -> Place:
+        """The line of the entry, with only the entry of what else is in it."""
+        lines, found = self.find(entry)
+        return replace(place, file=self.file, line=found[0].lineno if found else self.at[0], entry=True) if lines else place
+
+    def find(self, entry: Entry) -> tuple[list[str], tuple[ast.Constant, ast.Constant] | None]:
+        """The lines of the file, and the key and the value in it if they are there once."""
+        lines = linecache.getlines(self.file)
+        try:
+            tree = ast.parse("".join(lines))
+        except (SyntaxError, ValueError):
+            return [], None
+        for n in ast.walk(tree):
+            if isinstance(n, ast.expr) and (n.lineno, n.end_lineno, n.col_offset, n.end_col_offset) == self.at:
+                found = [x for d in ast.walk(n) if isinstance(d, ast.Dict) for x in same(d, entry)]
+                return lines, found[0] if len(found) == 1 else None
+        return lines, None
+
+
+def same(d: ast.Dict, entry: Entry) -> list[tuple[ast.Constant, ast.Constant]]:
+    """What is written in `d` for this entry. A key can have several values, in a list."""
+    return [
+        (key, v)
+        for key, value in zip(d.keys, d.values, strict=True)
+        if isinstance(key, ast.Constant) and isinstance(key.value, str) and spaced(key.value) == entry.key
+        for v in (value.elts if isinstance(value, ast.List | ast.Tuple) else [value])
+        if isinstance(v, ast.Constant) and v.value == entry.value
+    ]
+
+
 @dataclass(frozen=True)
 class Given:
     text: str
@@ -43,6 +122,8 @@ class Given:
     """Of the file, or for example `<placement>`."""
     entries: tuple[Entry | None, ...] | None = field(default=None, compare=False)
     """What each line was made from, if the user did not write the text."""
+    caller: Caller | None = field(default=None, repr=False, compare=False)
+    """Of the call with the entries."""
 
     @staticmethod
     def of(what: str | os.PathLike[str], name: str) -> Given:
@@ -65,8 +146,16 @@ class Given:
         line, column, length = at
         if self.entries is not None:
             entry = self.entries[line - 1]
-            return entry.place(self.name, column, length) if entry else None
+            if not entry:
+                return None
+            place = entry.place(self.name, column, length)
+            return self.caller.place(entry, place) if self.caller else place
         return Place(self.name, line, column, column + length, self.text.split("\n")[line - 1].rstrip("\r"))
+
+    def divides(self, at: _native.Place | None) -> Place | None:
+        """The line of a placement that divides something, for a mistake that is somewhere else."""
+        entry = self.entries[at[0] - 1] if at and self.entries is not None else None
+        return self.caller.line(entry, entry.all(self.name)) if entry and self.caller else self.place(at)
 
     def line(self, before: str, after: str) -> str:
         """A line of a placement, in the way that the user writes them."""

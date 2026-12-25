@@ -1,0 +1,4 @@
+broken.py:13:50: warning: head has 2 entries for 8 chips, so 4 chips each do the same work
+  | plan = compile(Placement(model, chips, {"chip": "head"}))
+  |                                                  ^^^^
+  help: every chip gets a piece of tok or hidden: "chip": "tok"

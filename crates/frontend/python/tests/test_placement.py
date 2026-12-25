@@ -1,5 +1,6 @@
 """Topologies and placements as values: the texts that they make, what is said about mistakes, and changing them."""
 
+import builtins
 import pickle
 import re
 from pathlib import Path
@@ -9,7 +10,7 @@ from helpers import SIZES
 from models import Net, mlp, step
 
 from moonlet import _native
-from moonlet.errors import ModelError
+from moonlet.errors import ModelError, shown
 from moonlet.model import Model, build
 from moonlet.ops import flatten, silu, softmax, unflatten
 from moonlet.placement import Placement, compile, rows, written
@@ -34,7 +35,12 @@ def model_of(f) -> Model:
 def said(make) -> str:
     with pytest.raises(ModelError) as e:
         make()
-    return str(e.value).strip()
+    return short(str(e.value).strip())
+
+
+def short(text: str) -> str:
+    """Without the folder of this file, which is shown from where the tests are started."""
+    return text.replace(shown(__file__), "test_placement.py")
 
 
 # ---------------- the texts ----------------
@@ -182,7 +188,7 @@ def test_other_lines_and_other_devices():
     assert two | {"node ,chip": "tok", "x->chip": []} == Placement(two.model, RACK, {"node,chip": "tok"})
     assert p.shape("p.up") == "{hidden:4, ffn:16/chip}" and p.shape("x") == "{tok:8/node, hidden:4}"
     assert p.on(Topology("chip").group("node", 3, "ib").group("rack", 2, "ib")).shape("p.up") == "{hidden:4, ffn:16▹18/chip}"
-    assert "the topology has no level node" in said(lambda: p.on(NODE))
+    assert "node is the group of all 2 chips" in said(lambda: p.on(NODE))
 
 
 def test_a_text_has_no_lines_to_replace():
@@ -217,7 +223,40 @@ def test_the_shape_of_one_of_the_divided_layers():
 )
 def test_a_mistake_in_an_entry(lines, says):
     text = said(lambda: Placement(model_of(mlp), RACK, lines))
-    assert text.startswith("<placement>: ") and says in text
+    assert re.match(r"test_placement\.py:\d+: ", text) and says in text
+
+
+@pytest.mark.parametrize(
+    "make, shown",
+    [
+        (lambda m: Placement(m, RACK, {"node": "tok", "chip": "fnn"}), 'fnn"}), <\n^^^'),
+        (lambda m: Placement(m, RACK, {"node, chp": "ffn"}), '"node, chp": "ffn"}), <\n^^^^^^^^^^^'),
+        (lambda m: Placement(m, RACK, {"chip": r"(ffn · hiden)"}), 'r"(ffn · hiden)"}), <\n^^^^^^^^^^^^^^^^'),
+        (lambda m: Placement(m, RACK, {"chip": ["tok", "(ffn · hiden)"]}), 'hiden)"]}), <\n^^^^^'),
+        (lambda m: Placement(m, RACK, {"node": "tok"}) | {"chip": "(é · ffn)"}, 'é · ffn)"}, <\n^'),
+    ],
+    ids=["value", "spaces in a key", "raw", "list", "bar"],
+)
+def test_a_mistake_is_where_the_entry_is_written(make, shown):
+    with pytest.raises(ModelError) as e:
+        make(model_of(mlp))
+    p = e.value.problems[0].place
+    rest, marks = shown.split(" <\n")
+    assert p.file == __file__ and not p.entry
+    assert p.text[p.column - 1 :].startswith(rest) and p.end - p.column == len(marks)
+
+
+def test_an_entry_that_is_there_twice_has_only_the_line_of_the_call():
+    with pytest.raises(ModelError) as e:
+        Placement(model_of(mlp), RACK if {"chip": "fnn"} else NODE, {"chip": "fnn"})
+    p = e.value.problems[0].place
+    assert p.entry and p.text == '"chip": "fnn"' and short(str(p)) == f"test_placement.py:{p.line}"
+
+
+def test_code_without_a_file():
+    space = {"Placement": Placement, "m": model_of(mlp), "RACK": RACK}
+    text = said(lambda: eval(builtins.compile('Placement(m, RACK, {"chip": "fnn"})', "<nowhere>", "eval"), space))
+    assert text.startswith('<placement>: there is no axis fnn in mlp\n  | "chip": "fnn"\n  |          ^^^')
 
 
 def heads[tok, hidden, head, hd](x: {tok, hidden}):
@@ -225,13 +264,23 @@ def heads[tok, hidden, head, hd](x: {tok, hidden}):
 
 
 def test_an_axis_that_is_made_in_the_model():
+    line = test_an_axis_that_is_made_in_the_model.__code__.co_firstlineno + 2
     text = said(lambda: Placement(model_of(heads), NODE, {"chip": "head"}))
     assert text == (
-        "<placement>: no input of heads has the axis head\n"
-        '  | "chip": "head"\n'
-        "  |          ^^^^\n"
+        f"test_placement.py:{line}:68: no input of heads has the axis head\n"
+        '  | text = said(lambda: Placement(model_of(heads), NODE, {"chip": "head"}))\n'
+        f"  | {' ' * 63}^^^^\n"
         "  help: head is made from hidden, so divide hidden"
     )
+
+
+def test_the_help_of_a_warning_names_no_axis_that_can_be_refused():
+    # head and hd are made from hidden, and 3 chips cannot share the 2 entries of head
+    lines = {"chip": "tok"}
+    (w,) = compile(Placement(build(heads, {"tok": 2, "hidden": 9 * 2}), Topology("chip").group("node", 3, "ib"), lines)).warnings
+    assert w.message.startswith("tok has 2 entries for 3 chips") and w.help == ()
+    (w,) = compile(Placement(build(mlp, {"tok": 1, "hidden": 4, "ffn": 16}), Topology("chip").group("node", 4, "ib"), lines)).warnings
+    assert w.help == ('every chip gets a piece of hidden or ffn: "chip": "hidden"',)
 
 
 def advised[tok, hidden](x: {tok, hidden}):
@@ -320,7 +369,7 @@ def test_the_entry_that_divides_a_computation():
     p = Placement(model_of(turned), RACK, {"node": "tok", "chip": "hidden"})
     text = said(lambda: compile(p))
     assert "the placement does not fit flatten" in text and "| return flatten(y, (inner, outer), to=hidden)" in text
-    assert text.endswith('\n  divided in <placement>: "chip": "hidden"')
+    assert re.search(r'\n  divided in test_placement\.py:\d+: "chip": "hidden"$', text)
 
 
 NODES = Topology("chip").group("node", 2, "ib")

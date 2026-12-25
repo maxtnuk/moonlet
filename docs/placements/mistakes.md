@@ -1,18 +1,18 @@
 # Mistakes in a placement
 
-`Placement` compares itself with the model and the devices at once. It shows all mistakes together, at the entries of the dictionary:
+`Placement` compares itself with the model and the devices at once. It shows all mistakes together, at the entries of the dictionary in your file:
 
 ```console,wrap
 $ cp crates/frontend/python/examples/small_mlp.py .
 $ sed 's/"chip": "ffn"/"chip": "fnn", "chipp": "hidden"/' small_mlp.py > wrong.py
 $ python wrong.py 2>&1 | tail -8
-<placement>: there is no axis fnn in mlp
-  | "chip": "fnn"
-  |          ^^^
+wrong.py:27:47: there is no axis fnn in mlp
+  | placement = Placement(model, chips, {"chip": "fnn", "chipp": "hidden"})
+  |                                               ^^^
   help: did you mean ffn?
-<placement>: the topology has no level chipp to divide something over. It has chip (2)
-  | "chipp": "hidden"
-  |  ^^^^^
+wrong.py:27:54: the topology has no level chipp to divide something over. It has chip (2)
+  | placement = Placement(model, chips, {"chip": "fnn", "chipp": "hidden"})
+  |                                                      ^^^^^
   help: did you mean chip?
 ```
 
@@ -47,7 +47,7 @@ joined.py:10:17: joined: the placement does not fit flatten: hd is split, but he
   | return silu(flatten(x, (head, hd), to=hidden))
   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   help: divide head instead of hd
-  divided in <placement>: "chip": "hd"
+  divided in joined.py:17: "chip": "hd"
 ```
 
 Two axes are put together here, and the first one counts more. With `hd` divided, a chip would have a bit of every head, and not one run of the entries. With `head` divided, it has whole heads.

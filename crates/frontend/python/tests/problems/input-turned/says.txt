@@ -1,0 +1,2 @@
+down has the shape [4, 16], and the plan needs [16, 4], which is {ffn, hidden}
+  help: if your down is {hidden, ffn}, give down.T

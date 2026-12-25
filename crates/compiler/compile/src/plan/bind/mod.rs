@@ -177,7 +177,8 @@ impl<'a> Binder<'a> {
         Err(Reported)
     }
 
-    fn warn(&mut self, pos: Pos, message: String) {
-        self.warnings.push(Problem { warning: true, ..Problem::error(pos, message) });
+    fn warn(&mut self, pos: Pos, message: String, help: impl Into<Help>) {
+        let (p, help) = (Problem { warning: true, ..Problem::error(pos, message) }, help.into());
+        self.warnings.push(if help.is_empty() { p } else { p.help(help) });
     }
 }

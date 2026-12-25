@@ -52,8 +52,8 @@ pub enum StepsError {
     Kept { input: String },
     #[error("{input} does not stay on the devices")]
     NotKept { input: String },
-    #[error("{input} has the shape {found:?}, the program needs {expected:?}")]
-    Shape { input: String, found: Vec<usize>, expected: Vec<usize> },
+    #[error("{input} has the shape {found:?}, and the plan needs {expected:?}, which is {{{}}}", .axes.join(", "))]
+    Shape { input: String, found: Vec<usize>, expected: Vec<usize>, axes: Vec<String> },
     #[error("the cells that padding adds to {input} must be 0: {ty}")]
     Padding { input: String, ty: Box<Type> },
     #[error("{input}: {error}")]
@@ -181,7 +181,8 @@ fn fits(name: &str, (ty, padded): (&Type, Option<&Type>), x: &mut Tensor, backen
         *x = x.without_padding(&expected).ok_or_else(|| StepsError::Padding { input: name.to_string(), ty: Box::new(p.clone()) })?;
     }
     if x.shape() != expected {
-        return Err(StepsError::Shape { input: name.to_string(), found: x.shape().to_vec(), expected }.into());
+        let axes = ty.axes.iter().map(|a| a.name.to_string()).collect();
+        return Err(StepsError::Shape { input: name.to_string(), found: x.shape().to_vec(), expected, axes }.into());
     }
     Ok(Format::on(backend, ty)?.check(x).map_err(|error| StepsError::Value { input: name.to_string(), error })?)
 }
