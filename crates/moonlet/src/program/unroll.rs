@@ -380,7 +380,7 @@ program
   chip:lp1: loop l:2 carry a=x → y : {h:4} f64 ^  after(chip:ld1)
     chip:ld2@l: load w@l ← ext → w@l : {h:4} f64 ^
     chip:lp2@l: loop i:2 carry s=a → t@l : {h:4} f64 ^, b@l : {h:4} f64 ^  after(chip:ld2@l)
-      chip:e1@l: mul a[h/i], w@l[h/i] → p@l : {h:4/i} f64 ^chip
+      chip:e1@l: mul a[h/i], w@l[h/i] → p@l : {h:4/i} f64 ^
       chip:e2@l: silu s[h] → r : {h:4} f64 ^
       chip:e3: silu r[h] → q : {h:4} f64 ^  after(chip:e2@l)
       yield q, p@l
@@ -399,13 +399,13 @@ program
   chip:ld1: load x ← ext → x : {h:4} f64 ^
   chip:ld2@0: load w@0 ← ext → w@0 : {h:4} f64 ^
   chip:lp2@0: loop i:2 carry s=x → t@0 : {h:4} f64 ^, b@0 : {h:4} f64 ^  after(chip:ld1, chip:ld2@0)
-    chip:e1@0: mul x[h/i], w@0[h/i] → p@0 : {h:4/i} f64 ^chip
+    chip:e1@0: mul x[h/i], w@0[h/i] → p@0 : {h:4/i} f64 ^
     chip:e2@0: silu s[h] → r : {h:4} f64 ^
     chip:e3: silu r[h] → q : {h:4} f64 ^  after(chip:e2@0)
     yield q, p@0
   chip:ld2@1: load w@1 ← ext → w@1 : {h:4} f64 ^
   chip:lp2@1: loop i:2 carry s=b@0 → t@1 : {h:4} f64 ^, y : {h:4} f64 ^  after(chip:lp2@0, chip:ld2@1)
-    chip:e1@1: mul b@0[h/i], w@1[h/i] → p@1 : {h:4/i} f64 ^chip
+    chip:e1@1: mul b@0[h/i], w@1[h/i] → p@1 : {h:4/i} f64 ^
     chip:e2@1: silu s[h] → r : {h:4} f64 ^
     chip:e3: silu r[h] → q : {h:4} f64 ^  after(chip:e2@1)
     yield q, p@1

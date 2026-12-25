@@ -270,7 +270,7 @@ impl Divided {
     }
 
     fn type_of(&self, v: &Value) -> Type {
-        Type { owner: self.plan.owner(v.place.group), ..self.plan.shape_type(&v.shape) }
+        self.plan.on(self.plan.shape_type(&v.shape), self.plan.owner(v.place.group))
     }
 
     pub(crate) fn function(&self, f: FunctionId) -> &FlatFunction {

@@ -29,7 +29,7 @@ axis       = name [":" size ["▹" padded]] ["/" split]
            | name ":.." bound ["▹×" parts] ["/" split]              an upper bound (1.6), e.g. tok:..4096▹×8/chip
 split      = digit  or  "(" digit ("·" digit)+ ")"          most significant digit first
 digit      = level  or  level "." letter                    a to z (1.3), e.g. node, chip.a
-tail       = [" ^" or (" +" digit or " ^" digit)+] (" @" digit ":" number)*
+tail       = [" ^" (" +" digit)* or (" +" digit or " ^" digit)+] (" @" digit ":" number)*
 operand    = value "[" [name ["/" split] (", " name ["/" split])*] "]"
 ```
 
@@ -293,7 +293,7 @@ The leaf executes a loop line. Its body follows it, with every line indented by 
 
 - **Rounds.** `l:3` does the body for l = 0, 1, 2, and `l:16..31` for 16 to 31. Without `ahead`, all lines of a round finish before the next round starts. `@l` stands for the number of the round, so `w@l` is `w@0`, then `w@1`. In `load w[layer:4=l, h] ← ext → w@l`, the round l reads entry l of the one input `w`, while `load w@l ← ext` reads another input in every round.
 - **`carry h@l=embed`.** In the first round `h@l` is `embed`, and in every other one what the round before yielded. After the last round, what it yielded is the result. The first yielded values and results are those of what the loop carries, in the same order.
-- **Pieces.** The name of a loop can stand where a digit stands: `tok:256/i` is the i-th of the pieces of `tok`, `/(core·i)` the i-th piece of what each core holds, and `+i` a part of a sum over the rounds. Every device does all rounds, so the name of a loop cannot stand in `^`, `@` or `group`, and that a value is the same in every round is not marked.
+- **Pieces.** The name of a loop can stand where a digit stands: `tok:256/i` is the i-th of the pieces of `tok`, `/(core·i)` the i-th piece of what each core holds, and `+i` a part of a sum over the rounds. Every device does all rounds, so the name of a loop cannot stand in `^`, `@` or `group`, and that a value is the same in every round is not marked. `^` says nothing about rounds: `f32 ^ +i` is the same on every device, but still only a part of the sum over the rounds.
 - **What a loop does not carry.** The other yielded values and results come after those. If the yielded value has `/i`, the result is the pieces of all rounds, joined in the order of the rounds. If it has `+i`, the result is their sum: it starts as the value of the first round, the others are added in their order, and it is rounded to the element type after each one. So its last digits can differ from those of the same sum without a loop. A yielded value with neither is an error, because only that of the last round would remain.
 - **Pieces and changing values.** A line can read a piece together with a value that is another one in every round, such as `s` below. It cannot cut such a value with the same loop, because the pieces would be those of different values (LP7). A loop inside of the round can cut it.
 - **What the body sees.** Its own values, those that the loop carries, and all values around the loop. What the body makes is not seen outside; only results are.
@@ -306,7 +306,7 @@ Here every round multiplies one piece of `x` with a state that goes from round t
 
 ```
   chip:lp1: loop i:8 carry s=h0 → s8 : {h:4} f32 ^, y : {t:8, h:4} f32 ^  after(chip:ld1, chip:ld2)
-    chip:e1: mul x[t/i, h], s[h] → y.i : {t:8/i, h:4} f32 ^chip
+    chip:e1: mul x[t/i, h], s[h] → y.i : {t:8/i, h:4} f32 ^
     chip:e2: silu s[h] → s.n : {h:4} f32 ^
     yield s.n, y.i
 ```
@@ -319,8 +319,8 @@ If the axis does not divide by the number of rounds, `pad` fills up the last one
   chip:lp1: loop i:4 ahead=2 → y : {t:8, h:4} f32 ^  after(chip:ld1, chip:ld2, chip:ld3)
     chip:m1: matmul x[t/i, h], u[h, f/chip] contract=h → a : {t:8/i, f:16/chip} f32
     chip:m2: matmul a[t/i, f/chip], d[f/chip, h] contract=f → p : {t:8/i, h:4} f32 +chip  after(chip:m1)
-    nvswitch:ar1: all_reduce p group=chip op=sum order=[0 1] → q : {t:8/i, h:4} f32 ^chip  after(chip:m2)
-    chip:e1: mul q[t/i, h], s[h] → r : {t:8/i, h:4} f32 ^chip  after(nvswitch:ar1)
+    nvswitch:ar1: all_reduce p group=chip op=sum order=[0 1] → q : {t:8/i, h:4} f32 ^  after(chip:m2)
+    chip:e1: mul q[t/i, h], s[h] → r : {t:8/i, h:4} f32 ^  after(nvswitch:ar1)
     yield r
 
 chip      m1₀ m2₀ m1₁ m2₁ e1₀ m1₂ m2₂ e1₁ …
@@ -343,7 +343,7 @@ For every digit of a level, a value is in one of four states. The name of a loop
 |---|---|
 | `axis/d` | concatenating the pieces of the group d along the axis gives the whole value |
 | `+d` | the sum over the group d is the whole value (a partial sum) |
-| `^`, `^d` | the value is the same for every d (replicated), bit for bit |
+| `^d` | the value is the same for every d (replicated), bit for bit. `^` alone: for every digit of every level |
 | `@d:k` | only the devices whose number on d is k hold the value (the owners) |
 
 With `+a ^b`, devices that differ only in b hold the **same part** of the sum. It is not enough that the sum over a is right for every b: the stages of L9 take each part from any device that has it.
@@ -368,11 +368,9 @@ Classes: **T** can be judged from the program section alone. **L** needs the top
 | F6 | `after` forms no cycle | T |
 | F7 | Some instruction makes every value that is read (inputs are made by `load`) | T |
 | F8 | The instruction that makes a value is an ancestor, through `after`, of every instruction that reads it | T |
-| N1 | In one value, a digit appears in only one of `/`, `+` and `@`, and only once: `{a/chip, b/chip}` is refused. A level and a digit of it, `chip` and `chip.a`, count as the same here | T |
+| N1 | In one value, every level is in exactly one of `/`, `+`, `^` and `@`, and only once. Of a level that is used as several digits (1.3), every digit is. `^` alone says that all levels are the same, and is the only way to write that. A loop (1.7) is no level: `f32 ^ +i` is right | T, levels: L |
 | N2 | Axes of the same name have the same actual size, or the same upper bound (1.6), everywhere, also in the brackets of a `load` | T |
 | N3 | The padded size is larger than the actual size. With an upper bound: `▹×k` has a k of at least 2 | T |
-| N4 | A digit that splits an axis or is a partial sum is not marked `^` | T |
-| N5 | Every replicated digit is marked `^d` (or a single `^` if all are) | U (6.1) |
 
 ### 3.2 Operands
 
@@ -714,7 +712,7 @@ For example, with 2 rounds, `r` of 64 cells and `p` of 32, the memory has `x` (6
 
 ```
   core:lp1: loop i:2 → r : {h:64} f32 ^  after(core:ld1)
-    core:e1: silu x[h/i] → p : {h:64/i} f32 ^core
+    core:e1: silu x[h/i] → p : {h:64/i} f32 ^
     yield p
 ```
 
@@ -755,9 +753,9 @@ The T rules of 3.1 – 3.4 do not need the counts, because states change only by
 
 ## 6. Open questions
 
-Except for 4, 5, 6 and 8, which have been decided and keep their numbers, these points are **undecided**: there is no rule, or there are several readings, or the rule has not been confirmed. Where the text says what the verifier does today, that is a description, not a decision. The samples of N5, RT1, RT2 and LD3 are in `undecided.rs` (section 7).
+Except for 1, 4, 5, 6 and 8, which have been decided and keep their numbers, these points are **undecided**: there is no rule, or there are several readings, or the rule has not been confirmed. Where the text says what the verifier does today, that is a description, not a decision. The samples of RT1, RT2 and LD3 are in `undecided.rs` (section 7).
 
-1. **When must `^d` be written?** Either for every replicated digit, or only a single `^` when all digits are replicated. Both kinds of text exist. The verifier notes the difference (N5).
+1. **When must `^d` be written?** Decided: always, or a single `^` if all levels are the same (N1).
 2. **Final values.** Decided: a returned value can be split, and is not a partial sum (RT4). May it be padded (RT2)? May there be instructions whose result nobody reads (RT1)? The verifier only notes both.
 3. **Reading a piece of a value that was loaded whole.** This is right if the placement does not split the input (as in `x-hidden-chip`), and wrong if the placement splits a weight and every device still loads all of it. The two texts look the same; telling them apart needs the placement. The verifier notes it (LD3), unless only a loop cuts the value: then a device reads all of it, one piece after the other.
 4. **Decided: multiplying or adding partial sums.** Allowed where it is arithmetically right, and the definition of the instruction says so with `linear` (1.5): a `+` value times a `^` value, and the sum of two values with the same `+`. All else is a violation of O3, such as adding a whole value to a partial sum.

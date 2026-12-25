@@ -4,7 +4,7 @@ use super::names::Names;
 use moonlet::ops::Kind;
 use moonlet::types::OperandAxis;
 use moonlet::verify::{Expected, Levels, State};
-use moonlet::{counted, Attr, Axis, BinaryName, Coord, Digit, Mark, MarkKind, Name, Op, Placed, Placement, Size, System, Type, ValueName};
+use moonlet::{counted, Attr, Axis, BinaryName, Coord, Digit, Name, Op, Placed, Placement, Size, System, Type, ValueName};
 use moonlet_logical::{Pos, Problem};
 use std::collections::HashMap;
 
@@ -55,17 +55,7 @@ impl<'a> Time<'a> {
         let axis = Name::new(axis).ok_or_else(|| Problem::error(Pos::NONE, format!("{axis} is not a name")))?;
         let lines = s.program.every();
         let types: Vec<&Type> = lines.iter().flat_map(|p| p.instr.outs()).map(|o| &o.ty).collect();
-        let mut every: Vec<Digit> = vec![];
-        for t in &types {
-            let marks = if let Placement::Marks(all) = &t.placement { &all[..] } else { &[] };
-            let digits = t.axes.iter().flat_map(|a| &a.split).chain(marks.iter().map(|m| &m.digit)).chain(t.owner.iter().map(|c| &c.digit));
-            for d in digits {
-                if levels.level(&d.level).is_some() && !every.contains(d) {
-                    every.push(d.clone());
-                }
-            }
-        }
-        let time = Time { axis, pieces, loops, ahead: 0, round: names.round(), levels, leaf: levels.leaf.clone(), every };
+        let time = Time { axis, pieces, loops, ahead: 0, round: names.round(), levels, leaf: levels.leaf.clone(), every: levels.digits() };
         for a in types.iter().flat_map(|t| &t.axes).filter(|a| a.name == time.axis) {
             time.needed_size(a, &a.split).map_err(|e| Problem::error(Pos::NONE, e.to_string()).help(e.help()))?;
         }
@@ -138,14 +128,9 @@ impl<'a> Time<'a> {
         if found != 1 || !axes || !partial || along || elem.dtype.has_single_scale() {
             return None;
         }
-        let mut marks = match &whole.placement {
-            Placement::Full => self.every.iter().map(|d| Mark { kind: MarkKind::Replicated, digit: d.clone() }).collect(),
-            Placement::Marks(all) => all.clone(),
-        };
-        if made.partial.iter().any(mine) {
-            marks.push(Mark { kind: MarkKind::Partial, digit: self.digit() });
-        }
-        Some(Type { axes: made.axes, placement: Placement::Marks(marks), ..whole.clone() })
+        let elsewhere: Vec<Digit> = made.split().chain(whole.owner.iter().map(|c| &c.digit)).cloned().collect();
+        let placement = Placement::of(&self.every, &elsewhere, &made.partial);
+        Some(Type { axes: made.axes, placement, ..whole.clone() })
     }
 }
 

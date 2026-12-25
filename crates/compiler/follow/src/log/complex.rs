@@ -291,16 +291,16 @@ topology
   level node = chip × 1  nvswitch bw=900
 
 program
-  chip:ld1: load x ← ext → x : {t:3, hd:4} f32
-  chip:e1: unflatten x[t, hd] hd→j:2,r:2 → a : {t:3, j:2, r:2} f32  after(chip:ld1)
-  chip:e2: position axis=t → p : {t:3} i32
-  chip:e3: convert p[t] → angle : {t:3} f32  after(chip:e2)
-  chip:e4: cos angle[t] → c : {t:3} f32  after(chip:e3)
-  chip:e5: sin angle[t] → s : {t:3} f32  after(chip:e3)
-  chip:e6: mul a[t, j, r], c[t] → ac : {t:3, j:2, r:2} f32  after(chip:e1, chip:e4)
-  chip:e7: rotate_half a[t, j, r] axis=r → b : {t:3, j:2, r:2} f32  after(chip:e1)
-  chip:e8: mul b[t, j, r], s[t] → bs : {t:3, j:2, r:2} f32  after(chip:e7, chip:e5)
-  chip:e9: add ac[t, j, r], bs[t, j, r] → y : {t:3, j:2, r:2} f32  after(chip:e6, chip:e8)
+  chip:ld1: load x ← ext → x : {t:3, hd:4} f32 ^
+  chip:e1: unflatten x[t, hd] hd→j:2,r:2 → a : {t:3, j:2, r:2} f32 ^  after(chip:ld1)
+  chip:e2: position axis=t → p : {t:3} i32 ^
+  chip:e3: convert p[t] → angle : {t:3} f32 ^  after(chip:e2)
+  chip:e4: cos angle[t] → c : {t:3} f32 ^  after(chip:e3)
+  chip:e5: sin angle[t] → s : {t:3} f32 ^  after(chip:e3)
+  chip:e6: mul a[t, j, r], c[t] → ac : {t:3, j:2, r:2} f32 ^  after(chip:e1, chip:e4)
+  chip:e7: rotate_half a[t, j, r] axis=r → b : {t:3, j:2, r:2} f32 ^  after(chip:e1)
+  chip:e8: mul b[t, j, r], s[t] → bs : {t:3, j:2, r:2} f32 ^  after(chip:e7, chip:e5)
+  chip:e9: add ac[t, j, r], bs[t, j, r] → y : {t:3, j:2, r:2} f32 ^  after(chip:e6, chip:e8)
   return y
 ";
 

@@ -31,8 +31,8 @@
 //! - **A [`Digit`] is a level or a part of a level (`chip.a`).** Splits, tails and owners all refer to digits.
 //!   `group=` of a communication instruction is a whole level, so it is a [`Name`]; only `send` names digits.
 //! - **Splits belong to axes; partial sums and replication belong to the tail, [`Placement`].** The text is divided
-//!   the same way, and only a split says which axis it concerns. `^` ([`Placement::Full`]) means "whole on every
-//!   digit", so it is a variant without a list. No tail at all is `Marks([])`.
+//!   the same way, and only a split says which axis it concerns. `^` ([`Placement::Full`]) means "the same
+//!   on every level", so it is a variant that lists only loops (`^ +i`). No tail at all is `Marks([])`.
 //! - **An element type is a trait too** ([`mod@dtype`]), and every [`Type`] has one ([`Elem`]). New formats keep coming, and most tools
 //!   need only a few answers about them.
 //! - **[`Size`] has five cases:** unknown (`{tok}`), known, padded (`16▹18`), and the last two with only an upper bound (`..16` and

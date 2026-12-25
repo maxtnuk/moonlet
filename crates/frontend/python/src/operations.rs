@@ -79,7 +79,7 @@ pub(crate) fn results(line: &str, operands: Vec<Vec<(String, Option<usize>)>>, n
         let axis = |(n, size): (String, Option<usize>)| Ok(Axis { name: name(&n)?, size: size.map_or(Size::Unknown, Size::Exact), split: vec![] });
         let axes = o.into_iter().map(axis).collect::<PyResult<_>>()?;
         // the element types are for the check of the whole text
-        types.push(Type { axes, elem: moonlet_logical::usual(), placement: moonlet::Placement::Full, owner: vec![], memory: None });
+        types.push(Type { axes, elem: moonlet_logical::usual(), placement: moonlet::Placement::Full(vec![]), owner: vec![], memory: None });
     }
     let mut named = named.into_iter();
     let mut attrs = vec![];

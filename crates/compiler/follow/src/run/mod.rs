@@ -667,7 +667,7 @@ program
     #[test_case(" axes h,k" => "matches"; "in the order of the system")]
     #[test_case(" axes k,h" => "different: rank 0, f.py:1: the result is y with its cells in another order"; "the other way round")]
     fn a_square(axes: &str) -> String {
-        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load w ← ext → w : {h:4, k:4} f32\n  chip:e1: silu w[h, k] → y : {h:4, k:4} f32  after(chip:ld1)\n  return y\n";
+        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load w ← ext → w : {h:4, k:4} f32 ^\n  chip:e1: silu w[h, k] → y : {h:4, k:4} f32 ^  after(chip:ld1)\n  return y\n";
         told(system, &[("0".into(), format!("moonlet log 1\nrank 0 of 1\ninput w %0:float32[4,4]&0{axes}\naten::silu(self=%0) -> %1:float32[4,4]&1 @ f.py:1\nresult %1 @ f.py:1\nfinished\n"))])
     }
 
@@ -681,7 +681,7 @@ program
     #[test_case([2, 4], " axes h,k" => "different: rank 0: the input w has the axes h, d, k in the plan, and h, k in the run"; "one is missing")]
     fn two_axes_in_one(sizes: [usize; 2], axes: &str) -> String {
         let ([h, d], n) = (sizes, sizes[0] * sizes[1]);
-        let ty = format!("{{h:{h}, d:{d}, k:3}} f32");
+        let ty = format!("{{h:{h}, d:{d}, k:3}} f32 ^");
         let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load w ← ext → w : {ty}\n  chip:e1: silu w[h, d, k] → y : {ty}  after(chip:ld1)\n  return y\n");
         let said = told(&system, &[("0".into(), format!("moonlet log 1\nrank 0 of 1\ninput w %0:float32[{n},3]&0{axes}\naten::view(self=%0, size=[{h}, {d}, 3]) -> %1:float32[{h},{d},3]&0 @ f.py:1\naten::silu(self=%1) -> %2:float32[{h},{d},3]&2 @ f.py:2\nresult %2 @ f.py:3\nfinished\n"))]);
         if said.contains("rank 0:") { said } else { said.split(':').next().unwrap().to_string() }
@@ -694,7 +694,7 @@ program
     #[test_case("v %1:float32[4]&0", "w %1:float32[4]&0" => "unclear: rank 0: the log gives two names to one tensor: v and w; rank 0: the run reads v, which the plan does not load, and the plan loads x, which the run does not name. The names= of Log pairs them"; "one of them unknown")]
     #[test_case("x %0:float32[4]&0", "v %1:float32[4]&1" => "unclear: rank 0: the run reads v, which the plan does not load, and the plan loads w, which the run does not name. The names= of Log pairs them"; "a name that is not there")]
     fn names_and_tensors(a: &str, b: &str) -> String {
-        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {h:4} f32\n  chip:ld2: load w ← ext → w : {h:4} f32\n  chip:e1: silu w[h] → y : {h:4} f32  after(chip:ld2)\n  return y\n";
+        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {h:4} f32 ^\n  chip:ld2: load w ← ext → w : {h:4} f32 ^\n  chip:e1: silu w[h] → y : {h:4} f32 ^  after(chip:ld2)\n  return y\n";
         told(system, &[("0".into(), format!("moonlet log 1\nrank 0 of 1\ninput {a}\ninput {b}\naten::silu(self=%1) -> %2:float32[4]&2 @ f.py:1\nresult %2 @ f.py:1\nfinished\n"))])
     }
 }

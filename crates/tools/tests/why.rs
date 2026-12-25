@@ -123,13 +123,13 @@ program
   chip:ld2: load s0 ← ext → s0 : {h:16} f64 ^
   chip:lp1: loop i:8 carry s=s0 → s8 : {h:16} f64 ^, y : {a:64, h:16} f64 ^  after(chip:ld1, chip:ld2)
     chip:e1: mul x[a/i, h/chip], s[h/chip] → p : {a:64/i, h:16/chip} f64
-    nvswitch:ag1: all_gather p group=chip axis=h order=[0 1 2 3] → y.i : {a:64/i, h:16} f64 ^chip  after(chip:e1)
+    nvswitch:ag1: all_gather p group=chip axis=h order=[0 1 2 3] → y.i : {a:64/i, h:16} f64 ^  after(chip:e1)
     chip:e2: silu s[h/chip] → r : {h:16/chip} f64
     nvswitch:ag2: all_gather r group=chip axis=h order=[0 1 2 3] → s.n : {h:16} f64 ^  after(chip:e2)
     yield s.n, y.i
   chip:lp2: loop i:8 → z : {h:16} f64 ^  after(chip:lp1)
     chip:e1: sumsq y[a/(i·chip), h] over=a → p : {h:16} f64 +chip +i
-    nvswitch:ar1: all_reduce p group=chip op=sum order=[0 1 2 3] → q : {h:16} f64 ^chip +i  after(chip:e1)
+    nvswitch:ar1: all_reduce p group=chip op=sum order=[0 1 2 3] → q : {h:16} f64 ^ +i  after(chip:e1)
     yield q
   return z
 ";
@@ -315,7 +315,7 @@ program
     chip:m1: matmul x[tok/i, hidden], W[hidden, ffn/chip] contract=hidden → dot : {tok:8/i, ffn:12/chip} f32 ^node
     chip:e1: silu dot[tok/i, ffn/chip] → silu : {tok:8/i, ffn:12/chip} f32 ^node  after(chip:m1)
     chip:m2: matmul silu[tok/i, ffn/chip], V[ffn/chip, hidden] contract=ffn → f.p : {tok:8/i, hidden:6} f32 ^node +chip  after(chip:e1)
-    nvswitch:ar1: all_reduce f.p group=chip op=sum order=[0 1 2 3] → f.i : {tok:8/i, hidden:6} f32 ^node ^chip  after(chip:m2)
+    nvswitch:ar1: all_reduce f.p group=chip op=sum order=[0 1 2 3] → f.i : {tok:8/i, hidden:6} f32 ^  after(chip:m2)
     yield f.i
   return f
 ";
@@ -375,7 +375,7 @@ fn rounds_that_cut_the_same_axis() {
     chip:m1: matmul x[tok, hidden], W[hidden, ffn/(chip·i)] contract=hidden → dot : {{tok:8, ffn:12/(chip·i)}} f32 ^node
     chip:e1: silu dot[tok, ffn/(chip·i)] → silu : {{tok:8, ffn:12/(chip·i)}} f32 ^node  after(chip:m1)
     chip:m2: matmul silu[tok, ffn/(chip·i)], V.r[ffn/(chip·i), hidden] contract=ffn → f.p : {{tok:8, hidden:6}} f32 ^node +chip +i  after(chip:c1, chip:e1)
-    nvswitch:ar1: all_reduce f.p group=chip op=sum order=[0 1 2 3] → f.i : {{tok:8, hidden:6}} f32 ^node ^chip +i  after(chip:m2)
+    nvswitch:ar1: all_reduce f.p group=chip op=sum order=[0 1 2 3] → f.i : {{tok:8, hidden:6}} f32 ^ +i  after(chip:m2)
     yield f.i
   return f
 ")).unwrap();

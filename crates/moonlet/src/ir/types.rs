@@ -172,7 +172,7 @@ impl Type {
 
     /// Whether each device has only a part of a sum.
     pub fn is_partial(&self) -> bool {
-        self.placement.marked(MarkKind::Partial).next().is_some()
+        self.placement.partial().next().is_some()
     }
 }
 
@@ -306,23 +306,46 @@ pub struct Coord {
 /// Written after the element type.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Placement {
-    /// `^`: whole on every digit.
-    Full,
-    /// `+node ^chip`: only the digits listed. Empty means no tail: just the piece described by the splits.
+    /// `^`: the same on every device. `^ +i` is that too, and a part of a sum over the rounds of these loops.
+    Full(Vec<Digit>),
+    /// `+node ^chip`: the levels that are not in `/` or `@`, each once. Empty if all are.
     Marks(Vec<Mark>),
 }
 
 impl Placement {
-    /// The marks that are written. None for [`Placement::Full`], which stands for all.
-    pub(crate) fn marks(&self) -> &[Mark] {
-        match self {
-            Placement::Full => &[],
-            Placement::Marks(all) => all,
+    /// The only right one (N1) if `levels` are all digits of the levels and `elsewhere` those in `/` and `@`: what is in neither and not
+    /// `partial` is the same on all devices.
+    pub fn of(levels: &[Digit], elsewhere: &[Digit], partial: &[Digit]) -> Placement {
+        let on_level = |d: &Digit| levels.iter().any(|l| l.overlaps(d));
+        if !elsewhere.iter().chain(partial).any(on_level) {
+            return Placement::Full(partial.to_vec());
         }
+        let mut marks: Vec<Mark> = vec![];
+        for l in levels.iter().filter(|l| !elsewhere.iter().any(|d| d.overlaps(l))) {
+            let sum = partial.iter().find(|d| d.overlaps(l));
+            let mark = Mark { kind: if sum.is_some() { MarkKind::Partial } else { MarkKind::Replicated }, digit: sum.unwrap_or(l).clone() };
+            if !marks.contains(&mark) {
+                marks.push(mark);
+            }
+        }
+        marks.extend(partial.iter().filter(|d| !on_level(d)).map(|d| Mark { kind: MarkKind::Partial, digit: d.clone() }));
+        Placement::Marks(marks)
     }
 
-    pub(crate) fn marked(&self, kind: MarkKind) -> impl Iterator<Item = &Digit> {
-        self.marks().iter().filter(move |m| m.kind == kind).map(|m| &m.digit)
+    /// Those in `+`, also of loops.
+    pub fn partial(&self) -> impl Iterator<Item = &Digit> {
+        let rounds = if let Placement::Full(rounds) = self { &rounds[..] } else { &[] };
+        rounds.iter().chain(self.marked(MarkKind::Partial))
+    }
+
+    /// Those that are written with `^`.
+    pub(crate) fn copied(&self) -> impl Iterator<Item = &Digit> {
+        self.marked(MarkKind::Replicated)
+    }
+
+    fn marked(&self, kind: MarkKind) -> impl Iterator<Item = &Digit> {
+        let marks = if let Placement::Marks(marks) = self { &marks[..] } else { &[] };
+        marks.iter().filter(move |m| m.kind == kind).map(|m| &m.digit)
     }
 }
 
@@ -500,6 +523,23 @@ mod tests {
         for bad in ["", "a.b", "a b", "a-b", "a:1", "⟨"] {
             assert_eq!(Name::new(bad), None, "{bad}");
         }
+    }
+
+    /// With the digits of 2 levels, of which `chip` is divided.
+    #[test_case("", "" => "f32 ^"; "the same everywhere")]
+    #[test_case("", "i" => "f32 ^ +i"; "a part of the sum over the rounds")]
+    #[test_case("node", "" => "f32 ^chip.a ^chip.b"; "the other level")]
+    #[test_case("node", "i" => "f32 ^chip.a ^chip.b +i"; "the loop comes last")]
+    #[test_case("chip.b i", "" => "f32 ^node ^chip.a"; "pieces of a loop say nothing of levels")]
+    #[test_case("i", "" => "f32 ^"; "only pieces of a loop")]
+    #[test_case("node", "chip" => "f32 +chip"; "a level for both of its digits")]
+    #[test_case("", "chip.b" => "f32 ^node ^chip.a +chip.b"; "in the order of the levels")]
+    #[test_case("node chip.a chip.b", "" => "f32"; "nothing is left")]
+    fn the_right_marks(elsewhere: &str, partial: &str) -> String {
+        let digits = |s: &str| s.split_whitespace().map(|d| format!("{{}} f32 +{d}").parse::<Type>().unwrap().placement.partial().next().unwrap().clone()).collect::<Vec<_>>();
+        let placement = Placement::of(&digits("node chip.a chip.b"), &digits(elsewhere), &digits(partial));
+        let ty = Type { placement, .."{} f32".parse::<Type>().unwrap() };
+        ty.to_string().trim_start_matches("{} ").to_string()
     }
 
     /// In round 2 of the loop `i`.

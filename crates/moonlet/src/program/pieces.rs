@@ -3,13 +3,13 @@
 
 use crate::ops::Kind;
 use crate::system::Placed;
-use crate::types::{Body, Carry, Digit, FileAxis, Instr, Layer, MarkKind, Name, Operand, Type, ValueName};
+use crate::types::{Body, Carry, Digit, FileAxis, Instr, Layer, Name, Operand, Type, ValueName};
 use std::collections::{BTreeSet, HashMap};
 
 impl Type {
     /// Those it is split or partial over.
     fn digits(&self) -> impl Iterator<Item = &Digit> {
-        self.axes.iter().flat_map(|a| &a.split).chain(self.placement.marked(MarkKind::Partial))
+        self.axes.iter().flat_map(|a| &a.split).chain(self.placement.partial())
     }
 }
 

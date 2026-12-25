@@ -4,25 +4,25 @@ topology
   level pod = node × 2  ib bw=50
 
 program
-  chip:ld1: load x ← ext → x : {tok:8, hidden:4} f64 ^ @node:0
+  chip:ld1: load x ← ext → x : {tok:8, hidden:4} f64 ^chip @node:0
   chip:ld2: load c ← ext → c : {hidden:4} f64 ^
-  chip:lp1: loop l:2 carry h@l=x → r@1 : {tok:8, hidden:4} f64 ^ @node:0  after(chip:ld1, chip:ld2)
-    chip:ld1@l: load W@l ← ext → W@l : {hidden:4, ffn:6/chip} f64 ^node @node:0
-    chip:ld2@l: load V@l ← ext → V@l : {ffn:6/chip, hidden:4} f64 ^node @node:0
-    chip:e1@l: mul h@l[tok, hidden], c[hidden] → n@l : {tok:8, hidden:4} f64 ^ @node:0
-    chip:m1@l: matmul n@l[tok, hidden], W@l[hidden, ffn/chip] contract=hidden → u@l : {tok:8, ffn:6/chip} f64 ^node @node:0  after(chip:e1@l, chip:ld1@l)
-    chip:m2@l: matmul u@l[tok, ffn/chip], V@l[ffn/chip, hidden] contract=ffn → d@l.p : {tok:8, hidden:4} f64 ^node +chip @node:0  after(chip:m1@l, chip:ld2@l)
-    nvswitch:ar1@l: all_reduce d@l.p group=chip op=sum order=[0 1] → d@l : {tok:8, hidden:4} f64 ^ @node:0  after(chip:m2@l)
-    chip:e2@l: add h@l[tok, hidden], d@l[tok, hidden] → r@l : {tok:8, hidden:4} f64 ^ @node:0  after(nvswitch:ar1@l)
+  chip:lp1: loop l:2 carry h@l=x → r@1 : {tok:8, hidden:4} f64 ^chip @node:0  after(chip:ld1, chip:ld2)
+    chip:ld1@l: load W@l ← ext → W@l : {hidden:4, ffn:6/chip} f64 @node:0
+    chip:ld2@l: load V@l ← ext → V@l : {ffn:6/chip, hidden:4} f64 @node:0
+    chip:e1@l: mul h@l[tok, hidden], c[hidden] → n@l : {tok:8, hidden:4} f64 ^chip @node:0
+    chip:m1@l: matmul n@l[tok, hidden], W@l[hidden, ffn/chip] contract=hidden → u@l : {tok:8, ffn:6/chip} f64 @node:0  after(chip:e1@l, chip:ld1@l)
+    chip:m2@l: matmul u@l[tok, ffn/chip], V@l[ffn/chip, hidden] contract=ffn → d@l.p : {tok:8, hidden:4} f64 +chip @node:0  after(chip:m1@l, chip:ld2@l)
+    nvswitch:ar1@l: all_reduce d@l.p group=chip op=sum order=[0 1] → d@l : {tok:8, hidden:4} f64 ^chip @node:0  after(chip:m2@l)
+    chip:e2@l: add h@l[tok, hidden], d@l[tok, hidden] → r@l : {tok:8, hidden:4} f64 ^chip @node:0  after(nvswitch:ar1@l)
     yield r@l
-  ib:sd1@1: send r@1 group=node from=0 to=1 → r@1.to1 : {tok:8, hidden:4} f64 ^ @node:1  after(chip:lp1)
-  chip:lp2: loop l:2..3 carry h@l=r@1.to1 → y : {tok:8, hidden:4} f64 ^ @node:1  after(ib:sd1@1, chip:ld2)
-    chip:ld1@l: load W@l ← ext → W@l : {hidden:4, ffn:6/chip} f64 ^node @node:1
-    chip:ld2@l: load V@l ← ext → V@l : {ffn:6/chip, hidden:4} f64 ^node @node:1
-    chip:e1@l: mul h@l[tok, hidden], c[hidden] → n@l : {tok:8, hidden:4} f64 ^ @node:1
-    chip:m1@l: matmul n@l[tok, hidden], W@l[hidden, ffn/chip] contract=hidden → u@l : {tok:8, ffn:6/chip} f64 ^node @node:1  after(chip:e1@l, chip:ld1@l)
-    chip:m2@l: matmul u@l[tok, ffn/chip], V@l[ffn/chip, hidden] contract=ffn → d@l.p : {tok:8, hidden:4} f64 ^node +chip @node:1  after(chip:m1@l, chip:ld2@l)
-    nvswitch:ar1@l: all_reduce d@l.p group=chip op=sum order=[0 1] → d@l : {tok:8, hidden:4} f64 ^ @node:1  after(chip:m2@l)
-    chip:e2@l: add h@l[tok, hidden], d@l[tok, hidden] → r@l : {tok:8, hidden:4} f64 ^ @node:1  after(nvswitch:ar1@l)
+  ib:sd1@1: send r@1 group=node from=0 to=1 → r@1.to1 : {tok:8, hidden:4} f64 ^chip @node:1  after(chip:lp1)
+  chip:lp2: loop l:2..3 carry h@l=r@1.to1 → y : {tok:8, hidden:4} f64 ^chip @node:1  after(ib:sd1@1, chip:ld2)
+    chip:ld1@l: load W@l ← ext → W@l : {hidden:4, ffn:6/chip} f64 @node:1
+    chip:ld2@l: load V@l ← ext → V@l : {ffn:6/chip, hidden:4} f64 @node:1
+    chip:e1@l: mul h@l[tok, hidden], c[hidden] → n@l : {tok:8, hidden:4} f64 ^chip @node:1
+    chip:m1@l: matmul n@l[tok, hidden], W@l[hidden, ffn/chip] contract=hidden → u@l : {tok:8, ffn:6/chip} f64 @node:1  after(chip:e1@l, chip:ld1@l)
+    chip:m2@l: matmul u@l[tok, ffn/chip], V@l[ffn/chip, hidden] contract=ffn → d@l.p : {tok:8, hidden:4} f64 +chip @node:1  after(chip:m1@l, chip:ld2@l)
+    nvswitch:ar1@l: all_reduce d@l.p group=chip op=sum order=[0 1] → d@l : {tok:8, hidden:4} f64 ^chip @node:1  after(chip:m2@l)
+    chip:e2@l: add h@l[tok, hidden], d@l[tok, hidden] → r@l : {tok:8, hidden:4} f64 ^chip @node:1  after(nvswitch:ar1@l)
     yield r@l
   return y

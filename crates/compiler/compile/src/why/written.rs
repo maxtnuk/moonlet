@@ -86,10 +86,10 @@ mod tests {
 program
   chip:ld1: load x ← ext → x : {a:6} f32 ^
   chip:lp1: loop i:3 → y : {a:6} f32 ^  after(chip:ld1)
-    chip:e1: silu x[a/i] → p : {a:6/i} f32 ^chip
+    chip:e1: silu x[a/i] → p : {a:6/i} f32 ^
     yield p
   chip:lp2: loop i:3 → z : {a:6} f32 ^  after(chip:lp1)
-    chip:e1: silu y[a/i] → p : {a:6/i} f32 ^chip
+    chip:e1: silu y[a/i] → p : {a:6/i} f32 ^
     yield p
   return z
 ";

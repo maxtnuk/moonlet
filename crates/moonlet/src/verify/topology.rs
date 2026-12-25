@@ -6,7 +6,7 @@ use crate::ops::{Attr, Collective, Kind, Participants};
 use crate::system::Placed;
 use crate::topology::route::Net;
 use crate::topology::Topology;
-use crate::types::{Axis, BinaryName, Digit, Instr, MarkKind, Name, OperandAxis, ReduceGroup, Size};
+use crate::types::{Axis, BinaryName, Digit, Instr, Name, OperandAxis, ReduceGroup, Size};
 use crate::dtype::Elem;
 use crate::text::counted::counted;
 use crate::text::near::near;
@@ -16,7 +16,7 @@ fn devices_named(ins: &Instr) -> Vec<Digit> {
     let mut used: Vec<Digit> = vec![];
     for t in ins.outs().map(|o| &o.ty) {
         used.extend(t.owner.iter().map(|c| c.digit.clone()));
-        used.extend(t.placement.marked(MarkKind::Replicated).cloned());
+        used.extend(t.placement.copied().cloned());
     }
     for a in ins.op.attrs() {
         match a {
@@ -352,7 +352,7 @@ mod tests {
 
     #[test]
     fn an_axis_that_is_cut_where_it_is_read_must_divide() {
-        let sum = "{} f64 +chip  after(chip:ld1)";
+        let sum = "{} f64 ^node +chip  after(chip:ld1)";
         assert_eq!(rules(&format!("{X}{{tok:4}} f64 ^\n  chip:e1: sumsq x[tok/chip] over=tok → s : {sum}")), "RT4 LD3");
         assert_eq!(rules(&format!("{X}{{tok:3}} f64 ^\n  chip:e1: sumsq x[tok/chip] over=tok → s : {sum}")), "L2 RT4 LD3");
     }
@@ -394,12 +394,12 @@ mod tests {
     }
 
     /// The rules about how an axis is split over 3 · 0 chips and about the cells that share a scale.
-    #[test_case("{tok:24/chip.a} four(tok)" => ""; "whole groups")]
-    #[test_case("{tok:18/chip.a} four(tok)" => "DT3"; "parts of groups")]
-    #[test_case("{tok:8/chip.a} four(tok)" => "L2"; "pieces that differ, about which only L2 speaks")]
-    #[test_case("{tok:8/chip.b} four(tok)" => "L2"; "no pieces")]
-    #[test_case("{tok:..8} four(tok)" => "DT3"; "a size that is known later")]
-    #[test_case("{tok:..8} f64(tok)" => "DT2"; "every cell by itself")]
+    #[test_case("{tok:24/chip.a} four(tok) ^node ^chip.b" => ""; "whole groups")]
+    #[test_case("{tok:18/chip.a} four(tok) ^node ^chip.b" => "DT3"; "parts of groups")]
+    #[test_case("{tok:8/chip.a} four(tok) ^node ^chip.b" => "L2"; "pieces that differ, about which only L2 speaks")]
+    #[test_case("{tok:8/chip.b} four(tok) ^node ^chip.a" => "L2"; "no pieces")]
+    #[test_case("{tok:..8} four(tok) ^" => "DT3"; "a size that is known later")]
+    #[test_case("{tok:..8} f64(tok) ^" => "DT2"; "every cell by itself")]
     fn cells_that_share_a_scale(ty: &str) -> String {
         let mut known = Instructions::standard();
         known.dtypes_mut().add(Four).unwrap();
@@ -410,9 +410,9 @@ mod tests {
     }
 
     /// Nothing is divided by the count.
-    #[test_case("{tok:4/chip.a} f64"; "of a size")]
-    #[test_case("{tok:4▹6/chip.a} f64"; "of a padded size")]
-    #[test_case("{tok:..4▹×2/chip.a} f64"; "of a size that is known later")]
+    #[test_case("{tok:4/chip.a} f64 ^node ^chip.b"; "of a size")]
+    #[test_case("{tok:4▹6/chip.a} f64 ^node ^chip.b"; "of a padded size")]
+    #[test_case("{tok:..4▹×2/chip.a} f64 ^node ^chip.b"; "of a size that is known later")]
     fn a_digit_of_which_there_are_none(ty: &str) {
         let said = said(TOP, &format!("  split chip = chip.a:0 × chip.b:2\n{X}{ty}"));
         assert!(said.iter().any(|s| s.starts_with("L2 ")), "{said:?}");
@@ -421,7 +421,7 @@ mod tests {
     #[test]
     fn the_first_number_that_changes_says_which_link_sends() {
         let send = |link: &str| rules(&format!("{X}{{tok:4}} f64 @node:1 @chip:0\n  {link}:sd1: send x group=node·chip from=1·0 to=1·1 → y : {{tok:4}} f64 @node:1 @chip:1  after(chip:ld1)"));
-        assert_eq!([send("nvswitch"), send("ib")], ["N5 N5", "L5 N5 N5"]);
+        assert_eq!([send("nvswitch"), send("ib")], ["", "L5"]);
     }
 
     /// The devices of a group over an outer level are as far from each other as the inner levels are large.
@@ -429,7 +429,7 @@ mod tests {
     #[test_case("[{0 2}{1 3}]" => "ib links do not join the group {0 2} of node among themselves (on the devices 0 · 4): what it sends goes through other devices"; "not neighbours")]
     #[test_case("[{0 1}{2 9}]" => ""; "a number that is too large, about which L7 speaks")]
     fn a_stage_over_an_outer_level(sets: &str) -> String {
-        let lines = format!("{X}{{tok:4/node}} f64\n  chip:e1: sumsq x[tok/node] over=tok → s.p : {{}} f64 +node  after(chip:ld1)\n  ib:ar1: all_reduce s.p group=node{sets} op=sum order=[0 1] → s : {{}} f64 +node  after(chip:e1)");
+        let lines = format!("{X}{{tok:4/node}} f64\n  chip:e1: sumsq x[tok/node] over=tok → s.p : {{}} f64 +node ^chip  after(chip:ld1)\n  ib:ar1: all_reduce s.p group=node{sets} op=sum order=[0 1] → s : {{}} f64 +node ^chip  after(chip:e1)");
         said(TOP, &lines).iter().find_map(|s| s.strip_prefix("L10 ")).unwrap_or_default().to_string()
     }
 

@@ -208,9 +208,9 @@ fn rounds(n: usize) -> Result<usize, String> {
 }
 
 const IN_ROUNDS: &str = "  chip:ld1: load x ← ext → x : {tok:8, h:4} f32 ^
-  chip:lp1: loop i:2 ahead=1 → y : {tok:8, h:4} f32 ^, z.p : {h:4} f32 +chip  after(chip:ld1)
+  chip:lp1: loop i:2 ahead=1 → y : {tok:8, h:4} f32 ^, z.p : {h:4} f32 ^node +chip  after(chip:ld1)
     chip:e1: silu x[tok/(i·chip), h] → a : {tok:8/(i·chip), h:4} f32 ^node
-    nvswitch:ag1: all_gather a group=chip axis=tok order=[0 1] → b : {tok:8/i, h:4} f32 ^chip ^node  after(chip:e1)
+    nvswitch:ag1: all_gather a group=chip axis=tok order=[0 1] → b : {tok:8/i, h:4} f32 ^  after(chip:e1)
     chip:r1: sum a[tok/(i·chip), h] over=tok → c : {h:4} f32 +i +chip ^node  after(chip:e1)
     yield b, c
   nvswitch:ar1: all_reduce z.p group=chip op=sum order=[0 1] → z : {h:4} f32 ^  after(chip:lp1)

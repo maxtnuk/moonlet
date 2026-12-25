@@ -63,7 +63,7 @@ impl<'a> Linker<'a> {
         let op = Op::new("loop", vec![], vec![Attr::Rounds(rounds), Attr::Carry(carry)]).expect("loop is always there");
         let yields = t.returned.iter().map(|s| self.in_carry(*s, f).unwrap_or_else(|| self.read(self.inner(*s, f, Which::Round), run.group).0)).collect();
         let owner = self.ir.plan.owner(run.group);
-        let mut outs = outs.into_iter().map(|(name, ty)| Value { name, ty: Type { owner: owner.clone(), ..ty } });
+        let mut outs = outs.into_iter().map(|(name, ty)| Value { name, ty: self.ir.plan.on(ty, owner.clone()) });
         let out = outs.next().expect("something goes from layer to layer");
         let InstrRef { binary, id, .. } = self.loop_id(&run);
         Placed { binary, instr: Instr { id, op, out, more: outs.collect(), after, bodies: vec![Body { lines, yields }] } }

@@ -29,7 +29,7 @@ const REDUCED: &str = "  core:ld1: load x ← ext → x : {t:8, h:32/core} f32
   core:ld2: load W ← ext → W : {h:32/core, o:4} f32
   core:lp1: loop i:4 → y : {t:8, o:4} f32 ^  after(core:ld1, core:ld2)
     core:m1: matmul x[t/i, h/core], W[h/core, o] contract=h → p.i : {t:8/i, o:4} f32 +core
-    noc:ar1: all_reduce p.i group=core op=sum order=[0 1 2 3] → y.i : {t:8/i, o:4} f32 ^core  after(core:m1)
+    noc:ar1: all_reduce p.i group=core op=sum order=[0 1 2 3] → y.i : {t:8/i, o:4} f32 ^  after(core:m1)
     yield y.i
   return y
 ";
@@ -82,7 +82,7 @@ const PIECES_IN_LAYERS: &str = "  core:ld1: load x ← ext → x : {t:8} f32 ^
   core:lp1: loop l:2 carry h=x → y : {t:8} f32 ^  after(core:ld1)
     core:ld2@l: load w@l ← ext → w@l : {t:8} f32 ^
     core:lp2@l: loop i:4 → b@l : {t:8} f32 ^  after(core:ld2@l)
-      core:e1: mul h[t/i], w@l[t/i] → p : {t:8/i} f32 ^core
+      core:e1: mul h[t/i], w@l[t/i] → p : {t:8/i} f32 ^
       yield p
     yield b@l
   return y
@@ -91,10 +91,10 @@ const PIECES_IN_LAYERS: &str = "  core:ld1: load x ← ext → x : {t:8} f32 ^
 /// The other way round: every round reads two inputs, and only the piece of the round.
 const LAYERS_IN_PIECES: &str = "  core:ld1: load x ← ext → x : {t:8} f32 ^
   core:lp1: loop i:4 → y : {t:8} f32 ^  after(core:ld1)
-    core:e0: silu x[t/i] → s : {t:8/i} f32 ^core
-    core:lp2: loop l:2 carry h=s → b : {t:8/i} f32 ^core  after(core:e0)
+    core:e0: silu x[t/i] → s : {t:8/i} f32 ^
+    core:lp2: loop l:2 carry h=s → b : {t:8/i} f32 ^  after(core:e0)
       core:ld2@l: load w@l ← ext → w@l : {t:8} f32 ^
-      core:e1: mul h[t/i], w@l[t/i] → p : {t:8/i} f32 ^core  after(core:ld2@l)
+      core:e1: mul h[t/i], w@l[t/i] → p : {t:8/i} f32 ^  after(core:ld2@l)
       yield p
     yield b
   return y
@@ -113,7 +113,7 @@ const PADDED_ROUNDS: &str = "  core:ld1: load x ← ext → x : {t:5, h:4} f32 ^
   core:ld2: load W ← ext → W : {h:4, o:3} f32 ^
   core:pd1: pad x axis=t 5→8 → x.p : {t:5▹8, h:4} f32 ^  after(core:ld1)
   core:lp1: loop i:4 → y.p : {t:5▹8, o:3} f32 ^  after(core:ld2, core:pd1)
-    core:m1: matmul x.p[t/i, h], W[h, o] contract=h → y.i : {t:5▹8/i, o:3} f32 ^core
+    core:m1: matmul x.p[t/i, h], W[h, o] contract=h → y.i : {t:5▹8/i, o:3} f32 ^
     yield y.i
   core:tr1: trim y.p axis=t → y : {t:5, o:3} f32 ^  after(core:lp1)
   return y
@@ -123,8 +123,8 @@ const PADDED_ROUNDS: &str = "  core:ld1: load x ← ext → x : {t:5, h:4} f32 ^
 const PADDED_IN_ROUNDS: &str = "  core:ld1: load x ← ext → x : {t:5, h:4} f32 ^
   core:ld2: load W ← ext → W : {h:4, o:3} f32 ^
   core:lp1: loop i:3 → y.p : {t:5▹6, o:3} f32 ^  after(core:ld1, core:ld2)
-    core:pd1: pad x axis=t 5→6 → x.i : {t:5▹6/i, h:4} f32 ^core
-    core:m1: matmul x.i[t/i, h], W[h, o] contract=h → y.i : {t:5▹6/i, o:3} f32 ^core  after(core:pd1)
+    core:pd1: pad x axis=t 5→6 → x.i : {t:5▹6/i, h:4} f32 ^
+    core:m1: matmul x.i[t/i, h], W[h, o] contract=h → y.i : {t:5▹6/i, o:3} f32 ^  after(core:pd1)
     yield y.i
   core:tr1: trim y.p axis=t → y : {t:5, o:3} f32 ^  after(core:lp1)
   return y
@@ -172,7 +172,7 @@ fn a_sum_is_rounded_after_every_round(lines: &str, want: f64) {
 }
 
 const ROUNDED: &str = "  core:lp1: loop i:3 → y : {} f32 ^  after(core:ld1, core:ld2)
-    core:m1: matmul x[a/i], w[a/i] contract=a → p : {} f32 ^core +i
+    core:m1: matmul x[a/i], w[a/i] contract=a → p : {} f32 ^ +i
     yield p
 ";
 
@@ -195,7 +195,7 @@ fn the_pieces_have_the_same_bits(name: &str, whole: &str, rounds: &str) {
 fn the_tolerance_knows_the_types_in_a_loop() {
     let lines = |loops: &str| format!("  core:ld1: load x ← ext → x : {{t:8}} f32 ^\n{loops}  return y\n");
     let whole = lines("  core:c1: convert x[t] → b : {t:8} bf16 ^  after(core:ld1)\n  core:c2: convert b[t] → y : {t:8} f32 ^  after(core:c1)\n");
-    let rounds = lines("  core:lp1: loop i:4 → y : {t:8} f32 ^  after(core:ld1)\n    core:c1: convert x[t/i] → b : {t:8/i} bf16 ^core\n    core:c2: convert b[t/i] → p : {t:8/i} f32 ^core  after(core:c1)\n    yield p\n");
+    let rounds = lines("  core:lp1: loop i:4 → y : {t:8} f32 ^  after(core:ld1)\n    core:c1: convert x[t/i] → b : {t:8/i} bf16 ^\n    core:c2: convert b[t/i] → p : {t:8/i} f32 ^  after(core:c1)\n    yield p\n");
     let tolerance = |name: &str, a: &str, b: &str| compared(name, a, b, &["--random", "1"]).split_once("\"tolerance\": ").unwrap().1.split(',').next().unwrap().to_string();
     assert_eq!(tolerance("types", &rounds, &rounds), tolerance("types whole", &whole, &whole));
 }
@@ -236,7 +236,7 @@ fn a_state_from_round_to_round() {
     let lines = "  core:ld1: load x ← ext → x : {t:8, h:4} f64 ^
   core:ld2: load h0 ← ext → h0 : {h:4} f64 ^
   core:lp1: loop i:8 carry s=h0 → s8 : {h:4} f64 ^, y : {t:8, h:4} f64 ^  after(core:ld1, core:ld2)
-    core:e1: mul x[t/i, h], s[h] → y.i : {t:8/i, h:4} f64 ^core
+    core:e1: mul x[t/i, h], s[h] → y.i : {t:8/i, h:4} f64 ^
     core:e2: silu s[h] → s.n : {h:4} f64 ^
     yield s.n, y.i
   core:e3: mul y[t, h], s8[h] → z : {t:8, h:4} f64 ^  after(core:lp1)
@@ -309,7 +309,7 @@ fn no_source_for_a_loop() {
 fn an_unknown_instruction_in_a_loop() {
     let lines = "  core:ld1: load x ← ext → x : {t:8} f32 ^
   core:lp1: loop i:4 → y : {t:8} f32 ^  after(core:ld1)
-    core:h1: hop x[t/i] → p : {t:8/i} f32 ^core
+    core:h1: hop x[t/i] → p : {t:8/i} f32 ^
     yield p
   return y
 ";
@@ -332,7 +332,7 @@ fn a_mistake_in_one_round() {
     let lines = "  core:ld1: load E ← ext → E : {row:3, h:2} f32 ^
   core:ld2: load n ← ext → n : {t:4} i32 ^
   core:lp1: loop i:4 → y : {t:4, h:2} f32 ^  after(core:ld1, core:ld2)
-    core:e1: lookup E[row, h], n[t/i] axis=row → p : {t:4/i, h:2} f32 ^core
+    core:e1: lookup E[row, h], n[t/i] axis=row → p : {t:4/i, h:2} f32 ^
     yield p
   return y
 ";

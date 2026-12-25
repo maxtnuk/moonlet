@@ -7,6 +7,6 @@ program
   chip:ld1: load x ← ext → x : {tok:8, hidden:4} f64 ^
   chip:ld2: load W ← ext → W : {hidden:4, ffn:16/(chip·node)} f64
   chip:m1: matmul x[tok, hidden], W[hidden, ffn/(chip·node)] contract=hidden → y.s : {tok:8, ffn:16/(chip·node)} f64  after(chip:ld1, chip:ld2)
-  ib:ag1: all_gather y.s group=node axis=ffn order=[0 1] → y.c1 : {tok:8, ffn:16/chip} f64  after(chip:m1)
+  ib:ag1: all_gather y.s group=node axis=ffn order=[0 1] → y.c1 : {tok:8, ffn:16/chip} f64 ^node  after(chip:m1)
   nvswitch:ag2: all_gather y.c1 group=chip axis=ffn order=[0 1 2 3] → y : {tok:8, ffn:16} f64 ^  after(ib:ag1)
   return y

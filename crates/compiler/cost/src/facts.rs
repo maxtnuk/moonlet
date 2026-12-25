@@ -328,8 +328,8 @@ mod tests {
     #[test_case("t, h", "t:6, h:4" => 6 * 4 * 5 * 8; "the shared axis behind")]
     #[test_case("h, t", "h:4, t:6" => 0; "in front")]
     fn a_product_in_another_order(axes: &str, sizes: &str) -> u64 {
-        let y = format!("{{{sizes}, u:5}} f64");
-        let text = format!("  chip:ld1: load a ← ext → a : {{{sizes}, z:2}} f64\n  chip:ld2: load b ← ext → b : {{u:5, h:4, z:2}} f64\n  chip:m1: matmul a[{axes}, z], b[u, h, z] contract=z → y : {y}  after(chip:ld1, chip:ld2)\n  chip:e1: silu y[{axes}, u] → s : {y}  after(chip:m1)");
+        let y = format!("{{{sizes}, u:5}} f64 ^");
+        let text = format!("  chip:ld1: load a ← ext → a : {{{sizes}, z:2}} f64 ^\n  chip:ld2: load b ← ext → b : {{u:5, h:4, z:2}} f64 ^\n  chip:m1: matmul a[{axes}, z], b[u, h, z] contract=z → y : {y}  after(chip:ld1, chip:ld2)\n  chip:e1: silu y[{axes}, u] → s : {y}  after(chip:m1)");
         let Work::Compute(c) = last_work("  level node = chip × 1  pcie bw=64\n", &text) else { panic!("{text}") };
         c.bytes_permuted
     }
@@ -378,7 +378,7 @@ mod tests {
     /// Up from chip 1, and down to the two others, in both nodes.
     #[test]
     fn a_broadcast_only_leaves_its_root() {
-        let c = last(NODES, "  chip:ld1: load x ← ext → x : {t:4} f64 @chip:1\n  nvswitch:b1: broadcast x group=chip root=1 → y : {t:4} f64 ^  after(chip:ld1)");
+        let c = last(NODES, "  chip:ld1: load x ← ext → x : {t:4} f64 ^node @chip:1\n  nvswitch:b1: broadcast x group=chip root=1 → y : {t:4} f64 ^  after(chip:ld1)");
         assert_eq!((c.groups, c.group_size, links(&c)), (2, 3, vec![("nvswitch", 1, 6)]));
     }
 
@@ -459,7 +459,7 @@ mod tests {
         }
         last(
             &format!("  level node = chip × 4  pcie bw=64\n  level pod = node × 2  ib bw=50\n{edges}"),
-            "  chip:ld1: load x ← ext → x : {t:8/chip} f64\n  nvlink:ag1: all_gather x group=chip axis=t order=[0 1 2 3] → y : {t:8} f64 ^  after(chip:ld1)",
+            "  chip:ld1: load x ← ext → x : {t:8/chip} f64 ^node\n  nvlink:ag1: all_gather x group=chip axis=t order=[0 1 2 3] → y : {t:8} f64 ^  after(chip:ld1)",
         )
         .shape
     }
@@ -470,7 +470,7 @@ mod tests {
         let edges = "  edge chip[0, 0] — chip[0, 1]  nvlink bw=300\n  edge chip[0, 1] — chip[0, 2]  nvlink bw=300\n  edge chip[0, 2] — chip[0, 3]  nvlink bw=300\n  edge chip[0, 3] — chip[0, 0]  nvlink bw=300\n  edge chip[0, c] — chip[1, c]  nvlink bw=900\n  edge chip[1, 0] — chip[1, 1]  nvlink bw=900\n";
         let c = last(
             &format!("  level node = chip × 4  pcie bw=64\n  level pod = node × 2  ib bw=50\n{edges}"),
-            "  chip:ld1: load x ← ext → x : {t:8/chip} f64 @node:0\n  nvlink:ag1: all_gather x group=chip axis=t order=[0 1 2 3] → y : {t:8} f64 ^ @node:0  after(chip:ld1)",
+            "  chip:ld1: load x ← ext → x : {t:8/chip} f64 @node:0\n  nvlink:ag1: all_gather x group=chip axis=t order=[0 1 2 3] → y : {t:8} f64 ^chip @node:0  after(chip:ld1)",
         );
         assert_eq!(c.shape, None, "{c:?}");
     }
@@ -500,7 +500,7 @@ mod tests {
     /// Every chip of node 1 sends to the one with the same number in node 0. They share the links between the switches.
     #[test]
     fn a_send_goes_back_too() {
-        let c = last(NODES, "  chip:ld1: load x ← ext → x : {t:4} f64 @node:1\n  ib:sd1: send x group=node from=1 to=0 → y : {t:4} f64 @node:0  after(chip:ld1)");
+        let c = last(NODES, "  chip:ld1: load x ← ext → x : {t:4} f64 ^chip @node:1\n  ib:sd1: send x group=node from=1 to=0 → y : {t:4} f64 ^chip @node:0  after(chip:ld1)");
         assert_eq!((c.groups, c.group_size, links(&c)), (3, 2, vec![("ib", 3, 2), ("nvswitch", 1, 6)]));
     }
 }

@@ -579,12 +579,12 @@ mod tests {
     }
 
     /// Who needs all of `tok` in the rounds of a loop, which is line 3.
-    #[test_case("chip:lp1: loop i:2 → y : {tok:8, h:4} f64 ^", ", chip:ld2", &["chip:e1: add g[tok/i, h], w[tok/i, h] → p : {tok:8/i, h:4} f64 ^chip"], "p" => vec!["Returned(y)"]; "both can be read in pieces of pieces")]
+    #[test_case("chip:lp1: loop i:2 → y : {tok:8, h:4} f64 ^", ", chip:ld2", &["chip:e1: add g[tok/i, h], w[tok/i, h] → p : {tok:8/i, h:4} f64 ^"], "p" => vec!["Returned(y)"]; "both can be read in pieces of pieces")]
     #[test_case("chip:lp1: loop i:2 → y : {tok:8/chip, h:4} f64", "", &["chip:e1: silu g[tok/(chip·i), h] → p : {tok:8/(chip·i), h:4} f64"], "p" => vec!["OwnPiece(4)"]; "a piece of the piece that it had")]
     #[test_case("chip:lp1: loop i:2 → y : {h:4} f64 +chip", "", &["chip:e1: warp g[tok/(i·chip), h] a=h b=tok → p : {h:4} f64 +chip +i"], "p" => vec!["OtherPiece(4, tok/(i·chip))", "Returned(g)"]; "a piece of the piece of a round")]
-    #[test_case("chip:lp1: loop i:2 → y : {h:4} f64 ^", "", &["chip:e1: warp g[tok/i, h] a=h b=tok → p : {h:4} f64 +i"], "p" => vec!["Sums(4, Name(\"tok\"))"]; "a sum over the rounds")]
-    #[test_case("chip:lp1: loop i:2 → y : {tok:8▹10, h:4} f64 ^", "", &["chip:pd1: pad g axis=tok 8→10 → p : {tok:8▹10/i, h:4} f64 ^chip"], "p" => vec!["Whole(4, Name(\"tok\"))"]; "padding in rounds")]
-    #[test_case("chip:lp1: loop i:2 → y : {tok:8, h:4▹6} f64 ^", "", &["chip:pd1: pad g axis=h 4→6 → p : {tok:8, h:4▹6/i} f64 ^chip", "chip:e1: silu p[tok, h/i] → q : {tok:8, h:4▹6/i} f64 ^chip  after(chip:pd1)"], "q" => vec!["Returned(y)"]; "padding of another axis in rounds")]
+    #[test_case("chip:lp1: loop i:2 → y : {h:4} f64 ^", "", &["chip:e1: warp g[tok/i, h] a=h b=tok → p : {h:4} f64 ^ +i"], "p" => vec!["Sums(4, Name(\"tok\"))"]; "a sum over the rounds")]
+    #[test_case("chip:lp1: loop i:2 → y : {tok:8▹10, h:4} f64 ^", "", &["chip:pd1: pad g axis=tok 8→10 → p : {tok:8▹10/i, h:4} f64 ^"], "p" => vec!["Whole(4, Name(\"tok\"))"]; "padding in rounds")]
+    #[test_case("chip:lp1: loop i:2 → y : {tok:8, h:4▹6} f64 ^", "", &["chip:pd1: pad g axis=h 4→6 → p : {tok:8, h:4▹6/i} f64 ^", "chip:e1: silu p[tok, h/i] → q : {tok:8, h:4▹6/i} f64 ^  after(chip:pd1)"], "q" => vec!["Returned(y)"]; "padding of another axis in rounds")]
     #[test_case("chip:lp1: loop l:2 carry s=g → y : {tok:8, h:4} f64 ^", "", &["chip:e1: silu s[tok, h] → p : {tok:8, h:4} f64 ^"], "p" => vec!["Returned(y)"]; "carried from the first round to the last")]
     #[test_case("chip:lp1: loop l:2 carry s=g → y : {tok:8, h:4} f64 ^", ", chip:ld2", &["chip:e1: silu w[tok, h] → p : {tok:8, h:4} f64 ^"], "p" => vec!["Carries(3, s, yields p)"]; "what comes back is whole")]
     #[test_case("chip:lp1: loop l:2 carry s=w → y : {tok:8, h:4} f64 ^", ", chip:ld2", &["chip:e1: add s[tok, h], g[tok, h] → p : {tok:8, h:4} f64 ^"], "p" => vec!["Carries(3, s, begins with w)", "Returned(y)"]; "what it begins with is whole")]
@@ -599,7 +599,7 @@ mod tests {
     /// Two loops have the same names in them. The first one gathers in every round, which the loop could not do afterwards.
     #[test]
     fn a_line_in_a_loop() {
-        let body = |cut: &str| format!("    chip:e1: silu x[{cut}, h] → p : {{tok:8/{}, h:4}} f64\n    nvswitch:ag1: all_gather p group=chip axis=tok order=[0 1] → q : {{tok:8/i, h:4}} f64 ^chip  after(chip:e1)\n    yield q\n", &cut[4..]);
+        let body = |cut: &str| format!("    chip:e1: silu x[{cut}, h] → p : {{tok:8/{}, h:4}} f64\n    nvswitch:ag1: all_gather p group=chip axis=tok order=[0 1] → q : {{tok:8/i, h:4}} f64 ^  after(chip:e1)\n    yield q\n", &cut[4..]);
         let (made, needed) = asked(&format!("  chip:ld1: load x ← ext → x : {{tok:8, h:4}} f64 ^\n  chip:lp1: loop i:2 → y : {{tok:8, h:4}} f64 ^  after(chip:ld1)\n{0}  chip:lp2: loop i:2 → z : {{tok:8, h:4}} f64 ^  after(chip:lp1)\n{1}  return z\n", body("tok/(i·chip)"), body("tok/(i·chip)").replace("silu x", "silu y")));
         let tok = Name::new("tok").unwrap();
         assert_eq!(made.starts, [(2, Start::Cuts(tok.clone(), "x".parse().unwrap()))]);

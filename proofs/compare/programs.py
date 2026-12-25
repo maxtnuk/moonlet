@@ -382,7 +382,9 @@ class Program:
             outs = []
             for k, (v, axes, plus) in enumerate(l.outs):
                 elem[v] = (l.define and l.define.results[k][1]) or (elem[l.args[0][0]] if l.args else "f64")
-                marks = "".join(f" +{d}" for d in plus) or " ^" * (not any(ds for _, ds in axes))
+                placed = {d for _, ds in axes for d in ds} | set(plus)
+                same = "".join(f" ^{d}" for d in self.count if d not in placed) if placed else " ^"
+                marks = "".join(f" +{d}" for d in plus) + same  # a change can put a digit twice into `plus`
                 outs.append(f"{v} : {{{self.show(axes, True)}}} {elem[v]}{marks}")
                 made[v] = ref
             rows.append(

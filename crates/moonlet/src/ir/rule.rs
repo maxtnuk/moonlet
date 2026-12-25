@@ -7,7 +7,7 @@ use std::fmt;
 pub enum Rule {
     // 3.1 names, dependencies, marks
     F1, F2, F3, F4, F5, F6, F7, F8,
-    N1, N2, N3, N4, N5,
+    N1, N2, N3,
     // 3.2 operands
     O1, O2, O3, O4,
     // 3.3 compute instructions

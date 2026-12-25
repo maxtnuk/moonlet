@@ -501,8 +501,8 @@ aten::mv(self=%0, vec=%1) -> %2:float32[6]&2 @ f.py:1\n{run}finished\n", 2 * r);
     #[test_case("f32", "f64", "div c[t], w[t]", "div(self=%0, other=%1, rounding_mode=none)" => "matches"; "a quotient in f64")]
     #[test_case("f32", "f64", "div c[t], w[t]", "mul(self=%0, other=%1)" => "different"; "another operation")]
     fn a_type_that_pytorch_makes_larger(small: &str, large: &str, line: &str, run: &str) -> String {
-        let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:6}} {small}\n  chip:ld2: load w ← ext → w : {{t:6}} {large}\n  \
-            chip:e1: convert x[t] → c : {{t:6}} {large}  after(chip:ld1)\n  chip:e2: {line} → y : {{t:6}} {large}  after(chip:e1, chip:ld2)\n  return y\n");
+        let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:6}} {small} ^\n  chip:ld2: load w ← ext → w : {{t:6}} {large} ^\n  \
+            chip:e1: convert x[t] → c : {{t:6}} {large} ^  after(chip:ld1)\n  chip:e2: {line} → y : {{t:6}} {large} ^  after(chip:e1, chip:ld2)\n  return y\n");
         let long = |t: &str| t.replace("bf", "bfloat").replacen('f', "float", usize::from(!t.starts_with('b')));
         let log = format!("moonlet log 1\nrank 0 of 1\ninput x %0:{}[6]&0\ninput w %1:{}[6]&1\naten::{run} -> %2:{}[6]&2 @ f.py:1\nresult %2 @ f.py:2\nfinished\n", long(small), long(large), long(large));
         said(&system, &[("rank0.log".into(), log)]).split(':').next().unwrap().into()
@@ -511,7 +511,7 @@ aten::mv(self=%0, vec=%1) -> %2:float32[6]&2 @ f.py:1\n{run}finished\n", 2 * r);
     /// A run can count the rows of a table from the end, and has the same rows.
     #[test_case("", "add(self=%0, other=-8, alpha=1)" => "unclear: the result is not y: offset by=-8.0 of ids, which the plan does not compute (f.py:1)"; "a number")]
     #[test_case("", "add(self=%0, other=%0, alpha=1)" => "other rows"; "numbers of the run")]
-    #[test_case("  chip:e2: offset ids[tok] by=1 → next : {tok:3} i64  after(chip:ld1)\n", "add(self=%0, other=-7, alpha=1)"
+    #[test_case("  chip:e2: offset ids[tok] by=1 → next : {tok:3} i64 ^  after(chip:ld1)\n", "add(self=%0, other=-7, alpha=1)"
         => "unclear: the result is not y: offset of ids by=-7.0, and by=1.0 in the plan (f.py:1)"; "another number than in the system")]
     fn numbers_of_rows(line: &str, op: &str) -> String {
         let said = rows_and("i64", line, &format!("input ids %0:int64[3]&0\ninput t %1:float32[8,4]&1\naten::{op} -> %2:int64[3]&2 @ f.py:1\n\
@@ -563,8 +563,8 @@ begin 0 c10d::allreduce_(tensors=[%4]) group 0 [0,1] reduce sum @ f.py:4\naten::
 
     fn rows_and(system: &str, line: &str, run: &str) -> String {
         let text = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram
-  chip:ld1: load ids ← ext → ids : {{tok:3}} {system}\n  chip:ld2: load t ← ext → t : {{v:8, h:4}} f32
-  chip:e1: lookup t[v, h], ids[tok] axis=v → y : {{tok:3, h:4}} f32  after(chip:ld1, chip:ld2)\n{line}  return y\n");
+  chip:ld1: load ids ← ext → ids : {{tok:3}} {system} ^\n  chip:ld2: load t ← ext → t : {{v:8, h:4}} f32 ^
+  chip:e1: lookup t[v, h], ids[tok] axis=v → y : {{tok:3, h:4}} f32 ^  after(chip:ld1, chip:ld2)\n{line}  return y\n");
         let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\n{run}finished\n");
         said(&text, &[("r".into(), log)])
     }
@@ -585,8 +585,8 @@ aten::embedding(weight=%1, indices=%2) -> %3:float32[3,4]&3 @ f.py:2\nresult %3 
     #[test_case("argmin(self=%0, dim=1, keepdim=false) -> %9:int64[2]&9" => "different"; "the smallest one")]
     #[test_case("argmax(self=%1, dim=0, keepdim=false) -> %9:int64[2]&9" => "different"; "along another dimension")]
     fn where_the_largest_is(line: &str) -> &'static str {
-        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:2, h:2} f32\n  chip:e1: topk x[t, h] over=h k=best:2 → v : {t:2, best:2} f32, id : {t:2, best:2} i32  after(chip:ld1)
-  chip:e2: select id[t, best] axis=best index=0 → a : {t:2} i32  after(chip:e1)\n  chip:e3: convert a[t] → y : {t:2} i64  after(chip:e2)\n  return y\n";
+        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:2, h:2} f32 ^\n  chip:e1: topk x[t, h] over=h k=best:2 → v : {t:2, best:2} f32 ^, id : {t:2, best:2} i32 ^  after(chip:ld1)
+  chip:e2: select id[t, best] axis=best index=0 → a : {t:2} i32 ^  after(chip:e1)\n  chip:e3: convert a[t] → y : {t:2} i64 ^  after(chip:e2)\n  return y\n";
         let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[2,2]&0 at [0,0]\naten::view(self=%0, size=[2, 2]) -> %1:float32[2,2]&0 @ f.py:1\naten::{line} @ f.py:2\nresult %9 @ f.py:3\nfinished\n");
         match crate::follow(&moonlet::System::parse("s", system).unwrap(), &[("r".into(), log)], &moonlet::ops::known()).unwrap() {
             crate::Answer::Matches(_) | crate::Answer::MatchesIf(..) => "matches",

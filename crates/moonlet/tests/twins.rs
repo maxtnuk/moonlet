@@ -99,6 +99,15 @@ impl Random {
     }
 }
 
+/// With `^` for each level that it does not name.
+fn placed(ty: &str) -> String {
+    if ty.contains('^') {
+        return ty.to_string();
+    }
+    let free: Vec<_> = ["node", "chip"].into_iter().filter(|d| !ty.contains(&format!("/{d}")) && !ty.contains(&format!("+{d}"))).collect();
+    if free.len() == 2 { format!("{ty} ^") } else { free.iter().fold(ty.to_string(), |t, d| format!("{t} ^{d}")) }
+}
+
 /// Programs of three loads and one line for each instruction, most with mistakes. The type of a result is the one that the
 /// verifier asks for, or any.
 #[test]
@@ -106,12 +115,13 @@ fn programs_made_at_random_are_judged_the_same() {
     let mut known = Instructions::standard();
     known.dtypes_mut().add(Odd).unwrap();
     let (mut reasons, mut right, mut wrong) = (BTreeSet::<Differs>::new(), BTreeSet::new(), BTreeSet::new());
+    let mut pasted = 0;
     for seed in 0..400 {
         let mut r = Random(seed);
         let mut text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n".to_string();
         let values: Vec<_> = (0..3).map(|_| r.value()).collect();
         for (k, (ty, _)) in values.iter().enumerate() {
-            text += &format!("  chip:ld{k}: load x{k} ← ext → x{k} : {ty}\n");
+            text += &format!("  chip:ld{k}: load x{k} ← ext → x{k} : {}\n", placed(ty));
         }
         let loads = text.clone();
         for (k, name) in names().enumerate() {
@@ -133,16 +143,22 @@ fn programs_made_at_random_are_judged_the_same() {
             };
             // the second result is like the first one, with whole numbers
             let more = |ty: &str| if name == "topk" { format!(", n{k} : {}", ["f64", "f32", "odd"].iter().fold(ty.to_string(), |t, e| t.replace(&format!("}} {e}"), "} i32"))) } else { String::new() };
-            let line = |ty: &str| format!("  chip:e{k}: {name} {operands}{attrs} → y{k} : {ty}{}  after(chip:ld0, chip:ld1, chip:ld2)\n", more(ty));
+            let line = |ty: &str| format!("  chip:e{k}: {name} {operands}{attrs} → y{k} : {}{}  after(chip:ld0, chip:ld1, chip:ld2)\n", placed(ty), more(&placed(ty)));
             // OP2 says what the result must be
             let mut ty = r.value().0;
             if r.below(4) != 0 {
                 let file = SystemFile::parse_with("t", &format!("{loads}{}  return y{k}\n", line(&ty)), &known).unwrap_or_else(|e| panic!("{e}"));
                 let found = file.verify().unwrap().violations;
+                for ty in found.iter().filter_map(|f| f.help.as_deref()?.strip_prefix(&format!("write y{k} : "))) {
+                    let again = SystemFile::parse_with("t", &format!("{loads}{}  return y{k}\n", line(ty)), &known).unwrap_or_else(|e| panic!("{e}"));
+                    let marks = again.verify().unwrap().violations.into_iter().find(|f| f.rule == Rule::N1 && f.at.as_ref().is_some_and(|a| a.id.to_string() == format!("e{k}")) && !f.detail.contains(" is read cut as "));
+                    assert!(marks.is_none(), "the help is refused: {}", marks.unwrap());
+                    pasted += 1;
+                }
                 let here = |f: &&SystemFinding| f.at.as_ref().is_some_and(|a| a.id.to_string() == format!("e{k}")) && f.rule != Rule::DT5 && !f.detail.contains(&format!(" for n{k},"));
                 if let Some((_, want)) = found.iter().filter(here).find_map(|f| f.detail.split_once(" of these inputs gives ")) {
                     ty = want.split_once(", but the line says").unwrap().0.split(" for ").next().unwrap().to_string();
-                    // without an element type if any will do
+                    // if there is no type to write, any element type will do
                     let end = ty.rfind('}').unwrap() + 1;
                     if ty[end..].is_empty() || ty[end..].starts_with(" +") {
                         ty.insert_str(end, " f32");
@@ -160,6 +176,7 @@ fn programs_made_at_random_are_judged_the_same() {
         reasons.extend(same_judgement(&text, &known));
     }
     // or the test says little
+    assert!(pasted > 500, "{pasted}");
     assert_eq!((&right, &wrong), (&names().collect(), &names().collect()));
     assert_eq!(reasons, ALL.into_iter().collect(), "a difference that does not occur");
 }

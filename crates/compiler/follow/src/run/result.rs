@@ -162,7 +162,7 @@ mod tests {
     #[test_case("bf16", "bfloat16", "f32" => "unclear"; "a type that has all numbers of the other one")]
     #[test_case("f32", "float32", "bf16" => "different"; "a type that rounds them")]
     fn a_result_of_another_type(from: &str, dtype: &str, to: &str) -> &'static str {
-        let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{tok:4}} {from}\n  chip:e1: convert x[tok] → y : {{tok:4}} {to}  after(chip:ld1)\n  return y\n");
+        let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{tok:4}} {from} ^\n  chip:e1: convert x[tok] → y : {{tok:4}} {to} ^  after(chip:ld1)\n  return y\n");
         let log = format!("moonlet log 1\nrank 0 of 1\ninput x %0:{dtype}[4]&0\nresult %0 @ f.py:1\nfinished\n");
         match follow(&moonlet::System::parse("f", &system).unwrap(), &[("0".into(), log)], &moonlet::ops::known()).unwrap() {
             Answer::Matches(_) | Answer::MatchesIf(..) => "matches",

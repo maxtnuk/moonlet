@@ -114,8 +114,8 @@ $ moonlet compile mlp --topo one-node --place in-pieces --loops -o - 2> /dev/nul
     chip:m1: matmul x[tok/i, hidden], p_up[hidden, ffn/chip] contract=hidden → up : {tok:8/i, ffn:16/chip} f32
     chip:e1: silu up[tok/i, ffn/chip] → silu : {tok:8/i, ffn:16/chip} f32  after(chip:m1)
     chip:m2: matmul silu[tok/i, ffn/chip], p_down[ffn/chip, hidden] contract=ffn → down.p : {tok:8/i, hidden:6} f32 +chip  after(chip:e1)
-    nvswitch:ar1: all_reduce down.p group=chip op=sum order=[0 1] → down : {tok:8/i, hidden:6} f32 ^chip  after(chip:m2)
-    chip:e2: add x[tok/i, hidden], down[tok/i, hidden] → mlp.i : {tok:8/i, hidden:6} f32 ^chip  after(nvswitch:ar1)
+    nvswitch:ar1: all_reduce down.p group=chip op=sum order=[0 1] → down : {tok:8/i, hidden:6} f32 ^  after(chip:m2)
+    chip:e2: add x[tok/i, hidden], down[tok/i, hidden] → mlp.i : {tok:8/i, hidden:6} f32 ^  after(nvswitch:ar1)
     yield mlp.i
   return mlp
 ```

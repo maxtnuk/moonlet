@@ -175,7 +175,7 @@ mod tests {
 
     /// `x` is `{a, b, c}` with these sizes on a device.
     fn fits(sizes: [usize; 3], shape: &[usize], start: Option<&[usize]>, axes: Option<&str>) -> Result<Order, String> {
-        let text = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{a:{}, b:{}, c:{}}} f32\n  return x\n", sizes[0], sizes[1], sizes[2]);
+        let text = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{a:{}, b:{}, c:{}}} f32 ^\n  return x\n", sizes[0], sizes[1], sizes[2]);
         let system = moonlet::System::parse("f", &text).unwrap();
         let axes: Option<Vec<Joined>> = axes.map(|a| a.split(',').map(joined).collect());
         Said { shape, start, whole: None, axes: axes.as_deref() }.order(&system.program.instrs[0].instr.out.ty, &sizes).map_err(|e| e.to_string())

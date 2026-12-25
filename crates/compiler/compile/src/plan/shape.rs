@@ -1,7 +1,7 @@
 use crate::plan::{Division, Plan};
 use crate::plan::table::{AxisId, DigitId, LevelId};
 use moonlet::verify::{State, Stored};
-use moonlet::{dtype::Elem, Axis, Mark, MarkKind, Name, Operand, OperandAxis, Placement as Tail, Size, Type, ValueName};
+use moonlet::{dtype::Elem, Axis, Coord, Digit, Mark, MarkKind, Name, Operand, OperandAxis, Placement as Tail, Size, Type, ValueName};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Shape {
@@ -61,15 +61,26 @@ impl Plan {
             let a = &self.axes[x.axis];
             Axis { name: a.name.clone(), size: a.size_with(x.padded), split: self.names(&x.digits) }
         };
-        let split: Vec<DigitId> = s.axes.iter().flat_map(|x| x.digits.iter().copied()).collect();
-        let placement = if split.is_empty() && s.partial.is_empty() {
-            Tail::Full
-        } else {
-            let kind = |d: &DigitId| if s.partial.contains(d) { MarkKind::Partial } else { MarkKind::Replicated };
-            let marks = self.digits.ids().filter(|d| !split.contains(d));
-            Tail::Marks(marks.map(|d| Mark { kind: kind(&d), digit: self.names(&[d]).remove(0) }).collect())
-        };
-        Type { axes: s.axes.iter().map(axis).collect(), elem: s.elem.clone(), placement, owner: vec![], memory: None }
+        self.on(Type { axes: s.axes.iter().map(axis).collect(), elem: s.elem.clone(), placement: self.partial(&s.partial), owner: vec![], memory: None }, vec![])
+    }
+
+    /// Without the marks of the other digits, which [`Plan::on`] adds.
+    fn partial(&self, over: &[DigitId]) -> Tail {
+        Tail::Marks(self.names(over).into_iter().map(|digit| Mark { kind: MarkKind::Partial, digit }).collect())
+    }
+
+    /// A level of one device has no digit in the plan, but every type says something of it (N1).
+    fn digits_of(&self, l: LevelId) -> Vec<Digit> {
+        let parts: Vec<DigitId> = self.digits.ids().filter(|d| self.digits[*d].level == l).collect();
+        if parts.is_empty() { vec![Digit { level: self.levels[l].name.clone(), part: None }] } else { self.names(&parts) }
+    }
+
+    /// The type of a value that only these devices have, or all if `owner` is empty.
+    pub(crate) fn on(&self, ty: Type, owner: Vec<Coord>) -> Type {
+        let every: Vec<Digit> = self.levels.ids().flat_map(|l| self.digits_of(l)).collect();
+        let elsewhere: Vec<Digit> = ty.axes.iter().flat_map(|a| &a.split).chain(owner.iter().map(|c| &c.digit)).cloned().collect();
+        let partial: Vec<Digit> = ty.placement.partial().cloned().collect();
+        Type { placement: Tail::of(&every, &elsewhere, &partial), owner, ..ty }
     }
 
     /// `None` if it has an axis, a digit or a size that the plan does not know. `said` is the element type in the model, for instructions that take it from there.

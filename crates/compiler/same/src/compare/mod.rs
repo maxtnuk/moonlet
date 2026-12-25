@@ -360,7 +360,7 @@ impl<'a> Comparison<'a> {
 
 /// Also after its pieces are put together. The padding of a divided axis belongs to the pieces.
 fn another_form(ty: &Type, v: &Value) -> Option<&'static str> {
-    let partial = matches!(&ty.placement, moonlet::Placement::Marks(m) if m.iter().any(|m| m.kind != moonlet::MarkKind::Replicated));
+    let partial = ty.is_partial();
     let ordered = ty.axes.iter().map(|a| a.name.as_str()).eq(v.axes.iter().map(|(a, _)| a.as_str()));
     match () {
         _ if partial => Some("which is only a part of a sum"),

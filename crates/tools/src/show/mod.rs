@@ -168,7 +168,7 @@ mod tests {
     /// Two loops can have lines with the same name, and the second begins after all rounds of the first.
     #[test]
     fn when_the_lines_of_loops_are_done() {
-        let round = |lp: &str, x: &str, y: &str| format!("  chip:{lp}: loop i:3 → {y} : {{a:6}} f32 ^  after({x})\n    chip:e1: silu {}[a/i] → p : {{a:6/i}} f32 ^chip\n    chip:e2: silu p[a/i] → q : {{a:6/i}} f32 ^chip  after(chip:e1)\n    yield q\n", if lp == "lp1" { "x" } else { "y" });
+        let round = |lp: &str, x: &str, y: &str| format!("  chip:{lp}: loop i:3 → {y} : {{a:6}} f32 ^  after({x})\n    chip:e1: silu {}[a/i] → p : {{a:6/i}} f32 ^\n    chip:e2: silu p[a/i] → q : {{a:6/i}} f32 ^  after(chip:e1)\n    yield q\n", if lp == "lp1" { "x" } else { "y" });
         let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{a:6}} f32 ^\n{}{}  return z\n", round("lp1", "chip:ld1", "y"), round("lp2", "chip:lp1", "z"));
         let system = SystemFile::parse("x", &text).unwrap();
         let filled = system.filled(0).unwrap();
@@ -191,8 +191,8 @@ program
   chip:ld1: load x ← ext → x : {a:6, h:2} f32 ^
   chip:lp1: loop i:3 ahead=1 → y : {a:6, h:2} f32 ^  after(chip:ld1)
     chip:e1: silu x[a/i, h/chip] → p : {a:6/i, h:2/chip} f32
-    nvswitch:ag1: all_gather p group=chip axis=h order=[0 1] → q : {a:6/i, h:2} f32 ^chip  after(chip:e1)
-    chip:e2: silu q[a/i, h] → r : {a:6/i, h:2} f32 ^chip  after(nvswitch:ag1)
+    nvswitch:ag1: all_gather p group=chip axis=h order=[0 1] → q : {a:6/i, h:2} f32 ^  after(chip:e1)
+    chip:e2: silu q[a/i, h] → r : {a:6/i, h:2} f32 ^  after(nvswitch:ag1)
     yield r
   return y
 ";

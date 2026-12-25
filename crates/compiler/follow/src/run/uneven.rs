@@ -268,7 +268,7 @@ mod tests {
     fn in_each_node(how: &str, pad: bool, of: [[usize; 2]; 4], groups: [[usize; 4]; 2], h: usize) -> &'static str {
         let reduce = how == "sum";
         let (made, out) = if reduce {
-            (format!("chip:ld2: load w ← ext → w : {{k:4/chip, h:{h}}} f32\n  chip:m1: matmul a.s[t/node, k/chip], w[k/chip, h] contract=k → b.p : {{t:5▹6/node, h:{h}}} f32 +chip  after(chip:pd1, chip:ld2)\n  nvswitch:ar1: all_reduce b.p group=chip op=sum order=[0 1] → b : {{t:5▹6/node, h:{h}}} f32 ^chip  after(chip:m1)"), format!("h:{h}"))
+            (format!("chip:ld2: load w ← ext → w : {{k:4/chip, h:{h}}} f32 ^node\n  chip:m1: matmul a.s[t/node, k/chip], w[k/chip, h] contract=k → b.p : {{t:5▹6/node, h:{h}}} f32 +chip  after(chip:pd1, chip:ld2)\n  nvswitch:ar1: all_reduce b.p group=chip op=sum order=[0 1] → b : {{t:5▹6/node, h:{h}}} f32 ^chip  after(chip:m1)"), format!("h:{h}"))
         } else {
             (format!("chip:e1: silu a.s[t/node, k/chip, h] → c : {{t:5▹6/node, k:4/chip, h:{h}}} f32  after(chip:pd1)\n  nvswitch:ag1: all_gather c group=chip axis=k order=[0 1] → b : {{t:5▹6/node, k:4, h:{h}}} f32 ^chip  after(chip:e1)"), format!("k:4, h:{h}"))
         };
@@ -339,9 +339,9 @@ mod tests {
 
     /// The chips add up `a @ w`, and then the nodes add up the rows. `values`: what each rank pads its rows with, if it does; `sum`: the line that adds them up.
     fn added_up(values: [&str; 4], sum: &str) -> Answer {
-        let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n  chip:ld1: load a ← ext → a : {t:5, k:4/chip} f32 ^node\n  chip:ld2: load w ← ext → w : {k:4/chip, h:4000000} f32\n  \
+        let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n  chip:ld1: load a ← ext → a : {t:5, k:4/chip} f32 ^node\n  chip:ld2: load w ← ext → w : {k:4/chip, h:4000000} f32 ^node\n  \
             chip:pd1: pad a axis=t 5→6 → a.s : {t:5▹6/node, k:4/chip} f32  after(chip:ld1)\n  chip:m1: matmul a.s[t/node, k/chip], w[k/chip, h] contract=k → b.p : {t:5▹6/node, h:4000000} f32 +chip  after(chip:pd1, chip:ld2)\n  \
-            nvswitch:ar1: all_reduce b.p group=chip op=sum order=[0 1] → b : {t:5▹6/node, h:4000000} f32 ^chip  after(chip:m1)\n  chip:s1: sum b[t/node, h] over=t → y.p : {h:4000000} f32 ^chip +node  after(nvswitch:ar1)\n  \
+            nvswitch:ar1: all_reduce b.p group=chip op=sum order=[0 1] → b : {t:5▹6/node, h:4000000} f32 ^chip  after(chip:m1)\n  chip:s1: sum b[t/node, h] over=t → y.p : {h:4000000} f32 +node ^chip  after(nvswitch:ar1)\n  \
             ib:ar2: all_reduce y.p group=node op=sum order=[0 1] → y : {h:4000000} f32 ^  after(chip:s1)\n  return y\n";
         let log = |r: usize| {
             let (node, chip) = (r / 2, r % 2);

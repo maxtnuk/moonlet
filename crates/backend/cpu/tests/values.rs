@@ -402,7 +402,7 @@ fn amax_of_nothing_and_of_whole_numbers() {
 /// Both results of `topk` on the device that has a value alone.
 fn topk(ty: &str, out: &str, over: &str, cells: &[f64]) -> [Vec<f64>; 2] {
     let axes = |t: &str| t[1..t.find('}').unwrap()].split(", ").map(|a| a.split(':').next().unwrap().to_string()).collect::<Vec<_>>().join(", ");
-    let ints = format!("{}i32", &out[..out.find('}').unwrap() + 2]);
+    let ints = format!("{}i32 ^", &out[..out.find('}').unwrap() + 2]);
     let lines = format!("  chip:ld1: load x ← ext → x : {ty}\n  chip:e1: topk x[{}] over={over} k=best:2 → v : {out}, i : {ints}  after(chip:ld1)\n  return v, i\n", axes(ty));
     let p = DeviceProgram::parse("p0.prog", &program(1, &lines)).unwrap();
     let c = Compute::new(&p, &p.steps[1], 0).unwrap();
@@ -415,8 +415,8 @@ fn topk(ty: &str, out: &str, over: &str, cells: &[f64]) -> [Vec<f64>; 2] {
 }
 
 /// Of equal cells the first ones.
-#[test_case("{t:2, h:3} f64", "{t:2, best:2} f64", "h", &[1.0, 5.0, 3.0, 7.0, 7.0, 7.0] => [vec![5.0, 3.0, 7.0, 7.0], vec![1.0, 2.0, 0.0, 1.0]]; "the last axis")]
-#[test_case("{h:3, t:2} f64", "{best:2, t:2} f64", "h", &[1.0, 7.0, 5.0, 7.0, 3.0, 8.0] => [vec![5.0, 8.0, 3.0, 7.0], vec![1.0, 2.0, 2.0, 0.0]]; "the first axis")]
+#[test_case("{t:2, h:3} f64 ^", "{t:2, best:2} f64 ^", "h", &[1.0, 5.0, 3.0, 7.0, 7.0, 7.0] => [vec![5.0, 3.0, 7.0, 7.0], vec![1.0, 2.0, 0.0, 1.0]]; "the last axis")]
+#[test_case("{h:3, t:2} f64 ^", "{best:2, t:2} f64 ^", "h", &[1.0, 7.0, 5.0, 7.0, 3.0, 8.0] => [vec![5.0, 8.0, 3.0, 7.0], vec![1.0, 2.0, 2.0, 0.0]]; "the first axis")]
 fn the_largest_two(ty: &str, out: &str, over: &str, cells: &[f64]) -> [Vec<f64>; 2] {
     topk(ty, out, over, cells)
 }
@@ -469,15 +469,16 @@ fn padded_cells_stay_0(op: &str) {
         _ => Tensor::random(&[2, 5], 1),
     };
     let (z, f) = if op.starts_with("lookup") { ("z", "i32") } else { ("t", "f64") };
-    let lines = |devices: &str, op: &str, pad: bool| {
+    let lines = |op: &str, pad: bool| {
         let load = format!("  chip:ld1: load b ← ext → b : {{t:2}} f64 ^\n  chip:ld2: load x ← ext → x : {{{z}:2, h:5}} {f} ^\n");
         let (h, last) = if pad { ("h:5▹8/chip", "pd1") } else { ("h:5", "ld2") };
         let padded = if pad { format!("  chip:pd1: pad x axis=h 5→8 → x.pd : {{{z}:2, {h}}} {f}  after(chip:ld2)\n") } else { String::new() };
-        format!("{load}{padded}  chip:e1: {op} → y : {{{z}:2, {h}}} f64{devices}  after(chip:ld1, chip:{last})\n  return y\n")
+        let same = if pad { "" } else { " ^" };
+        format!("{load}{padded}  chip:e1: {op} → y : {{{z}:2, {h}}} f64{same}  after(chip:ld1, chip:{last})\n  return y\n")
     };
     let inputs = [("x", &x), ("b", &b)];
-    let want = run(1, &lines(" ^", &op.replace(".pd", "").replace("/chip", ""), false), &inputs).unwrap().remove(0);
-    for (d, y) in run(4, &lines("", op, true), &inputs).unwrap().iter().enumerate() {
+    let want = run(1, &lines(&op.replace(".pd", "").replace("/chip", ""), false), &inputs).unwrap().remove(0);
+    for (d, y) in run(4, &lines(op, true), &inputs).unwrap().iter().enumerate() {
         let cells: Vec<f64> = (0..2).flat_map(|t| (2 * d..2 * d + 2).map(move |h| (t, h))).map(|(t, h)| if h < 5 { want.data()[t * 5 + h] } else { 0.0 }).collect();
         assert_eq!(y.data(), cells, "{op} on device {d}");
     }

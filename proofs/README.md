@@ -58,7 +58,7 @@ These parts of SPEC are left out:
 - `load` of one entry of an input, `position`, and the instructions that the three rules cannot describe: `lookup`, `update`, `rename`, `unflatten`, `flatten`, `cut`, `join`, `pad`, `trim` and `rmsnorm_apply`
 - `send`, `copy` and `switch_reduce`
 - `chip` and `chip.a` in one program: here they are different digits, so a level with a `split` line has to be written with its digits everywhere
-- the rules about names, marks and the topology that do not change a value, such as F4, LD1, N4, N5, L5 and L8
+- the rules about names, marks and the topology that do not change a value, such as F4, LD1, N1, L5 and L8
 
 ## What the proof says about SPEC
 

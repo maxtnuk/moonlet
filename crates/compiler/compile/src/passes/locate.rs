@@ -19,11 +19,11 @@
 //!
 //! ```text
 //! # stack after locate
-//!   x : {tok:8} f32 ^ @node:0
+//!   x : {tok:8} f32 @node:0
 //!       input: the placement divides none of its axes
 //!       on node:0: only these read it
 //! …
-//!   stack : {tok:8} f32 ^ @node:1
+//!   stack : {tok:8} f32 @node:1
 //!       block, 3 times over layer, from x; every layer gives what it gets
 //!       layers 0 to 1: on node:0
 //!       layer 2: on node:1

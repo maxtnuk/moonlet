@@ -1,7 +1,7 @@
 use super::{join, same_set, Checker, Expected, InferredResult, Line, Rule, State, Stored};
 use crate::ir::order::ReduceOrder;
 use crate::ops::{runs, Kind, Participants};
-use crate::types::{Axis, Digit, Mark, MarkKind, Name, Placement, Type, Value, ValueName};
+use crate::types::{Axis, Digit, Name, Placement, Type, Value, ValueName};
 
 impl<'a> Checker<'a> {
     /// DT2 · DT4.
@@ -24,7 +24,8 @@ impl<'a> Checker<'a> {
         match &want.elem {
             Stored::As(elem) if elem != found => {
                 let detail = format!("{} of these inputs gives {elem}, but the line says {found} for {}; only convert changes the element type", self.all[i].instr.op.mnemonic(), out.name);
-                self.bad_with(i, Rule::DT5, detail, format!("write {} : {}", out.name, repaired(want, &out.ty)));
+                let help = repaired(&self.levels.digits(), want, &out.ty).map(|ty| format!("write {} : {ty}", out.name));
+                self.report.violations.push(super::SystemFinding { help, ..self.finding(i, Rule::DT5, detail) });
             }
             Stored::AnyAddable if !found.dtype.supports_addition() => {
                 let detail = format!("what is computed must have an element type whose values can be added, but {} is {found}; write another one, and convert the result", out.name);
@@ -38,14 +39,14 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// See SPEC 3.2 – 3.4.
-    pub(super) fn op(&mut self, i: usize) {
+    /// See SPEC 3.2 – 3.4. Says for each result whether it has the state that the rules ask for, `None` if they leave it open.
+    pub(super) fn op(&mut self, i: usize) -> Vec<Option<bool>> {
         let ins = &self.all[i].instr;
         if let Kind::Move { .. } = ins.op.kind() {
-            return; // compared with the other program later
+            return vec![]; // compared with the other program later
         }
         // if no instruction makes it, F7 has already said so
-        let Some(made) = ins.op.inputs().into_iter().map(|v| self.made(v)).collect::<Option<Vec<_>>>() else { return };
+        let Some(made) = ins.op.inputs().into_iter().map(|v| self.made(v)).collect::<Option<Vec<_>>>() else { return vec![] };
         let cut = self.in_rounds(i, &made);
         let made: Vec<&Type> = cut.iter().zip(made).map(|(c, m)| c.as_ref().unwrap_or(m)).collect();
         let t = ins.op.infer_result(&made);
@@ -56,11 +57,11 @@ impl<'a> Checker<'a> {
         let want = match expected {
             Some(Expected::Outside(what)) => {
                 self.note(i, Rule::Outside, format!("SPEC defines no state rule for {what}, so the state is not checked"));
-                return;
+                return vec![];
             }
             Some(Expected::Load) => {
                 self.load(i, &got);
-                return;
+                return vec![];
             }
             None => None,
             Some(Expected::Stated { axes, elem }) => {
@@ -69,7 +70,7 @@ impl<'a> Checker<'a> {
                     let shape = format!("{{{}}} {elem}, split and padded in any way but no partial sum", axes.iter().map(|a| a.to_string()).collect::<Vec<_>>().join(", "));
                     self.gives(i, rule, &ins.out, &shape, None);
                 }
-                return;
+                return vec![];
             }
             Some(Expected::Exact(want)) => {
                 self.shape(i, rule, &want, &got);
@@ -88,11 +89,14 @@ impl<'a> Checker<'a> {
             self.ask(i, |line, t| c.check_program(line, t));
         }
         self.cut_loads(i);
-        if let Some(want) = want {
-            self.owner(i, &want, &got);
-            self.elem(i, &want, &ins.out);
+        if let Some(want) = &want {
+            self.owner(i, want, &got);
+            self.elem(i, want, &ins.out);
         }
         self.more_results(i, &others, &got);
+        let fits = |(want, out): (Option<&State>, &Value)| want.map(|w| w.same_shape(&State::of(&out.ty)) && same_set(&w.owner, &State::of(&out.ty).owner));
+        let wants = std::iter::once(want.as_ref()).chain(others.iter().map(Some)).chain(std::iter::repeat(None));
+        wants.zip(ins.outs()).map(fits).collect()
     }
 
     /// L11. How the axes `made` share the digits is what the line says, if they are the right ones in the right order. Gives the state with that.
@@ -136,7 +140,7 @@ impl<'a> Checker<'a> {
             let other = State::of(&o.ty);
             if let Some(want) = others.get(k) {
                 if !want.same_shape(&other) {
-                    self.gives(i, rule, o, &want.to_string(), Some(want));
+                    self.computes(i, rule, o, want);
                 }
                 self.elem(i, want, o);
             }
@@ -200,7 +204,7 @@ impl<'a> Checker<'a> {
 
     fn shape(&mut self, i: usize, rule: Rule, want: &State, got: &State) {
         if !want.same_shape(got) {
-            self.gives(i, rule, &self.all[i].instr.out, &want.to_string(), Some(want));
+            self.computes(i, rule, &self.all[i].instr.out, want);
         }
     }
 
@@ -235,12 +239,17 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// The line says another type for the result `o` than what is computed. `want` if there is only one right type.
-    fn gives(&mut self, i: usize, rule: Rule, o: &Value, right: &str, want: Option<&State>) {
+    /// The inputs say the whole type of the result `o`, and the line says another one.
+    fn computes(&mut self, i: usize, rule: Rule, o: &Value, want: &State) {
+        let right = repaired(&self.levels.digits(), want, &o.ty);
+        let shown = right.as_ref().map_or_else(|| want.to_string(), |ty| ty.to_string());
+        self.gives(i, rule, o, &shown, right.map(|ty| format!("write {} : {ty}", o.name)));
+    }
+
+    fn gives(&mut self, i: usize, rule: Rule, o: &Value, right: &str, help: Option<String>) {
         let ins = &self.all[i].instr;
         let of = if ins.more.is_empty() { String::new() } else { format!(" for {}", o.name) };
         let detail = format!("{} of these inputs gives {right}{of}, but the line says {}", ins.op.mnemonic(), o.ty);
-        let help = want.map(|w| format!("write {} : {}", o.name, repaired(w, &o.ty)));
         self.report.violations.push(super::SystemFinding { help, ..self.finding(i, rule, detail) });
     }
 
@@ -278,15 +287,13 @@ impl<'a> Checker<'a> {
     }
 }
 
-/// `ty` with the axes, the sums and the element type of `want`. What `want` does not say stays: the memory, the owner and the marks ^, except
-/// where the value is now divided or a sum.
-pub(super) fn repaired(want: &State, ty: &Type) -> Type {
-    let used: Vec<&Digit> = want.split().chain(&want.partial).collect();
-    let mut marks: Vec<Mark> = want.partial.iter().map(|d| Mark { kind: MarkKind::Partial, digit: d.clone() }).collect();
-    marks.extend(ty.placement.marks().iter().filter(|m| m.kind == MarkKind::Replicated && !used.iter().any(|d| d.overlaps(&m.digit))).cloned());
-    let placement = if ty.placement == Placement::Full && used.is_empty() { Placement::Full } else { Placement::Marks(marks) };
+/// `ty` with the axes, the sums and the element type of `want`, and the marks that go with them (N1) if `levels` are all digits of the levels.
+/// What `want` does not say stays: the memory and the owner. `None` if that owner cannot stay, because the value is now divided over it.
+pub(super) fn repaired(levels: &[Digit], want: &State, ty: &Type) -> Option<Type> {
+    let elsewhere: Vec<Digit> = want.split().chain(ty.owner.iter().map(|c| &c.digit)).cloned().collect();
     let elem = if let Stored::As(e) = &want.elem { e.clone() } else { ty.elem.clone() };
-    Type { axes: want.axes.clone(), elem, placement, ..ty.clone() }
+    let right = Type { axes: want.axes.clone(), elem, placement: Placement::of(levels, &elsewhere, &want.partial), ..ty.clone() };
+    State::of(&right).doubled().is_none().then_some(right)
 }
 
 #[cfg(test)]
@@ -306,33 +313,43 @@ mod tests {
 
     #[test_case("  chip:ld1: load x ← ext → x : {t:3} f64 ^" => ""; "with nothing special")]
     #[test_case("  chip:ld1: load x ← ext → x : {t:3▹4} f64 ^" => "LD2"; "with padding")]
-    #[test_case("  chip:ld1: load x ← ext → x : {t:4} f64 +chip" => "LD2 RT4"; "as a partial sum")]
+    #[test_case("  chip:ld1: load x ← ext → x : {t:4} f64 ^node +chip" => "LD2 RT4"; "as a partial sum")]
     #[test_case("  chip:ld1: load w ← ext → w : {t:4} f64 ^\n  chip:ld2: load x ← ext → x : {t:4} f64 ^  after(chip:ld1)" => "LD2"; "after another")]
     fn a_load(lines: &str) -> String {
         broken(lines)
     }
 
-    #[test_case("@node:1" => ""; "where it was sent")]
-    #[test_case("@node:0" => "SD1"; "where it was")]
+    #[test_case("^chip @node:1" => ""; "where it was sent")]
+    #[test_case("^chip @node:0" => "SD1"; "where it was")]
     #[test_case("@node:1 @chip:0" => "SD1"; "on fewer devices")]
     fn what_is_sent_is_then(owner: &str) -> String {
-        broken(&format!("  chip:ld1: load x ← ext → x : {{t:4}} f64 @node:0\n  ib:sd1: send x group=node from=0 to=1 → y : {{t:4}} f64 {owner}  after(chip:ld1)"))
+        broken(&format!("  chip:ld1: load x ← ext → x : {{t:4}} f64 ^chip @node:0\n  ib:sd1: send x group=node from=0 to=1 → y : {{t:4}} f64 {owner}  after(chip:ld1)"))
     }
 
-    #[test_case("@node:0" => ""; "the devices that did it")]
+    #[test_case("^chip @node:0" => ""; "the devices that did it")]
     #[test_case("^" => "O4"; "all")]
     #[test_case("@node:0 @chip:1" => "AR2"; "fewer")]
     fn a_reduced_sum_is_on(owner: &str) -> String {
         broken(&format!("  chip:ld1: load x ← ext → x : {{t:4/chip}} f64 @node:0\n  chip:e1: sumsq x[t/chip] over=t → s.p : {{}} f64 +chip @node:0  after(chip:ld1)\n  nvswitch:ar1: all_reduce s.p group=chip op=sum order=[0 1] → s : {{}} f64 {owner}  after(chip:e1)"))
     }
 
-    /// What a line says, and what its inputs give.
-    #[test_case("{t:8} f32 ^", "{t:8} f32 +chip" => "{t:8} f32 +chip"; "a sum")]
-    #[test_case("{t:8} f32 ^chip ^node", "{t:8} f32 +chip" => "{t:8} f32 +chip ^node"; "only the mark of the sum is wrong")]
-    #[test_case("{t:8} f32 ^chip", "{t:8/chip.a} f32" => "{t:8/chip.a} f32"; "a digit of the level is used")]
-    #[test_case("{t:4} f32 ^", "{t:8} f32" => "{t:8} f32 ^"; "still whole")]
+    /// What a line says, and what its inputs give. The levels are `node` and `chip`.
+    #[test_case("{t:8} f32 ^", "{t:8} f32 +chip" => "{t:8} f32 ^node +chip"; "a sum")]
+    #[test_case("{t:8} f32 ^chip ^node", "{t:8} f32 +chip" => "{t:8} f32 ^node +chip"; "only the mark of the sum is wrong")]
+    #[test_case("{t:8/chip} f32 ^node", "{t:8} f32" => "{t:8} f32 ^"; "whole now")]
+    #[test_case("{t:4} f32", "{t:8} f32" => "{t:8} f32 ^"; "no marks")]
+    #[test_case("{t:4} f32 ^", "{t:8/i} f32 +j" => "{t:8/i} f32 ^ +j"; "loops are no levels")]
+    #[test_case("{t:4} f32 ^ @node:1", "{t:8} f32" => "{t:8} f32 ^chip @node:1"; "the owner stays")]
+    #[test_case("{t:4} f32 @node:1", "{t:8/node} f32" => "none"; "divided over the owner")]
     #[test_case("{t:4} f32 in scratch", "{t:8/chip} bf16 +node" => "{t:8/chip} bf16 +node in scratch"; "the memory stays")]
     fn repaired_types(says: &str, gives: &str) -> String {
-        repaired(&State::of(&gives.parse().unwrap()), &says.parse().unwrap()).to_string()
+        let levels = ["node", "chip"].map(|l| Digit::whole(&Name::new(l).unwrap()));
+        repaired(&levels, &State::of(&gives.parse().unwrap()), &says.parse().unwrap()).map_or("none".to_string(), |ty| ty.to_string())
+    }
+
+    #[test_case("{t:8/(chip.a·chip.b)} f32", "{t:8/chip.a} f32" => "{t:8/chip.a} f32 ^chip.b"; "one digit of the level is used")]
+    fn repaired_types_with_digits(says: &str, gives: &str) -> String {
+        let one: Type = "{t:8/(chip.a·chip.b)} f32".parse().unwrap();
+        repaired(&one.axes[0].split, &State::of(&gives.parse().unwrap()), &says.parse().unwrap()).unwrap().to_string()
     }
 }

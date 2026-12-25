@@ -58,7 +58,7 @@ fn all_reduce(text: &str) -> String {
                 let args: Vec<_> = args.split(' ').filter(|a| !a.starts_with("axis=")).collect();
                 let (ty, after) = ty.split_once("  after").unwrap();
                 let ty = ty.replace("tok:12/chip", "tok:12").replace("tok:12/node", "tok:12").replace("ffn:16/chip", "ffn:16");
-                let mark = if ty.ends_with('}') { " ^" } else { "" };
+                let mark = if ty.contains(" +node") { " ^chip" } else { " ^" };
                 format!("{head}all_reduce {} order={order} → {ty}{mark}  after{after}", args.join(" "))
             }
         };

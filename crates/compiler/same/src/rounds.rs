@@ -3,7 +3,7 @@
 //! ```text
 //! chip:lp1: loop l:3 carry s=x → last : {h:4} f32 ^, all : {tok:3, h:4} f32 ^
 //!   chip:e1: silu s[h] → y : {h:4} f32 ^
-//!   chip:e2: mul one[tok/l], y[h] → y.l : {tok:3/l, h:4} f32 ^chip
+//!   chip:e2: mul one[tok/l], y[h] → y.l : {tok:3/l, h:4} f32 ^
 //!   yield y, y.l
 //! ```
 //!
@@ -244,7 +244,7 @@ program
   chip:{more}: silu x[h] → {more} : {{h:4}} f32 ^  after(chip:ld1)
   chip:lp1: loop l:{count} carry s=x → last : {{h:4}} f32 ^, all : {{tok:{count}, h:4}} f32 ^  after(chip:ld1, chip:ld2)
     chip:e1: silu s[h] → y : {{h:4}} f32 ^
-    chip:e2: mul one[tok/l], y[h] → y.l : {{tok:{count}/l, h:4}} f32 ^chip  after(chip:e1)
+    chip:e2: mul one[tok/l], y[h] → y.l : {{tok:{count}/l, h:4}} f32 ^  after(chip:e1)
     yield y, y.l
   chip:e9: silu all[tok, h] → z : {{tok:{count}, h:4}} f32 ^  after(chip:lp1)
   return z

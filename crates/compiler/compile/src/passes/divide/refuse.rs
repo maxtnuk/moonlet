@@ -92,7 +92,7 @@ fn undivided(op: &Op, types: &[Type]) -> InferredResult {
     let (mut op, mut types) = (op.clone(), types.to_vec());
     op.operands_mut().iter_mut().flat_map(|x| &mut x.axes).for_each(|a| a.split.clear());
     for t in &mut types {
-        (t.placement, t.owner) = (Placement::Full, vec![]);
+        (t.placement, t.owner) = (Placement::Full(vec![]), vec![]);
         for a in &mut t.axes {
             a.split.clear();
             a.size = match a.size {

@@ -38,14 +38,14 @@ if __name__ == "__main__":
 $ cp crates/frontend/python/examples/pipeline.py .
 $ python pipeline.py | sed -n '/^program/,$p'
 program
-  chip:ld1: load x ← ext → x : {tok:8, h:4} f32 ^ @node:0
-  chip:ld1@0: load p_layers_w@0 ← ext → p_layers_w@0 : {h:4} f32 ^ @node:0
-  chip:ld1@1: load p_layers_w@1 ← ext → p_layers_w@1 : {h:4} f32 ^ @node:1
-  chip:e1@0: mul x[tok, h], p_layers_w@0[h] → mul@0 : {tok:8, h:4} f32 ^ @node:0  after(chip:ld1, chip:ld1@0)
-  chip:e2@0: silu mul@0[tok, h] → step@0 : {tok:8, h:4} f32 ^ @node:0  after(chip:e1@0)
-  ib:sd1@0: send step@0 group=node from=0 to=1 → step@0.to1 : {tok:8, h:4} f32 ^ @node:1  after(chip:e2@0)
-  chip:e1@1: mul step@0.to1[tok, h], p_layers_w@1[h] → mul@1 : {tok:8, h:4} f32 ^ @node:1  after(ib:sd1@0, chip:ld1@1)
-  chip:e2@1: silu mul@1[tok, h] → net : {tok:8, h:4} f32 ^ @node:1  after(chip:e1@1)
+  chip:ld1: load x ← ext → x : {tok:8, h:4} f32 ^chip @node:0
+  chip:ld1@0: load p_layers_w@0 ← ext → p_layers_w@0 : {h:4} f32 ^chip @node:0
+  chip:ld1@1: load p_layers_w@1 ← ext → p_layers_w@1 : {h:4} f32 ^chip @node:1
+  chip:e1@0: mul x[tok, h], p_layers_w@0[h] → mul@0 : {tok:8, h:4} f32 ^chip @node:0  after(chip:ld1, chip:ld1@0)
+  chip:e2@0: silu mul@0[tok, h] → step@0 : {tok:8, h:4} f32 ^chip @node:0  after(chip:e1@0)
+  ib:sd1@0: send step@0 group=node from=0 to=1 → step@0.to1 : {tok:8, h:4} f32 ^chip @node:1  after(chip:e2@0)
+  chip:e1@1: mul step@0.to1[tok, h], p_layers_w@1[h] → mul@1 : {tok:8, h:4} f32 ^chip @node:1  after(ib:sd1@0, chip:ld1@1)
+  chip:e2@1: silu mul@1[tok, h] → net : {tok:8, h:4} f32 ^chip @node:1  after(chip:e1@1)
   return net
 ```
 

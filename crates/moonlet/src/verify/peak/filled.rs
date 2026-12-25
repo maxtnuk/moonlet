@@ -7,8 +7,8 @@
 //! chip:ld1: load x ← ext → x : {t:6, h:64} f32 ^
 //! chip:lp1: loop i:3 ahead=1 → y : {t:6, h:64} f32 ^  after(chip:ld1)
 //!   chip:e1: silu x[t/i, h/chip] → a : {t:6/i, h:64/chip} f32
-//!   nvswitch:g1: all_gather a group=chip axis=h order=[0 1] → b : {t:6/i, h:64} f32 ^chip  after(chip:e1)
-//!   chip:e2: silu b[t/i, h] → c : {t:6/i, h:64} f32 ^chip  after(nvswitch:g1)
+//!   nvswitch:g1: all_gather a group=chip axis=h order=[0 1] → b : {t:6/i, h:64} f32 ^  after(chip:e1)
+//!   chip:e2: silu b[t/i, h] → c : {t:6/i, h:64} f32 ^  after(nvswitch:g1)
 //!   yield c
 //! return y
 //! ```
@@ -308,8 +308,8 @@ program
     core:cp1: copy x[h/i, a/core, b/chip] → p.s : {{h:256/i, a:4/core, b:2/chip}} f32 in l1
     core:cp2: copy p.s[h/i, a/core, b/chip] → p : {{h:256/i, a:4/core, b:2/chip}} f32  after(core:cp1)
     noc:g1: all_gather p group=core axis=a order=[0 1] → q : {{h:256/i, a:4, b:2/chip}} f32 ^core  after(core:cp2)
-    ib:a1: all_gather q group=chip axis=b order=[0 1] → t : {{h:256/i, a:4, b:2}} f32 ^core ^chip  after(noc:g1)
-    core:e3: silu t[h/i, a, b] → r : {{h:256/i, a:4, b:2}} f32 ^core ^chip  after(ib:a1)
+    ib:a1: all_gather q group=chip axis=b order=[0 1] → t : {{h:256/i, a:4, b:2}} f32 ^  after(noc:g1)
+    core:e3: silu t[h/i, a, b] → r : {{h:256/i, a:4, b:2}} f32 ^  after(ib:a1)
     yield r
   return y, z
 ");

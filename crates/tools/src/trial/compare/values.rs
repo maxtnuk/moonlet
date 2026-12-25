@@ -101,7 +101,7 @@ fn value(parts: &Parts, section: Option<&Name>, name: &ValueName, values: &Path)
         found.get_or_insert((p, ty, s.id()));
     }
     let Some((p, ty, by)) = found else { return Ok(None) };
-    let complete = Type { placement: Placement::Full, ..ty.clone() };
+    let complete = Type { placement: Placement::Full(vec![]), ..ty.clone() };
     let mut sum: Option<Tensor> = None;
     for pieces in summands.values() {
         let x = assemble(&p.machine, &complete, pieces)?;

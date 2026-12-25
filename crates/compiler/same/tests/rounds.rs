@@ -62,8 +62,8 @@ const SYSTEM: &str = "  \
     chip:b4: add d[u], xl[u] → t : {u:3} f32 ^  after(chip:b1, chip:b3)
     chip:b5: silu t[u] → r : {u:3} f32 ^  after(chip:b4)
     chip:b6: exp t[u] → q : {u:3} f32 ^  after(chip:b4)
-    chip:b7: mul one[tok/l], r[u] → r.l : {tok:3/l, u:3} f32 ^chip  after(chip:b5)
-    chip:b8: mul one[tok/l], q[u] → q.l : {tok:3/l, u:3} f32 ^chip  after(chip:b6)
+    chip:b7: mul one[tok/l], r[u] → r.l : {tok:3/l, u:3} f32 ^  after(chip:b5)
+    chip:b8: mul one[tok/l], q[u] → q.l : {tok:3/l, u:3} f32 ^  after(chip:b6)
     chip:b9: offset n[] by=1 → n2 : {} i32 ^
     yield t, n2, r.l, q.l
   return last, a, b
@@ -100,11 +100,11 @@ fn wrong(all: &[(&str, &str)], why: &str) {
 #[test_case(&[("z[tok] by=1", "z[tok] by=2")]; "times 2")]
 #[test_case(&[("z[tok] by=1", "p[tok] by=1"), ("after(chip:e4)", "after(chip:e3)")]; "times a number that is not always 1")]
 #[test_case(&[("mul one[tok/l], r[u]", "add one[tok/l], r[u]")]; "added to 1")]
-#[test_case(&[("mul one[tok/l], r[u] → r.l : {tok:3/l, u:3} f32 ^chip  after(chip:b5)", "scale x1[tok/l, u] by=1 → r.l : {tok:3/l, u:3} f32 ^chip")]; "a piece of a table")]
-#[test_case(&[("yield t, n2, r.l", "yield t, n2, h.l"), ("    chip:b8", "    chip:b0: silu r.l[tok/l, u] → h.l : {tok:3/l, u:3} f32 ^chip  after(chip:b7)\n    chip:b8")]; "something is done with the piece")]
+#[test_case(&[("mul one[tok/l], r[u] → r.l : {tok:3/l, u:3} f32 ^  after(chip:b5)", "scale x1[tok/l, u] by=1 → r.l : {tok:3/l, u:3} f32 ^")]; "a piece of a table")]
+#[test_case(&[("yield t, n2, r.l", "yield t, n2, h.l"), ("    chip:b8", "    chip:b0: silu r.l[tok/l, u] → h.l : {tok:3/l, u:3} f32 ^  after(chip:b7)\n    chip:b8")]; "something is done with the piece")]
 #[test_case(&[("    chip:b7", "    chip:b0: scale one[tok] by=1 → o : {tok:3} f32 ^\n    chip:b7"), ("mul one[tok/l], r[u]", "mul o[tok/l], r[u]"), ("after(chip:b5)", "after(chip:b0, chip:b5)")]; "a 1 that is made in the loop")]
 #[test_case(&[("    chip:b9", "    chip:lp2: loop j:2 carry e=t → g : {u:3} f32 ^  after(chip:b4)\n      chip:c1@j: silu e[u] → h@j : {u:3} f32 ^\n      yield h@j\n    chip:b9")]; "a loop in the loop")]
-#[test_case(&[("yield t, n2, r.l, q.l", "yield t, n2, r.l, r.l"), ("    chip:b8: mul one[tok/l], q[u] → q.l : {tok:3/l, u:3} f32 ^chip  after(chip:b6)\n", "")]; "one piece in two results")]
+#[test_case(&[("yield t, n2, r.l, q.l", "yield t, n2, r.l, r.l"), ("    chip:b8: mul one[tok/l], q[u] → q.l : {tok:3/l, u:3} f32 ^  after(chip:b6)\n", "")]; "one piece in two results")]
 fn not_read(all: &[(&str, &str)]) {
     let message = found(MODEL, &changed(SYSTEM, all));
     assert!(message.starts_with("unclear: the rounds of chip:lp1 make pieces"), "{message}");
@@ -147,7 +147,7 @@ fn the_number_of_results(rounds: usize, axis: &str) -> String {
   chip:p5: convert i[tok] → one : {tok:3} f32 ^  after(chip:p4)
   chip:lp1: loop l:3 carry c=s → end : {u:2} f32 ^, all : {tok:3, u:2} f32 ^  after(chip:ld1, chip:p5)
     chip:e1: silu c[u] → t : {u:2} f32 ^
-    chip:e2: mul one[tok/l], t[u] → t.l : {tok:3/l, u:2} f32 ^chip  after(chip:e1)
+    chip:e2: mul one[tok/l], t[u] → t.l : {tok:3/l, u:2} f32 ^  after(chip:e1)
     yield t, t.l
   return all
 ";
@@ -177,7 +177,7 @@ fn two_loops_with_the_same_names(first: &str, why: &str) {
     chip:e2: add c[u], xl[u] → t : {{u:2}} f32 ^  after(chip:e1)
     chip:e3: offset m[] by=1 → n : {{}} i32 ^
     chip:e4: silu t[u] → r : {{u:2}} f32 ^  after(chip:e2)
-    chip:e5: mul one[tok/l], r[u] → r.l : {{tok:2/l, u:2}} f32 ^chip  after(chip:e4)
+    chip:e5: mul one[tok/l], r[u] → r.l : {{tok:2/l, u:2}} f32 ^  after(chip:e4)
     yield t, n, r.l
 ").replace("<first>", first);
     }
@@ -215,7 +215,7 @@ fn an_input_that_a_loop_loads() {
   chip:lp1: loop l:3 carry c=s → end : {u:2} f32 ^, all : {tok:3, u:2} f32 ^  after(chip:ld1, chip:p4)
     chip:ld2: load w ← ext → w : {u:2} f32 ^
     chip:e1: mul c[u], w[u] → t : {u:2} f32 ^  after(chip:ld2)
-    chip:e2: mul one[tok/l], t[u] → t.l : {tok:3/l, u:2} f32 ^chip  after(chip:e1)
+    chip:e2: mul one[tok/l], t[u] → t.l : {tok:3/l, u:2} f32 ^  after(chip:e1)
     yield t, t.l
   return all
 ";
@@ -239,7 +239,7 @@ const ENTRIES_SYSTEM: &str = "  \
     chip:b2: mul c[u], xl[u] → t : {u:2} f32 ^  after(chip:b1)
     chip:b3: exp t[u] → r : {u:2} f32 ^  after(chip:b2)
     chip:b4: offset m[] by=1 → n : {} i32 ^
-    chip:b5: mul one[tok/l], r[u] → r.l : {tok:3/l, u:2} f32 ^chip  after(chip:b3)
+    chip:b5: mul one[tok/l], r[u] → r.l : {tok:3/l, u:2} f32 ^  after(chip:b3)
     yield t, n, r.l
   chip:p6: select p[tok] axis=tok index=1 → k : {} i32 ^  after(chip:p1)
   chip:e2: select all[tok, u] axis=tok index=1 → at : {u:2} f32 ^  after(chip:lp1)

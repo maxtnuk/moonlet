@@ -98,8 +98,8 @@ topology
   level node = chip × 1  nvswitch bw=900
 
 program
-  chip:ld1: load x ← ext → x : {tok:4, h:2} f32
-  chip:e1: silu x[tok, h] → y : {tok:4, h:2} f32  after(chip:ld1)
+  chip:ld1: load x ← ext → x : {tok:4, h:2} f32 ^
+  chip:e1: silu x[tok, h] → y : {tok:4, h:2} f32 ^  after(chip:ld1)
   return y
 ";
 

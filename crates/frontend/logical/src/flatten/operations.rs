@@ -164,7 +164,7 @@ impl<'a> Checker<'a> {
         // whether an operation can work on an axis with an upper bound is for the compiler to say
         let size = |a: &String| self.sizes.get(a).filter(|_| sizes).map_or(Size::Unknown, |n| Size::Exact(*n));
         let axes = t.axes.iter().map(|a| Axis { name: axis(a), size: size(a), split: vec![] }).collect();
-        Type { axes, elem: t.stored().clone(), placement: Placement::Full, owner: vec![], memory: None }
+        Type { axes, elem: t.stored().clone(), placement: Placement::Full(vec![]), owner: vec![], memory: None }
     }
 }
 

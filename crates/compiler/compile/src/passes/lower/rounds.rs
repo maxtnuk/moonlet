@@ -24,7 +24,7 @@
 //!     chip:e2@l: add s@l[h], x@l[h] → s_2@l : {h:2} f32 ^  after(chip:e1@l)
 //!     chip:e3@l: silu s_2@l[h] → step_2@l : {h:2} f32 ^  after(chip:e2@l)
 //!     chip:e4@l: offset s@l.count[] by=1 → s@l.next : {} i32 ^
-//!     chip:e5@l: mul last.ones1[tok/l], step_2@l[h] → step_2@l.all1 : {tok:5/l, h:2} f32  after(chip:e3@l)
+//!     chip:e5@l: mul last.ones1[tok/l], step_2@l[h] → step_2@l.all1 : {tok:5/l, h:2} f32 ^  after(chip:e3@l)
 //!     yield s_2@l, s@l.next, step_2@l.all1
 //! ```
 //!
@@ -37,7 +37,7 @@ use crate::error::LowerError;
 use crate::plan::shape::Shape;
 use crate::plan::table::{AxisId, Id, ValueId};
 use moonlet::dtype::{i32 as whole_numbers, Elem};
-use moonlet::{Attr, Decimal, Digit, Mark, MarkKind, Op, Operand, Placement, Type, ValueName};
+use moonlet::{Attr, Decimal, Digit, Op, Operand, Type, ValueName};
 
 /// The pass `divide` does not see these.
 pub(super) const ADDED: &[&str] = &["position", "select", "scale", "offset", "convert", "lookup", "mul"];
@@ -166,10 +166,6 @@ impl Draft<'_> {
             ones.axes[0].split = vec![digit.clone()];
             let mut ty = plan.shape_type(&value.shape.clone().along(r.axis));
             ty.axes[0].split = vec![digit];
-            if ty.placement == Placement::Full {
-                // the short form is only for a value that nothing divides
-                ty.placement = Placement::Marks(plan.digits.ids().map(|d| Mark { kind: MarkKind::Replicated, digit: plan.names(&[d]).remove(0) }).collect());
-            }
             let one = elems.iter().position(|e| **e == value.shape.elem).expect("each has its ones");
             let reads = vec![(Source::Ones(one), ones), (returned[*k], plan.operand(&value.name, &value.shape))];
             // the ones first, so that their axis is in front

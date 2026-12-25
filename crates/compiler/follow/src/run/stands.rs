@@ -342,7 +342,7 @@ aten::sum(self=%0, dim=[1], keepdim=false, dtype=none) -> %3:float32[6]&3 @ f.py
     #[test_case("silu", "silu" => "matchesthe plan does not have rule, for which ops= has f, so the inside of f was compared too"; "the same")]
     #[test_case("silu", "exp" => "different"; "another one")]
     fn written_out_in_the_system(system: &str, run: &str) -> String {
-        let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:4}} f32\n  chip:e1: {system} x[t] → y : {{t:4}} f32  after(chip:ld1)\n  return y\n");
+        let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:4}} f32 ^\n  chip:e1: {system} x[t] → y : {{t:4}} f32 ^  after(chip:ld1)\n  return y\n");
         let log = format!("moonlet log 1\nrank 0 of 1\nop rule f g.py:1\ninput x %0:float32[4]&0 at [0]\ncall 0 op::rule(x=%0) @ f.py:1\naten::{run}(self=%0) -> %1:float32[4]&1 @ g.py:1\ncalled 0 -> %1\nresult %1\nfinished\n");
         told(&system, &[("0".into(), log)]).split(':').next().unwrap().into()
     }

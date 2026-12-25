@@ -316,10 +316,10 @@ mod tests {
     /// `w[k=min(max(FROM, 0), 3)]` on one device, where FROM is `position − 1` or `ids − 1`. The run makes `%9`, and looks up these rows.
     fn rows(from: &str, run: &[&str]) -> String {
         let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram
-  chip:ld1: load w ← ext → w : {{k:4}} f32\n  chip:ld2: load ids ← ext → ids : {{tok:6}} i32\n  chip:e1: position axis=tok → p : {{tok:6}} i32
-  chip:e2: offset {from}[tok] by=-1 → a : {{tok:6}} i32  after(chip:ld2, chip:e1)\n  chip:e3: clamp_min a[tok] by=0 → b : {{tok:6}} i32  after(chip:e2)
-  chip:e4: clamp_max b[tok] by=3 → c : {{tok:6}} i32  after(chip:e3)\n  chip:e5: lookup w[k], c[tok] axis=k → r : {{tok:6}} f32  after(chip:ld1, chip:e4)
-  chip:e6: convert ids[tok] → n : {{tok:6}} f32  after(chip:ld2)\n  chip:e7: add r[tok], n[tok] → y : {{tok:6}} f32  after(chip:e5, chip:e6)\n  return y\n");
+  chip:ld1: load w ← ext → w : {{k:4}} f32 ^\n  chip:ld2: load ids ← ext → ids : {{tok:6}} i32 ^\n  chip:e1: position axis=tok → p : {{tok:6}} i32 ^
+  chip:e2: offset {from}[tok] by=-1 → a : {{tok:6}} i32 ^  after(chip:ld2, chip:e1)\n  chip:e3: clamp_min a[tok] by=0 → b : {{tok:6}} i32 ^  after(chip:e2)
+  chip:e4: clamp_max b[tok] by=3 → c : {{tok:6}} i32 ^  after(chip:e3)\n  chip:e5: lookup w[k], c[tok] axis=k → r : {{tok:6}} f32 ^  after(chip:ld1, chip:e4)
+  chip:e6: convert ids[tok] → n : {{tok:6}} f32 ^  after(chip:ld2)\n  chip:e7: add r[tok], n[tok] → y : {{tok:6}} f32 ^  after(chip:e5, chip:e6)\n  return y\n");
         let run: String = run.iter().map(|l| format!("aten::{l} @ f.py:1\n")).collect();
         let long = if run.contains("%9:int64") || run.contains("%9:int32") { "" } else { "aten::_to_copy(self=%9, dtype=?dtype) -> %10:int64[6]&10 @ f.py:2\n" };
         let at = if long.is_empty() { "%9" } else { "%10" };

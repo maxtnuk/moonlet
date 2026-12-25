@@ -206,8 +206,10 @@ impl<'a> Checker<'a> {
                 let detail = format!("what a loop carries must have one type from the first round to the result, but {} : {first} becomes {} : {ty}", c.first, o.name);
                 // the lines inside agree with what comes in, so the result is what is wrong
                 let inside = body.lines.iter().flat_map(|p| p.instr.outs()).find(|v| body.yields.get(k) == Some(&v.name));
-                match inside.filter(|v| v.ty.agrees(first) && v.ty.owner == first.owner) {
-                    Some(_) => self.bad_with(i, Rule::LP4, detail, format!("write {} : {first}", o.name)),
+                let fits = inside.is_some_and(|v| v.ty.agrees(first) && v.ty.owner == first.owner);
+                // `first` can be without a mark itself
+                match repaired(&self.levels.digits(), &State::of(first), first).filter(|_| fits) {
+                    Some(right) => self.bad_with(i, Rule::LP4, detail, format!("write {} : {right}", o.name)),
                     None => self.bad(i, Rule::LP4, detail),
                 }
             }
@@ -254,7 +256,8 @@ impl<'a> Checker<'a> {
         if !want.same_shape(&got) || !sizes || ty.elem != o.ty.elem || !same_set(&want.owner, &got.owner) {
             let detail = format!("the rounds of {name} make {want} of {v}, but the loop says {} : {}", o.name, o.ty);
             // the owner of a result is not always that of what is yielded
-            let help = same_set(&want.owner, &got.owner).then(|| format!("in {of}, write {} : {}", o.name, repaired(&want, &o.ty)));
+            let right = repaired(&self.levels.digits(), &want, &o.ty).filter(|_| same_set(&want.owner, &got.owner));
+            let help = right.map(|right| format!("in {of}, write {} : {right}", o.name));
             self.report.violations.push(SystemFinding { rule: Rule::LP3, line, at: None, detail, help });
         } else if ty.memory != o.ty.memory {
             self.help_line(line, Rule::LP3, format!("the result {} must be in the memory of {v}, which is yielded, but {v} : {ty} becomes {} : {}", o.name, o.name, o.ty), "copy it inside of the loop, or after it".to_string());

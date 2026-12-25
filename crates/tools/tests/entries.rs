@@ -148,7 +148,7 @@ fn a_padded_input(file: &[usize]) -> Option<String> {
 #[test]
 fn a_loop_that_stays() {
     let dir = folder("entries-loop");
-    let text = format!("{}  chip:ld1: load x ← ext → x : {{t:3, h:8}} f64 ^\n  chip:lp1: loop l:3 → y : {{t:3, h:8}} f64 ^  after(chip:ld1)\n    chip:ld2: load v[h, layer:3=l] ← ext → w : {{h:8}} f64 ^\n    chip:e1: mul x[t/l, h], w[h] → y.l : {{t:3/l, h:8}} f64 ^chip  after(chip:ld2)\n    yield y.l\n  return y\n", TOP.replace("  level pod = node × 2  ib bw=50\n", ""));
+    let text = format!("{}  chip:ld1: load x ← ext → x : {{t:3, h:8}} f64 ^\n  chip:lp1: loop l:3 → y : {{t:3, h:8}} f64 ^  after(chip:ld1)\n    chip:ld2: load v[h, layer:3=l] ← ext → w : {{h:8}} f64 ^\n    chip:e1: mul x[t/l, h], w[h] → y.l : {{t:3/l, h:8}} f64 ^  after(chip:ld2)\n    yield y.l\n  return y\n", TOP.replace("  level pod = node × 2  ib bw=50\n", ""));
     let (parts, inputs) = (split(&dir, &text), given(&dir, &["v"], None));
     assert!(std::fs::read_to_string(parts.join("p0.prog")).unwrap().contains("load v[h, layer:3=l]"));
     let (x, v) = (numbers("x", &[3, 8]), numbers("v", &[8, 3]));
@@ -278,7 +278,7 @@ fn a_run_with_padding(weights: &str, name: &str, shape: &[usize], filled: Option
 /// What the compiler writes: an input that the function gets directly is one file with all layers, however the layers are written and wherever they are. The
 /// file can have more layers than the model repeats.
 #[test_case("over layer (x, w)", "", "load w[layer:4=0, h] ← ext → w@0 : {h:8} f64 ^", 4; "on every device")]
-#[test_case("over layer (x, w)", "  node: layer\n  chip: h\n", "load w[layer:4=3, h] ← ext → w@3 : {h:8/chip} f64 ^node @node:1", 4; "layers on two nodes")]
+#[test_case("over layer (x, w)", "  node: layer\n  chip: h\n", "load w[layer:4=3, h] ← ext → w@3 : {h:8/chip} f64 @node:1", 4; "layers on two nodes")]
 #[test_case("over layer[0..2] (x, w)", "  chip: h\n", "load w[layer:4=2, h] ← ext → w_l2 : {h:8/chip} f64", 3; "some of the layers")]
 #[test_case("over layer (x, w)", "  chip: h\n", "pad w@3 axis=h 8→9", 4; "with padding")]
 fn what_the_compiler_writes(repeat: &str, lines: &str, has: &str, layers: usize) {

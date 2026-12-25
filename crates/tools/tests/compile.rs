@@ -537,8 +537,8 @@ fn files_of_a_group(lines: &str, files: usize) {
 
 /// Layers that are written out read an input along both axes. The weights in a group have the files that they have in
 /// [`files_of_layers_in_layers`].
-#[test_case("layer, sub", "over layer (x ; w, u, p)", "  node: layer\n  chip: h\n", &["load u[layer:3=2, sub:2=1, h] ← ext → u_l2_l1 : {h:4/chip} f32 ^node @node:1", "load p_b_l1@2 "]; "all layers")]
-#[test_case("sub, layer", "over layer[1..2] (x ; w, u, p)", "  node: layer\n  chip: t\n", &["load u[sub:2=0, layer:3=2, h] ← ext → u_l2_l0 : {h:4} f32 ^ @node:1", "load p_b_l0@1 "]; "some layers")]
+#[test_case("layer, sub", "over layer (x ; w, u, p)", "  node: layer\n  chip: h\n", &["load u[layer:3=2, sub:2=1, h] ← ext → u_l2_l1 : {h:4/chip} f32 @node:1", "load p_b_l1@2 "]; "all layers")]
+#[test_case("sub, layer", "over layer[1..2] (x ; w, u, p)", "  node: layer\n  chip: t\n", &["load u[sub:2=0, layer:3=2, h] ← ext → u_l2_l0 : {h:4} f32 ^chip @node:1", "load p_b_l0@1 "]; "some layers")]
 #[test_case("layer, sub", "over layer (x ; w, u, p)", "  chip: h\n", &["load u[layer:3=0, sub:2=0, h] ", "load p_b_l1@0 "]; "layers on all nodes")]
 fn layers_in_layers_that_are_written_out(axes: &str, repeat: &str, lines: &str, has: &[&str]) {
     let model = format!("dim layer:3, sub:2\n\nparams P:\n  b : {{sub:2, h}}\n\ninner(x, u, b):\n  return x * u + b\n\nstep(x, w, u, p : P):\n  y = repeat inner over sub (x ; u, p.b)\n  return y, y * w\n\nf(x : {{t:4, h:4}}, w : {{layer, h}}, u : {{{axes}, h}}, p : P over layer):\n  y, all = repeat step {repeat}\n  return y + all[layer=2]\n");

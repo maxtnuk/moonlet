@@ -55,8 +55,9 @@ fn without_digit(i: &mut Instr, name: &Name) {
     i.op.operands_mut().iter_mut().flat_map(|x| &mut x.axes).for_each(|a| whole(&mut a.split));
     for o in std::iter::once(&mut i.out).chain(&mut i.more) {
         o.ty.axes.iter_mut().for_each(|a| whole(&mut a.split));
-        if let Placement::Marks(marks) = &mut o.ty.placement {
-            marks.retain(|m| m.digit.level != *name);
+        match &mut o.ty.placement {
+            Placement::Full(rounds) => whole(rounds),
+            Placement::Marks(marks) => marks.retain(|m| m.digit.level != *name),
         }
     }
     i.bodies.iter_mut().flat_map(|b| &mut b.lines).for_each(|p| without_digit(&mut p.instr, name));

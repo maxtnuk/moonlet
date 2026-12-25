@@ -381,7 +381,7 @@ mod tests {
     use test_case::test_case;
 
     const HEAD: &str = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram
-  chip:ld1: load x ← ext → x : {t:2, h:4} f32\n  chip:ld2: load w ← ext → w : {h:4, f:3} f32\n  chip:ld3: load ids ← ext → ids : {q:3} i64\n";
+  chip:ld1: load x ← ext → x : {t:2, h:4} f32 ^\n  chip:ld2: load w ← ext → w : {h:4, f:3} f32 ^\n  chip:ld3: load ids ← ext → ids : {q:3} i64 ^\n";
 
     /// The inputs and the value `y` of a system.
     fn made(line: &str, budget: usize) -> Option<[Cells; 3]> {
@@ -395,18 +395,18 @@ mod tests {
         Some([input("x")?, input("w")?, filled.piece(&whole(program.returns[0].0))?])
     }
 
-    #[test_case("matmul x[t, h], w[h, f] contract=h → y : {t:2, f:3} f32", |x, w, i| (0..4).map(|h| x[i[0] * 4 + h] * w[h * 3 + i[1]]).sum(); "matmul")]
-    #[test_case("sum x[t, h] over=t → y : {h:4} f32", |x, _, i| x[i[0]] + x[4 + i[0]]; "sum")]
-    #[test_case("sumsq x[t, h] over=t → y : {h:4} f32", |x, _, i| x[i[0]].powi(2) + x[4 + i[0]].powi(2); "sumsq")]
-    #[test_case("cut x[t, h] h→r:3 from=1 → y : {t:2, r:3} f32", |x, _, i| x[i[0] * 4 + i[1] + 1]; "cut")]
-    #[test_case("join x[t, h], w[h, f] t,f→r → y : {r:5, h:4} f32", |x, w, i| if i[0] < 2 { x[i[0] * 4 + i[1]] } else { w[i[1] * 3 + i[0] - 2] }; "join")]
-    #[test_case("amax x[t, h] over=t → y : {h:4} f32", |x, _, i| x[i[0]].max(x[4 + i[0]]); "amax")]
-    #[test_case("clamp_min x[t, h] by=0.5 → y : {t:2, h:4} f32", |x, _, i| x[i[0] * 4 + i[1]].max(0.5); "a bound")]
-    #[test_case("softmax x[t, h] over=t → y : {t:2, h:4} f32", |x, _, i| x[i[0] * 4 + i[1]].exp() / (x[i[1]].exp() + x[4 + i[1]].exp()); "softmax")]
-    #[test_case("rmsnorm x[t, h] over=t eps=0.5 → y : {t:2, h:4} f32", |x, _, i| x[i[0] * 4 + i[1]] / ((x[i[1]].powi(2) + x[4 + i[1]].powi(2)) / 2.0 + 0.5).sqrt(); "rmsnorm")]
-    #[test_case("rotate_half x[t, h] axis=h → y : {t:2, h:4} f32", |x, _, i| if i[1] < 2 { -x[i[0] * 4 + i[1] + 2] } else { x[i[0] * 4 + i[1] - 2] }; "rotate_half")]
-    #[test_case("flatten x[t, h] t,h→g → y : {g:8} f32", |x, _, i| x[i[0]]; "flatten")]
-    #[test_case("select x[t, h] axis=t index=1 → y : {h:4} f32", |x, _, i| x[4 + i[0]]; "select")]
+    #[test_case("matmul x[t, h], w[h, f] contract=h → y : {t:2, f:3} f32 ^", |x, w, i| (0..4).map(|h| x[i[0] * 4 + h] * w[h * 3 + i[1]]).sum(); "matmul")]
+    #[test_case("sum x[t, h] over=t → y : {h:4} f32 ^", |x, _, i| x[i[0]] + x[4 + i[0]]; "sum")]
+    #[test_case("sumsq x[t, h] over=t → y : {h:4} f32 ^", |x, _, i| x[i[0]].powi(2) + x[4 + i[0]].powi(2); "sumsq")]
+    #[test_case("cut x[t, h] h→r:3 from=1 → y : {t:2, r:3} f32 ^", |x, _, i| x[i[0] * 4 + i[1] + 1]; "cut")]
+    #[test_case("join x[t, h], w[h, f] t,f→r → y : {r:5, h:4} f32 ^", |x, w, i| if i[0] < 2 { x[i[0] * 4 + i[1]] } else { w[i[1] * 3 + i[0] - 2] }; "join")]
+    #[test_case("amax x[t, h] over=t → y : {h:4} f32 ^", |x, _, i| x[i[0]].max(x[4 + i[0]]); "amax")]
+    #[test_case("clamp_min x[t, h] by=0.5 → y : {t:2, h:4} f32 ^", |x, _, i| x[i[0] * 4 + i[1]].max(0.5); "a bound")]
+    #[test_case("softmax x[t, h] over=t → y : {t:2, h:4} f32 ^", |x, _, i| x[i[0] * 4 + i[1]].exp() / (x[i[1]].exp() + x[4 + i[1]].exp()); "softmax")]
+    #[test_case("rmsnorm x[t, h] over=t eps=0.5 → y : {t:2, h:4} f32 ^", |x, _, i| x[i[0] * 4 + i[1]] / ((x[i[1]].powi(2) + x[4 + i[1]].powi(2)) / 2.0 + 0.5).sqrt(); "rmsnorm")]
+    #[test_case("rotate_half x[t, h] axis=h → y : {t:2, h:4} f32 ^", |x, _, i| if i[1] < 2 { -x[i[0] * 4 + i[1] + 2] } else { x[i[0] * 4 + i[1] - 2] }; "rotate_half")]
+    #[test_case("flatten x[t, h] t,h→g → y : {g:8} f32 ^", |x, _, i| x[i[0]]; "flatten")]
+    #[test_case("select x[t, h] axis=t index=1 → y : {h:4} f32 ^", |x, _, i| x[4 + i[0]]; "select")]
     fn values(line: &str, want: fn(&[f64], &[f64], &[usize]) -> f64) {
         let [x, w, y] = made(line, 1000).unwrap().map(|c| (c.shape.clone(), c.cells.iter().map(|c| c.0).collect::<Vec<_>>()));
         for (k, v) in y.1.iter().enumerate() {
@@ -417,7 +417,7 @@ mod tests {
 
     #[test]
     fn rows_of_a_table() {
-        let [_, w, y] = made("lookup w[h, f], ids[q] axis=h → y : {q:3, f:3} f32", 1000).unwrap();
+        let [_, w, y] = made("lookup w[h, f], ids[q] axis=h → y : {q:3, f:3} f32 ^", 1000).unwrap();
         for row in y.cells.chunks(3) {
             assert!(w.cells.chunks(3).any(|r| r == row));
         }
@@ -425,7 +425,7 @@ mod tests {
 
     #[test]
     fn rows_for_each_column() {
-        let text = format!("{HEAD}  chip:e1: rename ids[q] q→f → at : {{f:3}} i64  after(chip:ld3)\n  chip:e2: lookup w[h, f], at[f] axis=h → y : {{f:3}} f32  after(chip:ld2, chip:e1)\n  return at, y, w\n");
+        let text = format!("{HEAD}  chip:e1: rename ids[q] q→f → at : {{f:3}} i64 ^  after(chip:ld3)\n  chip:e2: lookup w[h, f], at[f] axis=h → y : {{f:3}} f32 ^  after(chip:ld2, chip:e1)\n  return at, y, w\n");
         let program = Program::of(&moonlet::System::parse("s", &text).unwrap(), &moonlet::ops::known()).ok().unwrap();
         let budget = Budget::new(1000);
         let filled = Filled::new(&program, (Size::Positive, 0), None, &budget);
@@ -448,9 +448,9 @@ mod tests {
     #[test_case(&["clamp_max ids[q] by=9 → b", "offset b[q] by=-2 → a"] => vec![7, 0, 9, 10, 8]; "an offset behind the bound")]
     #[test_case(&["clamp_max ids[q] by=9 → a"] => vec![7, 0]; "a bound that the table does not have")]
     fn ends_of_an_input(lines: &[&str]) -> Vec<usize> {
-        let lines: String = lines.iter().enumerate().map(|(k, l)| format!("  chip:e{k}: {l} : {{q:4}} i64  after(chip:ld2{})\n", if k > 0 { format!(", chip:e{}", k - 1) } else { String::new() })).collect();
+        let lines: String = lines.iter().enumerate().map(|(k, l)| format!("  chip:e{k}: {l} : {{q:4}} i64 ^  after(chip:ld2{})\n", if k > 0 { format!(", chip:e{}", k - 1) } else { String::new() })).collect();
         let (read, after) = if lines.is_empty() { ("ids", String::new()) } else { ("a", format!(", chip:e{}", lines.lines().count() - 1)) };
-        let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load t ← ext → t : {{v:8, h:2}} f32\n  chip:ld2: load ids ← ext → ids : {{q:4}} i64\n{lines}  chip:e9: lookup t[v, h], {read}[q] axis=v → y : {{q:4, h:2}} f32  after(chip:ld1, chip:ld2{after})\n  return y\n");
+        let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load t ← ext → t : {{v:8, h:2}} f32 ^\n  chip:ld2: load ids ← ext → ids : {{q:4}} i64 ^\n{lines}  chip:e9: lookup t[v, h], {read}[q] axis=v → y : {{q:4, h:2}} f32 ^  after(chip:ld1, chip:ld2{after})\n  return y\n");
         let program = Program::of(&moonlet::System::parse("s", &system).unwrap(), &moonlet::ops::known()).ok().unwrap();
         let budget = Budget::new(1000);
         let (filled, id) = (Filled::new(&program, (Size::Positive, 0), None, &budget), program.loads["ids"][0].0);
@@ -463,8 +463,8 @@ mod tests {
     #[test_case(Size::Positive => BTreeSet::from([0, 5, 6, 7]); "the first one, and from the last one on")]
     #[test_case(Size::Large => BTreeSet::from([1, 2, 3, 4]); "the others")]
     fn rows_that_are_looked_up(size: Size) -> BTreeSet<usize> {
-        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load t ← ext → t : {v:8, h:2} f32\n  chip:ld2: load ids ← ext → ids : {q:4} i64
-  chip:e1: lookup t[v, h], ids[q] axis=v → y : {q:4, h:2} f32  after(chip:ld1, chip:ld2)\n  return y\n";
+        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load t ← ext → t : {v:8, h:2} f32 ^\n  chip:ld2: load ids ← ext → ids : {q:4} i64 ^
+  chip:e1: lookup t[v, h], ids[q] axis=v → y : {q:4, h:2} f32 ^  after(chip:ld1, chip:ld2)\n  return y\n";
         let program = Program::of(&moonlet::System::parse("s", system).unwrap(), &moonlet::ops::known()).ok().unwrap();
         let budget = Budget::new(1000);
         let rows = Filled::new(&program, (size, 0), None, &budget).whole(program.loads["ids"][0].0, 4);
@@ -484,7 +484,7 @@ mod tests {
     #[test_case(Size::Normal, 0 => [false, false]; "some cells")]
     #[test_case(Size::Positive, 0 => [false, false]; "none")]
     fn negative_inputs(size: Size, round: usize) -> [bool; 2] {
-        let system = moonlet::System::parse("s", &format!("{HEAD}  chip:e1: matmul x[t, h], w[h, f] contract=h → y : {{t:2, f:3}} f32  after(chip:ld1, chip:ld2)\n  return y\n")).unwrap();
+        let system = moonlet::System::parse("s", &format!("{HEAD}  chip:e1: matmul x[t, h], w[h, f] contract=h → y : {{t:2, f:3}} f32 ^  after(chip:ld1, chip:ld2)\n  return y\n")).unwrap();
         let program = Program::of(&system, &moonlet::ops::known()).ok().unwrap();
         let budget = Budget::new(1000);
         let filled = Filled::new(&program, (size, round), None, &budget);
@@ -497,7 +497,7 @@ mod tests {
 
     #[test]
     fn more_than_is_computed() {
-        assert!(made("matmul x[t, h], w[h, f] contract=h → y : {t:2, f:3} f32", 30).is_none());
+        assert!(made("matmul x[t, h], w[h, f] contract=h → y : {t:2, f:3} f32 ^", 30).is_none());
     }
 
     #[test]
