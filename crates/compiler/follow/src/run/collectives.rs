@@ -43,7 +43,7 @@ impl<'a> Run<'a> {
         let rank = &mut self.ranks[r];
         let k = rank.started.len();
         let number = rank.started.iter().filter(|s| s.group == group && !s.is_message()).count();
-        let mut s = Started { work, group: group.clone(), number, reduce, strides, moves: None, sent: None, spread: None, root: None, scatter: None, given: Err(Lost::new(false, "", &call.place)), step: None, node: None, targets: vec![], made: None, nodes: vec![], waited: false, asked: None, call };
+        let mut s = Started { work, group: group.clone(), number, reduce, strides, moves: None, sent: None, spread: None, root: None, scatter: None, given: Err(Lost::new(false, "", &call.place)), step: None, node: None, targets: vec![], made: None, nodes: vec![], waited: false, single: false, asked: None, call };
         if let Some((moves, sent, targets)) = s.call.collective() {
             s.given = rank.read(&sent, &s.call.place, self.program, Reader::Exchange(moves));
             s.step = rank.step(&sent);
@@ -65,9 +65,10 @@ impl<'a> Run<'a> {
             // it could write to any of them
             s.targets = s.call.args.iter().flat_map(|(_, a)| a.tensors()).map(|(t, _)| t.clone()).collect();
         }
+        let kept = if self.inside_of(r).is_none() { self.kept(r, &s) } else { None };
         let operands = s.call.args.iter().flat_map(|(_, a)| a.tensors());
         let terms: Vec<_> = operands.filter_map(|(t, _)| if let Some(Step::Terms(terms)) = self.ranks[r].step(t) { Some(terms) } else { None }).collect();
-        terms.iter().for_each(|x| self.parts_unknown(r, x, &s.call.op, &s.call.place));
+        terms.iter().filter(|_| kept.is_none()).for_each(|x| self.parts_unknown(r, x, &s.call.op, &s.call.place));
         if let Some(e) = self.inside_of(r) {
             s.spread.iter_mut().for_each(|x| x.lose(&e));
             s.scatter = None;
@@ -90,6 +91,9 @@ impl<'a> Run<'a> {
         let (alone, place) = (s.is_message(), s.call.place.clone());
         let (known, text) = (s.moves.is_some(), format!("{} is not understood here", s.name()));
         rank.started.push(s);
+        if let Some(kept) = kept {
+            return self.give_back(r, k, kept);
+        }
         if alone && known {
             return self.message(r, k);
         }

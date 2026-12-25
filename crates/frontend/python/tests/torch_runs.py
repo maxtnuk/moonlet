@@ -2298,6 +2298,69 @@ for how in [
     case(f"rows to columns/{how}", "rows-to-columns", rows_to_columns, how=how)
 
 
+# x·W, and something in a group of one rank, as with a mesh of 2 × 1 devices
+
+
+def alone(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    x, w = rand(1, 6, 4), rand(2, 4, 8)
+    (a, sa), (b, sb) = piece(x, 1, k, 2), piece(w, 0, k, 2)
+    log.input("x", a, sa)
+    log.input("w", b, sb)
+    y = a @ b
+    own = [dist.new_group([r]) for r in range(2)][k]
+    got = torch.empty_like(y)
+    match how:
+        case "average":
+            dist.all_reduce(y, dist.ReduceOp.AVG, group=own)
+        case "functional":
+            y = fc.all_reduce(y, "sum", own)
+            y = fc.all_gather_tensor(y, 1, own)
+        case "list":
+            pieces = [got]
+            dist.all_gather(pieces, y, group=own)
+            y = torch.cat(pieces, 1)
+        case "broadcast":
+            dist.broadcast(y, k, group=own)
+        case "all_to_all":
+            dist.all_to_all_single(got, y, group=own)
+            y = got
+        case "reduce_scatter":
+            dist.reduce_scatter_tensor(got, y, group=own)
+            y = got
+        case "columns":
+            wide = torch.cat([y, y], 1)[:, :8]
+            dist.all_reduce(wide, group=own)
+            y = wide.contiguous()
+        case "into columns":
+            got = torch.zeros(6, 9)[:, :8]
+            dist.all_to_all_single(got, y, group=own)
+            y = got.contiguous()
+        case "async":
+            work = dist.all_reduce(y, group=own, async_op=True)
+            work.wait()
+    dist.all_reduce(y, group=own if how == "instead" else None)
+    if how == "after":
+        dist.all_reduce(y, group=own)
+    log.result(y)
+    return y, x @ w
+
+
+for how in [
+    "average",
+    "functional",
+    "list",
+    "broadcast",
+    "all_to_all",
+    "reduce_scatter",
+    "columns",
+    "into columns",
+    "async",
+    "after",
+    "instead",
+]:
+    case(f"alone/{how}", "product", alone, how=how)
+
+
 HAD_BY_ALL = {
     "all have it",
     "functional",

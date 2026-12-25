@@ -149,9 +149,13 @@ program
     #[test_case(once("float32[6]") + "mine::send(self=%5) -> none @ f.py:3\n" => ("unclear", Some(ONCE.into())); "an operation from elsewhere")]
     #[test_case(once("float32[6]") + "begin 1 c10d::allreduce_coalesced_(tensors=[%5]) group 0 [0,1] reduce sum @ f.py:9\nwaited 1\n" => ("unclear", None); "a collective that is not known")]
     #[test_case([5, 6, 7].map(|k| unknown(k, "float32[6]") + &reduce(k, k)).concat() => ("unclear", Some(ONCE.replace("once", "3 times"))); "one more")]
+    #[test_case(once("float32[6]") + &unknown(6, "float32[6]") + &reduce(1, 6).replace("0 [0,1]", "own [RANK]") => ("different", Some(ONCE.into())); "one more in a group of one rank")]
+    #[test_case(once("float32[6]") + "begin 1 c10d::broadcast_(tensors=[%5], root_rank=0, root_tensor=0, config=none) group own [RANK] @ f.py:9\nwaited 1\n" => ("different", Some(ONCE.into())); "a broadcast in a group of one rank")]
+    #[test_case(unknown(5, "float32[6]") + &reduce(0, 5).replace("0 [0,1]", "own [RANK]") => ("different", None); "only in a group of one rank")]
     fn what_a_number_says(run: String) -> (&'static str, Option<String>) {
         let log = |r: usize| {
             let inputs = format!("input a %0:float32[6,2]&0 at [0,{0}]\ninput b %1:float32[2]&1 at [{0}]\n", 2 * r);
+            let run = run.replace("RANK", &r.to_string());
             (format!("rank{r}.log"), format!("moonlet log 1\ntorch 2.16.0\nrank {r} of 2\n{inputs}{run}{}result %9 @ f.py:20\nfinished\n", unknown(9, "float32[6]")))
         };
         let (answer, found) = match follow(&System::parse("s", SYSTEM).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap() {

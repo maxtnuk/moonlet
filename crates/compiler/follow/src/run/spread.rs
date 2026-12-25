@@ -42,7 +42,7 @@ impl How {
     }
 
     /// The line of the system for which a run does this. It can also be one that is [alike](Moves::alike).
-    fn moves(self) -> Moves {
+    pub(super) fn moves(self) -> Moves {
         match self {
             How::Sum => Moves::Reduce,
             How::Swap => Moves::Swap,
