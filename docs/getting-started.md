@@ -84,7 +84,19 @@ if __name__ == "__main__":
 
 ## 5. What the chips do
 
-`plan.show` has written the plan as a page. Open `mlp.html` in a browser, or play with it here:
+`print` says it in a few lines:
+
+```console
+$ python -c 'from small_mlp import compile, placement; print(compile(placement))'
+2 chips, all do the same
+  each has   x: tok 8, hidden 4
+             up: hidden 4, ffn 8 of 16
+             down: ffn 8 of 16, hidden 4
+  computes   dot, silu, dot
+  sends      all_reduce of mlp, 128 bytes
+```
+
+`plan.show` has written it as a page, with every step. Open `mlp.html` in a browser, or play with it here:
 
 <!-- page: mlp.html at step 3 -->
 ![Both chips have all of x, and half of up, wide and down. Each gets a part of the last sum, mlp.p. The links add the two parts, and both chips have the whole mlp.](images/two-chips.svg)
