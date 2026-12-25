@@ -95,7 +95,7 @@ fn a_type_without_a_known_format_is_an_error() {
     let (rule, column, reason) = error("{tok:8} f23 ^");
     assert_eq!((&rule[..], column), ("DT1", 40));
     assert!(reason.starts_with("unknown element type 'f23'; there are bf16, both, f16, f32, f64, four, i32, i64, one. "), "{reason}");
-    assert_eq!(error("{tok:8} four(tok").2, "expected ')', found end of line");
+    assert_eq!(error("{tok:8} four(tok").2, "expected ')', found end of line\n    help: write chip:ld1: load x ← ext → x : {tok:8} four(tok)");
 }
 
 /// DT2.
