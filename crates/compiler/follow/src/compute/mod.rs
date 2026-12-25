@@ -181,7 +181,10 @@ impl Computer<'_> {
 
     pub(crate) fn results(&self, outs: &[&Tensor]) -> Vec<Made> {
         // these only wait, and give what they get
-        if matches!(self.op(), "wait_tensor" | "_wrap_tensor_autograd")
+        let waits = matches!(self.op(), "wait_tensor" | "_wrap_tensor_autograd");
+        // attention in single steps does this between its factors and its product
+        let repeats_nothing = self.op() == "expand" && matches!((outs, self.call.arg("self").tensor()), ([o], Some(x)) if o.shape == x.shape && o.dtype == x.dtype);
+        if (waits || repeats_nothing)
             && let Some(same) = self.call.args.first().and_then(|a| (self.step)(a.1.tensor()?))
         {
             return vec![Made::Step(same)];
