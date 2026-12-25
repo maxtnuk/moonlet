@@ -27,6 +27,8 @@ class Answer:
     `place` is in the Python code of the model."""
     notes: tuple[str, ...] = ()
     """What is good to know, and no mistake."""
+    help: tuple[str, ...] = ()
+    """From `follow`: how to repair it, with what to do first, if that can be said for sure."""
     _first: str = field(default="", compare=False)
 
     def __bool__(self) -> bool:
@@ -35,6 +37,7 @@ class Answer:
     def _lines(self) -> Iterator[str]:
         yield self._first or self.kind
         yield from map(str, self.problems)
+        yield from (f"help: {h}" for h in self.help)
         yield from (f"note: {n}" for n in self.notes)
 
     def __str__(self) -> str:

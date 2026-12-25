@@ -32,7 +32,8 @@ The logs are of LitGPT itself, with one small layer and random weights. They are
 $ cp -r examples/pytorch-bugs/litgpt my-litgpt && cd my-litgpt
 $ python plan.py logs/wrong
 different
-  rank 0 1, model.py:815: add of down_bias and dot.p, before the ranks added up their parts, so the all_reduce in tp.py:81 gets something else than in the plan
+  rank 0 1, model.py:815: add of down_bias and dot.p, before the ranks added up their parts, so the all_reduce in tp.py:81 adds down_bias 2 times
+  help: add down_bias after the all_reduce in tp.py:81
 ```
 
 The answer names both lines from above. `down_bias` is the bias of `proj`, and `dot.p` a part of the sum.

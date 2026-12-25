@@ -181,7 +181,7 @@ fn nothing_wrong_matches() {
 #[test_case("largest of windows/pad", None => "matches"; "the same with cells of -inf around")]
 #[test_case("module/by keyword", None => "matches"; "an argument with its name")]
 #[test_case("module/function", None => "matches"; "a function that says its inputs itself")]
-#[test_case("module/no names", None => "unclear: rank 0 1: the run reads down_proj.weight, up_proj.weight, which the plan does not load, and the plan loads down, up, which the run does not name. The names= of Log pairs them"; "names that the system does not have")]
+#[test_case("module/no names", None => "unclear: rank 0 1: the run reads down_proj.weight, up_proj.weight, which the plan does not load, and the plan loads down, up, which the run does not name"; "names that the system does not have")]
 fn all_that_is_said(run: &str, system: Option<&str>) -> String {
     said(run, system)
 }

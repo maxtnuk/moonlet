@@ -23,6 +23,23 @@ pub(crate) struct Sent {
     pub(crate) cells: usize,
 }
 
+/// A number of exchanges that is not that of the system.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Counted {
+    pub(crate) sure: bool,
+    /// `all_reduce of 6 cells over the ranks [0, 1]`
+    pub(crate) what: String,
+    /// In the run, and in the plan.
+    pub(crate) times: [String; 2],
+    lines: String,
+}
+
+impl Counted {
+    pub(crate) fn text(&self) -> String {
+        format!("{} is done {}, and {} in the plan ({})", self.what, self.times[0], self.times[1], self.lines)
+    }
+}
+
 /// The bytes of a cell, of the types whose cells stand alone.
 pub(crate) fn width(dtype: &str) -> Option<usize> {
     Some(match dtype {
@@ -46,9 +63,9 @@ impl Log {
 }
 
 impl Program {
-    /// The numbers that are not those of the system, and whether that is a difference. `run`: what this rank sends, and the tensor.
+    /// The numbers that are not those of the system. `run`: what this rank sends, and the tensor.
     /// `complete`: whether these are all of its calls.
-    pub(crate) fn counted(&self, rank: usize, run: &[(Sent, &Tensor)], complete: bool) -> Vec<(bool, String)> {
+    pub(crate) fn counted(&self, rank: usize, run: &[(Sent, &Tensor)], complete: bool) -> Vec<Counted> {
         let mut system: BTreeMap<Sent, Vec<String>> = BTreeMap::new();
         let (later, mut cells, mut bytes) = (self.steps_after(rank), 0, 0);
         for (k, x) in self.exchanges.iter().enumerate().filter(|(_, x)| x.groups[rank].len() > 1) {
@@ -72,8 +89,12 @@ impl Program {
             let n = run.iter().filter(|(r, _)| r == s).count();
             let more = if lines.len() > 3 { format!(", and {} more", lines.len() - 2) } else { String::new() };
             let some = lines[..if lines.len() > 3 { 2 } else { lines.len() }].join(", ");
-            let text = || format!("{} of {} over the ranks {:?} is done {}, and {} in the plan ({some}{more})", s.moves.name(), counted(s.cells, "cell"), Vec::from_iter(&s.ranks), times(n), times(lines.len()));
-            (n != lines.len()).then(|| (less && n < lines.len(), text()))
+            (n != lines.len()).then(|| Counted {
+                sure: less && n < lines.len(),
+                what: format!("{} of {} over the ranks {:?}", s.moves.name(), counted(s.cells, "cell"), Vec::from_iter(&s.ranks)),
+                times: [times(n), times(lines.len())],
+                lines: format!("{some}{more}"),
+            })
         });
         each.collect()
     }
@@ -167,7 +188,24 @@ program
             Answer::LooksEqual(f) => ("looks equal", f),
             Answer::Unclear(f) => ("unclear", f),
         };
-        // it is the first thing that is said
-        (answer, found.into_iter().next().map(|f| f.text).filter(|t| t.contains(" is done ")))
+        // a mistake for sure is said first, and otherwise what is not understood
+        let at = found.iter().position(|f| f.text.contains(" is done "));
+        assert!(at.is_none_or(|k| (k == 0) == found[k].sure), "{found:?}");
+        (answer, at.map(|k| found[k].text.clone()))
+    }
+
+    /// Of two kinds of exchange none is known, and why is said first.
+    #[test]
+    fn several_numbers_are_one_line() {
+        let system = SYSTEM.replace("  return e\n", "  chip:m4: matmul a[t, k/chip], b[k/chip] contract=k → u.p : {t:6} f32 +chip  after(chip:ld1, chip:ld2)\n  nvswitch:ar3: all_reduce u.p group=chip op=sum order=[0 1] → u : {t:6} f32 ^  after(chip:m4)
+  nvswitch:ag1: all_gather b group=chip axis=k order=[0 1] → g : {k:4} f32 ^  after(chip:ld2)\n  return e, u, g\n");
+        let log = |r: usize| {
+            let inputs = format!("input a %0:float32[6,2]&0 at [0,{0}]\ninput b %1:float32[2]&1 at [{0}]\n", 2 * r);
+            let results: String = [(6, "float32[6]"), (7, "float32[6]"), (8, "float32[4]")].iter().map(|(id, of)| unknown(*id, of) + &format!("result %{id} @ f.py:20\n")).collect();
+            (format!("rank{r}.log"), format!("moonlet log 1\ntorch 2.16.0\nrank {r} of 2\n{inputs}{}{}{results}finished\n", unknown(5, "float64[12]"), reduce(0, 5)))
+        };
+        let Answer::Unclear(found) = follow(&System::parse("s", &system).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap() else { panic!("it is unclear") };
+        let at = found.iter().position(|f| f.text.contains("kinds of exchange are done another number of times than in the plan, such as ")).unwrap();
+        assert!(at > 0 && found.iter().all(|f| !f.text.contains(" is done ")), "{found:?}");
     }
 }

@@ -26,6 +26,9 @@ pub enum Error {
     Place(#[from] PlaceError),
     #[error("the plan has no input {input}. It has {}", .inputs.join(", "))]
     NoInput { input: String, inputs: Vec<String> },
+    /// Files of a folder with the whole inputs.
+    #[error("{} has no {} for the inputs of the plan. {}\n  help: {help}", .folder.display(), listed(.missing), files(.there))]
+    NoFiles { folder: PathBuf, missing: Vec<String>, there: Vec<String>, help: String },
     #[error("the whole input {input} was not given")]
     NotGiven { input: String },
     #[error("the whole input {input} has the shape {found:?}, and {expected:?} in the plan")]
@@ -34,6 +37,14 @@ pub enum Error {
     Padding { input: String, expected: Vec<usize> },
     #[error("the whole input {input}: {error}")]
     Value { input: String, error: CodecError },
+}
+
+fn listed(names: &[String]) -> String {
+    names.iter().map(|n| format!("{n}.npy")).collect::<Vec<_>>().join(", ")
+}
+
+fn files(there: &[String]) -> String {
+    if there.is_empty() { "No file there ends in .npy".into() } else { format!("It has {}", listed(there)) }
 }
 
 impl Error {

@@ -19,6 +19,7 @@ assert answer
 A program can read the same from the `Answer`:
 
 - **`answer.problems`** has what differs or is not known. Each has a `message`, the `ranks`, and as `place` the `file` and `line` of your program, or `None`.
+- **`answer.help`** says how to repair it, with what to do first, if that can be said for sure.
 - **`answer.conditions`** and **`answer.notes`** are tuples of texts.
 
 A folder without logs, or an input that is missing, raises an error instead. The command [`moonlet follow`](../commands/follow.md) gives the same answers in a terminal.
@@ -32,7 +33,7 @@ A `note` is no mistake: it says, for example, that an exchange was done in [anot
 
 ## After different
 
-Look at the first line that is named, and at those before it: the mistake can be some lines earlier. Evidence is a cell of a result that differs, another shape, an exchange that is missing or that the plan does not have, or a wrong number. For a wrong cell of the result, the line is that of the call, and not that of the mistake. An operation that the plan does not have is no evidence by itself.
+If the answer ends with a `help`, do that first. Otherwise look at the first line that is named, and at those before it: the mistake can be some lines earlier. Evidence is a cell of a result that differs, another shape, an exchange that is missing or that the plan does not have, or a wrong number. For a wrong cell of the result, the line is that of the call, and not that of the mistake. An operation that the plan does not have is no evidence by itself.
 
 If your code is right and the plan is not what you meant, change the model or the placement. On [the page of the plan](../plan/page.md), a click on a value says why a line is there.
 

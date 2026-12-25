@@ -185,7 +185,7 @@ impl<'a> Run<'a> {
             if self.found.is_empty() {
                 self.notes.insert(text);
             } else {
-                self.found.push((Proof::Open, Finding { sure: false, ranks: (0..self.ranks.len()).collect(), place: String::new(), text }));
+                self.found.push((Proof::Open, Finding { sure: false, ranks: (0..self.ranks.len()).collect(), place: String::new(), text, help: None }));
             }
         }
     }

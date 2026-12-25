@@ -93,6 +93,8 @@ pub struct Finding {
     /// The line of the source, such as `train.py:12`. Empty if there is none.
     pub place: String,
     pub text: String,
+    /// How to repair it, if that can be said for sure. `Display` does not show it.
+    pub help: Option<String>,
 }
 
 impl fmt::Display for Finding {
