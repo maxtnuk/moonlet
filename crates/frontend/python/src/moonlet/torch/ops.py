@@ -138,28 +138,30 @@ class Ops:
                 raise ValueError(f"ops: {other.op} and {f.op} are both {f.name}")
         self._hooks: list[Any] = []
         self._tool: int | None = None
+        self._codes = {f.code for f in self._functions if f.module is None}
         self._count = 0
         self._inside: list[object] = []
         """The call that is going on, and those of the same functions within it: frames, or modules."""
 
     def begin(self, write: Callable[[str], None], value: Callable[[Any], str], place: Callable[[FrameType | None], str]) -> None:
         self._write, self._value, self._place, self._thread = write, value, place, threading.get_ident()
+        # first, because nobody calls `end` after an error here
+        if self._codes:
+            self._tool = next((k for k in range(6) if _WATCH.get_tool(k) is None), None)
+            if self._tool is None:
+                raise RuntimeError("ops: other tools, such as a debugger and a profiler, have taken all places of sys.monitoring")
         for f in self._functions:
             write(" ".join(["op", f.op, f.name, f.place, *f.axes]))
             if f.module is not None:
                 self._watch_module(f, f.module)
-        codes = {f.code for f in self._functions if f.module is None}
-        if not codes:
-            return
-        self._tool = next((k for k in range(6) if _WATCH.get_tool(k) is None), None)
         if self._tool is None:
-            raise RuntimeError("ops: other tools, such as a debugger and a profiler, have taken all places of sys.monitoring")
+            return
         _WATCH.use_tool_id(self._tool, _TOOL)
         events = _WATCH.events
         _WATCH.register_callback(self._tool, events.PY_START, self._started)
         _WATCH.register_callback(self._tool, events.PY_RETURN, self._returned)
         _WATCH.register_callback(self._tool, events.PY_UNWIND, self._raised)
-        for code in codes:
+        for code in self._codes:
             _WATCH.set_local_events(self._tool, code, events.PY_START | events.PY_RETURN)
         # this one is only there for all code
         _WATCH.set_events(self._tool, events.PY_UNWIND)
@@ -169,6 +171,12 @@ class Ops:
             hook.remove()
         self._hooks.clear()
         if self._tool is not None:
+            # `free_tool_id` leaves these on. Before Python 3.14 the next call of the function would still be written, to a closed log
+            for code in self._codes:
+                _WATCH.set_local_events(self._tool, code, _WATCH.events.NO_EVENTS)
+            _WATCH.set_events(self._tool, _WATCH.events.NO_EVENTS)
+            for event in (_WATCH.events.PY_START, _WATCH.events.PY_RETURN, _WATCH.events.PY_UNWIND):
+                _WATCH.register_callback(self._tool, event, None)
             _WATCH.free_tool_id(self._tool)
             self._tool = None
         self._inside.clear()

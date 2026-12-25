@@ -135,8 +135,47 @@ def test_nothing_is_watched_afterwards(tmp_path):
     with pytest.raises(ValueError, match="stop"), log.Log(tmp_path, ops={"rule": rule, "module": Rule()}):
         raise ValueError("stop")
     assert [sys.monitoring.get_tool(k) for k in range(6)] == tools
-    # and the next log can be opened
+    # the function can be called without a log, and again in the next one
+    rule(X, X)
     assert len(calls(tmp_path / "b", {"rule": rule}, lambda: rule(X, X))) == 2
+    rule(X, X)
+
+
+def test_no_events_stay_on(tmp_path):
+    # whoever takes the place next would get them, and they make every error of the program slower
+    watch = sys.monitoring
+    place = next(k for k in range(6) if watch.get_tool(k) is None)
+    calls(tmp_path, {"rule": rule}, lambda: rule(X, X))
+    watch.use_tool_id(place, "test")
+    try:
+        assert (watch.get_events(place), watch.get_local_events(place, rule.__code__)) == (0, 0)
+        assert watch.register_callback(place, watch.events.PY_START, None) is None
+    finally:
+        watch.free_tool_id(place)
+
+
+def test_a_log_that_cannot_open_leaves_nothing(tmp_path):
+    free = [k for k in range(6) if sys.monitoring.get_tool(k) is None]
+    module = Rule()
+    for k in free:
+        sys.monitoring.use_tool_id(k, "test")
+    try:
+        with pytest.raises(RuntimeError, match="have taken all places"), log.Log(tmp_path / "a", ops={"module": module, "rule": rule}):
+            pass
+    finally:
+        for k in free:
+            sys.monitoring.free_tool_id(k)
+    assert not module._forward_pre_hooks and not module._forward_hooks
+    assert len(calls(tmp_path / "b", {"module": module, "rule": rule}, lambda: rule(X, X))) == 2
+
+
+def test_one_log_at_a_time(tmp_path):
+    with log.Log(tmp_path / "a", ops={"rule": rule}):
+        with pytest.raises(RuntimeError, match="another log is open"), log.Log(tmp_path / "b", ops={"rule": rule}):
+            pass
+        rule(X, X)
+    rule(X, X)
+    assert (tmp_path / "a/rank0.log").read_text().count("\ncall ") == 1
 
 
 def bits(q):
