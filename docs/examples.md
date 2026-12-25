@@ -1,6 +1,6 @@
 # All examples
 
-Each page is one small task: a Python file that you can run, what its parts mean, and a picture of what the devices do. The files are in the repository, so every command can be copied.
+Each page of the first table is one small task: a Python file that you can run, what its parts mean, and a picture of what the devices do. The files are in the repository, so every command can be copied.
 
 | Task | Page |
 |---|---|
@@ -15,6 +15,16 @@ Each page is one small task: a Python file that you can run, what its parts mean
 | put one half of the layers on each of two nodes | [Put layers on different nodes](placements/pipeline.md) |
 | write a PyTorch module as a model, and prove it | [A PyTorch module](examples/pytorch-module.md) |
 | find a sum that a PyTorch program forgot | [A missing all_reduce](examples/missing-all-reduce.md) |
-| find a number that is added on every device | [A bias that is added twice](examples/bias-twice.md) |
 
 Larger ones are in the folder [`examples`](../examples), with a README each, or as a crate of its own that [adds something to Moonlet](extending.md).
+
+## Mistakes that people reported
+
+Small PyTorch programs, written after public reports. Each page has the wrong program, what `plan.follow` says about it, and the right one.
+
+| What went wrong | Page |
+|---|---|
+| a number is added on every rank, before the sum | [A bias that is added twice](examples/bias-twice.md) |
+| a sum is missing, and each rank takes the mean of its own piece | [A mean of only one piece](examples/mean-of-a-piece.md) |
+| a sum goes over the wrong ranks | [A sum over the wrong group](examples/wrong-group.md) |
+| pieces are sent with their axes in one order and read in another | [Pieces in another order](examples/pieces-in-another-order.md) |

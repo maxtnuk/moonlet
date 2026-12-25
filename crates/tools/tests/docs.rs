@@ -517,10 +517,26 @@ fn pytorch_runs_the_llama_example() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// `# layer.py:7` in a program is there for readers, who see only a part of the file.
+#[test]
+fn programs_name_their_own_lines() {
+    let mut found = 0;
+    for path in files(&root().join("examples/pytorch-bugs"), &[".py"]) {
+        let name = path.file_name().unwrap().to_str().unwrap();
+        for (k, line) in read(&path).lines().enumerate() {
+            if let Some((_, said)) = line.split_once(&format!("# {name}:")) {
+                assert_eq!(said, (k + 1).to_string(), "{}", path.display());
+                found += 1;
+            }
+        }
+    }
+    assert!(found > 0);
+}
+
 /// What is shown of the Python files must be in them.
 #[test]
 fn python_of_the_examples() {
-    let folders = ["examples/llama-mlp", "examples/decayed-sum", "crates/frontend/python/examples"];
+    let folders = ["examples/llama-mlp", "examples/pytorch-bugs", "examples/decayed-sum", "crates/frontend/python/examples"];
     let sources: String = folders.iter().flat_map(|d| files(&root().join(d), &[".py"])).map(|p| read(&p)).collect();
     // those of `docs/python` are looked at by the tests of the package
     let pages: Vec<String> = files(&root().join("docs"), &[".md"]).into_iter().filter(|p| !p.strip_prefix(root().join("docs/python")).is_ok() && !p.ends_with("docs/python.md")).chain([root().join("README.md")]).map(|p| read(&p)).collect();
