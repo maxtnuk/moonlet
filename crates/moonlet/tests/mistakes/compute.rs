@@ -19,7 +19,7 @@ use test_case::test_case;
 ]; "a partial sum is marked as whole and the all_reduce is missing")]
 #[test_case("ffn-chip-3", "OP2", &[change("chip:m1", "▹18/chip} f64", "▹18} f64 ^")]; "matmul loses the split of an axis")]
 #[test_case("ops-kv-g", "OP1", &[
-    change("chip:e7", "k0[tok, kv/(node·chip⟨4⟩), hd]", "k0[tok, kv, hd]"),
+    change("chip:e7", "k0[tok, kv/(node·chip.a), hd]", "k0[tok, kv, hd]"),
 ]; "add reads two values that are split differently")]
 #[test_case("ops-kv-g", "OP2", &[change("chip:e2", "n : {tok:4, hidden:4}", "n : {hidden:4}")]; "mul loses an axis")]
 #[test_case("ops-kv-g", "OP2", &[change("chip:e10", "b : {tok:4,", "b : {tok:4, t:4,")]; "silu gains an axis")]

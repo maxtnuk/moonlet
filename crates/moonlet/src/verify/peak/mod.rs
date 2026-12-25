@@ -543,8 +543,8 @@ program
   memory l1 of core  cache size=1KiB  from dram
 
 program
-  split core = core⟨3⟩ × core⟨2⟩
-  core:ld1: load x ← ext → x : {h:64} f32 ^core⟨2⟩ @core⟨3⟩:2
+  split core = core.a:3 × core.b:2
+  core:ld1: load x ← ext → x : {h:64} f32 ^core.b @core.a:2
   return x
 ";
         let r = SystemFile::parse("x", text).unwrap().verify().unwrap();

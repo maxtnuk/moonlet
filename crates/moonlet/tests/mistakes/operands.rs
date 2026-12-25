@@ -6,7 +6,7 @@ use test_case::test_case;
 #[test_case("hidden-chip", "O1", &[
     change("chip:m1", "x[tok, hidden/chip]", "x[hidden/chip, tok]"),
 ]; "the axes are in another order than where the value is made")]
-#[test_case("ops-kv-g", "O2", &[change("chip:e3", "g/chip⟨2⟩, hd]", "g, hd]")]; "a split value is read as if it were whole")]
+#[test_case("ops-kv-g", "O2", &[change("chip:e3", "g/chip.b, hd]", "g, hd]")]; "a split value is read as if it were whole")]
 #[test_case("ops-kv-g", "O3", &[
     change("chip:e12", "o[tok", "o.c1[tok"),
     change("chip:e12", "ib:ar2", "nvswitch:ar1"),

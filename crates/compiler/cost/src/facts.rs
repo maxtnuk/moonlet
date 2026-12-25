@@ -170,12 +170,12 @@ impl Ctx {
             Participants::Digits(digits) | Participants::Pieces(digits) => digits.first().map(|d| &d.level),
             Participants::Stage { level, .. } => Some(*level),
         };
-        let Some(Level { name, link, stages, parts, .. }) = level.and_then(|l| self.levels.level(l)) else { return Joined::As(None) };
+        let Some(l @ Level { name, link, stages, .. }) = level.and_then(|l| self.levels.level(l)) else { return Joined::As(None) };
         if link != binary && stages.contains(binary) {
             return Joined::ByEdges;
         }
         let (Participants::Digits(digits) | Participants::Pieces(digits)) = participants else { return Joined::As(None) };
-        let whole = digits.iter().all(|d| d.level == *name) && (digits.iter().any(|d| d.part.is_none()) || parts.iter().all(|n| digits.iter().any(|d| d.part == Some(*n))));
+        let whole = digits.iter().all(|d| d.level == *name) && (digits.iter().any(|d| d.part.is_none()) || l.digits().all(|d| digits.contains(&d)));
         Joined::As(whole.then(|| self.shapes.get(name).copied()).flatten())
     }
 
@@ -349,19 +349,19 @@ mod tests {
     /// A sum over 6 chips in a ring, 3 × 2 of them. Only what goes around all of it takes the time of a ring. There are 12 links, 6 in
     /// each direction. Chips that differ in the first digit are two apart, so both groups go around.
     #[test_case("/chip", "+chip", "", "^" => (Some(Shape::Ring), 1, 6, 1, 12); "the whole level")]
-    #[test_case("/(chip⟨3⟩·chip⟨2⟩)", "+chip⟨3⟩ +chip⟨2⟩", "", "^" => (Some(Shape::Ring), 1, 6, 1, 12); "all digits")]
-    #[test_case("/chip⟨3⟩", "+chip⟨3⟩ ^chip⟨2⟩", " ^chip⟨2⟩", "^" => (None, 2, 3, 2, 12); "the first digit")]
-    #[test_case("/chip⟨2⟩", "+chip⟨2⟩ ^chip⟨3⟩", " ^chip⟨3⟩", "^" => (None, 3, 2, 1, 6); "the second digit")]
+    #[test_case("/(chip.a·chip.b)", "+chip.a +chip.b", "", "^" => (Some(Shape::Ring), 1, 6, 1, 12); "all digits")]
+    #[test_case("/chip.a", "+chip.a ^chip.b", " ^chip.b", "^" => (None, 2, 3, 2, 12); "the first digit")]
+    #[test_case("/chip.b", "+chip.b ^chip.a", " ^chip.a", "^" => (None, 3, 2, 1, 6); "the second digit")]
     fn groups_over(split: &str, sum: &str, rest: &str, out: &str) -> (Option<Shape>, usize, usize, usize, usize) {
         let devices = match sum {
-            "+chip⟨3⟩ ^chip⟨2⟩" => 3,
-            "+chip⟨2⟩ ^chip⟨3⟩" => 2,
+            "+chip.a ^chip.b" => 3,
+            "+chip.b ^chip.a" => 2,
             _ => 6,
         };
         let c = last(
             "  level node = chip × 6  nvlink bw=900  ring\n",
             &format!(
-                "  split chip = chip⟨3⟩ × chip⟨2⟩
+                "  split chip = chip.a:3 × chip.b:2
   chip:ld1: load x ← ext → x : {{t:12{split}}} f64{rest}
   chip:e1: sumsq x[t{split}] over=t → s.p : {{}} f64 {sum}  after(chip:ld1)
   nvlink:ar1: all_reduce s.p group=chip op=sum order={} → s : {{}} f64 {out}  after(chip:e1)",

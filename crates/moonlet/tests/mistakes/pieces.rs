@@ -27,7 +27,7 @@ const AFTER: &str = "product : {tok:256, o:512} f32 ^";
 #[test_case("joined", "LP2", &[(PIECE, "product.i : {tok:256/i, o:512} f32 +core @i:0")], "whose rounds are not devices"; "a round is an owner")]
 #[test_case("summed", "LP2", &[("+core +i\n    yield product.i", "+core +i\n    noc:ar2: all_reduce product.i group=i op=sum order=[0 1 2 3] → q : {tok:256, o:512} f32 +core  after(core:m1)\n    yield q")], "whose rounds are not devices"; "rounds communicate")]
 #[test_case("joined", "L1", &[(PIECE, "product.i : {tok:256/k, o:512} f32 +core")], "k must be a level"; "a name that is nowhere")]
-#[test_case("joined", "LP2", &[("x[tok/i,", "x[tok/i⟨2⟩,"), ("tok:256/i,", "tok:256/i⟨2⟩,")], "a loop has only one digit"; "a part of the rounds")]
+#[test_case("joined", "LP2", &[("x[tok/i,", "x[tok/i.a,"), ("tok:256/i,", "tok:256/i.a,")], "a loop has only one digit"; "a part of the rounds")]
 #[test_case("summed", "L2", &[("loop i:4", "loop i:3")], "512 must divide by core · i"; "pieces of different lengths that no result shows")]
 #[test_case("joined", "L2", &[("loop i:4", "loop i:3")], "256 must divide by i, which has 3 parts"; "pieces of different lengths")]
 #[test_case("nested", "N1", &[("matmul x[tok/(core·i), h/j]", "matmul x[tok/(core·i), h/i]")], "i"; "one round cuts two axes")]

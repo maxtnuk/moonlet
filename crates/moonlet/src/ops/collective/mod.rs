@@ -45,12 +45,12 @@ impl Levels {
     /// The number within the group, for every piece of an axis split over `digits`. The devices of a group are counted by their numbers, so by the
     /// digits in the order of the split line.
     ///
-    /// With `split chip = chip⟨2⟩ × chip⟨3⟩`, chip 4 is 1 in `chip⟨2⟩` and 1 in `chip⟨3⟩`. So of an axis split `/(chip⟨3⟩·chip⟨2⟩)`, it has
+    /// With `split chip = chip.a:2 × chip.b:3`, chip 4 is 1 in `chip.a` and 1 in `chip.b`. So of an axis split `/(chip.b·chip.a)`, it has
     /// piece 1 · 2 + 1 = 3, and the holders of the pieces are `[0, 3, 1, 4, 2, 5]`.
     fn holders(&self, level: &Name, digits: &[Digit]) -> Option<Vec<usize>> {
         let parts = &self.level(level)?.parts;
         // place in the split line and count
-        let digits = digits.iter().map(|d| Some((parts.iter().position(|p| Some(*p) == d.part)?, d.part?))).collect::<Option<Vec<_>>>()?;
+        let digits = digits.iter().map(|d| d.part.and_then(|p| Some((p.place(), *parts.get(p.place())?)))).collect::<Option<Vec<_>>>()?;
         // how far the number of the device goes up with one step of a digit
         let step = |place: usize| digits.iter().filter(|(p, _)| *p > place).map(|(_, n)| n).product::<usize>();
         let mut all = vec![0];
@@ -367,11 +367,11 @@ mod tests {
     use crate::{Name, ReduceOrder, System, Type};
     use test_case::test_case;
 
-    #[test_case("(chip⟨2⟩·chip⟨3⟩)" => vec![0, 1, 2, 3, 4, 5]; "as in the split line")]
-    #[test_case("(chip⟨3⟩·chip⟨2⟩)" => vec![0, 3, 1, 4, 2, 5]; "the other way round")]
-    #[test_case("chip⟨2⟩" => vec![0, 1]; "the outer digit alone")]
+    #[test_case("(chip.a·chip.b)" => vec![0, 1, 2, 3, 4, 5]; "as in the split line")]
+    #[test_case("(chip.b·chip.a)" => vec![0, 3, 1, 4, 2, 5]; "the other way round")]
+    #[test_case("chip.a" => vec![0, 1]; "the outer digit alone")]
     fn who_has_each_piece(split: &str) -> Vec<usize> {
-        let text = "topology\n  level chip device\n  level node = chip × 6  nvswitch\n\nprogram\n  split chip = chip⟨2⟩ × chip⟨3⟩\n  chip:ld1: load x ← ext → x : {a:6} f32 ^\n  return x\n";
+        let text = "topology\n  level chip device\n  level node = chip × 6  nvswitch\n\nprogram\n  split chip = chip.a:2 × chip.b:3\n  chip:ld1: load x ← ext → x : {a:6} f32 ^\n  return x\n";
         let ty: Type = format!("{{a:6/{split}}} f32").parse().unwrap();
         System::parse("t", text).unwrap().levels().unwrap().holders(&Name::new("chip").unwrap(), &ty.axes[0].split).unwrap()
     }
@@ -412,14 +412,32 @@ mod tests {
     /// The part that a device holds is counted over two digits: 6 parts, and not 3 twice.
     #[test]
     fn a_stage_counts_parts_over_several_digits() {
-        assert_eq!(stage("chip⟨2⟩ × chip⟨3⟩ × chip⟨1⟩", 6, "{t:12/(chip⟨2⟩·chip⟨3⟩)} f64 ^chip⟨1⟩", "+chip⟨2⟩ +chip⟨3⟩ ^chip⟨1⟩", "{0 1 2 3 4 5}", "^"), [""; 0]);
+        assert_eq!(stage("chip.a:2 × chip.b:3 × chip.c:1", 6, "{t:12/(chip.a·chip.b)} f64 ^chip.c", "+chip.a +chip.b ^chip.c", "{0 1 2 3 4 5}", "^"), [""; 0]);
+    }
+
+    /// Both digits have two values, so nothing but the letter says which chips add.
+    #[test_case("chip.a", "chip.b", "{0 2}{1 3}" => ""; "the outer digit")]
+    #[test_case("chip.b", "chip.a", "{0 1}{2 3}" => ""; "the inner digit")]
+    #[test_case("chip.a", "chip.b", "{0 1}{2 3}" => "L9"; "the groups of the inner digit for the outer one")]
+    #[test_case("chip.b", "chip.a", "{0 2}{1 3}" => "L9"; "the groups of the outer digit for the inner one")]
+    fn two_digits_of_the_same_count(over: &str, other: &str, sets: &str) -> String {
+        let found = stage("chip.a:2 × chip.b:2", 4, &format!("{{t:12/{over}}} f64 ^{other}"), &format!("+{over} ^{other}"), sets, "^");
+        found.iter().map(|f| f.split(' ').next().unwrap()).collect::<Vec<_>>().join(" ")
+    }
+
+    #[test_case("(chip.a·chip.b)", "[0 1 2 3]" => ""; "as in the split line")]
+    #[test_case("(chip.b·chip.a)", "[0 2 1 3]" => ""; "the other way round")]
+    #[test_case("(chip.b·chip.a)", "[0 1 2 3]" => "AG5"; "the letters exchanged")]
+    fn gathering_two_digits_of_the_same_count(split: &str, order: &str) -> String {
+        let lines = format!("  split chip = chip.a:2 × chip.b:2\n  chip:ld1: load x ← ext → x : {{t:12/{split}}} f64\n  nvswitch:ag1: all_gather x group=chip axis=t order={order} → y : {{t:12}} f64 ^  after(chip:ld1)");
+        broken("level node = chip × 4  nvswitch", &lines).iter().map(|f| f.split(' ').next().unwrap()).collect::<Vec<_>>().join(" ")
     }
 
     /// Only the even chips hold the value.
     #[test_case("{0 2 4 6}{1}{3}{5}{7}" => Vec::<String>::new(); "those that hold it, among themselves")]
-    #[test_case("{0 1 2 4}{3}{5}{6}{7}" => vec!["L9 chip is partial only over chip⟨4⟩, so devices that differ in chip⟨2⟩ hold the same one of its 4 parts. After all stages every device must have each part exactly once, but device 0 has part 0 × 1 · part 1 × 1 · part 2 × 1 · 1 × nothing, from devices without the value".to_string()]; "one that does not hold it in the place of one that does")]
+    #[test_case("{0 1 2 4}{3}{5}{6}{7}" => vec!["L9 chip is partial only over chip.a, so devices that differ in chip.b hold the same one of its 4 parts. After all stages every device must have each part exactly once, but device 0 has part 0 × 1 · part 1 × 1 · part 2 × 1 · 1 × nothing, from devices without the value".to_string()]; "one that does not hold it in the place of one that does")]
     fn a_stage_of_a_value_with_an_owner(sets: &str) -> Vec<String> {
-        stage("chip⟨4⟩ × chip⟨2⟩", 8, "{t:12/chip⟨4⟩} f64 @chip⟨2⟩:0", "+chip⟨4⟩ @chip⟨2⟩:0", sets, "^chip⟨4⟩ @chip⟨2⟩:0")
+        stage("chip.a:4 × chip.b:2", 8, "{t:12/chip.a} f64 @chip.b:0", "+chip.a @chip.b:0", sets, "^chip.a @chip.b:0")
     }
 
     /// 6 chips, of which 0 and 5, 1 and 2, and 3 and 4 add first. Then two groups add the three sums.
@@ -440,21 +458,21 @@ mod tests {
     #[test_case("{0 2 4}{3 1 5}" => Vec::<String>::new(); "the first two turned around")]
     #[test_case("{0 2 4}{1 5 3}" => vec!["L9 all devices must add in the same order, or their copies differ in the last digits, but device 1 adds in another order than device 0: (0 + 2) + 1 on device 1, and (0 + 1) + 2 on device 0 (the numbers are parts); write {1 3 5} instead of {1 5 3}".to_string()]; "another order")]
     fn copies_of_the_parts_are_added_in_the_same_order(sets: &str) -> Vec<String> {
-        stage("chip⟨3⟩ × chip⟨2⟩", 6, "{t:12/chip⟨3⟩} f64 ^chip⟨2⟩", "+chip⟨3⟩ ^chip⟨2⟩", sets, "^")
+        stage("chip.a:3 × chip.b:2", 6, "{t:12/chip.a} f64 ^chip.b", "+chip.a ^chip.b", sets, "^")
     }
 
     /// The even chips add in the first stage and the odd ones in the second. A device that is alone in a stage rounds nothing.
     #[test]
     fn a_device_that_is_alone_keeps_its_value() {
-        let lines = "  split chip = chip⟨3⟩ × chip⟨2⟩\n  chip:ld1: load x ← ext → x : {t:12/chip⟨3⟩} f64 ^chip⟨2⟩\n  chip:e1: sumsq x[t/chip⟨3⟩] over=t → s.p : {} f64 +chip⟨3⟩ ^chip⟨2⟩  after(chip:ld1)\n  \
-                     nvswitch:ar1: all_reduce s.p group=chip[{0 2 4}{1}{3}{5}] op=sum order=[0 1 2] → s.p1 : {} f64 +chip⟨3⟩ ^chip⟨2⟩  after(chip:e1)\n  nvswitch:ar2: all_reduce s.p1 group=chip[{0}{2}{4}{1 3 5}] op=sum order=[0 1 2] → s : {} f64 ^  after(nvswitch:ar1)";
+        let lines = "  split chip = chip.a:3 × chip.b:2\n  chip:ld1: load x ← ext → x : {t:12/chip.a} f64 ^chip.b\n  chip:e1: sumsq x[t/chip.a] over=t → s.p : {} f64 +chip.a ^chip.b  after(chip:ld1)\n  \
+                     nvswitch:ar1: all_reduce s.p group=chip[{0 2 4}{1}{3}{5}] op=sum order=[0 1 2] → s.p1 : {} f64 +chip.a ^chip.b  after(chip:e1)\n  nvswitch:ar2: all_reduce s.p1 group=chip[{0}{2}{4}{1 3 5}] op=sum order=[0 1 2] → s : {} f64 ^  after(nvswitch:ar1)";
         assert_eq!(broken("level node = chip × 6  nvswitch", lines), [""; 0]);
     }
 
     /// A device that does not hold the value has no copy of the sum.
     #[test]
     fn only_devices_that_hold_the_value_are_compared() {
-        let sets = |odd: &str| stage("chip⟨3⟩ × chip⟨2⟩", 6, "{t:12/chip⟨3⟩} f64 @chip⟨2⟩:0", "+chip⟨3⟩ @chip⟨2⟩:0", &format!("{{0 2 4}}{odd}"), "^chip⟨3⟩ @chip⟨2⟩:0");
+        let sets = |odd: &str| stage("chip.a:3 × chip.b:2", 6, "{t:12/chip.a} f64 @chip.b:0", "+chip.a @chip.b:0", &format!("{{0 2 4}}{odd}"), "^chip.a @chip.b:0");
         assert_eq!((sets("{1 3 5}"), sets("{1}{3}{5}")), (vec![], vec![]));
     }
 
@@ -489,7 +507,7 @@ mod tests {
     /// The even and the odd chips make copies of one sum. That is said once.
     #[test]
     fn copies_in_one_level_are_noted_once() {
-        let lines = "  split chip = chip⟨3⟩ × chip⟨2⟩\n  chip:ld1: load x ← ext → x : {t:12/chip⟨3⟩} f64 ^chip⟨2⟩\n  chip:e1: sumsq x[t/chip⟨3⟩] over=t → s.p : {} f64 +chip⟨3⟩ ^chip⟨2⟩  after(chip:ld1)\n  \
+        let lines = "  split chip = chip.a:3 × chip.b:2\n  chip:ld1: load x ← ext → x : {t:12/chip.a} f64 ^chip.b\n  chip:e1: sumsq x[t/chip.a] over=t → s.p : {} f64 +chip.a ^chip.b  after(chip:ld1)\n  \
                      nvswitch:ar1: all_reduce s.p group=chip[{0 2 4}{1 3 5}] op=sum order=any → s : {} f64 ^  after(chip:e1)";
         assert_eq!(rules("level node = chip × 6  nvswitch", lines), " / AR6");
     }
@@ -516,7 +534,7 @@ mod tests {
 
     #[test]
     fn groups_of_different_sizes_have_no_common_order() {
-        let found = stage("chip⟨6⟩ × chip⟨1⟩", 6, "{t:12/chip⟨6⟩} f64 ^chip⟨1⟩", "+chip⟨6⟩ ^chip⟨1⟩", "{0 1 2 3}{4 5}", "^");
+        let found = stage("chip.a:6 × chip.b:1", 6, "{t:12/chip.a} f64 ^chip.b", "+chip.a ^chip.b", "{0 1 2 3}{4 5}", "^");
         assert!(found.iter().any(|f| f == "AR6 order must have each of the 2 devices of a group once, 0 … 1, found [0 1 2 3]; groups of different sizes need lines of their own, or order=any"), "{found:?}");
     }
 
@@ -524,13 +542,13 @@ mod tests {
     #[test]
     fn a_long_sum_is_not_shown() {
         let sets = "{0 2 4 6 8 10 12 14 16}{1 5 3 7 9 11 13 15 17}";
-        let found = stage("chip⟨9⟩ × chip⟨2⟩", 18, "{t:18/chip⟨9⟩} f64 ^chip⟨2⟩", "+chip⟨9⟩ ^chip⟨2⟩", sets, "^");
+        let found = stage("chip.a:9 × chip.b:2", 18, "{t:18/chip.a} f64 ^chip.b", "+chip.a ^chip.b", sets, "^");
         assert!(matches!(&found[..], [one] if one.ends_with("than device 0; write {1 3 5 7 9 11 13 15 17} instead of {1 5 3 7 9 11 13 15 17}")), "{found:?}");
     }
 
     #[test]
     fn parts_are_not_counted_with_digits_that_do_not_fit() {
-        let found = stage("chip⟨3⟩ × chip⟨2⟩", 8, "{t:12/chip⟨3⟩} f64 ^chip⟨2⟩", "+chip⟨3⟩ ^chip⟨2⟩", "{0 1 2 3 4 5 6 7}", "^");
+        let found = stage("chip.a:3 × chip.b:2", 8, "{t:12/chip.a} f64 ^chip.b", "+chip.a ^chip.b", "{0 1 2 3 4 5 6 7}", "^");
         assert!(matches!(&found[..], [one] if one.starts_with("SP1 ")), "{found:?}");
     }
 
@@ -542,11 +560,11 @@ mod tests {
         assert!(matches!(&found[1..], [one] if one.starts_with("RT4 ")), "{found:?}");
     }
 
-    #[test_case("chip⟨2⟩", "[1 0]" => "AG5"; "one digit")]
-    #[test_case("chip⟨3⟩·chip⟨2⟩", "[0 0 1 2 3 4]" => "AG4"; "a device twice")]
+    #[test_case("chip.b", "[1 0]" => "AG5"; "one digit")]
+    #[test_case("chip.a·chip.b", "[0 0 1 2 3 4]" => "AG4"; "a device twice")]
     fn a_wrong_order_is_said_once(split: &str, order: &str) -> String {
-        let (rest, out) = if split == "chip⟨2⟩" { (" ^chip⟨3⟩", "^") } else { ("", "^") };
-        let lines = format!("  split chip = chip⟨3⟩ × chip⟨2⟩\n  chip:ld1: load x ← ext → x : {{t:12/{}}} f64{rest}\n  nvswitch:ag1: all_gather x group=chip axis=t order={order} → y : {{t:12}} f64 {out}  after(chip:ld1)", if split.contains('·') { format!("({split})") } else { split.to_string() });
+        let (rest, out) = if split == "chip.b" { (" ^chip.a", "^") } else { ("", "^") };
+        let lines = format!("  split chip = chip.a:3 × chip.b:2\n  chip:ld1: load x ← ext → x : {{t:12/{}}} f64{rest}\n  nvswitch:ag1: all_gather x group=chip axis=t order={order} → y : {{t:12}} f64 {out}  after(chip:ld1)", if split.contains('·') { format!("({split})") } else { split.to_string() });
         broken("level node = chip × 6  nvswitch", &lines).iter().map(|f| f.split_once(' ').unwrap().0).collect::<Vec<_>>().join(" ")
     }
 

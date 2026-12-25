@@ -31,13 +31,6 @@ place model on G:
 #                    ^ 4 pieces of g do not fit node,chip: the 8 chip would have to be cut where they cannot be
 #                        ^ 3 pieces of ffn do not fit node,chip: the 8 chip would have to be cut where they cannot be
 
---- two parts of a level with the same size
-# model: ../logical/llama.logical.moonlet
-# topology: ../topology/chips-4.topo.moonlet
-place model on G:
-  chip: (kv:2 · g:2)
-#        ^ chip 4 is used as 2 × 2. The IR has the same name for two parts of size 2, chip⟨2⟩
-
 --- two lines that cut a level in different ways
 # model: ../logical/llama.logical.moonlet
 # topology: ../topology/chips-12.topo.moonlet

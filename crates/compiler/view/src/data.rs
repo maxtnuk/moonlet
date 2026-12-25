@@ -286,8 +286,7 @@ impl<'a> Data<'a> {
 
     /// For each digit, how far apart two devices are that differ by one in it, and its count. `chip` of 2 nodes with 4 chips: (1, 4), and `node`: (4, 2).
     fn digits(&self) -> BTreeMap<String, (usize, usize)> {
-        let of = |name: &Name, part| Digit { level: name.clone(), part };
-        let all = self.levels.levels.iter().flat_map(|l| std::iter::once(of(&l.name, None)).chain(l.parts.iter().map(|n| of(&l.name, Some(*n)))));
+        let all = self.levels.levels.iter().flat_map(|l| std::iter::once(Digit { level: l.name.clone(), part: None }).chain(l.digits()));
         all.filter_map(|d| Some((d.to_string(), self.levels.place(&d)?))).collect()
     }
 

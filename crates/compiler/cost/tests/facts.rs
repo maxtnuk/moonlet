@@ -160,10 +160,10 @@ fn group_is_the_partial_digits() {
     let t = system(
         &BIG[..2],
         &[
-            "split chip = chip⟨4⟩ × chip⟨2⟩",
-            "chip:ld1: load x ← ext → x : {tok:4, kv:8/chip⟨4⟩} f64 ^chip⟨2⟩",
-            "chip:ld2: load W ← ext → W : {kv:8/chip⟨4⟩, hidden:4} f64 ^chip⟨2⟩",
-            "chip:m1: matmul x[tok, kv/chip⟨4⟩], W[kv/chip⟨4⟩, hidden] contract=kv → y.p : {tok:4, hidden:4} f64 +chip⟨4⟩ ^chip⟨2⟩  after(chip:ld1, chip:ld2)",
+            "split chip = chip.a:4 × chip.b:2",
+            "chip:ld1: load x ← ext → x : {tok:4, kv:8/chip.a} f64 ^chip.b",
+            "chip:ld2: load W ← ext → W : {kv:8/chip.a, hidden:4} f64 ^chip.b",
+            "chip:m1: matmul x[tok, kv/chip.a], W[kv/chip.a, hidden] contract=kv → y.p : {tok:4, hidden:4} f64 +chip.a ^chip.b  after(chip:ld1, chip:ld2)",
             "nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1 2 3] → y : {tok:4, hidden:4} f64 ^  after(chip:m1)",
             "return y",
         ],
@@ -356,10 +356,10 @@ fn no_shape_for_a_part() {
     let t = system(
         &BIG[..2],
         &[
-            "split chip = chip⟨4⟩ × chip⟨2⟩",
-            "chip:ld1: load x ← ext → x : {tok:4, kv:8/chip⟨4⟩} f64 ^chip⟨2⟩",
-            "chip:ld2: load W ← ext → W : {kv:8/chip⟨4⟩, hidden:4} f64 ^chip⟨2⟩",
-            "chip:m1: matmul x[tok, kv/chip⟨4⟩], W[kv/chip⟨4⟩, hidden] contract=kv → y.p : {tok:4, hidden:4} f64 +chip⟨4⟩ ^chip⟨2⟩  after(chip:ld1, chip:ld2)",
+            "split chip = chip.a:4 × chip.b:2",
+            "chip:ld1: load x ← ext → x : {tok:4, kv:8/chip.a} f64 ^chip.b",
+            "chip:ld2: load W ← ext → W : {kv:8/chip.a, hidden:4} f64 ^chip.b",
+            "chip:m1: matmul x[tok, kv/chip.a], W[kv/chip.a, hidden] contract=kv → y.p : {tok:4, hidden:4} f64 +chip.a ^chip.b  after(chip:ld1, chip:ld2)",
             "nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1 2 3] → y : {tok:4, hidden:4} f64 ^  after(chip:m1)",
             "return y",
         ],

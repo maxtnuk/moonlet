@@ -176,7 +176,7 @@ impl Type {
     }
 }
 
-/// One axis of a type: `kv:8/(node·chip⟨4⟩)`.
+/// One axis of a type: `kv:8/(node·chip.a)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Axis {
     pub name: Name,
@@ -256,12 +256,33 @@ impl Size {
     }
 }
 
-/// A topology level (`chip`), or one digit of a level that is used as several (`chip⟨4⟩`).
+/// A topology level (`chip`), or one digit of a level that is used as several (`chip.a`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Digit {
     pub level: Name,
-    /// The n of `⟨n⟩`. `None` means the whole level.
-    pub part: Option<usize>,
+    /// `None` means the whole level.
+    pub part: Option<Part>,
+}
+
+/// Which digit of a level that is used as several: `a` is the outermost, as in the `split` line. The name says nothing about the count,
+/// so two digits of the same count have different names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Part(u8);
+
+impl Part {
+    /// Counted from the outermost, which is 0. `None` if there are no more letters.
+    pub fn new(place: usize) -> Option<Part> {
+        u8::try_from(place).ok().filter(|n| *n < 26).map(Part)
+    }
+
+    /// The other way round: 0 for `a`.
+    pub fn place(self) -> usize {
+        self.0.into()
+    }
+
+    pub fn letter(self) -> char {
+        (b'a' + self.0).into()
+    }
 }
 
 impl Digit {
@@ -269,7 +290,7 @@ impl Digit {
         Digit { level: level.clone(), part: None }
     }
 
-    /// `chip` overlaps `chip⟨4⟩`, and `chip⟨4⟩` does not overlap `chip⟨2⟩`.
+    /// `chip` overlaps `chip.a`, and `chip.a` does not overlap `chip.b`.
     pub(crate) fn overlaps(&self, o: &Digit) -> bool {
         self.level == o.level && (self.part == o.part || self.part.is_none() || o.part.is_none())
     }
@@ -430,6 +451,16 @@ impl fmt::Display for BinaryName {
 mod tests {
     use super::*;
     use test_case::test_case;
+
+    #[test_case(0 => Some('a'); "the outermost")]
+    #[test_case(25 => Some('z'); "the last letter")]
+    #[test_case(26 => None; "no letter is left")]
+    #[test_case(256 => None; "more than a byte")]
+    fn letters_of_digits(place: usize) -> Option<char> {
+        let p = Part::new(place)?;
+        assert_eq!(p.place(), place);
+        Some(p.letter())
+    }
 
     #[test]
     fn a_name_has_letters_digits_and_underscores() {

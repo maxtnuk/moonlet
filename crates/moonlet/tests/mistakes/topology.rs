@@ -18,13 +18,13 @@ use test_case::test_case;
 #[test_case("pp-node2", "L4", &[everywhere("@node:1", "@node:2"), everywhere("to=1", "to=2")]; "an owner that does not exist")]
 #[test_case("ops-kv-g", "L5", &[
     delete("nvswitch:ar1"),
-    add("ib:ar1: all_reduce o.p group=chip op=sum order=[0 1 2 3 4 5 6 7] → o.c1 : {tok:4, hidden:4} f64 +node ^chip⟨4⟩ ^chip⟨2⟩  after(chip:m5)"),
+    add("ib:ar1: all_reduce o.p group=chip op=sum order=[0 1 2 3 4 5 6 7] → o.c1 : {tok:4, hidden:4} f64 +node ^chip.a ^chip.b  after(chip:m5)"),
     change("ib:ar2", "nvswitch:ar1", "ib:ar1"),
 ]; "a sum over chips on the links between nodes")]
 #[test_case("ops-innet", "L5", &[
     delete("sw.node:nr1"),
     change("sw.pod:nr2", "sw.node:nr1", "sw.pod:nr1"),
-    add("sw.pod:nr1: switch_reduce o.p group=chip op=sum order=[0 1 2 3 4 5 6 7] → o.c1 : {tok:4, hidden:4} f64 +node ^chip⟨4⟩ ^chip⟨2⟩  after(chip:m5)"),
+    add("sw.pod:nr1: switch_reduce o.p group=chip op=sum order=[0 1 2 3 4 5 6 7] → o.c1 : {tok:4, hidden:4} f64 +node ^chip.a ^chip.b  after(chip:m5)"),
 ]; "a sum over chips in the switch that joins nodes")]
 // 18 can be divided by 2 as well, so the program alone looks right
 #[test_case("ffn-chip-3", "L6", &[change("nvswitch:ag1", "[0 1 2]", "[0 1]")]; "order leaves out a device")]
@@ -36,14 +36,14 @@ use test_case::test_case;
 ]; "the groups of a stage leave out devices")]
 // the sum is the same
 #[test_case("ops-kv-g", "L8", &[
-    line("ib:ar2: all_reduce o.p group=node op=sum order=[0 1] → o.c1 : {tok:4, hidden:4} f64 ^node +chip⟨4⟩ +chip⟨2⟩  after(chip:m5)"),
+    line("ib:ar2: all_reduce o.p group=node op=sum order=[0 1] → o.c1 : {tok:4, hidden:4} f64 ^node +chip.a +chip.b  after(chip:m5)"),
     line("nvswitch:ar1: all_reduce o.c1 group=chip op=sum order=[0 1 2 3 4 5 6 7] → o : {tok:4, hidden:4} f64 ^  after(ib:ar2)"),
     change("chip:e12", "ib:ar2", "nvswitch:ar1"),
 ]; "the outer level is reduced first")]
 // chips 0 and 1 hold the same part of the sum
 #[test_case("ops-kv-g", "L9", &[
-    add("chip:m6: matmul k0[tok, kv/(node·chip⟨4⟩), hd], k2[tok, kv/(node·chip⟨4⟩), hd] contract=kv,hd → u.p : {tok:4} f64 +node +chip⟨4⟩ ^chip⟨2⟩  after(chip:m2, chip:e6)"),
-    add("nvswitch:ar2: all_reduce u.p group=chip[{0 1 2 3 4 5 6 7}] op=sum order=[0 1 2 3 4 5 6 7] → u : {tok:4} f64 +node ^chip⟨4⟩ ^chip⟨2⟩  after(chip:m6)"),
+    add("chip:m6: matmul k0[tok, kv/(node·chip.a), hd], k2[tok, kv/(node·chip.a), hd] contract=kv,hd → u.p : {tok:4} f64 +node +chip.a ^chip.b  after(chip:m2, chip:e6)"),
+    add("nvswitch:ar2: all_reduce u.p group=chip[{0 1 2 3 4 5 6 7}] op=sum order=[0 1 2 3 4 5 6 7] → u : {tok:4} f64 +node ^chip.a ^chip.b  after(chip:m6)"),
 ]; "a stage adds the same part twice")]
 // each node has two entries of head, and a chip only a half of each
 #[test_case("heads", "L11", &[

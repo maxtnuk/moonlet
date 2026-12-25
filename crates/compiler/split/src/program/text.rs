@@ -249,7 +249,7 @@ levels chip × 2, core × 6
 memory ram of board  dram size=16GiB
 memory hbm of chip  dram size=1536MiB align=64  from ram bw=32
 memory scratch of core  scratchpad size=512KiB  from hbm
-split core = core⟨3⟩ × core⟨2⟩
+split core = core.a:3 × core.b:2
 op twice x{*} → {*}
 
 program

@@ -144,7 +144,7 @@ fn reading_wants_the_canonical_order() {
 fn with_split(line: &str) -> Result<SystemReport, ParseError> {
     let s = valid("ops-kv-digits").to_string();
     let old = s.lines().skip_while(|l| *l != "program").nth(1).unwrap();
-    assert!(old.starts_with("  split chip = chip⟨"), "{old}");
+    assert!(old.starts_with("  split chip = chip.a:"), "{old}");
     let new = if line.is_empty() { String::new() } else { format!("  {line}\n") };
     System::parse("x", &s.replacen(&format!("{old}\n"), &new, 1)).map(|s| s.verify().unwrap())
 }
@@ -154,20 +154,47 @@ fn without_a_split_line_digits_have_no_meaning() {
     assert!(rules(&with_split("").unwrap().violations).contains("L1"));
 }
 
-#[test_case("split chip = chip⟨2⟩ × chip⟨3⟩", "product of the digits"; "another product")]
-#[test_case("split gpu = gpu⟨2⟩ × gpu⟨2⟩", "a level of the topology"; "no such level")]
-#[test_case("split chip = chip⟨2⟩ × chip⟨2⟩", "two digits have the same name"; "the same digit twice")]
+#[test_case("split chip = chip.a:2 × chip.b:3", "product of the digits"; "another product")]
+#[test_case("split gpu = gpu.a:2 × gpu.b:2", "a level of the topology"; "no such level")]
 fn split_lines_that_break_sp1(line: &str, why: &str) {
     let found = with_split(line).unwrap().violations;
     assert!(found.iter().any(|f| f.rule == Rule::SP1 && f.at.is_none() && f.detail.contains(why)), "{found:?}");
 }
 
-#[test_case("split chip = chip⟨4⟩", "two or more"; "one digit")]
-#[test_case("split chip = node⟨2⟩ × chip⟨2⟩", "expected chip⟨n⟩"; "a digit of another level")]
-#[test_case("split chip = chip⟨4⟩ × chip⟨2⟩ ", "expected end of line"; "a space at the end")]
+#[test_case("split chip = chip.a:4", "two or more"; "one digit")]
+#[test_case("split chip = node.a:2 × chip.b:2", "expected chip.a, found node.a"; "a digit of another level")]
+#[test_case("split chip = chip.a:4 × chip.c:2", "expected chip.b, found chip.c: the digits of chip are named a, b, c and so on, the outermost first\n    help: write chip.b"; "a letter is left out")]
+#[test_case("split chip = chip.b:4 × chip.a:2", "expected chip.a, found chip.b"; "the innermost first")]
+#[test_case("split chip = chip.a:4 × chip.a:2", "expected chip.b, found chip.a"; "a letter twice")]
+#[test_case("split chip = chip⟨4⟩ × chip⟨2⟩", "chip⟨4⟩ is not a name for a digit of chip\n    help: write split chip = chip.a:4 × chip.b:2"; "counts for names")]
+#[test_case("split chip = chip.a × chip.b", "expected ':'"; "no counts")]
+#[test_case("split chip = chip.a:4 × chip.b:2 ", "expected end of line"; "a space at the end")]
 fn split_lines_that_cannot_be_read(line: &str, why: &str) {
     let e = with_split(line).unwrap_err();
     assert!(e.reason.to_string().contains(why), "{e}");
+}
+
+/// The digits of `chip` have the letters of an axis, a level and a value here.
+#[test]
+fn a_digit_is_not_an_axis_a_level_or_a_value() {
+    let text = "topology
+  level chip device
+  level a = chip × 4  nvswitch bw=900
+  level b = a × 2  ib bw=50
+
+program
+  split chip = chip.a:2 × chip.b:2
+  chip:a: load chip.a ← ext → chip.a : {a:4/chip.a, b:4/a} f64 ^chip.b
+  chip:b: silu chip.a[a/chip.a, b/a] → chip.b : {a:4/chip.a, b:4/a} f64 ^chip.b  after(chip:a)
+  return chip.b
+";
+    let s = System::parse("x", text).unwrap();
+    assert_eq!(s.to_string(), text);
+    let r = s.verify().unwrap();
+    assert!(r.violations.is_empty() && r.notes.is_empty(), "{r:?}");
+    // a level with the name of a digit would make the two the same
+    let e = System::parse("x", &text.replace("level a = chip", "level chip.a = chip")).unwrap_err();
+    assert_eq!(e.line, 3, "{e}");
 }
 
 #[test]

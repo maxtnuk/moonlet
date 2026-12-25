@@ -85,7 +85,10 @@ fn range_conditions(line: &str, why: &str) {
 #[test_case("ld1: load x ← ext → x : tok:8", "expected '{'"; "no braces")]
 #[test_case("ld1: load x ← ext → x : {tok:8/}", "expected level name"; "a split without a level")]
 #[test_case("ld1: load x ← ext → x : {tok:8/(chip)} f64", "without parentheses"; "one level in parentheses")]
-#[test_case("ld1: load x ← ext → x : {tok:8/chip⟨4}", "expected '⟩'"; "an open bracket")]
+#[test_case("ld1: load x ← ext → x : {tok:8/chip.}", "expected one letter"; "a digit without a name")]
+#[test_case("ld1: load x ← ext → x : {tok:8/chip.ab} f64", "expected one letter"; "a digit with two letters")]
+#[test_case("ld1: load x ← ext → x : {tok:8/chip.0} f64", "expected one letter"; "a digit with a number")]
+#[test_case("ld1: load x ← ext → x : {tok:8/chip⟨4⟩} f64", "chip⟨4⟩ is not a name for a digit of chip\n    help: write chip.a for the outermost digit"; "a digit with its count")]
 #[test_case("ld1: load x ← ext → x : {tok:08} f64", "expected a number"; "a size with a zero in front")]
 #[test_case("ld1: load x ← ext → x : {tok:99999999999999999999999} f64", "too large"; "a size that is too large")]
 #[test_case("ld1: load x ← ext → x : {tok:8} f64 ^ +chip", "expected end of line"; "whole and partial")]
@@ -122,7 +125,7 @@ fn whole_lines(line: &str, why: &str) {
 /// Deleting one character of a correct line is an error, or it reads as exactly the text that remains (never silently repaired).
 #[test]
 fn deleting_any_char_never_reads_as_something_else() {
-    let line = "ar2@15: all_reduce o_proj@15.c1 group=node op=sum order=[0 1] → o_proj@15 : {tok:4, hidden:16▹18/(node·chip⟨4⟩)} f64 +node ^chip @pod:1  after(nvswitch:ar1@15, chip:m6)";
+    let line = "ar2@15: all_reduce o_proj@15.c1 group=node op=sum order=[0 1] → o_proj@15 : {tok:4, hidden:16▹18/(node·chip.a)} f64 +node ^chip @pod:1  after(nvswitch:ar1@15, chip:m6)";
     for (i, c) in line.char_indices() {
         let cut = format!("{}{}", &line[..i], &line[i + c.len_utf8()..]);
         if let Ok(x) = cut.parse::<Instr>() {

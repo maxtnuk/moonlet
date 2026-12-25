@@ -3,6 +3,7 @@ use crate::error::Res;
 use crate::placement::{LevelRef, LineKind};
 use crate::plan::table::{AxisId, DigitId, FunctionId, LevelId, ValueId};
 use crate::plan::{DigitInfo, Division, Layers, Plan};
+use moonlet::Part;
 use moonlet_logical::{Help, Ident, Pos, Words};
 use moonlet_utils::text::join;
 use std::collections::BTreeSet;
@@ -15,18 +16,18 @@ impl Binder<'_> {
             cuts.sort_by_key(|c| std::cmp::Reverse(c.0));
             let part = !cuts.is_empty();
             let last = cuts.iter().map(|c| c.1).max_by_key(|p| p.byte()).unwrap_or_default();
-            let (mut outer, mut parts) = (count, vec![]);
-            for step in cuts.iter().map(|c| c.0).chain([1]) {
-                parts.push(outer / step);
+            if Part::new(cuts.len()).is_none() {
+                let name = self.plan.levels[l].name.clone();
+                let _: Res<()> = self.fail(last, format!("{name} {count} is used in {} parts, and the IR has only 26 names for them", cuts.len() + 1), "divide the axes over two levels");
+                continue;
+            }
+            let mut outer = count;
+            for (k, step) in cuts.iter().map(|c| c.0).chain([1]).enumerate() {
                 // a level with one element distinguishes nothing
                 if outer / step > 1 {
-                    self.plan.digits.add(DigitInfo { level: l, part, count: outer / step, step });
+                    self.plan.digits.add(DigitInfo { level: l, part: Part::new(k).filter(|_| part), count: outer / step, step });
                 }
                 outer = step;
-            }
-            if let Some(n) = parts.iter().enumerate().find(|(k, n)| parts[..*k].contains(n)).map(|(_, n)| *n).filter(|_| part) {
-                let name = self.plan.levels[l].name.clone();
-                let _: Res<()> = self.fail(last, format!("{name} {count} is used as {}. The IR has the same name for two parts of size {n}, {name}⟨{n}⟩", join(&parts, " × ")), "");
             }
         }
         if !self.errors.is_empty() {

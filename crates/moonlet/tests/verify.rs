@@ -102,7 +102,7 @@ fn forms_outside_spec_are_only_noted() {
 
 /// Eight chips as 4 · 2 devices, and a partial sum over the digits `partial`. The groups of each stage are given.
 fn staged(partial: &str, rest: &str, stages: &[Vec<Vec<usize>>]) -> Vec<(String, String)> {
-    let t = "topology\n  level chip device\n  level node = chip × 8  pcie bw=64\n\nprogram\n  split chip = chip⟨4⟩ × chip⟨2⟩\n";
+    let t = "topology\n  level chip device\n  level node = chip × 8  pcie bw=64\n\nprogram\n  split chip = chip.a:4 × chip.b:2\n";
     let split = partial.replace(" +", "·").replace('+', "");
     let split = if split.contains('·') { format!("({split})") } else { split };
     let mut text = format!("{t}  chip:ld1: load x ← ext → x : {{t:3, h:8/{split}}} f64{rest}\n  chip:m1: matmul x[t, h/{split}], x[t, h/{split}] contract=h → y0 : {{t:3}} f64 {partial}{rest}  after(chip:ld1)\n");
@@ -163,7 +163,7 @@ fn after<T: Copy>(stages: &[Vec<Vec<usize>>], mut have: Vec<T>, add: impl Fn(T, 
 }
 
 /// Which part of the sum the devices have at the start: device d has part d / per % parts.
-const PARTIAL: [(&str, &str, usize, usize); 3] = [("+chip⟨4⟩", " ^chip⟨2⟩", 2, 4), ("+chip⟨2⟩", " ^chip⟨4⟩", 1, 2), ("+chip⟨4⟩ +chip⟨2⟩", "", 1, 8)];
+const PARTIAL: [(&str, &str, usize, usize); 3] = [("+chip.a", " ^chip.b", 2, 4), ("+chip.b", " ^chip.a", 1, 2), ("+chip.a +chip.b", "", 1, 8)];
 
 /// Whether every device has every part once at the end.
 fn whole(stages: &[Vec<Vec<usize>>], per: usize, parts: usize) -> bool {
@@ -224,10 +224,10 @@ fn stages_are_accepted_if_the_bits_are_the_same() {
 /// Devices that do not hold a value have no part of it.
 #[test]
 fn stages_with_an_owner() {
-    let own = " @chip⟨2⟩:0";
+    let own = " @chip.b:0";
     let end = |groups: &str| {
-        let t = "topology\n  level chip device\n  level node = chip × 8  pcie bw=64\n\nprogram\n  split chip = chip⟨4⟩ × chip⟨2⟩\n";
-        let text = format!("{t}  chip:ld1: load x ← ext → x : {{t:3, h:8/chip⟨4⟩}} f64{own}\n  chip:m1: matmul x[t, h/chip⟨4⟩], x[t, h/chip⟨4⟩] contract=h → y.p : {{t:3}} f64 +chip⟨4⟩{own}  after(chip:ld1)\n  pcie:ar1: all_reduce y.p group=chip[{groups}] op=sum order=[0 1 2 3] → y : {{t:3}} f64 ^{own}  after(chip:m1)\n  return y\n");
+        let t = "topology\n  level chip device\n  level node = chip × 8  pcie bw=64\n\nprogram\n  split chip = chip.a:4 × chip.b:2\n";
+        let text = format!("{t}  chip:ld1: load x ← ext → x : {{t:3, h:8/chip.a}} f64{own}\n  chip:m1: matmul x[t, h/chip.a], x[t, h/chip.a] contract=h → y.p : {{t:3}} f64 +chip.a{own}  after(chip:ld1)\n  pcie:ar1: all_reduce y.p group=chip[{groups}] op=sum order=[0 1 2 3] → y : {{t:3}} f64 ^{own}  after(chip:m1)\n  return y\n");
         rules(&System::parse("owner", &text).unwrap().verify().unwrap().violations)
     };
     assert_eq!(end("{0 2 4 6}{1 3 5 7}"), BTreeSet::new());
@@ -239,7 +239,7 @@ fn stages_with_an_owner() {
 #[test]
 fn gathers_are_right_if_the_cells_are() {
     // outermost first: count, and how far one step goes in the device number. Together 24 devices
-    let digits = [("node", 2, 12), ("chip⟨3⟩", 3, 4), ("chip⟨4⟩", 4, 1)];
+    let digits = [("node", 2, 12), ("chip.a", 3, 4), ("chip.b", 4, 1)];
     let mut seed = 11u64;
     let mut below = |n: usize| {
         seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
@@ -251,7 +251,7 @@ fn gathers_are_right_if_the_cells_are() {
         (1..3).rev().for_each(|i| split.swap(i, below(i + 1)));
         split.truncate(1 + below(3));
         // the last digits of one level are gathered
-        let level = |d: &(&str, usize, usize)| d.0.split('⟨').next().unwrap().to_string();
+        let level = |d: &(&str, usize, usize)| d.0.split('.').next().unwrap().to_string();
         let group = level(split.last().unwrap());
         if split.iter().skip_while(|d| level(d) != group).any(|d| level(d) != group) {
             continue; // AG3
@@ -286,7 +286,7 @@ fn gathers_are_right_if_the_cells_are() {
         let written = if to == size { size.to_string() } else { format!("{size}▹{to}") };
         let marks = if rest.is_empty() { " ^" } else { "" };
         let link = if group == "chip" { "pcie" } else { "ib" };
-        let mut text = "topology\n  level chip device\n  level node = chip × 12  pcie bw=64\n  level pod = node × 2  ib bw=9\n\nprogram\n  split chip = chip⟨3⟩ × chip⟨4⟩\n".to_string();
+        let mut text = "topology\n  level chip device\n  level node = chip × 12  pcie bw=64\n  level pod = node × 2  ib bw=9\n\nprogram\n  split chip = chip.a:3 × chip.b:4\n".to_string();
         let last = if to == size {
             text += &format!("  chip:ld1: load x ← ext → x : {{h:{size}{}}} f64\n", name(&split));
             ("x", "chip:ld1")
@@ -299,7 +299,7 @@ fn gathers_are_right_if_the_cells_are() {
         let s = System::parse("gather", &text).unwrap_or_else(|e| panic!("{e}\n{text}"));
         let found = rules(&s.verify().unwrap().violations);
         assert_eq!(found, if right { BTreeSet::new() } else { BTreeSet::from(["AG5".to_string()]) }, "{text}");
-        let kind = if hit.len() == 1 { 0 } else if hit[0].0 == "chip⟨3⟩" { 1 } else { 2 };
+        let kind = if hit.len() == 1 { 0 } else if hit[0].0 == "chip.a" { 1 } else { 2 };
         if right { good[kind] += 1 } else { bad[kind] += 1 }
         padded += (to > size) as usize;
     }

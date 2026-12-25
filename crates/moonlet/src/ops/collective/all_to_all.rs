@@ -133,11 +133,11 @@ mod tests {
     }
 
     /// Both digits go to `h` in the order that they have in `t`, so one list says it for both axes.
-    #[test_case("(chip⟨2⟩·chip⟨3⟩)", "[0 1 2 3 4 5]" => Vec::<String>::new(); "as in the split line")]
-    #[test_case("(chip⟨3⟩·chip⟨2⟩)", "[0 3 1 4 2 5]" => Vec::<String>::new(); "the other way round")]
-    #[test_case("(chip⟨3⟩·chip⟨2⟩)", "[0 1 2 3 4 5]" => vec!["AA5 the pieces are numbered by chip⟨3⟩ · chip⟨2⟩ in this order, so piece k is on the devices [0, 3, 1, 4, 2, 5] of the group, found [0, 1, 2, 3, 4, 5]".to_string()]; "by number")]
+    #[test_case("(chip.a·chip.b)", "[0 1 2 3 4 5]" => Vec::<String>::new(); "as in the split line")]
+    #[test_case("(chip.b·chip.a)", "[0 3 1 4 2 5]" => Vec::<String>::new(); "the other way round")]
+    #[test_case("(chip.b·chip.a)", "[0 1 2 3 4 5]" => vec!["AA5 the pieces are numbered by chip.b · chip.a in this order, so piece k is on the devices [0, 3, 1, 4, 2, 5] of the group, found [0, 1, 2, 3, 4, 5]".to_string()]; "by number")]
     fn two_digits_of_a_level(split: &str, order: &str) -> Vec<String> {
         let line = format!("nvswitch:aa1: all_to_all x group=chip from=t to=h order={order} → y : {{t:6, h:12/{split}}} f32");
-        broken(SPLIT, &format!("  split chip = chip⟨2⟩ × chip⟨3⟩\n{}", lines(&format!("{{t:6/{split}, h:12}} f32"), &line)))
+        broken(SPLIT, &format!("  split chip = chip.a:2 × chip.b:3\n{}", lines(&format!("{{t:6/{split}, h:12}} f32"), &line)))
     }
 }

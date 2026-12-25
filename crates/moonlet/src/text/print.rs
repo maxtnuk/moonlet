@@ -116,7 +116,7 @@ impl Display for Axis {
 impl Display for Digit {
     fn fmt(&self, f: &mut Formatter) -> Result {
         write!(f, "{}", self.level)?;
-        self.part.map_or(Ok(()), |n| write!(f, "⟨{n}⟩"))
+        self.part.map_or(Ok(()), |p| write!(f, ".{}", p.letter()))
     }
 }
 

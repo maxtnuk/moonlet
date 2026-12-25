@@ -94,7 +94,7 @@ def notOfLevel (w : World A D L) (l : L) (ds : List D) : List D := ds.filter (·
 /-- AR2: `+chip +node` with `group=chip` becomes `+node`. -/
 def allReduceType (w : World A D L) (T : Ty A D) (l : L) : Ty A D := ⟨T.axes, notOfLevel w l T.plus⟩
 
-/-- The group of a device: those that differ from it only in the `+` digits of the level, so with `+chip⟨3⟩ ^chip⟨2⟩` 3 of 6 chips. -/
+/-- The group of a device: those that differ from it only in the `+` digits of the level, so with `+chip.a ^chip.b` 3 of 6 chips. -/
 def allReducePieces (w : World A D L) (T : Ty A D) (l : L) (t : Pieces A D R) : Pieces A D R :=
   fun δ i => sumOver w.count (ofLevel w l T.plus) (fun ε => t ε i) δ
 
@@ -134,7 +134,7 @@ def allGatherType (w : World A D L) (T : Ty A D) (l : L) (a : A) : Ty A D :=
 def groupDigits (w : World A D L) (T : Ty A D) (l : L) (a : A) : List D := (w.digits l).filter (· ∈ T.split a)
 
 /-- AG4 and AG5: `order[k]` is the number in the group of the device that holds piece `k`. The type numbers the pieces and the `split`
-line the devices, so for `/(chip⟨2⟩·chip⟨3⟩)` with `split chip = chip⟨3⟩ × chip⟨2⟩` it is `[0, 2, 4, 1, 3, 5]`. -/
+line the devices, so for `/(chip.b·chip.a)` with `split chip = chip.a:3 × chip.b:2` it is `[0, 2, 4, 1, 3, 5]`. -/
 def rightOrder (w : World A D L) (T : Ty A D) (l : L) (a : A) : List Nat :=
   let gathered := ofLevel w l (T.split a)
   (List.range (w.prod gathered)).map fun k => w.piece (groupDigits w T l a) (w.holder gathered k fun _ => 0)

@@ -101,7 +101,7 @@ class Program:
         self.r = r
         digits = r.choice(
             [{"chip": [("chip", n)]} for n in (2, 3, 4)]
-            + [{"chip": [("chip⟨2⟩", 2), ("chip⟨3⟩", 3)]}, {"chip": [("chip⟨3⟩", 3), ("chip⟨2⟩", 2)]}]
+            + [{"chip": [("chip.a", a), ("chip.b", b)]} for a, b in ((2, 3), (3, 2), (2, 2))]
         )
         self.levels = {"node": [("node", 2)]} | digits if r.random() < 0.5 else digits
         self.count = {d: n for ds in self.levels.values() for d, n in ds}
@@ -374,7 +374,7 @@ class Program:
         out += [f"  level pod = node × {n['node']}  ib bw=50"] if "node" in n else []
         defined = {l.define.text for l in self.lines if l.op == "foo"}
         out += ["", *defined, *[""] * bool(defined), "program"]
-        out += [f"  split {l} = " + " × ".join(d for d, _ in ds) for l, ds in self.levels.items() if len(ds) > 1]
+        out += [f"  split {l} = " + " × ".join(f"{d}:{n}" for d, n in ds) for l, ds in self.levels.items() if len(ds) > 1]
         types, elem, made, rows = self.types(self.lines), {}, {}, []
         for i, l in enumerate(self.lines):
             ref = f"{link[l.group] if l.group else 'chip'}:i{i}"

@@ -1,6 +1,6 @@
 //! Only as much of the topology as verification needs. [`crate::System::levels`] makes it.
 
-use crate::types::{BinaryName, Coord, Digit, Name};
+use crate::types::{BinaryName, Coord, Digit, Name, Part};
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,7 +22,7 @@ pub struct Level {
     pub link: BinaryName,
     /// May execute a stage within this level.
     pub stages: Vec<BinaryName>,
-    /// If the level is split into digits, the n of each `⟨n⟩`, most significant first. Empty if not split.
+    /// If the level is split into digits, the count of each, most significant first. Empty if not split.
     pub parts: Vec<usize>,
 }
 
@@ -31,6 +31,13 @@ pub struct Level {
 pub struct Switch {
     pub element: BinaryName,
     pub level: Name,
+}
+
+impl Level {
+    /// Those of its `split` line, most significant first. None if it is not split.
+    pub fn digits(&self) -> impl Iterator<Item = Digit> + '_ {
+        (0..self.parts.len()).map_while(Part::new).map(|p| Digit { level: self.name.clone(), part: Some(p) })
+    }
 }
 
 impl Levels {
@@ -43,7 +50,7 @@ impl Levels {
         let l = self.level(&d.level)?;
         match d.part {
             None => Some(l.count),
-            Some(n) => l.parts.contains(&n).then_some(n),
+            Some(p) => l.parts.get(p.place()).copied(),
         }
     }
 
@@ -51,9 +58,8 @@ impl Levels {
     pub fn place(&self, d: &Digit) -> Option<(usize, usize)> {
         let at = self.levels.iter().position(|l| l.name == d.level)?;
         let (l, inside) = (&self.levels[at], self.levels[at + 1..].iter().map(|l| l.count).product::<usize>());
-        let Some(n) = d.part else { return Some((inside, l.count)) };
-        let k = l.parts.iter().position(|p| *p == n)?;
-        Some((inside * l.parts[k + 1..].iter().product::<usize>(), n))
+        let Some(k) = d.part.map(Part::place) else { return Some((inside, l.count)) };
+        Some((inside * l.parts.get(k + 1..)?.iter().product::<usize>(), l.parts[k]))
     }
 
     /// `None` if a count is unknown or the product overflows.

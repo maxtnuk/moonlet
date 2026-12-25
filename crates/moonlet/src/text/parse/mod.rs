@@ -6,7 +6,7 @@ mod types;
 
 pub(crate) use definition::{op_def, Signs, RULES};
 pub(crate) use line::placed;
-pub(crate) use types::{binary_name, digit, head, value_name};
+pub(crate) use types::{binary_name, counted, digit, head, value_name};
 
 use crate::error::ParseReason;
 use crate::ops::{self, Kind, Op};
@@ -197,13 +197,13 @@ fn field<'a, T>(key: &'static str, value: impl Parser<&'a str, T, ErrMode<Fail>>
 mod tests {
     use crate::{System, Topology};
 
-    /// Columns count characters, not bytes: `←`, `→`, `▹` and `⟨` before the error count as one each.
+    /// Columns count characters, not bytes: `←`, `→` and `▹` before the error count as one each.
     #[test]
     fn columns_count_characters() {
-        let line = "  chip:ld1: load W ← ext → W : {hidden:4/chip⟨4⟩, ffn:16▹18/chip⟨2}";
+        let line = "  chip:ld1: load W ← ext → W : {hidden:4/chip.a, ffn:16▹18/chip.}";
         let text = format!("topology\n  level chip device\n  level node = chip × 8  nvswitch\n\nprogram\n{line}\n  return W\n");
         let e = System::parse("x.system.moonlet", &text).unwrap_err();
-        assert_eq!(e.to_string(), "x.system.moonlet:6:67: expected '⟩', found '}'");
+        assert_eq!(e.to_string(), "x.system.moonlet:6:65: expected one letter from a to z, which names a digit of the level, found '}'");
         assert_eq!(line.chars().nth(e.column - 1), Some('}'));
     }
 

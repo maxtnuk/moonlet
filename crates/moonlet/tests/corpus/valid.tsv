@@ -7,8 +7,8 @@ ffn-chip4-3lv	all_gather over three levels
 hidden-ffn-rack3	nested padding over three levels
 vocab-digits-n2c2	lookup with digit order (chip·node)
 vocab-kv-g	lookup; two digits of one level gathered at once
-ops-kv-g	all elementwise instructions; digits chip⟨4⟩ and chip⟨2⟩
-ops-kv-digits	the same with digit order (chip⟨4⟩·node)
+ops-kv-g	all elementwise instructions; digits chip.a and chip.b
+ops-kv-digits	the same with digit order (chip.a·node)
 ops-pad-kv	a padded axis passes through elementwise instructions
 ops-innet	switch_reduce
 stage-2	stages within one level: group=chip[{…}]

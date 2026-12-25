@@ -15,4 +15,10 @@ The first version.
 
 Experiments, which may change most or go away: estimated times (`moonlet.cost`), loops in a plan (`--loops`), executables (`moonlet build`) and the example for an NVIDIA GPU.
 
+**Changed in the text of plans.** A file with the old text is refused, and the error says what to write:
+
+| Before | Now |
+|---|---|
+| `split chip = chip⟨4⟩ × chip⟨2⟩` and `+chip⟨4⟩` | `split chip = chip.a:4 × chip.b:2` and `+chip.a` |
+
 What does not work yet is in [Status and limits](docs/status.md).

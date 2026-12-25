@@ -52,15 +52,15 @@ nvswitch:ag1  all_gather s → g  among chip, over nvswitch
 
 #[test_case("valid/ops-innet", "sw.node:nr1", "\
 sw.node:nr1  switch_reduce o.p → o.c1  among chip, over sw.node
-  state      +chip⟨4⟩ +chip⟨2⟩: each device has only a part of the sum
+  state      +chip.a +chip.b: each device has only a part of the sum
   adds       order=[0 1 2 3 4 5 6 7]
-  made by    chip⟨4⟩: m5 matmul sums over kv (sum kv), and kv is split over
-               chip⟨4⟩
+  made by    chip.a: m5 matmul sums over kv (sum kv), and kv is split over
+               chip.a
              m1 matmul, m2 matmul, e3 rotate_half, e4 mul, e5 rotate_half, and 8
                more keep kv
              ld3 load W, ld4 load V, ld5 load O read only the device's piece of
                kv
-             chip⟨2⟩: m5 matmul sums over g (sum g), and g is split over chip⟨2⟩
+             chip.b: m5 matmul sums over g (sum g), and g is split over chip.b
              m1 matmul, e3 rotate_half, e4 mul, m3 matmul, e9 softmax, and 3
                more keep g
              ld3 load W, ld5 load O read only the device's piece of g

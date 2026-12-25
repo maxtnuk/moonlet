@@ -28,7 +28,7 @@ element    = name ["(" name ")"]                            how a cell is stored
 axis       = name [":" size ["▹" padded]] ["/" split]
            | name ":.." bound ["▹×" parts] ["/" split]              an upper bound (1.6), e.g. tok:..4096▹×8/chip
 split      = digit  or  "(" digit ("·" digit)+ ")"          most significant digit first
-digit      = level  or  level "⟨" number "⟩"                e.g. node, chip⟨4⟩
+digit      = level  or  level "." letter                    a to z (1.3), e.g. node, chip.a
 tail       = [" ^" or (" +" digit or " ^" digit)+] (" @" digit ":" number)*
 operand    = value "[" [name ["/" split] (", " name ["/" split])*] "]"
 ```
@@ -155,10 +155,14 @@ Reading is strict. A single space or line out of canonical form is an error (F1)
 If a placement uses the 8 chips of a node as 4 · 2, the program starts with one line per such level:
 
 ```
-split line = "split " level " = " level "⟨" number "⟩" (" × " level "⟨" number "⟩")+          e.g. split chip = chip⟨4⟩ × chip⟨2⟩
+split line = "split " level " = " digit ":" number (" × " digit ":" number)+          e.g. split chip = chip.a:4 × chip.b:2
 ```
 
-The first digit is the outer, most significant one. In the example, for chip c, `chip⟨4⟩` is c div 2 and `chip⟨2⟩` is c mod 2.
+The first digit is the outer, most significant one. In the example, for chip c, `chip.a` is c div 2 and `chip.b` is c mod 2.
+
+- **Names.** The digits are named `a`, `b`, `c` and so on in the order of the line, and every other order is a read error. So one program still has one text. There are at most 26.
+- **Counts** are only in this line. Two digits can have the same count: `split chip = chip.a:2 × chip.b:2`.
+- **No other name looks like this.** The names of levels, axes and loops have no dot. A value can be called `chip.a`, but no value stands where a digit does.
 
 ### 1.4 Several programs in one file (provisional)
 
@@ -342,7 +346,7 @@ For every digit of a level, a value is in one of four states. The name of a loop
 
 With `+a ^b`, devices that differ only in b hold the **same part** of the sum. It is not enough that the sum over a is right for every b: the stages of L9 take each part from any device that has it.
 
-The size of the piece on one device = padded size (or actual size, if not padded) ÷ the product of the counts of the digits in the split. The number of the piece is the mixed-radix number in the order written: with `/(node·chip)`, device (n, c) holds piece n·C + c; with `/(chip·node)`, piece c·N + n. Where the digits `chip⟨4⟩` and `chip⟨2⟩` sit inside the device number is stated by the line of 1.3 (see 6.7).
+The size of the piece on one device = padded size (or actual size, if not padded) ÷ the product of the counts of the digits in the split. The number of the piece is the mixed-radix number in the order written: with `/(node·chip)`, device (n, c) holds piece n·C + c; with `/(chip·node)`, piece c·N + n. Where the digits `chip.a` and `chip.b` sit inside the device number is stated by the line of 1.3 (see 6.7).
 
 Padding `ffn:16▹18` means that the axis has 16 actual cells, extended to 18 with cells that hold 0. Padded cells are always 0, so no text says it (PD3).
 
@@ -362,7 +366,7 @@ Classes: **T** can be judged from the program section alone. **L** needs the top
 | F6 | `after` forms no cycle | T |
 | F7 | Some instruction makes every value that is read (inputs are made by `load`) | T |
 | F8 | The instruction that makes a value is an ancestor, through `after`, of every instruction that reads it | T |
-| N1 | In one value, a digit appears in only one of `/`, `+` and `@`, and only once: `{a/chip, b/chip}` is refused. A level and a digit of it, `chip` and `chip⟨4⟩`, count as the same here | T |
+| N1 | In one value, a digit appears in only one of `/`, `+` and `@`, and only once: `{a/chip, b/chip}` is refused. A level and a digit of it, `chip` and `chip.a`, count as the same here | T |
 | N2 | Axes of the same name have the same actual size, or the same upper bound (1.6), everywhere, also in the brackets of a `load` | T |
 | N3 | The padded size is larger than the actual size. With an upper bound: `▹×k` has a k of at least 2 | T |
 | N4 | A digit that splits an axis or is a partial sum is not marked `^` | T |
@@ -499,7 +503,7 @@ PD3 asks for 0 everywhere because it is the only number that a sum keeps. `all_r
 
 ### 3.4 Communication instructions
 
-The digits of level L are those named `L` or `L⟨n⟩`.
+The digits of level L are those named `L` or `L.a`, `L.b` and so on.
 
 | Instruction | Input condition | Output | Rules | Class |
 |---|---|---|---|---|
@@ -529,7 +533,7 @@ The digits of level L are those named `L` or `L⟨n⟩`.
 
 `all_gather` has an `order=` too. There it says which piece comes where, so another order gives another value. Here it changes only the last digits.
 
-`order[k]` is the number, within the group, of the device that contributed piece k. The group are the devices that differ only in the digits that are gathered, counted in the order of their device numbers, so by these digits in the order of the `split` line. The pieces are numbered by the same digits in the order written in the type. So a single digit always has number order, and so have several digits that the type has in the order of the `split` line. With `split chip = chip⟨3⟩ × chip⟨2⟩`, gathering `/(chip⟨2⟩·chip⟨3⟩)` needs `order=[0 2 4 1 3 5]`: piece 1 is on chip 2. Places count and not values: two pieces that hold only padding cannot be exchanged either.
+`order[k]` is the number, within the group, of the device that contributed piece k. The group are the devices that differ only in the digits that are gathered, counted in the order of their device numbers, so by these digits in the order of the `split` line. The pieces are numbered by the same digits in the order written in the type. So a single digit always has number order, and so have several digits that the type has in the order of the `split` line. With `split chip = chip.a:3 × chip.b:2`, gathering `/(chip.b·chip.a)` needs `order=[0 2 4 1 3 5]`: piece 1 is on chip 2. Places count and not values: two pieces that hold only padding cannot be exchanged either.
 
 **Another axis** (AA1 – AA5). `all_to_all` divides a value along another axis than before. It is `all_gather` along `from` and then cutting `to`, but a device receives only what it keeps:
 
@@ -563,7 +567,7 @@ For L11, take `hidden:8` and `head:4, hd:2`. `/chip` with 2 or 4 chips splits `h
 
 For L3 with loops, a round can have any length, so 250 cells in 4 rounds can be padded to 256 (rounds of 64 cells) or to 252. Go through the loops in the split, from left to right, and leave out the levels. A round of the first loop has padded size ÷ its count cells, and one of every later loop has the cells of a round of the loop before it ÷ its own count. For each of them, (count − 1) · the cells of its round must be less than the actual size. So `tok:100▹128/(core·i)` is right with 2 rounds, whatever the number of cores: one round has 64 cells. `tok:100▹192/(core·i)` with 3 rounds is not, because 2 rounds have 128 cells. A device can still have a round of only padding, as a device can have only padding without loops. In a nested loop, the last round of the outer loop can leave rounds of the inner one empty.
 
-For L9, take 8 chips as `chip⟨4⟩ × chip⟨2⟩` and a value with `+chip⟨4⟩ ^chip⟨2⟩`. Chips 0 and 1 hold the same part, so `chip[{0 2 4 6}{1 3 5 7}]` is right and `chip[{0 1 2 3 4 5 6 7}]` gives twice the sum. Without stages, `group=chip` means the first of these.
+For L9, take 8 chips as `chip.a:4 × chip.b:2` and a value with `+chip.a ^chip.b`. Chips 0 and 1 hold the same part, so `chip[{0 2 4 6}{1 3 5 7}]` is right and `chip[{0 1 2 3 4 5 6 7}]` gives twice the sum. Without stages, `group=chip` means the first of these.
 
 One limit: for **stages** (`group=chip[{…}]`), L5 only checks that the binary is some link kind of the topology. Which link belongs to which stage depends on bandwidths and is decided by whatever generated the program; the text does not say. If groups differ in size (`level node[1] = …`), the count is the one of the `level` line that is not overridden.
 
@@ -573,7 +577,7 @@ One limit: for **stages** (`group=chip[{…}]`), L5 only checks that the binary 
 |---|---|---|
 | RT3 | Some instruction makes each value named by `return`, and none is named twice | T |
 | RT4 | None of these values is a partial sum. No device has the sum, so an `all_reduce` must come first. They can be split: then every device returns its own piece. Padded cells are noted (6.2) | T |
-| SP1 | The level of a `split` line exists in the topology, each level has at most one line, names of digits do not repeat, and the product of the counts is the count of the level (provisional, 1.3) | L |
+| SP1 | The level of a `split` line exists in the topology, each level has at most one line, and the product of the counts is the count of the level (provisional, 1.3) | L |
 
 Topology lines that do not fit together (a missing level or element) are a read error, not a rule violation.
 
@@ -756,7 +760,7 @@ Except for 4, 5, 6 and 8, which have been decided and keep their numbers, these 
 4. **Decided: multiplying or adding partial sums.** Allowed where it is arithmetically right, and the definition of the instruction says so with `linear` (1.5): a `+` value times a `^` value, and the sum of two values with the same `+`. All else is a violation of O3, such as adding a whole value to a partial sum.
 5. **Decided: what is in padded cells.** Always 0, also in cells that `trim` or a table lookup throws away (3.3, PD3). So the number is not written, and a text with one cannot be read.
 6. **Decided: `order` when an all_gather covers several digits of one level.** It must give every piece the place that the type gives it (3.4, AG5).
-7. **The place of `chip⟨4⟩` and `chip⟨2⟩`.** The `split` line (1.3) is a proposal for writing it. That the first digit is the most significant, and that the product must equal the count of the level, are part of that proposal.
+7. **The place of `chip.a` and `chip.b`.** The `split` line (1.3) is a proposal for writing it. That the letters follow the order of the line, that the first digit is the most significant, and that the product must equal the count of the level, are part of that proposal.
 8. **Decided: the meaning of `rotate_half`.** It cuts the axis into halves (a, b) and produces (−b, a). An odd size is an error (3.3, PM3).
 9. **Batch axes in matmul.** An axis that is in both inputs and is not contracted is accepted here. Whether every generator and executor must support it is undecided.
 10. **Provisional rules.** These are implemented as described but have not been confirmed: owners and `send`, the notation of stages, the `order` field, `switch_reduce`, the order of digits in parentheses, the order in which digits are gathered, and cutting when reading.

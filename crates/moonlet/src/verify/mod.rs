@@ -390,9 +390,6 @@ impl<'a> Checker<'a> {
             if splits[..i].iter().any(|y| y.level == x.level) {
                 self.bad_line(line, Rule::SP1, format!("{} must have only one split line", x.level));
             }
-            if x.parts.iter().enumerate().any(|(k, n)| x.parts[..k].contains(n)) {
-                self.bad_line(line, Rule::SP1, format!("two digits have the same name, so a reference to it is ambiguous: {x}"));
-            }
         }
     }
 
@@ -470,19 +467,19 @@ mod tests {
     /// Two programs with a `split` line each, which no named program can have yet, and with a `return` each.
     #[test]
     fn findings_after_the_first_program_are_on_their_lines() {
-        let program = |name: &str| format!("\nprogram {name}\n  split chip = chip⟨2⟩ × chip⟨1⟩\n  chip:ld1: load x ← ext → x : {{tok:8}} f64 ^\n  return x\n");
+        let program = |name: &str| format!("\nprogram {name}\n  split chip = chip.a:2 × chip.b:1\n  chip:ld1: load x ← ext → x : {{tok:8}} f64 ^\n  return x\n");
         let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n{}{}", program("a on chip[0]"), program("b on chip[1]"));
         let r = SystemFile::parse("t", &text).unwrap().verify().unwrap();
         let line = |n: usize| text.lines().nth(n - 1).unwrap();
         let found: Vec<_> = r.violations.iter().map(|f| (f.rule, f.line, line(f.line).trim())).collect();
-        assert_eq!(found, [(Rule::SP1, 6, "split chip = chip⟨2⟩ × chip⟨1⟩"), (Rule::SP1, 11, "split chip = chip⟨2⟩ × chip⟨1⟩"), (Rule::RT3, 13, "return x")]);
+        assert_eq!(found, [(Rule::SP1, 6, "split chip = chip.a:2 × chip.b:1"), (Rule::SP1, 11, "split chip = chip.a:2 × chip.b:1"), (Rule::RT3, 13, "return x")]);
     }
 
     /// The lines of a program on 2 nodes of 4 chips: those of its violations, with the rules.
-    #[test_case("  split chip = chip⟨2⟩ × chip⟨1⟩\n  return y" => "SP1 7, RT3 9"; "a digit too few, and a value that is not there")]
-    #[test_case("  split node = node⟨2⟩ × node⟨1⟩\n  split chip = chip⟨3⟩ × chip⟨2⟩\n  return x" => "SP1 8"; "in the second split")]
-    #[test_case("  split node = node⟨2⟩ × node⟨1⟩\n  split chip = chip⟨4⟩ × chip⟨1⟩\n  return x" => ""; "two levels")]
-    #[test_case("  split chip = chip⟨4⟩ × chip⟨1⟩\n  split chip = chip⟨1⟩ × chip⟨4⟩\n  return x" => "SP1 8"; "one level twice")]
+    #[test_case("  split chip = chip.a:2 × chip.b:1\n  return y" => "SP1 7, RT3 9"; "a digit too few, and a value that is not there")]
+    #[test_case("  split node = node.a:2 × node.b:1\n  split chip = chip.a:3 × chip.b:2\n  return x" => "SP1 8"; "in the second split")]
+    #[test_case("  split node = node.a:2 × node.b:1\n  split chip = chip.a:4 × chip.b:1\n  return x" => ""; "two levels")]
+    #[test_case("  split chip = chip.a:4 × chip.b:1\n  split chip = chip.a:1 × chip.b:4\n  return x" => "SP1 8"; "one level twice")]
     fn split_and_return_lines(lines: &str) -> String {
         let (splits, end) = lines.split_at(lines.find("  return").unwrap());
         report(&format!("{splits}  chip:ld1: load x ← ext → x : {{tok:8}} f64 ^\n{end}\n"))
@@ -491,10 +488,10 @@ mod tests {
     /// `y.p` sums `h` away, which is split as `split` says, and is returned.
     #[test_case("chip" => "chip where chip:m1 makes it: {} f64 +chip; return the result of all_reduce y.p group=chip op=sum order=[0 1 2 3] instead"; "over one level")]
     #[test_case("(node·chip)" => "node · chip where chip:m1 makes it: {} f64 +node +chip; return the result of all_reduce y.p group=chip op=sum order=[0 1 2 3], then one with group=node and order=[0 1] instead"; "over two levels, the inner one first")]
-    #[test_case("(chip⟨4⟩·chip⟨1⟩)" => "chip⟨4⟩ · chip⟨1⟩ where chip:m1 makes it: {} f64 +chip⟨4⟩ +chip⟨1⟩; return the result of all_reduce y.p group=chip op=sum order=[0 1 2 3] instead"; "over two digits of one level")]
+    #[test_case("(chip.a·chip.b)" => "chip.a · chip.b where chip:m1 makes it: {} f64 +chip.a +chip.b; return the result of all_reduce y.p group=chip op=sum order=[0 1 2 3] instead"; "over two digits of one level")]
     fn a_returned_partial_sum(split: &str) -> String {
         let marks: String = split.trim_matches(['(', ')']).split('·').map(|d| format!(" +{d}")).collect();
-        let (load, digits) = (|v: &str| format!("  chip:l{v}: load {v} ← ext → {v} : {{h:8/{split}}} f64\n"), if split.contains('⟨') { "  split chip = chip⟨4⟩ × chip⟨1⟩\n" } else { "" });
+        let (load, digits) = (|v: &str| format!("  chip:l{v}: load {v} ← ext → {v} : {{h:8/{split}}} f64\n"), if split.contains('.') { "  split chip = chip.a:4 × chip.b:1\n" } else { "" });
         let sum = format!("  chip:m1: matmul a[h/{split}], b[h/{split}] contract=h → y.p : {{}} f64{marks}  after(chip:la, chip:lb)\n");
         let r = verified(&format!("{digits}{}{}{sum}  return y.p\n", load("a"), load("b")));
         let [f] = &r.violations.into_iter().filter(|f| f.rule == Rule::RT4).collect::<Vec<_>>()[..] else { panic!("one is expected") };
