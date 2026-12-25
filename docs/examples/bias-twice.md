@@ -1,6 +1,6 @@
 # A bias that is added twice
 
-Two GPUs each have half of `W`, so each gets a part of the product. The bias is added to each part, and then the parts are added up:
+Two chips each have half of `W`, so each gets a part of the product. The bias is added to each part, and then the parts are added up:
 
 ```python
 def wrong(x, W, b):
@@ -9,11 +9,11 @@ def wrong(x, W, b):
     return y
 ```
 
-The shapes are right, and PyTorch gives no error. Every number is too large by `b`. With four GPUs it would be too large by three times `b`.
+The shapes are right, and PyTorch gives no error. Every number is too large by `b`. With four chips it would be too large by three times `b`.
 
 ## Find it
 
-You say what the layer computes, and that `h` is divided over the GPUs. Nothing here is about parts of a sum:
+You say what the layer computes, and that `h` is divided over the chips. Nothing here is about parts of a sum:
 
 ```python
 def layer[tok, h, c](x: {tok, h}, W: {h, c}, b: {c}) -> {tok, c}:
@@ -21,8 +21,8 @@ def layer[tok, h, c](x: {tok, h}, W: {h, c}, b: {c}) -> {tok, c}:
 
 
 model = build(layer, {"tok": 5, "h": 8, "c": 3})
-gpus = Topology("gpu").group("node", 2, "nvlink")
-plan = compile(Placement(model, gpus, {"gpu": "h"}))
+chips = Topology("chip").group("node", 2, "nvlink")
+plan = compile(Placement(model, chips, {"chip": "h"}))
 ```
 
 The logs of both versions are in the repository, so you need no PyTorch to compare them:
@@ -57,7 +57,7 @@ The plan has the same order. You did not write it: a part of a sum and a whole v
 
 <!-- page: bias.html at step 2 -->
 
-- **step 1**: a `matmul` makes `dot.p` on each GPU.
+- **step 1**: a `matmul` makes `dot.p` on each chip.
 - **step 2**: an `all_reduce` adds the two parts.
 - **step 3**: an `add` of `b`, once.
 

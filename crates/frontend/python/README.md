@@ -1,6 +1,6 @@
 # moonlet for Python
 
-Write a model as Python functions over named axes, divide it over devices, and check PyTorch programs against the plan. **Your functions are never run.** The package reads their source and evaluates it.
+Plan how a model is divided over devices, see it, and check that your PyTorch code does the same. The model is a Python function over named axes. **Your functions are never run.** The package reads their source and evaluates it.
 
 ```python
 from moonlet.model import build

@@ -1,4 +1,4 @@
-"""Write a model as Python functions over named axes, and get a logical program.
+"""Plan how a model is divided over devices, see it, and check that PyTorch code does the same.
 
 - `moonlet.ops`: the operations, such as `dot` and `softmax`
 - `moonlet.weights`: `Params` and `Stack`, for classes of weights

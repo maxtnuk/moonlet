@@ -1,8 +1,8 @@
 # Overview
 
-Moonlet is a language for saying **how a model is divided over many devices**, with tools that check it.
+With Moonlet you **plan how a model is divided over devices**, see it, and check that your PyTorch code does the same.
 
-You write what the model computes, and which axis goes over which devices, in Python. Moonlet makes a *plan* from this: which piece of each value a device has, and where the devices communicate. A plan can be checked before anything runs, and a program in PyTorch can be checked against it.
+You write what the model computes, and which axis goes over which devices, in Python. Moonlet makes a *plan* from this: which piece of each value a device has, and where the devices communicate. A program in PyTorch can be checked against it.
 
 ![You write three things: the model, the placement and the topology. compile makes one plan from them, for all devices. show draws the plan, start runs it on this computer, and follow compares a PyTorch program with it.](images/overview.svg)
 
