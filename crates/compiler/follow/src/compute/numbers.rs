@@ -295,6 +295,8 @@ program
     #[test_case("aten::mul(self=%0, other=0.5) -> %2:float32[6]&2 @ f.py:1\naten::mul(self=%2, other=%1) -> %3:float32[6]&3 @ f.py:1\n" => "matches"; "as the system does it")]
     #[test_case("aten::mul(self=%0, other=%1) -> %2:float32[6]&2 @ f.py:1\naten::mul(self=%2, other=0.5) -> %3:float32[6]&3 @ f.py:1\n" => "matches"; "the factor last")]
     #[test_case("aten::mul(self=%1, other=0.5) -> %2:float32[6]&2 @ f.py:1\naten::mul(self=%2, other=%0) -> %3:float32[6]&3 @ f.py:1\n" => "matches"; "the factor with w")]
+    #[test_case("aten::mul(self=%1, other=0.5) -> %2:float32[6]&2 @ f.py:1\naten::expand(self=%2, size=[6], implicit=false) -> %4:float32[6]&2 @ f.py:1\naten::mul(self=%4, other=%0) -> %3:float32[6]&3 @ f.py:1\n" => "matches"; "an expand that repeats nothing after the factor")]
+    #[test_case("aten::mul(self=%1, other=0.25) -> %2:float32[6]&2 @ f.py:1\naten::expand(self=%2, size=[6], implicit=false) -> %4:float32[6]&2 @ f.py:1\naten::mul(self=%4, other=%0) -> %3:float32[6]&3 @ f.py:1\n" => "different"; "another factor before an expand that repeats nothing")]
     #[test_case("aten::mul(self=%0, other=0.5) -> %3:float32[6]&3 @ f.py:1\n" => "different"; "without w")]
     #[test_case("aten::silu(self=%0) -> %3:float32[6]&3 @ f.py:1\n" => "different"; "another formula")]
     #[test_case("aten::full(size=[], fill_value=0.5) -> %4:float32[]&4 @ f.py:1\naten::mul(self=%0, other=%4) -> %2:float32[6]&2 @ f.py:1\naten::mul(self=%2, other=%1) -> %3:float32[6]&3 @ f.py:1\n" => "matches"; "a tensor with one number")]
