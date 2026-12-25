@@ -175,4 +175,26 @@ mod tests {
     fn entries(line: &str) -> Option<(Digit, usize)> {
         of_line(line, |p, e, of| p.entry(e, of))
     }
+
+    /// The system takes entry 0 of `one` and then entry 1 of `k`, which are kept in the order of their names. The run can take them in any order.
+    #[test_case(&[(1, 0), (1, 1)] => "matches"; "as the system")]
+    #[test_case(&[(2, 1), (1, 0)] => "matches"; "the other one first")]
+    #[test_case(&[(1, 0), (1, 2)] => "different"; "another entry")]
+    fn an_entry_of_an_entry(taken: &[(usize, usize)]) -> &'static str {
+        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load w ← ext → w : {ch:6, one:2, k:4} f32\n  chip:e1: select w[ch, one, k] axis=one index=0 → f : {ch:6, k:4} f32  after(chip:ld1)\n  chip:e2: select f[ch, k] axis=k index=1 → y : {ch:6} f32  after(chip:e1)\n  return y\n";
+        let mut shape = vec![6, 2, 4];
+        let mut log = "moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput w %0:float32[6,2,4]&0 at [0,0,0]\n".to_string();
+        for (n, (dim, index)) in taken.iter().enumerate() {
+            shape.remove(*dim);
+            let made = shape.iter().map(|s| s.to_string()).collect::<Vec<_>>().join(",");
+            log += &format!("aten::select(self=%{n}, dim={dim}, index={index}) -> %{}:float32[{made}]&0 @ f.py:1\n", n + 1);
+        }
+        log += &format!("result %{} @ f.py:2\nfinished\n", taken.len());
+        match crate::follow(&moonlet::System::parse("s", system).unwrap(), &[("r".into(), log)], &moonlet::ops::known()).unwrap() {
+            crate::Answer::Matches(_) | crate::Answer::MatchesIf(..) => "matches",
+            crate::Answer::Different(_) => "different",
+            crate::Answer::LooksEqual(_) => "looks equal",
+            crate::Answer::Unclear(_) => "unclear",
+        }
+    }
 }
