@@ -9,7 +9,7 @@ This is an early version. The format of the files may change in any release, and
 | run a large model fast | `moonlet run` is for small sizes on one computer, on the CPU. A GPU has been used only in an [example](../examples/cuda/src/lib.rs) |
 | divide an image or a sequence and exchange only its edges | every device gets all windows |
 | compute only the chosen experts of a mixture | needs [an instruction of your own](examples/moe.md) |
-| check a backward pass of a PyTorch program, or a run with NCCL | has not been tried |
+| check a backward pass of a PyTorch program, or a run on several computers | has not been tried. With NCCL, runs on two GPUs of one computer have been |
 
 All limits, with their reasons: [models and plans](status/format.md), [the compiler](status/compiler.md), [running, and times](status/running.md).
 
