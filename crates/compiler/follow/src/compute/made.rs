@@ -25,7 +25,7 @@ impl Computer<'_> {
         match (self.step)(t) {
             Some(Step::Made(c)) => Some(c),
             // `arange(n) < 5` can be a mask, and not only the first step of a lookup
-            Some(Step::Rows(r)) => r.compared(self.program)?.reshaped(&t.shape),
+            Some(Step::Rows(r)) => r.cells(self.program)?.reshaped(&t.shape),
             Some(Step::Constant(n)) => Cells::new(&t.shape, |_| (n, rounded(n, rounding(elem(&t.dtype)).unwrap_or(0.0)))),
             Some(_) => None,
             None => {

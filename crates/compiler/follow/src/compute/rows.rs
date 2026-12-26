@@ -57,15 +57,17 @@ impl Rows {
         }
     }
 
-    /// The cells of `ids < n` and `ids >= n`, if the ids are numbers that no input is in.
-    pub(super) fn compared(&self, program: &Program) -> Option<Cells> {
+    /// The cells of `ids < n`, `ids >= n` and `ids - n`, if the ids are numbers that no input is in.
+    pub(super) fn cells(&self, program: &Program) -> Option<Cells> {
         let ids = self.ids.iter().find_map(|p| program.tables.cells(p))?;
-        let holds = |v: f64| match self.stage {
-            Stage::Below(n) => Some(v < n as f64),
-            Stage::From(n) => Some(v >= n as f64),
+        let cell = |v: f64| match self.stage {
+            Stage::Below(n) => Some(f64::from(v < n as f64)),
+            Stage::From(n) => Some(f64::from(v >= n as f64)),
+            // a larger number would not fit into each type
+            Stage::Shifted(n) => Some(v - n as f64).filter(|v| v.abs() < f64::from(i32::MAX)),
             _ => None,
         };
-        let cells = ids.cells.iter().map(|c| Some((f64::from(holds(c.0)?), 0.0))).collect::<Option<Vec<_>>>()?;
+        let cells = ids.cells.iter().map(|c| Some((cell(c.0)?, 0.0))).collect::<Option<Vec<_>>>()?;
         Some(Cells { shape: ids.shape, cells: cells.into() })
     }
 }
