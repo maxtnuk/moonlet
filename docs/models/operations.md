@@ -18,7 +18,7 @@ The functions are imported from `moonlet.ops`. The second column is what [the te
 | `rename(k, tok, to=t)` | `rename(k, tok -> t)` | The same values, with another name for an axis. |
 | `rename(k, tok, to=t, until=tok)` | `rename(k, tok -> t where t <= tok)` | The same, but each `tok` sees only the `t` up to itself. Also `until=slot[tok]` and `same=doc`, in the text `t <= slot[tok]` and `same doc(tok, t)`, joined with `and`. |
 | `unflatten(x, hidden, to=(head, hd), sizes=(4, ...))` | `unflatten(x, hidden -> head:4, hd)` | One axis becomes several, the first of which counts most: with `hd` 2, entry i of `hidden` is entry i / 2 of `head` and i % 2 of `hd`. `...`, or a size that is left out, follows from the others. |
-| `flatten(h, (head, hd), to=hidden)` | `flatten(h, head, hd -> hidden)` | The other way round. The axes need not be neighbours; the new one stands where the first one stood. |
+| `flatten(h, (head, hd), to=hidden)` | `flatten(h, head, hd -> hidden)` | The other way round. The new axis stands where the first one stood. |
 | `a, b = cut(m, mix, to=(pre, rest), sizes=(4, ...))` | `a, b = cut(m, mix -> pre:4, rest)` | Neighbouring parts of an axis, from its beginning, each a value of its own. Together they are all of `mix`, so name also a part that nothing reads. One size can be `...`, or left out. |
 | `join((near, far), (win, pick), to=at)` | `join(near, far, win, pick -> at)` | One after the other along an axis, with the axis of each. Their other axes and element types are the same. `at` stands where `win` stood. |
 | `window(x, tok, to=(tok, k), size=4, before=3)` | `window(x, tok -> tok, k:4, before=3)` | For each `tok`, itself and the 3 before it, along the new axis `k`: what a convolution, pooling or a sliding attention reads. Also with `stride`, `dilation` and `after`. [Where there is nothing](windows.md), a sum counts 0, and `amax` and `softmax` skip it. |
@@ -39,7 +39,7 @@ A value never changes, so there is no `x += y`. `x = x + y` makes a new value an
 
 **Order in the text.** Everything goes from left to right, `+` and `-` last. `*[…]` and `*` in one line need parentheses, because it would be easy to read them wrongly.
 
-**Axes.** A new axis such as `t` is also a type parameter of the function: `def attention[tok, hidden, t](…)`. It gets no size in `build`. The new name can also be that of an axis of the model, as in `rename(y, hd, to=hidden)`: both need the same size.
+**Axes.** A new axis such as `t` is also a type parameter of the function: `def attention[tok, hidden, t](…)`. It gets no size in `build`. Its name can be that of an axis of the model, if both have the same size: `rename(y, hd, to=hidden)`.
 
 **In a text,** an axis has one size in the whole file. If a value needs the same axis twice, rename one of them. In a file without `dim` lines sizes can be left out, for functions that you only want to look at: `moonlet show` then gives a warning. `moonlet compile` needs the size of every axis in the function that it places.
 
@@ -65,4 +65,24 @@ Many functions of PyTorch are a short formula of these. Write a function with it
 
 `exp(x) / (exp(x) + 1)` for `sigmoid` would be infinite divided by infinite for a large `x`. With `approximate="tanh"`, `gelu` has other values: `x * (1 / (exp((x + x * x * x * 0.044715) * -1.5957691216057308) + 1))`.
 
-`layer_norm`, `var` and others are in [PyTorch and the same as a model](../../skills/pytorch-to-moonlet/operations.md). For what is no formula there is [an operation of your own](own-operations.md).
+## A mean and a layer norm
+
+The size of an axis is no number in Python, so it is a setting, here `n`:
+
+```python
+# x.mean(-1). n is the size of hidden
+def mean[tok, hidden](x: {tok, hidden}, n: int) -> {tok}:
+    return sum(x, over=hidden) / n
+
+
+# F.layer_norm(x, (n,), w, b)
+def layer_norm[tok, hidden](x: {tok, hidden}, w: {hidden}, b: {hidden}, n: int) -> {tok, hidden}:
+    return rmsnorm(x - mean(x, n), over=hidden, eps=1e-5) * w + b
+```
+
+```console
+$ python crates/frontend/python/examples/layer_norm.py
+True
+```
+
+This is `build(layer_norm, {"tok": 4, "hidden": 6}, n=6)`, compared with NumPy. `var` and others are in [PyTorch and the same as a model](../../skills/pytorch-to-moonlet/operations.md), as text. For what is no formula there is [an operation of your own](own-operations.md).
