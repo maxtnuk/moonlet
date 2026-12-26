@@ -33,7 +33,7 @@ The rules of `follow` had been corrected with 30,000 others from the same genera
 | wrong: 11,801 | **0** | **0** | 1,012 | 10,789 |
 | right: 8,180 | 3,754 | 496 | 3,681 | 249 |
 
-**Here are false alarms:** 48 of the 7,937 programs without a mistake were `different`. Most of them add up equal copies and divide. There were 908 before `follow` learned [other steps than in the plan](../pytorch/exchanges.md#other-steps-than-in-the-plan). Its rules were written after seeing these programs, so new ones can do worse. One of them made 29 wrong programs `unclear`.
+**Here are false alarms:** 48 of the 7,937 programs without a mistake were `different`. Most of them add up equal copies and divide. There were 908 before `follow` learned [other steps than in the plan](../pytorch/other-exchanges.md#other-steps-than-in-the-plan). Its rules were written after seeing these programs, so new ones can do worse. One of them made 29 wrong programs `unclear`.
 
 Without `inputs=`, 327 wrong ones were `matches` or `looks equal`. 19 programs in 16 bits are not in the table.
 

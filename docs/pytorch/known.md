@@ -56,7 +56,7 @@
 
 ## Exchanges
 
-An exchange of the plan can be the same one in the run, or [one of another kind](exchanges.md#an-exchange-of-another-kind) that gives every rank the same value.
+An exchange of the plan can be the same one in the run, or [one of another kind](other-exchanges.md#an-exchange-of-another-kind) that gives every rank the same value.
 
 | In the plan | In the run |
 |---|---|

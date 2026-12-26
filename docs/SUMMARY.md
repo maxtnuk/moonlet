@@ -92,6 +92,7 @@
     - [Tensor parallel attention, as PyTorch divides it](pytorch/attention.md)
     - [Check every change in CI](pytorch/ci.md)
     - [Exchanges and their order](pytorch/exchanges.md)
+    - [Other exchanges than in the plan](pytorch/other-exchanges.md)
     - [Inputs that one rank reads](pytorch/broadcast.md)
     - [Pieces of several sizes](pytorch/padding.md)
     - [Compare around a function: `ops=`](pytorch/function.md)

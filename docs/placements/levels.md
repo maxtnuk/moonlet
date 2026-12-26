@@ -37,19 +37,7 @@ $ python four_cores.py
 
 A level that you do not name divides nothing, and all of its members compute the same.
 
-`{"board,core": "ffn"}` divides one axis over both levels: each of the four cores has a quarter.
-
-## A program with one step
-
-With one axis over several levels, the plan adds up and gathers in one step for each level. A PyTorch program often calls `dist.all_reduce(y)` over all ranks once. If every rank ends with the same cells and complete sums, [`plan.follow`](../pytorch/answers.md) says `matches`, with a note:
-
-```text,wrap
-the run adds over all 4 ranks in one step, the plan in two (nvswitch:ar1, ib:ar2). The last digits can differ
-```
-
-The same holds for more steps than in the plan, and for another order. A sum can also have a `reduce_scatter`, and later an `all_gather` of its pieces, among its steps. The answer is `different` if a part is left out or added twice, if pieces are joined in another order, or if the plan reads the value between its steps.
-
-An estimate of the plan is for its own steps, and not for those of the program.
+`{"board,core": "ffn"}` divides one axis over both levels: each of the four cores has a quarter. The plan then adds up in one step for each level, and a PyTorch program [may do it in one](../pytorch/other-exchanges.md#other-steps-than-in-the-plan).
 
 ## As many as you want
 

@@ -9,35 +9,7 @@
 
 An order that all ranks share, but not the plan, is a note. Collectives in groups of one rank do not count, unless the plan has one over several ranks instead: that is `different`.
 
-## An exchange of another kind
-
-A run can do one exchange of the plan with one of another kind that gives every rank the same value. That is `matches`, with a note:
-
-```text,wrap
-all_gather and a sum for nvswitch:ar1, which is an all_reduce in the plan. A rank gives 192 bytes and gets 384, and in the plan it gives 192 and gets 192
-```
-
-| In the plan | In the run |
-|---|---|
-| `all_reduce` | `all_gather` of the parts, and a sum of all of them: `sum(parts)`, `parts[0] + parts[1]`, `torch.stack(parts).sum(0)`, `out.view(n, …).sum(0)`, in any order |
-| `all_reduce` | `reduce_scatter`, if each rank then goes on with its own piece of the sum, or if an `all_gather` puts the pieces together |
-| `all_gather` | `all_reduce` of the pieces, each where it belongs among zeros: `a = torch.zeros(…); a[4:8] = x`, `F.pad`, `torch.cat` with zeros |
-| `all_gather` | `all_to_all`, if each rank then goes on with its own piece of what the others have: `all_to_all_single` with parts of the same size, or a list with a tensor for each rank |
-| `all_to_all` | `all_gather` or `all_reduce` as above, if each rank then goes on with the piece that it has in the plan |
-
-- **The same ranks and pieces, and one call for one line,** or for all lines of a sum in levels. With another group, or a wrong part or piece, the answer is not `matches`.
-- **Every rank has to add up the parts.** After anything not in this table, such as `parts.roll(1, 0)`, only the cells of the result are compared.
-- **Not for** messages, pieces of an axis that is padded, and a sum of some parts that is joined with other sums.
-
-`reduce` and `gather` are mostly `unclear`. A `scatter` is known if it [hands out an input](broadcast.md#each-rank-cuts-its-piece).
-
-## Other steps than in the plan
-
-A run can add or gather in one step what the plan does [level by level](../placements/levels.md#a-program-with-one-step), or in another order. That is `matches` with a note, if every rank ends with the same cells and each part of a sum once.
-
-So a sum can be a `reduce_scatter` in each node, an `all_reduce` between nodes, and an `all_gather`.
-
-If one step is a `broadcast`, a `gather`, messages, or an `all_reduce` of pieces among zeros, the others are not compared: the answer is `unclear` or `looks equal`, unless the result is wrong.
+A run can do some exchanges in another way than the plan: [Other exchanges than in the plan](other-exchanges.md).
 
 ## Messages
 
