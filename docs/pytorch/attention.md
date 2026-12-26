@@ -60,7 +60,7 @@ chips = Topology("chip").group("node", 2, "nvswitch")
 placement = Placement(model, chips, {"chip": ["head", "ffn"]})
 ```
 
-`Params` is from `moonlet.weights`, and makes [a group of weights](../python.md).
+`Params` is from `moonlet.weights`, and makes [a group of weights](../models/groups.md).
 
 | PyTorch | Model |
 |---|---|

@@ -111,8 +111,6 @@ fn commands_print_what_the_documents_show() {
         let text = read(path);
         let mut page = parts(&text);
         let mut shown = commands(&mut page);
-        // the pages about Python start in the folder of the package, and are run by its own tests
-        let package = package && !path.strip_prefix(start.join("docs")).is_ok_and(|p| p.starts_with("python") || p == Path::new("python.md"));
         let skip = |script: &str| !numpy && script.starts_with("python3 ") || !package && script.starts_with("python ");
         let scripts: Vec<&str> = shown.iter().map(|(_, s, _)| if skip(s) { ":\n" } else { s }).collect();
         let printed = run(&format!("docs-{k}"), start, &scripts);
@@ -572,8 +570,9 @@ fn programs_name_their_own_lines() {
 fn python_of_the_examples() {
     let folders = ["examples/llama-mlp", "examples/pytorch-bugs", "examples/decayed-sum", "crates/frontend/python/examples"];
     let sources: String = folders.iter().flat_map(|d| files(&root().join(d), &[".py"])).map(|p| read(&p)).collect();
-    // those of `docs/python` are looked at by the tests of the package
-    let pages: Vec<String> = files(&root().join("docs"), &[".md"]).into_iter().filter(|p| !p.strip_prefix(root().join("docs/python")).is_ok() && !p.ends_with("docs/python.md")).chain([root().join("README.md")]).map(|p| read(&p)).collect();
+    // they measure a GPU and a link, so no test could run a file with their code
+    let measured = ["docs/cost/estimate.md", "docs/cost/link.md"].map(|p| root().join(p));
+    let pages: Vec<String> = files(&root().join("docs"), &[".md"]).into_iter().filter(|p| !measured.contains(p)).chain([root().join("README.md")]).map(|p| read(&p)).collect();
     let shown: Vec<&str> = pages.iter().flat_map(|p| p.split("```python\n").skip(1)).map(|p| p.split("```").next().unwrap()).collect();
     assert!(shown.len() > 10);
     shown.iter().for_each(|s| assert!(sources.contains(s), "in no file:\n{s}"));

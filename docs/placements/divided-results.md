@@ -44,5 +44,5 @@ More about the line:
 - **Which name?** After `return y`, also of a single value, it is `y`. After a formula, `return x + y`, it is the name of the function: `"step.kv"`. The result itself is always [called like the function](lines.md#names-of-the-results) if it is the only one.
 - `kc.new` is the result that is [called like the input](lines.md#names-of-the-results) `kc`. `"kc.kv"` divides the input.
 - The line divides nothing. If `kv` of the result is not divided over exactly these levels, the compiler stops. All other axes are gathered.
-- **From Python**, the pieces stay on the devices [from one run to the next](../python/run.md).
+- **From Python**, the pieces stay on the devices [from one run to the next](../running/tokens.md).
 - `moonlet run` writes the pieces and also puts them together in `kc.new.npy`. Rename that file, and it is the next input. If the axis is padded, the file has the padding too, and is the next input as it is: the program pads this input by itself, and refuses a file whose added cells are not 0. This is not so for an axis with an upper bound: there a longer file is a longer input, so cut the padding off.

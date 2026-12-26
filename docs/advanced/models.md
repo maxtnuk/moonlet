@@ -5,42 +5,19 @@
 | You want to | Read |
 |---|---|
 | write an attention layer | [Attention, divided by heads](../examples/attention.md) |
-| repeat a layer | [Repeat a layer](../models/layers.md) |
+| give many weights one name | [Put weights in a group](../models/groups.md) |
+| repeat a layer, or choose with a setting | [Repeat a layer](../models/layers.md) |
+| begin with a Transformer that is ready | [Layers that are ready](../models/layers.md#layers-that-are-ready) |
 | keep a state from one token to the next | [Keep a state from token to token](../models/tokens.md) |
 | write a convolution, or pooling | [Write a convolution or a pooling](../models/windows.md) |
 | multiply by a number, or by the size of an axis | [Use numbers in a formula](../models/numbers.md) |
 | write `bf16`, or a mix of types | [Choose element types](../models/types.md) |
-| leave the number of tokens open | [Leave a size open](../python.md#a-size-that-is-left-open) |
-| have the axes of the result in a certain order | [Choose the order of the axes of a result](../python.md#the-order-of-the-axes-of-a-result) |
+| leave the number of tokens open | [Leave a size open](../models/open-sizes.md) |
+| have the axes of the result in a certain order | [Choose the order of the axes of a result](../models/result-order.md) |
 | use an operation that is not here | [Use an operation of your own](../models/own-operations.md) |
-| write the text from a program | [Write a model from a program](../files/model.md#write-it-from-a-program), or the package for [Python](../python.md) |
-| find a mistake | [Mistakes in a model](../models/mistakes.md) |
+| write the text from a program | [Write a model from a program](../files/model.md#write-it-from-a-program), or the package for [Python](../models/groups.md) |
+| find a mistake, or use a type checker | [Mistakes in a model](../models/mistakes.md) |
 | know what is not possible | [Limits of a model](../models/limits.md) |
-
-## Weights in a group
-
-Larger models have too many weights to list them in every function. In Python, a class with `Params` [gives a group of them a name](../python.md). In the text this is `params`, and `dim` has the sizes for the whole file.
-
-A plan has no groups. There, the weight `gate` in the group `p` is `p_gate`; to run it from Python, `p.gate` is right too. `flat()` shows the model with these names, one computation in each line:
-
-```console
-$ cd crates/frontend/python/examples && python -c "
-> from mlp import mlp
-> from moonlet.model import build
-> print(build(mlp, {'tok': 8, 'hidden': 4, 'ffn': 16}).flat(), end='')"
-mlp(x : {tok:8, hidden:4} f32,
-    p_gate : {hidden:4, ffn:16} f32,
-    p_up : {hidden:4, ffn:16} f32,
-    p_down : {ffn:16, hidden:4} f32):
-  h_gate = x ·[hidden] p_gate
-  h_silu = silu(h_gate)
-  h_up = x ·[hidden] p_up
-  h = h_silu ⊙ h_up
-  mlp = h ·[ffn] p_down
-  return mlp
-```
-
-The names of the values come from the text around them, so they stay when you add a line elsewhere.
 
 ## From PyTorch
 

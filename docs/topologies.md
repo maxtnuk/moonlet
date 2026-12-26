@@ -8,7 +8,7 @@ chips = Topology("chip").group("node", 2, "nvswitch")
 
 - **`"chip"`** names what computes.
 - **`.group("node", 2, "nvswitch")`** makes a *level*: 2 chips are one `node`, and `nvswitch` is the link that joins them.
-- **`bw=900`** can be added to a group. It is the speed of the link in GB/s, in each direction, and only needed to [estimate times](python/estimate.md).
+- **`bw=900`** can be added to a group. It is the speed of the link in GB/s, in each direction, and only needed to [estimate times](cost/estimate.md).
 
 One device is a group of one: `Topology("chip").group("node", 1, "nvswitch")`.
 

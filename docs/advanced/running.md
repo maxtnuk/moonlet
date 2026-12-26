@@ -4,6 +4,7 @@
 
 | You want to | Read |
 |---|---|
+| run a model for one token after the other, with a cache | [Run a model for every token](../running/tokens.md) |
 | see what one device has to do | [Make one program for each device](../commands/split.md) |
 | look at one device without the others | [Start the devices one by one](../running/devices.md#run-one-device-alone) |
 | have a program that you can read, and start by itself | [Build executables](../commands/build.md#what-is-in-one) |

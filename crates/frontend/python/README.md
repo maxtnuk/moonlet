@@ -23,7 +23,7 @@ layer(x : {tok, hidden}, up : {hidden, ffn}) -> {tok, ffn}:
 
 Install it from this folder with `pip install .`. It needs Python 3.14 or newer, or 3.12 [only for logs of PyTorch programs](../../../docs/pytorch/record.md#what-you-need), and [Rust](https://rustup.rs) 1.100 or newer.
 
-- To begin: [Getting started](../../../docs/getting-started.md), then [Models with groups of weights and layers](../../../docs/python.md).
+- To begin: [Getting started](../../../docs/getting-started.md), then [Put weights in a group](../../../docs/models/groups.md).
 - To check a program for `torch.distributed`: [Check a PyTorch layer, step by step](../../../docs/pytorch.md).
 - To install without Rust: [Build wheels of the Python package](../../../CONTRIBUTING.md#build-wheels-of-the-python-package).
 - To change the package: [Contributing](../../../CONTRIBUTING.md). Each module says at its top what it does, and `PARTS` in [`test_package.py`](tests/test_package.py) which may import which.

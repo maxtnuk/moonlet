@@ -12,19 +12,21 @@ import moonlet
 ROOT = Path(__file__).parents[1]
 
 
-def test_pages():
+def test_pages(tmp_path):
     docs = ROOT.parents[2] / "docs"
     blocks = {p: re.findall(r"```(\w+)\n(.*?)```", p.read_text(encoding="utf-8"), re.DOTALL) for p in sorted(docs.rglob("*.md"))}
     for name in ["mlp", "mistakes", "own_operation", "decode", "placements", "fastest", "times", "pieces"]:
         code = (ROOT / "examples" / f"{name}.py").read_text(encoding="utf-8")
         assert any(("python", code) in all for all in blocks.values()), name
-    # a test of moonlet-tools runs what the other pages show
-    mine = [b for p, all in blocks.items() if p == docs / "python.md" or p.parent == docs / "python" for b in all]
-    shown = [b for kind, b in mine if kind == "console" and b.startswith("$ python ")]
-    assert len(shown) == 4
+    # a test of moonlet-tools runs all that the pages show, but not when only the package changes
+    start = "$ python crates/frontend/python/examples/"
+    shown = [b for all in blocks.values() for kind, b in all if kind == "console" and b.startswith(start) and "\n$ " not in b]
+    assert len(shown) > 4
+    # some of them write a page
+    (tmp_path / "crates").symlink_to(ROOT.parents[1])
     for b in shown:
         command, out = b.split("\n", 1)
-        r = subprocess.run([sys.executable, *command.split()[2:]], cwd=ROOT.parents[2], capture_output=True, encoding="utf-8", check=True)
+        r = subprocess.run([sys.executable, *command.split()[2:]], cwd=tmp_path, capture_output=True, encoding="utf-8", check=True)
         assert r.stdout == out
 
 

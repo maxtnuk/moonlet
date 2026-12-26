@@ -9,7 +9,7 @@
 
 - **`start`** gets the inputs that stay the same, such as weights. Each device keeps its piece of them.
 - **`run`** gets the others, and gives the whole result. You choose which: `x` could be in `start`, and `up` in `run`. It can be called as often as you like, each time with another `x`.
-- **A weight `up` in [a group](python.md) `p`** is `p_up=up`, or `{"p.up": up}` in a dictionary before the others. Both work in `start` and in `run`. If a group is there [for each layer](models/layers.md), each layer has a weight of its own: `{"p.layers.up@0": up0, "p.layers.up@1": up1}`.
+- **A weight `up` in [a group](models/groups.md) `p`** is `p_up=up`, or `{"p.up": up}` in a dictionary before the others. Both work in `start` and in `run`. If a group is there [for each layer](models/layers.md), each layer has a weight of its own: `{"p.layers.up@0": up0, "p.layers.up@1": up1}`.
 - **At the end of `with`** the processes end.
 
 This is for finding out whether a plan is right. It is on the CPU, and not fast.
@@ -73,6 +73,6 @@ You need not do this for every placement. `compile` compares each plan with the 
 
 ## Next
 
-[All examples](examples.md) has more to copy from. A cache that stays on the devices is in [Run a model for every token](python/run.md).
+[All examples](examples.md) has more to copy from. A cache that stays on the devices is in [Run a model for every token](running/tokens.md).
 
 To find out what takes the time: [Compare and make faster](advanced/faster.md). To run a plan with the command `moonlet`, or with a program of your own: [More ways to run](advanced/running.md).

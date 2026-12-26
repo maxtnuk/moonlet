@@ -12,7 +12,7 @@ An address that ends in `#at=3.2 µs` opens the page at that moment.
 
 ## Estimated times
 
-They need the speeds of your devices: `plan.show("plan.html", hardware=gpu)`. [An example](../python/estimate.md#the-times-on-a-page) shows such a page, and [`Hardware.measure`](../python/estimate.md#measure-a-gpu) finds the speeds of a GPU.
+They need the speeds of your devices: `plan.show("plan.html", hardware=gpu)`. [An example](../cost/estimate.md#the-times-on-a-page) shows such a page, and [`Hardware.measure`](../cost/estimate.md#measure-a-gpu) finds the speeds of a GPU.
 
 The estimate is that of [`moonlet-cost`](../cost/overlap.md), with and without overlap, and [this far off](../benchmarks/one-device.md).
 

@@ -41,7 +41,7 @@ chip: hidden
   ib:ag2: all_gather mlp.g1
 ```
 
-`p | {"chip": axis}` is a [new placement with another line](../placements/lines.md#in-python). `shape` says what a device has of an input before anything is compiled; of layers that are divided, it is what a device has of one. The times are in [Find a fast placement in Python](../python/estimate.md).
+`p | {"chip": axis}` is a [new placement with another line](../placements/lines.md#in-python). `shape` says what a device has of an input before anything is compiled; of layers that are divided, it is what a device has of one. The times are in [Find a fast placement in Python](../cost/estimate.md).
 
 ## On one page
 

@@ -7,7 +7,7 @@ The estimates of the [model `basic`](../cost.md#the-constants) were compared wit
 
 ## One GPU
 
-An RTX 4060 Ti with the operations of PyTorch. [`rtx-4060-ti.constants`](../../crates/compiler/cost/rtx-4060-ti.constants) has its speeds, as [`Hardware.measure()`](../python/estimate.md#measure-a-gpu) gave them. Only the latency of the link was measured by hand. None was fitted to the plans below.
+An RTX 4060 Ti with the operations of PyTorch. [`rtx-4060-ti.constants`](../../crates/compiler/cost/rtx-4060-ti.constants) has its speeds, as [`Hardware.measure()`](../cost/estimate.md#measure-a-gpu) gave them. Only the latency of the link was measured by hand. None was fitted to the plans below.
 
 **A whole plan.** These are the two layers of [Compute in pieces](../placements/in-pieces.md), with computing and communicating at the same time. The GPU did the lines of one chip in their order, and had all of them before it began. **There was no second chip:** for every `all_reduce`, as many bytes as it would exchange went over PCIe in both directions.
 

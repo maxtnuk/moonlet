@@ -4,7 +4,7 @@ A line of a placement divides an axis over devices. With `time` in the place of 
 
 ## Find a good number of pieces
 
-A device can compute one piece while another is on its way. [`estimate`](../python/estimate.md) shows how much that saves. This is [`examples/pieces.py`](../../crates/frontend/python/examples/pieces.py):
+A device can compute one piece while another is on its way. [`estimate`](../cost/estimate.md) shows how much that saves. This is [`examples/pieces.py`](../../crates/frontend/python/examples/pieces.py):
 
 ```python
 """Into how many pieces two chips cut the tokens, so that they compute while other pieces are on their way. Nothing is run."""
@@ -132,4 +132,4 @@ As for axes that are divided over devices, but nothing has to be sent:
 - If the chips have pieces of the same axis, each of them divides its own: `chip: tok` and `time: tok:8`.
 - In attention, `k` and `v` of all tokens are needed for each of them, so the pieces are put together in every layer.
 
-A size that does not come out even is no problem: some pieces have one entry more. The rounds of a loop all have the same size, so there the axis is padded. If the chips have padded it already, or if [its size is known only when the program starts](../python.md#a-size-that-is-left-open), only a loop is possible, and the compiler says so.
+A size that does not come out even is no problem: some pieces have one entry more. The rounds of a loop all have the same size, so there the axis is padded. If the chips have padded it already, or if [its size is known only when the program starts](../models/open-sizes.md), only a loop is possible, and the compiler says so.

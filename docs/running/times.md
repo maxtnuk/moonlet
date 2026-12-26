@@ -42,4 +42,4 @@ not in it: 2987.5 µs to start the processes, to check the programs, and to conn
 - **Overlap.** With `--overlap`, lines of one device run at the same time. Then a line under the tables says how much of the time with communication a device also computed or read files: the hidden part. In the JSON these are `communicating_us` and `hidden_us` of each device. Communication inside a loop is not counted there, because the loop is one line. Loopback needs the same CPU as computing, so less is hidden here than on hardware whose links work by themselves.
 - **Not done:** [executables](../commands/build.md) and other device programs are not timed.
 
-To estimate times for other hardware from the bytes and multiplications of each instruction, see [Find a fast placement in Python](../python/estimate.md).
+To estimate times for other hardware from the bytes and multiplications of each instruction, see [Find a fast placement in Python](../cost/estimate.md).

@@ -74,7 +74,7 @@ The plan is right. If you want it like this, `warnings.filterwarnings("ignore", 
 - [Something is gathered](../placements.md#if-the-compiler-gathers-something) that you did not ask for. The plan is right.
 - [A size does not come out even](uneven.md), such as 5 tokens over 2 chips. The compiler adds zeros, and they are in no result.
 
-Errors are of the type `ModelError`, from `moonlet.errors`. A program that tries many placements [can catch them](../python/estimate.md).
+Errors are of the type `ModelError`, from `moonlet.errors`. A program that tries many placements [can catch them](../cost/estimate.md).
 
 ## Next
 
