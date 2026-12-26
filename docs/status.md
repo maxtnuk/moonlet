@@ -22,7 +22,7 @@ All limits, with their reasons: [models and plans](status/format.md), [the compi
 [`plan.follow`](pytorch.md) compares the logs of a run with a plan.
 
 - **It does not know every operation** ([what it knows](pytorch/known.md)). If it meets another one, it tries to compute small tensors with random inputs, and says `different` or `looks equal`. It cannot compute every operation of PyTorch: with the others the answer is `unclear`, also for a right program.
-- **It refuses plans** with sizes that are known only later, with several programs, or with other communication than `all_reduce`, `switch_reduce`, `all_gather` and `send` of whole values.
+- **It refuses plans** with sizes that are known only later, with several programs, or with other communication than `all_reduce`, `switch_reduce`, `all_gather`, `all_to_all` and `send`. A `send` of a part of a sum is refused too.
 - **It does not understand `reduce` and `gather`** in a run, nor a `scatter` of anything but [an input](pytorch/broadcast.md), nor a `broadcast` in the place of another exchange. The answer is then mostly `unclear`, also if the numbers are right. An exchange of another kind is understood in some cases, such as a `reduce_scatter` for an `all_reduce` ([more](pytorch/exchanges.md#an-exchange-of-another-kind)).
 - **It does not see everything,** such as a wrong kernel: [what the check does not see](pytorch/ci.md#what-the-check-does-not-see).
 - **It does not know the answer for many right programs,** and calls some of them `different`. In the tests with `--inputs` it called no wrong one right: [how often, for random programs and reported bugs](benchmarks/mistakes.md). With NCCL, only two GPUs of one computer have been tried.
