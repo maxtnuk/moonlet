@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 use crate::cells::{Cell, Cells, rounded, rounding};
-use crate::cells::arith::{Budget, best, cell, differ, highest, holds, largest, most, softmax, summed};
+use crate::cells::arith::{Budget, best, cell, differ, highest, holds, largest, most, places, softmax, summed};
 use crate::cells::number::{elem, is_whole};
 use crate::cells::solved::{Triangle, Window};
 use crate::cells::placed::running;
@@ -132,6 +132,19 @@ impl Computer<'_> {
             "topk" if *arg("largest") == Arg::Bool(true) => {
                 let (x, k) = (read("self")?, arg("k").whole()? as usize);
                 x.lines(dim(&x)?, budget, |l| if which == 0 { highest(l, k) } else { best(l, k) })
+            }
+            // `argsort` is the second result of it
+            "sort" => {
+                let (x, down, stable) = (read("self")?, *arg("descending") == Arg::Bool(true), *arg("stable") == Arg::Bool(true));
+                let turned = |c: &Cell| if down { *c } else { (-c.0, c.1) };
+                x.lines(dim(&x)?, budget, |l| {
+                    let l: Vec<Cell> = l.iter().map(turned).collect();
+                    if which == 0 { Some(highest(&l, l.len())?.iter().map(turned).collect()) } else { places(&l, l.len(), stable) }
+                })
+            }
+            "gather" => {
+                let x = read("self")?;
+                x.gathered(dim(&x)?, &read("index")?, budget)
             }
             "softplus" if [arg("beta"), arg("threshold")] != [&Arg::Number(1.0), &Arg::Number(20.0)] => None,
             "silu" | "sigmoid" | "softplus" | "sqrt" | "abs" | "log" => read("self")?.both_within(op, digit, shape, &one(0.0), budget),
@@ -323,6 +336,13 @@ mod tests {
     #[test_case("[1], dims=[]" => None; "all cells in a row")]
     fn rolls(how: &str) -> Option<Vec<f64>> {
         first("4", &format!("roll(self=%0, shifts={how}) -> %1:float32[4]&1"))
+    }
+
+    /// Of two that are the same, PyTorch does not promise which one comes first, unless it is asked to.
+    #[test_case("descending=false" => Some(vec![1.0, 2.0, 3.0, 5.0]); "the smallest one first")]
+    #[test_case("descending=true" => Some(vec![5.0, 3.0, 2.0, 1.0]); "the largest one first")]
+    fn sorts(how: &str) -> Option<Vec<f64>> {
+        first("4", &format!("sort(self=%0, dim=-1, {how}) -> [%1:float32[4]&1, %2:int64[4]&2]"))
     }
 
     const MAX: &str = "max_pool2d_with_indices(self=%0, kernel_size=[1, 2], stride=STRIDE, padding=[0, 0], dilation=[1, 1], ceil_mode=false) -> [%1:float32[1,1,1,N]&1, %2:int64[1,1,1,N]&2]";

@@ -188,13 +188,20 @@ pub(crate) fn highest(line: &[Cell], k: usize) -> Option<Vec<Cell>> {
 
 /// The places of the `k` largest cells. If two of them are so close that a run can have them in another order, it can be any place.
 pub(crate) fn best(line: &[Cell], k: usize) -> Option<Vec<Cell>> {
+    places(line, k, false)
+}
+
+/// `stable`: of two exact numbers that are the same, the one that comes first in the line stays the first.
+pub(crate) fn places(line: &[Cell], k: usize, stable: bool) -> Option<Vec<Cell>> {
     let mut order: Vec<usize> = (0..line.len()).collect();
-    order.sort_by(|a, b| line[*b].0.total_cmp(&line[*a].0));
+    // -0 is the same number as 0
+    order.sort_by(|a, b| (line[*b].0 + 0.0).total_cmp(&(line[*a].0 + 0.0)));
     if k > line.len() || line.iter().any(|c| c.0.is_nan() || c.1.is_nan()) {
         return None;
     }
     let most = most(line);
-    let close = |a: usize| order.get(a + 1).is_some_and(|b| !differ(line[order[a]], line[*b], most));
+    let same = |a: Cell, b: Cell| stable && a == b && a.1 == 0.0;
+    let close = |a: usize| order.get(a + 1).is_some_and(|b| !differ(line[order[a]], line[*b], most) && !same(line[order[a]], line[*b]));
     Some((0..k).map(|a| (order[a] as f64, if close(a) || a > 0 && close(a - 1) { line.len() as f64 } else { 0.0 })).collect())
 }
 
@@ -267,6 +274,16 @@ mod tests {
 
     fn numbers(c: &Cells) -> Vec<f64> {
         c.cells.iter().map(|c| c.0).collect()
+    }
+
+    /// Which places are known.
+    #[test_case(&[(2.0, 0.0), (5.0, 0.0), (2.0, 0.0)], false => vec![Some(1), None, None]; "two that are the same")]
+    #[test_case(&[(2.0, 0.0), (5.0, 0.0), (2.0, 0.0)], true => vec![Some(1), Some(0), Some(2)]; "two that are the same, and stay in their order")]
+    #[test_case(&[(-0.0, 0.0), (5.0, 0.0), (0.0, 0.0)], true => vec![Some(1), Some(0), Some(2)]; "-0 before 0")]
+    #[test_case(&[(2.0, 0.1), (5.0, 0.0), (2.0, 0.1)], true => vec![Some(1), None, None]; "two that rounding can turn round")]
+    #[test_case(&[(2.0, 0.0), (5.0, 0.0), (2.0, 0.1)], true => vec![Some(1), None, None]; "one that was rounded")]
+    fn order(line: &[Cell], stable: bool) -> Vec<Option<usize>> {
+        places(line, line.len(), stable).unwrap().into_iter().map(|(v, off)| (off == 0.0).then_some(v as usize)).collect()
     }
 
     #[test]
