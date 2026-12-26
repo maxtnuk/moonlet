@@ -25,7 +25,7 @@ pub(crate) struct Memories<'s> {
 }
 
 impl<'s> Memories<'s> {
-    /// They are empty.
+    /// Opens the memories of the device, which are empty.
     pub fn open(device: &'s dyn Device, shares: &[Share<'s>]) -> Result<Memories<'s>, Reason> {
         let store = if device.backend().is_some() { None } else { Some(device.open(shares)?) };
         Ok(Memories { device, store, tensors: HashMap::new(), views: HashMap::new() })
@@ -84,7 +84,7 @@ impl<'a> Held<'a> {
     pub fn get(&mut self, v: &ValueName) -> Result<Tensor, Reason> {
         let none = || Error::NotHere { value: v.clone() };
         match self {
-            // this copies nothing
+            // a clone shares the cells, so nothing is copied
             Held::Host(_, all) => Ok(all.get(v).ok_or_else(none)?.clone()),
             Held::Device(s) => s.store.read(s.views.get(v).ok_or_else(none)?),
         }
@@ -171,7 +171,7 @@ impl<'a> Held<'a> {
                 all.get_mut(whole).ok_or_else(|| none(whole))?.put(&at, &x);
             }
             Held::Device(s) => {
-                // it does not wait for a line that has not made it
+                // it is still there if `v` is only a view of other cells: a later loop with a value of this name must not write there
                 s.aimed.remove(v);
                 let (from, to) = (s.views.get(v).ok_or_else(|| none(v))?, s.views.get(whole).ok_or_else(|| none(whole))?.part(cells));
                 if *from != to {

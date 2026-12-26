@@ -54,7 +54,7 @@ impl Compute<'_> {
                 all.push(Move::of(x, whole.part(&part))?);
             }
         }
-        // or some cells of the result would have no value, or some of the operands no place
+        // otherwise some cells of the result would have no value, or some of the operands no place
         if next == cells && all.len() == self.inputs.len() { Ok(all) } else { Err(Error::Together { axis: to.clone(), cells, together: next }) }
     }
 
@@ -129,7 +129,8 @@ impl Compute<'_> {
         Ok((x, y))
     }
 
-    /// With the one axis `to` if one step goes through all of `several` in the operand, and otherwise with `several`: then the result is taken apart.
+    /// The move has the one axis `to` if one step goes through all of `several` in the operand, and otherwise with `several`: then the result is
+    /// taken apart.
     fn flattened(&self, x: &View, y: &View, several: &[&Name], to: &Name) -> Result<Move, Error> {
         let (held, ty) = self.cut_out(0, x)?;
         let result = self.result(y)?;
@@ -142,7 +143,7 @@ impl Compute<'_> {
         Move::of(x, y)
     }
 
-    /// What operand `k` reads of `held`, with the type of that: a device can cut its share out of an axis.
+    /// What operand `k` reads of `held`, with its type after that: a device can cut its share out of an axis.
     fn cut_out(&self, k: usize, held: &View) -> Result<(View, Type), Error> {
         let x = &self.op.operands()[k];
         let mut ty = self.inputs[k].ty.clone();

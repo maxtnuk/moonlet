@@ -8,7 +8,7 @@ use moonlet_split::Fingerprint;
 use std::path::Path;
 
 impl Parts {
-    /// From the heads of the files in a folder, for the axes with an upper bound. Every device that sees the same files finds the same.
+    /// Finds the sizes of the axes with an upper bound, from the headers of the files in a folder. Every device that sees the same files finds the same.
     pub fn sizes(&self, inputs: &Path) -> Result<Sizes, Error> {
         self.sizes_of(|name| Ok(npy::shape(&Inputs::file(inputs, name))?))
     }
@@ -30,7 +30,8 @@ impl Parts {
         Ok(Sizes::find(&given, &instrs)?)
     }
 
-    /// Its fingerprint also covers the sizes. So devices that found different ones do not meet, and a recording is not replayed with others.
+    /// The same system with these sizes. Its fingerprint also covers them. So devices that found different ones do not meet, and a recording is not
+    /// replayed with others.
     pub fn with_sizes(&self, sizes: &Sizes) -> Result<Parts, Error> {
         let device = |d: &Planned| Ok(Planned { kind: d.kind.clone(), name: d.name.clone(), program: d.program.with_sizes(sizes)? });
         Ok(Parts {
@@ -41,7 +42,7 @@ impl Parts {
     }
 }
 
-/// Of a system that runs with these sizes.
+/// The fingerprint of a system that runs with these sizes.
 pub(crate) fn sized(source: Fingerprint, sizes: &Sizes) -> Fingerprint {
     if sizes.is_empty() {
         return source;
@@ -68,7 +69,7 @@ impl Bounds {
         self.inputs.iter().map(|(v, ty)| (*v, ty.parse().unwrap_or_else(|e| panic!("not a type: {ty}: {e}")))).collect()
     }
 
-    /// As [`Parts::sizes`] finds them.
+    /// The sizes that [`Parts::sizes`] finds too, without the programs.
     pub(crate) fn sizes(&self, folder: &Path) -> Result<Sizes, Error> {
         let name = |text: &str| Name::new(text).unwrap_or_else(|| panic!("not the name of an axis: {text}"));
         let types = self.types();

@@ -34,7 +34,7 @@ pub(crate) fn start(dir: &str, caller: &str, named: &BTreeMap<String, String>, b
         match serve(&mut talk, dir, device, limit, backend, known) {
             // the caller has closed the connection, because it needs nothing more
             Err(Error::Tcp(TcpError::CallerGone)) => Ok(()),
-            // who starts devices also says what went wrong
+            // the caller says what went wrong, so it is not said here too
             Err(e) => Ok(talk.tell(&Message::Failed { own: !e.is_from_another(), why: e.to_string() })?),
             Ok(never) => match never {},
         }
@@ -78,7 +78,7 @@ struct Served<'a> {
     device: usize,
     backend: &'a dyn Device,
     steps: Steps<'a>,
-    /// Those that only the first run gets.
+    /// The inputs that only the first run gets.
     kept: Vec<String>,
     first: bool,
 }
@@ -128,7 +128,7 @@ impl Served<'_> {
     }
 }
 
-/// Of a message that must be this one.
+/// The text of the next message, which must be this one.
 fn asked(talk: &mut Talk, what: &'static str) -> Result<String, Error> {
     match talk.hear(None)? {
         Message::Say { what: found, text } if found == what => Ok(text),

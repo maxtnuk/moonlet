@@ -12,16 +12,16 @@ pub(super) const HELLO: &str = "hello";
 pub enum Message {
     /// A question or an answer.
     Say { what: String, text: String },
-    /// As bytes of its element type.
+    /// A value, as bytes of its element type.
     Value { name: String, bytes: Vec<u8> },
     /// The device cannot go on. `own` if that did not begin at another device.
     Failed { own: bool, why: String },
 }
 
-/// Between one device and its caller. Both have one.
+/// The connection between one device and its caller. Each side has a `Talk`.
 pub struct Talk {
     stream: Stream,
-    /// Of the other side, if that is a device.
+    /// The number of the other side, if that is a device.
     device: Option<usize>,
 }
 
@@ -39,7 +39,7 @@ impl Talk {
         Ok(talk)
     }
 
-    /// Waits as long as the other side is there and does not take it.
+    /// If the other side does not take the message, waits as long as that side is there.
     pub fn tell(&mut self, m: &Message) -> Result<(), TcpError> {
         let message = match m {
             Message::Say { what, text } => Kind::Say.frame(what, text.as_bytes()),
@@ -68,12 +68,12 @@ impl Talk {
         self.stream.incoming()
     }
 
-    /// For another thread, which can [close](Talk::close) it while this one waits in [`Talk::hear`] or [`Talk::tell`].
+    /// The same connection for another thread, which can [close](Talk::close) it while this one waits in [`Talk::hear`] or [`Talk::tell`].
     pub fn again(&self) -> Result<Talk, TcpError> {
         Ok(Talk { stream: self.stream.again()?, device: self.device })
     }
 
-    /// For both sides.
+    /// Closes the connection for both sides.
     pub fn close(&self) {
         self.stream.close();
     }

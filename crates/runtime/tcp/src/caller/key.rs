@@ -8,7 +8,7 @@ use std::str::FromStr;
 
 const RANDOM: &str = "/dev/urandom";
 
-/// So that no other program of this computer can take the place of a device. Do not put it on a command line, which everybody can read.
+/// A secret, so that no other program of this computer can take the place of a device. Do not put it on a command line, which everybody can read.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Key([u8; 16]);
 
@@ -33,7 +33,7 @@ impl Display for Key {
     }
 }
 
-/// Does not show it.
+/// Does not show the key, which is a secret.
 impl Debug for Key {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
         f.write_str("Key(…)")

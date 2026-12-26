@@ -17,7 +17,7 @@ pub enum TcpError {
     /// The other device ended without a word.
     #[error("device {device} closed its connection")]
     Closed { device: usize },
-    /// Of a [`Talk`](crate::Talk) on the side of the device.
+    /// A device got this from its [`Talk`](crate::Talk) with the program that started it.
     #[error("the program that started this device is gone")]
     CallerGone,
     #[error("the program that started this device sent something unexpected: {what}")]

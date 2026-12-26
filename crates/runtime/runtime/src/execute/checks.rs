@@ -17,7 +17,8 @@ impl Unsupported {
         Ready::unchecked(program, device, backend, Inputs::Pieces(&[])).refused(true)
     }
 
-    /// Those that stay refused whatever sizes the axes with an upper bound get. A backend may decide by the sizes, so it is not asked about a line
+    /// The instructions that stay refused whatever sizes the axes with an upper bound get. A backend may decide by the sizes, so it is not asked
+    /// about a line
     /// with such an axis: only an element type or a memory that the device does not have is a reason then. For who does not know the sizes yet;
     /// [`Unsupported::of`] says the rest when they are known.
     pub fn at_any_size(program: &DeviceProgram, device: usize, backend: &dyn Device) -> Vec<Unsupported> {
@@ -26,13 +27,13 @@ impl Unsupported {
 }
 
 impl Ready<'_> {
-    /// If not `sized`, only those of [`Unsupported::at_any_size`].
+    /// If not `sized`, only the instructions that [`Unsupported::at_any_size`] gives.
     pub(super) fn refused(&self, sized: bool) -> Vec<Unsupported> {
         let around = Around { machine: &self.program.machine, values: &self.values, rounds: &[] };
         self.program.steps.iter().flat_map(|s| self.refused_line(Line { id: s.id(), instr: &s.placed.instr, step: Some(s) }, around, sized)).collect()
     }
 
-    /// The line itself, or those inside of it. Whether a line is supported is the same in every round.
+    /// The line itself if it is refused, or the lines inside of it that are. Whether a line is supported is the same in every round.
     fn refused_line(&self, line: Line, around: Around, sized: bool) -> Vec<Unsupported> {
         let i = line.instr;
         if let Err(reason) = self.supported(&line, around, sized) {
@@ -89,7 +90,7 @@ impl Ready<'_> {
     /// places it needs. A memory that is only imitated has room for everything.
     fn fits(&self, v: &Value, machine: &Machine) -> Result<(), Error> {
         let shares = if self.backend.backend().is_some() { vec![] } else { Share::all(self.program) };
-        // a shape that is not known is the matter of others
+        // this is only about room: that a type has no shape is not said here
         let (Some(share), Ok(shape)) = (Share::find(&shares, v.ty.memory.as_ref()), machine.local_shape(&v.ty)) else { return Ok(()) };
         let piece = Piece { axes: v.ty.axes.iter().zip(shape).map(|(a, n)| (&a.name, n as u64)).collect(), elem: &v.ty.elem };
         share.check_fits(0, piece.bytes())

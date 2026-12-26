@@ -12,9 +12,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-/// For the devices to connect once all have said where they listen.
+/// How long the devices have to connect once all have said where they listen.
 const LIMIT: Duration = Duration::from_secs(30);
-/// Of the message with which a device asks for lanes.
+/// The label of the message with which a device asks for lanes.
 const LANES: &str = "lanes";
 
 /// What the lanes of a device look at while they wait: the connections that the devices had before. Nothing goes over them now but the reason of a device
@@ -40,7 +40,7 @@ impl Above {
         heard.as_ref().map_or(Ok(()), |why| Err(Fault::Over(why.clone())))
     }
 
-    /// One that stops says so here, but the two connections need not end in this order.
+    /// Why a lane to `device` was closed. If the device has stopped, it says so over the other connection, but that can arrive later.
     pub fn closed(&self, device: usize) -> TcpError {
         let deadline = Instant::now() + super::tcp::GOODBYE;
         loop {
@@ -55,7 +55,7 @@ impl Above {
     }
 }
 
-/// To every other device that has met it.
+/// What a device tells every other one when it asks for lanes.
 struct Asks {
     /// Whoever connects has to know it, as in [`Hello`].
     meeting: u64,
@@ -85,7 +85,7 @@ impl Asks {
     }
 }
 
-/// For which meeting, which device it comes from and which lane it is.
+/// The first message in a new lane: for which meeting, which device it comes from and which lane it is.
 fn opening(meeting: u64, device: usize, name: &str) -> String {
     format!("{}\ndevice {device}\nlane {name}\n", Hello::meeting_line(meeting))
 }
@@ -115,7 +115,7 @@ impl Tcp {
         Ok(Lanes::new(lanes.collect::<Vec<_>>(), move || halted.halted.store(true, Ordering::Relaxed)))
     }
 
-    /// Of every lane, one to each device that has it too. The device with the lower number listens, as when the devices met.
+    /// The connections of every lane, one to each device that has it too. The device with the lower number listens, as when the devices met.
     fn streams(&mut self, names: &[BinaryName]) -> Result<BTreeMap<String, BTreeMap<usize, Stream>>, TcpError> {
         let mut each: BTreeMap<String, BTreeMap<usize, Stream>> = names.iter().map(|n| (n.to_string(), BTreeMap::new())).collect();
         let Some(here) = self.peers.values().next().map(Stream::here).transpose()? else { return Ok(each) };

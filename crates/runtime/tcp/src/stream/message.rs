@@ -10,7 +10,7 @@ use std::convert::Infallible;
 
 pub(super) const MAGIC: [u8; 3] = *b"MLT";
 pub(super) const VERSION: u8 = b'1';
-/// Of a label or a text, so that a wrong length does not ask for a lot of memory.
+/// The most bytes of a label or a text, so that a wrong length does not ask for a lot of memory.
 pub(super) const TEXT: usize = 1 << 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,7 +23,7 @@ pub enum Kind {
     Data = 3,
     /// The sender cannot go on; the body says why.
     Stop = 4,
-    /// Between a device and the program that started it: the label says what is asked for or answered.
+    /// The label says what is asked for or answered: between a device and the program that started it, or between devices that open lanes.
     Say = 5,
 }
 
@@ -34,12 +34,12 @@ pub enum Fault {
     Closed,
     /// The run has ended elsewhere, for this reason.
     Over(String),
-    /// From the other side.
+    /// The other side sent something that is not allowed, which this names.
     Wrong(&'static str),
 }
 
 impl Fault {
-    /// If the other side is this device.
+    /// The error for this if the other side is `device`.
     pub fn of(&self, device: usize) -> TcpError {
         match self {
             Fault::Closed => TcpError::Closed { device },
@@ -50,7 +50,7 @@ impl Fault {
     }
 }
 
-/// The body has to be read next.
+/// What a message begins with. Its body has to be read next.
 pub struct Head {
     pub kind: Kind,
     pub label: String,

@@ -8,7 +8,7 @@ use moonlet::{DType, Name, Op, Type};
 /// a memory of the device, such as that of a GPU.
 ///
 /// The executor finds the place for every value and says where to read and where to write ([`Store`]). It also does what only
-/// moves cells, so a device never sees `copy`, `rename`, `unflatten`, `flatten`, `select`, `pad` and `trim`.
+/// moves cells, so a device never sees `copy`, `rename`, `unflatten`, `flatten`, `select`, `cut`, `join`, `pad` and `trim`.
 ///
 /// **Element types.** A device computes in the types of its memory, and rounds. So its last digits can differ from those of
 /// another device. [`Device::codec`] refuses the element types that the memory does not have.
@@ -41,7 +41,7 @@ pub trait Device {
         standard_codec(dtype)
     }
 
-    /// The backend without memory of its own that this is. Leave it out.
+    /// Only a [`Backend`] gives itself here, because its values are in the memory of the host. A device with memory of its own leaves this out.
     fn backend(&self) -> Option<&dyn Backend> {
         None
     }

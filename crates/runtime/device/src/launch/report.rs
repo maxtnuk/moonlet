@@ -20,14 +20,14 @@ impl Parts {
 }
 
 impl Planned {
-    /// Once, on the standard error. Nothing if no value is in such a memory.
+    /// Says on the standard error for which memories ordinary memory stands. Nothing if no value is in one besides the default one.
     pub fn say_imitated<'a>(devices: impl IntoIterator<Item = &'a Planned>) {
         if let Some(line) = imitated(&Planned::memories(devices)) {
             crate::eprintln!("{line}");
         }
     }
 
-    /// Those that values are in, without the default one.
+    /// The memories that values are in, without the default one.
     fn memories<'a>(devices: impl IntoIterator<Item = &'a Planned>) -> BTreeSet<&'a Name> {
         let values = devices.into_iter().flat_map(|d| d.program.instrs()).flat_map(|i| i.outs());
         values.filter_map(|v| v.ty.memory.as_ref()).collect()

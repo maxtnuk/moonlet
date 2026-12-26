@@ -149,7 +149,7 @@ fn a_type_with_padding_needs_a_0(dtype: &str, padded: bool) -> String {
     Unsupported::of(&p, 0, &backend).iter().map(|u| u.to_string()).collect()
 }
 
-/// A transport of which only `send` and `recv` are written must round the sum itself.
+/// The transport has only `send` and `recv`. The implementation of `all_reduce` that it gets has to round the sum.
 #[test]
 fn the_sum_of_a_group_is_rounded() {
     struct Other(Vec<f64>);

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
-/// For the other devices to stop by themselves after one has failed, so that they can say what they saw.
+/// How long the other devices have to stop by themselves after one has failed, so that they can say what they saw.
 pub(crate) const GRACE: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,7 +18,7 @@ pub enum Start {
     /// The same if the program that runs now is not a file of its own, but a library in an interpreter such as Python: `file` with the
     /// arguments `before`, and after them those of the device. It has to call [`interpret_args`](crate::interpret_args) with the same backend.
     Through { file: PathBuf, before: Vec<String> },
-    /// Another program that calls one of these, or takes the same arguments. Only that program knows what its backend can do, so
+    /// Another program that calls one of these functions, or takes the same arguments. Only that program knows what its backend can do, so
     /// nothing is checked for it before it starts. [`Parts::start`](crate::Parts::start) still fails if it refuses a line at any size.
     Program(PathBuf),
     /// The executable of the device in a folder that `moonlet build` wrote.
@@ -57,7 +57,7 @@ impl Planned {
 }
 
 impl Process {
-    /// It ends when its standard input does, which stays open here.
+    /// The process ends when its standard input does, which stays open here.
     pub fn start(&self, device: usize, options: impl FnOnce(&mut Command), out: Stdio) -> Result<Child, Error> {
         let mut c = Command::new(&self.file);
         c.args(&self.before).args(["--device", &device.to_string()]);
@@ -72,12 +72,12 @@ impl Process {
 pub(crate) struct Started(pub Vec<(usize, Child)>);
 
 impl Started {
-    /// In the order of the devices.
+    /// The numbers of the processes, in the order of the devices.
     pub fn ids(&self) -> Vec<u32> {
         self.0.iter().map(|(_, c)| c.id()).collect()
     }
 
-    /// At most [`GRACE`] after the first failure. Returns the failures, first one first.
+    /// Waits until all have ended, or until [`GRACE`] after the first failure. Returns the failures, first one first.
     pub(super) fn wait(&mut self) -> Result<Vec<(usize, ExitStatus)>, Error> {
         let (mut failed, mut since) = (vec![], None);
         while !self.0.is_empty() && since.is_none_or(|t: Instant| t.elapsed() < GRACE) {

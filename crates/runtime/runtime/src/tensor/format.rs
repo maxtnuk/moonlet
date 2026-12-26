@@ -82,7 +82,7 @@ impl<'a> Format<'a> {
         self.codec.numpy()
     }
 
-    /// Of the element type.
+    /// The name of the element type.
     pub(crate) fn name(&self) -> &str {
         self.dtype.name()
     }

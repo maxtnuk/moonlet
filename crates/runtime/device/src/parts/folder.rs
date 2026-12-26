@@ -4,7 +4,7 @@ use crate::Error;
 use moonlet_split::{Files, DEVICES, PROGRAM, SYSTEM};
 use std::path::Path;
 
-/// Of the copy of the system, before it had the name of today.
+/// What an older `moonlet split` called the copy of the system, which is [`SYSTEM`] now.
 const OLD_SYSTEM: &str = "system.ir";
 
 /// The files that `moonlet split` writes, from a folder.
@@ -57,7 +57,7 @@ pub fn write_folder(dir: impl AsRef<Path>, files: &Files) -> Result<(), Error> {
 mod tests {
     use super::*;
 
-    /// Without this file, which had another name once, the folder is no mystery but has to be made again.
+    /// An older `moonlet split` gave this file another name, so the error says how to make the folder again.
     #[test]
     fn a_folder_without_the_list_of_devices() {
         let dir = std::env::temp_dir().join(format!("moonlet-no-devices-{}", std::process::id()));

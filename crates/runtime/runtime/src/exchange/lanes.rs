@@ -23,7 +23,7 @@ impl Lanes {
         Lanes { each: each.into_iter().map(|(name, lane)| (name, Mutex::new(lane))).collect(), halt: Box::new(halt) }
     }
 
-    /// The same with something around every lane.
+    /// The same lanes, each with something around it, such as a [`Record`](crate::Record).
     pub fn map(self, f: impl Fn(Lane) -> Lane) -> Lanes {
         let each = self.each.into_iter().map(|(name, lane)| (name, Mutex::new(f(lane.into_inner().unwrap_or_else(PoisonError::into_inner)))));
         Lanes { each: each.collect(), halt: self.halt }

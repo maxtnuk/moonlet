@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 impl Running<'_> {
-    /// Returns when all have met.
+    /// Starts the processes, and returns when all devices have met.
     pub(super) fn meet(&mut self, processes: &[Process], limit: Duration, kept: &str) -> Result<(), Error> {
         let caller = Caller::bind()?;
         let (at, key) = (caller.address()?.to_string(), caller.key());
@@ -46,12 +46,12 @@ impl Running<'_> {
         Ok(())
     }
 
-    /// To all devices from this number on, until one does not take it. That one has failed, and its answer says why.
+    /// Says something to all devices from this number on, until one does not take it. That one has failed, and its answer says why.
     fn say(&mut self, from: usize, what: &str, text: &str) {
         let _ = self.talks[from..].iter_mut().try_for_each(|t| t.tell(&say(what, text.to_string())));
     }
 
-    /// Of the next message of a device, which must be this one.
+    /// The text of the next message of a device, which must be this one.
     pub(super) fn heard(&mut self, device: usize, what: &str) -> Result<String, Error> {
         match self.talks[device].hear(None) {
             Ok(Message::Say { what: found, text }) if found == what => Ok(text),
@@ -59,7 +59,7 @@ impl Running<'_> {
         }
     }
 
-    /// As bytes. `None` if the device does not have it.
+    /// The value that a device sends next, as bytes. `None` if the device does not have it.
     pub(super) fn value(&mut self, device: usize, name: &str) -> Result<Option<Vec<u8>>, Error> {
         match self.talks[device].hear(None) {
             Ok(Message::Value { name: found, bytes }) if found == name => Ok(Some(bytes)),
@@ -68,7 +68,8 @@ impl Running<'_> {
         }
     }
 
-    /// A device often fails only because another one has, so this asks the others too, and gives them a moment to say it.
+    /// A device often fails only because another one has, so this asks the others too, and gives them a moment to say it. A device that is gone is
+    /// named first, and then one with a fault of its own.
     fn why(&mut self, device: usize, said: Result<Message, TcpError>) -> StepsError {
         if self.are_stopped() {
             return StepsError::Stopped;
@@ -82,7 +83,7 @@ impl Running<'_> {
             loop {
                 match next.take().unwrap_or_else(|| self.talks[d].hear(Some(deadline))) {
                     Ok(Message::Failed { own, why }) => found.push((if own { 1 } else { 2 }, d, why)),
-                    // what it has answered before
+                    // an answer that was on its way already; the reason can come after it
                     Ok(_) if d != device => continue,
                     Ok(_) => found.push((3, d, "it sent something else than its answer".to_string())),
                     Err(TcpError::Late { .. }) => {}
@@ -100,7 +101,7 @@ impl Running<'_> {
         Ok(Stopper { talks: self.talks.iter().map(|t| t.again()).collect::<Result<_, _>>()?, stopped: self.stopped.clone() })
     }
 
-    /// By a [`Stopper`].
+    /// Whether a [`Stopper`] has stopped the devices.
     pub(super) fn are_stopped(&self) -> bool {
         self.stopped.load(Ordering::SeqCst)
     }
@@ -125,7 +126,7 @@ impl Stopper {
     }
 }
 
-/// One that has closed its connection.
+/// Why a device is gone that has closed its connection.
 fn ended(c: &mut Child) -> String {
     let deadline = Instant::now() + GRACE;
     while Instant::now() < deadline {

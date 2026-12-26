@@ -29,7 +29,7 @@ impl<'a> Share<'a> {
         self.memory.bytes() / self.devices as u64
     }
 
-    /// `more` bytes, while `used` are taken.
+    /// An error if there is no room for `more` bytes while `used` are taken.
     pub fn check_fits(&self, used: u64, more: u64) -> Result<(), Error> {
         if used.checked_add(more).is_some_and(|all| all <= self.bytes()) {
             return Ok(());

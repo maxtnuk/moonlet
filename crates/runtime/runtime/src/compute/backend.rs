@@ -42,9 +42,9 @@ pub trait Backend {
         Ok(vec![self.run(c, inputs)?])
     }
 
-    /// Like [`run_multi_output`](Backend::run_multi_output), and the inputs belong to this call. If nobody reads an input later, under any name, its cells are not shared, and
-    /// [`Tensor::data_mut`] changes them without a copy. So a result can take the place of an input; if the cells are shared, it copies them
-    /// first, and the result is the same.
+    /// Like [`run_multi_output`](Backend::run_multi_output), and the inputs belong to this call. If nobody reads an input later, under any name, its
+    /// cells are not shared, and [`Tensor::data_mut`] changes them without a copy. So a result can take the place of an input; if the cells are
+    /// shared, it copies them first, and the result is the same.
     fn run_reusing_inputs(&self, c: &Compute, inputs: Vec<Tensor>) -> Result<Vec<Tensor>, Reason> {
         self.run_multi_output(c, &inputs.iter().collect::<Vec<_>>())
     }

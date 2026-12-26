@@ -5,7 +5,7 @@ use moonlet::ops::{self, Instructions};
 use moonlet::{Name, Section, SystemFile, Value};
 use moonlet_split::{DeviceProgram, Files, Fingerprint, DeviceList, DEVICES, PROGRAM};
 
-/// From the files of `moonlet split`.
+/// What the files of `moonlet split` say about a system.
 pub struct Parts {
     pub source: Fingerprint,
     /// In the order of their numbers.
@@ -14,10 +14,10 @@ pub struct Parts {
     pub returns: Vec<Value>,
 }
 
-/// As `devices.txt` says it.
+/// One device, as `devices.txt` lists it.
 pub struct Planned {
     pub kind: Name,
-    /// Of its program in the plan.
+    /// The name of its program in the plan.
     pub name: Name,
     pub program: DeviceProgram,
 }
