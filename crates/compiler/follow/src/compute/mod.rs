@@ -376,7 +376,13 @@ impl Computer<'_> {
             return Ok(vec![done]);
         }
         let one = Arg::Number(1.0);
+        // PyTorch lets a tensor without dimensions have dimension 0 and -1
+        let one_cell = self.call.arg("self").tensor().is_some_and(|t| t.shape.is_empty());
         Ok(match plain {
+            "sum" | "mean" | "amax" if one_cell && same_type("self") => vec![self.read("self")],
+            "sum" | "mean" | "amax" | "max" | "argmax" | "topk" | "softmax" | "_softmax" | "_safe_softmax" | "log_softmax" | "_log_softmax" | "var" | "std" if one_cell && *self.call.arg("other") == Arg::None => {
+                return Err(self.unknown(" of one cell without dimensions"));
+            }
             "empty" | "empty_like" | "new_empty" => vec![Err(self.lost(true, "memory that nothing was written to"))],
             "slice" | "select" | "split" | "split_with_sizes" | "unbind" | "narrow" => return self.parts(op, outs),
             "cat" | "stack" => vec![self.cat(outs[0])],

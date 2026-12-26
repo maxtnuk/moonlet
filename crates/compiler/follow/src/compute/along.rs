@@ -313,6 +313,22 @@ mod tests {
         p.added(dim, keep, &["t", "h"]).into_iter().map(|m| format!("{} {} {} {}", m.over[0], m.dims.len(), m.fixed.len(), m.sums.len())).collect()
     }
 
+    /// PyTorch lets a tensor without dimensions have the dimensions 0 and -1.
+    #[test_case("sum(self=%2, dim=[-1], keepdim=false, dtype=none) -> %3:float32[]&3" => "matches"; "sum")]
+    #[test_case("sum(self=%2, dim=[0], keepdim=true, dtype=none) -> %3:float32[]&3" => "matches"; "sum that keeps it")]
+    #[test_case("mean(self=%2, dim=[-1], keepdim=false, dtype=none) -> %3:float32[]&3" => "matches"; "mean")]
+    #[test_case("amax(self=%2, dim=[-1], keepdim=false) -> %3:float32[]&3" => "matches"; "amax")]
+    #[test_case("transpose(self=%2, dim0=0, dim1=-1) -> %3:float32[]&2" => "matches"; "transpose")]
+    #[test_case("max(self=%2, dim=-1, keepdim=false) -> [%3:float32[]&3, %4:int64[]&4]" => "unclear"; "max")]
+    #[test_case("topk(self=%2, k=1, dim=-1, largest=true, sorted=true) -> [%3:float32[]&3, %4:int64[]&4]" => "unclear"; "topk")]
+    #[test_case("_softmax(self=%2, dim=-1, half_to_float=false) -> %3:float32[]&3" => "unclear"; "softmax")]
+    #[test_case("argmax(self=%2, dim=0, keepdim=false) -> %4:int64[]&4 @ f.py:2\naten::_to_copy(self=%4, dtype=?dtype) -> %3:float32[]&3" => "unclear"; "argmax")]
+    fn along_a_dimension_of_one_cell(line: &str) -> String {
+        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:3} f32 ^\n  chip:e1: sum x[t] over=t → y : {} f32 ^  after(chip:ld1)\n  return y\n";
+        let log = format!("moonlet log 1\nrank 0 of 1\ninput x %0:float32[3]&0\naten::sum(self=%0, dim=[0], keepdim=false, dtype=none) -> %2:float32[]&2 @ f.py:1\naten::{line} @ f.py:2\nresult %3 @ f.py:3\nfinished\n");
+        crate::compute::tests::said(system, &[("r".into(), log)]).split(':').next().unwrap().into()
+    }
+
     /// `w[k=min(max(FROM, 0), 3)]` on one device, where FROM is `position − 1` or `ids − 1`. The run makes `%9`, and looks up these rows.
     fn rows(from: &str, run: &[&str]) -> String {
         let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram
