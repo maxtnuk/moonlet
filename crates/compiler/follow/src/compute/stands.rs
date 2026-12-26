@@ -241,12 +241,18 @@ fn sized(stand: &Stand, k: usize, results: usize, pieces: &[&Piece], has: &[Digi
                 let own: Vec<usize> = w.iter().flatten().map(|d| at(&d.axis)).collect();
                 own.windows(2).filter(|p| p[0] > p[1]).count()
             };
-            let like = text(all.iter().min_by_key(|w| turned(w)).expect("there are several"));
-            let more = |j: usize| if j == k { format!("\"{like}\"") } else { "\"…\"".into() };
-            let said: Vec<String> = (0..results).map(more).collect();
-            Err(format!("the sizes {:?} do not say which axes the result of {} has. Say it in the order that it has, such as ops={{\"{}\": ({}, {})}}", out.shape, stand.function, stand.op, stand.function, said.join(", ")))
+            let like = all.iter().min_by_key(|w| turned(w)).expect("there are several");
+            Err(unsaid(stand, k, results, out, like))
         }
     }
+}
+
+/// `like`: axes that the result could have.
+pub(crate) fn unsaid(stand: &Stand, k: usize, results: usize, out: &Tensor, like: &[Dim]) -> String {
+    let like = text(like);
+    let more = |j: usize| if j == k { format!("\"{like}\"") } else { "\"…\"".into() };
+    let said: Vec<String> = (0..results).map(more).collect();
+    format!("the sizes {:?} do not say which axes the result of {} has. Say it in the order that it has, such as ops={{\"{}\": ({}, {})}}", out.shape, stand.function, stand.op, stand.function, said.join(", "))
 }
 
 impl Given {

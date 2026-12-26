@@ -59,6 +59,7 @@ python skills/pytorch-to-moonlet/scripts/check.py examples/decayed-sum/decayed.p
 - **A function or a module,** for one line `op …` of the model. Its operands are the arguments with these names, or else those in their place. Every tensor that it gets has to be one.
 - **The axes of the result,** if the sizes do not say which it has. The answer is then `unclear` and shows what to write: `ops={"decayed_sum": (decayed, "[tok, h]")}`. Two axes in one dimension are `heads·hd`. For several results, it is one text for each.
 - If the function returns more than the instruction has, the rest is not known.
+- **A piece of another size** than those of the other ranks, such as 25 of 49 rows, can be the only tensor that a function gets, if the instruction computes each row for itself. What it gives for [zeros after the end](padding.md) is not known.
 
 The answer is `unclear` if the function was never called, reads a tensor that is none of its arguments, writes to one that was there before, or communicates. A module that reads weights of its own cannot stand for an instruction, since these are no arguments.
 
