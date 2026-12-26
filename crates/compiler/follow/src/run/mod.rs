@@ -221,6 +221,7 @@ impl<'a> Run<'a> {
         // equal cells make up for all but a fact, and without them it is not enough that the system has no such operation
         let least = if equal || self.by_number { Proof::Fact } else { Proof::Off };
         self.put_causes_first(least);
+        self.point_to_cause();
         let found = std::mem::take(&mut self.found).into_iter().map(|Found { proof, finding: mut f, .. }| {
             f.ranks.sort_unstable();
             f.sure = proof >= least;
@@ -272,7 +273,7 @@ impl<'a> Run<'a> {
             return;
         }
         let kind = match seen.shown {
-            _ if known => Kind::Cause { why: e.why.clone(), early: e.early, shown: seen.shown, turned: e.turned },
+            _ if known => Kind::Cause { why: e.why.clone(), early: e.early, shown: seen.shown, turned: e.turned, unknown: e.unknown },
             _ if e.early => Kind::Part,
             _ => Kind::Other,
         };
