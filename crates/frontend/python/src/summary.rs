@@ -311,7 +311,7 @@ fn largest(mut all: Vec<(String, u64, &[Name])>, n: usize) -> Vec<String> {
     some(all.into_iter().map(|a| a.0), n)
 }
 
-/// `tok 8, ffn 4 of 16`, or `tok up to 8`.
+/// `tok 8, ffn 4 of 16`, `h at most 25 of 49` if some devices have fewer, or `tok up to 8`.
 fn shape(m: &Machine, ty: &Type) -> Result<String> {
     if ty.axes.is_empty() {
         return Ok("one number".to_string());
@@ -321,7 +321,10 @@ fn shape(m: &Machine, ty: &Type) -> Result<String> {
         let whole = a.size.actual().or(a.size.bound());
         let up_to = if a.size.bound().is_some() { "up to " } else { "" };
         Ok(match (whole, a.size.most()) {
-            (Some(all), Some(most)) if pieces > 1 => format!("{} {up_to}{} of {all}", a.name, most.div_ceil(pieces)),
+            (Some(all), Some(most)) if pieces > 1 => {
+                let at_most = if up_to.is_empty() && most > all { "at most " } else { up_to };
+                format!("{} {at_most}{} of {all}", a.name, most.div_ceil(pieces))
+            }
             (Some(all), _) => format!("{} {up_to}{all}", a.name),
             _ => a.name.to_string(),
         })
