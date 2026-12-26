@@ -206,8 +206,8 @@ impl Program {
 }
 
 /// Operations that do the same to each cell, or to two cells in the same place.
-pub(crate) const CELLWISE: [&str; 34] = [
-    "silu", "sigmoid", "softplus", "relu", "exp", "log", "erf", "cos", "sin", "sqrt", "abs", "neg", "square", "pow", "rsqrt", "reciprocal", "mul", "div", "add", "sub", "rsub", "maximum", "minimum", "clamp", "clamp_min", "clamp_max",
+pub(crate) const CELLWISE: [&str; 37] = [
+    "silu", "sigmoid", "tanh", "softplus", "gelu", "relu", "leaky_relu", "exp", "log", "erf", "cos", "sin", "sqrt", "abs", "neg", "square", "pow", "rsqrt", "reciprocal", "mul", "div", "add", "sub", "rsub", "maximum", "minimum", "clamp", "clamp_min", "clamp_max",
     "masked_fill", "where", "_to_copy", "clone", "contiguous", "detach", "alias", "lift_fresh",
 ];
 
@@ -469,7 +469,7 @@ impl Computer<'_> {
     fn keeps_zeros(&self, op: &str, all: bool) -> bool {
         let number = |a: &str| self.number(a).filter(|n| n.is_finite());
         match op {
-            "relu" | "silu" | "neg" | "abs" | "sqrt" | "square" | "_to_copy" | "clone" | "contiguous" | "detach" | "alias" | "lift_fresh" | "sum" | "amax" | "mean" | "cat" | "expand" | "mm" | "mv" | "bmm" => true,
+            "relu" | "silu" | "gelu" | "tanh" | "neg" | "abs" | "sqrt" | "square" | "_to_copy" | "clone" | "contiguous" | "detach" | "alias" | "lift_fresh" | "sum" | "amax" | "mean" | "cat" | "expand" | "mm" | "mv" | "bmm" => true,
             "slice" | "narrow" | "split" | "split_with_sizes" | "select" | "unbind" | "t" | "transpose" | "permute" => true,
             "view" | "_unsafe_view" | "reshape" | "unsqueeze" | "squeeze" | "flatten" | "_reshape_alias" => true,
             // 0 times infinity is no number
@@ -477,6 +477,7 @@ impl Computer<'_> {
                 Arg::Tensor { tensor, .. } => self.cells(tensor).is_none_or(|c| c.cells.iter().all(|c| c.0.is_finite())),
                 _ => number(a).is_some(),
             }),
+            "leaky_relu" => number("negative_slope").is_some(),
             "div" => number("other").is_some_and(|n| n != 0.0) && *self.call.arg("rounding_mode") == Arg::None,
             "add" | "sub" => all && self.call.arg("other").tensor().is_some() && number("alpha").is_some(),
             "maximum" | "minimum" => all,
@@ -493,7 +494,8 @@ mod tests {
     use crate::{Answer, follow};
     use test_case::test_case;
 
-    /// Two ranks divide the 5 rows of `x`. The system computes `line` with its piece, and returns all rows, or their sum.
+    /// Two ranks divide the 5 rows of `x`. The system computes `line` with its piece, and returns all rows, or their sum. In several steps, as
+    /// `erf x.s[t/chip, h] → b; mul x.s[t/chip, h], b[t/chip, h]`, all but the last have a name.
     fn system(line: &str, sum: bool) -> moonlet::System {
         let axis = if line.contains("matmul") { "k" } else { "h" };
         let end = if sum {
@@ -506,8 +508,14 @@ mod tests {
             loads += &format!("  chip:ld{k}: load {name} ← ext → {name} : {{{shape}}} f32 ^\n");
             after += &format!(", chip:ld{k}");
         }
+        let mut first = String::new();
+        let (steps, line) = line.rsplit_once("; ").unwrap_or(("", line));
+        for (k, step) in steps.split("; ").filter(|s| !s.is_empty()).enumerate() {
+            first += &format!("  chip:st{k}: {step} : {{t:5▹6/chip, h:4}} f32  after({after})\n");
+            after += &format!(", chip:st{k}");
+        }
         let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:5, h:4}} f32 ^\n{loads}  \
-            chip:pd1: pad x axis=t 5→6 → x.s : {{t:5▹6/chip, h:4}} f32  after(chip:ld1)\n  chip:e1: {line} → a : {{t:5▹6/chip, AXIS:4}} f32  after({after})\n{end}  return y\n");
+            chip:pd1: pad x axis=t 5→6 → x.s : {{t:5▹6/chip, h:4}} f32  after(chip:ld1)\n{first}  chip:e1: {line} → a : {{t:5▹6/chip, AXIS:4}} f32  after({after})\n{end}  return y\n");
         moonlet::System::parse("s", &text.replace("AXIS", axis)).unwrap()
     }
 
@@ -540,9 +548,17 @@ mod tests {
     const SUM: [&str; 3] = ["sum(self=%5, dim=[0], keepdim=false, dtype=none) -> %9:float32[4]&9", "begin 0 c10d::allreduce_(tensors=[%9]) group 0 [0,1] reduce sum @ f.py:2", "waited 0"];
     const END: &str = "result %9 @ f.py:3";
     const EXP: &str = "exp x.s[t/chip, h]";
+    const GELU: &str = "scale x.s[t/chip, h] by=0.7071067811865476 → b; erf b[t/chip, h] → c; offset c[t/chip, h] by=1 → d; mul x.s[t/chip, h], d[t/chip, h] → e; scale e[t/chip, h] by=0.5";
+    const GELU_TANH: &str = "mul x.s[t/chip, h], x.s[t/chip, h] → b; mul b[t/chip, h], x.s[t/chip, h] → c; scale c[t/chip, h] by=0.044715 → d; add x.s[t/chip, h], d[t/chip, h] → e; scale e[t/chip, h] by=1.5957691216057308 → f; scale f[t/chip, h] by=0 → g; exp g[t/chip, h] → i; scale f[t/chip, h] by=-1 → j; exp j[t/chip, h] → l; offset l[t/chip, h] by=1 → m; div i[t/chip, h], m[t/chip, h] → n; mul x.s[t/chip, h], n[t/chip, h]";
+    const TANH: &str = "scale x.s[t/chip, h] by=-2 → b; exp b[t/chip, h] → c; offset c[t/chip, h] by=1 → d; scale x.s[t/chip, h] by=0 → e; exp e[t/chip, h] → f; div f[t/chip, h], d[t/chip, h] → g; scale g[t/chip, h] by=2 → i; offset i[t/chip, h] by=-1";
+    const LEAKY: &str = "scale x.s[t/chip, h] by=0.1 → b; maximum x.s[t/chip, h], b[t/chip, h]";
 
     /// The padding is cut off after a gather, whatever is in it. A sum needs zeros there.
     #[test_case("silu x.s[t/chip, h]", &["silu(self=%4) -> %5:float32[3,4]&5"], "matches"; "silu")]
+    #[test_case(GELU, &["gelu(self=%4, approximate='none') -> %5:float32[3,4]&5"], "matches"; "gelu")]
+    #[test_case(GELU_TANH, &["gelu(self=%4, approximate='tanh') -> %5:float32[3,4]&5"], "matches"; "gelu with tanh")]
+    #[test_case(TANH, &["tanh(self=%4) -> %5:float32[3,4]&5"], "matches"; "tanh")]
+    #[test_case(LEAKY, &["leaky_relu(self=%4, negative_slope=0.1) -> %5:float32[3,4]&5"], "matches"; "leaky relu")]
     #[test_case(EXP, &["exp(self=%4) -> %5:float32[3,4]&5"], "different"; "exp of 0 is 1")]
     #[test_case("scale x.s[t/chip, h] by=2", &["mul(self=%4, other=2) -> %5:float32[3,4]&5"], "matches"; "a factor")]
     #[test_case("offset x.s[t/chip, h] by=2", &["add(self=%4, other=2, alpha=1) -> %5:float32[3,4]&5"], "different"; "a number that is added")]
@@ -562,6 +578,20 @@ mod tests {
     fn an_operation_on_padded_rows(line: &str, run: &[&str], of_the_sum: &str) {
         assert_eq!(said(line, false, &[&[OWN, PAD], run, &GATHER, &[END]].concat()), "matches");
         assert_eq!(word(said(line, true, &[&[OWN, PAD], run, &SUM, &[END]].concat())), of_the_sum);
+    }
+
+    /// The own rows without padding, and then a function that is not that of the system, or is of other rows.
+    #[test_case(GELU, OWN, "gelu(self=%3, approximate='none')" => "matches"; "gelu")]
+    #[test_case(GELU, OWN, "gelu(self=%3, approximate='tanh')" => "different"; "that with tanh for the exact one")]
+    #[test_case(GELU_TANH, OWN, "gelu(self=%3, approximate='tanh')" => "matches"; "gelu with tanh")]
+    #[test_case(GELU_TANH, OWN, "gelu(self=%3, approximate='none')" => "different"; "the exact one for that with tanh")]
+    #[test_case(TANH, OWN, "tanh(self=%3)" => "matches"; "tanh")]
+    #[test_case(TANH, OWN, "gelu(self=%3, approximate='tanh')" => "different"; "gelu for tanh")]
+    #[test_case(LEAKY, OWN, "leaky_relu(self=%3, negative_slope=0.1)" => "matches"; "leaky relu")]
+    #[test_case(LEAKY, OWN, "leaky_relu(self=%3, negative_slope=0.2)" => "different"; "with another slope")]
+    #[test_case(GELU, "slice(self=%0, dim=0, start=0, end=«N», step=1) -> %3:float32[«N»,4]&0", "gelu(self=%3, approximate='none')" => "different"; "gelu of the first rows on both ranks")]
+    fn functions_of_own_rows(line: &str, own: &str, f: &str) -> String {
+        word(said(line, true, &[&[own, &format!("{f} -> %5:float32[«N»,4]&5")], &SUM[..], &[END]].concat()))
     }
 
     /// The rows after the end are 1 until they are hidden.
