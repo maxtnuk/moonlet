@@ -130,7 +130,7 @@ impl Computer<'_> {
         self.pairs("matmul", &self.program.alike(weights), &v, [&part("qk"), &part("kd"), &part("qd")], out)
     }
 
-    /// Dimensions are counted from the last one.
+    /// Cell by cell. The dimensions of `a` and `b` are paired from the last one on.
     pub(crate) fn elementwise(&self, name: &str, a: Vec<Piece>, b: Vec<Piece>, out: &Tensor) -> Known {
         let all: String = ('a'..='z').take(out.shape.len()).collect();
         let last = |n: usize| &all[all.len() - n..];
@@ -208,7 +208,7 @@ impl Unnamed {
 
 impl Piece {
     /// What the dimensions mean for the axes `shared`, which both operands have. Several answers are all right: of an axis that both have one
-    /// cell of, nothing says whether it is summed. None if this is no computation over named axes.
+    /// cell of, nothing says whether it is summed. Empty if this is no computation over named axes.
     pub(super) fn combined(&self, b: &Piece, [la, lb, lo]: [&str; 3], shared: &[String]) -> Vec<Unnamed> {
         let dim = |p: &Piece, letters: &str, l: char| letters.find(l).map_or(vec![], |k| p.dims[k].clone());
         let has = |d: &Dim, axis: &str| d.iter().any(|x| x.axis == axis);

@@ -31,7 +31,7 @@ struct Formula {
     when: fn(&Call) -> bool,
     /// In a smaller type PyTorch rounds once, and a system after each step.
     elems: &'static [&'static str],
-    /// What `matches` does not say.
+    /// How the formula of the plan can still differ, which the answer `matches` does not say.
     note: Option<&'static str>,
 }
 
@@ -49,7 +49,7 @@ const FORMULAS: &[Formula] = &[
     Formula { op: "softplus", is: "max(x, 0) + log(exp(min(x, -x)) + 1)", when: |c| [c.arg("beta"), c.arg("threshold")] == [&Arg::Number(1.0), &Arg::Number(20.0)], elems: &["f32"], note: None },
     Formula { op: "gelu", is: "x * (erf(x * 0.7071067811865476) + 1) * 0.5", when: |c| *c.arg("approximate") == Arg::Text("none".into()), elems: LARGE, note: None },
     Formula { op: "gelu", is: "x * sigmoid((x + x * x * x * 0.044715) * 1.5957691216057308)", when: |c| *c.arg("approximate") == Arg::Text("tanh".into()), elems: LARGE, note: None },
-    // with a slope above 1 the larger one is the other one
+    // with a slope above 1 it is the smaller one of the two
     Formula { op: "leaky_relu", is: "max(x, x * negative_slope)", when: |c| c.arg("negative_slope").number().is_some_and(|n| n <= 1.0), elems: &["f32", "f64", "bf16", "f16"], note: None },
     // as a mean it can be a part of an rmsnorm
     Formula { op: "var", is: "c = x - mean(x); mean(c * c)", when: |c| *c.arg("correction") == Arg::Number(0.0), elems: LARGE, note: None },
@@ -65,7 +65,7 @@ const FORMULAS: &[Formula] = &[
     Formula { op: "_fused_rms_norm", is: "x / sqrt(mean(x * x) + 0.0000000000000002220446049250313) * weight?", when: ANY, elems: &["f64"], note: None },
 ];
 
-/// The last one makes the result.
+/// The calls that a formula stands for. The last one makes the result.
 struct Steps {
     calls: Vec<(Call, Tensor)>,
     note: Option<&'static str>,
@@ -208,7 +208,7 @@ impl Writer<'_> {
             }
             (_, Arg::Tensor { .. }, Arg::Number(_)) => self.like(vec![("self", a), ("other", b), alpha()], op),
             ("div", Arg::Number(1.0), Arg::Tensor { .. }) => self.each("reciprocal", b),
-            // of a single cell there is no variance
+            // the variance of a single cell would be divided by `n - correction`, which is 0
             ("sub", Arg::Number(x), Arg::Number(y)) if x > y => Some(Arg::Number(x - y)),
             _ => None,
         }
@@ -303,7 +303,7 @@ impl Computer<'_> {
         }))
     }
 
-    /// `one` does a step, with the cells that are there by then.
+    /// The cells of the result, computed by the formula. `one` does a single step, and gets the cells of the steps before it.
     pub(crate) fn formula_cells(&self, out: &Tensor, one: impl Fn(&Call, &Rc<Tensor>, &HashMap<usize, Cells>) -> Option<Cells>) -> Option<Cells> {
         let mut own = HashMap::new();
         let mut last = None;

@@ -65,7 +65,7 @@ impl Said<'_> {
     /// Several axes in one dimension are never guessed: the log has to say them, as `heads·hd`. Dimensions and axes of one cell can be left out on
     /// both sides, since every cell stays where it is: a batch of one text has the shape 1 × 9 × 16, and is {tok:9, hidden:16}.
     pub(crate) fn order(self, ty: &Type, sizes: &[usize]) -> Result<Order, Misfit> {
-        // without the shape of the whole tensor, that of the piece says nothing new
+        // without the shape of the whole tensor, only the sizes of the piece can be compared
         let all: Vec<usize> = match self.whole {
             Some(_) => ty.axes.iter().zip(sizes).map(|(a, n)| a.size.actual().unwrap_or(*n)).collect(),
             None => sizes.to_vec(),

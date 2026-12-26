@@ -97,7 +97,7 @@ impl Piece {
         let numbers: Vec<usize> = parts.iter().map(|p| p.fixed[d]).collect();
         let mut sorted = numbers.clone();
         sorted.sort_unstable();
-        // they are the numbers of a digit within this one
+        // the numbers must be those of a smaller digit within `d`: 4 and 5 of 8 are the two numbers within the third pair
         let (n, step, low) = (parts.len(), sorted[1] - sorted[0], sorted[0]);
         let whole = step > 0 && sorted.iter().enumerate().all(|(k, x)| *x == low + k * step) && d.count % (step * n) == 0 && (low / step).is_multiple_of(n);
         if !whole {
@@ -179,7 +179,7 @@ impl Piece {
         self.same_in_a_row(other) && ends(self).iter().all(|n| *n == 0 || all.contains(n))
     }
 
-    /// Without an axis that it has only this number of. `None` if it has other cells, or adds them up.
+    /// This piece without the axis of `all`, of which it has only the number `k`. `None` if it has other cells, or adds them up.
     pub(crate) fn without(&self, all: &Digit, k: usize) -> Option<Piece> {
         let mut p = self.clone();
         // an axis with one cell has no digits, and one that is fixed can say more than `all`: cell 10 of 12 is cell 1 of the last 3
@@ -193,7 +193,7 @@ impl Piece {
         (fits && !p.sums.iter().flat_map(|s| s.keys()).any(|d| d.axis == all.axis)).then_some(p)
     }
 
-    /// As the piece with this number of a value that has one axis more.
+    /// This piece as a piece of a value that has the axis of `all` too, with the number `k` there.
     pub(crate) fn with(&self, all: &Digit, k: usize) -> Piece {
         Piece { fixed: merged_fixed(self.fixed.clone().into_iter().chain([(all.clone(), k)])), ..self.clone() }
     }

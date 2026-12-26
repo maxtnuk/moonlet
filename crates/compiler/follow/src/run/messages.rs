@@ -85,12 +85,12 @@ impl Run<'_> {
         (s.given, s.made, s.nodes) = (known.clone(), Some(vec![known.into()]), vec![node]);
     }
 
-    /// What the receiver has then. `paired`: whether it is known that these two belong together.
+    /// What the receiver has after the message. `paired`: whether it is known that these two belong together.
     fn arrived(&mut self, from: (usize, usize), to: (usize, usize), paired: bool) -> Known {
         let (a, b) = (&self.ranks[from.0].started[from.1], &self.ranks[to.0].started[to.1]);
         let (place, there) = (a.call.place.clone(), b.call.place.clone());
         let told = |sure| Lost { told: true, ..Lost::new(sure, "a message", &there) };
-        // one that takes what comes from any rank may have taken this
+        // an earlier `recv` from any rank may have taken this message
         let taken = self.ranks[to.0].started[..to.1].iter().any(|s| s.group == b.group && s.call.op == "c10d::recv_any_source_");
         let (Some(sent), Some(target)) = (&a.sent, &b.sent) else { return Err(told(false)) };
         if !paired || taken {
@@ -144,7 +144,7 @@ impl Run<'_> {
         let s = &self.ranks[r].started[k];
         let Some((sends, other, _)) = s.message().filter(|_| own.iter().position(|j| *j == k).is_some_and(|n| n >= others.len())) else { return };
         let finished = self.ranks[other].log.events.last() == Some(&Event::Finished) && self.ranks[other].at == self.ranks[other].log.events.len();
-        // it could have come with a call that is not understood
+        // the other rank could have sent or received it with a call that is not understood
         let sure = finished && self.ranks[other].started.iter().all(|s| s.moves.is_some() || !s.is_message());
         let text = if sends { format!("{} to rank {other}, which does not receive it", self.describe(s)) } else { format!("waits for a message of rank {other}, which does not send it") };
         let place = s.call.place.clone();

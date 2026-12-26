@@ -66,7 +66,7 @@ impl Computer<'_> {
         Some(if found.is_empty() { Err(self.lost(false, format!("halves of {}, joined in another way than rotate_half does", self.program.name(halves)))) } else { Ok(found) })
     }
 
-    /// What a half of a value is of the same value rotated, and the factor.
+    /// The halves of rotated values that `p` is, a half of a value, each with its factor: b of x = (a, b) is the first half of `rotate_half x` · −1.
     pub(crate) fn half_rotated(&self, p: &Piece) -> Vec<(Piece, Linear)> {
         let all = self.program.whole.all().iter().enumerate().filter(|(_, e)| e.op == "rotate_half" && e.reads == [p.of]);
         all.filter_map(|(of, e)| {

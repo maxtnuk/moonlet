@@ -380,7 +380,7 @@ fn what_is_said(run: &str, want: &str) {
     assert!(said.contains(want), "{said}");
 }
 
-/// Not the line that says what the result is, and in the order in which someone looks for the mistake.
+/// The answer names the operation that made the part, not the line that says what the result is.
 #[test]
 fn a_sum_that_is_missing() {
     let log = &RUNS["product/no reduce"].logs[0];

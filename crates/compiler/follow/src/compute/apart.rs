@@ -240,7 +240,7 @@ impl Computer<'_> {
         (x.added.is_none() && !all.is_empty()).then_some(Made::Value(Ok(all)))
     }
 
-    /// Whatever the inputs are.
+    /// Whether all cells are 0, whatever the inputs are.
     pub(crate) fn is_zero(&self, t: &Tensor) -> bool {
         matches!((self.step)(t), Some(Step::Constant(0.0))) || self.cells(t).is_some_and(|c: Cells| c.cells.iter().all(|c| *c == (0.0, 0.0)))
     }

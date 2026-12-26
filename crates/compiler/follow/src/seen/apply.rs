@@ -22,7 +22,7 @@ const PAIRS: [&str; 25] = [
     "add", "sub", "rsub", "mul", "div", "pow", "maximum", "minimum", "clamp", "clamp_min", "clamp_max", "remainder", "floor_divide", "fmod", "atan2", "eq", "ne", "lt", "le", "gt", "ge", "logical_and", "logical_or", "bitwise_and", "bitwise_or",
 ];
 
-/// Their result has no other name than what they did with which cells.
+/// Nothing is said of their result but that it is this operation on these very cells.
 const ALONE: [&str; 39] = [
     "tril", "triu", "index_select", "gather", "scatter", "argmax", "argmin", "max", "min", "topk", "sort", "argsort", "flip", "roll", "outer", "one_hot", "layer_norm", "native_layer_norm", "rms_norm", "_fused_rms_norm",
     "repeat_interleave", "std", "var", "norm", "linalg_vector_norm", "baddbmm", "cumprod", "logical_xor", "bitwise_xor", "constant_pad_nd", "convolution",
@@ -68,7 +68,7 @@ struct One<'a> {
     how: String,
 }
 
-/// All that is no tensor, and where the tensors are, whose numbers mean something else on every rank.
+/// The arguments, with one name for every tensor: the numbers that a log gives to tensors mean something else on every rank.
 fn settings(call: &Call, outs: &[&Tensor]) -> String {
     let nobody = |_: &Tensor| Tensor { id: 0, dtype: String::new(), shape: vec![], memory: 0 };
     let args: Vec<_> = call.args.iter().map(|(n, a)| (n, a.mapped(&nobody))).collect();
@@ -94,7 +94,7 @@ impl One<'_> {
         Ok(self.outs.iter().enumerate().map(|(k, o)| values.alone(&format!("{} {k}", self.how), &reads, &o.shape)).collect())
     }
 
-    /// Or, if that cannot be said of whole values, what it is alone.
+    /// `made`, or the result as a value of its own if `made` is `None`.
     fn or_alone(&self, values: &mut Values, made: Option<Piece>) -> Result<Vec<Piece>, String> {
         made.map_or_else(|| self.alone(values), |p| Ok(vec![p]))
     }

@@ -37,7 +37,7 @@ pub(super) enum Has {
     Somewhere,
     /// It loads a piece of what it gets.
     Divided,
-    /// The same, but it read all of it by itself.
+    /// It loads a piece in the system, and in the run it read all of the input by itself.
     Read,
 }
 
@@ -130,7 +130,7 @@ impl Run<'_> {
             let ranks: Vec<usize> = calls.iter().map(|c| c.0).collect();
             self.handed_input("broadcast", &ranks, calls.len() == self.ranks.len(), p, dtype);
         } else if let Some((has, p)) = best {
-            // a piece and the whole of it have two names
+            // the system can have one name for the whole value and another one for a piece of it
             let same = |ty: &Type| !ty.is_partial() && program.fixed(ty, calls[0].0).is_ok_and(|own| own == p.fixed);
             let name = program.named(p.of).iter().find(|(_, ty)| same(ty)).map_or_else(|| program.name(p), |x| x.0.to_string());
             self.handed.push(Handed { how: "broadcast", has, all: calls.len() == self.ranks.len(), name, bytes: None });

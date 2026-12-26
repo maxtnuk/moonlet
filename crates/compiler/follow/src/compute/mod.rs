@@ -42,11 +42,11 @@ use crate::system::chains::{Reader, moves};
 pub(crate) enum Proof {
     /// It is not known here what the run does.
     Open,
-    /// The system has no such operation on these values. Only cells that differ say that the result is another one.
+    /// The system has no such operation on these values. The run can still get the same result in another way, so it is wrong only if cells differ too.
     Missing,
-    /// The numbers are others, or cells are in another place. That can be made up for later, and then the cells of the results are equal.
+    /// A number is another one, or cells are in another place. A later step can make up for that, and then the cells of the results are equal.
     Off,
-    /// Such as an exchange that is never done, or another shape. Equal cells change nothing.
+    /// This is wrong even if all cells are equal, such as an exchange that is never done, or another shape.
     Fact,
 }
 
@@ -68,7 +68,7 @@ pub(crate) struct Lost {
     pub(crate) place: String,
     pub(crate) proof: Proof,
     pub(crate) told: bool,
-    /// Whether the operation is none of the system. Then it can still be on another way to a value of the system.
+    /// Whether the system has no such operation. The run can still use it on another way to a value of the system.
     pub(crate) way: bool,
     /// The operation that gives back what was there before: `log` after `exp`, and `exp` after `log`. Then this was no mistake.
     pub(crate) back: Option<&'static str>,
@@ -106,7 +106,7 @@ pub(crate) struct Added {
 pub(crate) const UNKNOWN: &str = ", which is not understood here";
 
 impl Lost {
-    /// `t` has all cells of `from`, of which this is said.
+    /// The same reason for `t`, which has all cells of `from`.
     pub(crate) fn moved(mut self, from: &Tensor, t: &Tensor) -> Lost {
         if let Some(a) = self.adds.as_mut().filter(|a| a.made == Some(from.id)) {
             a.made = Some(t.id);
@@ -118,7 +118,7 @@ impl Lost {
         Lost { why: why.into(), place: place.into(), proof: proof.into(), told: false, way: false, back: None, early: false, adds: None, turned: None, unknown: None, help: None }
     }
 
-    /// The reason of another one, which makes this no surer.
+    /// This with the reason of `other`. How well it is known stays the same.
     pub(crate) fn because_of(&self, other: Lost) -> Lost {
         Lost { why: other.why, place: other.place, unknown: other.unknown, ..self.clone() }
     }
@@ -143,7 +143,7 @@ impl Lost {
         self.seen_at(place, &format!("the result is not {name}"), &format!("The result {name}{} comes from this", at(place)))
     }
 
-    /// The line that did this comes first, if it is known: at `place` it only shows, and that line can be right.
+    /// The line to look at is the one that did this, if it is known: at `place` the mistake only shows, and that line can be right.
     fn seen_at(&self, place: &str, here: &str, there: &str) -> Seen {
         if self.place.is_empty() || self.place == place {
             return Seen { place: place.into(), text: format!("{here}: {}", self.why), shown: Shown::Here };
@@ -311,7 +311,7 @@ impl Computer<'_> {
                 return vec![Made::Value(Ok(self.program.alike(found)))];
             }
         }
-        // `mask + mask` is no 2, and what is known of sums is true of numbers
+        // `mask + mask` is true and not 2, so what is known of sums of numbers does not hold for it
         if self.op().trim_end_matches('_') == "add" && outs.iter().any(|o| o.dtype == "bool") {
             return vec![Made::Value(Err(self.unknown(" of bool")))];
         }
@@ -414,7 +414,7 @@ impl Computer<'_> {
             "slice" | "select" | "split" | "split_with_sizes" | "unbind" | "narrow" => return self.parts(op, outs),
             "cat" | "stack" => vec![self.cat(outs[0])],
             "expand" | "repeat" if same_type("self") => vec![self.repeated(outs[0])],
-            // so does the attention of PyTorch with its scale
+            // `x · 1` is `x`. The attention of PyTorch does that too, with its scale
             "mul" | "div" if *self.call.arg("other") == one && same_type("self") && *self.call.arg("rounding_mode") == Arg::None => vec![self.read("self")],
             "copy" => {
                 let (to, from) = (self.call.arg("self").tensor(), self.call.arg("src").tensor());
@@ -519,14 +519,14 @@ impl Computer<'_> {
             Some(_) => "but the plan does this along other axes".into(),
             None => "which the plan does not compute".into(),
         };
-        // other numbers of tokens can be the same ones, counted from the end or in a piece of a table
         // a softmax can be written with exp, a rotation in many ways, √(x ⊙ w) as √x ⊙ √w, log(x ⊙ w) as log x + log w, erf(-x) as -erf(x), and the
         // sum of x ⊙ w as x @ w, or that of x · 2 as twice that of x. So can the largest, which topk, amax and a sort all give
         let sums = name == "matmul" && self.program.whole.all().iter().any(|e| e.op == "sum");
         let part = sums || matches!(name, "exp" | "log" | "erf" | "cos" | "sin" | "sqrt" | "sum" | "amax" | "topk") || self.can_begin_norm(name, reads);
         // the system can take one entry first, and a program last: x[-1] @ w and (x @ w)[-1]
         let later = |e: &Expr| e.op == "select" && e.attrs[0].strip_prefix("axis=").is_some_and(|a| reads.iter().any(|p| p.dims.iter().flatten().any(|d| d.axis == a)));
-        // a number can come later, x ⊙ w · 2 and (x · 2) ⊙ w, but not after softmax, or whatever reads just this value with a number
+        // the plan can do this with other numbers in the operands. After a product a later number can make up for that, x ⊙ w · 2 is (x · 2) ⊙ w, and
+        // after a softmax of x · 2 in the place of x none can
         let (all, chains) = (self.program.whole.all(), &self.program.chains);
         let own: Vec<Id> = reads.iter().map(|p| p.of).collect();
         let numbers = |e: &Expr| {
@@ -545,6 +545,7 @@ impl Computer<'_> {
         let steps = name == "add" && reads.iter().all(|p| !p.sums.is_empty() && p.of == reads[0].of) && reads[0].sums != reads[1].sums;
         let blind = matches!(name, "mul" | "matmul" | "add" | "sub" | "div" | "maximum" | "minimum") && reads.iter().any(|p| self.program.blind[p.of]);
         let part = part || blind || name == "softmax" && !self.weighs || made || steps || all.iter().any(numbers) || matches!(name, "mul" | "add" | "sub" | "matmul") && reads.iter().any(turned);
+        // integers can be the rows of a table, and a run can count the same rows from the end or within a piece of the table
         let sure = self.program.understood && !part && !is_integer(elem(&out.dtype)) && !self.program.whole.all().iter().any(later);
         let way = !self.program.whole.all().iter().any(|e| near(&e));
         Lost { way, ..self.lost(Proof::Missing.only_if(sure), format!("{name} of {}, {why}", names.join(" and "))) }

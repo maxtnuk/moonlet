@@ -59,7 +59,7 @@ fn count<'a>(dims: impl IntoIterator<Item = &'a Dim>, axis: &str) -> usize {
 
 /// What an operation does with the order.
 enum Kept {
-    /// It has gone, since all chosen cells of a line went into one.
+    /// The order is gone, since all chosen cells of a line went into one.
     Gone,
     Dims(Vec<Dim>),
 }
@@ -207,7 +207,7 @@ impl<'a> Operation<'_, 'a> {
             "gather" => {
                 let ((_, None), (_, Some(at))) = (self.operand("self")?, self.operand("index")?) else { return None };
                 let d = self.place("dim", at.len())?;
-                // elsewhere the order would say which cell of the other operand is read
+                // along another dimension than `dim`, the order would say which cell of `self` is read
                 (0..at.len()).all(|k| k == d || !has(&at[k], CHOSEN)).then(|| at.clone())?
             }
             "scatter" | "scatter_add" if *self.call.arg("reduce") == Arg::None => return self.scattered(op == "scatter_add"),

@@ -51,7 +51,7 @@ pub(super) fn logs(folder: &Path, fits: impl Fn(&str) -> bool) -> Result<Vec<(St
     if all.is_empty() { Err(Error::NoLogs { folder: folder.into(), near: below(folder) }) } else { Ok(all) }
 }
 
-/// Those of the ranks, and no other files with this ending.
+/// The logs of the ranks, and no other files that end in `.log`.
 pub(super) fn of_ranks(folder: &Path) -> Result<Vec<(String, String)>, Error> {
     logs(folder, is_log)
 }

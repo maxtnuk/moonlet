@@ -20,7 +20,7 @@ use crate::log::{Arg, Tensor};
 use crate::piece::Piece;
 
 impl Computer<'_> {
-    /// `None` if an input is in it.
+    /// The cells of a tensor that the run made without an input. `None` if an input is in it.
     pub(crate) fn cells(&self, t: &Tensor) -> Option<Cells> {
         match (self.step)(t) {
             Some(Step::Made(c)) => Some(c),
@@ -103,7 +103,7 @@ impl Computer<'_> {
                     }
                     "to_copy" | "_to_copy" => match (elem, self.call.arg("self").tensor()?.dtype.as_str()) {
                         ("bool", _) => Some(x.truths(true)),
-                        // to whole numbers it cuts
+                        // digits are cut off, so a number that was rounded can become another one
                         (e, from) if is_integer(e) && !is_integer(self::elem(from)) && from != "bool" => None,
                         _ => x.mapped("convert", digit, 0.0),
                     },
@@ -132,7 +132,7 @@ impl Computer<'_> {
                         let known = self.compares_as_written() && x.cells.iter().chain(&*y.cells).all(|c| c.1 == 0.0);
                         known.then(|| Cells::new(shape, |i| (f64::from(holds(op, x.at(&i).0, y.at(&i).0)), 0.0)))?
                     }
-                    // of whole numbers `&` takes the bits
+                    // for integers `&` and `|` go over the bits, and only for `bool` over true and false
                     "bitwise_and" | "bitwise_or" if elem != "bool" => None,
                     "bitwise_and" | "bitwise_or" | "logical_and" | "logical_or" => x.joined(op.ends_with("and"), shape, &operand("other")?),
                     "logical_not" => Some(x.truths(false)),
@@ -203,7 +203,8 @@ impl Computer<'_> {
         })
     }
 
-    /// With what the numbers can be that the run made for these rows only, such as the angles of its tokens or the rows of a mask.
+    /// The ways to read the operands: `uneven`, and with it what the numbers can be that the run made for these rows only, such as the angles of its
+    /// tokens or the rows of a mask.
     pub(super) fn with_made_rows<'t>(&self, op: &str, tensors: &[&'t Rc<Tensor>], uneven: Vec<Rows<'t>>) -> Vec<Vec<Rows<'t>>> {
         let Some((x, first)) = uneven.first().cloned() else { return vec![] };
         let mut all = vec![uneven];
@@ -251,7 +252,7 @@ impl Computer<'_> {
         })
     }
 
-    /// The same, if the system has it as `causal_inf`.
+    /// What `masking` finds, as the value of the system if that has a `causal_inf` for it.
     pub(crate) fn hidden(&self, out: &Tensor) -> Option<Vec<Piece>> {
         let (x, mask) = self.masking()?;
         if x.dtype != out.dtype || x.shape != out.shape {

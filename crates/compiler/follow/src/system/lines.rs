@@ -82,7 +82,7 @@ impl Line {
 }
 
 impl Program {
-    /// Notes a line that computes, if a function can stand for it. One that is there twice is one value.
+    /// Notes a line that computes, if a function can stand for it. Two lines that compute one value are noted once.
     pub(super) fn add_line(&mut self, i: &Instr) {
         let Some(line) = Line::of(i, self) else { return };
         match self.line_of.get(&line.results) {

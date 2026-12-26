@@ -56,7 +56,7 @@ pub struct Logs<'a> {
 }
 
 impl Logs<'_> {
-    /// Of `rank0.log` and so on, and of no other files that end in `.log`.
+    /// Reads `rank0.log` and so on, and no other files that end in `.log`.
     pub fn read(folder: &Path) -> Result<Logs<'_>, Error> {
         Ok(Logs { folder, all: files::of_ranks(folder)? })
     }
@@ -70,14 +70,14 @@ impl Logs<'_> {
         Ok((seen, times))
     }
 
-    /// That of the folder, without where it is: a page is shown to others.
+    /// The name of the folder, without its path, because a page is shown to others.
     pub fn name(&self) -> String {
         name(self.folder)
     }
 }
 
 fn name(folder: &Path) -> String {
-    // `.` and `..` have none by themselves
+    // `.` and `..` have no name of their own
     let whole = || folder.canonicalize().ok().and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned()));
     folder.file_name().map(|n| n.to_string_lossy().into_owned()).or_else(whole).unwrap_or_else(|| "run".into())
 }

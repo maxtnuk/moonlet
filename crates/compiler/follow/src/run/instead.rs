@@ -29,7 +29,7 @@ const GATHERED: &str = "all_gather and a sum";
 
 /// A gather of the parts of a sum.
 pub(super) struct Pending {
-    /// The first one of those that go on with its result.
+    /// The first of `lines`, by which a [`Terms`] says which gather it is from.
     exchange: usize,
     lines: Vec<usize>,
     calls: Vec<(usize, usize)>,
@@ -106,7 +106,7 @@ impl<'a> Run<'a> {
         let wholes: Vec<Piece> = if n < 2 { vec![] } else { given[0].iter().filter(|p| !p.sums.is_empty()).filter_map(whole).collect() };
         let pieces = |x: &Exchange| calls.iter().zip(given).all(|((r, _), g)| g.iter().any(|a| a.of == x.of && a.fixed == x.pieces[*r]));
         let same = |x: &Exchange, moves: Moves| x.moves == moves && wholes.iter().any(|p| p.of == x.of) && pieces(x);
-        // the system can gather it as well, and then this is that
+        // if the system gathers this value too, the call is that gather
         if self.line(calls, |x| same(x, Moves::Gather)).is_some() {
             return false;
         }

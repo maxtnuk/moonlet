@@ -32,7 +32,7 @@ pub(crate) fn number_of(attrs: &[String], key: &str) -> Option<f64> {
     attrs.iter().find_map(|a| a.strip_prefix(key)?.strip_prefix('=')).and_then(|n| n.parse().ok())
 }
 
-/// `int64` is `i64`.
+/// What the system calls a type of PyTorch: `int64` is `i64`.
 pub(crate) fn elem(dtype: &str) -> &str {
     match dtype {
         "float64" => "f64",
@@ -71,7 +71,7 @@ pub(crate) fn put(elem: &str, v: f64) -> Option<f64> {
         "bool" => return Some(f64::from(v != 0.0)),
         _ => return Some(v),
     };
-    // of larger ones an f64 does not have the last digit
+    // from there on an f64 does not have the last digit of an integer
     (v.abs() < 2f64.powi(53)).then(|| (v - low).rem_euclid(size) + low)
 }
 

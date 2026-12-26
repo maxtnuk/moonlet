@@ -38,7 +38,7 @@ pub(crate) fn size(dim: &[Digit]) -> usize {
     dim.iter().map(|d| d.count).product()
 }
 
-/// The same with the fewest digits.
+/// The same cells with the fewest digits: two digits of one axis that follow on each other become one.
 pub(crate) fn merged(digits: impl IntoIterator<Item = Digit>) -> Dim {
     let mut out: Dim = vec![];
     for d in digits.into_iter().filter(|d| d.count > 1) {

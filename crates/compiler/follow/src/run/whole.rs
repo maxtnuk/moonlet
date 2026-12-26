@@ -72,7 +72,7 @@ impl Run<'_> {
     fn wide(&self, r: usize, t: &Tensor) -> Vec<(String, Id)> {
         let rank = &self.ranks[r];
         let Some(State::Is(all)) = rank.states.get(&t.id) else { return vec![] };
-        // such as after an `all_gather` of the system
+        // in the system the rank can have all of the value too, such as after an `all_gather`
         let there = |p: &Piece| self.program.there(p, r).is_some_and(|has| has != Has::Divided);
         rank.whole.iter().filter(|(_, w)| all.iter().any(|p| p.of == w.of && (w.cells[0] < w.cells[1] || !there(p)))).map(|(name, w)| (name.clone(), w.of)).collect()
     }

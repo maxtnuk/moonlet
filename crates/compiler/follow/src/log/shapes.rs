@@ -14,7 +14,7 @@ type Shape = Vec<usize>;
 /// The error is `None` if it is not known what the operation makes.
 type Made<T> = Result<T, Option<ShapeReason>>;
 
-/// Of one cell each, or of all operands together, which are made as large as each other.
+/// Their result has the shape of the operand, or the one that all operands have once they are made as large as each other.
 const EACH: [&str; 97] = [
     "add", "sub", "mul", "div", "rsub", "maximum", "minimum", "pow", "remainder", "fmod", "floor_divide", "atan2", "lt", "le", "gt", "ge", "eq", "ne", "bitwise_or",
     "bitwise_and", "bitwise_xor", "__or__", "__and__", "__xor__", "logical_or", "logical_and", "logical_xor", "where", "masked_fill", "clamp", "clamp_min", "clamp_max",
@@ -24,7 +24,7 @@ const EACH: [&str; 97] = [
     "sort", "wait_tensor", "_wrap_tensor_autograd", "complex", "real", "imag", "_conj", "exp2", "hardtanh", "cumprod", "argsort",
 ];
 
-/// The operands of those above, by the names that they can have.
+/// The names that the operands of `EACH` can have.
 const OPERANDS: [&str; 13] = ["self", "other", "exponent", "condition", "mask", "min", "max", "abs", "angle", "real", "imag", "tensor", "input"];
 
 /// What is wrong with the shapes of the line, and `view gives [4, 3] from [4, 4]`.
@@ -77,7 +77,7 @@ impl Call {
         self.arg(name).tensor().map(|t| &t.shape).ok_or(None)
     }
 
-    /// Of one of so many dimensions.
+    /// The shape of an argument that must have `dims` dimensions.
     fn shape_of(&self, name: &str, dims: usize) -> Made<&Shape> {
         self.shape(name).and_then(|s| if s.len() == dims { Ok(s) } else { Err(Some(ShapeReason::Dimensions(s.len(), dims))) })
     }
@@ -122,7 +122,7 @@ impl Call {
     fn made(&self, op: &str, outs: &[&Shape]) -> Made<Vec<Shape>> {
         let out = outs[0];
         let plain = op.trim_end_matches('_');
-        // `__or__` ends with it and does not write
+        // `__or__` ends with `_` too, and does not write to its operand
         let plain = if EACH.contains(&op) { op } else { plain };
         let x = || self.shape("self");
         Ok(match plain {
@@ -280,7 +280,7 @@ impl Call {
         all.iter().map(|a| a.tensor().map(|t| &t.shape).ok_or(None)).collect()
     }
 
-    /// Those that `dim` says: one, several, or all if it says none. A log without it does not say which.
+    /// The dimensions that the argument `dim` says: one, several, or all if it is `None`. A log without `dim` does not say which.
     fn dims(&self, dims: usize) -> Made<Vec<usize>> {
         match self.args.iter().find(|a| a.0 == "dim").map(|a| &a.1).ok_or(None)? {
             Arg::None => Ok((0..dims).collect()),
@@ -301,7 +301,7 @@ impl Call {
         if n < 0.0 { Err(self.wrong("end")) } else { Ok(n as usize) }
     }
 
-    /// Of `[3, 4]` it is `[3]`, and one further to the right too. It comes last, after the other dimensions.
+    /// The diagonal of `[3, 4]` is `[3]`, and so is the one next to it on the right. It comes last, after the other dimensions.
     fn diagonal(&self) -> Made<Shape> {
         let x = self.shape("self")?;
         let or = |name: &str, without: i64| if *self.arg(name) == Arg::None { Ok(without) } else { self.whole(name) };

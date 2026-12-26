@@ -34,7 +34,7 @@ impl Numbers {
     /// What it is, and whether that is a mistake for sure.
     pub(crate) fn lost(&self, program: &Program, reader: Reader) -> Lost {
         let chains = &program.chains;
-        // what the system has where the run has this
+        // the values that the system has at the place where the run reads this
         let there: Vec<Id> = match reader {
             Reader::Other => vec![],
             Reader::Line(op) => program.whole.all().iter().filter(|e| e.op == op).map(|e| e.reads[0]).collect(),
@@ -43,7 +43,7 @@ impl Numbers {
         };
         let pairs: Vec<(Linear, Linear)> = self.all.iter().flat_map(|(p, l)| there.iter().map(|of| chains.from(*of)).filter(|(from, _)| *from == p.of).map(|(_, own)| (*l, own))).collect();
         let known = match reader {
-            // nothing comes after it, so that it is another formula is enough
+            // nothing comes after a result, so it is enough that the formula is another one
             Reader::Result(id) if pairs.is_empty() => !program.has_numbers && self.all.iter().all(|(p, _)| !chains.alike(p.of, id)),
             _ => !pairs.is_empty(),
         };
@@ -112,7 +112,7 @@ impl Computer<'_> {
     pub(crate) fn number(&self, arg: &str) -> Option<f64> {
         match self.call.arg(arg) {
             a @ (Arg::Number(_) | Arg::Bool(_)) => a.number(),
-            // if the result gets another dimension from it, it no longer has the shape of what is known
+            // a number of the shape [1, 1] can give the result one more dimension. Then the shape is not the one that is known, and `values` drops it
             Arg::Tensor { tensor, .. } if tensor.shape.iter().all(|n| *n == 1) => match (self.step)(tensor)? {
                 Step::Constant(n) => Some(n),
                 Step::Made(c) => c.number(),
@@ -137,7 +137,7 @@ impl Computer<'_> {
     pub(super) fn linear(&self, out: &Tensor) -> Option<Vec<(Piece, Linear)>> {
         let op = self.op().trim_end_matches('_');
         let x = self.call.arg("self").tensor()?;
-        // a type that changes rounds as well
+        // a step that also changes the type rounds to that type too
         if x.dtype != out.dtype || matches!(op, "add" | "sub" | "rsub") && *self.call.arg("alpha") != Arg::Number(1.0) {
             return None;
         }
@@ -162,7 +162,7 @@ impl Computer<'_> {
         all.iter().all(|(p, l)| p.sums.is_empty() || l.plus == 0.0).then_some(all)
     }
 
-    /// The same with the values at which these start.
+    /// The same with the values at which the chains start: `y · 2` is `x · 1`, if the system has `y = x · 0.5`.
     fn started(&self, all: Vec<(Piece, Linear)>) -> Vec<(Piece, Linear)> {
         all.into_iter().flat_map(|(p, l)| self.chains(&[p]).into_iter().filter(|(_, own)| own.is_factor()).map(move |(p, own)| (p, l.times(own)))).collect()
     }
@@ -283,7 +283,7 @@ impl Computer<'_> {
             "f32" => Some(Step::Constant(f64::from(n as f32))),
             "f64" => Some(Step::Constant(n)),
             "i64" | "i32" if n.fract() == 0.0 => Some(Step::Constant(n)),
-            // others round it in ways of their own
+            // smaller types round in several ways, and 0 and 1 are the same in all of them
             _ => (n == 0.0 || n == 1.0).then_some(Step::Constant(n)),
         }
     }

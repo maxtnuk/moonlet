@@ -50,7 +50,7 @@ impl Span {
         (self.start + self.len).min(self.size)
     }
 
-    /// Whatever is in the padding.
+    /// Whether both are the same rows, whatever is in the padding.
     pub(crate) fn same_rows(&self, other: &Span) -> bool {
         (self.start, self.len, self.size) == (other.start, other.len, other.size)
     }
@@ -64,7 +64,7 @@ impl Span {
         self.start + self.len > self.size
     }
 
-    /// Both, if the other one goes on where this one ends.
+    /// Both together, if the other one goes on where this one ends.
     fn and(&self, next: &Span) -> Option<Span> {
         let fits = self.size == next.size && next.start == self.end();
         match (self.len, next.len) {
@@ -105,7 +105,7 @@ impl Uneven {
         Some(Uneven { whole: Ok(vec![whole]), dim, span: Span::new(start, len, size, true), why: why.clone() })
     }
 
-    /// The same rows, which are also those of the other one.
+    /// These rows, with the pieces of `other` too if that has the same rows.
     pub(crate) fn or(mut self, other: Uneven) -> Uneven {
         if let (true, Ok(all), Ok(more)) = (self.span == other.span, &mut self.whole, other.whole) {
             all.extend(more.into_iter().filter(|p| !all.contains(p)).collect::<Vec<_>>());
@@ -119,7 +119,7 @@ impl Uneven {
         all.iter().flat_map(|p| axes.iter().filter_map(|a| Uneven::of(p, self.dim, a, self.span.size, why))).reduce(Uneven::or)
     }
 
-    /// The same, or the value that it is if it has all rows, or an equal part of them.
+    /// The value itself if this has all of its rows, the piece if these rows are an equal part, and else these rows.
     pub(crate) fn plain(self) -> Made {
         let Span { start, len, size, .. } = self.span;
         if (start, len) == (0, size) {
@@ -142,7 +142,7 @@ impl Uneven {
         }
     }
 
-    /// It can have padding along another axis.
+    /// Whether these are rows of a value of the system, which can have padding along another axis itself.
     fn is_value(&self) -> bool {
         self.whole.as_ref().map_or_else(|s| matches!(&**s, Step::Uneven(u) if u.is_value()), |_| true)
     }
@@ -155,7 +155,7 @@ impl Uneven {
         }
     }
 
-    /// The same with the rows in this dimension of a tensor. Two dimensions with one cell each can change places.
+    /// These rows as those of dimension `dim` of a tensor. Two dimensions with one cell each can change places.
     pub(super) fn along(mut self, dim: usize, shape: &[usize]) -> Option<Uneven> {
         if dim != self.dim {
             if [shape.get(dim)?, &shape[self.dim]] != [&1, &1] {
@@ -181,7 +181,7 @@ impl Uneven {
         Some(all)
     }
 
-    /// With this number of rows after it, of zeros or of something else.
+    /// With `n` rows of padding after it, of zeros or of something else.
     fn padded(mut self, n: usize, zeros: bool) -> Option<Uneven> {
         let Span { start, len, size, zero, .. } = self.span;
         (n == 0 || self.span.end() == size).then(|| {
@@ -241,7 +241,7 @@ impl Computer<'_> {
         self.call.arg(name).whole().map(|d| d.rem_euclid(n.max(1) as i64) as usize)
     }
 
-    /// `None` if nothing is known of it.
+    /// What an operation makes of such rows. `None` if nothing is known of it.
     pub(super) fn uneven(&self, outs: &[&Tensor]) -> Option<Vec<Made>> {
         let op = self.op().strip_suffix('_').unwrap_or(self.op());
         match op {
@@ -422,7 +422,7 @@ impl Computer<'_> {
         if is_value(&first) { Some(first) } else { made.find(is_value).or(Some(first)) }
     }
 
-    /// The same if the tensors in `uneven` are these rows.
+    /// What `each_row` gives, if the tensors in `uneven` are these rows.
     fn each_row_of(&self, op: &str, outs: &[&Tensor], tensors: &[&Rc<Tensor>], uneven: &[Rows]) -> Option<Vec<Made>> {
         let (_, first) = uneven.first()?;
         if uneven.iter().any(|(_, u)| !u.span.same_rows(&first.span) || matches!(&u.whole, Err(s) if matches!(&**s, Step::Uneven(u) if !u.span.is_all()))) {

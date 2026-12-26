@@ -55,7 +55,7 @@ pub(crate) struct Open {
     pub(crate) name: String,
     pub(crate) node: usize,
     pub(crate) want: Piece,
-    /// The cells of it along each dimension that are no padding. A run can have only these.
+    /// How many cells of `want` are no padding, along each dimension. A run can have only these.
     pub(crate) kept: Vec<usize>,
 }
 
@@ -144,11 +144,11 @@ pub(crate) enum Verdict {
 /// Cells are only called equal if rounding cannot hide more than this, next to the largest one.
 const HIDDEN: f64 = 1e-3;
 
-/// And not more than this in any cell, next to the cell itself, or next to 1 if it is smaller. Beside a cell of -1e9, as masks have it, a cell of 3
+/// As `HIDDEN`, but for each cell: next to the cell itself, or next to 1 if it is smaller. Beside a cell of -1e9, as masks have it, a cell of 3
 /// could be anything.
 const SEEN: f64 = 0.1;
 
-/// So many times numbers of each size are tried, as long as the steps last. A few cells can be negative by chance, and then not show a bound.
+/// How many sets of numbers of each size are tried, if the steps last. A few cells can all be negative by chance, and then not show a bound.
 const ROUNDS: usize = 8;
 
 /// NaN is only said of a run if it was there in so many sets: each size twice, because a mask is mostly 1 in one round and mostly 0 in the next one.
@@ -279,7 +279,7 @@ impl<'a> Replay<'a> {
     }
 }
 
-/// What it says that no cell is another one. If all are 0, or could be anything, it says nothing. `top`: the largest number.
+/// The verdict if no cell differs. If all are 0, or could be anything, that says nothing. `top`: the largest number.
 fn alike(run: &[Cell], want: &[Cell], top: f64) -> Verdict {
     let mut verdict = if top > 0.0 { Verdict::Equal } else { Verdict::Unknown };
     for (a, b) in run.iter().zip(want) {
@@ -312,7 +312,7 @@ pub(crate) struct Replay<'a> {
     budget: &'a Budget,
     filled: Filled<'a>,
     cells: HashMap<usize, Option<Cells>>,
-    /// `None` for those that have no NaN that is known.
+    /// `None` for a node of which no NaN is known.
     nans: HashMap<usize, Option<Nan>>,
 }
 

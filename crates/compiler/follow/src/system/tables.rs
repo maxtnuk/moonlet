@@ -90,7 +90,7 @@ impl Tables {
         self.values.get(&id).is_some_and(|t| t.cells.cells.iter().all(|c| *c == (1.0, 0.0)))
     }
 
-    /// It stays the last one in every view.
+    /// The last cell of a value, which is the last one in every view of it too.
     pub(crate) fn last(&self, id: Id) -> Option<f64> {
         self.values.get(&id)?.cells.last()
     }
@@ -121,7 +121,7 @@ impl Tables {
         (0..cells.shape.len()).flat_map(|dim| [(dim, true), (dim, false)]).find_map(two).unwrap_or_default()
     }
 
-    /// The same for the piece that this device has of a divided axis: a program can make the numbers of its own tokens only.
+    /// As `find`, for the piece that this device has of a divided axis: a program can make the numbers of its own tokens only.
     pub(crate) fn find_part(&self, program: &Program, cells: &Cells, elem: &str, device: usize) -> Vec<Piece> {
         // a single number does not say of which axis it is
         if cells.cells.len() < 2 {
