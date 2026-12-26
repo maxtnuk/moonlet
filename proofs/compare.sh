@@ -6,7 +6,7 @@ MOONLET=${MOONLET:+$(realpath "$MOONLET")}
 cd "$(dirname "$0")"
 lake build --quiet
 if [ -z "$MOONLET" ]; then
-  # not the one on PATH, which can be of another version
+  # not the `moonlet` on PATH, which can be of another version
   cargo build --quiet --release --locked --bin moonlet
   MOONLET=$(cargo metadata --format-version 1 --no-deps --locked | python3 -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])')/release/moonlet
 fi

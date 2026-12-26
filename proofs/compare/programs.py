@@ -8,7 +8,7 @@ from pathlib import Path
 AXES = "abcdefg"
 KEEP, SUM, WHOLE = range(3)
 RULES = {"keep": KEEP, "sum": SUM, "whole": WHOLE}
-# those with a proof that they obey their rules, as check.lean numbers them
+# the instructions with a proof that they obey their rules, with the numbers that check.lean gives them
 PROVED = {"add": 1, "mul": 2, "matmul": 3, "silu": 4, "softmax": 5, "topk": 6, "amax": 6}
 
 
@@ -28,7 +28,7 @@ class Def:
 
 
 def read_def(text):
-    """Read from the `op` lines of moonlet itself, so that a rule changed there is compared without a change here."""
+    """Reads an `op` line. The standard ones are those of moonlet itself, so that a rule changed there is compared without a change here."""
     left, right = text.split(" → ")
     keys = lambda braces: [k.removesuffix("...") for k in braces.split(", ")]
     operands = re.findall(r"(\w+)\{(.*?)\}", left)
@@ -126,7 +126,7 @@ class Program:
         return [d for d in digits if self.level[d] == level]
 
     def partial(self, types):
-        """Partial sums, in half of the calls: they are rare, and O3 is about nothing else."""
+        """The partial sums, each with a chance of one half. Callers prefer them: they are rare, and O3 is about nothing else."""
         return [v for v, (_, plus) in types.items() if plus and self.r.random() < 0.5]
 
     def foo(self):

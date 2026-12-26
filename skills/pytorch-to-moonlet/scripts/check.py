@@ -67,7 +67,7 @@ class Stop(Exception):
 
 
 def cells(t):
-    """A copy as NumPy has it. It does not know bfloat16."""
+    """A copy for NumPy, which does not know bfloat16: those cells become f32."""
     t = t.detach().cpu().resolve_conj().resolve_neg()
     return (t.float() if t.dtype == torch.bfloat16 else t).numpy().copy()
 
@@ -143,7 +143,7 @@ class Steps(TorchDispatchMode):
 
 
 def smaller(f, args, kwargs):
-    """The same with small arguments, or with small weights if no argument has fractions."""
+    """The module with small arguments, or with small weights if no argument has fractions."""
     less = lambda x: x * 1e-3 if isinstance(x, torch.Tensor) and x.is_floating_point() else x
     if any(t.is_floating_point() for _, t in tensors((args, kwargs))):
         return f, pytree.tree_map(less, args), pytree.tree_map(less, kwargs)
@@ -170,7 +170,7 @@ class Run:
             if small:
                 f, args, kwargs = smaller(f, args, kwargs)
         given = named(f, args, kwargs)
-        # now, because the module may write into them
+        # copied before the run, because the module may write into them
         self.given = [(own, cells(t)) for own, t in given]
         self.fresh = copy.deepcopy((f, args, kwargs))
         again = copy.deepcopy(self.fresh)
@@ -268,7 +268,7 @@ class Model:
         self.inputs[name] = (axes, kind)
 
     def once(self, note):
-        """Something that is not proven."""
+        """Notes something that is not proven, for the `open:` lines at the end."""
         if note not in self.open:
             self.open.append(note)
 
@@ -315,7 +315,7 @@ class Model:
         return {f.name.removesuffix(".npy"): np.load(f) for f in out.glob("*.npy")}
 
     def everything(self, inputs):
-        """All values that it computes, and not only the results."""
+        """All values that the model computes, and not only the results."""
         made = [n for _, names in self.steps for n in names]
         return self.run(inputs, self.split(re.sub(r"(?m)^  return .*$", "  return " + ", ".join(made), self.text)))
 
@@ -543,7 +543,7 @@ def compare(model, run, got, orders):
 
 
 def partner(x, steps, by_size):
-    """The first tensor of the module with the same cells, in whatever order they stand. An axis has no place in a model."""
+    """The first tensor of the module with the same cells, in whatever order they stand: a model knows an axis by its name, not by its place."""
     if x.size < 2 or x.dtype.kind not in "fiu":
         return None
     a = np.sort(x.astype(np.float64), axis=None)
@@ -578,7 +578,7 @@ def trace(model, run, inputs):
     for text, name, _ in reversed(rows):
         if name in leads:
             leads.update(reads(text))
-    # what the module's own numbers and masks are made of stands in the model only
+    # steps that read only whole numbers are no mistake: they can make a mask, which the module may have ready
     given = known | {n for n, (_, kind) in model.inputs.items() if not kind.startswith("i")}
     first = next(
         (k for k, (text, name, _) in enumerate(rows) if name not in leads and not text.startswith("rename ") and given & set(reads(text))),
@@ -652,7 +652,7 @@ def exchanges(model, run, inputs, orders):
         try:
             _, same = compare(model, run, model.run(exchanged(a, b)), orders)
         except Stop:
-            same = False  # such as a number that is no row of the other table
+            same = False  # refused, for example because a number is no row of the other table
         print(f"  {a} and {b} exchanged: {'NOT NOTICED' if same else 'noticed'}")
         if same:
             model.once(

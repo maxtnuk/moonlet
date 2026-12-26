@@ -170,7 +170,7 @@ def forgotten : Program := [
   ⟨[(z, ⟨[], []⟩)], .compute (matmul [ffn]) [⟨y, [(ffn, [node])]⟩, ⟨y, [(ffn, [node])]⟩]⟩]
 example : accepted forgotten = false ∧ differs forgotten (0, 0, 0) = true := by decide
 
-/-- An axis twice in `contract`. SPEC does not say what that means. -/
+/-- OP1: an axis twice in `contract`. -/
 def contractTwice : Program := [
   ⟨[(y, ⟨[(ffn, [node])], []⟩)], .load y⟩,
   ⟨[(z, ⟨[], [node]⟩)], .compute (matmul [ffn, ffn]) [⟨y, [(ffn, [node])]⟩, ⟨y, [(ffn, [node])]⟩]⟩]
