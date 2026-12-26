@@ -1,5 +1,7 @@
 # Estimate the cost
 
+**This command is built with Rust.** From Python you do not need it: [Find a fast placement in Python](python/estimate.md).
+
 How long would each instruction of a plan take on your hardware? `moonlet-cost` reads plans and computes **facts** about every instruction, such as its bytes and the links that it crosses. **A model turns the facts into times.** [Two models](../crates/compiler/cost/formulas.md) are here, and you can [write your own](../crates/compiler/cost/README.md#writing-a-model).
 
 - **Every time is an estimate.** Compared with [two GPUs](benchmarks/estimates.md), and with [one GPU and one CPU](benchmarks/one-device.md).
@@ -61,8 +63,6 @@ step.softmax        4e-7   # optional: seconds for each cell along the axis, if 
 - **Bandwidths are not here.** They are in the topology, `bw=50`, in GB/s in one direction. 1 Gb/s Ethernet is `eth bw=0.125`.
 - **The values in `example.constants` are only illustrative.** They were not measured and do not come from product tables. Replace them with those of your hardware: Python can [measure a GPU](python/estimate.md#measure-a-gpu). [`rtx-4060-ti.constants`](../crates/compiler/cost/rtx-4060-ti.constants) has the speeds of one GPU, [measured](benchmarks/one-device.md#one-gpu).
 
-Bytes follow from the element type that each value has in the file: a cell of `bf16`, as in the two files above, takes 2 bytes. To see what another type would cost, change it in the file.
+Bytes follow from the element type that each value has in the file: a cell of `bf16`, as in the two files above, takes 2 bytes.
 
 [Facts](../crates/compiler/cost/facts.md) are what is counted without any constants: `moonlet-cost --facts <file>`.
-
-From Python: [Find a fast placement in Python](python/estimate.md).

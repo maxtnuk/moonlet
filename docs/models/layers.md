@@ -27,7 +27,7 @@ def net[tok, hidden, ffn, layer](x: {tok, hidden}, p: Net[hidden, ffn, layer]) -
 model = build(net, {"tok": 8, "hidden": 4, "ffn": 16, "layer": 3})
 ```
 
-`Stack[layer, Mlp[…]]` is one `Mlp` for each `layer`. The body of the loop has to be one call, with what goes from layer to layer first. A name can be used again: `x = …` makes a new value, and the old one is out of reach. `p.layers[:4]` are the first four layers.
+`Stack[layer, Mlp[…]]` is one `Mlp` for each `layer`. The body of the loop has to be one call, with what goes from layer to layer first. `p.layers[:4]` are the first four layers.
 
 ## Helper functions
 
@@ -49,7 +49,8 @@ def share[tok, a](x: {tok, a}) -> {tok, a}:
     return x / sum(x, over=a)
 ```
 
-- **Every value has a shape in the head,** also if the function names no axis: `{...}`. Without one it is taken for a [setting](#settings), and a loop over layers says that the function "has to get it first and return it".
+- **Every value has a shape in the head,** also if the function names no axis: `{...}`. Without one it is taken for a [setting](#settings).
+- **Weights need all their axes here too,** also those that the function does not use: `p: Mlp[hidden, ffn]`, not `p: Mlp`. So it is easier if each function gets a group of its own, as `mlp(x, p.first)` above.
 - **With `...`, an axis is found by its name.** `unit` refuses `{tok, wide}`, and `share` takes it, because only one axis is left. A weight that has the axis decides too: `w: {hd}`.
 - **A function returns no new axes,** only those of its inputs. So make them before the call:
 
