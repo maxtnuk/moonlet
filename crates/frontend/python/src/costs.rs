@@ -20,14 +20,14 @@ fn wrong(e: impl Display) -> PyErr {
     PyValueError::new_err(e.to_string())
 }
 
-/// Of a file. What is wrong raises `ValueError`.
+/// The constants of a file. What is wrong raises `ValueError`.
 #[pyfunction]
 pub(crate) fn constants(text: &str) -> PyResult<Constants> {
     let Basic { muls_per_s, memory_bytes_per_s, memories, latency, bytes_per_s, start, step } = Basic::parse(text).map_err(wrong)?;
     Ok((muls_per_s, memory_bytes_per_s, latency, bytes_per_s, start, step, memories))
 }
 
-/// What is wrong with them, or `None`.
+/// What is wrong with the constants, or `None`.
 #[pyfunction]
 pub(crate) fn wrong_constants(constants: Constants) -> Option<String> {
     basic(constants).check().err().map(|e| e.to_string())

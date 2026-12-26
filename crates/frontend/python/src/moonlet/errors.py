@@ -69,7 +69,7 @@ def help_text(help: Iterable[str | tuple[str, str]], line: Callable[[str, str], 
 
 
 def shown(file: str) -> str:
-    """Below the current folder: `/work/models/mlp.py` → `models/mlp.py` in `/work`."""
+    """The path from the current folder, for a file in it: `/work/models/mlp.py` → `models/mlp.py` in `/work`."""
     try:
         short = os.path.relpath(file)
     except ValueError:
@@ -203,7 +203,7 @@ def has_formula(name: str) -> bool:
 
 
 def own_operation(name: str, over: bool = False) -> tuple[str, ...]:
-    """For somebody who calls an operation that moonlet does not have. `over`: the call names an axis."""
+    """Help for somebody who calls an operation that moonlet does not have. `over`: the call names an axis."""
     if name in _ELSEWHERE:
         return elsewhere(name)
     head = f"def {name}(x: {{...}}) -> {{...}}: return"
@@ -227,7 +227,7 @@ def no_operation(name: str, all: Iterable[str], over: bool = False) -> tuple[str
 
 
 def no_instruction(name: str) -> tuple[str, ...]:
-    """For somebody who writes an instruction into a plan that does not exist."""
+    """Help for somebody whose plan has an instruction that does not exist."""
     if name in ("dot", "mm", "bmm", "einsum", "tensordot"):
         return (f"a plan calls it matmul, with contract= for the axes to sum over: write matmul in place of {name}",)
     if not _native.is_another(name) and (like := near(name, (n for n, *_ in _native.operations() if not _native.op_line(n)))):

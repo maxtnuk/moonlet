@@ -40,7 +40,7 @@ def case(name: str, system: str, program: Callable[..., tuple[torch.Tensor, torc
 
 
 def unseen[**P, T](f: Callable[P, T]) -> Callable[P, T]:
-    """Not in the log, which is about the program and not about where its inputs come from."""
+    """Keeps what `f` does out of the log, which is about the program and not about where its inputs come from."""
 
     @functools.wraps(f)
     def call(*args: P.args, **kwargs: P.kwargs) -> T:

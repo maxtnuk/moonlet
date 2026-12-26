@@ -86,7 +86,7 @@ class Inputs:
         self._said.clear()
 
     def weights(self) -> None:
-        """Those of the model, and its buffers. Of one with several names, the one in the table counts, or else the first."""
+        """The weights of the model, and its buffers. Of one with several names, the one in the table counts, or else the first."""
         if self._model is None:
             return
         all_ = WeakIdKeyDictionary()

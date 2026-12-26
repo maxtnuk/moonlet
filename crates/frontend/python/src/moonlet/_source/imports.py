@@ -18,7 +18,7 @@ ADVICE = "a model can only use what an import statement at the top of the file g
 
 
 def importer(v: object) -> bool:
-    """Such as `importlib.import_module`."""
+    """Whether `x` imports, such as `importlib.import_module`."""
     return v is builtins.__import__ or (callable(v) and getattr(v, "__module__", None) in IMPORTERS)  # noqa: TID251
 
 
@@ -28,9 +28,9 @@ class Imports:
     def __init__(self, tree: ast.Module, module: dict[str, Any]) -> None:
         self.module = module
         self.dynamic: set[str] = set()
-        """From a call that imports, or computed from such a name."""
+        """Names from a call that imports, or computed from such a name."""
         self.called: set[str] = set()
-        """From any other call. That is fine for all but modules."""
+        """Names from any other call. That is fine for all but modules."""
         for s in statements(tree.body):
             self.follow(s)
 
@@ -74,7 +74,7 @@ def made(m: ModuleType) -> bool:
 
 
 def statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
-    """Those that run when the file is imported, also inside of `if`, `try` and `with`."""
+    """The statements that run when the file is imported, also inside of `if`, `try` and `with`."""
     for s in body:
         yield s
         if not isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):

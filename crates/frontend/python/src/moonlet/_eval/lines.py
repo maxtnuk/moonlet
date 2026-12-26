@@ -19,7 +19,7 @@ def all_good(all: list[bool]) -> bool:
 
 class Lines(Part):
     def block(self, f: Frame, body: list[ast.stmt]) -> bool:
-        """Did it return?"""
+        """Whether the lines have returned."""
         for s in body:
             try:
                 if self.line(f, s):

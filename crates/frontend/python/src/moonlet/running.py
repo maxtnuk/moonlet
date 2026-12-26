@@ -93,7 +93,7 @@ class Running:
 
 
 def joined(inputs: Mapping[str, Value] | None, more: Mapping[str, Value]) -> dict[str, Value]:
-    """Names such as `p.gate` cannot stand before a `=`, so there are two ways to give an input."""
+    """All inputs in one dictionary. Names such as `p.gate` cannot stand before a `=`, so there are two ways to give an input."""
     all = dict(inputs or {})
     if twice := all.keys() & more.keys():
         raise TypeError(f"given twice: {', '.join(sorted(twice))}")

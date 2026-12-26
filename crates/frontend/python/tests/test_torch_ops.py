@@ -61,7 +61,7 @@ X = torch.ones(3)
     [
         (rule, lambda: rule(X, X, g=X), [f"q={T}, k=%0, g=%0, n=64"]),
         (rule, lambda: rule(X, X, 1, 2, n=3, eps=0.5), [f"q={T}, k=%0, n=3, more.0=1, more.1=2, eps=0.5"]),
-        # one stands in a wrapper, and the function inside is called
+        # the wrapper is given to the log, which takes the function inside of it
         (wrapped, lambda: wrapped(X, X), [f"q={T}, k=%0, n=64"]),
         # the inner calls are the inside of the outer one
         ({"rule": rule, "all": outer}, lambda: (outer(X), rule(X, X)), [f"q={T}", "q=%0, k=%0, n=64"]),

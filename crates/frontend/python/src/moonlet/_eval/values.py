@@ -24,7 +24,7 @@ class Tensor:
         return not (set(self.axes) <= set(other.axes) or set(other.axes) <= set(self.axes))
 
     def one_side(self, name: str, right: Tensor) -> str:
-        """What is wrong then."""
+        """What is wrong if they are not the same."""
         return f"{name} needs one side to have all axes of the other. Left is {shape(self.axes)}, right is {shape(right.axes)}"
 
 
@@ -32,7 +32,7 @@ class Tensor:
 class Weights:
     cls: Class
     axes: tuple[Axis, ...]
-    """For each axis of the class."""
+    """The axis of the model for each axis of the class."""
     more: tuple[Axis, ...]
     """Axes that every tensor in it has besides, after a take with a tensor."""
     path: str
@@ -46,7 +46,7 @@ class Stacked:
     axis: Axis
     group: Weights
     part: tuple[int, int] | None = None
-    """From and to, without the last. Only between `for … in` and `:`."""
+    """The first layer, and the one after the last: `(1, 3)` for `p.layers[1:3]`. Only between `for … in` and `:`."""
 
 
 @dataclass(frozen=True)
@@ -58,7 +58,7 @@ class Several:
 
 @dataclass(frozen=True)
 class Unknown:
-    """Came from a mistake that is in the list."""
+    """The value of something with a mistake, which is in the list already."""
 
 
 type Value = Setting | Tensor | Weights | Stacked | Several | Unknown

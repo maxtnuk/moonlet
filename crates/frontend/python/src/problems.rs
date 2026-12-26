@@ -62,18 +62,18 @@ pub(crate) struct Gathered {
     at_most: bool,
     repeated: bool,
     line: Option<Words>,
-    /// With which less is sent.
+    /// The line of a placement with which less is sent.
     less: Option<Words>,
     help: Vec<Vec<Words>>,
 }
 
 impl Problem {
-    /// One without a place.
+    /// A problem without a place.
     pub(crate) fn new(warning: bool, message: String) -> Problem {
         Problem { warning, message, place: None, help: vec![], calls: vec![], divided: vec![], unknown: None }
     }
 
-    /// One of the checker, in this text.
+    /// A problem that the checker found in this text.
     pub(crate) fn of(p: moonlet_logical::Problem, text: &str) -> Problem {
         Problem {
             warning: p.warning,
@@ -96,7 +96,7 @@ impl Problem {
         Problem { divided, ..Problem::of(m.problem, model) }
     }
 
-    /// About one line, with its name marked: `chip:m1`.
+    /// A problem of one line of a plan, with its name marked: `chip:m1`.
     pub(crate) fn at_line(message: String, line: usize, text: &str) -> Problem {
         let written = text.lines().nth(line.saturating_sub(1)).unwrap_or("");
         let indent = written.chars().take_while(|c| c.is_whitespace()).count();

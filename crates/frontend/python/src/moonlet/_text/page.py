@@ -23,7 +23,7 @@ class Page:
         return "".join(l.text + "\n" for l in self.lines)
 
     def place(self, line: int, column: int | None = None, length: int = 1) -> Place | None:
-        """The Python code that wrote a part of the text. Without a column: that wrote the line."""
+        """The Python code that wrote a part of the text. Without a column: the code that wrote the line."""
         if not 1 <= line <= len(self.lines):
             return None
         marks = self.lines[line - 1].marks

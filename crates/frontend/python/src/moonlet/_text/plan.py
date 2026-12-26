@@ -26,7 +26,7 @@ class Gathered:
     """As the program with one computation in each line calls it."""
     axes: tuple[str, ...]
     levels: tuple[str, ...]
-    """Over which it is gathered, in this order."""
+    """The levels over which it is gathered, in this order."""
     received: int
     """The bytes that one device gets from others."""
     held: int
@@ -63,7 +63,7 @@ class Plan:
     gathers: tuple[Gathered, ...] = ()
     """What is gathered in the middle of the program, although the placement does not say so."""
     _name: str = field(default="plan", repr=False, compare=False)
-    """That of the model."""
+    """The name of the model."""
     _names: tuple[tuple[str, str], ...] = field(default=(), repr=False, compare=False)
     """The inputs that the model and the plan call differently: `("p.gate", "p_gate")`."""
 
@@ -82,7 +82,7 @@ class Plan:
     @staticmethod
     @at_the_call
     def of(what: str | os.PathLike[str]) -> Plan:
-        """One that is written as a text, such as a file that somebody changed by hand. A `Path` is a file, a `str` is the text itself.
+        """A plan that is written as a text, such as a file that somebody changed by hand. A `Path` is a file, a `str` is the text itself.
         Only a file has to end with a newline: one without it may have lost its end.
 
         A line that breaks a rule raises `ModelError`, with the name of the rule. That it keeps the rules does not say that it computes
@@ -176,7 +176,7 @@ class Plan:
 
 
 def _source(place: str) -> Place | None:
-    """`train.py:12`"""
+    """The place that `train.py:12` names."""
     file, _, line = place.rpartition(":")
     return Place(file, int(line), 0, 0, "") if file and line.isdecimal() else None
 
@@ -189,7 +189,7 @@ def page_file(path: str | os.PathLike[str]) -> Path:
 
 
 def draw(plans: Mapping[str, Plan], path: str | os.PathLike[str], hardware: Hardware | os.PathLike[str] | None) -> None:
-    """One page for all of them, by their names."""
+    """One page for several plans, by their names."""
     path = page_file(path)
     speeds = None if hardware is None else (origin(hardware), given(hardware).constants())
     # next to others, the page shows the lines that only this placement has

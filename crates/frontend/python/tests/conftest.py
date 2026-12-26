@@ -16,7 +16,7 @@ from helpers import with_comments
 
 ROOT = Path(__file__).parents[4]
 
-# all others have models
+# these also run before Python 3.14. All others have models, which need it
 OLD_PYTHON = ("test_log_names.py", "test_old_python.py", "test_shards.py", "test_torch.py", "test_torch_ops.py")
 if sys.version_info < (3, 14):
     collect_ignore = [p.name for p in Path(__file__).parent.glob("test_*.py") if p.name not in OLD_PYTHON]
@@ -75,7 +75,7 @@ def written(tmp_path, monkeypatch):
 
 @pytest.fixture(scope="session")
 def moonlet() -> Path:
-    """The command."""
+    """The command `moonlet`, built from this folder."""
     if not shutil.which("cargo"):
         pytest.skip("cargo is not installed")
     build = ["cargo", "build", "--locked", "-p", "moonlet-tools", "--bin", "moonlet", "--message-format", "json"]

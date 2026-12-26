@@ -97,7 +97,7 @@ def test_only_measured_numbers_are_said_to_be_measured():
     gpu = hardware(s)
     own = gpu.bytes_per_s
     assert gpu.about == s.about and Hardware(1, 1).about == ""
-    # nothing that was measured is another number
+    # all that was measured still has its number
     for more in ({"step": {**gpu.step, "rmsnorm": 1e-9}}, {"latency": {"pcie": 1e-6}}, {"bytes_per_s": {**own, "load": 1e9}}):
         assert replace(gpu, **more).about == s.about
     without = {k: x for k, x in own.items() if k != "silu"}

@@ -61,7 +61,7 @@ class Expressions(Part):
         raise Reported
 
     def two(self, f: Frame, a: ast.expr, b: ast.expr) -> tuple[Tensor, Expr, Tensor, Expr]:
-        """Both, so that mistakes in both are found."""
+        """The two sides, both of them computed so that mistakes in both are found."""
         all = []
         for n in (a, b):
             try:
@@ -183,7 +183,7 @@ class Expressions(Part):
         return elsewhere(name) or ("operations are functions: softmax(x, over=…)",)
 
     def layers(self, f: Frame, node: ast.AST, a: Axis) -> int:
-        """How many there are, which has to be known now."""
+        """How many layers there are, which has to be known now."""
         if isinstance(a.size, UpTo):
             self.wrong(
                 f,

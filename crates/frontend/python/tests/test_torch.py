@@ -76,7 +76,7 @@ def test_numbers_in_tensors(tmp_path):
         "aten::lift_fresh(self=%2:float32[]&2, value=0.5) -> %2",
         "aten::lift_fresh(self=%3:int64[]&3, value=3) -> %3",
         "aten::lift_fresh(self=%4:float32[1]&4, value=-inf) -> %4",
-        # only numbers, and only one
+        # a value is written only for one number: not for bool or complex, and not for several cells
         "aten::lift_fresh(self=%5:bool[]&5) -> %5",
         "aten::lift_fresh(self=%6:complex64[]&6) -> %6",
         "aten::lift_fresh(self=%7:float32[2]&7) -> %7",
@@ -448,7 +448,7 @@ def test_what_is_said_by_hand_counts(tmp_path):
     [
         ("x", {}, ["x %0:float32[4,3]&0 at [4,0]"]),
         ("ids", {"x": "ids"}, ["ids %0:float32[4,3]&0 at [4,0]"]),
-        # the plan can have both
+        # another name than that of the argument: the plan can have both
         ("y", {}, ["y %0:float32[4,3]&0 at [4,0]", "x %0"]),
     ],
 )

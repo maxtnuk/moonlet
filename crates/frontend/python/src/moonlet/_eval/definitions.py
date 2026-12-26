@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from .builder import Builder
 
 TYPES = {"axis": "Axis", "new axis": "NewAxis", "number": "int", "decimal": "float"}
-"""In the head of the function."""
+"""The kinds of arguments, as the head of the function writes them."""
 
 LARGEST = 1 << 53
 """From here on, not every whole number is one in the text."""
@@ -28,7 +28,7 @@ class Definitions(Part):
     def __init__(self, b: Builder) -> None:
         super().__init__(b)
         self.known: dict[Operation, tuple[_native.Definition, list[Param]] | None] = {}
-        """`None` for one with a mistake."""
+        """`None` for a definition with a mistake."""
 
     def call(self, f: Frame, node: ast.Call, op: Operation, called: str) -> Expr:
         if op not in self.known:
@@ -169,7 +169,7 @@ def defaults(a: ast.arguments) -> list[ast.arg]:
 
 
 def part(file: File, node: ast.Constant, start: int, length: int) -> ast.AST:
-    """These characters of a text in quotes, or all of it if it is not written as it is."""
+    """These characters of a text in quotes, or all of the text if the source has it in another form, as over several lines."""
     line = file.lines[node.lineno - 1].encode()
     text = str(node.value)
     if node.lineno != node.end_lineno or line[node.col_offset + 1 : (node.end_col_offset or 0) - 1] != text.encode():

@@ -34,7 +34,7 @@ class Builder:
         self.stack: tuple[tuple[str, Place | None], ...] = ()
         """The calls that led to what is evaluated now, innermost first."""
         self.name = ""
-        """Of the first function of the text."""
+        """The name of the first function of the text."""
         self.taken: set[str] = set()
         self.op_lines: dict[str, str] = {}
         """The `op` lines that the text needs, by name, because not every program can call what the model does."""

@@ -18,18 +18,18 @@ class Place(NamedTuple):
     """Where a piece is."""
 
     start: list[int]
-    """Its first cell."""
+    """The place of its first cell in the whole tensor."""
     whole: list[int]
     """The shape of the tensor of which it is a piece. Empty if the program does not say it."""
 
 
 def stand_for_others(types: Sequence[type]) -> bool:
-    """An operation on such tensors. PyTorch does it with one or more operations on the others, and waits for a collective before them."""
+    """Whether this is an operation on `DTensor`s. PyTorch does it with operations on other tensors, and waits for a collective before them."""
     return any(issubclass(t, (DTensor, AsyncCollectiveTensor)) for t in types)
 
 
 def only_shapes(types: Sequence[type]) -> bool:
-    """An operation on tensors without cells, with which PyTorch finds out the shapes of a `DTensor`."""
+    """Whether this is an operation on tensors without cells, with which PyTorch finds out the shapes of a `DTensor`."""
     return any(issubclass(t, FakeTensor) for t in types)
 
 

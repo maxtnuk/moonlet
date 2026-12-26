@@ -176,10 +176,10 @@ type Constants = tuple[float, float, dict[str, float], dict[str, float], float, 
 the bytes of the other memories in a second."""
 
 def constants(text: str) -> Constants:
-    """Of a file. What is wrong raises `ValueError`."""
+    """The constants of a file. What is wrong raises `ValueError`."""
 
 def wrong_constants(constants: Constants) -> str | None:
-    """What is wrong with them, or `None`."""
+    """What is wrong with the constants, or `None`."""
 
 type Spans = list[tuple[int, list[int], float, float]]
 """The number of an instruction, the devices that run it together, and from when to when."""

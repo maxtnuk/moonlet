@@ -24,7 +24,7 @@ class Entry:
     """The parts that stand in the line too: the first column there, the length, and the first column here."""
     key: str = ""
     value: str = ""
-    """If it is one of a dictionary."""
+    """If the text is an entry of a dictionary."""
 
     def place(self, name: str, column: int, length: int) -> Place:
         for start, size, here in self.same:
@@ -38,7 +38,7 @@ class Entry:
 
 
 def one_line(text: str) -> str:
-    """An error if it is more than a part of a line."""
+    """`text` as it is, or an error if it is more than a part of a line."""
     if "#" in text or len(text.splitlines()) > 1 or text.endswith(("\n", "\r")):
         raise ValueError(f"{text!r} has to be one line without a comment")
     return text
@@ -86,12 +86,12 @@ class Caller:
         return replace(whole, column=first + place.column, end=first + place.end)
 
     def line(self, entry: Entry, place: Place) -> Place:
-        """The line of the entry, with only the entry of what else is in it."""
+        """The place with the number of the line in which the entry stands. Of the text of that line, only the entry is shown."""
         lines, found = self.find(entry)
         return replace(place, file=self.file, line=found[0].lineno if found else self.at[0], entry=True) if lines else place
 
     def find(self, entry: Entry) -> tuple[list[str], tuple[ast.Constant, ast.Constant] | None]:
-        """The lines of the file, and the key and the value in it if they are there once."""
+        """The lines of the file, and the key and the value of the entry if they are there once."""
         lines = linecache.getlines(self.file)
         try:
             tree = ast.parse("".join(lines))
@@ -119,11 +119,11 @@ def same(d: ast.Dict, entry: Entry) -> list[tuple[ast.Constant, ast.Constant]]:
 class Given:
     text: str
     name: str = field(compare=False)
-    """Of the file, or for example `<placement>`."""
+    """The name of the file, or for example `<placement>`."""
     entries: tuple[Entry | None, ...] | None = field(default=None, compare=False)
     """What each line was made from, if the user did not write the text."""
     caller: Caller | None = field(default=None, repr=False, compare=False)
-    """Of the call with the entries."""
+    """Where the call with the entries is: file and line."""
 
     @staticmethod
     def of(what: str | os.PathLike[str], name: str) -> Given:
@@ -158,7 +158,7 @@ class Given:
         return self.caller.line(entry, entry.all(self.name)) if entry and self.caller else self.place(at)
 
     def line(self, before: str, after: str, *more: str) -> str:
-        """A line of a placement, in the way that the user writes them. `more`: of other lines with the same key."""
+        """A line of a placement, in the way that the user writes them. `more`: the values of other lines with the same key."""
         if self.entries is None:
             return " and ".join(in_file(before, a) for a in (after, *more))
         key = before.replace("→", "->")
