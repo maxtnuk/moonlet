@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 trait AnyPass: Send + Sync {
     fn info(&self) -> PassInfo;
-    /// `None` if it is given the wrong kind.
+    /// `None` if `ir` is not of the kind that the pass reads.
     fn run(&self, cx: &Context, ir: Ir) -> Option<Outcome<Ir>>;
 }
 
@@ -102,7 +102,7 @@ impl Pipeline {
         self.passes.iter().map(|p| p.info()).collect()
     }
 
-    /// An error if it does not read what the last one makes.
+    /// Adds a pass at the end. An error if it does not read what the last one makes.
     pub fn push<P: Pass + 'static>(&mut self, pass: P) -> Result<(), PipelineError> {
         self.insert(self.passes.len(), pass)
     }
@@ -135,7 +135,7 @@ impl Pipeline {
         Ok(())
     }
 
-    /// All passes, or those up to `last`.
+    /// All passes, or those up to and including `last`.
     pub fn run(&self, cx: &Context, ir: impl Stage, last: Option<&str>) -> Result<Done, Failure> {
         self.watch(cx, ir, last, &mut |_, _| ())
     }

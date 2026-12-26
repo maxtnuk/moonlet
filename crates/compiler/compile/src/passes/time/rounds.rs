@@ -61,7 +61,7 @@ struct Writer<'a, 'n> {
     types: &'a HashMap<ValueName, Type>,
     layer: Option<&'a Layer>,
     out: Lines,
-    /// By the axis that the rounds need the padding for.
+    /// (value, axis that the rounds need the padding for) → its copy with padding.
     padded: HashMap<(ValueName, Name), ValueName>,
 }
 
@@ -72,7 +72,7 @@ impl Writer<'_, '_> {
         self.out.add(when, Placed { binary: self.time.leaf.clone(), instr: Instr { id, op, out, more: outs, after: vec![], bodies } });
     }
 
-    /// So that the rounds can cut it.
+    /// `v` with the padding that the rounds need to cut it, or `v` itself if it needs none.
     fn pad(&mut self, v: &ValueName, axis: &Name, size: Size) -> Result<ValueName, LowerError> {
         let key = (v.clone(), axis.clone());
         let mut ty = self.types[v].clone();

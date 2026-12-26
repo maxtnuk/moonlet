@@ -61,7 +61,7 @@ impl<'a> Binder<'a> {
         self.topology.levels.last().is_some_and(|l| l.name == *name)
     }
 
-    /// From the outside in.
+    /// The levels inside of the one that is all of the devices, outermost first.
     fn inside(&self) -> Vec<Name> {
         self.plan.levels.iter().map(|l| l.name.clone()).collect()
     }
@@ -72,7 +72,7 @@ impl<'a> Binder<'a> {
         matches!(line, LineKind::Divide { levels, what: What::Axis(to) } if self.level(to.as_str()).is_some() && !axis(to.as_str()) && levels.iter().all(|l| axis(l.name.as_str()) && self.level(l.name.as_str()).is_none()))
     }
 
-    /// Also if it is all of the devices.
+    /// The level with this name, also if it is all of the devices.
     fn level(&self, name: &str) -> Option<Name> {
         let whole = self.topology.levels.last().map(|l| l.name.clone());
         self.inside().into_iter().chain(whole).find(|l| l.as_str() == name)

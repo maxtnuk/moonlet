@@ -6,6 +6,7 @@ use moonlet_logical::Pos;
 use std::collections::HashSet;
 
 impl Plan {
+    /// The lines of the placement that divide these axes like this.
     pub(crate) fn lines(&self, axes: &[Extent]) -> Vec<Pos> {
         let everywhere = self.axes.ids().filter_map(|a| Some((a, self.axes[a].division.as_ref()?)));
         let single = self.functions[FunctionId::FIRST].values.iter().flat_map(|v| v.own.iter().map(|(a, d)| (*a, d)));
@@ -32,7 +33,7 @@ impl Plan {
         found
     }
 
-    /// Those that are taken apart or put together.
+    /// The divided axes that an instruction takes apart or puts together.
     pub(crate) fn regrouped(&self, attrs: &[Attr], made: &[Shape]) -> Vec<Extent> {
         // a renamed axis is still one
         let Some(r) = (if let [attr] = attrs { attr.regroup() } else { None }).filter(|r| r.from.len() + r.to.len() > 2) else { return vec![] };

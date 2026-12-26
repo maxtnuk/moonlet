@@ -18,7 +18,7 @@ use moonlet::{BinaryName, InstrRef, Placed, Program, System, Type, ValueName};
 use moonlet_cost::{OtherLinks, Seconds};
 use std::collections::HashMap;
 
-/// With the binaries of these lines changed, and the order that follows from this.
+/// The system with the fastest links for its lines, and the order of lines that follows from these.
 pub(super) fn links(s: System) -> Result<System, TopologyError> {
     let graph = s.topology.graph()?;
     let mut kinds: Vec<BinaryName> = vec![];
@@ -48,7 +48,7 @@ pub(super) fn links(s: System) -> Result<System, TopologyError> {
     Ok(System { ops, ..System::new(topology, Program { splits, instrs }, returns) })
 }
 
-/// Also what waits for these lines.
+/// Gives the lines their new links, also in the `after(…)` of those that wait for them.
 fn moved(p: &mut Placed, new: &HashMap<InstrRef, BinaryName>) {
     if let Some(link) = new.get(&p.at()) {
         p.binary = link.clone();
@@ -70,7 +70,7 @@ struct Choice {
     facts: OtherLinks,
     levels: Levels,
     net: Net,
-    /// The first elements of the topology.
+    /// How many there are. They are the first elements of the topology.
     devices: usize,
     made: HashMap<ValueName, Type>,
     /// Which links are fastest does not depend on the size of a value.
@@ -108,7 +108,7 @@ impl Choice {
         best
     }
 
-    /// And the bandwidth of the slowest link that is crossed. `None` if one is not known.
+    /// The bandwidth of the slowest link that is crossed, and the time of the line over `link`. `None` if one is not known.
     fn time(&self, p: &Placed, link: &BinaryName) -> Option<(Bandwidth, Seconds)> {
         let facts = self.facts.facts(p, link).ok()??;
         Some((facts.links.iter().map(|l| l.bw).min()??, facts.without_latency().ok()?))

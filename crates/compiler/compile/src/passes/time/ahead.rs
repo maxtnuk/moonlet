@@ -47,7 +47,7 @@ pub(super) fn said(loops: bool, asked: &InTurn, made: &Made, with: impl Fn(usize
     }
 }
 
-/// In the loop over the pieces where that is most.
+/// How many times in a row a round communicates, in the loop over the pieces where that is most.
 fn in_a_row(made: &Made) -> usize {
     let ours = |p: &&Placed| matches!(p.instr.op.kind(), Kind::Loop { rounds, .. } if rounds.name == made.round);
     made.system.program.every().into_iter().filter(ours).filter_map(|p| Some(p.turns()?.in_a_row)).max().unwrap_or(0)

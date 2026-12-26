@@ -18,6 +18,7 @@ impl<'a> Linker<'a> {
         }
     }
 
+    /// What is sent, and the line that makes it. From layer to layer, that is what layer `l` gives to the next one.
     fn source(&self, s: &Send) -> Made {
         let made = self.templates[TOP].from[&s.value];
         match (made, s.layer) {

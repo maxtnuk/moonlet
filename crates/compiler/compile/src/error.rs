@@ -19,18 +19,18 @@ pub enum Within {
     Model,
 }
 
-/// If a computation is the reason, it is in the model, also if the placement could be changed instead: there is always one
-/// such computation, but what it gets can be divided by several lines of the placement, or by none. Those lines are in
+/// A mistake that shows in a computation is given at that line of the model, also if the placement could be changed instead: there is
+/// always one such computation, but what it reads can be divided by several lines of the placement, or by none. Those lines are in
 /// `divided`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mistake {
     pub problem: Problem,
     pub within: Within,
-    /// Those that divide what the computation reads.
+    /// The lines of the placement that divide what the computation reads.
     pub divided: Vec<Pos>,
 }
 
-/// In the placement.
+/// A problem without more is one in the placement.
 impl From<Problem> for Mistake {
     fn from(problem: Problem) -> Mistake {
         Mistake { problem, within: Within::Placement, divided: vec![] }
@@ -46,7 +46,7 @@ impl Mistake {
     pub fn help(self, help: impl Into<Help>) -> Mistake {
         Mistake { problem: self.problem.help(help), ..self }
     }
-    /// One for each line in `divided`, in the order of the text.
+    /// The positions in `divided`, one for each line of the placement, in the order of its text.
     pub fn divided_in(&self, placement: &str) -> Vec<Pos> {
         let mut all: Vec<(usize, Pos)> = self.divided.iter().filter_map(|p| Some((p.place(placement)?.line, *p))).collect();
         all.sort_by_key(|(line, p)| (*line, p.byte()));
@@ -54,7 +54,7 @@ impl Mistake {
         all.dedup_by_key(|(line, _)| *line);
         all.into_iter().map(|(_, p)| p).collect()
     }
-    /// Both arguments are the name to show and the text.
+    /// Each argument is the name of the file to show, and its text.
     pub fn show(&self, placement: (&str, &str), model: (&str, &str)) -> String {
         let (file, text) = if self.within == Within::Model { model } else { placement };
         let mut s = self.problem.show(file, text);
@@ -65,7 +65,7 @@ impl Mistake {
     }
 }
 
-/// Whatever depends on it is not looked at.
+/// The mistake is in the list already. What depends on it is skipped, so that one mistake is not told twice.
 pub(crate) struct Reported;
 
 pub(crate) type Res<T> = Result<T, Reported>;
@@ -105,7 +105,7 @@ pub enum PipelineError {
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum IrError {
-    /// Of a logical or divided IR.
+    /// A logical or divided IR breaks a rule of its own.
     #[error("{0}")]
     Unfit(String),
     /// `more`: how many broken rules there are besides.
@@ -119,7 +119,7 @@ pub enum IrError {
     Text,
 }
 
-/// It becomes the message of a [`Mistake`], or of a warning that a sum does not use the faster links, which `they` are.
+/// It becomes the message of a [`Mistake`], or of a warning that a sum does not use the faster links: these are `they` in the messages.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub(crate) enum LinkError {
     #[error(transparent)]

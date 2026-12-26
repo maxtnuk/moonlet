@@ -10,7 +10,7 @@ use moonlet_logical::{Help, Problem, Words};
 use std::collections::HashMap;
 
 impl<'a> Divider<'a> {
-    /// `repeated`: they are those of a layer, which the next one reads as they are. Gives what a device has of them.
+    /// `repeated`: the results are those of a layer, which the next one reads as they are. Gives what a device has of the results.
     pub(super) fn returned(&mut self, w: &mut Work<'a>, repeated: bool) -> Res<Vec<Shape>> {
         let f = w.function;
         if f.returns.is_empty() {
@@ -44,7 +44,7 @@ impl<'a> Divider<'a> {
         Ok(w.body.returned.iter().map(|r| w.body.values[r.value].shape.clone()).collect())
     }
 
-    /// Not the axes that a line of the placement keeps divided. `source`: `id` before a line changed it.
+    /// How a result becomes whole, except for the axes that a line of the placement keeps divided. `source`: `id` before a line changed it.
     fn made_whole(&mut self, w: &Work<'a>, name: &str, id: ValueId, source: ValueId) -> Res<Gathering> {
         let (f, value) = (w.function, &w.body.values[id]);
         if (value.shape.divided().next().is_some() || value.suffix.is_some()) && source.index() < f.inputs.len() {
@@ -65,7 +65,7 @@ impl<'a> Divider<'a> {
         }
     }
 
-    /// Layers can give back what they get, and a line of the placement can change a value.
+    /// The value that `v` is another form of: layers can give back what they get, and a line of the placement can change a value.
     fn source(&self, w: &Work<'a>, mut v: ValueId) -> ValueId {
         while let Some(from) = w.body.steps.iter().find_map(|s| s.copied(v)) {
             v = from;
@@ -92,7 +92,7 @@ impl<'a> Divider<'a> {
 }
 
 impl Plan {
-    /// Over the levels that the line names, and over no other.
+    /// An error if the axis is not divided over exactly the levels that the line names.
     fn keeps(&self, shape: &Shape, k: &Kept) -> Result<(), Problem> {
         let mut levels: Vec<LevelId> = shape.axis(k.axis).iter().flat_map(|x| &x.digits).map(|d| self.digits[*d].level).collect();
         levels.sort();

@@ -20,6 +20,7 @@ impl Work<'_> {
     pub(super) fn moved(&self, s: &Step) -> Option<ValueId> {
         self.known.get(table(self.function, s)?).copied().flatten()
     }
+    /// Whether `s` makes the table whose cells are moved.
     pub(super) fn moves(&self, s: &Step) -> bool {
         let made = &s.outputs[0].name;
         matches!(s.compute, Compute::Outer(..)) && only_reader(self.function, made).and_then(|r| of_one(self.function, r)) == Some(made)
@@ -47,7 +48,7 @@ fn only_reader<'a>(f: &'a FlatFunction, value: &str) -> Option<&'a Step> {
     readers.next().filter(|_| readers.next().is_none())
 }
 
-/// Of a `lookup` in an axis with one entry.
+/// The table of `s`, if it is a `lookup` in an axis with one entry.
 fn of_one<'a>(f: &'a FlatFunction, s: &'a Step) -> Option<&'a str> {
     let Compute::Lookup { table, axis, .. } = &s.compute else { return None };
     let mut values = f.inputs.iter().map(|i| &i.value).chain(f.steps.iter().flat_map(|s| &s.outputs));

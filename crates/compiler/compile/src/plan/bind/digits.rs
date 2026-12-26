@@ -49,7 +49,7 @@ impl Binder<'_> {
         }
     }
 
-    /// Outermost first.
+    /// The digits that the line divides over, outermost first.
     pub(super) fn digits_of(&self, r: &Pieces) -> Vec<DigitId> {
         let mut inside = 1;
         let mut all = vec![];

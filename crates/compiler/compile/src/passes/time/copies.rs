@@ -54,7 +54,7 @@ fn read(name: &ValueName, ty: &Type) -> Operand {
     Operand { value: name.clone(), axes: ty.axes.iter().map(|a| OperandAxis { name: a.name.clone(), split: a.split.clone() }).collect() }
 }
 
-/// `new` in the place of `axis`.
+/// `ty` with the axes `new` in the place of `axis`.
 fn with(ty: &Type, axis: &Name, new: Vec<(Name, usize, Vec<Digit>)>) -> Type {
     let one = |a: &Axis| if a.name == *axis { new.iter().map(|(name, size, split)| Axis { name: name.clone(), size: Size::Exact(*size), split: split.clone() }).collect() } else { vec![a.clone()] };
     Type { axes: ty.axes.iter().flat_map(one).collect(), ..ty.clone() }
@@ -79,7 +79,7 @@ fn renamed(a: &Attr, to: &Renamed) -> Attr {
 struct Writer<'a, 'n> {
     time: &'a Time<'a>,
     names: &'n mut Names,
-    /// As wholes.
+    /// The types of the whole values, not of their pieces.
     types: &'a HashMap<ValueName, Type>,
     layer: Option<&'a Layer>,
     out: Lines,
@@ -151,7 +151,7 @@ impl Writer<'_, '_> {
         Some((axis, self.time.parts(split)?))
     }
 
-    /// (name, size)
+    /// The name and the size of `axis` in piece `k`.
     fn piece_axis(&mut self, ty: &Type, axis: &Name, parts: usize, k: usize) -> (Name, usize) {
         let cells = self.cells(ty, axis) / parts;
         let size = self.time.piece(cells, k).1 * parts;

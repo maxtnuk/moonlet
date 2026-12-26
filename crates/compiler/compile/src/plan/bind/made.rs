@@ -18,7 +18,7 @@ fn called(f: &FlatFunction, placed: &str, value: &str) -> Option<String> {
     written.0.last().map(|n| if n.function == placed { n.name.clone() } else { format!("{}.{}", n.function, n.name) })
 }
 
-/// In one step, each once.
+/// The axes that `axis` is made from in one step, each once.
 fn sources<'a>(functions: &[&'a FlatFunction], placed: &str, axis: &str) -> Vec<Source<'a>> {
     let mut all: Vec<Source> = vec![];
     for f in functions {
@@ -58,7 +58,7 @@ pub(super) fn regrouped(functions: &[&FlatFunction], axis: &str) -> bool {
     false
 }
 
-/// And why. `None` if that cannot be told, as for an axis of `position`.
+/// Which axis to divide instead, and why. `None` if that cannot be told, as for an axis of `position`.
 pub(super) fn instead(functions: &[&FlatFunction], placed: &str, axis: &str, of_input: impl Fn(&str) -> bool) -> Option<String> {
     let direct = sources(functions, placed, axis);
     // back to the inputs, over other axes that are made on the way

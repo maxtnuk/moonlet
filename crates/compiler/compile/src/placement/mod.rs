@@ -18,12 +18,12 @@ pub(crate) const AHEAD: &str = "ahead";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Placement {
     pub comments: Comments,
-    /// With all that it calls.
+    /// The function that is placed, with all that it calls.
     pub function: Ident,
-    /// It has no meaning.
+    /// The `G` of `place f on G:`. Nothing compares it with the topology.
     pub on: Ident,
     pub lines: Vec<Line>,
-    /// After the last line.
+    /// Comments after the last line.
     pub end: Vec<String>,
 }
 
@@ -66,7 +66,7 @@ pub enum Target {
     Over { levels: Vec<LevelRef>, axis: Option<Ident> },
 }
 
-/// By the name of what it consists of.
+/// A level, by the name of what it consists of: `chip` in `level node = chip × 8`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LevelRef {
     pub name: Name,

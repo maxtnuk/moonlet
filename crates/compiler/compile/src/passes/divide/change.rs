@@ -53,7 +53,7 @@ impl<'a> Divider<'a> {
         Ok(())
     }
 
-    /// Because they say what is so without them.
+    /// Warnings for the lines that say what is so without them.
     pub(super) fn useless(&self) -> Vec<Problem> {
         let open = self.plan.changes.iter().enumerate().filter(|(k, _)| !self.done.contains(k));
         open.map(|(_, c)| {
@@ -72,7 +72,7 @@ impl<'a> Divider<'a> {
 }
 
 impl Work<'_> {
-    /// As those see it who read the value.
+    /// What those who read the value see of it.
     pub(super) fn has(&self, v: ValueId) -> &Shape {
         self.pieces.get(&v).unwrap_or(&self.body.values[v].shape)
     }

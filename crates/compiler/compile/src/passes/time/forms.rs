@@ -8,7 +8,7 @@ use moonlet::{counted, Attr, Axis, BinaryName, Coord, Digit, Name, Op, Placed, P
 use moonlet_logical::{Pos, Problem};
 use std::collections::HashMap;
 
-/// Of this many operands, every choice is tried. Of more, only all together and each one alone.
+/// Of this many operands, every choice is tried: at most 63. Of more, only all together and each one alone.
 const FEW: usize = 6;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -43,7 +43,7 @@ pub(super) struct Time<'a> {
     pub(super) loops: bool,
     /// See [`InTurn::ahead`](crate::placement::InTurn::ahead). [`Time::new`] leaves it at 0.
     pub(super) ahead: usize,
-    /// The digit of the pieces, and the name of the loops.
+    /// The name of the loops over the pieces, which is also the digit of the pieces in the types.
     pub(super) round: Name,
     levels: &'a Levels,
     pub(super) leaf: BinaryName,
@@ -62,6 +62,7 @@ impl<'a> Time<'a> {
         Ok(time)
     }
 
+    /// How many pieces the devices make of an axis with this split.
     pub(super) fn parts(&self, split: &[Digit]) -> Option<usize> {
         split.iter().try_fold(1usize, |n, d| n.checked_mul(self.levels.count(d)?))
     }
@@ -72,12 +73,12 @@ impl<'a> Time<'a> {
         (k * each + k.min(more), each + usize::from(k < more))
     }
 
-    /// So that a device can take one piece after the other of what `split` leaves it. Only rounds need padding.
+    /// The size that the axis needs, so that a device can take one piece after the other of what `split` leaves it. Only rounds need padding.
     fn needed_size(&self, a: &Axis, split: &[Digit]) -> Result<Size, NoPieces> {
         let (axis, pieces) = (a.name.clone(), self.pieces);
         let Some(parts) = self.parts(split).filter(|n| *n > 0) else { return Err(NoPieces::Unknown { axis }) };
         let few = |n: usize| if n / parts < pieces { Err(NoPieces::Few { axis: axis.clone(), of: n / parts, pieces }) } else { Ok(()) };
-        // without the last round there must be too little room
+        // the last round must have more than padding, so the rounds before it must have too little room for all cells
         let filled = |actual: usize, to: usize| (pieces - 1) * (to / parts / pieces) * parts < actual;
         match a.size {
             Size::Unknown => Err(NoPieces::Unknown { axis }),
@@ -110,7 +111,7 @@ impl<'a> Time<'a> {
         t.axes.iter().find(|a| a.split.iter().any(|d| d.level == self.round))
     }
 
-    /// In one round. `made` is what follows from the rules, and `whole` what the line makes now.
+    /// The type of a result in one round. `made` is what follows from the rules, and `whole` what the line makes now.
     fn result(&self, made: State, whole: &Type) -> Option<Type> {
         let mine = |d: &Digit| d.level == self.round;
         let (mut left, old) = (made.clone(), State::of(whole));
@@ -139,18 +140,18 @@ pub(super) struct Given(pub(super) HashMap<ValueName, Type>);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Read {
-    /// For every piece.
+    /// All of the value, for every piece.
     Whole,
-    /// That another line has made.
+    /// The piece that another line has made.
     Piece,
-    /// Of a value that is there as one.
+    /// A piece that is cut out of a value that is there as a whole.
     Cut(Cut),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Cut {
     pub(super) axis: Name,
-    /// Where the axis is read.
+    /// How many pieces the devices make of the axis where it is read.
     pub(super) parts: usize,
     /// With the padding that rounds need.
     pub(super) size: Size,
@@ -174,7 +175,7 @@ pub(super) struct Form {
 }
 
 struct Seen {
-    /// The level from which on all of it is there.
+    /// The level from which on all of the value is there.
     whole: usize,
     piece: Option<Piece>,
 }
@@ -182,7 +183,7 @@ struct Seen {
 struct Piece {
     ty: Type,
     level: usize,
-    /// Those of its line, and this one if it is a communication.
+    /// The communications that a piece went through, with its own line if that is one.
     hops: usize,
 }
 

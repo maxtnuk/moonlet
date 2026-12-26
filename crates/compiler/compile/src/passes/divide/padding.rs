@@ -19,7 +19,7 @@ pub(super) fn pad(mut all: Vec<Shape>) -> Vec<Shape> {
 }
 
 impl Plan {
-    /// More cells than the smallest number that can be divided (L3), and that number.
+    /// An axis with more cells than the smallest number that can be divided (L3), and that number.
     /// `flatten` can make such an axis: 4 heads of 2 cells over 3 devices are 6 heads with padding, so 12 cells and not 9.
     pub(super) fn too_long(&self, now: &Shape, to: &Shape) -> Option<(Extent, usize)> {
         now.paddings(to).iter().find_map(|(a, _)| {
@@ -33,7 +33,7 @@ impl Plan {
 }
 
 impl Work<'_> {
-    /// Itself if it has that padding already. A copy is made once.
+    /// `v` with the padding of `to`, or `v` itself if it has that already. A copy is made once.
     pub(super) fn padded(&mut self, v: ValueId, to: &Shape) -> ValueId {
         if self.body.values[v].shape == *to {
             return v;

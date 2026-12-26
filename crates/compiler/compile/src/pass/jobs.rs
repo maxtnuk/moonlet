@@ -3,7 +3,7 @@ use rayon::prelude::*;
 /// The results are in the order of the jobs, whichever ends first, so that they do not depend on the number of threads.
 pub(crate) fn in_order<T: Send, R: Send>(threads: usize, jobs: Vec<T>, work: impl Fn(T) -> R + Sync) -> Vec<R> {
     if threads > 1 && jobs.len() > 1 {
-        // without threads, the work is done all the same
+        // if no threads can be started, this one does the work
         if let Ok(pool) = rayon::ThreadPoolBuilder::new().num_threads(threads).build() {
             return pool.install(|| jobs.into_par_iter().map(&work).collect());
         }

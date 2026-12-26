@@ -14,9 +14,9 @@ pub(crate) struct Links(Table<LevelId, Joint>);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Joint {
-    /// Of the `level` line.
+    /// The link in the `level` line.
     pub(crate) link: Link,
-    /// For the communication of the whole level in one step.
+    /// Why the whole level cannot communicate in one step. `None` if it can.
     unusable: Option<String>,
     /// None if one step is enough. An error if there are faster links that no stages can use: then it is one step too.
     stages: Result<Vec<Stage>, LinkError>,
@@ -132,13 +132,13 @@ impl Joint {
     }
 }
 
-/// If only links from some bandwidth on are used.
+/// Which devices are joined if only links from some bandwidth on are used.
 struct Speeds {
     /// Fastest first. Devices with the same number are joined.
     by: Vec<(Bandwidth, Vec<usize>)>,
     /// The kinds of links with each bandwidth.
     kinds: BTreeMap<Bandwidth, BTreeSet<String>>,
-    /// Also those without a bandwidth.
+    /// The same with all links, also those without a bandwidth.
     all: Vec<usize>,
     net: Net,
     devices: usize,

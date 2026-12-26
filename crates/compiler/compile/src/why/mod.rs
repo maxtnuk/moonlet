@@ -253,7 +253,7 @@ impl<'a> Question<'a> {
         all
     }
 
-    /// `None` if there are too few devices for more than one order.
+    /// The order in which the devices add up. `None` if there are too few for more than one order.
     fn adds(&self) -> Option<String> {
         let op = &self.placed().instr.op;
         let order = op.reduce_order()?;
@@ -276,7 +276,7 @@ impl<'a> Question<'a> {
         })
     }
 
-    /// They start with the digits if there are several groups.
+    /// All texts. If there are several groups, the first text of each starts with its digits.
     fn each<T>(&self, all: &[(Vec<Digit>, T)], texts: impl Fn(&Self, &[Digit], &T) -> Vec<String>) -> Vec<String> {
         let mut out = vec![];
         for (ds, x) in all {
@@ -309,7 +309,7 @@ impl<'a> Question<'a> {
         format!("{a}: {}", texts.join(", and "))
     }
 
-    /// Not what one of the texts so far says. The communication does not change it.
+    /// What the rounds take of the value, without what one of the texts so far says. The communication does not change it.
     fn of_rounds(&self, ty: &Type, so_far: &[String]) -> Vec<String> {
         let round = |d: &Digit| self.lines.rounds(self.at, d).is_some();
         let cut = ty.axes.iter().filter(|a: &&Axis| a.split.iter().any(round)).map(|a| self.piece(ty, &a.name)).filter(|t| !so_far.contains(t));

@@ -10,7 +10,7 @@ use moonlet_logical::{Help, Ident, Problem};
 use std::collections::HashMap;
 use std::fmt::{self, Display, Formatter};
 
-/// In the middle of the program, because the next step cannot read the pieces.
+/// A value that is gathered in the middle of the program, because the next step cannot read the pieces.
 ///
 /// [`Display`] says it in a sentence, and [`Gathered::show`] also where it is in the logical file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,9 +18,9 @@ use std::fmt::{self, Display, Formatter};
 pub struct Gathered {
     /// In the flat program.
     pub function: String,
-    /// So every layer does this.
+    /// The function is that of a layer, so every layer does this.
     pub repeated: bool,
-    /// The one that needs it.
+    /// The step that needs it.
     pub site: Site,
     pub step: String,
     /// As the flat program calls it.
@@ -96,7 +96,7 @@ impl Divided {
         same.then(|| (line, plan.bytes(&b.values[sent].shape) / pieces * (pieces - 1)))
     }
 
-    /// It can name the levels, but not the axis.
+    /// The line that makes the value whole in the same way. It can name the levels, but not the axis.
     fn whole(&self, value: &str, had: &Shape, has: &Shape) -> Option<LineKind> {
         let plan = &self.plan;
         let value = written_as(value)?;
@@ -110,7 +110,7 @@ impl Divided {
         (to == *has).then(|| line(Target::Over { levels: plan.level_refs(&levels), axis: None }))
     }
 
-    /// `None` if a placement has no name for it.
+    /// What a placement calls the value. `None` if it has no name for it.
     fn written(&self, f: FunctionId, v: ValueId) -> Option<String> {
         let (value, g, placed) = (&self.bodies[f].values[v], self.function(f), &self.plan.functions[TOP].name);
         if value.suffix.is_some() {
@@ -142,7 +142,7 @@ fn once<T: PartialEq>(all: impl Iterator<Item = T>) -> Vec<T> {
 }
 
 impl Plan {
-    /// The pieces of the others come with their padding, which is removed afterwards.
+    /// How many bytes a device receives. The pieces of the others come with their padding, which is removed afterwards.
     fn received(&self, had: &Shape, has: &Shape) -> u64 {
         let joined = |(x, y): (&Extent, &Extent)| Extent { digits: y.digits.clone(), ..x.clone() };
         let all = Shape { axes: had.axes.iter().zip(&has.axes).map(joined).collect(), ..had.clone() };

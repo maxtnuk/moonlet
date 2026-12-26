@@ -61,7 +61,7 @@ impl Plan {
 }
 
 impl Shape {
-    /// Without padding.
+    /// With all of these axes, without padding.
     pub(super) fn whole(&self, axes: &[AxisId]) -> Shape {
         let axis = |x: &Extent| if axes.contains(&x.axis) { Extent { axis: x.axis, digits: vec![], padded: None } } else { x.clone() };
         Shape { axes: self.axes.iter().map(axis).collect(), partial: self.partial.clone(), elem: self.elem.clone() }
@@ -69,7 +69,7 @@ impl Shape {
 }
 
 impl Work<'_> {
-    /// Once, however many steps read it. `asked`: the change of the plan that says so.
+    /// A value is gathered once, however many steps read it. `asked`: the number of the line in [`Plan::changes`] that says so.
     pub(super) fn gathered(&mut self, v: ValueId, shape: Shape, how: Gathering, asked: Option<usize>) -> ValueId {
         let copies: Vec<ValueId> = self.wholes.iter().filter(|(x, _)| *x == v).map(|(_, y)| *y).collect();
         if let Some(y) = copies.iter().find(|y| self.body.values[**y].shape == shape) {
@@ -83,7 +83,7 @@ impl Work<'_> {
         makes
     }
 
-    /// Because it is a part of a layer or is computed from one.
+    /// Whether only the devices of a layer have `v`, because it is a part of a layer or is computed from one.
     pub(super) fn comes_from_layers(&self, plan: &Plan, v: ValueId) -> bool {
         // all devices load an input that all layers read
         let Some(k) = self.body.steps.iter().position(|s| s.makes().contains(&v)) else { return false };

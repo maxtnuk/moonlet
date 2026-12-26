@@ -90,7 +90,7 @@ impl Binder<'_> {
         Ok(Share { axis, size: self.find_size(axis, a.pos)?, pieces, pos: a.pos })
     }
 
-    /// Whether it is divided like this is known when the function is divided.
+    /// Notes that a result stays divided. Whether it is divided like this is known only when the function is divided.
     pub(super) fn keep(&mut self, x: &InputAxis, over: &[LevelId]) -> Res<()> {
         let value = self.result(x).expect("the caller looked for it");
         let (of, pos) = (self.inputs_called(x).0, x.input[0].pos);
