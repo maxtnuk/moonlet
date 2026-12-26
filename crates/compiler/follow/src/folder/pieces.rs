@@ -7,12 +7,14 @@
 //! rank 1: has the piece of rank 0 in all 2 inputs that are divided …
 //! ```
 //!
-//! That is only said if every cell is the one of the other rank. An input with other cells keeps its own line.
+//! That is only said if every cell is the one of the other rank. An input with other cells keeps its own line. If they are those of one other
+//! place, as when the piece begins one cell too early, the help says which.
 
 use super::cells::{Differs, Whole};
 use super::Error;
 use crate::{Finding, Input};
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 const NAMED: usize = 5;
 
@@ -38,6 +40,35 @@ fn owners(d: &Differs, inputs: &[Input], whole: &Whole) -> Result<Vec<usize>, Er
         }
     }
     Ok(found)
+}
+
+/// The most places whose cells are read, so that an input with many equal cells takes no longer.
+const PLACES: usize = 8;
+
+/// The only other place along one axis that has all cells of this rank, which is no piece of the plan.
+fn elsewhere(d: &Differs, whole: &Whole) -> Result<Option<(usize, Range<usize>)>, Error> {
+    let (i, same) = (d.input, |a: &f64, b: &f64| a == b || a.is_nan() && b.is_nan());
+    let at = |k: usize, r: Range<usize>| Input { block: i.block.iter().enumerate().map(|(j, own)| if j == k { r.clone() } else { own.clone() }).collect(), ..i.clone() };
+    let mut all = i.whole.axes.iter().enumerate().filter(|(k, _)| i.entry.iter().all(|e| e.0 != *k)).map(|(_, a)| a.size.actual());
+    let mut places = vec![];
+    for (k, own) in i.block.iter().enumerate() {
+        let Some(n) = all.next().flatten().filter(|n| *n > own.len()) else { continue };
+        // one line of cells along this axis leaves few places
+        let line = Input { block: i.block.iter().enumerate().map(|(j, r)| if j == k { 0..n } else { r.start..r.start + 1 }).collect(), ..i.clone() };
+        let (line, step) = (whole.piece(&line)?, i.block[k + 1..].iter().map(|r| r.len()).product::<usize>());
+        let fits = |from: &usize| (0..own.len()).all(|c| same(&d.had[c * step], &line.data()[from + c]));
+        places.extend((0..=n - own.len()).filter(fits).map(|from| (k, from..from + own.len())));
+    }
+    if places.len() > PLACES {
+        return Ok(None);
+    }
+    let mut found = vec![];
+    for (k, r) in places {
+        if whole.piece(&at(k, r.clone()))?.data().iter().zip(&d.had).all(|(a, b)| same(a, b)) {
+            found.push((k, r));
+        }
+    }
+    Ok(if found.len() == 1 { found.pop() } else { None })
 }
 
 pub(super) fn together(all: Vec<Differs>, inputs: &[Input], whole: &Whole) -> Result<Vec<Finding>, Error> {
@@ -73,13 +104,23 @@ pub(super) fn together(all: Vec<Differs>, inputs: &[Input], whole: &Whole) -> Re
             help: Some(format!("let each rank take its own piece. For rank {} that is {} of {}", i.rank, own.join(", "), i.name)),
         }
     }).collect();
-    found.extend(alone.into_iter().map(|k| all[k].finding.clone()));
+    for d in alone.into_iter().map(|k| &all[k]) {
+        let (i, mut finding) = (d.input, d.finding.clone());
+        if let Some((k, r)) = elsewhere(d, whole)? {
+            let (axis, own) = (&i.ty.axes[k].name, &i.block[k]);
+            finding.help = Some(format!("let rank {} take {axis} {}:{} of {}. It has {axis} {}:{}", i.rank, own.start, own.end, i.name, r.start, r.end));
+        }
+        found.push(finding);
+    }
     Ok(found)
 }
 
 #[cfg(test)]
 mod tests {
+    use super::{elsewhere, Differs, Whole};
     use crate::folder::{compare, Given};
+    use crate::{Finding, Input};
+    use std::ops::Range;
     use moonlet_runtime::Tensor;
     use std::collections::BTreeMap;
     use test_case::test_case;
@@ -103,7 +144,7 @@ program
     #[test_case([Some([0, 0, 0]), Some([0, 0, 0]), Some([0, 0, 0])] => vec!["rank 1 2: has the piece of rank 0, and not its own, in all 3 inputs that are divided: rank 1 has 0 at [t 2] of v, and not 2. Help: let each rank take its own piece. For rank 1 that is t 2:4 of v"]; "all have the first piece")]
     #[test_case([Some([0, 0, 0]), Some([2, 4, 2]), Some([4, 4, 4])] => vec!["rank 1: has the piece of rank 2, and not its own, in w: rank 1 has 14 at [t 2] of w, and not 12. Help: let each rank take its own piece. For rank 1 that is t 2:4 of w"]; "one of three inputs")]
     #[test_case([Some([0, 0, 0]), Some([4, 4, 2]), Some([4, 4, 4])] => vec!["rank 1: has the piece of rank 2, and not its own, in v, w: rank 1 has 4 at [t 2] of v, and not 2. Help: let each rank take its own piece. For rank 1 that is t 2:4 of v"]; "two of three inputs")]
-    #[test_case([Some([0, 0, 0]), Some([1, 2, 2]), Some([4, 4, 4])] => vec!["rank 1: 2 of 2 cells of v are not those of the whole v: at [t 2] 1 and not 2"]; "a piece of no rank")]
+    #[test_case([Some([0, 0, 0]), Some([1, 2, 2]), Some([4, 4, 4])] => vec!["rank 1: 2 of 2 cells of v are not those of the whole v: at [t 2] 1 and not 2. Help: let rank 1 take t 2:4 of v. It has t 1:3"]; "a piece of no rank")]
     #[test_case([Some([0, 0, 0]), None, Some([4, 4, 4])] => vec!["rank 1: has the piece of rank 0, and not its own, in w: rank 1 has 10 at [t 2] of w, and not 12. Help: let each rank take its own piece. For rank 1 that is t 2:4 of w", "rank 1: 2 of 2 cells of v are not those of the whole v: at [t 2] 0 and not 2"]; "one cell is of nobody")]
     fn pieces_of_other_ranks(begins: [Option<[usize; 3]>; 3]) -> Vec<String> {
         let folder = std::env::temp_dir().join(format!("moonlet-pieces-{}-{begins:?}", std::process::id()).replace([' ', '[', ']', ','], "_"));
@@ -126,5 +167,25 @@ program
         let said = compare(&moonlet::System::parse("s", SYSTEM).unwrap(), &folder, Some(Given::Tensors(&whole)), "inputs=").unwrap();
         std::fs::remove_dir_all(&folder).unwrap();
         said.findings.iter().map(|f| format!("{f}{}", f.help.as_ref().map_or(String::new(), |h| format!(". Help: {h}")))).collect()
+    }
+
+    /// The rank should have 0:2 of `a` and 2:4 of `b`, of an input with the axes `a` of 3 and `b` of 6.
+    #[test_case(|a, b| 10 * a + b, |a, b| 10 * a + b + 1 => Some((1, 3..5)); "one too far along the second axis")]
+    #[test_case(|a, b| 10 * a + b, |a, b| 10 * a + b + 10 => Some((0, 1..3)); "at the end of the first axis")]
+    #[test_case(|a, b| 10 * a + b, |a, b| 10 * a + b - 2 => Some((1, 0..2)); "at the start")]
+    #[test_case(|a, b| 10 * a + b, |a, b| 10 * a + b + if a == 1 { 9 } else { 1 } => None; "the first line of cells only")]
+    #[test_case(|_, b| b % 2, |_, b| (b + 1) % 2 => None; "two places have these cells")]
+    #[test_case(|a, b| if b == 2 { a } else { 0 }, |_, _| 0 => None; "zeros")]
+    #[test_case(|a, b| 10 * a + b, |a, b| 10 * a + 5 - b => None; "another order")]
+    fn the_place_of_the_cells(whole: fn(i32, i32) -> i32, had: fn(i32, i32) -> i32) -> Option<(usize, Range<usize>)> {
+        let text = "topology\n  level chip device\n  level node = chip × 2  link\n\nprogram\n  chip:ld1: load x ← ext → x : {a:3, b:6} f32 ^\n  return x\n";
+        let system = moonlet::System::parse("s", text).unwrap();
+        let ty = system.program.instrs[0].instr.out.ty.clone();
+        let cells = |of: fn(i32, i32) -> i32, n: i32, b: Range<i32>| (0..n).flat_map(|a| b.clone().map(move |b| f64::from(of(a, b)))).collect::<Vec<_>>();
+        let given = BTreeMap::from([("x".to_string(), Tensor::new(vec![3, 6], cells(whole, 3, 0..6)))]);
+        let input = Input { rank: 1, name: "x".into(), source: "x".into(), whole: ty.clone(), entry: vec![], ty, block: vec![0..2, 2..4], order: vec![vec![0], vec![1]], said: true };
+        let finding = Finding { sure: true, ranks: vec![1], place: String::new(), text: String::new(), help: None };
+        let d = Differs { input: &input, finding, had: cells(had, 2, 2..4), at: String::new(), is: 0.0, should: 0.0 };
+        elsewhere(&d, &Whole::new(Given::Tensors(&given), &system)).unwrap()
     }
 }
