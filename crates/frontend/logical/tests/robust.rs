@@ -14,7 +14,7 @@ fn all(text: &str) -> Result<String, String> {
     let again = File::parse(&printed).unwrap_or_else(|p| panic!("{}\n--- from\n{text}\n--- printed\n{printed}", shown(p)));
     assert_eq!(again, file, "{text}");
     assert_eq!(again.to_string(), printed);
-    // not everything can be written out: a stack is one value only if the layers stay a function
+    // an error here is not looked at: with very many layers, a program can be too large only if they are written out
     drop(flatten(&file, Options { unroll: true, ..Options::default() }).map_err(shown));
     let (flat, warnings) = flatten(&file, Options::default()).map_err(shown)?;
     shown(warnings);

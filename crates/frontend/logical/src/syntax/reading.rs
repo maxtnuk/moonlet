@@ -19,7 +19,7 @@ pub struct Fail {
 
 #[derive(Debug, Clone)]
 pub enum Why {
-    /// Named by a parser around the one that failed.
+    /// A parser around the one that failed has to say what was expected.
     Unnamed,
     Want(&'static str),
     /// Well formed, but not allowed; with help.
@@ -39,7 +39,7 @@ impl<'a> ParserError<In<'a>> for Fail {
     }
 }
 
-/// The innermost name stays.
+/// What the innermost parser says was expected stays.
 impl<'a> AddContext<In<'a>, Why> for Fail {
     fn add_context(mut self, _: &In<'a>, _: &<In<'a> as Stream>::Checkpoint, why: Why) -> Fail {
         if let Why::Unnamed = self.why {

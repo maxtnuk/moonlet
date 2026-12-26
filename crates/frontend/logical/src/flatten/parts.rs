@@ -1,4 +1,4 @@
-//! What is checked here holds for every machine.
+//! `cut` and `join`. What is checked here holds for every machine; whether a division over devices fits is for the compiler to say.
 
 use super::body::{Scope, Work};
 use super::value::{Tensor, Val};
@@ -51,7 +51,7 @@ impl<'a> Checker<'a> {
         self.make_all(w, "cut", e.pos, made, vec![t.id], move |_, r| Compute::Cut { input: r[0].clone(), from: old.clone(), to: to.clone() })
     }
 
-    /// `join(near, far, win, pick -> at)`. The new axis is where that of the first value was, and so are the others.
+    /// `join(near, far, win, pick -> at)`. The axes are in the order of the first value, with the new one in the place of `win`.
     pub(super) fn join(&mut self, e: &Expr, values: &[Expr], axes: &[Ident], to: &Ident, w: &mut Work) -> Res<Val> {
         let sc = w.scope;
         let all: Vec<Res<Tensor>> = values.iter().map(|v| self.one(v, w)).collect();

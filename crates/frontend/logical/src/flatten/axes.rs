@@ -39,7 +39,7 @@ impl<'a> Checker<'a> {
         }
         Ok(Callee { function: g, pos, axes: Rc::new(m) })
     }
-    /// Also through the types of its inputs.
+    /// Adds all axes that `g` names, also those in its types and in the groups of weights that these name.
     fn axes_of(&self, g: &Function, used: &mut std::collections::BTreeSet<String>) {
         let mut add = |a: &Ident| {
             used.insert(a.to_string());

@@ -14,8 +14,11 @@ use std::vec::IntoIter;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Claim {
     Input,
+    /// By a line of the function that is flattened.
     Own,
+    /// By a line of a function that it calls, or by the name of a function.
     Called,
+    /// By no name in the file: a part of a line.
     Made,
 }
 
@@ -53,13 +56,13 @@ pub(super) struct Weight {
     pub(super) path: String,
     /// The entries that are used by themselves, and not only with the whole input.
     pub(super) entries: BTreeMap<Part, Entry>,
-    /// For a group: the order of the axes, which is the same in all of `entries`.
+    /// For a weight in a group: the axes that entries are taken along, in the same order in all of `entries`.
     pub(super) order: Vec<String>,
     /// Also used as a whole.
     pub(super) whole: bool,
 }
 
-/// Along one axis or several.
+/// One entry of an input, along one axis or several.
 pub(super) struct Entry {
     pub(super) id: usize,
     /// Whether something reads it as it is.
@@ -73,7 +76,7 @@ impl Weight {
         is_direct(&self.path)
     }
 
-    /// With their value indices: all of it, or single entries.
+    /// What becomes inputs of the flat function, with the index of the value: all of it (`[]`), single entries, or both.
     pub(super) fn parts(&self) -> impl Iterator<Item = (&[(String, usize)], usize)> {
         let all = self.whole || self.entries.is_empty();
         let entries = self.entries.iter().filter(|(_, e)| e.read || !e.divided);

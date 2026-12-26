@@ -1,7 +1,7 @@
 use crate::syntax::{Expr, ExprKind, Function, StatementKind};
 
 impl StatementKind {
-    /// Outermost first.
+    /// Only the outermost ones, without their parts.
     fn expressions(&self) -> Vec<&Expr> {
         match self {
             StatementKind::Let { value, .. } => vec![value],
@@ -12,7 +12,7 @@ impl StatementKind {
 }
 
 impl Expr {
-    /// Not those inside of its parts.
+    /// The expressions that it is made of. The parts of these are not in the list.
     pub(crate) fn parts(&self) -> Vec<&Expr> {
         match &self.kind {
             ExprKind::Path(_) | ExprKind::Number(_) => vec![],

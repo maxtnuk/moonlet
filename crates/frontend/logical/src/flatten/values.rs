@@ -38,7 +38,7 @@ impl<'a> Checker<'a> {
         b.read(t.id);
         Ok(())
     }
-    /// That of an input is an input of its own.
+    /// Entry `n` of `t` along `axis`. An entry of an input is an input of its own.
     pub(super) fn entry(&mut self, sc: &Scope, b: &mut Body, t: &Tensor, axis: &str, n: usize, pos: Pos) -> Res<Tensor> {
         self.can_divide(sc, pos, t, axis)?;
         let input = b.input_of.get(&t.id).map(|i| (*i, vec![]));
@@ -78,7 +78,7 @@ impl<'a> Checker<'a> {
         Ok(e)
     }
 
-    /// Each layer selects its entry.
+    /// The entry of a value that is no input: a step of the layer selects it.
     fn entry_of_computed(&mut self, sc: &Scope, b: &mut Body, t: &Tensor, axis: &str, n: usize, pos: Pos) -> Res<Tensor> {
         self.whole(sc, b, t, pos)?;
         let wish = Some(Wish { name: format!("{}_l{n}", b.values[t.id].wish.name), claim: Claim::Made });
@@ -92,7 +92,7 @@ impl<'a> Checker<'a> {
         let mut all = w.parts.next().unwrap_or(Err(Reported))?;
         if all.len() == 1 { Ok(all.remove(0)) } else { Err(self.fail(w.scope, e.pos, format!("one value is needed here, but this has {}", all.len()))) }
     }
-    /// It has to be one tensor, and is read as it is.
+    /// The next argument, `e`. It has to be one tensor, and all of it is read.
     pub(super) fn one(&mut self, e: &Expr, w: &mut Work) -> Res<Tensor> {
         let sc = w.scope;
         match self.next(e, w)? {
@@ -379,7 +379,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Of a group, in each of its tensors.
+    /// `v[axis=ids]`. Of a group, it looks up in each of its tensors.
     fn lookup(&mut self, e: &Expr, v: &Val, axis: Option<&Ident>, ids: &Tensor, w: &mut Work) -> Res<Val> {
         let sc = w.scope;
         let all;
@@ -433,7 +433,7 @@ impl<'a> Checker<'a> {
         let whole = |t: &Tensor| t.stored().dtype.precision() == Precision::Integer;
         // whole numbers can be entries too, of a table of them
         if !whole(&i) && whole(&v) && !whole(&t) && same_axes(&entries(&v), &i.axes) {
-            // not longer than a line
+            // so that the help stays short
             let short = |e: &Expr| Some(e.to_string()).filter(|s| !s.contains('[')).unwrap_or("…".into());
             let help = format!("write {}[{a}={} <- {}]", short(table), short(value), short(ids));
             return Err(self.unfit(sc, ids.pos, format!("the numbers of the entries of {a} come first, and then the entries to write, but these are {} and {}", i.stored(), v.stored()), &help));

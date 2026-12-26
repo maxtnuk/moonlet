@@ -41,7 +41,8 @@ fn in_front(from: &[String], to: &[String]) -> usize {
     (0..to.len()).find(|&n| from.iter().filter(|a| !to[..n].contains(a)).eq(&to[n..])).unwrap_or(to.len())
 }
 
-/// The name for a result that has the cells of `t`, and what the lines of `g` call it. If `renamed`, it is what they mean by the name of `t`.
+/// The name for a result that has the cells of `t`, and what the lines of `g` call it. If `renamed`, the lines now mean the result by the name of
+/// `t`, so it takes the name over, unless `t` is an input.
 fn name_of(g: &Function, b: &mut Body, pos: Pos, t: &Tensor, renamed: bool) -> (Wish, Vec<LineName>) {
     let read = b.steps.iter().any(|s| s.reads.contains(&t.id));
     let old = &mut b.values[t.id];
@@ -154,7 +155,7 @@ mod tests {
         flat.functions[0].steps.iter().flat_map(|s| &s.written).flat_map(|w| &w.0).filter(|n| n.name == "y").count()
     }
 
-    /// It would have to be multiplied by 1.
+    /// For another order, a value is multiplied by 1, and such a type cannot be.
     #[test]
     fn cells_that_share_a_scale() {
         let mut dtypes = moonlet::dtype::DTypes::standard();

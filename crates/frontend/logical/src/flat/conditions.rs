@@ -46,12 +46,12 @@ pub(super) struct Limit {
 pub(super) enum Only {
     /// `axis <= limit`
     Until(Until),
-    /// The cells of the windows along `of` that are on the axis which the windows are made of.
+    /// The entries of the windows along `of` that exist at this edge of the axis which the windows are made of.
     Window { of: String, edge: Edge },
 }
 
 impl Limit {
-    /// The axis whose entries see different cells.
+    /// The axis whose entries see different cells: `tok` in `t <= tok`.
     pub(super) fn seer(&self) -> &str {
         match &self.limit {
             Only::Until(Until::Axis(a) | Until::Entry { axis: a, .. }) | Only::Window { of: a, .. } => a,
@@ -111,9 +111,9 @@ pub(super) struct Rewriter<'a> {
     pub(super) flat: &'a Flat,
     names: HashSet<String>,
     values: HashMap<String, Value>,
-    /// With whether the cells outside of the condition are 0 already.
+    /// The conditions of each value, each with whether the cells that it leaves out are 0 already.
     conditions: HashMap<String, Vec<(Limit, bool)>>,
-    /// By what computes them and layer: another layer can be on another device.
+    /// The name of the value for each computation in a layer. Another layer has its own, because it can be on another device.
     numbers: HashMap<(String, Vec<(String, usize)>), String>,
     /// Axes that `flat` does not have, with what they are another name for.
     pub(super) axes: BTreeMap<String, String>,
@@ -262,7 +262,7 @@ impl<'a> Rewriter<'a> {
         self.numbers(s, &format!("{axis}_position"), vec![(axis.to_string(), size)], Compute::Position { axis: axis.to_string() })
     }
 
-    /// Made once for a layer.
+    /// Whole numbers that depend only on axes, such as positions. They are made once for a layer.
     pub(super) fn numbers(&mut self, s: &Step, wish: &str, axes: Vec<(String, Option<usize>)>, compute: Compute) -> String {
         let shown = Step { outputs: vec![], compute: compute.clone(), layers: vec![], site: Default::default(), written: vec![] };
         let key = (shown.to_string(), s.layers.clone());
@@ -406,7 +406,7 @@ mod tests {
         assert!(said.starts_with("not supported yet: ") && said.contains(why), "{said}");
     }
 
-    /// Each layer can be on another device, so it has its own.
+    /// They are made once, also if two calls need them.
     #[test]
     fn positions_of_layers() {
         let text = "g(x, w):\n  s = x *[h] rename(w, tok -> t where t <= tok)\n  return softmax(s, over=t) *[t] rename(x, tok -> t where t <= tok)\n\nf(x : {tok:4, h:2}, w : {l:2, tok, h}):\n  return repeat g over l (x ; w)\n";

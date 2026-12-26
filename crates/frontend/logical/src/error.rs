@@ -23,7 +23,7 @@ pub struct Place {
     pub line: usize,
     /// From 1.
     pub column: usize,
-    /// Of the name or number that begins there. It is 1 for a sign, and 0 at the end of a line.
+    /// How long the name or number is that begins there. It is 1 for a sign, and 0 at the end of a line.
     pub length: usize,
 }
 
@@ -60,7 +60,7 @@ fn window(line: &str, column: usize) -> (String, usize) {
     let from = if column - indent > WIDTH * 2 / 3 { column - WIDTH / 2 } else { indent };
     let rest: Vec<char> = line.chars().skip(from).take(WIDTH + 1).collect();
     let mut s: String = if from > indent { "…".to_string() } else { String::new() };
-    // tabs would move the mark below the line
+    // a tab would put the mark `^`, which is on the next line, into another column
     s.extend(rest.iter().take(WIDTH).map(|c| if c.is_control() || c.is_whitespace() { ' ' } else { *c }));
     if rest.len() > WIDTH {
         s.push('…');

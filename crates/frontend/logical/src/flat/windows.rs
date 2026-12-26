@@ -48,7 +48,7 @@ impl Display for Edge {
     }
 }
 
-/// As the attribute of an instruction. Positions are `i32`, so these are too.
+/// `n` as the attribute of an instruction that computes positions. These are `i32`, so it is a whole number.
 fn decimal(n: i64) -> Decimal {
     Decimal::new(n as f64).expect("a whole number is a number")
 }
@@ -127,7 +127,7 @@ impl Rewriter<'_> {
         self.flat.sizes.iter().find(|(a, _)| a == axis).map(|(_, n)| *n)
     }
 
-    /// No value of the program has it. It is the same one each time.
+    /// Another name for the axis `of`, which no value of the program has. It is the same one each time.
     fn new_axis(&mut self, of: &str) -> String {
         if let Some((a, _)) = self.axes.iter().find(|(_, x)| *x == of) {
             return a.clone();

@@ -57,7 +57,7 @@ impl Display for Step {
             Compute::Add(a, b) => write!(f, "{a} + {b}")?,
             Compute::Outer(a, b) => write!(f, "outer({a}, {b})")?,
             Compute::Position { axis } => write!(f, "position({axis})")?,
-            // those with a symbol of their own
+            // the first ones have a symbol of their own, all others are written as a call
             Compute::Op { def, inputs, attrs } => match (&inputs[..], &attrs[..], def.attributes().next()) {
                 ([a, b], [], _) if def.name() == "sub" => write!(f, "{a} - {b}")?,
                 ([a, b], [], _) if def.name() == "div" => write!(f, "{a} / {b}")?,

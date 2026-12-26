@@ -13,10 +13,11 @@ use std::sync::{Arc, LazyLock};
 /// The other standard instructions are what the compiler writes for the grammar, or makes itself.
 const CALLED: [&str; 15] = ["amax", "cos", "erf", "exp", "log", "maximum", "minimum", "rmsnorm", "rotate_half", "silu", "sin", "softmax", "sqrt", "sum", "topk"];
 
-/// Those that it writes with a sign, or as `maximum(x, 0)` and `minimum(x, 0)`, and that are an [`Op`](crate::flat::Compute::Op) in the flat form.
+/// The instructions that a file writes with a sign, or as `maximum(x, 0)` and `minimum(x, 0)`, and that are an [`Op`](crate::flat::Compute::Op) in
+/// the flat form.
 const WRITTEN: [&str; 7] = ["sub", "div", "reciprocal", "scale", "offset", "clamp_min", "clamp_max"];
 
-/// Those that [`Flat::without_conditions`](crate::Flat::without_conditions) writes.
+/// The instructions that [`Flat::without_conditions`](crate::Flat::without_conditions) writes.
 const FILLS: [&str; 2] = ["causal_inf", "causal_zero"];
 
 static STANDARD: LazyLock<BTreeMap<&str, Arc<OpDef>>> = LazyLock::new(|| definitions(CALLED));
@@ -60,9 +61,9 @@ pub fn is_another(name: &str) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Formula {
     pub name: &'static str,
-    /// Of the value `x`. It can be read in a model file and in Python.
+    /// The formula, of the value `x`. A model file and Python can both read it.
     pub is: &'static str,
-    /// For which of several functions with this name it holds.
+    /// Which of several functions with this name the formula is for.
     pub only: Option<&'static str>,
 }
 
@@ -95,17 +96,17 @@ pub fn standard() -> &'static BTreeMap<&'static str, Arc<OpDef>> {
     &STANDARD
 }
 
-/// From [`LINES`].
+/// The `op` line for `name`, if [`LINES`] has it.
 pub fn line(name: &str) -> Option<&'static str> {
     LINES.into_iter().find(|l| l.split(' ').next() == Some(name))
 }
 
-/// If a call does not say it.
+/// The number that the attribute `key` has if a call does not say it.
 pub fn usual(op: &str, key: &str) -> Option<Decimal> {
     ((op, key) == ("rmsnorm", "eps")).then(|| Decimal::new(1e-5).expect("a number above 0"))
 }
 
-/// `softmax(x, over=<axis>)`. What is in brackets can be left out, and is this then.
+/// `softmax(x, over=<axis>)`. A call can leave out what is in brackets, and then this number is meant: `[, eps=1e-5]`.
 pub fn usage(def: &OpDef) -> String {
     let mut s = format!("{}({}", def.name(), def.operands().map(|n| n.as_str()).collect::<Vec<_>>().join(", "));
     for (key, kind) in def.attributes() {

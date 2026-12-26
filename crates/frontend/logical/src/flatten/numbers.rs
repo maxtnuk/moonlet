@@ -40,12 +40,12 @@ impl<'a> Checker<'a> {
         matches!(&e.kind, ExprKind::Path(p) if p.len() == 1 && p[0].as_str() == INFINITY) && !sc.vars.contains_key(INFINITY)
     }
 
-    /// Next to a sign, and in `maximum(x, 0)`.
+    /// Whether a part of it can be a number: next to a sign, and in `maximum(x, 0)`.
     pub(super) fn takes_number(&self, e: &Expr) -> bool {
         e.kind.arithmetic() || matches!(&e.kind, ExprKind::Call { function, args, named } if args.len() == 2 && named.is_empty() && self.is_extreme(function))
     }
 
-    /// Not if the file has a function with this name.
+    /// `maximum` or `minimum`, if the file has no function with this name.
     pub(super) fn is_extreme(&self, name: &Ident) -> bool {
         matches!(name.as_str(), "maximum" | "minimum") && !self.functions.contains_key(name.as_str())
     }
@@ -56,7 +56,7 @@ impl<'a> Checker<'a> {
         one && function.as_str() == "size" && !self.functions.contains_key("size") && !self.operations.contains_key("size")
     }
 
-    /// The root of a value is an operation, and a function of the file can be called `sqrt`.
+    /// Whether it is a number. `sqrt(x)` of a value is an operation, and a function of the file can be called `sqrt`.
     pub(super) fn numeric(&self, e: &Expr, sc: &Scope) -> bool {
         match &e.kind {
             ExprKind::Number(_) => true,
@@ -110,7 +110,7 @@ impl<'a> Checker<'a> {
         let n = self.number(number, sc)?;
         let (sign, label) = e.kind.sign();
         match (sign, first) {
-            // of parts of a sum, and of the 0 in the place of a cell that is not there, it would make NaN
+            // the parts of a sum could become inf and -inf, which add up to NaN, and the 0 of a cell that is left out becomes NaN
             ('*', _) if n.is_infinite() => {
                 let p = Problem::error(number.pos, "a value cannot be multiplied by infinity");
                 Err(self.report(p.help("infinity can be added to a value, and stand in maximum and minimum"), &sc.calls))
@@ -124,7 +124,7 @@ impl<'a> Checker<'a> {
                 let p = Problem::error(number.pos, "infinity cannot be divided by a value");
                 Err(self.report(p.help("infinity can be added to a value, and stand in maximum and minimum"), &sc.calls))
             }
-            // in this order, as PyTorch does, so that the last digits are the same
+            // first 1 / x and then the product, as PyTorch does, so that the last digits are the same
             ('/', true) if n == 1.0 => self.inverse(w, label, e.pos, &x),
             ('/', true) => {
                 // the name is for the second one
@@ -269,7 +269,7 @@ mod tests {
         assert!(said.contains(why), "{said}");
     }
 
-    /// Here the number is no part that can be left out: the function of the file gets it.
+    /// `maximum` is a function of the file here, so the number is an argument, which has to be a value.
     #[test]
     fn a_number_for_a_function_of_the_file() {
         let text = "dim t:8\n\nmaximum(a, b):\n  return a * b\n\nf(x : {t}):\n  return maximum(x, 2)\n";

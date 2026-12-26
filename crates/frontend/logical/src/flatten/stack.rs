@@ -15,7 +15,7 @@ pub(super) struct Stack {
     pub(super) axis: String,
     pub(super) first: usize,
     pub(super) all: Rc<Vec<Val>>,
-    /// If a line of the file calls it something.
+    /// The name that a line of the file gives it, if there is one.
     pub(super) named: Option<(Wish, LineName)>,
 }
 
@@ -31,7 +31,7 @@ impl Stack {
 }
 
 impl Checker<'_> {
-    /// The values of all layers as one tensor. IR has no instruction that makes a new axis, so each is multiplied by a 1 that has an axis
+    /// The values of all layers as one tensor. The IR has no instruction that makes a new axis, so each is multiplied by a 1 that has an axis
     /// with one entry, and these are joined.
     pub(super) fn stacked(&mut self, s: &Stack, b: &mut Body, sc: &Scope, pos: Pos) -> Res<Tensor> {
         let mut each = vec![];

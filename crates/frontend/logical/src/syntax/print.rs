@@ -177,7 +177,7 @@ impl Display for Bound {
 }
 
 impl Expr {
-    /// Sums, products, everything else.
+    /// How strongly its parts are held together: 0 for sums, 1 for products, 2 for everything else.
     fn strength(&self) -> u8 {
         match self.kind {
             ExprKind::Add(..) | ExprKind::Sub(..) => 0,

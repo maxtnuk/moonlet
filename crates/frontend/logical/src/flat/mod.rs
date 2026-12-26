@@ -30,7 +30,7 @@ pub struct FlatFunction {
     pub inputs: Vec<FlatInput>,
     pub steps: Vec<Step>,
     pub returns: Vec<String>,
-    /// Of its `return`.
+    /// Where its `return` is.
     pub site: Site,
 }
 
@@ -65,7 +65,7 @@ pub struct Written(pub Vec<LineName>);
 pub struct LineName {
     pub function: String,
     pub name: String,
-    /// Of the name. A function can use one name in several lines, for different values.
+    /// Where the name is. A function can use one name in several lines, for different values.
     pub pos: Pos,
 }
 
@@ -102,12 +102,12 @@ pub struct FlatInput {
     pub entries: Vec<(String, usize)>,
     /// The whole input that it is one entry of. One that the function gets by itself has one file, `w`, and a weight in a group one for each entry, see [`FlatInput::own_file`].
     pub whole: Option<Value>,
-    /// Of the input of the function that it is, or is a part of.
+    /// Where the input of the function is that it is, or is a part of.
     pub site: Site,
 }
 
 impl FlatInput {
-    /// Not in a group of weights, such as `p.w`.
+    /// Whether it is an input by itself. A weight in a group, such as `p.w`, is not.
     pub fn is_direct(&self) -> bool {
         is_direct(&self.path)
     }
@@ -121,7 +121,7 @@ impl FlatInput {
     }
 }
 
-/// `w`, and not `p.w`.
+/// Whether it is the path of an input by itself: `w`, and not `p.w`.
 pub(crate) fn is_direct(path: &str) -> bool {
     !path.contains('.')
 }
@@ -133,9 +133,9 @@ pub struct Step {
     pub compute: Compute,
     /// If layers were written out one by one: `("layer", 3)`.
     pub layers: Vec<(String, usize)>,
-    /// Of the operator or the name of the operation.
+    /// Where the operator or the name of the operation is.
     pub site: Site,
-    /// Of each output.
+    /// What the lines of the model call each output.
     pub written: Vec<Written>,
 }
 
@@ -146,7 +146,7 @@ pub enum Compute {
     Add(String, String),
     /// The product of each cell of one with each of the other that matches it along the axes that both have.
     Outer(String, String),
-    /// From 0.
+    /// The number of each entry of an axis, from 0.
     Position { axis: String },
     /// A call of an instruction that has a definition ([`crate::ops`]). `attrs` are all of its attributes, in the order of
     /// [`OpDef::attributes`], also those that the call did not say.
@@ -162,7 +162,7 @@ pub enum Compute {
     /// For each entry of `to`, neighbouring entries of `from`, along `by`. Its results have the axes `to` and `by` first. The entries before the
     /// first one and after the last one of `from` do not exist, like the cells that the condition of a `Rename` leaves out.
     Window { input: String, from: String, to: String, by: (String, usize), reach: Reach },
-    /// One after the other along an axis, of which each input has its own name.
+    /// The inputs one after the other along an axis, which has another name in each of them: `from`.
     Join { inputs: Vec<String>, from: Vec<String>, to: String },
     /// One entry of an axis.
     Entry { input: String, axis: String, index: usize },
@@ -185,7 +185,7 @@ pub enum Until {
 }
 
 impl Compute {
-    /// In the order of the text.
+    /// The values that it reads, in the order of the text.
     pub fn reads(&self) -> Vec<&str> {
         match self {
             Compute::Contract { left, right, .. } => vec![left, right],
@@ -204,7 +204,7 @@ impl Compute {
         }
     }
 
-    /// The function, and the axis of the layers.
+    /// The function that it calls for each layer, and the axis of the layers.
     pub fn repeats(&self) -> Option<(&String, &String)> {
         match self {
             Compute::Repeat { function, axis, .. } | Compute::Loop { function, axis, .. } => Some((function, axis)),

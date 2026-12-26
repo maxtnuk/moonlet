@@ -224,7 +224,8 @@ impl<'a> Checker<'a> {
         Ok(vec![self.make(w, "", pos, (first.axes.clone(), first.stored().clone()), vec![t.id], move |_, r| Compute::Entry { input: r[0].clone(), axis: axis.clone(), index: last })?])
     }
 
-    /// `None` if the results of all layers are no tensor: then single layers can still be read, but only if they are written out.
+    /// `None` if the layers have to be written out: the results of all layers are no tensor, or a repeat in `g` reads single entries of a weight in
+    /// a group.
     fn keep_loop(&mut self, r: &Repeat, callee: &Callee<'a>, cur: &[Val], others: &[Val], w: &mut Work) -> Res<Option<Vec<Val>>> {
         let (pos, sc, g, carried) = (r.pos, w.scope, callee.function, cur.len());
         let axis = sc.axis(&r.layers.axis);
@@ -266,7 +267,7 @@ impl<'a> Checker<'a> {
         self.warn(pos, format!("the layers of {function} are written one by one and not as a loop: {input} is an input of which single entries are read"));
     }
 
-    /// With the scope of the function for it.
+    /// What one layer gets, which is without the axis of the layers, and the scope of the function for it.
     fn one_layer(&mut self, callee: &Callee, axis: &String, cur: &[Val], others: &[Val], sc: &Scope) -> Res<(Vec<Val>, Scope)> {
         let one = |v: &Val| v.map("", &mut |_, t| Ok(Tensor { axes: t.axes.iter().filter(|a| *a != axis).cloned().collect(), ..t.clone() }));
         let args = cur.iter().cloned().map(Ok).chain(others.iter().map(one)).collect::<Res<Vec<Val>>>()?;

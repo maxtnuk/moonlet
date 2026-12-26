@@ -166,7 +166,7 @@ fn layers_written_out() {
     assert!(f.to_string().contains("  # layer=1\n"), "{f}");
 }
 
-/// Entries of an input along two axes are inputs of their own too, once each, whichever axis comes first. What is only divided further is none.
+/// Entries of an input along two axes are inputs of their own too, once each, whichever axis comes first. An entry of which only entries are read is none.
 #[test_case(&["repeat rows over layer[1..1] (x ; u)"], &["layer1 sub0", "layer1 sub1"]; "the entries of a layer")]
 #[test_case(&["repeat rows over layer[1..1] (x ; u)", "repeat columns over sub[0..0] (x ; u)"], &["layer1 sub0", "layer1 sub1"]; "one entry in two ways")]
 #[test_case(&["repeat whole over layer[1..1] (x ; u)"], &["layer1", "layer1 sub0", "layer1 sub1"]; "an entry that is also read as it is")]
@@ -186,7 +186,7 @@ fn entries_along_two_axes(lines: &[&str], want: &[&str]) {
     assert!(inputs.iter().all(|i| i.whole.is_some() != i.entries.is_empty() && i.own_file().is_none()));
 }
 
-/// A function that stays one is given an entry as it is, of which another line reads only an entry.
+/// `round` stays a function and gets entry 0 of `u` along `sub`. Another line reads only an entry of this entry, and both are inputs.
 #[test]
 fn an_entry_that_a_loop_is_given() {
     let model = "dim layer:2, sub:2, n:3, h:4\n\none(x, w):\n  return x * w\n\nsummed(x, u):\n  return x * sum(u, over=layer)\n\ncolumns(x, u):\n  return repeat one over layer[1..1] (x ; u)\n\nround(x, v, u):\n  return repeat summed over sub[0..0] (x * v ; u)\n\nf(x : {h}, v : {n, h}, u : {layer, sub, h}):\n  y = repeat columns over sub[0..0] (x ; u)\n  return repeat round over n (y ; v, u)\n";

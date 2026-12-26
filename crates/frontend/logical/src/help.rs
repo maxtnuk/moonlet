@@ -16,7 +16,7 @@ impl Help {
         self.0.push(words.into());
         self
     }
-    /// Such a one is not shown.
+    /// Whether it says nothing. Then it is not shown.
     pub fn is_empty(&self) -> bool {
         self.0.iter().all(|w| matches!(w, Words::Text(s) if s.is_empty()))
     }
@@ -46,7 +46,7 @@ impl<T: Into<Words>> From<T> for Help {
     }
 }
 
-/// As in a file.
+/// One text, with the lines as they are in a file.
 impl Display for Help {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
         self.0.iter().try_for_each(|w| w.fmt(f))
