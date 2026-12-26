@@ -77,6 +77,13 @@ class Expressions(Part):
             raise Reported
         return a
 
+    def fits(self, f: Frame, node: ast.AST, want: Tensor, v: Tensor, what: str) -> bool:
+        """The checker of the text finds it too, but whoever only builds and prints a model does not start that."""
+        good = set(want.axes) == set(v.axes)
+        if not good:
+            self.wrong(f, node, f"{what} should be {shape(want.axes)}, but is {shape(v.axes)}")
+        return good
+
     def choose(self, f: Frame, node: ast.expr) -> ast.expr:
         """Follows `a if setting else b`."""
         while isinstance(node, ast.IfExp):

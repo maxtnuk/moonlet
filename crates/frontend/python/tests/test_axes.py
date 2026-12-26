@@ -3,9 +3,11 @@
 import re
 
 import pytest
-from helpers import fails, text_of
+from helpers import fails, sizes_of, text_of
 from models import Lin, Mlp, mlp
 
+from moonlet.errors import ModelError
+from moonlet.model import build
 from moonlet.ops import dot, rename, silu, softmax
 from moonlet.weights import Params
 
@@ -136,6 +138,47 @@ def test_mistakes(mistakes):
             checked_result: {},
         }
     )
+
+
+def pooled[tok, hidden](x: {tok, hidden}, w: {tok}) -> {tok, hidden}:
+    return dot(w, x, over=tok)
+
+
+def called[tok, hidden](x: {tok, hidden}, w: {tok}):
+    y = pooled(x, w)
+    z: {hidden} = silu(x)
+    return x + y
+
+
+def second[tok, hidden](x: {tok, hidden}, w: {tok}) -> ({tok, hidden}, {hidden}):
+    return x, x
+
+
+@pytest.mark.parametrize(
+    "model, says",
+    [
+        (pooled, ["the result of pooled should be {tok, hidden}, but is {hidden}"]),
+        (called, ["the result of pooled should be {tok, hidden}, but is {hidden}", "z should be {hidden}, but is {tok, hidden}"]),
+        (second, ["the result of second should be {hidden}, but is {tok, hidden}"]),
+    ],
+    ids=["the model", "a call and a line", "the second result"],
+)
+def test_build_alone_compares_shapes(model, says):
+    with pytest.raises(ModelError) as e:
+        build(model, sizes_of(model))
+    assert [p.message for p in e.value.problems] == says
+
+
+def test_a_shape_that_the_text_does_not_say():
+    # beside a shape with `...`, the text leaves out both, so such models could always be compiled
+    def both[tok, hidden](x: {tok, hidden}) -> ({hidden}, {...}):
+        return x, silu(x)
+
+    def model[tok, hidden](x: {tok, hidden}) -> {tok, hidden}:
+        a, b = both(x)
+        return a + b
+
+    assert "both(x):" in text_of(model)
 
 
 def test_names_of_several_bytes():

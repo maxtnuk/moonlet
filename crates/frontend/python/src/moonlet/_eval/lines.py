@@ -66,8 +66,9 @@ class Lines(Part):
             if not isinstance(t, Shape) or t.open or not isinstance(v, (Tensor, Unknown)):
                 self.wrong(f, note, "only a tensor can have a type here, and it is a shape like {tok, hidden}")
                 raise Reported
-            for n in t.axes:
-                self.b.names.axis(f, n)
+            want = Tensor(tuple(self.b.names.axis(f, n) for n in t.axes))
+            if isinstance(v, Tensor) and not self.b.expressions.fits(f, names[0], want, v, names[0].id):
+                raise Reported
             ty = concat(" : ", Mark(f.d.file, note, self.b.groups.write_type(t, f.axes)))
         if v is UNKNOWN:
             raise Reported
@@ -100,19 +101,30 @@ class Lines(Part):
         all = value.elts if isinstance(value, ast.Tuple) else [value]
         results: list[Value] = []
         texts: list[Text] = []
-        for n in all:
+        for k, n in enumerate(all):
+            good = True
             e = self.b.expressions.eval(f, n)
             if isinstance(e.value, Several):
                 self.wrong(f, n, f"this is {what(e.value)}", "give each a name first: a, b = …")
             elif not isinstance(e.value, (Tensor, Unknown)):
                 self.wrong(f, n, f"a model function returns tensors, but this is {what(e.value)}")
-            results.append(e.value if isinstance(e.value, Tensor) else UNKNOWN)
+            elif isinstance(e.value, Tensor) and (want := self.said(f, k)):
+                good = self.b.expressions.fits(f, n, want, e.value, f"the result of {f.d.node.name}")
+            results.append(e.value if isinstance(e.value, Tensor) and good else UNKNOWN)
             texts.append(e.text)
         if not all:
             self.wrong(f, value, "a model function has to return a tensor")
             results = [UNKNOWN]
         self.write(f, s, concat("return ", join(", ", texts)))
         f.results = tuple(results)
+
+    def said(self, f: Frame, k: int) -> Tensor | None:
+        """Result `k` as the head of the function has it. `None` if the text of the model does not say it, or if an axis is not there yet."""
+        all = f.d.returns or []
+        if k >= len(all) or all[k].open or f.above and any(t.open for t in all):
+            return None
+        axes = tuple(a for n in all[k].names if (a := f.axes[n]))
+        return Tensor(axes) if len(axes) == len(all[k].names) else None
 
     def loop(self, f: Frame, s: ast.For) -> bool:
         over = self.b.expressions.eval(f, s.iter).value
