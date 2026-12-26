@@ -68,6 +68,9 @@ impl<'a> Run<'a> {
             // it could write to any of them
             s.targets = s.call.args.iter().flat_map(|(_, a)| a.tensors()).map(|(t, _)| t.clone()).collect();
         }
+        for (t, _) in s.call.args.iter().flat_map(|(_, a)| a.tensors()) {
+            self.needs_an_order(r, t, &format!("the {}", s.name()), &s.call.place);
+        }
         let kept = if self.inside_of(r).is_none() { self.kept(r, &s) } else { None };
         let operands = s.call.args.iter().flat_map(|(_, a)| a.tensors());
         let terms: Vec<_> = operands.filter_map(|(t, _)| if let Some(Step::Terms(terms)) = self.ranks[r].step(t) { Some(terms) } else { None }).collect();

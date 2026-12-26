@@ -19,6 +19,7 @@ pub(crate) mod spread;
 pub(crate) mod stands;
 mod steps;
 pub(crate) mod uneven;
+mod unsorted;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
@@ -34,6 +35,7 @@ use crate::replay::{Node, Open, Replay, Verdict};
 use crate::run::found::{Found, Kind};
 use crate::system::{Moves, Program};
 use crate::system::chains::Reader;
+use crate::run::unsorted::Order;
 
 #[derive(Debug, Clone)]
 enum State {
@@ -120,6 +122,8 @@ struct Rank {
     /// The tensors that share cells.
     memory: HashMap<usize, BTreeSet<usize>>,
     views: Views,
+    /// The tensors that have the cells of a `topk(sorted=False)` in its order.
+    unsorted: HashMap<usize, Order>,
     /// Memory that other libraries can write to, and how they got it.
     shared: HashMap<usize, Lost>,
     started: Vec<Started>,
@@ -180,7 +184,7 @@ pub(crate) struct Run<'a> {
 
 impl<'a> Run<'a> {
     pub(crate) fn new(program: &'a Program, logs: Vec<Log>) -> Run<'a> {
-        let rank = |log| Rank { log, at: 0, states: HashMap::new(), nodes: HashMap::new(), memory: HashMap::new(), views: Views::default(), shared: HashMap::new(), started: vec![], works: HashMap::new(), met: HashMap::new(), inside: None, given: BTreeMap::new(), whole: BTreeMap::new(), received: BTreeSet::new(), handed: false, makers: HashMap::new(), parts: HashMap::new(), results: 0, done: HashSet::new(), did: BTreeMap::new() };
+        let rank = |log| Rank { log, at: 0, states: HashMap::new(), nodes: HashMap::new(), memory: HashMap::new(), views: Views::default(), unsorted: HashMap::new(), shared: HashMap::new(), started: vec![], works: HashMap::new(), met: HashMap::new(), inside: None, given: BTreeMap::new(), whole: BTreeMap::new(), received: BTreeSet::new(), handed: false, makers: HashMap::new(), parts: HashMap::new(), results: 0, done: HashSet::new(), did: BTreeMap::new() };
         Run { program, ranks: logs.into_iter().map(rank).collect(), came: HashMap::new(), found: vec![], nodes: vec![], open: vec![], unclear: false, read_numbers: false, by_number: false, guessed: false, moved: vec![], names: help::Names::default(), hidden: vec![], notes: BTreeSet::new(), pending: vec![], instead: vec![], handed: vec![], calls: stands::Calls::default(), steps: steps::Steps::default() }
     }
 
@@ -530,6 +534,34 @@ impl<'a> Run<'a> {
         }
     }
 
+    /// Which results have the order of a `topk(sorted=False)`.
+    fn orders_after(&mut self, r: usize, call: &Call, operands: &[Rc<Tensor>], outs: &[Rc<Tensor>]) {
+        let has = operands.iter().find(|t| self.ranks[r].unsorted.contains_key(&t.id));
+        if let (Some(t), true) = (has, outs.is_empty() || call.op.starts_with("torch::")) {
+            return self.needs_an_order(r, t, "a number that the program reads", &call.place);
+        }
+        let rank = &mut self.ranks[r];
+        let orders = unsorted::after(call, outs, &|t| rank.unsorted.get(&t.id));
+        for (t, order) in outs.iter().zip(orders) {
+            let Some(order) = order else {
+                rank.unsorted.remove(&t.id);
+                continue;
+            };
+            if call.written().iter().any(|w| w.id == t.id) {
+                let others = rank.memory.get(&t.memory).into_iter().flatten().filter(|id| **id != t.id);
+                rank.unsorted.extend(others.map(|id| (*id, order.elsewhere(call))).collect::<Vec<_>>());
+            }
+            rank.unsorted.insert(t.id, order);
+        }
+    }
+
+    /// `what` is compared, and PyTorch does not say in which order its cells are.
+    fn needs_an_order(&mut self, r: usize, t: &Tensor, what: &str, place: &str) {
+        if let Some(text) = self.ranks[r].unsorted.get(&t.id).map(|o| o.text(what)) {
+            self.say(false, r, place, text);
+        }
+    }
+
     fn op(&mut self, r: usize, call: &Call, out: &Arg) {
         let rank = &mut self.ranks[r];
         let made: Vec<Rc<Tensor>> = out.tensors().into_iter().map(|t| t.0.clone()).collect();
@@ -557,8 +589,10 @@ impl<'a> Run<'a> {
         // whatever is no tensor is a number, or cells that another library has now
         let read = outs.is_empty() && !matches!(out, Arg::None) || call.op.starts_with("torch::");
         let read = read && operands.iter().any(|t| computer.cells(t).is_none());
+        let all: Rc<Vec<Rc<Tensor>>> = Rc::new(outs.iter().map(|o| o.0.clone()).collect());
         let results = computer.results(&outs.iter().map(|(t, _)| &**t).collect::<Vec<_>>());
         self.read_numbers |= read;
+        self.orders_after(r, call, &operands, &all);
         if outs.is_empty() {
             for t in &operands {
                 if let Some(Step::Terms(terms)) = self.ranks[r].step(t) {
@@ -580,7 +614,6 @@ impl<'a> Run<'a> {
         self.uses(r, &operands, &results);
         operands.iter().for_each(|t| self.ranks[r].reads_part(call, t));
         let (call_, reads) = (Rc::new(call.clone()), Rc::new(reads));
-        let all: Rc<Vec<Rc<Tensor>>> = Rc::new(outs.iter().map(|o| o.0.clone()).collect());
         for (which, ((t, _), known)) in outs.iter().zip(results).enumerate() {
             let state: State = match (known.into(), &operands[..]) {
                 (State::Lost(e), [x]) if VIEWS.contains(&call.plain()) => State::Lost(e.moved(x, t)),

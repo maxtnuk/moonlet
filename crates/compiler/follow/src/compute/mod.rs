@@ -448,7 +448,8 @@ impl Computer<'_> {
             "silu" | "sqrt" | "exp" | "log" | "erf" | "cos" | "sin" => vec![self.unary(plain, outs[0], None)],
             "reciprocal" => vec![self.inverse(outs[0])],
             "softmax" | "_softmax" | "_safe_softmax" => vec![self.unary("softmax", outs[0], Some(whole("dim").ok_or_else(|| self.unknown(""))?))],
-            "topk" if *self.call.arg("largest") == Arg::Bool(true) && *self.call.arg("sorted") == Arg::Bool(true) => return self.topk(outs),
+            // what depends on the order of `sorted=False` is found by `run::unsorted`
+            "topk" if *self.call.arg("largest") == Arg::Bool(true) => return self.topk(outs),
             "embedding" => vec![self.lookup("weight", self.call.arg("indices"), 0, outs[0])],
             "index_select" => vec![self.lookup("self", self.call.arg("index"), whole("dim").ok_or_else(|| self.unknown(""))?, outs[0])],
             "index" => {
