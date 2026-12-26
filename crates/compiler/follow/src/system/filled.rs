@@ -10,7 +10,7 @@
 
 use moonlet_same::{Expr, Id};
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use crate::cells::{Cell, Cells, rounded, rounding};
 use crate::cells::arith::{Budget, best, highest, largest, softmax, summed};
 use crate::cells::number::{is_whole, number_of};
@@ -75,10 +75,15 @@ pub(crate) struct Filled<'a> {
     round: usize,
     /// What the inputs without axes are, and not a random number.
     number: Option<f64>,
+    /// Whole numbers that are not random.
+    had: Option<&'a BTreeMap<Id, (String, Table)>>,
     budget: &'a Budget,
     /// `None` for those that cannot be computed.
     values: RefCell<HashMap<Id, Option<Table>>>,
 }
+
+/// So many sets of whole numbers are tried, to see whether a run is right for any of them.
+const TRIED: usize = 64;
 
 /// Everything that `from` needs, itself included, in the order of the numbers.
 pub(crate) fn needed(from: usize, reads: impl Fn(usize) -> Vec<usize>) -> BTreeSet<usize> {
@@ -93,7 +98,33 @@ pub(crate) fn needed(from: usize, reads: impl Fn(usize) -> Vec<usize>) -> BTreeS
 
 impl<'a> Filled<'a> {
     pub(crate) fn new(program: &'a Program, (size, round): (Size, usize), number: Option<f64>, budget: &'a Budget) -> Filled<'a> {
-        Filled { program, size, round, number, budget, values: RefCell::new(HashMap::new()) }
+        Filled { program, size, round, number, had: None, budget, values: RefCell::new(HashMap::new()) }
+    }
+
+    pub(crate) fn with_numbers(self, had: &'a BTreeMap<Id, (String, Table)>) -> Filled<'a> {
+        Filled { had: Some(had), ..self }
+    }
+
+    /// All numbers that these inputs can have together. `None` if these are too many.
+    pub(crate) fn all_numbers(&self, inputs: &[Id]) -> Option<Vec<BTreeMap<Id, (String, Table)>>> {
+        let mut all = vec![BTreeMap::new()];
+        for id in inputs {
+            let axes: Vec<(String, usize)> = self.program.axes(*id).into_iter().map(|(a, n)| (a.to_string(), n)).collect();
+            let (shape, rows) = (axes.iter().map(|a| a.1).collect::<Vec<_>>(), self.rows(*id));
+            let mut each = vec![vec![]];
+            for _ in 0..shape.iter().product() {
+                each = each.into_iter().flat_map(|c: Vec<Cell>| (0..rows).map(move |n| [&c[..], &[(n as f64, 0.0)]].concat())).collect();
+                if each.len() * all.len() > TRIED {
+                    return None;
+                }
+            }
+            let with = |before: BTreeMap<Id, (String, Table)>| {
+                let table = |cells: &Vec<Cell>| Table { axes: axes.clone(), cells: Cells::of(shape.clone(), cells.clone()) };
+                each.iter().map(|c| before.clone().into_iter().chain([(*id, (String::new(), table(c)))]).collect()).collect::<Vec<_>>()
+            };
+            all = all.into_iter().flat_map(with).collect();
+        }
+        Some(all)
     }
 
     pub(crate) fn piece(&self, p: &Piece) -> Option<Cells> {
@@ -235,6 +266,9 @@ impl<'a> Filled<'a> {
     }
 
     fn value(&self, id: Id, e: &Expr) -> Option<Table> {
+        if let Some((_, table)) = self.had.and_then(|had| had.get(&id)) {
+            return Some(table.clone());
+        }
         let axes: Vec<(String, usize)> = self.program.axes(id).into_iter().map(|(a, n)| (a.to_string(), n)).collect();
         let cells = self.cells(id, e, &axes)?;
         Some(Table { axes, cells: cells.put(&e.elem)? })
@@ -393,6 +427,23 @@ mod tests {
         let whole = |id: Id| Piece { of: id, dims: program.axes(id).into_iter().map(|(a, n)| Digit::all(a, n)).collect(), fixed: Default::default(), sums: vec![] };
         let input = |name: &str| filled.piece(&whole(program.loads[name][0].0));
         Some([input("x")?, input("w")?, filled.piece(&whole(program.returns[0].0))?])
+    }
+
+    /// Tables of `rows` with a number for each token, for one input or for two of them.
+    #[test_case(1, 5, &["ids"] => Some(5); "each row")]
+    #[test_case(2, 8, &["ids"] => Some(64); "as many as are tried")]
+    #[test_case(2, 9, &["ids"] => None; "too many")]
+    #[test_case(1, 8, &["ids", "pos"] => Some(64); "two inputs")]
+    #[test_case(1, 9, &["ids", "pos"] => None; "too many together")]
+    fn numbers_that_are_tried(tok: usize, rows: usize, inputs: &[&str]) -> Option<usize> {
+        let text = format!("topology\n  level chip device\n  level node = chip × 1  link\n\nprogram\n  chip:ld1: load ids ← ext → ids : {{tok:{tok}}} i32 ^\n  chip:ld2: load pos ← ext → pos : {{tok:{tok}}} i32 ^\n  chip:ld3: load t ← ext → t : {{v:{rows}}} f32 ^
+  chip:e1: lookup t[v], ids[tok] axis=v → a : {{tok:{tok}}} f32 ^  after(chip:ld1, chip:ld3)\n  chip:e2: lookup t[v], pos[tok] axis=v → b : {{tok:{tok}}} f32 ^  after(chip:ld2, chip:ld3)\n  return a, b\n");
+        let program = Program::of(&moonlet::System::parse("s", &text).unwrap(), &moonlet::ops::known()).unwrap();
+        let ids: Vec<Id> = inputs.iter().map(|n| program.loads[*n][0].0).collect();
+        let budget = Budget::new(1 << 20);
+        let all = Filled::new(&program, (Size::Normal, 0), None, &budget).all_numbers(&ids)?;
+        let each: BTreeSet<String> = all.iter().map(|had| ids.iter().map(|id| format!("{:?} ", had[id].1.cells.cells)).collect()).collect();
+        Some(each.len())
     }
 
     #[test_case("matmul x[t, h], w[h, f] contract=h → y : {t:2, f:3} f32 ^", |x, w, i| (0..4).map(|h| x[i[0] * 4 + h] * w[h * 3 + i[1]]).sum(); "matmul")]

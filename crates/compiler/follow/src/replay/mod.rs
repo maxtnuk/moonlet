@@ -14,7 +14,8 @@
 
 pub(crate) mod computed;
 
-use std::collections::HashMap;
+use moonlet_same::Id;
+use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 use crate::cells::{Cell, Cells, rounding};
 use crate::cells::arith::{Budget, differ, most};
@@ -128,6 +129,9 @@ pub(crate) enum Verdict {
     Different(String),
     /// With all inputs.
     Equal,
+    /// It differs, but not for the whole numbers that the run had, or the run has nothing of an input that the plan reads there: what is so, and what
+    /// to do.
+    Numbers(String, String),
     /// Both sides have numbers, and rounding could hide a difference.
     Hidden,
     Unknown,
@@ -146,7 +150,7 @@ const ROUNDS: usize = 8;
 impl Replay<'_> {
     pub(crate) fn compared(program: &Program, nodes: &[Node], open: &[Open]) -> Vec<Verdict> {
         let budget = Budget::new(STEPS);
-        let replay = |set, number| Replay { program, nodes, budget: &budget, filled: Filled::new(program, set, number, &budget), cells: HashMap::new() };
+        let replay = |set, number| Replay::new(program, nodes, &budget, Filled::new(program, set, number, &budget));
         let sets = || (0..ROUNDS).flat_map(|round| Size::ALL.map(|size| (size, round)));
         let masks: Vec<bool> = open.iter().map(|o| needed(o.node, |n| nodes[n].reads()).iter().any(|n| nodes[*n].compares(program, nodes))).collect();
         let mut other: Vec<Option<String>> = vec![None; open.len()];
@@ -161,7 +165,7 @@ impl Replay<'_> {
                         Verdict::Different(text) => other[k] = Some(format!("{text}, for {}", size.text())),
                         Verdict::Equal => equal[k].push(size),
                         Verdict::Hidden => hidden[k].push(size),
-                        Verdict::Unknown => {}
+                        Verdict::Numbers(..) | Verdict::Unknown => {}
                     }
                 }
             }
@@ -178,8 +182,65 @@ impl Replay<'_> {
                 };
             };
             let differs = |n: f64| sets().any(|set| matches!(replay(set, Some(n)).verdict(o), Verdict::Different(_)));
-            if program.texts(nodes, o.node).is_some_and(|all| all.into_iter().all(differs)) { Verdict::Different(text) } else { Verdict::Unknown }
+            if program.texts(nodes, o.node).is_some_and(|all| all.into_iter().all(differs)) { Replay::with_numbers_had(program, nodes, o, text) } else { Verdict::Unknown }
         }).collect()
+    }
+}
+
+impl<'a> Replay<'a> {
+    fn new(program: &'a Program, nodes: &'a [Node], budget: &'a Budget, filled: Filled<'a>) -> Replay<'a> {
+        Replay { program, nodes, budget, filled, cells: HashMap::new() }
+    }
+
+    /// Whether it differs for all numbers that these inputs can have: the cache before the write, for the one after it.
+    fn is_never_right(program: &Program, nodes: &[Node], o: &Open, inputs: &[Id]) -> bool {
+        let budget = Budget::new(STEPS);
+        let filled = |size| Filled::new(program, (size, 0), None, &budget);
+        let Some(all) = filled(Size::Normal).all_numbers(inputs) else { return false };
+        all.iter().all(|had| Size::ALL.iter().any(|size| {
+            matches!(Replay::new(program, nodes, &budget, filled(*size).with_numbers(had)).verdict(o), Verdict::Different(_))
+        }))
+    }
+
+    /// `text` says what differs for random inputs. A program can have a whole number of an input in its text, `cache[3]` for `cache[slot]`, and then it is
+    /// right for this one alone.
+    fn with_numbers_had(program: &Program, nodes: &[Node], o: &Open, text: String) -> Verdict {
+        let want = program.numbers_of(o.want.of);
+        let known = needed(o.node, |k| nodes[k].reads()).into_iter().filter_map(|k| if let Node::Known(p) = &nodes[k] { Some(program.numbers_of(p.of)) } else { None });
+        let run: BTreeSet<Id> = known.flatten().collect();
+        if want.is_empty() {
+            return Verdict::Different(text);
+        }
+        let name = |id: &Id| program.had.get(id).map(|h| h.0.clone()).or_else(|| program.loads.iter().find(|(_, l)| l.iter().any(|l| program.input_of(l.0) == *id)).map(|l| l.0.clone()));
+        let names = |ids: &mut dyn Iterator<Item = &Id>| ids.filter_map(name).collect::<Vec<_>>().join(" and ");
+        if !want.union(&run).all(|id| program.had.contains_key(id)) {
+            let left = names(&mut want.difference(&run));
+            if left.is_empty() || Replay::is_never_right(program, nodes, o, &want.difference(&run).copied().collect::<Vec<_>>()) {
+                return Verdict::Different(text);
+            }
+            return Verdict::Numbers(format!("{} does not depend on {left} here, and it does in the plan. The program can have {left} as a number", o.name), format!("write the cells of the inputs with Log(folder, cells=True), or give the whole inputs: they say which number {left} had"));
+        }
+        let budget = Budget::new(STEPS);
+        let mut equal = true;
+        for (size, round) in (0..ROUNDS).flat_map(|round| Size::ALL.map(|size| (size, round))) {
+            match Replay::new(program, nodes, &budget, Filled::new(program, (size, round), None, &budget).with_numbers(&program.had)).verdict(o) {
+                Verdict::Different(text) => return Verdict::Different(format!("{text}, for {}", size.text())),
+                Verdict::Equal => {}
+                _ => equal &= round > 0 || !size.needed(),
+            }
+        }
+        let shown: Vec<String> = want.iter().map(|id| {
+            let (name, table) = &program.had[id];
+            let numbers: Vec<String> = table.cells.cells.iter().take(5).map(|c| c.0.to_string()).collect();
+            match &numbers[..] {
+                [one] => format!("{name} = {one}"),
+                all if all.len() < 5 => format!("{name} = [{}]", all.join(", ")),
+                _ => format!("the {name} of this run"),
+            }
+        }).collect();
+        let (shown, all) = (shown.join(" and "), names(&mut want.iter()));
+        let text = if equal { format!("{} is right for {shown} only: with another number it is not that of the plan", o.name) } else { format!("{} has other cells than in the plan, but maybe not for {shown}", o.name) };
+        Verdict::Numbers(text, format!("if the program has {all} as an int, use the tensor {all} there"))
     }
 }
 
@@ -374,6 +435,111 @@ mod tests {
         let dtype = if made.contains("bool") { "bool" } else { "int64" };
         let run = ["input m %1:bool[1]&1", made, &format!("view(self=%3, size=[]) -> %2:{dtype}[]&3"), "begin 0 c10d::allreduce_(tensors=[%2]) group 0 [0,1] reduce sum @ f.py:2", "waited 0", "_to_copy(self=%2, dtype=?dtype) -> %9:T[]&9", END];
         word(&said("f32", 2, system, &run)).into()
+    }
+
+    /// A row of `t`, or the sum of `x` up to it, behind a softmax. The first answer is without the numbers of the run, and the second one is with `ids = 3`.
+    #[test_case(true, "slice(self=%0, dim=0, start=3, end=4, step=1) -> %9:float32[1,4]&0" => ["unclear"; 2]; "the row of an int")]
+    #[test_case(true, "slice(self=%0, dim=0, start=2, end=3, step=1) -> %9:float32[1,4]&0" => ["unclear", "different"]; "another row")]
+    #[test_case(true, "slice(self=%0, dim=0, start=3, end=4, step=1) -> %3:float32[1,4]&0\naten::relu(self=%3) -> %4:float32[1,4]&4\naten::neg(self=%3) -> %5:float32[1,4]&5\naten::relu(self=%5) -> %6:float32[1,4]&6\naten::sub(self=%4, other=%6, alpha=1) -> %9:float32[1,4]&9" => ["unclear"; 2]; "and steps that no rule knows")]
+    #[test_case(true, "neg(self=%0) -> %3:float32[5,4]&3\naten::slice(self=%3, dim=0, start=3, end=4, step=1) -> %9:float32[1,4]&3" => ["different"; 2]; "what no row is")]
+    #[test_case(true, "_local_scalar_dense(self=%1) -> 3\naten::slice(self=%0, dim=0, start=3, end=4, step=1) -> %9:float32[1,4]&0" => ["unclear"; 2]; "a number that is read from the tensor")]
+    #[test_case(true, "index_select(self=%0, dim=0, index=%1) -> %9:float32[1,4]&9" => ["matches"; 2]; "the tensor")]
+    #[test_case(true, "add(self=%1, other=1, alpha=1) -> %3:int64[1]&3\naten::index_select(self=%0, dim=0, index=%3) -> %9:float32[1,4]&9" => ["different"; 2]; "the row after that of the tensor")]
+    #[test_case(false, "slice(self=%0, dim=1, start=0, end=4, step=1) -> %3:float32[1,4]&0\naten::softmax(self=%3, dim=-1, dtype=none) -> %4:float32[1,4]&4\naten::slice(self=%2, dim=0, start=0, end=4, step=1) -> %5:float32[4,4]&2\naten::mm(self=%4, mat2=%5) -> %9:float32[1,4]&9" => ["unclear"; 2]; "the places up to an int")]
+    #[test_case(false, "slice(self=%0, dim=1, start=0, end=3, step=1) -> %3:float32[1,3]&0\naten::softmax(self=%3, dim=-1, dtype=none) -> %4:float32[1,3]&4\naten::slice(self=%2, dim=0, start=0, end=3, step=1) -> %5:float32[3,4]&2\naten::mm(self=%4, mat2=%5) -> %9:float32[1,4]&9" => ["unclear", "different"]; "one place too few")]
+    fn a_number_in_the_text(row: bool, run: &str) -> [String; 2] {
+        let named = with_an_int(row, true, run);
+        // the same if the program does not name the input, but then the cells are only compared with its numbers
+        if !run.contains("%1") && !run.contains("neg(self=%0)") {
+            let unnamed = with_an_int(row, false, run);
+            assert_eq!(named.clone().map(|s| word(&s).to_string()), unnamed.map(|s| word(&s).to_string()));
+        }
+        named.map(|s| word(&s).to_string())
+    }
+
+    fn with_an_int(row: bool, named: bool, run: &str) -> [String; 2] {
+        let head = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load ids ← ext → ids : {tok:1} i32 ^\n";
+        let system = moonlet::System::parse("f", &(head.to_string() + if row {
+            "  chip:ld2: load t ← ext → t : {v:5, h:4} f32 ^\n  chip:e1: lookup t[v, h], ids[tok] axis=v → y : {tok:1, h:4} f32 ^  after(chip:ld1, chip:ld2)\n  return y\n"
+        } else {
+            "  chip:ld2: load x ← ext → x : {tok:1, v:5} f32 ^\n  chip:ld3: load w ← ext → w : {v:5, h:4} f32 ^\n  chip:e1: position axis=v → q : {v:5} i32 ^
+  chip:e2: causal_inf x[tok, v], ids[tok], q[v] → m : {tok:1, v:5} f32 ^  after(chip:ld1, chip:ld2, chip:e1)\n  chip:e3: softmax m[tok, v] over=v → p : {tok:1, v:5} f32 ^  after(chip:e2)
+  chip:e4: matmul p[tok, v], w[v, h] contract=v → y : {tok:1, h:4} f32 ^  after(chip:e3, chip:ld3)\n  return y\n"
+        })).unwrap();
+        let inputs = if row { "input t %0:float32[5,4]&0 at [0,0]\n" } else { "input x %0:float32[1,5]&0 at [0,0]\ninput w %2:float32[5,4]&2 at [0,0]\n" };
+        let ids = if named { "input ids %1:int64[1]&1 at [0]\naten::ge(self=%1, other=0) -> %20:bool[1]&20 @ f.py:1\n" } else { "" };
+        let run: String = format!("aten::{run}").lines().map(|l| format!("{l} @ f.py:1\n")).collect();
+        let logs = [("rank0.log".to_string(), format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\n{inputs}{ids}{run}result %9 @ f.py:2\nfinished\n"))];
+        let known = moonlet::ops::known();
+        let had = crate::inputs::of_whole_numbers(&system, &known).unwrap().into_iter().map(|i| (i, vec![3.0])).collect();
+        [vec![], had].map(|had| match crate::follow_with(&system, &logs, &known, had).unwrap() {
+            Answer::Matches(_) | Answer::MatchesIf(..) => "matches:".to_string(),
+            Answer::LooksEqual(f) => format!("looks equal: {f:?}"),
+            Answer::Different(f) => format!("different: {f:?}"),
+            Answer::Unclear(f) => format!("unclear: {}", f.iter().flat_map(|f| [Some(f.text.clone()), f.help.clone()]).flatten().collect::<Vec<_>>().join("; ")),
+        })
+    }
+
+    /// Each rank has a half of the row, and gathers it.
+    #[test_case("start=3, end=4", "cat(tensors=[%4, %5], dim=1) -> %6:float32[1,4]&6" => ["unclear"; 2]; "the row of an int")]
+    #[test_case("start=2, end=3", "cat(tensors=[%4, %5], dim=1) -> %6:float32[1,4]&6" => ["unclear", "different"]; "another row")]
+    #[test_case("start=3, end=4", "cat(tensors=[%5, %4], dim=1) -> %7:float32[1,4]&7 @ f.py:3\naten::slice(self=%7, dim=1, start=0, end=2, step=1) -> %8:float32[1,2]&7 @ f.py:3\naten::slice(self=%7, dim=1, start=2, end=4, step=1) -> %9:float32[1,2]&7 @ f.py:3\naten::cat(tensors=[%9, %8], dim=1) -> %6:float32[1,4]&6" => ["unclear"; 2]; "joined in another order and back")]
+    fn a_row_that_is_gathered(row: &str, join: &str) -> [&'static str; 2] {
+        let system = moonlet::System::parse("f", "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load ids ← ext → ids : {tok:1} i32 ^
+  chip:ld2: load t ← ext → t : {v:5, h:4/chip} f32\n  chip:e1: lookup t[v, h/chip], ids[tok] axis=v → p : {tok:1, h:4/chip} f32  after(chip:ld1, chip:ld2)
+  nvswitch:ag1: all_gather p group=chip axis=h order=[0 1] → y : {tok:1, h:4} f32 ^  after(chip:e1)\n  return y\n").unwrap();
+        let logs = [0, 1].map(|r| (format!("rank{r}.log"), format!("moonlet log 1\ntorch 2.16.0\nrank {r} of 2\ninput t %0:float32[5,2]&0 at [0,{}]\ninput ids %1:int64[1]&1 at [0]
+aten::slice(self=%0, dim=0, {row}, step=1) -> %2:float32[1,2]&0 @ f.py:1\naten::clone(self=%2, memory_format=none) -> %3:float32[1,2]&3 @ f.py:1
+begin 0 c10d::allgather_(output_tensors=[[%4:float32[1,2]&4, %5:float32[1,2]&5]], input_tensors=[%3]) group 0 [0,1] @ f.py:2\nwaited 0\naten::{join} @ f.py:3\nresult %6 @ f.py:4\nfinished\n", 2 * r)));
+        let known = moonlet::ops::known();
+        let had = crate::inputs::of_whole_numbers(&system, &known).unwrap().into_iter().map(|i| (i, vec![3.0])).collect();
+        [vec![], had].map(|had| match crate::follow_with(&system, &logs, &known, had).unwrap() {
+            Answer::Unclear(_) => "unclear",
+            Answer::Different(_) => "different",
+            other => panic!("{other:?}"),
+        })
+    }
+
+    #[test]
+    fn what_is_said_of_a_number_in_the_text() {
+        let row = "slice(self=%0, dim=0, start=3, end=4, step=1) -> %9:float32[1,4]&0";
+        let [without, with] = with_an_int(true, true, row);
+        assert!(without.ends_with("y does not depend on ids here, and it does in the plan. The program can have ids as a number; write the cells of the inputs with Log(folder, cells=True), or give the whole inputs: they say which number ids had"), "{without}");
+        assert!(with.ends_with("y is right for ids = 3 only: with another number it is not that of the plan; if the program has ids as an int, use the tensor ids there"), "{with}");
+        let [without, _] = with_an_int(true, false, row);
+        assert!(without.contains("the log does not say which tensor is the input ids, or the run does not read it; if the program has ids as a number, log a tensor ids, or give the whole inputs"), "{without}");
+    }
+
+    /// Each rank adds 1 to its part of a sum, and 2 is taken away after it. That is right in the end, so the answer rests on the other result.
+    #[test_case(3.0 => "unclear"; "the row of an int")]
+    #[test_case(2.0 => "different"; "another row")]
+    fn a_number_before_the_sum(ids: f64) -> &'static str {
+        let system = moonlet::System::parse("f", "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load ids ← ext → ids : {tok:1} i32 ^\n  chip:ld2: load t ← ext → t : {v:5, h:4/chip} f32
+  chip:e1: lookup t[v, h/chip], ids[tok] axis=v → r : {tok:1, h:4/chip} f32  after(chip:ld1, chip:ld2)\n  chip:e2: sum t[v, h/chip] over=h → y.p : {v:5} f32 +chip  after(chip:ld2)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {v:5} f32 ^  after(chip:e2)\n  return y, r\n").unwrap();
+        let logs = [0, 1].map(|r| (format!("rank{r}.log"), format!("moonlet log 1\ntorch 2.16.0\nrank {r} of 2\ninput t %0:float32[5,2]&0 at [0,{}]\ninput ids %1:int64[1]&1 at [0]
+aten::slice(self=%0, dim=0, start=3, end=4, step=1) -> %2:float32[1,2]&0 @ f.py:1\naten::sum(self=%0, dim=[1], keepdim=false, dtype=none) -> %3:float32[5]&3 @ f.py:1\naten::add(self=%3, other=1, alpha=1) -> %4:float32[5]&4 @ f.py:1
+begin 0 c10d::allreduce_(tensors=[%4]) group 0 [0,1] reduce sum @ f.py:2\nwaited 0\naten::sub(self=%4, other=2, alpha=1) -> %5:float32[5]&5 @ f.py:3\nresult %5 @ f.py:4\nresult %2 @ f.py:4\nfinished\n", 2 * r)));
+        let known = moonlet::ops::known();
+        let had = crate::inputs::of_whole_numbers(&system, &known).unwrap().into_iter().map(|i| (i, vec![ids])).collect();
+        match crate::follow_with(&system, &logs, &known, had).unwrap() {
+            Answer::Unclear(_) => "unclear",
+            Answer::Different(_) => "different",
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// A mask of `bool` is no number that a program has in its text, also if it hides nothing in this run.
+    #[test]
+    fn a_mask_that_is_forgotten() {
+        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:6} f32 ^\n  chip:ld2: load m ← ext → m : {t:6} i32 ^
+  chip:e1: convert m[t] → c : {t:6} f32 ^  after(chip:ld2)\n  chip:e2: mul x[t], c[t] → y : {t:6} f32 ^  after(chip:ld1, chip:e1)\n  return y\n";
+        let (system, known) = (moonlet::System::parse("f", system).unwrap(), moonlet::ops::known());
+        let log = "moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[6]&0 at [0]\ninput m %1:bool[6]&1 at [0]\naten::bitwise_not(self=%1) -> %2:bool[6]&2 @ f.py:1\nresult %0 @ f.py:2\nfinished\n";
+        for had in [vec![], crate::inputs::of_whole_numbers(&system, &known).unwrap().into_iter().map(|i| (i, vec![1.0; 6])).collect()] {
+            let said = crate::follow_with(&system, &[("rank0.log".into(), log.into())], &known, had).unwrap();
+            assert!(matches!(said, Answer::Different(_)), "{said:?}");
+        }
     }
 
     /// The mask is `bool` on rank 0, and numbers on rank 1.

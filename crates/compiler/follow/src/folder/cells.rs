@@ -2,6 +2,7 @@
 
 use super::{files, Error};
 use crate::{Finding, Input};
+use crate::cells::number::is_whole;
 use moonlet::ops::known;
 use moonlet::{at_entry, without_entry, System, Type};
 use moonlet_runtime::{npy, standard_codec, whole_shape, Format, Inputs, Tensor};
@@ -178,6 +179,20 @@ fn renamed(want: &[(String, Vec<usize>)], files: &[(String, Vec<usize>)]) -> (Ve
     (known, open)
 }
 
+/// In the order of the axes of the type.
+fn of_rank(i: &Input, file: &Path) -> Result<Vec<f64>, Error> {
+    let sizes: Vec<usize> = i.block.iter().map(|r| r.len()).collect();
+    let shape: Vec<usize> = i.order.iter().map(|axes| axes.iter().map(|k| sizes[*k]).product()).collect();
+    Ok(in_order(npy::read(file, &shape, &format(&i.ty)?)?.data(), &i.order.concat(), &sizes))
+}
+
+/// The whole numbers that the ranks wrote next to their logs, of each input that one of them has whole. Not if they had different ones.
+pub(super) fn numbers_of_ranks(inputs: &[Input], logs: &Path) -> Vec<(Input, Vec<f64>)> {
+    let whole = |i: &&Input| is_whole(&i.ty.elem.to_string()) && i.block.iter().zip(&i.ty.axes).all(|(r, a)| a.size.actual() == Some(r.len()));
+    let all: Vec<_> = inputs.iter().filter(whole).filter_map(|i| Some((i.clone(), of_rank(i, &files::cells(logs, i.rank, &i.name)).ok()?))).collect();
+    all.iter().filter(|(i, had)| all.iter().all(|(j, other)| j.name != i.name || other == had)).cloned().collect()
+}
+
 /// An input of which a rank had other cells.
 pub(super) struct Differs<'a> {
     pub(super) input: &'a Input,
@@ -203,12 +218,8 @@ pub(super) fn cells<'a>(i: &'a Input, whole: &Whole, logs: &Path) -> Result<Cell
     if !had.exists() {
         return Ok(Cells::Unknown(finding(false, format!("did not write the cells of {}. Log(folder, cells=True) does that", i.name))));
     }
-    let format = format(&i.ty)?;
-    let sizes: Vec<usize> = i.block.iter().map(|r| r.len()).collect();
-    let shape: Vec<usize> = i.order.iter().map(|axes| axes.iter().map(|k| sizes[*k]).product()).collect();
-    let had = npy::read(&had, &shape, &format)?;
+    let had = of_rank(i, &had)?;
     let want = whole.piece(i)?;
-    let had = in_order(had.data(), &i.order.concat(), &sizes);
     let differ: Vec<usize> = (0..had.len()).filter(|k| had[*k] != want.data()[*k] && !(had[*k].is_nan() && want.data()[*k].is_nan())).collect();
     let Some(first) = differ.first().copied() else { return Ok(Cells::Same) };
     let mut rest = first;
@@ -246,6 +257,27 @@ fn in_order(x: &[f64], order: &[usize], sizes: &[usize]) -> Vec<f64> {
 mod tests {
     use super::*;
     use test_case::test_case;
+
+    /// Two ranks with `ids`, of which each has the cells `block`, and what they wrote.
+    #[test_case(0..2, [Some([3, 1]), Some([3, 1])] => vec![vec![3.0, 1.0]; 2]; "both the same")]
+    #[test_case(0..2, [Some([3, 1]), None] => vec![vec![3.0, 1.0]]; "only one wrote them")]
+    #[test_case(0..2, [Some([3, 1]), Some([3, 2])] => Vec::<Vec<f64>>::new(); "others on the second rank")]
+    #[test_case(2..4, [Some([3, 1]), Some([3, 1])] => Vec::<Vec<f64>>::new(); "a piece")]
+    fn numbers_next_to_the_logs(block: Range<usize>, had: [Option<[i32; 2]>; 2]) -> Vec<Vec<f64>> {
+        let dir = std::env::temp_dir().join(format!("moonlet-numbers-{}-{block:?}-{had:?}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let size = if block.start == 0 { 2 } else { 4 };
+        let text = format!("topology\n  level chip device\n  level node = chip × 2  link\n\nprogram\n  chip:ld1: load ids ← ext → ids : {{tok:{size}}} i32 ^\n  return ids\n");
+        let ty = System::parse("s", &text).unwrap().program.instrs[0].instr.out.ty.clone();
+        let input = |rank| Input { rank, name: "ids".into(), source: "ids".into(), whole: ty.clone(), entry: vec![], ty: ty.clone(), block: vec![block.clone()], order: vec![vec![0]], said: true };
+        for (rank, cells) in had.iter().enumerate() {
+            let write = |c: &[i32; 2]| npy::write(&files::cells(&dir, rank, "ids"), &Tensor::new(vec![2], c.iter().map(|n| f64::from(*n)).collect()), &Format::standard("i32")).unwrap();
+            cells.iter().for_each(write);
+        }
+        let all = numbers_of_ranks(&[input(0), input(1)], &dir).into_iter().map(|x| x.1).collect();
+        std::fs::remove_dir_all(&dir).unwrap();
+        all
+    }
 
     #[test_case(&[("up", 8), ("down", 6)], &[("a", 8), ("b", 6)] => (vec!["up a.npy".to_string(), "down b.npy".into()], vec![]); "each of its own size")]
     #[test_case(&[("up", 8), ("down", 8)], &[("a", 8)] => (vec![], vec!["up".to_string(), "down".into()]); "two inputs of one size")]

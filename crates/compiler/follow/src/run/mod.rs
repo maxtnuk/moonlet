@@ -158,6 +158,8 @@ pub(crate) struct Run<'a> {
     unclear: bool,
     /// Whether the program read a number that comes from the inputs. With other inputs it would have been another one.
     read_numbers: bool,
+    /// Whether a result can be right for the whole numbers of this run alone.
+    by_number: bool,
     /// Whether an exchange was taken for one of the system that is made with `cut` or `join`, which may be another one. Then no later exchange is surely
     /// one too many, and none that is missing is surely left out.
     guessed: bool,
@@ -179,7 +181,7 @@ pub(crate) struct Run<'a> {
 impl<'a> Run<'a> {
     pub(crate) fn new(program: &'a Program, logs: Vec<Log>) -> Run<'a> {
         let rank = |log| Rank { log, at: 0, states: HashMap::new(), nodes: HashMap::new(), memory: HashMap::new(), views: Views::default(), shared: HashMap::new(), started: vec![], works: HashMap::new(), met: HashMap::new(), inside: None, given: BTreeMap::new(), whole: BTreeMap::new(), received: BTreeSet::new(), handed: false, makers: HashMap::new(), parts: HashMap::new(), results: 0, done: HashSet::new(), did: BTreeMap::new() };
-        Run { program, ranks: logs.into_iter().map(rank).collect(), came: HashMap::new(), found: vec![], nodes: vec![], open: vec![], unclear: false, read_numbers: false, guessed: false, moved: vec![], names: help::Names::default(), hidden: vec![], notes: BTreeSet::new(), pending: vec![], instead: vec![], handed: vec![], calls: stands::Calls::default(), steps: steps::Steps::default() }
+        Run { program, ranks: logs.into_iter().map(rank).collect(), came: HashMap::new(), found: vec![], nodes: vec![], open: vec![], unclear: false, read_numbers: false, by_number: false, guessed: false, moved: vec![], names: help::Names::default(), hidden: vec![], notes: BTreeSet::new(), pending: vec![], instead: vec![], handed: vec![], calls: stands::Calls::default(), steps: steps::Steps::default() }
     }
 
     pub(crate) fn answer(mut self) -> Result<Answer, Error> {
@@ -213,7 +215,7 @@ impl<'a> Run<'a> {
         let (conditions, inside) = self.conditions();
         notes.extend(inside);
         // equal cells make up for all but a fact, and without them it is not enough that the system has no such operation
-        let least = if equal { Proof::Fact } else { Proof::Off };
+        let least = if equal || self.by_number { Proof::Fact } else { Proof::Off };
         self.put_causes_first(least);
         let found = std::mem::take(&mut self.found).into_iter().map(|Found { proof, finding: mut f, .. }| {
             f.ranks.sort_unstable();
@@ -292,13 +294,20 @@ impl<'a> Run<'a> {
     /// Computes the results of which nothing is known for sure, and says which cells are others than in the system. Whether all are equal.
     fn compute(&mut self) -> bool {
         // an input that is missing can be a number in the text of the program
-        let given = (0..self.ranks.len()).all(|r| self.missing(r).all(|n| self.is_read_elsewhere(n)));
+        let given = (0..self.ranks.len()).all(|r| self.missing(r).all(|n| self.is_read_elsewhere(n) || self.program.loads[n].iter().all(|l| self.program.had.contains_key(&l.0))));
         if self.read_numbers || !given || self.has_facts() {
             return false;
         }
         let open = std::mem::take(&mut self.open);
         let only_cells = self.found.iter().all(|f| f.proof < Proof::Off);
         let cells = Replay::compared(self.program, &self.nodes, &open);
+        for (o, c) in open.iter().zip(&cells) {
+            if let Verdict::Numbers(text, help) = c {
+                self.by_number = true;
+                self.say_kind(Kind::Cell, false, o.rank, &o.place, text.clone());
+                self.repair(text, help);
+            }
+        }
         let shown = if only_cells { "" } else { "it shows in the result: " };
         for (o, c) in open.iter().zip(&cells) {
             if let Verdict::Different(text) = c {

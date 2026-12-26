@@ -20,7 +20,7 @@ use crate::piece::digit::{Digit, Fixed, merged_fixed};
 use crate::system::chains::Chains;
 use crate::system::lines::Line;
 use crate::system::points::Point;
-use crate::system::tables::Tables;
+use crate::system::tables::{Table, Tables};
 use crate::system::views::View;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -123,6 +123,8 @@ pub(crate) struct Program {
     pub(crate) has_numbers: bool,
     /// The inputs that are `bool` in the run: only 0 and 1 are tried for them.
     pub(crate) truths: BTreeSet<Id>,
+    /// The whole numbers that the run had, by the value that loads them, with the name of the input. Empty if nobody gave them.
+    pub(crate) had: BTreeMap<Id, (String, Table)>,
     pub(crate) chains: Chains,
     pub(crate) tables: Tables,
     /// The values that are made of windows.

@@ -2,6 +2,7 @@
 
 use std::cell::LazyCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
+use crate::cells::number::is_whole;
 use crate::inputs::names::unpaired;
 use crate::run::help::partners;
 use crate::run::parts::Unsummed;
@@ -62,7 +63,12 @@ impl<'a> Run<'a> {
                 // of one that is only missing, the cells can still tell: another rank can add the bias for all
                 self.unclear |= names_more;
                 self.ask_names(r, &text);
-                self.say_of_value(false, r, "", text);
+                self.say_of_value(false, r, "", text.clone());
+                let missing: Vec<&String> = self.missing(r).collect();
+                if let [name] = missing[..] && !names_more && self.program.loads[name].iter().all(|(_, ty)| is_whole(&ty.elem.to_string())) {
+                    let help = format!("if the program has {name} as a number, log a tensor {name}, or give the whole inputs");
+                    self.repair(&text, &help);
+                }
             }
             for (sure, place, text, help) in missing {
                 let Some(place) = place else {

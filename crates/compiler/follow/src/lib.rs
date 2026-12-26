@@ -112,8 +112,13 @@ impl fmt::Display for Finding {
 /// Compares the logs of all ranks, each a name for errors and a text, with a system, which must have no violations. Rank k is device k.
 /// `known` are the instructions of the system.
 pub fn follow(system: &System, logs: &[(String, String)], known: &Instructions) -> Result<Answer, Error> {
+    follow_with(system, logs, known, vec![])
+}
+
+/// With the whole numbers that the run had in its inputs.
+fn follow_with(system: &System, logs: &[(String, String)], known: &Instructions, had: Vec<(Input, Vec<f64>)>) -> Result<Answer, Error> {
     let program = system::Program::of(system, known)?;
     let logs = log::Log::all(logs, Some(program.devices))?;
-    let program = program.with_truths(&logs).with_functions(&logs);
+    let program = program.with_truths(&logs).with_functions(&logs).with_numbers_had(had);
     run::Run::new(&program, logs).answer()
 }

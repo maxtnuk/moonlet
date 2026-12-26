@@ -12,9 +12,21 @@ If a step is not known, small tensors with random inputs are computed on both si
 - if rounding could hide more than a thousandth of the largest cell, as in `bf16`, or in `f32` after several norms and a `softmax`. Then the answer says so: compare the same code in `f64`, or with smaller sizes such as 8 for `hidden`;
 - after more than 16,777,216 cells and products in all, or for a tensor of more than 262,144 cells;
 - if the program reads a number that comes from an input, such as with `x.max().item()`. With other inputs it would have been another one;
+- if the program has a position as a Python number, as `cache[3]` for `cache[slot]`. That is [right for this number only](#when-a-number-is-in-the-program);
 - if an input that is not whole numbers is compared with something, since it may be a mask, or if no rank names an input of the plan;
 - if the run did not finish, or its result has another type (`int64` for `i32` is none), or as many cells in a shape that cuts an axis or has them in another order. With another number of cells it is `different`;
 - if two cells that a `topk` or a `max` chooses from are too close, or a number is larger or smaller than its type has.
+
+## When a number is in the program
+
+A plan reads the row of a table or of a cache from an input, as `table[ids]`. A program can have the row as an `int`, as `table[start : start + 1]`.
+
+For one run that is right, and with other `ids` it is not what the plan says. So this is never `matches`:
+
+- **with the whole inputs, or `cells=True` in the log,** the numbers of the run are compared. The answer is `different` if these give other cells, and else `unclear`, with "y is right for ids = 3 only";
+- **without them,** it is `unclear` if some number would be right and nothing else in the program reads `ids`. If something does, it can be called `different`, because the log does not say that 3 was the right number.
+
+Use the tensor in the program, `table[ids]`, and it can match for all numbers.
 
 ## When the log has too little
 
