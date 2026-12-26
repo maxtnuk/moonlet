@@ -248,29 +248,31 @@ impl<'a> Run<'a> {
     }
 
     /// What the ranks give makes no value of the system together. `why` says it, if [`Self::reduce`] knows.
-    fn give_no_value(&mut self, calls: &[(usize, usize)], places: &[String], moves: Moves, given: &[Vec<Piece>], why: Option<String>) {
+    fn give_no_value(&mut self, calls: &[(usize, usize)], places: &[String], moves: Moves, given: &[Vec<Piece>], why: Option<(Proof, String)>) {
         let of = |(r, k): &(usize, usize)| &self.ranks[*r].started[*k];
         let (first, ranks) = (of(&calls[0]), calls.iter().map(|c| c.0).collect::<Vec<_>>());
         let names: Vec<String> = given.iter().map(|g| self.program.name(&g[0])).collect();
         let one = names.iter().all(|n| *n == names[0]);
-        let text = why.unwrap_or_else(|| {
+        let (proof, text) = why.unwrap_or_else(|| (Proof::Fact, {
             if one {
                 let line = self.program.exchanges.iter().find(|x| x.moves == moves && given[0].iter().any(|g| g.of == x.of));
                 let system = line.map_or(String::new(), |x| format!("; {} of the plan is over the ranks {:?}", x.line, x.groups[ranks[0]]));
-                return format!("{} of {} over the ranks {ranks:?}, which have different pieces of it{system}", moves.name(), names[0]);
+                format!("{} of {} over the ranks {ranks:?}, which have different pieces of it{system}", moves.name(), names[0])
+            } else {
+                let each: Vec<String> = calls.iter().zip(&names).map(|(c, n)| format!("rank {} gives {n} at {}", c.0, of(c).call.place)).collect();
+                format!("number {} of group {} puts different values together: {}. The shapes are equal, so nothing fails", first.number, first.group.name, each.join(", "))
             }
-            let each: Vec<String> = calls.iter().zip(&names).map(|(c, n)| format!("rank {} gives {n} at {}", c.0, of(c).call.place)).collect();
-            format!("number {} of group {} puts different values together: {}. The shapes are equal, so nothing fails", first.number, first.group.name, each.join(", "))
-        });
+        }));
         // ranks with nothing but padding can give any of the last parts
         let padded = given.iter().flatten().flat_map(|p| p.sums.iter().flat_map(|s| s.keys())).any(|d| self.program.uneven.iter().any(|(u, _)| u.axis == d.axis));
         let sure = !padded && (one || !given.iter().flatten().any(|g| self.program.parted[g.of]));
-        ranks.iter().zip(places).for_each(|(r, place)| self.say_of_value(sure, *r, if one { place } else { "" }, text.clone()));
+        let kind = if proof == Proof::Off { Kind::Copies } else { Kind::Other };
+        ranks.iter().zip(places).for_each(|(r, place)| self.say_kind(kind.clone(), proof.only_if(sure), *r, if one { place } else { "" }, text.clone()));
         self.finish(calls, |place, _| Err(told(place)));
     }
 
     /// What the ranks have after they added their parts. The error says why that is nothing of the system; `None` if they are different values.
-    fn reduce(&self, how: Option<&str>, given: &[Vec<Piece>]) -> Result<Vec<Piece>, Option<String>> {
+    fn reduce(&self, how: Option<&str>, given: &[Vec<Piece>]) -> Result<Vec<Piece>, Option<(Proof, String)>> {
         let (mut all, mut why) = (vec![], None);
         for p in &given[0] {
             let Some(parts) = given.iter().map(|g| p.like(g, true)).collect::<Option<Vec<_>>>() else { continue };
@@ -283,18 +285,19 @@ impl<'a> Run<'a> {
             let name = self.program.name(p);
             return match how {
                 Some("sum") => Ok(all),
-                Some(other) => Err(Some(format!("all_reduce computes {other}, and {name} is a sum"))),
-                None => Err(Some(format!("all_reduce, but the log does not say how it combines the parts of {name}"))),
+                Some(other) => Err(Some((Proof::Fact, format!("all_reduce computes {other}, and {name} is a sum")))),
+                None => Err(Some((Proof::Fact, format!("all_reduce, but the log does not say how it combines the parts of {name}")))),
             };
         }
         let n = given.len();
         Err(why.map(|(p, e)| {
             let name = self.program.name(p);
             match e {
-                Unreduced::Whole => format!("all_reduce of {name}, which every rank has whole, so it is counted {n} times"),
-                Unreduced::Twice => format!("all_reduce of {name} over ranks that have the same part of the sum, so it is counted several times"),
-                Unreduced::Missing => format!("all_reduce of {name} over ranks that have no complete share of the sum"),
-                Unreduced::Other => format!("all_reduce of different parts of {name}"),
+                Unreduced::Whole => (Proof::Fact, format!("all_reduce of {name}, which every rank has whole, so it is counted {n} times")),
+                // a program can divide by the number of copies, and then the cells of the results are right
+                Unreduced::Twice => (Proof::Off, format!("all_reduce of {name} over ranks that have the same part of the sum, so it is counted several times")),
+                Unreduced::Missing => (Proof::Fact, format!("all_reduce of {name} over ranks that have no complete share of the sum")),
+                Unreduced::Other => (Proof::Fact, format!("all_reduce of different parts of {name}")),
             }
         }))
     }
@@ -474,7 +477,23 @@ impl Started {
 #[cfg(test)]
 mod tests {
     use crate::{Answer, follow};
+    use crate::run::tests::told;
     use test_case::test_case;
+
+    /// Both nodes have the same parts, and the run adds up those of both.
+    #[test_case("f32", "aten::div(self=%2, other=2) -> %3:float32[4]&3 @ f.py:3\n" => "looks equal"; "and divides by the copies")]
+    #[test_case("f32", "aten::div(self=%2, other=4) -> %3:float32[4]&3 @ f.py:3\n" => "different"; "and divides by the ranks")]
+    #[test_case("f32", "aten::mul(self=%2, other=1) -> %3:float32[4]&3 @ f.py:3\n" => "different"; "and leaves it")]
+    #[test_case("bf16", "aten::div(self=%2, other=2) -> %3:float32[4]&3 @ f.py:3\n" => "different"; "in a type whose rounding could hide it")]
+    fn copies_of_a_part(ty: &str, then: &str) -> &'static str {
+        let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level rack = node × 2  ib bw=50\n\nprogram\n  chip:ld1: load x ← ext → x : {h:4, k:4/chip} f32 ^node\n  chip:e1: sum x[h, k/chip] over=k → y.p : {h:4} f32 ^node +chip  after(chip:ld1)\n  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {h:4} f32 ^  after(chip:e1)\n  return y\n";
+        let long = if ty == "bf16" { "bfloat16" } else { "float32" };
+        let log = |r: usize| format!("moonlet log 1\nrank {r} of 4\ninput x %0:float32[4,2]&0 at [0,{}]\naten::sum(self=%0, dim=[1], keepdim=false, dtype=none) -> %2:float32[4]&2 @ f.py:1\nbegin 0 c10d::allreduce_(tensors=[!%2]) group 0 [0,1,2,3] reduce sum @ f.py:2\nwaited 0\n{then}result %3\nfinished\n", 2 * (r % 2)).replace("float32", long);
+        let said = told(&system.replace("f32", ty), &[0, 1, 2, 3].map(|r| (r.to_string(), log(r))));
+        let (kind, more) = said.split_once(": ").unwrap();
+        assert_eq!(more, "rank 0 1 2 3, f.py:2: all_reduce of y.p over ranks that have the same part of the sum, so it is counted several times");
+        ["looks equal", "different"].into_iter().find(|k| *k == kind).expect("one of them")
+    }
 
     const SUM: &str = "return y";
     const MEAN: &str = "chip:e2: scale y[h] by=0.5 → m : {h:4} f32 ^  after(nvswitch:ar1)\n  return m";

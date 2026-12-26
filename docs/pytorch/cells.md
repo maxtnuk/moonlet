@@ -16,7 +16,7 @@ It starts from the last tensors that are values of the plan, and goes through th
   layer.py:16: a softmax over cells that are all -inf, which gives NaN. Cell [0, 0] of y at record.py:10 is NaN because of it, and a number in the plan, for all inputs that follow tries
   ```
 
-- **If all cells of all results are equal,** the answer is `looks equal`. This also holds if a value on the way was another one, and a later step made up for it. It says nothing of the communication.
+- **If all cells of all results are equal,** the answer is `looks equal`. This also holds if a value on the way was another one, and a later step made up for it, such as a sum with equal copies that is divided by their number. It says nothing of the communication.
 - **If they cannot be computed,** the answer is `unclear`. [The reasons](unclear.md#when-the-result-cannot-be-computed) are on another page.
 
 ## Which inputs are tried

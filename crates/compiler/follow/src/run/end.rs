@@ -119,7 +119,7 @@ impl<'a> Run<'a> {
     /// The calls of the ranks of which it is not known which lines they are, by their number. Those that are a mistake for sure are said first.
     pub(super) fn count(&mut self) {
         // what is known to be wrong already says more than a number
-        if self.has_facts() {
+        if self.has_facts() || self.has_copies() {
             return;
         }
         let mut all = vec![];
