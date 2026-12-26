@@ -53,6 +53,7 @@ PARTS = [
     "topology",
     "_log_names",
     "running",
+    "_names",
     "dtypes",
     "weights",
     "ops",
