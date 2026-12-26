@@ -260,6 +260,7 @@ mod tests {
     #[test_case("flip(self=%3, dims=[0]) -> %4:int64[2,1]&4\ngt(self=%2, other=%4) -> %8:bool[2,5]&8" => "different"; "the mask of the other token")]
     #[test_case("slice(self=%3, dim=0, start=0, end=1, step=1) -> %4:int64[1,1]&1\ngt(self=%2, other=%4) -> %7:bool[1,5]&7\nexpand(self=%7, size=[2, 5], implicit=false) -> %8:bool[2,5]&7" => "different"; "the mask of the first token for both")]
     #[test_case("gt(self=%2, other=%3) -> %6:bool[2,5]&6\nne(self=%2, other=4) -> %7:bool[5]&7\nbitwise_and(self=%6, other=%7) -> %8:bool[2,5]&8" => "different"; "only the last place is wrong")]
+    #[test_case("sub(self=%2, other=1, alpha=1) -> %4:int64[5]&4\nge(self=%4, other=%3) -> %8:bool[2,5]&8" => "matches"; "one less than the place")]
     #[test_case("gt(self=%2, other=%3) -> %4:bool[2,5]&4\nadd(self=%2, other=1, alpha=1) -> %5:int64[5]&5\ngt(self=%5, other=%3) -> %6:bool[2,5]&6\nbitwise_and(self=%4, other=%6) -> %8:bool[2,5]&8" => "matches"; "two comparisons with other numbers")]
     #[test_case("gt(self=%2, other=%3) -> %4:bool[2,5]&4\nunsqueeze(self=%4, dim=0) -> %5:bool[1,2,5]&4\nexpand(self=%5, size=[3, 2, 5], implicit=false) -> %6:bool[3,2,5]&4\nselect(self=%6, dim=0, index=1) -> %8:bool[2,5]&4" => "matches"; "one of several copies")]
     #[test_case("mul(self=%2, other=1000000000) -> %4:int64[5]&4\ngt(self=%4, other=%3) -> %8:bool[2,5]&8" => "unclear"; "numbers too far apart to try all")]
