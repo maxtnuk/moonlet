@@ -20,7 +20,7 @@ With the name of a line, it says [why the line is there](../plan/why.md), and fo
 
 In Python, [`plan.show`](../plan/page.md) writes a page, `moonlet.view.show` one of [several plans](../plan/compare.md#on-one-page) or [a run](../pytorch/page.md).
 
-[What each device does](../plan/devices.md).
+[More about this table](../plan/devices.md).
 
 ## Options
 

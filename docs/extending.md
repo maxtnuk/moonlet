@@ -16,4 +16,4 @@ You can add an instruction, an element type, a kind of device, a transport or a 
 
 To read, check or write plans in a program of your own, see [Use Moonlet as a library](../crates/moonlet/README.md#read-and-check-plans-in-a-program). To change Moonlet itself, start with [Crates of Moonlet](../CONTRIBUTING.md#crates-of-moonlet).
 
-A model that only needs a formula of its own does not need any of this: write a [function](models/own-operations.md).
+A model that only needs a formula of its own does not need any of this: write [a function in the model](models/operations.md#not-in-the-list).

@@ -1,6 +1,6 @@
 # Models with groups of weights and layers
 
-Write a model as Python functions over named axes, and get a [logical program](models.md): one text file with the whole model, before anyone thinks about devices. **Your functions are never run.** The package reads their source and evaluates it. Nothing is traced, so functions, names and loops over layers are still there in the text.
+Write a model as Python functions over named axes, and get [a model](models.md): one text with all of it, and nothing about devices. **Your functions are never run.** The package reads their source and evaluates it. Nothing is traced, so functions, names and loops over layers are still there in the text.
 
 ```bash
 pip install ./crates/frontend/python   # in the folder of the repository

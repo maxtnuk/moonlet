@@ -34,7 +34,7 @@ If all that read the value take the same piece of it already, there is a second 
 
 It is only said, and not done, because the whole program can take longer with another line than without it.
 
-`moonlet show` writes the same as `gives 96, holds 192`: what a chip has before and after the line.
+In the table of `moonlet show`, this is `gives 96, holds 192`: the bytes that a chip has before the line and after it.
 
 The rule is: gather one operand if that is enough, and as little as makes the instruction possible, counted in the bytes that a device then has of it. Time is not estimated. So
 
