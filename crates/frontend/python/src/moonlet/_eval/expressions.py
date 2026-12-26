@@ -3,6 +3,7 @@
 import ast
 import math
 import operator
+from collections.abc import Sequence
 from inspect import signature
 from types import ModuleType
 from typing import Any
@@ -71,13 +72,13 @@ class Expressions(Part):
             raise Reported
         return *all[0], *all[1]
 
-    def has(self, f: Frame, node: ast.expr, v: Tensor, side: str, written: ast.expr | None = None) -> Axis:
+    def has(self, f: Frame, node: ast.expr, v: Tensor, side: str, written: ast.expr | None = None, help: Sequence[str] = ()) -> Axis:
         """`written`: the side of a product."""
         a = self.b.names.axis(f, node)
         if a not in v.axes:
             before = next((n for n, x in f.axes.items() if x and x is self.b.names.renamed.get(a) and x in v.axes), None)
             # the other side was renamed, and this one forgotten
-            help = (
+            help = help or (
                 [f"if this is to be summed over its {before}, write rename({ast.unparse(written)}, {before}, to={ast.unparse(node)})"]
                 if before and written
                 else []

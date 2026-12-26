@@ -429,7 +429,16 @@ impl<'a> Checker<'a> {
             }
             (None, None) => return Err(self.fail(sc, e.pos, "a value without axes has no entries to replace")),
         };
-        let want: Vec<String> = i.axes.iter().chain(t.axes.iter().filter(|x| **x != a && !i.axes.contains(x))).cloned().collect();
+        let entries = |i: &Tensor| -> Vec<String> { i.axes.iter().chain(t.axes.iter().filter(|x| **x != a && !i.axes.contains(x))).cloned().collect() };
+        let whole = |t: &Tensor| t.stored().dtype.precision() == Precision::Integer;
+        // whole numbers can be entries too, of a table of them
+        if !whole(&i) && whole(&v) && !whole(&t) && same_axes(&entries(&v), &i.axes) {
+            // not longer than a line
+            let short = |e: &Expr| Some(e.to_string()).filter(|s| !s.contains('[')).unwrap_or("…".into());
+            let help = format!("write {}[{a}={} <- {}]", short(table), short(value), short(ids));
+            return Err(self.unfit(sc, ids.pos, format!("the numbers of the entries of {a} come first, and then the entries to write, but these are {} and {}", i.stored(), v.stored()), &help));
+        }
+        let want = entries(&i);
         if !same_axes(&want, &v.axes) {
             return Err(self.fail(sc, value.pos, format!("the entries to write should be {}, but are {}", shape(&want), shape(&v.axes))));
         }

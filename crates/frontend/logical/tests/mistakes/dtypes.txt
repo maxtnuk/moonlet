@@ -48,6 +48,12 @@ f(ids : {tok} bf16, table : {vocab, hidden}):
 #             ^ these are numbers of entries of vocab, so they have to be whole numbers, but are bf16
 #             help: write the element type where they come in, as in ids : {tok} i32
 
+--- entries to write before their numbers
+f(ids : {tok} i32, x : {tok, hidden}, table : {vocab, hidden}):
+  return table[vocab=x <- ids]
+#                    ^ the numbers of the entries of vocab come first, and then the entries to write, but these are f32 and i32
+#                    help: write table[vocab=ids <- x]
+
 --- numbers of rows that are also a factor
 f(ids : {tok} i32, table : {vocab, hidden}):
   return table[vocab=ids] * ids
