@@ -214,9 +214,14 @@ impl Ctx {
         let mut made = BTreeSet::new();
         for g in &groups {
             let mut used = BTreeSet::new();
-            for &(a, b) in &g.pairs {
-                let (a, b) = (self.elements[a], self.elements[b]);
-                used.extend(over.map_or_else(|| self.net.path(a, b), |o| self.net.path_over(o, a, b))?);
+            // those to the same device are found together
+            let mut senders: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+            g.pairs.iter().for_each(|(a, b)| senders.entry(self.elements[*b]).or_default().push(self.elements[*a]));
+            for (to, from) in senders {
+                let mut toward = self.net.toward(to, over);
+                for a in from {
+                    used.extend(toward.path(a)?);
+                }
             }
             if let Joined::ByEdges = joined {
                 made.insert(self.made(g, &used));
