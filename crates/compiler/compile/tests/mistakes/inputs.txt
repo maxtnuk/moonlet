@@ -26,6 +26,12 @@ place model on G:
 #          ^ only the axes of single inputs, such as x.ffn, can stand in a list
 #          help: write a line for each axis
 
+--- axes in one list
+place model on G:
+  chip: ffn, hidden
+#          ^ only the axes of single inputs, such as x.ffn, can stand in a list
+#          help: if ffn and hidden are axes, write chip: ffn and chip: hidden. If they are levels, write ffn,hidden: chip
+
 --- the layers of one input
 place model on G:
   chip: layers.up.layer
