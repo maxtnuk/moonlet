@@ -45,8 +45,7 @@ pub fn inputs(system: &System, logs: &[(String, String)], known: &Instructions) 
             let Some((id, ty)) = program.loaded(&name, rank).first().copied() else { continue };
             let said = Said { shape: &tensor.shape, start: start.as_deref(), whole: whole.as_deref(), axes: axes.as_deref() };
             let (ty, order, block, is_whole) = match program.held(said, *id, ty, rank)? {
-                Ok(Held { ty, order, .. }) => {
-                    let sizes = program.piece(*id, &ty, rank)?.shape();
+                Ok(Held { ty, order, sizes, .. }) => {
                     let block: Vec<_> = program.start(&ty, rank)?.iter().zip(&sizes).map(|(s, n)| *s..s + n).collect();
                     let is_whole = program.fixed(&ty, rank)?.is_empty();
                     (ty, order, block, is_whole)

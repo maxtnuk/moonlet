@@ -6,7 +6,8 @@
 //! ```
 //!
 //! A `load` cannot divide 5 rows by two devices, so the system has two lines for it. A program that keeps a cache from one step to the next has
-//! only the 3 rows of its own, of which the last one of the second rank is 0. A tensor of 3 × 3 cells is taken for `kc.pd` here.
+//! only the 3 rows of its own, of which the last one of the second rank is 0, or not there. A tensor of 3 × 3 cells is taken for `kc.pd` here, and on
+//! the second rank also one of 2 × 3.
 
 use moonlet::Type;
 use moonlet_same::Id;
@@ -24,6 +25,8 @@ pub(crate) struct Held {
     pub(crate) order: Order,
     /// Where the system lets this piece begin.
     pub(crate) start: Vec<usize>,
+    /// Its cells along each axis of the type, with the padding if the run has it.
+    pub(crate) sizes: Vec<usize>,
 }
 
 /// See [`Program::other_share`].
@@ -37,23 +40,29 @@ pub(crate) struct Share {
 impl Program {
     /// The type of the `load`, or of the `pad` that reads it if only that one fits. What does not fit is said of the `load`.
     pub(crate) fn held(&self, said: Said, id: Id, ty: &Type, device: usize) -> Result<Result<Held, Misfit>, Error> {
-        let of = |ty: &Type| -> Result<Result<Held, Misfit>, Error> {
+        let of = |ty: &Type, sizes: Vec<usize>| -> Result<Result<Held, Misfit>, Error> {
             let all: Vec<usize> = ty.axes.iter().map(|a| a.size.actual().expect("all sizes were looked at")).collect();
-            let starts = self.start(ty, device)?;
-            let order = said.order(ty, &self.machine.local_shape(ty)?);
-            Ok(order.map(|order| Held { ty: ty.clone(), start: fit::start(&order, &starts, &all), order }))
+            // a rank of which all rows are padding begins after the last one
+            let starts: Vec<usize> = self.start(ty, device)?.into_iter().zip(all.iter().zip(&sizes)).map(|(s, (all, n))| if *n == 0 { s.min(*all) } else { s }).collect();
+            let order = said.order(ty, &sizes);
+            Ok(order.map(|order| Held { ty: ty.clone(), start: fit::start(&order, &starts, &all), order, sizes }))
         };
-        let first = of(ty)?;
+        let first = of(ty, self.machine.local_shape(ty)?)?;
         let here = |h: &Held| said.start.is_none_or(|s| *s == h.start);
-        if first.as_ref().is_ok_and(here) || said.whole.is_some() {
+        if first.as_ref().is_ok_and(here) {
             return Ok(first);
         }
         for padded in self.padded.get(&id).into_iter().flatten().filter(|ty| self.holds(ty, device)) {
-            match of(padded)? {
-                Ok(held) if here(&held) => return Ok(Ok(held)),
-                // it is one of these, and the log can say which
-                Err(open @ Misfit::Open { .. }) if first.is_err() => return Ok(Err(open)),
-                _ => {}
+            let (all, kept) = (self.machine.local_shape(padded)?, self.kept(padded, device)?);
+            // the padding is no part of a tensor whose whole shape the log has
+            let with_padding = (said.whole.is_none() && all != kept).then_some(all);
+            for sizes in with_padding.into_iter().chain([kept]) {
+                match of(padded, sizes)? {
+                    Ok(held) if here(&held) => return Ok(Ok(held)),
+                    // it is one of these, and the log can say which
+                    Err(open @ Misfit::Open { .. }) if first.is_err() => return Ok(Err(open)),
+                    _ => {}
+                }
             }
         }
         Ok(first)
@@ -112,7 +121,7 @@ impl Program {
 }
 
 impl Held {
-    /// The rows of the whole input with zeros after the last one. `None` without padding, and an error if the padding is not known in this order.
+    /// The rows of the whole input, with zeros after the last one if the run has the padding. `None` without padding, and an error if the padding is not known in this order.
     pub(crate) fn rows(&self, program: &Program, piece: &Piece, name: &str) -> Option<Result<Uneven, Lost>> {
         let padded: Vec<usize> = (0..self.ty.axes.len()).filter(|k| self.ty.axes[*k].size.is_padded()).collect();
         let [axis] = padded[..] else {
@@ -123,11 +132,11 @@ impl Held {
         };
         let (a, mut whole) = (&self.ty.axes[axis], piece.clone());
         let size = a.size.actual().expect("all sizes were looked at");
-        let len = piece.shape()[dim];
         whole.fixed.retain(|d, _| d.axis != a.name.as_str());
         whole.dims[dim] = Digit::all(a.name.as_str(), size);
-        let why = Lost::new(false, format!("the input {name} with padding"), "");
-        Some(Ok(Uneven { whole: Ok(program.alike(vec![whole])), dim, span: Span::new(self.start[dim], len, size, true), why }))
+        let how = if self.start[dim] + self.sizes[axis] > size { "with padding" } else { "in pieces of several sizes" };
+        let why = Lost::new(false, format!("the input {name} {how}"), "");
+        Some(Ok(Uneven { whole: Ok(program.alike(vec![whole])), dim, span: Span::new(self.start[dim], self.sizes[axis], size, true), why }))
     }
 }
 
@@ -145,7 +154,11 @@ mod tests {
     /// `input`: what the log says of `x`, with the first row of the rank for START. `run`: what makes %9 of it.
     fn said(system: &System, input: &str, run: &str) -> String {
         let log = |r: usize| (String::new(), format!("moonlet log 1\nrank {r} of 2\ninput x {}\naten::{run} @ f.py:1\nresult %9 @ f.py:2\nfinished\n", input.replace("START", &(3 * r).to_string())));
-        match follow(system, &[0, 1].map(log), &moonlet::ops::known()).unwrap() {
+        answer(system, &[0, 1].map(log))
+    }
+
+    fn answer(system: &System, logs: &[(String, String)]) -> String {
+        match follow(system, logs, &moonlet::ops::known()).unwrap() {
             Answer::Matches(_) | Answer::MatchesIf(..) => "matches".into(),
             Answer::LooksEqual(_) => "looks equal".into(),
             Answer::Different(found) => format!("different: {}", found[0].text),
@@ -165,6 +178,60 @@ mod tests {
     #[test_case("%0:float32[3,4]&0", "add(self=%0, other=0.5, alpha=1) -> %9:float32[3,4]&9" => with |s: String| assert!(s.starts_with("different: cell ["), "{s}"); "a number that the padding gets too")]
     fn rows_with_padding(input: &str, run: &str) -> String {
         said(&system("{t:5, h:4}", &["pad x axis=t 5→6 → p : {t:5▹6/chip, h:4}", "scale p[t/chip, h] by=0.5 → y : {t:5▹6/chip, h:4}"]), input, run)
+    }
+
+    /// 3 and 2 of 5 rows. ROWS: how many the rank has.
+    #[test_case("%0:float32[ROWS,4]&0" => "matches"; "own rows")]
+    #[test_case("%0:float32[ROWS,4]&0 at [START,0]" => "matches"; "where they begin")]
+    #[test_case("%0:float32[ROWS,4]&0 at [START,0] of [5,4]" => "matches"; "with the whole shape")]
+    #[test_case("%0:float32[ROWS,4]&0 at [START,0] of [6,4]" => "different: the input x has the shape [6, 4], and [5, 4] in the plan"; "of a larger tensor")]
+    fn rows_without_padding(input: &str) -> String {
+        rows(input, "mul(self=%0, other=0.5) -> %9:float32[ROWS,4]&9", [3, 2])
+    }
+
+    /// Rows that are not those of the plan: of the last rank, with the padding or without, or the last row that nobody has.
+    #[test_case("%0:float32[ROWS,4]&0 at [0,0]", [3, 2]; "the first rows on both")]
+    #[test_case("%0:float32[ROWS,4]&0 at [2,0] of [5,4]", [3, 2]; "rows that begin elsewhere")]
+    #[test_case("%0:float32[ROWS,4]&0 at [START,0] of [5,4]", [3, 3]; "padding that the whole tensor does not have")]
+    #[test_case("%0:float32[ROWS,4]&0", [2, 2]; "a row that nobody has")]
+    #[test_case("%0:float32[ROWS,4]&0", [2, 3]; "the shorter piece first")]
+    #[test_case("%0:float32[ROWS,4]&0", [3, 1]; "a row too few at the end")]
+    fn other_rows(input: &str, each: [usize; 2]) {
+        let said = rows(input, "mul(self=%0, other=0.5) -> %9:float32[ROWS,4]&9", each);
+        assert!(said.starts_with("different: the input x has the shape"), "{said}");
+    }
+
+    fn rows(input: &str, run: &str, each: [usize; 2]) -> String {
+        let system = system("{t:5, h:4}", &["pad x axis=t 5→6 → p : {t:5▹6/chip, h:4}", "scale p[t/chip, h] by=0.5 → y : {t:5▹6/chip, h:4}"]);
+        let log = |r: usize| (String::new(), format!("moonlet log 1\nrank {r} of 2\ninput x {input}\naten::{run} @ f.py:1\nresult %9 @ f.py:2\nfinished\n").replace("START", &(3 * r).to_string()).replace("ROWS", &each[r].to_string()));
+        answer(&system, &[0, 1].map(log))
+    }
+
+    /// Both operands of a product over 5 cells are divided, and the ranks add up. `begins`: where the second rank says that its pieces begin.
+    #[test_case([3, 3], true => "matches"; "own cells")]
+    #[test_case([3, 2], true => "different: the input w has the shape [2, 2], and [5, 2] in the plan"; "other cells of one operand")]
+    #[test_case([3, 3], false => with |s: String| assert!(s.starts_with("different: "), "{s}"); "not added up")]
+    fn a_product_over_the_rows(begins: [usize; 2], reduce: bool) -> String {
+        let system = System::parse("f", "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:4, h:5} f32 ^\n  chip:ld2: load w ← ext → w : {h:5, c:2} f32 ^\n  chip:pd1: pad x axis=h 5→6 → x.s : {t:4, h:5▹6/chip} f32  after(chip:ld1)\n  chip:pd2: pad w axis=h 5→6 → w.s : {h:5▹6/chip, c:2} f32  after(chip:ld2)\n  \
+            chip:m1: matmul x.s[t, h/chip], w.s[h/chip, c] contract=h → y.p : {t:4, c:2} f32 +chip  after(chip:pd1, chip:pd2)\n  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {t:4, c:2} f32 ^  after(chip:m1)\n  return y\n").unwrap();
+        let log = |r: usize| {
+            let (n, [x, w]) = (3 - r, begins.map(|b| b * r));
+            let sum = if reduce { "begin 0 c10d::allreduce_(tensors=[%2]) group 0 [0,1] reduce sum @ f.py:2\nwaited 0\n" } else { "" };
+            (String::new(), format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[4,{n}]&0 at [0,{x}]\ninput w %1:float32[{n},2]&1 at [{w},0]\naten::mm(self=%0, mat2=%1) -> %2:float32[4,2]&2 @ f.py:1\n{sum}result %2 @ f.py:3\nfinished\n"))
+        };
+        answer(&system, &[0, 1].map(log))
+    }
+
+    /// Of 5 rows on four ranks, the last one has none, and PyTorch lets its piece begin after the last row.
+    #[test_case("" => "matches"; "not said")]
+    #[test_case(" at [START,0]" => "matches"; "where they begin")]
+    fn a_rank_without_rows(at: &str) -> String {
+        let system = System::parse("f", "topology\n  level chip device\n  level node = chip × 4  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:5, h:4} f32 ^\n  chip:pd1: pad x axis=t 5→8 → p : {t:5▹8/chip, h:4} f32  after(chip:ld1)\n  chip:e1: scale p[t/chip, h] by=0.5 → y : {t:5▹8/chip, h:4} f32  after(chip:pd1)\n  return y\n").unwrap();
+        let log = |r: usize| {
+            let (from, n) = ([0, 2, 4, 5][r], [2, 2, 1, 0][r]);
+            (String::new(), format!("moonlet log 1\nrank {r} of 4\ninput x %0:float32[{n},4]&0{}\naten::mul(self=%0, other=0.5) -> %9:float32[{n},4]&9 @ f.py:1\nresult %9 @ f.py:2\nfinished\n", at.replace("START", &from.to_string())))
+        };
+        answer(&system, &[0, 1, 2, 3].map(log))
     }
 
     /// Only a `pad` of the input itself says so, and its axes can be as open as those of a `load`.
@@ -190,12 +257,7 @@ mod tests {
             let from = if from == "0" { 0 } else { 2 * r };
             (String::new(), format!("moonlet log 1\nrank {r} of 2\ninput x {input}\naten::slice(self=%0, dim=0, start={from}, end={}, step=1) -> %1:float32[2,3]&0 @ f.py:1\naten::mul(self=%1, other={by}) -> %9:float32[2,3]&9 @ f.py:1\nresult %9 @ f.py:2\nfinished\n", from + 2))
         };
-        match follow(&system, &[0, 1].map(log), &moonlet::ops::known()).unwrap() {
-            Answer::Matches(_) | Answer::MatchesIf(..) => "matches".into(),
-            Answer::LooksEqual(_) => "looks equal".into(),
-            Answer::Different(found) => format!("different: {}", found[0].text),
-            Answer::Unclear(found) => format!("unclear: {}", found[0].text),
-        }
+        answer(&system, &[0, 1].map(log))
     }
 
     /// If the whole has two axes of one size, it is not known which is which, and the shape alone is no mistake.
@@ -221,5 +283,8 @@ mod tests {
         let logs = [0, 1].map(|r| (String::new(), format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[3,4]&0\n")));
         let found = inputs(&system, &logs, &moonlet::ops::known()).unwrap();
         assert_eq!(found.iter().map(|i| (i.block.clone(), i.said)).collect::<Vec<_>>(), [(vec![0..3, 0..4], false), (vec![3..6, 0..4], false)]);
+        let logs = [0, 1].map(|r| (String::new(), format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[{},4]&0\n", 3 - r)));
+        let found = inputs(&system, &logs, &moonlet::ops::known()).unwrap();
+        assert_eq!(found.iter().map(|i| i.block.clone()).collect::<Vec<_>>(), [vec![0..3, 0..4], vec![3..5, 0..4]]);
     }
 }
