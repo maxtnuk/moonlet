@@ -8,7 +8,7 @@ from types import FunctionType
 from typing import Any
 
 from .. import _native
-from ..dtypes import DType
+from ..dtypes import DType, how_to_import
 from ..errors import near
 from ..weights import Params, Stack
 from .files import File, Sources
@@ -201,7 +201,7 @@ class Reader:
             case ast.Attribute(value=ast.Name(id=name), attr=attr):
                 v = getattr(find(name), attr, None)
         if not isinstance(v, DType) or len(args) > 1:
-            self.report(file, node, f"after the @ comes an element type, not {ast.unparse(node)}", "from moonlet.dtypes import bf16")
+            self.report(file, node, f"after the @ comes an element type, not {ast.unparse(node)}", how_to_import(ast.unparse(node)))
             raise Reported
         if not file.imports.allows(name, find(name)):
             self.report(file, head, f"{name} comes from an import that a program did", ADVICE)
