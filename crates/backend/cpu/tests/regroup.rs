@@ -5,7 +5,7 @@ use moonlet_cpu::Cpu;
 use moonlet_runtime::{check_rules, Backend, Compute, Tensor};
 use test_case::test_case;
 
-/// For every axis, the numbers of devices over which it can be split. If there are more than cells, some devices have only padding.
+/// For every axis, the numbers of devices over which it can be split. If there are more devices than cells, some devices have only padding.
 #[test_case("unflatten x[tok, hidden] hidden→head:4,hd:2", "{tok:2, hidden:8}" => "tok 2 3, hidden 2 4 5 6 7"; "an axis in two")]
 #[test_case("unflatten x[hidden, tok] hidden→a:2,b:3,c:2", "{hidden:12, tok:2}" => "hidden 2, tok 2 3"; "an axis in three")]
 #[test_case("unflatten x[hidden] hidden→head:1,hd:4", "{hidden:4}" => "hidden 2 3 4 5"; "an axis of one cell takes no part")]

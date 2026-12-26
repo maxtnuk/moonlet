@@ -20,17 +20,17 @@ impl Lines {
         Ok(Lines { others, line })
     }
 
-    /// Of `softmax` and `rmsnorm`.
+    /// The loops of `softmax` and `rmsnorm`.
     pub fn over(c: &Compute) -> Result<Lines, PlanError> {
         Lines::along(Plan::one(c)?, c.op.axis("over")?)
     }
 
-    /// Of `rmsnorm`, with what is added to the mean of the squares.
+    /// The loops of `rmsnorm`, with what is added to the mean of the squares.
     pub(crate) fn normed(c: &Compute) -> Result<(Lines, f64), PlanError> {
         Ok((Lines::over(c)?, c.op.decimal("eps")?))
     }
 
-    /// Of `rotate_half`.
+    /// The loops of `rotate_half`.
     pub fn halves(c: &Compute) -> Result<Lines, PlanError> {
         let p = Lines::along(Plan::one(c)?, c.op.axis("axis")?)?;
         if p.line.count % 2 == 1 {
@@ -39,7 +39,7 @@ impl Lines {
         Ok(p)
     }
 
-    /// Of `amax`. The result has no axis along the line.
+    /// The loops of `amax`. The result has no axis along the line.
     pub fn extreme(c: &Compute) -> Result<Lines, PlanError> {
         Lines::along(Plan::summed(c)?, c.op.axis("over")?)
     }
@@ -86,9 +86,9 @@ impl Lines {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Best {
     pub others: Plan<2>,
-    /// Along the axis of the operand.
+    /// The loop along the axis of the operand.
     pub line: Loop<1>,
-    /// Along the new axis of the results.
+    /// The loop along the new axis of the results.
     pub places: Loop<1>,
 }
 

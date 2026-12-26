@@ -6,10 +6,10 @@ use moonlet::Name;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
-/// By a piece of source.
+/// The sizes that a piece of source uses.
 pub(crate) type Used = BTreeSet<Variable>;
 
-/// For one program. Remembers which sizes the source uses.
+/// Writes the numbers of one program. Remembers which sizes the source uses.
 pub(crate) struct Formulas<'a> {
     of: &'a Bounded,
     used: RefCell<Used>,
@@ -25,14 +25,14 @@ impl<'a> Formulas<'a> {
         self.used.replace(next)
     }
 
-    /// Some were noted for a formula that was not written in the end.
+    /// Those of `sizes` that `text` has: some were noted for a formula that was not written in the end.
     pub fn within(&self, mut sizes: Used, text: &str) -> Used {
         let words: BTreeSet<&str> = text.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').collect();
         sizes.retain(|v| words.contains(&self.of.name(*v)[..]));
         sizes
     }
 
-    /// Returns their names.
+    /// Notes the sizes that a function needs which is called here, and returns their names.
     pub fn mention(&self, sizes: Used) -> Vec<String> {
         let names = sizes.iter().map(|v| self.of.name(*v)).collect();
         self.used.borrow_mut().extend(sizes);
@@ -127,7 +127,7 @@ impl<'a> Formulas<'a> {
         Ok(format!("{name}.min({})", self.num(at)?))
     }
 
-    /// For the start of a function that has the device `d`.
+    /// The definitions of these sizes, for the start of a function that has the device `d`.
     pub fn definitions(&self, mut used: Used) -> String {
         let axis = |c: usize| self.of.classes[c].axes.first().expect("a class has an axis");
         let whole: Vec<Variable> = used.iter().map(|(c, _)| (*c, None)).collect();

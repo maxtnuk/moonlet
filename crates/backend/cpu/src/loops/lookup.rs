@@ -8,15 +8,16 @@ use moonlet_runtime::{row, Compute, RowError, RowsOnce};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Lookup {
-    /// `ids`, the table and the value with the rows that are read or to be written, without the rows of the table. Those over `ids` come first.
+    /// `ids`, the table and the value with the rows that are read or to be written, without the loop over the rows of the table. The loops over the
+    /// axes of `ids` come first.
     pub cells: Plan<3>,
-    /// The piece that is read.
+    /// The piece of `ids` that is read.
     pub ids: Plan<1>,
-    /// Those of the table that this device has.
+    /// The rows of the table that this device has.
     pub row: Loop<3>,
-    /// Of the whole table, without padding.
+    /// How many rows the whole table has, without padding.
     pub rows: usize,
-    /// Of the value with the ids.
+    /// The name of the value with the ids.
     pub name: ValueName,
 }
 
@@ -24,7 +25,7 @@ pub struct Lookup {
 pub struct Update {
     /// The table as it was and the result: all cells are copied first.
     pub kept: Plan<2>,
-    /// Here the table is the result.
+    /// The rows that are written. The table of this one is the result.
     pub written: Lookup,
     /// The axes of `ids`, by number, that the table has too.
     pub beside: Vec<usize>,

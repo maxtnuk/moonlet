@@ -76,7 +76,7 @@ impl Emit<'_> {
         self.close(1, depth);
         Ok(())
     }
-    /// Those that are here and no padding, as `here`.
+    /// Defines `here`: the rows that the device has and that are no padding.
     fn choose_rows(&mut self, plans: &Cases<Vec<Lookup>>) -> Result<(), Error> {
         let here = plans.part(|all| (Span::new(all.iter().map(|p| p.row.cells.clone())), Num(all.iter().map(|p| p.row.count).collect())));
         let f = &self.formulas;

@@ -4,7 +4,7 @@ use moonlet::ValueName;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Display;
 
-/// They cannot be the names of values.
+/// Words that Rust does not allow as names.
 const KEYWORDS: &str = "Self abstract as async await become box break const continue crate do dyn else enum extern false final fn for gen if impl in let loop macro \
     match mod move mut override priv pub ref return self static struct super trait true try type typeof union unsafe unsized use \
     virtual where while yield";
@@ -29,7 +29,7 @@ pub(crate) fn plain(v: impl Display) -> String {
     v.to_string().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect()
 }
 
-/// Lines of the IR with the same code share one, such as those of the layers of a model.
+/// Lines of the IR with the same code share one function, such as those of the layers of a model.
 #[derive(Default)]
 pub(super) struct Functions {
     /// By the mnemonic and everything after the name.

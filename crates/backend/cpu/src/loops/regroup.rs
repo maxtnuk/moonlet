@@ -7,7 +7,7 @@ use moonlet::{Name, Type};
 use moonlet_runtime::Compute;
 
 impl Plan<2> {
-    /// Over the several axes. Where the single axis is, its cells are as far apart as if the others stood in its place,
+    /// The loops go over the several axes. Where the single axis is, its cells are as far apart as if the others stood in its place,
     /// so it makes no difference where the other value has them.
     pub fn regrouped(c: &Compute) -> Result<Plan<2>, PlanError> {
         let (x, y) = (Plan::read(c, 0)?, Plan::held(c, c.out)?);

@@ -5,9 +5,9 @@ use moonlet_split::Fingerprint;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// Inside the output. No program can have this name, because of the hyphen.
+/// The folder with the source, inside of the output. No program can have this name, because of the hyphen.
 const SOURCE: &str = "rust-source";
-/// That generated source depends on.
+/// The crate that generated source depends on, inside of the source of Moonlet.
 const DEVICE: &str = "crates/runtime/device";
 
 /// The source of Moonlet, which the executables are linked with.
@@ -17,7 +17,7 @@ const DEVICE: &str = "crates/runtime/device";
 pub struct Library(PathBuf);
 
 impl Library {
-    /// In the folder `given`, or else the one that this program was built from. An error if it is not there (any more).
+    /// The source in the folder `given`, or else the one that this program was built from. An error if it is not there (any more).
     pub fn find(given: Option<&Path>) -> Result<Library, BuildError> {
         let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
         let root = given.unwrap_or(&here);
@@ -42,7 +42,7 @@ impl Sources {
         self.compile(&package, out, work.as_deref()).map_err(|reason| BuildError::Compile { reason: reason.into(), package })
     }
 
-    /// With one executable per program. `package` is a new folder.
+    /// Writes a cargo package into the new folder `package`, with one executable per program.
     pub fn write(&self, library: &Library, package: &Path) -> Result<(), BuildError> {
         let device = library.0.join(DEVICE);
         let device = device.to_str().ok_or_else(|| BuildError::NotUtf8 { path: device.clone() })?;

@@ -7,7 +7,7 @@ use crate::PlanError;
 use moonlet::ops;
 use moonlet_runtime::{erf, maximum, minimum, Compute, Kernel, Kernels, Reason, RowError, Tensor};
 
-/// One for every instruction. Add more, and the table is a backend that knows them too.
+/// A kernel for every instruction. Add more, and the table is a backend that knows them too.
 pub fn kernels() -> Kernels {
     let mut all = Kernels::new("cpu");
     let def = |name| ops::find(name).expect("a standard instruction");
@@ -61,7 +61,7 @@ pub fn kernels() -> Kernels {
     all
 }
 
-/// The first function also finds out whether it is possible. The second one gets the cells that every operand reads, and those of the
+/// The first function finds the loops, or why the instruction is not possible. The second one gets the cells that every operand reads, and those of the
 /// result, which are 0.
 struct Loops<P, R>(fn(&Compute) -> Result<P, PlanError>, fn(&P, &[&[f64]], &mut [f64]) -> R);
 
@@ -80,7 +80,7 @@ impl<P, R: RowOutcome> Kernel for Loops<P, R> {
     }
 }
 
-/// If all cells also stay in their places, the result shares them with the operand.
+/// For instructions that only copy cells. If all of them stay in their places, the result shares them with the operand.
 struct Same(fn(&Compute) -> Result<Plan<2>, PlanError>);
 
 impl Same {

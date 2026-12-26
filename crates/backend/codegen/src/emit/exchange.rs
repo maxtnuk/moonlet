@@ -15,7 +15,7 @@ impl<'a> Emit<'a> {
         i.op.inputs().first().filter(|_| matches!(i.op.kind(), Kind::Collective(_))).and_then(|v| self.values.get(v)).map_or(&i.out.ty, |v| &v.ty)
     }
 
-    /// Every receiver gets its block of the whole value.
+    /// The side of a `move` that sends: every receiver gets its block of the whole value.
     pub(super) fn give(&mut self, s: &Step, x: &ValueName) -> Result<(), Error> {
         let (id, held) = (s.id(), self.shape_of(x)?);
         let [device] = self.runs else { return Err(Error::SeveralSenders.at(id)) };
@@ -36,7 +36,7 @@ impl<'a> Emit<'a> {
         Ok(())
     }
 
-    /// For a `move` that is received, the two ends of the message.
+    /// The group of each device. For a `move` that is received, the two ends of the message.
     pub(super) fn groups(&self, s: &Step) -> Result<Cases<Vec<usize>>, Error> {
         self.cases(|d| {
             let all = self.program.members_with(s, d, &self.values)?.ok_or_else(|| Error::NoGroup.at(s.id()))?;
@@ -111,7 +111,7 @@ fn form(ty: &Type) -> String {
     format!("Format::standard(\"{}\")", ty.elem)
 }
 
-/// For a list in `order=`.
+/// The source for a list in `order=`.
 fn summands(all: &[Addend]) -> String {
     let one = |a: &Addend| match a {
         Addend::Place(k) => format!("Addend::Place({k})"),

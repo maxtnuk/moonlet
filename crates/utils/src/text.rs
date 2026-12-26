@@ -10,7 +10,7 @@ pub fn join(all: impl IntoIterator<Item = impl Display>, by: &str) -> String {
 /// Numbers below this are easier to read as they are.
 pub const SMALL: u64 = 10 << 10;
 
-/// Exact: in a larger unit only if that needs no fraction.
+/// A number of bytes, exact: in a larger unit only if that needs no fraction.
 pub fn size(bytes: u64) -> String {
     let unit = [("GiB", 30), ("MiB", 20), ("KiB", 10)].into_iter().find(|(_, k)| bytes >= SMALL && bytes.is_multiple_of(1 << k));
     unit.map_or(bytes.to_string(), |(unit, k)| format!("{} {unit}", bytes >> k))

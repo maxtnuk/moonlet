@@ -13,10 +13,10 @@ use moonlet_split::{DeviceProgram, Step};
 /// What code for an instruction can know: the sizes on one device.
 pub struct Site<'a> {
     pub op: &'a Op,
-    /// Of what is read of every operand.
+    /// The shape of what this device reads of every operand.
     pub inputs: Vec<Vec<usize>>,
     pub outputs: Vec<Vec<usize>>,
-    /// Of the first result, for the position of an axis.
+    /// The type of the first result, to find the position of an axis.
     pub out: &'a Type,
 }
 
@@ -30,7 +30,7 @@ pub struct Site<'a> {
 /// For a collective instruction there are also `net`, a `&mut dyn Transport`, and `call`, a `&Call` with the group. `?` passes on
 /// an error of `net`, or any other one.
 pub trait Emitter: Send + Sync {
-    /// Like [`Backend::supports`]. Not asked about collectives.
+    /// Like [`Backend::supports`]. Nobody asks this about a collective instruction.
     fn supports(&self, _: &Compute) -> Result<(), Reason> {
         Ok(())
     }
@@ -79,7 +79,7 @@ impl Writer {
     }
 }
 
-/// Without an entry, a program is refused before anything is written.
+/// What writes the source of each instruction. A program with an instruction that has no entry is refused before anything is written.
 pub struct Emitters {
     computed: OpTable<Writer>,
     collective: OpTable<Writer>,
@@ -145,7 +145,7 @@ impl Emitters {
         self.computed.add(def, Writer::Given(Box::new(emitter)))
     }
 
-    /// For a function that supports every line of the instruction.
+    /// Like [`Emitters::add`], for a function that supports every line of the instruction.
     pub fn add_fn(&mut self, def: impl Into<Def>, write: impl Fn(&Site) -> Result<String, Reason> + Send + Sync + 'static) -> Result<(), EntryError> {
         self.add(def, write)
     }
@@ -163,7 +163,8 @@ impl Emitters {
         self.collective.get(op)
     }
 
-    /// Somebody else writes the code for these, and it needs numbers, but the size of an axis is known only when the program starts.
+    /// The lines whose code somebody else writes and that have an axis with an upper bound. Such code needs numbers, but this size is known only
+    /// when the program starts.
     pub(super) fn given_sizes(&self, p: &DeviceProgram) -> Vec<Unsupported> {
         let bounded = |ty: &Type| ty.axes.iter().any(|a| a.size.bound().is_some());
         let values = p.values();
@@ -193,7 +194,7 @@ impl Exchange for Source {
     }
 }
 
-/// Only to ask what is supported.
+/// This backend is only asked what it supports. It computes nothing.
 impl Backend for Emitters {
     fn name(&self) -> &str {
         "build"
