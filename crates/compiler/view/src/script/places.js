@@ -25,7 +25,7 @@ class Places {
     this.high = this.shelve(card, high + 22);
   }
 
-  /** Where the right side begins after so many. */
+  /** Where the right side begins after so many columns. */
   after(columns) { return columns * (this.reads + NEAR) - NEAR + 2 * FRAME + ARROW; }
 
   /** From each moment at which something changes to the next one: the lines that go on, and the values that are there. */

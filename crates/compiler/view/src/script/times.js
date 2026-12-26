@@ -205,7 +205,7 @@ function modules() {
   if (had) box.querySelector('button')?.focus({ preventScroll: true });
 }
 
-/** By a frame and a sign, and not by the colour. */
+/** Marks a bar that stands out by a frame and a sign, and not by its colour. */
 function standing(svg, a, b, y) {
   if (b < a) return;
   shape(svg, 'rect', { x: a + 1, y: y + 1, width: Math.max(1, b - a - 2), height: BAR - 2, rx: 2, class: 'stands' });
@@ -285,7 +285,7 @@ function cursor(svg, c, { x, H, L, R, W, t0, t1 }) {
   }, { passive: false });
 }
 let put = () => {};
-/** The frame is about the moment that is shown. */
+/** Takes the frame of the chosen line away when the moment is no longer in the time of that line. */
 function unmarked() {
   if (S.line === null) return;
   const at = clock().rows[S.row]?.when.get(S.line);

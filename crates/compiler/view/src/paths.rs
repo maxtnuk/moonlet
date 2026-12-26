@@ -32,7 +32,7 @@ fn begins(text: &str, before: Option<char>) -> bool {
     ["/", "~/", "file:///"].iter().any(|root| text.strip_prefix(root).is_some_and(folder)) || drive(text)
 }
 
-/// Only in quotes can a name have a space.
+/// Where the path that begins `text` ends. Only in quotes can it have a space.
 fn end(text: &str, before: Option<char>) -> usize {
     let quoted = before.filter(|c| "'\"`".contains(*c)).and_then(|q| text.find(q));
     // the colon of `file:` and `C:` is in the first bytes

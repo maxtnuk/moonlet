@@ -124,7 +124,7 @@ for (const f of D.run?.found ?? []) for (const i of f.lines) STANDS.set(D.lines[
 const S = {
   // chosen in the timeline, with its row
   line: null, row: 0,
-  // out of `waits`
+  // a gap out of `waits`
   wait: null,
   // a value, and the line that its details are about
   open: null, about: null,
@@ -136,7 +136,7 @@ const S = {
 };
 const clock = () => clocks[T.clock];
 
-/** To the middle of its time, where what it reads and makes is there. */
+/** Chooses line `i` and goes to the middle of its time, where what it reads and makes is there. */
 function choose(i, r) {
   S.line = i;
   S.wait = null;

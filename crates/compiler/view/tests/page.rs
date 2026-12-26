@@ -165,7 +165,7 @@ fn measured() {
     assert_eq!(page("a table\n").unwrap_err(), Error::NoTimes { file: "my.times".to_string() });
 }
 
-/// Only the estimate with overlap knows it.
+/// Only the estimate with overlap knows which communication is not hidden behind computing.
 #[test]
 fn not_hidden() {
     let speeds = Basic::parse("muls_per_s 1e14\nmemory_bytes_per_s 2e12\nbytes_per_s.load 1e11\nlatency.nvswitch 1e-6\nlatency.ib 1e-6").unwrap();

@@ -96,7 +96,7 @@ function waited(c) {
   box.append(why);
 }
 
-/** Null if this clock does not say it. */
+/** How much of the time the devices wait, from 0 to 1. Null if this clock does not say it. */
 function waitingPart() {
   const c = clock();
   return c.id === 'estimate' && c.overlap ? waits(c).reduce((n, w) => n + (w.b - w.a) * c.rows[w.n].devices.length, 0) / COUNT / c.total : null;

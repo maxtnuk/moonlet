@@ -10,11 +10,11 @@ function shape(parent, name, given = {}, text) {
   return e;
 }
 
-/** With everything that a `cut` left out. */
+/** The size of an axis, with everything that a `cut` left out. */
 const wholeOf = a => a.window ? a.window[2] : a.size ?? 1;
 const nameOf = a => a.window ? a.window[0] : a.name;
 
-/** Down, across and into the page. Of more than three axes, those that are divided or cut go first, and then the largest. */
+/** Which axis goes down, across and into the page. Of more than three axes, those that are divided or cut go first, and then the largest. */
 function drawn(axes) {
   let all = axes.map((a, k) => k);
   const rank = k => (axes[k].over.length || axes[k].window ? 1e15 : 0) + (axes[k].size ?? 0);
@@ -110,7 +110,7 @@ function picture(v, regions, { most = 96, high = 60, least = 7, fill, made = tru
       const end = [a.actual / a.size, 1];
       face(across ? [[end[0], 0, 0], [1, 0, 0], [1, 1, 0], [end[0], 1, 0]] : [[0, end[0], 0], [1, end[0], 0], [1, 1, 0], [0, 1, 0]], s, { fill: stripes(svg, 'var(--ink)', 1.2, true), stroke: 'none' });
     }
-    // the pattern of the padding would hide them
+    // the labels come last, because the pattern of the padding would hide them
     for (const [label, given] of marks) shape(svg, 'text', given, label);
   }
   if (v.unknown && !never) {

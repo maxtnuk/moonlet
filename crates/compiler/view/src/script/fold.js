@@ -49,7 +49,7 @@ function fold(open) {
   }
 
   const spansOf = c => bars.map(b => b.of.length === 1 ? c.spans[b.of[0]] : joined(b.of.flatMap(i => c.spans[i])));
-  // of the order, a time stays if a bar begins or ends there, and these are one step apart
+  // of the clock with the order, only the times at which a bar begins or ends stay, and these become one step apart
   const spans = spansOf(WHOLE.clocks[0]), cuts = [...new Set([0, ...spans.flat().filter(([a, b]) => b > a).flatMap(([a, b]) => [a, b])])].sort((a, b) => a - b);
   const steps = t => { const k = Math.max(0, cuts.findLastIndex(c => c <= t)); return k + (k < cuts.length - 1 ? (t - cuts[k]) / (cuts[k + 1] - cuts[k]) : 0); };
   const ofSteps = t => { const k = Math.min(cuts.length - 1, Math.floor(t)); return cuts[k] + (k < cuts.length - 1 ? (t - k) * (cuts[k + 1] - cuts[k]) : 0); };
