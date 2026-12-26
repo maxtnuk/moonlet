@@ -7,7 +7,7 @@ It starts from the last tensors that are values of the plan, and goes through th
 - **A cell that differs** by more than rounding explains makes the answer `different`:
 
   ```text,wrap
-  cell [0, 3] of y is 0.25, and 0.5 in the plan, for random inputs
+  cell [0, 3] of y is 0.25, and 0.5 in the plan, for random inputs that follow makes
   ```
 
 - **If all cells of all results are equal,** the answer is `looks equal`. This also holds if a value on the way was another one, and a later step made up for it. It says nothing of the communication.

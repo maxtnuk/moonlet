@@ -1,6 +1,7 @@
 //! What is said of a run, put into an order: what is known for sure and what comes first in the logs, each once, with how to repair it.
 
 use crate::Finding;
+use crate::inputs::names::listed;
 use crate::compute::Proof;
 use crate::replay::Open;
 use crate::run::Run;
@@ -30,7 +31,7 @@ impl Names {
     fn help(&self) -> String {
         let all: Vec<String> = self.all.iter().take(NAMED).map(|(run, plan)| format!("{run:?}: {plan:?}")).collect();
         let more = if self.all.len() > NAMED { ", …" } else { "" };
-        let check = if self.ordered.is_empty() { String::new() } else { format!(". Check that {} has its axes in this order", self.ordered.iter().cloned().collect::<Vec<_>>().join(" and ")) };
+        let check = if self.ordered.is_empty() { String::new() } else { format!(". Check that the axes of {} are in this order", listed(self.ordered.iter().map(|n| n.as_str()))) };
         format!("give Log names={{{}{more}}}, with the names of your program on the left{check}", all.join(", "))
     }
 }
@@ -129,6 +130,13 @@ mod tests {
     #[test_case(&[("a", &[8])], &[("p", &[8]), ("q", &[8]), ("r", &[8]), ("s", &[8])] => vec!["<p, q, r, or another one>"]; "many")]
     fn which_input_it_is(run: &[(&str, &[usize])], plan: &[(&str, &[usize])]) -> Vec<String> {
         partners(&inputs(run), &inputs(plan)).into_iter().map(|p| p.1).collect()
+    }
+
+    #[test]
+    fn the_order_of_the_axes_of_several_inputs() {
+        let mut names = Names::default();
+        ["up", "down"].iter().for_each(|n| names.ask(n, format!("{n}[a, b]"), true, ""));
+        assert_eq!(names.help(), r#"give Log names={"down": "down[a, b]", "up": "up[a, b]"}, with the names of your program on the left. Check that the axes of down, up are in this order"#);
     }
 
     fn found(all: &[(&str, &str, usize)]) -> Vec<Finding> {

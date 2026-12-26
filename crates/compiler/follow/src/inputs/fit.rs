@@ -17,8 +17,13 @@ pub(crate) enum Misfit {
     /// The log says where a piece begins, so its cells are neighbours in the tensor.
     #[error("has {joined} as one dimension, and there the cells of this device in the plan are not next to one another")]
     Apart { joined: String, sure: bool },
-    #[error("has two axes of {size} cells, {} and {}, and the log does not say which is which", .axes[0], .axes[1])]
-    Open { size: usize, axes: [String; 2], named: Vec<String> },
+    #[error("has two axes of {size} cells, {} and {}{}, and the log does not say which is which", .axes[0], .axes[1], undivided(*.size, .whole))]
+    Open { size: usize, axes: [String; 2], whole: [usize; 2], named: Vec<String> },
+}
+
+/// Whoever wrote the program knows the sizes of the whole axes: 16 cells of 32 on two ranks look like another axis of 16.
+fn undivided(size: usize, whole: &[usize; 2]) -> String {
+    if *whole == [size; 2] { String::new() } else { format!(" ({} and {} in the whole input)", whole[0], whole[1]) }
 }
 
 impl Misfit {
@@ -108,7 +113,7 @@ impl Said<'_> {
         // axes of one cell can change places, and every cell stays where it is
         let twice = (0..sizes.len()).flat_map(|b| (0..b).map(move |a| (a, b))).find(|(a, b)| sizes[*a].0 > 1 && sizes[*a] == sizes[*b]);
         match twice {
-            Some((a, b)) => Err(Misfit::Open { size: piece[a], axes: [a, b].map(|k| ty.axes[k].name.to_string()), named: names(ty) }),
+            Some((a, b)) => Err(Misfit::Open { size: piece[a], axes: [a, b].map(|k| ty.axes[k].name.to_string()), whole: [a, b].map(|k| ty.axes[k].size.actual().unwrap_or(piece[k])), named: names(ty) }),
             None => Ok(Some(order)),
         }
     }

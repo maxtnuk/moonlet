@@ -1,4 +1,4 @@
 unclear
   rank 0 1: the input x has two axes of 6 cells, tok and hidden, and the log does not say which is which
   rank 0 1: the run reads down_proj, up_proj, which the plan does not load, and the plan loads down, up, which the run does not name
-  help: give Log names={"down_proj": "<down or up>", "up_proj": "<down or up>", "x": "x[tok, hidden]"}, with the names of your program on the left. Check that x has its axes in this order
+  help: give Log names={"down_proj": "<down or up>", "up_proj": "<down or up>", "x": "x[tok, hidden]"}, with the names of your program on the left. Check that the axes of x are in this order
