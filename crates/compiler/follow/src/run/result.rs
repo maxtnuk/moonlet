@@ -4,6 +4,7 @@ use moonlet::{counted, Type};
 use crate::Error;
 use crate::compute::at;
 use crate::cells::number::Compared;
+use crate::compute::Proof;
 use crate::log::Tensor;
 use crate::piece::Piece;
 use crate::piece::digit::Digit;
@@ -91,16 +92,20 @@ impl<'a> Run<'a> {
                 // and two formulas can be the same, above all if one of them has an infinite number
                 let equal = all.iter().any(|p| p.of != *id && self.program.look_equal(p.of, *id) != Some(false));
                 let equal = equal || self.program.infinite && all.iter().all(|p| p.of != *id);
+                // what was just written to a row is what the row has
+                let row = all.iter().any(|p| self.program.is_row_of(*id, p.of));
                 if returned {
                     self.unclear = true;
-                } else if same || equal {
+                } else if same || equal || row {
                     open(self);
                 }
                 let kind = if all.iter().find(|p| p.of == *id).is_some_and(|p| !p.sums.is_empty()) { Kind::Part } else { Kind::Other };
+                let sure = Proof::from(!same && !returned && !equal);
+                let sure = if row { sure.min(Proof::Missing) } else { sure };
                 // the line that says what the result is, such as that of a script that writes the log, is none that computes it
                 match self.ranks[r].makers.get(&t.id).cloned().filter(|made| !made.is_empty() && made != place) {
-                    Some(made) => self.say_kind(kind, !same && !returned && !equal, r, &made, text.replacen("the result is", &format!("the result{} is", at(place)), 1)),
-                    None => self.say_kind(kind, !same && !returned && !equal, r, place, text),
+                    Some(made) => self.say_kind(kind, sure, r, &made, text.replacen("the result is", &format!("the result{} is", at(place)), 1)),
+                    None => self.say_kind(kind, sure, r, place, text),
                 }
             }
         }

@@ -2,6 +2,7 @@
 //!
 //! ```text
 //! scatter(x, dim 1, at, v)        x[r, at[r, k]] = v[r, k]
+//! x[:, at] = v                    x[r, at[k]] = v[r, k]
 //! searchsorted([0, 1, 3], 1)      1, and 2 with right=true
 //! cummax([1, 0, 3])               [1, 1, 3]
 //! ```
@@ -35,6 +36,17 @@ impl Cells {
             written[to] = true;
         }
         Some(Cells::of(self.shape.clone(), cells))
+    }
+
+    /// `x[:, at] = from` for the dimension `dim`, or `+=`. `None` as for `scattered`.
+    pub(crate) fn with_rows(&self, dim: usize, at: &Cells, from: &Cells, add: bool, digit: f64, budget: &Budget) -> Option<Cells> {
+        let (before, after) = (self.shape.get(..dim)?, self.shape.get(dim + 1..)?);
+        let shape = [before, &at.shape, after].concat();
+        budget.take(shape.iter().product())?;
+        // the numbers can have several dimensions, or none
+        let row = [before, &[at.cells.len()], after].concat();
+        let each = Cells::new(&shape, |i| at.at(&i[dim..dim + at.shape.len()]))?.reshaped(&row)?;
+        self.scattered(dim, &each, &Cells::new(&shape, |i| from.at(&i))?.reshaped(&row)?, add, digit, budget)
     }
 
     /// How many numbers of each row of this are before each of `x`, and with `right` those that are the same as well. `None` if a number was rounded.
@@ -77,6 +89,19 @@ mod tests {
     fn to_places(at: &[f64], from: &[f64], add: bool) -> Option<Vec<f64>> {
         let x = exact(&[2, 3], &[9.; 6]);
         let made = x.scattered(1, &exact(&[2, 2], at), &exact(&[2, 2], from), add, 0.0, &Budget::new(100))?;
+        Some(made.cells.iter().map(|c| c.0).collect())
+    }
+
+    #[test_case(&[2, 3], 1, (&[2], &[2., 0.]), &[1., 2., 3., 4.], false => Some(vec![2., 9., 1., 4., 9., 3.]); "columns")]
+    #[test_case(&[3, 2], 0, (&[2, 1], &[2., 0.]), &[1., 2., 3., 4.], false => Some(vec![3., 4., 9., 9., 1., 2.]); "numbers in two dimensions")]
+    #[test_case(&[3, 2], 0, (&[], &[1.]), &[1., 2.], false => Some(vec![9., 9., 1., 2., 9., 9.]); "one number")]
+    #[test_case(&[3, 2], 0, (&[2], &[1., 1.]), &[1., 2., 3., 4.], true => Some(vec![9., 9., 13., 15., 9., 9.]); "one row twice, added")]
+    #[test_case(&[3, 2], 0, (&[2], &[1., 1.]), &[1., 2., 3., 4.], false => None; "one row twice")]
+    #[test_case(&[3, 2], 0, (&[2], &[1., 3.]), &[1., 2., 3., 4.], false => None; "after the last row")]
+    fn some_rows(shape: &[usize], dim: usize, at: (&[usize], &[f64]), from: &[f64], add: bool) -> Option<Vec<f64>> {
+        let x = exact(shape, &vec![9.; shape.iter().product()]);
+        let own = [&shape[..dim], at.0, &shape[dim + 1..]].concat();
+        let made = x.with_rows(dim, &exact(at.0, at.1), &exact(&own, from), add, 0.0, &Budget::new(100))?;
         Some(made.cells.iter().map(|c| c.0).collect())
     }
 

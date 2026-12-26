@@ -75,6 +75,15 @@ impl Computer<'_> {
                 let from = if *arg("src") == Arg::None { one(self.number("value")?) } else { read("src")? };
                 x.scattered(dim(&x)?, &read("index")?, &from, add, digit, budget)
             }
+            "index_copy" => {
+                let x = read("self")?;
+                x.with_rows(dim(&x)?, &read("index")?, &read("source")?, false, digit, budget)
+            }
+            "index_put" => {
+                let (k, at) = self.only_index()?;
+                let at = at.tensor().filter(|t| is_whole(elem(&t.dtype)))?;
+                read("self")?.with_rows(k, &self.cells(at)?, &read("values")?, *arg("accumulate") == Arg::Bool(true), digit, budget)
+            }
             "searchsorted" if *arg("sorter") == Arg::None => {
                 let right = *arg("right") == Arg::Bool(true) || *arg("side") == Arg::Text("right".into());
                 read("sorted_sequence")?.searched(&read("self")?, right, budget)
@@ -149,11 +158,9 @@ impl Computer<'_> {
             "embedding" => read("weight")?.taken(0, &read("indices")?, budget),
             "index_select" => read("self")?.taken(dim(&read("self")?)?, &read("index")?, budget),
             "index" => {
-                let Arg::List(all) = arg("indices") else { return None };
-                let given: Vec<usize> = (0..all.len()).filter(|k| all[*k] != Arg::None).collect();
-                let [k] = given[..] else { return None };
+                let (k, at) = self.only_index()?;
                 // a mask says which cells, and not where they are
-                let at = all[k].tensor().filter(|t| is_whole(elem(&t.dtype)))?;
+                let at = at.tensor().filter(|t| is_whole(elem(&t.dtype)))?;
                 read("self")?.taken(k, &self.cells(at)?, budget)
             }
             "split" | "split_with_sizes" | "unbind" | "narrow" => {
