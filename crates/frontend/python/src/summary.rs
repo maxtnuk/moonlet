@@ -3,10 +3,11 @@
 use crate::programs::work;
 use moonlet::memory::Piece;
 use moonlet::ops::Kind;
-use moonlet::{Coord, Instr, Name, Placed, SystemFile, Type, counted};
+use moonlet::{Coord, Instr, Layer, Name, Op, Placed, SystemFile, Type, counted};
 use moonlet_split::{DEVICES, DeviceLine, DeviceList, DeviceProgram, Machine, PROGRAM, Values, split};
-use moonlet_utils::text::{join, ranges, size, some};
+use moonlet_utils::text::{join, ranges, size, some, spans};
 use pyo3::prelude::*;
+use std::collections::{BTreeSet, HashMap};
 use std::error::Error;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -16,6 +17,8 @@ const ROWS: [usize; 3] = [6, 4, 2];
 /// How many blocks are shown. A block is for devices that do the same.
 const BLOCKS: usize = 3;
 const OPERATIONS: usize = 6;
+/// Layers in more runs than this are only counted.
+const RUNS: usize = 4;
 
 /// `names`: the inputs that the model calls differently, as pairs of its name and that in the plan.
 #[pyfunction]
@@ -80,7 +83,7 @@ fn said(plan: &str, names: &[(String, String)]) -> Result<String> {
     let (files, head) = (split(plan)?, head(plan)?);
     let list = DeviceList::parse(DEVICES, &files[DEVICES])?.devices;
     let topology = SystemFile::parse("plan", plan)?.topology;
-    let (device, words) = (&topology.device, Words { names, links: topology.levels.len() > 1 });
+    let (device, words) = (&topology.device, Words::of(plan, names, topology.levels.len() > 1)?);
     let mut programs: Vec<&Name> = vec![];
     for d in &list {
         if !programs.contains(&&d.program) {
@@ -93,8 +96,9 @@ fn said(plan: &str, names: &[(String, String)]) -> Result<String> {
         let file = format!("{name}{PROGRAM}");
         let program = DeviceProgram::parse(&file, &files[&file])?;
         let does = Does::of(&program, own[0].device, &words)?;
-        match blocks.iter_mut().find(|b| b.0 == does) {
+        match blocks.iter_mut().find(|b| b.0.alike(&does)) {
             Some(b) => {
+                b.0.join(does);
                 b.1.extend(own);
                 b.2 += 1;
             }
@@ -103,14 +107,14 @@ fn said(plan: &str, names: &[(String, String)]) -> Result<String> {
     }
     if let [(does, all, 1)] = &blocks[..] {
         let same = if all.len() > 1 { ", all do the same" } else { "" };
-        return Ok(join([head + same].into_iter().chain(does.lines(all.len(), ROWS[0])), "\n"));
+        return Ok(join([head + same].into_iter().chain(does.lines(all.len(), ROWS[0], &words)), "\n"));
     }
     let mut out = vec![format!("{head}, not all do the same")];
     let rows = ROWS[(blocks.len() - 1).min(ROWS.len() - 1)];
     let shown = if blocks.len() > BLOCKS { BLOCKS - 1 } else { blocks.len() };
     for (does, all, groups) in &blocks[..shown] {
         out.push(who(all, device, *groups));
-        out.extend(does.lines(all.len(), rows));
+        out.extend(does.lines(all.len(), rows, &words));
     }
     if let more @ 1.. = blocks[shown..].iter().map(|b| b.1.len()).sum::<usize>() {
         out.push(format!("and {}, which do something else", counted(more, &format!("more {device}"))));
@@ -133,9 +137,11 @@ fn who(all: &[&DeviceLine], device: &Name, groups: usize) -> String {
 }
 
 /// What one device has and does. The last number of each is how often.
-#[derive(Default, PartialEq)]
+#[derive(Default)]
 struct Does {
     has: Vec<(Has, usize)>,
+    /// Which layers each of `has` is of. Empty if it is of none.
+    layers: Vec<BTreeSet<usize>>,
     /// What it receives, with the names of the values.
     receives: Vec<(Sent, Vec<String>, usize)>,
     /// The names of the operations, in the order of the plan.
@@ -146,6 +152,8 @@ struct Does {
 #[derive(PartialEq)]
 struct Has {
     name: String,
+    /// What the plan calls it.
+    base: Name,
     shape: String,
     bytes: u64,
     /// The axes of which it is only a piece.
@@ -174,6 +182,8 @@ struct Around<'r, 'a> {
     makes: bool,
     /// It is the line of another program, whose levels are not those of `machine`.
     elsewhere: bool,
+    /// The program that the line is of, if it has a name.
+    section: Option<&'r Name>,
 }
 
 /// What the summary calls things.
@@ -181,6 +191,54 @@ struct Words<'a> {
     names: &'a [(String, String)],
     /// Whether there are several kinds of links.
     links: bool,
+    /// The layers that the plan has of each input.
+    layers: HashMap<Name, BTreeSet<usize>>,
+    /// The values with the name of an input that they are computed from, by program: `down` is `the dot with p.layers.down`.
+    computed: HashMap<(Option<Name>, Name), String>,
+}
+
+impl<'a> Words<'a> {
+    fn of(plan: &str, names: &'a [(String, String)], links: bool) -> Result<Words<'a>> {
+        let mut words = Words { names, links, layers: HashMap::new(), computed: HashMap::new() };
+        for s in SystemFile::parse("plan", plan)?.unroll_layers()?.sections {
+            let (section, lines) = (s.head.as_ref().map(|h| &h.name), every(&s.program.instrs));
+            let mut inputs = BTreeSet::new();
+            for i in lines.iter().filter(|i| loads(i)) {
+                let name = &i.out.name;
+                inputs.insert(name.base.as_str());
+                if let Some(Layer::Number(n)) = name.layer {
+                    words.layers.entry(name.base.clone()).or_default().insert(n);
+                }
+            }
+            for i in lines.iter().filter(|i| matches!(i.op.kind(), Kind::Compute)) {
+                let base = &i.out.name.base;
+                let read = i.reads().into_iter().filter(|v| inputs.contains(v.base.as_str())).map(|v| words.input(&v.base));
+                if let Some(input) = read.into_iter().find(|n| n.rsplit_once('.').is_some_and(|(_, last)| last == base.as_str())) {
+                    words.computed.insert((section.cloned(), base.clone()), format!("the {} with {input}", operation(&i.op)));
+                }
+            }
+        }
+        Ok(words)
+    }
+
+    /// What the model calls an input.
+    fn input(&self, base: &Name) -> String {
+        self.names.iter().find(|n| n.1 == base.as_str()).map_or_else(|| base.to_string(), |n| n.0.clone())
+    }
+}
+
+/// With those in loops.
+fn every(lines: &[Placed]) -> Vec<&Instr> {
+    lines.iter().flat_map(|p| std::iter::once(&p.instr).chain(p.instr.bodies.iter().flat_map(|b| every(&b.lines)))).collect()
+}
+
+fn operation(op: &Op) -> String {
+    match op.mnemonic() {
+        "matmul" if op.to_string().contains(" contract=") => "dot",
+        "matmul" => "outer",
+        other => other,
+    }
+    .to_string()
 }
 
 impl Does {
@@ -190,17 +248,25 @@ impl Does {
         for step in &program.steps {
             let elsewhere = step.section != program.section;
             let makes = !elsewhere && program.machine.holds(&step.placed.instr.out.ty.owner, local)?;
-            does.line(&step.placed, &Around { machine: &program.machine, values: &values, times: 1, makes, elsewhere }, words)?;
+            does.line(&step.placed, &Around { machine: &program.machine, values: &values, times: 1, makes, elsewhere, section: step.section.as_ref() }, words)?;
         }
         Ok(does)
+    }
+
+    /// Whether both do the same, also if it is with other layers.
+    fn alike(&self, other: &Does) -> bool {
+        self.has == other.has && self.receives == other.receives && self.computes == other.computes && self.sends == other.sends
+    }
+
+    fn join(&mut self, other: Does) {
+        self.layers.iter_mut().zip(other.layers).for_each(|(a, b)| a.extend(b));
     }
 
     fn line(&mut self, p: &Placed, at: &Around, words: &Words) -> Result<()> {
         let (i, m) = (&p.instr, at.machine);
         match i.op.kind() {
             Kind::Load { .. } => {
-                let own = i.out.name.base.to_string();
-                let name = words.names.iter().find(|n| n.1 == own).map_or(&own, |n| &n.0);
+                let base = &i.out.name.base;
                 let mut divided = vec![];
                 for a in &i.out.ty.axes {
                     if m.pieces(&a.split)? > 1 {
@@ -208,20 +274,20 @@ impl Does {
                     }
                 }
                 divided.sort();
-                let has = Has { name: name.clone(), shape: shape(m, &i.out.ty)?, bytes: bytes(m, &i.out.ty)?, divided };
+                let has = Has { name: words.input(base), base: base.clone(), shape: shape(m, &i.out.ty)?, bytes: bytes(m, &i.out.ty)?, divided };
+                let k = self.has.iter().position(|h| h.0 == has).unwrap_or(self.has.len());
                 add(&mut self.has, has, at.times);
+                self.layers.resize_with(self.has.len(), BTreeSet::new);
+                if let Some(Layer::Number(n)) = i.out.name.layer {
+                    self.layers[k].insert(n);
+                }
             }
             Kind::Compute => {
-                let name = match i.op.mnemonic() {
-                    "matmul" if i.op.to_string().contains(" contract=") => "dot",
-                    "matmul" => "outer",
-                    other => other,
-                };
-                self.computes.extend(std::iter::repeat_n(name.to_string(), at.times));
+                self.computes.extend(std::iter::repeat_n(operation(&i.op), at.times));
             }
             Kind::Loop { rounds, .. } => {
                 let (machine, carried) = (m.in_round(&rounds.name, rounds.count, 0), i.carried());
-                let inside = Around { machine: &machine, values: &at.values.inside(i, &carried), times: at.times * rounds.count, makes: true, elsewhere: at.elsewhere };
+                let inside = Around { machine: &machine, values: &at.values.inside(i, &carried), times: at.times * rounds.count, makes: true, elsewhere: at.elsewhere, section: at.section };
                 i.bodies.iter().flat_map(|b| &b.lines).try_for_each(|l| self.line(l, &inside, words))?;
             }
             kind => {
@@ -236,7 +302,9 @@ impl Does {
                     bytes: read.max(if at.elsewhere { 0 } else { bytes(m, &i.out.ty)? }),
                     at_most: i.out.ty.axes.iter().any(|a| a.size.bound().is_some()),
                 };
-                let (all, name) = (if message && at.makes { &mut self.receives } else { &mut self.sends }, i.out.name.base.to_string());
+                let base = &i.out.name.base;
+                let name = words.computed.get(&(at.section.cloned(), base.clone())).cloned().unwrap_or_else(|| base.to_string());
+                let all = if message && at.makes { &mut self.receives } else { &mut self.sends };
                 match all.iter_mut().find(|s| s.0 == sent) {
                     Some((_, names, n)) => {
                         *n += at.times;
@@ -251,12 +319,12 @@ impl Does {
         Ok(())
     }
 
-    fn lines(&self, devices: usize, rows: usize) -> Vec<String> {
+    fn lines(&self, devices: usize, rows: usize, words: &Words) -> Vec<String> {
         let mut all = vec![];
         let mut row = |label: &str, texts: Vec<String>| {
             all.extend(texts.into_iter().enumerate().map(|(k, t)| format!("  {:<11}{t}", if k == 0 { label } else { "" })));
         };
-        let has = self.has.iter().map(|(h, n)| (format!("{}{}: {}", h.name, times(*n), h.shape), h.bytes.saturating_mul(*n as u64), &h.divided[..]));
+        let has = self.has.iter().zip(&self.layers).map(|((h, n), own)| (format!("{}{}: {}", h.name, of_layers(own, *n, words.layers.get(&h.base)), h.shape), h.bytes.saturating_mul(*n as u64), &h.divided[..]));
         row(if devices > 1 { "each has" } else { "has" }, largest(has.collect(), rows));
         let sent = |all: &[(Sent, Vec<String>, usize)]| largest(all.iter().map(|(s, names, n)| (s.text(names, *n), s.bytes.saturating_mul(*n as u64), &[][..])).collect(), rows);
         row("receives", sent(&self.receives));
@@ -295,6 +363,22 @@ impl Sent {
 
 fn times(n: usize) -> String {
     if n > 1 { format!(" ×{n}") } else { String::new() }
+}
+
+/// `, layers 0-2 of 6` for `n` layers of those that the plan has, or `, layers 1-4 of 6, 1 in each group` if `own` is what several groups have together.
+fn of_layers(own: &BTreeSet<usize>, n: usize, all: Option<&BTreeSet<usize>>) -> String {
+    // in a loop over pieces, one layer can be loaded several times
+    if own.len() < n || own.is_empty() {
+        return times(n);
+    }
+    let numbers: Vec<usize> = own.iter().copied().collect();
+    // "layers 2 3 of 3" would be wrong for a plan with the layers 2 to 4 of a model
+    let of = all.filter(|a| a.len() > own.len() && a.last() == Some(&(a.len() - 1))).map_or(String::new(), |a| format!(" of {}", a.len()));
+    let which = match spans(&numbers).len() {
+        1..=RUNS => format!("layer{} {}{of}", if own.len() > 1 { "s" } else { "" }, ranges(&numbers)),
+        _ => format!("{}{of} layers", own.len()),
+    };
+    format!(", {which}{}", if own.len() > n { format!(", {n} in each group") } else { String::new() })
 }
 
 /// In their order if they are few, and else those with the most bytes first. Of those divided along the same axes, the largest one is always there:

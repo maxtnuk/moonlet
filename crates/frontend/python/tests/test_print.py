@@ -89,17 +89,17 @@ def test_layers_on_other_devices():
 8 chips: 2 racks of 2 nodes of 2, not all do the same
 chips 0-3 (rack 0)
   each has   x: batch 2 of 4, tok 8, hidden 4
-             p.layers.up: hidden 4, ffn 8 of 16
-             p.layers.down: ffn 8 of 16, hidden 4
+             p.layers.up, layer 0 of 2: hidden 4, ffn 8 of 16
+             p.layers.down, layer 0 of 2: ffn 8 of 16, hidden 4
   computes   dot, silu, dot, add
-  sends      all_reduce of down over node_link, 256 bytes
+  sends      all_reduce of the dot with p.layers.down over node_link, 256 bytes
              one over cluster_link, 256 bytes
 chips 4-7 (rack 1)
-  each has   p.layers.up: hidden 4, ffn 8 of 16
-             p.layers.down: ffn 8 of 16, hidden 4
+  each has   p.layers.up, layer 1 of 2: hidden 4, ffn 8 of 16
+             p.layers.down, layer 1 of 2: ffn 8 of 16, hidden 4
   receives   one over cluster_link, 256 bytes
   computes   dot, silu, dot, add
-  sends      all_reduce of down over node_link, 256 bytes
+  sends      all_reduce of the dot with p.layers.down over node_link, 256 bytes
              all_gather of net over rack_link, 512 bytes
 """
     )
@@ -112,10 +112,10 @@ def test_many_layers_are_counted():
         == """\
 2 chips, all do the same
   each has   x: batch 4, tok 8, hidden 4
-             p.layers.up ×30: hidden 4, ffn 8 of 16
-             p.layers.down ×30: ffn 8 of 16, hidden 4
+             p.layers.up, layers 0-29: hidden 4, ffn 8 of 16
+             p.layers.down, layers 0-29: ffn 8 of 16, hidden 4
   computes   dot ×60, silu ×30, add ×30
-  sends      all_reduce ×30 of down, 512 bytes each
+  sends      all_reduce ×30 of the dot with p.layers.down, 512 bytes each
 """
     )
 
@@ -128,6 +128,86 @@ def test_groups_with_as_much_to_do_are_one():
         "chips 0 1 (node 0)",
         "chips 2-9 (4 groups, each with values of its own)",
         "chips 10 11 (node 5)",
+    ]
+    assert [line.split(": ")[0].split(", ", 1)[1] for line in str(p).splitlines() if "p.layers.up" in line] == [
+        "layer 0 of 6",
+        "layers 1-4 of 6, 1 in each group",
+        "layer 5 of 6",
+    ]
+
+
+def some_layers[batch, tok, layer, hidden, ffn](x: {batch, tok, hidden}, p: Net[layer, hidden, ffn], *, these: tuple[int, ...]):
+    for i in these:
+        x = one(x, p.layers[i])
+    return x
+
+
+@pytest.mark.parametrize(
+    ("these", "said"),
+    [
+        ((1,), "layer 1"),
+        ((0, 2, 5), "layers 0 2 5"),
+        ((2, 3, 4), "layers 2-4"),
+        ((0, 2, 4, 6, 8), "5 layers"),
+    ],
+)
+def test_layers_that_do_not_follow_each_other(these, said):
+    p = compile(Placement(build(some_layers, SIZES | {"layer": 9}, these=these), chips(2), {"chip": "ffn"}))
+    assert f"  p.layers.up, {said}: hidden 4, ffn 8 of 16\n" in str(p)
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "does", "said"),
+    [
+        ("w@0", "w@1", "exp", ["w, layer 0 of 2: h 4", "w, layer 1 of 2: h 4"]),
+        # the model has more layers than the two of the plan, so "layer 2 of 2" would be wrong
+        ("w@2", "w@3", "exp", ["w, layer 2: h 4", "w, layer 3: h 4"]),
+        ("w@2", "w@3", "silu", ["w, layers 2 3, 1 in each group: h 4"]),
+        ("a", "b", "silu", ["a: h 4", "b: h 4"]),
+    ],
+)
+def test_what_two_nodes_have(first, second, does, said):
+    p = Plan(f"""\
+topology
+  level chip device
+  level node = chip × 2  nvswitch
+  level rack = node × 2  ib
+
+program
+  chip:ld1: load {first} ← ext → {first} : {{h:4}} f32 ^chip @node:0
+  chip:ld2: load {second} ← ext → {second} : {{h:4}} f32 ^chip @node:1
+  chip:e1: silu {first}[h] → c : {{h:4}} f32 ^chip @node:0  after(chip:ld1)
+  chip:e2: {does} {second}[h] → d : {{h:4}} f32 ^chip @node:1  after(chip:ld2)
+  return c, d
+""")
+    assert [line.removeprefix("  each has").strip() for line in str(p).splitlines() if "each has" in line] == said
+
+
+class Block[inner, hidden, ffn](Params):
+    parts: Stack[inner, Layer[hidden, ffn]]
+
+
+class Deep[layer, inner, hidden, ffn](Params):
+    blocks: Stack[layer, Block[inner, hidden, ffn]]
+
+
+def block[batch, tok, inner, hidden, ffn](x: {batch, tok, hidden}, p: Block[inner, hidden, ffn]) -> {batch, tok, hidden}:
+    for q in p.parts:
+        x = one(x, q)
+    return x
+
+
+def deep[batch, tok, layer, inner, hidden, ffn](x: {batch, tok, hidden}, p: Deep[layer, inner, hidden, ffn]):
+    for q in p.blocks:
+        x = block(x, q)
+    return x
+
+
+def test_layers_in_layers():
+    p = plan(deep, SIZES | {"layer": 4, "inner": 2}, chips(2, 2), node="layer", chip="ffn")
+    assert [line.strip() for line in str(p).splitlines() if ".up_l1" in line] == [
+        "p.blocks.parts.up_l1, layers 0 1 of 4: hidden 4, ffn 8 of 16",
+        "p.blocks.parts.up_l1, layers 2 3 of 4: hidden 4, ffn 8 of 16",
     ]
 
 
