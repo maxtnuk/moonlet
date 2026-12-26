@@ -84,7 +84,7 @@ impl Rank {
                 (None, Some(place)) => (format!("a view of {name} from before the log had {name} as an input"), *place, format!("call log.input({name:?}, …) before this line")),
                 (None, None) => (format!("another tensor with memory of the input {name}"), "", "call log.input with the whole tensor, before the program cuts it".into()),
             };
-            *e = Lost { help: Some(help), ..Lost::new(false, why, place) };
+            *e = Lost { help: Some(help.into()), ..Lost::new(false, why, place) };
         }
     }
 

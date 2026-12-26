@@ -78,10 +78,16 @@ pub(crate) struct Lost {
     pub(crate) adds: Option<Box<Added>>,
     /// The value whose pieces were joined in the wrong order.
     pub(crate) turned: Option<Id>,
-    /// Whether nothing is known of the operation, so that the system can have what it does.
-    pub(crate) unknown: bool,
+    /// If nothing is known of the operation, so that the system can have what it does.
+    pub(crate) unknown: Option<Box<Unknown>>,
     /// How to repair it, if that is sure.
-    pub(crate) help: Option<String>,
+    pub(crate) help: Option<Box<str>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Unknown {
+    /// The names of what it reads, if these are all values of the system.
+    pub(crate) reads: Vec<String>,
 }
 
 /// What was added to a part of a sum.
@@ -96,6 +102,9 @@ pub(crate) struct Added {
     pub(crate) parts: usize,
 }
 
+/// What ends the reason of an operation of which nothing is known.
+pub(crate) const UNKNOWN: &str = ", which is not understood here";
+
 impl Lost {
     /// `t` has all cells of `from`, of which this is said.
     pub(crate) fn moved(mut self, from: &Tensor, t: &Tensor) -> Lost {
@@ -106,7 +115,7 @@ impl Lost {
     }
 
     pub(crate) fn new(proof: impl Into<Proof>, why: impl Into<String>, place: &str) -> Lost {
-        Lost { why: why.into(), place: place.into(), proof: proof.into(), told: false, way: false, back: None, early: false, adds: None, turned: None, unknown: false, help: None }
+        Lost { why: why.into(), place: place.into(), proof: proof.into(), told: false, way: false, back: None, early: false, adds: None, turned: None, unknown: None, help: None }
     }
 
     /// The reason of another one, which makes this no surer.
@@ -240,7 +249,9 @@ impl Computer<'_> {
     }
 
     fn unknown(&self, what: &str) -> Lost {
-        Lost { unknown: true, ..self.lost(false, format!("{}{what}, which is not understood here", self.op())) }
+        let tensors = self.call.args.iter().flat_map(|(_, a)| a.tensors()).map(|t| t.0);
+        let reads = tensors.map(|t| Some(self.program.name(self.known(t).ok()?.first()?))).collect::<Option<Vec<_>>>().unwrap_or_default();
+        Lost { unknown: Some(Box::new(Unknown { reads })), ..self.lost(false, format!("{}{what}{UNKNOWN}", self.op())) }
     }
 
     pub(crate) fn op(&self) -> &str {

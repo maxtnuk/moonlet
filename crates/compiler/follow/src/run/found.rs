@@ -2,7 +2,7 @@
 //! the text, so that a text can be changed alone.
 
 use crate::Finding;
-use crate::compute::{Proof, Shown};
+use crate::compute::{Proof, Shown, Unknown};
 use moonlet_same::Id;
 
 pub(super) struct Found {
@@ -18,7 +18,7 @@ pub(super) enum Kind {
     /// The result is a part of a sum.
     Part,
     /// The line that did something else, and not only one where that shows. The others are those of [`crate::compute::Lost`].
-    Cause { why: String, early: bool, shown: Shown, turned: Option<Id>, unknown: bool },
+    Cause { why: String, early: bool, shown: Shown, turned: Option<Id>, unknown: Option<Box<Unknown>> },
     /// An `all_gather` of this value once more than in the plan.
     GatheredAgain(Id),
     /// Equal parts of a sum are counted several times. The program can divide by their number later.
@@ -47,7 +47,7 @@ mod tests {
     const AGAIN: (Proof, Kind) = (Proof::Off, Kind::GatheredAgain(1));
 
     fn turned(proof: Proof, turned: Option<Id>) -> (Proof, Kind) {
-        (proof, Kind::Cause { why: String::new(), early: false, shown: Shown::There, turned, unknown: false })
+        (proof, Kind::Cause { why: String::new(), early: false, shown: Shown::There, turned, unknown: None })
     }
 
     #[test_case(&[AGAIN, (Proof::Off, Kind::Cell), turned(Proof::Off, None), turned(Proof::Off, Some(1))] => Some(3); "of the same value")]
