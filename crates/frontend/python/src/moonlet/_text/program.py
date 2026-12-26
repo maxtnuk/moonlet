@@ -81,6 +81,7 @@ class Model:
         """With places in the Python code, and help in its words."""
 
         def words(help: str) -> str:
+            help = re.sub(r"(\S+)\[(\w+)=([^[]+) <- ([^[]+)\]", r"put(\1, \3, \4, over=\2)", help)
             help = re.sub(r"\*\[(.*?)\]", r"dot(…, …, over=\1)", help)
             help = re.sub(r"(\w+) : (\{.*?\}) (\w+)", r"\1: \2 @ \3", help)
             return re.sub(r"write a number in the dim line of (\w+)", r"give build a number for \1", help)

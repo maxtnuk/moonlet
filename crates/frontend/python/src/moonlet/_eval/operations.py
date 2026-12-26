@@ -331,13 +331,22 @@ class Operations(Part):
             raise Reported
         return n
 
+    def table(self, f: Frame, args: dict[str, ast.expr], t: Tensor, index: Any, name: str) -> Axis:
+        """The axis `over` of the table `t`."""
+        over = self.b.names.axis(f, args["over"])
+        help = []
+        if over not in t.axes and isinstance(index, Tensor) and over in index.axes:
+            rest = "".join(f", {ast.unparse(args[k])}" for k in ("value",) if k in args)
+            help = [f"the table comes first: write {name}({ast.unparse(args['index'])}, {ast.unparse(args['x'])}{rest}, over={over.name})"]
+        return self.b.expressions.has(f, args["over"], t, "the table", help=help)
+
     def op_take(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
         x, i, over = self.b.expressions.eval(f, args["x"]), self.b.expressions.eval(f, args["index"]), self.b.names.axis(f, args["over"])
         if UNKNOWN in (x.value, i.value):
             return NOTHING
         match x.value:
             case Tensor() as t:
-                self.b.expressions.has(f, args["over"], t, "the table")
+                self.table(f, args, t, i.value, name)
             case Stacked(axis=a, part=None) if a is not over:
                 return self.wrong(f, args["over"], f"this is {what(x.value)}, so the axis has to be {a.name}")
             case Stacked(part=None):
@@ -361,6 +370,6 @@ class Operations(Part):
 
     def op_put(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
         t, x = self.b.expressions.tensor(f, args["x"])
-        _, i, _, v = self.b.expressions.two(f, args["index"], args["value"])
-        over = self.b.expressions.has(f, args["over"], t, "the table")
+        ids, i, _, v = self.b.expressions.two(f, args["index"], args["value"])
+        over = self.table(f, args, t, ids, name)
         return Expr(t, concat(x.inside(), "[", over, "=", i.text, " <- ", v.text, "]"))

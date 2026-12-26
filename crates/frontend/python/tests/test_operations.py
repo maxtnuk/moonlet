@@ -487,6 +487,39 @@ def apart[tok, hidden](x: {tok}, w: {hidden}):
 #          help: to multiply each cell of one with each of the other, write outer(x, w). A matrix product, dot(…, over=<axis>), needs an axis that both have
 
 
+def entries[tok, ctx, hidden](x: {tok, hidden}, w: {hidden}, c: {ctx, hidden}, one: {ctx}, y: {tok}, slot: {tok} @ i32, ids: {ctx} @ i32):
+    a = put(c, x * w, slot, over=ctx)
+#              ^^^^^ the numbers of the entries of ctx come first, and then the entries to write, but these are f32 and i32
+#              help: write put(c, slot, x * w, over=ctx)
+    a = put(c, value=slot, index=x, over=ctx)
+#                                ^ the numbers of the entries of ctx come first, and then the entries to write, but these are f32 and i32
+#                                help: write put(c, slot, x, over=ctx)
+    a = put(one, y, slot, over=ctx)
+#                ^ the numbers of the entries of ctx come first, and then the entries to write, but these are f32 and i32
+#                help: write put(one, slot, y, over=ctx)
+    a = put(one, dot(x, w, over=hidden), slot, over=ctx)
+#                ^^^^^^^^^^^^^^^^^^^^^^ the numbers of the entries of ctx come first, and then the entries to write, but these are f32 and i32
+#                help: write put(one, slot, …, over=ctx)
+    a = put(ids, y, slot, over=ctx)
+#                ^ these are numbers of entries of ctx, so they have to be whole numbers, but are f32
+#                help: write the element type where they come in, as in ids: {tok} @ i32
+    a = put(c, w, slot, over=ctx)
+#                 ^^^^ the entries to write should be {hidden}, but are {tok}
+    return c
+
+
+def tables[tok, ctx, hidden](x: {tok, hidden}, c: {ctx, hidden}, slot: {tok} @ i32):
+    a = take(slot, c, over=ctx)
+#                          ^^^ there is no axis ctx in the table {tok}
+#                          help: the table comes first: write take(c, slot, over=ctx)
+    a = put(slot, c, x, over=ctx)
+#                            ^^^ there is no axis ctx in the table {tok}
+#                            help: the table comes first: write put(c, slot, x, over=ctx)
+    a = take(x, slot, over=ctx)
+#                          ^^^ there is no axis ctx in the table {tok, hidden}
+    return c
+
+
 def windows[tok, hidden, out, k, j](x: {tok, hidden}, w: {hidden, k}):
     a = window(x, tok, to=out, size=4)
 #                         ^^^ window makes two axes: that of the windows, and that of the entries of each
@@ -523,4 +556,6 @@ def windows[tok, hidden, out, k, j](x: {tok, hidden}, w: {hidden, k}):
 
 
 def test_mistakes(mistakes):
-    mistakes({arguments: {}, formulas: {}, apart: {}, windows: {"sizes": {"tok": 9, "hidden": 5, "k": 4}}})
+    sizes = {"sizes": {"tok": 4, "ctx": 9, "hidden": 3}}
+    windowed = {"sizes": {"tok": 9, "hidden": 5, "k": 4}}
+    mistakes({arguments: {}, formulas: {}, apart: {}, entries: sizes, tables: sizes, windows: windowed})
