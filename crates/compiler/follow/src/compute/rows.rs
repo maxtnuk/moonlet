@@ -13,6 +13,15 @@
 //! It can also say which tokens are its own, `own = (ids >= 32) & (ids < 64)`, and have `own * (ids - 32)` or `(ids - 32).clamp(0, 31)`, and then
 //! `rows * own[:, None]`.
 //!
+//! A library whose tables have more rows after those of the model takes the start off for its own tokens only. Here there are no more rows, so
+//! `more` is false for any numbers:
+//!
+//! ```text
+//! more = (ids >= 128) & (ids < 128)      Side with an empty range, which changes nothing in `own | more`
+//! start = own * 32 + more * 7            Start, and none of the second
+//! (own | more) * (ids - start)           ShiftedOwn, then Local
+//! ```
+//!
 //! Only the last one is a value of the system, and only if every number is right: a rank whose rows end at 64 and that takes tokens up to 65
 //! would add a row twice.
 
@@ -43,6 +52,10 @@ enum Stage {
     Side { range: Range<i64>, inside: bool, row: bool },
     /// `ids - n`
     Shifted(i64),
+    /// `by` for those in the range, and 0 for all others.
+    Start { range: Range<i64>, by: i64 },
+    /// `ids - by` for those in the range, and `ids` for all others.
+    ShiftedOwn { range: Range<i64>, by: i64 },
     /// `ids - range.start`, and some row for those that are not in the range.
     Local(Range<i64>),
     /// Their rows, which are wrong for those that are not in the range.
@@ -93,6 +106,9 @@ impl Computer<'_> {
         if let Some(own) = self.rows_of_this_rank() {
             return Some(own);
         }
+        if let Some(start) = self.start_of_own(out) {
+            return Some(start);
+        }
         let x = call.arg("self").tensor()?;
         let other = call.arg("other").whole();
         let after = || other?.checked_add(1);
@@ -115,14 +131,16 @@ impl Computer<'_> {
         of.stage = match (op, of.stage) {
             ("bitwise_or" | "logical_or" | "bitwise_and" | "logical_and", stage) if x.dtype == "bool" => {
                 let more = rows("other")?;
-                let inside = op.ends_with("and");
-                let range = match (stage, more.stage) {
-                    (Stage::Below(end), Stage::From(start)) | (Stage::From(start), Stage::Below(end)) if inside => start..end,
-                    (Stage::Below(start), Stage::From(end)) | (Stage::From(end), Stage::Below(start)) if !inside => start..end,
+                let and = op.ends_with("and");
+                let side = match (stage, more.stage) {
+                    (Stage::Below(end), Stage::From(start)) | (Stage::From(start), Stage::Below(end)) if and => Stage::Side { range: start..end, inside: true, row: false },
+                    (Stage::Below(start), Stage::From(end)) | (Stage::From(end), Stage::Below(start)) if !and => Stage::Side { range: start..end, inside: false, row: false },
+                    // `own | none`, and `~own & ~none`
+                    (side, Stage::Side { range, inside, row: false }) | (Stage::Side { range, inside, row: false }, side) if range.is_empty() && inside != and && matches!(side, Stage::Side { inside, row: false, .. } if inside != and) => side,
                     _ => return None,
                 };
                 both(&mut of.ids, &more.ids)?;
-                Stage::Side { range, inside, row: false }
+                side
             }
             ("bitwise_not" | "logical_not", stage) if x.dtype == "bool" => match stage {
                 Stage::Below(n) => Stage::From(n),
@@ -140,6 +158,38 @@ impl Computer<'_> {
             _ => return None,
         };
         Some(of)
+    }
+
+    /// The start of this rank's rows for its own tokens only, and the numbers without it.
+    fn start_of_own(&self, out: &Tensor) -> Option<Rows> {
+        let rows = |a: &str| if let Some(Step::Rows(r)) = (self.step)(self.call.arg(a).tensor()?) { Some(r) } else { None };
+        let op = self.op().trim_end_matches('_');
+        // a small type has no place for the number of a row
+        if !matches!(elem(&out.dtype), "i32" | "i64") || matches!(op, "add" | "sub") && *self.call.arg("alpha") != Arg::Number(1.0) {
+            return None;
+        }
+        match op {
+            "mul" => {
+                let Rows { ids, stage: Stage::Side { range, inside: true, row: false } } = rows("self")? else { return None };
+                let by = self.call.arg("other").whole()?;
+                Some(Rows { ids, stage: Stage::Start { range, by } })
+            }
+            "add" => {
+                let (Rows { mut ids, stage: a @ Stage::Start { .. } }, Rows { ids: more, stage: b @ Stage::Start { .. } }) = (rows("self")?, rows("other")?) else { return None };
+                both(&mut ids, &more)?;
+                let nothing = |s: &Stage| matches!(s, Stage::Start { range, .. } if range.is_empty());
+                let stage = if nothing(&b) { a } else if nothing(&a) { b } else { return None };
+                Some(Rows { ids, stage })
+            }
+            "sub" => {
+                let Rows { ids: more, stage: Stage::Start { range, by } } = rows("other")? else { return None };
+                let mut ids = self.known(self.call.arg("self").tensor()?).ok()?;
+                ids.retain(|p| p.sums.is_empty());
+                both(&mut ids, &more)?;
+                Some(Rows { ids, stage: Stage::ShiftedOwn { range, by } })
+            }
+            _ => None,
+        }
     }
 
     /// `ids - start` for the tokens whose rows are on this rank, and the number of some row that is there for the others.
@@ -168,10 +218,14 @@ impl Computer<'_> {
             }
             _ => return None,
         };
-        let ((mut ids, start), value) = (shifted(x)?, Arg::Number(value).whole()?);
+        let (shifted_for, (mut ids, start)) = match (self.step)(x) {
+            Some(Step::Rows(Rows { ids, stage: Stage::ShiftedOwn { range, by } })) => (Some(range), (ids, by)),
+            _ => (None, shifted(x)?),
+        };
+        let value = Arg::Number(value).whole()?;
         let range = self.side(&mut ids, mask, inside, false)?;
         // the row has to be there
-        (range.start == start && value >= 0 && range.end.checked_sub(start)? > value).then_some(Rows { ids, stage: Stage::Local(range) })
+        (shifted_for.is_none_or(|own| own == range) && range.start == start && value >= 0 && range.end.checked_sub(start)? > value).then_some(Rows { ids, stage: Stage::Local(range) })
     }
 
     /// `f(table[ids])` is `f(table)[ids]` for everything that computes cell by cell. So the system can have the first or the second.
@@ -346,6 +400,10 @@ begin 0 c10d::allreduce_(tensors=[%9]) group 0 [0,1] reduce sum @ f.py:6\nwaited
     const ZEROED: &str = "unsqueeze(self=%14, dim=1) -> %8:bool[4,1]&14; masked_fill(self=%7, mask=%8, value=0) -> %9:float32[4,4]&9";
     const KEPT: &str = "unsqueeze(self=%4, dim=1) -> %8:bool[4,1]&4; mul(self=%7, other=%8) -> %9:float32[4,4]&9";
 
+    /// Tokens after those of the table, of which there are none, and the numbers of its own rows with a start that the others do not lose.
+    const NONE: &str = "ge(self=%0, other=8) -> %18:bool[4]&18; lt(self=%0, other=8) -> %19:bool[4]&19; bitwise_and(self=%18, other=%19) -> %20:bool[4]&20";
+    const OFFSET: &str = "mul(self=%4, other=LO) -> %21:int64[4]&21; mul(self=%20, other=7) -> %22:int64[4]&22; add(self=%21, other=%22, alpha=1) -> %23:int64[4]&23; bitwise_or(self=%4, other=%20) -> %24:bool[4]&24; sub(self=%0, other=%23, alpha=1) -> %25:int64[4]&25; mul(self=%24, other=%25) -> %6:int64[4]&6";
+
     /// `to` for `from` is only on rank 1, whose rows are 4 to 8.
     #[test_case(&[OWN, NOT, FILLED, LOOKED, ZEROED], "", "" => "matches"; "not its own, filled twice")]
     #[test_case(&[OWN, NOT, TIMES, LOOKED, ZEROED], "", "" => "matches"; "times the mask, then filled")]
@@ -379,6 +437,24 @@ begin 0 c10d::allreduce_(tensors=[%9]) group 0 [0,1] reduce sum @ f.py:6\nwaited
     #[test_case(&[OWN, CLAMP, LOOKED, KEPT], "clamp(self=%5", "clamp(self=%0" => "different"; "clamped without the start")]
     #[test_case(&[OWN, CLAMP, LOOKED, KEPT], "lt(self=%0, other=8)", "lt(self=%0, other=7)" => "different"; "clamped, and without the last one")]
     #[test_case(&[OWN, CLAMP, LOOKED, KEPT], "&1 at [4,0]", "&1 at [0,0]" => "different"; "the rows of the other rank")]
+    #[test_case(&[OWN, NONE, OFFSET, LOOKED, KEPT], "", "" => "matches"; "the start for its own tokens only")]
+    #[test_case(&[OWN, NONE, OFFSET, LOOKED, KEPT], "sub(self=%0, other=%23, alpha=1)", "sub(self=%0, other=%21, alpha=1)" => "matches"; "without the start of the tokens that nobody has")]
+    #[test_case(&[OWN, NONE, OFFSET, LOOKED, KEPT], "add(self=%21, other=%22", "add(self=%22, other=%21" => "matches"; "the starts the other way round")]
+    #[test_case(&[OWN, NONE, OFFSET, LOOKED, KEPT], "bitwise_or(self=%4, other=%20)", "bitwise_or(self=%20, other=%4)" => "matches"; "nobody's tokens first")]
+    #[test_case(&[OWN, NONE, OFFSET, LOOKED, KEPT], "mul(self=%24, other=%25)", "mul(self=%4, other=%25)" => "matches"; "without the mask of nobody's tokens")]
+    #[test_case(&[OWN, NONE, OFFSET, LOOKED, KEPT], "ge(self=%0, other=8) -> %18", "ge(self=%0, other=7) -> %18" => "unclear"; "a second start for one of its tokens, which is before the first row")]
+    #[test_case(&[OWN, NONE, OFFSET, LOOKED, KEPT], "lt(self=%0, other=8) -> %19", "lt(self=%0, other=9) -> %19" => "looks equal"; "a token after the table, which no numbers have")]
+    #[test_case(&[OWN, NONE, OFFSET, LOOKED, KEPT], "bitwise_or(self=%4, other=%20)", "bitwise_and(self=%4, other=%20)" => "different"; "no tokens")]
+    #[test_case(&[OWN, NONE, OFFSET, LOOKED, KEPT], "mul(self=%4, other=4)", "mul(self=%4, other=3)" => "different"; "another start for its own tokens")]
+    #[test_case(&[OWN, NONE, OFFSET, LOOKED, KEPT], "mul(self=%4, other=4)", "mul(self=%2, other=4)" => "looks equal"; "the start for all tokens from the first on")]
+    #[test_case(&[OWN, NONE, OFFSET, LOOKED, KEPT], "add(self=%21, other=%22, alpha=1)", "add(self=%21, other=%22, alpha=2)" => "looks equal"; "twice nothing")]
+    #[test_case(&[OWN, NONE, OFFSET, LOOKED, KEPT], "add(self=%21, other=%22", "add(self=%21, other=%21" => "unclear"; "the start twice, which is before the first row")]
+    #[test_case(&[OWN, NONE, OFFSET, LOOKED, KEPT], "sub(self=%0, other=%23, alpha=1)", "sub(self=%0, other=%23, alpha=2)" => "unclear"; "the start taken off twice")]
+    #[test_case(&[OWN, NONE, OFFSET, LOOKED, KEPT], "sub(self=%0", "sub(self=%10" => "unclear"; "the start for its own taken off other tokens")]
+    #[test_case(&[OWN, NONE, OFFSET, LOOKED, KEPT], "lt(self=%0, other=8) -> %3", "lt(self=%0, other=7) -> %3" => "different"; "the start for its own, without the last one")]
+    #[test_case(&[OWN, NONE, OFFSET, LOOKED, KEPT], "mul(self=%4, other=4)", "lt(self=%0, other=7) -> %26:bool[4]&26; bitwise_and(self=%2, other=%26) -> %27:bool[4]&27; mul(self=%27, other=4)" => "unclear"; "no start for its last token")]
+    #[test_case(&[OWN, NOT, NONE, OFFSET, LOOKED, KEPT], "mul(self=%4, other=4)", "mul(self=%14, other=4)" => "unclear"; "the start for the tokens of the others")]
+    #[test_case(&[OWN, NONE, OFFSET, LOOKED, KEPT], "mul(self=%4, other=4) -> %21:int64", "_to_copy(self=%4, dtype=?dtype) -> %26:int8[4]&26; mul(self=%26, other=4) -> %21:int8" => "looks equal"; "the start in a type that has no place for most rows")]
     fn own_rows(run: &[&str], from: &str, to: &str) -> &'static str {
         let logs = [0, 1].map(|r| {
             let run = format!("input ids %0:int64[4]&0; input t %1:float32[4,4]&1 at [LO,0]; input u %10:int64[4]&10; {}", run.join("; ")).replace("LO", &(4 * r).to_string()).replace("HI", &(4 * r + 4).to_string());
