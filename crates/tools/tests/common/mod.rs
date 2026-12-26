@@ -2,7 +2,7 @@
 
 #![allow(dead_code, reason = "not every test file uses everything")]
 
-use moonlet::{dtype::Precision, Size, SystemFile};
+use moonlet::{dtype::Precision, SystemFile};
 use moonlet_runtime::{assemble, npy, Device, Format, Ready, Reason, Tensor, Transport, Watch};
 use moonlet_split::{DeviceProgram, DeviceList};
 use moonlet_tcp::{Host, Run, Tcp};
@@ -215,8 +215,7 @@ pub fn inputs(dir: &Path, text: &str, seed: u64) -> (PathBuf, Vec<(String, Tenso
                 // several lines can each read one entry of an input
                 continue;
             }
-            let size = |s: &Size| if let Size::Exact(n) = s { *n } else { panic!("no size") };
-            let shape: Vec<_> = ty.axes.iter().map(|a| size(&a.size)).collect();
+            let shape: Vec<_> = ty.axes.iter().map(|a| a.size.actual().expect("a size")).collect();
             let format = Format::standard(ty.elem.dtype.name());
             let whole = ty.elem.dtype.precision() == Precision::Integer;
             let mut cell = || if whole { (random.number() * 128.0).floor() } else { random.number() };

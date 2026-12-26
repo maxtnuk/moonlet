@@ -9,6 +9,7 @@ use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, MutexGuard};
+use test_case::test_case;
 
 /// One test at a time, because of the processes of a run.
 fn alone() -> MutexGuard<'static, ()> {
@@ -566,12 +567,13 @@ fn executables_of_another_system_or_device_are_refused() {
 }
 
 /// An executable takes an input with the padding of a result before, as the interpreter does, and no other padding.
-#[test]
-fn an_input_with_padding() {
+#[test_case("two", "  chip:ld1: load c ← ext → c : {a:3, b:2} f64 ^\n  chip:pd1: pad c axis=a 3→4 → c.pd : {a:3▹4/chip, b:2} f64  after(chip:ld1)\n  chip:e1: add c.pd[a/chip, b], c.pd[a/chip, b] → c.new : {a:3▹4/chip, b:2} f64  after(chip:pd1)\n"; "in a line of its own")]
+#[test_case("one", "  chip:ld1: load c ← ext → c : {a:3▹4/chip, b:2} f64\n  chip:e1: add c[a/chip, b], c[a/chip, b] → c.new : {a:3▹4/chip, b:2} f64  after(chip:ld1)\n"; "in the load")]
+fn an_input_with_padding(name: &str, lines: &str) {
     let _g = alone();
-    let dir = folder("build-padded");
+    let dir = folder(&format!("build-padded-{name}"));
     let top = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n";
-    let text = format!("{top}  chip:ld1: load c ← ext → c : {{a:3, b:2}} f64 ^\n  chip:pd1: pad c axis=a 3→4 → c.pd : {{a:3▹4/chip, b:2}} f64  after(chip:ld1)\n  chip:e1: add c.pd[a/chip, b], c.pd[a/chip, b] → c.new : {{a:3▹4/chip, b:2}} f64  after(chip:pd1)\n  return c.new\n");
+    let text = format!("{top}{lines}  return c.new\n");
     let (parts, built) = (split(&dir, &text), s(&dir.join("built")).to_string());
     let (code, _, err) = moonlet(&["build", s(&parts), "-o", &built]);
     assert_eq!((code, err.as_str()), (0, ""));

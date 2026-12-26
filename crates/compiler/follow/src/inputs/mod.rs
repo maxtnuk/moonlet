@@ -25,7 +25,7 @@ pub struct Input {
     pub whole: Type,
     /// The axes of `whole` that `ty` does not have, by their numbers, and the entry. See [`moonlet::at_entry`].
     pub entry: Vec<(usize, usize)>,
-    /// The type in the system: of the `load`, or of the `pad` after it if the rank has a piece with padding.
+    /// The type in the system: of the whole input, or with padding if the rank has a piece of that.
     pub ty: Type,
     /// The cells that this rank should have, along each axis of the type: those of its piece, or all if it read the whole input. Those after its end are padding, which has to be 0.
     pub block: Vec<Range<usize>>,

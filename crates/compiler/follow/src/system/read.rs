@@ -1,6 +1,6 @@
 //! How a [`Program`] is made from the text of a system.
 
-use moonlet::{Instr, InstrRef, Loaded, System, Type, ValueName};
+use moonlet::{Axis, Instr, InstrRef, Loaded, Placement, System, Type, Value, ValueName};
 use moonlet::dtype::Precision;
 use moonlet::ops::{Instructions, Kind};
 use moonlet_same::{Id, Whole};
@@ -28,6 +28,30 @@ impl Error {
     fn unsupported(at: impl ToString, what: impl ToString) -> Error {
         Error::Unsupported { at: at.to_string(), what: what.to_string() }
     }
+}
+
+/// The same line as if every device had loaded the axes with padding whole, and a `pad` had taken the piece later. `None` without padding.
+///
+/// A right run can also load all of an input and take its piece itself, so what is said about both forms is asked:
+///
+/// ```text
+/// load x ← ext → x : {t:3▹4/chip, h:2} f32   as it is
+/// load x ← ext → x : {t:3, h:2} f32 ^        what this gives
+/// ```
+fn before_padding(i: &Instr) -> Option<Instr> {
+    let Type { axes, placement, owner, .. } = &i.out.ty;
+    if !i.out.ty.is_padded() {
+        return None;
+    }
+    let own = |a: &Axis| if a.size.is_padded() { Axis { size: a.size.without_padding(), split: vec![], ..a.clone() } } else { a.clone() };
+    let whole: Vec<Axis> = axes.iter().map(own).collect();
+    let marked = if let Placement::Marks(all) = placement { &all[..] } else { &[] };
+    let owned = owner.iter().map(|c| &c.digit);
+    // every type names every level (N1)
+    let levels: Vec<_> = axes.iter().flat_map(|a| &a.split).chain(owned.clone()).chain(marked.iter().map(|m| &m.digit)).cloned().collect();
+    let elsewhere: Vec<_> = whole.iter().flat_map(|a| &a.split).chain(owned).cloned().collect();
+    let ty = Type { placement: Placement::of(&levels, &elsewhere, &[]), axes: whole, ..i.out.ty.clone() };
+    Some(Instr { out: Value { name: i.out.name.clone(), ty }, ..i.clone() })
 }
 
 impl Program {
@@ -108,7 +132,7 @@ impl Program {
     fn exchange(&self, i: &Instr, line: InstrRef, moves: Moves, programs: &[(&DeviceProgram, Values)]) -> Result<Option<Exchange>, Error> {
         let reads = i.op.operands()[0].value.clone();
         let of = self.whole.value(&reads).expect("it was made");
-        let ty = &self.names[&of].iter().find(|(v, _)| *v == reads).expect("a value is made before it is read").1;
+        let ty = &self.names[&of].iter().rfind(|(v, _)| *v == reads).expect("a value is made before it is read").1;
         if moves == Moves::Send && ty.is_partial() {
             return Err(Error::unsupported(&line, format!("send of a part of the sum {reads}")));
         }
@@ -175,15 +199,22 @@ impl Program {
             let i = &placed.instr;
             let line = InstrRef { section: None, binary: placed.binary.clone(), id: i.id.clone() };
             p.after.insert(line.clone(), i.after.clone());
+            let load = if matches!(i.op.kind(), Kind::Load { .. }) { before_padding(i) } else { None };
+            if let Some(whole) = &load {
+                p.note_names(whole, &line)?;
+                p.load(whole, &sources);
+            }
             p.note_names(i, &line)?;
-            if i.op.mnemonic() == "pad" {
+            if i.op.mnemonic() == "pad" || load.is_some() {
                 p.note_pad(i);
             }
             p.add_line(i);
             let moves = match (i.op.kind(), i.op.mnemonic()) {
                 (Kind::Load { .. }, _) => {
                     p.has_numbers |= i.out.ty.axes.is_empty();
-                    p.load(i, &sources);
+                    if load.is_none() {
+                        p.load(i, &sources);
+                    }
                     continue;
                 }
                 (Kind::Compute, _) | (_, "copy") => continue,

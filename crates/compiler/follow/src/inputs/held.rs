@@ -1,13 +1,12 @@
-//! Which piece of an input a rank has, if the system loads all of it and pads it next.
+//! Which piece of an input a rank has, if the size does not divide.
 //!
 //! ```text
-//! chip:ld1: load kc ← ext → kc : {ctx:5, h:3} f32 ^
-//! chip:pd1: pad kc axis=ctx 5→6 → kc.pd : {ctx:5▹6/chip, h:3} f32
+//! chip:ld1: load kc ← ext → kc : {ctx:5▹6/chip, h:3} f32
 //! ```
 //!
-//! A `load` cannot divide 5 rows by two devices, so the system has two lines for it. A program that keeps a cache from one step to the next has
-//! only the 3 rows of its own, of which the last one of the second rank is 0, or not there. A tensor of 3 × 3 cells is taken for `kc.pd` here, and on
-//! the second rank also one of 2 × 3.
+//! A program that keeps a cache from one step to the next has only the 3 rows of its own, of which the last one of the second rank is 0, or not
+//! there. A tensor of 3 × 3 cells is taken for this piece here, and on the second rank also one of 2 × 3. Another program loads all 5 rows and takes
+//! its own later, as a system does that has a `load` of 5 rows and a `pad` after it.
 
 use moonlet::Type;
 use moonlet_same::Id;
@@ -38,7 +37,7 @@ pub(crate) struct Share {
 }
 
 impl Program {
-    /// The type of the `load`, or of the `pad` that reads it if only that one fits. What does not fit is said of the `load`.
+    /// The whole type of an input, or the one with padding if only that fits. What does not fit is said of the whole one.
     pub(crate) fn held(&self, said: Said, id: Id, ty: &Type, device: usize) -> Result<Result<Held, Misfit>, Error> {
         let of = |ty: &Type, sizes: Vec<usize>| -> Result<Result<Held, Misfit>, Error> {
             let all: Vec<usize> = ty.axes.iter().map(|a| a.size.actual().expect("all sizes were looked at")).collect();

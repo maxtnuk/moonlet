@@ -331,7 +331,8 @@ mod tests {
     }
 
     #[test_case("  chip:ld1: load x ← ext → x : {t:3} f64 ^" => ""; "with nothing special")]
-    #[test_case("  chip:ld1: load x ← ext → x : {t:3▹4} f64 ^" => "LD2"; "with padding")]
+    #[test_case("  chip:ld1: load x ← ext → x : {t:3▹4} f64 ^" => "L3"; "with padding and not split")]
+    #[test_case("  chip:ld1: load x ← ext → x : {t:3▹4/chip} f64 ^node" => ""; "with padding")]
     #[test_case("  chip:ld1: load x ← ext → x : {t:4} f64 ^node +chip" => "LD2 RT4"; "as a partial sum")]
     #[test_case("  chip:ld1: load w ← ext → w : {t:4} f64 ^\n  chip:ld2: load x ← ext → x : {t:4} f64 ^  after(chip:ld1)" => "LD2"; "after another")]
     fn a_load(lines: &str) -> String {

@@ -4,7 +4,7 @@ use crate::one::{exit, named, Ended};
 use crate::parts::sized;
 use crate::{Bounds, Error, Options, OptionsError, Part, DEVICE, SOURCE};
 use moonlet::{BinaryName, InstrId, InstrRef, Layer, Name, Sizes, Type};
-use moonlet_runtime::{npy, whole_shape, CodecError, Format, Inputs, NpyError, PlaceError, Reason, Tensor, Transport};
+use moonlet_runtime::{whole_shape, Block, CodecError, Format, Inputs, Padded, PlaceError, Reason, Tensor, Transport};
 use moonlet_split::Fingerprint;
 use std::ops::Range;
 use std::path::Path;
@@ -27,9 +27,17 @@ pub struct Load {
     pub value: &'static str,
     /// An axis with an upper bound counts with that; its size is found with [`Bounds`].
     pub shape: &'static [usize],
-    /// See [`Inputs::shape`].
+    /// See [`Padded`].
     pub padded: Option<&'static [usize]>,
+    /// Whether the `load` itself has the padding, so that a device looks only at that of its piece, when it reads it.
+    pub in_pieces: bool,
     pub dtype: &'static str,
+}
+
+impl Load {
+    fn padded(&self, own: impl Fn(&[usize]) -> Block) -> Option<Padded> {
+        self.padded.map(|p| if self.in_pieces { Padded { shape: p.to_vec(), own: own(p) } } else { Padded::all(p.to_vec()) })
+    }
 }
 
 impl Program {
@@ -49,9 +57,10 @@ impl Program {
             }
             let sizes = bounds.sizes(&o.folders.inputs)?;
             let inputs = bounds.types().iter().map(|(v, ty)| Ok((*v, sizes.ty(ty)?))).collect::<Result<Vec<_>, Error>>()?;
-            let shape = |l: &Load| Ok((l.value, inputs.iter().find(|k| k.0 == l.value).map_or(Ok(l.shape.to_vec()), |(_, ty): &(_, Type)| whole_shape(ty))?));
+            let shape = |l: &Load| Ok((l.value, inputs.iter().find(|k| k.0 == l.value).map_or(Ok(l.shape.to_vec()), |(_, ty): &(_, Type)| whole_shape(&ty.without_padding()))?));
             let loads = self.loads.iter().map(shape).collect::<Result<Vec<_>, PlaceError>>().map_err(moonlet_runtime::Error::from)?;
-            Inputs::check(loads.iter().zip(self.loads).map(|((v, shape), l)| Inputs::shape(&o.folders.inputs, v, shape, l.padded, &Format::standard(l.dtype))))?;
+            let nothing = |shape: &[usize]| vec![0..0; shape.len()];
+            Inputs::check(loads.iter().zip(self.loads).map(|((v, shape), l)| Inputs::shape(&o.folders.inputs, v, shape, l.padded(nothing).as_ref(), &Format::standard(l.dtype))))?;
             let returns = self.returns.iter().map(|(value, dtype)| (value.to_string(), Format::standard(dtype))).collect();
             let part = Part { source: sized(source, &sizes), devices: self.devices, device, returns };
             part.run(&from, &o.folders, |net| {
@@ -78,11 +87,10 @@ impl Device<'_> {
         self.sizes.get(axis).unwrap_or_else(|| panic!("no size of the axis {axis}"))
     }
 
-    /// `shape` and `dtype` are those of the whole input.
-    pub fn load(&self, value: &str, shape: &[usize], block: &[Range<usize>], dtype: &str) -> Result<Tensor, NpyError> {
-        let format = Format::standard(dtype);
-        let padded = self.loads.iter().find(|l| l.value == value).and_then(|l| l.padded);
-        npy::read_block(&Inputs::file(self.inputs, value), &Inputs::shape(self.inputs, value, shape, padded, &format)?, block, &format)
+    /// `shape` and `dtype` are those of the whole input, without padding. The cells of `block` after its end are 0.
+    pub fn load(&self, value: &str, shape: &[usize], block: &[Range<usize>], dtype: &str) -> Result<Tensor, moonlet_runtime::Error> {
+        let padded = self.loads.iter().find(|l| l.value == value).and_then(|l| l.padded(|_| block.to_vec()));
+        Inputs::Folder(self.inputs).read(value, (shape, padded.as_ref()), &block.to_vec(), &Format::standard(dtype))
     }
 }
 

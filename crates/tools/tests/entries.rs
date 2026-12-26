@@ -144,6 +144,28 @@ fn a_padded_input(file: &[usize]) -> Option<String> {
     None
 }
 
+/// One line reads all of its entry, and another one only the piece of the device, with the padding in the `load`.
+#[test_case(&[2, 7] => true; "without padding")]
+#[test_case(&[2, 8] => false; "with padding, which the first line does not have")]
+fn an_input_that_is_read_whole_and_in_pieces(file: &[usize]) -> bool {
+    let dir = folder(&this_test());
+    let text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load w[layer:2=0, h] ← ext → w@0 : {h:7} f64 ^\n  chip:ld2: load w[layer:2=1, h] ← ext → w@1 : {h:7▹8/chip} f64\n  chip:e1: sum w@0[h] over=h → s : {} f64 ^  after(chip:ld1)\n  chip:e2: mul w@1[h/chip], s[] → y : {h:7▹8/chip} f64  after(chip:ld2, chip:e1)\n  return y\n";
+    let (parts, inputs) = (split(&dir, text), dir.join("in"));
+    std::fs::create_dir(&inputs).unwrap();
+    let (mut whole, w) = (Tensor::full(file.to_vec(), 0.0), numbers("w", &[2, 7]));
+    whole.put(&[0, 0], &w);
+    npy::write(&inputs.join("w.npy"), &whole, &Format::f64()).unwrap();
+    let (code, _, err) = moonlet(&["run", s(&parts), "--inputs", s(&inputs), "--results", s(&dir.join("out"))]);
+    if code != 0 {
+        assert!(err.contains("the program needs [2, 7]"), "{err}");
+        return false;
+    }
+    let y = npy::read(&dir.join("out/y.npy"), &[8], &Format::f64()).unwrap();
+    let sum: f64 = w.data()[..7].iter().sum();
+    let want: Vec<f64> = w.data()[7..].iter().map(|x| x * sum).chain([0.0]).collect();
+    near(y.data(), &want)
+}
+
 /// A loop whose rounds make pieces is not written out, and each round reads its own entry.
 #[test]
 fn a_loop_that_stays() {

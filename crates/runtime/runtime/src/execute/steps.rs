@@ -340,14 +340,14 @@ mod tests {
     }
 
     /// The result has padding, so it takes the place of what `pad` makes. After the first run nothing is loaded or padded, and nothing but it is kept.
-    #[test]
-    fn a_value_with_padding_goes_from_run_to_run() {
-        let padded = "  chip:ld1: load c ← ext → c : {a:3} f64 ^\n  chip:pd1: pad c axis=a 3→4 → c.pd : {a:3▹4/chip} f64  after(chip:ld1)\n  chip:e1: add c.pd[a/chip], c.pd[a/chip] → c.new : {a:3▹4/chip} f64  after(chip:pd1)\n  return c.new";
+    #[test_case("two", "  chip:ld1: load c ← ext → c : {a:3} f64 ^\n  chip:pd1: pad c axis=a 3→4 → c.pd : {a:3▹4/chip} f64  after(chip:ld1)\n  chip:e1: add c.pd[a/chip], c.pd[a/chip] → c.new : {a:3▹4/chip} f64  after(chip:pd1)\n  return c.new"; "in a line of its own")]
+    #[test_case("one", "  chip:ld1: load c ← ext → c : {a:3▹4/chip} f64\n  chip:e1: add c[a/chip], c[a/chip] → c.new : {a:3▹4/chip} f64  after(chip:ld1)\n  return c.new"; "in the load")]
+    fn a_value_with_padding_goes_from_run_to_run(name: &str, padded: &str) {
         let p = DeviceProgram::parse("t", &format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 2\n\nprogram\n{padded}\n")).unwrap();
         let (device, pair) = (Adder::default(), carry("c", "c.new"));
         assert_eq!(pair.place(&p).unwrap().unwrap().to_string(), "{a:3▹4/chip} f64");
         let mut steps = Steps::new(&p, 0, &device, std::slice::from_ref(&pair), &[]).unwrap();
-        let (first, later) = (inputs("padded-1", &[("c", &[1.0, 2.0, 3.0])]), inputs("padded-2", &[]));
+        let (first, later) = (inputs(&format!("padded-{name}-1"), &[("c", &[1.0, 2.0, 3.0])]), inputs(&format!("padded-{name}-2"), &[]));
         let found: Vec<Vec<f64>> = [&first, &later, &later].map(|folder| {
             assert!(steps.run(&Sizes::default(), Inputs::Folder(folder), &mut Alone::default()).unwrap().is_empty());
             steps.read("c").unwrap()[0].data().to_vec()

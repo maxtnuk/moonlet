@@ -83,7 +83,7 @@ impl Parts {
     }
 
     fn inputs(&self) -> BTreeMap<String, Type> {
-        self.devices.iter().flat_map(|d| d.program.loads()).map(|r| (r.input, r.ty)).collect()
+        self.devices.iter().flat_map(|d| d.program.loads()).map(|r| (r.input, r.ty.without_padding())).collect()
     }
 
     /// Of which some line reads single entries.
@@ -301,8 +301,10 @@ impl Running<'_> {
         }
         // a result that took the place of the input can have padding
         let place = self.carry.iter().filter(|c| c.input == input).flat_map(|c| self.parts.devices.iter().map(move |d| c.place(&d.program)));
-        let place = place.filter_map(|ty| ty.ok().flatten()).next().unwrap_or(&self.inputs[input]);
-        let x = self.whole(place, found)?;
+        let place = place.filter_map(|ty| ty.ok().flatten()).next().cloned();
+        // the `load` can have padding too
+        let loaded = || self.parts.devices.iter().flat_map(|d| d.program.loads()).find(|r| r.input == input).map(|r| r.ty);
+        let x = self.whole(&place.or_else(loaded).ok_or(Error::NothingReturned)?, found)?;
         Ok(x.part(&whole_shape(&self.inputs[input]).map_err(moonlet_runtime::Error::from)?.into_iter().map(|n| 0..n).collect::<Vec<_>>()).into_owned())
     }
 
@@ -321,7 +323,9 @@ impl Running<'_> {
                 let own = block(&program.machine, &r.ty, program.local(device).map_err(moonlet_runtime::Error::from)?).map_err(moonlet_runtime::Error::from)?;
                 let cells = at_entry(own, &r.entry);
                 let piece = Format::on(self.backend, &r.ty)?.decode(&bytes, &cells.iter().map(|c| c.len()).collect::<Vec<_>>())?;
-                x.put(&cells.iter().map(|c| c.start).collect::<Vec<_>>(), &piece);
+                let there: Vec<_> = cells.iter().zip(x.shape()).map(|(c, n)| c.start.min(*n)..c.end.min(*n)).collect();
+                let actual: Vec<_> = there.iter().map(|c| 0..c.len()).collect();
+                x.put(&there.iter().map(|c| c.start).collect::<Vec<_>>(), &piece.part(&actual));
             }
         }
         Ok(x)

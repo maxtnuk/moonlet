@@ -18,9 +18,8 @@ impl<'a> Checker<'a> {
             self.bad_with(i, Rule::LD1, detail, format!("write → {source}{also}"));
         }
         self.entries(i, file, got);
-        let padded = got.axes.iter().any(|a| a.size.is_padded());
-        if !got.partial.is_empty() || padded || !ins.after.is_empty() {
-            self.bad(i, Rule::LD2, format!("a load has no partial sum, padding or after: {}", ins.out.ty));
+        if !got.partial.is_empty() || !ins.after.is_empty() {
+            self.bad(i, Rule::LD2, format!("a load has no partial sum and no after: {}", ins.out.ty));
         }
     }
 
@@ -66,7 +65,7 @@ impl<'a> Checker<'a> {
             if matches!(source.layer, Some(Layer::Loop(_))) || file.is_empty() && *source != p.instr.out.name {
                 continue;
             }
-            let axes: Vec<_> = ty.axes.into_iter().map(|a| Axis { split: vec![], ..a }.to_string()).collect();
+            let axes: Vec<_> = ty.axes.into_iter().map(|a| Axis { split: vec![], size: a.size.without_padding(), ..a }.to_string()).collect();
             let shape = format!("{{{}}} {}", axes.join(", "), ty.elem);
             let (want, at) = inputs.entry(source).or_insert_with(|| (shape.clone(), self.at(i).to_string()));
             if *want != shape {
@@ -100,7 +99,11 @@ mod tests {
     #[test_case("w[layer:4=0, h] ← ext → w@0 : {h:4, d:3} f32 ^" => "LD4 the output must have the other axes of the file in their order, {h}, found {h:4, d:3} f32 ^"; "an axis too many")]
     #[test_case("w[layer:4=0, h, d] ← ext → w@0 : {d:3, h:4} f32 ^" => "LD4 the output must have the other axes of the file in their order, {h · d}, found {d:3, h:4} f32 ^"; "another order")]
     #[test_case("w[layer:4=l, h] ← ext → w@0 : {h:4} f32 ^" => "LP2 layer:4=l is the entry of a round of a loop l, but this line is not inside of one"; "no loop")]
-    #[test_case("w[layer:4=0, h] ← ext → w@0 : {h:4▹6} f32 ^" => "LD2 a load has no partial sum, padding or after: {h:4▹6} f32 ^"; "padding")]
+    #[test_case("w[layer:4=0, h] ← ext → w@0 : {h:4▹6} f32 ^" => "L3 h:4▹6 is not split, so it needs no padding"; "padding of an axis that is not split")]
+    #[test_case("w[layer:4=0, h] ← ext → w@0 : {h:3▹4/chip} f32 ^node" => ""; "padding")]
+    #[test_case("w[layer:4=0, h] ← ext → w@0 : {h:3▹8/chip} f32 ^node" => "L3 the padded size of h:3▹8/chip must be 4, the smallest multiple of 2 that fits"; "more padding than needed")]
+    #[test_case("w[layer:4=0, h] ← ext → w@0 : {h:..3▹×2/chip} f32 ^node" => ""; "padding up to a multiple")]
+    #[test_case("w[layer:4=0, h] ← ext → w@0 : {h:..3▹×4/chip} f32 ^node" => "L3 the padding of h:..3▹×4/chip must be to a multiple of 2, the number of its parts"; "a larger multiple than needed")]
     fn one_line(load: &str) -> String {
         wrong(&format!("  chip:ld1: load {load}"), load.split(" → ").nth(1).unwrap().split(' ').next().unwrap())
     }
@@ -110,6 +113,8 @@ mod tests {
     /// All lines that read an input say the same about its file.
     #[test_case(FIRST, "w[layer:4=1, h] ← ext → w@1 : {h:4/chip} f32 ^node" => ""; "divided in another way")]
     #[test_case(FIRST, "w ← ext → w : {layer:4, h:4} f32 ^" => ""; "one reads it whole")]
+    #[test_case("w[layer:4=0, h] ← ext → w@0 : {h:3} f32 ^", "w[layer:4=1, h] ← ext → w@1 : {h:3▹4/chip} f32 ^node" => ""; "one with padding")]
+    #[test_case("w[layer:4=0, h] ← ext → w@0 : {h:3} f32 ^", "w[layer:4=1, h] ← ext → w@1 : {h:4/chip} f32 ^node" => "N2 h has the size 4 here, but 3 in chip:ld1 (line 7); LD5 the whole input w must be as in chip:ld1, {layer:4, h:3} f32, found {layer:4, h:4} f32"; "the padded size is not that of the input")]
     #[test_case(FIRST, "v[layer:4=1, h] ← ext → v@1 : {h:4} f64 ^" => ""; "another input")]
     #[test_case(FIRST, "w[layer:5=1, h] ← ext → w@1 : {h:4} f32 ^" => "N2 layer has the size 5 here, but 4 in chip:ld1 (line 7); LD5 the whole input w must be as in chip:ld1, {layer:4, h:4} f32, found {layer:5, h:4} f32"; "another size")]
     #[test_case(FIRST, "w ← ext → w : {h:4, layer:4} f32 ^" => "LD5 the whole input w must be as in chip:ld1, {layer:4, h:4} f32, found {h:4, layer:4} f32"; "another order")]
