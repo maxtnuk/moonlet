@@ -29,7 +29,7 @@ impl Does {
     }
 }
 
-/// What does not change from run to run.
+/// What is known of a line, and does not change from run to run.
 pub struct Timed {
     pub id: String,
     pub op: &'static str,
@@ -39,7 +39,7 @@ pub struct Timed {
 }
 
 impl Lap {
-    /// How long, and for whom it waited last.
+    /// How long the device waited in this line, and for whom last.
     ///
     /// `began` are the times at which the devices that it needs came to the same instruction, by device. Until the last of them is
     /// there, the device waits; what is left of its time counts as moving data. A sender does not need the receiver if the message
@@ -61,7 +61,7 @@ impl Lap {
 
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub struct Together {
-    /// Over one link or several, waiting included.
+    /// How long the device communicated, over one link or several, waiting included.
     pub talks: u64,
     /// Of [`Self::talks`], how long it also computed or read files.
     pub hidden: u64,
@@ -70,7 +70,7 @@ pub struct Together {
 }
 
 impl Together {
-    /// Both are those of one device.
+    /// `lines` and `laps` are those of one device.
     ///
     /// ```text
     /// time  0         10        20
@@ -95,7 +95,7 @@ impl Together {
     }
 }
 
-/// In nanoseconds.
+/// How the times of all runs are spread, in nanoseconds.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Spread {
     pub median: f64,
@@ -140,7 +140,7 @@ pub struct TimeRow<'a> {
 }
 
 impl Times {
-    /// On the device that wrote `self`.
+    /// The lines of the program on the device that wrote `self`.
     pub fn lines(&self, p: &DeviceProgram, device: usize) -> Result<Vec<Timed>, Error> {
         let files: Vec<_> = p.loads().into_iter().map(|r| r.step).collect();
         let values = p.values();
@@ -161,7 +161,7 @@ impl Times {
 }
 
 impl<'a> TimeRow<'a> {
-    /// Both per device.
+    /// `lines` and `times` have an entry for each device.
     pub fn all(lines: &'a [Vec<Timed>], times: &[Times]) -> Result<Vec<TimeRow<'a>>, Error> {
         let place: Vec<HashMap<&str, usize>> = lines.iter().map(|l| l.iter().enumerate().map(|(k, l)| (l.id.as_str(), k)).collect()).collect();
         let mut rows = vec![];

@@ -11,7 +11,7 @@ pub fn rounds(p: &Placed) -> Option<(&Rounds, &Body)> {
     if let Kind::Loop { rounds, .. } = p.instr.op.kind() { Some((rounds, p.instr.bodies.first()?)) } else { None }
 }
 
-/// `None` if it is only one.
+/// How many rounds run at once. `None` if it is only one.
 pub fn at_once(rounds: &Rounds) -> Option<String> {
     (rounds.ahead > 0).then(|| format!("up to {} rounds at once", rounds.ahead + 1))
 }
@@ -19,14 +19,14 @@ pub fn at_once(rounds: &Rounds) -> Option<String> {
 pub struct Device<'a> {
     pub line: &'a DeviceLine,
     pub program: &'a DeviceProgram,
-    /// Its number within a program with a name.
+    /// The number of the device within a program with a name.
     pub local: usize,
     values: Values<'a>,
 }
 
 /// One round, on one device.
 pub struct Inside<'r, 'a> {
-    /// In the first round.
+    /// The machine in the first round.
     pub machine: &'r Machine,
     pub values: &'r Values<'a>,
 }
@@ -70,7 +70,7 @@ impl<'a> Inside<'_, 'a> {
         Ok(Row { placed: p, op: i.op.mnemonic(), values, makes, gives, holds, group, cuts })
     }
 
-    /// For an upper bound, the most that there can be.
+    /// How many cells of an axis the device has. For an upper bound, the most that there can be.
     fn cells(&self, ty: &Type, a: &Axis, split: &[Digit]) -> Result<u64, Error> {
         let most = a.size.most().ok_or_else(|| Error::NoSize { ty: ty.clone().into() })?;
         Ok(most.div_ceil(self.machine.pieces(split)?) as u64)
@@ -116,12 +116,12 @@ pub struct Has<'a> {
 }
 
 impl Row<'_> {
-    /// One device sends to the others, and nobody else.
+    /// Whether one device sends to the others, and nobody else sends.
     pub fn message(&self) -> bool {
         matches!(self.placed.instr.op.kind(), Kind::Send { .. } | Kind::Move { .. })
     }
 
-    /// `None` for the usual order, from left to right, and if there are too few devices for another one.
+    /// The order of a sum. `None` for the usual one, from left to right, and if there are too few devices for another one.
     pub fn order(&self) -> Option<String> {
         let order = self.placed.instr.op.reduce_order()?;
         (self.group.as_ref()?.len() > 2 && !order.is_up()).then(|| format!("order={order}"))
@@ -171,13 +171,13 @@ impl<'a> Device<'a> {
         Some(then(&Inside { machine: &machine, values: &values.inside(&p.instr, &carried) }))
     }
 
-    /// All devices of the loop do it (LP5).
+    /// The row of a line in a loop. All devices of the loop do the line (LP5).
     pub fn inner<'b>(&self, p: &'b Placed, round: &Inside<'_, 'b>) -> Result<Row<'b>, Error> {
         let group = self.program.group_with(&p.instr, self.line.device, round.values)?;
         round.row(p, &p.instr.reads(), true, group)
     }
 
-    /// Also the lines of rounds. `then` gets how often the device does the line.
+    /// Calls `then` for every line, also those in loops, with how often the device does it.
     pub fn every(&self, mut then: impl FnMut(&Row, usize)) -> Result<(), Error> {
         for s in &self.program.steps {
             then(&self.row(s)?, 1);
@@ -197,7 +197,7 @@ impl<'a> Device<'a> {
         }).unwrap_or(Ok(()))
     }
 
-    /// As in `ffn 4..7 of 16`. Not the cells of a round, which are other ones in the next.
+    /// The cells that the device has, as in `ffn 4..7 of 16`. Not the cells of a round, which are other ones in the next.
     pub fn cells(&self) -> Result<Vec<String>, Error> {
         let m = &self.program.machine;
         let mut all: Vec<Axis> = vec![];
@@ -249,7 +249,7 @@ fn axis(a: &Axis, here: u64) -> String {
     if here == whole { format!("{}:{here}", a.name) } else { format!("{}:{here}({whole})", a.name) }
 }
 
-/// As the IR writes it.
+/// The whole size as the IR writes it.
 fn whole(s: Size) -> String {
     match s {
         Size::Unknown => "?".to_string(),

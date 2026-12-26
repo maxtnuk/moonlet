@@ -20,9 +20,9 @@ mod show;
 
 trait Command: Sync {
     fn name(&self) -> &'static str;
-    /// One line.
+    /// What the command does, in one line.
     fn about(&self) -> &'static str;
-    /// Without `moonlet` and the name.
+    /// The ways to call it, without `moonlet` and the name.
     fn usage(&self) -> &'static [&'static str];
     fn options(&self) -> &'static [Opt] {
         &[]
@@ -35,7 +35,7 @@ trait Command: Sync {
     fn run(&self, args: &Args) -> Result<bool, Error>;
 }
 
-/// What most people need, and what only another runtime does.
+/// First the commands that most people need, then those that only another runtime needs.
 const GROUPS: [(&str, &[&dyn Command]); 2] = [
     ("", &[&compile::Compile, &check::Check, &show::Show, &same::Same, &follow::Follow, &run::Run]),
     ("to take a plan to another runtime:", &[&folder::Split, &folder::Build]),
@@ -45,7 +45,7 @@ fn all() -> impl Iterator<Item = &'static dyn Command> {
     GROUPS.into_iter().flat_map(|(_, commands)| commands.iter().copied())
 }
 
-/// With what does the same now.
+/// Commands and options that there were once: the name, the option, and what does the same now.
 const GONE: [(&str, Option<&str>, &str); 7] = [
     ("why", None, "moonlet show <plan> <instruction>"),
     ("topo", None, "moonlet show <topology>, or moonlet check"),
@@ -125,7 +125,7 @@ fn table<'a>(s: &mut String, rows: impl Iterator<Item = (String, &'a str)>) {
     });
 }
 
-/// If not, nobody can say what it computes, and that is printed.
+/// Whether the system has no violations. If it has some, nobody can say what it computes, and that is printed.
 fn sound(file: &str, system: &System) -> Result<bool, Error> {
     let broken = system.verify()?.violations;
     if let Some(first) = broken.first() {

@@ -21,7 +21,7 @@ struct Post {
 pub struct Wires(Arc<Post>);
 
 impl Wires {
-    /// Every device waits this long at the end of every line of communication, for so many bytes that it gave to it.
+    /// `late` says how long a device waits at the end of a line of communication, from the line and the number of bytes that the device gave to it.
     pub fn late(late: impl Fn(&Call, usize) -> Duration + Send + Sync + 'static) -> Wires {
         Wires(Arc::new(Post { ways: Mutex::default(), changed: Condvar::new(), stopped: Mutex::default(), late: Box::new(late) }))
     }
@@ -39,7 +39,7 @@ pub struct Wire {
     halted: Arc<AtomicBool>,
 }
 
-/// Without delay, for the messages that make up one collective.
+/// Sends without delay, for the messages that make up one collective: only the whole line is late.
 struct Bare<'w>(&'w mut Wire);
 
 impl Wire {

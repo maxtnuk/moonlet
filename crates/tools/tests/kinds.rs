@@ -10,7 +10,7 @@ const MODEL: &str = "# a product\ndim tok:8, h:4, o:6\n\nf(x : {tok, h}, w : {h,
 const TOPOLOGY: &str = "level chip device\nlevel node = chip × 2  nvswitch bw=900\n";
 const PLACEMENT: &str = "place f on G:\n  chip: tok\n";
 
-/// The folder also has a system made of them, and its programs in `parts`.
+/// A folder with a model, a topology, a placement, the system made of them, and its programs in `parts`.
 fn files(name: &str) -> PathBuf {
     let dir = folder(name);
     let put = |file: &str, text: &str| std::fs::write(dir.join(file), text).unwrap();
@@ -66,7 +66,7 @@ fn a_mistake_in_one_of_them(file: &str, old: &str, new: &str, asked: &str, says:
     assert!(code == 1 && out.is_empty() && err.contains(says.trim_start_matches("violation F1")), "{code} {out}{err}");
 }
 
-/// Nothing says which model it is for, but its own lines are checked all the same.
+/// Nothing says which model the placement is for, but its own lines are checked all the same.
 #[test_case("place f", "check needs a model and a topology too"; "nothing is wrong with it")]
 #[test_case("use f.logical.moonlet\nplace f", "delete this line"; "a line that has to go")]
 fn a_placement_alone(begins: &str, says: &str) {

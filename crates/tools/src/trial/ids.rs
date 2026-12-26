@@ -7,14 +7,14 @@ use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Ids {
-    /// Without padding.
+    /// The rows of the table, without padding.
     pub rows: usize,
     /// No number is there twice, because `update` writes the rows.
     pub once: bool,
 }
 
 impl Ids {
-    /// For every number between −1 and 1. If the rows must differ but there are more numbers than rows, they begin again.
+    /// A row for every number between −1 and 1. If the rows must differ but there are more numbers than rows, they begin again.
     /// Four times −1 with 3 rows are `0 0 0 0`, and `0 2 1 0` if the rows must differ.
     pub fn numbers(self, drawn: &[f64]) -> Vec<f64> {
         // the largest number below 1 can be rounded up to n
@@ -50,7 +50,7 @@ pub struct Origins<'a> {
 }
 
 enum ComesFrom<'a> {
-    /// Several if every round of a loop loads another one.
+    /// The names of the inputs. Several if every round of a loop loads another one.
     Inputs(Vec<String>),
     Value(Key<'a>),
 }
@@ -120,14 +120,14 @@ impl<'a> Origins<'a> {
         self.from.insert(here(&i.out.name), source);
     }
 
-    /// The value can be from outside of the loop that the line is in.
+    /// The key under which the value is known: it can be from outside of the loop that the line is in.
     fn find(&self, v: &Key<'a>) -> Key<'a> {
         let mut key = v.clone();
         while !self.types.contains_key(&key) && key.1.pop().is_some() {}
         key
     }
 
-    /// None if anything was computed from the inputs.
+    /// The inputs whose cells the value has. Empty if anything was computed from them.
     fn inputs(&self, v: &Key<'a>) -> &[String] {
         let mut key = self.find(v);
         // a longer way would be a circle

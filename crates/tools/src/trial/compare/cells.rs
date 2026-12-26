@@ -7,7 +7,7 @@ use moonlet::ops::Kind;
 use moonlet_device::Tensor;
 use moonlet_utils::json::{number, text};
 
-/// For `f64`, if nothing else is asked for. For other element types see [`Rounding::of`].
+/// The tolerance for `f64`, if nothing else is asked for. For other element types see [`Rounding::of`].
 ///
 /// Rounding in another order changes a sum of n products by about √n·ε of its size, at most n·ε, with ε = 1.1e-16. A mistake
 /// changes random inputs' results by about their own size. This is far from both.
@@ -43,7 +43,7 @@ impl Rounding {
         Rounding { tolerance: asked.unwrap_or(tolerance), unit: 0.5f64.powi(digits as i32), asked: asked.is_some() }
     }
 
-    /// For one of several results: whole numbers have to be equal, whatever type the others have.
+    /// The rounding for one of several results: whole numbers have to be equal, whatever type the others have.
     pub fn within(self, ty: &Type) -> Rounding {
         let whole = !self.asked && ty.elem.dtype.precision() == Precision::Integer;
         Rounding { tolerance: if whole { 0.0 } else { self.tolerance }, ..self }
@@ -168,7 +168,7 @@ pub struct Comparison {
     pub hidden: usize,
 }
 
-/// Only finite cells count. Of two in the middle, the lower one.
+/// The median of the sizes of the cells. Only finite cells count. Of two in the middle, the lower one.
 fn median(cells: &[f64]) -> f64 {
     let mut sizes: Vec<f64> = cells.iter().filter(|x| x.is_finite()).map(|x| x.abs()).collect();
     if sizes.is_empty() {

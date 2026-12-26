@@ -14,7 +14,7 @@ const PRODUCT: &str = "  core:ld1: load x ← ext → x : {t:8, h:32/core} f32
   return y
 ";
 
-/// The rounds make the rows.
+/// [`PRODUCT`] in rounds, of which each makes some of the rows.
 const ROWS: &str = "  core:ld1: load x ← ext → x : {t:8, h:32/core} f32
   core:ld2: load W ← ext → W : {h:32/core, o:4} f32
   core:lp1: loop i:4 → p : {t:8, o:4} f32 +core  after(core:ld1, core:ld2)
@@ -88,7 +88,7 @@ const PIECES_IN_LAYERS: &str = "  core:ld1: load x ← ext → x : {t:8} f32 ^
   return y
 ";
 
-/// The other way round: every round reads two inputs, and only the piece of the round.
+/// A loop over pieces around one over layers. Every round reads two inputs, and only the piece of the round.
 const LAYERS_IN_PIECES: &str = "  core:ld1: load x ← ext → x : {t:8} f32 ^
   core:lp1: loop i:4 → y : {t:8} f32 ^  after(core:ld1)
     core:e0: silu x[t/i] → s : {t:8/i} f32 ^
@@ -140,7 +140,7 @@ const FILES: &str = "  core:ld2: load W ← ext → W : {h:32/core, o:4} f32
   return y
 ";
 
-/// The last line. It must find no difference that rounding does not explain.
+/// The last line of `moonlet same`, which must find no difference that rounding does not explain.
 fn compared(name: &str, whole: &str, rounds: &str, inputs: &[&str]) -> String {
     let dir = folder(&format!("pieces-{}", name.replace(' ', "-")));
     let file = |name: &str, lines: &str| {

@@ -7,7 +7,7 @@ use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Entry {
-    /// Without the end that says what it is.
+    /// The name of the file without the end that says what it is.
     pub name: String,
     pub path: String,
 }
@@ -54,7 +54,7 @@ impl Pool {
         &self.0[part as usize]
     }
 
-    /// Only if the end of its name says that it is one of the three.
+    /// Adds the file, but only if the end of its name says that it is one of the three.
     pub fn add(&mut self, path: &str) {
         let file = path.rsplit('/').next().unwrap_or(path);
         if let Some((part, name)) = Part::of(file) {
@@ -72,7 +72,7 @@ impl Pool {
         Part::ALL.into_iter().filter(|p| self.of(*p).is_empty()).collect()
     }
 
-    /// Those that can be meant: only the one that was asked for, if there is a file with that name.
+    /// The files that can be meant: only the one that was asked for, if there is a file with that name.
     pub fn open(&self, wanted: Wanted) -> Pool {
         let mut open = self.clone();
         for part in Part::ALL {

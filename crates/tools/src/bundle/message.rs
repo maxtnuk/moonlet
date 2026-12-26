@@ -15,7 +15,7 @@ use std::path::Path;
 
 const NAMED: usize = 10;
 
-/// Together they can be compiled.
+/// An example of each file. Together they can be compiled.
 pub const EXAMPLES: [(&str, &str, &str); 3] = [
     ("A model says what is computed", "mlp.logical.moonlet", "mlp(x : {tok:8, hidden:16}, up : {hidden, ffn:32}, down : {ffn, hidden}):\n  h = silu(x *[hidden] up)\n  return h *[ffn] down\n"),
     ("A topology says which devices there are", "two-chips.topo.moonlet", "level chip device\nlevel node = chip × 2  nvswitch bw=900\n"),
@@ -48,7 +48,7 @@ fn listed(pool: &Pool, part: Part) -> String {
     pool.of(part).iter().map(|e| e.name.as_str()).collect::<Vec<_>>().join(", ")
 }
 
-/// For somebody who only wants to know what is in it.
+/// What is in a folder, for somebody who only wants to know that.
 pub fn shown(folder: &Folder, call: &Call) -> String {
     let missing = folder.pool.missing();
     let mut parts = if missing.is_empty() { vec![format!("{}:\n{}", folder.path, table(&folder.pool))] } else {
@@ -60,7 +60,7 @@ pub fn shown(folder: &Folder, call: &Call) -> String {
     parts.join("\n\n") + "\n"
 }
 
-/// Also which placement fits which topology.
+/// The files of a folder, and which placement fits which topology.
 fn table(pool: &Pool) -> String {
     let fits = pool.fits();
     let mut rows: Vec<Vec<String>> = [Part::Model, Part::Topology].map(|p| vec![p.word().to_string(), listed(pool, p)]).into_iter().filter(|r| !r[1].is_empty()).collect();
@@ -89,7 +89,7 @@ fn command(before: &str, call: &Call, way: &Way) -> String {
     format!("{before}\n  {}", call.with(way))
 }
 
-/// The first placement. If it fits a topology with its own name, that one is most likely meant.
+/// The files to take for an example: the first placement. If it fits a topology with its own name, that one is most likely meant.
 fn likely(fits: &[Picked]) -> Option<&Picked> {
     let first = fits.first()?;
     fits.iter().find(|f| f[2] == first[2] && f[1].name == f[2].name).or(Some(first))
@@ -171,7 +171,7 @@ fn ways_to_choose(call: &Call, folder: &Folder, wanted: Wanted, lacks: &[Lack]) 
     parts
 }
 
-/// All but the model that the command below it takes.
+/// The advice to move every model but the one that the command below it takes.
 fn a_folder_for_every_model(folder: &Folder, fits: &[Picked]) -> String {
     let models = folder.pool.of(Part::Model);
     let kept = likely(fits).map(|f| &f[0]).or(models.first());
@@ -272,7 +272,7 @@ pub fn mixed(call: &Call, why: &str, all: &Pool) -> String {
     [Some(start), first("For example:", call, &all.fits())].into_iter().flatten().collect::<Vec<_>>().join("\n\n")
 }
 
-/// Nothing has this name.
+/// What is said if there is no file or folder with this name.
 pub fn absent(call: &Call, path: &str, wanted: Wanted) -> String {
     let trimmed = path.trim_end_matches('/');
     let (folder, last) = (above(trimmed), trimmed.rsplit('/').next().unwrap_or(trimmed));
@@ -296,7 +296,7 @@ pub fn absent(call: &Call, path: &str, wanted: Wanted) -> String {
     parts.join("\n\n")
 }
 
-/// A folder of `split`.
+/// What is said if a folder of `split` was given, but files to compile are needed.
 pub fn compiled(call: &Call, path: &str) -> String {
     let shown = quoted(path);
     format!("{path} is a folder of split, with the programs of a plan that is compiled already\n\n{}\n\nWhat the programs do:\n  moonlet show {shown}", needed(call.command, None))

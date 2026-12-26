@@ -18,7 +18,7 @@ const WRITTEN: &str = ".written";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Target {
-    /// As in `was changed after compile`.
+    /// The name of the command, as in `was changed after compile`.
     command: &'static str,
     folder: String,
     name: String,
@@ -49,12 +49,12 @@ fn io_at(path: &str) -> impl Fn(io::Error) -> OutputError {
     move |error| OutputError::Io { path: path.to_string(), error }
 }
 
-/// Next to `name`, and never the right name of anything.
+/// A path for what is not finished yet: next to `name`, and never the right name of anything.
 fn unfinished(folder: &str, name: &str) -> String {
     inside(folder, &format!(".{name}.{}", std::process::id()))
 }
 
-/// Nobody ever sees a part of the file.
+/// Writes a new file and renames it, so that nobody ever sees a part of it.
 fn replace(folder: &str, file: &str, text: &str) -> Result<(), OutputError> {
     let (new, path) = (unfinished(folder, file), inside(folder, file));
     let done = fs::write(&new, text).and_then(|_| fs::rename(&new, &path));
@@ -64,7 +64,7 @@ fn replace(folder: &str, file: &str, text: &str) -> Result<(), OutputError> {
     })
 }
 
-/// That of a folder is of the names and the content of all that is in it.
+/// The fingerprint of a folder is of the names and the content of all that is in it.
 fn fingerprint(path: &Path) -> io::Result<Fingerprint> {
     if !path.is_dir() {
         return Ok(Fingerprint::of(fs::read(path)?));
@@ -76,13 +76,14 @@ fn fingerprint(path: &Path) -> io::Result<Fingerprint> {
 }
 
 impl Target {
-    /// With several topologies, the name has one of them too. The same name is not said twice.
+    /// Where a plan goes. With several topologies, its name has the topology too, but the same name is not said twice.
     pub fn plan(folder: &str, placement: &str, topology: Option<&str>) -> Target {
         let on = topology.filter(|t| *t != placement).map_or(String::new(), |t| format!(".{t}"));
         Target { command: "compile", folder: inside(folder, OUTPUT), name: format!("{placement}{on}.system.moonlet") }
     }
 
-    /// Next to the plan or the folder of `split`, if that is in `output` already.
+    /// Where a command writes what it makes from a plan: in `output` next to the plan or the folder of `split`, or in the same folder if that is
+    /// `output` already.
     ///
     /// ```text
     /// a/x.system.moonlet          → a/output/x.built
@@ -229,7 +230,7 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
-    /// It was stopped after the record and before the plan, or the plan cannot be put in its place.
+    /// The command was stopped after the record and before the plan, or the plan cannot be put in its place.
     #[test]
     fn nothing_is_left_half_done() {
         let dir = folder("half");

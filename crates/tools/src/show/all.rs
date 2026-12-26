@@ -9,7 +9,7 @@ use moonlet::ops::Kind;
 use moonlet::{counted, InstrRef, Name, Placed};
 use moonlet_split::DeviceProgram;
 
-/// More columns go below.
+/// The least width of a column. Columns that do not fit beside the others go below them.
 const COLUMN: usize = 30;
 const GROUPS: usize = 4;
 
@@ -62,7 +62,7 @@ impl Shown {
         Ok(out)
     }
 
-    /// For the devices with this program.
+    /// The column of the devices with this program.
     fn column(&self, program: &str) -> Result<DeviceColumn<'_>, Error> {
         let p = &self.programs.iter().find(|(n, _)| n.as_str() == program).expect("one of them").1;
         let devices = self.devices.iter().filter(|d| d.program.as_str() == program).map(|d| Device::new(d, p)).collect::<Result<Vec<_>, _>>()?;
@@ -116,7 +116,7 @@ impl Shown {
     }
 }
 
-/// As in `devices 0 1 (node:0)`, with the coordinates that all of them have.
+/// The head of a column, as in `devices 0 1 (node:0)`, with the coordinates that all of them have.
 fn head(p: &DeviceProgram, devices: &[Device]) -> String {
     let numbers: Vec<usize> = devices.iter().map(|d| d.line.device).collect();
     let shared = devices.iter().fold(devices[0].line.clone(), |mut a, d| {

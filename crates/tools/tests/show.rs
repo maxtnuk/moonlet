@@ -67,7 +67,7 @@ program
   return y
 ";
 
-/// Without the first line for all devices, which has the name of the file.
+/// What `moonlet show` prints. For all devices, the first line has the name of the file.
 fn shown(name: &str, text: &str, options: &[&str]) -> String {
     let file = folder(&format!("show-{name}")).join("x.system.moonlet");
     std::fs::write(&file, text).unwrap();
@@ -435,7 +435,7 @@ fn a_page_of_two_plans() {
     }
 }
 
-/// Also from the folder of split, which has the same programs.
+/// Every program with a name is a plan of the page, also from the folder of split, which has the same programs.
 #[test]
 fn a_page_of_named_programs() {
     let dir = folder("show-programs");

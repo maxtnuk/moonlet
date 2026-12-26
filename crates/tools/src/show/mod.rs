@@ -25,7 +25,7 @@ struct Shown {
     programs: BTreeMap<Name, DeviceProgram>,
 }
 
-/// For all devices together, or for one. At most `w` wide, if the names allow it. `file` is for errors and the title.
+/// What all devices do together, or one. At most `w` wide, if the names allow it. `file` is for errors and the title.
 pub fn run(file: &str, files: &Files, device: Option<usize>, w: usize) -> Result<String, Error> {
     let devices = DeviceList::parse(DEVICES, &files[DEVICES])?.devices;
     let mut programs = BTreeMap::new();
@@ -50,7 +50,7 @@ impl Shown {
     }
 }
 
-/// The key is the loops that a line is in and the line itself, the outermost first. That of a loop has all lines in it.
+/// At which steps the lines are done. The key is the loops that a line is in and the line itself, the outermost first. That of a loop has all lines in it.
 struct Moments(HashMap<Vec<InstrRef>, Vec<FilledLine>>);
 
 impl Moments {
@@ -65,12 +65,12 @@ impl Moments {
         Moments(all)
     }
 
-    /// For a loop, that of its lines.
+    /// The first step at which the line is done; for a loop, that of its lines.
     fn first(&self, path: &[InstrRef]) -> usize {
         self.0[path].iter().map(|l| l.first).min().expect("a loop has lines")
     }
 
-    /// In one round of a loop.
+    /// How many steps one round of a loop has.
     fn steps(&self, path: &[InstrRef]) -> usize {
         self.0[path][0].loops[path.len() - 1].steps
     }
@@ -107,7 +107,7 @@ fn moment(filled: &Filled, step: usize) -> Option<String> {
     Some(if rounds.is_empty() { line.id.id.to_string() } else { format!("{} in round {}", line.id.id, rounds.join(" and ")) })
 }
 
-/// As in `train  chip:1`, if the program has a name.
+/// `train chip:1`, or `chip:1` if the program has no name.
 fn name(d: &DeviceLine, p: &DeviceProgram) -> String {
     let program = p.section.iter().map(|n| n.to_string());
     program.chain(d.coords.iter().map(|c| c.to_string())).collect::<Vec<_>>().join(" ")

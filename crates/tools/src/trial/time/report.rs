@@ -32,7 +32,7 @@ struct Parts {
     values: (usize, String),
 }
 
-/// All in nanoseconds.
+/// What is printed below the tables, all in nanoseconds.
 struct Sums {
     watched: Spread,
     plain: Spread,

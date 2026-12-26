@@ -23,7 +23,7 @@ pub struct Way {
 }
 
 impl Call<'_> {
-    /// `file` is the plan that it writes instead.
+    /// The same command with `-o <file>`, so that it writes there.
     pub fn into(&self, file: &str) -> String {
         let mut words = vec!["moonlet", self.command];
         for w in self.args.words.iter().filter(|w| w.option.as_deref() != Some("-o")) {
@@ -68,7 +68,7 @@ impl Call<'_> {
     }
 }
 
-/// As a shell needs it.
+/// The word as a shell needs it, with quotes if it has to have them.
 pub fn quoted(word: &str) -> String {
     let plain = |c: char| c.is_alphanumeric() || "-_./:=,@%+".contains(c);
     if !word.is_empty() && word.chars().all(plain) { word.to_string() } else { format!("'{}'", word.replace('\'', "'\\''")) }

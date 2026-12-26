@@ -125,7 +125,7 @@ fn times(system: &str, a: &Args) -> Result<bool, Error> {
     Ok(or_print(done).is_some())
 }
 
-/// `moonlet same` and `moonlet run --times` start it with an option of their own, which says what else to write.
+/// What one device does. `moonlet same` and `moonlet run --times` start it with an option of their own, which says what else to write.
 fn device_run(p: &Parts, device: usize, from: &Others, folders: &Folders, a: &Args) -> Result<(), Error> {
     let (named, overlap) = (&a.named, a.has(OVERLAP));
     let program = || p.devices.get(device).map(|d| &d.program).ok_or(Error::NoDevice { devices: p.devices.len() });
@@ -149,8 +149,8 @@ fn device_run(p: &Parts, device: usize, from: &Others, folders: &Folders, a: &Ar
 
 pub type DevicePrograms = BTreeMap<Name, PathBuf>;
 
-/// The program for its kind in `others`, or else the executable in the folder `built`, or else this program, which computes while it
-/// communicates if `overlap` says so.
+/// Starts every device: as the program for its kind in `others`, or else the executable in the folder `built`, or else this program, which computes
+/// while it communicates if `overlap` says so.
 pub fn all(dir: &str, parts: &Parts, folders: &Folders, built: Option<&Path>, others: &DevicePrograms, overlap: bool) -> Result<(), Error> {
     parts.has_kinds(others.keys().map(Name::as_str))?;
     let start = |d: &Planned| match (others.get(&d.kind), built) {

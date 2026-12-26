@@ -351,7 +351,7 @@ fn written_by_hand() {
     assert_eq!(warnings[0], "x.system.moonlet: warning: this is not what x.place.moonlet makes: V has all of ffn, but the placement divides it over chip, in x.place.moonlet:2: chip: ffn");
 }
 
-/// A loop that carries a value and makes pieces is not read.
+/// A loop that carries a value and makes pieces cannot be compared with the model, and that is said.
 #[test]
 fn a_loop_that_cannot_be_compared() {
     let folder = folder(&this_test());

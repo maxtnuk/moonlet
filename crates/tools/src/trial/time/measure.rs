@@ -7,13 +7,13 @@ use moonlet_runtime::{Call, Format, Ready, Reason, Transport, Watch};
 use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-/// What comes after it is the folder for the times.
+/// The option of a device that measures. After it comes the folder for the times.
 pub const MEASURE: &str = "--measure";
-/// People give this one too.
+/// The option for the number of runs, which people can give too.
 pub const REPEAT: &str = "--repeat";
 const TITLE: &str = "moonlet times (provisional)";
 
-/// From the times of this process to nanoseconds since 1970, which mean the same in all processes of a computer.
+/// Turns the times of this process into nanoseconds since 1970, which mean the same in all processes of a computer.
 pub struct Clock {
     pub wall: u64,
     at: Instant,
@@ -36,7 +36,7 @@ impl Clock {
 }
 
 struct Laps {
-    /// For every line, and whether it made a value on this device. Lines need not end in the order in which they began.
+    /// When every line began and ended, and whether it made a value on this device. Lines need not end in the order in which they began.
     laps: Vec<(Instant, Instant, bool)>,
 }
 
@@ -99,7 +99,7 @@ pub fn measure(ready: &Ready, net: &mut dyn Transport, (device, devices): (usize
     Ok(results)
 }
 
-/// As [`Times::parse`] reads it.
+/// The file with the times, as [`Times::parse`] reads it.
 fn written(clock: &Clock, met: Instant, memory: [Option<u64>; 2], runs: &[Run]) -> String {
     let memory = memory.map(|m| m.map_or("-".to_string(), |b| b.to_string()));
     let mut out = format!("{TITLE}\nmet {}\nmemory {}\nread {}\n", clock.read(met), memory.join(" "), read_cost());
@@ -115,7 +115,7 @@ pub fn file(times: &Path, device: usize) -> PathBuf {
     times.join(format!("device{device}.txt"))
 }
 
-/// For one reading of the clock, in nanoseconds, rounded up.
+/// The time for one reading of the clock, in nanoseconds, rounded up.
 fn read_cost() -> u64 {
     let n = 1000;
     let start = Instant::now();
@@ -125,7 +125,7 @@ fn read_cost() -> u64 {
     (start.elapsed().as_nanos() as u64).div_ceil(n)
 }
 
-/// In bytes, now (`VmRSS:`) or at most until now (`VmHWM:`). `None` where the system does not say so like Linux.
+/// The memory of this process in bytes, now (`VmRSS:`) or at most until now (`VmHWM:`). `None` where the system does not say so like Linux.
 fn memory(field: &str) -> Option<u64> {
     let status = std::fs::read_to_string("/proc/self/status").ok()?;
     let kib: u64 = status.lines().find_map(|l| l.strip_prefix(field))?.trim().strip_suffix(" kB")?.parse().ok()?;
@@ -142,7 +142,7 @@ pub struct Lap {
 #[derive(Debug, Default)]
 pub struct Times {
     pub met: u64,
-    /// Before the first run, and at most.
+    /// The bytes of the process before the first run, and the most that it had.
     pub memory: [Option<u64>; 2],
     pub read: u64,
     pub plain: Vec<(u64, u64)>,

@@ -69,7 +69,7 @@ pub fn write(command: &'static str, a: &Args) -> Result<bool, Error> {
     finish(out, pages.and_then(|p| side_by_side(&p).map_err(|e| if e.names_plans() { e.into() } else { Error::file(&names)(e) })))
 }
 
-/// If the file has named programs. A mistake in it is told where plans are read.
+/// The file, if it has named programs. A mistake in it is told where plans are read.
 fn named(file: &str, kind: Kind) -> Result<Option<SystemFile>, Error> {
     let read = system_text(kind, file)?.ok().and_then(|text| SystemFile::parse(file, &text).ok());
     Ok(read.filter(|f| f.sections.iter().any(|s| s.head.is_some())))
@@ -121,7 +121,7 @@ fn finish(out: &str, page: Result<String, Error>) -> Result<bool, Error> {
     Ok(true)
 }
 
-/// An option that is there once is for all plans.
+/// How many plans are meant. An option that was given once is for all of them.
 fn several(a: &Args) -> Result<usize, Error> {
     match [TOPOLOGY, PLACEMENT].map(|o| a.all(o).len()) {
         [t, p] if t > 1 && p > 1 && t != p => usage(format!("{TOPOLOGY} is there {t} times and {PLACEMENT} {p} times: give one of them once, or both for every plan")),
@@ -150,7 +150,7 @@ fn plans<'a>(command: &'static str, a: &Args, given: impl ExactSizeIterator<Item
     Ok(Some(all))
 }
 
-/// They are compiled and not written.
+/// The plans of a folder, which are compiled and not written.
 fn compiled(command: &'static str, a: &Args, folder: &str) -> Result<Option<Vec<Shown>>, Error> {
     if a.given(FROM) {
         return usage(format!("{FROM} is for a plan, and {folder} is compiled"));

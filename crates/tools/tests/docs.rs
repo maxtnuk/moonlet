@@ -38,7 +38,7 @@ fn files(dir: &Path, ends: &[&str]) -> Vec<PathBuf> {
     all
 }
 
-/// Each with the folder in which its commands start.
+/// The documents, each with the folder in which its commands start.
 fn pages() -> Vec<(PathBuf, PathBuf)> {
     let root = root();
     let docs = files(&root.join("docs"), &[".md"]);
@@ -75,7 +75,7 @@ fn write(path: &Path, parts: Vec<Part>) {
     std::fs::write(path, text).unwrap();
 }
 
-/// Without what is different each time: numbers of processes, and times.
+/// The output without what is different each time: numbers of processes, and times.
 fn steady(script: &str, output: &str) -> String {
     let line = |l: &str| match l.split_once("one process each:") {
         Some((start, _)) => start.to_string(),
@@ -85,7 +85,7 @@ fn steady(script: &str, output: &str) -> String {
     output.lines().map(line).collect::<Vec<_>>().join("\n")
 }
 
-/// All in one shell, in a new folder that has the same files as `start`.
+/// Runs all scripts in one shell, in a new folder that has the same files as `start`.
 fn run(name: &str, start: &Path, scripts: &[&str]) -> Vec<String> {
     let dir = folder(name);
     let printed = run_in(&dir, start, scripts);
@@ -231,7 +231,7 @@ fn what_counts_as_a_word() {
     assert_eq!(words("# One two\n\nthree [four five](a/b.md#c d) - six\n```text\nno no\n```\n| no | no |\nseven"), 7);
 }
 
-/// Those in Rust, and those without a language.
+/// The code blocks in Rust, and those without a language.
 fn quotes(text: &str) -> Vec<&str> {
     text.split("```").skip(1).step_by(2).filter_map(|b| b.strip_prefix("rust\n").or(b.strip_prefix('\n'))).collect()
 }
@@ -249,7 +249,7 @@ fn quotes_are_in_the_examples() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// Without brackets, commas and backticks.
+/// The words of a line, without brackets, commas and backticks.
 fn terms(line: &str) -> Vec<&str> {
     line.split(|c: char| c.is_whitespace() || "(){}[],`".contains(c)).map(|w| w.trim_matches(':')).filter(|w| !w.is_empty()).collect()
 }
@@ -261,21 +261,22 @@ fn quoted(svg: &str) -> Vec<String> {
     quotes.map(|(_, t)| t.split('<').map(|p| p.split_once('>').map_or(p, |p| p.1)).collect::<String>().replace("&gt;", ">").replace("&lt;", "<").replace("&amp;", "&")).collect()
 }
 
-/// A line needs to have all words of a text. An axis can stand there without how it is divided: `ffn:16` for `ffn:16/chip`.
+/// The quotes of a picture that no line of `sources` has. A line needs to have all words of a quote. An axis can stand there without how it is
+/// divided: `ffn:16` for `ffn:16/chip`.
 fn not_there(svg: &str, sources: &str) -> Vec<String> {
     let lines: Vec<Vec<&str>> = sources.lines().map(terms).collect();
     quoted(svg).into_iter().filter(|q| !lines.iter().any(|l| terms(q).iter().all(|w| l.iter().any(|t| t == w || t.strip_prefix(w).is_some_and(|rest| rest.starts_with('/')))))).collect()
 }
 
-/// Two pictures for a light and a dark page may differ in nothing else.
+/// The picture without its colours. Those for a light and for a dark page may differ in nothing else.
 fn without_colours(svg: &str) -> String {
     let mut parts = svg.split('#');
     let first = parts.next().unwrap().to_string();
     parts.fold(first, |all, p| all + "#" + p.get(..6).filter(|c| c.bytes().all(|b| b.is_ascii_hexdigit())).map_or(p, |_| &p[6..]))
 }
 
-/// A picture says in its first comment which files its quotes are from. Of a placement, this is also the plan for the topology before it, and
-/// of a `plan.py` the plan that it makes. The lines of a Python file have their numbers.
+/// A picture says in its first comment which files its quotes are from. A placement stands also for its plan on the topology named before it, and
+/// a `plan.py` for the plan that it makes. The lines of a Python file have their numbers.
 #[test]
 fn pictures_show_what_the_plans_say() {
     let (root, mut wrong) = (root(), vec![]);
@@ -342,7 +343,7 @@ struct Shown {
     steps: bool,
     /// The text of a line, and from when to when it runs on some devices.
     lines: Vec<(String, Vec<(f64, f64)>)>,
-    /// The texts of those that compute.
+    /// The texts of the lines that compute.
     computes: Vec<String>,
 }
 
@@ -369,7 +370,7 @@ impl Shown {
         }
     }
 
-    /// A moment such as `step 2` or `3.2 µs`.
+    /// The lines that run at a moment such as `step 2` or `3.2 µs`.
     fn at(&self, moment: &str) -> Vec<&str> {
         let t = match (moment.strip_prefix("step "), moment.split_once(' ')) {
             (Some(n), _) if self.steps => n.parse::<f64>().unwrap() - 0.5,
@@ -380,7 +381,7 @@ impl Shown {
     }
 }
 
-/// By the same rule as in `pages.py`.
+/// Whether a text in bold is a moment, by the same rule as in `pages.py`.
 fn is_moment(bold: &str) -> bool {
     let number = |n: &str| n.split('.').count() <= 2 && n.split('.').all(|d| !d.is_empty() && d.chars().all(|c| c.is_ascii_digit()));
     bold.strip_prefix("step ").is_some_and(|n| !n.contains('.') && number(n)) || bold.split_once(' ').is_some_and(|(n, unit)| ["s", "ms", "µs"].contains(&unit) && number(n))
@@ -614,13 +615,13 @@ fn called(line: &str, page: bool, now: &[String]) -> Vec<Vec<String>> {
     all
 }
 
-/// `--help`, so that it never does anything else than print.
+/// Whether the command says that it is gone. It is called with `--help`, so that it never does anything else than print.
 fn gone(call: &[String]) -> bool {
     let args: Vec<&str> = call.iter().map(|a| a.as_str()).chain(["--help"]).collect();
     common::moonlet(&args).2.contains(" any more. Use ")
 }
 
-/// In documents, comments, messages, the skill, the examples and CI.
+/// Looks in documents, comments, messages, the skill, the examples and CI.
 #[test]
 fn nobody_names_a_command_that_is_gone() {
     let (root, mut asked, mut wrong) = (root(), std::collections::BTreeMap::new(), vec![]);
@@ -630,7 +631,7 @@ fn nobody_names_a_command_that_is_gone() {
     assert!(all.len() > 500 && now.contains(&"compile".to_string()), "{} files, {now:?}", all.len());
     for file in all {
         let name = file.strip_prefix(&root).unwrap().to_str().unwrap().to_string();
-        // these two say what is there instead
+        // these say what is there instead, or test that
         if ["crates/tools/src/command/mod.rs", "crates/tools/tests/help.rs", "crates/tools/tests/docs.rs"].contains(&name.as_str()) {
             continue;
         }

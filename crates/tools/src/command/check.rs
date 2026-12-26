@@ -83,7 +83,7 @@ The last line is JSON. The exit code is 1 if a rule is broken or a text cannot b
     }
 }
 
-/// Its mistakes would be said again for every placement.
+/// A model or topology that cannot be read. Its mistakes would be said again for every placement.
 fn unreadable(pool: &Pool) -> Result<Option<&str>, Error> {
     for m in pool.of(Part::Model) {
         if Found::default().flat(&m.path)?.is_none() {
@@ -145,7 +145,7 @@ impl Checked {
         self.others = Some((m + mistakes, w + warnings));
     }
 
-    /// The number of its files.
+    /// Checks a folder with a model, topologies and placements. Returns the number of its files.
     fn folder(&mut self, call: &Call) -> Result<usize, Error> {
         let folder = Folder::read(call.paths[0])?;
         let wanted = wanted(call.args);
@@ -179,7 +179,7 @@ impl Checked {
         Ok(Part::ALL.iter().map(|p| open.of(*p).len()).sum())
     }
 
-    /// The next files are checked all the same.
+    /// Notes that nobody can tell what a file or folder means. The next files are checked all the same.
     fn open(&mut self, file: &str, why: &Error) {
         self.say(file, &Found { mistakes: 1, shown: vec![why.to_string()], ..Found::default() }, "");
     }
@@ -207,7 +207,7 @@ impl Checked {
         }
     }
 
-    /// One topology that it fits is enough.
+    /// A placement needs to fit only one of the topologies.
     fn placement(&mut self, file: &str, pool: &Pool) -> Result<(), Error> {
         let place = pool.of(Part::Placement).iter().find(|e| e.path == file).expect("it is one of them");
         let mut all = vec![];

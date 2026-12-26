@@ -23,7 +23,7 @@ fn run(args: &[&str]) -> (i32, String) {
     (o.status.code().unwrap(), String::from_utf8(o.stdout).unwrap() + &String::from_utf8(o.stderr).unwrap())
 }
 
-/// split → join gives back the system text. The corpus covers all 41 core instructions, digits, stages, owners and padding.
+/// split → join gives back the system text. The corpus has most of the core instructions, and digits, stages, owners and padding.
 #[test]
 fn split_and_join_round_trip() {
     for row in text(&corpus().join("valid.tsv")).lines().skip(1) {
@@ -42,7 +42,7 @@ fn split_and_join_round_trip() {
     }
 }
 
-/// The bytes are there to be compared, also if all is well.
+/// `--memory` prints how many bytes are used and how many there are, also if all is well.
 #[test]
 fn how_much_of_a_memory_is_used() {
     let at = |f: &str| corpus().join(f).to_str().unwrap().to_string();
@@ -55,7 +55,7 @@ fn how_much_of_a_memory_is_used() {
     assert_eq!(run(&["check", "--memories", &at("valid/hidden-chip.system.moonlet")]).0, 2);
 }
 
-/// All values fit, but device 0 has more than half of what it shares. Only `--memory` says so, and it is no error.
+/// All values fit, but device 0 has more than half of the memory that it shares. Only `--memory` says so, and it is no error.
 #[test]
 fn a_device_that_needs_more_than_its_part() {
     let file = tmp().join("uneven.system.moonlet");

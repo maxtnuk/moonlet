@@ -5,7 +5,8 @@ use moonlet_runtime::last_uses_inside;
 use moonlet_split::{DeviceProgram, Machine};
 use std::collections::HashMap;
 
-/// The second result is the line at which it is so. Counted from the shapes: buffers for messages and copies inside an instruction are not in it.
+/// The most bytes that the values of the program need at once, and the line at which they do. Counted from the shapes: buffers for messages and
+/// copies inside an instruction are not in it.
 pub fn held(p: &DeviceProgram, device: usize) -> Result<(usize, String), Error> {
     let last = p.last_uses();
     let mut now = HashMap::new();

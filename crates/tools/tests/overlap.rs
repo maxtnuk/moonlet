@@ -19,7 +19,7 @@ use wires::{Wire, Wires};
 
 type Pieces = Vec<Result<Vec<Tensor>, Reason>>;
 
-/// `runs` times with the same lanes. Gives the results of the last run.
+/// Runs the programs `runs` times with the same lanes. Gives the results of the last run.
 fn overlapped(programs: &[DeviceProgram], backend: &(dyn Device + Sync), inputs: &Path, runs: usize) -> Pieces {
     on_threads(programs, |device, connect| over(&programs[device], device, backend, inputs, &mut connect()?, runs))
 }
@@ -51,11 +51,11 @@ fn same(want: &Pieces, got: &Pieces, what: &str) {
 
 const WHOLE: &str = "{a:4, b:8} f32 ^";
 
-/// For 2 × 2 devices with two kinds of links. All values have the axes a and b or only b, and every device has the whole ones.
+/// Makes a random plan for 2 × 2 devices with two kinds of links. All values have the axes a and b or only b, and every device has the whole ones.
 struct Plan {
     random: Random,
     lines: Vec<(String, String, Vec<usize>)>,
-    /// Each with the line that makes it: those with a and b, and those with b.
+    /// The values that every device has whole, each with the line that makes it: those with a and b, and those with b.
     whole: [Vec<(String, usize)>; 2],
     /// Of how many kinds the lines are: 9, or 6 without loops.
     kinds: usize,
@@ -205,7 +205,7 @@ fn plans_with_sends_and_several_programs() {
     }
 }
 
-/// `hop` can do what a test needs, and gives its input.
+/// A backend with the instruction `hop`, which does what a test needs and returns its input.
 fn with_hop(hop: impl Fn(usize) -> Result<(), Reason> + Send + Sync + 'static) -> Kernels {
     let mut backend = moonlet_cpu::kernels();
     let def: OpDef = "hop x{*} → {*}".parse().unwrap();
@@ -229,7 +229,7 @@ program
   return y, z
 ";
 
-/// The message takes until the device computes. Line by line this would never end.
+/// The messages arrive only after both devices have computed `hop`. Line by line this would never end.
 #[test]
 fn a_device_computes_while_a_message_is_on_its_way() {
     let hops = std::sync::Arc::new((Mutex::new(0), Condvar::new()));
@@ -331,7 +331,8 @@ program
   return y
 ";
 
-/// The messages of round 0 take until both devices compute round 1. That needs more than rounds whose lines follow each other: `h2` of round 0 waits too.
+/// The messages of round 0 arrive only after both devices have computed `h1` of round 1. That needs more than rounds whose lines follow each other:
+/// `h2` of round 0 waits too.
 #[test]
 fn a_round_begins_while_the_one_before_it_waits() {
     let hops = std::sync::Arc::new((Mutex::new(0), Condvar::new()));
@@ -435,8 +436,8 @@ fn room_for_lines_that_overlap(of: &str, size: usize) -> Option<String> {
     Some(got.swap_remove(0).unwrap_err().to_string())
 }
 
-/// In random plans whose lines take random times, no device ever has more than was counted, and at some time as much if there are no loops. A loop is one line here, with what is around it and
-/// what it makes. What is in its rounds is counted, and not seen.
+/// In random plans whose lines take random times, no device ever has more bytes than [`busiest`] counted, and at some time as much if there are no
+/// loops. A loop is one line here, with what is around it and what it makes. What is in its rounds is counted, and not seen.
 #[test]
 fn no_device_has_more_than_was_counted() {
     let mut plans = 0;

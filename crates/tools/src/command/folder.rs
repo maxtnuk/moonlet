@@ -10,7 +10,7 @@ use crate::model::Programs;
 use moonlet_device::{write_folder, Parts};
 use std::path::Path;
 
-/// The new folder after `-o`, or one in `output`, which can be there from the last time.
+/// Where the command writes: the new folder after `-o`, or one in `output`, which can be there from the last time.
 struct Goes<'a> {
     call: Call<'a>,
     new: Option<&'a str>,
@@ -37,7 +37,7 @@ impl<'a> Goes<'a> {
     }
 }
 
-/// `$name`: the one in the text, with the end of the folder.
+/// `$name` is the end of the name of the folder, as in `.parts`.
 macro_rules! goes {
     ($name:literal) => {
         concat!("Without -o, the folder is output/<name of the plan>", $name, " next to the plan. It is replaced when it is made again, but not if somebody changed it.")
@@ -106,7 +106,7 @@ impl Command for Build {
         let Some(sources) = or_print(moonlet_codegen::Sources::of(&programs.files).map_err(Error::file(system))) else { return Ok(false) };
         moonlet_device::Planned::say_imitated(&Parts::read(system, &programs.files)?.devices);
         match goes.write(|out| Ok(sources.build(&library, out)?)) {
-            // what cargo says is about the content
+            // an error of cargo is about the content of the plan, so the exit code is 1
             Err(e @ Error::Build(_)) => Ok(or_print::<()>(Err(e)).is_some()),
             other => other.map(|_| true),
         }

@@ -33,7 +33,7 @@ impl Inputs {
     }
 }
 
-/// For the devices to meet.
+/// How long the devices may take to meet.
 const LIMIT: Duration = Duration::from_secs(30);
 
 pub fn format(ty: &Type) -> Result<Format<'_>, Error> {
@@ -51,7 +51,7 @@ pub fn shape(ty: &Type) -> Result<String, Error> {
     Ok(format!("{{{}}}", axes.join(", ")))
 }
 
-/// In the folder of the system for temporary files (`TMPDIR`). It is removed when this is dropped.
+/// A folder in that of the system for temporary files (`TMPDIR`). It is removed when this is dropped.
 pub struct Work(PathBuf);
 
 impl Work {

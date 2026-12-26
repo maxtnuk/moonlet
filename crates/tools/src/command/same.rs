@@ -49,7 +49,7 @@ With two plans: both are run, so equal results are no proof. The answer is looks
             return Err(Error::OtherKind { file: file.clone(), kind: kind.name(), wanted: "a model or a plan. moonlet follow compares it with a plan" });
         }
         let wrong = |why: String| Err(Error::Usage { why });
-        // what the other way takes
+        // the options that only the other way of calling takes
         let model = kinds.iter().any(|k| *k != Kind::System);
         let (what, others): (_, &[&str]) = if model { ("a model", &["--inputs", "--random", "--tolerance"]) } else { ("two plans", &["--assume", TOPOLOGY, PLACEMENT]) };
         if let Some(o) = others.iter().find(|o| a.given(o)) {
@@ -73,7 +73,7 @@ With two plans: both are run, so equal results are no proof. The answer is looks
     }
 }
 
-/// A person makes this plan from the model, to run it next to the other one.
+/// The name, in the help, of a plan that a person compiles from the model to run it next to the other one.
 const MADE: &str = "of-the-model.system.moonlet";
 
 fn with_model(call: &Call, file: &str, assumed: &[String]) -> Result<bool, Error> {
@@ -109,7 +109,7 @@ fn with_model(call: &Call, file: &str, assumed: &[String]) -> Result<bool, Error
     Ok(matches!(answer, Ok(Answer::Same(_))))
 }
 
-/// What the answer rests on.
+/// The instructions that were trusted, on which the answer `same` rests.
 fn if_so(trusted: &[Trusted]) -> String {
     let mut s = String::from(if trusted.is_empty() { "\n" } else { ", if this is what these instructions compute, which was not checked:\n" });
     for t in trusted {

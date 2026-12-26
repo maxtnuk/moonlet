@@ -42,7 +42,7 @@ const CACHE: &str = "net(q : {tok:1, head:2, hd:4} f64, k : {tok, head, hd} f64,
   return y, kc, vc
 ";
 
-/// The sums of pieces are rounded in another order. Without such sums, every bit is the same.
+/// Whether sums are cut, whose pieces are rounded in another order. Without such sums, every bit is the same.
 #[derive(Clone, Copy)]
 enum Sums {
     None,

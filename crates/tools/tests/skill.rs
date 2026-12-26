@@ -26,7 +26,7 @@ fn models(page: &str) -> Vec<&str> {
     blocks.filter(|b| !b.starts_with("place ")).collect()
 }
 
-/// The functions that begin a line, with their inputs. Those without types are only for other functions.
+/// The functions that begin a line, with their inputs. Those whose inputs have no types are only called by other functions.
 fn functions(model: &str) -> Vec<&str> {
     let heads = model.lines().filter(|l| l.ends_with(':') && l.contains('(') && !l.starts_with(' '));
     heads.filter(|l| l.contains(" : ")).map(|l| l.split('(').next().unwrap()).collect()
@@ -78,7 +78,7 @@ fn every_pair_is_the_same_in_pytorch() {
     }
 }
 
-/// The script has the list of those that `moonlet follow` does not recognise.
+/// The script has the list of the pairs that `moonlet follow` does not recognise.
 #[test]
 fn follow_says_of_the_pairs_what_it_said_before() {
     let (follows, page) = (root().join("crates/tools/tests/skill/follows.py"), skill().join("operations.md"));

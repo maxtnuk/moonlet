@@ -7,7 +7,7 @@ use std::path::Path;
 use std::process::Command;
 use test_case::test_case;
 
-/// The last line, which is JSON.
+/// Runs `moonlet run --times`. Returns the last line, which is JSON.
 fn time(test: &str, args: &[&str]) -> String {
     let tmp = folder(&format!("time-tmp-{test}"));
     let o = Command::new(MOONLET).args(["run", "--times"]).args(args).env("TMPDIR", &tmp).output().unwrap();
@@ -34,7 +34,7 @@ fn from_one_run(json: &str) {
     assert!(!last.is_empty() && first >= 0.0, "{json}");
 }
 
-/// Up to a comma or bracket: what stands after the first `key` that comes after `start`.
+/// What stands after the first `key` that comes after `start`, up to a comma or bracket.
 #[track_caller]
 fn field<'a>(json: &'a str, start: &str, key: &str) -> &'a str {
     let rest = json.split_once(start).unwrap_or_else(|| panic!("{start}: {json}")).1;
@@ -132,7 +132,7 @@ fn wrong_use_is_an_error(args: &[&str], says: &str) {
     assert!(code == 2 && out.is_empty() && err.contains(says), "{code}: {out}{err}");
 }
 
-/// As for `split` and `compile`, this is no run that failed.
+/// The exit code is 2, as for `split` and `compile`: this is wrong use, and no run that failed.
 #[test_case(&["--inputs", "i", "--results", "there"]; "results")]
 #[test_case(&["--inputs", "i", "--results", "new", "--record", "there"]; "a recording")]
 #[test_case(&["--times", "--random", "1", "--results", "there"]; "results with times")]
