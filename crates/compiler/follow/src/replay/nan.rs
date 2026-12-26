@@ -189,6 +189,13 @@ impl Replay<'_> {
                 let (x, hidden) = (read(call.arg("self").tensor()?)?, cells(call.arg("mask").tensor()?)?);
                 Cells::new(&out.shape, |i| if hidden.at(&i) == NONE { x.at(&i) } else { NONE })?
             }
+            // what is added around it can be any number
+            "constant_pad_nd" => {
+                let x = read(call.arg("self").tensor()?)?;
+                let padded = |x: &Cells| self.op(rank, call, outs, which, &|_| Some(x.clone()));
+                let (made, plain) = (padded(&x)?, padded(&zeros(&x.shape)?)?);
+                Cells::new(&out.shape, |i| if made.at(&i) == plain.at(&i) { NONE } else { ONE })?
+            }
             _ if VIEWS.contains(&op) || only_views(op) || MOVES.contains(&op) => {
                 let moved = self.op(rank, call, outs, which, &|t| if is_float(t) { read(t) } else { cells(t) })?;
                 Cells::of(moved.shape.clone(), moved.cells.iter().map(|c| if c.0 > 0.0 { ONE } else { NONE }).collect())
@@ -272,6 +279,7 @@ mod tests {
     #[test_case(&["t(self=%6) -> %7:T[3,3]&6", "t(self=%7) -> %8:T[3,3]&6", "mm(self=%8, mat2=%1) -> %9:T[3,2]&9"]; "turned twice")]
     #[test_case(&["unsqueeze(self=%6, dim=0) -> %7:T[1,3,3]&6", "unsqueeze(self=%1, dim=0) -> %8:T[1,3,2]&1", "bmm(self=%7, mat2=%8) -> %10:T[1,3,2]&10", "view(self=%10, size=[3, 2]) -> %9:T[3,2]&10"]; "in a batch")]
     #[test_case(&["clone(self=%1, memory_format=none) -> %9:T[3,2]&9", "slice(self=%9, dim=0, start=0, end=1, step=1) -> %7:T[1,2]&9", "slice(self=%6, dim=0, start=0, end=1, step=1) -> %8:T[1,3]&6", "mm(self=%8, mat2=%1) -> %10:T[1,2]&10", "copy_(self=!%7, src=%10, non_blocking=false) -> %7"]; "written into a part")]
+    #[test_case(&["constant_pad_nd(self=%6, pad=[0, 0, 0, 1], value=1.0) -> %7:T[4,3]&7", "slice(self=%7, dim=0, start=0, end=3, step=1) -> %8:T[3,3]&7", "mm(self=%8, mat2=%1) -> %9:T[3,2]&9"]; "with a row more, which is cut off")]
     #[test_case(&["softmax(self=%6, dim=0, dtype=none) -> %7:T[3,3]&7", "mm(self=%7, mat2=%1) -> %9:T[3,2]&9"]; "a softmax the other way")]
     fn what_comes_from_it(run: &[&str]) {
         let said = attention(0, &[&[FILL, SOFTMAX], run].concat());
@@ -298,6 +306,17 @@ mod tests {
         let system = "  chip:ld1: load x ← ext → x : {t:6} ELEM ^\n  chip:e1: mul x[t], x[t] → y : {t:6} ELEM ^  after(chip:ld1)\n  return y\n";
         let said = said("f32", 1, system, &[&["input x %0:T[6]&0 at [0]"], run, &["result %9 @ f.py:9"]].concat());
         assert!(!said.contains("NaN"), "{said}");
+    }
+
+    /// The rows that are added are numbers.
+    #[test_case(0 => "different"; "the line of the softmax")]
+    #[test_case(3 => "unclear"; "a line of ones after it")]
+    fn beside_what_is_added(first: usize) -> String {
+        let system = SYSTEM.replace("BY", "0").replace("return y", "return z").replace("  return", "  chip:ld3: load v ← ext → v : {t:1, g:3} ELEM ^\n  chip:e7: silu v[t, g] → z : {t:1, g:3} ELEM ^  after(chip:ld3)\n  return");
+        let part = format!("slice(self=%7, dim=0, start={first}, end={}, step=1) -> %8:T[1,3]&7", first + 1);
+        // what `erfinv` makes is not known, so the cells cannot be compared
+        let run = [&INPUTS[..], &["input v %20:T[1,3]&20 at [0,0]", FILL, SOFTMAX, "constant_pad_nd(self=%6, pad=[0, 0, 0, 1], value=1.0) -> %7:T[4,3]&7", &part, "erfinv(self=%20) -> %21:T[1,3]&21", "add(self=%8, other=%21, alpha=1) -> %9:T[1,3]&9", "result %9 @ f.py:9"]].concat();
+        word(&said("f32", 1, &system, &run)).into()
     }
 
     /// Each rank has one head. Only one of them hides too much, and the sum or the row of both has its NaN.
