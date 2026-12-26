@@ -22,7 +22,7 @@ use crate::run::end::NAMED;
 use crate::run::found::{Found, Kind};
 use crate::run::instead::Instead;
 use crate::run::spread::How;
-use crate::system::{Moves, Program};
+use crate::system::{Exchange, Moves, Program};
 
 /// A call that was compared with the system.
 pub(super) struct Met {
@@ -158,7 +158,7 @@ impl Run<'_> {
         if odd.is_empty() {
             return;
         }
-        let (every, calls) = (p.chains_of_values(), self.steps.of_values());
+        let (every, calls, known) = (p.chains_of_values(), self.steps.of_values(), self.steps.other.len());
         for of in odd {
             let Some(lines) = every.get(&of) else { continue };
             for r in 0..self.ranks.len() {
@@ -176,7 +176,7 @@ impl Run<'_> {
             }
         }
         self.take_back(&right);
-        for x in std::mem::take(&mut self.steps.other) {
+        for x in self.steps.other.split_off(known) {
             if let Some(how) = &x.how {
                 let own = self.in_place_of(&x, how.clone());
                 self.instead.push(own);
@@ -219,6 +219,37 @@ impl Run<'_> {
             }
         }
         self.found.retain(|f| !f.finding.ranks.is_empty());
+    }
+
+    /// The lines that together exchange a value between these ranks, each going on with the result of the one before, if none of them was done yet.
+    /// `begins`: whether the first one fits.
+    pub(super) fn lines_over(&self, calls: &[(usize, usize)], begins: impl Fn(&Exchange) -> bool) -> Option<Vec<usize>> {
+        let all = &self.program.exchanges;
+        let ranks: BTreeSet<usize> = calls.iter().map(|c| c.0).collect();
+        let open = |k: &usize| !all[*k].padded && ranks.iter().all(|r| !self.ranks[*r].done.contains(k));
+        // all that a rank gets something from, through the ranks it meets
+        let reached = |lines: &[usize], r: usize| lines.iter().fold(BTreeSet::from([r]), |met, k| met.iter().flat_map(|r| &all[*k].groups[*r]).chain(&met).copied().collect());
+        (0..all.len()).filter(|k| begins(&all[*k])).find_map(|first| {
+            let mut lines = vec![];
+            for k in std::iter::successors(Some(first), |k| all[*k].next).take_while(open) {
+                lines.push(k);
+                if lines.len() > 1 && ranks.iter().all(|r| reached(&lines, *r) == ranks) {
+                    return Some(lines);
+                }
+            }
+            None
+        })
+    }
+
+    /// One call for all of these lines, which is `how`.
+    pub(super) fn did_in_one(&mut self, calls: &[(usize, usize)], lines: &[usize], how: &str) {
+        let ranks: BTreeSet<usize> = calls.iter().map(|c| c.0).collect();
+        for (r, call) in calls {
+            let x = Other { rank: *r, calls: vec![*call], lines: lines.to_vec(), ranks: ranks.clone(), how: Some(how.into()) };
+            let own = self.in_place_of(&x, how.into());
+            self.instead.push(own);
+            self.steps.other.push(x);
+        }
     }
 
     /// A `reduce_scatter` whose piece the rank goes on with, so that no gather belongs to it.
@@ -729,6 +760,63 @@ program
             first(r, r, "") + &parts + &steps(r, run, 4).replace("input_tensor=%2,", "input_tensor=%5,")
         });
         ["matches", "different"].into_iter().find(|k| said.starts_with(k)).unwrap_or("something else")
+    }
+
+    /// All parts are gathered at once, and `sum` adds them up to `%9`.
+    #[test_case("(node·chip)", "all", "" => "matches"; "all of them")]
+    #[test_case("(chip·node)", "all", "" => "matches"; "with the inner level counting most")]
+    #[test_case("(node·chip)", "three", "" => "different"; "one is left out")]
+    #[test_case("(node·chip)", "twice", "" => "different"; "one is added twice")]
+    #[test_case("(node·chip)", "all", "again" => "different"; "and the nodes again")]
+    fn parts_of_all_steps_at_once(split: &str, sum: &str, more: &str) -> &'static str {
+        let said = answer(&system(split), |r| {
+            let order = match sum { "three" => vec![4, 5], "twice" => vec![4, 5, 5], _ => vec![4, 5, 6] };
+            let mut last = "%3".to_string();
+            let adds: String = order.iter().enumerate().map(|(k, t)| {
+                let line = format!("aten::add(self={last}, other=%{t}, alpha=1) -> %{}:float32[4,3]&{} @ f.py:3\n", 20 + k, 20 + k);
+                last = format!("%{}", 20 + k);
+                line
+            }).collect();
+            let again = if more == "again" { super::tests::sum(&last, 8, nodes(r), 4) } else { String::new() };
+            let piece = if split == "(chip·node)" { [0, 2, 1, 3][r] } else { r };
+            first(r, piece, "") + &format!("begin 7 c10d::allgather_(output_tensors=[[%3:float32[4,3]&3, %4:float32[4,3]&4, %5:float32[4,3]&5, %6:float32[4,3]&6]], input_tensors=[%2]) group {ALL} @ f.py:2\nwaited 7\n{adds}{again}result {last}\nfinished\n")
+        });
+        assert_eq!(sum == "three", said.contains("never does nvswitch:ar1") && said.contains("never does ib:ar2"), "{said}");
+        if said.starts_with("matches") {
+            assert_eq!(said, "matchesall_gather and a sum for nvswitch:ar1, ib:ar2, which are each an all_reduce in the plan. A rank gives 48 bytes and gets 192, and in the plan it gives 96 and gets 96. The last digits can differ");
+        }
+        ["matches", "different"].into_iter().find(|k| said.starts_with(k)).unwrap_or("something else")
+    }
+
+    /// Two sums, of which each is done at once in another way: what is said of the first is said once.
+    #[test]
+    fn parts_of_all_steps_and_another_sum() {
+        let said = answer(&twice(), |r| first(r, r, "") + &format!("begin 7 c10d::_allgather_base_(output_tensor=%8:float32[4,4,3]&8, input_tensor=%2) group {ALL} @ f.py:2\nwaited 7\naten::sum(self=%8, dim=[0], keepdim=false, dtype=none) -> %9:float32[4,3]&9 @ f.py:3\n") + &second(r, &sum("%6", 8, ALL, 5)).replace("self=%2,", "self=%9,"));
+        assert!(said.starts_with("matches") && said.contains("A rank gives 48 bytes and gets 192, and in the plan it gives 96 and gets 96"), "{said}");
+    }
+
+    /// The plan computes something of the sum of a node, and the run never has that.
+    #[test]
+    fn parts_of_all_steps_and_a_value_between_them() {
+        let system = system("(node·chip)").replace("  return y\n", "  chip:e1: scale y.c1[tok, ffn] by=2 → z : {tok:4, ffn:3} f32 +node ^chip  after(nvswitch:ar1)\n  return y\n");
+        let said = answer(&system, |r| first(r, r, "") + &format!("begin 7 c10d::_allgather_base_(output_tensor=%3:float32[4,4,3]&3, input_tensor=%2) group {ALL} @ f.py:2\nwaited 7\naten::sum(self=%3, dim=[0], keepdim=false, dtype=none) -> %9:float32[4,3]&9 @ f.py:3\nresult %9\nfinished\n"));
+        assert!(said.starts_with("different") && said.contains("f.py:2: all_gather of y.p, which the plan does not do"), "{said}");
+    }
+
+    /// Three levels: the lines that go on with each other, of which the ranks do the first ones, or all.
+    #[test_case(&[0, 1, 2, 3], None => Some(vec![0, 1]); "the first two levels")]
+    #[test_case(&[0, 1, 2, 3, 4, 5, 6, 7], None => Some(vec![0, 1, 2]); "all levels")]
+    #[test_case(&[0, 1], None => None; "one level is no other way")]
+    #[test_case(&[0, 1, 4, 5], None => None; "the first level and the last one")]
+    #[test_case(&[0, 1, 2, 3], Some(1) => None; "a line that is done")]
+    fn lines_that_are_done_at_once(ranks: &[usize], done: Option<usize>) -> Option<Vec<usize>> {
+        let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level rack = node × 2  ib bw=50\n  level row = rack × 2  ib bw=50\n\nprogram\n  chip:ld1: load x ← ext → x : {h:8/(rack·node·chip)} f32\n  chip:e1: sum x[h/(rack·node·chip)] over=h → y.p : {} f32 +rack +node +chip  after(chip:ld1)\n  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y.c1 : {} f32 +rack +node ^chip  after(chip:e1)\n  ib:ar2: all_reduce y.c1 group=node op=sum order=[0 1] → y.c2 : {} f32 +rack ^node ^chip  after(nvswitch:ar1)\n  ib:ar3: all_reduce y.c2 group=rack op=sum order=[0 1] → y : {} f32 ^  after(ib:ar2)\n  return y\n";
+        let program = Program::of(&moonlet::System::parse("f", system).unwrap(), &moonlet::ops::known()).unwrap();
+        let logs = (0..8).map(|r| crate::log::Log::parse(&format!("{r}"), &format!("moonlet log 1\nrank {r} of 8\nfinished\n")).unwrap()).collect();
+        let calls: Vec<(usize, usize)> = ranks.iter().map(|r| (*r, 0)).collect();
+        let mut run = Run::new(&program, logs);
+        run.ranks[1].done.extend(done);
+        run.lines_over(&calls, |x| x.reads.to_string() == "y.p")
     }
 
     /// `s` and `g` as in [`steps`], each of a value whose 4 pieces the ranks 0 to 3 have.

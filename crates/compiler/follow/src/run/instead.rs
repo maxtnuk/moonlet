@@ -25,9 +25,13 @@ use crate::run::{Run, State};
 use crate::run::end::NAMED;
 use crate::system::{Exchange, Moves};
 
+const GATHERED: &str = "all_gather and a sum";
+
 /// A gather of the parts of a sum.
 pub(super) struct Pending {
+    /// The first one of those that go on with its result.
     exchange: usize,
+    lines: Vec<usize>,
     calls: Vec<(usize, usize)>,
     places: Vec<String>,
     pieces: Vec<Vec<Piece>>,
@@ -106,9 +110,12 @@ impl<'a> Run<'a> {
         if self.line(calls, |x| same(x, Moves::Gather)).is_some() {
             return false;
         }
-        let Some(k) = self.line(calls, |x| same(x, Moves::Reduce)) else { return false };
+        let lines = self.line(calls, |x| same(x, Moves::Reduce)).map(|k| vec![k]).or_else(|| self.lines_over(calls, |x| same(x, Moves::Reduce)));
+        let Some(lines) = lines else { return false };
+        let k = lines[0];
         self.take(calls, k);
-        self.pending.push(Pending { exchange: k, calls: calls.to_vec(), places: places.to_vec(), pieces: given.to_vec(), added: BTreeSet::new(), unknown: None });
+        calls.iter().for_each(|(r, _)| self.ranks[*r].done.extend(&lines));
+        self.pending.push(Pending { exchange: k, lines, calls: calls.to_vec(), places: places.to_vec(), pieces: given.to_vec(), added: BTreeSet::new(), unknown: None });
         self.finish_as(calls, |place, (j, t, targets)| {
             let terms = if targets > 1 { Some(Terms::one(k, n, &wholes, j)) } else { Terms::every(k, n, &wholes, &t.shape) };
             terms.map_or_else(|| State::Lost(Lost::new(false, format!("the shape {:?} of what is gathered", t.shape), place)), |t| State::Step(Step::Terms(t)))
@@ -131,8 +138,12 @@ impl<'a> Run<'a> {
     /// compared as the gather that it is.
     pub(super) fn settle(&mut self) {
         for p in std::mem::take(&mut self.pending) {
+            if p.calls.iter().all(|c| p.added.contains(&c.0)) && p.lines.len() > 1 {
+                self.did_in_one(&p.calls, &p.lines, GATHERED);
+                continue;
+            }
             if p.calls.iter().all(|c| p.added.contains(&c.0)) {
-                let more = self.instead(&p.calls, p.exchange, "all_gather and a sum", |n| [n, n * p.calls.len()]);
+                let more = self.instead(&p.calls, p.exchange, GATHERED, |n| [n, n * p.calls.len()]);
                 self.instead.extend(more);
                 continue;
             }
@@ -142,7 +153,7 @@ impl<'a> Run<'a> {
                 continue;
             }
             for (r, call) in &p.calls {
-                self.ranks[*r].done.remove(&p.exchange);
+                p.lines.iter().for_each(|k| _ = self.ranks[*r].done.remove(k));
                 self.ranks[*r].did.remove(call);
             }
             let all = p.pieces[0].clone();
