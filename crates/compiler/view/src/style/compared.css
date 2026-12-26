@@ -7,5 +7,8 @@ i.waits { background: repeating-linear-gradient(135deg, var(--wait) 0 1px, trans
 #compared code { display: block; }
 #compared td, #compared th { vertical-align: top; padding: 3px 9px; }
 #compared tr:first-child th { white-space: normal; vertical-align: bottom; }
+/* a long name takes more rows, and stays in the window while the numbers are moved */
+#compared th:first-child { position: sticky; left: 0; background: var(--surface); white-space: normal; overflow-wrap: anywhere; min-width: 9em; }
+#compared code { white-space: normal; overflow-wrap: anywhere; min-width: 11em; }
 #compared small { display: block; color: var(--soft); }
 #legend i.keeps { border: 2px solid var(--ink); background: linear-gradient(var(--surface), var(--surface)) top / 100% 50% no-repeat, repeating-linear-gradient(135deg, var(--ink) 0 2px, var(--surface) 2px 4px); }
