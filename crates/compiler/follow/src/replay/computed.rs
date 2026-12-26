@@ -128,7 +128,8 @@ impl Computer<'_> {
                 budget.take(shape.iter().product())?;
                 Cells::new(shape, |mut i| if i.remove(d) == at { x.at(&i) } else { (0.0, 0.0) })
             }
-            "topk" if [arg("largest"), arg("sorted")] == [&Arg::Bool(true); 2] => {
+            // what depends on the order of `sorted=False` is found by `run::unsorted`
+            "topk" if *arg("largest") == Arg::Bool(true) => {
                 let (x, k) = (read("self")?, arg("k").whole()? as usize);
                 x.lines(dim(&x)?, budget, |l| if which == 0 { highest(l, k) } else { best(l, k) })
             }

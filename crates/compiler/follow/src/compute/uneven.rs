@@ -206,7 +206,7 @@ impl Program {
 }
 
 /// Operations that do the same to each cell, or to two cells in the same place.
-pub(super) const CELLWISE: [&str; 34] = [
+pub(crate) const CELLWISE: [&str; 34] = [
     "silu", "sigmoid", "softplus", "relu", "exp", "log", "erf", "cos", "sin", "sqrt", "abs", "neg", "square", "pow", "rsqrt", "reciprocal", "mul", "div", "add", "sub", "rsub", "maximum", "minimum", "clamp", "clamp_min", "clamp_max",
     "masked_fill", "where", "_to_copy", "clone", "contiguous", "detach", "alias", "lift_fresh",
 ];

@@ -31,6 +31,7 @@ impl<'a> Run<'a> {
         };
         let known = self.ranks[r].read(t, place, self.program, Reader::Result(*id));
         self.ranks[r].uses_part(t, place);
+        self.needs_an_order(r, t, "the result", place);
         let (want, kept) = (self.program.piece(*id, ty, r)?, self.program.kept(ty, r)?);
         let padded = ty.is_padded();
         // where the axis is not divided, the value can be there without the padding
