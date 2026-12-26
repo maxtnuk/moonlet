@@ -2,7 +2,7 @@ use crate::divided::Value;
 use crate::plan::shape::local;
 use moonlet::{Name, ValueName};
 
-/// `m1` is the first product.
+/// The kinds of instructions whose names are counted by themselves: `m1` is the first product.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Series {
     Load,

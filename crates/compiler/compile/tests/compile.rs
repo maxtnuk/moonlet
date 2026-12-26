@@ -427,7 +427,7 @@ fn what_is_divided_again_over_faster_links(edges: usize, bw: &str) -> String {
     s.program.instrs.iter().find(|p| p.instr.op.mnemonic() == "all_to_all").unwrap_or_else(|| panic!("{s}")).binary.to_string()
 }
 
-/// Such a sum has no stages with any links, so nothing is said about these.
+/// A sum over a part of a level has no stages with any links, so nothing is said about faster ones.
 #[test]
 fn a_faster_link_and_a_sum_over_a_part_of_a_level() {
     let (mut cx, model) = four_chips(PRODUCT, "  chip: (h:2 · t)\n");
@@ -436,7 +436,7 @@ fn a_faster_link_and_a_sum_over_a_part_of_a_level() {
     assert!(done.ir.to_string().contains("all_reduce f.p group=chip.a op=sum") && done.warnings.is_empty(), "{:?} {}", done.warnings, done.ir);
 }
 
-/// And here because of what the model does with a divided axis.
+/// What cannot be compiled because of what the model does with a divided axis.
 #[test_case(&PRODUCT.replace("return y", "return y, y"), "h", "f returns y twice"; "one result twice")]
 #[test_case(&PRODUCT.replace("return y", "return y, silu(y)"), "h", "f returns several values, and result 2 has no name in it"; "a result without a name")]
 #[test_case("g(x : {t:8, h:4}):\n  y = silu(x)\n  return y\n\nf(x : {t:8, h:4}):\n  z = exp(x)\n  return z, g(x)\n", "h", "f returns several values, and result 2 has no name in it"; "only another function gives it a name")]
@@ -475,7 +475,7 @@ fn models_that_cannot_be_divided_like_that(model: &str, axis: &str, want: &str) 
 
 const ODD_HALVES: &str = "f(x : {t:8, h:5}):\n  a = silu(x)\n  b = rotate_half(a, axis=h)\n  return b\n";
 
-/// Then another placement would not help, and the message does not say so.
+/// If the model is the reason, another placement would not help, so the message does not ask for one.
 #[test_case("t"; "another axis")]
 #[test_case("x.t"; "another axis of one input")]
 #[test_case("h"; "the axis itself, with padding")]

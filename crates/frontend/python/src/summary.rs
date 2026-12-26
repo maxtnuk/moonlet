@@ -13,7 +13,7 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 /// The lines for values and for communication in a block, if there are one, two or more blocks.
 const ROWS: [usize; 3] = [6, 4, 2];
-/// Of devices that do the same.
+/// How many blocks are shown. A block is for devices that do the same.
 const BLOCKS: usize = 3;
 const OPERATIONS: usize = 6;
 
@@ -25,7 +25,7 @@ pub(crate) fn summary(py: Python, plan: &str, names: Vec<(String, String)>) -> P
     work(py, || said(plan, &names).unwrap_or_else(missing))
 }
 
-/// Without the names of files that `split` would write.
+/// What is wrong with a plan, without the names of files that `split` would write.
 fn reason(why: Box<dyn Error>) -> String {
     match why.downcast_ref() {
         Some(moonlet_split::Error::Parse(e)) if e.line > 0 => format!("line {}: {}", e.line, e.reason),
@@ -136,9 +136,9 @@ fn who(all: &[&DeviceLine], device: &Name, groups: usize) -> String {
 #[derive(Default, PartialEq)]
 struct Does {
     has: Vec<(Has, usize)>,
-    /// With the names of the values.
+    /// What it receives, with the names of the values.
     receives: Vec<(Sent, Vec<String>, usize)>,
-    /// In the order of the plan.
+    /// The names of the operations, in the order of the plan.
     computes: Vec<String>,
     sends: Vec<(Sent, Vec<String>, usize)>,
 }
@@ -165,12 +165,12 @@ struct Sent {
 
 /// Where a line stands.
 struct Around<'r, 'a> {
-    /// In the first round of a loop.
+    /// The devices and the sizes of the pieces. In a loop, those of its first round.
     machine: &'r Machine,
     values: &'r Values<'a>,
     /// How often the device does it.
     times: usize,
-    /// Not on the device that sends a message.
+    /// Whether the device has the result. One that only sends a message does not.
     makes: bool,
     /// It is the line of another program, whose levels are not those of `machine`.
     elsewhere: bool,
@@ -332,7 +332,7 @@ fn shape(m: &Machine, ty: &Type) -> Result<String> {
     Ok(axes.collect::<Result<Vec<_>>>()?.join(", "))
 }
 
-/// The most, for an upper bound.
+/// The bytes of the piece of a device. With an upper bound, the most that they can be.
 fn bytes(m: &Machine, ty: &Type) -> Result<u64> {
     let axes = ty.axes.iter().map(|a| Ok((&a.name, a.size.most().unwrap_or(0).div_ceil(m.pieces(&a.split)?) as u64)));
     Ok(Piece { axes: axes.collect::<Result<_>>()?, elem: &ty.elem }.bytes())

@@ -21,9 +21,9 @@ pub struct Running<'a> {
     parts: Parts,
     backend: &'a (dyn Device + Sync),
     carry: Vec<Carry>,
-    /// Of all inputs, by name.
+    /// The types of all inputs, by name.
     inputs: BTreeMap<String, Type>,
-    /// What the program makes with `pad` of those that it pads.
+    /// The types with padding of the inputs that have it in the program, by name.
     padded: BTreeMap<String, Type>,
     /// The inputs that only the first run needs, until then.
     first: Option<BTreeMap<String, Tensor>>,
@@ -86,7 +86,7 @@ impl Parts {
         self.devices.iter().flat_map(|d| d.program.loads()).map(|r| (r.input, r.ty.without_padding())).collect()
     }
 
-    /// Of which some line reads single entries.
+    /// The inputs of which some line reads single entries.
     fn entries(&self) -> BTreeSet<String> {
         self.devices.iter().flat_map(|d| d.program.loads()).filter(|r| !r.entry.is_empty()).map(|r| r.input).collect()
     }
@@ -188,17 +188,17 @@ fn fits(name: &str, (ty, padded): (&Type, Option<&Type>), x: &mut Tensor, backen
 }
 
 impl Running<'_> {
-    /// In this order: all results but those that stay on the devices.
+    /// What [`Running::run`] returns, in this order: all results but those that stay on the devices.
     pub fn returns(&self) -> impl Iterator<Item = &Value> {
         self.parts.returns.iter().filter(|v| self.carry.iter().all(|c| v.name.to_string() != c.result))
     }
 
-    /// By name, also those that stay on the devices.
+    /// The types of the inputs by name, also of those that stay on the devices.
     pub fn inputs(&self) -> &BTreeMap<String, Type> {
         &self.inputs
     }
 
-    /// In the order of the devices.
+    /// The process ids, in the order of the devices.
     pub fn processes(&self) -> &[u32] {
         &self.processes
     }
@@ -338,7 +338,7 @@ impl Running<'_> {
         self.over.as_ref().map_or(Ok(()), |why| Err(StepsError::Over { why: why.clone() }))
     }
 
-    /// After a failure all devices are stopped.
+    /// Gives back `done`. If that is a failure, all devices are stopped.
     fn noted<T>(&mut self, done: Result<T, Error>) -> Result<T, Error> {
         done.inspect_err(|e| {
             self.over = Some(e.to_string());

@@ -21,7 +21,8 @@ fn tried(op: &str, inputs: &[&str], backend: &dyn Backend) -> Result<Vec<(String
     Ok(check_rules(&op, &inputs, &backend).map_err(|e| e.to_string())?.into_iter().map(|t| (t.axis.to_string(), t.devices, t.refused.is_some())).collect())
 }
 
-/// Has NaN in the padded cells of all operands, where a run has 0, so that a kernel that computes with one of them makes a wrong result.
+/// The CPU backend, but with NaN in the padded cells of all operands, where a run has 0, so that a kernel that computes with one of them makes a
+/// wrong result.
 struct NanInPadding;
 
 impl Backend for NanInPadding {

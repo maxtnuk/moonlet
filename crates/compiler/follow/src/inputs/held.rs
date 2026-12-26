@@ -28,7 +28,7 @@ pub(crate) struct Held {
     pub(crate) sizes: Vec<usize>,
 }
 
-/// See [`Program::other_share`].
+/// A piece that is larger or smaller than the one of the system. See [`Program::other_share`].
 pub(crate) struct Share {
     pub(crate) piece: Piece,
     pub(crate) order: Order,
@@ -58,7 +58,7 @@ impl Program {
             for sizes in with_padding.into_iter().chain([kept]) {
                 match of(padded, sizes)? {
                     Ok(held) if here(&held) => return Ok(Ok(held)),
-                    // it is one of these, and the log can say which
+                    // the tensor fits the type with padding, and the log has to say which axis is which
                     Err(open @ Misfit::Open { .. }) if first.is_err() => return Ok(Err(open)),
                     _ => {}
                 }
@@ -233,7 +233,7 @@ mod tests {
         answer(&system, &[0, 1, 2, 3].map(log))
     }
 
-    /// Only a `pad` of the input itself says so, and its axes can be as open as those of a `load`.
+    /// Only a `pad` of the input itself lets a rank have a piece with padding. Its axes can be as unclear as those of a `load`.
     #[test_case("{t:5, h:4}", &["scale x[t, h] by=0.5 → a : {t:5, h:4}", "pad a axis=t 5→6 → y : {t:5▹6/chip, h:4}"], "%0:float32[3,4]&0", HALF => "different: the input x has the shape [3, 4], and [5, 4] in the plan"; "a pad of something else")]
     #[test_case("{t:5, h:3}", &["pad x axis=t 5→6 → p : {t:5▹6/chip, h:3}", "scale p[t/chip, h] by=0.5 → y : {t:5▹6/chip, h:3}"], "%0:float32[3,3]&0", "mul(self=%0, other=0.5) -> %9:float32[3,3]&9"
         => "unclear: the input x has two axes of 3 cells, t and h (5 and 3 in the whole input), and the log does not say which is which"; "two axes of 3 cells")]

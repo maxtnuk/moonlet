@@ -15,18 +15,18 @@ use std::collections::HashMap;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Source {
     Input(ValueId),
-    /// And which of its results.
+    /// A line of the template, and which of its results.
     Line(usize, usize),
-    /// Of a repeated function.
+    /// The result of the last layer of a repeated function.
     Last(FunctionId),
-    /// Of a function that is always a loop, by its place in [`Rounds::outs`].
+    /// A result of a function that is always a loop, by its place in [`Rounds::outs`].
     Result(FunctionId, usize),
-    /// In such a function: the number of the round, and one of [`Rounds::ones`].
+    /// Inside of a function that is always a loop: the number of the round, and one of [`Rounds::ones`].
     Count,
     Ones(usize),
 }
 
-/// The names are good for one layer.
+/// An instruction, with names that do not say the layer yet.
 #[derive(Debug)]
 pub(super) struct Line {
     pub(super) binary: BinaryName,
@@ -44,11 +44,11 @@ pub(super) struct Template {
     pub(super) calls: Vec<(usize, FunctionId)>,
     /// What is around each function that is always a loop.
     pub(super) rounds: HashMap<FunctionId, Rounds>,
-    /// In the order of the model. Of a function that is always a loop: what a round yields.
+    /// The returned values, in the order of the model. For a function that is always a loop: what a round yields.
     pub(super) returned: Vec<Source>,
-    /// For each line. Only of the function that is placed.
+    /// For each line, the group of devices that has it. Only read for the function that is placed.
     pub(super) groups: Vec<Option<usize>>,
-    /// For those that call this function.
+    /// Where each value of the function comes from, for the instructions of the functions that it calls.
     pub(super) from: HashMap<ValueId, Source>,
 }
 
@@ -75,26 +75,26 @@ pub(super) struct Draft<'a> {
     pub(super) levels: &'a Levels,
     pub(super) plan: &'a Plan,
     pub(super) body: &'a Body,
-    /// Only if that is always a loop.
+    /// The call of this function, if it is always a loop.
     call: Option<&'a Repeat>,
     pub(super) lines: Vec<Line>,
     calls: Vec<(usize, FunctionId)>,
     pub(super) rounds: HashMap<FunctionId, Rounds>,
     groups: Vec<Option<usize>>,
-    /// The newest form: first the partial sum, then the whole one.
+    /// Where the newest form of each value comes from: first the partial sum, then the whole one.
     pub(super) from: HashMap<ValueId, Source>,
     counts: HashMap<Series, usize>,
 }
 
-/// Of a sum over several levels, or over a level in stages.
+/// One instruction of a sum over several levels, or over a level in stages.
 struct Reduction<'a> {
     level: LevelId,
-    /// Of the stage. Without stages, the instruction has only one link to choose.
+    /// The link of the stage. `None` without stages: then the instruction has only one link to choose.
     link: Option<&'a Name>,
     group: ReduceGroup,
-    /// The first of its level.
+    /// Whether it is the first instruction of its level.
     starts: bool,
-    /// The last of its level.
+    /// Whether it is the last instruction of its level.
     ends: bool,
 }
 
@@ -166,7 +166,7 @@ impl Draft<'_> {
         Ok(())
     }
 
-    /// Then its name is still needed.
+    /// Whether `v` is gathered later. Then the whole value needs its name.
     pub(super) fn gathered(&self, v: ValueId) -> bool {
         self.body.made_whole(v).is_some()
     }
@@ -260,7 +260,7 @@ impl Draft<'_> {
         binary.ok_or_else(|| LowerError::NoLink { line: op.to_string() })
     }
 
-    /// Reads the newest form of `v`.
+    /// The instruction `name`, which reads the newest form of `v`.
     fn op(&self, v: ValueId, name: &str, attrs: Vec<Attr>) -> Result<Op, LowerError> {
         let x = match self.from[&v] {
             Source::Line(l, k) => self.lines[l].makes[k].0.clone(),
@@ -278,7 +278,7 @@ impl Draft<'_> {
 }
 
 impl<'a> Reduction<'a> {
-    /// One for each level, or for each stage of a level.
+    /// The instructions of a sum: one for each level, or for each stage of a level.
     fn all(plan: &Plan, partial: &[DigitId], order: &[(LevelId, &'a [Stage])]) -> Vec<Reduction<'a>> {
         let mut all = vec![];
         for (l, stages) in order {
@@ -297,7 +297,7 @@ impl<'a> Reduction<'a> {
 }
 
 impl Shape {
-    /// Gives the number of pieces.
+    /// Joins the pieces of `axis` over `level`, and gives their number.
     fn join(&mut self, plan: &Plan, level: LevelId, axis: AxisId) -> usize {
         let here = |d: &DigitId| plan.digits[*d].level == level;
         let Some(x) = self.axes.iter_mut().find(|x| x.axis == axis) else { return 1 };
@@ -307,7 +307,7 @@ impl Shape {
     }
 }
 
-/// Without axes in brackets.
+/// The instruction `name` that reads `x`, without axes in brackets.
 fn bare(known: &Instructions, name: &str, x: ValueName, attrs: Vec<Attr>) -> Result<Op, LowerError> {
     let def = known.find(name).ok_or_else(|| LowerError::NoInstruction { name: name.to_string() })?;
     Ok(Op::of(def, vec![Operand { value: x, axes: vec![] }], attrs)?)

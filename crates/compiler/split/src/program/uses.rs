@@ -5,11 +5,11 @@ use std::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reads {
-    /// That of the loop around the `load`, if there is one.
+    /// The number of the step that is the `load`, or the loop around it.
     pub step: usize,
     /// As [`DeviceProgram::input_name`] says it.
     pub input: String,
-    /// Of the whole input. It is divided as the value is that the line makes.
+    /// The type of the whole input. It is divided as the value is that the line makes.
     pub ty: Type,
     /// (number of an axis, the only entry that is read of it). See [`moonlet::at_entry`].
     pub entry: Vec<(usize, usize)>,
@@ -50,8 +50,8 @@ impl DeviceProgram {
         all
     }
 
-    /// One after the other. Empty if anything but `pad` reads the input, or has its size only when the program runs: then the last of these values
-    /// cannot stand for it.
+    /// The values that `pad` makes of the input of the step `load`, one after the other. Empty if anything else reads the input, or if its size is
+    /// known only when the program runs: then the last of these values cannot stand for it.
     pub fn padded(&self, load: usize) -> Vec<&Value> {
         let mut all = vec![];
         let mut v = &self.steps[load].placed.instr.out;
@@ -88,7 +88,7 @@ impl DeviceProgram {
         self.section.as_ref().map_or(source.to_string(), |name| format!("{name}/{source}"))
     }
 
-    /// Of what nothing reads, the line that makes it; of a returned value, a line after the end.
+    /// The last line that reads each value. For a value that nothing reads, the line that makes it; for a returned one, a line after the end.
     pub fn last_uses(&self) -> HashMap<&ValueName, usize> {
         let mut last = HashMap::new();
         for (k, s) in self.steps.iter().enumerate() {
@@ -115,6 +115,7 @@ mod tests {
         let want = [("W", 2), ("x", 2), ("y", 4), ("y.p", 3)];
         assert_eq!(last, want.map(|(v, k)| (v.to_string(), k)));
     }
+
     /// What the other program calls a value that is moved there is no value of this one.
     #[test]
     fn a_value_that_goes_away() {
@@ -159,7 +160,7 @@ mod tests {
         p.padded_input(&read).map_or("none".to_string(), |ty| ty.to_string())
     }
 
-    /// The line `chip:ld2` before the loop, which waits for it.
+    /// Puts the line `chip:ld2` before the loop, which waits for it.
     fn in_order(lines: &str) -> String {
         let (loads, rest): (Vec<_>, Vec<_>) = lines.lines().partition(|l| l.starts_with("  chip:ld2"));
         let at = rest.iter().position(|l| l.contains("loop")).unwrap();
@@ -178,7 +179,7 @@ mod tests {
         p.padded(0).iter().map(|v| v.name.to_string()).collect()
     }
 
-    /// Its padding depends on the size that a run has.
+    /// The padding of an axis with a bound depends on the size that a run has.
     #[test]
     fn padding_of_an_axis_with_a_bound() {
         let text = "moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 2\n\nprogram\n  chip:ld1: load x ← ext → x : {a:..3} f32 ^\n  chip:pd1: pad x axis=a ..3→×2 → x.p : {a:..3▹×2/chip} f32  after(chip:ld1)\n  return x.p\n";

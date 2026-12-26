@@ -31,7 +31,7 @@ use std::collections::{HashMap, HashSet};
 /// The operands, by their numbers, of which a device reads only some cells.
 type Cuts = Vec<(usize, Cases<Vec<Span>>)>;
 
-/// With the table of its values, since every line is looked at for every device.
+/// The program with one choice of sizes, and the table of its values, since every line is looked at for every device.
 pub(crate) struct Version<'a> {
     program: &'a DeviceProgram,
     values: Values<'a>,
@@ -53,24 +53,24 @@ impl<'a> Version<'a> {
 
 pub(crate) struct Emit<'a> {
     program: &'a DeviceProgram,
-    /// Those of `program`.
+    /// The values of `program`.
     values: Values<'a>,
     /// One for each of the sizes that are tried for the axes with an upper bound.
     versions: Vec<Version<'a>>,
     bounded: &'a Bounded,
     pub(crate) formulas: Formulas<'a>,
-    /// Of the line that is written.
+    /// The number of the step that is written now.
     at: usize,
     emitters: &'a Emitters,
     /// The devices that run the program.
     runs: &'a [usize],
     names: HashMap<&'a ValueName, String>,
-    /// As the interpreter counts it.
+    /// The last line that reads each value, as the interpreter counts it.
     last: HashMap<&'a ValueName, usize>,
     /// The values that the source sets.
     set: HashSet<String>,
     functions: Functions,
-    /// Of the function that is written.
+    /// The text of the function that is written now.
     text: String,
     /// Whether `text` uses the number of the device.
     numbered: bool,
@@ -90,7 +90,7 @@ impl<'a> Emit<'a> {
         Emit { program, values: program.values(), versions: versions.iter().map(Version::new).collect(), bounded, formulas: Formulas::new(bounded), at: 0, emitters, runs, names, last: program.last_uses(), set: HashSet::new(), functions: Functions::default(), text: String::new(), numbered: false }
     }
 
-    /// `write` does not write into the function that is written now.
+    /// What `write` writes, kept apart from the function that is written now.
     fn aside(&mut self, write: impl FnOnce(&mut Self) -> Result<(), Error>) -> Result<Aside, Error> {
         let (text, numbered, sizes) = (std::mem::take(&mut self.text), std::mem::take(&mut self.numbered), self.formulas.swap(Used::new()));
         write(self)?;
@@ -99,7 +99,8 @@ impl<'a> Emit<'a> {
         Ok(Aside { text, numbered: std::mem::replace(&mut self.numbered, numbered), sizes })
     }
 
-    /// Returns the call. In the body, which `write` writes, the operands are `in0`, `in1`, …, and a collective also has `net` and `call`.
+    /// Writes a function for the line `s`, and returns the call. In the body, which `write` writes, the operands are `in0`, `in1`, …, and a
+    /// collective also has `net` and `call`.
     pub(crate) fn function(&mut self, s: &Step, returns: &str, write: impl FnOnce(&mut Self) -> Result<(), Error>) -> Result<String, Error> {
         self.function_over(s, None, returns, write)
     }
@@ -132,7 +133,7 @@ impl<'a> Emit<'a> {
         Ok(format!("{name}({})", given.join(", ")))
     }
 
-    /// A mistake here would give wrong numbers instead of an error.
+    /// An error if a line makes another shape than its type has. Without it, the executable would give wrong numbers.
     fn fits(&self, s: &Step, made: &[Num], shape: &[Num]) -> Result<(), Error> {
         let largest = |all: &[Num]| all.iter().map(Num::largest).collect();
         if made == shape { Ok(()) } else { Err(Error::Shape { made: largest(made), expected: largest(shape) }.at(s.id())) }
@@ -144,7 +145,7 @@ impl<'a> Emit<'a> {
         self.set.insert(y);
     }
 
-    /// As the interpreter does.
+    /// Keeps a result, rounded to its element type as the interpreter does.
     fn rounded(&mut self, s: &Step, o: &Value, made: &str) {
         match o.ty.elem == dtype::f64() {
             true => self.keep(&o.name, made),
@@ -167,7 +168,7 @@ impl<'a> Emit<'a> {
         self.text.push('\n');
     }
 
-    /// Of all devices that run the program.
+    /// What `f` gives for each device that runs the program.
     pub(crate) fn cases<T: PartialEq>(&self, f: impl Fn(usize) -> Result<T, Error>) -> Result<Cases<T>, Error> {
         Cases::of(self.runs.iter().copied(), f)
     }
@@ -184,12 +185,12 @@ impl<'a> Emit<'a> {
         self.line(indent, "};");
     }
 
-    /// From the line that is written.
+    /// What `f` gives for the line that is written now, in each version.
     pub(crate) fn versions<T>(&self, f: impl Fn(&Version<'a>, &'a Step) -> Result<T, Error>) -> Result<Vec<T>, Error> {
         self.versions.iter().map(|p| f(p, &p.program.steps[self.at])).collect()
     }
 
-    /// Of every result of the line that is written.
+    /// The local shape of every result of the line that is written now.
     fn made(&self) -> Result<Vec<Vec<Num>>, Error> {
         let outs = self.program.steps[self.at].placed.instr.outs().count();
         (0..outs).map(|k| Ok(Num::all(&self.versions(|p, s| p.local_shape(&s.placed.instr.outs().nth(k).expect("the versions have the same results").ty))?))).collect()
@@ -258,12 +259,12 @@ impl<'a> Emit<'a> {
         Ok(())
     }
 
-    /// Of the first result of the line that is written.
+    /// The local shape of the first result of the line that is written now.
     fn shape(&self) -> Result<Vec<Num>, Error> {
         Ok(self.made()?.swap_remove(0))
     }
 
-    /// And the cells of those operands of which only a part is read.
+    /// The shapes in which a line reads its operands, and the cells of those operands of which it reads only a part.
     pub(crate) fn reads(&self, s: &Step) -> Result<(Vec<Vec<Num>>, Cuts), Error> {
         let c = &s.placed.instr.op;
         let (mut cuts, mut inputs) = (vec![], vec![]);
@@ -287,7 +288,7 @@ impl<'a> Emit<'a> {
         Ok((inputs, cuts))
     }
 
-    /// Inside of a function, where the operands are `in0`, `in1`, ….
+    /// Cuts the operands to the cells that are read, inside of a function, where they are `in0`, `in1`, ….
     pub(crate) fn bring(&mut self, cuts: Cuts) -> Result<(), Error> {
         for (k, cells) in cuts {
             self.choose(1, "cells", &cells.try_map(|c| self.formulas.block(&c))?);

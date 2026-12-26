@@ -49,7 +49,7 @@ impl OpDef {
         }
     }
 
-    /// For an attribute that the text of a definition cannot say.
+    /// Adds an attribute that the text of a definition cannot say.
     fn and(mut self, key: &'static str, kind: AttrKind) -> OpDef {
         self.syntax = self.syntax.attr(key, kind);
         self
@@ -115,14 +115,14 @@ fn has_entry(c: &Op, made: &[&Type], t: &mut InferredResult) {
     }
 }
 
-/// For `causal_inf` and `causal_zero`, which compare two of them.
+/// For `causal_inf` and `causal_zero`, which compare the numbers of two entries.
 fn numbers_of_entries(made: &[&Type], t: &mut InferredResult) {
     for (name, ty) in ["pos", "t"].iter().zip(&made[1..]).filter(|(_, ty)| !ty.elem.is_whole_numbers()) {
         t.bad(Rule::DT5, format!("{name} has numbers of entries, so its element type must be one of whole numbers, such as i32, and not {}", ty.elem));
     }
 }
 
-/// The rules would allow a sum that has other axes than x.
+/// The axis rules would allow a sum of squares that has other axes than `x`, so that is looked at here.
 fn rmsnorm_apply(c: &Op, made: &[&Type], t: &mut InferredResult) -> Option<Expected> {
     let over = c.axis("over").ok()?;
     let (s, ss) = (t.whole(&c.operands[0], made[0]), t.whole(&c.operands[1], made[1]));
@@ -199,7 +199,7 @@ fn update(c: &Op, made: &[&Type], t: &mut InferredResult) -> Option<Expected> {
     Some(Expected::Exact(table))
 }
 
-/// The axis can be there, and not be as it has to.
+/// Says that `axis` is wrong, and which axes would fit if it is not there. It can also be there, and not be as it has to.
 fn misnamed(t: &mut InferredResult, rule: Rule, detail: String, axis: &Name, s: &State, fits: impl Fn(&Axis) -> bool) {
     let others = s.axes.iter().filter(|a| s.axis(axis).is_none() && fits(a)).map(|a| &a.name);
     t.no_axis(rule, detail, ("axis", axis), others);

@@ -81,6 +81,7 @@ impl From<usize> for Layer {
 }
 
 impl Layer {
+    /// `2` for `i` in round 2 of the loop `i`. The name of a loop stays if `number` does not know its round.
     pub fn in_rounds(&self, number: impl Fn(&Name) -> Option<usize>) -> Layer {
         match self {
             Layer::Loop(name) => number(name).map_or_else(|| self.clone(), Layer::Number),
@@ -210,7 +211,7 @@ impl Axis {
     }
 }
 
-/// Of the whole axis, before splitting.
+/// The size of a whole axis, before it is split.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Size {
     /// An axis written without a size: `tok`.
@@ -316,7 +317,7 @@ pub struct Coord {
     pub index: usize,
 }
 
-/// Written after the element type.
+/// Over which levels a value is the same, or a part of a sum. Written after the element type.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Placement {
     /// `^`: the same on every device. `^ +i` is that too, and a part of a sum over the rounds of these loops.
@@ -345,13 +346,13 @@ impl Placement {
         Placement::Marks(marks)
     }
 
-    /// Those in `+`, also of loops.
+    /// The digits in `+`, also those of loops.
     pub fn partial(&self) -> impl Iterator<Item = &Digit> {
         let rounds = if let Placement::Full(rounds) = self { &rounds[..] } else { &[] };
         rounds.iter().chain(self.marked(MarkKind::Partial))
     }
 
-    /// Those that are written with `^`.
+    /// The digits that are written with `^`.
     pub(crate) fn copied(&self) -> impl Iterator<Item = &Digit> {
         self.marked(MarkKind::Replicated)
     }
@@ -411,7 +412,7 @@ impl ReduceGroup {
         ReduceGroup::Level { level: level.clone(), parts }
     }
 
-    /// Those that the text names. A stage names the level.
+    /// The digits that the text names. A stage names the level.
     pub fn digits(&self) -> Vec<Digit> {
         match self {
             ReduceGroup::Level { level, parts } if !parts.is_empty() => parts.iter().map(|p| Digit { level: level.clone(), part: Some(*p) }).collect(),
@@ -433,7 +434,7 @@ pub struct Hop {
     pub to: usize,
 }
 
-/// On the new axis of a rename. There are two ways to write it and both are kept as written (whether to merge them is undecided).
+/// The condition on the new axis of a rename. There are two ways to write it and both are kept as written (whether to merge them is undecided).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Range {
     /// `{tok → t:tok ≤ tok}`.
@@ -450,7 +451,7 @@ pub enum Cond {
     UpTo(Bound),
 }
 
-/// Included.
+/// The last position that a rename lets an axis see. It is included.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Bound {
     /// `tok`.
@@ -460,7 +461,7 @@ pub enum Bound {
 }
 
 impl Body {
-    /// From outside, where `carry` is not from outside.
+    /// The values from outside that the lines and the `yield` read. What the loop has in `carry` is not from outside.
     pub(crate) fn reads(&self, carry: &[Carry]) -> Vec<&ValueName> {
         let made = self.lines.iter().flat_map(|p| p.instr.outs()).map(|o| &o.name);
         let own: HashSet<&ValueName> = made.chain(carry.iter().map(|c| &c.name)).collect();
@@ -474,7 +475,7 @@ impl Instr {
         std::iter::once(&self.out).chain(&self.more)
     }
 
-    /// Also by the lines inside of it, without those that are made there.
+    /// The values that it reads, also in the lines inside of it, without those that are made there.
     pub fn reads(&self) -> Vec<&ValueName> {
         let carry = if let Kind::Loop { carry, .. } = self.op.kind() { carry } else { &[] };
         self.op.inputs().into_iter().chain(self.bodies.iter().flat_map(|b| b.reads(carry))).collect()
@@ -495,7 +496,7 @@ impl Instr {
         carry.iter().zip(self.outs()).map(|(c, o)| Value { name: c.name.clone(), ty: o.ty.clone() }).collect()
     }
 
-    /// In lines of text.
+    /// How many lines of text it takes.
     pub(crate) fn height(&self) -> usize {
         1 + self.bodies.iter().map(|b| b.lines.iter().map(|p| p.instr.height()).sum::<usize>() + 1).sum::<usize>()
     }

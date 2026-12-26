@@ -17,8 +17,8 @@ pub fn check(path: &Path, shape: &[usize]) -> Result<(), NpyError> {
     named(path, open(path, shape).map(|_| ()))
 }
 
-/// Whether a file has an array of the shape `padded`. It is larger than `shape`, and the cells beyond that are padding: an error if one of
-/// them in the block `own` is not 0. What a program makes with padding can be read again in this way.
+/// Whether a file has an array of the shape `padded`, which is `shape` with padding. An error if a cell of the padding in the block `own`
+/// is not 0. So what a program makes with padding can be read again.
 pub fn is_padded(path: &Path, shape: &[usize], padded: &[usize], own: &[Range<usize>], format: &Format) -> Result<bool, NpyError> {
     if self::shape(path)? != padded {
         return Ok(false);

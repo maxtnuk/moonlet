@@ -69,7 +69,7 @@ fn parts(name: &str, model: &str, topology: &str, lines: &str) -> PathBuf {
     parts_of(name, model, "f", topology, lines)
 }
 
-/// `function` is one of several in the model.
+/// Compiles a model in a new folder, and splits the system. `function` is one of several in the model.
 fn parts_of(name: &str, model: &str, function: &str, topology: &str, lines: &str) -> PathBuf {
     let dir = folder(&format!("bounds-{name}"));
     std::fs::write(dir.join("f.logical.moonlet"), model).unwrap();
@@ -124,7 +124,7 @@ fn product(x: &[f64], w: &[f64], columns: usize) -> Vec<f64> {
     (0..x.len() / inner * columns).map(|n| (0..inner).map(|k| x[n / columns * inner + k] * w[k * columns + n % columns]).sum()).collect()
 }
 
-/// Computed here, for n entries.
+/// What the model gives for n entries, computed here.
 fn expected(model: &str, n: usize) -> (Vec<usize>, Vec<f64>) {
     let (x, w, y) = (cells(0, &[n, 4]), cells(1, &[4, 3]), cells(2, &[n, 2]));
     let a: Vec<f64> = product(&x, &w, 3).into_iter().map(|v| v / (1.0 + (-v).exp())).collect();
@@ -333,7 +333,7 @@ f(x : {tok, h}, w : {layer:3, h, k:4}, v : {layer, k, h}, o : {h, n:2}):
   return y *[h] o
 ";
 
-/// Here `tok` can be divided.
+/// Layers in which `tok` can be divided.
 const ROWS: &str = "dim tok: ..8, h:4
 
 g(x : {tok, h}, w : {h, k:4}, v : {k, h}):
@@ -418,7 +418,7 @@ fn refused_before_the_start(x: usize, y: usize, why: &str) {
     assert!(alone.status.code() == Some(1) && err.starts_with("device 1: ") && err.contains(why) && !out.exists(), "{err}");
 }
 
-/// `lat` is divided, or nothing is.
+/// Two axes with a bound, of which `lat` is divided, or none.
 #[test_case("chips", FOUR, "  chip: lat\n"; "over chips")]
 #[test_case("whole", ONE, ""; "one device")]
 fn two_axes(name: &str, topology: &str, lines: &str) {
@@ -498,7 +498,7 @@ fn executables_meet_interpreted_devices() {
     }
 }
 
-/// The commands that need a number.
+/// The commands that need a number for every size refuse an axis with a bound.
 #[test]
 fn not_yet() {
     let dir = parts("not-yet", KEPT, FOUR, "  chip: tok\n");

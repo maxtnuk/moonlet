@@ -12,22 +12,22 @@ use std::process::ExitCode;
 
 /// What a generated executable knows about itself.
 pub struct Program {
-    /// Of the system that it was made from.
+    /// The fingerprint of the system that it was made from.
     pub source: &'static str,
-    /// Of the system.
+    /// How many devices the system has.
     pub devices: usize,
     pub runs: &'static [usize],
     pub loads: &'static [Load],
-    /// With their element types, in the order in which `lines` gives them.
+    /// The names of the returned values and their element types, in the order in which `lines` gives them.
     pub returns: &'static [(&'static str, &'static str)],
 }
 
 pub struct Load {
-    /// In a named program it has that name in front: `train/W`.
+    /// The name of the input. In a named program it has that name in front: `train/W`.
     pub value: &'static str,
     /// An axis with an upper bound counts with that; its size is found with [`Bounds`].
     pub shape: &'static [usize],
-    /// See [`Padded`].
+    /// The shape with the padding that the program gives the input, if there is any. See [`Padded`].
     pub padded: Option<&'static [usize]>,
     /// Whether the `load` itself has the padding, so that a device looks only at that of its piece, when it reads it.
     pub in_pieces: bool,
@@ -72,7 +72,7 @@ impl Program {
     }
 }
 
-/// That generated code runs on.
+/// The device that generated code runs on.
 pub struct Device<'a> {
     pub number: usize,
     pub net: &'a mut dyn Transport,
@@ -82,7 +82,7 @@ pub struct Device<'a> {
 }
 
 impl Device<'_> {
-    /// That the inputs gave to an axis with an upper bound. Panics if there is no such axis.
+    /// The size that the inputs gave to an axis with an upper bound. Panics if there is no such axis.
     pub fn size(&self, axis: &str) -> usize {
         self.sizes.get(axis).unwrap_or_else(|| panic!("no size of the axis {axis}"))
     }
@@ -94,17 +94,17 @@ impl Device<'_> {
     }
 }
 
-/// To its element type.
+/// Rounds every cell to the element type `dtype`.
 pub fn round(x: Tensor, dtype: &str) -> Result<Tensor, CodecError> {
     Format::standard(dtype).round(x)
 }
 
-/// With the name of the instruction in front of the error.
+/// Puts the name of the instruction in front of an error.
 pub fn at<E: Into<Reason>>(line: &'static str) -> impl Fn(E) -> Error {
     move |e| Error::Line { line, reason: e.into() }
 }
 
-/// `nvswitch:ar1`, `ib:sd1@15` or `train/pcie:mv1`. Panics if it is not one.
+/// Reads the name of an instruction: `nvswitch:ar1`, `ib:sd1@15` or `train/pcie:mv1`. Panics if it is not one.
 pub fn id(text: &str) -> InstrRef {
     let read = || {
         let (section, text) = match text.split_once('/') {

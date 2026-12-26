@@ -33,7 +33,7 @@ program
   return y
 ";
 
-/// Rows of a table that is split, so that every device has some of the sum.
+/// Reads rows of a table that is split, so that every device has a part of the sum.
 const TABLE: &str = "\
 topology
   level chip device
@@ -295,7 +295,7 @@ fn executables_give_the_same_bits_as_the_interpreter() {
 
 const ROWS: [f64; 12] = [4.0, 0.0, 2.0, 2.0, 1.0, 3.0, 4.0, 0.0, 0.0, 3.0, 1.0, 4.0];
 
-/// In the place of the ids that a case has.
+/// Puts these ids in the place of those that a case has.
 fn put_ids(c: &Case, shape: &[usize], ids: &[f64]) {
     put(c, "ids", shape, ids);
 }
@@ -509,7 +509,7 @@ fn another_source_is_another_executable() {
     of(2).unwrap();
 }
 
-/// The same for the sending side of a `move`: every receiver gets the block of the other one.
+/// A mistake on the sending side of a `move` is noticed too: every receiver gets the block of the other one.
 #[test]
 fn wrong_blocks_for_another_program_are_noticed() {
     let _g = alone();

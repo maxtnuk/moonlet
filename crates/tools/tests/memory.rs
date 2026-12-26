@@ -20,7 +20,7 @@ use test_case::test_case;
 struct Strict {
     /// Whether it takes cells that are not neighbours.
     strided: bool,
-    /// How many places it had to find.
+    /// How many places for values it had to find.
     made: AtomicUsize,
     /// How many values the program returns, whose places are still there in the end.
     returned: AtomicUsize,
@@ -218,7 +218,7 @@ impl Line<'_> {
         Ok((0..self.y.cells()).map(|k| f(&x[k * n..(k + 1) * n])).collect())
     }
 
-    /// A line of each line along the axis in this attribute.
+    /// Makes a new line of each line along the axis in this attribute.
     fn line(&self, axis: &str, f: impl Fn(&[f64]) -> Vec<f64>) -> Cells {
         let axes = self.with(std::slice::from_ref(self.c.op.axis(axis)?));
         let cells: Vec<f64> = self.over(0, &axes)?.chunks(axes.last().unwrap().size).flat_map(f).collect();
@@ -300,7 +300,7 @@ impl Line<'_> {
     }
 }
 
-/// Those that only need the standard instructions.
+/// The systems of the repository that only need the standard instructions.
 fn systems() -> Vec<PathBuf> {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let folders = ["tools/tests/cases", "compiler/compile/tests/systems", "moonlet/tests/corpus/valid", "moonlet/tests/corpus/sections"];
@@ -311,7 +311,7 @@ fn systems() -> Vec<PathBuf> {
     all
 }
 
-/// Whole numbers are rows of a table. An axis with an upper bound gets `n` entries, or as many as it can have.
+/// Writes random inputs. Whole numbers are rows of a table. An axis with an upper bound gets `n` entries, or as many as it can have.
 fn given(dir: &Path, text: &str, n: usize) -> PathBuf {
     let (folder, mut random) = (dir.join("inputs"), Random(1));
     for section in SystemFile::parse("test", text).unwrap().sections {
@@ -335,7 +335,7 @@ fn given(dir: &Path, text: &str, n: usize) -> PathBuf {
     folder
 }
 
-/// By device, line, and number of the result.
+/// All values that were made, by device, line, and number of the result.
 type Made = std::collections::BTreeMap<(usize, usize, usize), Tensor>;
 
 struct Keep<'a>(usize, &'a Mutex<Made>);

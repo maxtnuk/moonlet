@@ -11,7 +11,7 @@ fn layers_from(first: usize, count: usize) -> String {
     if count == 1 { format!("layer {first}") } else { format!("layers {first} to {}", first + count - 1) }
 }
 
-/// Axis → over what.
+/// Every divided axis → what it is divided over.
 fn divisions(ty: &Type) -> BTreeMap<String, String> {
     ty.axes.iter().filter(|a| !a.split.is_empty()).map(|a| (a.name.to_string(), join(&a.split, "·"))).collect()
 }
@@ -47,9 +47,9 @@ impl Display for Divided {
 
 #[derive(Default)]
 struct Told {
-    /// By the names of the instructions.
+    /// The axis rules of the instructions that the text has, by their names.
     rules: BTreeMap<String, String>,
-    /// Those that something is sent or added up over.
+    /// The levels that something is sent or added up over.
     levels: BTreeSet<LevelId>,
 }
 
@@ -163,7 +163,7 @@ impl Part<'_> {
         how.trimmed.iter().try_for_each(|a| writeln!(f, "      {} is padded in it, and the added cells are not needed: trim", self.axis(*a)))
     }
 
-    /// What each level does, in this order.
+    /// What is exchanged over each level, in the order in which that is done.
     fn exchanges(&self, how: &Gathering) -> String {
         if how.again.is_empty() {
             return format!("all_gather of {}", self.levels(how));
@@ -282,7 +282,7 @@ impl Part<'_> {
     }
 }
 
-/// `from` says how the operands are read.
+/// Why the axis `a` of a result is divided over `d`. `from` says how the operands are read.
 fn stays(from: &[(String, BTreeMap<String, String>)], a: &str, d: &str) -> String {
     if let Some((n, _)) = from.iter().find(|(_, x)| x.get(a).is_some_and(|y| y == d)) {
         return format!("{a} stays divided over {d}, as in {n}");

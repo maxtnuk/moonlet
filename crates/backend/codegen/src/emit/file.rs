@@ -8,7 +8,7 @@ use moonlet_runtime::whole_shape;
 use moonlet_split::PROGRAM;
 use std::collections::HashMap;
 
-/// So many lines of the IR a function calls. `rustc` needs more than twice the time for a function that is twice as long.
+/// How many lines of the IR one function calls. `rustc` needs more than twice the time for a function that is twice as long.
 const LINES: usize = 32;
 
 impl Emit<'_> {

@@ -6,7 +6,7 @@ use moonlet::{dtype::Elem, Axis, Coord, Digit, Mark, MarkKind, Name, Operand, Op
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Shape {
     pub(crate) axes: Vec<Extent>,
-    /// Over these digits.
+    /// The digits that the value is a partial sum over.
     pub(crate) partial: Vec<DigitId>,
     pub(crate) elem: Elem,
 }
@@ -14,7 +14,7 @@ pub(crate) struct Shape {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Extent {
     pub(crate) axis: AxisId,
-    /// The one that counts most first.
+    /// The digits that divide the axis, the one that counts most first.
     pub(crate) digits: Vec<DigitId>,
     /// As in [`Division::padded`](crate::plan::Division::padded).
     pub(crate) padded: Option<usize>,
@@ -35,7 +35,7 @@ impl Shape {
         self.axes.iter().filter(|x| !x.digits.is_empty())
     }
 
-    /// One axis after the other, and what a device has after each. Only the last step takes the pieces.
+    /// The steps that pad `self` to `to`: each axis, and what a device has after it. Only the last step takes the pieces.
     pub(crate) fn paddings(&self, to: &Shape) -> Vec<(AxisId, Shape)> {
         let mut now = self.clone();
         let mut all = vec![];
@@ -58,7 +58,7 @@ impl Plan {
         self.on(Type { axes: s.axes.iter().map(axis).collect(), elem: s.elem.clone(), placement: self.partial(&s.partial), owner: vec![], memory: None }, vec![])
     }
 
-    /// Without the marks of the other digits, which [`Plan::on`] adds.
+    /// The marks of a sum over `over`. [`Plan::on`] adds those of the other digits.
     fn partial(&self, over: &[DigitId]) -> Tail {
         Tail::Marks(self.names(over).into_iter().map(|digit| Mark { kind: MarkKind::Partial, digit }).collect())
     }
@@ -105,7 +105,7 @@ impl Plan {
 }
 
 impl Extent {
-    /// `None`: not at all.
+    /// `how` says how the axis is divided. `None`: not at all.
     pub(crate) fn of(axis: AxisId, how: Option<&Division>) -> Extent {
         how.map_or(Extent { axis, digits: vec![], padded: None }, |d| Extent { axis, digits: d.digits.clone(), padded: d.padded })
     }
@@ -116,8 +116,8 @@ pub(crate) fn local(name: &Name) -> ValueName {
 }
 
 impl Plan {
-    /// After a line of the placement, which leaves nothing divided over `levels`, or over any level, but the new pieces. If only the parts that count
-    /// least go away, the padding is as before, so that nobody else has to be asked.
+    /// What a device has in place of `had` after a line of the placement, which leaves nothing divided over `levels`, or over any level, but the new
+    /// pieces. If only the parts that count least go away, the padding is as before, so that nobody else has to be asked.
     pub(crate) fn changed(&self, had: &Shape, levels: Option<&[LevelId]>, to: Option<&(AxisId, Vec<DigitId>)>) -> Shape {
         let stays = |d: &DigitId| levels.is_some_and(|l| !l.contains(&self.digits[*d].level));
         let axis = |x: &Extent| {
@@ -136,7 +136,7 @@ impl Plan {
         Shape { axes: had.axes.iter().map(axis).collect(), ..had.clone() }
     }
 
-    /// As in [`Extent::padded`].
+    /// [`Extent::padded`] for the axis `x` when `digits` divide it.
     fn padding(&self, x: &Extent, digits: &[DigitId]) -> Option<usize> {
         let (a, pieces) = (&self.axes[x.axis], self.pieces(digits));
         if a.bounded {
@@ -145,8 +145,8 @@ impl Plan {
         a.size.filter(|n| !n.is_multiple_of(pieces)).map(|n| n.next_multiple_of(pieces))
     }
 
-    /// After gathering, before it takes its new pieces. If only the parts that count least go away, the others can stay; an axis that changes in another
-    /// way is gathered as a whole.
+    /// What a device has between `had` and `to`: after gathering, before it takes its new pieces. If only the parts that count least go away, the
+    /// others can stay; an axis that changes in another way is gathered as a whole.
     pub(crate) fn joined(&self, had: &Shape, to: &Shape) -> Shape {
         let axis = |(x, y): (&Extent, &Extent)| match () {
             _ if x == y => x.clone(),
@@ -176,7 +176,7 @@ mod tests {
         plan(&context(2, 4, "  chip: h\n  node: t"), "f(x : {t:8, h:7, k:3}):\n  return x\n")
     }
 
-    /// One axis after the other, and only the last step takes the pieces.
+    /// Each step pads one axis, and only the last one takes the pieces.
     #[test]
     fn padding_of_two_axes() {
         let p = over_chips();

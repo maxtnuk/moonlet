@@ -205,7 +205,7 @@ fn sums_over_padding(name: &str, made: &str) {
     check_model(&format!("sums-{name}"), &model, NODES, "  node,chip: h\n", &["h:5▹8/(node·chip)", "contract=h", "+node ^chip"]);
 }
 
-/// The same after an instruction that only the file and the backend know: `cosh` of 0 is 1.
+/// Padded cells are 0 also after an instruction that only the file and the backend know: `cosh` of 0 is 1.
 #[test]
 fn a_sum_over_padding_after_an_instruction_of_the_file() {
     let dir = folder("compile-sums-cosh");
@@ -300,7 +300,7 @@ fn changed_values(model: &str, lines: &str, has: &[&str]) {
     check_model(&this_test(), &model, NODES, lines, has);
 }
 
-/// It is told on standard error, and the program is the same with or without somebody who reads it.
+/// That a value is gathered is told on standard error, and the program is the same with or without somebody who reads it.
 #[test]
 fn gathering_is_told() {
     let dir = folder("compile-gather-note");
@@ -353,7 +353,7 @@ f(x : {t, m:5}, e : {m, h}, c : {h, q:3}, d : {q, p}, w : {layer:5, h, k}, v : {
   return z *[h] o
 ";
 
-/// Every x with every y, for each i alone.
+/// The model multiplies every x with every y, for each i alone.
 #[test_case("  node: i\n  chip: x\n", "i:5▹6/node"; "the common axis and one of the first")]
 #[test_case("  node: y\n  chip: i\n", "i:5▹6/chip"; "one of the second and the common axis")]
 #[test_case("  node: x\n  chip: y\n", "x:3▹4/node, y:4/chip"; "one of each")]
@@ -393,7 +393,7 @@ fn layers_in_a_loop(name: &str, lines: &str, loops: usize) {
     same(&dir, &compile(&place("one", ALONE, "")), &text);
 }
 
-/// Up to 18 devices.
+/// The systems of the tests of the compiler, on up to 18 devices.
 #[test]
 fn the_products_of_the_compiler() {
     let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../compiler/compile/tests");

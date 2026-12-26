@@ -151,7 +151,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// One piece in each round, as if the operand had been made so. `None` for the others.
+    /// The types of the operands of which each round reads one piece, as if they had been made so. `None` for the other operands.
     fn in_rounds(&mut self, i: usize, made: &[&Type]) -> Vec<Option<Type>> {
         let op = &self.all[i].instr.op;
         let mut all = vec![None; made.len()];
@@ -196,7 +196,7 @@ impl<'a> Checker<'a> {
         t.open.into_iter().for_each(|r| self.note(i, r.rule, r.detail));
     }
 
-    /// For conditions of the instruction itself.
+    /// Reports what `check` finds, for conditions that an instruction brings itself.
     pub(super) fn ask(&mut self, i: usize, check: impl Fn(&Line, &mut InferredResult)) {
         let mut t = InferredResult::default();
         check(&Line { checker: self, at: i }, &mut t);
@@ -209,7 +209,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Help that needs the levels, or the other lines.
+    /// Help for a broken rule that needs the levels, or the other lines.
     fn known_help(&self, i: usize, rule: Rule, about: Option<&ValueName>) -> Option<String> {
         let op = &self.all[i].instr.op;
         match rule {

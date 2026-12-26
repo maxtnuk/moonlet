@@ -16,7 +16,7 @@ impl<'a> Linker<'a> {
                 continue; // every round loads its own
             }
             if self.in_stacks.contains_key(&v) {
-                continue; // that repeat loads it
+                continue; // the repeat that reads all entries loads it
             }
             for copy in self.loads[&v].layers.map_or(vec![Which::Top], |n| (0..n).map(Which::Layer).collect()) {
                 let layer = if let Which::Layer(l) = copy { Some(l) } else { None };
@@ -39,8 +39,8 @@ impl<'a> Linker<'a> {
         all.push(Placed { binary: self.leaf.clone(), instr: Instr { id: at.id, op, out: Value { name, ty }, more: vec![], after: vec![], bodies: vec![] } });
     }
 
-    /// Also the axes that it has, if only one entry of it is read. An input that the function gets directly has one file for all layers, and a weight in a
-    /// group has one for each, `p_w@1`. `stack`: the axis of the layers, if each reads its own entry.
+    /// The name of the file of an input, and the axes of the file if only one entry of it is read. An input that the function gets directly has one
+    /// file for all layers, and a weight in a group has one for each, `p_w@1`. `stack`: the axis of the layers, if each reads its own entry.
     fn file(&self, v: ValueId, stack: Option<AxisId>, copy: Which) -> (ValueName, Vec<FileAxis>) {
         let plan = &self.ir.plan;
         let info = &plan.functions[TOP].values[v];
@@ -63,7 +63,7 @@ impl<'a> Linker<'a> {
         (ValueName { layer: None, ..local(&name) }, all.iter().map(of).collect())
     }
 
-    /// Of which every layer reads an entry of its own. Once each, in the order of the inputs.
+    /// The inputs of which every layer of `f` reads an entry of its own. Once each, in the order of the inputs.
     pub(super) fn entries(&self, f: FunctionId) -> Vec<ValueId> {
         let has = |v: &ValueId| self.calls[&f].has_entry(*v);
         self.ir.plan.functions[TOP].values.ids().filter(has).collect()
@@ -88,9 +88,9 @@ impl<'a> Linker<'a> {
 }
 
 pub(super) struct Loaded {
-    /// Of the `load`.
+    /// The number in the name of the `load`.
     number: usize,
-    /// That have an entry of their own.
+    /// How many layers have an entry of their own. `None` if the input is not read by layers.
     layers: Option<usize>,
 }
 
