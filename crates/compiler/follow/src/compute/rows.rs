@@ -33,7 +33,7 @@ use crate::compute::{Computer, Known, Step};
 use crate::log::{Arg, Tensor};
 use crate::piece::Piece;
 use crate::piece::digit::{Digit, Fixed, size};
-use crate::system::Program;
+use crate::system::{Moves, Program};
 
 /// What a tensor is on the way from token numbers to their rows.
 #[derive(Debug, Clone, PartialEq)]
@@ -68,6 +68,17 @@ impl Rows {
             Stage::Looked { .. } => "rows of a table, with some row for each token whose row is on another rank",
             _ => "a part of a lookup that is used for something else",
         }
+    }
+
+    /// Whether the system adds up the parts of this lookup, and `no[..., None]` is a mask for its rows, which have one axis then.
+    /// The rows of the other ranks have to be 0 in each part.
+    pub(crate) fn is_added_up(&self, program: &Program, dtype: &str) -> bool {
+        let Stage::Looked { tables, .. } = &self.stage else { return false };
+        let sums = |of: usize| program.exchanges.iter().any(|x| x.moves == Moves::Reduce && x.of == of);
+        tables.iter().filter(|t| t.dims.len() == 2).any(|t| self.ids.iter().any(|n| {
+            let e = Expr { op: "lookup".into(), attrs: vec![t.dims[0][0].axis.clone()], reads: vec![t.of, n.of], result: 0, elem: elem(dtype).into() };
+            program.lines(e).into_iter().any(sums)
+        }))
     }
 
     /// The cells of `ids < n`, `ids >= n` and `ids - n`, if the ids are numbers that no input is in.

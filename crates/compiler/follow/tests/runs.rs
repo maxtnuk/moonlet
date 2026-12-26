@@ -611,3 +611,18 @@ fn without(log: &[&str], k: usize, n: usize) -> Vec<String> {
     }
     rest
 }
+
+/// Rows of other ranks that are not 0. The help is only right if the plan adds up the parts of this very lookup.
+#[test_case("rows/no zeros", ["", ""], ["", ""] => true; "a lookup")]
+#[test_case("scaled-rows/no zeros", ["", ""], ["", ""] => true; "a lookup in what is computed from the table")]
+#[test_case("rows/no zeros", ["", ""], ["reduce sum", "reduce max"] => false; "the largest")]
+#[test_case("rows/no zeros", ["  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {tok:6, hidden:4} f32 ^  after(chip:e1)", "  chip:e2: scale y.p[tok, hidden] by=2 → s : {tok:6, hidden:4} f32 +chip  after(chip:e1)\n  nvswitch:ar1: all_reduce s group=chip op=sum order=[0 1] → y : {tok:6, hidden:4} f32 ^  after(chip:e2)"], ["", ""] => false; "a plan that adds up something else")]
+fn zeros_for_the_rows_of_others(run: &str, plan: [&str; 2], log: [&str; 2]) -> bool {
+    let changed = |text: &str, [from, to]: [&str; 2]| {
+        assert!(text.contains(from), "{from}");
+        if from.is_empty() { text.to_string() } else { text.replace(from, to) }
+    };
+    let logs: Vec<String> = RUNS[run].logs.iter().map(|l| changed(l, log)).collect();
+    let Ok(Answer::Different(found) | Answer::Unclear(found)) = answer(&changed(&text(&RUNS[run].system), plan), &logs) else { panic!("it is not right") };
+    found.iter().any(|f| f.help.as_ref().is_some_and(|h| h.contains("make the rows of these tokens 0")))
+}

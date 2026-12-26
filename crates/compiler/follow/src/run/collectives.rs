@@ -231,12 +231,17 @@ impl<'a> Run<'a> {
         let direct = |c: &(usize, usize)| of(c).given.as_ref().err().and_then(|e| e.adds.as_ref()).filter(|a| a.made.is_some() && a.made == of(c).sent.as_ref().map(|t| t.id) && a.parts == calls.len());
         let added = direct(&calls[0]).filter(|a| sum && calls.len() > 1 && calls.iter().all(|c| direct(c).is_some_and(|b| (&b.name, b.later) == (&a.name, a.later)))).cloned();
         let twice = added.as_ref().map(|a| format!("adds {} {} times", a.name, calls.len()));
+        let rows = |c: &&(usize, usize)| matches!((&of(c).step, &of(c).sent), (Some(Step::Rows(rows)), Some(t)) if sum && rows.is_added_up(self.program, &t.dtype));
+        let looked: Vec<usize> = calls.iter().filter(rows).map(|c| c.0).collect();
         for (r, place, e) in all.into_iter().filter(|x| !x.2.told) {
             let seen = e.given_to(moves.name(), &place, twice.as_deref());
             let text = seen.text.clone();
             self.say_cause(if by_one && e.adds.is_some() { Proof::Missing } else { e.proof }, r, seen, &e);
             if let Some(a) = added.as_ref().filter(|a| a.later && !place.is_empty()) {
                 self.repair(&text, &format!("add {} after the {} in {place}", a.name, moves.name()));
+            }
+            if looked.contains(&r) {
+                self.repair(&text, &format!("before the {}, make the rows of these tokens 0: x.masked_fill(no[..., None], 0), where no is true for each token whose row is on another rank", moves.name()));
             }
         }
         self.finish(calls, |place, _| Err(told(place)));
