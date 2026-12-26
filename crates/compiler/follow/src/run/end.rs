@@ -15,6 +15,7 @@ impl<'a> Run<'a> {
     pub(super) fn end(&mut self) {
         self.settle();
         self.in_other_steps();
+        self.steps_in_other_ways();
         self.only_scattered();
         // the step on the other side of the gather can be what is missing
         if !self.found.is_empty() || !self.open.is_empty() {

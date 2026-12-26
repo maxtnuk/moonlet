@@ -14,12 +14,12 @@ use moonlet::{Instr, ValueName};
 use moonlet_same::Id;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use crate::cells::number::is_whole;
-use crate::compute::Proof;
+use crate::compute::{self, Proof};
 use crate::piece::Piece;
 use crate::piece::digit::Fixed;
 use crate::run::Run;
 use crate::run::end::NAMED;
-use crate::run::found::Kind;
+use crate::run::found::{Found, Kind};
 use crate::run::instead::Instead;
 use crate::run::spread::How;
 use crate::system::{Moves, Program};
@@ -183,6 +183,42 @@ impl Run<'_> {
             }
             self.steps.other.push(x);
         }
+    }
+
+    /// Where a rank exchanged some of this value in a way that is no step here, and how.
+    fn exchanged_otherwise(&self, r: usize, of: Id) -> Option<String> {
+        let rank = &self.ranks[r];
+        rank.started.iter().enumerate().filter(|(k, s)| !s.single && !rank.did.contains_key(k)).map(|x| x.1).find(|s| {
+            // such as a `gather` to one rank
+            let unknown = s.moves.is_none() && s.spread.is_none() && s.scatter.is_none();
+            let given = (unknown || s.message().is_some()) && s.given.as_ref().is_ok_and(|all| all.iter().any(|p| p.of == of));
+            given || matches!(&s.step, Some(compute::Step::Placed(p)) if p.all.iter().any(|p| p.whole.of == of))
+        }).map(|s| format!("{} at {}", if s.message().is_some() { "message" } else { s.name() }, s.call.place))
+    }
+
+    /// A gather of other pieces is no evidence if the rank does the step before or after it in a way that is not compared:
+    ///
+    /// ```text
+    /// the system   all_gather x over the chips of a node, and then over the nodes      the run   all_gather x over the nodes, and a broadcast of each chip
+    /// ```
+    pub(super) fn steps_in_other_ways(&mut self) {
+        let ranks = |m: &Met| m.calls.iter().map(|c| c.0).collect::<BTreeSet<_>>();
+        // a gather over other ranks than those of the line is a mistake in any order
+        let step = |m: &Met| m.taken.is_some_and(|k| self.program.exchanges[k].groups[m.calls[0].0].iter().copied().collect::<BTreeSet<_>>() == ranks(m));
+        let met = self.steps.met.iter().filter(|m| matches!(m.does, Does::Gather) && step(m));
+        let open: Vec<(usize, String, Proof, Kind, String, String)> = met.filter_map(|m| Some((m, m.said.as_ref()?))).flat_map(|(m, (proof, kind, text))| {
+            let otherwise = |r: usize| m.given[0].iter().find_map(|p| self.exchanged_otherwise(r, p.of));
+            m.calls.iter().zip(&m.places).filter_map(move |((r, _), place)| Some((*r, place.clone(), *proof, kind.clone(), text.clone(), otherwise(*r)?)))
+        }).collect();
+        for (r, place, proof, kind, text, other) in open {
+            let said = |f: &Found| f.proof == proof && f.finding.place == place && f.finding.text == text;
+            // it can be taken back already
+            if let Some(f) = self.found.iter_mut().find(|f| said(f) && f.finding.ranks.contains(&r)) {
+                f.finding.ranks.retain(|x| *x != r);
+                self.say_kind(kind, Proof::Open, r, &place, format!("{text}. It can be a step in another order: the {other} exchanges the same value, and is not compared as a step"));
+            }
+        }
+        self.found.retain(|f| !f.finding.ranks.is_empty());
     }
 
     /// A `reduce_scatter` whose piece the rank goes on with, so that no gather belongs to it.
@@ -419,6 +455,7 @@ mod tests {
     use super::*;
     use crate::piece::digit::Digit;
     use crate::run::tests::told;
+    use crate::{Answer, follow};
     use test_case::test_case;
 
     /// `y = x @ w` over four ranks, whose pieces of `hidden` have the numbers of `split`.
@@ -524,6 +561,65 @@ program
     #[test_case([0, 2, 1, 3] => "different: rank 0 1 2 3, f.py:2: the pieces of x are joined in the order [0, 2, 1, 3]. The result y comes from this"; "in another order")]
     fn one_gather_over_all(order: [usize; 4]) -> String {
         answer(&gathers("  return y\n"), gather(order)).split("; ").next().unwrap().into()
+    }
+
+    /// The plan gathers over the chips of a node, and then over the nodes. The run begins with the nodes, and then each chip gives the other one what
+    /// it has. `turned`: the four pieces are joined in another order.
+    #[test_case("broadcast", false => "unclear"; "a broadcast from each chip")]
+    #[test_case("broadcast", true => "different"; "broadcasts, and another order")]
+    #[test_case("messages", false => "unclear"; "messages")]
+    #[test_case("messages", true => "different"; "messages, and another order")]
+    #[test_case("zeros", false => "looks equal"; "pieces among zeros")]
+    #[test_case("zeros", true => "different"; "pieces among zeros, and another order")]
+    #[test_case("gather", false => "unclear"; "a gather to one rank")]
+    #[test_case("nothing", false => "different"; "no second step")]
+    fn half_of_the_steps_in_another_way(how: &str, turned: bool) -> &'static str {
+        let said = answer(&gathers("  return y\n"), |r| {
+            let (chip, group) = (r % 2, chips(r));
+            let begin = |k: usize, call: String| format!("begin {k} c10d::{call} group {group} @ f.py:3\nwaited {k}\n");
+            let (own, other) = ("%3:float32[4]&3", "%4:float32[4]&4");
+            let both = if chip == 0 { [own, other] } else { [other, own] };
+            let apart = |from: [&str; 2]| (0..2).map(|k| format!("aten::split(self={}, split_size=2, dim=0) -> [%{}:float32[2]&{m}, %{}:float32[2]&{m}] @ f.py:4\n", from[k], 10 + 2 * k, 11 + 2 * k, m = from[k].rsplit('&').next().unwrap())).collect::<String>();
+            let second = match how {
+                "broadcast" => (0..2).map(|k| begin(k + 1, format!("broadcast_(tensors=[{}], root_rank={k}, root_tensor=0, config=none)", both[k]))).collect::<String>() + &apart(both),
+                "messages" => begin(1, format!("send(tensors=[{own}], dst={}, tag=0)", 1 - chip)) + &begin(2, format!("recv_(tensors=[{other}], src={}, tag=0)", 1 - chip)) + &apart(both),
+                "zeros" => format!("aten::zeros(size=[8]) -> %5:float32[8]&5 @ f.py:3\naten::slice(self=%5, dim=0, start={}, end={}, step=1) -> %6:float32[4]&5 @ f.py:3\naten::copy_(self=!%6, src=%3) -> %6 @ f.py:3\n", 4 * chip, 4 * chip + 4)
+                    + &begin(1, "allreduce_(tensors=[%5])".into()).replace(" @", " reduce sum @") + &apart(["%5:float32[8]&5"; 2]).lines().next().unwrap().replace("%11:float32[2]&5", "%11:float32[2]&5, %12:float32[2]&5, %13:float32[2]&5") + "\n",
+                "gather" => begin(1, format!("gather_(output_tensors=[{}], input_tensors=[{own}], root_rank=0)", if chip == 0 { "[%7:float32[4]&7, %8:float32[4]&8]" } else { "" })) + &begin(2, format!("broadcast_(tensors=[{other}], root_rank=0, root_tensor=0, config=none)")) + &apart(both),
+                _ => apart([own, own]),
+            };
+            let order = if turned { "%10, %11, %12, %13" } else { "%10, %12, %11, %13" };
+            format!("moonlet log 1\nrank {r} of 4\ninput x %0:float32[2]&0 at [{}]\nbegin 0 c10d::allgather_(output_tensors=[[%1:float32[2]&1, %2:float32[2]&2]], input_tensors=[%0]) group {} @ f.py:1\nwaited 0\naten::cat(tensors=[%1, %2], dim=0) -> {own} @ f.py:2\n{second}aten::cat(tensors=[{order}], dim=0) -> %20:float32[8]&20 @ f.py:5\nresult %20\nfinished\n", 2 * r, nodes(r))
+        });
+        let step = match how { "zeros" => "all_reduce", "messages" => "message", "gather" => "gather_", _ => how };
+        assert!(how == "nothing" || said.contains(&format!("than in the plan. It can be a step in another order: the {step} at f.py:3 ")), "{said}");
+        ["matches", "different", "looks equal", "unclear"].into_iter().find(|k| said.starts_with(k)).expect("an answer")
+    }
+
+    /// Only the ranks that sent some of the same value in another way can have done the other step with it.
+    #[test_case("%0:float32[2]&0", 2 => vec![2, 3]; "one node does")]
+    #[test_case("%7:float32[4]&7", 4 => vec![0, 1, 2, 3]; "another value")]
+    fn a_broadcast_that_is_no_step(sent: &str, ranks: usize) -> Vec<usize> {
+        let system = gathers("  chip:ld2: load z ← ext → z : {k:4} f32 ^\n  return y\n");
+        let log = |r: usize| {
+            let sends = if r < ranks { format!("begin 1 c10d::broadcast_(tensors=[{sent}], root_rank=0, root_tensor=0, config=none) group {} @ f.py:2\nwaited 1\n", chips(r)) } else { String::new() };
+            format!("moonlet log 1\nrank {r} of 4\ninput x %0:float32[2]&0 at [{}]\ninput z %7:float32[4]&7 at [0]\nbegin 0 c10d::allgather_(output_tensors=[[%1:float32[2]&1, %2:float32[2]&2]], input_tensors=[%0]) group {} @ f.py:1\nwaited 0\n{sends}aten::cat(tensors=[%1, %2, %1, %2], dim=0) -> %3:float32[8]&3 @ f.py:3\nresult %3\nfinished\n", 2 * r, nodes(r))
+        };
+        let logs = [0, 1, 2, 3].map(|r| (r.to_string(), log(r)));
+        let Ok(Answer::Different(all)) = follow(&moonlet::System::parse("f", &system).unwrap(), &logs, &moonlet::ops::known()) else { panic!("the result is wrong") };
+        all.into_iter().find(|f| f.sure && f.text.starts_with("ib:ag2 gets another piece")).expect("it is evidence").ranks
+    }
+
+    /// The plan gathers `tok` over the chips of a node. The run gathers `h` over the nodes, and also sends `x` in a broadcast.
+    #[test]
+    fn a_gather_over_other_ranks_and_a_broadcast() {
+        let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level rack = node × 2  ib bw=50\n\nprogram\n  chip:ld1: load x ← ext → x : {h:4/node, tok:4/chip} f32\n  nvswitch:ag1: all_gather x group=chip axis=tok order=[0 1] → y : {h:4/node, tok:4} f32 ^chip  after(chip:ld1)\n  return y\n";
+        let said = answer(system, |r| {
+            let over = nodes(r);
+            let sent = if r < 2 { "%0" } else { "%9:float32[2,2]&9" };
+            format!("moonlet log 1\nrank {r} of 4\ninput x %0:float32[2,2]&0 at [{},{}]\nbegin 0 c10d::broadcast_(tensors=[{sent}], root_rank=0, root_tensor=0, config=none) group {over} @ f.py:1\nwaited 0\nbegin 1 c10d::allgather_(output_tensors=[[%1:float32[2,2]&1, %2:float32[2,2]&2]], input_tensors=[%0]) group {over} @ f.py:2\nwaited 1\naten::cat(tensors=[%1, %2], dim=0) -> %3:float32[4,2]&3 @ f.py:3\nresult %3\nfinished\n", 2 * (r / 2), 2 * (r % 2))
+        });
+        assert!(said.starts_with("different: rank 0 2, f.py:2: nvswitch:ag1 is over the ranks [0, 2], and over [0, 1] in the plan"), "{said}");
     }
 
     /// Steps such as `s:c`, one after the other from `%2` with `rows` rows. `s` is a `reduce_scatter`, `r` an `all_reduce`, `g` an `all_gather`,
