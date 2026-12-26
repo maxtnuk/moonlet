@@ -9,6 +9,7 @@ import re
 import sys
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from functools import wraps
 
 from . import _native
 
@@ -116,6 +117,22 @@ class ModelError(Exception):
     def __init__(self, problems: Iterable[Problem]) -> None:
         self.problems = tuple(problems)
         super().__init__("\n" + "\n".join(map(str, self.problems)))
+
+
+def at_the_call[**P, R](function: Callable[P, R]) -> Callable[P, R]:
+    """For what users call: the traceback of a `ModelError` ends at their line. Of any other exception it stays whole, since that can be a
+    mistake of this package."""
+
+    @wraps(function)
+    def call(*args: P.args, **more: P.kwargs) -> R:
+        try:
+            return function(*args, **more)
+        except ModelError as e:
+            e.__traceback__ = None
+            # `raise e` would add this line
+            raise
+
+    return call
 
 
 def near(word: str, all: Iterable[str]) -> tuple[str, ...]:

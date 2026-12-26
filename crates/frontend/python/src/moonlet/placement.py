@@ -8,7 +8,7 @@ from warnings import warn
 from . import _native, _new_python  # noqa: F401
 from ._given import Caller, Entry, Given, one_line, spaced
 from ._text import Gathered, Model, Plan
-from .errors import ModelError, PlanWarning, near
+from .errors import ModelError, PlanWarning, at_the_call, near
 from .topology import Topology
 
 __all__ = ["Placement", "compile"]
@@ -38,6 +38,7 @@ class Placement:
     _lines: dict[str, tuple[str, ...]] | None = field(compare=False)
     _shapes: dict[str, str] = field(compare=False)
 
+    @at_the_call
     def __init__(
         self, model: Model, topology: Topology | str | os.PathLike[str], lines: Lines | str | os.PathLike[str] | None = None, /
     ) -> None:
@@ -55,6 +56,7 @@ class Placement:
         for name, value in (("model", model), ("topology", topology), ("_given", given), ("_lines", own), ("_shapes", dict(shapes))):
             object.__setattr__(self, name, value)
 
+    @at_the_call
     def __or__(self, lines: Lines) -> Placement:
         """The same with other lines, as `|` of two dictionaries: for a key that is in both, the new lines count. An empty list takes
         the lines of a key away."""
@@ -64,6 +66,7 @@ class Placement:
             raise TypeError("the lines of this placement are a text, and only those of a dictionary can be replaced")
         return Placement(self.model, self.topology, self._lines | rows(lines))
 
+    @at_the_call
     def on(self, topology: Topology | str | os.PathLike[str]) -> Placement:
         """The same lines on other devices."""
         return Placement(self.model, topology, self._given.text if self._lines is None else self._lines)
@@ -96,6 +99,7 @@ class Placement:
         return f"Placement({self.model!r}, {self.topology!r}, {lines})"
 
 
+@at_the_call
 def compile(placement: Placement, *, compare: bool = True) -> Plan:
     """Makes a program for all devices, divided as the placement says.
 

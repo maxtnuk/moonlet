@@ -8,7 +8,7 @@ from typing import Literal
 
 from . import _native, _new_python  # noqa: F401
 from ._given import Entry, Given, one_line
-from .errors import ModelError, Place, Problem, near, shown
+from .errors import ModelError, Place, Problem, at_the_call, near, shown
 
 __all__ = ["Topology"]
 
@@ -33,6 +33,7 @@ class Topology:
     _joined: bool = field(compare=False)
     """It has edges or elements."""
 
+    @at_the_call
     def __init__(self, device: str, /) -> None:
         call = Call("Topology").word("level ", device).then(" device")
         given = Given(call.line + "\n", "<topology>", (call.entry,))
@@ -41,6 +42,7 @@ class Topology:
         self._set(given, call.shown, (device,), False)
 
     @classmethod
+    @at_the_call
     def of(cls, what: Topology | str | os.PathLike[str]) -> Topology:
         """One that is written as a text. A `Path` is a file, a `str` is the text itself."""
         if isinstance(what, Topology):
@@ -53,6 +55,7 @@ class Topology:
         made._set(given, f"Topology.of({given.text!r})", levels, joined)
         return made
 
+    @at_the_call
     def group(
         self,
         name: str,
@@ -83,6 +86,7 @@ class Topology:
             call.refuse("a group comes before all edges and elements", advice, whole=True)
         return self._add(call)
 
+    @at_the_call
     def edge(self, a: str, b: str, link: str, /, *, bw: float | None = None, replace: str | None = None) -> Topology:
         """Joins two devices, or a device and an element, with a link of their own.
 
@@ -100,6 +104,7 @@ class Topology:
             call.word("  replace ", replace, key="replace")
         return self._add(call, near(replace, self._levels[1:]) if replace is not None and replace not in self._levels else ())
 
+    @at_the_call
     def element(self, name: str, kind: str, /) -> Topology:
         """Adds what no group has, such as a network card that `edge` can join with devices.
 
