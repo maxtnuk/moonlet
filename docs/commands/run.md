@@ -58,9 +58,17 @@ The first form starts one process per device, with the third form or as [executa
 
 - **A plan** is split as `moonlet split` does it, into a folder in `TMPDIR` that is removed at the end. If the command is killed, the folder stays.
 - **Execution.** Without `--overlap`, a device executes its lines one after the other, and drops a value after its last use. Before that, it checks the folder, the shapes of the inputs, and whether the backend has every instruction. `switch_reduce` is not supported: no process stands for a switch.
-- **Overlap.** With `--overlap` a device computes while it communicates. Its lines are in queues: one for all that it loads and computes, and one for the communication of each binary, such as `nvswitch` and `ib`. Each queue keeps the order of the plan, and a line begins when the one before it in its queue has ended, and so have those that it needs. A loop with communication has the queues of all its lines for itself, and its rounds overlap if it has `ahead=`. The results are the same, bit by bit. Values stay longer then, so the device [counts](../plan/memory.md#lines-that-overlap) before it starts whether they fit.
 - **Element types.** All types of [SPEC 3.8](../../SPEC.md#38-element-types) are computed in `f64`, and each result is rounded once to its type. Devices send the bytes of the type.
 - **Sums.** The first device of the group makes the sum in the order that the line says, and `order=any` is `((x₀ + x₁) + x₂) + …`. So all devices get the same bits. The last digits can differ from the undivided computation.
 - **Device programs.** `--device-program cpu=<file>` starts that file for every device of the kind `cpu`, with the arguments of the third form. A name without `/` is looked up in `PATH`. All other kinds run on the CPU backend, or with `--built` as their executables. A program made with `moonlet_device::interpret` takes the first form too, and is then every device.
 - **Memories** ([SPEC 3.10](../../SPEC.md#310-memory-provisional)). The CPU backend puts all values into ordinary memory, and a line on the standard error says so.
 - **Byte order.** The numbers in the files are little-endian and in C order.
+
+## With `--overlap`
+
+A device computes while it communicates. Its lines are in queues: one for all that it loads and computes, and one for the communication of each binary, such as `nvswitch` and `ib`.
+
+- **A line begins** when the one before it in its queue has ended, and those that it needs. Each queue keeps the order of the plan.
+- **A loop with communication** has the queues of all its lines for itself. Its rounds overlap if it has `ahead=`.
+- **The results** are the same, bit by bit.
+- **Values stay longer,** so the device [counts](../plan/memory.md#lines-that-overlap) before it starts whether they fit.
