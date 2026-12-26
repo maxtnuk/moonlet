@@ -26,7 +26,7 @@ use crate::system::Program;
 struct Formula {
     op: &'static str,
     /// `x` is the first operand, and another name an argument of the call. One with a `?` that is not given is left out with its `*` or `+`.
-    /// `sum`, `mean` and `softmax` go over the dimension of the call, which has `n` cells. A step can get a name first: `a = x * x; a + a`.
+    /// `sum`, `mean`, `amax` and `softmax` go over the dimension of the call, which has `n` cells. A step can get a name first: `a = x * x; a + a`.
     is: &'static str,
     when: fn(&Call) -> bool,
     /// In a smaller type PyTorch rounds once, and a system after each step.
@@ -56,6 +56,7 @@ const FORMULAS: &[Formula] = &[
     Formula { op: "var", is: "c = x - mean(x); sum(c * c) / (n - correction)", when: ANY, elems: LARGE, note: None },
     Formula { op: "std", is: "sqrt(var(x))", when: ANY, elems: LARGE, note: None },
     Formula { op: "_log_softmax", is: "log(softmax(x))", when: ANY, elems: LARGE, note: Some("log_softmax is the logarithm of a softmax in the plan. That is minus infinity for a cell that is far less than the largest one, by about 100 in f32, and log_softmax gives the number") },
+    Formula { op: "logsumexp", is: "top = amax(x); log(sum(exp(x - top))) + top", when: ANY, elems: LARGE, note: Some("logsumexp is written with the largest cell in the plan. If that one is infinite, the plan gives no number, and logsumexp gives infinity") },
     Formula { op: "linalg_vector_norm", is: "sqrt(sum(x * x))", when: |c| *c.arg("ord") == Arg::Number(2.0), elems: LARGE, note: None },
     Formula { op: "native_layer_norm", is: "c = x - mean(x); c / sqrt(mean(c * c) + eps) * weight? + bias?", when: ANY, elems: LARGE, note: None },
     // `rms_norm` on a GPU. Without an eps it takes that of the type
@@ -179,7 +180,7 @@ impl Writer<'_> {
             ("max", Some(b @ Arg::Number(_))) => self.like(vec![("self", a), ("min", b)], "clamp_min"),
             ("max", Some(b)) => self.both("maximum", a, b),
             ("min", Some(b @ Arg::Tensor { .. })) => self.both("minimum", a, b),
-            ("sum" | "mean" | "softmax" | "var", None) => self.along(word, a),
+            ("sum" | "mean" | "amax" | "softmax" | "var", None) => self.along(word, a),
             (_, None) => self.each(word, a),
             _ => None,
         }
@@ -557,6 +558,19 @@ mod tests {
     fn a_length_along_another_dimension() {
         let along = |run: &str| several(&["x {t:4, h:4}"], &LENGTH.replace("t:3", "t:4"), &format!("linalg_vector_norm(self=%0, ord=2, dim=[{run}], keepdim=false, dtype=none) -> %9:float32[4]&9"));
         assert_eq!((along("1"), along("0")), ("matches", "different"));
+    }
+
+    const LOG_OF_SUM: &str = "amax x[t, h] over=h → top : {t:4} f32 ^; sub x[t, h], top[t] → a : {t:4, h:4} f32 ^; exp a[t, h] → b : {t:4, h:4} f32 ^; sum b[t, h] over=h → c : {t:4} f32 ^; log c[t] → d : {t:4} f32 ^; add top[t], d[t] → y : {t:4} f32 ^";
+
+    #[test_case("f32", "logsumexp(self=%0, dim=[1], keepdim=false) -> %9:float32[4]&9" => "matches"; "over the last dimension")]
+    #[test_case("f64", "logsumexp(self=%0, dim=[-1], keepdim=false) -> %9:float32[4]&9" => "matches"; "in f64")]
+    #[test_case("f32", "logsumexp(self=%0, dim=[1], keepdim=true) -> %1:float32[4,1]&1; view(self=%1, size=[4]) -> %9:float32[4]&1" => "matches"; "the dimension stays")]
+    #[test_case("f32", "logsumexp(self=%0, dim=[0], keepdim=false) -> %9:float32[4]&9" => "different"; "over the other dimension")]
+    #[test_case("f32", "amax(self=%0, dim=[1], keepdim=false) -> %9:float32[4]&9" => "different"; "only the largest cell")]
+    #[test_case("f32", "mul(self=%0, other=2) -> %1:float32[4,4]&1; logsumexp(self=%1, dim=[1], keepdim=false) -> %9:float32[4]&9" => "different"; "a factor too many")]
+    #[test_case("f32", "logsumexp(self=%0, dim=[1], keepdim=false) -> %1:float32[4]&1; neg(self=%1) -> %9:float32[4]&9" => "different"; "its negative")]
+    fn a_log_of_a_sum(elem: &str, run: &str) -> &'static str {
+        several_in(elem, &["x {t:4, h:4}"], LOG_OF_SUM, run)
     }
 
     /// The system adds up t first, and then h. PyTorch does not say in which order it does.
