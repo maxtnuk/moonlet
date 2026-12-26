@@ -21,6 +21,8 @@ pub(super) enum Kind {
     Cause { why: String, early: bool, shown: Shown, turned: Option<Id>, unknown: bool },
     /// An `all_gather` of this value once more than in the plan.
     GatheredAgain(Id),
+    /// Equal parts of a sum are counted several times. The program can divide by their number later.
+    Copies,
     Other,
 }
 

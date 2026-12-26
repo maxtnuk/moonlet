@@ -208,7 +208,7 @@ impl<'a> Run<'a> {
             self.unclear |= !self.found.is_empty();
             self.found.iter_mut().for_each(|f| f.proof = Proof::Open);
         }
-        let equal = self.compute();
+        let equal = self.compute_copies();
         self.compared_too();
         let mut notes = self.orders();
         notes.extend(self.sums());
@@ -297,6 +297,21 @@ impl<'a> Run<'a> {
     /// Whether something is known that equal cells do not change.
     fn has_facts(&self) -> bool {
         self.found.iter().any(|f| f.proof == Proof::Fact)
+    }
+
+    fn has_copies(&self) -> bool {
+        self.found.iter().any(|f| f.proof == Proof::Off && f.kind == Kind::Copies)
+    }
+
+    /// If the results do not make up for parts that are counted several times, that line is the mistake, and says more than the cells.
+    fn compute_copies(&mut self) -> bool {
+        let (before, copies) = (self.found.len(), self.has_copies());
+        let equal = self.compute();
+        if copies && !equal {
+            self.found.truncate(before);
+            self.found.iter_mut().filter(|f| f.proof == Proof::Off && f.kind == Kind::Copies).for_each(|f| f.proof = Proof::Fact);
+        }
+        equal
     }
 
     /// Computes the results of which nothing is known for sure, and says which cells are others than in the system. Whether all are equal.
@@ -661,6 +676,7 @@ impl<'a> Run<'a> {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use super::{Kind, Program, Proof, Run};
     use crate::{follow, Answer};
     use test_case::test_case;
 
@@ -711,6 +727,19 @@ program
             Ok(Answer::Unclear(f)) => format!("unclear: {}", f.iter().map(|f| f.to_string()).collect::<Vec<_>>().join("; ")),
             Err(e) => format!("error: {e}"),
         }
+    }
+
+    /// Also if the cells depend on a number of the run, which weakens all that equal cells could make up for.
+    #[test_case(false => Proof::Off; "the results are right")]
+    #[test_case(true => Proof::Fact; "nothing is known of the results")]
+    fn parts_that_are_counted_several_times(unclear: bool) -> Proof {
+        let system = moonlet::System::parse("f", "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {h:4} f32 ^\n  return x\n").unwrap();
+        let program = Program::of(&system, &moonlet::ops::known()).unwrap();
+        let mut run = Run::new(&program, vec![]);
+        run.unclear = unclear;
+        run.say_kind(Kind::Copies, Proof::Off, 0, "f.py:1", "counted several times");
+        assert_eq!(run.compute_copies(), !unclear);
+        run.found[0].proof
     }
 
     #[test_case([START, END].concat(), [START, END].concat() => "matches"; "all is right")]
