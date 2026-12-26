@@ -16,7 +16,7 @@ use std::ops::Range;
 
 #[derive(Default)]
 pub struct Single {
-    /// At most one.
+    /// The name of the second memory, if there is one.
     scratch: Vec<Name>,
     /// How many cells the second memory has.
     cells: usize,
@@ -28,7 +28,7 @@ impl Single {
         Single { scratch: vec![Name::new(scratch).expect("a name")], cells: bytes / 4 }
     }
 
-    /// What reads and writes only the second memory, if there is one.
+    /// Whether the instruction reads and writes only the second memory, if there is one.
     fn unit(&self, c: &Compute) -> bool {
         !self.scratch.is_empty() && matches!(c.op.mnemonic(), "matmul" | "mul" | "add")
     }
@@ -177,7 +177,7 @@ fn softmax(mut cells: Vec<f32>, shape: &[usize], along: usize) -> Vec<f32> {
 }
 
 impl Memory<'_> {
-    /// The first free cells that are enough.
+    /// The first gap in the second memory with so many free cells.
     fn gap(&self, cells: usize) -> Option<Range<usize>> {
         let mut used: Vec<&Range<usize>> = self.places.iter().filter_map(|p| if let Place::Scratch(r) = p { Some(r) } else { None }).filter(|r| !r.is_empty()).collect();
         used.sort_by_key(|r| r.start);

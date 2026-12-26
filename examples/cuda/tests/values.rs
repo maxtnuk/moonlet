@@ -337,7 +337,7 @@ fn every_nan_is_the_largest() {
     }
 }
 
-/// The first of them is what `amax` gives.
+/// The first cell that `topk` gives is the one that `amax` gives.
 #[test]
 fn the_largest_one_is_that_of_amax() {
     let Some(device) = device() else { return };
@@ -479,7 +479,7 @@ fn a_sum_that_is_too_large_for_64_bits() {
     }
 }
 
-/// Before anything runs.
+/// The number is refused before anything runs.
 #[test_case("i32", "0.5"; "a fraction")]
 #[test_case("i32", "3e9"; "more than the type has")]
 #[test_case("i32", "inf"; "infinity")]
@@ -679,7 +679,7 @@ fn a_table_is_not_copied(limit: usize, later: bool, fits: bool) {
     assert_eq!(device.allocated(), 0, "memory is left");
 }
 
-/// The same words as on the CPU. A row can be read twice, but not written.
+/// The error has the same words as on the CPU. A row can be read twice, but not written.
 #[test_case(ROWS, &[1, 9], "the cell [1] of b is 9, but the table or cache whose entry it names has only the entries 0 to 8"; "no such row to write")]
 #[test_case(ROWS, &[3, 3], "the cell [1] of b is 3, as is one before it, but each row can be written only once"; "a row twice")]
 #[test_case(READ, &[1, 9], "the cell [1] of b is 9, but the table or cache whose entry it names has only the entries 0 to 8"; "no such row to read")]
@@ -784,7 +784,7 @@ fn a_size_that_was_a_constant() {
     assert!(e.contains("takes values of these sizes: see `multiple` and `needs` in kernels.json"), "{e}");
 }
 
-/// Over all numbers of devices and with padding, so with pieces, and with parts of values whose cells are not next to each other.
+/// The instruction over all numbers of devices and with padding, so with pieces, and with parts of values whose cells are not next to each other.
 #[test_case(PRODUCT, &["{tok:3, hidden:20}", "{hidden:20, ffn:5}"]; "matmul")]
 #[test_case(SCORES, &["{tok:3, heads:4, d:6}", "{past:5, heads:4, d:6}"]; "scores")]
 #[test_case("mul a[tok, hidden], b[hidden, z, tok]", &["{tok:4, hidden:6}", "{hidden:6, z:2, tok:4}"]; "mul with axes in another order")]
@@ -872,7 +872,7 @@ fn positions_of_a_piece(axis: &str, want: &[&[usize]]) {
 
 const FULL: &str = "a value needs 4194304 bytes, but 4194304 of the 6291456 bytes that this device may use are taken: split the value over more devices, or allow more";
 
-/// The operand is needed again at the end, so both have to be there at once.
+/// The operand is needed again at the end, so the operand and the result have to be there at once.
 #[test_case(6 << 20, FULL; "no room")]
 #[test_case(8 << 20, ""; "just enough")]
 fn a_limit(limit: usize, why: &str) {
@@ -959,7 +959,7 @@ fn a_description_that_is_not_that_of_the_file() {
     assert!(e.contains("has arguments of [8, 8, 4, 4, 4, 4, 4, 4, 8, 8] bytes (or more of them), and its description says [8, 8, 4, 4, 4, 4, 4, 4, 8]"), "{e}");
 }
 
-/// Before anything runs, and with the names of those that there are.
+/// The instruction is refused before anything runs, with the names of the kernels that there are.
 #[test]
 fn an_instruction_without_a_kernel() {
     let Some(device) = device() else { return };

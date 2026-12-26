@@ -31,24 +31,24 @@ pub struct Cuda {
     gpu: Gpu,
     folder: PathBuf,
     kernels: Vec<Kernel>,
-    /// By their place in `kernels`.
+    /// The loaded kernels, by their place in `kernels`.
     loaded: RefCell<BTreeMap<usize, Function>>,
     limit: usize,
 }
 
 impl Cuda {
-    /// The first GPU. It never uses more than `limit` bytes for values.
+    /// Uses the first GPU, and never more than `limit` bytes of it for values.
     pub fn new(folder: &Path, limit: usize) -> Result<Cuda, CudaError> {
         let kernels = Kernel::read(folder)?;
         Ok(Cuda { gpu: Gpu::new()?, folder: folder.to_path_buf(), kernels, loaded: RefCell::default(), limit })
     }
 
-    /// For values, or kept for the next ones.
+    /// The bytes for values, and those that are kept for the next ones.
     pub fn allocated(&self) -> usize {
         self.gpu.allocated()
     }
 
-    /// Places in `kernels`.
+    /// The kernels for this instruction and these types, as places in `kernels`.
     fn fitting(&self, c: &Compute) -> Vec<usize> {
         let inputs: Vec<&str> = c.inputs.iter().map(|v| v.ty.elem.dtype.name()).collect();
         let results: Vec<&str> = made(c).map(|ty| ty.elem.dtype.name()).collect();
@@ -80,7 +80,7 @@ impl Drop for Cuda {
     }
 }
 
-/// As if every value was in a place of its own. The steps are not those of the run.
+/// The operands and results as if every value was in a place of its own. The steps are not those of the run.
 fn views(c: &Compute) -> Result<(Vec<View>, Vec<View>), Reason> {
     let [inputs, results] = c.shapes()?;
     let own = |ty: &moonlet::Type, sizes: &[usize]| View::whole(Buffer(u32::MAX), ty.axes.iter().map(|a| a.name.clone()).zip(sizes.iter().copied()));

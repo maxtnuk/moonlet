@@ -18,7 +18,7 @@ pub fn backend() -> Kernels {
     all
 }
 
-/// `key` is the attribute that names the axis.
+/// The place of the axis that the attribute `key` names, in operand `k`.
 fn place(op: &Op, k: usize, key: &str) -> Result<usize, Reason> {
     let name = op.axis(key)?;
     op.operands()[k].axes.iter().position(|a| a.name == *name).ok_or_else(|| format!("operand {k} has no axis {name}").into())
@@ -38,7 +38,7 @@ pub fn top_softmax(x: &Tensor, axis: usize, n: usize) -> Tensor {
     y
 }
 
-/// Only the experts of this device, each {expert, …} as the definition lists them.
+/// The weights of the experts of this device only, each {expert, …} as the definition lists them.
 pub struct Weights<'a> {
     pub gate: &'a Tensor,
     pub up: &'a Tensor,

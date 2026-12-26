@@ -4,16 +4,17 @@ use moonlet_runtime::{row, Compute, Reason, RowsOnce, Tensor};
 
 /// What has to be right about a value before another one leaves the device.
 pub(super) enum Check {
-    /// The numbers in an operand are rows of the value that [`Rows`] names. Those of the result are written, so they have to be different.
+    /// The numbers in an operand are rows of the value that [`Rows`] names. If that is the result, the rows are written, so the numbers have to be
+    /// different.
     Rows {
         value: String,
-        /// In the whole value: the first cell that is here, along every axis.
+        /// The first cell of the operand that is here, along every axis of the whole value.
         starts: Vec<usize>,
         count: usize,
         /// The axes that the table has too, if the rows are written: along them, other numbers are for other rows.
         once: Option<Vec<usize>>,
     },
-    /// It is 0. If not, the type of a result does not have it.
+    /// The value is 0. If not, the type of a result does not have what came out.
     Zero(CudaError),
 }
 

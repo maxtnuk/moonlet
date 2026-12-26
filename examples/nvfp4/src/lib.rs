@@ -75,24 +75,24 @@ impl DType for Nvfp4 {
     }
 }
 
-/// `code` is below 127.
+/// The number of a code of E4M3. `code` is below 127.
 fn e4m3(code: u8) -> f64 {
     let (exponent, digits) = (code as i32 >> 3, (code & 7) as f64);
     if exponent == 0 { digits * 2f64.powi(-9) } else { (8.0 + digits) * 2f64.powi(exponent - 10) }
 }
 
-/// `x` is not below 0. Of two numbers that are equally near, the even code.
+/// The code of the nearest number. `x` is not below 0. Of two numbers that are equally near, the even code.
 fn nearest(x: f64, codes: std::ops::Range<u8>, number: impl Fn(u8) -> f64) -> u8 {
     let far = |code: u8| (number(code) - x).abs();
     codes.min_by(|a, b| far(*a).total_cmp(&far(*b)).then((a % 2).cmp(&(b % 2)))).expect("there are codes")
 }
 
-/// The largest cell is without its sign.
+/// The scale of the value, from its largest cell without its sign.
 fn scale(largest: f64) -> f32 {
     ((largest / (LARGEST.0 * LARGEST.1)) as f32).max(f32::MIN_POSITIVE)
 }
 
-/// `scale` is that of all the cells.
+/// The codes of a block. `scale` is that of all its cells.
 fn cells(x: &[f64; BLOCK], scale: f64) -> [u8; BLOCK] {
     x.map(|x| {
         let code = if scale == 0.0 { 0 } else { nearest(x.abs() / scale, 0..8, |c| CELLS[c as usize]) };
@@ -105,7 +105,7 @@ fn number(code: u8, scale: f64) -> f64 {
     if code & 8 == 0 { x } else { -x }
 }
 
-/// 16 times 1 is not `6 · ⅙`, which E4M3 cannot hold, but `4 · ¼`, which loses nothing.
+/// The scale and the cells of a block. 16 times 1 is not `6 · ⅙`, which E4M3 cannot hold, but `4 · ¼`, which loses nothing.
 fn block(x: &[f64; BLOCK], whole: f64) -> (u8, [u8; BLOCK]) {
     let with = |code: u8| (code, cells(x, e4m3(code) * whole));
     let exact = |(code, cells): &(u8, [u8; BLOCK])| x.iter().zip(cells).all(|(x, c)| number(*c, e4m3(*code) * whole) == *x);

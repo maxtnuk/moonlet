@@ -50,7 +50,7 @@ fn largest(x: &Tensor, k: usize) -> [Tensor; 2] {
     [v, at]
 }
 
-/// On four processes, compared with `want`. With `build`, the devices are the executables made from generated source.
+/// Runs the system on four processes, and compares the result with `want`. With `build`, the devices are the executables made from generated source.
 fn run(name: &str, text: &str, x: &Tensor, returns: &str, want: &Tensor, build: bool) -> String {
     run_with(name, text, &[("x", x)], returns, want, build)
 }
@@ -250,7 +250,7 @@ fn other_backends_refuse_before_the_run() {
     assert!(moonlet_runtime::Unsupported::of(&program, 0, &backend()).is_empty());
 }
 
-/// With its exit code and the files that it wrote to `out`, which is removed. Without the numbers of the processes.
+/// What a command says, with its exit code and the files that it wrote to `out`, which is removed. Without the numbers of the processes.
 fn said(command: &mut Command, out: &Path) -> (Option<i32>, String, String, BTreeMap<String, Vec<u8>>) {
     let done = command.output().unwrap();
     let [text, errors] = [done.stdout, done.stderr].map(|x| String::from_utf8(x).unwrap());

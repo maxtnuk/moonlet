@@ -178,7 +178,7 @@ class Build:
         self.add(f"causal attention {t}", products.causal_attention_kernel, "causal_attention", t, sizes, 4, loops, grid, needs, steps)
 
     def matmul_f32(self) -> None:
-        """It has no use for the units that multiply tiles, which take only 16 bits."""
+        """A kernel without the units that multiply tiles, which take only 16 bits."""
         self.add(
             "matmul f32",
             products.matmul_f32_kernel,

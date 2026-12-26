@@ -51,7 +51,7 @@ def bias_after_the_sum(mlp):
 
 
 def by_rank(qkv, ranks):
-    """The rows in an order in which one cut gives each rank its part of q, of k and of v."""
+    """Puts the rows in an order in which one cut gives each rank its part of q, of k and of v."""
     parts = [part.chunk(ranks) for part in qkv.weight.data.chunk(3)]
     qkv.weight.data = torch.cat([part[rank] for rank in range(ranks) for part in parts])
 
@@ -111,7 +111,7 @@ def record_gemma(folder, fixed):
     mine = weights()
     with torch.no_grad(), Log(folder, cells=True, ops={"act": gelu}) as log:
         name_inputs(log, mine, axes, {"head·hd", "ffn"})
-        # the same numbers, joined where the log sees it
+        # the same numbers again, because the log has to see that the weight is q, k and v joined
         del qkv.weight
         qkv.weight = torch.cat([mine["q"], mine["k"], mine["v"]])
         log.result(model(ids))

@@ -49,7 +49,7 @@ pub fn sort(x: &Tensor, axis: usize) -> Tensor {
     })
 }
 
-/// Largest first, and their indices.
+/// The largest cells first, and their indices.
 pub fn top_k(x: &Tensor, axis: usize, k: usize) -> Vec<Tensor> {
     // the sort is stable, so equal values stay in the order of their indices
     let first = |line: &[f64]| {

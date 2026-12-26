@@ -17,9 +17,9 @@ use thiserror::Error;
 pub enum Axes {
     /// The instruction names them in an attribute.
     Named(Vec<Name>),
-    /// Those that exactly these have: operands by number, and after them the results.
+    /// The axes that exactly these have: operands by number, and after them the results.
     In(Vec<usize>),
-    /// Any of those that belong to no other loop. The results have them all.
+    /// Axes that belong to no other loop. The results have them all.
     Rest,
 }
 
@@ -29,14 +29,14 @@ pub struct Shape {
     pub loops: BTreeMap<At, (Axes, bool)>,
 }
 
-/// 0 if an operand or a result does not have the axis. The operands come first.
+/// The steps in the operands, and after them in the results. A step is 0 if one does not have the axis.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Loop {
     pub size: usize,
     pub steps: Vec<usize>,
 }
 
-/// One that is not here has one cell.
+/// A loop that is not in `of` has one cell.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Loops {
     pub of: BTreeMap<At, Loop>,
@@ -53,7 +53,7 @@ impl Loops {
         self.of.get(&at).map_or(0, |l| l.steps[k])
     }
 
-    /// At most `cells` along one loop, each with the number of its first cell there.
+    /// One loop cut into pieces of at most `cells` cells, each with the number of its first cell there.
     pub fn pieces(&self, at: At, cells: usize) -> Vec<(usize, Loops)> {
         let Some(l) = self.of.get(&at) else { return vec![] };
         let piece = |first: usize| {
@@ -75,7 +75,7 @@ pub enum NoLoops {
 }
 
 impl Shape {
-    /// None if it is one of the rest.
+    /// The loop that the axis belongs to. `None` if it is one of the rest.
     fn at(&self, axis: &Name, x: &[View], y: &[View]) -> Option<At> {
         let named = self.loops.iter().find(|(_, (a, _))| matches!(a, Axes::Named(names) if names.contains(axis)));
         let have: Vec<usize> = x.iter().chain(y).enumerate().filter(|(_, v)| v.axes.iter().any(|a| a.name == *axis)).map(|(k, _)| k).collect();
@@ -107,7 +107,7 @@ impl Shape {
         Ok(parts)
     }
 
-    /// Over all cells of the results `y`, and over what is behind them in the operands.
+    /// The loops over all cells of the results `y`, and over what is behind them in the operands.
     ///
     /// ```text
     /// matmul x0{a:2, k:3, b:4}, x1{k:3, c:5} → y{a:2, b:4, c:5}      steps in x0, x1, y
@@ -144,8 +144,8 @@ impl Shape {
         Ok(loops)
     }
 
-    /// For a copy of operand `k`, or of a result if there are not so many operands. The axes of every loop follow each other, and those of `inner`
-    /// are the last. The lines along them start at multiples of `multiple` cells. Also returns how many cells it takes.
+    /// The view of a copy of operand `k`, or of a result if there are not so many operands. The axes of every loop follow each other, and those of
+    /// `inner` are the last. The lines along them start at multiples of `multiple` cells. Also returns how many cells it takes.
     /// `{a:2, b:3, c:4}` with lines along b at multiples of 16 has the steps 64, 1, 16 and takes 128 cells.
     pub fn near(&self, x: &[View], y: &[View], k: usize, inner: Option<At>, multiple: usize) -> (View, usize) {
         let v = x.get(k).unwrap_or_else(|| &y[k - x.len()]);
@@ -168,7 +168,7 @@ impl Shape {
     }
 }
 
-/// The last loop, or the largest one, so that the kernel starts as rarely as possible.
+/// Takes out the last loop, or the largest one, so that the kernel starts as rarely as possible.
 fn take(all: &mut Vec<Loop>, last: bool) -> Option<Loop> {
     let largest = (0..all.len()).max_by_key(|k| all[*k].size)?;
     Some(all.remove(if last { all.len() - 1 } else { largest }))
@@ -183,7 +183,7 @@ mod tests {
         Name::new(n).unwrap()
     }
 
-    /// With all cells next to each other, as in `heads:16 d:64`.
+    /// A value with all cells next to each other, as in `heads:16 d:64`.
     fn view(axes: &str) -> View {
         View::whole(Buffer(0), axes.split(' ').map(|a| a.split_once(':').unwrap()).map(|(n, s)| (name(n), s.parse().unwrap())))
     }
@@ -194,7 +194,7 @@ mod tests {
         of.chain(l.more.iter().map(|l| format!("+{}", one(l)))).collect::<Vec<_>>().join(" ")
     }
 
-    /// `m: in x0 y` and so on, or `n: named`. The first letters are loops whose cells are lines of the result.
+    /// A shape with these loops, `m: in x0 y` and so on, or `n: named`. The first letters are loops whose cells are lines of the result.
     fn shape(line: &str, loops: &[(char, Axes)]) -> Shape {
         Shape { loops: loops.iter().map(|(at, axes)| (At(*at), (axes.clone(), line.contains(*at)))).collect() }
     }

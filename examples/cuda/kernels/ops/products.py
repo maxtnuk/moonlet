@@ -97,7 +97,7 @@ def matmul_kernel(
 def matmul_f32_kernel(
     a, b, c, M, N, K, sag, sam, sak, sbg, sbk, sbn, scg, scm, BM: gl.constexpr, BN: gl.constexpr, BK: gl.constexpr, num_warps: gl.constexpr
 ):
-    """The same without tensor cores, which cannot multiply `f32` exactly. Any strides, any sizes."""
+    """C = A · B as in `matmul_kernel`, without tensor cores, which cannot multiply `f32` exactly. Any strides, any sizes."""
     l: gl.constexpr = gl.BlockedLayout([1, 1], [32, 1], [num_warps, 1], [1, 0])
     lhs_l: gl.constexpr = gl.DotOperandLayout(parent=l, operand_index=0, k_width=0)
     rhs_l: gl.constexpr = gl.DotOperandLayout(parent=l, operand_index=1, k_width=0)

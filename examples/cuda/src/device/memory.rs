@@ -19,7 +19,7 @@ pub(super) struct Memory<'a> {
     free: Vec<Block>,
     /// Values that nobody has looked at yet: copies of numbers of rows, and what kernels say about their results.
     pub(super) unchecked: Vec<(Check, View)>,
-    /// The kernel that runs now writes here that the type of the result does not have it.
+    /// Where the kernel that runs now writes that the type of the result does not have what comes out.
     pub(super) wrong: Option<Buffer>,
 }
 
@@ -43,10 +43,10 @@ impl<'a> Memory<'a> {
         Ok(self.places.get(buffer.0 as usize).and_then(Option::as_ref).ok_or_else(|| format!("nothing is in the buffer {}", buffer.0))?)
     }
 
-    /// Free places included, never more of the GPU than the limit and what the topology says.
+    /// Memory for so many bytes. With the free places, the device never takes more of the GPU than the limit and what the topology says.
     fn block(&mut self, bytes: usize) -> Result<Block, Reason> {
         let size = rounded(bytes);
-        // the smallest that is large enough, but not one that would be wasted
+        // the smallest free place that is large enough, but not one that would be wasted
         let near = self.free.iter().enumerate().filter(|(_, b)| (size..=size * 2).contains(&b.size())).min_by_key(|(_, b)| b.size());
         if let Some((k, _)) = near {
             return Ok(self.free.swap_remove(k));
@@ -77,12 +77,12 @@ impl<'a> Memory<'a> {
         Ok(Buffer(self.places.len() as u32 - 1))
     }
 
-    /// The axis along which cells share a scale; the types of this device have none.
+    /// Reads and writes cells of this type. No type of this device has an axis along which cells share a scale.
     fn codec(&self, elem: &Elem) -> Result<&dyn Codec, Reason> {
         Ok(self.cuda.codec(&*elem.dtype)?)
     }
 
-    /// Room for the same cells next to each other.
+    /// Room for the cells of `v`, next to each other.
     pub(super) fn dense(&mut self, v: &View) -> Result<View, Reason> {
         let elem = self.place(v.buffer)?.elem.clone();
         Ok(View::whole(self.put(v.cells(), &elem)?, v.axes.iter().map(|a| (a.name.clone(), a.size))))
@@ -154,7 +154,8 @@ impl Store for Memory<'_> {
         Ok(())
     }
 
-    /// Nothing that a kernel here writes is read again: each has the cells of a line in registers, or did not write them yet.
+    /// The operands whose place the result can take. A kernel in this folder never reads again what it has written: it has the cells of a line in
+    /// registers, or did not write them yet.
     fn reusable_inputs(&self, c: &Compute) -> Vec<usize> {
         let all: Vec<&Kernel> = self.cuda.fitting(c).into_iter().map(|k| &self.cuda.kernels[k]).collect();
         (0..c.inputs.len()).filter(|k| all.iter().all(|kernel| kernel.over.contains(k))).collect()
@@ -190,7 +191,7 @@ mod tests {
     use std::path::Path;
     use test_case::test_case;
 
-    /// Only these cells become 0, in every type and wherever they are. Like the tests in `tests`, it needs a GPU and the compiled kernels.
+    /// Only the cells of `block` become 0, in every type and wherever they are. Like the tests in `tests`, it needs a GPU and the compiled kernels.
     #[test_case(&[0..3, 0..4, 0..5]; "all")]
     #[test_case(&[0..3, 0..4, 3..5]; "the ends of all lines")]
     #[test_case(&[0..3, 3..4, 0..5]; "the last lines")]
