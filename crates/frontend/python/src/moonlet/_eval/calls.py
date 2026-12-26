@@ -36,8 +36,10 @@ class Calls(Part):
             return self.call_function(f, node, self.function(f, node, fn))
         if any(fn is b for b in BUILTINS):
             if node.keywords:
-                more = [f"from moonlet.ops import {name}"] if name in ops.ALL.values() else []
-                return self.wrong(f, node, f"{name} can only have plain arguments here", *more)
+                if name in ops.ALL.values():
+                    says = f"this {name} is the one of Python, which does not take {node.keywords[0].arg or '**'}"
+                    return self.wrong(f, node, says, f"from moonlet.ops import {name}")
+                return self.wrong(f, node, f"{name} can only have plain arguments here")
             if (
                 fn is len
                 and len(node.args) == 1
@@ -51,6 +53,8 @@ class Calls(Part):
         if c and not isinstance(c, Setting):
             return self.wrong(f, node.func, f"{name} is {what(c)}, not a function")
         last = name.split(".")[-1]
+        if fn is not None and getattr(fn, "__module__", "") == "math" and (help := self.of_numbers(f, node, last)):
+            return self.wrong(f, node.func, f"{name} cannot be called in a model function", help)
         instead = (f"write {last}(…), with {last} from moonlet.ops",) if last in ops.ALL.values() else own_operation(last)
         if last not in ops.ALL.values() and not has_formula(last):
             called = ", ".join(b.__name__ for b in BUILTINS)
@@ -59,6 +63,16 @@ class Calls(Part):
             )
             instead = (help, *instead)
         return self.wrong(f, node.func, f"{name} cannot be called in a model function", *instead)
+
+    def of_numbers(self, f: Frame, node: ast.Call, name: str) -> str | None:
+        """For a function of `math` that gets no tensor: the operation of the same name would refuse it."""
+        given = [self.b.expressions.eval(f, a).value for a in node.args]
+        if not given or not all(isinstance(v, Setting) and isinstance(v.value, int | float) for v in given):
+            return None
+        if name == "sqrt" and len(given) == 1:
+            n = ast.unparse(node.args[0])
+            return f"write {n if isinstance(node.args[0], ast.Name | ast.Attribute | ast.Constant) else f'({n})'} ** 0.5"
+        return "compute this number before build, and give it to the model as a setting, such as scale: float"
 
     def function(self, f: Frame | None, node: ast.AST | None, fn: FunctionType) -> Def:
         try:

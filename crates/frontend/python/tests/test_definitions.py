@@ -332,6 +332,14 @@ def of_python[tok](x: {tok}):
     return math.sqrt(x)  # ty: ignore[invalid-argument-type]
 
 
+def root_of_a_number[tok](x: {tok}, n: int = 3):
+    return x * math.sqrt(4) + x / math.sqrt(n * 2)
+
+
+def other_of_a_number[tok](x: {tok}):
+    return x * math.exp(2)
+
+
 def two_axes[tok, hidden](x: {tok, hidden}):
     return ops.sum(x, over=(tok, hidden))
 
@@ -343,6 +351,8 @@ def two_axes[tok, hidden](x: {tok, hidden}):
         (from_ops, ["moonlet.ops has no erfc\n", *(s.replace("foo", "erfc") for s in (AS_FUNCTION, OWN))]),
         (from_ops_misspelled, ["did you mean softmax?", OWN.replace("foo", "softmx")]),
         (of_python, ["math.sqrt cannot be called", "write sqrt(…), with sqrt from moonlet.ops"]),
+        (root_of_a_number, ["math.sqrt cannot be called", "help: write 4 ** 0.5\n", "help: write (n * 2) ** 0.5"]),
+        (other_of_a_number, ["math.exp cannot be called", "help: compute this number before build, and give it to the model as a setting"]),
         (two_axes, ["one axis is needed here, not 2", "is sum(sum(x, over=tok), over=hidden)"]),
     ],
 )
@@ -512,3 +522,10 @@ def test_functions_of_pytorch_are_no_model_functions(model, help):
     """The place is in the model, and not in a file of PyTorch."""
     e = fails("cannot be called in a model function", help, f=model, sizes={"tok": 4})
     assert [p.place.file for p in e.problems] == [__file__]
+
+
+def test_a_size_of_an_axis_that_is_made():
+    def model[tok, hidden, head, hd](x: {tok, hidden}):
+        return ops.unflatten(x, hidden, to=(head, hd), sizes=(2, ...))
+
+    fails("hd is in no input of model", "help: leave hd out of the sizes in build", f=model, sizes={"tok": 4, "hidden": 8, "hd": 4})

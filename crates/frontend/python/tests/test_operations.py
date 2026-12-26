@@ -461,7 +461,7 @@ def formulas[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]):
 #           ^ a tensor is needed here, but this is the weights Mlp
 #           help: it has gate, up, down
     g = sum(x, over=hidden)
-#       ^^^^^^^^^^^^^^^^^^^ sum can only have plain arguments here
+#       ^^^^^^^^^^^^^^^^^^^ this sum is the one of Python, which does not take over
 #       help: from moonlet.ops import sum
     g = ops.sum(x, over=ffn)
 #                       ^^^ there is no axis ffn in the value {tok, hidden}
