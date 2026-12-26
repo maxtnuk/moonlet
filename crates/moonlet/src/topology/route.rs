@@ -6,7 +6,7 @@
 use super::{Bandwidth, Graph};
 use crate::error::TopologyError;
 use crate::types::BinaryName;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
 /// Prepared for finding paths.
 pub struct Net {
@@ -45,19 +45,14 @@ impl Net {
     }
 
     pub fn path(&self, from: usize, to: usize) -> Result<Vec<Hop>, TopologyError> {
-        self.widest(from, to, |_| true).ok_or_else(|| TopologyError::NoPath { from: self.names[from].clone(), to: self.names[to].clone() })
+        self.toward(to, None).path(from)
     }
 
-    /// The path of what a line of `binary`, a kind of link or a switch, sends. A faster link beside it is not taken, because the line does
-    /// not say so: with `pcie` for all chips and `nvlink` between two of them, a `pcie` line crosses only `pcie`.
-    ///
-    /// Only links of the binary; if they do not join the two, also those of the levels (chip → node → `ib` → node → chip); if they
-    /// do not either, all (chip → network card → `ib` → …). If none of these crosses a link of the binary, it is [`Net::path`].
-    pub fn path_over(&self, binary: &BinaryName, from: usize, to: usize) -> Result<Vec<Hop>, TopologyError> {
-        let own = |k: usize| self.edges[k].0 == binary.as_str() || self.from[k].0.contains(binary);
-        let usable: [&dyn Fn(usize) -> bool; 3] = [&own, &|k| own(k) || self.from[k].1, &|_| true];
-        let path = usable.iter().find_map(|u| self.widest(from, to, u).filter(|p| p.iter().any(|(k, _)| own(*k))));
-        path.map_or_else(|| self.path(from, to), Ok)
+    /// To find the paths of several elements to the same one. With `over`, a kind of link or a switch, they are those of what a line of this
+    /// binary sends. A faster link beside it is not taken, because the line does not say so: with `pcie` for all chips and `nvlink` between
+    /// two of them, a `pcie` line crosses only `pcie`.
+    pub fn toward<'n>(&'n self, to: usize, over: Option<&'n BinaryName>) -> Toward<'n> {
+        Toward { net: self, to, over, trees: HashMap::new() }
     }
 
     /// Whether links of `kind` join these devices, through other elements but through no other one of the first `devices` elements.
@@ -73,39 +68,86 @@ impl Net {
         }
         set.iter().all(|d| seen.contains(d))
     }
+}
 
-    fn widest(&self, from: usize, to: usize, usable: impl Fn(usize) -> bool) -> Option<Vec<Hop>> {
-        let fast = self.speeds.iter().find_map(|s| self.shortest(from, to, |k| usable(k) && self.edges[k].1 >= Some(*s)));
-        fast.or_else(|| self.shortest(from, to, usable))
-    }
+/// The paths to one element. What is found for one start is kept for the next.
+pub struct Toward<'n> {
+    net: &'n Net,
+    to: usize,
+    over: Option<&'n BinaryName>,
+    /// By which links they use, and the number of the slowest speed; the last one is for links without a bandwidth too.
+    trees: HashMap<(Links, usize), Tree>,
+}
 
-    /// `usable` is asked about the number of a link.
-    fn shortest(&self, from: usize, to: usize, usable: impl Fn(usize) -> bool) -> Option<Vec<Hop>> {
-        let next = |x: usize| self.near[x].iter().copied().filter(|&(_, k)| usable(k));
-        let mut left = vec![usize::MAX; self.names.len()];
-        left[to] = 0;
-        let mut queue = vec![to];
-        let mut i = 0;
-        while let Some(&x) = queue.get(i) {
-            i += 1;
-            for (y, _) in next(x) {
-                if left[y] == usize::MAX {
-                    left[y] = left[x] + 1;
-                    queue.push(y);
-                }
+/// Which links a path can use.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Links {
+    Own,
+    /// Also those of the levels: chip → node → `ib` → node → chip.
+    Levels,
+    /// chip → network card → `ib` → …
+    All,
+}
+
+/// (number of steps to the end, next element, link to it), per element that has a path.
+type Tree = Vec<Option<(usize, usize, usize)>>;
+
+impl Toward<'_> {
+    /// Only links of the binary; if they do not join the two, also those of the levels; if they do not either, or without crossing a link of
+    /// the binary, all.
+    pub fn path(&mut self, from: usize) -> Result<Vec<Hop>, TopologyError> {
+        let of_the_binary = if self.over.is_some() { &[Links::Own, Links::Levels][..] } else { &[] };
+        for &links in of_the_binary {
+            if let Some(path) = self.widest(from, links).filter(|p| p.iter().any(|(k, _)| self.usable(*k, Links::Own))) {
+                return Ok(path);
             }
         }
-        if left[from] == usize::MAX {
-            return None;
+        self.widest(from, Links::All).ok_or_else(|| TopologyError::NoPath { from: self.net.names[from].clone(), to: self.net.names[self.to].clone() })
+    }
+
+    fn usable(&self, k: usize, links: Links) -> bool {
+        let own = || self.over.is_some_and(|o| self.net.edges[k].0 == o.as_str() || self.net.from[k].0.contains(o));
+        match links {
+            Links::Own => own(),
+            Links::Levels => own() || self.net.from[k].1,
+            Links::All => true,
         }
-        let (mut path, mut x) = (vec![], from);
-        while x != to {
-            let closer = next(x).filter(|&(y, _)| left[y] + 1 == left[x]);
-            let (y, k) = closer.min_by_key(|&(y, k)| (&self.names[y], &self.edges[k].0, k))?;
-            path.push((k, x));
-            x = y;
+    }
+
+    fn widest(&mut self, from: usize, links: Links) -> Option<Vec<Hop>> {
+        (0..=self.net.speeds.len()).find_map(|speed| {
+            if !self.trees.contains_key(&(links, speed)) {
+                self.trees.insert((links, speed), self.tree(links, speed));
+            }
+            let tree = &self.trees[&(links, speed)];
+            let (mut path, mut x) = (vec![], from);
+            while x != self.to {
+                let (_, y, k) = tree[x]?;
+                path.push((k, x));
+                x = y;
+            }
+            Some(path)
+        })
+    }
+
+    fn tree(&self, links: Links, speed: usize) -> Tree {
+        let least = self.net.speeds.get(speed);
+        let usable = |k: usize| self.usable(k, links) && least.is_none_or(|s| self.net.edges[k].1 >= Some(*s));
+        let first = |(y, k): (usize, usize)| (&self.net.names[y], &self.net.edges[k].0, k);
+        let mut tree: Tree = vec![None; self.net.names.len()];
+        let mut queue = VecDeque::from([(self.to, 0)]);
+        while let Some((x, steps)) = queue.pop_front() {
+            for &(y, k) in self.net.near[x].iter().filter(|(y, k)| *y != self.to && usable(*k)) {
+                match tree[y] {
+                    None => queue.push_back((y, steps + 1)),
+                    // of the paths that are as short, the first by names
+                    Some((n, z, l)) if n == steps + 1 && first((x, k)) < first((z, l)) => {}
+                    Some(_) => continue,
+                }
+                tree[y] = Some((steps + 1, x, k));
+            }
         }
-        Some(path)
+        tree
     }
 }
 
@@ -126,6 +168,32 @@ mod tests {
         net.path(0, 1).unwrap().iter().map(|(k, _)| net.edges[*k].0.as_str()).collect::<Vec<_>>().join(" ")
     }
 
+    /// The links to chip 2 come first.
+    const SQUARE: &str = "edge chip[0] — chip[2]  a bw=9\nedge chip[2] — chip[3]  a bw=9\nedge chip[0] — chip[1]  a bw=9\nedge chip[1] — chip[3]  a bw=9\n";
+
+    #[test_case(0, 3 => vec![0, 1]; "there")]
+    #[test_case(3, 0 => vec![3, 1]; "back")]
+    fn the_first_by_name(from: usize, to: usize) -> Vec<usize> {
+        let net = super::Net::new(&Topology::parse("t", &format!("level chip device\nlevel node = chip × 4  sw bw=5\n{SQUARE}")).unwrap().graph().unwrap());
+        net.path(from, to).unwrap().iter().map(|(_, x)| *x).collect()
+    }
+
+    /// Between any two of six elements, with ways as short as each other: what was found for the starts before changes nothing.
+    #[test_case(None; "over any links")]
+    #[test_case(Some("a"); "over some that do not reach all")]
+    #[test_case(Some("b"); "over slow ones")]
+    fn several_starts(over: Option<&str>) {
+        let edges = format!("{SQUARE}edge chip[3] — chip[4]  b bw=2\n");
+        let net = super::Net::new(&Topology::parse("t", &format!("level chip device\nlevel node = chip × 5  sw bw=5\n{edges}")).unwrap().graph().unwrap());
+        let over = over.map(|o| crate::BinaryName::new(o).unwrap());
+        for to in 0..net.names.len() {
+            let mut toward = net.toward(to, over.as_ref());
+            for from in 0..net.names.len() {
+                assert_eq!(toward.path(from).unwrap(), net.toward(to, over.as_ref()).path(from).unwrap(), "{from} → {to}");
+            }
+        }
+    }
+
     const PAIR: &str = "edge chip[0, 0] — chip[0, 1]  nvlink bw=900\nedge chip[0, 0] — chip[1, 0]  nvlink bw=900\n";
     const CARDS: &str = "element nic[0..1] nic\nedge chip[n, 0] — nic[n]  cable bw=100\nedge nic[0] — nic[1]  ib bw=50  replace pod\n";
 
@@ -135,7 +203,7 @@ mod tests {
     fn over_a_link_without_a_bandwidth(more: &str) -> String {
         let text = format!("level chip device\nlevel node = chip × 3  wire  ring\nlevel pod = node × 2  ib bw=50\n{more}");
         let net = super::Net::new(&Topology::parse("t", &text).unwrap().graph().unwrap());
-        net.path_over(&crate::BinaryName::new("wire").unwrap(), 0, 1).unwrap().iter().map(|(k, _)| net.edges[*k].0.as_str()).collect::<Vec<_>>().join(" ")
+        net.toward(1, Some(&crate::BinaryName::new("wire").unwrap())).path(0).unwrap().iter().map(|(k, _)| net.edges[*k].0.as_str()).collect::<Vec<_>>().join(" ")
     }
 
     /// From chip 0 to another of two nodes with two chips.
@@ -149,6 +217,6 @@ mod tests {
     fn over(more: &str, binary: &str, to: usize) -> String {
         let text = format!("level chip device\nlevel node = chip × 2  pcie bw=64\nlevel pod = node × 2  ib bw=50\n{more}");
         let net = super::Net::new(&Topology::parse("t", &text).unwrap().graph().unwrap());
-        net.path_over(&crate::BinaryName::new(binary).unwrap(), 0, to).unwrap().iter().map(|(k, _)| net.edges[*k].0.as_str()).collect::<Vec<_>>().join(" ")
+        net.toward(to, Some(&crate::BinaryName::new(binary).unwrap())).path(0).unwrap().iter().map(|(k, _)| net.edges[*k].0.as_str()).collect::<Vec<_>>().join(" ")
     }
 }
