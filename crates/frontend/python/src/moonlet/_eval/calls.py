@@ -104,7 +104,7 @@ class Calls(Part):
             raise Reported from None
 
     def match(self, f: Frame, node: ast.Call, name: str, params: list[Param]) -> dict[str, ast.expr]:
-        """As Python does it."""
+        """Which argument is for which input, as Python decides it."""
         out: dict[str, ast.expr] = {}
         places = [p for p in params if not p.keyword_only]
         usage = f"it is called as {name}({', '.join(p.name + ('=…' if p.keyword_only else '') for p in params if not (p.keyword_only and p.default))})"

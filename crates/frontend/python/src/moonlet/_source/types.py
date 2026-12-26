@@ -25,7 +25,7 @@ class Shape:
     names: tuple[str, ...]
     open: bool
     node: ast.expr
-    """With the element type."""
+    """The type as it is written, with the element type."""
     stored: Stored | None = None
 
     @property
@@ -46,7 +46,7 @@ class Group:
     names: tuple[str, ...]
     node: ast.expr
     stored: Stored | None = None
-    """Of the weights that do not say their own."""
+    """The element type of the weights that do not say their own."""
 
 
 @dataclass(frozen=True)

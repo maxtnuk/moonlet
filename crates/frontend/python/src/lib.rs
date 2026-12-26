@@ -3,7 +3,7 @@
 //! Everything goes in and out as values, and nothing is kept between two calls, except by `Running`.
 //!
 //! `programs` checks and compiles, `checks` compares a plan with its model or with a run, `pages` draws, `operations` says what a program can call, `costs` how long a plan would take, and `running` has devices
-//! that stay. The first two give `problems`.
+//! that stay. `summary` says what each device has and does, and `problems` is what the others find wrong.
 
 mod checks;
 mod costs;
@@ -19,7 +19,7 @@ use pyo3::prelude::*;
 /// Line, column and length in characters. The first two count from 1.
 type Place = (usize, usize, usize);
 
-/// Of a thread for work. Enough for the deepest expressions that the checker accepts, which needs up to 1 MiB.
+/// The bytes of the stack of a thread for work. Enough for the deepest expressions that the checker accepts, which needs up to 1 MiB.
 const STACK: usize = 8 << 20;
 
 #[pymodule]

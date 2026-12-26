@@ -19,7 +19,7 @@ __all__ = ["measured"]
 
 ROUNDS = 7
 ROW = 16
-"""One after the other, as in the layers of a model. The first one of a row also waits until the other devices begin, so it is not counted:
+"""Communications one after the other, as in the layers of a model. The first also waits until the other devices begin, so it is not counted:
 alone, 64 KiB between two GPUs seemed to take 84 µs, and in a row 19 µs, as in a layer."""
 
 
@@ -45,7 +45,7 @@ def measured(ranks: Sequence[int] | None) -> tuple[float, float]:
 
 
 def _device() -> torch.device:
-    """That of this process, which can communicate with the others afterwards."""
+    """The device of this process, which can communicate with the others afterwards."""
     if not dist.is_initialized():
         _start()
     backends = dist.get_backend_config()
@@ -103,7 +103,7 @@ class Group:
         return time.perf_counter() - begin
 
     def _row_gpu(self, run: Callable[[], object]) -> float:
-        """By the clock of the GPU. It has to be busy until all is given to it, or this would be the time of Python."""
+        """Seconds by the clock of the GPU. It has to be busy until all is given to it, or this would be the time of Python."""
         long = self._long
         assert long is not None
         while True:

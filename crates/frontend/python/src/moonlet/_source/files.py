@@ -16,7 +16,7 @@ class File:
     lines: list[str]
     tree: ast.Module
     codes: dict[tuple[str, int], list[CodeType]]
-    """What the file compiles to, by name and first line."""
+    """The code objects that the file compiles to, by name and first line."""
     imports: Imports
 
     def place(self, node: ast.AST) -> Place:

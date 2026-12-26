@@ -106,7 +106,7 @@ impl Names {
         }
     }
 
-    /// `up` for the weight `p.up`, or a name that is nearly right.
+    /// Help for `up` in place of the weight `p.up`, or for a name that is nearly right.
     fn meant(&self, name: &str, inputs: &[String]) -> Option<String> {
         let own: Vec<&String> = inputs.iter().filter(|i| i.rsplit_once('.').is_some_and(|(_, last)| last == name)).collect();
         match own[..] {
@@ -167,7 +167,7 @@ fn rounded(input: &str, format: char, e: &CodecError) -> Option<String> {
     })
 }
 
-/// Only if it says for certain what was given: the numbers can as well be others, which only happen to have the shape that fits when it is turned.
+/// Help for a matrix whose two sizes are exchanged. It begins with "if", because the numbers can as well be others, which only happen to have the shape that fits when it is turned.
 fn turned(e: &StepsError) -> String {
     match e {
         StepsError::Shape { input, found, expected, axes } if found.len() == 2 && found[0] == expected[1] && found[1] == expected[0] => {

@@ -53,7 +53,7 @@ class Groups(Part):
         return (s.name, axes[s.along] if s.along else None) if s else None
 
     def write_stored(self, s: Stored | None, axes: Mapping[str, Axis | None]) -> Text:
-        """With a space before it."""
+        """The element type, with a space before it."""
         if s is None:
             return ""
         return concat(" ", s.name, "(", axes[s.along] or s.along, ")") if s.along else f" {s.name}"
@@ -78,7 +78,7 @@ class Groups(Part):
         return concat(name, self.write_stored(t.stored, axes)) if t.stored else name
 
     def write_value(self, t: Shape, v: Tensor, axes: Mapping[str, Axis | None]) -> Text:
-        """With all axes, and the element type that is written."""
+        """The shape with all axes, and the element type if one is written."""
         # an axis that the model made has no size in the dim line
         size = lambda a: "" if a.size is None or self.b.names.given.get(a.name) is a else f":{a.size}"
         return concat("{", join(", ", [concat(a, size(a)) for a in v.axes]), "}", self.write_stored(t.stored, axes))

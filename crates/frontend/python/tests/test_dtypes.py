@@ -73,7 +73,7 @@ def test_types_of_inputs_stay_where_they_are_written():
     assert "\nexact_2(x : {tok, ffn, hidden} f32) -> {tok, ffn, hidden} f32:\n" in t
     # an axis that the model made has its size there
     assert "\nmoved(x : {t:8, hidden} f32) -> {t" in t
-    # one that says nothing takes what it is given
+    # a function that names no types takes those that it is given
     assert "\nnorm(x, w)" in t
 
 

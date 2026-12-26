@@ -12,7 +12,7 @@ from .values import Frame, Stacked, Tensor, Weights, axes_of
 
 
 def unmade(f: Frame, axis: ast.Name) -> list[str]:
-    """`over=t`, and nothing has made `t`."""
+    """Help for `over=t` where nothing has made `t`."""
     found = seen(f, axis)
     if not found:
         return []
@@ -29,7 +29,7 @@ def unmade(f: Frame, axis: ast.Name) -> list[str]:
 
 
 def diagonal(f: Frame, lost: str) -> list[str]:
-    """`softmax(dot(q, k, over=hd), over=tok)`, where both have `tok`, and the result should still have it."""
+    """Help for `softmax(dot(q, k, over=hd), over=tok)`, where both have `tok`, and the result should still have it."""
     calls = [(c, n) for c in ast.walk(f.d.node) if isinstance(c, ast.Call) for n in over_nodes(c) if n.id == lost]
     found = [s for c, n in calls if called(c) == "softmax" and (s := seen(f, n)) and lost not in over_of(s[0])]
     if len(found) != 1:
@@ -68,7 +68,7 @@ def look(f: Frame, product: ast.Call, names: list[str], old: str, new: str) -> l
 
 
 def start(f: Frame, node: ast.expr) -> int:
-    """The first line of the statement."""
+    """The first line of the statement with this product."""
     return max(s.lineno for s in ast.walk(f.d.node) if isinstance(s, ast.stmt) and any(n is node for n in ast.walk(s)))
 
 
@@ -99,7 +99,7 @@ def seen(f: Frame, over: ast.Name) -> tuple[ast.Call, str, str] | None:
 
 
 def inside(f: Frame, node: ast.expr, names: set[str]) -> Iterator[ast.AST]:
-    """The formula with those of the names in it, until the first product."""
+    """The parts of a formula, and of the formulas of the names in it: `s * 2` leads to `s = dot(…)`. It does not go into a `dot`."""
     yield node
     if isinstance(node, ast.Call) and called(node) == "dot":
         return
@@ -117,7 +117,7 @@ def is_name(node: ast.AST, name: str) -> bool:
 
 
 def once(f: Frame, name: str) -> bool:
-    """Whether it is a tensor, and the same one in all of the function."""
+    """Whether the name is a tensor, and the same one in all of the function."""
     stored = sum(isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Store) for n in ast.walk(f.d.node))
     return isinstance(f.values.get(name), Tensor) and stored + any(p.name == name for p in f.d.params) == 1
 

@@ -44,7 +44,7 @@ class Topology:
     @classmethod
     @at_the_call
     def of(cls, what: Topology | str | os.PathLike[str]) -> Topology:
-        """One that is written as a text. A `Path` is a file, a `str` is the text itself."""
+        """A topology that is written as a text. A `Path` is a file, a `str` is the text itself."""
         if isinstance(what, Topology):
             return what
         given = Given.of(what, "topology")
@@ -130,7 +130,7 @@ class Topology:
             object.__setattr__(self, name, value)
 
     def complete(self) -> Topology:
-        """The same, or `ModelError` if no group joins the devices yet."""
+        """This topology itself, or `ModelError` if no group joins the devices yet."""
         if len(self._levels) == 1 and self._given.entries and (entry := self._given.entries[0]):
             help = f'add .group("node", 2, "link") for two of {self._levels[0]}, or with a 1 for a single one'
             raise ModelError([Problem("there is no group that joins the devices", entry.all(self._given.name), (help,))])
@@ -202,7 +202,7 @@ class Call:
         self._python += text + quote
 
     def refuse(self, message: str, *help: str, whole: bool = False) -> None:
-        """Because of the last argument, or of the whole call. The first reason counts."""
+        """Notes a mistake in the last argument, or in the whole call. The first one counts."""
         _, size, here = self._same[-1]
         self._wrong = self._wrong or (message, help, (0, 0) if whole else (here, size))
 

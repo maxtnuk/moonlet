@@ -11,7 +11,7 @@ __all__ = ["Runs", "Speeds", "Talks", "link", "speeds"]
 
 MIB = 1 << 20
 OWN = ("softmax", "silu", "rmsnorm", "div", "reciprocal", "sqrt", "exp", "log", "erf", "cos", "sin")
-"""Without a number of multiplications (`Muls::Unknown` in Rust), so each has a speed of its own."""
+"""The operations whose number of multiplications is not known (`Muls::Unknown` in Rust), so each has a speed of its own."""
 STEPS = ("softmax",)
 """What PyTorch does line by line on a GPU if the axis is not the last one. A sum and a maximum along it take no longer."""
 APART = 4096, 1024
@@ -27,7 +27,7 @@ class Runs(Protocol):
     program: str
     """What gives it the operations: `PyTorch 2.16.0`."""
     cell: int
-    """Bytes."""
+    """Bytes of one cell."""
 
     def free(self) -> int:
         """Bytes of its memory that nobody uses."""
@@ -38,7 +38,7 @@ class Runs(Protocol):
         ...
 
     def seconds(self, kind: str, *shape: int) -> float:
-        """Of one operation: a `matmul` of two square matrices, or another one on values of this shape."""
+        """The seconds of one operation: a `matmul` of two square matrices, or another one on values of this shape."""
         ...
 
     def across(self, kind: str, *shape: int) -> float:
@@ -93,7 +93,7 @@ def speeds(device: Runs, dtype: str, day: str) -> Speeds:
 
 COLUMNS = 8192
 LEAST = 64 * MIB
-"""Of one value: more than the caches of most devices."""
+"""Bytes of one value: more than the caches of most devices."""
 
 
 def _sizes(free: int, cell: int) -> tuple[int, int]:
@@ -129,10 +129,10 @@ class Talks(Protocol):
     """Devices that communicate."""
 
     size: int
-    """How many."""
+    """How many devices the link joins."""
 
     def seconds(self, kind: str, given: int) -> float:
-        """Of one `all_reduce` or `all_gather` to which each device gives so many bytes. All devices are told the same number."""
+        """The seconds of one `all_reduce` or `all_gather` to which each device gives so many bytes. All devices are told the same number."""
         ...
 
 

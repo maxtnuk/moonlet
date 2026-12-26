@@ -65,7 +65,7 @@ def alive(process: int) -> bool:
 
 
 def until_busy(process: int) -> None:
-    """Waits until it has computed for a second."""
+    """Waits until the process has computed for a second."""
     start = time.monotonic()
     while sum(map(int, Path(f"/proc/{process}/stat").read_text().rsplit(")", 1)[1].split()[11:13])) < 100:
         assert time.monotonic() - start < 60, "the device does not compute"
@@ -129,7 +129,7 @@ def test_element_types():
     with compile(Placement(build(two, {"a": 2}), ONE)).start() as p:
         x, y, z = array("f", [1.5, -2]), memoryview(array("f", [0.5, 3])), memoryview(array("q", [7, -(2**31)]))
         out = p.run(x=x, y=y, z=z)
-        # 4 bytes for each cell
+        # z with 4 bytes for each cell, and with 8 above
         again = p.run(x=x, y=y, z=array("i", [7, -(2**31)]))
     assert [r.format for r in out] == ["d", "f", "e", "q", "i"]
     assert [r.tolist() for r in out[:2]] == [[1.5, -2], [0.5, 3]]
@@ -433,7 +433,7 @@ def test_close():
     p.close()
     with pytest.raises(RuntimeError, match="the devices have ended, because close was called"):
         p.read("cache")
-    # without with
+    # without `with`, they end when nothing refers to them any more
     q = compiled(2).start(w=W, cache=EMPTY)
     processes = q.processes
     del q
@@ -463,7 +463,7 @@ def test_close_while_another_thread_waits():
 
     t = threading.Thread(target=run)
     t.start()
-    # this thread runs meanwhile
+    # `run` does not stop the other threads of Python, such as this one
     until_busy(p.processes[0])
     start = time.monotonic()
     p.close()

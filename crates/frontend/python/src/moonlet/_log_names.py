@@ -24,7 +24,7 @@ _INPUT = re.compile(r"([^\s\[\]]+)(?:\[([^\[\]]*)\])?")
 
 
 def plain(name: str) -> str:
-    """As a line of the log and a file can have it. The key of a dictionary could be anything."""
+    """The name in the form that a line of the log and a file can have. The key of a dictionary could be anything."""
     return re.sub(r"[\s/\\]", "_", name)
 
 

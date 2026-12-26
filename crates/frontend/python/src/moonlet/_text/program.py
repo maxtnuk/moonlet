@@ -78,7 +78,7 @@ class Model:
         return Problem(f"note: {g.message}", self._place(g.place), help, self._calls(g.calls))
 
     def problem(self, p: _native.Problem) -> Problem:
-        """With places in the Python code, and help in its words."""
+        """The problem with places in the Python code, and help in the words of Python."""
 
         def words(help: str) -> str:
             help = re.sub(r"(\S+)\[(\w+)=([^[]+) <- ([^[]+)\]", r"put(\1, \3, \4, over=\2)", help)

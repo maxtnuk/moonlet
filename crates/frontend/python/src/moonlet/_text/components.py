@@ -11,7 +11,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-# it reads models, which needs a newer Python than a log
+# `_source` reads models, which needs a newer Python than writing a log
 if TYPE_CHECKING:
     from .._source import File
 
@@ -81,7 +81,7 @@ class Function:
     lines: tuple[Text, ...]
     axes: tuple[Axis, ...]
     used: set[str]
-    """The names of axes in it, also in the functions it calls."""
+    """The names of axes in this function, and in the functions that it calls."""
 
 
 @dataclass(frozen=True)
@@ -95,7 +95,7 @@ class Call(Inline):
         """The axes of the function that have another name here."""
         f = self.function
         names = {a.name: b.name for a, b in zip(f.axes, self.axes, strict=True) if a.name != b.name}
-        # another function below uses this name for something that is renamed there. Saying it again keeps them apart
+        # `ffn=wide`, and `f` uses the name `wide` for another axis: `wide=wide` says that this one is the `wide` of here
         names |= {b: b for b in list(names.values()) if b in f.used and b not in names}
         return names
 
@@ -112,7 +112,7 @@ class Renamed(Inline):
 
 @dataclass(frozen=True)
 class Hanging:
-    """`start`, the parts with commas, and `end` in one line. If that is long, one part in each, below the first."""
+    """`start`, the parts with commas, and `end` in one line. If that is too long, each part has a line of its own."""
 
     start: str
     parts: tuple[Text, ...]

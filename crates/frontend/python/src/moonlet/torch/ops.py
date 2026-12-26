@@ -97,7 +97,7 @@ class _Function:
         return given
 
     def bound(self, args: Sequence[Any], kwargs: Mapping[str, Any]) -> dict[str, Any]:
-        """The same for a module, whose `forward` can be in a wrapper that takes everything."""
+        """What a call gives to a module, whose `forward` can be in a wrapper that takes everything."""
         assert self.module is not None
         try:
             call = inspect.signature(self.module.forward).bind(*args, **kwargs)

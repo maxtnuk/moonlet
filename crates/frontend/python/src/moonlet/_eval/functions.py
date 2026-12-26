@@ -23,7 +23,7 @@ class Functions(Part):
     def __init__(self, b: Builder) -> None:
         super().__init__(b)
         self.functions: dict[tuple, Function] = {}
-        """Those of the text, by what they say."""
+        """The functions of the text, by what they say."""
 
     def enter(self, f: Frame, node: ast.AST, d: Def, given: dict[str, tuple[Expr, ast.expr]]) -> tuple[Call, tuple[Tensor, ...]] | None:
         """How to call the function with these inputs, and its results. `None`, or `Reported` is raised, after a mistake."""

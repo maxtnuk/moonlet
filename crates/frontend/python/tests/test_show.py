@@ -75,7 +75,7 @@ def test_the_same_page_as_the_command(name, moonlet, tmp_path):
         return
     timed = command("--constants", tmp_path / "my.constants")
     assert python(hardware=tmp_path / "my.constants") == timed != command()
-    # only where they are from is another text
+    # only the text that says where the speeds are from is another one
     assert python(hardware=gpu).replace('"speeds":"given in Python"', f'"speeds":"in {tmp_path / "my.constants"}"') == timed
 
 

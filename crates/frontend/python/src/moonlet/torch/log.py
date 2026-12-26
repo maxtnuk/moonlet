@@ -226,7 +226,7 @@ class Log(TorchDispatchMode):
         self._file = None
 
     def _watch_model(self, model: torch.nn.Module) -> list[Any]:
-        """Write its inputs and results."""
+        """Write the inputs and results of the model."""
 
         def before(module: torch.nn.Module, args: Any, kwargs: Mapping[str, Any] = MappingProxyType({})) -> None:
             if module is model:
@@ -459,7 +459,7 @@ class Log(TorchDispatchMode):
         return f" reduce {op.lower()}" if isinstance(op, str) else ""
 
     def _strides(self, values: Sequence[Any]) -> str:
-        """Those of the tensors whose cells do not stand one after the other in memory: some libraries take the first cells of the memory then."""
+        """The strides of the tensors whose cells do not stand one after the other in memory: some libraries then take the first cells there."""
         tensors = [shards.mine(v) for _, v in parts(values) if isinstance(v, torch.Tensor)]
         apart = [t for t in tensors if t.layout == torch.strided and not t.is_contiguous()]
         return "".join([" strides", *(f" {self._tensors.text(t)}=[{','.join(map(str, t.stride()))}]" for t in apart)]) if apart else ""

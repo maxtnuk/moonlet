@@ -26,7 +26,7 @@ class Names(Part):
         self.given: dict[str, Axis] = {}
         """Axes of the inputs of the model."""
         self.renamed: dict[Axis, Axis] = {}
-        """Those that a rename made, and what they were before."""
+        """The axes that a `rename` made, and the axis that each was before."""
 
     def find(self, f: Frame, node: ast.Name) -> Value:
         name = node.id

@@ -20,7 +20,7 @@ __all__ = ["measured"]
 DTYPES = {"f16": torch.float16, "bf16": torch.bfloat16, "f32": torch.float32, "f64": torch.float64}
 ROUNDS = 9
 MANY = 300
-"""Short operations in a row. A GPU takes about a thousand before the program has to wait."""
+"""How many short operations are given to the GPU in a row. It takes about a thousand before the program has to wait."""
 
 ON_ONE: dict[str, Callable[[torch.Tensor], torch.Tensor]] = {
     "softmax": lambda x: torch.softmax(x, -1),
@@ -52,7 +52,7 @@ def measured(device: str, dtype: str, day: str) -> Speeds:
     except torch.OutOfMemoryError as e:
         raise RuntimeError(f"another program took the free memory of {gpu.name} meanwhile: close it, and measure again") from e
     finally:
-        # what PyTorch keeps for later would be missing for others
+        # or other programs could not have the memory that PyTorch keeps for later
         torch.cuda.empty_cache()
 
 
@@ -116,7 +116,7 @@ class Gpu:
         return median(found)
 
     def _took(self, run: Callable[[], object], times: int) -> tuple[float, bool]:
-        """Seconds by the clock of the GPU, and whether all was given to it before it began."""
+        """Seconds of the operations by the clock of the GPU, and whether all were given to it before it began."""
         begin, end = (torch.cuda.Event(enable_timing=True) for _ in range(2))
         begin.record(self._stream)
         for _ in range(times):

@@ -26,7 +26,7 @@ pub(crate) fn check(py: Python, text: &str) -> PyResult<Vec<Problem>> {
     })?
 }
 
-/// With a rule broken, the types say nothing.
+/// The plan, or an error if it breaks a rule: then its types say nothing.
 fn sound(text: &str) -> PyResult<System> {
     let system = System::parse("plan", text).map_err(|e| PyValueError::new_err(e.to_string()))?;
     let broken = system.verify().map_err(|e| PyValueError::new_err(e.to_string()))?.violations;
@@ -73,7 +73,7 @@ pub(crate) enum Whole {
 
 /// The ranks, the line of their source, and the text.
 type Finding = (Vec<usize>, String, String);
-/// The kind of the answer, its first line, the conditions, what was found, and the notes.
+/// The kind of the answer, its first line, the conditions, what was found, the help, and the notes.
 type Said = (&'static str, String, Vec<String>, Vec<Finding>, Vec<String>, Vec<String>);
 
 /// Compares the logs of a run with a plan. `names` is as for `Running`.

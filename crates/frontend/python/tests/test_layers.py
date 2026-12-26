@@ -147,7 +147,7 @@ def test_they_are_not_called_like_operations():
     here = {n for n, v in vars(layers).items() if isinstance(v, types.FunctionType) and v.__module__ == layers.__name__}
     assert here == {n for n in layers.__all__ if n.islower()}
     assert here & {*ops.ALL.values()} == set()
-    # the number of the settings gets to all norms
+    # the `eps` that `block` is given gets to all norms
     t = text_of(small_eps, {n: size for n, size in llama.SIZES.items() if n not in ("vocab", "layer")})
     assert t.count("eps=1e-6") == 1 and "eps=1e-5" not in t
     # the example has all of them, so they are checked too

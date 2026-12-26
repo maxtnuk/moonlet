@@ -91,7 +91,7 @@ FIRST = "from moonlet.model import build; from moonlet.placement import Placemen
         ("Placement", f"Placement is not in moonlet itself, but in moonlet.placement\n  help: write {FIRST}"),
         ("softmax", "softmax is not in moonlet itself, but in moonlet.ops\n  help: from moonlet.ops import softmax"),
         ("nothing", "cannot import name 'nothing' from 'moonlet'"),
-        # what a module only imports itself
+        # modules of the package only import it
         ("ast", "cannot import name 'ast' from 'moonlet'"),
     ],
 )
