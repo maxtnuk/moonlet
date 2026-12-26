@@ -40,7 +40,7 @@ chips = Topology("chip").group("node", 2, "nvlink")
 plan = compile(Placement(model, chips, {"chip": "h"}))
 ```
 
-`compile` finds out what the chips have to send. Here each has only a part of the sum, `dot.p`, so an `all_reduce` adds the parts, and `b` comes after it. `plan.show("bias.html")` draws this, and `print` says it in a few lines:
+`compile` finds out what the chips have to send. Here each has only a part of the sum, `dot.p`, so an `all_reduce` adds the parts, and `b` comes after it. `plan.show("bias.html")` draws this, and `print` says it in a few lines. To try it, [install](#install) Moonlet first, and start in the folder of this repository:
 
 ```console
 $ cp -r examples/pytorch-bugs/bias my-bias && cd my-bias
@@ -98,6 +98,7 @@ This is an early version, and the Python names and the files may change: [status
 You need Python 3.14 or newer and [Rust](https://rustup.rs) 1.100 or newer. A program that only [writes a log](docs/pytorch/record.md#what-you-need) can run with Python 3.12, and needs PyTorch 2.14 to 2.16. In a copy of this repository:
 
 ```bash
+python3.14 -m venv .venv && source .venv/bin/activate
 pip install numpy ./crates/frontend/python
 ```
 
