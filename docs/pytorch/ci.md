@@ -32,11 +32,4 @@ E  assert <different: rank 0 1, distributed.py:19: mlp.p is only this rank's par
 - **The plan is made anew each time,** from the model and the placement.
 - **No GPU is needed:** `gloo` on a CPU does. The inputs can be small and random.
 
-## What the check does not see
-
-- **A kernel that computes something wrong.** The log has the operations and not their results.
-- **What did not run:** other branches, other sizes, other numbers of ranks.
-- **Backward passes.** Only inference has been tried.
-- **A mistake in the model.** Then a right program is `different`, or a program with the same mistake `matches`. [Compare the model with the layer](model.md) first.
-
-More limits are in [Status and limits](../status.md#following-a-pytorch-program).
+A test that passes says nothing about a wrong kernel, a backward pass, or sizes that did not run: [What no answer shows](proof.md#what-no-answer-shows).

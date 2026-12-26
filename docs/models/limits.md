@@ -4,10 +4,10 @@ These cannot be written in a model:
 
 - **The logarithm of a number,** as `log(2)`: `log` is for tensors. Compute it before, and give it as a setting.
 - **Tables of numbers.** A table that no formula makes has to be an input. Cosines of positions are `cos(outer(…))`.
-- **Training.** [Nothing of it](../status/format.md) is there.
+- **Training.** There are no backward passes, gradients, losses or optimizers.
 - **Convolution without copies.** A `window` of 3 × 3 is 9 times as large as its value, and is written out. If the axis is divided, every device gets all windows, through an `all_reduce` of them.
 - **Shapes from data**, conditions on tensors, loops whose length depends on one, and random numbers. `if x > 0` is an error.
-- **Reshaping in general.** `unflatten` and `flatten` always say which axis goes where. `cut` and `join` need the sizes when the model is compiled: an axis with only an upper bound cannot be cut or joined.
+- **Reshaping in general.** `unflatten` and `flatten` always say which axis goes where. An axis with only an upper bound [can do less](open-sizes.md#what-it-cannot-do).
 - **Operations** that are not in the [table](operations.md). The list is [`src/syntax/ops.rs`](../../crates/frontend/logical/src/syntax/ops.rs).
 - **Dividing each of three `repeat`s in each other,** if the layers are written out: an input can be divided along one axis only.
 

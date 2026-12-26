@@ -56,6 +56,7 @@ level = 0
 "/python/estimate.html" = "../cost/estimate.html"
 "/python/link.html" = "../cost/link.html"
 "/python/run.html" = "../running/tokens.html"
+"/status/format.html" = "compiler.html"
 "/running/executables.html" = "../commands/build.html"
 "/running/split.html" = "../commands/split.html"
 "/benchmarks/log.html" = "../pytorch/record.html"

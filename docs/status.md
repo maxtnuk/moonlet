@@ -11,7 +11,7 @@ This is an early version. The format of the files may change in any release, and
 | compute only the chosen experts of a mixture | needs [an instruction of your own](examples/moe.md) |
 | check a backward pass of a PyTorch program, or a run on several computers | has not been tried. With NCCL, runs on two GPUs of one computer have been |
 
-All limits, with their reasons: [models and plans](status/format.md), [the compiler](status/compiler.md), [running, and times](status/running.md).
+All limits, with their reasons: [of a model](models/limits.md), [of plans and the compiler](status/compiler.md), and [of running, and times](status/running.md).
 
 ## The verifier
 
@@ -24,6 +24,6 @@ All limits, with their reasons: [models and plans](status/format.md), [the compi
 - **It does not know every operation** ([what it knows](pytorch/known.md)). If it meets another one, it tries to compute small tensors with random inputs, and says `different` or `looks equal`. It cannot compute every operation of PyTorch: with the others the answer is `unclear`, also for a right program.
 - **It refuses plans** with sizes that are known only later, with several programs, or with other communication than `all_reduce`, `switch_reduce`, `all_gather`, `all_to_all` and `send`. A `send` of a part of a sum is refused too.
 - **It does not understand `reduce` and `gather`** in a run, nor a `scatter` of anything but [an input](pytorch/broadcast.md), nor a `broadcast` in the place of another exchange. The answer is then mostly `unclear`, also if the numbers are right. An exchange of another kind is understood in some cases, such as a `reduce_scatter` for an `all_reduce` ([more](pytorch/exchanges.md#an-exchange-of-another-kind)).
-- **It does not see everything,** such as a wrong kernel: [what the check does not see](pytorch/ci.md#what-the-check-does-not-see).
+- **It does not see everything,** such as a wrong kernel: [what no answer shows](pytorch/proof.md#what-no-answer-shows).
 - **It does not know the answer for many right programs,** and calls some of them `different`. In the tests with [`inputs=`](pytorch/weights.md) it called no wrong one right: [how often, for random programs and reported bugs](benchmarks/mistakes.md). With NCCL, only two GPUs of one computer have been tried.
 - **PyTorch 2.14 to 2.16 only,** because the log uses parts of PyTorch that are not public. One real model has been tried: SmolLM2-135M on three processes of a CPU.
