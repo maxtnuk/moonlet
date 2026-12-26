@@ -25,6 +25,9 @@ class Problem:
     @property
     def divided(self) -> list[Place]:
         """If the mistake is in the model: the lines of the placement that divide what is computed there."""
+    @property
+    def unknown(self) -> str | None:
+        """In a plan: what the line calls, if there is no such instruction and no other help."""
 
 @final
 class Gathered:
