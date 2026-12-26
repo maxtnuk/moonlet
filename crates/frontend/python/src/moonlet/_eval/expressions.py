@@ -3,13 +3,14 @@
 import ast
 import math
 import operator
+from inspect import signature
 from types import ModuleType
 from typing import Any
 
 from .. import ops
 from .._source import Reported
 from .._text import Axis, Mark, UpTo, concat
-from ..errors import near, no_operation
+from ..errors import elsewhere, near, no_operation
 from .part import Part
 from .settings import BINARY, COMPARE, UNARY, huge
 from .values import NOTHING, UNKNOWN, Expr, Frame, Setting, Several, Stacked, Tensor, Unknown, Weights, shape, what
@@ -161,7 +162,7 @@ class Expressions(Part):
             case Stacked() as s:
                 return self.wrong(f, node, f"this is {what(s)}, so it has no {name}", "select one with [number], or write for … in …:")
             case Tensor() as t:
-                return self.wrong(f, node, f"{what(t)} has no {name}", "operations are functions: softmax(x, over=…)")
+                return self.wrong(f, node, f"{what(t)} has no {name}", *self.function(name))
             case Several() as s:
                 return self.wrong(f, node, f"this is {what(s)}", "give each a name first: a, b = …")
             case Setting(value=v) if v is ops and not hasattr(ops, name):
@@ -172,6 +173,13 @@ class Expressions(Part):
                     return Expr(self.b.names.outside(f, node, f"{v.__name__}.{name}", r.value.value))
                 return r
         return NOTHING
+
+    def function(self, name: str) -> tuple[str, ...]:
+        """What to write for a method of a tensor of PyTorch."""
+        if fn := next((fn for fn, n in ops.ALL.items() if n == name), None):
+            keys = "".join(f", {p.name}=…" for p in signature(fn).parameters.values() if p.kind is p.KEYWORD_ONLY and p.default is p.empty)
+            return (f"operations are functions: write {name}(x{keys}), with {name} from moonlet.ops",)
+        return elsewhere(name) or ("operations are functions: softmax(x, over=…)",)
 
     def layers(self, f: Frame, node: ast.AST, a: Axis) -> int:
         """How many there are, which has to be known now."""

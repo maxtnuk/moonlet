@@ -141,24 +141,54 @@ def near(word: str, all: Iterable[str]) -> tuple[str, ...]:
     return (f"did you mean {found[0]}?",) if found else ()
 
 
-def own_operation(name: str) -> tuple[str, ...]:
-    """For somebody who calls an operation that moonlet does not have."""
+_PRODUCT = "write dot(x, w, over=…) with the axis to sum over, and dot from moonlet.ops"
+_REGROUPED = (
+    "write flatten(x, (a, b), to=c) to make one axis of several, or unflatten(x, c, to=(a, b), sizes=(4, ...)) for several of one, "
+    "with both from moonlet.ops"
+)
+_JOINED = "write join((x, y), (a, b), to=c) with the axis of each, and join from moonlet.ops"
+_ORDER = "leave it out: axes have names here, and their order says nothing"
+_ELSEWHERE = {
+    **dict.fromkeys(("bmm", "inner", "matmul", "mm", "mv", "tensordot"), _PRODUCT),
+    **dict.fromkeys(("reshape", "view"), _REGROUPED),
+    **dict.fromkeys(("cat", "concat", "concatenate"), _JOINED),
+    **dict.fromkeys(("T", "mT", "movedim", "permute", "swapaxes", "transpose"), _ORDER),
+    "mean": "write sum(x, over=…) / n, with sum from moonlet.ops, and with the size of the axis as a setting n: int",
+}
+"""What the operations of a model are instead of functions of PyTorch and NumPy."""
+
+
+def elsewhere(name: str) -> tuple[str, ...]:
+    return (_ELSEWHERE[name],) if name in _ELSEWHERE else ()
+
+
+def has_formula(name: str) -> bool:
+    """Whether `own_operation` says what to write."""
+    return name in _ELSEWHERE or any(name == f for f, *_ in _native.formulas())
+
+
+def own_operation(name: str, over: bool = False) -> tuple[str, ...]:
+    """For somebody who calls an operation that moonlet does not have. `over`: the call names an axis."""
+    if name in _ELSEWHERE:
+        return elsewhere(name)
     head = f"def {name}(x: {{...}}) -> {{...}}: return"
     if found := next((f for f in _native.formulas() if f[0] == name), None):
         _, formula, only = found
         used = ", ".join(sorted({*re.findall(r"(\w+)\(", formula)}))
         needs = f"from moonlet.ops import {used}, and " if used else ""
         return (f"write it as a function: {needs}{head} {formula}", *([only] if only else []))
+    axis = '@op("x{*, over} -> {*, over} whole over")', "x: Tensor, *, over: Axis"
+    definition, inputs = axis if over else ('@op("x{*} -> {*}")', "x: Tensor")
     return (
         f"write it as a function, with a formula of the operations that there are: {head} …",
-        f'only if a device program of yours computes it: from moonlet.ops import op, and @op("x{{*}} -> {{*}}") above def {name}(x: Tensor): ...',
+        f"only if a device program of yours computes it: from moonlet.ops import op, and {definition} above def {name}({inputs}): ...",
     )
 
 
-def no_operation(name: str, all: Iterable[str]) -> tuple[str, ...]:
+def no_operation(name: str, all: Iterable[str], over: bool = False) -> tuple[str, ...]:
     """Help for a name that is not among `all`. For `gelu`, a name like it would be another computation."""
-    like = () if _native.is_another(name) else near(name, all)
-    return (*like, *own_operation(name))
+    like = () if name in _ELSEWHERE or _native.is_another(name) else near(name, all)
+    return (*like, *own_operation(name, over))
 
 
 def no_instruction(name: str) -> tuple[str, ...]:
