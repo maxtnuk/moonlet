@@ -1,6 +1,6 @@
 use moonlet_runtime::{CodecError, NpyError, PlaceError};
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 /// Why a folder with logs cannot be read, or the whole inputs that were given for it.
@@ -9,12 +9,17 @@ use thiserror::Error;
 pub enum Error {
     #[error("{path}: {error}", path = .path.display())]
     Io { path: PathBuf, error: io::Error },
-    #[error("no file in {} ends in .log. A program writes one for each rank with moonlet.torch", .folder.display())]
-    NoLogs { folder: PathBuf },
+    /// `near` are other folders that have logs.
+    #[error("there is no folder {}{}{}", .folder.display(), help(.folder, .near), started(.folder, .near))]
+    NoFolder { folder: PathBuf, near: Vec<PathBuf> },
+    #[error("{} is a file, and the logs of a run are given as their folder{}", .file.display(), .near.as_ref().map_or_else(String::new, |p| format!("\n  help: write {}", path(p))))]
+    IsFile { file: PathBuf, near: Option<PathBuf> },
+    #[error("no file in {} ends in .log{}", .folder.display(), help(.folder, .near))]
+    NoLogs { folder: PathBuf, near: Vec<PathBuf> },
     #[error("there is {}, and no {}. For times, every rank needs a trace; without times, remove those that are there", .there.display(), .missing.display())]
     NoTrace { there: PathBuf, missing: PathBuf },
     /// The logs do not fit together, or one of them cannot be read.
-    #[error("{folder}: {error}", folder = .folder.display())]
+    #[error("{folder}: {error}{help}", folder = .folder.display(), help = .error.help().map_or_else(String::new, |h| format!("\n  help: {h}")))]
     Logs { folder: PathBuf, error: Box<crate::Error> },
     #[error(transparent)]
     Follow(#[from] crate::Error),
@@ -29,6 +34,8 @@ pub enum Error {
     /// Files of a folder with the whole inputs.
     #[error("{} has no {} for the inputs of the plan. {}\n  help: {help}", .folder.display(), listed(.missing), files(.there))]
     NoFiles { folder: PathBuf, missing: Vec<String>, there: Vec<String>, help: String },
+    #[error("there is no folder {} with {} for the inputs of the plan\n  help: {help}", .folder.display(), listed(.missing))]
+    NoInputs { folder: PathBuf, missing: Vec<String>, help: String },
     #[error("the whole input {input} was not given")]
     NotGiven { input: String },
     #[error("the whole input {input} has the shape {found:?}, and {expected:?} in the plan")]
@@ -37,6 +44,27 @@ pub enum Error {
     Padding { input: String, expected: Vec<usize> },
     #[error("the whole input {input}: {error}")]
     Value { input: String, error: CodecError },
+}
+
+const NAMED: usize = 3;
+
+/// The parent of `rank0.log` is empty, and stands for the folder where the program runs.
+fn path(p: &Path) -> String {
+    format!("{:?}", if p.as_os_str().is_empty() { Path::new(".") } else { p }.display().to_string())
+}
+
+/// Where the logs are, or else how to make them.
+fn help(folder: &Path, near: &[PathBuf]) -> String {
+    if near.is_empty() {
+        return format!("\n  help: run the PyTorch program first, which writes a log for every rank: from moonlet.torch import Log, and with Log({}, model): model(x)", path(folder));
+    }
+    let more = if near.len() > NAMED { format!(" and {} more", near.len() - NAMED) } else { String::new() };
+    format!("\n  help: there are logs in {}{more}", near.iter().take(NAMED).map(|p| path(p)).collect::<Vec<_>>().join(", "))
+}
+
+fn started(folder: &Path, near: &[PathBuf]) -> &'static str {
+    let elsewhere = folder.is_relative() && near.is_empty();
+    if elsewhere { "\n  help: if it is there, start this program in the folder that the path begins in, or write the whole path" } else { "" }
 }
 
 fn listed(names: &[String]) -> String {

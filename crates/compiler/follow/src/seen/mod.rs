@@ -146,7 +146,7 @@ pub struct Along {
 
 /// Reads the logs of all ranks, each a name for errors and a text.
 pub fn seen(logs: &[(String, String)], saved: Saved) -> Result<Seen, Error> {
-    let logs = Log::all(logs, logs.len())?;
+    let logs = Log::all(logs, None)?;
     let mut values = Values::default();
     let mut given = Given::of(&logs, &mut values, saved);
     let mut watch = Watch { values: &mut values, found: vec![], unsaid: std::mem::take(&mut given.unsaid), given, lanes: logs.into_iter().map(Lane::new).collect(), came: HashMap::new(), met: 0 };

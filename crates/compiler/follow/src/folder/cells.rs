@@ -8,6 +8,7 @@ use moonlet_runtime::{npy, standard_codec, whole_shape, Format, Inputs, Tensor};
 use moonlet_split::{split, DeviceList, DeviceProgram, DEVICES, PROGRAM};
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::ErrorKind;
 use std::ops::Range;
 use std::path::Path;
 
@@ -54,7 +55,12 @@ impl<'a> Whole<'a> {
     /// An error if the folder has no file for some of the inputs that were logged. `by`: how the inputs were given.
     pub(super) fn all_there(&self, inputs: &[Input], by: &str) -> Result<(), Error> {
         let Given::Folder(folder) = self.given else { return Ok(()) };
-        let mut there: Vec<String> = std::fs::read_dir(folder).map_err(Error::io(folder))?.flatten().filter_map(|e| Some(e.file_name().to_str()?.strip_suffix(".npy")?.to_string())).collect();
+        let entries = match std::fs::read_dir(folder) {
+            Err(e) if e.kind() == ErrorKind::NotFound => None,
+            entries => Some(entries.map_err(Error::io(folder))?),
+        };
+        let exists = entries.is_some();
+        let mut there: Vec<String> = entries.into_iter().flatten().flatten().filter_map(|e| Some(e.file_name().to_str()?.strip_suffix(".npy")?.to_string())).collect();
         there.sort();
         let all: BTreeMap<&str, &Input> = inputs.iter().map(|i| (i.source.as_str(), i)).collect();
         let missing: Vec<String> = all.keys().filter(|n| !Inputs::file(folder, n).exists()).map(|n| n.to_string()).collect();
@@ -73,6 +79,9 @@ impl<'a> Whole<'a> {
         if by.ends_with('=') && !known.is_empty() {
             let arrays = known.iter().map(|(n, f)| format!("{n:?}: np.load({:?})", folder.join(f).display().to_string())).collect::<Vec<_>>().join(", ");
             help += &format!(". Or give arrays for all inputs: {by}{{{arrays}, …}}");
+        }
+        if !exists {
+            return Err(Error::NoInputs { folder: folder.into(), missing, help });
         }
         Err(Error::NoFiles { folder: folder.into(), missing, there, help })
     }

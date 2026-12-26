@@ -9,6 +9,7 @@ pub(crate) mod views;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 use crate::Error;
+use crate::together::{repair, Head};
 
 #[derive(Debug, Clone)]
 pub(crate) struct Log {
@@ -31,17 +32,19 @@ pub(crate) struct Module {
 }
 
 impl Log {
-    /// The logs in the order of the ranks, of which there must be one for each device. Each is a name for errors and a text.
-    pub(crate) fn all(logs: &[(String, String)], devices: usize) -> Result<Vec<Log>, Error> {
-        let mut logs = logs.iter().map(|(file, text)| Log::parse(file, text).map(Log::real)).collect::<Result<Vec<_>, _>>()?;
-        if logs.len() != devices {
-            return Err(Error::Devices { devices, logs: logs.len() });
+    /// The logs in the order of the ranks, of which there must be one for each device of a plan. Each is a name for errors and a text.
+    pub(crate) fn all(texts: &[(String, String)], devices: Option<usize>) -> Result<Vec<Log>, Error> {
+        let mut logs = texts.iter().map(|(file, text)| Log::parse(file, text).map(Log::real)).collect::<Result<Vec<_>, _>>()?;
+        let heads: Vec<Head> = texts.iter().zip(&logs).map(|((file, _), l)| Head { file, rank: l.rank, ranks: l.ranks }).collect();
+        let help = repair(&heads, devices);
+        if let Some(devices) = devices.filter(|n| *n != logs.len()) {
+            return Err(Error::Devices { devices, logs: logs.len(), help });
         }
         logs.sort_by_key(|l| l.rank);
         if logs.iter().enumerate().any(|(k, l)| l.rank != k || l.ranks != logs.len()) {
             // the logs can say that there are more
             let most = logs.iter().map(|l| l.ranks).fold(logs.len(), usize::max);
-            return Err(Error::Ranks { last: most - 1 });
+            return Err(Error::Ranks { last: most - 1, help });
         }
         Ok(logs)
     }

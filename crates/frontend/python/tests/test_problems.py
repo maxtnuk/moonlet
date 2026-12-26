@@ -48,6 +48,7 @@ PASTED = [
     "axes-in-one-string",
     "devices-with-only-padding",
     "fewer-entries-than-devices",
+    "folder-of-the-logs",
     "helper-axis",
     "level-and-axis-turned",
     "level-of-all-devices",
@@ -62,6 +63,8 @@ def test_the_help_can_be_pasted(name):
         (PROBLEMS[0].parent / name / f).read_text(encoding="utf-8").splitlines() for f in ("broken.py", "fixed.py", "says.txt")
     )
     (new,) = (line for line in fixed if line not in broken)
-    shown = [s for line in says if line.startswith("  help: ") for s in re.split(r"here: |write |hidden: | and (?=\")|\. If", line)[1:]]
+    shown = [
+        s for line in says if line.startswith("  help: ") for s in re.split(r"here: |write |logs in |hidden: | and (?=\")|\. If", line)[1:]
+    ]
     assert all(shown)
     assert any(s in new for s in shown)

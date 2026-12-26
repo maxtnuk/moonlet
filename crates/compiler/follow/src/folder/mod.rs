@@ -24,7 +24,7 @@ pub fn compare(system: &System, folder: &Path, whole: Option<Given>, by: &str) -
     let (logs, known) = (files::logs(folder, |f| f.ends_with(".log"))?, moonlet::ops::known());
     let answer = match follow(system, &logs, &known) {
         Ok(answer) => answer,
-        Err(e) => return Ok(Compared::unclear(e.to_string())),
+        Err(e) => return Ok(Compared::unclear(e.to_string(), e.help().map(String::from))),
     };
     let named = inputs(system, &logs, &known)?;
     let Some(whole) = whole else { return Ok(Compared::without_cells(answer, &named, by)) };

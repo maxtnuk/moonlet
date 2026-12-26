@@ -60,8 +60,8 @@ impl Compared {
     }
 
     /// Nothing could be compared.
-    pub(super) fn unclear(why: String) -> Compared {
-        Compared::of(Answer::Unclear(vec![Finding { sure: false, ranks: vec![], place: String::new(), text: why, help: None }]))
+    pub(super) fn unclear(why: String, help: Option<String>) -> Compared {
+        Compared::of(Answer::Unclear(vec![Finding { sure: false, ranks: vec![], place: String::new(), text: why, help }]))
     }
 
     fn of(answer: Answer) -> Compared {

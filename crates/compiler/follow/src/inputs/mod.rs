@@ -38,7 +38,7 @@ pub struct Input {
 pub fn inputs(system: &System, logs: &[(String, String)], known: &Instructions) -> Result<Vec<Input>, Error> {
     let program = Program::of(system, known)?;
     let mut all = vec![];
-    for Log { rank, events, .. } in Log::all(logs, program.devices)? {
+    for Log { rank, events, .. } in Log::all(logs, Some(program.devices))? {
         for event in events {
             let Event::Input { name, tensor, start, whole, axes } = event else { continue };
             let Some((id, ty)) = program.loaded(&name, rank).first().copied() else { continue };
