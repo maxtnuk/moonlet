@@ -102,5 +102,39 @@ def test_a_name_that_a_module_has(name, says):
     assert not hasattr(moonlet, name)
 
 
+@pytest.mark.parametrize(
+    ("line", "says"),
+    [
+        ("from moonlet.model import op", "op is not in moonlet.model, but in moonlet.ops\n  help: from moonlet.ops import op"),
+        (
+            "from moonlet.model import build, Placement",
+            f"Placement is not in moonlet.model, but in moonlet.placement\n  help: write {FIRST}",
+        ),
+        ("from moonlet.ops import build", f"build is not in moonlet.ops, but in moonlet.model\n  help: write {FIRST}"),
+        (
+            "from moonlet.ops import Params",
+            "Params is not in moonlet.ops, but in moonlet.weights\n  help: from moonlet.weights import Params",
+        ),
+        (
+            "from moonlet.dtypes import estimate",
+            "estimate is not in moonlet.dtypes, but in moonlet.cost\n  help: from moonlet.cost import estimate",
+        ),
+        ("from moonlet.model import nothing", "cannot import name 'nothing' from 'moonlet.model'"),
+        ("from moonlet.ops import softmx", "moonlet.ops has no softmx\n  help: did you mean softmax?"),
+    ],
+)
+def test_a_name_of_another_module(line, says):
+    with pytest.raises(ImportError) as e:
+        exec(line, {})
+    assert str(e.value).startswith(says)
+
+
+def test_a_module_has_only_its_own_names():
+    assert not hasattr(moonlet.model, "op")
+    assert not hasattr(moonlet.ops, "build")
+    with pytest.raises(AttributeError, match=r"module 'moonlet.model' has no attribute 'op'"):
+        _ = moonlet.model.op
+
+
 def test_the_first_imports_can_be_pasted():
     exec(FIRST, {})

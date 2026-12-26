@@ -4,12 +4,10 @@ An axis is a type parameter of the function that uses it: in `def f[tok, hidden]
 `op` defines another operation.
 """
 
-import dis
-import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from types import FunctionType
-from typing import TYPE_CHECKING, Any, overload
+from typing import Any, overload
 
 from . import _new_python  # noqa: F401
 from .dtypes import DType
@@ -265,15 +263,8 @@ def put(x: Tensor, index: Tensor, value: Tensor, *, over: Any) -> Tensor:
     not_run("put")
 
 
-if not TYPE_CHECKING:  # or a type checker would accept every name
-
-    def __getattr__(name: str) -> Any:
-        why = f"moonlet.ops has no {name}"
-        caller = sys._getframe(1)
-        # Python replaces the text of an AttributeError in an import by its own
-        if not name.startswith("_") and dis.opname[caller.f_code.co_code[caller.f_lasti]] == "IMPORT_FROM":
-            raise ImportError("\n  help: ".join((why, *no_operation(name, __all__))), name=name)
-        raise AttributeError(why, name=name)
+def _no_name(name: str) -> str:
+    return "\n  help: ".join((f"moonlet.ops has no {name}", *no_operation(name, __all__)))
 
 
 ALL: dict[Callable[..., Any], str] = {
