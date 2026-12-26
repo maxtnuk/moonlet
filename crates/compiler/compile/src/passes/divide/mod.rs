@@ -78,6 +78,10 @@ fn divided(cx: &Context, ir: Flat, (mut plan, mut warnings): (Plan, Vec<Problem>
         d.problems.truncate(MAX_PROBLEMS);
         return Err(d.problems);
     }
+    let unused = d.unused();
+    // what else is said of such an axis is about pieces that no device has
+    warnings.retain(|w| w.pos.byte().is_none() || unused.iter().all(|u| u.pos.byte() != w.pos.byte()));
+    warnings.extend(unused);
     warnings.extend(d.useless());
     warnings.extend(d.slow());
     warnings.sort_by_key(|p| p.pos.byte());

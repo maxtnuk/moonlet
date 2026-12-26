@@ -583,6 +583,23 @@ fn placements_of_layers(outer: &str, model: &str, layer: &str) {
     }
 }
 
+/// Layers of a group that are called one by one are not divided. The plan is the one without the line, and `moonlet compile` says where the line is.
+#[test]
+fn layers_that_no_line_divides() {
+    let dir = folder(&this_test());
+    let model = "dim n:2\n\nparams P:\n  w : {h}\n\ng(x, p):\n  return x * p.w\n\nf(x : {t:8, h:4}, p : P over n):\n  return g(g(x, p[n=0]), p[n=1])\n";
+    std::fs::write(dir.join("f.logical.moonlet"), model).unwrap();
+    std::fs::write(dir.join("two.topo.moonlet"), NODES).unwrap();
+    let place = dir.join("f.place.moonlet");
+    let on = |lines: &str| {
+        std::fs::write(&place, format!("place f on G:\n{lines}")).unwrap();
+        compiles(&place, &[])
+    };
+    let (code, plan, err) = on("  chip: h\n  node: n\n");
+    assert!(code == 0 && err.contains("f.place.moonlet:3:9: warning: the entries of n are read one by one, by their numbers, so this changes nothing"), "{err}");
+    assert_eq!(on("  chip: h\n"), (0, plan, String::new()));
+}
+
 /// Only what is placed needs all sizes. A missing one is said once, and not as a warning too.
 #[test_case(&["compile"], "{t, h:4}", false; "compile")]
 #[test_case(&["show"], "{t, h:4}", false; "show")]

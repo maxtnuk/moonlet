@@ -17,9 +17,11 @@
 //! For the pieces there is no step: a device has all of the axis, and every instruction reads only its own piece ([`Work::pieces`]).
 
 use super::{Divider, Work};
+use crate::divided::{Value, TOP};
 use crate::error::Res;
 use crate::plan::shape::{Extent, Shape};
 use crate::plan::table::ValueId;
+use crate::plan::AxisInfo;
 use moonlet::Name;
 use moonlet_logical::Problem;
 
@@ -60,6 +62,36 @@ impl<'a> Divider<'a> {
             let is = if c.to.is_some() || c.levels.is_some() { "divided like this" } else { "whole" };
             Problem { warning: true, ..Problem::error(c.pos, format!("{} is {is} already, so this changes nothing", c.of)) }
         }).collect()
+    }
+
+    /// Warnings for the axes that a line divides, but of which no value has pieces.
+    ///
+    /// ```text
+    /// node: layer
+    ///   repeat g over layer (x ; p)                   layers are divided, and never looked at here
+    ///   g(g(x, p[layer=0]), p[layer=1])               no value has the axis: a warning
+    ///   … and also silu(all), all : {layer:2, h}      `all` is divided: nothing is said
+    /// ```
+    pub(super) fn unused(&self) -> Vec<Problem> {
+        let inputs = || self.plan.functions[TOP].values.iter();
+        let mut all = vec![];
+        for a in self.plan.axes.ids() {
+            let AxisInfo { name, division: Some(d), .. } = &self.plan.axes[a] else { continue };
+            let has_piece = |v: &Value| v.shape.axis(a).is_some_and(|x| x.digits.iter().any(|k| d.digits.contains(k)));
+            let Some(last) = d.digits.last().filter(|_| !self.bodies.iter().flat_map(|(_, b)| b.values.iter()).any(has_piece)) else { continue };
+            let device = &self.plan.levels[self.plan.digits[*last].level].name;
+            let (why, help) = if inputs().any(|v| v.entries.iter().any(|e| e.0 == a)) {
+                let help = format!("only layers in a loop are divided: repeat f over {name} (x ; p), or in Python for q in p: x = f(x, q)");
+                (format!("the entries of {name} are read one by one, by their numbers, so this changes nothing: every {device} has all of them"), help)
+            } else if inputs().any(|v| v.axes.contains(&a)) {
+                (format!("other lines divide {name} in every input that has it, so this changes nothing"), String::new())
+            } else {
+                (format!("no input has {name}, so this changes nothing"), "computed values are divided like the inputs they are made of".to_string())
+            };
+            let p = Problem { warning: true, ..Problem::error(d.pos, why) };
+            all.push(if help.is_empty() { p } else { p.help(help) });
+        }
+        all
     }
 
     /// Layers get and give values as they are. So there is nobody who would read only the pieces.
@@ -197,5 +229,41 @@ mod tests {
         let said: Vec<&str> = warnings.iter().map(|p| p.message.as_str()).collect();
         assert_eq!(said, ["w is whole already, so this changes nothing", "x is divided like this already, so this changes nothing", "z is divided like this already, so this changes nothing"]);
         assert!(warnings.iter().all(|p| p.warning));
+    }
+
+    const BY_NUMBER: &str = "the entries of n are read one by one, by their numbers, so this changes nothing: every node has all of them";
+
+    /// The rule looks at values and not at layers, so all that is divided nowhere is told.
+    #[test_case("p : P over n", "g(g(x, p[n=0]), p[n=1])", "node: n" => vec![BY_NUMBER.to_string()]; "layers called one by one")]
+    #[test_case("p : P over n", "g(g(x, p[n=0]), p[n=1])", "node,chip: n" => vec![BY_NUMBER.replace("node", "chip")]; "only one warning if there are too few layers")]
+    #[test_case("p : P over n", "g(g(x, p[n=0]), p[n=1])", "node: n\n  chip: h" => vec![BY_NUMBER.to_string()]; "another line divides something")]
+    #[test_case("p : P over n", "repeat g over n (x ; p)", "node: n" => Vec::<String>::new(); "a loop")]
+    #[test_case("p : P over n, q : P over n", "repeat g over n (g(x, q[n=0]) ; p)", "node: n" => Vec::<String>::new(); "some layers are in a loop")]
+    #[test_case("p : P over n, v : {n, h}", "g(x, p[n=0]) * sum(v, over=n)", "node: n" => Vec::<String>::new(); "another input is divided")]
+    #[test_case("p : P, w : {n, h}", "g(x, p) * w[n=0]", "node: n" => Vec::<String>::new(); "an input with the axis, of which an entry is read")]
+    #[test_case("p : P", "g(x, p)", "chip: t\n  node: x.t" => vec!["other lines divide t in every input that has it, so this changes nothing".to_string()]; "every input has a line of its own")]
+    #[test_case("p : P, w : {t, h}", "g(x, p) * w", "chip: t\n  node: x.t" => Vec::<String>::new(); "one input has a line of its own")]
+    #[test_case("p : P", "g(softmax(x, over=t), p)", "chip: t" => Vec::<String>::new(); "gathered at once")]
+    fn lines_that_divide_nothing(inputs: &str, returned: &str, lines: &str) -> Vec<String> {
+        let model = format!("dim n:4\n\nparams P:\n  w : {{h}}\n\ng(x, p):\n  return x * p.w\n\nf(x : {{t:8, h:4}}, {inputs}):\n  return {returned}\n");
+        let (_, warnings) = divide::run(&context(2, 4, &format!("  {lines}")), flat(&model)).unwrap();
+        warnings.into_iter().map(|p| p.message).collect()
+    }
+
+    /// The function that is repeated has the axis, but no input of the one that is placed.
+    #[test]
+    fn an_axis_that_only_the_layers_have() {
+        let model = "g(y, w):\n  return y * w\n\nf(x : {t:8, h:4}, w : {n:4, h}):\n  return repeat g over n (rename(x, t -> u) ; w)\n";
+        let (_, warnings) = divide::run(&context(2, 4, "  chip: u"), flat(model)).unwrap();
+        assert_eq!(warnings.iter().map(|p| p.message.as_str()).collect::<Vec<_>>(), ["no input has u, so this changes nothing"]);
+    }
+
+    /// With layers written out, the axis is still that of layers.
+    #[test]
+    fn layers_that_are_written_out() {
+        let text = "g(x, w):\n  return x * w\n\nf(x : {t:8, h:4}, w : {n:4, h}):\n  return repeat g over n (x ; w)\n";
+        let options = moonlet_logical::Options { unroll: true, ..Default::default() };
+        let (model, _) = moonlet_logical::flatten(&text.parse().unwrap(), options).unwrap();
+        assert_eq!(divide::run(&context(2, 4, "  node: n"), model).unwrap().1, vec![]);
     }
 }
