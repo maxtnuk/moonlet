@@ -72,7 +72,7 @@ A click on a value opens them, and they can stay open while the time goes on:
 
 ## Limits
 
-- Every round of a loop is drawn: `a₃` is the `a` of [round 3](../placements/loops.md#rounds-that-overlap). More than 10000 lines are refused.
+- Every round of a loop is drawn: `a₃` is the `a` of [round 3](../placements/loops.md#rounds-that-overlap). More than 25000 lines are refused.
 - [Named programs](../running/kinds.md) have only the order, no times. [Several memories](memory-times.md) have no measured times.
 - `every device by itself` draws each other piece. With 1024 devices, the page is long.
 - A plan with an instruction of your own is [drawn from Rust](../extending/communication.md).

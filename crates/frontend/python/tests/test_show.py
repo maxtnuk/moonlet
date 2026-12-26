@@ -25,7 +25,7 @@ LONG = """topology
 
 program
 """
-LONG += "".join(f"  chip:ld{i}: load x{i} ← ext → x{i} : {{a:2}} f32 ^\n" for i in range(10001)) + "  return x1\n"
+LONG += "".join(f"  chip:ld{i}: load x{i} ← ext → x{i} : {{a:2}} f32 ^\n" for i in range(25001)) + "  return x1\n"
 
 
 # one level; stages; layers on other devices, with sends; several memories; named programs
@@ -156,7 +156,7 @@ BROKEN = ROOT / "examples/matmul-2-chips-broken.system.moonlet"
 @pytest.mark.parametrize(
     ("text", "says"),
     [
-        (LONG, "plan: the plan has 10001 lines"),
+        (LONG, "plan: the plan has 25001 lines"),
         (BROKEN.read_text(encoding="utf-8"), "plan: the verifier reports a violation: OP2 .* .line 8.: matmul"),
         ("no plan\n", "^plan:1:1: "),
     ],

@@ -242,8 +242,8 @@ fn repeated(rounds: usize) -> String {
 
 /// One more than the rounds: the load.
 #[test_case(3 => Ok(4); "written out")]
-#[test_case(9999 => Ok(10000); "as many as there can be")]
-#[test_case(10000 => Err("the plan has 10001 lines if the rounds of its loops are written out, and a page can show at most 10000. For a page, compile the model with fewer layers".to_string()); "too many")]
+#[test_case(24_999 => Ok(25_000); "as many as there can be")]
+#[test_case(25_000 => Err("the plan has 25001 lines if the rounds of its loops are written out, and a page can show at most 25000. For a page, compile the model with fewer layers".to_string()); "too many")]
 fn rounds(n: usize) -> Result<usize, String> {
     let system = system(&repeated(n));
     let page = Page::new("plan", &system).map_err(|e| e.to_string())?.html().unwrap();

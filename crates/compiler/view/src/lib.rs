@@ -49,8 +49,8 @@ use moonlet::System;
 use moonlet_cost::{facts, CostModel, Fact};
 use std::collections::{BTreeSet, HashMap};
 
-/// With more, a browser takes too long to draw.
-const MOST: usize = 10_000;
+/// With so many, and times, a browser takes six seconds to open the page.
+const MOST: usize = 25_000;
 
 /// In columns: wider texts for [`Page::why`] do not fit.
 pub const WHY_WIDTH: usize = 58;
