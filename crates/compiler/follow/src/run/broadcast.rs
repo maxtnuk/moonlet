@@ -103,8 +103,7 @@ impl Run<'_> {
                 Ok(all) => self.handed(calls, places, all, &sent.dtype.clone()),
                 Err(e) if e.told => {}
                 Err(e) => {
-                    let (at, text) = e.given_to("broadcast", &places[number], None);
-                    self.say_cause(Proof::Open, calls[number].0, (&at, &text), e);
+                    self.say_cause(Proof::Open, calls[number].0, e.given_to("broadcast", &places[number], None), e);
                 }
             }
         }

@@ -15,9 +15,6 @@ use crate::system::{Exchange, Moves};
 use moonlet_same::Id;
 use std::collections::BTreeSet;
 
-/// How it is said of a result that it is such a part.
-pub(super) const UNSUMMED: &str = ", before the ranks added up their parts";
-
 pub(super) struct Part {
     /// The first operation that made it.
     made: String,
@@ -86,8 +83,8 @@ impl Run<'_> {
     }
     /// If the sum is the result itself, that is said of the same line, and this says why.
     pub(super) fn only_unsummed(&mut self, r: usize, made: &str) {
-        self.found.iter_mut().filter(|(_, f)| f.place == made && f.text.ends_with(UNSUMMED)).for_each(|(_, f)| f.ranks.retain(|x| *x != r));
-        self.found.retain(|(_, f)| !f.ranks.is_empty());
+        self.found.iter_mut().filter(|f| f.is_part_at(made)).for_each(|f| f.finding.ranks.retain(|x| *x != r));
+        self.found.retain(|f| !f.finding.ranks.is_empty());
     }
 }
 
@@ -116,6 +113,15 @@ mod tests {
         said(run)
     }
 
+    /// The missing `all_reduce` is the reason, so that the same line uses the part too early is not said again.
+    #[test]
+    fn a_part_that_is_used_in_the_line_of_the_result() {
+        let line = ADD.replace("f.py:3", "f.py:1").replace("f.py:9", "f.py:1");
+        let log = |k: usize| (format!("{k}"), format!("moonlet log 1\nrank {k} of 2\ninput x %0:float32[2]&0 at [{}]\ninput b %1:float32[]&1\naten::sum(self=%0, dim=[0], keepdim=false, dtype=none) -> %2:float32[]&2 @ f.py:1\n{line}finished\n", 2 * k));
+        let said = told(SYSTEM, &[log(0), log(1)]);
+        assert!(said.contains("s.p is only this rank's part") && !said.contains("the ranks added up their parts"), "{said}");
+    }
+
     /// Two sums, and neither is added up: the one that comes first in the log is said first.
     #[test]
     fn two_sums() {
@@ -128,12 +134,12 @@ mod tests {
         assert_eq!(places[..2], ["f.py:1", "f.py:3"], "{said}");
     }
 
-    /// What two readers get from one wrong line is one mistake.
-    #[test]
-    fn a_wrong_line_with_two_readers() {
-        let wrong = [REDUCE, "aten::mul(self=%2, other=3) -> %4:float32[]&4 @ f.py:3\n", &ADD.replace("%2", "%4").replace("f.py:3", "f.py:4"), "result %3 @ f.py:10\n"].concat();
+    /// What two readers get from one wrong line is one mistake, but the line can also do two things that are wrong.
+    #[test_case("aten::mul(self=%2, other=3) -> %4:float32[]&4 @ f.py:3\n", "%3" => 1; "one mistake")]
+    #[test_case("aten::mul(self=%2, other=3) -> %4:float32[]&4 @ f.py:3\naten::mul(self=%2, other=5) -> %5:float32[]&5 @ f.py:3\n", "%5" => 2; "two in one line")]
+    fn a_wrong_line_with_two_readers(line: &str, result: &str) -> usize {
+        let wrong = [REDUCE, line, &ADD.replace("%2", "%4").replace("f.py:3", "f.py:4"), &format!("result {result} @ f.py:10\n")].concat();
         let log = |k: usize| (format!("{k}"), format!("moonlet log 1\nrank {k} of 2\ninput x %0:float32[2]&0 at [{}]\ninput b %1:float32[]&1\naten::sum(self=%0, dim=[0], keepdim=false, dtype=none) -> %2:float32[]&2 @ f.py:1\n{wrong}finished\n", 2 * k));
-        let said = told(SYSTEM, &[log(0), log(1)]);
-        assert_eq!(said.matches(" comes from this").count(), 1, "{said}");
+        told(SYSTEM, &[log(0), log(1)]).matches(" comes from this").count()
     }
 }

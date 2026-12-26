@@ -225,8 +225,9 @@ impl<'a> Run<'a> {
         let added = direct(&calls[0]).filter(|a| sum && calls.len() > 1 && calls.iter().all(|c| direct(c).is_some_and(|b| (&b.name, b.later) == (&a.name, a.later)))).cloned();
         let twice = added.as_ref().map(|a| format!("adds {} {} times", a.name, calls.len()));
         for (r, place, e) in all.into_iter().filter(|x| !x.2.told) {
-            let (at, text) = e.given_to(moves.name(), &place, twice.as_deref());
-            self.say_cause(if by_one && e.adds.is_some() { Proof::Missing } else { e.proof }, r, (&at, &text), &e);
+            let seen = e.given_to(moves.name(), &place, twice.as_deref());
+            let text = seen.text.clone();
+            self.say_cause(if by_one && e.adds.is_some() { Proof::Missing } else { e.proof }, r, seen, &e);
             if let Some(a) = added.as_ref().filter(|a| a.later && !place.is_empty()) {
                 self.repair(&text, &format!("add {} after the {} in {place}", a.name, moves.name()));
             }

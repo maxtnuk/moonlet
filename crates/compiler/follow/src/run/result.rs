@@ -9,7 +9,7 @@ use crate::piece::Piece;
 use crate::piece::digit::Digit;
 use crate::replay::Open;
 use crate::run::Run;
-use crate::run::parts::UNSUMMED;
+use crate::run::found::Kind;
 use crate::system::chains::Reader;
 
 impl Piece {
@@ -53,8 +53,7 @@ impl<'a> Run<'a> {
             Err(e) if e.told => open(self),
             Err(e) => {
                 open(self);
-                let (at, text) = e.made_into(&name.to_string(), place);
-                self.say_cause(e.proof, r, (&at, &text), &e);
+                self.say_cause(e.proof, r, e.made_into(&name.to_string(), place), &e);
             }
             Ok(all) if all.iter().any(|p| p.same_but_for_single_cells(&bare)) => {}
             Ok(_) if padded => {
@@ -68,7 +67,7 @@ impl<'a> Run<'a> {
             Ok(all) if all.iter().any(|p| p.same_in_a_row(&want)) => self.say(false, r, place, format!("the result is {name} in another shape")),
             Ok(all) => {
                 let text = match all.iter().find(|p| p.of == *id) {
-                    Some(p) if !p.sums.is_empty() => format!("the result is {}{UNSUMMED}", self.program.name(p)),
+                    Some(p) if !p.sums.is_empty() => format!("the result is {}, before the ranks added up their parts", self.program.name(p)),
                     Some(p) if p.dims.iter().flatten().any(Digit::is_copy) => format!("the result is {name} with some of its cells repeated"),
                     Some(p) if p.fixed != want.fixed => format!("the result is another piece of {name} than in the plan"),
                     Some(_) => format!("the result is {name} with its cells in another order"),
@@ -97,10 +96,11 @@ impl<'a> Run<'a> {
                 } else if same || equal {
                     open(self);
                 }
+                let kind = if all.iter().find(|p| p.of == *id).is_some_and(|p| !p.sums.is_empty()) { Kind::Part } else { Kind::Other };
                 // the line that says what the result is, such as that of a script that writes the log, is none that computes it
                 match self.ranks[r].makers.get(&t.id).cloned().filter(|made| !made.is_empty() && made != place) {
-                    Some(made) => self.say_of_value(!same && !returned && !equal, r, &made, text.replacen("the result is", &format!("the result{} is", at(place)), 1)),
-                    None => self.say_of_value(!same && !returned && !equal, r, place, text),
+                    Some(made) => self.say_kind(kind, !same && !returned && !equal, r, &made, text.replacen("the result is", &format!("the result{} is", at(place)), 1)),
+                    None => self.say_kind(kind, !same && !returned && !equal, r, place, text),
                 }
             }
         }

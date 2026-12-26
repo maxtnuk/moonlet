@@ -216,10 +216,10 @@ impl Run<'_> {
                     self.ranks[r].did.remove(&call);
                 }
                 let Some((proof, text)) = &m.said else { continue };
-                self.found.iter_mut().filter(|(p, f)| p == proof && f.place == place && f.text == *text).for_each(|(_, f)| f.ranks.retain(|x| *x != r));
+                self.found.iter_mut().filter(|f| f.proof == *proof && f.finding.place == place && f.finding.text == *text).for_each(|f| f.finding.ranks.retain(|x| *x != r));
             }
         }
-        self.found.retain(|(_, f)| !f.ranks.is_empty());
+        self.found.retain(|f| !f.finding.ranks.is_empty());
         for x in &self.steps.other {
             self.ranks[x.rank].done.extend(&x.lines);
         }

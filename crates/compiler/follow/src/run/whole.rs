@@ -96,8 +96,8 @@ impl Run<'_> {
 
     /// Takes back what was said about an input that a rank has whole.
     fn unsay(&mut self, r: usize, whole: &Whole) {
-        self.found.iter_mut().filter(|(proof, f)| whole.said.iter().any(|(p, text)| p == proof && *text == f.text)).for_each(|(_, f)| f.ranks.retain(|x| *x != r));
-        self.found.retain(|(_, f)| !f.ranks.is_empty());
+        self.found.iter_mut().filter(|f| whole.said.iter().any(|(p, text)| *p == f.proof && *text == f.finding.text)).for_each(|f| f.finding.ranks.retain(|x| *x != r));
+        self.found.retain(|f| !f.finding.ranks.is_empty());
     }
 
     /// At the end it is known which of these inputs were only cut. Gives the others that were handed out, with their ranks.
