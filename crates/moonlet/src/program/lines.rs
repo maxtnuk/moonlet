@@ -1,10 +1,10 @@
-//! See SPEC 1.2.
+//! The canonical order of instructions (SPEC 1.2).
 
 use crate::system::Placed;
 use crate::types::{BinaryName, InstrId, Name};
 use std::collections::{BTreeMap, HashMap};
 
-/// So that one number names a line of any program.
+/// The instructions of all programs of a file in one list, so that one number names a line of any program.
 pub(crate) struct Lines<'a> {
     /// (program, instruction)
     pub(super) items: Vec<(usize, &'a Placed)>,
@@ -14,7 +14,7 @@ pub(crate) struct Lines<'a> {
 }
 
 impl Lines<'_> {
-    /// Of a program, or of the lines inside of an instruction.
+    /// The canonical order of the lines of one program, or of the body of a loop.
     pub(crate) fn in_block(leaf: &str, lines: &[Placed]) -> Vec<usize> {
         Lines { items: lines.iter().map(|p| (0, p)).collect(), leaves: vec![leaf], names: vec![None] }.order()
     }
@@ -29,7 +29,7 @@ impl Lines<'_> {
         if again == queues { once } else { merge(&again, waits, &readers) }
     }
 
-    /// In the order of `seq`: the leaf last, then in the order of the programs, then by name.
+    /// The lines of each binary, in the order of `seq`. The binaries: the leaves last, otherwise in the order of the programs, then by name.
     fn queues(&self, seq: impl Iterator<Item = usize>) -> Vec<Vec<usize>> {
         let mut queues: BTreeMap<(bool, usize, &BinaryName), Vec<usize>> = BTreeMap::new();
         for i in seq {
@@ -39,7 +39,7 @@ impl Lines<'_> {
         queues.into_values().collect()
     }
 
-    /// For how many each one waits, and which ones wait for it. An after that names a missing one (F5) is not waited for.
+    /// For how many lines each line waits, and which lines wait for it. A name in `after` that no line has (F5) does not count.
     fn waiting(&self) -> (Vec<usize>, Vec<Vec<usize>>) {
         let n = self.items.len();
         let mut by_id: HashMap<(usize, &BinaryName, &InstrId), Vec<usize>> = HashMap::with_capacity(n);

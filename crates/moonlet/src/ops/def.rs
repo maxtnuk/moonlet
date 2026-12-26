@@ -31,7 +31,7 @@ pub struct OpDef {
 pub(crate) enum Axes {
     /// A rule for every axis.
     Rules,
-    /// The attribute, with a [`Regroup`](super::Regroup).
+    /// The attribute says which axes the result has, as a [`Regroup`](super::Regroup).
     Regroup,
     Code(Code),
 }
@@ -396,7 +396,7 @@ impl Instruction for OpDef {
 
     fn expected_result(&self, op: &Op, inputs: &[&Type], t: &mut InferredResult) -> Option<Expected> {
         self.also.iter().for_each(|also| also(op, inputs, t));
-        // what the text says needs no operands that agree
+        // if the definition gives the element type of every result, the operands need not have the same one
         let elem = if self.stored.iter().all(Option::is_some) { Stored::Any } else { self.elems.stored(op, inputs, t) };
         let elem = |k: usize| self.stored.get(k).cloned().flatten().map_or_else(|| elem.clone(), Stored::As);
         let mut expected = match self.axes {

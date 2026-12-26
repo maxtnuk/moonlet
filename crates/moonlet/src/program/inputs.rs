@@ -8,7 +8,7 @@ use std::ops::Range;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Loaded<'a> {
     pub source: &'a ValueName,
-    /// Of the whole input. It is divided as the result is.
+    /// The type of the whole input. Its axes are split as those of the result are.
     pub ty: Type,
     /// Which of its axes the result does not have, by their numbers, and the entry that is read. Empty if the input is read whole.
     pub entry: Vec<(usize, Layer)>,
@@ -42,12 +42,12 @@ impl Instr {
 }
 
 impl Loaded<'_> {
-    /// `number` says the number of the round, for the loops around the line.
+    /// The same in one round of the loops around the line: `number` gives the number of the round for the name of a loop.
     pub fn in_rounds(self, number: impl Fn(&Name) -> Option<usize>) -> Self {
         Loaded { entry: self.entry.into_iter().map(|(k, at)| (k, at.in_rounds(&number))).collect(), ..self }
     }
 
-    /// `None` if one of them is that of a loop.
+    /// The entry in numbers. `None` if one of them is still the name of a loop, as in `w[layer:4=l, h]`.
     pub fn numbers(&self) -> Option<Vec<(usize, usize)>> {
         self.entry.iter().map(|(k, at)| if let Layer::Number(n) = at { Some((*k, *n)) } else { None }).collect()
     }
@@ -60,6 +60,7 @@ pub fn at_entry(mut own: Vec<Range<usize>>, entry: &[(usize, usize)]) -> Vec<Ran
     own
 }
 
+/// The shape of what is read, from the `shape` of the whole input.
 pub fn without_entry(shape: &[usize], entry: &[(usize, usize)]) -> Vec<usize> {
     shape.iter().enumerate().filter(|(k, _)| entry.iter().all(|e| e.0 != *k)).map(|(_, n)| *n).collect()
 }

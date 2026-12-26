@@ -79,12 +79,12 @@ impl Instructions {
         }
         let new: (TypeId, Def) = (TypeId::of::<T>(), def.into());
         let old = self.all.entry(new.1.name()).or_insert_with(|| new.clone());
-        // what an instruction without a definition does is known only by its type
         let same = old.0 == new.0 && old.1.syntax() == new.1.syntax() && *old.1 == *new.1;
         if same { Ok(()) } else { Err(old.1.other()) }
     }
 
-    /// Of an `op` line, to those of a file. An error if the name is taken or has another definition here.
+    /// Adds the definition of an `op` line to `file`, which has those of the lines before it. An error if the file has the name already, or if
+    /// this table has another definition for it.
     pub fn declare(&self, file: &mut Vec<Arc<OpDef>>, def: OpDef) -> Result<(), DefinitionError> {
         let name = def.name();
         if file.iter().any(|d| d.name() == name) {

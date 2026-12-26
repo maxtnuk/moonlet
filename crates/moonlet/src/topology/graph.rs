@@ -38,7 +38,7 @@ pub struct GraphLevel {
 }
 
 impl GraphLevel {
-    /// A switch element of their own.
+    /// Whether every group of this level has a switch of its own.
     fn switched(&self) -> bool {
         !self.inherited && self.shape == Shape::Switch
     }
@@ -170,7 +170,7 @@ impl Topology {
         Ok(g)
     }
 
-    /// Outermost first.
+    /// The levels, the outermost first, with those of the `insert` lines in their places.
     fn with_inserts(&self) -> Result<Vec<GraphLevel>, TopologyError> {
         let mut levels: Vec<_> = self
             .levels
@@ -232,7 +232,7 @@ impl Topology {
         Ok(())
     }
 
-    /// With one switch per group, and the links between them.
+    /// Adds the devices, one switch for every group that has one, and the links of the levels.
     fn groups(&self, tree: &Tree, g: &mut Graph) {
         let device_kind = Name::new("device").unwrap();
         let depth = tree.levels.len();
@@ -284,7 +284,7 @@ impl Topology {
         range
     }
 
-    /// Those of the element lines. Gives the numbers at each position, per element name.
+    /// Adds the elements of the `element` lines. Gives the numbers at each position, per element name.
     fn add_elements(&self, range: &BTreeMap<&str, Vec<usize>>, g: &mut Graph) -> Result<Numbers<'_>, TopologyError> {
         // lines with the same name are merged
         let mut own = Numbers::new();

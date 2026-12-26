@@ -38,7 +38,7 @@ pub struct Turns<'a> {
 }
 
 impl Placed {
-    /// Also in lines inside of it.
+    /// The binaries that communicate in this line, also in the body of a loop.
     pub fn communicates(&self) -> BTreeSet<&BinaryName> {
         self.every().into_iter().filter(|p| p.is_communication()).map(|p| &p.binary).collect()
     }
@@ -97,7 +97,7 @@ impl<'a> Turns<'a> {
         stage
     }
 
-    /// Only those of the same round.
+    /// The lines of the same round that this one waits for.
     fn needs(&self, p: &Placed) -> BTreeSet<usize> {
         let at = |b: &BinaryName, id: &InstrId| self.body.lines.iter().position(|q| q.binary == *b && q.instr.id == *id);
         let after = p.instr.after.iter().filter(|r| r.section.is_none()).filter_map(|r| at(&r.binary, &r.id));

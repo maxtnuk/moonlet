@@ -29,7 +29,7 @@
 //! - **What a tool must distinguish is closed:** the six cases of [`ops::Kind`], such as computing alone and communicating.
 //! - **An [`Op`] always fits its instruction.** Operands and attributes of the wrong number or kind cannot be built.
 //! - **A [`Digit`] is a level or a part of a level (`chip.a`).** Splits, tails and owners all refer to digits.
-//!   `group=` of a communication instruction is a whole level, so it is a [`Name`]; only `send` names digits.
+//!   `group=` of a sum can name some digits of one level, and `send` names digits of several.
 //! - **Splits belong to axes; partial sums and replication belong to the tail, [`Placement`].** The text is divided
 //!   the same way, and only a split says which axis it concerns. `^` ([`Placement::Full`]) means "the same
 //!   on every level", so it is a variant that lists only loops (`^ +i`). No tail at all is `Marks([])`.
@@ -44,7 +44,8 @@
 //!
 //! # What reading guarantees
 //! Reading is strict: a single space out of canonical form is an error. So text that parses prints back byte for
-//! byte, except that a [`Decimal`] is written in one form only: `eps=0.00001` becomes `eps=1e-5`. Nothing unknown is stored. Only a separate `.topo` file, which people write by hand, may have free spacing
+//! byte, with two exceptions, which have one printed form: a [`Decimal`] (`eps=0.00001` becomes `eps=1e-5`) and the order of a
+//! sum (SPEC 3.4). Nothing unknown is stored. Only a separate `.topo` file, which people write by hand, may have free spacing
 //! and comments.
 //!
 //! Reading does **not** check whether `after` names an existing instruction, whether types agree with the meaning

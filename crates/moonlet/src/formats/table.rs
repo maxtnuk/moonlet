@@ -1,7 +1,7 @@
 use std::any::TypeId;
 use std::collections::BTreeMap;
 
-/// With the Rust type that somebody added: another type is another thing, also if it is equal otherwise.
+/// What was added under each name, with its Rust type: two types can mean different things even if all their answers are equal.
 #[derive(Debug, Clone)]
 pub(crate) struct Table<T>(BTreeMap<String, (TypeId, T)>);
 

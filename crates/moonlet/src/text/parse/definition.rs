@@ -18,7 +18,7 @@ pub(crate) enum Signs {
 }
 
 impl Signs {
-    /// Also if only its beginning is there.
+    /// Whether an arrow begins here, also a wrong one such as ` →` without the space after it. Then the error is about the arrow.
     fn arrow_next(self, i: &str) -> bool {
         i.starts_with(" →") || self == Signs::Both && i.starts_with(" -")
     }
@@ -34,7 +34,7 @@ impl Signs {
         i.starts_with(" ≤") || self == Signs::Both && i.starts_with(" <=")
     }
 
-    /// For a message.
+    /// How a message writes it.
     fn at_most(self) -> &'static str {
         if self == Signs::Both { "<=" } else { "≤" }
     }

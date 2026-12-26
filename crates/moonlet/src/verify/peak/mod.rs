@@ -40,9 +40,9 @@ use walk::{Spans, Step, Walk};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Peak {
     pub memory: Name,
-    /// Of the memory, in bytes.
+    /// The bytes that the memory has.
     pub size: u64,
-    /// What is used of it. `u64::MAX` if that is too much to count.
+    /// The bytes that are used at that moment. `u64::MAX` if they are too many to count.
     pub bytes: u64,
     /// The line of the text during which it is used.
     pub line: usize,
@@ -58,7 +58,7 @@ pub struct Peak {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Held {
     pub value: ValueName,
-    /// It is not the value, but the part of it that the line reads.
+    /// `true` if this is not the value itself, but a copy of the part of it that the line reads.
     pub cut: bool,
     /// The bytes on one device.
     pub each: u64,
@@ -67,14 +67,13 @@ pub struct Held {
 }
 
 impl Held {
-    /// The largest first.
     fn sorted(all: impl Iterator<Item = Held>) -> Vec<Held> {
         let mut all: Vec<Held> = all.collect();
         all.sort_by_key(|h| std::cmp::Reverse(h.bytes()));
         all
     }
 
-    /// On all devices that share the memory.
+    /// The bytes on all devices that share the memory.
     pub fn bytes(&self) -> u64 {
         self.each.saturating_mul(self.devices as u64)
     }
@@ -121,7 +120,7 @@ impl Peak {
         SystemFinding { rule: Rule::ME4, line: self.line, at: Some(self.at.clone()), detail, help: None }
     }
 
-    /// For messages.
+    /// The line as a message names it: with the round if there is one.
     fn during(&self) -> String {
         if self.round == self.at { "this line".to_string() } else { self.round.to_string() }
     }

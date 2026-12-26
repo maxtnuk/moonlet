@@ -17,15 +17,15 @@ use std::collections::{HashMap, HashSet};
 
 pub(super) struct Inside<'a> {
     body: &'a Body,
-    /// That of the results of the loop.
+    /// The owner of the results of the loop.
     owner: &'a [Coord],
     /// This loop and those around it, the outermost first.
     loops: Vec<&'a Rounds>,
-    /// Of the values around the loop, and those that it carries.
+    /// Which values around the loop, or carried by it, are other ones in every round.
     changing: Changing<'a>,
     /// Made around the loop, or carried by it.
     values: HashMap<&'a ValueName, Given<'a>>,
-    /// The instructions around it.
+    /// The instructions around the loop.
     pub(super) ids: HashSet<(&'a BinaryName, &'a InstrId)>,
 }
 
@@ -37,7 +37,7 @@ pub(super) struct Given<'a> {
 }
 
 impl<'a> Checker<'a> {
-    /// Also a value that the loop carries.
+    /// A value that was made around the loop, or that the loop carries.
     pub(super) fn around(&self, v: &ValueName) -> Option<Given<'a>> {
         self.inside.as_ref()?.values.get(v).copied()
     }
@@ -264,7 +264,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// About the values here that are other ones in every round of a loop.
+    /// Which values here are other ones in every round of a loop.
     fn changing(&self) -> Changing<'a> {
         let mut all = self.inside.as_ref().map_or(Changing::default(), |n| n.changing.clone());
         // the lines are those of the body, or of the program

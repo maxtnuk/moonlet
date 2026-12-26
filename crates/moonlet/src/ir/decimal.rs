@@ -22,7 +22,7 @@ impl Decimal {
 
     /// `None` for NaN.
     pub const fn new(n: f64) -> Option<Decimal> {
-        // −0 becomes 0
+        // −0 becomes 0: the two are equal, so they must have the same hash and the same text
         if !n.is_nan() { Some(Decimal(if n == 0.0 { 0.0 } else { n })) } else { None }
     }
 

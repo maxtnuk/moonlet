@@ -7,32 +7,32 @@ use crate::types::{Body, Carry, Digit, FileAxis, Instr, Layer, Name, Operand, Ty
 use std::collections::{BTreeSet, HashMap};
 
 impl Type {
-    /// Those it is split or partial over.
+    /// The digits that a value of this type is split or partial over.
     fn digits(&self) -> impl Iterator<Item = &Digit> {
         self.axes.iter().flat_map(|a| &a.split).chain(self.placement.partial())
     }
 }
 
 impl Instr {
-    /// Those with which it reads a part of its operands, or that its results are split or partial over.
+    /// The digits with which the instruction reads a part of its operands, or that its results are split or partial over.
     pub(crate) fn digits(&self) -> impl Iterator<Item = &Digit> {
         self.op.written_axes().iter().flat_map(|x| &x.axes).flat_map(|a| &a.split).chain(self.outs().flat_map(|o| o.ty.digits()))
     }
 
-    /// Pieces of a value, or parts of a sum.
+    /// Whether this is a loop whose rounds make pieces of a value or parts of a sum, and not layers.
     pub(super) fn makes_pieces(&self) -> bool {
         matches!(self.op.kind(), Kind::Loop { rounds, .. } if self.bodies.iter().any(|b| b.makes_pieces(&rounds.name)))
     }
 
-    /// Those of which a `load` reads another input, or another entry, in every round.
+    /// The loops in every round of which this `load` reads another input or another entry.
     pub(crate) fn rounds_loaded(&self) -> impl Iterator<Item = &Name> {
         let (source, file) = if let Kind::Load { source, file, .. } = self.op.kind() { (Some(source), file) } else { (None, &[][..]) };
         let entries = file.iter().filter_map(|a| if let FileAxis::One { at, .. } = a { Some(at) } else { None });
         source.and_then(|v| v.layer.as_ref()).into_iter().chain(entries).filter_map(|l| if let Layer::Loop(l) = l { Some(l) } else { None })
     }
 
-    /// With the digits that do it: the brackets around an operand say more than its type `made`. Without brackets, as in `load` and `pad`, the type
-    /// of the result does.
+    /// The operands, each with the digits that cut it here: those that its brackets have and its type `made` does not. None if it is read as it is.
+    /// Without brackets, as in `load` and `pad`, the type of the result says it.
     pub(crate) fn cuts<'a>(&'a self, made: impl Fn(&ValueName) -> Option<&'a Type>) -> Vec<(&'a ValueName, Vec<&'a Digit>)> {
         if let Kind::Load { source, .. } = self.op.kind() {
             return vec![(source, self.out.ty.digits().collect())];
@@ -48,7 +48,7 @@ impl Instr {
 }
 
 impl Body {
-    /// Of a value, or parts of a sum. These are the lines of the loop `name`.
+    /// Whether the rounds of the loop `name`, whose body this is, make pieces of a value or parts of a sum.
     pub(crate) fn makes_pieces(&self, name: &Name) -> bool {
         self.lines.iter().any(|p| p.instr.digits().any(|d| d.level == *name) || p.instr.bodies.iter().any(|b| b.makes_pieces(name)))
     }
@@ -72,7 +72,7 @@ impl<'a> Changing<'a> {
         self.0.get(v).is_some_and(|c| c.contains(name))
     }
 
-    /// `loops` are those that the lines are in. The order of the lines does not matter.
+    /// Adds what `lines` make. `loops` are the loops that they are in. The order of the lines does not matter.
     pub(crate) fn follow(&mut self, lines: &'a [Placed], loops: &[&'a Name]) {
         let mut again = true;
         while again {

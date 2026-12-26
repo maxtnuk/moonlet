@@ -1,4 +1,4 @@
-//! Loops written out.
+//! Loops written out: the text of the result, which must be a right program again, and what cannot be written out.
 
 mod common;
 

@@ -124,8 +124,8 @@ impl<'a, 'l> Walk<'a, 'l> {
         Box::new(SystemFinding { rule: Rule::ME4, line: self.start + s.line, at: Some(s.text.at()), detail, help: None })
     }
 
-    /// With these splits of its axes. If the topology has no `memory` lines, all values are in
-    /// one place without gaps, which is number 0.
+    /// The number of the memory that `v` is in, and its bytes on one device if its axes are split like this. If the topology has no `memory`
+    /// lines, all values are in one place without gaps, which is number 0.
     fn place_and_bytes(&self, s: Step, v: &ValueName, ty: &Type, axes: &[(&Axis, &[Digit])]) -> Result<(usize, u64), Box<SystemFinding>> {
         let count = |d: &Digit| match self.loops.iter().find(|r| r.name == d.level) {
             Some(r) => Some(r.count),
@@ -270,7 +270,7 @@ impl<'a, 'l> Walk<'a, 'l> {
 }
 
 impl<'a> Walk<'a, '_> {
-    /// Of a device that computes while it communicates.
+    /// Goes through the lines of a device program, where the device computes while it communicates.
     pub(super) fn queues(&mut self, lines: &[Queued<'a>], returns: &[ValueName]) -> Result<Overlap, Box<SystemFinding>> {
         let mut beside = Beside::new(0);
         for (line, q) in lines.iter().enumerate() {

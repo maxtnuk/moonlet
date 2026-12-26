@@ -9,7 +9,7 @@ pub struct Levels {
     pub leaf: BinaryName,
     /// Outermost level first.
     pub levels: Vec<Level>,
-    /// Those that can reduce inside a switch.
+    /// The switches that can do a `switch_reduce`.
     pub switches: Vec<Switch>,
 }
 
@@ -102,13 +102,13 @@ impl Levels {
         all.into_iter().collect()
     }
 
-    /// For each of the `owners`, in memory number `k`.
+    /// For each of the `owners`, how many of the `share` devices of memory number `k` have a value with these owners.
     pub(super) fn having(&self, share: usize, k: usize, owners: &[&[Coord]]) -> Vec<usize> {
         let holds = |d: usize, o: &[Coord]| o.iter().all(|c| self.place(&c.digit).is_some_and(|(step, count)| d / step % count == c.index));
         owners.iter().map(|o| (k * share..(k + 1) * share).filter(|d| holds(*d, o)).count()).collect()
     }
 
-    /// Of memory number `k` of a level.
+    /// Where memory number `k` of the level is, as in `node:0 chip:1`.
     pub(super) fn coords(&self, of: &Name, k: usize) -> Vec<Coord> {
         let first = k * self.share(of);
         let inside = self.levels.iter().position(|l| l.name == *of).map_or(0, |at| at + 1);

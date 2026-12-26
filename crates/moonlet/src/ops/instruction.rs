@@ -145,7 +145,7 @@ pub enum AttrKind {
     NewAxis,
     /// A whole number, from 0.
     Number,
-    /// A number from 0 that need not be whole: `eps=1e-5`.
+    /// A number that need not be whole: `eps=1e-5`, `by=-0.5`.
     Decimal,
     /// Only in `pad`.
     Resize,
@@ -249,6 +249,7 @@ impl Syntax {
         if self.operands == 0 && self.attrs.first().is_some_and(|a| a.text.starts_with(' ')) { "" } else { " " }
     }
 
+    /// `recv` is no name for one: a device program writes the receiving end of a `send` with it.
     pub(crate) fn refused(&self) -> Option<DefinitionError> {
         let name = self.name;
         if Name::new(name).is_none() || name == "recv" {

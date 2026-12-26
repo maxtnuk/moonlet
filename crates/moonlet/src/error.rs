@@ -143,7 +143,7 @@ pub enum MemoryKindError {
     Other { name: String },
 }
 
-/// Also of a question about its attributes.
+/// Why an instruction cannot be read or built, or why a question about its attributes has no answer.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum OpError {
@@ -164,7 +164,7 @@ pub enum OpError {
     Not { key: String, value: Box<Attr>, want: AttrKind },
 }
 
-/// Or not be put into a table.
+/// Why an instruction cannot be defined, or cannot be put into a table.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum DefinitionError {

@@ -51,7 +51,8 @@ pub trait DType: Send + Sync {
         1
     }
 
-    /// Cell by cell, with a result of the same type. Only then can a value be a partial sum (DT4), and be what an instruction computes (DT5).
+    /// Whether two values can be added cell by cell, with a result of the same type. Only then can a value be a partial sum (DT4), and be what
+    /// an instruction computes (DT5).
     fn supports_addition(&self) -> bool;
 
     /// `true` if all cells share something, such as a scale. Devices that each convert a piece would choose different ones, so only an undivided
@@ -87,7 +88,7 @@ impl PartialEq for DTypeRef {
     }
 }
 
-/// Of the stored number to the one that was computed.
+/// How close a stored number is to the one that was computed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Precision {
     Integer,

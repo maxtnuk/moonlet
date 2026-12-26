@@ -9,11 +9,11 @@ use crate::types::{Axis, Instr, Name, Size, Type, Value};
 use crate::text::counted::counted;
 use std::collections::BTreeMap;
 
-/// Of every axis that has a bound.
+/// The size in this run of every axis that has a bound.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Sizes(BTreeMap<Name, usize>);
 
-/// With the inputs that it got.
+/// Why a program cannot run with the inputs that it got.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SizesError {
     #[error("the axis {axis} has {size} entries in {from}, but the program was compiled for at most {max}. Compile it again with a larger bound: dim {axis}:..{size}")]
@@ -26,7 +26,7 @@ pub enum SizesError {
     Missing { axis: Name },
 }
 
-/// With the shape that its file has.
+/// An input, with the shape that its file has.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Given<'a> {
     pub name: String,
@@ -43,7 +43,7 @@ pub struct Renamed {
 }
 
 impl Renamed {
-    /// Each once.
+    /// All renamings in these instructions, each once.
     pub fn all(instrs: &[&Instr]) -> Vec<Renamed> {
         let mut all: Vec<Renamed> = vec![];
         for i in instrs {
@@ -109,7 +109,7 @@ impl Sizes {
         self.0.iter().map(|(a, n)| (a, *n))
     }
 
-    /// The same formula as for a size that is known when the program is compiled.
+    /// The type with sizes in the place of bounds, padded by the formula that the compiler uses for a size that it knows.
     pub fn ty(&self, ty: &Type) -> Result<Type, SizesError> {
         let axis = |a: &Axis| {
             let of = |max: usize| {
@@ -126,7 +126,7 @@ impl Sizes {
         Ok(Type { axes: ty.axes.iter().map(axis).collect::<Result<_, _>>()?, ..ty.clone() })
     }
 
-    /// Also the lines inside of it.
+    /// The instruction with sizes in the place of bounds, also in the body of a loop.
     pub fn instr(&self, i: &Instr) -> Result<Instr, SizesError> {
         let value = |v: &Value| Ok(Value { name: v.name.clone(), ty: self.ty(&v.ty)? });
         let mut made = Instr { out: value(&i.out)?, more: i.more.iter().map(value).collect::<Result<_, _>>()?, ..i.clone() };

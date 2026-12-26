@@ -55,7 +55,7 @@ pub trait MemoryKind: Send + Sync {
         &[]
     }
 
-    /// Or why the piece cannot be there. Never less than it really takes.
+    /// The bytes that the piece takes in `memory`, never less than it really takes; or why it cannot be there.
     fn bytes_needed(&self, memory: &MemoryLine, piece: &Piece) -> Result<u64, Unfit>;
 }
 
@@ -70,7 +70,7 @@ pub enum FilledBy {
     Hardware,
 }
 
-/// On one device.
+/// What one device has of a value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Piece<'a> {
     /// The cells of the piece along each axis, padded ones included, in the order of the type.
@@ -88,7 +88,7 @@ impl Piece<'_> {
     }
 }
 
-/// Whatever else is in the memory.
+/// Why a piece cannot be in a memory, even if nothing else is there.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
 pub struct Unfit(pub String);

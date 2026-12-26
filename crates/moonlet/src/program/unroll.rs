@@ -99,7 +99,7 @@ impl SystemFile {
     }
 }
 
-/// Without loops over layers.
+/// A program without its loops over layers.
 pub(crate) struct Flat<'a> {
     /// In canonical order, each with the line that it comes from.
     pub(crate) lines: Vec<(Origin<'a>, Placed)>,
@@ -107,7 +107,7 @@ pub(crate) struct Flat<'a> {
 }
 
 impl Program {
-    /// With what became of the values and loops outside of any loop. See [`Lines::keep`].
+    /// Also gives the [`Lines`] that say what became of the names outside of any loop. For `keep` see [`Lines::keep`].
     fn without_loops(self, leaf: &str, keep: bool) -> Result<(Program, Lines), UnrollError> {
         let mut top = Lines { keep, ..Lines::default() };
         if self.instrs.iter().all(|p| p.instr.bodies.is_empty()) {
@@ -117,7 +117,7 @@ impl Program {
         Ok((Program { splits: self.splits, instrs: out }, top))
     }
 
-    /// For a tool that has to say where in the text something is.
+    /// The program without its loops over layers, where each line still says which line of the text it is.
     pub(crate) fn flat(&self, leaf: &str, returns: &[ValueName]) -> Result<Flat<'_>, UnrollError> {
         let mut top = Lines { keep: true, ..Lines::default() };
         let (at, all): (Vec<Origin>, Vec<Placed>) = top.written_out(leaf, self)?.into_iter().unzip();
@@ -134,7 +134,7 @@ fn add(to: &mut Vec<InstrRef>, r: InstrRef) {
     }
 }
 
-/// In the text.
+/// The line of the text that a line without loops comes from.
 #[derive(Clone, Copy)]
 pub(crate) struct Origin<'a> {
     /// Counted from 0 at the first instruction.
@@ -145,15 +145,15 @@ pub(crate) struct Origin<'a> {
 /// What the names mean in lines that stand together: those of a program, or of one round of a loop.
 #[derive(Clone, Default)]
 struct Lines {
-    /// Only of the loops that they are in.
+    /// The number of the round, for each loop that the lines are in.
     rounds: HashMap<Name, usize>,
     /// The names that values of the last round get.
     renamed: HashMap<ValueName, ValueName>,
     /// Which value a carried one is, and a result that no line makes under its own name.
     values: HashMap<ValueName, ValueName>,
-    /// By the new name of the value.
+    /// The line that makes a value, by the new name of the value.
     makers: HashMap<ValueName, InstrRef>,
-    /// By their old names, with the values that they give.
+    /// The loops that are written out, by their old names, with the values that they give.
     loops: HashMap<InstrRef, Vec<ValueName>>,
     inside: bool,
     /// Whether loops that make pieces stay.
@@ -161,7 +161,7 @@ struct Lines {
 }
 
 impl Lines {
-    /// `None` if they are not in this loop.
+    /// `None` if the lines are not in this loop.
     fn number(&self, name: &Name) -> Option<usize> {
         self.rounds.get(name).copied()
     }
@@ -176,7 +176,8 @@ impl Lines {
         self.values.get(v).cloned().unwrap_or_else(|| self.made(v))
     }
 
-    /// Two results of a loop can be one value of its last round.
+    /// The values that `return` names. An error if two of them became one, because a loop can yield one value twice, and `return` would name
+    /// it twice.
     fn all(&self, returns: &[ValueName]) -> Result<Vec<ValueName>, UnrollError> {
         let all: Vec<_> = returns.iter().map(|v| self.read(v)).collect();
         for (k, v) in all.iter().enumerate() {
@@ -191,7 +192,7 @@ impl Lines {
         InstrId { layer: id.layer.as_ref().map(|l| l.in_rounds(|name| self.number(name))), ..id.clone() }
     }
 
-    /// After checking that their names differ.
+    /// The lines without loops over layers. An error if two of them have one name, or make one value.
     fn written_out<'a>(&mut self, leaf: &str, p: &'a Program) -> Result<Vec<(Origin<'a>, Placed)>, UnrollError> {
         let mut out = vec![];
         self.write(leaf, &p.instrs, 0, &mut out)?;
@@ -207,7 +208,7 @@ impl Lines {
         Ok(out)
     }
 
-    /// The first of these is line `at` of the text.
+    /// Adds `lines` to `out`. The first of them is line `at` of the text.
     fn write<'a>(&mut self, leaf: &str, lines: &'a [Placed], mut at: usize, out: &mut Vec<(Origin<'a>, Placed)>) -> Result<(), UnrollError> {
         let own: HashSet<&ValueName> = lines.iter().flat_map(|p| p.instr.outs()).map(|o| &o.name).collect();
         // in this order, what is read is there
@@ -232,7 +233,7 @@ impl Lines {
         Ok(())
     }
 
-    /// Also in the lines inside of it.
+    /// Puts the names of this round in the place of the old ones, also in the body of a loop that stays.
     fn rename(&self, i: &mut Instr) {
         i.id = self.id(&i.id);
         i.op.operands_mut().iter_mut().for_each(|x| x.value = self.read(&x.value));
