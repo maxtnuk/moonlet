@@ -1,0 +1,4 @@
+broken.py:14:56: only the axes of single inputs, such as x.tok, can stand in a list
+  | plan = compile(Placement(model, machines, {"node": "tok, ffn"}))
+  |                                                        ^
+  help: if tok and ffn are axes, write "node": ["tok", "ffn"]. If they are levels, write "tok,ffn": "node"

@@ -45,11 +45,13 @@ def test_the_repaired_program(problem, monkeypatch):
 
 
 PASTED = [
+    "axes-in-one-string",
     "devices-with-only-padding",
     "fewer-entries-than-devices",
     "helper-axis",
     "level-and-axis-turned",
     "level-of-all-devices",
+    "levels-in-the-value",
     "tokens-over-two-machines",
 ]
 
@@ -60,6 +62,6 @@ def test_the_help_can_be_pasted(name):
         (PROBLEMS[0].parent / name / f).read_text(encoding="utf-8").splitlines() for f in ("broken.py", "fixed.py", "says.txt")
     )
     (new,) = (line for line in fixed if line not in broken)
-    # what a help says to write comes last in it
-    shown = [re.split(r"here: |write |hidden: | and (?=\")", line)[-1] for line in says if line.startswith("  help: ")]
+    shown = [s for line in says if line.startswith("  help: ") for s in re.split(r"here: |write |hidden: | and (?=\")|\. If", line)[1:]]
+    assert all(shown)
     assert any(s in new for s in shown)

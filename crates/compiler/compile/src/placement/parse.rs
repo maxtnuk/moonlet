@@ -5,7 +5,8 @@ use moonlet::Name;
 use moonlet_logical::reading::{arrow, blank, letters, need, not, read, separated, separated_by, space, t, yes, Fail, In, Res, Why};
 use moonlet_logical::syntax::Comments;
 use moonlet_logical::{Help, Ident, Pos, Problem, Words, MAX_PROBLEMS};
-use winnow::combinator::{alt, cut_err, opt, peek, repeat};
+use moonlet_utils::text::join;
+use winnow::combinator::{alt, cut_err, eof, opt, peek, repeat};
 use winnow::error::ErrMode;
 use winnow::prelude::*;
 use winnow::stream::Location;
@@ -84,7 +85,8 @@ fn line(i: &mut In) -> Res<LineKind> {
         need(":").parse_next(i)?;
         return Ok(LineKind::Time(InTurn { axis, pieces: size(i)?, ahead: ahead(i)? }));
     }
-    Ok(LineKind::Divide { levels, what: what(i)? })
+    let what = what(i, &levels)?;
+    Ok(LineKind::Divide { levels, what })
 }
 
 /// `ahead=2`, if it is there
@@ -127,7 +129,7 @@ fn change(i: &mut In) -> Res<LineKind> {
     Ok(LineKind::Change { values, to: Target::Over { levels, axis } })
 }
 
-fn what(i: &mut In) -> Res<What> {
+fn what(i: &mut In, levels: &[LevelRef]) -> Res<What> {
     if yes(i, "(")? {
         let parts = separated_by(i, dot, |i| Ok(Part { axis: name("an axis").parse_next(i)?, pieces: if yes(i, ":")? { Some(size(i)?) } else { None } }))?;
         need(")").parse_next(i)?;
@@ -152,12 +154,30 @@ fn what(i: &mut In) -> Res<What> {
         }
         let axis = input.pop().expect("it has at least one");
         if input.is_empty() {
-            return not(at, format!("only the axes of single inputs, such as x.{axis}, can stand in a list"), "write a line for each axis");
+            let help = if all.is_empty() { a_list(i, levels, axis.clone())? } else { None };
+            return not(at, format!("only the axes of single inputs, such as x.{axis}, can stand in a list"), help.unwrap_or("write a line for each axis".into()));
         }
         all.push(InputAxis { input, axis });
         next = if yes(i, ",")? { Some(name("an input and its axis, such as x.hidden").parse_next(i)?) } else { None };
     }
     Ok(What::Inputs(all))
+}
+
+/// `chip: head, ffn` or `tok: node, chip`: the names are not known here, so the help says when each way is right.
+fn a_list(i: &mut In, levels: &[LevelRef], first: Ident) -> Res<Option<Help>> {
+    let mut names = vec![first];
+    while yes(i, ",")? {
+        names.push(name("an axis").parse_next(i)?);
+    }
+    if opt(eof).parse_next(i)?.is_none() {
+        return Ok(None);
+    }
+    let left = join(levels.iter().map(|l| &l.name), ",");
+    let mut help = Help::from(format!("if {} are axes, write ", join(&names, " and ")));
+    for (k, axis) in names.iter().enumerate() {
+        help = if k > 0 { help.with(" and ") } else { help }.with(Words::line(&left, axis.as_str()));
+    }
+    Ok(Some(if levels.len() == 1 { help.with(". If they are levels, write ").with(Words::line(join(&names, ","), left)) } else { help }))
 }
 
 /// `rest` is what cannot be read.
@@ -270,5 +290,13 @@ mod tests {
     fn signs_that_can_be_typed(typed: &str, printed: &str) {
         let text = |line| format!("place f on G:\n  {line}\n");
         assert_eq!(Placement::parse(&text(typed)).unwrap().to_string(), text(printed));
+    }
+
+    #[test_case("chip: h, ffn" => "if h and ffn are axes, write chip: h and chip: ffn. If they are levels, write h,ffn: chip"; "one level")]
+    #[test_case("node,chip: h, ffn" => "if h and ffn are axes, write node,chip: h and node,chip: ffn"; "several levels cannot be one axis")]
+    #[test_case("chip: h, w.ffn" => "write a line for each axis"; "an input later")]
+    #[test_case("chip: w.ffn, h" => "write a line for each axis"; "an input first")]
+    fn a_list_of_names(line: &str) -> String {
+        Placement::parse(&format!("place f on G:\n  {line}\n")).unwrap_err()[0].help[0].to_string()
     }
 }
