@@ -48,7 +48,7 @@ The first form starts one process per device, with the third form or as [executa
 
 ## Files
 
-- **Inputs.** `<value>.npy` for every `load` line: the whole value, as `<f2`, `<f4`, `<f8`, `<i4` or `<i8`. If the program pads the value next, the file can have this padding already, with 0 in the added cells, as a result does. The name is that of the line, also for a layer: `layers_up@0.npy`. `load w[layer:4=0, h]` reads one layer of `w.npy`, which has all four. A number that the element type does not have is an error, because only `convert` rounds. The inputs of a named program are in a folder with its name: `prep/raw.npy`.
+- **Inputs.** `<value>.npy` for every `load` line: the whole value, as `<f2`, `<f4`, `<f8`, `<i4` or `<i8`. If the program pads the value, the file can have this padding already, with 0 in the added cells, as a result does. The name is that of the line, also for a layer: `layers_up@0.npy`. `load w[layer:4=0, h]` reads one layer of `w.npy`, which has all four. A number that the element type does not have is an error, because only `convert` rounds. The inputs of a named program are in a folder with its name: `prep/raw.npy`.
 - **Results.** Device k writes its piece to `<value>.device<k>.npy`, and the first form also `<value>.npy`, the whole value with its padding. `bf16` is written as `<f4`. Copies of the same piece must have the same bits.
 - **Upper bounds** (`tok:..4096`, [SPEC 1.6](../../SPEC.md#16-sizes-that-are-known-when-the-program-starts)). Every device reads the size from the heads of the input files. An empty input, one above the bound, and two that differ are errors. Devices that found different sizes do not start together.
 

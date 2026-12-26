@@ -268,7 +268,7 @@ f(x : {t:8, h:4}, wq : {n:3, h, d:4}, wk : {n, h, d}, wv : {n, h, o:4}, wo : {n,
 #[test_case(HEADS_IN_LAYERS, "  node: n\n  chip: t\n", &["ag2@1: all_gather", "axis=src", ": send "]; "attention in layers on several nodes")]
 #[test_case("f(x : {t:8, h:4}, w : {h, o:4}):\n  a = softmax(x, over=h)\n  b = softmax(a, over=t)\n  return b *[h] w\n", "  chip: t\n", &["all_gather a "]; "one axis and then the other")]
 #[test_case("f(x : {t:8, m:4}, e : {m, h:8}, w : {h, o:4}):\n  p = softmax(x *[m] e, over=h)\n  return p *[h] w\n", "  node,chip: h\n", &["all_gather p_dot ", "matmul p[t, h/(node·chip)]"]; "only a piece is read afterwards")]
-#[test_case("f(x : {t:7, h:6}, w : {t}):\n  a = silu(x)\n  b = a * w\n  return softmax(a, over=t) + rotate_half(b, axis=h) + b\n", "  node: x.t\n  chip: w.t\n", &["all_gather w.pd ", "all_gather a "]; "the same axis over other levels")]
+#[test_case("f(x : {t:7, h:6}, w : {t}):\n  a = silu(x)\n  b = a * w\n  return softmax(a, over=t) + rotate_half(b, axis=h) + b\n", "  node: x.t\n  chip: w.t\n", &["all_gather w ", "all_gather a "]; "the same axis over other levels")]
 #[test_case("f(x : {t:8, h:6}, w : {h, o:8}):\n  return x *[h] w\n", "  chip: x.t, w.o\n", &["all_gather w "]; "both operands are divided")]
 fn gathering_in_the_middle(model: &str, lines: &str, has: &[&str]) {
     let model = if model.contains("attention") { format!("{ATTENTION}{model}") } else { model.to_string() };

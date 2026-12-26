@@ -1,8 +1,7 @@
 use super::{Linker, Made, Which};
 use crate::divided::Divided;
 use crate::passes::lower::TOP;
-use crate::passes::lower::names::{Series, named, PADDED};
-use crate::passes::lower::template::bare;
+use crate::passes::lower::names::Series;
 use crate::plan::shape::local;
 use crate::plan::AxisInfo;
 use crate::plan::table::{AxisId, FunctionId, ValueId};
@@ -34,20 +33,10 @@ impl<'a> Linker<'a> {
         if let Some(axis) = stack {
             shape.axes.retain(|x| x.axis != axis);
         }
-        let whole = shape.unpadded();
-        let ty = self.ir.plan.shape_type(&whole);
-        let owner = self.ir.plan.owner(group);
-        let (name, mut at) = self.loaded(v, copy);
+        let ty = self.ir.plan.on(self.ir.plan.shape_type(&shape), self.ir.plan.owner(group));
+        let (name, at) = self.loaded(v, copy);
         let op = Op::load(source, file).expect("load is always there");
-        all.push(Placed { binary: self.leaf.clone(), instr: Instr { id: at.id.clone(), op, out: Value { name: name.clone(), ty: self.ir.plan.on(ty, owner.clone()) }, more: vec![], after: vec![], bodies: vec![] } });
-        let mut x = name.clone();
-        for (k, p) in self.ir.plan.paddings(&whole, &shape, PADDED).into_iter().enumerate() {
-            let id = InstrId { name: Series::Pad.id(self.loads[&v].first_pad + k), layer: self.layer(copy) };
-            let op = bare(self.known, "pad", x, p.attrs).expect("pad is always there");
-            x = ValueName { suffix: named(&self.ir.bodies[TOP].values[v].name, Some(&p.suffix)).suffix, ..name.clone() };
-            let after = vec![std::mem::replace(&mut at, InstrRef { section: None, binary: self.leaf.clone(), id: id.clone() })];
-            all.push(Placed { binary: self.leaf.clone(), instr: Instr { id, op, out: Value { name: x.clone(), ty: self.ir.plan.on(p.ty, owner.clone()) }, more: vec![], after, bodies: vec![] } });
-        }
+        all.push(Placed { binary: self.leaf.clone(), instr: Instr { id: at.id, op, out: Value { name, ty }, more: vec![], after: vec![], bodies: vec![] } });
     }
 
     /// Also the axes that it has, if only one entry of it is read. An input that the function gets directly has one file for all layers, and a weight in a
@@ -84,13 +73,7 @@ impl<'a> Linker<'a> {
         if let Some((stack, layer)) = self.in_stacks.get(&v) {
             return self.input(*stack, Which::Layer(*layer));
         }
-        let (name, at) = self.loaded(v, copy);
-        let Loaded { first_pad, pads, .. } = self.loads[&v];
-        if pads == 0 {
-            return (name, at);
-        }
-        let suffix = named(&self.ir.bodies[TOP].values[v].name, Some(PADDED)).suffix;
-        (ValueName { suffix, ..name }, InstrRef { id: InstrId { name: Series::Pad.id(first_pad + pads - 1), layer: self.layer(copy) }, ..at })
+        self.loaded(v, copy)
     }
 
     fn loaded(&self, v: ValueId, copy: Which) -> Made {
@@ -109,16 +92,13 @@ pub(super) struct Loaded {
     number: usize,
     /// That have an entry of their own.
     layers: Option<usize>,
-    /// And how many there are.
-    first_pad: usize,
-    pads: usize,
 }
 
 impl Loaded {
-    /// Inputs without a layer and with one are counted by themselves. The last result is the number of `pad` instructions of both.
-    pub(super) fn all(ir: &Divided) -> (HashMap<ValueId, Loaded>, [usize; 2]) {
+    /// Inputs without a layer and with one are counted by themselves.
+    pub(super) fn all(ir: &Divided) -> HashMap<ValueId, Loaded> {
         let (mut all, in_stacks) = (HashMap::new(), ir.in_stacks());
-        let (mut loaded, mut padded) = ([0, 0], [0, 0]);
+        let mut loaded = [0, 0];
         for v in ir.plan.functions[TOP].values.ids() {
             if in_stacks.contains_key(&v) {
                 continue;
@@ -126,11 +106,9 @@ impl Loaded {
             let layers = ir.repeats().find(|r| r.has_entry(v)).map(|r| r.layers);
             let k = layers.is_some() as usize;
             loaded[k] += 1;
-            let pads = ir.bodies[TOP].values[v].shape.axes.iter().filter(|x| x.padded.is_some()).count();
-            all.insert(v, Loaded { number: loaded[k], layers, first_pad: padded[k] + 1, pads });
-            padded[k] += pads;
+            all.insert(v, Loaded { number: loaded[k], layers });
         }
-        (all, padded)
+        all
     }
 }
 
@@ -143,24 +121,23 @@ mod tests {
     #[test]
     fn numbers_without_what_a_repeat_loads() {
         let d = looped(&context(1, 2, ""), "dim layer:2\n\nparams P:\n  w : {h}\n\ng(x, w):\n  return x * w\n\nf(x : {t:7, h:4}, p : P over layer, z : {h}):\n  y = repeat g over layer (x ; p.w)\n  return repeat g over layer[1..1] (y ; p.w) * z\n");
-        let (all, _) = Loaded::all(&d);
+        let all = Loaded::all(&d);
         assert_eq!((all[&value(&d, "x")].number, all[&value(&d, "z")].number, all.len()), (1, 2, 3));
         assert_eq!(d.in_stacks(), HashMap::from([(value(&d, "p_w_l1"), (value(&d, "p_w"), 1))]));
     }
 
-    /// Inputs with and without a layer are counted by themselves, and `pad` instructions apart from `load`.
+    /// Inputs with and without a layer are counted by themselves, and padding needs no line.
     #[test]
     fn numbers_of_inputs() {
         let d = looped(&context(1, 6, "  chip: (t:2 · h:3)"), "g(x, w, v):\n  return x * w * v\n\nf(x : {t:7, h:4}, v : {layer:2, h}, c : {k:2}, w : {layer, t}):\n  return repeat g over layer (x ; w, v)\n");
-        let (all, padded) = Loaded::all(&d);
+        let all = Loaded::all(&d);
         let of = |n: &str| {
             let l = &all[&value(&d, n)];
-            ((l.number, l.layers), (l.pads > 0).then_some((l.first_pad, l.pads)))
+            (l.number, l.layers)
         };
-        assert_eq!(of("x"), ((1, None), Some((1, 2))));
-        assert_eq!(of("v"), ((1, Some(2)), Some((1, 1))));
-        assert_eq!(of("c"), ((2, None), None));
-        assert_eq!(of("w"), ((2, Some(2)), Some((2, 1))));
-        assert_eq!(padded, [2, 2]);
+        assert_eq!(of("x"), (1, None));
+        assert_eq!(of("v"), (1, Some(2)));
+        assert_eq!(of("c"), (2, None));
+        assert_eq!(of("w"), (2, Some(2)));
     }
 }

@@ -35,12 +35,6 @@ impl Shape {
         self.axes.iter().filter(|x| !x.digits.is_empty())
     }
 
-    /// Axes that had some are whole.
-    pub(crate) fn unpadded(&self) -> Shape {
-        let axis = |x: &Extent| if x.padded.is_some() { Extent { axis: x.axis, digits: vec![], padded: None } } else { x.clone() };
-        Shape { axes: self.axes.iter().map(axis).collect(), partial: self.partial.clone(), elem: self.elem.clone() }
-    }
-
     /// One axis after the other, and what a device has after each. Only the last step takes the pieces.
     pub(crate) fn paddings(&self, to: &Shape) -> Vec<(AxisId, Shape)> {
         let mut now = self.clone();
@@ -192,7 +186,6 @@ mod tests {
         assert_eq!(steps.len(), 2);
         assert_eq!(steps[0].1, shape(vec![extent(&p, "h", &[], Some(8)), extent(&p, "t", &[], None), extent(&p, "k", &[], None)]));
         assert_eq!(steps[1].1, to);
-        assert_eq!(to.unpadded(), whole);
         assert!(to.paddings(&to).is_empty());
     }
 

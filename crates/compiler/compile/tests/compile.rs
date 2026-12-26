@@ -309,7 +309,7 @@ fn an_instruction_in_parts() {
 ";
     assert!(s.contains(want), "{s}");
     // with padding too: the actual size is in the type
-    assert!(system(with(6)).to_string().contains("divide_by x.pd[tok, hidden/chip], f.all[tok] over=hidden → "));
+    assert!(system(with(6)).to_string().contains("divide_by x[tok, hidden/chip], f.all[tok] over=hidden → "));
 }
 
 /// Attributes after the axis go to the second part.
@@ -319,7 +319,7 @@ fn an_instruction_in_parts() {
 fn the_parts_of_an_instruction_with_a_number(call: &str, eps: &str) {
     let norm = |lines: &str| system(four_chips(&format!("f(x : {{t:8, h:6}}):\n  return {call}\n"), lines)).to_string();
     let divided = norm("  chip: h\n");
-    assert!(divided.contains("sumsq x.pd[t, h/chip] over=h → ") && divided.contains(&format!(" over=h eps={eps} → ")), "{divided}");
+    assert!(divided.contains("sumsq x[t, h/chip] over=h → ") && divided.contains(&format!(" over=h eps={eps} → ")), "{divided}");
     let whole = norm("  chip: t\n");
     assert!(whole.contains(&format!("rmsnorm x[t/chip, h] over=h eps={eps} → ")), "{whole}");
 }
@@ -494,10 +494,10 @@ fn sums_over_padding() {
     assert!(s.contains("sumsq silu[t, h/chip] over=h → f.ss.p : {t:8} f32 +chip"), "{s}");
     // x.h alone is divided, so w has to be padded before a piece of it can be read
     let one = program("  chip: x.h\n", "f(x : {t:8, h:6}, w : {h, o:3}):\n  return x *[h] w\n");
-    assert!(one.contains("chip:pd2: pad w axis=h 6→8 → w.pad1 : {h:6▹8/chip, o:3} f32"), "{one}");
+    assert!(one.contains("chip:pd1: pad w axis=h 6→8 → w.pad1 : {h:6▹8/chip, o:3} f32"), "{one}");
     // layers that each read what the one before made
     let layers = "layer(x : {t:8, h:6}, w : {h}):\n  a = x * w\n  s = x *[h] rename(x, t -> u)\n  return silu(a)\n\nf(x : {t:8, h:6}, all : {n:3, h}):\n  return repeat layer over n (x ; all)\n";
-    assert!(program("  chip: h\n", layers).contains("pad all@2"));
+    assert!(program("  chip: h\n", layers).contains("load all[n:3=2, h] ← ext → all@2 : {h:6▹8/chip}"));
 }
 
 /// One mistake does not hide another one, and what depends on it is not reported.

@@ -308,7 +308,7 @@ impl Shape {
 }
 
 /// Without axes in brackets.
-pub(super) fn bare(known: &Instructions, name: &str, x: ValueName, attrs: Vec<Attr>) -> Result<Op, LowerError> {
+fn bare(known: &Instructions, name: &str, x: ValueName, attrs: Vec<Attr>) -> Result<Op, LowerError> {
     let def = known.find(name).ok_or_else(|| LowerError::NoInstruction { name: name.to_string() })?;
     Ok(Op::of(def, vec![Operand { value: x, axes: vec![] }], attrs)?)
 }

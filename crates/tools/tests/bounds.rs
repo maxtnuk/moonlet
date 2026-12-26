@@ -142,7 +142,7 @@ fn expected(model: &str, n: usize) -> (Vec<usize>, Vec<f64>) {
 fn a_norm_in_parts(name: &str, topology: &str, lines: &str) {
     let dir = parts(&format!("norm-{name}"), "dim tok: ..10, h:4\n\nf(x : {tok, h} f64):\n  return rmsnorm(x, over=tok)\n", topology, lines);
     let system = std::fs::read_to_string(dir.join("f.system.moonlet")).unwrap();
-    assert!(system.contains(": rmsnorm_apply x.pd["), "{system}");
+    assert!(system.contains(": rmsnorm_apply x["), "{system}");
     build(&dir);
     for n in [1, 5, 8, 10] {
         let to = runs(&dir, &inputs(&dir, &format!("in{n}"), &[("x", &[n, 4])]), &n.to_string());

@@ -35,9 +35,6 @@ impl Series {
     }
 }
 
-/// `W.pd` is the input W with the padding that the placement needs.
-pub(super) const PADDED: &str = "pd";
-
 pub(super) fn named(name: &Name, suffix: Option<&str>) -> ValueName {
     let suffix = suffix.map(|s| Name::new(s).expect("letters and digits"));
     ValueName { suffix: suffix.into_iter().collect(), ..local(name) }

@@ -81,7 +81,7 @@ pub(crate) fn run(cx: &Context, ir: Divided) -> Outcome<System> {
     if !problems.is_empty() {
         return Err(problems);
     }
-    let l = Linker::new(&ir, templates, &levels.leaf, &cx.instructions);
+    let l = Linker::new(&ir, templates, &levels.leaf);
     let instrs = in_order(cx.threads, l.jobs(), |j| l.copy(j)).concat();
     // `divide` has looked at all others, but these are added here, also in a loop
     let lines: Vec<_> = instrs.iter().flat_map(|p| std::iter::once(p).chain(p.instr.bodies.iter().flat_map(|b| &b.lines))).collect();
