@@ -8,7 +8,7 @@
 //!
 //! Steps are put together by where they are in the program, and that says nothing about cells: only the numbers of `moonlet_follow::seen` do.
 
-use super::json::{Axis, Clock, Does, Found, Has, Level, Line, Plan, Run, Value};
+use super::json::{Axis, Clock, Devices, Does, Found, Has, Level, Line, Plan, Run, Value};
 use super::modules::Modules;
 use super::paths::without_folders;
 use super::ran;
@@ -35,11 +35,14 @@ pub fn run(file: &str, seen: &Seen, times: Option<&Times>) -> Result<String, Err
         return Err(Error::LongRun { lines: lines.len(), most: MOST });
     }
     let ranks = seen.steps.len();
-    let clock = |id, spans| Clock { id, speeds: None, overlap: true, hidden: None, exposed: None, spans, filled: None };
+    let clock = |id, spans: Vec<Vec<Span>>| {
+        let spans = spans.into_iter().map(|own| own.into_iter().map(|(a, b, ranks)| (a, b, Devices(ranks))).collect()).collect();
+        Clock { id, speeds: None, overlap: true, hidden: None, exposed: None, spans, filled: None }
+    };
     let ran = times.map(|t| ran::Drawn::of(t, &seen.steps));
     let mut clocks = vec![clock("order", spans(&lines, &seen.steps))];
     clocks.extend(ran.iter().map(|ran| clock("trace", lines.iter().map(|l| ran.line(&l.steps)).collect())));
-    let mut drawn = Drawn { steps: &seen.steps, values: vec![], places: HashMap::new(), named: HashMap::new() };
+    let mut drawn = Drawn { steps: &seen.steps, values: vec![], shares: vec![], places: HashMap::new(), named: HashMap::new() };
     let made: Vec<Vec<usize>> = lines.iter().map(|l| drawn.made(l)).collect();
     let makers: HashMap<usize, usize> = made.iter().enumerate().flat_map(|(k, all)| all.iter().map(move |v| (*v, k))).collect();
     let mut returns = vec![];
@@ -77,7 +80,7 @@ pub fn run(file: &str, seen: &Seen, times: Option<&Times>) -> Result<String, Err
             within,
             piece: None,
             after: after.into_iter().collect(),
-            devices: l.steps.iter().map(|s| s.0).collect(),
+            devices: Devices(l.steps.iter().map(|s| s.0).collect()),
             group: l.group,
             bytes: l.steps.iter().map(|at| drawn.bytes(*at)).max().unwrap_or(0),
             muls: None,
@@ -88,7 +91,7 @@ pub fn run(file: &str, seen: &Seen, times: Option<&Times>) -> Result<String, Err
             other: None,
         });
     }
-    let open = drawn.values.iter().filter(|v| v.has.iter().any(|h| h.unknown.is_some())).count();
+    let open = drawn.shares.iter().filter(|has| has.iter().any(|h| h.unknown.is_some())).count();
     let mut unsaid = seen.unsaid.clone();
     if open > 0 {
         unsaid.push(format!("where the cells of {open} of the {} are in a whole one. These have a question mark, and only what a rank has is drawn", counted(drawn.values.len(), "value")));
@@ -112,6 +115,7 @@ pub fn run(file: &str, seen: &Seen, times: Option<&Times>) -> Result<String, Err
         digits: BTreeMap::from([(RANK.to_string(), (1, ranks))]),
         along: None,
         returns,
+        shares: drawn.shares,
         values: drawn.values,
         lines: json,
         clocks: &clocks,
@@ -333,6 +337,8 @@ impl Kind {
 struct Drawn<'a> {
     steps: &'a [Vec<Step>],
     values: Vec<Value>,
+    /// For each of `values`.
+    shares: Vec<Vec<Has>>,
     /// The value of each result of a step.
     places: HashMap<(At, usize), usize>,
     /// How many lines with this name there were.
@@ -403,21 +409,22 @@ impl<'a> Drawn<'a> {
         kinds.into_iter().map(|(kind, all)| {
             let id = self.values.len();
             let ranks: Vec<String> = all.iter().map(|at| at.0.to_string()).collect();
-            let value = self.value(if many { format!("{name} of rank {}", ranks.join(" ")) } else { name.to_string() }, kind, &all, j, view.clone());
+            let (value, has) = self.value(if many { format!("{name} of rank {}", ranks.join(" ")) } else { name.to_string() }, kind, &all, j, view.clone());
             self.values.push(value);
+            self.shares.push(has);
             self.places.extend(all.iter().map(|at| ((*at, j), id)));
             id
         }).collect()
     }
 
-    fn value(&self, name: String, kind: Kind, all: &[At], j: usize, view: Option<(String, String)>) -> Value {
+    fn value(&self, name: String, kind: Kind, all: &[At], j: usize, view: Option<(String, String)>) -> (Value, Vec<Has>) {
         // ranks with the same cells of the same value are together, wherever these cells are
         let mut has: Vec<(Option<&Cells>, Has)> = vec![];
         for at in all {
             let h = &self.step(*at).makes[j];
             let cells = h.cells.as_ref().ok();
             match has.iter_mut().find(|x| cells.is_some() && x.0 == cells && x.1.bytes == size(h)) {
-                Some(x) => x.1.devices.push(at.0),
+                Some(x) => x.1.devices.0.push(at.0),
                 None => has.push((cells, self.has(at.0, h))),
             }
         }
@@ -427,7 +434,7 @@ impl<'a> Drawn<'a> {
             let first = &self.step(all[0]).makes[j];
             Held { shape: kind.axes.iter().map(|a| a.size.unwrap_or(0)).collect(), ..first.clone() }.bytes()
         });
-        Value {
+        let value = Value {
             name,
             rounds: vec![],
             later: None,
@@ -436,10 +443,11 @@ impl<'a> Drawn<'a> {
             axes: kind.axes,
             memory: None,
             over: vec![],
-            has: has.into_iter().map(|x| x.1).collect(),
+            has: self.shares.len(),
             number: kind.placed.map(|p| p.0),
             view,
-        }
+        };
+        (value, has.into_iter().map(|x| x.1).collect())
     }
 
     fn has(&self, rank: usize, h: &Held) -> Has {
@@ -453,7 +461,7 @@ impl<'a> Drawn<'a> {
                 (_, Some(all)) => (Some(all.iter().zip(&h.shape).map(|(a, n)| (a.start, a.start + n)).collect()), c.part, (c.is_part && c.part.is_none()).then(|| "a part of a sum, which is divided in several ways".into())),
             },
         };
-        Has { devices: vec![rank], cells, part, bytes, unknown }
+        Has { devices: Devices(vec![rank]), cells, part, bytes, unknown }
     }
 }
 

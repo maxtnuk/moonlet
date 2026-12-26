@@ -10,7 +10,7 @@
 //! A `move` stands only in the program that receives. Here it is a line of the other one too, since the value is read there.
 
 use super::data::{steps, Data};
-use super::json::Clock;
+use super::json::{Clock, Devices};
 use super::rounds::Rounds;
 use super::{html, Error, MOST};
 use moonlet::ops::Kind;
@@ -71,8 +71,10 @@ pub fn programs(file: &str, system: &SystemFile, why: impl IntoIterator<Item = (
     let times = Times::new(&facts.all, &steps(&facts.all), true);
     let clocks: Vec<_> = facts.each.iter().zip(&parts).zip(&rounds).map(|((p, part), rounds)| {
         let own = |place: usize| {
-            let spans = times.spans(place).into_iter().map(|s| (s.start, s.end, s.devices.iter().filter(|d| p.devices.contains(d)).map(|d| d - p.devices.start).collect::<Vec<_>>()));
-            spans.filter(|(_, _, devices)| !devices.is_empty()).collect::<Vec<_>>()
+            times.spans(place).into_iter().filter_map(|s| {
+                let devices: Vec<_> = s.devices.iter().filter(|d| p.devices.contains(d)).map(|d| d - p.devices.start).collect();
+                (!devices.is_empty()).then_some((s.start, s.end, Devices(devices)))
+            }).collect::<Vec<_>>()
         };
         let mut spans: Vec<_> = p.places.iter().map(|l| own(*l)).collect();
         // the script finds the times of a loop
