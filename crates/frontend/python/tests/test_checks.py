@@ -258,6 +258,36 @@ program
     assert Plan.of(text.replace("group=chip ", "group=chip.a ")).text
 
 
+@pytest.mark.parametrize(
+    ("instruction", "says"),
+    [
+        ("sillu", ("did you mean silu?",)),
+        ("mish", ("change the model in place of the plan, and compile it again", "write it as a function, with a formula")),
+        (
+            "sigmoid",
+            ("change the model in place of the plan, and compile it again", "write it as a function: from moonlet.ops import exp, "),
+        ),
+        # no plan has it without an op line
+        ("sorts", ("change the model in place of the plan, and compile it again",)),
+    ],
+)
+def test_an_instruction_that_does_not_exist(instruction, says, plan):
+    with pytest.raises(ModelError) as e:
+        Plan.of(plan.text.replace(": silu ", f": {instruction} "))
+    (problem,) = e.value.problems
+    assert f"unknown instruction '{instruction}'" in problem.message
+    assert all(h.startswith(s) for h, s in zip(problem.help, says))
+
+
+@pytest.mark.parametrize("name", ["dot", "mm", "bmm", "einsum", "tensordot"])
+def test_a_product_with_the_name_of_another_library(name, plan):
+    with pytest.raises(ModelError) as e:
+        Plan.of(plan.text.replace(": matmul ", f": {name} "))
+    (help,) = e.value.problems[0].help
+    (new,) = re.findall(rf"write (\w+) in place of {name}$", help)
+    assert Plan.of(plan.text.replace(": matmul ", f": {new} ")).text == plan.text
+
+
 def test_a_wrong_name_in_after_says_what_to_write(plan):
     line = next(x for x in plan.text.splitlines() if ": all_reduce" in x or ": all_gather" in x)
     name = line.split("after(")[1].rstrip(")")

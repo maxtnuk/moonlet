@@ -68,3 +68,9 @@ def test_the_help_can_be_pasted(name):
     ]
     assert all(shown)
     assert any(s in new for s in shown)
+
+
+def test_a_function_in_the_help_can_be_pasted():
+    folder = PROBLEMS[0].parent / "operation-in-a-plan"
+    (line,) = re.findall(r"^def gelu.*(?=  # fmt)", (folder / "fixed.py").read_text(encoding="utf-8"), re.MULTILINE)
+    assert f", and {line}\n" in (folder / "says.txt").read_text(encoding="utf-8")

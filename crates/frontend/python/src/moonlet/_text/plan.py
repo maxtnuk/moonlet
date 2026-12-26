@@ -10,7 +10,7 @@ from pathlib import Path
 from .. import _native
 from .._given import Given
 from .._hardware import Hardware, given, origin
-from ..errors import ModelError, Place, Problem, at_the_call, shown
+from ..errors import ModelError, Place, Problem, at_the_call, no_instruction, shown
 from ..running import Running, Value, array, joined
 from .answer import Answer
 from .program import Model
@@ -90,8 +90,8 @@ class Plan:
         given = Given.of(what, "plan")
         if isinstance(what, str) and not given.text.endswith("\n"):
             given = replace(given, text=f"{given.text}\n")
-        if problems := tuple(map(given.problem, _native.check(given.text))):
-            raise ModelError(problems)
+        if found := _native.check(given.text):
+            raise ModelError(replace(given.problem(p), help=no_instruction(p.unknown)) if p.unknown else given.problem(p) for p in found)
         return Plan(given.text, _name=shown(given.name) if given.name != "<plan>" else "plan")
 
     @at_the_call

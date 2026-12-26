@@ -161,6 +161,15 @@ def no_operation(name: str, all: Iterable[str]) -> tuple[str, ...]:
     return (*like, *own_operation(name))
 
 
+def no_instruction(name: str) -> tuple[str, ...]:
+    """For somebody who writes an instruction into a plan that does not exist."""
+    if name in ("dot", "mm", "bmm", "einsum", "tensordot"):
+        return (f"a plan calls it matmul, with contract= for the axes to sum over: write matmul in place of {name}",)
+    if not _native.is_another(name) and (like := near(name, (n for n, *_ in _native.operations() if not _native.op_line(n)))):
+        return like
+    return ("change the model in place of the plan, and compile it again", *own_operation(name))
+
+
 def needs_new_python() -> str:
     return (
         f"models need Python 3.14 or newer, and this is {'.'.join(map(str, sys.version_info[:3]))}. "

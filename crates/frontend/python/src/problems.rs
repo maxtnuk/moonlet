@@ -2,7 +2,8 @@
 
 use crate::Place;
 use moonlet::verify::SystemFinding;
-use moonlet::{Name, ParseError};
+use moonlet::error::OpError;
+use moonlet::{Name, ParseError, ParseReason};
 use moonlet_compile::Mistake;
 use moonlet_logical::{Help, Pos};
 use pyo3::prelude::*;
@@ -41,6 +42,8 @@ pub(crate) struct Problem {
     calls: Vec<(String, Option<Place>)>,
     /// If the mistake is in the model: the lines of the placement that divide what is computed there.
     divided: Vec<Place>,
+    /// In a plan: what the line calls, if there is no such instruction and no other help.
+    unknown: Option<String>,
 }
 
 /// A value that is gathered in the middle of the program, which the placement does not say.
@@ -67,7 +70,7 @@ pub(crate) struct Gathered {
 impl Problem {
     /// One without a place.
     pub(crate) fn new(warning: bool, message: String) -> Problem {
-        Problem { warning, message, place: None, help: vec![], calls: vec![], divided: vec![] }
+        Problem { warning, message, place: None, help: vec![], calls: vec![], divided: vec![], unknown: None }
     }
 
     /// One of the checker, in this text.
@@ -79,6 +82,7 @@ impl Problem {
             help: Words::all(p.help),
             calls: p.calls.into_iter().map(|(function, at)| (function, place(at, text))).collect(),
             divided: vec![],
+            unknown: None,
         }
     }
 
@@ -109,8 +113,9 @@ impl Problem {
     /// A text that is no plan, and the rule that says so.
     pub(crate) fn in_plan(e: ParseError, text: &str) -> Problem {
         let rule = e.rule.map_or(String::new(), |r| format!("{r}: "));
+        let unknown = if let ParseReason::Op(OpError::Unknown { name }) = &e.reason { Some(name.clone()) } else { None };
         let p = Problem::in_topology(e, text);
-        Problem { message: rule + &p.message, ..p }
+        Problem { message: rule + &p.message, unknown, ..p }
     }
 
     /// A mistake in a topology, with the place that it names: a word, a whole line, or none.
