@@ -322,6 +322,13 @@ impl<'a> Run<'a> {
                 self.say_kind(Kind::Cell, true, o.rank, &o.place, format!("{shown}{text}"));
             }
         }
+        for (o, c) in open.iter().zip(&cells) {
+            if let Verdict::NoNumber(n) = c {
+                let text = format!("{}. Cell {:?} of {} at {} is NaN because of it, and a number in the plan, for all inputs that follow tries", n.from.text, n.cell(), o.name, o.place);
+                self.say(true, o.rank, &n.from.place, text.clone());
+                self.repair(&text, n.from.help);
+            }
+        }
         // a result that is not open is known to be right, but then it has to be clear what everything else was
         let understood = !open.is_empty() || self.found.iter().all(|f| f.proof > Proof::Open);
         let computed = !self.unclear && understood;

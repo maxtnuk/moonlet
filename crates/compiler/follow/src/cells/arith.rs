@@ -6,17 +6,29 @@ use crate::cells::{Cell, Cells, fitted, rounded};
 use crate::system::points::NEAR;
 
 /// How many steps are done at most, in all of an answer. A product of `[16, 64]` and `[64, 64]` has 65,536.
-pub(crate) struct Budget(Counter<usize>);
+pub(crate) struct Budget {
+    left: Counter<usize>,
+    short: Counter<bool>,
+}
 
 impl Budget {
     pub(crate) fn new(steps: usize) -> Budget {
-        Budget(Counter::new(steps))
+        Budget { left: Counter::new(steps), short: Counter::new(false) }
+    }
+
+    /// Whether something was not computed for want of steps.
+    pub(crate) fn was_short(&self) -> bool {
+        self.short.get()
     }
 
     /// `None` if that is more than there is.
     pub(crate) fn take(&self, steps: usize) -> Option<()> {
-        self.0.set(self.0.get().checked_sub(steps)?);
-        Some(())
+        let left = self.left.get().checked_sub(steps);
+        match left {
+            Some(n) => self.left.set(n),
+            None => self.short.set(true),
+        }
+        left.map(|_| ())
     }
 }
 
