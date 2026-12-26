@@ -46,4 +46,4 @@ Click on a value to see which chip has what before and after.
 
 `mlp.p` and `mlp` have the same shape. A program in PyTorch does not notice the difference: a forgotten `all_reduce` gives no error, only wrong numbers. In a plan, every value has its state written next to it, and Moonlet refuses a step that does not fit.
 
-[How a state is written](../files/plan.md#the-state-of-a-value) is under Advanced.
+[How a state is written](../files/plan.md#the-state-of-a-value) is on the page about the text of a plan.

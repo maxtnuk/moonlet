@@ -42,12 +42,6 @@
     - [A bias added twice in LitGPT](examples/bias-in-litgpt.md)
 
 # Advanced
-- [The files behind a plan](files.md)
-    - [The text of a model](files/model.md)
-    - [The text of a topology](files/topology.md)
-    - [The text of a placement](files/placement.md)
-    - [The text of a plan](files/plan.md)
-    - [Run a plan from its files](files/run.md)
 - [Larger models](advanced/models.md)
     - [Put weights in a group](models/groups.md)
     - [Repeat a layer](models/layers.md)
@@ -104,6 +98,14 @@
     - [Start the devices one by one](running/devices.md)
     - [Use different kinds of devices](running/kinds.md)
     - [Memories and loops on the CPU](running/memories.md)
+
+# Files and extensions
+- [The files behind a plan](files.md)
+    - [The text of a model](files/model.md)
+    - [The text of a topology](files/topology.md)
+    - [The text of a placement](files/placement.md)
+    - [The text of a plan](files/plan.md)
+    - [Run a plan from its files](files/run.md)
 - [What you can add](extending.md)
     - [Add an instruction](extending/instruction.md)
     - [Definition of an instruction](extending/definition.md)
