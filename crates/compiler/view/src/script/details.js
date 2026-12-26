@@ -1,5 +1,8 @@
 function holders(k) {
-  const c = clock(), v = D.values[k], maker = MADE.get(k), l = D.lines[S.about], teams = teamsOf(l);
+  const c = clock(), v = D.values[k], maker = MADE.get(k), l = D.lines[S.about], teams = teamsOf(l), value = k;
+  // which groups a box has: for each device the place of the first one of its group in the box, and how large the group is
+  const team = new Map(teams.flatMap(t => t.map(d => [d, t])));
+  const like = (d, start) => `${c.kinds[d]} ${shareOf(d, value) ? 1 : 0}${team.has(d) ? ` ${Math.min(...team.get(d).filter(x => x >= start)) - start} of ${team.get(d).length}` : ''}`;
   const own = d => shareOf(d, k);
   const share = (devices, most, high, labels) => {
     const all = [...new Set(devices.map(own).filter(Boolean))], parts = all.filter(h => h.part);
@@ -10,14 +13,16 @@ function holders(k) {
   const level = (k, first) => {
     const l = D.levels[k], last = k === D.levels.length - 1;
     const inside = el('div', { className: `inside ${last ? 'chips' : 'boxes'}` });
-    if (!last) for (let n = 0; n < l.count; n++) inside.append(group(k + 1, first + n * step(k), `${l.name} ${n}`));
+    if (!last) inside.append(...drawBoxes(k, first, alikeBoxes(k, first, like), {
+      own: n => Array.from({ length: step(k) }, (_, x) => placesOf(value)[first + n * step(k) + x]).join(), draw: (n, name, note) => group(k + 1, first + n * step(k), name, note), again: details,
+    }));
     else for (const same of alike(c, first, l.count, v, teams)) inside.append(holder(same, v, own(same[0]), share(same, 90, 44, false).svg, teams));
     return inside;
   };
-  const group = (k, first, name) => {
+  const group = (k, first, name, note = []) => {
     const l = D.levels[k], many = l.count * step(k), devices = Array.from({ length: many }, (_, n) => first + n);
     const one = teams.length && teams.some(t => t.length === many && t.every(d => devices.includes(d)));
-    const box = el('div', { className: `box${one ? ' team' : ''}` }, el('div', { className: 'title' }, name, one ? el('span', { className: 'tag' }, 'one group') : ''));
+    const box = el('div', { className: `box${one ? ' team' : ''}` }, el('div', { className: 'title' }, name, one ? el('span', { className: 'tag' }, 'one group') : '', ...note));
     {
       const p = share(devices, k ? 120 : 170, k ? 52 : 72, true);
       box.append(el('div', { className: 'share' }, p.svg, el('div', { className: 'has' }, ...together(v, devices.map(own).filter(Boolean), k === 0, p))));
@@ -117,7 +122,7 @@ function together(v, has, whole, p) {
 function alike(c, first, count, v, teams) {
   // two groups that do the same are still two
   const team = d => teams.length > 1 ? teams.findIndex(t => t.includes(d)) : 0;
-  const key = d => `${c.rows.findIndex(r => r.devices.includes(d))} ${v ? v.has.findIndex(h => h.devices.includes(d)) : ''} ${team(d)}`, out = new Map();
+  const key = d => `${c.kinds[d]} ${v ? v.has.findIndex(h => h.devices.includes(d)) : ''} ${team(d)}`, out = new Map();
   for (let d = first; d < first + count; d++) out.has(key(d)) ? out.get(key(d)).push(d) : out.set(key(d), [d]);
   return [...out.values()];
 }

@@ -80,7 +80,7 @@ pub fn programs(file: &str, system: &SystemFile, why: impl IntoIterator<Item = (
         // the script finds the times of a loop
         spans.resize(rounds.lines.len(), vec![]);
         spans.extend(part.sent.iter().map(|s| own(facts.each[s.to.0].places[s.to.1])));
-        Clock { id: "order", speeds: None, overlap: true, hidden: None, exposed: None, spans, filled: None }
+        Clock { id: "order", speeds: None, overlap: true, hidden: None, exposed: None, spans, filled: None, kinds: None }
     }).collect();
     let reasons: Vec<_> = flat.sections.iter().map(|s| of_program(&why, s.name())).collect();
     let mut all = vec![];

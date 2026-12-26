@@ -11,3 +11,4 @@
 .chip b { display: block; }
 .box.team { outline: 2px dashed var(--ink); outline-offset: 2px; }
 .busy svg { display: inline; vertical-align: -2px; }
+.fold { font-size: 12px; font-weight: 400; padding: 0 8px; }

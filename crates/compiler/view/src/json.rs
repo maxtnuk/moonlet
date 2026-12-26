@@ -253,6 +253,10 @@ pub struct Clock<'a> {
     /// If values are in several memories.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub filled: Option<Fillings>,
+    /// For every device a number, from 0 on in the order of the first device that has it. Those with the same one do the same at the same times, and
+    /// differ at most in which piece of a value they have, so one is drawn for all. If it is `None`, the script finds it from the spans.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kinds: Option<Vec<usize>>,
 }
 
 #[derive(Serialize)]

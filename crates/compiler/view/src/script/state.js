@@ -78,6 +78,9 @@ function extent(k, devices) {
 
 let scene = null;
 
+/** Devices with the same text are one card. */
+const kindOf = (c, d) => S.each ? `${c.kinds[d]} ${hasAll(d)}` : `${c.kinds[d]}`;
+
 function build() {
   const c = clock(), box = $('cards');
   scene = { c, cards: [], panes: [], boxes: [], box };
@@ -85,14 +88,17 @@ function build() {
   const cardsOf = (first, count) => {
     const out = new Map();
     for (let d = first; d < first + count; d++) {
-      const row = c.rows.findIndex(r => r.devices.includes(d)), key = S.each ? `${row} ${hasAll(d)}` : row;
+      const row = c.kinds[d], key = kindOf(c, d);
       out.has(key) ? out.get(key).devices.push(d) : out.set(key, { row, devices: [d] });
     }
     return [...out.values()];
   };
   const level = (k, first) => {
     const l = D.levels[k], last = k === D.levels.length - 1, inside = el('div', { className: `inside ${last ? 'chips' : 'boxes'}` });
-    if (!last) for (let n = 0; n < l.count; n++) inside.append(group(k + 1, first + n * step(k), `${l.name} ${n}`, l.count * step(k)));
+    if (!last) inside.append(...drawBoxes(k, first, alikeBoxes(k, first, d => kindOf(c, d)), {
+      own: n => Array.from({ length: step(k) }, (_, x) => hasAll(first + n * step(k) + x)).join('|'),
+      draw: (n, name, note) => group(k + 1, first + n * step(k), name, l.count * step(k), note), again: layout,
+    }));
     else for (const { row, devices } of cardsOf(first, l.count)) {
       const r = c.rows[row], card = { r, devices, lives: D.memories ? [] : lives(c, r, devices[0]), panes: ownOf(c, devices) }, many = devices.length > 1;
       const names = `${DEVICE}${many ? 's' : ''} ${ranges(devices.map(d => place(d, k)))}`;
@@ -110,13 +116,13 @@ function build() {
     }
     return inside;
   };
-  const group = (k, first, name, around) => {
+  const group = (k, first, name, around, note = []) => {
     const l = D.levels[k], links = l.link === null ? '' : `${l.name}s joined by ${l.link}${l.bw === null ? '' : ` ${l.bw} GB/s`}${l.shape === 'switch' ? '' : `, ${l.shape}`}`;
     const pills = el('div', { className: 'pills' }), many = l.count * step(k);
     scene.boxes.push({ level: l.name, first, many, pills });
     const shared = sharedBy(c, first, many, around);
     scene.panes.push(...shared);
-    return el('div', { className: 'box' }, el('div', { className: 'title' }, name, el('span', { className: 'link' }, ...[links, ...paired(k, first)].filter(Boolean).flatMap((x, n) => [n ? ' and ' : '', el('span', {}, x)]))), pills, ...shared.map(p => p.box), level(k, first));
+    return el('div', { className: 'box' }, el('div', { className: 'title' }, name, el('span', { className: 'link' }, ...[links, ...paired(k, first)].filter(Boolean).flatMap((x, n) => [n ? ' and ' : '', el('span', {}, x)])), ...note), pills, ...shared.map(p => p.box), level(k, first));
   };
   [scene.over, scene.dots] = ['over', 'over dots'].map(name => shape(document.createDocumentFragment(), 'svg', { class: name, 'aria-hidden': 'true' }));
   box.classList.toggle('memories', D.memories !== undefined);

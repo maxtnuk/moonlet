@@ -73,6 +73,28 @@ fn values_that_are_divided_alike() {
     assert_eq!(all[0]["lines"][2]["devices"], json!([[0, 1, 1024]]));
 }
 
+const SENT: &str = "  chip:ld1: load x ← ext → x : {tok:8} f32 ^chip @node:0
+  ib:sd1: send x group=node from=0 to=1 → a : {tok:8} f32 ^chip @node:1  after(chip:ld1)
+  return a
+";
+const BY_ONE: &str = "  chip:ld1: load x ← ext → x : {tok:8} f32 ^
+  chip:e1: silu x[tok] → a : {tok:8} f32 @chip:1 @node:0  after(chip:ld1)
+  return x
+";
+
+/// The page draws one device for all with the same number. The devices are the two chips of node 0, and then those of node 1.
+#[test_case("", "  chip:ld1: load x ← ext → x : {tok:8, h:4/(node·chip)} f32\n  return x\n", [0, 0, 0, 0]; "each has another piece")]
+#[test_case("", SENT, [0, 0, 1, 1]; "some give and some get")]
+#[test_case("", BY_ONE, [0, 1, 0, 0]; "one computes more")]
+#[test_case("  memory dram of node  dram size=1MiB\n  memory scratch of chip  scratchpad size=1KiB  from dram\n", BY_ONE, [0, 1, 2, 2]; "the memory that a device shares with it is fuller")]
+fn devices_that_do_the_same(memories: &str, lines: &str, kinds: [usize; 4]) {
+    let lines = if memories.is_empty() { lines.to_string() } else { lines.replace("  return x", "  chip:cp1: copy x[tok] → x.s : {tok:8} f32 ^ in scratch  after(chip:ld1)\n  return x") };
+    let text = format!("{}{lines}", CHIPS.replace("\n\nprogram", &format!("\n{memories}\nprogram")));
+    let system = System::parse("plan", &text).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    let page = Page::new("plan", &system).unwrap().html().unwrap();
+    assert_eq!(data(&page)["clocks"][0]["kinds"], json!(kinds));
+}
+
 /// The links of a ring are said with its level.
 #[test]
 fn a_ring_is_no_pair() {

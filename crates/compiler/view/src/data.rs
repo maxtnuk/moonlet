@@ -1,5 +1,5 @@
 use super::json::{Axis, Clock, Devices, Does, Exposed, Has, Level, Line, Loop, Measured, Pairs, Plan, Value as Shown};
-use super::memories::Memories;
+use super::memories::{Memories, Memory};
 use super::programs::{Part, Sent};
 use super::rounds::{Around, Made, Rounds};
 use super::windows::{Window, Windows};
@@ -55,17 +55,22 @@ impl<'a> Data<'a> {
             }
             clocks.extend([true, false].map(|overlap| clock("estimate", Some(from), facts, &seconds, overlap, filled)));
         }
+        let levels = system.levels()?;
+        for c in &mut clocks {
+            c.kinds = Some(kinds(&levels, memories.as_ref().map_or(&[], |m| &m.all), c));
+        }
         let measured = page.measured.map(|(file, printed)| {
             let last = printed.lines().last().filter(|l| l.starts_with("{\"warning\""));
             last.map(|json| Measured { file, json }).ok_or(Error::NoTimes { file: file.to_string() })
         });
-        Ok(Data { file: page.file, levels: system.levels()?, system, facts, clocks, why: &page.why, measured: measured.transpose()?, placement: page.placement, memories, part: None, speeds_by: Some(page.speeds_by) })
+        Ok(Data { file: page.file, levels, system, facts, clocks, why: &page.why, measured: measured.transpose()?, placement: page.placement, memories, part: None, speeds_by: Some(page.speeds_by) })
     }
 
     /// `file` has no loops over layers, and `clock` has the times of the lines that send too.
     #[allow(clippy::too_many_arguments, reason = "each is a field")]
-    pub fn of_program(name: &'a str, file: &SystemFile, section: &Section, levels: Levels, facts: &'a [Fact], clock: Clock<'a>, why: &'a HashMap<String, String>, part: Part) -> Data<'a> {
+    pub fn of_program(name: &'a str, file: &SystemFile, section: &Section, levels: Levels, facts: &'a [Fact], mut clock: Clock<'a>, why: &'a HashMap<String, String>, part: Part) -> Data<'a> {
         let system = System::new(file.topology.clone(), section.program.clone(), section.returns.clone());
+        clock.kinds = Some(kinds(&levels, &[], &clock));
         Data { file: name, system, levels, facts, clocks: vec![clock], why, measured: None, placement: None, memories: None, part: Some(part), speeds_by: None }
     }
 
@@ -375,6 +380,26 @@ fn partial(ty: &Type) -> Vec<Digit> {
     ty.placement.partial().cloned().collect()
 }
 
+/// Numbers for [`Clock::kinds`]. Who has a value also did the line that made it, so the lines say that too.
+fn kinds(levels: &Levels, memories: &[Memory], clock: &Clock) -> Vec<usize> {
+    let mut kinds = vec![0; levels.levels.iter().map(|l| l.count).product()];
+    let mut split = |of: &dyn Fn(usize) -> usize| {
+        let mut known = HashMap::new();
+        for (d, kind) in kinds.iter_mut().enumerate() {
+            let next = known.len();
+            *kind = *known.entry((*kind, of(d))).or_insert(next);
+        }
+    };
+    for spans in &clock.spans {
+        let at: HashMap<usize, usize> = spans.iter().enumerate().flat_map(|(n, s)| s.2.0.iter().map(move |d| (*d, n + 1))).collect();
+        split(&|d| at.get(&d).copied().unwrap_or(0));
+    }
+    for (memory, of) in memories.iter().zip(clock.filled.iter().flat_map(|f| &f.of)) {
+        split(&|d| of[d / memory.devices]);
+    }
+    kinds
+}
+
 /// What is in the memories is only known for this order, so a load takes a step here too: it can be the line with the most.
 fn one_by_one<'a>(facts: &[Fact], memories: &Memories) -> Clock<'a> {
     let spans = facts.iter().zip(&memories.steps).map(|(f, s)| {
@@ -382,7 +407,7 @@ fn one_by_one<'a>(facts: &[Fact], memories: &Memories) -> Clock<'a> {
         devices.sort_unstable();
         vec![(*s as f64, *s as f64 + 1.0, Devices(devices))]
     });
-    Clock { id: "order", speeds: None, overlap: false, hidden: None, exposed: None, spans: spans.collect(), filled: Some(memories.by_steps()) }
+    Clock { id: "order", speeds: None, overlap: false, hidden: None, exposed: None, spans: spans.collect(), filled: Some(memories.by_steps()), kinds: None }
 }
 
 fn clock<'a>(id: &'static str, speeds: Option<&'a str>, facts: &[Fact], seconds: &[Seconds], overlap: bool, memories: Option<(&Memories, &Rounds)>) -> Clock<'a> {
@@ -396,5 +421,6 @@ fn clock<'a>(id: &'static str, speeds: Option<&'a str>, facts: &[Fact], seconds:
         exposed: found.map(|s| s.exposed.iter().map(|e| Exposed { line: e.line, seconds: e.seconds, why: e.to_string() }).collect()),
         spans: (0..facts.len()).map(|i| times.spans(i).into_iter().map(|s| (s.start, s.end, Devices(s.devices))).collect()).collect(),
         filled: memories.map(|(m, rounds)| m.by_times(&times, rounds)),
+        kinds: None,
     }
 }
