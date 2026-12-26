@@ -16,12 +16,13 @@ pub(crate) fn is_input(f: &FlatFunction, name: &str) -> bool {
     f.inputs.iter().any(|i| i.value.name == name)
 }
 
-/// Those that would have the name of an input: next to the input `kc`, the result is `kc.new`. Until it is whole, it has the name of the flat program.
+/// The results that would have the name of an input: next to the input `kc`, the result is `kc.new`. Until it is whole, it has the name of the flat
+/// program.
 pub(crate) fn new_names(f: &FlatFunction) -> HashMap<&str, Name> {
     wishes(f).into_iter().filter(|(_, wish)| is_input(f, wish)).filter_map(|(r, wish)| Some((r, Name::new(wish)?))).collect()
 }
 
-/// The other [`wishes`], and what had such a name: that takes one that a result had.
+/// The other [`wishes`]. A value that has such a name already takes the name that a result had.
 pub(crate) fn result_names(f: &FlatFunction) -> HashMap<&str, Name> {
     let results: Vec<(&str, &str)> = wishes(f).into_iter().filter(|(_, wish)| !is_input(f, wish)).collect();
     let mut left = results.iter().map(|(r, _)| *r).filter(|r| !results.iter().any(|(_, wish)| wish == r));
@@ -31,7 +32,7 @@ pub(crate) fn result_names(f: &FlatFunction) -> HashMap<&str, Name> {
     all.filter(|(from, to)| from != to).filter_map(|(from, to)| Some((from, Name::new(to)?))).collect()
 }
 
-/// At the end of the function: a name that a later line gives to another value is no longer one.
+/// The names that `value` has at the end of the function: a name that a later line gives to another value is no longer one.
 fn own_names<'a>(f: &'a FlatFunction, value: &str) -> impl Iterator<Item = &'a str> {
     let all = || f.steps.iter().flat_map(|s| s.outputs.iter().zip(&s.written)).flat_map(|(v, w)| w.0.iter().map(move |n| (v, n))).filter(|(_, n)| n.function == f.name);
     let last = move |name: &str| all().filter(|(_, n)| n.name == name).max_by_key(|(_, n)| n.pos.byte()).map(|(v, _)| v.name.as_str());
@@ -42,7 +43,8 @@ pub(crate) fn own_name<'a>(f: &'a FlatFunction, value: &str) -> Option<&'a str> 
     own_names(f, value).next()
 }
 
-/// By its name in the flat program: `k`, or `kc.new` next to an input `kc`. A result without a name has that of the function.
+/// The result that a line calls `name`, by its name in the flat program: `k`, or `kc.new` next to an input `kc`. A result without a name has that of
+/// the function.
 pub(crate) fn called<'a>(f: &'a FlatFunction, name: &str) -> Option<&'a str> {
     let is = |n: &str| if is_input(f, n) { name.strip_suffix(NEW).and_then(|x| x.strip_suffix('.')) == Some(n) } else { n == name };
     f.returns.iter().map(|r| r.as_str()).filter(|r| !is_input(f, r)).find(|r| own_names(f, r).any(is) || own_name(f, r).is_none() && is(r))

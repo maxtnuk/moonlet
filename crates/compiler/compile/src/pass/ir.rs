@@ -24,7 +24,7 @@ impl Display for Kind {
     }
 }
 
-/// [`Display`] writes it for people; a system file has this text too.
+/// [`Display`] writes it for people. For a system, that is the text of a system file.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ir {
     Logical(Flat),
@@ -89,7 +89,7 @@ impl Sealed for Flat {
     fn from_ir(ir: Ir) -> Option<Flat> {
         if let Ir::Logical(x) = ir { Some(x) } else { None }
     }
-    /// Names are there before they are read, and only once.
+    /// Every name is made before it is read, and only once.
     fn verify_in(&self, _: &Context) -> Result<(), IrError> {
         let mut functions: HashSet<&str> = HashSet::new();
         for f in &self.functions {

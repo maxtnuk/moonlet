@@ -50,8 +50,8 @@ impl Placement {
     }
 }
 
-/// Before the digits are known. The levels together number the devices they distinguish from 0, and the inner level counts least. A device has
-/// piece `number / step % pieces`.
+/// How a line divides an axis, before the digits are known. The levels together number the devices they distinguish from 0, and the inner level
+/// counts least. A device has piece `number / step % pieces`.
 #[derive(Clone)]
 struct Pieces {
     axis: AxisId,
@@ -68,6 +68,7 @@ struct Pieces {
     line: Pos,
 }
 
+/// An axis that a line divides. `pieces`: only if the line says how many.
 struct Share {
     axis: AxisId,
     size: usize,
@@ -83,16 +84,16 @@ struct Binder<'a> {
     topology: &'a Topology,
     plan: Plan,
     axis_ids: HashMap<&'a str, AxisId>,
-    /// Of the axes whose size is known only when the program starts.
+    /// The most that the size of an axis can be, if the size is known only when the program starts.
     bounds: HashMap<&'a str, usize>,
-    /// Also if the layers were written out.
+    /// The axes of layers, also if the layers were written out one by one.
     layer_axes: BTreeSet<AxisId>,
     divided: Vec<Pieces>,
     /// (level, devices inside of the cut, line that says so)
     cuts: Vec<(LevelId, usize, Pos)>,
     errors: Vec<Problem>,
     warnings: Vec<Problem>,
-    /// For each of the plan's changes.
+    /// For each of [`Plan::changes`], how it divides its new axis. `None` if it has none.
     changed: Vec<Option<Pieces>>,
 }
 

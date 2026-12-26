@@ -51,9 +51,9 @@ struct Check<'a> {
     wanted: &'a str,
     flat: &'a Flat,
     sizes: HashMap<&'a str, usize>,
-    /// They cannot have an upper bound.
+    /// The axes of weights, which cannot have an upper bound.
     weights: HashSet<&'a str>,
-    /// Those that need no other message.
+    /// The axes whose missing size is said already.
     missing: HashSet<&'a str>,
     found: Vec<Mistake>,
 }

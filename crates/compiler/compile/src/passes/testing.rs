@@ -17,7 +17,7 @@ pub(crate) fn flat(model: &str) -> Flat {
     flatten(&File::parse(model).unwrap(), Default::default()).unwrap().0
 }
 
-/// Where layers have to be one.
+/// For tests in which the layers have to be a loop.
 pub(crate) fn flat_with_loops(model: &str) -> Flat {
     flatten(&File::parse(model).unwrap(), Options { loops: true, ..Options::default() }).unwrap().0
 }
@@ -39,7 +39,7 @@ pub(crate) fn looped(cx: &Context, model: &str) -> Divided {
     loops::run(cx, located(cx, model)).unwrap().0
 }
 
-/// `digits`: by their numbers. `padded`: to how many cells.
+/// What a device has of `axis`: `digits` are the numbers of the digits that divide it, and `padded` is its size with padding.
 pub(crate) fn extent(p: &Plan, axis: &str, digits: &[usize], padded: Option<usize>) -> Extent {
     let axis = p.axes.ids().find(|a| p.axes[*a].name.as_str() == axis).unwrap();
     Extent { axis, digits: digits.iter().map(|d| DigitId::new(*d)).collect(), padded }

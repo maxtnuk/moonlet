@@ -25,7 +25,7 @@ impl<'a> Linker<'a> {
         ValueName { layer: self.layer(Which::Round), ..local(&name) }
     }
 
-    /// `None` if a loop does not carry it.
+    /// The name that `s` has in the loop. `None` if the loop does not carry it.
     pub(super) fn in_carry(&self, s: Source, f: FunctionId) -> Option<ValueName> {
         match s {
             Source::Input(v) => self.calls[&f].given(v.index()).ok().map(|k| self.carried(f, k)),
@@ -75,7 +75,7 @@ impl<'a> Linker<'a> {
         read.filter_map(move |s| Some(self.read(self.shared(*s, f)?, run.group).1))
     }
 
-    /// `None` for what differs from layer to layer.
+    /// What all layers read. `None` for what differs from layer to layer.
     pub(super) fn shared(&self, s: Source, f: FunctionId) -> Option<Made> {
         match s {
             Source::Ones(k) => Some(self.outer(self.templates[TOP].rounds[&f].ones[k])),

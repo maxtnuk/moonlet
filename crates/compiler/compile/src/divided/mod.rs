@@ -34,7 +34,7 @@ pub struct Divided {
 pub(crate) struct Body {
     pub(crate) values: Table<ValueId, Value>,
     pub(crate) steps: Vec<Step>,
-    /// By its number in the function of the model. See [`Divided::origin`].
+    /// For each step, the number of the step of the model that it comes from. See [`Divided::origin`].
     pub(crate) origins: Vec<usize>,
     /// In the order of the model. Those that a repeated function gives to the next layer are the first.
     pub(crate) returned: Vec<Returned>,
@@ -53,7 +53,7 @@ pub(crate) struct Returned {
 pub(crate) struct Gathering {
     /// The levels over which axes are gathered, in this order.
     pub(crate) levels: Vec<(LevelId, AxisId)>,
-    /// After that.
+    /// The axes whose padding is removed after that.
     pub(crate) trimmed: Vec<AxisId>,
     /// Those of `levels` that divide another axis then, so that a device does not have all of the value: `all_to_all`.
     pub(crate) again: Vec<Again>,
@@ -133,7 +133,7 @@ impl Body {
         self.returned.iter().find(|r| r.value == v).map(|r| &r.how).filter(|how| !how.is_empty())
     }
 
-    /// By their number, in the order in which they are read.
+    /// The numbers of the inputs that are read, in the order in which they are.
     pub(crate) fn uses(&self, inputs: usize) -> Vec<usize> {
         let mut all: Vec<usize> = vec![];
         let read = self.steps.iter().flat_map(|s| match s {
@@ -173,10 +173,10 @@ pub(crate) struct Repeat {
     pub(crate) function: FunctionId,
     pub(crate) axis: AxisId,
     pub(crate) layers: usize,
-    /// For the first layer.
+    /// What the first layer gets in place of the results of a layer before it.
     pub(crate) first: Vec<ValueId>,
     pub(crate) others: Vec<Argument>,
-    /// By the number of the input, in this order.
+    /// The numbers of the inputs that a layer reads, in this order.
     pub(crate) uses: Vec<usize>,
     /// Of the last layer, as many as `first`.
     pub(crate) makes: Vec<ValueId>,
@@ -198,7 +198,7 @@ impl Repeat {
         k.checked_sub(self.first.len()).map_or(Ok(k), |k| Err(self.others[k]))
     }
 
-    /// To read its entry of a value, or to say which part of a result it makes.
+    /// Whether a round needs its number: to read its entry of a value, or to say which part of a result it makes.
     pub(crate) fn counts(&self) -> bool {
         !self.joined.is_empty() || self.others.iter().any(|a| matches!(a, Argument::Lookup(_)))
     }
@@ -240,6 +240,7 @@ impl Argument {
 }
 
 impl Step {
+    /// What `v` is a copy of, if this step adds padding or gathers.
     pub(crate) fn copied(&self, v: ValueId) -> Option<ValueId> {
         match self {
             Step::Pad { from, makes } | Step::Gather { from, makes, .. } if *makes == v => Some(*from),
@@ -299,7 +300,7 @@ impl Divided {
         if self.plan.divides_layers(r.axis) { self.plan.group(layer) } else { self.bodies[TOP].values[r.makes[0]].place.group }
     }
 
-    /// No other function has any.
+    /// The repeats of the function that is placed. No other function has any.
     pub(crate) fn repeats(&self) -> impl Iterator<Item = &Repeat> {
         self.bodies[TOP].steps.iter().filter_map(|s| if let Step::Repeat(r) = s { Some(r) } else { None })
     }
@@ -317,6 +318,7 @@ impl Divided {
         values.ids().filter_map(|v| values[v].own_file.as_ref().and_then(|(name, layer)| Some((v, (*stacks.get(name.as_str())?, *layer))))).collect()
     }
 
+    /// The axis of the layers, if each of them reads its own entry of `v`.
     pub(crate) fn stack(&self, v: ValueId) -> Option<AxisId> {
         self.repeats().find(|r| r.has_entry(v)).map(|r| r.axis)
     }

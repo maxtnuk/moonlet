@@ -6,7 +6,7 @@ use crate::plan::table::{AxisId, FunctionId, Id, ValueId};
 use moonlet_logical::flat::{self, Compute};
 
 impl<'a> Divider<'a> {
-    /// Only the last entry is supported.
+    /// The entry `index` of the results of all layers. Only the last one is supported.
     pub(super) fn entry(&mut self, w: &mut Work<'a>, s: &'a flat::Step, input: &str, axis: &str, index: usize) -> Res<()> {
         match w.stacks.get(input) {
             Some((v, layers)) if index + 1 == *layers => {

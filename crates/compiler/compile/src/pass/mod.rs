@@ -43,7 +43,7 @@ use std::sync::Arc;
 pub struct Context {
     pub placement: Placement,
     pub topology: Topology,
-    /// Those that the model can use.
+    /// The instructions that the model can use.
     pub instructions: Arc<Instructions>,
     /// The result does not depend on it.
     pub threads: usize,
@@ -58,7 +58,7 @@ impl Context {
     }
 }
 
-/// A crate outside of this one can add some.
+/// One step of a [`Pipeline`]. Other crates can add passes of their own.
 ///
 /// It must give the same result for the same input, however many threads there are.
 pub trait Pass: Send + Sync {

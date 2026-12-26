@@ -17,7 +17,7 @@ pub struct Written<'a> {
 }
 
 impl<'a> Written<'a> {
-    /// Also those inside of loops.
+    /// All lines, also those inside of loops.
     pub fn all(system: &'a SystemFile) -> Vec<Written<'a>> {
         fn add<'a>(section: usize, name: Option<&Name>, p: &'a Placed, loops: &[&'a InstrId], out: &mut Vec<Written<'a>>) {
             out.push(Written { section, loops: loops.to_vec(), at: p.at_in(name), placed: p });

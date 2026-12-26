@@ -160,7 +160,7 @@ pub fn undone(ty: &Type, like: &Type, d: &Digit) -> Type {
     out
 }
 
-/// `split` and `d`, in this order.
+/// `split` with `d`, sorted as in `order`.
 fn with(split: &[Digit], order: &[Digit], d: &Digit) -> Vec<Digit> {
     let mut out: Vec<Digit> = split.iter().filter(|e| !order.contains(e)).cloned().collect();
     out.extend(order.iter().filter(|e| *e == d || split.contains(e)).cloned());
@@ -171,7 +171,7 @@ fn marks(partial: Vec<Digit>) -> Placement {
     Placement::Marks(partial.into_iter().map(|digit| Mark { kind: MarkKind::Partial, digit }).collect())
 }
 
-/// A device can read a piece of what it has.
+/// The type of what an operand reads, which can be a piece of what the device has.
 fn read(x: &Operand, ty: &Type) -> Type {
     let mut ty = ty.clone();
     for r in &x.axes {
@@ -332,7 +332,7 @@ impl<'a> Lines<'a> {
 
     /// What needs `y` as it is, and not as `before`, which is its type with the digit `d` where it was before the communication.
     pub fn on(&self, y: At, before: Type, d: &Digit) -> Needed {
-        // the values that would be another ones, with the types that they would have
+        // the values that would be other ones, with the types that they would have
         let mut other = BTreeMap::from([(y, before)]);
         // a round reads what the one before yielded, so the lines are gone through until nothing changes; every time, a value more does
         for _ in 0..=self.names.len() {

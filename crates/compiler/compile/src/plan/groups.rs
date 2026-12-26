@@ -23,7 +23,7 @@ impl Plan {
         })
     }
 
-    /// One for each digit that tells groups apart.
+    /// The number of the group in each digit that tells groups apart.
     pub(crate) fn numbers(&self, mut group: usize) -> Vec<(DigitId, usize)> {
         let digits = self.layers.iter().flat_map(|l| l.digits.iter().rev());
         let mut all: Vec<_> = digits.map(|d| {
@@ -41,7 +41,7 @@ impl Plan {
         self.numbers(from).into_iter().zip(self.numbers(to)).filter(|(a, b)| a.1 != b.1).map(|((d, a), (_, b))| (d, a, b)).collect()
     }
 
-    /// The outermost one. What one group sends to the other goes over its link.
+    /// The outermost level on which the groups differ. What one group sends to the other goes over its link.
     pub(crate) fn crosses(&self, from: usize, to: usize) -> LevelId {
         self.digits[self.hops(from, to)[0].0].level
     }

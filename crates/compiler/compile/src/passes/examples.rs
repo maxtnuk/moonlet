@@ -59,7 +59,7 @@ fn examples(file: &str, passes: &[&str]) {
     assert_eq!(seen, passes);
 }
 
-/// In the overview, where the public pipeline is described, and for the command.
+/// The table of the passes is in the overview and where the public pipeline is described.
 #[test]
 fn tables() {
     let passes: Vec<String> = Pipeline::standard().passes().iter().map(|p| format!("| `{}` | {} | {} |", p.name, p.from, p.to)).collect();

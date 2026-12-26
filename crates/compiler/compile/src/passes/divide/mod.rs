@@ -102,22 +102,22 @@ struct Divider<'a> {
     /// In the order in which they are done.
     bodies: Vec<(FunctionId, Body)>,
     problems: Vec<Mistake>,
-    /// By their numbers in [`Plan::changes`].
+    /// The numbers in [`Plan::changes`] of the lines that changed a value. The others get a warning.
     done: BTreeSet<usize>,
-    /// Levels with a sum over all of their devices.
+    /// Levels with a sum over all of their devices, for the warning about faster links.
     added_up: BTreeSet<LevelId>,
 }
 
 struct Work<'a> {
     function: &'a FlatFunction,
-    /// Also of the `return`.
+    /// The step that is looked at, or the `return`.
     site: &'a Site,
     body: Body,
     /// By the names of the logical IR. `None` for values with a mistake.
     known: HashMap<&'a str, Option<ValueId>>,
-    /// Of a repeat, with all layers.
+    /// Result of a repeat with the values of all layers → its value, and how many layers there are.
     stacks: HashMap<&'a str, (ValueId, usize)>,
-    /// Inputs that are read with all their entries, and with one for each layer.
+    /// Inputs that are read with all their entries, and where. `entries` are those of which each layer reads one.
     whole: Vec<(ValueId, &'a Site)>,
     entries: Vec<ValueId>,
     /// See [`result_names`].
@@ -126,7 +126,7 @@ struct Work<'a> {
     copies: Vec<(ValueId, ValueId)>,
     /// (value, what was gathered of it)
     wholes: Vec<(ValueId, ValueId)>,
-    /// See [`Plan::changes`].
+    /// Name in the model → number in [`Plan::changes`].
     changes: BTreeMap<String, usize>,
     /// What those who read a value see of it, if a device has more.
     pieces: HashMap<ValueId, Shape>,
@@ -271,7 +271,7 @@ impl Plan {
         Shape { axes: v.axes.iter().map(|a| Extent::of(*a, self.division(v, *a))).collect(), partial: vec![], elem: v.elem.clone() }
     }
 
-    /// The same as for the inputs that have no line of their own.
+    /// What a device has of an axis that no input gives: it is divided as in the inputs that have no line of their own.
     fn alone(&self, axis: &Name) -> Option<Extent> {
         let a = self.axes.ids().find(|a| self.axes[*a].name == *axis)?;
         Some(Extent::of(a, self.axes[a].division.as_ref()))

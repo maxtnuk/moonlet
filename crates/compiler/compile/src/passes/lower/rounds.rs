@@ -39,10 +39,10 @@ use crate::plan::table::{AxisId, Id, ValueId};
 use moonlet::dtype::{i32 as whole_numbers, Elem};
 use moonlet::{Attr, Decimal, Digit, Op, Operand, Type, ValueName};
 
-/// The pass `divide` does not see these.
+/// The instructions that are added here. The pass `divide` does not see them, so `lower` asks whether the topology can compute them.
 pub(super) const ADDED: &[&str] = &["position", "select", "scale", "offset", "convert", "lookup", "mul"];
 
-/// Among the values of the body.
+/// The suffix of the number of the round: `s.count`.
 pub(super) const COUNT: &str = "count";
 
 /// See [`Repeat::always`].
@@ -50,13 +50,13 @@ pub(super) const COUNT: &str = "count";
 pub(super) struct Rounds {
     /// `None` if the layers need no number.
     pub(super) start: Option<Source>,
-    /// Along the axis of the layers, for each element type of [`Divided::joined`].
+    /// Ones along the axis of the layers, for each element type of [`Divided::joined`].
     pub(super) ones: Vec<Source>,
     pub(super) outs: Vec<(ValueName, Type)>,
 }
 
 impl Divided {
-    /// Once each.
+    /// The element types of the results with the values of all layers, once each.
     fn joined(&self, r: &Repeat) -> Vec<&Elem> {
         let mut all = vec![];
         for (_, v) in &r.joined {
@@ -79,7 +79,7 @@ fn by(n: f64) -> Vec<Attr> {
 }
 
 impl Draft<'_> {
-    /// The operands have the names that they have in the function; the linker gives them others.
+    /// Adds a line. The operands have the names that they have in the function; the linker gives them others.
     fn add(&mut self, name: &str, reads: Vec<(Source, Operand)>, attrs: Vec<Attr>, makes: (ValueName, Type)) -> Result<Source, LowerError> {
         let def = self.cx.instructions.find(name).ok_or_else(|| LowerError::NoInstruction { name: name.to_string() })?;
         let (reads, operands) = reads.into_iter().unzip();
@@ -124,18 +124,18 @@ impl Draft<'_> {
         Ok(())
     }
 
-    /// After the last round. Nobody reads it.
+    /// The number after the last round. A loop gives back all that it carries, so this is a result too, which nobody reads.
     fn end(&self, r: &Repeat) -> (ValueName, Type) {
         (named(&self.body.values[r.makes[0]].name, Some("end")), self.plan.shape_type(&numbers(&[])))
     }
 
-    /// Also if no line of its own makes it.
+    /// The name of a result of the loop: that of a result of the function if it is returned as it is.
     fn result(&self, v: ValueId) -> ValueName {
         let returned = self.body.returned.iter().find(|r| r.value == v && r.how.is_empty());
         returned.map_or_else(|| self.body.values[v].named(self.gathered(v).then_some("s")), |r| r.name.clone())
     }
 
-    /// At the beginning of a round.
+    /// A round begins by looking up its own entry of the values that have one for each layer.
     pub(super) fn look_up(&mut self, r: &Repeat) -> Result<(), LowerError> {
         let plan = self.plan;
         for k in r.uses.iter().copied() {

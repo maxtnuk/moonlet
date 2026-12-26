@@ -11,12 +11,12 @@ pub(super) struct Key {
     pub(super) level: usize,
     /// Of a line that is done once: it comes after the pieces of its level.
     pub(super) late: bool,
-    /// The number of the piece, and of the communications that it went through.
+    /// The number of the piece plus `hops`, the number of communications that it went through.
     pub(super) turn: usize,
     pub(super) hops: usize,
     /// In the program before this pass.
     pub(super) line: usize,
-    /// Of what one line became.
+    /// The number of the line among those that one line became.
     pub(super) part: usize,
 }
 
@@ -78,7 +78,7 @@ struct Order<'a> {
 }
 
 impl Order<'_> {
-    /// After those that it needs. Not with calls, because a chain can be as long as the program.
+    /// Takes line `k` after those that it needs. Without recursion, because a chain can be as long as the program.
     fn take(&mut self, k: usize) {
         let mut open = vec![(k, 0)];
         while let Some((k, next)) = open.pop() {

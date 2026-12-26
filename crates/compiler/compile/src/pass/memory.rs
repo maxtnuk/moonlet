@@ -8,7 +8,7 @@ use moonlet::System;
 use moonlet_logical::{Pos, Problem};
 
 impl Context {
-    /// `None` if the compiler can use it.
+    /// Why the compiler cannot use `op`: the topology computes it only in another memory. `None` if it can.
     pub(crate) fn elsewhere(&self, op: &str) -> Option<String> {
         let (line, all) = (self.topology.compute_line(op)?, self.topology.default_memory()?);
         if line.memories.contains(&all.name) {

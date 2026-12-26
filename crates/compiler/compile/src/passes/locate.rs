@@ -91,6 +91,7 @@ impl<'a> Locator<'a> {
         Locator { ir, places, problems: vec![] }
     }
 
+    /// Places what the layers give, and what is computed from that.
     fn forwards(&mut self) {
         let (ir, plan) = (self.ir, &self.ir.plan);
         for (k, s) in ir.bodies[TOP].steps.iter().enumerate() {
@@ -112,7 +113,7 @@ impl<'a> Locator<'a> {
         }
     }
 
-    /// By group, the first value that the step reads from it.
+    /// Group → the first of its values that the step reads.
     fn groups_read(&self, step: &Step) -> BTreeMap<usize, ValueId> {
         let mut found = BTreeMap::new();
         for r in self.ir.plan.reads(step, None) {
@@ -131,6 +132,7 @@ impl<'a> Locator<'a> {
         Mistake::at(&s.site, message).help("do it inside of a layer, or do not divide the layers")
     }
 
+    /// Places the rest where it is read.
     fn backwards(&mut self) {
         let (body, plan) = (&self.ir.bodies[TOP], &self.ir.plan);
         // the groups that read a value. `None`: all devices
@@ -163,7 +165,7 @@ impl<'a> Locator<'a> {
         }
     }
 
-    /// Once for each group, in the order in which it is read.
+    /// A value is sent once to every group that reads it, in the order in which they read.
     fn sends(&mut self) -> Vec<Send> {
         let (ir, plan) = (self.ir, &self.ir.plan);
         let mut all = vec![];

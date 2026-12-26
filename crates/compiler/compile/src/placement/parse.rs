@@ -180,7 +180,7 @@ fn a_list(i: &mut In, levels: &[LevelRef], first: Ident) -> Res<Option<Help>> {
     Ok(Some(if levels.len() == 1 { help.with(". If they are levels, write ").with(Words::line(join(&names, ","), left)) } else { help }))
 }
 
-/// `rest` is what cannot be read.
+/// Help for a line of which `rest` could not be read.
 fn guess(rest: &str) -> &'static str {
     match rest {
         r if r.starts_with('×') || r.starts_with('⋅') => "the sign between the parts is ·, or * if that is easier to type",
@@ -190,7 +190,7 @@ fn guess(rest: &str) -> &'static str {
     }
 }
 
-/// A level or axis can have the name `word` too: `use: hidden`.
+/// What comes after `word` at the beginning of a line. `None` also if a level or axis has this name: `use: hidden`.
 fn after<'a>(body: &'a str, word: &str) -> Option<&'a str> {
     let rest = body.strip_prefix(word)?;
     let next = rest.trim_start_matches(blank);

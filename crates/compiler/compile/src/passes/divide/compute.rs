@@ -18,10 +18,10 @@ pub(super) struct Call<'a> {
     pub(super) step: &'a flat::Step,
     pub(super) name: &'a str,
     pub(super) reads: Vec<ValueId>,
-    /// All that a device has, or a piece of it.
+    /// What is read of each value: all that a device has, or a piece of it.
     pub(super) had: Vec<Shape>,
     pub(super) attrs: Vec<Attr>,
-    /// Only this result of the step.
+    /// The number of the only result of the step that this makes. `None`: all of them.
     pub(super) part: Option<usize>,
     /// This gives a sum that the result of the step is computed from: the step is this instruction, done in parts.
     pub(super) part_of: Option<(&'a str, InParts)>,
@@ -46,7 +46,7 @@ pub(super) struct Asked {
     pub(super) made: Vec<Shape>,
     pub(super) types: Vec<Type>,
     pub(super) done: InferredResult,
-    /// If its axis is divided.
+    /// How the instruction is done in parts, if the axis that it needs whole is divided.
     parts: Option<InParts>,
 }
 
@@ -84,7 +84,7 @@ impl Asked {
 }
 
 impl<'a> Divider<'a> {
-    /// The first result.
+    /// Adds the step, and gives its first result.
     pub(super) fn compute(&mut self, w: &mut Work<'a>, mut call: Call<'a>) -> Res<ValueId> {
         if let Some(why) = self.cx.elsewhere(call.name) {
             return Err(self.refuse(w, &call, Refusal::new(why).help(HELP)));
@@ -123,7 +123,7 @@ impl<'a> Divider<'a> {
         Ok(first)
     }
 
-    /// So that no operand needs padding that the IR cannot add either.
+    /// Which axes to gather, so that no operand needs padding that the IR cannot add either.
     fn least(&self, w: &Work<'a>, call: &Call<'a>) -> Option<Vec<Vec<AxisId>>> {
         let fits = |s: &[Shape]| self.ask(w, call, s.to_vec()).is_ok_and(|a| a.done.broken.is_empty() && self.padding_fits(w, call, s, &a.made).is_ok());
         self.plan.least(&call.had, fits)
@@ -159,7 +159,7 @@ impl<'a> Divider<'a> {
         Ok(Asked { op, made, types, done, parts })
     }
 
-    /// That of the compiler, which can say more than its text, or that of the model.
+    /// The definition of the compiler, which can say more than its text, or that of the model.
     fn definition(&self, call: &Call<'a>) -> Result<Def, Refusal> {
         let own = if let flat::Compute::Op { def, .. } = &call.step.compute { Some(def).filter(|d| d.name() == call.name) } else { None };
         match (self.cx.instructions.find(call.name), own) {
@@ -212,7 +212,7 @@ impl<'a> Divider<'a> {
         s.axes.iter().map(|x| self.plan.axes[x.axis].name.as_str()).eq(said.axes.iter().map(|(a, _)| a.as_str())) && s.elem == said.elem
     }
 
-    /// The model has no name for it.
+    /// The value of the first part of an instruction. It gets a suffix, because the model has no name for it.
     fn sum(&mut self, w: &mut Work<'a>, call: &Call<'a>, results: Vec<Option<Shape>>, parts: InParts) -> Res<(ValueId, Vec<DigitId>)> {
         let (Some(Some(mut shape)), Some(name)) = (results.into_iter().next(), w.name(&call.outputs()[0].name)) else {
             return Err(self.refuse(w, call, Refusal::new(format!("{} does not give a sum that can be used", call.name))));
@@ -221,7 +221,7 @@ impl<'a> Divider<'a> {
         Ok((w.body.values.add(Value { name, suffix: Name::new(parts.suffix), shape, place: Place::default() }), partial))
     }
 
-    /// Where it is made. Gives the digits over which it was one.
+    /// A partial sum is added up where it is made. Gives the digits over which it was one.
     fn added_up(&mut self, shape: &mut Shape) -> Result<Vec<DigitId>, Refusal> {
         let partial = std::mem::take(&mut shape.partial);
         let all = self.links.reduction(self.plan, &partial).map_err(|why| Refusal::new(why.to_string()))?;

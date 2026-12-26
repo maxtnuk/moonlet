@@ -15,7 +15,7 @@ pub(super) struct Names {
     words: HashSet<Name>,
     /// By the axis that they are pieces of, what they are for, and their size.
     axes: HashMap<(Name, &'static str, usize), Name>,
-    /// Of each series.
+    /// How many ids each series has got.
     counts: HashMap<&'static str, usize>,
 }
 
@@ -64,7 +64,7 @@ impl Names {
         self.values.contains(v) || v.layer.is_some() && same.contains(&any)
     }
 
-    /// Loops that are not inside of one another can share it.
+    /// The name of the loops over the pieces. They can share it, because none is inside of another.
     pub(super) fn round(&self) -> Name {
         let all = ["i", "j", "k"].map(|n| Name::new(n).expect("a letter"));
         all.into_iter().find(|n| !self.words.contains(n)).unwrap_or_else(|| first_free("piece", |n| self.words.contains(n)))
