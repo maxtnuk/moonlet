@@ -72,6 +72,7 @@ impl Rank {
             for (j, ((t, known), still)) in targets.iter().zip(made).zip(still).enumerate() {
                 if still {
                     self.write(t, known, &place);
+                    self.makers.insert(t.id, place.clone());
                     nodes.get(j).copied().flatten().and_then(|n| self.nodes.insert(t.id, n));
                 }
             }

@@ -510,7 +510,7 @@ mod tests {
     #[test_case(&["clamp_max x[t] by=1000 → y : {t:6}"], &["abs(self=%0) -> %3:T[6]&3", "neg(self=%3) -> %4:T[6]&4", "maximum(self=%0, other=%4) -> %9:T[6]&9"], "near 1000"; "a bound")]
     fn other_sizes(lines: &[&str], run: &[&str], size: &str) {
         let said = alone("f32", lines, run);
-        assert!(said.starts_with("different: cell [") && said.contains(&format!("in the plan, for random inputs {size}")), "{said}");
+        assert!(said.starts_with("different: ") && said.contains("cell [") && said.contains(&format!("in the plan, for random inputs {size}")), "{said}");
     }
 
     /// `abs(y) - 2 · relu(-y)` is `y`, which no rule here knows.
@@ -576,7 +576,7 @@ mod tests {
     #[test]
     fn what_is_said() {
         let said = alone("f32", &["maximum x[t], x[t] → y : {t:6}"], &["abs(self=%0) -> %3:T[6]&3", "neg(self=%3) -> %9:T[6]&9"]);
-        assert!(said.starts_with("different: cell [") && said.contains("] of y is -") && said.contains(" in the plan, for random inputs"), "{said}");
+        assert!(said.starts_with("different: ") && said.contains("cell [") && said.contains("] of y is -") && said.contains(" in the plan, for random inputs"), "{said}");
     }
 
     const ABS: &str = "abs(self=%0) -> %9:T[6]&9";
@@ -633,7 +633,7 @@ mod tests {
         let system = "  chip:ld1: load x ← ext → x : {t:6} ELEM ^\n  chip:ld2: load w ← ext → w : {t:6} ELEM ^\n  chip:e1: mul x[t], x[t] → a : {t:6} ELEM ^  after(chip:ld1)\n  chip:e2: offset a[t] by=16 → b : {t:6} ELEM ^  after(chip:e1)
   chip:e3: maximum b[t], w[t] → y : {t:6} ELEM ^  after(chip:e2, chip:ld2)\n  return y\n";
         let said = said("f32", 1, system, &[X, "input w %1:T[6]&1 at [0]", "mul(self=%0, other=%0) -> %3:T[6]&3", "add(self=%3, other=16, alpha=1) -> %4:T[6]&4", "abs(self=%4) -> %9:T[6]&9", END]);
-        assert!(said.starts_with("different: cell [") && said.contains("some are large and others small"), "{said}");
+        assert!(said.starts_with("different: ") && said.contains("cell [") && said.contains("some are large and others small"), "{said}");
     }
 
     /// A write through a view changes the first tensor too.

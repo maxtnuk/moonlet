@@ -503,7 +503,7 @@ program
 
     #[test_case(|_| sum("%6", 1, ALL, 5) => "matches"; "both in one step")]
     #[test_case(|r| sum("%6", 1, chips(r), 5) + &sum("%6", 2, nodes(r), 5) => "matches"; "the second one in two")]
-    #[test_case(|_| String::new() => "different: rank 0 1 2 3: the result is z.p, before the ranks added up their parts; rank 0 1 2 3: never does nvswitch:ar3: all_reduce of z.p; rank 0 1 2 3: never does ib:ar4: all_reduce of z.c3"; "the second one left out")]
+    #[test_case(|_| String::new() => "different: rank 0 1 2 3, f.py:4: the result is z.p, before the ranks added up their parts; rank 0 1 2 3: never does nvswitch:ar3: all_reduce of z.p; rank 0 1 2 3: never does ib:ar4: all_reduce of z.c3"; "the second one left out")]
     fn two_sums(last: fn(usize) -> String) -> String {
         let said = answer(&twice(), |r| first(r, r, &sum("%2", 0, ALL, 2)) + &second(r, &last(r)));
         if said.starts_with("matches") { "matches".into() } else { said }
@@ -520,7 +520,7 @@ program
     }
 
     #[test_case([0, 1, 2, 3] => "matchesthe run gathers over all 4 ranks in one step, the plan in two (nvswitch:ag1, ib:ag2)"; "in order")]
-    #[test_case([0, 2, 1, 3] => "different: rank 0 1 2 3: the result is not y: the pieces of x are joined in the order [0, 2, 1, 3] (f.py:2)"; "in another order")]
+    #[test_case([0, 2, 1, 3] => "different: rank 0 1 2 3, f.py:2: the pieces of x are joined in the order [0, 2, 1, 3]. The result y comes from this"; "in another order")]
     fn one_gather_over_all(order: [usize; 4]) -> String {
         answer(&gathers("  return y\n"), gather(order)).split("; ").next().unwrap().into()
     }

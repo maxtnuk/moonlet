@@ -17,7 +17,7 @@ The whole file is [`test_two_ranks.py`](../../examples/llama-mlp/test_two_ranks.
 If the `all_reduce` is missing, `pytest` says where:
 
 ```text,wrap
-E  assert <different: rank 0 1, distributed.py:34: the result is mlp.p, before the ranks added up their parts (and 1 more)>
+E  assert <different: rank 0 1, distributed.py:19: mlp.p is only this rank's part of a sum, and distributed.py:34 uses it before an all_reduce adds up the parts. The run never does that one, nvswitch:ar1 in the plan (and 1 more)>
 ```
 
 - **Always give `inputs=`.** Without it, the test fails also for a right run, because nobody has looked at the pieces of the weights.

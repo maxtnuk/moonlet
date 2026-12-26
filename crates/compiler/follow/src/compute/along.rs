@@ -327,7 +327,7 @@ mod tests {
 aten::index(self=%0, indices=[{at}]) -> %11:float32[6]&11 @ f.py:3\naten::_to_copy(self=%1, dtype=?dtype) -> %12:float32[6]&12 @ f.py:3\naten::add(self=%11, other=%12, alpha=1) -> %13:float32[6]&13 @ f.py:3\nresult %13 @ f.py:4\nfinished\n");
         let said = crate::compute::tests::said(&system, &[("r".into(), log)]);
         // which cell it is depends on the inputs
-        if said.starts_with("different: cell [") { "other rows".into() } else { said }
+        if said.starts_with("different: ") { "other rows".into() } else { said }
     }
 
     const I64: [&str; 2] = ["arange(end=6, dtype=none) -> %2:int64[6]&2", "sub(self=%2, other=1, alpha=1) -> %3:int64[6]&3"];
@@ -354,8 +354,8 @@ aten::index(self=%0, indices=[{at}]) -> %11:float32[6]&11 @ f.py:3\naten::_to_co
     #[test_case(&["sub(self=%1, other=1, alpha=1) -> %3:int64[6]&3", "clamp(self=%3, min=0, max=3) -> %9:int64[6]&9"] => "matches"; "long")]
     #[test_case(&["_to_copy(self=%1, dtype=?dtype) -> %2:int32[6]&2", "sub(self=%2, other=1, alpha=1) -> %3:int32[6]&3", "clamp(self=%3, min=0, max=3) -> %9:int32[6]&9"] => "matches"; "as in the system")]
     #[test_case(&[NONE, THREE, "sub(self=%1, other=1, alpha=1) -> %3:int64[6]&3", "maximum(self=%4, other=%3) -> %6:int64[6]&6", "minimum(self=%6, other=%5) -> %9:int64[6]&9"] => "matches"; "maximum and minimum")]
-    #[test_case(&["clamp(self=%1, min=1, max=4) -> %3:int64[6]&3", "sub(self=%3, other=1, alpha=1) -> %9:int64[6]&9"] => "looks equal: the result is not y: clamp_min of ids by=1, which the plan does not compute (f.py:1)"; "the bounds before the offset")]
-    #[test_case(&["_to_copy(self=%1, dtype=?dtype) -> %2:int16[6]&2", "sub(self=%2, other=1, alpha=1) -> %3:int16[6]&3", "clamp(self=%3, min=0, max=3) -> %9:int16[6]&9"] => "looks equal: the result is not y: _to_copy to smaller numbers, which is not understood here (f.py:1)"; "small ones that may not fit")]
+    #[test_case(&["clamp(self=%1, min=1, max=4) -> %3:int64[6]&3", "sub(self=%3, other=1, alpha=1) -> %9:int64[6]&9"] => "looks equal: clamp_min of ids by=1, which the plan does not compute. The result y at f.py:4 comes from this"; "the bounds before the offset")]
+    #[test_case(&["_to_copy(self=%1, dtype=?dtype) -> %2:int16[6]&2", "sub(self=%2, other=1, alpha=1) -> %3:int16[6]&3", "clamp(self=%3, min=0, max=3) -> %9:int16[6]&9"] => "looks equal: _to_copy to smaller numbers, which is not understood here. The result y at f.py:4 comes from this"; "small ones that may not fit")]
     #[test_case(&["_to_copy(self=%1, dtype=?dtype) -> %2:uint8[6]&2", "sub(self=%2, other=1, alpha=1) -> %3:uint8[6]&3", "clamp(self=%3, min=0, max=3) -> %9:uint8[6]&9"] => "other rows"; "minus one is 255")]
     #[test_case(&["clamp(self=%1, min=0, max=3) -> %9:int64[6]&9"] => "other rows"; "one row off")]
     fn rows_of_an_input(run: &[&str]) -> String {

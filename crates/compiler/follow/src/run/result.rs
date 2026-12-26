@@ -2,12 +2,14 @@
 
 use moonlet::{counted, Type};
 use crate::Error;
+use crate::compute::at;
 use crate::cells::number::Compared;
 use crate::log::Tensor;
 use crate::piece::Piece;
 use crate::piece::digit::Digit;
 use crate::replay::Open;
 use crate::run::Run;
+use crate::run::parts::UNSUMMED;
 use crate::system::chains::Reader;
 
 impl Piece {
@@ -27,6 +29,7 @@ impl<'a> Run<'a> {
             return Ok(());
         };
         let known = self.ranks[r].read(t, place, self.program, Reader::Result(*id));
+        self.ranks[r].uses_part(t, place);
         let (want, kept) = (self.program.piece(*id, ty, r)?, self.program.kept(ty, r)?);
         let padded = ty.is_padded();
         // where the axis is not divided, the value can be there without the padding
@@ -50,7 +53,8 @@ impl<'a> Run<'a> {
             Err(e) if e.told => open(self),
             Err(e) => {
                 open(self);
-                self.say_of_value(e.proof, r, place, format!("the result is not {name}: {}", e.because(place)));
+                let (at, text) = e.made_into(&name.to_string(), place);
+                self.say_cause(e.proof, r, (&at, &text), &e);
             }
             Ok(all) if all.iter().any(|p| p.same_but_for_single_cells(&bare)) => {}
             Ok(_) if padded => {
@@ -64,7 +68,7 @@ impl<'a> Run<'a> {
             Ok(all) if all.iter().any(|p| p.same_in_a_row(&want)) => self.say(false, r, place, format!("the result is {name} in another shape")),
             Ok(all) => {
                 let text = match all.iter().find(|p| p.of == *id) {
-                    Some(p) if !p.sums.is_empty() => format!("the result is {}, before the ranks added up their parts", self.program.name(p)),
+                    Some(p) if !p.sums.is_empty() => format!("the result is {}{UNSUMMED}", self.program.name(p)),
                     Some(p) if p.dims.iter().flatten().any(Digit::is_copy) => format!("the result is {name} with some of its cells repeated"),
                     Some(p) if p.fixed != want.fixed => format!("the result is another piece of {name} than in the plan"),
                     Some(_) => format!("the result is {name} with its cells in another order"),
@@ -93,7 +97,11 @@ impl<'a> Run<'a> {
                 } else if same || equal {
                     open(self);
                 }
-                self.say_of_value(!same && !returned && !equal, r, place, text);
+                // the line that says what the result is, such as that of a script that writes the log, is none that computes it
+                match self.ranks[r].makers.get(&t.id).cloned().filter(|made| !made.is_empty() && made != place) {
+                    Some(made) => self.say_of_value(!same && !returned && !equal, r, &made, text.replacen("the result is", &format!("the result{} is", at(place)), 1)),
+                    None => self.say_of_value(!same && !returned && !equal, r, place, text),
+                }
             }
         }
         Ok(())
@@ -120,8 +128,8 @@ mod tests {
 
     #[test_case(SAME => "matches"; "without the padding")]
     #[test_case(ZEROS => "matches"; "with zeros")]
-    #[test_case(&ZEROS.replace("value=0.0", "value=1.0") => "different: rank 0 1, f.py:2: cell [3, 1] of y is 1, and 0 in the plan, for random inputs"; "with something else")]
-    #[test_case(&ZEROS.replace("0, 0, 0, 1", "0, 0, 1, 0") => "different: rank 0 1, f.py:2: cell [1, 0] of y is 1.4844, and -3.1406 in the plan, for random inputs"; "in front")]
+    #[test_case(&ZEROS.replace("value=0.0", "value=1.0") => "different: rank 0 1, f.py:1: some cells of x. The result y at f.py:2 comes from this"; "with something else")]
+    #[test_case(&ZEROS.replace("0, 0, 0, 1", "0, 0, 1, 0") => "different: rank 0 1, f.py:2: the result is not y: x with 0.0 around it"; "in front")]
     #[test_case(&ZEROS.replace("0, 1]", "0, 2]").replace("[4,2]", "[5,2]") => "different: rank 0 1, f.py:2: the result has 10 cells, and y has 6 in the plan"; "too much")]
     #[test_case(&ZEROS.replace("0, 1]", "0, -1]").replace("[4,2]", "[2,2]") => "different: rank 0 1, f.py:2: the result has 4 cells, and y has 6 in the plan"; "too little")]
     fn a_result_that_is_padded(run: &str) -> String {
@@ -139,8 +147,8 @@ mod tests {
 
     /// The last lines of the system only put the axes of `y` in the order of the result: {h, tok} from {tok, h}, each of 2 cells for a device.
     #[test_case("aten::transpose(self=%1, dim0=0, dim1=1) -> %2:float32[2,2]&1 @ f.py:2\n", "2" => "matches"; "in the order of the system")]
-    #[test_case("", "1" => "different: rank 0 1, f.py:3: the result is f with its cells in another order"; "as they were computed")]
-    #[test_case("aten::transpose(self=%0, dim0=0, dim1=1) -> %2:float32[2,2]&0 @ f.py:2\n", "2" => "different: rank 0 1, f.py:3: the result is x, and f in the plan"; "another value")]
+    #[test_case("", "1" => "different: rank 0 1, f.py:1: the result at f.py:3 is f with its cells in another order"; "as they were computed")]
+    #[test_case("aten::transpose(self=%0, dim0=0, dim1=1) -> %2:float32[2,2]&0 @ f.py:2\n", "2" => "different: rank 0 1, f.py:2: the result at f.py:3 is x, and f in the plan"; "another value")]
     fn a_result_in_another_order(turn: &str, last: &str) -> String {
         let lines = [
             "chip:ld1: load x ← ext → x : {tok:4/chip, h:2} f32",

@@ -14,6 +14,7 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use moonlet::Type;
+use crate::compute::Proof;
 use crate::log::{Arg, Call, Tensor};
 use crate::piece::Piece;
 use crate::run::{Run, State};
@@ -102,8 +103,8 @@ impl Run<'_> {
                 Ok(all) => self.handed(calls, places, all, &sent.dtype.clone()),
                 Err(e) if e.told => {}
                 Err(e) => {
-                    let text = format!("broadcast of something else than the plan has: {}", e.because(&places[number]));
-                    self.say_of_value(false, calls[number].0, &places[number], text);
+                    let (at, text) = e.given_to("broadcast", &places[number], None);
+                    self.say_cause(Proof::Open, calls[number].0, (&at, &text), e);
                 }
             }
         }

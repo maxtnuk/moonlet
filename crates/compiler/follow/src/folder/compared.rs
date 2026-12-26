@@ -125,10 +125,11 @@ fn with(answer: Answer, cells: Vec<Finding>) -> Answer {
         Answer::Different(found) | Answer::Unclear(found) => found,
         matches => return matches,
     };
-    // what is sure comes first
-    let (sure, unsure): (Vec<_>, Vec<_>) = cells.into_iter().chain(before).partition(|f| f.sure);
-    let different = !sure.is_empty();
-    let all = [sure, unsure].concat();
+    let (sure, unsure): (Vec<_>, Vec<_>) = cells.into_iter().partition(|f| f.sure);
+    let known = before.iter().any(|f| f.sure);
+    let different = known || !sure.is_empty();
+    // wrong inputs make all else wrong. The findings of the comparison are in their order already
+    let all = if known { [sure, before, unsure] } else { [sure, unsure, before] }.concat();
     if different { Answer::Different(all) } else { Answer::Unclear(all) }
 }
 
@@ -170,5 +171,7 @@ mod tests {
         assert_eq!(with(equal(), vec![f(false, "b")]), Answer::Unclear(vec![f(false, "b"), f(false, "a")]));
         assert_eq!(with(equal(), vec![f(true, "b")]), Answer::Different(vec![f(true, "b"), f(false, "a")]));
         assert_eq!(with(Answer::Different(vec![f(true, "a")]), vec![f(false, "b")]), Answer::Different(vec![f(true, "a"), f(false, "b")]));
+        // the cause of a cell that differs stays in front of it
+        assert_eq!(with(Answer::Different(vec![f(false, "cause"), f(true, "cell")]), vec![f(true, "a"), f(false, "b")]), Answer::Different(vec![f(true, "a"), f(false, "cause"), f(true, "cell"), f(false, "b")]));
     }
 }

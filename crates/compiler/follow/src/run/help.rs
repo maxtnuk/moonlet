@@ -1,6 +1,7 @@
 //! What is said of a run, put into an order: what is known for sure and what comes first in the logs, each once, with how to repair it.
 
 use crate::Finding;
+use crate::compute::Proof;
 use crate::replay::Open;
 use crate::run::Run;
 use crate::run::end::NAMED;
@@ -77,6 +78,17 @@ fn folded(found: Vec<Finding>) -> Vec<Finding> {
 }
 
 impl Run<'_> {
+    /// What is sure comes first, and all of it as it was found. If that is only that a cell of a result differs, the first line that is not
+    /// understood, or not in the plan, says more: what comes before it is known to be right.
+    pub(super) fn put_causes_first(&mut self, least: Proof) {
+        self.found.sort_by_key(|f| f.0 < least);
+        let sure = self.found.first().is_some_and(|f| f.0 >= least);
+        let cause = self.found.iter().position(|(_, f)| self.causes.contains(&(f.place.clone(), f.text.clone())));
+        if let Some(k) = cause.filter(|_| sure && self.only_cells) {
+            self.found[..=k].rotate_right(1);
+        }
+    }
+
     /// How to repair what this says.
     pub(super) fn repair(&mut self, text: &str, help: &str) {
         self.found.iter_mut().filter(|(_, f)| f.text == text).for_each(|(_, f)| f.help = Some(help.into()));

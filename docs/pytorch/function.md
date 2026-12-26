@@ -24,8 +24,8 @@ def layer[tok, hidden, h](x: {tok, hidden}, up: {h, hidden}, rate: {h}, down: {h
 $ cp -r examples/decayed-sum my-sum && cd my-sum
 $ python check_layer.py logs/no-reduce
 different
-  rank 0 1, layer.py:30: the result is layer.p, before the ranks added up their parts
-  rank 0 1: never does nvswitch:ar1: all_reduce of layer.p
+  rank 0 1, layer.py:17: layer.p is only this rank's part of a sum, and layer.py:30 uses it before an all_reduce adds up the parts. The run never does that one, nvswitch:ar1 in the plan
+  help: add up what layer.py:17 makes with an all_reduce over the ranks [0, 1], before layer.py:30 uses it
 $ python check_layer.py logs/right
 matches, if the inputs have the cells that the plan says, and decayed_sum is what decayed computes
   note: the run does not say which cells of down, rate, up each rank has, and they are taken for those of the plan. inputs= compares them
