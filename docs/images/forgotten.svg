@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 380" width="840" height="380" role="img" aria-labelledby="title text">
+  <!-- The words in class "m" are those of: examples/pytorch-bugs/bias/layer.py examples/pytorch-bugs/bias/plan.py README.md -->
+  <title id="title">A PyTorch function that forgets an all_reduce, and the plan that has it</title>
+  <desc id="text">Line 19 of layer.py makes a product, and line 20 adds a bias. The plan has an all_reduce between the two, and nothing in the program does it. The answer of plan.follow names both lines.</desc>
+  <style>
+    text { font: 14px system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', Helvetica, Arial, sans-serif; fill: #1f2937 }
+    .m { font: 13.5px ui-monospace, SFMono-Regular, Menlo, Consolas, 'Roboto Mono', 'DejaVu Sans Mono', monospace; white-space: pre }
+    .a { font-size: 13px } .s, .n { font-size: 12px } .n { fill: #ffffff }
+    .b { font-weight: 700 } .d { fill: #566171 } .w { fill: #ffffff } .o { fill: #1a1a1a } .x { fill: #b4560a } .mid { text-anchor: middle }
+  </style>
+  <defs><pattern id="part" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#ffffff"/><rect width="4.5" height="8" fill="#1f6fd0"/></pattern></defs>
+
+  <!-- the program -->
+  <rect x="8" y="8" width="348" height="224" rx="10" fill="#ffffff" stroke="#c3cad3"/>
+  <text x="24" y="34" class="b">Your PyTorch code</text>
+  <text x="24" y="54" class="d">runs on two ranks, without an error</text>
+  <text y="92" class="m"><tspan x="26" class="d s">18</tspan> <tspan x="60">def forgotten(x, W, b):</tspan></text>
+  <rect x="20" y="108.5" width="26" height="18" rx="9" fill="#1f2937"/>
+  <text y="122" class="m"><tspan x="26" class="b n">19</tspan> <tspan x="92">y = x @ W</tspan></text>
+  <rect x="20" y="182.5" width="26" height="18" rx="9" fill="#1f2937"/>
+  <text y="196" class="m"><tspan x="26" class="b n">20</tspan> <tspan x="92">return y + b</tspan></text>
+  <rect x="88" y="138" width="252" height="34" rx="6" fill="#fdf1e8" stroke="#b4560a" stroke-dasharray="5 4"/>
+  <text x="214" y="160" class="mid x b">no all_reduce here</text>
+
+  <!-- the plan, as plan.show draws it -->
+  <rect x="372" y="8" width="460" height="224" rx="10" fill="#ffffff" stroke="#c3cad3"/>
+  <text x="388" y="34" class="b">The plan</text>
+  <text x="388" y="54" class="d">what both chips should do</text>
+  <path d="M452 76 V152" stroke="#dfe3e8"/>
+  <path d="M574 76 V152" stroke="#dfe3e8"/>
+  <path d="M696 76 V152" stroke="#dfe3e8"/>
+  <path d="M818 76 V152" stroke="#dfe3e8"/>
+  <text x="388" y="97" class="d">chip</text>
+  <text x="388" y="137" class="d">nvlink</text>
+  <rect x="452" y="80" width="121" height="26" rx="4" fill="#1f6fd0"/>
+  <text x="486" y="97.5" class="m w">matmul</text>
+  <rect x="456" y="84" width="26" height="18" rx="9" fill="#1f2937"/>
+  <text x="469" y="97.5" class="mid b n">19</text>
+  <rect x="696" y="80" width="121" height="26" rx="4" fill="#1f6fd0"/>
+  <text x="730" y="97.5" class="m w">add</text>
+  <rect x="700" y="84" width="26" height="18" rx="9" fill="#1f2937"/>
+  <text x="713" y="97.5" class="mid b n">20</text>
+  <rect x="574" y="120" width="121" height="26" rx="4" fill="#f27430"/>
+  <text x="635" y="137.5" class="m o mid">all_reduce</text>
+  <rect x="570" y="116" width="129" height="34" rx="7" fill="none" stroke="#b4560a" stroke-width="1.6" stroke-dasharray="5 4"/>
+  <rect x="478" y="166" width="24" height="34" rx="1" fill="#ffffff" stroke="#566171"/>
+  <rect x="472" y="171" width="24" height="34" rx="1" fill="url(#part)" stroke="#566171"/>
+  <text x="512" y="192" class="b mid">+</text>
+  <rect x="530" y="166" width="24" height="34" rx="1" fill="url(#part)" stroke="#566171"/>
+  <rect x="524" y="171" width="24" height="34" rx="1" fill="#ffffff" stroke="#566171"/>
+  <text x="513" y="222" class="m mid">dot.p</text>
+  <path d="M582 187 H682" stroke="#f27430" stroke-width="2"/>
+  <path d="M688 187 l-8 -5 v10 z" fill="#f27430"/>
+  <rect x="744" y="169" width="24" height="34" rx="1" fill="#f27430" stroke="#566171"/>
+  <text x="757" y="222" class="m mid">dot</text>
+
+  <!-- the answer of plan.follow -->
+  <rect x="8" y="248" width="824" height="124" rx="10" fill="#ffffff" stroke="#b4560a" stroke-width="1.6"/>
+  <text x="24" y="274" class="m b x">different</text>
+  <text x="110" y="274" class="d">is the answer of plan.follow</text>
+  <text x="24" y="298" class="m a">rank 0 1, <tspan class="b x">layer.py:19</tspan>: dot.p is only this rank's part of a sum, and <tspan class="b x">layer.py:20</tspan> uses it</text>
+  <text x="24" y="316" class="m a">before an all_reduce adds up the parts.</text>
+  <text x="24" y="342" class="m a">help: add up what <tspan class="b x">layer.py:19</tspan> makes with an all_reduce over the ranks [0, 1], before</text>
+  <text x="24" y="360" class="m a"><tspan class="b x">layer.py:20</tspan> uses it</text>
+</svg>

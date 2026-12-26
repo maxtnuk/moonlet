@@ -267,19 +267,42 @@ fn not_there(svg: &str, sources: &str) -> Vec<String> {
     quoted(svg).into_iter().filter(|q| !lines.iter().any(|l| terms(q).iter().all(|w| l.iter().any(|t| t == w || t.strip_prefix(w).is_some_and(|rest| rest.starts_with('/')))))).collect()
 }
 
-/// A picture says in its first comment which files its quotes are from. Of a placement, this is also the plan for the topology before it.
+/// Two pictures for a light and a dark page may differ in nothing else.
+fn without_colours(svg: &str) -> String {
+    let mut parts = svg.split('#');
+    let first = parts.next().unwrap().to_string();
+    parts.fold(first, |all, p| all + "#" + p.get(..6).filter(|c| c.bytes().all(|b| b.is_ascii_hexdigit())).map_or(p, |_| &p[6..]))
+}
+
+/// A picture says in its first comment which files its quotes are from. Of a placement, this is also the plan for the topology before it, and
+/// of a `plan.py` the plan that it makes. The lines of a Python file have their numbers.
 #[test]
 fn pictures_show_what_the_plans_say() {
     let (root, mut wrong) = (root(), vec![]);
     let pages: String = files(&root.join("docs"), &[".md"]).iter().map(|p| read(p)).collect();
+    let readme = read(&root.join("README.md"));
     let pictures = files(&root.join("docs/images"), &[".svg"]);
     assert!(!pictures.is_empty());
-    for picture in pictures {
+    let package = has_package();
+    'pictures: for picture in pictures {
         let (svg, name) = (read(&picture), picture.file_name().unwrap().to_str().unwrap().to_string());
         let from = svg.split_once("are those of: ").and_then(|(_, s)| s.split_once(" -->")).unwrap_or_else(|| panic!("{name} does not say where its words are from")).0;
         let (mut sources, mut topology) = (String::new(), None);
         for file in from.split(' ').map(|f| root.join(f)) {
-            sources += &read(&file);
+            let text = read(&file);
+            sources += &text;
+            if file.extension().is_some_and(|e| e == "py") {
+                sources.extend(text.lines().enumerate().map(|(k, l)| format!("{} {l}\n", k + 1)));
+            }
+            if file.ends_with("plan.py") {
+                if !package {
+                    eprintln!("{name} not compared, python has no moonlet");
+                    continue 'pictures;
+                }
+                let (code, plan, error) = common::output(Command::new("python").args(["-B", "-c", "from plan import plan; print(plan.text)"]).current_dir(file.parent().unwrap()));
+                assert_eq!(code, 0, "{error}");
+                sources += &plan;
+            }
             let name = |end: &str| file.file_name().unwrap().to_str().unwrap().strip_suffix(end).map(String::from);
             topology = name(".topo.moonlet").or(topology);
             if let Some(placement) = name(".place.moonlet") {
@@ -291,7 +314,10 @@ fn pictures_show_what_the_plans_say() {
         }
         assert!(quoted(&svg).len() > 2, "{name} quotes nothing");
         wrong.extend(not_there(&svg, &sources).into_iter().map(|q| format!("{name}: not in {from}: {q}")));
-        if !pages.contains(&format!("images/{name})")) {
+        if let Some(light) = name.strip_suffix("-dark.svg") {
+            assert_eq!(without_colours(&svg), without_colours(&read(&root.join(format!("docs/images/{light}.svg")))), "{name} is another picture than {light}.svg");
+        }
+        if !pages.contains(&format!("images/{name})")) && !readme.contains(&format!("images/{name}\"")) {
             wrong.push(format!("{name}: on no page"));
         }
     }

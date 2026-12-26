@@ -15,5 +15,10 @@ def fixed(x, W, b):
     return y + b
 
 
+def forgotten(x, W, b):
+    y = x @ W  # layer.py:19
+    return y + b
+
+
 def piece(rank, x, W, b):
     return {"x": x.chunk(2, dim=1)[rank], "W": W.chunk(2, dim=0)[rank], "b": b}
