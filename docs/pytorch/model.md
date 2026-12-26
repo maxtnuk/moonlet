@@ -28,7 +28,7 @@ def mlp[tok, hidden, ffn](
 
 - **Weights are inputs,** like `x`. `nn.Linear` keeps its weight as {out, in}, so `gate` is `{ffn, hidden}`.
 - **A bias** is an input of its own: `dot(x, w, over=hidden) + b`. A program that divides `hidden` has to add it after the `all_reduce`, or [it counts twice](../examples/bias-twice.md). If one rank adds it before, for all of them, that is right too, but the answer is `looks equal`.
-- **`F.relu(x)`** is `maximum(x, 0)`.
+- **`F.relu(x)`** is `maximum(x, 0)`, with `maximum` from `moonlet.ops`. A plan calls it `clamp_min`.
 - **`dot(x, gate, over=hidden)`** multiplies and sums over `hidden`: a matrix product. `*` works on each number.
 - **The sizes** in `build` are those of the whole layer, not of the piece on one rank.
 - **Copy the numbers of your code,** such as the `eps` of a norm: `rmsnorm(x, over=hidden, eps=1e-6) * w`, where `w: {hidden}` is its weight. Without `eps`, it is 1e-5.

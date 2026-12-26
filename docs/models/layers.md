@@ -27,11 +27,11 @@ def net[tok, hidden, ffn, layer](x: {tok, hidden}, p: Net[hidden, ffn, layer]) -
 model = build(net, {"tok": 8, "hidden": 4, "ffn": 16, "layer": 3})
 ```
 
-`Stack[layer, Mlp[…]]` is one `Mlp` for each `layer`. The body of the loop has to be one call, with what goes from layer to layer first. `p.layers[:4]` are the first four layers.
+`Params` and `Stack` are from `moonlet.weights`. `Stack[layer, Mlp[…]]` is one `Mlp` for each `layer`. The body of the loop has to be one call, with what goes from layer to layer first. `p.layers[:4]` are the first four layers.
 
 ## Helper functions
 
-Functions call each other as usual, also from other files. These three take values with different axes:
+Functions call each other as usual, also from other files. These three take different axes:
 
 ```python
 # for each number, whatever the axes are
@@ -78,7 +78,7 @@ A weight of the type `… | None` is only in the model if the model reads it. In
 
 ## The text of it
 
-The loop stays a loop:
+The loop stays:
 
 ```console
 $ python crates/frontend/python/examples/layers.py

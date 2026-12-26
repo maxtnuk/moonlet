@@ -23,7 +23,7 @@ Start the program as always. Each rank writes one file, `rank0.log` and so on:
 torchrun --nproc-per-node 2 distributed.py logs/right
 ```
 
-Then compare the folder with the plan: `plan.follow("logs/right")`. [Check a PyTorch layer, step by step](../pytorch.md) shows how the plan is made. Without a plan, `show("logs/right", "run.html")` [draws the run](page.md).
+This starts in [`examples/llama-mlp`](../../examples/llama-mlp). Then compare the logs with the plan: `plan.follow("logs/right", inputs="inputs")`. `inputs` has the [undivided weights](weights.md#saving-the-whole-weights) and `x`: without them, a right run is only `matches if`. [Check a PyTorch layer, step by step](../pytorch.md) shows how the plan is made. Without a plan, `show("logs/right", "run.html")` [draws the run](page.md).
 
 ## Compare at the end of the program
 

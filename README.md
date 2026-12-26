@@ -67,7 +67,7 @@ def forgotten(x, W, b):
     return y + b
 ```
 
-[`record.py`](examples/pytorch-bugs/record.py) runs it with `torchrun`, also on CPUs, and [writes a log](docs/pytorch/record.md). [`plan.py`](examples/pytorch-bugs/bias/plan.py) compares the log with the plan, by `plan.follow`. The logs are in this repository, so you can try it without PyTorch, in the same folder `my-bias`:
+[`record.py`](examples/pytorch-bugs/record.py) runs it with `torchrun`, also on CPUs, from the folder above `bias`, and [writes a log](docs/pytorch/record.md). [`plan.py`](examples/pytorch-bugs/bias/plan.py) compares the log with the plan, by `plan.follow`. The logs are in this repository, so you can try it without PyTorch, in the same folder `my-bias`:
 
 ```console
 $ python plan.py logs/forgotten
