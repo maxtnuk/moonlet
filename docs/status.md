@@ -1,6 +1,6 @@
 # Status and limits
 
-This is an early version. The format of the files may change in any release, and these things do not work yet:
+Moonlet is experimental and under active development. The Python names and the format of the files can change in any release, and these things do not work yet:
 
 | You want to | Now |
 |---|---|
