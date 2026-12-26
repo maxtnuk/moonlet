@@ -80,3 +80,27 @@ def test_refused(written, monkeypatch, lines, says):
 def test_allowed(written, lines):
     _, m = written("static", HEAD + lines)
     assert "silu(x)" in build(m.f, {"tok": 2}).text
+
+
+FIRST = "from moonlet.model import build; from moonlet.placement import Placement, compile; from moonlet.topology import Topology"
+
+
+@pytest.mark.parametrize(
+    ("name", "says"),
+    [
+        ("Placement", f"Placement is not in moonlet itself, but in moonlet.placement\n  help: write {FIRST}"),
+        ("softmax", "softmax is not in moonlet itself, but in moonlet.ops\n  help: from moonlet.ops import softmax"),
+        ("nothing", "cannot import name 'nothing' from 'moonlet'"),
+        # what a module only imports itself
+        ("ast", "cannot import name 'ast' from 'moonlet'"),
+    ],
+)
+def test_a_name_that_a_module_has(name, says):
+    with pytest.raises(ImportError) as e:
+        exec(f"from moonlet import {name}", {})
+    assert str(e.value).startswith(says)
+    assert not hasattr(moonlet, name)
+
+
+def test_the_first_imports_can_be_pasted():
+    exec(FIRST, {})

@@ -1,0 +1,4 @@
+broken.py:8:16: this sum is the one of Python, which does not take over
+  | return dot(sum(x, over=tok), w, over=hidden)
+  |            ^^^^^^^^^^^^^^^^
+  help: from moonlet.ops import sum

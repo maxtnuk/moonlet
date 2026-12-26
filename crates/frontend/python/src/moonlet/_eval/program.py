@@ -39,7 +39,10 @@ class Program(Part):
                 self.b.problems.append(Problem(f"{name} has no axis {n}", d.file.place(d.node), near(n, d.axes)))
             elif n not in used:
                 self.b.report(
-                    d.file, d.axes[n], f"{n} is in no input of {name}, so it can get no size", "it has the size of what it is made of"
+                    d.file,
+                    d.axes[n],
+                    f"{n} is in no input of {name}, so it can get no size",
+                    f"leave {n} out of the sizes in build. It has the size of what it is made of",
                 )
             elif not number(size.max if isinstance(size, UpTo) else size):
                 help = () if isinstance(size, (int, UpTo)) else ("if it differs from run to run, write UpTo(<the largest size>)",)
