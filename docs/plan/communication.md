@@ -1,6 +1,6 @@
 # Kinds of communication
 
-What the devices have before and after a line that communicates, each with a small plan to play with:
+What the devices have before and after a line that communicates, with small plans to play with:
 
 | Instruction | Before | After | In a compiled plan because of |
 |---|---|---|---|
@@ -59,28 +59,17 @@ The reason is `"board": "tok"`: the result has the axis `tok`, and a result is m
 
 ## all_to_all: divide along another axis
 
-Each device cuts its rows into one part for each device. In this plan the first `softmax` needs all of `h`, and the second one all of `tok`:
+Each device cuts its piece into one part for each device, and gives every other device a different one. Before, a chip has half of the tokens, `tok:8/chip`, and after it half of the columns, `h:4/chip`, for all tokens. The reason is a line in the placement:
 
 ```python
     plan = compile(Placement(model, chips, {"chip": "tok", "a -> chip": "h"}))
 ```
 
-```console
-$ cp crates/frontend/python/examples/again.py .
-$ python -c '
-> from again import Placement, chips, compile, model
-> compile(Placement(model, chips, {"chip": "tok", "a -> chip": "h"})).show("all-to-all.html")'
-```
+[Divide along another axis from here on](../placements/again.md) has this plan to play with, and says when the compiler writes an `all_gather` for such a line.
 
-<!-- page: all-to-all.html at step 2 -->
+In that plan, a chip receives 32 bytes. With an [`all_gather`](#all_gather-put-the-pieces-together) it would receive 64, and use only half. The more devices, the more it saves: of a value of S bytes on k devices, each receives S·(k−1)/k² bytes, and with an `all_gather` S·(k−1)/k.
 
-- **step 1**: `chip:e1` makes `a`, on each chip for half of the tokens, `tok:8/chip`.
-- **step 2**: `nvswitch:aa1` gives each chip half of the columns, `h:4/chip`, for all tokens. A chip receives 32 bytes.
-- **step 3**: `chip:e2` goes along `tok`, of which it has all now.
-
-With an [`all_gather`](#all_gather-put-the-pieces-together), a chip would receive 64 bytes, and use only half. The more devices, the more it saves: of a value of S bytes on k devices, each receives S·(k−1)/k² bytes, and with an `all_gather` S·(k−1)/k.
-
-The reason is the line `"a -> chip": "h"`. The compiler writes an `all_gather` for it if something reads all of `a`, if the model returns `a`, or if pieces of the same axis have to come together over several levels. Then a warning at the line says why, and how many bytes a device receives. Without such a line it [gathers](../placements/gathering.md), and says which line would send less, if it knows one.
+Without such a line, the compiler [gathers](../placements/gathering.md), and says which line would send less, if it knows one.
 
 ## send: copy a value to another node
 

@@ -1,31 +1,10 @@
 # When a step needs the whole axis
 
-`softmax` needs all of the axis that it goes along. If it is divided, the compiler gathers it. [`plan.gathers`](../placements.md#if-the-compiler-gathers-something) says so, with the bytes:
+If a step needs all of an axis that is divided, the compiler gathers it, and says so in `plan.gathers`. [Write a placement](../placements.md#if-the-compiler-gathers-something) has an example with a `softmax`, and a picture. This page has the rule, and what you can do about it.
 
-```python
-def scores[tok, hidden](x: {tok, hidden}) -> {tok, hidden}:
-    return x + softmax(x, over=hidden)
-```
+## If a piece would do
 
-```console,wrap
-$ cp crates/frontend/python/examples/{small_mlp,scores}.py .
-$ python -c '
-> from scores import Placement, chips, compile, model
-> plan = compile(Placement(model, chips, {"chip": "hidden"}))
-> print(*plan.gathers)
-> plan.show("gathered.html")'
-scores.py:11:16: note: scores: 'softmax = softmax over hidden (x)' cannot read the pieces of x, so hidden is gathered over chip. Each chip receives 96 bytes and holds 192
-  | return x + softmax(x, over=hidden)
-  |            ^^^^^^^^^^^^^^^^^^^^^^^
-  help: to write it in the placement: "x ->": "whole"
-```
-
-<!-- page: gathered.html at step 1 -->
-
-- **step 1**: `nvswitch:ag1` gathers `x`. Each chip keeps its own piece of it too.
-- **step 3**: `chip:e2` adds, and reads only a piece of `softmax`, because the other operand `x` is divided.
-
-If all that read the value take the same piece of it already, there is a second line that [sends less](../plan/communication.md#all_to_all-divide-along-another-axis), and nothing else in the plan changes. For `x + y` with `chip: x.tok, y.h`:
+If all that read the value take the same piece of it already, the note has a second help, which [sends less](../plan/communication.md#all_to_all-divide-along-another-axis), and nothing else in the plan changes. For `x + y` with `chip: x.tok, y.h`:
 
 ```text
   help: to write it in the placement: y → whole
@@ -34,9 +13,11 @@ If all that read the value take the same piece of it already, there is a second 
 
 It is only said, and not done, because the whole program can take longer with another line than without it.
 
-In the table of `moonlet show`, this is `gives 96, holds 192`: the bytes that a chip has before the line and after it.
+The bytes in a note, `receives 96 bytes and holds 192`, are `gives 96, holds 192` in the table of `moonlet show`: what a chip has before the line, and after it.
 
-The rule is: gather one operand if that is enough, and as little as makes the instruction possible, counted in the bytes that a device then has of it. Time is not estimated. So
+## The rule
+
+Gather one operand if that is enough, and as little as makes the instruction possible, counted in the bytes that a device then has of it. Time is not estimated. So
 
 - an axis that has to be whole is gathered, and the others stay divided. This also holds for an axis that `cut` or `join` goes along;
 - of two operands that do not fit each other, the smaller one is gathered, and the right one if they have the same size. In attention that is divided by tokens, these are `k` and `v`, while `q` and the scores stay divided;
