@@ -113,7 +113,7 @@ impl<'a> Rounds<'a> {
         }
         for k in 0..self.lines.len() {
             let l = &self.lines[k];
-            // the loop begins with the first ones, and only its first round reads them
+            // the first operands of a loop are what it begins with, and only its first round reads them
             let skipped = l.rounds.as_ref().map_or(0, |r| r.carries);
             let mut reads: Vec<usize> = l.placed.instr.reads().into_iter().skip(skipped).filter_map(|v| self.find(&l.around, v)).collect();
             if l.rounds.is_some() {

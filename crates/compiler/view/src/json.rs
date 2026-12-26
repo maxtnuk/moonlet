@@ -18,7 +18,7 @@ pub struct Plan<'a> {
     pub levels: Vec<Level<'a>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub pairs: Vec<Pairs>,
-    /// It has no link of its own.
+    /// What all devices are together, such as `node`. It has no link of its own.
     pub top: Option<String>,
     /// If the page is about a file with named programs, and this is one of them.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -27,7 +27,7 @@ pub struct Plan<'a> {
     pub digits: BTreeMap<String, (usize, usize)>,
     /// The axis that is computed piece by piece.
     pub along: Option<String>,
-    /// Values.
+    /// Places in `values`.
     pub returns: Vec<usize>,
     /// Who has what. The values of all layers are divided in the same few ways, and each way can have a thousand pieces, so it is there once.
     pub shares: Vec<Vec<Has>>,
@@ -107,7 +107,7 @@ pub struct Found {
 pub struct Level<'a> {
     pub name: &'a str,
     pub count: usize,
-    /// `None` if the topology has no level that joins them.
+    /// What joins the devices of this level, such as `nvswitch`. `None` if the topology has no level that does.
     pub link: Option<&'a str>,
     /// In GB/s, as it is written in the topology.
     pub bw: Option<String>,
@@ -132,13 +132,13 @@ pub struct Value {
     pub later: Option<String>,
     #[serde(rename = "type")]
     pub ty: String,
-    /// Of all of it. `None` if a size is not known.
+    /// Of the whole value. `None` if a size is not known.
     pub bytes: Option<u64>,
     pub axes: Vec<Axis>,
-    /// If it is not in the default one.
+    /// The memory that it is in, if that is not the default one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub memory: Option<String>,
-    /// Of a partial sum.
+    /// The digits over which it is a partial sum.
     pub over: Vec<String>,
     /// A place in `shares`.
     pub has: usize,
@@ -164,7 +164,7 @@ pub struct Axis {
     pub window: Option<(String, usize, usize)>,
 }
 
-/// Devices that have the same are together.
+/// What some devices have of a value. Those that have the same are together.
 #[derive(Serialize)]
 pub struct Has {
     pub devices: Devices,
@@ -190,7 +190,7 @@ pub struct Line<'a> {
     pub text: String,
     pub op: &'a str,
     pub does: Does,
-    /// Of communication.
+    /// The level over which the line communicates.
     pub level: Option<&'a str>,
     pub order: Option<String>,
     /// How the line cuts the values whose axes it writes.
@@ -200,14 +200,14 @@ pub struct Line<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub within: Option<usize>,
     pub piece: Option<usize>,
-    /// Lines.
+    /// Places in `lines`.
     pub after: Vec<usize>,
     pub devices: Devices,
     /// How many devices do it together.
     pub group: usize,
     pub bytes: u64,
     pub muls: Option<u64>,
-    /// Values.
+    /// Places in `values`, and so are those in `makes`.
     pub reads: Vec<usize>,
     pub makes: Vec<usize>,
     pub why: Option<&'a str>,
@@ -244,13 +244,13 @@ pub struct Clock<'a> {
     /// What comes after "the speeds". `None` if only the order is known.
     pub speeds: Option<&'a str>,
     pub overlap: bool,
-    /// Of the communication, from 0 to 1.
+    /// How much of the communication is hidden behind computing, from 0 to 1.
     pub hidden: Option<f64>,
     /// Only for the estimate with overlap.
     pub exposed: Option<Vec<Exposed>>,
     /// For every line that is no loop: begin, end, and the devices with these times.
     pub spans: Vec<Vec<(f64, f64, Devices)>>,
-    /// If values are in several memories.
+    /// What is in the memories, if there are several.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub filled: Option<Fillings>,
     /// For every device a number, from 0 on in the order of the first device that has it. Those with the same one do the same at the same times, and
@@ -261,7 +261,7 @@ pub struct Clock<'a> {
 
 #[derive(Serialize)]
 pub struct Exposed {
-    /// A line.
+    /// A place in `lines`.
     pub line: usize,
     pub seconds: f64,
     pub why: String,

@@ -175,7 +175,7 @@ impl<'a> Data<'a> {
         all
     }
 
-    /// The other end of a `move`.
+    /// The line that a `move` is in the program that sends the value.
     fn sends<'b>(&'b self, s: &'b Sent, all: &Rounds<'b>) -> Line<'b> {
         let at = s.line.at().to_string();
         Line {
@@ -400,7 +400,7 @@ fn kinds(levels: &Levels, memories: &[Memory], clock: &Clock) -> Vec<usize> {
     kinds
 }
 
-/// What is in the memories is only known for this order, so a load takes a step here too: it can be the line with the most.
+/// What is in the memories is only known for this order. A load takes a step here too, because the memories can be fullest while it runs.
 fn one_by_one<'a>(facts: &[Fact], memories: &Memories) -> Clock<'a> {
     let spans = facts.iter().zip(&memories.steps).map(|(f, s)| {
         let mut devices = f.devices.clone();

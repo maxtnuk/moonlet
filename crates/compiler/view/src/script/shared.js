@@ -14,7 +14,7 @@ function el(name, given = {}, ...inside) {
   return e;
 }
 
-/** Which one device `d` has in these rounds, and how many there are: `[1, 4]`. */
+/** Which piece device `d` has by the level or loop `name` in these rounds, and how many there are: `[1, 4]`. */
 function digit(D, name, rounds, d = 0) {
   if (D.digits[name]) { const [step, count] = D.digits[name]; return [Math.floor(d / step) % count, count]; }
   const [at, n] = rounds.find(([at]) => D.lines[at].loop.name === name);
@@ -87,8 +87,8 @@ function look(a, b) {
   T.from = Math.min(Math.max(0, a), 1 - w);
   T.to = T.from + w;
 }
-/** By a part of what is drawn. That moves along, so that the moment stays where it is on the screen as long as there is
- * more of the time on that side. */
+/** Moves the moment by a part of the time that is drawn. The drawn part moves along, so that the moment stays where it is on the screen as long as
+ * there is more of the time on that side. */
 function glide(by) {
   const w = T.to - T.from, d = by * w, now = Math.min(T.to, Math.max(T.from, T.now / whole()));
   T.now = Math.min(1, Math.max(0, now + d)) * whole();

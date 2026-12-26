@@ -49,7 +49,7 @@ use moonlet::System;
 use moonlet_cost::{facts, CostModel, Fact};
 use std::collections::{BTreeSet, HashMap};
 
-/// With so many, and times, a browser takes six seconds to open the page.
+/// The most lines of a page: with so many, and times, a browser takes six seconds to open it.
 const MOST: usize = 25_000;
 
 /// In columns: wider texts for [`Page::why`] do not fit.

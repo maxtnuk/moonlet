@@ -6,7 +6,7 @@ D.lines.forEach((l, i) => new Set(l.reads).forEach(k => READ[k].push(i)));
 const RETURNED = new Set(D.returns);
 /** What a loop loads is gone after the round, like all that is made there. With several memories, it is seen where each value is and when, also a loaded one. */
 const loaded = k => !D.memories && D.lines[MADE.get(k)]?.does === 'load' && !D.values[k].rounds.length;
-/** Each with its loop: `[[line, round], …]`. */
+/** For each value, the loops and the rounds that yield it: `[[line, round], …]`. */
 const YIELDED = D.values.map(() => []);
 D.lines.forEach((l, i) => l.loop?.yields.forEach((all, n) => all.forEach(k => YIELDED[k].push([i, n]))));
 
@@ -145,7 +145,7 @@ function filled(r, k) {
   return { over: c => r.ends.get(MADE.get(k)).filter(b => b > 0 && b <= c).length, count: l.loop.count, side: side < 0 ? null : side };
 }
 
-/** From 0 to 1. */
+/** How much of the time from `a` to `b` is over, from 0 to 1. */
 const far = ([a, b]) => b > a ? Math.min(1, Math.max(0, (T.now - a) / (b - a))) : 1;
 
 function current(r) {
@@ -160,7 +160,7 @@ function formula(l) {
   return `${names(l.reads)} → ${names(l.makes)}`;
 }
 
-/** Draws those of a card, or of one memory. */
+/** Draws the values of a card, or of one memory. */
 function values(card, active) {
   const { r } = card, [d] = card.devices;
   card.svg.replaceChildren();

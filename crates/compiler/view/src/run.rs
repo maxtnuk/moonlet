@@ -156,7 +156,7 @@ fn is_load(s: &Step) -> bool {
 /// `aten::mm` → `mm`
 fn op(s: &Step) -> &str {
     match &s.shared {
-        // only this one has a sign and words of its own on the page
+        // the page has a sign and words for a sum, which would be wrong for a maximum
         Some(shared) => if shared.name == "all_reduce sum" { "all_reduce" } else { &shared.name },
         None if s.what.is_empty() => "not in the log",
         None => s.what.rsplit("::").next().unwrap_or(&s.what),
@@ -394,7 +394,7 @@ impl<'a> Drawn<'a> {
         })
     }
 
-    /// The values that are the result `j` of a line: one if the ranks have cells of the same.
+    /// The values that are the result `j` of a line: one if the ranks have cells of the same value.
     fn one(&mut self, l: &Together, j: usize, name: &str, view: Option<(String, String)>) -> Vec<usize> {
         let mut kinds: Vec<(Kind, Vec<At>)> = vec![];
         for at in &l.steps {

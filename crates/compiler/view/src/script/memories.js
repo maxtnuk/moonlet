@@ -2,11 +2,11 @@
 // device if not. A `copy` goes from box to box. All bytes are counted already.
 
 const MEMORIES = D.memories ?? [];
-/** Also other lines can have values in two memories. The logs of a run have a `copy` too, which is none of these. */
+/** Whether a line copies from one memory to another. The logs of a run have a `copy` too, which is none of these. */
 const copied = i => D.memories !== undefined && D.lines[i].op === 'copy';
 /** What is in the memory with number `m` that device `d` uses, by this clock. */
 const fillingOf = (c, m, d) => c.filled.each[c.filled.of[m][Math.floor(d / MEMORIES[m].devices)]];
-/** The place in `at`. After the end, the last one goes on. */
+/** Which entry of `f.at` time `t` belongs to. After the end, that is the last one. */
 const partAt = (f, t) => Math.max(0, f.at.findLastIndex(a => a <= t + 1e-9 * (f.at.at(-1) - f.at[0])));
 const mostOf = f => f.bytes.reduce((a, b) => Math.max(a, b), 0);
 

@@ -1,4 +1,4 @@
-/* Also the legend. */
+/* The table that compares plans, and the legend. */
 #legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--soft); font-size: 12px; margin-top: 8px; }
 #legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; margin-right: 5px; }
 i.waits { background: repeating-linear-gradient(135deg, var(--wait) 0 1px, transparent 1px 4px); border: 1px solid var(--wait); }

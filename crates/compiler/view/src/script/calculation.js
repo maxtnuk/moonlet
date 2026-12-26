@@ -19,7 +19,7 @@ function multiplied(l, [a, b], gone, made) {
 
 function calculation(l, d) {
   const fill = colour(l)[0], box = el('div', { className: 'figure' });
-  // what it carries comes first, and is not put together
+  // what the loop carries comes first in `yields`, and no result is put together from it
   const pieces = l.loop && l.loop.yields.map(all => all[all.length - l.makes.length]).filter(k => k !== undefined);
   const reads = (pieces || !l.operands.length ? (pieces ?? l.reads.filter(k => !D.run || D.values[k].has.some(h => h.devices.includes(d)))).map(k => [k, []]) : l.operands).map(o => ({ v: D.values[o[0]], cells: readBy(d, o, l.rounds) }));
   const makes = (l.loop ? l.makes.slice(0, 1) : l.makes).map(k => ({ v: D.values[k], cells: D.values[k].has.find(h => h.devices.includes(d))?.cells })).filter(m => m.cells);
