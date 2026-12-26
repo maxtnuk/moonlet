@@ -11,11 +11,14 @@
 
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-6b4fa3)](LICENSE)
 [![Python 3.14 or newer](https://img.shields.io/badge/python-3.14+-6b4fa3)](docs/install.md)
-[![Status: early version](https://img.shields.io/badge/status-early_version-d9731a)](docs/status.md)
+[![Status: experimental](https://img.shields.io/badge/status-experimental-d9731a)](docs/status.md)
 
 [Getting started](docs/getting-started.md) · [Documentation](docs/README.md) · [Check PyTorch code](docs/pytorch.md) · [Examples](docs/examples.md) · [Benchmarks](docs/benchmarks.md) · [Specification](SPEC.md)
 
 </div>
+
+> [!WARNING]
+> **Moonlet is experimental and under active development.** The Python names and the format of the files can change in any release: [status and limits](docs/status.md).
 
 It is for people who write the code that divides a model themselves, with `torch.distributed`. It does not look for the best way to divide one: [other tools](docs/other-tools.md) do.
 
@@ -89,8 +92,6 @@ The first line names the mistake, on both ranks: the line that makes a part of t
 - **Code that a library divides** has been checked only in small tests: with `DTensor`, and [two layers of LitGPT](docs/examples/bias-in-litgpt.md).
 - **`gloo` and NCCL** have been tried, NCCL on two GPUs of one computer. Several computers have not.
 - **Not every operation** is [known](docs/pytorch/known.md). With another one, Moonlet computes both sides for a few small random inputs, which is no proof if they agree, or says `unclear`.
-
-This is an early version, and the Python names and the files may change: [status and limits](docs/status.md).
 
 ## Install
 
