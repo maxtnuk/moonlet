@@ -45,6 +45,7 @@
 - [Larger models](advanced/models.md)
     - [Put weights in a group](models/groups.md)
     - [Repeat a layer](models/layers.md)
+        - [Give each layer its weights](models/layer-weights.md)
     - [Keep a state from token to token](models/tokens.md)
     - [Write a convolution or a pooling](models/windows.md)
     - [Use numbers in a formula](models/numbers.md)
