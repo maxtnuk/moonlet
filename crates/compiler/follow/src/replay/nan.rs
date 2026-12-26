@@ -25,6 +25,17 @@ pub(crate) struct NoNumber {
     pub(super) cells: Vec<usize>,
     pub(super) shape: Vec<usize>,
     pub(crate) from: Rc<Start>,
+    pub(crate) masks: Vec<Mask>,
+}
+
+/// What can hide cells, and gives a NaN.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Mask {
+    pub(crate) rank: usize,
+    pub(crate) place: String,
+    /// The numbers of the tensors.
+    pub(crate) reads: Vec<usize>,
+    pub(crate) out: usize,
 }
 
 /// The line that made the first NaN.
@@ -75,6 +86,7 @@ impl NoNumber {
         all.try_fold(first, |mut a, b| {
             let b = b?;
             a.cells.retain(|k| b.cells.contains(k));
+            a.masks.retain(|m| b.masks.contains(m));
             Some(a).filter(|a| !a.cells.is_empty())
         })
     }
@@ -87,7 +99,31 @@ impl Replay<'_> {
         // it is not known if it has a NaN itself
         self.wanted(o, &nan.cells.shape)?;
         let cells: Vec<usize> = (0..nan.cells.cells.len()).filter(|k| nan.cells.cells[*k] == ONE).collect();
-        (!cells.is_empty()).then_some(NoNumber { cells, shape: nan.cells.shape, from: nan.from })
+        (!cells.is_empty()).then(|| NoNumber { cells, shape: nan.cells.shape, from: nan.from, masks: self.masks(o.node) })
+    }
+
+    /// Those of which a softmax makes a NaN.
+    fn masks(&self, node: usize) -> Vec<Mask> {
+        let nodes = self.nodes;
+        let mut found = vec![];
+        for k in crate::system::filled::needed(node, |k| nodes[k].reads()) {
+            let Node::Op { call, .. } = &nodes[k] else { continue };
+            if !call.plain().ends_with("softmax") || self.nans.get(&k).is_none_or(Option::is_none) {
+                continue;
+            }
+            for m in nodes[k].reads().into_iter().filter_map(|k| Self::mask(&nodes[k])) {
+                if !found.contains(&m) {
+                    found.push(m);
+                }
+            }
+        }
+        found
+    }
+
+    fn mask(node: &Node) -> Option<Mask> {
+        let Node::Op { rank, call, outs, which, .. } = node else { return None };
+        let hides = matches!(call.plain().trim_end_matches('_'), "masked_fill" | "where" | "add" | "sub");
+        hides.then(|| Mask { rank: *rank, place: call.place.clone(), reads: call.args.iter().flat_map(|(_, a)| a.tensors()).map(|t| t.0.id).collect(), out: outs[*which].id })
     }
 
     fn nan(&mut self, node: usize) -> Option<Nan> {
@@ -319,6 +355,46 @@ mod tests {
         word(&said("f32", 1, &system, &run)).into()
     }
 
+    /// The line of the mask is left out beside its NaN. Any other line that is no value of the plan can be another mistake, and stays.
+    #[test_case("x", &[FILL, SOFTMAX, PRODUCT] => ""; "a mask that hides too much")]
+    #[test_case("x", &["_to_copy(self=%4, dtype=?dtype) -> %7:T[3,3]&7", "mul(self=%7, other=-inf) -> %8:T[3,3]&8", "add(self=%0, other=%8, alpha=1) -> %5:T[3,3]&5", SOFTMAX, PRODUCT] => ""; "numbers that give a NaN before the softmax")]
+    #[test_case("x", &["cumsum(self=%0, dim=1, dtype=none) -> %7:T[3,3]&7", "masked_fill(self=%7, mask=%4, value=-inf) -> %5:T[3,3]&5", SOFTMAX, PRODUCT] => "cumsum, which is not understood here"; "what is hidden is not known")]
+    #[test_case("x", &["aten::cumsum(self=%0, dim=1, dtype=none) -> %7:T[3,3]&7 @ f.py:5", "masked_fill(self=%7, mask=%4, value=-inf) -> %8:T[3,3]&8", "add(self=%0, other=%8, alpha=1) -> %5:T[3,3]&5", SOFTMAX, PRODUCT] => "cumsum, which is not understood here"; "what is added is not known since another line")]
+    #[test_case("x", &["clamp(self=%0, min=none, max=-inf) -> %5:T[3,3]&5", SOFTMAX, PRODUCT] => "clamp_max of x by=-inf, which the plan does not compute"; "no mask")]
+    #[test_case("u", &["_to_copy(self=%4, dtype=?dtype) -> %7:T[3,3]&7", "mul(self=%7, other=-inf) -> %8:T[3,3]&8", "add(self=%0, other=%8, alpha=1) -> %5:T[3,3]&5", SOFTMAX, PRODUCT] => "numbers that the run makes without an input, and that the plan does not have"; "the plan hides cells of another value, and the mask is added")]
+    #[test_case("u", &[FILL, SOFTMAX, PRODUCT] => "masked_fill, which is not understood here"; "the plan hides cells of another value")]
+    #[test_case("x", &[FILL, SOFTMAX, PRODUCT, "erfinv(self=%1) -> %10:T[3,2]&10", "result %10 @ f.py:9"] => "erfinv, which is not understood here"; "another result")]
+    fn what_is_said_beside_it(hides: &str, run: &[&str]) -> String {
+        let two = run.len() > 3 && run[3].starts_with("erfinv");
+        let system = SYSTEM.replace("BY", "0").replace("  chip:e4: causal_inf x", &format!("  chip:e7: silu x[q, k] → u : {{q:3, k:3}} ELEM ^  after(chip:ld1)\n  chip:e4: causal_inf {hides}"));
+        let system = system.replace("after(chip:ld1, chip:e2, chip:e3)", if hides == "u" { "after(chip:e7, chip:e2, chip:e3)" } else { "after(chip:ld1, chip:e2, chip:e3)" });
+        let system = if two { system.replace("return y", "chip:e8: silu w[k, h] → z : {k:3, h:2} ELEM ^  after(chip:ld2)\n  return y, z") } else { system };
+        let mut run = [&INPUTS[..], run].concat();
+        run.insert(run.iter().position(|l| *l == PRODUCT).unwrap() + 1, "result %9 @ f.py:9");
+        let Answer::Different(found) = answer("f32", 1, &system, &run) else { panic!("it is different") };
+        let (nan, others): (Vec<&str>, Vec<&str>) = found.iter().map(|f| f.text.split(". The ").next().unwrap()).partition(|t| t.contains("NaN because of it"));
+        assert_eq!(nan.len(), 1, "{found:?}");
+        others.join("; ")
+    }
+
+    /// The second rank has another mask, which hides nothing and makes no NaN.
+    #[test]
+    fn the_mask_of_another_rank() {
+        let system = SYSTEM.replace("BY", "0").replace("h:2} ELEM ^", "h:6/chip} ELEM").replace("w[k, h]", "w[k, h/chip]");
+        let mask = ["input w %1:T[3,3]&1 at [0,START]", "add(self=%3, other=START, alpha=1) -> %7:int64[3,1]&7", "ge(self=%2, other=%7) -> %4:bool[3,3]&4"];
+        let run = [&[INPUTS[0], INPUTS[2], INPUTS[3]], &mask[..], &[FILL, SOFTMAX, "mm(self=%6, mat2=%1) -> %9:T[3,3]&9", "result %9 @ f.py:9"]].concat();
+        let Answer::Different(found) = answer("f32", 2, &system, &run) else { panic!("it is different") };
+        let ranks = |has: &str| found.iter().filter(|f| f.text.contains(has)).map(|f| f.ranks.clone()).collect::<Vec<_>>();
+        assert_eq!((ranks("NaN because of it"), ranks("masked_fill, which")), (vec![vec![0]], vec![vec![1]]), "{found:?}");
+    }
+
+    #[test]
+    fn a_mask_that_is_not_always_why() {
+        let mask = |out| Mask { rank: 0, place: String::new(), out, reads: vec![] };
+        let with = |all: &[usize]| of(&[0]).map(|n| NoNumber { masks: all.iter().map(|k| mask(*k)).collect(), ..n });
+        assert_eq!(NoNumber::always(vec![with(&[1, 2]), with(&[2])], 2).unwrap().masks, [mask(2)]);
+    }
+
     /// Each rank has one head. Only one of them hides too much, and the sum or the row of both has its NaN.
     #[test_case("allreduce_(tensors=[%6])", " reduce sum", "%6" => "different"; "added up")]
     #[test_case("allreduce_(tensors=[%6])", " reduce max", "%6" => "unclear"; "the largest one")]
@@ -344,7 +420,7 @@ mod tests {
 
     fn of(cells: &[usize]) -> Option<NoNumber> {
         let from = Rc::new(Start { place: String::new(), text: "", help: "" });
-        (!cells.is_empty()).then(|| NoNumber { cells: cells.to_vec(), shape: vec![4], from })
+        (!cells.is_empty()).then(|| NoNumber { cells: cells.to_vec(), shape: vec![4], from, masks: vec![] })
     }
 
     #[test_case(&[&[0, 1], &[1, 2]] => Some(vec![1]); "the cell of both")]
