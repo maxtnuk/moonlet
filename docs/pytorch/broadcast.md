@@ -55,4 +55,4 @@ If every rank reads all of `w` by itself, no `broadcast` is needed: see [A rank 
 - a `broadcast` of a part of a tensor, such as `x[:4]`;
 - `reduce`, `gather`, `scatter_object_list`, and a `scatter` of anything but the pieces of an input.
 
-The answer is then mostly `unclear`, and [says which call it is](unclear.md). Other changes that are understood are in [Exchanges and their order](exchanges.md#an-exchange-of-another-kind).
+The answer is then mostly `unclear`, and [says which call it is](unclear.md). Other changes that are understood are in [Other exchanges than in the plan](other-exchanges.md#an-exchange-of-another-kind).

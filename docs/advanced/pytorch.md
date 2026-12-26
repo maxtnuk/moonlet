@@ -7,6 +7,7 @@
 | how to divide attention, or two axes in one | [Tensor parallel attention, as PyTorch divides it](../pytorch/attention.md) |
 | how to run the check on every change | [Check every change in CI](../pytorch/ci.md) |
 | what may be sent, and in which order | [Exchanges and their order](../pytorch/exchanges.md) |
+| which other exchanges are right too | [Other exchanges than in the plan](../pytorch/other-exchanges.md) |
 | what is right if one rank reads and hands out | [Inputs that one rank reads](../pytorch/broadcast.md) |
 | what a rank may do with padding | [Pieces of several sizes](../pytorch/padding.md) |
 | how to compare around a function that the model computes in another way | [Compare around a function: `ops=`](../pytorch/function.md) |
