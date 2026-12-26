@@ -56,14 +56,16 @@ program
 - **step 3**: `ib:sd1@0` sends the result, from each chip to the one in the same place of node 1.
 - **step 4**: `chip:e1@1` begins layer 1. Node 0 has nothing left to do.
 
-`load p_layers_w@1` stands only on node 1: each node holds only the weights of its own layers. The picture calls them `w@0` and `w@1`. [How the weights of layers are called](../models/layers.md#files) is on another page.
+`load p_layers_w@1` stands only on node 1: each node holds only the weights of its own layers. The picture calls them `w@0` and `w@1`. To run it, [give each layer its weights](../models/layer-weights.md).
 
 Each node gets a block of layers. What a layer computes, and the weights that only it reads, are then only on the devices of its node: `@node:0` in the type. The rest follows from who reads what:
 
 - What is computed from the result of a layer is where that layer is. So the last node returns the value.
 - What comes before the layers is where it is read. If several nodes read it, all devices load or compute it: a table that the first and the last step use, or a value that every layer needs. If the layers need all of such a value and each chip has a piece, it is gathered once, before the layers.
 - If a layer reads something that is only on another node, that node sends it: `send`, over the link of the outermost level in which the two differ, or over [faster links](../advanced/topologies.md) that join the two. Each device sends its piece to the device with the same place in the other node.
-- This also works for layers that were written out one by one.
+- **Write the layers as a loop over the `Stack`.** If your function calls them one by one, with `p.layers[0]` and `p.layers[1]`, every node computes all of them.
+
+To divide inside of each node too, add an entry: `{"node": "layer", "chip": "ffn"}`. The chips of a node then share each of its layers, and what goes from node to node stays the same.
 
 `moonlet compile --stop-after locate` says for every value where it is and why, and what is sent. The compiler stops
 

@@ -8,6 +8,7 @@
 | give many weights one name | [Put weights in a group](../models/groups.md) |
 | repeat a layer, or choose with a setting | [Repeat a layer](../models/layers.md) |
 | begin with a Transformer that is ready | [Layers that are ready](../models/layers.md#layers-that-are-ready) |
+| run it with the weights of all layers | [Give each layer its weights](../models/layer-weights.md) |
 | keep a state from one token to the next | [Keep a state from token to token](../models/tokens.md) |
 | write a convolution, or pooling | [Write a convolution or a pooling](../models/windows.md) |
 | multiply by a number, or by the size of an axis | [Use numbers in a formula](../models/numbers.md) |

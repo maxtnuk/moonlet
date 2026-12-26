@@ -27,7 +27,7 @@ def net[tok, hidden, ffn, layer](x: {tok, hidden}, p: Net[hidden, ffn, layer]) -
 model = build(net, {"tok": 8, "hidden": 4, "ffn": 16, "layer": 3})
 ```
 
-`Params` and `Stack` are from `moonlet.weights`. `Stack[layer, Mlp[…]]` is one `Mlp` for each `layer`. The body of the loop has to be one call, with what goes from layer to layer first. `p.layers[:4]` are the first four layers.
+`Params` and `Stack` are from `moonlet.weights`. `Stack[layer, Mlp[…]]` is one `Mlp` for each `layer`. The body of the loop has to be one call, with what goes from layer to layer first. `p.layers[:4]` are the first four layers. To run it, [give each layer its weights](layer-weights.md).
 
 ## Helper functions
 
@@ -114,17 +114,6 @@ These are only in the text:
 - `mlp(x, p, ffn=wide)`: in this call, the axis `ffn` of `mlp` is `wide`. For its weights write `Mlp(ffn=wide)`. Python finds this out from the shapes.
 
 The axis can also be [that of the tokens](tokens.md).
-
-## Files
-
-`moonlet run --inputs` reads the weights of the layers from these files. Without `.npy`, these are also their names in a plan:
-
-| In the model | Files |
-|---|---|
-| `f(x : {h}, w : {layer:4, h})` | `w.npy`, with all layers |
-| `f(x : {h}, p : W over layer)`, and `W` has `w : {h}` | `p_w@0.npy` to `p_w@3.npy`, one for each layer |
-
-`w.npy` always has all layers, also if the model repeats only some. With layers in layers, the outer layer is the number after `@`: `p_w_l1@0.npy` is layer 1 inside of layer 0.
 
 ## In a plan
 
