@@ -95,6 +95,9 @@ pub(crate) struct Division {
     /// The one that counts most comes first.
     pub(crate) digits: Vec<DigitId>,
     pub(crate) pieces: usize,
+    /// Where the placement names the axis.
+    pub(crate) pos: Pos,
+    /// Where the line begins.
     pub(crate) line: Pos,
     /// Only if the pieces would not be equal without it. If the axis is bounded: the number that the padded size is a multiple of.
     pub(crate) padded: Option<usize>,
@@ -457,7 +460,7 @@ mod tests {
             |p, _| p.axes.ids().rev().for_each(|a| p.axes[a].division.iter_mut().for_each(|d| d.padded = Some(1))),
             |p, a| p.functions[FunctionId::new(1)].values[ValueId::new(0)].axes[0] = a,
             |p, a| p.functions[FunctionId::new(0)].values[ValueId::new(0)].entries = vec![(a, 0)],
-            |p, a| p.functions[FunctionId::new(0)].values[ValueId::new(0)].own = vec![(a, Division { digits: vec![], pieces: 1, line: Pos::NONE, padded: None })],
+            |p, a| p.functions[FunctionId::new(0)].values[ValueId::new(0)].own = vec![(a, Division { digits: vec![], pieces: 1, pos: Pos::NONE, line: Pos::NONE, padded: None })],
             |p, a| p.layers.as_mut().unwrap().axis = a,
             |p, _| p.layers.as_mut().unwrap().blocks[0] += 1,
         ];

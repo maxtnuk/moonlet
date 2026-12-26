@@ -17,6 +17,7 @@ from moonlet.model import Model, build
 from moonlet.ops import flatten, silu, softmax, unflatten
 from moonlet.placement import Placement, compile, rows, written
 from moonlet.topology import Topology
+from moonlet.weights import Params, Stack
 
 COMPILE = Path(__file__).parents[3] / "compiler" / "compile"
 SYSTEMS = COMPILE / "tests" / "systems"
@@ -283,6 +284,33 @@ def test_the_help_of_a_warning_names_no_axis_that_can_be_refused():
     assert w.message.startswith("tok has 2 entries for 3 chips") and w.help == ()
     (w,) = compile(Placement(build(mlp, {"tok": 1, "hidden": 4, "ffn": 16}), Topology("chip").group("node", 4, "ib"), lines)).warnings
     assert w.help == ('every chip gets a piece of hidden or ffn: "chip": "hidden"',)
+
+
+class Scale[hidden](Params):
+    w: {hidden}
+
+
+def scale[tok, hidden](x: {tok, hidden}, p: Scale[hidden]) -> {tok, hidden}:
+    return x * p.w
+
+
+def test_layers_called_by_their_numbers_are_not_divided():
+    def by_number[tok, hidden, layer](x: {tok, hidden}, p: Stack[layer, Scale[hidden]], n: int) -> {tok, hidden}:
+        for i in range(n):
+            x = scale(x, p[i])
+        return x
+
+    def in_a_loop[tok, hidden, layer](x: {tok, hidden}, p: Stack[layer, Scale[hidden]]) -> {tok, hidden}:
+        for q in p:
+            x = scale(x, q)
+        return x
+
+    chips, sizes = Topology("chip").group("node", 2, "ib"), {"tok": 8, "hidden": 4, "layer": 2}
+    (w,) = compile(Placement(build(by_number, sizes, n=2), chips, {"chip": "layer"})).warnings
+    line = sys._getframe().f_lineno - 1
+    assert w.message.startswith("the entries of layer are read one by one, by their numbers, so this changes nothing")
+    assert (w.place.file, w.place.line) == (__file__, line) and "for q in p: x = f(x, q)" in w.help[0]
+    assert compile(Placement(build(in_a_loop, sizes), chips, {"chip": "layer"})).warnings == ()
 
 
 def test_a_plan_warns_where_it_is_compiled():

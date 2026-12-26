@@ -38,7 +38,7 @@ impl Binder<'_> {
             match (&d.blocks, d.input) {
                 (Some(blocks), _) => self.plan.layers = Some(Layers { axis: d.axis, digits, blocks: blocks.clone(), line: d.line }),
                 (None, input) => {
-                    let made = Division { digits, pieces: d.pieces, line: d.line, padded: d.padded };
+                    let made = Division { digits, pieces: d.pieces, pos: d.pos, line: d.line, padded: d.padded };
                     match input {
                         Some(v) => self.plan.functions[FunctionId::FIRST].values[v].own.push((d.axis, made)),
                         None => self.plan.axes[d.axis].division = Some(made),
