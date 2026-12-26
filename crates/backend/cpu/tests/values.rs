@@ -117,7 +117,7 @@ fn differences_and_quotients() {
     assert_eq!(alone("div x[t, h], w[h]", &[x, w], "{t:2, h:2} f64").unwrap(), [0.25, f64::INFINITY, 0.75, f64::INFINITY]);
 }
 
-/// The entry itself is seen.
+/// Entry `a` sees the entries up to `pos[a]`, and that one too.
 #[test_case("causal_inf", f64::NEG_INFINITY; "with -∞")]
 #[test_case("causal_zero", 0.0; "with 0")]
 fn causal(name: &str, outside: f64) {
@@ -152,7 +152,7 @@ fn a_join_has_all_cells(old: &str, new: &str) -> String {
     refused(&DeviceProgram::parse("p0.prog", &text.replace(old, new)).unwrap()).join(", ")
 }
 
-/// Counted in the whole value. The last device has only padding, which is 0 and not 5 and 6.
+/// The numbers count in the whole value. The last device has only padding, which is 0 and not 6 and 7.
 #[test]
 fn position() {
     let lines = "  chip:e1: position axis=t → p : {t:5▹8/chip} i32\n  nvswitch:ag1: all_gather p group=chip axis=t order=[0 1 2 3] → y : {t:5▹8} i32 ^  after(chip:e1)\n  return y\n";
@@ -253,7 +253,7 @@ fn rmsnorm() {
     near(&alone("rmsnorm x[h] over=h eps=1e-5", &[x], "{h:3} f64").unwrap(), &[0.4629095539120194, 0.9258191078240388, 1.3887286617360581]);
 }
 
-/// The number of the line counts. The mean of 0, 0, 3 and 1 with their squares 9 and 1 is 2.5.
+/// The number of the line counts. The mean of the squares of 0, 0, 3 and 1 is 2.5.
 #[test_case("3.75", 2.5; "√6.25")]
 #[test_case("0", 1.5811388300841898; "√2.5")]
 #[test_case("1e-6", 1.5811391463119242; "√2.500001")]
@@ -351,7 +351,7 @@ fn rows_that_cannot_be_written(slots: [f64; 2], why: &str) {
     assert_eq!(write(&slots).unwrap_err(), why);
 }
 
-/// For every b other rows: the same number is there twice, but not for one b.
+/// Each entry of `b` writes rows of its own: a number can be there twice, but not for the same `b`.
 #[test]
 fn update_for_every_entry_of_an_axis() {
     let table = ("table", "{b:2, row:3} f64", &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0][..]);

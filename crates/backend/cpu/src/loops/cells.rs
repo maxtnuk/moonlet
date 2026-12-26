@@ -7,17 +7,17 @@ use moonlet::ops::Attr;
 use moonlet_runtime::Compute;
 
 impl Plan<2> {
-    /// For one operand.
+    /// The loops of an instruction with one operand.
     pub fn one(c: &Compute) -> Result<Plan<2>, PlanError> {
         Plan::new([Plan::read(c, 0)?, Plan::held(c, c.out)?], &[])
     }
 
-    /// Of `scale`, `offset`, `clamp_min` and `clamp_max`, with the number on the line.
+    /// The loops of `scale`, `offset`, `clamp_min` and `clamp_max`, with the number on the line.
     pub(crate) fn by(c: &Compute) -> Result<(Plan<2>, f64), PlanError> {
         Ok((Plan::one(c)?, c.op.decimal("by")?))
     }
 
-    /// Of `sum` and `sumsq`.
+    /// The loops of `sum` and `sumsq`.
     pub fn summed(c: &Compute) -> Result<Plan<2>, PlanError> {
         Plan::new([Plan::read(c, 0)?, Plan::held(c, c.out)?], std::slice::from_ref(c.op.axis("over")?))
     }
@@ -67,7 +67,7 @@ impl Plan<3> {
 }
 
 impl Plan<4> {
-    /// Of `causal_inf` and `causal_zero`.
+    /// The loops of `causal_inf` and `causal_zero`.
     pub fn three(c: &Compute) -> Result<Plan<4>, PlanError> {
         Plan::new([Plan::read(c, 0)?, Plan::read(c, 1)?, Plan::read(c, 2)?, Plan::held(c, c.out)?], &[])
     }

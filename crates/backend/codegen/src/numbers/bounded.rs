@@ -7,18 +7,18 @@ use moonlet::{Instr, Name, Size, Sizes, Type};
 use moonlet_split::DeviceProgram;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// They always have the same size, because `rename` makes one from the other.
+/// Axes that always have the same size, because `rename` makes one from the other.
 pub(super) struct Class {
     pub axes: BTreeSet<Name>,
     pub max: usize,
-    /// That they are padded for.
+    /// The numbers of pieces that the axes are padded for.
     pub parts: BTreeSet<usize>,
-    /// In the source.
+    /// What the names of the sizes in the source end with: `size_tok`.
     pub name: String,
 }
 
 impl Class {
-    /// Of all axes that have an upper bound.
+    /// The classes of all axes that have an upper bound.
     fn all(instrs: &[&Instr], renamed: &[Renamed]) -> Vec<Class> {
         let mut classes: Vec<Class> = vec![];
         for a in instrs.iter().flat_map(|i| i.outs()).flat_map(|v| &v.ty.axes) {
@@ -39,7 +39,7 @@ impl Class {
         classes
     }
 
-    /// Together with those that have an axis of it.
+    /// Adds this class, and makes it one with those that share an axis with it.
     fn join(mut self, classes: &mut Vec<Class>) {
         let (same, others): (Vec<_>, Vec<_>) = std::mem::take(classes).into_iter().partition(|c| !c.axes.is_disjoint(&self.axes));
         for c in same {
@@ -51,7 +51,7 @@ impl Class {
         classes.push(self);
     }
 
-    /// Those that the proof in `numbers` needs, and more where mistakes are likely.
+    /// The sizes to try: those that the proof in `numbers` needs, and more where mistakes are likely.
     pub fn versions(classes: &[Class]) -> Vec<Vec<usize>> {
         let most: Vec<usize> = classes.iter().map(|c| c.max).collect();
         let mut all = vec![vec![1; classes.len()]];
@@ -70,11 +70,11 @@ impl Class {
     }
 }
 
-/// All that a system can find when it starts.
+/// The axes with an upper bound of a system, and what it needs to find their sizes when it starts.
 #[derive(Default)]
 pub(crate) struct Bounded {
     pub(super) classes: Vec<Class>,
-    /// Of every class in every version. The first has 1 everywhere, and the last the bounds.
+    /// The size of every class in every version. The first has 1 everywhere, and the last the bounds.
     pub(super) at: Vec<Vec<usize>>,
     pub(super) sizes: Vec<Sizes>,
     /// What [`moonlet_device::Bounds`](https://docs.rs/moonlet-device) needs: inputs and their types, and renamed axes.
@@ -107,7 +107,7 @@ impl Bounded {
         self.classes.is_empty()
     }
 
-    /// Only the program itself if all sizes are known.
+    /// The program with the sizes of each version, or only the program itself if all sizes are known.
     pub fn versions(&self, p: &DeviceProgram) -> Result<Vec<DeviceProgram>, Error> {
         if self.is_empty() {
             return Ok(vec![p.clone()]);

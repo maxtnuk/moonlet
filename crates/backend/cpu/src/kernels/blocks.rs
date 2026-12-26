@@ -2,12 +2,12 @@
 
 use moonlet_runtime::{Compute, PlaceError, Reason, Tensor};
 
-/// Of the first result, on this device.
+/// The shape of the first result on this device.
 pub(super) fn shape(c: &Compute) -> Result<Vec<usize>, PlaceError> {
     Ok(c.block(c.out)?.iter().map(|r| r.len()).collect())
 }
 
-/// Counted in the whole value, so a device begins with the first cell of its piece and not with 0.
+/// The numbers count in the whole value, so a device begins with the first cell of its piece and not with 0.
 pub(crate) fn position(c: &Compute, _: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
     let block = c.block(c.out)?;
     let [cells] = &block[..] else { return Err("the result of position has one axis".into()) };

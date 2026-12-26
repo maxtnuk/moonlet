@@ -10,13 +10,13 @@ use moonlet_runtime::Compute;
 use moonlet_split::Step;
 
 impl Emit<'_> {
-    /// It sees only the pieces that it needs, and of the devices only the group.
+    /// The code sees only the pieces that it needs, and of the devices only the group.
     pub(super) fn given(&mut self, s: &Step, emitter: &dyn Emitter) -> Result<(), Error> {
         let c = &s.placed.instr.op;
         let collective = matches!(c.kind(), Kind::Collective(_));
         let (inputs, cuts) = self.reads(s)?;
         let outs: Vec<_> = s.placed.instr.outs().collect();
-        // refused if a size is not known
+        // a size that is not known was refused before, see `Emitters::given_sizes`
         let fixed = |all: Vec<Vec<Num>>| all.iter().map(|shape| shape.iter().map(Num::fixed).collect::<Option<Vec<_>>>()).collect::<Option<Vec<_>>>().ok_or(Error::GivenSizes);
         let (inputs, outputs) = (fixed(inputs)?, fixed(self.made()?)?);
         let text = emitter.write(&Site { op: c, inputs, outputs: outputs.clone(), out: &s.placed.instr.out.ty }).map_err(|reason| Error::Line { line: s.id(), reason })?;

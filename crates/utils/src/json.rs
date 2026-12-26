@@ -20,7 +20,7 @@ pub fn number(x: f64) -> String {
     if x.is_finite() { format!("{x:?}") } else { format!("\"{x}\"") }
 }
 
-/// Of what is already JSON.
+/// A JSON list. The items are JSON already.
 pub fn list(items: impl IntoIterator<Item = String>) -> String {
     format!("[{}]", items.into_iter().collect::<Vec<_>>().join(", "))
 }

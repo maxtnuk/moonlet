@@ -8,7 +8,7 @@ use moonlet_split::Step;
 use std::ops::Range;
 
 impl Emit<'_> {
-    /// Counted in the whole value.
+    /// The numbers count in the whole value, not in the piece.
     pub(crate) fn position(&mut self, s: &Step) -> Result<(), Error> {
         let shape = self.shape()?;
         // those that are not padding, and the piece that they are a part of
@@ -24,7 +24,7 @@ impl Emit<'_> {
         })?;
         let axis = &s.placed.instr.op.axis("axis")?;
         let call = self.function(s, "Tensor", |e| {
-            // here, so that the function gets the sizes that they need
+            // the formulas are written in here, so that the function gets the sizes that they need
             let range = |(cells, piece): (Vec<Span>, Vec<Span>)| Ok(format!("{}..{}", e.formulas.least(axis, &piece[0].from, &cells[0].from)?, e.formulas.least(axis, &piece[0].to, &cells[0].to)?));
             e.choose(1, "cells", &cells.try_map(range)?);
             e.line(1, &format!("let mut y = vec![0.0; {}];", e.formulas.num(&shape[0])?));
@@ -72,7 +72,7 @@ impl Emit<'_> {
         self.copy(s, &from, &shape, &cells)
     }
 
-    /// Along every axis from its first cell to its end. The other cells of the result are 0.
+    /// Copies `cells`, which are the first one and the end along every axis. The other cells of the result are 0.
     fn copy(&mut self, s: &Step, from: &[Num], shape: &[Num], cells: &Cases<Vec<[String; 2]>>) -> Result<(), Error> {
         let call = self.function(s, "Tensor", |e| e.copied(from, shape, cells))?;
         self.put(s, &call);

@@ -10,10 +10,10 @@ use moonlet_cpu::PlanError;
 use moonlet_runtime::Compute;
 use moonlet_split::Step;
 
-/// In the arrays of a plan the result comes after them.
+/// What the source calls the operands. In the arrays of a plan the result comes after them.
 pub(super) const OPERANDS: [&str; 3] = ["a", "b", "c"];
 
-/// Only `join` has more than three.
+/// The name of operand `k`. Only `join` has more than three.
 pub(super) fn operand(k: usize) -> String {
     OPERANDS.get(k).map_or_else(|| format!("x{k}"), |name| name.to_string())
 }
@@ -25,14 +25,14 @@ pub(super) struct Written<const N: usize> {
     pub step: [Distance; N],
 }
 
-/// Between neighbouring cells: the number in the source, and one to sort by.
+/// How far apart neighbouring cells are: as the source says it, and the largest number, to sort by.
 #[derive(Clone)]
 pub(super) struct Distance {
     pub text: String,
     pub largest: usize,
 }
 
-/// For one device.
+/// What finds the loops of a line for one device.
 pub(crate) type Find<P> = fn(&Compute) -> Result<P, PlanError>;
 
 impl<'a> Emit<'a> {
@@ -48,7 +48,7 @@ impl<'a> Emit<'a> {
         })
     }
 
-    /// For every device, in every version.
+    /// The loops of a line for every device, in every version.
     pub(super) fn plans<P: PartialEq>(&self, s: &Step, plan: Find<P>) -> Result<Cases<Vec<P>>, Error> {
         self.cases(|d| self.versions(|p, s| Ok(plan(&p.compute(s, d)?)?))).map_err(|e| e.at(s.id()))
     }
@@ -109,7 +109,7 @@ impl<'a> Emit<'a> {
         Ok(Distance { text: self.formulas.num(&n)?, largest: n.largest() })
     }
 
-    /// The last one is along the line.
+    /// The loops over the other axes, and the one along the line.
     pub(super) fn write_lines(&mut self, plans: &Cases<Vec<Lines>>) -> Result<(Vec<Written<2>>, Written<2>), Error> {
         let one = |p: &Lines| -> Vec<Loop<2>> { p.others.0.iter().chain([&p.line]).cloned().collect() };
         let joined = plans.part(|all| all.iter().map(one).collect::<Vec<_>>());
@@ -118,7 +118,7 @@ impl<'a> Emit<'a> {
         Ok((all, line))
     }
 
-    /// Returns the depth inside of them.
+    /// Returns the depth inside of the loops.
     pub(super) fn open<const N: usize>(&mut self, depth: usize, loops: &[Written<N>]) -> usize {
         loops.iter().enumerate().for_each(|(k, l)| self.line(depth + k, &format!("for {} in 0..{} {{", l.variable, l.count)));
         depth + loops.len()

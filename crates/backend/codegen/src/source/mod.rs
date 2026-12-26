@@ -18,26 +18,27 @@ use moonlet_runtime::Unsupported;
 use moonlet_split::{DeviceProgram, Files, Fingerprint, DeviceList, DEVICES, PROGRAM};
 use std::collections::{BTreeMap, HashSet};
 
-/// By the name of the program.
+/// The source of every program, by the name of the program.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sources {
-    /// That the programs were made from.
+    /// The fingerprint of the system that the programs were made from.
     pub system: moonlet_split::Fingerprint,
     pub programs: BTreeMap<String, String>,
 }
 
 impl Sources {
-    /// Of a folder that `moonlet split` wrote, checked like [`moonlet_split::join`]. The error lists all instructions that cannot be built.
+    /// The sources for a folder that `moonlet split` wrote. The folder is checked like [`moonlet_split::join`]. The error lists all instructions
+    /// that cannot be built.
     pub fn of(files: &Files) -> Result<Sources, Error> {
         Sources::with(files, &Emitters::standard())
     }
 
-    /// With the instructions that `emitters` knows.
+    /// Like [`Sources::of`], with the instructions that `emitters` knows.
     pub fn with(files: &Files, emitters: &Emitters) -> Result<Sources, Error> {
         Sources::with_table(files, emitters, &ops::known())
     }
 
-    /// With another table of instructions than the default one.
+    /// Like [`Sources::with`], with another table of instructions than the default one.
     pub fn with_table(files: &Files, emitters: &Emitters, known: &Instructions) -> Result<Sources, Error> {
         let text = moonlet_split::join_with(files, known)?;
         let system = SystemFile::parse_with(moonlet_split::SYSTEM, &text, known)?;
@@ -67,7 +68,7 @@ impl Sources {
     }
 }
 
-/// Each once, with the devices that run it.
+/// Every program once, with the devices that run it.
 fn programs(files: &Files, list: &DeviceList, known: &Instructions) -> Result<BTreeMap<String, (DeviceProgram, Vec<usize>)>, Error> {
     let mut programs = BTreeMap::new();
     for line in &list.devices {
@@ -91,7 +92,7 @@ fn unsupported(p: &DeviceProgram, versions: &[DeviceProgram], bounded: &Bounded,
     loops(p).chain(emitters.given_sizes(p)).chain(all).filter(new).collect()
 }
 
-/// They have no source yet.
+/// The loops over pieces, which have no source yet.
 fn loops(p: &DeviceProgram) -> impl Iterator<Item = Unsupported> {
     let loops = p.steps.iter().filter(|s| matches!(s.placed.instr.op.kind(), Kind::Loop { .. }));
     loops.map(|s| Unsupported { line: s.id(), instruction: s.placed.instr.op.mnemonic().to_string(), reason: Error::Loop.into() })
@@ -136,7 +137,7 @@ program
         assert!(e.starts_with("1 instruction cannot be built:\n  p0.prog: chip:h1: hop: the code that was added for this instruction needs numbers"), "{e}");
     }
 
-    /// All `layers` are the same.
+    /// A system with so many layers, which are all the same.
     fn model(layers: usize) -> String {
         let mut text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n".to_string();
         (0..layers).for_each(|k| text += &format!("  chip:ld{0}: load w{k} ← ext → w{k} : {{h:4, f:4}} f32 ^\n", k + 1));
@@ -149,7 +150,7 @@ program
         text + &format!("  return x{layers}\n")
     }
 
-    /// By their names.
+    /// How many lines each function has, by its name.
     fn functions(source: &str) -> BTreeMap<&str, usize> {
         source.split("\nfn ").skip(1).map(|f| (&f[..f.find('(').unwrap()], f.lines().take_while(|l| *l != "}").count())).collect()
     }
@@ -163,7 +164,7 @@ program
         assert_eq!(few.values().max(), many.values().max());
         let computes = |all: &BTreeMap<&str, usize>| all.keys().filter(|n| n.contains('_')).map(|n| n.to_string()).collect::<Vec<_>>();
         assert_eq!((computes(&few), computes(&many)), (vec!["matmul_1".to_string(), "rename_1".to_string()], vec!["matmul_1".to_string(), "rename_1".to_string()]));
-        // 121 and 241 lines
+        // 121 and 241 lines of the IR, at most 32 in each function
         assert_eq!([&few, &many].map(|all| all.keys().filter(|n| n.starts_with("lines") && n.len() > 5).count()), [4, 8]);
     }
 

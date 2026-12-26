@@ -15,7 +15,7 @@ pub struct Selected {
 }
 
 impl Selected {
-    /// Of `select`.
+    /// The loops of `select`.
     pub fn entry(c: &Compute) -> Result<Selected, PlanError> {
         let (axis, index) = (c.op.axis("axis")?, c.op.number("index")? as usize);
         let mut cells = Plan::new([Plan::read(c, 0)?, Plan::held(c, c.out)?], std::slice::from_ref(axis))?;
@@ -44,7 +44,7 @@ impl Selected {
         });
         let all = all.collect::<Result<_, PlanError>>()?;
         let made = whole.having(to)?.cells.len();
-        // or some cells of the result would silently stay 0
+        // otherwise some cells of the result would silently stay 0
         if first == made { Ok(all) } else { Err(PlanError::Together { axis: to.clone(), cells: made, together: first }) }
     }
 
@@ -55,7 +55,7 @@ impl Selected {
         if first.checked_add(taken).is_none_or(|end| end > all.cells.len()) {
             return Err(PlanError::NoEntry { axis: axis.clone(), entries: all.cells.len(), index: first.saturating_add(taken).saturating_sub(1) });
         }
-        // as if it had all cells of the axis, but as far apart as they are
+        // as if `some` had all cells of the axis of `whole`, as far apart as its own are
         let mut as_whole = some.clone();
         for l in as_whole.0.iter_mut().filter(|l| l.name == *name) {
             *l = Loop { step: [step], ..all.clone() };

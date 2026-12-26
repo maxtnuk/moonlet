@@ -14,7 +14,7 @@ use thiserror::Error;
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum Error {
-    /// All of them, of all programs.
+    /// Every line that cannot be built, of all programs.
     #[error("{} cannot be built:{}", counted(.lines.len(), "instruction"), .lines.iter().map(|l| format!("\n  {l}")).collect::<String>())]
     Unsupported { lines: Vec<Refused> },
     #[error(transparent)]

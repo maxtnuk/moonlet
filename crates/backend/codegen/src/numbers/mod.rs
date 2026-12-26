@@ -20,7 +20,7 @@ pub(crate) use formulas::{Formulas, Used};
 
 use std::ops::Range;
 
-/// In the source: what it is in every version of the program.
+/// A number of the source: its value in every version of the program.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Num(pub Vec<usize>);
 
@@ -44,7 +44,7 @@ impl Num {
         Num(self.0.iter().map(|m| m * n).collect())
     }
 
-    /// Of the last version, which has the largest sizes.
+    /// The number in the last version, which has the largest sizes.
     pub fn largest(&self) -> usize {
         self.0[self.0.len() - 1]
     }
@@ -62,7 +62,7 @@ impl Num {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Span {
     pub from: Num,
-    /// Not a part of it.
+    /// The first cell that is not a part of it any more.
     pub to: Num,
 }
 
@@ -81,7 +81,7 @@ impl Span {
     }
 }
 
-/// How a formula writes a class: n for `None`, and ⌈n/k⌉ for k.
+/// A size in a formula: the number of the class, and `None` for n or `Some(k)` for ⌈n/k⌉.
 type Variable = (usize, Option<usize>);
 
 #[cfg(test)]

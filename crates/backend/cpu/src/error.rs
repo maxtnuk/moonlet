@@ -17,7 +17,6 @@ pub enum PlanError {
     #[error(transparent)]
     Runtime(#[from] moonlet_runtime::Error),
 
-    /// Not implemented.
     #[error("a range condition on the new axis is not implemented")]
     Range,
     #[error("rename needs <old axis>→<new axis>")]
@@ -40,7 +39,7 @@ pub enum PlanError {
     #[error("the axis {axis} must {}be in the result", if *.made { "not " } else { "" })]
     Result { axis: Name, made: bool },
 
-    /// Of `unflatten`, `flatten`, `cut` or `join`.
+    /// The attribute of an `unflatten`, `flatten`, `cut` or `join`.
     #[error("{attribute} does not say which axes belong together")]
     NoRegrouping { attribute: String },
     #[error("there is no axis {axis}")]
@@ -60,7 +59,7 @@ pub enum PlanError {
     TableAxisInIds { axis: Name },
     #[error("the axis {axis} has no size")]
     NoSize { axis: Name },
-    /// It has only an upper bound.
+    /// The axis has only an upper bound.
     #[error("the size of the axis {axis} is known only when the program starts")]
     SizeAtStart { axis: Name },
 }

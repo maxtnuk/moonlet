@@ -26,7 +26,7 @@ impl<T> Cases<T> {
         self.0.iter().map(|c| &c.1)
     }
 
-    /// For what is the same on all devices.
+    /// The value in the first case, for what is the same on all devices.
     pub fn first(&self) -> &T {
         &self.0[0].1
     }
