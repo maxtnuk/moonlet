@@ -15,21 +15,39 @@ place model on G:
 place model on G:
   all: kv
 # ^ all is the group of all 48 chips, so nothing can be divided over it
-# help: to divide over the devices in it, write pod,node,chip: kv
+# help: to divide over the devices in it, write pod: kv
 
 --- the same next to another level, and with a mistake in the axis
 place model on G:
   all,node: kv
 # ^ all is the group of all 48 chips, so nothing can be divided over it
-# help: to divide over the devices in it, write node: kv
+# help: to divide over pod only, write node: kv and pod: (g · ffn)
+# help: to divide over pod and chip, write node: kv and pod,chip: (g · ffn)
   all: kw
-# ^ all is the group of all 48 chips, so nothing can be divided over it
-# help: to divide over the devices in it, write pod,node,chip in place of all
 #      ^ there is no axis kw in model
 #      help: did you mean kv?
   all: (g · ffn)
+
+--- the level that is all of the devices, next to one that divides
+place model on G:
+  all: g
 # ^ all is the group of all 48 chips, so nothing can be divided over it
-# help: to divide over the devices in it, write pod,node,chip in place of all
+# help: to divide over the devices in it, write node: g
+  pod: kv
+
+--- axes where levels belong
+place model on G:
+  kv: chip
+# ^ kv and ffn are axes and chip is a level, so these lines are the wrong way round
+# help: write chip: kv and chip: ffn
+  ffn: chip
+
+--- an axis over two levels, turned
+place model on G:
+  g: chip
+# ^ g is an axis and chip and node are levels, so these lines are the wrong way round
+# help: node,chip: g does not fit: 4 pieces of g do not fit node,chip: the 8 chip would have to be cut where they cannot be
+  g: node
 
 --- an inner level before an outer one
 place model on G:

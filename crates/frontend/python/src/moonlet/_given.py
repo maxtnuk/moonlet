@@ -12,7 +12,7 @@ from itertools import islice
 from pathlib import Path
 
 from . import _native
-from .errors import Place, Problem, help_text, in_file, shown
+from .errors import Place, Problem, in_file, shown
 
 
 @dataclass(frozen=True)
@@ -157,17 +157,28 @@ class Given:
         entry = self.entries[at[0] - 1] if at and self.entries is not None else None
         return self.caller.line(entry, entry.all(self.name)) if entry and self.caller else self.place(at)
 
-    def line(self, before: str, after: str) -> str:
-        """A line of a placement, in the way that the user writes them."""
+    def line(self, before: str, after: str, *more: str) -> str:
+        """A line of a placement, in the way that the user writes them. `more`: of other lines with the same key."""
         if self.entries is None:
-            return in_file(before, after)
+            return " and ".join(in_file(before, a) for a in (after, *more))
         key = before.replace("→", "->")
         # `→ whole` leaves out the values, and a key cannot begin with an arrow
-        return f'"{"… " if key.startswith("->") else ""}{key}": "{after}"'
+        value = f'"{after}"' if not more else "[" + ", ".join(f'"{a}"' for a in (after, *more)) + "]"
+        return f'"{"… " if key.startswith("->") else ""}{key}": {value}'
+
+    def help(self, parts: list[str | tuple[str, str]]) -> str:
+        """`chip: head and chip: ffn` → `"chip": ["head", "ffn"]`, because Python drops the first of two entries with the same key."""
+        out: list[str | tuple[str, ...]] = []
+        for part in parts:
+            if isinstance(part, tuple) and len(out) > 1 and out[-1] == " and " and isinstance(out[-2], tuple) and out[-2][0] == part[0]:
+                out[-2:] = [(*out[-2], part[1])]
+            else:
+                out.append(part)
+        return "".join(p if isinstance(p, str) else self.line(*p) for p in out)
 
     def problem(self, p: _native.Problem) -> Problem:
         message, place = p.message, self.place(p.place)
         if not place:
             # not about a single line; the command says the file too
             message = f"{shown(self.name)}: {message}"
-        return Problem(message, place, tuple(help_text(h, self.line) for h in p.help), warning=p.warning)
+        return Problem(message, place, tuple(map(self.help, p.help)), warning=p.warning)
