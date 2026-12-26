@@ -60,6 +60,8 @@ chips = Topology("chip").group("node", 2, "nvswitch")
 placement = Placement(model, chips, {"chip": ["head", "ffn"]})
 ```
 
+`Params` is from `moonlet.weights`, and makes [a group of weights](../python.md).
+
 | PyTorch | Model |
 |---|---|
 | `self.q_proj(x).view(tok, heads, HD)` | `q: {head, hd, hidden}`: the weight has an axis for the heads from the start, so nothing is taken apart |

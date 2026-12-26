@@ -1,5 +1,7 @@
 # Check the pieces of the weights
 
+To compare the pieces, `plan.follow` needs two things: the cells in the log, from `Log(…, cells=True)`, and [the whole weights](#saving-the-whole-weights), as `inputs=`.
+
 In this run, both ranks took the *first* half of each weight. All shapes are right, and so is the communication:
 
 ```console,wrap

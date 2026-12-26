@@ -73,7 +73,7 @@ with torch.no_grad(), Log(folder, cells=True) as log:
     y = log.call(mlp, x, gate, up, down, reduce=folder != "logs/no-reduce")
 ```
 
-The numbers in a tensor are called its *cells* on these pages. `cells=True` also saves those of the inputs.
+The numbers in a tensor are called its *cells* on these pages. `cells=True` also saves those of the inputs. [`compare_itself.py`](../examples/llama-mlp/compare_itself.py) is a whole program, from `init_process_group` to the answer.
 
 **4. The comparison.** `plan.follow` gets the folder with the logs, and the whole weights: a folder with a file for each, or a dictionary of arrays. It needs no PyTorch. In a test, one line does:
 

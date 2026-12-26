@@ -25,7 +25,7 @@ model = build(net, {"tok": 8, "h": 4, "layer": 2})
 chips = Topology("chip").group("node", 2, "nvswitch").group("rack", 2, "ib")
 ```
 
-`{"node": "layer"}` gives each node its layers:
+`Stack` has [the weights of each layer](../models/layers.md), and is from `moonlet.weights`, as `Params` is. `{"node": "layer"}` gives each node its layers:
 
 ```python
 if __name__ == "__main__":

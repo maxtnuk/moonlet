@@ -37,7 +37,7 @@ A `note` is no mistake: it says, for example, that an exchange was done in [anot
 
 ## After different
 
-If the answer ends with a `help`, do that first. Otherwise look at the first line that is named, and at those before it: the mistake can be some lines earlier. Evidence is a cell of a result that differs, another shape, an exchange that is missing or that the plan does not have, or a wrong number. For a wrong cell of the result, the line is that of the call, and not that of the mistake. An operation that the plan does not have is no evidence by itself.
+If the answer ends with a `help`, do that first. Otherwise look at the first line that is named, and at those before it: the mistake can be some lines earlier. [Four mistakes](../examples.md#mistakes-that-people-reported) have a page each, with the repair. Evidence is a cell of a result that differs, another shape, an exchange that is missing or that the plan does not have, or a wrong number. For a wrong cell of the result, the line is that of the call, and not that of the mistake. An operation that the plan does not have is no evidence by itself.
 
 If your code is right and the plan is not what you meant, change the model or the placement. On [the page of the plan](../plan/page.md), a click on a value says why a line is there.
 
