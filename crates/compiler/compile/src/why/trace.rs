@@ -16,7 +16,7 @@
 use moonlet::ops::{AxisRule, Kind};
 use moonlet::verify::{Expected, Levels, State};
 use moonlet::{Carry, Digit, Mark, MarkKind, Name, Op, Operand, OperandAxis, Placed, Placement, Rounds, Type, ValueName};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// The program has no loops over layers.
 pub struct Lines<'a> {
@@ -26,6 +26,8 @@ pub struct Lines<'a> {
     /// `None` is outside of all loops. Two loops can use the same names.
     names: HashMap<(Option<usize>, &'a ValueName), At>,
     readers: HashMap<At, Vec<usize>>,
+    /// The loops whose rounds yield it.
+    yielders: HashMap<At, Vec<usize>>,
 }
 
 pub struct Line<'a> {
@@ -180,11 +182,13 @@ fn read(x: &Operand, ty: &Type) -> Type {
 
 impl<'a> Lines<'a> {
     pub fn new(program: impl IntoIterator<Item = &'a Placed>, returns: &'a [ValueName], levels: &'a Levels) -> Lines<'a> {
-        let mut lines = Lines { all: vec![], returns, levels, names: HashMap::new(), readers: HashMap::new() };
+        let mut lines = Lines { all: vec![], returns, levels, names: HashMap::new(), readers: HashMap::new(), yielders: HashMap::new() };
         program.into_iter().for_each(|p| lines.add(p, None));
         for k in 0..lines.all.len() {
             let read: HashSet<At> = lines.all[k].placed.instr.op.inputs().into_iter().filter_map(|x| lines.read_by(k, x)).collect();
             read.into_iter().for_each(|v| lines.readers.entry(v).or_default().push(k));
+            let yielded: HashSet<At> = lines.all[k].placed.instr.bodies.iter().flat_map(|b| &b.yields).filter_map(|y| lines.named(y, Some(k))).collect();
+            yielded.into_iter().for_each(|v| lines.yielders.entry(v).or_default().push(k));
         }
         lines
     }
@@ -255,7 +259,7 @@ impl<'a> Lines<'a> {
     /// The loop whose rounds yield it.
     pub fn yielder(&self, v: At) -> Option<usize> {
         let k = self.all[v.line].inside.filter(|_| matches!(v.of, Of::Result(_)))?;
-        self.all[k].placed.instr.bodies.iter().flat_map(|b| &b.yields).any(|y| self.named(y, Some(k)) == Some(v)).then_some(k)
+        self.yielders.get(&v)?.contains(&k).then_some(k)
     }
 
     pub fn returned(&self, v: At) -> bool {
@@ -341,23 +345,33 @@ impl<'a> Lines<'a> {
         self.once(y, &other, d).1
     }
 
-    /// One time through all lines with these other values: which ones there are then, and what is known about the lines.
+    /// The lines for which it matters what `v` is.
+    fn users(&self, v: At) -> impl Iterator<Item = usize> {
+        self.readers(v).chain(self.yielders.get(&v).into_iter().flatten().copied())
+    }
+
+    /// One time through the lines with these other values: which ones there are then, and what is known about the lines.
     fn once(&self, y: At, other: &BTreeMap<At, Type>, d: &Digit) -> (BTreeMap<At, Type>, Needed) {
         let (mut all, mut out) = (other.clone(), Needed::default());
-        // the line in question would not be there
-        for (k, l) in self.all.iter().enumerate().filter(|(k, _)| *k != y.line) {
-            let i = &l.placed.instr;
+        // a plan has thousands of lines that read none of them
+        let mut open: BTreeSet<usize> = all.keys().flat_map(|v| self.users(*v)).collect();
+        while let Some(k) = open.pop_first() {
+            // the line in question would not be there
+            if k == y.line {
+                continue;
+            }
+            let i = &self.all[k].placed.instr;
             if let Kind::Loop { rounds, carry } = i.op.kind() {
                 self.through(k, rounds, carry, &mut all, &mut out, d);
-                continue;
+            } else {
+                let types = self.made_instead(k, &all, &mut out, d);
+                for (n, ty) in types.into_iter().enumerate().take(i.outs().count()).filter(|(_, t)| held(t, d).is_some()) {
+                    all.insert(At { line: k, of: Of::Result(n) }, ty);
+                }
             }
-            if !i.op.operands().iter().any(|o| self.read_by(k, &o.value).is_some_and(|v| all.contains_key(&v))) {
-                continue;
-            }
-            let types = self.made_instead(k, &all, &mut out, d);
-            for (n, ty) in types.into_iter().enumerate().take(i.outs().count()).filter(|(_, t)| held(t, d).is_some()) {
-                all.insert(At { line: k, of: Of::Result(n) }, ty);
-            }
+            // what a loop carries comes first in the order; the lines before this one are for the next time
+            let made = all.range(At { line: k, of: Of::Carried(0) }..At { line: k + 1, of: Of::Carried(0) });
+            open.extend(made.flat_map(|(v, _)| self.users(*v)).filter(|l| *l > k));
         }
         for v in all.keys().copied().filter(|v| matches!(v.of, Of::Result(_))) {
             if self.returned(v) {
@@ -559,6 +573,7 @@ mod tests {
     #[test_case("silu g[tok, h/chip] → y : {tok:8, h:4/chip} f64", "" => vec!["Refused(3)"]; "pieces of another axis")]
     #[test_case("unflatten g[tok, h] tok→a:2,b:4 → y : {a:2, b:4, h:4} f64 ^", "" => vec!["Returned(y)"]; "an axis taken apart")]
     #[test_case("unflatten g[tok, h] tok→a:1,b:8 → y : {a:1, b:8, h:4} f64 ^", "" => vec!["Returned(y)"]; "the digit goes to the axis that has cells")]
+    #[test_case("softmax g[tok, h] over=tok → z : {tok:8, h:4} f64 ^  after(nvswitch:ag1)\n  chip:e2: softmax g[tok, h] over=tok → y : {tok:8, h:4} f64 ^", "" => vec!["Whole(3, Name(\"tok\"))", "Whole(4, Name(\"tok\"))"]; "two lines, in their order")]
     fn who_needs_all_of_an_axis(line: &str, after: &str) -> Vec<String> {
         let (_, needed) = asked(&format!("{PIECES}  chip:e1: {line}  after(nvswitch:ag1{after})\n  return y\n"));
         needed.ends.iter().map(short).collect()
