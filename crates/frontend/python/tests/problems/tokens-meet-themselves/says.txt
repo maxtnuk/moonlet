@@ -1,0 +1,8 @@
+broken.py:20:12: the result of attention should be {tok, hidden}, but is {hidden}
+  | return dot(dot(seen, v, over=tok), p.o, over=(head, hd))
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  help: here each tok of q only meets the same tok of k. To look at every tok of k and v, write before line 19: k = rename(k, tok, to=t); v = rename(v, tok, to=t)
+  help: and write over=t for over=tok in lines 19 and 20
+  help: with until=tok in each rename, a tok looks only at those up to itself
+  help: rename comes from moonlet.ops: from moonlet.ops import rename
+  in attention, called in broken.py:24: return x + attention(x, p)

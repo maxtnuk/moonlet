@@ -45,6 +45,8 @@ class Loops(Part):
             raise Reported
         d = self.b.calls.function(f, call, c.value)
         args = self.b.calls.match(f, call, d.node.name, d.params)
+        if not d.good:
+            raise Reported
         inputs = [p for p in d.params if p.type]
         if [n.id if isinstance(n := args.get(p.name), ast.Name) else None for p in inputs[: len(carried)]] != carried or len(
             set(carried)

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 from .._source import ADVICE, Reported, made
 from .._text import Axis, UpTo
 from ..errors import near
+from . import twice
 from .part import Part
 from .settings import fixed
 from .values import Expr, Frame, Setting, Value
@@ -24,6 +25,8 @@ class Names(Part):
         """Axes that came from rename, topk and the like."""
         self.given: dict[str, Axis] = {}
         """Axes of the inputs of the model."""
+        self.renamed: dict[Axis, Axis] = {}
+        """Those that a rename made, and what they were before."""
 
     def find(self, f: Frame, node: ast.Name) -> Value:
         name = node.id
@@ -89,7 +92,7 @@ class Names(Part):
                 f,
                 node,
                 f"the axis {node.id} is in no input of {f.d.node.name}, and nothing has made it yet",
-                "rename, unflatten, flatten, cut, join, window and topk make axes: to=…",
+                *(twice.unmade(f, node) or [f"give it to a value first, as in rename(x, <axis>, to={node.id})"]),
             )
             raise Reported
         return a

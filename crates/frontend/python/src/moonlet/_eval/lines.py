@@ -6,6 +6,7 @@ from typing import Any
 from .._source import Reported, Shape, names_of
 from .._text import Mark, Text, concat, join
 from ..errors import ModelError
+from . import twice
 from .part import Part
 from .values import UNKNOWN, Frame, Setting, Several, Stacked, Tensor, Unknown, Value, what
 
@@ -109,7 +110,9 @@ class Lines(Part):
             elif not isinstance(e.value, (Tensor, Unknown)):
                 self.wrong(f, n, f"a model function returns tensors, but this is {what(e.value)}")
             elif isinstance(e.value, Tensor) and (want := self.said(f, k)):
-                good = self.b.expressions.fits(f, n, want, e.value, f"the result of {f.d.node.name}")
+                lost = [name for name, a in f.axes.items() if a in want.axes and a not in e.value.axes]
+                help = twice.diagonal(f, lost[0]) if len(lost) == 1 else []
+                good = self.b.expressions.fits(f, n, want, e.value, f"the result of {f.d.node.name}", *help)
             results.append(e.value if isinstance(e.value, Tensor) and good else UNKNOWN)
             texts.append(e.text)
         if not all:

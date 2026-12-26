@@ -70,18 +70,26 @@ class Expressions(Part):
             raise Reported
         return *all[0], *all[1]
 
-    def has(self, f: Frame, node: ast.expr, v: Tensor, side: str) -> Axis:
+    def has(self, f: Frame, node: ast.expr, v: Tensor, side: str, written: ast.expr | None = None) -> Axis:
+        """`written`: the side of a product."""
         a = self.b.names.axis(f, node)
         if a not in v.axes:
-            self.wrong(f, node, f"there is no axis {a.name} in {side} {shape(v.axes)}")
+            before = next((n for n, x in f.axes.items() if x and x is self.b.names.renamed.get(a) and x in v.axes), None)
+            # the other side was renamed, and this one forgotten
+            help = (
+                [f"if this is to be summed over its {before}, write rename({ast.unparse(written)}, {before}, to={ast.unparse(node)})"]
+                if before and written
+                else []
+            )
+            self.wrong(f, node, f"there is no axis {a.name} in {side} {shape(v.axes)}", *help)
             raise Reported
         return a
 
-    def fits(self, f: Frame, node: ast.AST, want: Tensor, v: Tensor, what: str) -> bool:
+    def fits(self, f: Frame, node: ast.AST, want: Tensor, v: Tensor, what: str, *help: str) -> bool:
         """The checker of the text finds it too, but whoever only builds and prints a model does not start that."""
         good = set(want.axes) == set(v.axes)
         if not good:
-            self.wrong(f, node, f"{what} should be {shape(want.axes)}, but is {shape(v.axes)}")
+            self.wrong(f, node, f"{what} should be {shape(want.axes)}, but is {shape(v.axes)}", *help)
         return good
 
     def choose(self, f: Frame, node: ast.expr) -> ast.expr:

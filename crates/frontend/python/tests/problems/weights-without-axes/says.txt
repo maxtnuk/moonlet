@@ -1,0 +1,4 @@
+broken.py:15:62: Heads has the axes [hidden, head, hd], but 0 are given
+  | def attention[tok, hidden, head, hd, t](x: {tok, hidden}, p: Heads) -> {tok, hidden}:
+  |                                                              ^^^^^
+  help: write Heads[hidden, head, hd]

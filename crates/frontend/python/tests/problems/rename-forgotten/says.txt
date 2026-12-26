@@ -1,0 +1,7 @@
+broken.py:19:45: the axis t is in no input of attention, and nothing has made it yet
+  | seen = softmax(dot(q, k, over=hd), over=t)
+  |                                         ^
+  help: to look at every tok of k and v, write before line 19: k = rename(k, tok, to=t); v = rename(v, tok, to=t)
+  help: with until=tok in each rename, a tok looks only at those up to itself
+  help: rename comes from moonlet.ops: from moonlet.ops import rename
+  in attention, called in broken.py:24: return x + attention(x, p)
