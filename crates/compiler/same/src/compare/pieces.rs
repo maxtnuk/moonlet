@@ -35,12 +35,12 @@ use std::rc::Rc;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Piece {
-    /// Or the sum of all entries.
+    /// The whole value, or the sum of all its entries along `axis`.
     pub(super) of: Id,
     axis: Name,
-    /// Of the axis of the whole value.
+    /// How many `axis` has in the whole value.
     entries: usize,
-    /// Which of them these are, in their order here. There can be others: the padding of the axis.
+    /// Which entries of the whole axis these are, in their order here. A number that is not below `entries` is padding.
     cells: Rc<Vec<usize>>,
     /// The axes that the entries are along here, with their sizes, the one that counts most first. None if they are added up.
     here: Vec<(Name, usize)>,
@@ -79,7 +79,7 @@ impl Piece {
         Some(Piece { here, ..self.clone() })
     }
 
-    /// Only if they are next to each other and in this order.
+    /// `None` unless the axes `from` are next to each other and in this order.
     fn together(&self, from: &[Name], to: &Name) -> Option<Piece> {
         let k = self.along(from.first()?)?;
         let axes = self.here.get(k..k + from.len())?;
@@ -116,7 +116,7 @@ impl Piece {
         (self.of, &self.axis, self.entries) == (other.of, &other.axis, other.entries)
     }
 
-    /// Or none is twice, if they are added up. A line that makes something else is not one that a person wants to write.
+    /// Or no entry is there twice, if they are added up. Nobody writes a line that makes another piece on purpose.
     pub(super) fn is_in_order(&self) -> bool {
         let mut cells = self.cells.to_vec();
         if self.here.is_empty() {
@@ -126,13 +126,13 @@ impl Piece {
     }
 
     fn is_all(&self) -> bool {
-        // so many different ones, of which none is padding
+        // as many different cells as the axis has entries, and none of them is padding
         self.cells.len() == self.entries && self.here.len() <= 1 && self.is_in_order() && self.cells.iter().all(|c| *c < self.entries)
     }
 }
 
 impl Comparison<'_> {
-    /// One with all entries is the value itself, unless the model has what the line says.
+    /// Notes which piece the line makes. A piece with all entries is taken for the whole value, unless the model has the line itself.
     pub(super) fn piece(&mut self, i: &Instr) {
         let ([out], op) = (&i.outs().collect::<Vec<_>>()[..], &i.op) else { return };
         let name = out.name.clone();
@@ -160,7 +160,7 @@ impl Comparison<'_> {
             ("flatten", [Attr::Flatten { from, to }]) => self.piece_of(i, 0).and_then(|p| p.together(from, to)),
             _ => self.computed(i),
         };
-        // the name of the axis in the value is free
+        // no other axis of the value may have the name that the axis has in the whole one
         let fits = |p: &Piece| p.here.iter().all(|a| has(&out.ty, &a.0)) && (p.along(&p.axis).is_some() || !has(&out.ty, &p.axis));
         let Some(p) = made.filter(|p| fits(p) && out.ty.elem.dtype.supports_addition()) else { return };
         if p.is_all() && !in_model {
@@ -195,7 +195,7 @@ impl Comparison<'_> {
     /// `None` if the line does more than compute every entry of the axis by itself, or add them up.
     fn computed(&mut self, i: &Instr) -> Option<Piece> {
         let operands = i.op.operands();
-        // one that has all entries is a value like any other, such as a table that is read with some of the numbers
+        // a piece with all entries is a value like any other, such as a table that is read with some of the numbers
         let p = operands.iter().filter_map(|o| self.pieces.get(&o.value)).find(|p| !p.here.is_empty() && !p.is_all())?.clone();
         let read: Vec<&Piece> = operands.iter().filter_map(|o| self.pieces.get(&o.value)).filter(|q| q.here == p.here).collect();
         let mut names = vec![p.axis.clone()];
@@ -219,9 +219,9 @@ impl Comparison<'_> {
         for o in i.op.operands() {
             let ty = self.types.get(&o.value)?;
             reads.push(match self.pieces.get(&o.value) {
-                // the same entries
+                // an operand with the same entries
                 Some(q) if q.here == p.here => self.called(q, &p.axis).filter(|_| (q.entries, &q.cells) == (p.entries, &p.cells))?,
-                // the same for all entries
+                // an operand without the axis, which is the same for all entries
                 _ if !p.here.iter().any(|a| has(ty, &a.0)) => self.read(&o.value)?,
                 _ => return None,
             });
@@ -235,7 +235,7 @@ impl Comparison<'_> {
         Some(Piece { of, here: if rule == AxisRule::Sum { vec![] } else { p.here.clone() }, ..p.clone() })
     }
 
-    /// `None` if nothing makes that.
+    /// The whole value of `p` with its axis called `axis`. `None` if no line renames it so.
     fn called(&self, p: &Piece, axis: &Name) -> Option<Id> {
         if p.axis == *axis {
             return Some(p.of);

@@ -29,7 +29,7 @@ pub(crate) struct Origin<'a> {
 pub(crate) struct Model<'a> {
     pub(crate) flat: &'a Flat,
     pub(crate) function: &'a FlatFunction,
-    /// By the first line that computes it.
+    /// Where each value comes from: the first line that computes it.
     pub(crate) origins: HashMap<Id, Origin<'a>>,
     pub(crate) named: HashMap<String, Id>,
     /// The entries of weights that have a file of their own, see [`FlatInput::own_file`].

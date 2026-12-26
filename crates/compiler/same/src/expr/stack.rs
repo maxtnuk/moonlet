@@ -25,7 +25,7 @@ pub(super) struct Stacks<'b, 'a> {
 }
 
 impl Stacks<'_, '_> {
-    /// `exprs` has nothing but the model yet.
+    /// To be called while `exprs` has only the model.
     pub(super) fn all(&self) -> HashMap<Stack, Id> {
         (0..self.exprs.all().len()).filter_map(|id| Some((self.of(id)?, id))).collect()
     }

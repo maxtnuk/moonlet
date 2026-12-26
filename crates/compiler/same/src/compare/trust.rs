@@ -78,7 +78,7 @@ struct Writer<'a> {
 }
 
 fn ident(name: &str) -> Ident {
-    // names of the model are valid, and so are those that `parameters` gives
+    // names of the model are valid, and so are those that `Comparison::operand_names` gives
     Ident::new(name).expect("a name of the model")
 }
 

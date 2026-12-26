@@ -18,7 +18,7 @@ pub(super) struct Probe<'a> {
     sizes: HashMap<&'a str, Option<f64>>,
     /// Sums and products of what a `rotate_half` makes. A second one makes `-x` of `x`, which one number for all cells cannot show.
     turned: HashSet<Id>,
-    /// `None`: not known.
+    /// How many axes a value has, if that is known.
     pub(super) axes: &'a HashMap<Id, usize>,
 }
 
@@ -50,7 +50,7 @@ impl<'a> Probe<'a> {
             _ => 1,
         };
         let several = self.lines.iter().map(|id| parts(self.exprs.get(*id))).max().unwrap_or(1);
-        // it can be only another part that has the value
+        // the value can be in another part than the one that is read, so then every part has to show it
         let takes_part = self.lines.iter().any(|id| ["cut", "select", "lookup"].contains(&self.exprs.get(*id).op.as_str()));
         let other = |part: usize| {
             let ((a, m), (b, n)) = (self.result(part, &|id| of(id).then_some(0.9)), self.result(part, &|id| of(id).then_some(1.2)));
@@ -60,7 +60,7 @@ impl<'a> Probe<'a> {
         if takes_part { (0..several).all(other) } else { (0..several).any(other) }
     }
 
-    /// With the largest number on the way to it, and all that this can be multiplied by later.
+    /// The number of the result, and one that its rounding error grows with: the largest number on the way to it, times all factors of a `scale`.
     fn result(&self, part: usize, given: &dyn Fn(Id) -> Option<f64>) -> (f64, f64) {
         let (mut largest, mut factors) = (1.0f64, 1.0f64);
         let mut all: HashMap<Id, f64> = HashMap::with_capacity(self.lines.len());
@@ -84,7 +84,7 @@ impl<'a> Probe<'a> {
             return n as f64;
         }
         match e.op.as_str() {
-            // positive, because some instructions are only defined for that. What is equal for all inputs is equal for these
+            // positive, because some instructions are only defined for that
             _ if e.input_name().is_some() => 0.5 + (id as f64 * 0.618_033_988_75).fract(),
             "position" => 0.7,
             "matmul" => read(0) * read(1) * e.attrs.iter().map(|a| size(a)).product::<f64>(),
@@ -117,7 +117,7 @@ impl<'a> Probe<'a> {
             "rename" | "flatten" | "unflatten" | "cut" | "select" | "lookup" | "convert" | "amax" | "topk" | "rotate_half" | "causal_inf" | "causal_zero" => read(0),
             // the same of `x` and `-x`, but for the sign
             "rmsnorm" | "erf" => read(0).asinh(),
-            // what is the same along the axis makes no difference
+            // a softmax drops what is the same along its axis
             "softmax" => (1.3 * all[&self.without_same(e.reads[0])] + 0.4).asinh(),
             _ => (0..e.reads.len()).map(|k| (k as f64 + 1.3) * read(k)).sum::<f64>().asinh() + e.result as f64 + 0.4,
         }

@@ -1,7 +1,8 @@
 //! Whether a system IR computes what its model says, without running it.
 //!
 //! In a system without violations, the type of a value says which whole value its pieces make. So every value stands for one expression over
-//! the inputs: `all_reduce`, `all_gather`, `send`, `copy`, `pad` and `trim` give the one that they read. Both programs are written like this.
+//! the inputs, and a line that only moves pieces, such as `all_reduce`, `send` or `pad`, gives the one that it reads. Both programs are written
+//! like this.
 //!
 //! This crate shares no code with the compiler, whose mistakes it is there to find. It relies on the rules of `SPEC.md`, on
 //! `moonlet::unroll` for loops, and on what an instruction says of its parts ([`InParts`](moonlet::ops::InParts)).
@@ -50,7 +51,7 @@ pub enum Answer {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Same {
-    /// It is the same if these instructions compute what stands there. Empty if none was taken on trust.
+    /// The plan is only the same if each of these instructions computes its `function`. Empty if none was taken on trust.
     pub trusted: Vec<Trusted>,
     /// Results of which a device has only a piece, with their types. All pieces together are the value of the model.
     pub divided: Vec<(ValueName, Type)>,

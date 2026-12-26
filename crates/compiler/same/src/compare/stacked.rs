@@ -28,7 +28,7 @@ impl Comparison<'_> {
         Some(self.round(table, &axis, index).unwrap_or_else(|| self.exprs.add(Expr::select(table, &axis, index, elem))))
     }
 
-    /// `None` if `all` is not the values of all rounds along `axis`.
+    /// The value of round `k`. `None` if `all` is not the values of all rounds along `axis`.
     fn round(&self, all: Id, axis: &str, k: usize) -> Option<Id> {
         let e = self.exprs.get(all);
         let here = (e.op == STACK).then(|| (&e.attrs[0], &e.reads));
@@ -36,7 +36,7 @@ impl Comparison<'_> {
         all.get(k).copied().filter(|id| along == axis && self.exprs.get(*id).elem == e.elem)
     }
 
-    /// The model can read single rounds without it.
+    /// Whether the plan makes a stack only to read single rounds of it. The model can read these without a stack.
     pub(super) fn only_entries(&self, p: &Placed) -> bool {
         let (name, id) = (&p.instr.out.name, self.lines.values[&p.instr.out.name]);
         let one = |r: &Placed| self.exprs.get(id).reads.contains(&self.lines.values[&r.instr.out.name]);
@@ -44,7 +44,7 @@ impl Comparison<'_> {
         self.exprs.get(id).op == STACK && !self.system.returns.contains(name) && program.iter().filter(|r| r.instr.reads().contains(&name)).all(one)
     }
 
-    /// An error if the rounds multiply them by something else than 1.
+    /// The stack that a `join` of [`Written`](crate::rounds::Written) makes. An error if the rounds multiply its values by something else than 1.
     pub(super) fn stacked(&mut self, p: &Placed) -> Result<Option<Id>, Unclear> {
         let Some(one) = self.ones.get(&p.instr.out.name) else { return Ok(None) };
         if self.exprs.number(self.lines.read(p.at(), one)?) != Some(1) {
@@ -62,7 +62,7 @@ impl Comparison<'_> {
         }))
     }
 
-    /// `None` if `id` is not the values of all rounds.
+    /// Why the stack `id` is not `want`. `None` if `id` is not a stack.
     pub(super) fn other_rounds(&self, id: Id, want: Id) -> Option<String> {
         let a = self.exprs.get(id);
         if a.op != STACK {
@@ -83,5 +83,5 @@ impl Comparison<'_> {
     }
 }
 
-/// No model has it: a value for each entry of an axis.
+/// The name of an expression that no model has: a value for each entry of an axis.
 pub(super) const STACK: &str = "stack";

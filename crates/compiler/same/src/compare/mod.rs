@@ -19,11 +19,11 @@ pub(crate) struct Comparison<'a> {
     exprs: &'a mut Exprs,
     model: &'a Model<'a>,
     lines: Lines,
-    /// The standard ones, and those of the model.
+    /// The names of the standard instructions, and of those in the model.
     known: HashSet<String>,
     /// See [`same`](crate::same()).
     trust: &'a [&'a str],
-    /// What they must compute, or why it cannot be so; by the first result.
+    /// For each line on trust, by its first result: the function that it must compute, or why the model rules that out.
     trusted: HashMap<ValueName, Result<String, Failed>>,
     system: &'a System,
     types: HashMap<&'a ValueName, &'a Type>,
@@ -34,7 +34,7 @@ pub(crate) struct Comparison<'a> {
     ones: &'a HashMap<ValueName, ValueName>,
 }
 
-/// One that is not what the model returns at its place.
+/// A result of the plan that is not what the model returns at its place.
 struct Returned<'a> {
     name: &'a ValueName,
     id: Id,
@@ -83,7 +83,7 @@ impl<'a> Comparison<'a> {
             if id != *want {
                 match self.first(&Returned { name, id, want: *want }) {
                     Ok(d) => return Ok(Answer::Different(d)),
-                    // another result can be certainly different
+                    // go on, because a later result can be different for certain
                     Err(why) => open = open.or(Some(why)),
                 }
             }
@@ -118,7 +118,7 @@ impl<'a> Comparison<'a> {
         needed
     }
 
-    /// A difference only for an input that is not that of the model.
+    /// Notes which values the line makes. The only difference that is found here is an input that the model does not have.
     fn line(&mut self, p: &Placed) -> Result<Option<Difference>, Unclear> {
         let i = &p.instr;
         if let Some(id) = self.stacked(p)?.or_else(|| self.entry(i)) {
@@ -178,7 +178,7 @@ impl<'a> Comparison<'a> {
         }).map(|f| (made, f))
     }
 
-    /// What is returned, or its pieces, can have another name in the model.
+    /// The value of the model that `name` is taken for. A result is found by its place, because it can have another name in the model.
     fn of_name(&self, name: &ValueName) -> Option<(Id, &Origin<'_>)> {
         let returned = self.system.returns.iter().position(|r| whole_name(name) == whole_name(r)).and_then(|k| self.model.returned.get(k));
         let id = match returned {
@@ -232,7 +232,7 @@ impl<'a> Comparison<'a> {
         let inputs = &self.model.function.inputs;
         let own = if let Some(Layer::Number(l)) = source.layer { self.model.files.get(&(name.to_string(), l)) } else { None };
         let whole = inputs.iter().map(|i| (i, i.whole.as_ref().unwrap_or(&i.value))).find(|(_, v)| v.name == name);
-        // the layers around another one read an entry each of the weight `p_w_l1`
+        // with layers in layers, each of the outer ones loads an entry of a weight such as `p_w_l1`
         let Some((input, v)) = own.map(|i| (*i, &i.value)).or(whole).or_else(|| inputs.iter().map(|i| (i, &i.value)).find(|(i, v)| !i.is_direct() && v.name == name)) else {
             return Err(Problem::error(self.model.function.site.pos, format!("the plan loads {source}, but the model has no input {name}")));
         };
@@ -259,7 +259,7 @@ impl<'a> Comparison<'a> {
     }
 
     /// The first line that the result needs and that makes something else than the model, from operands that are in the model. An error if nothing
-    /// says what the line computes, or if the result can be the same all the same.
+    /// says what the line computes, or if the result could still be the same.
     fn first(&self, returned: &Returned) -> Result<Difference, Unclear> {
         let needed = self.needed();
         let sums: HashSet<&str> = self.lines.parts.values().map(|(_, p)| p.sum).collect();
@@ -275,7 +275,7 @@ impl<'a> Comparison<'a> {
         // numbers that are not there either, and what it reads with them says that
         let counts = |p: &Placed| p.instr.op.mnemonic() == "position" || self.exprs.number(self.lines.values[&p.instr.out.name]).is_some();
         let line = lines.clone().find(|p| !sums.contains(p.instr.op.mnemonic()) && !counts(p) && !self.only_entries(p));
-        // a right value in the wrong place, although it was counted in another way
+        // if a value of the model is returned in the wrong place, no line is wrong, also not one that counts in another way
         let line = line.or_else(|| lines.next().filter(|_| !self.model.origins.contains_key(&returned.id)));
         let mut d = match line {
             Some(p) if self.trusted.contains_key(&p.instr.out.name) => match &self.trusted[&p.instr.out.name] {
@@ -327,7 +327,7 @@ impl<'a> Comparison<'a> {
             if a.attrs != b.attrs {
                 why.push(format!("it has {} here and {} in the model", a.attrs.join(", "), b.attrs.join(", ")));
             }
-            // those that both read say nothing, as often as both do
+            // a value that both read is left out, once for each time that both read it
             let only = |x: &Expr, y: &Expr| {
                 let mut left = y.reads.clone();
                 let new = x.reads.iter().filter(|r| left.iter().position(|l| l == *r).map(|k| left.swap_remove(k)).is_none());
@@ -345,7 +345,7 @@ impl<'a> Comparison<'a> {
         self.at_origin(o, format!("{line} is not {} of the model: {}", o.name, why.join("; ")))
     }
 
-    /// By the name of the result; or the only one that reads the same or does the same with a part of it.
+    /// The value of the model that the line should have made: the one with the name of its result, or else the one that shares most operands with it.
     fn meant(&self, i: &Instr, id: Id, returned: &Returned) -> Option<(Id, &Origin<'_>)> {
         let named = if id == returned.id { Some(returned.want) } else { self.model.named.get(&whole_name(&i.out.name)).copied() };
         let e = self.exprs.get(id);
@@ -358,7 +358,7 @@ impl<'a> Comparison<'a> {
     }
 }
 
-/// Also after its pieces are put together. The padding of a divided axis belongs to the pieces.
+/// How the result differs from `v` even after its pieces are put together. Padding of a divided axis belongs to the pieces, so it is no difference.
 fn another_form(ty: &Type, v: &Value) -> Option<&'static str> {
     let partial = ty.is_partial();
     let ordered = ty.axes.iter().map(|a| a.name.as_str()).eq(v.axes.iter().map(|(a, _)| a.as_str()));
