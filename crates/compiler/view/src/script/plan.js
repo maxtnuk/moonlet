@@ -10,6 +10,10 @@ const DEVICE = D.levels.at(-1).name;
 const step = k => D.levels.slice(k + 1).reduce((n, l) => n * l.count, 1);
 const place = (d, k) => Math.floor(d / step(k)) % D.levels[k].count;
 
+/** ` · device 3` for chip 1 of node 1: its number among all, as `print(plan)` and `moonlet show --device` have it. A box that stands for several has
+ * devices with other numbers too, and a named program does not know those of the whole run. */
+const numbered = (devices, folded) => COUNT === D.levels.at(-1).count || folded || D.program !== undefined ? '' : el('span', { className: 'among' }, ` · device${devices.length > 1 ? 's' : ''} ${ranges(devices)}`);
+
 /** `node 0 · all 4 chips` */
 function called(devices) {
   if (devices.length === COUNT && COUNT > 1) return `all ${COUNT} ${DEVICE}s, the same`;

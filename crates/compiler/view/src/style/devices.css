@@ -9,6 +9,7 @@
 .inside.chips { grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); }
 .chip { background: var(--page); border-radius: 6px; padding: 7px 8px; min-width: 0; font-size: 12px; }
 .chip b { display: block; }
+.among { font-weight: 400; color: var(--soft); }
 .box.team { outline: 2px dashed var(--ink); outline-offset: 2px; }
 .busy svg { display: inline; vertical-align: -2px; }
 .fold { font-size: 12px; font-weight: 400; padding: 0 8px; }
