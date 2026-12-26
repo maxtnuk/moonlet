@@ -17,13 +17,13 @@ use moonlet::ops::Kind;
 use moonlet::{BinaryName, InstrRef, Placed};
 use std::collections::{HashMap, HashSet};
 
-/// More lines than this are not counted.
+/// A plan with more lines, every round of its loops counted, is [`Error::TooLong`].
 const MOST: usize = 100_000;
 
 pub(crate) struct Lines<'a> {
     of: Ctx,
     all: Vec<Fact>,
-    /// By the line of the text, because it does the same in every round.
+    /// The work and the devices of each line of the text, because it does the same in every round.
     known: HashMap<*const Placed, (Work, Vec<usize>)>,
     rounds: Vec<Round>,
     /// What used each lane last: the last lines, and the end of the last loop.
@@ -32,9 +32,9 @@ pub(crate) struct Lines<'a> {
 
 pub(crate) struct Done {
     pub(crate) facts: Vec<Fact>,
-    /// The lines that are over when an instruction outside of all loops is.
+    /// For each instruction outside of all loops, the lines that are over when it is.
     pub(crate) ends: HashMap<InstrRef, Vec<usize>>,
-    /// The lines that wait for one of another program (GR5).
+    /// (a line, the instruction of another program that it waits for) (GR5)
     pub(crate) outside: Vec<(usize, InstrRef)>,
 }
 
@@ -47,7 +47,7 @@ impl<'a> Lines<'a> {
         let (mut ends, mut outside): (HashMap<InstrRef, Vec<usize>>, _) = (HashMap::new(), vec![]);
         for p in program {
             let is_loop = matches!(p.instr.op.kind(), Kind::Loop { .. });
-            // the verifier has seen that they are there
+            // the verifier has seen that the instructions in `after` are there
             let mut before: Vec<usize> = p.instr.after.iter().filter_map(|a| ends.get(a)).flatten().copied().collect();
             for lane in p.lanes() {
                 let Some((last, of_loop)) = self.lanes.get(&lane) else { continue };

@@ -29,7 +29,7 @@ pub struct Schedule {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Exposed {
     pub at: String,
-    /// Among the facts.
+    /// The number of its fact.
     pub line: usize,
     /// The time in which it does not compute, on the device where that is longest.
     pub seconds: Seconds,
@@ -104,7 +104,7 @@ fn count(facts: &[Fact]) -> usize {
     facts.iter().flat_map(|f| &f.devices).max().map_or(0, |d| d + 1)
 }
 
-/// 0 is for computing.
+/// The lane of each fact: 0 for computing, and one more for each kind of link.
 fn lanes(facts: &[Fact]) -> Vec<usize> {
     let mut links: Vec<&str> = vec![];
     facts.iter().map(|f| {
@@ -159,7 +159,7 @@ pub fn schedule(facts: &[Fact], seconds: &[Seconds]) -> Schedule {
         for &d in &facts[i].devices {
             let (gap, first) = uncovered(&t, &computed[d], d, t.start[i][d], t.end[i][d]);
             all += seconds[i];
-            // less than the rounding of the sums is nothing
+            // a gap this small comes from the rounding of the sums
             if gap <= 1e-9 * t.end[i][d] {
                 continue;
             }
@@ -175,7 +175,7 @@ pub fn schedule(facts: &[Fact], seconds: &[Seconds]) -> Schedule {
     Schedule { one_by_one, overlapped: t.last(), hidden: (all > 0.0).then(|| (1.0 - open / all).clamp(0.0, 1.0)), exposed }
 }
 
-/// (how long, from when on)
+/// (for how long the device does not compute between `from` and `to`, from when on)
 fn uncovered(t: &Times, computed: &[usize], d: usize, from: Seconds, to: Seconds) -> (Seconds, Seconds) {
     let (mut now, mut gap, mut first) = (from, 0.0, None);
     for &c in &computed[computed.partition_point(|c| t.end[*c][d] <= from)..] {
@@ -205,7 +205,7 @@ fn why(facts: &[Fact], seconds: &[Seconds], t: &Times, computed: &[usize], d: us
         let on = facts[*n].after.iter().copied().filter(|a| !t.end[*a][d].is_nan()).max_by(|a, b| t.end[*a][d].total_cmp(&t.end[*b][d]));
         (at(*n), on.filter(|on| *on != comm).map(at))
     });
-    // the next line is none of them, because it waits. One that takes no time, such as a load, would hide nothing
+    // this never finds the line that is computed next, because that one waits. One that takes no time, such as a load, would hide nothing
     let can = |c: &&usize| seconds[**c] > 0.0 && !facts[**c].after.iter().any(|a| t.end[*a][d] > first);
     Exposed { at: facts[comm].at.clone(), line: comm, seconds: gap, next, meanwhile: left.iter().find(can).map(|c| at(*c)) }
 }
@@ -312,7 +312,7 @@ mod tests {
         (0..all.len()).map(line).collect::<Vec<_>>().join("|")
     }
 
-    /// Both kinds of links are busy at the same time, and one is hidden behind nothing.
+    /// Both kinds of links are busy at the same time. Neither is hidden, because nothing is computed meanwhile.
     #[test]
     fn every_kind_of_link_has_a_lane() {
         let levels = "  level node = chip × 2  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n";

@@ -5,11 +5,11 @@ use moonlet::{Coord, Name, Section, System, SystemFile};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Crew {
     pub name: Name,
-    /// `chip`
+    /// The kind of its devices: `chip`.
     pub kind: Name,
     /// Their numbers in the run, in the order of the numbers within the program.
     pub devices: Vec<usize>,
-    /// Counted within the program.
+    /// The levels of the program. It numbers the devices within the program.
     pub machine: Machine,
 }
 
@@ -17,9 +17,9 @@ pub(crate) struct Layout {
     pub(crate) system: SystemFile,
     /// One per program of the system.
     pub(crate) machines: Vec<Machine>,
-    /// The same with names. Empty for a system with one unnamed program.
+    /// The machines with the names of their programs. Empty for a system with one unnamed program.
     pub(crate) crews: Vec<Crew>,
-    /// Per device of the run, in the topology.
+    /// Per device of the run: its coordinates in the topology.
     pub(crate) coords: Vec<Vec<Coord>>,
     /// Per device of the run: the program, and the number within it.
     pub(crate) home: Vec<(usize, usize)>,

@@ -139,7 +139,7 @@ fn basic_is_s44_plus_latency() {
     assert!(m.communication_time(&comm(G3, "nvlink:ar1")).unwrap_err().to_string().contains("latency.nvlink"));
 }
 
-/// Only the instructions named have a speed of their own. In place of the 128 multiplications and 160 bytes, or of no time.
+/// Only the instructions named have a speed of their own. It counts in place of the 128 multiplications and 160 bytes. A `load` has no time without it.
 #[test]
 fn an_instruction_with_its_own_speed() {
     let m = |more: &str| Basic::parse(&format!("muls_per_s 1e12\nmemory_bytes_per_s 1e9\nlatency.ib 5e-6\nlatency.nvswitch 1e-6\n{more}")).unwrap();
@@ -335,7 +335,7 @@ fn copies_in_a_loop() {
     let all = try_facts(&text).unwrap();
     let basic = Loaded(Basic::parse("muls_per_s 1e12\nmemory_bytes_per_s 1\nmemory_bytes_per_s.sram 1e10").unwrap());
     let seconds: Vec<_> = all.iter().map(|f| f.work.time(&basic).unwrap()).collect();
-    // a round takes 80 + 32 + 80 ns, and a copy is computed: nothing of it is beside anything else
+    // a round takes 80 + 32 + 80 ns, and a copy is in the lane for computing, so nothing overlaps
     let s = schedule(&all, &seconds);
     near(Ok(s.one_by_one), 5.0 * 192e-9);
     near(Ok(s.overlapped), 5.0 * 192e-9);

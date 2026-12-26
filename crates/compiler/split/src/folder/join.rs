@@ -200,7 +200,7 @@ fn groups(on: &[&DeviceProgram]) -> Result<(), Error> {
 }
 
 impl DeviceProgram {
-    /// By the names of the loops around it and its own, because two loops can use the same names.
+    /// The group of each line inside of the loop `of`, by the names of the loops around the line and its own: two loops can use the same names.
     fn rounds(&self, of: &Placed, around: &Values, device: usize, path: &mut Vec<InstrRef>, found: &mut HashMap<Vec<InstrRef>, Vec<usize>>) -> Result<(), Error> {
         let carried = of.instr.carried();
         let values = around.inside(&of.instr, &carried);
