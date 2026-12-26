@@ -12,9 +12,13 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::rc::Rc;
+use moonlet::ops::AxisRule;
 use crate::compute::{Lost, Proof};
-use crate::compute::stands::Given;
+use crate::compute::Step;
+use crate::compute::stands::{Given, Stood, unsaid};
+use crate::compute::uneven::{Span, Uneven};
 use crate::log::{Arg, Call, Event, Tensor};
+use crate::log::ops::Stand;
 use crate::replay::Node;
 use crate::run::{Finding, Run, State};
 use crate::run::found::{Found, Kind};
@@ -22,6 +26,8 @@ use crate::system::chains::Reader;
 
 pub(super) struct Inside {
     given: Given,
+    /// What its only tensor is, if that is a piece of another size than those of the other ranks.
+    rows: Option<Uneven>,
     /// The tensors that it may read: its arguments, and what it made.
     own: HashSet<usize>,
     /// The memory that was there before. A write to any other can be seen by nobody else.
@@ -70,7 +76,12 @@ impl<'a> Run<'a> {
         let rank = &self.ranks[r];
         let tensors: Vec<&Rc<Tensor>> = call.args.iter().flat_map(|(_, a)| a.tensors()).map(|t| t.0).collect();
         let known = call.args.iter().filter_map(|(n, a)| Some((n.clone(), rank.read(a.tensor()?, &call.place, self.program, Reader::Other))));
+        let rows = match (&tensors[..], tensors.first().and_then(|t| rank.step(t))) {
+            ([_], Some(Step::Uneven(u))) => Some(*u),
+            _ => None,
+        };
         let inside = Inside {
+            rows,
             given: Given { call: call.clone(), tensors: known.collect() },
             own: tensors.iter().map(|t| t.id).collect(),
             before: rank.memory.keys().copied().chain(tensors.iter().map(|t| t.memory)).collect(),
@@ -128,11 +139,18 @@ impl<'a> Run<'a> {
         let old = outs.iter().any(|t| args.contains(&t.id) || !inside.own.contains(&t.id));
         let twice = outs.iter().enumerate().any(|(k, t)| outs[..k].iter().any(|u| u.id == t.id));
         let lost = |why: &str| Lost::new(false, format!("{}, which {why}", stand.function), &call.place);
+        let mut rows = None;
         let stood = match &inside.trouble {
             Some(e) => Err(e.clone()),
             None if old => Err(lost("gives a tensor that was there before")),
             None if twice => Err(lost("gives one tensor twice")),
-            None => self.program.stood(&stand, &inside.given, &outs.iter().map(|t| &**t).collect::<Vec<_>>()),
+            None => match (&inside.rows, &outs[..]) {
+                (Some(u), [out]) if let Some(s) = self.stood_for_rows(&stand, &inside.given, u, out) => s.map(|(s, u)| {
+                    rows = Some(u);
+                    s
+                }),
+                _ => self.program.stood(&stand, &inside.given, &outs.iter().map(|t| &**t).collect::<Vec<_>>()),
+            },
         };
         let stood = stood.and_then(|s| {
             if self.calls.fits(&stand.op, s.order.clone()) { Ok(s) } else { Err(lost("was called before with its axes in another order")) }
@@ -151,6 +169,14 @@ impl<'a> Run<'a> {
                 }
                 *self.calls.lines.entry((r, s.line)).or_default() += 1;
                 outs.iter().skip(s.results.len()).for_each(|t| self.ranks[r].put(t, State::Lost(lost(&format!("gives this besides what {} gives", stand.op)))));
+                if let Some(u) = rows {
+                    // what the function gives for the zeros after the end is not known
+                    let node = if u.span.zero { self.rows_known(&u) } else { None };
+                    let rank = &mut self.ranks[r];
+                    rank.put(&outs[0], State::from(u.plain()));
+                    node.and_then(|n| rank.nodes.insert(outs[0].id, n));
+                    return;
+                }
                 for (t, p) in outs.iter().zip(s.results) {
                     let node = p.sums.is_empty().then(|| self.node(Node::Known(p.clone())));
                     let rank = &mut self.ranks[r];
@@ -161,6 +187,31 @@ impl<'a> Run<'a> {
             // what is known of the inside does not say more than this
             Err(e) => outs.iter().for_each(|t| self.ranks[r].put(t, State::Lost(e.clone()))),
         }
+    }
+
+    /// The same for 25 of 49 rows, if the instruction can have the rows on several devices: then it computes each for itself, and what it gives is
+    /// these rows of its result.
+    fn stood_for_rows(&self, stand: &Stand, given: &Given, u: &Uneven, out: &Tensor) -> Option<Result<(Stood, Uneven), Lost>> {
+        let whole = u.whole.as_ref().ok()?;
+        let given = Given { call: given.call.clone(), tensors: given.tensors.iter().map(|(n, _)| (n.clone(), Ok(whole.clone()))).collect() };
+        // where the operand has them, if the result can have them in several dimensions
+        let dims = std::iter::once(u.dim).chain((0..out.shape.len()).filter(|d| *d != u.dim));
+        let mut ways = dims.filter(|d| out.shape.get(*d) == Some(&u.span.len)).filter_map(|dim| {
+            let mut all = out.clone();
+            all.shape[dim] = u.span.size;
+            let s = self.program.stood(stand, &given, &[&all]).ok()?;
+            let line = &self.program.lines[s.line];
+            let [p] = &s.results[..] else { return None };
+            let span = Span::new(u.span.start, u.span.len, u.span.size, false);
+            let own = Uneven { whole: Ok(self.program.alike(vec![p.clone()])), dim, span, why: u.why.clone() };
+            let axis = own.axis(p)?;
+            let same = line.axis(axis)?.rule == AxisRule::Keep && whole.iter().any(|x| line.reads.contains(&x.of) && u.axis(x) == Some(axis));
+            same.then_some((s, own))
+        });
+        let first = ways.next()?;
+        // 3 of 5 rows with 3 columns: the function could have turned them
+        let several = ways.next().is_some();
+        Some(if several { Err(Lost::new(false, unsaid(stand, 0, 1, out, &first.0.results[0].dims), &given.call.place)) } else { Ok(first) })
     }
 
     /// Whether a rank did a line more often than the system. Then its calls are not one for each line, and it could have written out another line.
@@ -410,5 +461,95 @@ aten::sum(self=%0, dim=[1], keepdim=false, dtype=none) -> %3:float32[6]&3 @ f.py
         let second = |op: &str| log(1, &format!("input w %0:float32[4]&0 at [0]\naten::{op}(self=%0) -> %1:float32[4]&1 @ f.py:2\nresult %1\n"));
         assert_eq!(told(system, &[log(0, first), second("silu")]), "matches, if rule is what f computes; the inside of f (g.py:1) was not compared. It was called on rank 0 with q[t], and gave [t]");
         assert!(told(system, &[log(0, first), second("exp")]).starts_with("different: "));
+    }
+
+    /// Two ranks have 3 and 2 of the 5 rows of `x`, and call the function with them. `A` to `B` are the rows of a rank, `N` how many, and `M` how many
+    /// are missing to 3.
+    const OWN: &str = "aten::slice(self=%0, dim=0, start=A, end=B, step=1) -> %1:float32[N,4]&0 @ f.py:1; ";
+    const CALL: &str = "call 0 op::rule(x=%1) @ f.py:2; aten::sin(self=%1) -> %2:float32[N,4]&2 @ g.py:1; called 0 -> %2; ";
+    const PADDED: &str = "aten::constant_pad_nd(self=%1, pad=[0, 0, 0, M], value=0.0) -> %3:float32[3,4]&3 @ f.py:1; call 0 op::rule(x=%3) @ f.py:2; aten::sin(self=%3) -> %2:float32[3,4]&2 @ g.py:1; called 0 -> %2; ";
+    const TURNED: &str = "aten::t(self=%1) -> %3:float32[4,N]&0 @ f.py:1; call 0 op::rule(x=%3) @ f.py:2; aten::sin(self=%3) -> %4:float32[4,N]&4 @ g.py:1; called 0 -> %4; aten::t(self=%4) -> %2:float32[N,4]&4 @ f.py:3; ";
+    const SUM: &str = "aten::sum(self=%2, dim=[0], keepdim=false, dtype=none) -> %9:float32[4]&9 @ f.py:4; begin 0 c10d::allreduce_(tensors=[%9]) group 0 [0,1] reduce sum @ f.py:5; waited 0; ";
+    const ALL: &str = "begin 0 c10d::allgather_(output_tensors=[[%6:float32[3,4]&6, %7:float32[3,4]&7]], input_tensors=[%2]) group 0 [0,1] @ f.py:5; waited 0; aten::cat(tensors=[%6, %7], dim=0) -> %8:float32[6,4]&8 @ f.py:6; aten::slice(self=%8, dim=0, start=0, end=5, step=1) -> %9:float32[5,4]&8 @ f.py:6; ";
+
+    #[test_case("x{*} → {*}", &[OWN, CALL, SUM], "", "" => "matches"; "each cell for itself")]
+    #[test_case("x{*, k} → {*, k}", &[OWN, CALL, SUM], "", "" => "matches"; "each row for itself")]
+    #[test_case("x{*} → {*}", &[OWN, TURNED, SUM], "", "" => "matches"; "the rows as columns")]
+    #[test_case("x{*} → {*}", &[OWN, CALL, "aten::t(self=%3) -> %2:float32[N,4]&5 @ f.py:3; ", SUM], "aten::sin(self=%1) -> %2:float32[N,4]&2 @ g.py:1; called 0 -> %2", "aten::sin(self=%1) -> %5:float32[N,4]&5 @ g.py:1; aten::t(self=%5) -> %3:float32[4,N]&5 @ g.py:1; called 0 -> %3" => "matches"; "a function that turns them")]
+    #[test_case("x{*} → {*}", &[OWN, PADDED, ALL], "", "" => "matches"; "zeros after the end, which are cut off after a gather")]
+    #[test_case("x{*} → {*}", &[OWN, PADDED, SUM], "", "" => "unclear"; "a sum over what the function gives for zeros")]
+    #[test_case("x{*} → {*}", &[OWN, CALL, SUM], "start=A, end=B", "start=0, end=N" => "unclear"; "the first rows on both ranks")]
+    #[test_case("x{*} → {*}", &[OWN, CALL, SUM], "sum(self=%2", "sum(self=%1" => "unclear"; "the sum of what went in")]
+    #[test_case("x{*} → {*}", &[OWN, CALL, SUM], "call 0", "aten::mul(self=%1, other=2) -> %5:float32[N,4]&5 @ f.py:1; call 0" => "matches"; "something that nothing reads")]
+    #[test_case("x{*} → {*}", &[OWN, "aten::mul(self=%1, other=2) -> %5:float32[N,4]&5 @ f.py:1; ", CALL, SUM], "op::rule(x=%1) @ f.py:2; aten::sin(self=%1)", "op::rule(x=%5) @ f.py:2; aten::sin(self=%5)" => "unclear"; "twice the rows, which the function could undo")]
+    #[test_case("x{*} → {*}", &[OWN, CALL, SUM], "called 0 -> %2; ", "called 0 -> %2; aten::mul_(self=!%2, other=2) -> %2 @ f.py:3; " => "unclear"; "twice what the function gives")]
+    #[test_case("x{*} → {*}", &[OWN, "aten::exp(self=%1) -> %5:float32[N,4]&5 @ f.py:1; ", CALL, SUM], "aten::sin(self=%1)", "aten::add(self=%1, other=%5, alpha=1)" => "unclear"; "the function reads something else")]
+    // the numbers of an instruction that is known can be computed
+    #[test_case("exp", &[OWN, CALL, SUM], "", "" => "matches"; "a known instruction")]
+    #[test_case("exp", &[OWN, CALL, SUM], "called 0 -> %2; ", "called 0 -> %2; aten::mul_(self=!%2, other=2) -> %2 @ f.py:3; " => "different"; "twice what a known instruction gives")]
+    #[test_case("exp", &[OWN, PADDED, SUM], "", "" => "unclear"; "a sum over what a known instruction gives for zeros")]
+    #[test_case("exp", &[OWN, PADDED, SUM], "begin 0 c10d::allreduce_(tensors=[%9])", "aten::sub_(self=!%9, other=M, alpha=1) -> %9 @ f.py:4; begin 0 c10d::allreduce_(tensors=[%9])" => "unclear"; "the exp of a zero, taken off again")]
+    fn rows_of_several_sizes(def: &str, run: &[&str], from: &str, to: &str) -> String {
+        let whole = if def.contains('k') { " k=k" } else { "" };
+        let (op, def) = if def.contains('{') { ("rule", format!("op rule {def}\n\n")) } else { (def, String::new()) };
+        let end = if run.contains(&ALL) {
+            "  nvswitch:ag1: all_gather a group=chip axis=t order=[0 1] → y.g : {t:5▹6, k:4} f32 ^  after(chip:e1)\n  chip:tr1: trim y.g axis=t → y : {t:5, k:4} f32 ^  after(nvswitch:ag1)\n"
+        } else {
+            "  chip:e2: sum a[t/chip, k] over=t → y.p : {k:4} f32 +chip  after(chip:e1)\n  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {k:4} f32 ^  after(chip:e2)\n"
+        };
+        let system = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\n{def}program\n  chip:ld1: load x ← ext → x : {{t:5, k:4}} f32 ^\n  \
+            chip:pd1: pad x axis=t 5→6 → x.s : {{t:5▹6/chip, k:4}} f32  after(chip:ld1)\n  chip:e1: {op} x.s[t/chip, k]{whole} → a : {{t:5▹6/chip, k:4}} f32  after(chip:pd1)\n{end}  return y\n");
+        let text = run.concat();
+        assert!(text.contains(from), "{text}");
+        let text = text.replace(from, to).replace("op::rule", &format!("op::{op}"));
+        let log = |r: usize| {
+            let own = text.replace("start=A", &format!("start={}", 3 * r)).replace("end=B", &format!("end={}", 3 + 2 * r)).replace("end=N", &format!("end={}", 3 - r)).replace("[N,", &format!("[{},", 3 - r)).replace(",N]", &format!(",{}]", 3 - r)).replace("0, M]", &format!("0, {r}]")).replace("other=M", &format!("other={r}"));
+            (format!("{r}"), format!("moonlet log 1\nrank {r} of 2\nop {op} f g.py:1\ninput x %0:float32[5,4]&0 at [0,0]\n{}result %9 @ f.py:7\nfinished\n", own.replace("; ", "\n")))
+        };
+        let said = told(&system, &[log(0), log(1)]);
+        said.split([':', ',']).next().unwrap().to_string()
+    }
+
+    /// A rank cuts all 5 rows into 2 and 3, calls the function for each, and joins what it gives.
+    #[test_case("x{*} → {*}", "" => "matches"; "each cell for itself")]
+    #[test_case("x{*, k} → {*, k}", " k=k" => "matches"; "each row for itself")]
+    #[test_case("x{*, t} → {*, t}", " t=t" => "unclear"; "a function that needs all rows at once")]
+    fn in_two_calls(def: &str, keys: &str) -> String {
+        joined(def, &format!("x[t, k]{keys}"), 4, "x=%N", ["", ""])
+    }
+
+    /// The system gives the function the same value twice, and the run something else the second time.
+    #[test_case("w=%N" => "unclear"; "twice the same")]
+    #[test_case("w=%8" => "unclear"; "another one")]
+    fn two_arguments(w: &str) -> String {
+        joined("x{*}, w{*} → {*}", "x[t, k], x[t, k]", 4, &format!("x=%N, {w}"), ["", ""])
+    }
+
+    /// The rows of a rank with as many columns: 3 of the 5 rows, and 3 columns.
+    #[test_case("", "x=%N", ["", ""] => "unclear"; "not said")]
+    #[test_case(" [t, k]", "x=%N", ["", ""] => "matches"; "said")]
+    fn as_many_columns(axes: &str, args: &str, more: [&str; 2]) -> String {
+        joined("x{*} → {*}", "x[t, k]", 3, &format!("{args}|{axes}"), more)
+    }
+
+    /// With as many rows as columns the sizes do not say that the function turned what it got, and `ops=` can say it wrongly.
+    #[test_case(""; "not said")]
+    #[test_case(" [t, k]"; "said wrongly")]
+    fn turned_inside(axes: &str) {
+        let turn = ["aten::t(self=%3) -> %6:float32[5,2]&3 @ g.py:2\n", "aten::t(self=%4) -> %7:float32[5,3]&4 @ g.py:2\n"];
+        assert_eq!(joined("x{*} → {*}", "x[t, k]", 5, &format!("x=%N|{axes}"), turn), "unclear");
+    }
+
+    /// `more`: the last steps of the function, which give %6 and %7. Then the columns are joined.
+    fn joined(def: &str, reads: &str, k: usize, args: &str, more: [&str; 2]) -> String {
+        let (dim, a, b) = if more[0].is_empty() { (0, 3, 4) } else { (1, 6, 7) };
+        let (args, axes) = args.split_once('|').unwrap_or((args, ""));
+        let args = |n: &str| args.replace('N', n);
+        let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nop rule {def}\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:5, k:{k}}} f32 ^\n  chip:e1: rule {reads} → y : {{t:5, k:{k}}} f32 ^  after(chip:ld1)\n  return y\n");
+        let run = format!("aten::split_with_sizes(self=%0, split_sizes=[2, 3], dim=0) -> [%1:float32[2,{k}]&0, %2:float32[3,{k}]&0] @ f.py:1\naten::exp(self=%1) -> %8:float32[2,{k}]&8 @ f.py:1\n\
+            call 0 op::rule({}) @ f.py:2\naten::sin(self=%1) -> %3:float32[2,{k}]&3 @ g.py:1\n{}called 0 -> %{a}\ncall 1 op::rule({}) @ f.py:2\naten::sin(self=%2) -> %4:float32[3,{k}]&4 @ g.py:1\n{}called 1 -> %{b}\n\
+            aten::cat(tensors=[%{a}, %{b}], dim={dim}) -> %5:float32[5,{k}]&5 @ f.py:3\n", args("1"), more[0], args("2"), more[1]);
+        let said = told(&system, &[("0".into(), format!("moonlet log 1\nrank 0 of 1\nop rule f g.py:1{axes}\ninput x %0:float32[5,{k}]&0 at [0,0]\n{run}result %5 @ f.py:4\nfinished\n"))]);
+        said.split([':', ',']).next().unwrap().to_string()
     }
 }
