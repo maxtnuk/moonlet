@@ -108,7 +108,7 @@ fn a_cache_that_is_gathered_cannot_stay() {
     let dir = folder("steps-gathered");
     let programs = programs(&compiled(&dir, NODES, "  node,chip: kv\n"));
     let said = decode(&dir, &programs, &[1]).unwrap_err();
-    assert_eq!(said, "kc.new cannot be the next kc: it is {ctx:16, kv:8, hd:4} f64 ^, and kc is {ctx:16, kv:8/(node·chip), hd:4} f64. Divide both in the same way: a line of the placement such as chip: kc.new.<axis> keeps a result divided");
+    assert_eq!(said, "kc.new cannot be the next kc: it is {ctx:16, kv:8, hd:4} f64 ^, and kc is {ctx:16, kv:8/(node·chip), hd:4} f64\n  help: keep kc.new divided too: add \"kc.new.kv\" to the list of \"node,chip\" in the Placement, or in a file the line node,chip: kc.new.kv");
 }
 
 fn sizes(tok: usize) -> Sizes {
@@ -191,7 +191,7 @@ fn weights_that_stay() {
 #[test_case(&["kc"], &[("kc", "kc.new"), ("vc", "vc.new")] => "vc.new is the next vc, but the first run needs vc too: give it at the start"; "no first value")]
 #[test_case(&["kc", "vc", "w"], &[] => "there is no input w. The inputs are k, kc, q, slot, v, vc"; "a value that is no input")]
 #[test_case(&["kc", "k"], &[("kc", "kc.new")] => "device 0: k has an axis with an upper bound: {tok:..5, kv:8/(node·chip), hd:4} f64. What stays from run to run needs a size that does not change"; "a size that can change")]
-#[test_case(&["kc", "vc"], &[("kc", "y"), ("vc", "vc.new")] => "device 0: y cannot be the next kc: it is {tok:..5, kv:8, g:4, hd:4} f64 ^, and kc is {ctx:16, kv:8/(node·chip), hd:4} f64. Divide both in the same way: a line of the placement such as chip: y.<axis> keeps a result divided"; "another type")]
+#[test_case(&["kc", "vc"], &[("kc", "y"), ("vc", "vc.new")] => "device 0: y cannot be the next kc: it is {tok:..5, kv:8, g:4, hd:4} f64 ^, and kc is {ctx:16, kv:8/(node·chip), hd:4} f64"; "another type")]
 fn a_wrong_start(first: &[&str], carry: &[(&str, &str)]) -> String {
     let dir = folder(&this_test());
     let (folder, parts) = parts(&dir, &compiled(&dir, NODES, KEPT));
@@ -230,7 +230,7 @@ fn a_run_that_fails() {
     let mut wrong = given(1, 1);
     wrong.insert("slot".to_string(), Tensor::full(vec![1], 16.0));
     let said = all.run(&wrong).unwrap_err().to_string();
-    assert!(said.starts_with("device 0: chip:") && said.contains("is 16, which is not a row of the table"), "{said}");
+    assert!(said.starts_with("device 0: chip:") && said.contains("is 16, but the table or cache whose entry it names has only the entries 0 to 15"), "{said}");
     #[cfg(target_os = "linux")]
     assert!(!all.processes().iter().any(|p| runs_now(&p.to_string())));
     for again in [all.run(&given(1, 1)).err(), all.read("kc").err()] {
@@ -278,7 +278,7 @@ fn the_first_reason_is_said() {
     let mut run = |ids: [f64; 2]| all.run(&tensors([("x", Tensor::new(vec![3], vec![5.0, 6.0, 7.0])), ("ids", Tensor::new(vec![2], ids.to_vec()))]));
     assert_eq!(run([2.0, 0.0]).unwrap()[0].data(), [7.0, 5.0]);
     let said = run([2.0, 3.0]).unwrap_err().to_string();
-    assert!(said.starts_with("device 1: chip:e1: ") && said.contains("is 3, which is not a row of the table"), "{said}");
+    assert!(said.starts_with("device 1: chip:e1: ") && said.contains("is 3, but the table or cache whose entry it names has only the entries 0 to 2"), "{said}");
 }
 
 /// A device that does not get its inputs tells the others, which may wait for it already. Here the test is the caller.

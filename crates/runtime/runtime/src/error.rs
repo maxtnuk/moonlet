@@ -171,10 +171,24 @@ pub enum CarryError {
     #[error("{input} is loaded by {lines} lines, or in a loop, and only one line outside of loops can be left out")]
     Lines { input: String, lines: usize },
     /// The two must be the same cells in the same form.
-    #[error("{result} cannot be the next {input}: it is {found}, and {input} is {expected}{}", if found.axes.iter().any(|a| !a.split.is_empty()) == expected.axes.iter().any(|a| !a.split.is_empty()) { String::new() } else { format!(". Divide both in the same way: a line of the placement such as chip: {result}.<axis> keeps a result divided") })]
+    #[error("{result} cannot be the next {input}: it is {found}, and {input} is {expected}{}", keep_divided(result, found, expected))]
     Types { input: String, result: String, found: Box<Type>, expected: Box<Type> },
     #[error("{input} has an axis with an upper bound: {ty}. What stays from run to run needs a size that does not change")]
     Bound { input: String, ty: Box<Type> },
+}
+
+/// If they differ only in that the input is divided: the result was gathered, although nobody asked for it.
+fn keep_divided(result: &str, found: &Type, expected: &Type) -> String {
+    // a gathered value has lost its padding, so the sizes can differ
+    let same = found.axes.iter().map(|a| &a.name).eq(expected.axes.iter().map(|a| &a.name));
+    let mut split = expected.axes.iter().filter(|a| !a.split.is_empty());
+    match split.next() {
+        Some(a) if same && found.axes.iter().all(|a| a.split.is_empty()) && a.split.iter().all(|d| d.part.is_none()) => {
+            let levels = a.split.iter().map(|d| d.level.as_str()).collect::<Vec<_>>().join(",");
+            format!("\n  help: keep {result} divided too: add \"{result}.{0}\" to the list of \"{levels}\" in the Placement, or in a file the line {levels}: {result}.{0}", a.name)
+        }
+        _ => String::new(),
+    }
 }
 
 /// An instruction that a device cannot execute.
@@ -218,7 +232,7 @@ pub enum RowError {
     /// Also NaN and infinity.
     #[error("{cell} is {number}, which is not an integer")]
     NotInteger { cell: String, number: f64 },
-    #[error("{cell} is {number}, which is not a row of the table, which has {rows} of them, counted from 0")]
+    #[error("{cell} is {number}, but the table or cache whose entry it names has only the entries 0 to {}\n  help: make that axis larger, or give a number from 0 to {}", rows.saturating_sub(1), rows.saturating_sub(1))]
     Outside { cell: String, number: f64, rows: usize },
     /// Which of the two would stay is not said, so it is an error.
     #[error("{cell} is {row}, as is one before it, but each row can be written only once")]
@@ -363,5 +377,20 @@ impl From<PlaceError> for RuleError {
 impl From<MachineError> for RuleError {
     fn from(e: MachineError) -> RuleError {
         RuleError::Other(e.into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    #[test_case("{ctx:8, head:2} f32", "{ctx:8, head:2/chip} f32" => "\n  help: keep c.new divided too: add \"c.new.head\" to the list of \"chip\" in the Placement, or in a file the line chip: c.new.head"; "gathered")]
+    #[test_case("{head:3} f32", "{head:3▹4/chip} f32" => "\n  help: keep c.new divided too: add \"c.new.head\" to the list of \"chip\" in the Placement, or in a file the line chip: c.new.head"; "without its padding")]
+    #[test_case("{ctx:8/chip, head:2} f32", "{ctx:8, head:2/chip} f32" => ""; "divided along another axis")]
+    #[test_case("{tok:8, head:2} f32", "{ctx:8, head:2/chip} f32" => ""; "other axes")]
+    #[test_case("{head:2/chip} f32", "{head:2} f32" => ""; "only the result is divided")]
+    fn how_a_result_stays_divided(found: &str, expected: &str) -> String {
+        keep_divided("c.new", &found.parse().unwrap(), &expected.parse().unwrap())
     }
 }

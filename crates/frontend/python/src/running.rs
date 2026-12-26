@@ -1,9 +1,10 @@
 //! Devices that stay, for `moonlet.running`.
 
 use crate::STACK;
-use moonlet::Type;
+use moonlet::{Type, near};
 use moonlet_cpu::Cpu;
 use moonlet_device::{Carry, Error, Format, Parts, Start, StepsError, Stopper, Tensor};
+use moonlet_runtime::CodecError;
 use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::pybacked::PyBackedBytes;
@@ -88,7 +89,27 @@ impl Names {
 
     /// What the caller can do better is a `ValueError`. After a `RuntimeError`, the devices are gone.
     pub(crate) fn error(&self, e: Error) -> PyErr {
-        error(if let Error::Steps(e) = e { Error::Steps(self.of_model(e)) } else { e })
+        let e = if let Error::Steps(e) = e { Error::Steps(self.of_model(e)) } else { e };
+        if gone(&e) { error(e) } else { PyValueError::new_err(format!("{e}{}", self.help(&e))) }
+    }
+
+    fn help(&self, e: &Error) -> String {
+        let Error::Steps(e) = e else { return String::new() };
+        match e {
+            StepsError::NoInput { name, inputs } => self.meant(name, inputs).map(|h| format!("\n  help: {h}")).unwrap_or_default(),
+            StepsError::Value { input, error } => rounded(input, error).map(|h| format!("\n  help: {h}")).unwrap_or_default(),
+            _ => turned(e),
+        }
+    }
+
+    /// `up` for the weight `p.up`, or a name that is nearly right.
+    fn meant(&self, name: &str, inputs: &[String]) -> Option<String> {
+        let own: Vec<&String> = inputs.iter().filter(|i| i.rsplit_once('.').is_some_and(|(_, last)| last == name)).collect();
+        match own[..] {
+            [] => near(name, inputs.iter().map(String::as_str)).map(|n| format!("did you mean {n}?")),
+            [one] => Some(format!("{name} is called {one} here, since it is in a group of weights: write {}=…, or {{\"{one}\": …}} as the first argument", self.in_plan(one))),
+            _ => Some(format!("write one of {}=…, since {name} is in several groups of weights", own.iter().map(|i| self.in_plan(i)).collect::<Vec<_>>().join("=…, "))),
+        }
     }
 
     pub(crate) fn given(&self, all: Vec<(String, Given)>) -> PyResult<BTreeMap<String, Given>> {
@@ -110,15 +131,31 @@ fn other(names: &BTreeMap<String, String>, name: &str) -> String {
     names.get(whole).map_or_else(|| name.to_string(), |n| format!("{n}{entry}"))
 }
 
+/// Whether the devices have ended.
+fn gone(e: &Error) -> bool {
+    matches!(e, Error::Steps(StepsError::Failed { .. } | StepsError::Over { .. } | StepsError::Stopped) | Error::Tcp(_) | Error::Start { .. })
+}
+
 fn error(e: Error) -> PyErr {
-    let gone = |e: &Error| matches!(e, Error::Steps(StepsError::Failed { .. } | StepsError::Over { .. } | StepsError::Stopped) | Error::Tcp(_) | Error::Start { .. });
-    if gone(&e) { PyRuntimeError::new_err(e.to_string()) } else { PyValueError::new_err(format!("{e}{}", turned(&e))) }
+    if gone(&e) { PyRuntimeError::new_err(e.to_string()) } else { PyValueError::new_err(e.to_string()) }
+}
+
+/// Not for a number that is too large, which would become infinite.
+fn rounded(input: &str, e: &CodecError) -> Option<String> {
+    let CodecError::Cell { number, dtype, .. } = e else { return None };
+    let (numpy, largest) = match dtype.as_str() {
+        "f32" => ("float32", f64::from(f32::MAX)),
+        "f16" => ("float16", 65504.0),
+        _ => return None,
+    };
+    let name = input.rsplit('.').next()?;
+    number.parse::<f64>().is_ok_and(|n| n.abs() <= largest).then(|| format!("numbers are float64 in Python and NumPy if nothing else is said, and none is rounded here. To round them, give np.asarray({name}, \"{numpy}\")"))
 }
 
 /// Only if it says for certain what was given: the numbers can as well be others, which only happen to have the shape that fits when it is turned.
-fn turned(e: &Error) -> String {
+fn turned(e: &StepsError) -> String {
     match e {
-        Error::Steps(StepsError::Shape { input, found, expected, axes }) if found.len() == 2 && found[0] == expected[1] && found[1] == expected[0] => {
+        StepsError::Shape { input, found, expected, axes } if found.len() == 2 && found[0] == expected[1] && found[1] == expected[0] => {
             let (a, b) = (&axes[0], &axes[1]);
             format!(
                 "\n  help: if your {input} is {{{b}, {a}}}, give {input}.T\n  help: if its numbers are in the order of {{{a}, {b}}} already, give {input}.reshape({}, {}). The wrong one of the two gives other results, and no error",
