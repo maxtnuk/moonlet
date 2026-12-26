@@ -44,7 +44,7 @@ structure Ty (A D : Type) where
 
 variable {A D L R : Type} [DecidableEq A] [DecidableEq D] [CommRing R]
 
-/-- No digits also if there is no axis `a`: such a value is the same everywhere along it. -/
+/-- The digits that split axis `a`. There are none also if the list does not have it: such a value is the same everywhere along it. -/
 def splitIn : List (A × List D) → A → List D
   | [], _ => []
   | (b, ds) :: rest, a => if a = b then ds else splitIn rest a

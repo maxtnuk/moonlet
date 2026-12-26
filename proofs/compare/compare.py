@@ -37,12 +37,12 @@ def rust(folder, programs):
     found = {}
     for start in range(0, len(programs), 2000):  # a command line cannot name any number of files
         files = [f"{i}.system.moonlet" for i in range(start, min(start + 2000, len(programs)))]
-        # it ends with 1, because some programs are wrong
+        # `moonlet check` ends with 1, because some programs are wrong
         run = subprocess.run([os.environ["MOONLET"], "check", *files], cwd=folder, stdout=subprocess.PIPE, text=True, check=False)
         for line in run.stdout.splitlines():
             if m := re.match(r"(\d+)\.system\.moonlet: ", line):
                 found[at := int(m[1])] = []
-            elif m := re.match(r"  violation F1 +(\d+)\.system", line):  # it could not be read
+            elif m := re.match(r"  violation F1 +(\d+)\.system", line):  # the file could not be read
                 found[int(m[1])] = [("F1", -1, line)]
             elif m := re.match(r"  violation (\S+) +(\S+)", line):
                 found[at].append((m[1], refs[at].get(m[2], -1), line))

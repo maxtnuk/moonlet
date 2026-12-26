@@ -39,7 +39,7 @@ def Reads (T : Ty A D) (read : List (A × List D)) : Prop :=
 
 instance (T : Ty A D) (read : List (A × List D)) : Decidable (Reads T read) := inferInstanceAs (Decidable (_ ∧ _))
 
-/-- Without communication: every device has the whole axis, and takes its piece of it. -/
+/-- Cuts an operand without communication: every device has the whole axis, and takes its piece of it. -/
 def cutPieces (w : World A D L) (T : Ty A D) (read : List (A × List D)) (t : Pieces A D R) : Pieces A D R :=
   fun δ i => t δ fun a => if T.split a = splitIn read a then i a else place w (splitIn read) δ i a
 

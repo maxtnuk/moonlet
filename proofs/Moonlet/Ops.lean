@@ -28,7 +28,7 @@ structure Op (A R : Type) where
   /-- Whether the operands have the axes that they must have, such as `contract` in both of `matmul`. -/
   accepts : List (List A) → Bool
   rule : A → AxisRule A
-  /-- How many. -/
+  /-- How many results there are. -/
   results : Nat
   /-- The `linear` clauses: `[[0, 1]]` for `add`, `[[0], [1]]` for `mul`. -/
   additive : List (List Nat)
@@ -108,13 +108,13 @@ def joined : List (List (A × List D)) → List (A × List D)
   | [] => []
   | l :: rest => l ++ (joined rest).filter fun x => x.1 ∉ l.map (·.1)
 
-/-- Without axes if there is no operand `k`, so that no theorem has to ask. -/
+/-- The type of operand `k`. It is without axes if there is none, so that no theorem has to ask. -/
 def nth (Ts : List (Ty A D)) (k : Nat) : Ty A D := Ts.getD k ⟨[], []⟩
 
 /-- How the operands together split an axis. -/
 def splitOf (Ts : List (Ty A D)) : A → List D := splitIn (joined (Ts.map (·.axes)))
 
-/-- The first operand of a group is enough, because all have the same (`OpRules.group`). -/
+/-- The `+` digits of a group. Its first operand is enough, because all have the same (`OpRules.group`). -/
 def plusOf (Ts : List (Ty A D)) (g : List Nat) : List D := (nth Ts (g.headD 0)).plus
 
 /-- What the types of the operands must be. -/
@@ -124,7 +124,7 @@ structure OpRules (op : Op A R) (Ts : List (Ty A D)) : Prop where
   /-- An axis that several operands have is split the same way in all of them. -/
   same : ∀ T ∈ Ts, ∀ a ∈ T.names, T.split a = splitOf Ts a
   whole : ∀ T ∈ Ts, ∀ a ∈ T.names, (op.rule a matches .whole _) = true → splitOf Ts a = []
-  /-- O3, with the next two. -/
+  /-- O3 is this and the next two. -/
   partials : ∀ k ∈ List.range Ts.length, (nth Ts k).plus = [] ∨ ∃ g ∈ op.additive, k ∈ g
   /-- Adding a whole value to a partial sum would count it once on every device. -/
   group : ∀ g ∈ op.additive, ∀ k ∈ g, (nth Ts k).plus.Perm (plusOf Ts g)
@@ -204,7 +204,7 @@ def sizesOf (as : List A) : A → Nat := fun a => if a ∈ as then w.cells a (s 
 /-- The splits if only the axes `as` are split. -/
 def splitsOf (as : List A) : A → List D := fun a => if a ∈ as then s a else []
 
-/-- Those of them that the results have. -/
+/-- The splits of the axes `as` that the results have. -/
 def keptOf (as : List A) : A → List D := fun a => if a ∈ as ∧ op.isSum a = false then s a else []
 
 theorem cells_nil (a : A) : w.cells a [] = w.size a := by simp [World.cells, World.prod]

@@ -93,7 +93,7 @@ theorem sumOver_congr {bound : N → Nat} {f g : (N → Nat) → R} : ∀ {ns : 
         subst this
         rw [hq m hin, upd_same]; exact hi
 
-/-- The same, for a point that is itself below the bounds. -/
+/-- `sumOver_congr` for a point that is itself below the bounds. -/
 theorem sumOver_congr_below {bound : N → Nat} {f g : (N → Nat) → R} {ns : List N} {p : N → Nat} (hp : Below bound p)
     (h : ∀ q, Below bound q → (∀ n, n ∉ ns → q n = p n) → f q = g q) : sumOver bound ns f p = sumOver bound ns g p :=
   sumOver_congr fun q hq hb => h q (fun n => by by_cases hn : n ∈ ns; exact hb n hn; rw [hq n hn]; exact hp n) hq
@@ -113,7 +113,7 @@ theorem sumOver_start {bound : N → Nat} {f : (N → Nat) → R} (S : N → Pro
     · rfl
     · exact h n hn (by grind)
 
-/-- The same without bounds, for functions that cannot tell apart points that agree on `S`. -/
+/-- `sumOver_start` without bounds, for functions that cannot tell apart points that agree on `S`. -/
 theorem sumOver_rel {bound : N → Nat} {f : (N → Nat) → R} (S : N → Prop) : ∀ {ns : List N} {p q : N → Nat},
     (∀ n, S n → n ∉ ns → p n = q n) → (∀ p' q', (∀ n, S n → p' n = q' n) → f p' = f q') → sumOver bound ns f p = sumOver bound ns f q
   | [], p, q, h, hf => hf p q fun n hn => h n hn (by simp)
