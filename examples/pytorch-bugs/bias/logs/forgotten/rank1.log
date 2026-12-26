@@ -1,0 +1,10 @@
+moonlet log 1
+torch 2.16.0+cpu
+rank 1 of 2
+input x %0:float32[5,4]&0
+input W %1:float32[4,3]&1
+aten::mm(self=%0, mat2=%1) -> %2:float32[5,3]&2 @ layer.py:19
+input b %3:float32[3]&3
+aten::add(self=%2, other=%3, alpha=1) -> %4:float32[5,3]&4 @ layer.py:20
+result %4 @ record.py:25
+finished

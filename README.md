@@ -21,14 +21,14 @@ It is for people who write the code that divides a model themselves, with `torch
 
 <p>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/bias-dark.png">
-  <img src="docs/images/bias-light.png" alt="The plan in three steps: matmul, all_reduce, add. At step 2, each chip sends its part of the sum, dot.p, and both get the whole sum, dot.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/forgotten-dark.svg">
+  <img src="docs/images/forgotten.svg" alt="Left, a PyTorch function: line 19 is y = x @ W, line 20 returns y + b. Right, its plan: matmul, all_reduce, add. The function has no all_reduce, and the answer of plan.follow names lines 19 and 20.">
 </picture>
 </p>
 
 ## Plan
 
-This is the plan in the picture. The layer is a product and a bias, and each axis has a name. `{"chip": "h"}` divides `h` over two chips:
+This makes the plan in the picture. The layer is a product and a bias, and each axis has a name. `{"chip": "h"}` divides `h` over two chips:
 
 ```python
 def layer[tok, h, c](x: {tok, h}, W: {h, c}, b: {c}) -> {tok, c}:
@@ -59,30 +59,29 @@ Without PyTorch, `plan.start` runs the plan on this computer, with a process for
 
 ## Check
 
-Now you write the layer in PyTorch, and add the bias too early. It counts twice, but all shapes are right, and PyTorch gives no error:
+Now you write the layer in PyTorch, and forget the `all_reduce`. The numbers are wrong, but all shapes are right, and PyTorch gives no error:
 
 ```python
-def wrong(x, W, b):
-    y = x @ W + b  # layer.py:7
-    dist.all_reduce(y)
-    return y
+def forgotten(x, W, b):
+    y = x @ W  # layer.py:19
+    return y + b
 ```
 
 [`record.py`](examples/pytorch-bugs/record.py) runs it with `torchrun`, also on CPUs, and [writes a log](docs/pytorch/record.md). [`plan.py`](examples/pytorch-bugs/bias/plan.py) compares the log with the plan, by `plan.follow`. The logs are in this repository, so you can try it without PyTorch, in the same folder `my-bias`:
 
 ```console
-$ python plan.py logs/wrong
+$ python plan.py logs/forgotten
 different
-  rank 0 1, layer.py:7: add of dot.p and b, before the ranks added up their parts, so the all_reduce in layer.py:8 adds b 2 times
-  rank 0 1, record.py:25: it shows in the result: cell [4, 0] of layer is 2.2617, and 6.1211 in the plan, for random inputs that follow makes
-  help: add b after the all_reduce in layer.py:8
+  rank 0 1, layer.py:19: dot.p is only this rank's part of a sum, and layer.py:20 uses it before an all_reduce adds up the parts. The run never does that one, nvlink:ar1 in the plan
+  rank 0 1, layer.py:20: add of dot.p and b, before the ranks added up their parts. The result layer at record.py:25 comes from this
+  help: add up what layer.py:19 makes with an all_reduce over the ranks [0, 1], before layer.py:20 uses it
 $ python plan.py logs/fixed
 matches
 ```
 
-The first line names the mistake, on both ranks. The second one is the evidence: a number in the result is wrong. The last one says how to repair it.
+The first line names the mistake, on both ranks: the line that makes a part of the sum, and the one that uses it too early. The second one says that the wrong value ends in the result. The last one says how to repair it.
 
-The mistake is from a [report](https://github.com/pytorch/pytorch/issues/172485) about a real library. [Three more](docs/examples.md#mistakes-that-people-reported) are a missing sum, a sum over the wrong ranks, and pieces in the wrong order. For your own layer: [Check a PyTorch layer, step by step](docs/pytorch.md).
+[Four mistakes that people reported](docs/examples.md#mistakes-that-people-reported) in real libraries are a bias that is added twice, a mean without the other ranks, a sum over the wrong ranks, and pieces in the wrong order. For your own layer: [Check a PyTorch layer, step by step](docs/pytorch.md).
 
 ## Limits
 

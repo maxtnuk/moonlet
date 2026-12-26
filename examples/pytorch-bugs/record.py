@@ -1,4 +1,4 @@
-"""Runs the two functions of a folder on several ranks, and writes a log of each:
+"""Runs the functions of a folder on several ranks, and writes a log of each:
 
     torchrun --nproc-per-node 2 record.py bias      # or mean, order
     torchrun --nproc-per-node 4 record.py group
@@ -15,12 +15,12 @@ from moonlet.torch import Log
 
 folder = Path(__file__).parent / sys.argv[1]
 sys.path.insert(0, str(folder))
-from layer import fixed, piece, wrong
+import layer
 
 dist.init_process_group("gloo")
 whole = {file.stem: torch.from_numpy(np.load(file)) for file in sorted((folder / "inputs").glob("*.npy"))}
-mine = piece(dist.get_rank(), **whole)
-for name, function in {"wrong": wrong, "fixed": fixed}.items():
+mine = layer.piece(dist.get_rank(), **whole)
+for name in (n for n in ("wrong", "fixed", "forgotten") if hasattr(layer, n)):
     with torch.no_grad(), Log(folder / "logs" / name, cells=True) as log:
-        log.call(function, **mine)
+        log.call(getattr(layer, name), **mine)
 dist.destroy_process_group()
