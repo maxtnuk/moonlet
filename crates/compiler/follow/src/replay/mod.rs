@@ -762,6 +762,22 @@ begin 0 c10d::allreduce_(tensors=[%4]) group 0 [0,1] reduce sum @ f.py:2\nwaited
     /// `abs(y) - 2 · relu(-y)` is `y`, which no rule here knows.
     const AGAIN: [&str; 5] = ["neg(self=%6) -> %3:T[6]&3", "relu(self=%3) -> %4:T[6]&4", "mul(self=%4, other=2) -> %5:T[6]&5", "abs(self=%6) -> %7:T[6]&7", "sub(self=%7, other=%5, alpha=1) -> %9:T[6]&9"];
 
+    /// The two best of four experts for each token. The run puts them in the order of their numbers, which is right if it does so with both results.
+    #[test_case("sort(self=%4, dim=-1, descending=false) -> [%5:int64[3,2]&5, %6:int64[3,2]&6]", "gather(self=%3, dim=-1, index=%6, sparse_grad=false) -> %7:T[3,2]&7" => "looks equal"; "both")]
+    #[test_case("sort(self=%4, dim=-1, descending=false) -> [%5:int64[3,2]&5, %6:int64[3,2]&6]", "clone(self=%3, memory_format=none) -> %7:T[3,2]&7" => "different"; "only the numbers")]
+    #[test_case("sort(self=%4, dim=-1, descending=true) -> [%5:int64[3,2]&5, %6:int64[3,2]&6]", "gather(self=%3, dim=-1, index=%6, sparse_grad=false) -> %7:T[3,2]&7" => "looks equal"; "both the other way round")]
+    #[test_case("sort(self=%4, dim=-1, descending=true) -> [%8:int64[3,2]&8, %6:int64[3,2]&6]\naten::sort(self=%4, dim=-1, descending=false) -> [%5:int64[3,2]&5, %9:int64[3,2]&9]", "gather(self=%3, dim=-1, index=%6, sparse_grad=false) -> %7:T[3,2]&7" => "different"; "each in another order")]
+    fn the_best_ones_in_another_order(sort: &str, scores: &str) -> String {
+        let system = "  chip:ld1: load x ← ext → x : {t:3, e:4} ELEM ^\n  chip:ld2: load w ← ext → w : {e:4} ELEM ^\n  chip:e1: topk x[t, e] over=e k=best:2 → v : {t:3, best:2} ELEM ^, id : {t:3, best:2} i32 ^  after(chip:ld1)
+  chip:e2: lookup w[e], id[t, best] axis=e → b : {t:3, best:2} ELEM ^  after(chip:e1, chip:ld2)\n  chip:e3: mul b[t, best], v[t, best] → m : {t:3, best:2} ELEM ^  after(chip:e2, chip:e1)
+  chip:e4: sum m[t, best] over=best → y : {t:3} ELEM ^  after(chip:e3)\n  return y\n";
+        let run = [
+            "input x %0:T[3,4]&0 at [0,0]", "input w %1:T[4]&1 at [0]", "topk(self=%0, k=2, dim=-1, largest=true, sorted=true) -> [%3:T[3,2]&3, %4:int64[3,2]&4]", &sort.replace("\n", " @ f.py:1\n"), scores,
+            "index(self=%1, indices=[%5]) -> %10:T[3,2]&10", "mul(self=%10, other=%7) -> %11:T[3,2]&11", "sum(self=%11, dim=[1], keepdim=false, dtype=none) -> %9:T[3]&9".replace("%9", "%20").as_str(), "result %20 @ f.py:9",
+        ].map(String::from);
+        word(&said("f32", 1, system, &run.each_ref().map(|l| l.as_str()))).into()
+    }
+
     /// Equal cells are only worth a word if they could have been others.
     #[test_case("f32", &["silu x[t] → y : {t:6}"], "silu(self=%0)" => "looks equal"; "equal cells")]
     #[test_case("f32", &["silu x[t] → y : {t:6}"], "cos(self=%0)" => "different"; "others")]

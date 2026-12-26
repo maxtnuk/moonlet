@@ -16,7 +16,7 @@ If a step is not known, small tensors with random inputs are computed on both si
 - if an input that is not whole numbers is compared with something, since it may be a mask, or if no rank names an input of the plan;
 - if the run did not finish, or its result has another type (`int64` for `i32` is none), or as many cells in a shape that cuts an axis or has them in another order. With another number of cells it is `different`;
 - if an exchange or a result can depend on the order of the cells of `topk(…, sorted=False)`, such as `v[:, 0]`;
-- if two cells that a `topk` or a `max` chooses from are too close, or a number is larger or smaller than its type has.
+- if two cells that a `topk`, a `max` or a `sort` puts in order are too close, or the same without `stable=True`, or a number is larger or smaller than its type has.
 
 ## When a number is in the program
 

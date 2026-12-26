@@ -49,6 +49,24 @@ impl Cells {
         self.scattered(dim, &each, &Cells::new(&shape, |i| from.at(&i))?.reshaped(&row)?, add, digit, budget)
     }
 
+    /// `out[r, k] = x[r, at[r, k]]` for the dimension `dim`. `None` if there is no such cell. If a number is not known, it can be any cell of the line.
+    pub(crate) fn gathered(&self, dim: usize, at: &Cells, budget: &Budget) -> Option<Cells> {
+        let n = *self.shape.get(dim)?;
+        if at.shape.len() != self.shape.len() || at.cells.iter().any(|(v, _)| v.fract() != 0.0 || *v < 0.0 || *v >= n as f64) {
+            return None;
+        }
+        budget.take(at.cells.len())?;
+        Cells::new(&at.shape, |mut i| {
+            let (k, off) = at.at(&i);
+            let mut entry = |k: usize| {
+                i[dim] = k;
+                self.at(&i)
+            };
+            let own = entry(k as usize);
+            if off == 0.0 { own } else { (own.0, (0..n).map(entry).fold(0.0, |far, c| far.max((c.0 - own.0).abs() + c.1 + own.1))) }
+        })
+    }
+
     /// How many numbers of each row of this are before each of `x`, and with `right` those that are the same as well. `None` if a number was rounded.
     pub(crate) fn searched(&self, x: &Cells, right: bool, budget: &Budget) -> Option<Cells> {
         if self.cells.iter().chain(&*x.cells).any(|c| c.1 != 0.0 || c.0.is_nan()) {
@@ -79,6 +97,14 @@ mod tests {
 
     fn exact(shape: &[usize], all: &[f64]) -> Cells {
         Cells::of(shape.to_vec(), all.iter().map(|v| (*v, 0.0)).collect())
+    }
+
+    #[test_case(&[2, 1], &[(1., 0.), (0., 0.)], 1 => Some(vec![(2., 0.), (3., 0.)]); "a cell of each row")]
+    #[test_case(&[1, 2], &[(1., 0.), (0., 0.)], 0 => Some(vec![(3., 0.), (2., 0.)]); "a cell of each column")]
+    #[test_case(&[2, 1], &[(1., 2.), (0., 0.)], 1 => Some(vec![(2., 1.), (3., 0.)]); "a number that can be another one")]
+    #[test_case(&[2, 1], &[(2., 0.), (0., 0.)], 1 => None; "no such cell")]
+    fn gathers(shape: &[usize], at: &[Cell], dim: usize) -> Option<Vec<Cell>> {
+        exact(&[2, 2], &[1., 2., 3., 4.]).gathered(dim, &Cells::of(shape.to_vec(), at.to_vec()), &Budget::new(100)).map(|c| c.cells.to_vec())
     }
 
     #[test_case(&[2., 0., 1., 1.], &[1., 2., 3., 3.], false => Some(vec![2., 9., 1., 9., 3., 9.]); "each to its place")]
