@@ -15,9 +15,9 @@ pub enum Error {
     #[error("{file}:{at}: {line}: {reason}")]
     Shapes { file: String, at: usize, line: String, reason: ShapeReason },
     #[error("the plan has {}, and there are logs of {}", counted(*.devices, "device"), counted(*.logs, "rank"))]
-    Devices { devices: usize, logs: usize },
+    Devices { devices: usize, logs: usize, help: Option<String> },
     #[error("there must be one log for each of the ranks 0 … {last}, all from one run")]
-    Ranks { last: usize },
+    Ranks { last: usize, help: Option<String> },
     #[error("the log of rank {rank} waits for work {work}, which it did not begin")]
     Work { rank: usize, work: usize },
     /// Of the system.
@@ -35,6 +35,16 @@ pub enum Error {
     Parse(Box<ParseError>),
     #[error(transparent)]
     Trace(#[from] crate::trace::Error),
+}
+
+impl Error {
+    /// How to repair it, if that can be said for sure. `Display` does not show it.
+    pub fn help(&self) -> Option<&str> {
+        match self {
+            Error::Devices { help, .. } | Error::Ranks { help, .. } => help.as_deref(),
+            _ => None,
+        }
+    }
 }
 
 impl From<moonlet_split::Error> for Error {

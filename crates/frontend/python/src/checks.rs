@@ -97,7 +97,8 @@ pub(crate) fn follow(py: Python, plan: &str, folder: PathBuf, inputs: Option<Who
 pub(crate) fn of_logs(e: folder::Error) -> PyErr {
     let kind = match &e {
         folder::Error::Io { error, .. } => Some(error.kind()),
-        folder::Error::NoFiles { .. } => Some(io::ErrorKind::NotFound),
+        folder::Error::NoFolder { .. } | folder::Error::NoFiles { .. } | folder::Error::NoInputs { .. } => Some(io::ErrorKind::NotFound),
+        folder::Error::IsFile { .. } => Some(io::ErrorKind::NotADirectory),
         folder::Error::Npy(e) => match &e.reason {
             NpyReason::Io(error) => Some(error.kind()),
             _ => None,

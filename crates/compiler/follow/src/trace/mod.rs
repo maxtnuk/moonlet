@@ -107,7 +107,7 @@ pub fn times(logs: &[(String, String)], seen: &Seen, traces: &[(String, String)]
     // pairs of real numbers in the place of complex ones are not what PyTorch did
     let mut own = logs.iter().map(|(file, text)| Log::parse(file, text)).collect::<Result<Vec<_>, _>>()?;
     own.sort_by_key(|l| l.rank);
-    let logs = Log::all(logs, traces.len())?;
+    let logs = Log::all(logs, Some(traces.len()))?;
     let traces = traces.iter().enumerate().map(|(r, (file, text))| Trace::parse(file, text, r, logs.len())).collect::<Result<Vec<_>, _>>()?;
     let mut steps = own.iter().zip(&traces).zip(logs.iter().zip(&seen.steps)).map(|((own, t), (l, s))| Ok::<_, Error>(of_steps(l, s, &of_rank(own, t)?))).collect::<Result<Vec<_>, _>>()?;
     let hosts: HashSet<_> = traces.iter().filter_map(|t| t.host.as_deref()).collect();

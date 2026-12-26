@@ -125,7 +125,7 @@ def test_no_logs(plan, tmp_path):
         plan.follow(tmp_path)
     assert str(
         compile(Placement(build(mlp, {"tok": 6, "hidden": 4, "ffn": 16}), Topology("chip").group("node", 4, "x"), {})).follow(RUNS[0])
-    ) == ("unclear\n  the plan has 4 devices, and there are logs of 2 ranks")
+    ).startswith("unclear\n  the plan has 4 devices, and there are logs of 2 ranks\n")
 
 
 NO_PROOF = Answer("looks equal", (), (Problem("a"),), ("b",), ("c",), "looks equal, for a few random inputs")
@@ -374,3 +374,64 @@ def test_traces_that_not_all_ranks_have(tmp_path):
     (tmp_path / "logs/rank0.trace.json").write_text("{}", encoding="utf-8")
     with pytest.raises(ValueError, match="every rank needs a trace"):
         show(tmp_path / "logs", tmp_path / "a.html")
+
+
+# folders without the logs of a run
+
+
+def one_line_of_logs(rank: int, ranks: int) -> str:
+    return f"moonlet log 1\nrank {rank} of {ranks}\nfinished\n"
+
+
+@pytest.mark.parametrize(
+    ("ranks", "says"),
+    [
+        ([(0, 2)], ("rank 1 of this run wrote no log here",)),
+        ([(0, 2), (1, 2), (2, 4)], ("remove logs/rank2.log, from a run with another number of ranks",)),
+        ([(0, 1)], ("compare them with a plan for 1 device, or run the program on 2 ranks, with a new folder for the logs",)),
+        ([(0, 4)], ()),
+    ],
+    ids=["one is missing", "one of an older run", "another number of devices", "no sure advice"],
+)
+def test_logs_that_do_not_fit_the_plan(ranks, says, plan, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    Path("logs").mkdir()
+    for rank, all in ranks:
+        Path(f"logs/rank{rank}.log").write_text(one_line_of_logs(rank, all), encoding="utf-8")
+    answer = plan.follow("logs")
+    assert answer.kind == "unclear" and "the plan has 2 devices" in answer.problems[0].message
+    assert tuple(h.split(". ")[0] for h in answer.help) == says
+
+
+def test_no_folder_with_the_whole_inputs(plan, tmp_path):
+    with pytest.raises(
+        FileNotFoundError, match=r"there is no folder .*nothing with \w+\.npy.*\n  help: save the whole inputs there, with np\.save, as "
+    ):
+        plan.follow(RUNS[0], inputs=tmp_path / "nothing")
+
+
+def scaled[tok, hidden](x: {tok, hidden}, w: {hidden}) -> {tok, hidden}:
+    return x * w
+
+
+def test_the_help_about_a_folder_that_is_not_there_makes_one(tmp_path, monkeypatch):
+    pytest.importorskip("torch", reason="PyTorch is not installed")
+    monkeypatch.chdir(tmp_path)
+    plan = compile(Placement(build(scaled, {"tok": 2, "hidden": 3}), Topology("chip").group("node", 1, "link"), {}))
+    with pytest.raises(FileNotFoundError, match=r"^there is no folder logs/new\n") as e:
+        plan.follow("logs/new")
+    load, log = re.search(r"every rank: (from .*), and (with .*)", str(e.value)).groups()
+    program = f"""
+{load}
+import torch
+class Scaled(torch.nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.w = torch.nn.Parameter(torch.ones(3))
+    def forward(self, x):
+        return x * self.w
+model, x = Scaled(), torch.ones(2, 3)
+{log}
+"""
+    subprocess.run([sys.executable, "-c", program], check=True, timeout=100)
+    assert plan.follow("logs/new").kind == "matches if"

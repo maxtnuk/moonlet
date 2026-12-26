@@ -58,6 +58,7 @@ mod replay;
 mod run;
 pub mod seen;
 mod system;
+mod together;
 pub mod trace;
 
 pub use error::{Error, LogReason, ShapeReason};
@@ -112,7 +113,7 @@ impl fmt::Display for Finding {
 /// `known` are the instructions of the system.
 pub fn follow(system: &System, logs: &[(String, String)], known: &Instructions) -> Result<Answer, Error> {
     let program = system::Program::of(system, known)?;
-    let logs = log::Log::all(logs, program.devices)?;
+    let logs = log::Log::all(logs, Some(program.devices))?;
     let program = program.with_truths(&logs).with_functions(&logs);
     run::Run::new(&program, logs).answer()
 }
