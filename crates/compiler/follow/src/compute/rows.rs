@@ -10,6 +10,9 @@
 //! rows.masked_fill(no[:, None], 0)       a part of the sum
 //! ```
 //!
+//! It can also say which tokens are its own, `own = (ids >= 32) & (ids < 64)`, and have `own * (ids - 32)` or `(ids - 32).clamp(0, 31)`, and then
+//! `rows * own[:, None]`.
+//!
 //! Only the last one is a value of the system, and only if every number is right: a rank whose rows end at 64 and that takes tokens up to 65
 //! would add a row twice.
 
@@ -36,8 +39,8 @@ enum Stage {
     Below(i64),
     /// `ids >= n`
     From(i64),
-    /// Whether they are not in this range. `row` if it has one more axis, with one cell.
-    Outside { range: Range<i64>, row: bool },
+    /// Whether they are in this range, or not `inside`. Also as the numbers 1 and 0. `row` if it has one more axis, with one cell.
+    Side { range: Range<i64>, inside: bool, row: bool },
     /// `ids - n`
     Shifted(i64),
     /// `ids - range.start`, and some row for those that are not in the range.
@@ -85,14 +88,20 @@ impl Computer<'_> {
         if let Some(r) = rows("self").filter(|r| matches!(r.stage, Stage::Looked { .. })) {
             return self.on_tables(r, rows("other"), out);
         }
+        if let Some(own) = self.rows_of_this_rank() {
+            return Some(own);
+        }
         let x = call.arg("self").tensor()?;
         let other = call.arg("other").whole();
+        let after = || other?.checked_add(1);
         let ids = self.known(x).ok().map(|ids| ids.into_iter().filter(|p| p.sums.is_empty()).collect::<Vec<_>>());
         if let Some(ids) = ids.clone().filter(|_| op != "masked_fill") {
             let stage = match op {
                 _ if ids.is_empty() || !is_whole(elem(&x.dtype)) => return None,
                 "lt" => Stage::Below(other?),
+                "le" => Stage::Below(after()?),
                 "ge" => Stage::From(other?),
+                "gt" => Stage::From(after()?),
                 // the numbers have to fit
                 "sub" if *call.arg("alpha") == Arg::Number(1.0) && out.dtype == x.dtype => Stage::Shifted(other?),
                 _ => return None,
@@ -100,29 +109,67 @@ impl Computer<'_> {
             return Some(Rows { ids, stage });
         }
         // the first rank takes 0 off
-        let mut of = rows("self").or_else(|| Some(Rows { ids: ids.filter(|_| is_whole(elem(&x.dtype)))?, stage: Stage::Shifted(0) }))?;
+        let mut of = rows("self")?;
         of.stage = match (op, of.stage) {
-            ("bitwise_or" | "logical_or", stage) => {
+            ("bitwise_or" | "logical_or" | "bitwise_and" | "logical_and", stage) if x.dtype == "bool" => {
                 let more = rows("other")?;
-                let (Stage::Below(a), Stage::From(b)) = (match (stage, more.stage) {
-                    (a @ Stage::Below(_), b) => (a, b),
-                    (b, a) => (a, b),
-                }) else { return None };
+                let inside = op.ends_with("and");
+                let range = match (stage, more.stage) {
+                    (Stage::Below(end), Stage::From(start)) | (Stage::From(start), Stage::Below(end)) if inside => start..end,
+                    (Stage::Below(start), Stage::From(end)) | (Stage::From(end), Stage::Below(start)) if !inside => start..end,
+                    _ => return None,
+                };
                 both(&mut of.ids, &more.ids)?;
-                Stage::Outside { range: a..b, row: false }
+                Stage::Side { range, inside, row: false }
             }
+            ("bitwise_not" | "logical_not", stage) if x.dtype == "bool" => match stage {
+                Stage::Below(n) => Stage::From(n),
+                Stage::From(n) => Stage::Below(n),
+                Stage::Side { range, inside, row } => Stage::Side { range, inside: !inside, row },
+                _ => return None,
+            },
             // ids - 32 < 0 is ids < 32
             ("lt", Stage::Shifted(start)) => Stage::Below(start.checked_add(other?)?),
+            ("le", Stage::Shifted(start)) => Stage::Below(start.checked_add(after()?)?),
             ("ge", Stage::Shifted(start)) => Stage::From(start.checked_add(other?)?),
-            ("unsqueeze", Stage::Outside { range, row: false }) if out.shape[..out.shape.len() - 1] == x.shape => Stage::Outside { range, row: true },
-            ("masked_fill", Stage::Shifted(start)) => {
-                let (range, value) = (self.outside(&mut of.ids, call.arg("mask").tensor()?, false)?, Arg::Number(self.number("value")?).whole()?);
-                // the row has to be there
-                (range.start == start && value >= 0 && range.end.checked_sub(range.start)? > value).then_some(Stage::Local(range))?
-            }
+            ("gt", Stage::Shifted(start)) => Stage::From(start.checked_add(after()?)?),
+            ("_to_copy", side @ Stage::Side { .. }) if x.dtype == "bool" => side,
+            ("unsqueeze" | "view" | "_unsafe_view" | "reshape", Stage::Side { range, inside, row: false }) if out.dtype == x.dtype && out.shape.split_last() == Some((&1, &x.shape)) => Stage::Side { range, inside, row: true },
             _ => return None,
         };
         Some(of)
+    }
+
+    /// `ids - start` for the tokens whose rows are on this rank, and the number of some row that is there for the others.
+    fn rows_of_this_rank(&self) -> Option<Rows> {
+        let arg = |a: &str| self.call.arg(a).tensor();
+        // the first rank takes 0 off
+        let shifted = |t: &Tensor| match (self.step)(t) {
+            Some(Step::Rows(Rows { ids, stage: Stage::Shifted(start) })) => Some((ids, start)),
+            Some(_) => None,
+            None => Some((self.known(t).ok()?.into_iter().filter(|p| p.sums.is_empty()).collect(), 0)),
+        }.filter(|(ids, _)| !ids.is_empty() && is_whole(elem(&t.dtype)) && t.dtype != "bool");
+        // the mask, the numbers, what the others get, and whether the mask says which tokens are this rank's
+        let (mask, x, value, inside) = match self.op().trim_end_matches('_') {
+            "masked_fill" => (arg("mask")?, arg("self")?, self.number("value")?, false),
+            "mul" if matches!((self.step)(arg("self")?), Some(Step::Rows(Rows { stage: Stage::Side { .. }, .. }))) => (arg("self")?, arg("other")?, 0.0, true),
+            "mul" => (arg("other")?, arg("self")?, 0.0, true),
+            "where" if let Some(n) = self.number("other") => (arg("condition")?, arg("self")?, n, true),
+            "where" => (arg("condition")?, arg("other")?, self.number("self")?, false),
+            "clamp" if self.number("min") == Some(0.0) => {
+                let (ids, start) = shifted(arg("self")?)?;
+                let cells = Arg::Number(self.number("max")?).whole()?.checked_add(1).filter(|n| *n > 0)?;
+                // elsewhere it is only a clamp
+                let divided = |table: usize, axis: &str| self.program.axes(table).iter().any(|(a, n)| *a == axis && *n as i64 > cells);
+                let looks_up = self.program.whole.all().iter().any(|e| e.op == "lookup" && ids.iter().any(|p| p.of == e.reads[1]) && divided(e.reads[0], &e.attrs[0]));
+                return looks_up.then_some(Rows { ids, stage: Stage::Local(start..start.checked_add(cells)?) });
+            }
+            _ => return None,
+        };
+        let ((mut ids, start), value) = (shifted(x)?, Arg::Number(value).whole()?);
+        let range = self.side(&mut ids, mask, inside, false)?;
+        // the row has to be there
+        (range.start == start && value >= 0 && range.end.checked_sub(start)? > value).then_some(Rows { ids, stage: Stage::Local(range) })
     }
 
     /// `f(table[ids])` is `f(table)[ids]` for everything that computes cell by cell. So the system can have the first or the second.
@@ -165,21 +212,26 @@ impl Computer<'_> {
         if let (Arg::List(at), "index_put") = (self.call.arg("indices"), self.op().trim_end_matches('_'))
             && let ([Arg::Tensor { tensor: no, .. }], Some(Step::Constant(0.0)), Arg::Bool(false)) = (&at[..], (self.step)(self.call.arg("values").tensor()?), self.call.arg("accumulate"))
         {
-            return self.rows_kept(out, self.call.arg("self").tensor()?, no, false);
+            return self.rows_kept(out, self.call.arg("self").tensor()?, no, false, false);
         }
-        let (rows, mask) = match self.op().trim_end_matches('_') {
-            "masked_fill" if self.number("value") == Some(0.0) => ("self", "mask"),
-            "where" if matches!((self.step)(self.call.arg("self").tensor()?), Some(Step::Constant(0.0))) => ("other", "condition"),
+        let arg = |a: &str| self.call.arg(a).tensor();
+        let zero = |a: &str| arg(a).is_some_and(|t| matches!((self.step)(t), Some(Step::Constant(0.0))));
+        let (rows, mask, inside) = match self.op().trim_end_matches('_') {
+            "masked_fill" if self.number("value") == Some(0.0) => ("self", "mask", false),
+            "where" if zero("self") => ("other", "condition", false),
+            "where" if zero("other") => ("self", "condition", true),
+            "mul" if matches!((self.step)(arg("self")?), Some(Step::Rows(Rows { stage: Stage::Looked { .. }, .. }))) => ("self", "other", true),
+            "mul" => ("other", "self", true),
             _ => return None,
         };
-        self.rows_kept(out, self.call.arg(rows).tensor()?, self.call.arg(mask).tensor()?, true)
+        self.rows_kept(out, arg(rows)?, arg(mask)?, inside, true)
     }
 
-    /// `row`: whether the mask has an axis for the columns.
-    fn rows_kept(&self, out: &Tensor, rows: &Tensor, mask: &Tensor, row: bool) -> Option<Known> {
+    /// `inside`: whether the mask says which rows stay. `row`: whether it has an axis for the columns.
+    fn rows_kept(&self, out: &Tensor, rows: &Tensor, mask: &Tensor, inside: bool, row: bool) -> Option<Known> {
         let Some(Step::Rows(Rows { mut ids, stage: Stage::Looked { range, tables } })) = (self.step)(rows) else { return None };
         // a zero of a larger type or shape would change that of the result
-        if out.dtype != rows.dtype || out.shape != rows.shape || self.outside(&mut ids, mask, row)? != range {
+        if out.dtype != rows.dtype || out.shape != rows.shape || self.side(&mut ids, mask, inside, row)? != range {
             return None;
         }
         let mut found = vec![];
@@ -196,11 +248,11 @@ impl Computer<'_> {
         (!found.is_empty()).then_some(Ok(found))
     }
 
-    /// The range of this mask, if it is made from the same numbers.
-    fn outside(&self, ids: &mut Vec<Piece>, mask: &Tensor, needs_row: bool) -> Option<Range<i64>> {
-        let Some(Step::Rows(Rows { ids: of, stage: Stage::Outside { range, row } })) = (self.step)(mask) else { return None };
+    /// The range of this mask, if it is made from the same numbers, and is of this side.
+    fn side(&self, ids: &mut Vec<Piece>, mask: &Tensor, of_inside: bool, of_row: bool) -> Option<Range<i64>> {
+        let Some(Step::Rows(Rows { ids: of, stage: Stage::Side { range, inside, row } })) = (self.step)(mask) else { return None };
         both(ids, &of)?;
-        (row == needs_row).then_some(range)
+        ((inside, row) == (of_inside, of_row)).then_some(range)
     }
 }
 
@@ -274,6 +326,65 @@ begin 0 c10d::allreduce_(tensors=[%9]) group 0 [0,1] reduce sum @ f.py:6\nwaited
         };
         assert!(run(1).contains(from));
         let logs = [("rank0.log".to_string(), run(0)), ("rank1.log".to_string(), run(1).replace(from, to))];
+        match follow(&moonlet::System::parse("s", SYSTEM).unwrap(), &logs, &moonlet::ops::known()).unwrap() {
+            Answer::Matches(_) | Answer::MatchesIf(..) => "matches",
+            Answer::Different(_) => "different",
+            Answer::LooksEqual(_) => "looks equal",
+            Answer::Unclear(_) => "unclear",
+        }
+    }
+
+    /// `own = (ids >= LO) & (ids < HI)`, a row for each token in `%6`, and the rows of the others as 0 in `%9`.
+    const OWN: &str = "ge(self=%0, other=LO) -> %2:bool[4]&2; lt(self=%0, other=HI) -> %3:bool[4]&3; bitwise_and(self=%2, other=%3) -> %4:bool[4]&4; sub(self=%0, other=LO, alpha=1) -> %5:int64[4]&5";
+    const NOT: &str = "bitwise_not(self=%4) -> %14:bool[4]&14";
+    const FILLED: &str = "masked_fill(self=%5, mask=%14, value=0) -> %6:int64[4]&6";
+    const TIMES: &str = "mul(self=%4, other=%5) -> %6:int64[4]&6";
+    const CLAMP: &str = "clamp(self=%5, min=0, max=3) -> %6:int64[4]&6";
+    const LOOKED: &str = "embedding(weight=%1, indices=%6) -> %7:float32[4,4]&7";
+    const ZEROED: &str = "unsqueeze(self=%14, dim=1) -> %8:bool[4,1]&14; masked_fill(self=%7, mask=%8, value=0) -> %9:float32[4,4]&9";
+    const KEPT: &str = "unsqueeze(self=%4, dim=1) -> %8:bool[4,1]&4; mul(self=%7, other=%8) -> %9:float32[4,4]&9";
+
+    /// `to` for `from` is only on rank 1, whose rows are 4 to 8.
+    #[test_case(&[OWN, NOT, FILLED, LOOKED, ZEROED], "", "" => "matches"; "not its own, filled twice")]
+    #[test_case(&[OWN, NOT, TIMES, LOOKED, ZEROED], "", "" => "matches"; "times the mask, then filled")]
+    #[test_case(&[OWN, NOT, CLAMP, LOOKED, ZEROED], "", "" => "matches"; "clamped, then filled")]
+    #[test_case(&[OWN, NOT, FILLED, LOOKED, KEPT], "", "" => "matches"; "filled, then times the mask")]
+    #[test_case(&[OWN, TIMES, LOOKED, KEPT], "", "" => "matches"; "times the mask twice")]
+    #[test_case(&[OWN, CLAMP, LOOKED, KEPT], "", "" => "matches"; "clamped, then times the mask")]
+    #[test_case(&[OWN, TIMES, LOOKED, KEPT], "mul(self=%4, other=%5)", "mul(self=%5, other=%4)" => "matches"; "the numbers times the mask")]
+    #[test_case(&[OWN, TIMES, LOOKED, KEPT], "mul(self=%7, other=%8)", "mul(self=%8, other=%7)" => "matches"; "the mask times the rows")]
+    #[test_case(&[OWN, TIMES, LOOKED, KEPT], "ge(self=%0, other=4)", "gt(self=%0, other=3)" => "matches"; "after the one before")]
+    #[test_case(&[OWN, TIMES, LOOKED, KEPT], "ge(self=%0, other=4) -> %2:bool[4]&2", "lt(self=%0, other=4) -> %12:bool[4]&12; bitwise_not(self=%12) -> %2:bool[4]&2" => "matches"; "not before the first")]
+    #[test_case(&[OWN, TIMES, LOOKED, KEPT], "mul(self=%7, other=%8)", "lift_fresh(self=%11:float32[]&11, value=0.0) -> %11; where(condition=%8, self=%7, other=%11)" => "matches"; "where the rows are its own")]
+    #[test_case(&[OWN, TIMES, LOOKED, KEPT], "bitwise_and(self=%2, other=%3)", "ge(self=%10, other=4) -> %12:bool[4]&12; lt(self=%10, other=8) -> %13:bool[4]&13; bitwise_and(self=%12, other=%13)" => "different"; "the mask of other tokens")]
+    #[test_case(&[OWN, TIMES, LOOKED, KEPT], "lt(self=%0, other=8)", "le(self=%0, other=7)" => "matches"; "up to the last one")]
+    #[test_case(&[OWN, TIMES, LOOKED, KEPT], "mul(self=%4, other=%5)", "_to_copy(self=%4, dtype=?dtype) -> %11:int64[4]&11; mul(self=%11, other=%5)" => "matches"; "the mask as numbers")]
+    #[test_case(&[OWN, TIMES, LOOKED, KEPT], "mul(self=%7, other=%8)", "_to_copy(self=%8, dtype=?dtype) -> %11:float32[4,1]&11; mul(self=%7, other=%11)" => "matches"; "the mask as numbers of the rows")]
+    #[test_case(&[OWN, NOT, TIMES, LOOKED, ZEROED], "mul(self=%4, other=%5) -> %6:int64[4]&6", "lift_fresh(self=%11:int64[]&11, value=0) -> %11; where(condition=%4, self=%5, other=%11) -> %6:int64[4]&6" => "matches"; "where the tokens are its own")]
+    #[test_case(&[OWN, TIMES, LOOKED, KEPT], "ge(self=%0, other=4)", "ge(self=%0, other=3)" => "unclear"; "a mask that starts too early, with a row before the first")]
+    #[test_case(&[OWN, TIMES, LOOKED, KEPT], "ge(self=%0, other=4)", "gt(self=%0, other=4)" => "different"; "without the first one")]
+    #[test_case(&[OWN, TIMES, LOOKED, KEPT], "lt(self=%0, other=8)", "lt(self=%0, other=7)" => "different"; "without the last one")]
+    #[test_case(&[OWN, TIMES, LOOKED, KEPT], "lt(self=%0, other=8)", "lt(self=%10, other=8)" => "looks equal"; "the end of other tokens")]
+    #[test_case(&[OWN, TIMES, LOOKED, KEPT], "sub(self=%0, other=4", "sub(self=%0, other=5" => "different"; "another start")]
+    #[test_case(&[OWN, TIMES, LOOKED, KEPT], "sub(self=%0", "sub(self=%10" => "unclear"; "the start of other tokens, whose rows can be elsewhere")]
+    #[test_case(&[OWN, NOT, TIMES, LOOKED, KEPT], "mul(self=%4, other=%5)", "mul(self=%14, other=%5)" => "unclear"; "the numbers of the others, which are not in this piece")]
+    #[test_case(&[OWN, NOT, TIMES, LOOKED, KEPT], "unsqueeze(self=%4", "unsqueeze(self=%14" => "different"; "the rows of the others")]
+    #[test_case(&[OWN, NOT, TIMES, LOOKED, ZEROED], "unsqueeze(self=%14", "unsqueeze(self=%4" => "different"; "zeros for its own")]
+    #[test_case(&[OWN, TIMES, LOOKED, KEPT], "dim=1) -> %8:bool[4,1]&4", "dim=0) -> %8:bool[1,4]&4" => "different"; "columns and not rows")]
+    #[test_case(&[OWN, TIMES, LOOKED, KEPT], "mul(self=%7, other=%8)", "alias(self=%7)" => "different"; "without zeros")]
+    #[test_case(&[OWN, CLAMP, LOOKED, KEPT], "max=3", "max=2" => "different"; "clamped to a row less")]
+    #[test_case(&[OWN, CLAMP, LOOKED, KEPT], "min=0", "min=1" => "different"; "clamped to the second row")]
+    #[test_case(&[OWN, CLAMP, LOOKED, KEPT], "clamp(self=%5", "clamp(self=%0" => "different"; "clamped without the start")]
+    #[test_case(&[OWN, CLAMP, LOOKED, KEPT], "lt(self=%0, other=8)", "lt(self=%0, other=7)" => "different"; "clamped, and without the last one")]
+    #[test_case(&[OWN, CLAMP, LOOKED, KEPT], "&1 at [4,0]", "&1 at [0,0]" => "different"; "the rows of the other rank")]
+    fn own_rows(run: &[&str], from: &str, to: &str) -> &'static str {
+        let logs = [0, 1].map(|r| {
+            let run = format!("input ids %0:int64[4]&0; input t %1:float32[4,4]&1 at [LO,0]; input u %10:int64[4]&10; {}", run.join("; ")).replace("LO", &(4 * r).to_string()).replace("HI", &(4 * r + 4).to_string());
+            assert!(r == 0 || run.contains(from), "{run}");
+            let run = if r == 1 { run.replace(from, to) } else { run };
+            let run: String = run.split("; ").map(|l| if l.starts_with("input") { format!("{l}\n") } else { format!("aten::{l} @ f.py:1\n") }).collect();
+            (format!("rank{r}.log"), format!("moonlet log 1\ntorch 2.16.0\nrank {r} of 2\n{run}begin 0 c10d::allreduce_(tensors=[%9]) group 0 [0,1] reduce sum @ f.py:6\nwaited 0\nresult %9 @ f.py:7\nfinished\n"))
+        });
         match follow(&moonlet::System::parse("s", SYSTEM).unwrap(), &logs, &moonlet::ops::known()).unwrap() {
             Answer::Matches(_) | Answer::MatchesIf(..) => "matches",
             Answer::Different(_) => "different",
