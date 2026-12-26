@@ -38,7 +38,8 @@ Something is not understood, or the plan has no such operation, and the result c
 ## What no answer shows
 
 - **Wrong cells of an input,** if they were wrong before the log began and you do not give `inputs=`.
-- **A kernel that computes something else than it should.** The log has operations, and not their results.
+- **A kernel that computes something wrong.** The log has operations, and not their results.
+- **What did not run:** other branches, other sizes, other numbers of ranks.
 - **What the log does not have,** such as [operations of other threads](log.md).
-
-[What the check does not see](ci.md#what-the-check-does-not-see) has more, such as other sizes and backward passes.
+- **Backward passes.** Only inference has been tried.
+- **A mistake in the model.** Then a right program is `different`, or one with the same mistake `matches`. [Compare the model with the layer](model.md) first.

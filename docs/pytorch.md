@@ -123,4 +123,4 @@ In this order:
 
 If an answer sends you further, or a layer has something special: [More about PyTorch](advanced/pytorch.md).
 
-What the check cannot see, such as a wrong kernel or a backward pass, is [on the page about CI](pytorch/ci.md#what-the-check-does-not-see).
+What the check cannot see, such as a wrong kernel or a backward pass, is in [What an answer proves](pytorch/proof.md#what-no-answer-shows).
