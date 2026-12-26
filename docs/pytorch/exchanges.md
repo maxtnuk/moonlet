@@ -25,9 +25,9 @@ all_gather and a sum for nvswitch:ar1, which is an all_reduce in the plan. A ran
 | `all_gather` | `all_to_all`, if each rank then goes on with its own piece of what the others have: `all_to_all_single` with parts of the same size, or a list with a tensor for each rank |
 | `all_to_all` | `all_gather` or `all_reduce` as above, if each rank then goes on with the piece that it has in the plan |
 
-- **The same ranks and pieces, and one call for one line.** With another group, or a wrong part or piece, the answer is not `matches`.
+- **The same ranks and pieces, and one call for one line,** or for all lines of a sum in levels. With another group, or a wrong part or piece, the answer is not `matches`.
 - **Every rank has to add up the parts.** After anything not in this table, such as `parts.roll(1, 0)`, only the cells of the result are compared.
-- **Not for** a gather over more ranks than the line has, messages, pieces of an axis that is padded, and a sum of some parts that is joined with other sums.
+- **Not for** messages, pieces of an axis that is padded, and a sum of some parts that is joined with other sums.
 
 `reduce` and `gather` are mostly `unclear`. A `scatter` is known if it [hands out an input](broadcast.md#each-rank-cuts-its-piece).
 
