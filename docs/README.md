@@ -63,7 +63,7 @@ Each of them is also a [text file](files.md), for other languages and for progra
 - **You have PyTorch code for several devices.** [Check a PyTorch layer, step by step](pytorch.md) finds out if it is right. To write a PyTorch module as a model, or let an agent do it, there is the skill [`pytorch-to-moonlet`](../skills/pytorch-to-moonlet/SKILL.md).
 - **You want to copy something.** [All examples](examples.md) has small tasks from the model to the plan.
 
-What you do not need at first is under "Advanced": [larger models](advanced/models.md), [other ways to divide](advanced/placements.md), [which placement is better](advanced/faster.md), and [adding](extending.md) an instruction or a device.
+What you do not need at first is under "Advanced": [larger models](advanced/models.md), [other ways to divide](advanced/placements.md), [which placement is better](advanced/faster.md). The [text files](files.md) of a plan, and how to [add](extending.md) an instruction or a device, are under "Files and extensions".
 
 What was measured, and how far off the estimates were, is under [Benchmarks](benchmarks.md).
 

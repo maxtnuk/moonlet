@@ -22,7 +22,7 @@ True
 
 ## The command `moonlet`
 
-Some pages under "Advanced", and those under "Commands", also use a command. It is not in the Python package, nor in a [wheel](../CONTRIBUTING.md#build-wheels-of-the-python-package) of it, so it is installed with `cargo`:
+Some pages under "Advanced" and "Files and extensions", and those under "Commands", also use a command. It is not in the Python package, nor in a [wheel](../CONTRIBUTING.md#build-wheels-of-the-python-package) of it, so it is installed with `cargo`:
 
 ```bash
 cargo install --locked --path crates/tools   # puts moonlet on your PATH
