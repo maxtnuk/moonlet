@@ -27,9 +27,9 @@ pub struct Basic {
     pub latency: BTreeMap<String, Seconds>,
     /// Read and written together, of the compute instructions that have a speed of their own, and of `load`.
     pub bytes_per_s: BTreeMap<String, f64>,
-    /// Of one compute instruction, however small it is. In a loop, every round has it again.
+    /// What every compute instruction takes besides, however small it is. In a loop, every round has it again.
     pub start: Seconds,
-    /// By the instruction, of one of its [steps](ComputeFacts::steps).
+    /// By the name of the instruction, what one of its [steps](ComputeFacts::steps) takes.
     pub step: BTreeMap<String, Seconds>,
 }
 
@@ -167,7 +167,7 @@ impl Basic {
         f.elsewhere.iter().try_fold(default as f64 / self.memory_bytes_per_s, |most, (name, n)| Ok(most.max(*n as f64 / self.memory(name)?)))
     }
 
-    /// Of the memories that an instruction uses.
+    /// Bytes per second of the slowest memory that the instruction uses.
     fn slowest(&self, f: &ComputeFacts) -> Result<f64, ModelError> {
         let default = f.bytes_read + f.bytes_written > f.elsewhere.values().sum::<u64>();
         f.elsewhere.keys().try_fold(if default { self.memory_bytes_per_s } else { f64::INFINITY }, |least, name| Ok(least.min(self.memory(name)?)))
@@ -189,7 +189,7 @@ impl CostModel for Basic {
             return Ok(self.start + own.unwrap_or(0.0).max(a.bytes as f64 / bw.bytes_per_s()));
         }
         let all = own.map_or_else(|| Ok(self.memory_time(f)?.max(f.muls.unwrap_or(0) as f64 / self.muls_per_s)), Ok::<_, ModelError>)?;
-        // read and written
+        // the copy reads every byte and writes it
         let copy = if f.kind == "softmax" && f.bytes_permuted > 0 { 2.0 * f.bytes_permuted as f64 / self.slowest(f)? } else { 0.0 };
         Ok(self.start + all + copy + self.step.get(f.kind).map_or(0.0, |s| s * f.steps as f64))
     }
@@ -231,9 +231,9 @@ impl CommFacts {
         self.slowest(bytes)
     }
 
-    /// Of one direction of the busiest link. `None` for an instruction without a formula.
+    /// The bytes in one direction of the busiest link. `None` for an instruction without a formula.
     fn link_bytes(&self) -> Option<f64> {
-        // of two devices, both formulas say the same
+        // for two devices, both formulas give the same
         let promised = self.order.as_ref().is_some_and(|o| o.list().is_some());
         if self.kind == "all_reduce" && promised { Some(self.first_bytes()) } else { self.ring_bytes() }
     }
@@ -249,7 +249,7 @@ impl CommFacts {
         values as f64 * self.bytes_in as f64
     }
 
-    /// Of one direction of a link. `None` for an instruction without a formula.
+    /// The bytes in one direction of a link. `None` for an instruction without a formula.
     ///
     /// Through a switch, and on a `line`, the data goes round one ring; on a line, the way back from the last device to the first
     /// takes the other direction of the same links. On a `ring` of three or more, two rings go round in opposite directions with
@@ -328,7 +328,7 @@ mod tests {
         Basic::parse(&format!("muls_per_s 1\nmemory_bytes_per_s 1\n{line}")).map_or_else(|e| e.to_string(), |_| String::new())
     }
 
-    /// 60 bytes, 3 steps and 200 multiplications with a start of 1000 s. Without the line, the times are those of before.
+    /// 60 bytes, 3 steps and 200 multiplications with a start of 1000 s. The first time is without the line `start`.
     #[test_case("matmul", "" => Some((20.0, 1020.0)); "the multiplications take longer")]
     #[test_case("cut", "" => Some((6.0, 1006.0)); "only the memory")]
     #[test_case("softmax", "bytes_per_s.softmax 2" => Some((38.0, 1038.0)); "a copy of 40 bytes before")]

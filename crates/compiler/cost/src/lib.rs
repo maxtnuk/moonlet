@@ -40,11 +40,11 @@ pub struct Fact {
     pub at: String,
     pub binary: String,
     pub work: Work,
-    /// Of the loops over pieces around it, the outermost first. Every round has facts of its own.
+    /// The rounds that it is in, of the loops over pieces around it, the outermost loop first. Every round has facts of its own.
     pub rounds: Vec<Round>,
-    /// By the numbers among all facts.
+    /// The facts that it waits for, by their numbers in the list of all facts.
     pub after: Vec<usize>,
-    /// Those that communicate with each other stand together: the first [`CommFacts::group_size`] are the first group, and so on.
+    /// Devices that communicate with each other stand together: the first [`CommFacts::group_size`] are the first group, and so on.
     pub devices: Vec<usize>,
 }
 
@@ -94,7 +94,7 @@ pub struct ComputeFacts {
     /// Cells along the axis of `over=`, if the cells of a line along it are apart in memory: 512 for `softmax x[t, h] over=t` with 512 tokens.
     /// 0 if it is the last axis, or if there is no `over=`.
     pub steps: u64,
-    /// Those of `bytes_read` that a `matmul` made with an axis of both inputs behind another one, as `head` in `y[tok, head, t]`. Programs
+    /// The part of `bytes_read` in values that a `matmul` made with an axis of both inputs behind another one, as `head` in `y[tok, head, t]`. Programs
     /// multiply with such axes in front, as the batches, so in memory the cells can have another order than `y` says.
     pub bytes_permuted: u64,
     /// Of the bytes read and written, those in other memories than the default one, by the name of the memory.
@@ -106,12 +106,12 @@ pub struct ComputeFacts {
 /// `memory sram of chip  scratchpad size=1MiB  from hbm bw=100`: what goes one way or the other between `sram` and `hbm`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Across {
-    /// The one whose line has the `from`.
+    /// The memory whose line has the `from`: `sram`.
     pub memory: String,
     pub from: String,
     /// GB/s (10⁹ bytes). `None` if the topology does not say.
     pub bw: Option<Bandwidth>,
-    /// On one device. That others can use the same memory at the same time is not known here.
+    /// Those of one device. That other devices can use the same memory at the same time is not known here.
     pub bytes: u64,
 }
 
@@ -142,7 +142,7 @@ pub struct LinkUse {
     pub bw: Option<Bandwidth>,
     /// Groups that share one direction of such a link.
     pub sharing: usize,
-    /// Each direction counts.
+    /// A link that is used in both directions counts twice.
     pub count: usize,
 }
 

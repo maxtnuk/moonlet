@@ -39,7 +39,7 @@ impl Machine {
         Ok(Machine { levels, splits, rounds: vec![] })
     }
 
-    /// The digit of the loop is the number of the round, the same on every device.
+    /// This machine in round `at` of the loop `name`: the digit of the loop is `at` on every device.
     pub fn in_round(&self, name: &Name, count: usize, at: usize) -> Machine {
         let mut m = self.clone();
         m.rounds.push((name.clone(), count, at));
@@ -117,7 +117,7 @@ impl Machine {
         Ok((inner * parts[k + 1..].iter().product::<usize>(), n))
     }
 
-    /// That of the round for the digit of a loop.
+    /// The coordinate of `device` for `d`. For the digit of a loop, it is the number of the round.
     pub fn index(&self, device: usize, d: &Digit) -> Result<usize, MachineError> {
         if let Some((_, at)) = self.round(d) {
             return Ok(at);
@@ -126,7 +126,7 @@ impl Machine {
         Ok(device / step % n)
     }
 
-    /// With `k` along `d`, and otherwise the same coordinates.
+    /// The device with `k` along `d`, and otherwise the same coordinates.
     fn moved(&self, device: usize, d: &Digit, k: usize) -> Result<usize, MachineError> {
         let (step, n) = self.place(d)?;
         if k >= n {
@@ -135,7 +135,7 @@ impl Machine {
         Ok(device - device / step % n * step + k * step)
     }
 
-    /// Without coordinates, every device does.
+    /// Without coordinates in `owner`, every device holds the value.
     pub fn holds(&self, owner: &[Coord], device: usize) -> Result<bool, MachineError> {
         for c in owner {
             if self.index(device, &c.digit)? != c.index {
@@ -145,7 +145,7 @@ impl Machine {
         Ok(true)
     }
 
-    /// SPEC 2. 0 if the axis is not split. Also for the splits written in an operand, `x[hidden/chip]`.
+    /// The number of the piece that `device` has (SPEC 2). 0 if the axis is not split. Also for the splits written in an operand, `x[hidden/chip]`.
     pub fn piece(&self, split: &[Digit], device: usize) -> Result<usize, MachineError> {
         split.iter().try_fold(0, |k, d| Ok(k * self.count(d)? + self.index(device, d)?))
     }
@@ -155,7 +155,7 @@ impl Machine {
         split.iter().try_fold(1usize, |n, d| n.checked_mul(self.count(d)?).ok_or(MachineError::TooManyPieces))
     }
 
-    /// With padding. It is the same on every device that holds the value.
+    /// The sizes of the part on one device, with padding. They are the same on every device that holds the value.
     pub fn local_shape(&self, ty: &Type) -> Result<Vec<usize>, MachineError> {
         let each = ty.axes.iter().map(|a| {
             let none = || if a.size.bound().is_some() { MachineError::SizeAtStart { axis: a.to_string() } } else { MachineError::NoSize { axis: a.name.clone() } };
@@ -169,7 +169,7 @@ impl Machine {
         each.collect()
     }
 
-    /// Itself included, in the order of their numbers.
+    /// The devices that differ from `device` in these digits only, itself included, in the order of their numbers.
     pub fn group(&self, digits: &[Digit], device: usize) -> Result<Vec<usize>, MachineError> {
         let mut all = vec![device];
         for d in digits {
@@ -199,7 +199,7 @@ impl Machine {
         Ok((sends != receives).then_some((sender, receiver)))
     }
 
-    /// Of a stage `level[{…}{…}]`. A device that is not listed keeps its value: it is alone.
+    /// The group of `device` in a stage `level[{…}{…}]`. A device that is not listed keeps its value: it is alone.
     pub(crate) fn stage(&self, level: &Name, sets: &[Vec<usize>], device: usize) -> Result<Vec<usize>, MachineError> {
         let mut listed: Vec<_> = sets.iter().flatten().collect();
         listed.sort_unstable();

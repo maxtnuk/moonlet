@@ -26,7 +26,7 @@ pub struct DeviceProgram {
     pub machine: Machine,
     /// The `memory` lines of the topology, unchanged. A program with a name has none (SPEC 1.2).
     pub memories: Vec<MemoryLine>,
-    /// Those that the system brings (`op` lines).
+    /// The definitions of the `op` lines of the system.
     pub ops: Vec<Arc<OpDef>>,
     /// In the order of the system. All devices follow this order when they communicate.
     pub steps: Vec<Step>,
@@ -39,7 +39,7 @@ impl DeviceProgram {
         self.made().find(|v| v.name == *value).map(|v| &v.ty)
     }
 
-    /// To look for many of them.
+    /// The values that this program makes, for whoever looks up many of them.
     pub fn values(&self) -> Values<'_> {
         let mut all = HashMap::new();
         for v in self.made() {
@@ -64,7 +64,7 @@ impl DeviceProgram {
         self.crew(name)?.devices.iter().position(|d| *d == device).ok_or_else(|| Error::NotRunning { device, name: name.clone() })
     }
 
-    /// Also those inside of others, for [`Sizes::find`].
+    /// Also the instructions inside of loops, for [`Sizes::find`].
     pub fn instrs(&self) -> impl Iterator<Item = &Instr> {
         self.steps.iter().flat_map(|s| s.placed.every()).map(|p| &p.instr)
     }
@@ -99,7 +99,7 @@ impl<'a> Values<'a> {
 /// One line of a device program: the line of the system, or the receiving side of a `send`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Step {
-    /// It differs from that of the device on the sending side of a `move`.
+    /// The program that the line is from. On the sending side of a `move`, it is not the program of the device.
     pub section: Option<Name>,
     /// Unchanged. Its `after` can name instructions of other devices; this device does not wait for those.
     pub placed: Placed,

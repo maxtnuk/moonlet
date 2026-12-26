@@ -5,7 +5,7 @@
 //!   directions, so that no ring order has to be chosen. For `scatter` and `broadcast` only the paths from the root count, for `send` only those from
 //!   sender to receiver.
 //! - A group that crosses the same link several times counts as one flow in `sharing`. On such topologies an estimate can be too short.
-//! - Links without a bandwidth cannot be compared. If links with one connect the two elements, those are used, and otherwise the shortest path over
+//! - Links without a bandwidth cannot be compared. If links with a bandwidth connect the two elements, those are used, and otherwise the shortest path over
 //!   all links.
 //! - If several links join the same two elements, only the first by the name of its kind is used.
 //! - The paths of a `switch_reduce` are counted by the same rules, and no model here has a formula of its own for it.
@@ -37,15 +37,15 @@ pub fn facts(s: &System) -> Result<Vec<Fact>, Error> {
 pub(crate) struct Ctx {
     /// A device number is the numbers of its levels combined, outermost most significant.
     pub(crate) devices: usize,
-    /// Where each device is in the topology, and after them the first device of every program of the file: a `move` comes from one of these.
+    /// The number of each device in the graph of the topology, and after them that of the first device of every program of the file: a `move` comes from one of these.
     elements: Vec<usize>,
     programs: Vec<Option<Name>>,
     levels: Levels,
     net: Net,
     made: HashMap<ValueName, Type>,
-    /// [`ComputeFacts::bytes_permuted`] counts these.
+    /// The values that [`ComputeFacts::bytes_permuted`] counts.
     permuted: BTreeSet<ValueName>,
-    /// How many rounds each has, the outermost first.
+    /// Loops over pieces, with the number of their rounds: a size such as `4/i` is divided by it.
     pub(crate) loops: Vec<(Name, usize)>,
     /// Per level, as the IR names it (the inner name of a level line): how its devices are joined.
     shapes: HashMap<Name, Shape>,
@@ -61,9 +61,9 @@ fn batches_behind(i: &Instr) -> bool {
 
 /// How the links that a line crosses join the devices of a group.
 enum Joined {
-    /// As far as it is known without looking at them.
+    /// As the level line says. `None` for a part of a level, a stage, `send` and `move`.
     As(Option<Shape>),
-    /// By links of `edge` lines, of which the topology does not say what they make.
+    /// By links of `edge` lines: the topology does not say which shape they make.
     ByEdges,
 }
 
@@ -182,8 +182,8 @@ impl Ctx {
         Joined::As(whole.then(|| self.shapes.get(name).copied()).flatten())
     }
 
-    /// `Ring` or `Full` if the links that a group crosses are exactly those of one, between its own devices. So a link that is too slow for
-    /// any path does not count: with it, a ring of four is a line.
+    /// `Ring` or `Full` if the links that a group crosses are exactly those of this shape, between its own devices. A link that is too slow for
+    /// any path is not crossed: a ring of four with such a link is a line.
     fn made(&self, group: &Peers, crossed: &BTreeSet<Hop>) -> Option<Shape> {
         let mut ends: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
         crossed.iter().for_each(|(edge, from)| ends.entry(*edge).or_default().push(*from));
@@ -194,7 +194,7 @@ impl Ctx {
                 *near.get_mut(&end)? += 1;
             }
         }
-        // they are joined, because there is a path between any two. Three in a ring are also each with each, and take the same time
+        // it is one ring and not two, because there is a path between any two devices. Three in a ring are also each with each, and take the same time
         let each = |n: usize| near.values().all(|k| *k == n);
         match near.len() {
             0..3 => None,
@@ -203,7 +203,7 @@ impl Ctx {
         }
     }
 
-    /// `over`: the binary that says which links are used.
+    /// `over`: the binary that says which links are used. `None`: any links.
     fn comm(&self, i: &Instr, over: Option<&BinaryName>, inputs: &[&Type], groups: Vec<Peers>, joined: Joined) -> Result<(Work, Vec<usize>), Error> {
         let size = groups.first().ok_or(Error::NoDevice)?.devices.len();
         if groups.iter().any(|g| g.devices.len() != size) {
@@ -214,7 +214,7 @@ impl Ctx {
         let mut made = BTreeSet::new();
         for g in &groups {
             let mut used = BTreeSet::new();
-            // those to the same device are found together
+            // one search finds the paths of all senders to the same device
             let mut senders: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
             g.pairs.iter().for_each(|(a, b)| senders.entry(self.elements[*b]).or_default().push(self.elements[*a]));
             for (to, from) in senders {
@@ -250,7 +250,7 @@ impl Ctx {
         Ok((work, groups.into_iter().flat_map(|g| g.devices).collect()))
     }
 
-    /// On one device.
+    /// The cells of an axis on one device.
     fn local(&self, size: Size, split: &[Digit]) -> Result<u64, Error> {
         // memory is reserved for the most that a bound can be
         let n = size.most().ok_or(if size == Size::Unknown { Error::NoSize } else { Error::TooLarge })?;
@@ -275,7 +275,7 @@ impl Ctx {
         Ok(t.elem.dtype.bytes(self.elements(t)?))
     }
 
-    /// On one device, along each axis.
+    /// The cells of `o` on one device, along each axis.
     fn operand<'o>(&self, o: &'o Operand) -> Result<Vec<(&'o Name, u64)>, Error> {
         let made = &self.made[&o.value];
         let each = o.axes.iter().map(|x| {
@@ -299,7 +299,7 @@ impl Ctx {
         Ok(if together { 0 } else { axes[k].1 })
     }
 
-    /// Of `x[t, h]` and `W[h, f]`, t · h · f.
+    /// For `x[t, h]` and `W[h, f]`: t · h · f.
     fn combinations(&self, all: &[Operand]) -> Result<u64, Error> {
         let axes = all.iter().map(|o| self.operand(o)).collect::<Result<Vec<_>, _>>()?;
         Ok(axes.into_iter().flatten().collect::<BTreeMap<_, _>>().values().product())
@@ -332,7 +332,7 @@ mod tests {
         c.links.iter().map(|l| (l.kind.as_str(), l.sharing, l.count)).collect()
     }
 
-    /// `matmul a, b` has the axes of `a` first.
+    /// The result of `matmul a, b` has the axes of `a` first.
     #[test_case("t, h", "t:6, h:4" => 6 * 4 * 5 * 8; "the shared axis behind")]
     #[test_case("h, t", "h:4, t:6" => 0; "in front")]
     fn a_product_in_another_order(axes: &str, sizes: &str) -> u64 {
@@ -354,7 +354,7 @@ mod tests {
         c.steps
     }
 
-    /// A sum over 6 chips in a ring, 3 × 2 of them. Only what goes around all of it takes the time of a ring. There are 12 links, 6 in
+    /// A sum over 6 chips in a ring, 3 × 2 of them. Only what goes around all of it takes the time of a ring. The 6 links count as 12, 6 in
     /// each direction. Chips that differ in the first digit are two apart, so both groups go around.
     #[test_case("/chip", "+chip", "", "^" => (Some(Shape::Ring), 1, 6, 1, 12); "the whole level")]
     #[test_case("/(chip.a·chip.b)", "+chip.a +chip.b", "", "^" => (Some(Shape::Ring), 1, 6, 1, 12); "all digits")]
@@ -418,7 +418,7 @@ mod tests {
         (c.shape, (crate::CostModel::communication_time(&crate::models::Ring, &c).unwrap() * 1e12).round() / 1e3)
     }
 
-    /// The same machine as a level line and as `edge` lines, and a sum and an `all_gather` on it. The times are in ps.
+    /// The same machine as a level line and as `edge` lines, and a sum and an `all_gather` on it. The times are compared in fs.
     #[test_case(3, "ring" => vec![Some(Shape::Ring); 2]; "three in a ring")]
     #[test_case(4, "ring" => vec![Some(Shape::Ring); 2]; "four in a ring")]
     #[test_case(5, "ring" => vec![Some(Shape::Ring); 2]; "five in a ring")]
@@ -444,7 +444,7 @@ mod tests {
 
     const FOUR: &str = "0—1 1—2 2—3 0—3";
 
-    /// `nvlink` between the four chips of node 0 and of node 1: with its bandwidth if this is not 900.
+    /// The `nvlink` links between the four chips of node 0 and of node 1. `0—3/10` has a bandwidth of 10 and not of 900, and `b` is a box.
     #[test_case(FOUR, FOUR => Some(Shape::Ring); "a ring in both")]
     #[test_case("0—2 1—2 1—3 0—3", FOUR => Some(Shape::Ring); "in another order")]
     #[test_case("0—1 1—2 2—3 0—3 0—2 1—3", "0—1 1—2 2—3 0—3 0—2 1—3" => Some(Shape::Full); "each with each in both")]
@@ -472,7 +472,7 @@ mod tests {
         .shape
     }
 
-    /// The links between the nodes are faster, so from chip 0 to 1 the path is over node 1. A ring of four would take longer than this says.
+    /// The links between the nodes are faster, so from chip 0 to 1 the path is over node 1, whose chips are not in the group.
     #[test]
     fn a_path_over_other_devices() {
         let edges = "  edge chip[0, 0] — chip[0, 1]  nvlink bw=300\n  edge chip[0, 1] — chip[0, 2]  nvlink bw=300\n  edge chip[0, 2] — chip[0, 3]  nvlink bw=300\n  edge chip[0, 3] — chip[0, 0]  nvlink bw=300\n  edge chip[0, c] — chip[1, c]  nvlink bw=900\n  edge chip[1, 0] — chip[1, 1]  nvlink bw=900\n";

@@ -11,7 +11,7 @@ impl DeviceProgram {
         self.members_of(s, device, &|v| self.type_of(v))
     }
 
-    /// For whoever asks for many lines. `values` are those of this program.
+    /// [`DeviceProgram::members`] for many lines. `values` are the [`DeviceProgram::values`] of this program.
     pub fn members_with(&self, s: &Step, device: usize, values: &Values) -> Result<Option<Vec<usize>>, Error> {
         self.members_of(s, device, &|v| values.get(v).map(|v| &v.ty))
     }

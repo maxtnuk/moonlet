@@ -18,13 +18,13 @@ use std::ops::Range;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Programs {
-    /// Of all programs, with the devices of the first one first.
+    /// The facts of all programs. The devices of the first program have the first numbers.
     pub all: Vec<Fact>,
     /// In the order of the file.
     pub each: Vec<Program>,
 }
 
-/// One of them by itself.
+/// One program by itself.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Program {
     /// Devices and lines are counted from 0 in this program. A `move` is only on those that receive.
@@ -35,7 +35,7 @@ pub struct Program {
     pub devices: Range<usize>,
 }
 
-/// The [`facts`](crate::facts()) of every program. A file with one unnamed program is one of them.
+/// The [`facts`](crate::facts()) of every program. A file with one unnamed program gives one [`Program`].
 pub fn programs(file: &SystemFile) -> Result<Programs, Error> {
     if let Some(f) = file.verify()?.violations.first() {
         return Err(Error::Violation(f.clone().into()));

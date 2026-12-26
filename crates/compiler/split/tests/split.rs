@@ -77,7 +77,8 @@ fn loops_are_written_out_first() {
 const JOINED: &str = include_str!("../../../moonlet/tests/corpus/pieces/joined.system.moonlet");
 const NESTED: &str = include_str!("../../../moonlet/tests/corpus/pieces/nested.system.moonlet");
 
-/// A reduction in every round, on the two chips of node 1 only, which node 0 sends its value to. An op line, and no name that is there once.
+/// A reduction in every round, on the two chips of node 1 only, which node 0 sends its value to. It has an `op` line, and the two loops use
+/// the same names `chip:s1` and `p`.
 const STAGE: &str = "\
 topology
   level chip device
@@ -152,7 +153,7 @@ fn the_layers_around_a_loop_over_pieces_are_written_out() {
     rejected(&other, "system.moonlet has loops over layers");
 }
 
-/// The devices of a group inside of a loop: those of the two reductions differ, although the lines have one name.
+/// The group of a line inside of a loop, and the values that are known there.
 #[test]
 fn groups_inside_of_a_loop() {
     let p = moonlet_split::DeviceProgram::parse("p1.prog", &split(STAGE).unwrap()["p1.prog"]).unwrap();
@@ -315,7 +316,7 @@ fn join_rejects_missing_or_swapped_communication() {
 // files of different systems
 #[test_case(PIPELINE, "system.moonlet", "bw=50", "bw=51", "belongs to another plan"; "another system file")]
 #[test_case(PIPELINE, "p1.prog", "node × 2", "node × 4", "does not have the levels"; "other levels")]
-// the plan
+// the list of devices
 #[test_case(PIPELINE, "devices.txt", "device 3 node:1 chip:1 runs p1\n", "device 3 node:1 chip:1 runs p1\ndevice 4 node:2 chip:0 runs p1\n", "at device 4"; "a device too many")]
 #[test_case(PIPELINE, "devices.txt", "node:0 chip:1", "node:1 chip:0", "at device 1"; "coordinates of another device")]
 #[test_case(PIPELINE, "devices.txt", "device 1 ", "device 1 chip ", "with their coordinates; at device 1 it has 'device 1 chip node:0 chip:1"; "a kind that is not needed")]

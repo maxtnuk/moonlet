@@ -145,7 +145,7 @@ impl std::str::FromStr for Step {
     }
 }
 
-/// Then it is added to `ops`.
+/// Whether this is an `op` line. Its definition is then added to `ops`.
 fn defines(line: &str, ops: &mut Vec<Arc<OpDef>>, known: &Instructions) -> Result<bool, ParseReason> {
     let Some(def) = line.strip_prefix("op ") else { return Ok(false) };
     known.declare(ops, OpDef::read_with(def, known)?)?;
