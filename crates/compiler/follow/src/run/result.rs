@@ -1,15 +1,16 @@
 //! Whether a result is that of the system.
 
 use moonlet::{counted, Type};
+use moonlet_same::Id;
 use crate::Error;
 use crate::compute::at;
 use crate::cells::number::Compared;
-use crate::compute::Proof;
+use crate::compute::{Proof, Shown};
 use crate::log::Tensor;
 use crate::piece::Piece;
 use crate::piece::digit::Digit;
 use crate::replay::Open;
-use crate::run::Run;
+use crate::run::{Rank, Run, State};
 use crate::run::found::Kind;
 use crate::system::chains::Reader;
 
@@ -17,6 +18,15 @@ impl Piece {
     /// Whether these are the same cells of two values with the same axes.
     fn same_cells(&self, want: &Piece) -> bool {
         Piece { of: want.of, ..self.clone() }.same_but_for_single_cells(want)
+    }
+}
+
+impl Rank {
+    /// The line that made the first tensor which still has the cells of this result.
+    fn made(&self, id: Id, want: &Piece) -> Option<String> {
+        let has = |t: &usize| matches!(self.states.get(t), Some(State::Is(all)) if all.iter().any(|p| p.of == id && p.same_cells(want)));
+        let (_, place) = self.makers.iter().filter(|(t, place)| !place.is_empty() && has(t)).min_by_key(|(t, _)| **t)?;
+        Some(place.clone())
     }
 }
 
@@ -100,13 +110,23 @@ impl<'a> Run<'a> {
                 } else if same || equal || row {
                     open(self);
                 }
-                let kind = if all.iter().find(|p| p.of == *id).is_some_and(|p| !p.sums.is_empty()) { Kind::Part } else { Kind::Other };
+                // `new = old.index_copy(…); return old`
+                let instead = if returned || same || equal { None } else { self.ranks[r].made(*id, &want) };
+                let kind = match all.iter().find(|p| p.of == *id) {
+                    Some(p) if !p.sums.is_empty() => Kind::Part,
+                    _ if instead.is_some() => Kind::Cause { why: text.clone(), early: false, shown: Shown::Here, turned: None, unknown: false },
+                    _ => Kind::Other,
+                };
                 let sure = Proof::from(!same && !returned && !equal);
                 let sure = if row { sure.min(Proof::Missing) } else { sure };
                 // the line that says what the result is, such as that of a script that writes the log, is none that computes it
-                match self.ranks[r].makers.get(&t.id).cloned().filter(|made| !made.is_empty() && made != place) {
-                    Some(made) => self.say_kind(kind, sure, r, &made, text.replacen("the result is", &format!("the result{} is", at(place)), 1)),
-                    None => self.say_kind(kind, sure, r, place, text),
+                let (line, text) = match self.ranks[r].makers.get(&t.id).cloned().filter(|made| !made.is_empty() && made != place) {
+                    Some(made) => (made, text.replacen("the result is", &format!("the result{} is", at(place)), 1)),
+                    None => (place.to_string(), text),
+                };
+                self.say_kind(kind, sure, r, &line, text.clone());
+                if let Some(made) = instead {
+                    self.repair(&text, &format!("return the tensor that {made} makes, which is {name} of the plan"));
                 }
             }
         }
@@ -120,6 +140,42 @@ mod tests {
     use crate::{follow, Answer};
     use test_case::test_case;
 
+    const CACHE: &str = "\
+topology
+  level chip device
+  level node = chip × 2  link
+
+program
+  chip:ld1: load old ← ext → old : {ctx:4, h:2} f32 ^
+  chip:ld2: load k ← ext → k : {tok:1, h:2} f32 ^
+  chip:ld3: load slot ← ext → slot : {tok:1} i32 ^
+  chip:e1: update old[ctx, h], slot[tok], k[tok, h] axis=ctx → new : {ctx:4, h:2} f32 ^  after(chip:ld1, chip:ld3, chip:ld2)
+  chip:e2: silu new[ctx, h] → act : {ctx:4, h:2} f32 ^  after(chip:e1)
+  return RETURNS
+";
+    const NEW: &str = "aten::index_copy(self=%0, dim=0, index=%2, source=%1) -> %3:float32[4,2]&3 @ f.py:1\n";
+    const ZERO: &str = "aten::zero_(self=%3) -> %3:float32[4,2]&3 @ f.py:3\n";
+
+    /// The tensor to return is only named if it still has the cells that the plan has.
+    #[test_case("new", &[NEW], &[3] => ("matches".into(), None); "the new one")]
+    #[test_case("new", &[NEW], &[0] => ("the result is old, and new in the plan".into(), Some("return the tensor that f.py:1 makes, which is new of the plan".into())); "the old one")]
+    #[test_case("new", &[NEW, "aten::silu(self=%3) -> %4:float32[4,2]&4 @ f.py:2\n"], &[4] => ("the result at f.py:9 is act, and new in the plan".into(), Some("return the tensor that f.py:1 makes, which is new of the plan".into())); "a step more")]
+    #[test_case("new", &[NEW, ZERO], &[0] => ("a cell".into(), None); "written over later")]
+    #[test_case("new", &[NEW, "aten::clone(self=%3, memory_format=none) -> %4:float32[4,2]&4 @ f.py:2\n"], &[0] => ("the result is old, and new in the plan".into(), Some("return the tensor that f.py:1 makes, which is new of the plan".into())); "and a copy of the new one")]
+    #[test_case("new", &[NEW, "aten::slice(self=%3, dim=0, start=0, end=2, step=1) -> %4:float32[2,2]&3 @ f.py:2\naten::clone(self=%4, memory_format=none) -> %5:float32[2,2]&5 @ f.py:2\n", ZERO], &[0] => ("a cell".into(), None); "only some rows are left")]
+    #[test_case("new", &[NEW, "aten::silu(self=%3) -> %4:float32[4,2]&4 @ f.py:2\n", ZERO], &[0] => ("a cell".into(), None); "only another value is left")]
+    #[test_case("new", &[], &[0] => ("a cell".into(), None); "never made")]
+    #[test_case("new, act", &[NEW, "aten::silu(self=%3) -> %4:float32[4,2]&4 @ f.py:2\n"], &[4, 3] => ("the result at f.py:9 is act, and new in the plan".into(), None); "two results in another order")]
+    fn the_tensor_to_return(returns: &str, lines: &[&str], results: &[usize]) -> (String, Option<String>) {
+        let results: String = results.iter().map(|t| format!("result %{t} @ f.py:9\n")).collect();
+        let log = |r: usize| (r.to_string(), format!("moonlet log 1\nrank {r} of 2\ninput old %0:float32[4,2]&0 at [0,0]\ninput k %1:float32[1,2]&1 at [0,0]\ninput slot %2:int64[1]&2 at [0]\n{}{results}finished\n", lines.concat()));
+        match follow(&moonlet::System::parse("f", &CACHE.replace("RETURNS", returns)).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap() {
+            Answer::Matches(_) => ("matches".into(), None),
+            Answer::Different(all) | Answer::Unclear(all) | Answer::LooksEqual(all) => (if all[0].text.starts_with("cell ") { "a cell".into() } else { all[0].text.clone() }, all[0].help.clone()),
+            Answer::MatchesIf(..) => panic!("it depends on nothing"),
+        }
+    }
+
     /// Two ranks that have `x : {tok:N, h:2}` whole, and return it padded.
     fn padded(ty: &str, run: [&str; 2]) -> String {
         let n = if ty.contains("tok:3") { 3 } else { 1 };
@@ -129,7 +185,6 @@ mod tests {
     }
 
     const SAME: &str = "aten::alias(self=%0) -> %1:float32[3,2]&0 @ f.py:1\n";
-
     const ZEROS: &str = "aten::constant_pad_nd(self=%0, pad=[0, 0, 0, 1], value=0.0) -> %1:float32[4,2]&1 @ f.py:1\n";
 
     #[test_case(SAME => "matches"; "without the padding")]
