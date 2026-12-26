@@ -8,6 +8,7 @@ from helpers import body, text_of
 
 from moonlet import _native, dtypes
 from moonlet.dtypes import DType, bf16, f16, f32, i32
+from moonlet.errors import ModelError
 from moonlet.layers import norm
 from moonlet.model import build
 from moonlet.ops import convert, dot, flatten, rename, rmsnorm, silu, take, unflatten
@@ -199,6 +200,29 @@ def unknown[tok](x: {tok}):
 
 def test_whole_numbers():
     assert "w[ctx=ids]" in text_of(whole, {"tok": 8, "ctx": 9, "hidden": 4})
+
+
+@pytest.mark.parametrize(
+    ("said", "advice"),
+    [
+        ("i32", "from moonlet.dtypes import i32"),
+        ("int32", "write i32: from moonlet.dtypes import i32"),
+        ("torch.bfloat16", "write bf16: from moonlet.dtypes import bf16"),
+        ("np.float32", "write f32: from moonlet.dtypes import f32"),
+        ("torch.uint8", "from moonlet.dtypes import bf16"),
+        ("Any", "from moonlet.dtypes import bf16"),
+    ],
+)
+def test_the_import_is_of_the_type_that_was_meant(said, advice):
+    assert dtypes.how_to_import(said) == advice
+
+
+def test_a_type_that_was_not_imported(written):
+    with pytest.raises(ModelError) as e:
+        build(written("no_import", "def f[t](ids: {t} @ i32):\n    return ids\n")[1].f, {"t": 4})
+    assert [(p.message, *p.help) for p in e.value.problems] == [
+        ("after the @ comes an element type, not i32", "from moonlet.dtypes import i32")
+    ]
 
 
 def test_mistakes(mistakes):

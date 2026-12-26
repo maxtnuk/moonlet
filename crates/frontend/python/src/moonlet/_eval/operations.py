@@ -9,7 +9,7 @@ from typing import Any
 from .. import _native, ops
 from .._source import Param, Reported
 from .._text import Axis, Mark, Text, UpTo, concat, join
-from ..dtypes import DType
+from ..dtypes import DType, how_to_import
 from .part import Part
 from .values import NOTHING, UNKNOWN, Expr, Frame, Setting, Several, Stacked, Tensor, shape, what
 
@@ -119,7 +119,7 @@ class Operations(Part):
         if v is UNKNOWN:
             return NOTHING
         if not (isinstance(v, Setting) and isinstance(v.value, DType)) or len(along) > 1:
-            return self.wrong(f, to, f"to has to be an element type, not {ast.unparse(to)}", "from moonlet.dtypes import bf16")
+            return self.wrong(f, to, f"to has to be an element type, not {ast.unparse(to)}", how_to_import(ast.unparse(to)))
         axis = [concat("(", self.b.expressions.has(f, a, t, "the value"), ")") for a in along]
         return Expr(t, concat("convert(", x.text, ", to=", Mark(f.d.file, to, concat(v.value.name, *axis)), ")"))
 
