@@ -2,7 +2,7 @@
 
 use crate::Finding;
 use crate::inputs::names::listed;
-use crate::compute::Proof;
+use crate::compute::{Proof, UNKNOWN};
 use crate::replay::Open;
 use crate::run::Run;
 use crate::run::end::NAMED;
@@ -99,9 +99,44 @@ impl Run<'_> {
     pub(super) fn point_to_cause(&mut self) {
         if !self.hidden.is_empty()
             && let Some(first) = self.found.first_mut()
-            && matches!(first.kind, Kind::Cause { unknown: false, .. })
+            && matches!(first.kind, Kind::Cause { unknown: None, .. })
         {
             first.finding.help.get_or_insert_with(|| format!("compare {} with the plan first: it can be the mistake", first.finding.place));
+        }
+    }
+
+    /// The cells differ, and nothing says why. An operation that is not known is where to look then, and no limit of this comparison.
+    ///
+    /// ```text
+    /// f.py:3: sort, which is not understood here. The result y at f.py:9 comes from this
+    /// f.py:3: sort reads x of the plan, and nothing that it makes is known as a value of the plan. The result y at f.py:9 comes from this
+    /// ```
+    pub(super) fn look_at_unknown(&mut self, least: Proof) {
+        let mut sure = self.found.iter().filter(|f| f.proof >= least).peekable();
+        if sure.peek().is_none() || sure.any(|f| f.kind != Kind::Cell) {
+            return;
+        }
+        let mut told: Vec<usize> = vec![];
+        for f in &mut self.found {
+            let Kind::Cause { why, unknown: Some(unknown), .. } = &f.kind else { continue };
+            // the reason can name what it reads already
+            let Some((op, rest)) = why.strip_suffix(UNKNOWN).filter(|op| !op.contains(',')).zip(f.finding.text.strip_prefix(why.as_str())) else { continue };
+            let mut names: Vec<&str> = vec![];
+            for n in &unknown.reads {
+                if !names.contains(&n.as_str()) {
+                    names.push(n);
+                }
+            }
+            if names.is_empty() {
+                continue;
+            }
+            let what = if names.len() > 3 { "values".to_string() } else { names.join(", ") };
+            f.finding.text = format!("{op} reads {what} of the plan, and nothing that it makes is known as a value of the plan{rest}");
+            // what comes after the first one can be right
+            if f.finding.ranks.iter().any(|r| !told.contains(r)) {
+                f.finding.help = Some(format!("look at {} first. It is only right if the plan has what later lines make from it", f.finding.place));
+                told.extend(&f.finding.ranks);
+            }
         }
     }
 
@@ -132,6 +167,8 @@ impl Run<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Answer;
+    use crate::replay::tests::answer;
     use test_case::test_case;
 
     fn inputs(all: &[(&str, &[usize])]) -> Vec<(String, Vec<usize>)> {
@@ -173,5 +210,29 @@ mod tests {
     #[test_case(&[("a.py:1", "x", 0), ("a.py:5", "x", 1)] => vec!["rank 0, a.py:1: x", "rank 1, a.py:5: x"]; "on another rank")]
     fn said_once(all: &[(&str, &str, usize)]) -> Vec<String> {
         folded(found(all)).iter().map(|f| f.to_string()).collect()
+    }
+
+    const SORT: &str = "sort(self=%0, dim=0, descending=false) -> [%2:T[6]&2, %3:int64[6]&3]";
+
+    const LOOK: &str = "sort reads x of the plan, and nothing that it makes is known as a value of the plan. The result y at f.py:9 comes from this / look at f.py:1 first. It is only right if the plan has what later lines make from it";
+
+    /// What is said of unknown operations, for a plan with y = x² and z = w².
+    #[test_case(&[SORT, "mul(self=%1, other=%1) -> %5:T[6]&5"], "%2", "%5" => vec![LOOK]; "it makes a result")]
+    #[test_case(&[SORT, "mul(self=%2, other=%2) -> %4:T[6]&4", "mul(self=%1, other=%1) -> %5:T[6]&5"], "%4", "%5" => vec![LOOK]; "a result comes from it")]
+    #[test_case(&[SORT, "flip(self=%1, dims=[0]) -> %6:T[6]&6", "logcumsumexp(self=%6, dim=0) -> %5:T[6]&5"], "%2", "%5" => vec![LOOK, "flip reads w of the plan, and nothing that it makes is known as a value of the plan. The result z at f.py:9 comes from this"]; "help for the first one only")]
+    #[test_case(&["hstack(tensors=[%0, %1]) -> %7:T[12]&7", "slice(self=%7, dim=0, start=0, end=6, step=1) -> %5:T[6]&7", SORT], "%2", "%5" => vec![LOOK, "hstack reads x, w of the plan, and nothing that it makes is known as a value of the plan. The result z at f.py:9 comes from this"]; "it reads two values")]
+    #[test_case(&["mul(self=%0, other=%0) -> %8:T[6]&8", "mul(self=%1, other=%1) -> %9:T[6]&9", "hstack(tensors=[%0, %1, %8, %9]) -> %7:T[24]&7", "slice(self=%7, dim=0, start=0, end=6, step=1) -> %5:T[6]&7", SORT], "%2", "%5" => vec![LOOK, "hstack reads values of the plan, and nothing that it makes is known as a value of the plan. The result z at f.py:9 comes from this"]; "it reads four values")]
+    #[test_case(&[SORT, "argmax(self=%1, dim=0, keepdim=true) -> %6:int64[1]&6", "_to_copy(self=%6, dtype=?dtype) -> %8:T[1]&8", "expand(self=%8, size=[6], implicit=false) -> %5:T[6]&8"], "%2", "%5" => vec![LOOK, "argmax of w, of which the plan has no topk, which is not understood here. The result z at f.py:9 comes from this"]; "a reason that names what it reads")]
+    #[test_case(&["abs(self=%1) -> %8:T[6]&8", "hstack(tensors=[%1, %8]) -> %7:T[12]&7", "slice(self=%7, dim=0, start=6, end=12, step=1) -> %5:T[6]&7", SORT], "%2", "%5" => vec![LOOK, "hstack, which is not understood here. The result z at f.py:9 comes from this"]; "one of two is no value of the plan")]
+    #[test_case(&["abs(self=%0) -> %8:T[6]&8", "sort(self=%8, dim=0, descending=false) -> [%2:T[6]&2, %3:int64[6]&3]", "mul(self=%1, other=%1) -> %5:T[6]&5"], "%2", "%5" => vec!["abs of x, of which the plan does not have the formula that is known here. The result y at f.py:9 comes from this"]; "it reads no value of the plan")]
+    #[test_case(&[SORT, "mul(self=%1, other=%1) -> %5:T[6]&5", "abs(self=%0) -> %8:T[6]&8", "mul(self=%8, other=%8) -> %4:T[6]&4"], "%4", "%5" => vec!["abs of x, of which the plan does not have the formula that is known here. The result y at f.py:9 comes from this"]; "one that nothing comes from")]
+    #[test_case(&[SORT, "mul(self=%1, other=3) -> %5:T[6]&5"], "%2", "%5" => vec!["scale by=3.0 of w, which the plan does not compute. The result z at f.py:9 comes from this", "sort, which is not understood here. The result y at f.py:9 comes from this"]; "another line is wrong for sure")]
+    #[test_case(&["flip(self=%0, dims=[0]) -> %6:T[6]&6", "flip(self=%6, dims=[0]) -> %8:T[6]&8", "mul(self=%8, other=%8) -> %4:T[6]&4", "mul(self=%1, other=%1) -> %5:T[6]&5"], "%4", "%5" => vec!["flip, which is not understood here. The result y at f.py:9 comes from this"]; "the cells are equal")]
+    fn an_operation_that_is_not_known(run: &[&str], y: &str, z: &str) -> Vec<String> {
+        let system = "  chip:ld1: load x ← ext → x : {t:6} ELEM ^\n  chip:ld2: load w ← ext → w : {t:6} ELEM ^\n  chip:e1: mul x[t], x[t] → y : {t:6} ELEM ^  after(chip:ld1)\n  chip:e2: mul w[t], w[t] → z : {t:6} ELEM ^  after(chip:ld2)\n  return y, z\n";
+        let results = [y, z].map(|t| format!("result {t} @ f.py:9"));
+        let run = [&["input x %0:T[6]&0 at [0]", "input w %1:T[6]&1 at [0]"], run, &[&results[0], &results[1]]].concat();
+        let (Answer::Different(found) | Answer::Unclear(found) | Answer::LooksEqual(found)) = answer("f32", 1, system, &run) else { return vec!["matches".into()] };
+        found.iter().filter(|f| !f.text.contains("cell [")).map(|f| format!("{}{}", f.text, f.help.as_ref().map_or(String::new(), |h| format!(" / {h}")))).collect()
     }
 }

@@ -114,7 +114,7 @@ impl<'a> Run<'a> {
                 let instead = if returned || same || equal { None } else { self.ranks[r].made(*id, &want) };
                 let kind = match all.iter().find(|p| p.of == *id) {
                     Some(p) if !p.sums.is_empty() => Kind::Part,
-                    _ if instead.is_some() => Kind::Cause { why: text.clone(), early: false, shown: Shown::Here, turned: None, unknown: false },
+                    _ if instead.is_some() => Kind::Cause { why: text.clone(), early: false, shown: Shown::Here, turned: None, unknown: None },
                     _ => Kind::Other,
                 };
                 let sure = Proof::from(!same && !returned && !equal);

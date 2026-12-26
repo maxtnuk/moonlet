@@ -223,6 +223,7 @@ impl<'a> Run<'a> {
         let least = if equal || self.by_number { Proof::Fact } else { Proof::Off };
         self.put_causes_first(least);
         self.point_to_cause();
+        self.look_at_unknown(least);
         let found = std::mem::take(&mut self.found).into_iter().map(|Found { proof, finding: mut f, .. }| {
             f.ranks.sort_unstable();
             f.sure = proof >= least;
@@ -274,7 +275,7 @@ impl<'a> Run<'a> {
             return;
         }
         let kind = match seen.shown {
-            _ if known => Kind::Cause { why: e.why.clone(), early: e.early, shown: seen.shown, turned: e.turned, unknown: e.unknown },
+            _ if known => Kind::Cause { why: e.why.clone(), early: e.early, shown: seen.shown, turned: e.turned, unknown: e.unknown.clone() },
             _ if e.early => Kind::Part,
             _ => Kind::Other,
         };
