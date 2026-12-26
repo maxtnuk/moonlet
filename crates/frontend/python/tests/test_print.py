@@ -204,11 +204,18 @@ def test_every_round_of_a_loop_counts():
     [
         ("examples/matmul-2-chips-broken.system.moonlet", ["2 chips", "  no summary: line 8: OP2: matmul of these inputs gives "]),
         ("examples/scatter-4-chips.system.moonlet", ["4 chips", "  no summary: line 7: SPEC defines no state rule for scatter"]),
-        ("examples/nvfp4/systems/scales-cut.system.moonlet", ["a plan", "  no summary: line 7: unknown element type 'nvfp4'"]),
+        (
+            "examples/nvfp4/systems/scales-cut.system.moonlet",
+            [
+                "a plan",
+                "  no summary: line 7: unknown element type 'nvfp4'",
+                "    help: write one of these. Another one has to be registered",
+            ],
+        ),
     ],
 )
 def test_a_print_never_fails(file, says):
     p = Plan((ROOT / file).read_text(encoding="utf-8"))
     said = str(p).splitlines()
-    assert len(said) == 2 and said[0] == says[0] and said[1].startswith(says[1])
+    assert said[0] == says[0] and all(a.startswith(b) for a, b in zip(said, says, strict=True))
     assert repr(p).startswith("<Plan")

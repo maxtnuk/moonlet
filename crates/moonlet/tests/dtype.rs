@@ -88,13 +88,17 @@ fn a_type_without_a_known_format_is_an_error() {
         let e = System::parse_with("t", &format!("{TOP}program\n  chip:ld1: load x ← ext → x : {ty}\n  return x\n"), &known()).unwrap_err();
         (e.rule.unwrap().to_string(), e.column, e.reason.to_string())
     };
-    let missing = "missing the element type after the axes; add it, for example '{tok:8} f32'";
+    let missing = "the element type after the axes is missing\n    help: write it there, as in {tok:8} f32";
     for ty in ["{tok:8}", "{tok:8} ^", "{tok:8} +chip", "{tok:8} @node:0", "{tok:8}  after(chip:a)", "{tok:8}, y : {tok:8} f32"] {
         assert_eq!(error(ty), ("DT1".to_string(), 39, missing.to_string()), "{ty}");
     }
     let (rule, column, reason) = error("{tok:8} f23 ^");
     assert_eq!((&rule[..], column), ("DT1", 40));
-    assert!(reason.starts_with("unknown element type 'f23'; there are bf16, both, f16, f32, f64, four, i32, i64, one. "), "{reason}");
+    assert!(reason.starts_with("unknown element type 'f23'; there are bf16, both, f16, f32, f64, four, i32, i64, one\n    help: write one of these. "), "{reason}");
+    for (name, own) in [("float32", "f32"), ("bfloat16", "bf16"), ("half", "f16"), ("long", "i64")] {
+        assert!(error(&format!("{{tok:8}} {name} ^")).2.ends_with(&format!("help: write {own}, as {name} is called here")));
+        assert!(System::parse_with("t", &format!("{TOP}program\n  chip:ld1: load x ← ext → x : {{tok:8}} {own} ^\n  return x\n"), &known()).is_ok());
+    }
     assert_eq!(error("{tok:8} four(tok").2, "expected ')', found end of line\n    help: write chip:ld1: load x ← ext → x : {tok:8} four(tok)");
 }
 

@@ -112,7 +112,7 @@ impl<'a> Reader<'a> {
             self.at += 1; // the blank line
         }
         if self.at < self.lines.len() {
-            return Err(self.fail(0, "return must be the last line"));
+            return Err(self.refuse(0, self.after_return()));
         }
         let file = SystemFile { topology, ops: std::mem::take(&mut self.ops), sections };
         let order = file.order();
@@ -123,6 +123,19 @@ impl<'a> Reader<'a> {
             }
         }
         Ok(file)
+    }
+
+    /// There are lines after the last `return`.
+    fn after_return(&self) -> ParseReason {
+        let what = "return must be the last line".to_string();
+        let (here, last) = (self.lines[self.at].trim(), self.lines[self.at - 1].trim());
+        let is_line = here.split_once(": ").is_some_and(|(name, _)| name.contains(':') && !name.contains(' '));
+        let help = match () {
+            _ if here == last => "leave out this line: it is there twice".to_string(),
+            _ if is_line => format!("move the line «{last}» to the end of the program"),
+            _ => return ParseReason::Form(what),
+        };
+        ParseReason::Instead { what, help }
     }
 
     /// The first of these is line `first`.
@@ -364,6 +377,14 @@ mod tests {
     fn refused(text: &str) -> (usize, usize, Option<Rule>) {
         let e = System::parse("x", text).unwrap_err();
         (e.line, e.column, e.rule)
+    }
+
+    #[test_case("  return x\n  chip:e1: silu x[t] → y : {t:8} f32 ^  after(chip:ld1)\n" => "return must be the last line\n    help: move the line «return x» to the end of the program"; "a line")]
+    #[test_case("  return x\n  return x\n" => "return must be the last line\n    help: leave out this line: it is there twice"; "the same")]
+    #[test_case("  return x\n  return y\n" => "return must be the last line"; "another result")]
+    fn after_the_return(end: &str) -> String {
+        let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:8}} f32 ^\n{end}");
+        System::parse("x", &text).unwrap_err().reason.to_string()
     }
 
     /// The topology has a reader of its own, which counts from its own first line and does not see the indentation.

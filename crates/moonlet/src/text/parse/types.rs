@@ -121,7 +121,8 @@ pub(super) fn axis(i: &mut &str) -> Res<Axis> {
 pub(super) fn elem(known: &DTypes, i: &mut &str) -> Res<Elem> {
     let at = *i;
     let Ok(word) = preceded(" ", take_while(1.., Name::allows)).parse_next(i).map_err(|_: ErrMode<Fail>| ()) else {
-        return not(at, Rule::DT1, "missing the element type after the axes; add it, for example '{tok:8} f32'".to_string());
+        let (what, help) = ("the element type after the axes is missing", "write it there, as in {tok:8} f32");
+        return refuse(at, Rule::DT1, ParseReason::Instead { what: what.to_string(), help: help.to_string() });
     };
     let Some(dtype) = known.find(word) else { return refuse(&at[1..], Rule::DT1, known.unknown(word)) };
     Ok(Elem { dtype, along: after("(", terminated(axis_name, text(")"))).parse_next(i)? })

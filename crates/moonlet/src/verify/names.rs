@@ -41,7 +41,7 @@ impl<'a> Checker<'a> {
                     let moved = self.unawaited(i).into_iter().find(|m| self.all[*m].instr.id == r.id);
                     let but = moved.map_or(String::new(), |m| format!(", but there is {}", self.with_line(m)));
                     let detail = format!("there is no {r}, which is named in after{but}");
-                    match self.meant(i, r).or_else(|| self.waits(i, r)) {
+                    match self.meant(i, r).or_else(|| self.waits(i, r)).or_else(|| self.gone(i, r)) {
                         Some(help) => self.bad_with(i, Rule::F5, detail, help),
                         None => self.bad(i, Rule::F5, detail),
                     }
@@ -143,6 +143,22 @@ impl<'a> Checker<'a> {
         let all: Vec<InstrRef> = ins.after.iter().filter(|r| there(r)).cloned().chain(more).collect();
         let write = if all.is_empty() { "leave out after(…)".to_string() } else { format!("write {}", After(&all)) };
         Some(format!("{write}: the line reads nothing else that another one makes"))
+    }
+
+    /// For a line that was taken away: `r` and what it made are both read here. If other lines make something that nobody reads, the names can be
+    /// wrong instead, and with a loop the value can be there inside of it (LP2).
+    fn gone(&self, i: usize, r: &InstrRef) -> Option<String> {
+        let ins = &self.all[i].instr;
+        let names = ins.after.iter().filter(|r| r.section.is_none() && !self.by_id.contains_key(&(&r.binary, &r.id))).count();
+        let mut values = ins.reads();
+        values.retain(|v| self.made(v).is_none());
+        values.dedup();
+        let [v] = values[..] else { return None };
+        let unread = self.all.iter().enumerate().filter(|(k, _)| *k != i).flat_map(|(_, p)| p.instr.outs()).any(|o| self.unused(&o.name));
+        if names != 1 || unread || matches!(ins.op.kind(), Kind::Move { .. }) || self.inside.is_some() || self.all.iter().any(|p| matches!(p.instr.op.kind(), Kind::Loop { .. })) {
+            return None;
+        }
+        Some(format!("add a line {r} that makes {v}: it is read here, and no line makes it"))
     }
 
     /// What `i` means with `v`, which does not exist: what a line makes for which it waits and of which it reads nothing, or a name like it.
@@ -267,7 +283,8 @@ mod tests {
     #[test_case("add x[t], w[t] → y : {t:8} f32 ^  after(chip:ld1, chip:ld8, chip:ld9)", "" => "F5 there is no chip:ld8, which is named in after / write after(chip:ld1, chip:ld2): the line reads nothing else that another one makes"; "two wrong names for one line")]
     #[test_case("silu x[t] → y : {t:8} f32 ^  after(chip:ld1, chip:ld9)", "" => "F5 there is no chip:ld9, which is named in after / write after(chip:ld1): the line reads nothing else that another one makes"; "it waits for all that it reads")]
     #[test_case("silu x[t] → y : {t:8} f32 ^  after(chip:ld2, chip:ld8, chip:ld9)", "" => "F5 there is no chip:ld8, which is named in after / write after(chip:ld2, chip:ld1): the line reads nothing else that another one makes"; "a line of which it reads nothing stays")]
-    #[test_case("add x[t], v[t] → y : {t:8} f32 ^  after(chip:ld1, chip:ld9)", "" => "F5 there is no chip:ld9, which is named in after"; "what it reads is not there either")]
+    #[test_case("add x[t], v[t] → y : {t:8} f32 ^  after(chip:ld1, chip:ld9)", "" => "F5 there is no chip:ld9, which is named in after"; "what it reads is not there either, and nothing reads w")]
+    #[test_case("add x[t], v[t] → u : {t:8} f32 ^  after(chip:ld1, chip:ld9)", "  chip:e2: add u[t], w[t] → y : {t:8} f32 ^  after(chip:e1, chip:ld2)\n" => "F5 there is no chip:ld9, which is named in after / add a line chip:ld9 that makes v: it is read here, and no line makes it"; "a line is not there")]
     #[test_case("add x[t], w[t] → y : {t:8} f32 ^  after(chip:ld1, nvswitch:ld2)", "" => "F5 there is no nvswitch:ld2, which is named in after, but there is chip:ld2 (line 7) / write after(chip:ld1, chip:ld2): the line reads nothing else that another one makes"; "another binary")]
     #[test_case("add x[t], v[t] → y : {t:8} f32 ^  after(chip:ld1, chip:ld2)", "" => "F7 no instruction makes v, which is read here / write w in place of v: chip:ld2 makes it, for which this line waits"; "what it waits for")]
     #[test_case("add x[t], v[t] → y : {t:8} f32 ^  after(chip:ld1)", "" => "F7 no instruction makes v, which is read here"; "nothing like it")]
