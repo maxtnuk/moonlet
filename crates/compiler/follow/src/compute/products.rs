@@ -1,4 +1,4 @@
-//! Operations of two tensors, whose axes belong together: products, sums of two, `lookup` and attention.
+//! Operations of several tensors, whose axes belong together: products, sums of two, `lookup`, `update` and attention.
 
 use moonlet_same::{Expr, Id};
 use crate::cells::number::{elem, is_whole};
@@ -38,6 +38,38 @@ impl Computer<'_> {
             true if tables.iter().all(|t| self.axis(t, dim).is_none()) => Err(self.lost(false, format!("lookup in {}, over cells that are not all of an axis", self.program.name(&tables[0])))),
             true => Err(self.not_there("lookup", &[&tables[0], &numbers[0]], out, 0)),
         }
+    }
+
+    /// `table[ids] = value` along a dimension, as `update` has it.
+    pub(super) fn update(&self, ids: &Arg, dim: i64, value: &str, out: &Tensor) -> Known {
+        let numbers = ids.tensor().filter(|t| is_whole(elem(&t.dtype))).ok_or_else(|| self.unknown(" without numbers of cells"))?;
+        let (tables, numbers, values) = (self.read("self")?, self.known(numbers)?, self.read(value)?);
+        for x in [&tables, &numbers, &values] {
+            self.whole_sums("update", x)?;
+        }
+        let at = dim.rem_euclid(tables[0].dims.len().max(1) as i64) as usize;
+        let mut found: Vec<Piece> = vec![];
+        for t in &tables {
+            let Some(axis) = self.axis(t, dim) else { continue };
+            for n in numbers.iter().filter(|n| self.shared(t, n).is_empty()) {
+                let mut dims = t.dims.clone();
+                dims.splice(at..=at, n.dims.iter().cloned());
+                let ones = dims.iter().take_while(|d| d.is_empty()).count();
+                // `table[ids] = value` is logged without the first dimensions of the value that have one cell
+                let whole = |v: &Piece| (0..=ones).any(|k| v.dims == dims[k..]);
+                // a rank with some of the rows has values with another fixed digit, and leaves old cells where the others write
+                for v in values.iter().filter(|v| whole(v) && v.fixed == t.fixed) {
+                    let e = Expr { op: "update".into(), attrs: vec![axis.clone()], reads: vec![t.of, n.of, v.of], result: 0, elem: elem(&out.dtype).into() };
+                    for of in self.program.lines(e) {
+                        let p = Piece { of, ..t.clone() };
+                        if !found.contains(&p) {
+                            found.push(p);
+                        }
+                    }
+                }
+            }
+        }
+        if found.is_empty() { Err(self.not_there("update", &[&tables[0], &numbers[0], &values[0]], out, 0)) } else { Ok(found) }
     }
 
     /// `softmax(query · key · scale) · value`, which PyTorch does at once, in an operation for each kind of device. With a mask it is
@@ -249,7 +281,7 @@ impl Piece {
 pub(super) mod tests {
     use super::*;
     use test_case::test_case;
-    use crate::compute::tests::piece;
+    use crate::compute::tests::{piece, said};
 
     pub(in crate::compute) fn over(a: &Piece, b: &Piece, shared: &[&str]) -> Vec<String> {
         a.combined(b, ["ik", "kj", "ij"], &shared.iter().map(|s| s.to_string()).collect::<Vec<_>>()).iter().map(|m| format!("{:?} {}", m.over, m.sums.len())).collect()
@@ -293,5 +325,89 @@ pub(super) mod tests {
         let x = piece(&[&["t"], &["", "h"]], &[]);
         assert!(x.combined(&x, ["ti", "ti", "t"], &["t".into(), "h".into()]).is_empty());
         assert_eq!(x.combined(&x, ["ti", "ti", "ti"], &["t".into(), "h".into()]).len(), 1);
+    }
+
+    /// A cache of 4 places on two ranks with a head each, and two tokens that go to `slot`. `run`: what each rank does, and which tensor it returns.
+    fn cache(run: &str, made: usize, heads: [usize; 2]) -> String {
+        let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load c ← ext → c : {ctx:4, head:2/chip, hd:4} f32
+  chip:ld2: load slot ← ext → slot : {tok:2} i32 ^\n  chip:ld3: load k ← ext → k : {tok:2, head:2/chip, hd:4} f32
+  chip:e1: update c[ctx, head/chip, hd], slot[tok], k[tok, head/chip, hd] axis=ctx → y : {ctx:4, head:2/chip, hd:4} f32  after(chip:ld1, chip:ld2, chip:ld3)\n  return y\n";
+        let lines: String = run.lines().map(|l| format!("aten::{} @ f.py:1\n", l.trim())).collect();
+        let logs = [0, 1].map(|r| (format!("rank{r}.log"), format!("moonlet log 1\ntorch 2.16.0\nrank {r} of 2\ninput c %0:float32[4,1,4]&0 at [0,{r},0]\ninput slot %1:int64[2]&1 at [0]
+input k %2:float32[2,1,4]&2 at [0,{},0]\n{lines}result %{made} @ f.py:2\nfinished\n", heads[r])));
+        said(system, &logs).split(':').next().unwrap().to_string()
+    }
+
+    #[test_case("index_copy_(self=!%0, dim=0, index=%1, source=%2) -> %0", 0 => "matches"; "in place")]
+    #[test_case("index_copy(self=%0, dim=-3, index=%1, source=%2) -> %3:float32[4,1,4]&3", 3 => "matches"; "a new tensor")]
+    #[test_case("index_put_(self=!%0, indices=[%1], values=%2, accumulate=false) -> %0", 0 => "matches"; "with brackets")]
+    #[test_case("transpose(self=%0, dim0=0, dim1=1) -> %3:float32[1,4,4]&0
+        transpose(self=%2, dim0=0, dim1=1) -> %4:float32[1,2,4]&2
+        index_put(self=%3, indices=[none, %1], values=%4, accumulate=false) -> %5:float32[1,4,4]&5
+        transpose(self=%5, dim0=0, dim1=1) -> %6:float32[4,1,4]&5", 6 => "matches"; "another dimension that has the places")]
+    #[test_case("index_put_(self=!%0, indices=[%1], values=%2, accumulate=true) -> %0", 0 => "different"; "added to what is there")]
+    #[test_case("zeros_like(self=%1) -> %3:int64[2]&3
+        select(self=%2, dim=1, index=0) -> %4:float32[2,4]&2
+        index_put_(self=!%0, indices=[%1, %3], values=%4, accumulate=false) -> %0", 0 => "unclear"; "numbers for two dimensions")]
+    #[test_case("index_copy(self=%0, dim=0, index=%1, source=%2) -> %3:float32[4,1,4]&3", 0 => "different"; "the old cache")]
+    #[test_case("add(self=%1, other=1, alpha=1) -> %3:int64[2]&3
+        remainder(self=%3, other=4) -> %4:int64[2]&4
+        index_copy_(self=!%0, dim=0, index=%4, source=%2) -> %0", 0 => "unclear"; "a place that is not known")]
+    #[test_case("arange(end=2, dtype=none) -> %3:int64[2]&3
+        index_copy_(self=!%0, dim=0, index=%3, source=%2) -> %0", 0 => "unclear"; "places that can be those of the run")]
+    #[test_case("transpose(self=%2, dim0=0, dim1=2) -> %3:float32[4,1,2]&2
+        index_copy_(self=!%0, dim=2, index=%1, source=%3) -> %0", 0 => "different"; "along another axis")]
+    #[test_case("slice(self=%1, dim=0, start=0, end=1, step=1) -> %3:int64[1]&1
+        slice(self=%2, dim=0, start=0, end=1, step=1) -> %4:float32[1,1,4]&2
+        index_copy_(self=!%0, dim=0, index=%3, source=%4) -> %0", 0 => "different"; "only the first token")]
+    #[test_case("flip(self=%2, dims=[0]) -> %3:float32[2,1,4]&3
+        index_copy_(self=!%0, dim=0, index=%1, source=%3) -> %0", 0 => "different"; "each token at the place of the other")]
+    #[test_case("index_copy_(self=!%0, dim=0, index=%1, source=%2) -> %0
+        mul(self=%2, other=2) -> %3:float32[2,1,4]&3
+        index_copy_(self=!%0, dim=0, index=%1, source=%3) -> %0", 0 => "different"; "written again")]
+    fn a_cache_that_is_written(run: &str, made: usize) -> String {
+        cache(run, made, [0, 1])
+    }
+
+    /// PyTorch logs `c[slot] = v` without the first dimensions of `v` that have one cell, and repeats a value that is too small for the place.
+    #[test_case(1, 1, "view(self=%2, size=[4]) -> %3:float32[4]&2" => "matches"; "one token and one head")]
+    #[test_case(1, 2, "view(self=%2, size=[2, 4]) -> %3:float32[2,4]&2" => "matches"; "one token and several heads")]
+    #[test_case(2, 1, "view(self=%2, size=[2, 1, 4]) -> %3:float32[2,1,4]&2" => "matches"; "several tokens")]
+    #[test_case(2, 2, "select(self=%2, dim=0, index=0) -> %3:float32[2,4]&2" => "different"; "a token for every row")]
+    #[test_case(2, 2, "slice(self=%2, dim=0, start=0, end=1, step=1) -> %3:float32[1,2,4]&2" => "different"; "a token for every row, with its dimension")]
+    #[test_case(1, 2, "select(self=%2, dim=1, index=0) -> %8:float32[1,4]&2 @ f.py:1\naten::view(self=%8, size=[4]) -> %3:float32[4]&2" => "different"; "a head for all of them")]
+    #[test_case(2, 2, "slice(self=%2, dim=1, start=0, end=1, step=1) -> %3:float32[2,1,4]&2" => "different"; "a head for all of them, for several tokens")]
+    #[test_case(1, 1, "slice(self=%2, dim=2, start=1, end=2, step=1) -> %3:float32[1,1,1]&2" => "different"; "a cell for all of them")]
+    fn a_cache_and_a_smaller_value(tokens: usize, heads: usize, value: &str) -> String {
+        let (all, shape) = (2 * heads, format!("{heads},4"));
+        let system = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load c ← ext → c : {{ctx:4, head:{all}/chip, hd:4}} f32
+  chip:ld2: load slot ← ext → slot : {{tok:{tokens}}} i32 ^\n  chip:ld3: load k ← ext → k : {{tok:{tokens}, head:{all}/chip, hd:4}} f32
+  chip:e1: update c[ctx, head/chip, hd], slot[tok], k[tok, head/chip, hd] axis=ctx → y : {{ctx:4, head:{all}/chip, hd:4}} f32  after(chip:ld1, chip:ld2, chip:ld3)\n  return y\n");
+        let logs = [0, heads].map(|at| (format!("rank{}.log", at / heads), format!("moonlet log 1\ntorch 2.16.0\nrank {} of 2\ninput c %0:float32[4,{shape}]&0 at [0,{at},0]\ninput slot %1:int64[{tokens}]&1 at [0]
+input k %2:float32[{tokens},{shape}]&2 at [0,{at},0]\naten::{value} @ f.py:1\naten::index_put_(self=!%0, indices=[%1], values=%3, accumulate=false) -> %0 @ f.py:1\nresult %0 @ f.py:2\nfinished\n", at / heads)));
+        said(&system, &logs).split(':').next().unwrap().to_string()
+    }
+
+    /// The keys that a rank writes are those of its own head, or of the other one.
+    #[test_case([0, 1] => "matches"; "its own")]
+    #[test_case([1, 0] => "different"; "those of the other head")]
+    fn a_cache_and_divided_heads(heads: [usize; 2]) -> String {
+        cache("index_copy_(self=!%0, dim=0, index=%1, source=%2) -> %0", 0, heads)
+    }
+
+    /// Both ranks have all of the cache, and one token each. A rank that writes only its own one leaves the other place as it was.
+    #[test_case("%1", "%5" => "matches"; "gathered first")]
+    #[test_case("%6", "%2" => "different"; "each rank its own token")]
+    #[test_case("%1", "%7" => "different"; "tokens and cells exchanged")]
+    fn a_cache_and_divided_tokens(at: &str, from: &str) -> String {
+        let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load c ← ext → c : {ctx:4, hd:2} f32 ^
+  chip:ld2: load slot ← ext → slot : {tok:2} i32 ^\n  chip:ld3: load k ← ext → k : {tok:2/chip, hd:2} f32\n  nvswitch:ag1: all_gather k group=chip axis=tok order=[0 1] → k.g : {tok:2, hd:2} f32 ^  after(chip:ld3)
+  chip:e1: update c[ctx, hd], slot[tok], k.g[tok, hd] axis=ctx → y : {ctx:4, hd:2} f32 ^  after(chip:ld1, chip:ld2, nvswitch:ag1)\n  return y\n";
+        let logs = [0, 1].map(|r| {
+            (format!("rank{r}.log"), format!("moonlet log 1\ntorch 2.16.0\nrank {r} of 2\ninput c %0:float32[4,2]&0 at [0,0]\ninput slot %1:int64[2]&1 at [0]\ninput k %2:float32[1,2]&2 at [{r},0]
+begin 0 c10d::allgather_(output_tensors=[[%3:float32[1,2]&3, %4:float32[1,2]&4]], input_tensors=[%2]) group 0 [0,1] @ f.py:1\nwaited 0\naten::cat(tensors=[%3, %4], dim=0) -> %5:float32[2,2]&5 @ f.py:1
+aten::slice(self=%1, dim=0, start={r}, end={}, step=1) -> %6:int64[1]&1 @ f.py:2\naten::t(self=%5) -> %7:float32[2,2]&5 @ f.py:2\naten::index_copy_(self=!%0, dim=0, index={at}, source={from}) -> %0 @ f.py:3\nresult %0 @ f.py:4\nfinished\n", r + 1))
+        });
+        said(system, &logs).split(':').next().unwrap().to_string()
     }
 }

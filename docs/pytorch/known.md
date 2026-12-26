@@ -41,6 +41,7 @@
 |---|---|
 | `lookup` | `F.embedding`, `table[ids]`, `index_select`, in a table that the rank has whole |
 | `lookup` in a divided table | `no = (ids < lo) \| (ids >= hi)`, `(ids - lo).masked_fill(no, 0)`, `F.embedding`, and `.masked_fill(no[:, None], 0)`; also `index_select`, `torch.where(no[:, None], 0.0, rows)`, and `at = ids - lo` with `at < 0` and `at >= n`. The rows can also be multiplied or go through a `silu` before the zeros, if the plan does this with the tables. `at[no] = 0` is known from PyTorch 2.16 on; before, the log does not have the number |
+| `update`, which is `put` in Python | `cache.index_copy_(0, slot, k)` and `cache[slot] = k`, also `index_copy`, `index_put` and another dimension. The rank must have every place of the cache, and write all of `slot` and `k` at once |
 | the first number of a `topk` | `argmax`, and the second result of `max` |
 | `i32` | `int64` and `int32`: PyTorch has numbers of rows in `int64`, and the same numbers are the same rows. If they are made without an input also `int16`, `int8` and `uint8`, as long as they fit. For an input such a small type is at best `looks equal`, and `different` if one of its cells goes round, as 256 does in `uint8` |
 | an input in `i32` or `i64` | also a mask in `bool`, as 0 and 1. `where`, `masked_fill`, `~`, `&`, `\|` and `==` do with it what PyTorch does with a `bool`. Only 0 and 1 are tried for it, so a formula of the plan that is right for these alone, such as `log(mask)`, is no difference |

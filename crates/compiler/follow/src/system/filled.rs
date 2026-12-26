@@ -118,6 +118,9 @@ impl<'a> Filled<'a> {
                     return None;
                 }
             }
+            // an update of one row twice has no value
+            let once = self.with_rows_of(*id).any(|e| e.op == "update" && e.reads[1] == *id);
+            each.retain(|c| !once || c.iter().enumerate().all(|(k, n)| !c[..k].contains(n)));
             let with = |before: BTreeMap<Id, (String, Table)>| {
                 let table = |cells: &Vec<Cell>| Table { axes: axes.clone(), cells: Cells::of(shape.clone(), cells.clone()) };
                 each.iter().map(|c| before.clone().into_iter().chain([(*id, (String::new(), table(c)))]).collect()).collect::<Vec<_>>()
@@ -142,12 +145,16 @@ impl<'a> Filled<'a> {
         self.values.borrow().get(&p.of)?.as_ref()?.piece(p, &p.shape())
     }
 
+    /// The lines that read or write rows of a table whose numbers this input says.
+    fn with_rows_of(&self, id: Id) -> impl Iterator<Item = &'a Expr> {
+        let all = self.program.whole.all();
+        all.iter().filter(move |e| matches!(e.op.as_str(), "lookup" | "update") && needed(e.reads[1], |k| all[k].reads.clone()).contains(&id))
+    }
+
     /// How many entries the tables have in which this input says the row. The first of them, if it says none.
     fn rows(&self, id: Id) -> usize {
-        let all = self.program.whole.all();
-        let lookups = all.iter().filter(|e| e.op == "lookup" && needed(e.reads[1], |k| all[k].reads.clone()).contains(&id));
         let size = |e: &Expr| self.program.axes(e.reads[0]).into_iter().find(|(a, _)| *a == e.attrs[0]).map(|a| a.1);
-        lookups.filter_map(size).min().unwrap_or(4)
+        self.with_rows_of(id).filter_map(size).min().unwrap_or(4)
     }
 
     fn random(&self, id: Id, k: usize) -> u64 {
@@ -176,7 +183,7 @@ impl<'a> Filled<'a> {
             "clamp_min" => n.max(*by),
             _ => n.min(*by),
         });
-        let lookups: Vec<_> = all.iter().filter(|e| e.op == "lookup" && needed(e.reads[1], |k| all[k].reads.clone()).contains(&id)).map(|e| {
+        let lookups: Vec<_> = self.with_rows_of(id).map(|e| {
             let size = self.program.axes(e.reads[0]).into_iter().find(|(a, _)| *a == e.attrs[0]).map_or(0, |a| a.1);
             (steps(e.reads[1]), size as f64)
         }).collect();
@@ -205,6 +212,12 @@ impl<'a> Filled<'a> {
     /// then all others from the last one on, if there are enough cells: a rank that has the rows up to 8 and looks up those up to 7 is right for all others.
     fn whole(&self, id: Id, n: usize) -> Vec<usize> {
         let rows = self.rows(id);
+        // an update of one row twice has no value
+        if matches!(self.size, Size::Normal | Size::Small | Size::Negative) && self.with_rows_of(id).any(|e| e.op == "update") {
+            let mut order: Vec<usize> = (0..rows).collect();
+            order.sort_by_key(|k| self.random(id, *k));
+            return order.into_iter().cycle().take(n).collect();
+        }
         let before = 4 * n * self.round + match self.size {
             Size::Normal | Size::Small | Size::Negative => return (0..n).map(|k| self.random(id, k) as usize % (rows - rows / 4)).collect(),
             Size::Positive => 0,
@@ -352,6 +365,17 @@ impl<'a> Filled<'a> {
                 own.splice(dim..=dim, ids.axes.iter().cloned());
                 sorted(t.cells.taken(dim, &ids.cells, self.budget)?, own)
             }
+            ("update", 3) => {
+                let (t, ids, x) = (table(0)?, table(1)?, table(2)?);
+                let dim = along(t, e.attrs.first()?)?;
+                if t.axes.iter().any(|a| ids.axes.iter().any(|b| a.0 == b.0)) {
+                    return None;
+                }
+                let mut own = t.axes.clone();
+                own.splice(dim..=dim, ids.axes.iter().cloned());
+                let from = Cells::new(&own.iter().map(|a| a.1).collect::<Vec<_>>(), |i| x.named(&own, &i))?;
+                sorted(t.cells.with_rows(dim, &ids.cells, &from, false, digit, self.budget)?, t.axes.clone())
+            }
             // the same cells under other names
             ("rename" | "flatten" | "unflatten" | "select", 1) => {
                 let own = Piece { of: id, dims: axes.iter().map(|(a, n)| Digit::all(a, *n)).collect(), fixed: Default::default(), sums: vec![] };
@@ -471,6 +495,33 @@ mod tests {
         let [_, w, y] = made("lookup w[h, f], ids[q] axis=h → y : {q:3, f:3} f32 ^", 1000).unwrap();
         for row in y.cells.chunks(3) {
             assert!(w.cells.chunks(3).any(|r| r == row));
+        }
+    }
+
+    /// The table, the rows, what is written there, and the table after it.
+    fn written(size: Size, round: usize) -> [Option<Cells>; 4] {
+        let text = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load t ← ext → t : {v:4, h:2} f32 ^
+  chip:ld2: load ids ← ext → ids : {q:3} i64 ^\n  chip:ld3: load x ← ext → x : {q:3, h:2} f32 ^\n  chip:e1: update t[v, h], ids[q], x[q, h] axis=v → y : {v:4, h:2} f32 ^  after(chip:ld1, chip:ld2, chip:ld3)\n  return t, ids, x, y\n";
+        let program = Program::of(&moonlet::System::parse("s", text).unwrap(), &moonlet::ops::known()).ok().unwrap();
+        let budget = Budget::new(10000);
+        let filled = Filled::new(&program, (size, round), None, &budget);
+        [0, 1, 2, 3].map(|k| {
+            let id = program.returns[k].0;
+            filled.piece(&Piece { of: id, dims: program.axes(id).into_iter().map(|(a, n)| Digit::all(a, n)).collect(), fixed: Default::default(), sums: vec![] })
+        })
+    }
+
+    /// Three rows of four are written in every set, so no row twice.
+    #[test]
+    fn rows_that_are_written() {
+        for size in Size::ALL {
+            for round in 0..3 {
+                let [t, ids, x, y] = written(size, round).map(Option::unwrap);
+                let from = |v: usize| (0..3).find(|q| ids.at(&[*q]).0 as usize == v);
+                assert!((0..4).filter(|v| from(*v).is_some()).count() == 3, "{ids:?}");
+                let want: Vec<Cell> = (0..8).map(|k| from(k / 2).map_or(t.at(&[k / 2, k % 2]), |q| x.at(&[q, k % 2]))).collect();
+                assert_eq!(y.cells[..], want);
+            }
         }
     }
 

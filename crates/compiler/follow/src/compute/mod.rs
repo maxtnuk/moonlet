@@ -234,6 +234,13 @@ impl Computer<'_> {
         self.call.plain()
     }
 
+    /// Which dimension `x[:, at]` indexes, and with what. `None` if there are several.
+    pub(crate) fn only_index(&self) -> Option<(usize, &Arg)> {
+        let Arg::List(all) = self.call.arg("indices") else { return None };
+        let mut given = all.iter().enumerate().filter(|(_, a)| **a != Arg::None);
+        given.next().filter(|_| given.next().is_none())
+    }
+
     fn read(&self, arg: &str) -> Known {
         match self.call.arg(arg) {
             Arg::Tensor { tensor, .. } => self.known(tensor),
@@ -435,10 +442,13 @@ impl Computer<'_> {
             "embedding" => vec![self.lookup("weight", self.call.arg("indices"), 0, outs[0])],
             "index_select" => vec![self.lookup("self", self.call.arg("index"), whole("dim").ok_or_else(|| self.unknown(""))?, outs[0])],
             "index" => {
-                let Arg::List(all) = self.call.arg("indices") else { return Err(self.unknown("")) };
-                let given: Vec<usize> = (0..all.len()).filter(|k| all[*k] != Arg::None).collect();
-                let [k] = given[..] else { return Err(self.unknown(" with several tensors")) };
-                vec![self.lookup("self", &all[k], k as i64, outs[0])]
+                let (k, at) = self.only_index().ok_or_else(|| self.unknown(" with several tensors"))?;
+                vec![self.lookup("self", at, k as i64, outs[0])]
+            }
+            "index_copy" => vec![self.update(self.call.arg("index"), whole("dim").ok_or_else(|| self.unknown(""))?, "source", outs[0])],
+            "index_put" if *self.call.arg("accumulate") == Arg::Bool(false) => {
+                let (k, at) = self.only_index().ok_or_else(|| self.unknown(" with several tensors"))?;
+                vec![self.update(at, k as i64, "values", outs[0])]
             }
             _ if plain.starts_with("_scaled_dot_product_") && !plain.ends_with("backward") => {
                 let mut all = vec![Err(self.unknown(", of which this is not the first result")); outs.len()];

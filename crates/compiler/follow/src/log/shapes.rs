@@ -243,7 +243,7 @@ impl Call {
                 self.along(x()?, |_| Ok(Some(n)))?
             }
             "gather" => vec![self.shape("index")?.clone()],
-            "index_add" | "log_sigmoid_forward" => vec![x()?.clone()],
+            "index_add" | "index_copy" | "log_sigmoid_forward" => vec![x()?.clone()],
             "index" => vec![self.indexed()?],
             "max" | "min" if self.arg("other").tensor().is_some() => vec![together(x()?, self.shape("other")?)?],
             // no dimension at all, and not all of them as in a `sum`
@@ -517,9 +517,10 @@ mod tests {
     use test_case::test_case;
 
     /// Names of operations in the code that need no rule.
-    const WITHOUT: [(&str, &[&str]); 4] = [
+    const WITHOUT: [(&str, &[&str]); 5] = [
         ("an argument, or an end of a name", &["angle", "backward", "dim", "indices", "ord", "pad", "reduce", "size", "sorted", "stride", "tensor", "threshold", "upper", "values"]),
         ("an instruction of a system. PyTorch takes this one apart before it is written", &["join", "matmul"]),
+        ("an instruction of a system. In PyTorch only a dictionary has it", &["update"]),
         ("a collective, or a message", &["broadcast"]),
         ("how large the result is depends on numbers, or on other memory", &["nonzero", "repeat_interleave", "set"]),
     ];

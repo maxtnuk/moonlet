@@ -510,6 +510,30 @@ begin 0 c10d::allgather_(output_tensors=[[%4:float32[1,2]&4, %5:float32[1,2]&5]]
         assert!(without.contains("the log does not say which tensor is the input ids, or the run does not read it; if the program has ids as a number, log a tensor ids, or give the whole inputs"), "{without}");
     }
 
+    /// `k` is written to a cache at an int, and the cache or this row of it is returned. The first answer is without the numbers of the run, and the
+    /// second one is with `slot = 3`.
+    #[test_case("y", "slice(self=%0, dim=0, start=3, end=4, step=1) -> %3:float32[1,4]&0\naten::copy_(self=!%3, src=%2, non_blocking=false) -> %3", 0 => ["unclear"; 2]; "written at an int")]
+    #[test_case("y", "slice(self=%0, dim=0, start=2, end=3, step=1) -> %3:float32[1,4]&0\naten::copy_(self=!%3, src=%2, non_blocking=false) -> %3", 0 => ["unclear", "different"]; "written at another one")]
+    #[test_case("r", "index_copy_(self=!%0, dim=0, index=%1, source=%2) -> %0\naten::slice(self=%0, dim=0, start=3, end=4, step=1) -> %3:float32[1,4]&0", 3 => ["different", "unclear"]; "read at an int")]
+    #[test_case("r", "index_copy_(self=!%0, dim=0, index=%1, source=%2) -> %0\naten::slice(self=%0, dim=0, start=2, end=3, step=1) -> %3:float32[1,4]&0", 3 => ["different"; 2]; "read at another one")]
+    #[test_case("r", "relu(self=%0) -> %3:float32[5,4]&3", 2 => ["looks equal"; 2]; "what was written is what is read")]
+    #[test_case("r", "relu(self=%2) -> %3:float32[1,4]&3", 3 => ["different"; 2]; "something else than what was written")]
+    fn a_place_of_a_cache(result: &str, run: &str, made: usize) -> [&'static str; 2] {
+        let system = moonlet::System::parse("f", &format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load c ← ext → c : {{v:5, h:4}} f32 ^\n  chip:ld2: load slot ← ext → slot : {{tok:1}} i32 ^
+  chip:ld3: load k ← ext → k : {{tok:1, h:4}} f32 ^\n  chip:e1: update c[v, h], slot[tok], k[tok, h] axis=v → y : {{v:5, h:4}} f32 ^  after(chip:ld1, chip:ld2, chip:ld3)
+  chip:e2: lookup y[v, h], slot[tok] axis=v → r : {{tok:1, h:4}} f32 ^  after(chip:e1)\n  return {result}\n")).unwrap();
+        let run: String = format!("aten::{run}").lines().map(|l| format!("{l} @ f.py:1\n")).collect();
+        let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput c %0:float32[5,4]&0 at [0,0]\ninput slot %1:int64[1]&1 at [0]\ninput k %2:float32[1,4]&2 at [0,0]\n{run}result %{made} @ f.py:2\nfinished\n");
+        let known = moonlet::ops::known();
+        let had = crate::inputs::of_whole_numbers(&system, &known).unwrap().into_iter().map(|i| (i, vec![3.0])).collect();
+        [vec![], had].map(|had| match crate::follow_with(&system, &[("rank0.log".into(), log.clone())], &known, had).unwrap() {
+            Answer::Matches(_) | Answer::MatchesIf(..) => "matches",
+            Answer::LooksEqual(_) => "looks equal",
+            Answer::Different(_) => "different",
+            Answer::Unclear(_) => "unclear",
+        })
+    }
+
     /// Each rank adds 1 to its part of a sum, and 2 is taken away after it. That is right in the end, so the answer rests on the other result.
     #[test_case(3.0 => "unclear"; "the row of an int")]
     #[test_case(2.0 => "different"; "another row")]
