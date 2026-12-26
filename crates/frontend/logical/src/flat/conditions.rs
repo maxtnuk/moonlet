@@ -406,19 +406,15 @@ mod tests {
         assert!(said.starts_with("not supported yet: ") && said.contains(why), "{said}");
     }
 
-    /// They are made once, also if two calls need them.
-    #[test]
-    fn positions_of_layers() {
-        let text = "g(x, w):\n  s = x *[h] rename(w, tok -> t where t <= tok)\n  return softmax(s, over=t) *[t] rename(x, tok -> t where t <= tok)\n\nf(x : {tok:4, h:2}, w : {l:2, tok, h}):\n  return repeat g over l (x ; w)\n";
-        for unroll in [false, true] {
-            let mut flat = flatten(&File::parse(text).unwrap(), Options::default()).unwrap().0;
-            if unroll {
-                let two = text.replace("return repeat g over l (x ; w)", "return g(g(x, w[l=0]), w[l=1])");
-                flat = flatten(&File::parse(&two).unwrap(), Options::default()).unwrap().0;
-            }
-            let text = flat.without_conditions().unwrap().to_string();
-            assert_eq!(text.matches("position(tok)").count(), 1, "{text}");
-        }
+    /// They are made once, also if two calls need them. But every layer that is written out has its own.
+    #[test_case("repeat g over l (x ; w)", false => vec!["tok_position = position(tok)"]; "one repeat")]
+    #[test_case("g(g(x, w[l=0]), w[l=1])", false => vec!["tok_position = position(tok)"]; "two calls")]
+    #[test_case("repeat g over l (x ; w)", true => vec!["tok_position = position(tok)  # l=0", "tok_position_2 = position(tok)  # l=1"]; "two layers")]
+    fn positions_of_layers(returned: &str, unroll: bool) -> Vec<String> {
+        let text = format!("g(x, w):\n  s = x *[h] rename(w, tok -> t where t <= tok)\n  return softmax(s, over=t) *[t] rename(x, tok -> t where t <= tok)\n\nf(x : {{tok:4, h:2}}, w : {{l:2, tok, h}}):\n  return {returned}\n");
+        let flat = flatten(&File::parse(&text).unwrap(), Options { unroll, ..Options::default() }).unwrap().0;
+        let text = flat.without_conditions().unwrap().to_string();
+        text.lines().filter(|l| l.contains(" = position(tok)")).map(|l| l.trim().to_string()).collect()
     }
 
     #[test]
