@@ -123,16 +123,17 @@ $ python hidden.py
 (8, 4) True
 ```
 
-The result is the same, but the chips get there another way:
+The result is the same, made in another way:
 
 <!-- page: hidden.html at step 2 -->
+![An all_reduce adds the parts of the first product, and an all_gather joins the halves of the result.](images/divided-hidden.svg)
 
-- **step 2**: now the first product sums over the divided axis. So an `all_reduce` comes here, and adds up `wide_dot`, the product inside of the line for wide. It is four times as large as the result.
+- **step 2**: the first product sums over the divided axis. So an `all_reduce` adds up `wide_dot`, the product in the line for wide. It is four times as large as the result.
 - **step 5**: each chip has made half of the result, and an `all_gather` joins the halves to `mlp`.
 
-Both placements are right, but this one sends more. Moonlet looks for no better one: [Compare and make faster](advanced/faster.md) helps you to choose.
+Both are right, but this one sends more: [Compare and make faster](advanced/faster.md) helps you to choose.
 
 ## Next
 
 - [Write a model](models.md) begins the pages for a model of your own.
-- [All examples](examples.md) has more to copy from.
+- [All examples](examples.md) to copy from.

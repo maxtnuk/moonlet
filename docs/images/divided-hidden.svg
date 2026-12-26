@@ -1,0 +1,174 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 762" width="400" height="762" role="img" aria-labelledby="title text">
+  <!-- The words in class "m" are those of: examples/small-mlp/two-chips.topo.moonlet examples/small-mlp/split-hidden.place.moonlet -->
+  <title id="title">The small model, divided along hidden</title>
+  <desc id="text">Each chip has half of the columns of x and down, and half of the rows of up. The first product gives each chip a part of a sum, wide_dot.p, and an all_reduce adds the parts. Each chip then makes half of the columns of the result, and an all_gather joins them to mlp.</desc>
+  <style>
+    text { font: 13px system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', Helvetica, Arial, sans-serif; fill: #1f2937 }
+    .m { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, 'Roboto Mono', 'DejaVu Sans Mono', monospace }
+    .b { font-weight: 700 } .d { fill: #566171 } .w { fill: #ffffff } .mid { text-anchor: middle } .end { text-anchor: end }
+  </style>
+  <defs>
+    <pattern id="part-2f6fd0" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="#ffffff"/><rect width="2.6" height="5" fill="#2f6fd0"/></pattern>
+    <pattern id="part-d9731a" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="#ffffff"/><rect width="2.6" height="5" fill="#d9731a"/></pattern>
+  </defs>
+  <rect x=".5" y=".5" width="399" height="761" rx="10" fill="#ffffff" stroke="#c3cad3"/>
+  <rect x="8" y="8" width="384" height="746" rx="8" fill="#f3f5f8" stroke="#c3cad3"/>
+    <text x="18" y="28" class="m b">node</text>
+    <text x="382" y="28" class="d end">the same model, divided along hidden</text>
+
+  <!-- chip 0 -->
+  <g transform="translate(16 38)">
+    <rect x="0" y="0" width="180" height="708" rx="8" fill="#ffffff" stroke="#2f6fd0" stroke-width="1.8"/>
+    <text x="12" y="21" class="b" style="fill: #2f6fd0">chip 0</text>
+    <text x="168" y="21" class="d end">half of hidden</text>
+    <text x="12" y="52" class="m b">x</text>
+    <rect x="12" y="60" width="22" height="44" fill="#ffffff"/>
+    <rect x="12" y="60" width="11" height="44" fill="#2f6fd0"/>
+    <path d="M17.5 60v44M12 65.5h11M12 71h11M12 76.5h11M12 82h11M12 87.5h11M12 93h11M12 98.5h11" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+    <rect x="12" y="60" width="22" height="44" fill="none" stroke="#566171"/>
+    <text x="12" y="120" class="m d">tok:8</text>
+    <text x="12" y="135" class="m d">hidden:4</text>
+    <text x="57" y="87" class="d mid">×</text>
+    <text x="80" y="52" class="m b">up</text>
+    <rect x="80" y="71" width="88" height="22" fill="#ffffff"/>
+    <rect x="80" y="71" width="88" height="11" fill="#2f6fd0"/>
+    <path d="M85.5 71v11M91 71v11M96.5 71v11M102 71v11M107.5 71v11M113 71v11M118.5 71v11M124 71v11M129.5 71v11M135 71v11M140.5 71v11M146 71v11M151.5 71v11M157 71v11M162.5 71v11M80 76.5h88" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+    <rect x="80" y="71" width="88" height="22" fill="none" stroke="#566171"/>
+    <text x="100" y="120" class="m d">hidden:4</text>
+    <text x="100" y="135" class="m d">ffn:16</text>
+    <path d="M42 144 L42 166" fill="none" stroke="#566171" stroke-width="1.6"/>
+    <path d="M42 170 l-4.5 -7 l9 0 z" fill="#566171"/>
+    <text x="52" y="162" class="d">matmul</text>
+    <text x="12" y="192" class="m b">wide_dot.p</text>
+    <rect x="12" y="200" width="88" height="44" fill="#ffffff"/>
+    <rect x="12" y="200" width="88" height="44" fill="url(#part-2f6fd0)"/>
+    <path d="M17.5 200v44M23 200v44M28.5 200v44M34 200v44M39.5 200v44M45 200v44M50.5 200v44M56 200v44M61.5 200v44M67 200v44M72.5 200v44M78 200v44M83.5 200v44M89 200v44M94.5 200v44M12 205.5h88M12 211h88M12 216.5h88M12 222h88M12 227.5h88M12 233h88M12 238.5h88" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+    <rect x="12" y="200" width="88" height="44" fill="none" stroke="#566171"/>
+    <text x="108" y="216" class="d">a part of</text>
+    <text x="108" y="232" class="d">the sum</text>
+    <path d="M42 250 L42 264" fill="none" stroke="#6b4fa3" stroke-width="1.6"/>
+    <path d="M42 268 l-4.5 -7 l9 0 z" fill="#6b4fa3"/>
+    <path d="M42 316 L42 332" fill="none" stroke="#6b4fa3" stroke-width="1.6"/>
+    <path d="M42 336 l-4.5 -7 l9 0 z" fill="#6b4fa3"/>
+    <text x="12" y="354" class="m b">wide</text>
+    <text x="50" y="354" class="d">after silu</text>
+    <rect x="12" y="362" width="88" height="44" fill="#ffffff"/>
+    <rect x="12" y="362" width="88" height="44" fill="#4b8f7a"/>
+    <path d="M17.5 362v44M23 362v44M28.5 362v44M34 362v44M39.5 362v44M45 362v44M50.5 362v44M56 362v44M61.5 362v44M67 362v44M72.5 362v44M78 362v44M83.5 362v44M89 362v44M94.5 362v44M12 367.5h88M12 373h88M12 378.5h88M12 384h88M12 389.5h88M12 395h88M12 400.5h88" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+    <rect x="12" y="362" width="88" height="44" fill="none" stroke="#566171"/>
+    <text x="117" y="388" class="d mid">×</text>
+    <text x="134" y="354" class="m b">down</text>
+    <rect x="134" y="362" width="22" height="88" fill="#ffffff"/>
+    <rect x="134" y="362" width="11" height="88" fill="#2f6fd0"/>
+    <path d="M139.5 362v88M134 367.5h11M134 373h11M134 378.5h11M134 384h11M134 389.5h11M134 395h11M134 400.5h11M134 406h11M134 411.5h11M134 417h11M134 422.5h11M134 428h11M134 433.5h11M134 439h11M134 444.5h11" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+    <rect x="134" y="362" width="22" height="88" fill="none" stroke="#566171"/>
+    <text x="12" y="422" class="m d">tok:8</text>
+    <text x="12" y="437" class="m d">ffn:16</text>
+    <text x="68" y="466" class="m d">ffn:16</text>
+    <text x="68" y="481" class="m d">hidden:4</text>
+    <path d="M42 450 L42 492" fill="none" stroke="#566171" stroke-width="1.6"/>
+    <path d="M42 496 l-4.5 -7 l9 0 z" fill="#566171"/>
+    <text x="52" y="498" class="d">matmul</text>
+    <rect x="31" y="506" width="22" height="44" fill="#ffffff"/>
+    <rect x="31" y="506" width="11" height="44" fill="#2f6fd0"/>
+    <path d="M36.5 506v44M31 511.5h11M31 517h11M31 522.5h11M31 528h11M31 533.5h11M31 539h11M31 544.5h11" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+    <rect x="31" y="506" width="22" height="44" fill="none" stroke="#566171"/>
+    <text x="64" y="516" class="m b">mlp.s</text>
+    <text x="64" y="531" class="m d">tok:8 hidden:4</text>
+    <text x="64" y="547" class="d">half of the result</text>
+  </g>
+
+  <!-- chip 1 -->
+  <g transform="translate(204 38)">
+    <rect x="0" y="0" width="180" height="708" rx="8" fill="#ffffff" stroke="#d9731a" stroke-width="1.8"/>
+    <text x="12" y="21" class="b" style="fill: #d9731a">chip 1</text>
+    <text x="168" y="21" class="d end">half of hidden</text>
+    <text x="12" y="52" class="m b">x</text>
+    <rect x="12" y="60" width="22" height="44" fill="#ffffff"/>
+    <rect x="23" y="60" width="11" height="44" fill="#d9731a"/>
+    <path d="M28.5 60v44M23 65.5h11M23 71h11M23 76.5h11M23 82h11M23 87.5h11M23 93h11M23 98.5h11" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+    <rect x="12" y="60" width="22" height="44" fill="none" stroke="#566171"/>
+    <text x="12" y="120" class="m d">tok:8</text>
+    <text x="12" y="135" class="m d">hidden:4</text>
+    <text x="57" y="87" class="d mid">×</text>
+    <text x="80" y="52" class="m b">up</text>
+    <rect x="80" y="71" width="88" height="22" fill="#ffffff"/>
+    <rect x="80" y="82" width="88" height="11" fill="#d9731a"/>
+    <path d="M85.5 82v11M91 82v11M96.5 82v11M102 82v11M107.5 82v11M113 82v11M118.5 82v11M124 82v11M129.5 82v11M135 82v11M140.5 82v11M146 82v11M151.5 82v11M157 82v11M162.5 82v11M80 87.5h88" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+    <rect x="80" y="71" width="88" height="22" fill="none" stroke="#566171"/>
+    <text x="100" y="120" class="m d">hidden:4</text>
+    <text x="100" y="135" class="m d">ffn:16</text>
+    <path d="M42 144 L42 166" fill="none" stroke="#566171" stroke-width="1.6"/>
+    <path d="M42 170 l-4.5 -7 l9 0 z" fill="#566171"/>
+    <text x="52" y="162" class="d">matmul</text>
+    <text x="12" y="192" class="m b">wide_dot.p</text>
+    <rect x="12" y="200" width="88" height="44" fill="#ffffff"/>
+    <rect x="12" y="200" width="88" height="44" fill="url(#part-d9731a)"/>
+    <path d="M17.5 200v44M23 200v44M28.5 200v44M34 200v44M39.5 200v44M45 200v44M50.5 200v44M56 200v44M61.5 200v44M67 200v44M72.5 200v44M78 200v44M83.5 200v44M89 200v44M94.5 200v44M12 205.5h88M12 211h88M12 216.5h88M12 222h88M12 227.5h88M12 233h88M12 238.5h88" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+    <rect x="12" y="200" width="88" height="44" fill="none" stroke="#566171"/>
+    <text x="108" y="216" class="d">a part of</text>
+    <text x="108" y="232" class="d">the sum</text>
+    <path d="M42 250 L42 264" fill="none" stroke="#6b4fa3" stroke-width="1.6"/>
+    <path d="M42 268 l-4.5 -7 l9 0 z" fill="#6b4fa3"/>
+    <path d="M42 316 L42 332" fill="none" stroke="#6b4fa3" stroke-width="1.6"/>
+    <path d="M42 336 l-4.5 -7 l9 0 z" fill="#6b4fa3"/>
+    <text x="12" y="354" class="m b">wide</text>
+    <text x="50" y="354" class="d">after silu</text>
+    <rect x="12" y="362" width="88" height="44" fill="#ffffff"/>
+    <rect x="12" y="362" width="88" height="44" fill="#4b8f7a"/>
+    <path d="M17.5 362v44M23 362v44M28.5 362v44M34 362v44M39.5 362v44M45 362v44M50.5 362v44M56 362v44M61.5 362v44M67 362v44M72.5 362v44M78 362v44M83.5 362v44M89 362v44M94.5 362v44M12 367.5h88M12 373h88M12 378.5h88M12 384h88M12 389.5h88M12 395h88M12 400.5h88" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+    <rect x="12" y="362" width="88" height="44" fill="none" stroke="#566171"/>
+    <text x="117" y="388" class="d mid">×</text>
+    <text x="134" y="354" class="m b">down</text>
+    <rect x="134" y="362" width="22" height="88" fill="#ffffff"/>
+    <rect x="145" y="362" width="11" height="88" fill="#d9731a"/>
+    <path d="M150.5 362v88M145 367.5h11M145 373h11M145 378.5h11M145 384h11M145 389.5h11M145 395h11M145 400.5h11M145 406h11M145 411.5h11M145 417h11M145 422.5h11M145 428h11M145 433.5h11M145 439h11M145 444.5h11" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+    <rect x="134" y="362" width="22" height="88" fill="none" stroke="#566171"/>
+    <text x="12" y="422" class="m d">tok:8</text>
+    <text x="12" y="437" class="m d">ffn:16</text>
+    <text x="68" y="466" class="m d">ffn:16</text>
+    <text x="68" y="481" class="m d">hidden:4</text>
+    <path d="M42 450 L42 492" fill="none" stroke="#566171" stroke-width="1.6"/>
+    <path d="M42 496 l-4.5 -7 l9 0 z" fill="#566171"/>
+    <text x="52" y="498" class="d">matmul</text>
+    <rect x="31" y="506" width="22" height="44" fill="#ffffff"/>
+    <rect x="42" y="506" width="11" height="44" fill="#d9731a"/>
+    <path d="M47.5 506v44M42 511.5h11M42 517h11M42 522.5h11M42 528h11M42 533.5h11M42 539h11M42 544.5h11" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+    <rect x="31" y="506" width="22" height="44" fill="none" stroke="#566171"/>
+    <text x="64" y="516" class="m b">mlp.s</text>
+    <text x="64" y="531" class="m d">tok:8 hidden:4</text>
+    <text x="64" y="547" class="d">half of the result</text>
+  </g>
+  <g transform="translate(16 38)">
+    <path d="M42 554 L42 568" fill="none" stroke="#6b4fa3" stroke-width="1.6"/>
+    <path d="M42 572 l-4.5 -7 l9 0 z" fill="#6b4fa3"/>
+    <path d="M42 620 L42 636" fill="none" stroke="#6b4fa3" stroke-width="1.6"/>
+    <path d="M42 640 l-4.5 -7 l9 0 z" fill="#6b4fa3"/>
+    <rect x="31" y="646" width="22" height="44" fill="#ffffff"/>
+    <rect x="31" y="646" width="22" height="44" fill="#4b8f7a"/>
+    <path d="M36.5 646v44M42 646v44M47.5 646v44M31 651.5h22M31 657h22M31 662.5h22M31 668h22M31 673.5h22M31 679h22M31 684.5h22" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+    <rect x="31" y="646" width="22" height="44" fill="none" stroke="#566171"/>
+    <text x="64" y="656" class="m b">mlp</text>
+    <text x="64" y="671" class="m d">tok:8 hidden:4</text>
+    <text x="64" y="687" class="d">whole, on both</text>
+  </g>
+  <g transform="translate(204 38)">
+    <path d="M42 554 L42 568" fill="none" stroke="#6b4fa3" stroke-width="1.6"/>
+    <path d="M42 572 l-4.5 -7 l9 0 z" fill="#6b4fa3"/>
+    <path d="M42 620 L42 636" fill="none" stroke="#6b4fa3" stroke-width="1.6"/>
+    <path d="M42 640 l-4.5 -7 l9 0 z" fill="#6b4fa3"/>
+    <rect x="31" y="646" width="22" height="44" fill="#ffffff"/>
+    <rect x="31" y="646" width="22" height="44" fill="#4b8f7a"/>
+    <path d="M36.5 646v44M42 646v44M47.5 646v44M31 651.5h22M31 657h22M31 662.5h22M31 668h22M31 673.5h22M31 679h22M31 684.5h22" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
+    <rect x="31" y="646" width="22" height="44" fill="none" stroke="#566171"/>
+    <text x="64" y="656" class="m b">mlp</text>
+    <text x="64" y="671" class="m d">tok:8 hidden:4</text>
+    <text x="64" y="687" class="d">whole, on both</text>
+  </g>
+  <rect x="24" y="308" width="352" height="44" rx="14" fill="#6b4fa3"/>
+  <text x="200" y="326" class="m b w mid">nvswitch:ar1: all_reduce</text>
+  <text x="200" y="342" class="w mid">adds the two parts, 512 bytes</text>
+  <rect x="24" y="612" width="352" height="44" rx="14" fill="#6b4fa3"/>
+  <text x="200" y="630" class="m b w mid">nvswitch:ag1: all_gather</text>
+  <text x="200" y="646" class="w mid">joins the two halves, 128 bytes</text>
+</svg>
