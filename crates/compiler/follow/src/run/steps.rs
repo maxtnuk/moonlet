@@ -19,6 +19,7 @@ use crate::piece::Piece;
 use crate::piece::digit::Fixed;
 use crate::run::Run;
 use crate::run::end::NAMED;
+use crate::run::found::Kind;
 use crate::run::instead::Instead;
 use crate::run::spread::How;
 use crate::system::{Moves, Program};
@@ -33,7 +34,7 @@ pub(super) struct Met {
     /// The line that it was taken for.
     pub(super) taken: Option<usize>,
     /// What was said of it.
-    pub(super) said: Option<(Proof, String)>,
+    pub(super) said: Option<(Proof, Kind, String)>,
 }
 
 pub(super) enum Does {
@@ -215,7 +216,7 @@ impl Run<'_> {
                     self.ranks[r].done.remove(&line);
                     self.ranks[r].did.remove(&call);
                 }
-                let Some((proof, text)) = &m.said else { continue };
+                let Some((proof, _, text)) = &m.said else { continue };
                 self.found.iter_mut().filter(|f| f.proof == *proof && f.finding.place == place && f.finding.text == *text).for_each(|f| f.finding.ranks.retain(|x| *x != r));
             }
         }
@@ -228,10 +229,10 @@ impl Run<'_> {
         for (k, m) in self.steps.met.iter().enumerate() {
             for ((r, _), place) in m.calls.iter().zip(&m.places).filter(|((r, _), _)| !right.get(&k).is_some_and(|all| all.contains(r))) {
                 self.ranks[*r].done.extend(m.taken);
-                again.extend(m.said.as_ref().filter(|_| !right.is_empty()).map(|(proof, text)| (*proof, *r, place.clone(), text.clone())));
+                again.extend(m.said.as_ref().filter(|_| !right.is_empty()).map(|(proof, kind, text)| (*proof, kind.clone(), *r, place.clone(), text.clone())));
             }
         }
-        again.into_iter().for_each(|(proof, r, place, text)| self.say_of_value(proof, r, &place, text));
+        again.into_iter().for_each(|(proof, kind, r, place, text)| self.say_kind(kind, proof, r, &place, text));
     }
 
     /// Whether two ranks begin such a call and another one in different orders.

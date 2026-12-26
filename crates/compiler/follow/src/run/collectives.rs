@@ -9,6 +9,7 @@ use crate::log::{Arg, Call, Tensor};
 use crate::piece::{Piece, Unreduced};
 use crate::replay::Node;
 use crate::run::{Begun, Moved, Run, Started, State};
+use crate::run::found::Kind;
 use crate::run::steps::{Does, Met};
 use crate::run::uneven::Alike;
 use crate::system::{Exchange, Moves, Program};
@@ -326,6 +327,8 @@ impl<'a> Run<'a> {
             Some((_, x)) if !pieces(x) => Some(format!("{} gets another piece of {} than in the plan", x.line, x.reads)),
             Some(_) => None,
         };
+        let again = moves == Moves::Gather && line.is_none() && lines().next().is_some();
+        let kind = if again { Kind::GatheredAgain(given[0][0].of) } else { Kind::Other };
         if let Some((k, x)) = moved {
             let text = format!("{} of {}, and of {} in the plan", moves.name(), p.name(&given[0][0]), x.reads);
             // such as before a conversion
@@ -340,7 +343,7 @@ impl<'a> Run<'a> {
         let sure = later.is_none() && !padded && !self.guessed;
         let taken = line.map(|(k, _)| k);
         let does = if moves == Moves::Reduce { Does::Reduce(all.to_vec()) } else { Does::Gather };
-        self.steps.met.push(Met { calls: calls.to_vec(), places: places.to_vec(), given: given.to_vec(), does, taken, said: text.clone().map(|t| (sure.into(), t)) });
+        self.steps.met.push(Met { calls: calls.to_vec(), places: places.to_vec(), given: given.to_vec(), does, taken, said: text.clone().map(|t| (sure.into(), kind.clone(), t)) });
         if let Some((k, _)) = line {
             for (r, call) in calls {
                 self.ranks[*r].done.insert(k);
@@ -348,7 +351,7 @@ impl<'a> Run<'a> {
             }
         }
         if let Some(text) = text {
-            ranks.iter().zip(places).for_each(|(r, place)| self.say_of_value(sure, *r, place, text.clone()));
+            ranks.iter().zip(places).for_each(|(r, place)| self.say_kind(kind.clone(), sure, *r, place, text.clone()));
         }
     }
 
@@ -422,7 +425,7 @@ fn gathered(program: &Program, given: &[Vec<Piece>], rows: Option<&Alike>, place
     let other = || Lost::new(false, format!("the shape {:?} of what is gathered", t.shape), place);
     let shape = rows.map_or(Some(t.shape.clone()), |r| r.whole_shape(&t.shape)).ok_or_else(other)?;
     let row = |p: &Piece| if p.dims.is_empty() { p.viewed(&[1]) } else { Some(p.clone()) };
-    let whole = program.joined(given, row, 0).map_err(|(proof, why)| Lost::new(proof, why, place))?;
+    let whole = program.joined(given, row, 0).map_err(|e| Lost { place: place.into(), ..e })?;
     let whole: Vec<Piece> = whole.iter().filter_map(|p| p.viewed(&shape)).collect();
     if whole.is_empty() { Err(other()) } else { Ok(whole) }
 }

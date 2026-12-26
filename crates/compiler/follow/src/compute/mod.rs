@@ -24,7 +24,7 @@ pub(crate) mod through;
 pub(crate) mod uneven;
 pub(crate) mod windows;
 
-use moonlet_same::Expr;
+use moonlet_same::{Expr, Id};
 use crate::cells::Cells;
 use crate::cells::number::{elem, is_integer};
 use crate::compute::numbers::Numbers;
@@ -75,6 +75,8 @@ pub(crate) struct Lost {
     pub(crate) early: bool,
     /// Whether something was only added to that part. One rank can do this for all of them: `(a + b) + c` is `(a + c) + b`.
     pub(crate) adds: Option<Box<Added>>,
+    /// The value whose pieces were joined in the wrong order.
+    pub(crate) turned: Option<Id>,
 }
 
 /// What was added to a part of a sum.
@@ -99,7 +101,7 @@ impl Lost {
     }
 
     pub(crate) fn new(proof: impl Into<Proof>, why: impl Into<String>, place: &str) -> Lost {
-        Lost { why: why.into(), place: place.into(), proof: proof.into(), told: false, way: false, back: None, early: false, adds: None }
+        Lost { why: why.into(), place: place.into(), proof: proof.into(), told: false, way: false, back: None, early: false, adds: None, turned: None }
     }
 
     /// Why, with the place if that is another one than the reader is at.
@@ -458,7 +460,7 @@ impl Computer<'_> {
 
     fn not_there(&self, name: &str, reads: &[&Piece], out: &Tensor, result: usize) -> Lost {
         let names: Vec<String> = reads.iter().map(|p| self.program.name(p)).collect();
-        let sorted = |mut ids: Vec<moonlet_same::Id>| {
+        let sorted = |mut ids: Vec<Id>| {
             ids.sort_unstable();
             ids
         };
@@ -478,7 +480,7 @@ impl Computer<'_> {
         let later = |e: &Expr| e.op == "select" && e.attrs[0].strip_prefix("axis=").is_some_and(|a| reads.iter().any(|p| p.dims.iter().flatten().any(|d| d.axis == a)));
         // a number can come later, x ⊙ w · 2 and (x · 2) ⊙ w, but not after softmax, or whatever reads just this value with a number
         let (all, chains) = (self.program.whole.all(), &self.program.chains);
-        let own: Vec<moonlet_same::Id> = reads.iter().map(|p| p.of).collect();
+        let own: Vec<Id> = reads.iter().map(|p| p.of).collect();
         let numbers = |e: &Expr| {
             let same = matches!(name, "mul" | "matmul" | "add" | "sub" | "div");
             let fits = e.op == name || same && matches!((e.op.as_str(), name), ("add", "sub") | ("sub", "add"));

@@ -10,7 +10,7 @@
 //! whatever the line is.
 
 use std::rc::Rc;
-use crate::compute::{Known, Lost};
+use crate::compute::{Known, Lost, Proof};
 use crate::compute::uneven::Span;
 use crate::log::{Arg, Call, Tensor};
 use crate::piece::Piece;
@@ -18,6 +18,7 @@ use crate::piece::digit::{Digit, Fixed};
 use crate::replay::Node;
 use crate::run::{Run, Started, State};
 use crate::run::count::width;
+use crate::run::found::Kind;
 use crate::run::steps::{Does, Met};
 use crate::system::{Exchange, Moves};
 use crate::system::chains::Reader;
@@ -179,7 +180,7 @@ impl Run<'_> {
             How::Swap => {
                 let known = given.and_then(|given| {
                     let row = |p: &Piece| if p.dims.is_empty() { p.viewed(&[1]) } else { Some(p.clone()) };
-                    self.program.joined(&given, row, 0).map_err(|(_, why)| Lost::new(false, why, place))
+                    self.program.joined(&given, row, 0).map_err(|e| Lost { proof: Proof::Open, place: place.into(), ..e })
                 });
                 (known, nodes.map(|parts| Node::Gathered { parts, out: Tensor { shape: rows(&shape, own.len()), ..first.clone() } }), None)
             }
@@ -248,7 +249,7 @@ impl Run<'_> {
             Some(format!("{} of {name}, for which the plan has no {lines} over these ranks", how.name()))
         };
         if let Some(met) = met {
-            self.steps.met.push(Met { calls: calls.to_vec(), places: places.to_vec(), given: met.0, does: met.1, taken: line, said: text.clone().map(|t| (false.into(), t)) });
+            self.steps.met.push(Met { calls: calls.to_vec(), places: places.to_vec(), given: met.0, does: met.1, taken: line, said: text.clone().map(|t| (Proof::Open, Kind::Other, t)) });
         }
         if let Some(text) = text {
             calls.iter().zip(places).for_each(|(c, place)| self.say_of_value(false, c.0, place, text.clone()));

@@ -3,6 +3,7 @@
 
 use crate::Finding;
 use crate::compute::{Proof, Shown};
+use moonlet_same::Id;
 
 pub(super) struct Found {
     pub(super) proof: Proof,
@@ -16,8 +17,10 @@ pub(super) enum Kind {
     Cell,
     /// The result is a part of a sum.
     Part,
-    /// The line that did something else, and not only one where that shows. `why` and `early` are those of [`crate::compute::Lost`].
-    Cause { why: String, early: bool, shown: Shown },
+    /// The line that did something else, and not only one where that shows. `why`, `early` and `turned` are those of [`crate::compute::Lost`].
+    Cause { why: String, early: bool, shown: Shown, turned: Option<Id> },
+    /// An `all_gather` of this value once more than in the plan.
+    GatheredAgain(Id),
     Other,
 }
 
@@ -25,5 +28,32 @@ impl Found {
     /// Whether this rank has a part of a sum here, and nothing else is said of it.
     pub(super) fn is_part_at(&self, place: &str) -> bool {
         self.finding.place == place && matches!(self.kind, Kind::Part | Kind::Cause { early: true, shown: Shown::Here, .. })
+    }
+}
+
+/// Where the wrong order of the pieces of a value is said, if an `all_gather` too many of it is said first. That one changes no number.
+pub(super) fn wrong_order(found: &[Found], least: Proof) -> Option<usize> {
+    let Kind::GatheredAgain(id) = found.first()?.kind else { return None };
+    found.iter().position(|f| f.proof >= least && matches!(f.kind, Kind::Cause { turned: Some(t), .. } if t == id))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    const AGAIN: (Proof, Kind) = (Proof::Off, Kind::GatheredAgain(1));
+
+    fn turned(proof: Proof, turned: Option<Id>) -> (Proof, Kind) {
+        (proof, Kind::Cause { why: String::new(), early: false, shown: Shown::There, turned })
+    }
+
+    #[test_case(&[AGAIN, (Proof::Off, Kind::Cell), turned(Proof::Off, None), turned(Proof::Off, Some(1))] => Some(3); "of the same value")]
+    #[test_case(&[AGAIN, turned(Proof::Off, Some(2))] => None; "of another value")]
+    #[test_case(&[AGAIN, turned(Proof::Open, Some(1))] => None; "not sure")]
+    #[test_case(&[(Proof::Off, Kind::Cell), AGAIN, turned(Proof::Off, Some(1))] => None; "something else is first")]
+    fn the_wrong_order_first(all: &[(Proof, Kind)]) -> Option<usize> {
+        let found = |(proof, kind): &(Proof, Kind)| Found { proof: *proof, kind: kind.clone(), finding: Finding { sure: false, ranks: vec![0], place: String::new(), text: String::new(), help: None } };
+        wrong_order(&all.iter().map(found).collect::<Vec<_>>(), Proof::Off)
     }
 }
