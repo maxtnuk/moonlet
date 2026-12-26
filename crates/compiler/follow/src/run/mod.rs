@@ -32,6 +32,7 @@ use crate::log::{Arg, Call, Event, Group, Log, Tensor};
 use crate::log::views::{Path, Views, only_views, VIEWS};
 use crate::piece::Piece;
 use crate::replay::{Node, Open, Replay, Verdict};
+use crate::replay::nan::Mask;
 use crate::run::found::{Found, Kind};
 use crate::system::{Moves, Program};
 use crate::system::chains::Reader;
@@ -342,6 +343,9 @@ impl<'a> Run<'a> {
                 let text = format!("{}. Cell {:?} of {} at {} is NaN because of it, and a number in the plan, for all inputs that follow tries", n.from.text, n.cell(), o.name, o.place);
                 self.say(true, o.rank, &n.from.place, text.clone());
                 self.repair(&text, n.from.help);
+                if !self.by_number {
+                    n.masks.iter().for_each(|m| self.explained(m));
+                }
             }
         }
         // a result that is not open is known to be right, but then it has to be clear what everything else was
@@ -351,6 +355,28 @@ impl<'a> Run<'a> {
             open.iter().zip(&cells).filter(|(_, c)| **c == Verdict::Hidden).for_each(|(o, _)| self.hide(o));
         }
         computed && cells.iter().all(|c| *c == Verdict::Equal)
+    }
+
+    /// If this hides cells of what the plan hides cells of too, its NaN says more than that it is no value of the plan. What was lost before it stays,
+    /// and so does a mask of something else, which is another mistake.
+    fn explained(&mut self, m: &Mask) {
+        let states = &self.ranks[m.rank].states;
+        let e = match states.get(&m.out) {
+            Some(State::Lost(e)) => e.clone(),
+            Some(State::Step(s)) => s.lost(self.program, Reader::Other, &m.place),
+            _ => return,
+        };
+        let hidden = |p: &Piece| self.program.whole.all().iter().any(|e| e.op == "causal_inf" && e.reads[0] == p.of);
+        let known = m.reads.iter().any(|t| matches!(states.get(t), Some(State::Is(all)) if all.iter().any(hidden)));
+        if !known || e.place != m.place {
+            return;
+        }
+        self.found.retain_mut(|f| {
+            if f.finding.place == e.place && matches!(&f.kind, Kind::Cause { why, .. } if *why == e.why) {
+                f.finding.ranks.retain(|r| *r != m.rank);
+            }
+            !f.finding.ranks.is_empty()
+        });
     }
 
     fn node(&mut self, node: Node) -> usize {
