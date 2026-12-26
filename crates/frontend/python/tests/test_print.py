@@ -70,6 +70,12 @@ def test_all_do_the_same(n, piece):
     assert repr(p) == f"<Plan: {n} chips, 4 steps>"
 
 
+@pytest.mark.parametrize(("tok", "said"), [(8, "4 of 8"), (7, "at most 4 of 7"), (UpTo(7), "up to 4 of 7")])
+def test_a_size_that_does_not_come_out_even(tok, said):
+    p = plan(small, {"tok": tok, "hidden": 4, "ffn": 16}, chips(2), chip="tok")
+    assert f"  each has   x: tok {said}, hidden 4\n" in f"{p}\n"
+
+
 def test_a_device_alone():
     p = plan(small, {"tok": 8, "hidden": 4, "ffn": 16}, chips(1))
     assert str(p).splitlines()[:2] == ["1 chip", "  has        x: tok 8, hidden 4"]
