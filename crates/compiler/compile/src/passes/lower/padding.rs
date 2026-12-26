@@ -5,13 +5,13 @@ use moonlet::{Attr, Size, Type};
 
 pub(super) struct Padding {
     pub(super) attrs: Vec<Attr>,
-    /// Of the name of the result.
+    /// What the name of the result ends with, such as `pad1`.
     pub(super) suffix: String,
     pub(super) ty: Type,
 }
 
 impl Plan {
-    /// One instruction for each axis. The last one makes `<value>.<suffix>`.
+    /// The `pad` instructions from one shape to the other, one for each axis. The last one makes `<value>.<suffix>`.
     pub(super) fn paddings(&self, from: &Shape, to: &Shape, suffix: &str) -> Vec<Padding> {
         let steps = from.paddings(to);
         let last = steps.len();

@@ -22,34 +22,34 @@ enum Which {
     Round,
 }
 
-/// They wait for no other lines.
+/// Lines that can be written without waiting for those of another job.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Job {
     Loads,
     Sends,
-    /// Of the function that is placed.
+    /// Lines of the function that is placed: the first one, and the one after the last.
     Lines(usize, usize),
     Layer(FunctionId, usize),
-    /// By its place among those of the function.
+    /// A loop of a repeated function, by its place among the loops of that function.
     Loop(FunctionId, usize),
 }
 
-/// Templates and copies are independent jobs.
+/// Copies the templates into one program. Every template and every copy is an independent job.
 pub(super) struct Linker<'a> {
     ir: &'a Divided,
     pub(super) templates: Table<FunctionId, Template>,
     leaf: &'a BinaryName,
     calls: HashMap<FunctionId, &'a Repeat>,
     loads: HashMap<ValueId, Loaded>,
-    /// See [`Divided::in_stacks`].
+    /// The entries that a repeat loads with all others of their input. See [`Divided::in_stacks`].
     in_stacks: HashMap<ValueId, (ValueId, usize)>,
-    /// In other repeated functions, or for the inputs.
+    /// How many instructions of a series come before those of a function: in other repeated functions, or for the inputs.
     before: HashMap<(FunctionId, Series), usize>,
     /// What a group reads in place of a value that it does not have.
     sent: HashMap<(ValueName, usize), Made>,
     /// (line, which of its results, function, layer) for each returned value. `None` if it is an input.
     results: Vec<Option<(usize, usize, FunctionId, Which)>>,
-    /// In the names inside of a loop, in place of a layer.
+    /// What stands in place of a layer in the names inside of a loop.
     round: Name,
 }
 
@@ -96,7 +96,7 @@ impl<'a> Linker<'a> {
         ValueName { layer: self.layer(copy), ..self.templates[f].lines[line].makes[result].0.clone() }
     }
 
-    /// In the order of the text.
+    /// All jobs, in the order of the text.
     pub(super) fn jobs(&self) -> Vec<Job> {
         let mut all = vec![Job::Loads, Job::Sends];
         let mut at = 0;
@@ -125,7 +125,7 @@ impl<'a> Linker<'a> {
         }
     }
 
-    /// Or what the group was sent.
+    /// `made`, or what the group was sent in its place.
     fn read(&self, made: Made, group: Option<usize>) -> Made {
         let Some(g) = group.filter(|_| !self.sent.is_empty()) else { return made };
         let key = (made.0, g);

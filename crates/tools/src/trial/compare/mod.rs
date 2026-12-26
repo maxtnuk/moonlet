@@ -30,7 +30,7 @@ struct Found {
     each: Vec<Pair>,
     returns: Vec<Value>,
     suspect: Option<Suspect>,
-    /// The results do not count.
+    /// How many values were compared by name. The results do not count.
     shared: usize,
     notes: Vec<String>,
     tolerance: f64,
@@ -115,7 +115,7 @@ pub fn run(files: [&str; 2], inputs: &Inputs, tolerance: Option<f64>) -> Result<
     }
 }
 
-/// First the reference, then the changed one.
+/// The two systems: first the reference, then the changed one.
 struct Sides<'a> {
     files: [&'a str; 2],
     texts: &'a [String; 2],
@@ -196,7 +196,7 @@ impl<'a> Sides<'a> {
         seeds.iter().map(set).collect()
     }
 
-    /// For set number `set`, whose inputs are in a folder. With `keep`, the devices write all values that they make.
+    /// The results of both systems for set number `set`, whose inputs are in a folder. With `keep`, the devices write all values that they make.
     fn results(&self, set: usize, inputs: &Path, keep: bool) -> Result<[Vec<Tensor>; 2], Error> {
         let names = ["the reference", "the changed file"];
         let one = |k: usize| {

@@ -25,7 +25,7 @@ pub struct Padded {
 }
 
 impl Padded {
-    /// For whoever looks at all of it.
+    /// For a reader that looks at all of the padding.
     pub fn all(shape: Vec<usize>) -> Padded {
         Padded { own: shape.iter().map(|n| 0..*n).collect(), shape }
     }

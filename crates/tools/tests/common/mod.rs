@@ -58,7 +58,7 @@ pub fn python_has(modules: &str) -> bool {
     has
 }
 
-/// The fields from the state on.
+/// The fields of `/proc/<pid>/stat`, from the state on.
 #[cfg(target_os = "linux")]
 fn stat(pid: &str) -> Option<Vec<String>> {
     // the state comes after the name in parentheses
@@ -66,13 +66,13 @@ fn stat(pid: &str) -> Option<Vec<String>> {
     Some(text.rsplit(')').next()?.split_whitespace().map(String::from).collect())
 }
 
-/// Not a process that has ended and only waits to be collected.
+/// Whether the process still runs. One that has ended and only waits to be collected does not.
 #[cfg(target_os = "linux")]
 pub fn runs_now(pid: &str) -> bool {
     stat(pid).is_some_and(|s| s[0] != "Z")
 }
 
-/// In hundredths of a second.
+/// How long a process has computed, in hundredths of a second.
 #[cfg(target_os = "linux")]
 pub fn computed(pid: &str) -> u64 {
     stat(pid).map_or(0, |s| s[11..13].iter().map(|n| n.parse::<u64>().unwrap()).sum())
@@ -142,7 +142,7 @@ pub fn s(p: &Path) -> &str {
     p.to_str().unwrap()
 }
 
-/// To `<dir>/parts`, which is returned.
+/// Splits a system into `<dir>/parts`, and returns that folder.
 pub fn split(dir: &Path, text: &str) -> PathBuf {
     let parts = dir.join("parts");
     std::fs::create_dir(&parts).unwrap();
@@ -235,7 +235,7 @@ pub fn compare(y: &Tensor, inputs: &[(String, Tensor)], factors: &[&str]) -> Res
     compare_in(f64::EPSILON, y, inputs, factors)
 }
 
-/// For values that were rounded to a type with another ε.
+/// Like [`compare`], for values that were rounded to a type with another ε.
 pub fn compare_in(epsilon: f64, y: &Tensor, inputs: &[(String, Tensor)], factors: &[&str]) -> Result<(), String> {
     let matrix = |name: &str| &inputs.iter().find(|(n, _)| n == name).unwrap().1;
     let first = matrix(factors[0]);
@@ -308,7 +308,7 @@ pub fn on_threads<R: Send>(programs: &[DeviceProgram], f: impl Fn(usize, &mut dy
     })
 }
 
-/// The program returns one value.
+/// The whole result of a program that returns one value.
 pub fn result(programs: &[DeviceProgram], pieces: Vec<Result<Vec<Tensor>, Reason>>) -> Tensor {
     let held: Vec<_> = pieces.into_iter().map(|r| r.unwrap()).enumerate().filter_map(|(d, x)| Some((d, x.into_iter().next()?))).collect();
     let p = &programs[held[0].0];

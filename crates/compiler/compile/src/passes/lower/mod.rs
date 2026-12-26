@@ -83,7 +83,7 @@ pub(crate) fn run(cx: &Context, ir: Divided) -> Outcome<System> {
     }
     let l = Linker::new(&ir, templates, &levels.leaf);
     let instrs = in_order(cx.threads, l.jobs(), |j| l.copy(j)).concat();
-    // `divide` has looked at all others, but these are added here, also in a loop
+    // `divide` has looked at all other instructions, but `pad`, `trim` and those of `rounds` are added here, also in a loop
     let lines: Vec<_> = instrs.iter().flat_map(|p| std::iter::once(p).chain(p.instr.bodies.iter().flat_map(|b| &b.lines))).collect();
     if let Some(why) = ["pad", "trim"].iter().chain(rounds::ADDED).filter(|name| lines.iter().any(|p| p.instr.op.computes(name).is_some())).find_map(|name| cx.elsewhere(name)) {
         return Err(vec![Mistake::from(Problem::error(Pos::NONE, why)).help(HELP)]);
@@ -91,14 +91,14 @@ pub(crate) fn run(cx: &Context, ir: Divided) -> Outcome<System> {
     let returns = l.templates[TOP].returned.iter().map(|s| l.outer(*s).0).collect();
     let mut system = faster::links(System::new(cx.topology.clone(), Program { splits: ir.plan.splits(), instrs }, returns)).map_err(|e| wrong(e.into()))?;
     system.ops = definitions(&system, &cx.instructions).map_err(|e| wrong(e.into()))?;
-    // the pass `time` makes smaller values of these, and looks at them itself
+    // the pass `time` cuts large values into smaller ones, and looks at their sizes itself
     if cx.placement.time().is_none() && let Some(m) = too_much(&system).map_err(|e| wrong(e.into()))? {
         return Err(vec![m]);
     }
     Ok((system, vec![]))
 }
 
-/// Not every program knows these.
+/// The definitions of the instructions that are not standard. The text has to have them, because not every program knows them.
 fn definitions(s: &System, known: &Instructions) -> Result<Vec<Arc<OpDef>>, DefinitionError> {
     let standard = Instructions::standard();
     let mut all: Vec<Arc<OpDef>> = vec![];

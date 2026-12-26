@@ -136,7 +136,7 @@ impl Program {
         if moves == Moves::Send && ty.is_partial() {
             return Err(Error::unsupported(&line, format!("send of a part of the sum {reads}")));
         }
-        // the others have nothing to do, and their programs do not have the line
+        // a device that has nothing of the value has nothing to do, and its program does not have the line
         let there = |k: usize| self.holds(ty, k) || moves == Moves::Send && self.holds(&i.out.ty, k);
         let group = |(k, (d, values)): (usize, &(&DeviceProgram, Values))| if there(k) { Ok(d.group_with(i, k, values)?.unwrap_or_default()) } else { Ok(vec![]) };
         let groups = programs.iter().enumerate().map(group).collect::<Result<Vec<_>, Error>>()?;

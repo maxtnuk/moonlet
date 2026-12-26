@@ -30,7 +30,7 @@ impl<'a> Ready<'a> {
         Ready::unchecked(program, device, backend, Inputs::Folder(inputs)).checked(&[])
     }
 
-    /// What is not yet [`checked`](Ready::checked).
+    /// A program that is not yet [`checked`](Ready::checked).
     pub(super) fn unchecked(program: &'a DeviceProgram, device: usize, backend: &'a dyn Device, inputs: Inputs<'a>) -> Ready<'a> {
         Ready { program, device, backend, values: program.values(), inputs }
     }
@@ -298,7 +298,7 @@ program
         assert!(e.to_string().ends_with("dram 1024, l1 1024"), "{e}");
     }
 
-    /// Keeps which devices get one message together.
+    /// Notes which devices get one message together, and its cells.
     #[derive(Default)]
     struct Together(Vec<(Vec<usize>, Vec<f64>)>);
 

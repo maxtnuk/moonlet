@@ -86,7 +86,7 @@ pub struct Steps<'a> {
     program: &'a DeviceProgram,
     device: usize,
     backend: &'a dyn Device,
-    /// The `value` and the `next` one of each [`Kept`].
+    /// For each [`Kept`], its `value` and its `next`.
     carry: Vec<(&'a ValueName, &'a ValueName)>,
     skip: Vec<&'a ValueName>,
     inputs: Vec<String>,
@@ -246,7 +246,7 @@ mod tests {
         }
     }
 
-    /// The same in the memory of the host.
+    /// Adds like [`Adder`], but keeps its values in the memory of the host.
     struct Host;
 
     impl crate::Backend for Host {
@@ -261,7 +261,7 @@ mod tests {
         }
     }
 
-    /// Nobody else is there. It keeps what a device says when it stops.
+    /// The transport of a device that is alone. It keeps what a device says when it stops.
     #[derive(Default)]
     struct Alone(Vec<String>);
 

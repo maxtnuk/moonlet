@@ -33,7 +33,7 @@ const ROWS: [&str; 4] = ["w[layer:4=0, h]", "w[layer:4=1, h]", "w[layer:4=2, h]"
 /// Entries of the last axis, of two axes, and of an input that no other line reads.
 const OTHERS: [&str; 4] = ["v[h, part:3=2]", "u[side:2=1, h, part:3=0]", "v[h, part:3=0]", "w[layer:4=3, h]"];
 
-/// Other numbers for each input.
+/// Random cells, which are others for each input.
 fn numbers(name: &str, shape: &[usize]) -> Tensor {
     let mut random = Random(name.bytes().map(u64::from).sum());
     Tensor::new(shape.to_vec(), (0..shape.iter().product()).map(|_| random.number()).collect())
@@ -64,7 +64,7 @@ fn expected(of: &[Reads]) -> Vec<f64> {
     x
 }
 
-/// The input `other` has another shape.
+/// Writes these inputs to a new folder. The input `other` gets another shape.
 fn given(dir: &Path, names: &[&str], other: Option<(&str, &[usize])>) -> PathBuf {
     let to = dir.join(other.map_or("in".to_string(), |(_, shape)| format!("in-{shape:?}")));
     std::fs::create_dir(&to).unwrap();
@@ -123,7 +123,7 @@ fn a_file_of_another_shape() {
     }
 }
 
-/// The result of a run before has padding, and so can the whole input.
+/// The result of an earlier run can have padding, so the whole input can have it too.
 #[test_case(&[2, 7] => None; "without padding")]
 #[test_case(&[2, 8] => None; "with padding")]
 #[test_case(&[4, 7] => Some("the shape is [4, 7], the program needs [2, 7]".to_string()); "padding of the axis of the entry")]

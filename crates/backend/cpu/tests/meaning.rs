@@ -14,12 +14,12 @@ use moonlet_split::{DeviceProgram, Machine};
 use std::collections::BTreeMap;
 use test_case::test_case;
 
-/// For every instruction. Most are refused.
+/// How many lines are drawn for every instruction. Most are refused.
 const LINES: usize = 1500;
 
 const VALUES: [&str; 3] = ["x", "y", "w"];
 
-/// Of a line that the verifier accepts.
+/// What comes out of a line that the verifier accepts.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Found {
     Right,
@@ -50,7 +50,7 @@ impl Draw {
 
 struct Place {
     topology: &'static str,
-    /// Of a device program.
+    /// The levels as a device program names them.
     levels: &'static str,
     split: &'static str,
     digits: &'static [&'static str],
@@ -108,7 +108,7 @@ impl Drawn {
         a
     }
 
-    /// Over digits that are free, with the padding that this needs, or not at all.
+    /// Divides the axis over digits that are free, with the padding that this needs, or not at all.
     fn divide(&mut self, d: &mut Draw, place: &Place, free: &mut Vec<&'static str>) {
         self.split.clear();
         while !free.is_empty() && self.split.len() < 2 && d.one_in(2) {
@@ -128,7 +128,7 @@ impl Drawn {
     }
 }
 
-/// Without its result. `inputs` are the types of what it reads.
+/// An instruction without its result. `inputs` are the types of what it reads.
 struct Line {
     op: String,
     inputs: Vec<String>,
@@ -366,7 +366,7 @@ fn undivided(op: &Op, types: &[&Type]) -> (Op, Vec<Type>) {
     (op, types.iter().map(whole).collect())
 }
 
-/// With the marks that N1 asks for.
+/// The type `ty` with the marks that N1 asks for.
 fn marked(place: &Place, ty: &str) -> String {
     let ty: Type = ty.parse().unwrap();
     let levels: Vec<Digit> = if place.split.is_empty() { ["node", "chip"] } else { ["chip.a", "chip.b"] }.map(digit).to_vec();
@@ -381,14 +381,14 @@ fn program(place: &Place, op: &str, binary: &str, inputs: &[String], out: &str) 
     format!("\nprogram\n{}{loads}  {binary}:e1: {op} → r : {}  after({after})\n", place.split, marked(place, out))
 }
 
-/// As every device gets it, also if a rule does not allow its loads.
+/// The program as every device gets it, also if a rule does not allow its loads.
 fn device_program(place: &Place, text: &str) -> DeviceProgram {
     let rest = &text["\nprogram\n".len() + place.split.len()..];
     let text = format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\n{}{}\nprogram\n{rest}", place.levels, place.split.trim_start());
     DeviceProgram::parse("p0.prog", &text).unwrap_or_else(|e| panic!("{e}\n{text}"))
 }
 
-/// The error is why the backend does not compute it.
+/// What the last line makes on one device. The error is why the backend does not compute it.
 fn computed(p: &DeviceProgram, device: usize, inputs: &[Tensor]) -> Result<Tensor, String> {
     let c = Compute::new(p, p.steps.last().unwrap(), device).map_err(|e| e.to_string())?;
     Cpu.supports(&c).map_err(|e| e.to_string())?;
@@ -411,7 +411,7 @@ fn sum<'a>(mut all: impl Iterator<Item = &'a Tensor>) -> Tensor {
     y
 }
 
-/// Padded cells are 0.
+/// Random cells for a whole value, with 0 in the padding. Whole numbers are below `rows`.
 fn value(ty: &Type, seed: u64, rows: usize) -> Tensor {
     let actual: Vec<usize> = ty.axes.iter().map(|a| a.size.actual().unwrap()).collect();
     let mut x = Tensor::random(&actual, seed);
@@ -421,7 +421,7 @@ fn value(ty: &Type, seed: u64, rows: usize) -> Tensor {
     padded(ty, &x)
 }
 
-/// Rows of `table` along `v`. None is there twice for one place along the axes that both have. `None` if there are not enough of them.
+/// Numbers of rows of `table` along `v`. None is there twice for one place along the axes that both have. `None` if there are not enough of them.
 fn distinct(ids: &Type, table: &Type) -> Option<Tensor> {
     let sizes = |own: bool| ids.axes.iter().map(move |a| if table.axes.iter().any(|b| b.name == a.name) == own { 1 } else { a.size.actual().unwrap() });
     let rows = table.axes.iter().find(|a| a.name.as_str() == "v")?.size.actual()?;
@@ -441,14 +441,14 @@ fn distinct(ids: &Type, table: &Type) -> Option<Tensor> {
     Some(padded(ids, &Tensor::new(actual.clone(), (0..actual.iter().product()).map(cell).collect())))
 }
 
-/// 0 in all cells that are padding.
+/// `x` with the padding of `ty`, which is 0.
 fn padded(ty: &Type, x: &Tensor) -> Tensor {
     let mut y = Tensor::full(whole_shape(ty).unwrap(), 0.0);
     y.put(&vec![0; x.shape().len()], x);
     y
 }
 
-/// Its block, or a part of the sum of it. `None` for a device that is not an owner.
+/// What each device has of `whole`: its block, or a part of the sum of it. `None` for a device that is not an owner.
 fn pieces(m: &Machine, ty: &Type, whole: &Tensor, seed: u64) -> Vec<Option<Tensor>> {
     let partial = State::of(ty).partial;
     let parts = m.pieces(&partial).unwrap();
@@ -504,7 +504,7 @@ fn after(p: &DeviceProgram, i: &Instr, inputs: &[Vec<Option<Tensor>>]) -> Result
     Ok(all)
 }
 
-/// `None` if the verifier refuses the line.
+/// Draws a line with the instruction `name`, and what comes out of it. `None` if the verifier refuses the line.
 fn judge(d: &mut Draw, place: &Place, name: &str) -> Option<(String, Found)> {
     let line = line(d, place, name);
     let op: Op = line.op.parse().unwrap_or_else(|e| panic!("{e}: {}", line.op));

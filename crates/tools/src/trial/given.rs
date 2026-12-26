@@ -11,7 +11,7 @@ use moonlet_split::{split, Files};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-/// Split into a folder of its own.
+/// A system, split into a folder of its own.
 pub struct Given {
     pub parts: Parts,
     /// The folder of the device programs.
@@ -43,9 +43,9 @@ impl Given {
         Ok(Given { ids, parts, dir: dir.to_str().ok_or(Error::FolderName)?.to_string(), inputs })
     }
 
-    /// Equally distributed between −1 and 1 and then rounded to the element type, whole numbers from −128 to 127 for a type that has no others, or
-    /// numbers of rows for the inputs in `ids`, normally those of this system. The same seed gives the same inputs to every system that reads the
-    /// same ones, and what is in `ids` changes no other input.
+    /// Writes random inputs to `to`: equally distributed between −1 and 1 and then rounded to the element type, whole numbers from −128 to 127 for a
+    /// type that has no others, or numbers of rows for the inputs in `ids`, normally those of this system. The same seed gives the same inputs to
+    /// every system that reads the same ones, and what is in `ids` changes no other input.
     pub fn random(&self, seed: u64, ids: &BTreeMap<String, Ids>, to: &Path) -> Result<(), Error> {
         let mut state = seed;
         for (name, ty) in &self.inputs {

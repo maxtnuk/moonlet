@@ -164,8 +164,8 @@ fn tensor<'a>(all: &'a BTreeMap<String, Tensor>, i: &Input) -> Result<&'a Tensor
     all.get(&i.source).ok_or_else(|| Error::NotGiven { input: i.source.clone() })
 }
 
-/// The files that are the ones of a missing input for sure, because no other file and no other input has this shape: the input, and the file. And the
-/// inputs of which that is not known.
+/// (input, file) for each missing input whose file is known, because no other file and no other input has this shape. And the
+/// inputs whose file is not known.
 fn renamed(want: &[(String, Vec<usize>)], files: &[(String, Vec<usize>)]) -> (Vec<(String, String)>, Vec<String>) {
     let (mut known, mut open) = (vec![], vec![]);
     for (name, shape) in want {

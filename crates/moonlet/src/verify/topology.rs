@@ -123,12 +123,13 @@ impl<'a> Checker<'a> {
 
     /// L2 · L3.
     fn even(&mut self, i: usize, a: &Axis) {
-        // another axis can have come from an `all_gather` over an inner level: `v:7▹12/(node·chip)` → `v:7▹12/node`
+        // how much padding is right is only asked where it is made: elsewhere it can come from an `all_gather` over an inner level,
+        // `v:7▹12/(node·chip)` → `v:7▹12/node`
         let op = &self.all[i].instr.op;
         let load = matches!(op.kind(), Kind::Load { .. });
         let pad = load || op.computes("pad").is_some() && op.axis("axis").is_ok_and(|x| *x == a.name);
         if a.split.is_empty() {
-            // after a `pad`, a later line can still split it
+            // `pad` can make padding without a split, because a later line can still split the axis
             if load && a.size.is_padded() {
                 let right = Axis { size: a.size.without_padding(), ..a.clone() };
                 self.bad_with(i, Rule::L3, format!("{a} is not split, so it needs no padding"), format!("write {right}"));
@@ -174,7 +175,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Of an axis that is padded to a multiple of `parts`.
+    /// L2 · L3 for an axis with an upper bound, which is padded to a multiple of `parts`.
     fn even_at_the_start(&mut self, i: usize, a: &Axis, parts: usize, pad: bool) {
         match self.product(&a.split) {
             Some(c) if c > 0 && parts.is_multiple_of(c) => {
@@ -289,7 +290,7 @@ impl<'a> Checker<'a> {
 /// The links between the elements of a topology, for the devices of one program.
 pub(super) struct Wires {
     net: Net,
-    /// How many devices the levels have. They are the first elements.
+    /// How many devices the topology has. They are its first elements.
     devices: usize,
     /// The element of each device of the program.
     elements: Vec<usize>,
@@ -307,7 +308,7 @@ impl Wires {
         (levels.levels.iter().map(|l| l.count).product::<usize>() == elements.len()).then(|| Wires { net: Net::new(&g), devices, elements })
     }
 
-    /// Without going through another device.
+    /// Whether the links `link` join these devices without going through another device.
     fn join(&self, devices: &[usize], link: &BinaryName) -> bool {
         self.net.among(&devices.iter().map(|d| self.elements[*d]).collect::<Vec<_>>(), self.devices, link)
     }
