@@ -16,7 +16,7 @@ The names are written into the log, so to change them, [record the run](record.m
 - **Axes** are found by their sizes, so a weight can be {out, in} or {in, out}. If two axes have the same size, the answer is `unclear` until you name them: `"up[ffn, hidden]"`. **The sizes are those of the piece on a rank:** if `hidden` is 16, and two ranks divide an `ffn` of 32, both are 16. If two axes are one dimension of the tensor, `·` or `*` stands between them, the one that counts most first: `"q[head·hd, hidden]"`.
 - **A weight with several names** (tied) has the one that is in `names`, or else the first. If the plan loads it as two inputs, the answer is `unclear`.
 - **Results** are the returned tensors, in their order. If the plan returns fewer, compute what it returns in a function, and use `log.call`.
-- **Single tensors.** `log.input("W", w, start=[2, 0])` says that `w` is the piece of the input `W` that begins at that cell. `start`, `whole=[…]` for the shape of all of `W`, and `axes=[…]` can be left out. Say it before the call. `log.result(y)` says that `y` is the result. [`matmul.py`](../../examples/followed/matmul.py) is written like this.
+- **Single tensors.** `log.input("W", w, start=[2, 0])` says that `w` is the piece of the input `W` that begins at that cell. `start`, `whole=[…]` for the shape of all of `W`, and `axes=[…]` can be left out. Say it before the call, and before your program cuts the tensor. `log.result(y)` says that `y` is the result. [`matmul.py`](../../examples/followed/matmul.py) is written like this.
 
 Whether each rank has the right cells of an input is another question: [Check the pieces of the weights](weights.md).
 

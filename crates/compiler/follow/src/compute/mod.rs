@@ -80,6 +80,8 @@ pub(crate) struct Lost {
     pub(crate) turned: Option<Id>,
     /// Whether nothing is known of the operation, so that the system can have what it does.
     pub(crate) unknown: bool,
+    /// How to repair it, if that is sure.
+    pub(crate) help: Option<String>,
 }
 
 /// What was added to a part of a sum.
@@ -104,7 +106,7 @@ impl Lost {
     }
 
     pub(crate) fn new(proof: impl Into<Proof>, why: impl Into<String>, place: &str) -> Lost {
-        Lost { why: why.into(), place: place.into(), proof: proof.into(), told: false, way: false, back: None, early: false, adds: None, turned: None, unknown: false }
+        Lost { why: why.into(), place: place.into(), proof: proof.into(), told: false, way: false, back: None, early: false, adds: None, turned: None, unknown: false, help: None }
     }
 
     /// Why, with the place if that is another one than the reader is at.

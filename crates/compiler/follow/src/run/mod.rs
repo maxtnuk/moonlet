@@ -277,7 +277,10 @@ impl<'a> Run<'a> {
             _ if e.early => Kind::Part,
             _ => Kind::Other,
         };
-        self.say_kind(kind, proof, rank, &seen.place, seen.text);
+        self.say_kind(kind, proof, rank, &seen.place, seen.text.clone());
+        if let Some(help) = &e.help {
+            self.repair(&seen.text, help);
+        }
     }
 
     /// Inputs of the system that this rank does not name.
@@ -463,6 +466,7 @@ impl<'a> Run<'a> {
         let alone = self.ranks[r].is_alone(t);
         self.ranks[r].views.begin(t, alone);
         self.write(r, t, state, "", node);
+        self.ranks[r].named_late(name, t);
         Ok(())
     }
 
