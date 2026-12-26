@@ -1,6 +1,6 @@
 //! Programs with one mistake each, and what the verifier says about them.
 //!
-//! A case names a file of `corpus/valid` or `corpus/sections`, the rule that is broken, and what to change so that it is. The files:
+//! A case names a file of `corpus`, the rule that is broken, and what to change so that it is. The files:
 //!
 //! | File | What is wrong |
 //! |---|---|
@@ -61,12 +61,10 @@ const fn line(new: &'static str) -> Edit {
     Edit::Line(new)
 }
 
-/// Without this instruction.
 const fn delete(at: &'static str) -> Edit {
     Edit::Delete(at)
 }
 
-/// With one more line.
 const fn add(new: &'static str) -> Edit {
     Edit::Add(new)
 }

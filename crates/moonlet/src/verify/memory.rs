@@ -49,7 +49,7 @@ impl MemoryLine {
         self.from.as_ref().filter(|f| f.memory == o.name)
     }
 
-    /// `from`, in one direction or the other.
+    /// Whether one of the two has the other one in its `from`, so that values can go between them.
     fn joined(&self, o: &MemoryLine) -> bool {
         self.fed_by(o).is_some() || o.fed_by(self).is_some()
     }

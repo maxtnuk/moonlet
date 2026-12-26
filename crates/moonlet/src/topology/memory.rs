@@ -1,4 +1,4 @@
-//! See SPEC 1.2.
+//! The lines `memory` and `compute` of a topology (SPEC 1.2).
 
 use super::{Bandwidth, Graph, Topology};
 use crate::error::TopologyError;
@@ -16,7 +16,7 @@ pub struct MemoryLine {
     pub kib: u64,
     /// Those of [`MemoryKind::keys`](crate::memory::MemoryKind::keys) that are written, in that order.
     pub keys: Vec<(Name, u64)>,
-    /// `None` for the default memory, where every value is of which nothing else is said.
+    /// `None` for the default memory, where every value is whose type does not name another one.
     pub from: Option<From>,
 }
 
@@ -49,17 +49,17 @@ impl Topology {
         self.memories.iter().find(|m| m.name == *name)
     }
 
-    /// The one without `from`, where values are of which nothing else is said. `None` if there are no `memory` lines.
+    /// The one without `from`, where every value is whose type does not name another one. `None` if there are no `memory` lines.
     pub fn default_memory(&self) -> Option<&MemoryLine> {
         self.memories.iter().find(|m| m.from.is_none())
     }
 
-    /// Without one, the instruction can be computed in any memory.
+    /// The line that says where `op` is computed. Without one, it can be computed in any memory.
     pub fn compute_line(&self, op: &str) -> Option<&ComputeLine> {
         self.computes.iter().find(|c| c.ops.iter().any(|o| o.as_str() == op))
     }
 
-    /// To each other, and to the levels.
+    /// Whether the `memory` and `compute` lines fit each other and the levels.
     pub(super) fn memories_fit(&self, g: &Graph) -> Result<(), TopologyError> {
         let Some(first) = self.memories.first() else {
             return self.computes.first().map_or(Ok(()), |c| Err(TopologyError::line("there are no memory lines", c)));

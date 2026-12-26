@@ -24,7 +24,7 @@ pub enum NoRun {
 }
 
 impl NoRun {
-    /// In a placement.
+    /// What to write in a placement instead.
     pub fn help(&self) -> String {
         match self {
             NoRun::Inside { count, axis, cells, .. } if count % cells == 0 => {
@@ -164,7 +164,7 @@ impl Op {
         Some(Expected::Regrouped { state: s, read: if from.len() > 1 { read } else { vec![] }, made })
     }
 
-    /// The first one has all digits.
+    /// The axes of the result. All digits are on the first one, until `State::regrouped` divides them among the axes.
     fn regrouped(&self, s: &State, read: &[Axis], to: &[(&Name, Option<usize>)], rule: Rule, t: &mut InferredResult) -> Option<Vec<Axis>> {
         let old = &read[0];
         if let Some(a) = read.iter().find(|a| a.size.bound().is_some()) {

@@ -113,7 +113,7 @@ fn every_instruction_has_all_its_answers() {
             Kind::Loop { .. } => unreachable!("a line alone cannot be a loop"),
         }
     }
-    seen.push("loop"); // it has lines inside of it: loops.rs
+    seen.push("loop"); // it has a body, so it cannot be one line above; mistakes/loops.rs has files with loops
     seen.sort();
     assert_eq!(seen, Instructions::standard().names(), "every instruction needs a line above");
 }

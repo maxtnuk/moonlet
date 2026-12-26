@@ -163,11 +163,11 @@ impl Parts<'_> {
     }
 }
 
-/// Between all values of a program.
+/// What the values of a program say about its axes and inputs, which must be the same everywhere.
 #[derive(Default)]
 struct Marks<'a> {
     sizes: Sizes<'a>,
-    /// As the first `load` of each has them.
+    /// The axes and the element type of each input, as the first `load` of it has them.
     inputs: HashMap<&'a ValueName, (String, String)>,
 }
 
@@ -179,7 +179,7 @@ struct Checker<'a> {
     levels: &'a Levels,
     /// The devices are of a kind added by an `element` line.
     added: bool,
-    /// By a `move` of another program.
+    /// The values of this program that a `move` of another one gets.
     sent: HashSet<&'a ValueName>,
     /// Grouped by binary, in the order of the names. Findings are reported in this order.
     all: Vec<&'a Placed>,
@@ -217,7 +217,7 @@ impl<'a> Checker<'a> {
         empty.with(&program.instrs, order, first + program.splits.len())
     }
 
-    /// In this order, from line `at`.
+    /// Adds the instructions in this order. The first one is on line `at`.
     fn with(mut self, instrs: &'a [Placed], order: Vec<usize>, mut at: usize) -> Checker<'a> {
         let place = |i: usize| {
             let line = at;
@@ -303,7 +303,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Here or around the loop.
+    /// The instruction that makes `v`, here or around the loop. `None` for what a loop carries.
     fn maker(&self, v: &ValueName) -> Option<&'a Instr> {
         match self.makers.get(v).and_then(|m| m.first()) {
             Some(m) => Some(&self.all[*m].instr),
@@ -319,7 +319,7 @@ impl<'a> Checker<'a> {
         Place { line: self.lines[i], section: self.part.name(), binary: &self.all[i].binary, id: &self.all[i].instr.id }
     }
 
-    /// N2 · N3, of each value.
+    /// N2 and N3 for every value.
     fn marks(&mut self, Marks { sizes, inputs }: &mut Marks<'a>) {
         self.inputs(sizes, inputs);
         for (i, out) in self.all.clone().into_iter().enumerate().flat_map(|(i, p)| p.instr.outs().map(move |o| (i, o))) {

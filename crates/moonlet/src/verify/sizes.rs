@@ -19,7 +19,7 @@ impl Place<'_> {
     }
 }
 
-/// Of one axis.
+/// One size that lines give an axis, and how many lines do.
 struct Said<'a> {
     size: Size,
     lines: usize,
@@ -29,7 +29,7 @@ struct Said<'a> {
 
 struct Axis<'a> {
     name: &'a Name,
-    /// On some line.
+    /// Whether some line pads the axis.
     padded: bool,
     said: Vec<Said<'a>>,
 }

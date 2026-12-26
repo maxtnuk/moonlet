@@ -196,7 +196,7 @@ impl Writer {
     }
 }
 
-/// Those of `all` that the lines of a body name.
+/// The values of `all` that the lines of a body name.
 fn read_in(body: &str, all: &[V], yields: &[String]) -> Vec<V> {
     let words: BTreeSet<&str> = body.split(|c: char| !c.is_alphanumeric() && c != '@' && c != '.').chain(yields.iter().map(|y| y.as_str())).collect();
     all.iter().filter(|v| words.contains(v.name.as_str())).cloned().collect()
@@ -423,7 +423,7 @@ fn as_without_loops(text: &str) -> (BTreeMap<String, u64>, SystemFile) {
     (bytes(&a), flat)
 }
 
-/// The same for one with the topology above, which is also counted here.
+/// The same for a program with the topology `TOP`, whose bytes are also counted here.
 fn right(text: &str) -> BTreeMap<String, u64> {
     let (all, flat) = as_without_loops(text);
     assert_eq!(all, counted(&flat), "{text}");

@@ -21,7 +21,7 @@ use winnow::stream::Stream;
 use winnow::token::take_while;
 
 impl std::str::FromStr for Instr {
-    /// The reason only. [`crate::System::parse`] adds the file, line and column.
+    /// Only the reason, because a line alone has no place. [`crate::System::parse`] adds the file, line and column.
     type Err = ParseReason;
     /// Reads an instruction without its binary. [`Placed`](crate::Placed) reads a whole line. Knows the default table, [`ops::known`].
     fn from_str(line: &str) -> Result<Instr, ParseReason> {
@@ -30,7 +30,7 @@ impl std::str::FromStr for Instr {
 }
 
 impl Instr {
-    /// Without the lines that follow it.
+    /// Refuses a loop, whose body is on the lines that follow.
     pub(crate) fn alone(self) -> Result<Instr, ParseReason> {
         match self.op.kind() {
             Kind::Loop { .. } => Err(ParseReason::Form("a loop consists of several lines, so it can be read only as a part of a file".to_string())),
@@ -68,7 +68,7 @@ pub(crate) struct Broken {
     pub(crate) reason: ParseReason,
     /// Bytes from the place of the error to the end of the line.
     pub(crate) left: usize,
-    /// The text that has to be there, if it can be only one. Of a field, its key with the `=`.
+    /// The text that has to be there, if it can be only one. For a field it is the key with the `=`: `over=`.
     pub(crate) want: Option<&'static str>,
     /// The text does not say what would be right, only what is expected.
     pub(crate) expected: bool,

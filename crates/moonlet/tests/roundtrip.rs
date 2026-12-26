@@ -2,7 +2,7 @@
 
 use moonlet::{ops, Decimal, Instr, Layer, MarkKind, Part, Placement, Size};
 
-/// At least one line for each instruction, and for each kind of type and tail.
+/// Lines of twenty instructions, with each kind of type and tail. `instructions.rs` has a line for every instruction.
 const LINES: &[&str] = &[
     "ld1: load x ← ext → x : {tok:8, hidden:4/chip} f64",
     "ld2: load W ← ext at=node:0,chip:0 → W.w : {hidden:4, ffn:16} f64 @node:0 @chip:0",
@@ -66,7 +66,7 @@ fn decimals_have_one_text() {
     assert_eq!((Decimal::new(-0.0).unwrap().to_string(), Decimal::new(f64::NEG_INFINITY).unwrap().to_string(), Decimal::new(f64::NAN), Decimal::new(f64::INFINITY).unwrap().to_string()), ("0".to_string(), "-inf".to_string(), None, "inf".to_string()));
 }
 
-/// The lines above include all twenty instructions.
+/// So that a line that is taken out does not take its instruction with it unnoticed.
 #[test]
 fn lines_cover_every_op() {
     let mut ops: Vec<_> = LINES.iter().map(|l| l.parse::<Instr>().unwrap().op.mnemonic()).collect();

@@ -43,7 +43,7 @@ impl<'a> Reader<'a> {
         ParseError { file: self.file.to_string(), line: self.at + 1, column, reason, rule: Some(Rule::F1) }
     }
 
-    /// The first such column of the next line.
+    /// The first column in which the next line is not `want`.
     fn differs(&self, want: &str) -> usize {
         let line = self.lines.get(self.at).unwrap_or(&"");
         1 + line.chars().zip(want.chars()).take_while(|(a, b)| a == b).count()
@@ -58,7 +58,7 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
-    /// By two spaces. `None` at the end of the section.
+    /// The next line without its two spaces. `None` if it has none, which is the end of the section.
     fn indented(&self) -> Option<&'a str> {
         self.lines.get(self.at)?.strip_prefix("  ")
     }
@@ -138,7 +138,7 @@ impl<'a> Reader<'a> {
         ParseReason::Instead { what, help }
     }
 
-    /// The first of these is line `first`.
+    /// An error if `order` is not the order in which `lines` stand. The first of them is line `first` of the file.
     fn in_order(&mut self, first: usize, lines: &[Placed], order: &[usize]) -> Result<(), ParseError> {
         let Some(k) = order.iter().enumerate().position(|(k, &i)| k != i) else { return Ok(()) };
         let at = |k: usize| first + lines[..k].iter().map(|p| p.instr.height()).sum::<usize>();
@@ -159,10 +159,10 @@ impl<'a> Reader<'a> {
                 makers.entry(&o.name).or_insert(k);
             }
         }
-        // with the lines that make them
+        // the values that line k reads, with the lines that make them
         let read = |k: usize| lines[k].instr.reads().into_iter().filter_map(|v| Some((v, *makers.get(v)?))).collect::<Vec<_>>();
         let after = |k: usize| lines[k].instr.after.iter().filter(|r| r.section.is_none()).filter_map(|r| by_id.get(&(&r.binary, &r.id)).copied());
-        // nearly always it names the line itself
+        // whether line k waits for line m; nearly always it names m itself, so the first look is enough
         let waits = |k: usize, m: usize| {
             let mut seen: HashSet<usize> = after(k).collect();
             let mut stack: Vec<usize> = seen.iter().copied().collect();
@@ -202,7 +202,7 @@ impl<'a> Reader<'a> {
                     n => format!(". {n} other lines do not wait for what they read either"),
                 };
                 let what = format!("{} reads {v}, but does not wait for {}, which makes it{more}", named(k), named(m));
-                // that would be a cycle
+                // to wait for them would be a cycle, so there is no help
                 if makers.iter().any(|(_, m)| *m == k || waits(*m, k)) {
                     (k, ParseReason::Form(what))
                 } else {
@@ -215,7 +215,7 @@ impl<'a> Reader<'a> {
         Some(self.refuse(0, reason))
     }
 
-    /// With the blank line after them.
+    /// Reads the `op` lines and the blank line after them.
     fn definitions(&mut self) -> Result<(), ParseError> {
         while let Some(def) = self.lines.get(self.at).and_then(|l| l.strip_prefix("op ")) {
             let dtypes = self.known.dtypes();
@@ -235,7 +235,7 @@ impl<'a> Reader<'a> {
         self.lines.get(self.at) == Some(&"") && self.lines.get(self.at + 1).is_some_and(|l| l.starts_with("program"))
     }
 
-    /// With the number of its first instruction line.
+    /// Reads one program. Also gives the number of its first instruction line.
     fn section(&mut self) -> Result<(usize, Section), ParseError> {
         let head = match self.lines.get(self.at).and_then(|l| l.strip_prefix("program ")) {
             Some(rest) => Some(self.line_or(rest, head, |_, e| e.expected.then(|| "the first line of a program looks like this: program prep on cpu[0]".to_string()))?),
@@ -274,7 +274,7 @@ impl<'a> Reader<'a> {
         self.line_or(rest, list(", ", value_name), help)
     }
 
-    /// The reason that the next line is none of the block, of which `last` begins the last line.
+    /// Why the next line does not belong to the block. The last line of the block begins with `last`: `return` or `yield`.
     fn not_indented(&self, what: String, last: &str, ops: &[Arc<OpDef>], spaces: usize) -> ParseReason {
         let Some(line) = self.lines.get(self.at).map(|l| l.trim_start()) else { return ParseReason::Form(what) };
         if line.starts_with(last) || read(line, placed(self.known, ops)).is_ok() {

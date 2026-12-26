@@ -1,4 +1,4 @@
-//! For instructions with conditions of their own.
+//! What an instruction can ask about the line that it is in, to check conditions of its own.
 
 use super::{join, Checker, InferredResult, Levels, Rule, State};
 use crate::types::{BinaryName, Instr, Name, Type, ValueName};
@@ -28,7 +28,7 @@ impl<'a> Line<'a> {
         self.checker.readers.get(v).into_iter().flatten().map(|r| &all[*r].instr)
     }
 
-    /// By the body of the loop that the line is in. `false` outside of loops.
+    /// Whether the body that the line is in yields `v`. `false` outside of loops.
     pub fn yielded(&self, v: &ValueName) -> bool {
         self.checker.yields().contains(v)
     }

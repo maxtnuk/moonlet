@@ -86,7 +86,7 @@ impl MemoryLine {
     }
 }
 
-/// In the line as written, for a column of the line with runs of spaces collapsed.
+/// The column in the line as it was written. `collapsed` is the column in the line that was read, where one space stands for each run of them.
 fn column(raw: &str, collapsed: usize) -> usize {
     let (mut seen, mut last) = (0, ' ');
     for (i, c) in raw.chars().enumerate() {
@@ -102,7 +102,7 @@ fn column(raw: &str, collapsed: usize) -> usize {
     raw.chars().count() + 1
 }
 
-/// With runs of spaces collapsed.
+/// Reads a line in which one space stands for each run of them.
 fn line<'a>(known: &Instructions) -> impl Parser<&'a str, Line, ErrMode<Fail>> {
     move |i: &mut &'a str| {
         alt((

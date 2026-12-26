@@ -27,7 +27,7 @@ pub struct SystemFile {
     pub sections: Vec<Section>,
 }
 
-/// The names of values, instructions and axes mean something only within one.
+/// One program of a file. The names of values, instructions and axes mean something only within it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Section {
     /// `None` for the unnamed program, which runs on all devices of the first kind.

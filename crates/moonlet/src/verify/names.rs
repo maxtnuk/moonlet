@@ -210,7 +210,7 @@ impl<'a> Checker<'a> {
         Some(format!("write {}", After(&ins.waiting_for(&need, &read))))
     }
 
-    /// As a line of the same program names it.
+    /// Instruction `i`, as lines of the same program name it: without the name of the program.
     pub(super) fn at_home(&self, i: usize) -> InstrRef {
         InstrRef { section: None, ..self.at(i) }
     }

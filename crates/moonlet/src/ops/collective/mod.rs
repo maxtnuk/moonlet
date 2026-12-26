@@ -35,7 +35,7 @@ impl Type {
 }
 
 impl Op {
-    /// For `all_gather` and `scatter`.
+    /// `group=` and `axis=` of an `all_gather` or a `scatter`.
     fn level_and_axis(&self) -> Option<(&Name, &Name)> {
         Some((self.level()?, self.axis("axis").ok()?))
     }
@@ -280,7 +280,7 @@ struct PieceRules {
 }
 
 impl PieceRules {
-    /// What the line alone shows.
+    /// What can be checked without the topology: every piece is there once, and those of a single digit are in number order.
     fn listed(&self, order: &[usize], digits: usize, t: &mut InferredResult) {
         let mut sorted = order.to_vec();
         sorted.sort_unstable();
@@ -299,7 +299,7 @@ impl PieceRules {
         if digits.len() < 2 || !found.into_iter().eq(0..order.len()) {
             return; // `listed` says it
         }
-        // if it cannot be said, a digit is not in the split line (L1), or the length is wrong (L6)
+        // without `holders` a digit is not in the split line (L1), and a wrong length is L6
         if let Some(want) = line.levels().holders(level, digits).filter(|w| w.len() == order.len() && w != order) {
             t.bad(self.place, format!("the pieces are numbered by {} in this order, so piece k is on the devices {want:?} of the group, found {order:?}", join(digits)));
         }

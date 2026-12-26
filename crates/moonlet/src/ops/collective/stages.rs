@@ -6,7 +6,7 @@ use crate::types::{Digit, MarkKind, Name, Placement, Type};
 use crate::verify::{join, InferredResult, Line, State};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-/// The numbers are those of other steps in [`Sums`].
+/// One step in the making of a sum. It names the steps that it uses by their numbers in [`Sums`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Step {
     /// What a device has before the first stage.
@@ -15,7 +15,7 @@ enum Step {
     Add(usize, usize),
     /// What a group makes with `order=any`, by the numbers of the stage and of the group.
     Open(usize, usize),
-    /// After every stage.
+    /// The sum of a group at the end of a stage. A stage adds in `f64` and rounds once, so `a + b + c` in one stage is not the same as in two.
     Rounded(usize),
 }
 
@@ -154,11 +154,11 @@ impl Line<'_> {
     }
 }
 
-/// The first one first: the groups of devices, and the order in which each group adds.
+/// The stages of a sum, the first one first. Each is the groups of devices and the order in which every group adds.
 pub(super) struct Stages<'a>(Vec<(&'a [Vec<usize>], &'a ReduceOrder)>);
 
 impl<'a> Stages<'a> {
-    /// Those that lead up to the line, with its own.
+    /// The stage of this line, and those before it that made what it reads.
     pub(super) fn of(line: &Line<'a>) -> Stages<'a> {
         let (mut chain, mut seen, mut at, mut of) = (vec![], HashSet::new(), Some(line.instr()), None);
         while let Some(i) = at.filter(|i| seen.insert(std::ptr::from_ref(*i))) {
@@ -173,7 +173,7 @@ impl<'a> Stages<'a> {
         Stages(chain)
     }
 
-    /// Once for every stage.
+    /// The devices that take part, each once for every stage.
     pub(super) fn devices(&self) -> impl Iterator<Item = usize> {
         self.0.iter().flat_map(|(sets, _)| *sets).flatten().copied()
     }

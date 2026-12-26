@@ -110,7 +110,7 @@ impl State {
         all.iter().enumerate().find(|(i, d)| all[..*i].iter().any(|e| e.overlaps(d))).map(|(_, d)| *d)
     }
 
-    /// Without element types and owners, which are compared elsewhere.
+    /// Whether both have the same axes and partial sums. Element types and owners are compared elsewhere.
     pub(crate) fn same_shape(&self, o: &State) -> bool {
         self.axes.len() == o.axes.len()
             && self.axes.iter().zip(&o.axes).all(|(a, b)| a.name == b.name && a.agrees(b))
@@ -119,7 +119,7 @@ impl State {
 }
 
 impl Type {
-    /// Without the owner.
+    /// Whether both are the same type, except for the owner.
     pub(super) fn agrees(&self, o: &Type) -> bool {
         let fills = self.axes.iter().map(|x| x.size).eq(o.axes.iter().map(|x| x.size));
         self.elem == o.elem && self.memory == o.memory && fills && State::of(self).same_shape(&State::of(o))
@@ -140,7 +140,7 @@ impl fmt::Display for State {
     }
 }
 
-/// That of all of them.
+/// The level that all these digits are of. `None` if they are of several.
 pub(crate) fn one_level(all: &[Digit]) -> Option<&Name> {
     let level = &all.first()?.level;
     all.iter().all(|d| d.level == *level).then_some(level)
@@ -281,7 +281,7 @@ impl InferredResult {
         }
     }
 
-    /// Holds both inputs.
+    /// The owner of a result: the devices that have both inputs.
     pub fn owners(&mut self, a: &State, b: &State) -> Vec<Coord> {
         let mut o = a.owner.clone();
         for c in &b.owner {

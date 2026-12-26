@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 pub(crate) struct Mender<'a> {
     pub(crate) known: &'a Instructions,
-    /// Of the file.
+    /// The definitions of the `op` lines of the file.
     pub(crate) ops: &'a [Arc<OpDef>],
     /// The lines of the file, in which the binary of an instruction is looked up.
     pub(crate) lines: &'a [&'a str],
@@ -88,7 +88,7 @@ impl Mender<'_> {
     }
 }
 
-/// More places than that are not one mistake.
+/// How many places of a line are mended. More than that are not one mistake.
 const PLACES: usize = 40;
 
 /// `line` with the changes after which `reads` reads it.
@@ -186,7 +186,7 @@ fn example_of(s: &Syntax, name: &str) -> String {
     format!("{name}: {}{}{}{fields} → {}{after}", s.name(), s.gap(), operands.join(", "), results.join(", "))
 }
 
-/// As it is written after the name of the field.
+/// An example of the value, for a field that is missing.
 fn value_of(kind: AttrKind) -> &'static str {
     match kind {
         AttrKind::Axis => "hidden",

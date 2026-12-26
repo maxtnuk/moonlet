@@ -9,7 +9,7 @@ use crate::types::{Name, ValueName};
 use std::fmt;
 use std::sync::Arc;
 
-/// Whichever type holds it.
+/// One program of a file, which a `System` or a `SystemFile` holds.
 #[derive(Clone, Copy)]
 pub(crate) struct Part<'a> {
     pub(crate) head: Option<&'a Head>,
@@ -31,7 +31,7 @@ pub(crate) struct Parts<'a> {
 }
 
 impl Parts<'_> {
-    /// Of all programs together, as (program, instruction).
+    /// The canonical order of the instructions of all programs together, as (program, instruction).
     pub(crate) fn order(&self) -> Vec<(usize, usize)> {
         let parts = &self.parts;
         let all = Lines {
@@ -44,6 +44,8 @@ impl Parts<'_> {
         all.order().into_iter().map(|i| (all.items[i].0, i - starts[all.items[i].0])).collect()
     }
 
+    /// The number of the first line `program`. Before it are the line `topology`, its lines and a blank line, and then the `op` lines and a
+    /// blank line, if there are any.
     pub(crate) fn first_program(&self) -> usize {
         let ops = self.ops.len();
         self.topology.to_string().lines().count() + 3 + if ops > 0 { ops + 1 } else { 0 }

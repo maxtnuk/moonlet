@@ -17,7 +17,7 @@ pub struct Net {
     pub edges: Vec<(String, Option<Bandwidth>)>,
     /// The names of the two elements without their numbers, and whether it comes from a level and not from an `edge` line.
     from: Vec<([BinaryName; 2], bool)>,
-    /// Those that occur, fastest first.
+    /// The bandwidths that some link has, the fastest first.
     speeds: Vec<Bandwidth>,
 }
 
@@ -75,13 +75,15 @@ pub struct Toward<'n> {
     net: &'n Net,
     to: usize,
     over: Option<&'n BinaryName>,
-    /// By which links they use, and the number of the slowest speed; the last one is for links without a bandwidth too.
+    /// The paths for each choice of links and each slowest bandwidth that is allowed, as a place in `speeds`. The place after the last one also
+    /// allows links without a bandwidth.
     trees: HashMap<(Links, usize), Tree>,
 }
 
 /// Which links a path can use.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Links {
+    /// Those of the binary.
     Own,
     /// Also those of the levels: chip → node → `ib` → node → chip.
     Levels,

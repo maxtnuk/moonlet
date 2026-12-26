@@ -72,7 +72,7 @@ fn from_another(f: &SystemFinding, l: &Line, all: &[SystemFinding], lines: &Line
     }
 }
 
-/// Also the lines inside of others. Gives the number of the line after them.
+/// Adds these lines and those inside of them to `out`. Gives the number of the line after them.
 fn walk<'a>(all: &'a [Placed], mut at: usize, program: usize, out: &mut Lines<'a>) -> usize {
     for p in all {
         out.insert(at, Line { program, reads: p.instr.reads(), placed: Some(p), of: at });
@@ -87,12 +87,12 @@ fn walk<'a>(all: &'a [Placed], mut at: usize, program: usize, out: &mut Lines<'a
     at
 }
 
-/// What a line says about a value that it reads.
+/// The rules about how a line writes a value that it reads.
 fn read_wrongly(rule: Rule) -> bool {
     matches!(rule, Rule::F7 | Rule::O1 | Rule::O2 | Rule::O3)
 }
 
-/// Depends on the types of what the line reads.
+/// Whether a line can break this rule only because a value that it reads has a wrong type.
 fn of_inputs(rule: Rule) -> bool {
     use Rule::{
         DT1, DT2, DT3, F1, F2, F3, F4, F5, F6, F7, F8, GR1, GR2, GR3, GR4, GR5, GR6, L1, L10, L4, L5, L6, L7, L9, LD1, LD2, LD3, LD4, LD5, LP1, LP2, LP5, LP6, LP8, ME4, N1, N2, N3,
@@ -107,7 +107,7 @@ fn only_marks(f: &SystemFinding) -> bool {
     f.help.as_deref().is_some_and(|h| h.starts_with("write "))
 }
 
-/// Can mean that the type of a result is wrong.
+/// Whether a line that breaks this rule can have a result with a wrong type.
 fn of_result(rule: Rule) -> bool {
     of_inputs(rule) && rule != Rule::RT4 || matches!(rule, Rule::N2 | Rule::N3 | Rule::LD2 | Rule::LD4 | Rule::LD5 | Rule::DT2 | Rule::F4 | Rule::F7)
 }

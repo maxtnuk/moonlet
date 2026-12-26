@@ -86,7 +86,7 @@ impl OpDef {
         Some(results.collect())
     }
 
-    /// Those that attributes name. Gives the ones that are summed away; `None` if there is no result to speak of.
+    /// Checks the axes that attributes name. Gives the ones that are summed away; `None` if the result cannot be told.
     fn named_axes<'s>(&self, c: &Op, inputs: &'s [State], t: &mut InferredResult) -> Option<Vec<&'s Axis>> {
         let rule = self.broken.0;
         let mut summed = vec![];
@@ -109,7 +109,7 @@ impl OpDef {
                 let of: Vec<_> = having.iter().zip(inputs).filter(|(h, _)| **h).map(|(_, s)| s).collect();
                 let whole = self.rule_of(d.key) == AxisRule::Whole;
                 if of.iter().any(|s| s.axis(n).is_none()) {
-                    // of several names, the help would have to say all
+                    // with several names, a help `key=name` would leave out the others
                     let meant = (if names.len() == 1 { d.key } else { "" }, n);
                     let free: Vec<&Name> = of[0].axes.iter().map(|a| &a.name).filter(|a| of.iter().all(|s| s.axis(a).is_some())).collect();
                     match (&of[..], whole) {
@@ -135,7 +135,7 @@ impl OpDef {
         Some(summed)
     }
 
-    /// Those that `*` stands for. Gives the ones that are summed away.
+    /// Checks the axes that `*` stands for. Gives the ones that are summed away.
     fn other_axes<'s>(&self, c: &Op, inputs: &'s [State], t: &mut InferredResult) -> Vec<&'s Axis> {
         let rule = self.broken.0;
         let mut summed = vec![];

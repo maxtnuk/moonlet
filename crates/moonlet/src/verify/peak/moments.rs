@@ -31,7 +31,7 @@ pub(super) struct Moment {
     pub(super) bytes: u128,
     /// What is done then, as a step of the walk: what the device computes, if it does.
     pub(super) step: usize,
-    /// As places in the list of spans.
+    /// The values that are there, as places in the list of spans.
     pub(super) there: Vec<usize>,
 }
 
@@ -184,14 +184,14 @@ impl<'a> Queues<'a> {
                         kept + t.keeps - gone
                     });
                 }
-                // the same one, in whatever order the states come
+                // of equal ones the smallest state, because a `HashMap` gives them in any order
                 if (bytes, Reverse(state)) > (best, Reverse(at)) {
                     (best, at) = (bytes, state);
                 }
             }
             now = next;
         }
-        // queue 0 comes first
+        // what the device computes is in queue 0, so if it computes, that line is the first
         let running: Vec<usize> = self.running(at).collect();
         let there = (0..self.overlap.needs.len()).filter(|v| self.is_there(*v, at, &running)).collect();
         Some(Moment { bytes: best, step: self.turns[*running.first()?].step, there })

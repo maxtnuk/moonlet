@@ -1,5 +1,5 @@
 //! The sample corpus: `corpus/valid` holds programs without mistakes. `mistakes` changes them, one mistake each.
-#![allow(dead_code)] // each test file uses a part of this
+#![allow(dead_code)] // every test file is a crate of its own, and uses only a part of this
 
 pub mod twins;
 

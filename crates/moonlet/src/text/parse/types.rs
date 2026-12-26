@@ -26,7 +26,7 @@ pub(super) fn no_value<'a>(start: &'static str, end: &'static str) -> impl Parse
     }
 }
 
-/// For padding.
+/// The `k` of `▹×k`: an axis is padded to a multiple of it.
 pub(super) fn positive(i: &mut &str) -> Res<usize> {
     let at = *i;
     match num(i)? {

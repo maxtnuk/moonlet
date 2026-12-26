@@ -1,7 +1,7 @@
 //! System IR: topology and program in one file (grammar in `SPEC.md` 1.2). Files with several programs are in [`crate::sections`].
 //!
 //! Reading is strict: one space or one line out of canonical form is an error, so text that parses prints back byte for byte.
-//! Only a [`Decimal`](crate::Decimal) can be written in several ways.
+//! Only a [`Decimal`](crate::Decimal) and the order of a sum (SPEC 3.4) can be written in several ways.
 //! Binaries without instructions are not written; the topology says which exist ([`crate::topology::Graph::binaries`]).
 
 use super::lines::Lines;
@@ -99,14 +99,14 @@ impl Program {
         Lines::in_block(leaf.as_str(), &self.instrs)
     }
 
-    /// Also those inside of others, which come directly after the one that they are in.
+    /// All instructions, also those inside of a loop, which come directly after the loop.
     pub fn every(&self) -> Vec<&Placed> {
         let mut all = vec![];
         self.instrs.iter().for_each(|p| p.collect(&mut all));
         all
     }
 
-    /// In lines of text.
+    /// How many lines of text the instructions take.
     pub(crate) fn height(&self) -> usize {
         self.instrs.iter().map(|p| p.instr.height()).sum()
     }
@@ -125,17 +125,17 @@ impl fmt::Display for Placed {
 }
 
 impl Placed {
-    /// For the lines of the same program.
+    /// The name by which lines of the same program refer to this one.
     pub fn at(&self) -> InstrRef {
         self.at_in(None)
     }
 
-    /// In a file with named programs, of which `section` is its own.
+    /// The name by which lines of any program refer to this one. `section` is the program that it is in.
     pub fn at_in(&self, section: Option<&Name>) -> InstrRef {
         InstrRef { section: section.cloned(), binary: self.binary.clone(), id: self.instr.id.clone() }
     }
 
-    /// The lines inside of it stand on lines of their own, two spaces further in than this one, which is at `depth`.
+    /// The body of a loop is written on lines of its own, two spaces further in than the loop, which is at `depth`.
     pub(super) fn write(&self, f: &mut fmt::Formatter, depth: usize) -> fmt::Result {
         write!(f, "{}:{}", self.binary, self.instr)?;
         let start = |f: &mut fmt::Formatter| write!(f, "\n{:1$}", "", 2 * depth + 2);
@@ -160,7 +160,7 @@ impl Placed {
         self
     }
 
-    /// Itself, and all inside of it, which come directly after the one that they are in.
+    /// This instruction and, if it is a loop, all that are inside of it.
     pub fn every(&self) -> Vec<&Placed> {
         let mut all = vec![];
         self.collect(&mut all);

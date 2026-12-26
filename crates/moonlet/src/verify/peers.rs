@@ -23,8 +23,9 @@ impl Peers {
 }
 
 impl Levels {
-    /// The groups that do this at the same time. Only those with a value to send: on `@node:1`, no chips of node 0. For a stage, all sets
-    /// of the first place, then all of the second one. None for a line without communication, and for a `move`, whose sender is in another program.
+    /// The groups of devices that communicate in this line at the same time. Only those with a value to send: for `@node:1`, no chips of node 0. For
+    /// a stage, first all its sets in the first group of the level, then all in the second one. None for a line without communication, and for a
+    /// `move`, whose sender is in another program.
     ///
     /// The line can break rules. `inputs` are the types of the values read.
     pub fn peers(&self, op: &Op, inputs: &[&Type], out: &Type) -> Result<Vec<Peers>, PeersError> {
@@ -46,7 +47,7 @@ impl Levels {
         Ok(all)
     }
 
-    /// [`Levels::place`], of a digit that some device has.
+    /// [`Levels::place`], or an error if no device has this digit.
     fn known(&self, d: &Digit) -> Result<(usize, usize), PeersError> {
         self.place(d).filter(|(step, count)| step * count > 0).ok_or_else(|| PeersError::NoDigit { digit: d.clone() })
     }
