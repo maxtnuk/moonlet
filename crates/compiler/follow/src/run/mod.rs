@@ -266,7 +266,7 @@ impl<'a> Run<'a> {
             return;
         }
         let kind = match seen.shown {
-            _ if known => Kind::Cause { why: e.why.clone(), early: e.early, shown: seen.shown },
+            _ if known => Kind::Cause { why: e.why.clone(), early: e.early, shown: seen.shown, turned: e.turned },
             _ if e.early => Kind::Part,
             _ => Kind::Other,
         };

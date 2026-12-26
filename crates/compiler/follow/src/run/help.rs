@@ -6,7 +6,7 @@ use crate::compute::Proof;
 use crate::replay::Open;
 use crate::run::Run;
 use crate::run::end::NAMED;
-use crate::run::found::{Found, Kind};
+use crate::run::found::{Found, Kind, wrong_order};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What the plan calls the inputs of a run, as far as that has to be said.
@@ -90,6 +90,9 @@ impl Run<'_> {
         if let Some(k) = cause.filter(|_| only_cells) {
             self.found[..=k].rotate_right(1);
         }
+        if let Some(k) = wrong_order(&self.found, least) {
+            self.found[..=k].rotate_right(1);
+        }
     }
 
     /// How to repair what this says.
@@ -139,6 +142,16 @@ mod tests {
         let mut names = Names::default();
         ["up", "down"].iter().for_each(|n| names.ask(n, format!("{n}[a, b]"), true, ""));
         assert_eq!(names.help(), r#"give Log names={"down": "down[a, b]", "up": "up[a, b]"}, with the names of your program on the left. Check that the axes of down, up are in this order"#);
+    }
+
+    #[test]
+    fn pieces_that_are_gathered_twice_and_then_turned() {
+        let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {h:4/chip} f32\n  nvswitch:ag1: all_gather x group=chip axis=h order=[0 1] → x.g : {h:4} f32 ^  after(chip:ld1)\n  return x.g\n";
+        let gather = |k: usize, id: usize| format!("begin {k} c10d::allgather_(output_tensors=[[%{id}:float32[2]&{id}, %{0}:float32[2]&{0}]], input_tensors=[%0]) group 0 [0,1] @ f.py:{1}\nwaited {k}\n", id + 1, k + 1);
+        let log = |r: usize| (format!("{r}"), format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[2]&0 at [{}]\n{}{}aten::cat(tensors=[%4, %3], dim=0) -> %5:float32[4]&5 @ f.py:3\nresult %5 @ f.py:4\nfinished\n", 2 * r, gather(0, 1), gather(1, 3)));
+        let said = crate::run::tests::told(system, &[log(0), log(1)]);
+        let (turned, more) = (said.find("the pieces of x are joined in the order [1, 0]"), said.find("all_gather of x once more than in the plan"));
+        assert!(turned.is_some() && turned < more, "{said}");
     }
 
     fn found(all: &[(&str, &str, usize)]) -> Vec<Finding> {
