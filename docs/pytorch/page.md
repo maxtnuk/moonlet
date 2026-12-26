@@ -69,7 +69,7 @@ Collectives and what stands out are never folded.
 - A piece can also lose its place in the whole, such as in `tril` of some rows, or in `silu` of a part of a sum. What is computed from it has a `?` too, and the page names the line where that happened.
 - A `?` can be the only sign of a mistake. If every rank adds the bias before the `all_reduce`, or if the `all_reduce` before a norm is missing, nothing stands out, and the values after it have a `?`.
 - Operations at the same line of the program are drawn as one line. If the ranks have cells of different values there, each value stands by itself.
-- One page is for one run, with at most 10000 lines.
+- One page is for one run, with at most 25000 lines.
 - What is computed outside of every module, such as a backward pass, is not folded.
 - Texts of errors are shown without the folders of the files in them. Other text, such as names, is shown as the logs have it.
 - A folder with `rank0.log` and with a model or a plan is refused: put the logs into a folder of their own.
