@@ -88,7 +88,12 @@ impl Names {
     }
 
     /// What the caller can do better is a `ValueError`. After a `RuntimeError`, the devices are gone.
-    pub(crate) fn error(&self, e: Error) -> PyErr {
+    pub(crate) fn error(&self, e: Error, given: &BTreeMap<String, Given>) -> PyErr {
+        if let Error::Steps(StepsError::Value { input, error }) = &e
+            && let Some(text) = given.get(input).and_then(|x| rounded(&self.in_model(input), x.0, error))
+        {
+            return PyValueError::new_err(text);
+        }
         let e = if let Error::Steps(e) = e { Error::Steps(self.of_model(e)) } else { e };
         if gone(&e) { error(e) } else { PyValueError::new_err(format!("{e}{}", self.help(&e))) }
     }
@@ -97,7 +102,6 @@ impl Names {
         let Error::Steps(e) = e else { return String::new() };
         match e {
             StepsError::NoInput { name, inputs } => self.meant(name, inputs).map(|h| format!("\n  help: {h}")).unwrap_or_default(),
-            StepsError::Value { input, error } => rounded(input, error).map(|h| format!("\n  help: {h}")).unwrap_or_default(),
             _ => turned(e),
         }
     }
@@ -140,16 +144,27 @@ fn error(e: Error) -> PyErr {
     if gone(&e) { PyRuntimeError::new_err(e.to_string()) } else { PyValueError::new_err(e.to_string()) }
 }
 
-/// Not for a number that is too large, which would become infinite.
-fn rounded(input: &str, e: &CodecError) -> Option<String> {
-    let CodecError::Cell { number, dtype, .. } = e else { return None };
+/// Says the type of the array, since `f32 cannot hold 0.1` sounds like a number that is too large. For one that is, this is `None`: rounded, it
+/// would become infinite.
+fn rounded(input: &str, format: char, e: &CodecError) -> Option<String> {
+    let CodecError::Cell { cell, number, dtype } = e else { return None };
+    let given = match format {
+        'd' => "float64",
+        'f' => "float32",
+        'e' => "float16",
+        'i' => "int32",
+        _ => "int64",
+    };
     let (numpy, largest) = match dtype.as_str() {
         "f32" => ("float32", f64::from(f32::MAX)),
         "f16" => ("float16", 65504.0),
         _ => return None,
     };
     let name = input.rsplit('.').next()?;
-    number.parse::<f64>().is_ok_and(|n| n.abs() <= largest).then(|| format!("numbers are float64 in Python and NumPy if nothing else is said, and none is rounded here. To round them, give np.asarray({name}, \"{numpy}\")"))
+    number.parse::<f64>().is_ok_and(|n| n.abs() <= largest).then(|| {
+        let float = if format == 'd' { ", and numbers are float64 in Python and NumPy if nothing else is said" } else { "" };
+        format!("{input} is {given}, and {numpy} in the plan. The cell {cell:?} is {number}, which would be rounded\n  help: give np.asarray({name}, \"{numpy}\"), which rounds it. Nothing is rounded here by itself{float}")
+    })
 }
 
 /// Only if it says for certain what was given: the numbers can as well be others, which only happen to have the shape that fits when it is turned.
@@ -209,9 +224,10 @@ pub struct Running {
 }
 
 impl Running {
-    fn with<T: Send>(&self, py: Python, f: impl FnOnce(&mut moonlet_device::Running<'static>) -> Result<T, Error> + Send) -> PyResult<T> {
+    /// `given` is what the caller gave for this.
+    fn with<T: Send>(&self, py: Python, given: &BTreeMap<String, Given>, f: impl FnOnce(&mut moonlet_device::Running<'static>) -> Result<T, Error> + Send) -> PyResult<T> {
         let work = || self.all.lock().unwrap_or_else(PoisonError::into_inner).as_mut().map(f);
-        waiting(py, work, || self.stopper.stop())?.ok_or_else(|| PyRuntimeError::new_err("the devices have ended, because close was called"))?.map_err(|e| self.names.error(e))
+        waiting(py, work, || self.stopper.stop())?.ok_or_else(|| PyRuntimeError::new_err("the devices have ended, because close was called"))?.map_err(|e| self.names.error(e, given))
     }
 }
 
@@ -238,7 +254,7 @@ impl Running {
             };
             parts.start(folder, &Cpu, how, tensors(&first)?, carry, limit)
         };
-        let all = waiting(py, start, || ())?.map_err(|e| names.error(e))?;
+        let all = waiting(py, start, || ())?.map_err(|e| names.error(e, &first))?;
         Ok(Running {
             stopper: all.stopper().map_err(error)?,
             inputs: { let mut inputs: Vec<String> = all.inputs().keys().map(|i| names.in_model(i)).collect(); inputs.sort(); inputs },
@@ -251,7 +267,7 @@ impl Running {
 
     fn run<'py>(&self, py: Python<'py>, inputs: Vec<(String, Given)>) -> PyResult<Vec<Back<'py>>> {
         let inputs = self.names.given(inputs)?;
-        let done = self.with(py, |all| {
+        let done = self.with(py, &inputs, |all| {
             let results = all.run(&tensors(&inputs)?)?;
             all.returns().zip(&results).map(|(v, x)| back(&v.ty, x)).collect::<Result<Vec<_>, _>>()
         })?;
@@ -260,7 +276,7 @@ impl Running {
 
     fn read<'py>(&self, py: Python<'py>, input: &str) -> PyResult<Back<'py>> {
         let input = self.names.in_plan(input);
-        let (format, shape, bytes) = self.with(py, |all| {
+        let (format, shape, bytes) = self.with(py, &BTreeMap::new(), |all| {
             let x = all.read(&input)?;
             back(&all.inputs()[&input], &x)
         })?;

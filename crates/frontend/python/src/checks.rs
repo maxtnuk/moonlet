@@ -86,7 +86,7 @@ pub(crate) fn follow(py: Python, plan: &str, folder: PathBuf, inputs: Option<Who
         Some(Whole::Tensors(all)) => (None, Some(names.given(all)?)),
     };
     let system = work(py, || sound(plan))??;
-    let given = given.map(|all| tensors(&all)).transpose().map_err(|e| names.error(e))?;
+    let given = given.map(|all| tensors(&all).map_err(|e| names.error(e, &all))).transpose()?;
     let whole = at.as_deref().map(folder::Given::Folder).or(given.as_ref().map(folder::Given::Tensors));
     let said = work(py, || compare(&system, &folder, whole, "inputs="))?.map_err(of_logs)?;
     let (kind, first) = (said.kind.name(), said.first());

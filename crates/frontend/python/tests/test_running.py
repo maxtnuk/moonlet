@@ -336,7 +336,11 @@ def test_a_weight_of_a_layer(dot):
             "there is no input k. The inputs are p.k, x\n  help: k is called p.k here, since it is in a group of weights: write p_k=…",
         ),
         ({"p.k": [2, 3, 4]}, ValueError, "p.k has the shape [3], and the plan needs [2], which is {h}"),
-        ({"p.k": [0.1, 3]}, ValueError, "p.k: the cell [0] is 0.1, which f32 cannot hold\n  help: numbers are float64 in Python and NumPy"),
+        (
+            {"p.k": [0.1, 3]},
+            ValueError,
+            'p.k is float64, and float32 in the plan. The cell [0] is 0.1, which would be rounded\n  help: give np.asarray(k, "float32"), which rounds it. ',
+        ),
         ({"p.k": [2, 3], "p_k": [2, 3]}, TypeError, "given twice: p.k and p_k are the same input"),
     ],
 )
@@ -379,7 +383,16 @@ def test_after_a_wrong_input_the_devices_go_on():
             ({}, ValueError, "these inputs are missing: slot, x"),
             ({"x": X[:1], "slot": [0], "w": W}, ValueError, "w was given at the start, and stays on the devices"),
             ({"x": X[:1], "slot": [0.5]}, ValueError, "slot: .*which i32 cannot hold$"),
-            ({"x": [[0.1] * 3], "slot": [0]}, ValueError, r"x: .*0.1.*\n  help: .* give np.asarray\(x, \"float32\"\)$"),
+            (
+                {"x": [[0.1] * 3], "slot": [0]},
+                ValueError,
+                r"^x is float64, and float32 in the plan. The cell \[0, 0\] is 0.1, which would be rounded\n  help: give np.asarray\(x, \"float32\"\).*float64 in Python",
+            ),
+            (
+                {"x": memoryview(array("q", [1, 2, 2**24 + 1])).cast("B").cast("q", (1, 3)), "slot": [0]},
+                ValueError,
+                r"^x is int64, and float32 in the plan. The cell \[0, 2\] is 16777217.0, which would be rounded\n.*by itself$",
+            ),
             ({"x": [[1e39] * 3], "slot": [0]}, ValueError, "x: .*1e39, which f32 cannot hold$"),
             ({"x": [[1, 2], [3]], "slot": [0]}, ValueError, "x: lists that stand side by side"),
             ({"x": X[:1], "slot": [2**53 + 1]}, ValueError, "slot: 9007199254740993 is too large"),
