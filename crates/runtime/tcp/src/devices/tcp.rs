@@ -9,10 +9,10 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-/// For the others to take the message of a device that stops.
+/// How long the others have to take the message of a device that stops.
 pub(super) const GOODBYE: Duration = Duration::from_secs(1);
 
-/// To all other devices. Made by [`Host::meet`](crate::Host::meet) and [`Tcp::join`].
+/// The connections of one device to all others. Made by [`Host::meet`](crate::Host::meet) and [`Tcp::join`].
 pub struct Tcp {
     pub(super) device: usize,
     pub(super) peers: BTreeMap<usize, Stream>,
@@ -31,7 +31,7 @@ impl Tcp {
         self.peers.get(&device).ok_or(TcpError::NotConnected { device })
     }
 
-    /// To one device after the other.
+    /// Sends `x` to one device after the other.
     fn give(&mut self, to: &[usize], id: &InstrRef, x: &Tensor, format: &Format) -> Result<(), TcpError> {
         if to.is_empty() {
             return Ok(());
@@ -67,7 +67,7 @@ impl Tcp {
         Ok(format.decode(&body, shape)?)
     }
 
-    /// If this went wrong with the connection to `device`.
+    /// The error if this went wrong with the connection to `device`.
     fn why(&self, f: Fault, device: usize) -> TcpError {
         match &self.above {
             Some(above) if f == Fault::Closed => above.closed(device),
@@ -75,7 +75,7 @@ impl Tcp {
         }
     }
 
-    /// If the device has stopped, that is an error with its reason.
+    /// The head of the next message. If the device has stopped, that is an error with its reason.
     pub(super) fn next(&mut self, from: usize, deadline: Option<Instant>) -> Result<Head, TcpError> {
         let stream = self.peer(from)?;
         let h = stream.head(deadline).map_err(|f| self.why(f, from))?;

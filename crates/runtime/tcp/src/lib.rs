@@ -18,9 +18,9 @@
 //!
 //! # Collectives
 //! They are those that [`Transport`](moonlet_runtime::Transport) makes of `send` and `recv`: the first device of the group receives the values of the others, one
-//! after the other, and sends the result to all of them.
-//! - **Order of summation:** `((x₀ + x₁) + x₂) + …`, in the order of the device numbers in the group. The sum is computed once,
-//!   so all devices have the same bits.
+//! after the other, and sends the result to all of them. Only in `all_to_all`, every pair exchanges its pieces directly.
+//! - **Order of summation:** `((x₀ + x₁) + x₂) + …`, in the order of the group, if the line has `order=any`, and otherwise as its `order=` says.
+//!   The sum is computed once, so all devices have the same bits.
 //! - This is simple and not fast: the first device handles the data of the whole group.
 //!
 //! # Values
@@ -29,8 +29,8 @@
 //!
 //! # Why it does not deadlock
 //! A device may have to wait until its message is taken, because a large one does not fit into the buffers of the socket.
-//! Within a collective, the first device reads everything before it writes, and the others write before they read. Between
-//! instructions, all devices keep one common order, so the argument of `moonlet_split` holds. No thread is needed.
+//! Within a collective, the first device reads everything before it writes, and the others write before they read. In `all_to_all`, all devices go
+//! through the pairs in one order. Between instructions, all devices keep one common order, so the argument of `moonlet_split` holds. No thread is needed.
 //!
 //! For lines that overlap, two devices have one more connection for every binary over which both communicate
 //! ([`Transport::lanes`](moonlet_runtime::Transport::lanes)), and over each of them the same holds. The first connections then only carry the reason of a device that stops.

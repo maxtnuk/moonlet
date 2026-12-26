@@ -52,7 +52,7 @@ impl Around<'_> {
     }
 }
 
-/// All `false` if they are parts of a sum.
+/// For each axis, whether the pieces of the rounds are joined along it. All `false` if they are parts of a sum.
 fn joined(ty: &Type, name: &Name) -> Vec<bool> {
     ty.axes.iter().map(|a| a.split.contains(&Digit { level: name.clone(), part: None })).collect()
 }

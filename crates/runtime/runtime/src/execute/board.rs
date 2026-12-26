@@ -67,7 +67,7 @@ impl<'b, K: Copy + Eq + Hash> Board<'b, K> {
         }
     }
 
-    /// When all queues are done.
+    /// The values that are asked for at the end. To be called when all queues are done.
     pub fn kept(self) -> Result<HashMap<K, Tensor>, Error> {
         let now = self.now.into_inner().unwrap_or_else(PoisonError::into_inner);
         now.failed.map_or(Ok(now.values), Err)
@@ -87,7 +87,7 @@ impl<'b, K: Copy + Eq + Hash> Board<'b, K> {
             // cells are shared and are copied first (`Tensor::data_mut`). A store without such a check would have to count the lines that have ended.
             let left = now.readers.get_mut(v).map_or(0, |n| { *n -= 1; *n });
             let x = if left == 0 { last.insert(*name); now.values.remove(v) } else { now.values.get(v).cloned() };
-            // the line says what is missing
+            // if a value is missing, the line itself fails and names it
             inputs.extend(x.map(|x| (*name, x)));
         }
         Some((inputs, last))

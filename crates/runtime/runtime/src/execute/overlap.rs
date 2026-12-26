@@ -82,7 +82,7 @@ impl<'a> Ready<'a> {
         let halt = || lanes.halt();
         let board = Board::new(needs.collect(), [], &self.program.returns, &halt);
         let watch = Mutex::new(watch);
-        // it is not in the middle of anything that others see
+        // a panic with this lock can leave only `watch` itself half done, and nothing here looks into that
         let watch = || watch.lock().unwrap_or_else(PoisonError::into_inner);
         let begins = |k: usize| watch().before(k);
         let ended = |k: usize, made: Result<Vec<Tensor>, Reason>| {

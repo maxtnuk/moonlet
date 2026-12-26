@@ -7,7 +7,7 @@ use crate::TcpError;
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
-/// For somebody who connects to show the key.
+/// How long somebody who connects has to show the key.
 const PATIENCE: Duration = Duration::from_millis(500);
 
 /// Where a program waits for the devices that it has started.
@@ -30,8 +30,8 @@ impl Caller {
         self.key
     }
 
-    /// Returns them in the order of their numbers. Whoever does not have the key is sent away. `check` is asked all the time, and its error
-    /// ends the waiting: a device can have ended before it came here.
+    /// Waits for so many devices, and returns the connections in the order of their numbers. Whoever does not have the key is sent away. `check` is
+    /// asked all the time, and its error ends the waiting: a device can have ended before it came here.
     pub fn wait<E: From<TcpError>>(&self, devices: usize, limit: Duration, mut check: impl FnMut() -> Result<(), E>) -> Result<Vec<Talk>, E> {
         let deadline = Instant::now() + limit;
         let mut all: Vec<Option<Talk>> = (0..devices).map(|_| None).collect();
@@ -54,7 +54,7 @@ impl Caller {
         Ok(all.into_iter().flatten().collect())
     }
 
-    /// `None` without the key.
+    /// The number that somebody says who connects. `None` without the key.
     fn guest(&self, stream: Stream) -> Option<(Stream, usize)> {
         let patience = Some(Instant::now() + PATIENCE);
         let h = stream.head(patience).ok()?;

@@ -126,7 +126,7 @@ fn machine(devices: usize) -> Result<Machine, MachineError> {
 /// The types of the results, if every digit has `devices` numbers. The inner error says which condition of the rules is broken.
 fn results(op: &Op, inputs: &[(Type, Tensor)], devices: usize, backend: &dyn Device) -> Result<Result<Vec<Type>, String>, RuleError> {
     let t = op.infer_result(&inputs.iter().map(|i| &i.0).collect::<Vec<_>>());
-    // what a backend computes a sum in
+    // the element type of a sum if the rules leave it open: a backend on the host adds in `f64`, a device in the type of its input
     let sums = || inputs.first().filter(|_| backend.backend().is_none()).map_or_else(dtype::f64, |i| i.0.elem.clone());
     if let Some(b) = t.broken.into_iter().next() {
         return Ok(Err(b.detail));
@@ -172,7 +172,7 @@ fn compute(op: &Op, inputs: &[(Type, Tensor)], outs: &[Type], machine: &Machine,
         if x.shape() != shape {
             return Err(Error::ResultShape { found: x.shape().to_vec(), expected: shape, ty: ty.clone().into() }.into());
         }
-        // what is left if the cells that are not padding are taken away
+        // only the padding: all other cells become 0
         let mut rest = x.clone();
         rest.put(&vec![0; shape.len()], &Tensor::full(c.actual(ty)?.iter().map(|r| r.len()).collect(), 0.0));
         if let Some((cell, v)) = rest.data().iter().enumerate().find(|(_, v)| **v != 0.0) {
@@ -236,7 +236,7 @@ fn extended(x: &Tensor, ty: &Type) -> Result<Tensor, PlaceError> {
 /// How far apart numbers can be if only the order of a sum differs.
 const SAME: f64 = 1e-9;
 
-/// The same part of the digits of an element type as [`SAME`] is of those of `f64`.
+/// How far apart numbers of a type can be. As many of its digits must agree, in proportion, as [`SAME`] asks of `f64`: 9 of 16, so 4 of 7 for `f32`.
 fn allowed(ty: &Type) -> f64 {
     match ty.elem.dtype.precision() {
         Precision::Digits(n) => SAME.powf(f64::from(n.min(53)) / 53.0),
@@ -244,7 +244,7 @@ fn allowed(ty: &Type) -> f64 {
     }
 }
 
-/// Which cell, and what `x` and `want` have there.
+/// The first cell where the two are not near to each other, and what `x` and `want` have there.
 fn different(x: &Tensor, want: &Tensor, allowed: f64) -> Option<(usize, f64, f64)> {
     let near = |a: f64, b: f64| {
         let size = a.abs().max(b.abs()).max(1.0);

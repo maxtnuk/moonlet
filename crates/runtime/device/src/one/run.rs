@@ -13,7 +13,7 @@ use std::time::Duration;
 /// If this variable is set, a device ends when its standard input ends. `moonlet run` sets it for the devices it starts, so
 /// that none outlives it, however it ends.
 pub(crate) const STOP_ON_EOF: &str = "MOONLET_STOP_ON_EOF";
-/// Of device 0, before the address.
+/// What device 0 prints in front of its address.
 pub(crate) const LISTENS: &str = "device 0 listens at ";
 
 /// Where values are, and how long to wait for the devices to meet.
@@ -33,7 +33,7 @@ impl Folders {
         }
     }
 
-    /// Of a value that is returned.
+    /// The file with the piece that a device has of a returned value.
     pub fn piece(&self, value: impl Display, device: usize) -> PathBuf {
         self.results.join(format!("{value}.device{device}.npy"))
     }
@@ -44,16 +44,16 @@ impl Folders {
 }
 
 pub enum Others {
-    /// From the devices that meet at this address.
+    /// The values of the others come from the devices themselves, which meet at this address.
     Join(SocketAddr),
-    /// From a folder that `--record` wrote.
+    /// The values of the others come from a folder that `--record` wrote.
     Replay(PathBuf),
 }
 
 /// Which device of which system.
 pub struct Part<'a> {
     pub source: Fingerprint,
-    /// Of the system.
+    /// How many devices the system has.
     pub devices: usize,
     pub device: usize,
     /// In the order in which the program gives them, each with its name and how it is stored.
@@ -99,7 +99,7 @@ impl Part<'_> {
         Ok(results)
     }
 
-    /// Each piece to its file.
+    /// Writes each piece to its file.
     fn write(&self, results: &[Tensor], files: &[PathBuf], folders: &Folders) -> Result<(), Error> {
         let device = self.device;
         if results.is_empty() {
@@ -115,7 +115,7 @@ impl Part<'_> {
     }
 }
 
-/// Ends this process when the standard input ends. The only thread of a device.
+/// Ends this process when the standard input ends. That needs a thread of its own, because reading waits.
 pub(crate) fn stop_on_eof(device: usize) {
     std::thread::spawn(move || {
         while std::io::stdin().read(&mut [0; 64]).is_ok_and(|n| n > 0) {}

@@ -57,7 +57,7 @@ impl<'a> Stored<'a> {
         Ok(View { buffer, ..y })
     }
 
-    /// The place of a result: a new one, if it is not to be written to a certain one.
+    /// The place of a result: the one that [`Held::aim`] has set, or a new one.
     pub(super) fn place(&mut self, v: &Value, machine: &Machine) -> Result<View, Reason> {
         match self.aimed.remove(&v.name) {
             Some(y) => Ok(y),
@@ -104,7 +104,7 @@ impl<'a> Stored<'a> {
         Ok(())
     }
 
-    /// The place of an operand, if the first result can be written there. `y` is all of that, in a new place.
+    /// The place of an operand, if the first result can be written there. `y` is the whole result as it would be in a new place.
     fn over(&self, c: &Compute, held: &[View], y: &View, done: impl Fn(&ValueName) -> bool) -> Result<Option<View>, Reason> {
         let inputs = held.iter().enumerate().map(|(k, x)| c.operand(k, x)).collect::<Result<Vec<_>, _>>()?;
         for k in self.store.reusable_inputs(c) {
@@ -152,7 +152,7 @@ impl<'a> Stored<'a> {
         Ok(())
     }
 
-    /// The cells of `x` will be neighbours there.
+    /// A new place for a copy of `x` in which the cells are neighbours.
     fn near(&mut self, x: &View, ty: &Type) -> Result<View, Reason> {
         let buffer = self.store.allocate(x.cells(), ty)?;
         Ok(View::whole(buffer, x.axes.iter().map(|a| (a.name.clone(), a.size))))
@@ -265,7 +265,7 @@ mod tests {
         }
     }
 
-    /// The same with [`Store::clear`].
+    /// `Memory` with a [`Store::clear`] of its own.
     struct Clearing<'a>(Memory<'a>);
 
     impl Store for Clearing<'_> {
@@ -619,7 +619,7 @@ mod tests {
         run("i:1", "u").0.trim_end_matches(|c: char| c.is_ascii_digit() || ", fre#".contains(c)).to_string() + "…"
     }
 
-    /// Has no memory of its own.
+    /// Has no memory of its own. The field says whether it imitates the memories of the topology.
     struct Host(bool);
 
     impl Backend for Host {
@@ -637,7 +637,7 @@ mod tests {
         }
     }
 
-    /// Also if only a reference to it is there.
+    /// Two lines have a value in `l1`. The backend is given behind a reference, which must not hide its answer.
     #[test_case(true => 0; "imitated")]
     #[test_case(false => 2; "refused")]
     fn a_backend_without_memory_of_its_own(imitates: bool) -> usize {

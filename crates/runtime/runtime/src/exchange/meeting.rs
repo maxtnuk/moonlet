@@ -36,7 +36,7 @@ pub struct Meeting<'a> {
     /// The type of the result, or of the first one.
     pub out: &'a Type,
     program: &'a DeviceProgram,
-    /// That of the program, or during a round of a loop.
+    /// The machine of the program, or inside of a loop that of the round.
     machine: &'a Machine,
 }
 
@@ -129,7 +129,7 @@ mod tests {
         }
     }
 
-    /// The program is refused before it starts, unless the line promises nothing.
+    /// A program with an exchange that promises no order is refused before it starts, unless the line promises none either.
     #[test_case(false, "[1 2 0]" => ""; "the standard one keeps every order")]
     #[test_case(true, "any" => ""; "nothing is promised")]
     #[test_case(true, "[0 1 2]" => "nvswitch:ar1: all_reduce: the exchange that this backend has for it does not promise to add in the order [0 1 2]; write order=any if the last digits do not matter, or say in Exchange::supports that it does"; "from left to right")]

@@ -29,7 +29,7 @@ pub enum Error {
     /// An instruction failed during a run. The reason is what the backend or the transport gave, or an error of this crate.
     #[error("{line}: {reason}")]
     Line { line: InstrRef, reason: Reason },
-    /// Of [`Ready::lanes`](crate::Ready::lanes).
+    /// [`Ready::lanes`](crate::Ready::lanes) got this from the transport.
     #[error("this device cannot compute while it communicates: {0}")]
     Lanes(Reason),
     #[error("the transport does not say how lines can communicate at the same time (Transport::lanes)")]
@@ -39,7 +39,7 @@ pub enum Error {
     /// The values have no room, because they stay longer if the device computes while it communicates.
     #[error("to compute while it communicates, this device needs {} of {memory} at {line}, and it has {}: {}. Run the lines one after the other", bytes(*.needs), bytes(*.has), first(.values))]
     OverlapRoom { memory: Name, line: Box<InstrRef>, needs: u64, has: u64, values: Vec<String> },
-    /// It is not known whether the values have room then.
+    /// It is not known whether the values have room if the device computes while it communicates.
     #[error(transparent)]
     OverlapCount(#[from] FilledError),
     #[error("the backend '{backend}' has memory of its own, and only values in the memory of the host can be used while others are sent. Run the lines one after the other")]
@@ -73,7 +73,7 @@ pub enum Error {
     Sizes(#[from] SizesError),
     #[error(transparent)]
     Carry(#[from] Box<CarryError>),
-    /// Of [`Steps`](crate::Steps).
+    /// [`Steps`](crate::Steps) cannot go on after a run that failed.
     #[error("a run before this one failed, and the values that it should have kept are lost")]
     Lost,
     #[error("the runtime has no such communication; a device program can add it (moonlet_runtime::Kernels::add_exchange)")]
@@ -123,7 +123,7 @@ pub enum Error {
     #[error("{found} results instead of one")]
     NotOne { found: usize },
 
-    /// Of a [`Backend`](crate::Backend) as a [`Device`](crate::Device).
+    /// [`Device::open`](crate::Device::open) was called on a [`Backend`](crate::Backend).
     #[error("the backend '{backend}' has no memory of its own")]
     HostOnly { backend: String },
     #[error("a condition on the range of the new axis is not implemented")]
@@ -177,7 +177,7 @@ pub enum CarryError {
     Bound { input: String, ty: Box<Type> },
 }
 
-/// If they differ only in that the input is divided: the result was gathered, although nobody asked for it.
+/// Help if the only difference is that the input is divided. Then the result was gathered, although nobody asked for it.
 fn keep_divided(result: &str, found: &Type, expected: &Type) -> String {
     // a gathered value has lost its padding, so the sizes can differ
     let same = found.axes.iter().map(|a| &a.name).eq(expected.axes.iter().map(|a| &a.name));
@@ -219,7 +219,7 @@ pub enum PlaceError {
     Machine(#[from] MachineError),
     #[error("an axis has no size: {ty}")]
     NoSize { ty: Box<Type> },
-    /// It has only an upper bound.
+    /// The axis has only an upper bound.
     #[error("the size of an axis is known only when the program starts: {ty}")]
     SizeAtStart { ty: Box<Type> },
     #[error("{cells} cells do not divide into {pieces} pieces")]
@@ -229,12 +229,12 @@ pub enum PlaceError {
 /// A number in a value that is not a row of the table it is read from.
 #[derive(Debug, Clone, PartialEq, Error)]
 pub enum RowError {
-    /// Also NaN and infinity.
+    /// NaN and infinity are no integers either.
     #[error("{cell} is {number}, which is not an integer")]
     NotInteger { cell: String, number: f64 },
     #[error("{cell} is {number}, but the table or cache whose entry it names has only the entries 0 to {}\n  help: make that axis larger, or give a number from 0 to {}", rows.saturating_sub(1), rows.saturating_sub(1))]
     Outside { cell: String, number: f64, rows: usize },
-    /// Which of the two would stay is not said, so it is an error.
+    /// Nothing says which of the two rows would stay, so it is an error.
     #[error("{cell} is {row}, as is one before it, but each row can be written only once")]
     Twice { cell: String, row: usize },
 }
@@ -330,7 +330,7 @@ pub enum AssembleError {
     Partial { ty: Box<Type> },
     #[error("device {device} has a piece of the shape {found:?}, which does not fit {ty}")]
     Shape { device: usize, found: Vec<usize>, ty: Box<Type> },
-    /// Two devices have different bits for the same block. `cell` counts within it.
+    /// Two devices have different bits for the same block. `cell` counts within the block.
     #[error("devices {} and {} should have the same copy, but cell {cell} is {:?} on one and {:?} on the other", .devices[0], .devices[1], .numbers[0], .numbers[1])]
     Copies { devices: [usize; 2], cell: usize, numbers: [f64; 2] },
     #[error("the pieces do not cover {ty}")]

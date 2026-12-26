@@ -10,7 +10,7 @@ use moonlet::{Instr, InstrRef, ValueName};
 use moonlet_split::{DeviceProgram, Machine, Step, Values};
 use std::collections::HashMap;
 
-/// The communication of one line, with all that it needs from the device that computes. So it does not have to be done where that one is.
+/// The communication of one line, with all that it needs from the device that computes. So another thread can do it.
 pub(super) struct Talk<'t> {
     id: InstrRef,
     instr: &'t Instr,
@@ -18,7 +18,7 @@ pub(super) struct Talk<'t> {
     receives: bool,
     group: Vec<usize>,
     device: usize,
-    /// That of the first result.
+    /// The format of the first result.
     format: Format<'t>,
     collective: Option<Collective<'t>>,
     program: &'t DeviceProgram,
@@ -28,7 +28,7 @@ pub(super) struct Talk<'t> {
 
 struct Collective<'t> {
     exchange: &'t dyn Exchange,
-    /// That of the first value read.
+    /// The format of the first value read.
     sent: Format<'t>,
     results: Vec<Format<'t>>,
 }
@@ -52,7 +52,7 @@ impl<'t> Talk<'t> {
         Ok(Talk { id, instr: i, step: line.step, receives, group, device: ready.device, format, collective, program: ready.program, machine: around.machine, values })
     }
 
-    /// Like [`Talk::run`], with all that it reads.
+    /// Like [`Talk::run`], if the values that the line reads are at hand already.
     pub fn over(&self, inputs: &HashMap<&ValueName, Tensor>, net: &mut dyn Transport) -> Result<Vec<Tensor>, Reason> {
         let mut get = |v: &ValueName| inputs.get(v).cloned().ok_or_else(|| Error::NotHere { value: v.clone() }.into());
         let made = self.run(&mut get, net)?;

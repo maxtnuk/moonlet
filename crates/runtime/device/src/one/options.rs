@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
-/// `moonlet run` and generated executables share these.
+/// The options that `moonlet run` and generated executables share.
 pub const DEVICE: [&str; 7] = ["--inputs", "--results", "--device", "--join", "--replay", "--record", "--timeout"];
 /// Where the program listens that starts a device and gives it its inputs. Only [`Parts::start`](crate::Parts::start) uses it, with a key that goes over the
 /// standard input.
@@ -51,7 +51,7 @@ fn fault(ended: Ended) -> Option<(u8, String)> {
 
 pub struct Options {
     pub folders: Folders,
-    /// And where it gets the values of the others from. `None` stands for all devices.
+    /// The number of the device, and where it gets the values of the others from. `None` stands for all devices.
     pub device: Option<(usize, Others)>,
 }
 

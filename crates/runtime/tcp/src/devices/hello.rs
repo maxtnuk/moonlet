@@ -11,14 +11,14 @@ use std::time::Instant;
 pub struct Hello {
     pub run: Run,
     pub device: usize,
-    /// For devices with a higher number.
+    /// Where the devices with a higher number connect to it.
     pub listens: SocketAddr,
-    /// As device 0 has told it. `None` if it speaks to device 0.
+    /// The number of this run, which device 0 has told it. `None` if it speaks to device 0.
     pub meeting: Option<u64>,
 }
 
 impl Hello {
-    /// Whoever does not speak this protocol, or says nothing, is ignored. `None` at the deadline.
+    /// Waits for the next device that connects. Whoever does not speak this protocol, or says nothing, is ignored. `None` at the deadline.
     pub fn next(host: &Host, deadline: Instant) -> Result<Option<(Stream, Hello)>, TcpError> {
         while let Some((stream, said)) = host.first(deadline, |h| h.kind == Kind::Hello)? {
             if let Some(hello) = Hello::parse(&said) {

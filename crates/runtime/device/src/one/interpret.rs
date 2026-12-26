@@ -32,7 +32,7 @@ impl Parts {
         started.run_sized(device, from, folders, backend, how)
     }
 
-    /// If all sizes are known.
+    /// [`Parts::run_with`] once all sizes are known.
     fn run_sized(
         &self,
         device: usize,
@@ -103,7 +103,7 @@ fn start(mut args: impl Iterator<Item = String>, backend: &dyn Device, known: &I
             p.run_all_and_print(&dir, &o.folders, backend, |_| Start::Myself(vec![]))
         }).map_err(|e| e.to_string()),
         Some((device, from)) => parts.and_then(|p| {
-            // whoever started this process does not know it; the first device of the kind says it for all of them
+            // whoever started this process does not know that its backend imitates memories; the first device of the kind says it for all of them
             let alike = |d: &&Planned| p.devices.get(device).is_some_and(|own| own.kind == d.kind);
             if imitates && p.devices.iter().position(|d| alike(&d)) == Some(device) {
                 Planned::say_imitated(p.devices.iter().filter(alike));

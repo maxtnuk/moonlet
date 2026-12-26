@@ -13,7 +13,7 @@ const HEAD: &str = "recording.txt";
 /// Communicates through another transport and stores what this device receives.
 pub struct Record<T> {
     inner: T,
-    /// Has the names of the files.
+    /// Only for the names of the files, so that they are the ones that are read later.
     received: Replay,
 }
 
@@ -111,7 +111,7 @@ impl Replay {
         Ok(replay)
     }
 
-    /// Of the next value: `nvswitch.ar1.npy`, then `nvswitch.ar1#2.npy`.
+    /// The file of the next value: `nvswitch.ar1.npy`, then `nvswitch.ar1#2.npy`.
     fn file(&mut self, call: &Call) -> PathBuf {
         self.count = if self.last.as_ref() == Some(call.id) { self.count + 1 } else { 1 };
         self.last = Some(call.id.clone());
@@ -155,7 +155,7 @@ impl Transport for Replay {
         Ok(self.next(call, shape)?)
     }
 
-    /// Every instruction has files of its own.
+    /// Every instruction has files of its own, so the lanes do not have to know of each other.
     fn lanes(&mut self, names: &[BinaryName]) -> Result<Lanes, Reason> {
         Ok(Lanes::new(names.iter().map(|n| (n.clone(), Box::new(self.clone()) as Lane)), || {}))
     }

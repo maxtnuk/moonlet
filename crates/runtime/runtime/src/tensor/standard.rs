@@ -25,7 +25,7 @@ pub(super) static STANDARD: LazyLock<Codecs> = LazyLock::new(|| {
     all
 });
 
-/// The largest number that is a whole number in `f64` and that no larger one is rounded to.
+/// 2⁵³ − 1. Above it an `f64` can stand for several whole numbers: 2⁵³ + 1 becomes 2⁵³.
 const EXACT: f64 = 9007199254740991.0;
 
 /// A whole number between two others. A fraction is not rounded: an index or a count with one is a mistake.
@@ -70,7 +70,7 @@ struct Each<const N: usize> {
     name: &'static str,
     numpy: NumPy,
     round: fn(f64) -> Option<f64>,
-    /// Of a number that is rounded.
+    /// The bytes of a number that is rounded already.
     bytes: fn(f64) -> [u8; N],
     number: fn([u8; N]) -> f64,
 }
@@ -126,7 +126,7 @@ fn numbers<'a, const N: usize>(bytes: &'a [u8], shape: &[usize], dtype: &str) ->
 
 /// A binary floating point format of 16 bits: a sign, an exponent, and a fraction of `digits` − 1 bits.
 struct Small {
-    /// With the leading one, which is not stored.
+    /// How many binary digits a number has, with the leading one, which is not stored.
     digits: i32,
     /// The exponent of the smallest normal number.
     least: i32,
@@ -184,7 +184,7 @@ fn exponent(x: f64) -> i32 {
     ((x.to_bits() >> 52) & 0x7ff) as i32 - 1023
 }
 
-/// 2ᵉ for the exponents of normal numbers.
+/// 2ᵉ, if that is a normal number.
 fn power(e: i32) -> f64 {
     f64::from_bits(((e + 1023) as u64) << 52)
 }
@@ -229,12 +229,12 @@ mod tests {
         }
     }
 
-    /// Just above the middle of two neighbours, but so little that `f32` does not see it.
+    /// The number is just above the middle of two neighbours, but by so little that `f32` does not see it.
     #[test]
     fn a_number_is_not_rounded_twice() {
         for (f, digits) in [("bf16", 8), ("f16", 11)] {
             let x = 1.0 + 2f64.powi(-digits) + 2f64.powi(-40);
-            // both ways to a stored number
+            // `round` gives a number and `encode` its bytes, and each of them has to round only once
             let round = |x| Format::standard(f).round(Tensor::full(vec![1], x)).unwrap().data()[0];
             let store = |x| Format::standard(f).codec.encode(&Tensor::full(vec![1], x), None).unwrap();
             let next = 1.0 + 2f64.powi(1 - digits);

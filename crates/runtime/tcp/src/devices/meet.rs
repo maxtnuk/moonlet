@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 /// What all devices of a run must agree on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Run {
-    /// That the programs were made from.
+    /// The fingerprint of the system that the programs were made from.
     pub source: Fingerprint,
     pub devices: usize,
 }
@@ -37,7 +37,7 @@ impl Run {
 }
 
 impl Host {
-    /// At most for `limit`.
+    /// Waits until all other devices have come, but at most for `limit`.
     pub fn meet(self, run: Run, limit: Duration) -> Result<Tcp, TcpError> {
         let mut net = Tcp::new(0);
         self.wait(&mut net, run, limit).inspect_err(|why| net.stop(&why.to_string()))?;

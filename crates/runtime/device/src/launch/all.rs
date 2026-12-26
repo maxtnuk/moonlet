@@ -112,7 +112,7 @@ impl Parts {
         self.assembled(&v.ty, returning, |device, shape| Ok(npy::read(&folders.piece(&v.name, device), shape, format)?))
     }
 
-    /// Of these devices, which all run the same program. `read` gives the piece of a device, which has this shape.
+    /// The whole value from the pieces of these devices, which all run the same program. `read` gives the piece of a device, which has this shape.
     pub(crate) fn assembled(&self, ty: &Type, devices: impl Iterator<Item = usize>, mut read: impl FnMut(usize, &[usize]) -> Result<Tensor, Error>) -> Result<Tensor, Error> {
         let mut first = None;
         let mut pieces = vec![];

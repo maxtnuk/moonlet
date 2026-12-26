@@ -6,9 +6,9 @@ use std::borrow::Cow;
 
 /// A way for devices to communicate. The methods are those of libraries such as NCCL or MPI, so that one can stand behind each of them.
 ///
-/// Only [`send`](Transport::send), [`recv`](Transport::recv) and [`stop`](Transport::stop) are needed. The others have an implementation that uses these
-/// two: the first device of the group receives the values of the others, one after the other, and sends each its result. That is simple
-/// and not fast, so a transport that knows a better way should override them. A transport that wraps another one should pass
+/// Only [`send`](Transport::send), [`recv`](Transport::recv) and [`stop`](Transport::stop) are needed. The others have an implementation that uses
+/// these two. For most of them, the first device of the group receives the values of the others, one after the other, and sends each its result.
+/// That is simple and not fast, so a transport that knows a better way should override them. A transport that wraps another one should pass
 /// all of them on, or it loses what the other one has.
 ///
 /// All devices of a group call the same instructions in the same order; [`moonlet_split`] makes the programs so. A method may
@@ -256,7 +256,7 @@ mod tests {
         InstrRef { section: None, binary: BinaryName::new("nvswitch").unwrap(), id: InstrId { name: Name::new("ar1").unwrap(), layer: None } }
     }
 
-    /// Has only what a transport must have. Whom it sent what, in order.
+    /// Has only what a transport must have. Keeps what was sent, in order: from which device to which, and the cells.
     #[derive(Default)]
     struct Plain(Vec<(Vec<usize>, Vec<f64>)>);
 
@@ -301,7 +301,7 @@ mod tests {
         assert_eq!((y.shape(), y.data()), (&[6, 1][..], &[0.1, 1.1, 2.0, 2.0, 5.0, 5.0][..]));
     }
 
-    /// Device 2 has 1, and the others 1e16, 1 and −1e16.
+    /// Gives device 2 what the others have: 1e16 of device 3, 1 of device 5 and −1e16 of device 8. Keeps whom it was asked for.
     struct Given(Vec<usize>);
 
     impl Transport for Given {

@@ -39,7 +39,7 @@ pub enum Error {
     /// The program failed, or what communicates for it.
     #[error(transparent)]
     Program(Reason),
-    /// Of generated code.
+    /// A line of generated code failed.
     #[error("{line}: {reason}")]
     Line { line: &'static str, reason: Reason },
     /// Before the program starts: something that the backend does not support, or wrong inputs.
@@ -67,7 +67,7 @@ pub enum Error {
     Files { dir: String, error: Box<moonlet_split::Error> },
     #[error(transparent)]
     Parse(#[from] ParseError),
-    /// It can be from an older `moonlet split` too, which gave the file another name.
+    /// The folder can also be from an older `moonlet split`, which gave the file another name.
     #[error("{dir}: there is no {DEVICES}, which says which program each device runs. An older moonlet split called it something else. Split the plan again: moonlet split {}", .system.display())]
     NoDevices { dir: String, system: PathBuf },
     #[error("{dir}: made by an older moonlet split: it has {found} instead of {SYSTEM}. Split it again: moonlet split {}", .old.display())]
@@ -83,11 +83,11 @@ pub enum Error {
     #[error("this executable is the program of other devices: {}", .runs.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(", "))]
     OtherDevices { runs: Vec<usize> },
 
-    /// Of a [`Running`](crate::Running).
+    /// Devices that stay ([`Running`](crate::Running)) failed, or were given something wrong.
     #[error(transparent)]
     Steps(#[from] StepsError),
 
-    // all devices on this computer
+    // the errors of a run that starts all devices on this computer
     #[error("no device of this run is a {kind}")]
     NoSuchKind { kind: String },
     #[error("device {device}: {error}")]

@@ -20,11 +20,11 @@
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AxisLines {
-    /// The entries of all axes before this one.
+    /// How many entries the axes before this one have together.
     pub outer: usize,
-    /// The cells of a line.
+    /// How many cells a line has.
     pub length: usize,
-    /// How far apart neighbouring cells of a line are: the entries of all axes after this one.
+    /// How far apart neighbouring cells of a line are: as many cells as the axes after this one have together.
     pub step: usize,
 }
 
