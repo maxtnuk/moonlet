@@ -18,7 +18,7 @@ fn whole(shape: &[usize], seed: u64) -> Tensor {
     Tensor::new(shape.to_vec(), x.data().iter().map(|v| (v * 50.0).round() + 0.0).collect())
 }
 
-/// Cell by cell, not like the loops of the backend.
+/// The undivided product, cell by cell, not like the loops of the backend.
 fn product(x: &Tensor, w: &Tensor) -> Tensor {
     let (rows, inner, cols) = (x.shape()[0], x.shape()[1], w.shape()[1]);
     let cell = |c: usize| (0..inner).map(|k| x.data()[c / cols * inner + k] * w.data()[k * cols + c % cols]).sum();
@@ -47,7 +47,7 @@ fn interpreted(_: &Files, _: &Path) -> Start {
     Start::Program(env!("CARGO_BIN_EXE_reduce-scatter").into())
 }
 
-/// With it, every device has the whole result.
+/// The same system with `all_reduce`, after which every device has the whole result.
 fn all_reduce(text: &str) -> String {
     let (mut out, order) = (String::new(), if text.contains("chip × 4") { "[0 1 2 3]" } else { "[0 1]" });
     for l in text.lines() {
@@ -78,7 +78,7 @@ fn four_processes_compute_the_undivided_product() {
     }
 }
 
-/// With numbers whose sum depends on the order: both add in the order of the group.
+/// Compared with numbers whose sum depends on the order: both add in the order of the group.
 #[test]
 fn the_same_as_all_reduce_and_cutting() {
     // two levels add in another order than one all_reduce, so there the numbers are whole

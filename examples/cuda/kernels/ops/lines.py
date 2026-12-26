@@ -63,7 +63,7 @@ def sum_whole_kernel(a, c, wrong, N, sag, sam, scg, scm, BITS: gl.constexpr, BN:
 
 @gluon.jit
 def larger(x, y, NAN: gl.constexpr = PropagateNan.ALL):
-    """For `reduce`. `gl.max` drops a NaN."""
+    """The larger number, for `reduce`: `gl.max` would drop a NaN."""
     return gl.maximum(x, y, propagate_nan=NAN)
 
 
@@ -88,7 +88,7 @@ def amax_kernel(a, c, N, sag, sam, scg, scm, BN: gl.constexpr, num_warps: gl.con
 
 @gluon.jit
 def amax_whole_kernel(a, c, wrong, N, sag, sam, scg, scm, LEAST: gl.constexpr, BN: gl.constexpr, num_warps: gl.constexpr):
-    """The same for whole numbers, of which LEAST is the least one. They have no -inf, so `wrong` becomes 1 if there are no cells."""
+    """As in `amax_kernel`, for whole numbers, of which LEAST is the least one. They have no -inf, so `wrong` becomes 1 if there are no cells."""
     l: gl.constexpr = gl.BlockedLayout([4], [32], [num_warps], [0])
     top = largest(a + gl.program_id(1) * sag + gl.program_id(0) * sam, N, LEAST, BN, l)
     if N == 0:

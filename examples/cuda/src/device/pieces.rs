@@ -6,7 +6,7 @@ use moonlet_runtime::{Along, View};
 /// both, it is one line of 24.
 pub(super) struct Pieces {
     pub(super) width: usize,
-    /// How many, and the steps in both.
+    /// How many rows, and how far apart they are in both views, in cells.
     pub(super) rows: (usize, usize, usize),
     pub(super) starts: Vec<(usize, usize)>,
 }
@@ -22,7 +22,7 @@ impl Pieces {
         Pieces { width, rows, starts }
     }
 
-    /// Over two views of the same shape, the longest rows inside: how many cells, and the steps in both.
+    /// As few loops as possible over two views of the same shape, with the smallest steps last: how many cells, and the steps in both.
     fn loops(from: &View, to: &View) -> Vec<(usize, usize, usize)> {
         let mut all: Vec<(usize, usize, usize)> = vec![];
         let mut axes: Vec<(&Along, &Along)> = from.axes.iter().zip(&to.axes).filter(|(a, _)| a.size != 1).collect();

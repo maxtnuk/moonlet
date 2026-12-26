@@ -15,7 +15,7 @@ const HIDDEN: usize = 8;
 const FFN: usize = 12;
 const EXPERT: usize = 8;
 
-/// On both streams. The program is that of the workspace around this example.
+/// What `moonlet` prints on both streams. The program is that of the workspace around this example.
 fn moonlet(args: &[&str]) -> String {
     let manifest = format!("{HERE}/../../Cargo.toml");
     let out = Command::new(env!("CARGO")).args(["run", "--quiet", "--manifest-path", &manifest, "--bin", "moonlet", "--"]).args(args).env("SHOW_WORK", "1").output().unwrap();

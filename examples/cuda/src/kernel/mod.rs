@@ -71,7 +71,7 @@ impl Kernel {
             return Err(KernelError::Format { file, found: all.format });
         }
         all.kernels.iter().try_for_each(Kernel::check)?;
-        // the device does this before it chooses one of them
+        // the device does what `keeps` and `rows` say before it chooses one of the kernels
         let other = |a: &Kernel| all.kernels.iter().any(|b| a.instruction == b.instruction && (a.keeps, &a.rows) != (b.keeps, &b.rows));
         if let Some(k) = all.kernels.iter().find(|k| other(k)) {
             return Err(k.error("another kernel for the same instruction has another `keeps` or `rows`"));
@@ -79,7 +79,7 @@ impl Kernel {
         Ok(all.kernels)
     }
 
-    /// `inputs` and `results` are element types.
+    /// Whether this is a kernel for the instruction with these element types.
     pub fn computes(&self, instruction: &str, inputs: &[&str], results: &[&str]) -> bool {
         let of = (0..inputs.len()).map(Of::X).chain((0..results.len()).map(Of::Y));
         self.instruction == instruction
@@ -122,7 +122,7 @@ impl Kernel {
             && self.needs.iter().all(|(v, n)| if let Value::Size(at) = v { loops.size(*at) as i64 == *n } else { true })
     }
 
-    /// `None` if the kernel does not allow zeros behind the cells.
+    /// Rounds the size of the loop `zeros` up to what the kernel needs. `None` if the kernel does not allow zeros behind the cells.
     pub fn with_zeros(&self, mut loops: Loops) -> Option<Loops> {
         let at = self.zeros?;
         let Some(Over::In(these)) = self.loops.get(&at) else { return None };
@@ -133,12 +133,13 @@ impl Kernel {
         Some(loops)
     }
 
-    /// For a copy, in an order that the kernel can use, and how many cells it takes.
+    /// The view of a copy, in an order that the kernel can use, and how many cells it takes.
     pub fn near(&self, shape: &Shape, x: &[View], y: &[View], of: Of) -> (View, usize) {
         shape.near(x, y, of.index(x.len()), self.inner(of), self.multiple(of))
     }
 
-    /// For these sizes, when all cells are copied to where the kernel needs them. `true` with zeros.
+    /// Whether the kernel can run with these sizes when all cells are copied to where it needs them: `Some(true)` with zeros behind them, `None` if
+    /// it cannot.
     pub fn takes(&self, shape: &Shape, x: &[View], y: &[View]) -> Option<bool> {
         let copies: Vec<View> = self.all().map(|of| self.near(shape, x, y, of).0).collect();
         let loops = || shape.loops(&copies[..x.len()], &copies[x.len()..]).ok();
@@ -148,7 +149,7 @@ impl Kernel {
         self.with_zeros(loops()?).filter(|l| self.sizes_fit(l)).map(|_| true)
     }
 
-    /// `byte` is where the first cell is.
+    /// `byte` gives the place of a cell in bytes, from how far it is from the first one along each loop of `more`.
     pub fn place_fits(&self, of: Of, loops: &Loops, inputs: usize, byte: impl Fn(&[usize]) -> usize) -> bool {
         let index = of.index(inputs);
         // a loop with one cell has no next one
@@ -167,7 +168,7 @@ impl Kernel {
         self.needs.iter().find_map(one)
     }
 
-    /// In cells, for the lines of a copy: all steps fit, and zeros have room behind the lines.
+    /// The lines of a copy start at multiples of so many cells: then all steps fit, and zeros have room behind the lines.
     pub fn multiple(&self, of: Of) -> usize {
         let of = self.place_of(of);
         let zeros = |at: At| self.zeros == Some(at) && self.inner(of) == Some(at);

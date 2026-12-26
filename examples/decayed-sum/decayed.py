@@ -1,4 +1,4 @@
-"""A sum in which older tokens count less, for all tokens at once, and what `check.py` compares it with."""
+"""A sum in which older tokens count less, for all tokens at once, and inputs with which `check.py` compares it with a model."""
 
 import torch
 

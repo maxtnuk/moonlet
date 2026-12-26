@@ -42,7 +42,7 @@ impl Transport for Nobody {
     fn stop(&mut self, _: &str) {}
 }
 
-/// Numbers that `f32` has.
+/// Random numbers that `f32` has.
 fn random(shape: &[usize], seed: u64) -> Tensor {
     let x = Tensor::random(shape, seed);
     Tensor::new(shape.to_vec(), x.data().iter().map(|v| (v * 64.0).round() / 32.0).collect())

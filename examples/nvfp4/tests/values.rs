@@ -13,7 +13,7 @@ use test_case::test_case;
 const TOPOLOGY: &str = "level chip device\nlevel node = chip × 2  nvswitch bw=900\n";
 /// The file with the weights has numbers of `nvfp4`.
 const STORED: &str = "f(x : {tok:6, hidden:32} f32, w : {hidden, ffn:8} nvfp4(hidden)):\n  return x *[hidden] w\n";
-/// The model rounds them.
+/// The model rounds the weights.
 const CONVERTED: &str = "f(x : {tok:6, hidden:32} f32, w : {hidden, ffn:8}):\n  return x *[hidden] convert(w, to=nvfp4(hidden))\n";
 
 fn compile(model: &str, line: &str) -> Result<System, String> {
@@ -49,7 +49,7 @@ fn run(name: &str, text: &str, given: &[(&str, &Tensor)]) -> (Tensor, PathBuf) {
     (whole.remove(0), results)
 }
 
-/// Cell by cell, not like the loops of the backend.
+/// The product of a range of `hidden`, cell by cell, not like the loops of the backend.
 fn product(x: &Tensor, w: &Tensor, hidden: std::ops::Range<usize>) -> Tensor {
     let cell = |c: usize| hidden.clone().map(|k| x.data()[c / 8 * 32 + k] * w.data()[k * 8 + c % 8]).sum::<f64>();
     Tensor::new(vec![6, 8], (0..48).map(cell).collect())

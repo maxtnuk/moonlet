@@ -44,7 +44,7 @@ const MODEL: &str = "f(x : {t:5, h:8}, w : {h, m:12}, v : {m, h:8}):
   return flatten(z, hd, head -> o)
 ";
 
-/// Numbers that `f32` can hold.
+/// Random numbers that `f32` can hold.
 fn input(shape: &[usize], seed: u64) -> Tensor {
     let x = Tensor::random(shape, seed);
     Tensor::new(shape.to_vec(), x.data().iter().map(|x| f64::from(*x as f32)).collect())
@@ -114,7 +114,7 @@ fn as_the_cpu_backend(name: &str, line: &str) {
     }
 }
 
-/// It would otherwise lose half of the digits without a word.
+/// Otherwise `f64` would lose half of its digits without a word.
 #[test]
 fn another_type_is_refused() {
     let r = Runs::new("f64", &MODEL.replace("h:8}, w", "h:8} f64, w").replace("m:12}", "m:12} f64").replace("h:8}):", "h:8} f64):"), "t");
@@ -149,7 +149,7 @@ program
   return r
 ";
 
-/// The same without another memory.
+/// The program of `WITH` without another memory.
 const WITHOUT: &str = "
 program
   core:ld1: load x ← ext → x : {t:5, h:8} f32 ^
@@ -297,7 +297,7 @@ fn a_product_that_fits_only_in_pieces() {
     }
 }
 
-/// Refused by the device itself: nobody has checked these programs.
+/// A program for a device alone, which nobody has checked, so the device itself has to refuse it.
 fn alone(lines: &str) -> DeviceProgram {
     let text = "moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels core × 2\n\nprogram\n  core:ld1: load x ← ext → x : {a:2} f32 ^\n";
     DeviceProgram::parse("test", &format!("{text}{lines}\n")).unwrap()

@@ -1,7 +1,7 @@
 use moonlet_runtime::View;
 use serde::Deserialize;
 
-/// A small letter.
+/// The name of a loop: one small letter.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct At(pub char);
 
@@ -75,13 +75,13 @@ impl<'de> Deserialize<'de> for At {
     }
 }
 
-/// Before the instruction is known.
+/// The axes that a loop goes over, as `kernels.json` says it before the instruction is known.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "String")]
 pub enum Over {
-    /// Those in this attribute.
+    /// The axes in this attribute.
     Attr(String),
-    /// Those that exactly these have.
+    /// The axes that exactly these operands and results have.
     In(Vec<Of>),
     Rest,
 }
@@ -111,7 +111,7 @@ pub enum Value {
     Attr(String),
     /// The number, in the whole value, of the first cell that is here, along the axis in this attribute.
     First(Of, String),
-    /// Of the whole axis in this attribute, on all devices and without padding.
+    /// The size of the whole axis in this attribute, on all devices and without padding.
     Count(Of, String),
     /// An `i32` that is 0. The kernel makes it 1 if the type of the result, one of whole numbers, does not have what comes out.
     Wrong,
@@ -145,7 +145,7 @@ impl Of {
         text.strip_prefix('x').and_then(|n| n.parse().ok()).map(Of::X).or_else(|| text.strip_prefix('y')?.parse().ok().filter(another).map(Of::Y))
     }
 
-    /// In [`crate::loops::Loop::steps`], where the results come after the operands.
+    /// The place in [`Loop::steps`](crate::kernel::Loop::steps), where the results come after the operands.
     pub fn index(self, inputs: usize) -> usize {
         match self {
             Of::X(k) => k,
