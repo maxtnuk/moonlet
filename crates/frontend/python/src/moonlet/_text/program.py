@@ -10,7 +10,7 @@ from functools import cached_property
 from pathlib import Path
 
 from .. import _native
-from ..errors import ModelError, Place, Problem, help_text
+from ..errors import ModelError, Place, Problem, at_the_call, help_text
 from .components import Document
 from .page import Page
 from .render import render
@@ -49,10 +49,12 @@ class Model:
     def save(self, path: str | os.PathLike[str]) -> None:
         Path(path).write_text(self.text, encoding="utf-8")
 
+    @at_the_call
     def check(self) -> tuple[Problem, ...]:
         """Checks the text, and gives its warnings. Mistakes raise `ModelError`."""
         return self._flatten()[1]
 
+    @at_the_call
     def flat(self) -> str:
         """The program with one computation in each line."""
         return self._flatten()[0]

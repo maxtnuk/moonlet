@@ -7,7 +7,7 @@ from typing import Any
 from .. import _native
 from .._source import File, Reader, Reported
 from .._text import Model, UpTo
-from ..errors import ModelError, Place, Problem
+from ..errors import ModelError, Place, Problem, at_the_call
 from .binding import Binding
 from .calls import Calls
 from .definitions import Definitions
@@ -88,6 +88,7 @@ class Builder:
             raise ModelError(self.problems)
 
 
+@at_the_call
 def build(model: Any, sizes: Mapping[str, int | UpTo], /, **settings: Any) -> Model:
     """Reads `model` and the functions it calls, and writes them as a logical program.
 

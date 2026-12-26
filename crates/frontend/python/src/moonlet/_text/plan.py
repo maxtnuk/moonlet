@@ -10,7 +10,7 @@ from pathlib import Path
 from .. import _native
 from .._given import Given
 from .._hardware import Hardware, given, origin
-from ..errors import ModelError, Place, Problem, shown
+from ..errors import ModelError, Place, Problem, at_the_call, shown
 from ..running import Running, Value, array, joined
 from .answer import Answer
 from .program import Model
@@ -80,6 +80,7 @@ class Plan:
         return f"<Plan: {said}>" if said else "<Plan>"
 
     @staticmethod
+    @at_the_call
     def of(what: str | os.PathLike[str]) -> Plan:
         """One that is written as a text, such as a file that somebody changed by hand. A `Path` is a file, a `str` is the text itself.
         Only a file has to end with a newline: one without it may have lost its end.
@@ -93,6 +94,7 @@ class Plan:
             raise ModelError(problems)
         return Plan(given.text, _name=shown(given.name) if given.name != "<plan>" else "plan")
 
+    @at_the_call
     def same(self, model: Model) -> Answer:
         """Whether this plan computes what the model says, for all inputs. Nothing is run, and rounding is not looked at.
 
