@@ -28,7 +28,7 @@ impl Call {
         let dim = |a: &str| self.arg(a).whole().map(|d| d.rem_euclid(n.max(1) as i64) as usize);
         match self.plain() {
             "t" => p.dims.reverse(),
-            "transpose" => p.dims.swap(dim("dim0")?, dim("dim1")?),
+            "transpose" if n > 0 => p.dims.swap(dim("dim0")?, dim("dim1")?),
             "permute" => {
                 let Arg::List(order) = self.arg("dims") else { return None };
                 p.dims = order.iter().map(|d| Some(p.dims[d.whole()?.rem_euclid(n as i64) as usize].clone())).collect::<Option<_>>()?;
