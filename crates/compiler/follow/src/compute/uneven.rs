@@ -40,6 +40,11 @@ impl Span {
         Span { start, len, size, zero: zero || start + len <= size, low: false }
     }
 
+    /// `3 to 5`, as in a slice.
+    fn text(&self) -> String {
+        format!("{} to {}", self.start, self.end())
+    }
+
     /// The end of the rows that are no padding.
     pub(crate) fn end(&self) -> usize {
         (self.start + self.len).min(self.size)
@@ -127,6 +132,14 @@ impl Uneven {
             }
         }
         Made::Step(Step::Uneven(Box::new(self)))
+    }
+
+    /// The cut is the reason only if all that came after it is in the plan.
+    pub(super) fn lost(&self, program: &Program, reader: Reader, place: &str) -> Lost {
+        match &self.whole {
+            Ok(_) => self.why.clone(),
+            Err(step) => self.why.because_of(step.lost(program, reader, place)),
+        }
     }
 
     /// It can have padding along another axis.
@@ -250,7 +263,13 @@ impl Computer<'_> {
         let ranges = self.ranges(self.op(), outs).ok()?;
         let made = outs.iter().zip(&ranges.each).map(|(o, (from, n))| {
             let u = match self.uneven_of(x) {
-                Some(u) if u.dim == ranges.dim => u.part(*from, *n),
+                Some(u) if u.dim == ranges.dim => {
+                    let mut own = u.part(*from, *n);
+                    if let Ok(all) = &own.whole {
+                        own.why = self.no_equal_part(&own.span, &self.program.name(&all[0]));
+                    }
+                    own
+                }
                 Some(_) => return None,
                 None => {
                     let size = x.shape[ranges.dim];
@@ -263,13 +282,41 @@ impl Computer<'_> {
                         }
                     };
                     let name = whole.as_ref().map_or_else(|s| s.lost(self.program, Reader::Other, &self.call.place).why, |all: &Vec<Piece>| self.program.name(&all[0]));
-                    let why = self.lost(false, format!("cells {from} to {} of {name}, which are no equal part of an axis", from + n));
-                    Uneven { whole, dim: ranges.dim, span: Span::new(*from, *n, size, true), why }
+                    let span = Span::new(*from, *n, size, true);
+                    Uneven { whole, dim: ranges.dim, span, why: self.no_equal_part(&span, &name) }
                 }
             };
             (o.dtype == x.dtype).then(|| u.plain())
         });
         made.collect()
+    }
+
+    fn no_equal_part(&self, span: &Span, name: &str) -> Lost {
+        self.lost(false, format!("cells {} of {name}, which are no equal part of an axis", span.text()))
+    }
+
+    /// If `e` is only that the cells of an operand are no equal part of an axis: what this operation does that the plan does not. It is as sure as before.
+    pub(super) fn why_not_of_rows(&self, outs: &[&Tensor], e: Lost) -> Lost {
+        let tensors: Vec<&Rc<Tensor>> = self.call.args.iter().flat_map(|(_, a)| a.tensors()).map(|t| t.0).collect();
+        let uneven: Vec<Rows> = tensors.iter().filter_map(|t| Some((*t, self.uneven_of(t)?))).collect();
+        let name = |u: &Uneven| u.whole.as_ref().ok().map(|all| format!("cells {} of {}", u.span.text(), self.program.name(&all[0])));
+        let Some((_, u)) = uneven.iter().find(|(_, u)| u.whole.is_ok() && u.why == e) else { return e };
+        // those that have a reason of their own are not asked
+        let Some(names) = uneven.iter().map(|(_, u)| name(u)).collect::<Option<Vec<_>>>() else { return e };
+        let op = self.op().trim_end_matches('_');
+        let of = |t: &Tensor| uneven.iter().find(|(o, _)| o.id == t.id).map(|(_, u)| u.clone());
+        if uneven.iter().any(|(_, o)| !o.span.same_rows(&u.span)) {
+            return e.because_of(self.lost(false, format!("{op} of {}, which do not belong together", names.join(" and "))));
+        }
+        let at = self.rows_of_the_result(op, &tensors, &uneven, outs[0]);
+        if at.is_none() && !self.adds_the_rows(op, outs, &uneven) {
+            return e.because_of(self.unknown(&format!(" of {}", names[0])));
+        }
+        match self.of_the_whole(outs, at, &of).into_iter().next() {
+            Some(Made::Value(Err(why))) => e.because_of(why),
+            Some(Made::Step(step)) => e.because_of(step.lost(self.program, Reader::Other, &self.call.place)),
+            _ => e,
+        }
     }
 
     /// A tensor as rows of an axis. An even piece does not say of itself how many rows there are after it, but `like` can: another tensor that goes on
@@ -592,6 +639,24 @@ mod tests {
     #[test_case(GELU, "slice(self=%0, dim=0, start=0, end=«N», step=1) -> %3:float32[«N»,4]&0", "gelu(self=%3, approximate='none')" => "different"; "gelu of the first rows on both ranks")]
     fn functions_of_own_rows(line: &str, own: &str, f: &str) -> String {
         word(said(line, true, &[&[own, &format!("{f} -> %5:float32[«N»,4]&5")], &SUM[..], &[END]].concat()))
+    }
+
+    /// What is said of a run that is too large to compute: the line that does something else, and not the cut. The answer is `unclear` as before.
+    #[test_case(&["cumsum(self=%3, dim=0) -> %5:float32[«N»,4]&5"], "cumsum of cells 0 to 3 of x, which is not understood here"; "an operation over the rows")]
+    #[test_case(&["silu(self=%3) -> %5:float32[«N»,4]&5"], "silu of x, which the plan does not compute"; "a function that the plan does not have")]
+    #[test_case(&["slice(self=%3, dim=0, start=1, end=«N», step=1) -> %6:float32[«L»,4]&0", "exp(self=%6) -> %5:float32[«L»,4]&5"], "cells 1 to 3 of x, which are no equal part of an axis"; "a cut of the cut")]
+    #[test_case(&["slice(self=%0, dim=0, start=1, end=3, step=1) -> %6:float32[2,4]&0", "slice(self=%3, dim=0, start=0, end=2, step=1) -> %7:float32[2,4]&0", "mul(self=%6, other=%7) -> %5:float32[2,4]&5"], "mul of cells 1 to 3 of x and cells 0 to 2 of x, which do not belong together"; "other rows")]
+    fn the_line_that_is_the_reason(run: &[&str], want: &str) {
+        let big = |s: &str| s.replace(",4]", ",4000000]").replace("[4]", "[4000000]").replace("h:4", "h:4000000");
+        let system = moonlet::System::parse("s", &big(&system(EXP, true).to_string())).unwrap();
+        let lines: String = run.iter().map(|l| format!("aten::{l} @ f.py:2\n")).collect();
+        let log = |r: usize| (format!("{r}"), big(&format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[5,4]&0 at [0,0]\naten::{OWN} @ f.py:1\n{lines}aten::sum(self=%5, dim=[0], keepdim=false, dtype=none) -> %9:float32[4]&9 @ f.py:3\nbegin 0 c10d::allreduce_(tensors=[%9]) group 0 [0,1] reduce sum @ f.py:4\nwaited 0\nresult %9 @ f.py:5\nfinished\n")
+            .replace("«A»", &(3 * r).to_string()).replace("«B»", &(3 + 2 * r).to_string()).replace("«N»", &(3 - r).to_string()).replace("«L»", &(2 - r).to_string())));
+        let found = match follow(&system, &[log(0), log(1)], &moonlet::ops::known()).unwrap() {
+            Answer::Unclear(f) => f,
+            other => panic!("{other:?}"),
+        };
+        assert!(found.iter().any(|f| f.place == "f.py:2" && f.text.starts_with(want)), "{found:?}");
     }
 
     /// The rows after the end are 1 until they are hidden.
