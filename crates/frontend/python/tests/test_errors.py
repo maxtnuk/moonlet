@@ -1,6 +1,7 @@
 """What Python shows of an exception, besides its message."""
 
 import inspect
+import re
 import subprocess
 import sys
 import traceback
@@ -10,8 +11,8 @@ import pytest
 from models import mlp
 
 import moonlet
-from moonlet.errors import ModelError
-from moonlet.model import Plan, build
+from moonlet.errors import ModelError, regrouped
+from moonlet.model import Plan, UpTo, build
 from moonlet.ops import flatten, unflatten
 from moonlet.placement import Placement, compile
 from moonlet.topology import Topology
@@ -83,3 +84,63 @@ def test_what_a_program_prints(tmp_path):
     assert said.returncode == 1
     assert said.stderr.count('  File "') == 1
     assert "there is a chip already" in said.stderr
+
+
+HEADS = [("tok", 5), ("head", 2), ("hd", 4)]
+LEAVE_OUT = "leave it out if the next step sums over head and hd: dot(y, …, over=(head, hd)) does that at once"
+
+
+@pytest.mark.parametrize(
+    "axes, shape, says",
+    [
+        (HEADS, [5, 8], LEAVE_OUT),
+        (HEADS, [5, -1], LEAVE_OUT),
+        (HEADS, [40], "leave it out if the next step sums over tok and head and hd: "),
+        ([("tok", 5), ("hidden", 8)], [5, 2, 4], "write unflatten(y, hidden, to=(…, …), sizes=(2, 4)), "),
+        ([("tok", 5), ("hidden", 8)], [5, 2, -1], "write unflatten(y, hidden, to=(…, …), sizes=(2, 4)), "),
+        # the same shape, two groups, axes that are cut in between, too many cells, an axis of 1, and nothing that -1 could be
+        (HEADS, [5, 2, 4], None),
+        ([("a", 2), ("b", 3), ("c", 4)], [6, 2, 2], None),
+        ([("a", 4), ("b", 6)], [6, 4], None),
+        (HEADS, [5, 9], None),
+        (HEADS, [5, 1, 8], None),
+        (HEADS, [5, 8, 1], None),
+        (HEADS, [3, -1], None),
+        (HEADS, [0, -1], None),
+        ([], [], None),
+    ],
+)
+def test_a_reshape_in_the_names_of_its_axes(axes, shape, says):
+    help = regrouped("y", axes, shape)
+    assert help[0].startswith(says) if says else help == ()
+
+
+def in_a_tuple[tok, head, hd](x: {tok, head, hd}):
+    return x.reshape((5, 8))
+
+
+def with_view[tok, head, hd](x: {tok, head, hd}):
+    return (x * 2).view(5, -1)
+
+
+def with_a_setting[tok, head, hd](x: {tok, head, hd}, n: int = 8):
+    return x.reshape(5, n)
+
+
+def without_a_group[tok, head, hd](x: {tok, head, hd}):
+    return x.reshape(8)
+
+
+@pytest.mark.parametrize(
+    "model, tok, says",
+    [
+        (in_a_tuple, 5, "has no reshape\n.*\n.*\n  help: leave it out if .*: dot(x, …, over=(head, hd))"),
+        (with_view, 5, "has no view\n.*\n.*\n  help: leave it out if .*: dot(x, …, over=(head, hd))"),
+        (with_a_setting, 5, "has no reshape\n.*\n.*\n  help: write flatten(x, (a, b), to=c)"),
+        # nothing is known of the size of tok
+        (without_a_group, UpTo(5), "has no reshape\n.*\n.*\n  help: write flatten(x, (a, b), to=c)"),
+    ],
+)
+def test_what_is_known_of_a_reshape(model, tok, says):
+    with pytest.raises(ModelError, match=re.escape(says).replace(r"\.\*", ".*").replace("\\\n", "\n")):
+        build(model, {"tok": tok, "head": 2, "hd": 4})
