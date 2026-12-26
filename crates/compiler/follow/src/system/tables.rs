@@ -6,7 +6,7 @@ use crate::cells::{Cell, Cells, indices, rounding};
 use crate::cells::number::{is_whole, number_of};
 use crate::compute::uneven::Span;
 use crate::piece::Piece;
-use crate::piece::digit::{Digit, Fixed};
+use crate::piece::digit::{Digit, Fixed, size};
 use crate::system::Program;
 
 #[derive(Debug, Clone)]
@@ -77,6 +77,13 @@ impl Tables {
 
     pub(crate) fn cells(&self, p: &Piece) -> Option<Cells> {
         if p.sums.is_empty() { self.values.get(&p.of)?.piece(p, &p.shape()) } else { None }
+    }
+
+    /// The numbers of this value for each cell of `x`, with one cell along the dimensions where it does not have several.
+    pub(crate) fn cells_along(&self, id: Id, x: &Piece) -> Option<Cells> {
+        let t = self.values.get(&id)?;
+        let few: Vec<usize> = x.dims.iter().map(|d| if d.iter().any(|d| t.axes.iter().any(|(a, _)| *a == d.axis)) { size(d) } else { 1 }).collect();
+        t.piece(x, &few)
     }
 
     pub(crate) fn is_one(&self, id: Id) -> bool {
