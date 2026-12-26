@@ -31,6 +31,8 @@ One line of the plan after the other. −5 % means that the estimate is too shor
 | attention | 420 | −4 % | −12 % to +13 % |
 | attention and an MLP | 392 | −2 % | −13 % to +12 % |
 
+The other 140 plans are two more models that only the row "divided again" has.
+
 A second run of the first 672 plans gave the same times: half of them within 0.2 %.
 
 ## Which placement is faster

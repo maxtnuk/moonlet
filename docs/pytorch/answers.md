@@ -16,6 +16,8 @@ assert answer
 | `looks equal` | Something is not known, or not done as in the plan. With a few random inputs the results are the same, which is no proof | fails |
 | `unclear` | It cannot say, and names the reason. Your program can still be right | fails |
 
+A right program is sometimes `different` too: [how often](../benchmarks/mistakes.md).
+
 A program can read the same from the `Answer`:
 
 - **`answer.problems`** has what differs or is not known. Each has a `message`, the `ranks`, and as `place` the `file` and `line` of your program, or `None`.

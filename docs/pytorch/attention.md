@@ -67,7 +67,7 @@ placement = Placement(model, chips, {"chip": ["head", "ffn"]})
 | `masked_fill(later, -math.inf)` | `until=tok`: each token sees only those up to itself. `t` is [a second name for `tok`](../examples/attention.md#the-model) |
 | `/ math.sqrt(HD)` | the setting `scale`, which is `3**-0.5` |
 
-**The placement is a list,** because attention has no `ffn` and the MLP has no `head`: `{"chip": ["head", "ffn"]}`. For attention alone, it is `{"chip": "head"}`. The number of heads must be a multiple of the number of chips, or `compile` stops and says so.
+**The placement is a list,** because attention has no `ffn` and the MLP has no `head`: `{"chip": ["head", "ffn"]}`. For attention alone, it is `{"chip": "head"}`. If the heads do not come out even, such as 5 on 2 chips, `compile` [pads them](../placements/uneven.md).
 
 ## The names
 
