@@ -65,10 +65,27 @@ Each node gets a block of layers. What a layer computes, and the weights that on
 - If a layer reads something that is only on another node, that node sends it: `send`, over the link of the outermost level in which the two differ, or over [faster links](../advanced/topologies.md) that join the two. Each device sends its piece to the device with the same place in the other node.
 - **Write the layers as a loop over the `Stack`.** If your function calls them one by one, with `p.layers[0]` and `p.layers[1]`, every node computes all of them, and a warning says so.
 
-To divide inside of each node too, add an entry: `{"node": "layer", "chip": "ffn"}`. The chips of a node then share each of its layers, and what goes from node to node stays the same.
-
 `moonlet compile --stop-after locate` says for every value where it is and why, and what is sent. The compiler stops
 
 - if a step outside of the layers needs results of two nodes, because the placement does not say which of them computes it;
 - if something reads the weights of all layers at once;
 - if the axes of two repeats are to be divided.
+
+## Divide inside of each node too
+
+Add an entry, here for `h`. The chips of a node then share each of its layers, and each sends only its piece to the next node:
+
+```console
+$ python -c 'from pipeline import *; print(compile(Placement(model, chips, {"node": "layer", "chip": "h"})))'
+4 chips: 2 nodes of 2, not all do the same
+chips 0 1 (node 0)
+  each has   x: tok 8, h 2 of 4
+             p.layers.w, layer 0 of 2: h 2 of 4
+  computes   mul, silu
+  sends      step over ib, 64 bytes
+chips 2 3 (node 1)
+  each has   p.layers.w, layer 1 of 2: h 2 of 4
+  receives   step over ib, 64 bytes
+  computes   mul, silu
+  sends      all_gather of net over nvswitch, 128 bytes
+```

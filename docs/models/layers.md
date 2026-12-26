@@ -117,4 +117,8 @@ The axis can also be [that of the tokens](tokens.md).
 
 ## In a plan
 
-If the layers are all of an axis and one value goes through, they stay a function in the text of a plan. Otherwise, and in a function that is itself repeated, they are written out one by one, and each line ends with its layer: `# layer=3`. With `Options::loops`, which `moonlet compile --loops` sets, more layers stay a function: those that give several values, or read entries of an input or of a value that is computed. The plan then has a line like `last, all = repeat step over tok (S ; k_mul, v)`.
+A plan has the lines of every layer, whatever the placement divides. A number after `@` is the layer: `load p_layers_up@3` reads the weights of layer 3, and `chip:m1@3` makes `up@3`.
+
+If several values go from layer to layer, or if the loop is only over some layers, only the weights have the `@`. The layer is then inside of the names of the values, as in `mlp_l3_up`. For layers in layers, the outer one is after the `@`: `one_l1@0` is layer 1 inside of layer 0.
+
+`moonlet compile --loops` [writes the layers once](../placements/loops.md), as a loop.

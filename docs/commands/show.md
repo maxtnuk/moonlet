@@ -1,6 +1,6 @@
 # moonlet show: what a file means
 
-`moonlet show` prints what a file means. For a plan, that is what every device does:
+`moonlet show` prints what a file means. For a plan, that is [what every device does](../plan/devices.md):
 
 ```console
 $ moonlet show examples/matmul-2-chips.system.moonlet
@@ -18,9 +18,7 @@ held     2048, at ar1
 
 With the name of a line, it says [why the line is there](../plan/why.md), and for a placement, [how every axis is divided](../files/placement.md#look-at-it).
 
-In Python, [`plan.show`](../plan/page.md) writes a page, `moonlet.view.show` one of [several plans](../plan/compare.md#on-one-page) or [a run](../pytorch/page.md).
-
-[More about this table](../plan/devices.md).
+It is [installed separately](../install.md#the-command-moonlet). In Python, use [`print(plan)`](../plan.md#without-a-browser) or [`plan.show`](../plan/page.md). `moonlet.view.show` draws [several plans](../plan/compare.md#on-one-page) or [a run](../pytorch/page.md).
 
 ## Options
 
