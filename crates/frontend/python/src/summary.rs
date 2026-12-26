@@ -135,13 +135,21 @@ fn who(all: &[&DeviceLine], device: &Name, groups: usize) -> String {
 /// What one device has and does. The last number of each is how often.
 #[derive(Default, PartialEq)]
 struct Does {
-    /// Name, shape and bytes.
-    has: Vec<((String, String, u64), usize)>,
+    has: Vec<(Has, usize)>,
     /// With the names of the values.
     receives: Vec<(Sent, Vec<String>, usize)>,
     /// In the order of the plan.
     computes: Vec<String>,
     sends: Vec<(Sent, Vec<String>, usize)>,
+}
+
+#[derive(PartialEq)]
+struct Has {
+    name: String,
+    shape: String,
+    bytes: u64,
+    /// The axes of which it is only a piece.
+    divided: Vec<Name>,
 }
 
 /// Values that are alike and go the same way are one line.
@@ -193,7 +201,14 @@ impl Does {
             Kind::Load { .. } => {
                 let own = i.out.name.base.to_string();
                 let name = words.names.iter().find(|n| n.1 == own).map_or(&own, |n| &n.0);
-                let has = (name.clone(), shape(m, &i.out.ty)?, bytes(m, &i.out.ty)?);
+                let mut divided = vec![];
+                for a in &i.out.ty.axes {
+                    if m.pieces(&a.split)? > 1 {
+                        divided.push(a.name.clone());
+                    }
+                }
+                divided.sort();
+                let has = Has { name: name.clone(), shape: shape(m, &i.out.ty)?, bytes: bytes(m, &i.out.ty)?, divided };
                 add(&mut self.has, has, at.times);
             }
             Kind::Compute => {
@@ -241,9 +256,9 @@ impl Does {
         let mut row = |label: &str, texts: Vec<String>| {
             all.extend(texts.into_iter().enumerate().map(|(k, t)| format!("  {:<11}{t}", if k == 0 { label } else { "" })));
         };
-        let has: Vec<_> = self.has.iter().map(|((name, shape, bytes), n)| (format!("{name}{}: {shape}", times(*n)), bytes.saturating_mul(*n as u64))).collect();
-        row(if devices > 1 { "each has" } else { "has" }, largest(has, rows));
-        let sent = |all: &[(Sent, Vec<String>, usize)]| largest(all.iter().map(|(s, names, n)| (s.text(names, *n), s.bytes.saturating_mul(*n as u64))).collect(), rows);
+        let has = self.has.iter().map(|(h, n)| (format!("{}{}: {}", h.name, times(*n), h.shape), h.bytes.saturating_mul(*n as u64), &h.divided[..]));
+        row(if devices > 1 { "each has" } else { "has" }, largest(has.collect(), rows));
+        let sent = |all: &[(Sent, Vec<String>, usize)]| largest(all.iter().map(|(s, names, n)| (s.text(names, *n), s.bytes.saturating_mul(*n as u64), &[][..])).collect(), rows);
         row("receives", sent(&self.receives));
         if !self.computes.is_empty() {
             row("computes", vec![self.operations()]);
@@ -282,10 +297,16 @@ fn times(n: usize) -> String {
     if n > 1 { format!(" ×{n}") } else { String::new() }
 }
 
-/// In their order if they are few, and else those with the most bytes first.
-fn largest(mut all: Vec<(String, u64)>, n: usize) -> Vec<String> {
+/// In their order if they are few, and else those with the most bytes first. Of those divided along the same axes, the largest one is always there:
+/// a small `x` can be the only one that is divided by tokens.
+fn largest(mut all: Vec<(String, u64, &[Name])>, n: usize) -> Vec<String> {
     if all.len() > n + 1 {
         all.sort_by_key(|a| std::cmp::Reverse(a.1));
+        let first = |k: usize| !all[k].2.is_empty() && all[..k].iter().all(|a| a.2 != all[k].2);
+        let mut order: Vec<usize> = (0..all.len()).collect();
+        order.sort_by_key(|k| !first(*k));
+        order[..n].sort_unstable();
+        all = order.into_iter().map(|k| all[k].clone()).collect();
     }
     some(all.into_iter().map(|a| a.0), n)
 }
