@@ -120,8 +120,8 @@ impl Computer<'_> {
             let sum = self.elementwise("add", scores, given, &weights).map_err(|e| Lost { proof: Proof::Open, ..e })?;
             scores = self.program.alike(sum);
         } else if let Some(mask) = mask {
-            let mask = mask.ok_or_else(|| self.unknown(" with this mask"))?;
-            scores = self.program.alike(self.masked(&scores, &mask, elem(&out.dtype)));
+            let elem = elem(&out.dtype);
+            scores = self.program.alike(mask.map_or_else(|| self.scores_by_an_input(&scores, elem), |m| Ok(self.masked(&scores, &m, elem)))?);
             if scores.is_empty() {
                 return Err(self.unknown(" with a mask that the plan does not have here"));
             }

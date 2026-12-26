@@ -9,6 +9,7 @@ pub(crate) mod added;
 pub(crate) mod along;
 pub(crate) mod apart;
 pub(crate) mod formulas;
+pub(crate) mod given;
 pub(crate) mod hidden;
 pub(crate) mod joined;
 pub(crate) mod made;
@@ -169,6 +170,8 @@ pub(crate) enum Step {
     Constant(f64),
     /// Made without any input, and nothing that the system has.
     Made(Cells),
+    /// Made from the numbers of an input, such as a mask.
+    Given(given::Given),
     /// Some rows of a tensor that are no equal part of it.
     Uneven(Box<uneven::Uneven>),
     /// Several values one after the other.
@@ -192,6 +195,7 @@ impl Step {
             Step::Rows(r) => r.what().into(),
             Step::Numbers(n) => return n.lost(program, reader),
             Step::Constant(n) => format!("{n:?} in every cell"),
+            Step::Given(g) => return g.why.clone(),
             Step::Uneven(u) => return u.why.clone(),
             Step::Joined(j) => return j.why.clone(),
             Step::Terms(t) => t.what(program),
@@ -290,8 +294,8 @@ impl Computer<'_> {
         {
             return made;
         }
-        if let ([out], [Err(_)]) = (outs, &values[..])
-            && let Some(step) = self.norm_step(out).map(Step::Norm).or_else(|| self.rows_step(out).map(Step::Rows)).or_else(|| self.constant(out)).or(cells.map(|c| Step::Made(c.0))).or_else(|| self.numbers(out)).or_else(|| self.formula_step(out))
+        if let ([out], [Err(why)]) = (outs, &values[..])
+            && let Some(step) = self.norm_step(out).map(Step::Norm).or_else(|| self.rows_step(out).map(Step::Rows)).or_else(|| self.constant(out)).or(cells.map(|c| Step::Made(c.0))).or_else(|| self.given_step(out, why).map(Step::Given)).or_else(|| self.numbers(out)).or_else(|| self.formula_step(out))
         {
             return vec![Made::Step(step)];
         }
@@ -368,7 +372,7 @@ impl Computer<'_> {
             return Ok(vec![self.viewed(self.read(x)?, outs[0])]);
         }
         let plain = op.strip_suffix('_').unwrap_or(op);
-        if let Some(done) = outs.first().and_then(|o| self.norm_end(o).or_else(|| self.rows_end(o)).or_else(|| self.hidden(o).map(Ok))) {
+        if let Some(done) = outs.first().and_then(|o| self.norm_end(o).or_else(|| self.rows_end(o)).or_else(|| self.hidden(o).or_else(|| self.hidden_by_an_input(o)).map(Ok))) {
             return Ok(vec![done]);
         }
         let one = Arg::Number(1.0);

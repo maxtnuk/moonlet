@@ -51,7 +51,7 @@
 | In the plan | In the run |
 |---|---|
 | `position`, and what is computed from nothing else | numbers that the program makes without an input: `torch.arange`, `full`, `10000 ** -(k / 4)`, `cos`, `outer`, `cat`, `triu`, `clamp`, `minimum`, `where`, … |
-| `causal_inf` | such numbers in `s + torch.full((n, n), -math.inf).triu(1)`, `s.masked_fill(hidden, -math.inf)`, `torch.where(seen, s, -math.inf)`, `is_causal=True` or an `attn_mask`. A mask can be put together with `&`, <code>&#124;</code>, `~`, `logical_and`, `logical_or`, `tril` and `triu`, and compared with `True` or `False` |
+| `causal_inf` | such numbers in `s + torch.full((n, n), -math.inf).triu(1)`, `s.masked_fill(hidden, -math.inf)`, `torch.where(seen, s, -math.inf)`, `is_causal=True` or an `attn_mask`. A mask can be put together with `&`, <code>&#124;</code>, `~`, `logical_and`, `logical_or`, `tril` and `triu`, and compared with `True` or `False`. It can depend on whole numbers of an input, as `torch.arange(n) > slot[:, None]`, or as `hidden[slot]` if `slot` also says rows of a cache or a table of the plan |
 
 ## Exchanges
 
