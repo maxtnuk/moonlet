@@ -78,6 +78,8 @@ pub(crate) struct Lost {
     pub(crate) adds: Option<Box<Added>>,
     /// The value whose pieces were joined in the wrong order.
     pub(crate) turned: Option<Id>,
+    /// Whether nothing is known of the operation, so that the system can have what it does.
+    pub(crate) unknown: bool,
 }
 
 /// What was added to a part of a sum.
@@ -102,7 +104,7 @@ impl Lost {
     }
 
     pub(crate) fn new(proof: impl Into<Proof>, why: impl Into<String>, place: &str) -> Lost {
-        Lost { why: why.into(), place: place.into(), proof: proof.into(), told: false, way: false, back: None, early: false, adds: None, turned: None }
+        Lost { why: why.into(), place: place.into(), proof: proof.into(), told: false, way: false, back: None, early: false, adds: None, turned: None, unknown: false }
     }
 
     /// Why, with the place if that is another one than the reader is at.
@@ -231,7 +233,7 @@ impl Computer<'_> {
     }
 
     fn unknown(&self, what: &str) -> Lost {
-        self.lost(false, format!("{}{what}, which is not understood here", self.op()))
+        Lost { unknown: true, ..self.lost(false, format!("{}{what}, which is not understood here", self.op())) }
     }
 
     pub(crate) fn op(&self) -> &str {

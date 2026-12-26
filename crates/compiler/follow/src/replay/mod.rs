@@ -728,18 +728,32 @@ begin 0 c10d::allreduce_(tensors=[%4]) group 0 [0,1] reduce sum @ f.py:2\nwaited
         alike(run, want, most(run).max(most(want)))
     }
 
-    /// What rounding hides is only said if nothing else keeps the answer open.
-    #[test_case("add(self=%0, other=1000000000.0, alpha=1)", "sub(self=%4, other=1000000005.0, alpha=1)" => Some("compare it again in f64, or with smaller sizes: rounding hides less there".to_string()); "a sum that is too large")]
-    #[test_case("mul(self=%0, other=0)", "mul(self=%4, other=0)" => None; "only zeros")]
-    #[test_case("sqrt(self=%0)", "square(self=%4)" => None; "no number for some of the inputs")]
-    #[test_case("erfinv(self=%0)", "abs(self=%4)" => None; "an operation that is not known")]
-    fn what_rounding_hides(first: &str, last: &str) -> Option<String> {
+    /// What rounding hides is only said if nothing else keeps the answer open. The help of the first line, and that of the rounding.
+    #[test_case("add(self=%0, other=1000000000.0, alpha=1)", "sub(self=%4, other=1000000005.0, alpha=1)" => ["", "compare it again with f64 in the plan and in the program, or with smaller sizes: rounding hides less there"]; "a sum that is too large, after a line that is not known")]
+    #[test_case("mul(self=%0, other=0)", "mul(self=%4, other=0)" => [""; 2]; "only zeros")]
+    #[test_case("sqrt(self=%0)", "square(self=%4)" => [""; 2]; "no number for some of the inputs")]
+    #[test_case("erfinv(self=%0)", "abs(self=%4)" => [""; 2]; "an operation that is not known")]
+    fn what_rounding_hides(first: &str, last: &str) -> [String; 2] {
         let system = "  chip:ld1: load x ← ext → x : {t:6} ELEM ^\n  chip:e1: scale x[t] by=BY → y : {t:6} ELEM ^  after(chip:ld1)\n  return y\n".replace("BY", if first.ends_with("other=0)") { "0" } else { "1" });
         let run = [X, &format!("{first} -> %3:T[6]&3"), "abs(self=%3) -> %4:T[6]&4", &format!("{last} -> %9:T[6]&9"), END];
         let Answer::Unclear(found) = answer("f32", 1, &system, &run) else { panic!("it is unclear") };
         let hidden = found.iter().find(|f| f.text.contains("rounding could hide"));
         assert!(hidden.is_none_or(|f| f.text == "the cells of y were computed, and rounding could hide a difference" && f != &found[0]), "{found:?}");
-        hidden.and_then(|f| f.help.clone())
+        [found.first(), hidden].map(|f| f.and_then(|f| f.help.clone()).unwrap_or_default())
+    }
+
+    /// The product is a line that the plan does not have, and may be right or not. If it is not rounding that keeps the answer open, the help would be no way out.
+    #[test_case("add(self=%3, other=1000000000000000.0, alpha=1) -> %4:T[6]&4", "sub(self=%4, other=1000000000000000.0, alpha=1)" => (Some("compare f.py:1 with the plan first: it can be the mistake".into()), true); "before the rounding")]
+    #[test_case("cumsum(self=%3, dim=0, dtype=none) -> %4:T[6]&4\nadd(self=%4, other=1000000000000000.0, alpha=1) -> %5:T[6]&5", "sub(self=%5, other=1000000000000000.0, alpha=1)" => (Some("compare f.py:1 with the plan first: it can be the mistake".into()), true); "before a line that is not known and the rounding")]
+    #[test_case("neg(self=%3) -> %4:T[6]&4", "sqrt(self=%4)" => (None, false); "before the root of negative numbers")]
+    fn a_line_to_look_at(second: &str, last: &str) -> (Option<String>, bool) {
+        let system = "  chip:ld1: load x ← ext → x : {t:6} ELEM ^\n  chip:e1: scale x[t] by=2 → y : {t:6} ELEM ^  after(chip:ld1)\n  return y\n";
+        let last = format!("{last} -> %9:T[6]&9");
+        let run: Vec<&str> = [X, "mul(self=%0, other=%0) -> %3:T[6]&3"].into_iter().chain(second.lines()).chain([&last[..], END]).collect();
+        let said = answer("f32", 1, system, &run);
+        let Answer::Unclear(found) = said else { panic!("{said:?}") };
+        assert!(found[0].text.starts_with("mul of x and x"), "{found:?}");
+        (found[0].help.clone(), found.iter().any(|f| f.text.contains("rounding could hide")))
     }
 
     /// What these numbers miss, and why equal cells are no proof.

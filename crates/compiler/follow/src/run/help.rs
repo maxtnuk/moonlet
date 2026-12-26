@@ -95,6 +95,16 @@ impl Run<'_> {
         }
     }
 
+    /// Without rounding, the cells would have said whether the first line is a mistake.
+    pub(super) fn point_to_cause(&mut self) {
+        if !self.hidden.is_empty()
+            && let Some(first) = self.found.first_mut()
+            && matches!(first.kind, Kind::Cause { unknown: false, .. })
+        {
+            first.finding.help.get_or_insert_with(|| format!("compare {} with the plan first: it can be the mistake", first.finding.place));
+        }
+    }
+
     /// How to repair what this says.
     pub(super) fn repair(&mut self, text: &str, help: &str) {
         self.found.iter_mut().filter(|f| f.finding.text == text).for_each(|f| f.finding.help = Some(help.into()));
@@ -107,7 +117,7 @@ impl Run<'_> {
             f.ranks.push(o.rank);
             return;
         }
-        self.hidden.push(Finding { sure: false, ranks: vec![o.rank], place: o.place.clone(), text, help: Some("compare it again in f64, or with smaller sizes: rounding hides less there".into()) });
+        self.hidden.push(Finding { sure: false, ranks: vec![o.rank], place: o.place.clone(), text, help: Some("compare it again with f64 in the plan and in the program, or with smaller sizes: rounding hides less there".into()) });
     }
 
     pub(super) fn in_order(&mut self, found: Vec<Finding>) -> Vec<Finding> {

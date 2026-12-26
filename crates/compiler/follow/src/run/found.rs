@@ -17,8 +17,8 @@ pub(super) enum Kind {
     Cell,
     /// The result is a part of a sum.
     Part,
-    /// The line that did something else, and not only one where that shows. `why`, `early` and `turned` are those of [`crate::compute::Lost`].
-    Cause { why: String, early: bool, shown: Shown, turned: Option<Id> },
+    /// The line that did something else, and not only one where that shows. The others are those of [`crate::compute::Lost`].
+    Cause { why: String, early: bool, shown: Shown, turned: Option<Id>, unknown: bool },
     /// An `all_gather` of this value once more than in the plan.
     GatheredAgain(Id),
     Other,
@@ -45,7 +45,7 @@ mod tests {
     const AGAIN: (Proof, Kind) = (Proof::Off, Kind::GatheredAgain(1));
 
     fn turned(proof: Proof, turned: Option<Id>) -> (Proof, Kind) {
-        (proof, Kind::Cause { why: String::new(), early: false, shown: Shown::There, turned })
+        (proof, Kind::Cause { why: String::new(), early: false, shown: Shown::There, turned, unknown: false })
     }
 
     #[test_case(&[AGAIN, (Proof::Off, Kind::Cell), turned(Proof::Off, None), turned(Proof::Off, Some(1))] => Some(3); "of the same value")]
