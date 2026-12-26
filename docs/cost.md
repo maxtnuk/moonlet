@@ -1,6 +1,6 @@
 # Estimate the cost
 
-**This command is built with Rust.** From Python you do not need it: [Find a fast placement in Python](python/estimate.md).
+**This command is built with Rust.** From Python you do not need it: [Find a fast placement in Python](cost/estimate.md).
 
 How long would each instruction of a plan take on your hardware? `moonlet-cost` reads plans and computes **facts** about every instruction, such as its bytes and the links that it crosses. **A model turns the facts into times.** [Two models](../crates/compiler/cost/formulas.md) are here, and you can [write your own](../crates/compiler/cost/README.md#writing-a-model).
 
@@ -61,7 +61,7 @@ step.softmax        4e-7   # optional: seconds for each cell along the axis, if 
 - **`start`** is added once to every compute instruction, in a loop in every round. Without the line it is 0. It is not added to `load`, or to communication, which has its latency. It matters for many small instructions: the shortest ones on one GPU [took 1.4 to 2.7 µs](benchmarks/one-device.md#one-gpu).
 - **`step.<instruction>`** is for an instruction that is slower along another axis than the last one. On a GPU, PyTorch does `softmax` line by line there: 4096 × 4096 cells took 1.69 ms, not 0.08.
 - **Bandwidths are not here.** They are in the topology, `bw=50`, in GB/s in one direction. 1 Gb/s Ethernet is `eth bw=0.125`.
-- **The values in `example.constants` are only illustrative.** They were not measured and do not come from product tables. Replace them with those of your hardware: Python can [measure a GPU](python/estimate.md#measure-a-gpu). [`rtx-4060-ti.constants`](../crates/compiler/cost/rtx-4060-ti.constants) has the speeds of one GPU, [measured](benchmarks/one-device.md#one-gpu).
+- **The values in `example.constants` are only illustrative.** They were not measured and do not come from product tables. Replace them with those of your hardware: Python can [measure a GPU](cost/estimate.md#measure-a-gpu). [`rtx-4060-ti.constants`](../crates/compiler/cost/rtx-4060-ti.constants) has the speeds of one GPU, [measured](benchmarks/one-device.md#one-gpu).
 
 Bytes follow from the element type that each value has in the file: a cell of `bf16`, as in the two files above, takes 2 bytes.
 

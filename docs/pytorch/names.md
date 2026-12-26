@@ -7,7 +7,7 @@ names = {"gate_proj.weight": "gate", "q_proj.weight": "q[head·hd, hidden]"}
 Log("logs/right", layer, names=names, cells=True)
 ```
 
-The names are written into the log, so to change them, [record the run](record.md) again. The names of the plan are those of the inputs of your model: `x`, `gate`, `up` and `down` in [`plan.py`](../../examples/llama-mlp/plan.py). A weight `up` in [a group](../python.md) `p` is `p_up`.
+The names are written into the log, so to change them, [record the run](record.md) again. The names of the plan are those of the inputs of your model: `x`, `gate`, `up` and `down` in [`plan.py`](../../examples/llama-mlp/plan.py). A weight `up` in [a group](../models/groups.md) `p` is `p_up`.
 
 `Log(folder, model)` takes the weights, the buffers and the arguments of `forward` for the inputs, and what is returned for the results. `log.call(f, …)` does the same for a function. In a list or a dictionary the names are `xs.0` and `batch.ids`, and arguments without a name are `args.0`.
 

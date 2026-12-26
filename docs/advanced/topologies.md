@@ -30,7 +30,7 @@ ring, by token: nvlink:ag1 0.05 ns
 - **step 4**: an `all_reduce` in each pair adds its two parts. It is `nvlink:ar1`.
 - **step 5**: `pcie:ar2` adds the results of the pairs, so less has to cross the slow link.
 
-Without the edges, all four parts are added in one `all_reduce` over `pcie`. The times are [estimates](../python/estimate.md) from the bandwidths alone. **Give every link a `bw`**: the compiler uses it to see which links are faster.
+Without the edges, all four parts are added in one `all_reduce` over `pcie`. The times are [estimates](../cost/estimate.md) from the bandwidths alone. **Give every link a `bw`**: the compiler uses it to see which links are faster.
 
 Only a sum can use links that join some of its chips. An `all_gather` over four chips is in `nvlink` if this joins all four, as in this ring, and in `pcie` otherwise:
 

@@ -54,5 +54,5 @@ $ python crates/frontend/python/examples/decode.py
 - **Results** are `memoryview`s: `numpy.asarray(y)` makes an array without a copy. `bf16` comes back as `f32`.
 - **A wrong input** raises `ValueError` or `TypeError`, and you can go on.
 - **If a device fails,** `RuntimeError` says why, all devices end, and the caches are lost. Ctrl-C ends them too. `p.read("cache")` gives you a copy of a cache.
-- **It computes on the CPU**, to find out whether a model and its placement are right. It is not fast. For a device of another kind, name its program: `system.start(…, device_programs={"chip": "./my-device"})`. This is the option `--device-program` of [`moonlet run`](../running/kinds.md); [`f32-memory`](../../examples/f32-memory) and [`cuda`](../../examples/cuda) are such programs.
+- **It computes on the CPU**, to find out whether a model and its placement are right. It is not fast. For a device of another kind, name its program: `system.start(…, device_programs={"chip": "./my-device"})`. This is the option `--device-program` of [`moonlet run`](kinds.md); [`f32-memory`](../../examples/f32-memory) and [`cuda`](../../examples/cuda) are such programs.
 - An input whose name is that of an argument, such as `limit` or `device_programs`, goes in the dictionary too.

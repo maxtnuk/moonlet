@@ -39,7 +39,7 @@ chips = Topology("chip").group("node", 2, "nvswitch")
 placement = Placement(model, chips, {"chip": "head"})
 ```
 
-`Attn` is [a group](../python.md) with the four weights, and `Params` is from `moonlet.weights`. The [whole file](../../crates/frontend/python/examples/attention.py) also has the formula in NumPy, and runs both.
+`Attn` is [a group](../models/groups.md) with the four weights, and `Params` is from `moonlet.weights`. The [whole file](../../crates/frontend/python/examples/attention.py) also has the formula in NumPy, and runs both.
 
 ## The model
 

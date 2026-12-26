@@ -71,6 +71,6 @@ Only `y` is communicated: each chip sends its head, 4 numbers.
         print(np.array_equal(cache[:5], k[:, 0]), not cache[5:].any())
 ```
 
-The new cache of one run is the cache of the next, and never leaves the chips. `devices.read` gives you a copy. [Run a model for every token](../python/run.md) has more about this.
+The new cache of one run is the cache of the next, and never leaves the chips. `devices.read` gives you a copy. [Run a model for every token](../running/tokens.md) has more about this.
 
 To divide `ctx` or `tok` instead is possible, but then the chips have to exchange keys and values.

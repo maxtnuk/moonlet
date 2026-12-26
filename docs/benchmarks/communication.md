@@ -13,7 +13,7 @@ Two RTX PRO 6000 Blackwell in one computer, connected by PCIe 5, with NCCL. On p
 
 Only half of the bytes leave the GPU for `all_to_all` and `reduce_scatter`.
 
-**So measure your link.** [`Link.measure()`](../python/link.md) takes two seconds, and gave 26.8 GB/s here each time. With the number on paper and a latency of 1 µs, 24 divided layers were estimated 14 to 82 % too short.
+**So measure your link.** [`Link.measure()`](../cost/link.md) takes two seconds, and gave 26.8 GB/s here each time. With the number on paper and a latency of 1 µs, 24 divided layers were estimated 14 to 82 % too short.
 
 ## Communicate while computing
 

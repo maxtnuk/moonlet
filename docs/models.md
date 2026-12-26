@@ -80,4 +80,4 @@ If there are several mistakes, it shows all of them at once.
 
 [Describe the devices](topologies.md).
 
-To see that a model computes the same as a module of PyTorch: [A PyTorch module](examples/pytorch-module.md#is-it-really-the-same). Many weights in one group, layers that repeat, and settings are in [Models with groups of weights and layers](python.md). Larger things are under [Larger models](advanced/models.md).
+To see that a model computes the same as a module of PyTorch: [A PyTorch module](examples/pytorch-module.md#is-it-really-the-same). Many weights [in one group](models/groups.md), [layers that repeat](models/layers.md) and settings are under [Larger models](advanced/models.md).

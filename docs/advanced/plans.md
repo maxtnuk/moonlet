@@ -12,6 +12,20 @@ To run a plan, or to see it in a browser, [Read a plan](../plan.md) is enough. R
 | how a value is computed in several rounds | [Loops over pieces](../plan/loops.md) |
 | whether a file is right | [`moonlet check`](../commands/check.md) |
 
+## What a plan can do in Python
+
+`compile(Placement(…))` gives a `Plan`, the same plan that `moonlet compile` writes. `print` shows [what each device has and does](../plan.md#without-a-browser). It has the `text`, `save(path)`, `warnings`, [`gathers`](../placements/gathering.md), `show("mlp.html")` for [a page](../plan/page.md), and [`start`](../running/tokens.md) to run it. If it computes something else than the model, which is a mistake of the compiler, `compile` raises `RuntimeError`. `compare=False` leaves [this comparison](../commands/compile.md#the-result-is-compared-with-the-model) out.
+
+| You want to know | Write | Read |
+|---|---|---|
+| whether a plan that was changed keeps the rules | `plan = Plan.of(Path("changed.system.moonlet"))` | [Check that a plan still computes the same](../comparing.md) |
+| whether it still computes what the model says | `plan.same(model)` | [Compare a plan with its model](../comparing/model.md) |
+| whether a run in PyTorch did what it says | `plan.follow("logs", inputs="inputs")` | [Check a PyTorch layer, step by step](../pytorch.md) |
+| how several plans differ | `show({"a": a, "b": b}, "both.html")` | [Compare placements](../plan/compare.md#on-one-page) |
+| what a run did, without a plan | `show("logs", "run.html")` | [Draw what your PyTorch code did](../pytorch/page.md) |
+
+`same` and `follow` give an `Answer`. `print` shows it, and it is true only if it is a proof: `assert plan.same(model)`. `Plan` and `Answer` are in `moonlet.model`, and `show` is in `moonlet.view`.
+
 ## All marks
 
 [The text of a plan](../files/plan.md#the-state-of-a-value) explains the first ones. A type can have:
@@ -21,7 +35,7 @@ To run a plan, or to see it in a browser, [Read a plan](../plan.md) is enough. R
 | `hidden:4/chip` | divided over the chips |
 | `hidden:4/(node·chip)` | divided over both levels. The first one counts most: node 0 has the first half |
 | `ffn:16▹18/chip` | 16 entries, [padded](../placements/uneven.md) with zeros to 18, so that 3 chips can divide them |
-| `tok:..4096` | at most 4096. The size is [found in the inputs](../python.md#a-size-that-is-left-open) when the program starts |
+| `tok:..4096` | at most 4096. The size is [found in the inputs](../models/open-sizes.md) when the program starts |
 | `tok:..4096▹×8` | the same, padded with zeros to a multiple of 8 |
 | `+chip` | a part of a sum over the chips |
 | `^` | whole, on every device |

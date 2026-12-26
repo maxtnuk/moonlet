@@ -7,7 +7,7 @@
 
 ![Most plans took 0.8 to 1.1 times as long as estimated. 93 of 3,140 took more than 1.5 times as long.](estimates.svg)
 
-The plans are forward passes of one or two layers with random numbers: MLPs, attention, and a block with both, in `f32`, `bf16` and `f16`, from 0.01 to 347 ms. The two GPUs, RTX PRO 6000 Blackwell, are in one computer and connected by PCIe 5. [`Hardware.measure`](../python/estimate.md#measure-a-gpu) gave the speeds of the GPUs, and a `send` of 256 MB that of the link: 25.9 GB/s, and a latency of 33 µs.
+The plans are forward passes of one or two layers with random numbers: MLPs, attention, and a block with both, in `f32`, `bf16` and `f16`, from 0.01 to 347 ms. The two GPUs, RTX PRO 6000 Blackwell, are in one computer and connected by PCIe 5. [`Hardware.measure`](../cost/estimate.md#measure-a-gpu) gave the speeds of the GPUs, and a `send` of 256 MB that of the link: 25.9 GB/s, and a latency of 33 µs.
 
 **Two rules were made with these plans:** how long a [`softmax`](slow-shapes.md#a-softmax-along-an-axis-in-the-middle) takes along an axis in the middle, and in attention. The large layers and the multiples of 64 were not used for them. Of these 1,160 plans, 94 % were within 25 % of the estimate, and 89 % without the rule for attention. The other rule changes nothing in them.
 

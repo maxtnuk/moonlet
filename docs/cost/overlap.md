@@ -33,7 +33,7 @@ The words:
 - **Hidden** is the part of the time of communication in which the same device computes too.
 - **`--loaded`** gives `load` no time, as in every run but the first if the weights stay on the devices. Without it, the constants need `bytes_per_s.load`.
 
-In Python, these numbers are `overlapped`, `hidden` and `exposed` of [an estimate](../python/estimate.md), and `spans` has when each line runs. In Rust, that is `moonlet_cost::Times`.
+In Python, these numbers are `overlapped`, `hidden` and `exposed` of [an estimate](estimate.md), and `spans` has when each line runs. In Rust, that is `moonlet_cost::Times`.
 
 ## How it is counted
 

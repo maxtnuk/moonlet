@@ -14,4 +14,4 @@ What was measured, and what came out. Each page also says how, and what was not 
 
 - **All of it is small.** These are single layers with random numbers, on one or two GPUs of one computer. Whole models and several computers have not been tried.
 - **The GPUs** are two RTX PRO 6000 Blackwell on PCIe 5, with PyTorch 2.16 and NCCL, in December 2026. [Estimates on one GPU and one CPU](benchmarks/one-device.md) are from an RTX 4060 Ti and a desktop computer.
-- **Your numbers will differ.** [`Hardware.measure`](python/estimate.md#measure-a-gpu) and [`Link.measure`](python/link.md) take those of your own computer.
+- **Your numbers will differ.** [`Hardware.measure`](cost/estimate.md#measure-a-gpu) and [`Link.measure`](cost/link.md) take those of your own computer.
