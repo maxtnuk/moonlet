@@ -5,8 +5,11 @@ This page divides a small model over two chips and runs it, with one Python file
 You need Python 3.14, NumPy and the package, [installed](install.md) from a copy of the repository. All commands here start in its folder:
 
 ```bash
+python3.14 -m venv .venv && source .venv/bin/activate
 pip install numpy ./crates/frontend/python
 ```
+
+With only a [wheel](../CONTRIBUTING.md#build-wheels-of-the-python-package) and no copy of the repository, save the file below as `small_mlp.py` instead of copying it with `cp`.
 
 ## 1. Run it
 
