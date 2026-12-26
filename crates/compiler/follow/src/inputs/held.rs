@@ -174,8 +174,8 @@ mod tests {
     #[test_case("%0:float32[3,4]&0 at [START,0]", HALF => "matches"; "where they begin")]
     #[test_case("%0:float32[3,4]&0 at [0,0]", HALF => "different: the input x has the shape [3, 4], and [5, 4] in the plan"; "both ranks from the first row on")]
     #[test_case("%0:float32[2,4]&0", "mul(self=%0, other=0.5) -> %9:float32[2,4]&9" => "different: the input x has the shape [2, 4], and [5, 4] in the plan"; "too few rows")]
-    #[test_case("%0:float32[3,4]&0", "mul(self=%0, other=0.25) -> %9:float32[3,4]&9" => with |s: String| assert!(s.starts_with("different: cell ["), "{s}"); "another number")]
-    #[test_case("%0:float32[3,4]&0", "add(self=%0, other=0.5, alpha=1) -> %9:float32[3,4]&9" => with |s: String| assert!(s.starts_with("different: cell ["), "{s}"); "a number that the padding gets too")]
+    #[test_case("%0:float32[3,4]&0", "mul(self=%0, other=0.25) -> %9:float32[3,4]&9" => "different: scale of x by=0.25, and by=0.5 in the plan. The result y at f.py:2 comes from this"; "another number")]
+    #[test_case("%0:float32[3,4]&0", "add(self=%0, other=0.5, alpha=1) -> %9:float32[3,4]&9" => "different: x · 1.0 + 0.5, and x · 0.5 in the plan. The result y at f.py:2 comes from this"; "a number that the padding gets too")]
     fn rows_with_padding(input: &str, run: &str) -> String {
         said(&system("{t:5, h:4}", &["pad x axis=t 5→6 → p : {t:5▹6/chip, h:4}", "scale p[t/chip, h] by=0.5 → y : {t:5▹6/chip, h:4}"]), input, run)
     }

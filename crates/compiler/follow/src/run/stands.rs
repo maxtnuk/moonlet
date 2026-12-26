@@ -196,10 +196,17 @@ impl<'a> Run<'a> {
         let given = Given { call: given.call.clone(), tensors: given.tensors.iter().map(|(n, _)| (n.clone(), Ok(whole.clone()))).collect() };
         // where the operand has them, if the result can have them in several dimensions
         let dims = std::iter::once(u.dim).chain((0..out.shape.len()).filter(|d| *d != u.dim));
+        let mut why = None;
         let mut ways = dims.filter(|d| out.shape.get(*d) == Some(&u.span.len)).filter_map(|dim| {
             let mut all = out.clone();
             all.shape[dim] = u.span.size;
-            let s = self.program.stood(stand, &given, &[&all]).ok()?;
+            let s = match self.program.stood(stand, &given, &[&all]) {
+                Ok(s) => s,
+                Err(e) => {
+                    why.get_or_insert(e);
+                    return None;
+                }
+            };
             let line = &self.program.lines[s.line];
             let [p] = &s.results[..] else { return None };
             let span = Span::new(u.span.start, u.span.len, u.span.size, false);
@@ -208,9 +215,11 @@ impl<'a> Run<'a> {
             let same = line.axis(axis)?.rule == AxisRule::Keep && whole.iter().any(|x| line.reads.contains(&x.of) && u.axis(x) == Some(axis));
             same.then_some((s, own))
         });
-        let first = ways.next()?;
+        let first = ways.next();
         // 3 of 5 rows with 3 columns: the function could have turned them
-        let several = ways.next().is_some();
+        let several = first.is_some() && ways.next().is_some();
+        drop(ways);
+        let Some(first) = first else { return why.map(|e| Err(u.why.because_of(e))) };
         Some(if several { Err(Lost::new(false, unsaid(stand, 0, 1, out, &first.0.results[0].dims), &given.call.place)) } else { Ok(first) })
     }
 
@@ -508,6 +517,25 @@ aten::sum(self=%0, dim=[1], keepdim=false, dtype=none) -> %3:float32[6]&3 @ f.py
         };
         let said = told(&system, &[log(0), log(1)]);
         said.split([':', ',']).next().unwrap().to_string()
+    }
+
+    /// The reason is the line that does something else, as for equal pieces, and not the cut. `x.sin()` is the function.
+    #[test_case("matmul of x and w, which the plan does not compute", "aten::t(self=%1) -> %7:float32[4,N]&0 @ f.py:1; "; "without the function")]
+    #[test_case("scale by=2.0 of a, which the plan does not compute", "CALLaten::mul(self=%2, other=2) -> %6:float32[N,4]&6 @ f.py:3; aten::t(self=%6) -> %7:float32[4,N]&6 @ f.py:1; "; "twice the result")]
+    #[test_case("rule of a for x, and x in the plan", "CALLcall 1 op::rule(x=%2) @ f.py:3; aten::sin(self=%2) -> %6:float32[N,4]&6 @ g.py:1; called 1 -> %6; aten::t(self=%6) -> %7:float32[4,N]&6 @ f.py:1; "; "the function twice")]
+    #[test_case("flip of cells A to B of a, which is not understood here", "CALLaten::flip(self=%2, dims=[0]) -> %6:float32[N,4]&6 @ f.py:3; aten::t(self=%6) -> %7:float32[4,N]&6 @ f.py:1; "; "the rows turned")]
+    fn the_line_that_is_another_one(why: &str, steps: &str) {
+        let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nop rule x{*} → {*}\n\nprogram\n  chip:ld1: load x ← ext → x : {t:5, k:4} f32 ^\n  chip:ld2: load w ← ext → w : {t:5, o:2} f32 ^\n  \
+            chip:pd1: pad x axis=t 5→6 → x.s : {t:5▹6/chip, k:4} f32  after(chip:ld1)\n  chip:pd2: pad w axis=t 5→6 → w.s : {t:5▹6/chip, o:2} f32  after(chip:ld2)\n  chip:e1: rule x.s[t/chip, k] → a : {t:5▹6/chip, k:4} f32  after(chip:pd1)\n  \
+            chip:m1: matmul a[t/chip, k], w.s[t/chip, o] contract=t → y.p : {k:4, o:2} f32 +chip  after(chip:e1, chip:pd2)\n  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {k:4, o:2} f32 ^  after(chip:m1)\n  return y\n";
+        let own = |text: &str, r: usize| text.replace("CALL", CALL).replace("[N,", &format!("[{},", 3 - r)).replace(",N]", &format!(",{}]", 3 - r)).replace("A to B", &format!("{} to {}", 3 * r, 3 + 2 * r));
+        let log = |r: usize| {
+            let text = own(steps, r).replace("; ", "\n");
+            (format!("{r}"), format!("moonlet log 1\nrank {r} of 2\nop rule f g.py:1\ninput x %1:float32[{n},4]&0 at [{at},0]\ninput w %3:float32[{n},2]&3 at [{at},0]\n{text}aten::mm(self=%7, mat2=%3) -> %9:float32[4,2]&9 @ f.py:3\n\
+                begin 0 c10d::allreduce_(tensors=[%9]) group 0 [0,1] reduce sum @ f.py:5\nwaited 0\nresult %9 @ f.py:7\nfinished\n", n = 3 - r, at = 3 * r))
+        };
+        let said = told(system, &[log(0), log(1)]);
+        assert!(said.starts_with(&format!("unclear: rank 0 1, f.py:3: {why}")) || said.starts_with(&format!("unclear: rank 0, f.py:3: {}", own(why, 0))), "{said}");
     }
 
     /// A rank cuts all 5 rows into 2 and 3, calls the function for each, and joins what it gives.

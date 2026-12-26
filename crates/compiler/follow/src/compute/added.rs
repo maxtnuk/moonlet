@@ -20,15 +20,30 @@ impl Computer<'_> {
         self.part_of_a_sum(outs, "sum", &[(x, u)])
     }
 
+    /// Whether this is a sum over the rows of all its operands.
+    pub(super) fn adds_the_rows(&self, op: &str, outs: &[&Tensor], uneven: &[(&Rc<Tensor>, Uneven)]) -> bool {
+        let dim_of = |t: Option<&Rc<Tensor>>| t.and_then(|t| uneven.iter().find(|(o, _)| o.id == t.id)).map(|(_, u)| u.dim);
+        match (op, Computer::product(op)) {
+            (_, Some((other, dims))) => (dim_of(self.call.arg("self").tensor()), dim_of(self.call.arg(other).tensor())) == (Some(dims.0), Some(dims.1)),
+            ("sum" | "mean" | "amax", _) => self.removed(outs[0]).is_ok_and(|(gone, _)| dim_of(self.call.arg("self").tensor()) == Some(gone)),
+            _ => false,
+        }
+    }
+
+    /// The other operand, and the dimension that the product is over in each of them.
+    fn product(op: &str) -> Option<(&'static str, (usize, usize))> {
+        match op {
+            "mm" => Some(("mat2", (1, 0))),
+            "mv" => Some(("vec", (1, 0))),
+            "bmm" => Some(("mat2", (2, 1))),
+            "dot" => Some(("tensor", (0, 0))),
+            _ => None,
+        }
+    }
+
     /// `x[3:5].T @ y[3:5]`: the rows 3 and 4 of a sum over all of them.
     pub(super) fn rows_multiplied(&self, op: &str, outs: &[&Tensor]) -> Option<Vec<Made>> {
-        let (other, dims) = match op {
-            "mm" => ("mat2", (1, 0)),
-            "mv" => ("vec", (1, 0)),
-            "bmm" => ("mat2", (2, 1)),
-            "dot" => ("tensor", (0, 0)),
-            _ => return None,
-        };
+        let (other, dims) = Computer::product(op)?;
         let (x, y) = (self.call.arg("self").tensor()?, self.call.arg(other).tensor()?);
         let uneven = [(x, self.uneven_of(x)?.along(dims.0, &x.shape)?), (y, self.uneven_of(y)?.along(dims.1, &y.shape)?)];
         uneven[0].1.span.same_rows(&uneven[1].1.span).then(|| self.part_of_a_sum(outs, "product", &uneven))?

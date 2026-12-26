@@ -109,6 +109,11 @@ impl Lost {
         Lost { why: why.into(), place: place.into(), proof: proof.into(), told: false, way: false, back: None, early: false, adds: None, turned: None, unknown: false, help: None }
     }
 
+    /// The reason of another one, which makes this no surer.
+    pub(crate) fn because_of(&self, other: Lost) -> Lost {
+        Lost { why: other.why, place: other.place, unknown: other.unknown, ..self.clone() }
+    }
+
     /// Why, with the place if that is another one than the reader is at.
     pub(crate) fn because(&self, place: &str) -> String {
         if self.place.is_empty() || self.place == place { self.why.clone() } else { format!("{} ({})", self.why, self.place) }
@@ -200,7 +205,7 @@ impl Step {
             Step::Numbers(n) => return n.lost(program, reader),
             Step::Constant(n) => format!("{n:?} in every cell"),
             Step::Given(g) => return g.why.clone(),
-            Step::Uneven(u) => return u.why.clone(),
+            Step::Uneven(u) => return u.lost(program, reader, place),
             Step::Joined(j) => return j.why.clone(),
             Step::Terms(t) => t.what(program),
             Step::Placed(p) => p.what(program),
@@ -269,6 +274,13 @@ impl Computer<'_> {
     }
 
     pub(crate) fn results(&self, outs: &[&Tensor]) -> Vec<Made> {
+        self.found_out(outs).into_iter().map(|m| match m {
+            Made::Value(Err(e)) => Made::Value(Err(self.why_not_of_rows(outs, e))),
+            m => m,
+        }).collect()
+    }
+
+    fn found_out(&self, outs: &[&Tensor]) -> Vec<Made> {
         // these only wait, and give what they get
         let waits = matches!(self.op(), "wait_tensor" | "_wrap_tensor_autograd");
         // attention in single steps does this between its factors and its product
