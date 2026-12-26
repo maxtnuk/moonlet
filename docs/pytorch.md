@@ -94,6 +94,7 @@ A [plan](plan.md) says which piece of each value a device has, and where the dev
 The run by itself, [without the plan](pytorch/page.md), is a page too. `show` writes it:
 
 <!-- page: logs.html at step 5 -->
+![Both ranks do the same five steps, and then return their results. No rank sends anything. The pieces of the weights have a question mark.](images/logs.svg)
 
 At **step 5** each rank makes its result with `aten::mm`, and nothing follows: no rank sends anything.
 

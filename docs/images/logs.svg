@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 420" width="400" height="420" role="img" aria-labelledby="title text">
+  <!-- The words in class "m" are those of: examples/llama-mlp/logs/no-reduce/rank0.log examples/llama-mlp/logs/no-reduce/rank1.log -->
+  <title id="title">What the logs of the two ranks have</title>
+  <desc id="text">Both ranks do the same five steps: mm, silu, mm, mul, and mm at distributed.py:19. After step 5 each returns its result, and no rank has sent anything. The pieces of the weights have a question mark, because the logs do not say which cells they are.</desc>
+  <style>
+    text { font: 13px system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', Helvetica, Arial, sans-serif; fill: #1f2937 }
+    .m { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, 'Roboto Mono', 'DejaVu Sans Mono', monospace }
+    .b { font-weight: 700 } .d { fill: #566171 } .w { fill: #ffffff } .mid { text-anchor: middle } .end { text-anchor: end }
+  </style>
+  <rect x=".5" y=".5" width="399" height="419" rx="10" fill="#ffffff" stroke="#c3cad3"/>
+  <rect x="8" y="8" width="384" height="404" rx="8" fill="#f3f5f8" stroke="#c3cad3"/>
+    <text x="18" y="28" class="b">the logs of a run</text>
+    <text x="382" y="28" class="d end">without a plan</text>
+
+  <!-- rank 0 -->
+  <g transform="translate(16 38)">
+    <rect x="0" y="0" width="180" height="300" rx="8" fill="#ffffff" stroke="#2f6fd0" stroke-width="1.8"/>
+    <text x="12" y="21" class="b" style="fill: #2f6fd0">rank 0</text>
+    <rect x="12" y="32" width="48" height="36" rx="3" fill="#ffffff" stroke="#566171" stroke-dasharray="3 3"/>
+    <text x="36" y="48" class="m mid">gate</text>
+    <text x="36" y="63" class="b mid">?</text>
+    <rect x="66" y="32" width="48" height="36" rx="3" fill="#ffffff" stroke="#566171" stroke-dasharray="3 3"/>
+    <text x="90" y="48" class="m mid">up</text>
+    <text x="90" y="63" class="b mid">?</text>
+    <rect x="120" y="32" width="48" height="36" rx="3" fill="#ffffff" stroke="#566171" stroke-dasharray="3 3"/>
+    <text x="144" y="48" class="m mid">down</text>
+    <text x="144" y="63" class="b mid">?</text>
+    <rect x="12" y="80" width="156" height="26" rx="4" fill="#f3f5f8" stroke="#c3cad3"/>
+    <text x="20" y="97" class="d">1</text>
+    <text x="36" y="97" class="m b">aten::mm</text>
+    <text x="160" y="97" class="d end">x, gate</text>
+    <rect x="12" y="112" width="156" height="26" rx="4" fill="#f3f5f8" stroke="#c3cad3"/>
+    <text x="20" y="129" class="d">2</text>
+    <text x="36" y="129" class="m b">aten::silu</text>
+    <rect x="12" y="144" width="156" height="26" rx="4" fill="#f3f5f8" stroke="#c3cad3"/>
+    <text x="20" y="161" class="d">3</text>
+    <text x="36" y="161" class="m b">aten::mm</text>
+    <text x="160" y="161" class="d end">x, up</text>
+    <rect x="12" y="176" width="156" height="26" rx="4" fill="#f3f5f8" stroke="#c3cad3"/>
+    <text x="20" y="193" class="d">4</text>
+    <text x="36" y="193" class="m b">aten::mul</text>
+    <rect x="12" y="208" width="156" height="26" rx="4" fill="#2f6fd0" stroke="#2f6fd0"/>
+    <text x="20" y="225" class="w">5</text>
+    <text x="36" y="225" class="m b w">aten::mm</text>
+    <text x="160" y="225" class="w end">down</text>
+    <text x="12" y="254" class="m d">distributed.py:19</text>
+    <path d="M90 262 L90 272" fill="none" stroke="#566171" stroke-width="1.6"/>
+    <path d="M90 276 l-4.5 -7 l9 0 z" fill="#566171"/>
+    <text x="90" y="291" class="d mid">its result</text>
+  </g>
+
+  <!-- rank 1 -->
+  <g transform="translate(204 38)">
+    <rect x="0" y="0" width="180" height="300" rx="8" fill="#ffffff" stroke="#d9731a" stroke-width="1.8"/>
+    <text x="12" y="21" class="b" style="fill: #d9731a">rank 1</text>
+    <rect x="12" y="32" width="48" height="36" rx="3" fill="#ffffff" stroke="#566171" stroke-dasharray="3 3"/>
+    <text x="36" y="48" class="m mid">gate</text>
+    <text x="36" y="63" class="b mid">?</text>
+    <rect x="66" y="32" width="48" height="36" rx="3" fill="#ffffff" stroke="#566171" stroke-dasharray="3 3"/>
+    <text x="90" y="48" class="m mid">up</text>
+    <text x="90" y="63" class="b mid">?</text>
+    <rect x="120" y="32" width="48" height="36" rx="3" fill="#ffffff" stroke="#566171" stroke-dasharray="3 3"/>
+    <text x="144" y="48" class="m mid">down</text>
+    <text x="144" y="63" class="b mid">?</text>
+    <rect x="12" y="80" width="156" height="26" rx="4" fill="#f3f5f8" stroke="#c3cad3"/>
+    <text x="20" y="97" class="d">1</text>
+    <text x="36" y="97" class="m b">aten::mm</text>
+    <text x="160" y="97" class="d end">x, gate</text>
+    <rect x="12" y="112" width="156" height="26" rx="4" fill="#f3f5f8" stroke="#c3cad3"/>
+    <text x="20" y="129" class="d">2</text>
+    <text x="36" y="129" class="m b">aten::silu</text>
+    <rect x="12" y="144" width="156" height="26" rx="4" fill="#f3f5f8" stroke="#c3cad3"/>
+    <text x="20" y="161" class="d">3</text>
+    <text x="36" y="161" class="m b">aten::mm</text>
+    <text x="160" y="161" class="d end">x, up</text>
+    <rect x="12" y="176" width="156" height="26" rx="4" fill="#f3f5f8" stroke="#c3cad3"/>
+    <text x="20" y="193" class="d">4</text>
+    <text x="36" y="193" class="m b">aten::mul</text>
+    <rect x="12" y="208" width="156" height="26" rx="4" fill="#d9731a" stroke="#d9731a"/>
+    <text x="20" y="225" class="w">5</text>
+    <text x="36" y="225" class="m b w">aten::mm</text>
+    <text x="160" y="225" class="w end">down</text>
+    <text x="12" y="254" class="m d">distributed.py:19</text>
+    <path d="M90 262 L90 272" fill="none" stroke="#566171" stroke-width="1.6"/>
+    <path d="M90 276 l-4.5 -7 l9 0 z" fill="#566171"/>
+    <text x="90" y="291" class="d mid">its result</text>
+  </g>
+  <rect x="24" y="350" width="352" height="50" rx="14" fill="#ffffff" stroke="#6b4fa3" stroke-width="1.6" stroke-dasharray="5 4"/>
+  <text x="200" y="371" class="b mid">no rank sends anything</text>
+  <text x="200" y="389" class="d mid">? = the log does not say which cells these are</text>
+</svg>
