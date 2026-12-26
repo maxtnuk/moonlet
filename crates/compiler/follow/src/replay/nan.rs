@@ -21,7 +21,7 @@ use crate::replay::computed::place;
 /// Cells of a result that are NaN in the run, and numbers in the plan.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct NoNumber {
-    /// Counted in a row, and never none.
+    /// The numbers of the cells, counted through the whole tensor. Never empty.
     pub(super) cells: Vec<usize>,
     pub(super) shape: Vec<usize>,
     pub(crate) from: Rc<Start>,
@@ -73,7 +73,7 @@ const NONE: Cell = (0.0, 0.0);
 const ONE: Cell = (1.0, 0.0);
 
 impl NoNumber {
-    /// Where the first of them is.
+    /// The place of the first cell, by dimension.
     pub(crate) fn cell(&self) -> Vec<usize> {
         index(self.cells[0], &self.shape)
     }
@@ -102,7 +102,7 @@ impl Replay<'_> {
         (!cells.is_empty()).then(|| NoNumber { cells, shape: nan.cells.shape, from: nan.from, masks: self.masks(o.node) })
     }
 
-    /// Those of which a softmax makes a NaN.
+    /// The masks before a softmax that makes a NaN of them.
     fn masks(&self, node: usize) -> Vec<Mask> {
         let nodes = self.nodes;
         let mut found = vec![];

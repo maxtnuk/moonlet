@@ -23,7 +23,7 @@ pub(crate) struct Padded {
     all: Vec<Piece>,
     value: f64,
     before: Vec<usize>,
-    /// Without the new cells.
+    /// The shape before the new cells were added.
     shape: Vec<usize>,
 }
 
@@ -43,7 +43,7 @@ enum Of {
 pub(crate) struct Slide {
     x: Vec<Piece>,
     of: Of,
-    /// For each of the last dimensions.
+    /// For each of the last dimensions, its windows.
     rows: Vec<Rows>,
 }
 
@@ -95,7 +95,7 @@ impl Computer<'_> {
         let (x, pad) = (self.call.arg("self").tensor().filter(|x| x.dtype == out.dtype)?, self.sizes("pad")?);
         let all = self.known(x).ok()?;
         let mut before = vec![0; x.shape.len()];
-        // it begins with the last dimension
+        // `pad` begins with the last dimension
         before.iter_mut().rev().zip(pad.chunks(2)).for_each(|(b, p)| *b = p[0]);
         let value = if *self.call.arg("value") == Arg::None { 0.0 } else { self.call.arg("value").number()? };
         Some(Padded { all, value, before, shape: x.shape.clone() })
@@ -257,7 +257,7 @@ fn read(own: &Slid, which: usize, x: &Piece, rows: &[Rows]) -> Option<Read> {
     let mut head = Piece { dims: x.dims[..first].to_vec(), ..x.clone() };
     let (mut entries, mut last, mut windows, mut used) = (vec![], vec![], vec![], BTreeSet::new());
     for (dim, rows) in x.dims[first..].iter().zip(rows) {
-        // of an axis with one cell, the piece does not say the name
+        // a dimension with one cell has no digit that says the name of its axis
         let axis = seen.axes.iter().map(|(a, _)| a).find_map(|a| {
             let whole = match &dim[..] {
                 [] => !x.dims.iter().flatten().chain(x.fixed.keys()).any(|d| d.axis == *a),

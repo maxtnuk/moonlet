@@ -166,7 +166,7 @@ enum State {
     Is(Piece),
     /// The collective with this number makes it.
     Waiting(usize),
-    /// These views of the first tensor of the memory. Few are read after a write, and a loop can make hundreds of them.
+    /// Not computed yet: these views of the first tensor of the memory. Few are read after a write, and a loop can make hundreds of them.
     Through(Piece, Path),
     /// Memory that was empty, and these cells of it along `dim`, from `start` on, were written. In order, and not all of them yet.
     Filling { dim: usize, parts: Vec<(usize, Piece)> },
@@ -189,7 +189,7 @@ struct Sent {
     /// How many collectives of this group the rank began before.
     number: usize,
     reduce: Option<String>,
-    /// `None` if it is not one of these.
+    /// `None` for a message, a `broadcast`, and a call that is not known here.
     moves: Option<Moves>,
     /// Who has the value of a `broadcast`, by its number in the group.
     root: Option<usize>,

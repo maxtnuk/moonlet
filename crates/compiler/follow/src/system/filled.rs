@@ -27,13 +27,13 @@ pub(crate) enum Size {
     Positive,
     /// Such small numbers show an eps.
     Small,
-    /// And such large ones a bound.
+    /// Such large numbers show a bound.
     Large,
     /// Every second input is large and the others are small, so that `maximum x, w` is not always x.
     Even,
-    /// The other way round.
+    /// As `Even`, with the small inputs large and the large ones small.
     Odd,
-    /// So that the largest cell of a line is negative too, and a sum. In every second round, every second input is positive, for a product.
+    /// The largest cell of a line and a sum are negative too. In every second round every second input is positive, so that a product is negative.
     Negative,
 }
 
@@ -71,11 +71,11 @@ fn random(id: Id, set: usize, k: usize) -> u64 {
 pub(crate) struct Filled<'a> {
     program: &'a Program,
     size: Size,
-    /// How often there were numbers of this size before. These are others.
+    /// How many sets of this size came before. Each round has other numbers.
     round: usize,
-    /// What the inputs without axes are, and not a random number.
+    /// The number that every input without axes gets, instead of a random one.
     number: Option<f64>,
-    /// Whole numbers that are not random.
+    /// Whole numbers that these inputs get, instead of random ones.
     had: Option<&'a BTreeMap<Id, (String, Table)>>,
     budget: &'a Budget,
     /// `None` for those that cannot be computed.
@@ -151,7 +151,7 @@ impl<'a> Filled<'a> {
         all.iter().filter(move |e| matches!(e.op.as_str(), "lookup" | "update") && needed(e.reads[1], |k| all[k].reads.clone()).contains(&id))
     }
 
-    /// How many entries the tables have in which this input says the row. The first of them, if it says none.
+    /// How many rows the smallest table has in which this input says the row. 4 if it says none.
     fn rows(&self, id: Id) -> usize {
         let size = |e: &Expr| self.program.axes(e.reads[0]).into_iter().find(|(a, _)| *a == e.attrs[0]).map(|a| a.1);
         self.with_rows_of(id).filter_map(size).min().unwrap_or(4)

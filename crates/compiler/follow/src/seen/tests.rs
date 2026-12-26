@@ -339,7 +339,7 @@ fn heads_of_two_ranks_are_parts_of_one_sum() {
     assert_eq!((a.0, a.1, b.1), (b.0, Some((0, 2)), Some((1, 2))));
 }
 
-/// Then a rank has heads that do not belong together, and nothing may say that these are parts of the sum above.
+/// If a rank has `k`, `v` or `o` for the heads of the other rank, nothing may say that its result is a part of that sum.
 #[test_case("input k %2:float32[8,4]&2 at [0,FROM]"; "of the keys")]
 #[test_case("input v %3:float32[8,8]&3 at [0,WIDE]"; "of the values")]
 #[test_case("input o %4:float32[8,8]&4 at [WIDE,0]"; "of the output")]

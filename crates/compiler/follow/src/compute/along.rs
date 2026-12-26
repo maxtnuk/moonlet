@@ -57,7 +57,7 @@ impl Computer<'_> {
     fn sums(&self, out: &Tensor) -> Option<Vec<Piece>> {
         let x = self.call.arg("self").tensor()?;
         let n = x.shape.len();
-        // without any it is all of them
+        // without a dimension, PyTorch sums over all of them
         let mut left: Vec<usize> = match self.call.arg("dim") {
             Arg::List(dims) => dims.iter().map(|d| Some(d.whole()?.rem_euclid(n as i64) as usize)).collect::<Option<_>>()?,
             Arg::None => vec![],
@@ -114,7 +114,7 @@ impl Computer<'_> {
         }
         let dim = match self.call.arg("dim") {
             Arg::List(all) if all.len() == 1 => all[0].whole(),
-            // all dimensions
+            // without one it goes over all dimensions, and here that is this one
             Arg::List(_) | Arg::None if x.shape.len() == 1 => Some(0),
             n => n.whole(),
         };
@@ -176,7 +176,7 @@ impl Computer<'_> {
                 let shown = |n: f64| Decimal::new(n).map_or(n.to_string(), |d| d.to_string());
                 let but = near.map_or("which the plan does not compute".to_string(), |n| format!("and the plan has by={}", shown(n)));
                 // an infinite bound does nothing, or makes all cells the same
-                // integers can be shifted after it as well as before
+                // and integers can be shifted after the bound as well as before
                 let sure = self.program.understood && !is_integer(elem) && by.is_finite() && !made.iter().any(|p| self.program.blind[p.of]);
                 // a factor can come after the bound: max(x · 2, 1) is max(x, 0.5) · 2
                 return Err(Lost { way: true, ..self.lost(Proof::Missing.only_if(sure), format!("{name} of {} by={}, {but}", self.program.name(&made[0]), shown(*by))) });
@@ -206,7 +206,7 @@ impl Computer<'_> {
     pub(crate) fn axis(&self, p: &Piece, dim: i64) -> Option<String> {
         let d = &p.dims[dim.rem_euclid(p.dims.len().max(1) as i64) as usize];
         let axes = self.program.axes(p.of);
-        // of an axis with one cell nothing is left to see
+        // a dimension with one cell does not say of which axis it is
         axes.iter().find(|(a, n)| *n > 1 && *d == Digit::all(a, *n)).map(|(a, _)| a.to_string())
     }
 

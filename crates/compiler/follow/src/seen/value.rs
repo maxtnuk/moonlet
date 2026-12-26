@@ -98,7 +98,7 @@ impl Values {
         reads.iter().flat_map(|r| self.all[*r].basis.iter().cloned()).collect()
     }
 
-    /// That of what is computed from these: unknown for the reason of the first one that is.
+    /// The place of what is computed from `reads`: if some of them are unknown, it is unknown for the reason of the first one.
     pub(super) fn place(&self, reads: &[Id]) -> Place {
         reads.iter().map(|r| &self.all[*r].place).find(|p| **p != Place::Known).cloned().unwrap_or(Place::Known)
     }
@@ -160,7 +160,7 @@ impl Values {
         self.whole(id, shape)
     }
 
-    /// The same for an operation that is linear in all `reads` that are parts of a sum: they and the result are the same part, each of its own sum.
+    /// As `alone`, for an operation that is linear in all `reads` that are parts of a sum: they and the result are the same part, each of its own sum.
     pub(super) fn alone_in_parts(&mut self, how: &str, reads: &[Piece], shape: &[usize]) -> Option<Piece> {
         let from = reads.iter().find(|p| !p.sums.is_empty())?;
         if reads.iter().any(|p| !p.sums.is_empty() && p.sums != from.sums) {
@@ -180,7 +180,7 @@ impl Values {
         Some(made)
     }
 
-    /// The same, given to all ranks by a collective, whatever each of them had.
+    /// As `alone`, for what a collective gives to all ranks, whatever each of them had.
     pub(super) fn met(&mut self, how: &str, at: &str, reads: &[Piece], shape: &[usize]) -> Piece {
         let p = self.alone(how, reads, shape);
         self.all[p.of].basis = [(Basis::Met, at.to_string())].into();
@@ -188,7 +188,7 @@ impl Values {
         p
     }
 
-    /// The same is done to each cell, or along the digits that `how` has.
+    /// One operation is done to each cell, or along the digits that `how` has.
     pub(super) fn each(&mut self, how: &str, x: &Piece) -> Piece {
         let of = self.add((format!("each {how}"), vec![x.of]), |all, _| Value { axes: all.all[x.of].axes.clone(), place: all.place(&[x.of]), basis: all.basis(&[x.of]) });
         Piece { of, ..x.clone() }
@@ -353,7 +353,7 @@ impl Match {
         Some(Match { a: a.axis.clone(), b: b.axis.clone(), lo_a: a.inner, lo_b: b.inner, count: (size_a / a.inner).min(size_b / b.inner) })
     }
 
-    /// How far this goes if the other goes on from there: they have one axis in common, and not both.
+    /// The count up to which this goes if `next` goes on from there along the one axis that both have. `None` if they have no axis or both in common.
     fn below(&self, next: &Match) -> Option<usize> {
         let (lo, from) = match (self.a == next.a, self.b == next.b) {
             (true, false) => (self.lo_a, next.lo_a),
@@ -504,7 +504,7 @@ mod tests {
         Match { a: a.into(), b: b.into(), lo_a, lo_b, count }
     }
 
-    /// The other one is that the 4 heads of q, each of 2 cells, go with those of k.
+    /// Whether a match covers that the 4 heads of q, each of 2 cells, go with those of k.
     #[test_case(m("q", "k", 1, 1, 8) => true; "all cells of both")]
     #[test_case(m("q", "k", 1, 2, 8) => false; "each with the one after the next")]
     #[test_case(m("q", "k", 1, 1, 4) => false; "only the first two heads")]

@@ -130,7 +130,7 @@ pub(crate) struct Program {
     /// The values that are made of windows.
     pub(crate) windows: Vec<(Id, windows::Slid)>,
     pub(crate) points: Vec<Option<Point>>,
-    /// Which of them have none for a reason that leaves everything open.
+    /// For each value, whether it has no point because of a sum, a root or the like. Then a tensor can still be this value.
     pub(crate) blind: Vec<bool>,
     /// Which of them are made with a `cut` or a `join`. Such a value can be written in many ways: joined first and computed later, or the other way
     /// round. So that a tensor is another expression does not say that it has other cells.
@@ -142,7 +142,7 @@ pub(crate) struct Program {
     /// How it divides axes that are padded, with their number of cells without the padding.
     pub(crate) uneven: BTreeSet<(Digit, usize)>,
     pub(crate) names: HashMap<Id, Vec<(ValueName, Type)>>,
-    /// The lines that each line waits for itself. With those before them too it would take the square of the number of lines.
+    /// The lines that each line waits for directly. With those before them too it would take the square of the number of lines.
     after: HashMap<InstrRef, Vec<InstrRef>>,
     /// What an expression is with its axes renamed, taken apart or joined, and back.
     views: HashMap<Id, Vec<View>>,

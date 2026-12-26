@@ -16,7 +16,7 @@ pub(crate) struct Joined {
     dim: usize,
     /// How many cells each has along `dim`.
     parts: Vec<(usize, Rc<Made>)>,
-    /// For a reader that needs all of it.
+    /// What to say of a reader that needs all parts as one value.
     pub(crate) why: Lost,
 }
 
@@ -91,7 +91,7 @@ impl Computer<'_> {
         }).collect())
     }
 
-    /// The same for each part, if the operation does not look from one to the other.
+    /// The result of the operation for each part, if no cell of the result needs cells of two parts.
     fn each_part(&self, op: &str, outs: &[&Tensor]) -> Option<Vec<Option<Made>>> {
         let tensors: Vec<&Rc<Tensor>> = self.call.args.iter().flat_map(|(_, a)| a.tensors()).map(|t| t.0).collect();
         let joined: Vec<(&Rc<Tensor>, Joined)> = tensors.iter().filter_map(|t| Some((*t, self.joined_of(t)?))).collect();

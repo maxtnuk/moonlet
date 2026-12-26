@@ -67,7 +67,7 @@ fn shown(t: &Times, rank: usize) -> Vec<String> {
     t.steps[rank].iter().map(|r| r.map_or("-".into(), of)).collect()
 }
 
-/// They count from the first operation.
+/// The times count from the first operation.
 #[test]
 fn each_operation_has_its_time() {
     let t = both(&LOG, &TRACE, |_| {}).unwrap();
@@ -84,7 +84,7 @@ fn on_a_gpu_the_kernels_and_the_copies_count() {
     assert_eq!(shown(&both(&LOG, &events("41 1 @5"), |_| {}).unwrap(), 0)[4], "20-23 work 26-35");
 }
 
-/// The file has the inner one first here, and one begins when the other ends.
+/// The file has the inner `mm` before the operation that calls it, and `silu` begins when `mm` ends.
 #[test]
 fn times_that_are_the_same() {
     let events = ["10 5 aten::mm [6,2] [2,8]", "10 10 mm_and_silu [6,2] [2,8]", "15 4 aten::silu [6,8]", "20 2 c10d::allreduce_ [[6,8]]", TRACE[4]];
@@ -162,7 +162,7 @@ fn clocks(change: impl Fn(&mut Value)) -> (Option<Apart>, String) {
     (t.apart, shown(&t, 1)[2].clone())
 }
 
-/// It is no part of the program, and lets the ranks begin together.
+/// This barrier is no part of the program, and lets the ranks begin together.
 #[test]
 fn a_barrier_before_the_first_operation_does_not_count() {
     let events = [&["1 1 aten::empty size=[1]", "3 4 c10d::barrier [1]", "3 5 gloo:barrier"], &TRACE[..]].concat();

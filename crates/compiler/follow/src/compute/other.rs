@@ -81,7 +81,7 @@ impl Other {
         if !self.converted && there.iter().any(|id| same(id) == Some(true)) {
             return Lost { proof: Proof::Open, ..self.why.clone() };
         }
-        // numbers can come after an exchange
+        // a factor can still come after an exchange, so another number there is not sure to be wrong
         let last = !matches!(reader, Reader::Exchange(_)) && !there.is_empty() && there.iter().all(|id| same(id) == Some(false));
         let proof = self.why.proof.max(Proof::Off.only_if(last && program.understood && !program.has_numbers));
         Lost { proof, way: self.why.way, ..self.first.clone().filter(|_| proof > Proof::Open).unwrap_or_else(|| self.why.clone()) }
@@ -101,7 +101,7 @@ impl Operand {
         Operand { at: [n; CELLS], dims: vec![], converted: false, first: None, why: None }
     }
 
-    /// Counted from the last one.
+    /// The dimension `k`, counted from the last one.
     fn along(&self, k: usize) -> Along {
         self.dims.len().checked_sub(k + 1).map_or(Along::of(1), |j| self.dims[j].clone())
     }
@@ -235,7 +235,7 @@ impl Computer<'_> {
             (Some(a), Some(b)) => if b.proof > a.proof { b } else { a },
             (a, b) => a.or(b).unwrap_or_else(|| why.clone()),
         };
-        // it can still be right, and then what was before was only another way to write it
+        // if the system has the result, the steps before it were only another way to write it
         let elem = elem(&out.dtype);
         let first = self.first(&at, elem, why).and_then(|_| x.first.or(y.first)).or_else(|| {
             let here = if known { why.clone() } else { self.lost(false, format!("{}, whose result the plan does not have in any way", self.op())) };

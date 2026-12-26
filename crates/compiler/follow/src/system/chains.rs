@@ -14,9 +14,9 @@ pub(crate) struct Linear {
     most: (f64, f64),
     /// How many steps rounded.
     rounds: usize,
-    /// A step went where numbers end, such as `x * 1e-40 * 1e40`.
+    /// On the way a number was infinite, or the factor below 1e-9 or not below 1e9: `x * 1e-40 * 1e40`.
     wild: bool,
-    /// A size that some cells of x have for sure, or all are less: that of its bound. Digits that are small next to it are not missed.
+    /// The bound of x, if it has one: some cells are that large, or all are smaller. Digits that are small next to it are not missed.
     size: f64,
 }
 
@@ -82,7 +82,7 @@ impl Linear {
         Linear { by, most: (self.most.0.sqrt(), 0.0), rounds: self.rounds + usize::from(by.log2().fract() != 0.0), ..self }
     }
 
-    /// The same for an x that has a bound of this size.
+    /// The same numbers, for an x that has a bound of this size.
     pub(crate) fn next_to(self, bound: f64) -> Linear {
         Linear { size: bound.abs(), ..self }
     }
@@ -156,7 +156,7 @@ pub(crate) struct Chains {
     from: Vec<(Id, Linear)>,
     /// For each start, what begins there.
     with: HashMap<Id, Vec<Id>>,
-    /// The same for two expressions that are equal without any number in them, with the names of axes left out: `(x · 2) ⊙ w` and `(x ⊙ w) · 2`.
+    /// One number for all expressions that are equal without the numbers in them and the names of axes: for `(x · 2) ⊙ w` and `(x ⊙ w) · 2`.
     bare: Vec<usize>,
 }
 
@@ -285,7 +285,7 @@ mod tests {
         a.compared(elem, &b)
     }
 
-    /// f(own) = l, and f of `own` is l again.
+    /// `f = l.after(own)`, and `f` of `own` is `l` again.
     #[test_case(X.scaled(2.0).offset(1.0), X.scaled(4.0) => Some((0.5, 1.0)); "a factor")]
     #[test_case(X.scaled(2.0).offset(1.0), X.offset(3.0) => Some((2.0, -5.0)); "a number")]
     #[test_case(X.scaled(0.1).offset(0.3), X.scaled(0.1).offset(0.3) => Some((1.0, 0.0)); "the same")]

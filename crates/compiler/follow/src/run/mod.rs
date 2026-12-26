@@ -63,7 +63,7 @@ impl From<Known> for State {
     }
 }
 
-/// A gather of what the system computes before or after its own.
+/// A gather of what the system computes before or after its own gather.
 struct Moved {
     rank: usize,
     place: String,
@@ -88,7 +88,7 @@ struct Started {
     /// How many of this group the rank started before.
     number: usize,
     reduce: Option<String>,
-    /// Of its tensors that have their cells in another order, or with gaps.
+    /// The tensors of the call that have their cells in another order, or with gaps.
     strides: Vec<(usize, Vec<usize>)>,
     /// `None` for a collective that is not understood.
     moves: Option<Moves>,
@@ -98,14 +98,14 @@ struct Started {
     root: Option<broadcast::Root>,
     scatter: Option<scatter::Scatter>,
     given: Known,
-    /// The same, if that is no value of the system.
+    /// What it gives, if that is no value of the system but a step to one.
     step: Option<Step>,
     /// What it sends, as far as it can be computed.
     node: Option<usize>,
     targets: Vec<Rc<Tensor>>,
     /// What the targets are afterwards, once all ranks were there.
     made: Option<Vec<State>>,
-    /// The same, to be computed.
+    /// How the targets can be computed.
     nodes: Vec<Option<usize>>,
     waited: bool,
     /// Whether the rank is alone in the group, so that this changed nothing.
@@ -168,7 +168,7 @@ pub(crate) struct Run<'a> {
     /// Whether an exchange was taken for one of the system that is made with `cut` or `join`, which may be another one. Then no later exchange is surely
     /// one too many, and none that is missing is surely left out.
     guessed: bool,
-    /// Right if the results are.
+    /// These gathers are right if the results are.
     moved: Vec<Moved>,
     names: help::Names,
     /// The results that rounding could hide a difference in. It is only said if that is why the answer is unclear.

@@ -54,7 +54,7 @@ impl Values {
                 return None;
             }
             for (x, y) in d.iter().zip(e) {
-                // the same for all heads goes with each of them
+                // cells that are the same for all heads go with each head
                 if x.is_copy() && x.count == y.count {
                     continue;
                 }
@@ -94,7 +94,7 @@ fn new_axis(id: moonlet_same::Id) -> String {
 
 struct Named {
     to: BTreeMap<String, String>,
-    /// Those that it has some of the cells of, and of which the others are no part of it.
+    /// The axes of its dimensions and fixed digits, by the names in the first piece.
     axes: BTreeSet<String>,
     fixed: Fixed,
     /// Of axes that the first piece does not have, by their own names.
@@ -102,8 +102,8 @@ struct Named {
     sums: Vec<Fixed>,
 }
 
-/// What all with this axis have the same number of. Cells 4 and 5 of 8 are both in the third pair, and are its first and its second cell: the
-/// pair is taken out, and the cells within it are left.
+/// Takes out of `all` the digits of which all pieces with that axis have one number. Cells 4 and 5 of 8 are both in the third pair, and are its
+/// first and its second cell: the pair is taken out, and the cells within it are left.
 fn split_off_shared(all: &mut [Fixed], axes: &[&BTreeSet<String>]) -> Fixed {
     let mut shared = vec![];
     let digits: BTreeSet<Digit> = all.iter().flat_map(|f| f.keys().cloned()).collect();

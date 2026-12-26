@@ -73,8 +73,8 @@ use std::fmt;
 pub enum Answer {
     /// Every rank computed its result as the system says, with the same communication and no other. With what is good to know.
     Matches(Vec<String>),
-    /// The same, if these hold: that a function of the run computes what the instruction does for which the program says that it stands. Its inside
-    /// is not compared. Then what is good to know, with how the function was called.
+    /// As [`Answer::Matches`], if these hold: that a function of the run computes what the instruction does for which the program says that it stands.
+    /// Its inside is not compared. Then what is good to know, with how the function was called.
     MatchesIf(Vec<String>, Vec<String>),
     /// A rank does something that the system does not say. The values can be the same by chance.
     Different(Vec<Finding>),
@@ -115,7 +115,7 @@ pub fn follow(system: &System, logs: &[(String, String)], known: &Instructions) 
     follow_with(system, logs, known, vec![])
 }
 
-/// With the whole numbers that the run had in its inputs.
+/// As [`follow`]. `had` are the whole numbers that the run had in its inputs.
 fn follow_with(system: &System, logs: &[(String, String)], known: &Instructions, had: Vec<(Input, Vec<f64>)>) -> Result<Answer, Error> {
     let program = system::Program::of(system, known)?;
     let logs = log::Log::all(logs, Some(program.devices))?;

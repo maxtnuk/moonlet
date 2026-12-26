@@ -21,7 +21,7 @@ impl Budget {
         self.short.get()
     }
 
-    /// `None` if that is more than there is.
+    /// Takes so many steps. `None` if fewer are left.
     pub(crate) fn take(&self, steps: usize) -> Option<()> {
         let left = self.left.get().checked_sub(steps);
         match left {
@@ -80,7 +80,7 @@ impl Cells {
     pub(crate) fn joined(&self, and: bool, shape: &[usize], y: &Cells) -> Option<Cells> {
         Cells::new(shape, |i| {
             let made = match (truth(self.at(&i)), truth(y.at(&i))) {
-                // one of them says it all
+                // one of them decides: a 0 for `&`, and any other number for `|`
                 (Some(a), _) | (_, Some(a)) if a != and => Some(a),
                 (Some(_), Some(_)) => Some(and),
                 _ => None,
@@ -223,15 +223,15 @@ pub(crate) fn cell(op: &str, digit: f64, x: Cell, y: Cell) -> Option<Cell> {
         }
         "softplus" => {
             let v = a.max(0.0) + (-a.abs()).exp().ln_1p();
-            // where a program stops to add the logarithm
+            // of a large number a program can give the number itself, as `softplus` of PyTorch does above 20
             (v, ea + digit * v * (2.0 + a.abs().min(1.0)) + if a >= 15.0 { (-a).exp() } else { 0.0 })
         }
-        // near 0 a root is much further off than what it is of
+        // near 0 a root is much further off than its number: √0.0001 is 0.01
         "sqrt" => (a.sqrt(), if ea == 0.0 { 0.0 } else { (ea / (2.0 * a.sqrt())).min(ea.sqrt()) }),
         "abs" => (a.abs(), ea),
-        // of whole numbers, which are not rounded
+        // only for numbers that are not rounded: the floors of 1.999 and 2.001 are not the same
         "floor_divide" => (if ea + eb == 0.0 { (a / b).floor() } else { f64::NAN }, 0.0),
-        // of the one that it is, if the other one is far away
+        // as far off as the one that is chosen, if the other one is far away from it
         "maximum" | "minimum" => {
             let first = (a > b) == (op == "maximum");
             let far = (a - b).abs() > 4.0 * (ea + eb);

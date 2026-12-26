@@ -87,7 +87,7 @@ impl Pairs<'_> {
         Ok(())
     }
 
-    /// Goes over the lines that a trace does not have.
+    /// Skips the lines that a trace does not have.
     fn unwatched(&mut self) {
         while self.lines.get(self.found.len()).is_some_and(|l| l.2.op == WRAP) {
             self.found.push(None);
@@ -124,7 +124,7 @@ impl Pairs<'_> {
         if self.found.len() > before {
             return inside;
         }
-        // what it calls has no lines either, so it is the one that is said
+        // the log has no lines for what this calls either, so the error names this one
         if inside.is_ok() && NOTHING.contains(&call.name.as_str()) {
             return Ok(());
         }

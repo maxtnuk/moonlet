@@ -212,7 +212,7 @@ impl Run<'_> {
         }).collect();
         for (r, place, proof, kind, text, other) in open {
             let said = |f: &Found| f.proof == proof && f.finding.place == place && f.finding.text == text;
-            // it can be taken back already
+            // for this rank it can be taken back already
             if let Some(f) = self.found.iter_mut().find(|f| said(f) && f.finding.ranks.contains(&r)) {
                 f.finding.ranks.retain(|x| *x != r);
                 self.say_kind(kind, Proof::Open, r, &place, format!("{text}. It can be a step in another order: the {other} exchanges the same value, and is not compared as a step"));

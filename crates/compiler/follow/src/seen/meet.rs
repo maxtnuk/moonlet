@@ -47,7 +47,7 @@ impl Watch<'_> {
             s.targets = if s.call.op == "c10d::broadcast_" { vec![root.sent.clone()] } else { vec![] };
             first = Some(root.sent);
         } else if s.call.op != "c10d::send" {
-            // it could write to any of them
+            // a call that is not known here could write to any of its tensors
             s.targets = s.call.args.iter().flat_map(|(_, a)| a.tensors()).map(|(t, _)| t.clone()).collect();
         }
         if let Some(t) = first {

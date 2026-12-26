@@ -113,7 +113,7 @@ impl Values {
         self.pair("embedding", how, &hot, table, [&all[..=n], &all[n..], &letters(&all[..n], &all[n + 1..])])
     }
 
-    /// The same with the numbers of the rows within the piece, and not in the whole table: the ids, their range, and what the rows become.
+    /// As `looked_up`, with the numbers of the rows within the piece, and not in the whole table.
     pub(super) fn looked_up_here(&mut self, how: &str, local: &Piece, table: &Piece) -> Option<Fact> {
         let Fact::Local(ids, range) = self.fact(local.of)?.clone() else { return None };
         let ids = Piece { of: ids, ..local.clone() };
@@ -200,7 +200,7 @@ aten::index_put_(self=!%8, indices=[%5], values=%9, accumulate=false) -> %8 @ f.
         found(&run(both(&(LOOKUP.replace(from, to) + END)), &nobody))
     }
 
-    /// Numbers that are not less the start of the piece ask for other rows on each rank.
+    /// Ids from which the start of the piece was not taken off ask for other rows on each rank.
     #[test]
     fn a_piece_as_if_it_were_the_whole_table() {
         let s = run(both("input ids %0:int64[3]&0 at [0]\ninput t %1:float32[2,3]&1 at [FROM,0]\naten::embedding(weight=%1, indices=%0) -> %2:float32[3,3]&2 @ f.py:1\nresult %2 @ f.py:2\nfinished\n"), &nobody);

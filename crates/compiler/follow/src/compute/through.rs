@@ -63,7 +63,7 @@ impl Computer<'_> {
         x.iter().flat_map(of).collect()
     }
 
-    /// The same with the values at which these start.
+    /// The same with the values at which the chains of these values start.
     fn at_starts(&self, all: Vec<(Piece, Linear)>) -> Vec<(Piece, Linear)> {
         let mut out: Vec<(Piece, Linear)> = vec![];
         for (p, f) in all {

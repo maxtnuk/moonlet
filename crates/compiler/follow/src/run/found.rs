@@ -17,7 +17,7 @@ pub(super) enum Kind {
     Cell,
     /// The result is a part of a sum.
     Part,
-    /// The line that did something else, and not only one where that shows. The others are those of [`crate::compute::Lost`].
+    /// The line that did something else, and not only one where that shows. The fields are those of [`crate::compute::Lost`].
     Cause { why: String, early: bool, shown: Shown, turned: Option<Id>, unknown: Option<Box<Unknown>> },
     /// An `all_gather` of this value once more than in the plan.
     GatheredAgain(Id),

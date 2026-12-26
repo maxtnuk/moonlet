@@ -12,7 +12,7 @@ const VIEWS: usize = 256;
 /// An expression with the same cells as another one.
 pub(super) struct View {
     of: Id,
-    /// Which digits of the other one are which of this.
+    /// Each digit of the other expression, with the digit of this one that it is.
     table: Vec<(Digit, Digit)>,
     entry: Entry,
 }

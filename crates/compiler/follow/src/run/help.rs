@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) struct Names {
     /// By the name in the run: `x[tok, hidden]`, or what there is to choose from.
     all: BTreeMap<String, String>,
-    /// Those whose axes are only right in this order.
+    /// The names whose axes must stand in the order that `all` shows.
     ordered: BTreeSet<String>,
     /// What was said about them.
     texts: BTreeSet<String>,
@@ -57,7 +57,7 @@ pub(super) fn partners(run: &[(String, Vec<usize>)], plan: &[(String, Vec<usize>
     }).collect()
 }
 
-/// The same at several places is said once, with the others after it.
+/// A finding that is there at several places is said once, with the other places after it.
 fn folded(found: Vec<Finding>) -> Vec<Finding> {
     let mut all: Vec<(Finding, Vec<String>)> = vec![];
     for f in found {

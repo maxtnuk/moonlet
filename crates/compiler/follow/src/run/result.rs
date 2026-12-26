@@ -100,10 +100,10 @@ impl<'a> Run<'a> {
                 });
                 // the program can only have named its results in another order
                 let returned = all.iter().any(|p| p.of != *id && self.program.returns.iter().any(|(other, ..)| p.of == *other));
-                // and two formulas can be the same, above all if one of them has an infinite number
+                // two formulas can have the same cells, above all if one of them has an infinite number
                 let equal = all.iter().any(|p| p.of != *id && self.program.look_equal(p.of, *id) != Some(false));
                 let equal = equal || self.program.infinite && all.iter().all(|p| p.of != *id);
-                // what was just written to a row is what the row has
+                // the program can have the number of a row in its text: `cache[3]` for `cache[slot]`, or what was just written there
                 let row = all.iter().any(|p| self.program.is_row_of(*id, p.of));
                 if returned {
                     self.unclear = true;

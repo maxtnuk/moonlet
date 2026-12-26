@@ -31,7 +31,7 @@ pub(crate) struct Given {
     from: i64,
     /// All cells as if every number was `from`, then as if it was `from + 1`, and so on.
     each: Vec<Cells>,
-    /// Whether a number outside of these gives what the next one of them gives. Otherwise the input has no such number.
+    /// Whether a number outside of these gives the same cells as the nearest one of them. Otherwise the input has no such number.
     open: bool,
     /// What to say if this is no value of the system.
     pub(super) why: Lost,

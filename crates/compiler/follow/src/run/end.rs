@@ -59,9 +59,9 @@ impl<'a> Run<'a> {
             let more = |n: &&String| !self.program.loads.contains_key(*n) || !self.program.loaded(n, r).is_empty();
             let names_more = rank.given.keys().any(|n| !self.program.loads.contains_key(n));
             let (results, unpaired) = (rank.results, unpaired(self.program.names_of(r, |n| rank.given.contains_key(n) || rank.received.contains(n)), rank.given.keys().chain(rank.received.iter().filter(|n| !rank.given.contains_key(*n))).filter(more)));
-            // it says why the rest is not understood
+            // the names that do not fit say why the rest is not understood
             if let Some(text) = unpaired {
-                // of one that is only missing, the cells can still tell: another rank can add the bias for all
+                // if an input is only missing, the cells of the results can still tell: another rank can add the bias for all
                 self.unclear |= names_more;
                 self.ask_names(r, &text);
                 self.say_of_value(false, r, "", text.clone());
@@ -81,7 +81,7 @@ impl<'a> Run<'a> {
                 self.unclear |= self.found.is_empty();
                 let before = self.found.len();
                 self.say_of_value(sure, r, &place, text.clone());
-                // it is the reason for what is wrong after it, and the first one for that of the others
+                // a missing step is the reason for what is wrong after it, so it is said before that. Several of them stay in their order
                 if sure && self.found.len() > before {
                     self.found[first..].rotate_right(1);
                     first += 1;
@@ -127,7 +127,7 @@ impl<'a> Run<'a> {
             if rank.at < rank.log.events.len() || rank.log.events.last() != Some(&Event::Finished) || !rank.went_wrong() {
                 continue;
             }
-            // another one could be several of these at once, and that it is not understood is said already
+            // a collective that is not understood could be several of the missing exchanges at once, and that it is not understood is said already
             if rank.started.iter().any(|s| s.moves.is_none() && !s.single && s.call.op != "c10d::barrier") {
                 continue;
             }
@@ -209,7 +209,7 @@ impl<'a> Run<'a> {
         self.orders_of_other_steps();
         let p = self.program;
         let mut notes = vec![];
-        // most runs, and then there is no need to look at every two exchanges
+        // most runs have the order of the system, and need no look at every two exchanges
         if self.ranks.iter().all(|r| r.did.values().is_sorted()) {
             return notes;
         }

@@ -68,7 +68,7 @@ impl<'a> Run<'a> {
             if let [sent] = &s.call.tensors("input_tensors")[..] {
                 s.given = rank.read(sent, &s.call.place, self.program, Reader::Other);
             }
-            // it could write to any of them
+            // a call that is not known here could write to any of its tensors
             s.targets = s.call.args.iter().flat_map(|(_, a)| a.tensors()).map(|(t, _)| t.clone()).collect();
         }
         for (t, _) in s.call.args.iter().flat_map(|(_, a)| a.tensors()) {
@@ -141,7 +141,7 @@ impl<'a> Run<'a> {
         let of = |(r, k): &(usize, usize)| &self.ranks[*r].started[*k];
         let first = of(&calls[0]);
         let Some(moves) = first.moves else {
-            // it moves nothing, and every rank waits for all others in the same place
+            // a barrier moves nothing, and every rank waits for all others in the same place
             if first.call.op != "c10d::barrier" {
                 let text = format!("{} is not understood here", first.name());
                 calls.iter().zip(&places).for_each(|(c, place)| self.say(false, c.0, place, text.clone()));
@@ -220,7 +220,7 @@ impl<'a> Run<'a> {
         self.finish(calls, |place, _| Err(told(place)));
     }
 
-    /// Of some ranks it is not known what they give.
+    /// Says what is wrong, or not known, if it is not known what some ranks give.
     fn give_unknown(&mut self, calls: &[(usize, usize)], moves: Moves) {
         let of = |(r, k): &(usize, usize)| &self.ranks[*r].started[*k];
         let all: Vec<_> = calls.iter().filter_map(|c| Some((c.0, of(c).call.place.clone(), of(c).given.clone().err()?))).collect();

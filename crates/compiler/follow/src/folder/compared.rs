@@ -59,7 +59,7 @@ impl Compared {
         }
     }
 
-    /// Nothing could be compared.
+    /// The answer if nothing could be compared.
     pub(super) fn unclear(why: String, help: Option<String>) -> Compared {
         Compared::of(Answer::Unclear(vec![Finding { sure: false, ranks: vec![], place: String::new(), text: why, help }]))
     }
@@ -86,7 +86,7 @@ impl Compared {
         Compared::of(with(answer, wrong))
     }
 
-    /// `by` compares the cells.
+    /// The answer if nobody compared the cells. `by`: how the reader can do that.
     pub(super) fn without_cells(answer: Answer, inputs: &[Input], by: &str) -> Compared {
         let (mut all, taken) = (Compared::of(answer), taken(inputs, by));
         match all.kind {

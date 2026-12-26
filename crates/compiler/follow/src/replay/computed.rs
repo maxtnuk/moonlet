@@ -49,7 +49,7 @@ impl Computer<'_> {
                 read("self")?.solved(triangle, &read("B")?, shape, digit, budget)
             }
             "convolution" if *arg("transposed") == Arg::Bool(false) => self.convolved(shape, digit, budget),
-            // where they are is not computed
+            // the second result, the places of the largest cells, is not computed
             "max_pool2d_with_indices" | "max_pool3d_with_indices" if which == 0 => self.largest_of_windows(shape, budget),
             "avg_pool2d" | "avg_pool3d" if [arg("divisor_override"), arg("ceil_mode"), arg("count_include_pad")] == [&Arg::None, &Arg::Bool(false), &Arg::Bool(true)] => {
                 self.mean_of_windows(shape, digit, budget)
@@ -92,7 +92,7 @@ impl Computer<'_> {
                 let x = read("self")?;
                 x.lines(dim(&x)?, budget, |l| Some(running(l, |a, b| (a.0 + b.0, a.1 + b.1 + digit * (a.0 + b.0).abs()))))
             }
-            // where they are is not computed
+            // the second result, the places of the largest cells, is not computed
             "cummax" if which == 0 => {
                 let x = read("self")?;
                 x.lines(dim(&x)?, budget, |l| Some(running(l, |a, b| (a.0.max(b.0), a.1.max(b.1)))))
@@ -133,7 +133,7 @@ impl Computer<'_> {
                 let (x, k) = (read("self")?, arg("k").whole()? as usize);
                 x.lines(dim(&x)?, budget, |l| if which == 0 { highest(l, k) } else { best(l, k) })
             }
-            // `argsort` is the second result of it
+            // `argsort` is the second result of `sort`
             "sort" => {
                 let (x, down, stable) = (read("self")?, *arg("descending") == Arg::Bool(true), *arg("stable") == Arg::Bool(true));
                 let turned = |c: &Cell| if down { *c } else { (-c.0, c.1) };

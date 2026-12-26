@@ -37,7 +37,7 @@ pub(crate) fn rounding(elem: &str) -> Option<f64> {
     })
 }
 
-/// How far a type puts this number from where it is. Whole numbers and such as 0.5 stay, and infinity.
+/// How far a number can move when a type rounds it. Whole numbers, numbers such as 0.5 and infinity do not move.
 pub(crate) fn rounded(v: f64, digit: f64) -> f64 {
     let first = v.abs() / 2f64.powf(v.abs().log2().floor());
     if v == 0.0 || v.is_infinite() || digit == 0.0 || (first / digit).fract() == 0.0 { 0.0 } else { digit * v.abs() }
@@ -56,7 +56,7 @@ fn is_end(v: f64, digit: f64) -> bool {
     v.abs() <= end && rounded(v, digit) == 0.0 && fitted((v, 0.0), digit).0.is_nan()
 }
 
-/// Whether `x + y` is `x`, because `x` is such a number.
+/// Whether `x + y` is `x`, because `x` is a number at the end of the type and `y` is less than its last digit.
 fn swallows((v, e): Cell, y: Cell, digit: f64) -> bool {
     // a quarter of the digit is never more than half of the way to the next number
     e == 0.0 && y.0.abs() + y.1 < v.abs() * digit / 4.0 && is_end(v, digit)
@@ -98,7 +98,7 @@ impl Cells {
         (shape.iter().product::<usize>() == self.cells.len()).then(|| Cells { shape: shape.to_vec(), cells: self.cells.clone() })
     }
 
-    /// The cells that are there twice along `dim`: one half after the other if `first`, and otherwise each cell next to itself.
+    /// Half of the cells, if each is there twice along `dim`: `[1, 2, 1, 2]` if `first`, and otherwise `[1, 1, 2, 2]`.
     pub(crate) fn half(&self, dim: usize, first: bool) -> Option<Cells> {
         let n = *self.shape.get(dim)?;
         if n < 2 || !n.is_multiple_of(2) {
@@ -119,7 +119,7 @@ impl Cells {
         if let ([], [(n, _)]) = (&self.shape[..], &self.cells[..]) { Some(*n) } else { None }
     }
 
-    /// The last cell, if it is known well enough to say that another number is another one.
+    /// The last cell, if it is known well enough to tell it from another number.
     pub(crate) fn last(&self) -> Option<f64> {
         self.cells.last().filter(|(v, e)| *e <= NEAR / 2.0 * v.abs()).map(|c| c.0)
     }
@@ -150,7 +150,7 @@ impl Cells {
     }
 }
 
-/// What both sides compute cell by cell. Another number of operands than the operation has gives `None`.
+/// What both sides compute cell by cell. An operation of one operand does not read `y`. `None` if the operation is not known here.
 pub(crate) fn cell(op: &str, digit: f64, x: Cell, y: Cell) -> Option<Cell> {
     if op == "reciprocal" {
         return cell("div", digit, (1.0, 0.0), x);
@@ -183,9 +183,9 @@ pub(crate) fn cell(op: &str, digit: f64, x: Cell, y: Cell) -> Option<Cell> {
     // the exact product or sum of exact numbers is what every program gets
     let exact = exact || ea + eb == 0.0 && matches!(op, "convert" | "add" | "sub" | "mul") && is_end(v, digit);
     let (v, e) = if finite && !exact { fitted((v, e), digit) } else { (v, e) };
-    // smaller than f64 has
+    // exp is never 0, so this one is only smaller than what f64 has
     let e = if op == "exp" && v == 0.0 && finite { 1e-300 } else { e };
-    // 0 and −∞ are what they are
+    // 0 and infinity are not rounded
     Some((v, if v == 0.0 && e.is_nan() || v.is_infinite() && (a.is_infinite() || op == "log" && ea == 0.0) {
         0.0
     } else {

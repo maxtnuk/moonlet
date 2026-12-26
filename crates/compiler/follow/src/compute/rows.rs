@@ -137,7 +137,6 @@ impl Computer<'_> {
             };
             return Some(Rows { ids, stage });
         }
-        // the first rank takes 0 off
         let mut of = rows("self")?;
         of.stage = match (op, of.stage) {
             ("bitwise_or" | "logical_or" | "bitwise_and" | "logical_and", stage) if x.dtype == "bool" => {
@@ -206,7 +205,7 @@ impl Computer<'_> {
     /// `ids - start` for the tokens whose rows are on this rank, and the number of some row that is there for the others.
     fn rows_of_this_rank(&self) -> Option<Rows> {
         let arg = |a: &str| self.call.arg(a).tensor();
-        // the first rank takes 0 off
+        // without a step these are the ids themselves, as on the first rank, where `start` is 0
         let shifted = |t: &Tensor| match (self.step)(t) {
             Some(Step::Rows(Rows { ids, stage: Stage::Shifted(start) })) => Some((ids, start)),
             Some(_) => None,
@@ -222,7 +221,7 @@ impl Computer<'_> {
             "clamp" if self.number("min") == Some(0.0) => {
                 let (ids, start) = shifted(arg("self")?)?;
                 let cells = Arg::Number(self.number("max")?).whole()?.checked_add(1).filter(|n| *n > 0)?;
-                // elsewhere it is only a clamp
+                // if no lookup in a divided table reads the numbers, this is only a clamp
                 let divided = |table: usize, axis: &str| self.program.axes(table).iter().any(|(a, n)| *a == axis && *n as i64 > cells);
                 let looks_up = self.program.whole.all().iter().any(|e| e.op == "lookup" && ids.iter().any(|p| p.of == e.reads[1]) && divided(e.reads[0], &e.attrs[0]));
                 return looks_up.then_some(Rows { ids, stage: Stage::Local(start..start.checked_add(cells)?) });

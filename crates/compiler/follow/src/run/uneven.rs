@@ -16,7 +16,7 @@ type Rows = (Vec<Uneven>, Vec<Vec<Piece>>);
 /// What the ranks give if all of them have the same rows, and different parts of something else: of the heads, or of a sum.
 pub(super) struct Alike {
     rows: Uneven,
-    /// With all rows.
+    /// What each rank would give if it had all rows.
     pub(super) wholes: Vec<Vec<Piece>>,
     pub(super) pieces: Vec<Vec<Piece>>,
 }

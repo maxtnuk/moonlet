@@ -31,7 +31,7 @@ pub enum Error {
     Place(#[from] PlaceError),
     #[error("the plan has no input {input}. It has {}", .inputs.join(", "))]
     NoInput { input: String, inputs: Vec<String> },
-    /// Files of a folder with the whole inputs.
+    /// The folder with the whole inputs has no file for some of them.
     #[error("{} has no {} for the inputs of the plan. {}\n  help: {help}", .folder.display(), listed(.missing), files(.there))]
     NoFiles { folder: PathBuf, missing: Vec<String>, there: Vec<String>, help: String },
     #[error("there is no folder {} with {} for the inputs of the plan\n  help: {help}", .folder.display(), listed(.missing))]

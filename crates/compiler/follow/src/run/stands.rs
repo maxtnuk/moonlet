@@ -184,13 +184,13 @@ impl<'a> Run<'a> {
                     node.and_then(|n| rank.nodes.insert(t.id, n));
                 }
             }
-            // what is known of the inside does not say more than this
+            // what the operations inside of the function gave says no more than this
             Err(e) => outs.iter().for_each(|t| self.ranks[r].put(t, State::Lost(e.clone()))),
         }
     }
 
-    /// The same for 25 of 49 rows, if the instruction can have the rows on several devices: then it computes each for itself, and what it gives is
-    /// these rows of its result.
+    /// What a function gives that gets 25 of 49 rows, if the instruction can have the rows on several devices: then it computes each row for itself,
+    /// and gives these rows of its result.
     fn stood_for_rows(&self, stand: &Stand, given: &Given, u: &Uneven, out: &Tensor) -> Option<Result<(Stood, Uneven), Lost>> {
         let whole = u.whole.as_ref().ok()?;
         let given = Given { call: given.call.clone(), tensors: given.tensors.iter().map(|(n, _)| (n.clone(), Ok(whole.clone()))).collect() };

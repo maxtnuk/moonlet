@@ -113,7 +113,7 @@ impl Arg {
         }
     }
 
-    /// With other tensors in the place of these, also in lists.
+    /// The same argument with `tensor(t)` in the place of each tensor `t`, also in lists.
     pub(crate) fn mapped(&self, tensor: &dyn Fn(&Tensor) -> Tensor) -> Arg {
         match self {
             Arg::Tensor { tensor: t, written } => Arg::Tensor { tensor: Rc::new(tensor(t)), written: *written },
@@ -164,7 +164,7 @@ impl Call {
         if let Some((_, op)) = bits.iter().find(|(own, _)| self.op.strip_prefix("aten::") == Some(own)) {
             self.op = format!("aten::{op}");
         }
-        // the operations for a GPU have another name for the mask
+        // the operations for a GPU call the mask `attn_bias`
         if self.plain().starts_with("_scaled_dot_product_") {
             self.args.iter_mut().filter(|(name, _)| name == "attn_bias").for_each(|(name, _)| *name = "attn_mask".into());
         }

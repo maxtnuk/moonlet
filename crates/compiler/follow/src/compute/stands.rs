@@ -33,7 +33,7 @@ pub(crate) struct Stood {
     pub(crate) results: Vec<Piece>,
     /// `q[1, tok, head, kd]`, and only the axes for a result.
     pub(crate) said: Vec<String>,
-    /// For each of these the axes that attributes name, and `*` for the others, in the order of the dimensions.
+    /// For each entry of `said` the axes that attributes name, and `*` for the others, in the order of the dimensions.
     pub(crate) order: Vec<Vec<&'static str>>,
 }
 
@@ -97,7 +97,7 @@ impl Program {
         }
         let pieces: Vec<&Piece> = known.iter().zip(&line.reads).map(|(all, id)| all.iter().find(|p| p.of == *id).expect("the line was found with it")).collect();
         let (digits, fixed) = self.held_by(line, &pieces).map_err(|(sure, why)| lost(sure, format!("{} of {why}", stand.op)))?;
-        // others can come after them, such as the weights of an attention, and are not known
+        // more results can come after those of the line, such as the weights of an attention, and nothing is known of them
         if outs.len() < line.results.len() {
             return Err(lost(false, format!("{} gives {}, and {} has {}", stand.function, counted(outs.len(), "tensor"), stand.op, line.results.len())));
         }
@@ -145,7 +145,7 @@ impl Program {
         };
         let own = |id: usize| self.name(&Piece { of: id, dims: vec![], fixed: Fixed::new(), sums: vec![] });
         let turned = lines.iter().any(|l| turned(l));
-        // it could undo a number, so a value that differs only by one is not surely another one
+        // the function could undo a number, so a value that differs only by a factor or an offset is not surely another one
         let surely = |k: usize, id: usize| known[k].iter().all(|p| p.of != id && !self.chains.alike(p.of, id) && !self.parted[p.of] && !self.parted[id] && self.look_equal(p.of, id) == Some(false));
         let sure = self.understood && !turned && lines.iter().all(|l| (0..known.len()).any(|k| surely(k, l.reads[k])));
         // all lines that are as near as this one
@@ -212,7 +212,7 @@ impl Program {
                 let Some(axis) = own.iter().copied().find(|a| a == name).or_else(of_key).filter(|a| own.contains(a)) else {
                     return Err(format!("ops= says {shown}, and the result of {} has the axes {}", line.op, own.join(", ")));
                 };
-                // one that has a single cell here
+                // an axis of which there is a single cell here has no digit
                 if let Some(k) = left.iter().position(|d| d.axis == axis) {
                     dim.push(left.remove(k).clone());
                 }

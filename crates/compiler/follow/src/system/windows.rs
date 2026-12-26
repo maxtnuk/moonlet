@@ -163,7 +163,7 @@ impl Slid {
     fn looked_up(&self, axis: &str, size: usize, at: &Numbers) -> Option<Slid> {
         let [read] = &self.reads[..] else { return None };
         let seen = read.seen();
-        // the largest cells of some rows are some of the largest cells, and so are sums
+        // a lookup after the largest cells or the sums of windows is the same as before them: each row is computed for itself
         if self.how == How::Product || at.axes.len() != 2 || at.all.iter().any(|n| *n < 0 || *n >= size as i64) || at.axes.iter().any(|a| seen.contains(&a.0)) {
             return None;
         }
@@ -173,7 +173,7 @@ impl Slid {
         Some(made)
     }
 
-    /// Without the cells where `t` is larger than `pos`.
+    /// With −∞ in the `hidden` cells if `lowest`, and with 0 if not. `None` if a [`Slid`] cannot say that, as for −∞ in a product.
     fn without(&self, hidden: Numbers, lowest: bool) -> Option<Slid> {
         let fits = self.lowest.is_none_or(|l| l == lowest) && match self.how {
             How::Read => true,
