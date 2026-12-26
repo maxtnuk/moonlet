@@ -1,5 +1,7 @@
 //! Pages of runs, made from the text of logs. What the script draws is not tested here.
 
+mod common;
+
 use moonlet_follow::seen::seen;
 use moonlet_follow::trace::{Apart, Ran, Span, Times};
 use serde_json::{json, Value};
@@ -11,7 +13,7 @@ fn page(logs: &[(String, String)]) -> String {
 
 fn parsed(page: &str) -> Value {
     let json = page.split_once("<script id=\"data\" type=\"application/json\">").unwrap().1.split_once("</script>").unwrap().0;
-    serde_json::from_str::<Value>(json).unwrap()[0].take()
+    common::data(json)
 }
 
 /// The data of the page. Where FROM stands, rank `r` has `2 * r`, and a line after ONLY1 is only on rank 1.

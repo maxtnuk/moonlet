@@ -1,5 +1,7 @@
 //! What the script draws is not tested here.
 
+mod common;
+
 use moonlet::System;
 use moonlet_cost::models::Basic;
 use moonlet_view::{side_by_side, Error, Page};
@@ -26,7 +28,7 @@ fn json(page: &str) -> &str {
 }
 
 fn data(page: &str) -> Value {
-    serde_json::from_str::<Value>(json(page)).unwrap()[0].take()
+    common::data(json(page))
 }
 
 fn find(data: &Value, all: &str, field: &str, is: &str) -> Value {
@@ -50,6 +52,25 @@ fn who_has_what(value: &str, has: &str) {
     let system = system(PLAN);
     let page = Page::new("plan", &system).unwrap().html().unwrap();
     assert_eq!(find(&data(&page), "values", "name", value)["has"], serde_json::from_str::<Value>(has).unwrap());
+}
+
+/// `x` and `b` are divided alike, so what each device has of them is there once. `y` is as large in cells, but not in bytes.
+#[test]
+fn values_that_are_divided_alike() {
+    let text = format!("{}  chip:ld1: load x ← ext → x : {{tok:4096, h:4/(node·chip)}} f32
+  chip:ld2: load y ← ext → y : {{tok:4096, h:4/(node·chip)}} f64
+  chip:e1: silu x[tok, h/(node·chip)] → b : {{tok:4096, h:4/(node·chip)}} f32  after(chip:ld1)
+  return b, y
+", CHIPS.replace("chip × 2", "chip × 64").replace("node × 2", "node × 16")).replace("h:4", "h:8192");
+    let system = System::parse("plan", &text).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    let page = Page::new("plan", &system).unwrap().html().unwrap();
+    let all: Value = serde_json::from_str(json(&page)).unwrap();
+    assert_eq!(all[0]["values"].as_array().unwrap().iter().map(|v| &v["has"]).collect::<Vec<_>>(), [0, 1, 0]);
+    assert_eq!([0, 1].map(|k| &all[0]["shares"][k][1023]), [
+        &json!({"devices": [1023], "cells": [[0, 4096], [8184, 8192]], "part": null, "bytes": 131_072}),
+        &json!({"devices": [1023], "cells": [[0, 4096], [8184, 8192]], "part": null, "bytes": 262_144}),
+    ]);
+    assert_eq!(all[0]["lines"][2]["devices"], json!([[0, 1, 1024]]));
 }
 
 /// The links of a ring are said with its level.

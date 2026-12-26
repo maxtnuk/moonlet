@@ -21,6 +21,18 @@ function called(devices) {
   }).join(' · ');
 }
 
+/** For each table of who has what, and each device, the place there, or -1. The values of all layers share a few tables. */
+const PLACES = new Map();
+function placesOf(k) {
+  const { has } = D.values[k];
+  if (!PLACES.has(has)) { const all = new Int32Array(COUNT).fill(-1); has.forEach((h, n) => h.devices.forEach(d => { all[d] = n; })); PLACES.set(has, all); }
+  return PLACES.get(has);
+}
+const shareOf = (d, k) => D.values[k].has[placesOf(k)[d]];
+/** The same text for two devices that have the same of every value. */
+const hasAll = d => TABLES.map(at => at[d]).join();
+const TABLES = [...new Set(D.values.map((_, k) => placesOf(k)))];
+
 // ---- clocks
 
 const clocks = D.clocks.map(c => ({ ...c }));

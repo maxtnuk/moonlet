@@ -2,7 +2,8 @@
 
 use super::memories::{Fillings, Memory};
 use super::rounds::Around;
-use serde::Serialize;
+use serde::ser::SerializeSeq;
+use serde::{Serialize, Serializer};
 use std::collections::BTreeMap;
 
 /// Devices are counted from 0. Values and lines are named by their places here.
@@ -28,6 +29,8 @@ pub struct Plan<'a> {
     pub along: Option<String>,
     /// Values.
     pub returns: Vec<usize>,
+    /// Who has what. The values of all layers are divided in the same few ways, and each way can have a thousand pieces, so it is there once.
+    pub shares: Vec<Vec<Has>>,
     pub values: Vec<Value>,
     pub lines: Vec<Line<'a>>,
     pub clocks: &'a [Clock<'a>],
@@ -62,6 +65,32 @@ pub struct Module {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub within: Option<usize>,
 }
+
+/// In JSON, five or more with equal steps between them are one list, `[first, step, count]`: a line on all of 1024 devices has `[[0, 1, 1024]]`.
+#[derive(Clone)]
+pub struct Devices(pub Vec<usize>);
+
+impl Serialize for Devices {
+    fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        let mut out = to.serialize_seq(None)?;
+        let mut rest = &self.0[..];
+        while let [first, more @ ..] = rest {
+            let step = more.first().and_then(|n| n.checked_sub(*first)).unwrap_or(0);
+            let count = 1 + rest.windows(2).take_while(|w| step > 0 && w[1].checked_sub(w[0]) == Some(step)).count();
+            if count >= SHORTER {
+                out.serialize_element(&[*first, step, count])?;
+                rest = &rest[count..];
+            } else {
+                out.serialize_element(first)?;
+                rest = more;
+            }
+        }
+        out.end()
+    }
+}
+
+/// So many devices take more room than `[first, step, count]`.
+const SHORTER: usize = 5;
 
 /// Something that is hardly ever wanted.
 #[derive(Serialize)]
@@ -111,8 +140,8 @@ pub struct Value {
     pub memory: Option<String>,
     /// Of a partial sum.
     pub over: Vec<String>,
-    /// Devices that have the same are together.
-    pub has: Vec<Has>,
+    /// A place in `shares`.
+    pub has: usize,
     /// Of a run: values with the same number have the same cells at the same places. `None` if that is not known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub number: Option<usize>,
@@ -135,9 +164,10 @@ pub struct Axis {
     pub window: Option<(String, usize, usize)>,
 }
 
+/// Devices that have the same are together.
 #[derive(Serialize)]
 pub struct Has {
-    pub devices: Vec<usize>,
+    pub devices: Devices,
     /// From where to where, on every axis. `None` if it is not known, and then `unknown` says why.
     pub cells: Option<Vec<(usize, usize)>>,
     /// Of a partial sum: the number of the part, and how many there are.
@@ -172,7 +202,7 @@ pub struct Line<'a> {
     pub piece: Option<usize>,
     /// Lines.
     pub after: Vec<usize>,
-    pub devices: Vec<usize>,
+    pub devices: Devices,
     /// How many devices do it together.
     pub group: usize,
     pub bytes: u64,
@@ -219,7 +249,7 @@ pub struct Clock<'a> {
     /// Only for the estimate with overlap.
     pub exposed: Option<Vec<Exposed>>,
     /// For every line that is no loop: begin, end, and the devices with these times.
-    pub spans: Vec<Vec<(f64, f64, Vec<usize>)>>,
+    pub spans: Vec<Vec<(f64, f64, Devices)>>,
     /// If values are in several memories.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub filled: Option<Fillings>,
@@ -238,4 +268,22 @@ pub struct Exposed {
 pub struct Measured<'a> {
     pub file: &'a str,
     pub json: &'a str,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    #[test_case(vec![] => "[]"; "nobody")]
+    #[test_case(vec![3] => "[3]"; "one")]
+    #[test_case(vec![0, 1, 2, 3] => "[0,1,2,3]"; "too few")]
+    #[test_case((0..1024).collect() => "[[0,1,1024]]"; "all")]
+    #[test_case(vec![0, 8, 16, 24, 32, 1, 9, 17, 25, 33] => "[[0,8,5],[1,8,5]]"; "groups over nodes")]
+    #[test_case(vec![7, 0, 1, 2, 3, 4, 9] => "[7,[0,1,5],9]"; "some of them")]
+    #[test_case(vec![5, 4, 3, 2, 1, 0] => "[5,4,3,2,1,0]"; "backwards")]
+    #[test_case(vec![2, 2, 2, 2, 2] => "[2,2,2,2,2]"; "no step")]
+    fn devices(all: Vec<usize>) -> String {
+        serde_json::to_string(&Devices(all)).unwrap()
+    }
 }

@@ -1,12 +1,5 @@
 // What every device has at one moment.
 
-/** For every value and device a place in `has`, or -1. */
-let shares = null;
-function shareOf(d, k) {
-  shares ??= D.values.map(v => { const all = new Int32Array(COUNT).fill(-1); v.has.forEach((h, n) => h.devices.forEach(d => { all[d] = n; })); return all; });
-  return D.values[k].has[shares[k][d]];
-}
-
 const MADE = new Map(D.lines.flatMap((l, i) => l.makes.map(k => [k, i])));
 const READ = D.values.map(() => []);
 D.lines.forEach((l, i) => new Set(l.reads).forEach(k => READ[k].push(i)));
@@ -92,7 +85,7 @@ function build() {
   const cardsOf = (first, count) => {
     const out = new Map();
     for (let d = first; d < first + count; d++) {
-      const row = c.rows.findIndex(r => r.devices.includes(d)), key = S.each ? `${row} ${D.values.map((_, k) => { shareOf(d, k); return shares[k][d]; })}` : row;
+      const row = c.rows.findIndex(r => r.devices.includes(d)), key = S.each ? `${row} ${hasAll(d)}` : row;
       out.has(key) ? out.get(key).devices.push(d) : out.set(key, { row, devices: [d] });
     }
     return [...out.values()];

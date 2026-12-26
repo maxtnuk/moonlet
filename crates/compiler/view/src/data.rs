@@ -1,4 +1,4 @@
-use super::json::{Axis, Clock, Does, Exposed, Has, Level, Line, Loop, Measured, Pairs, Plan, Value as Shown};
+use super::json::{Axis, Clock, Devices, Does, Exposed, Has, Level, Line, Loop, Measured, Pairs, Plan, Value as Shown};
 use super::memories::Memories;
 use super::programs::{Part, Sent};
 use super::rounds::{Around, Made, Rounds};
@@ -7,7 +7,7 @@ use super::{Error, Page};
 use moonlet::ops::Kind;
 use moonlet::topology::ElementId;
 use moonlet::verify::Levels;
-use moonlet::{Digit, Instr, Layer, Name, Section, System, SystemFile, Type, Value, ValueName};
+use moonlet::{Digit, Elem, Instr, Layer, Name, Section, System, SystemFile, Type, Value, ValueName};
 use moonlet_cost::{schedule, Fact, Seconds, Times, Work};
 use std::collections::{BTreeMap, HashMap};
 
@@ -111,6 +111,8 @@ impl<'a> Data<'a> {
         let program = &self.system.program.instrs;
         let all = Rounds::new(program, self.facts);
         let windows = Windows::new(program.iter().map(|p| &p.instr));
+        let mut shares = Shares::default();
+        let has: Vec<usize> = all.values.iter().map(|v| shares.place(self.layout(v, &all), self.devices())).collect();
         Plan {
             file: self.file,
             name,
@@ -122,11 +124,12 @@ impl<'a> Data<'a> {
             digits: self.digits(),
             along: all.along().or_else(|| Some(windows.along.as_ref()?.0.to_string())),
             returns: self.system.returns.iter().filter_map(|v| all.find(&[], v)).collect(),
-            values: all.values.iter().map(|v| self.value(v, &all, &windows)).collect(),
-            lines: (0..all.lines.len()).map(|k| self.line(k, &all, &windows)).chain(self.part.iter().flat_map(|p| &p.sent).map(|s| self.sends(s, &all))).collect(),
+            values: all.values.iter().zip(&has).map(|(v, has)| self.value(v, *has, &windows)).collect(),
+            lines: (0..all.lines.len()).map(|k| self.line(k, &all, &windows, |v| shares.all[has[v]].first().map_or(0, |h| h.bytes))).chain(self.part.iter().flat_map(|p| &p.sent).map(|s| self.sends(s, &all))).collect(),
             clocks: &self.clocks,
             measured: self.measured,
             speeds_by: self.speeds_by,
+            shares: shares.all,
             run: None,
             memories: self.memories.as_ref().map(|m| &m.all[..]),
         }
@@ -182,7 +185,7 @@ impl<'a> Data<'a> {
             within: None,
             piece: None,
             after: s.after.clone(),
-            devices: vec![0],
+            devices: Devices(vec![0]),
             group: 1,
             bytes: s.bytes,
             muls: None,
@@ -196,15 +199,15 @@ impl<'a> Data<'a> {
         }
     }
 
-    fn line<'b>(&'b self, k: usize, all: &Rounds<'b>, windows: &Windows) -> Line<'b> {
+    /// `own`: the bytes that a device has of a value.
+    fn line<'b>(&'b self, k: usize, all: &Rounds<'b>, windows: &Windows, own: impl Fn(usize) -> u64) -> Line<'b> {
         let l = &all.lines[k];
         let (i, fact) = (&l.placed.instr, self.facts.get(k));
-        let own = |v: &usize| self.has(&all.values[*v], all).first().map_or(0, |h| h.bytes);
         let (does, group, bytes) = match (fact.map(|f| &f.work), i.op.kind()) {
             (Some(Work::Comm(c)), _) => (Does::Comm, c.group_size, c.bytes_in),
             (Some(Work::Compute(c)), Kind::Load { .. }) => (Does::Load, 1, c.bytes_written),
             (Some(Work::Compute(c)), _) => (Does::Compute, 1, c.bytes_written),
-            (None, _) => (Does::Loop, 1, l.makes.iter().map(own).sum()),
+            (None, _) => (Does::Loop, 1, l.makes.iter().map(|v| own(*v)).sum()),
         };
         // the line can read less of a value than the device has
         let operands = i.op.written_axes().iter().filter_map(|o| Some((all.find(&l.around, &o.value)?, o.axes.iter().map(|a| (a.name.as_str(), names(&a.split))).collect())));
@@ -222,7 +225,7 @@ impl<'a> Data<'a> {
             within: None,
             piece: l.around.first().map(|(_, round)| *round).or_else(|| windows.piece(i)),
             after: all.after(k, self.facts),
-            devices: all.devices(k, self.facts),
+            devices: Devices(all.devices(k, self.facts)),
             group,
             bytes,
             muls: if let Some(Work::Compute(c)) = fact.map(|f| &f.work) { c.muls } else { None },
@@ -236,7 +239,7 @@ impl<'a> Data<'a> {
         }
     }
 
-    fn value(&self, made: &Made, all: &Rounds, windows: &Windows) -> Shown {
+    fn value(&self, made: &Made, has: usize, windows: &Windows) -> Shown {
         let Made { value: v, around, later } = made;
         let ty = &v.ty;
         // a value of a loop can have the name of one of another loop
@@ -259,30 +262,25 @@ impl<'a> Data<'a> {
             axes: axes.collect(),
             memory: ty.memory.as_ref().map(|m| m.to_string()),
             over: names(&partial(ty)),
-            has: self.has(made, all),
+            has,
             number: None,
             view: None,
         }
     }
 
-    fn has(&self, made: &Made, all: &Rounds) -> Vec<Has> {
+    fn devices(&self) -> usize {
+        self.levels.levels.iter().map(|l| l.count).product()
+    }
+
+    fn layout(&self, made: &Made, all: &Rounds) -> Layout {
         let ty = &made.value.ty;
-        let at = |d: usize, digits: &[Digit]| self.at(d, digits, &made.around, all);
-        let mut has: BTreeMap<Share, Vec<usize>> = BTreeMap::new();
-        let (devices, parts) = (self.levels.levels.iter().map(|l| l.count).product::<usize>(), partial(ty));
-        for d in (0..devices).filter(|d| ty.owner.iter().all(|c| at(*d, std::slice::from_ref(&c.digit)).0 == c.index)) {
-            let cells = ty.axes.iter().map(|a| {
-                let (k, of) = at(d, &a.split);
-                let each = a.size.most().unwrap_or(0) / of;
-                (k * each, (k + 1) * each)
-            });
-            has.entry((cells.collect(), (!parts.is_empty()).then(|| at(d, &parts)))).or_default().push(d);
+        let cuts = |digits: &[Digit]| digits.iter().filter_map(|d| self.cut(d, &made.around, all)).collect();
+        Layout {
+            owner: ty.owner.iter().map(|c| (cuts(std::slice::from_ref(&c.digit)), c.index)).collect(),
+            axes: ty.axes.iter().map(|a| (a.size.most().unwrap_or(0), cuts(&a.split))).collect(),
+            parts: cuts(&partial(ty)),
+            elem: ty.elem.clone(),
         }
-        let has = has.into_iter().map(|((cells, part), devices)| {
-            let bytes = ty.elem.dtype.bytes(cells.iter().map(|(a, b)| (b - a) as u64).product());
-            Has { devices, cells: Some(cells), part, bytes, unknown: None }
-        });
-        has.collect()
     }
 
     /// For each digit, how far apart two devices are that differ by one in it, and its count. `chip` of 2 nodes with 4 chips: (1, 4), and `node`: (4, 2).
@@ -291,13 +289,76 @@ impl<'a> Data<'a> {
         all.filter_map(|d| Some((d.to_string(), self.levels.place(&d)?))).collect()
     }
 
-    /// Which piece a device has in these rounds, and how many there are. The most significant digit comes first: `/(node·chip)` on chip 1 of node 1 is (3, 4) if both levels have 2.
-    fn at(&self, device: usize, digits: &[Digit], around: &Around, all: &Rounds) -> (usize, usize) {
-        let one = |d: &Digit| {
-            let round = || around.iter().find_map(|(at, round)| all.lines[*at].rounds.as_ref().filter(|r| r.numbers.name == d.level).map(|r| (*round, r.numbers.count)));
-            self.levels.place(d).map(|(stride, count)| (device / stride % count, count)).or_else(round)
+    fn cut(&self, d: &Digit, around: &Around, all: &Rounds) -> Option<Cut> {
+        let round = || around.iter().find_map(|(at, round)| all.lines[*at].rounds.as_ref().filter(|r| r.numbers.name == d.level).map(|r| Cut::Time { round: *round, count: r.numbers.count }));
+        self.levels.place(d).map(|(stride, count)| Cut::Devices { stride, count }).or_else(round)
+    }
+}
+
+/// A digit that divides an axis.
+#[derive(PartialEq)]
+enum Cut {
+    /// Two devices that differ by one in it are `stride` apart.
+    Devices { stride: usize, count: usize },
+    /// By a loop, in one round of it.
+    Time { round: usize, count: usize },
+}
+
+/// All that decides who has which piece of a value. The axes have no names here.
+#[derive(PartialEq)]
+struct Layout {
+    /// Only devices with this piece have anything.
+    owner: Vec<(Vec<Cut>, usize)>,
+    /// The size, and by what it is divided.
+    axes: Vec<(usize, Vec<Cut>)>,
+    /// Over which a sum is partial.
+    parts: Vec<Cut>,
+    elem: Elem,
+}
+
+impl Layout {
+    fn has(&self, devices: usize) -> Vec<Has> {
+        let mut has: BTreeMap<Share, Vec<usize>> = BTreeMap::new();
+        for d in (0..devices).filter(|d| self.owner.iter().all(|(cuts, index)| piece(*d, cuts).0 == *index)) {
+            let cells = self.axes.iter().map(|(size, cuts)| {
+                let (k, of) = piece(d, cuts);
+                (k * (size / of), (k + 1) * (size / of))
+            });
+            has.entry((cells.collect(), (!self.parts.is_empty()).then(|| piece(d, &self.parts)))).or_default().push(d);
+        }
+        let has = has.into_iter().map(|((cells, part), devices)| {
+            let bytes = self.elem.dtype.bytes(cells.iter().map(|(a, b)| (b - a) as u64).product());
+            Has { devices: Devices(devices), cells: Some(cells), part, bytes, unknown: None }
+        });
+        has.collect()
+    }
+}
+
+/// Which piece a device has, and how many there are. The most significant digit comes first: `/(node·chip)` on chip 1 of node 1 is (3, 4) if both levels have 2.
+fn piece(device: usize, cuts: &[Cut]) -> (usize, usize) {
+    cuts.iter().fold((0, 1), |(k, of), cut| {
+        let (n, count) = match cut {
+            Cut::Devices { stride, count } => (device / stride % count, count),
+            Cut::Time { round, count } => (*round, count),
         };
-        digits.iter().filter_map(one).fold((0, 1), |(k, of), (n, count)| (k * count + n, of * count))
+        (k * count + n, of * count)
+    })
+}
+
+#[derive(Default)]
+struct Shares {
+    all: Vec<Vec<Has>>,
+    /// For each of `all`.
+    layouts: Vec<Layout>,
+}
+
+impl Shares {
+    fn place(&mut self, layout: Layout, devices: usize) -> usize {
+        self.layouts.iter().position(|l| *l == layout).unwrap_or_else(|| {
+            self.all.push(layout.has(devices));
+            self.layouts.push(layout);
+            self.all.len() - 1
+        })
     }
 }
 
@@ -319,7 +380,7 @@ fn one_by_one<'a>(facts: &[Fact], memories: &Memories) -> Clock<'a> {
     let spans = facts.iter().zip(&memories.steps).map(|(f, s)| {
         let mut devices = f.devices.clone();
         devices.sort_unstable();
-        vec![(*s as f64, *s as f64 + 1.0, devices)]
+        vec![(*s as f64, *s as f64 + 1.0, Devices(devices))]
     });
     Clock { id: "order", speeds: None, overlap: false, hidden: None, exposed: None, spans: spans.collect(), filled: Some(memories.by_steps()) }
 }
@@ -333,7 +394,7 @@ fn clock<'a>(id: &'static str, speeds: Option<&'a str>, facts: &[Fact], seconds:
         overlap,
         hidden: found.as_ref().and_then(|s| s.hidden),
         exposed: found.map(|s| s.exposed.iter().map(|e| Exposed { line: e.line, seconds: e.seconds, why: e.to_string() }).collect()),
-        spans: (0..facts.len()).map(|i| times.spans(i).into_iter().map(|s| (s.start, s.end, s.devices)).collect()).collect(),
+        spans: (0..facts.len()).map(|i| times.spans(i).into_iter().map(|s| (s.start, s.end, Devices(s.devices))).collect()).collect(),
         filled: memories.map(|(m, rounds)| m.by_times(&times, rounds)),
     }
 }

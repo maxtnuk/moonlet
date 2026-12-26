@@ -21,7 +21,21 @@ function digit(D, name, rounds, d = 0) {
   return [n, D.lines[at].loop.count];
 }
 
+/** `[[0, 8, 16], 5]` → 0, 8, 16, …, 120, 5: a list inside is the first, the step and the count. Equal lists are one, which nobody may change. */
+const listed = (() => {
+  const known = new Map();
+  return all => {
+    const key = JSON.stringify(all);
+    if (!known.has(key)) known.set(key, Object.freeze(all.flatMap(x => typeof x === 'number' ? [x] : Array.from({ length: x[2] }, (_, n) => x[0] + n * x[1]))));
+    return known.get(key);
+  };
+})();
+
 for (const D of DATA) {
+  for (const h of D.shares.flat()) h.devices = listed(h.devices);
+  for (const l of D.lines) l.devices = listed(l.devices);
+  for (const s of D.clocks.flatMap(c => c.spans.flat())) s[2] = listed(s[2]);
+  for (const v of D.values) v.has = D.shares[v.has];
   // `m1₃` is m1 in round 3, as in SPEC 1.7, and `e2₃,₀` is of a loop inside of that round
   const low = rounds => rounds.map(([at, n]) => [...`${n + D.lines[at].loop.first}`].map(x => '₀₁₂₃₄₅₆₇₈₉'[x]).join('')).join(',');
   for (const v of D.values) {

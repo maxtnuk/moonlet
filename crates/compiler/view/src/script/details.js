@@ -31,26 +31,29 @@ function holders(k) {
 /** A device can have several parts of a sum, added: `[0, 1]`. */
 const added = h => h.sum ?? [h.part[0]];
 // after the first stage of a sum, a device has the parts of its whole group
-for (const l of D.lines) {
-  const own = (k, d) => D.values[k].has.find(h => h.devices.includes(d));
-  for (const h of l.makes.flatMap(k => D.values[k].has)) {
-    const d = h.devices[0], from = l.reads.map(k => own(k, d)).find(x => x?.part && x.part[1] === h.part?.[1]);
-    if (!from) continue;
-    const team = l.does === 'comm' && /\bop=/.test(l.text) ? teamsOf(l).find(t => t.includes(d)) ?? [d] : [d];
-    h.sum = [...new Set(team.map(x => own(l.reads[0], x) ?? from).filter(x => x.part).flatMap(added))].sort((p, q) => p - q);
-  }
+for (const l of D.lines) for (const k of l.makes) {
+  const v = D.values[k];
+  if (!v.has.some(h => h.part)) continue;
+  const teams = new Map(l.does === 'comm' && /\bop=/.test(l.text) ? teamsOf(l).flatMap(t => t.map(d => [d, t])) : []);
+  // another value with the same pieces can have other sums
+  v.has = v.has.map(h => {
+    const d = h.devices[0], from = l.reads.map(k => shareOf(d, k)).find(x => x?.part && x.part[1] === h.part?.[1]);
+    if (!from) return h;
+    return { ...h, sum: [...new Set((teams.get(d) ?? [d]).map(x => shareOf(x, l.reads[0]) ?? from).filter(x => x.part).flatMap(added))].sort((p, q) => p - q) };
+  });
 }
 
 /** Only the levels at which the group differs: `chip 2`. */
 const within = (team, d) => D.levels.map((x, k) => [x, k]).filter(([, k]) => new Set(team.map(d => place(d, k))).size > 1).map(([x, k]) => `${x.name} ${place(d, k)}`).join(' ') || `${DEVICE} ${place(d, D.levels.length - 1)}`;
 
 /** The first of these values that a device has. Of a run, ranks can have different ones, if they are not known to be the same. */
-const ofThis = (all, d) => D.values[all.find(k => D.values[k].has.some(h => h.devices.includes(d)))];
+const ofThis = (all, d) => D.values[all.find(k => shareOf(d, k))];
+const shareOfThis = (all, d) => all.map(k => shareOf(d, k)).find(h => h);
 
 /** The bytes that other devices get from this one, and those that it gets from them. `null` if that is not known: a sum can go in several ways,
  * and the logs of a run do not say which part of its cells a rank keeps. */
 function traffic(l, d) {
-  const of = all => ofThis(all, d)?.has.find(h => h.devices.includes(d)), [had, has] = [of(l.reads), of(l.makes)], again = /^all_?to_?all/.test(l.op);
+  const [had, has] = [shareOfThis(l.reads, d), shareOfThis(l.makes, d)], again = /^all_?to_?all/.test(l.op);
   if (D.run || !again && l.op !== 'all_gather' || !had?.cells || !has?.cells) return { gives: again ? null : l.bytes, gets: null };
   const count = cells => cells.reduce((n, [a, b]) => n * Math.max(0, b - a), 1);
   const stays = had.bytes / Math.max(1, count(had.cells)) * count(meets(had.cells, has.cells));
@@ -65,7 +68,7 @@ function moved(l) {
     const there = DATA[l.other[0]].name, [from, to] = l.makes.length ? [there, D.name] : [D.name, there];
     return `${size(l.bytes)} from ${from} to ${to}`;
   }
-  const teams = teamsOf(l), team = teams[0], own = (all, d) => ofThis(all, d)?.has.find(h => h.devices.includes(d));
+  const teams = teamsOf(l), team = teams[0], own = shareOfThis;
   const give = team.filter(d => own(l.reads, d)), get = team.filter(d => own(l.makes, d));
   if (give.length === team.length) {
     const { gives, gets } = traffic(l, l.devices[0]);
