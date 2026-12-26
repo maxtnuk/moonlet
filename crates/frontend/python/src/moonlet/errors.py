@@ -7,9 +7,10 @@ import difflib
 import os
 import re
 import sys
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from functools import wraps
+from math import prod
 
 from . import _native
 
@@ -160,6 +161,40 @@ _ELSEWHERE = {
 
 def elsewhere(name: str) -> tuple[str, ...]:
     return (_ELSEWHERE[name],) if name in _ELSEWHERE else ()
+
+
+def regrouped(x: str, axes: Sequence[tuple[str, int]], shape: Sequence[int]) -> tuple[str, ...]:
+    """Help for `x.reshape(shape)` with the names of the axes, if just one group of axes becomes one axis, or one axis becomes several.
+
+    `regrouped("y", [("tok", 5), ("head", 2), ("hd", 4)], [5, 8])` is about `head` and `hd`. Otherwise it is empty: what was meant is not known then.
+    """
+    sizes, into = [n for _, n in axes], list(shape)
+    if into.count(-1) == 1 and (rest := -prod(into)):
+        into[into.index(-1)] = prod(sizes) // rest
+    # an axis of 1 can belong to either side of it
+    if prod(sizes) != prod(into) or min((*sizes, *into), default=0) < 2:
+        return ()
+    groups: list[tuple[list[str], list[int]]] = []
+    i = j = 0
+    while i < len(sizes):
+        a, b = i + 1, j + 1
+        while (m := prod(sizes[i:a])) != (n := prod(into[j:b])):
+            a, b = (a + 1, b) if m < n else (a, b + 1)
+        if (a - i, b - j) != (1, 1):
+            groups.append(([name for name, _ in axes[i:a]], into[j:b]))
+        i, j = a, b
+    match groups:
+        case [(names, [_])]:
+            all = f"({', '.join(names)})"
+            return (
+                f"leave it out if the next step sums over {' and '.join(names)}: dot({x}, …, over={all}) does that at once",
+                f"or write flatten({x}, {all}, to=…) to make one axis of them, with flatten from moonlet.ops",
+            )
+        case [([name], parts)]:
+            return (
+                f"write unflatten({x}, {name}, to=({', '.join('…' for _ in parts)}), sizes=({', '.join(map(str, parts))})), with unflatten from moonlet.ops",
+            )
+    return ()
 
 
 def has_formula(name: str) -> bool:

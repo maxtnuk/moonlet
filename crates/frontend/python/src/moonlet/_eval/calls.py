@@ -8,18 +8,37 @@ from types import FunctionType
 from .. import ops
 from .._source import Def, Param, Reported, importer
 from .._text import Renamed, concat, join
-from ..errors import ModelError, has_formula, near, no_operation, own_operation
+from ..errors import ModelError, has_formula, near, no_operation, own_operation, regrouped
 from ..weights import Params
 from .part import Part
 from .settings import BUILTINS
-from .values import NOTHING, UNKNOWN, Expr, Frame, Setting, Several, Stacked, what
+from .values import NOTHING, UNKNOWN, Expr, Frame, Setting, Several, Stacked, Tensor, what
 
 
 class Calls(Part):
+    def of_shape(self, func: ast.Attribute, args: list[ast.expr], t: Tensor) -> tuple[str, ...]:
+        """Help for `x.reshape(5, 8)` or `x.reshape((5, 8))`. Only for numbers in the text: anything else can have a mistake of its own."""
+        try:
+            shape = [ast.literal_eval(a) for a in args]
+        except ValueError:
+            return ()
+        if len(shape) == 1 and isinstance(shape[0], (tuple, list)):
+            shape = list(shape[0])
+        axes = [(a.name, a.size) for a in t.axes if isinstance(a.size, int)]
+        if len(axes) < len(t.axes) or not all(type(n) is int for n in shape):
+            return ()
+        return regrouped(func.value.id if isinstance(func.value, ast.Name) else "x", axes, shape)
+
     def call(self, f: Frame, node: ast.Call) -> Expr:
         if isinstance(node.func, ast.Name) and not self.b.names.known(f, node.func.id):
             over = any(k.arg == "over" for k in node.keywords)
             return self.b.names.missing(f, node.func, partial(no_operation, over=over))
+        if isinstance(node.func, ast.Attribute) and node.func.attr in ("reshape", "view"):
+            t = self.b.expressions.eval(f, node.func.value).value
+            if t is UNKNOWN:
+                return NOTHING
+            if isinstance(t, Tensor) and (help := self.of_shape(node.func, node.args, t)):
+                return self.wrong(f, node.func, f"{what(t)} has no {node.func.attr}", *help)
         c = self.b.expressions.eval(f, node.func).value
         if c is UNKNOWN:
             return NOTHING
