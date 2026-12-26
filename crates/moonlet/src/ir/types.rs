@@ -170,6 +170,11 @@ impl Type {
         self.axes.iter().any(|a| a.size.is_padded())
     }
 
+    /// With the actual sizes: `{h:49/chip}` for `{h:49▹50/chip}`. No value has this type if they do not divide, but an input from outside has these cells.
+    pub fn without_padding(&self) -> Type {
+        Type { axes: self.axes.iter().map(|a| Axis { size: a.size.without_padding(), ..a.clone() }).collect(), ..self.clone() }
+    }
+
     /// Whether each device has only a part of a sum.
     pub fn is_partial(&self) -> bool {
         self.placement.partial().next().is_some()
@@ -244,6 +249,14 @@ impl Size {
         match self {
             Size::Exact(n) | Size::Padded { actual: n, .. } => Some(n),
             Size::Unknown | Size::UpTo(_) | Size::PaddedUpTo { .. } => None,
+        }
+    }
+    /// `16` for `16▹18`, and `..4096` for `..4096▹×8`.
+    pub fn without_padding(self) -> Size {
+        match self {
+            Size::Padded { actual, .. } => Size::Exact(actual),
+            Size::PaddedUpTo { max, .. } => Size::UpTo(max),
+            Size::Unknown | Size::Exact(_) | Size::UpTo(_) => self,
         }
     }
     /// Padding included. This is what memory is reserved for. `None` if there is no size, or if it is too large.

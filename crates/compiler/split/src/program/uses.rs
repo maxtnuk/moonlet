@@ -66,15 +66,21 @@ impl DeviceProgram {
         if all.last().is_some_and(|v| v.ty.axes.iter().any(|a| a.size.bound().is_some())) { vec![] } else { all }
     }
 
-    /// `None` without padding.
-    pub fn padded_input(&self, load: usize) -> Option<Type> {
-        let last = self.padded(load).pop()?;
-        Some(self.steps[load].placed.instr.loaded_as(&last.ty)?.ty)
+    /// The whole input as the program has it, if that is with padding: after the `load` itself, or after the `pad` lines that follow it. `None` if its size is
+    /// known only when the program runs.
+    pub fn padded_input(&self, r: &Reads) -> Option<Type> {
+        // the step of a `load` in a loop is the loop, which loads nothing itself
+        let later = self.padded(r.step).pop().and_then(|v| self.steps[r.step].placed.instr.loaded_as(&v.ty));
+        let ty = later.map_or_else(|| r.ty.clone(), |l| l.ty);
+        (ty.is_padded() && ty.axes.iter().all(|a| a.size.bound().is_none())).then_some(ty)
     }
 
-    /// The inputs that it pads as soon as it has loaded them, with the type that they then have. What is given for them can have this padding already.
+    /// The inputs that have padding in the program, with the type that they have there. What is given for them can have this padding already.
     pub fn padded_inputs(&self) -> impl Iterator<Item = (String, Type)> {
-        self.loads().into_iter().filter_map(|r| Some((r.input, self.padded_input(r.step)?)))
+        self.loads().into_iter().filter_map(|r| {
+            let ty = self.padded_input(&r)?;
+            Some((r.input, ty))
+        })
     }
 
     /// `W`, or `train/W` in a program with the name `train`, so the inputs of a named program are in a folder of their own.
@@ -138,7 +144,19 @@ mod tests {
         let all: Vec<_> = p.loads().into_iter().filter(|r| r.input == "w").collect();
         assert_eq!(all.iter().map(|r| r.entry.clone()).collect::<Vec<_>>(), [[(1, 1)], [(1, 1)], [(1, 2)]]);
         assert!(all.iter().all(|r| r.ty.to_string() == "{h:3, layer:4} f64 ^"));
-        assert_eq!(p.padded_input(all[0].step).unwrap().to_string(), "{h:3▹4/chip, layer:4} f64");
+        assert_eq!(p.padded_input(&all[0]).unwrap().to_string(), "{h:3▹4/chip, layer:4} f64");
+    }
+
+    /// The padding can be that of the `load`, also in a loop.
+    #[test_case("  chip:ld1: load x ← ext → x : {a:3▹4/chip, b:5} f32\n  return x" => "{a:3▹4/chip, b:5} f32"; "of the load")]
+    #[test_case("  chip:ld1: load x ← ext → x : {a:3▹4/chip, b:5} f32\n  chip:pd1: pad x axis=b 5→6 → y : {a:3▹4/chip, b:5▹6} f32  after(chip:ld1)\n  return y" => "{a:3▹4/chip, b:5▹6} f32"; "of the load and of a line")]
+    #[test_case("  chip:ld1: load x ← ext → x : {a:4/chip, b:5} f32\n  return x" => "none"; "without")]
+    #[test_case("  chip:ld1: load x ← ext → x : {a:..3▹×2/chip} f32\n  return x" => "none"; "a size that a run has")]
+    #[test_case("  chip:ld2: load z ← ext → z : {b:3▹4/chip} f32\n  chip:lp1: loop i:2 carry s=z → y : {b:3▹4/chip} f32  after(chip:ld2)\n    chip:ld1: load x[a:2=i, b] ← ext → p : {b:3▹4/chip} f32\n    chip:e1: add s[b/chip], p[b/chip] → n : {b:3▹4/chip} f32  after(chip:ld1)\n    yield n\n  return y" => "{a:2, b:3▹4/chip} f32"; "in a loop")]
+    fn padding_of_an_input(lines: &str) -> String {
+        let p = DeviceProgram::parse("t", &format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 2\n\nprogram\n{lines}\n")).unwrap();
+        let read = p.loads().into_iter().find(|r| r.input == "x").unwrap();
+        p.padded_input(&read).map_or("none".to_string(), |ty| ty.to_string())
     }
 
     /// The line `chip:ld2` before the loop, which waits for it.

@@ -3,7 +3,7 @@
 use super::Emit;
 use moonlet::ops::Kind;
 use crate::Error;
-use moonlet::{Loaded, Type, ValueName};
+use moonlet::{Type, ValueName};
 use moonlet_runtime::whole_shape;
 use moonlet_split::PROGRAM;
 use std::collections::HashMap;
@@ -61,17 +61,14 @@ impl Emit<'_> {
         };
 
         let mut loads = vec![];
-        for (k, s) in p.steps.iter().enumerate() {
-            if let Some(Loaded { source, ty, .. }) = s.placed.instr.loaded() {
-                let padded = match p.padded_input(k) {
-                    Some(ty) => format!("Some(&{:?})", most(&ty)?),
-                    None => "None".to_string(),
-                };
-                let load = format!("\n        Load {{ value: {:?}, shape: &{:?}, padded: {padded}, dtype: \"{}\" }},", p.input_name(source), most(&ty)?, ty.elem);
-                // several lines read entries of one input
-                if !loads.contains(&load) {
-                    loads.push(load);
-                }
+        for r in p.loads() {
+            let padded = p.padded_input(&r);
+            let in_pieces = padded.as_ref() == Some(&r.ty);
+            let padded = padded.map_or(Ok("None".to_string()), |ty| most(&ty).map(|p| format!("Some(&{p:?})")))?;
+            let load = format!("\n        Load {{ value: {:?}, shape: &{:?}, padded: {padded}, in_pieces: {in_pieces}, dtype: \"{}\" }},", r.input, most(&r.ty.without_padding())?, r.ty.elem);
+            // several lines read entries of one input
+            if !loads.contains(&load) {
+                loads.push(load);
             }
         }
         let has = |what: &str| code.contains(what);

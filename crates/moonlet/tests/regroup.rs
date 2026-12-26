@@ -36,7 +36,8 @@ fn broken(x: &str, op: &str, y: &str) -> String {
     let s = System::parse_with("t", &text, &known).unwrap_or_else(|e| panic!("{e}\n{text}"));
     assert_eq!(s.to_string(), text);
     let all = s.verify().unwrap().violations;
-    all.iter().filter(|v| !["LD2", "RT4"].contains(&v.rule.to_string().as_str())).map(|v| v.rule.to_string()).collect::<Vec<_>>().join(" ")
+    // x can have padding that no split needs
+    all.iter().filter(|v| !["L3", "LD2", "RT4"].contains(&v.rule.to_string().as_str())).map(|v| v.rule.to_string()).collect::<Vec<_>>().join(" ")
 }
 
 #[test_case("{h:8/chip} f64 ^node", "unflatten x[h/chip] h→a:4,b:2", "{a:4/chip, b:2} f64 ^node" => ""; "the first axis")]

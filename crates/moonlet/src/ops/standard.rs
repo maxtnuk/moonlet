@@ -243,11 +243,7 @@ fn trim(c: &Op, made: &[&Type], t: &mut InferredResult) -> Option<Expected> {
         return None;
     }
     for a in s.axes.iter_mut().filter(|a| a.name == *axis) {
-        a.size = match a.size {
-            Size::Padded { actual, .. } => Size::Exact(actual),
-            Size::PaddedUpTo { max, .. } => Size::UpTo(max),
-            other => other,
-        };
+        a.size = a.size.without_padding();
     }
     Some(Expected::Exact(s))
 }

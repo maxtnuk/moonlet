@@ -34,9 +34,9 @@ impl Given {
         let parts = Parts::read(name, files)?;
         let mut inputs: BTreeMap<String, Type> = BTreeMap::new();
         for r in parts.devices.iter().flat_map(|d| d.program.loads()) {
-            let first = inputs.entry(r.input.clone()).or_insert_with(|| r.ty.clone());
-            if whole(first)? != whole(&r.ty)? {
-                return Err(Error::TwoTypes { name: name.to_string(), one: whole(first)?, other: whole(&r.ty)?, input: r.input });
+            let first = inputs.entry(r.input.clone()).or_insert_with(|| r.ty.without_padding());
+            if whole(first)? != whole(&r.ty.without_padding())? {
+                return Err(Error::TwoTypes { name: name.to_string(), one: whole(first)?, other: whole(&r.ty.without_padding())?, input: r.input });
             }
         }
         let ids = Origins::of(parts.devices.iter().map(|d| &d.program)).ids();

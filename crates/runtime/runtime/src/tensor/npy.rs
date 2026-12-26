@@ -18,14 +18,18 @@ pub fn check(path: &Path, shape: &[usize]) -> Result<(), NpyError> {
 }
 
 /// Whether a file has an array of the shape `padded`. It is larger than `shape`, and the cells beyond that are padding: an error if one of
-/// them is not 0. What a program makes with padding can be read again in this way.
-pub fn is_padded(path: &Path, shape: &[usize], padded: &[usize], format: &Format) -> Result<bool, NpyError> {
+/// them in the block `own` is not 0. What a program makes with padding can be read again in this way.
+pub fn is_padded(path: &Path, shape: &[usize], padded: &[usize], own: &[Range<usize>], format: &Format) -> Result<bool, NpyError> {
     if self::shape(path)? != padded {
         return Ok(false);
     }
     for k in (0..shape.len()).filter(|k| shape[*k] < padded[*k]) {
         // the added cells of this axis, without those that an axis before it has added
-        let added: Vec<_> = (0..shape.len()).map(|i| if i == k { shape[i]..padded[i] } else { 0..if i < k { shape[i] } else { padded[i] } }).collect();
+        let added = (0..shape.len()).map(|i| if i == k { shape[i]..padded[i] } else { 0..if i < k { shape[i] } else { padded[i] } });
+        let added: Vec<_> = added.zip(own).map(|(a, o)| a.start.max(o.start)..a.end.min(o.end)).collect();
+        if added.iter().any(|r| r.start >= r.end) {
+            continue;
+        }
         if let Some(cell) = read_block(path, padded, &added, format)?.data().iter().find(|x| **x != 0.0) {
             return named(path, Err(NpyReason::Padding { cell: *cell, axis: k, size: shape[k], padded: padded[k] }));
         }

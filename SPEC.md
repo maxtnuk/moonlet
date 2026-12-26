@@ -352,6 +352,14 @@ The size of the piece on one device = padded size (or actual size, if not padded
 
 Padding `ffn:16▹18` means that the axis has 16 actual cells, extended to 18 with cells that hold 0. Padded cells are always 0, so no text says it (PD3).
 
+A `load` can pad an axis that it splits. The input has only the actual cells. A device reads those of its own piece and has 0 in the rest:
+
+```
+chip:ld1: load W ← ext → W : {h:49▹50/chip, c:3} f32        2 chips: chip 0 reads the rows 0 to 24, chip 1 the rows 25 to 48 and adds one of zeros
+```
+
+An input that is loaded whole and then padded with `pad` means the same, but every device needs memory for all of it.
+
 ## 3. Rules
 
 Classes: **T** can be judged from the program section alone. **L** needs the topology section too. **U** is undecided (section 6).
@@ -441,9 +449,9 @@ The definition cannot say these things: PM3 and SL1; that `sqrt` refuses whole n
 
 | Instruction | Input condition | Output | Rules | Class |
 |---|---|---|---|---|
-| load X | — | named like the input; no `+`, padding or `after`; the device's own piece is given by `/d` in the output type | LD1 LD2 | T |
+| load X | — | named like the input; no `+` or `after`; the device's own piece is given by `/d` in the output type. An axis that is split can be padded there (below) | LD1 LD2 | T |
 | load X[…] | the axes of the whole input, each once. An entry k of an axis with n cells is less than n; for the name of a loop, this holds in every round | as for `load X`, with any name. The axes are those without an entry, in the order of the input (1.1) | LD2 LD4 | T |
-| every load of X | all lines give the whole input the same axes in the same order, with the same sizes, and the same element type. A line without brackets gives it the axes of its output; for how they are split each line speaks for itself. An input with the name of a round, `X@l`, is not compared | — | LD5 | T |
+| every load of X | all lines give the whole input the same axes in the same order, with the same sizes, without padding, and the same element type. A line without brackets gives it the axes of its output; for how they are split each line speaks for itself. An input with the name of a round, `X@l`, is not compared | — | LD5 | T |
 | rename a→b | a exists, b does not | only the name changes | RN1 RN2 | T |
 | unflatten a→b:m,c:n,… | a exists, b, c, … (at least two) do not; the size of a is m·n·…. With padding, a is `k▹p` and p is a multiple of the cells that belong to one b, where b is the first new axis with more than one cell | b, c, … take the place of a. b gets the padding. The digits of a are shared out in their order: first to b, then to c, …; the line says which has which (L11) | UF1 UF2 | T |
 | flatten a,b,…→c | a, b, … (at least two) exist, c does not. Only the first of them that has more than one cell may be padded | c takes the place of a. Its size is the product, with the padding at the end, and its digits are those of a, then those of b, … (L11) | FL1 FL2 | T |
@@ -555,7 +563,7 @@ A communication instruction waits for its whole group. Therefore F8 only asks th
 |---|---|---|
 | L1 | Names of digits and groups are levels of the topology. A digit in `/` and `+` can also be a loop that the line is in (LP2) | level names |
 | L2 | The (padded) size divides by the product of the counts in the split. The count of a loop is its number of rounds. With an upper bound, only a padded axis can be split, and k of `▹×k` divides by that product | level counts |
-| L3 | The padded size is the **smallest** multiple of that product that fits. With an upper bound: k of `▹×k` is that product. If loops split the axis too, no loop has more rounds than the actual cells need instead: see below. Judged at a `pad`, for the axis that it pads: after an `all_gather` over an inner level the rest of the digits keep the padding, `v:7▹12/(node·chip)` → `v:7▹12/node` | level counts |
+| L3 | The padded size is the **smallest** multiple of that product that fits. With an upper bound: k of `▹×k` is that product. If loops split the axis too, no loop has more rounds than the actual cells need instead: see below. Judged at a `pad`, for the axis that it pads, and at a `load`, for every axis; there, an axis that is not split has no padding. After an `all_gather` over an inner level the rest of the digits keep the padding, `v:7▹12/(node·chip)` → `v:7▹12/node` | level counts |
 | L4 | Owner numbers, from and to are below the count | level counts |
 | L5 | The instruction is in the right binary: compute in the leaf, communication in the link of its group, `send` in the link of the first digit where from and to differ, `switch_reduce` in a switch that joins the level. Another link can take the place of that of the level if it joins the same devices: see below | levels ↔ links and switches |
 | L6 | The length of order is the number of devices in the group | level counts |

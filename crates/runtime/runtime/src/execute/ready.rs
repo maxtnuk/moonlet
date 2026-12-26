@@ -8,10 +8,10 @@ use super::uses::last_uses_inside;
 use super::Watch;
 use crate::exchange::Net;
 use crate::store::{Held, Memories};
-use crate::{block, whole_shape, Compute, Device, Error, Format, Inputs, PlaceError, Reason, Share, Tensor, Transport};
+use crate::{block, whole_shape, Compute, Device, Error, Format, Inputs, Padded, Reason, Share, Tensor, Transport};
 use moonlet::ops::Kind;
 use moonlet::{at_entry, without_entry, Instr, Value, ValueName};
-use moonlet_split::{DeviceProgram, Values};
+use moonlet_split::{DeviceProgram, Reads, Values};
 use std::path::Path;
 
 /// A device program that has passed all checks that are possible before it starts.
@@ -46,7 +46,7 @@ impl<'a> Ready<'a> {
         loads.retain(|r| !there.contains(&&program.steps[r.step].placed.instr.out.name));
         let mut files = vec![];
         for r in &loads {
-            let file = (&r.input, whole_shape(&r.ty)?, self.padded(r.step)?);
+            let file = (&r.input, whole_shape(&r.ty.without_padding())?, self.padded(r)?);
             let format = Format::on(self.backend, &r.ty)?;
             // several lines read entries of one input
             if files.iter().all(|(f, _)| *f != file) {
@@ -54,14 +54,16 @@ impl<'a> Ready<'a> {
             }
         }
         if let Inputs::Folder(folder) = self.inputs {
-            Inputs::check(files.iter().map(|((v, shape, padded), format)| Inputs::shape(folder, v, shape, padded.as_deref(), format)))?;
+            Inputs::check(files.iter().map(|((v, shape, padded), format)| Inputs::shape(folder, v, shape, padded.as_ref(), format)))?;
         }
         Ok(self)
     }
 
-    /// The shape that the input of the `load` in this step has with all its padding, if the program pads it.
-    fn padded(&self, load: usize) -> Result<Option<Vec<usize>>, PlaceError> {
-        self.program.padded_input(load).map(|ty| whole_shape(&ty)).transpose()
+    /// A `load` in a loop can read another piece in every round, so all padding is looked at.
+    fn padded(&self, r: &Reads) -> Result<Option<Padded>, Error> {
+        let once = matches!(self.program.steps[r.step].placed.instr.op.kind(), Kind::Load { .. });
+        let own = || if once { Ok(at_entry(block(&self.program.machine, &r.ty, self.program.local(self.device)?)?, &r.entry)) } else { Ok(whole_shape(&r.ty)?.into_iter().map(|n| 0..n).collect()) };
+        Padded::of(self.program, r, own)
     }
 
     /// Runs the program and returns this device's pieces of the values that the program returns, in the order of
@@ -129,10 +131,15 @@ impl<'a> Ready<'a> {
                 let entry = read.numbers().ok_or(Error::NoRounds)?;
                 let block = at_entry(block(machine, &read.ty, self.program.local(self.device)?)?, &entry);
                 let source = Round::source(source, around.rounds);
-                // in a loop there is no step
-                let padded = self.program.steps.iter().position(|s| std::ptr::eq(&s.placed.instr, i)).map(|k| self.padded(k)).transpose()?.flatten();
+                let input = self.program.input_name(&source);
+                let padded = match self.program.steps.iter().position(|s| std::ptr::eq(&s.placed.instr, i)) {
+                    Some(step) => Padded::of(self.program, &Reads { step, input: input.clone(), ty: read.ty.clone(), entry: entry.clone() }, || Ok(block.clone()))?,
+                    // in a loop no later line can add padding for all rounds
+                    None if read.ty.is_padded() => Some(Padded { shape: whole_shape(&read.ty)?, own: block.clone() }),
+                    None => None,
+                };
                 let format = Format::on(self.backend, &i.out.ty)?;
-                let x = self.inputs.read(&self.program.input_name(&source), (&whole_shape(&read.ty)?, padded.as_deref()), &block, &format)?;
+                let x = self.inputs.read(&input, (&whole_shape(&read.ty.without_padding())?, padded.as_ref()), &block, &format)?;
                 let shape = without_entry(x.shape(), &entry);
                 Ok(Some(vec![x.reshaped(shape)]))
             }

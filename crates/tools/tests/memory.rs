@@ -7,7 +7,7 @@ mod common;
 use common::*;
 use moonlet::dtype::Elem;
 use moonlet::ops::Attr;
-use moonlet::{Name, Size, SystemFile, Type};
+use moonlet::{Name, SystemFile, Type};
 use moonlet_cpu::Cpu;
 use moonlet_device::Parts;
 use moonlet_runtime::{npy, standard_codec, Along, Backend, Buffer, Compute, Device, Format, Reason, Share, Store, Tensor, View, Watch};
@@ -321,12 +321,7 @@ fn given(dir: &Path, text: &str, n: usize) -> PathBuf {
             let format = Format::new(ty, standard_codec(&*ty.elem.dtype).unwrap());
             let whole = ty.elem.dtype.precision() == moonlet::dtype::Precision::Integer;
             let mut cell = || if whole { (random.number().abs() * 4.0).floor() } else { random.number() };
-            let size = |s: &Size| match s {
-                Size::Exact(n) => *n,
-                Size::UpTo(max) => n.min(*max),
-                _ => panic!("the inputs have no padding"),
-            };
-            let shape: Vec<usize> = ty.axes.iter().map(|a| size(&a.size)).collect();
+            let shape: Vec<usize> = ty.axes.iter().map(|a| a.size.actual().or(a.size.bound().map(|max| n.min(max))).expect("a size")).collect();
             let x = format.round(Tensor::new(shape.clone(), (0..shape.iter().product()).map(|_| cell()).collect())).unwrap();
             let folder = section.name().map_or(folder.clone(), |n| folder.join(n.as_str()));
             std::fs::create_dir_all(&folder).unwrap();

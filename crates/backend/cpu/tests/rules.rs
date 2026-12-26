@@ -21,10 +21,39 @@ fn tried(op: &str, inputs: &[&str], backend: &dyn Backend) -> Result<Vec<(String
     Ok(check_rules(&op, &inputs, &backend).map_err(|e| e.to_string())?.into_iter().map(|t| (t.axis.to_string(), t.devices, t.refused.is_some())).collect())
 }
 
+/// Has NaN in the padded cells of all operands, where a run has 0, so that a kernel that computes with one of them makes a wrong result.
+struct NanInPadding;
+
+impl Backend for NanInPadding {
+    fn name(&self) -> &str {
+        Cpu.name()
+    }
+
+    fn supports(&self, c: &Compute) -> Result<(), Reason> {
+        Cpu.supports(c)
+    }
+
+    fn run(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Tensor, Reason> {
+        Ok(self.run_multi_output(c, inputs)?.remove(0))
+    }
+
+    fn run_multi_output(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
+        let with_nan = |(x, v): (&&Tensor, &moonlet::Value)| -> Result<Tensor, Reason> {
+            let mut y = Tensor::full(x.shape().to_vec(), f64::NAN);
+            let cells = c.actual(&v.ty)?;
+            y.put(&cells.iter().map(|r| r.start).collect::<Vec<_>>(), &x.block(&cells));
+            Ok(y)
+        };
+        let inputs = inputs.iter().zip(&c.inputs).map(|(x, v)| with_nan((x, v))).collect::<Result<Vec<_>, _>>()?;
+        Cpu.run_multi_output(c, &inputs.iter().collect::<Vec<_>>())
+    }
+}
+
 /// Every split that the rules allow must give the undivided result. `whole` are the axes that must not be split.
 #[track_caller]
 fn every_split(op: &str, inputs: &[&str], whole: &[&str]) {
     let all = tried(op, inputs, &Cpu).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(tried(op, inputs, &NanInPadding).unwrap_or_else(|e| panic!("NaN in the padding: {e}")), all);
     assert!(all.iter().any(|t| !t.2), "{op}: nothing was split");
     all.iter().for_each(|(axis, n, refused)| assert_eq!(*refused, whole.contains(&axis.as_str()), "{op}: {axis} over {n} devices"));
 }

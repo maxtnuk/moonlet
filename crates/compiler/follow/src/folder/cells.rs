@@ -5,7 +5,7 @@ use crate::{Finding, Input};
 use crate::cells::number::is_whole;
 use moonlet::ops::known;
 use moonlet::{at_entry, without_entry, System, Type};
-use moonlet_runtime::{npy, standard_codec, whole_shape, Format, Inputs, Tensor};
+use moonlet_runtime::{npy, standard_codec, whole_shape, Format, Inputs, Padded, Tensor};
 use moonlet_split::{split, DeviceList, DeviceProgram, DEVICES, PROGRAM};
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -89,8 +89,7 @@ impl<'a> Whole<'a> {
 
     /// As for `moonlet run`, the input can have the padding that the program gives it, if that is 0.
     fn shape(&self, i: &Input) -> Result<Vec<usize>, Error> {
-        // `whole_shape` counts the padding of a piece that has some
-        let shape: Vec<usize> = i.whole.axes.iter().map(|a| a.size.actual()).zip(whole_shape(&i.whole)?).map(|(n, all)| n.unwrap_or(all)).collect();
+        let shape = whole_shape(&i.whole.without_padding())?;
         let there = match self.given {
             Given::Folder(folder) => npy::shape(&Inputs::file(folder, &i.source))?,
             Given::Tensors(all) => tensor(all, i)?.shape().to_vec(),
@@ -100,7 +99,7 @@ impl<'a> Whole<'a> {
         }
         let padded = self.loads()?.padded.get(&i.source).map(whole_shape).transpose()?;
         match self.given {
-            Given::Folder(folder) => Ok(Inputs::shape(folder, &i.source, &shape, padded.as_deref(), &format(&i.ty)?)?),
+            Given::Folder(folder) => Ok(Inputs::shape(folder, &i.source, &shape, padded.clone().map(Padded::all).as_ref(), &format(&i.ty)?)?),
             Given::Tensors(_) if padded.as_ref() != Some(&there) => Err(Error::Shape { input: i.source.clone(), found: there, expected: shape }),
             Given::Tensors(all) => tensor(all, i)?.without_padding(&shape).map(|_| there).ok_or_else(|| Error::Padding { input: i.source.clone(), expected: shape }),
         }

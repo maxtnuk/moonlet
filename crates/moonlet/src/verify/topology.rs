@@ -123,12 +123,18 @@ impl<'a> Checker<'a> {
 
     /// L2 · L3.
     fn even(&mut self, i: usize, a: &Axis) {
-        if a.split.is_empty() {
-            return;
-        }
         // another axis can have come from an `all_gather` over an inner level: `v:7▹12/(node·chip)` → `v:7▹12/node`
         let op = &self.all[i].instr.op;
-        let pad = op.computes("pad").is_some() && op.axis("axis").is_ok_and(|x| *x == a.name);
+        let load = matches!(op.kind(), Kind::Load { .. });
+        let pad = load || op.computes("pad").is_some() && op.axis("axis").is_ok_and(|x| *x == a.name);
+        if a.split.is_empty() {
+            // after a `pad`, a later line can still split it
+            if load && a.size.is_padded() {
+                let right = Axis { size: a.size.without_padding(), ..a.clone() };
+                self.bad_with(i, Rule::L3, format!("{a} is not split, so it needs no padding"), format!("write {right}"));
+            }
+            return;
+        }
         let (n, least) = match a.size {
             Size::Unknown => return,
             Size::Exact(n) => (n, None),
@@ -154,7 +160,8 @@ impl<'a> Checker<'a> {
                     match least {
                         Some(from) if from < want => {
                             let right = Axis { size: Size::Padded { actual: from, to: want }, ..a.clone() };
-                            self.bad_with(i, Rule::L3, detail, format!("write {from}→{want}, and {right} in the result"));
+                            let help = if load { format!("write {right}") } else { format!("write {from}→{want}, and {right} in the result") };
+                            self.bad_with(i, Rule::L3, detail, help);
                         }
                         _ => self.bad(i, Rule::L3, detail),
                     }

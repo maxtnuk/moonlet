@@ -238,7 +238,7 @@ impl<'a> Emit<'a> {
             self.fits(s, &all, &shape)?;
         }
         self.choose(1, "block", &cases.try_map(|b| self.formulas.block(&b))?);
-        let whole = self.formulas.list(&Num::all(&self.versions(|_, s| Ok(whole_shape(&read(s)?.1)?))?))?;
+        let whole = self.formulas.list(&Num::all(&self.versions(|_, s| Ok(whole_shape(&read(s)?.1.without_padding())?))?))?;
         // the value does not have the axes of its entry
         let without = if entry.is_empty() { String::new() } else { format!(".reshaped(vec!{})", self.formulas.list(&shape)?) };
         self.keep(&out.name, &format!("d.load({:?}, &{whole}, &block, \"{}\").map_err(at(\"{id}\"))?{without}", self.program.input_name(source), out.ty.elem));
