@@ -27,6 +27,19 @@ pub struct ParseError {
     pub rule: Option<Rule>,
 }
 
+fn in_place_of(dtype: &str) -> String {
+    let same = match dtype {
+        "bfloat16" => "bf16",
+        "float16" | "half" => "f16",
+        "float32" | "float" => "f32",
+        "float64" | "double" => "f64",
+        "int32" => "i32",
+        "int64" | "long" => "i64",
+        _ => return "write one of these. Another one has to be registered in the program that reads the file (moonlet::dtype::register)".to_string(),
+    };
+    format!("write {same}, as {dtype} is called here")
+}
+
 /// With the lines inside of a loop.
 fn block(line: usize, p: &Placed) -> String {
     match p.instr.height() {
@@ -102,7 +115,7 @@ pub enum BandwidthError {
 #[non_exhaustive]
 pub enum DTypeError {
     /// `known` are the names that the table has.
-    #[error("unknown element type '{name}'; there are {known}. Another one has to be registered in the program that reads the file (moonlet::dtype::register)")]
+    #[error("unknown element type '{name}'; there are {known}\n    help: {}", in_place_of(.name))]
     Unknown { name: String, known: String },
     #[error("'{name}' cannot be the name of an element type")]
     Name { name: String },
