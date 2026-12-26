@@ -1,6 +1,6 @@
 # Does it find mistakes?
 
-[`plan.follow`](../pytorch.md) was asked about random programs, and about bugs that were reported for other projects. With `inputs=`, it called no wrong program right. But it does not know the answer for many right ones, and calls some of them `different`.
+[`plan.follow`](../pytorch.md) was asked about random programs, and about bugs that were reported for other projects. With `inputs=`, it called no wrong program right. But it does not know the answer for many right ones, and calls some `different`.
 
 ## Random programs on two ranks
 
@@ -15,7 +15,7 @@
 - **Give `inputs=`.** Without it, 673 wrong programs were `matches` or `looks equal`: they had wrong cells in an input, and said the right place.
 - **Not in the table:** 137 programs in 16 bits, where rounding is as large as the mistake could be.
 
-The rules of `follow` had been corrected with 30,000 others from the same generator. A later change, for four ranks, changed none of these answers. None of the 16,050 wrong ones there is called right either. Before the corrections, 711 right ones were `different`.
+The rules of `follow` had been corrected with 30,000 others from the same generator. A later change, for four ranks, changed none of these answers. None of the 16,050 wrong ones there is called right. Before the corrections, 711 right ones were `different`.
 
 **Unusual programs are harder.** 6,757 of the 20,000 combine a layer, a type, a mistake and ways to communicate as none of the 30,000 did. Of the right ones among them, only 25 % were `matches`:
 
@@ -30,16 +30,16 @@ The rules of `follow` had been corrected with 30,000 others from the same genera
 
 | Numbers | `matches` | `looks equal` | `unclear` | `different` |
 |---|---|---|---|---|
-| wrong: 11,801 | **0** | **0** | 988 | 10,813 |
-| right: 8,180 | 3,728 | 457 | 3,532 | 463 |
+| wrong: 11,801 | **0** | **0** | 1,012 | 10,789 |
+| right: 8,180 | 3,728 | 476 | 3,680 | 296 |
 
-**Here are false alarms:** 262 of the 7,937 programs without a mistake were `different`. Most of them gather in two steps, one of them with messages or a `broadcast`, or add equal copies and divide. There were 908 before `follow` learned [other steps than in the plan](../pytorch/exchanges.md#other-steps-than-in-the-plan). That rule was written after seeing these programs, so new ones can do worse.
+**Here are false alarms:** 95 of the 7,937 programs without a mistake were `different`. Most of them gather all parts and add them up, or add equal copies and divide. There were 908 before `follow` learned [other steps than in the plan](../pytorch/exchanges.md#other-steps-than-in-the-plan). Its rules were written after seeing these programs, so new ones can do worse. The last one made 29 wrong programs `unclear`.
 
 Without `inputs=`, 327 wrong ones were `matches` or `looks equal`. 19 programs in 16 bits are not in the table.
 
 ## Reported bugs
 
-These are small copies of reported bugs, and not the original code. Each has a wrong program and a fixed one. Nobody had looked at 19 of the bugs while the rules were written. The other 16 were used to improve them, so their last column says little about a new bug.
+These are small copies of reported bugs, and not the original code. Each has a wrong program and a fixed one. Nobody had looked at 19 of the bugs while the rules were written. The other 16 were used to improve them, so their last column says little about new ones.
 
 | | 19 new bugs, first answer | 16 others, first answer | the same 16 now |
 |---|---|---|---|

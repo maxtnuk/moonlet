@@ -65,6 +65,9 @@ impl<'a> Run<'a> {
             s.scatter = Some(self.scatter(r, number, sent, &s.call.place));
             s.targets = vec![target];
         } else if s.call.op != "c10d::send" {
+            if let [sent] = &s.call.tensors("input_tensors")[..] {
+                s.given = rank.read(sent, &s.call.place, self.program, Reader::Other);
+            }
             // it could write to any of them
             s.targets = s.call.args.iter().flat_map(|(_, a)| a.tensors()).map(|(t, _)| t.clone()).collect();
         }
