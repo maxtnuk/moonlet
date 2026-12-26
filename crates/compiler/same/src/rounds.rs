@@ -28,7 +28,7 @@ use std::collections::HashMap;
 
 pub(crate) struct Written {
     pub(crate) system: System,
-    /// The values that all rounds make together, and what has to be 1 everywhere for that.
+    /// For each value that all rounds make together, such as `all`, the value that has to be 1 everywhere for that: `one`.
     pub(crate) ones: HashMap<ValueName, ValueName>,
 }
 
@@ -59,7 +59,7 @@ impl Written {
     }
 }
 
-/// Whatever the layer.
+/// How many lines make each one, whatever its layer.
 struct Names {
     values: HashMap<ValueName, usize>,
     ids: HashMap<Name, usize>,
@@ -87,7 +87,7 @@ impl Names {
         }
     }
 
-    /// Free in every round of the loop `l`.
+    /// A name for `v` that is free in every round of the loop `l`.
     fn value(&mut self, v: &ValueName, l: &Name) -> ValueName {
         let mut new = bare(v);
         if self.values.get(&new).is_some_and(|n| *n > 1) {
@@ -120,12 +120,12 @@ impl Renamed {
         Renamed { values, ids }
     }
 
-    /// One from outside of the loop keeps its name.
+    /// A value from outside of the loop keeps its name.
     fn value(&self, v: &ValueName) -> ValueName {
         self.values.get(v).unwrap_or(v).clone()
     }
 
-    /// Also the lines inside of it.
+    /// Renames what the line and the lines inside of it make and read.
     fn line(&self, i: &mut Instr) {
         let id = |id: &InstrId| self.ids.get(id).unwrap_or(id).clone();
         i.id = id(&i.id);
@@ -180,7 +180,7 @@ impl<'a> Entry<'a> {
     }
 }
 
-/// `None` if it makes no pieces, or others.
+/// `None` if the rounds make no pieces, or pieces that are not an [`Entry`].
 fn without_pieces(p: &Placed, names: &mut Names) -> Option<(Placed, Vec<Stacked>)> {
     let Kind::Loop { rounds, .. } = p.instr.op.kind() else { return None };
     let [body] = &p.instr.bodies[..] else { return None };
@@ -260,7 +260,7 @@ program
         w.system.program.instrs.iter().skip(3).map(|p| format!("{}: {} → {}", p.at(), p.instr.op, p.instr.out.name)).collect()
     }
 
-    /// Before what reads it, and after all rounds.
+    /// The `join` stands after all rounds, and before the line that reads `all`.
     #[test]
     fn a_line_for_all_rounds() {
         let want = ["chip:e1@0: silu x[h] → y@0", "chip:e2@0: copy y@0[h] → y@0.l", "chip:e1@1: silu y@0[h] → last", "chip:e2@1: copy last[h] → y@1.l",

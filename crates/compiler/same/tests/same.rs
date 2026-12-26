@@ -34,7 +34,7 @@ fn compiled(place: &str, change: impl Fn(String) -> String, loops: bool) -> (Fla
     (model, function, s)
 }
 
-/// Whether nothing says that it is the same, whether or not it is certain that it is not.
+/// Also if it is not certain that they differ.
 fn not_the_same(answer: &Result<Answer, Unclear>) -> bool {
     matches!(answer, Ok(Answer::Different(_)) | Err(Unclear::Unproven(_)))
 }

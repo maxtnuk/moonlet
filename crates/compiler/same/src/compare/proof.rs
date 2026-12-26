@@ -28,14 +28,14 @@ pub(super) const LINEAR: [&str; 21] = [
     "add", "sub", "mul", "div", "matmul", "scale", "offset", "sum", "convert", "rename", "flatten", "unflatten", "cut", "select", "join", "lookup", "update", "rotate_half", "causal_inf", "causal_zero", STACK,
 ];
 
-/// How many pairs of values are looked at. There can be more than lines, and nobody waits for a proof.
+/// After how many pairs of values [`Proof::only_other`] gives up. There can be far more pairs than lines, and nobody waits for a proof.
 const MOST: usize = 1_000_000;
 
 pub(super) struct Proof<'a> {
     pub(super) exprs: &'a Exprs,
     pub(super) known: &'a HashSet<String>,
     pub(super) sizes: &'a [(String, usize)],
-    /// If that is known.
+    /// How many axes a value has, if that is known.
     pub(super) axes: &'a HashMap<Id, usize>,
 }
 
@@ -78,7 +78,7 @@ impl<'a> Proof<'a> {
         Probe::new(self.exprs, of, self.sizes, self.axes)
     }
 
-    /// All other differences come from these two.
+    /// The one pair of values from which all other differences come. `None` if there are several.
     fn only_other(&self, here: Id, want: Id) -> Option<(Id, Id)> {
         let mut found: HashMap<(Id, Id), Option<(Id, Id)>> = HashMap::new();
         let mut next = vec![(here, want)];
@@ -127,7 +127,7 @@ impl<'a> Proof<'a> {
         certain.then(|| format!("{} has {} here and {} in the model", a.op, a.attrs.join(", "), b.attrs.join(", ")))
     }
 
-    /// So that the results are not the same.
+    /// Whether the attributes differ in a way that certainly changes the result.
     fn other_attrs(&self, a: &Expr, b: &Expr) -> bool {
         // `outer(x, x)` is the same along both of its axes, but an input that has all axes is not
         let full = |id: &Id| self.leaf_ids(*id).iter().any(|l| self.axes.contains_key(l) && self.axes.get(l) == self.axes.get(id));
@@ -144,7 +144,7 @@ impl<'a> Proof<'a> {
         a.attrs.len() == b.attrs.len() && a.attrs.iter().zip(&b.attrs).any(|p| other(p) == Some(true))
     }
 
-    /// Unless they cancel out.
+    /// The inputs that `id` certainly depends on, unless they cancel out.
     fn sure(&self, id: Id) -> BTreeSet<Leaf<'a>> {
         self.leaf_ids(id).into_iter().filter_map(|id| self.leaf(id)).collect()
     }
@@ -153,7 +153,7 @@ impl<'a> Proof<'a> {
         self.behind(id, |e, k, way| self.needs(e, k, way)).into_iter().filter(|id| self.leaf(*id).is_some()).collect()
     }
 
-    /// Down to the inputs. `through`: `None` if it does not go on to an operand, and else the way to that.
+    /// All values that `id` is computed from, down to the inputs. `through` gives the way from an operand to `id`, or `None` to leave the operand out.
     fn behind(&self, id: Id, through: impl Fn(&Expr, usize, Way) -> Option<Way>) -> HashSet<Id> {
         let (mut seen, mut next) = (HashSet::new(), vec![(id, Way::default())]);
         while let Some((id, way)) = next.pop() {
@@ -165,7 +165,7 @@ impl<'a> Proof<'a> {
         seen.into_iter().map(|(id, _)| id).collect()
     }
 
-    /// Also an entry of one.
+    /// `id` as an input, or as an entry of one.
     fn leaf(&self, mut id: Id) -> Option<Leaf<'a>> {
         let mut entries = vec![];
         loop {
@@ -189,7 +189,7 @@ impl<'a> Proof<'a> {
         false
     }
 
-    /// Some or all cells are 0 whatever the inputs are, so what is multiplied by them has no effect.
+    /// Whether some cells can be 0 whatever the inputs are, so that what is multiplied by them has no effect.
     fn can_vanish(&self, id: Id) -> bool {
         const FACTORS: [&str; 11] = ["mul", "matmul", "scale", "convert", "rename", "flatten", "unflatten", "cut", "select", "lookup", "join"];
         let factors = self.behind(id, |e, _, _| FACTORS.contains(&e.op.as_str()).then_some(Way::default()));
@@ -200,7 +200,7 @@ impl<'a> Proof<'a> {
         })
     }
 
-    /// `None` if it could give the same with another one. `way`: from `e` to the result. The answer is that from the operand.
+    /// The way from operand `k` of `e` to the result, if `way` is that from `e`. `None` if `e` could give the same with another operand.
     fn needs(&self, e: &Expr, k: usize, way: Way) -> Option<Way> {
         let op = e.op.as_str();
         // the entries of a softmax are 1 in sum, and the squares of a norm are the size
@@ -214,33 +214,33 @@ impl<'a> Proof<'a> {
         let twice = || e.reads.iter().enumerate().any(|(j, r)| j != k && *r == e.reads[k]);
         match op {
             _ if !self.known.contains(op) && op != STACK => None,
-            // the part can be one that this does not make
+            // the part that is read can be one without this operand
             "join" | "update" | STACK if way.part => None,
             // all rows can be written, and the same row twice
             "update" => some.filter(|_| k == 2),
             "cut" | "select" => some,
             "lookup" => some.filter(|_| k == 0),
             "causal_inf" | "causal_zero" => some.filter(|_| k == 0),
-            // the same for all entries that a softmax reads, if it does not have their axis
+            // a softmax drops what is added to all of its entries, as an operand without their axis is
             "add" | "sub" if way.soft && e.reads.iter().any(|r| axes(r).is_none_or(|n| Some(n) > axes(&e.reads[k]))) => None,
-            // the larger of `x` and what is larger than `x`
+            // the larger of `x` and `y` does not need `x` if `y` is always larger
             "maximum" | "minimum" | "clamp_min" | "clamp_max" => None,
             "sub" | "div" if twice() => None,
             "scale" if e.attrs.iter().any(|a| a.strip_prefix("by=").and_then(|n| n.parse::<f64>().ok()).is_none_or(|n| n == 0.0)) => None,
             "mul" | "matmul" if (0..e.reads.len()).any(|j| j != k && self.can_vanish(e.reads[j])) => None,
             "softmax" if e.attrs.iter().any(|a| self.sizes.iter().any(|(x, n)| a.strip_prefix("over=") == Some(x) && *n == 1)) => None,
-            // the same for `x` and `2 x`
+            // without `eps`, the norm of `2 x` is that of `x`
             "rmsnorm" if e.attrs.iter().filter_map(|a| a.strip_prefix("eps=")).any(|n| n.parse::<f64>().is_ok_and(|n| n == 0.0)) => None,
             "softmax" => Some(Way { soft: true, ..way }),
             "sum" | "sumsq" => Some(Way { summed: true, ..way }),
-            // and so they are if all that they are multiplied by is the same
+            // a product with a factor that no input changes can add the entries up like a `sum`
             "matmul" if !e.reads.iter().enumerate().any(|(j, r)| j != k && self.reads_inputs(*r)) => Some(Way { summed: true, ..way }),
             _ => Some(way),
         }
     }
 }
 
-/// Every way in which they can belong together.
+/// Every way to pair the operands of `a` with those of `b`, without the pairs of one value.
 fn ways(a: &Expr, b: &Expr) -> Vec<Vec<(Id, Id)>> {
     let both = || a.reads.iter().copied().zip(b.reads.iter().copied());
     let in_order: Vec<_> = both().filter(|(x, y)| x != y).collect();

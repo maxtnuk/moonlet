@@ -4,11 +4,11 @@ use moonlet::ops::{InParts, Instructions, Kind, Regroup};
 use moonlet::{Attr, Instr, Op, Placed, Size, ValueName};
 use std::collections::HashMap;
 
-/// The whole value stays the same.
+/// These only move pieces, so the whole value stays the same.
 pub(crate) const MOVES: [&str; 8] = ["all_reduce", "switch_reduce", "all_gather", "all_to_all", "send", "copy", "pad", "trim"];
 
 pub(crate) struct Lines {
-    /// By the name of the one that gives the result.
+    /// Instructions in two parts, by the name of the last part: `rmsnorm_apply` → (`rmsnorm`, its parts).
     pub(crate) parts: HashMap<&'static str, (&'static str, InParts)>,
     pub(crate) values: HashMap<ValueName, Id>,
 }
@@ -52,7 +52,7 @@ impl Lines {
         each.collect()
     }
 
-    /// If it reads the sum that belongs to it.
+    /// `rmsnorm_apply x, s` as `rmsnorm x`, if `s` is the `sumsq` of the same `x`.
     fn in_one(&self, exprs: &Exprs, op: &Op, e: &Expr) -> Option<Expr> {
         let (whole, parts) = self.parts.get(op.mnemonic())?;
         let (sum, reads) = e.reads.split_last()?;

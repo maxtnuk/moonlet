@@ -26,7 +26,7 @@ pub(super) fn at_once(lines: &mut [Placed], around: Option<&Name>, names: &mut N
             at_once(&mut body.lines, Some(&name), names);
             continue;
         }
-        // names in two loops can be the same, and in every round of the one around them they have to differ
+        // two loops inside of `around` can use the same names, which have to differ when the rounds of `around` are written out
         let layer = around.unwrap_or(&name);
         let new = Renamed::of(body, layer, names);
         for q in &mut body.lines {
@@ -39,7 +39,7 @@ pub(super) fn at_once(lines: &mut [Placed], around: Option<&Name>, names: &mut N
     }
 }
 
-/// Also of a line inside of it.
+/// Whether the line, or one inside of it, loads another input or entry in every round of the loop `name`.
 fn reads_number(i: &Instr, name: &Name) -> bool {
     let round = |l: &Layer| matches!(l, Layer::Loop(l) if l == name);
     let load = match i.op.kind() {
@@ -49,7 +49,7 @@ fn reads_number(i: &Instr, name: &Name) -> bool {
     load || i.bodies.iter().flat_map(|b| &b.lines).any(|p| reads_number(&p.instr, name))
 }
 
-/// Its pieces are no longer there. Also of the lines inside of this one.
+/// Takes `/name` and `+name` out of the types, also of the lines inside: the one round that is left makes no pieces.
 fn without_digit(i: &mut Instr, name: &Name) {
     let whole = |split: &mut Vec<Digit>| split.retain(|d| d.level != *name);
     i.op.operands_mut().iter_mut().flat_map(|x| &mut x.axes).for_each(|a| whole(&mut a.split));

@@ -12,7 +12,7 @@ use super::{Exprs, Id};
 use moonlet::{Instr, Name, OperandAxis, Size};
 use std::collections::{BTreeSet, HashMap};
 
-/// By the product: the axis of one cell, and the other factor.
+/// For each product with 1, such as `table`: its new axis of one cell, and the other factor.
 #[derive(Default)]
 pub(super) struct Longer(HashMap<Id, (Name, Id)>);
 
@@ -33,7 +33,7 @@ impl Longer {
         }
     }
 
-    /// `None` if it does something else.
+    /// The value whose axes the line puts in another order. `None` if it does something else.
     pub(super) fn moved(&self, exprs: &Exprs, i: &Instr, reads: &[Id]) -> Option<Id> {
         let ("lookup", [table, _], [from, ids]) = (i.op.mnemonic(), i.op.operands(), reads) else { return None };
         let (axis, of) = self.0.get(from)?;

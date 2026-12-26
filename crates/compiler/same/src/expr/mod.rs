@@ -15,7 +15,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 /// The number of an expression: a larger one than that of all that it reads.
 pub type Id = usize;
 
-/// Two are equal if they do the same with the same.
+/// Two are equal if they do the same with the same operands.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Expr {
     /// The name of the instruction, or `input`.
@@ -35,7 +35,7 @@ impl Expr {
         Expr { op: Expr::INPUT.into(), attrs: vec![name.into()], reads: vec![], result: 0, elem }
     }
 
-    /// The entry of a layer is this too, whoever takes it.
+    /// Entry `index` of an axis, whether a line takes it or a layer reads it as its own weight.
     pub(crate) fn select(of: Id, axis: &str, index: usize, elem: String) -> Expr {
         Expr { op: "select".into(), attrs: vec![format!("axis={axis}"), format!("index={index}")], reads: vec![of], result: 0, elem }
     }
@@ -114,7 +114,7 @@ impl Exprs {
         &self.all
     }
 
-    /// Without what is only needed for `given`. In the order of the computation.
+    /// All that `made` is computed from, without what only `given` needs. In the order of the computation.
     pub(crate) fn between(&self, given: &HashSet<Id>, made: &[Id]) -> BTreeSet<Id> {
         let (mut all, mut next) = (BTreeSet::new(), made.to_vec());
         while let Some(id) = next.pop() {
@@ -138,7 +138,7 @@ impl Exprs {
         if follows.contains(&made) {
             return None;
         }
-        // down as long as the other inputs of the computation are there
+        // go down to an operand that is missing. It is the answer if another operand of the same line is there
         let (mut at, mut missing) = (made, made);
         loop {
             let (there, not): (Vec<Id>, Vec<Id>) = self.get(at).reads.iter().partition(|r| follows.contains(r));
