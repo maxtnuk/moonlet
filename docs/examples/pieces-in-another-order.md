@@ -49,7 +49,7 @@ matches
 
 <!-- page: order.html at step 1 -->
 
-- **step 1**: an `all_gather` gives each chip all of `w`, joined along f.
+- **step 1**: an `all_gather` gives each chip all of `w`, joined along the axis f.
 - **step 2**: a `matmul` with the whole weight.
 
 ## The report

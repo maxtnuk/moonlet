@@ -1,6 +1,6 @@
 # Estimates on one GPU and one CPU
 
-The estimates of `Basic` were compared with real times on one GPU and one CPU, with constants measured on each. For several devices, see [two real GPUs](estimates.md).
+The estimates of the [model `basic`](../cost.md#the-constants) were compared with real times on one GPU and one CPU, with constants measured on each. For several devices, see [two real GPUs](estimates.md).
 
 - **On the GPU:** 9 of 10 plans of MLP layers were within 15 %, and an attention layer was up to 27 % too short.
 - **Not counted:** the order of the axes, caches, and a program that is too slow for its device.
