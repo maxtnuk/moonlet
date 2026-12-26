@@ -22,7 +22,7 @@ pub struct Folder {
     pub misnamed: Vec<(String, Option<String>)>,
 }
 
-/// A path to print and to open. The folder in which one is needs no name.
+/// The path of `file` in `folder`, to print and to open. The current folder gets no name: `a`, not `./a`.
 pub fn inside(folder: &str, file: &str) -> String {
     Path::new(if folder == "." { "" } else { folder }).join(file).display().to_string()
 }
@@ -32,7 +32,7 @@ pub fn above(path: &str) -> String {
     if folder.is_empty() { ".".to_string() } else { folder }
 }
 
-/// Files, and folders: only names that are Unicode and not hidden, in order.
+/// The files and the folders in `folder`: only names that are Unicode and not hidden, in order.
 pub fn names(folder: &str) -> std::io::Result<(Vec<String>, Vec<String>)> {
     let (mut files, mut folders) = (vec![], vec![]);
     for e in std::fs::read_dir(folder)? {
@@ -61,7 +61,7 @@ impl Folder {
         let (files, _) = names(path).map_err(Error::io(path))?;
         let mut pool = Pool::default();
         files.iter().for_each(|f| pool.add(&inside(path, f)));
-        // with the right name already there, it is a copy
+        // if the file with the right name is there too, this one is a copy
         let misnamed = files.iter().filter_map(|f| Some((f.clone(), misnamed(f)?))).filter(|(_, right)| right.as_ref().is_none_or(|r| !files.contains(r)));
         Ok(Folder { path: path.to_string(), misnamed: misnamed.collect(), pool })
     }
@@ -93,7 +93,7 @@ impl Folder {
 }
 
 impl Pool {
-    /// The placement can be read, and divides this model over this topology.
+    /// All that fit together: the placement can be read, and divides this model over this topology.
     pub fn fits(&self) -> Vec<Picked> {
         let text = |path: &str| TextFile::read(path.to_string()).ok().map(|f| f.text);
         let models: Vec<_> = self.of(Part::Model).iter().filter_map(|e| Some((e, flatten(&File::parse(&text(&e.path)?).ok()?, Options::default()).ok()?.0))).collect();

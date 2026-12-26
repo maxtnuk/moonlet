@@ -57,7 +57,7 @@ fn a_trace_next_to_the_logs_is_not_read() {
     assert_eq!(answer(&to.display().to_string()), answer(&example("examples/followed/right")));
 }
 
-/// The cells of every rank are from the whole inputs, of which one is changed.
+/// A folder with the right logs and the cells of every rank, which are cut from the whole inputs. `change` is a file and the cell to change in it.
 fn with_cells(name: &str, change: Option<(&str, usize)>) -> String {
     with_logs(name, change, |log| log)
 }
@@ -97,7 +97,7 @@ fn cells_that_were_not_written() {
     assert!(code == 1 && out.starts_with("unclear\n  rank 0: did not write the cells of x. Log(folder, cells=True) does that\n"), "{out}");
 }
 
-/// Nobody says which cells `W` has, so that is a condition of the answer until the cells are compared.
+/// The run does not say which cells `W` has, so that is a condition of the answer until the cells are compared.
 #[test]
 fn a_piece_that_is_not_said() {
     let unsaid = |log: String| log.lines().map(|l| if l.starts_with("input W ") { l.split(" at ").next().unwrap() } else { l }.to_string() + "\n").collect();
@@ -132,7 +132,7 @@ fn a_function_that_is_not_compared() {
     assert_eq!((code, out), (1, format!("matches, if rule is what f computes\n{note}")));
 }
 
-/// A program that takes row 3 as an int, and also names the input, or not. `ids` is what the input was, in the files `at`.
+/// A run that takes row 3 as an int. `named`: its log has the input `ids` too. `row` is the number in the files of `ids`, and `at` says where these are.
 #[test_case(true, "both", 3 => "unclear"; "the same row")]
 #[test_case(true, "both", 2 => "different"; "another row")]
 #[test_case(true, "logs", 3 => "unclear"; "the same row in the cells of the log")]
@@ -188,7 +188,7 @@ fn ranks_with_padding(rows: usize, changed: Option<usize>) -> (i32, String) {
     (code, out.replace(s(&inputs.join("x.npy")), "FILE"))
 }
 
-/// Rank 0 hands out all of an input that the system divides. What it had is compared with the file, also the cells that it does not keep.
+/// Rank 0 hands out all of an input that the system divides. What rank 0 had is compared with the file, also the cells that it does not keep.
 #[test_case(true, None => (0, "matches".into()); "the cells of the file")]
 #[test_case(true, Some(7) => (1, "different".into()); "another cell in the piece of rank 1")]
 #[test_case(false, None => (1, "unclear".into()); "no cells")]

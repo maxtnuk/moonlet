@@ -11,11 +11,11 @@ pub enum Kind {
     Topology,
     Placement,
     System,
-    /// Of `moonlet split`.
+    /// A folder of `moonlet split`.
     Folder,
     /// Any other folder: one with a model, and with topologies and placements for it.
     Bundle,
-    /// Of `moonlet.torch.Log`: one with `rank0.log`, and with nothing to compile.
+    /// A folder of `moonlet.torch.Log`: one with `rank0.log`, and with nothing to compile.
     Run,
 }
 

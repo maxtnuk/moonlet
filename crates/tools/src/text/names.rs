@@ -1,6 +1,6 @@
 use moonlet::{Layer, Name, ValueName};
 
-/// Within the rounds of `round`, the number is written as the distance from it.
+/// How a layer is written after a name: `@7`, or within the rounds of `round` as the distance from it: `@l-1`.
 pub fn at(layer: &Option<Layer>, round: Option<usize>) -> String {
     match (layer, round) {
         (None, _) => String::new(),
@@ -12,7 +12,7 @@ pub fn at(layer: &Option<Layer>, round: Option<usize>) -> String {
     }
 }
 
-/// `at` is written for its layer.
+/// The name with `at` in the place of its layer.
 pub fn named(v: &ValueName, at: &str) -> String {
     let suffix: String = v.suffix.iter().map(|s: &Name| format!(".{s}")).collect();
     format!("{}{at}{suffix}", v.base)

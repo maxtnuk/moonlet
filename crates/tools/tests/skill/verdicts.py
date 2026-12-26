@@ -1,4 +1,4 @@
-"""What check.py says of right and wrong models: python verdicts.py <check.py> <moonlet>. It ends with 1 if it says something else."""
+"""What check.py says of right and wrong models: python verdicts.py <check.py> <moonlet>. The exit code is 1 if check.py says something else."""
 
 import argparse
 import contextlib

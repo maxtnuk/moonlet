@@ -85,7 +85,7 @@ program train on chip[0]
     compare("ids-reference", &lookup, &product, &["--random", "1,2"]).is(1, "different");
 }
 
-/// Nothing may be left in the folder for temporary files.
+/// Runs `moonlet same` on two plans. Nothing may be left in the folder for temporary files.
 fn compare(name: &str, reference: &str, changed: &str, more: &[&str]) -> Answer {
     let dir = folder(&format!("compare-{name}"));
     let (a, b, tmp) = (dir.join("a.system.moonlet"), dir.join("b.system.moonlet"), dir.join("tmp"));
@@ -239,7 +239,7 @@ fn systems_that_cannot_be_compared_are_not_run(changed: &str, why: &str) {
     assert!(a.json().contains(why), "{}", a.out);
 }
 
-/// Every cell is from `x` or `w`.
+/// A folder with the inputs `x` and `W`. The functions `x` and `w` give the number of every cell.
 fn given(name: &str, x: impl Fn(usize) -> f64, w: impl Fn(usize) -> f64) -> PathBuf {
     let dir = folder(&format!("compare-inputs-{name}"));
     npy::write(&dir.join("x.npy"), &Tensor::new(vec![8, 4], (0..32).map(x).collect()), &Format::f64()).unwrap();

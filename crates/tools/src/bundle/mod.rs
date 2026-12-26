@@ -27,7 +27,7 @@ use std::path::Path;
 pub const TOPO: Opt = Opt::value(TOPOLOGY, "name", "the topology, if the folder has several");
 pub const PLACE: Opt = Opt::value(PLACEMENT, "name", "the placement, if the folder has several");
 
-/// `ready`: the command has everything else that it needs.
+/// An error if `path` is a folder to compile, and not a plan. `ready`: the command has everything else that it needs.
 pub fn compiled_first(command: &'static str, args: &Args, path: &str, ready: bool) -> Result<(), Error> {
     if !Path::new(path).is_dir() || of_split(Path::new(path)) {
         return Ok(());
@@ -56,7 +56,7 @@ pub fn wanted(args: &Args) -> Wanted<'_> {
     Wanted { topology: args.get(TOPOLOGY), placement: args.get(PLACEMENT) }
 }
 
-/// What is missing in `given` can be in the same folders.
+/// `given`, with what is missing in it if that is in the same folders.
 fn with_near(given: &Pool, folders: &[&str], files: &[&str]) -> Result<Pool, Error> {
     let mut all = given.clone();
     let mut near: Vec<String> = folders.iter().map(|f| f.to_string()).chain(files.iter().map(|f| above(f))).collect();
@@ -70,7 +70,7 @@ fn with_near(given: &Pool, folders: &[&str], files: &[&str]) -> Result<Pool, Err
 }
 
 impl Call<'_> {
-    /// If they were picked from a folder, that is told on the standard error.
+    /// The model, the topology and the placement. If they were picked from a folder, that is told on the standard error.
     pub fn sources(&self) -> Result<Sources, Error> {
         Ok(self.sources_and_target()?.0)
     }
@@ -122,7 +122,7 @@ impl Call<'_> {
         said(message::not_written(self, &e))
     }
 
-    /// When the folder does not say what is meant.
+    /// The error if the folder does not say what is meant.
     pub fn unclear(&self, folder: &Folder, lacks: &[Lack]) -> Error {
         said(message::folder(self, folder, wanted(self.args), lacks))
     }

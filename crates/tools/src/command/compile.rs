@@ -14,7 +14,7 @@ use std::fmt::Display;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-/// What comes before any pass. It can be named like one.
+/// What makes the logical IR, before any pass. The options take its name like that of a pass.
 const FLATTEN: &str = "flatten";
 
 struct Asked<'a> {
@@ -209,7 +209,7 @@ impl Passes<'_> {
         (done, shown, model)
     }
 
-    /// Also what `--print-after` asks for.
+    /// Also returns what `--print-after` asks for.
     fn run(&self, flat: &Flat) -> (Result<Done, Failure>, Vec<String>) {
         let mut shown: Vec<String> = self.asked.shown(FLATTEN, flat).into_iter().collect();
         let done = self.pipeline.watch(&self.cx, flat.clone(), self.asked.stop_after, &mut |name, ir| shown.extend(self.asked.shown(name, ir)));
@@ -246,7 +246,7 @@ impl Sources {
         }
     }
 
-    /// An error if it computes something else than the model, and a text if that cannot be told.
+    /// An error if the system computes something else than the model, and a text if that cannot be told.
     fn fits(&self, flat: &Flat, system: &System) -> Result<Option<String>, Error> {
         match self.same(flat, system, &[]) {
             Ok(Answer::Same(_)) => Ok(None),

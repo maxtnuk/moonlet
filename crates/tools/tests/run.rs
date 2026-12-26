@@ -37,10 +37,10 @@ impl Case {
     }
 }
 
-/// A process that has to end is given so long. It never takes that long: a computer that is busy with other programs does.
+/// How long a test waits for a process that has to end. None needs that long, unless the computer is busy with other programs.
 const SOON: Duration = Duration::from_secs(30);
 
-/// As device 0 prints it. Leaves its output open.
+/// The address that device 0 prints. Its output is returned too, so that it stays open.
 fn address(host: &mut Child) -> (String, impl Read + use<>) {
     let mut out = BufReader::new(host.stdout.take().unwrap());
     let mut line = String::new();

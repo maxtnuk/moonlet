@@ -13,14 +13,14 @@ pub fn run(file: &str, text: &str, id: &str, w: usize, placement: Option<&Source
     why.line(id, w, origin.as_ref()).map_err(Error::file(file))
 }
 
-/// All lines that communicate, each with its name.
+/// The answers for all lines that communicate, each with the name of its line.
 pub fn every(file: &str, text: &str, w: usize, placement: Option<&Sources>) -> Result<Vec<(String, String)>, Error> {
     let why = Why::new(SystemFile::parse(file, text)?)?;
     let origin = placement.map(|p| origin(p, file, why.system())).transpose()?;
     Ok(why.every(w, origin.as_ref())?)
 }
 
-/// Prints warnings. An error if the placement is of something else than the system, which must have no violations.
+/// What the plan was made from. Prints warnings. An error if the placement is of something else than the system, which must have no violations.
 fn origin(sources: &Sources, file: &str, system: &SystemFile) -> Result<Origin, Error> {
     let written_out = if system.has_layers() { Some(system.clone().unroll_layers()?) } else { None };
     let whole = written_out.as_ref().unwrap_or(system);
@@ -48,7 +48,7 @@ fn origin(sources: &Sources, file: &str, system: &SystemFile) -> Result<Origin, 
     Ok(origin)
 }
 
-/// `board 2, core 4`
+/// The levels with their counts: `board 2, core 4`.
 fn levels(t: &Topology) -> Result<String, Error> {
     Ok(t.levels()?.levels.iter().map(|l| format!("{} {}", l.name, l.count)).collect::<Vec<_>>().join(", "))
 }

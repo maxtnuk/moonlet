@@ -106,7 +106,7 @@ impl Transport for DoesNotAdd {
     }
 }
 
-/// All collectives are the ones of [`Transport`].
+/// Counts the bytes that each device sends and receives. The collectives are those of [`Transport`], which are made of `send` and `recv`.
 struct Counts<'a>(Tcp, &'a [Mutex<[u64; 2]>]);
 
 impl Counts<'_> {
@@ -168,7 +168,7 @@ fn a_reduction_that_does_not_add_is_noticed() {
     assert!(e.to_string().contains("devices 0 and 1 should have the same copy"), "{e}");
 }
 
-/// `moonlet run` rejects such programs before it starts (see `run.rs`). Here nobody checks them first, and the messages show it.
+/// `moonlet run` rejects programs in a wrong order before it starts (see `run.rs`). Here nobody checks them first, and the messages show it.
 #[test_case("ffn:16", 1; "messages that fit into the buffers")]
 #[test_case("ffn:131072", 2; "messages that do not fit into the buffers")]
 fn a_wrong_order_is_an_error_and_not_a_wrong_value(wide: &str, seed: u64) {

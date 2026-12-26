@@ -26,7 +26,7 @@ const HD: usize = 4;
 const CTX: usize = 16;
 const TOKENS: usize = 5;
 
-/// Up to five tokens in a run.
+/// The plan of [`DECODE`] for up to five tokens in a run.
 fn compiled(dir: &Path, topology: &str, lines: &str) -> String {
     std::fs::write(dir.join("g.topo.moonlet"), topology).unwrap();
     std::fs::write(dir.join("m.logical.moonlet"), DECODE.replace("tok:2", "tok:..5").replace("hd},", "hd} f64,")).unwrap();
@@ -41,7 +41,7 @@ fn tokens() -> [Tensor; 3] {
     [&[TOKENS, KV, G, HD][..], &[TOKENS, KV, HD], &[TOKENS, KV, HD]].map(|shape| Tensor::new(shape.to_vec(), (0..shape.iter().product()).map(|_| random.number()).collect()))
 }
 
-/// For the tokens `first..first + n`. The caches are only there for the first run.
+/// The folder with the inputs for the tokens `first..first + n`. The caches are only there for the first run.
 fn folder_of(dir: &Path, first: usize, n: usize) -> PathBuf {
     let folder = dir.join(format!("{first}-{n}"));
     std::fs::create_dir(&folder).unwrap();
@@ -57,7 +57,7 @@ fn folder_of(dir: &Path, first: usize, n: usize) -> PathBuf {
     folder
 }
 
-/// So many tokens at a time. Returns `y` for all of them, and the caches at the end.
+/// Each number in `runs` is a run with so many tokens. Returns `y` for all of them, and the caches at the end.
 fn decode(dir: &Path, programs: &[DeviceProgram], runs: &[usize]) -> Result<[Tensor; 3], String> {
     let dir = dir.join(format!("{runs:?}"));
     std::fs::create_dir(&dir).unwrap();
@@ -133,7 +133,7 @@ fn empty() -> BTreeMap<String, Tensor> {
     tensors([("kc", cache.clone()), ("vc", cache)])
 }
 
-/// For the tokens `first..first + n`, without the caches.
+/// The inputs for the tokens `first..first + n`, without the caches.
 fn given(first: usize, n: usize) -> BTreeMap<String, Tensor> {
     let part = |x: &Tensor| x.block(&std::iter::once(first..first + n).chain(x.shape()[1..].iter().map(|n| 0..*n)).collect::<Vec<_>>());
     let [q, k, v] = tokens();
@@ -148,7 +148,7 @@ fn start(dir: &Path, topology: &str, lines: &str) -> Result<Running<'static>, St
 
 const LIMIT: Duration = Duration::from_secs(60);
 
-/// The same with a process for each device, which is started once.
+/// As [`a_cache_that_stays_on_the_devices`], with a process for each device, which is started once.
 #[test_case(ALONE, "  chip: kv\n"; "one device")]
 #[test_case(NODES, KEPT; "caches that are divided over four")]
 fn processes_that_stay(topology: &str, lines: &str) {
@@ -171,7 +171,7 @@ fn processes_that_stay(topology: &str, lines: &str) {
     }
 }
 
-/// Weights are given once. They are on the devices that need them.
+/// Weights are given once, and stay on the devices that need them.
 #[test]
 fn weights_that_stay() {
     let dir = folder("steps-weights");
@@ -184,7 +184,7 @@ fn weights_that_stay() {
     assert_eq!(all.read("w").unwrap().data(), [1.0, 2.0, 3.0, 4.0]);
 }
 
-/// Nothing has started then.
+/// These mistakes are found before any device starts.
 #[test_case(&["kc", "vc"], &[("kc", "kc.new"), ("cache", "vc.new")] => "there is no input cache. The inputs are k, kc, q, slot, v, vc"; "no such input")]
 #[test_case(&["kc", "vc"], &[("kc", "kc.old")] => "there is no result kc.old. The results are y, kc.new, vc.new"; "no such result")]
 #[test_case(&["kc", "cv"], &[("kc", "kc.new"), ("vc", "vc.new")] => "there is no input cv. The inputs are k, kc, q, slot, v, vc"; "a wrong name of a first value")]
@@ -310,7 +310,7 @@ fn a_device_without_its_inputs_stops_the_others() {
     devices.iter_mut().for_each(|c| assert!(c.wait().unwrap().success()));
 }
 
-/// This too is found before anything starts.
+/// A program or a backend that cannot run the plan is found before any device starts.
 #[test_case(|| Start::Built(".".into()), "device 0: an executable of moonlet build runs its program only once"; "an executable")]
 #[test_case(|| Start::Myself(vec![]), "device 1: 1 instruction cannot run on the backend 'mine':\n  chip:e1: lookup: not implemented"; "an instruction that the backend does not have")]
 fn devices_that_cannot_run_it(start: fn() -> Start, why: &str) {
@@ -319,7 +319,7 @@ fn devices_that_cannot_run_it(start: fn() -> Start, why: &str) {
     assert!(said.starts_with(why), "{said}");
 }
 
-/// A size that is not known yet is no reason, not even for a backend that has nothing.
+/// A backend that has no instructions is refused for that, and not because a size is not known yet.
 #[test]
 fn a_backend_is_asked_with_the_largest_sizes() {
     let dir = folder("steps-largest");
@@ -357,7 +357,7 @@ fn long_run(dir: &Path) -> (Running<'static>, BTreeMap<String, Tensor>) {
     (parts.start(&folder, &Cpu, |_| Start::Program(MOONLET.into()), BTreeMap::new(), vec![], LIMIT).unwrap(), inputs)
 }
 
-/// It does not look at its connections then, so it has to be ended.
+/// A device that computes does not look at its connections, so it has to be ended.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_busy_device_is_ended() {
@@ -377,7 +377,7 @@ fn a_busy_device_is_ended() {
     assert!(!runs_now(&ids[1]));
 }
 
-/// As Ctrl-C does it.
+/// Stopped as Ctrl-C does it.
 #[cfg(target_os = "linux")]
 #[test]
 fn stopped_from_another_thread() {
@@ -416,7 +416,7 @@ fn caller() {
     std::thread::sleep(Duration::from_secs(300));
 }
 
-/// Nobody drops the [`Running`] then.
+/// If the caller is killed, nobody drops the [`Running`], so the devices have to end by themselves.
 #[cfg(target_os = "linux")]
 #[test_case("idle"; "while they wait")]
 #[test_case("busy"; "while they compute")]
@@ -546,7 +546,7 @@ fn a_file_with_padding_is_the_next_input(lines: &str, shape: &[usize]) {
     }
 }
 
-/// Only a padding of 0, and only as much as the program itself adds.
+/// An input can have only as much padding as the program itself adds, and only 0 in it.
 #[test_case(&[6, 4], Some([5, 0]) => "axis 0 has 6 cells, and those after the first 5 are padding, which must be 0, but one is 2"; "a row")]
 #[test_case(&[6, 4], Some([0, 3]) => "axis 1 has 4 cells, and those after the first 3 are padding, which must be 0, but one is 2"; "a column")]
 #[test_case(&[6, 4], Some([5, 3]) => "axis 0 has 6 cells, and those after the first 5 are padding, which must be 0, but one is 2"; "the corner")]

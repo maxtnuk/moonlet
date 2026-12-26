@@ -170,7 +170,8 @@ fn found<T: ToString>(make: impl FnOnce(&mut Found) -> Result<Option<T>, Error>)
     Ok(made.map(|x| x.to_string()))
 }
 
-/// The programs of a folder are checked against each other and against the system file. The outer error is a file that cannot be opened.
+/// The text of a plan. The programs of a folder are checked against each other and against the system file. The outer error is
+/// a file that cannot be opened.
 pub(super) fn system_text(kind: Kind, file: &str) -> Result<Result<String, Error>, Error> {
     Ok(if kind == Kind::Folder { moonlet_split::join(&read_folder(file)?).map_err(Error::file(file)) } else { Ok(read(file)?) })
 }

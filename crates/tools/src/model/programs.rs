@@ -7,7 +7,7 @@ use std::path::Path;
 
 /// A folder of `split` that was given, or a system file, which is split here.
 pub struct Programs {
-    /// For errors.
+    /// The name of the file or folder, for errors.
     pub name: String,
     pub files: Files,
     given: bool,
@@ -26,7 +26,7 @@ impl Programs {
         Ok(Programs { name: name.to_string(), files, given })
     }
 
-    /// So that the processes of the devices can read them.
+    /// The folder with the programs, so that the processes of the devices can read them.
     pub fn on_disk(&self) -> Result<OnDisk, Error> {
         if self.given {
             return Ok(OnDisk { dir: self.name.clone(), _work: None });

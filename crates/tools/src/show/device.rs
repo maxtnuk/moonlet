@@ -16,12 +16,12 @@ struct Cells {
     makes: String,
     shape: String,
     bytes: u64,
-    /// `None` for a loop, which has the bytes of its lines.
+    /// The bytes in each memory. `None` for a loop, which has the bytes of its lines.
     held: Option<Vec<u64>>,
 }
 
 impl Cells {
-    /// One for each value. The number of a layer is written as the distance from `round`.
+    /// One `Cells` for each value of the row. The number of a layer is written as the distance from `round`.
     fn of(row: &Row, id: String, from: String, round: Option<usize>, held: Option<Vec<u64>>) -> Vec<Cells> {
         let once = |n: usize, text: &str| if n == 0 { text.to_string() } else { String::new() };
         row.values.iter().enumerate().map(|(n, v)| Cells {
@@ -50,8 +50,8 @@ impl Rows<'_> {
         self.between.push((self.rows.len(), b));
     }
 
-    /// Nothing if `p` is no loop. `path` leads to it, `around` is `None` for the program, and `makers` are the names of the lines that make the
-    /// values there.
+    /// The rows for the lines of a loop. Nothing if `p` is no loop. `path` leads to it, `around` is `None` for the program, and `makers` are the
+    /// names of the lines that make the values there.
     fn body(&mut self, p: &Placed, around: Option<&Inside>, path: &[InstrRef], makers: &HashMap<&ValueName, String>) -> Result<(), Error> {
         let Some((rounds, body)) = rounds(p) else { return Ok(()) };
         let device = self.device;

@@ -23,7 +23,7 @@ use std::collections::HashMap;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Block {
     pub start: usize,
-    /// In one round.
+    /// The number of lines in one round.
     pub lines: usize,
     pub times: usize,
 }
@@ -34,7 +34,7 @@ impl Block {
         (k + self.lines, if self.times > 2 { k + 2 * self.lines } else { k })
     }
 
-    /// Since only the bytes of the first round are shown.
+    /// How the bytes of later rounds differ, since only those of the first round are shown.
     pub fn changes(&self, heads: &[String], held: impl Fn(usize) -> Vec<u64>) -> String {
         let all = |m: usize| (self.start..self.start + self.lines * (self.times - 1)).map(|k| held(k + self.lines)[m].cmp(&held(k)[m])).collect::<Vec<_>>();
         heads.iter().enumerate().filter_map(|(m, head)| {
@@ -61,13 +61,13 @@ enum What<'a> {
 struct Line<'a> {
     step: &'a Step,
     round: Option<usize>,
-    /// Without the names in it.
+    /// The instruction without the names in it.
     rest: Instr,
     reads: Vec<(What<'a>, Option<usize>)>,
 }
 
 impl Line<'_> {
-    /// With the distance of the numbers from that of the round.
+    /// The names of the results, with the distance of their numbers from that of the round.
     fn makes(&self) -> Vec<(&Name, &[Name], Option<isize>)> {
         self.step.placed.instr.outs().map(|o| (&o.name.base, &o.name.suffix[..], shift(number(&o.name.layer), self.round))).collect()
     }

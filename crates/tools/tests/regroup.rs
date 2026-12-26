@@ -10,7 +10,8 @@ use test_case::test_case;
 const NODES: &str = "level chip device\nlevel node = chip × 2  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n";
 const THREE: &str = "level chip device\nlevel node = chip × 3  nvswitch bw=900\n";
 
-/// These say f64, so that the results can be compared to the last digits. Weights with the axis of all heads, so the heads have to be taken apart.
+/// The models here say f64, so that the results can be compared to the last digits. Weights with the axis of all heads, so the heads have to be
+/// taken apart.
 const ATTENTION: &str = "f(x : {t:3, h:8} f64, wq : {h, q:8} f64, wk : {h, k:8} f64, wv : {h, v:8} f64, wo : {o:8, y:5} f64):
   q = unflatten(x *[h] wq, q -> head:4, hd)
   k = rename(unflatten(x *[h] wk, k -> head, hd), t -> s)

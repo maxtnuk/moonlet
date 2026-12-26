@@ -13,7 +13,7 @@ const RACK: &str = "level core device\nlevel board = core × 2  bus bw=30\nlevel
 const ON_CHIPS: &str = "place mlp on G:\n  chip: ffn\n";
 const ON_RACK: &str = "place mlp on G:\n  board: tok\n  core: ffn\n";
 
-/// The folder is `b`. Returns the one that it is in.
+/// Writes the files to a new folder `b`. Returns the folder that `b` is in.
 fn put(files: &[&str]) -> PathBuf {
     let dir = folder(&common::this_test());
     std::fs::create_dir(dir.join("b")).unwrap();
@@ -64,7 +64,7 @@ fn compiled(files: &[&str], args: &str, says: &str, to: &str) {
     assert!(out.starts_with(&format!("topology\n  level {starts} device\n")) && out.contains(has), "{out}");
 }
 
-/// The placement fits both topologies.
+/// The placement fits both topologies, so their names decide.
 #[test]
 fn the_example_has_the_topology_with_the_same_name() {
     let dir = put(&["mlp.logical.moonlet", "chips.topo.moonlet", "two.topo.moonlet", "two.place.moonlet"]);

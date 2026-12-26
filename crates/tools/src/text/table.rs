@@ -7,20 +7,20 @@ pub struct Column {
 }
 
 pub enum Between {
-    /// Over the whole width, with a text if there is one.
+    /// A line over the whole width, with a text if there is one.
     Rule(String),
-    /// Under a row, for what is not in a column.
+    /// A text under a row, for what is not in a column.
     Under(String),
 }
 
 pub struct Table {
     pub columns: Vec<Column>,
-    /// Before which row, in this order.
+    /// What stands between the rows: before which row, in this order.
     pub between: Vec<(usize, Between)>,
 }
 
 impl Table {
-    /// The second result is how far apart they are.
+    /// The width of every column, and how far apart they are.
     fn widths(&self, w: usize, name: usize) -> (Vec<usize>, usize) {
         /// A name is not cut any shorter.
         const NAME: usize = 12;

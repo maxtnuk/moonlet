@@ -11,7 +11,7 @@ pub struct Opt {
     pub about: &'static str,
     /// It can be given several times.
     many: bool,
-    /// Only for processes that `moonlet` starts itself.
+    /// The option is only for processes that `moonlet` starts itself.
     pub hidden: bool,
 }
 

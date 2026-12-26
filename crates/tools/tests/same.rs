@@ -37,7 +37,7 @@ fn a_result_in_pieces() {
     assert_eq!((code, out.as_str()), (0, "same\n  the result f is in pieces, which together are the value of the model: {t:8/chip} f32\n"));
 }
 
-/// The help is a command that finds out.
+/// The answer `unclear` comes with a command that finds out.
 #[test]
 fn computed_in_another_way() {
     let folder = folder("same-another-way");
@@ -72,7 +72,7 @@ fn an_instruction_on_trust() {
 
 const RIGHT: &str = "examples/two-products.system.moonlet";
 
-/// The kinds of the files say which of the two ways it is.
+/// The kinds of the files say whether a plan is compared with a model or with another plan.
 #[test_case(&[RIGHT, "examples/two-products-wrong.system.moonlet"], "two plans are compared by running both. Say with which inputs: --random 1, or --inputs <folder>"; "two systems without inputs")]
 #[test_case(&[RIGHT, RIGHT, "--random", "1", "--assume", "chain"], "--assume does not go with two plans: there is no model"; "two systems and an instruction of the model")]
 #[test_case(&[MODEL, RIGHT, "--random", "1"], "--random does not go with a model: nothing is run"; "a placement and inputs")]

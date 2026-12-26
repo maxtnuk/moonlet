@@ -12,7 +12,7 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum Error {
-    /// How to call the command is printed after it.
+    /// The usage of the command is printed after this error.
     #[error("{why}")]
     Usage { why: String },
     #[error("{file}: the end of the name must say what this is: .logical.moonlet for a model, .topo.moonlet for a topology, .place.moonlet for a placement, or .system.moonlet for a plan{}", .right.as_ref().map_or(String::new(), |r| format!(". Call it {r}")))]
@@ -49,7 +49,7 @@ pub enum Error {
     Together { option: &'static str, other: &'static str },
     #[error("there is no pass {name}. There is {}", .known.join(", "))]
     Pass { name: String, known: Vec<String> },
-    /// It says what to do too.
+    /// The text also says what to do.
     #[error("{shown}")]
     Unclear { shown: String },
     #[error(transparent)]
@@ -89,7 +89,7 @@ pub enum Error {
     DidNotRun { which: &'static str, error: Box<Error> },
     #[error("an axis has no size: {ty}")]
     NoSize { ty: Box<Type> },
-    /// It has only an upper bound.
+    /// The axis has only an upper bound.
     #[error("the size of an axis is known only when the program starts: {ty}")]
     SizeAtStart { ty: Box<Type> },
     #[error("the clocks of the devices disagree: device {device} came {late} ns after the end")]

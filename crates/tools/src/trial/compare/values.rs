@@ -53,7 +53,8 @@ impl Suspect {
 }
 
 impl Sides<'_> {
-    /// In the order of the reference. Also how many values have the same name and could be compared, the results not counted.
+    /// The first value that differs, in the order of the reference. Also how many values have the same name and could be compared, the results
+    /// not counted.
     pub fn suspect(&self) -> Result<(Option<Suspect>, usize), Error> {
         let system = SystemFile::parse("reference", &self.texts[0])?.unroll_layers()?;
         let names = |ty: &Type| ty.axes.iter().map(|a| a.name.clone()).collect::<Vec<_>>();
@@ -78,8 +79,8 @@ impl Sides<'_> {
     }
 }
 
-/// Without its padding, from the pieces of all devices, with its type and the line that makes it. `None` if no device has the value, or if its
-/// type does not say what the whole value is.
+/// The whole value without its padding, from the pieces of all devices, with its type and the line that makes it. `None` if no device has the value,
+/// or if its type does not say what the whole value is.
 fn value(parts: &Parts, section: Option<&Name>, name: &ValueName, values: &Path) -> Result<Option<(Tensor, Type, InstrRef)>, Error> {
     let mut found = None;
     // the numbers along the digits of a partial sum → the pieces of that summand
