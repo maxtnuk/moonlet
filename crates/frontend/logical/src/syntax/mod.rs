@@ -14,7 +14,8 @@ use moonlet::{Decimal, Name, OpDef};
 use std::fmt;
 use std::sync::Arc;
 
-/// In bytes. A front end that builds the types itself uses [`Pos::NONE`]. Two positions are always equal, so that files can be compared by
+/// Where something is in the text, in bytes. A front end that builds the types itself uses [`Pos::NONE`]. Two positions are always equal, so that
+/// files can be compared by
 /// content.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Pos(pub(crate) Option<usize>);
@@ -37,7 +38,7 @@ impl PartialEq for Pos {
 
 impl Eq for Pos {}
 
-/// They cannot be names.
+/// The words of the grammar, which cannot be names.
 pub const RESERVED: [&str; 15] = ["and", "convert", "cut", "dim", "flatten", "join", "over", "params", "rename", "repeat", "return", "same", "shift", "unflatten", "where"];
 
 /// In characters.
@@ -73,7 +74,7 @@ impl fmt::Display for Ident {
     }
 }
 
-/// Without the `#`.
+/// The comments of an item or a line, without the `#`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Comments {
     pub above: Vec<String>,
@@ -143,7 +144,7 @@ pub enum Type {
         name: Ident,
         /// `ffn=wide`: the axis `ffn` of the group is `wide` here.
         axes: Vec<(Ident, Ident)>,
-        /// Of the weights in the group that do not say their own.
+        /// The element type of the weights in the group that do not say their own.
         elem: Option<Elem>,
         /// One such group for each entry of an axis.
         over: Option<Layers>,
@@ -207,7 +208,7 @@ pub enum StatementKind {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Expr {
-    /// Of the operator, if there is one, otherwise of the beginning.
+    /// Where the operator is, if there is one, otherwise where the expression begins.
     pub pos: Pos,
     pub kind: ExprKind,
 }
@@ -291,7 +292,7 @@ impl Reach {
         [&mut self.stride, &mut self.dilation, &mut self.before, &mut self.after].into_iter().nth(word).expect("one of the words")
     }
 
-    /// With the first and the last one.
+    /// How far a window of `by` entries reaches on the axis, with its first and its last entry: 5 for 3 entries with `dilation=2`.
     pub(crate) fn span(&self, by: usize) -> Option<usize> {
         by.checked_sub(1)?.checked_mul(self.dilation)?.checked_add(1)
     }

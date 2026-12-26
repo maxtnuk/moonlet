@@ -26,7 +26,7 @@ impl File {
 }
 
 impl<'a> Checker<'a> {
-    /// Without following calls.
+    /// Looks at every item of the file, but does not follow calls.
     pub(super) fn declarations(&mut self) {
         let file = self.file;
         // the types of weights and inputs, and those that functions say of the values they make
@@ -137,7 +137,7 @@ impl<'a> Checker<'a> {
             }
         }
     }
-    /// In the order of the file.
+    /// `before` is the size that stands first in the file.
     fn two_sizes(&mut self, pos: Pos, axis: &str, before: &str, now: &str) -> Reported {
         let mut p = Problem::error(pos, format!("the axis {axis} has two sizes: {before} and {now}")).help("write the size once, in a dim line");
         if let Some(s) = [before, now].into_iter().find(|s| s.starts_with('\'')) {
@@ -164,7 +164,7 @@ impl<'a> Checker<'a> {
         Scope { vars: HashMap::new(), prefix: String::new(), line: String::new(), axes: Rc::default(), calls: vec![(function.to_string(), Pos::NONE)], led: Arc::default(), called: false, layers: vec![] }
     }
 
-    /// Its tensors have no index yet.
+    /// The value that a type describes. Its tensors have no index yet.
     pub(super) fn val(&mut self, t: &Type, sc: &Scope, depth: usize) -> Res<Val> {
         match t {
             Type::Shape(pos, all, elem) => self.tensor_said(*pos, all, elem.as_ref(), sc),

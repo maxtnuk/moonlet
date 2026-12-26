@@ -14,14 +14,14 @@ use moonlet::verify::{Rule, Stored};
 use moonlet::{nearest, Attr, Axis, Decimal, Name, OpDef, Placement, Size, Type};
 use std::sync::Arc;
 
-/// The largest whole number below which a decimal has all others too.
+/// 2^53: a decimal can be every whole number up to here, and not every larger one.
 const WHOLE: f64 = 9007199254740992.0;
 
 fn axis(a: &str) -> Name {
     Name::new(a).expect("the names of axes are names in the IR too")
 }
 
-/// `the value is {t, h}`, or all of them.
+/// `The value is {t, h}`, or `The values are {t, h}, {h}`.
 fn values(all: &[Tensor]) -> String {
     let each: Vec<String> = all.iter().map(|t| shape(&t.axes)).collect();
     if let [one] = &each[..] { format!("The value is {one}") } else { format!("The values are {}", each.join(", ")) }
@@ -30,7 +30,7 @@ fn values(all: &[Tensor]) -> String {
 impl<'a> Checker<'a> {
     pub(super) fn no_operation(&mut self, name: &Ident, args: &[Expr], named: &[Named], sc: &Scope) -> Reported {
         let message = format!("there is no function or operation {name}");
-        // before a name like it, which would be another computation: cos for dot
+        // before a search for a name like it, which would find another computation: `cos` for `dot`
         if let Some(help) = signed(name.as_str(), args, named) {
             return self.report(Problem::error(name.pos, message).help(help), &sc.calls);
         }
@@ -116,7 +116,7 @@ impl<'a> Checker<'a> {
         self.make(w, "outer", name.pos, (x.all_axes(&y), elem), vec![x.id, y.id], |_, r| Compute::Outer(r[0].clone(), r[1].clone()))
     }
 
-    /// In the order of the definition.
+    /// All attributes of the operation, in the order of its definition.
     fn attributes(&mut self, name: &Ident, def: &OpDef, read: &[Tensor], named: &[Named], sc: &Scope) -> Res<Vec<Attr>> {
         let keys: Vec<(&str, AttrKind)> = def.attributes().collect();
         let mut found: Vec<Option<Attr>> = vec![None; keys.len()];
@@ -165,7 +165,7 @@ impl<'a> Checker<'a> {
         if def.takes(n) { Ok(n) } else { Err(self.fail(sc, named.name.pos, format!("{} has to be finite, because the op line of {} says linear", named.name, def.name()))) }
     }
 
-    /// As if one device had all of every value.
+    /// The axes and element types of the results, as if one device had all of every value.
     fn results(&mut self, pos: Pos, def: &Arc<OpDef>, read: &[Tensor], attrs: &[Attr], sc: &Scope) -> Res<Vec<Made>> {
         // what a standard operation says about sizes, such as an odd one, the compiler says too, and with the placement
         let sizes = !ops::standard().contains_key(def.name());
@@ -182,7 +182,7 @@ impl<'a> Checker<'a> {
         Ok(made)
     }
 
-    /// As if nothing were divided.
+    /// The type in the IR of a value that is not divided. Without `sizes`, no size is said.
     fn whole_type(&self, t: &Tensor, sizes: bool) -> Type {
         // whether an operation can work on an axis with an upper bound is for the compiler to say
         let size = |a: &String| self.sizes.get(a).filter(|_| sizes).map_or(Size::Unknown, |n| Size::Exact(*n));

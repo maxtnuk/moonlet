@@ -108,7 +108,7 @@ struct Checker<'a> {
     places: HashSet<Option<usize>>,
     errors: usize,
     flat: Flat,
-    /// By name and shapes.
+    /// The functions that are flattened already, by name and shapes.
     done: HashSet<String>,
     names: HashSet<String>,
     /// The same name in two repeated functions would be the same value in some layer.

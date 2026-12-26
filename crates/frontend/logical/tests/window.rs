@@ -21,7 +21,7 @@ fn one_step(formula: &str) -> String {
     format!("{} = {}", shape.split_once(" : ").unwrap().1, step.to_string().split_once(" = ").unwrap().1)
 }
 
-/// It is no word of the grammar.
+/// `window` is no word of the grammar.
 #[test]
 fn a_value_and_an_axis_called_window() {
     let text = "f(window : {window:4}, k : {window}):\n  return window * window + k\n";

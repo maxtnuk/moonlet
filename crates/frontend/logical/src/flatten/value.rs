@@ -10,7 +10,7 @@ pub(super) struct Tensor {
     /// Index in [`Body::values`].
     pub(super) id: usize,
     pub(super) axes: Vec<String>,
-    /// `None` in what a type says, if it says none. A value has one.
+    /// `None` only in what a type describes, if it says none. A value has one.
     pub(super) elem: Option<Stored>,
     /// For a weight: the last part of its name.
     pub(super) weight: Option<String>,
@@ -23,14 +23,14 @@ impl Tensor {
         self.elem.as_ref().expect("a value has an element type")
     }
 
-    /// It would be all pairs of cells, which is mostly a forgotten axis.
+    /// A mistake if each side has an axis that the other does not have: the result would be all pairs of cells, which is mostly a forgotten axis.
     pub(super) fn apart(&self, y: &Tensor, what: &str, pos: Pos) -> Option<Problem> {
         let within = |p: &Tensor, q: &Tensor| p.axes.iter().all(|a| q.axes.contains(a));
         let message = || format!("{what} needs one side to have all axes of the other. Left is {}, right is {}", shape(&self.axes), shape(&y.axes));
         (!within(self, y) && !within(y, self)).then(|| Problem::error(pos, message()))
     }
 
-    /// Before anything is summed: its own, then the others of `y`.
+    /// The axes of a result before anything is summed: those of `self`, then the others of `y`.
     pub(super) fn all_axes(&self, y: &Tensor) -> Vec<String> {
         self.axes.iter().chain(y.axes.iter().filter(|a| !self.axes.contains(a))).cloned().collect()
     }
@@ -42,7 +42,7 @@ pub(super) type Made = (Vec<String>, Stored);
 pub(super) enum Val {
     Tensor(Tensor),
     Group(Rc<Vec<(String, Val)>>),
-    /// Beyond the values that they pass on.
+    /// What the layers give beside the values that they pass on.
     Stacked(Stack),
     /// The mistake has been reported.
     Unknown,
@@ -53,7 +53,7 @@ pub(super) fn same_axes(a: &[String], b: &[String]) -> bool {
 }
 
 impl Val {
-    /// With their path.
+    /// Calls `f` with each tensor and its path: `p.attn.q`.
     pub(super) fn leaves(&self, path: &str, f: &mut dyn FnMut(&str, &Tensor)) {
         match self {
             Val::Tensor(t) => f(path, t),

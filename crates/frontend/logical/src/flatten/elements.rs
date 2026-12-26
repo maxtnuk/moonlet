@@ -41,7 +41,7 @@ impl<'a> Checker<'a> {
             _ => Ok(()),
         }
     }
-    /// That of all whose values can be added.
+    /// The element type of a result: that of the operands whose cells can be added. They must agree.
     pub(super) fn computed(&mut self, sc: &Scope, pos: Pos, from: &[&Tensor]) -> Res<Stored> {
         let mut adds = from.iter().map(|t| t.stored()).filter(|e| e.dtype.supports_addition());
         match (adds.next(), adds.next()) {
@@ -60,7 +60,7 @@ impl<'a> Checker<'a> {
         }
         Err(self.unfit(sc, pos, format!("these are numbers of entries of {axis}, so they have to be whole numbers, but are {e}"), "write the element type where they come in, as in ids : {tok} i32"))
     }
-    /// For layers or readers that get one entry each.
+    /// Whether one entry of `axis` can be read by itself, as each layer does.
     pub(super) fn can_divide(&mut self, sc: &Scope, pos: Pos, t: &Tensor, axis: &str) -> Res<()> {
         match &t.elem {
             Some(e) if e.along.as_ref().is_some_and(|a| a.as_str() == axis) => {

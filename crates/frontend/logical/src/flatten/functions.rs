@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 /// The name in the flat program, the results, and for each tensor that it gets the inputs that it became.
 pub(super) type Layer = (String, Vec<Tensor>, Vec<Vec<Part>>);
 
-/// To take a function out again.
+/// What there was before a function was tried, to take it out again.
 pub(super) struct Before {
     functions: usize,
     names: HashSet<String>,

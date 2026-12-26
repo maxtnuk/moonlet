@@ -17,7 +17,7 @@ pub(super) fn expr(i: &mut In) -> Res<Expr> {
     loop {
         let at = i.current_token_start();
         let add = yes(i, "+")?;
-        // not the arrow
+        // a `-` before a `>` is an arrow, and no minus
         if !add && opt((literal("-"), not_next(">"), space)).parse_next(i)?.is_none() {
             return Ok(a);
         }
@@ -235,7 +235,7 @@ pub(super) fn rename(i: &mut In, at: usize) -> Res<Expr> {
     Ok(node(at, ExprKind::Rename { value, from, to, only }))
 }
 
-/// With whether it is written as in the flat form: `unflatten x {hidden → head:4, hd:2}`.
+/// The value, and the bracket that will end it all: `)`, or `}` as in the flat form `unflatten x {hidden → head:4, hd:2}`.
 pub(super) fn regrouped(i: &mut In) -> Res<(Box<Expr>, &'static str)> {
     if yes(i, "(")? {
         let value = Box::new(value("a value").parse_next(i)?);

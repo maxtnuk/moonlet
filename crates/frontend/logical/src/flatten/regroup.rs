@@ -1,4 +1,4 @@
-//! What is checked here holds for every machine.
+//! `unflatten` and `flatten`. What is checked here holds for every machine; whether a division over devices fits is for the compiler to say.
 
 use super::body::{Scope, Work};
 use super::value::{Tensor, Val};
@@ -10,7 +10,7 @@ use moonlet::Name;
 use moonlet::dtype::Elem as Stored;
 
 impl<'a> Checker<'a> {
-    /// The new axes must be at least two, all different, and not in the value.
+    /// The new axes must all be different, and not in the value. `gone`: the old ones, which the value does not have any more.
     pub(super) fn new_axes(&mut self, sc: &Scope, t: &Tensor, gone: &[String], new: &[(&Ident, String)]) -> Res<()> {
         for (k, (at, a)) in new.iter().enumerate() {
             if new[..k].iter().any(|(_, b)| a == b) {
@@ -51,7 +51,7 @@ impl<'a> Checker<'a> {
         Err(self.report(p.help(format!("use another axis, or write a number in the dim line of {axis}")), &sc.calls))
     }
 
-    /// The new axes as they are written, and as they are called here.
+    /// The value that is divided along `axis`, and the new axes as they are written and as they are called here.
     pub(super) fn apart<'e>(&mut self, value: &Expr, axis: &Ident, to: &'e [AxisSize], what: &str, w: &mut Work) -> Res<(Tensor, Vec<(&'e Ident, String)>)> {
         let sc = w.scope;
         let t = self.one(value, w)?;

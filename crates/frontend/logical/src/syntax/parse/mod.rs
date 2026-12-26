@@ -175,7 +175,7 @@ impl Line {
     fn read<'a, T>(&self, text: &'a str, item: impl FnMut(&mut In<'a>) -> Res<T>) -> Result<T, Problem> {
         let whole = &text[self.start..self.end];
         read(text, self.start, self.end, item, |rest| guess(rest, whole)).map_err(|p| match import(whole) {
-            // where reading stopped says nothing about it
+            // the place where reading stopped says nothing about this mistake
             Some(word) => Problem::error(Pos::at(self.start), format!("there are no {word} lines: a model is one file")).help("write the functions and params of the other file here"),
             None => p,
         })
@@ -238,7 +238,8 @@ impl File {
         File::parse_with(text, &ops::known())
     }
 
-    /// Like [`File::parse`], with another table. An `op` line that it has too gets what it says beyond the text.
+    /// Like [`File::parse`], with the instructions of another table. If the table has the same definition as an `op` line, the one in the table is
+    /// used, which can say more than the text.
     pub fn parse_with(text: &str, known: &Instructions) -> Result<File, Vec<Problem>> {
         let mut problems = vec![];
         let (lines, end) = lines(text, &mut problems);

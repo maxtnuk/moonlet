@@ -18,7 +18,7 @@ pub(super) fn word<'a>(w: &'static str) -> impl Parser<In<'a>, (), ErrMode<Fail>
 
 pub(super) const NAMES: &str = "a name begins with a letter or _";
 
-/// `2nd`, which is not a number.
+/// A word such as `2nd`, which begins with a digit and is not a number.
 pub(super) fn digit_first<'a>(i: &mut In<'a>) -> Res<Option<&'a str>> {
     let s = peek(opt(letters)).parse_next(i)?;
     Ok(s.filter(|s| s.starts_with(|c: char| c.is_ascii_digit()) && s.parse::<f64>().is_err()))

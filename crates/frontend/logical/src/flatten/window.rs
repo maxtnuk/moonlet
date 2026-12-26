@@ -34,7 +34,7 @@ impl<'a> Checker<'a> {
             format!("for as many windows as entries of {old}, without a stride, before= and after= have to be {} together", span - 1)
         };
         if let Some(max) = self.bounds.get(&old).copied() {
-            // then the size does not matter: a window ends where its entry is
+            // windows that end at their own entry are the same for every size
             if out != old || reach.stride != 1 || reach.after != 0 || reach.windows(max, n) != Some(max) {
                 let before = reach.span(n).unwrap_or(n) - 1;
                 let p = Problem::error(axis.pos, format!("the size of {old} is known only when the program starts (at most {max}), so only windows that end at each entry are possible"));
