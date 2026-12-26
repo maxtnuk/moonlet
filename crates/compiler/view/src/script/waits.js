@@ -13,7 +13,7 @@ const NO_WAITS = {
 function waits(c) {
   if (c.waits) return c.waits;
   if (c.id !== 'estimate' || !c.overlap) return c.waits = [];
-  const near = 1e-9 * c.total, rowOf = d => c.rows.findIndex(r => r.devices.includes(d)), rows = Array.from({ length: COUNT }, (_, d) => rowOf(d));
+  const near = 1e-9 * c.total, rows = c.kinds;
   const before = c.rows.map(r => new Map(r.lanes.flatMap(l => l.spans.map((s, k) => [s.i, l.spans[k - 1]?.i]))));
   /** What ended last before line `i` began, on device `d` or on one that began it together with that. */
   const kept = (i, d) => {

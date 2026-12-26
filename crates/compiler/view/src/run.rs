@@ -37,7 +37,7 @@ pub fn run(file: &str, seen: &Seen, times: Option<&Times>) -> Result<String, Err
     let ranks = seen.steps.len();
     let clock = |id, spans: Vec<Vec<Span>>| {
         let spans = spans.into_iter().map(|own| own.into_iter().map(|(a, b, ranks)| (a, b, Devices(ranks))).collect()).collect();
-        Clock { id, speeds: None, overlap: true, hidden: None, exposed: None, spans, filled: None }
+        Clock { id, speeds: None, overlap: true, hidden: None, exposed: None, spans, filled: None, kinds: None }
     };
     let ran = times.map(|t| ran::Drawn::of(t, &seen.steps));
     let mut clocks = vec![clock("order", spans(&lines, &seen.steps))];

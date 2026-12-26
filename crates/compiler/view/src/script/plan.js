@@ -53,16 +53,21 @@ function loops(spans) {
   });
   return spans;
 }
+/** For the times of a run: devices with the same number have the same spans. */
+function kindsOf(spans) {
+  const like = Array.from({ length: COUNT }, () => []), known = new Map();
+  spans.forEach((all, i) => all.forEach((s, g) => s[2].forEach(d => like[d].push(i, g))));
+  return like.map(l => { const key = l.join(); if (!known.has(key)) known.set(key, known.size); return known.get(key); });
+}
 for (const c of clocks) {
   c.spans = loops([...c.spans]);
   c.total = Math.max(1e-12, ...c.spans.flat().map(s => s[1]));
   const said = { order: 'order only', measured: 'measured', trace: 'measured' }[c.id] ?? (c.overlap ? 'estimate' : 'estimate, one line at a time');
   c.name = said;
-  const like = Array.from({ length: COUNT }, () => []);
-  c.spans.forEach((all, i) => all.forEach((s, g) => s[2].forEach(d => like[d].push(i, g))));
-  const rows = new Map();
-  like.forEach((l, d) => { const key = l.join(); rows.has(key) ? rows.get(key).push(d) : rows.set(key, [d]); });
-  c.rows = [...rows.values()].map(devices => row(c, devices));
+  c.kinds ??= kindsOf(c.spans);
+  const rows = [];
+  c.kinds.forEach((n, d) => { (rows[n] ??= []).push(d); });
+  c.rows = rows.map(devices => row(c, devices));
 }
 
 function row(c, devices) {
@@ -125,6 +130,8 @@ const S = {
   open: null, about: null,
   // a card for every device, and the cards whose loaded values are shown
   each: COUNT <= 4 && !(MANY && COUNT > 2), shelf: new Set(),
+  // the boxes of which all are shown although they do the same, by the level and the first device
+  apart: new Set(),
   ...kept,
 };
 const clock = () => clocks[T.clock];

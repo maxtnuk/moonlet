@@ -50,7 +50,7 @@ Below the times are the devices, in the levels of the topology, with every value
 
 **What a line reads stands on the left, and what it makes on the right,** with one arrow between them. Below stands what is kept for a later line. In a narrow window, what a line makes stands below what it reads.
 
-What was loaded stays, so it is one line, such as `76 loaded`, that opens. Of more than four devices, those that do the same are drawn as one.
+What was loaded stays, so it is one line, such as `76 loaded`, that opens. Of more than four devices, those that do the same are drawn as one, and of three or more such nodes the first, with a button that shows all.
 
 | Looks like | Means |
 |---|---|
@@ -74,5 +74,5 @@ A click on a value opens them, and they can stay open while the time goes on:
 
 - Every round of a loop is drawn: `a₃` is the `a` of [round 3](../placements/loops.md#rounds-that-overlap). More than 10000 lines are refused.
 - [Named programs](../running/kinds.md) have only the order, no times. [Several memories](memory-times.md) have no measured times.
-- Every device that has another piece is drawn by itself. With 128 devices, the page is long.
+- `every device by itself` draws each other piece. With 1024 devices, the page is long.
 - A plan with an instruction of your own is [drawn from Rust](../extending/communication.md).
