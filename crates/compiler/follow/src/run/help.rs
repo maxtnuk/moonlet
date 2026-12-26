@@ -6,6 +6,7 @@ use crate::compute::Proof;
 use crate::replay::Open;
 use crate::run::Run;
 use crate::run::end::NAMED;
+use crate::run::found::{Found, Kind};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What the plan calls the inputs of a run, as far as that has to be said.
@@ -82,17 +83,18 @@ impl Run<'_> {
     /// What is sure comes first, and all of it as it was found. If that is only that a cell of a result differs, the first line that is not
     /// understood, or not in the plan, says more: what comes before it is known to be right.
     pub(super) fn put_causes_first(&mut self, least: Proof) {
-        self.found.sort_by_key(|f| f.0 < least);
-        let sure = self.found.first().is_some_and(|f| f.0 >= least);
-        let cause = self.found.iter().position(|(_, f)| self.causes.contains(&(f.place.clone(), f.text.clone())));
-        if let Some(k) = cause.filter(|_| sure && self.only_cells) {
+        self.found.sort_by_key(|f| f.proof < least);
+        let sure: Vec<&Found> = self.found.iter().take_while(|f| f.proof >= least).collect();
+        let only_cells = !sure.is_empty() && sure.iter().all(|f| f.kind == Kind::Cell);
+        let cause = self.found.iter().position(|f| matches!(f.kind, Kind::Cause { .. }));
+        if let Some(k) = cause.filter(|_| only_cells) {
             self.found[..=k].rotate_right(1);
         }
     }
 
     /// How to repair what this says.
     pub(super) fn repair(&mut self, text: &str, help: &str) {
-        self.found.iter_mut().filter(|(_, f)| f.text == text).for_each(|(_, f)| f.help = Some(help.into()));
+        self.found.iter_mut().filter(|f| f.finding.text == text).for_each(|f| f.finding.help = Some(help.into()));
     }
 
     /// Rounding could hide a difference in this result.

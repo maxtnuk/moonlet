@@ -111,8 +111,7 @@ impl Run<'_> {
             Err(e) => {
                 // a program can pack its values in another way for the way between the ranks
                 if !e.told {
-                    let (at, text) = e.given_to("send", &place, None);
-                    self.say_cause(Proof::Open, from.0, (&at, &text), &e);
+                    self.say_cause(Proof::Open, from.0, e.given_to("send", &place, None), &e);
                 }
                 return Err(told(false));
             }

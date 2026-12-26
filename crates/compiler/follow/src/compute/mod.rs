@@ -109,25 +109,44 @@ impl Lost {
 
     /// The line to look at, and what to say of it, if the exchange `name` at `place` gets this.
     /// `twice`: what such a mistake does here, if that is known.
-    pub(crate) fn given_to(&self, name: &str, place: &str, twice: Option<&str>) -> (String, String) {
+    pub(crate) fn given_to(&self, name: &str, place: &str, twice: Option<&str>) -> Seen {
         if self.early && !self.place.is_empty() && self.place != place {
-            return (self.place.clone(), format!("{}, so the {name} in {place} {}", self.why, twice.unwrap_or("gets something else than in the plan")));
+            let text = format!("{}, so the {name} in {place} {}", self.why, twice.unwrap_or("gets something else than in the plan"));
+            return Seen { place: self.place.clone(), text, shown: Shown::Exchange };
         }
         self.seen_at(place, &format!("{name} of something else than the plan has"), &format!("The {name} at {place} gets what comes from this"))
     }
 
     /// The same for the result `name` of a rank, which is said at `place`.
-    pub(crate) fn made_into(&self, name: &str, place: &str) -> (String, String) {
+    pub(crate) fn made_into(&self, name: &str, place: &str) -> Seen {
         self.seen_at(place, &format!("the result is not {name}"), &format!("The result {name}{} comes from this", at(place)))
     }
 
     /// The line that did this comes first, if it is known: at `place` it only shows, and that line can be right.
-    fn seen_at(&self, place: &str, here: &str, there: &str) -> (String, String) {
+    fn seen_at(&self, place: &str, here: &str, there: &str) -> Seen {
         if self.place.is_empty() || self.place == place {
-            return (place.into(), format!("{here}: {}", self.why));
+            return Seen { place: place.into(), text: format!("{here}: {}", self.why), shown: Shown::Here };
         }
-        (self.place.clone(), format!("{}. {there}", self.why))
+        Seen { place: self.place.clone(), text: format!("{}. {there}", self.why), shown: Shown::There }
     }
+}
+
+/// The line to look at, and what to say of it.
+pub(crate) struct Seen {
+    pub(crate) place: String,
+    pub(crate) text: String,
+    pub(crate) shown: Shown,
+}
+
+/// Where a mistake shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Shown {
+    /// In the line itself, or the line of the mistake is not known.
+    Here,
+    /// In an exchange that adds up what was changed too early.
+    Exchange,
+    /// In another line, which only gets what comes from it.
+    There,
 }
 
 /// ` at f.py:3`, or nothing for a log that does not say it.
@@ -564,7 +583,8 @@ aten::embedding(weight=%1, indices=%2) -> %3:float32[3,4]&3 @ f.py:2\nresult %3 
     #[test_case(true, "" => ("f.py:3".into(), "all_reduce of something else than the plan has: add of s.p".into()); "nobody knows where")]
     #[test_case(false, "f.py:2" => ("f.py:2".into(), "add of s.p. The all_reduce at f.py:3 gets what comes from this".into()); "another reason")]
     fn the_line_to_look_at(early: bool, place: &str) -> (String, String) {
-        Lost { early, ..Lost::new(false, "add of s.p", place) }.given_to("all_reduce", "f.py:3", None)
+        let seen = Lost { early, ..Lost::new(false, "add of s.p", place) }.given_to("all_reduce", "f.py:3", None);
+        (seen.place, seen.text)
     }
 
     /// Both ranks do something with their part of a sum before it is added up. A factor can be there, and a number would be added twice.

@@ -8,6 +8,7 @@ mod help;
 pub(crate) mod instead;
 pub(crate) mod layout;
 pub(crate) mod messages;
+mod found;
 mod parts;
 pub(crate) mod rank;
 pub(crate) mod result;
@@ -23,13 +24,14 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use crate::{Answer, Error, Finding};
 use crate::cells::number::{elem, is_whole};
-use crate::compute::{Computer, Known, Lost, Made, Proof, Step};
+use crate::compute::{Computer, Known, Lost, Made, Proof, Seen, Shown, Step};
 use crate::compute::shapes::only_shapes;
 use crate::inputs::fit::Said;
 use crate::log::{Arg, Call, Event, Group, Log, Tensor};
 use crate::log::views::{Path, Views, only_views, VIEWS};
 use crate::piece::Piece;
 use crate::replay::{Node, Open, Replay, Verdict};
+use crate::run::found::{Found, Kind};
 use crate::system::{Moves, Program};
 use crate::system::chains::Reader;
 
@@ -148,7 +150,7 @@ pub(crate) struct Run<'a> {
     ranks: Vec<Rank>,
     /// Who came to a collective, with the number of the call there.
     came: HashMap<(Group, usize), Vec<(usize, usize)>>,
-    found: Vec<(Proof, Finding)>,
+    found: Vec<Found>,
     nodes: Vec<Node>,
     /// The results of which nothing is known for sure.
     open: Vec<Open>,
@@ -162,10 +164,6 @@ pub(crate) struct Run<'a> {
     /// Right if the results are.
     moved: Vec<Moved>,
     names: help::Names,
-    /// The places and texts of what is said of a line that made something else, and not only of where that shows.
-    causes: BTreeSet<(String, String)>,
-    /// Whether nothing was known to be wrong before the cells of the results were computed.
-    only_cells: bool,
     /// The results that rounding could hide a difference in. It is only said if that is why the answer is unclear.
     hidden: Vec<Finding>,
     /// What is no mistake, but good to know of the results.
@@ -181,7 +179,7 @@ pub(crate) struct Run<'a> {
 impl<'a> Run<'a> {
     pub(crate) fn new(program: &'a Program, logs: Vec<Log>) -> Run<'a> {
         let rank = |log| Rank { log, at: 0, states: HashMap::new(), nodes: HashMap::new(), memory: HashMap::new(), views: Views::default(), shared: HashMap::new(), started: vec![], works: HashMap::new(), met: HashMap::new(), inside: None, given: BTreeMap::new(), whole: BTreeMap::new(), received: BTreeSet::new(), handed: false, makers: HashMap::new(), parts: HashMap::new(), results: 0, done: HashSet::new(), did: BTreeMap::new() };
-        Run { program, ranks: logs.into_iter().map(rank).collect(), came: HashMap::new(), found: vec![], nodes: vec![], open: vec![], unclear: false, read_numbers: false, guessed: false, moved: vec![], names: help::Names::default(), causes: BTreeSet::new(), only_cells: false, hidden: vec![], notes: BTreeSet::new(), pending: vec![], instead: vec![], handed: vec![], calls: stands::Calls::default(), steps: steps::Steps::default() }
+        Run { program, ranks: logs.into_iter().map(rank).collect(), came: HashMap::new(), found: vec![], nodes: vec![], open: vec![], unclear: false, read_numbers: false, guessed: false, moved: vec![], names: help::Names::default(), hidden: vec![], notes: BTreeSet::new(), pending: vec![], instead: vec![], handed: vec![], calls: stands::Calls::default(), steps: steps::Steps::default() }
     }
 
     pub(crate) fn answer(mut self) -> Result<Answer, Error> {
@@ -202,7 +200,7 @@ impl<'a> Run<'a> {
         self.count();
         if self.called_again() {
             self.unclear |= !self.found.is_empty();
-            self.found.iter_mut().for_each(|f| f.0 = Proof::Open);
+            self.found.iter_mut().for_each(|f| f.proof = Proof::Open);
         }
         let equal = self.compute();
         self.compared_too();
@@ -217,7 +215,7 @@ impl<'a> Run<'a> {
         // equal cells make up for all but a fact, and without them it is not enough that the system has no such operation
         let least = if equal { Proof::Fact } else { Proof::Off };
         self.put_causes_first(least);
-        let found = std::mem::take(&mut self.found).into_iter().map(|(proof, mut f)| {
+        let found = std::mem::take(&mut self.found).into_iter().map(|Found { proof, finding: mut f, .. }| {
             f.ranks.sort_unstable();
             f.sure = proof >= least;
             f
@@ -246,24 +244,33 @@ impl<'a> Run<'a> {
     /// What is said of a value, or of how it was computed. If it is not sure, the cells of the results can still tell.
     /// Ranks that do the same are said together.
     fn say_of_value(&mut self, proof: impl Into<Proof>, rank: usize, place: &str, text: impl Into<String>) {
+        self.say_kind(Kind::Other, proof, rank, place, text);
+    }
+
+    fn say_kind(&mut self, kind: Kind, proof: impl Into<Proof>, rank: usize, place: &str, text: impl Into<String>) {
         let (proof, text) = (proof.into(), text.into());
-        match self.found.iter_mut().find(|(p, f)| *p == proof && f.place == place && f.text == text) {
-            Some((_, f)) if f.ranks.contains(&rank) => {}
-            Some((_, f)) => f.ranks.push(rank),
-            None => self.found.push((proof, Finding { sure: false, ranks: vec![rank], place: place.into(), text, help: None })),
+        let Some(f) = self.found.iter_mut().find(|f| f.proof == proof && f.finding.place == place && f.finding.text == text) else {
+            self.found.push(Found { proof, kind, finding: Finding { sure: false, ranks: vec![rank], place: place.into(), text, help: None } });
+            return;
+        };
+        if !f.finding.ranks.contains(&rank) {
+            f.finding.ranks.push(rank);
         }
     }
 
-    /// `at` and `text` are what [`Lost::given_to`] or [`Lost::made_into`] make of `e`. What else comes of the same line of this rank is not said again.
-    fn say_cause(&mut self, proof: Proof, rank: usize, (at, text): (&str, &str), e: &Lost) {
-        let again = |(p, f): &(Proof, Finding)| *p == proof && f.place == at && f.ranks.contains(&rank) && f.text.strip_prefix(&e.why).is_some_and(|rest| rest.starts_with(". The "));
-        if at == e.place && self.found.iter().any(again) {
+    /// `seen` is what [`Lost::given_to`] or [`Lost::made_into`] make of `e`. What else comes of the same line of this rank is not said again.
+    fn say_cause(&mut self, proof: Proof, rank: usize, seen: Seen, e: &Lost) {
+        let known = !seen.place.is_empty() && seen.place == e.place;
+        let again = |f: &Found| f.proof == proof && f.finding.place == seen.place && f.finding.ranks.contains(&rank) && matches!(&f.kind, Kind::Cause { why, shown: Shown::There, .. } if *why == e.why);
+        if known && self.found.iter().any(again) {
             return;
         }
-        if !at.is_empty() && at == e.place {
-            self.causes.insert((at.into(), text.into()));
-        }
-        self.say_of_value(proof, rank, at, text);
+        let kind = match seen.shown {
+            _ if known => Kind::Cause { why: e.why.clone(), early: e.early, shown: seen.shown },
+            _ if e.early => Kind::Part,
+            _ => Kind::Other,
+        };
+        self.say_kind(kind, proof, rank, &seen.place, seen.text);
     }
 
     /// Inputs of the system that this rank does not name.
@@ -279,7 +286,7 @@ impl<'a> Run<'a> {
 
     /// Whether something is known that equal cells do not change.
     fn has_facts(&self) -> bool {
-        self.found.iter().any(|f| f.0 == Proof::Fact)
+        self.found.iter().any(|f| f.proof == Proof::Fact)
     }
 
     /// Computes the results of which nothing is known for sure, and says which cells are others than in the system. Whether all are equal.
@@ -290,16 +297,16 @@ impl<'a> Run<'a> {
             return false;
         }
         let open = std::mem::take(&mut self.open);
-        self.only_cells = self.found.iter().all(|f| f.0 < Proof::Off);
+        let only_cells = self.found.iter().all(|f| f.proof < Proof::Off);
         let cells = Replay::compared(self.program, &self.nodes, &open);
-        let shown = if self.only_cells { "" } else { "it shows in the result: " };
+        let shown = if only_cells { "" } else { "it shows in the result: " };
         for (o, c) in open.iter().zip(&cells) {
             if let Verdict::Different(text) = c {
-                self.say(true, o.rank, &o.place, format!("{shown}{text}"));
+                self.say_kind(Kind::Cell, true, o.rank, &o.place, format!("{shown}{text}"));
             }
         }
         // a result that is not open is known to be right, but then it has to be clear what everything else was
-        let understood = !open.is_empty() || self.found.iter().all(|f| f.0 > Proof::Open);
+        let understood = !open.is_empty() || self.found.iter().all(|f| f.proof > Proof::Open);
         let computed = !self.unclear && understood;
         if computed && cells.iter().all(|c| matches!(c, Verdict::Equal | Verdict::Hidden)) {
             open.iter().zip(&cells).filter(|(_, c)| **c == Verdict::Hidden).for_each(|(o, _)| self.hide(o));

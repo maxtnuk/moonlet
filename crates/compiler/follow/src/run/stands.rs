@@ -17,6 +17,7 @@ use crate::compute::stands::Given;
 use crate::log::{Arg, Call, Event, Tensor};
 use crate::replay::Node;
 use crate::run::{Finding, Run, State};
+use crate::run::found::{Found, Kind};
 use crate::system::chains::Reader;
 
 pub(super) struct Inside {
@@ -185,7 +186,7 @@ impl<'a> Run<'a> {
             if self.found.is_empty() {
                 self.notes.insert(text);
             } else {
-                self.found.push((Proof::Open, Finding { sure: false, ranks: (0..self.ranks.len()).collect(), place: String::new(), text, help: None }));
+                self.found.push(Found { proof: Proof::Open, kind: Kind::Other, finding: Finding { sure: false, ranks: (0..self.ranks.len()).collect(), place: String::new(), text, help: None } });
             }
         }
     }
