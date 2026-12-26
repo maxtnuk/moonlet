@@ -302,6 +302,14 @@ def test_an_input_has_the_name_of_the_model_or_of_the_plan(name):
             p.run({"p_k": [2, 3]}, x=ROWS)
 
 
+def test_a_weight_that_several_groups_have():
+    def both[t, h](x: {t, h}, p: Scale[h], q: Scale[h]) -> {t, h}:
+        return x * p.k * q.k
+
+    with pytest.raises(ValueError, match=r"\n  help: write one of p_k=…, q_k=…, since k is in several groups of weights$"):
+        plan_of(both).start(k=[2, 3])
+
+
 def test_a_weight_and_an_input_that_the_plan_would_call_the_same():
     # the plan has p_k for p.k, and p_k_2 for p_k
     with plan_of(alike).start({"p.k": [2, 3], "p_k": [10, 20]}) as p:
@@ -321,9 +329,14 @@ def test_a_weight_of_a_layer(dot):
 @pytest.mark.parametrize(
     "given, kind, says",
     [
-        ({"p.kk": [2, 3]}, ValueError, "there is no input p.kk. The inputs are p.k, x"),
+        ({"p.kk": [2, 3]}, ValueError, "there is no input p.kk. The inputs are p.k, x\n  help: did you mean p.k?"),
+        (
+            {"k": [2, 3]},
+            ValueError,
+            "there is no input k. The inputs are p.k, x\n  help: k is called p.k here, since it is in a group of weights: write p_k=…",
+        ),
         ({"p.k": [2, 3, 4]}, ValueError, "p.k has the shape [3], and the plan needs [2], which is {h}"),
-        ({"p.k": [0.1, 3]}, ValueError, "p.k: "),
+        ({"p.k": [0.1, 3]}, ValueError, "p.k: the cell [0] is 0.1, which f32 cannot hold\n  help: numbers are float64 in Python and NumPy"),
         ({"p.k": [2, 3], "p_k": [2, 3]}, TypeError, "given twice: p.k and p_k are the same input"),
     ],
 )
@@ -338,7 +351,7 @@ def test_a_mistake_has_the_name_of_the_model(given, kind, says):
 @pytest.mark.parametrize(
     "first, options, says",
     [
-        ({"w": W, "cahce": EMPTY}, {}, "there is no input cahce. The inputs are cache, slot, w, x"),
+        ({"w": W, "cahce": EMPTY}, {}, "there is no input cahce. The inputs are cache, slot, w, x\n  help: did you mean cache?"),
         ({"w": W}, {}, "cache.new is the next cache, but the first run needs cache too"),
         ({"w": W[:3], "cache": EMPTY}, {}, r"w has the shape \[3, 3\], and the plan needs \[4, 3\], which is {head, h}$"),
         ({"w": W, "cache": EMPTY}, {"carry": {"cache.old": "cache"}}, "there is no result cache.old. The results are y, cache.new"),
@@ -365,8 +378,9 @@ def test_after_a_wrong_input_the_devices_go_on():
         for given, kind, says in [
             ({}, ValueError, "these inputs are missing: slot, x"),
             ({"x": X[:1], "slot": [0], "w": W}, ValueError, "w was given at the start, and stays on the devices"),
-            ({"x": X[:1], "slot": [0.5]}, ValueError, "slot: "),
-            ({"x": [[0.1] * 3], "slot": [0]}, ValueError, "x: .*0.1"),
+            ({"x": X[:1], "slot": [0.5]}, ValueError, "slot: .*which i32 cannot hold$"),
+            ({"x": [[0.1] * 3], "slot": [0]}, ValueError, r"x: .*0.1.*\n  help: .* give np.asarray\(x, \"float32\"\)$"),
+            ({"x": [[1e39] * 3], "slot": [0]}, ValueError, "x: .*1e39, which f32 cannot hold$"),
             ({"x": [[1, 2], [3]], "slot": [0]}, ValueError, "x: lists that stand side by side"),
             ({"x": X[:1], "slot": [2**53 + 1]}, ValueError, "slot: 9007199254740993 is too large"),
             ({"x": Strange(), "slot": [0]}, TypeError, "x is a Strange, and not an array"),
@@ -387,7 +401,10 @@ def test_after_a_wrong_input_the_devices_go_on():
 @linux
 def test_a_run_that_fails():
     p = compiled(2).start(w=W, cache=EMPTY)
-    with pytest.raises(RuntimeError, match=r"device \d: chip:\w+: .* is 8, which is not a row") as e:
+    with pytest.raises(
+        RuntimeError,
+        match=r"device \d: chip:\w+: .* is 8, but the table or cache whose entry it names has only the entries 0 to 7\n  help: make that axis larger",
+    ) as e:
         p.run(x=X[:1], slot=[8])
     assert not any(map(alive, p.processes))
     with pytest.raises(RuntimeError) as again:

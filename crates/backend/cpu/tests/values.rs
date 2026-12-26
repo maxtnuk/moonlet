@@ -308,8 +308,8 @@ fn lookup() {
 // the first two cannot come from a file or a result, but from another program that uses this backend
 #[test_case(0.5, "0.5, which is not an integer"; "a fraction")]
 #[test_case(f64::NAN, "NaN, which is not an integer"; "not a number")]
-#[test_case(3.0, "3, which is not a row of the table, which has 3 of them, counted from 0"; "after the last row")]
-#[test_case(-1.0, "-1, which is not a row"; "a negative number")]
+#[test_case(3.0, "3, but the table or cache whose entry it names has only the entries 0 to 2\n  help: make that axis larger, or give a number from 0 to 2"; "after the last row")]
+#[test_case(-1.0, "-1, but the table or cache whose entry it names has only the entries 0 to 2"; "a negative number")]
 fn ids_that_are_no_rows(id: f64, why: &str) {
     let e = look(&[2.0, 0.0, id, 7.0]).unwrap_err();
     assert!(e.starts_with(&format!("the cell [1, 0] of ids is {why}")), "{e}");
@@ -330,7 +330,7 @@ fn a_table_that_is_split() {
     let y = look(&[2.0, 1.0, 0.0, 2.0]).unwrap();
     assert_eq!((y[0].data(), y[1].data()), (&[0.0, 6.0, 5.0, 0.0][..], &[7.0, 0.0, 0.0, 7.0][..]));
     // there is such a row on device 1, but it is padding
-    assert!(look(&[2.0, 1.0, 0.0, 3.0]).unwrap_err().contains("the cell [3] of ids is 3, which is not a row of the table, which has 3 of them"));
+    assert!(look(&[2.0, 1.0, 0.0, 3.0]).unwrap_err().contains("the cell [3] of ids is 3, but the table or cache whose entry it names has only the entries 0 to 2"));
 }
 
 fn write(slots: &[f64]) -> Result<Vec<f64>, String> {
@@ -345,7 +345,7 @@ fn update() {
     assert_eq!(write(&[3.0, 1.0]).unwrap(), [1.0, 30.0, 3.0, 10.0, 5.0, 40.0, 7.0, 20.0]);
 }
 
-#[test_case([0.0, 4.0], "the cell [1] of slots is 4, which is not a row of the table, which has 4 of them, counted from 0"; "after the last row")]
+#[test_case([0.0, 4.0], "the cell [1] of slots is 4, but the table or cache whose entry it names has only the entries 0 to 3\n  help: make that axis larger, or give a number from 0 to 3"; "after the last row")]
 #[test_case([2.0, 2.0], "the cell [1] of slots is 2, as is one before it, but each row can be written only once"; "a row twice")]
 fn rows_that_cannot_be_written(slots: [f64; 2], why: &str) {
     assert_eq!(write(&slots).unwrap_err(), why);
@@ -375,7 +375,7 @@ fn an_update_of_a_table_that_is_split() {
     let y = write(&[2.0, 0.0]).unwrap();
     assert_eq!((y[0].data(), y[1].data()), (&[20.0, 6.0][..], &[10.0, 0.0][..]));
     // there is such a row on device 1, but it is padding
-    assert!(write(&[2.0, 3.0]).unwrap_err().contains("the cell [1] of ids is 3, which is not a row of the table, which has 3 of them"));
+    assert!(write(&[2.0, 3.0]).unwrap_err().contains("the cell [1] of ids is 3, but the table or cache whose entry it names has only the entries 0 to 2"));
 }
 
 /// Each device reads its own part of a value that it has whole, and an error names the cell of the whole value.
@@ -387,7 +387,7 @@ fn operands_that_are_cut_when_they_are_read() {
     assert_eq!((y[0].data(), y[1].data()), (&[1.0, 3.0][..], &[5.0, 13.0][..]));
     let table = "  chip:ld1: load x ← ext → x : {row:4} f64 ^\n  chip:ld2: load b ← ext → b : {t:4/chip} i32\n  chip:e1: lookup x[row], b[t/chip] axis=row → y : {t:4/chip} f64  after(chip:ld1, chip:ld2)\n  return y\n";
     let e = run(2, table, &[("x", &x), ("b", &b)]).unwrap_err();
-    assert!(e.starts_with("the cell [3] of b is 9, which is not a row"), "{e}");
+    assert!(e.starts_with("the cell [3] of b is 9, but the table or cache whose entry it names has only the entries 0 to 3"), "{e}");
 }
 
 /// Along the first axis and the last one, also of whole numbers.

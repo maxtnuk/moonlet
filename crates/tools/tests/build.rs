@@ -381,7 +381,7 @@ fn every_instruction_gives_the_same_bits_as_the_interpreter() {
     put_ids(c, &[3, 4], &ids);
     for more in [&[][..], &["--built", &c.path("built")]] {
         let e = c.run("wrong", more).unwrap_err();
-        assert!(e.contains("chip:e1: the cell [2, 1] of ids.pd is 5, which is not a row of the table, which has 5 of them, counted from 0"), "{e}");
+        assert!(e.contains("chip:e1: the cell [2, 1] of ids.pd is 5, but the table or cache whose entry it names has only the entries 0 to 4"), "{e}");
     }
     // the same for a row that would be written twice, although each device has only some of the rows
     let c = named("written");

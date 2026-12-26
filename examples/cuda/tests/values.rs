@@ -680,9 +680,9 @@ fn a_table_is_not_copied(limit: usize, later: bool, fits: bool) {
 }
 
 /// The same words as on the CPU. A row can be read twice, but not written.
-#[test_case(ROWS, &[1, 9], "the cell [1] of b is 9, which is not a row of the table, which has 9 of them, counted from 0"; "no such row to write")]
+#[test_case(ROWS, &[1, 9], "the cell [1] of b is 9, but the table or cache whose entry it names has only the entries 0 to 8"; "no such row to write")]
 #[test_case(ROWS, &[3, 3], "the cell [1] of b is 3, as is one before it, but each row can be written only once"; "a row twice")]
-#[test_case(READ, &[1, 9], "the cell [1] of b is 9, which is not a row of the table, which has 9 of them, counted from 0"; "no such row to read")]
+#[test_case(READ, &[1, 9], "the cell [1] of b is 9, but the table or cache whose entry it names has only the entries 0 to 8"; "no such row to read")]
 fn wrong_numbers(op: &str, ids: &[usize], why: &str) {
     let Some(device) = device() else { return };
     let read = op == READ;
@@ -712,7 +712,7 @@ fn numbers_far_away(op: &str, y: &str) {
         let ids = Tensor::new(vec![3], vec![0.0, far, 2.0]);
         let types = if op == ROWS { &types[..] } else { &types[..2] };
         let e = with(&device, &format!("far {far} {names}"), types, &lines.concat(), &[("b", ids)]).unwrap_err().to_string();
-        assert!(e.contains(&format!("the cell [1] of b is {far}, which is not a row of the table")), "{e}");
+        assert!(e.contains(&format!("the cell [1] of b is {far}, but the table or cache whose entry it names has only")), "{e}");
         assert_eq!(device.allocated(), 0, "memory is left");
     }
 }

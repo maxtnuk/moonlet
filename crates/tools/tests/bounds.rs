@@ -184,7 +184,7 @@ fn a_table_with_a_bound(name: &str, result: &str, topology: &str, lines: &str) {
         for more in [vec![], vec!["--built".to_string(), s(&dir.join("built")).to_string()]] {
             let run = ["run", s(&dir.join("parts")), "--inputs", s(&wrong), "--results", s(&dir.join("none"))].map(|a| a.to_string());
             let (code, _, err) = moonlet(&[&run[..], &more].concat().iter().map(|a| &a[..]).collect::<Vec<_>>());
-            assert!(code == 1 && err.contains(&format!("the cell [1] of slot is {n}, which is not a row of the table, which has {n} of them")), "{more:?}: {err}");
+            assert!(code == 1 && err.contains(&format!("the cell [1] of slot is {n}, but the table or cache whose entry it names has only the entries 0 to {}", n - 1)), "{more:?}: {err}");
         }
     }
 }

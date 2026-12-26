@@ -1,0 +1,2 @@
+there is no input down. The inputs are p.down, p.up, x
+  help: down is called p.down here, since it is in a group of weights: write p_down=…, or {"p.down": …} as the first argument
