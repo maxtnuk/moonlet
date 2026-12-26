@@ -42,13 +42,17 @@ pub const LINES: [&str; 1] = ["sort x{*, over} -> {*, over} whole over"];
 
 /// Functions of other libraries whose names are like that of an operation that computes something else. With `silu` for `gelu`, every check
 /// would pass.
-const OTHERS: [&str; 30] = [
-    "acos", "amin", "argmax", "argmin", "asin", "atan", "cbrt", "celu", "cosh", "exp2", "expm1", "glu", "group_norm", "layer_norm", "log10", "log1p", "log2",
-    "log_softmax", "logit", "min", "mish", "norm", "pow", "selu", "sign", "sinh", "softmin", "std", "tan", "xlogy",
+const OTHERS: [&str; 58] = [
+    "acos", "acosh", "adjoint", "amin", "aminmax", "argmax", "argmin", "argsort", "asin", "asinh", "atan", "atanh", "cbrt", "celu", "cosh", "cov",
+    "cross", "erfc", "erfcx", "erfinv", "exp2", "expit", "expm1", "frexp", "glu", "group_norm", "hann_window", "inv", "invert", "isin", "isinf",
+    "layer_norm", "ldexp", "lexsort", "log10", "log1p", "log2", "log_softmax", "logit", "long", "min", "mish", "norm", "partition", "positive", "pow",
+    "renorm", "selu", "sgn", "short", "sign", "sinc", "sinh", "softmin", "std", "tan", "typename", "xlogy",
 ];
 
 /// Whether `name` is no misspelling, so that nothing like it is to be suggested.
 pub fn is_another(name: &str) -> bool {
+    // PyTorch has `erfc_` too, which writes to its argument
+    let name = name.trim_end_matches('_');
     OTHERS.contains(&name) || formula(name).is_some()
 }
 
@@ -163,6 +167,8 @@ mod tests {
     }
 
     #[test_case("gelu" => true; "like silu")]
+    #[test_case("erfc_" => true; "one that writes to its argument")]
+    #[test_case("cos_" => false; "an operation that writes to its argument")]
     #[test_case("slu" => false; "a misspelling")]
     #[test_case("silu" => false; "an operation")]
     fn functions_of_other_libraries(name: &str) -> bool {

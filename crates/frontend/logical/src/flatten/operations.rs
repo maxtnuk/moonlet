@@ -11,7 +11,7 @@ use crate::syntax::signs::signed;
 use crate::syntax::{Expr, ExprKind, Ident, Named, NamedValue, Pos};
 use moonlet::ops::{AttrKind, Instructions};
 use moonlet::verify::{Rule, Stored};
-use moonlet::{near, Attr, Axis, Decimal, Name, OpDef, Placement, Size, Type};
+use moonlet::{nearest, Attr, Axis, Decimal, Name, OpDef, Placement, Size, Type};
 use std::sync::Arc;
 
 /// The largest whole number below which a decimal has all others too.
@@ -54,7 +54,9 @@ impl<'a> Checker<'a> {
         operations.sort_unstable();
         let all: Vec<&str> = self.functions.keys().copied().chain(operations.iter().copied()).collect();
         let problem = Problem::error(name.pos, message);
-        let problem = match near(name.as_str(), all.into_iter()) {
+        // two other letters make `sum` of `bmm`
+        let most = if name.as_str().len() > 5 { 2 } else { 1 };
+        let problem = match nearest(name.as_str(), all.into_iter(), most) {
             Some(like) => problem.help(format!("did you mean {like}?")),
             None => problem.help(format!("the operations are {}", some(operations.into_iter()))),
         };

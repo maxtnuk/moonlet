@@ -4,7 +4,7 @@ pub fn near<'a>(word: &str, all: impl Iterator<Item = &'a str>) -> Option<&'a st
 }
 
 /// Differs in at most `most` places.
-pub(crate) fn nearest<'a>(word: &str, all: impl Iterator<Item = &'a str>, most: usize) -> Option<&'a str> {
+pub fn nearest<'a>(word: &str, all: impl Iterator<Item = &'a str>, most: usize) -> Option<&'a str> {
     let n = word.chars().count();
     all.filter_map(|x| distance(word, x).map(|d| (d, x))).filter(|(d, _)| *d <= most && *d < n).min().map(|x| x.1)
 }

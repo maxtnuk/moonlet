@@ -9,6 +9,7 @@ import pytest
 from helpers import fails, text_of
 
 from moonlet import _native, ops
+from moonlet.errors import no_operation
 from moonlet.model import build
 from moonlet.ops import Axis, NewAxis, op, silu, sort
 from moonlet.placement import Placement, compile
@@ -360,6 +361,85 @@ def test_a_function_of_another_library_is_no_misspelling():
 
     e = fails("there is no selu", "there is no selx", f=model, sizes={"tok": 8})
     assert [["did you mean selw?" in h for h in p.help] for p in e.problems] == [[False, False], [True, False, False]]
+
+
+def test_no_function_is_recommended_in_itself():
+    def bmn[tok](x: {tok}):
+        return bnm(x)  # ty: ignore[unresolved-reference]
+
+    (problem,) = fails("there is no bnm", f=bmn, sizes={"tok": 8}).problems
+    assert not any("did you mean" in h for h in problem.help)
+
+
+@pytest.mark.parametrize("name", ["erfc", "erfc_", "bmm", "lerp", "expit", "positive", "long", "short", "isin", "cosh_", "partition"])
+def test_nothing_like_a_function_of_pytorch_is_recommended(name):
+    assert not any("did you mean" in h for h in no_operation(name, ops.__all__))
+
+
+@pytest.mark.parametrize(
+    ("name", "changes", "result"),
+    [
+        ("matmul", {"over=…": "over=b"}, "{a}"),
+        ("mean", {"over=…": "over=b"}, "{a}"),
+        ("cat", {"(x, y), (a, b), to=c": "(x, y), (a, tok), to=c"}, "{c, b}"),
+        ("view", {}, "{c}"),
+    ],
+)
+def test_what_is_said_for_a_function_of_pytorch_can_be_written(name, changes, result, written):
+    (help,) = no_operation(name, ops.__all__)
+    formula = re.match(r"write (.*?)(?: with |, with | to make )", help)[1]
+    for old, new in changes.items():
+        assert old in formula
+        formula = formula.replace(old, new)
+    imports = re.findall(r"\b(sum|dot|join|flatten)(?=\()", formula)
+    text = f"""
+from moonlet.ops import {imports[0]}
+def model[a, b, c, tok](x: {{a, b}}, y: {{tok, b}}, w: {{b}}, n: int) -> {result}:
+    return {formula}
+"""
+    _, module = written(f"elsewhere_{name}", text)
+    assert build(module.model, {"a": 2, "b": 3, "tok": 5}, n=3).check() is not None
+
+
+def test_a_method_of_a_tensor_is_a_function_here():
+    def model[tok, hidden](x: {tok, hidden}):
+        return x.softmax(-1) + x.amax(-1) + x.silu() + x.T
+
+    fails(
+        "write softmax(x, over=…), with softmax from moonlet.ops",
+        "write amax(x, over=…), with amax from moonlet.ops",
+        "write silu(x), with silu from moonlet.ops",
+        "leave it out: axes have names here",
+        f=model,
+        sizes={"tok": 8, "hidden": 4},
+    )
+
+
+def test_an_own_operation_with_an_axis(written):
+    help = no_operation("mish", ops.__all__, over=True)[-1]
+    definition, head = re.search(r"and (@op\(.*\)) above (def .*)", help).groups()
+    text = f"""
+from moonlet.ops import Axis, op
+from moonlet.weights import Tensor
+{definition}
+{head}
+def model[tok](x: {{tok}}):
+    return mish(x, over=tok)
+"""
+    _, module = written("own_with_axis", text)
+    assert "op mish x{*, over} -> {*, over} whole over" in build(module.model, {"tok": 8}).text
+
+
+def test_a_call_with_an_axis_gets_an_operation_with_one():
+    def model[tok](x: {tok}):
+        return mish(x, over=tok)  # ty: ignore[unresolved-reference]
+
+    fails(
+        "there is no mish",
+        '@op("x{*, over} -> {*, over} whole over") above def mish(x: Tensor, *, over: Axis): ...',
+        f=model,
+        sizes={"tok": 8},
+    )
 
 
 def test_importing_an_operation_that_is_not_there():

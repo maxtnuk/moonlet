@@ -6,7 +6,7 @@ use moonlet::Decimal;
 /// What to write instead of a call of `name`. `None` if it has no sign.
 pub(crate) fn signed(name: &str, args: &[Expr], named: &[Named]) -> Option<String> {
     let usual = match name {
-        "dot" | "matmul" => "a sum of products is written a *[axis] b, with the axis to sum over",
+        "dot" | "matmul" | "mm" | "bmm" => "a sum of products is written a *[axis] b, with the axis to sum over",
         "take" => "what an axis has at a number is written a[axis=number], also with a value of numbers",
         "put" => "a value with other entries is written a[axis=numbers <- entries]",
         "add" => "a sum is written a + b",
@@ -51,6 +51,7 @@ mod tests {
     #[test_case("dot(x + y, a * b, over=h)" => Some("write (x + y) *[h] (a * b)".to_string()); "weaker signs inside")]
     #[test_case("dot(x, w)" => Some("a sum of products is written a *[axis] b, with the axis to sum over".to_string()); "no axis")]
     #[test_case("dot(x, w, eps=h)" => Some("a sum of products is written a *[axis] b, with the axis to sum over".to_string()); "an axis for something else")]
+    #[test_case("bmm(x, w)" => Some("a sum of products is written a *[axis] b, with the axis to sum over".to_string()); "as in PyTorch")]
     #[test_case("take(x, -1, over=t)" => Some("write x[t=-1]".to_string()); "the last entry")]
     #[test_case("take(p.w, i, over=v)" => Some("write p.w[v=i]".to_string()); "a value of numbers")]
     #[test_case("put(x, i, y, over=v)" => Some("write x[v=i <- y]".to_string()); "other entries")]

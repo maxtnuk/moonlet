@@ -2,12 +2,13 @@
 
 import ast
 import dataclasses
+from functools import partial
 from types import FunctionType
 
 from .. import ops
 from .._source import Def, Param, Reported, importer
 from .._text import Renamed, concat, join
-from ..errors import ModelError, near, no_operation, own_operation
+from ..errors import ModelError, has_formula, near, no_operation, own_operation
 from ..weights import Params
 from .part import Part
 from .settings import BUILTINS
@@ -17,7 +18,8 @@ from .values import NOTHING, UNKNOWN, Expr, Frame, Setting, Several, Stacked, wh
 class Calls(Part):
     def call(self, f: Frame, node: ast.Call) -> Expr:
         if isinstance(node.func, ast.Name) and not self.b.names.known(f, node.func.id):
-            return self.b.names.missing(f, node.func, no_operation)
+            over = any(k.arg == "over" for k in node.keywords)
+            return self.b.names.missing(f, node.func, partial(no_operation, over=over))
         c = self.b.expressions.eval(f, node.func).value
         if c is UNKNOWN:
             return NOTHING
@@ -48,14 +50,15 @@ class Calls(Part):
             return self.wrong(f, node, "weights cannot be made in a function", "they are inputs of the model")
         if c and not isinstance(c, Setting):
             return self.wrong(f, node.func, f"{name} is {what(c)}, not a function")
-        help = (
-            "only model functions, the operations of moonlet, and "
-            + ", ".join(b.__name__ for b in BUILTINS)
-            + " can be called. Compute other settings before calling build"
-        )
         last = name.split(".")[-1]
         instead = (f"write {last}(…), with {last} from moonlet.ops",) if last in ops.ALL.values() else own_operation(last)
-        return self.wrong(f, node.func, f"{name} cannot be called in a model function", help, *instead)
+        if last not in ops.ALL.values() and not has_formula(last):
+            called = ", ".join(b.__name__ for b in BUILTINS)
+            help = (
+                f"only model functions, the operations of moonlet, and {called} can be called. Compute other settings before calling build"
+            )
+            instead = (help, *instead)
+        return self.wrong(f, node.func, f"{name} cannot be called in a model function", *instead)
 
     def function(self, f: Frame | None, node: ast.AST | None, fn: FunctionType) -> Def:
         try:

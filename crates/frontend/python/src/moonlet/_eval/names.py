@@ -50,7 +50,8 @@ class Names(Part):
         return any(name in place for place in (f.d.locals, f.axes, f.d.names, f.d.fn.__globals__, vars(builtins)))
 
     def missing(self, f: Frame, node: ast.Name, help: Callable[[str, Iterable[str]], tuple[str, ...]] = near) -> Expr:
-        all = [*f.values, *f.axes, *f.d.names, *f.d.fn.__globals__]
+        # a function that calls itself never ends
+        all = [*f.values, *f.axes, *f.d.names, *(f.d.fn.__globals__.keys() - {f.d.node.name})]
         return self.wrong(f, node, f"there is no {node.id}", *help(node.id, all))
 
     def outside(self, f: Frame, node: ast.AST, name: str, v: Any) -> Value:

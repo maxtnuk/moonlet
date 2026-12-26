@@ -50,7 +50,7 @@ net(x : {tok, hidden}):
 net(x : {tok, hidden}):
   return sumsq(x, over=tok)
 #        ^ there is no function or operation sumsq
-#        help: did you mean sum?
+#        help: the operations are amax, cos, erf, exp, log, maximum, minimum, outer, position, rmsnorm, rotate_half, silu, sin, softmax, sqrt, sum, topk
 
 --- a function with the same name
 op gelu x{*} -> {*}
