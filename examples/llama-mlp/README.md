@@ -17,6 +17,7 @@ The MLP of a Llama layer, `down(silu(gate x) * up x)`, small and with random wei
 | `logs/right` | the log of `distributed.py` |
 | `logs/no-reduce` | the same without the `all_reduce` |
 | `logs/first-half` | the same, but both ranks take the first half of the weights |
+| [`attention.py`](attention.py), [`attention_plan.py`](attention_plan.py) | [attention and an MLP](../../docs/pytorch/attention.md) on two ranks, and the plan for them. `attention_inputs/` and `logs/attention` are written by the first |
 
 ## Make them again
 
@@ -30,6 +31,7 @@ rm -r logs
 torchrun --nproc-per-node 2 distributed.py logs/right        # as the whole module: True
 torchrun --nproc-per-node 2 distributed.py logs/no-reduce    # as the whole module: False
 torchrun --nproc-per-node 2 distributed.py logs/first-half   # as the whole module: False
+torchrun --nproc-per-node 2 attention.py logs/attention      # as the whole module: True
 ```
 
 `check.py` compares the module with the model on new random numbers, three times. It also exchanges `gate` and `up`, to see that this would be noticed.
