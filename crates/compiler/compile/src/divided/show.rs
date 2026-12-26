@@ -111,12 +111,12 @@ impl Part<'_> {
     fn input_padding(&self, v: ValueId, a: &moonlet::Axis, f: &mut Formatter) -> fmt::Result {
         match a.size {
             Size::PaddedUpTo { parts, .. } => {
-                writeln!(f, "      the size of {} is known when the program starts: every device loads all entries, adds zeros up to a multiple of {parts}, and keeps its piece", a.name)
+                writeln!(f, "      the size of {} is known when the program starts: zeros fill it up to a multiple of {parts}, and every device loads only the entries of its piece", a.name)
             }
             Size::Padded { actual, to, .. } => {
                 let mine = self.b.values[v].shape.axes.iter().filter(|x| *self.axis(x.axis) == a.name);
                 let pieces: usize = self.ir.plan.pieces(mine.flat_map(|x| &x.digits));
-                writeln!(f, "      {actual} entries of {} do not make {pieces} equal pieces: every device loads all of them, adds zeros up to {to}, and keeps its piece", a.name)
+                writeln!(f, "      {actual} entries of {} do not make {pieces} equal pieces: zeros fill them up to {to}, and every device loads only the entries of its piece", a.name)
             }
             _ => Ok(()),
         }

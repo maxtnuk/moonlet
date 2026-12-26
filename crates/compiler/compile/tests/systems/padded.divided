@@ -5,11 +5,11 @@ divided: ffn:16▹18/pod
 product
   x : {tok:8, hidden:4▹6/(node·chip)} f32 ^pod
       input: the placement divides hidden over node·chip
-      4 entries of hidden do not make 6 equal pieces: every device loads all of them, adds zeros up to 6, and keeps its piece
+      4 entries of hidden do not make 6 equal pieces: zeros fill them up to 6, and every device loads only the entries of its piece
   W : {hidden:4▹6/(node·chip), ffn:16▹18/pod} f32
       input: the placement divides ffn over pod, hidden over node·chip
-      4 entries of hidden do not make 6 equal pieces: every device loads all of them, adds zeros up to 6, and keeps its piece
-      16 entries of ffn do not make 3 equal pieces: every device loads all of them, adds zeros up to 18, and keeps its piece
+      4 entries of hidden do not make 6 equal pieces: zeros fill them up to 6, and every device loads only the entries of its piece
+      16 entries of ffn do not make 3 equal pieces: zeros fill them up to 18, and every device loads only the entries of its piece
   product : {tok:8, ffn:16▹18/pod} f32 ^node ^chip
       matmul x[tok, hidden/(node·chip)], W[hidden/(node·chip), ffn/pod] contract=hidden
       ffn stays divided over pod, as in W

@@ -302,12 +302,12 @@ fn a_run_with_padding(weights: &str, name: &str, shape: &[usize], filled: Option
 #[test_case("over layer (x, w)", "", "load w[layer:4=0, h] ← ext → w@0 : {h:8} f64 ^", 4; "on every device")]
 #[test_case("over layer (x, w)", "  node: layer\n  chip: h\n", "load w[layer:4=3, h] ← ext → w@3 : {h:8/chip} f64 @node:1", 4; "layers on two nodes")]
 #[test_case("over layer[0..2] (x, w)", "  chip: h\n", "load w[layer:4=2, h] ← ext → w_l2 : {h:8/chip} f64", 3; "some of the layers")]
-#[test_case("over layer (x, w)", "  chip: h\n", "pad w@3 axis=h 8→9", 4; "with padding")]
+#[test_case("over layer (x, w)", "  chip: h\n", "→ w@3 : {h:8▹9/chip} f64", 4; "with padding")]
 fn what_the_compiler_writes(repeat: &str, lines: &str, has: &str, layers: usize) {
     let dir = folder(&this_test());
     let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
     write("f.logical.moonlet", &format!("one(x, w):\n  return silu(x * w)\n\nf(x : {{h:8}} f64, w : {{layer:4, h}} f64):\n  return repeat one {repeat}\n"));
-    write("f.topo.moonlet", &format!("level chip device\nlevel node = chip × {}  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n", if has.starts_with("pad") { 3 } else { 2 }));
+    write("f.topo.moonlet", &format!("level chip device\nlevel node = chip × {}  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n", if has.contains("▹") { 3 } else { 2 }));
     write("f.place.moonlet", &format!("place f on G:\n{lines}"));
     let inputs = given(&dir, &["x", "w"], None);
     let want = expected(&[|h| ("w", vec![0, h]), |h| ("w", vec![1, h]), |h| ("w", vec![2, h]), |h| ("w", vec![3, h])][..layers]);

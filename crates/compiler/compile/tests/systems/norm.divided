@@ -4,10 +4,10 @@ divided: hidden:6▹8/(node·chip)
 norm
   x : {tok:8, hidden:6▹8/(node·chip)} f32
       input: the placement divides hidden over node·chip
-      6 entries of hidden do not make 4 equal pieces: every device loads all of them, adds zeros up to 8, and keeps its piece
+      6 entries of hidden do not make 4 equal pieces: zeros fill them up to 8, and every device loads only the entries of its piece
   w : {hidden:6▹8/(node·chip)} f32
       input: the placement divides hidden over node·chip
-      6 entries of hidden do not make 4 equal pieces: every device loads all of them, adds zeros up to 8, and keeps its piece
+      6 entries of hidden do not make 4 equal pieces: zeros fill them up to 8, and every device loads only the entries of its piece
   xn.ss : {tok:8} f32 ^
       sumsq x[tok, hidden/(node·chip)] over=hidden
       rmsnorm needs all of an axis that is divided. So it is done in parts, and this is the first: a sum over the piece of each device

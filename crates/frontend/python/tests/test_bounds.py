@@ -40,8 +40,7 @@ def test_a_new_name_has_the_same_bound():
 
 def test_divided():
     text = compile(Placement(build(mlp, sizes_of(mlp)), CHIPS, "place mlp on G:\n  chip: tok\n")).text
-    assert "pad x axis=tok ..10→×4" in text
-    assert "{tok:..10▹×4/chip, hidden:4}" in text
+    assert "load x ← ext → x : {tok:..10▹×4/chip, hidden:4} f32" in text
 
 
 def typed[tok, hidden, ffn](x: {tok, hidden} @ bf16, w: {hidden, ffn} @ bf16) -> {tok, ffn} @ f32:

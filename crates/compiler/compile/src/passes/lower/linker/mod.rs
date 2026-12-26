@@ -8,7 +8,6 @@ use crate::divided::{Argument, Divided, Repeat, TOP};
 use crate::plan::Plan;
 use crate::plan::table::{FunctionId, Id, Table, ValueId};
 use inputs::Loaded;
-use moonlet::ops::Instructions;
 use moonlet::{BinaryName, Instr, InstrId, InstrRef, Layer, Name, Placed, Value, ValueName};
 use std::collections::HashMap;
 
@@ -44,7 +43,6 @@ pub(super) struct Linker<'a> {
     loads: HashMap<ValueId, Loaded>,
     /// See [`Divided::in_stacks`].
     in_stacks: HashMap<ValueId, (ValueId, usize)>,
-    known: &'a Instructions,
     /// In other repeated functions, or for the inputs.
     before: HashMap<(FunctionId, Series), usize>,
     /// What a group reads in place of a value that it does not have.
@@ -56,11 +54,11 @@ pub(super) struct Linker<'a> {
 }
 
 impl<'a> Linker<'a> {
-    pub(super) fn new(ir: &'a Divided, templates: Table<FunctionId, Template>, leaf: &'a BinaryName, known: &'a Instructions) -> Linker<'a> {
+    pub(super) fn new(ir: &'a Divided, templates: Table<FunctionId, Template>, leaf: &'a BinaryName) -> Linker<'a> {
         let calls = ir.repeats().map(|r| (r.function, r)).collect();
-        let (loads, padded) = Loaded::all(ir);
-        let before = Linker::before(&templates, padded);
-        let mut l = Linker { ir, templates, leaf, known, calls, loads, in_stacks: ir.in_stacks(), before, sent: HashMap::new(), results: vec![], round: ir.plan.round() };
+        let loads = Loaded::all(ir);
+        let before = Linker::before(&templates);
+        let mut l = Linker { ir, templates, leaf, calls, loads, in_stacks: ir.in_stacks(), before, sent: HashMap::new(), results: vec![], round: ir.plan.round() };
         l.results = l.templates[TOP].returned.iter().map(|s| l.origin(*s)).collect();
         l.find_sent();
         l
@@ -224,11 +222,9 @@ impl<'a> Linker<'a> {
         }
     }
 
-    /// Names are counted through the program, but by themselves for those with and without a layer. `padded`: the `pad` instructions for inputs without
-    /// and with a layer.
-    fn before(templates: &Table<FunctionId, Template>, padded: [usize; 2]) -> HashMap<(FunctionId, Series), usize> {
-        let mut before = HashMap::from([((TOP, Series::Pad), padded[0])]);
-        let mut sum = HashMap::from([(Series::Pad, padded[1])]);
+    /// Names are counted through the program, but by themselves for those with and without a layer.
+    fn before(templates: &Table<FunctionId, Template>) -> HashMap<(FunctionId, Series), usize> {
+        let (mut before, mut sum) = (HashMap::new(), HashMap::new());
         for (_, f) in &templates[TOP].calls {
             for l in &templates[*f].lines {
                 let start = *before.entry((*f, l.id.0)).or_insert_with(|| sum.get(&l.id.0).copied().unwrap_or(0));
@@ -272,10 +268,9 @@ mod tests {
         let _: FunctionId = all.add(template(vec![line((Series::Product, 1))], vec![(0, g), (0, h)]));
         let _: FunctionId = all.add(template(vec![line((Series::Product, 1)), line((Series::Product, 2)), line((Series::Pad, 1))], vec![]));
         let _: FunctionId = all.add(template(vec![line((Series::Product, 1)), line((Series::Pad, 1)), line((Series::Other, 1))], vec![]));
-        let b = Linker::before(&all, [3, 5]);
+        let b = Linker::before(&all);
         assert_eq!((b[&(g, Series::Product)], b[&(h, Series::Product)], b[&(h, Series::Other)]), (0, 2, 0));
-        // after the padding of the inputs: those without a layer, and those with one
-        assert_eq!((b[&(TOP, Series::Pad)], b[&(g, Series::Pad)], b[&(h, Series::Pad)]), (3, 5, 6));
+        assert_eq!((b[&(g, Series::Pad)], b[&(h, Series::Pad)]), (0, 1));
         // lines of the function that is placed have names without a layer, so they do not count here
         assert_eq!(b.get(&(TOP, Series::Product)), None);
     }
