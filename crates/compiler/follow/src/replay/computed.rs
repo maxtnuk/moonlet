@@ -293,7 +293,7 @@ impl Computer<'_> {
 }
 
 /// A dimension can be counted from the end.
-fn place(d: &Arg, x: &Cells) -> Option<usize> {
+pub(super) fn place(d: &Arg, x: &Cells) -> Option<usize> {
     Some(d.whole()?.rem_euclid(x.shape.len().max(1) as i64) as usize)
 }
 

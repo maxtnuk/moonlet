@@ -13,6 +13,7 @@
 //! that proves nothing: an eps can be too small for these inputs, or a bound too large.
 
 pub(crate) mod computed;
+pub(crate) mod nan;
 
 use moonlet_same::Id;
 use std::collections::{BTreeSet, HashMap};
@@ -24,6 +25,7 @@ use crate::compute::uneven::Span;
 use crate::log::{Arg, Call, Tensor};
 use crate::log::views::View;
 use crate::piece::Piece;
+use crate::replay::nan::{Nan, NoNumber, written};
 use crate::system::{Moves, Program};
 use crate::system::filled::{Filled, Size, needed};
 
@@ -127,6 +129,8 @@ impl Program {
 pub(crate) enum Verdict {
     /// Which cell, and what both have there.
     Different(String),
+    /// The run has NaN where the plan has a number, with all inputs.
+    NoNumber(NoNumber),
     /// With all inputs.
     Equal,
     /// It differs, but not for the whole numbers that the run had, or the run has nothing of an input that the plan reads there: what is so, and what
@@ -147,31 +151,56 @@ const SEEN: f64 = 0.1;
 /// So many times numbers of each size are tried, as long as the steps last. A few cells can be negative by chance, and then not show a bound.
 const ROUNDS: usize = 8;
 
+/// NaN is only said of a run if it was there in so many sets: each size twice, because a mask is mostly 1 in one round and mostly 0 in the next one.
+const LEAST: usize = 2 * Size::ALL.len();
+
+fn sets() -> impl Iterator<Item = (Size, usize)> {
+    (0..ROUNDS).flat_map(|round| Size::ALL.map(|size| (size, round)))
+}
+
+/// What shows for these inputs that the run is wrong: the first other cell, or a NaN that is there for all of them.
+fn wrong(budget: &Budget, sets: impl Iterator<Item = (Size, usize)>, least: usize, mut verdict: impl FnMut((Size, usize)) -> Verdict) -> Option<Verdict> {
+    let mut nans = vec![];
+    for set in sets {
+        match verdict(set) {
+            Verdict::Different(text) => return Some(Verdict::Different(text)),
+            Verdict::NoNumber(n) => nans.push(Some(n)),
+            Verdict::Unknown if budget.was_short() => {}
+            _ => nans.push(None),
+        }
+    }
+    NoNumber::always(nans, least).map(Verdict::NoNumber)
+}
+
 impl Replay<'_> {
     pub(crate) fn compared(program: &Program, nodes: &[Node], open: &[Open]) -> Vec<Verdict> {
         let budget = Budget::new(STEPS);
         let replay = |set, number| Replay::new(program, nodes, &budget, Filled::new(program, set, number, &budget));
-        let sets = || (0..ROUNDS).flat_map(|round| Size::ALL.map(|size| (size, round)));
         let masks: Vec<bool> = open.iter().map(|o| needed(o.node, |n| nodes[n].reads()).iter().any(|n| nodes[*n].compares(program, nodes))).collect();
         let mut other: Vec<Option<String>> = vec![None; open.len()];
         // with which sizes the cells are equal
         let mut equal: Vec<Vec<Size>> = vec![vec![]; open.len()];
         let mut hidden = equal.clone();
+        let mut nans: Vec<Vec<Option<NoNumber>>> = vec![vec![]; open.len()];
         for (size, round) in sets() {
             let mut all = replay((size, round), None);
             for (k, o) in open.iter().enumerate().filter(|(k, _)| !masks[*k]) {
                 if other[k].is_none() {
-                    match all.verdict(o) {
+                    let verdict = all.verdict(o);
+                    if verdict != Verdict::Unknown || !budget.was_short() {
+                        nans[k].push(if let Verdict::NoNumber(n) = &verdict { Some(n.clone()) } else { None });
+                    }
+                    match verdict {
                         Verdict::Different(text) => other[k] = Some(format!("{text}, for {}", size.text())),
                         Verdict::Equal => equal[k].push(size),
                         Verdict::Hidden => hidden[k].push(size),
-                        Verdict::Numbers(..) | Verdict::Unknown => {}
+                        Verdict::NoNumber(_) | Verdict::Numbers(..) | Verdict::Unknown => {}
                     }
                 }
             }
         }
-        open.iter().zip(other).zip(equal.iter().zip(&hidden)).map(|((o, other), (equal, hidden))| {
-            let Some(text) = other else {
+        open.iter().zip(other).zip(nans).zip(equal.iter().zip(&hidden)).map(|(((o, other), nans), (equal, hidden))| {
+            let Some(seen) = other.map(Verdict::Different).or_else(|| NoNumber::always(nans, LEAST).map(Verdict::NoNumber)) else {
                 let mut left = Size::ALL.iter().filter(|size| size.needed() && !equal.contains(size)).peekable();
                 return if left.peek().is_none() {
                     Verdict::Equal
@@ -181,15 +210,15 @@ impl Replay<'_> {
                     Verdict::Unknown
                 };
             };
-            let differs = |n: f64| sets().any(|set| matches!(replay(set, Some(n)).verdict(o), Verdict::Different(_)));
-            if program.texts(nodes, o.node).is_some_and(|all| all.into_iter().all(differs)) { Replay::with_numbers_had(program, nodes, o, text) } else { Verdict::Unknown }
+            let differs = |n: f64| wrong(&budget, sets(), LEAST, |set| replay(set, Some(n)).verdict(o)).is_some();
+            if program.texts(nodes, o.node).is_some_and(|all| all.into_iter().all(differs)) { Replay::with_numbers_had(program, nodes, o, seen) } else { Verdict::Unknown }
         }).collect()
     }
 }
 
 impl<'a> Replay<'a> {
     fn new(program: &'a Program, nodes: &'a [Node], budget: &'a Budget, filled: Filled<'a>) -> Replay<'a> {
-        Replay { program, nodes, budget, filled, cells: HashMap::new() }
+        Replay { program, nodes, budget, filled, cells: HashMap::new(), nans: HashMap::new() }
     }
 
     /// Whether it differs for all numbers that these inputs can have: the cache before the write, for the one after it.
@@ -197,37 +226,43 @@ impl<'a> Replay<'a> {
         let budget = Budget::new(STEPS);
         let filled = |size| Filled::new(program, (size, 0), None, &budget);
         let Some(all) = filled(Size::Normal).all_numbers(inputs) else { return false };
-        all.iter().all(|had| Size::ALL.iter().any(|size| {
-            matches!(Replay::new(program, nodes, &budget, filled(*size).with_numbers(had)).verdict(o), Verdict::Different(_))
-        }))
+        let once = || Size::ALL.into_iter().map(|size| (size, 0));
+        all.iter().all(|had| wrong(&budget, once(), once().count(), |(size, _)| Replay::new(program, nodes, &budget, filled(size).with_numbers(had)).verdict(o)).is_some())
     }
 
-    /// `text` says what differs for random inputs. A program can have a whole number of an input in its text, `cache[3]` for `cache[slot]`, and then it is
+    /// `seen` is what is wrong for random inputs. A program can have a whole number of an input in its text, `cache[3]` for `cache[slot]`, and then it is
     /// right for this one alone.
-    fn with_numbers_had(program: &Program, nodes: &[Node], o: &Open, text: String) -> Verdict {
+    fn with_numbers_had(program: &Program, nodes: &[Node], o: &Open, seen: Verdict) -> Verdict {
         let want = program.numbers_of(o.want.of);
         let known = needed(o.node, |k| nodes[k].reads()).into_iter().filter_map(|k| if let Node::Known(p) = &nodes[k] { Some(program.numbers_of(p.of)) } else { None });
         let run: BTreeSet<Id> = known.flatten().collect();
         if want.is_empty() {
-            return Verdict::Different(text);
+            return seen;
         }
         let name = |id: &Id| program.had.get(id).map(|h| h.0.clone()).or_else(|| program.loads.iter().find(|(_, l)| l.iter().any(|l| program.input_of(l.0) == *id)).map(|l| l.0.clone()));
         let names = |ids: &mut dyn Iterator<Item = &Id>| ids.filter_map(name).collect::<Vec<_>>().join(" and ");
         if !want.union(&run).all(|id| program.had.contains_key(id)) {
             let left = names(&mut want.difference(&run));
             if left.is_empty() || Replay::is_never_right(program, nodes, o, &want.difference(&run).copied().collect::<Vec<_>>()) {
-                return Verdict::Different(text);
+                return seen;
             }
             return Verdict::Numbers(format!("{} does not depend on {left} here, and it does in the plan. The program can have {left} as a number", o.name), format!("write the cells of the inputs with Log(folder, cells=True), or give the whole inputs: they say which number {left} had"));
         }
         let budget = Budget::new(STEPS);
-        let mut equal = true;
-        for (size, round) in (0..ROUNDS).flat_map(|round| Size::ALL.map(|size| (size, round))) {
+        let (mut equal, mut nans) = (true, vec![]);
+        for (size, round) in sets() {
             match Replay::new(program, nodes, &budget, Filled::new(program, (size, round), None, &budget).with_numbers(&program.had)).verdict(o) {
                 Verdict::Different(text) => return Verdict::Different(format!("{text}, for {}", size.text())),
-                Verdict::Equal => {}
-                _ => equal &= round > 0 || !size.needed(),
+                Verdict::NoNumber(n) => nans.push(Some(n)),
+                Verdict::Unknown if budget.was_short() => equal &= round > 0 || !size.needed(),
+                verdict => {
+                    nans.push(None);
+                    equal &= verdict == Verdict::Equal || round > 0 || !size.needed();
+                }
             }
+        }
+        if let Some(n) = NoNumber::always(nans, LEAST) {
+            return Verdict::NoNumber(n);
         }
         let shown: Vec<String> = want.iter().map(|id| {
             let (name, table) = &program.had[id];
@@ -261,21 +296,30 @@ fn alike(run: &[Cell], want: &[Cell], top: f64) -> Verdict {
     verdict
 }
 
+/// Where the cell number `k` is.
+fn index(mut k: usize, shape: &[usize]) -> Vec<usize> {
+    let mut at = vec![];
+    for n in shape.iter().rev() {
+        at.insert(0, k % n);
+        k /= n;
+    }
+    at
+}
+
 pub(crate) struct Replay<'a> {
     program: &'a Program,
     nodes: &'a [Node],
     budget: &'a Budget,
     filled: Filled<'a>,
     cells: HashMap<usize, Option<Cells>>,
+    /// `None` for those that have no NaN that is known.
+    nans: HashMap<usize, Option<Nan>>,
 }
 
 impl Replay<'_> {
     fn verdict(&mut self, o: &Open) -> Verdict {
-        let (Some(run), Some(want)) = (self.of(o.node), self.filled.piece(&o.want)) else { return Verdict::Unknown };
-        // dimensions of one cell say nothing
-        let long = |c: &Cells| c.shape.iter().copied().filter(|n| *n > 1).collect::<Vec<_>>();
-        let short = || Cells::new(&o.kept, |i| want.at(&i));
-        let Some(want) = [Some(want.clone()), short()].into_iter().flatten().find(|w| long(&run) == long(w)) else { return Verdict::Unknown };
+        let Some(run) = self.of(o.node) else { return self.no_number(o).map_or(Verdict::Unknown, Verdict::NoNumber) };
+        let Some(want) = self.wanted(o, &run.shape) else { return Verdict::Unknown };
         if o.kept.contains(&0) && run.cells.iter().all(|c| *c == (0.0, 0.0)) {
             // this rank has nothing but padding
             return Verdict::Equal;
@@ -285,16 +329,35 @@ impl Replay<'_> {
         let Some(k) = (0..run.cells.len()).filter(|k| differ(run.cells[*k], want.cells[*k], top)).max_by(|a, b| far(a).total_cmp(&far(b))) else {
             return alike(&run.cells, &want.cells, top);
         };
-        let (mut rest, mut at) = (k, vec![]);
-        for n in run.shape.iter().rev() {
-            at.insert(0, rest % n);
-            rest /= n;
-        }
+        let at = index(k, &run.shape);
         let shown = |n: f64| if n.is_finite() { format!("{:.4}", n).trim_end_matches('0').trim_end_matches('.').to_string() } else { n.to_string() };
         let (a, b) = (run.cells[k].0, want.cells[k].0);
         // small ones would look the same
         let (a, b) = if shown(a) == shown(b) || a.abs().max(b.abs()) < 0.01 { (format!("{a:.4e}"), format!("{b:.4e}")) } else { (shown(a), shown(b)) };
         Verdict::Different(format!("cell {at:?} of {} is {a}, and {b} in the plan", o.name))
+    }
+
+    /// The cells of the plan, with or without padding, as many as the run has.
+    fn wanted(&self, o: &Open, shape: &[usize]) -> Option<Cells> {
+        let want = self.filled.piece(&o.want)?;
+        // dimensions of one cell say nothing
+        let long = |shape: &[usize]| shape.iter().copied().filter(|n| *n > 1).collect::<Vec<_>>();
+        let short = || Cells::new(&o.kept, |i| want.at(&i));
+        [Some(want.clone()), short()].into_iter().flatten().find(|w| long(shape) == long(&w.shape))
+    }
+
+    fn rows(&self, x: &Cells, dim: usize, span: &Span) -> Option<Cells> {
+        x.lines(dim, self.budget, |l| Some((span.start..span.start + span.len).map(|k| l.get(k).copied().unwrap_or((0.0, 0.0))).collect()))
+    }
+
+    /// Which cells of the first tensor these views of it have. The views of the numbers of the cells say that.
+    fn placed(&self, rank: usize, views: &[View], first: &Tensor) -> Option<Cells> {
+        let mut at = Cells::of(first.shape.clone(), (0..first.shape.iter().product()).map(|k: usize| (k as f64, 0.0)).collect());
+        for v in views {
+            let of = v.of()?.id;
+            at = self.op(rank, &v.call, &v.outs, v.which, &|t| (t.id == of).then(|| at.clone()))?;
+        }
+        Some(at)
     }
 
     fn of(&mut self, node: usize) -> Option<Cells> {
@@ -312,7 +375,7 @@ impl Replay<'_> {
         let read = |k: &usize| self.cells.get(k).cloned().flatten();
         match node {
             Node::Known(p) => self.filled.piece(p),
-            Node::Rows { of, dim, span } => read(of)?.lines(*dim, self.budget, |l| Some((span.start..span.start + span.len).map(|k| l.get(k).copied().unwrap_or((0.0, 0.0))).collect())),
+            Node::Rows { of, dim, span } => self.rows(&read(of)?, *dim, span),
             Node::Op { rank, call, outs, which, reads } => self.op(*rank, call, outs, *which, &|t| read(reads.get(&t.id)?)),
             Node::Reduced { how, parts, out } => {
                 // how a small type goes round there is not known
@@ -339,29 +402,22 @@ impl Replay<'_> {
             }
             Node::Written { rank, into, views, value, out } => {
                 let (into, value) = (read(into)?, read(value)?);
-                // the views of the numbers of the cells say which cells they are
-                let mut at = Cells::of(out.shape.clone(), (0..into.cells.len()).map(|k| (k as f64, 0.0)).collect());
-                for v in views {
-                    let of = v.of()?.id;
-                    at = self.op(*rank, &v.call, &v.outs, v.which, &|t| (t.id == of).then(|| at.clone()))?;
-                }
+                let at = self.placed(*rank, views, out).filter(|_| into.shape == out.shape)?;
                 self.budget.take(into.cells.len())?;
-                let mut cells = into.cells.to_vec();
-                at.cells.iter().zip(&*value.cells).for_each(|(k, c)| cells[k.0 as usize] = *c);
-                (into.shape == out.shape && at.shape == value.shape).then(|| Cells::of(into.shape, cells))
+                written(&into, &at, &value)
             }
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::{follow, Answer, Finding};
     use test_case::test_case;
 
     /// Both ranks run the same lines. START is the first cell of the piece, and T the type.
-    fn answer(elem: &str, chips: usize, system: &str, run: &[&str]) -> Answer {
+    pub(crate) fn answer(elem: &str, chips: usize, system: &str, run: &[&str]) -> Answer {
         let system = format!("topology\n  level chip device\n  level node = chip × {chips}  nvswitch bw=900\n\nprogram\n{system}").replace("ELEM", elem);
         let float = match elem {
             "f64" => "float64",
@@ -375,7 +431,7 @@ mod tests {
         follow(&moonlet::System::parse("f", &system).unwrap(), &(0..chips).map(log).collect::<Vec<_>>(), &moonlet::ops::known()).unwrap()
     }
 
-    fn said(elem: &str, chips: usize, system: &str, run: &[&str]) -> String {
+    pub(crate) fn said(elem: &str, chips: usize, system: &str, run: &[&str]) -> String {
         let all = |found: Vec<Finding>| found.iter().map(|f| f.text.as_str()).collect::<Vec<_>>().join("; ");
         match answer(elem, chips, system, run) {
             Answer::Matches(_) | Answer::MatchesIf(..) => "matches".into(),
@@ -385,7 +441,7 @@ mod tests {
         }
     }
 
-    fn word(said: &str) -> &str {
+    pub(crate) fn word(said: &str) -> &str {
         said.split(':').next().unwrap()
     }
 
