@@ -1,5 +1,7 @@
 # Commands
 
+`moonlet` is not in the Python package: [install it](install.md#the-command-moonlet) with `cargo`. With only the package, [`print(plan)` and `plan.show`](plan.md) say what each device has and does.
+
 | Command | Purpose |
 |---|---|
 | [`moonlet compile`](commands/compile.md) | make a plan from a model, a topology and a placement |

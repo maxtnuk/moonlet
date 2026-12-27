@@ -1,6 +1,8 @@
 # See what each device does
 
-A line of a plan is about all devices at once. `moonlet show` prints what that means for each of them. Without an option it shows all, with one column for those that do the same. In [`prep-2-chips.system.moonlet`](../../examples/prep-2-chips.system.moonlet), a CPU prepares the input for two chips:
+A line of a plan is about all devices at once. `moonlet show` prints what that means for each of them. It is a command that is [installed separately](../install.md#the-command-moonlet). With only the Python package, `print(plan)` [says it in short](../plan.md#without-a-browser), and a click on a value in the page of [`plan.show`](page.md) which cells each device has.
+
+Without an option it shows all, with one column for those that do the same. In [`prep-2-chips.system.moonlet`](../../examples/prep-2-chips.system.moonlet), a CPU prepares the input for two chips:
 
 ```console
 $ moonlet show examples/prep-2-chips.system.moonlet
