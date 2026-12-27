@@ -6,9 +6,11 @@ A model can keep a state, such as a cache or a matrix that every token changes. 
 
 To compute all tokens at once, `repeat` can go [over the tokens](layers.md). **This is only in [the text of a model](../files/model.md),** and Python has no loop for it yet. Each call gets the entry of its token, also of a value that is computed:
 
+<!-- run:
+cp -r crates/frontend/logical/examples models && cd models
+cat state.logical.moonlet
+-->
 ```console
-$ cp -r crates/frontend/logical/examples models && cd models
-$ cat state.logical.moonlet
 step(S, k, v):
   S = S * 0.5 + k * v
   return S, silu(S)
@@ -16,9 +18,9 @@ step(S, k, v):
 f(k : {tok:8, h:4}, v : {tok, h}, S : {h}):
   last, all = repeat step over tok (S ; k * 2, v)
   return all * v
-$ moonlet check state.logical.moonlet | head -1
-state.logical.moonlet: 0 mistakes, 0 warnings
 ```
+
+<!-- run: moonlet check state.logical.moonlet | head -1 | diff - <(echo 'state.logical.moonlet: 0 mistakes, 0 warnings') -->
 
 `S` goes from token to token, and `last` is what it is at the end. `all` has the second result of every step.
 

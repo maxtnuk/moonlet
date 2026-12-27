@@ -2,7 +2,7 @@
 
 > **Provisional:** loops in a plan [may change or go away](../../SPEC-PROVISIONAL.md#4-loops).
 
-With `moonlet compile --loops`, a `repeat` is written once, as a loop, and the file is shorter. Python has no such option yet: save the model and the placement [as files](../files.md) for it. There are three kinds, and a file can have all of them:
+With `moonlet compile --loops`, a `repeat` is written once, as a loop, and the file is shorter. Python has no such option yet: save the model and the placement [as files](../files.md) for it. There are three kinds:
 
 | `repeat` over | The line in the file | The tools |
 |---|---|---|
@@ -41,19 +41,27 @@ chip:lp1: loop l:5 carry s@l=s, s@l.count=last.start → last : {h:2} f32 ^, las
 
 ## Rounds that overlap
 
-The rounds of a loop over [pieces](in-pieces.md) are done one after the other, and nothing is computed while they communicate. With `ahead=1`, one more round can begin before one is over:
+The rounds of a loop over [pieces](in-pieces.md) are done one after the other, with nothing computed while they communicate. The compiler warns about it, here for `time: tok:4`:
 
+<!-- run:
+cp -r crates/compiler/compile/examples overlapping && cd overlapping
+printf 'place mlp on G:\n  chip: ffn\n  time: tok:4\n' > mlp/rounds.place.moonlet
+moonlet compile mlp --topo one-node --place rounds --loops -o - 2>&1 | grep -E 'loop|help|warning'
+-->
 ```console
-$ cp -r crates/compiler/compile/examples overlapping && cd overlapping
-$ printf 'place mlp on G:\n  chip: ffn\n  time: tok:4\n' > mlp/rounds.place.moonlet
-$ moonlet compile mlp --topo one-node --place rounds --loops -o - 2>&1 | grep -E 'loop|help|warning'
 mlp/rounds.place.moonlet:3:9: warning: the rounds of tok do not overlap, so nothing is computed while a round communicates
   help: write time: tok:4 ahead=1, because a round communicates once
   help: if they are not to overlap, write time: tok:4 ahead=0, and nothing is said
   chip:lp1: loop i:4 → mlp : {tok:8, hidden:6} f32 ^  after(chip:ld1, chip:ld2, chip:ld3)
-$ sed -i 's/tok:4/tok:4 ahead=1/' mlp/rounds.place.moonlet
-$ moonlet compile mlp --topo one-node --place rounds --loops -o - | grep loop
-mlp: model mlp, topology one-node, placement rounds
+```
+
+With `time: tok:4 ahead=1`, one more round can begin before one is over:
+
+<!-- run:
+sed -i 's/tok:4/tok:4 ahead=1/' mlp/rounds.place.moonlet
+{ moonlet compile mlp --topo one-node --place rounds --loops -o - | grep loop; } 2>&1 | tail -n +2
+-->
+```console
   chip:lp1: loop i:4 ahead=1 → mlp : {tok:8, hidden:6} f32 ^  after(chip:ld1, chip:ld2, chip:ld3)
 ```
 
@@ -64,21 +72,17 @@ mlp: model mlp, topology one-node, placement rounds
 - `moonlet check --memory` counts what is in the memories then, and [`moonlet show`](../commands/show.md#what-the-tables-say) names it: `q 2×64` is the `q` of two rounds.
 - Without `--loops`, and in Python, the pieces are written out. They can overlap whatever `ahead` says, and a warning says that it changes nothing.
 
-Two larger layers in a browser: round by round, with `ahead=2`, and written out. The times are estimated from the [speeds of a real GPU](../benchmarks/one-device.md#one-gpu):
+Larger layers: round by round (`ahead=0`), with `ahead=2`, and written out, without `--loops`. The times are estimated from the [speeds of a real GPU](../benchmarks/one-device.md#one-gpu):
 
-```console
-$ cp -r ../examples/pieces net
-$ printf 'place net on G:\n  chip: ffn\n  time: tok:4 ahead=0\n' > net/zero.place.moonlet
-$ printf 'place net on G:\n  chip: ffn\n  time: tok:4 ahead=2\n' > net/two.place.moonlet
-$ moonlet compile net --place zero --loops -o one-by-one.system.moonlet
-net: model net, topology two-chips, placement zero
-$ moonlet compile net --place two --loops -o ahead.system.moonlet
-net: model net, topology two-chips, placement two
-$ moonlet compile net --place four -o written-out.system.moonlet
-net: model net, topology two-chips, placement four
-$ moonlet show one-by-one.system.moonlet ahead.system.moonlet written-out.system.moonlet --html rounds.html --constants ../crates/compiler/cost/rtx-4060-ti.constants
-rounds.html: open it in a browser
-```
+<!-- run:
+cp -r ../examples/pieces net
+printf 'place net on G:\n  chip: ffn\n  time: tok:4 ahead=0\n' > net/zero.place.moonlet
+printf 'place net on G:\n  chip: ffn\n  time: tok:4 ahead=2\n' > net/two.place.moonlet
+moonlet compile net --place zero --loops -o one-by-one.system.moonlet 2>&1 | diff - <(printf '%s\n' 'net: model net, topology two-chips, placement zero')
+moonlet compile net --place two --loops -o ahead.system.moonlet 2>&1 | diff - <(printf '%s\n' 'net: model net, topology two-chips, placement two')
+moonlet compile net --place four -o written-out.system.moonlet 2>&1 | diff - <(printf '%s\n' 'net: model net, topology two-chips, placement four')
+moonlet show one-by-one.system.moonlet ahead.system.moonlet written-out.system.moonlet --html rounds.html --constants ../crates/compiler/cost/rtx-4060-ti.constants 2>&1 | diff - <(printf '%s\n' 'rounds.html: open it in a browser')
+-->
 
 <!-- page: rounds.html -->
 

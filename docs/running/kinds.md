@@ -14,26 +14,30 @@ program train on chip[0..1]
   …
 ```
 
+`moonlet check` names what each program sends:
+
+<!-- run: moonlet check examples/prep-2-chips.system.moonlet | sed '$d' -->
 ```console
-$ moonlet check examples/prep-2-chips.system.moonlet
 examples/prep-2-chips.system.moonlet: 7 instructions, 0 violations, 0 notes
   program prep on cpu[0] sends x (by train/pcie:mv1)
   program train on chip[0..1] sends nothing
-{"files": 1, "instrs": 7, "parse_errors": 0, "differ": 0, "violations": {"n": 0, "rules": {}}, "notes": {"n": 0, "rules": {}}}
-$ moonlet split examples/prep-2-chips.system.moonlet -o prep-parts
-prep-parts: devices.txt p0.prog p1.prog system.moonlet
-$ grep ^device prep-parts/devices.txt
+```
+
+`moonlet split` writes the two programs into a folder, with a list of which device runs which:
+
+<!-- run:
+moonlet split examples/prep-2-chips.system.moonlet -o prep-parts 2>&1 | diff - <(printf '%s\n' 'prep-parts: devices.txt p0.prog p1.prog system.moonlet')
+grep ^device prep-parts/devices.txt
+-->
+```console
 device 0 chip chip:0 runs p0
 device 1 chip chip:1 runs p0
 device 2 cpu cpu:0 runs p1
 ```
 
-[The page of the plan](../plan/page.md) shows both programs and what moves between them:
+[The page of the plan](../plan/page.md) shows both programs and what moves between them.
 
-```console
-$ moonlet show examples/prep-2-chips.system.moonlet --html kinds.html
-kinds.html: open it in a browser
-```
+<!-- run: moonlet show examples/prep-2-chips.system.moonlet --html kinds.html 2>&1 | diff - <(printf '%s\n' 'kinds.html: open it in a browser') -->
 
 <!-- page: kinds.html at step 2 -->
 

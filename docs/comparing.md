@@ -10,14 +10,16 @@ assert plan.same(model)
 - **`Plan.of`** reads the plan, and looks whether every line keeps the [rules](../SPEC.md#3-rules). If not, it raises `ModelError`, with the line and the name of the rule.
 - **`plan.same(model)`** says whether the plan computes what the model says. Nothing is run: [it follows from the text](comparing/model.md), for all inputs.
 
-In this one, `m2` does not wait for the line that loads what it reads:
+In this one, `m2` does not wait for the line that loads what it reads. `Plan.of` raises:
 
+<!-- run:
+python -c '
+from pathlib import Path
+from moonlet.model import Plan
+text = Path("examples/two-products.system.moonlet").read_text()
+Plan.of(text.replace("after(chip:ld1, chip:ld3)", "after(chip:ld1)"))' 2>&1 | tail -4
+-->
 ```console,wrap
-$ python -c '
-> from pathlib import Path
-> from moonlet.model import Plan
-> text = Path("examples/two-products.system.moonlet").read_text()
-> Plan.of(text.replace("after(chip:ld1, chip:ld3)", "after(chip:ld1)"))' 2>&1 | tail -4
 <plan>:12:3: F8: this line reads V2, but does not wait for chip:ld3, which makes it
   | chip:m2: matmul x[tok, a/chip], V2[a/chip, b] contract=a → v.p : {tok:8, b:6} f64 +chip  after(chip:ld1)
   | ^^^^^^^

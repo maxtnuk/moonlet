@@ -22,9 +22,13 @@ if __name__ == "__main__":
     print(plan.text, end="")
 ```
 
+The last part of the text of the plan, from `program` on:
+
+<!-- run:
+cp crates/frontend/python/examples/kept.py .
+python kept.py | sed -n '/^program/,$p'
+-->
 ```console
-$ cp crates/frontend/python/examples/kept.py .
-$ python kept.py | sed -n '/^program/,$p'
 program
   chip:ld1: load q ← ext → q : {kv:4/chip, h:8} f32
   chip:ld2: load kc ← ext → kc : {kv:4/chip, h:8} f32
@@ -46,3 +50,5 @@ More about the line:
 - The line divides nothing. If `kv` of the result is not divided over exactly these levels, the compiler stops. All other axes are gathered.
 - **From Python**, the pieces stay on the devices [from one run to the next](../running/tokens.md).
 - `moonlet run` writes the pieces and also puts them together in `kc.new.npy`. Rename that file, and it is the next input. If the axis is padded, the file has the padding too, and is the next input as it is: the program pads this input by itself, and refuses a file whose added cells are not 0. This is not so for an axis with an upper bound: there a longer file is a longer input, so cut the padding off.
+
+Try it: `python crates/frontend/python/examples/kept.py`, [the whole file](../../crates/frontend/python/examples/kept.py)

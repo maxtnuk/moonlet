@@ -4,14 +4,21 @@
 
 With the speeds of the devices, the page of a plan with [several memories](memory.md) has [times](times.md). Each memory has a row on the same time as the bars, so it shows what fills it, when, and what everything waits for. These speeds are made up:
 
-```console
-$ python -c '
-> from pathlib import Path
-> from moonlet.cost import Hardware
-> from moonlet.model import Plan
-> speeds = Hardware(1e14, 2e12, latency={"noc": 1e-6}, memories={"scratch": 2e13})
-> Plan.of(Path("examples/matmul-4-cores.system.moonlet")).show("slow.html", hardware=speeds)'
+```python
+speeds = Hardware(1e14, 2e12, latency={"noc": 1e-6}, memories={"scratch": 2e13})
+Plan.of(Path("examples/matmul-4-cores.system.moonlet")).show("slow.html", hardware=speeds)
 ```
+
+`Hardware` is from `moonlet.cost`, and `Plan` from `moonlet.model`.
+
+<!-- run:
+python -c '
+from pathlib import Path
+from moonlet.cost import Hardware
+from moonlet.model import Plan
+speeds = Hardware(1e14, 2e12, latency={"noc": 1e-6}, memories={"scratch": 2e13})
+Plan.of(Path("examples/matmul-4-cores.system.moonlet")).show("slow.html", hardware=speeds)'
+-->
 
 <!-- page: slow.html at 5 µs -->
 

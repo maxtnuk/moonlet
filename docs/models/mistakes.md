@@ -1,6 +1,6 @@
 # Mistakes in a model
 
-`build` shows the mistakes at the lines of your Python file, all that can be found at once. This is [`examples/mistakes.py`](../../crates/frontend/python/examples/mistakes.py):
+`build` shows the mistakes at the lines of your Python file, all that can be found at once. This file has three mistakes:
 
 ```python
 from moonlet.errors import ModelError
@@ -30,8 +30,10 @@ except ModelError as e:
     print(str(e).strip())
 ```
 
+It prints:
+
+<!-- run: python crates/frontend/python/examples/mistakes.py -->
 ```console,wrap
-$ python crates/frontend/python/examples/mistakes.py
 crates/frontend/python/examples/mistakes.py:17:9: mlp needs more: p
   | y = mlp(x)
   |     ^^^^^^
@@ -62,11 +64,13 @@ What is left works, as tried with pyright, mypy and ty: misspelled axes, weights
 
 ## Mistakes in a text
 
-`moonlet show` finds them in the text of a model, all at once, with the calls that led to them:
+`moonlet show` finds them in the text of a model, all at once, with the calls that led to them. For a text with four:
 
+<!-- run:
+cp -r crates/frontend/logical/examples models && cd models
+moonlet show mistakes.logical.moonlet
+-->
 ```console,wrap
-$ cp -r crates/frontend/logical/examples models && cd models
-$ moonlet show mistakes.logical.moonlet
 mistakes.logical.moonlet:8:19: there is no axis hiden in the left side {tok, hidden}
   | gate = silu(x *[hiden] p.gate)
   |                 ^
@@ -86,3 +90,5 @@ mistakes.logical.moonlet:15:18: there is no value w
 ```
 
 The exit code is 0, or 1 if there are mistakes. `moonlet show --text <file>` prints the file in canonical form instead, with its comments. `moonlet check <file>` only looks for mistakes.
+
+Try it: `python crates/frontend/python/examples/mistakes.py`, [the whole file](../../crates/frontend/python/examples/mistakes.py)

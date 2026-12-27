@@ -1,6 +1,6 @@
 # Put weights in a group
 
-Larger models have too many weights to list them in every function. A class based on `Params` gives a group of them a name. This is [`examples/mlp.py`](../../crates/frontend/python/examples/mlp.py):
+Larger models have too many weights to list them in every function. A class based on `Params` gives a group of them a name. This is a whole file:
 
 ```python
 from moonlet.model import build
@@ -28,8 +28,10 @@ if __name__ == "__main__":
 - **Weights** are a class based on `Params`.
 - **`build`** gets the function, the size of each of its axes, and its settings.
 
+It prints the model as text:
+
+<!-- run: python crates/frontend/python/examples/mlp.py -->
 ```console
-$ python crates/frontend/python/examples/mlp.py
 dim tok:8, hidden:4, ffn:16
 
 params Mlp:
@@ -48,13 +50,15 @@ In the text, the class is `params`, and `dim` has the sizes for the whole file. 
 
 ## In a plan
 
-A plan has no groups. There, the weight `gate` in the group `p` is `p_gate`; to run it from Python, `p.gate` is right too. `flat()` shows the model with these names, one computation in each line:
+A plan has no groups. There, the weight `gate` in the group `p` is `p_gate`; to run it from Python, `p.gate` is right too. `flat()` shows the model with these names, one computation in each line. `print(build(mlp, …).flat())` gives:
 
+<!-- run:
+cd crates/frontend/python/examples && python -c "
+from mlp import mlp
+from moonlet.model import build
+print(build(mlp, {'tok': 8, 'hidden': 4, 'ffn': 16}).flat(), end='')"
+-->
 ```console
-$ cd crates/frontend/python/examples && python -c "
-> from mlp import mlp
-> from moonlet.model import build
-> print(build(mlp, {'tok': 8, 'hidden': 4, 'ffn': 16}).flat(), end='')"
 mlp(x : {tok:8, hidden:4} f32,
     p_gate : {hidden:4, ffn:16} f32,
     p_up : {hidden:4, ffn:16} f32,
@@ -68,3 +72,5 @@ mlp(x : {tok:8, hidden:4} f32,
 ```
 
 The names of the values come from the text around them, so they stay when you add a line elsewhere.
+
+Try it: `python crates/frontend/python/examples/mlp.py`, [the whole file](../../crates/frontend/python/examples/mlp.py)

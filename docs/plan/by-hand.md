@@ -2,21 +2,24 @@
 
 ## broadcast: one device gives all the same
 
-Chip 0 reads a weight, and gives it to the three others:
+Chip 0 reads a weight, and gives it to the three others. The program of [this plan](../../examples/broadcast-4-chips.system.moonlet):
 
+<!-- run: sed -n '/^program/,$p' examples/broadcast-4-chips.system.moonlet -->
 ```console
-$ sed -n '/^program/,$p' examples/broadcast-4-chips.system.moonlet
 program
   chip:ld1: load x ← ext → x : {tok:8/chip, hidden:8} f32
   chip:ld2: load w.r ← ext → w.r : {hidden:8} f32 @chip:0
   nvswitch:bc1: broadcast w.r group=chip root=0 → w : {hidden:8} f32 ^  after(chip:ld2)
   chip:e1: mul x[tok/chip, hidden], w[hidden] → y : {tok:8/chip, hidden:8} f32  after(chip:ld1, nvswitch:bc1)
   return y
-$ python -c '
-> from pathlib import Path
-> from moonlet.model import Plan
-> Plan.of(Path("examples/broadcast-4-chips.system.moonlet")).show("broadcast.html")'
 ```
+
+<!-- run:
+python -c '
+from pathlib import Path
+from moonlet.model import Plan
+Plan.of(Path("examples/broadcast-4-chips.system.moonlet")).show("broadcast.html")'
+-->
 
 <!-- page: broadcast.html -->
 
@@ -27,20 +30,23 @@ The compiler never writes this line: in its plans, every device that needs a val
 
 ## scatter: one device gives each a piece
 
-Chip 0 reads all of `x`, and gives each chip its rows:
+Chip 0 reads all of `x`, and gives each chip its rows. The program of [this plan](../../examples/scatter-4-chips.system.moonlet):
 
+<!-- run: sed -n '/^program/,$p' examples/scatter-4-chips.system.moonlet -->
 ```console
-$ sed -n '/^program/,$p' examples/scatter-4-chips.system.moonlet
 program
   chip:ld1: load x.w ← ext → x.w : {tok:8, hidden:8} f32 @chip:0
   nvswitch:sc1: scatter x.w group=chip root=0 axis=tok order=[0 1 2 3] → x : {tok:8/chip, hidden:8} f32  after(chip:ld1)
   chip:e1: silu x[tok/chip, hidden] → y : {tok:8/chip, hidden:8} f32  after(nvswitch:sc1)
   return y
-$ python -c '
-> from pathlib import Path
-> from moonlet.model import Plan
-> Plan.of(Path("examples/scatter-4-chips.system.moonlet")).show("scatter.html")'
 ```
+
+<!-- run:
+python -c '
+from pathlib import Path
+from moonlet.model import Plan
+Plan.of(Path("examples/scatter-4-chips.system.moonlet")).show("scatter.html")'
+-->
 
 <!-- page: scatter.html -->
 

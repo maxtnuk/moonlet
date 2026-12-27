@@ -17,8 +17,10 @@ def pooled[row, channel, out, a](x: {row, channel}) -> {out, channel}:
 
 ## The text of it
 
+`print(build(…).text)` for the two, with small sizes:
+
+<!-- run: python crates/frontend/python/examples/windows.py -->
 ```console
-$ python crates/frontend/python/examples/windows.py
 dim tok:8, channel:2, k:4
 
 filtered(x : {tok, channel}, w : {channel, k}) -> {tok, channel}:
@@ -37,3 +39,5 @@ pooled(x : {row, channel}) -> {out, channel}:
 - **Two axes** need two windows, one in the other.
 - **Patches of an image** are windows with a `stride` as large as their `size`: `window(window(image, high, to=(row, r), size=4, stride=4), wide, to=(col, c), size=4, stride=4)`. Two `unflatten` give the same cells, but `plan.follow` only knows `F.conv2d` as windows.
 - **An axis with only an upper bound** can have windows that end at each entry, such as `k:4` with `before=3`, and no others.
+
+Try it: `python crates/frontend/python/examples/windows.py`, [the whole file](../../crates/frontend/python/examples/windows.py)

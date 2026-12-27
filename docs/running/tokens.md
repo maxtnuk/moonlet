@@ -1,6 +1,6 @@
 # Run a model for every token
 
-`start` starts one process on this computer for each device, and `run` can be called as often as you like. Weights and caches stay on the devices. This is [`examples/decode.py`](../../crates/frontend/python/examples/decode.py):
+`start` starts one process on this computer for each device, and `run` can be called as often as you like. Weights and caches stay on the devices. This is a whole file:
 
 ```python
 """A model with a cache that stays on two chips, and is run for one token after the other."""
@@ -40,8 +40,10 @@ if __name__ == "__main__":
         print(p.read("cache").tolist())
 ```
 
+For each of three tokens it prints the slot and the result, and at the end the cache:
+
+<!-- run: python crates/frontend/python/examples/decode.py -->
 ```console
-$ python crates/frontend/python/examples/decode.py
 0 [[1.0, 0.0], [3.0, 0.0]]
 1 [[0.119, 1.762], [0.054, 3.928]]
 2 [[0.755, 1.82], [2.86, 3.931]]
@@ -57,3 +59,5 @@ $ python crates/frontend/python/examples/decode.py
 - **In Rust,** the crate [`moonlet-device`](../../crates/runtime/device/src/lib.rs) does the same.
 - **It computes on the CPU**, to find out whether a model and its placement are right. It is not fast. For a device of another kind, name its program: `system.start(…, device_programs={"chip": "./my-device"})`. This is the option `--device-program` of [`moonlet run`](kinds.md); [`f32-memory`](../../examples/f32-memory) and [`cuda`](../../examples/cuda) are such programs.
 - An input whose name is that of an argument, such as `limit` or `device_programs`, goes in the dictionary too.
+
+Try it: `python crates/frontend/python/examples/decode.py`, [the whole file](../../crates/frontend/python/examples/decode.py)

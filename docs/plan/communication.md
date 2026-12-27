@@ -21,12 +21,12 @@ How long a line takes [depends on the speeds](../cost.md).
 placement = Placement(model, chips, {"chip": "ffn"})
 ```
 
-```console
-$ cp crates/frontend/python/examples/small_mlp.py .
-$ python -c '
-> from small_mlp import compile, placement
-> compile(placement).show("all-reduce.html")'
-```
+<!-- run:
+cp crates/frontend/python/examples/small_mlp.py .
+python -c '
+from small_mlp import compile, placement
+compile(placement).show("all-reduce.html")'
+-->
 
 <!-- page: all-reduce.html -->
 
@@ -43,12 +43,12 @@ This plan has two levels: the boards divide `tok`, and the cores of a board divi
 placement = Placement(model, cores, {"board": "tok", "core": "ffn"})
 ```
 
-```console
-$ cp crates/frontend/python/examples/{small_mlp,four_cores}.py .
-$ python -c '
-> from four_cores import compile, placement
-> compile(placement).show("all-gather.html")'
-```
+<!-- run:
+cp crates/frontend/python/examples/{small_mlp,four_cores}.py .
+python -c '
+from four_cores import compile, placement
+compile(placement).show("all-gather.html")'
+-->
 
 <!-- page: all-gather.html -->
 
@@ -79,12 +79,12 @@ This plan has a layer on each of two nodes:
     plan = compile(Placement(model, chips, {"node": "layer"}))
 ```
 
-```console
-$ cp crates/frontend/python/examples/pipeline.py .
-$ python -c '
-> from pipeline import Placement, chips, compile, model
-> compile(Placement(model, chips, {"node": "layer"})).show("send.html")'
-```
+<!-- run:
+cp crates/frontend/python/examples/pipeline.py .
+python -c '
+from pipeline import Placement, chips, compile, model
+compile(Placement(model, chips, {"node": "layer"})).show("send.html")'
+-->
 
 <!-- page: send.html -->
 

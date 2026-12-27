@@ -2,10 +2,10 @@
 
 A line of a plan is about all devices at once. `moonlet show` prints what that means for each of them. It is a command that is [installed separately](../install.md#the-command-moonlet). With only the Python package, `print(plan)` [says it in short](../plan.md#without-a-browser), and a click on a value in the page of [`plan.show`](page.md) which cells each device has.
 
-Without an option it shows all, with one column for those that do the same. In [`prep-2-chips.system.moonlet`](../../examples/prep-2-chips.system.moonlet), a CPU prepares the input for two chips:
+Without an option it shows all, with one column for those that do the same. In [`prep-2-chips.system.moonlet`](../../examples/prep-2-chips.system.moonlet), a CPU prepares the input for two chips. `moonlet show` says of this plan:
 
+<!-- run: moonlet show examples/prep-2-chips.system.moonlet -->
 ```console
-$ moonlet show examples/prep-2-chips.system.moonlet
 examples/prep-2-chips.system.moonlet: 3 devices, 2 different programs
 
          devices 0 1 (train)                 device 2 (prep cpu:0)
@@ -33,21 +33,18 @@ held     2048, at ar1                        832, at m1
 - `in all` adds up, for each kind of link, what one device gives, and the values that the communication makes on it.
 - `held` is the most that a device has at once. If the topology has memories, each has a row instead.
 
-[The page of a plan](page.md) has a frame for each program, on one time:
+[The page of a plan](page.md) has a frame for each program, on one time.
 
-```console
-$ moonlet show examples/prep-2-chips.system.moonlet --html programs.html
-programs.html: open it in a browser
-```
+<!-- run: moonlet show examples/prep-2-chips.system.moonlet --html programs.html 2>&1 | diff - <(printf '%s\n' 'programs.html: open it in a browser') -->
 
 <!-- page: programs.html at step 2 -->
 
 At **step 2**, `pcie:mv1` takes `x` from the CPU, and each chip gets its half.
 
-With `--device`, `moonlet show` prints one device step by step:
+With `--device 1`, `moonlet show` prints device 1 step by step, here [of another plan](../../examples/matmul-4-cores.system.moonlet), for four cores:
 
+<!-- run: moonlet show --device 1 examples/matmul-4-cores.system.moonlet -->
 ```console
-$ moonlet show --device 1 examples/matmul-4-cores.system.moonlet
 device 1  core:1      7 steps, the same on devices 0-3
 its cells: h 128..255 of 512
 step            from    makes     shape here(whole)   bytes  dram ×4 scratch

@@ -61,8 +61,10 @@ def layer[tok, wide, head, hd](x: {tok, wide}, y: {tok, head}) -> {tok, head, hd
     return unit(h) * share(y)
 ```
 
+On two chips, this has the right shape, and the same numbers as the formulas in NumPy:
+
+<!-- run: python crates/frontend/python/examples/helper_functions.py -->
 ```console
-$ python crates/frontend/python/examples/helper_functions.py
 (4, 2, 4) True
 ```
 
@@ -78,10 +80,10 @@ A weight of the type `… | None` is only in the model if the model reads it. In
 
 ## The text of it
 
-The loop stays:
+The loop stays. `print(model.text)` gives:
 
+<!-- run: python crates/frontend/python/examples/layers.py -->
 ```console
-$ python crates/frontend/python/examples/layers.py
 dim tok:8, hidden:4, ffn:16, layer:3
 
 params Mlp:
@@ -122,3 +124,5 @@ A plan has the lines of every layer, whatever the placement divides. A number af
 If several values go from layer to layer, or if the loop is only over some layers, only the weights have the `@`. The layer is then inside of the names of the values, as in `mlp_l3_up`. For layers in layers, the outer one is after the `@`: `one_l1@0` is layer 1 inside of layer 0.
 
 `moonlet compile --loops` [writes the layers once](../placements/loops.md), as a loop.
+
+Try it: `python crates/frontend/python/examples/layers.py`, [the whole file](../../crates/frontend/python/examples/layers.py)
