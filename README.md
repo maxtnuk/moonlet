@@ -18,7 +18,7 @@
 </div>
 
 > [!WARNING]
-> **Moonlet is experimental and under active development.** The Python names and the format of the files can change in any release: [status and limits](docs/status.md).
+> **Moonlet is experimental and under active development.** The Python names and the format of the files can change in any release: [status](docs/status.md).
 
 It is for people who write the code that divides a model themselves, with `torch.distributed`. It does not look for the best way to divide one: [other tools](docs/other-tools.md) do.
 
@@ -86,13 +86,6 @@ The first line names the mistake, on both ranks: the line that makes a part of t
 
 [Four mistakes that people reported](docs/examples.md#mistakes-that-people-reported) in real libraries are a bias that is added twice, a mean without the other ranks, a sum over the wrong ranks, and pieces in the wrong order. For your own layer: [Check a PyTorch layer, step by step](docs/pytorch.md).
 
-## Limits
-
-- **One forward call** is checked. Gradients, speed and the kernels are not.
-- **Code that a library divides** has been checked only in small tests: with `DTensor`, and [two layers of LitGPT](docs/examples/bias-in-litgpt.md).
-- **`gloo` and NCCL** have been tried, NCCL on two GPUs of one computer. Several computers have not.
-- **Not every operation** is [known](docs/pytorch/known.md). With another one, Moonlet computes both sides for a few small random inputs, which is no proof if they agree, or says `unclear`.
-
 ## Install
 
 You need Python 3.14 or newer and [Rust](https://rustup.rs) 1.100 or newer. A program that only [writes a log](docs/pytorch/record.md#what-you-need) can run with Python 3.12, and needs PyTorch 2.14 to 2.16. In a copy of this repository:
@@ -101,6 +94,10 @@ You need Python 3.14 or newer and [Rust](https://rustup.rs) 1.100 or newer. A pr
 python3.14 -m venv .venv && source .venv/bin/activate
 pip install numpy ./crates/frontend/python
 ```
+
+## Limits
+
+`plan.follow` checks one forward call, and does not know every operation of PyTorch. [Status and limits](docs/status.md) has the whole list, and what it has been tried with.
 
 ## The name
 
