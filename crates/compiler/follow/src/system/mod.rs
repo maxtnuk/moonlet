@@ -253,7 +253,12 @@ mod tests {
     use test_case::test_case;
 
     fn program(lines: &str) -> Result<Program, Error> {
-        let text = format!("topology\n  level chip device\n  level node = chip × 4  nvswitch bw=900\n\nprogram\n{lines}");
+        let text = format!(r#"topology
+  level chip device
+  level node = chip × 4  nvswitch bw=900
+
+program
+{lines}"#);
         Program::of(&System::parse("f", &text).unwrap(), &moonlet::ops::known())
     }
 
@@ -268,7 +273,12 @@ mod tests {
 
     #[test]
     fn values_that_only_some_devices_have() {
-        let p = program("  chip:ld1: load x ← ext → x : {t:4} f32 @chip:0\n  nvswitch:sd1: send x group=chip from=0 to=2 → y : {t:4} f32 @chip:2  after(chip:ld1)\n  chip:ld2: load w ← ext → w : {t:4} f32 @chip:2\n  chip:e1: mul y[t], w[t] → z : {t:4} f32 @chip:2  after(nvswitch:sd1, chip:ld2)\n  return x, z\n").unwrap();
+        let p = program(r#"  chip:ld1: load x ← ext → x : {t:4} f32 @chip:0
+  nvswitch:sd1: send x group=chip from=0 to=2 → y : {t:4} f32 @chip:2  after(chip:ld1)
+  chip:ld2: load w ← ext → w : {t:4} f32 @chip:2
+  chip:e1: mul y[t], w[t] → z : {t:4} f32 @chip:2  after(nvswitch:sd1, chip:ld2)
+  return x, z
+"#).unwrap();
         assert_eq!([0, 1, 2].map(|d| p.names_of(d, |_| false).cloned().collect::<Vec<_>>()), [vec!["x".to_string()], vec![], vec!["w".into()]]);
         assert_eq!([0, 1, 2].map(|d| p.returned(d).iter().map(|r| r.1.to_string()).collect::<Vec<_>>()), [vec!["x".to_string()], vec![], vec!["z".into()]]);
         // the two others have nothing to do
@@ -278,7 +288,12 @@ mod tests {
     /// The third line computes the value of the second one again.
     #[test]
     fn a_line_that_is_there_twice() {
-        let p = program("  chip:ld1: load x ← ext → x : {t:4} f32 ^\n  chip:e1: scale x[t] by=2.0 → a : {t:4} f32 ^  after(chip:ld1)\n  chip:e2: scale x[t] by=3.0 → b : {t:4} f32 ^  after(chip:ld1)\n  chip:e3: scale x[t] by=3.0 → c : {t:4} f32 ^  after(chip:ld1)\n  return a, b, c\n").unwrap();
+        let p = program(r#"  chip:ld1: load x ← ext → x : {t:4} f32 ^
+  chip:e1: scale x[t] by=2.0 → a : {t:4} f32 ^  after(chip:ld1)
+  chip:e2: scale x[t] by=3.0 → b : {t:4} f32 ^  after(chip:ld1)
+  chip:e3: scale x[t] by=3.0 → c : {t:4} f32 ^  after(chip:ld1)
+  return a, b, c
+"#).unwrap();
         assert_eq!(p.lines.iter().map(|l| l.on[0]).collect::<Vec<_>>(), [1, 2]);
     }
 
@@ -288,7 +303,12 @@ mod tests {
     #[test_case("w@0 w@1 v v@0" => ["v v@0 w@0", "v w@1"]; "entries")]
     #[test_case("w@0" => ["v v@0 w@0", "v w@1"]; "one entry")]
     fn what_a_run_has_to_name(given: &str) -> [String; 2] {
-        let lines = "  chip:ld1: load w[layer:2=0, h] ← ext → w@0 : {h:4} f32 @chip:0\n  chip:ld2: load w[layer:2=1, h] ← ext → w@1 : {h:4} f32 @chip:1\n  chip:ld3: load v ← ext → v : {layer:2, h:4} f32 ^\n  chip:ld4: load v[layer:2=0, h] ← ext → v@0 : {h:4} f32 @chip:0\n  return w@0, w@1, v, v@0\n";
+        let lines = r#"  chip:ld1: load w[layer:2=0, h] ← ext → w@0 : {h:4} f32 @chip:0
+  chip:ld2: load w[layer:2=1, h] ← ext → w@1 : {h:4} f32 @chip:1
+  chip:ld3: load v ← ext → v : {layer:2, h:4} f32 ^
+  chip:ld4: load v[layer:2=0, h] ← ext → v@0 : {h:4} f32 @chip:0
+  return w@0, w@1, v, v@0
+"#;
         let p = program(lines).unwrap();
         [0, 1].map(|d| p.names_of(d, |n| given.split(' ').any(|g| g == n)).cloned().collect::<Vec<_>>().join(" "))
     }
@@ -296,7 +316,11 @@ mod tests {
     /// The value of the second line has the name of the input that the first one reads, so a run cannot name that entry.
     #[test]
     fn an_entry_with_the_name_of_an_input() {
-        let p = program("  chip:ld1: load v[layer:2=0, h] ← ext → a : {h:4} f32 ^\n  chip:ld2: load w[layer:2=1, h] ← ext → v : {h:4} f32 ^\n  chip:ld3: load w[layer:2=0, h] ← ext → b : {h:4} f32 ^\n  return a, v, b\n").unwrap();
+        let p = program(r#"  chip:ld1: load v[layer:2=0, h] ← ext → a : {h:4} f32 ^
+  chip:ld2: load w[layer:2=1, h] ← ext → v : {h:4} f32 ^
+  chip:ld3: load w[layer:2=0, h] ← ext → b : {h:4} f32 ^
+  return a, v, b
+"#).unwrap();
         assert_eq!(p.names_of(0, |_| false).cloned().collect::<Vec<_>>(), ["a", "b", "w"]);
         assert_eq!(p.loaded("v", 0).iter().map(|l| l.1.to_string()).collect::<Vec<_>>(), ["{layer:2, h:4} f32 ^"]);
         assert_eq!(p.loads["w"].len(), 1, "two lines read the same input");
@@ -320,7 +344,12 @@ mod tests {
     /// Two devices have the line of `y` by itself, and one has that of `z`. The names do not count.
     #[test]
     fn one_value_on_several_lines() {
-        let p = program("  chip:ld: load x ← ext → x : {t:4} f32 ^\n  chip:e1: silu x[t] → y : {t:4} f32 @chip:0  after(chip:ld)\n  chip:e2: silu x[t] → w : {t:4} f32 @chip:1  after(chip:ld)\n  chip:e3: silu y[t] → z : {t:4} f32 @chip:0  after(chip:e1)\n  return z\n").unwrap();
+        let p = program(r#"  chip:ld: load x ← ext → x : {t:4} f32 ^
+  chip:e1: silu x[t] → y : {t:4} f32 @chip:0  after(chip:ld)
+  chip:e2: silu x[t] → w : {t:4} f32 @chip:1  after(chip:ld)
+  chip:e3: silu y[t] → z : {t:4} f32 @chip:0  after(chip:e1)
+  return z
+"#).unwrap();
         assert_eq!(p.lines.iter().map(|l| l.on.clone()).collect::<Vec<_>>(), [[1, 1, 0, 0], [1, 0, 0, 0]]);
     }
 

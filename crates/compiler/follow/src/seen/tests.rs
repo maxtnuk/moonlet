@@ -25,7 +25,11 @@ pub(super) fn found(s: &Seen) -> Vec<String> {
 }
 
 fn product(x: &str, w: &str, rest: &str) -> Vec<String> {
-    both(&format!("input x %0:float32[8,2]&0{x}\ninput W %1:float32[2,16]&1{w}\n{MM}{rest}result %2 @ f.py:9\nfinished\n"))
+    both(&format!(r#"input x %0:float32[8,2]&0{x}
+input W %1:float32[2,16]&1{w}
+{MM}{rest}result %2 @ f.py:9
+finished
+"#))
 }
 
 fn reduce(work: usize, how: &str) -> String {
@@ -99,7 +103,13 @@ fn waiting(rest: &str) -> Vec<String> {
 }
 
 fn gather(at: &str, group: &str) -> Vec<String> {
-    both(&format!("input x %0:float32[2,3]&0 at {at}\nbegin 0 c10d::_allgather_base_(output_tensor=%1:float32[4,3]&1, input_tensor=%0, async_op=false, config=none) group 0 {group} @ f.py:4\nbegan 0 -> [%1, ?Work]\nwaited 0\nresult %1 @ f.py:9\nfinished\n"))
+    both(&format!(r#"input x %0:float32[2,3]&0 at {at}
+begin 0 c10d::_allgather_base_(output_tensor=%1:float32[4,3]&1, input_tensor=%0, async_op=false, config=none) group 0 {group} @ f.py:4
+began 0 -> [%1, ?Work]
+waited 0
+result %1 @ f.py:9
+finished
+"#))
 }
 
 #[test_case("[FROM,0]", "[0,1]" => Vec::<String>::new(); "in order")]
@@ -122,7 +132,11 @@ fn calls_that_do_not_fit() {
 
 /// What `%9` is on both ranks: the same value, and where its cells are.
 pub(super) fn cells(lines: &str) -> Vec<String> {
-    let s = run(both(&format!("input x %0:float32[2,4]&0 at [FROM,0]\ninput y %1:float32[4,4]&1 at [0,0]\n{lines}result %9 @ f.py:9\nfinished\n")), &nobody);
+    let s = run(both(&format!(r#"input x %0:float32[2,4]&0 at [FROM,0]
+input y %1:float32[4,4]&1 at [0,0]
+{lines}result %9 @ f.py:9
+finished
+"#)), &nobody);
     let all: Vec<Result<Cells, String>> = s.steps.iter().map(|r| r.last().unwrap().makes[0].cells.clone()).collect();
     let same = matches!(&all[..], [Ok(a), Ok(b)] if a.value == b.value);
     let show = |c: &Result<Cells, String>| match c {
@@ -255,7 +269,12 @@ fn which_part_of_a_sum() {
 /// The sum of a tensor that is cut in two along both axes: each rank has another one of 4 parts.
 #[test]
 fn which_part_of_a_sum_over_two_axes() {
-    let log = |r: usize| format!("moonlet recording 1\nrank {r} of 4\ninput x %0:float32[2,2]&0 at [{},{}] of [4,4]\naten::sum(self=%0, dtype=none) -> %1:float32[]&1 @ f.py:1\nfinished\n", r / 2 * 2, r % 2 * 2);
+    let log = |r: usize| format!(r#"moonlet recording 1
+rank {r} of 4
+input x %0:float32[2,2]&0 at [{},{}] of [4,4]
+aten::sum(self=%0, dtype=none) -> %1:float32[]&1 @ f.py:1
+finished
+"#, r / 2 * 2, r % 2 * 2);
     let s = seen(&(0..4).map(|r| (format!("rank{r}.rec"), log(r))).collect::<Vec<_>>(), &nobody).unwrap();
     let mut parts: Vec<_> = s.steps.iter().map(|r| r[1].makes[0].cells.as_ref().unwrap().part).collect();
     parts.sort();
@@ -358,7 +377,11 @@ fn a_piece_of_the_last_axis_in_one_dimension() {
 /// Of each head, rank 0 takes the first cell and rank 1 the second: the heads alone would look the same.
 #[test]
 fn one_cell_of_each_head() {
-    let s = run(both("input x %0:float32[6,4]&0 at [0,0] of [6,4]\naten::view(self=%0, size=[6, 2, 2]) -> %1:float32[6,2,2]&0 @ f.py:1\naten::select(self=%1, dim=2, index=RANK) -> %2:float32[6,2]&0 @ f.py:2\nfinished\n"), &nobody);
+    let s = run(both(r#"input x %0:float32[6,4]&0 at [0,0] of [6,4]
+aten::view(self=%0, size=[6, 2, 2]) -> %1:float32[6,2,2]&0 @ f.py:1
+aten::select(self=%1, dim=2, index=RANK) -> %2:float32[6,2]&0 @ f.py:2
+finished
+"#), &nobody);
     let [a, b] = [0, 1].map(|r| s.steps[r][2].makes[0].cells.clone().unwrap());
     assert_eq!((a.value, a.along, a.at[0].start), (b.value, b.along, 0));
     assert_eq!(b.at.iter().map(|a| (a.start, a.of, a.step)).collect::<Vec<_>>(), [(1, 2, 1)]);

@@ -585,8 +585,14 @@ program
     /// What is said of both ranks if they do this with their part of the sum, `%2`.
     fn sum(run: &str) -> String {
         let log = |r: usize| {
-            let text = format!("moonlet recording 1\ntorch 2.16.0\nrank {r} of 2\ninput a %0:float32[6,2]&0 at [0,{0}]\ninput b %1:float32[2]&1 at [{0}]\n\
-aten::mv(self=%0, vec=%1) -> %2:float32[6]&2 @ f.py:1\n{run}finished\n", 2 * r);
+            let text = format!(r#"moonlet recording 1
+torch 2.16.0
+rank {r} of 2
+input a %0:float32[6,2]&0 at [0,{0}]
+input b %1:float32[2]&1 at [{0}]
+aten::mv(self=%0, vec=%1) -> %2:float32[6]&2 @ f.py:1
+{run}finished
+"#, 2 * r);
             (format!("rank{r}.rec"), text)
         };
         said(SUM, &[log(0), log(1)])
@@ -610,10 +616,26 @@ aten::mv(self=%0, vec=%1) -> %2:float32[6]&2 @ f.py:1\n{run}finished\n", 2 * r);
     #[test_case("f32", "f64", "div c[t], w[t]", "div(self=%0, other=%1, rounding_mode=none)" => "matches"; "a quotient in f64")]
     #[test_case("f32", "f64", "div c[t], w[t]", "mul(self=%0, other=%1)" => "different"; "another operation")]
     fn a_type_that_pytorch_makes_larger(small: &str, large: &str, line: &str, run: &str) -> String {
-        let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:6}} {small} ^\n  chip:ld2: load w ← ext → w : {{t:6}} {large} ^\n  \
-            chip:e1: convert x[t] → c : {{t:6}} {large} ^  after(chip:ld1)\n  chip:e2: {line} → y : {{t:6}} {large} ^  after(chip:e1, chip:ld2)\n  return y\n");
+        let system = format!(r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {{t:6}} {small} ^
+  chip:ld2: load w ← ext → w : {{t:6}} {large} ^
+  chip:e1: convert x[t] → c : {{t:6}} {large} ^  after(chip:ld1)
+  chip:e2: {line} → y : {{t:6}} {large} ^  after(chip:e1, chip:ld2)
+  return y
+"#);
         let long = |t: &str| t.replace("bf", "bfloat").replacen('f', "float", usize::from(!t.starts_with('b')));
-        let log = format!("moonlet recording 1\nrank 0 of 1\ninput x %0:{}[6]&0\ninput w %1:{}[6]&1\naten::{run} -> %2:{}[6]&2 @ f.py:1\nresult %2 @ f.py:2\nfinished\n", long(small), long(large), long(large));
+        let log = format!(r#"moonlet recording 1
+rank 0 of 1
+input x %0:{}[6]&0
+input w %1:{}[6]&1
+aten::{run} -> %2:{}[6]&2 @ f.py:1
+result %2 @ f.py:2
+finished
+"#, long(small), long(large), long(large));
         said(&system, &[("rank0.rec".into(), log)]).split(':').next().unwrap().into()
     }
 
@@ -623,8 +645,12 @@ aten::mv(self=%0, vec=%1) -> %2:float32[6]&2 @ f.py:1\n{run}finished\n", 2 * r);
     #[test_case("  chip:e2: offset ids[tok] by=1 → next : {tok:3} i64 ^  after(chip:ld1)\n", "add(self=%0, other=-7, alpha=1)"
         => "unclear: offset of ids by=-7.0, and by=1.0 in the plan. The result y at f.py:3 comes from this"; "another number than in the system")]
     fn numbers_of_rows(line: &str, op: &str) -> String {
-        let said = rows_and("i64", line, &format!("input ids %0:int64[3]&0\ninput t %1:float32[8,4]&1\naten::{op} -> %2:int64[3]&2 @ f.py:1\n\
-aten::embedding(weight=%1, indices=%2) -> %3:float32[3,4]&3 @ f.py:2\nresult %3 @ f.py:3\n"));
+        let said = rows_and("i64", line, &format!(r#"input ids %0:int64[3]&0
+input t %1:float32[8,4]&1
+aten::{op} -> %2:int64[3]&2 @ f.py:1
+aten::embedding(weight=%1, indices=%2) -> %3:float32[3,4]&3 @ f.py:2
+result %3 @ f.py:3
+"#));
         // which cell it is depends on the inputs
         if said.starts_with("different: ") && !said.contains(" in the plan. ") { "other rows".into() } else { said }
     }
@@ -642,8 +668,11 @@ aten::embedding(weight=%1, indices=%2) -> %3:float32[3,4]&3 @ f.py:2\nresult %3 
     #[test_case("mul" => "matches"; "a factor")]
     #[test_case("add" => "different: offset of c.p, before the ranks added up their parts, so the all_reduce in f.py:3 gets something else than in the plan"; "a number that is added")]
     fn a_number_and_a_part_of_a_sum(op: &str) -> String {
-        sum(&format!("aten::{op}(self=%2, other=0.5, alpha=1) -> %3:float32[6]&3 @ f.py:2\n\
-begin 0 c10d::allreduce_(tensors=[%3]) group 0 [0,1] reduce sum @ f.py:3\nwaited 0\nresult %3 @ f.py:4\n"))
+        sum(&format!(r#"aten::{op}(self=%2, other=0.5, alpha=1) -> %3:float32[6]&3 @ f.py:2
+begin 0 c10d::allreduce_(tensors=[%3]) group 0 [0,1] reduce sum @ f.py:3
+waited 0
+result %3 @ f.py:4
+"#))
     }
 
     /// `exp` and `log` take each other back, also on a part of a sum. With the factor of the system the run is right.
@@ -653,16 +682,25 @@ begin 0 c10d::allreduce_(tensors=[%3]) group 0 [0,1] reduce sum @ f.py:3\nwaited
     #[test_case("exp", "exp", 0.5 => "different: exp of c.p, before the ranks added up their parts, so the all_reduce in f.py:3 gets something else than in the plan"; "exp twice")]
     #[test_case("sqrt", "log", 0.5 => "different: sqrt of c.p, before the ranks added up their parts, so the all_reduce in f.py:3 gets something else than in the plan"; "log after something else")]
     fn a_function_and_its_inverse_on_a_part_of_a_sum(first: &str, then: &str, by: f64) -> String {
-        sum(&format!("aten::{first}(self=%2) -> %3:float32[6]&3 @ f.py:2\naten::{then}(self=%3) -> %4:float32[6]&4 @ f.py:2\n\
-aten::mul(self=%4, other={by}) -> %5:float32[6]&5 @ f.py:2\n\
-begin 0 c10d::allreduce_(tensors=[%5]) group 0 [0,1] reduce sum @ f.py:3\nwaited 0\nresult %5 @ f.py:4\n"))
+        sum(&format!(r#"aten::{first}(self=%2) -> %3:float32[6]&3 @ f.py:2
+aten::{then}(self=%3) -> %4:float32[6]&4 @ f.py:2
+aten::mul(self=%4, other={by}) -> %5:float32[6]&5 @ f.py:2
+begin 0 c10d::allreduce_(tensors=[%5]) group 0 [0,1] reduce sum @ f.py:3
+waited 0
+result %5 @ f.py:4
+"#))
     }
 
     /// An exchange writes to a tensor that got another shape after it began.
     #[test]
     fn another_shape_before_the_wait() {
-        let said = sum("aten::mul(self=%2, other=0.5) -> %3:float32[6]&3 @ f.py:2\naten::unsqueeze(self=%3, dim=0) -> %4:float32[1,6]&3 @ f.py:3\n\
-begin 0 c10d::allreduce_(tensors=[%4]) group 0 [0,1] reduce sum @ f.py:4\naten::squeeze_(self=!%4, dim=0) -> %4:float32[6]&3 @ f.py:5\nwaited 0\nresult %4 @ f.py:6\n");
+        let said = sum(r#"aten::mul(self=%2, other=0.5) -> %3:float32[6]&3 @ f.py:2
+aten::unsqueeze(self=%3, dim=0) -> %4:float32[1,6]&3 @ f.py:3
+begin 0 c10d::allreduce_(tensors=[%4]) group 0 [0,1] reduce sum @ f.py:4
+aten::squeeze_(self=!%4, dim=0) -> %4:float32[6]&3 @ f.py:5
+waited 0
+result %4 @ f.py:6
+"#);
         assert!(said.starts_with("unclear: ") && said.contains("aten::squeeze_ before it is waited for"), "{said}");
     }
 
@@ -672,10 +710,21 @@ begin 0 c10d::allreduce_(tensors=[%4]) group 0 [0,1] reduce sum @ f.py:4\naten::
     }
 
     fn rows_and(system: &str, line: &str, run: &str) -> String {
-        let text = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram
-  chip:ld1: load ids ← ext → ids : {{tok:3}} {system} ^\n  chip:ld2: load t ← ext → t : {{v:8, h:4}} f32 ^
-  chip:e1: lookup t[v, h], ids[tok] axis=v → y : {{tok:3, h:4}} f32 ^  after(chip:ld1, chip:ld2)\n{line}  return y\n");
-        let log = format!("moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\n{run}finished\n");
+        let text = format!(r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load ids ← ext → ids : {{tok:3}} {system} ^
+  chip:ld2: load t ← ext → t : {{v:8, h:4}} f32 ^
+  chip:e1: lookup t[v, h], ids[tok] axis=v → y : {{tok:3, h:4}} f32 ^  after(chip:ld1, chip:ld2)
+{line}  return y
+"#);
+        let log = format!(r#"moonlet recording 1
+torch 2.16.0
+rank 0 of 1
+{run}finished
+"#);
         said(&text, &[("r".into(), log)])
     }
 
@@ -684,8 +733,12 @@ begin 0 c10d::allreduce_(tensors=[%4]) group 0 [0,1] reduce sum @ f.py:4\naten::
     #[test_case("i64", "int64", "int32" => "looks equal: _to_copy to smaller numbers, which is not understood here. The result y at f.py:3 comes from this"; "numbers that may not fit")]
     #[test_case("i32", "float32", "int64" => "different: the input ids is f32, and i32 in the plan"; "numbers that are not whole")]
     fn sizes_of_whole_numbers(system: &str, from: &str, to: &str) -> String {
-        rows(system, &format!("input ids %0:{from}[3]&0\ninput t %1:float32[8,4]&1\naten::_to_copy(self=%0) -> %2:{to}[3]&2 @ f.py:1\n\
-aten::embedding(weight=%1, indices=%2) -> %3:float32[3,4]&3 @ f.py:2\nresult %3 @ f.py:3\n"))
+        rows(system, &format!(r#"input ids %0:{from}[3]&0
+input t %1:float32[8,4]&1
+aten::_to_copy(self=%0) -> %2:{to}[3]&2 @ f.py:1
+aten::embedding(weight=%1, indices=%2) -> %3:float32[3,4]&3 @ f.py:2
+result %3 @ f.py:3
+"#))
     }
 
     /// The first number of a `topk` of the system is where the largest cell is.
@@ -695,9 +748,26 @@ aten::embedding(weight=%1, indices=%2) -> %3:float32[3,4]&3 @ f.py:2\nresult %3 
     #[test_case("argmin(self=%0, dim=1, keepdim=false) -> %9:int64[2]&9" => "different"; "the smallest one")]
     #[test_case("argmax(self=%1, dim=0, keepdim=false) -> %9:int64[2]&9" => "different"; "along another dimension")]
     fn where_the_largest_is(line: &str) -> &'static str {
-        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:2, h:2} f32 ^\n  chip:e1: topk x[t, h] over=h k=best:2 → v : {t:2, best:2} f32 ^, id : {t:2, best:2} i32 ^  after(chip:ld1)
-  chip:e2: select id[t, best] axis=best index=0 → a : {t:2} i32 ^  after(chip:e1)\n  chip:e3: convert a[t] → y : {t:2} i64 ^  after(chip:e2)\n  return y\n";
-        let log = format!("moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[2,2]&0 at [0,0]\naten::view(self=%0, size=[2, 2]) -> %1:float32[2,2]&0 @ f.py:1\naten::{line} @ f.py:2\nresult %9 @ f.py:3\nfinished\n");
+        let system = r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {t:2, h:2} f32 ^
+  chip:e1: topk x[t, h] over=h k=best:2 → v : {t:2, best:2} f32 ^, id : {t:2, best:2} i32 ^  after(chip:ld1)
+  chip:e2: select id[t, best] axis=best index=0 → a : {t:2} i32 ^  after(chip:e1)
+  chip:e3: convert a[t] → y : {t:2} i64 ^  after(chip:e2)
+  return y
+"#;
+        let log = format!(r#"moonlet recording 1
+torch 2.16.0
+rank 0 of 1
+input x %0:float32[2,2]&0 at [0,0]
+aten::view(self=%0, size=[2, 2]) -> %1:float32[2,2]&0 @ f.py:1
+aten::{line} @ f.py:2
+result %9 @ f.py:3
+finished
+"#);
         match crate::follow(&moonlet::System::parse("s", system).unwrap(), &[("r".into(), log)], &moonlet::ops::known()).unwrap() {
             crate::Answer::Matches(_) | crate::Answer::MatchesIf(..) => "matches",
             crate::Answer::Different(_) => "different",

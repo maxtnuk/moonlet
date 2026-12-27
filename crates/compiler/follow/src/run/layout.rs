@@ -129,9 +129,16 @@ program
     #[test_case(["", " strides %2=[5,1]"] => "unclear"; "gaps on one rank")]
     fn an_exchange(strides: [&str; 2]) -> String {
         let log = |k: usize| {
-            let text = format!("moonlet recording 1\nrank {k} of 2\ninput x %0:float32[4,2]&0 at [0,{0}]\ninput w %1:float32[2,3]&1 at [{0},0]
+            let text = format!(r#"moonlet recording 1
+rank {k} of 2
+input x %0:float32[4,2]&0 at [0,{0}]
+input w %1:float32[2,3]&1 at [{0},0]
 aten::mm(self=%0, mat2=%1) -> %2:float32[4,3]&2 @ f.py:1
-begin 0 c10d::allreduce_(tensors=[!%2]) group 0 [0,1] reduce sum{1} @ f.py:2\nwaited 0\nresult %2\nfinished\n", 2 * k, strides[k]);
+begin 0 c10d::allreduce_(tensors=[!%2]) group 0 [0,1] reduce sum{1} @ f.py:2
+waited 0
+result %2
+finished
+"#, 2 * k, strides[k]);
             (k.to_string(), text)
         };
         let said = told(SYSTEM, &[log(0), log(1)]);

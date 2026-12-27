@@ -219,10 +219,19 @@ program
             let x = if k == 0 { format!("input x %0:{}&0 at [0,0]", shapes[0]) } else { format!("aten::zeros(size={}, dtype=none) -> %0:{}&0 @ f.py:1", shapes[1].trim_start_matches(char::is_alphanumeric).replace(',', ", "), shapes[1]) };
             let (whole, view) = if shapes[k].ends_with("[4,2]") { ("%0", "") } else { ("%5", "aten::view(self=%0, size=[4, 2]) -> %5:float32[4,2]&0 @ f.py:3\n") };
             let own = format!("{view}aten::slice(self={whole}, dim=0, start={}, end={}, step=1) -> %2:float32[2,2]&0 @ f.py:3", 2 * k, 2 * k + 2);
-            let text = format!("moonlet recording 1\nrank {k} of 2\n{x}\ninput w %1:float32[2,2]&1 at [{},0]
-begin 0 {} group 0 [0,1] @ f.py:2\n{more}waited 0\n{own}
+            let text = format!(r#"moonlet recording 1
+rank {k} of 2
+{x}
+input w %1:float32[2,2]&1 at [{},0]
+begin 0 {} group 0 [0,1] @ f.py:2
+{more}waited 0
+{own}
 aten::mul(self=%2, other=%1) -> %3:float32[2,2]&2 @ f.py:4
-begin 1 c10d::_allgather_base_(output_tensor=%4:float32[4,2]&3, input_tensor=%3) group 0 [0,1] @ f.py:5\nwaited 1\nresult %4\nfinished\n", 2 * k, calls[k]);
+begin 1 c10d::_allgather_base_(output_tensor=%4:float32[4,2]&3, input_tensor=%3) group 0 [0,1] @ f.py:5
+waited 1
+result %4
+finished
+"#, 2 * k, calls[k]);
             (k.to_string(), text)
         };
         told(SYSTEM, &[log(0), log(1)])
@@ -272,12 +281,20 @@ program
         let (id, shape) = tensor.split_once(':').unwrap();
         let log = |k: usize| {
             let w = if named || k == 0 { format!("input w %1:float32[2,3]&1 at [{},0]", 2 * k) } else { "aten::zeros(size=[2, 3], dtype=none) -> %1:float32[2,3]&1 @ f.py:1".into() };
-            let text = format!("moonlet recording 1\nrank {k} of 2\ninput x %0:float32[4,2]&0 at [0,{}]\n{w}
+            let text = format!(r#"moonlet recording 1
+rank {k} of 2
+input x %0:float32[4,2]&0 at [0,{}]
+{w}
 aten::mm(self=%0, mat2=%1) -> %2:float32[4,3]&2 @ f.py:1
 aten::clone(self=%2, memory_format=none) -> %4:float32[4,3]&4 @ f.py:2
-begin 0 c10d::allreduce_(tensors=[%4], config=none) group 0 [0,1] reduce sum @ f.py:2\nwaited 0
+begin 0 c10d::allreduce_(tensors=[%4], config=none) group 0 [0,1] reduce sum @ f.py:2
+waited 0
 aten::clone(self={id}, memory_format=none) -> %5:{shape}&5 @ f.py:3
-begin 1 c10d::broadcast_(tensors=[%5], root_rank=0, root_tensor=0, config=none) group 0 [0,1] @ f.py:3\nwaited 1\nresult %4\nfinished\n", 2 * k);
+begin 1 c10d::broadcast_(tensors=[%5], root_rank=0, root_tensor=0, config=none) group 0 [0,1] @ f.py:3
+waited 1
+result %4
+finished
+"#, 2 * k);
             (k.to_string(), text)
         };
         told(SUM, &[log(0), log(1)]).starts_with("matches")
@@ -299,10 +316,19 @@ begin 1 c10d::broadcast_(tensors=[%5], root_rank=0, root_tensor=0, config=none) 
                 (_, 0) => "aten::slice(self=%5, dim=0, start=2, end=4, step=1) -> %2:float32[2,2]&5 @ f.py:3",
                 _ => "aten::view(self=%5, size=[2, 2]) -> %2:float32[2,2]&5 @ f.py:3",
             };
-            let text = format!("moonlet recording 1\nrank {k} of 2\n{x}input w %1:float32[2,2]&1 at [{},0]\n{given}
-begin 0 {RIGHT_COPY} group 0 [0,1] @ f.py:2\nwaited 0\n{own}
+            let text = format!(r#"moonlet recording 1
+rank {k} of 2
+{x}input w %1:float32[2,2]&1 at [{},0]
+{given}
+begin 0 {RIGHT_COPY} group 0 [0,1] @ f.py:2
+waited 0
+{own}
 aten::mul(self=%2, other=%1) -> %3:float32[2,2]&2 @ f.py:4
-begin 1 c10d::_allgather_base_(output_tensor=%4:float32[4,2]&3, input_tensor=%3) group 0 [0,1] @ f.py:5\nwaited 1\nresult %4\nfinished\n", 2 * k);
+begin 1 c10d::_allgather_base_(output_tensor=%4:float32[4,2]&3, input_tensor=%3) group 0 [0,1] @ f.py:5
+waited 1
+result %4
+finished
+"#, 2 * k);
             (k.to_string(), text)
         };
         told(SYSTEM, &[log(0), log(1)]).starts_with("matches")
@@ -319,12 +345,20 @@ begin 1 c10d::_allgather_base_(output_tensor=%4:float32[4,2]&3, input_tensor=%3)
             let w = if k == 0 { format!("input w %1:float32[4,2]&1 at [0,0]\n{before}") } else { "aten::zeros(size=[4, 2], dtype=none) -> %1:float32[4,2]&1 @ f.py:1\n".into() };
             // rank 0 has the right cells in both
             let cut = if k == 0 { "%1" } else { cut };
-            let text = format!("moonlet recording 1\nrank {k} of 2\ninput x %0:float32[4,2]&0 at [0,0]\n{w}aten::clone(self=%1, memory_format=none) -> %5:float32[4,2]&5 @ f.py:1
-begin 0 c10d::broadcast_(tensors=[%1], root_rank=0, root_tensor=0, config=none) group 0 [0,1] @ f.py:2\nwaited 0
+            let text = format!(r#"moonlet recording 1
+rank {k} of 2
+input x %0:float32[4,2]&0 at [0,0]
+{w}aten::clone(self=%1, memory_format=none) -> %5:float32[4,2]&5 @ f.py:1
+begin 0 c10d::broadcast_(tensors=[%1], root_rank=0, root_tensor=0, config=none) group 0 [0,1] @ f.py:2
+waited 0
 aten::slice(self=%0, dim=0, start={}, end={}, step=1) -> %2:float32[2,2]&0 @ f.py:3
 aten::slice(self={cut}, dim={}, step=1) -> %6:float32[2,2]&{} @ f.py:3
 aten::mul(self=%2, other=%6) -> %3:float32[2,2]&2 @ f.py:4
-begin 1 c10d::_allgather_base_(output_tensor=%4:float32[4,2]&3, input_tensor=%3) group 0 [0,1] @ f.py:5\nwaited 1\nresult %4\nfinished\n", 2 * k, 2 * k + 2, own[k], &cut[1..]);
+begin 1 c10d::_allgather_base_(output_tensor=%4:float32[4,2]&3, input_tensor=%3) group 0 [0,1] @ f.py:5
+waited 1
+result %4
+finished
+"#, 2 * k, 2 * k + 2, own[k], &cut[1..]);
             (k.to_string(), text)
         };
         let said = told(SYSTEM, &[log(0), log(1)]);
@@ -352,11 +386,17 @@ program
         let log = |k: usize| {
             let w = if k == 0 { "input w %1:float32[4,4]&1 at [0,0]" } else { "aten::zeros(size=[4, 4], dtype=none) -> %1:float32[4,4]&1 @ f.py:1" };
             let cut = if dim == 0 { "float32[2,4]&1" } else { "float32[4,2]&1" };
-            let text = format!("moonlet recording 1\nrank {k} of 2\n{w}
-begin 0 c10d::broadcast_(tensors=[%1], root_rank=0, root_tensor=0, config=none) group 0 [0,1] @ f.py:2\nwaited 0
+            let text = format!(r#"moonlet recording 1
+rank {k} of 2
+{w}
+begin 0 c10d::broadcast_(tensors=[%1], root_rank=0, root_tensor=0, config=none) group 0 [0,1] @ f.py:2
+waited 0
 aten::slice(self=%1, dim={dim}, start={}, end={}, step=1) -> %2:{cut} @ f.py:3
 aten::reshape(self=%2, shape=[2, 4]) -> %3:float32[2,4]&3 @ f.py:3
-aten::mul(self=%3, other=0.5) -> %4:float32[2,4]&4 @ f.py:4\nresult %4\nfinished\n", 2 * k, 2 * k + 2);
+aten::mul(self=%3, other=0.5) -> %4:float32[2,4]&4 @ f.py:4
+result %4
+finished
+"#, 2 * k, 2 * k + 2);
             (k.to_string(), text)
         };
         let said = told(system, &[log(0), log(1)]);

@@ -105,7 +105,14 @@ program
 
     /// `call` reads `%1`, and the result is `%{out}`.
     fn alone(call: &str, group: &str, end: &str) -> String {
-        let run = format!("moonlet recording 1\nrank 0 of 1\ninput x %0:float32[4,2]&0\naten::silu(self=%0) -> %1:float32[4,2]&1 @ f.py:1\nbegin 0 {call} group {group} @ f.py:2\n{end}\nfinished\n");
+        let run = format!(r#"moonlet recording 1
+rank 0 of 1
+input x %0:float32[4,2]&0
+aten::silu(self=%0) -> %1:float32[4,2]&1 @ f.py:1
+begin 0 {call} group {group} @ f.py:2
+{end}
+finished
+"#);
         told(ONE, &[("0".into(), run)])
     }
 
@@ -170,7 +177,13 @@ program
                 let group = if *g == "0" { "0 [0,1]".to_string() } else { format!("{} [{k}]", k + 1) };
                 format!("begin {n} c10d::allreduce_(tensors=[%1]) group {group} reduce sum @ f.py:3\nwaited {n}\n")
             }).collect();
-            (k.to_string(), format!("moonlet recording 1\nrank {k} of 2\ninput x %0:float32[4,2]&0 at [0,{}]\naten::sum(self=%0, dim=[1], keepdim=false, dtype=none) -> %1:float32[4]&1 @ f.py:2\n{calls}result %1 @ f.py:9\nfinished\n", 2 * k))
+            (k.to_string(), format!(r#"moonlet recording 1
+rank {k} of 2
+input x %0:float32[4,2]&0 at [0,{}]
+aten::sum(self=%0, dim=[1], keepdim=false, dtype=none) -> %1:float32[4]&1 @ f.py:2
+{calls}result %1 @ f.py:9
+finished
+"#, 2 * k))
         };
         told(TWO, &[log(0), log(1)])
     }
@@ -179,7 +192,19 @@ program
     #[test_case("aten::sum(self=%4, dim=[0], keepdim=false, dtype=none) -> %5:float32[4]&5" => "matches"; "added up")]
     #[test_case("aten::select(self=%4, dim=0, index=0) -> %5:float32[4]&4" => "different"; "only the first")]
     fn between_a_gather_and_a_sum(last: &str) -> String {
-        let log = |k: usize| (k.to_string(), format!("moonlet recording 1\nrank {k} of 2\ninput x %0:float32[4,2]&0 at [0,{}]\naten::sum(self=%0, dim=[1], keepdim=false, dtype=none) -> %1:float32[4]&1 @ f.py:2\nbegin 0 c10d::allgather_(output_tensors=[[%2:float32[4]&2, %3:float32[4]&3]], input_tensors=[%1]) group 0 [0,1] @ f.py:3\nwaited 0\naten::stack(tensors=[%2, %3], dim=0) -> %4:float32[2,4]&4 @ f.py:4\nbegin 1 c10d::allreduce_(tensors=[%4]) group own [{k}] reduce sum @ f.py:5\nwaited 1\n{last} @ f.py:6\nresult %5 @ f.py:9\nfinished\n", 2 * k));
+        let log = |k: usize| (k.to_string(), format!(r#"moonlet recording 1
+rank {k} of 2
+input x %0:float32[4,2]&0 at [0,{}]
+aten::sum(self=%0, dim=[1], keepdim=false, dtype=none) -> %1:float32[4]&1 @ f.py:2
+begin 0 c10d::allgather_(output_tensors=[[%2:float32[4]&2, %3:float32[4]&3]], input_tensors=[%1]) group 0 [0,1] @ f.py:3
+waited 0
+aten::stack(tensors=[%2, %3], dim=0) -> %4:float32[2,4]&4 @ f.py:4
+begin 1 c10d::allreduce_(tensors=[%4]) group own [{k}] reduce sum @ f.py:5
+waited 1
+{last} @ f.py:6
+result %5 @ f.py:9
+finished
+"#, 2 * k));
         let said = told(TWO, &[log(0), log(1)]);
         assert!(!said.contains("not understood"), "{said}");
         ["matches", "different"].into_iter().find(|a| said.starts_with(a)).map_or(said.clone(), Into::into)

@@ -160,7 +160,11 @@ aten::lift_fresh(self=%9:float32[]&9, value=0.0) -> %9 @ f.py:5
 aten::index_put_(self=!%8, indices=[%5], values=%9, accumulate=false) -> %8 @ f.py:5
 ";
     const REDUCE: &str = "begin 0 c10d::allreduce_(tensors=[%8], sparse_indices=none, async_op=false, config=none) group 0 [0,1] reduce sum @ f.py:6\nbegan 0 -> [[%8], ?Work]\nwaited 0\n";
-    const END: &str = "aten::embedding(weight=%1, indices=%0, padding_idx=-1, scale_grad_by_freq=false, sparse=false) -> %10:float32[3,3,3]&10 @ f.py:8\nresult %8 @ f.py:9\nresult %10 @ f.py:9\nfinished\n";
+    const END: &str = r#"aten::embedding(weight=%1, indices=%0, padding_idx=-1, scale_grad_by_freq=false, sparse=false) -> %10:float32[3,3,3]&10 @ f.py:8
+result %8 @ f.py:9
+result %10 @ f.py:9
+finished
+"#;
 
     /// Whether the result is known to be the lookup in the whole table, once `from` is `to` on both ranks.
     #[test_case("", "" => true; "as it has to be")]
@@ -203,7 +207,12 @@ aten::index_put_(self=!%8, indices=[%5], values=%9, accumulate=false) -> %8 @ f.
     /// Ids from which the start of the piece was not taken off ask for other rows on each rank.
     #[test]
     fn a_piece_as_if_it_were_the_whole_table() {
-        let s = run(both("input ids %0:int64[3]&0 at [0]\ninput t %1:float32[2,3]&1 at [FROM,0]\naten::embedding(weight=%1, indices=%0) -> %2:float32[3,3]&2 @ f.py:1\nresult %2 @ f.py:2\nfinished\n"), &nobody);
+        let s = run(both(r#"input ids %0:int64[3]&0 at [0]
+input t %1:float32[2,3]&1 at [FROM,0]
+aten::embedding(weight=%1, indices=%0) -> %2:float32[3,3]&2 @ f.py:1
+result %2 @ f.py:2
+finished
+"#), &nobody);
         assert_eq!(found(&s), Vec::<String>::new());
         assert!(s.steps.iter().all(|steps| !steps[2].makes[0].cells.as_ref().unwrap().is_part));
     }
@@ -225,8 +234,13 @@ aten::index_put_(self=!%8, indices=[%5], values=%9, accumulate=false) -> %8 @ f.
     #[test_case("FROM" => true; "its rows")]
     #[test_case("OTHER" => false; "the rows of the other rank")]
     fn zeros_in_rows(of: &str) -> bool {
-        let text = format!("input m %0:bool[4]&0 at [0]\ninput x %1:float32[2,4]&1 at [FROM,0] of [4,4]\naten::slice(self=%0, dim=0, start={of}, end={of}+2, step=1) -> %2:bool[2]&0 @ f.py:1
-aten::lift_fresh(self=%3:float32[]&3, value=0.0) -> %3 @ f.py:2\naten::index_put_(self=!%1, indices=[%2], values=%3, accumulate=false) -> %1 @ f.py:2\nfinished\n");
+        let text = format!(r#"input m %0:bool[4]&0 at [0]
+input x %1:float32[2,4]&1 at [FROM,0] of [4,4]
+aten::slice(self=%0, dim=0, start={of}, end={of}+2, step=1) -> %2:bool[2]&0 @ f.py:1
+aten::lift_fresh(self=%3:float32[]&3, value=0.0) -> %3 @ f.py:2
+aten::index_put_(self=!%1, indices=[%2], values=%3, accumulate=false) -> %1 @ f.py:2
+finished
+"#);
         let s = run(both(&text), &nobody);
         let [a, b] = [0, 1].map(|r| s.steps[r].last().unwrap().makes[0].cells.clone().unwrap());
         a.value == b.value && a.unplaced.is_none() && a.at.is_empty() && a.along != b.along

@@ -337,9 +337,17 @@ program
     fn a_group(run: &[&str]) -> String {
         let log = |r: usize| {
             let lines: String = run.iter().map(|l| format!("aten::{l} @ f.py:1\n")).collect();
-            (format!("{r}"), format!("moonlet recording 1\nrank {r} of 2\ninput x %0:float32[3,1,2,4]&0 at [0,{r},0,0]\ninput w %1:float32[1,5,2,2]&1 at [{r},0,0,0]\n\
-aten::squeeze(self=%0, dim=1) -> %2:float32[3,2,4]&0 @ f.py:1\naten::squeeze(self=%1, dim=0) -> %3:float32[5,2,2]&1 @ f.py:1\n{lines}\
-aten::permute(self=%4, dims=[2, 0, 1]) -> %8:float32[3,3,5]&4 @ f.py:1\naten::unsqueeze(self=%8, dim=2) -> %9:float32[3,3,1,5]&4 @ f.py:1\nresult %9 @ f.py:1\nfinished\n"))
+            (format!("{r}"), format!(r#"moonlet recording 1
+rank {r} of 2
+input x %0:float32[3,1,2,4]&0 at [0,{r},0,0]
+input w %1:float32[1,5,2,2]&1 at [{r},0,0,0]
+aten::squeeze(self=%0, dim=1) -> %2:float32[3,2,4]&0 @ f.py:1
+aten::squeeze(self=%1, dim=0) -> %3:float32[5,2,2]&1 @ f.py:1
+{lines}aten::permute(self=%4, dims=[2, 0, 1]) -> %8:float32[3,3,5]&4 @ f.py:1
+aten::unsqueeze(self=%8, dim=2) -> %9:float32[3,3,1,5]&4 @ f.py:1
+result %9 @ f.py:1
+finished
+"#))
         };
         said(SYSTEM, &[log(0), log(1)]).split(':').next().unwrap().to_string()
     }

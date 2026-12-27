@@ -445,7 +445,13 @@ mod tests {
     #[test_case("softmax x[t] over=t → a; log a[t] → y", "f32", "_log_softmax(self=%0, dim=-1, half_to_float=false) -> %9" => "matches"; "log_softmax")]
     #[test_case("softmax x[t] over=t → a; log a[t] → y", "f32", "_softmax(self=%0, dim=-1, half_to_float=false) -> %9" => "different"; "without the logarithm")]
     fn one_operation(lines: &str, elem: &str, run: &str) -> &'static str {
-        let mut text = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:6}} {elem} ^\n");
+        let mut text = format!(r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {{t:6}} {elem} ^
+"#);
         for (k, l) in lines.split("; ").enumerate() {
             text += &format!("  chip:e{}: {l} : {{t:6}} {elem} ^  after({})\n", k + 1, if k == 0 { "chip:ld1".into() } else { format!("chip:e{k}") });
         }
@@ -459,7 +465,13 @@ mod tests {
             let id = l.rsplit('%').next().unwrap();
             format!("aten::{l}:{float}[6]&{id} @ f.py:1\n")
         }).collect();
-        let log = format!("moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:{float}[6]&0 at [0]\n{steps}result %9 @ f.py:2\nfinished\n");
+        let log = format!(r#"moonlet recording 1
+torch 2.16.0
+rank 0 of 1
+input x %0:{float}[6]&0 at [0]
+{steps}result %9 @ f.py:2
+finished
+"#);
         match follow(&system, &[("rank0.rec".into(), log)], &moonlet::ops::known()).unwrap() {
             Answer::Matches(_) | Answer::MatchesIf(..) => "matches",
             Answer::Different(_) => "different",
@@ -474,7 +486,12 @@ mod tests {
     }
 
     fn several_in(elem: &str, inputs: &[&str], lines: &str, run: &str) -> &'static str {
-        let mut text = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n".to_string();
+        let mut text = r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+"#.to_string();
         let mut log = "moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\n".to_string();
         for (k, input) in inputs.iter().enumerate() {
             let (name, axes) = input.split_once(' ').unwrap();
@@ -621,7 +638,11 @@ mod tests {
             let one = |a: &Arg| a.tensor().map_or_else(|| a.number().map_or(String::new(), |n| if *a == Arg::Bool(true) { "true".into() } else { n.to_string() }), |t| format!("%{}", t.id));
             if let Arg::List(all) = a { format!("[{}]", all.iter().map(one).collect::<Vec<_>>().join(",")) } else { one(a) }
         };
-        let log = Log::parse("r", &format!("moonlet recording 1\nrank 0 of 1\ninput x %4:float32[2,3]&4\naten::{call} -> %9:float32{shape}&9 @ f.py:1\n")).unwrap();
+        let log = Log::parse("r", &format!(r#"moonlet recording 1
+rank 0 of 1
+input x %4:float32[2,3]&4
+aten::{call} -> %9:float32{shape}&9 @ f.py:1
+"#)).unwrap();
         let Event::Op { call, out } = &log.events[1] else { panic!() };
         let all = Steps::of(call, out.tensor().unwrap()).map_or(vec![], |s| s.calls);
         all.iter().map(|(c, t)| format!("{} {} → %{}", &c.op[6..], c.args.iter().map(|a| shown(&a.1)).collect::<Vec<_>>().join(" "), t.id)).collect::<Vec<_>>().join("; ")

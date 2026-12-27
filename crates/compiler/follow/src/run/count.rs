@@ -148,7 +148,11 @@ program
         let system = SYSTEM.split_once("  chip:m2").unwrap().0.to_string() + "  return c, a\n";
         let log = |r: usize| {
             let run = format!("input a %0:float32[6,2]&0 at [0,{0}]\ninput b %1:float32[2]&1 at [{0}]\naten::mv(self=%0, vec=%1) -> %5:float32[6]&5 @ f.py:1\n", 2 * r) + &reduce(0, 5);
-            (format!("rank{r}.rec"), format!("moonlet recording 1\ntorch 2.16.0\nrank {r} of 2\n{run}{}finished\n", said.iter().map(|l| format!("{l} @ f.py:20\n")).collect::<String>()))
+            (format!("rank{r}.rec"), format!(r#"moonlet recording 1
+torch 2.16.0
+rank {r} of 2
+{run}{}finished
+"#, said.iter().map(|l| format!("{l} @ f.py:20\n")).collect::<String>()))
         };
         let found = follow(&moonlet::System::parse("s", &system).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap();
         let (answer, all) = match &found {
@@ -180,7 +184,12 @@ program
         let log = |r: usize| {
             let inputs = format!("input a %0:float32[6,2]&0 at [0,{0}]\ninput b %1:float32[2]&1 at [{0}]\n", 2 * r);
             let run = run.replace("RANK", &r.to_string());
-            (format!("rank{r}.rec"), format!("moonlet recording 1\ntorch 2.16.0\nrank {r} of 2\n{inputs}{run}{}result %9 @ f.py:20\nfinished\n", unknown(9, "float32[6]")))
+            (format!("rank{r}.rec"), format!(r#"moonlet recording 1
+torch 2.16.0
+rank {r} of 2
+{inputs}{run}{}result %9 @ f.py:20
+finished
+"#, unknown(9, "float32[6]")))
         };
         let (answer, found) = match follow(&System::parse("s", SYSTEM).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap() {
             Answer::Matches(_) | Answer::MatchesIf(..) => ("matches", vec![]),
@@ -197,12 +206,19 @@ program
     /// Of two kinds of exchange none is known, and why is said first.
     #[test]
     fn several_numbers_are_one_line() {
-        let system = SYSTEM.replace("  return e\n", "  chip:m4: matmul a[t, k/chip], b[k/chip] contract=k → u.p : {t:6} f32 +chip  after(chip:ld1, chip:ld2)\n  nvswitch:ar3: all_reduce u.p group=chip op=sum order=[0 1] → u : {t:6} f32 ^  after(chip:m4)
-  nvswitch:ag1: all_gather b group=chip axis=k order=[0 1] → g : {k:4} f32 ^  after(chip:ld2)\n  return e, u, g\n");
+        let system = SYSTEM.replace("  return e\n", r#"  chip:m4: matmul a[t, k/chip], b[k/chip] contract=k → u.p : {t:6} f32 +chip  after(chip:ld1, chip:ld2)
+  nvswitch:ar3: all_reduce u.p group=chip op=sum order=[0 1] → u : {t:6} f32 ^  after(chip:m4)
+  nvswitch:ag1: all_gather b group=chip axis=k order=[0 1] → g : {k:4} f32 ^  after(chip:ld2)
+  return e, u, g
+"#);
         let log = |r: usize| {
             let inputs = format!("input a %0:float32[6,2]&0 at [0,{0}]\ninput b %1:float32[2]&1 at [{0}]\n", 2 * r);
             let results: String = [(6, "float32[6]"), (7, "float32[6]"), (8, "float32[4]")].iter().map(|(id, of)| unknown(*id, of) + &format!("result %{id} @ f.py:20\n")).collect();
-            (format!("rank{r}.rec"), format!("moonlet recording 1\ntorch 2.16.0\nrank {r} of 2\n{inputs}{}{}{results}finished\n", unknown(5, "float64[12]"), reduce(0, 5)))
+            (format!("rank{r}.rec"), format!(r#"moonlet recording 1
+torch 2.16.0
+rank {r} of 2
+{inputs}{}{}{results}finished
+"#, unknown(5, "float64[12]"), reduce(0, 5)))
         };
         let Answer::Unclear(found) = follow(&System::parse("s", &system).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap() else { panic!("it is unclear") };
         let at = found.iter().position(|f| f.text.contains("kinds of exchange are done another number of times than in the plan, such as ")).unwrap();

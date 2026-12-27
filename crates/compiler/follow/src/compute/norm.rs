@@ -174,8 +174,19 @@ aten::rsqrt(self=%3) -> %4:float32[6,1]&4 @ f.py:4
 
     /// The answer for one device, with its first finding.
     fn said(lines: &str, log: &str) -> String {
-        let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: {lines}\n  return y\n");
-        let log = format!("moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\n{log}finished\n");
+        let system = format!(r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: {lines}
+  return y
+"#);
+        let log = format!(r#"moonlet recording 1
+torch 2.16.0
+rank 0 of 1
+{log}finished
+"#);
         match follow(&System::parse("s", &system).unwrap(), &[("rank0.rec".into(), log)], &Instructions::standard()).unwrap() {
             Answer::Matches(_) | Answer::MatchesIf(..) => "matches".into(),
             Answer::Different(f) => format!("different: {}", f[0]),

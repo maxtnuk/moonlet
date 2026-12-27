@@ -438,8 +438,15 @@ mod tests {
     use super::*;
     use test_case::test_case;
 
-    const HEAD: &str = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram
-  chip:ld1: load x ← ext → x : {t:2, h:4} f32 ^\n  chip:ld2: load w ← ext → w : {h:4, f:3} f32 ^\n  chip:ld3: load ids ← ext → ids : {q:3} i64 ^\n";
+    const HEAD: &str = r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {t:2, h:4} f32 ^
+  chip:ld2: load w ← ext → w : {h:4, f:3} f32 ^
+  chip:ld3: load ids ← ext → ids : {q:3} i64 ^
+"#;
 
     /// The inputs and the value `y` of a system.
     fn made(line: &str, budget: usize) -> Option<[Cells; 3]> {
@@ -460,8 +467,18 @@ mod tests {
     #[test_case(1, 8, &["ids", "pos"] => Some(64); "two inputs")]
     #[test_case(1, 9, &["ids", "pos"] => None; "too many together")]
     fn numbers_that_are_tried(tok: usize, rows: usize, inputs: &[&str]) -> Option<usize> {
-        let text = format!("topology\n  level chip device\n  level node = chip × 1  link\n\nprogram\n  chip:ld1: load ids ← ext → ids : {{tok:{tok}}} i32 ^\n  chip:ld2: load pos ← ext → pos : {{tok:{tok}}} i32 ^\n  chip:ld3: load t ← ext → t : {{v:{rows}}} f32 ^
-  chip:e1: lookup t[v], ids[tok] axis=v → a : {{tok:{tok}}} f32 ^  after(chip:ld1, chip:ld3)\n  chip:e2: lookup t[v], pos[tok] axis=v → b : {{tok:{tok}}} f32 ^  after(chip:ld2, chip:ld3)\n  return a, b\n");
+        let text = format!(r#"topology
+  level chip device
+  level node = chip × 1  link
+
+program
+  chip:ld1: load ids ← ext → ids : {{tok:{tok}}} i32 ^
+  chip:ld2: load pos ← ext → pos : {{tok:{tok}}} i32 ^
+  chip:ld3: load t ← ext → t : {{v:{rows}}} f32 ^
+  chip:e1: lookup t[v], ids[tok] axis=v → a : {{tok:{tok}}} f32 ^  after(chip:ld1, chip:ld3)
+  chip:e2: lookup t[v], pos[tok] axis=v → b : {{tok:{tok}}} f32 ^  after(chip:ld2, chip:ld3)
+  return a, b
+"#);
         let program = Program::of(&moonlet::System::parse("s", &text).unwrap(), &moonlet::ops::known()).unwrap();
         let ids: Vec<Id> = inputs.iter().map(|n| program.loads[*n][0].0).collect();
         let budget = Budget::new(1 << 20);
@@ -500,8 +517,17 @@ mod tests {
 
     /// The table, the rows, what is written there, and the table after it.
     fn written(size: Size, round: usize) -> [Option<Cells>; 4] {
-        let text = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load t ← ext → t : {v:4, h:2} f32 ^
-  chip:ld2: load ids ← ext → ids : {q:3} i64 ^\n  chip:ld3: load x ← ext → x : {q:3, h:2} f32 ^\n  chip:e1: update t[v, h], ids[q], x[q, h] axis=v → y : {v:4, h:2} f32 ^  after(chip:ld1, chip:ld2, chip:ld3)\n  return t, ids, x, y\n";
+        let text = r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load t ← ext → t : {v:4, h:2} f32 ^
+  chip:ld2: load ids ← ext → ids : {q:3} i64 ^
+  chip:ld3: load x ← ext → x : {q:3, h:2} f32 ^
+  chip:e1: update t[v, h], ids[q], x[q, h] axis=v → y : {v:4, h:2} f32 ^  after(chip:ld1, chip:ld2, chip:ld3)
+  return t, ids, x, y
+"#;
         let program = Program::of(&moonlet::System::parse("s", text).unwrap(), &moonlet::ops::known()).ok().unwrap();
         let budget = Budget::new(10000);
         let filled = Filled::new(&program, (size, round), None, &budget);
@@ -552,7 +578,16 @@ mod tests {
     fn ends_of_an_input(lines: &[&str]) -> Vec<usize> {
         let lines: String = lines.iter().enumerate().map(|(k, l)| format!("  chip:e{k}: {l} : {{q:4}} i64 ^  after(chip:ld2{})\n", if k > 0 { format!(", chip:e{}", k - 1) } else { String::new() })).collect();
         let (read, after) = if lines.is_empty() { ("ids", String::new()) } else { ("a", format!(", chip:e{}", lines.lines().count() - 1)) };
-        let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load t ← ext → t : {{v:8, h:2}} f32 ^\n  chip:ld2: load ids ← ext → ids : {{q:4}} i64 ^\n{lines}  chip:e9: lookup t[v, h], {read}[q] axis=v → y : {{q:4, h:2}} f32 ^  after(chip:ld1, chip:ld2{after})\n  return y\n");
+        let system = format!(r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load t ← ext → t : {{v:8, h:2}} f32 ^
+  chip:ld2: load ids ← ext → ids : {{q:4}} i64 ^
+{lines}  chip:e9: lookup t[v, h], {read}[q] axis=v → y : {{q:4, h:2}} f32 ^  after(chip:ld1, chip:ld2{after})
+  return y
+"#);
         let program = Program::of(&moonlet::System::parse("s", &system).unwrap(), &moonlet::ops::known()).ok().unwrap();
         let budget = Budget::new(1000);
         let (filled, id) = (Filled::new(&program, (Size::Positive, 0), None, &budget), program.loads["ids"][0].0);
@@ -565,8 +600,16 @@ mod tests {
     #[test_case(Size::Positive => BTreeSet::from([0, 5, 6, 7]); "the first one, and from the last one on")]
     #[test_case(Size::Large => BTreeSet::from([1, 2, 3, 4]); "the others")]
     fn rows_that_are_looked_up(size: Size) -> BTreeSet<usize> {
-        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load t ← ext → t : {v:8, h:2} f32 ^\n  chip:ld2: load ids ← ext → ids : {q:4} i64 ^
-  chip:e1: lookup t[v, h], ids[q] axis=v → y : {q:4, h:2} f32 ^  after(chip:ld1, chip:ld2)\n  return y\n";
+        let system = r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load t ← ext → t : {v:8, h:2} f32 ^
+  chip:ld2: load ids ← ext → ids : {q:4} i64 ^
+  chip:e1: lookup t[v, h], ids[q] axis=v → y : {q:4, h:2} f32 ^  after(chip:ld1, chip:ld2)
+  return y
+"#;
         let program = Program::of(&moonlet::System::parse("s", system).unwrap(), &moonlet::ops::known()).ok().unwrap();
         let budget = Budget::new(1000);
         let rows = Filled::new(&program, (size, 0), None, &budget).whole(program.loads["ids"][0].0, 4);

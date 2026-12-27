@@ -150,7 +150,16 @@ program
         let folder = std::env::temp_dir().join(format!("moonlet-pieces-{}-{begins:?}", std::process::id()).replace([' ', '[', ']', ','], "_"));
         std::fs::create_dir_all(&folder).unwrap();
         for (k, begin) in begins.iter().enumerate() {
-            let text = format!("moonlet recording 1\nrank {k} of 3\ninput v %0:float32[2]&0\ninput w %1:float32[2]&1\ninput u %2:float32[2]&2\naten::add(self=%0, other=%1, alpha=1) -> %3:float32[2]&3 @ f.py:1\naten::add(self=%3, other=%2, alpha=1) -> %4:float32[2]&4 @ f.py:1\nresult %4 @ f.py:2\nfinished\n");
+            let text = format!(r#"moonlet recording 1
+rank {k} of 3
+input v %0:float32[2]&0
+input w %1:float32[2]&1
+input u %2:float32[2]&2
+aten::add(self=%0, other=%1, alpha=1) -> %3:float32[2]&3 @ f.py:1
+aten::add(self=%3, other=%2, alpha=1) -> %4:float32[2]&4 @ f.py:1
+result %4 @ f.py:2
+finished
+"#);
             std::fs::write(folder.join(format!("rank{k}.rec")), text).unwrap();
             let two = |from: usize| [from as f32, from as f32 + 1.0];
             let [v, w, u] = begin.map_or([[0.0, 7.0], two(10), two(22)], |[v, w, u]| [two(v), two(w + 10), two(u + 20)]);
@@ -178,7 +187,14 @@ program
     #[test_case(|a, b| if b == 2 { a } else { 0 }, |_, _| 0 => None; "zeros")]
     #[test_case(|a, b| 10 * a + b, |a, b| 10 * a + 5 - b => None; "another order")]
     fn the_place_of_the_cells(whole: fn(i32, i32) -> i32, had: fn(i32, i32) -> i32) -> Option<(usize, Range<usize>)> {
-        let text = "topology\n  level chip device\n  level node = chip × 2  link\n\nprogram\n  chip:ld1: load x ← ext → x : {a:3, b:6} f32 ^\n  return x\n";
+        let text = r#"topology
+  level chip device
+  level node = chip × 2  link
+
+program
+  chip:ld1: load x ← ext → x : {a:3, b:6} f32 ^
+  return x
+"#;
         let system = moonlet::System::parse("s", text).unwrap();
         let ty = system.program.instrs[0].instr.out.ty.clone();
         let cells = |of: fn(i32, i32) -> i32, n: i32, b: Range<i32>| (0..n).flat_map(|a| b.clone().map(move |b| f64::from(of(a, b)))).collect::<Vec<_>>();

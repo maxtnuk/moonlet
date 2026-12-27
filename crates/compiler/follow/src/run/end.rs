@@ -247,7 +247,17 @@ mod tests {
     #[test_case(3, "i32", "[0 1 2]" => None; "whole numbers")]
     #[test_case(2, "f32", "[0 1]" => None; "two add in only one way")]
     fn the_order_of_a_sum(chips: usize, ty: &str, order: &str) -> Option<String> {
-        let text = format!("topology\n  level chip device\n  level node = chip × {chips}  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{h:6/chip}} {ty}\n  chip:ld2: load w ← ext → w : {{h:6/chip, o:2}} {ty}\n  chip:m1: matmul x[h/chip], w[h/chip, o] contract=h → y.p : {{o:2}} {ty} +chip  after(chip:ld1, chip:ld2)\n  nvswitch:ar1: all_reduce y.p group=chip op=sum order={order} → y : {{o:2}} {ty} ^  after(chip:m1)\n  return y\n");
+        let text = format!(r#"topology
+  level chip device
+  level node = chip × {chips}  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {{h:6/chip}} {ty}
+  chip:ld2: load w ← ext → w : {{h:6/chip, o:2}} {ty}
+  chip:m1: matmul x[h/chip], w[h/chip, o] contract=h → y.p : {{o:2}} {ty} +chip  after(chip:ld1, chip:ld2)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order={order} → y : {{o:2}} {ty} ^  after(chip:m1)
+  return y
+"#);
         let program = crate::system::Program::of(&moonlet::System::parse("f", &text).unwrap(), &moonlet::ops::known()).unwrap();
         crate::run::Run::new(&program, vec![]).sums()
     }

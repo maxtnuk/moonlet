@@ -333,7 +333,14 @@ program
     /// Each line is an operation, and %9 is multiplied by x.
     fn said(lines: &[&str]) -> &'static str {
         let ops: String = lines.iter().map(|l| format!("aten::{l} @ f.py:1\n")).collect();
-        let log = format!("moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[2,3]&0\n{ops}aten::mul(self=%0, other=%9) -> %10:float32[2,3]&99 @ f.py:2\nresult %10 @ f.py:3\nfinished\n");
+        let log = format!(r#"moonlet recording 1
+torch 2.16.0
+rank 0 of 1
+input x %0:float32[2,3]&0
+{ops}aten::mul(self=%0, other=%9) -> %10:float32[2,3]&99 @ f.py:2
+result %10 @ f.py:3
+finished
+"#);
         // each tensor has memory of its own
         let log = log.lines().enumerate().map(|(k, l)| if l.contains("-> %") && !l.contains('&') { l.replacen(" @", &format!("&{k} @"), 1) + "\n" } else { format!("{l}\n") }).collect::<String>();
         match crate::follow(&moonlet::System::parse("s", SYSTEM).unwrap(), &[("r".into(), log)], &moonlet::ops::known()).unwrap() {
@@ -410,9 +417,22 @@ program
             } else {
                 format!("chip:e7: softmax a[tok/chip, k] over=k → y : {{{tok}, k:5}} f32  after(chip:e6)")
             };
-            let system = format!("topology\n  level chip device\n  level node = chip × {ranks}  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{tok:5, k:5}} f32 ^\n  chip:pd1: pad x axis=tok 5→{all} → x.s : {{{tok}, k:5}} f32  after(chip:ld1)\n  \
-                chip:e1: position axis=tok → p : {{{tok}}} i32\n  chip:e2: position axis=k → q : {{k:5}} i32 ^\n  chip:e3: scale p[tok/chip] by=2 → r : {{{tok}}} i32  after(chip:e1)\n  chip:e4: add r[tok/chip], q[k] → s : {{{tok}, k:5}} i32  after(chip:e3, chip:e2)\n  \
-                chip:e5: convert s[tok/chip, k] → n : {{{tok}, k:5}} f32  after(chip:e4)\n  chip:e6: {line} → a : {{{tok}, k:5}} f32  after(chip:pd1, chip:e5, chip:e1, chip:e2)\n  {end}\n  return y\n", all = one * ranks);
+            let system = format!(r#"topology
+  level chip device
+  level node = chip × {ranks}  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {{tok:5, k:5}} f32 ^
+  chip:pd1: pad x axis=tok 5→{all} → x.s : {{{tok}, k:5}} f32  after(chip:ld1)
+  chip:e1: position axis=tok → p : {{{tok}}} i32
+  chip:e2: position axis=k → q : {{k:5}} i32 ^
+  chip:e3: scale p[tok/chip] by=2 → r : {{{tok}}} i32  after(chip:e1)
+  chip:e4: add r[tok/chip], q[k] → s : {{{tok}, k:5}} i32  after(chip:e3, chip:e2)
+  chip:e5: convert s[tok/chip, k] → n : {{{tok}, k:5}} f32  after(chip:e4)
+  chip:e6: {line} → a : {{{tok}, k:5}} f32  after(chip:pd1, chip:e5, chip:e1, chip:e2)
+  {end}
+  return y
+"#, all = one * ranks);
             let log = |r: usize| {
                 let (from, to) = ((r * one).min(5), ((r + 1) * one).min(5));
                 let n = to - from;
@@ -423,7 +443,13 @@ program
                 } else {
                     format!("aten::_softmax(self=%9, dim=-1, half_to_float=false) -> %10:float32[{n},5]&99 @ f.py:2\n")
                 };
-                (format!("rank{r}.rec"), format!("moonlet recording 1\nrank {r} of {ranks}\ninput x %0:float32[5,5]&0 at [0,0]\naten::slice(self=%0, dim=0, start={from}, end={to}, step=1) -> %1:float32[{n},5]&0 @ f.py:1\n{lines}{end}result %10 @ f.py:3\nfinished\n"))
+                (format!("rank{r}.rec"), format!(r#"moonlet recording 1
+rank {r} of {ranks}
+input x %0:float32[5,5]&0 at [0,0]
+aten::slice(self=%0, dim=0, start={from}, end={to}, step=1) -> %1:float32[{n},5]&0 @ f.py:1
+{lines}{end}result %10 @ f.py:3
+finished
+"#))
             };
             match crate::follow(&moonlet::System::parse("s", &system).unwrap(), &(0..ranks).map(log).collect::<Vec<_>>(), &moonlet::ops::known()).unwrap() {
                 crate::Answer::Matches(_) | crate::Answer::MatchesIf(..) => "matches",
@@ -491,11 +517,26 @@ program
     #[test_case(1 => "looks equal"; "one cell")]
     #[test_case(2 => "unclear"; "two cells")]
     fn no_mask(n: usize) -> &'static str {
-        let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram
-  chip:ld1: load x ← ext → x : {{tok:3, t:{n}}} f32 ^\n  chip:e1: position axis=tok → p : {{tok:3}} i32 ^\n  chip:e2: position axis=t → q : {{t:{n}}} i32 ^
+        let system = format!(r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {{tok:3, t:{n}}} f32 ^
+  chip:e1: position axis=tok → p : {{tok:3}} i32 ^
+  chip:e2: position axis=t → q : {{t:{n}}} i32 ^
   chip:e3: causal_inf x[tok, t], p[tok], q[t] → m : {{tok:3, t:{n}}} f32 ^  after(chip:ld1, chip:e1, chip:e2)
-  chip:e4: silu m[tok, t] → y : {{tok:3, t:{n}}} f32 ^  after(chip:e3)\n  return y\n");
-        let log = format!("moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[3,{n}]&0\naten::silu(self=%0) -> %1:float32[3,{n}]&1 @ f.py:1\nresult %1 @ f.py:2\nfinished\n");
+  chip:e4: silu m[tok, t] → y : {{tok:3, t:{n}}} f32 ^  after(chip:e3)
+  return y
+"#);
+        let log = format!(r#"moonlet recording 1
+torch 2.16.0
+rank 0 of 1
+input x %0:float32[3,{n}]&0
+aten::silu(self=%0) -> %1:float32[3,{n}]&1 @ f.py:1
+result %1 @ f.py:2
+finished
+"#);
         match crate::follow(&moonlet::System::parse("s", &system).unwrap(), &[("r".into(), log)], &moonlet::ops::known()).unwrap() {
             crate::Answer::Matches(_) | crate::Answer::MatchesIf(..) => "matches",
             crate::Answer::Different(_) => "different",
@@ -506,12 +547,28 @@ program
 
     /// Tables that a program can make before the run, or in other shapes: what the system does after it loads `x`, `f` and `w`, and what the run does.
     fn table(lines: &[&str], y: &str, run: &[&str]) -> &'static str {
-        let mut system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:3, hd:4} f32 ^\n  chip:ld2: load f ← ext → f : {j:2} f32 ^\n  chip:ld3: load w ← ext → w : {pos:5, hd:4} f32 ^\n".to_string();
+        let mut system = r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {t:3, hd:4} f32 ^
+  chip:ld2: load f ← ext → f : {j:2} f32 ^
+  chip:ld3: load w ← ext → w : {pos:5, hd:4} f32 ^
+"#.to_string();
         for (k, l) in lines.iter().enumerate() {
             system += &format!("  chip:e{k}: {l}  after(chip:ld1, chip:ld2, chip:ld3{})\n", (0..k).map(|k| format!(", chip:e{k}")).collect::<String>());
         }
         let ops: String = run.iter().map(|l| format!("aten::{l} @ f.py:1\n")).collect();
-        let log = format!("moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[3,4]&0\ninput f %1:float32[2]&1\ninput w %2:float32[5,4]&2\n{ops}result %9 @ f.py:3\nfinished\n");
+        let log = format!(r#"moonlet recording 1
+torch 2.16.0
+rank 0 of 1
+input x %0:float32[3,4]&0
+input f %1:float32[2]&1
+input w %2:float32[5,4]&2
+{ops}result %9 @ f.py:3
+finished
+"#);
         match crate::follow(&moonlet::System::parse("s", &format!("{system}  return {y}\n")).unwrap(), &[("r".into(), log)], &moonlet::ops::known()).unwrap() {
             crate::Answer::Matches(_) | crate::Answer::MatchesIf(..) => "matches",
             crate::Answer::Different(_) => "different",

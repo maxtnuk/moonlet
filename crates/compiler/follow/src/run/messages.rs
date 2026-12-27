@@ -303,7 +303,18 @@ program
     /// Every rank has another part of the sum, and the one that gets it has none of its own.
     #[test]
     fn a_part_of_a_sum_is_not_sent() {
-        let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n  chip:ld1: load x ← ext → x : {t:4/chip} f32 @node:0\n  chip:e1: sum x[t/chip] over=t → s.p : {} f32 +chip @node:0  after(chip:ld1)\n  ib:sd1: send s.p group=node from=0 to=1 → s.q : {} f32 +chip @node:1  after(chip:e1)\n  nvswitch:ar1: all_reduce s.q group=chip op=sum order=[0 1] → s : {} f32 ^chip @node:1  after(ib:sd1)\n  return s\n";
+        let system = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+  level pod = node × 2  ib bw=50
+
+program
+  chip:ld1: load x ← ext → x : {t:4/chip} f32 @node:0
+  chip:e1: sum x[t/chip] over=t → s.p : {} f32 +chip @node:0  after(chip:ld1)
+  ib:sd1: send s.p group=node from=0 to=1 → s.q : {} f32 +chip @node:1  after(chip:e1)
+  nvswitch:ar1: all_reduce s.q group=chip op=sum order=[0 1] → s : {} f32 ^chip @node:1  after(ib:sd1)
+  return s
+"#;
         assert_eq!(said(system, Default::default()), "error: ib:sd1: send of a part of the sum s.p, which is not supported here yet");
     }
 }

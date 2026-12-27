@@ -324,23 +324,58 @@ mod tests {
     #[test_case("_softmax(self=%2, dim=-1, half_to_float=false) -> %3:float32[]&3" => "unclear"; "softmax")]
     #[test_case("argmax(self=%2, dim=0, keepdim=false) -> %4:int64[]&4 @ f.py:2\naten::_to_copy(self=%4, dtype=?dtype) -> %3:float32[]&3" => "unclear"; "argmax")]
     fn along_a_dimension_of_one_cell(line: &str) -> String {
-        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:3} f32 ^\n  chip:e1: sum x[t] over=t → y : {} f32 ^  after(chip:ld1)\n  return y\n";
-        let log = format!("moonlet recording 1\nrank 0 of 1\ninput x %0:float32[3]&0\naten::sum(self=%0, dim=[0], keepdim=false, dtype=none) -> %2:float32[]&2 @ f.py:1\naten::{line} @ f.py:2\nresult %3 @ f.py:3\nfinished\n");
+        let system = r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {t:3} f32 ^
+  chip:e1: sum x[t] over=t → y : {} f32 ^  after(chip:ld1)
+  return y
+"#;
+        let log = format!(r#"moonlet recording 1
+rank 0 of 1
+input x %0:float32[3]&0
+aten::sum(self=%0, dim=[0], keepdim=false, dtype=none) -> %2:float32[]&2 @ f.py:1
+aten::{line} @ f.py:2
+result %3 @ f.py:3
+finished
+"#);
         crate::compute::tests::said(system, &[("r".into(), log)]).split(':').next().unwrap().into()
     }
 
     /// `w[k=min(max(FROM, 0), 3)]` on one device, where FROM is `position − 1` or `ids − 1`. The run makes `%9`, and looks up these rows.
     fn rows(from: &str, run: &[&str]) -> String {
-        let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram
-  chip:ld1: load w ← ext → w : {{k:4}} f32 ^\n  chip:ld2: load ids ← ext → ids : {{tok:6}} i32 ^\n  chip:e1: position axis=tok → p : {{tok:6}} i32 ^
-  chip:e2: offset {from}[tok] by=-1 → a : {{tok:6}} i32 ^  after(chip:ld2, chip:e1)\n  chip:e3: clamp_min a[tok] by=0 → b : {{tok:6}} i32 ^  after(chip:e2)
-  chip:e4: clamp_max b[tok] by=3 → c : {{tok:6}} i32 ^  after(chip:e3)\n  chip:e5: lookup w[k], c[tok] axis=k → r : {{tok:6}} f32 ^  after(chip:ld1, chip:e4)
-  chip:e6: convert ids[tok] → n : {{tok:6}} f32 ^  after(chip:ld2)\n  chip:e7: add r[tok], n[tok] → y : {{tok:6}} f32 ^  after(chip:e5, chip:e6)\n  return y\n");
+        let system = format!(r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load w ← ext → w : {{k:4}} f32 ^
+  chip:ld2: load ids ← ext → ids : {{tok:6}} i32 ^
+  chip:e1: position axis=tok → p : {{tok:6}} i32 ^
+  chip:e2: offset {from}[tok] by=-1 → a : {{tok:6}} i32 ^  after(chip:ld2, chip:e1)
+  chip:e3: clamp_min a[tok] by=0 → b : {{tok:6}} i32 ^  after(chip:e2)
+  chip:e4: clamp_max b[tok] by=3 → c : {{tok:6}} i32 ^  after(chip:e3)
+  chip:e5: lookup w[k], c[tok] axis=k → r : {{tok:6}} f32 ^  after(chip:ld1, chip:e4)
+  chip:e6: convert ids[tok] → n : {{tok:6}} f32 ^  after(chip:ld2)
+  chip:e7: add r[tok], n[tok] → y : {{tok:6}} f32 ^  after(chip:e5, chip:e6)
+  return y
+"#);
         let run: String = run.iter().map(|l| format!("aten::{l} @ f.py:1\n")).collect();
         let long = if run.contains("%9:int64") || run.contains("%9:int32") { "" } else { "aten::_to_copy(self=%9, dtype=?dtype) -> %10:int64[6]&10 @ f.py:2\n" };
         let at = if long.is_empty() { "%9" } else { "%10" };
-        let log = format!("moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\ninput w %0:float32[4]&0\ninput ids %1:int64[6]&1\n{run}{long}\
-aten::index(self=%0, indices=[{at}]) -> %11:float32[6]&11 @ f.py:3\naten::_to_copy(self=%1, dtype=?dtype) -> %12:float32[6]&12 @ f.py:3\naten::add(self=%11, other=%12, alpha=1) -> %13:float32[6]&13 @ f.py:3\nresult %13 @ f.py:4\nfinished\n");
+        let log = format!(r#"moonlet recording 1
+torch 2.16.0
+rank 0 of 1
+input w %0:float32[4]&0
+input ids %1:int64[6]&1
+{run}{long}aten::index(self=%0, indices=[{at}]) -> %11:float32[6]&11 @ f.py:3
+aten::_to_copy(self=%1, dtype=?dtype) -> %12:float32[6]&12 @ f.py:3
+aten::add(self=%11, other=%12, alpha=1) -> %13:float32[6]&13 @ f.py:3
+result %13 @ f.py:4
+finished
+"#);
         let said = crate::compute::tests::said(&system, &[("r".into(), log)]);
         // which cell it is depends on the inputs
         if said.starts_with("different: ") { "other rows".into() } else { said }

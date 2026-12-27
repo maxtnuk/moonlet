@@ -136,17 +136,32 @@ program
         let log = |r: usize| {
             let (from, n) = (one * r, if r == 0 { one } else { tokens - one });
             let gathered = |x: usize, at: usize, value: &str| {
-                format!("aten::slice(self=%{x}, dim=0, start={from}, end={}, step=1) -> %{}:float32[{n},{d}]&{x} @ f.py:1\naten::constant_pad_nd(self=%{}, pad=[0, 0, 0, {}], value={value}) -> %{}:float32[{one},{d}]&{} @ f.py:1\n\
-                    begin {at} c10d::allgather_(output_tensors=[[%{a}:float32[{one},{d}]&{a}, %{b}:float32[{one},{d}]&{b}]], input_tensors=[%{}]) group 0 [0,1] @ f.py:1\nwaited {at}\naten::cat(tensors=[%{a}, %{b}], dim=0) -> %{at}:float32[{all},{d}]&{at} @ f.py:1\n",
+                format!(r#"aten::slice(self=%{x}, dim=0, start={from}, end={}, step=1) -> %{}:float32[{n},{d}]&{x} @ f.py:1
+aten::constant_pad_nd(self=%{}, pad=[0, 0, 0, {}], value={value}) -> %{}:float32[{one},{d}]&{} @ f.py:1
+begin {at} c10d::allgather_(output_tensors=[[%{a}:float32[{one},{d}]&{a}, %{b}:float32[{one},{d}]&{b}]], input_tensors=[%{}]) group 0 [0,1] @ f.py:1
+waited {at}
+aten::cat(tensors=[%{a}, %{b}], dim=0) -> %{at}:float32[{all},{d}]&{at} @ f.py:1
+"#,
                     from + n, at + 20, at + 20, one - n, at + 30, at + 30, at + 30, a = 10 * at, b = 10 * at + 1)
             };
             let keys = [gathered(18, 20, pad[0]), gathered(19, 21, pad[1])].concat();
             let (from, n) = if divided { (from, n) } else { (0, tokens) };
             let lines: String = run.iter().map(|l| format!("aten::{l} @ f.py:2\n")).collect();
             let lines = lines.replace("«N»", &n.to_string()).replace("«T»", &tokens.to_string()).replace("«P»", &all.to_string()).replace("«R»", &(8 - all).to_string()).replace("«D»", &d.to_string()).replace("«S»", &(1.0 / (d as f64).sqrt()).to_string());
-            (format!("rank{r}.rec"), format!("moonlet recording 1\nrank {r} of 2\ninput q %0:float32[{tokens},{d}]&0 at [0,0]\ninput k %18:float32[{tokens},{d}]&18 at [0,0]\ninput v %19:float32[{tokens},{d}]&19 at [0,0]\naten::slice(self=%0, dim=0, start={from}, end={}, step=1) -> %1:float32[{n},{d}]&0 @ f.py:1\n{keys}\
-                aten::arange(end={n}, dtype=none) -> %2:int64[{n}]&2 @ f.py:1\naten::add(self=%2, other={from}, alpha=1) -> %3:int64[{n}]&3 @ f.py:1\naten::unsqueeze(self=%3, dim=1) -> %4:int64[{n},1]&3 @ f.py:1\naten::arange(end={all}, dtype=none) -> %5:int64[{all}]&5 @ f.py:1\n\
-                aten::gt(self=%5, other=%4) -> %6:bool[{n},{all}]&6 @ f.py:1\n{lines}result %30 @ f.py:3\nfinished\n", from + n))
+            (format!("rank{r}.rec"), format!(r#"moonlet recording 1
+rank {r} of 2
+input q %0:float32[{tokens},{d}]&0 at [0,0]
+input k %18:float32[{tokens},{d}]&18 at [0,0]
+input v %19:float32[{tokens},{d}]&19 at [0,0]
+aten::slice(self=%0, dim=0, start={from}, end={}, step=1) -> %1:float32[{n},{d}]&0 @ f.py:1
+{keys}aten::arange(end={n}, dtype=none) -> %2:int64[{n}]&2 @ f.py:1
+aten::add(self=%2, other={from}, alpha=1) -> %3:int64[{n}]&3 @ f.py:1
+aten::unsqueeze(self=%3, dim=1) -> %4:int64[{n},1]&3 @ f.py:1
+aten::arange(end={all}, dtype=none) -> %5:int64[{all}]&5 @ f.py:1
+aten::gt(self=%5, other=%4) -> %6:bool[{n},{all}]&6 @ f.py:1
+{lines}result %30 @ f.py:3
+finished
+"#, from + n))
         };
         match follow(&moonlet::System::parse("s", &system).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap() {
             Answer::Matches(_) | Answer::MatchesIf(..) => "matches",

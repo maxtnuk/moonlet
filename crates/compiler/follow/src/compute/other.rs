@@ -292,7 +292,14 @@ program
     #[test_case(&["mul(self=%0, other=%0) -> %3:float32[3,4]&3", "div(self=%3, other=%0) -> %4:float32[3,4]&4", "abs(self=%2) -> %5:float32[4,4]&5", "mm(self=%4, mat2=%5) -> %9:float32[3,4]&9"] => "different"; "a value of the system, and then something unknown")]
     fn ways(lines: &[&str]) -> &'static str {
         let ops: String = lines.iter().map(|l| format!("aten::{l} @ f.py:2\n")).collect();
-        let log = format!("moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[3,4]&0\ninput w %1:float32[4,4]&1 at [0,0]\n{T}{ops}{SOFTMAX}result %10 @ f.py:10\nfinished\n");
+        let log = format!(r#"moonlet recording 1
+torch 2.16.0
+rank 0 of 1
+input x %0:float32[3,4]&0
+input w %1:float32[4,4]&1 at [0,0]
+{T}{ops}{SOFTMAX}result %10 @ f.py:10
+finished
+"#);
         answer(SYSTEM, log)
     }
 
@@ -325,10 +332,26 @@ program
         // a loaded number can be one in the text of the run, so that less is sure
         let (number, after) = if made.contains("n[]") { ("  chip:ld4: load n ← ext → n : {} f32 ^\n", ", chip:ld4") } else { ("", "") };
         let made: String = made.lines().enumerate().map(|(k, l)| format!("  chip:e{k}: {}  after(chip:ld1, chip:ld2, chip:ld3{after}{})\n", l.trim(), if k > 0 { format!(", chip:e{}", k - 1) } else { String::new() })).collect();
-        let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram
-  chip:ld1: load x ← ext → x : {{t:6}} f32 ^\n  chip:ld2: load w ← ext → w : {{t:6}} f32 ^\n  chip:ld3: load u ← ext → u : {{t:6}} f32 ^\n{number}{made}  return y\n");
+        let system = format!(r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {{t:6}} f32 ^
+  chip:ld2: load w ← ext → w : {{t:6}} f32 ^
+  chip:ld3: load u ← ext → u : {{t:6}} f32 ^
+{number}{made}  return y
+"#);
         let ops: String = run.iter().map(|l| format!("aten::{l} @ f.py:2\n")).collect();
-        answer(&system, format!("moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[6]&0\ninput w %1:float32[6]&1\ninput u %2:float32[6]&2\n{}{ops}result %9 @ f.py:3\nfinished\n", if number.is_empty() { "" } else { "input n %8:float32[]&8\n" }))
+        answer(&system, format!(r#"moonlet recording 1
+torch 2.16.0
+rank 0 of 1
+input x %0:float32[6]&0
+input w %1:float32[6]&1
+input u %2:float32[6]&2
+{}{ops}result %9 @ f.py:3
+finished
+"#, if number.is_empty() { "" } else { "input n %8:float32[]&8\n" }))
     }
 
     /// Each is the same formula written in another way, which is no mistake.
@@ -396,13 +419,32 @@ program
     #[test_case("ne", "" => "different"; "the other cells")]
     #[test_case("ne", "aten::softmax(self=%5, dim=-1) -> %9:float32[4]&9 @ f.py:3\n" => "different"; "the other cells, before a softmax")]
     fn cells_that_an_input_hides(hidden: &str, then: &str) -> &'static str {
-        let mut system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:4} f32 ^\n  chip:ld2: load n ← ext → n : {t:4} i32 ^
-  chip:e1: clamp_max n[t] by=1 → a : {t:4} i32 ^  after(chip:ld2)\n  chip:e2: clamp_min a[t] by=0 → b : {t:4} i32 ^  after(chip:e1)\n  chip:e3: convert b[t] → c : {t:4} f32 ^  after(chip:e2)
-  chip:e4: log c[t] → d : {t:4} f32 ^  after(chip:e3)\n  chip:e5: add x[t], d[t] → y : {t:4} f32 ^  after(chip:ld1, chip:e4)\n".to_string();
+        let mut system = r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {t:4} f32 ^
+  chip:ld2: load n ← ext → n : {t:4} i32 ^
+  chip:e1: clamp_max n[t] by=1 → a : {t:4} i32 ^  after(chip:ld2)
+  chip:e2: clamp_min a[t] by=0 → b : {t:4} i32 ^  after(chip:e1)
+  chip:e3: convert b[t] → c : {t:4} f32 ^  after(chip:e2)
+  chip:e4: log c[t] → d : {t:4} f32 ^  after(chip:e3)
+  chip:e5: add x[t], d[t] → y : {t:4} f32 ^  after(chip:ld1, chip:e4)
+"#.to_string();
         system += if then.is_empty() { "  return y\n" } else { "  chip:e6: softmax y[t] over=t → z : {t:4} f32 ^  after(chip:e5)\n  return z\n" };
         // that n is 1 or 0 is not known here, so the run does the same with it
-        let log = format!("moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[4]&0\ninput n %1:int64[4]&1\naten::clamp(self=%1, min=0, max=1) -> %2:int64[4]&2 @ f.py:1
-aten::{hidden}(self=%2, other=0) -> %3:bool[4]&3 @ f.py:1\naten::masked_fill(self=%0, mask=%3, value=-inf) -> %5:float32[4]&5 @ f.py:2\n{then}result %{} @ f.py:4\nfinished\n", if then.is_empty() { 5 } else { 9 });
+        let log = format!(r#"moonlet recording 1
+torch 2.16.0
+rank 0 of 1
+input x %0:float32[4]&0
+input n %1:int64[4]&1
+aten::clamp(self=%1, min=0, max=1) -> %2:int64[4]&2 @ f.py:1
+aten::{hidden}(self=%2, other=0) -> %3:bool[4]&3 @ f.py:1
+aten::masked_fill(self=%0, mask=%3, value=-inf) -> %5:float32[4]&5 @ f.py:2
+{then}result %{} @ f.py:4
+finished
+"#, if then.is_empty() { 5 } else { 9 });
         answer(&system, log)
     }
 
@@ -413,12 +455,23 @@ aten::{hidden}(self=%2, other=0) -> %3:bool[4]&3 @ f.py:1\naten::masked_fill(sel
   chip:e{}: select q[h, r, j] axis=r index={r} → q{r} : {{h:4, j:2}} f32 ^  after(chip:e2)
   chip:m{r}: matmul p{r}[t, j], q{r}[h, j] contract=j → a{r} : {{t:3, h:4}} f32 ^  after(chip:e{n}, chip:e{})\n", n + 1, n + 1);
         let (head, _) = SYSTEM.split_once("  chip:e1").unwrap();
-        let system = format!("{head}  chip:e1: unflatten x[t, k] k→r:2,j:2 → p : {{t:3, r:2, j:2}} f32 ^  after(chip:ld1)
-  chip:e2: unflatten w[h, k] k→r:2,j:2 → q : {{h:4, r:2, j:2}} f32 ^  after(chip:ld2)\n{}{}  chip:e7: add a0[t, h], a1[t, h] → b : {{t:3, h:4}} f32 ^  after(chip:m0, chip:m1)
-  chip:e8: softmax b[t, h] over=h → c : {{t:3, h:4}} f32 ^  after(chip:e7)\n  return c\n", half(0, 3), half(1, 5));
-        let log = format!("moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[3,4]&0\ninput w %1:float32[4,4]&1 at [0,0]\n{T}\
-aten::mul(self=%0, other=0.5) -> %3:float32[3,4]&3 @ f.py:1\naten::mm(self=%3, mat2=%2) -> %4:float32[3,4]&4 @ f.py:1\naten::mul(self=%4, other=2) -> %9:float32[3,4]&9 @ f.py:1\n\
-{SOFTMAX}result %10 @ f.py:10\nfinished\n");
+        let system = format!(r#"{head}  chip:e1: unflatten x[t, k] k→r:2,j:2 → p : {{t:3, r:2, j:2}} f32 ^  after(chip:ld1)
+  chip:e2: unflatten w[h, k] k→r:2,j:2 → q : {{h:4, r:2, j:2}} f32 ^  after(chip:ld2)
+{}{}  chip:e7: add a0[t, h], a1[t, h] → b : {{t:3, h:4}} f32 ^  after(chip:m0, chip:m1)
+  chip:e8: softmax b[t, h] over=h → c : {{t:3, h:4}} f32 ^  after(chip:e7)
+  return c
+"#, half(0, 3), half(1, 5));
+        let log = format!(r#"moonlet recording 1
+torch 2.16.0
+rank 0 of 1
+input x %0:float32[3,4]&0
+input w %1:float32[4,4]&1 at [0,0]
+{T}aten::mul(self=%0, other=0.5) -> %3:float32[3,4]&3 @ f.py:1
+aten::mm(self=%3, mat2=%2) -> %4:float32[3,4]&4 @ f.py:1
+aten::mul(self=%4, other=2) -> %9:float32[3,4]&9 @ f.py:1
+{SOFTMAX}result %10 @ f.py:10
+finished
+"#);
         assert_eq!(answer(&system, log), "unclear");
     }
 
@@ -426,16 +479,34 @@ aten::mul(self=%0, other=0.5) -> %3:float32[3,4]&3 @ f.py:1\naten::mm(self=%3, m
     #[test]
     fn a_number_that_is_loaded() {
         let system = SYSTEM.replace("  chip:e1", "  chip:ld3: load n ← ext → n : {} f32 ^\n  chip:e1").replace("scale a[t, h] by=0.5", "mul a[t, h], n[]").replace("after(chip:e1)", "after(chip:e1, chip:ld3)");
-        let log = format!("moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[3,4]&0\ninput w %1:float32[4,4]&1 at [0,0]\ninput n %20:float32[]&20\n{T}\
-aten::mul(self=%0, other=0.5) -> %3:float32[3,4]&3 @ f.py:1\naten::mm(self=%3, mat2=%2) -> %9:float32[3,4]&9 @ f.py:1\n{SOFTMAX}result %10 @ f.py:10\nfinished\n");
+        let log = format!(r#"moonlet recording 1
+torch 2.16.0
+rank 0 of 1
+input x %0:float32[3,4]&0
+input w %1:float32[4,4]&1 at [0,0]
+input n %20:float32[]&20
+{T}aten::mul(self=%0, other=0.5) -> %3:float32[3,4]&3 @ f.py:1
+aten::mm(self=%3, mat2=%2) -> %9:float32[3,4]&9 @ f.py:1
+{SOFTMAX}result %10 @ f.py:10
+finished
+"#);
         assert_eq!(answer(&system, log), "unclear");
     }
 
     /// The numbers of an axis that is rotated are others in its two halves, and those of `t` are not.
     #[test]
     fn tables_of_a_rotated_axis() {
-        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:3, hd:4} f32 ^
-  chip:e1: rotate_half x[t, hd] axis=hd → r : {t:3, hd:4} f32 ^  after(chip:ld1)\n  chip:e2: position axis=hd → p : {hd:4} i32 ^\n  chip:e3: position axis=t → q : {t:3} i32 ^\n  return r\n";
+        let system = r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {t:3, hd:4} f32 ^
+  chip:e1: rotate_half x[t, hd] axis=hd → r : {t:3, hd:4} f32 ^  after(chip:ld1)
+  chip:e2: position axis=hd → p : {hd:4} i32 ^
+  chip:e3: position axis=t → q : {t:3} i32 ^
+  return r
+"#;
         let program = Program::of(&moonlet::System::parse("s", system).unwrap(), &moonlet::ops::known()).unwrap();
         let of = |op: &str| program.whole.all().iter().position(|e| e.op == "position" && e.attrs.contains(&format!("axis={op}"))).unwrap();
         assert_eq!((program.points[of("hd")], program.points[of("t")]), (None, Some([2.0; CELLS])));

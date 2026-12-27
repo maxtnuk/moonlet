@@ -130,11 +130,25 @@ mod tests {
     #[test_case(&[CUT, ALL, "aten::mul_(self=!%0, other=2) -> %0 @ f.py:2; ", SUM] => "f.py:2: memory that was written through another tensor. The all_reduce at f.py:3 gets what comes from this / "; "written after that")]
     #[test_case(&[CUT, "input z %1:float32[4,4]&0; ", ALL, SUM] => "f.py:3: all_reduce of something else than the plan has: the input z, which has memory of the input x / give rec.input a copy of one of them, and compute with the copy"; "two inputs")]
     fn an_input_after_its_view(steps: &[&str]) -> String {
-        let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {tok:8/chip, h:4} f32\n  chip:e1: sum x[tok/chip, h] over=tok → y.p : {h:4} f32 +chip  after(chip:ld1)\n  \
-            nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {h:4} f32 ^  after(chip:e1)\n  return y\n";
+        let system = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:8/chip, h:4} f32
+  chip:e1: sum x[tok/chip, h] over=tok → y.p : {h:4} f32 +chip  after(chip:ld1)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {h:4} f32 ^  after(chip:e1)
+  return y
+"#;
         let log = |r: usize| {
             let own = steps.concat().replace("=A", &format!("={}", 4 * r)).replace("=B", &format!("={}", 4 * r + 4)).replace("[A", &format!("[{}", 4 * r)).replace("; ", "\n");
-            (format!("{r}"), format!("moonlet recording 1\nrank {r} of 2\n{own}begin 0 c10d::allreduce_(tensors=[%9]) group 0 [0,1] reduce sum @ f.py:3\nwaited 0\nresult %9 @ f.py:4\nfinished\n"))
+            (format!("{r}"), format!(r#"moonlet recording 1
+rank {r} of 2
+{own}begin 0 c10d::allreduce_(tensors=[%9]) group 0 [0,1] reduce sum @ f.py:3
+waited 0
+result %9 @ f.py:4
+finished
+"#))
         };
         let found = match follow(&moonlet::System::parse("s", system).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap() {
             Answer::Unclear(found) => found,

@@ -237,13 +237,29 @@ mod tests {
     fn masked(cache: bool, run: &str) -> String {
         let (load, write, result) = if cache { ("  chip:ld3: load c ← ext → c : {ctx:5} f32 ^\n  chip:ld4: load k ← ext → k : {tok:2} f32 ^\n",
             "  chip:e4: update c[ctx], slot[tok], k[tok] axis=ctx → z : {ctx:5} f32 ^  after(chip:ld2, chip:ld3, chip:ld4)\n", ", z") } else { Default::default() };
-        let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load s ← ext → s : {{tok:2, t:5}} f32 ^
-  chip:ld2: load slot ← ext → slot : {{tok:2}} i32 ^\n{load}  chip:e1: position axis=t → q : {{t:5}} i32 ^
+        let system = format!(r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load s ← ext → s : {{tok:2, t:5}} f32 ^
+  chip:ld2: load slot ← ext → slot : {{tok:2}} i32 ^
+{load}  chip:e1: position axis=t → q : {{t:5}} i32 ^
   chip:e2: causal_inf s[tok, t], slot[tok], q[t] → m : {{tok:2, t:5}} f32 ^  after(chip:ld1, chip:ld2, chip:e1)
-  chip:e3: softmax m[tok, t] over=t → y : {{tok:2, t:5}} f32 ^  after(chip:e2)\n{write}  return y{result}\n");
+  chip:e3: softmax m[tok, t] over=t → y : {{tok:2, t:5}} f32 ^  after(chip:e2)
+{write}  return y{result}
+"#);
         let lines = lines(run);
         let (inputs, write, result) = if cache { ("input c %20:float32[5]&20\ninput k %21:float32[2]&21\n", "aten::index_copy(self=%20, dim=0, index=%1, source=%21) -> %22:float32[5]&22 @ f.py:1\n", "result %22 @ f.py:2\n") } else { Default::default() };
-        let log = format!("moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\ninput s %0:float32[2,5]&0\ninput slot %1:int64[2]&1\n{inputs}{write}{lines}aten::softmax(self=%9, dim=-1, dtype=none) -> %10:float32[2,5]&10 @ f.py:1\nresult %10 @ f.py:2\n{result}finished\n");
+        let log = format!(r#"moonlet recording 1
+torch 2.16.0
+rank 0 of 1
+input s %0:float32[2,5]&0
+input slot %1:int64[2]&1
+{inputs}{write}{lines}aten::softmax(self=%9, dim=-1, dtype=none) -> %10:float32[2,5]&10 @ f.py:1
+result %10 @ f.py:2
+{result}finished
+"#);
         said(&system, &[("rank0.rec".into(), log)]).split(':').next().unwrap().to_string()
     }
 
@@ -305,8 +321,11 @@ mod tests {
     /// Right for every number but 4, the last place, which the comparison itself does not try.
     #[test]
     fn numbers_after_those_of_a_comparison() {
-        let run = format!("{PLACES}add(self=%2, other=-1, alpha=1) -> %4:int64[5]&4\nclamp(self=%4, min=none, max=2) -> %5:int64[5]&5\nge(self=%5, other=%3) -> %6:bool[2,5]&6
-            eq(self=%2, other=4) -> %7:bool[5]&7\nbitwise_or(self=%6, other=%7) -> %8:bool[2,5]&8{HIDE}");
+        let run = format!(r#"{PLACES}add(self=%2, other=-1, alpha=1) -> %4:int64[5]&4
+clamp(self=%4, min=none, max=2) -> %5:int64[5]&5
+ge(self=%5, other=%3) -> %6:bool[2,5]&6
+            eq(self=%2, other=4) -> %7:bool[5]&7
+bitwise_or(self=%6, other=%7) -> %8:bool[2,5]&8{HIDE}"#);
         assert_eq!(masked(true, &run), "different");
         assert!(!masked(false, &run).starts_with("matches"));
     }
@@ -317,12 +336,33 @@ mod tests {
     #[test_case("gt(self=%2, other=%3) -> %8:bool[2,5]&8\nmasked_fill(self=%20, mask=%8, value=-inf) -> %9:float32[2,5]&9" => "different"; "the other scores")]
     #[test_case("gt(self=%2, other=%3) -> %5:bool[2,5]&5\ngt(self=%2, other=%4) -> %6:bool[2,5]&6\nbitwise_and(self=%5, other=%6) -> %8:bool[2,5]&8\nmasked_fill(self=%0, mask=%8, value=-inf) -> %9:float32[2,5]&9" => "different"; "by both")]
     fn another_input(run: &str) -> String {
-        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load s ← ext → s : {tok:2, t:5} f32 ^\n  chip:ld2: load slot ← ext → slot : {tok:2} i32 ^
-  chip:ld3: load r ← ext → r : {tok:2, t:5} f32 ^\n  chip:ld4: load other ← ext → other : {tok:2} i32 ^\n  chip:e1: position axis=t → q : {t:5} i32 ^
+        let system = r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load s ← ext → s : {tok:2, t:5} f32 ^
+  chip:ld2: load slot ← ext → slot : {tok:2} i32 ^
+  chip:ld3: load r ← ext → r : {tok:2, t:5} f32 ^
+  chip:ld4: load other ← ext → other : {tok:2} i32 ^
+  chip:e1: position axis=t → q : {t:5} i32 ^
   chip:e2: causal_inf s[tok, t], slot[tok], q[t] → m : {tok:2, t:5} f32 ^  after(chip:ld1, chip:ld2, chip:e1)
-  chip:e3: softmax m[tok, t] over=t → y : {tok:2, t:5} f32 ^  after(chip:e2)\n  return y, r, other\n";
+  chip:e3: softmax m[tok, t] over=t → y : {tok:2, t:5} f32 ^  after(chip:e2)
+  return y, r, other
+"#;
         let run = lines(&format!("{PLACES}unsqueeze(self=%21, dim=1) -> %4:int64[2,1]&21\n{run}\nsoftmax(self=%9, dim=-1, dtype=none) -> %10:float32[2,5]&10"));
-        let log = format!("moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\ninput s %0:float32[2,5]&0\ninput slot %1:int64[2]&1\ninput r %20:float32[2,5]&20\ninput other %21:int64[2]&21\n{run}result %10 @ f.py:2\nresult %20 @ f.py:2\nresult %21 @ f.py:2\nfinished\n");
+        let log = format!(r#"moonlet recording 1
+torch 2.16.0
+rank 0 of 1
+input s %0:float32[2,5]&0
+input slot %1:int64[2]&1
+input r %20:float32[2,5]&20
+input other %21:int64[2]&21
+{run}result %10 @ f.py:2
+result %20 @ f.py:2
+result %21 @ f.py:2
+finished
+"#);
         said(system, &[("rank0.rec".into(), log)]).split(':').next().unwrap().to_string()
     }
 
@@ -331,15 +371,38 @@ mod tests {
     #[test_case([1, 0], "slice(self=%4, dim=0, start=0, end=4, step=1) -> %5:int64[4]&4" => "different"; "the tokens of the other rank")]
     #[test_case([0, 1], "view(self=%1, size=[2, 2]) -> %6:int64[2,2]&1\ntranspose(self=%6, dim0=0, dim1=1) -> %7:int64[2,2]&1\nclone(self=%7, memory_format=none) -> %12:int64[2,2]&12\nview(self=%12, size=[4]) -> %5:int64[4]&12" => "different"; "its tokens in another order")]
     fn tokens(of: [usize; 2], own: &str) -> String {
-        let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load s ← ext → s : {tok:8/chip, t:5} f32\n  chip:ld2: load slot ← ext → slot : {tok:8/chip} i32
-  nvswitch:ag1: all_gather slot group=chip axis=tok order=[0 1] → all : {tok:8} i32 ^  after(chip:ld2)\n  chip:e1: position axis=t → q : {t:5} i32 ^\n  chip:e2: causal_inf s[tok/chip, t], slot[tok/chip], q[t] → m : {tok:8/chip, t:5} f32  after(chip:ld1, chip:ld2, chip:e1)
-  chip:e3: softmax m[tok/chip, t] over=t → y : {tok:8/chip, t:5} f32  after(chip:e2)\n  return y, all\n";
+        let system = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load s ← ext → s : {tok:8/chip, t:5} f32
+  chip:ld2: load slot ← ext → slot : {tok:8/chip} i32
+  nvswitch:ag1: all_gather slot group=chip axis=tok order=[0 1] → all : {tok:8} i32 ^  after(chip:ld2)
+  chip:e1: position axis=t → q : {t:5} i32 ^
+  chip:e2: causal_inf s[tok/chip, t], slot[tok/chip], q[t] → m : {tok:8/chip, t:5} f32  after(chip:ld1, chip:ld2, chip:e1)
+  chip:e3: softmax m[tok/chip, t] over=t → y : {tok:8/chip, t:5} f32  after(chip:e2)
+  return y, all
+"#;
         let logs = [0, 1].map(|r| {
             let own = own.replace("start=0, end=4", &format!("start={}, end={}", 4 * of[r], 4 * of[r] + 4));
-            let run = lines(&format!("{own}\narange(end=5, dtype=none) -> %2:int64[5]&2\nunsqueeze(self=%5, dim=1) -> %3:int64[4,1]&{}\ngt(self=%2, other=%3) -> %8:bool[4,5]&8
-                masked_fill(self=%0, mask=%8, value=-inf) -> %9:float32[4,5]&9\nsoftmax(self=%9, dim=-1, dtype=none) -> %10:float32[4,5]&10", if own.starts_with("slice") { 4 } else { 12 }));
-            (format!("rank{r}.rec"), format!("moonlet recording 1\ntorch 2.16.0\nrank {r} of 2\ninput s %0:float32[4,5]&0 at [{},0]\ninput slot %1:int64[4]&1 at [{}]
-begin 0 c10d::_allgather_base_(output_tensor=%4:int64[8]&4, input_tensor=%1) group 0 [0,1] @ f.py:1\nwaited 0\n{run}result %10 @ f.py:2\nresult %4 @ f.py:2\nfinished\n", 4 * r, 4 * r))
+            let run = lines(&format!(r#"{own}
+arange(end=5, dtype=none) -> %2:int64[5]&2
+unsqueeze(self=%5, dim=1) -> %3:int64[4,1]&{}
+gt(self=%2, other=%3) -> %8:bool[4,5]&8
+                masked_fill(self=%0, mask=%8, value=-inf) -> %9:float32[4,5]&9
+softmax(self=%9, dim=-1, dtype=none) -> %10:float32[4,5]&10"#, if own.starts_with("slice") { 4 } else { 12 }));
+            (format!("rank{r}.rec"), format!(r#"moonlet recording 1
+torch 2.16.0
+rank {r} of 2
+input s %0:float32[4,5]&0 at [{},0]
+input slot %1:int64[4]&1 at [{}]
+begin 0 c10d::_allgather_base_(output_tensor=%4:int64[8]&4, input_tensor=%1) group 0 [0,1] @ f.py:1
+waited 0
+{run}result %10 @ f.py:2
+result %4 @ f.py:2
+finished
+"#, 4 * r, 4 * r))
         });
         said(system, &logs).split(':').next().unwrap().to_string()
     }

@@ -147,12 +147,25 @@ mod tests {
 
     fn system(load: &str, lines: &[&str]) -> System {
         let lines: String = lines.iter().enumerate().map(|(k, l)| format!("  chip:e{k}: {l} f32{}  after(chip:ld1{})\n", if l.ends_with("/chip, h:4}") || l.ends_with("/chip, h:3}") { "" } else { " ^" }, if k > 0 { format!(", chip:e{}", k - 1) } else { String::new() })).collect();
-        System::parse("f", &format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {load} f32 ^\n{lines}  return y\n")).unwrap()
+        System::parse("f", &format!(r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {load} f32 ^
+{lines}  return y
+"#)).unwrap()
     }
 
     /// `input`: what the log says of `x`, with the first row of the rank for START. `run`: what makes %9 of it.
     fn said(system: &System, input: &str, run: &str) -> String {
-        let log = |r: usize| (String::new(), format!("moonlet recording 1\nrank {r} of 2\ninput x {}\naten::{run} @ f.py:1\nresult %9 @ f.py:2\nfinished\n", input.replace("START", &(3 * r).to_string())));
+        let log = |r: usize| (String::new(), format!(r#"moonlet recording 1
+rank {r} of 2
+input x {}
+aten::{run} @ f.py:1
+result %9 @ f.py:2
+finished
+"#, input.replace("START", &(3 * r).to_string())));
         answer(system, &[0, 1].map(log))
     }
 
@@ -202,7 +215,13 @@ mod tests {
 
     fn rows(input: &str, run: &str, each: [usize; 2]) -> String {
         let system = system("{t:5, h:4}", &["pad x axis=t 5→6 → p : {t:5▹6/chip, h:4}", "scale p[t/chip, h] by=0.5 → y : {t:5▹6/chip, h:4}"]);
-        let log = |r: usize| (String::new(), format!("moonlet recording 1\nrank {r} of 2\ninput x {input}\naten::{run} @ f.py:1\nresult %9 @ f.py:2\nfinished\n").replace("START", &(3 * r).to_string()).replace("ROWS", &each[r].to_string()));
+        let log = |r: usize| (String::new(), format!(r#"moonlet recording 1
+rank {r} of 2
+input x {input}
+aten::{run} @ f.py:1
+result %9 @ f.py:2
+finished
+"#).replace("START", &(3 * r).to_string()).replace("ROWS", &each[r].to_string()));
         answer(&system, &[0, 1].map(log))
     }
 
@@ -211,12 +230,30 @@ mod tests {
     #[test_case([3, 2], true => "different: the input w has the shape [2, 2], and [5, 2] in the plan"; "other cells of one operand")]
     #[test_case([3, 3], false => with |s: String| assert!(s.starts_with("different: "), "{s}"); "not added up")]
     fn a_product_over_the_rows(begins: [usize; 2], reduce: bool) -> String {
-        let system = System::parse("f", "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:4, h:5} f32 ^\n  chip:ld2: load w ← ext → w : {h:5, c:2} f32 ^\n  chip:pd1: pad x axis=h 5→6 → x.s : {t:4, h:5▹6/chip} f32  after(chip:ld1)\n  chip:pd2: pad w axis=h 5→6 → w.s : {h:5▹6/chip, c:2} f32  after(chip:ld2)\n  \
-            chip:m1: matmul x.s[t, h/chip], w.s[h/chip, c] contract=h → y.p : {t:4, c:2} f32 +chip  after(chip:pd1, chip:pd2)\n  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {t:4, c:2} f32 ^  after(chip:m1)\n  return y\n").unwrap();
+        let system = System::parse("f", r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {t:4, h:5} f32 ^
+  chip:ld2: load w ← ext → w : {h:5, c:2} f32 ^
+  chip:pd1: pad x axis=h 5→6 → x.s : {t:4, h:5▹6/chip} f32  after(chip:ld1)
+  chip:pd2: pad w axis=h 5→6 → w.s : {h:5▹6/chip, c:2} f32  after(chip:ld2)
+  chip:m1: matmul x.s[t, h/chip], w.s[h/chip, c] contract=h → y.p : {t:4, c:2} f32 +chip  after(chip:pd1, chip:pd2)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {t:4, c:2} f32 ^  after(chip:m1)
+  return y
+"#).unwrap();
         let log = |r: usize| {
             let (n, [x, w]) = (3 - r, begins.map(|b| b * r));
             let sum = if reduce { "begin 0 c10d::allreduce_(tensors=[%2]) group 0 [0,1] reduce sum @ f.py:2\nwaited 0\n" } else { "" };
-            (String::new(), format!("moonlet recording 1\nrank {r} of 2\ninput x %0:float32[4,{n}]&0 at [0,{x}]\ninput w %1:float32[{n},2]&1 at [{w},0]\naten::mm(self=%0, mat2=%1) -> %2:float32[4,2]&2 @ f.py:1\n{sum}result %2 @ f.py:3\nfinished\n"))
+            (String::new(), format!(r#"moonlet recording 1
+rank {r} of 2
+input x %0:float32[4,{n}]&0 at [0,{x}]
+input w %1:float32[{n},2]&1 at [{w},0]
+aten::mm(self=%0, mat2=%1) -> %2:float32[4,2]&2 @ f.py:1
+{sum}result %2 @ f.py:3
+finished
+"#))
         };
         answer(&system, &[0, 1].map(log))
     }
@@ -225,10 +262,25 @@ mod tests {
     #[test_case("" => "matches"; "not said")]
     #[test_case(" at [START,0]" => "matches"; "where they begin")]
     fn a_rank_without_rows(at: &str) -> String {
-        let system = System::parse("f", "topology\n  level chip device\n  level node = chip × 4  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:5, h:4} f32 ^\n  chip:pd1: pad x axis=t 5→8 → p : {t:5▹8/chip, h:4} f32  after(chip:ld1)\n  chip:e1: scale p[t/chip, h] by=0.5 → y : {t:5▹8/chip, h:4} f32  after(chip:pd1)\n  return y\n").unwrap();
+        let system = System::parse("f", r#"topology
+  level chip device
+  level node = chip × 4  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {t:5, h:4} f32 ^
+  chip:pd1: pad x axis=t 5→8 → p : {t:5▹8/chip, h:4} f32  after(chip:ld1)
+  chip:e1: scale p[t/chip, h] by=0.5 → y : {t:5▹8/chip, h:4} f32  after(chip:pd1)
+  return y
+"#).unwrap();
         let log = |r: usize| {
             let (from, n) = ([0, 2, 4, 5][r], [2, 2, 1, 0][r]);
-            (String::new(), format!("moonlet recording 1\nrank {r} of 4\ninput x %0:float32[{n},4]&0{}\naten::mul(self=%0, other=0.5) -> %9:float32[{n},4]&9 @ f.py:1\nresult %9 @ f.py:2\nfinished\n", at.replace("START", &from.to_string())))
+            (String::new(), format!(r#"moonlet recording 1
+rank {r} of 4
+input x %0:float32[{n},4]&0{}
+aten::mul(self=%0, other=0.5) -> %9:float32[{n},4]&9 @ f.py:1
+result %9 @ f.py:2
+finished
+"#, at.replace("START", &from.to_string())))
         };
         answer(&system, &[0, 1, 2, 3].map(log))
     }
@@ -251,10 +303,25 @@ mod tests {
     #[test_case("%0:float32[4,3]&0 at [2,0]", "2 * RANK", "0.5" => "different: the input x has the shape [4, 3], and [2, 3] in the plan"; "a tensor that begins elsewhere")]
     #[test_case("%0:float32[5,3]&0", "2 * RANK", "0.5" => "different: the input x has the shape [5, 3], and [2, 3] in the plan"; "neither the whole nor a piece")]
     fn the_whole_input(input: &str, from: &str, by: &str) -> String {
-        let system = System::parse("f", "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:4/chip, h:3} f32\n  chip:e1: scale x[t/chip, h] by=0.5 → y : {t:4/chip, h:3} f32  after(chip:ld1)\n  return y\n").unwrap();
+        let system = System::parse("f", r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {t:4/chip, h:3} f32
+  chip:e1: scale x[t/chip, h] by=0.5 → y : {t:4/chip, h:3} f32  after(chip:ld1)
+  return y
+"#).unwrap();
         let log = |r: usize| {
             let from = if from == "0" { 0 } else { 2 * r };
-            (String::new(), format!("moonlet recording 1\nrank {r} of 2\ninput x {input}\naten::slice(self=%0, dim=0, start={from}, end={}, step=1) -> %1:float32[2,3]&0 @ f.py:1\naten::mul(self=%1, other={by}) -> %9:float32[2,3]&9 @ f.py:1\nresult %9 @ f.py:2\nfinished\n", from + 2))
+            (String::new(), format!(r#"moonlet recording 1
+rank {r} of 2
+input x {input}
+aten::slice(self=%0, dim=0, start={from}, end={}, step=1) -> %1:float32[2,3]&0 @ f.py:1
+aten::mul(self=%1, other={by}) -> %9:float32[2,3]&9 @ f.py:1
+result %9 @ f.py:2
+finished
+"#, from + 2))
         };
         answer(&system, &[0, 1].map(log))
     }
@@ -262,8 +329,21 @@ mod tests {
     /// If the whole has two axes of one size, it is not known which is which, and the shape alone is no mistake.
     #[test]
     fn a_square_whole_input() {
-        let system = System::parse("f", "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:4/chip, h:4} f32\n  return x\n").unwrap();
-        let logs = [0, 1].map(|r| (String::new(), format!("moonlet recording 1\nrank {r} of 2\ninput x %0:float32[4,4]&0\naten::slice(self=%0, dim=0, start={}, end={}, step=1) -> %1:float32[2,4]&0 @ f.py:1\nresult %1 @ f.py:2\nfinished\n", 2 * r, 2 * r + 2)));
+        let system = System::parse("f", r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {t:4/chip, h:4} f32
+  return x
+"#).unwrap();
+        let logs = [0, 1].map(|r| (String::new(), format!(r#"moonlet recording 1
+rank {r} of 2
+input x %0:float32[4,4]&0
+aten::slice(self=%0, dim=0, start={}, end={}, step=1) -> %1:float32[2,4]&0 @ f.py:1
+result %1 @ f.py:2
+finished
+"#, 2 * r, 2 * r + 2)));
         assert!(matches!(follow(&system, &logs, &moonlet::ops::known()).unwrap(), Answer::Unclear(found) if found[0].text.contains("two axes of 4 cells")));
     }
 
