@@ -7,7 +7,7 @@ with torch.no_grad(), Recorder(folder, cells=True) as rec:
     y = rec.call(mlp, x, gate, up, down, reduce=folder != "run/no-reduce")
 ```
 
-The arguments are the inputs of the plan, by their names, and what comes back is the result. For an `nn.Module`, the inputs are its weights and the arguments of `forward`:
+Pass arguments as usual, by position or keyword. They are the plan's inputs, named as `mlp` defines them. For an `nn.Module`, the inputs are its weights and the arguments of `forward`:
 
 ```text
 from moonlet.torch import Recorder

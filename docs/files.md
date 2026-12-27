@@ -2,7 +2,7 @@
 
 What you write in Python becomes text: a model, a topology and a placement, and the plan that is made from them. Python hides these files, and you can do without them. They are useful
 
-- **if an agent or a person changes a plan.** It is a text with one step in each line, and [`plan.same`](comparing.md) says whether it still computes the model;
+- **if an agent or a person [changes a plan](plan/change.md).** It is a text with one step in each line, and [`plan.same`](comparing.md) says whether it still computes the model;
 - **from another language,** or without Python: the command `moonlet` needs only the files;
 - **for the other tools,** such as [`moonlet split`](commands/split.md), which makes a program for each device;
 - **to read exactly** what a device does.

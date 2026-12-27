@@ -55,7 +55,8 @@ class Gathered:
 
 @dataclass(frozen=True, repr=False)
 class Plan:
-    """A program for all devices: a plan. `print` shows what each of them has, computes and sends."""
+    """A program for all devices: a plan. `print` shows what each of them has, computes and sends. That is for people, and can change with every
+    version: a program reads `text`."""
 
     text: str = field(repr=False)
     warnings: tuple[Problem, ...] = ()

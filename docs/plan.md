@@ -48,7 +48,7 @@ A line begins when all that it reads is there. The steps in the picture count fr
   sends      all_reduce of mlp, 128 bytes
 ```
 
-The bytes are the size of the value, and not what goes over a link. `×3` means three times, such as once in each layer. Devices that do something else have lines of their own. `p.layers.up, layers 0-2 of 6` are the weights of [three layers](placements/pipeline.md#divide-inside-of-each-node-too) of the six in the plan, and `the dot with p.layers.down` is a product without a name of its own.
+The bytes are the size of the value, and not what goes over a link. `×3` means three times, such as once in each layer. Devices that do something else have lines of their own. `p.layers.up, layers 0-2 of 6` are the weights of [three layers](placements/pipeline.md#divide-inside-of-each-node-too) of the six in the plan, and `the dot with p.layers.down` is a product without a name of its own. This summary is for people and can change with every version, so let a program read [`plan.text`](files/plan.md).
 
 ## The names
 
@@ -61,4 +61,4 @@ The bytes are the size of the value, and not what goes over a link. `×3` means 
 
 What a device can have of a value: [a piece, a part of a sum, or the whole](plan/states.md). [See a plan in a browser](plan/page.md) explains the picture.
 
-`print(plan.text)` shows all lines, and `plan.save("mlp.system.moonlet")` writes them to a file. This is a text that people and programs can read and change: [The files behind a plan](files.md).
+`print(plan.text)` shows all lines, and `plan.save("mlp.system.moonlet")` writes them to a file, which you can [change by hand](plan/change.md). The other texts are in [The files behind a plan](files.md).
