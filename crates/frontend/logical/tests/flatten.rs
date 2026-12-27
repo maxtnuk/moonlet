@@ -54,6 +54,21 @@ fn the_number_of_an_operation(written: &str, printed: &str, eps: &str) {
     assert_eq!(flat(&flat_.to_string(), false), flat_);
 }
 
+/// It is the same as the computation on a line before, and is no entry of the axis.
+#[test_case("7 - back"; "a difference")]
+#[test_case("2 * back"; "a product")]
+#[test_case("-1 + back"; "a negative number")]
+#[test_case("7 - 2 * back"; "two operations")]
+fn ids_that_begin_with_a_number(ids: &str) {
+    let text = |lines: &str| format!("f(x : {{tok:8, h:4}}, v : {{ctx:3, h:4}}, back : {{ctx:3}} i32):\n{lines}");
+    for (before, after) in [("return x[tok=", "]\n"), ("return x[tok=", " <- v]\n")] {
+        let at_once = text(&format!("  {before}{ids}{after}"));
+        assert_eq!(read(&at_once).to_string(), at_once);
+        let steps = |t: &str| flat(t, false).to_string().lines().filter(|l| l.contains(" = ")).count();
+        assert_eq!(steps(&at_once), steps(&text(&format!("  at = {ids}\n  {before}at{after}"))));
+    }
+}
+
 #[test]
 fn names() {
     let text = "\
