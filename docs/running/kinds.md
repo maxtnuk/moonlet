@@ -48,4 +48,4 @@ moonlet run prep-parts --inputs inputs --results out --device-program cpu=./my-d
 - Only programs named with this option are used. Nothing is searched for.
 - `./my-device run prep-parts --inputs inputs --results out` runs all devices of a plan with that program, as `moonlet run` does.
 - With `--built`, the devices of that kind are the program named here, and all others are executables. `moonlet build` still builds the programs of all kinds, so an instruction that only another backend knows cannot be in the plan.
-- So far a value can only be moved from a program that runs on a single device. SPEC [1.4](../../SPEC.md#14-several-programs-in-one-file-provisional) and [3.7](../../SPEC.md#37-rules-for-several-programs-provisional) list what is refused.
+- [What is refused so far](../limits/compiler.md#the-format): a value can only be moved from a program on a single device.

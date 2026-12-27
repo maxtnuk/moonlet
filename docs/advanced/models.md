@@ -18,7 +18,7 @@
 | use an operation that is not here | [Use an operation of your own](../models/own-operations.md) |
 | write the text from a program | [Write a model from a program](../files/model.md#write-it-from-a-program), or the package for [Python](../models/groups.md) |
 | find a mistake, or use a type checker | [Mistakes in a model](../models/mistakes.md) |
-| know what is not possible | [Limits of a model](../models/limits.md) |
+| know what is not possible | [Limits of a model](../limits/model.md) |
 
 ## From PyTorch
 

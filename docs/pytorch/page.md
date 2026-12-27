@@ -31,7 +31,7 @@ The second line is what this depends on. A click leads to the step, which has a 
 - results that are parts of one sum, which nothing adds up
 - two ranks that say they have the same cells of an input, and wrote others with `cells=True`
 
-**An empty list does not mean that the run is right.** A wrong scale or a missing `silu` looks like any other program. Only [`plan.follow`](answers.md) compares a run with what you wanted.
+**An empty list does not mean that the run is right.** A wrong scale or a missing `silu` looks like any other program. A `?` can be [the only sign](../limits/page.md#values-with-a-) of a mistake. Only [`plan.follow`](answers.md) compares a run with what you wanted.
 
 ## Say where the pieces are
 
@@ -62,14 +62,4 @@ With `Log(folder, model)`, the logs name the modules of the model. A page with m
 
 Collectives and what stands out are never folded.
 
-## Limits
-
-- The logs have the order and no times, so every operation is as wide as another, and so is a folded module. [Another run with `torch.profiler`](times.md) has the times.
-- After an operation that is not known here, such as one with random numbers, and after messages, `all_to_all` and `reduce_scatter`, values have a `?`. So do pieces of several sizes.
-- A piece can also lose its place in the whole, such as in `tril` of some rows, or in `silu` of a part of a sum. What is computed from it has a `?` too, and the page names the line where that happened.
-- A `?` can be the only sign of a mistake. If every rank adds the bias before the `all_reduce`, or if the `all_reduce` before a norm is missing, nothing stands out, and the values after it have a `?`.
-- Operations at the same line of the program are drawn as one line. If the ranks have cells of different values there, each value stands by itself.
-- One page is for one run, with at most 25000 lines.
-- What is computed outside of every module, such as a backward pass, is not folded.
-- Texts of errors are shown without the folders of the files in them. Other text, such as names, is shown as the logs have it.
-- A folder with `rank0.log` and with a model or a plan is refused: put the logs into a folder of their own.
+What a page cannot show is under [Limits](../limits/page.md#a-run-in-pytorch).

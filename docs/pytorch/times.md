@@ -22,6 +22,8 @@ The folder `my-run` has to be there, with `rank0.trace.json` for rank 0 and so o
 
 **Do not measure the first calls.** A GPU that had nothing to do runs slowly at first: after 3 calls, a product of two matrices took 2.1 and 5.4 ms, and after 2 seconds 0.17 to 0.2 ms. Give the number of calls and not a time, since all ranks have to make as many.
 
+**The communication has to use `gloo`:** a file with NCCL is refused.
+
 Then draw the page as always:
 
 ```text
@@ -59,15 +61,10 @@ my-run/rank0.trace.json does not have the times of rank 0: line 6 of the log is 
 ```
 
 - **Both runs must do the same.** Leave out everything else between `with profile` and its end, besides the barrier at the beginning.
+- **Make both files with the same program.** If only the log is new, or two runs differ only in numbers such as the 1 of `x + 1`, the old times are taken.
 - **Wait for all communication** before the profiler ends. Otherwise its end is not in the file.
 - **Every rank needs a file,** and `record_shapes=True`.
 
 `plan.follow` does not read these files.
 
-## Limits
-
-- Communication is only read from `gloo`. A file with NCCL is refused, and so are `reduce_scatter` on `gloo` and a `DTensor`.
-- Two exchanges at once are refused if their work cannot be told apart.
-- Make both files with the same program. If only the log is new, or two runs differ only in numbers such as the 1 of `x + 1`, the old times are taken.
-- Times of two ranks are compared as if they had one clock. If the ranks ran on computers with other names, or an exchange would end before the last rank began it, each rank begins at 0 instead, and the page says so.
-- One run is one sample. The profiler itself takes time too.
+More is under [Limits](../limits/page.md#times-of-a-run).

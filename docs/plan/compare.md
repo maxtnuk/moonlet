@@ -123,8 +123,4 @@ held     640, at m1
 
 If the next step can work with the halves, [keep the result divided](../placements/divided-results.md), and the last exchange is gone.
 
-## Limits
-
-- All plans of a page must read the same tensors and return the same, with the same sizes. Whether they compute the same, [`Plan.same`](../comparing.md) tells.
-- Values are matched by their names, and nothing else.
-- Measured times are for a page with one plan.
+The plans of a page must read and return the same tensors: [the limits](../limits/page.md#several-plans).

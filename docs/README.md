@@ -67,8 +67,4 @@ What you do not need at first is under "Advanced": [larger models](advanced/mode
 
 What was measured, and how far off the estimates were, is under [Benchmarks](benchmarks.md).
 
-To look something up: the [operations](models/operations.md) of a model, the [commands](commands.md), what does [not work yet](status.md), and the [specification](../SPEC.md).
-
-## What it does not do
-
-It does not look for the best way to divide a model, it cannot plan training, and it is not a fast way to run a model. [Status and limits](status.md) has the whole list.
+To look something up: the [operations](models/operations.md) of a model, the [commands](commands.md), what does [not work yet](limits.md), and the [specification](../SPEC.md).

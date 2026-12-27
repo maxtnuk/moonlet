@@ -64,7 +64,7 @@ The files are generated, nobody edits them, and their format is provisional:
 
 `moonlet check`, `show` and `run` accept a folder only if fingerprints, levels and definitions agree, every device has the lines and values that the plan says, and the programs together give `system.moonlet` byte for byte.
 
-`moonlet split` refuses a plan that breaks a rule or is outside the core form ([SPEC 1.1](../../SPEC.md#11-the-symbols-and-instructions-of-a-line)), levels whose groups differ in size, stages over only a part of a level, and an instruction of your own ([SPEC 1.5](../../SPEC.md#15-instructions-that-a-file-defines-provisional)) that gathers over several digits in an order other than that of the `split` line and has no `order=`.
+Some plans are [refused](../limits/compiler.md#moonlet-split).
 
 ## Details
 
