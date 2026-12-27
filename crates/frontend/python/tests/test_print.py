@@ -5,9 +5,10 @@ from pathlib import Path
 
 import pytest
 
+from moonlet.dtypes import bf16, f32, i32
 from moonlet.errors import Problem
 from moonlet.model import Model, Plan, UpTo
-from moonlet.ops import dot, silu, softmax
+from moonlet.ops import convert, dot, silu, softmax, take
 from moonlet.placement import Placement
 from moonlet.topology import Topology
 from moonlet.weights import Params, Stack
@@ -60,9 +61,9 @@ def test_all_do_the_same(n, piece):
         f"{p}\n"
         == f"""\
 {n} chips, all do the same
-  each has   x: tok 8, hidden 4
-             up: hidden 4, ffn {piece} of 16
-             down: ffn {piece} of 16, hidden 4
+  each has   x: tok 8, hidden 4, f32
+             up: hidden 4, ffn {piece} of 16, f32
+             down: ffn {piece} of 16, hidden 4, f32
   computes   dot, silu, dot
   sends      all_reduce of small, 128 bytes
 """
@@ -73,12 +74,12 @@ def test_all_do_the_same(n, piece):
 @pytest.mark.parametrize(("tok", "said"), [(8, "4 of 8"), (7, "at most 4 of 7"), (UpTo(7), "up to 4 of 7")])
 def test_a_size_that_does_not_come_out_even(tok, said):
     p = plan(small, {"tok": tok, "hidden": 4, "ffn": 16}, chips(2), chip="tok")
-    assert f"  each has   x: tok {said}, hidden 4\n" in f"{p}\n"
+    assert f"  each has   x: tok {said}, hidden 4, f32\n" in f"{p}\n"
 
 
 def test_a_device_alone():
     p = plan(small, {"tok": 8, "hidden": 4, "ffn": 16}, chips(1))
-    assert str(p).splitlines()[:2] == ["1 chip", "  has        x: tok 8, hidden 4"]
+    assert str(p).splitlines()[:2] == ["1 chip", "  has        x: tok 8, hidden 4, f32"]
     assert "sends" not in str(p)
 
 
@@ -88,15 +89,15 @@ def test_layers_on_other_devices():
         == """\
 8 chips: 2 racks of 2 nodes of 2, not all do the same
 chips 0-3 (rack 0)
-  each has   x: batch 2 of 4, tok 8, hidden 4
-             p.layers.up, layer 0 of 2: hidden 4, ffn 8 of 16
-             p.layers.down, layer 0 of 2: ffn 8 of 16, hidden 4
+  each has   x: batch 2 of 4, tok 8, hidden 4, f32
+             p.layers.up, layer 0 of 2: hidden 4, ffn 8 of 16, f32
+             p.layers.down, layer 0 of 2: ffn 8 of 16, hidden 4, f32
   computes   dot, silu, dot, add
   sends      all_reduce of the dot with p.layers.down over node_link, 256 bytes
              one over cluster_link, 256 bytes
 chips 4-7 (rack 1)
-  each has   p.layers.up, layer 1 of 2: hidden 4, ffn 8 of 16
-             p.layers.down, layer 1 of 2: ffn 8 of 16, hidden 4
+  each has   p.layers.up, layer 1 of 2: hidden 4, ffn 8 of 16, f32
+             p.layers.down, layer 1 of 2: ffn 8 of 16, hidden 4, f32
   receives   one over cluster_link, 256 bytes
   computes   dot, silu, dot, add
   sends      all_reduce of the dot with p.layers.down over node_link, 256 bytes
@@ -111,9 +112,9 @@ def test_many_layers_are_counted():
         f"{p}\n"
         == """\
 2 chips, all do the same
-  each has   x: batch 4, tok 8, hidden 4
-             p.layers.up, layers 0-29: hidden 4, ffn 8 of 16
-             p.layers.down, layers 0-29: ffn 8 of 16, hidden 4
+  each has   x: batch 4, tok 8, hidden 4, f32
+             p.layers.up, layers 0-29: hidden 4, ffn 8 of 16, f32
+             p.layers.down, layers 0-29: ffn 8 of 16, hidden 4, f32
   computes   dot ×60, silu ×30, add ×30
   sends      all_reduce ×30 of the dot with p.layers.down, 512 bytes each
 """
@@ -153,17 +154,17 @@ def some_layers[batch, tok, layer, hidden, ffn](x: {batch, tok, hidden}, p: Net[
 )
 def test_layers_that_do_not_follow_each_other(these, said):
     p = Placement(Model(some_layers, SIZES | {"layer": 9}, these=these), chips(2), {"chip": "ffn"}).compile()
-    assert f"  p.layers.up, {said}: hidden 4, ffn 8 of 16\n" in str(p)
+    assert f"  p.layers.up, {said}: hidden 4, ffn 8 of 16, f32\n" in str(p)
 
 
 @pytest.mark.parametrize(
     ("first", "second", "does", "said"),
     [
-        ("w@0", "w@1", "exp", ["w, layer 0 of 2: h 4", "w, layer 1 of 2: h 4"]),
+        ("w@0", "w@1", "exp", ["w, layer 0 of 2: h 4, f32", "w, layer 1 of 2: h 4, f32"]),
         # the model has more layers than the two of the plan, so "layer 2 of 2" would be wrong
-        ("w@2", "w@3", "exp", ["w, layer 2: h 4", "w, layer 3: h 4"]),
-        ("w@2", "w@3", "silu", ["w, layers 2 3, 1 in each group: h 4"]),
-        ("a", "b", "silu", ["a: h 4", "b: h 4"]),
+        ("w@2", "w@3", "exp", ["w, layer 2: h 4, f32", "w, layer 3: h 4, f32"]),
+        ("w@2", "w@3", "silu", ["w, layers 2 3, 1 in each group: h 4, f32"]),
+        ("a", "b", "silu", ["a: h 4, f32", "b: h 4, f32"]),
     ],
 )
 def test_what_two_nodes_have(first, second, does, said):
@@ -206,8 +207,8 @@ def deep[batch, tok, layer, inner, hidden, ffn](x: {batch, tok, hidden}, p: Deep
 def test_layers_in_layers():
     p = plan(deep, SIZES | {"layer": 4, "inner": 2}, chips(2, 2), node="layer", chip="ffn")
     assert [line.strip() for line in str(p).splitlines() if ".up_l1" in line] == [
-        "p.blocks.parts.up_l1, layers 0 1 of 4: hidden 4, ffn 8 of 16",
-        "p.blocks.parts.up_l1, layers 2 3 of 4: hidden 4, ffn 8 of 16",
+        "p.blocks.parts.up_l1, layers 0 1 of 4: hidden 4, ffn 8 of 16, f32",
+        "p.blocks.parts.up_l1, layers 2 3 of 4: hidden 4, ffn 8 of 16, f32",
     ]
 
 
@@ -217,7 +218,7 @@ def many[tok, hidden](a: {tok, hidden}, b: {hidden}, c: {hidden}, d: {hidden}, e
 
 def test_the_largest_come_first_if_there_are_many():
     said = str(plan(many, {"tok": 8, "hidden": 4}, chips(2))).splitlines()
-    assert said[1:4] == ["  each has   a: tok 8, hidden 4", "             h: tok 8, hidden 4", "             g: tok 8"]
+    assert said[1:4] == ["  each has   a: tok 8, hidden 4, f32", "             h: tok 8, hidden 4, f32", "             g: tok 8, f32"]
     assert said[7] == "             and 2 more"
 
 
@@ -236,13 +237,27 @@ def small_x[tok, hidden, ffn](
 
 def test_the_only_input_that_is_divided_along_an_axis_is_there():
     said = str(plan(small_x, {"tok": 4, "hidden": 4, "ffn": 64}, chips(2, 2), node="tok", chip="ffn")).splitlines()
-    assert said[1].strip() == "each has   a: hidden 4, ffn 32 of 64"
-    assert said[6:8] == ["             x: tok 2 of 4, hidden 4", "             and 2 more"]
+    assert said[1].strip() == "each has   a: hidden 4, ffn 32 of 64, f32"
+    assert said[6:8] == ["             x: tok 2 of 4, hidden 4, f32", "             and 2 more"]
+
+
+def typed[tok, vocab, hidden](ids: {tok} @ i32, table: {vocab, hidden} @ bf16, w: {hidden}, s: {}) -> {tok, hidden}:
+    return convert(take(table, ids, over=vocab), to=f32) * w * s
+
+
+def test_every_input_has_its_type():
+    p = plan(typed, {"tok": 8, "vocab": 10, "hidden": 4}, chips(2), chip="vocab")
+    assert str(p).splitlines()[1:5] == [
+        "  each has   ids: tok 8, i32",
+        "             table: vocab 5 of 10, hidden 4, bf16",
+        "             w: hidden 4, f32",
+        "             s: one number, f32",
+    ]
 
 
 def test_a_size_that_is_open():
     p = plan(small, {"tok": UpTo(8), "hidden": 4, "ffn": 16}, chips(2), chip="ffn")
-    assert "  each has   x: tok up to 8, hidden 4" in str(p) and "all_reduce of small, at most 128 bytes" in str(p)
+    assert "  each has   x: tok up to 8, hidden 4, f32" in str(p) and "all_reduce of small, at most 128 bytes" in str(p)
 
 
 def scores[tok, hidden](x: {tok, hidden}) -> {tok, hidden}:
@@ -267,13 +282,13 @@ def test_programs_with_names():
         == """\
 1 cpu, 2 chips, not all do the same
 chips 0 1
-  each has   W: hidden 2 of 4, ffn 16
+  each has   W: hidden 2 of 4, ffn 16, f64
   receives   x, 128 bytes
   computes   dot
   sends      all_reduce of y, 1024 bytes
 cpu 2
-  has        raw: tok 8, feat 6
-             P: feat 6, hidden 4
+  has        raw: tok 8, feat 6, f64
+             P: feat 6, hidden 4, f64
   computes   dot
   sends      x, 256 bytes
 """

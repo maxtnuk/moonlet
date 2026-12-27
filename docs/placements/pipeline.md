@@ -83,12 +83,12 @@ Add an entry, here for `h`: `{"node": "layer", "chip": "h"}`. The chips of a nod
 ```console
 4 chips: 2 nodes of 2, not all do the same
 chips 0 1 (node 0)
-  each has   x: tok 8, h 2 of 4
-             p.layers.w, layer 0 of 2: h 2 of 4
+  each has   x: tok 8, h 2 of 4, f32
+             p.layers.w, layer 0 of 2: h 2 of 4, f32
   computes   mul, silu
   sends      step over ib, 64 bytes
 chips 2 3 (node 1)
-  each has   p.layers.w, layer 1 of 2: h 2 of 4
+  each has   p.layers.w, layer 1 of 2: h 2 of 4, f32
   receives   step over ib, 64 bytes
   computes   mul, silu
   sends      all_gather of net over nvswitch, 128 bytes

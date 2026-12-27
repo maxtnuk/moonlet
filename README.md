@@ -51,9 +51,9 @@ python -c 'from plan import plan; print(plan)'
 -->
 ```console
 2 chips, all do the same
-  each has   x: tok 5, h 4 of 8
-             W: h 4 of 8, c 3
-             b: c 3
+  each has   x: tok 5, h 4 of 8, f32
+             W: h 4 of 8, c 3, f32
+             b: c 3, f32
   computes   dot, add
   sends      all_reduce of dot, 60 bytes
 ```
