@@ -184,11 +184,32 @@ fn commands_print_what_the_documents_show() {
 fn hidden_commands_are_run() {
     let of = |text: &str| commands(&mut parts(text)).iter().map(|(p, s, o)| (p.to_string(), s.to_string(), o.to_string())).collect::<Vec<_>>();
     let hidden = |script: &str, output: &str| (String::new(), script.to_string(), output.to_string());
-    let page = "It prints:\n\n<!-- run:\ncp a.py .\npython a.py > b 2>&1\n-->\n```console,wrap\n> 4\n$ 5\n```\n";
+    let page = r#"It prints:
+
+<!-- run:
+cp a.py .
+python a.py > b 2>&1
+-->
+```console,wrap
+> 4
+$ 5
+```
+"#;
     assert_eq!(of(page), [hidden("cp a.py .\npython a.py > b 2>&1\n", "> 4\n$ 5\n")]);
     // one that prints nothing: before text, before a command that is shown, and at the end
-    assert_eq!(of("<!-- run: a -->\n\ntext\n```console\n$ b\n1\n```\n"), [hidden("a\n", ""), ("$ b\n".into(), "b\n".into(), "1\n".into())]);
-    assert_eq!(of("<!-- run: a -->\n```console\n$ b\n```\n<!-- run: c -->"), [hidden("a\n", ""), ("$ b\n".into(), "b\n".into(), String::new()), hidden("c\n", "")]);
+    assert_eq!(of(r#"<!-- run: a -->
+
+text
+```console
+$ b
+1
+```
+"#), [hidden("a\n", ""), ("$ b\n".into(), "b\n".into(), "1\n".into())]);
+    assert_eq!(of(r#"<!-- run: a -->
+```console
+$ b
+```
+<!-- run: c -->"#), [hidden("a\n", ""), ("$ b\n".into(), "b\n".into(), String::new()), hidden("c\n", "")]);
     // nothing of the page is lost when it is written again
     for text in [page, "<!-- run: a -->\n\n```console\n1\n```\nend\n<!-- page: a.html -->\n"] {
         assert_eq!(parts(text).into_iter().map(|p| match p { Part::Text(t) => t, Part::Command(shown, _, output) => shown + &output }).collect::<String>(), text);
@@ -206,8 +227,33 @@ fn an_output_needs_its_command() {
 /// `^^^` is under its place only if the line above it is not broken, and if both move together.
 #[test]
 fn the_code_in_an_error_is_not_broken_in_the_book() {
-    let page = "a\n\n```console,wrap\nf.py:1:5: `<b>`\n  | y = f(x)\n  |     ^^^^\n  help: g\n    | z\n```\n\n```text,wrap\nno code\n```\n";
-    let book = "a\n\n<pre><code class=\"language-console wrap nohighlight\">f.py:1:5: `&lt;b&gt;`\n<span>  | y = f(x)\n  |     ^^^^\n</span>  help: g\n<span>    | z\n</span></code></pre>\n\n```text,wrap\nno code\n```\n";
+    let page = r#"a
+
+```console,wrap
+f.py:1:5: `<b>`
+  | y = f(x)
+  |     ^^^^
+  help: g
+    | z
+```
+
+```text,wrap
+no code
+```
+"#;
+    let book = r#"a
+
+<pre><code class="language-console wrap nohighlight">f.py:1:5: `&lt;b&gt;`
+<span>  | y = f(x)
+  |     ^^^^
+</span>  help: g
+<span>    | z
+</span></code></pre>
+
+```text,wrap
+no code
+```
+"#;
     let script = "import sys; sys.path.insert(0, sys.argv[1]); from pages import WRAPPED, scrolled; sys.stdout.write(WRAPPED.sub(scrolled, sys.argv[2]))";
     let (code, said, error) = common::output(Command::new("python3").args(["-B", "-c", script, env!("CARGO_MANIFEST_DIR"), page]));
     assert_eq!((code, said.as_str()), (0, book), "{error}");
@@ -374,7 +420,16 @@ fn a_page_is_short() {
 
 #[test]
 fn what_counts_as_a_word() {
-    assert_eq!(words("# One two\n\nthree [four five](a/b.md#c d) - six\n```text\nno no\n```\n| no | no |\n<!-- run: no\nno -->\nseven"), 7);
+    assert_eq!(words(r#"# One two
+
+three [four five](a/b.md#c d) - six
+```text
+no no
+```
+| no | no |
+<!-- run: no
+no -->
+seven"#), 7);
 }
 
 /// The code blocks in Rust, and those without a language.
@@ -642,7 +697,14 @@ fn anchors(page: &str) -> Vec<String> {
 
 #[test]
 fn code_in_a_heading_is_part_of_its_link() {
-    let page = "# Why there is an `all_reduce`\n\n```\n# a comment\n```\n\n## What `ops=` takes\n";
+    let page = r#"# Why there is an `all_reduce`
+
+```
+# a comment
+```
+
+## What `ops=` takes
+"#;
     assert_eq!(anchors(page), ["why-there-is-an-all_reduce", "what-ops-takes"]);
 }
 
@@ -733,7 +795,14 @@ fn python_of_the_examples() -> String {
 
 #[test]
 fn python_that_nothing_runs() {
-    let page = "```python\na = 1\n```\ntext\n```python\nb = 2\n```\n";
+    let page = r#"```python
+a = 1
+```
+text
+```python
+b = 2
+```
+"#;
     assert_eq!(python_not_run(page, "a = 1\nb = 3\n"), ["b = 2"]);
 }
 
