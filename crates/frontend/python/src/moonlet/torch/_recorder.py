@@ -18,10 +18,10 @@ from torch.utils._python_dispatch import TorchDispatchMode, _disable_current_mod
 
 from moonlet._recorded_names import dimension
 
-from . import shards
-from .inputs import KINDS, Inputs, parts, save
-from .ops import Ops, Stated
-from .tensors import Tensors
+from . import _shards as shards
+from ._inputs import KINDS, Inputs, parts, save
+from ._ops import Ops, Stated
+from ._tensors import Tensors
 
 _COLLECTIVES = ("c10d", "_c10d_functional", "_c10d_functional_autograd")
 _NO_COLLECTIVES = ("wait_tensor", "wait_tensors", "_wrap_tensor_autograd")

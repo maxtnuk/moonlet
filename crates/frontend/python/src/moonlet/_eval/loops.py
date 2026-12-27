@@ -3,10 +3,10 @@
 import ast
 from types import FunctionType
 
-from .. import ops
 from .._source import Reported, names_of
 from .._text import Mark, Renamed, concat, join
 from .part import Part
+from .settings import OPS
 from .values import UNKNOWN, Expr, Frame, Setting, Stacked, Tensor, axes_of
 
 
@@ -40,7 +40,7 @@ class Loops(Part):
         c = self.b.expressions.eval(f, call.func).value
         if c is UNKNOWN:
             raise Reported
-        if not isinstance(c, Setting) or not isinstance(c.value, FunctionType) or c.value in ops.ALL:
+        if not isinstance(c, Setting) or not isinstance(c.value, FunctionType) or c.value in OPS.values():
             self.wrong(f, call, "a loop over layers has to call a model function", f"write a function, and {shape_of_it}")
             raise Reported
         d = self.b.calls.function(f, call, c.value)

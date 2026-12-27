@@ -6,10 +6,10 @@ import math
 from types import FunctionType
 from typing import Any
 
-from .. import _native, ops
-from .._source import Param, Reported
+from .. import _native
+from .._source import Param, Reported, how_to_import
 from .._text import Axis, Mark, Text, UpTo, concat, join
-from ..dtypes import DType, how_to_import
+from ..dtypes import DType
 from .part import Part
 from .values import NOTHING, UNKNOWN, Expr, Frame, Setting, Several, Stacked, Tensor, shape, what
 
@@ -19,7 +19,7 @@ DECIMALS = frozenset(decimal for *_, decimal in _native.operations() if decimal)
 
 class Operations(Part):
     def apply(self, f: Frame, node: ast.Call, fn: FunctionType, called: str) -> Expr:
-        name = ops.ALL[fn]
+        name = fn.__name__
         if line := _native.op_line(name):
             self.b.need(f, node, name, line)
         args = self.b.calls.match(f, node, called, self.signature(fn))

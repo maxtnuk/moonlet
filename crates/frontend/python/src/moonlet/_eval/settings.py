@@ -8,10 +8,14 @@ from collections.abc import Callable
 from types import FunctionType, ModuleType
 from typing import Any
 
-from ..ops import Operation
+from .. import ops
+from .._tensor import Operation
 from ..weights import Params
 
 BUILTINS = (abs, all, any, bool, enumerate, float, int, len, list, max, min, range, reversed, round, sum, tuple, zip)
+
+OPS: dict[str, FunctionType] = {name: getattr(ops, name) for name in ops.__all__ if name != "op"}
+"""The operations of `moonlet.ops`."""
 
 
 BINARY: dict[type[ast.operator], Callable[..., Any]] = {

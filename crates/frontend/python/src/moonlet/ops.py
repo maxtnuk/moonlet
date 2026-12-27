@@ -5,12 +5,11 @@ An axis is a type parameter of the function that uses it: in `def f[tok, hidden]
 """
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
 from types import FunctionType
 from typing import Any, overload
 
 from . import _new_python  # noqa: F401
-from ._tensor import Tensor, not_run
+from ._tensor import Operation, Tensor, not_run
 from .dtypes import DType
 from .errors import no_operation, operation
 from .weights import Stack
@@ -47,19 +46,7 @@ __all__ = [
     "window",
 ]
 
-type Names = str | tuple[str, ...]
-
-
-@dataclass(frozen=True, eq=False)
-class Operation:
-    """What `op` makes of a function."""
-
-    head: FunctionType
-    rules: Mapping[str, object]
-    """What `op` got: `{"whole": "over"}`."""
-
-    def __call__(self, *args: object, **kwargs: object) -> Any:
-        not_run(self.head.__name__)
+type _Names = str | tuple[str, ...]
 
 
 # `...`: a call also names the axes, and the head has no argument for them
@@ -67,7 +54,7 @@ class Operation:
 def op(head: Callable[..., object], /) -> Callable[..., Any]: ...
 @overload
 def op(
-    *, whole: Names = ..., sum: Names = ..., at_most: Mapping[str, str] = ..., linear: str | tuple[tuple[str, ...], ...] = ...
+    *, whole: _Names = ..., sum: _Names = ..., at_most: Mapping[str, str] = ..., linear: str | tuple[tuple[str, ...], ...] = ...
 ) -> Callable[[Callable[..., object]], Callable[..., Any]]: ...
 def op(head: Any = None, /, **rules: Any) -> Any:
     """Defines an operation that a device program computes. The head below it says the shapes, as that of a model function.
@@ -86,8 +73,8 @@ def op(head: Any = None, /, **rules: Any) -> Any:
     if isinstance(head, str):
         raise TypeError(f"`op` reads the shapes in the head of the function, and takes no text\n  help: {_BY_HEAD}")
     for word in rules:
-        if word not in RULES:
-            raise TypeError(f"`op` does not take `{word}`\n  help: it takes {', '.join(f'`{r}`' for r in RULES)}")
+        if word not in _RULES:
+            raise TypeError(f"`op` does not take `{word}`\n  help: it takes {', '.join(f'`{r}`' for r in _RULES)}")
 
     def define(head: object) -> Operation:
         if not isinstance(head, FunctionType):
@@ -97,7 +84,7 @@ def op(head: Any = None, /, **rules: Any) -> Any:
     return define if head is None else define(head)
 
 
-RULES = ("whole", "sum", "at_most", "linear")
+_RULES = ("whole", "sum", "at_most", "linear")
 _BY_HEAD = f"write {operation('f', axes=['over'])}"
 
 
@@ -282,39 +269,3 @@ def _no_name(name: str) -> str:
     if name in ("Axis", "NewAxis"):
         return f"moonlet.ops has no `{name}`: the axes of an operation stand in brackets\n  help: {_BY_HEAD}"
     return "\n  help: ".join((f"moonlet.ops has no {name}", *no_operation(name, __all__)))
-
-
-ALL: dict[Callable[..., Any], str] = {
-    f: f.__name__
-    for f in (
-        dot,
-        outer,
-        position,
-        maximum,
-        minimum,
-        silu,
-        exp,
-        log,
-        erf,
-        sqrt,
-        cos,
-        sin,
-        sum,
-        amax,
-        softmax,
-        rmsnorm,
-        rotate_half,
-        sort,
-        topk,
-        convert,
-        rename,
-        unflatten,
-        flatten,
-        cut,
-        join,
-        take,
-        put,
-        window,
-    )
-}
-"""Every operation, by function."""

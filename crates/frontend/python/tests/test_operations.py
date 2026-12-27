@@ -10,6 +10,7 @@ from helpers import fails, text_of
 from models import Mlp, mlp
 
 from moonlet import _native, ops
+from moonlet._eval.settings import OPS
 from moonlet.dtypes import f32, i32
 from moonlet.model import build
 from moonlet.ops import (
@@ -51,9 +52,11 @@ GRAMMAR = {"convert", "cut", "join", "dot", "outer", "position", "flatten", "unf
 
 
 def test_same_names():
-    assert {*ops.ALL.values()} - GRAMMAR == {name for name, *_ in _native.operations()}
-    assert {f.__name__ for f in ops.ALL} == {
-        n for n, f in vars(ops).items() if n[0] != "_" and n != "op" and isinstance(f, types.FunctionType) and f.__module__ == ops.__name__
+    assert {*OPS} - GRAMMAR == {name for name, *_ in _native.operations()}
+    assert {n: f.__name__ for n, f in OPS.items()} == {
+        n: n
+        for n, f in vars(ops).items()
+        if n[0] != "_" and n != "op" and isinstance(f, types.FunctionType) and f.__module__ == ops.__name__
     }
 
 

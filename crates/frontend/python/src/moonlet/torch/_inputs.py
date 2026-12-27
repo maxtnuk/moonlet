@@ -14,7 +14,7 @@ from torch.utils.weak import WeakIdKeyDictionary
 
 from moonlet._recorded_names import Name, Table, plain
 
-from . import shards
+from . import _shards as shards
 
 KINDS = {
     torch.float64: "<f8",

@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING, Any
 
 from .. import _native
 from .._source import Param, Reported
+from .._tensor import Operation
 from .._text import Axis, Mark, Text, concat, join
-from ..ops import Operation
 from .part import Part
 from .values import Expr, Frame, Several, Tensor, shape
 

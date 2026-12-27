@@ -7,6 +7,7 @@ import pytest
 from helpers import body, text_of
 
 from moonlet import _native, dtypes
+from moonlet._source import how_to_import
 from moonlet.dtypes import DType, bf16, f16, f32, i32
 from moonlet.errors import ModelError
 from moonlet.layers import norm
@@ -214,7 +215,7 @@ def test_whole_numbers():
     ],
 )
 def test_the_import_is_of_the_type_that_was_meant(said, advice):
-    assert dtypes.how_to_import(said) == advice
+    assert how_to_import(said) == advice
 
 
 def test_a_type_that_was_not_imported(written):

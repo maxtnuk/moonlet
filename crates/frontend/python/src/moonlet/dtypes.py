@@ -34,15 +34,3 @@ f16 = DType("f16")
 bf16 = DType("bf16")
 i64 = DType("i64")
 i32 = DType("i32")
-
-# the names of PyTorch and NumPy
-_OTHER = {"float64": "f64", "float32": "f32", "float16": "f16", "bfloat16": "bf16", "int64": "i64", "int32": "i32"}
-
-
-def how_to_import(written: str) -> str:
-    """The help for something that is no element type: `i32` that was not imported, or `torch.int32`."""
-    last = written.rpartition(".")[2]
-    name = _OTHER.get(last, last)
-    known = isinstance(globals().get(name), DType)
-    line = f"from moonlet.dtypes import {name if known else 'bf16'}"
-    return f"write {name}: {line}" if known and name != written else line
