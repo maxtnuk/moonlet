@@ -97,12 +97,12 @@ The recordings are in this repository. So after [installing](#install) Moonlet y
 
 ## Install
 
-You need Python 3.14 or newer and [Rust](https://rustup.rs) 1.100 or newer. A program that is only [recorded](docs/pytorch/record.md#what-you-need) can run with Python 3.12, and needs PyTorch 2.14 to 2.16.
+You need [uv](https://docs.astral.sh/uv/getting-started/installation/), which also gets Python 3.14, and [Rust](https://rustup.rs) 1.100 or newer. A program that is only [recorded](docs/pytorch/record.md#what-you-need) can run with Python 3.12, and needs PyTorch 2.14 to 2.16.
 
 ```bash
 git clone https://github.com/maxtnuk/moonlet && cd moonlet
-python3.14 -m venv .venv && source .venv/bin/activate
-pip install numpy ./crates/frontend/python
+uv sync
+source .venv/bin/activate
 ```
 
 ## Limits

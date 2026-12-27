@@ -20,9 +20,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.14"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       # the version in rust-toolchain.toml
       - run: rustup toolchain install --no-self-update
       - uses: Swatinem/rust-cache@v2
@@ -36,7 +34,8 @@ jobs:
           VERSION: 0.5.4
           SHA256: 3f28de05dafca9d0f2eab99c662116b0e37b89b1d96a08f8f430b9eeae958cd7
       # the pages of plans are made by the commands in the documents
-      - run: pip install numpy ./crates/frontend/python
+      - run: uv sync --locked --no-dev
+      - run: echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - run: mdbook build
       - run: python crates/tools/book.py check
       - uses: actions/upload-pages-artifact@v5

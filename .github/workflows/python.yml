@@ -33,17 +33,19 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.14"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: rustup toolchain install --no-self-update
       - uses: Swatinem/rust-cache@v2
-      - run: pip install . --group dev
+      - run: uv sync --locked
+        working-directory: .
+      - run: echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+        working-directory: .
       - run: ruff check
       - run: ruff format --check
       - run: ty check
       # after ty, which takes PyTorch as unknown: its types say less than moonlet.torch needs
-      - run: pip install -r ../../../.github/requirements.txt
+      - run: uv sync --locked --group torch
+        working-directory: .
       - run: pytest
 
   # moonlet.torch, and comparing and drawing its recordings: PyTorch programs run with these versions too
@@ -56,12 +58,12 @@ jobs:
         python: ["3.12", "3.13"]
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: ${{ matrix.python }}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: rustup toolchain install --no-self-update
       - uses: Swatinem/rust-cache@v2
-      - run: pip install . --group dev
-      - run: pip install -r ../../../.github/requirements.txt
+      - run: uv sync --locked --group torch --python ${{ matrix.python }}
+        working-directory: .
+      - run: echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+        working-directory: .
       # tests/conftest.py leaves out those of models
       - run: pytest

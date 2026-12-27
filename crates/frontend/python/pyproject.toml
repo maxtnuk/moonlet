@@ -33,10 +33,18 @@ strip = true
 # it has the paths of the computer that built it, and a random number
 rust = false
 
-[dependency-groups]
-dev = ["numpy>=2", "pytest>=9", "ruff==0.17.*", "ty==1.5.*"]
-# exact, because other versions make other bytes
-wheels = ["maturin==1.17.0", "ziglang==0.17.1"]
+# uv compiles again if one of these files changed. Without it, it looks only at this file
+[tool.uv]
+cache-keys = [
+  { file = "pyproject.toml" },
+  { file = "../../../Cargo.toml" },
+  { file = "../../../Cargo.lock" },
+  { file = "../../**/Cargo.toml" },
+  { file = "../../**/src/**/*.rs" },
+  { file = "../../**/src/**/*.js" },
+  { file = "../../**/src/**/*.css" },
+  { file = "../../**/src/**/*.ops" },
+]
 
 [tool.pytest]
 testpaths = ["tests"]

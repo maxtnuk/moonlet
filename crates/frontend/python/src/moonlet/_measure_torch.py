@@ -9,7 +9,7 @@ from statistics import median
 try:
     import torch
 except ModuleNotFoundError as e:
-    raise ModuleNotFoundError("`Hardware.measure` needs PyTorch: `pip install torch`", name=e.name) from e
+    raise ModuleNotFoundError("`Hardware.measure` needs PyTorch: install `torch`", name=e.name) from e
 
 from torch.nn import functional as F
 

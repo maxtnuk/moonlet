@@ -2,11 +2,11 @@
 
 This page divides a small model over two chips and runs it, with one Python file. If you already have a program in PyTorch, read [Check a PyTorch layer, step by step](pytorch.md) instead.
 
-You need Python 3.14, NumPy and the package, [installed](install.md) from a copy of the repository. In its folder:
+You need Moonlet, [installed](install.md) from a copy of the repository. In its folder:
 
 ```bash
-python3.14 -m venv .venv && source .venv/bin/activate
-pip install numpy ./crates/frontend/python
+uv sync
+source .venv/bin/activate
 ```
 
 ## 1. The file and what it prints
